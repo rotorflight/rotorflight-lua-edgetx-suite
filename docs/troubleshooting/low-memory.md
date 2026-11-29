@@ -18,8 +18,8 @@ session the loss adds up. The fix, *memory leaks in Lua LVGL API*, is in the rel
 [EdgeTX 2.11.9](https://github.com/EdgeTX/edgetx/releases/tag/v2.11.9).
 
 RFSuite runs on EdgeTX 2.11 and later, but 2.12.6 or later (2.11.9 or later on the 2.11 line)
-is recommended. Until the radio is updated, restart it before a long session, so that it starts
-without the memory an earlier session lost.
+is recommended. Until the radio is updated, restart it before a long session to get back the
+memory lost during earlier use.
 
 ## How to see it coming
 
