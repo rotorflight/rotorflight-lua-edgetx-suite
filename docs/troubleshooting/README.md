@@ -13,3 +13,4 @@ One file per symptom, each ending with what to attach to a report.
 | `unsupported-msp-api.md` | The *Unsupported MSP API* dialog: what it means and which firmware to move to. | nowhere yet | to write |
 | `widget-shows-nothing.md` | *LVGL support required*, the CPU-limit back-off, a missing service widget. | nowhere yet | to write |
 | [`collecting-logs.md`](collecting-logs.md) | Switching on *log to card*, where the files land, which script writes which of them, and what a useful report contains. | written | written |
+| [`low-memory.md`](low-memory.md) | The radio grows slow or runs short of memory over a long session: the EdgeTX releases that lose memory on every screen rebuild, the version to move to, and the log lines that help to see it coming. | written | written |
