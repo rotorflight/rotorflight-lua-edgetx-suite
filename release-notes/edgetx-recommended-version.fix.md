@@ -1,0 +1,1 @@
+- **EdgeTX 2.12.6 or later (2.11.9 or later on the 2.11 line) is recommended: earlier releases lose memory each time a screen is rebuilt (`troubleshooting/low-memory`)**
