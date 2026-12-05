@@ -1,5 +1,6 @@
 -- Checks that a box's thresholds grade the state field the box prints, for the time objects
--- (flight clock, flight count, lifetime total) and for the stats text box, offline:
+-- (flight clock, flight count, lifetime total) and for the stats text box, after the box's
+-- transform, offline:
 --
 --   lua5.3 bin/dashboard/verify_threshold_value.lua
 --
@@ -153,6 +154,37 @@ do
     { derived = { rpm = 0 }, flight = { armed = false, current = {}, last = {} } }, {
     { what = "max 1500", set = setMax(1500), text = "1500", colour = ORANGE },
     { what = "max 2500", set = setMax(2500), text = "2500", colour = YELLOW },
+  })
+end
+
+-- 6. The box's transform: the text applies it before printing, so the colour grades the
+-- transformed number, on every path the stats colour getter reads.
+for _, stattype in ipairs({ "count", "none" }) do
+  local fields = { type = "text", subtype = "stats", source = "rpm", transform = 2 }
+  if stattype ~= "none" then fields.stattype = stattype end
+  walk("text/stats " .. stattype .. " transform 2", Text, thresholdBox(fields, 1000, 2000),
+    { derived = { rpm = 0 }, flight = { armed = false, current = {}, last = {} } }, {
+    { what = "at 750", set = setDerived(750), text = "1500", colour = ORANGE },
+    { what = "at 1500", set = setDerived(1500), text = "3000", colour = YELLOW },
+    { what = "at 400", set = setDerived(400), text = "800", colour = RED },
+  })
+end
+walk("text/stats none transform floor", Text,
+  thresholdBox({ type = "text", subtype = "stats", source = "rpm", transform = "floor" }, 1000, 2000),
+  { derived = { rpm = 0 }, flight = { armed = false, current = {}, last = {} } }, {
+  { what = "at 1000.6", set = setDerived(1000.6), text = "1000", colour = RED },
+  { what = "at 2000.6", set = setDerived(2000.6), text = "2000", colour = ORANGE },
+})
+do
+  local key = Utils.statFields("rpm", "max")
+  local function setMax(value)
+    return function(state) state.flight.last[key] = value end
+  end
+  walk("text/stats max transform 2", Text,
+    thresholdBox({ type = "text", subtype = "stats", source = "rpm", stattype = "max", transform = 2 }, 1000, 2000),
+    { derived = { rpm = 0 }, flight = { armed = false, current = {}, last = {} } }, {
+    { what = "max 750", set = setMax(750), text = "1500", colour = ORANGE },
+    { what = "max 1500", set = setMax(1500), text = "3000", colour = YELLOW },
   })
 end
 

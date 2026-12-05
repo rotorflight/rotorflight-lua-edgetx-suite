@@ -247,6 +247,12 @@ function Render.render(nodes, rect, box, state, themeCommon, utils)
       if isTemp and isFahr and type(statValue) == "number" then
         statValue = (statValue * 9 / 5) + 32
       end
+      -- The box's transform, applied after the unit conversion as formatWithUnit applies it
+      -- before the text is printed, so the thresholds see the number on the screen.
+      local transform = box and box.transform
+      if transform ~= nil then
+        statValue = utils.applyTransform(statValue, utils.resolveValue(transform, box, state))
+      end
       if statValue == lastColorInput and cachedColor ~= nil then
         return cachedColor
       end
