@@ -19,7 +19,8 @@
 -- theme on the internal names matches every state in every world; a user theme on the displayed
 -- words still matches where those words are displayed; a threshold on the text listing why arming is
 -- blocked still wins over DISARMED while that text is shown; a bundle whose word for one state is
--- another state's internal name does not change which colour the state gets.
+-- another state's internal name does not change which colour the state gets, and no shipped bundle
+-- has such a word.
 -- Exit status: 0 green, 1 failed expectations.
 
 local ROOT = "."
@@ -298,5 +299,18 @@ do
   end
 end
 
+-- 4. In the shipped bundles no displayed word is another state's internal name. A theme listing
+-- the displayed words relies on that: the internal name is tried first, so such a word would be
+-- taken for the other state.
+local IS_NAME = {}
+for _, key in ipairs(NAMES) do IS_NAME[key] = true end
+for _, pair in ipairs({ { "en", EN }, { "de", DE } }) do
+  for key, word in pairs(pair[2].widgets.governor) do
+    check(not (IS_NAME[word] and word ~= key), string.format("%s bundle: the word for %s, %s, is not another state's internal name",
+      pair[1], key, tostring(word)))
+  end
+end
+
 print(string.format("%d governor colour checks, %d failures", checks, failures))
+Stubs.releaseCard()
 os.exit(failures == 0 and 0 or 1)

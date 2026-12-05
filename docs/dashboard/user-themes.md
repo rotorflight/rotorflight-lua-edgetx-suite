@@ -154,9 +154,10 @@ For governor status boxes (`type = "text"`, `subtype = "governor"`), thresholds 
 Use the internal state names in thresholds: `OFF`, `IDLE`, `SPOOLUP`, `RECOVERY`, `ACTIVE`,
 `THROFF`, `LOSTHS`, `AUTOROT`, `BAILOUT`, `DISABLED`, `UNKNOWN`, and `DISARMED`, which the box
 matches whenever the model is not armed. The widget first tries these names and then the
-displayed label, so the internal form keeps a user theme independent of the radio language; a
-theme that lists the displayed words still matches them where they are displayed. While the box
-lists the reasons arming is blocked, it tries that text first.
+displayed label, so the internal form keeps a user theme independent of the radio language. A
+theme that lists the displayed words still matches them where they are displayed, as long as no
+word is also the internal name of another state, which none is in the shipped languages. While
+the box lists the reasons arming is blocked, it tries that text first.
 
 Write box and page titles in the plain text you want displayed. The installed archive contains
 the i18n runtime (`i18n/init.lua`) but no locale bundles; `@i18n(...)@` markers in a user theme are
