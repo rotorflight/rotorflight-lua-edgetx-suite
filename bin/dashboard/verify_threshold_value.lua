@@ -1,5 +1,5 @@
--- Checks that a box's thresholds grade the value the box prints, for the time objects (flight
--- clock, flight count, lifetime total) and for the stats text box, offline:
+-- Checks that a box's thresholds grade the state field the box prints, for the time objects
+-- (flight clock, flight count, lifetime total) and for the stats text box, offline:
 --
 --   lua5.3 bin/dashboard/verify_threshold_value.lua
 --
@@ -155,6 +155,8 @@ do
     { what = "max 2500", set = setMax(2500), text = "2500", colour = YELLOW },
   })
 end
+
+Stubs.releaseCard()
 
 print(string.format("%d threshold value checks, %d failures", checks, failures))
 os.exit(failures == 0 and 0 or 1)
