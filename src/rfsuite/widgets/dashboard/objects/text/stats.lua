@@ -46,10 +46,24 @@ local function useFahrenheit()
   return tonumber(localizations and localizations.temperature_unit) == 1
 end
 
+-- Settings > Localization > Altitude Unit, 1 being feet. An altitude is recorded in metres; with
+-- feet chosen the box prints it in whole feet. Read where the box is rendered, not per frame: a
+-- change of the setting reloads the preferences and rebuilds the dashboard.
+local FEET_PER_METRE = 3.28084
+
+local function useFeet()
+  local prefs = type(_G) == "table" and _G.rfsuite and _G.rfsuite.preferences or nil
+  local localizations = prefs and prefs.localizations or nil
+  return tonumber(localizations and localizations.altitude_unit) == 1
+end
+
 function Render.render(nodes, rect, box, state, themeCommon, utils)
+  local feet = useFeet()
+
   local function formatWithUnit(value, src)
     local adjustedValue = value
     local unit = utils.resolveValue(box.unit, box, state)
+    local wholeFeet = false
 
     if src == "esc_temp" or src == "mcu_temp" or src == "temp_esc" or src == "temp_mcu" then
       if useFahrenheit() and type(adjustedValue) == "number" then
@@ -58,10 +72,15 @@ function Render.render(nodes, rect, box, state, themeCommon, utils)
       else
         unit = "°C"
       end
+    elseif feet and (src == "altitude" or src == "GAlt") and type(adjustedValue) == "number" then
+      adjustedValue = adjustedValue * FEET_PER_METRE
+      unit = "ft"
+      wholeFeet = true
     end
 
     local transformed = utils.applyTransform(adjustedValue, utils.resolveValue(box.transform, box, state))
-    local decimals = utils.resolveValue(box.decimals, box, state)
+    local decimals = nil
+    if not wholeFeet then decimals = utils.resolveValue(box.decimals, box, state) end
     return utils.appendUnit(utils.formatDisplayValue(transformed, decimals), unit)
   end
 
