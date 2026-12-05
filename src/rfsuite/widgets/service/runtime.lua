@@ -370,9 +370,9 @@ local function tickRuntimes(self)
   if s then s.event_context = nil end
 end
 
--- The dashboard's own line for the wait (its compileStatusLine), nil while nothing is held: the
--- same test as compileHoldsConnect, so a retry of the data move behind the connection keeps the
--- normal status. The second value names the state for the log.
+-- The dashboard's own words for the wait (its compileStatusLine and splash title), nil while nothing
+-- is held: the same test as compileHoldsConnect, so a retry of the data move behind the connection
+-- keeps the normal status. The second value names the state for the log.
 --
 -- The pass is this widget's own once its gate has been asked (false: the gate holds nothing), else,
 -- while it has stood down from the start, the one the dashboard drives: both widgets run in one Lua
@@ -389,11 +389,9 @@ local function compileStatusText(t)
     return (t and t("app.preparing")) or "Preparing suite", "compiling"
   end
   if not pass.needsRestart() then return nil, nil end
-  if _G.rfsuite.paths.moveFailed then
-    return (t and t("app.restart_radio.move_failed")) or "Settings not moved: card full? Please restart the radio.",
-      "restart asked, data move failed"
-  end
-  return (t and t("app.restart_radio.splash")) or "Suite updated. Please restart the radio.", "restart asked"
+  -- The short request, as the dashboard's splash title has it: a tile is often a small zone, and the
+  -- full sentence (and the one about a failed data move, which the tool reports) does not fit there.
+  return (t and t("app.restart_radio.title")) or "Restart the radio", "restart asked"
 end
 
 -- What the tile reports. Three states, in the order a start goes through them: no link, link up

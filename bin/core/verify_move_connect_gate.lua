@@ -6,8 +6,8 @@
 -- A pass that holds keeps the event runtime from running, and so does the restart request after it.
 -- A retry of the move of the pilot's data after a failed attempt runs behind the connection: the
 -- widget goes on stepping it while the event runtime runs.
--- The service widget's tile says why it waits -- the dashboard's lines for the pass and for the
--- restart -- whether it drives the pass itself or stands down beside a dashboard that does.
+-- The service widget's tile says why it waits -- the dashboard's line for the pass and its short
+-- request to restart -- whether it drives the pass itself or stands down beside a dashboard that does.
 -- Exit status: 0 green, 1 failed expectations.
 
 local ROOT = "."
@@ -92,15 +92,13 @@ local function tileText(widget)
 end
 
 local PREPARING = "Preparing suite"
-local RESTART = "Suite updated. Please restart the radio."
-local MOVE_FAILED = "Settings not moved: card full? Please restart the radio."
+local RESTART = "Restart the radio"
 -- The same lines from the German table: the English ones above are also the fallbacks in the code,
 -- so only a second locale shows that the keys are found.
 local I18n = requireModule("i18n/init.lua")
 local DE = {
   PREPARING = "Bereite Suite vor",
-  RESTART = "Suite aktualisiert. Bitte den Sender neu starten.",
-  MOVE_FAILED = "Einstellungen nicht umgezogen: Karte voll? Bitte den Sender neu starten.",
+  RESTART = "Sender neu starten",
 }
 local function germanText(widget)
   local own = widget.i18n
@@ -139,8 +137,8 @@ for _, info in ipairs(WIDGETS) do
       text = tileText(widget)
       local german = germanText(widget)
       _G.rfsuite.paths.moveFailed = nil
-      check(text == MOVE_FAILED, "service: after a failed data move the tile says so (" .. tostring(text) .. ")")
-      check(german == DE.MOVE_FAILED, "service: the failed-move line comes from the translation (" .. tostring(german) .. ")")
+      check(text == RESTART, "service: after a failed data move the tile asks for the restart the same way (" .. tostring(text) .. ")")
+      check(german == DE.RESTART, "service: so does the German one (" .. tostring(german) .. ")")
     end
   end
 
