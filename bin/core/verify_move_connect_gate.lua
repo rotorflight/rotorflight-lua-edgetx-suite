@@ -6,6 +6,8 @@
 -- A pass that holds keeps the event runtime from running, and so does the restart request after it.
 -- A retry of the move of the pilot's data after a failed attempt runs behind the connection: the
 -- widget goes on stepping it while the event runtime runs.
+-- The service widget's tile says why it waits -- the dashboard's lines for the pass and for the
+-- restart -- whether it drives the pass itself or stands down beside a dashboard that does.
 -- Exit status: 0 green, 1 failed expectations.
 
 local ROOT = "."
@@ -73,6 +75,26 @@ local function cycles(widget, n)
   end
 end
 
+-- The tile's status line: the second label of the tree the service widget builds. update() first,
+-- so the refresh builds a fresh tree rather than keeping the last one.
+local function tileText(widget)
+  widget.update(widget, {})
+  widget.refresh(widget)
+  local tree = Stubs.lvgl.trees[#Stubs.lvgl.trees]
+  local labels = 0
+  for _, node in ipairs(tree or {}) do
+    if node.type == "label" then
+      labels = labels + 1
+      if labels == 2 then return tostring(node.text) end
+    end
+  end
+  return nil
+end
+
+local PREPARING = "Preparing suite"
+local RESTART = "Suite updated. Please restart the radio."
+local MOVE_FAILED = "Settings not moved: card full? Please restart the radio."
+
 for _, info in ipairs(WIDGETS) do
   -- Holding: nothing runs until the pass is through, and not while the restart is asked for.
   do
@@ -83,10 +105,22 @@ for _, info in ipairs(WIDGETS) do
     cycles(widget, 40)
     check(pass.steps > 0, info.name .. ": a holding pass is stepped")
     check(wakes == 0, info.name .. ": a holding pass keeps the event runtime from running")
+    if info.name == "service" then
+      local text = tileText(widget)
+      check(text == PREPARING, "service: the tile names the pass, not a missing link (" .. tostring(text) .. ")")
+    end
     pass.running = false
     pass.restart = true
     cycles(widget, 40)
     check(wakes == 0, info.name .. ": the restart request keeps it from running")
+    if info.name == "service" then
+      local text = tileText(widget)
+      check(text == RESTART, "service: the tile asks for the restart (" .. tostring(text) .. ")")
+      _G.rfsuite.paths.moveFailed = true
+      text = tileText(widget)
+      _G.rfsuite.paths.moveFailed = nil
+      check(text == MOVE_FAILED, "service: after a failed data move the tile says so (" .. tostring(text) .. ")")
+    end
   end
 
   -- Behind the connection: the event runtime runs and the pass is stepped alongside.
@@ -98,11 +132,52 @@ for _, info in ipairs(WIDGETS) do
     cycles(widget, 60)
     check(wakes > 0, info.name .. ": a retry behind the connection lets the event runtime run")
     check(pass.steps > 0, info.name .. ": the retry is stepped")
+    if info.name == "service" then
+      local text = tileText(widget)
+      check(text ~= PREPARING and text ~= RESTART and text ~= nil,
+        "service: a retry behind the connection keeps the link status on the tile (" .. tostring(text) .. ")")
+    end
     local steps = pass.steps
     pass.running = false
     cycles(widget, 40)
     check(pass.steps == steps + 1 or pass.steps == steps, info.name .. ": a finished retry is not stepped on")
   end
+end
+
+-- Both widgets on one model, the dashboard driving the pass: the service widget stands down before
+-- its own gate is ever asked, and its tile still has to name the wait.
+do
+  local pass = standIn(false)
+  _G.rfsuite.modules[PRECOMPILE] = pass.module
+  local dashboard = newWidget(WIDGETS[1])
+  local service = newWidget(WIDGETS[2])
+  local function both(n)
+    for _ = 1, n do
+      Stubs.tick()
+      dashboard.background(dashboard)
+      service.background(service)
+    end
+  end
+  both(40)
+  check(service._standingDown == true, "control: the service widget stands down beside the dashboard")
+  local text = tileText(service)
+  check(text == PREPARING, "service beside the dashboard: the tile names the pass (" .. tostring(text) .. ")")
+  pass.running = false
+  pass.restart = true
+  both(40)
+  text = tileText(service)
+  check(text == RESTART, "service beside the dashboard: the tile asks for the restart (" .. tostring(text) .. ")")
+end
+
+-- No pass: a tree that is already compiled. The tile reads the link, and painting it loads nothing.
+do
+  _G.rfsuite.modules[PRECOMPILE] = nil
+  local widget = newWidget(WIDGETS[2])
+  cycles(widget, 10)
+  local text = tileText(widget)
+  check(text ~= nil and text ~= PREPARING and text ~= RESTART,
+    "control: without a pass the tile reads the link (" .. tostring(text) .. ")")
+  check(_G.rfsuite.modules[PRECOMPILE] == nil, "service: painting the tile does not load lib/precompile.lua")
 end
 
 if failures > 0 then

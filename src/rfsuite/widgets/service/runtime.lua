@@ -370,8 +370,34 @@ local function tickRuntimes(self)
   if s then s.event_context = nil end
 end
 
+-- The dashboard's own line for the wait (its compileStatusLine), nil while nothing is held: the
+-- same test as compileHoldsConnect, so a retry of the data move behind the connection keeps the
+-- normal status. The second value names the state for the log.
+--
+-- The pass is this widget's own while it drives the work, else the one the dashboard drives while
+-- this widget stands down: both widgets run in one Lua state, so that is the same module table, found
+-- in the loader's cache. Never loaded from here: a tree that needs no pass has the module let go, and
+-- a load per repaint would bring it back for good.
+local PRECOMPILE_PATH = _G.rfsuite.paths.core .. "/lib/precompile.lua"
+
+local function compileStatusText(t)
+  local pass = Compile or (_G.rfsuite.modules and _G.rfsuite.modules[PRECOMPILE_PATH])
+  if type(pass) ~= "table" then return nil, nil end
+  if pass.isRunning() then
+    if pass.runsBehindConnection() then return nil, nil end
+    return (t and t("app.preparing")) or "Preparing suite", "compiling"
+  end
+  if not pass.needsRestart() then return nil, nil end
+  if _G.rfsuite.paths.moveFailed then
+    return (t and t("app.restart_radio.move_failed")) or "Settings not moved: card full? Please restart the radio.",
+      "restart asked, data move failed"
+  end
+  return (t and t("app.restart_radio.splash")) or "Suite updated. Please restart the radio.", "restart asked"
+end
+
 -- What the tile reports. Three states, in the order a start goes through them: no link, link up
--- with the connect chain still running, and ready.
+-- with the connect chain still running, and ready. Ahead of them the compile pass after an install
+-- and the restart it asks for: the connection is held back then, so "no link" would be wrong.
 local function readStatus(self)
   local status = { link = false, tasksDone = true, done = nil, total = nil, craftName = nil }
 
@@ -409,7 +435,14 @@ local function readStatus(self)
   local t = (self.i18n and type(self.i18n.t) == "function") and self.i18n.t or nil
   local mspErr = (s and s.mspLastError) or (_G.rfsuite and _G.rfsuite.diagnostics and _G.rfsuite.diagnostics.mspLastError)
   local mspErrorKind = (s and s.mspErrorKind) or (_G.rfsuite and _G.rfsuite.diagnostics and _G.rfsuite.diagnostics.mspErrorKind)
-  if not status.link then
+  local compileText, compileState = compileStatusText(t)
+  if compileState ~= self._compileShown then
+    self._compileShown = compileState
+    log("tile: " .. (compileState and ("compile pass holds the connection, " .. compileState) or "link status"), "debug")
+  end
+  if compileText then
+    status.text = compileText
+  elseif not status.link then
     status.text = (t and t("widgets.service.waiting_for_link")) or "Waiting for MSP link"
   elseif status.refusedVersion then
     local fmt = (t and t("widgets.service.api_unsupported")) or "MSP API %s not supported"
