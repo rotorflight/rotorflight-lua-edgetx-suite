@@ -495,7 +495,7 @@ function M.build(ctx)
 			get = function() return ui.config.voltage_drop_rate end,
 			set = getVoltageSetter(),
 			enabled = isTuningEnabled,
-			helpText = pageText(i18n, "help_voltage_drop_rate", "Limits how quickly filtered voltage may fall in voltage mode to reduce brief load-sag spikes affecting SmartFuel."),
+			helpText = pageText(i18n, "help_voltage_drop_rate", "Limits how fast the voltage track may fall, per cell, so a brief sag under load does not pull SmartFuel down; in VOLTAGE and COMBINED. 0 = no limit."),
 			helpTitle = pageText(i18n, "voltage_drop_rate", "Voltage drop rate"),
 			onHelp = getInlineHelpHandler(),
 			display = function(v) return tostring(v) .. " mV/s" end
