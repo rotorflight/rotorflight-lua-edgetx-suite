@@ -39,9 +39,11 @@ Theme.boxes = {
     fillbgcolor = COLOR_THEME_SECONDARY2,
     maxtextcolor = YELLOW,
     maxfont = SMLSIZE,
-    maxposition = "top",
+    maxposition = "bottom",
     maxalign = CENTER,
-    maxpaddingtop = 300,
+    maxpaddingbottom = 26,
+    maxpaddingleft = 0,
+    maxpaddingright = 0,
     thresholds = {
       { value = 500, fillcolor = BLUE },
       { value = 2000, fillcolor = GREEN },
@@ -127,9 +129,11 @@ Theme.boxes = {
     fillbgcolor = COLOR_THEME_SECONDARY2,
     maxtextcolor = YELLOW,
     maxfont = SMLSIZE,
-    maxposition = "top",
+    maxposition = "bottom",
     maxalign = CENTER,
-    maxpaddingtop = 300,
+    maxpaddingbottom = 26,
+    maxpaddingleft = 0,
+    maxpaddingright = 0,
     value_offset_y = function(_, state)
       if isCompactDisplay(state) then
         return 6

@@ -1,0 +1,1 @@
+- **@RT-RC Nitro and @SRB-RC show the link quality in % on every page, and @AERC Nitro shows its in-flight maxima under the gauges on every screen size (`widgets/dashboard/themes`)** (#596)
