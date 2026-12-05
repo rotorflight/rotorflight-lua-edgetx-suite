@@ -94,6 +94,21 @@ end
 local PREPARING = "Preparing suite"
 local RESTART = "Suite updated. Please restart the radio."
 local MOVE_FAILED = "Settings not moved: card full? Please restart the radio."
+-- The same lines from the German table: the English ones above are also the fallbacks in the code,
+-- so only a second locale shows that the keys are found.
+local I18n = requireModule("i18n/init.lua")
+local DE = {
+  PREPARING = "Bereite Suite vor",
+  RESTART = "Suite aktualisiert. Bitte den Sender neu starten.",
+  MOVE_FAILED = "Einstellungen nicht umgezogen: Karte voll? Bitte den Sender neu starten.",
+}
+local function germanText(widget)
+  local own = widget.i18n
+  widget.i18n = I18n.new("de")
+  local text = tileText(widget)
+  widget.i18n = own
+  return text
+end
 
 for _, info in ipairs(WIDGETS) do
   -- Holding: nothing runs until the pass is through, and not while the restart is asked for.
@@ -108,6 +123,8 @@ for _, info in ipairs(WIDGETS) do
     if info.name == "service" then
       local text = tileText(widget)
       check(text == PREPARING, "service: the tile names the pass, not a missing link (" .. tostring(text) .. ")")
+      text = germanText(widget)
+      check(text == DE.PREPARING, "service: the line comes from the translation (" .. tostring(text) .. ")")
     end
     pass.running = false
     pass.restart = true
@@ -116,10 +133,14 @@ for _, info in ipairs(WIDGETS) do
     if info.name == "service" then
       local text = tileText(widget)
       check(text == RESTART, "service: the tile asks for the restart (" .. tostring(text) .. ")")
+      text = germanText(widget)
+      check(text == DE.RESTART, "service: the restart line comes from the translation (" .. tostring(text) .. ")")
       _G.rfsuite.paths.moveFailed = true
       text = tileText(widget)
+      local german = germanText(widget)
       _G.rfsuite.paths.moveFailed = nil
       check(text == MOVE_FAILED, "service: after a failed data move the tile says so (" .. tostring(text) .. ")")
+      check(german == DE.MOVE_FAILED, "service: the failed-move line comes from the translation (" .. tostring(german) .. ")")
     end
   end
 
@@ -178,6 +199,28 @@ do
   check(text ~= nil and text ~= PREPARING and text ~= RESTART,
     "control: without a pass the tile reads the link (" .. tostring(text) .. ")")
   check(_G.rfsuite.modules[PRECOMPILE] == nil, "service: painting the tile does not load lib/precompile.lua")
+  -- A pass this widget's gate did not hold for (one the tool started from the dashboard on a tree the
+  -- widgets do not compile) does not put the wait on the tile.
+  local pass = standIn(false)
+  _G.rfsuite.modules[PRECOMPILE] = pass.module
+  text = tileText(widget)
+  _G.rfsuite.modules[PRECOMPILE] = nil
+  check(text ~= nil and text ~= PREPARING, "service: a pass its gate did not hold for stays off the tile (" .. tostring(text) .. ")")
+
+  -- Standing down beside a dashboard that found no pass: the tile looks in the cache, finds nothing
+  -- and loads nothing.
+  local dashboard = newWidget(WIDGETS[1])
+  local service = newWidget(WIDGETS[2])
+  for _ = 1, 20 do
+    Stubs.tick()
+    dashboard.background(dashboard)
+    service.background(service)
+  end
+  check(service._standingDown == true, "control: the service widget stands down beside the dashboard, no pass")
+  text = tileText(service)
+  check(text ~= nil and text ~= PREPARING and text ~= RESTART,
+    "control: standing down without a pass the tile reads the link (" .. tostring(text) .. ")")
+  check(_G.rfsuite.modules[PRECOMPILE] == nil, "service standing down: painting the tile does not load lib/precompile.lua")
 end
 
 if failures > 0 then

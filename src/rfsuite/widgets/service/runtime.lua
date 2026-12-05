@@ -374,14 +374,15 @@ end
 -- same test as compileHoldsConnect, so a retry of the data move behind the connection keeps the
 -- normal status. The second value names the state for the log.
 --
--- The pass is this widget's own while it drives the work, else the one the dashboard drives while
--- this widget stands down: both widgets run in one Lua state, so that is the same module table, found
--- in the loader's cache. Never loaded from here: a tree that needs no pass has the module let go, and
--- a load per repaint would bring it back for good.
+-- The pass is this widget's own once its gate has been asked (false: the gate holds nothing), else,
+-- while it has stood down from the start, the one the dashboard drives: both widgets run in one Lua
+-- state, so that is the same module table, found in the loader's cache. Never loaded from here: a
+-- tree that needs no pass has the module let go, and a load per repaint would bring it back for good.
 local PRECOMPILE_PATH = _G.rfsuite.paths.core .. "/lib/precompile.lua"
 
 local function compileStatusText(t)
-  local pass = Compile or (_G.rfsuite.modules and _G.rfsuite.modules[PRECOMPILE_PATH])
+  local pass = Compile
+  if pass == nil then pass = _G.rfsuite.modules and _G.rfsuite.modules[PRECOMPILE_PATH] end
   if type(pass) ~= "table" then return nil, nil end
   if pass.isRunning() then
     if pass.runsBehindConnection() then return nil, nil end

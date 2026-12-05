@@ -1,1 +1,1 @@
-- **The service widget's tile says *Preparing suite* while the suite is prepared after an install or an update, and then asks for the restart of the radio, instead of *Waiting for MSP link* (`widgets/service`)**
+- **The service tile says *Preparing suite* after an install, then asks for the radio restart, instead of *Waiting for MSP link* (`widgets/service`)** (#959)
