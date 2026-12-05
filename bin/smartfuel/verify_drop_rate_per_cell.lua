@@ -53,7 +53,8 @@ local TICKS = 120
 
 -- One run, one wakeup per second. opts: cells (configured count), voltageCells (cells in the fed
 -- voltage), rate (FC voltage drop rate, mV/s; nil = none), fallLimit (legacy preference, raw),
--- startLow (fed LOW from the start), maxCell (centivolts).
+-- startLow (fed LOW from the start), high and low (the cell voltages, default HIGH and LOW),
+-- charge (charge drop rate, raw, default 250 = 2.50 %/s), maxCell (centivolts).
 local function run(opts)
   local Smart = assert(loadfile(SMART))()
   local fcField = opts.rate ~= nil
@@ -61,7 +62,7 @@ local function run(opts)
     isConnected = true,
     apiVersion = fcField and "12.09" or "12.08",
     smartfuel_config = fcField and {
-      smartfuel_mode = 0, voltage_drop_rate = opts.rate, charge_drop_rate = 250, sag_gain = 0,
+      smartfuel_mode = 0, voltage_drop_rate = opts.rate, charge_drop_rate = opts.charge or 250, sag_gain = 0,
     } or nil,
     battery_config = {
       batteryCellCount = opts.cells,
@@ -80,7 +81,7 @@ local function run(opts)
   local fuel = {}
   for t = 1, TICKS do
     clock = clock + 100
-    local cell = (opts.startLow or t > STEP_AT) and LOW or HIGH
+    local cell = (opts.startLow or t > STEP_AT) and (opts.low or LOW) or (opts.high or HIGH)
     tele = { voltage = cell * n }
     Smart.wakeup()
     local sf = rfsuite.session.smartfuel
@@ -136,12 +137,17 @@ end
 currentLeg = "rate 0"
 do
   local fuel = run({ cells = 4, rate = 0 })
-  -- With the voltage unlimited, only the charge drop rate (2.50 %/s here) holds the estimate back,
-  -- so 2 s after the step it has fallen 5 points; any voltage limit would leave it higher.
-  local unlimited = math.max(settled[4], high - 2 * 2.5)
-  check(near(fuel[STEP_AT + 2], unlimited),
-    string.format("2 s after the step only the charge drop rate holds it back (fuel=%s, expected=%s)",
-      fmt(fuel[STEP_AT + 2]), fmt(unlimited)))
+  -- With no voltage limit the first wake after the step reaches the low voltage. Seen on one cell,
+  -- stepping 0.30 V, with the charge drop rate out of the way: even the highest rate the page offers,
+  -- 250 mV/s, covers only 0.25 V of that step in that one second.
+  local quickSettled = run({ cells = 1, high = 4.10, low = 3.80, charge = 100000, rate = 0, startLow = true })[TICKS]
+  local unlimited = run({ cells = 1, high = 4.10, low = 3.80, charge = 100000, rate = 0 })
+  local highest = run({ cells = 1, high = 4.10, low = 3.80, charge = 100000, rate = 250 })
+  check(near(unlimited[STEP_AT + 1], quickSettled),
+    string.format("one cell, 4.10 to 3.80 V: settled on the first wake after it (fuel=%s, settled=%s)",
+      fmt(unlimited[STEP_AT + 1]), fmt(quickSettled)))
+  check(type(highest[STEP_AT + 1]) == "number" and highest[STEP_AT + 1] > quickSettled + 0.5,
+    string.format("control: at 250 mV/s it is not settled on that wake (fuel=%s)", fmt(highest[STEP_AT + 1])))
   check(near(fuel[STEP_AT + 10], settled[4]),
     string.format("settled 10 s after the step (fuel=%s, settled=%s)", fmt(fuel[STEP_AT + 10]), fmt(settled[4])))
   check(near(fuel[TICKS], settled[4]),
