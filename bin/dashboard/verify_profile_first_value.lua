@@ -139,6 +139,13 @@ local function dashboardConnect(label, pid, rate, from)
   for n = 1, from - 1 do pass(n) end
   check(widget.state.profile == nil and widget.state.rateProfile == nil,
     label .. ": the tiles stay empty while the profile sensors have not answered")
+  -- What a box tile draws for that state, through the real source map and value format.
+  local Utils = _G.__rfsuiteObjectsCommonModule
+    or assert(loadfile(root .. "/src/rfsuite/widgets/dashboard/objects/common.lua"))()
+  for _, source in ipairs({ "pid_profile", "rate_profile" }) do
+    local text = Utils.formatDisplayValue(Utils.applyTransform(Utils.mapTelemetrySource(source, widget.state), "floor"))
+    check(text == "--", label .. ": a " .. source .. " box reads -- before the sensor answers (reads " .. tostring(text) .. ")")
+  end
   local n = from
   while n < from + 60 and not (widget.state.profile == pid and widget.state.rateProfile == rate) do
     pass(n); n = n + 1
