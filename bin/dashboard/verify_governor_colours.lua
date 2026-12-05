@@ -271,6 +271,17 @@ for _, world in ipairs(WORLDS) do
   end
 end
 
+-- 2b'. A list naming one state both ways, with two colours: the internal name decides.
+for _, world in ipairs(WORLDS) do
+  if not world.packaged then
+    local word = world.bundle.widgets.governor.THROFF
+    local list = { { value = word, textcolor = 0x4001 }, { value = "THROFF", textcolor = 0x4002 } }
+    local got = colourIn(world, userTheme(list), armedIn(5), word)
+    check(got == 0x4002, string.format("user theme naming throttle off as %s and THROFF %s: colour %s, expected %s",
+      tostring(word), world.name, tostring(got), tostring(0x4002)))
+  end
+end
+
 -- 2c. While the box lists why arming is blocked, a threshold on that text wins over DISARMED.
 for _, world in ipairs(WORLDS) do
   local reason = world.ctx.t("app.modules.fblstatus.arming_disable_flag_7", "Throttle")

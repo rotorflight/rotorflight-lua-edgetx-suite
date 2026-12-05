@@ -191,16 +191,12 @@ local function governorColor(state, box, utils, compiled)
   if type(box and box.thresholds) == "table" and #box.thresholds > 0 and utils and type(utils.resolveThresholdColor) == "function" then
     -- The state's internal name first, then the text the box shows, which keeps a theme that
     -- lists the displayed words working. While the box shows the reasons arming is blocked, that
-    -- text is what it shows, so there the text comes first, as it always has.
-    local first = stateKey(state)
-    local second = armingDisableFlagsToText(state)
-    if second then
-      first, second = second, first
-    else
-      second = governorText(state)
-    end
-    local threshColor = utils.resolveThresholdColor(first, box.thresholds, nil, false, box, state, nil, compiled)
+    -- text is what it shows, so there the text comes first, as it always has. The second try is
+    -- only worked out when the first has matched nothing.
+    local reasons = armingDisableFlagsToText(state)
+    local threshColor = utils.resolveThresholdColor(reasons or stateKey(state), box.thresholds, nil, false, box, state, nil, compiled)
     if threshColor == nil then
+      local second = reasons and stateKey(state) or governorText(state)
       threshColor = utils.resolveThresholdColor(second, box.thresholds, nil, false, box, state, nil, compiled)
     end
     if threshColor ~= nil then
