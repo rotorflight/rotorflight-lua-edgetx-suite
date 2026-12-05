@@ -21,10 +21,10 @@ armed.
 
 | Setting | What it does |
 | --- | --- |
-| Firmware Source | Which estimate the flight controller computes: *OFF (LOCAL)*, *VOLTAGE*, *CURRENT* or *COMBINED*. Combined takes the more pessimistic of voltage and current. The four names follow the radio's language; the Helicopter Setup wizard's ESC step offers the same list. |
-| Voltage drop rate | How fast the filtered voltage may fall in voltage mode, so that a brief sag under load does not pull the estimate down. 0 to 250 mV/s, default 10. |
+| Firmware Source | Which estimate the flight controller computes: *OFF (LOCAL)*, *VOLTAGE*, *CURRENT* or *COMBINED*. Combined takes the more pessimistic of voltage and current. Every mode other than *OFF (LOCAL)* needs the flight controller to measure the pack voltage. The four names follow the radio's language; the Helicopter Setup wizard's ESC step offers the same list. |
+| Voltage drop rate | How fast the filtered voltage of each cell may fall in voltage mode, so that a brief sag under load does not pull the estimate down. 0 to 250 mV/s per cell, default 10; 0 sets no limit. On a 6S pack the default lets the pack voltage fall 60 mV/s. |
 | Charge drop rate | How fast the reported fuel may drop in voltage mode once the model has been armed. 0.00 to 2.50 %/s in steps of 0.01, default 0.50. |
-| Sag gain | Strength of the load-sag compensation in voltage mode; higher compensates more aggressively. Raise it if the estimate reads too low under load in flight. 0 to 100 %, default 40. |
+| Sag gain | Strength of the load-sag compensation in voltage mode; higher compensates more aggressively. Raise it if the estimate reads too low under load in flight, lower it if it reads too high. 0 to 100 %, default 40. |
 
 The three tuning values apply to an estimate with a voltage track, and are greyed out
 elsewhere: they can be edited with Firmware Source *VOLTAGE* or *COMBINED*, and with *OFF (LOCAL)*
@@ -40,7 +40,11 @@ when the local source under *Power* → *Preferences* is *VOLTAGE* or *COMBINED*
   SD card*.
 - With *OFF (LOCAL)* the radio computes the estimate itself, from the local source set under
   *Power* → *Preferences*. Its voltage estimate (local source *VOLTAGE*) uses the same three
-  tuning values.
+  tuning values, and the voltage drop rate in the same way: per cell, 0 for no limit. The sag gain
+  works differently there: it slows that limit, down to half at 100 %, so with a voltage drop rate
+  of 0 it has no effect. Where neither the flight controller nor this model's preferences carry a
+  voltage drop rate (a flight controller before MSP API 12.09, on a model never saved on this
+  page), the radio keeps its older limit on the pack voltage, 0.05 V/s by default.
 - The radio's own estimate takes the cell count configured on the flight controller's *Battery*
   page. Where that is 0 (auto-detect), it takes the count the flight controller detected when the
   pack was plugged in (sensor `Cel#`), and infers one from the pack voltage only where neither is

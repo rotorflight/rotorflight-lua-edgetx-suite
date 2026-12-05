@@ -1,0 +1,1 @@
+- **SmartFuel's own voltage estimate applies the voltage drop rate per cell, as the flight controller does, and 0 no longer stops it from falling (`setup/power/smartfuel`)**
