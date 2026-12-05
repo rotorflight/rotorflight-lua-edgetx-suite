@@ -105,7 +105,7 @@ Thresholds are evaluated in order (`value <= threshold.value`). Gauge fill thres
 
 For temperature sources (`esc_temp`, `temp_esc`, `mcu_temp`, `temp_mcu`), threshold values are defined in Celsius (°C) in the theme and automatically converted when the radio is configured for Fahrenheit (°F).
 
-#### A percentage arc without thresholds
+#### The colour of a percentage arc
 
 An arc gauge with `unit = "%"` is graded like a fuel gauge: red at 15 % and below, orange at
 30 % and below, green above. The arc takes that colour unless the box gives a `fillcolor` or
