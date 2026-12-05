@@ -55,7 +55,8 @@ function Render.render(nodes, rect, box, state, themeCommon, utils)
     local lastColorTime = nil
     local cachedColor = nil
     colorRef = function()
-      local flightTime = (state and state.flightTime) or 0
+      -- The thresholds grade the seconds the box prints (textGetter above).
+      local flightTime = (state and state.flightSeconds) or 0
       if flightTime == lastColorTime and cachedColor ~= nil then
         return cachedColor
       end

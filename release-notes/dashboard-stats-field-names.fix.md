@@ -1,0 +1,1 @@
+- **Colour thresholds in a user theme now work on the flight time and flight count tiles, which stayed in the first colour (`widgets/dashboard`)** (#596)

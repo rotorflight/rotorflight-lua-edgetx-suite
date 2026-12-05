@@ -235,7 +235,9 @@ function Render.render(nodes, rect, box, state, themeCommon, utils)
       if type(source) == "string" and type(stattype) == "string" and stattype ~= "" then
         statValue = utils.statValue(state, source, stattype)
       end
-      local allowsLiveFallback = (themeCommon and themeCommon.allowStatsLiveFallback and themeCommon.allowStatsLiveFallback(source, stattype)) or
+      -- The same stattypes the text getter falls back to the live value for, so that a box is
+      -- graded by the value it prints.
+      local allowsLiveFallback = stattype == "count" or stattype == "time" or
                                  stattype == nil or stattype == ""
       if statValue == nil and allowsLiveFallback and type(source) == "string" then
         statValue = readDerived(state, source)
