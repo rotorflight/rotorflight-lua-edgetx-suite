@@ -1307,6 +1307,9 @@ perform, exactly as a press does.
 3. `configure.lua` as a factory, or no `configure` key at all.
 4. For a theme shipped from this repository, route every string a pilot reads through i18n. Box
    titles take the `@i18n(key)@` form and the packager replaces the marker while building each locale.
+   The short `title_lowres` a box shows on zones up to 480 px wide takes the same form. A gauge arc
+   with `arcmax` labels its maximum with the translated `Max: <value>` when `maxprefix` is not set;
+   a `maxprefix` is drawn as written, in front of the value, so a shipped theme leaves it out.
    An installed archive contains only `i18n/init.lua`, not the locale bundles, so a theme copied
    into `RFSUITE/user` cannot resolve a new marker at runtime. User themes use plain text for box
    and page titles. Governor threshold values use the internal names documented in

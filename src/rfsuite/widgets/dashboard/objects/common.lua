@@ -1072,7 +1072,14 @@ function Utils.drawContainer(nodes, rect, box, state)
   if not title then return end
 
   if Utils.isLowResolution(state) then
-    local lowTitle = Utils.resolveValue(box.title_lowres, box, state)
+    -- The short title is a translation marker like the title, resolved the same way and cached
+    -- beside it.
+    local rawLow = Utils.resolveValue(box.title_lowres, box, state)
+    if box._lastLowTitleRaw ~= rawLow then
+      box._lastLowTitle = Utils.normalizeTitle(rawLow, state and state.i18n)
+      box._lastLowTitleRaw = rawLow
+    end
+    local lowTitle = box._lastLowTitle
     if type(lowTitle) == "string" and lowTitle ~= "" then
       title = lowTitle
     end

@@ -263,13 +263,13 @@ function M.build(ctx)
     local rpmMinLabel = "Min RPM"
     local rpmMaxLabel = "Max RPM"
     if i18n and i18n.t then
-        local minTranslated = i18n.t("widgets.dashboard.min")
-        if minTranslated and minTranslated ~= "widgets.dashboard.min" and minTranslated ~= "" then
-            rpmMinLabel = minTranslated .. " RPM"
+        local minTranslated = i18n.t("widgets.dashboard.rpm_min")
+        if minTranslated and minTranslated ~= "widgets.dashboard.rpm_min" and minTranslated ~= "" then
+            rpmMinLabel = minTranslated
         end
-        local maxTranslated = i18n.t("widgets.dashboard.max")
-        if maxTranslated and maxTranslated ~= "widgets.dashboard.max" and maxTranslated ~= "" then
-            rpmMaxLabel = maxTranslated .. " RPM"
+        local maxTranslated = i18n.t("widgets.dashboard.rpm_max")
+        if maxTranslated and maxTranslated ~= "widgets.dashboard.rpm_max" and maxTranslated ~= "" then
+            rpmMaxLabel = maxTranslated
         end
     end
 
