@@ -44,6 +44,11 @@ A theme's own settings, such as the voltage range its gauges span, are under
   After an install or an update the suite first prepares its files, and nothing connects until that is
   done: this screen then reads *Preparing suite* over a progress bar, and the standby screen shows the
   same bar in its footer. After that it asks for the restart.
+- **A total time carries an "h".** Wherever a theme shows the model's total flight time, it reads
+  hours and minutes followed by "h": 12:34 h is 12 hours 34 minutes, 0:05 h five minutes. On a tile
+  too narrow for it, as in a half-width screen layout, the total is drawn one font size smaller. A
+  flight's own time reads minutes and seconds, 12:34, and hours and minutes only once that flight
+  reaches an hour.
 
 When local SmartFuel cannot determine the cell count because the maximum cell voltage is
 missing or invalid, current fuel and estimated consumption become unavailable. The dashboard
