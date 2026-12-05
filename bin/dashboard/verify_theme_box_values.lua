@@ -57,8 +57,15 @@ local ZONES = {
   { w = 480, h = 320, set = "std" },
   { w = 480, h = 272, set = "std" },
 }
--- objects/gauge.lua: an arc with its title at the bottom keeps this many pixels for it.
-local ARC_TITLE_BAND = 22
+-- The label height of a font on a zone, from bin/dashboard/edgetx_font_widths.lua; nil for a font
+-- that file has no metrics for (the standard font, 0).
+local function lineHeight(zone, font)
+  local set = Fonts[zone.set]
+  if font == SMLSIZE then return set.XS.line end
+  if font == MIDSIZE then return set.L.line end
+  if font == DBLSIZE then return set.bold_XL.line end
+  return nil
+end
 
 local function exists(rel)
   local f = io.open(ROOT .. "/src/rfsuite/" .. rel, "rb")
@@ -94,7 +101,7 @@ local function labelTexts(nodes)
     if n.type == "label" then
       local text = n.text
       if type(text) == "function" then text = text() end
-      out[#out + 1] = { node = n, text = text }
+      out[#out + 1] = { node = n, text = text, getter = type(n.text) == "function" }
     end
   end
   return out
@@ -150,28 +157,37 @@ for _, themeName in ipairs(THEMES) do
             state.flight = { armed = false, current = {}, last = last }
             for _, item in ipairs(renderEach(theme, arcs, zone, state)) do
               local rect, box = item.rect, item.rect.box
-              local label = nil
+              local label, title = nil, nil
               for _, l in ipairs(labelTexts(item.nodes)) do
-                if type(l.text) == "string" and string.find(l.text, "77", 1, true)
+                if l.getter and type(l.text) == "string" and string.find(l.text, "77", 1, true)
                   and string.find(l.text, "Max", 1, true) then
                   label = l.node
+                elseif not l.getter and box.title ~= nil then
+                  title = l.node
                 end
               end
               local tag = string.format("%s %dx%d, %s arc", where, zone.w, zone.h, tostring(box.source))
               check(label ~= nil, tag .. ": a max label is drawn")
-              if label then
-                local font = Fonts[zone.set].XS
-                local band = box.titlepos == "bottom" and ARC_TITLE_BAND or 0
-                local bottom = rect.y + rect.h - band
-                check(label.y >= rect.y and label.y + font.line <= bottom,
-                  string.format("%s: the max label (y %d..%d) lies inside the tile and above its title (y %d..%d)",
-                    tag, label.y, label.y + font.line, rect.y, bottom))
-                if label.align == CENTER then
-                  local centre = label.x + label.w / 2
-                  local tileCentre = rect.x + rect.w / 2
-                  check(math.abs(centre - tileCentre) <= 1,
-                    string.format("%s: a centred max label is centred on the tile (%.1f, tile %.1f)", tag, centre, tileCentre))
+              check(title ~= nil, tag .. ": a title is drawn")
+              if label and title then
+                -- The title's top, as objects/common.lua places a title at the bottom of a tile.
+                local floor = title.y
+                local line = lineHeight(zone, label.font)
+                if line then
+                  check(label.y >= rect.y and label.y + line <= floor,
+                    string.format("%s: the max label (y %d..%d) lies inside the tile and above its title (y %d)",
+                      tag, label.y, label.y + line, floor))
+                else
+                  -- No metrics here for this font: only where the label starts is checked.
+                  check(label.y >= rect.y and label.y < floor,
+                    string.format("%s: the max label starts inside the tile, above its title (y %d, title %d; font height not checked)",
+                      tag, label.y, floor))
                 end
+                check(label.align == CENTER, tag .. ": the max label is centred")
+                local centre = label.x + label.w / 2
+                local tileCentre = rect.x + rect.w / 2
+                check(math.abs(centre - tileCentre) <= 1,
+                  string.format("%s: the max label's box is centred on the tile (%.1f, tile %.1f)", tag, centre, tileCentre))
               end
             end
           end
