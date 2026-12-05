@@ -188,6 +188,26 @@ do
   })
 end
 
+-- 7. The colour is re-evaluated whenever the value before the transform changes, as the text is:
+-- a box colour given as a function of the state still follows a change that the floor hides,
+walk("text/stats floor, box colour a function", Text, {
+  type = "text", subtype = "stats", source = "rpm", transform = "floor",
+  thresholds = { { value = 0, textcolor = "red" } },
+  textcolor = function(_, state) return (state.derived.rpm < 1500.5) and "yellow" or "orange" end,
+}, { derived = { rpm = 0 }, flight = { armed = false, current = {}, last = {} } }, {
+  { what = "at 1500.1", set = setDerived(1500.1), text = "1500", colour = YELLOW },
+  { what = "at 1500.9", set = setDerived(1500.9), text = "1500", colour = ORANGE },
+})
+-- and a transform given as a function does not move the colour on a frame the text is not
+-- re-evaluated on (the value unchanged).
+walk("text/stats transform a function", Text,
+  thresholdBox({ type = "text", subtype = "stats", source = "rpm",
+    transform = function(_, state) return state.flight.armed and 2 or 1 end }, 1000, 2000),
+  { derived = { rpm = 0 }, flight = { armed = false, current = {}, last = {} } }, {
+  { what = "disarmed at 750", set = setDerived(750), text = "750", colour = RED },
+  { what = "armed, value unchanged", set = function(state) state.flight.armed = true end, colour = RED },
+})
+
 Stubs.releaseCard()
 
 print(string.format("%d threshold value checks, %d failures", checks, failures))
