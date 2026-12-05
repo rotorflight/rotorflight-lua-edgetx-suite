@@ -78,7 +78,7 @@ for _, enabled in ipairs({ false, true }) do
     local h = beginConnect(eq)
     local task, session = h.task, h.session
     eq(h.message.timeout * (h.message.maxRetries + 1) < 25, true, "governor read budget stays below task timeout")
-    h.governorReply(h.message, 2) -- DIRECT; ELECTRO is mode 3.
+    h.governorReply(h.message, 2) -- DIRECT; ELECTRIC is mode 3.
     eq(session.governorMode, 2, "governor reply stores mode")
     eq(task.isComplete(), true, "governor reply completes the task, as before")
     eq(session.governorFeature, nil, "feature is unknown before its reply")
@@ -151,6 +151,19 @@ for _, spec in ipairs({
   end)
 end
 
+-- The locale bundle the stubbed settings module answers from: the real English one, unless a
+-- scenario swaps in its own to see which key a string was looked up under.
+local englishBundle = dofile(sourceRoot .. "i18n/en.lua")
+local bundle = englishBundle
+local function lookup(fullKey)
+  local node = bundle
+  for part in string.gmatch(fullKey, "[^.]+") do
+    if type(node) ~= "table" then return nil end
+    node = node[part]
+  end
+  return type(node) == "string" and node or nil
+end
+
 local function newPage(path, mode, feature)
   _G.rfsuite = {
     palette = {},
@@ -166,6 +179,10 @@ local function newPage(path, mode, feature)
     ["tasks/msp/runtime.lua"] = { getState = function() return nil end },
     ["app/pages/settings/common.lua"] = {
       createProfileAwareRuntime = function() return {} end,
+      -- As settings/common.lua M.t: the key under app.pages.<page>, else the call's fallback.
+      t = function(_, pageKey, key, fallback)
+        return lookup("app.pages." .. pageKey .. "." .. key) or fallback
+      end,
       pageT = function(pageKey)
         return function(_, key)
           if key == "title" then
@@ -203,7 +220,8 @@ local function countFields(children)
   return count
 end
 
-local modeNames = { [0] = "OFF", "LIMIT", "DIRECT", "ELECTRO", "NITRO" }
+-- The names Setup > Governor > General lists the modes with, and the firmware's CLI.
+local modeNames = { [0] = "OFF", "LIMIT", "DIRECT", "ELECTRIC", "NITRO" }
 for mode = 0, 4 do
   for _, featureState in ipairs({ "unknown", "off", "on" }) do
     local feature
@@ -222,7 +240,7 @@ for mode = 0, 4 do
       else
         eq(fields > 0, true, "enabled mode shows fields")
         eq(ctx.navButtons.save.enabled, true, "enabled mode keeps Save enabled")
-        if effective >= 3 then eq(fields > 2, true, "ELECTRO/NITRO shows gains") end
+        if effective >= 3 then eq(fields > 2, true, "ELECTRIC/NITRO shows gains") end
       end
     end)
 
@@ -253,6 +271,21 @@ for mode = 0, 4 do
     end
   end
 end
+
+-- The heading's mode name comes from the keys Setup > Governor > General uses, so a translation
+-- of them reaches this page too: with a bundle whose mode names are markers, the heading shows
+-- the marker, never a name of the page's own.
+bundle = { app = { pages = { setup_governor = {
+  mode_off = "M0", mode_limit = "M1", mode_direct = "M2", mode_electric = "M3", mode_nitro = "M4"
+} } } }
+for mode = 0, 4 do
+  scenario("Governor heading names mode " .. mode .. " from the Setup Governor keys", function(eq)
+    local page, ctx = newPage("app/pages/flight_tuning/governor/page.lua", mode, true)
+    page.build(ctx)
+    eq(ctx.children[1].text, "Governor #1 - M" .. mode, "heading")
+  end)
+end
+bundle = englishBundle
 
 scenario("Governor headspeed limit is the shared one", function(eq)
   local page, ctx = newPage("app/pages/flight_tuning/governor/page.lua", 3, true)
