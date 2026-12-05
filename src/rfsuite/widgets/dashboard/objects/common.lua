@@ -1072,11 +1072,16 @@ function Utils.drawContainer(nodes, rect, box, state)
   if not title then return end
 
   if Utils.isLowResolution(state) then
-    -- The short title is a translation marker like the title, resolved the same way and cached
-    -- beside it.
+    -- A short title written as a translation marker is resolved like the title and kept on the
+    -- box; any other value is used as given, so a theme's changing text never enters the shared
+    -- title cache.
     local rawLow = Utils.resolveValue(box.title_lowres, box, state)
     if box._lastLowTitleRaw ~= rawLow then
-      box._lastLowTitle = Utils.normalizeTitle(rawLow, state and state.i18n)
+      if type(rawLow) == "string" and string.find(rawLow, "@i18n(", 1, true) then
+        box._lastLowTitle = Utils.normalizeTitle(rawLow, state and state.i18n)
+      else
+        box._lastLowTitle = rawLow
+      end
       box._lastLowTitleRaw = rawLow
     end
     local lowTitle = box._lastLowTitle

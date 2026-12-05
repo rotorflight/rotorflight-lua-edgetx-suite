@@ -202,6 +202,40 @@ for _, themeName in ipairs({ "@rt-rc", "@rt-rc-n" }) do
   end
 end
 
+-- A short title that is not a marker is drawn as given and kept out of the shared title cache,
+-- so a theme whose short title changes does not leave every old text behind.
+do
+  local cache
+  for i = 1, 255 do
+    local name, value = debug.getupvalue(Utils.normalizeTitle, i)
+    if not name then break end
+    if name == "titleCache" then cache = value end
+  end
+  check(type(cache) == "table", "the shared title cache is found")
+  local function size()
+    local n = 0
+    for _ in pairs(cache or {}) do n = n + 1 end
+    return n
+  end
+  LCD_W, LCD_H = 480, 272
+  local reading = 0
+  local theme = { layout = { cols = 1, rows = 1, padding = 0 }, boxes = {
+    { col = 1, row = 1, type = "text", subtype = "text", value = "", title = "Plain",
+      title_lowres = function() return "R" .. reading end } } }
+  local before, drawn = nil, true
+  for n = 1, 20 do
+    reading = n
+    local state = { derived = {}, flight = { current = {}, last = {} }, themeConfig = {}, i18n = WORLDS[2].ctx,
+      zoneW = 480, zoneH = 227 }
+    local seen = {}
+    for _, l in ipairs(labels(Engine.build({ x = 0, y = 0, w = 480, h = 227 }, state, theme))) do seen[l.text] = true end
+    drawn = drawn and seen["R" .. n]
+    if n == 1 then before = size() end
+  end
+  check(drawn, "a changing plain short title is drawn as given")
+  check(size() == before, string.format("a changing plain short title adds nothing to the title cache (%d -> %d)", before, size()))
+end
+
 -- 2. The maximum label of the arcs in flight.
 for _, world in ipairs({ WORLDS[1], WORLDS[2] }) do
   local pattern = world.bundle.widgets.dashboard.max_value
