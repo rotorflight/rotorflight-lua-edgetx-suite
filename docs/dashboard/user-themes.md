@@ -105,6 +105,18 @@ Thresholds are evaluated in order (`value <= threshold.value`). Gauge fill thres
 
 For temperature sources (`esc_temp`, `temp_esc`, `mcu_temp`, `temp_mcu`), threshold values are defined in Celsius (°C) in the theme and automatically converted when the radio is configured for Fahrenheit (°F).
 
+#### A percentage arc without thresholds
+
+An arc gauge with `unit = "%"`, no `fillcolor` and no `thresholds` is graded like a fuel gauge:
+red at 15 % and below, orange at 30 % and below, green above. The number in the arc takes the
+same colour unless a threshold gives it a `textcolor` -- so thresholds that set only the fill
+still leave the number graded. `alertpct` and `warnpct` on the box move the two steps.
+
+The throttle (`throttle_percent`) is the exception, because low throttle is idle or a disarmed
+model rather than a warning: its arc keeps the plain green fill and its number the box's
+`textcolor`. A throttle arc is graded only by its own `thresholds`, or by the fuel steps if the
+box carries `alertpct` or `warnpct`.
+
 #### When a threshold is resolved
 
 A `value`, a `textcolor` and a `fillcolor` may each be given as a function, so that a limit can

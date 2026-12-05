@@ -159,5 +159,103 @@ do
   check(seenBox == box and seenState == state, "a functional bordercolor is called with the box and the state")
 end
 
+-- 6. Percentage arcs: a fuel arc is graded red, orange and green at 15 % and 30 %, low being bad.
+--    A throttle arc is not: low throttle is no warning, so its arc keeps the plain fill and its
+--    number the box's text colour. A theme's own thresholds and the alertpct / warnpct knobs
+--    still decide where a box states them.
+do
+  local ALERT, WARN, OK = lcd.RGB(255, 0, 0), lcd.RGB(255, 128, 0), lcd.RGB(0, 255, 0)
+  local NAMES = { [ALERT] = "red", [WARN] = "orange", [OK] = "green", [WHITE] = "white", [YELLOW] = "yellow",
+    [BLUE] = "blue", [CYAN] = "cyan" }
+  local function name(c) return NAMES[c] or tostring(c) end
+
+  -- The value arc: the arc whose end angle is a getter; its colour is a getter too.
+  local function arcColor(nodes)
+    for _, n in ipairs(nodes) do
+      if n.type == "arc" and type(n.endAngle) == "function" then
+        if type(n.color) == "function" then return n.color() end
+        return n.color
+      end
+    end
+  end
+  -- The value label's colour, resolved once at build or as a getter.
+  local function valueColor(nodes)
+    for _, n in ipairs(nodes) do
+      if n.type == "label" and type(n.text) == "function" then
+        if type(n.color) == "function" then return n.color() end
+        return n.color
+      end
+    end
+  end
+  local function liveState(source, value)
+    return { derived = { [source] = value } }
+  end
+  local function arc(source, extra)
+    local box = { type = "gauge", subtype = "arc", source = source, unit = "%", min = 0, max = 100,
+      textcolor = YELLOW, bgcolor = BLACK }
+    for k, v in pairs(extra or {}) do box[k] = v end
+    return box
+  end
+
+  -- A throttle arc without thresholds, as @AERC and @RT-RC Nitro ship it.
+  for _, v in ipairs({ 10, 25, 95 }) do
+    local nodes = render(arc("throttle_percent"), liveState("throttle_percent", v))
+    check(arcColor(nodes) == OK, "a throttle arc at " .. v .. " % keeps the plain fill (" .. name(arcColor(nodes)) .. ")")
+    check(valueColor(nodes) == YELLOW,
+      "a throttle arc's number at " .. v .. " % is in the box's text colour (" .. name(valueColor(nodes)) .. ")")
+  end
+
+  -- Disarmed at 0 %: the number, not the empty arc, is what a pilot sees.
+  do
+    local nodes = render(arc("throttle_percent"), liveState("throttle_percent", 0))
+    check(valueColor(nodes) == YELLOW, "a throttle arc's number at 0 % is in the box's text colour ("
+      .. name(valueColor(nodes)) .. ")")
+  end
+
+  -- The highest throttle of the flight is a throttle reading too.
+  do
+    local state = { flight = { armed = false, current = {},
+      last = { [Utils.statFields("throttle_percent", "max")] = 10 } } }
+    local nodes = render(arc("throttle_percent", { stattype = "max" }), state)
+    check(arcColor(nodes) == OK, "a max-throttle arc at 10 % keeps the plain fill (" .. name(arcColor(nodes)) .. ")")
+    check(valueColor(nodes) == YELLOW, "a max-throttle arc's number is in the box's text colour ("
+      .. name(valueColor(nodes)) .. ")")
+  end
+
+  -- @AERC Nitro: thresholds that set the fill only. The arc follows them; the number keeps the
+  -- box's text colour rather than turning red below 15 %.
+  do
+    local box = arc("throttle_percent", { thresholds = { { value = 89, fillcolor = BLUE }, { value = 100, fillcolor = GREEN } } })
+    local nodes = render(box, liveState("throttle_percent", 10))
+    check(arcColor(nodes) == BLUE, "fill-only thresholds still colour a throttle arc (" .. name(arcColor(nodes)) .. ")")
+    check(valueColor(nodes) == YELLOW, "with fill-only thresholds a throttle number at 10 % keeps the text colour ("
+      .. name(valueColor(nodes)) .. ")")
+  end
+
+  -- @Kevd: thresholds with both colours decide both, as before.
+  do
+    local box = arc("throttle_percent", { thresholds = { { value = 70, fillcolor = GREEN, textcolor = CYAN },
+      { value = 100000, fillcolor = RED, textcolor = CYAN } } })
+    local nodes = render(box, liveState("throttle_percent", 90))
+    check(arcColor(nodes) == RED and valueColor(nodes) == CYAN,
+      "full thresholds decide a throttle arc's fill and number (" .. name(arcColor(nodes)) .. ", " .. name(valueColor(nodes)) .. ")")
+  end
+
+  -- A theme that asks for percentage grading on a throttle arc still gets it.
+  do
+    local nodes = render(arc("throttle_percent", { alertpct = 20, warnpct = 40 }), liveState("throttle_percent", 30))
+    check(arcColor(nodes) == WARN and valueColor(nodes) == WARN,
+      "warnpct opts a throttle arc into grading (" .. name(arcColor(nodes)) .. ", " .. name(valueColor(nodes)) .. ")")
+  end
+
+  -- The fuel arc keeps the rule, arc and number alike.
+  for _, case in ipairs({ { 10, ALERT }, { 25, WARN }, { 60, OK } }) do
+    local nodes = render(arc("smartfuel"), liveState("smartfuel", case[1]))
+    check(arcColor(nodes) == case[2] and valueColor(nodes) == case[2],
+      "a fuel arc at " .. case[1] .. " % is " .. name(case[2]) .. " (" .. name(arcColor(nodes)) .. ", "
+      .. name(valueColor(nodes)) .. ")")
+  end
+end
+
 print(string.format("%d gauge and tile checks, %d failures", checks, failures))
 os.exit(failures == 0 and 0 or 1)
