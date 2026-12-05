@@ -44,6 +44,9 @@ A theme's own settings, such as the voltage range its gauges span, are under
   After an install or an update the suite first prepares its files, and nothing connects until that is
   done: this screen then reads *Preparing suite* over a progress bar, and the standby screen shows the
   same bar in its footer. After that it asks for the restart.
+- **The PID and rate profile show no number until the flight controller has sent them.** Their
+  tiles read `--` (`-` on Urban, Grid and Deck) after a connect until the profile sensors answer,
+  as the battery profile already does, rather than showing profile 1 meanwhile.
 
 When local SmartFuel cannot determine the cell count because the maximum cell voltage is
 missing or invalid, current fuel and estimated consumption become unavailable. The dashboard
