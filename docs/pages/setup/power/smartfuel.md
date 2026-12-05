@@ -42,9 +42,9 @@ when the local source under *Power* → *Preferences* is *VOLTAGE* or *COMBINED*
   *Power* → *Preferences*. Its voltage estimate (local source *VOLTAGE*) uses the same three
   tuning values, and the voltage drop rate in the same way: per cell, 0 for no limit. The sag gain
   works differently there: it slows that limit, down to half at 100 %, so with a voltage drop rate
-  of 0 it has no effect. Where neither the flight controller nor this model's preferences carry a
-  voltage drop rate (a flight controller before MSP API 12.09, on a model never saved on this
-  page), the radio keeps its older limit on the pack voltage, 0.05 V/s by default.
+  of 0 it has no effect. While the radio knows no voltage drop rate (before it has read the flight
+  controller's SmartFuel settings after connecting, or if that read fails, on a model never saved on
+  this page), it uses its older limit on the pack voltage, 0.05 V/s by default.
 - The radio's own estimate takes the cell count configured on the flight controller's *Battery*
   page. Where that is 0 (auto-detect), it takes the count the flight controller detected when the
   pack was plugged in (sensor `Cel#`), and infers one from the pack voltage only where neither is

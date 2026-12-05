@@ -2121,7 +2121,7 @@ return {
         help_voltage_drop_rate = "Limits how fast the voltage track may fall, per cell, so a brief sag under load does not pull SmartFuel down; in VOLTAGE and COMBINED. 0 = no limit.",
         help_charge_drop_rate = "Limits how quickly the reported SmartFuel value may drop in voltage mode once the model has been armed.",
         help_sag_gain = "Strength of load-sag compensation in voltage mode. Higher values compensate more aggressively.",
-        help_message = "How the remaining fuel of the pack is estimated: by the flight controller or by the radio, from voltage, current or both; each setting's ? explains it.",
+        help_message = "How the remaining fuel of the pack is estimated, by the flight controller or by the radio, from voltage, current or both; each setting's ? explains it.",
         loading_title = "Loading",
         loading_message = "Reading SmartFuel config",
         saved_title = "Saved",

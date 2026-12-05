@@ -2121,7 +2121,7 @@ return {
         help_voltage_drop_rate = "Begrenzt, wie schnell die Spannungsspur pro Zelle fallen darf, damit ein kurzer Einbruch unter Last SmartFuel nicht herunterzieht; in SPANNUNG und KOMBINIERT. 0 = keine Begrenzung.",
         help_charge_drop_rate = "Begrenzt, wie schnell der gemeldete SmartFuel-Wert im Spannungsmodus sinken darf, sobald das Modell scharf geschaltet wurde.",
         help_sag_gain = "Staerke der Lastsack-Kompensation im Spannungsmodus. Hoehere Werte kompensieren aggressiver.",
-        help_message = "Wie die Restkapazität des Akkus geschätzt wird: vom Flugcontroller oder vom Sender, aus Spannung, Strom oder beidem; das ? jeder Einstellung erklärt sie.",
+        help_message = "Wie die Restkapazität des Akkus geschätzt wird, vom Flugcontroller oder vom Sender, aus Spannung, Strom oder beidem; das ? jeder Einstellung erklärt sie.",
         loading_title = "Laden",
         loading_message = "Lese SmartFuel-Konfiguration",
         saved_title = "Gespeichert",
