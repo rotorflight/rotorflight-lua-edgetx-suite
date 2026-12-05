@@ -24,6 +24,8 @@ local THIS_FILE = (arg and arg[0]) or (ROOT .. "/bin/dashboard/verify_profile_fi
 
 local Stubs = assert(loadfile(root .. "/bin/accounting/stubs/edgetx.lua"))()
 local FC = assert(loadfile(root .. "/bin/accounting/stubs/fc.lua"))()
+-- The stubs' own io.open, taken once: world() wraps this one, never its own earlier wrapper.
+local stubOpen = io.open
 
 local function find(fn, wanted, seen)
   seen = seen or {}
@@ -54,7 +56,6 @@ local function world(tool)
   _G.playNumber = function(value) played[#played + 1] = { kind = "number", value = value } end
   -- Every sound file is there. The stub answers /SOUNDS/ as absent, which would leave the
   -- recovery sound unplayed and its cooldown unstarted: the case under test would never arise.
-  local stubOpen = io.open
   io.open = function(path, mode)
     if type(path) == "string" and string.sub(path, 1, 8) == "/SOUNDS/" then
       return stubOpen(THIS_FILE, "r")
@@ -185,16 +186,36 @@ cases[#cases + 1] = { name = "dashboard, reconnect, profile sensors late", run =
   Stubs.sensors["PID#"], Stubs.sensors["RTE#"] = nil, nil
   played = {}
   for _ = 1, 3 do seconds(0.6); read(widget.state, {}); Audio.process(widget); n = n + 1 end
-  check(widget.state.profile == nil, "dashboard reconnect: the tiles are empty again until the sensors answer")
-  Stubs.sensors["PID#"], Stubs.sensors["RTE#"] = 3, 2
-  for _ = 1, 60 do
-    seconds(0.6); read(widget.state, {}); Audio.process(widget)
-    if widget.state.profile == 3 and widget.state.rateProfile == 2 then break end
+  check(widget.state.profile == nil and widget.state.rateProfile == nil,
+    "dashboard reconnect: the tiles are empty again until the sensors answer")
+  local function passes(k, untilFn)
+    for _ = 1, k do
+      seconds(0.6); read(widget.state, {}); Audio.process(widget)
+      if untilFn and untilFn() then break end
+    end
   end
-  for _ = 1, 6 do seconds(0.6); read(widget.state, {}); Audio.process(widget) end
-  check(widget.state.profile == 3, "dashboard reconnect: positive control, the state reached PID 3")
+  Stubs.sensors["PID#"], Stubs.sensors["RTE#"] = 3, 2
+  passes(60, function() return widget.state.profile == 3 and widget.state.rateProfile == 2 end)
+  passes(6)
+  if not check(widget.state.profile == 3 and widget.state.rateProfile == 2,
+      "dashboard reconnect: positive control, the state reached PID 3 / rate 2") then
+    return
+  end
   check(profileCalls() == 0, "dashboard reconnect: the profile the board has after a reconnect is not announced (heard "
     .. profileCalls() .. ")")
+  -- Both announcements are live after the reconnect: each switch is spoken once, with its number.
+  played = {}
+  Stubs.sensors["PID#"] = 4
+  passes(60, function() return widget.state.profile == 4 end)
+  passes(4)
+  check(count("evt/profile.wav") == 1 and numberAfter("evt/profile.wav") == 4 and count("evt/rates.wav") == 0,
+    "dashboard reconnect: control, a switch to PID 4 is announced once")
+  played = {}
+  Stubs.sensors["RTE#"] = 3
+  passes(60, function() return widget.state.rateProfile == 3 end)
+  passes(4)
+  check(count("evt/rates.wav") == 1 and numberAfter("evt/rates.wav") == 3 and count("evt/profile.wav") == 0,
+    "dashboard reconnect: control, a switch to rate 3 is announced once")
 end }
 
 -- The tool: the real Home.run reads the sensors into its own state and runs the announcer.
@@ -294,6 +315,9 @@ for _, case in ipairs(cases) do
   if not ok then fail(case.name .. ": " .. tostring(err)) end
   if failures == before then print("PASS " .. case.name) end
 end
+
+-- The accounting stubs hold a temporary card directory for this process; give it back.
+if type(Stubs.releaseCard) == "function" then Stubs.releaseCard() end
 
 if failures > 0 then
   print(failures .. " profile-announcement check(s) failed")
