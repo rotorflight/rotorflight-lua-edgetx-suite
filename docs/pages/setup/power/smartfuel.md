@@ -22,7 +22,7 @@ armed.
 | Setting | What it does |
 | --- | --- |
 | Firmware Source | Which estimate the flight controller computes: *OFF (LOCAL)*, *VOLTAGE*, *CURRENT* or *COMBINED*. Combined takes the more pessimistic of voltage and current. Every mode other than *OFF (LOCAL)* needs the flight controller to measure the pack voltage. The four names follow the radio's language; the Helicopter Setup wizard's ESC step offers the same list. |
-| Voltage drop rate | How fast the filtered voltage of each cell may fall in voltage mode, so that a brief sag under load does not pull the estimate down. 0 to 250 mV/s per cell, default 10; 0 sets no limit. On a 6S pack the default lets the pack voltage fall 60 mV/s. |
+| Voltage drop rate | How fast the filtered voltage of each cell may fall in voltage mode, so that a brief sag under load does not pull the estimate down. 0 to 250 mV/s per cell, default 10; 0 sets no limit. On a 6S pack the flight controller lets the pack voltage fall 60 mV/s at the default; the radio's own estimate slows that by the sag gain (see Notes). |
 | Charge drop rate | How fast the reported fuel may drop in voltage mode once the model has been armed. 0.00 to 2.50 %/s in steps of 0.01, default 0.50. |
 | Sag gain | Strength of the load-sag compensation in voltage mode; higher compensates more aggressively. Raise it if the estimate reads too low under load in flight, lower it if it reads too high. 0 to 100 %, default 40. |
 

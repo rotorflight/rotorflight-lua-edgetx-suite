@@ -136,6 +136,12 @@ end
 currentLeg = "rate 0"
 do
   local fuel = run({ cells = 4, rate = 0 })
+  -- With the voltage unlimited, only the charge drop rate (2.50 %/s here) holds the estimate back,
+  -- so 2 s after the step it has fallen 5 points; any voltage limit would leave it higher.
+  local unlimited = math.max(settled[4], high - 2 * 2.5)
+  check(near(fuel[STEP_AT + 2], unlimited),
+    string.format("2 s after the step only the charge drop rate holds it back (fuel=%s, expected=%s)",
+      fmt(fuel[STEP_AT + 2]), fmt(unlimited)))
   check(near(fuel[STEP_AT + 10], settled[4]),
     string.format("settled 10 s after the step (fuel=%s, settled=%s)", fmt(fuel[STEP_AT + 10]), fmt(settled[4])))
   check(near(fuel[TICKS], settled[4]),
