@@ -326,8 +326,13 @@ local function getSmartConfig(session)
   else
     voltageFallPerSecond = scaleField(voltageFallLimit, 0.05, 0, 1, 100)
   end
-  logSmart("smart config: voltage fall " .. tostring(voltageFallPerSecond) .. " V/s "
-    .. (voltageFallPerCell and "per cell" or "per pack"), "debug")
+  -- Said when it changes: Smart.reset() drops the built configuration, and a reset can follow
+  -- every wake while no cell count is known.
+  if last.loggedFall ~= voltageFallPerSecond or last.loggedPerCell ~= voltageFallPerCell then
+    last.loggedFall, last.loggedPerCell = voltageFallPerSecond, voltageFallPerCell
+    logSmart("smart config: voltage fall " .. tostring(voltageFallPerSecond) .. " V/s "
+      .. (voltageFallPerCell and "per cell" or "per pack"), "debug")
+  end
 
   local fuelDropPerSecond = nil
   if chargeDropRate ~= nil then

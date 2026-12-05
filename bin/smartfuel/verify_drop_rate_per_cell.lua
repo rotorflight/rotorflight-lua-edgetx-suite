@@ -54,7 +54,8 @@ local TICKS = 120
 -- One run, one wakeup per second. opts: cells (configured count), voltageCells (cells in the fed
 -- voltage), rate (FC voltage drop rate, mV/s; nil = none), fallLimit (legacy preference, raw),
 -- startLow (fed LOW from the start), high and low (the cell voltages, default HIGH and LOW),
--- charge (charge drop rate, raw, default 250 = 2.50 %/s), maxCell (centivolts).
+-- charge (charge drop rate, raw, default 250 = 2.50 %/s), sag (sag gain, default 0), maxCell
+-- (centivolts), bare (the model's preferences hold the local source and nothing else).
 local function run(opts)
   local Smart = assert(loadfile(SMART))()
   local fcField = opts.rate ~= nil
@@ -62,7 +63,7 @@ local function run(opts)
     isConnected = true,
     apiVersion = fcField and "12.09" or "12.08",
     smartfuel_config = fcField and {
-      smartfuel_mode = 0, voltage_drop_rate = opts.rate, charge_drop_rate = opts.charge or 250, sag_gain = 0,
+      smartfuel_mode = 0, voltage_drop_rate = opts.rate, charge_drop_rate = opts.charge or 250, sag_gain = opts.sag or 0,
     } or nil,
     battery_config = {
       batteryCellCount = opts.cells,
@@ -71,8 +72,8 @@ local function run(opts)
       vbatfullcellvoltage = 410,
       batteryCapacity = 5000,
     },
-    modelPreferences = { battery = {
-      smartfuel_source = 1, stable_window = 100, sag_gain = 0, charge_drop_rate = 250,
+    modelPreferences = { battery = opts.bare and { smartfuel_source = 1 } or {
+      smartfuel_source = 1, stable_window = 100, sag_gain = opts.sag or 0, charge_drop_rate = 250,
       voltage_fall_limit = opts.fallLimit,
     } },
   }
@@ -133,6 +134,22 @@ for t = 1, TICKS do
       t, fmt(perCell[2][t]), fmt(perCell[4][t]), fmt(perCell[8][t])))
 end
 
+-- The sag gain still slows the limit: at 100 it halves it, so the same fall takes 40 s.
+currentLeg = "sag gain"
+do
+  local fuel = run({ cells = 4, rate = 5, sag = 100 })
+  check(type(fuel[STEP_AT + 30]) == "number" and fuel[STEP_AT + 30] > settled[4] + 0.5,
+    string.format("per cell, sag gain 100: still limited 30 s after the step (fuel=%s)", fmt(fuel[STEP_AT + 30])))
+  check(near(fuel[STEP_AT + 50], settled[4]),
+    string.format("per cell, sag gain 100: settled 50 s after the step (fuel=%s)", fmt(fuel[STEP_AT + 50])))
+  -- The older pack limit the same way: 0.02 V/s halved on 4 cells (0.4 V) takes 40 s.
+  local legacy = run({ cells = 4, fallLimit = 2, sag = 100 })
+  check(type(legacy[STEP_AT + 30]) == "number" and legacy[STEP_AT + 30] > settled[4] + 0.5,
+    string.format("legacy 0.02 V/s, sag gain 100: still limited 30 s after the step (fuel=%s)", fmt(legacy[STEP_AT + 30])))
+  check(near(legacy[STEP_AT + 50], settled[4]),
+    string.format("legacy 0.02 V/s, sag gain 100: settled 50 s after the step (fuel=%s)", fmt(legacy[STEP_AT + 50])))
+end
+
 -- Rate 0: no limit, so the estimate follows the voltage, held back only by the charge drop rate.
 currentLeg = "rate 0"
 do
@@ -180,6 +197,9 @@ do
   print("legacy trace 0.02 V/s 4S: " .. fingerprint(four))
   print("legacy trace default 8S: " .. fingerprint(default8))
   print("legacy trace 0 4S: " .. fingerprint(zero))
+  -- A model whose preferences hold nothing but the local source: every other value at its default.
+  print("legacy trace bare 8S: " .. fingerprint(run({ cells = 8, bare = true })))
+  print("legacy trace bare 2S: " .. fingerprint(run({ cells = 2, bare = true })))
 end
 
 -- No cell count: with no valid maximum there is no estimate; with one, the inferred count is used.
@@ -204,7 +224,7 @@ do
   end
 end
 
-for _, leg in ipairs({ "anchors", "per cell", "rate 0", "legacy", "no count" }) do
+for _, leg in ipairs({ "anchors", "per cell", "sag gain", "rate 0", "legacy", "no count" }) do
   print(string.format("leg %s: %d failures", leg, legFailures[leg] or 0))
 end
 print(string.format("SmartFuel voltage drop rate per cell: %d checks, %d failures", checks, failures))
