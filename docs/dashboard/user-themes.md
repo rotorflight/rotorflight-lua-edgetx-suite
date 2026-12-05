@@ -135,13 +135,13 @@ box is built, not on the first reading that arrives.
 #### Governor state thresholds
 With the GOVERNOR feature off, the governor mode reads OFF regardless of the stored mode, as on *Setup* → *Governor* → *General*, provided the flight controller reported its feature setting at connect.
 
-For governor status boxes (`type = "text"`, `source = "governor"`), thresholds can match against governor state labels:
+For governor status boxes (`type = "text"`, `subtype = "governor"`), thresholds can match against governor state names:
 
 ```lua
 {
   type = "text",
-  source = "governor",
-  label = "GOV",
+  subtype = "governor",
+  title = "GOV",
   thresholds = {
     { value = "DISARMED", textcolor = "grey" },
     { value = "SPOOLUP", textcolor = "orange" },
@@ -152,9 +152,11 @@ For governor status boxes (`type = "text"`, `source = "governor"`), thresholds c
 ```
 
 Use the internal state names in thresholds: `OFF`, `IDLE`, `SPOOLUP`, `RECOVERY`, `ACTIVE`,
-`THROFF`, `LOSTHS`, `AUTOROT`, `BAILOUT`, `DISABLED`, and `DISARMED`. The widget first tries the
-displayed label and then these names, so the internal form keeps a user theme independent of the
-radio language.
+`THROFF`, `LOSTHS`, `AUTOROT`, `BAILOUT`, `DISABLED`, `UNKNOWN`, and `DISARMED`, which the box
+matches whenever the model is not armed. The widget first tries these names and then the
+displayed label, so the internal form keeps a user theme independent of the radio language; a
+theme that lists the displayed words still matches them where they are displayed. While the box
+lists the reasons arming is blocked, it tries that text first.
 
 Write box and page titles in the plain text you want displayed. The installed archive contains
 the i18n runtime (`i18n/init.lua`) but no locale bundles; `@i18n(...)@` markers in a user theme are

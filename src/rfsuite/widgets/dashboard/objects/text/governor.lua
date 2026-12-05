@@ -160,6 +160,27 @@ local function governorText(state)
   return translate(state, "widgets.governor." .. key, key)
 end
 
+-- The internal name of the state governorText shows, reached by the same decisions in the same
+-- order: DISARMED whenever the model is not armed, the mode's name in the two modes that keep no
+-- state, else the state's own name. A theme's thresholds are matched against this name, which is
+-- the same in every language, so the colour depends neither on the words of the bundle the theme
+-- was built with nor on whether the box's text was translated at all. In the two modes the name
+-- is MODE_OFF or MODE_LIMIT, so the state sensor's constant 0 does not match a threshold on OFF.
+local function stateKey(state)
+  if not resolveArmedState(state) then
+    return "DISARMED"
+  end
+  local mode = tonumber(state and state.governorMode)
+  if mode == GOV_MODE_NONE then
+    return "MODE_OFF"
+  end
+  if mode == GOV_MODE_LIMIT then
+    return "MODE_LIMIT"
+  end
+  local raw = tonumber(state and state.governor)
+  return raw and GOVERNOR_LABELS[raw] or "UNKNOWN"
+end
+
 local function governorColor(state, box, utils, compiled)
   local armed = resolveArmedState(state)
   local value = tonumber(state and state.governor)
@@ -168,24 +189,19 @@ local function governorColor(state, box, utils, compiled)
   end
 
   if type(box and box.thresholds) == "table" and #box.thresholds > 0 and utils and type(utils.resolveThresholdColor) == "function" then
-    local govText = governorText(state)
-    -- The untranslated key tried when the text matches no threshold. While armed in the two
-    -- modes that keep no state it is the mode's, MODE_OFF or MODE_LIMIT, which is also the name
-    -- a user theme matches the mode label by. The state sensor's constant 0 would otherwise
-    -- match a threshold on the OFF state in a bundle whose translation of OFF is "OFF" and in
-    -- no other.
-    local govKey = GOVERNOR_LABELS[value]
-    if armed then
-      local mode = tonumber(state and state.governorMode)
-      if mode == GOV_MODE_NONE then
-        govKey = "MODE_OFF"
-      elseif mode == GOV_MODE_LIMIT then
-        govKey = "MODE_LIMIT"
-      end
+    -- The state's internal name first, then the text the box shows, which keeps a theme that
+    -- lists the displayed words working. While the box shows the reasons arming is blocked, that
+    -- text is what it shows, so there the text comes first, as it always has.
+    local first = stateKey(state)
+    local second = armingDisableFlagsToText(state)
+    if second then
+      first, second = second, first
+    else
+      second = governorText(state)
     end
-    local threshColor = utils.resolveThresholdColor(govText, box.thresholds, nil, false, box, state, nil, compiled)
-    if threshColor == nil and govKey ~= nil then
-      threshColor = utils.resolveThresholdColor(govKey, box.thresholds, nil, false, box, state, nil, compiled)
+    local threshColor = utils.resolveThresholdColor(first, box.thresholds, nil, false, box, state, nil, compiled)
+    if threshColor == nil then
+      threshColor = utils.resolveThresholdColor(second, box.thresholds, nil, false, box, state, nil, compiled)
     end
     if threshColor ~= nil then
       return threshColor
