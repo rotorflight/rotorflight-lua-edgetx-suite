@@ -86,11 +86,11 @@ until the sensor has reported.
 
 The pictures were taken on a TX16S MK3 (800x480) during a short simulated flight of a 6S
 electric helicopter, left to right before, during and after the flight; for the two nitro themes,
-during and after it. Some values in them come
-from the simulation rather than from a model in the air: the head speed reads 0 throughout, and
-*Total time* is the flight controller's own lifetime counter, which is why it differs between the
-pictures. The pictures of @KSE4, @KSE5 and @Kevd come from a later simulated flight that feeds
-head speed, current and throttle as well, so those read values there.
+during and after it. Some values in them come from the simulation rather than from a model in
+the air, and *Total time* is the flight controller's own lifetime counter. In the pictures of
+RF Status and @SRB-RC the head speed reads 0 throughout; the pictures of @KSE4 and @KSE5 come
+from a later simulated flight that feeds head speed, current and throttle as well, and the other
+pictures from a flight with the head spun up, so those read values there.
 
 ### Default
 
