@@ -221,6 +221,58 @@ do
   check(_G.rfsuite.modules[PRECOMPILE] == nil, "service standing down: painting the tile does not load lib/precompile.lua")
 end
 
+-- A top-bar zone (70x39 on a 480x272 radio) shows one line of status below the title, so a line that
+-- would wrap there gives way to its one-line form. A wider top-bar widget fits the whole line and
+-- keeps it, and so does a narrow zone tall enough for a second line. Line height and width come from
+-- the stub's lcd.sizeText: this proves the choice, not how the radio's font lays the words out.
+do
+  local SHORT = { PREPARING = "Preparing", RESTART = "Restart" }
+  local DE_SHORT = { PREPARING = "Bereite vor", RESTART = "Neustart" }
+  local function serviceIn(zone)
+    return newWidget({ name = "service", file = WIDGETS[2].file, zone = zone })
+  end
+  local pass = standIn(false)
+  _G.rfsuite.modules[PRECOMPILE] = pass.module
+  local topBar = serviceIn({ x = 0, y = 0, w = 70, h = 39 })
+  local wideBar = serviceIn({ x = 0, y = 0, w = 400, h = 39 })
+  local tall = serviceIn({ x = 0, y = 0, w = 70, h = 100 })
+  cycles(topBar, 40)
+  cycles(wideBar, 40)
+  cycles(tall, 40)
+  local text = tileText(topBar)
+  check(text == SHORT.PREPARING, "service in the top bar: one line for the pass (" .. tostring(text) .. ")")
+  text = germanText(topBar)
+  check(text == DE_SHORT.PREPARING, "service in the top bar: the German one line for the pass (" .. tostring(text) .. ")")
+  text = tileText(wideBar)
+  check(text == PREPARING, "service in a wide top-bar zone: the whole line fits and stays (" .. tostring(text) .. ")")
+  text = tileText(tall)
+  check(text == PREPARING, "service in a narrow zone with room for two lines: the whole line stays (" .. tostring(text) .. ")")
+  pass.running = false
+  pass.restart = true
+  cycles(topBar, 40)
+  cycles(tall, 40)
+  text = tileText(topBar)
+  check(text == SHORT.RESTART, "service in the top bar: one line for the restart (" .. tostring(text) .. ")")
+  text = germanText(topBar)
+  check(text == DE_SHORT.RESTART, "service in the top bar: the German one line for the restart (" .. tostring(text) .. ")")
+  text = tileText(tall)
+  check(text == RESTART, "service in a narrow zone with room for two lines: the whole restart line stays (" .. tostring(text) .. ")")
+  -- A resized zone arrives in the same table (EdgeTX's LuaWidget::updateZoneRect writes w and h into
+  -- it), so widening the top-bar widget brings the whole line back.
+  topBar.zone.w = 400
+  text = germanText(topBar)
+  check(text == DE.RESTART, "service in the top bar, widened: the whole German restart line comes back (" .. tostring(text) .. ")")
+  text = tileText(topBar)
+  check(text == RESTART, "service in the top bar, widened: the whole restart line comes back (" .. tostring(text) .. ")")
+  _G.rfsuite.modules[PRECOMPILE] = nil
+  -- Without a pass the top-bar tile reads the link as before: the one-line forms belong to the wait only.
+  local idle = serviceIn({ x = 0, y = 0, w = 70, h = 39 })
+  cycles(idle, 10)
+  text = tileText(idle)
+  check(text ~= nil and text ~= SHORT.PREPARING and text ~= SHORT.RESTART,
+    "control: in the top bar without a pass the tile reads the link (" .. tostring(text) .. ")")
+end
+
 if failures > 0 then
   print(failures .. " expectations failed")
   os.exit(1)
