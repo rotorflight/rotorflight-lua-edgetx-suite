@@ -76,6 +76,10 @@ flight controller reports.
 | MSP API x.y not supported | The flight controller's firmware is older than RFSuite supports (see the requirements in the README). |
 | Connected | Linked, and the connect chain has finished. |
 
+A zone in the top bar has room for one status line. Where *Preparing suite* or *Restart the radio*
+does not fit on that line, the tile shows *Preparing* or *Restart* instead; a top-bar widget made
+wide enough shows the whole line.
+
 ## Both widgets on one model
 
 With *RFSuite* and *RFSuite Service* on the same model, the dashboard does the background work and
