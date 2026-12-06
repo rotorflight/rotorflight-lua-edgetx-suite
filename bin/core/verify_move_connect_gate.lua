@@ -264,6 +264,27 @@ do
   check(text == DE.RESTART, "service in the top bar, widened: the whole German restart line comes back (" .. tostring(text) .. ")")
   text = tileText(topBar)
   check(text == RESTART, "service in the top bar, widened: the whole restart line comes back (" .. tostring(text) .. ")")
+  -- At the edge of a second line (the stub's line is 10 px): 70x42 leaves 19 px below the title and
+  -- keeps one line, 70x43 leaves 20 px and has room for two. Resized in place on the same tile.
+  topBar.zone.w = 70
+  topBar.zone.h = 42
+  text = tileText(topBar)
+  check(text == SHORT.RESTART, "service in a 70x42 zone, one line below the title: one line (" .. tostring(text) .. ")")
+  topBar.zone.h = 43
+  text = tileText(topBar)
+  check(text == RESTART, "service in a 70x43 zone, room for two lines: the whole line (" .. tostring(text) .. ")")
+  -- The choice is made per text: in a 90-px top-bar zone the English line fits (90 px in the stub's
+  -- font) and the German one does not (102 px), whichever was shown before.
+  pass.running = true
+  pass.restart = false
+  local mid = serviceIn({ x = 0, y = 0, w = 90, h = 39 })
+  cycles(mid, 40)
+  text = tileText(mid)
+  check(text == PREPARING, "service in a 90x39 zone: the English line fits and stays (" .. tostring(text) .. ")")
+  text = germanText(mid)
+  check(text == DE_SHORT.PREPARING, "service in a 90x39 zone: the German line does not, one line instead (" .. tostring(text) .. ")")
+  text = tileText(mid)
+  check(text == PREPARING, "service in a 90x39 zone: back in English the whole line again (" .. tostring(text) .. ")")
   _G.rfsuite.modules[PRECOMPILE] = nil
   -- Without a pass the top-bar tile reads the link as before: the one-line forms belong to the wait only.
   local idle = serviceIn({ x = 0, y = 0, w = 70, h = 39 })

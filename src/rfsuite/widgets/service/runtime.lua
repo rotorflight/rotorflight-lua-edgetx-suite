@@ -403,7 +403,8 @@ local function stateLineY(h)
 end
 
 -- Width and line height of a status text in the tile's font. `lcd.sizeText` answers for the font
--- the label is drawn in; the estimate is only for a build that does not offer the call.
+-- the label is drawn in; the estimate is only for a build that does not offer the call, with the
+-- small font's line heights (17 px, 23 px on 800x480; bin/dashboard/edgetx_font_widths.lua).
 local function statusTextSize(text)
   local fn = lcd and lcd.sizeText
   if type(fn) == "function" then
@@ -412,7 +413,7 @@ local function statusTextSize(text)
     if ok and tw and th then return tw, th end
   end
   local large = (LCD_W or 480) >= 800
-  return math.floor(#text * (large and 10 or 7.5) + 0.5), large and 21 or 15
+  return math.floor(#text * (large and 10 or 7.5) + 0.5), large and 23 or 17
 end
 
 -- True when the zone has room below the title for only one line of status (a top-bar zone) and the
