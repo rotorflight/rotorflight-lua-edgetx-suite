@@ -61,9 +61,9 @@ end
 local function texts(nodes)
   local out = {}
   walk(nodes, function(n)
-    local t = n.text
-    if type(t) == "function" then t = t() end
-    if type(t) == "string" then out[#out + 1] = t end
+    local text = n.text
+    if type(text) == "function" then text = text() end
+    if type(text) == "string" then out[#out + 1] = text end
   end)
   return out
 end
