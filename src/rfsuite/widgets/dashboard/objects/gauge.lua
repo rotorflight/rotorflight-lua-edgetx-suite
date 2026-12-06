@@ -56,10 +56,10 @@ end
 -- feet chosen the gauge prints its value in whole feet, while the fill, the bounds and the
 -- thresholds stay in the metres the theme gives them -- a fraction of the range is the same in
 -- either unit. Read where the gauge is rendered: a change of the setting rebuilds the dashboard.
+-- Only a gauge whose source is an altitude reads it; the callers test the source first.
 local FEET_PER_METRE = 3.28084
 
-local function useFeet(source)
-  if source ~= "altitude" and source ~= "GAlt" then return false end
+local function useFeet()
   local prefs = type(_G) == "table" and _G.rfsuite and _G.rfsuite.preferences or nil
   local localizations = prefs and prefs.localizations or nil
   return tonumber(localizations and localizations.altitude_unit) == 1
@@ -279,7 +279,7 @@ local function renderBar(nodes, rect, box, state, themeCommon, utils)
   local unit = utils.resolveValue(box.unit, box, state)
   local isTemp = isTempSource(source) or unit == "°C" or unit == "°F"
   local fahrenheit = isTemp and useFahrenheit()
-  local feet = useFeet(source)
+  local feet = (source == "altitude" or source == "GAlt") and useFeet()
   -- Compiled once, here where the box is rendered, rather than on every value change in the
   -- reactive sweep -- the argument for why that is the same answer is on Utils.renderThresholds.
   local compiledThresholds = utils.renderThresholds(box, state, fahrenheit, WHITE)
@@ -778,7 +778,7 @@ local function renderArc(nodes, rect, box, state, themeCommon, utils)
   local unit = utils.resolveValue(box.unit, box, state)
   local isTemp = isTempSource(source) or unit == "°C" or unit == "°F"
   local fahrenheit = isTemp and useFahrenheit()
-  local feet = useFeet(source)
+  local feet = (source == "altitude" or source == "GAlt") and useFeet()
   -- Compiled once, here where the box is rendered, rather than on every value change in the
   -- reactive sweep -- the argument for why that is the same answer is on Utils.renderThresholds.
   local compiledThresholds = utils.renderThresholds(box, state, fahrenheit, WHITE)

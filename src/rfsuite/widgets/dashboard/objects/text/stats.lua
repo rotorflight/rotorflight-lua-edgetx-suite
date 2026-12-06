@@ -47,8 +47,8 @@ local function useFahrenheit()
 end
 
 -- Settings > Localization > Altitude Unit, 1 being feet. An altitude is recorded in metres; with
--- feet chosen the box prints it in whole feet. Read where the box is rendered, not per frame: a
--- change of the setting reloads the preferences and rebuilds the dashboard.
+-- feet chosen the box prints it in whole feet. Read once per render, not per frame: a change of the
+-- setting reloads the preferences and rebuilds the dashboard.
 local FEET_PER_METRE = 3.28084
 
 local function useFeet()
@@ -58,7 +58,10 @@ local function useFeet()
 end
 
 function Render.render(nodes, rect, box, state, themeCommon, utils)
-  local feet = useFeet()
+  -- Read the first time this render formats an altitude and kept until the next one, so a box that
+  -- never shows an altitude never reads it -- even though the getter below re-reads the source on
+  -- every frame and the source may change between them.
+  local feet = nil
 
   local function formatWithUnit(value, src)
     local adjustedValue = value
@@ -72,10 +75,13 @@ function Render.render(nodes, rect, box, state, themeCommon, utils)
       else
         unit = "°C"
       end
-    elseif feet and (src == "altitude" or src == "GAlt") and type(adjustedValue) == "number" then
-      adjustedValue = adjustedValue * FEET_PER_METRE
-      unit = "ft"
-      wholeFeet = true
+    elseif (src == "altitude" or src == "GAlt") and type(adjustedValue) == "number" then
+      if feet == nil then feet = useFeet() end
+      if feet then
+        adjustedValue = adjustedValue * FEET_PER_METRE
+        unit = "ft"
+        wholeFeet = true
+      end
     end
 
     local transformed = utils.applyTransform(adjustedValue, utils.resolveValue(box.transform, box, state))

@@ -18,7 +18,9 @@
 --      the altitude and the GPS altitude: in feet no figure, range or maximum still shows metres,
 --      and the unit beside the caption reads ft. In metres the same pages read as before;
 --   4. a figure in whole feet is no wider than the same altitude in metres at one decimal, the
---      shape those three themes size their rows for.
+--      shape those three themes size their rows for;
+--   5. a text box naming a source other than the altitude never reads the setting, while one whose
+--      source is a function still converts.
 --
 -- The accounting stubs supply EdgeTX and the module loader. Exit status: 0 green, 1 failed
 -- expectations.
@@ -375,6 +377,69 @@ for _, setName in ipairs({ "lrg", "std" }) do
     check(measure(setName, font, "ft") <= measure(setName, font, "m"), string.format("%s font %d: ft no wider than m",
       setName, font))
   end
+end
+
+-- 5. Only a box that can show an altitude reads the setting. Every read of altitude_unit is
+-- counted while a box is rendered and its labels are read: none for a box naming another source,
+-- at least one for the altitude, the GPS altitude and a source given as a function, which may
+-- resolve to either -- and that one still prints feet.
+do
+  local reads = 0
+  local function spyUnit()
+    _G.rfsuite.preferences = _G.rfsuite.preferences or {}
+    local values = { altitude_unit = 1, temperature_unit = 0 }
+    _G.rfsuite.preferences.localizations = setmetatable({}, { __index = function(_, key)
+      if key == "altitude_unit" then reads = reads + 1 end
+      return values[key]
+    end })
+  end
+  local altitudeBySource = function() return "altitude" end
+  local SPIED = {
+    { "telemetry voltage", Text, { type = "text", subtype = "telemetry", source = "voltage", unit = "V", decimals = 1 }, false },
+    { "telemetry ESC temperature", Text, { type = "text", subtype = "telemetry", source = "esc_temp" }, false },
+    { "stats max voltage", Text, { type = "text", subtype = "stats", stattype = "max", unit = "V", source = "voltage" }, false },
+    { "telemetry altitude", Text, { type = "text", subtype = "telemetry", source = "altitude", unit = "m" }, true },
+    { "telemetry GPS altitude", Text, { type = "text", subtype = "telemetry", source = "GAlt", unit = "m" }, true },
+    { "telemetry source by function", Text,
+      { type = "text", subtype = "telemetry", source = altitudeBySource, unit = "m", decimals = 1 }, true, "405ft" },
+    { "stats max altitude", Text, { type = "text", subtype = "stats", stattype = "max", unit = "m", source = "altitude" }, true },
+    { "stats source by function", Text,
+      { type = "text", subtype = "stats", stattype = "max", unit = "m", source = altitudeBySource }, true, "493ft" },
+  }
+  for _, case in ipairs(SPIED) do
+    local name, mod, box, reads_setting, want = case[1], case[2], case[3], case[4], case[5]
+    spyUnit()
+    reads = 0
+    local st = newState()
+    st.derived.voltage, st.derived.esc_temp = 22.2, 61
+    st.flight.last.maxVoltage = 25.1
+    local nodes = {}
+    mod.render(nodes, RECT, box, st)
+    local list = texts(nodes)
+    if reads_setting then
+      check(reads > 0, name .. " reads the altitude unit (" .. reads .. " reads)")
+    else
+      check(reads == 0, name .. " does not read the altitude unit (" .. reads .. " reads)")
+    end
+    if want then
+      check(exact(list, want), string.format("%s in feet reads %s (%s)", name, want, table.concat(list, " | ")))
+    end
+  end
+
+  -- The stats box reads its source on every frame, so a box whose source becomes the altitude
+  -- after it was rendered prints the altitude in feet from then on.
+  spyUnit()
+  local box = { type = "text", subtype = "stats", stattype = "max", source = "voltage",
+    unit = function(b) return b.source == "voltage" and "V" or "m" end }
+  local st = newState()
+  st.flight.last.maxVoltage = 25.1
+  local nodes = {}
+  Text.render(nodes, RECT, box, st)
+  local before = table.concat(texts(nodes), " | ")
+  box.source = "altitude"
+  local after = texts(nodes)
+  check(exact(after, "493ft"), string.format("a stats box whose source becomes the altitude reads 493ft (%s, then %s)",
+    before, table.concat(after, " | ")))
 end
 
 setUnit(false)

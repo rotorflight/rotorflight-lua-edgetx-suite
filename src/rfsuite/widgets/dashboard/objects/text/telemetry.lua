@@ -34,6 +34,9 @@ local function compileBoxConfig(box)
     autoSizeFont = box and box.autosize_font or nil,
     autoSizeFontDynamic = type(box and box.autosize_font) == "function"
   }
+  -- Whether the box can show an altitude: a source given as a function may resolve to one, a
+  -- source named outright only if it is one. Only such a box reads the Altitude Unit setting.
+  cfg.altitudeSource = cfg.sourceDynamic or cfg.source == "altitude" or cfg.source == "GAlt"
   boxConfigCache[box] = cfg
   return cfg
 end
@@ -86,7 +89,7 @@ end
 
 function Render.render(nodes, rect, box, state, themeCommon, utils)
   local cfg = getBoxConfig(box)
-  local feet = useFeet()
+  local feet = cfg.altitudeSource and useFeet()
   local lastRaw = nil
   local lastSource = nil
   local lastUnit = nil
