@@ -380,21 +380,18 @@ end
 -- tree that needs no pass has the module let go, and a load per repaint would bring it back for good.
 local PRECOMPILE_PATH = _G.rfsuite.paths.core .. "/lib/precompile.lua"
 
--- The third value is a one-line form of the same line, for a zone that shows only one (see oneLineOnly).
 local function compileStatusText(t)
   local pass = Compile
   if pass == nil then pass = _G.rfsuite.modules and _G.rfsuite.modules[PRECOMPILE_PATH] end
-  if type(pass) ~= "table" then return nil, nil, nil end
+  if type(pass) ~= "table" then return nil, nil end
   if pass.isRunning() then
-    if pass.runsBehindConnection() then return nil, nil, nil end
-    return (t and t("app.preparing")) or "Preparing suite", "compiling",
-      (t and t("widgets.service.preparing_short")) or "Preparing"
+    if pass.runsBehindConnection() then return nil, nil end
+    return (t and t("app.preparing")) or "Preparing suite", "compiling"
   end
-  if not pass.needsRestart() then return nil, nil, nil end
+  if not pass.needsRestart() then return nil, nil end
   -- The short request, as the dashboard's splash title has it: a tile is often a small zone, and the
   -- full sentence (and the one about a failed data move, which the tool reports) does not fit there.
-  return (t and t("app.restart_radio.title")) or "Restart the radio", "restart asked",
-    (t and t("widgets.service.restart_short")) or "Restart"
+  return (t and t("app.restart_radio.title")) or "Restart the radio", "restart asked"
 end
 
 -- Where the tile's status line starts: below the title, both placed from the top of the zone.
@@ -422,10 +419,9 @@ end
 local function oneLineOnly(self, text)
   local w = (self.zone and self.zone.w) or LCD_W or 320
   local h = (self.zone and self.zone.h) or LCD_H or 172
-  local key = text .. "|" .. tostring(w) .. "x" .. tostring(h)
-  if self._fitKey ~= key then
+  if self._fitText ~= text or self._fitW ~= w or self._fitH ~= h then
     local tw, th = statusTextSize(text)
-    self._fitKey = key
+    self._fitText, self._fitW, self._fitH = text, w, h
     self._fitOneLine = tw > w and (h - stateLineY(h)) < 2 * th
   end
   return self._fitOneLine
@@ -471,14 +467,20 @@ local function readStatus(self)
   local t = (self.i18n and type(self.i18n.t) == "function") and self.i18n.t or nil
   local mspErr = (s and s.mspLastError) or (_G.rfsuite and _G.rfsuite.diagnostics and _G.rfsuite.diagnostics.mspLastError)
   local mspErrorKind = (s and s.mspErrorKind) or (_G.rfsuite and _G.rfsuite.diagnostics and _G.rfsuite.diagnostics.mspErrorKind)
-  local compileText, compileState, compileShort = compileStatusText(t)
+  local compileText, compileState = compileStatusText(t)
   local oneLine = compileText ~= nil and oneLineOnly(self, compileText)
-  if oneLine then compileText = compileShort end
-  local shown = compileState and (compileState .. (oneLine and ", one line" or ""))
-  if shown ~= self._compileShown then
-    self._compileShown = shown
-    log("tile: " .. (shown and ("compile pass holds the connection, " .. shown .. " (zone "
-      .. tostring(self.zone and self.zone.w) .. "x" .. tostring(self.zone and self.zone.h) .. ")") or "link status"), "debug")
+  if oneLine then
+    -- The one-line form of the same line, looked up only where it is shown.
+    if compileState == "compiling" then
+      compileText = (t and t("widgets.service.preparing_short")) or "Preparing"
+    else
+      compileText = (t and t("widgets.service.restart_short")) or "Restart"
+    end
+  end
+  if compileState ~= self._compileShown or oneLine ~= (self._compileOneLine or false) then
+    self._compileShown, self._compileOneLine = compileState, oneLine
+    log("tile: " .. (compileState and ("compile pass holds the connection, " .. compileState .. (oneLine and ", one line" or "")
+      .. " (zone " .. tostring(self.zone and self.zone.w) .. "x" .. tostring(self.zone and self.zone.h) .. ")") or "link status"), "debug")
   end
   if compileText then
     status.text = compileText
