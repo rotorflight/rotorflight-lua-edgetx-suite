@@ -156,7 +156,7 @@ Use the internal state names in thresholds: `OFF`, `IDLE`, `SPOOLUP`, `RECOVERY`
 matches whenever the model is not armed. The widget first tries these names and then the
 displayed label, so the internal form keeps a user theme independent of the radio language.
 While the box lists the reasons arming is blocked, the order is the other way round: that text
-first, then `DISARMED`. A
+first, then the internal name (`DISARMED` while the model is not armed). A
 theme that lists the displayed words still matches them where they are displayed, as long as no
 word is also the internal name of another state, which none is in the shipped languages.
 

@@ -427,8 +427,9 @@ against the text it shows second: `DISARMED` while the model is not armed, the s
 the text was translated, so a theme, shipped or not, writes its thresholds on these names rather
 than as `@i18n(...)@` markers: a marker becomes the build's word, which the text matches only
 where it is translated in that build. The one exception is the list of reasons arming is
-blocked: while the box shows it, that text is tried first and `DISARMED` second, so a threshold
-on a reason's words wins over one on `DISARMED`.
+blocked: while the box shows it, that text is tried first and the internal name second
+(`DISARMED` while the model is not armed), so a threshold on a reason's words wins over one on
+the state.
 
 Two things follow for a theme. A box with a `thresholds` list matching governor state names will
 not match in these modes: the name is the mode's (`MODE_OFF`, `MODE_LIMIT`), not the state

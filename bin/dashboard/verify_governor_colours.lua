@@ -300,10 +300,13 @@ for _, world in ipairs(WORLDS) do
   if node then
     state.armDisableFlags = 0
     local text, after = node.text(), colourValue(node.color)
+    check(text == shownWord(world, "DISARMED"), string.format("reason cleared %s: text %s, expected %s",
+      world.name, tostring(text), tostring(shownWord(world, "DISARMED"))))
     check(after == 0x3001, string.format("reason cleared %s: text %s, colour %s, expected %s",
       world.name, tostring(text), tostring(after), tostring(0x3001)))
     state.armDisableFlags = 1 << 7
-    local back = colourValue(node.color)
+    local textBack, back = node.text(), colourValue(node.color)
+    check(textBack == reason, string.format("reason back %s: text %s, expected %s", world.name, tostring(textBack), tostring(reason)))
     check(back == 0x3002, string.format("reason back %s: colour %s, expected %s", world.name, tostring(back), tostring(0x3002)))
   else
     check(false, "the governor label with the blocking reason is found " .. world.name)
