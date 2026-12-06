@@ -271,6 +271,9 @@ function Render.render(nodes, rect, box, state, _, utils)
   -- reactive sweep -- the argument for why that is the same answer is on Utils.renderThresholds.
   local compiledThresholds = utils.renderThresholds(box, state, false, WHITE)
 
+  -- The blocking reasons belong in this key too: while they are shown they are what the
+  -- thresholds are matched against first, so a new reason can need a new colour.
+  local lastColorFlags = nil
   local lastColorArmFlags = nil
   local lastColorArmed = nil
   local lastColorGov = nil
@@ -280,16 +283,18 @@ function Render.render(nodes, rect, box, state, _, utils)
   local cachedColor = nil
 
   local colorGetter = function()
+    local flags = state and state.armDisableFlags
     local armFlags = state and state.armFlags
     local armed = state and state.armed
     local gov = state and state.governor
     local mode = state and state.governorMode
 
-    if armFlags == lastColorArmFlags and armed == lastColorArmed and gov == lastColorGov
-        and mode == lastColorMode and cachedColor ~= nil then
+    if flags == lastColorFlags and armFlags == lastColorArmFlags and armed == lastColorArmed
+        and gov == lastColorGov and mode == lastColorMode and cachedColor ~= nil then
       return cachedColor
     end
 
+    lastColorFlags = flags
     lastColorArmFlags = armFlags
     lastColorArmed = armed
     lastColorGov = gov

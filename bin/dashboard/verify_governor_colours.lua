@@ -294,6 +294,20 @@ for _, world in ipairs(WORLDS) do
   local got2 = colourIn(world, userTheme({ { value = "DISARMED", textcolor = 0x3001 } }), state, reason)
   check(got2 == 0x3001, string.format("user theme, blocking reason shown, DISARMED threshold %s: colour %s, expected %s",
     world.name, tostring(got2), tostring(0x3001)))
+  -- The same box after the reason clears while the model stays disarmed: the colour follows the
+  -- text back to DISARMED, and comes back with the reason.
+  local _, node = colourIn(world, userTheme(list), state, reason)
+  if node then
+    state.armDisableFlags = 0
+    local text, after = node.text(), colourValue(node.color)
+    check(after == 0x3001, string.format("reason cleared %s: text %s, colour %s, expected %s",
+      world.name, tostring(text), tostring(after), tostring(0x3001)))
+    state.armDisableFlags = 1 << 7
+    local back = colourValue(node.color)
+    check(back == 0x3002, string.format("reason back %s: colour %s, expected %s", world.name, tostring(back), tostring(0x3002)))
+  else
+    check(false, "the governor label with the blocking reason is found " .. world.name)
+  end
 end
 
 -- 3. A bundle whose word for one state is another state's internal name: the state still decides.
