@@ -94,7 +94,7 @@ end
 --     translated pattern widgets.dashboard.max_value, formatted around the value; a theme's own
 --     maxprefix stays in front of the value.
 do
-  -- Every label whose text is a getter; the value label comes first, the maximum after it.
+  -- Every label whose text is a getter, in the order the arc pushes them.
   local function texts(nodes)
     local out = {}
     for _, n in ipairs(nodes) do
@@ -102,11 +102,9 @@ do
     end
     return out
   end
+  -- Exactly two getter labels: the live reading first, the maximum second.
   local function hasText(list, want)
-    for _, t in ipairs(list) do
-      if t == want then return true end
-    end
-    return false
+    return #list == 2 and list[1] == "500" and list[2] == want
   end
   local function arcBox(prefix)
     return { type = "gauge", subtype = "arc", source = "rpm", min = 0, max = 2000, arcstart = 0, arcend = 200,

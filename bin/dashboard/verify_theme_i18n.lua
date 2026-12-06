@@ -218,22 +218,42 @@ do
     return n
   end
   LCD_W, LCD_H = 480, 272
+  local function lowState()
+    return { derived = {}, flight = { current = {}, last = {} }, themeConfig = {}, i18n = WORLDS[2].ctx,
+      zoneW = 480, zoneH = 227 }
+  end
+  local function drawnTexts(theme)
+    local seen = {}
+    for _, l in ipairs(labels(Engine.build({ x = 0, y = 0, w = 480, h = 227 }, lowState(), theme))) do
+      seen[l.text] = true
+    end
+    return seen
+  end
+  -- The box's own title enters the cache on its first build; take the baseline after a build
+  -- without a short title, before any short title has been drawn.
+  drawnTexts({ layout = { cols = 1, rows = 1, padding = 0 }, boxes = {
+    { col = 1, row = 1, type = "text", subtype = "text", value = "", title = "Plain" } } })
+  local before = size()
   local reading = 0
   local theme = { layout = { cols = 1, rows = 1, padding = 0 }, boxes = {
     { col = 1, row = 1, type = "text", subtype = "text", value = "", title = "Plain",
       title_lowres = function() return "R" .. reading end } } }
-  local before, drawn = nil, true
+  local drawn = true
   for n = 1, 20 do
     reading = n
-    local state = { derived = {}, flight = { current = {}, last = {} }, themeConfig = {}, i18n = WORLDS[2].ctx,
-      zoneW = 480, zoneH = 227 }
-    local seen = {}
-    for _, l in ipairs(labels(Engine.build({ x = 0, y = 0, w = 480, h = 227 }, state, theme))) do seen[l.text] = true end
-    drawn = drawn and seen["R" .. n]
-    if n == 1 then before = size() end
+    drawn = drawn and drawnTexts(theme)["R" .. n]
   end
   check(drawn, "a changing plain short title is drawn as given")
   check(size() == before, string.format("a changing plain short title adds nothing to the title cache (%d -> %d)", before, size()))
+  -- Fresh boxes, each with its own first short title, add nothing either.
+  local fresh = true
+  for n = 1, 20 do
+    local text = "F" .. n
+    fresh = fresh and drawnTexts({ layout = { cols = 1, rows = 1, padding = 0 }, boxes = {
+      { col = 1, row = 1, type = "text", subtype = "text", value = "", title = "Plain", title_lowres = text } } })[text]
+  end
+  check(fresh, "a fresh box's plain short title is drawn as given")
+  check(size() == before, string.format("fresh boxes' plain short titles add nothing to the title cache (%d -> %d)", before, size()))
 end
 
 -- 2. The maximum label of the arcs in flight.
