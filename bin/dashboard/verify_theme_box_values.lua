@@ -8,7 +8,8 @@
 --    lib/sensors.lua declares RQly, the first sensor of the link search list.
 -- 2. Every arc gauge that shows a flight maximum (arcmax) puts that label inside its own tile and
 --    above the tile's bottom title, at the three target zones (800x480, 480x320, 480x272), and
---    centred on the tile.
+--    centred on the tile. @AERC Nitro's wide layout keeps its label in the arc opening, 300 px into
+--    the tile, as shipped; there that position is checked instead of the centring.
 --
 -- Themes built from a layout.lua (Urban, Grid, Deck, @Kevd, @KSE4, @KSE5) are not read here.
 -- The accounting stubs supply EdgeTX and the module loader. Exit status: 0 green, 1 failed expectations.
@@ -184,10 +185,16 @@ for _, themeName in ipairs(THEMES) do
                       tag, label.y, floor))
                 end
                 check(label.align == CENTER, tag .. ": the max label is centred")
-                local centre = label.x + label.w / 2
-                local tileCentre = rect.x + rect.w / 2
-                check(math.abs(centre - tileCentre) <= 1,
-                  string.format("%s: the max label's box is centred on the tile (%.1f, tile %.1f)", tag, centre, tileCentre))
+                if themeName == "@aerc-n" and zone.w >= 760 then
+                  check(label.y == rect.y + 300,
+                    string.format("%s: the wide layout keeps the max label in the arc opening (y %d, tile top %d + 300)",
+                      tag, label.y, rect.y))
+                else
+                  local centre = label.x + label.w / 2
+                  local tileCentre = rect.x + rect.w / 2
+                  check(math.abs(centre - tileCentre) <= 1,
+                    string.format("%s: the max label's box is centred on the tile (%.1f, tile %.1f)", tag, centre, tileCentre))
+                end
               end
             end
           end

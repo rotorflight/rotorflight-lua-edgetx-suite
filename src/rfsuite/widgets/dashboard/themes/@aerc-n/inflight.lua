@@ -14,6 +14,18 @@ local function isCompactDisplay(state)
   return not (w and w >= 760)
 end
 
+-- The max label sits in the arc opening on a wide zone; on a compact zone that spot (300 px down)
+-- falls below the screen, so the label goes to the bottom of the tile, above the title, centred.
+local function maxPosition(_, state)
+  if isCompactDisplay(state) then return "bottom" end
+  return "top"
+end
+
+local function maxPaddingSide(_, state)
+  if isCompactDisplay(state) then return 0 end
+  return nil
+end
+
 Theme.layout = { cols = 6, rows = 12, padding = 1, bgcolor = WHITE }
 
 Theme.boxes = {
@@ -39,11 +51,12 @@ Theme.boxes = {
     fillbgcolor = COLOR_THEME_SECONDARY2,
     maxtextcolor = YELLOW,
     maxfont = SMLSIZE,
-    maxposition = "bottom",
+    maxposition = maxPosition,
     maxalign = CENTER,
+    maxpaddingtop = 300,
     maxpaddingbottom = 26,
-    maxpaddingleft = 0,
-    maxpaddingright = 0,
+    maxpaddingleft = maxPaddingSide,
+    maxpaddingright = maxPaddingSide,
     thresholds = {
       { value = 500, fillcolor = BLUE },
       { value = 2000, fillcolor = GREEN },
@@ -129,11 +142,12 @@ Theme.boxes = {
     fillbgcolor = COLOR_THEME_SECONDARY2,
     maxtextcolor = YELLOW,
     maxfont = SMLSIZE,
-    maxposition = "bottom",
+    maxposition = maxPosition,
     maxalign = CENTER,
+    maxpaddingtop = 300,
     maxpaddingbottom = 26,
-    maxpaddingleft = 0,
-    maxpaddingright = 0,
+    maxpaddingleft = maxPaddingSide,
+    maxpaddingright = maxPaddingSide,
     value_offset_y = function(_, state)
       if isCompactDisplay(state) then
         return 6
