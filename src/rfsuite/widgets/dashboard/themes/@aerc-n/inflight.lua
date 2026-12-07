@@ -14,16 +14,22 @@ local function isCompactDisplay(state)
   return not (w and w >= 760)
 end
 
--- The max label sits in the arc opening on a wide zone; on a compact zone that spot (300 px down)
--- falls below the screen, so the label goes to the bottom of the tile, above the title, centred.
+-- The max label sits in the arc opening, 300 px into the tile, where the zone is wide and tall
+-- enough for it; elsewhere that spot falls below the screen or onto the title, so the label goes
+-- to the bottom of the tile, above the title, centred.
+local function maxInArcOpening(state)
+  local h = tonumber(state and state.zoneH)
+  return not isCompactDisplay(state) and h ~= nil and h >= 360
+end
+
 local function maxPosition(_, state)
-  if isCompactDisplay(state) then return "bottom" end
-  return "top"
+  if maxInArcOpening(state) then return "top" end
+  return "bottom"
 end
 
 local function maxPaddingSide(_, state)
-  if isCompactDisplay(state) then return 0 end
-  return nil
+  if maxInArcOpening(state) then return nil end
+  return 0
 end
 
 Theme.layout = { cols = 6, rows = 12, padding = 1, bgcolor = WHITE }

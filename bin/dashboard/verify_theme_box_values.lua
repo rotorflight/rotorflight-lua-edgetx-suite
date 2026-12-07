@@ -8,8 +8,10 @@
 --    lib/sensors.lua declares RQly, the first sensor of the link search list.
 -- 2. Every arc gauge that shows a flight maximum (arcmax) puts that label inside its own tile and
 --    above the tile's bottom title, at the three target zones (800x480, 480x320, 480x272), and
---    centred on the tile. @AERC Nitro's wide layout keeps its label in the arc opening, 300 px into
---    the tile, as shipped; there that position is checked instead of the centring.
+--    centred on the tile. @AERC Nitro keeps its label in the arc opening, 300 px into the tile, as
+--    shipped, where the zone is wide and at least 360 px tall; there that position is checked
+--    instead of the centring. Its arcs are also checked in the full-screen body (800x420) and in a
+--    wide, shallow zone (800x240).
 --
 -- Themes built from a layout.lua (Urban, Grid, Deck, @Kevd, @KSE4, @KSE5) are not read here.
 -- The accounting stubs supply EdgeTX and the module loader. Exit status: 0 green, 1 failed expectations.
@@ -145,7 +147,11 @@ for _, themeName in ipairs(THEMES) do
         end
 
         -- 2. The max label of an arc lies inside its tile, above the title, centred.
-        for _, zone in ipairs(ZONES) do
+        local zones = ZONES
+        if themeName == "@aerc-n" then
+          zones = { ZONES[1], ZONES[2], ZONES[3], { w = 800, h = 420, set = "lrg" }, { w = 800, h = 240, set = "lrg" } }
+        end
+        for _, zone in ipairs(zones) do
           local state = baseState(zone)
           local _, boxes = phaseBoxes(theme, state)
           local arcs = {}
@@ -185,10 +191,10 @@ for _, themeName in ipairs(THEMES) do
                       tag, label.y, floor))
                 end
                 check(label.align == CENTER, tag .. ": the max label is centred")
-                if themeName == "@aerc-n" and zone.w >= 760 then
-                  check(label.y == rect.y + 300,
-                    string.format("%s: the wide layout keeps the max label in the arc opening (y %d, tile top %d + 300)",
-                      tag, label.y, rect.y))
+                if themeName == "@aerc-n" and zone.w >= 760 and zone.h >= 360 then
+                  check(label.y == rect.y + 300 and label.x == rect.x + 20 and label.w == rect.w - 24,
+                    string.format("%s: the max label keeps its shipped place in the arc opening (x %d y %d w %d, tile x %d y %d w %d)",
+                      tag, label.x, label.y, label.w, rect.x, rect.y, rect.w))
                 else
                   local centre = label.x + label.w / 2
                   local tileCentre = rect.x + rect.w / 2
