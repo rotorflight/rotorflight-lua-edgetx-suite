@@ -20,7 +20,7 @@ Needs MSP API 12.09; hidden on an older flight controller.
 With governor mode OFF the page shows a disabled message instead of fields, and Save and
 Reload are disabled. LIMIT and DIRECT show only the two throttle limits. ELECTRIC and NITRO
 show all fields below. The heading names the mode as *Setup* → *Governor* → *General* lists it,
-in the radio's language.
+in the suite's language (*Settings* → *Localization* → *Language*).
 
 With the flight controller's GOVERNOR feature off, no governor runs regardless of the stored
 mode. The page shows the mode as OFF and hides the governor gains, as *Setup* → *Governor* →
