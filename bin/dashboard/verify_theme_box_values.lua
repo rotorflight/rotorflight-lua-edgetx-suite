@@ -5,7 +5,10 @@
 --   lua5.3 bin/dashboard/verify_theme_box_values.lua --verbose
 --
 -- 1. Every text box showing the link quality (source "link") prints the reading with "%", as
---    lib/sensors.lua declares RQly, the first sensor of the link search list.
+--    lib/sensors.lua declares RQly, the first sensor of the link search list. The boxes named in
+--    LINK_UNIT_FOLLOWS_SOURCE print "dB" instead while state.lqSource says the reading came from
+--    1RSS or 2RSS (a signal strength), and go back to "%" when it no longer does. The other link
+--    boxes are not checked for that case.
 -- 2. Every arc gauge that shows a flight maximum (arcmax) puts that label inside its own tile and
 --    above the tile's bottom title, at the three target zones (800x480, 480x320, 480x272), and
 --    centred on the tile. @AERC Nitro keeps its label in the arc opening, 300 px into the tile, as
@@ -55,6 +58,8 @@ assert(type(Engine) == "table" and type(Engine.beginBuild) == "function", "widge
 
 local THEMES = { "default", "rfstatus", "@aerc", "@aerc-n", "@rt-rc", "@rt-rc-n", "@srb-rc" }
 local PHASES = { "preflight", "inflight", "postflight" }
+-- Phase-theme link boxes whose unit follows state.lqSource.
+local LINK_UNIT_FOLLOWS_SOURCE = { ["@rt-rc-n preflight"] = true, ["@srb-rc inflight"] = true }
 local ZONES = {
   { w = 800, h = 480, set = "lrg" },
   { w = 480, h = 320, set = "std" },
@@ -137,12 +142,39 @@ for _, themeName in ipairs(THEMES) do
               linkBoxes[#linkBoxes + 1] = box
             end
           end
-          for _, item in ipairs(renderEach(theme, linkBoxes, zone, state)) do
-            local seen = nil
+          local follows = LINK_UNIT_FOLLOWS_SOURCE[where] == true
+          local rendered = renderEach(theme, linkBoxes, zone, state)
+          if follows then check(#rendered == 1, where .. ": one live link quality box (" .. #rendered .. ")") end
+          for _, item in ipairs(rendered) do
+            local seen, getter = nil, nil
             for _, l in ipairs(labelTexts(item.nodes)) do
-              if type(l.text) == "string" and string.find(l.text, "99", 1, true) then seen = l.text end
+              if type(l.text) == "string" and string.find(l.text, "99", 1, true) then
+                seen = l.text
+                if l.getter then getter = l.node.text end
+              end
             end
             check(seen == "99%", where .. ": the link quality box shows 99 as 99% (" .. tostring(seen) .. ")")
+            if follows then
+              check(getter ~= nil, where .. ": the link quality box draws its value through a getter")
+              if getter then
+                -- The same box, the reading and its sensor changed between two frames.
+                local steps = {
+                  { lq = 99, src = "RQly", want = "99%" },
+                  { lq = -85, src = "1RSS", want = "-85dB" },
+                  { lq = -90, src = "2RSS", want = "-90dB" },
+                  { lq = 85, src = "RQly", want = "85%" },
+                  { lq = -85, src = "1RSS", want = "-85dB" },
+                  { lq = -85, src = "RQly", want = "-85%" },
+                }
+                for _, st in ipairs(steps) do
+                  state.lq, state.lqSource = st.lq, st.src
+                  local got = getter()
+                  check(got == st.want, string.format("%s: link %s from %s shows as %s (%s)",
+                    where, tostring(st.lq), st.src, st.want, tostring(got)))
+                end
+                state.lq, state.lqSource = 99, nil
+              end
+            end
           end
         end
 

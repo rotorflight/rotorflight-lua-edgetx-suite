@@ -51,6 +51,16 @@ local function isCompactDisplay(state)
   return not (w and w >= 760)
 end
 
+-- The link box's unit. The search for the link sensor ends in 1RSS and 2RSS (lib/sensors.lua),
+-- which carry a signal strength in dBm rather than a quality in percent; the runtime publishes the
+-- sensor that answered as state.lqSource. Printed as dB, as widgets/dashboard/fullscreen_controls.lua
+-- prints the same reading. Resolved with the text, two comparisons.
+local function linkUnit(_, state)
+  local s = state and state.lqSource
+  if s == "1RSS" or s == "2RSS" then return "dB" end
+  return "%"
+end
+
 Theme.layout = { cols = 13, rows = 10, padding = 1, bgcolor = WHITE }
 
 Theme.boxes = {
@@ -62,7 +72,7 @@ Theme.boxes = {
   { col = 5, row = 1, colspan = 3, rowspan = 3, type = "text", subtype = "telemetry", source = "bec_voltage", title = "@i18n(widgets.dashboard.bec_voltage):upper()@", titlepos = "top", decimals = 1, unit = "V", titlefont = SMLSIZE, font = DBLSIZE, textcolor = WHITE, titlecolor = WHITE, bgcolor = BLACK, thresholds = { { value = function(_, state) return cfgValue("bec_warn", 6.5, state) end, textcolor = RED } } },
   { col = 5, row = 4, colspan = 3, rowspan = 3, type = "text", subtype = "telemetry", source = "esc_temp", title = "@i18n(widgets.dashboard.esc_temp):upper()@", titlepos = "top", unit = "°C", transform = "floor", titlefont = SMLSIZE, font = DBLSIZE, textcolor = WHITE, titlecolor = WHITE, bgcolor = BLACK },
 
-  { col = 8, row = 1, colspan = 3, rowspan = 3, type = "text", subtype = "telemetry", source = "link", title = "@i18n(widgets.dashboard.lq):upper()@", titlepos = "top", unit = "%", transform = "floor", titlefont = SMLSIZE, font = DBLSIZE, textcolor = WHITE, titlecolor = WHITE, bgcolor = BLACK },
+  { col = 8, row = 1, colspan = 3, rowspan = 3, type = "text", subtype = "telemetry", source = "link", title = "@i18n(widgets.dashboard.lq):upper()@", titlepos = "top", unit = linkUnit, transform = "floor", titlefont = SMLSIZE, font = DBLSIZE, textcolor = WHITE, titlecolor = WHITE, bgcolor = BLACK },
   { col = 8, row = 4, colspan = 3, rowspan = 3, type = "text", subtype = "telemetry", source = "current", title = "@i18n(widgets.dashboard.current):upper()@", titlepos = "top", unit = "A", transform = "floor", titlefont = SMLSIZE, font = DBLSIZE, textcolor = WHITE, titlecolor = WHITE, bgcolor = BLACK },
 
   { col = 11, row = 1, colspan = 3, rowspan = 3, type = "text", subtype = "telemetry", source = "rpm", title = "@i18n(widgets.dashboard.rpm):upper()@", titlepos = "top", titlealign = CENTER, transform = "floor", titlefont = SMLSIZE, font = DBLSIZE, textcolor = BLACK, titlecolor = BLACK, bgcolor = WHITE },
