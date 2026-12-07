@@ -10,8 +10,8 @@
 --    above the tile's bottom title, at the three target zones (800x480, 480x320, 480x272), and
 --    centred on the tile. @AERC Nitro keeps its label in the arc opening, 300 px into the tile, as
 --    shipped, where the zone is wide and at least 360 px tall; there that position is checked
---    instead of the centring. Its arcs are also checked in the full-screen body (800x420) and in a
---    wide, shallow zone (800x240).
+--    instead of the centring. Its arcs are also checked in the full-screen body (800x420), on both
+--    sides of that height limit (800x360, 800x350) and in a wide, shallow zone (800x240).
 --
 -- Themes built from a layout.lua (Urban, Grid, Deck, @Kevd, @KSE4, @KSE5) are not read here.
 -- The accounting stubs supply EdgeTX and the module loader. Exit status: 0 green, 1 failed expectations.
@@ -149,7 +149,8 @@ for _, themeName in ipairs(THEMES) do
         -- 2. The max label of an arc lies inside its tile, above the title, centred.
         local zones = ZONES
         if themeName == "@aerc-n" then
-          zones = { ZONES[1], ZONES[2], ZONES[3], { w = 800, h = 420, set = "lrg" }, { w = 800, h = 240, set = "lrg" } }
+          zones = { ZONES[1], ZONES[2], ZONES[3], { w = 800, h = 420, set = "lrg" }, { w = 800, h = 360, set = "lrg" },
+            { w = 800, h = 350, set = "lrg" }, { w = 800, h = 240, set = "lrg" } }
         end
         for _, zone in ipairs(zones) do
           local state = baseState(zone)
