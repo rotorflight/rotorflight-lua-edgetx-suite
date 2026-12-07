@@ -21,7 +21,7 @@ Always available.
 | --- | --- |
 | Language | *Automatic* (the default) follows the card's own language on a packaged build, and the radio's language setting when the suite runs from source or in the simulator. *English* or *German* pins the language instead: the choice is stored on the radio and wins over the automatic resolution. |
 | Temperature Unit | *Celsius* or *Fahrenheit* for every temperature the suite shows — the flight log's columns, the dashboard's gauges and text readouts, and the ESC and MCU temperature levels under *Audio > Events* — and for the temperature the ESC and MCU alerts speak. |
-| Altitude Unit | *Meter* (the default) or *Feet* for the altitude and the GPS altitude on the dashboard — its text readouts and gauges, the highest altitude on the post-flight pages, and the altitude rows of Deck, Grid and Urban with their ranges and maxima. Feet are shown as whole feet, followed by *ft*. The GPS speed and distance and the *CRSF Sensors* page under *Diagnostics* stay in metres. |
+| Altitude Unit | *Meter* (the default) or *Feet* for the altitude and the GPS altitude on the dashboard — its text readouts and gauges, the highest altitude on the post-flight pages, and the altitude rows of Deck, Grid and Urban with their ranges and maxima. Feet are shown as whole feet, followed by *ft*. The GPS speed stays in metres per second, and the GPS distance and the *CRSF Sensors* page under *Diagnostics* stay in metres. |
 
 ## Notes
 
