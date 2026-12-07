@@ -172,7 +172,8 @@ The @AERC layout for a nitro helicopter: it shows the BEC voltage where @AERC sh
 pack. Before the flight: the throttle, the head
 speed, the blackbox state, the governor state, the model picture, the rate and PID profile, the
 flight count and a vertical BEC voltage bar. In flight: the head speed and the throttle as
-gauges either side of the flight time and the voltage bar. After the flight: flight time, lowest
+gauges, each with its highest value of the flight, either side of the flight time and the voltage
+bar. After the flight: flight time, lowest
 and highest head speed, voltage and lowest voltage, total time, flight count, highest throttle
 and highest altitude.
 
