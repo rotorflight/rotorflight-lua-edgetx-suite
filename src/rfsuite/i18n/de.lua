@@ -518,7 +518,7 @@ return {
         servoArmsShort = "Arme rechtwinklig aufsetzen, dann jedes Servo prüfen.",
         servoOutputsTitle = "Servoausgänge",
         servoOutputsShort = "Wählen, wo die Servos angeschlossen sind.",
-        servoOutputsHint = "Der Bus-Servoausgang (FBUS oder SBUS) ist an, daher geht jedes Servosignal an einen Servo-Port und zugleich an einen Bus-Kanal.\nServos an: Bus prüft, zentriert und kehrt auf den nächsten Karten die Bus-Servos um; PWM die Servos an den Servo-Ports.",
+        servoOutputsHint = "Der Bus-Servoausgang (FBUS oder SBUS) ist an, daher geht jedes Servosignal an einen Servo-Port und zugleich an einen Bus-Kanal.\nServos an: Bus prüft, zentriert und kehrt auf den nächsten Karten die Bus-Servos um; PWM die Servos an den Servo-Ports.\nBus setzt voraus, dass diese Bus-Kanäle auf Quelle Mixer stehen (Standard für Kanal 1-8); der Wizard prüft das nicht.",
         servoOutputsRow = "Servos an",
         servoOutputsBus = "Bus",
         servoOutputsPwm = "PWM",

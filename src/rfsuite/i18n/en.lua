@@ -518,7 +518,7 @@ return {
         servoArmsShort = "Fit the arms square, then test each servo.",
         servoOutputsTitle = "Servo outputs",
         servoOutputsShort = "Choose where the servos are connected.",
-        servoOutputsHint = "Bus servo output (FBUS or SBUS) is on, so every servo signal goes to a servo port and to a bus channel alike.\nServos on: Bus tests, centres and reverses the bus servos on the next cards; PWM the servos on the servo ports.",
+        servoOutputsHint = "Bus servo output (FBUS or SBUS) is on, so every servo signal goes to a servo port and to a bus channel alike.\nServos on: Bus tests, centres and reverses the bus servos on the next cards; PWM the servos on the servo ports.\nBus needs those bus channels on source Mixer (the default for channels 1-8); the wizard does not check it.",
         servoOutputsRow = "Servos on",
         servoOutputsBus = "Bus",
         servoOutputsPwm = "PWM",
