@@ -63,14 +63,6 @@ local GROUPS = {
 	}
 }
 
-local GOV_MODES = {
-	[0] = "OFF",
-	[1] = "LIMIT",
-	[2] = "DIRECT",
-	[3] = "ELECTRO",
-	[4] = "NITRO"
-}
-
 local function newRuntime()
 	return {
 		readPending = false,
@@ -150,6 +142,28 @@ local function pageText(i18n, key, fallback)
 		end
 	end
 	return fallback or key
+end
+
+local function log(msg, level)
+	local rf = _G.rfsuite
+	if rf and rf.Log and type(rf.Log.emit) == "function" then
+		rf.Log.emit("rfsuite.governor.page", msg, level or "debug")
+	end
+end
+
+-- The mode in the heading is named with the keys Setup > Governor > General lists the modes
+-- with, so both Governor pages call a mode the same and a translation reaches both. One complete
+-- key per call: the packager resolves a quoted key, never one that is assembled.
+local function govModeName(i18n, mode)
+	if not (Common and type(Common.t) == "function") then
+		log("heading: settings common module missing, mode shown as its number", "warn")
+		return tostring(mode)
+	end
+	if mode == 1 then return Common.t(i18n, "setup_governor", "mode_limit", "LIMIT") end
+	if mode == 2 then return Common.t(i18n, "setup_governor", "mode_direct", "DIRECT") end
+	if mode == 3 then return Common.t(i18n, "setup_governor", "mode_electric", "ELECTRIC") end
+	if mode == 4 then return Common.t(i18n, "setup_governor", "mode_nitro", "NITRO") end
+	return Common.t(i18n, "setup_governor", "mode_off", "OFF")
 end
 
 local function getGovConfig(session)
@@ -688,12 +702,11 @@ function M.build(ctx)
 	local session = getSession()
 	ui.runtime.builtFeature = session and session.governorFeature
 	local govMode = tonumber(Governor.getEffectiveMode(session)) or 0
-	local govModeName = GOV_MODES[govMode] or "OFF"
 
 	local sectionHeaderH = (Controls and Controls.STATIC_SECTION_H) or 38
 	local cursorY = y
 	if Controls and type(Controls.appendStaticSectionHeader) == "function" then
-		local headingTitle = string.format("%s #%d - %s", pageText(i18n, "title"), profileDisplay, govModeName)
+		local headingTitle = string.format("%s #%d - %s", pageText(i18n, "title"), profileDisplay, govModeName(i18n, govMode))
 		Controls.appendStaticSectionHeader(children, x, cursorY, w, headingTitle)
 		cursorY = cursorY + sectionHeaderH
 	end
