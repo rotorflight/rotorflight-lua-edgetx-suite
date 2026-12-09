@@ -1527,29 +1527,233 @@ end
 -- voltage at some point this connection, and a BEC voltage is there beside it -- without one
 -- there is no evidence that anything is still being powered.
 --
--- `memo` carries the only history the test needs, the second of the three, and it is the
--- caller's table so that it is cleared on the same edge everything else about a connection is.
+-- "Gone" is decided three ways, because an unplugged pack does not read 0 V at once: the ESC's
+-- capacitors discharge slowly, and the reading follows them down through every battery
+-- threshold. With only the first test the pilot heard Low voltage and Battery empty for that
+-- whole stretch, and Main power lost last. The three tests of the Ethos suite's lib/main_power.lua,
+-- with its numbers, so both suites keep one rule; where the unplug pattern departs from it (the
+-- noise margin, the longer armed window, a load ending a loss) is said at MAIN_POWER below:
+--
+--   1. The pack reads MAIN_POWER_LOST_VOLTS or less in total; it needs nothing but the voltage.
+--   2. It reads MAIN_POWER.CELL_VOLTS per cell or less, once it has read CELL_SEEN_VOLTS per cell
+--      in this connection with the same cell count. No flight pack gets that low, even under
+--      load; the second condition keeps a cell count set too high from turning a healthy pack
+--      into a lost one.
+--   3. The unplug pattern (mainPowerFall below): the voltage keeps falling while the current
+--      reads idle. A pack only drops under load and recovers without it; capacitors discharging
+--      drop with no current at all. Disarmed there is no motor load, so the fall alone is the
+--      evidence. Armed, or with the arm state unknown (a model without arm telemetry), it also
+--      needs a current sensor that has shown a load in this connection, so the sag of a spool-up
+--      on a model whose current reads 0 all the time is not taken for a lost pack.
+--
+-- Returns two booleans: whether the main power is lost, and whether the unplug pattern is
+-- building up but not confirmed yet (`falling`), which is what Audio.process holds the battery
+-- warnings back on until Main power lost has had its chance to speak first.
+--
+-- `memo` carries the history the tests need and is the caller's table, so that it is cleared on
+-- the same edge everything else about a connection is (Audio.resetConnectionState). Both callers
+-- may ask in the same pass -- the dashboard publishes the answer, the announcement reads it --
+-- and the second question on the same clock and reading is answered from the first.
+local MAIN_POWER = {
+  CELL_VOLTS = 2.0,
+  CELL_SEEN_VOLTS = 3.0,
+  -- The unplug pattern. The current has to read at or below IDLE_AMPS for the whole fall; a rise
+  -- of more than NOISE_VOLTS ends it (telemetry is often quantised to 0.1 V). A fall of
+  -- FALL_START_* below the highest reading of the stretch makes it `falling`. It is confirmed once
+  -- it has reached FALL_CONFIRM_* and, after the fall's first CONFIRM_SECONDS, a new lowest reading
+  -- lies more than NOISE_VOLTS below the lowest of that first window -- so a sag that has settled
+  -- by then, with a 0.1 V wobble and a current reading that lags it, is not confirmed (a departure
+  -- from the Ethos rule, which takes any new low). No new lowest reading for STALL_SECONDS ends a
+  -- fall that is not confirmed yet: a discharging capacitor keeps going down, a load sag levels
+  -- out. A confirmed loss ends once the voltage comes back RETURN_VOLTS above its lowest reading,
+  -- or (another departure) a current above IDLE_AMPS shows a load, which only a pack supplies.
+  IDLE_AMPS = 1.0,
+  NOISE_VOLTS = 0.15,
+  FALL_START_VOLTS = 0.3,
+  FALL_START_RATIO = 0.02,
+  FALL_CONFIRM_VOLTS = 0.5,
+  FALL_CONFIRM_RATIO = 0.05,
+  CONFIRM_SECONDS = 1.0,
+  -- Armed (or arm state unknown) a sag under load that the telemetry spreads over several readings
+  -- while the current reading still lags can look like a fall for a second; flying, the window is
+  -- longer. A pack lost in the air falls through the voltage tests within about a second anyway.
+  CONFIRM_SECONDS_ARMED = 2.0,
+  STALL_SECONDS = 2.0,
+  RETURN_VOLTS = 1.0,
+}
+
+-- The arm state as a reading: true, false, or nil while no arm telemetry has answered. The
+-- dashboard seeds `armed` false and says whether it was read in `armedSeen`; the tool leaves
+-- `armed` nil until the sensor answers. `armFlags` is no help here, both callers seed it with 0.
+local function mainPowerArmState(state)
+  if state.armedSeen == false then return nil end
+  local armed = state.armed
+  if armed == true or armed == false then return armed end
+  return nil
+end
+
+local function mainPowerStretch(mp, voltage, now)
+  mp.anchorV = voltage
+  mp.lowV = voltage
+  mp.lowT = now
+  mp.fallSince = nil
+  mp.fallV = nil
+end
+
+local function mainPowerFallNeeded(anchor, volts, ratio)
+  local relative = anchor * ratio
+  if relative > volts then return relative end
+  return volts
+end
+
+-- The unplug pattern, fed one reading at a time; it updates mp.unplugged and mp.fallSince.
+local function mainPowerFall(mp, voltage, current, now, armed)
+  if mp.unplugged then
+    -- Confirmed: only a pack coming back ends it -- the voltage back above its lowest reading, or a
+    -- current that shows a load, which only a pack can supply. A confirmation needs the current at
+    -- idle, and a reading that freezes keeps that idle value, so a frozen one cannot end it.
+    if voltage >= mp.lowV + MAIN_POWER.RETURN_VOLTS or (current ~= nil and current > MAIN_POWER.IDLE_AMPS) then
+      if current ~= nil and current > MAIN_POWER.IDLE_AMPS then mp.currentSeen = true end
+      mp.unplugged = false
+      mainPowerStretch(mp, voltage, now)
+    elseif voltage < mp.lowV then
+      mp.lowV = voltage
+      mp.lowT = now
+    end
+    return
+  end
+
+  if current ~= nil and current > MAIN_POWER.IDLE_AMPS then mp.currentSeen = true end
+
+  -- Not the pattern, so start over from this reading: a real load, or armed (or unknown) without
+  -- a current sensor that has proven it reads a load.
+  local idle
+  if armed == false then
+    idle = current == nil or current <= MAIN_POWER.IDLE_AMPS
+  else
+    idle = mp.currentSeen == true and current ~= nil and current <= MAIN_POWER.IDLE_AMPS
+  end
+  if not idle or mp.anchorV == nil then
+    mainPowerStretch(mp, voltage, now)
+    return
+  end
+
+  -- A rise ends the fall; a pack at rest recovers, it does not drop.
+  if voltage > mp.lowV + MAIN_POWER.NOISE_VOLTS then
+    mainPowerStretch(mp, voltage, now)
+    return
+  end
+
+  if voltage < mp.lowV then
+    mp.lowV = voltage
+    mp.lowT = now
+  elseif (now - mp.lowT) >= MAIN_POWER.STALL_SECONDS then
+    -- Levelled out: a sag, not a discharge.
+    mainPowerStretch(mp, voltage, now)
+    return
+  end
+
+  local drop = mp.anchorV - voltage
+  if mp.fallSince == nil then
+    if drop >= mainPowerFallNeeded(mp.anchorV, MAIN_POWER.FALL_START_VOLTS, MAIN_POWER.FALL_START_RATIO) then
+      mp.fallSince = now
+      mp.fallV = voltage
+    end
+    return
+  end
+
+  -- The lowest reading of the fall's first confirm window: where a sag has settled by then, even one
+  -- the telemetry caught half-way down.
+  local window = (armed == false) and MAIN_POWER.CONFIRM_SECONDS or MAIN_POWER.CONFIRM_SECONDS_ARMED
+  if (now - mp.fallSince) < window then
+    if voltage < mp.fallV then mp.fallV = voltage end
+    return
+  end
+
+  -- Still falling after that: a new lowest reading more than the reading's noise below the first
+  -- second's. A step down that then stays flat (a sag whose current reading lags) never gets here,
+  -- nor does one that wobbles by a telemetry step.
+  if (mp.lowT - mp.fallSince) >= window
+      and (mp.fallV - mp.lowV) > MAIN_POWER.NOISE_VOLTS
+      and drop >= mainPowerFallNeeded(mp.anchorV, MAIN_POWER.FALL_CONFIRM_VOLTS, MAIN_POWER.FALL_CONFIRM_RATIO) then
+    mp.unplugged = true
+    mp.fallSince = nil
+  end
+end
+
 function Audio.mainPowerLost(state, memo)
   local voltage = tonumber(state and state.voltage)
-  if type(voltage) ~= "number" then
-    return false
+  if type(voltage) ~= "number" or type(memo) ~= "table" then
+    return false, false
   end
 
-  if voltage > MAIN_POWER_LOST_VOLTS then
-    if type(memo) == "table" then memo.packVoltageSeen = true end
-    return false
+  local mp = memo.mainPower
+  if mp == nil then
+    mp = {}
+    memo.mainPower = mp
   end
-
-  if not (type(memo) == "table" and memo.packVoltageSeen == true) then
-    return false
+  local now = nowSeconds()
+  if mp.evalAt == now and mp.evalV == voltage then
+    return mp.lost == true, mp.falling == true
   end
-
-  local bec = tonumber(state and (state.bec_voltage or state.becVoltage))
-  if type(bec) ~= "number" or bec <= 0 then
-    return false
+  -- After a gap in the questions (the tool's audio poll skipped, a silent flight controller) the
+  -- readings in between were never seen, so a fall that began before it is not carried across:
+  -- the stretch starts again from this reading. A confirmed loss stands.
+  if mp.evalAt ~= nil and (now - mp.evalAt) >= MAIN_POWER.STALL_SECONDS and not mp.unplugged then
+    mp.anchorV = nil
   end
+  mp.evalAt = now
+  mp.evalV = voltage
 
-  return true
+  local cells = flightPackCells(state, sessionBatteryConfig())
+  if cells ~= mp.cells then
+    mp.cells = cells
+    mp.cellPackSeen = false
+  end
+  if voltage > MAIN_POWER_LOST_VOLTS then memo.packVoltageSeen = true end
+  if cells and voltage >= cells * MAIN_POWER.CELL_SEEN_VOLTS then mp.cellPackSeen = true end
+
+  mainPowerFall(mp, voltage, tonumber(state.current), now, mainPowerArmState(state))
+
+  local lost, falling, reason = false, false, nil
+  local bec = tonumber(state.bec_voltage or state.becVoltage)
+  if memo.packVoltageSeen == true and type(bec) == "number" and bec > 0 then
+    if voltage <= MAIN_POWER_LOST_VOLTS then
+      lost, reason = true, "total"
+    elseif mp.cellPackSeen and voltage <= cells * MAIN_POWER.CELL_VOLTS then
+      lost, reason = true, "per cell"
+    elseif mp.unplugged then
+      lost, reason = true, "falling at idle current"
+    else
+      falling = mp.fallSince ~= nil
+    end
+  end
+  mp.lost = lost
+  mp.falling = falling
+  mp.reason = reason
+  return lost, falling
+end
+
+-- The voltage the pack has to read again before Main power lost counts as over: the per-cell line
+-- where that test applies in this connection, the total one otherwise.
+local function mainPowerBackAbove(memo)
+  local mp = type(memo) == "table" and memo.mainPower or nil
+  if mp and mp.cellPackSeen and mp.cells then
+    local perCell = mp.cells * MAIN_POWER.CELL_VOLTS
+    if perCell > MAIN_POWER_LOST_VOLTS then return perCell end
+  end
+  return MAIN_POWER_LOST_VOLTS
+end
+
+-- While the pack is falling away or already gone, Low voltage, the fuel step callouts and Battery
+-- empty stay quiet, so the first thing the pilot hears after unplugging is Main power lost and not
+-- a run of battery warnings. Only while the Main power lost announcement is switched on: with it
+-- off, holding them back would leave the pilot with no warning at all. Read off the memo the
+-- announcement's own evaluation has just written in this pass.
+local function batteryWarningsHeld(events, memo)
+  if not prefEnabled(events, "main_power_lost", false) then return false end
+  local mp = type(memo) == "table" and memo.mainPower or nil
+  return mp ~= nil and (mp.lost == true or mp.falling == true)
 end
 
 -- Announced again every 10 seconds while the condition holds, which is the interval every
@@ -1578,10 +1782,22 @@ local function announceMainPowerEvent(self, events, opts, fcQuiet)
   end
 
   local now = nowSeconds()
-  local lost = Audio.mainPowerLost(self.state, audioState)
+  local lost, falling = Audio.mainPowerLost(self.state, audioState)
+
+  -- Said when the verdict changes, never per pass: what the test now calls the pack, and why.
+  -- The reason itself is the verdict while lost, so nothing is built on a pass that changes nothing.
+  local mp = audioState.mainPower
+  local verdict = lost and (mp and mp.reason or "lost") or (falling and "falling" or "present")
+  if verdict ~= audioState.mainPowerVerdict then
+    emitLog(opts, "main power: " .. tostring(audioState.mainPowerVerdict) .. " -> " .. verdict .. " at "
+      .. string.format("%.1f", voltage) .. " V", "debug")
+    audioState.mainPowerVerdict = verdict
+  end
 
   if not lost then
-    if voltage > MAIN_POWER_LOST_VOLTS and audioState.mainPowerLostActive then
+    -- Above the line the pack counted as gone under, which is the per-cell one where that test
+    -- applies, so a pack that comes back is announced once it reads above it.
+    if voltage > mainPowerBackAbove(audioState) and audioState.mainPowerLostActive then
       audioState.lastAlertAt.main_power = 0
       alertCleared(audioState, "main_power")
       -- The flag says what has been announced, so it goes only once the pack coming back has
@@ -2303,6 +2519,9 @@ function Audio.resetConnectionState(audioState)
   audioState.packMargin = nil
   audioState.fuelDeferUntil = nil
   audioState.packVoltageSeen = false
+  audioState.mainPower = nil
+  audioState.mainPowerVerdict = nil
+  audioState.batteryWarningsHeld = nil
   audioState.mainPowerLostActive = false
   audioState.voltageLowSince = nil
   audioState.voltageCriticalSince = nil
@@ -2525,6 +2744,12 @@ function Audio.process(self, opts)
   -- resting voltage, which is the reading this check is about.
   announcePackNotFullEvent(self, events, opts)
   announceMainPowerEvent(self, events, opts, fcQuiet)
+  local batteryHeld = batteryWarningsHeld(events, audioState)
+  if batteryHeld ~= (audioState.batteryWarningsHeld == true) then
+    audioState.batteryWarningsHeld = batteryHeld
+    emitLog(opts, batteryHeld and "battery warnings held: the pack is falling away or gone"
+      or "battery warnings released", "debug")
+  end
 
   if prefEnabled(events, "voltage_alert", true) then
     -- Resolve cell count: prefer MSP batteryConfig, fall back to telemetry state,
@@ -2563,7 +2788,12 @@ function Audio.process(self, opts)
       -- episode -- and with it the Repeat count -- at every sag.
       local reset = warn + voltageResetPerCell(events) * cells
       local voltage = tonumber(self.state.voltage)
-      if type(voltage) == "number" and voltage > 0 and not fcQuiet then
+      if batteryHeld then
+        -- The hold starts over, so a fall that turns out to be a sag after all gets the full
+        -- voltage_hold before Low voltage, as any other dip does. What has been spoken stays.
+        audioState.voltageLowSince = nil
+        audioState.voltageCriticalSince = nil
+      elseif type(voltage) == "number" and voltage > 0 and not fcQuiet then
         if voltage <= warn then
           -- The reading has to STAY under the line for the hold before anything is said. A pack
           -- sags under a hard collective pull and is back within a beat or two, and the alert
@@ -2967,7 +3197,10 @@ function Audio.process(self, opts)
     end
 
     local fuelValue = tonumber(self.state.fuel)
-    if type(fuelValue) == "number" and not fcQuiet then
+    -- A voltage-based SmartFuel runs down to 0 % while an unplugged pack's capacitors discharge.
+    -- Nothing is recorded while held, so a pack that comes back is compared against what was
+    -- last announced, as before.
+    if type(fuelValue) == "number" and not fcQuiet and not batteryHeld then
       if fuelValue < 0 then fuelValue = 0 end
       if fuelValue > 100 then fuelValue = 100 end
       if fuelValue > 0 then
