@@ -7031,6 +7031,11 @@ return function(h)
       eq(w.card,2,tag.."the rebuild stays on the output choice")
       for i=3,#w.cards do check(w.cards[i].servo and w.cards[i].servo.index<pwm,tag.."on PWM every card is a PWM servo") end
       check(w.validate and not w.validate(),tag.."the rebuilt step still asks for the directions")
+      -- Every PWM card confirmed: with fewer PWM outputs than servos the step still refuses.
+      for i=0,3 do w.checks["servoUp"..i]=true end
+      for _,card in ipairs(w.cards) do if card.servo then w.data.servo_configurations.servos[card.servo.index].mid=1520 end end
+      check(not w.validate(),tag.."PWM with too few outputs cannot finish the step")
+      eq(w.message,L.servoMissing,tag.."and says a servo output is missing")
     end
     h.fixtures[120]=nil;h.setServoCount(4)
     local w=world();settle(w)
@@ -7060,8 +7065,11 @@ return function(h)
       local entries=w:motorProtocols()
       w.data.motor_config.motor_pwm_protocol=entries[#entries][1];w.data.motor={motor_1=0,motor_2=0}
       w.data.serial_config.port_1_function_mask=262144
-      step(w,"connect")
+      local cc=step(w,"connect")
       check(w.validate(),tag.."Connect passes with the servos on the bus")
+      local listed
+      for _,row in ipairs(cc[1].rows) do if row.label==L.servos then listed=row.get() end end
+      eq(listed,"1, 2, 3, 4",tag.."the connection card names every servo the helicopter needs")
       w.step=servosStep
       local c=step(w,"servos")
       eq(#c,6,tag.."the Servos step that follows has every servo's card")

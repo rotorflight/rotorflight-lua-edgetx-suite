@@ -20,7 +20,7 @@
     "src/rfsuite/app/pages/helicopter_setup/page.lua": "8fb3d1883eba913184b840b997ce19cadc938c85c18caa5b9e914b19b90aa5e2",
     "src/rfsuite/app/pages/helicopter_setup/power_cards.lua": "2ba4097e9b25d9f4b4a9c19ab692f9b11165a04d48f4a91b5e067546b615aa05",
     "src/rfsuite/app/pages/helicopter_setup/servo_grid.lua": "ee93a8f97bdf75d503b4be0f84e78b9531a3d3b875f9f76d5fcf7ce5444877f5",
-    "src/rfsuite/app/pages/helicopter_setup/steps/connect.lua": "89ff1d0af13aa5f31a611d0f294454444bb0981b7ed0b5f21d61e9966076325d",
+    "src/rfsuite/app/pages/helicopter_setup/steps/connect.lua": "6c54b804f5ead79e6e626b8e29d762731e9ead793e64ba2bc6a9d57209107137",
     "src/rfsuite/app/pages/helicopter_setup/steps/direction.lua": "a423aa3c4712965c5d12a0a265d0476c82c8a6beda2b714284b80c3ba83548b2",
     "src/rfsuite/app/pages/helicopter_setup/steps/escTelemetry.lua": "29f8b1d34e1eb2135cdca2d3337d05079be09aad687f36f3de5bda4d2ec980ad",
     "src/rfsuite/app/pages/helicopter_setup/steps/finish.lua": "5eba2b19b6852afbfc4cb0f36543bfc74a2449725ba4a98f73cbda94ee987889",
@@ -35,7 +35,7 @@
     "src/rfsuite/app/pages/helicopter_setup/steps/receiver.lua": "11288ef7b2b40a15593ecd7d5e8cfd7083252ef6ab0eb26a4a117ad3c962105c",
     "src/rfsuite/app/pages/helicopter_setup/steps/sensors.lua": "a6d4e469340696022acfd8ed5008961f6fd953f27164518737741d658c2822d7",
     "src/rfsuite/app/pages/helicopter_setup/steps/servoType.lua": "689ba4df4c1cd81eae70ed25b73509a1ab0974a11fda1ebc1d5e50d357b09b37",
-    "src/rfsuite/app/pages/helicopter_setup/steps/servos.lua": "6dff43fc9da644962153e6d0b0542561b0c70a02201852ba05b22cbf1518fcfb",
+    "src/rfsuite/app/pages/helicopter_setup/steps/servos.lua": "3561c556454f11a9afd4f069a885c7aeef589d9755b36b50125728fd93d41ea5",
     "src/rfsuite/app/pages/helicopter_setup/steps/swash.lua": "fce6fd1478b723edb24e4cd710187b567162b47254e46807a8f1a28c261d22be",
     "src/rfsuite/app/pages/helicopter_setup/steps/tail.lua": "918ff62ce8f30cfdb50a392b9dc2c0c04b299623d972df1dbf8e6a9f4c39678b",
     "src/rfsuite/app/pages/helicopter_setup/steps/throttle.lua": "bc1745c86d27c2a43d9c063dfd64635c104d81a1d08c76eff7f8c7e09800f774",
@@ -6858,7 +6858,7 @@
               ],
               "additions": [],
               "source": "src/rfsuite/app/pages/helicopter_setup/steps/connect.lua",
-              "expression": "validate = function ( ) if w . rebootPending then return w : ack ( \"unplugged\" ) end if not w : motorOutputsOk ( ) then w : log ( \"warn\" , \"connect: a motor output is missing\" ) w . message = L . motorFailed ; return false end local swash = w . data . mixer_config . swash_type local needed = ( swash == 0 and 0 or swash >= 5 and 2 or 3 ) + ( w : motorised ( ) and 0 or 1 ) local configs = w . data . servo_configurations local busOut = configs ~= nil and configs . servo_count > 8 local outputs = # w : servos ( ) if outputs < needed and not busOut then w : log ( \"warn\" , \"connect: %s servo outputs, %s needed\" , outputs , needed ) w . message = L . servoMissing ; return false end if outputs < needed and w . logDebug then w : log ( \"debug\" , \"connect: %s PWM servo outputs, %s needed: the bus servos carry them\" , outputs , needed ) end return w : ack ( \"connected\" ) and w : ack ( \"blades\" ) end"
+              "expression": "validate = function ( ) if w . rebootPending then return w : ack ( \"unplugged\" ) end if not w : motorOutputsOk ( ) then w : log ( \"warn\" , \"connect: a motor output is missing\" ) w . message = L . motorFailed ; return false end local needed = # required ( ) local outputs = # w : servos ( ) if outputs < needed and not busOut ( ) then w : log ( \"warn\" , \"connect: %s servo outputs, %s needed\" , outputs , needed ) w . message = L . servoMissing ; return false end if outputs < needed and w . logDebug then w : log ( \"debug\" , \"connect: %s PWM servo outputs, %s needed: the bus servos carry them\" , outputs , needed ) end return w : ack ( \"connected\" ) and w : ack ( \"blades\" ) end"
             },
             {
               "kind": "gate",
@@ -10143,7 +10143,7 @@
               ],
               "additions": [],
               "source": "src/rfsuite/app/pages/helicopter_setup/steps/servos.lua",
-              "expression": "validate = function ( ) for _ , c in ipairs ( swash ) do if not c . confirmed ( ) then w . message = string . format ( L . servoBlocked , c . title , c . role , L . servoDirectionMissing ) if w . logInfo then w : keyMessage ( \"servoBlocked\" ) end return false end end for i = 2 , # cards do local c = cards [ i ] . servo if c and c . far ( ) then w . message = string . format ( L . servoBlocked , c . title , c . role , L . servoFar ) if w . logInfo then w : keyMessage ( \"servoBlocked\" ) end return false end end return true end"
+              "expression": "validate = function ( ) if busOut and not onBus ( ) and # swash + ( nil and 1 or 0 ) < # required ( ) then w . message = L . servoMissing if w . logInfo then w : log ( \"info\" , \"servo step: PWM picked, %s PWM servo outputs for %s servos\" , pwmCount , # required ( ) ) end return false end for _ , c in ipairs ( swash ) do if not c . confirmed ( ) then w . message = string . format ( L . servoBlocked , c . title , c . role , L . servoDirectionMissing ) if w . logInfo then w : keyMessage ( \"servoBlocked\" ) end return false end end for i = 2 , # cards do local c = cards [ i ] . servo if c and c . far ( ) then w . message = string . format ( L . servoBlocked , c . title , c . role , L . servoFar ) if w . logInfo then w : keyMessage ( \"servoBlocked\" ) end return false end end return true end"
             }
           ]
         }
