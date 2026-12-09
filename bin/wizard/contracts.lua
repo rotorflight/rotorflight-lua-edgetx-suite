@@ -6990,10 +6990,14 @@ return function(h)
       q.sent={};w:release(true);drain(w)
       eq(overrides(2001),"0,1,2,3,4,5,6,7,8,9,10,11",tag.."a full release clears bus servos 1-4")
     end
-    -- Three PWM outputs and a servo tail: on the bus the tail (bus servo 4) still has its card and its
-    -- record; picking PWM builds the step anew without it, since PWM index 3 would name a bus record.
-    do
-      local pwm,count=3,21
+    -- Two or three PWM outputs and a servo tail: on the bus every mixer servo, the tail (bus servo 4)
+    -- included, has its card and its record; picking PWM has the controller build the step anew for
+    -- the PWM outputs only, since a PWM index at or past their count would name a bus record.
+    local servosStep
+    for index,name in ipairs(h.stepNames) do if name=="servos" then servosStep=index end end
+    for _,pwm in ipairs({2,3}) do
+      local count=pwm+18
+      local tag="CORE bus "..pwm.." PWM: "
       h.setServoCount(count)
       local full={count};local template=h.api("servo_configurations").simulatorResponse
       for slot=0,count-1 do
@@ -7007,22 +7011,26 @@ return function(h)
       -- As on a flight controller that counts bus servos: a port with SBUS out.
       w.data.serial_config.port_1_function_mask=262144
       local c=step(w,"servos")
-      eq(#c,6,"CORE bus 3 PWM: arm card, output choice, three swash cards and the tail")
+      eq(#c,6,tag.."arm card, output choice, three swash cards and the tail")
+      for i=3,5 do eq(c[i].servo and c[i].servo.index,i-3,tag.."swash servo "..(i-2).." has its card") end
       local tail=c[#c].servo
-      check(tail~=nil and tail.tail,"CORE bus 3 PWM: the bus tail servo has its card")
+      check(tail~=nil and tail.tail,tag.."the bus tail servo has its card")
       if tail then
         local s=w.data.servo_configurations.servos
         local mid=s[pwm+3].mid
-        tail.nudge(1);eq(s[pwm+3].mid,mid+1,"CORE bus 3 PWM: the tail centre moves bus servo 4's record")
-        c[#c].enter();check(w.holds.servo11~=nil,"CORE bus 3 PWM: the tail is held at bus override 11")
+        tail.nudge(1);eq(s[pwm+3].mid,mid+1,tag.."the tail centre moves bus servo 4's record")
+        c[#c].enter();check(w.holds.servo11~=nil,tag.."the tail is held at bus override 11")
         w:release();drain(w)
       end
-      w.buildRequested=nil
+      -- The controller's own rebuild: the step stays on the choice card with the PWM cards.
+      w.step,w.cards,w.card,w.buildRequested=servosStep,c,2,nil
       c[2].rows[1].set(2)
-      check(w.buildRequested,"CORE bus 3 PWM: picking PWM builds the step anew")
-      c=step(w,"servos")
-      eq(#c,5,"CORE bus 3 PWM: on PWM the tail has no card")
-      for i=3,#c do check(c[i].servo.index<pwm,"CORE bus 3 PWM: on PWM every card is a PWM servo") end
+      check(w.buildRequested,tag.."picking PWM builds the step anew")
+      drain(w);drain(w)
+      eq(#w.cards,2+pwm,tag.."on PWM only the PWM outputs have cards")
+      eq(w.card,2,tag.."the rebuild stays on the output choice")
+      for i=3,#w.cards do check(w.cards[i].servo and w.cards[i].servo.index<pwm,tag.."on PWM every card is a PWM servo") end
+      check(w.validate and not w.validate(),tag.."the rebuilt step still asks for the directions")
     end
     h.fixtures[120]=nil;h.setServoCount(4)
     local w=world();settle(w)
