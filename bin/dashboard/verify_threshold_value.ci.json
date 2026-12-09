@@ -1,0 +1,8 @@
+{
+  "id": "dashboard-threshold-value",
+  "name": "Dashboard thresholds grade the printed value",
+  "commands": [
+    "lua5.3 bin/dashboard/verify_threshold_value.lua"
+  ],
+  "step": "Check that time and stats boxes are coloured by the value they print"
+}

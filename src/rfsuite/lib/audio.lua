@@ -1156,6 +1156,17 @@ local function announceProfileEvent(self, eventKey, value, soundFile, opts)
     return
   end
 
+  -- Only a switch is announced. The first value of a connection is the profile the board already
+  -- has, so it is recorded without a word whenever it arrives: its sensor can answer passes after
+  -- the first audio pass of the connection, and a recovery sound's cooldown can hold that pass
+  -- back. Recorded ahead of the cooldown test, so that hold cannot leave it unrecorded.
+  if audioState.lastValues[eventKey] == nil then
+    audioState.lastValues[eventKey] = rounded
+    audioState.pendingValues[eventKey] = nil
+    emitLog(opts, eventKey .. " first value " .. tostring(rounded) .. " recorded, not announced", "debug")
+    return
+  end
+
   local now = nowSeconds()
   if now < (audioState.nextAllowedAt or 0) then
     return

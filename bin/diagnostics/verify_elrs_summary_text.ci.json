@@ -1,0 +1,7 @@
+{
+  "id": "elrs-summary-text",
+  "name": "ELRS Link summary text",
+  "commands": [
+    "lua5.3 bin/diagnostics/verify_elrs_summary_text.lua"
+  ]
+}

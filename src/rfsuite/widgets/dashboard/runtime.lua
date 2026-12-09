@@ -4221,8 +4221,8 @@ readTelemetry = function(state, audioState)
   -- 2RSS, and those carry an RSSI in dBm rather than a quality in percent, which is a
   -- difference a consumer of `lq` cannot see in the number alone.
   setField("lqSource", Sensors.active_paths and Sensors.active_paths.link)
-  setField("profile", roundInt(getSensor("pid_profile") or state.profile, state.profile or 1))
-  setField("rateProfile", roundInt(getSensor("rate_profile") or state.rateProfile, state.rateProfile or 1))
+  setField("profile", roundInt(getSensor("pid_profile") or state.profile, state.profile))
+  setField("rateProfile", roundInt(getSensor("rate_profile") or state.rateProfile, state.rateProfile))
   setField("batteryProfile", roundInt(getSensor("battery_profile") or state.batteryProfile, state.batteryProfile))
   -- Read once for both fields that carry it -- `armFlags` here, which the announcements speak, and
   -- `armed` further down -- so a reading armFlagsRefused leaves untaken is untaken for both.
@@ -4641,8 +4641,8 @@ function Runtime.new(zone, options)
       -- Fields that take raw readings are seeded with the float 0.0: EdgeTX's Lua floors a float
       -- compared with an integer, so an integer 0 here would make setField drop readings below 1.
       rpm = 0.0,
-      profile = 1,
-      rateProfile = 1,
+      profile = nil,
+      rateProfile = nil,
       batteryProfile = nil,
       armFlags = 0,
       armDisableFlags = 0,
