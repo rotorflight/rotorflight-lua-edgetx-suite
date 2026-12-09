@@ -147,6 +147,21 @@ local DEFAULT_SENSORS = {
   3, 4, 5, 6, 7, 15, 23, 25, 43, 60, 85, 90, 91, 93, 95, 96, 97, 99, 120, 121
 }
 
+-- The two packed status sensors (System Status 120, System Config 121) are switched on and off
+-- together, by one switch above the groups. They carry the values of six single sensors as well
+-- (rotorflight-firmware src/main/telemetry/status.h): arming flags, rescue and governor state, and
+-- the PID, rates and battery profile. On CRSF custom telemetry the suite's decoder publishes those
+-- six on the radio from the two words while the flight controller does not send them
+-- (tasks/events/telemetry_bg/drain.lua), so the singles can be replaced -- offered here, never done
+-- without the pilot accepting it.
+local STATUS_CHANNEL_IDS = { 120, 121 }
+local COVERED_BY_STATUS = { 90, 92, 93, 95, 96, 97 }
+local IS_COVERED_BY_STATUS = {}
+for i = 1, #COVERED_BY_STATUS do IS_COVERED_BY_STATUS[COVERED_BY_STATUS[i]] = true end
+local IS_STATUS_CHANNEL = { [120] = true, [121] = true }
+-- The radio sensor names the decoder gives the two words on CRSF (lib/rf2tlm_sensors.lua).
+local STATUS_SOURCE_NAMES = { "STAT", "SCFG" }
+
 local NOT_AT_SAME_TIME = {
   [10] = { 11, 12, 13, 14 },
   [64] = { 65, 66, 67 },
@@ -316,6 +331,65 @@ local function isOffered(id)
   return ApiVersion ~= nil and ApiVersion.isAtLeast(rawApiVersion, item.minApi)
 end
 
+-- Whether the page offers the status channel switch: the flight controller knows both sensors.
+local function statusChannelsOffered()
+  return isOffered(120) and isOffered(121)
+end
+
+-- The switch reads on only with BOTH sensors selected; a flight controller set up with one of
+-- them reads off, and a save that leaves the switch alone keeps that one as it was.
+local function statusChannelsOn()
+  return ui.config[120] == true and ui.config[121] == true
+end
+
+-- The singles can be replaced only where the suite's decoder derives them: CRSF in custom mode.
+-- On S.Port the radio decodes the sensors itself, and in native CRSF mode no custom sensor is sent.
+local function derivesSingles()
+  return ui.serialrxProvider == SERIALRX_CRSF and ui.crsfTelemetryMode ~= nil and ui.crsfTelemetryMode ~= 0
+end
+
+-- Both words are arriving on the radio now, so the derived singles will have a value. Read off
+-- the radio's own sensors: a value that is current, for each of the two.
+local function statusWordsLive()
+  local getSrcV = _G.getSourceValue
+  if type(getSrcV) ~= "function" then return false end
+  for i = 1, #STATUS_SOURCE_NAMES do
+    local ok, value, current = pcall(getSrcV, STATUS_SOURCE_NAMES[i])
+    if not ok or value == nil or current == false then return false end
+  end
+  return true
+end
+
+-- The covered singles that are selected now.
+local function coveredSelected()
+  local ids = {}
+  for i = 1, #COVERED_BY_STATUS do
+    local id = COVERED_BY_STATUS[i]
+    if ui.config[id] == true then ids[#ids + 1] = id end
+  end
+  return ids
+end
+
+-- The covered singles the flight controller sent when the page loaded and a save would now drop,
+-- with the status channels on: what the save notice names as replaced.
+local function replacedOnSave()
+  local ids = {}
+  if not statusChannelsOn() or type(ui.loadedCovered) ~= "table" then return ids end
+  for i = 1, #COVERED_BY_STATUS do
+    local id = COVERED_BY_STATUS[i]
+    if ui.loadedCovered[id] and ui.config[id] ~= true then ids[#ids + 1] = id end
+  end
+  return ids
+end
+
+local function rememberLoadedCovered()
+  ui.loadedCovered = {}
+  for i = 1, #COVERED_BY_STATUS do
+    local id = COVERED_BY_STATUS[i]
+    ui.loadedCovered[id] = ui.config[id] == true
+  end
+end
+
 local function applyDefaults()
   clearConfig()
   for i = 1, #DEFAULT_SENSORS do
@@ -383,6 +457,7 @@ local function loadFromSession()
       ui.config[id] = true
     end
   end
+  rememberLoadedCovered()
 end
 
 local function queueTelemetryRead()
@@ -637,6 +712,7 @@ local function queueTelemetryWrite(payload)
       end
       if not ui.runtime then return end
       ui.telemetryBuffer = copyBuffer(payload)
+      rememberLoadedCovered()
       ui.dirty = false
     end,
     onDone = function(result)
@@ -717,6 +793,52 @@ local function getActiveGetter(sensorId)
   end
   ui.runtime.activeGetters[sensorId] = getter
   return getter
+end
+
+local function logInfo(message)
+  local Log = _G.rfsuite and _G.rfsuite.Log
+  if Log and type(Log.emit) == "function" then Log.emit("telemetry", message, "info") end
+end
+
+local function requestRebuild()
+  if ui.runtime and type(ui.runtime.requestRebuild) == "function" then
+    ui.runtime.requestRebuild()
+  end
+end
+
+local function statusSwitchGetter()
+  return statusChannelsOn()
+end
+
+local function statusSwitchSetter(value)
+  local enabled = value == true
+  if statusChannelsOn() == enabled then return end
+  for i = 1, #STATUS_CHANNEL_IDS do
+    ui.config[STATUS_CHANNEL_IDS[i]] = enabled
+  end
+  markDirty()
+  refreshCount()
+  logInfo(enabled and "status channels switched on" or "status channels switched off")
+  -- The replace offer below the switch depends on it.
+  requestRebuild()
+end
+
+-- The pilot accepted the offer: the covered singles are deselected. Nothing is written until Save,
+-- which names them once more.
+local function acceptReplacement()
+  local ids = coveredSelected()
+  for i = 1, #ids do ui.config[ids[i]] = false end
+  markDirty()
+  refreshCount()
+  logInfo(string.format("%d single sensor(s) replaced by the status channels", #ids))
+  requestRebuild()
+end
+
+-- The offer to replace: the status channels on, both words arriving, a decoder that derives the
+-- singles, and at least one covered single selected.
+local function replacementOffered()
+  return statusChannelsOffered() and statusChannelsOn() and derivesSingles()
+    and #coveredSelected() > 0 and statusWordsLive()
 end
 
 local function getGroupOpener(groupKey)
@@ -841,19 +963,46 @@ function M.onSave(ctx)
     return false
   end
 
-  local payload = buildWritePayload(selected)
-  local ok, err = queueTelemetryWrite(payload)
-  if not ok then
-    if ctx and type(ctx.reportSave) == "function" then
-      ctx.reportSave({
-        title = pageText(ctx and ctx.i18n, "save_error_title", "Error"),
-        message = tostring(err or "MSP write failed")
-      })
+  local function write()
+    local payload = buildWritePayload(collectSelectedSensors())
+    local ok, err = queueTelemetryWrite(payload)
+    if not ok then
+      if ctx and type(ctx.reportSave) == "function" then
+        ctx.reportSave({
+          title = pageText(ctx and ctx.i18n, "save_error_title", "Error"),
+          message = tostring(err or "MSP write failed")
+        })
+      end
+      return false
     end
-    return false
+    return true
   end
 
-  return true
+  -- Singles the status channels replace are named once more before they leave the flight
+  -- controller's list: replaced, not removed, since the radio keeps them under the same names.
+  local replaced = replacedOnSave()
+  if #replaced > 0 and ConfirmDialog and type(ConfirmDialog.show) == "function" then
+    local names = {}
+    for i = 1, #replaced do
+      local item = SENSOR_BY_ID[replaced[i]]
+      names[#names + 1] = pageText(ctx and ctx.i18n, item.labelKey, item.labelFallback)
+    end
+    local messageFormat = pageText(ctx and ctx.i18n, "replace_confirm_format",
+      "Replaced by the status channels: %s. The radio keeps them under the same names. Frees %d slots.")
+    local shown = ConfirmDialog.show({
+      title = pageText(ctx and ctx.i18n, "set_defaults_title", "Telemetry Sensors"),
+      message = string.format(messageFormat, table.concat(names, ", "), #replaced),
+      onConfirm = function()
+        -- The question can stand while a read lands: check again before the write goes out.
+        if not M.canSave() then return end
+        write()
+      end,
+      onCancel = function() end
+    })
+    if shown then return true end
+  end
+
+  return write()
 end
 
 function M.build(ctx)
@@ -896,16 +1045,23 @@ function M.build(ctx)
     cursorY = cursorY + (Controls.STATIC_SECTION_H or 38)
     cursorY = cursorY + appendCountLine(children, x, cursorY, w)
 
+    local viaStatus = statusChannelsOffered() and statusChannelsOn() and derivesSingles()
+    local viaFormat = pageText(i18n, "via_status_format", "%s (via status channels)")
     for i = 1, #groupItems do
       local item = groupItems[i]
       local sensorId = item.id
-      if isOffered(sensorId) then
+      -- The two status sensors are the switch above the groups, not rows of their own.
+      if isOffered(sensorId) and not (IS_STATUS_CHANNEL[sensorId] and statusChannelsOffered()) then
+        local labelText = pageText(i18n, item.labelKey, item.labelFallback)
+        if viaStatus and IS_COVERED_BY_STATUS[sensorId] and ui.config[sensorId] ~= true then
+          labelText = string.format(viaFormat, labelText)
+        end
         cursorY = cursorY + Controls.appendRadioSwitch(
           children,
           x,
           cursorY,
           w,
-          pageText(i18n, item.labelKey, item.labelFallback),
+          labelText,
           getBoolGetter(sensorId),
           getBoolSetter(sensorId),
           getActiveGetter(sensorId),
@@ -941,6 +1097,46 @@ function M.build(ctx)
         font = SMLSIZE
       }
       cursorY = cursorY + textH + 8
+    end
+  end
+
+  if not groupItems and statusChannelsOffered() then
+    cursorY = cursorY + Controls.appendRadioSwitch(
+      children,
+      x,
+      cursorY,
+      w,
+      pageText(i18n, "status_channels", "Status channels"),
+      statusSwitchGetter,
+      statusSwitchSetter,
+      nil,
+      {
+        helpText = pageText(i18n, "status_channels_help", "System Status and System Config; they also carry arming, rescue, governor and the three profiles."),
+        helpTitle = pageText(i18n, "status_channels", "Status channels")
+      }
+    )
+    if replacementOffered() then
+      local offerText = string.format(pageText(i18n, "replace_offer_format", "%d sensors also come via the status channels."),
+        #coveredSelected())
+      local buttonW = 110
+      children[#children + 1] = {
+        type = "label",
+        x = x,
+        y = cursorY + 6,
+        w = w - buttonW - 8,
+        text = offerText,
+        color = Palette.text,
+        font = SMLSIZE
+      }
+      children[#children + 1] = {
+        type = "button",
+        x = x + w - buttonW,
+        y = cursorY,
+        w = buttonW,
+        text = pageText(i18n, "replace_button", "Replace"),
+        press = acceptReplacement
+      }
+      cursorY = cursorY + (Controls.LABEL_H or 20) + 16
     end
   end
 
