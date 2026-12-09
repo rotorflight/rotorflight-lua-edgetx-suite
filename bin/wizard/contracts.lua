@@ -6959,6 +6959,15 @@ return function(h)
       eq(s[pwm].flags,busFlags~1,tag.."reverse flips bus servo 1")
       eq(s[0].flags,pwmFlags,tag.."reverse leaves PWM servo 1")
       eq(s[pwm].mid,busMid+1,tag.."the centre moves bus servo 1")
+      -- The live edit reached the FC's RAM: Discard writes the bus servo's saved row back.
+      q.sent={};local discarded=false;w:discard(function() discarded=true end);drain(w)
+      check(discarded,tag.."discard completes")
+      local back={}
+      for _,m in ipairs(q.sent) do if m.command==212 then back[#back+1]=m.payload[1] end end
+      eq(table.concat(back,","),tostring(pwm),tag.."discard writes bus servo 1's packed row back")
+      s=w.data.servo_configurations.servos
+      eq(s[pwm].flags,busFlags,tag.."discard restores bus servo 1's reverse flag")
+      q.sent={};servo.down();drain(w)
       w:save();drain(w)
       local rows={}
       for _,m in ipairs(q.sent) do if m.command==212 then rows[#rows+1]=m.payload[1] end end
@@ -6971,6 +6980,7 @@ return function(h)
       q.sent={};servo.test();drain(w)
       eq(overrides(400),"0",tag.."PWM: the test move holds PWM servo 1")
       servo.up();w:release();drain(w)
+      w.data.servo={servos={}};for i=1,count do w.data.servo.servos[i]=1000+i end
       eq(string.match(servo.live(),"^%d+"),"1001",tag.."PWM: the live value is PWM servo 1's")
       choice.set(1)
       -- A full release clears the bus servos the step can hold, too.
