@@ -111,12 +111,23 @@ local function isCellGraded(source, box)
   return box ~= nil and (box.alertcell ~= nil or box.warncell ~= nil)
 end
 
-local function getArcValueColor(value, state, box, themeCommon, utils, isTemp, fahrenheit, curHasValue, gaugeMax, unit, source)
+-- The percentage grading further down is the fuel rule: low is bad, red at 15 % and orange at
+-- 30 %. A throttle reading is the other way round -- low throttle is idle or a disarmed model,
+-- not a warning -- so a throttle box keeps the plain fill and its number the box's text colour.
+-- A theme that wants it graded states its own `thresholds`, or opts into the percentage rule by
+-- carrying `alertpct` / `warnpct`.
+local function isPercentGraded(unit, source, box)
+  if unit ~= "%" then return false end
+  if source ~= "throttle_percent" then return true end
+  return box ~= nil and (box.alertpct ~= nil or box.warnpct ~= nil)
+end
+
+local function getArcValueColor(value, state, box, themeCommon, utils, isTemp, fahrenheit, curHasValue, gaugeMax, percentGraded, source)
   if type(value) ~= "number" then
     return ARC_BG_COLOR
   end
 
-  if unit == "%" then
+  if percentGraded then
     local alertPct = tonumber(box and box.alertpct) or 15
     local warnPct = tonumber(box and box.warnpct) or 30
     if value <= alertPct then return ARC_ALERT_COLOR end
@@ -814,6 +825,9 @@ local function renderArc(nodes, rect, box, state, themeCommon, utils)
     return cachedEndAngle
   end
 
+  -- Resolved once for both colour getters below. The unit is still the box's own here; with
+  -- Fahrenheit chosen it becomes "°F" further down, which is never a percentage.
+  local percentGraded = not fahrenheit and isPercentGraded(unit, source, box)
   local lastRawArcColor = nil
   local cachedArcColor = nil
   local valueArcColorGetter = function()
@@ -833,7 +847,8 @@ local function renderArc(nodes, rect, box, state, themeCommon, utils)
         arcValueColor =
           resolveThresholdColor(curVal, box.thresholds, ARC_OK_COLOR, fahrenheit, box, state, utils, compiledThresholds)
       else
-        arcValueColor = getArcValueColor(curVal, state, box, themeCommon, utils, isTemp, fahrenheit, curHasValue, gaugeMax, unit, source)
+        arcValueColor = getArcValueColor(curVal, state, box, themeCommon, utils, isTemp, fahrenheit, curHasValue, gaugeMax,
+          percentGraded, source)
       end
     end
     cachedArcColor = arcValueColor or ARC_OK_COLOR
@@ -900,11 +915,11 @@ local function renderArc(nodes, rect, box, state, themeCommon, utils)
   end
 
 
-  -- Only a percentage arc colours its own reading by the value. On every other unit this getter
-  -- reduces to resolveTextColor, and reads the telemetry source once per pass to answer with the
-  -- number the box already carries.
+  -- Only a graded percentage arc colours its own reading by the value. On every other box this
+  -- getter reduces to resolveTextColor, and reads the telemetry source once per pass to answer
+  -- with the number the box already carries.
   local valueColorRef = nil
-  if unit ~= "%" then
+  if not percentGraded then
     valueColorRef = utils.staticTextColor(box, state, WHITE)
   end
   if valueColorRef == nil then
@@ -927,8 +942,9 @@ local function renderArc(nodes, rect, box, state, themeCommon, utils)
           utils.resolveThresholdColor(curVal, box.thresholds, nil, fahrenheit, box, state, "textcolor", compiledThresholds)
       end
       if valueColor == nil then
-        if unit == "%" and curHasValue then
-          valueColor = getArcValueColor(curVal, state, box, themeCommon, utils, isTemp, fahrenheit, curHasValue, gaugeMax, unit, source)
+        if percentGraded and curHasValue then
+          valueColor = getArcValueColor(curVal, state, box, themeCommon, utils, isTemp, fahrenheit, curHasValue, gaugeMax,
+            percentGraded, source)
         else
           valueColor = utils.resolveTextColor(box, state, WHITE, nil, nil, compiledThresholds)
         end
