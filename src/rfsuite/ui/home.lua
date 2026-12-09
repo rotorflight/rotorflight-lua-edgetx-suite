@@ -2600,10 +2600,9 @@ end
 -- as the craft is armed. The content below it is moved down by exactly this height rather than
 -- being drawn under it: a warning that covers a value is worse than no warning at all.
 --
--- The colours are the firmware's own full-screen alert idiom -- WARNING as the background with
--- the message in PRIMARY1 (libui/fullscreen_dialog.cpp). The pairing this replaces was the
--- other way round, WARNING text on PRIMARY3, which computes about 2.2:1 off the default theme
--- table and is below every legibility floor there is.
+-- The strip is filled with the scheme's warning colour and its message is drawn in the scheme's
+-- text-on-fill colour (accentText), the pairing bin/ui/verify_color_schemes.lua holds to 4.5:1 in
+-- every scheme. Body text on the warning fill reads below that in both schemes.
 local function currentArmedBannerText()
   if state.armedFeedbackUntil and (getTime and getTime() or 0) < state.armedFeedbackUntil then
     return state.armedFeedbackText or ARMED_BANNER_TEXT
@@ -2633,7 +2632,7 @@ local function appendArmedBanner(children, x, y, w, h, text)
     y = y + math.floor((h - textH) / 2),
     w = math.max(0, (x + w) - textX - pad),
     text  = text,
-    color = Palette.text,
+    color = Palette.accentText,
     font  = SMLSIZE
   }
 end
