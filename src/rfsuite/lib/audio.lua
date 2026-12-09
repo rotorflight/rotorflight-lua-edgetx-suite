@@ -1597,7 +1597,10 @@ local MAIN_POWER = {
 -- dashboard seeds `armed` false and says whether it was read in `armedSeen`; the tool leaves
 -- `armed` nil until the sensor answers. `armFlags` is no help here, both callers seed it with 0.
 local function mainPowerArmState(state)
-  if state.armedSeen == false then return nil end
+  -- `armedTaken` (dashboard): a reading was actually taken into `armed`. The arm sensor can answer
+  -- with a value the dashboard refuses while the MSP side still reads armed; `armedSeen` is set
+  -- then, `armed` keeps its seeded false, and that false is no disarm.
+  if state.armedSeen == false or state.armedTaken == false then return nil end
   local armed = state.armed
   if armed == true or armed == false then return armed end
   return nil
@@ -1624,7 +1627,9 @@ local function mainPowerFall(mp, voltage, current, now, armed)
     -- current that shows a load, which only a pack can supply. A confirmation needs the current at
     -- idle, and a reading that freezes keeps that idle value, so a frozen one cannot end it.
     if voltage >= mp.lowV + MAIN_POWER.RETURN_VOLTS or (current ~= nil and current > MAIN_POWER.IDLE_AMPS) then
-      if current ~= nil and current > MAIN_POWER.IDLE_AMPS and current ~= mp.firstCurrent then mp.currentSeen = true end
+      if current ~= nil and current > MAIN_POWER.IDLE_AMPS and (current ~= mp.firstCurrent or mp.idleSeen) then
+        mp.currentSeen = true
+      end
       mp.unplugged = false
       mp.lostSeen = false
       mainPowerStretch(mp, voltage, now)
@@ -1639,7 +1644,10 @@ local function mainPowerFall(mp, voltage, current, now, armed)
   -- connect can still be the value a caller kept from the last one (the dashboard holds the field
   -- across a reconnect), so a load proves itself only by differing from that first reading.
   if mp.firstCurrent == nil and current ~= nil then mp.firstCurrent = current end
-  if current ~= nil and current > MAIN_POWER.IDLE_AMPS and current ~= mp.firstCurrent then mp.currentSeen = true end
+  if current ~= nil and current <= MAIN_POWER.IDLE_AMPS then mp.idleSeen = true end
+  if current ~= nil and current > MAIN_POWER.IDLE_AMPS and (current ~= mp.firstCurrent or mp.idleSeen) then
+    mp.currentSeen = true
+  end
 
   -- A change of arm state starts a pending fall over: time spent disarmed does not count toward
   -- the armed window, and the first spool-up reading is not the end of a disarmed fall.
@@ -1749,12 +1757,21 @@ function Audio.mainPowerLost(state, memo)
       lost, reason = true, "total"
     elseif mp.cellPackSeen and voltage <= cells * MAIN_POWER.CELL_VOLTS then
       lost, reason = true, "per cell"
+      -- The line the pack was judged gone under stays the line it has to come back above for this
+      -- episode, even if a guessed cell count changes while the reading falls.
+      local line = cells * MAIN_POWER.CELL_VOLTS
+      if mp.backLine == nil or line > mp.backLine then mp.backLine = line end
     elseif mp.unplugged then
       lost, reason = true, "falling at idle current"
+    elseif mp.backLine ~= nil and voltage <= mp.backLine then
+      -- A per-cell loss stands until the pack reads above its line again, even when a guessed cell
+      -- count has dropped meanwhile and the per-cell test no longer applies.
+      lost, reason = true, "per cell"
     else
       falling = mp.fallSince ~= nil
     end
   end
+  if mp.backLine ~= nil and voltage > mp.backLine then mp.backLine = nil end
   mp.lost = lost
   mp.falling = falling
   mp.reason = reason
@@ -1766,6 +1783,7 @@ end
 -- where that test applies in this connection, the total one otherwise.
 local function mainPowerBackAbove(memo)
   local mp = type(memo) == "table" and memo.mainPower or nil
+  if mp and mp.backLine then return mp.backLine end
   if mp and mp.cellPackSeen and mp.cells then
     local perCell = mp.cells * MAIN_POWER.CELL_VOLTS
     if perCell > MAIN_POWER_LOST_VOLTS then return perCell end
@@ -1845,6 +1863,7 @@ local function announceMainPowerEvent(self, events, opts, fcQuiet)
       end
       if announcementDone(played, why) then
         audioState.mainPowerLostActive = false
+        if mp then mp.backLine = nil end
         emitLog(opts, "main power back at " .. string.format("%.1f", voltage) .. " V", "info")
         if played then
           playPackVoltage(events, voltage, flightPackCells(self.state, sessionBatteryConfig()), opts)
@@ -3231,9 +3250,12 @@ function Audio.process(self, opts)
 
     local fuelValue = tonumber(self.state.fuel)
     -- A voltage-based SmartFuel runs down to 0 % while an unplugged pack's capacitors discharge.
-    -- Nothing is recorded while held, so a pack that comes back is compared against what was
-    -- last announced, as before.
-    if type(fuelValue) == "number" and not fcQuiet and not batteryHeld then
+    -- While held nothing is spoken and no step is passed, so a pack that comes back is compared
+    -- against what was last announced, as before; a positive reading is still taken as one, so a
+    -- fall that turns out to be a sag leaves the empty alarm armed.
+    if type(fuelValue) == "number" and not fcQuiet and batteryHeld then
+      if fuelValue > 0 then audioState.fuelSeenPositive = true end
+    elseif type(fuelValue) == "number" and not fcQuiet then
       if fuelValue < 0 then fuelValue = 0 end
       if fuelValue > 100 then fuelValue = 100 end
       if fuelValue > 0 then

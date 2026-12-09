@@ -118,6 +118,12 @@ local function ask(Audio, memo, t, voltage, opts)
   if opts.armed == "unknown" then
     state.armed = false
     state.armedSeen = false
+  elseif opts.armed == "refused" then
+    -- The dashboard after the arm sensor answered with a value it refused: `armedSeen` set,
+    -- `armed` still its seeded false, `armedTaken` false.
+    state.armed = false
+    state.armedSeen = true
+    state.armedTaken = false
   elseif opts.armed == "tool" then
     -- The tool's shape: no armedSeen field, `armed` nil until the arm sensor answers.
     state.armed = opts.toolArmed
@@ -320,10 +326,12 @@ do
   -- Armed, the current reading lags a step sag by 1.5 s and the voltage wobbles by one 0.1 V
   -- telemetry step: that is noise on a sag, not capacitors discharging.
   local lost = run({ t1 = 30, samples = function(t)
+    -- The fall starts at 1.0 s; the first reading that may confirm it (armed, two seconds later)
+    -- is the 0.1 V wobble at 3.0 s, with the current still idle -- so the noise margin decides.
     if t < 0.5 then return 25.0, 0, true end
     if t < 1 then return 25.0, 5.0, true end
-    if t < 2 then return 23.5, 0, true end
-    if t < 2.5 then return 23.4, 0, true end
+    if t < 3 then return 23.5, 0, true end
+    if t < 3.5 then return 23.4, 0, true end
     return 23.4, 40.0, true
   end })
   check("armed, a lagging current and a 0.1 V wobble on a step sag: not lost", lost == nil, "lost at t=" .. tostring(lost))
@@ -336,8 +344,8 @@ do
     if t < 0.5 then return 25.0, 0, true end
     if t < 1 then return 25.0, 5.0, true end
     if t < 1.5 then return 24.2, 0, true end
-    if t < 2.5 then return 23.5, 0, true end
-    if t < 3 then return 23.4, 0, true end
+    if t < 3 then return 23.5, 0, true end
+    if t < 3.5 then return 23.4, 0, true end
     return 23.4, 40.0, true
   end })
   check("armed, a lagging current, a sag caught half-way down and a 0.1 V wobble: not lost",
@@ -586,6 +594,75 @@ do
 end
 
 do
+  -- A refused arm reading is no disarm: with no load ever seen on the current sensor, a step sag
+  -- that keeps going down for a while is not taken for an unplug.
+  local Audio = newAudio(nil)
+  local memo = {}
+  local anyLost = false
+  local seq = { { 0, 25.0 }, { 0.5, 24.4 }, { 1.0, 24.1 }, { 1.5, 23.8 }, { 2.0, 23.5 }, { 2.5, 23.3 }, { 3.0, 23.1 } }
+  for _, s in ipairs(seq) do
+    if ask(Audio, memo, s[1], s[2], { cells = 6, current = 0, armed = "refused" }) then anyLost = true end
+  end
+  check("a refused arm reading is treated as an unknown arm state, not as disarmed", anyLost == false)
+end
+
+do
+  -- A per-cell loss, then the guessed cell count drops (6 -> 3) at the same voltage: the pack has
+  -- not come back, so no Main power back.
+  local Audio = newAudio(nil)
+  local played0 = #played
+  local owner = { preferences = { audio_events = { main_power_lost = true, voltage_alert = false, fuel_alerts = false,
+      governor_state = false, arming_flags = false, model_announcement = false, pid_profile = false, rate_profile = false } },
+    state = { armed = false, armedSeen = true, current = 30, bec_voltage = 8.1, batteryCellCount = 6, profile = 1, rateProfile = 1 },
+    audioState = { initialized = true } }
+  local t = 0
+  while t <= 30 do
+    local v = (t < 3) and 22.2 or 11.8
+    owner.state.voltage = v
+    if t >= 15 then owner.state.batteryCellCount = 3 end
+    tick = math.floor(t * 100 + 0.5)
+    Audio.process(owner)
+    t = t + 0.25
+  end
+  local lostN, backN, lateLost = 0, 0, 0
+  for i = played0 + 1, #played do
+    local name = string.match(played[i], "([^/]+)%.wav$")
+    if name == "mainpower" then lostN = lostN + 1 elseif name == "mainpowerok" then backN = backN + 1 end
+  end
+  local stillLost = Audio.mainPowerLost(owner.state, owner.audioState)
+  check("a per-cell loss is announced", lostN >= 1, "mainpower " .. lostN)
+  check("a guessed cell count that drops after a per-cell loss announces no Main power back", backN == 0, "mainpowerok " .. backN)
+  check("... and the loss stands (repeats go on, the flag stays true)", lostN >= 3 and stillLost == true,
+    "mainpower " .. lostN .. ", lost " .. tostring(stillLost))
+end
+
+do
+  -- A first current of 5 A, idle, then 5 A again: the second load follows an idle reading, so it
+  -- proves the sensor even though it equals the first value.
+  local Audio = newAudio(nil)
+  local memo = {}
+  ask(Audio, memo, 0, 25.0, { cells = 6, current = 5.0, armed = true })
+  ask(Audio, memo, 0.5, 25.0, { cells = 6, current = 0, armed = true })
+  ask(Audio, memo, 1.0, 25.0, { cells = 6, current = 5.0, armed = true })
+  check("a load after an idle reading proves the current sensor even when it equals the first value",
+    mpOf(memo).currentSeen == true)
+end
+
+do
+  -- The dashboard's wiring of `armedTaken`, read from the source because the widget needs the
+  -- whole radio around it: set true where a reading is taken into `armed` (both branches), false
+  -- where an answered reading is refused, false in the seeded state and on the reconnect edge.
+  local src = readFile(SUITE .. "/widgets/dashboard/runtime.lua")
+  local _, taken = string.gsub(src, "state%.armedTaken = true", "")
+  local _, refused = string.gsub(src, "\n    state%.armedTaken = false", "")
+  local _, seeded = string.gsub(src, "armedTaken = false,", "")
+  local _, reset = string.gsub(src, "self%.state%.armedTaken = false", "")
+  check("the dashboard marks a taken arm reading (both branches), a refused one, the seed and the reconnect",
+    taken == 2 and refused == 1 and seeded == 1 and reset == 1,
+    "taken " .. taken .. ", refused " .. refused .. ", seeded " .. seeded .. ", reset " .. reset)
+end
+
+do
   -- A fall that starts disarmed and continues once the model is armed: the armed window starts
   -- with the arm, so the first spool-up reading at 0 A does not confirm it.
   local Audio = newAudio(nil)
@@ -602,6 +679,36 @@ do
   ask(Audio, memo, 2.5, 24.2, { cells = 6, current = 0, armed = false })
   local lost = ask(Audio, memo, 3.0, 23.5, { cells = 6, current = 0, armed = true })
   check("a fall begun disarmed is not confirmed by the first armed reading", lost == false)
+end
+
+do
+  -- The first fuel reading arrives while a fall is pending (held); the fall then turns out to be
+  -- a sag (a load reading) and SmartFuel reads 0 %: the empty alarm still sounds.
+  local Audio = newAudio(6)
+  local events = { main_power_lost = true, voltage_alert = false, fuel_alerts = true, governor_state = false,
+    arming_flags = false, model_announcement = false, pid_profile = false, rate_profile = false }
+  local owner = { preferences = { audio_events = events },
+    state = { armed = false, armedSeen = true, current = 0, bec_voltage = 8.1, batteryCellCount = 6, profile = 1,
+      rateProfile = 1, voltage = 22.2 }, audioState = { initialized = true } }
+  local names = {}
+  local t = 0
+  while t <= 30 do
+    local v, fuel, cur, seen
+    -- The fall is flagged about 0.75 s after it starts at 3 s (2 % below 22.2 V); the first fuel
+    -- reading comes after that, while the warnings are held.
+    if t < 3 then v, fuel, cur, seen = 22.2, nil, 0, false
+    elseif t < 4.5 then v, fuel, cur, seen = q(22.2 - (t - 3) * 0.6), (t >= 4.0) and 40 or nil, 0, t >= 4.0
+    else v, fuel, cur, seen = 21.3, 0, 30, true end
+    owner.state.voltage, owner.state.current = v, cur
+    owner.state.fuel, owner.state.fuelTelemetrySeen = fuel, seen
+    tick = math.floor(t * 100 + 0.5)
+    local before = #played
+    Audio.process(owner)
+    for i = before + 1, #played do names[#names + 1] = string.match(played[i], "([^/]+)%.wav$") or played[i] end
+    t = t + 0.25
+  end
+  check("a positive fuel reading taken while held keeps the empty alarm armed", count(names, "lowbat") >= 1,
+    table.concat(names, ","))
 end
 
 -- ---------------------------------------------------------------------------

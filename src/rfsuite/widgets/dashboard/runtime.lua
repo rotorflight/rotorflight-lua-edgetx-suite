@@ -4410,8 +4410,13 @@ readTelemetry = function(state, audioState)
   end
   if type(armTaken) == "number" and bit32 then
     setField("armed", bit32.btest(armTaken, 1))
+    state.armedTaken = true
   elseif type(armTaken) == "number" then
     setField("armed", armTaken ~= 0)
+    state.armedTaken = true
+  elseif type(armState) == "number" then
+    -- Answered but refused: whatever `armed` holds is no longer this moment's arm state.
+    state.armedTaken = false
   end
 
   -- Published rather than computed here, because the announcement in lib/audio.lua decides the
@@ -4632,6 +4637,9 @@ function Runtime.new(zone, options)
       -- Set the first time the arm sensor answers with a number, and never inferred from `armed`
       -- being false: see readTelemetry.
       armedSeen = false,
+      -- A reading was taken into `armed` (not only answered and refused); lib/audio.lua's main
+      -- power test reads the arm state only from a taken one.
+      armedTaken = false,
       hadArmedFlight = false,
       hadInflightFlight = false,
       prevArmed = false,
@@ -5305,6 +5313,7 @@ function Runtime.new(zone, options)
       -- Whether the arm sensor has been read at all this session. Cleared with the rest, because
       -- a new flight controller is a new answer to that question.
       self.state.armedSeen = false
+      self.state.armedTaken = false
       self.state.batteryCellCount = 0
       self.state.batteryCellSource = nil
       -- What the link sources derived for the last session. The diversity latch above all:
