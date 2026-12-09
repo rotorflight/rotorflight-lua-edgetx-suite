@@ -7070,9 +7070,15 @@ return function(h)
       local listed
       for _,row in ipairs(cc[1].rows) do if row.label==L.servos then listed=row.get() end end
       eq(listed,"1, 2, 3, 4",tag.."the connection card names every servo the helicopter needs")
-      w.step=servosStep
-      local c=step(w,"servos")
-      eq(#c,6,tag.."the Servos step that follows has every servo's card")
+      -- Through the controller's own navigation: Next step leaves Connect, and the Servos step it
+      -- builds has a card for every servo.
+      w.cards=nil;w:navigate(10,1);drain(w)
+      eq(w.cards[1].title,L.plugServos,tag.."the controller opens Connect")
+      w.checks.connected,w.checks.blades=true,true;w.card=#w.cards;w:next();drain(w)
+      eq(w.step,11,tag.."Next step leaves Connect")
+      w:navigate(servosStep,1);drain(w)
+      eq(w.step,servosStep,tag.."the controller opens the Servos step")
+      eq(#w.cards,6,tag.."the Servos step has every servo's card")
       -- The same board without bus output is still stopped.
       h.setServoCount(pwm);h.fixtures[120]=nil
       w=world();settle(w);w.step=10;w.rebootPending=nil
