@@ -409,9 +409,19 @@ local armDerived = false
 -- Publish the singles a packed word carries and the flight controller does not send. Called only
 -- where the word itself is published, so a derived arming state passes the same freshness rule.
 -- `armedOnly` limits it to the arming flags, for the walk that publishes the armed state alone.
+-- The word each derivation last ran on, and when: a word that has not changed since, inside the
+-- refresh interval, changes none of the singles either, so it costs one comparison per frame
+-- rather than six publishes (the words arrive at up to 10 frames a second).
+local derivedFromWord = {}
+local derivedAt = {}
+
 local function publishDerivedSingles(wordSid, word, now, armedOnly)
     local rows = DERIVED_SINGLES[wordSid]
     if not rows or type(word) ~= "number" or word % 1 ~= 0 then return end
+    if not armedOnly then
+        if derivedFromWord[wordSid] == word and (now - (derivedAt[wordSid] or 0)) < FORCE_REFRESH_INTERVAL then return end
+        derivedFromWord[wordSid], derivedAt[wordSid] = word, now
+    end
     local last = armedOnly and 1 or #rows
     for i = 1, last do
         local row = rows[i]
@@ -605,6 +615,7 @@ function M.remoteAlive(now)
             lastPublishedAt = {}
             singleArrived = {}
             armDerived = false
+            derivedFromWord, derivedAt = {}, {}
         end
         if now >= logCheckAt then refreshLog(now) end
         if debugOn then
@@ -1099,6 +1110,7 @@ function M.reset()
     lastGroupLength = {}
     singleArrived = {}
     armDerived = false
+    derivedFromWord, derivedAt = {}, {}
     lastCounterAt = 0
     if debugOn then logf("debug", "link lost, decoder state reset") end
 end
