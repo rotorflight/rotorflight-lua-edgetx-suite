@@ -770,22 +770,66 @@ local function derivedGetter(source, format)
   end
 end
 
+-- Settings > Localization > Altitude Unit, 1 being feet. The altitude readings (`altitude = true`
+-- below) are metres; with feet chosen their figure, their range and their unit are drawn in whole
+-- feet. Read when the page is built: a change of the setting reloads the preferences and rebuilds
+-- the page.
+local FEET_PER_METRE = 3.28084
+
+local function feetFactor(def)
+  if not def.altitude then return nil end
+  local prefs = _G.rfsuite and _G.rfsuite.preferences
+  local loc = type(prefs) == "table" and prefs.localizations or nil
+  if type(loc) == "table" and tonumber(loc.altitude_unit) == 1 then return FEET_PER_METRE end
+  return nil
+end
+
+local function unitOf(def)
+  if feetFactor(def) then return "ft" end
+  return def.unit
+end
+
+local function feetText(v)
+  local n = tonumber(v)
+  return Common.integer(n and n * FEET_PER_METRE)
+end
+
+-- An altitude reading's `make`: `metres` -- the getter in the reading's own decimals -- or, with
+-- feet chosen, the reader `read(state)` returns, drawn in whole feet.
+local function altitudeMake(def, metres, read)
+  def.altitude = true
+  def.make = function(state)
+    if not feetFactor(def) then return metres(state) end
+    return Common.getter(read(state), feetText)
+  end
+  return def
+end
+
 -- A reading straight off one of the radio's telemetry sensors, by the name EdgeTX gives it. The
 -- host has no field for these: naming the sensor as a source makes it resolve the name with
 -- `getValue` on its own pass (objects/common.lua, Utils.mapTelemetrySource, which falls through to
 -- the sensor module's direct lookup), and the closure reads the snapshot. `places` is the number
 -- of decimals drawn. The telemetry view's range for such a reading is the radio's own least and
 -- most of the sensor since its last telemetry reset -- the `-` and `+` forms of the same name --
--- because the flight record keeps none of them.
-local function rawSource(id, label, sensor, unit, sample, places)
+-- because the flight record keeps none of them. `altitude` marks a sensor in metres.
+local function rawSource(id, label, sensor, unit, sample, places, altitude)
   local format
   if places == 0 then
     format = Common.integer
   else
     format = function(v) return Common.decimals(v, places) end
   end
-  return { id = id, label = label, unit = unit, sample = sample, source = sensor, rawRange = true,
+  local def = { id = id, label = label, unit = unit, sample = sample, source = sensor, rawRange = true,
     places = places, make = derivedGetter(sensor, format) }
+  if altitude then
+    altitudeMake(def, def.make, function(state)
+      return function()
+        local d = state.derived
+        return d and d[sensor] or nil
+      end
+    end)
+  end
+  return def
 end
 
 -- Every source reads a state field the runtime's telemetry pass fills; nothing here probes.
@@ -874,8 +918,9 @@ L.SOURCES = {
     end },
   { id = "consumed", label = "@i18n(widgets.dashboard.urban_used)@", unit = "mAh", sample = "8888", make = intGetter("consumedMah"),
     maxKey = "maxConsumedMah", places = 0 },
-  { id = "altitude", label = "@i18n(widgets.dashboard.urban_altitude)@", unit = "m", sample = "888.8",
-    make = decimalGetter("altitude", 1), maxKey = "maxAltitude", places = 1 },
+  altitudeMake({ id = "altitude", label = "@i18n(widgets.dashboard.urban_altitude)@", unit = "m", sample = "888.8",
+    maxKey = "maxAltitude", places = 1 }, decimalGetter("altitude", 1),
+    function(state) return Common.field(state, "altitude") end),
   { id = "link", label = "@i18n(app.pages.logs.tpl_link)@", unit = "%", sample = "888", make = intGetter("lq"),
     minKey = "minLq", maxKey = "maxLq", places = 0 },
 
@@ -970,7 +1015,7 @@ L.SOURCES = {
   rawSource("esc_telem_load", "@i18n(widgets.dashboard.urban_esc_telem_load)@", "Esc%", "%", "100.0", 1),
   rawSource("gps_sats", "@i18n(widgets.dashboard.urban_gps_sats)@", "Sats", "", "88", 0),
   rawSource("gps_speed", "@i18n(widgets.dashboard.urban_gps_speed)@", "GSpd", "m/s", "99.9", 1),
-  rawSource("gps_alt", "@i18n(widgets.dashboard.urban_gps_alt)@", "GAlt", "m", "888.8", 1),
+  rawSource("gps_alt", "@i18n(widgets.dashboard.urban_gps_alt)@", "GAlt", "m", "888.8", 1, true),
   rawSource("gps_dist", "@i18n(widgets.dashboard.urban_gps_dist)@", "GDis", "m", "8888", 0),
   rawSource("pitch", "@i18n(widgets.dashboard.urban_pitch)@", "Ptch", "deg", "-180", 0),
   rawSource("roll", "@i18n(widgets.dashboard.urban_roll)@", "Roll", "deg", "-180", 0),
@@ -1144,13 +1189,15 @@ end
 local function rangeGetter(state, def, cells)
   local readMin = def.minKey and extremeReader(state, def.minKey, cells) or nil
   local readMax = def.maxKey and extremeReader(state, def.maxKey, cells) or nil
-  local fmt = "%." .. tostring(def.places or 0) .. "f"
+  local k = feetFactor(def)
+  local fmt = "%." .. tostring(k and 0 or def.places or 0) .. "f"
   local lastMin, lastMax, text = Common.UNSET, Common.UNSET, nil
   return function()
     local lo = readMin and readMin() or nil
     local hi = readMax and readMax() or nil
     if lo == lastMin and hi == lastMax then return text end
     lastMin, lastMax = lo, hi
+    if k then lo, hi = lo and lo * k, hi and hi * k end
     text = (lo and string.format(fmt, lo) or "-") .. " .. " .. (hi and string.format(fmt, hi) or "-")
     return text
   end
@@ -1160,7 +1207,8 @@ end
 -- resolved them into the snapshot (L.sources declares both for a tile).
 local function rawRangeGetter(state, def)
   local lowName, highName = def.source .. "-", def.source .. "+"
-  local fmt = "%." .. tostring(def.places or 0) .. "f"
+  local k = feetFactor(def)
+  local fmt = "%." .. tostring(k and 0 or def.places or 0) .. "f"
   local lastMin, lastMax, text = Common.UNSET, Common.UNSET, nil
   return function()
     local d = state.derived
@@ -1170,6 +1218,7 @@ local function rawRangeGetter(state, def)
     if type(hi) ~= "number" then hi = nil end
     if lo == lastMin and hi == lastMax then return text end
     lastMin, lastMax = lo, hi
+    if k then lo, hi = lo and lo * k, hi and hi * k end
     text = (lo and string.format(fmt, lo) or "-") .. " .. " .. (hi and string.format(fmt, hi) or "-")
     return text
   end
@@ -1194,7 +1243,7 @@ function L.tileRows(state)
       end
       tiles[#tiles + 1] = {
         label = def.label,
-        unit = def.unit,
+        unit = unitOf(def),
         sample = def.sample,
         value = def.make(state),
         color = def.color and def.color(state) or nil,
@@ -1286,7 +1335,7 @@ end
 -- link quality (L.lqIsRssi), so that reading's unit follows it. Both halves are constants of the
 -- build.
 local function caption(state, def, showUnits)
-  local unit = def.unit or ""
+  local unit = unitOf(def) or ""
   if def.id == "link" and L.lqIsRssi(state) then unit = "dBm" end
   if not showUnits or unit == "" then return def.label, "" end
   return def.label, " (" .. unit .. ")"
@@ -1326,11 +1375,12 @@ local function chipGetter(state, def, compact)
   else
     return nil
   end
-  local fmt = "%." .. tostring(def.places or 0) .. "f"
+  local k = feetFactor(def)
+  local fmt = "%." .. tostring(k and 0 or def.places or 0) .. "f"
   local prefix = T.max .. " "
   return Common.getter(read, function(v)
     if v == nil then return prefix .. "-" end
-    return prefix .. string.format(fmt, v)
+    return prefix .. string.format(fmt, k and v * k or v)
   end)
 end
 
@@ -1712,9 +1762,17 @@ local function bigCard(nodes, state, cfg, g, x, y, w, h, ctx)
     else
       read = extremeReader(state, def.maxKey, def.perCell and Common.cells(state) or nil)
     end
+    local k = feetFactor(def)
+    if k then
+      local metres = read
+      read = function()
+        local v = metres()
+        return v and v * k
+      end
+    end
     Common.label(nodes, sideX, rowY, labelW, g.smlH, Common.fitLabel(g.sml, T.max, labelW), g.sml, C.label, LEFT)
     Common.label(nodes, sideX + labelW, rowY, valueW, g.smlH,
-      Common.scaledGetter(read, def.places or 0), g.sml, C.text, RIGHT)
+      Common.scaledGetter(read, k and 0 or def.places or 0), g.sml, C.text, RIGHT)
     rowY = rowY + g.smlH + 4
   end
   Common.label(nodes, sideX, rowY, labelW, g.smlH, Common.fitLabel(g.sml, T.throttle, labelW), g.sml, C.label, LEFT)

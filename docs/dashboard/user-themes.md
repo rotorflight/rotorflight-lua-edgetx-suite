@@ -81,6 +81,14 @@ that one direction at a time: given `gaugepaddingtop` or `gaugepaddingbottom` th
 panel's height less them, and given `gaugepaddingleft` or `gaugepaddingright` its width, as a
 vertical bar always has. Paddings larger than the panel leave a thin bar inside the tile.
 
+### Altitude in metres or feet
+
+A box on an altitude source (`altitude`, `GAlt`) is written in metres: `unit = "m"`, its
+thresholds and a gauge's `min` and `max`. When the radio's Altitude Unit is Feet
+(*Settings > Localization*), the box prints the value in whole feet followed by `ft`, in place of
+the unit and decimals it declares. Its thresholds and a gauge's fill keep working in metres, since
+a fraction of the range is the same in either unit.
+
 ### Dynamic color thresholds
 
 Both gauges and text boxes support a `thresholds` list. When telemetry values update, the box evaluates the thresholds and updates its text or accent color reactively:

@@ -52,6 +52,19 @@ local function isTempSource(source)
   return source == "esc_temp" or source == "mcu_temp" or source == "temp_esc" or source == "temp_mcu"
 end
 
+-- Settings > Localization > Altitude Unit, 1 being feet. An altitude is a reading in metres; with
+-- feet chosen the gauge prints its value in whole feet, while the fill, the bounds and the
+-- thresholds stay in the metres the theme gives them -- a fraction of the range is the same in
+-- either unit. Read where the gauge is rendered: a change of the setting rebuilds the dashboard.
+-- Only a gauge whose source is an altitude reads it; the callers test the source first.
+local FEET_PER_METRE = 3.28084
+
+local function useFeet()
+  local prefs = type(_G) == "table" and _G.rfsuite and _G.rfsuite.preferences or nil
+  local localizations = prefs and prefs.localizations or nil
+  return tonumber(localizations and localizations.altitude_unit) == 1
+end
+
 local function cToF(c)
   if type(c) == "number" then
     return (c * 9 / 5) + 32
@@ -277,6 +290,7 @@ local function renderBar(nodes, rect, box, state, themeCommon, utils)
   local unit = utils.resolveValue(box.unit, box, state)
   local isTemp = isTempSource(source) or unit == "°C" or unit == "°F"
   local fahrenheit = isTemp and useFahrenheit()
+  local feet = (source == "altitude" or source == "GAlt") and useFeet()
   -- Compiled once, here where the box is rendered, rather than on every value change in the
   -- reactive sweep -- the argument for why that is the same answer is on Utils.renderThresholds.
   local compiledThresholds = utils.renderThresholds(box, state, fahrenheit, WHITE)
@@ -417,12 +431,15 @@ local function renderBar(nodes, rect, box, state, themeCommon, utils)
     end
     
     local unit = unit
+    local decimals = nil
     if fahrenheit then
       unit = "°F"
     elseif isTemp and (unit == nil or unit == "") then
       unit = "°C"
+    elseif feet then
+      unit = "ft"
     end
-    local decimals = utils.resolveValue(box.decimals, box, state)
+    if not feet then decimals = utils.resolveValue(box.decimals, box, state) end
 
     local lastBarVal = nil
     local cachedBarText = nil
@@ -438,6 +455,8 @@ local function renderBar(nodes, rect, box, state, themeCommon, utils)
       -- as the fill does.
       if fahrenheit and curHasValue then
         curVal = cToF(curVal)
+      elseif feet and curHasValue then
+        curVal = curVal * FEET_PER_METRE
       end
       if not curHasValue then
         if unit ~= nil and unit ~= "" then
@@ -597,12 +616,15 @@ local function renderBar(nodes, rect, box, state, themeCommon, utils)
     }
     
     local unit = unit
+    local decimals = nil
     if fahrenheit then
       unit = "°F"
     elseif isTemp and (unit == nil or unit == "") then
       unit = "°C"
+    elseif feet then
+      unit = "ft"
     end
-    local decimals = utils.resolveValue(box.decimals, box, state)
+    if not feet then decimals = utils.resolveValue(box.decimals, box, state) end
 
     local lastBarVal = nil
     local cachedBarText = nil
@@ -618,6 +640,8 @@ local function renderBar(nodes, rect, box, state, themeCommon, utils)
       -- as the fill does.
       if fahrenheit and curHasValue then
         curVal = cToF(curVal)
+      elseif feet and curHasValue then
+        curVal = curVal * FEET_PER_METRE
       end
       if not curHasValue then
         if unit ~= nil and unit ~= "" then
@@ -765,6 +789,7 @@ local function renderArc(nodes, rect, box, state, themeCommon, utils)
   local unit = utils.resolveValue(box.unit, box, state)
   local isTemp = isTempSource(source) or unit == "°C" or unit == "°F"
   local fahrenheit = isTemp and useFahrenheit()
+  local feet = (source == "altitude" or source == "GAlt") and useFeet()
   -- Compiled once, here where the box is rendered, rather than on every value change in the
   -- reactive sweep -- the argument for why that is the same answer is on Utils.renderThresholds.
   local compiledThresholds = utils.renderThresholds(box, state, fahrenheit, WHITE)
@@ -874,12 +899,15 @@ local function renderArc(nodes, rect, box, state, themeCommon, utils)
   local valueY = cy - math.floor(thickness * 1.3) - valueCenterLift + valueYOffset
   if valueY < rect.y + 10 then valueY = rect.y + 10 end
 
+  local decimals = nil
   if fahrenheit then
     unit = "°F"
   elseif isTemp and (unit == nil or unit == "") then
     unit = "°C"
+  elseif feet then
+    unit = "ft"
   end
-  local decimals = utils.resolveValue(box.decimals, box, state)
+  if not feet then decimals = utils.resolveValue(box.decimals, box, state) end
 
   local lastRawText = nil
   local cachedValueText = nil
@@ -893,6 +921,8 @@ local function renderArc(nodes, rect, box, state, themeCommon, utils)
     local curVal = utils.toNumber(curRaw, 0)
     if fahrenheit and curHasValue then
       curVal = cToF(curVal)
+    elseif feet and curHasValue then
+      curVal = curVal * FEET_PER_METRE
     end
     local valueText = nil
     if source == "voltage" and themeCommon and type(themeCommon.formatVoltage) == "function" then
