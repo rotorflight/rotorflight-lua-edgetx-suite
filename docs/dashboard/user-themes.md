@@ -81,6 +81,14 @@ that one direction at a time: given `gaugepaddingtop` or `gaugepaddingbottom` th
 panel's height less them, and given `gaugepaddingleft` or `gaugepaddingright` its width, as a
 vertical bar always has. Paddings larger than the panel leave a thin bar inside the tile.
 
+### Altitude in metres or feet
+
+A box on an altitude source (`altitude`, `GAlt`) is written in metres: `unit = "m"`, its
+thresholds and a gauge's `min` and `max`. When the radio's Altitude Unit is Feet
+(*Settings > Localization*), the box prints the value in whole feet followed by `ft`, in place of
+the unit and decimals it declares. Its thresholds and a gauge's fill keep working in metres, since
+a fraction of the range is the same in either unit.
+
 ### Dynamic color thresholds
 
 Both gauges and text boxes support a `thresholds` list. When telemetry values update, the box evaluates the thresholds and updates its text or accent color reactively:
@@ -101,9 +109,22 @@ For numeric sources (e.g. `rpm`, `bec_voltage`, `temp_esc`, `altitude`, `flight_
 }
 ```
 
-Thresholds are evaluated in order (`value <= threshold.value`). Gauge fill thresholds use `fillcolor` (or `color`), while text and value labels use `textcolor` (or `color`). An entry can declare either or both. If no threshold matches, the default `textcolor` is used.
+Thresholds are evaluated in order (`value <= threshold.value`). Gauge fill thresholds use `fillcolor` (or `color`), while text and value labels use `textcolor` (or `color`). An entry can declare either or both. If no threshold matches, the default `textcolor` is used (a percentage arc's number aside, see below).
 
 For temperature sources (`esc_temp`, `temp_esc`, `mcu_temp`, `temp_mcu`), threshold values are defined in Celsius (°C) in the theme and automatically converted when the radio is configured for Fahrenheit (°F).
+
+#### The colour of a percentage arc
+
+An arc gauge with `unit = "%"` is graded like a fuel gauge: red at 15 % and below, orange at
+30 % and below, green above. The arc takes that colour unless the box gives a `fillcolor` or
+`thresholds`. The number in the arc takes it unless a threshold gives the number a `textcolor` --
+so a fixed `fillcolor`, or thresholds that set only the fill, still leave the number graded.
+`alertpct` and `warnpct` on the box move the two steps.
+
+The throttle (`throttle_percent`) is the exception, because low throttle is idle or a disarmed
+model rather than a warning: its arc keeps the plain green fill and its number the box's
+`textcolor`. A throttle arc is graded only by its own `thresholds`, or by the fuel steps if the
+box carries `alertpct` or `warnpct`.
 
 #### When a threshold is resolved
 
@@ -135,13 +156,13 @@ box is built, not on the first reading that arrives.
 #### Governor state thresholds
 With the GOVERNOR feature off, the governor mode reads OFF regardless of the stored mode, as on *Setup* → *Governor* → *General*, provided the flight controller reported its feature setting at connect.
 
-For governor status boxes (`type = "text"`, `source = "governor"`), thresholds can match against governor state labels:
+For governor status boxes (`type = "text"`, `subtype = "governor"`), thresholds can match against governor state names:
 
 ```lua
 {
   type = "text",
-  source = "governor",
-  label = "GOV",
+  subtype = "governor",
+  title = "GOV",
   thresholds = {
     { value = "DISARMED", textcolor = "grey" },
     { value = "SPOOLUP", textcolor = "orange" },
@@ -152,9 +173,13 @@ For governor status boxes (`type = "text"`, `source = "governor"`), thresholds c
 ```
 
 Use the internal state names in thresholds: `OFF`, `IDLE`, `SPOOLUP`, `RECOVERY`, `ACTIVE`,
-`THROFF`, `LOSTHS`, `AUTOROT`, `BAILOUT`, `DISABLED`, and `DISARMED`. The widget first tries the
-displayed label and then these names, so the internal form keeps a user theme independent of the
-radio language.
+`THROFF`, `LOSTHS`, `AUTOROT`, `BAILOUT`, `DISABLED`, `UNKNOWN`, and `DISARMED`, which the box
+matches whenever the model is not armed. The widget first tries these names and then the
+displayed label, so the internal form keeps a user theme independent of the radio language.
+While the box lists the reasons arming is blocked, the order is the other way round: that text
+first, then the internal name (`DISARMED` while the model is not armed). A
+theme that lists the displayed words still matches them where they are displayed, as long as no
+word is also the internal name of another state, which none is in the shipped languages.
 
 Write box and page titles in the plain text you want displayed. The installed archive contains
 the i18n runtime (`i18n/init.lua`) but no locale bundles; `@i18n(...)@` markers in a user theme are

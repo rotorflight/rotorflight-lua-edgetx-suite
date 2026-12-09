@@ -1,0 +1,8 @@
+{
+  "id": "profile-first-value",
+  "name": "Profile announcements speak a switch only",
+  "commands": [
+    "lua5.3 bin/dashboard/verify_profile_first_value.lua"
+  ],
+  "step": "Check that the PID and rate profile a board already has is not announced"
+}

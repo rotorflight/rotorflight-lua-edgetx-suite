@@ -85,6 +85,8 @@ Monitors the main pack voltage and the model's power supply.
 | PID profile | `pid_profile` | On | Radio | Announces the PID profile index when switched (e.g. "Profile 1"). |
 | Rate profile | `rate_profile` | On | Radio | Announces the rate profile index when switched (e.g. "Rate 1"). |
 
+Only a switch is spoken. The PID and rate profile the model is on when it connects -- after a reconnect and after a telemetry recovery too -- are taken without an announcement, however long their sensors take to answer.
+
 ### 6. ESC & MCU Temperature
 
 | Setting | Switch / Key | Default | Scope | Description |

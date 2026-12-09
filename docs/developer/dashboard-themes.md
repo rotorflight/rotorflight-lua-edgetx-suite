@@ -420,15 +420,23 @@ names the mode is set by. It reads `state.governorMode`, which the widget carrie
 the box behaves as it always did. The earlier branches are unchanged and still come first: an
 arming-disabled reason, and the disarmed label while the model is not armed.
 
+A box's `thresholds` are matched against the internal name of what the box shows first, and
+against the text it shows second: `DISARMED` while the model is not armed, the state's name
+(`OFF`, `IDLE`, `SPOOLUP`, `RECOVERY`, `ACTIVE`, `THROFF`, `LOSTHS`, `AUTOROT`, `BAILOUT`,
+`DISABLED`, `UNKNOWN`), or the mode's. The name is the same in every language and whether or not
+the text was translated, so a theme, shipped or not, writes its thresholds on these names rather
+than as `@i18n(...)@` markers: a marker becomes the build's word, which the text matches only
+where it is translated in that build. The one exception is the list of reasons arming is
+blocked: while the box shows it, that text is tried first and the internal name second
+(`DISARMED` while the model is not armed), so a threshold on a reason's words wins over one on
+the state.
+
 Two things follow for a theme. A box with a `thresholds` list matching governor state names will
-not match in these modes, in any language: the text is no longer a state name, and the
-untranslated key tried after the text is the mode's (`MODE_OFF`, `MODE_LIMIT`), not the state
+not match in these modes: the name is the mode's (`MODE_OFF`, `MODE_LIMIT`), not the state
 sensor's `OFF`. Such a box falls back to its plain text colour. A theme that wants to colour the
-two modes adds a threshold for them: a shipped theme on `@i18n(widgets.governor.MODE_OFF)@` or
-`@i18n(widgets.governor.MODE_LIMIT)@`, which the packager turns into the label as shown, and a
-user theme on the names `MODE_OFF` and `MODE_LIMIT`, the way it names the states. And the mode is
-configuration, not a reading: it changes only when the flight controller is reconfigured, so it
-costs one comparison per value change and nothing per frame.
+two modes adds a threshold on the names `MODE_OFF` and `MODE_LIMIT`, the way it names the states.
+And the mode is configuration, not a reading: it changes only when the flight controller is
+reconfigured, so it costs one comparison per value change and nothing per frame.
 
 The value a box reads is `source`, and the names are resolved in
 `widgets/dashboard/objects/common.lua`, `mapTelemetrySource`: a fixed set that comes straight
