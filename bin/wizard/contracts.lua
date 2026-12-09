@@ -7041,5 +7041,42 @@ return function(h)
       check(not (m.command==193 and m.payload[1]>7),"CORE no bus output: no bus servo released")
     end
   end)
+  -- Connect the servos with bus servo output on: two or three PWM outputs are no reason to stop a
+  -- helicopter whose servos are on the bus; the Servos step then has a card for every servo.
+  case("CORE.connect-passes-bus-servos",function()
+    local servosStep
+    for index,name in ipairs(h.stepNames) do if name=="servos" then servosStep=index end end
+    for _,pwm in ipairs({2,3}) do
+      local count=pwm+18
+      local tag="CORE connect bus "..pwm.." PWM: "
+      h.setServoCount(count)
+      local full={count};local template=h.api("servo_configurations").simulatorResponse
+      for slot=0,count-1 do for i=2,17 do full[#full+1]=template[i] end end
+      h.fixtures[120]=full
+      local w=world();settle(w);w.step=10;w.rebootPending=nil
+      w.checks.connected,w.checks.blades=true,true
+      w.data.mixer_config.tail_rotor_mode=0
+      -- As in D7: the motor protocol off, so only the servo condition decides.
+      local entries=w:motorProtocols()
+      w.data.motor_config.motor_pwm_protocol=entries[#entries][1];w.data.motor={motor_1=0,motor_2=0}
+      w.data.serial_config.port_1_function_mask=262144
+      step(w,"connect")
+      check(w.validate(),tag.."Connect passes with the servos on the bus")
+      w.step=servosStep
+      local c=step(w,"servos")
+      eq(#c,6,tag.."the Servos step that follows has every servo's card")
+      -- The same board without bus output is still stopped.
+      h.setServoCount(pwm);h.fixtures[120]=nil
+      w=world();settle(w);w.step=10;w.rebootPending=nil
+      w.checks.connected,w.checks.blades=true,true
+      w.data.mixer_config.tail_rotor_mode=0
+      -- As in D7: the motor protocol off, so only the servo condition decides.
+      local entries=w:motorProtocols()
+      w.data.motor_config.motor_pwm_protocol=entries[#entries][1];w.data.motor={motor_1=0,motor_2=0}
+      step(w,"connect")
+      check(not w.validate(),tag.."without bus output the missing PWM outputs still stop it")
+    end
+    h.fixtures[120]=nil;h.setServoCount(4)
+  end)
   return cases
 end

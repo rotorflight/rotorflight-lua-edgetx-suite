@@ -9,9 +9,17 @@ return function(w)
     -- As w:servos() counts them: no cyclic servo without a swashplate.
     local swash = w.data.mixer_config.swash_type
     local needed = (swash == 0 and 0 or swash >= 5 and 2 or 3) + (w:motorised() and 0 or 1)
-    if #w:servos() < needed then
-      w:log("warn", "connect: %s servo outputs, %s needed", #w:servos(), needed)
+    -- w:servos() counts the PWM outputs. With bus servo output on (STATUS counts the PWM servos and
+    -- 18 bus servos), every mixer servo also has its bus channel, so the PWM count is no limit.
+    local configs = w.data.servo_configurations
+    local busOut = configs ~= nil and configs.servo_count > 8
+    local outputs = #w:servos()
+    if outputs < needed and not busOut then
+      w:log("warn", "connect: %s servo outputs, %s needed", outputs, needed)
       w.message = L.servoMissing; return false
+    end
+    if outputs < needed and w.logDebug then
+      w:log("debug", "connect: %s PWM servo outputs, %s needed: the bus servos carry them", outputs, needed)
     end
     return w:ack("connected") and w:ack("blades")
   end

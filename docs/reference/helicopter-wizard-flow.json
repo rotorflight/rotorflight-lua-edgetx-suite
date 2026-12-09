@@ -20,7 +20,7 @@
     "src/rfsuite/app/pages/helicopter_setup/page.lua": "8fb3d1883eba913184b840b997ce19cadc938c85c18caa5b9e914b19b90aa5e2",
     "src/rfsuite/app/pages/helicopter_setup/power_cards.lua": "2ba4097e9b25d9f4b4a9c19ab692f9b11165a04d48f4a91b5e067546b615aa05",
     "src/rfsuite/app/pages/helicopter_setup/servo_grid.lua": "ee93a8f97bdf75d503b4be0f84e78b9531a3d3b875f9f76d5fcf7ce5444877f5",
-    "src/rfsuite/app/pages/helicopter_setup/steps/connect.lua": "82e04684846ddad8bbcd76b00b77292aaffa7c12907e048d482fb20f07850076",
+    "src/rfsuite/app/pages/helicopter_setup/steps/connect.lua": "89ff1d0af13aa5f31a611d0f294454444bb0981b7ed0b5f21d61e9966076325d",
     "src/rfsuite/app/pages/helicopter_setup/steps/direction.lua": "a423aa3c4712965c5d12a0a265d0476c82c8a6beda2b714284b80c3ba83548b2",
     "src/rfsuite/app/pages/helicopter_setup/steps/escTelemetry.lua": "29f8b1d34e1eb2135cdca2d3337d05079be09aad687f36f3de5bda4d2ec980ad",
     "src/rfsuite/app/pages/helicopter_setup/steps/finish.lua": "5eba2b19b6852afbfc4cb0f36543bfc74a2449725ba4a98f73cbda94ee987889",
@@ -6858,7 +6858,7 @@
               ],
               "additions": [],
               "source": "src/rfsuite/app/pages/helicopter_setup/steps/connect.lua",
-              "expression": "validate = function ( ) if w . rebootPending then return w : ack ( \"unplugged\" ) end if not w : motorOutputsOk ( ) then w : log ( \"warn\" , \"connect: a motor output is missing\" ) w . message = L . motorFailed ; return false end local swash = w . data . mixer_config . swash_type local needed = ( swash == 0 and 0 or swash >= 5 and 2 or 3 ) + ( w : motorised ( ) and 0 or 1 ) if # w : servos ( ) < needed then w : log ( \"warn\" , \"connect: %s servo outputs, %s needed\" , # w : servos ( ) , needed ) w . message = L . servoMissing ; return false end return w : ack ( \"connected\" ) and w : ack ( \"blades\" ) end"
+              "expression": "validate = function ( ) if w . rebootPending then return w : ack ( \"unplugged\" ) end if not w : motorOutputsOk ( ) then w : log ( \"warn\" , \"connect: a motor output is missing\" ) w . message = L . motorFailed ; return false end local swash = w . data . mixer_config . swash_type local needed = ( swash == 0 and 0 or swash >= 5 and 2 or 3 ) + ( w : motorised ( ) and 0 or 1 ) local configs = w . data . servo_configurations local busOut = configs ~= nil and configs . servo_count > 8 local outputs = # w : servos ( ) if outputs < needed and not busOut then w : log ( \"warn\" , \"connect: %s servo outputs, %s needed\" , outputs , needed ) w . message = L . servoMissing ; return false end if outputs < needed and w . logDebug then w : log ( \"debug\" , \"connect: %s PWM servo outputs, %s needed: the bus servos carry them\" , outputs , needed ) end return w : ack ( \"connected\" ) and w : ack ( \"blades\" ) end"
             },
             {
               "kind": "gate",
