@@ -383,10 +383,6 @@ local DERIVED_SINGLES = {
     [SID_SYSTEM_STATUS] = { { 0x1202, 0, 0x1 }, { 0x1204, 21, 0x7 }, { 0x1205, 25, 0xF } },
     [SID_SYSTEM_CONFIG] = { { 0x1211, 0, 0x7 }, { 0x1212, 3, 0x7 }, { 0x1214, 6, 0x7 } },
 }
-local DERIVED_SINGLE = {
-    [0x1202] = true, [0x1204] = true, [0x1205] = true,
-    [0x1211] = true, [0x1212] = true, [0x1214] = true,
-}
 
 -- A single the flight controller does send wins: while it keeps arriving it is never derived. It
 -- counts as gone once it has not arrived for SINGLE_GONE_SECONDS while the words still do -- the
@@ -406,6 +402,7 @@ end
 -- back as stale, and a derived disarm left standing would read the craft as disarmed.
 local armDerived = false
 
+
 -- Publish the singles a packed word carries and the flight controller does not send. Called only
 -- where the word itself is published, so a derived arming state passes the same freshness rule.
 -- `armedOnly` limits it to the arming flags, for the walk that publishes the armed state alone.
@@ -416,17 +413,19 @@ local derivedFromWord = {}
 local derivedAt = {}
 
 local function publishDerivedSingles(wordSid, word, now, armedOnly)
-    local rows = DERIVED_SINGLES[wordSid]
-    if not rows or type(word) ~= "number" or word % 1 ~= 0 then return end
     if not armedOnly then
         if derivedFromWord[wordSid] == word and (now - (derivedAt[wordSid] or 0)) < FORCE_REFRESH_INTERVAL then return end
         derivedFromWord[wordSid], derivedAt[wordSid] = word, now
     end
+    local rows = DERIVED_SINGLES[wordSid]
+    if not rows or type(word) ~= "number" or word % 1 ~= 0 then return end
     local last = armedOnly and 1 or #rows
     for i = 1, last do
         local row = rows[i]
         local sid = row[1]
-        local sensor = not singleArriving(sid, now) and RFSensors[sid]
+        -- Inline rather than singleArriving(): this runs for every changed word.
+        local at = singleArrived[sid]
+        local sensor = (at == nil or (now - at) >= SINGLE_GONE_SECONDS) and RFSensors[sid]
         if sensor then
             if sid == SID_ARMING_FLAGS then armDerived = true end
             local value = (word >> row[2]) & row[3]
@@ -434,6 +433,42 @@ local function publishDerivedSingles(wordSid, word, now, armedOnly)
                 logf("trace", "derived %s=%d from %s", tostring(sensor.name), value, wordSid == SID_SYSTEM_STATUS and "STAT" or "SCFG")
             end
             publishSensorValue(sid, value, sensor, now)
+        end
+    end
+end
+
+-- The eight decoders concerned are wrapped once the table is loaded, so the frame walk pays nothing
+-- for this on every other sensor: a single's decoder notes that the single arrived, a word's decoder
+-- derives the singles from it -- under the rule that decides whether the word itself is published
+-- (System Status: a disarm only from fresh frames). A walk that only looks for the arming flags
+-- (walkOnly) derives nothing and leaves the derived-arming bookkeeping to its own end.
+local function wrapStatusDecoders(sensors)
+    for wordSid, rows in pairs(DERIVED_SINGLES) do
+        local wordRow = sensors[wordSid]
+        if wordRow and type(wordRow.dec) == "function" then
+            local dec = wordRow.dec
+            wordRow.dec = function(data, pos)
+                local val, nextPos = dec(data, pos)
+                if val and not walkOnly and (wordSid ~= SID_SYSTEM_STATUS or armedStateTrusted(val)) then
+                    publishDerivedSingles(wordSid, val, decodeNow, false)
+                end
+                return val, nextPos
+            end
+        end
+        for i = 1, #rows do
+            local sid = rows[i][1]
+            local row = sensors[sid]
+            if row and type(row.dec) == "function" then
+                local dec = row.dec
+                row.dec = function(data, pos)
+                    if debugOn and not singleArriving(sid, decodeNow) then
+                        logf("debug", "single %s arrives, no longer derived", tostring(row.name))
+                    end
+                    singleArrived[sid] = decodeNow
+                    if sid == SID_ARMING_FLAGS and not walkOnly then armDerived = false end
+                    return dec(data, pos)
+                end
+            end
         end
     end
 end
@@ -459,17 +494,9 @@ local function decodeFrame(data, now)
         local dec = sensor and sensor.dec
         if dec then
             val,ptr = dec(data, ptr + 2)
-            if DERIVED_SINGLE[sid] then
-                if debugOn and not singleArriving(sid, now) then
-                    logf("debug", "single %s arrives, no longer derived", tostring(sensor.name))
-                end
-                singleArrived[sid] = now
-                if sid == SID_ARMING_FLAGS then armDerived = false end
-            end
             if val and (passFresh or (sid ~= SID_ARMING_FLAGS and sid ~= SID_SYSTEM_STATUS)
                     or armedStateTrusted(val)) then
                 publishSensorValue(sid, val, sensor, now)
-                if DERIVED_SINGLES[sid] then publishDerivedSingles(sid, val, now, false) end
             end
         else
             break
@@ -495,13 +522,6 @@ local function decodeFrameTraced(data, now)
         if dec then
             val,ptr = dec(data, ptr + 2)
             decoded = decoded + 1
-            if DERIVED_SINGLE[sid] then
-                if debugOn and not singleArriving(sid, now) then
-                    logf("debug", "single %s arrives, no longer derived", tostring(sensor.name))
-                end
-                singleArrived[sid] = now
-                if sid == SID_ARMING_FLAGS then armDerived = false end
-            end
             if val and (passFresh or (sid ~= SID_ARMING_FLAGS and sid ~= SID_SYSTEM_STATUS)
                     or armedStateTrusted(val)) then
                 -- Asked first so a change can be named; a refresh of an unchanged value is not one.
@@ -510,7 +530,6 @@ local function decodeFrameTraced(data, now)
                 if changed then
                     traceChanged[#traceChanged + 1] = tostring(sensor.name or sid) .. "=" .. tostring(val)
                 end
-                if DERIVED_SINGLES[sid] then publishDerivedSingles(sid, val, now, false) end
             end
         else
             break
@@ -669,6 +688,7 @@ local function modulesReady(now)
         if now < loadRetryAt then return false end
         RFSensors = loadModule("lib/rf2tlm_sensors.lua", nil, groupDue)
         if RFSensors then
+            wrapStatusDecoders(RFSensors)
             loadRecovered("sensor table")
         else
             loadFailed("sensor table", now)
@@ -930,6 +950,7 @@ end
 -- disarmed until the next frame carrying the flags.
 local function publishArmedSource(data, now, withStatus, newerArmed)
     local ptr = 4
+    decodeNow = now
     local statusFound, statusArmed = false, false
     walkOnly = true
     local n = #data
