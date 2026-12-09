@@ -125,7 +125,6 @@ function Common.arc(grid, box, chars)
   box.value_center_lift = lift
   box.value_offset_y = math.floor(thickness * 1.3) - math.floor(lineH / 2)
   if box.arcmax then
-    box.maxprefix = "Max: "
     box.maxtextcolor = Common.MAX
     box.maxposition = "bottom"
     box.maxalign = CENTER

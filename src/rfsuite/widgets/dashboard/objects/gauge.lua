@@ -1004,7 +1004,14 @@ local function renderArc(nodes, rect, box, state, themeCommon, utils)
   
   -- MAX value display
   if box.arcmax then
-    local maxPrefix = utils.resolveValue(box.maxprefix, box, state) or "Max: "
+    -- A theme's own `maxprefix` goes in front of the value as before. Without one the label is the
+    -- translated pattern, so a language can place its word after the value as well as before it.
+    local maxPrefix = utils.resolveValue(box.maxprefix, box, state)
+    local maxPattern = nil
+    if not maxPrefix then
+      local i18n = state and state.i18n
+      maxPattern = i18n and i18n.t and i18n.t("widgets.dashboard.max_value") or "Max: %s"
+    end
     local maxDecimals = utils.resolveValue(box.maxdecimals, box, state)
     local maxUnit = utils.resolveValue(box.maxunit, box, state) or unit or ""
     local maxFont = utils.resolveValue(box.maxfont, box, state) or 0
@@ -1041,7 +1048,12 @@ local function renderArc(nodes, rect, box, state, themeCommon, utils)
         if fahrenheit then
           maxValue = cToF(maxValue)
         end
-        cachedMaxText = maxPrefix .. utils.formatDisplayValue(maxValue, maxDecimals) .. maxUnit
+        local shown = utils.formatDisplayValue(maxValue, maxDecimals) .. maxUnit
+        if maxPattern then
+          cachedMaxText = string.format(maxPattern, shown)
+        else
+          cachedMaxText = maxPrefix .. shown
+        end
         return cachedMaxText
       end
       cachedMaxText = ""
