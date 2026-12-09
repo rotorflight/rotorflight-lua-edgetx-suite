@@ -35,7 +35,7 @@
     "src/rfsuite/app/pages/helicopter_setup/steps/receiver.lua": "11288ef7b2b40a15593ecd7d5e8cfd7083252ef6ab0eb26a4a117ad3c962105c",
     "src/rfsuite/app/pages/helicopter_setup/steps/sensors.lua": "a6d4e469340696022acfd8ed5008961f6fd953f27164518737741d658c2822d7",
     "src/rfsuite/app/pages/helicopter_setup/steps/servoType.lua": "689ba4df4c1cd81eae70ed25b73509a1ab0974a11fda1ebc1d5e50d357b09b37",
-    "src/rfsuite/app/pages/helicopter_setup/steps/servos.lua": "6be0c5d67a9b6fc864375972271c7faeb5a9e36876c77d2338b5e5b32a3bcdee",
+    "src/rfsuite/app/pages/helicopter_setup/steps/servos.lua": "6dff43fc9da644962153e6d0b0542561b0c70a02201852ba05b22cbf1518fcfb",
     "src/rfsuite/app/pages/helicopter_setup/steps/swash.lua": "fce6fd1478b723edb24e4cd710187b567162b47254e46807a8f1a28c261d22be",
     "src/rfsuite/app/pages/helicopter_setup/steps/tail.lua": "918ff62ce8f30cfdb50a392b9dc2c0c04b299623d972df1dbf8e6a9f4c39678b",
     "src/rfsuite/app/pages/helicopter_setup/steps/throttle.lua": "bc1745c86d27c2a43d9c063dfd64635c104d81a1d08c76eff7f8c7e09800f774",
@@ -10097,7 +10097,7 @@
               ],
               "additions": [],
               "source": "src/rfsuite/app/pages/helicopter_setup/steps/servos.lua",
-              "expression": "{ kind = \"choice\" , label = L . servoOutputsRow , values = { L . servoOutputsBus , L . servoOutputsPwm } , get = function ( ) return onBus ( ) and 1 or 2 end , set = function ( picked ) local choice = picked == 2 and \"pwm\" or nil if choice == w . servoOutputs then return end w . servoOutputs = choice forgetDirections ( ) if w . logInfo then w : log ( \"info\" , \"servo step works on the %s servos\" , choice or \"bus\" ) end end }"
+              "expression": "{ kind = \"choice\" , label = L . servoOutputsRow , values = { L . servoOutputsBus , L . servoOutputsPwm } , get = function ( ) return onBus ( ) and 1 or 2 end , set = function ( picked ) local choice = picked == 2 and \"pwm\" or nil if choice == w . servoOutputs then return end w . servoOutputs = choice forgetDirections ( ) if w . logInfo then w : log ( \"info\" , \"servo step works on the %s servos\" , choice or \"bus\" ) end w . buildRequested = true ; w : rebuild ( ) end }"
             }
           ]
         },

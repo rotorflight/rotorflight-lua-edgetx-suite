@@ -19,6 +19,23 @@ return function(w)
   -- The override index and the record index of the output that mixer servo n drives here.
   local function overrideIndex(n) return onBus() and 8 + n or n end
   local function recordIndex(n) return onBus() and pwmCount + n or n end
+  -- The mixer servos the cards are for. w:servos() counts the PWM outputs, and the other steps
+  -- rely on that; on the bus every mixer servo has its channel, so the swash type and the tail
+  -- decide, whatever the PWM count (a PWM index past it would name a bus record instead).
+  local function identities()
+    if not onBus() then
+      -- A PWM index at or past the PWM count would name a bus record in the packed table.
+      local list = {}
+      for _, i in ipairs(w:servos()) do if i < pwmCount then list[#list + 1] = i end end
+      return list
+    end
+    local swashType = w.data.mixer_config.swash_type
+    local cyclic = swashType == 0 and 0 or (swashType == 5 or swashType == 6) and 2 or 3
+    local list = {}
+    for i = 0, cyclic - 1 do list[#list + 1] = i end
+    if not w:motorised() then list[#list + 1] = 3 end
+    return list
+  end
   local roles = {
     { L.rolePitch, L.roleRoll, L.roleCollective },
     { L.roleCentreLine, L.roleLeft, L.roleRight },
@@ -29,7 +46,7 @@ return function(w)
   }
   local function holdAll()
     t.testing = nil
-    for _, i in ipairs(w:servos()) do w:hold("servo", overrideIndex(i), 0) end
+    for _, i in ipairs(identities()) do w:hold("servo", overrideIndex(i), 0) end
   end
   local function centreOf(s) return w.math.narrowServo(s.mid) and 760 or 1520 end
   local function servo(index)
@@ -90,7 +107,7 @@ return function(w)
     return c
   end
   local swash, tailServo = {}, nil
-  for _, i in ipairs(w:servos()) do
+  for _, i in ipairs(identities()) do
     if i == 3 then tailServo = servo(i) else swash[#swash + 1] = servo(i) end
   end
   if w.logDebug then w:log("debug", "servo step: %s PWM servos, bus output %s", pwmCount, tostring(busOut)) end
@@ -104,7 +121,7 @@ return function(w)
   intro.instructions = string.match(L.servoArmsHint, "^[^\n]*\n(.*)$")
   -- Another output is another servo: its direction is not confirmed yet.
   local function forgetDirections()
-    for _, i in ipairs(w:servos()) do w.checks["servoUp" .. i] = nil end
+    for i = 0, 3 do w.checks["servoUp" .. i] = nil end
   end
   -- Only with bus servo output on: which outputs the next cards work on.
   local outputs = busOut and w:cardDef(L.servoOutputsTitle, L.servoOutputsHint, {
@@ -116,6 +133,8 @@ return function(w)
         w.servoOutputs = choice
         forgetDirections()
         if w.logInfo then w:log("info", "servo step works on the %s servos", choice or "bus") end
+        -- With fewer PWM outputs than the helicopter needs, the two outputs have different cards.
+        w.buildRequested = true; w:rebuild()
       end }
   }, nil, "servoArm") or nil
   if outputs then outputs.summary = L.servoOutputsShort end
