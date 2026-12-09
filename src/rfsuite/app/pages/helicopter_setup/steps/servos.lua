@@ -6,6 +6,21 @@ return function(w)
   local FAR = 100  -- a centre further than this from the band's should move the arm a spline
   w.servoTest = w.servoTest or {}
   local t = w.servoTest
+  -- With bus servo output on, the flight controller counts its PWM servos and then 18 bus servos,
+  -- and bus servo n follows mixer servo n as PWM servo n does. Which of the two has a servo cannot
+  -- be read, so the pilot picks; bus by default. A bus servo takes its override at the raw index
+  -- 8 + n and its record at the packed index PWM count + n, the two index spaces
+  -- app/pages/setup/servos/bus/page.lua describes.
+  local count = w.data.servo_configurations.servo_count
+  local busOut = count > 8
+  local pwmCount = busOut and count - 18 or count
+  local function onBus() return busOut and w.servoOutputs ~= "pwm" end
+  -- The override index and the record index of the output that mixer servo n drives here.
+  local function output(n)
+    if onBus() then return 8 + n, pwmCount + n end
+    return n, n
+  end
+  local function overrideIndex(n) return (output(n)) end
   local roles = {
     { L.rolePitch, L.roleRoll, L.roleCollective },
     { L.roleCentreLine, L.roleLeft, L.roleRight },
@@ -16,53 +31,60 @@ return function(w)
   }
   local function holdAll()
     t.testing = nil
-    for _, i in ipairs(w:servos()) do w:hold("servo", i, 0) end
+    for _, i in ipairs(w:servos()) do w:hold("servo", overrideIndex(i), 0) end
   end
   local function centreOf(s) return w.math.narrowServo(s.mid) and 760 or 1520 end
   local function servo(index)
-    local s = w.data.servo_configurations.servos[index]
+    -- Read on every use: the output choice can change while the cards stand.
+    local function record()
+      local _, slot = output(index)
+      return w.data.servo_configurations.servos[slot], slot
+    end
     local tail = index == 3
     local c = { index = index, tail = tail, title = L.servo .. " " .. (index + 1) }
     c.role = tail and L.roleTail or (roles[w.data.mixer_config.swash_type] or {})[index + 1] or ""
     c.testing = function() return t.testing == index end
     c.confirmed = function() return tail or w.checks["servoUp" .. index] == true end
-    c.far = function() return math.abs(s.mid - centreOf(s)) > FAR end
+    c.far = function() local s = record(); return math.abs(s.mid - centreOf(s)) > FAR end
     c.live = function()
-      local v = w.data.servo and w.data.servo.servos and w.data.servo.servos[index + 1]
+      local _, slot = record()
+      local v = w.data.servo and w.data.servo.servos and w.data.servo.servos[slot + 1]
       return (v and (v .. " us") or "--") .. (c.reversed() and ("  " .. L.reversed) or "")
     end
-    c.reversed = function() return (s.flags & 1) ~= 0 end
+    c.reversed = function() return (record().flags & 1) ~= 0 end
     c.status = function()
       if tail then return "" end
       if c.testing() then return L.servoQuestion end
       return c.confirmed() and L.directionOk or L.directionOpen
     end
-    c.offset = function() return string.format(L.offsetFrom, s.mid, s.mid - centreOf(s)) end
+    c.offset = function() local s = record(); return string.format(L.offsetFrom, s.mid, s.mid - centreOf(s)) end
     c.test = function()
-      if w.logTrace then w:log("trace", "servo %s test", index) end
-      if t.testing ~= nil then w:hold("servo", t.testing, 0) end
+      if w.logTrace then w:log("trace", "servo %s test, override %s", index, overrideIndex(index)) end
+      if t.testing ~= nil then w:hold("servo", overrideIndex(t.testing), 0) end
       if t.testing == index then t.testing = nil; return end
       t.testing = index
-      w:hold("servo", index, TEST)
+      w:hold("servo", overrideIndex(index), TEST)
     end
     c.up = function()
       w.checks["servoUp" .. index] = true
       t.testing = nil
-      w:hold("servo", index, 0)
+      w:hold("servo", overrideIndex(index), 0)
     end
     -- Reversed: flip only the reverse bit and keep the test running so the change shows.
     c.down = function()
-      if w.logDebug then w:log("debug", "servo %s reversed", index) end
+      local s, slot = record()
+      if w.logDebug then w:log("debug", "servo %s reversed, record %s", index, slot) end
       s.flags = s.flags ~ 1
       w.checks["servoUp" .. index] = nil
       w:touch("servo_configurations", false, true)
     end
     c.nudge = function(delta)
+      local s, slot = record()
       local centre = centreOf(s)
       local range = centre == 760 and 200 or 400
       local v = math.max(centre - range, math.min(centre + range, s.mid + delta))
       if v ~= s.mid then
-        if w.logTrace then w:log("trace", "servo %s centre %s", index, v) end
+        if w.logTrace then w:log("trace", "servo %s centre %s, record %s", index, v, slot) end
         s.mid = v; w:touch("servo_configurations", false, true)
       end
     end
@@ -72,6 +94,7 @@ return function(w)
   for _, i in ipairs(w:servos()) do
     if i == 3 then tailServo = servo(i) else swash[#swash + 1] = servo(i) end
   end
+  if w.logDebug then w:log("debug", "servo step: %s PWM servos, bus output %s", pwmCount, tostring(busOut)) end
   local function card(c)
     local d = w:cardDef(c.title .. " " .. c.role, L.servoGridHint, {}, holdAll, "servoArm")
     d.servo = c
@@ -80,7 +103,24 @@ return function(w)
   local intro = w:cardDef(L.servoArmsTitle, L.servoArmsHint, {}, nil, "servoArm")
   intro.summary = L.servoArmsShort
   intro.instructions = string.match(L.servoArmsHint, "^[^\n]*\n(.*)$")
-  local cards = { intro }
+  local cards = {}
+  if busOut then
+    local outputs = w:cardDef(L.servoOutputsTitle, L.servoOutputsHint, {
+      { kind = "choice", label = L.servoOutputsRow, values = { L.servoOutputsBus, L.servoOutputsPwm },
+        get = function() return onBus() and 1 or 2 end,
+        set = function(v)
+          local choice = v == 2 and "pwm" or nil
+          if choice == w.servoOutputs then return end
+          w.servoOutputs = choice
+          -- Another output is another servo: its direction is not confirmed yet.
+          for _, i in ipairs(w:servos()) do w.checks["servoUp" .. i] = nil end
+          if w.logInfo then w:log("info", "servo step works on the %s servos", choice or "bus") end
+        end }
+    }, nil, "servoArm")
+    outputs.summary = L.servoOutputsShort
+    cards[1] = outputs
+  end
+  cards[#cards + 1] = intro
   for _, c in ipairs(swash) do cards[#cards + 1] = card(c) end
   if tailServo then cards[#cards + 1] = card(tailServo) end
   -- Done as in the Configurator: every swash servo's direction is confirmed, and no centre is

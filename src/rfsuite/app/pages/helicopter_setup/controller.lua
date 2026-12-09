@@ -428,7 +428,9 @@ function M.new(runtime, transport, mathModule, labels)
     -- Generate at most one indexed message per call. A full adjustment table
     -- must not be encoded in a button callback or an MSP reply.
     local cursor = 0
-    local count = api == "servo_configurations" and (d[api].servo_count > 8 and d[api].servo_count-18 or d[api].servo_count) or
+    -- With bus servos the packed table is the PWM servos, then 18 bus servos; the Servos step can
+    -- change the first four bus servos, so the scan stops after them.
+    local count = api == "servo_configurations" and (d[api].servo_count > 8 and d[api].servo_count-18+4 or d[api].servo_count) or
       api == "mixer_input" and 4 or api == "serial_config" and 12 or
       api == "mode_ranges" and #d[api].mode_ranges or
       api == "adjustment_ranges" and #d[api].adjustment_ranges
@@ -521,6 +523,12 @@ function M.new(runtime, transport, mathModule, labels)
     end
     if full then
       for i=0,7 do send("servo_override",{servo_id=i,action=2001}) end
+      -- Bus servos 1-4 (raw 8-11), which the Servos step can hold, exist only when STATUS counts them.
+      local status=self.data.status
+      if status and (status.servo_count or 0)>8 then
+        if self.logTrace then self:log("trace", "release bus servo overrides 8-11") end
+        for i=8,11 do send("servo_override",{servo_id=i,action=2001}) end
+      end
       for i=1,4 do send("mixer_override",{index=i,value=2501}) end
       for i=0,3 do send("motor_override",{index=i,value=0}) end
     else

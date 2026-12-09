@@ -6904,5 +6904,76 @@ return function(h)
     session.helicopterSetupHistory=keptHistory
     if keptHistory then keptHistory.mask=keptMask end
   end)
+  -- With bus servo output on (STATUS counts the PWM servos and 18 bus servos), the Servos step works
+  -- on the bus servos by default: override at raw 8 + n, record at packed PWM count + n. The pilot can
+  -- pick the PWM servos instead. Two PWM counts, so a fixed offset cannot pass.
+  case("CORE.servo-step-bus-servos",function()
+    for _,pwm in ipairs({4,5}) do
+      local count=pwm+18
+      h.setServoCount(count)
+      local full={count};local template=h.api("servo_configurations").simulatorResponse
+      for slot=0,count-1 do
+        local raw=slot<pwm and slot or slot-pwm+8
+        for i=2,17 do full[#full+1]=template[i] end
+        full[2+slot*16],full[3+slot*16]=(1400+raw)%256,math.floor((1400+raw)/256)
+      end
+      h.fixtures[120]=full
+      local w=world();settle(w)
+      local tag="CORE bus "..pwm.." PWM: "
+      local s=w.data.servo_configurations.servos
+      local c=step(w,"servos")
+      eq(c[1].title,L.servoOutputsTitle,tag.."the step opens on the output choice")
+      local choice=c[1].rows[1]
+      eq(choice.get(),1,tag.."bus is the default")
+      eq(c[2].title,L.servoArmsTitle,tag.."the arm card follows")
+      local servo=c[3].servo
+      eq(servo.index,0,tag.."the first servo card is mixer servo 1")
+      local function overrides(value)
+        local ids={}
+        for _,m in ipairs(q.sent) do
+          if m.command==193 and m.payload[2]+m.payload[3]*256==value then ids[#ids+1]=m.payload[1] end
+        end
+        return table.concat(ids,",")
+      end
+      q.sent={};servo.test();drain(w)
+      eq(overrides(400),"8",tag.."the test move holds bus servo 1 (raw 8)")
+      -- The poll turn after a refresh round can leave the bus idle before the next refresh.
+      q.sent={};servo.up();drain(w);drain(w)
+      eq(overrides(0),"8",tag.."Yes holds bus servo 1 at its centre")
+      w:release();drain(w)
+      local pwmFlags,busFlags,busMid=s[0].flags,s[pwm].flags,s[pwm].mid
+      eq(busMid,1408,tag.."bus servo 1's record sits at packed "..pwm)
+      w.data.servo={servos={}};for i=1,count do w.data.servo.servos[i]=1000+i end
+      eq(string.match(servo.live(),"^%d+"),tostring(1000+pwm+1),tag.."the live value is bus servo 1's")
+      q.sent={};servo.down();servo.nudge(1);drain(w)
+      eq(s[pwm].flags,busFlags~1,tag.."reverse flips bus servo 1")
+      eq(s[0].flags,pwmFlags,tag.."reverse leaves PWM servo 1")
+      eq(s[pwm].mid,busMid+1,tag.."the centre moves bus servo 1")
+      w:save();drain(w)
+      local rows={}
+      for _,m in ipairs(q.sent) do if m.command==212 then rows[#rows+1]=m.payload[1] end end
+      check(#rows>0,tag.."the bus servo change is written")
+      for _,r in ipairs(rows) do eq(r,pwm,tag.."only bus servo 1's packed row is written") end
+      -- The pilot picks the PWM servos: the same card now addresses PWM servo 1.
+      w.checks.servoUp0=true
+      choice.set(2);eq(choice.get(),2,tag.."PWM can be picked")
+      eq(w.checks.servoUp0,nil,tag.."another output clears the confirmed direction")
+      q.sent={};servo.test();drain(w)
+      eq(overrides(400),"0",tag.."PWM: the test move holds PWM servo 1")
+      servo.up();w:release();drain(w)
+      eq(string.match(servo.live(),"^%d+"),"1001",tag.."PWM: the live value is PWM servo 1's")
+      choice.set(1)
+      -- A full release clears the bus servos the step can hold, too.
+      q.sent={};w:release(true);drain(w)
+      eq(overrides(2001),"0,1,2,3,4,5,6,7,8,9,10,11",tag.."a full release clears bus servos 1-4")
+    end
+    h.fixtures[120]=nil;h.setServoCount(4)
+    local w=world();settle(w)
+    eq(step(w,"servos")[1].title,L.servoArmsTitle,"CORE no bus output: no output choice")
+    q.sent={};w:release(true);drain(w)
+    for _,m in ipairs(q.sent) do
+      check(not (m.command==193 and m.payload[1]>7),"CORE no bus output: no bus servo released")
+    end
+  end)
   return cases
 end
