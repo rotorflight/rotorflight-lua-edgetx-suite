@@ -5059,7 +5059,9 @@ return {
       loading = "Loading data...",
       connected = "Connected",
       no_msp_reply = "No MSP reply",
-      api_unsupported = "MSP API %s not supported"
+      api_unsupported = "MSP API %s not supported",
+      preparing_short = "Preparing",
+      restart_short = "Restart"
     }
   }
 }

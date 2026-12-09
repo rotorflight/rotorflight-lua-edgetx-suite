@@ -5045,7 +5045,9 @@ return {
       loading = "Lade Daten...",
       connected = "Verbunden",
       no_msp_reply = "Keine MSP-Antwort",
-      api_unsupported = "MSP-API %s nicht unterstützt"
+      api_unsupported = "MSP-API %s nicht unterstützt",
+      preparing_short = "Bereite vor",
+      restart_short = "Neustart"
     }
   }
 }
