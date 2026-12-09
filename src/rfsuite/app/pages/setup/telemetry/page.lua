@@ -981,7 +981,7 @@ function M.onSave(ctx)
   -- Singles the status channels replace are named once more before they leave the flight
   -- controller's list: replaced, not removed, since the radio keeps them under the same names.
   local replaced = replacedOnSave()
-  if #replaced > 0 and ConfirmDialog and type(ConfirmDialog.show) == "function" then
+  if #replaced > 0 then
     local names = {}
     for i = 1, #replaced do
       local item = SENSOR_BY_ID[replaced[i]]
@@ -989,7 +989,7 @@ function M.onSave(ctx)
     end
     local messageFormat = pageText(ctx and ctx.i18n, "replace_confirm_format",
       "Replaced by the status channels: %s. The radio keeps them under the same names. Frees %d slots.")
-    local shown = ConfirmDialog.show({
+    local shown = ConfirmDialog and type(ConfirmDialog.show) == "function" and ConfirmDialog.show({
       title = pageText(ctx and ctx.i18n, "set_defaults_title", "Telemetry Sensors"),
       message = string.format(messageFormat, table.concat(names, ", "), #replaced),
       onConfirm = function()
@@ -1000,6 +1000,14 @@ function M.onSave(ctx)
       onCancel = function() end
     })
     if shown then return true end
+    -- The question could not be shown: nothing leaves without it.
+    if ctx and type(ctx.reportSave) == "function" then
+      ctx.reportSave({
+        title = pageText(ctx and ctx.i18n, "save_error_title", "Error"),
+        message = pageText(ctx and ctx.i18n, "replace_confirm_failed", "The question could not be shown; nothing was saved.")
+      })
+    end
+    return false
   end
 
   return write()

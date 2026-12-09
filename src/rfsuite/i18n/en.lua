@@ -2798,6 +2798,7 @@ return {
         replace_button = "Replace",
         via_status_format = "%s (via status channels)",
         replace_confirm_format = "Replaced by the status channels: %s. The radio keeps them under the same names. Frees %d slots.",
+        replace_confirm_failed = "The question could not be shown; nothing was saved.",
         group_battery = "Battery",
         group_voltage = "Voltage",
         group_current = "Current",

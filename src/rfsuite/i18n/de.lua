@@ -2798,6 +2798,7 @@ return {
         replace_button = "Ersetzen",
         via_status_format = "%s (über Statuskanäle)",
         replace_confirm_format = "Durch die Statuskanäle ersetzt: %s. Am Funkgerät bleiben sie unter denselben Namen. Gibt %d Plätze frei.",
+        replace_confirm_failed = "Die Rückfrage ließ sich nicht anzeigen; nichts wurde gespeichert.",
         group_battery = "Akku",
         group_voltage = "Spannung",
         group_current = "Strom",

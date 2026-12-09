@@ -220,6 +220,26 @@ scenario("save", function()
   eq(#g:writes(), 1, "save: and writes")
 end)
 
+scenario("confirm_unavailable", function()
+  -- The question cannot be shown: the save is refused, nothing is written.
+  local h = newPage()
+  h:load({ 120, 121 })
+  h:button("Replace").press()
+  local refused = {}
+  -- The dialog module answers that it did not show.
+  local dialogs = h.dialogs
+  local _, modules = nil, nil
+  for i = 1, 30 do
+    local key, value = debug.getupvalue(h.page.onSave, i)
+    if not key then break end
+    if key == "ConfirmDialog" then debug.setupvalue(h.page.onSave, i, { show = function() return false end }) end
+  end
+  local ok = h.page.onSave({ reportSave = function(r) refused[#refused + 1] = r end })
+  eq(ok, false, "confirm_unavailable: save refused")
+  eq(#refused, 1, "confirm_unavailable: reported")
+  eq(#h:writes(), 0, "confirm_unavailable: nothing written")
+end)
+
 scenario("default", function()
   local h = newPage()
   h:load({ 120, 121 })
