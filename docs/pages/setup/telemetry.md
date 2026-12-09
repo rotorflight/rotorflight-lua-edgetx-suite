@@ -44,6 +44,9 @@ shown and the Star button does not select them. They pack the arm state, governo
 failsafe phase, profile numbers and other flight controller status into two sensors (`STAT` and
 `SCFG` on CRSF). The switch reads on only when both are selected; a flight controller set up with
 just one of them shows it off, and a save that leaves the switch alone keeps that one as it was.
+Below the switch the page says that the two are recommended for the suite and the dashboard (in the
+warning colour while they are off): the Helicopter Setup wizard checks for both before its hints, and
+the [System Status page](../tools/diagnostics/system_status.md) shows nothing without them.
 
 The two also carry six single sensors: Arming Flags, Rescue State, Governor State and the PID,
 Rates and Battery Profile. When the individual sensors are not selected, the suite reads those

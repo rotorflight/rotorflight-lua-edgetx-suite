@@ -2793,6 +2793,7 @@ return {
         count_format = "Sensors: %d / %d",
         count_over_format = "Sensors: %d / %d - more than 40 cannot be saved",
         status_channels = "Status channels",
+        status_channels_recommended = "Recommended for the suite and the dashboard; Helicopter Setup and System Status need both.",
         status_channels_help = "System Status and System Config; they also carry arming, rescue, governor and the three profiles.",
         replace_offer_format = "%d sensors also come via the status channels.",
         replace_button = "Replace",

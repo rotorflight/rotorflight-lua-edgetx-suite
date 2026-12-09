@@ -1123,6 +1123,20 @@ function M.build(ctx)
         helpTitle = pageText(i18n, "status_channels", "Status channels")
       }
     )
+    -- Recommended for the suite and the dashboard: named on the list, in the warning colour while
+    -- the two are off.
+    local recommendText = pageText(i18n, "status_channels_recommended", "Recommended for the suite and the dashboard; Helicopter Setup and System Status need both.")
+    local recommendH = (Controls.estimateWrappedTextHeight and Controls.estimateWrappedTextHeight(recommendText, w, SMLSIZE)) or 16
+    children[#children + 1] = {
+      type = "label",
+      x = x,
+      y = cursorY + 2,
+      w = w,
+      text = recommendText,
+      color = statusChannelsOn() and Palette.muted or Palette.warning,
+      font = SMLSIZE
+    }
+    cursorY = cursorY + recommendH + 8
     if replacementOffered() then
       local offerText = string.format(pageText(i18n, "replace_offer_format", "%d sensors also come via the status channels."),
         #coveredSelected())

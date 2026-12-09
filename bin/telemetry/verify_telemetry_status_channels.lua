@@ -135,6 +135,11 @@ scenario("switch", function()
   local s = h:switch("Status channels")
   eq(s ~= nil, true, "switch: offered on 12.10")
   eq(s and s.get(), true, "switch: reads on with both sensors selected")
+  local recommended = false
+  for _, c in ipairs(h.children) do
+    if c.type == "label" and type(c.text) == "string" and string.find(c.text, "Recommended for the suite", 1, true) then recommended = true end
+  end
+  eq(recommended, true, "switch: the page recommends the two for the suite and the dashboard")
   h:build("status")
   eq(h:switch("System Status"), nil, "switch: System Status is no row of the Status group")
   eq(h:switch("System Config"), nil, "switch: System Config is no row of the Status group")

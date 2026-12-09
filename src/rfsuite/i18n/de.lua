@@ -2793,6 +2793,7 @@ return {
         count_format = "Sensoren: %d / %d",
         count_over_format = "Sensoren: %d / %d - mehr als 40 lassen sich nicht speichern",
         status_channels = "Statuskanäle",
+        status_channels_recommended = "Empfohlen für Suite und Dashboard; Helikopter einrichten und Systemstatus brauchen beide.",
         status_channels_help = "System Status und System Config; sie tragen auch Scharf, Rescue, Governor und die drei Profile.",
         replace_offer_format = "%d Sensoren kommen auch über die Statuskanäle.",
         replace_button = "Ersetzen",
