@@ -750,6 +750,16 @@ return function(h)
           w.card=i;fits(w,size,name.." / "..card.title);cardsChecked=cardsChecked+1
         end
       end
+      -- With bus servo output on (STATUS 4 PWM + 18 bus servos), the Servos step adds its output choice.
+      for index,name in ipairs(h.stepNames) do
+        if name=="servos" then
+          local w=world();settle(w);w.step=index;w.wideScreen=size[1]>=700
+          w.data.servo_configurations.servo_count=22
+          step(w,name)
+          eq(w.cards[2].title,L.servoOutputsTitle,"LAYOUT the bus output choice is built")
+          w.card=2;fits(w,size,name.." / "..L.servoOutputsTitle);cardsChecked=cardsChecked+1
+        end
+      end
       check(cardsChecked>#h.stepNames,"LAYOUT covers every step and its additional cards")
       local w=world();settle(w)
       w.modelPreparationRequired,w.modelPreparationDone=true,nil
