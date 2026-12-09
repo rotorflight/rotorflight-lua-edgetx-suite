@@ -300,7 +300,7 @@ end
 do
   -- Armed, a step sag that then stays flat while the current reading lags for 3 s.
   local lost, falling, _, memo = run({ t1 = 20, samples = function(t)
-    if t < 2 then return 25.0, 5.0, true end
+    if t < 2 then return 25.0, (t == 0) and 0 or 5.0, true end
     if t < 5 then return 25.0, 0, true end
     return 23.5, 0, true
   end })
@@ -320,8 +320,8 @@ do
   -- Armed, the current reading lags a step sag by 1.5 s and the voltage wobbles by one 0.1 V
   -- telemetry step: that is noise on a sag, not capacitors discharging.
   local lost = run({ t1 = 30, samples = function(t)
-    if t < 0.5 then return 25.0, 5.0, true end
-    if t < 1 then return 25.0, 0, true end
+    if t < 0.5 then return 25.0, 0, true end
+    if t < 1 then return 25.0, 5.0, true end
     if t < 2 then return 23.5, 0, true end
     if t < 2.5 then return 23.4, 0, true end
     return 23.4, 40.0, true
@@ -333,8 +333,8 @@ do
   -- The same, with the telemetry catching the sag half-way down: one reading on the way, then
   -- the settled one, then the wobble a second after the fall started.
   local lost = run({ t1 = 30, samples = function(t)
-    if t < 0.5 then return 25.0, 5.0, true end
-    if t < 1 then return 25.0, 0, true end
+    if t < 0.5 then return 25.0, 0, true end
+    if t < 1 then return 25.0, 5.0, true end
     if t < 1.5 then return 24.2, 0, true end
     if t < 2.5 then return 23.5, 0, true end
     if t < 3 then return 23.4, 0, true end
@@ -349,7 +349,7 @@ do
   -- armed, the window is longer.
   local Audio = newAudio(nil)
   local memo = {}
-  local seq = { { 0, 25.0, 5.0 }, { 0.6, 24.2, 0 }, { 1.2, 23.9, 0 }, { 1.8, 23.4, 0 }, { 2.4, 23.4, 40.0 },
+  local seq = { { -1.2, 25.0, 0 }, { -0.6, 25.0, 5.0 }, { 0, 25.0, 0 }, { 0.6, 24.2, 0 }, { 1.2, 23.9, 0 }, { 1.8, 23.4, 0 }, { 2.4, 23.4, 40.0 },
     { 3.0, 23.4, 40.0 } }
   local anyLost = false
   for _, s in ipairs(seq) do
@@ -461,6 +461,8 @@ local function discharge(opts)
     local v = opts.voltage(t)
     owner.state.voltage = v
     owner.state.fuel = fuelFor(v)
+    if opts.becAt then owner.state.bec_voltage = opts.becAt(t) end
+    if opts.currentAt then owner.state.current = opts.currentAt(t) end
     tick = math.floor(t * 100 + 0.5)
     local before = #played
     Audio.process(owner)
@@ -534,6 +536,74 @@ do
   check("a low pack at rest gets no Main power lost", count(names, "mainpower") == 0, summary)
 end
 
+do
+  -- After a loss found by the falling pattern the BEC reading goes away while the pack is still
+  -- gone: that is no pack coming back, so no recovery is announced.
+  local names, _, summary = discharge({ t1 = 40, voltage = issueVoltage(20), becAt = function(t)
+    -- The loss is confirmed at about 6.5 s; at 8 s the pack still reads ~19 V, far above the
+    -- 12 V per-cell line, so only the latch keeps a recovery from being announced.
+    if t >= 8 then return nil end
+    return 8.1
+  end })
+  check("BEC reading lost after an unplug: no Main power back", count(names, "mainpowerok") == 0, summary)
+  check("BEC reading lost after an unplug: the battery warnings stay held",
+    count(names, "lowvbat") == 0 and count(names, "lowbat") == 0, summary)
+end
+
+do
+  -- A pack that stays under the warning line while a fall candidate starts and is rejected again
+  -- and again (0 A, then a load) still gets Low voltage once the hold is met.
+  local names, _, summary = discharge({ t1 = 30, voltage = function(t)
+    if t < 5 then return 22.2 end
+    local phase = (t - 5) % 1.5
+    if phase < 0.5 then return 20.9 elseif phase < 1.0 then return 20.3 end
+    return 20.9
+  end, currentAt = function(t)
+    if t < 2 then return (t == 0) and 0 or 5.0 end
+    local phase = (t - 5) % 1.5
+    if t >= 5 and phase >= 1.0 then return 30.0 end
+    return 0
+  end })
+  check("repeated rejected fall candidates under the line: Low voltage still sounds",
+    count(names, "lowvbat") >= 1, summary)
+  check("repeated rejected fall candidates under the line: no Main power lost",
+    count(names, "mainpower") == 0, summary)
+end
+
+do
+  -- After a reconnect the first current can still be the value kept from the last connection;
+  -- the sensor then reads 0 A for good. That kept value is no load seen in this connection, so an
+  -- armed sag that keeps going down is not taken for an unplug.
+  local Audio = newAudio(nil)
+  local memo = {}
+  local seq = { { 0, 25.0, 5.0 }, { 0.5, 25.0, 0 }, { 1.0, 24.4, 0 }, { 1.5, 24.2, 0 }, { 2.0, 23.9, 0 },
+    { 2.5, 23.7, 0 }, { 3.0, 23.5, 0 }, { 3.5, 23.5, 0 }, { 6.0, 23.5, 0 } }
+  local anyLost = false
+  for _, s in ipairs(seq) do
+    if ask(Audio, memo, s[1], s[2], { cells = 6, current = s[3], armed = true }) then anyLost = true end
+  end
+  check("a current kept from the last connection is not a load seen in this one", anyLost == false)
+end
+
+do
+  -- A fall that starts disarmed and continues once the model is armed: the armed window starts
+  -- with the arm, so the first spool-up reading at 0 A does not confirm it.
+  local Audio = newAudio(nil)
+  local memo = {}
+  -- Disarmed the fall creeps by a telemetry step at a time and is not confirmed (no step more
+  -- than 0.15 V below the first second's low); two seconds in, the model arms and the first armed
+  -- reading, current still 0 A, sits 0.8 V lower.
+  ask(Audio, memo, -0.5, 25.0, { cells = 6, current = 0, armed = false })
+  ask(Audio, memo, 0, 25.0, { cells = 6, current = 5.0, armed = false })
+  ask(Audio, memo, 0.5, 25.0, { cells = 6, current = 0, armed = false })
+  ask(Audio, memo, 1.0, 24.4, { cells = 6, current = 0, armed = false })
+  ask(Audio, memo, 1.5, 24.3, { cells = 6, current = 0, armed = false })
+  ask(Audio, memo, 2.0, 24.3, { cells = 6, current = 0, armed = false })
+  ask(Audio, memo, 2.5, 24.2, { cells = 6, current = 0, armed = false })
+  local lost = ask(Audio, memo, 3.0, 23.5, { cells = 6, current = 0, armed = true })
+  check("a fall begun disarmed is not confirmed by the first armed reading", lost == false)
+end
+
 -- ---------------------------------------------------------------------------
 print("can-fail")
 -- ---------------------------------------------------------------------------
@@ -549,7 +619,7 @@ do
   check("the new detection could be located in Audio.mainPowerLost", n1 == 1 and n2 == 1 and n3 == 1)
   local names, _, summary = discharge({ t1 = 95, voltage = issueVoltage(20), audioSource = stripped })
   check("without it the unplug announces a battery warning first (this check can go red)",
-    first(names) ~= "mainpower", summary)
+    first(names) == "lowvbat" or first(names) == "lowbat", summary)
 end
 
 do

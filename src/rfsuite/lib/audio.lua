@@ -1613,8 +1613,9 @@ local function mainPowerFall(mp, voltage, current, now, armed)
     -- current that shows a load, which only a pack can supply. A confirmation needs the current at
     -- idle, and a reading that freezes keeps that idle value, so a frozen one cannot end it.
     if voltage >= mp.lowV + MAIN_POWER.RETURN_VOLTS or (current ~= nil and current > MAIN_POWER.IDLE_AMPS) then
-      if current ~= nil and current > MAIN_POWER.IDLE_AMPS then mp.currentSeen = true end
+      if current ~= nil and current > MAIN_POWER.IDLE_AMPS and current ~= mp.firstCurrent then mp.currentSeen = true end
       mp.unplugged = false
+      mp.lostSeen = false
       mainPowerStretch(mp, voltage, now)
     elseif voltage < mp.lowV then
       mp.lowV = voltage
@@ -1623,7 +1624,22 @@ local function mainPowerFall(mp, voltage, current, now, armed)
     return
   end
 
-  if current ~= nil and current > MAIN_POWER.IDLE_AMPS then mp.currentSeen = true end
+  -- A load counts once the current has read one in this connection. The first reading after a
+  -- connect can still be the value a caller kept from the last one (the dashboard holds the field
+  -- across a reconnect), so a load proves itself only by differing from that first reading.
+  if mp.firstCurrent == nil and current ~= nil then mp.firstCurrent = current end
+  if current ~= nil and current > MAIN_POWER.IDLE_AMPS and current ~= mp.firstCurrent then mp.currentSeen = true end
+
+  -- A change of arm state starts a pending fall over: time spent disarmed does not count toward
+  -- the armed window, and the first spool-up reading is not the end of a disarmed fall.
+  local armKey = (armed == nil) and "unknown" or (armed and "armed" or "disarmed")
+  if armKey ~= mp.armKey then
+    mp.armKey = armKey
+    if mp.fallSince ~= nil then
+      mainPowerStretch(mp, voltage, now)
+      return
+    end
+  end
 
   -- Not the pattern, so start over from this reading: a real load, or armed (or unknown) without
   -- a current sensor that has proven it reads a load.
@@ -1731,6 +1747,7 @@ function Audio.mainPowerLost(state, memo)
   mp.lost = lost
   mp.falling = falling
   mp.reason = reason
+  if lost then mp.lostSeen = true end
   return lost, falling
 end
 
@@ -1753,7 +1770,11 @@ end
 local function batteryWarningsHeld(events, memo)
   if not prefEnabled(events, "main_power_lost", false) then return false end
   local mp = type(memo) == "table" and memo.mainPower or nil
-  return mp ~= nil and (mp.lost == true or mp.falling == true)
+  -- And while the pattern still holds a pack as unplugged that the test had already called lost:
+  -- a BEC reading that goes away turns the test false then, and the capacitors' fall is still no
+  -- battery to warn about. Without a loss ever called (no BEC at all) nothing is held.
+  return mp ~= nil and (mp.lost == true or mp.falling == true
+    or (mp.unplugged == true and mp.lostSeen == true))
 end
 
 -- Announced again every 10 seconds while the condition holds, which is the interval every
@@ -1797,7 +1818,10 @@ local function announceMainPowerEvent(self, events, opts, fcQuiet)
   if not lost then
     -- Above the line the pack counted as gone under, which is the per-cell one where that test
     -- applies, so a pack that comes back is announced once it reads above it.
-    if voltage > mainPowerBackAbove(audioState) and audioState.mainPowerLostActive then
+    -- Not while the falling pattern still holds the pack as unplugged: the test can only have
+    -- turned false there because the BEC reading went away, and that is no pack coming back.
+    if voltage > mainPowerBackAbove(audioState) and audioState.mainPowerLostActive
+        and not (mp and mp.unplugged) then
       audioState.lastAlertAt.main_power = 0
       alertCleared(audioState, "main_power")
       -- The flag says what has been announced, so it goes only once the pack coming back has
@@ -2788,12 +2812,7 @@ function Audio.process(self, opts)
       -- episode -- and with it the Repeat count -- at every sag.
       local reset = warn + voltageResetPerCell(events) * cells
       local voltage = tonumber(self.state.voltage)
-      if batteryHeld then
-        -- The hold starts over, so a fall that turns out to be a sag after all gets the full
-        -- voltage_hold before Low voltage, as any other dip does. What has been spoken stays.
-        audioState.voltageLowSince = nil
-        audioState.voltageCriticalSince = nil
-      elseif type(voltage) == "number" and voltage > 0 and not fcQuiet then
+      if type(voltage) == "number" and voltage > 0 and not fcQuiet then
         if voltage <= warn then
           -- The reading has to STAY under the line for the hold before anything is said. A pack
           -- sags under a hard collective pull and is back within a beat or two, and the alert
@@ -2816,7 +2835,10 @@ function Audio.process(self, opts)
           else
             audioState.voltageCriticalSince = nil
           end
-          if (now - audioState.voltageLowSince) >= hold then
+          -- While the pack is falling away or gone (batteryHeld) nothing is said, but the hold keeps
+          -- running: a pack that stays under the line through a fall that turns out to be a sag is
+          -- announced once the hold is met and the fall is over, rather than starting again.
+          if not batteryHeld and (now - audioState.voltageLowSince) >= hold then
             -- Once spoken, the critical level stays until the alert ends (the reading back over
             -- the reset line): a pack that has been held under its minimum is not well again
             -- between two pulls, and a level that could be left and re-entered under a pumping
