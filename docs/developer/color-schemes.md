@@ -61,7 +61,7 @@ it, since every caller in the Lua state shares it.
 | `disabled` | The text of a disabled control, on `page` or `card` and not on `raised`, where it falls below 3:1. A disabled control has an outline rather than a fill. At 3:1 it never carries anything the pilot needs |
 | `accent` | A fill or a line: focus outline, primary button, divider under a section |
 | `accentInk` | The accent as text or a glyph. `accent` itself is too pale for small text on a light surface |
-| `onAccent` | Text on an `accent` fill |
+| `onAccent` | Text on an `accent` or a `warning` fill |
 | `selection` | The selected row. An `accent` outline carries the selection, since in light the fill alone is close to `raised` |
 | `warning` | Something the pilot should look at before going on |
 | `error`, `onError` | A failure or a close button, and the text on it |

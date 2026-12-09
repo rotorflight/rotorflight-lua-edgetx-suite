@@ -316,11 +316,22 @@ local function getSmartConfig(session)
   voltageDropRate = tonumber(voltageDropRate)
   chargeDropRate = tonumber(chargeDropRate)
 
+  -- The flight controller's voltage drop rate (mV/s) limits the CELL voltage, and 0 sets no limit
+  -- (firmware smartfuel.c, slewDownLimit), so computeVoltageMode applies it per cell. The older
+  -- voltage_fall_limit preference is a pack rate in V/s and keeps its own meaning.
   local voltageFallPerSecond = nil
-  if voltageDropRate ~= nil then
+  local voltageFallPerCell = voltageDropRate ~= nil
+  if voltageFallPerCell then
     voltageFallPerSecond = voltageDropRate / 1000
   else
     voltageFallPerSecond = scaleField(voltageFallLimit, 0.05, 0, 1, 100)
+  end
+  -- Said when it changes: Smart.reset() drops the built configuration, and a reset can follow
+  -- every wake while no cell count is known.
+  if last.loggedFall ~= voltageFallPerSecond or last.loggedPerCell ~= voltageFallPerCell then
+    last.loggedFall, last.loggedPerCell = voltageFallPerSecond, voltageFallPerCell
+    logSmart("smart config: voltage fall " .. tostring(voltageFallPerSecond) .. " V/s "
+      .. (voltageFallPerCell and "per cell" or "per pack"), "debug")
   end
 
   local fuelDropPerSecond = nil
@@ -347,6 +358,7 @@ local function getSmartConfig(session)
     stabilizeDelaySeconds = scaleField(stabilizeDelay, 1.5, 0, 10, 1000),
     stableWindowVolts = scaleField(stableWindow, 0.15, 0, 1, 100),
     voltageFallPerSecond = voltageFallPerSecond,
+    voltageFallPerCell = voltageFallPerCell,
     fuelDropPerSecond = fuelDropPerSecond,
     sagGain = tonumber(sagGain) or 40
   }
@@ -532,9 +544,17 @@ local function computeVoltageMode(now, voltage, cellCount, batteryConfig, usable
   local filteredVoltage = voltage
   if previousVoltage then
     local sagFactor = 1.0 - math.max(0, math.min(0.5, (cfg.sagGain or 40) / 100 * 0.5))
-    local maxDrop = dt * cfg.voltageFallPerSecond * sagFactor
-    if voltage < previousVoltage then
-      filteredVoltage = math.max(voltage, previousVoltage - maxDrop)
+    if cfg.voltageFallPerCell then
+      -- A per-cell rate on the pack voltage: cellCount times the cell's limit. 0 is no limit.
+      if voltage < previousVoltage and cfg.voltageFallPerSecond > 0 then
+        local maxDrop = dt * cfg.voltageFallPerSecond * cellCount * sagFactor
+        filteredVoltage = math.max(voltage, previousVoltage - maxDrop)
+      end
+    else
+      local maxDrop = dt * cfg.voltageFallPerSecond * sagFactor
+      if voltage < previousVoltage then
+        filteredVoltage = math.max(voltage, previousVoltage - maxDrop)
+      end
     end
   end
 
