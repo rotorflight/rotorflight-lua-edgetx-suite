@@ -371,6 +371,49 @@ local function armedStateTrusted(val)
     return armedBit(val)
 end
 
+-- The single sensors the two packed words also carry (rotorflight-firmware
+-- src/main/telemetry/status.h): arming flags, rescue and governor state from System Status, the
+-- three profile numbers from System Config. A flight controller that sends the words without these
+-- singles leaves the radio's own sensors of those names without a value, and with them every logical
+-- switch, special function and script that reads them. So while a single is not arriving, its value
+-- is published from the word under the single's own id and name -- the same radio sensor, never a
+-- second one. The arming flags then carry the ARMED bit only (0 or 1).
+local SID_SYSTEM_CONFIG = 0x1231
+local DERIVED_SINGLES = {
+    [SID_SYSTEM_STATUS] = { { 0x1202, 0, 0x1 }, { 0x1204, 21, 0x7 }, { 0x1205, 25, 0xF } },
+    [SID_SYSTEM_CONFIG] = { { 0x1211, 0, 0x7 }, { 0x1212, 3, 0x7 }, { 0x1214, 6, 0x7 } },
+}
+local DERIVED_SINGLE = {
+    [0x1202] = true, [0x1204] = true, [0x1205] = true,
+    [0x1211] = true, [0x1212] = true, [0x1214] = true,
+}
+
+-- A single the flight controller does send wins for good: once it has arrived in this Lua state,
+-- it is never derived again. Cleared with the rest of the decoder state on a lost link and when
+-- this state takes the decoding over (the other state's sightings are not known here).
+local singleArrived = {}
+
+-- Publish the singles a packed word carries and the flight controller does not send. Called only
+-- where the word itself is published, so a derived arming state passes the same freshness rule.
+-- `armedOnly` limits it to the arming flags, for the walk that publishes the armed state alone.
+local function publishDerivedSingles(wordSid, word, now, armedOnly)
+    local rows = DERIVED_SINGLES[wordSid]
+    if not rows or type(word) ~= "number" or word % 1 ~= 0 then return end
+    local last = armedOnly and 1 or #rows
+    for i = 1, last do
+        local row = rows[i]
+        local sid = row[1]
+        local sensor = not singleArrived[sid] and RFSensors[sid]
+        if sensor then
+            local value = (word >> row[2]) & row[3]
+            if traceOn and lastPublishedValue[sid] ~= value then
+                logf("trace", "derived %s=%d from %s", tostring(sensor.name), value, wordSid == SID_SYSTEM_STATUS and "STAT" or "SCFG")
+            end
+            publishSensorValue(sid, value, sensor, now)
+        end
+    end
+end
+
 -- The expensive half: the byte walk through the per-sensor decoders. The frame id at byte 3
 -- was consumed by popAndAccount, so the walk starts at byte 4.
 local function traceFrame(data, decoded)
@@ -392,9 +435,14 @@ local function decodeFrame(data, now)
         local dec = sensor and sensor.dec
         if dec then
             val,ptr = dec(data, ptr + 2)
+            if DERIVED_SINGLE[sid] and not singleArrived[sid] then
+                singleArrived[sid] = true
+                if debugOn then logf("debug", "single %s arrives, no longer derived", tostring(sensor.name)) end
+            end
             if val and (passFresh or (sid ~= SID_ARMING_FLAGS and sid ~= SID_SYSTEM_STATUS)
                     or armedStateTrusted(val)) then
                 publishSensorValue(sid, val, sensor, now)
+                if DERIVED_SINGLES[sid] then publishDerivedSingles(sid, val, now, false) end
             end
         else
             break
@@ -420,6 +468,10 @@ local function decodeFrameTraced(data, now)
         if dec then
             val,ptr = dec(data, ptr + 2)
             decoded = decoded + 1
+            if DERIVED_SINGLE[sid] and not singleArrived[sid] then
+                singleArrived[sid] = true
+                if debugOn then logf("debug", "single %s arrives, no longer derived", tostring(sensor.name)) end
+            end
             if val and (passFresh or (sid ~= SID_ARMING_FLAGS and sid ~= SID_SYSTEM_STATUS)
                     or armedStateTrusted(val)) then
                 -- Asked first so a change can be named; a refresh of an unchanged value is not one.
@@ -428,6 +480,7 @@ local function decodeFrameTraced(data, now)
                 if changed then
                     traceChanged[#traceChanged + 1] = tostring(sensor.name or sid) .. "=" .. tostring(val)
                 end
+                if DERIVED_SINGLES[sid] then publishDerivedSingles(sid, val, now, false) end
             end
         else
             break
@@ -530,6 +583,7 @@ function M.remoteAlive(now)
         if remoteLast and not alive then
             lastPublishedValue = {}
             lastPublishedAt = {}
+            singleArrived = {}
         end
         if now >= logCheckAt then refreshLog(now) end
         if debugOn then
@@ -855,6 +909,7 @@ local function publishArmedSource(data, now, withStatus, newerArmed)
         local val
         val, ptr = dec(data, ptr + 2)
         if sid == SID_ARMING_FLAGS then
+            singleArrived[sid] = true
             walkOnly = false
             -- An untrusted disarmed reading is neither published nor the end of the search.
             if not armedStateTrusted(val) then return false, statusFound, statusArmed, false end
@@ -883,6 +938,12 @@ local function walkNewestFirst(kept, now)
             if armPublished then found = "ARM" end
             break
         end
+    end
+    -- No arming flags in any frame of this pass, and none seen before: the arming flags are derived
+    -- from the newest System Status word, the one just published (walked newest first, so a derived
+    -- value is never published ahead of real flags waiting in an older frame).
+    if found == "STAT" and not singleArrived[SID_ARMING_FLAGS] then
+        publishDerivedSingles(SID_SYSTEM_STATUS, newerArmed and 1 or 0, now, true)
     end
     return found
 end
@@ -1007,6 +1068,7 @@ function M.reset()
     lastPublishedAt = {}
     lastGroupFirst = {}
     lastGroupLength = {}
+    singleArrived = {}
     lastCounterAt = 0
     if debugOn then logf("debug", "link lost, decoder state reset") end
 end
