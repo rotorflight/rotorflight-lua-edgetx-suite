@@ -1,0 +1,1 @@
+- **The @AERC Nitro governor box shows its state colours in every language, throttle off included (`widgets/dashboard`)** (#596)
