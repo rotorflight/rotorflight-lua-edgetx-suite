@@ -235,7 +235,9 @@ function Render.render(nodes, rect, box, state, themeCommon, utils)
       if type(source) == "string" and type(stattype) == "string" and stattype ~= "" then
         statValue = utils.statValue(state, source, stattype)
       end
-      local allowsLiveFallback = (themeCommon and themeCommon.allowStatsLiveFallback and themeCommon.allowStatsLiveFallback(source, stattype)) or
+      -- The same stattypes the text getter falls back to the live value for, so that a box is
+      -- graded by the value it prints.
+      local allowsLiveFallback = stattype == "count" or stattype == "time" or
                                  stattype == nil or stattype == ""
       if statValue == nil and allowsLiveFallback and type(source) == "string" then
         statValue = readDerived(state, source)
@@ -245,10 +247,18 @@ function Render.render(nodes, rect, box, state, themeCommon, utils)
       if isTemp and isFahr and type(statValue) == "number" then
         statValue = (statValue * 9 / 5) + 32
       end
+      -- Keyed on the value before the transform, as the text getter's cache is, so the two
+      -- getters are re-evaluated on the same frames.
       if statValue == lastColorInput and cachedColor ~= nil then
         return cachedColor
       end
       lastColorInput = statValue
+      -- The box's transform, applied after the unit conversion as formatWithUnit applies it
+      -- before the text is printed, so the thresholds see the number on the screen.
+      local transform = box and box.transform
+      if transform ~= nil then
+        statValue = utils.applyTransform(statValue, utils.resolveValue(transform, box, state))
+      end
       cachedColor = utils.resolveTextColor(box, state, WHITE, statValue, isFahr, compiledThresholds)
       return cachedColor
     end
