@@ -6922,10 +6922,10 @@ return function(h)
       local tag="CORE bus "..pwm.." PWM: "
       local s=w.data.servo_configurations.servos
       local c=step(w,"servos")
-      eq(c[1].title,L.servoOutputsTitle,tag.."the step opens on the output choice")
-      local choice=c[1].rows[1]
+      eq(c[1].title,L.servoArmsTitle,tag.."the step opens on the arm card")
+      eq(c[2].title,L.servoOutputsTitle,tag.."the output choice follows")
+      local choice=c[2].rows[1]
       eq(choice.get(),1,tag.."bus is the default")
-      eq(c[2].title,L.servoArmsTitle,tag.."the arm card follows")
       local servo=c[3].servo
       eq(servo.index,0,tag.."the first servo card is mixer servo 1")
       local function overrides(value)
@@ -6969,7 +6969,8 @@ return function(h)
     end
     h.fixtures[120]=nil;h.setServoCount(4)
     local w=world();settle(w)
-    eq(step(w,"servos")[1].title,L.servoArmsTitle,"CORE no bus output: no output choice")
+    local c=step(w,"servos")
+    check(c[2].servo~=nil and c[2].title~=L.servoOutputsTitle,"CORE no bus output: no output choice")
     q.sent={};w:release(true);drain(w)
     for _,m in ipairs(q.sent) do
       check(not (m.command==193 and m.payload[1]>7),"CORE no bus output: no bus servo released")
