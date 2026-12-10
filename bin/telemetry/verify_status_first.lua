@@ -26,7 +26,7 @@ local clock, values, live, asked = 1000, {}, {}, {}
 function getTime() return clock end
 function getVersion() return "2.12", "radio" end
 function getRSSI() return 90 end
-function getFieldInfo(name) if values[name] ~= nil then return { id = 1 } end end
+function getFieldInfo(name) asked[name] = (asked[name] or 0) + 1; if values[name] ~= nil then return { id = 1 } end end
 function getValue(name) asked[name] = (asked[name] or 0) + 1; return values[name] end
 function getSourceValue(name) return values[name], live[name] end
 _G.rfsuite = { paths = dofile("src/rfsuite/lib/paths.lua") }
@@ -65,7 +65,8 @@ start(with({}))
 for source, value in pairs(FROM_SINGLES) do eq(settled(source), value, "fallback: " .. source) end
 asked = {}
 for _ = 1, 240 do clock = clock + 5; Sensors.getValue("pid_profile") end
-eq((asked.SCFG or 0) < 24, true, "fallback: the absent word is not asked for on every read (" .. tostring(asked.SCFG) .. ")")
+eq((asked.SCFG or 0) > 0, true, "fallback: the absent word is asked for at all")
+eq((asked.SCFG or 0) < 48, true, "fallback: the absent word is not asked for on every read (" .. tostring(asked.SCFG) .. ")")
 eq((asked["PID#"] or 0) >= 200, true, "fallback: while the own sensor is read every time (" .. tostring(asked["PID#"]) .. ")")
 values.SCFG, live.SCFG = SCFG, true
 for _ = 1, 60 do clock = clock + 100; Sensors.getValue("pid_profile") end
@@ -91,6 +92,24 @@ for _, c in ipairs(ARMED) do
   start({ STAT = c[2], ARM = c[3] })
   eq((settled("armflags") or 0) & 1 == 1, c[4], "armed (sensors): " .. c[1])
   eq(Sensors.getLiveValue("armflags") & 1 == 1, c[4], "armed (sensors, live): " .. c[1])
+end
+
+-- One of the two goes silent while it says armed: the other, still arriving, disarms the craft.
+start({ STAT = 1, ARM = 3 })
+eq(settled("armflags"), 1, "silent: armed before")
+values.ARM, live.STAT = 2, false
+eq(settled("armflags"), 0, "silent: a word that went silent while armed does not hold the craft armed")
+start({ STAT = 1, ARM = 3 })
+settled("armflags")
+values.STAT, live.ARM = 0, false
+eq(settled("armflags"), 0, "silent: nor do flags that went silent while armed")
+
+-- The very first read after a reset, behind as many other first searches as the pass allows.
+for _, c in ipairs(ARMED) do
+  start({ STAT = c[2], ARM = c[3], RQly = 90, Vbat = 24, Hspd = 2000, Curr = 10, Capa = 100, Thr = 50 })
+  Sensors.passBegins(clock / 100)
+  for _, source in ipairs({ "voltage", "current", "rpm", "link", "consumption", "throttle_percent" }) do Sensors.getValue(source) end
+  eq((Sensors.getValue("armflags") or 0) & 1 == 1, c[4], "first read: " .. c[1])
 end
 
 -- And through tasks/msp/runtime.lua, which asks the radio itself.

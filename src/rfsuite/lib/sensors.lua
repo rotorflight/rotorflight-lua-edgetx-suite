@@ -785,49 +785,64 @@ local DERIVED = {
 local WORD_TRY_READS = 24
 local wordSeen, wordTries = {}, {}
 
-local function wordFirst(source, derived)
+local function wordField(derived, value)
+  if type(value) ~= "number" then return nil end
+  return (math.floor(value) >> derived.shift) & derived.mask
+end
+
+local function wordFirst(derived)
   local word = derived.word
   if not wordSeen[word] then
     local tries = wordTries[word] or 0
     wordTries[word] = (tries + 1) % WORD_TRY_READS
     if tries ~= 0 then return nil end
   end
-  local value = readValue(word)
-  if type(value) ~= "number" then
-    wordSeen[word] = nil
-    return nil
-  end
-  wordSeen[word] = true
-  value = (math.floor(value) >> derived.shift) & derived.mask
-  -- Armed from either source is armed: the two arrive in frames of their own, so for a moment one
-  -- of them still says what the other no longer does, and only that direction is safe to be wrong in.
-  if value == 0 and source == "armflags" then
-    local own = readValue(source)
-    if type(own) == "number" then value = math.floor(own) & 1 end
-  end
+  local value = wordField(derived, readValue(word))
+  wordSeen[word] = value ~= nil or nil
   return value
+end
+
+-- Whether the radio has a sensor for `source` but is receiving none of them now.
+local function heldOnly(source)
+  local names = Sensors.search_paths[source]
+  local held = false
+  for i = 1, #names do
+    local live, old = telemetryValueIsLive(names[i])
+    if live then return false end
+    held = held or old == true
+  end
+  return held
+end
+
+-- The arm state is armed when the word or the arming flags say so: the two arrive in frames of
+-- their own, so for a moment one still says disarmed while the other already says armed, and only
+-- armed is safe to be wrong about. Not for longer than that: where they disagree, the one that says
+-- armed has to be arriving, or a sensor that went silent while armed would hold the craft armed.
+-- So both are read every time, and the word's search is exempt from the first-search cap like the
+-- flags' own (see the throttle in readValue): a first read without it could miss an armed craft.
+local function armState()
+  local word = DERIVED.armflags.word
+  if not (Sensors.active_paths and Sensors.active_paths[word]) then capExemptSource = word end
+  local fromWord = wordField(DERIVED.armflags, readValue(word))
+  -- Spent, also where the word was answered without a search: it must not wait for another one.
+  capExemptSource = nil
+  local own = readValue("armflags")
+  if fromWord == nil then return own end
+  if type(own) ~= "number" then return fromWord end
+  own = math.floor(own) & 1
+  if own == fromWord then return own end
+  return heldOnly(fromWord == 1 and word or "armflags") and 0 or 1
 end
 
 function Sensors.getValue(source)
   local derived = DERIVED[source]
-  if derived then
-    local value = wordFirst(source, derived)
-    if value ~= nil then return value end
-  end
-  local value = readValue(source)
-  if value ~= nil or not derived then return value end
-  -- The arming state's packed fallback is exempt from the first-search cap like `armflags` itself
-  -- (see the throttle in readValue): a board that sends no ARM row has its armed bit only there.
-  -- Marked only where that read can search: a word already adopted is read without one, and an
-  -- unspent mark would wait for some later search.
-  if source == "armflags" then
-    local word = DERIVED.armflags.word
-    if not (Sensors.active_paths and Sensors.active_paths[word]) then capExemptSource = word end
-  end
-
-  local word = readValue(derived.word)
-  if type(word) ~= "number" then return nil end
-  return bit32.band(bit32.rshift(math.floor(word), derived.shift), derived.mask)
+  if not derived then return readValue(source) end
+  if source == "armflags" then return armState() end
+  local value = wordFirst(derived)
+  if value ~= nil then return value end
+  value = readValue(source)
+  if value ~= nil then return value end
+  return wordField(derived, readValue(derived.word))
 end
 
 -- The value the telemetry decoder in this Lua state decoded for a source, when this state is the one
@@ -1152,7 +1167,7 @@ function Sensors.getLiveValue(source)
   if type(word) ~= "number" or word < 0 or word > 0x7fffffff or word % 1 ~= 0 then return liveValue(source) end
   local value = (word >> derived.shift) & derived.mask
   if value == 0 and source == "armflags" then
-    -- As in wordFirst: armed from either source.
+    -- As in armState: armed from either source.
     local own = liveValue(source)
     if type(own) == "number" then value = math.floor(own) & 1 end
   end

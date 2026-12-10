@@ -45,7 +45,8 @@ The arm state is the exception to *first wins*: it is armed when **either** sour
 `Sensors` (which then answers 0 or 1) and in `armedReading` of `tasks/msp/runtime.lua`, which asks
 the radio itself. The word and the arming flags arrive in frames of their own, so for a moment one
 still says disarmed while the other already says armed, and a plain order of the two would let the
-older one open the gate that holds MSP back from an armed craft. Pinned by
+older one open the gate that holds MSP back from an armed craft. Where the two disagree, the one that
+says armed has to be arriving, so a sensor that went silent while armed does not hold it. Pinned by
 `bin/telemetry/verify_status_first.lua`, in both directions.
 
 **What *current* proves.** In EdgeTX 2.12 a sensor stays current for up to 20 seconds after its
