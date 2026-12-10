@@ -769,7 +769,7 @@ local capExemptSource = nil
 -- Readings the packed status words also carry (rotorflight-firmware
 -- src/main/telemetry/status.h). Where System Status / System Config arrive, the value is taken
 -- from them, whatever dedicated sensors the radio has; the dedicated sensor answers where the word
--- does not. armflags is reduced to its ARMED bit, the only bit its readers use.
+-- does not. For armflags the word gives its ARMED bit only (armState below).
 local DERIVED = {
   armflags        = { word = "system_status", shift = 0,  mask = 0x1 },
   governor        = { word = "system_status", shift = 25, mask = 0xF },
@@ -790,6 +790,19 @@ local function wordField(derived, value)
   return (math.floor(value) >> derived.shift) & derived.mask
 end
 
+-- True once the radio has stopped receiving a word it did receive. readValue keeps answering with
+-- the last value of a path already adopted, and a value that old must not stand before a sensor of
+-- its own that still arrives.
+local function wordStopped(word)
+  local names = Sensors.search_paths[word]
+  for i = 1, 2 do
+    local arriving, stopped = telemetryValueIsLive(names[i])
+    if arriving then return false end
+    if stopped then return true end
+  end
+  return false
+end
+
 local function wordFirst(derived)
   local word = derived.word
   if not wordSeen[word] then
@@ -797,6 +810,7 @@ local function wordFirst(derived)
     wordTries[word] = (tries + 1) % WORD_TRY_READS
     if tries ~= 0 then return nil end
   end
+  if wordStopped(word) then return nil end
   local value = wordField(derived, readValue(word))
   wordSeen[word] = value ~= nil or nil
   return value

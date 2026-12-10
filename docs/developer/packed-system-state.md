@@ -39,14 +39,17 @@ and the source's own sensor otherwise. `getValue` and its readers still receive 
 For the same six sources `Sensors.getValue` reads the packed word before the source's own sensor,
 whichever sensors the radio has; the own sensor answers where the word does not. A word that has not
 been seen since the last reset is only tried on every 24th read, so firmware without the words pays
-no search for them. After a lost link a word the radio no longer receives is not taken up again.
+no search for them. A word the radio has stopped receiving stands behind the own sensor until it
+arrives again, with or without a lost link in between.
 
 The arm state is the exception to *first wins*: it is armed when **either** source says so, in
 `Sensors` (where the word adds its bit to the arming flags) and in `armedReading` of `tasks/msp/runtime.lua`, which asks
 the radio itself. The word and the arming flags arrive in frames of their own, so for a moment one
 still says disarmed while the other already says armed, and a plain order of the two would let the
-older one open the gate that holds MSP back from an armed craft. Only a word arriving now counts, so
-one that went silent while armed does not hold it. Pinned by
+older one open the gate that holds MSP back from an armed craft. Beside arming flags only a word
+arriving now counts, so one that went silent while armed does not hold the craft armed. Without an
+`ARM` sensor the word is the only source, and `getValue` keeps its last reading like any other
+sensor's until the next reset. Pinned by
 `bin/telemetry/verify_status_first.lua`, in both directions.
 
 **What *current* proves.** In EdgeTX 2.12 a sensor stays current for up to 20 seconds after its

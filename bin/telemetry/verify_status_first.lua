@@ -4,6 +4,7 @@
 --                  arming state are read from them, whatever the radio's own sensors say;
 --   fallback       without the words every one of them is read from its own sensor, and the words are
 --                  not asked for on every read; a word that turns up later is taken;
+--   stopped        a word that stops while the link stays up does not stand before a sensor that arrives;
 --   link lost      a word the radio no longer receives is not taken up again after the reset;
 --   armed          armed from either source is armed, in both directions: an older disarmed word must
 --                  not hide armed flags, nor older disarmed flags an armed word; disarmed only when
@@ -82,6 +83,20 @@ live.STAT, live.SCFG = false, false
 Sensors.reset("link_lost"); Sensors.reset()
 eq(settled("governor"), 1, "link lost: from its own sensor after")
 eq(settled("armflags"), 2, "link lost: the old armed word is not taken up again")
+
+-- A word stops while the link stays up: the own sensor that still arrives answers, and the word
+-- again once it is back. With nothing else arriving its last value stands, as for any sensor.
+start(with({ STAT = STAT, SCFG = SCFG }))
+eq(settled("pid_profile"), 3, "stopped: from the word before")
+eq(settled("governor"), 4, "stopped: governor from the word before")
+live.STAT, live.SCFG, values["PID#"], values.Gov = false, false, 2, 5
+eq(settled("pid_profile"), 2, "stopped: from its own sensor after")
+eq(settled("governor"), 5, "stopped: governor from its own sensor after")
+live.STAT, live.SCFG = true, true
+eq(settled("pid_profile"), 3, "stopped: from the word again once it is back")
+start({ STAT = STAT, SCFG = SCFG })
+settled("governor"); live.STAT, live.SCFG = false, false
+eq(settled("governor"), 4, "stopped: the last value stands where nothing else arrives")
 
 -- Armed, both directions, through lib/sensors.lua.
 local ARMED = {
