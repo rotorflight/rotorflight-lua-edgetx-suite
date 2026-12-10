@@ -54,12 +54,12 @@ local function with(extra)
   for k, v in pairs(extra) do rows[k] = v end
   return rows
 end
-local FROM_WORDS = { governor = 4, rescue = 2, pid_profile = 3, rate_profile = 2, battery_profile = 4, armflags = 1 }
+local FROM_WORDS = { governor = 4, rescue = 2, pid_profile = 3, rate_profile = 2, battery_profile = 4, armflags = 3 }
 local FROM_SINGLES = { governor = 1, rescue = 0, pid_profile = 1, rate_profile = 1, battery_profile = 1, armflags = 2 }
 
 start(with({ STAT = STAT, SCFG = SCFG }))
 for source, value in pairs(FROM_WORDS) do eq(settled(source), value, "words first: " .. source) end
-for source, value in pairs(FROM_WORDS) do eq(Sensors.getLiveValue(source), value, "words first, live: " .. source) end
+for source, value in pairs(FROM_WORDS) do eq(Sensors.getLiveValue(source), source == "armflags" and 1 or value, "words first, live: " .. source) end
 
 start(with({}))
 for source, value in pairs(FROM_SINGLES) do eq(settled(source), value, "fallback: " .. source) end
@@ -73,7 +73,7 @@ for _ = 1, 60 do clock = clock + 100; Sensors.getValue("pid_profile") end
 eq(Sensors.getValue("pid_profile"), 3, "fallback: a word that turns up later is taken")
 
 start({ STAT = STAT, SCFG = SCFG })
-for source, value in pairs(FROM_WORDS) do eq(settled(source), value, "words only: " .. source) end
+for source, value in pairs(FROM_WORDS) do eq(settled(source), source == "armflags" and 1 or value, "words only: " .. source) end
 
 -- The flight controller restarts without the words: the radio keeps the rows, with old values.
 start(with({ STAT = STAT, SCFG = SCFG }))
@@ -94,15 +94,26 @@ for _, c in ipairs(ARMED) do
   eq(Sensors.getLiveValue("armflags") & 1 == 1, c[4], "armed (sensors, live): " .. c[1])
 end
 
--- One of the two goes silent while it says armed: the other, still arriving, disarms the craft.
+-- The word goes silent while it says armed: the flags, still arriving, disarm the craft.
 start({ STAT = 1, ARM = 3 })
-eq(settled("armflags"), 1, "silent: armed before")
+eq(settled("armflags"), 3, "silent: armed before")
 values.ARM, live.STAT = 2, false
 eq(settled("armflags") & 1, 0, "silent: a word that went silent while armed does not hold the craft armed")
+
+-- The flags keep their other bits, so nothing that compares the whole value sees a change but the edge.
+start({ STAT = 1, ARM = 2 })
+eq(settled("armflags"), 3, "flags: the word adds the armed bit to disarmed flags")
 start({ STAT = 1, ARM = 3 })
+eq(settled("armflags"), 3, "flags: armed flags are handed on as they are")
+
+-- Two rows labelled STAT on the model, the first one old: the row the radio receives counts.
+start({ ARM = 2, RxBt = 12, STAT = 0, telem1 = 0, telem2 = 1 })
+live.STAT, live.telem1 = false, false
+model = { getSensor = function(i) if i < 2 then return { name = "STAT" } end end }
 settled("armflags")
-values.STAT, live.ARM = 0, false
-eq(settled("armflags") & 1, 0, "silent: nor do flags that went silent while armed")
+for _ = 1, 10 do clock = clock + 100; Sensors.getValue("armflags") end
+eq(Sensors.getValue("armflags") & 1, 1, "duplicate rows: the word of the row being received")
+model = nil
 
 -- The very first read after a reset, behind as many other first searches as the pass allows.
 for _, c in ipairs(ARMED) do

@@ -802,18 +802,6 @@ local function wordFirst(derived)
   return value
 end
 
--- Whether the radio has a sensor for `source` but is receiving none of them now.
-local function heldOnly(source)
-  local names = Sensors.search_paths[source]
-  local held = false
-  for i = 1, #names do
-    local live, old = telemetryValueIsLive(names[i])
-    if live then return false end
-    held = held or old == true
-  end
-  return held
-end
-
 -- The armed bit of the System Status word the radio is receiving now, nil when it is receiving
 -- none. Read off the radio under the word's CRSF and S.Port names rather than through readValue:
 -- this stands beside the flags' own read on every arm read, and it must neither wait for a search
@@ -823,7 +811,9 @@ local function wordArmed()
   if type(getSrcV) ~= "function" then return nil end
   local names = Sensors.search_paths.system_status
   for i = 1, 2 do
-    local ok, value, current = pcall(getSrcV, names[i])
+    local name = names[i]
+    if duplicateNames ~= false then name = slotName(name) end
+    local ok, value, current = pcall(getSrcV, name)
     if ok and current ~= false and type(value) == "number" then return math.floor(value) & 1 end
   end
   return nil
@@ -831,8 +821,8 @@ end
 
 -- The arm state is armed when the word or the arming flags say so: the two arrive in frames of
 -- their own, so for a moment one still says disarmed while the other already says armed, and only
--- armed is safe to be wrong about. Not for longer than that: the one that says armed has to be
--- arriving, or a sensor that went silent while armed would hold the craft armed.
+-- armed is safe to be wrong about. So the word adds its bit to flags that say disarmed and changes
+-- nothing else: the flags keep their other bits, which a reader that compares the whole value sees.
 local function armState()
   local own = readValue("armflags")
   if type(own) ~= "number" then
@@ -846,11 +836,8 @@ local function armState()
     capExemptSource = nil
     return value
   end
-  local fromWord = wordArmed()
-  if fromWord == nil then return own end
-  own = math.floor(own) & 1
-  if own == fromWord or fromWord == 1 then return fromWord end
-  return heldOnly("armflags") and 0 or 1
+  if math.floor(own) & 1 == 0 and wordArmed() == 1 then return math.floor(own) | 1 end
+  return own
 end
 
 function Sensors.getValue(source)

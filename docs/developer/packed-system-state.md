@@ -42,11 +42,11 @@ been seen since the last reset is only tried on every 24th read, so firmware wit
 no search for them. After a lost link a word the radio no longer receives is not taken up again.
 
 The arm state is the exception to *first wins*: it is armed when **either** source says so, in
-`Sensors` (which then answers 0 or 1) and in `armedReading` of `tasks/msp/runtime.lua`, which asks
+`Sensors` (where the word adds its bit to the arming flags) and in `armedReading` of `tasks/msp/runtime.lua`, which asks
 the radio itself. The word and the arming flags arrive in frames of their own, so for a moment one
 still says disarmed while the other already says armed, and a plain order of the two would let the
-older one open the gate that holds MSP back from an armed craft. Where the two disagree, the one that
-says armed has to be arriving, so a sensor that went silent while armed does not hold it. Pinned by
+older one open the gate that holds MSP back from an armed craft. Only a word arriving now counts, so
+one that went silent while armed does not hold it. Pinned by
 `bin/telemetry/verify_status_first.lua`, in both directions.
 
 **What *current* proves.** In EdgeTX 2.12 a sensor stays current for up to 20 seconds after its
