@@ -90,6 +90,55 @@ do
   check(angle == 150, "a max arc sweeps to the recorded value (" .. tostring(angle) .. ")")
 end
 
+-- 2b. The maximum under an arc with arcmax: without a maxprefix (or with false) it is the
+--     translated pattern widgets.dashboard.max_value, formatted around the value; a theme's own
+--     maxprefix stays in front of the value.
+do
+  -- Every label whose text is a getter, in the order the arc pushes them.
+  local function texts(nodes)
+    local out = {}
+    for _, n in ipairs(nodes) do
+      if n.type == "label" and type(n.text) == "function" then out[#out + 1] = tostring(n.text()) end
+    end
+    return out
+  end
+  -- Exactly two getter labels: the live reading first, the maximum second.
+  local function hasText(list, want)
+    return #list == 2 and list[1] == "500" and list[2] == want
+  end
+  local function arcBox(prefix)
+    return { type = "gauge", subtype = "arc", source = "rpm", min = 0, max = 2000, arcstart = 0, arcend = 200,
+      arcmax = true, maxprefix = prefix, maxunit = "", maxdecimals = 0 }
+  end
+  local asked
+  local function withPattern(pattern)
+    local s = flightState(500, 1500)
+    s.i18n = { t = function(key) asked = key return pattern end }
+    return s
+  end
+
+  local list = texts(render(arcBox(nil), flightState(500, 1500)))
+  check(hasText(list, "Max: 1500"), "without an i18n context the maximum reads Max: 1500 (" ..
+    table.concat(list, " | ") .. ")")
+
+  asked = nil
+  list = texts(render(arcBox(nil), withPattern("%s max")))
+  check(asked == "widgets.dashboard.max_value", "the label asks for widgets.dashboard.max_value (" ..
+    tostring(asked) .. ")")
+  check(hasText(list, "1500 max"), "a pattern with the word after the value puts it after (" ..
+    table.concat(list, " | ") .. ")")
+
+  list = texts(render(arcBox(false), withPattern("Peak value %s")))
+  check(hasText(list, "Peak value 1500"), "maxprefix = false takes the pattern as an unset one does (" ..
+    table.concat(list, " | ") .. ")")
+
+  asked = nil
+  list = texts(render(arcBox("Peak "), withPattern("%s max")))
+  check(hasText(list, "Peak 1500"), "a theme's own maxprefix stays in front of the value (" ..
+    table.concat(list, " | ") .. ")")
+  check(asked == nil, "with its own maxprefix the arc does not ask for the pattern")
+end
+
 -- 3. With Fahrenheit chosen, a temperature bar labels the value in Fahrenheit, as it fills.
 do
   _G.rfsuite.preferences = _G.rfsuite.preferences or {}
@@ -157,6 +206,104 @@ do
   check(frame and frame.color == RED and frame.thickness == 3 and frame.rounded == 6,
     "functional frame fields are resolved at build")
   check(seenBox == box and seenState == state, "a functional bordercolor is called with the box and the state")
+end
+
+-- 6. Percentage arcs: a fuel arc is graded red, orange and green at 15 % and 30 %, low being bad.
+--    A throttle arc is not: low throttle is no warning, so its arc keeps the plain fill and its
+--    number the box's text colour. A theme's own thresholds and the alertpct / warnpct knobs
+--    still decide where a box states them.
+do
+  local ALERT, WARN, OK = lcd.RGB(255, 0, 0), lcd.RGB(255, 128, 0), lcd.RGB(0, 255, 0)
+  local NAMES = { [ALERT] = "red", [WARN] = "orange", [OK] = "green", [WHITE] = "white", [YELLOW] = "yellow",
+    [BLUE] = "blue", [CYAN] = "cyan" }
+  local function name(c) return NAMES[c] or tostring(c) end
+
+  -- The value arc: the arc whose end angle is a getter; its colour is a getter too.
+  local function arcColor(nodes)
+    for _, n in ipairs(nodes) do
+      if n.type == "arc" and type(n.endAngle) == "function" then
+        if type(n.color) == "function" then return n.color() end
+        return n.color
+      end
+    end
+  end
+  -- The value label's colour, resolved once at build or as a getter.
+  local function valueColor(nodes)
+    for _, n in ipairs(nodes) do
+      if n.type == "label" and type(n.text) == "function" then
+        if type(n.color) == "function" then return n.color() end
+        return n.color
+      end
+    end
+  end
+  local function liveState(source, value)
+    return { derived = { [source] = value } }
+  end
+  local function arc(source, extra)
+    local box = { type = "gauge", subtype = "arc", source = source, unit = "%", min = 0, max = 100,
+      textcolor = YELLOW, bgcolor = BLACK }
+    for k, v in pairs(extra or {}) do box[k] = v end
+    return box
+  end
+
+  -- A throttle arc without thresholds, as @AERC and @RT-RC Nitro ship it.
+  for _, v in ipairs({ 10, 25, 95 }) do
+    local nodes = render(arc("throttle_percent"), liveState("throttle_percent", v))
+    check(arcColor(nodes) == OK, "a throttle arc at " .. v .. " % keeps the plain fill (" .. name(arcColor(nodes)) .. ")")
+    check(valueColor(nodes) == YELLOW,
+      "a throttle arc's number at " .. v .. " % is in the box's text colour (" .. name(valueColor(nodes)) .. ")")
+  end
+
+  -- Disarmed at 0 %: the number, not the empty arc, is what a pilot sees.
+  do
+    local nodes = render(arc("throttle_percent"), liveState("throttle_percent", 0))
+    check(valueColor(nodes) == YELLOW, "a throttle arc's number at 0 % is in the box's text colour ("
+      .. name(valueColor(nodes)) .. ")")
+  end
+
+  -- The highest throttle of the flight is a throttle reading too.
+  do
+    local state = { flight = { armed = false, current = {},
+      last = { [Utils.statFields("throttle_percent", "max")] = 10 } } }
+    local nodes = render(arc("throttle_percent", { stattype = "max" }), state)
+    check(arcColor(nodes) == OK, "a max-throttle arc at 10 % keeps the plain fill (" .. name(arcColor(nodes)) .. ")")
+    check(valueColor(nodes) == YELLOW, "a max-throttle arc's number is in the box's text colour ("
+      .. name(valueColor(nodes)) .. ")")
+  end
+
+  -- @AERC Nitro: thresholds that set the fill only. The arc follows them; the number keeps the
+  -- box's text colour rather than turning red below 15 %.
+  do
+    local box = arc("throttle_percent", { thresholds = { { value = 89, fillcolor = BLUE }, { value = 100, fillcolor = GREEN } } })
+    local nodes = render(box, liveState("throttle_percent", 10))
+    check(arcColor(nodes) == BLUE, "fill-only thresholds still colour a throttle arc (" .. name(arcColor(nodes)) .. ")")
+    check(valueColor(nodes) == YELLOW, "with fill-only thresholds a throttle number at 10 % keeps the text colour ("
+      .. name(valueColor(nodes)) .. ")")
+  end
+
+  -- @Kevd: thresholds with both colours decide both, as before.
+  do
+    local box = arc("throttle_percent", { thresholds = { { value = 70, fillcolor = GREEN, textcolor = CYAN },
+      { value = 100000, fillcolor = RED, textcolor = CYAN } } })
+    local nodes = render(box, liveState("throttle_percent", 90))
+    check(arcColor(nodes) == RED and valueColor(nodes) == CYAN,
+      "full thresholds decide a throttle arc's fill and number (" .. name(arcColor(nodes)) .. ", " .. name(valueColor(nodes)) .. ")")
+  end
+
+  -- A theme that asks for percentage grading on a throttle arc still gets it.
+  do
+    local nodes = render(arc("throttle_percent", { alertpct = 20, warnpct = 40 }), liveState("throttle_percent", 30))
+    check(arcColor(nodes) == WARN and valueColor(nodes) == WARN,
+      "warnpct opts a throttle arc into grading (" .. name(arcColor(nodes)) .. ", " .. name(valueColor(nodes)) .. ")")
+  end
+
+  -- The fuel arc keeps the rule, arc and number alike.
+  for _, case in ipairs({ { 10, ALERT }, { 25, WARN }, { 60, OK } }) do
+    local nodes = render(arc("smartfuel"), liveState("smartfuel", case[1]))
+    check(arcColor(nodes) == case[2] and valueColor(nodes) == case[2],
+      "a fuel arc at " .. case[1] .. " % is " .. name(case[2]) .. " (" .. name(arcColor(nodes)) .. ", "
+      .. name(valueColor(nodes)) .. ")")
+  end
 end
 
 print(string.format("%d gauge and tile checks, %d failures", checks, failures))

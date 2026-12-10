@@ -1,0 +1,8 @@
+{
+  "id": "dashboard-theme-i18n",
+  "name": "Dashboard theme strings from the locale bundle",
+  "commands": [
+    "lua5.3 bin/dashboard/verify_theme_i18n.lua"
+  ],
+  "step": "Check theme maxima, short titles and settings labels in English and German"
+}

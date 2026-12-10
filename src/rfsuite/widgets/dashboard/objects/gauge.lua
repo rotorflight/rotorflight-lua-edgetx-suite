@@ -52,6 +52,19 @@ local function isTempSource(source)
   return source == "esc_temp" or source == "mcu_temp" or source == "temp_esc" or source == "temp_mcu"
 end
 
+-- Settings > Localization > Altitude Unit, 1 being feet. An altitude is a reading in metres; with
+-- feet chosen the gauge prints its value in whole feet, while the fill, the bounds and the
+-- thresholds stay in the metres the theme gives them -- a fraction of the range is the same in
+-- either unit. Read where the gauge is rendered: a change of the setting rebuilds the dashboard.
+-- Only a gauge whose source is an altitude reads it; the callers test the source first.
+local FEET_PER_METRE = 3.28084
+
+local function useFeet()
+  local prefs = type(_G) == "table" and _G.rfsuite and _G.rfsuite.preferences or nil
+  local localizations = prefs and prefs.localizations or nil
+  return tonumber(localizations and localizations.altitude_unit) == 1
+end
+
 local function cToF(c)
   if type(c) == "number" then
     return (c * 9 / 5) + 32
@@ -111,12 +124,23 @@ local function isCellGraded(source, box)
   return box ~= nil and (box.alertcell ~= nil or box.warncell ~= nil)
 end
 
-local function getArcValueColor(value, state, box, themeCommon, utils, isTemp, fahrenheit, curHasValue, gaugeMax, unit, source)
+-- The percentage grading further down is the fuel rule: low is bad, red at 15 % and orange at
+-- 30 %. A throttle reading is the other way round -- low throttle is idle or a disarmed model,
+-- not a warning -- so a throttle box keeps the plain fill and its number the box's text colour.
+-- A theme that wants it graded states its own `thresholds`, or opts into the percentage rule by
+-- carrying `alertpct` / `warnpct`.
+local function isPercentGraded(unit, source, box)
+  if unit ~= "%" then return false end
+  if source ~= "throttle_percent" then return true end
+  return box ~= nil and (box.alertpct ~= nil or box.warnpct ~= nil)
+end
+
+local function getArcValueColor(value, state, box, themeCommon, utils, isTemp, fahrenheit, curHasValue, gaugeMax, percentGraded, source)
   if type(value) ~= "number" then
     return ARC_BG_COLOR
   end
 
-  if unit == "%" then
+  if percentGraded then
     local alertPct = tonumber(box and box.alertpct) or 15
     local warnPct = tonumber(box and box.warnpct) or 30
     if value <= alertPct then return ARC_ALERT_COLOR end
@@ -266,6 +290,7 @@ local function renderBar(nodes, rect, box, state, themeCommon, utils)
   local unit = utils.resolveValue(box.unit, box, state)
   local isTemp = isTempSource(source) or unit == "°C" or unit == "°F"
   local fahrenheit = isTemp and useFahrenheit()
+  local feet = (source == "altitude" or source == "GAlt") and useFeet()
   -- Compiled once, here where the box is rendered, rather than on every value change in the
   -- reactive sweep -- the argument for why that is the same answer is on Utils.renderThresholds.
   local compiledThresholds = utils.renderThresholds(box, state, fahrenheit, WHITE)
@@ -406,12 +431,15 @@ local function renderBar(nodes, rect, box, state, themeCommon, utils)
     end
     
     local unit = unit
+    local decimals = nil
     if fahrenheit then
       unit = "°F"
     elseif isTemp and (unit == nil or unit == "") then
       unit = "°C"
+    elseif feet then
+      unit = "ft"
     end
-    local decimals = utils.resolveValue(box.decimals, box, state)
+    if not feet then decimals = utils.resolveValue(box.decimals, box, state) end
 
     local lastBarVal = nil
     local cachedBarText = nil
@@ -427,6 +455,8 @@ local function renderBar(nodes, rect, box, state, themeCommon, utils)
       -- as the fill does.
       if fahrenheit and curHasValue then
         curVal = cToF(curVal)
+      elseif feet and curHasValue then
+        curVal = curVal * FEET_PER_METRE
       end
       if not curHasValue then
         if unit ~= nil and unit ~= "" then
@@ -586,12 +616,15 @@ local function renderBar(nodes, rect, box, state, themeCommon, utils)
     }
     
     local unit = unit
+    local decimals = nil
     if fahrenheit then
       unit = "°F"
     elseif isTemp and (unit == nil or unit == "") then
       unit = "°C"
+    elseif feet then
+      unit = "ft"
     end
-    local decimals = utils.resolveValue(box.decimals, box, state)
+    if not feet then decimals = utils.resolveValue(box.decimals, box, state) end
 
     local lastBarVal = nil
     local cachedBarText = nil
@@ -607,6 +640,8 @@ local function renderBar(nodes, rect, box, state, themeCommon, utils)
       -- as the fill does.
       if fahrenheit and curHasValue then
         curVal = cToF(curVal)
+      elseif feet and curHasValue then
+        curVal = curVal * FEET_PER_METRE
       end
       if not curHasValue then
         if unit ~= nil and unit ~= "" then
@@ -754,6 +789,7 @@ local function renderArc(nodes, rect, box, state, themeCommon, utils)
   local unit = utils.resolveValue(box.unit, box, state)
   local isTemp = isTempSource(source) or unit == "°C" or unit == "°F"
   local fahrenheit = isTemp and useFahrenheit()
+  local feet = (source == "altitude" or source == "GAlt") and useFeet()
   -- Compiled once, here where the box is rendered, rather than on every value change in the
   -- reactive sweep -- the argument for why that is the same answer is on Utils.renderThresholds.
   local compiledThresholds = utils.renderThresholds(box, state, fahrenheit, WHITE)
@@ -814,6 +850,9 @@ local function renderArc(nodes, rect, box, state, themeCommon, utils)
     return cachedEndAngle
   end
 
+  -- Resolved once for both colour getters below. The unit is still the box's own here; with
+  -- Fahrenheit chosen it becomes "°F" further down, which is never a percentage.
+  local percentGraded = not fahrenheit and isPercentGraded(unit, source, box)
   local lastRawArcColor = nil
   local cachedArcColor = nil
   local valueArcColorGetter = function()
@@ -833,7 +872,8 @@ local function renderArc(nodes, rect, box, state, themeCommon, utils)
         arcValueColor =
           resolveThresholdColor(curVal, box.thresholds, ARC_OK_COLOR, fahrenheit, box, state, utils, compiledThresholds)
       else
-        arcValueColor = getArcValueColor(curVal, state, box, themeCommon, utils, isTemp, fahrenheit, curHasValue, gaugeMax, unit, source)
+        arcValueColor = getArcValueColor(curVal, state, box, themeCommon, utils, isTemp, fahrenheit, curHasValue, gaugeMax,
+          percentGraded, source)
       end
     end
     cachedArcColor = arcValueColor or ARC_OK_COLOR
@@ -859,12 +899,15 @@ local function renderArc(nodes, rect, box, state, themeCommon, utils)
   local valueY = cy - math.floor(thickness * 1.3) - valueCenterLift + valueYOffset
   if valueY < rect.y + 10 then valueY = rect.y + 10 end
 
+  local decimals = nil
   if fahrenheit then
     unit = "°F"
   elseif isTemp and (unit == nil or unit == "") then
     unit = "°C"
+  elseif feet then
+    unit = "ft"
   end
-  local decimals = utils.resolveValue(box.decimals, box, state)
+  if not feet then decimals = utils.resolveValue(box.decimals, box, state) end
 
   local lastRawText = nil
   local cachedValueText = nil
@@ -878,6 +921,8 @@ local function renderArc(nodes, rect, box, state, themeCommon, utils)
     local curVal = utils.toNumber(curRaw, 0)
     if fahrenheit and curHasValue then
       curVal = cToF(curVal)
+    elseif feet and curHasValue then
+      curVal = curVal * FEET_PER_METRE
     end
     local valueText = nil
     if source == "voltage" and themeCommon and type(themeCommon.formatVoltage) == "function" then
@@ -900,11 +945,11 @@ local function renderArc(nodes, rect, box, state, themeCommon, utils)
   end
 
 
-  -- Only a percentage arc colours its own reading by the value. On every other unit this getter
-  -- reduces to resolveTextColor, and reads the telemetry source once per pass to answer with the
-  -- number the box already carries.
+  -- Only a graded percentage arc colours its own reading by the value. On every other box this
+  -- getter reduces to resolveTextColor, and reads the telemetry source once per pass to answer
+  -- with the number the box already carries.
   local valueColorRef = nil
-  if unit ~= "%" then
+  if not percentGraded then
     valueColorRef = utils.staticTextColor(box, state, WHITE)
   end
   if valueColorRef == nil then
@@ -927,8 +972,9 @@ local function renderArc(nodes, rect, box, state, themeCommon, utils)
           utils.resolveThresholdColor(curVal, box.thresholds, nil, fahrenheit, box, state, "textcolor", compiledThresholds)
       end
       if valueColor == nil then
-        if unit == "%" and curHasValue then
-          valueColor = getArcValueColor(curVal, state, box, themeCommon, utils, isTemp, fahrenheit, curHasValue, gaugeMax, unit, source)
+        if percentGraded and curHasValue then
+          valueColor = getArcValueColor(curVal, state, box, themeCommon, utils, isTemp, fahrenheit, curHasValue, gaugeMax,
+            percentGraded, source)
         else
           valueColor = utils.resolveTextColor(box, state, WHITE, nil, nil, compiledThresholds)
         end
@@ -958,7 +1004,14 @@ local function renderArc(nodes, rect, box, state, themeCommon, utils)
   
   -- MAX value display
   if box.arcmax then
-    local maxPrefix = utils.resolveValue(box.maxprefix, box, state) or "Max: "
+    -- A theme's own `maxprefix` goes in front of the value as before. Without one the label is the
+    -- translated pattern, so a language can place its word after the value as well as before it.
+    local maxPrefix = utils.resolveValue(box.maxprefix, box, state)
+    local maxPattern = nil
+    if not maxPrefix then
+      local i18n = state and state.i18n
+      maxPattern = i18n and i18n.t and i18n.t("widgets.dashboard.max_value") or "Max: %s"
+    end
     local maxDecimals = utils.resolveValue(box.maxdecimals, box, state)
     local maxUnit = utils.resolveValue(box.maxunit, box, state) or unit or ""
     local maxFont = utils.resolveValue(box.maxfont, box, state) or 0
@@ -995,7 +1048,12 @@ local function renderArc(nodes, rect, box, state, themeCommon, utils)
         if fahrenheit then
           maxValue = cToF(maxValue)
         end
-        cachedMaxText = maxPrefix .. utils.formatDisplayValue(maxValue, maxDecimals) .. maxUnit
+        local shown = utils.formatDisplayValue(maxValue, maxDecimals) .. maxUnit
+        if maxPattern then
+          cachedMaxText = string.format(maxPattern, shown)
+        else
+          cachedMaxText = maxPrefix .. shown
+        end
         return cachedMaxText
       end
       cachedMaxText = ""

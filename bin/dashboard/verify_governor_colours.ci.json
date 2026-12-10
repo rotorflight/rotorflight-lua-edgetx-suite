@@ -1,0 +1,8 @@
+{
+  "id": "dashboard-governor-colours",
+  "name": "Dashboard governor state colours",
+  "commands": [
+    "lua5.3 bin/dashboard/verify_governor_colours.lua"
+  ],
+  "step": "Check that the governor box matches its state colours in every language"
+}

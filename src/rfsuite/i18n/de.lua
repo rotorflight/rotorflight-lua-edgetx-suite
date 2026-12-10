@@ -2118,10 +2118,10 @@ return {
         charge_drop_rate = "Ladungsabfallrate",
         sag_gain = "Sag Gain",
         help_firmware_mode = "Waehlt, ob Firmware-SmartFuel deaktiviert, spannungsbasiert, stromverbrauchsbasiert oder kombiniert arbeitet. Kombiniert nimmt jeweils den pessimistischeren Wert aus Spannung und Verbrauch.",
-        help_voltage_drop_rate = "Begrenzt, wie schnell die gefilterte Spannung im Spannungsmodus fallen darf, um kurze Lastsack-Spitzen fuer SmartFuel zu dämpfen.",
+        help_voltage_drop_rate = "Begrenzt, wie schnell die Spannungsspur pro Zelle fallen darf, damit ein kurzer Einbruch unter Last SmartFuel nicht herunterzieht; in SPANNUNG und KOMBINIERT. 0 = keine Begrenzung.",
         help_charge_drop_rate = "Begrenzt, wie schnell der gemeldete SmartFuel-Wert im Spannungsmodus sinken darf, sobald das Modell scharf geschaltet wurde.",
         help_sag_gain = "Staerke der Lastsack-Kompensation im Spannungsmodus. Hoehere Werte kompensieren aggressiver.",
-        help_message = "Wie die Restkapazität des Akkus geschätzt wird.\nFirmware Quelle: OFF (LOCAL) lässt den Sender schätzen; VOLTAGE nutzt Spannung, CURRENT mAh-Verbrauch und Kapazität, COMBINED den niedrigeren Wert; aktive Modi brauchen einen Akkuspannungssensor.\nSpannungsabfallrate: begrenzt den Abfall der Spannungsspur in VOLTAGE und COMBINED.\nLadungsabfallrate: begrenzt den Abfall des Ladeprozentsatzes der Spannungsspur ab dem ersten Scharfschalten in VOLTAGE und COMBINED.\nSag Gain: gleicht Lastsack in VOLTAGE und COMBINED aus; erhöhen, wenn SmartFuel unter Last zu niedrig anzeigt, senken, wenn zu hoch.",
+        help_message = "Wie die Restkapazität des Akkus geschätzt wird, vom Flugcontroller oder vom Sender, aus Spannung, Strom oder beidem; das ? jeder Einstellung erklärt sie.",
         loading_title = "Laden",
         loading_message = "Lese SmartFuel-Konfiguration",
         saved_title = "Gespeichert",
@@ -3981,6 +3981,7 @@ return {
       settings_dashboard_settings = {
         section_dashboard_settings = "Einstellungen",
         section_default_voltage = "Standard-Spannung",
+        section_voltage = "Spannung",
         section_default_link = "Standard-Linkqualität",
         default_link_colors = "Bei Alarmstufen färben",
         theme_config = "Design-Konfiguration",
@@ -4416,6 +4417,8 @@ return {
       flights = "FLÜGE",
       profile = "PROFIL",
       rates = "RATEN",
+      profile_short = "PROF",
+      rates_short = "RATE",
       link = "LQ",
       voltage = "SPANNUNG",
       craft_name = "MODELLNAME",
@@ -4552,6 +4555,7 @@ return {
       flight_time = "FLUGZEIT",
       min = "MIN",
       max = "MAX",
+      max_value = "Max: %s",
       warning = "WARNUNG",
       critical = "KRITISCH",
       altitude_max = "MAX HÖHE",
@@ -5045,7 +5049,9 @@ return {
       loading = "Lade Daten...",
       connected = "Verbunden",
       no_msp_reply = "Keine MSP-Antwort",
-      api_unsupported = "MSP-API %s nicht unterstützt"
+      api_unsupported = "MSP-API %s nicht unterstützt",
+      preparing_short = "Bereite vor",
+      restart_short = "Neustart"
     }
   }
 }

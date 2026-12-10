@@ -52,7 +52,8 @@ function Render.render(nodes, rect, box, state, themeCommon, utils)
     local lastColorCount = nil
     local cachedColor = nil
     colorRef = function()
-      local count = (state and state.sessionFlights) or 0
+      -- The thresholds grade the count the box prints (textGetter above).
+      local count = (state and state.flights) or 0
       if count == lastColorCount and cachedColor ~= nil then
         return cachedColor
       end

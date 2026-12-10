@@ -44,6 +44,9 @@ A theme's own settings, such as the voltage range its gauges span, are under
   After an install or an update the suite first prepares its files, and nothing connects until that is
   done: this screen then reads *Preparing suite* over a progress bar, and the standby screen shows the
   same bar in its footer. After that it asks for the restart.
+- **The PID and rate profile show no number until the flight controller has sent them.** Their
+  tiles read `--` (`-` on Urban and Grid) after a connect until the profile sensors answer,
+  as the battery profile already does, rather than showing profile 1 meanwhile.
 - **A total time carries an "h".** Wherever a theme shows the model's total flight time, it reads
   hours and minutes followed by "h": 12:34 h is 12 hours 34 minutes, 0:05 h five minutes. On a tile
   too narrow for it, as in a half-width screen layout, the total is drawn one font size smaller. A
@@ -178,7 +181,8 @@ The @AERC layout for a nitro helicopter: it shows the BEC voltage where @AERC sh
 pack. Before the flight: the throttle, the head
 speed, the blackbox state, the governor state, the model picture, the rate and PID profile, the
 flight count and a vertical BEC voltage bar. In flight: the head speed and the throttle as
-gauges either side of the flight time and the voltage bar. After the flight: flight time, lowest
+gauges, each with its highest value of the flight, either side of the flight time and the voltage
+bar. After the flight: flight time, lowest
 and highest head speed, voltage and lowest voltage, total time, flight count, highest throttle
 and highest altitude.
 
