@@ -227,6 +227,35 @@ scenario("derived_disarm_replaced_by_newer_armed_word", function()
   check(#g:values(ARM) == 0, "derived_disarm: real flags are not overwritten from the word", table.concat(g:values(ARM), ","))
 end)
 
+scenario("stale_single_held_back", function()
+  -- A derived disarm on the radio; after a pause an old real disarm is held back as stale. It must not
+  -- stop the next armed word from reaching the arming flags.
+  local h = newDrain()
+  local t = h:prime(0.1, true)
+  h:push({ { STAT, STAT_DISARMED } })
+  h.drain.wakeup(t + 0.1, true)
+  check(h:last(ARM) == 0, "stale_single: derived disarm on the radio", tostring(h:last(ARM)))
+  h:push({ { ARM, 0 } })
+  h.drain.wakeup(t + 5.0, true)
+  h:push({ { STAT, STAT_ARMED } })
+  h.drain.wakeup(t + 5.1, true)
+  check(h:last(ARM) == 1, "stale_single: the armed word still reaches the arming flags", tostring(h:last(ARM)))
+end)
+
+scenario("armed_pass_between_full_passes", function()
+  -- Word 0 in a full pass, word 1 in an armed-state pass, word 0 again in a full pass, inside two seconds.
+  local h = newDrain()
+  local t = h:prime(0.1)
+  h:push({ { STAT, STAT_DISARMED } })
+  h.drain.wakeup(t + 0.1)
+  h:push({ { STAT, 1 } })
+  h.drain.wakeupArmingFlags(t + 0.2)
+  check(h:last(ARM) == 1, "armed_between: armed in the armed-state pass", tostring(h:last(ARM)))
+  h:push({ { STAT, STAT_DISARMED } })
+  h.drain.wakeup(t + 0.3)
+  check(h:last(ARM) == 0, "armed_between: the disarm follows at once", tostring(h:last(ARM)))
+end)
+
 scenario("single_gone", function()
   -- The single stops arriving (a save dropped it) without a lost link: derived again after a while.
   local h = newDrain()

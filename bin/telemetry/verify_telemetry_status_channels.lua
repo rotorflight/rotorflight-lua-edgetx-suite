@@ -224,6 +224,15 @@ scenario("save", function()
   eq(#g:writes(), 1, "save: and writes")
 end)
 
+scenario("sport", function()
+  -- On S.Port the decoder replaces nothing, so a save that drops a single must not promise it.
+  local h = newPage()
+  h:load({ 120, 121 }, 1, 5)
+  h:build("status")
+  h:switch("Governor State").set(false)
+  eq(h.page.getSaveConfirm and h.page.getSaveConfirm({}), nil, "sport: no promise that the radio keeps the sensor")
+end)
+
 scenario("default", function()
   local h = newPage()
   h:load({ 120, 121 })

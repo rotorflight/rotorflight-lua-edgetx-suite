@@ -374,7 +374,7 @@ end
 -- with the status channels on: what the save notice names as replaced.
 local function replacedOnSave()
   local ids = {}
-  if not statusChannelsOn() or type(ui.loadedCovered) ~= "table" then return ids end
+  if not statusChannelsOn() or not derivesSingles() or type(ui.loadedCovered) ~= "table" then return ids end
   for i = 1, #COVERED_BY_STATUS do
     local id = COVERED_BY_STATUS[i]
     if ui.loadedCovered[id] and ui.config[id] ~= true then ids[#ids + 1] = id end
