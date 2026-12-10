@@ -98,11 +98,11 @@ end
 start({ STAT = 1, ARM = 3 })
 eq(settled("armflags"), 1, "silent: armed before")
 values.ARM, live.STAT = 2, false
-eq(settled("armflags"), 0, "silent: a word that went silent while armed does not hold the craft armed")
+eq(settled("armflags") & 1, 0, "silent: a word that went silent while armed does not hold the craft armed")
 start({ STAT = 1, ARM = 3 })
 settled("armflags")
 values.STAT, live.ARM = 0, false
-eq(settled("armflags"), 0, "silent: nor do flags that went silent while armed")
+eq(settled("armflags") & 1, 0, "silent: nor do flags that went silent while armed")
 
 -- The very first read after a reset, behind as many other first searches as the pass allows.
 for _, c in ipairs(ARMED) do

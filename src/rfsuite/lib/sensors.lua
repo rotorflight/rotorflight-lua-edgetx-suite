@@ -814,24 +814,43 @@ local function heldOnly(source)
   return held
 end
 
+-- The armed bit of the System Status word the radio is receiving now, nil when it is receiving
+-- none. Read off the radio under the word's CRSF and S.Port names rather than through readValue:
+-- this stands beside the flags' own read on every arm read, and it must neither wait for a search
+-- nor answer with a held value.
+local function wordArmed()
+  local getSrcV = _G.getSourceValue
+  if type(getSrcV) ~= "function" then return nil end
+  local names = Sensors.search_paths.system_status
+  for i = 1, 2 do
+    local ok, value, current = pcall(getSrcV, names[i])
+    if ok and current ~= false and type(value) == "number" then return math.floor(value) & 1 end
+  end
+  return nil
+end
+
 -- The arm state is armed when the word or the arming flags say so: the two arrive in frames of
 -- their own, so for a moment one still says disarmed while the other already says armed, and only
--- armed is safe to be wrong about. Not for longer than that: where they disagree, the one that says
--- armed has to be arriving, or a sensor that went silent while armed would hold the craft armed.
--- So both are read every time, and the word's search is exempt from the first-search cap like the
--- flags' own (see the throttle in readValue): a first read without it could miss an armed craft.
+-- armed is safe to be wrong about. Not for longer than that: the one that says armed has to be
+-- arriving, or a sensor that went silent while armed would hold the craft armed.
 local function armState()
-  local word = DERIVED.armflags.word
-  if not (Sensors.active_paths and Sensors.active_paths[word]) then capExemptSource = word end
-  local fromWord = wordField(DERIVED.armflags, readValue(word))
-  -- Spent, also where the word was answered without a search: it must not wait for another one.
-  capExemptSource = nil
   local own = readValue("armflags")
+  if type(own) ~= "number" then
+    -- The arming state's packed fallback is exempt from the first-search cap like `armflags` itself
+    -- (see the throttle in readValue): a board that sends no ARM row has its armed bit only there.
+    -- Marked only where that read can search, and spent by it either way: an unspent mark would
+    -- wait for some later search.
+    local word = DERIVED.armflags.word
+    if not (Sensors.active_paths and Sensors.active_paths[word]) then capExemptSource = word end
+    local value = wordField(DERIVED.armflags, readValue(word))
+    capExemptSource = nil
+    return value
+  end
+  local fromWord = wordArmed()
   if fromWord == nil then return own end
-  if type(own) ~= "number" then return fromWord end
   own = math.floor(own) & 1
-  if own == fromWord then return own end
-  return heldOnly(fromWord == 1 and word or "armflags") and 0 or 1
+  if own == fromWord or fromWord == 1 then return fromWord end
+  return heldOnly("armflags") and 0 or 1
 end
 
 function Sensors.getValue(source)
