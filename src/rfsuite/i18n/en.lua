@@ -3988,6 +3988,7 @@ return {
       settings_dashboard_settings = {
         section_dashboard_settings = "Settings",
         section_default_voltage = "Default Theme Voltage",
+        section_voltage = "Voltage",
         section_default_link = "Default Theme Link Quality",
         default_link_colors = "Colour at alert levels",
         theme_config = "Configuration",
@@ -4429,6 +4430,8 @@ return {
       flights = "FLIGHTS",
       profile = "PROFILE",
       rates = "RATE",
+      profile_short = "PROF",
+      rates_short = "RATE",
       link = "LQ",
       voltage = "VOLTAGE",
       craft_name = "CRAFT NAME",
@@ -4565,6 +4568,7 @@ return {
       flight_time = "FLIGHT TIME",
       min = "MIN",
       max = "MAX",
+      max_value = "Max: %s",
       warning = "WARNING",
       critical = "CRITICAL",
       altitude_max = "MAX ALTITUDE",
@@ -5066,7 +5070,9 @@ return {
       loading = "Loading data...",
       connected = "Connected",
       no_msp_reply = "No MSP reply",
-      api_unsupported = "MSP API %s not supported"
+      api_unsupported = "MSP API %s not supported",
+      preparing_short = "Preparing",
+      restart_short = "Restart"
     }
   }
 }

@@ -68,17 +68,24 @@ flight controller reports.
 
 | Status | Meaning |
 | --- | --- |
+| Preparing suite | After an install or an update the suite compiles its installed files, or copies your data to its new folder, and does not connect until that is through. |
+| Restart the radio | That is through, and the link stays down until the radio has been restarted (see [What not to do](#what-not-to-do)). If copying your data to the new folder failed, the tool says so once when it opens (see [Configuration files](../reference/configuration-files.md#the-move-to-scriptsrfsuite)). |
 | Waiting for MSP link | No link to the flight controller yet: the receiver is off, not bound, or the telemetry link is down. |
 | Loading data... (n/m) | Linked; the connect chain is reading the flight controller's configuration, step *n* of *m*. |
 | No MSP reply | The link is up, but the flight controller did not answer an MSP request while the connect chain was running. |
 | MSP API x.y not supported | The flight controller's firmware is older than RFSuite supports (see the requirements in the README). |
 | Connected | Linked, and the connect chain has finished. |
 
+A zone in the top bar has room for one status line. Where *Preparing suite* or *Restart the radio*
+does not fit on that line, the tile shows *Preparing* or *Restart* instead; a top-bar widget made
+wide enough shows the whole line.
+
 ## Both widgets on one model
 
 With *RFSuite* and *RFSuite Service* on the same model, the dashboard does the background work and
-writes the log to the card, and the service widget stands down: its tile still shows the status, but
-it runs nothing itself. The service widget is then not needed and can be removed.
+writes the log to the card, and the service widget stands down: its tile still shows the status,
+*Preparing suite* and the restart request included while the dashboard holds the connection back,
+but it runs nothing itself. The service widget is then not needed and can be removed.
 
 If the dashboard is taken off the model, or stops running, the service widget notices within about
 half a second and takes the work over, the log to the card included. A flight that stays armed
@@ -92,8 +99,8 @@ across the change keeps its full flight time.
 - **Do not skip the restart after an install or an update.** The first start compiles the
   installed files; afterwards the dashboard and the service widget do not connect until the
   radio has been restarted, because the code they loaded before is still the previous build's.
-  The tool asks for the restart once its start screen closes, and the dashboard shows
-  *Suite updated. Please restart the radio.* (see [Configuration files](../reference/configuration-files.md)).
+  The tool asks for the restart once its start screen closes, the dashboard shows
+  *Suite updated. Please restart the radio.* and the service tile *Restart the radio* (see [Configuration files](../reference/configuration-files.md)).
 
 ## Related
 

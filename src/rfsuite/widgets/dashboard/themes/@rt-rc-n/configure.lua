@@ -195,10 +195,10 @@ function M.build(ctx)
     local i18n = ctx.i18n
     local cursorY = y
 
-    local sectionTitle = "@RT-RC Nitro Theme Voltage"
+    local sectionTitle = "Voltage"
     if i18n and i18n.t then
-        local translated = i18n.t("app.pages.settings_dashboard_settings.section_default_voltage")
-        if translated and translated ~= "app.pages.settings_dashboard_settings.section_default_voltage" and translated ~= "" then
+        local translated = i18n.t("app.pages.settings_dashboard_settings.section_voltage")
+        if translated and translated ~= "app.pages.settings_dashboard_settings.section_voltage" and translated ~= "" then
             sectionTitle = translated
         end
     end

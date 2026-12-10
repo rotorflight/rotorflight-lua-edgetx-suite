@@ -370,8 +370,66 @@ local function tickRuntimes(self)
   if s then s.event_context = nil end
 end
 
+-- The dashboard's own words for the wait (its compileStatusLine and splash title), nil while nothing
+-- is held: the same test as compileHoldsConnect, so a retry of the data move behind the connection
+-- keeps the normal status. The second value names the state for the log.
+--
+-- The pass is this widget's own once its gate has been asked (false: the gate holds nothing), else,
+-- while it has stood down from the start, the one the dashboard drives: both widgets run in one Lua
+-- state, so that is the same module table, found in the loader's cache. Never loaded from here: a
+-- tree that needs no pass has the module let go, and a load per repaint would bring it back for good.
+local PRECOMPILE_PATH = _G.rfsuite.paths.core .. "/lib/precompile.lua"
+
+local function compileStatusText(t)
+  local pass = Compile
+  if pass == nil then pass = _G.rfsuite.modules and _G.rfsuite.modules[PRECOMPILE_PATH] end
+  if type(pass) ~= "table" then return nil, nil end
+  if pass.isRunning() then
+    if pass.runsBehindConnection() then return nil, nil end
+    return (t and t("app.preparing")) or "Preparing suite", "compiling"
+  end
+  if not pass.needsRestart() then return nil, nil end
+  -- The short request, as the dashboard's splash title has it: a tile is often a small zone, and the
+  -- full sentence (and the one about a failed data move, which the tool reports) does not fit there.
+  return (t and t("app.restart_radio.title")) or "Restart the radio", "restart asked"
+end
+
+-- Where the tile's status line starts: below the title, both placed from the top of the zone.
+local function stateLineY(h)
+  return math.max(2, math.floor(h * 0.08)) + 20
+end
+
+-- Width and line height of a status text in the tile's font. `lcd.sizeText` answers for the font
+-- the label is drawn in; the estimate is only for a build that does not offer the call, with the
+-- small font's line heights (17 px, 23 px on 800x480; bin/dashboard/edgetx_font_widths.lua).
+local function statusTextSize(text)
+  local fn = lcd and lcd.sizeText
+  if type(fn) == "function" then
+    local ok, tw, th = pcall(fn, text, SMLSIZE)
+    tw, th = tonumber(tw), tonumber(th)
+    if ok and tw and th then return tw, th end
+  end
+  local large = (LCD_W or 480) >= 800
+  return math.floor(#text * (large and 10 or 7.5) + 0.5), large and 23 or 17
+end
+
+-- True when the zone has room below the title for only one line of status (a top-bar zone) and the
+-- text would wrap in it: the label would then show its first line only, cut mid-sentence. A wider
+-- top-bar widget that fits the whole text keeps it. Measured once per text and zone size.
+local function oneLineOnly(self, text)
+  local w = (self.zone and self.zone.w) or LCD_W or 320
+  local h = (self.zone and self.zone.h) or LCD_H or 172
+  if self._fitText ~= text or self._fitW ~= w or self._fitH ~= h then
+    local tw, th = statusTextSize(text)
+    self._fitText, self._fitW, self._fitH = text, w, h
+    self._fitOneLine = tw > w and (h - stateLineY(h)) < 2 * th
+  end
+  return self._fitOneLine
+end
+
 -- What the tile reports. Three states, in the order a start goes through them: no link, link up
--- with the connect chain still running, and ready.
+-- with the connect chain still running, and ready. Ahead of them the compile pass after an install
+-- and the restart it asks for: the connection is held back then, so "no link" would be wrong.
 local function readStatus(self)
   local status = { link = false, tasksDone = true, done = nil, total = nil, craftName = nil }
 
@@ -409,7 +467,24 @@ local function readStatus(self)
   local t = (self.i18n and type(self.i18n.t) == "function") and self.i18n.t or nil
   local mspErr = (s and s.mspLastError) or (_G.rfsuite and _G.rfsuite.diagnostics and _G.rfsuite.diagnostics.mspLastError)
   local mspErrorKind = (s and s.mspErrorKind) or (_G.rfsuite and _G.rfsuite.diagnostics and _G.rfsuite.diagnostics.mspErrorKind)
-  if not status.link then
+  local compileText, compileState = compileStatusText(t)
+  local oneLine = compileText ~= nil and oneLineOnly(self, compileText)
+  if oneLine then
+    -- The one-line form of the same line, looked up only where it is shown.
+    if compileState == "compiling" then
+      compileText = (t and t("widgets.service.preparing_short")) or "Preparing"
+    else
+      compileText = (t and t("widgets.service.restart_short")) or "Restart"
+    end
+  end
+  if compileState ~= self._compileShown or oneLine ~= (self._compileOneLine or false) then
+    self._compileShown, self._compileOneLine = compileState, oneLine
+    log("tile: " .. (compileState and ("compile pass holds the connection, " .. compileState .. (oneLine and ", one line" or "")
+      .. " (zone " .. tostring(self.zone and self.zone.w) .. "x" .. tostring(self.zone and self.zone.h) .. ")") or "link status"), "debug")
+  end
+  if compileText then
+    status.text = compileText
+  elseif not status.link then
     status.text = (t and t("widgets.service.waiting_for_link")) or "Waiting for MSP link"
   elseif status.refusedVersion then
     local fmt = (t and t("widgets.service.api_unsupported")) or "MSP API %s not supported"
@@ -440,8 +515,8 @@ local function buildTile(self, status)
 
   -- Everything is placed from the top so the tile degrades on a short zone: the craft name is the
   -- first line to fall off the bottom, and it is the least important of the three.
-  local titleY = math.max(2, math.floor(h * 0.08))
-  local stateY = titleY + 20
+  local stateY = stateLineY(h)
+  local titleY = stateY - 20
   local craftY = stateY + 26
 
   local children = {
