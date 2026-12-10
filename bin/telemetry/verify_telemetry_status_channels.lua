@@ -6,8 +6,9 @@
 --   offer      with the switch on, both words arriving and CRSF custom telemetry, the page offers to
 --              replace the single sensors the words carry; not with a word missing, in native CRSF
 --              mode or on S.Port; accepting deselects the singles and writes nothing yet;
---   save       a save that drops a single the flight controller sent asks first, naming it as
---              replaced; cancel writes nothing, confirm writes every other slot where it was;
+--   save       a save that drops a single the flight controller sent has the host ask the page's own
+--              question, naming it as replaced, and no second one; the write keeps every other slot
+--              where it was;
 --   default    the default button selects the same sensors as before, singles included;
 --   mixed      a flight controller with only one of the two reads the switch off, and a save that
 --              leaves it alone keeps that one.
@@ -192,16 +193,14 @@ scenario("save", function()
   local h = newPage()
   h:load({ 120, 121 })
   h:button("Replace").press()
-  eq(h.page.onSave(h.ctx or { i18n = nil, reportSave = function() end }), true, "save: accepted")
-  eq(#h.dialogs, 1, "save: asks first")
-  local d = h.dialogs[1] or {}
-  eq(string.find(d.message or "", "Arming Flags", 1, true) ~= nil, true, "save: names the arming flags")
-  eq(string.find(d.message or "", "Replaced by the status channels", 1, true) ~= nil, true, "save: says replaced")
+  -- The host asks the page for its question and writes only on Yes (ui/home.lua).
+  local q = h.page.getSaveConfirm and h.page.getSaveConfirm({}) or {}
+  eq(q.always, true, "save: asked whatever the preference says")
+  eq(string.find(q.message or "", "Arming Flags", 1, true) ~= nil, true, "save: names the arming flags")
+  eq(string.find(q.message or "", "Replaced by the status channels", 1, true) ~= nil, true, "save: says replaced")
   eq(#h:writes(), 0, "save: nothing written while asking")
-  d.onCancel()
-  eq(#h:writes(), 0, "save: cancel writes nothing")
-  h.page.onSave({ reportSave = function() end })
-  h.dialogs[2].onConfirm()
+  eq(h.page.onSave({ reportSave = function() end }), true, "save: accepted")
+  eq(#h.dialogs, 0, "save: the page raises no second question of its own")
   local writes = h:writes()
   eq(#writes, 1, "save: confirm writes once")
   local payload = writes[1] and writes[1].payload or {}
@@ -220,29 +219,9 @@ scenario("save", function()
   g.ui.runtime.boolSetters = g.ui.runtime.boolSetters or {}
   g:build("battery")
   g:switch("Battery Voltage").set(false)
+  eq(g.page.getSaveConfirm and g.page.getSaveConfirm({}), nil, "save: an unrelated edit keeps the usual question")
   g.page.onSave({ reportSave = function() end })
-  eq(#g.dialogs, 0, "save: an unrelated edit saves without the question")
   eq(#g:writes(), 1, "save: and writes")
-end)
-
-scenario("confirm_unavailable", function()
-  -- The question cannot be shown: the save is refused, nothing is written.
-  local h = newPage()
-  h:load({ 120, 121 })
-  h:button("Replace").press()
-  local refused = {}
-  -- The dialog module answers that it did not show.
-  local dialogs = h.dialogs
-  local _, modules = nil, nil
-  for i = 1, 30 do
-    local key, value = debug.getupvalue(h.page.onSave, i)
-    if not key then break end
-    if key == "ConfirmDialog" then debug.setupvalue(h.page.onSave, i, { show = function() return false end }) end
-  end
-  local ok = h.page.onSave({ reportSave = function(r) refused[#refused + 1] = r end })
-  eq(ok, false, "confirm_unavailable: save refused")
-  eq(#refused, 1, "confirm_unavailable: reported")
-  eq(#h:writes(), 0, "confirm_unavailable: nothing written")
 end)
 
 scenario("default", function()

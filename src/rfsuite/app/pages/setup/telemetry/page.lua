@@ -945,6 +945,30 @@ function M.canSave()
     and #ui.telemetryBuffer >= 52
 end
 
+-- A save that drops singles the status channels carry says so in place of the generic question,
+-- also where the preference switches that one off: they are replaced, not removed, since the radio
+-- keeps them under the same names. The host raises it and writes only on Yes.
+function M.getSaveConfirm(ctx)
+  if not M.canSave() then return nil end
+  ensureDeps()
+  local replaced = replacedOnSave()
+  if #replaced == 0 or countSlotsInUse() > MAX_SLOTS then return nil end
+
+  local i18n = ctx and ctx.i18n
+  local names = {}
+  for i = 1, #replaced do
+    local item = SENSOR_BY_ID[replaced[i]]
+    names[i] = pageText(i18n, item.labelKey, item.labelFallback)
+  end
+  local messageFormat = pageText(i18n, "replace_confirm_format",
+    "Replaced by the status channels: %s. The radio keeps them under the same names. Frees %d slots. Save now?")
+  return {
+    always = true,
+    title = pageText(i18n, "set_defaults_title", "Telemetry Sensors"),
+    message = string.format(messageFormat, table.concat(names, ", "), #replaced)
+  }
+end
+
 function M.onSave(ctx)
   if not M.canSave() then return false, "loaded_data_missing" end
   if not SavePipeline then SavePipeline = loadModule("tasks/msp/save_pipeline.lua") end
@@ -963,54 +987,19 @@ function M.onSave(ctx)
     return false
   end
 
-  local function write()
-    local payload = buildWritePayload(collectSelectedSensors())
-    local ok, err = queueTelemetryWrite(payload)
-    if not ok then
-      if ctx and type(ctx.reportSave) == "function" then
-        ctx.reportSave({
-          title = pageText(ctx and ctx.i18n, "save_error_title", "Error"),
-          message = tostring(err or "MSP write failed")
-        })
-      end
-      return false
-    end
-    return true
-  end
-
-  -- Singles the status channels replace are named once more before they leave the flight
-  -- controller's list: replaced, not removed, since the radio keeps them under the same names.
-  local replaced = replacedOnSave()
-  if #replaced > 0 then
-    local names = {}
-    for i = 1, #replaced do
-      local item = SENSOR_BY_ID[replaced[i]]
-      names[#names + 1] = pageText(ctx and ctx.i18n, item.labelKey, item.labelFallback)
-    end
-    local messageFormat = pageText(ctx and ctx.i18n, "replace_confirm_format",
-      "Replaced by the status channels: %s. The radio keeps them under the same names. Frees %d slots.")
-    local shown = ConfirmDialog and type(ConfirmDialog.show) == "function" and ConfirmDialog.show({
-      title = pageText(ctx and ctx.i18n, "set_defaults_title", "Telemetry Sensors"),
-      message = string.format(messageFormat, table.concat(names, ", "), #replaced),
-      onConfirm = function()
-        -- The question can stand while a read lands: check again before the write goes out.
-        if not M.canSave() then return end
-        write()
-      end,
-      onCancel = function() end
-    })
-    if shown then return true end
-    -- The question could not be shown: nothing leaves without it.
+  local payload = buildWritePayload(selected)
+  local ok, err = queueTelemetryWrite(payload)
+  if not ok then
     if ctx and type(ctx.reportSave) == "function" then
       ctx.reportSave({
         title = pageText(ctx and ctx.i18n, "save_error_title", "Error"),
-        message = pageText(ctx and ctx.i18n, "replace_confirm_failed", "The question could not be shown; nothing was saved.")
+        message = tostring(err or "MSP write failed")
       })
     end
     return false
   end
 
-  return write()
+  return true
 end
 
 function M.build(ctx)

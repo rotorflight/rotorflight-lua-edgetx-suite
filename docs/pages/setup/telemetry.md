@@ -65,9 +65,9 @@ With the switch on, both packed sensors arriving on the radio and CRSF in custom
 shows how many of the six single sensors are also selected, and a **Replace** button. Replace
 switches those singles off, freeing their slots on the flight controller; nothing changes until
 Save. In their group a replaced single reads *(via status channels)*, and switching it on again
-keeps it deliberately. When a save drops a single the flight controller was sending, it first asks
-and names the sensors as replaced, since the radio keeps them under the same names; Cancel writes
-nothing. The offer is not shown on S.Port, where the radio decodes the sensors itself, nor in native
+keeps it deliberately. When a save drops a single the flight controller was sending, its question
+names the sensors as replaced, since the radio keeps them under the same names; it takes the place
+of the usual save question and is asked even when *Confirm on Save* is off. No writes nothing. The offer is not shown on S.Port, where the radio decodes the sensors itself, nor in native
 CRSF mode, where no custom sensor is sent. The Star button still selects the singles as before.
 
 ## Sensor Slots & Limits
