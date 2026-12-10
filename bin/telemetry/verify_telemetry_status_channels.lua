@@ -6,6 +6,10 @@
 --   offer      with the switch on, both words arriving and CRSF custom telemetry, the page offers to
 --              replace the single sensors the words carry; not with a word missing, in native CRSF
 --              mode or on S.Port; accepting deselects the singles and writes nothing yet;
+--              The offer is checked again when it is taken. Switching the two off takes a
+--              replacement of this visit back;
+--   label      a replaced single's label follows its own switch;
+--   lost       a save that would leave a reading with neither word nor single asks, naming it;
 --   save       a save that drops a single the flight controller sent has the host ask the page's own
 --              question, naming it as replaced, and no second one; the write keeps every other slot
 --              where it was;
@@ -52,6 +56,11 @@ local function newPage(opts)
       appendSectionHeader = function() end,
       SECTION_H = 30,
       appendRadioSwitch = function(_, _, _, _, label, getter, setter)
+        if type(label) == "function" then
+          h.labels = h.labels or {}
+          h.labels[#h.labels + 1] = label
+          label = label()
+        end
         h.switches[#h.switches + 1] = { label = label, get = getter, set = setter }
         return 30
       end
@@ -222,6 +231,69 @@ scenario("save", function()
   eq(g.page.getSaveConfirm and g.page.getSaveConfirm({}), nil, "save: an unrelated edit keeps the usual question")
   g.page.onSave({ reportSave = function() end })
   eq(#g:writes(), 1, "save: and writes")
+end)
+
+-- The rest of the page's question: what it says of ARM, and of readings nothing carries any more.
+scenario("arm", function()
+  local h = newPage()
+  h:load({ 120, 121 })
+  h:button("Replace").press()
+  local q = h.page.getSaveConfirm({}) or {}
+  eq(string.find(q.message or "", "ARM then reads only 0 or 1", 1, true) ~= nil, true, "arm: the question says what becomes of ARM")
+  h:build("status")
+  h:switch("Arming Flags (via status channels)").set(true)
+  q = h.page.getSaveConfirm({}) or {}
+  eq(string.find(q.message or "", "Replaced by the status channels", 1, true) ~= nil, true, "arm: still asked for the others")
+  eq(string.find(q.message or "", "ARM", 1, true), nil, "arm: not mentioned when the flags stay selected")
+end)
+
+scenario("label", function()
+  local h = newPage()
+  h:load({ 120, 121 })
+  h:button("Replace").press()
+  h.labels = nil
+  h:build("status")
+  local row = h:switch("Arming Flags (via status channels)")
+  local label = h.labels and h.labels[1]
+  eq(type(label), "function", "label: a covered single's label is a getter")
+  row.set(true)
+  eq(label and label(), "Arming Flags", "label: plain once the single is on again")
+  row.set(false)
+  eq(label and label(), "Arming Flags (via status channels)", "label: and back")
+end)
+
+scenario("lost", function()
+  -- Replace, then the switch off: the singles come back, nothing is asked.
+  local h = newPage()
+  h:load({ 120, 121 })
+  h:button("Replace").press()
+  h:switch("Status channels").set(false)
+  for _, id in ipairs(COVERED) do eq(h.ui.config[id], true, "lost: switching off restores " .. id) end
+  local q = h.page.getSaveConfirm({})
+  eq(q and string.find(q.message, "Arming Flags", 1, true), nil, "lost: the restored arming flags are not named")
+  -- Replaced in an earlier visit: nothing to restore, so the save asks whatever the preference says.
+  local g = newPage()
+  g:load({ 120, 121 })
+  for _, id in ipairs(COVERED) do g.ui.config[id] = false; g.ui.loadedCovered[id] = false end
+  eq(g.page.getSaveConfirm({}), nil, "lost: nothing asked while the words stay on")
+  g:switch("Status channels").set(false)
+  q = g.page.getSaveConfirm({}) or {}
+  eq(q.always, true, "lost: asked whatever the preference says")
+  eq(string.find(q.message or "", "No longer sent: Arming Flags", 1, true) ~= nil, true, "lost: names the arming flags")
+  -- Never had the words: no question.
+  local n = newPage()
+  n:load({})
+  n:switch("Status channels").set(true); n:switch("Status channels").set(false)
+  n:build("battery"); n:switch("Battery Voltage").set(false)
+  eq(n.page.getSaveConfirm({}), nil, "lost: not for a flight controller that did not send the words")
+  -- The word stops between the offer and the press.
+  local live = { STAT = true, SCFG = true }
+  local p = newPage({ live = live })
+  p:load({ 120, 121 })
+  local b = p:button("Replace")
+  live.SCFG = false
+  b.press()
+  eq(p.ui.config[90], true, "offer: a word that stopped arriving takes the offer back")
 end)
 
 scenario("sport", function()
