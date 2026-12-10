@@ -1154,18 +1154,26 @@ function M.new(runtime, transport, mathModule, labels)
       self:field("motor_config", "use_dshot_telemetry", dshot and 1 or 0, true)
     end
   end
+  -- The mixer servos the swash type and the tail need, whatever the board's outputs: none without a
+  -- swashplate, two on the 90 degree types (5 and 6), three otherwise; servo 4 for a servo tail.
+  function w:neededServos()
+    local swash = self.data.mixer_config.swash_type
+    local cyclic = swash == 0 and 0 or (swash == 5 or swash == 6) and 2 or 3
+    local list = {}; for i = 0, cyclic - 1 do list[#list + 1] = i end
+    if not self:motorised() then list[#list + 1] = 3 end
+    return list
+  end
+  -- The needed servos that have a PWM output.
   function w:servos()
     local d = self.data.servo_configurations
     if not d then return {} end
-    local swash = self.data.mixer_config.swash_type
-    local cyclic = swash == 0 and 0 or (swash == 5 or swash == 6) and 2 or 3
     local count = math.min(d.servo_count, self.data.status.servo_count or 0)
     for i = 1, 12 do
       local mask = self.data.serial_config["port_" .. i .. "_function_mask"] or 0
       if (mask & (262144 | 524288)) ~= 0 then count = math.max(0, d.servo_count - 18); break end
     end
-    local list = {}; for i = 0, math.min(cyclic, count, 8) - 1 do list[#list + 1] = i end
-    if not self:motorised() and count >= 4 then list[#list + 1] = 3 end
+    local list = self:neededServos()
+    for i = #list, 1, -1 do if list[i] >= count then list[i] = nil end end
     return list
   end
   function w:tick()

@@ -22,15 +22,6 @@ return function(w)
   -- The mixer servos the cards are for. w:servos() counts the PWM outputs, and the other steps
   -- rely on that; on the bus every mixer servo has its channel, so the swash type and the tail
   -- decide, whatever the PWM count (a PWM index past it would name a bus record instead).
-  -- The mixer servos the helicopter needs; on the bus every one of them has its channel.
-  local function required()
-    local swashType = w.data.mixer_config.swash_type
-    local cyclic = swashType == 0 and 0 or (swashType == 5 or swashType == 6) and 2 or 3
-    local list = {}
-    for i = 0, cyclic - 1 do list[#list + 1] = i end
-    if not w:motorised() then list[#list + 1] = 3 end
-    return list
-  end
   local function identities()
     if not onBus() then
       -- A PWM index at or past the PWM count would name a bus record in the packed table.
@@ -38,7 +29,7 @@ return function(w)
       for _, i in ipairs(w:servos()) do if i < pwmCount then list[#list + 1] = i end end
       return list
     end
-    return required()
+    return w:neededServos()
   end
   local roles = {
     { L.rolePitch, L.roleRoll, L.roleCollective },
@@ -150,9 +141,9 @@ return function(w)
   w.validate = function()
     -- Connect lets a bus helicopter through on few PWM outputs; with PWM picked here, the servos
     -- past the PWM count have no card and cannot be checked.
-    if busOut and not onBus() and #swash + (tailServo and 1 or 0) < #required() then
+    if busOut and not onBus() and #swash + (tailServo and 1 or 0) < #w:neededServos() then
       w.message = L.servoMissing
-      if w.logInfo then w:log("info", "servo step: PWM picked, %s PWM servo outputs for %s servos", pwmCount, #required()) end
+      if w.logInfo then w:log("info", "servo step: PWM picked, %s PWM servo outputs for %s servos", pwmCount, #w:neededServos()) end
       return false
     end
     for _, c in ipairs(swash) do

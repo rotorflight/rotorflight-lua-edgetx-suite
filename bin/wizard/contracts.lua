@@ -7090,6 +7090,30 @@ return function(h)
       step(w,"connect")
       check(not w.validate(),tag.."without bus output the missing PWM outputs still stop it")
     end
+    -- Connect and the Servos step go by one rule, for every swash type and both tails. A type past
+    -- the six the firmware names is included: the steps must not read it differently either.
+    local expected={[0]="","1, 2, 3","1, 2, 3","1, 2, 3","1, 2, 3","1, 2","1, 2","1, 2, 3"}
+    h.setServoCount(22)
+    local full={22};local template=h.api("servo_configurations").simulatorResponse
+    for slot=0,21 do for i=2,17 do full[#full+1]=template[i] end end
+    h.fixtures[120]=full
+    local w=world();settle(w);w.rebootPending=nil
+    for swash=0,7 do
+      for tail=0,1 do
+        w.data.mixer_config.swash_type,w.data.mixer_config.tail_rotor_mode=swash,tail
+        local tag="CORE connect swash "..swash.." tail "..tail..": "
+        local want=expected[swash]
+        if tail==0 then want=want..(want=="" and "4" or ", 4") end
+        local listed
+        for _,row in ipairs(step(w,"connect")[1].rows) do if row.label==L.servos then listed=row.get() end end
+        local carded={}
+        for _,card in ipairs(step(w,"servos")) do
+          if card.servo then carded[#carded+1]=tostring(card.servo.index+1) end
+        end
+        eq(listed,want,tag.."Connect names the servos the mixer drives")
+        eq(table.concat(carded,", "),want,tag.."the Servos step has a card for the same servos")
+      end
+    end
     h.fixtures[120]=nil;h.setServoCount(4)
   end)
   return cases
