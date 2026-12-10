@@ -90,6 +90,55 @@ do
   check(angle == 150, "a max arc sweeps to the recorded value (" .. tostring(angle) .. ")")
 end
 
+-- 2b. The maximum under an arc with arcmax: without a maxprefix (or with false) it is the
+--     translated pattern widgets.dashboard.max_value, formatted around the value; a theme's own
+--     maxprefix stays in front of the value.
+do
+  -- Every label whose text is a getter, in the order the arc pushes them.
+  local function texts(nodes)
+    local out = {}
+    for _, n in ipairs(nodes) do
+      if n.type == "label" and type(n.text) == "function" then out[#out + 1] = tostring(n.text()) end
+    end
+    return out
+  end
+  -- Exactly two getter labels: the live reading first, the maximum second.
+  local function hasText(list, want)
+    return #list == 2 and list[1] == "500" and list[2] == want
+  end
+  local function arcBox(prefix)
+    return { type = "gauge", subtype = "arc", source = "rpm", min = 0, max = 2000, arcstart = 0, arcend = 200,
+      arcmax = true, maxprefix = prefix, maxunit = "", maxdecimals = 0 }
+  end
+  local asked
+  local function withPattern(pattern)
+    local s = flightState(500, 1500)
+    s.i18n = { t = function(key) asked = key return pattern end }
+    return s
+  end
+
+  local list = texts(render(arcBox(nil), flightState(500, 1500)))
+  check(hasText(list, "Max: 1500"), "without an i18n context the maximum reads Max: 1500 (" ..
+    table.concat(list, " | ") .. ")")
+
+  asked = nil
+  list = texts(render(arcBox(nil), withPattern("%s max")))
+  check(asked == "widgets.dashboard.max_value", "the label asks for widgets.dashboard.max_value (" ..
+    tostring(asked) .. ")")
+  check(hasText(list, "1500 max"), "a pattern with the word after the value puts it after (" ..
+    table.concat(list, " | ") .. ")")
+
+  list = texts(render(arcBox(false), withPattern("Peak value %s")))
+  check(hasText(list, "Peak value 1500"), "maxprefix = false takes the pattern as an unset one does (" ..
+    table.concat(list, " | ") .. ")")
+
+  asked = nil
+  list = texts(render(arcBox("Peak "), withPattern("%s max")))
+  check(hasText(list, "Peak 1500"), "a theme's own maxprefix stays in front of the value (" ..
+    table.concat(list, " | ") .. ")")
+  check(asked == nil, "with its own maxprefix the arc does not ask for the pattern")
+end
+
 -- 3. With Fahrenheit chosen, a temperature bar labels the value in Fahrenheit, as it fills.
 do
   _G.rfsuite.preferences = _G.rfsuite.preferences or {}

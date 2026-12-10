@@ -4330,16 +4330,6 @@ readTelemetry = function(state, audioState)
     setField("voltage", voltageValue)
   end
 
-  -- Published rather than computed here, because the announcement in lib/audio.lua decides the
-  -- same question and a second reading of it would drift. The audio state is handed in as the
-  -- memo the test needs, so the one piece of history behind it is cleared on the connection
-  -- edges that already clear it and nowhere else. Plain assignment and not setField: this is
-  -- derived from readings that have just been taken, not a reading of its own, and nothing about
-  -- it should look to the rest of the pass like telemetry that changed.
-  if DashboardAudio and type(DashboardAudio.mainPowerLost) == "function" then
-    state.mainPowerLost = DashboardAudio.mainPowerLost(state, audioState)
-  end
-
   -- Where the count in use came from, kept beside it: "sensor", "config" or "voltage". A count
   -- from the voltage is a guess; the last count the sensor gave is kept across connections
   -- (`cellSensorCount`, forgotten when a wait for it runs out), and a guess that differs from it
@@ -4401,7 +4391,7 @@ readTelemetry = function(state, audioState)
   -- Whether the pack the model came up with was full: judged once per connection by lib/audio.lua's
   -- *Pack Not Full* check, which takes it whether or not that announcement is switched on, and only
   -- READ here, from the audio state that latches it, to publish it for a theme the way
-  -- `mainPowerLost` is published above. Not judged here: this read runs from the first pass of a
+  -- `mainPowerLost` is published below. Not judged here: this read runs from the first pass of a
   -- connection, while the voltage it has can still be the previous pack's. Nil until judged, so a theme
   -- reading it with `== true` draws exactly what it drew before the verdict existed.
   if DashboardAudio and type(DashboardAudio.packVerdict) == "function" then
@@ -4420,8 +4410,24 @@ readTelemetry = function(state, audioState)
   end
   if type(armTaken) == "number" and bit32 then
     setField("armed", bit32.btest(armTaken, 1))
+    state.armedTaken = true
   elseif type(armTaken) == "number" then
     setField("armed", armTaken ~= 0)
+    state.armedTaken = true
+  elseif type(armState) == "number" then
+    -- Answered but refused: whatever `armed` holds is no longer this moment's arm state.
+    state.armedTaken = false
+  end
+
+  -- Published rather than computed here, because the announcement in lib/audio.lua decides the
+  -- same question and a second reading of it would drift. The audio state is handed in as the
+  -- memo the test needs, so the one piece of history behind it is cleared on the connection
+  -- edges that already clear it and nowhere else. Plain assignment and not setField: this is
+  -- derived from readings that have just been taken, not a reading of its own, and nothing about
+  -- it should look to the rest of the pass like telemetry that changed. After the arm state, which
+  -- the test reads: a pack falling at idle current counts as unplugged on its own only while disarmed.
+  if DashboardAudio and type(DashboardAudio.mainPowerLost) == "function" then
+    state.mainPowerLost = DashboardAudio.mainPowerLost(state, audioState)
   end
 
   local rss1 = readFirstNumber(RSS1_SOURCES, state.rss1)
@@ -4631,6 +4637,9 @@ function Runtime.new(zone, options)
       -- Set the first time the arm sensor answers with a number, and never inferred from `armed`
       -- being false: see readTelemetry.
       armedSeen = false,
+      -- A reading was taken into `armed` (not only answered and refused); lib/audio.lua's main
+      -- power test reads the arm state only from a taken one.
+      armedTaken = false,
       hadArmedFlight = false,
       hadInflightFlight = false,
       prevArmed = false,
@@ -5304,6 +5313,7 @@ function Runtime.new(zone, options)
       -- Whether the arm sensor has been read at all this session. Cleared with the rest, because
       -- a new flight controller is a new answer to that question.
       self.state.armedSeen = false
+      self.state.armedTaken = false
       self.state.batteryCellCount = 0
       self.state.batteryCellSource = nil
       -- What the link sources derived for the last session. The diversity latch above all:

@@ -3987,6 +3987,7 @@ return {
       settings_dashboard_settings = {
         section_dashboard_settings = "Einstellungen",
         section_default_voltage = "Standard-Spannung",
+        section_voltage = "Spannung",
         section_default_link = "Standard-Linkqualität",
         default_link_colors = "Bei Alarmstufen färben",
         theme_config = "Design-Konfiguration",
@@ -4422,6 +4423,8 @@ return {
       flights = "FLÜGE",
       profile = "PROFIL",
       rates = "RATEN",
+      profile_short = "PROF",
+      rates_short = "RATE",
       link = "LQ",
       voltage = "SPANNUNG",
       craft_name = "MODELLNAME",
@@ -4558,6 +4561,7 @@ return {
       flight_time = "FLUGZEIT",
       min = "MIN",
       max = "MAX",
+      max_value = "Max: %s",
       warning = "WARNUNG",
       critical = "KRITISCH",
       altitude_max = "MAX HÖHE",
@@ -5051,7 +5055,9 @@ return {
       loading = "Lade Daten...",
       connected = "Verbunden",
       no_msp_reply = "Keine MSP-Antwort",
-      api_unsupported = "MSP-API %s nicht unterstützt"
+      api_unsupported = "MSP-API %s nicht unterstützt",
+      preparing_short = "Bereite vor",
+      restart_short = "Neustart"
     }
   }
 }
