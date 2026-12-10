@@ -382,7 +382,21 @@ local function replacedOnSave()
   return ids
 end
 
+-- The covered readings nothing would carry after a save: the flight controller sent both words when
+-- the page loaded, the switch is off now and the single is not selected either.
+local function lostOnSave()
+  local ids = {}
+  if ui.loadedStatus ~= true or not statusChannelsOffered() or statusChannelsOn() then return ids end
+  for i = 1, #COVERED_BY_STATUS do
+    local id = COVERED_BY_STATUS[i]
+    if ui.config[id] ~= true then ids[#ids + 1] = id end
+  end
+  return ids
+end
+
 local function rememberLoadedCovered()
+  ui.loadedStatus = statusChannelsOn()
+  ui.replacedByOffer = nil
   ui.loadedCovered = {}
   for i = 1, #COVERED_BY_STATUS do
     local id = COVERED_BY_STATUS[i]
@@ -816,21 +830,17 @@ local function statusSwitchSetter(value)
   for i = 1, #STATUS_CHANNEL_IDS do
     ui.config[STATUS_CHANNEL_IDS[i]] = enabled
   end
+  -- Without the words nothing carries what the offer replaced in this visit: it comes back.
+  local ids = not enabled and ui.replacedByOffer
+  if ids then
+    for i = 1, #ids do ui.config[ids[i]] = true end
+    ui.replacedByOffer = nil
+    logInfo(string.format("%d replaced single sensor(s) selected again", #ids))
+  end
   markDirty()
   refreshCount()
   logInfo(enabled and "status channels switched on" or "status channels switched off")
   -- The replace offer below the switch depends on it.
-  requestRebuild()
-end
-
--- The pilot accepted the offer: the covered singles are deselected. Nothing is written until Save,
--- which names them once more.
-local function acceptReplacement()
-  local ids = coveredSelected()
-  for i = 1, #ids do ui.config[ids[i]] = false end
-  markDirty()
-  refreshCount()
-  logInfo(string.format("%d single sensor(s) replaced by the status channels", #ids))
   requestRebuild()
 end
 
@@ -839,6 +849,23 @@ end
 local function replacementOffered()
   return statusChannelsOffered() and statusChannelsOn() and derivesSingles()
     and #coveredSelected() > 0 and statusWordsLive()
+end
+
+-- The pilot accepted the offer: the covered singles are deselected. Nothing is written until Save,
+-- which names them once more. The offer is drawn when the page is built, so a word that stopped
+-- arriving since takes it back here.
+local function acceptReplacement()
+  if not replacementOffered() then
+    requestRebuild()
+    return
+  end
+  local ids = coveredSelected()
+  for i = 1, #ids do ui.config[ids[i]] = false end
+  ui.replacedByOffer = ids
+  markDirty()
+  refreshCount()
+  logInfo(string.format("%d single sensor(s) replaced by the status channels", #ids))
+  requestRebuild()
 end
 
 local function getGroupOpener(groupKey)
@@ -947,11 +974,17 @@ end
 
 -- A save that drops singles the status channels carry says so in place of the generic question,
 -- also where the preference switches that one off: they are replaced, not removed, since the radio
--- keeps them under the same names. The host raises it and writes only on Yes.
+-- keeps them under the same names. A save after which neither the words nor the single carry a
+-- reading says that as well. The host raises it and writes only on Yes.
 function M.getSaveConfirm(ctx)
   if not M.canSave() then return nil end
   ensureDeps()
+  local lost = false
   local replaced = replacedOnSave()
+  if #replaced == 0 then
+    replaced = lostOnSave()
+    lost = true
+  end
   if #replaced == 0 or countSlotsInUse() > MAX_SLOTS then return nil end
 
   local i18n = ctx and ctx.i18n
@@ -960,12 +993,22 @@ function M.getSaveConfirm(ctx)
     local item = SENSOR_BY_ID[replaced[i]]
     names[i] = pageText(i18n, item.labelKey, item.labelFallback)
   end
-  local messageFormat = pageText(i18n, "replace_confirm_format",
-    "Replaced by the status channels: %s. The radio keeps them under the same names. Frees %d slots. Save now?")
+  local messageFormat
+  if lost then
+    messageFormat = pageText(i18n, "lost_confirm_format",
+      "No longer sent: %s. The suite and the dashboard then go without. Save now?")
+  elseif replaced[1] == 90 then
+    -- The radio's ARM then carries the armed bit alone, which a switch on another of its values notices.
+    messageFormat = pageText(i18n, "replace_confirm_arm_format",
+      "Replaced by the status channels: %s. The radio keeps their names. ARM then reads only 0 or 1: check switches that use it. Save now?")
+  else
+    messageFormat = pageText(i18n, "replace_confirm_format",
+      "Replaced by the status channels: %s. The radio keeps their names. Save now?")
+  end
   return {
     always = true,
     title = pageText(i18n, "set_defaults_title", "Telemetry Sensors"),
-    message = string.format(messageFormat, table.concat(names, ", "), #replaced)
+    message = string.format(messageFormat, table.concat(names, ", "))
   }
 end
 
@@ -1050,8 +1093,10 @@ function M.build(ctx)
       -- The two status sensors are the switch above the groups, not rows of their own.
       if isOffered(sensorId) and not (IS_STATUS_CHANNEL[sensorId] and statusChannelsOffered()) then
         local labelText = pageText(i18n, item.labelKey, item.labelFallback)
-        if viaStatus and IS_COVERED_BY_STATUS[sensorId] and ui.config[sensorId] ~= true then
-          labelText = string.format(viaFormat, labelText)
+        if viaStatus and IS_COVERED_BY_STATUS[sensorId] then
+          -- A getter: the row's own switch changes it without a rebuild.
+          local plainText, viaText = labelText, string.format(viaFormat, labelText)
+          labelText = function() return ui.config[sensorId] == true and plainText or viaText end
         end
         cursorY = cursorY + Controls.appendRadioSwitch(
           children,
