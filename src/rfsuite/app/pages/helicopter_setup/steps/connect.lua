@@ -1,10 +1,10 @@
 return function(w)
   local L = w.L
-  -- w:servos() counts the PWM outputs. With bus servo output on (STATUS counts the PWM servos and
-  -- 18 bus servos), every mixer servo also has its bus channel, so the PWM count is no limit.
+  -- w:servos() counts the PWM outputs. With bus servo output on, every mixer servo also has its bus
+  -- channel, so the PWM count is no limit.
   local function busOut()
-    local configs = w.data.servo_configurations
-    return configs ~= nil and configs.servo_count > 8
+    local _, on = w:servoLayout()
+    return on
   end
   w.validate = function()
     if w.rebootPending then return w:ack("unplugged") end

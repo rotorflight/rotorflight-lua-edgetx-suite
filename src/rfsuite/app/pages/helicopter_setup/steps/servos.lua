@@ -7,14 +7,11 @@ return function(w)
   local FAR = 100  -- a centre further than this from the band's should move the arm a spline
   w.servoTest = w.servoTest or {}
   local t = w.servoTest
-  -- With bus servo output on, the flight controller counts its PWM servos and then 18 bus servos,
-  -- and bus servo n follows mixer servo n as PWM servo n does. Which of the two has a servo cannot
-  -- be read, so the pilot picks; bus by default. A bus servo takes its override at the raw index
-  -- 8 + n and its record at the packed index PWM count + n, the two index spaces
-  -- app/pages/setup/servos/bus/page.lua describes.
-  local count = w.data.servo_configurations.servo_count
-  local busOut = count > 8
-  local pwmCount = busOut and count - 18 or count
+  -- With bus servo output on, bus servo n follows mixer servo n as PWM servo n does. Which of the
+  -- two has a servo cannot be read, so the pilot picks; bus by default. A bus servo takes its
+  -- override at the raw index 8 + n and its record at the packed index PWM count + n, the two index
+  -- spaces app/pages/setup/servos/bus/page.lua describes.
+  local pwmCount, busOut = w:servoLayout()
   local function onBus() return busOut and w.servoOutputs ~= "pwm" end
   -- The override index and the record index of the output that mixer servo n drives here.
   local function overrideIndex(n) return onBus() and 8 + n or n end
@@ -23,13 +20,7 @@ return function(w)
   -- rely on that; on the bus every mixer servo has its channel, so the swash type and the tail
   -- decide, whatever the PWM count (a PWM index past it would name a bus record instead).
   local function identities()
-    if not onBus() then
-      -- A PWM index at or past the PWM count would name a bus record in the packed table.
-      local list = {}
-      for _, i in ipairs(w:servos()) do if i < pwmCount then list[#list + 1] = i end end
-      return list
-    end
-    return w:neededServos()
+    return onBus() and w:neededServos() or w:servos()
   end
   local roles = {
     { L.rolePitch, L.roleRoll, L.roleCollective },

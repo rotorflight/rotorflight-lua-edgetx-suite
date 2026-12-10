@@ -7116,5 +7116,43 @@ return function(h)
     end
     h.fixtures[120]=nil;h.setServoCount(4)
   end)
+  -- Whether bus servo output is on is one rule for every step, and the servo count decides it: the
+  -- servo table the steps index is laid out by that count. The port functions can say otherwise.
+  case("CORE.bus-output-one-rule",function()
+    local function connectPasses(w)
+      w.step=10;w.rebootPending=nil
+      w.checks.connected,w.checks.blades=true,true
+      -- As in D7: the motor protocol off, so only the servo condition decides.
+      local entries=w:motorProtocols()
+      w.data.motor_config.motor_pwm_protocol=entries[#entries][1];w.data.motor={motor_1=0,motor_2=0}
+      step(w,"connect")
+      return w.validate()
+    end
+    -- The count says bus, no port says so (the port list omits a port that is not available): a
+    -- servo past the PWM count is a bus record, so it is no PWM servo.
+    for _,pwm in ipairs({2,3}) do
+      local count=pwm+18
+      local tag="CORE bus by count, "..pwm.." PWM: "
+      h.setServoCount(count)
+      local full={count};local template=h.api("servo_configurations").simulatorResponse
+      for slot=0,count-1 do for i=2,17 do full[#full+1]=template[i] end end
+      h.fixtures[120]=full
+      local w=world();settle(w)
+      w.data.mixer_config.tail_rotor_mode=0
+      eq(table.concat(w:servos(),","),pwm==2 and "0,1" or "0,1,2",tag.."only the PWM servos count as PWM servos")
+      eq(step(w,"servos")[2].title,L.servoOutputsTitle,tag.."the Servos step offers the output choice")
+      check(connectPasses(w),tag.."Connect passes")
+    end
+    -- A port says bus, the count does not (firmware built without bus servos): the table holds the
+    -- PWM servos alone, and all of them stay usable.
+    h.setServoCount(4);h.fixtures[120]=nil
+    local w=world();settle(w)
+    w.data.mixer_config.tail_rotor_mode=0
+    w.data.serial_config.port_1_function_mask=262144
+    local tag="CORE bus by port only: "
+    eq(table.concat(w:servos(),","),"0,1,2,3",tag.."the four PWM servos stay")
+    check(step(w,"servos")[2].title~=L.servoOutputsTitle,tag.."the Servos step offers no output choice")
+    check(connectPasses(w),tag.."Connect passes")
+  end)
   return cases
 end
