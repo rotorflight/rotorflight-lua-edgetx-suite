@@ -7,12 +7,14 @@
 -- boxes go through objects/time.lua's Wrapper.render, and the label getter is called the way the
 -- reactive sweep calls it. Every shipped postflight page with a total box is then built through the
 -- engine at full screen on 800x480, 480x320 and 480x272, and the widest total it is checked for,
--- 999:59 h, is measured with the radio's own advance widths against the label it is drawn in. Deck,
--- Grid and Urban size their total for 999:59:59, the shape they printed before; the new text is
--- checked to be narrower in each font the width tables hold (small, standard, middle, double).
--- Last, the six pages are built again in narrower widget zones (a single widget with trims, the
--- half-width layouts): wherever the shape before this change fitted, the total fits, drawn in the
--- box's font or one size smaller.
+-- 999:59 h, is measured with the radio's own advance widths against the label it is drawn in. The
+-- six pages are built again in narrower widget zones (a single widget with trims, the half-width
+-- layouts): wherever the shape before this change fitted, the total fits, drawn in the box's font or
+-- one size smaller.
+-- Deck, Grid and Urban draw their total in their own layouts and size it for 999:59:59, the shape
+-- they printed before. The new text is checked to be narrower in each of the radio's fonts, and the
+-- total is measured in every view of theirs that can show it, in English and German, on the same
+-- screens and zones.
 -- The accounting stubs supply EdgeTX and the module loader. Exit status: 0 green, 1 failed
 -- expectations.
 
@@ -26,6 +28,8 @@ end
 local Stubs = assert(loadfile(ROOT .. "/bin/accounting/stubs/edgetx.lua"))()
 Stubs.install(ROOT)
 Stubs.reset()
+-- The font sizes the stubs do not name, with the values the radio gives them.
+_G.STDSIZE, _G.TINSIZE, _G.XLSIZE = 0, 0x200, 0x700
 
 local failures, checks = 0, 0
 local function check(ok, what)
@@ -89,28 +93,17 @@ end
 -- same shape, and 999:59 h fits its label in the font it is drawn with.
 do
   local Widths = assert(loadfile(ROOT .. "/bin/dashboard/edgetx_font_widths.lua"))()
-  -- STDSIZE is not in that table; its advances, read the same way from EdgeTX's
-  -- radio/src/fonts/lvgl/<set>/lv_font_en_STD.c (adv_w / 16): digit, colon, space, "h".
-  local stdFont = {
-    std = { digit = 144 / 16, [58] = 62 / 16, [32] = 63 / 16, [104] = 141 / 16 },
-    lrg = { digit = 198 / 16, [58] = 85 / 16, [32] = 87 / 16, [104] = 194 / 16 },
-  }
+  local FACES = { [TINSIZE] = "XXS", [SMLSIZE] = "XS", [STDSIZE] = "STD", [MIDSIZE] = "L",
+    [DBLSIZE] = "bold_XL", [XLSIZE] = "bold_LXL", [XXLSIZE] = "bold_XXL" }
   local function measure(setName, font, text)
-    local set = Widths[setName]
-    local byFont = { [SMLSIZE] = set.XS, [MIDSIZE] = set.L, [DBLSIZE] = set.bold_XL }
-    local widths, width = byFont[font], 0
+    local widths, width = Widths[setName][FACES[font]], 0
+    if widths == nil then return nil end
     for i = 1, #text do
       local code = string.byte(text, i)
-      if widths ~= nil then
-        if widths[code] == nil then return nil end
-        width = width + widths[code]
-      elseif font == 0 then
-        width = width + (stdFont[setName][code] or stdFont[setName].digit)
-      else
-        return nil
-      end
+      if widths[code] == nil then return nil end
+      width = width + widths[code]
     end
-    return math.ceil(width)
+    return width
   end
 
   local savedW, savedH, savedSizeText = LCD_W, LCD_H, lcd.sizeText
@@ -162,7 +155,7 @@ do
       if n.type == "label" and type(n.text) == "function" and n.text() == text then return n end
     end
   end
-  local stepDown = { [MIDSIZE] = 0, [0] = SMLSIZE, [DBLSIZE] = MIDSIZE }
+  local stepDown = { [MIDSIZE] = 0, [0] = SMLSIZE, [DBLSIZE] = MIDSIZE, [SMLSIZE] = TINSIZE }
   local zoneSets = {
     { 800, 480, "lrg", 62, { 800, 754, 400, 377 } },
     { 480, 320, "std", 45, { 480, 446, 240, 223 } },
@@ -209,23 +202,117 @@ do
     end
   end
   check(shrunk > 0, "some narrow zone draws the total one size smaller (" .. shrunk .. " cases)")
-  lcd.sizeText = savedSizeText
-  LCD_W, LCD_H = savedW, savedH
 
   -- 5. Deck, Grid and Urban pick their total's font and width for 999:59:59: the new text is
-  -- narrower than the old one for the same total in each font both sets hold here. Their font
-  -- selector can also take XLSIZE, XXLSIZE and TINSIZE, which these tables do not hold.
+  -- narrower than the old one for the same total in each of the radio's fonts.
   for _, setName in ipairs({ "lrg", "std" }) do
-    for _, font in ipairs({ SMLSIZE, 0, MIDSIZE, DBLSIZE }) do
+    for font, face in pairs(FACES) do
       for _, secs in ipairs({ 754, 45240, 445506, 3599999 }) do
         local old = string.format("%02d:%02d:%02d", math.floor(secs / 3600), math.floor((secs % 3600) / 60), secs % 60)
-        local new = Themes.deck.longDuration(secs)
-        local wOld, wNew = measure(setName, font, old), measure(setName, font, new)
-        check(wOld ~= nil and wNew ~= nil and wNew <= wOld, string.format("%s font %d: %s (%s px) is no wider than %s (%s px)",
-          setName, font, new, tostring(wNew), old, tostring(wOld)))
+        for _, name in ipairs({ "deck", "grid", "urban" }) do
+          local new = Themes[name].longDuration(secs)
+          local wOld, wNew = measure(setName, font, old), measure(setName, font, new)
+          check(wOld ~= nil and wNew ~= nil and wNew < wOld, string.format("%s %s %s: %s (%s px) is narrower than %s (%s px)",
+            name, setName, face, new, tostring(wNew), old, tostring(wOld)))
+        end
       end
     end
   end
+
+  -- 7. Every view of Deck, Grid and Urban that can show the total, with the total on every card,
+  -- slot and tile that takes it: 999:59 h fits its label in the font it is drawn with at full
+  -- width, and 12:34 h in every zone. The layouts measure their captions too, so each is built with
+  -- the captions of both languages.
+  local function radioSize(text, font)
+    local widths, width = Widths[currentSet][FACES[font or 0]] or Widths[currentSet].STD, 0
+    for _, code in utf8.codes(tostring(text)) do width = width + (widths[code] or widths[48]) end
+    return width, widths.line
+  end
+  local function caption(bundle, marker)
+    local key = string.match(marker, "^@i18n%((.-)%)@$")
+    if not key then return nil end
+    local value = bundle
+    for part in string.gmatch(key, "[^.]+") do value = type(value) == "table" and value[part] or nil end
+    return type(value) == "string" and value or nil
+  end
+  local function totals(nodes, text, found)
+    for _, n in ipairs(nodes) do
+      if n.type == "label" and type(n.text) == "function" then
+        local ok, shownText = pcall(n.text)
+        if ok and shownText == text then found[#found + 1] = n end
+      end
+      if type(n.children) == "table" then totals(n.children, text, found) end
+    end
+    return found
+  end
+  local GridTelemetry = _G.rfsuite.require("widgets/dashboard/themes/grid/telemview.lua")
+  local function telemetryTiles(zone, state)
+    local nodes = {}
+    GridTelemetry.build(nodes, zone, state, nil)
+    return nodes
+  end
+  local deckConfig, gridConfig = { card1 = "image" }, {}
+  for i = 2, 4 do deckConfig["card" .. i] = "ttime" end
+  for i = 1, 6 do gridConfig["slot" .. i] = "total_time" end
+  for i = 1, 12 do gridConfig["tile" .. i] = "total_time" end
+  -- How many totals each view shows with that configuration, so a place that stops being reached
+  -- fails rather than going unmeasured.
+  local views = {
+    { theme = "deck", view = "flight", config = deckConfig, count = 4 },
+    { theme = "deck", view = "statistics", config = deckConfig, count = 1 },
+    { theme = "grid", view = "flight", config = gridConfig, count = 6 },
+    { theme = "grid", view = "telemetry", config = gridConfig, count = 12 },
+    { theme = "grid", view = "statistics", config = gridConfig, count = 1 },
+    { theme = "urban", view = "flight", config = {}, count = 1 },
+    { theme = "urban", view = "statistics", config = {}, count = 1 },
+  }
+  local markers = {}
+  for name, theme in pairs(Themes) do
+    markers[name] = {}
+    for key, marker in pairs(theme.T) do markers[name][key] = marker end
+  end
+  lcd.sizeText = radioSize
+  for _, locale in ipairs({ "en", "de" }) do
+    local bundle = assert(loadfile(ROOT .. "/src/rfsuite/i18n/" .. locale .. ".lua"))()
+    for name, theme in pairs(Themes) do
+      for key, marker in pairs(markers[name]) do theme.T[key] = caption(bundle, marker) or marker end
+    end
+    for _, v in ipairs(views) do
+      local layout = _G.rfsuite.require("widgets/dashboard/themes/" .. v.theme .. "/layout.lua")
+      local build = v.view == "flight" and layout.buildFlight or v.view == "statistics" and layout.buildStats
+        or telemetryTiles
+      for _, zs in ipairs(zoneSets) do
+        LCD_W, LCD_H = zs[1], zs[2]
+        currentSet = zs[3]
+        local zones = { { zs[1], zs[2] } }
+        for _, zw in ipairs(zs[5]) do zones[#zones + 1] = { zw, zs[2] - zs[4] } end
+        for _, zone in ipairs(zones) do
+          for _, case in ipairs({ { 45240, "12:34 h" }, { 3599999, "999:59 h", fullWidth = true } }) do
+            if not case.fullWidth or zone[1] > zs[1] / 2 then
+              local label = string.format("%s %s %s %dx%d zone %dx%d", v.theme, v.view, locale, zs[1], zs[2],
+                zone[1], zone[2])
+              local state = { zoneW = zone[1], zoneH = zone[2], totalFlightSeconds = case[1], flightSeconds = 754,
+                flights = 9999, derived = {}, flight = { current = {}, last = {} }, themeConfig = v.config }
+              local found = totals(build({ x = 0, y = 0, w = zone[1], h = zone[2] }, state), case[2], {})
+              check(#found == v.count, string.format("%s shows %d totals as %s (%d)", label, v.count, case[2], #found))
+              for _, n in ipairs(found) do
+                local font = type(n.font) == "function" and n.font() or n.font
+                local width = measure(currentSet, font, case[2])
+                check(width ~= nil and width <= n.w, string.format("%s: %s fits its label (%s of %d px)", label,
+                  case[2], tostring(width), n.w))
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+  for name, theme in pairs(Themes) do
+    for key, marker in pairs(markers[name]) do theme.T[key] = marker end
+  end
+
+  lcd.sizeText = savedSizeText
+  LCD_W, LCD_H = savedW, savedH
 end
 
 Stubs.releaseCard()

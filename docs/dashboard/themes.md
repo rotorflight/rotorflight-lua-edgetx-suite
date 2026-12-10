@@ -48,10 +48,10 @@ A theme's own settings, such as the voltage range its gauges span, are under
   tiles read `--` (`-` on Urban and Grid) after a connect until the profile sensors answer,
   as the battery profile already does, rather than showing profile 1 meanwhile.
 - **A total time carries an "h".** Wherever a theme shows the model's total flight time, it reads
-  hours and minutes followed by "h": 12:34 h is 12 hours 34 minutes, 0:05 h five minutes. On a tile
-  too narrow for it, as in a half-width screen layout, the total is drawn one font size smaller. A
-  flight's own time reads minutes and seconds, 12:34, and hours and minutes only once that flight
-  reaches an hour.
+  hours and minutes followed by "h": 12:34 h is 12 hours 34 minutes, 0:05 h five minutes. The time
+  tile of Default, @AERC, @AERC Nitro, @Kevd, @RT-RC and @RT-RC Nitro draws a total too wide for it,
+  as in a half-width screen layout, one font size smaller. A flight's own time reads minutes and
+  seconds, 12:34, and hours and minutes only once that flight reaches an hour.
 
 When local SmartFuel cannot determine the cell count because the maximum cell voltage is
 missing or invalid, current fuel and estimated consumption become unavailable. The dashboard
