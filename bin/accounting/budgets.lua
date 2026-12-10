@@ -285,9 +285,11 @@ return {
     -- Raised from 490 when the total box began choosing its font where it is rendered: it formats
     -- the total there once and measures it against its label, to draw it one size smaller where it
     -- does not fit. The sweep that follows the render then finds the text already formatted, so
-    -- the work moves out of the sweep row and into this one (439 to 555 here, 116 to 23 there, on
-    -- the same fixture); the sweep target is left where it was. No `theme.*` row moves. The new
-    -- target is the measurement with the margin --emit gives a new row.
+    -- that part of the work moves out of the sweep row and into this one. Measured on the same
+    -- fixture before and after: 439 to 555 here, 116 to 23 there, 23 more together. (The 383 this
+    -- row recorded until then was an older measurement, not that baseline.) The sweep target is
+    -- left where it was, and no `theme.*` row rises. The new target is what --emit gives a new
+    -- row: 555 / 0.8, rounded up to the next 50.
     ["box.time/total"] = { target = 700, measured = 555, proposed = 300 },
     ["sweep.time/total"] = { target = 300, measured = 23 },
 
