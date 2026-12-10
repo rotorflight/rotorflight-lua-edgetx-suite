@@ -31,8 +31,22 @@ the same source aliases, duplicate-slot selection and search throttles -- and th
 value only when `getSourceValue` returns a number and its second result, *current*, is `true`. A
 missing `getSourceValue`, an unknown or false *current*, and an error raised by the source all
 return `nil`. For the six sources `getValue` can take from a packed word (arm state, governor
-state, rescue state and the three profiles) it falls back the same way, to a packed word that is
-itself current. `getValue` and its readers are unchanged and still receive a held value.
+state, rescue state and the three profiles) it takes the packed word where that is itself current,
+and the source's own sensor otherwise. `getValue` and its readers still receive a held value.
+
+## Words first
+
+For the same six sources `Sensors.getValue` reads the packed word before the source's own sensor,
+whichever sensors the radio has; the own sensor answers where the word does not. A word that has not
+been seen since the last reset is only tried on every 24th read, so firmware without the words pays
+no search for them. After a lost link a word the radio no longer receives is not taken up again.
+
+The arm state is the exception to *first wins*: it is armed when **either** source says so, in
+`Sensors` (which then answers 0 or 1) and in `armedReading` of `tasks/msp/runtime.lua`, which asks
+the radio itself. The word and the arming flags arrive in frames of their own, so for a moment one
+still says disarmed while the other already says armed, and a plain order of the two would let the
+older one open the gate that holds MSP back from an armed craft. Pinned by
+`bin/telemetry/verify_status_first.lua`, in both directions.
 
 **What *current* proves.** In EdgeTX 2.12 a sensor stays current for up to 20 seconds after its
 last value (`TELEMETRY_SENSOR_TIMEOUT_START`, 125 x 160 ms), and every sensor turns old about one

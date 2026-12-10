@@ -49,9 +49,9 @@ warning colour while they are off): the Helicopter Setup wizard checks for both 
 the [System Status page](../tools/diagnostics/system_status.md) shows nothing without them.
 
 The two also carry six single sensors: Arming Flags, Rescue State, Governor State and the PID,
-Rates and Battery Profile. When the individual sensors are not selected, the suite reads those
-values from the two packed sensors instead, so the dashboard and announcements keep working with
-just these two. On CRSF custom telemetry the suite also publishes them on the radio under their
+Rates and Battery Profile. While the two packed sensors arrive, the suite and the dashboard read
+those values from them, whether or not the individual sensors are selected too; without them, from
+the individual sensors. The model counts as armed when either says so. On CRSF custom telemetry the suite also publishes them on the radio under their
 own names (`ARM`, `Resc`, `Gov`, `PID#`, `RTE#`, `BAT#`) from the two packed sensors, so logical
 switches, special functions, other scripts and the telemetry log that read them keep working. The
 arming flags then read 0 or 1 (armed or not) rather than the full flags. A single the flight

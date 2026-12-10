@@ -426,7 +426,7 @@ end
 
 -- STAT / 5140 is the packed System Status word (CRSF / S.Port name), whose
 -- bit 0 is ARMED like the arming flags' bit 0, so the same bit test applies.
-local ARM_SOURCES = { "ARM", "Arm", "ARMF", "ArmF", "STAT", "5140" }
+local ARM_SOURCES = { "STAT", "5140", "ARM", "Arm", "ARMF", "ArmF" }
 
 -- One source's value as the armed state, or nil for a value that says nothing.
 local function armedFromValue(value)
@@ -517,22 +517,30 @@ end
 -- answers or the radio has no getSourceValue().
 -- tick() instead reads armflags through lib/armed.lua and holds its last armed state while
 -- uncertain, until disarm is current or uncertainty lasts FLIGHT_CONFIRM_SECONDS with the link up.
--- The first source with a current reading wins; failing one, the first with any reading, marked
--- old. An old arming flags row from before the link must not hide a current System Status word.
+-- Armed from any source with a current reading is armed: the word and the flags arrive in frames of
+-- their own, and for a moment one can still say disarmed while the other already says armed. Failing
+-- that, the first source with a current reading; failing one, the first with any reading, marked
+-- old. An old row from before the link must not hide a current one.
 local function readArmedSources()
   local getSrcV = _G.getSourceValue
   if type(getSrcV) ~= "function" then return nil end
   local oldArmed = nil
+  local disarmed, disarmedCurrent = nil, nil
   for i = 1, #ARM_SOURCES do
     local ok, value, current = pcall(getSrcV, ARM_SOURCES[i])
     if ok and value ~= nil then
       local armed = armedFromValue(value)
       if armed ~= nil then
-        if current ~= false then return armed, current end
-        if oldArmed == nil then oldArmed = armed end
+        if current ~= false then
+          if armed then return true, current end
+          if disarmed == nil then disarmed, disarmedCurrent = false, current end
+        elseif oldArmed == nil then
+          oldArmed = armed
+        end
       end
     end
   end
+  if disarmed ~= nil then return false, disarmedCurrent end
   if oldArmed ~= nil then return oldArmed, false end
   return nil
 end

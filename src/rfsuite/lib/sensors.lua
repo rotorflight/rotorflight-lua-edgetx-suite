@@ -767,10 +767,9 @@ local readValue
 local capExemptSource = nil
 
 -- Readings the packed status words also carry (rotorflight-firmware
--- src/main/telemetry/status.h). When the dedicated sensor is not there, the
--- value is taken from System Status / System Config instead, so firmware that
--- only sends the packed words still drives arm state, governor, rescue and profiles.
--- armflags is reduced to its ARMED bit, the only bit its readers use.
+-- src/main/telemetry/status.h). Where System Status / System Config arrive, the value is taken
+-- from them, whatever dedicated sensors the radio has; the dedicated sensor answers where the word
+-- does not. armflags is reduced to its ARMED bit, the only bit its readers use.
 local DERIVED = {
   armflags        = { word = "system_status", shift = 0,  mask = 0x1 },
   governor        = { word = "system_status", shift = 25, mask = 0xF },
@@ -780,9 +779,43 @@ local DERIVED = {
   battery_profile = { word = "system_config", shift = 6,  mask = 0x7 },
 }
 
+-- Firmware that sends no words must not pay a word's search before every one of these sources: a
+-- word not seen yet is asked for on the first of WORD_TRY_READS reads, and on every read once it
+-- has answered.
+local WORD_TRY_READS = 24
+local wordSeen, wordTries = {}, {}
+
+local function wordFirst(source, derived)
+  local word = derived.word
+  if not wordSeen[word] then
+    local tries = wordTries[word] or 0
+    wordTries[word] = (tries + 1) % WORD_TRY_READS
+    if tries ~= 0 then return nil end
+  end
+  local value = readValue(word)
+  if type(value) ~= "number" then
+    wordSeen[word] = nil
+    return nil
+  end
+  wordSeen[word] = true
+  value = (math.floor(value) >> derived.shift) & derived.mask
+  -- Armed from either source is armed: the two arrive in frames of their own, so for a moment one
+  -- of them still says what the other no longer does, and only that direction is safe to be wrong in.
+  if value == 0 and source == "armflags" then
+    local own = readValue(source)
+    if type(own) == "number" then value = math.floor(own) & 1 end
+  end
+  return value
+end
+
 function Sensors.getValue(source)
+  local derived = DERIVED[source]
+  if derived then
+    local value = wordFirst(source, derived)
+    if value ~= nil then return value end
+  end
   local value = readValue(source)
-  if value ~= nil then return value end
+  if value ~= nil or not derived then return value end
   -- The arming state's packed fallback is exempt from the first-search cap like `armflags` itself
   -- (see the throttle in readValue): a board that sends no ARM row has its armed bit only there.
   -- Marked only where that read can search: a word already adopted is read without one, and an
@@ -792,8 +825,6 @@ function Sensors.getValue(source)
     if not (Sensors.active_paths and Sensors.active_paths[word]) then capExemptSource = word end
   end
 
-  local derived = DERIVED[source]
-  if not derived then return nil end
   local word = readValue(derived.word)
   if type(word) ~= "number" then return nil end
   return bit32.band(bit32.rshift(math.floor(word), derived.shift), derived.mask)
@@ -1115,13 +1146,17 @@ local function liveValue(source)
 end
 
 function Sensors.getLiveValue(source)
-  local value = liveValue(source)
-  if value ~= nil then return value end
   local derived = DERIVED[source]
-  if not derived then return nil end
+  if not derived then return liveValue(source) end
   local word = liveValue(derived.word)
-  if type(word) ~= "number" or word < 0 or word > 0x7fffffff or word % 1 ~= 0 then return nil end
-  return (word >> derived.shift) & derived.mask
+  if type(word) ~= "number" or word < 0 or word > 0x7fffffff or word % 1 ~= 0 then return liveValue(source) end
+  local value = (word >> derived.shift) & derived.mask
+  if value == 0 and source == "armflags" then
+    -- As in wordFirst: armed from either source.
+    local own = liveValue(source)
+    if type(own) == "number" then value = math.floor(own) & 1 end
+  end
+  return value
 end
 
 -- Flush cached sensor paths and miss / probe timers (e.g. on model disconnect/reconnect).
@@ -1139,6 +1174,7 @@ function Sensors.reset(reason)
   -- the next connect rather than at the next start.
   debugEnabled = nil
   capExemptSource = nil
+  wordSeen, wordTries = {}, {}
   -- These lines say once per connection which source was taken or missed, not once per start.
   loggedSources = {}
   if Sensors.active_paths then

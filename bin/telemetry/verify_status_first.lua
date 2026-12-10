@@ -1,0 +1,128 @@
+-- Run from the repository root: lua5.3 bin/telemetry/verify_status_first.lua
+-- The packed status words come first. The real lib/sensors.lua and tasks/msp/runtime.lua:
+--   words first    where System Status / System Config arrive, governor, rescue, the profiles and the
+--                  arming state are read from them, whatever the radio's own sensors say;
+--   fallback       without the words every one of them is read from its own sensor, and the words are
+--                  not asked for on every read; a word that turns up later is taken;
+--   link lost      a word the radio no longer receives is not taken up again after the reset;
+--   armed          armed from either source is armed, in both directions: an older disarmed word must
+--                  not hide armed flags, nor older disarmed flags an armed word; disarmed only when
+--                  no current source says armed. An old reading hides no current one.
+local checks, failures = 0, 0
+local function eq(actual, expected, label)
+  checks = checks + 1
+  if actual ~= expected then
+    failures = failures + 1
+    print("FAIL " .. label .. ": expected " .. tostring(expected) .. ", got " .. tostring(actual))
+  end
+end
+
+bit32 = bit32 or {
+  band = function(a, b) return a & b end, rshift = function(a, n) return a >> n end,
+  btest = function(a, b) return (a & b) ~= 0 end, bor = function(a, b) return a | b end,
+  lshift = function(a, n) return a << n end
+}
+local clock, values, live, asked = 1000, {}, {}, {}
+function getTime() return clock end
+function getVersion() return "2.12", "radio" end
+function getRSSI() return 90 end
+function getFieldInfo(name) if values[name] ~= nil then return { id = 1 } end end
+function getValue(name) asked[name] = (asked[name] or 0) + 1; return values[name] end
+function getSourceValue(name) return values[name], live[name] end
+_G.rfsuite = { paths = dofile("src/rfsuite/lib/paths.lua") }
+
+local Sensors
+local function start(rows)
+  values, live, asked, clock = {}, {}, {}, clock + 4000
+  for name, value in pairs(rows) do values[name], live[name] = value, true end
+  Sensors = assert(loadfile("src/rfsuite/lib/sensors.lua"))()
+end
+-- First searches are spaced over the passes, so a value may take a few reads to be found.
+local function settled(source)
+  local value
+  for _ = 1, 30 do clock = clock + 5; value = Sensors.getValue(source) end
+  return value
+end
+
+-- governor 4, rescue 2, armed; PID 3, rates 2, battery 4
+local STAT = 1 | (2 << 21) | (4 << 25)
+local SCFG = 3 | (2 << 3) | (4 << 6)
+local SINGLES = { ARM = 2, Gov = 1, Resc = 0, ["PID#"] = 1, ["RTE#"] = 1, ["BAT#"] = 1 }
+local function with(extra)
+  local rows = {}
+  for k, v in pairs(SINGLES) do rows[k] = v end
+  for k, v in pairs(extra) do rows[k] = v end
+  return rows
+end
+local FROM_WORDS = { governor = 4, rescue = 2, pid_profile = 3, rate_profile = 2, battery_profile = 4, armflags = 1 }
+local FROM_SINGLES = { governor = 1, rescue = 0, pid_profile = 1, rate_profile = 1, battery_profile = 1, armflags = 2 }
+
+start(with({ STAT = STAT, SCFG = SCFG }))
+for source, value in pairs(FROM_WORDS) do eq(settled(source), value, "words first: " .. source) end
+for source, value in pairs(FROM_WORDS) do eq(Sensors.getLiveValue(source), value, "words first, live: " .. source) end
+
+start(with({}))
+for source, value in pairs(FROM_SINGLES) do eq(settled(source), value, "fallback: " .. source) end
+asked = {}
+for _ = 1, 240 do clock = clock + 5; Sensors.getValue("pid_profile") end
+eq((asked.SCFG or 0) < 24, true, "fallback: the absent word is not asked for on every read (" .. tostring(asked.SCFG) .. ")")
+eq((asked["PID#"] or 0) >= 200, true, "fallback: while the own sensor is read every time (" .. tostring(asked["PID#"]) .. ")")
+values.SCFG, live.SCFG = SCFG, true
+for _ = 1, 60 do clock = clock + 100; Sensors.getValue("pid_profile") end
+eq(Sensors.getValue("pid_profile"), 3, "fallback: a word that turns up later is taken")
+
+start({ STAT = STAT, SCFG = SCFG })
+for source, value in pairs(FROM_WORDS) do eq(settled(source), value, "words only: " .. source) end
+
+-- The flight controller restarts without the words: the radio keeps the rows, with old values.
+start(with({ STAT = STAT, SCFG = SCFG }))
+eq(settled("governor"), 4, "link lost: from the word before")
+live.STAT, live.SCFG = false, false
+Sensors.reset("link_lost"); Sensors.reset()
+eq(settled("governor"), 1, "link lost: from its own sensor after")
+eq(settled("armflags"), 2, "link lost: the old armed word is not taken up again")
+
+-- Armed, both directions, through lib/sensors.lua.
+local ARMED = {
+  { "word disarmed, flags armed", 0, 3, true }, { "word armed, flags disarmed", 1, 2, true },
+  { "both armed", 1, 3, true }, { "both disarmed", 0, 2, false },
+}
+for _, c in ipairs(ARMED) do
+  start({ STAT = c[2], ARM = c[3] })
+  eq((settled("armflags") or 0) & 1 == 1, c[4], "armed (sensors): " .. c[1])
+  eq(Sensors.getLiveValue("armflags") & 1 == 1, c[4], "armed (sensors, live): " .. c[1])
+end
+
+-- And through tasks/msp/runtime.lua, which asks the radio itself.
+local Runtime
+do
+  local env = setmetatable({}, { __index = _G })
+  env._G = env
+  env.rfsuite = { session = {}, paths = _G.rfsuite.paths }
+  env.system = { getVersion = function() return { simulation = false } end }
+  env.loadScript = function() return function() return {} end end
+  Runtime = assert(loadfile("src/rfsuite/tasks/msp/runtime.lua", "t", env))()
+end
+local function reading(rows, old)
+  values, live = {}, {}
+  for name, value in pairs(rows) do values[name], live[name] = value, not (old and old[name]) end
+  return Runtime.armedReading()
+end
+for _, c in ipairs(ARMED) do
+  local armed, current = reading({ STAT = c[2], ARM = c[3] })
+  eq(armed, c[4], "armed (runtime): " .. c[1])
+  eq(current, true, "armed (runtime): " .. c[1] .. " is current")
+end
+eq((reading({ STAT = 1 })), true, "armed (runtime): the word alone")
+eq((reading({ ARM = 1 })), true, "armed (runtime): the flags alone")
+eq((reading({ STAT = 0, ARM = 1 }, { ARM = true })), false, "armed (runtime): old armed flags do not hide a current disarmed word")
+eq((reading({ STAT = 1, ARM = 0 }, { STAT = true })), false, "armed (runtime): an old armed word does not hide current disarmed flags")
+local armed, current = reading({ STAT = 1, ARM = 0 }, { STAT = true, ARM = true })
+eq(current, false, "armed (runtime): old readings only are marked old")
+eq(reading({}), nil, "armed (runtime): no source, no answer")
+
+if failures > 0 then
+  print(string.format("FAILED %d of %d checks", failures, checks))
+  os.exit(1)
+end
+print(string.format("PASS %d checks", checks))
