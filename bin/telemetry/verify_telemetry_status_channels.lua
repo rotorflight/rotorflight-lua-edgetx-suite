@@ -280,6 +280,24 @@ scenario("lost", function()
   q = g.page.getSaveConfirm({}) or {}
   eq(q.always, true, "lost: asked whatever the preference says")
   eq(string.find(q.message or "", "No longer sent: Arming Flags", 1, true) ~= nil, true, "lost: names the arming flags")
+  -- Replaced twice, with one single switched on again between: all of them come back.
+  local t = newPage()
+  t:load({ 120, 121 })
+  t:button("Replace").press()
+  t.ui.config[90] = true
+  t:build(nil)
+  t:button("Replace").press()
+  t:switch("Status channels").set(false)
+  for _, id in ipairs(COVERED) do eq(t.ui.config[id], true, "lost: a second replacement forgets none, " .. id) end
+  -- Only System Status was sent: switched on and off again, its readings are asked about, the
+  -- profiles it never carried are not.
+  local m = newPage()
+  m:load({ 120 })
+  for _, id in ipairs({ 90, 92, 93, 95, 96, 97 }) do m.ui.config[id] = false; m.ui.loadedCovered[id] = false end
+  m:switch("Status channels").set(true); m:switch("Status channels").set(false)
+  q = m.page.getSaveConfirm({}) or {}
+  eq(string.find(q.message or "", "Governor State", 1, true) ~= nil, true, "lost: the one word sent before counts")
+  eq(string.find(q.message or "", "Profile", 1, true), nil, "lost: what the other would have carried is not named")
   -- Never had the words: no question.
   local n = newPage()
   n:load({})

@@ -156,6 +156,8 @@ local DEFAULT_SENSORS = {
 -- without the pilot accepting it.
 local STATUS_CHANNEL_IDS = { 120, 121 }
 local COVERED_BY_STATUS = { 90, 92, 93, 95, 96, 97 }
+-- Which of the two carries each of them.
+local WORD_OF_SINGLE = { [90] = 120, [92] = 120, [93] = 120, [95] = 121, [96] = 121, [97] = 121 }
 local IS_COVERED_BY_STATUS = {}
 for i = 1, #COVERED_BY_STATUS do IS_COVERED_BY_STATUS[COVERED_BY_STATUS[i]] = true end
 local IS_STATUS_CHANNEL = { [120] = true, [121] = true }
@@ -382,20 +384,21 @@ local function replacedOnSave()
   return ids
 end
 
--- The covered readings nothing would carry after a save: the flight controller sent both words when
--- the page loaded, the switch is off now and the single is not selected either.
+-- The covered readings nothing would carry after a save: the flight controller sent their word when
+-- the page loaded, and neither the word nor the single is selected now.
 local function lostOnSave()
   local ids = {}
-  if ui.loadedStatus ~= true or not statusChannelsOffered() or statusChannelsOn() then return ids end
+  if type(ui.loadedWords) ~= "table" or not statusChannelsOffered() then return ids end
   for i = 1, #COVERED_BY_STATUS do
     local id = COVERED_BY_STATUS[i]
-    if ui.config[id] ~= true then ids[#ids + 1] = id end
+    local word = WORD_OF_SINGLE[id]
+    if ui.loadedWords[word] and ui.config[word] ~= true and ui.config[id] ~= true then ids[#ids + 1] = id end
   end
   return ids
 end
 
 local function rememberLoadedCovered()
-  ui.loadedStatus = statusChannelsOn()
+  ui.loadedWords = { [120] = ui.config[120] == true, [121] = ui.config[121] == true }
   ui.replacedByOffer = nil
   ui.loadedCovered = {}
   for i = 1, #COVERED_BY_STATUS do
@@ -861,7 +864,10 @@ local function acceptReplacement()
   end
   local ids = coveredSelected()
   for i = 1, #ids do ui.config[ids[i]] = false end
-  ui.replacedByOffer = ids
+  -- Added to what an earlier press in this visit replaced.
+  local taken = ui.replacedByOffer or {}
+  for i = 1, #ids do taken[#taken + 1] = ids[i] end
+  ui.replacedByOffer = taken
   markDirty()
   refreshCount()
   logInfo(string.format("%d single sensor(s) replaced by the status channels", #ids))
