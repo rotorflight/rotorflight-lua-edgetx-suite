@@ -16,10 +16,13 @@ local Common = nil
 local MspRuntime = nil
 local GpsConfigApi = nil
 local FeatureConfigApi = nil
+local ApiVersion = nil
 local LoadingOverlay = nil
 local SavePipeline = nil
+local Log = nil
 local t = nil
 
+local LOG_TAG = "rfsuite.gps"
 local FEATURE_BIT_GPS = 7
 
 -- Wire values of gpsConfig()->provider. They are the indices of the firmware's own CLI lookup
@@ -28,6 +31,11 @@ local FEATURE_BIT_GPS = 7
 local PROVIDER_NMEA = 0
 local PROVIDER_UBLOX = 1
 local PROVIDER_FBUS = 3
+local PROVIDER_CRSF = 4
+
+-- The MSP API version of the firmware CRSF is offered on. An FC that already stores CRSF is
+-- shown it whatever version it reports.
+local CRSF_MIN_API = { 12, 0, 10 }
 
 local function newRuntime()
   return {
@@ -68,7 +76,9 @@ local function ensureDeps()
   if not MspRuntime then MspRuntime = loadModule("tasks/msp/runtime.lua") end
   if not GpsConfigApi then GpsConfigApi = loadModule("tasks/msp/api/gps_config.lua") end
   if not FeatureConfigApi then FeatureConfigApi = loadModule("tasks/msp/api/feature_config.lua") end
+  if not ApiVersion then ApiVersion = loadModule("lib/api_version.lua") end
   if not LoadingOverlay then LoadingOverlay = loadModule("ui/loading_overlay.lua") end
+  if Log == nil then Log = (_G.rfsuite and _G.rfsuite.require or loadModule)("lib/log.lua") or false end
   if not t then t = Common and Common.pageT("setup_gps") or nil end
 
   if type(ui.runtime) ~= "table" then
@@ -84,6 +94,16 @@ local function pageText(i18n, key, fallback)
     end
   end
   return fallback
+end
+
+local function logf(level, fmt, ...)
+  if Log and type(Log.emitf) == "function" then Log.emitf(LOG_TAG, level, fmt, ...) end
+end
+
+-- FBUS and CRSF take the position from a sensor on a bus the FC already reads, so there is no
+-- GPS serial port: neither the baud search nor the receiver configuration has anything to act on.
+local function opensNoSerialPort(provider)
+  return provider == PROVIDER_FBUS or provider == PROVIDER_CRSF
 end
 
 local function getGpsConfig(session)
@@ -191,6 +211,7 @@ local function queueGpsRead(isAutoReload)
           ui.config.set_home_point_once = tonumber(parsed.set_home_point_once) or 0
           ui.config.ublox_use_galileo = tonumber(parsed.ublox_use_galileo) or 0
 
+          logf("debug", "read provider %s", tostring(ui.config.provider))
           syncToSession()
           finishRead(false)
         end,
@@ -298,12 +319,18 @@ function M.getHeaderActions()
 end
 
 local function getProviderOptions()
-  return {
+  local options = {
     { value = 0, label = "NMEA" },
     { value = 1, label = "UBLOX" },
     { value = 2, label = "MSP" },
     { value = 3, label = "FBUS" }
   }
+  local session = getSession()
+  if ui.config.provider == PROVIDER_CRSF
+    or (ApiVersion and ApiVersion.isAtLeast(session and session.apiVersion, CRSF_MIN_API)) then
+    options[#options + 1] = { value = PROVIDER_CRSF, label = "CRSF" }
+  end
+  return options
 end
 
 local function getSbasOptions(i18n)
@@ -393,31 +420,42 @@ function M.build(ctx)
     cursorY = cursorY + (Controls.LABEL_H or 20) + 10
   end
 
+  local openHelp = ctx.openHelp
+  local function onRowHelp(text, label)
+    if type(openHelp) == "function" and type(text) == "string" and text ~= "" then openHelp(text, label) end
+  end
+
   -- 1) Protocol
+  local label = pageText(i18n, "protocol", "Protocol")
   cursorY = cursorY + Controls.appendComboSelect(children, x, cursorY, w,
-    pageText(i18n, "protocol", "Protocol"),
+    label,
     getProviderOptions(),
     ui.config.provider,
     function(newVal)
       if ui.config.provider ~= newVal then
         ui.config.provider = newVal
-        -- FBUS carries the position over the receiver's own link. There is no serial port for
-        -- this driver to open, so neither the baud search nor the receiver configuration it
-        -- would run has anything to act on.
-        if newVal == PROVIDER_FBUS then
+        logf("trace", "provider set to %s", tostring(newVal))
+        if opensNoSerialPort(newVal) then
           ui.config.auto_baud = 0
           ui.config.auto_config = 0
         end
         markDirty()
         requestRebuild()
       end
-    end
+    end,
+    {
+      helpText = pageText(i18n, "help_protocol",
+        "NMEA and UBLOX read a receiver on a GPS port, MSP takes data sent over MSP, FBUS uses a sensor on an FBus Out or S.PORT Master port, CRSF one on a CRSF Sensors port."),
+      helpTitle = label,
+      onHelp = onRowHelp
+    }
   )
 
-  if ui.config.provider ~= PROVIDER_FBUS then
+  if not opensNoSerialPort(ui.config.provider) then
     -- 2) Auto-baud
+    label = pageText(i18n, "auto_baud", "Auto-baud")
     cursorY = cursorY + Controls.appendRadioSwitch(children, x, cursorY, w,
-      pageText(i18n, "auto_baud", "Auto-baud"),
+      label,
       function() return (ui.config.auto_baud or 0) ~= 0 end,
       function(newVal)
         local nextVal = newVal and 1 or 0
@@ -425,12 +463,20 @@ function M.build(ctx)
           ui.config.auto_baud = nextVal
           markDirty()
         end
-      end
+      end,
+      nil,
+      {
+        helpText = pageText(i18n, "help_auto_baud",
+          "Tries the other baud rates while the receiver does not answer, so a wrong baud rate under Ports still connects."),
+        helpTitle = label,
+        onHelp = onRowHelp
+      }
     )
 
     -- 3) Auto-config
+    label = pageText(i18n, "auto_config", "Auto-config")
     cursorY = cursorY + Controls.appendRadioSwitch(children, x, cursorY, w,
-      pageText(i18n, "auto_config", "Auto-config"),
+      label,
       function() return (ui.config.auto_config or 0) ~= 0 end,
       function(newVal)
         local nextVal = newVal and 1 or 0
@@ -439,7 +485,14 @@ function M.build(ctx)
           markDirty()
           requestRebuild()
         end
-      end
+      end,
+      nil,
+      {
+        helpText = pageText(i18n, "help_auto_config",
+          "Lets the flight controller set up a u-blox receiver at power-up. Leave it on."),
+        helpTitle = label,
+        onHelp = onRowHelp
+      }
     )
   end
 
@@ -447,8 +500,9 @@ function M.build(ctx)
   -- sequence, and only the u-blox driver runs one.
   if ui.config.provider == PROVIDER_UBLOX and (ui.config.auto_config or 0) ~= 0 then
     -- 4) SBAS mode
+    label = pageText(i18n, "sbas_mode", "SBAS mode")
     cursorY = cursorY + Controls.appendComboSelect(children, x, cursorY, w,
-      pageText(i18n, "sbas_mode", "SBAS mode"),
+      label,
       getSbasOptions(i18n),
       ui.config.sbas_mode,
       function(newVal)
@@ -456,12 +510,19 @@ function M.build(ctx)
           ui.config.sbas_mode = newVal
           markDirty()
         end
-      end
+      end,
+      {
+        helpText = pageText(i18n, "help_sbas_mode",
+          "The correction satellites the u-blox receiver uses: Auto-detect, or the system of your region."),
+        helpTitle = label,
+        onHelp = onRowHelp
+      }
     )
 
     -- 5) Galileo
+    label = pageText(i18n, "use_galileo", "Use Galileo")
     cursorY = cursorY + Controls.appendRadioSwitch(children, x, cursorY, w,
-      pageText(i18n, "use_galileo", "Use Galileo"),
+      label,
       function() return (ui.config.ublox_use_galileo or 0) ~= 0 end,
       function(newVal)
         local nextVal = newVal and 1 or 0
@@ -469,13 +530,21 @@ function M.build(ctx)
           ui.config.ublox_use_galileo = nextVal
           markDirty()
         end
-      end
+      end,
+      nil,
+      {
+        helpText = pageText(i18n, "help_use_galileo",
+          "Uses the European Galileo satellites in place of the Japanese QZSS."),
+        helpTitle = label,
+        onHelp = onRowHelp
+      }
     )
   end
 
   -- 6) Set home point once
+  label = pageText(i18n, "set_home_point_once", "Set home point once")
   cursorY = cursorY + Controls.appendRadioSwitch(children, x, cursorY, w,
-    pageText(i18n, "set_home_point_once", "Set home point once"),
+    label,
     function() return (ui.config.set_home_point_once or 0) ~= 0 end,
     function(newVal)
       local nextVal = newVal and 1 or 0
@@ -483,7 +552,14 @@ function M.build(ctx)
         ui.config.set_home_point_once = nextVal
         markDirty()
       end
-    end
+    end,
+    nil,
+    {
+      helpText = pageText(i18n, "help_set_home_point_once",
+        "On, only the first arming after power-up sets the home point; off, every arming sets it."),
+      helpTitle = label,
+      onHelp = onRowHelp
+    }
   )
 end
 
@@ -555,8 +631,10 @@ function M.onClose()
   MspRuntime = nil
   GpsConfigApi = nil
   FeatureConfigApi = nil
+  ApiVersion = nil
   LoadingOverlay = nil
   SavePipeline = nil
+  Log = nil
   t = nil
 end
 

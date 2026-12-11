@@ -2925,11 +2925,13 @@ return {
         loading_title = "Laden",
         loading_message = "Lese GPS-Konfiguration",
         save_error_title = "Fehler",
-        help_title = "GPS-Hilfe",
-        help_p1 = "GPS wird ausschliesslich fuer Telemetrie verwendet. Rueckkehr zum Startpunkt und andere Autopilot-Funktionen stehen nicht zur Verfuegung.",
-        help_p2 = "Schalten Sie die GPS-Funktion unter Konfiguration ein und weisen Sie dem Empfaenger unter Ports eine serielle Schnittstelle samt Baudrate zu.",
-        help_p3 = "Auto-Konfiguration laesst den Flugcontroller den Empfaenger ueber die serielle Verbindung einrichten. SBAS-Modus und Galileo gehoeren zu diesem Ablauf und gelten nur fuer einen u-blox-Empfaenger.",
-        help_p4 = "Speichern schreibt diese Werte in das EEPROM und startet den Flugcontroller neu."
+        help_message = "Woher der Flugregler seine GPS-Daten nimmt und wie er den Empfänger einrichtet; das ? jeder Einstellung erklärt sie.",
+        help_protocol = "NMEA und UBLOX lesen einen Empfänger am GPS-Port, MSP nimmt Daten über MSP, FBUS einen Sensor am Port FBus Out oder S.PORT Master, CRSF einen am Port CRSF Sensors.",
+        help_auto_baud = "Probiert andere Baudraten, solange der Empfänger nicht antwortet; so verbindet auch eine falsche Baudrate unter Ports.",
+        help_auto_config = "Der Flugregler richtet einen u-blox-Empfänger beim Einschalten ein. Eingeschaltet lassen.",
+        help_sbas_mode = "Die Korrektursatelliten des u-blox-Empfängers: automatisch erkennen oder das System der eigenen Region.",
+        help_use_galileo = "Nutzt die europäischen Galileo-Satelliten anstelle der japanischen QZSS.",
+        help_set_home_point_once = "Ein: nur das erste Scharfschalten nach dem Einschalten setzt den Startpunkt; aus: jedes setzt ihn."
       },
       setup_accelerometer = {
         checking_title = "Prüfen",

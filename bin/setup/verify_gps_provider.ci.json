@@ -1,0 +1,8 @@
+{
+  "id": "setup-gps-provider",
+  "name": "GPS provider list",
+  "commands": [
+    "lua5.3 bin/setup/verify_gps_provider.lua"
+  ],
+  "step": "Check which flight controllers Setup > GPS offers CRSF, and what it writes"
+}
