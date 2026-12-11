@@ -68,8 +68,14 @@ equal(listed(open(nil, 0)), BASE, "an unknown API version does not offer CRSF")
 equal(listed(open("12.10", 0)), BASE .. " CRSF", "API 12.10 offers CRSF")
 equal(listed(open("12.09", 4)), BASE .. " CRSF", "a flight controller storing CRSF lists it")
 
--- It stays listed after another protocol is selected, until that one is saved.
+-- It stays listed for the visit, after a save (which drops the session's copy) and after
+-- another protocol is selected.
 local away = open("12.09", 4)
+equal(away.onSave({}), true, "save starts on the stored CRSF")
+saved[1].onSaved()
+saved[1].onDone({ status = "done" })
+_G.rfsuite.session.setup_gps = nil
+saved[1] = nil
 local awayRow = rowsByLabel(away)["Protocol"]
 if #awayRow.values == 5 then awayRow.set(1) end
 equal(listed(away), BASE .. " CRSF", "a stored CRSF stays listed while another protocol is selected")
