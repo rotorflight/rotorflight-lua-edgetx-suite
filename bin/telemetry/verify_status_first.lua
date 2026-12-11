@@ -104,6 +104,39 @@ for _ = 1, 60 do clock = clock + 100; Sensors.getValue("pid_profile") end
 eq(settled("pid_profile"), 3, "stopped: then the word")
 live.SCFG, live["PID#"] = false, false
 eq(settled("pid_profile"), 3, "stopped: both stopped, no older single comes back")
+-- Every state of the two against every other: arriving, held (answered since the reset, stopped
+-- now), kept (the radio's row from before, stopped all along) and none. The answer, and the same
+-- one on every read.
+local STATES = { "arriving", "held", "kept", "none" }
+for _, word in ipairs(STATES) do
+  for _, own in ipairs(STATES) do
+    local rows = {}
+    if word ~= "none" then rows.SCFG = SCFG end
+    if own ~= "none" then rows["PID#"] = 1 end
+    start(rows)
+    -- Each side is taken up on its own first, so that the held one really is.
+    live.SCFG, live["PID#"] = false, own == "held" or own == "arriving"
+    if own == "held" then eq(settled("pid_profile"), 1, "states: the own sensor taken up, word " .. word) end
+    if word == "held" or word == "arriving" then
+      live.SCFG = true
+      for _ = 1, 60 do clock = clock + 100; Sensors.getValue("pid_profile") end
+    end
+    live.SCFG, live["PID#"] = word == "arriving", own == "arriving"
+    local expected = nil
+    if word == "arriving" then expected = 3
+    elseif own == "arriving" then expected = 1
+    elseif word == "held" then expected = 3
+    elseif own == "held" then expected = 1 end
+    for _ = 1, 60 do clock = clock + 100; Sensors.getValue("pid_profile") end
+    local odd = 0
+    for _ = 1, 60 do
+      clock = clock + 100
+      if Sensors.getValue("pid_profile") ~= expected then odd = odd + 1 end
+    end
+    eq(odd, 0, "states: word " .. word .. ", own " .. own .. ", reads other than " .. tostring(expected))
+  end
+end
+
 start({ STAT = STAT, SCFG = SCFG })
 settled("governor"); live.STAT, live.SCFG = false, false
 eq(settled("governor"), 4, "stopped: the last value stands where nothing else arrives")

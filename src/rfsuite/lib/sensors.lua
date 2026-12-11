@@ -861,15 +861,17 @@ function Sensors.getValue(source)
   local value, stopped = wordFirst(derived)
   if value ~= nil then return value end
   value = readValue(source)
-  -- With the word stopped, only a sensor of its own that still arrives goes before it: where both
-  -- have stopped, the last reading stays the word's.
-  if value ~= nil and stopped then
+  if value ~= nil then
+    if not stopped then return value end
     local path = Sensors.active_paths and Sensors.active_paths[source]
     local _, ownStopped = telemetryValueIsLive(path or Sensors.resolveName(source) or source)
-    if ownStopped then value = nil end
+    if not ownStopped then return value end
   end
-  if value ~= nil then return value end
-  return wordField(derived, readValue(derived.word))
+  -- The word's last value, where it ever answered: with both stopped the last reading stays the
+  -- word's, and a row the radio only kept from before says nothing.
+  local held = wordField(derived, readValue(derived.word))
+  if held ~= nil then return held end
+  return value
 end
 
 -- The value the telemetry decoder in this Lua state decoded for a source, when this state is the one
