@@ -324,10 +324,10 @@ local function getProviderOptions()
     { value = 2, label = "MSP" },
     { value = 3, label = "FBUS" }
   }
-  -- What was read counts too, so the entry stays while another one is selected.
+  -- Once seen, the entry stays for the visit, also while another one is selected.
+  if ui.config.provider == PROVIDER_CRSF then ui.crsfSeen = true end
   local session = getSession()
-  local stored = getGpsConfig(session)
-  if ui.config.provider == PROVIDER_CRSF or (stored and stored.provider == PROVIDER_CRSF)
+  if ui.crsfSeen
     or (ApiVersion and ApiVersion.isAtLeast(session and session.apiVersion, CRSF_MIN_API)) then
     options[#options + 1] = { value = PROVIDER_CRSF, label = "CRSF" }
   end
@@ -627,6 +627,7 @@ function M.onClose()
   ui.readFailed = false
   ui.unsupported = false
   ui.featureEnabled = nil
+  ui.crsfSeen = nil
   Controls = nil
   Common = nil
   MspRuntime = nil
