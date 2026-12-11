@@ -33,8 +33,7 @@ local PROVIDER_UBLOX = 1
 local PROVIDER_FBUS = 3
 local PROVIDER_CRSF = 4
 
--- The MSP API version of the firmware CRSF is offered on. An FC that already stores CRSF is
--- shown it whatever version it reports.
+-- CRSF is offered from this MSP API version, and whatever the version to an FC that stores it.
 local CRSF_MIN_API = { 12, 0, 10 }
 
 local function newRuntime()
@@ -325,8 +324,10 @@ local function getProviderOptions()
     { value = 2, label = "MSP" },
     { value = 3, label = "FBUS" }
   }
+  -- What was read counts too, so the entry stays while another one is selected.
   local session = getSession()
-  if ui.config.provider == PROVIDER_CRSF
+  local stored = getGpsConfig(session)
+  if ui.config.provider == PROVIDER_CRSF or (stored and stored.provider == PROVIDER_CRSF)
     or (ApiVersion and ApiVersion.isAtLeast(session and session.apiVersion, CRSF_MIN_API)) then
     options[#options + 1] = { value = PROVIDER_CRSF, label = "CRSF" }
   end

@@ -68,6 +68,12 @@ equal(listed(open(nil, 0)), BASE, "an unknown API version does not offer CRSF")
 equal(listed(open("12.10", 0)), BASE .. " CRSF", "API 12.10 offers CRSF")
 equal(listed(open("12.09", 4)), BASE .. " CRSF", "a flight controller storing CRSF lists it")
 
+-- It stays listed after another protocol is selected, until that one is saved.
+local away = open("12.09", 4)
+local awayRow = rowsByLabel(away)["Protocol"]
+if #awayRow.values == 5 then awayRow.set(1) end
+equal(listed(away), BASE .. " CRSF", "a stored CRSF stays listed while another protocol is selected")
+
 -- A board on CRSF shows it as the selection, without the serial port settings.
 local onCrsf = rowsByLabel(open("12.10", 4))
 equal(onCrsf["Protocol"].get(), 5, "a stored CRSF is the selection")

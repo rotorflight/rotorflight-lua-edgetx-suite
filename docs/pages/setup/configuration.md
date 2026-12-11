@@ -22,7 +22,7 @@ Read-only while the model is armed.
 | --- | --- |
 | Craft name | The helicopter's name for the OSD, Blackbox logs and diff/dump output, with at most 16 characters. |
 | PID loop speed | How often the PID loop runs. Choices divide the board's gyro sample rate by 1, 2, 3 or 4 and are labelled in kHz with two decimals (a 3.2 kHz gyro gives 3.20, 1.60, 1.07 and 0.80 kHz). Until the board has reported that rate, the labels are rounded from the measured gyro interval instead. A stored divisor outside this list is also shown. Rotorflight recommends 1 to 2 kHz; higher rates increase CPU load with little or no benefit, and Realtime Load should stay at or below 70%. |
-| GPS | Enables GPS telemetry support; assign a GPS port under Ports first. GPS is not used for flight control. |
+| GPS | Enables GPS telemetry support; assign the port the GPS uses under [Ports](ports.md) first; which function that is depends on the protocol on the [GPS](gps.md) page. GPS is not used for flight control. |
 | LED_STRIP | Enables support for WS2811/2812 RGB LED strips. |
 | CMS | Enables the firmware's Configuration Menu System. |
 
