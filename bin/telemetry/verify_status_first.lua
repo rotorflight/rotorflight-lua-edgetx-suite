@@ -94,6 +94,16 @@ eq(settled("pid_profile"), 2, "stopped: from its own sensor after")
 eq(settled("governor"), 5, "stopped: governor from its own sensor after")
 live.STAT, live.SCFG = true, true
 eq(settled("pid_profile"), 3, "stopped: from the word again once it is back")
+live.SCFG, live["PID#"] = false, false
+eq(settled("pid_profile"), 3, "stopped: the word's last value stands where its own sensor has stopped too")
+-- The same with the own sensor taken up before the word first came.
+start({ ["PID#"] = 1 })
+eq(settled("pid_profile"), 1, "stopped: the own sensor before the word first comes")
+values.SCFG, live.SCFG = SCFG, true
+for _ = 1, 60 do clock = clock + 100; Sensors.getValue("pid_profile") end
+eq(settled("pid_profile"), 3, "stopped: then the word")
+live.SCFG, live["PID#"] = false, false
+eq(settled("pid_profile"), 3, "stopped: both stopped, no older single comes back")
 start({ STAT = STAT, SCFG = SCFG })
 settled("governor"); live.STAT, live.SCFG = false, false
 eq(settled("governor"), 4, "stopped: the last value stands where nothing else arrives")

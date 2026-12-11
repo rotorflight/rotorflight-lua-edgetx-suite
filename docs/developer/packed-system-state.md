@@ -40,7 +40,8 @@ For the same six sources `Sensors.getValue` reads the packed word before the sou
 whichever sensors the radio has; the own sensor answers where the word does not. A word that has not
 been seen since the last reset is only tried on every 24th read, so firmware without the words pays
 no search for them. A word the radio has stopped receiving stands behind the own sensor until it
-arrives again, with or without a lost link in between.
+arrives again, with or without a lost link in between. Where both have stopped, the last reading stays
+the word's.
 
 The arm state is the exception to *first wins*: it is armed when **either** source says so, in
 `Sensors` (where the word adds its bit to the arming flags) and in `armedReading` of `tasks/msp/runtime.lua`, which asks

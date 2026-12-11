@@ -810,7 +810,7 @@ local function wordFirst(derived)
     wordTries[word] = (tries + 1) % WORD_TRY_READS
     if tries ~= 0 then return nil end
   end
-  if wordStopped(word) then return nil end
+  if wordStopped(word) then return nil, true end
   local value = wordField(derived, readValue(word))
   wordSeen[word] = value ~= nil or nil
   return value
@@ -858,9 +858,16 @@ function Sensors.getValue(source)
   local derived = DERIVED[source]
   if not derived then return readValue(source) end
   if source == "armflags" then return armState() end
-  local value = wordFirst(derived)
+  local value, stopped = wordFirst(derived)
   if value ~= nil then return value end
   value = readValue(source)
+  -- With the word stopped, only a sensor of its own that still arrives goes before it: where both
+  -- have stopped, the last reading stays the word's.
+  if value ~= nil and stopped then
+    local path = Sensors.active_paths and Sensors.active_paths[source]
+    local _, ownStopped = telemetryValueIsLive(path or Sensors.resolveName(source) or source)
+    if ownStopped then value = nil end
+  end
   if value ~= nil then return value end
   return wordField(derived, readValue(derived.word))
 end
