@@ -530,7 +530,7 @@ function M.build(ctx)
     getBoolGetter(FEATURE_BIT_GPS),
     getBoolSetter(FEATURE_BIT_GPS),
     {
-      helpText = pageText(i18n, "help_feature_gps", "Enables GPS telemetry; assign a GPS port under Ports first."),
+      helpText = pageText(i18n, "help_feature_gps", "Enables GPS telemetry; assign the port the GPS uses under Ports first."),
       helpTitle = pageText(i18n, "feature_gps", "GPS")
     }
   )

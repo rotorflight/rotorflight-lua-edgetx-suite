@@ -2266,7 +2266,7 @@ return {
         help_title = "Configuration Help",
         help_p1 = "Set a craft name of up to 16 characters, PID loop speed and features here; Save stores them in EEPROM and restarts the flight controller.",
         help_pid_loop_speed = "Sets how often the PID loop runs; 1 to 2 kHz is recommended, and Realtime Load should stay at or below 70%.",
-        help_feature_gps = "Enables GPS telemetry; assign a GPS port under Ports first.",
+        help_feature_gps = "Enables GPS telemetry; assign the port the GPS uses under Ports first.",
         help_feature_led_strip = "Enables support for WS2811/2812 RGB LED strips.",
         help_feature_cms = "Enables the firmware's Configuration Menu System (CMS)."
       },
@@ -2925,11 +2925,13 @@ return {
         loading_title = "Loading",
         loading_message = "Reading GPS configuration",
         save_error_title = "Error",
-        help_title = "GPS Help",
-        help_p1 = "GPS is used for telemetry only. Return to home and other autopilot features are not available.",
-        help_p2 = "Turn the GPS feature on under Configuration and give the receiver a serial port under Ports, including its baud rate.",
-        help_p3 = "Auto-config lets the flight controller set the receiver up over the serial link. SBAS mode and Galileo are part of that sequence and only apply to a u-blox receiver.",
-        help_p4 = "Saving writes these values to EEPROM and reboots the flight controller."
+        help_message = "Where the flight controller takes its GPS data from, and how it sets the receiver up; each setting's ? explains it.",
+        help_protocol = "NMEA and UBLOX read a receiver on a GPS port, MSP takes data sent over MSP, FBUS uses a sensor on an FBus Out or S.PORT Master port, CRSF one on a CRSF Sensors port.",
+        help_auto_baud = "Tries the other baud rates while the receiver does not answer, so a wrong baud rate under Ports still connects.",
+        help_auto_config = "Lets the flight controller set up a u-blox receiver at power-up. Leave it on.",
+        help_sbas_mode = "The correction satellites the u-blox receiver uses: Auto-detect, or the system of your region.",
+        help_use_galileo = "Uses the European Galileo satellites in place of the Japanese QZSS.",
+        help_set_home_point_once = "On, only the first arming after power-up sets the home point; off, every arming sets it."
       },
       setup_accelerometer = {
         checking_title = "Checking",

@@ -1,0 +1,1 @@
+- **Setup > GPS offers CRSF, a GPS on a CRSF Sensors port, and has a page in the documentation (`app/pages/setup/gps`)** (#1296)

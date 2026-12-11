@@ -59,7 +59,9 @@ A group the accessory has not sent reads *No data*. A group it stops sending tur
   a port's function list -- it needs MSP API 12.10 -- set it there; otherwise the Rotorflight
   Configurator's Ports tab sets it. The port is opened when the flight controller starts.
 - **What the readings are used for is set on the flight controller, not here.** The GPS values
-  appear only on this page. With the voltage meter source set to CRSF, the battery voltage comes
+  become the flight controller's GPS data with the protocol *CRSF* on the
+  [GPS](../../setup/gps.md) page, and appear only on this page otherwise. With the voltage meter
+  source set to CRSF, the battery voltage comes
   from the battery values, or from the total of the cell voltages when no battery values arrive
   (`crsf_sensors_battery_source` chooses); with the current meter source set to CRSF, current and
   capacity used come from the battery values. The barometer feeds the altitude with

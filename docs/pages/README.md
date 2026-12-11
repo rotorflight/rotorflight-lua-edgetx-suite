@@ -110,7 +110,7 @@ a page file are in [_template.md](../_template.md), and the mechanics are explai
 | Governor → Filters | [setup/governor/filters.md](setup/governor/filters.md) | yes | read-only while armed | written |
 | Governor → Bypass Curve | [setup/governor/curves.md](setup/governor/curves.md) | yes | read-only while armed | written |
 | Model | [setup/model.md](setup/model.md) | yes | needs the flight controller, read-only while armed | written |
-| GPS | `setup/gps.md` | yes | read-only while armed | to write |
+| GPS | [setup/gps.md](setup/gps.md) | yes | read-only while armed | written |
 
 ## Configuration → Wizards
 
