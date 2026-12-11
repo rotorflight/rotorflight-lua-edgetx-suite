@@ -1181,7 +1181,8 @@ local function run(mutate)
     n = cost(w)
     check("a hundred roll inside a call: " .. n, n < 20000 * 0.9)
     local again = cost(w)
-    check("and a build at rest pays less per pack: " .. again, again < n)
+    -- Twenty a pack: more than a first build spends on what is not a pack's.
+    check("and a build at rest pays less per pack: " .. again, again < n - 20 * 100)
   end
   do
     -- As cards: every pack is a button the wheel can reach, and a grey one's press does nothing.
@@ -1276,6 +1277,146 @@ local function run(mutate)
     Roll.press(w)
     check("and a press writes nothing", #adds == written)
     w.state.armed = false
+  end
+
+  -- The header: the heading and every status on one line each, in both languages on every screen. The
+  -- widths are the firmware's fonts' own; STDSIZE is not in that table, and is taken as MIDSIZE scaled to
+  -- its size, each letter rounded up.
+  do
+    local Widths = assert(loadfile(ROOT .. "/bin/dashboard/edgetx_font_widths.lua"))()
+    local STD_OF_L = { lrg = 22 / 33, std = 16 / 24 }
+    local SCREENS = { { 800, 480, "lrg" }, { 480, 320, "std" }, { 480, 272, "std" } }
+    local Sources = req(SOURCES)
+    local List = assert(loadfile(SRC .. "widgets/dashboard/menu_list.lua"))()
+    local rough = _G.lcd.sizeText
+
+    local function width(set, font, text)
+      local total = 0
+      for _, code in utf8.codes(text) do
+        local table_ = (font == _G.SMLSIZE) and set.XS or set.L
+        local w = assert(table_[code], "no width for character " .. code)
+        if font ~= _G.SMLSIZE and font ~= _G.MIDSIZE then w = math.ceil(w * STD_OF_L[set.name]) end
+        total = total + w
+      end
+      return total
+    end
+
+    local function headerOf(w, source)
+      local children = {}
+      Roll.build(children, w, function() return source end, Look.colors(w))
+      local headH = w.zone.h > 350 and 60 or 36
+      local heading, status
+      for i = 1, #children do
+        local node = children[i]
+        if node.type == "label" and node.y < headH then
+          if type(node.text) == "string" and node.align == _G.LEFT then heading = node end
+          if type(node.text) == "function" and node.align == _G.RIGHT then status = node end
+        end
+      end
+      return heading, status
+    end
+
+    local titles = 0
+    for _, language in ipairs({ "en", "de" }) do
+      local bundle = assert(loadfile(SRC .. "i18n/" .. language .. ".lua"))()
+      local function lookup(key)
+        local node = bundle
+        for part in string.gmatch(key, "[^.]+") do node = type(node) == "table" and node[part] or nil end
+        if type(node) ~= "string" then error(language .. " has no " .. key) end
+        return node
+      end
+      local headings = {}
+      for _, key in ipairs({ "quick_settings", "battery_pick_title", "erase_blackbox", "battery_pick_open",
+          "battery_profile", "tool_open" }) do
+        headings[#headings + 1] = lookup("widgets.dashboard." .. key)
+      end
+      local function level(rows)
+        for i = 1, #rows do
+          if rows[i].kind == "level" then
+            local key = string.match(rows[i].title, "^@i18n%((.-)%)@$")
+            -- A path is shortened from the front until its last name is left.
+            headings[#headings + 1] = "... > " .. lookup(key)
+            level(List.menus[rows[i].menuId] or {})
+          end
+        end
+      end
+      level(List.top)
+      titles = titles + #headings
+
+      local words = {}
+      for _, key in ipairs({ "widgets.dashboard.battery_profile_busy", "widgets.dashboard.battery_profile_failed",
+          "widgets.dashboard.roll_could_not_open", "app.home_status.title_no_link", "app.home_status.title_error",
+          "app.home_status.title_connecting", "app.home_status.title_connected" }) do
+        words[#words + 1] = lookup(key)
+      end
+
+      for _, screen in ipairs(SCREENS) do
+        local set = Widths[screen[3]]
+        set.name = screen[3]
+        _G.lcd.sizeText = function(text, font) return width(set, font, text), 16 end
+        local where = language .. " at " .. screen[1] .. "x" .. screen[2] .. ": "
+        local w = newWidget("rotary")
+        w.zone = { w = screen[1], h = screen[2] }
+        w._viewBase = "theme"
+        w.i18n = { t = function(key) return lookup(key) end }
+        Views.navigate(w, "openView:menu")
+        local source = Sources.quick(w, Menu.entries(w), lookup)
+
+        local declared = {}
+        for _, word in ipairs(source.statusWords and source.statusWords() or {}) do declared[word] = true end
+        for i = 1, #words do check(where .. "the menu names the status " .. words[i], declared[words[i]] == true) end
+
+        for i = 1, #headings do
+          source.title = headings[i]
+          local heading, status = headerOf(w, source)
+          check(where .. "the heading '" .. headings[i] .. "' is one line",
+            heading ~= nil and width(set, heading.font, heading.text) <= heading.w)
+          check(where .. "'" .. headings[i] .. "' keeps the large face", heading ~= nil
+            and (screen[1] < 800 or heading.font == _G.MIDSIZE))
+          check(where .. "and ends before the status", heading ~= nil and heading.x + heading.w <= status.x)
+          if i == 1 then
+            for k = 1, #words do
+              check(where .. "the status '" .. words[k] .. "' is one line", width(set, status.font, words[k]) <= status.w)
+            end
+          end
+        end
+
+        -- A letter longer than the first face holds: a smaller face, still one line.
+        local first = screen[1] < 800 and 0 or _G.MIDSIZE
+        source.title = ""
+        local room = headerOf(w, source).w
+        while width(set, first, source.title) <= room do source.title = source.title .. "M" end
+        local long = headerOf(w, source)
+        check(where .. "a heading too wide for the face takes a smaller one",
+          width(set, long.font, long.text) <= long.w and long.font ~= first)
+
+        -- The picker says less in its header, and its heading is held to the same.
+        local pick = Sources.pick(w, lookup)
+        local heading, status = headerOf(w, pick)
+        check(where .. "the picker's heading is one line", width(set, heading.font, heading.text) <= heading.w)
+        for k = 1, 2 do
+          check(where .. "the picker's status '" .. words[k] .. "' is one line", width(set, status.font, words[k]) <= status.w)
+        end
+      end
+    end
+    check("the headings were found", titles > 30)
+
+    -- A change of language under a menu that stays open: the same roll, and other words in its header.
+    do
+      local set = Widths.lrg
+      set.name = "lrg"
+      _G.lcd.sizeText = function(text, font) return width(set, font, text), 16 end
+      local w = open()
+      local said = { "ON" }
+      local source = { id = "menu", title = "TITLE", rows = function() return {} end,
+        status = function() return said[1] end, statusWords = function() return said end }
+      source.id = Views.DEFAULT_VIEW
+      headerOf(w, source)
+      said = { "NICHT GESPEICHERT" }
+      local _, status = headerOf(w, source)
+      check("a status in another language is one line too", width(set, status.font, said[1]) <= status.w)
+    end
+    _G.lcd.sizeText = rough
   end
 end
 
@@ -1397,6 +1538,21 @@ if selfTest then
     end },
     { "a question answered under the old connection survives the reconnect", function(t)
       return (string.gsub(t, "        cutTo%(roll, math.min%(roll.base, depth %- 1%)%)\n", ""))
+    end },
+    { "the heading has half the header", function(t)
+      return (string.gsub(t, "  return math.max%(half, right %- roll.statusW %- pad%)", "  return half"))
+    end },
+    { "the heading ignores the status", function(t)
+      return (string.gsub(t, "  return math.max%(half, right %- roll.statusW %- pad%)", "  return right"))
+    end },
+    { "a heading too wide keeps its face", function(t)
+      return (string.gsub(t, "w == nil or w <= maxW then break", "true then break"))
+    end },
+    { "the status width survives a change of language", function(t)
+      return (string.gsub(t, "if roll.statusKey ~= key then", "if roll.statusKey == nil then"))
+    end },
+    { "a status word is left out", function(t)
+      return (string.gsub(t, "      for i = 1, #STATE_KEYS do words[^\n]*\n", ""))
     end },
     { "a rest that asks for a build drops the ladder position of the scene still standing", function(t)
       return (string.gsub(t, "    roll.position = position\n", ""))

@@ -1,0 +1,1 @@
+- **The rotary menu's heading stays on one line in German on 800x480 radios (`dashboard/quick-menu`)**

@@ -20,6 +20,7 @@
 --   sub(row)      the line under a row's name; else its `detail`
 --   marks         the current row is marked in the first list too, not only in the second
 --   status(roll)  the header's line: the words, and the name of the colour they take; or nil
+--   statusWords()  everything that line can say, so the heading can have the room it never needs; or nil
 --   notice()      the title and the message a tap on that line shows; or nil
 --   icon(row)     the picture of a row, a file; or nil
 --   faceKey(list) a name for a list whose titles stay for the visit, so the face of its middle row is measured
@@ -63,6 +64,11 @@ local function statusWord(widget, t, id, other)
   if status == "busy" or also == "busy" then return t("widgets.dashboard.battery_profile_busy", "SENDING...") end
   if status == "failed" or also == "failed" then return t("widgets.dashboard.battery_profile_failed", "NOT SAVED") end
   return nil
+end
+
+-- What statusWord can say.
+local function workWords(t)
+  return { t("widgets.dashboard.battery_profile_busy", "SENDING..."), t("widgets.dashboard.battery_profile_failed", "NOT SAVED") }
 end
 
 -- The options a row leads to, or nil where it runs at once.
@@ -163,6 +169,8 @@ end
 local Look = requireModule("widgets/dashboard/menu_look.lua")
 local ICON_ROOT = _G.rfsuite.paths.core .. "/widgets/dashboard/roll_icons/"
 
+-- The states of the connection, and the colour each is said in.
+local STATE_KEYS = { "nolink", "handshake", "error", "ready" }
 local KEY_ROLE = { nolink = "warning", handshake = "warning", error = "error", ready = "ok" }
 
 --- The quick menu: the entries offered now, BATTERY PROFILE last where it is, and MAIN MENU rolling on
@@ -281,6 +289,12 @@ function M.quick(widget, entries, t)
       end
       return connectionWord, connectionRole
     end,
+    statusWords = function()
+      local words = workWords(t)
+      words[#words + 1] = t("widgets.dashboard.roll_could_not_open", "Could not open")
+      for i = 1, #STATE_KEYS do words[#words + 1] = ConnectionStatus.title(widget.i18n, STATE_KEYS[i]) end
+      return words
+    end,
     notice = function()
       local rfSession, status, detail, taskName, done, total, failed = connectionNow()
       return ConnectionStatus.notice(widget.i18n, rfSession, status, detail, taskName, done, total, failed)
@@ -329,6 +343,7 @@ function M.pick(widget, t)
       return nil
     end,
     status = function() return statusWord(widget, t, "battery_pick") end,
+    statusWords = function() return workWords(t) end,
     close = close,
     back = close,
   }
