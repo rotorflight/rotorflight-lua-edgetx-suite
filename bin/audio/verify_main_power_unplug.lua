@@ -880,6 +880,40 @@ do
     firstN == 1 and secondN == 1, "first loss " .. firstN .. ", second loss " .. secondN)
 end
 
+do
+  -- A return put off by the cooldown keeps the 6S line; the guessed count then drops to 3 and the
+  -- reading falls under the 3S line too, then rises a little above it, with a load on the current
+  -- sensor. The return still waits for the episode's highest line, so no Main power back at 6.2 V.
+  local Audio = newAudio(nil)
+  local played0 = #played
+  local owner = { preferences = { audio_events = { main_power_lost = true, voltage_alert = false, fuel_alerts = false,
+      governor_state = false, arming_flags = false, model_announcement = false, pid_profile = false, rate_profile = false } },
+    state = { armed = false, armedSeen = true, current = 30, bec_voltage = 8.1, batteryCellCount = 6, profile = 1, rateProfile = 1 },
+    audioState = { initialized = true } }
+  local t = 0
+  while t <= 30 do
+    local v = (t < 3) and 22.2 or 11.8
+    if t >= 15.25 then owner.state.batteryCellCount = 3 end
+    if t >= 16 then v = 5.8 end
+    if t >= 17 then v = 6.2 end
+    tick = math.floor(t * 100 + 0.5)
+    if t >= 15 and t < 15.25 then
+      v = 12.2
+      owner.audioState.nextAllowedAt = t + 0.1
+    end
+    owner.state.voltage = v
+    Audio.process(owner)
+    t = t + 0.25
+  end
+  local lostN, backN = 0, 0
+  for i = played0 + 1, #played do
+    if string.match(played[i], "mainpowerok%.wav$") then backN = backN + 1
+    elseif string.match(played[i], "mainpower%.wav$") then lostN = lostN + 1 end
+  end
+  check("a return put off by the cooldown keeps the episode's highest line when a lower one follows",
+    lostN >= 1 and backN == 0, "mainpower " .. lostN .. ", mainpowerok " .. backN)
+end
+
 -- ---------------------------------------------------------------------------
 print("can-fail")
 -- ---------------------------------------------------------------------------

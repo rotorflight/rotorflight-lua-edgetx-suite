@@ -1774,8 +1774,11 @@ function Audio.mainPowerLost(state, memo)
   end
   if mp.backLine ~= nil and voltage > mp.backLine then
     -- Above it the line has done its job here. The return may still have to be announced, though: a
-    -- cooldown can put that off by a pass, so the announcement keeps the line for itself.
-    if memo.mainPowerLostActive == true then mp.returnLine = mp.backLine end
+    -- cooldown can put that off by a pass, so the announcement keeps the line for itself, the
+    -- highest one of the episode: a guessed cell count that drops meanwhile only lowers it.
+    if memo.mainPowerLostActive == true and (mp.returnLine == nil or mp.backLine > mp.returnLine) then
+      mp.returnLine = mp.backLine
+    end
     mp.backLine = nil
   end
   mp.lost = lost
@@ -1789,7 +1792,9 @@ end
 -- where that test applies in this connection, the total one otherwise.
 local function mainPowerBackAbove(memo)
   local mp = type(memo) == "table" and memo.mainPower or nil
-  if mp and (mp.backLine or mp.returnLine) then return mp.backLine or mp.returnLine end
+  if mp and (mp.backLine or mp.returnLine) then
+    return math.max(mp.backLine or 0, mp.returnLine or 0)
+  end
   if mp and mp.cellPackSeen and mp.cells then
     local perCell = mp.cells * MAIN_POWER.CELL_VOLTS
     if perCell > MAIN_POWER_LOST_VOLTS then return perCell end
