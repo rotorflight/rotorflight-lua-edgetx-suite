@@ -147,13 +147,16 @@ compares with the new values only once a save is done. While the settings are be
 page cannot be left.
 
 On those pages a save whose settings were stored but whose restart was not seen -- the notice
-reads *could not be confirmed* or *was not restarted*, or the flight controller did not come back
+reads *could not be confirmed* or *restarting the flight controller failed*, or the flight controller did not come back
 in time -- leaves the restart owed. The next Save of that page restarts the flight controller even
 when nothing on it changed, also after Reload or after the page was left and opened again, because
 the flight controller may still run the old settings. A restart of that flight controller that is
 seen -- after a save on any page, or with **Restart FC** -- ends it. On a flight controller whose
 clock was not set before the restart, its answer after the restart is all it can show, so that
-counts as seen. Another flight controller connected in between does not take it over. The owed
+counts as seen. Another flight controller connected in between does not take it over, and an answer
+from another flight controller during the wait does not count as the restart. A restart owed while
+the flight controller had not yet identified itself is asked for by the next Save of that page on
+whichever flight controller is connected. The owed
 restart is kept while the tool is open, and while the dashboard runs for the tool opened from it;
 closing the tool opened from the system menu forgets it.
 Once the flight controller has confirmed they are stored, the notice can be closed and the page
@@ -175,9 +178,10 @@ restart could not be confirmed. Power it off and on before flying.* and stays up
 The settings are stored either way. A board that does not answer again within 20 seconds is
 reported as *The flight controller has not come back yet*, as before.
 
-When the restart command itself could not be sent after the settings were stored, the notice reads
-*Settings saved, but the flight controller was not restarted, so settings that take effect at
-start-up are not in effect yet. Restart it before flying.* and offers **Continue** and
+When the restart step itself fails after the settings were stored -- the restart command could not
+be queued, was answered with an error, or was dropped when the link went down -- the notice reads *Settings saved, but
+restarting the flight controller failed, so settings that take effect at start-up may not be in
+effect yet. Restart it before flying.* and offers **Continue** and
 **Restart FC**, under the same conditions as after a failed save (below). Before, it read *The
 flight controller did not confirm the settings.*, although they were stored, and offered no
 restart.

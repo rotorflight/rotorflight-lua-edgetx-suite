@@ -345,7 +345,7 @@ armed = true
 draw(storedRestartFailed())
 check(not showsExactly(Stubs, "@i18n(app.save.restart)@"), "restart step failed after the store, armed: no restart offered")
 armed = false
--- A restart that was seen ends nothing owed: a failed connect step after it keeps the timeout text.
+-- A restart that was seen is settled: a failure reported after it is not reported as a restart owed.
 draw({ phase = "outcome", terminal = true, status = "failed", done = 1, total = 1, fraction = 1, dismissible = true,
   result = { status = "failed", saved = true, sentAny = true, reboot = true, rebootProven = true } })
 check(not shows(Stubs, "app.save.restart_failed"), "restart seen: not reported as owed")

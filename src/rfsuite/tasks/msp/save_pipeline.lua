@@ -206,6 +206,22 @@ local function getQueue()
   return queue, mspState
 end
 
+--- The board on the link now, by the MCU id it answered MSP_UID with (tasks/msp/runtime.lua keeps it
+-- in its values and drops it when the link goes). nil while no board has identified itself.
+local function boardId()
+  local _, mspState = getQueue()
+  local values = mspState and mspState.values
+  local id = type(values) == "table" and values.mcuId or nil
+  if id == nil or id == "" then return nil end
+  return tostring(id)
+end
+
+--- Is the board on the link the one a save wrote to? Both ids known and equal; anything else is no.
+local function sameBoard(id)
+  local now = boardId()
+  return id ~= nil and now ~= nil and now == id
+end
+
 local function getSession()
   local root = _G and _G.rfsuite
   return root and root.session or nil
@@ -304,9 +320,16 @@ end
 local function noteRestart(result)
   if result.reboot ~= true then return end
   local key = boardKey(result.mcuId)
-  if restartSettled(result) then
-    if S.restartOwed[key] ~= nil then
+  -- The probe that settles a restart asks whoever answers on the link. A board identified at the
+  -- start counts as settled only while the same board answers now; another one connected during the
+  -- wait says nothing about it.
+  local settled = restartSettled(result) and (result.mcuId == nil or sameBoard(result.mcuId))
+  if settled then
+    -- A debt kept for a board that had not identified itself is paid by a restart of the board on the
+    -- link now as well: at worst that board was another one, and its save already restarted it once.
+    if S.restartOwed[key] ~= nil or S.restartOwed[""] ~= nil then
       S.restartOwed[key] = nil
+      S.restartOwed[""] = nil
       logf("info", "restart settled, owed restarts of this board cleared page=%s", tostring(result.pageId))
     end
     return
@@ -316,8 +339,18 @@ local function noteRestart(result)
   local pages = S.restartOwed[key] or {}
   pages[result.pageId or ""] = true
   S.restartOwed[key] = pages
-  logf("info", "restart owed page=%s status=%s proven=%s", tostring(result.pageId), tostring(result.status),
-    tostring(result.rebootProven))
+  logf("info", "restart owed page=%s board_known=%s status=%s proven=%s", tostring(result.pageId),
+    tostring(result.mcuId ~= nil), tostring(result.status), tostring(result.rebootProven))
+end
+
+--- Is a restart owed for this page on this board? Also when it was owed while no board had identified
+-- itself: that one may be this board, and an extra restart is the safe side of not knowing.
+local function restartOwedFor(id, pageId)
+  local page = pageId or ""
+  local owed = S.restartOwed[boardKey(id)]
+  if owed and owed[page] then return true end
+  owed = S.restartOwed[""]
+  return owed ~= nil and owed[page] == true
 end
 
 local function finish(status, extra)
@@ -515,22 +548,6 @@ probeOnce = function(onValue)
       onValue(nil)
     end,
   })
-end
-
---- The board on the link now, by the MCU id it answered MSP_UID with (tasks/msp/runtime.lua keeps it
--- in its values and drops it when the link goes). nil while no board has identified itself.
-local function boardId()
-  local _, mspState = getQueue()
-  local values = mspState and mspState.values
-  local id = type(values) == "table" and values.mcuId or nil
-  if id == nil or id == "" then return nil end
-  return tostring(id)
-end
-
---- Is the board on the link the one a save wrote to? Both ids known and equal; anything else is no.
-local function sameBoard(id)
-  local now = boardId()
-  return id ~= nil and now ~= nil and now == id
 end
 
 --- May the restart offered after a failed save reach the board now? A link that answers, the board
@@ -921,8 +938,7 @@ function M.start(desc)
   -- A restart an earlier save of this page asked for and nobody saw is asked for again (noteRestart).
   local mcuId = boardId()
   if not reboot then
-    local owed = S.restartOwed[boardKey(mcuId)]
-    if owed and owed[desc.pageId or ""] then
+    if restartOwedFor(mcuId, desc.pageId) then
       reboot = true
       logf("info", "restart still owed from an earlier save, this save restarts page=%s", tostring(desc.pageId))
     end

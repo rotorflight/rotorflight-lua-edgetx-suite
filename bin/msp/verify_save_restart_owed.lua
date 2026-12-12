@@ -112,6 +112,14 @@ local function store()
   ack(last()); ack(last())
 end
 
+-- Store, and report whether the run then goes on to restart: its pre-flight clock read is what is on
+-- the wire next (a save without a restart ends at the commit and queues nothing more).
+local function storeRestarts()
+  local before = #queue.entries
+  store()
+  return #queue.entries > before and last().command == CMD.txinfo
+end
+
 -- The rest of a restarting save: the pre-flight clock read, the reboot, the probe answer, the
 -- connect steps and the verify read. `before` and `after` are the clock flag around the restart
 -- (1 then 0: the board restarted; 1 then 1: it did not; 0 before: nothing can tell).
@@ -171,9 +179,14 @@ equal(save("swash", false), false, "2: another board does not inherit the restar
 store()
 mspState.values = { mcuId = "board-a" }
 equal(save("swash", false), true, "2: the board it was owed on, back on the link: restarts")
+equal(storeRestarts(), true, "2: and the restart goes on the wire after the commit")
+fresh()
+save("swash", true); store(); restart(1, 1)
+save("tail", false)
+equal(storeRestarts(), false, "2: control: the other page's save ends at the commit")
 
--- 3. Reload or opening the page again changes nothing: the pipeline holds the debt, not the page.
---    (The pages compare what they read with what they write; both are equal here.)
+-- 3. The debt is the pipeline's, not the page's: the page asks for no restart (as after a Reload or a
+--    re-entry, where what it read equals what it writes), and nothing is held for the page.
 fresh()
 save("governor_general", true); store(); restart(1, 1)
 Pipeline.dismiss()
@@ -259,6 +272,33 @@ save("configuration", true); store(); restart(1, 0)
 equal(save("swash", false), false, "10: swash settled by another page's seen restart")
 store()
 equal(save("tail", false), false, "10: tail settled too")
+
+-- 12. The board had not identified itself at the save: the debt is asked for by the next save of the
+--     page on whichever board is on the link, and a seen restart there settles it.
+fresh()
+mspState.values = {}
+save("swash", true); store(); restart(1, 1)
+mspState.values = { mcuId = "board-a" }
+equal(save("swash", false), true, "12: unidentified at the save, identified now: restarts")
+store(); restart(1, 0)
+equal(save("swash", false), false, "12: settled by the seen restart")
+
+-- 13. Another board answers the probe while the first one is away: that says nothing about the first.
+fresh()
+save("swash", true); store()
+ack(last(), { 1 }); ack(last())                  -- pre-flight, reboot
+clock = clock + 100
+Pipeline.wakeup()
+mspState.values = { mcuId = "board-b" }          -- a different board on the link now
+ack(last(), { 0 })                               -- it answers with its clock flag cleared
+Pipeline.wakeup()
+ack(last(), { 1 })
+p, r = outcome()
+equal(r and r.rebootProven, true, "13: the answer looked like a restart")
+equal(save("swash", false), false, "13: the board that answered owes nothing")
+store()
+mspState.values = { mcuId = "board-a" }
+equal(save("swash", false), true, "13: the board written to still owes its restart")
 
 -- 11. Control: a save that never asked for a restart leaves nothing owed.
 fresh()
