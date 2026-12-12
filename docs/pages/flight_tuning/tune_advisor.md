@@ -29,7 +29,8 @@ of these three is not known. When flights on other profiles are saved too, the f
 example, "No flight saved on PID 2, rates 1 yet". The active profiles come from the *PID#* and *RTE#* telemetry
 sensors; without them the page asks the flight controller when it opens and on *Reload*, only while disarmed
 ("Reading the active profiles..." meanwhile), and otherwise uses the ones the flight controller reported last. A
-flight is saved under the profiles the same way: the sensors, or one request before the save without them. Under
+flight is saved under the profiles it was flown on when the firmware names them, else under the active ones (see
+*How a flight is saved*). Under
 polar cyclic, Roll flies on the Pitch rates, so for Roll a change of the Pitch rates ends the count too. Combining
 flights adds up the counts and averages each measurement weighted by how much data it came from; the flight
 controller weights its own figures slightly differently, so the combined response is a close estimate rather than
@@ -37,6 +38,15 @@ exact, while the stop figures combine exactly. A flight whose numbers a newer sa
 flight is saved*) is left out as well: it neither counts nor ends the count.
 
 ## How a flight is saved
+
+**Landing on another profile.** On firmware that keeps a flight through a profile switch, you can fly on one PID or
+rate profile and land on another, for example fly on idle-up and land on normal. The flight controller measures two
+profile pairs side by side and names the one the numbers belong to: the one with the most acro flight since you
+armed. The flight is saved under those profiles, with their cyclic polarity, cyclic ring and I-term relax type, so
+the rest of this section about keeping the profiles you flew does not apply. If you land on a profile without saved
+flights, the page reads "No flight saved on PID 1, rates 1 yet" and *Why* names the profiles to switch to. On older
+firmware that flight is lost or cut short (see *Adjustment functions*): stay on the profiles you flew until the
+flight is saved.
 
 After each disarm the radio reads all three axes from the flight controller, saves them as one flight, then clears
 the flight controller's measurements so the next flight is measured on its own. It starts 5 seconds after the
@@ -304,6 +314,9 @@ In-flight adjustments (*Setup* → *Controls* → *Adjustments*) can change sett
 the rates per axis) and can switch the PID and rate profile. The firmware applies an adjustment straight away and
 saves it when you disarm.
 
+- **A profile switch during a flight keeps the flight** on firmware that names the profiles flown (see *How a
+  flight is saved*). It keeps two profile pairs; a third one replaces the pair with the least data. The points below
+  about a profile switch are for firmware without that.
 - **Adjusting during a flight starts the measurements again.** On firmware with rotorflight-firmware pull request
   #607, a PID or rate profile switch, or a change to a P, I, D, F, B or O gain, the I-term relax cut-off, the PID
   mode, the rates type, a rate or an expo, makes the flight controller drop everything it has measured so far and

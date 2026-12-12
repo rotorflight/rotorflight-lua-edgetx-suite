@@ -1108,13 +1108,13 @@ local function update(armed)
   rig.setArmed(armed)
 end
 
--- Runs the clock forward in half-second passes for `seconds` (default 30), answering each
+-- Runs the clock forward in half-second passes for `seconds` (default 35), answering each
 -- request as it goes out. `fail` maps a request name to {n = times, reason = queue reason}:
 -- that many of its sends end in the error handler instead. `limit` stops after that many Tune
 -- Advisor requests. Returns what was asked, e.g. "roll,pitch,yaw,clear", and the clock at each.
 local function pump(fail, limit, seconds)
   local asked, times = {}, {}
-  local stopAt = rig.clock + (seconds or 30)
+  local stopAt = rig.clock + (seconds or 35)
   while rig.clock < stopAt and not (limit and #asked >= limit) do
     rig.clock = rig.clock + 0.5
     rig.pass()
@@ -1125,7 +1125,7 @@ local function pump(fail, limit, seconds)
         rig.statusAsked[#rig.statusAsked + 1] = name
       elseif name == "rc_tuning" or name == "pid_profile" then
         rig.contextAsked[#rig.contextAsked + 1] = name
-      else
+      elseif name ~= "flown" then
         asked[#asked + 1] = name
         times[#times + 1] = rig.clock
       end
@@ -1317,7 +1317,7 @@ do
     while rig.requests[1] do
       local msg = rig.take()
       local name = rig.name(msg)
-      if name ~= "rc_tuning" and name ~= "pid_profile" and name ~= "status" then asked[#asked + 1] = name end
+      if name ~= "rc_tuning" and name ~= "pid_profile" and name ~= "status" and name ~= "flown" then asked[#asked + 1] = name end
       rig.answer(msg)
     end
   end
@@ -1557,14 +1557,14 @@ print("The capture: a reply is stored by the axis it names (#1169)")
 -- `wrong` times. Returns what was asked.
 local function pumpWrongPitch(wrong, seconds)
   local asked = {}
-  local stopAt = rig.clock + (seconds or 30)
+  local stopAt = rig.clock + (seconds or 35)
   while rig.clock < stopAt do
     rig.clock = rig.clock + 0.5
     rig.pass()
     while rig.requests[1] do
       local msg = rig.take()
       local name = rig.name(msg)
-      if name ~= "rc_tuning" and name ~= "pid_profile" and name ~= "status" then asked[#asked + 1] = name end
+      if name ~= "rc_tuning" and name ~= "pid_profile" and name ~= "status" and name ~= "flown" then asked[#asked + 1] = name end
       if name == "pitch" and wrong > 0 then
         wrong = wrong - 1
         msg.__errorReply = false
@@ -1628,7 +1628,7 @@ local function boardPump(failClear, stopAtClear)
       if msg.sendIf and msg.sendIf(msg) ~= true then
         msg.errorHandler(msg, "withheld")
       else
-        if name ~= "rc_tuning" and name ~= "pid_profile" and name ~= "status" then asked[#asked + 1] = name end
+        if name ~= "rc_tuning" and name ~= "pid_profile" and name ~= "status" and name ~= "flown" then asked[#asked + 1] = name end
         if name == "clear" and (failClear or 0) > 0 then
           failClear = failClear - 1
           msg.errorHandler(msg, "timeout")
@@ -1680,7 +1680,7 @@ local function boardPumpUntilSaved()
     while rig.requests[1] do
       local msg = rig.take()
       local name = rig.name(msg)
-      if name ~= "rc_tuning" and name ~= "pid_profile" and name ~= "status" then asked[#asked + 1] = name end
+      if name ~= "rc_tuning" and name ~= "pid_profile" and name ~= "status" and name ~= "flown" then asked[#asked + 1] = name end
       rig.reply.seconds = board.seconds
       rig.answer(msg)
     end
@@ -2464,6 +2464,113 @@ do
 end
 
 -- ---------------------------------------------------------------------------
+print("The profiles the flight controller says the flight was flown on")
+-- ---------------------------------------------------------------------------
+do
+  local FLOWN = { pid = 3, rate = 2, polar = 1, ring = 80, relax = 1 }
+  local function axisOf(n) return (tuneHistory.read(MCU)[n or 1] or { axes = { {} } }).axes[1] or {} end
+  local function kept(a)
+    return a.pidProfile == 3 and a.rateProfile == 2 and a.cyclicPolarity == 1 and a.cyclicRing == 80 and a.relaxType == 1
+  end
+  local function say(a)
+    return table.concat({ tostring(a.pidProfile), tostring(a.rateProfile), tostring(a.cyclicPolarity),
+      tostring(a.cyclicRing), tostring(a.relaxType) }, " ")
+  end
+
+  -- Flown on PID 3, rates 2; landed on PID 1, rates 1
+  fresh()
+  rig.session.activeProfile, rig.session.activeRateProfile = 0, 0
+  rig.flown = FLOWN
+  local asked = flyThrough(147)
+  check("landed on another profile: saved under the profiles flown, with the settings flown", kept(axisOf()),
+    say(axisOf()))
+  check("then cleared, with no settings read from the active profile", asked == "roll,pitch,yaw,clear"
+    and #rig.contextAsked == 0 and rig.capture().contextPending == false, asked .. " / "
+    .. table.concat(rig.contextAsked, ","))
+  check("the flight controller was asked once", #rig.flownAsked == 1, #rig.flownAsked)
+  asked = flyThrough(150)
+  check("the next flight is read and saved too", asked == "roll,pitch,yaw,clear" and kept(axisOf(2)), say(axisOf(2)))
+
+  -- Older firmware: an MSP error, so as before
+  fresh()
+  rig.session.activeProfile, rig.session.activeRateProfile = 0, 0
+  asked = flyThrough(147)
+  local a = axisOf()
+  check("firmware without the answer: the active profiles, and the settings read after the clear",
+    asked == "roll,pitch,yaw,clear" and a.pidProfile == 1 and a.rateProfile == 1 and #rig.contextAsked == 2
+    and a.relaxType ~= nil, say(a))
+
+  -- A link error is not "older firmware": saving under the active profiles would be wrong
+  fresh()
+  rig.flown = FLOWN
+  rig.reply.seconds = 147
+  update(true)
+  update(false)
+  asked = pump({ flown = { n = 1, reason = "timeout" } })
+  check("the answer lost on the link: asked again, not saved under the active profiles", kept(axisOf())
+    and asked == "roll,pitch,yaw,clear", asked .. " / " .. say(axisOf()))
+
+  fresh()
+  rig.flown = FLOWN
+  update(true)
+  update(false)
+  asked = pump({ flown = { n = 99, reason = "timeout" } }, nil, 120)
+  check("lost three times: nothing saved, nothing cleared", asked == "roll,pitch,yaw" and files[HISTORY] == nil
+    and rig.states[#rig.states] == "failed", asked .. " / " .. table.concat(rig.states, ","))
+  asked = flyThrough(160)
+  check("(control) the next disarm reads and saves it", asked == "roll,pitch,yaw,clear" and kept(axisOf()), asked)
+
+  -- A late axis reply, then the right one
+  fresh()
+  rig.flown = FLOWN
+  local answer, late = rig.replyFor, 1
+  rig.replyFor = function(msg)
+    if rig.name(msg) == "flown" and late > 0 then
+      late = late - 1
+      return Api.simulatorResponseFor(3)
+    end
+    return answer(msg)
+  end
+  asked = flyThrough(147)
+  check("a late axis reply is not taken for the answer: asked again", late == 0 and kept(axisOf())
+    and asked == "roll,pitch,yaw,clear", asked .. " / " .. say(axisOf()))
+
+  -- The other way round: the profiles flown, late, in answer to an axis read
+  fresh()
+  rig.flown = FLOWN
+  answer, late = rig.replyFor, 1
+  rig.replyFor = function(msg)
+    if rig.name(msg) == "roll" and late > 0 then
+      late = late - 1
+      return { 3, 3, 147, 0, 3, 2, 1, 80, 1 }
+    end
+    return answer(msg)
+  end
+  asked = flyThrough(147)
+  check("a late answer about the profiles is not a refused layout: the axis is asked again", late == 0
+    and kept(axisOf()) and asked == "roll,roll,pitch,yaw,clear", asked .. " / " .. say(axisOf()))
+
+  -- Another flight time: flown or restarted between the reads
+  fresh()
+  rig.flown = { pid = 3, rate = 2, polar = 1, ring = 80, relax = 1, seconds = 12 }
+  rig.reply.seconds = 147
+  update(true)
+  update(false)
+  pump(nil, 3)
+  for _ = 1, 10 do
+    rig.clock = rig.clock + 0.5
+    rig.pass()
+    if rig.requests[1] then rig.answer(rig.take()) end
+    if #rig.flownAsked > 0 then break end
+  end
+  check("(setup) the answer names another flight time", #rig.flownAsked == 1 and files[HISTORY] == nil)
+  rig.flown = FLOWN
+  asked = pump()
+  check("another flight time: the axes are read again before the save", asked == "roll,pitch,yaw,clear"
+    and kept(axisOf()), asked .. " / " .. say(axisOf()))
+end
+
+-- ---------------------------------------------------------------------------
 print("Differences from the Ethos suite: owed work stays with its flight controller (#988)")
 -- ---------------------------------------------------------------------------
 do
@@ -2480,8 +2587,9 @@ do
     if rig.capture().clearPending then break end
     rig.clock = rig.clock + 0.5
     rig.pass()
-    -- The profiles read before the save (no PID#/RTE# here) is answered; the clear is not
-    if rig.requests[1] and rig.name(rig.requests[1]) == "status" then rig.answer(rig.take()) end
+    -- The profiles and the flown reads before the save are answered; the clear is not
+    local ask = rig.requests[1] and rig.name(rig.requests[1])
+    if ask == "status" or ask == "flown" then rig.answer(rig.take()) end
   end
   check("(setup) A's flight is saved and its clear owed", rig.capture().clearPending == true and #lines() == 4)
   rig.session.mcu_id = OTHER

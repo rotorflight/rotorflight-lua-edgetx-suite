@@ -23,6 +23,11 @@
 -- bigRebounds, at its byte's range. Counts saturate at 65535. Versions 1 and 2 (67 and 71
 -- bytes, every ratio 16-bit) were never in a firmware release and are refused like any other.
 --
+-- Asked for axis 3, the flight controller names what the statistics were measured on (9 bytes):
+-- U8 version, U8 flags (axis bits 3), U16 seconds, U8 PID profile, U8 rate profile (from 1),
+-- U8 cyclic polarity, U8 cyclic ring, U8 I-term relax type. It keeps a flight through a profile
+-- switch, so these need not be the active ones. Firmware before that answers with an MSP error.
+--
 -- A reply of another version or length is refused, not decoded: a reworded record would
 -- otherwise come out as plausible numbers, and the advice would be built from them. A flight
 -- controller without the command answers with an MSP error; the page queues its read with
@@ -36,6 +41,7 @@ local Api = {
 
 local PAYLOAD_VERSION = 3
 local REPLY_BYTES = 51
+local FLOWN_BYTES = 9
 local BAND_COUNT = 3
 local RATES_TYPE_ACTUAL = 4
 
@@ -134,6 +140,28 @@ function Api.parse(buf)
       shakeRms = u8(buf, 51) / SHAKE_SCALE,
     }
   }
+end
+
+--- What the statistics were measured on, or nil when the reply is not that one (an axis reply
+--- that came late, another layout, an error reply).
+function Api.parseFlown(buf)
+  if type(buf) ~= "table" or #buf ~= FLOWN_BYTES or buf[1] ~= PAYLOAD_VERSION or u8(buf, 2) % 4 ~= 3 then
+    return nil
+  end
+  return {
+    seconds = u16(buf, 3),
+    pidProfile = u8(buf, 5),
+    rateProfile = u8(buf, 6),
+    cyclicPolarity = u8(buf, 7),
+    cyclicRing = u8(buf, 8),
+    relaxType = u8(buf, 9),
+  }
+end
+
+--- The simulator's reply to that request, for a flight on the given profiles (from 1). The
+--- settings are those of the rc_tuning and pid_profile fixtures.
+function Api.simulatorFlownFor(pid, rate)
+  return { PAYLOAD_VERSION, 3 + RATES_TYPE_ACTUAL * 8, 147, 0, pid or 1, rate or 1, 0, 150, 2 }
 end
 
 -- Simulator fixture, one reply per axis (Actual rates, centre 180, max 240): cyclic turning
