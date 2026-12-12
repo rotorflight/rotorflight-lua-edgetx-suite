@@ -3,6 +3,8 @@ local M = {}
 
 local TelemetryApi = nil
 local done = false
+-- True when the request ended without an answer it could use; see hasFailed().
+local failed = false
 local pending = false
 local MspRuntime = nil
 
@@ -107,6 +109,7 @@ function M.wakeup()
         return
       end
       log("errorHandler: MSP 73 failed", "warn")
+      failed = true
       done = true
       pending = false
     end
@@ -117,8 +120,15 @@ function M.isComplete()
   return done
 end
 
+--- True when the task finished without what its request was for: the flight controller
+--- refused it or never answered. The runner counts such a task as failed, not complete.
+function M.hasFailed()
+  return failed
+end
+
 function M.reset()
   done = false
+  failed = false
   pending = false
 end
 

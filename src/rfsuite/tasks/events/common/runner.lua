@@ -309,13 +309,23 @@ function M.new(category)
     end
 
     if module.isComplete and module.isComplete() then
-      task.complete = true
+      -- A task that is finished is not necessarily a task that got its data: a request the flight
+      -- controller never answered or refused ends the task too, so the chain can move on. Such a
+      -- task says so through hasFailed(), and it is counted as failed rather than complete, which
+      -- is what `failed` in getProgress() reports and the connection state is drawn from.
+      local gaveUp = type(module.hasFailed) == "function" and module.hasFailed() == true
+      if gaveUp then task.failed = true else task.complete = true end
       invalidateView()
       local took = task.startTime and (nowSeconds() - task.startTime) or 0
       task.startTime = nil
       task.nextEligibleAt = 0
       releaseTaskModule(task, false)
-      if Log and type(Log.emitf) == "function" and type(Log.wanted) == "function" and Log.wanted("debug") then
+      if gaveUp then
+        if Log and type(Log.emitf) == "function" then
+          pcall(Log.emitf, "rfsuite.tasks." .. category, "warn", "task %s finished without its data after %.1f s; counted as failed",
+            tostring(task.name), took)
+        end
+      elseif Log and type(Log.emitf) == "function" and type(Log.wanted) == "function" and Log.wanted("debug") then
         pcall(Log.emitf, "rfsuite.tasks." .. category, "debug", "completed task %s in %.1f s, lua %d kB",
           tostring(task.name), took, math.floor(collectgarbage("count") + 0.5))
       end
@@ -364,7 +374,9 @@ function M.new(category)
   -- A task that gave up counts towards `done`, because the queue has moved past it and the
   -- chain is no longer waiting on it. That makes `done == total` mean "nothing is still
   -- running" rather than "everything was read", and a caller reporting the chain as finished
-  -- had no way to learn the difference. `failed` is that difference.
+  -- had no way to learn the difference. `failed` is that difference: it counts a task that ran
+  -- out of its attempts, one that could not be loaded, and one that finished with hasFailed()
+  -- true because its request was not answered.
   --
   -- `pending` is the same task getPendingTaskName() returns.
   --

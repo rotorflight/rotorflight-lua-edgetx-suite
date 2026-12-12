@@ -2,6 +2,8 @@
 local M = {}
 
 local done = false
+-- True when the request ended without an answer it could use; see hasFailed().
+local failed = false
 local requestSent = false
 local dataflashApi = nil
 local Log = nil
@@ -90,6 +92,7 @@ function M.wakeup(args)
         requestSent = false
         return
       end
+      failed = true
       done = true
       if type(Log) == "table" and type(Log.emit) == "function" then pcall(Log.emit, "rfsuite.tasks.dataflash", "dataflash_summary read failed", "warn") end
     end
@@ -100,8 +103,15 @@ function M.isComplete()
   return done
 end
 
+--- True when the task finished without what its request was for: the flight controller
+--- refused it or never answered. The runner counts such a task as failed, not complete.
+function M.hasFailed()
+  return failed
+end
+
 function M.reset()
   done = false
+  failed = false
   requestSent = false
 end
 
