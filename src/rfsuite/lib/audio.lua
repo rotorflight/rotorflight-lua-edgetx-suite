@@ -1545,7 +1545,8 @@ end
 -- with its numbers, so both suites keep one rule; where the unplug pattern departs from it (the
 -- noise margin, the longer armed window, a load ending a loss) is said at MAIN_POWER below:
 --
---   1. The pack reads MAIN_POWER_LOST_VOLTS or less in total; it needs nothing but the voltage.
+--   1. The pack reads MAIN_POWER_LOST_VOLTS or less in total; besides the real voltage seen and the
+--      BEC reading above, which every test needs, it needs nothing but the voltage.
 --   2. It reads MAIN_POWER.CELL_VOLTS per cell or less, once it has read CELL_SEEN_VOLTS per cell
 --      in this connection with the same cell count. No flight pack gets that low, even under
 --      load; the second condition keeps a cell count set too high from turning a healthy pack
@@ -1771,7 +1772,15 @@ function Audio.mainPowerLost(state, memo)
       falling = mp.fallSince ~= nil
     end
   end
-  if mp.backLine ~= nil and voltage > mp.backLine then mp.backLine = nil end
+  if mp.backLine ~= nil and voltage > mp.backLine then
+    -- Above it the line has done its job here. The return may still have to be announced, though: a
+    -- cooldown can put that off by a pass, so the announcement keeps the line for itself, the
+    -- highest one of the episode: a guessed cell count that drops meanwhile only lowers it.
+    if memo.mainPowerLostActive == true and (mp.returnLine == nil or mp.backLine > mp.returnLine) then
+      mp.returnLine = mp.backLine
+    end
+    mp.backLine = nil
+  end
   mp.lost = lost
   mp.falling = falling
   mp.reason = reason
@@ -1783,7 +1792,9 @@ end
 -- where that test applies in this connection, the total one otherwise.
 local function mainPowerBackAbove(memo)
   local mp = type(memo) == "table" and memo.mainPower or nil
-  if mp and mp.backLine then return mp.backLine end
+  if mp and (mp.backLine or mp.returnLine) then
+    return math.max(mp.backLine or 0, mp.returnLine or 0)
+  end
   if mp and mp.cellPackSeen and mp.cells then
     local perCell = mp.cells * MAIN_POWER.CELL_VOLTS
     if perCell > MAIN_POWER_LOST_VOLTS then return perCell end
@@ -1815,6 +1826,16 @@ end
 -- announced rather than what is true.
 local function announceMainPowerEvent(self, events, opts, fcQuiet)
   if not prefEnabled(events, "main_power_lost", false) then
+    -- Switched off, nothing is waiting to be announced: a loss announced before stops counting as
+    -- one, and what its return would have cleared goes with it, the line that return had to come
+    -- back above and the Repeat count.
+    local state = self.audioState
+    if state and state.mainPowerLostActive then
+      state.mainPowerLostActive = false
+      state.lastAlertAt.main_power = 0
+      alertCleared(state, "main_power")
+      if state.mainPower then state.mainPower.returnLine = nil end
+    end
     return
   end
 
@@ -1863,7 +1884,7 @@ local function announceMainPowerEvent(self, events, opts, fcQuiet)
       end
       if announcementDone(played, why) then
         audioState.mainPowerLostActive = false
-        if mp then mp.backLine = nil end
+        if mp then mp.backLine, mp.returnLine = nil, nil end
         emitLog(opts, "main power back at " .. string.format("%.1f", voltage) .. " V", "info")
         if played then
           playPackVoltage(events, voltage, flightPackCells(self.state, sessionBatteryConfig()), opts)
@@ -3353,7 +3374,9 @@ function Audio.process(self, opts)
         audioState.seedInitialFuel = nil
         audioState.initialFuelAnnounced = true
         audioState.fuelDeferUntil = nil
-      elseif type(fuel) == "number" then
+      -- Held as well while the battery warnings are (the pack falling away or gone): the first fuel
+      -- reading of such a pack is no news to announce, and the callout is made once the hold ends.
+      elseif type(fuel) == "number" and not batteryHeld then
         local now = nowSeconds()
         if not audioState.fuelDeferUntil then
           local stabilizeDelay = 1.5
