@@ -172,9 +172,9 @@ function M.new(runtime, transport, mathModule, labels)
       local count = servo and self.data.status.servo_count or 42
       if index >= count then return end
       local slot, raw = index, index
-      if servo and count > 8 then
-        local pwm = count - 18
-        if slot >= pwm then raw = slot - pwm + 8 end
+      if servo then
+        local pwm, busOut = self:servoLayout(count)
+        if busOut and slot >= pwm then raw = slot - pwm + 8 end
       end
       index = index + 1
       return { api = api, payload = { raw }, after = function(d)
@@ -428,10 +428,14 @@ function M.new(runtime, transport, mathModule, labels)
     -- Generate at most one indexed message per call. A full adjustment table
     -- must not be encoded in a button callback or an MSP reply.
     local cursor = 0
-    local count = api == "servo_configurations" and (d[api].servo_count > 8 and d[api].servo_count-18 or d[api].servo_count) or
-      api == "mixer_input" and 4 or api == "serial_config" and 12 or
+    local count = api == "mixer_input" and 4 or api == "serial_config" and 12 or
       api == "mode_ranges" and #d[api].mode_ranges or
       api == "adjustment_ranges" and #d[api].adjustment_ranges
+    if api == "servo_configurations" then
+      -- The Servos step can change the first four bus servos, so the scan stops after them.
+      local pwm, busOut = self:servoLayout(d[api].servo_count)
+      count = busOut and pwm + 4 or pwm
+    end
     -- Mode and adjustment tables are written row by row, and a full table is dozens of
     -- messages. Only rows that differ from the last answered FC RAM snapshot are sent.
     -- Live edits can return to the saved value while FC RAM still holds an earlier edit.
@@ -521,6 +525,13 @@ function M.new(runtime, transport, mathModule, labels)
     end
     if full then
       for i=0,7 do send("servo_override",{servo_id=i,action=2001}) end
+      -- Bus servos 1-4 (raw 8-11), which the Servos step can hold, exist only when STATUS counts them.
+      local status=self.data.status
+      local _,busOut=self:servoLayout(status and status.servo_count or 0)
+      if busOut then
+        if self.logTrace then self:log("trace", "release bus servo overrides 8-11") end
+        for i=8,11 do send("servo_override",{servo_id=i,action=2001}) end
+      end
       for i=1,4 do send("mixer_override",{index=i,value=2501}) end
       for i=0,3 do send("motor_override",{index=i,value=0}) end
     else
@@ -1146,18 +1157,34 @@ function M.new(runtime, transport, mathModule, labels)
       self:field("motor_config", "use_dshot_telemetry", dshot and 1 or 0, true)
     end
   end
-  function w:servos()
-    local d = self.data.servo_configurations
-    if not d then return {} end
+  -- The mixer servos the swash type and the tail need, whatever the board's outputs: none without a
+  -- swashplate, two on the 90 degree types (5 and 6), three otherwise; servo 4 for a servo tail.
+  function w:neededServos()
     local swash = self.data.mixer_config.swash_type
     local cyclic = swash == 0 and 0 or (swash == 5 or swash == 6) and 2 or 3
-    local count = math.min(d.servo_count, self.data.status.servo_count or 0)
-    for i = 1, 12 do
-      local mask = self.data.serial_config["port_" .. i .. "_function_mask"] or 0
-      if (mask & (262144 | 524288)) ~= 0 then count = math.max(0, d.servo_count - 18); break end
+    local list = {}; for i = 0, cyclic - 1 do list[#list + 1] = i end
+    if not self:motorised() then list[#list + 1] = 3 end
+    return list
+  end
+  -- The PWM servo count, and whether bus servo output (FBUS or SBUS) is on. With it on, the flight
+  -- controller counts its PWM servos, 8 at most, and then 18 bus servos. The count decides, not the
+  -- port functions: the servo table is laid out by it, and the port list omits ports that are not
+  -- available.
+  function w:servoLayout(count)
+    if not count then
+      local d = self.data.servo_configurations
+      count = d and d.servo_count or 0
     end
-    local list = {}; for i = 0, math.min(cyclic, count, 8) - 1 do list[#list + 1] = i end
-    if not self:motorised() and count >= 4 then list[#list + 1] = 3 end
+    if count > 8 then return count - 18, true end
+    return count, false
+  end
+  -- The needed servos that have a PWM output.
+  function w:servos()
+    if not self.data.servo_configurations then return {} end
+    local count, busOut = self:servoLayout()
+    if not busOut then count = math.min(count, self.data.status.servo_count or 0) end
+    local list = self:neededServos()
+    for i = #list, 1, -1 do if list[i] >= count then list[i] = nil end end
     return list
   end
   function w:tick()

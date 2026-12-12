@@ -1,0 +1,1 @@
+- **The total flight time tile now shows its hours with an "h", as 12:34 h, so it no longer reads like a 12:34 flight (`widgets/dashboard`)** (#596)

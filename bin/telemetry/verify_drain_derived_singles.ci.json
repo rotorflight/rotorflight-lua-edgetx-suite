@@ -1,0 +1,7 @@
+{
+  "id": "telemetry-drain-derived-singles",
+  "name": "Telemetry drain: the single sensors the packed status words carry, while the flight controller does not send them",
+  "commands": [
+    "lua5.3 bin/telemetry/verify_drain_derived_singles.lua"
+  ]
+}
