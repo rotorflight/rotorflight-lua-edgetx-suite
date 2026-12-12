@@ -326,5 +326,29 @@ replaceUpvalue(buildUI, "armedState", realArmedState)
 draw(failedAfterWrite(true))
 check(showsExactly(Stubs, "@i18n(app.save.restart)@"), "arming module back: the restart is offered again (control)")
 
+-- The settings were stored and only the restart step failed: the notice says they are stored and not
+-- in effect, not that the flight controller did not confirm them, and offers the restart still owed.
+local function storedRestartFailed()
+  return { phase = "outcome", terminal = true, status = "failed", done = 1, total = 1, fraction = 1,
+    dismissible = true, result = { status = "failed", saved = true, sentAny = true, reboot = true,
+      step = "reboot", mcuId = "board-a" } }
+end
+draw(storedRestartFailed())
+check(shows(Stubs, "app.save.restart_failed"), "restart step failed after the store: the stored text")
+check(not shows(Stubs, "app.save.failed_message"), "restart step failed after the store: not the not-confirmed text")
+check(not shows(Stubs, "app.save.failed_title"), "restart step failed after the store: not titled Not saved")
+local bStored = buttons()
+check(#bStored == 2, "restart step failed after the store: two buttons", #bStored)
+check(bStored[2] and bStored[2].text == "@i18n(app.save.restart)@",
+  "restart step failed after the store: Restart FC offered", bStored[2] and bStored[2].text)
+armed = true
+draw(storedRestartFailed())
+check(not showsExactly(Stubs, "@i18n(app.save.restart)@"), "restart step failed after the store, armed: no restart offered")
+armed = false
+-- A restart that was seen ends nothing owed: a failed connect step after it keeps the timeout text.
+draw({ phase = "outcome", terminal = true, status = "failed", done = 1, total = 1, fraction = 1, dismissible = true,
+  result = { status = "failed", saved = true, sentAny = true, reboot = true, rebootProven = true } })
+check(not shows(Stubs, "app.save.restart_failed"), "restart seen: not reported as owed")
+
 print(string.format("%d checks, %d failures", checks, failures))
 os.exit(failures == 0 and 0 or 1)

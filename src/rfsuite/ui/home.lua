@@ -368,6 +368,7 @@ local SAVE_TEXT = {
   restart         = "@i18n(app.save.restart)@",
   restarted_message = "@i18n(app.save.restarted_message)@",
   restart_unconfirmed_failed = "@i18n(app.save.restart_unconfirmed_failed)@",
+  restart_failed  = "@i18n(app.save.restart_failed)@",
   eeprom_pending  = "@i18n(app.save.eeprom_pending)@",
   read_required   = "@i18n(app.save.read_required)@",
   page_changed    = "@i18n(app.save.page_changed)@",
@@ -2971,11 +2972,23 @@ local function buildScene()
         elseif saveProgress.status ~= "done" then
           title = SAVE_TEXT.failed_title
           message = SAVE_TEXT.failed_message
+          local offer = false
           -- A write was acknowledged before the failure, so the board may run new values until it
           -- restarts. Continue comes first, so Enter straight after the notice changes nothing; the
           -- restart is not offered while the craft is armed or that cannot be told.
           if type(SavePipeline.offersRestart) == "function" and SavePipeline.offersRestart(result) then
             message = SAVE_TEXT.failed_running
+            offer = true
+          -- The EEPROM write was acknowledged and only the restart step failed: the settings are
+          -- stored and not yet in effect, so the notice says that and offers the restart still owed.
+          elseif type(SavePipeline.restartOwedAfterStore) == "function"
+            and SavePipeline.restartOwedAfterStore(result) then
+            title = SAVE_TEXT.saved_title
+            message = SAVE_TEXT.restart_failed
+            offer = true
+            if Log then pcall(Log.emit, "rfsuite.save", "save notice: stored, restart step failed", "debug") end
+          end
+          if offer then
             -- The run loop rebuilds the notice when this answer changes (restartGateKey).
             state.restartOfferGate = restartGateKey()
             if state.restartOfferGate == "open" then

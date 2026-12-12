@@ -32,7 +32,8 @@ initial values below are the page's own before that read, not firmware reset def
 
 - **Save restarts the flight controller when it changes a value** on this page, because the
   firmware hands the governor these settings only at start-up; a save that changes nothing does
-  not restart it. See [Saving configuration](../../../reference/saving.md).
+  not restart it, unless the restart of an earlier save on this page was not seen. See
+  [Saving configuration](../../../reference/saving.md).
 - *Startup time* shows its value without the unit; the others show it with `s`.
 
 ## Related

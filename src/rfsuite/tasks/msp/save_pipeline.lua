@@ -228,9 +228,10 @@ local function sharedState()
   _G.rfsuite.tasks = _G.rfsuite.tasks or {}
   local shared = _G.rfsuite.tasks.savePipeline
   if not shared then
-    shared = { run = nil, pending = {}, outcome = nil, revision = 0 }
+    shared = { run = nil, pending = {}, outcome = nil, revision = 0, restartOwed = {} }
     _G.rfsuite.tasks.savePipeline = shared
   end
+  shared.restartOwed = shared.restartOwed or {}
   return shared
 end
 
@@ -280,6 +281,45 @@ local function clearsItself(result)
   return result.reboot ~= true or result.rebootProven == true
 end
 
+--- Is the restart a run asked for settled? Seen restarting, or -- on a board whose clock flag was not
+-- set before the restart, so that nothing could show one -- answering after the reboot, which is all
+-- such a board can give: asking it again could never settle more.
+local function restartSettled(result)
+  return result.rebootProven == true or (result.rebootProven == false and result.probeDegraded == true)
+end
+
+--- A restart owed after a save, kept per board and page until a restart of that board is settled.
+--
+-- The pages that restart the flight controller only when a start-up setting changed (Swash, Tail, the
+-- Setup > Governor pages, Flight Tuning > Filters) decide it from the difference between what they read
+-- and what they write. A save that stored such a change and whose restart was not seen leaves both
+-- equal from then on -- in the page's own baseline, and after a Reload or a re-entry in what the board
+-- answers -- although the board may still run the old values. Held here, the next save of that page
+-- on that board restarts it even without a change. A board that has not identified itself is kept
+-- under one key of its own.
+local function boardKey(id)
+  return id ~= nil and tostring(id) or ""
+end
+
+local function noteRestart(result)
+  if result.reboot ~= true then return end
+  local key = boardKey(result.mcuId)
+  if restartSettled(result) then
+    if S.restartOwed[key] ~= nil then
+      S.restartOwed[key] = nil
+      logf("info", "restart settled, owed restarts of this board cleared page=%s", tostring(result.pageId))
+    end
+    return
+  end
+  -- Only a save that stored its settings owes the restart; Restart FC stores nothing.
+  if result.saved ~= true or result.restart == true then return end
+  local pages = S.restartOwed[key] or {}
+  pages[result.pageId or ""] = true
+  S.restartOwed[key] = pages
+  logf("info", "restart owed page=%s status=%s proven=%s", tostring(result.pageId), tostring(result.status),
+    tostring(result.rebootProven))
+end
+
 local function finish(status, extra)
   if not S.run then return end
   -- A run whose screen went away before it could be dismissed (dismissWhenStored) ends as a
@@ -316,6 +356,8 @@ local function finish(status, extra)
   local wasDismissed = S.run.dismissed == true
   S.run = nil
   changed()
+  -- Before the outcome goes anywhere: a dismissed run's debt counts as much as a watched one's.
+  noteRestart(result)
   -- info rather than debug: whether a save reached the board is not a detail, and this is the
   -- one line that says it. `saved` is the pipeline's own verdict, `reboot`/`rebootProven` say
   -- whether the board was asked to restart and whether it was seen to.
@@ -876,6 +918,15 @@ function M.start(desc)
   else
     reboot = reboot == true
   end
+  -- A restart an earlier save of this page asked for and nobody saw is asked for again (noteRestart).
+  local mcuId = boardId()
+  if not reboot then
+    local owed = S.restartOwed[boardKey(mcuId)]
+    if owed and owed[desc.pageId or ""] then
+      reboot = true
+      logf("info", "restart still owed from an earlier save, this save restarts page=%s", tostring(desc.pageId))
+    end
+  end
 
   S.run = {
     desc = desc,
@@ -885,7 +936,7 @@ function M.start(desc)
     dismissed = false,
     stepIndex = 0,
     -- The board the writes go to; a restart offered after this save fails reaches only that one.
-    mcuId = boardId(),
+    mcuId = mcuId,
   }
   S.pending[desc.pageId or ""] = nil
   S.outcome = nil
@@ -907,6 +958,15 @@ function M.offersRestart(result)
     and result.saved ~= true and result.sentAny == true
 end
 
+--- Did a save store its settings and then fail to restart the flight controller? The EEPROM write was
+-- acknowledged, the restart step was not (the reboot could not be queued, was given up, or was never
+-- sent). The settings that take effect at start-up are then stored and not in effect, so the notice
+-- says so and offers the restart that is still owed (noteRestart keeps it owed for the next save too).
+function M.restartOwedAfterStore(result)
+  return type(result) == "table" and result.restart ~= true and result.status == "failed"
+    and result.saved == true and result.reboot == true and not restartSettled(result)
+end
+
 --- Can a restart be sent right now? A link that answers, the board the failed save wrote to, and a
 -- craft not read as armed -- the pipeline's own half of the check; the screen adds the arming
 -- sensor's uncertain state.
@@ -919,16 +979,16 @@ function M.restartPossible()
     and sameBoard(type(result) == "table" and result.mcuId or nil)
 end
 
---- The restart offered after such a failure: MSP_REBOOT, then the same wait for the board that a
--- save asking for a reboot goes through. Nothing is written or stored. Returns false and a reason
--- when it refuses.
+--- The restart offered after such a failure, or after a stored save whose restart step failed
+-- (restartOwedAfterStore): MSP_REBOOT, then the same wait for the board that a save asking for a
+-- reboot goes through. Nothing is written or stored. Returns false and a reason when it refuses.
 function M.restartAfterFailure()
   if S.run then
     logf("warn", "restart refused reason=busy")
     return false, "busy"
   end
   local result = S.outcome and S.outcome.result or nil
-  if not M.offersRestart(result) then
+  if not (M.offersRestart(result) or M.restartOwedAfterStore(result)) then
     logf("warn", "restart refused reason=nothing_to_restore")
     return false, "nothing_to_restore"
   end
@@ -1216,6 +1276,7 @@ function M.reset()
   S.run = nil
   S.owedClear = nil
   S.pending = {}
+  S.restartOwed = {}
   S.outcome = nil
   changed()
 end

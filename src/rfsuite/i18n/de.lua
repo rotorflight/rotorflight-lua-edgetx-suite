@@ -69,6 +69,7 @@ return {
       restart = "FC neu starten",
       restarted_message = "Der Flugcontroller wurde neu gestartet und nutzt die Einstellungen, die er gespeichert hat.",
       restart_unconfirmed_failed = "Der Neustart des Flugcontrollers ließ sich nicht bestätigen. Vor dem Fliegen aus- und wieder einschalten.",
+      restart_failed = "Einstellungen gespeichert, aber der Flugcontroller wurde nicht neu gestartet; Einstellungen, die beim Start wirken, gelten noch nicht. Vor dem Fliegen neu starten.",
       eeprom_pending = "Gespeichert, aber der EEPROM-Schreibvorgang steht noch aus:",
       read_required = "Konfiguration zuerst vollständig lesen. Bitte das Laden abwarten oder mit Neu laden erneut versuchen.",
       page_changed = "Die Seite wurde gewechselt. Bitte zur Seite zurückkehren und erneut speichern.",

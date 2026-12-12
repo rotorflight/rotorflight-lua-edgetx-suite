@@ -140,10 +140,22 @@ A save on Configuration, Alignment, GPS, Ports, Radio Config, Setup > Telemetry,
 RPM, Telemetry and Throttle restarts the flight controller after writing; on Swash and Tail it does so when the swash
 type or the tail mode differs from what the page read; on the four Setup > Governor pages it does
 so when the governor settings written differ from what the page read, or, on General, the governor
-feature changes. A Save that was refused or did not finish
+feature changes; on Flight Tuning > Advanced > Filters it does so when a Dynamic Filters setting
+differs from what the page read. A Save that was refused or did not finish
 leaves that comparison as it was, so the next Save restarts the flight controller too; the page
 compares with the new values only once a save is done. While the settings are being written the
 page cannot be left.
+
+On those pages a save whose settings were stored but whose restart was not seen -- the notice
+reads *could not be confirmed* or *was not restarted*, or the flight controller did not come back
+in time -- leaves the restart owed. The next Save of that page restarts the flight controller even
+when nothing on it changed, also after Reload or after the page was left and opened again, because
+the flight controller may still run the old settings. A restart of that flight controller that is
+seen -- after a save on any page, or with **Restart FC** -- ends it. On a flight controller whose
+clock was not set before the restart, its answer after the restart is all it can show, so that
+counts as seen. Another flight controller connected in between does not take it over. The owed
+restart is kept while the tool is open, and while the dashboard runs for the tool opened from it;
+closing the tool opened from the system menu forgets it.
 Once the flight controller has confirmed they are stored, the notice can be closed and the page
 left, and the save finishes on its own. Its outcome is shown the next time that page is opened, in
 the same box a save reports in when it is watched to the end.
@@ -162,6 +174,13 @@ it happened. In all these cases the notice reads *Settings saved, but the flight
 restart could not be confirmed. Power it off and on before flying.* and stays up until it is closed.
 The settings are stored either way. A board that does not answer again within 20 seconds is
 reported as *The flight controller has not come back yet*, as before.
+
+When the restart command itself could not be sent after the settings were stored, the notice reads
+*Settings saved, but the flight controller was not restarted, so settings that take effect at
+start-up are not in effect yet. Restart it before flying.* and offers **Continue** and
+**Restart FC**, under the same conditions as after a failed save (below). Before, it read *The
+flight controller did not confirm the settings.*, although they were stored, and offered no
+restart.
 
 The tool opened from the dashboard closes when full screen is left or the model arms, and it can
 do so while such a save is still under way. The close does what Back does on that notice: the save

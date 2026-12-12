@@ -1,0 +1,7 @@
+{
+  "id": "save-restart-owed",
+  "name": "Restart owed after an unseen restart",
+  "commands": [
+    "lua5.3 bin/msp/verify_save_restart_owed.lua"
+  ]
+}

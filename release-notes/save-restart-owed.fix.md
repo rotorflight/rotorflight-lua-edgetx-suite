@@ -1,0 +1,1 @@
+- **A restart after a save that was not seen is asked for again on the next save of that page, and a failed restart says the settings are stored (`tasks/msp/save_pipeline`)** (#1163)

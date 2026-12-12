@@ -28,7 +28,7 @@ Read-only while the model is armed.
 | Yaw CW Limit | Limit for clockwise yaw: a blade angle up to 60.0° on a servo tail, a throttle up to 200.0% on a motorised tail. Default 30.0°. |
 | Yaw CCW Limit | Limit for counter-clockwise yaw, with the same units and ranges as the CW limit. |
 | Tail Motor Idle | Motorised and bidirectional tails only. Lowest throttle sent to the tail motor, 0 to 25.0%; set it just high enough that the motor does not stop. |
-| Save | Writes the tail settings to EEPROM. A Tail Mode change also restarts the flight controller. |
+| Save | Writes the tail settings to EEPROM. A Tail Mode change also restarts the flight controller; if that restart was not seen, the next Save restarts it even without a change (see [Saving configuration](../../../reference/saving.md)). |
 | Reload | Reads the tail settings from the flight controller again. |
 | Star (`*`) | Variable pitch only: holds the yaw input at centre for live trimming, after confirmation. See below. |
 

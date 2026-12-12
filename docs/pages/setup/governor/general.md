@@ -38,8 +38,8 @@ before that read, not firmware reset defaults.
   After a save, Flight Tuning > Governor, Tail Rotor and the dashboard follow the new GOVERNOR feature state without reconnecting.
 - **Save restarts the flight controller when it changes any setting on this page, or the
   governor feature**, because the firmware hands the governor these settings only at start-up; a
-  save that changes nothing does not restart it.
-  See [Saving configuration](../../../reference/saving.md).
+  save that changes nothing does not restart it, unless the restart of an earlier save on this
+  page was not seen. See [Saving configuration](../../../reference/saving.md).
 - *Reload* reads the flight controller again and discards unsaved changes. If a read fails,
   Save stays unavailable until Reload succeeds.
 

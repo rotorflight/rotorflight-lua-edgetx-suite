@@ -41,7 +41,7 @@ The on-radio help summarizes Lowpass 1, its dynamic limits, Lowpass 2, Notch 1, 
 
 Save writes the whole filter configuration, commits it once to EEPROM, and reports success only once the flight controller has stored the values; a failed write or commit is reported, and a successful save without a restart re-reads the configuration.
 
-Saving a change to a Dynamic Filters field restarts the flight controller, because the firmware reads those four settings only at start-up; other filter changes apply without a restart.
+Saving a change to a Dynamic Filters field restarts the flight controller, because the firmware reads those four settings only at start-up; other filter changes apply without a restart. If the restart of such a save was not seen, the next Save on this page restarts the flight controller even without a change (see [Saving configuration](../../../reference/saving.md)).
 
 ## Related
 
