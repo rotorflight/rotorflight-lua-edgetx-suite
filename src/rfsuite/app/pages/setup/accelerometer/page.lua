@@ -194,8 +194,16 @@ local function queueAccWrite(requestRebuild)
       }
     },
     reboot = false,
+    -- The board has answered the EEPROM write, so it stores what was sent: the session copy takes
+    -- those values, and the page keeps showing them. Nothing is read back, so no reply can land
+    -- on an edit made after the outcome notice was closed.
     onSaved = function()
       logf("debug", "trims stored roll=%s pitch=%s", tostring(roll), tostring(pitch))
+      local accConfig = getAccConfig(getSession())
+      if accConfig then
+        accConfig.roll = roll
+        accConfig.pitch = pitch
+      end
       if ui.runtime == runtime then ui.dirty = false end
     end,
     onDone = function(result)
@@ -205,10 +213,9 @@ local function queueAccWrite(requestRebuild)
         tostring(type(result) == "table" and result.status), tostring(saved),
         tostring(type(result) == "table" and result.step))
       if ui.runtime ~= runtime then
-        logf("trace", "save ended after the page was left; nothing read back")
+        logf("trace", "save ended after the page was left")
         return
       end
-      if saved then queueAccRead(true) end
       if type(runtime.requestRebuild) == "function" then runtime.requestRebuild() end
     end
   })

@@ -34,11 +34,12 @@ shows the raw trim values without a unit, as in the Rotorflight Configurator.
 
 Save sends the trims and then asks the flight controller to store them in its EEPROM, with the
 same *Saving...* notice as the other configuration pages. The trims are reported as saved only
-once the flight controller has answered both; the page then reads them back. If the trim write is
-refused, the EEPROM write fails, or either gets no answer (the link dropped, for example), the
-notice says *Not saved* and the edit stays on the page, still unsaved, so Save can be tried again.
-See [Saving configuration](../../reference/saving.md) for what that notice offers. While the save
-runs, Reload does nothing and calibration cannot be started. A save does not restart the flight
+once the flight controller has answered both, and the page keeps showing the values it saved. If
+the trim write is refused, the EEPROM write fails, or either gets no answer, the notice says
+*Not saved*; the edit stays on the page, still unsaved, so Save can be tried again. A lost
+connection closes the page as it does any page, and the edit with it. See
+[Saving configuration](../../reference/saving.md) for what the notice offers. While the save runs,
+Reload does nothing and calibration cannot be started. A save does not restart the flight
 controller.
 
 ## Calibration

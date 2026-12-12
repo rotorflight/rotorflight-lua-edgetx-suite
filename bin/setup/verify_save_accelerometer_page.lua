@@ -175,8 +175,9 @@ local function expectOutcome(h, status, saved, eq)
 end
 
 local function awaitCommit(h, write, eq)
+  local commits = countCommand(h, EEPROM_WRITE)
   answer(h, write, {})
-  eq(countCommand(h, EEPROM_WRITE), 1, "trim reply queues the EEPROM write")
+  eq(countCommand(h, EEPROM_WRITE), commits + 1, "trim reply queues the EEPROM write")
   local commit = assert(lastEntry(h, EEPROM_WRITE), "EEPROM write missing")
   eq(commit.isWrite, true, "EEPROM write classified as write")
   eq(h.pipeline.hasOutcome(), false, "trim reply alone has no outcome")
@@ -198,25 +199,69 @@ local function failed(h, eq, status)
   return result
 end
 
-local function accept(h, write, eq)
+local function accept(h, write, eq, writes, commits)
   local commit = awaitCommit(h, write, eq)
   answer(h, commit, {})
   expectOutcome(h, "done", true, eq)
-  eq(countCommand(h, ACC_TRIM_WRITE), 1, "exactly one trim write")
-  eq(countCommand(h, EEPROM_WRITE), 1, "exactly one EEPROM write")
-  eq(#h.reports, 0, "success uses the pipeline's notice rather than reportSave")
-  if h.closed then
-    eq(countCommand(h, ACC_TRIM_READ), 1, "a page left during the save reads nothing back")
-  else
+  eq(countCommand(h, ACC_TRIM_WRITE), writes or 1, "exactly one trim write per save")
+  eq(countCommand(h, EEPROM_WRITE), commits or 1, "exactly one EEPROM write per save")
+  eq(okReports(h), 0, "success uses the pipeline's notice rather than reportSave")
+  local stored = h.session.setup_accelerometer or {}
+  eq(stored.roll, 12, "the session copy holds the saved roll")
+  eq(stored.pitch, -3, "the session copy holds the saved pitch")
+  eq(countCommand(h, ACC_TRIM_READ), 1, "nothing is read back over the saved values")
+  if not h.closed then
     eq(h.page.hasUnsavedChanges(), false, "the answered EEPROM write clears dirty")
-    eq(countCommand(h, ACC_TRIM_READ), 2, "the saved trims are read back")
-    local readBack = assert(lastEntry(h, ACC_TRIM_READ), "read-back missing")
-    answer(h, readBack, h.api.buildWritePayload({ roll = 12, pitch = -3 }))
-    eq(h.ui.config.roll, 12, "read-back shows the saved roll")
-    eq(h.session.setup_accelerometer and h.session.setup_accelerometer.roll, 12,
-      "read-back updates the session copy")
-    eq(h.page.hasUnsavedChanges(), false, "read-back leaves the page clean")
+    eq(h.ui.config.roll, 12, "the page keeps showing the saved roll")
+    -- An edit made once the notice is closed stays: no reply is pending that could replace it.
+    h.ui.config.roll = 20
+    h.ui.dirty = true
+    for _ = 1, 5 do h.wakeup() end
+    eq(h.ui.config.roll, 20, "an edit after the save is not replaced")
+    eq(h.page.hasUnsavedChanges(), true, "an edit after the save stays unsaved")
   end
+end
+
+-- Leave the page while the save runs and open it again (the board still holds roll 5), then let
+-- the earlier save end. Its outcome must not reach the new visit, and the new visit saves on its own.
+local function reopenDuringSave(h, write, eq, succeed)
+  h.page.onClose()
+  h.page.wakeup(h.ctx)
+  local read = assert(lastEntry(h, ACC_TRIM_READ), "second visit read missing")
+  eq(countCommand(h, ACC_TRIM_READ), 2, "the second visit reads the trims")
+  answer(h, read, h.api.buildWritePayload({ roll = 5, pitch = -3 }))
+  eq(h.page.hasUnsavedChanges(), false, "the second visit starts clean")
+  h.ui.config.pitch = 7
+  h.ui.dirty = true
+  eq(h.page.onSave(h.ctx), false, "a save of the second visit is refused while the first one runs")
+  eq(countCommand(h, ACC_TRIM_WRITE), 1, "the refused save sends nothing")
+  eq(okReports(h), 0, "the refused save is not reported as saved")
+
+  if succeed then
+    local commit = awaitCommit(h, write, eq)
+    answer(h, commit, {})
+    expectOutcome(h, "done", true, eq)
+  else
+    write.errorHandler(write, "refused")
+    h.wakeup()
+    expectOutcome(h, "failed", false, eq)
+  end
+  eq(h.ui.config.pitch, 7, "the earlier save leaves the second visit's edit alone")
+  eq(h.page.hasUnsavedChanges(), true, "the earlier save leaves the second visit dirty")
+  eq(countCommand(h, ACC_TRIM_READ), 2, "the earlier save reads nothing into the second visit")
+
+  -- The second visit saves its own edit once the first save has ended.
+  eq(h.page.onSave(h.ctx), true, "the second visit saves once the first save has ended")
+  h.wakeup()
+  local second = assert(lastEntry(h, ACC_TRIM_WRITE), "second trim write missing")
+  eq(countCommand(h, ACC_TRIM_WRITE), 2, "the second save sends its own trim write")
+  local parsed = h.api.parse(second.payload) or {}
+  eq(parsed.pitch, 7, "the second trim write carries the second visit's pitch")
+  answer(h, second, {})
+  answer(h, assert(lastEntry(h, EEPROM_WRITE), "second EEPROM write missing"), {})
+  expectOutcome(h, "done", true, eq)
+  eq(h.page.hasUnsavedChanges(), false, "the second save clears the second visit")
+  eq(okReports(h), 0, "neither save is reported through reportSave")
 end
 
 local scenarios = {
@@ -239,11 +284,27 @@ local scenarios = {
     eq(countCommand(h, ACC_TRIM_WRITE), 1, "a refused EEPROM write does not repeat the trim write")
   end },
   { "UNANSWERED", function(h, eq, write)
-    -- The link drops after the write was sent: neither a reply nor the queue's give-up arrives.
+    -- The write was sent and neither a reply nor the queue's give-up arrives: the pipeline's
+    -- 30-second backstop ends the save.
     write.__sentAt = 1
     h.wakeup(3100)
     failed(h, eq, "timeout")
     eq(countCommand(h, EEPROM_WRITE), 0, "an unanswered trim write queues no EEPROM write")
+  end },
+  { "UNANSWERED_COMMIT", function(h, eq, write)
+    -- The trim write is answered, the EEPROM write is not; then Save is tried again and works.
+    local commit = awaitCommit(h, write, eq)
+    commit.__sentAt = 1
+    h.wakeup(3100)
+    local result = expectOutcome(h, "timeout", false, eq)
+    eq(result.sentAny, true, "the trim write was taken before the EEPROM write went unanswered")
+    eq(okReports(h), 0, "an unanswered EEPROM write is not reported as saved")
+    eq(h.page.hasUnsavedChanges(), true, "an unanswered EEPROM write keeps the page dirty")
+    eq(h.ui.config.roll, 12, "an unanswered EEPROM write keeps the edit")
+    eq(h.page.onSave(h.ctx), true, "Save can be tried again")
+    h.wakeup()
+    eq(countCommand(h, ACC_TRIM_WRITE), 2, "the retry sends the trim write again")
+    accept(h, assert(lastEntry(h, ACC_TRIM_WRITE), "retry write missing"), eq, 2, 2)
   end },
   { "BUSY", function(h, eq, write)
     eq(h.page.onSave(h.ctx), false, "second save refused while one runs")
@@ -262,13 +323,20 @@ local scenarios = {
     eq(h.ui.runtime, nil, "close releases the page runtime")
     eq(h.pipeline.isActive(), true, "close does not cancel the save")
     accept(h, write, eq)
-    -- The page opens again and works: it reads the trims and can save.
+    -- The page opens again and works: it reads the trims and saves.
     h.closed = false
     h.page.wakeup(h.ctx)
     eq(countCommand(h, ACC_TRIM_READ), 2, "the page reads again on the next visit")
     answer(h, lastEntry(h, ACC_TRIM_READ), h.api.buildWritePayload({ roll = 12, pitch = -3 }))
     eq(h.page.canSave(), true, "the next visit can save")
-  end }
+    h.ui.config.pitch = 7
+    h.ui.dirty = true
+    eq(h.page.onSave(h.ctx), true, "the next visit's save is accepted")
+    h.wakeup()
+    eq(countCommand(h, ACC_TRIM_WRITE), 2, "the next visit sends its own trim write")
+  end },
+  { "REOPEN_SUCCESS", function(h, eq, write) reopenDuringSave(h, write, eq, true) end },
+  { "REOPEN_FAILURE", function(h, eq, write) reopenDuringSave(h, write, eq, false) end }
 }
 
 for _, scenario in ipairs(scenarios) do
