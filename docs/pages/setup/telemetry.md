@@ -35,16 +35,48 @@ them at once from either level. Leaving the page without saving discards them.
 
 The mode header and the native-mode note are shown on the list only, with a CRSF receiver. With any other receiver, no CRSF header or warning is shown and the native sensors are ordinary switches.
 
-## System Status and System Config
+## Status channels (System Status and System Config)
 
-The Status group lists **System Status** and **System Config** when the flight controller runs
-firmware with MSP API 12.10 or newer; on older firmware they are not shown and the Star button
-does not select them. They pack the arm state, governor and rescue state, failsafe phase, profile
-numbers and other flight controller status into two sensors (`STAT` and `SCFG` on CRSF).
+With firmware that has MSP API 12.10 or newer, the list of groups starts with one switch,
+**Status channels**. It turns the two packed sensors **System Status** and **System Config** on or
+off together; they are not rows of the Status group any more. On older firmware the switch is not
+shown and the Star button does not select them. They pack the arm state, governor and rescue state,
+failsafe phase, profile numbers and other flight controller status into two sensors (`STAT` and
+`SCFG` on CRSF). The switch reads on only when both are selected; a flight controller set up with
+just one of them shows it off, and a save that leaves the switch alone keeps that one as it was.
+Below the switch the page says that the two are recommended for the suite and the dashboard (in the
+warning colour while they are off): the Helicopter Setup wizard checks for both before its hints, and
+the [System Status page](../tools/diagnostics/system_status.md) shows only the fields of the one that
+arrives, and none without either.
 
-When the individual Arming Flags, Governor State, Rescue State or profile sensors are not selected, the suite
-reads those values from the two packed sensors instead, so the dashboard and announcements keep
-working with just these two.
+Switching it off after a *Replace* (below) that has not been saved yet selects the replaced singles
+again. A save that would leave any of the six readings below with neither a packed sensor nor its
+single asks first and names them.
+
+The two also carry six single sensors: Arming Flags, Rescue State, Governor State and the PID,
+Rates and Battery Profile. When the individual sensors are not selected, the suite reads those
+values from the two packed sensors instead, so the dashboard and announcements keep working with
+just these two. On CRSF custom telemetry the suite also publishes them on the radio under their
+own names (`ARM`, `Resc`, `Gov`, `PID#`, `RTE#`, `BAT#`) from the two packed sensors, so logical
+switches, special functions, other scripts and the telemetry log that read them keep working. `ARM`
+is the exception: it then reads 0 (disarmed) or 1 (armed) instead of the full flags, where 2 also
+means *disarmed, armed before* and 3 *armed again*. A switch that tests for armed as `ARM` = 3, or
+uses another of its values, has to be changed. A single the flight
+controller still sends always wins over the derived value. The radio adds a sensor row only while
+its sensors are being discovered, so a model that never had one of these rows gets it at the next
+discovery.
+
+### Replacing the single sensors
+
+With the switch on, both packed sensors arriving on the radio and CRSF in custom mode, the list
+shows how many of the six single sensors are also selected, and a **Replace** button. Replace
+switches those singles off, freeing their slots on the flight controller; nothing changes until
+Save. In their group a replaced single reads *(via status channels)*, and switching it on again
+keeps it deliberately. When a save drops a single the flight controller was sending, its question
+names the sensors as replaced, since the radio keeps them under the same names; it takes the place
+of the usual save question and is asked even when *Confirm on Save* is off. With Arming Flags among
+them it also says that `ARM` then reads only 0 or 1. Answering **No** writes nothing. The offer is not shown on S.Port, where the radio decodes the sensors itself, nor in native
+CRSF mode, where no custom sensor is sent. The Star button still selects the singles as before.
 
 ## Sensor Slots & Limits
 

@@ -163,6 +163,17 @@ controller sends them only when *System Status* and *System Config* are selected
 not mean a value has arrived. Firmware without the packed sensors goes on using the individual
 sensors.
 
+On CRSF the decoder also publishes six single sensors from the two packed ones while the flight
+controller does not send them: `ARM` (armed bit only, 0 or 1), `Resc`, `Gov` from System Status
+and `PID#`, `RTE#`, `BAT#` from System Config, each under its own ID and name, so the radio row is
+the same one the single would fill. While a single arrives it is published as sent and not derived;
+it counts as gone after ten seconds without it, when the link is lost, or when another script takes
+the decoding over. A derived arm state
+follows the same rule as the packed sensor itself: a disarm is not taken from frames that waited
+while the background script was paused. The radio creates no new row for them outside sensor
+discovery. The [Telemetry page](../pages/setup/telemetry.md#replacing-the-single-sensors) offers
+to drop the singles from the flight controller's slots once the two packed sensors arrive.
+
 ## Related
 
 - [SmartFuel page](../pages/setup/power/smartfuel.md) — where `SmFt` and `SmCp` are configured
