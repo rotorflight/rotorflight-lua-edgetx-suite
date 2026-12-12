@@ -947,6 +947,10 @@ local function render()
       view.profile = string.format(T.profileFmt, ui.activePid, ui.activeRate)
     end
     view.actions = { T.actNoFlight }
+    -- Landed on another profile than flown: name the one the last flight is kept under
+    if ui.newestPid ~= nil and ui.newestRate ~= nil then
+      view.whys = { string.format(T.profileSwitchFmt, ui.newestPid, ui.newestRate) }
+    end
     local note = captureNote(T)
     if note then table.insert(view.actions, 1, note) end
     pageLog("debug", "no flight saved on PID %s, rates %s; %d on other profiles", tostring(ui.activePid),
@@ -1140,6 +1144,8 @@ local function readHistoryStep()
       ui.hasActiveFlight = newest ~= nil
       -- An axis can count no flight because a line of it does not read; the flights still exist
       ui.flightCount = #flights
+      local last = flights[#flights]
+      ui.newestPid, ui.newestRate = last and last.pidProfile, last and last.rateProfile
     end
     local axis = #axes + 1
     local a, used, seconds, others = TuneHistory.aggregate(flights, axis, ui.activePid, ui.activeRate)

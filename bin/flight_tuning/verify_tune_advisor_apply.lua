@@ -1198,6 +1198,8 @@ do
   check("flown on another PID profile: no flight on the active ones, the page says so and Save is off",
     not canSave() and ui.view.data == noteFor(1, 1), ui.view.data)
   check("the active profiles are named", shown(string.format(T().profileFmt, 1, 1)))
+  check("the profiles the last flight is kept under are named", contains(ui.view.whys,
+    string.format(T().profileSwitchFmt, 2, 1)), table.concat(ui.view.whys, " | "))
   profiles.pid = 2
   openPage(true)
   check("(control) with that PID profile active its flight is shown", ui.view.data ~= noteFor(2, 1)
@@ -1229,6 +1231,8 @@ do
   openPage()
   check("flights of unknown profiles are not shown: Save is off and the page says no flight is on the active ones",
     not canSave() and ui.view.data == noteFor(1, 1), ui.view.data)
+  check("flights of unknown profiles: no profile to switch to is named", #ui.view.whys == 0,
+    table.concat(ui.view.whys, " | "))
   resetFlights()
 end
 
