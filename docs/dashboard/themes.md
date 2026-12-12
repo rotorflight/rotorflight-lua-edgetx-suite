@@ -91,7 +91,7 @@ The pictures were taken on a TX16S MK3 (800x480) during a short simulated flight
 electric helicopter, left to right before, during and after the flight; for the two nitro themes,
 during and after it. They come from several simulated flights, so some values in them come from
 the simulation rather than from a model in the air, and *Total time* is the flight controller's
-own lifetime counter. In the pictures of RF Status and @SRB-RC the head speed reads 0 throughout.
+own lifetime counter. In the pictures of RF Status the head speed reads 0 throughout.
 The pictures of @KSE4 and @KSE5 come from a flight that feeds head speed, current and throttle,
 so those read values there. The other pictures were taken with the head spun up: wherever their
 theme shows the head speed, it reads 1700 rpm in flight.
@@ -164,8 +164,8 @@ Built around a battery bar that carries the percentage, the pack voltage, the vo
 the cell count and the capacity used. Before the flight: the model picture, the battery bar, the
 BEC voltage and the ESC temperature as gauges, the rate and PID profile, the flight count, the
 blackbox state and the governor state. In flight: the flight time, the battery bar, and the
-throttle, the head speed and the ESC temperature as gauges, the last with its highest value of
-the flight. After the flight, twelve numbers: flight time, highest power, capacity used, total
+throttle, the head speed and the ESC temperature as gauges, each with its highest value of the
+flight. After the flight, twelve numbers: flight time, highest power, capacity used, total
 time, highest current, fuel left, flight count, highest ESC temperature, voltage, highest head
 speed, highest altitude and lowest link quality.
 
