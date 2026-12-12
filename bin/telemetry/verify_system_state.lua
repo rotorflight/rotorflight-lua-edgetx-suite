@@ -89,10 +89,10 @@ eq(Sensors.getLiveValue("battery_profile"),3,"packed battery fallback")
 clock = clock + 1
 eq(Sensors.getLiveValue("governor"),9,"packed governor fallback")
 values["PID#"], live["PID#"] = 4, true; reset()
-eq(Sensors.getLiveValue("pid_profile"),4,"dedicated source wins")
-live["PID#"] = false
-eq(Sensors.getLiveValue("pid_profile"),1,"stale dedicated source uses live packed word")
+eq(Sensors.getLiveValue("pid_profile"),1,"packed word wins")
 live.SCFG = false
+eq(Sensors.getLiveValue("pid_profile"),4,"stale packed word uses live dedicated source")
+live["PID#"] = false
 eq(Sensors.getLiveValue("pid_profile"),nil,"both sources stale")
 values, live = {}, {}; reset()
 eq(Sensors.getLiveValue("system_status"),nil,"absent sensors")
