@@ -1177,12 +1177,19 @@ local function run(mutate)
       local on = Menu.entry(q, "battery_pick").options()[1]
       check("the switch off: the profile goes first when shortened", on.selectable == true and string.find(on.details[#on.details], "mAh", 1, true) ~= nil)
     end
-    w = big(100)
+    local PACKS = 100
+    -- What a build at rest must save on each pack. Measured here: a pack's kept words save about 78 instructions
+    -- a pack (7 840 on these 100); the first build also measures the header's status words once, about 72 in all,
+    -- which a build at rest saves with no pack kept at all. Twenty a pack (2 000) is far below the first and far
+    -- above the second. Where the words are made again on every build, the two builds differ by the header alone
+    -- (40), and this fails; a header that one day measured more than 2 000 would let that through, and the
+    -- self-test's mutant would then report it.
+    local SAVED_A_PACK = 20
+    w = big(PACKS)
     n = cost(w)
     check("a hundred roll inside a call: " .. n, n < 20000 * 0.9)
     local again = cost(w)
-    -- Twenty a pack: more than a first build spends on what is not a pack's.
-    check("and a build at rest pays less per pack: " .. again, again < n - 20 * 100)
+    check("and a build at rest pays less per pack: " .. again, again < n - SAVED_A_PACK * PACKS)
   end
   do
     -- As cards: every pack is a button the wheel can reach, and a grey one's press does nothing.
@@ -1279,12 +1286,10 @@ local function run(mutate)
     w.state.armed = false
   end
 
-  -- The header: the heading and every status on one line each, in both languages on every screen. The
-  -- widths are the firmware's fonts' own; STDSIZE is not in that table, and is taken as MIDSIZE scaled to
-  -- its size, each letter rounded up.
+  -- The header: the heading and every status on one line each, in both languages on every screen, by the
+  -- widths of the firmware's own fonts (SMLSIZE, STDSIZE and MIDSIZE).
   do
     local Widths = assert(loadfile(ROOT .. "/bin/dashboard/edgetx_font_widths.lua"))()
-    local STD_OF_L = { lrg = 22 / 33, std = 16 / 24 }
     local SCREENS = { { 800, 480, "lrg" }, { 480, 320, "std" }, { 480, 272, "std" } }
     local Sources = req(SOURCES)
     local List = assert(loadfile(SRC .. "widgets/dashboard/menu_list.lua"))()
@@ -1293,10 +1298,8 @@ local function run(mutate)
     local function width(set, font, text)
       local total = 0
       for _, code in utf8.codes(text) do
-        local table_ = (font == _G.SMLSIZE) and set.XS or set.L
-        local w = assert(table_[code], "no width for character " .. code)
-        if font ~= _G.SMLSIZE and font ~= _G.MIDSIZE then w = math.ceil(w * STD_OF_L[set.name]) end
-        total = total + w
+        local table_ = (font == _G.SMLSIZE and set.XS) or (font == _G.MIDSIZE and set.L) or set.STD
+        total = total + assert(table_[code], "no width for character " .. code)
       end
       return total
     end
@@ -1352,7 +1355,6 @@ local function run(mutate)
 
       for _, screen in ipairs(SCREENS) do
         local set = Widths[screen[3]]
-        set.name = screen[3]
         _G.lcd.sizeText = function(text, font) return width(set, font, text), 16 end
         local where = language .. " at " .. screen[1] .. "x" .. screen[2] .. ": "
         local w = newWidget("rotary")
@@ -1404,7 +1406,6 @@ local function run(mutate)
     -- A change of language under a menu that stays open: the same roll, and other words in its header.
     do
       local set = Widths.lrg
-      set.name = "lrg"
       _G.lcd.sizeText = function(text, font) return width(set, font, text), 16 end
       local w = open()
       local said = { "ON" }

@@ -1,1 +1,1 @@
-- **The rotary menu's heading stays on one line in German on 800x480 radios (`dashboard/quick-menu`)**
+- **The rotary menu's heading stays on one line in every language and on every screen size (`dashboard/quick-menu`)**
