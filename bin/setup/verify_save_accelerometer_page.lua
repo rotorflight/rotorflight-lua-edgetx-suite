@@ -213,7 +213,10 @@ local function accept(h, write, eq, writes, commits)
   if not h.closed then
     eq(h.page.hasUnsavedChanges(), false, "the answered EEPROM write clears dirty")
     eq(h.ui.config.roll, 12, "the page keeps showing the saved roll")
-    -- An edit made once the notice is closed stays: no reply is pending that could replace it.
+    -- The notice is closed and the pilot edits again. Nothing was queued that could replace the
+    -- edit (the read count above is the check that matters; this one shows what it means).
+    if type(h.pipeline.dismiss) == "function" then h.pipeline.dismiss() end
+    eq(h.pipeline.hasOutcome(), false, "the outcome notice is closed")
     h.ui.config.roll = 20
     h.ui.dirty = true
     for _ = 1, 5 do h.wakeup() end
@@ -223,14 +226,21 @@ local function accept(h, write, eq, writes, commits)
 end
 
 -- Leave the page while the save runs and open it again (the board still holds roll 5), then let
--- the earlier save end. Its outcome must not reach the new visit, and the new visit saves on its own.
+-- the earlier save end. The replies come in the queue's order: the first save's trim write, the
+-- second visit's read, then the first save's EEPROM write. The earlier save's outcome must not reach
+-- the new visit, and the new visit saves its own edit afterwards.
 local function reopenDuringSave(h, write, eq, succeed)
   h.page.onClose()
   h.page.wakeup(h.ctx)
   local read = assert(lastEntry(h, ACC_TRIM_READ), "second visit read missing")
   eq(countCommand(h, ACC_TRIM_READ), 2, "the second visit reads the trims")
+  -- The first visit is gone: its dirty state is not this visit's to check.
+  h.closed = true
+  local commit = awaitCommit(h, write, eq)
+  h.closed = false
   answer(h, read, h.api.buildWritePayload({ roll = 5, pitch = -3 }))
   eq(h.page.hasUnsavedChanges(), false, "the second visit starts clean")
+  eq(h.ui.config.roll, 5, "the second visit shows what the board read")
   h.ui.config.pitch = 7
   h.ui.dirty = true
   eq(h.page.onSave(h.ctx), false, "a save of the second visit is refused while the first one runs")
@@ -238,14 +248,14 @@ local function reopenDuringSave(h, write, eq, succeed)
   eq(okReports(h), 0, "the refused save is not reported as saved")
 
   if succeed then
-    local commit = awaitCommit(h, write, eq)
     answer(h, commit, {})
     expectOutcome(h, "done", true, eq)
   else
-    write.errorHandler(write, "refused")
+    commit.errorHandler(commit, "refused")
     h.wakeup()
     expectOutcome(h, "failed", false, eq)
   end
+  eq(h.ui.config.roll, 5, "the earlier save leaves the second visit's roll alone")
   eq(h.ui.config.pitch, 7, "the earlier save leaves the second visit's edit alone")
   eq(h.page.hasUnsavedChanges(), true, "the earlier save leaves the second visit dirty")
   eq(countCommand(h, ACC_TRIM_READ), 2, "the earlier save reads nothing into the second visit")
@@ -256,6 +266,7 @@ local function reopenDuringSave(h, write, eq, succeed)
   local second = assert(lastEntry(h, ACC_TRIM_WRITE), "second trim write missing")
   eq(countCommand(h, ACC_TRIM_WRITE), 2, "the second save sends its own trim write")
   local parsed = h.api.parse(second.payload) or {}
+  eq(parsed.roll, 5, "the second trim write carries the second visit's roll")
   eq(parsed.pitch, 7, "the second trim write carries the second visit's pitch")
   answer(h, second, {})
   answer(h, assert(lastEntry(h, EEPROM_WRITE), "second EEPROM write missing"), {})

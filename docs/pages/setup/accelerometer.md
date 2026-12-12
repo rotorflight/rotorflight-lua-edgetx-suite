@@ -37,7 +37,8 @@ same *Saving...* notice as the other configuration pages. The trims are reported
 once the flight controller has answered both, and the page keeps showing the values it saved. If
 the trim write is refused, the EEPROM write fails, or either gets no answer, the notice says
 *Not saved*; the edit stays on the page, still unsaved, so Save can be tried again. A lost
-connection closes the page as it does any page, and the edit with it. See
+connection closes the page as it does any page, and the edit with it; a page opened from the
+dashboard's menu first stays until the save's notice has been read. See
 [Saving configuration](../../reference/saving.md) for what the notice offers. While the save runs,
 Reload does nothing and calibration cannot be started. A save does not restart the flight
 controller.
