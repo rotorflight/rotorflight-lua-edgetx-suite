@@ -1,0 +1,1 @@
+- **The helicopter wizard's Servos step tests, centres and reverses FBUS/SBUS bus servos too (`helicopter_setup/steps/servos`)** (#1277)

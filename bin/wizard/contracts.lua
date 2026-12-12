@@ -750,6 +750,16 @@ return function(h)
           w.card=i;fits(w,size,name.." / "..card.title);cardsChecked=cardsChecked+1
         end
       end
+      -- With bus servo output on (STATUS 4 PWM + 18 bus servos), the Servos step adds its output choice.
+      for index,name in ipairs(h.stepNames) do
+        if name=="servos" then
+          local w=world();settle(w);w.step=index;w.wideScreen=size[1]>=700
+          w.data.servo_configurations.servo_count=22
+          step(w,name)
+          eq(w.cards[2].title,L.servoOutputsTitle,"LAYOUT the bus output choice is built")
+          w.card=2;fits(w,size,name.." / "..L.servoOutputsTitle);cardsChecked=cardsChecked+1
+        end
+      end
       check(cardsChecked>#h.stepNames,"LAYOUT covers every step and its additional cards")
       local w=world();settle(w)
       w.modelPreparationRequired,w.modelPreparationDone=true,nil
@@ -6903,6 +6913,246 @@ return function(h)
     eq(session.helicopterSetupRecovery,keptRecovery,"STOP a visit closed with Close leaves no recovery marker")
     session.helicopterSetupHistory=keptHistory
     if keptHistory then keptHistory.mask=keptMask end
+  end)
+  -- With bus servo output on (STATUS counts the PWM servos and 18 bus servos), the Servos step works
+  -- on the bus servos by default: override at raw 8 + n, record at packed PWM count + n. The pilot can
+  -- pick the PWM servos instead. Two PWM counts, so a fixed offset cannot pass.
+  case("CORE.servo-step-bus-servos",function()
+    for _,pwm in ipairs({4,5}) do
+      local count=pwm+18
+      h.setServoCount(count)
+      local full={count};local template=h.api("servo_configurations").simulatorResponse
+      for slot=0,count-1 do
+        local raw=slot<pwm and slot or slot-pwm+8
+        for i=2,17 do full[#full+1]=template[i] end
+        full[2+slot*16],full[3+slot*16]=(1400+raw)%256,math.floor((1400+raw)/256)
+      end
+      h.fixtures[120]=full
+      local w=world();settle(w)
+      local tag="CORE bus "..pwm.." PWM: "
+      local s=w.data.servo_configurations.servos
+      local c=step(w,"servos")
+      eq(c[1].title,L.servoArmsTitle,tag.."the step opens on the arm card")
+      eq(c[2].title,L.servoOutputsTitle,tag.."the output choice follows")
+      local choice=c[2].rows[1]
+      eq(choice.get(),1,tag.."bus is the default")
+      local servo=c[3].servo
+      eq(servo.index,0,tag.."the first servo card is mixer servo 1")
+      local function overrides(value)
+        local ids={}
+        for _,m in ipairs(q.sent) do
+          if m.command==193 and m.payload[2]+m.payload[3]*256==value then ids[#ids+1]=m.payload[1] end
+        end
+        return table.concat(ids,",")
+      end
+      q.sent={};servo.test();drain(w)
+      eq(overrides(400),"8",tag.."the test move holds bus servo 1 (raw 8)")
+      -- The poll turn after a refresh round can leave the bus idle before the next refresh.
+      q.sent={};servo.up();drain(w);drain(w)
+      eq(overrides(0),"8",tag.."Yes holds bus servo 1 at its centre")
+      w:release();drain(w)
+      local pwmFlags,busFlags,busMid=s[0].flags,s[pwm].flags,s[pwm].mid
+      eq(busMid,1408,tag.."bus servo 1's record sits at packed "..pwm)
+      w.data.servo={servos={}};for i=1,count do w.data.servo.servos[i]=1000+i end
+      eq(string.match(servo.live(),"^%d+"),tostring(1000+pwm+1),tag.."the live value is bus servo 1's")
+      q.sent={};servo.down();servo.nudge(1);drain(w)
+      eq(s[pwm].flags,busFlags~1,tag.."reverse flips bus servo 1")
+      eq(s[0].flags,pwmFlags,tag.."reverse leaves PWM servo 1")
+      eq(s[pwm].mid,busMid+1,tag.."the centre moves bus servo 1")
+      -- The live edit reached the FC's RAM: Discard writes the bus servo's saved row back.
+      q.sent={};local discarded=false;w:discard(function() discarded=true end);drain(w)
+      check(discarded,tag.."discard completes")
+      local back={}
+      for _,m in ipairs(q.sent) do if m.command==212 then back[#back+1]=m.payload[1] end end
+      eq(table.concat(back,","),tostring(pwm),tag.."discard writes bus servo 1's packed row back")
+      s=w.data.servo_configurations.servos
+      eq(s[pwm].flags,busFlags,tag.."discard restores bus servo 1's reverse flag")
+      q.sent={};servo.down();drain(w)
+      w:save();drain(w)
+      local rows={}
+      for _,m in ipairs(q.sent) do if m.command==212 then rows[#rows+1]=m.payload[1] end end
+      check(#rows>0,tag.."the bus servo change is written")
+      for _,r in ipairs(rows) do eq(r,pwm,tag.."only bus servo 1's packed row is written") end
+      -- The pilot picks the PWM servos: the same card now addresses PWM servo 1.
+      w.checks.servoUp0=true
+      choice.set(2);eq(choice.get(),2,tag.."PWM can be picked")
+      eq(w.checks.servoUp0,nil,tag.."another output clears the confirmed direction")
+      -- Picking rebuilds the step; the new cards address PWM servo 1.
+      check(w.buildRequested,tag.."picking PWM builds the step anew")
+      w.buildRequested=nil;c=step(w,"servos");servo=c[3].servo
+      q.sent={};servo.test();drain(w)
+      eq(overrides(400),"0",tag.."PWM: the test move holds PWM servo 1")
+      servo.up();w:release();drain(w)
+      w.data.servo={servos={}};for i=1,count do w.data.servo.servos[i]=1000+i end
+      eq(string.match(servo.live(),"^%d+"),"1001",tag.."PWM: the live value is PWM servo 1's")
+      choice.set(1)
+      -- A full release clears the bus servos the step can hold, too.
+      q.sent={};w:release(true);drain(w)
+      eq(overrides(2001),"0,1,2,3,4,5,6,7,8,9,10,11",tag.."a full release clears bus servos 1-4")
+    end
+    -- Two or three PWM outputs and a servo tail: on the bus every mixer servo, the tail (bus servo 4)
+    -- included, has its card and its record; picking PWM has the controller build the step anew for
+    -- the PWM outputs only, since a PWM index at or past their count would name a bus record.
+    local servosStep
+    for index,name in ipairs(h.stepNames) do if name=="servos" then servosStep=index end end
+    for _,pwm in ipairs({2,3}) do
+      local count=pwm+18
+      local tag="CORE bus "..pwm.." PWM: "
+      h.setServoCount(count)
+      local full={count};local template=h.api("servo_configurations").simulatorResponse
+      for slot=0,count-1 do
+        local raw=slot<pwm and slot or slot-pwm+8
+        for i=2,17 do full[#full+1]=template[i] end
+        full[2+slot*16],full[3+slot*16]=(1400+raw)%256,math.floor((1400+raw)/256)
+      end
+      h.fixtures[120]=full
+      local w=world();settle(w)
+      w.data.mixer_config.tail_rotor_mode=0
+      -- As on a flight controller that counts bus servos: a port with SBUS out.
+      w.data.serial_config.port_1_function_mask=262144
+      local c=step(w,"servos")
+      eq(#c,6,tag.."arm card, output choice, three swash cards and the tail")
+      for i=3,5 do eq(c[i].servo and c[i].servo.index,i-3,tag.."swash servo "..(i-2).." has its card") end
+      local tail=c[#c].servo
+      check(tail~=nil and tail.tail,tag.."the bus tail servo has its card")
+      if tail then
+        local s=w.data.servo_configurations.servos
+        local mid=s[pwm+3].mid
+        tail.nudge(1);eq(s[pwm+3].mid,mid+1,tag.."the tail centre moves bus servo 4's record")
+        c[#c].enter();check(w.holds.servo11~=nil,tag.."the tail is held at bus override 11")
+        w:release();drain(w)
+      end
+      -- The controller's own rebuild: the step stays on the choice card with the PWM cards.
+      w.step,w.cards,w.card,w.buildRequested=servosStep,c,2,nil
+      c[2].rows[1].set(2)
+      check(w.buildRequested,tag.."picking PWM builds the step anew")
+      drain(w);drain(w)
+      eq(#w.cards,2+pwm,tag.."on PWM only the PWM outputs have cards")
+      eq(w.card,2,tag.."the rebuild stays on the output choice")
+      for i=3,#w.cards do check(w.cards[i].servo and w.cards[i].servo.index<pwm,tag.."on PWM every card is a PWM servo") end
+      check(w.validate and not w.validate(),tag.."the rebuilt step still asks for the directions")
+      -- Every PWM card confirmed: with fewer PWM outputs than servos the step still refuses.
+      for i=0,3 do w.checks["servoUp"..i]=true end
+      for _,card in ipairs(w.cards) do if card.servo then w.data.servo_configurations.servos[card.servo.index].mid=1520 end end
+      check(not w.validate(),tag.."PWM with too few outputs cannot finish the step")
+      eq(w.message,L.servoMissing,tag.."and says a servo output is missing")
+    end
+    h.fixtures[120]=nil;h.setServoCount(4)
+    local w=world();settle(w)
+    local c=step(w,"servos")
+    check(c[2].servo~=nil and c[2].title~=L.servoOutputsTitle,"CORE no bus output: no output choice")
+    q.sent={};w:release(true);drain(w)
+    for _,m in ipairs(q.sent) do
+      check(not (m.command==193 and m.payload[1]>7),"CORE no bus output: no bus servo released")
+    end
+  end)
+  -- Connect the servos with bus servo output on: two or three PWM outputs are no reason to stop a
+  -- helicopter whose servos are on the bus; the Servos step then has a card for every servo.
+  case("CORE.connect-passes-bus-servos",function()
+    local servosStep
+    for index,name in ipairs(h.stepNames) do if name=="servos" then servosStep=index end end
+    for _,pwm in ipairs({2,3}) do
+      local count=pwm+18
+      local tag="CORE connect bus "..pwm.." PWM: "
+      h.setServoCount(count)
+      local full={count};local template=h.api("servo_configurations").simulatorResponse
+      for slot=0,count-1 do for i=2,17 do full[#full+1]=template[i] end end
+      h.fixtures[120]=full
+      local w=world();settle(w);w.step=10;w.rebootPending=nil
+      w.checks.connected,w.checks.blades=true,true
+      w.data.mixer_config.tail_rotor_mode=0
+      -- As in D7: the motor protocol off, so only the servo condition decides.
+      local entries=w:motorProtocols()
+      w.data.motor_config.motor_pwm_protocol=entries[#entries][1];w.data.motor={motor_1=0,motor_2=0}
+      w.data.serial_config.port_1_function_mask=262144
+      local cc=step(w,"connect")
+      check(w.validate(),tag.."Connect passes with the servos on the bus")
+      local listed
+      for _,row in ipairs(cc[1].rows) do if row.label==L.servos then listed=row.get() end end
+      eq(listed,"1, 2, 3, 4",tag.."the connection card names every servo the helicopter needs")
+      -- Through the controller's own navigation: Next step leaves Connect, and the Servos step it
+      -- builds has a card for every servo.
+      w.cards=nil;w:navigate(10,1);drain(w)
+      eq(w.cards[1].title,L.plugServos,tag.."the controller opens Connect")
+      w.checks.connected,w.checks.blades=true,true;w.card=#w.cards;w:next();drain(w)
+      eq(w.step,11,tag.."Next step leaves Connect")
+      w:navigate(servosStep,1);drain(w)
+      eq(w.step,servosStep,tag.."the controller opens the Servos step")
+      eq(#w.cards,6,tag.."the Servos step has every servo's card")
+      -- The same board without bus output is still stopped.
+      h.setServoCount(pwm);h.fixtures[120]=nil
+      w=world();settle(w);w.step=10;w.rebootPending=nil
+      w.checks.connected,w.checks.blades=true,true
+      w.data.mixer_config.tail_rotor_mode=0
+      -- As in D7: the motor protocol off, so only the servo condition decides.
+      local entries=w:motorProtocols()
+      w.data.motor_config.motor_pwm_protocol=entries[#entries][1];w.data.motor={motor_1=0,motor_2=0}
+      step(w,"connect")
+      check(not w.validate(),tag.."without bus output the missing PWM outputs still stop it")
+    end
+    -- Connect and the Servos step go by one rule, for every swash type and both tails. A type past
+    -- the six the firmware names is included: the steps must not read it differently either.
+    local expected={[0]="","1, 2, 3","1, 2, 3","1, 2, 3","1, 2, 3","1, 2","1, 2","1, 2, 3"}
+    h.setServoCount(22)
+    local full={22};local template=h.api("servo_configurations").simulatorResponse
+    for slot=0,21 do for i=2,17 do full[#full+1]=template[i] end end
+    h.fixtures[120]=full
+    local w=world();settle(w);w.rebootPending=nil
+    for swash=0,7 do
+      for tail=0,1 do
+        w.data.mixer_config.swash_type,w.data.mixer_config.tail_rotor_mode=swash,tail
+        local tag="CORE connect swash "..swash.." tail "..tail..": "
+        local want=expected[swash]
+        if tail==0 then want=want..(want=="" and "4" or ", 4") end
+        local listed
+        for _,row in ipairs(step(w,"connect")[1].rows) do if row.label==L.servos then listed=row.get() end end
+        local carded={}
+        for _,card in ipairs(step(w,"servos")) do
+          if card.servo then carded[#carded+1]=tostring(card.servo.index+1) end
+        end
+        eq(listed,want,tag.."Connect names the servos the mixer drives")
+        eq(table.concat(carded,", "),want,tag.."the Servos step has a card for the same servos")
+      end
+    end
+    h.fixtures[120]=nil;h.setServoCount(4)
+  end)
+  -- Whether bus servo output is on is one rule for every step, and the servo count decides it: the
+  -- servo table the steps index is laid out by that count. The port functions can say otherwise.
+  case("CORE.bus-output-one-rule",function()
+    local function connectPasses(w)
+      w.step=10;w.rebootPending=nil
+      w.checks.connected,w.checks.blades=true,true
+      -- As in D7: the motor protocol off, so only the servo condition decides.
+      local entries=w:motorProtocols()
+      w.data.motor_config.motor_pwm_protocol=entries[#entries][1];w.data.motor={motor_1=0,motor_2=0}
+      step(w,"connect")
+      return w.validate()
+    end
+    -- The count says bus, no port says so (the port list omits a port that is not available): a
+    -- servo past the PWM count is a bus record, so it is no PWM servo.
+    for _,pwm in ipairs({2,3}) do
+      local count=pwm+18
+      local tag="CORE bus by count, "..pwm.." PWM: "
+      h.setServoCount(count)
+      local full={count};local template=h.api("servo_configurations").simulatorResponse
+      for slot=0,count-1 do for i=2,17 do full[#full+1]=template[i] end end
+      h.fixtures[120]=full
+      local w=world();settle(w)
+      w.data.mixer_config.tail_rotor_mode=0
+      eq(table.concat(w:servos(),","),pwm==2 and "0,1" or "0,1,2",tag.."only the PWM servos count as PWM servos")
+      eq(step(w,"servos")[2].title,L.servoOutputsTitle,tag.."the Servos step offers the output choice")
+      check(connectPasses(w),tag.."Connect passes")
+    end
+    -- A port says bus, the count does not (firmware built without bus servos): the table holds the
+    -- PWM servos alone, and all of them stay usable.
+    h.setServoCount(4);h.fixtures[120]=nil
+    local w=world();settle(w)
+    w.data.mixer_config.tail_rotor_mode=0
+    w.data.serial_config.port_1_function_mask=262144
+    local tag="CORE bus by port only: "
+    eq(table.concat(w:servos(),","),"0,1,2,3",tag.."the four PWM servos stay")
+    check(step(w,"servos")[2].title~=L.servoOutputsTitle,tag.."the Servos step offers no output choice")
+    check(connectPasses(w),tag.."Connect passes")
   end)
   return cases
 end
