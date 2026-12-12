@@ -1,0 +1,1 @@
+- **The rotary menu's heading stays on one line in every language and on every screen size (`dashboard/quick-menu`)**
