@@ -149,18 +149,20 @@ return M
 ```
 
 `isComplete()` returning true means the task is finished with, not that its read succeeded. A task
-whose request the flight controller refused or never answered also completes, so the chain is not
-held up, and says so through `hasFailed()`: the runner then counts it in `failed`, and the
-connection status shows the warning symbol with the number of steps not completed. A task that
-skips its read on purpose, for an MSP API version that has no such read, completes without
-failing. A wrapper in the category folder that hands `isComplete()` on to a shared module hands
+whose request the flight controller never answered also completes, so the chain is not held up,
+and says so through `hasFailed()`: the runner then counts it in `failed`, and the connection status
+shows the warning symbol with the number of steps not completed. A task that skips its read on
+purpose, for an MSP API version that has no such read, completes without failing, and so does one
+whose request the flight controller answered with an error reply (`"refused"`): that is a board
+built without the feature, not a lost read. A wrapper in the category folder that hands `isComplete()` on to a shared module hands
 `hasFailed()` on as well (`onconnect/tasks/status.lua`).
 
 A task that sends an MSP request latches it in a module-local flag, so it does not send the
 request again on the next wakeup. If the queue drops the request (reason `"cleared"`), it
 releases the latch so the next wakeup sends again, and that is not a failure. Any other reason
-the queue gives up the request for ends the task with `hasFailed()` true (`common/status.lua`
-shows the pattern). The
+the queue gives up the request for, except `"refused"`, ends the task with `hasFailed()` true
+(`common/status.lua` shows the pattern). A request a task queues after it has completed, such as
+the governor feature read that trails `governor_config`, cannot fail the task and only logs. The
 runner's 25 s start when the task starts, and the queue starts a message's timeout only when the
 message is sent, so a request's waiting time and all of its retries have to fit inside the 25 s.
 Otherwise the runner retries the task while its first request is still in flight.

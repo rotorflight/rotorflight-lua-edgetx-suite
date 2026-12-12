@@ -21,6 +21,8 @@
 --   status lost    the same for MSP_STATUS, the other task behind a wrapper module;
 --   name lost      the same for the craft name read (MSP_NAME), a task of the onconnect folder
 --                  itself rather than a shared one;
+--   refused        the flight controller answers BATTERY_CONFIG with an error reply: a board that
+--                  does not do this. The task ends without the data, and that is not a failure;
 --   cleared        the queue clears the battery read while it is in flight: the request is still
 --                  owed, so it is asked again, answered, and nothing is counted as failed.
 --
@@ -95,8 +97,11 @@ end
 local dropped = {}
 -- The commands being held back from the flight controller in the current world.
 local dropping = {}
+-- Commands the flight controller answers with an error reply, and how often it did.
+local refusing = {}
+local refused = {}
 
-local function newWorld(drop)
+local function newWorld(drop, refuse)
   Stubs.clearCard()
   Stubs.install(ROOT)
   FC.install(Stubs)
@@ -106,6 +111,8 @@ local function newWorld(drop)
   frameId = 0
   dropped = {}
   dropping = drop or {}
+  refusing = refuse or {}
+  refused = {}
 
   -- The radio's sensor table: a published value is what getValue reads from then on.
   local publish = _G.setTelemetryValue
@@ -143,6 +150,20 @@ local function newWorld(drop)
         dropped[current] = (dropped[current] or 0) + 1
         return true
       end
+      -- A refused command is answered at once with an empty MSP error reply: the error bit (0x80)
+      -- in the status byte of a first chunk, as the CRSF transport reads it (mspRxError).
+      if current and refusing[current] and status and (status & 0x10) ~= 0 then
+        refused[current] = (refused[current] or 0) + 1
+        local version = (status >> 5) & 0x03
+        local frame = { 0xEA, 0xC8, (version << 5) | 0x10 | 0x80 }
+        if version == 3 then
+          frame[4], frame[5], frame[6] = current & 0xFF, (current >> 8) & 0xFF, 0
+        else
+          frame[4], frame[5], frame[6], frame[7], frame[8] = 0, current & 0xFF, (current >> 8) & 0xFF, 0, 0
+        end
+        Stubs.pushFrame(0x7B, frame)
+        return true
+      end
     end
     return fcPush(frameType, payload)
   end
@@ -176,8 +197,8 @@ local function readInWidget(Events)
 end
 
 -- `during(cycleNo)` runs before every cycle, for a scenario that acts on the queue mid-connect.
-local function connect(drop, during)
-  local widget, Events = newWorld(drop)
+local function connect(drop, during, refuse)
+  local widget, Events = newWorld(drop, refuse)
   local p = nil
   for i = 1, CONNECT_LIMIT_CYCLES do
     if during then during(i) end
@@ -238,6 +259,20 @@ lostScenario("name lost", MSP_NAME, function(session)
   check(session.modelName == nil, "name lost: the session holds no craft name",
     "modelName = " .. tostring(session.modelName))
 end)
+
+-- The flight controller answers BATTERY_CONFIG with an error reply on every attempt ("refused"): a
+-- board that does not do this, as a build without the feature does. The task ends without the data,
+-- and that is a skip, not a failure -- as on an MSP API version that has no such read.
+do
+  local p, session = connect(nil, nil, { [MSP_BATTERY_CONFIG] = true })
+  check((refused[MSP_BATTERY_CONFIG] or 0) > 0, "refused: the flight controller answered with an error reply",
+    "error replies sent: " .. tostring(refused[MSP_BATTERY_CONFIG] or 0))
+  check(p and p.total > 0 and p.done >= p.total, "refused: the connect finishes", describe(p))
+  check(p and p.failed == 0, "refused: a refused read is not counted as failed", describe(p))
+  check(session.batteryConfig == nil and session.battery_config == nil,
+    "refused: the session holds no battery configuration")
+  check(p and p.key == "ready", "refused: the connection reads as ready", describe(p))
+end
 
 -- The queue clears the battery read while it is in flight ("cleared"): nothing was answered, but
 -- the request is still owed, so the task asks again and is not counted as failed. The first copy

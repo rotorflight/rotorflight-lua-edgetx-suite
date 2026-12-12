@@ -124,6 +124,23 @@ do
   local ok3, err3 = pcall(controlTask.wakeup, {})
   check(ok3, "control: battery_config wakeup with a table runtime raises no error: " .. tostring(err3))
   check(#queued == 1, "control: battery_config queues its read through a table runtime (queued " .. #queued .. ")")
+  check(controlTask.hasFailed() == false, "battery_config has not failed while its read is out")
+
+  -- The read given up unanswered fails the task; refused (a board without it) and cleared do not.
+  for _, case in ipairs({ { "max_retries", true, true }, { "refused", true, false }, { "cleared", false, false } }) do
+    local reason, completes, fails = case[1], case[2], case[3]
+    local before = #queued
+    freshLoader()
+    local t = assert(loadfile(core .. "tasks/events/common/battery_config.lua"))()
+    t.wakeup({})
+    local message = queued[#queued]
+    check(#queued == before + 1 and message ~= nil, "battery_config queues its read for " .. reason)
+    if message then message.errorHandler(message, reason) end
+    check(t.isComplete() == completes, "battery_config after " .. reason .. ": complete is " .. tostring(completes))
+    check(t.hasFailed() == fails, "battery_config after " .. reason .. ": failed is " .. tostring(fails))
+    t.reset()
+    check(t.hasFailed() == false, "battery_config reset after " .. reason .. " clears the failure")
+  end
 end
 
 -- 3. lib/profile.lua: sensors that load as nothing are "no live reading", and the profile falls

@@ -81,6 +81,7 @@ for _, enabled in ipairs({ false, true }) do
     h.governorReply(h.message, 2) -- DIRECT; ELECTRIC is mode 3.
     eq(session.governorMode, 2, "governor reply stores mode")
     eq(task.isComplete(), true, "governor reply completes the task, as before")
+    eq(task.hasFailed(), false, "an answered governor read has not failed")
     eq(session.governorFeature, nil, "feature is unknown before its reply")
     eq(h.governor.getEffectiveMode(session), 2, "unknown feature keeps stored mode")
     -- The feature read trails the completed task instead of lengthening the connect chain.
@@ -94,6 +95,7 @@ for _, enabled in ipairs({ false, true }) do
     eq(h.governor.getEffectiveMode(session), enabled and 2 or 0, "effective mode")
     task.reset()
     eq(task.isComplete(), false, "reset clears completion")
+    eq(task.hasFailed(), false, "reset leaves the task not failed")
     eq(session.governorMode, nil, "reset clears stored mode")
     eq(session.governorFeature, nil, "reset clears feature flag")
     eq(session.governor_config, nil, "reset clears governor configuration")
@@ -112,6 +114,7 @@ for _, failure in ipairs({ "max_retries", "refused", "cleared", "malformed" }) d
       message.errorHandler(message, failure)
     end
     eq(h.task.isComplete(), true, "task stays complete")
+    eq(h.task.hasFailed(), false, "a failed feature read does not fail the completed task")
     eq(h.session.governorMode, 2, "failed feature read preserves stored mode")
     eq(h.session.governorFeature, nil, "failed feature read leaves feature unknown")
     eq(h.governor.getEffectiveMode(h.session), 2, "unknown feature keeps stored mode")
@@ -124,7 +127,20 @@ scenario("governor read failure", function(eq)
   local h = beginConnect(eq)
   h.message.errorHandler(h.message, "max_retries")
   eq(h.task.isComplete(), true, "failed governor read completes task")
+  eq(h.task.hasFailed(), true, "an unanswered governor read fails the task")
+  h.task.reset()
+  eq(h.task.hasFailed(), false, "reset clears the failure")
   eq(#h.pending, 0, "no feature read without a governor reply")
+  eq(h.session.governorMode, nil, "no stored mode")
+end)
+
+scenario("governor read refused", function(eq)
+  -- An error reply on every attempt: a board without the feature. The task ends without the data
+  -- and is not counted as failed.
+  local h = beginConnect(eq)
+  h.message.errorHandler(h.message, "refused")
+  eq(h.task.isComplete(), true, "refused governor read completes task")
+  eq(h.task.hasFailed(), false, "a refused governor read does not fail the task")
   eq(h.session.governorMode, nil, "no stored mode")
 end)
 
