@@ -376,7 +376,7 @@ Every box takes its place from four fields — `col`, `row`, `colspan`, `rowspan
 | `text` | `stats` | One flight statistic, chosen with `stattype`. |
 | `text` | `text` | Nothing — a decorative container. |
 | `gauge` | `arc`, `bar` | The value between `min` and `max`; `arc` is the default. |
-| `time` | `flight`, `count`, `total` | The flight clock, the flight count, the lifetime total. |
+| `time` | `flight`, `count`, `total` | The flight clock (minutes:seconds, hours:minutes from an hour on), the flight count, the lifetime total (always hours:minutes followed by `h`, as `12:34 h`; one font size smaller when the total shown at the build does not fit the box). |
 | `image` | `image`, `model` | A file from the card, or the model picture. |
 | `dial` | — | Container only: no subrenderer ships for this type. |
 
