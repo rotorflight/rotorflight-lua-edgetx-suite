@@ -1178,12 +1178,11 @@ local function run(mutate)
       check("the switch off: the profile goes first when shortened", on.selectable == true and string.find(on.details[#on.details], "mAh", 1, true) ~= nil)
     end
     local PACKS = 100
-    -- What a build at rest must save on each pack. Measured here: a pack's kept words save about 78 instructions
-    -- a pack (7 840 on these 100); the first build also measures the header's status words once, about 72 in all,
-    -- which a build at rest saves with no pack kept at all. Twenty a pack (2 000) is far below the first and far
-    -- above the second. Where the words are made again on every build, the two builds differ by the header alone
-    -- (40), and this fails; a header that one day measured more than 2 000 would let that through, and the
-    -- self-test's mutant would then report it.
+    -- What a build at rest must save on each pack, from the two builds' difference measured here: 7 840 on these
+    -- 100 packs, 7 768 of it without the header's status words, so the kept words save about 78 a pack and the
+    -- header's once-only measuring adds about 72. With the words made afresh on every build (the self-test's
+    -- mutant) the difference is 40, which plain `again < n` let through. Twenty a pack (2 000) sits well between
+    -- the two; should the first build's one-time work ever grow past it, this bound has to grow with it.
     local SAVED_A_PACK = 20
     w = big(PACKS)
     n = cost(w)
