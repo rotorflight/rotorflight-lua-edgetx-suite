@@ -300,6 +300,17 @@ store()
 mspState.values = { mcuId = "board-a" }
 equal(save("swash", false), true, "13: the board written to still owes its restart")
 
+-- 14. A debt of an unidentified board is not paid by another board's restart that it did not ask for.
+fresh()
+mspState.values = {}
+save("swash", true); store(); restart(1, 1)      -- owed while no board had identified itself
+mspState.values = { mcuId = "board-b" }
+save("tail", true); store(); restart(1, 0)       -- board B restarts, seen, for its own Tail change
+mspState.values = {}
+equal(save("swash", false), true, "14: the unidentified debt survives another board's own restart")
+store(); restart(1, 0)                           -- this save's own restart pays it
+equal(save("swash", false), false, "14: paid by the save it made restart")
+
 -- 11. Control: a save that never asked for a restart leaves nothing owed.
 fresh()
 save("swash", false); store()

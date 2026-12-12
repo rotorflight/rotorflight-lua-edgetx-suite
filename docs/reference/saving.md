@@ -156,7 +156,7 @@ clock was not set before the restart, its answer after the restart is all it can
 counts as seen. Another flight controller connected in between does not take it over, and an answer
 from another flight controller during the wait does not count as the restart. A restart owed while
 the flight controller had not yet identified itself is asked for by the next Save of that page on
-whichever flight controller is connected. The owed
+whichever flight controller is connected, and only that Save's own restart ends it. The owed
 restart is kept while the tool is open, and while the dashboard runs for the tool opened from it;
 closing the tool opened from the system menu forgets it.
 Once the flight controller has confirmed they are stored, the notice can be closed and the page
@@ -179,7 +179,8 @@ The settings are stored either way. A board that does not answer again within 20
 reported as *The flight controller has not come back yet*, as before.
 
 When the restart step itself fails after the settings were stored -- the restart command could not
-be queued, was answered with an error, or was dropped when the link went down -- the notice reads *Settings saved, but
+be queued, or it was dropped from the queue before it went out, for example when the link went
+down -- the notice reads *Settings saved, but
 restarting the flight controller failed, so settings that take effect at start-up may not be in
 effect yet. Restart it before flying.* and offers **Continue** and
 **Restart FC**, under the same conditions as after a failed save (below). Before, it read *The
