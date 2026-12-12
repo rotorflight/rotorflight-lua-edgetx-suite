@@ -23,12 +23,23 @@ arming status and accelerometer presence before sending the start command.
 | --- | --- |
 | Roll | Roll trim in tenths of a degree, from -300 to 300 (-30° to +30°), shown without a unit. Raise it to correct a drift to the left, lower it (or go negative) for a drift to the right. |
 | Pitch | Pitch trim in tenths of a degree, from -300 to 300 (-30° to +30°), shown without a unit. Raise it to correct a drift to the rear, lower it (or go negative) for a drift to the front. |
-| Save | Writes the edited trims to EEPROM. Held until the page has read the trims from the flight controller on this visit. |
+| Save | Writes the edited trims to EEPROM. Held until the page has read the trims from the flight controller on this visit. See *Saving the trims* below. |
 | Reload | Reads the trims from the flight controller again. |
 | Star (`*`) / Calibrate | Starts accelerometer calibration after confirmation. |
 
 The trims correct a drift in the self-leveling modes, such as Angle, Horizon and Rescue. The page
 shows the raw trim values without a unit, as in the Rotorflight Configurator.
+
+## Saving the trims
+
+Save sends the trims and then asks the flight controller to store them in its EEPROM, with the
+same *Saving...* notice as the other configuration pages. The trims are reported as saved only
+once the flight controller has answered both; the page then reads them back. If the trim write is
+refused, the EEPROM write fails, or either gets no answer (the link dropped, for example), the
+notice says *Not saved* and the edit stays on the page, still unsaved, so Save can be tried again.
+See [Saving configuration](../../reference/saving.md) for what that notice offers. While the save
+runs, Reload does nothing and calibration cannot be started. A save does not restart the flight
+controller.
 
 ## Calibration
 

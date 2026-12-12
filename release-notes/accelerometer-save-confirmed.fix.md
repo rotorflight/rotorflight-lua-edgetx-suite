@@ -1,0 +1,1 @@
+- **Accelerometer Save reports Saved only once the flight controller has stored the trims; a refused or lost write shows Not saved and keeps the edit (`setup/accelerometer`)** (#1007)

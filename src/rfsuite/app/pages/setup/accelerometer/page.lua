@@ -17,7 +17,12 @@ local StatusApi = nil
 local Calibration = nil
 local LoadingOverlay = nil
 local ConfirmDialog = nil
+local SavePipeline = nil
+local Log = nil
 local t = nil
+
+local PAGE_ID = "setup_accelerometer"
+local LOG_TAG = "accelerometer"
 
 local function newRuntime()
   return {
@@ -40,6 +45,7 @@ local ui = {
   baseTitle = nil,
   calibrating = false,
   calibration = nil,
+  saving = false,
   notice = nil
 }
 
@@ -58,10 +64,16 @@ local function ensureDeps()
   if not LoadingOverlay then LoadingOverlay = loadModule("ui/loading_overlay.lua") end
   if not ConfirmDialog then ConfirmDialog = loadModule("ui/confirm_dialog.lua") end
   if not t then t = Common and Common.pageT("setup_accelerometer") or nil end
+  if Log == nil then Log = (_G.rfsuite and _G.rfsuite.require or loadModule)("lib/log.lua") or false end
 
   if type(ui.runtime) ~= "table" then
     ui.runtime = newRuntime()
   end
+end
+
+-- Formats only when the level passes (Log.emitf), so the lines cost nothing at the default level.
+local function logf(level, fmt, ...)
+  if Log and type(Log.emitf) == "function" then Log.emitf(LOG_TAG, level, fmt, ...) end
 end
 
 local function pageText(i18n, key, fallback)
@@ -159,47 +171,55 @@ local function queueAccRead(isAutoReload)
   return true, nil
 end
 
-local function queueAccWrite()
-  if not MspRuntime or not AccTrimApi or type(MspRuntime.getState) ~= "function" then
+-- The trim write and the EEPROM write belong to the save pipeline, not to this page: the trims
+-- count as saved only once the flight controller has answered both, and a refused or unanswered
+-- write ends the save as failed, with the edit still on the page. The page can be left while the
+-- writes are on the wire, and its close releases ui.runtime and the module handles above, so the
+-- callbacks below act only on the visit that pressed Save.
+local function queueAccWrite(requestRebuild)
+  if not SavePipeline then SavePipeline = loadModule("tasks/msp/save_pipeline.lua") end
+  if not SavePipeline or not AccTrimApi then
     return false, "msp_runtime_unavailable"
   end
 
-  local mspState = MspRuntime.getState()
-  local queue = mspState and mspState.queue
-  if not queue or type(queue.add) ~= "function" then
-    return false, "msp_queue_unavailable"
+  local runtime = ui.runtime
+  local roll, pitch = ui.config.roll, ui.config.pitch
+  local ok, err = SavePipeline.start({
+    pageId = PAGE_ID,
+    steps = {
+      {
+        label = "MSP_SET_ACC_TRIM",
+        command = AccTrimApi.writeCommand,
+        payload = AccTrimApi.buildWritePayload({ roll = roll, pitch = pitch })
+      }
+    },
+    reboot = false,
+    onSaved = function()
+      logf("debug", "trims stored roll=%s pitch=%s", tostring(roll), tostring(pitch))
+      if ui.runtime == runtime then ui.dirty = false end
+    end,
+    onDone = function(result)
+      ui.saving = false
+      local saved = type(result) == "table" and result.saved == true
+      logf(saved and "info" or "warn", "save %s saved=%s step=%s",
+        tostring(type(result) == "table" and result.status), tostring(saved),
+        tostring(type(result) == "table" and result.step))
+      if ui.runtime ~= runtime then
+        logf("trace", "save ended after the page was left; nothing read back")
+        return
+      end
+      if saved then queueAccRead(true) end
+      if type(runtime.requestRebuild) == "function" then runtime.requestRebuild() end
+    end
+  })
+  if not ok then
+    logf("warn", "save refused reason=%s", tostring(err))
+    return false, err
   end
 
-  local payload = AccTrimApi.buildWritePayload({
-    roll = ui.config.roll,
-    pitch = ui.config.pitch
-  })
-
-  queue:add({
-    command = AccTrimApi.writeCommand,
-    payload = payload,
-    isWrite = true,
-    simulatorResponse = {},
-    processReply = function()
-      -- Step 2: Write EEPROM
-      local eepromApi = loadModule("tasks/msp/api/eeprom_write.lua")
-      if eepromApi then
-        queue:add({
-          command = eepromApi.writeCommand,
-          payload = {},
-          isWrite = true,
-          simulatorResponse = {},
-          processReply = function()
-            -- Success! Reload values
-            queueAccRead(true)
-          end,
-          errorHandler = function() end
-        })
-      end
-    end,
-    errorHandler = function() end
-  })
-
+  logf("trace", "save started roll=%s pitch=%s", tostring(roll), tostring(pitch))
+  ui.saving = true
+  if type(requestRebuild) == "function" then requestRebuild() end
   return true, nil
 end
 
@@ -365,7 +385,10 @@ end
 function M.onSave(ctx)
   if ui.calibrating then return false end
   if not M.canSave() then return false, "loaded_data_missing" end
-  local ok, err = queueAccWrite()
+  -- The header's Save stays reachable over the save notice. A second save beside the running one
+  -- would send the same write again, with a second EEPROM write.
+  if ui.saving then return false end
+  local ok, err = queueAccWrite(ctx and ctx.requestRebuild)
   if not ok then
     if ctx and type(ctx.reportSave) == "function" then
       ctx.reportSave({
@@ -375,20 +398,16 @@ function M.onSave(ctx)
     end
     return false
   end
-
-  ui.dirty = false
-  if ctx and type(ctx.reportSave) == "function" then
-    ctx.reportSave({
-      ok = true,
-      title = pageText(ctx and ctx.i18n, "saved_title", "Saved"),
-      message = pageText(ctx and ctx.i18n, "saved_message", "Accelerometer trims saved")
-    })
-  end
+  -- Saved is reported by the save notice once the flight controller has answered the EEPROM
+  -- write; until then the page stays dirty.
   return true
 end
 
 function M.onReload(ctx)
   if ui.calibrating then return false end
+  -- Nothing is read under a running save: the read's reply would replace the edit being saved
+  -- and clear the page's unsaved state before the save's outcome is known.
+  if ui.saving then return true end
   local session = getSession()
   if session then
     loadFromSession()
@@ -478,7 +497,7 @@ local function calibrationResult(i18n, result, phase)
 end
 
 function M.onStar(ctx)
-  if ui.calibrating or ui.loading or ui.runtime.readPending or not ConfirmDialog then return false end
+  if ui.calibrating or ui.saving or ui.loading or ui.runtime.readPending or not ConfirmDialog then return false end
   local i18n = ctx and ctx.i18n
   local runtime = ui.runtime
   local session = getSession()
@@ -518,6 +537,9 @@ function M.onClose()
   ui.calibrating = false
   ui.notice = nil
   ui.loading = false
+  -- A save still running carries on without the page (see queueAccWrite); the next visit starts
+  -- unblocked, and the pipeline itself refuses a second save while the first one runs.
+  ui.saving = false
   if Common and type(Common.resetPageState) == "function" then
     Common.resetPageState(ui, {
       resetLoaded = true,
@@ -532,6 +554,8 @@ function M.onClose()
   Calibration = nil
   LoadingOverlay = nil
   ConfirmDialog = nil
+  SavePipeline = nil
+  Log = nil
   t = nil
 end
 
