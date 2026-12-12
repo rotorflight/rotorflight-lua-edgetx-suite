@@ -56,7 +56,8 @@ single asks first and names them.
 The two also carry six single sensors: Arming Flags, Rescue State, Governor State and the PID,
 Rates and Battery Profile. While the two packed sensors arrive, the suite and the dashboard read
 those values from them, whether or not the individual sensors are selected too; without them, from
-the individual sensors. The model counts as armed when either says so. On CRSF custom telemetry the suite also publishes them on the radio under their
+the individual sensors. The model counts as armed when either says so. On CRSF custom telemetry the
+suite also publishes them on the radio under their
 own names (`ARM`, `Resc`, `Gov`, `PID#`, `RTE#`, `BAT#`) from the two packed sensors, so logical
 switches, special functions, other scripts and the telemetry log that read them keep working. `ARM`
 is the exception: it then reads 0 (disarmed) or 1 (armed) instead of the full flags, where 2 also
