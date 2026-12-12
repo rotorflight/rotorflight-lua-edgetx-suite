@@ -47,6 +47,11 @@ A theme's own settings, such as the voltage range its gauges span, are under
 - **The PID and rate profile show no number until the flight controller has sent them.** Their
   tiles read `--` (`-` on Urban and Grid) after a connect until the profile sensors answer,
   as the battery profile already does, rather than showing profile 1 meanwhile.
+- **A total time carries an "h".** Wherever a theme shows the model's total flight time, it reads
+  hours and minutes followed by "h": 12:34 h is 12 hours 34 minutes, 0:05 h five minutes. The time
+  tile of Default, @AERC, @AERC Nitro, @Kevd, @RT-RC and @RT-RC Nitro draws a total too wide for it,
+  as in a half-width screen layout, one font size smaller. A flight's own time reads minutes and
+  seconds, 12:34, and hours and minutes only once that flight reaches an hour.
 
 When local SmartFuel cannot determine the cell count because the maximum cell voltage is
 missing or invalid, current fuel and estimated consumption become unavailable. The dashboard
@@ -84,11 +89,12 @@ until the sensor has reported.
 
 The pictures were taken on a TX16S MK3 (800x480) during a short simulated flight of a 6S
 electric helicopter, left to right before, during and after the flight; for the two nitro themes,
-during and after it. Some values in them come
-from the simulation rather than from a model in the air: the head speed reads 0 throughout, and
-*Total time* is the flight controller's own lifetime counter, which is why it differs between the
-pictures. The pictures of @KSE4, @KSE5 and @Kevd come from a later simulated flight that feeds
-head speed, current and throttle as well, so those read values there.
+during and after it. They come from several simulated flights, so some values in them come from
+the simulation rather than from a model in the air, and *Total time* is the flight controller's
+own lifetime counter. In the pictures of RF Status and @SRB-RC the head speed reads 0 throughout.
+The pictures of @KSE4 and @KSE5 come from a flight that feeds head speed, current and throttle,
+so those read values there. The other pictures were taken with the head spun up: wherever their
+theme shows the head speed, it reads 1700 rpm in flight.
 
 ### Default
 
