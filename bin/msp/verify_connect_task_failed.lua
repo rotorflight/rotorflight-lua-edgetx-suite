@@ -319,9 +319,12 @@ do
       local chunk = loadScript(root.paths.core .. "/" .. path, "bt")
       local task = chunk and chunk()
       local before = #queued
-      if type(task) == "table" then pcall(task.wakeup, { context = "widget" }) end
+      local woke, wakeErr = false, "the module did not load"
+      if type(task) == "table" then woke, wakeErr = pcall(task.wakeup, { context = "widget" }) end
+      check(woke, name .. ": wakes without an error (" .. reason .. ")", tostring(wakeErr))
       local message = #queued > before and queued[#queued] or nil
-      check(message ~= nil, name .. ": queues its request (" .. reason .. ")")
+      check(message ~= nil and type(message.errorHandler) == "function",
+        name .. ": queues its request with an error handler (" .. reason .. ")")
       if message and type(message.errorHandler) == "function" then
         message.errorHandler(message, reason)
         local gotFailed = nil
@@ -329,6 +332,13 @@ do
         check(task.isComplete() == completes and gotFailed == fails,
           string.format("%s after %s: complete=%s failed=%s", name, reason, tostring(completes), tostring(fails)),
           string.format("got complete=%s failed=%s", tostring(task.isComplete()), tostring(gotFailed)))
+        if reason == "cleared" then
+          -- Still owed: the next wakeup sends the request again.
+          local again = #queued
+          pcall(task.wakeup, { context = "widget" })
+          check(#queued == again + 1, name .. ": a cleared request is sent again on the next wakeup",
+            "requests queued by that wakeup: " .. tostring(#queued - again))
+        end
       end
     end
   end

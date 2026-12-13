@@ -154,8 +154,8 @@ and says so through `hasFailed()`: the runner then counts it in `failed`, and th
 shows the warning symbol with the number of steps not completed. A task that skips its read on
 purpose, for an MSP API version that has no such read, completes without failing. So does a task
 whose command the firmware compiles only with a feature (`rtc`, `esc_sensor_config`,
-`smartfuel_config`) when the flight controller answers it with an error reply (`"refused"`): that is
-a build without the feature. For every other task an error reply is a failed read.
+`smartfuel_config`) when the queue gives its request up as `"refused"` (an error reply came back):
+that is a build without the feature. For every other task an error reply is a failed read.
 A wrapper in the category folder that hands `isComplete()` on to a shared module hands
 `hasFailed()` on as well (`onconnect/tasks/status.lua`).
 
