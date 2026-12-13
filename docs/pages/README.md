@@ -30,10 +30,11 @@ either direction (the line marker in the focus colour shows where), or by draggi
 screen.
 
 On a page longer than the screen, some switches and choices redraw the page when they are
-changed (to show or hide the rows that depend on them, or the *Unsaved changes* line). The page
-then stays scrolled where it was. The rotary focus does not: after such a redraw it is on the
-page's first control again, so the next turn of the wheel moves the view back to it. A page
-opened again, or another page, starts at its top.
+changed, for example to show or hide the rows that depend on them. The page then stays scrolled
+where it was. The rotary focus does not: after such a redraw it is on the page's first control
+again, so the next turn of the wheel moves the view back to it. Another view of the same page
+(the next window of the flight log list, a log's statistics, the view Back returns to), a page
+opened again, or another page starts at its top.
 
 The *Conditions* column names what hides, greys out or locks a page; the sentences to use in
 a page file are in [_template.md](../_template.md), and the mechanics are explained in

@@ -70,6 +70,9 @@ end
 registry.byMenuId.test_long = page()
 registry.byMenuId.test_other = page()
 registry.byMenuId.test_broken = page(true)
+-- The back handler looks a page up through get, which loads by menu id; these pages are not files.
+local realGet = registry.get
+registry.get = function(id) return rawget(registry.byMenuId, id) or realGet(id) end
 
 local current = "test_long"
 local root = false
@@ -161,6 +164,28 @@ node = draw()
 equal(asked(node), 200, "closing the help puts the page back where it was")
 report(node, 200)
 
+-- A rebuild the page asks to start at its top (another view of it: a list's next window, a row's
+-- detail) does; the plain rebuild after it keeps the scroll again.
+lastCtx.requestRebuildAtTop()
+node = draw()
+equal(asked(node), 0, "a rebuild asked for at the top starts at the top")
+report(node, 160)
+lastCtx.requestRebuild()
+node = draw()
+equal(asked(node), 160, "the next plain rebuild keeps the scroll again")
+report(node, 160)
+
+-- Back that the page takes for itself shows another view of it, which starts at its top.
+local takeBack = true
+registry.byMenuId.test_long.onBack = function() return takeBack end
+state.backGestureActive, state.lastBackTick = false, 0
+node.back()
+equal(state.pendingBuildUI, true, "Back taken by the page asks for a rebuild (control)")
+node = draw()
+equal(asked(node), 0, "Back taken by the page starts its new view at the top")
+registry.byMenuId.test_long.onBack = nil
+report(node, 200)
+
 -- Another page starts at its top, and so does the first page opened again.
 current = "test_other"
 node = draw()
@@ -180,6 +205,7 @@ equal(type(node), "table", "the root menu is built with a page node (control)")
 equal(node and node.scrollTo, nil, "a menu has no scrollTo")
 
 lvgl.clear = realClear
+registry.get = realGet
 menu.getCurrentMenuId, menu.isRoot = realId, realRoot
 
 print(string.format("%s: %d checks, %d failures", NAME, checks, failures))

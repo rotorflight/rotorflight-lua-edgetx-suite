@@ -639,6 +639,9 @@ state = {
   pageScrollY = 0,
   pageScrollLive = false,
   pageScrollRestoring = false,
+  -- Set when the next build shows another view of the page (Back handled by the page, or a page's
+  -- own requestRebuildAtTop): that build starts at the top rather than at the kept scroll.
+  pageScrollTop = false,
   helpContent = nil,
   helpPageTitle = nil,
   helpPageSubtitle = nil,
@@ -1011,6 +1014,12 @@ end
 -- the sixth, which is the active page's wakeup in `M.run`.
 local function requestRebuild() scheduleBuildUI(false) end
 local function requestRebuildWithGc() scheduleBuildUI(true) end
+-- For a page whose rebuild shows another view of it (a list's next window, a list row's detail),
+-- which starts at its top rather than at the scroll the previous view had.
+local function requestRebuildAtTop()
+  state.pageScrollTop = true
+  scheduleBuildUI(false)
+end
 
 -- The page body's `scrolled` and `scrollTo`, shared by every build, so no closure is made per
 -- build. EdgeTX calls `scrolled` on every scroll of the body (finger, focus, animation steps) and
@@ -1273,6 +1282,8 @@ local function onBack(source, ev)
         if fromEvent then
           state.suppressBackFrames = 6
         end
+        -- The page took Back to show another view of itself, which starts at its top.
+        state.pageScrollTop = true
         scheduleBuildUI(true)
         return
       end
@@ -2860,6 +2871,11 @@ local function buildScene()
   state.rootDrawn = nil
   -- The body about to be torn down no longer reports the pilot's scroll (see keepPageScroll).
   state.pageScrollLive = false
+  if state.pageScrollTop then
+    state.pageScrollTop = false
+    state.pageScrollY = 0
+    logf("trace", "page view changed, its body starts at the top")
+  end
 
   local isArmed = isModelArmed()
 
@@ -3484,7 +3500,8 @@ local function buildScene()
           end
           openPageHelpDialog(message, resolvedTitle, resolvedSubtitle)
         end,
-        requestRebuild = requestRebuild
+        requestRebuild = requestRebuild,
+        requestRebuildAtTop = requestRebuildAtTop
       })
 
       if ok then
@@ -4589,6 +4606,7 @@ function M.run(event, touchState)
           wakeupContext.menu = state.menu
           wakeupContext.manifest = state.manifest
           wakeupContext.requestRebuild = requestRebuild
+          wakeupContext.requestRebuildAtTop = requestRebuildAtTop
           local ok, err = pcall(wakeupFn, wakeupContext)
           if not ok then
             reportHookCrash("activePage.wakeup", state.activePageMenuId, err)
