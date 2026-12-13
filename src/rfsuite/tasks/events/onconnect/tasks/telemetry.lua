@@ -96,6 +96,8 @@ function M.wakeup()
         session.telemetryConfigBuffer = parsed.buffer
       else
         log("processReply: failed to parse config", "warn")
+        -- A reply the parser rejects carries none of the data, so it counts as failed, like no reply.
+        failed = true
       end
       done = true
       pending = false

@@ -78,6 +78,9 @@ function M.wakeup(args)
       local stats = dataflashApi.parse(buf)
       if stats then
         session.dataflash = stats
+      else
+        -- A reply the parser rejects carries none of the data, so it counts as failed, like no reply.
+        failed = true
       end
       done = true
       if type(Log) == "table" and type(Log.emit) == "function" then

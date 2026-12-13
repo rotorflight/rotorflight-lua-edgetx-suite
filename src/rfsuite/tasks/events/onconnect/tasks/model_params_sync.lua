@@ -185,6 +185,9 @@ function M.wakeup()
           applyParameter(data.model_param2_type, data.model_param2_value)
           applyParameter(data.model_param3_type, data.model_param3_value)
         end
+      else
+        -- A reply the parser rejects carries none of the data, so it counts as failed, like no reply.
+        failed = true
       end
       done = true
     end,

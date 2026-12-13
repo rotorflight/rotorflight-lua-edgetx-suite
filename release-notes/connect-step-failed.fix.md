@@ -1,1 +1,1 @@
-- **A connect step the flight controller never answered shows as a connection error instead of ready (`tasks/events/onconnect`)** (#1063)
+- **A connect step whose reply never arrived or could not be read shows as a connection error instead of ready (`tasks/events/onconnect`)** (#1063)

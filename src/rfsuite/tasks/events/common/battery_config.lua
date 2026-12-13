@@ -86,6 +86,9 @@ function M.wakeup(args)
       local data = batteryConfigApi.parse(buf)
       if data then
         session.battery_config = data
+      else
+        -- A reply the parser rejects carries none of the data, so it counts as failed, like no reply.
+        failed = true
       end
       done = true
       if type(Log) == "table" and type(Log.emit) == "function" then

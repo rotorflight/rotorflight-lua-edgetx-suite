@@ -107,6 +107,9 @@ function M.wakeup()
       local data = smartfuelConfigApi.parse(buf)
       if type(data) == "table" then
         session.smartfuel_config = data
+      else
+        -- A reply the parser rejects carries none of the data, so it counts as failed, like no reply.
+        failed = true
       end
       done = true
       if type(Log) == "table" and type(Log.emit) == "function" then

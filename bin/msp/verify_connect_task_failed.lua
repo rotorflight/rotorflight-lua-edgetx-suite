@@ -26,7 +26,9 @@
 --                  same error reply is a skip only where the firmware compiles the command with a
 --                  feature (MSP_SET_RTC, MSP_ESC_SENSOR_CONFIG, the SmartFuel read);
 --   every task     each of the eleven tasks that send a connect request, against a recording queue,
---                  its error handler called with max_retries, refused, withheld and cleared;
+--                  its error handler called with max_retries, refused, withheld and cleared, its
+--                  reply handler with its own canned reply (not failed) and, where a parser can
+--                  reject the reply, with an empty one (failed);
 --   cleared        the queue clears the battery read while it is in flight: the request is still
 --                  owed, so it is asked again, answered, and nothing is counted as failed.
 --
@@ -282,18 +284,22 @@ end
 -- not failed); "refused" fails the task unless the firmware compiles its command only with a feature
 -- (MSP_SET_RTC, MSP_ESC_SENSOR_CONFIG, the SmartFuel read): then a refusal is a build without it and
 -- the task completes without failing; every other end fails the task.
+-- The third field: the task's reply goes through a parser that can reject it (a reply too short to
+-- hold the data); such a reply must fail the task, and the task's own canned reply must not. Every
+-- flight controller the suite supports sends these replies at a fixed length at or above what the
+-- parser needs, so a rejected reply is a damaged one. Status and name accept any reply.
 local TASKS = {
-  { "tasks/events/common/battery_config.lua", false },
-  { "tasks/events/common/dataflash_summary.lua", false },
-  { "tasks/events/common/flight_stats.lua", false },
-  { "tasks/events/common/governor_config.lua", false },
-  { "tasks/events/common/smartfuel_config.lua", true },
-  { "tasks/events/common/status.lua", false },
-  { "tasks/events/onconnect/tasks/esc_sensor_config.lua", true },
-  { "tasks/events/onconnect/tasks/model_params_sync.lua", false },
-  { "tasks/events/onconnect/tasks/name.lua", false },
-  { "tasks/events/onconnect/tasks/rtc.lua", true },
-  { "tasks/events/onconnect/tasks/telemetry.lua", false },
+  { "tasks/events/common/battery_config.lua", false, true },
+  { "tasks/events/common/dataflash_summary.lua", false, true },
+  { "tasks/events/common/flight_stats.lua", false, true },
+  { "tasks/events/common/governor_config.lua", false, true },
+  { "tasks/events/common/smartfuel_config.lua", true, true },
+  { "tasks/events/common/status.lua", false, false },
+  { "tasks/events/onconnect/tasks/esc_sensor_config.lua", true, true },
+  { "tasks/events/onconnect/tasks/model_params_sync.lua", false, true },
+  { "tasks/events/onconnect/tasks/name.lua", false, false },
+  { "tasks/events/onconnect/tasks/rtc.lua", true, false },
+  { "tasks/events/onconnect/tasks/telemetry.lua", false, true },
 }
 do
   connect(nil)
@@ -311,8 +317,32 @@ do
     return realRequire(path)
   end
   for _, spec in ipairs(TASKS) do
-    local path, guarded = spec[1], spec[2]
+    local path, guarded, parses = spec[1], spec[2], spec[3]
     local name = string.match(path, "([^/]+)%.lua$")
+    -- The reply: the task's own canned reply must complete it without a failure; where the reply
+    -- goes through a parser, an empty one (too short for any of them) must fail it.
+    local replies = { { "canned reply", nil, false } }
+    if parses then replies[#replies + 1] = { "empty reply", {}, true } end
+    for _, r in ipairs(replies) do
+      local label, buf, fails = r[1], r[2], r[3]
+      local chunk = loadScript(root.paths.core .. "/" .. path, "bt")
+      local task = chunk and chunk()
+      local before = #queued
+      if type(task) == "table" then pcall(task.wakeup, { context = "widget" }) end
+      local message = #queued > before and queued[#queued] or nil
+      check(message ~= nil and type(message.processReply) == "function",
+        name .. ": queues its request with a reply handler (" .. label .. ")")
+      if message and type(message.processReply) == "function" then
+        local reply = buf or message.simulatorResponse or {}
+        local ok, err = pcall(message.processReply, message, reply)
+        local gotFailed = nil
+        if type(task.hasFailed) == "function" then gotFailed = task.hasFailed() end
+        check(ok and task.isComplete() == true and gotFailed == fails,
+          string.format("%s after the %s: complete=true failed=%s", name, label, tostring(fails)),
+          string.format("handler ok=%s err=%s complete=%s failed=%s", tostring(ok), tostring(err),
+            tostring(task.isComplete()), tostring(gotFailed)))
+      end
+    end
     for _, case in ipairs({ { "max_retries", true, true }, { "refused", true, not guarded },
                             { "withheld", true, true }, { "cleared", false, false } }) do
       local reason, completes, fails = case[1], case[2], case[3]

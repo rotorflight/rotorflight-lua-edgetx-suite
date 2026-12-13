@@ -82,6 +82,10 @@ function M.wakeup(args)
         -- with the flight in progress added to it.
         session.totalflighttime = stats.totalflighttime
       end
+      if not stats then
+        -- A reply the parser rejects carries none of the data, so it counts as failed, like no reply.
+        failed = true
+      end
       done = true
       if type(Log) == "table" and type(Log.emit) == "function" then
         pcall(Log.emit, "rfsuite.tasks.flight_stats", "flight_stats received: " .. tostring(stats and stats.flightcount), "debug")

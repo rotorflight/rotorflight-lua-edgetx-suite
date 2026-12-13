@@ -88,6 +88,9 @@ function M.wakeup(args)
       if data then
         session.governor_config = data
         session.governorMode = data.gov_mode
+      else
+        -- A reply the parser rejects carries none of the data, so it counts as failed, like no reply.
+        failed = true
       end
       done = true
       if type(Log) == "table" and type(Log.emit) == "function" then
