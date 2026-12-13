@@ -150,8 +150,9 @@ return M
 
 `isComplete()` returning true means the task is finished with, not that its read succeeded. A task
 whose request the flight controller never answered also completes, so the chain is not held up,
-and so does one whose reply its parser rejects (a reply too short for the data, which a supported
-flight controller never sends); both say so through `hasFailed()`: the runner then counts it in `failed`, and the connection status
+and so does one whose reply its parser rejects (a reply too short for the data; the firmware's
+`msp.c` writes these replies at a fixed length the parsers accept, so such a reply is a damaged
+one); both say so through `hasFailed()`: the runner then counts it in `failed`, and the connection status
 shows the warning symbol with the number of steps not completed. A task that skips its read on
 purpose, for an MSP API version that has no such read, completes without failing. So does a task
 whose command the firmware compiles only with a feature (`rtc`, `esc_sensor_config`,

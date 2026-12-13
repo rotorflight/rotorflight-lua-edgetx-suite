@@ -287,7 +287,8 @@ end
 -- The third field: the task's reply goes through a parser that can reject it (a reply too short to
 -- hold the data); such a reply must fail the task, and the task's own canned reply must not. Every
 -- flight controller the suite supports sends these replies at a fixed length at or above what the
--- parser needs, so a rejected reply is a damaged one. Status and name accept any reply.
+-- parser needs (Rotorflight's msp.c writes them at a fixed length), so a rejected reply is a damaged
+-- one. Status and name accept any reply.
 local TASKS = {
   { "tasks/events/common/battery_config.lua", false, true },
   { "tasks/events/common/dataflash_summary.lua", false, true },
