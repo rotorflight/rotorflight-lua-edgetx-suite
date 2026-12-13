@@ -633,6 +633,11 @@ state = {
   pendingLayoutMenuId = nil,
   -- The page the previous pass drew from such a layout, whose usage the next pass logs.
   drawnMenuId = nil,
+  -- How far the open page's body is scrolled, so that the page's own rebuild (a switch or a
+  -- choice asking for one) puts it back where the pilot had it. Reset when the menu moves; only
+  -- followed while `pageScrollLive` is set (see keepPageScroll).
+  pageScrollY = 0,
+  pageScrollLive = false,
   helpContent = nil,
   helpPageTitle = nil,
   helpPageSubtitle = nil,
@@ -1006,6 +1011,31 @@ end
 local function requestRebuild() scheduleBuildUI(false) end
 local function requestRebuildWithGc() scheduleBuildUI(true) end
 
+-- The page body's `scrolled` and `scrollTo`, shared by every build, so no closure is made per
+-- build. EdgeTX calls `scrolled` on every scroll of the body (finger, focus, animation steps) and
+-- asks `scrollTo` on every pass, scrolling only when the answer differs from where the body is. So
+-- while a page is up the answer is where the body already is and nothing is pulled, and after a
+-- rebuild, whose new body starts at the top, the answer differs once and puts the view back.
+-- `pageScrollLive` is closed when a scene build starts and opened by the first `scrollTo` after it:
+-- anything the old body reports while it is torn down, or the new one while it is built, is not
+-- taken for the pilot's position. The rotary focus is not kept: EdgeTX has no call that sets it, so
+-- after a rebuild it is on the page's first control again.
+local function keepPageScroll(_, y)
+  if state.pageScrollLive and type(y) == "number" and y >= 0 then
+    state.pageScrollY = math.floor(y)
+  end
+end
+
+local function pageScrollPosition()
+  if not state.pageScrollLive then
+    state.pageScrollLive = true
+    if state.pageScrollY > 0 then
+      logf("trace", "page body scrolled back to %d after its rebuild", state.pageScrollY)
+    end
+  end
+  return 0, state.pageScrollY
+end
+
 local function syncActivePageModule()
   local currentMenuId = state.menu and state.menu.getCurrentMenuId and state.menu.getCurrentMenuId() or nil
   if state.activePageMenuId == currentMenuId then
@@ -1051,6 +1081,9 @@ local function syncActivePageModule()
     logf("debug", "page %s -> %s, %s", tostring(state.activePageMenuId), tostring(currentMenuId), Log.resources())
   end
   state.activePageMenuId = currentMenuId
+  -- A scroll is kept for the page it was made on; another page, or the same one opened again,
+  -- starts at its top.
+  state.pageScrollY = 0
   -- The page the tool was opened on (see openLanding) is that only until another one is up.
   if state.landingMenuId ~= nil and currentMenuId ~= state.landingMenuId
     and state.visitMenuId ~= state.landingMenuId then
@@ -2776,6 +2809,7 @@ local function drawPendingPage()
     return false
   end
   logStep("draw page=" .. tostring(menuId))
+  state.pageScrollLive = false
   if type(lvgl.clear) == "function" then lvgl.clear() end
   lvgl.build(lyt)
   state.sceneBuildOwed = false
@@ -2807,9 +2841,14 @@ local function buildScene()
   state.pendingLayoutMenuId = nil
   -- Whether this build is a page's first after it was opened, to be drawn on the next pass.
   local drawNextPass = false
+  -- Whether the page body keeps the pilot's scroll across the page's own rebuilds: only for a page
+  -- whose build went through, not for the menus, the help view or a failure page.
+  local keepScroll = false
   -- Whatever this build draws, the root menu's tiles drawn before it are gone; the root branch
   -- below records the new ones.
   state.rootDrawn = nil
+  -- The body about to be torn down no longer reports the pilot's scroll (see keepPageScroll).
+  state.pageScrollLive = false
 
   local isArmed = isModelArmed()
 
@@ -3441,6 +3480,7 @@ local function buildScene()
         state.pageBuildFailed = nil
         state.buildLimitStops = 0
         drawNextPass = state.hosted == true and state.firstDrawMenuId == currentMenuId
+        keepScroll = true
       else
         -- Stopped at the instruction limit, which happens only where the tool runs inside the
         -- dashboard widget. EdgeTX raises that stop once per call and lets the rest of the call
@@ -3559,6 +3599,8 @@ local function buildScene()
       subtitle = rootSubtitle,
       icon     = APP_ICON,
       back     = onBack,
+      scrolled = keepScroll and keepPageScroll or nil,
+      scrollTo = keepScroll and pageScrollPosition or nil,
       children = children
     }
   }
