@@ -212,6 +212,25 @@ current = "test_long"
 node = draw()
 equal(asked(node), 0, "the same page opened again starts at its top")
 
+-- A real page that shows another view of itself: Setup > Telemetry opens a sensor group from a row
+-- of its group list, and that view starts at its top.
+do
+  current = "setup_telemetry_page"
+  Stubs.lvgl.trees = {}
+  M.buildUI()
+  for _ = 1, 60 do Stubs.tick(); Home.run(0) end
+  local tel = pageNode()
+  local opened = 0
+  for _, child in ipairs(tel and tel.children or {}) do
+    if opened == 0 and child.type == "button" and (child.text == nil or child.text == "") and child.press then
+      state.pageScrollTop = false
+      child.press()
+      if state.pageScrollTop then opened = opened + 1 end
+    end
+  end
+  equal(opened, 1, "Telemetry: opening a sensor group asks for a rebuild at the top")
+end
+
 -- A page whose build failed, and a menu, get no scroll handling.
 current = "test_broken"
 node = draw()

@@ -1180,7 +1180,7 @@ local function buildCurvePicker(children, x, y, w, i18n)
           for j = 1, #tpl.cols do state.slots[j] = tpl.cols[j] end
           state.graphRefused = not Graph.applyColumns(tpl.cols)
           if not state.graphRefused then state.pickCurves = false end
-          rebuild()
+          rebuildAtTop()
         end
       }
     end
@@ -1258,7 +1258,7 @@ local function buildCurvePicker(children, x, y, w, i18n)
       if #chosen == 0 then return end
       state.graphRefused = not Graph.applyColumns(chosen)
       if not state.graphRefused then state.pickCurves = false end
-      rebuild()
+      rebuildAtTop()
     end
   }
 end
@@ -1437,7 +1437,7 @@ local function buildChart(children, x, y, w, availH, i18n)
     { text = ">>", press = function() Graph.pan(1) rebuild() end },
     { text = pageText(i18n, "graph_curves"), press = function()
         state.pickCurves = true
-        rebuild()
+        rebuildAtTop()
       end }
   }
   local n = #labels
@@ -1781,7 +1781,7 @@ function M.build(ctx)
       text = pageText(i18n, "graph_open"),
       press = function()
         openGraph()
-        if state.requestRebuild then state.requestRebuild() end
+        rebuildAtTop()
       end
     }
 
