@@ -299,7 +299,7 @@ mspState.values = { mcuId = "board-a" }
 equal(save("swash", false), true, "13: the board written to still owes its restart")
 
 -- 14. A seen restart whose board has not identified itself again by the end (its MCU id read failed
---     after the reconnect): the answer is taken as this board's, nothing is owed.
+--     after the reconnect): the answer cannot be attributed to this board, so the restart stays owed.
 fresh()
 save("swash", true); store()
 ack(last(), { 1 }); ack(last())                  -- pre-flight, reboot
@@ -310,9 +310,30 @@ ack(last(), { 0 })
 Pipeline.wakeup()
 ack(last(), { 1 })
 p, r = outcome()
-equal(r and r.rebootProven, true, "14: the restart was seen")
+equal(r and r.rebootProven, true, "14: the answer looked like a restart")
 mspState.values = { mcuId = "board-a" }
-equal(save("swash", false), false, "14: nothing owed although the id was unknown at the end")
+equal(save("swash", false), true, "14: not attributable to this board: still owed")
+store(); restart(1, 0)
+equal(save("swash", false), false, "14: settled once this board is seen restarting")
+
+-- 15. The pre-flight clock read got no answer: that says nothing about the board, so an answer after
+--     the reboot with the flag still set does not settle the restart (only an answered "not set" does).
+fresh()
+save("governor_time", true); store()
+equal(last().command, CMD.txinfo, "15: pre-flight read queued")
+last().done = true
+last().errorHandler(last(), "max_retries")       -- the pre-flight read is lost
+equal(last().command, CMD.reboot, "15: reboot queued all the same")
+ack(last())
+clock = clock + 100
+Pipeline.wakeup()
+ack(last(), { 1 })                               -- the board answers, its flag still set
+Pipeline.wakeup()
+ack(last(), { 1 })
+p, r = outcome()
+equal(r and r.probeDegraded, true, "15: degraded")
+equal(r and r.clockUnset, false, "15: but the clock was never read as unset")
+equal(save("governor_time", false), true, "15: the restart stays owed")
 
 -- 11. Control: a save that never asked for a restart leaves nothing owed.
 fresh()

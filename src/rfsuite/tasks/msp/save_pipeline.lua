@@ -297,11 +297,12 @@ local function clearsItself(result)
   return result.reboot ~= true or result.rebootProven == true
 end
 
---- Is the restart a run asked for settled? Seen restarting, or -- on a board whose clock flag was not
--- set before the restart, so that nothing could show one -- answering after the reboot, which is all
--- such a board can give: asking it again could never settle more.
+--- Is the restart a run asked for settled? Seen restarting, or -- on a board whose pre-flight read
+-- ANSWERED that its clock flag was not set, so that nothing could show one -- answering after the
+-- reboot, which is all such a board can give: asking it again could never settle more. A pre-flight
+-- read that got no answer says nothing about the board, so that restart stays owed.
 local function restartSettled(result)
-  return result.rebootProven == true or (result.rebootProven == false and result.probeDegraded == true)
+  return result.rebootProven == true or (result.rebootProven == false and result.clockUnset == true)
 end
 
 --- A restart owed after a save, kept per board and page until a restart of that board is settled.
@@ -317,10 +318,10 @@ end
 local function noteRestart(result)
   if result.reboot ~= true or result.mcuId == nil then return end
   local key = tostring(result.mcuId)
-  -- The probe that settles a restart asks whoever answers on the link. Another board identified there
-  -- now says nothing about this one; an answer whose board is not known yet is taken as this board's.
+  -- The probe that settles a restart asks whoever answers on the link. Only an answer from this board,
+  -- identified again by now, settles it; another board, or one not identified yet, says nothing about it.
   local now = boardId()
-  local settled = restartSettled(result) and (now == nil or now == key)
+  local settled = restartSettled(result) and now == key
   if settled then
     if S.restartOwed[key] ~= nil then
       S.restartOwed[key] = nil
@@ -334,9 +335,9 @@ local function noteRestart(result)
   local pages = S.restartOwed[key] or {}
   pages[result.pageId or ""] = true
   S.restartOwed[key] = pages
-  logf("info", "restart owed page=%s status=%s proven=%s degraded=%s other_board=%s", tostring(result.pageId),
+  logf("info", "restart owed page=%s status=%s proven=%s degraded=%s clock_unset=%s board_now=%s", tostring(result.pageId),
     tostring(result.status), tostring(result.rebootProven), tostring(result.probeDegraded),
-    tostring(now ~= nil and now ~= key))
+    tostring(result.clockUnset), now == nil and "unknown" or (now == key and "same" or "other"))
 end
 
 --- Is a restart owed for this page on this board? Never for a board that has not identified itself.
@@ -358,6 +359,8 @@ local function finish(status, extra)
     rebootProven = S.run.rebootProven,
     rtcVerified = S.run.rtcVerified,
     probeDegraded = S.run.probeDegraded == true,
+    -- The pre-flight read answered, and the clock flag was not set (degraded with an answer).
+    clockUnset = S.run.clockUnset == true,
     -- At least one write reached the board or may have: it was acknowledged, or it was sent and
     -- never answered (a lost reply looks the same as a lost request). The firmware applies most
     -- writes to its running configuration at once and only the EEPROM write makes them permanent,
@@ -677,6 +680,7 @@ local function startReboot()
   probeOnce(function(value)
     if not S.run then return end
     S.run.probeDegraded = (value ~= 1)
+    S.run.clockUnset = (value ~= nil and value ~= 1)
     -- The restart offered after a failed save is checked again here, a round trip after the
     -- press: no reboot is queued into a link that went down, or for a craft that armed since.
     if S.run.restart then

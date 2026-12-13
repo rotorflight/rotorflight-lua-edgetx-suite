@@ -154,10 +154,11 @@ reads *could not be confirmed* or *the restart failed*, or the flight controller
 in time -- leaves the restart owed. The next Save of that page restarts the flight controller even
 when nothing on it changed, also after Reload or after the page was left and opened again, because
 the flight controller may still run the old settings. A restart of that flight controller that is
-seen -- after a save on any page, or with **Restart FC** -- ends it. On a flight controller whose
-clock was not set before the restart, its answer after the restart is all it can show, so that
-counts as seen. Another flight controller connected in between does not take it over, and an answer
-from another flight controller during the wait does not count as the restart. A restart is kept owed
+seen -- after a save on any page, or with **Restart FC** -- ends it. On a flight controller that
+answered before the restart that its clock was not set, its answer after the restart is all it can
+show, so that counts as seen; if that read before the restart got no answer, the restart stays owed.
+Another flight controller connected in between does not take it over, and an answer during the wait
+counts only once the flight controller has identified itself again as the one the save wrote to. A restart is kept owed
 only for a flight controller that has identified itself to the tool (its MCU id); a save before that
 keeps nothing, as **Restart FC** is not offered for such a board either. A GPS that sets the clock
 again before the flight controller's first answer makes every restart read as unconfirmed (see
