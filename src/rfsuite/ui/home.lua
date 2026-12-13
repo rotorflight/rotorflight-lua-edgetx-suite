@@ -639,8 +639,9 @@ state = {
   pageScrollY = 0,
   pageScrollLive = false,
   pageScrollRestoring = 0,
-  -- Set when the next build shows another view of the page (Back handled by the page, or a page's
-  -- own requestRebuildAtTop): that build starts at the top rather than at the kept scroll.
+  -- Set when the next build shows another view of the page (Back handled by the page, a header
+  -- Reload, or a page's own requestRebuildAtTop): that build starts at the top rather than at the
+  -- kept scroll.
   pageScrollTop = false,
   helpContent = nil,
   helpPageTitle = nil,
