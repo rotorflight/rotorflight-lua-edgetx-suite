@@ -24,9 +24,9 @@ local t = nil
 -- installed suite shows it in the pilot's language.
 local DSHOT_FIELDS = {
   { bit = 1, labelKey = "field_rx_lost", labelFallback = "RX lost",
-    help = { labelKey = "help_dshot_rx_lost", labelFallback = "Lets the ESCs beep through the motors after signal loss, once armed since power-up, while the motors are stopped." } },
+    help = { labelKey = "help_dshot_rx_lost", labelFallback = "Lets the ESCs beep through the motors after signal loss, once armed since power-up, while disarmed with the motors stopped." } },
   { bit = 9, labelKey = "field_rx_set", labelFallback = "RX set",
-    help = { labelKey = "help_dshot_rx_set", labelFallback = "Lets the ESCs beep through the motors while the Beeper mode is switched on from the radio and the motors are stopped." } }
+    help = { labelKey = "help_dshot_rx_set", labelFallback = "Lets the ESCs beep through the motors while the Beeper mode is switched on from the radio, disarmed with the motors stopped." } }
 }
 
 local ui = {

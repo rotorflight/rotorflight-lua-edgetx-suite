@@ -6,8 +6,9 @@ sidebar_position: 20
 
 # Blackbox Logging
 
-Which groups of values the flight controller writes to its Blackbox log. A group whose sensor or
-feature is missing is skipped by the flight controller even when its switch is on.
+Which groups of values the flight controller writes to its Blackbox log. What a group records
+depends on the sensors and features present: most groups are left out without their sensor, and
+the second ESC's values are logged as zero while no data comes from it.
 
 ## Where to find it
 
@@ -28,15 +29,15 @@ Every row has a `?` beside its switch with the same explanation.
 | Mixer | Logs the stabilized roll, pitch, yaw and collective values the flight controller feeds into the mixer. |
 | PID | Logs the P, I, D and feedforward terms for roll, pitch and yaw, plus boost and offset terms when those gains are set. |
 | Attitude | Logs the attitude angles the flight controller estimates for all three axes. |
-| Gyro Raw | Logs the gyro rates for all three axes before the gyro filters, only downsampled. |
+| Gyro Raw | Logs the gyro rates for all three axes before the main gyro filters. |
 | Gyro | Logs the filtered gyro rates for all three axes. |
 | Acc | Logs the accelerometer readings for all three axes, if the board has an accelerometer. |
 | Mag | Logs the magnetometer (compass) readings, if a magnetometer is present. |
-| Alt | Logs the estimated altitude and climb rate from the barometer, if a barometer is present. |
+| Alt | Logs the estimated altitude and climb rate, if a barometer is present; the estimate can also use GPS. |
 | Battery | Logs the battery voltage and current, each only if its sensor is configured. |
 | RSSI | Logs the receiver signal strength (RSSI), if an RSSI source is configured. |
 | GPS | Logs the GPS satellite count, position, altitude, speed and course, if the GPS feature is enabled. Shown only while the GPS feature is on. |
-| RPM | Logs the measured headspeed and, with a tail motor, the tail speed. |
+| RPM | Logs the headspeed and, with a second motor output, the tail speed. |
 | Motors | Logs the output value the flight controller sends to each motor. |
 | Servos | Logs the output value of each servo, up to eight servos. |
 | VBEC | Logs the BEC voltage measured by the flight controller, if the board can measure it. |

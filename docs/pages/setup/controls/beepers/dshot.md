@@ -23,8 +23,8 @@ Every row has a `?` beside its control with the same explanation.
 | Setting | What it does |
 | --- | --- |
 | ESC beacon tone | Selects which of the five DShot beacon tones the ESCs play through the motors. |
-| RX lost | Lets the ESCs beep through the motors after signal loss, once armed since power-up, while the motors are stopped. |
-| RX set | Lets the ESCs beep through the motors while the Beeper mode is switched on from the radio and the motors are stopped. |
+| RX lost | Lets the ESCs beep through the motors after signal loss, once armed since power-up, while disarmed with the motors stopped. |
+| RX set | Lets the ESCs beep through the motors while the Beeper mode is switched on from the radio, disarmed with the motors stopped. |
 
 ## Notes
 

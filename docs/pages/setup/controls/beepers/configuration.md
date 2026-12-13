@@ -31,13 +31,13 @@ Every row has a `?` beside its switch with the same explanation.
 | Battery low | Warning beeps, repeated while the battery is at its low warning level. |
 | GPS status | Beeps out the number of GPS satellites while the GPS satellite-count mode is switched on and the GPS has a fix with five or more satellites. |
 | RX set | Beeps while the Beeper mode is switched on from the radio. |
-| ACC calibration | The tone that confirms a finished accelerometer calibration. |
-| ACC calibration fail | The tone that signals a failed accelerometer calibration. |
+| ACC calibration | A tone Rotorflight 4.6 and 4.7 do not play; a finished accelerometer calibration sounds the general confirmation beep. |
+| ACC calibration fail | A tone Rotorflight 4.6 and 4.7 do not play; a failed accelerometer calibration sounds no tone of its own. |
 | Ready beep | Plays a tone once the GPS has a healthy fix with enough satellites, five or the GPS rescue minimum if rescue is set up. |
 | Disarm repeat | With stick arming, repeats a tone while the disarm stick command (collective low, yaw left) is held and the heli is already disarmed. |
 | Armed | Repeating warning beeps while the heli is armed and the throttle is off, until throttle is raised or it is disarmed. |
 | System init | Plays the short start-up beeps when the flight controller powers on. |
-| USB | Lets the buzzer sound while no flight battery is detected, as on USB power at the bench; turn it off for a quiet bench. |
+| USB | Lets the buzzer sound while no flight battery is detected, as on USB power at the bench; off mutes it then, except the start-up beeps. |
 | Blackbox erase | Beeps when erasing the onboard flash log memory starts and again when it has finished. |
 | Arming GPS no fix | With GPS enabled, plays a special tone on arming when the GPS has no fix or fewer than five satellites. |
 
