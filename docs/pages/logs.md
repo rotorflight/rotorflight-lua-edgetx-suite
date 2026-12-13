@@ -43,8 +43,9 @@ many, before the list appears.
 
 The list shows 25 logs at a time. Scroll it by touch, or turn the rotary encoder to step through
 the logs' *View* and *Graph* buttons. Where there are more logs, *Previous* above the list and *Next*
-below it show the 25 before or after, with which logs are shown out of how many beside them.
-Coming back from a log's summary finds the list on the same 25.
+below it show the 25 before or after, with which logs are shown out of how many beside them,
+starting at the top of the list. Coming back from a log's summary finds the list on the same 25,
+scrolled to its top.
 
 The list is kept when you leave the page, so coming back shows it at once, on the 25 you left
 it on. *Reload* in the header searches the card again and starts at the newest log; a log written
