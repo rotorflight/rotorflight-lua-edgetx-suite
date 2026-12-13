@@ -273,15 +273,13 @@ equal(save("swash", false), false, "10: swash settled by another page's seen res
 store()
 equal(save("tail", false), false, "10: tail settled too")
 
--- 12. The board had not identified itself at the save: the debt is asked for by the next save of the
---     page on whichever board is on the link, and a seen restart there settles it.
+-- 12. The board had not identified itself at the save: nothing can be kept for a board nobody can
+--     name (the stated limit), so the next save of the page does not restart.
 fresh()
 mspState.values = {}
 save("swash", true); store(); restart(1, 1)
 mspState.values = { mcuId = "board-a" }
-equal(save("swash", false), true, "12: unidentified at the save, identified now: restarts")
-store(); restart(1, 0)
-equal(save("swash", false), false, "12: settled by the seen restart")
+equal(save("swash", false), false, "12: unidentified at the save: nothing owed (the limit)")
 
 -- 13. Another board answers the probe while the first one is away: that says nothing about the first.
 fresh()
@@ -300,16 +298,21 @@ store()
 mspState.values = { mcuId = "board-a" }
 equal(save("swash", false), true, "13: the board written to still owes its restart")
 
--- 14. A debt of an unidentified board is not paid by another board's restart that it did not ask for.
+-- 14. A seen restart whose board has not identified itself again by the end (its MCU id read failed
+--     after the reconnect): the answer is taken as this board's, nothing is owed.
 fresh()
-mspState.values = {}
-save("swash", true); store(); restart(1, 1)      -- owed while no board had identified itself
-mspState.values = { mcuId = "board-b" }
-save("tail", true); store(); restart(1, 0)       -- board B restarts, seen, for its own Tail change
-mspState.values = {}
-equal(save("swash", false), true, "14: the unidentified debt survives another board's own restart")
-store(); restart(1, 0)                           -- this save's own restart pays it
-equal(save("swash", false), false, "14: paid by the save it made restart")
+save("swash", true); store()
+ack(last(), { 1 }); ack(last())                  -- pre-flight, reboot
+clock = clock + 100
+Pipeline.wakeup()
+mspState.values = {}                             -- the id is gone with the link and not read again
+ack(last(), { 0 })
+Pipeline.wakeup()
+ack(last(), { 1 })
+p, r = outcome()
+equal(r and r.rebootProven, true, "14: the restart was seen")
+mspState.values = { mcuId = "board-a" }
+equal(save("swash", false), false, "14: nothing owed although the id was unknown at the end")
 
 -- 11. Control: a save that never asked for a restart leaves nothing owed.
 fresh()

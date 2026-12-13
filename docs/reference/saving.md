@@ -145,23 +145,25 @@ differs from what the page read. A Save that was refused or did not finish
 leaves that comparison as it was, so the next Save restarts the flight controller too; the page
 compares with the new values only once a save is done. While the settings are being written the
 page cannot be left.
+Once the flight controller has confirmed they are stored, the notice can be closed and the page
+left, and the save finishes on its own. Its outcome is shown the next time that page is opened, in
+the same box a save reports in when it is watched to the end.
 
 On those pages a save whose settings were stored but whose restart was not seen -- the notice
-reads *could not be confirmed* or *restarting the flight controller failed*, or the flight controller did not come back
+reads *could not be confirmed* or *the restart failed*, or the flight controller did not come back
 in time -- leaves the restart owed. The next Save of that page restarts the flight controller even
 when nothing on it changed, also after Reload or after the page was left and opened again, because
 the flight controller may still run the old settings. A restart of that flight controller that is
 seen -- after a save on any page, or with **Restart FC** -- ends it. On a flight controller whose
 clock was not set before the restart, its answer after the restart is all it can show, so that
 counts as seen. Another flight controller connected in between does not take it over, and an answer
-from another flight controller during the wait does not count as the restart. A restart owed while
-the flight controller had not yet identified itself is asked for by the next Save of that page on
-whichever flight controller is connected, and only that Save's own restart ends it. The owed
-restart is kept while the tool is open, and while the dashboard runs for the tool opened from it;
-closing the tool opened from the system menu forgets it.
-Once the flight controller has confirmed they are stored, the notice can be closed and the page
-left, and the save finishes on its own. Its outcome is shown the next time that page is opened, in
-the same box a save reports in when it is watched to the end.
+from another flight controller during the wait does not count as the restart. A restart is kept owed
+only for a flight controller that has identified itself to the tool (its MCU id); a save before that
+keeps nothing, as **Restart FC** is not offered for such a board either. A GPS that sets the clock
+again before the flight controller's first answer makes every restart read as unconfirmed (see
+below); on such a model every Save of that page restarts the flight controller for as long as the
+owed restart is kept. It is kept while the tool is open, and while the dashboard runs for the tool
+opened from it; closing the tool opened from the system menu forgets it.
 
 The save is reported as a plain success only when the restart was seen. Before the restart the
 tool reads whether the flight controller's clock is set -- the connection sets it, and a restart
@@ -180,9 +182,8 @@ reported as *The flight controller has not come back yet*, as before.
 
 When the restart step itself fails after the settings were stored -- the restart command could not
 be queued, or it was dropped from the queue before it went out, for example when the link went
-down -- the notice reads *Settings saved, but
-restarting the flight controller failed, so settings that take effect at start-up may not be in
-effect yet. Restart it before flying.* and offers **Continue** and
+down -- the notice reads *Settings saved, but the restart failed: settings that take effect at
+start-up may not apply yet. Restart before flying.* and offers **Continue** and
 **Restart FC**, under the same conditions as after a failed save (below). Before, it read *The
 flight controller did not confirm the settings.*, although they were stored, and offered no
 restart.

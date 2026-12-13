@@ -311,30 +311,21 @@ end
 -- and what they write. A save that stored such a change and whose restart was not seen leaves both
 -- equal from then on -- in the page's own baseline, and after a Reload or a re-entry in what the board
 -- answers -- although the board may still run the old values. Held here, the next save of that page
--- on that board restarts it even without a change. A board that has not identified itself is kept
--- under one key of its own.
-local function boardKey(id)
-  return id ~= nil and tostring(id) or ""
-end
-
-local function noteRestart(result, paysUnidentified)
-  if result.reboot ~= true then return end
-  local key = boardKey(result.mcuId)
-  -- The probe that settles a restart asks whoever answers on the link. A board identified at the
-  -- start counts as settled only while the same board answers now; another one connected during the
-  -- wait says nothing about it.
-  local settled = restartSettled(result) and (result.mcuId == nil or sameBoard(result.mcuId))
+-- on that board restarts it even without a change. It is kept only for a board that identified itself
+-- (MSP_UID): a debt nobody can attribute could be paid or demanded by the wrong board, the same reason
+-- Restart FC refuses a board it cannot identify.
+local function noteRestart(result)
+  if result.reboot ~= true or result.mcuId == nil then return end
+  local key = tostring(result.mcuId)
+  -- The probe that settles a restart asks whoever answers on the link. Another board identified there
+  -- now says nothing about this one; an answer whose board is not known yet is taken as this board's.
+  local now = boardId()
+  local settled = restartSettled(result) and (now == nil or now == key)
   if settled then
     if S.restartOwed[key] ~= nil then
       S.restartOwed[key] = nil
-      logf("info", "restart settled, owed restarts of this board cleared page=%s", tostring(result.pageId))
-    end
-    -- A debt kept for a board that had not identified itself is paid only by the save it made restart:
-    -- that one asked a board on the link for the restart, and another board's restart says nothing.
-    if paysUnidentified and S.restartOwed[""] ~= nil then
-      S.restartOwed[""][result.pageId or ""] = nil
-      if next(S.restartOwed[""]) == nil then S.restartOwed[""] = nil end
-      logf("info", "restart settled, owed restart of an unidentified board cleared page=%s", tostring(result.pageId))
+      logf("info", "restart settled, owed restarts of this board cleared page=%s proven=%s degraded=%s",
+        tostring(result.pageId), tostring(result.rebootProven), tostring(result.probeDegraded))
     end
     return
   end
@@ -343,20 +334,16 @@ local function noteRestart(result, paysUnidentified)
   local pages = S.restartOwed[key] or {}
   pages[result.pageId or ""] = true
   S.restartOwed[key] = pages
-  logf("info", "restart owed page=%s board_known=%s status=%s proven=%s", tostring(result.pageId),
-    tostring(result.mcuId ~= nil), tostring(result.status), tostring(result.rebootProven))
+  logf("info", "restart owed page=%s status=%s proven=%s degraded=%s other_board=%s", tostring(result.pageId),
+    tostring(result.status), tostring(result.rebootProven), tostring(result.probeDegraded),
+    tostring(now ~= nil and now ~= key))
 end
 
---- Is a restart owed for this page on this board? Also when it was owed while no board had identified
--- itself: that one may be this board, and an extra restart is the safe side of not knowing. The second
--- answer says the debt is the unidentified one's, which only this save's own restart may pay.
+--- Is a restart owed for this page on this board? Never for a board that has not identified itself.
 local function restartOwedFor(id, pageId)
-  local page = pageId or ""
-  local owed = S.restartOwed[boardKey(id)]
-  if owed and owed[page] then return true, id == nil end
-  owed = S.restartOwed[""]
-  if owed ~= nil and owed[page] == true then return true, true end
-  return false, false
+  if id == nil then return false end
+  local owed = S.restartOwed[tostring(id)]
+  return owed ~= nil and owed[pageId or ""] == true
 end
 
 local function finish(status, extra)
@@ -393,11 +380,10 @@ local function finish(status, extra)
 
   local desc = S.run.desc
   local wasDismissed = S.run.dismissed == true
-  local paysUnidentified = S.run.paysUnidentified == true
   S.run = nil
   changed()
   -- Before the outcome goes anywhere: a dismissed run's debt counts as much as a watched one's.
-  noteRestart(result, paysUnidentified)
+  noteRestart(result)
   -- info rather than debug: whether a save reached the board is not a detail, and this is the
   -- one line that says it. `saved` is the pipeline's own verdict, `reboot`/`rebootProven` say
   -- whether the board was asked to restart and whether it was seen to.
@@ -944,8 +930,7 @@ function M.start(desc)
   end
   -- A restart an earlier save of this page asked for and nobody saw is asked for again (noteRestart).
   local mcuId = boardId()
-  local owed, owedUnidentified = restartOwedFor(mcuId, desc.pageId)
-  if owed and not reboot then
+  if not reboot and restartOwedFor(mcuId, desc.pageId) then
     reboot = true
     logf("info", "restart still owed from an earlier save, this save restarts page=%s", tostring(desc.pageId))
   end
@@ -959,8 +944,6 @@ function M.start(desc)
     stepIndex = 0,
     -- The board the writes go to; a restart offered after this save fails reaches only that one.
     mcuId = mcuId,
-    -- This save's restart is the one a debt of an unidentified board waits for (restartOwedFor).
-    paysUnidentified = owedUnidentified,
   }
   S.pending[desc.pageId or ""] = nil
   S.outcome = nil

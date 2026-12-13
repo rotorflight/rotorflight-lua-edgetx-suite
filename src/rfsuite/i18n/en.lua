@@ -69,7 +69,7 @@ return {
       restart = "Restart FC",
       restarted_message = "The flight controller restarted and runs the settings it has stored.",
       restart_unconfirmed_failed = "The flight controller's restart could not be confirmed. Power it off and on before flying.",
-      restart_failed = "Settings saved, but restarting the flight controller failed, so settings that take effect at start-up may not be in effect yet. Restart it before flying.",
+      restart_failed = "Settings saved, but the restart failed: settings that take effect at start-up may not apply yet. Restart before flying.",
       eeprom_pending = "Saved, but the EEPROM write is pending:",
       read_required = "Read the complete configuration before saving. Wait for loading to finish, or use Reload to try again.",
       page_changed = "The page changed. Return to the page and save again.",
