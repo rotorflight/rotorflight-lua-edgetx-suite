@@ -6,8 +6,8 @@ sidebar_position: 20
 
 # ESC Beacon
 
-The DShot beacon: the ESCs make the sound through the motors. It sounds only while the motors are
-stopped. The flight controller's own buzzer is set on
+The DShot beacon: the ESCs make the sound through the motors. It sounds only while the model is
+disarmed and the motors are stopped. The flight controller's own buzzer is set on
 [Beepers Configuration](configuration.md).
 
 ## Where to find it
@@ -28,7 +28,7 @@ Every row has a `?` beside its control with the same explanation.
 
 ## Notes
 
-- The beacon needs ESCs driven by DShot; how loud it is, is set in the ESC itself.
+- The beacon needs ESCs driven by DShot.
 - *Save* writes the settings to the flight controller; it does not restart it. *Unsaved changes*
   shows under the last row as soon as a setting is changed. A change leaves the page where it is.
 
