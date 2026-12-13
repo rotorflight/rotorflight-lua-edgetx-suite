@@ -1358,13 +1358,22 @@ function M.new(sectionKey)
           else
             options, selected, onSelect = getRepeatOptions(i18n), getRepeatGetter(k)(), getRepeatSetter(k, item.enabledBy)
           end
+          local opts = comboOpts or helpOpts(helpTexts, k, labelText, onHelp)
+          -- A choice under its own enable greys while that switch is off, read on every pass like
+          -- the number rows: its setter refuses then, and a pick it refused would otherwise stay
+          -- shown once the switch, which no longer rebuilds the page, is turned on.
+          if item.enabledBy and not comboOpts then
+            if not enabledCache then enabledCache = numberCache("numberEnabled") end
+            opts = opts or {}
+            opts.active = getNumberEnabled(enabledCache, item.enabledBy)
+          end
           cursorY = cursorY + Controls.appendComboSelect(
             children, x, cursorY, w,
             labelText,
             options,
             selected,
             onSelect,
-            comboOpts or helpOpts(helpTexts, k, labelText, onHelp)
+            opts
           )
         elseif item.kind == "number" then
           if not getterCache then

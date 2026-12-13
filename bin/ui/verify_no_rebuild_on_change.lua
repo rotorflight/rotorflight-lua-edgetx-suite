@@ -185,6 +185,31 @@ do
   equal(choiceAsked, 0, "Link: no choice rebuilds")
 end
 
+-- A switch that enables a row below it, without drawing it, frees or greys that row as it is now.
+local function enabledRow(menuId, page, switchLabel, rowLabel, kind)
+  local body = open(menuId)
+  local switch, row
+  for _, entry in ipairs(controls(body, "toggle")) do
+    if entry.label == switchLabel then switch = entry end
+  end
+  for _, entry in ipairs(controls(body, kind)) do
+    if entry.label == rowLabel then row = entry.node end
+  end
+  equal(type(switch) == "table" and type(row) == "table", true, page .. ": " .. switchLabel .. " and " .. rowLabel .. " are built (control)")
+  if not (switch and row and row.active) then
+    equal(row and type(row.active), "function", page .. ": " .. rowLabel .. " has an active getter")
+    return
+  end
+  if switch.node.get() then flip(switch) end
+  equal(row.active(), false, page .. ": " .. rowLabel .. " is greyed while " .. switchLabel .. " is off")
+  equal(flip(switch), false, page .. ": turning " .. switchLabel .. " on does not rebuild")
+  equal(row.active(), true, page .. ": " .. rowLabel .. " is editable once " .. switchLabel .. " is on")
+  equal(flip(switch), false, page .. ": turning " .. switchLabel .. " off does not rebuild")
+  equal(row.active(), false, page .. ": " .. rowLabel .. " is greyed again")
+end
+enabledRow("settings_audio_events_link_page", "Link", "Own Maximum", "Maximum (mW)", "choice")
+enabledRow("settings_audio_events_connect_page", "Connect", "Pack Not Full", "Margin (mV/cell)", "numberEdit")
+
 -- Audio events, Fuel: Finer below frees Finer step through its live getter, without a rebuild.
 do
   local body = open("settings_audio_events_fuel_page")
