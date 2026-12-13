@@ -64,7 +64,6 @@ local function ensureDeps()
   if not LoadingOverlay then LoadingOverlay = loadModule("ui/loading_overlay.lua") end
   if not ConfirmDialog then ConfirmDialog = loadModule("ui/confirm_dialog.lua") end
   if not t then t = Common and Common.pageT("setup_accelerometer") or nil end
-  if Log == nil then Log = (_G.rfsuite and _G.rfsuite.require or loadModule)("lib/log.lua") or false end
 
   if type(ui.runtime) ~= "table" then
     ui.runtime = newRuntime()
@@ -72,7 +71,10 @@ local function ensureDeps()
 end
 
 -- Formats only when the level passes (Log.emitf), so the lines cost nothing at the default level.
+-- The module is looked up on the first line, not in ensureDeps: only the save path logs, and the
+-- page's build stays as it was.
 local function logf(level, fmt, ...)
+  if Log == nil then Log = (_G.rfsuite and _G.rfsuite.require or loadModule)("lib/log.lua") or false end
   if Log and type(Log.emitf) == "function" then Log.emitf(LOG_TAG, level, fmt, ...) end
 end
 
