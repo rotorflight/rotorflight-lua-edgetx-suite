@@ -157,8 +157,11 @@ the flight controller may still run the old settings. A restart of that flight c
 seen -- after a save on any page, or with **Restart FC** -- ends it. On a flight controller that
 answered before the restart that its clock was not set, its answer after the restart is all it can
 show, so that counts as seen; if that read before the restart got no answer, the restart stays owed.
-Another flight controller connected in between does not take it over, and an answer during the wait
-counts only once the flight controller has identified itself again as the one the save wrote to. A restart is kept owed
+Another flight controller connected in between does not take it over. The answer during the wait
+carries no board id: it counts only if the MCU id the tool holds when the save ends is the one the
+save wrote to. A restart that keeps the receiver's link up does not make the tool read that id again,
+so a flight controller swapped in during the wait can end the owed restart with its own answer. Switching
+the flight controller the save wrote to off and on again then puts its settings into effect. A restart is kept owed
 only for a flight controller that has identified itself to the tool (its MCU id); a save before that
 keeps nothing, as **Restart FC** is not offered for such a board either. A GPS that sets the clock
 again before the flight controller's first answer makes every restart read as unconfirmed (see
