@@ -638,6 +638,7 @@ state = {
   -- followed while `pageScrollLive` is set (see keepPageScroll).
   pageScrollY = 0,
   pageScrollLive = false,
+  pageScrollRestoring = false,
   helpContent = nil,
   helpPageTitle = nil,
   helpPageSubtitle = nil,
@@ -1020,18 +1021,28 @@ local function requestRebuildWithGc() scheduleBuildUI(true) end
 -- anything the old body reports while it is torn down, or the new one while it is built, is not
 -- taken for the pilot's position. The rotary focus is not kept: EdgeTX has no call that sets it, so
 -- after a rebuild it is on the page's first control again.
+-- The scroll that puts the view back is bounded by the new content, and it reports where it ended
+-- through `scrolled` before the pass is over. A rebuilt page too short to scroll does not move at
+-- all and reports nothing, so a restore still unanswered on the next pass means the body is at its
+-- top, and that is what is kept from then on, rather than asking for the old place on every pass.
 local function keepPageScroll(_, y)
   if state.pageScrollLive and type(y) == "number" and y >= 0 then
     state.pageScrollY = math.floor(y)
+    state.pageScrollRestoring = false
   end
 end
 
 local function pageScrollPosition()
   if not state.pageScrollLive then
     state.pageScrollLive = true
-    if state.pageScrollY > 0 then
+    state.pageScrollRestoring = state.pageScrollY > 0
+    if state.pageScrollRestoring then
       logf("trace", "page body scrolled back to %d after its rebuild", state.pageScrollY)
     end
+  elseif state.pageScrollRestoring then
+    state.pageScrollRestoring = false
+    state.pageScrollY = 0
+    logf("trace", "page body did not move back, kept at its top")
   end
   return 0, state.pageScrollY
 end
