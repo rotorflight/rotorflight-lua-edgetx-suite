@@ -638,7 +638,7 @@ state = {
   -- followed while `pageScrollLive` is set (see keepPageScroll).
   pageScrollY = 0,
   pageScrollLive = false,
-  pageScrollRestoring = false,
+  pageScrollRestoring = 0,
   -- Set when the next build shows another view of the page (Back handled by the page, or a page's
   -- own requestRebuildAtTop): that build starts at the top rather than at the kept scroll.
   pageScrollTop = false,
@@ -1026,34 +1026,46 @@ end
 -- asks `scrollTo` on every pass, scrolling only when the answer differs from where the body is. So
 -- while a page is up the answer is where the body already is and nothing is pulled, and after a
 -- rebuild, whose new body starts at the top, the answer differs once and puts the view back.
--- `pageScrollLive` is closed when a scene build starts and opened by the first `scrollTo` after it:
--- anything the old body reports while it is torn down, or the new one while it is built, is not
--- taken for the pilot's position. The rotary focus is not kept: EdgeTX has no call that sets it, so
--- after a rebuild it is on the page's first control again.
--- The scroll that puts the view back is bounded by the new content, and it reports where it ended
--- through `scrolled` before the pass is over. A rebuilt page too short to scroll does not move at
--- all and reports nothing, so a restore still unanswered on the next pass means the body is at its
--- top, and that is what is kept from then on, rather than asking for the old place on every pass.
+-- `pageScrollLive` is closed when a scene build starts and opened once lvgl.build has made the page
+-- (openPageScroll): anything the old body reports while it is torn down, or the new one while it is
+-- built, is not taken for the pilot's position. The page object asks `scrollTo` once as it is
+-- created, before its rows exist, and that ask cannot scroll; only the asks after the build count.
+-- The rotary focus is not kept: EdgeTX has no call that sets it, so after a rebuild it is on the
+-- page's first control again.
+-- The scroll that puts the view back is bounded by the new content and reports where it ended
+-- through `scrolled`. A rebuilt page too short to scroll does not move at all and reports nothing,
+-- so a restore still unanswered after RESTORE_ASKS asks means the body is at its top, and that is
+-- what is kept from then on, rather than asking for the old place on every pass.
+local RESTORE_ASKS = 3
+
 local function keepPageScroll(_, y)
   if state.pageScrollLive and type(y) == "number" and y >= 0 then
     state.pageScrollY = math.floor(y)
-    state.pageScrollRestoring = false
+    state.pageScrollRestoring = 0
   end
 end
 
 local function pageScrollPosition()
-  if not state.pageScrollLive then
-    state.pageScrollLive = true
-    state.pageScrollRestoring = state.pageScrollY > 0
-    if state.pageScrollRestoring then
-      logf("trace", "page body scrolled back to %d after its rebuild", state.pageScrollY)
+  local left = state.pageScrollRestoring
+  if state.pageScrollLive and left > 0 then
+    left = left - 1
+    state.pageScrollRestoring = left
+    if left == 0 then
+      state.pageScrollY = 0
+      logf("trace", "page body did not move back, kept at its top")
     end
-  elseif state.pageScrollRestoring then
-    state.pageScrollRestoring = false
-    state.pageScrollY = 0
-    logf("trace", "page body did not move back, kept at its top")
   end
   return 0, state.pageScrollY
+end
+
+-- Called once lvgl.build has made a page: from here on the body's reports are the pilot's, and a
+-- kept place is asked for until the body reports it, RESTORE_ASKS times at most.
+local function openPageScroll()
+  state.pageScrollLive = true
+  state.pageScrollRestoring = state.pageScrollY > 0 and RESTORE_ASKS or 0
+  if state.pageScrollRestoring > 0 then
+    logf("trace", "page body asked back to %d after its rebuild", state.pageScrollY)
+  end
 end
 
 local function syncActivePageModule()
@@ -2834,6 +2846,7 @@ local function drawPendingPage()
   state.pageScrollLive = false
   if type(lvgl.clear) == "function" then lvgl.clear() end
   lvgl.build(lyt)
+  openPageScroll()
   state.sceneBuildOwed = false
   state.firstDrawMenuId = nil
   -- Both passes' usage, so a log says how much room each one left: the build pass's now, the
@@ -3662,6 +3675,7 @@ local function buildScene()
     return loadingGrid
   end
   lvgl.build(lyt)
+  openPageScroll()
   return loadingGrid
 end
 

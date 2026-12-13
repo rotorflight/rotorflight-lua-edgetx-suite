@@ -101,6 +101,21 @@ lvgl.clear = function()
   realClear()
 end
 
+-- EdgeTX creates the page object before its rows and asks its scrollTo right then
+-- (LvglWidgetObjectBase::create calls callRefs): an ask that cannot scroll and reports nothing.
+-- Played here on every build, so a restore that counted that ask would show.
+local createAsks = 0
+local realBuild = lvgl.build
+lvgl.build = function(children)
+  for _, node in ipairs(children) do
+    if type(node) == "table" and node.type == "page" and node.scrollTo then
+      node.scrollTo()
+      createAsks = createAsks + 1
+    end
+  end
+  return realBuild(children)
+end
+
 local function draw()
   teardown = pageNode()
   Stubs.lvgl.trees = {}
@@ -149,14 +164,16 @@ equal(asked(node), 120, "and keeps where the bounded scroll ended")
 -- A rebuild that leaves the page too short to scroll: nothing moves and nothing is reported.
 lastCtx.requestRebuild()
 node = draw()
-equal(asked(node), 120, "a page too short to scroll is asked once")
-equal(asked(node), 0, "and kept at its top from the next pass on, not asked every pass")
+equal(asked(node), 120, "a page too short to scroll is asked for the old place")
+equal(asked(node), 120, "and on the next pass, in case the first ask came early")
+equal(asked(node), 0, "and kept at its top once three asks went unanswered, not asked every pass")
 equal(asked(node), 0, "still at its top on the pass after")
 
 -- The help view over the page is not the page: it gets no scroll handling and leaves the place alone.
 report(node, 200)
 lastCtx.openHelp("help text", "Help")
 local help = draw()
+equal(type(help), "table", "the help view is built with a page node (control)")
 equal(help and help.scrollTo, nil, "the help view's node has no scrollTo")
 equal(help and help.scrolled, nil, "the help view's node has no scrolled")
 state.helpContent = nil
@@ -179,6 +196,7 @@ report(node, 160)
 local takeBack = true
 registry.byMenuId.test_long.onBack = function() return takeBack end
 state.backGestureActive, state.lastBackTick = false, 0
+state.pendingBuildUI = false
 node.back()
 equal(state.pendingBuildUI, true, "Back taken by the page asks for a rebuild (control)")
 node = draw()
@@ -197,6 +215,7 @@ equal(asked(node), 0, "the same page opened again starts at its top")
 -- A page whose build failed, and a menu, get no scroll handling.
 current = "test_broken"
 node = draw()
+equal(type(node), "table", "a page whose build failed is still drawn with a page node (control)")
 equal(node and node.scrollTo, nil, "a page whose build failed has no scrollTo")
 current = "root"
 root = true
@@ -205,6 +224,8 @@ equal(type(node), "table", "the root menu is built with a page node (control)")
 equal(node and node.scrollTo, nil, "a menu has no scrollTo")
 
 lvgl.clear = realClear
+lvgl.build = realBuild
+equal(createAsks > 0, true, "the create-time ask was played (control)")
 registry.get = realGet
 menu.getCurrentMenuId, menu.isRoot = realId, realRoot
 
