@@ -732,6 +732,16 @@ function M.new(sectionKey)
 
   local ownFields = SECTION_FIELDS[sectionKey] or {}
 
+  -- The switches some row of this page is drawn under (`requires`). Turning one of them adds or
+  -- removes rows, so it rebuilds the page. Every other switch, and every choice, changes only its
+  -- own value: the number rows grey through their live `enabled` getter and *Finer step* through
+  -- `fuelFinerActive`, so those changes leave the page as it is. A rebuild puts the rotary focus
+  -- back on the page's first control, which is what keeping them out of it avoids.
+  local gatingKeys = {}
+  for _, item in ipairs(section.items) do
+    if item.requires then gatingKeys[item.requires] = true end
+  end
+
   -- Only this page's own keys: every read and write of ui.config here is of a key the page draws
   -- or saves, so another page's defaults would be built for nothing in the pass that opens it.
   for i = 1, #ownFields do
@@ -840,7 +850,7 @@ function M.new(sectionKey)
       if not FUEL_CALLOUT_VALUES[nextValue] then nextValue = 10 end
       if ui.config.fuel_callout_percent ~= nextValue then
         ui.config.fuel_callout_percent = nextValue
-        ui.runtime.markDirty()
+        ui.runtime.markValueChanged()
       end
     end
     return ui.runtime.fuelCalloutSet
@@ -870,8 +880,8 @@ function M.new(sectionKey)
       if not FUEL_FINER_BELOW_VALUES[nextValue] then nextValue = 0 end
       if ui.config.fuel_finer_below ~= nextValue then
         ui.config.fuel_finer_below = nextValue
-        -- A rebuild, so the *Finer step* row below is drawn greyed or live to match.
-        ui.runtime.markDirty()
+        -- No rebuild: the *Finer step* row below greys or frees itself through fuelFinerActive.
+        ui.runtime.markValueChanged()
       end
     end
     return ui.runtime.fuelFinerBelowSet
@@ -908,7 +918,7 @@ function M.new(sectionKey)
       if not FUEL_FINER_STEP_VALUES[nextValue] then nextValue = 5 end
       if ui.config.fuel_finer_step ~= nextValue then
         ui.config.fuel_finer_step = nextValue
-        ui.runtime.markDirty()
+        ui.runtime.markValueChanged()
       end
     end
     return ui.runtime.fuelFinerStepSet
@@ -952,7 +962,7 @@ function M.new(sectionKey)
       if nextValue > 10 then nextValue = 10 end
       if ui.config[key] ~= nextValue then
         ui.config[key] = nextValue
-        ui.runtime.markDirty()
+        ui.runtime.markValueChanged()
       end
     end
     return cache[key]
@@ -987,7 +997,7 @@ function M.new(sectionKey)
       if not TX_POWER_MAX_VALUES[nextValue] then nextValue = 100 end
       if ui.config.tpwr_max ~= nextValue then
         ui.config.tpwr_max = nextValue
-        ui.runtime.markDirty()
+        ui.runtime.markValueChanged()
       end
     end
     return ui.runtime.txPowerMaxSet
@@ -1017,7 +1027,7 @@ function M.new(sectionKey)
       local nextValue = (tonumber(value) == 1) and 1 or 0
       if ui.config.voltage_announce ~= nextValue then
         ui.config.voltage_announce = nextValue
-        ui.runtime.markDirty()
+        ui.runtime.markValueChanged()
       end
     end
     return ui.runtime.announceSet
@@ -1039,10 +1049,24 @@ function M.new(sectionKey)
       local nextBool = (nextVal == true)
       if ui.config.fuel_haptic_below_zero ~= nextBool then
         ui.config.fuel_haptic_below_zero = nextBool
-        ui.runtime.markDirty()
+        ui.runtime.markValueChanged()
       end
     end
     return ui.runtime.fuelHapticSet
+  end
+
+  -- A switch no row is drawn under: its value only, no rebuild (see gatingKeys).
+  local function getPlainBoolSetter(key)
+    local cache = numberCache("plainBoolSetters")
+    if cache[key] then return cache[key] end
+    cache[key] = function(nextVal)
+      local nextBool = (nextVal == true)
+      if ui.config[key] ~= nextBool then
+        ui.config[key] = nextBool
+        ui.runtime.markValueChanged()
+      end
+    end
+    return cache[key]
   end
 
   -- Loads this page's settings from preferences using the schema
@@ -1385,7 +1409,7 @@ function M.new(sectionKey)
           cursorY = cursorY + Controls.appendRadioSwitch(children, x, cursorY, w,
             labelText,
             ui.runtime.getBoolGetter(k),
-            ui.runtime.getBoolSetter(k),
+            gatingKeys[k] and ui.runtime.getBoolSetter(k) or getPlainBoolSetter(k),
             helpOpts(helpTexts, k, labelText, onHelp)
           )
         end

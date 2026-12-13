@@ -406,17 +406,14 @@ function M.build(ctx)
           if oldMode ~= ch.mode then
             ui.dirtyChannels[i] = true
             ui.dirty = true
-            -- Request rebuild to show/hide/enable/disable the value field
-            if type(ui.runtime.requestRebuild) == "function" then
-              ui.runtime.requestRebuild()
-            end
           end
         end
       end
     }
 
-    -- 3. NumberEdit field for value
-    local isEnabled = (ch.mode == 2) -- Active only when Set (2)
+    -- 3. NumberEdit field for value, editable only while the mode is Set (2). Read on every pass,
+    -- so a mode change greys or frees it without a rebuild (which would put the page back at its
+    -- top and the rotary focus on its first control).
     children[#children + 1] = {
       type = "numberEdit",
       x = x + valueX, y = cursorY + controlYOffset,
@@ -424,7 +421,7 @@ function M.build(ctx)
       min = math.floor(875 / 5),
       max = math.ceil(2125 / 5),
       active = function()
-        return isEnabled
+        return ch.mode == 2
       end,
       get = function()
         local current = tonumber(ch.value) or 1500
@@ -460,15 +457,17 @@ function M.build(ctx)
     cursorY = cursorY + rowH + 1
   end
 
-  if ui.dirty then
-    children[#children + 1] = {
-      type = "label",
-      x = x + 16, y = cursorY + 10,
-      text = pageText(i18n, "unsaved_changes", "Unsaved changes"),
-      color = Palette.accent,
-      font = SMLSIZE
-    }
-  end
+  -- Always drawn, empty while nothing is unsaved: the function text follows ui.dirty on every pass.
+  local unsavedText = pageText(i18n, "unsaved_changes", "Unsaved changes")
+  children[#children + 1] = {
+    type = "label",
+    x = x + 16, y = cursorY + 10,
+    text = function()
+      return ui.dirty and unsavedText or ""
+    end,
+    color = Palette.accent,
+    font = SMLSIZE
+  }
 end
 
 function M.canSave()

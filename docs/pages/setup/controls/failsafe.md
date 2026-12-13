@@ -28,6 +28,8 @@ Roll, Pitch, Yaw, Collective, Throttle, then the available AUX channels (AUX 1 t
 
 ## Notes
 
+- Changing a Mode or a Value leaves the page where it is: the Value field greys or frees itself,
+  and the *Unsaved changes* line under the last channel appears at once.
 - Save writes each edited channel separately through the shared save pipeline.
 - Reload discards unsaved edits and reads the channels again; rows above the reported channel
   count are removed.

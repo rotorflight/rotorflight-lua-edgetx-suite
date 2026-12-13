@@ -1,0 +1,217 @@
+-- A change on a long settings page rebuilds it only where rows appear or disappear. A rebuild puts
+-- the rotary focus back on the page's first control, so the next turn of the wheel goes there and not
+-- to the row after the one just changed. On Setup > Controls > Beepers > Configuration and DShot,
+-- Blackbox > Logging and Failsafe no change rebuilds: the "Unsaved changes" line reads its text on
+-- every pass, and Failsafe's value field greys or frees itself from the channel's mode as it is now.
+-- On Settings > Audio > Events only a switch that other rows are drawn under rebuilds; every other
+-- switch and every choice keeps the page as it is. Builds the real pages through ui/home.lua on the
+-- accounting stubs and calls each control's `set` the way EdgeTX does.
+--   lua5.3 bin/ui/verify_no_rebuild_on_change.lua
+local NAME = "no rebuild on change"
+local checks, failures = 0, 0
+local function equal(actual, expected, label)
+  checks = checks + 1
+  if actual ~= expected then
+    failures = failures + 1
+    print("FAIL " .. label .. ": expected " .. tostring(expected) .. ", got " .. tostring(actual))
+  end
+end
+
+local function find(fn, wanted, seen)
+  seen = seen or {}
+  if seen[fn] then return nil end
+  seen[fn] = true
+  local nested = {}
+  for i = 1, 200 do
+    local name, value = debug.getupvalue(fn, i)
+    if not name then break end
+    if name == wanted then return value end
+    if type(value) == "function" then nested[#nested + 1] = value end
+  end
+  for i = 1, #nested do
+    local found = find(nested[i], wanted, seen)
+    if found ~= nil then return found end
+  end
+end
+
+local Stubs = assert(loadfile("bin/accounting/stubs/edgetx.lua"))()
+local FC = assert(loadfile("bin/accounting/stubs/fc.lua"))()
+Stubs.clearCard()
+Stubs.install("."); FC.install(Stubs); Stubs.reset(); FC.reset()
+Stubs.installTool()
+
+local Home = assert(loadfile("src/rfsuite/ui/home.lua"))()
+Home.init({})
+for _ = 1, 40 do Stubs.tick(); Home.run(0) end
+
+local state = assert(find(Home.run, "state"), "home state missing")
+local M = assert(find(Home.run, "M"), "home module table missing")
+local ensure = assert(find(Home.run, "ensurePageRegistry"), "page registry loader missing")
+state.initialLoad = false
+state.hosted = false
+ensure()
+
+local current
+local menu = state.menu
+local realId, realRoot = menu.getCurrentMenuId, menu.isRoot
+menu.getCurrentMenuId = function() return current end
+menu.isRoot = function() return false end
+
+-- The page's body as built: the children of its page node, in creation order. A page that reads
+-- the flight controller first builds its rows when the read is in, so passes run until it is.
+local function open(menuId)
+  current = menuId
+  Stubs.lvgl.trees = {}
+  M.buildUI()
+  for _ = 1, 60 do Stubs.tick(); Home.run(0) end
+  state.pendingBuildUI = false
+  local trees = Stubs.lvgl.trees
+  for t = #trees, 1, -1 do
+    for _, node in ipairs(trees[t]) do
+      if type(node) == "table" and node.type == "page" then return node.children end
+    end
+  end
+  return {}
+end
+
+-- Every control of a type, with the text of the label drawn before it (its row's label).
+local function controls(body, kind)
+  local found, label = {}, nil
+  for _, node in ipairs(body) do
+    if node.type == "label" and type(node.text) == "string" then label = node.text end
+    if node.type == kind then found[#found + 1] = { node = node, label = label } end
+  end
+  return found
+end
+
+-- Whether a `set` asked for a rebuild.
+local function rebuilds(node, value)
+  state.pendingBuildUI = false
+  node.set(value)
+  local asked = state.pendingBuildUI == true
+  state.pendingBuildUI = false
+  return asked
+end
+
+local function flip(entry)
+  return rebuilds(entry.node, entry.node.get() and 0 or 1)
+end
+
+-- The "Unsaved changes" line: one label whose text is read on every pass.
+local function unsavedLine(body)
+  for _, node in ipairs(body) do
+    if node.type == "label" and type(node.text) == "function" then return node end
+  end
+end
+
+-- Pages that rebuilt only for that line.
+local LINE_PAGES = {
+  { id = "setup_controls_beepers_configuration_page", name = "Beepers Configuration", toggles = 19, choices = 0 },
+  { id = "setup_controls_beepers_dshot_page", name = "Beepers DShot", toggles = 2, choices = 1 },
+  { id = "setup_controls_blackbox_logging_page", name = "Blackbox Logging", toggles = 18, choices = 0 },
+}
+for _, spec in ipairs(LINE_PAGES) do
+  local body = open(spec.id)
+  local line = unsavedLine(body)
+  equal(type(line), "table", spec.name .. ": the unsaved line is always drawn")
+  if line then equal(line.text(), "", spec.name .. ": the unsaved line is empty before a change") end
+  local toggles, choices = controls(body, "toggle"), controls(body, "choice")
+  equal(#toggles, spec.toggles, spec.name .. ": the switches are built (control)")
+  equal(#choices, spec.choices, spec.name .. ": the choices are built (control)")
+  local asked = 0
+  for _, entry in ipairs(toggles) do if flip(entry) then asked = asked + 1 end end
+  for _, entry in ipairs(choices) do if rebuilds(entry.node, entry.node.get() == 1 and 2 or 1) then asked = asked + 1 end end
+  equal(asked, 0, spec.name .. ": no switch or choice rebuilds the page")
+  if line then equal(line.text() ~= "", true, spec.name .. ": the unsaved line shows after a change") end
+end
+
+-- Failsafe: a channel's mode greys or frees its value field as it is now, without a rebuild.
+do
+  local body = open("setup_controls_failsafe_page")
+  local line = unsavedLine(body)
+  equal(type(line), "table", "Failsafe: the unsaved line is always drawn")
+  local modes, values = controls(body, "choice"), controls(body, "numberEdit")
+  equal(#modes, 18, "Failsafe: one mode choice per channel (control)")
+  equal(#values, #modes, "Failsafe: one value field per channel (control)")
+  local asked, live = 0, 0
+  for i, entry in ipairs(modes) do
+    local field = values[i] and values[i].node
+    local free = 0
+    for idx = 1, #entry.node.values do
+      if rebuilds(entry.node, idx) then asked = asked + 1 end
+      if field and field.active and field.active() then free = free + 1 end
+    end
+    if free == 1 then live = live + 1 end
+  end
+  equal(asked, 0, "Failsafe: no mode change rebuilds the page")
+  equal(live, #modes, "Failsafe: each value field is editable in exactly one mode, read as the mode is now")
+  if line then equal(line.text() ~= "", true, "Failsafe: the unsaved line shows after a change") end
+end
+
+-- Audio events, Link: the switches other rows are drawn under rebuild; the rest do not.
+local GATING = { ["Link Quality"] = true, ["Telemetry Lost"] = true, ["Telemetry Dropouts"] = true,
+  ["TX Power"] = true, ["RSSI"] = true, ["Downlink"] = true, ["SNR"] = true, ["Downlink SNR"] = true }
+do
+  local body = open("settings_audio_events_link_page")
+  local gating, plain, wrong = 0, 0, {}
+  for _, entry in ipairs(controls(body, "toggle")) do
+    local asked = flip(entry)
+    if GATING[entry.label] then
+      gating = gating + 1
+      if not asked then wrong[#wrong + 1] = tostring(entry.label) .. " did not rebuild" end
+    else
+      plain = plain + 1
+      if asked then wrong[#wrong + 1] = tostring(entry.label) .. " rebuilt" end
+    end
+  end
+  equal(gating, 8, "Link: the eight alert switches are built (control)")
+  equal(plain >= 2, true, "Link: switches no row is drawn under are built (control)")
+  equal(table.concat(wrong, "; "), "", "Link: only the switches rows are drawn under rebuild")
+  -- With the alerts on, their Raise Volume switches are drawn; none of them rebuilds.
+  body = open("settings_audio_events_link_page")
+  local raises, raisesAsked = 0, 0
+  for _, entry in ipairs(controls(body, "toggle")) do
+    if entry.label == "Raise Volume" then
+      raises = raises + 1
+      if flip(entry) then raisesAsked = raisesAsked + 1 end
+    end
+  end
+  equal(raises, 8, "Link: each alert's Raise Volume is drawn once the alert is on (control)")
+  equal(raisesAsked, 0, "Link: Raise Volume does not rebuild")
+  local choiceAsked = 0
+  for _, entry in ipairs(controls(body, "choice")) do
+    if rebuilds(entry.node, entry.node.get() == 1 and 2 or 1) then choiceAsked = choiceAsked + 1 end
+  end
+  equal(choiceAsked, 0, "Link: no choice rebuilds")
+end
+
+-- Audio events, Fuel: Finer below frees Finer step through its live getter, without a rebuild.
+do
+  local body = open("settings_audio_events_fuel_page")
+  local smartFuel
+  for _, entry in ipairs(controls(body, "toggle")) do
+    if entry.label == "SmartFuel" then smartFuel = entry end
+  end
+  equal(type(smartFuel), "table", "Fuel: the SmartFuel switch is built (control)")
+  if smartFuel and not smartFuel.node.get() then
+    equal(flip(smartFuel), true, "Fuel: SmartFuel, which rows are drawn under, rebuilds (control)")
+    body = open("settings_audio_events_fuel_page")
+  end
+  local below, step
+  for _, entry in ipairs(controls(body, "choice")) do
+    if entry.label == "Finer below" then below = entry.node end
+    if entry.label == "Finer step" then step = entry.node end
+  end
+  equal(type(below) == "table" and type(step) == "table", true, "Fuel: Finer below and Finer step are built (control)")
+  if below and step then
+    equal(rebuilds(below, 1), false, "Fuel: Finer below set to Off does not rebuild")
+    equal(step.active(), false, "Fuel: Finer step is greyed with Finer below Off")
+    equal(rebuilds(below, 2), false, "Fuel: Finer below set to a level does not rebuild")
+    equal(step.active(), true, "Fuel: Finer step is editable with Finer below at a level")
+  end
+end
+
+menu.getCurrentMenuId, menu.isRoot = realId, realRoot
+
+print(string.format("%s: %d checks, %d failures", NAME, checks, failures))
+if failures > 0 then os.exit(1) end

@@ -339,22 +339,23 @@ function M.build(ctx)
       function(v)
         setBeeperEnabled(def.bit, v)
         ui.dirty = true
-        if type(ui.runtime.requestRebuild) == "function" then
-          ui.runtime.requestRebuild()
-        end
       end
     )
   end
 
-  if ui.dirty then
-    children[#children + 1] = {
-      type = "label",
-      x = x + 16, y = cursorY + 10,
-      text = pageText(i18n, "unsaved_changes", "Unsaved changes"),
-      color = Palette.accent,
-      font = SMLSIZE
-    }
-  end
+  -- Always drawn, empty while nothing is unsaved: a function text follows ui.dirty on every pass,
+  -- so a change does not have to rebuild the page to show it (a rebuild puts the page back at its
+  -- top and the rotary focus on its first control).
+  local unsavedText = pageText(i18n, "unsaved_changes", "Unsaved changes")
+  children[#children + 1] = {
+    type = "label",
+    x = x + 16, y = cursorY + 10,
+    text = function()
+      return ui.dirty and unsavedText or ""
+    end,
+    color = Palette.accent,
+    font = SMLSIZE
+  }
 end
 
 function M.canSave()
