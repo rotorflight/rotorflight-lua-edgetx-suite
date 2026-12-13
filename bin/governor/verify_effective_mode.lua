@@ -135,12 +135,12 @@ scenario("governor read failure", function(eq)
 end)
 
 scenario("governor read refused", function(eq)
-  -- An error reply on every attempt: a board without the feature. The task ends without the data
-  -- and is not counted as failed.
+  -- An error reply on every attempt: every build answers GOVERNOR_CONFIG, so the task ends without
+  -- its data and is counted as failed.
   local h = beginConnect(eq)
   h.message.errorHandler(h.message, "refused")
   eq(h.task.isComplete(), true, "refused governor read completes task")
-  eq(h.task.hasFailed(), false, "a refused governor read does not fail the task")
+  eq(h.task.hasFailed(), true, "a refused governor read fails the task")
   eq(h.session.governorMode, nil, "no stored mode")
 end)
 

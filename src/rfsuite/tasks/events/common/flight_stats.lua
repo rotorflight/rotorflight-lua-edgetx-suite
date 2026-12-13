@@ -95,10 +95,7 @@ function M.wakeup(args)
         requestSent = false
         return
       end
-      -- "refused" is the board answering that it does not do this, as a build without the feature
-      -- does: the request counts as skipped, as on an MSP API version without it. Any other end
-      -- (no answer, withheld, cancelled) leaves the task without what it asked for.
-      failed = reason ~= "refused"
+      failed = true
       done = true
       if type(Log) == "table" and type(Log.emit) == "function" then pcall(Log.emit, "rfsuite.tasks.flight_stats", "flight_stats read failed", "warn") end
     end
@@ -109,8 +106,8 @@ function M.isComplete()
   return done
 end
 
---- True when the task finished without what its request was for: the flight controller never
---- answered it. The runner counts such a task as failed, not complete.
+--- True when the task finished without what its request was for: the flight controller refused
+--- it or never answered. The runner counts such a task as failed, not complete.
 function M.hasFailed()
   return failed
 end

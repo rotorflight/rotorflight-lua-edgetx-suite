@@ -21,8 +21,12 @@
 --   status lost    the same for MSP_STATUS, the other task behind a wrapper module;
 --   name lost      the same for the craft name read (MSP_NAME), a task of the onconnect folder
 --                  itself rather than a shared one;
---   refused        the flight controller answers BATTERY_CONFIG with an error reply: a board that
---                  does not do this. The task ends without the data, and that is not a failure;
+--   refused        the flight controller answers BATTERY_CONFIG with an error reply on every attempt:
+--                  the read every build offers was refused, so the task is counted as failed; the
+--                  same error reply is a skip only where the firmware compiles the command with a
+--                  feature (MSP_SET_RTC, MSP_ESC_SENSOR_CONFIG, the SmartFuel read);
+--   every task     each of the eleven tasks that send a connect request, against a recording queue,
+--                  its error handler called with max_retries, refused, withheld and cleared;
 --   cleared        the queue clears the battery read while it is in flight: the request is still
 --                  owed, so it is asked again, answered, and nothing is counted as failed.
 --
@@ -260,18 +264,76 @@ lostScenario("name lost", MSP_NAME, function(session)
     "modelName = " .. tostring(session.modelName))
 end)
 
--- The flight controller answers BATTERY_CONFIG with an error reply on every attempt ("refused"): a
--- board that does not do this, as a build without the feature does. The task ends without the data,
--- and that is a skip, not a failure -- as on an MSP API version that has no such read.
+-- The flight controller answers BATTERY_CONFIG with an error reply on every attempt ("refused"). Every
+-- build answers that read, so the task ends without its data and is counted as failed.
 do
   local p, session = connect(nil, nil, { [MSP_BATTERY_CONFIG] = true })
-  check((refused[MSP_BATTERY_CONFIG] or 0) > 0, "refused: the flight controller answered with an error reply",
+  check((refused[MSP_BATTERY_CONFIG] or 0) > 0, "battery refused: the flight controller answered with an error reply",
     "error replies sent: " .. tostring(refused[MSP_BATTERY_CONFIG] or 0))
-  check(p and p.total > 0 and p.done >= p.total, "refused: the connect finishes", describe(p))
-  check(p and p.failed == 0, "refused: a refused read is not counted as failed", describe(p))
+  check(p and p.total > 0 and p.done >= p.total, "battery refused: the connect finishes", describe(p))
+  check(p and p.failed == 1, "battery refused: the task is counted as failed", describe(p))
   check(session.batteryConfig == nil and session.battery_config == nil,
-    "refused: the session holds no battery configuration")
-  check(p and p.key == "ready", "refused: the connection reads as ready", describe(p))
+    "battery refused: the session holds no battery configuration")
+  check(p and p.key == "error", "battery refused: the connection no longer reads as ready", describe(p))
+end
+
+-- Every task that sends a connect request, one by one against a recording queue, its own error
+-- handler called with each reason the queue gives. "cleared" leaves the request owed (not complete,
+-- not failed); "refused" fails the task unless the firmware compiles its command only with a feature
+-- (MSP_SET_RTC, MSP_ESC_SENSOR_CONFIG, the SmartFuel read): then a refusal is a build without it and
+-- the task completes without failing; every other end fails the task.
+local TASKS = {
+  { "tasks/events/common/battery_config.lua", false },
+  { "tasks/events/common/dataflash_summary.lua", false },
+  { "tasks/events/common/flight_stats.lua", false },
+  { "tasks/events/common/governor_config.lua", false },
+  { "tasks/events/common/smartfuel_config.lua", true },
+  { "tasks/events/common/status.lua", false },
+  { "tasks/events/onconnect/tasks/esc_sensor_config.lua", true },
+  { "tasks/events/onconnect/tasks/model_params_sync.lua", false },
+  { "tasks/events/onconnect/tasks/name.lua", false },
+  { "tasks/events/onconnect/tasks/rtc.lua", true },
+  { "tasks/events/onconnect/tasks/telemetry.lua", false },
+}
+do
+  connect(nil)
+  local root = _G.rfsuite
+  local queued = {}
+  local fakeRuntime = { getState = function()
+    return { queue = { add = function(_, m) queued[#queued + 1] = m end } }
+  end }
+  -- This world installs no radio clock, so the RTC task would skip its write; a fixed one stands in.
+  local realRtc = _G.getRtcTime
+  _G.getRtcTime = function() return 1767268800 end
+  local realRequire = root.require
+  root.require = function(path)
+    if path == "tasks/msp/runtime.lua" then return fakeRuntime end
+    return realRequire(path)
+  end
+  for _, spec in ipairs(TASKS) do
+    local path, guarded = spec[1], spec[2]
+    local name = string.match(path, "([^/]+)%.lua$")
+    for _, case in ipairs({ { "max_retries", true, true }, { "refused", true, not guarded },
+                            { "withheld", true, true }, { "cleared", false, false } }) do
+      local reason, completes, fails = case[1], case[2], case[3]
+      local chunk = loadScript(root.paths.core .. "/" .. path, "bt")
+      local task = chunk and chunk()
+      local before = #queued
+      if type(task) == "table" then pcall(task.wakeup, { context = "widget" }) end
+      local message = #queued > before and queued[#queued] or nil
+      check(message ~= nil, name .. ": queues its request (" .. reason .. ")")
+      if message and type(message.errorHandler) == "function" then
+        message.errorHandler(message, reason)
+        local gotFailed = nil
+        if type(task.hasFailed) == "function" then gotFailed = task.hasFailed() end
+        check(task.isComplete() == completes and gotFailed == fails,
+          string.format("%s after %s: complete=%s failed=%s", name, reason, tostring(completes), tostring(fails)),
+          string.format("got complete=%s failed=%s", tostring(task.isComplete()), tostring(gotFailed)))
+      end
+    end
+  end
+  root.require = realRequire
+  _G.getRtcTime = realRtc
 end
 
 -- The queue clears the battery read while it is in flight ("cleared"): nothing was answered, but

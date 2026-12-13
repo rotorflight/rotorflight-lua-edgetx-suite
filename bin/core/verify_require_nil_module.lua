@@ -126,8 +126,8 @@ do
   check(#queued == 1, "control: battery_config queues its read through a table runtime (queued " .. #queued .. ")")
   check(controlTask.hasFailed() == false, "battery_config has not failed while its read is out")
 
-  -- The read given up unanswered fails the task; refused (a board without it) and cleared do not.
-  for _, case in ipairs({ { "max_retries", true, true }, { "refused", true, false }, { "cleared", false, false } }) do
+  -- The read given up unanswered or refused fails the task; cleared (still owed) does not.
+  for _, case in ipairs({ { "max_retries", true, true }, { "refused", true, true }, { "cleared", false, false } }) do
     local reason, completes, fails = case[1], case[2], case[3]
     local before = #queued
     freshLoader()

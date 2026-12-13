@@ -141,9 +141,10 @@ function M.wakeup(args)
         requestSent = false
         return
       end
-      -- "refused" is the board answering that it does not do this, as a build without the feature
-      -- does: the request counts as skipped, as on an MSP API version without it. Any other end
-      -- (no answer, withheld, cancelled) leaves the task without what it asked for.
+      -- "refused" is the board answering that it does not offer this command: the firmware compiles
+      -- MSP_SET_RTC only with USE_RTC_TIME, and a build without it answers with an error. The request
+      -- then counts as skipped, as on an MSP API version without it. Any other end (no answer,
+      -- withheld, cancelled) leaves the task without what it asked for.
       failed = reason ~= "refused"
       done = true
       if type(Log) == "table" and type(Log.emit) == "function" then 
