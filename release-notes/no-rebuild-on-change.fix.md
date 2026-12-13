@@ -1,1 +1,1 @@
-- **Changing a switch or choice on Beepers, Blackbox Logging, Failsafe and Audio Events keeps the rotary focus on that row (`setup/controls`, `settings/audio/events`)** (#1310)
+- **A switch or choice that shows or hides no other row no longer sends the rotary focus back to the top of Beepers, Blackbox Logging, Failsafe and Audio Events (`setup/controls`)** (#1310)

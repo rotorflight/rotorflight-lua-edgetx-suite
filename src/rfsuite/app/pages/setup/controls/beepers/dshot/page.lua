@@ -23,8 +23,10 @@ local t = nil
 -- Each label is a key and fallback pair in the form the packager translates in place, so an
 -- installed suite shows it in the pilot's language.
 local DSHOT_FIELDS = {
-  { bit = 1, labelKey = "field_rx_lost", labelFallback = "RX lost" },
-  { bit = 9, labelKey = "field_rx_set", labelFallback = "RX set" }
+  { bit = 1, labelKey = "field_rx_lost", labelFallback = "RX lost",
+    helpKey = "help_dshot_rx_lost", helpFallback = "Lets the ESCs beep through the motors after signal loss, once armed since power-up, while the motors are stopped." },
+  { bit = 9, labelKey = "field_rx_set", labelFallback = "RX set",
+    helpKey = "help_dshot_rx_set", helpFallback = "Lets the ESCs beep through the motors while the Beeper mode is switched on from the radio and the motors are stopped." }
 }
 
 local ui = {
@@ -326,7 +328,11 @@ function M.build(ctx)
     function(val)
       ui.config.dshotBeaconTone = val
       ui.dirty = true
-    end
+    end,
+    {
+      helpText = pageText(i18n, "help_dshot_tone", "Selects which of the five DShot beacon tones the ESCs play through the motors."),
+      helpTitle = pageText(i18n, "dshot_tone", "ESC beacon tone")
+    }
   )
 
   -- Condition switches
@@ -344,7 +350,11 @@ function M.build(ctx)
       function(v)
         setDshotConditionEnabled(def.bit, v)
         ui.dirty = true
-      end
+      end,
+      {
+        helpText = pageText(i18n, def.helpKey, def.helpFallback),
+        helpTitle = label
+      }
     )
   end
 

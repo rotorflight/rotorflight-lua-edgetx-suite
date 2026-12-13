@@ -23,25 +23,44 @@ local t = nil
 -- Each label is a key and fallback pair in the form the packager translates in place, so an
 -- installed suite shows it in the pilot's language.
 local BEEPER_FIELDS = {
-  { bit = 0, labelKey = "field_gyro_calibrated", labelFallback = "Gyro calibrated" },
-  { bit = 1, labelKey = "field_rx_lost", labelFallback = "RX lost" },
-  { bit = 2, labelKey = "field_rx_lost_landing", labelFallback = "RX lost landing" },
-  { bit = 3, labelKey = "field_disarming", labelFallback = "Disarming" },
-  { bit = 4, labelKey = "field_arming", labelFallback = "Arming" },
-  { bit = 5, labelKey = "field_arming_gps_fix", labelFallback = "Arming GPS fix" },
-  { bit = 6, labelKey = "field_bat_crit_low", labelFallback = "Battery critical low" },
-  { bit = 7, labelKey = "field_bat_low", labelFallback = "Battery low" },
-  { bit = 8, labelKey = "field_gps_status", labelFallback = "GPS status" },
-  { bit = 9, labelKey = "field_rx_set", labelFallback = "RX set" },
-  { bit = 10, labelKey = "field_acc_calibration", labelFallback = "ACC calibration" },
-  { bit = 11, labelKey = "field_acc_calibration_fail", labelFallback = "ACC calibration fail" },
-  { bit = 12, labelKey = "field_ready_beep", labelFallback = "Ready beep" },
-  { bit = 14, labelKey = "field_disarm_repeat", labelFallback = "Disarm repeat" },
-  { bit = 15, labelKey = "field_armed", labelFallback = "Armed" },
-  { bit = 16, labelKey = "field_system_init", labelFallback = "System init" },
-  { bit = 17, labelKey = "field_usb", labelFallback = "USB" },
-  { bit = 18, labelKey = "field_blackbox_erase", labelFallback = "Blackbox erase" },
-  { bit = 21, labelKey = "field_arming_gps_no_fix", labelFallback = "Arming GPS no fix" }
+  { bit = 0, labelKey = "field_gyro_calibrated", labelFallback = "Gyro calibrated",
+    helpKey = "help_field_gyro_calibrated", helpFallback = "Beeps when the gyro calibration has finished, normally shortly after the flight controller powers on." },
+  { bit = 1, labelKey = "field_rx_lost", labelFallback = "RX lost",
+    helpKey = "help_field_rx_lost", helpFallback = "Beeps repeatedly while the receiver signal is lost, until the link returns, once the heli has been armed since power-up." },
+  { bit = 2, labelKey = "field_rx_lost_landing", labelFallback = "RX lost landing",
+    helpKey = "help_field_rx_lost_landing", helpFallback = "Beeps an SOS pattern while the heli is still armed in the failsafe landing or GPS rescue stage after the signal was lost." },
+  { bit = 3, labelKey = "field_disarming", labelFallback = "Disarming",
+    helpKey = "help_field_disarming", helpFallback = "Beeps when the flight controller is disarmed." },
+  { bit = 4, labelKey = "field_arming", labelFallback = "Arming",
+    helpKey = "help_field_arming", helpFallback = "Beeps when the flight controller is armed; with the GPS feature enabled one of the two GPS arming tones plays instead." },
+  { bit = 5, labelKey = "field_arming_gps_fix", labelFallback = "Arming GPS fix",
+    helpKey = "help_field_arming_gps_fix", helpFallback = "With GPS enabled, plays a special tone on arming when the GPS has a fix with at least five satellites." },
+  { bit = 6, labelKey = "field_bat_crit_low", labelFallback = "Battery critical low",
+    helpKey = "help_field_bat_crit_low", helpFallback = "Longer warning beeps, repeated while the battery is at its critical level." },
+  { bit = 7, labelKey = "field_bat_low", labelFallback = "Battery low",
+    helpKey = "help_field_bat_low", helpFallback = "Warning beeps, repeated while the battery is at its low warning level." },
+  { bit = 8, labelKey = "field_gps_status", labelFallback = "GPS status",
+    helpKey = "help_field_gps_status", helpFallback = "Beeps out the number of GPS satellites while the GPS satellite-count mode is switched on and the GPS has a fix with five or more satellites." },
+  { bit = 9, labelKey = "field_rx_set", labelFallback = "RX set",
+    helpKey = "help_field_rx_set", helpFallback = "Beeps while the Beeper mode is switched on from the radio." },
+  { bit = 10, labelKey = "field_acc_calibration", labelFallback = "ACC calibration",
+    helpKey = "help_field_acc_calibration", helpFallback = "Meant to confirm a finished accelerometer calibration; the current firmware has no code that plays this tone." },
+  { bit = 11, labelKey = "field_acc_calibration_fail", labelFallback = "ACC calibration fail",
+    helpKey = "help_field_acc_calibration_fail", helpFallback = "Meant to signal a failed accelerometer calibration; the current firmware has no code that plays this tone." },
+  { bit = 12, labelKey = "field_ready_beep", labelFallback = "Ready beep",
+    helpKey = "help_field_ready_beep", helpFallback = "Plays a tone once the GPS has a healthy fix with enough satellites, five or the GPS rescue minimum if rescue is set up." },
+  { bit = 14, labelKey = "field_disarm_repeat", labelFallback = "Disarm repeat",
+    helpKey = "help_field_disarm_repeat", helpFallback = "With stick arming, repeats a tone while the disarm stick command (collective low, yaw left) is held and the heli is already disarmed." },
+  { bit = 15, labelKey = "field_armed", labelFallback = "Armed",
+    helpKey = "help_field_armed", helpFallback = "Repeating warning beeps while the heli is armed and the throttle is off, until throttle is raised or it is disarmed." },
+  { bit = 16, labelKey = "field_system_init", labelFallback = "System init",
+    helpKey = "help_field_system_init", helpFallback = "Plays the short start-up beeps when the flight controller powers on." },
+  { bit = 17, labelKey = "field_usb", labelFallback = "USB",
+    helpKey = "help_field_usb", helpFallback = "Lets the buzzer sound while no flight battery is detected, as on USB power at the bench; turn it off for a quiet bench." },
+  { bit = 18, labelKey = "field_blackbox_erase", labelFallback = "Blackbox erase",
+    helpKey = "help_field_blackbox_erase", helpFallback = "Beeps when erasing the onboard flash log memory starts and again when it has finished." },
+  { bit = 21, labelKey = "field_arming_gps_no_fix", labelFallback = "Arming GPS no fix",
+    helpKey = "help_field_arming_gps_no_fix", helpFallback = "With GPS enabled, plays a special tone on arming when the GPS has no fix or fewer than five satellites." }
 }
 
 local ui = {
@@ -339,7 +358,11 @@ function M.build(ctx)
       function(v)
         setBeeperEnabled(def.bit, v)
         ui.dirty = true
-      end
+      end,
+      {
+        helpText = pageText(i18n, def.helpKey, def.helpFallback),
+        helpTitle = label
+      }
     )
   end
 

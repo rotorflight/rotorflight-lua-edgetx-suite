@@ -31,29 +31,52 @@ local FEATURE_BITS = {
 -- Each label is a key and fallback pair in the form the packager translates in place, so an
 -- installed suite shows it in the pilot's language.
 local FIELD_DEFS = {
-  { labelKey = "log_command", labelFallback = "Command", bit = 0 },
-  { labelKey = "log_setpoint", labelFallback = "Setpoint", bit = 1 },
-  { labelKey = "log_mixer", labelFallback = "Mixer", bit = 2 },
-  { labelKey = "log_pid", labelFallback = "PID", bit = 3 },
-  { labelKey = "log_attitude", labelFallback = "Attitude", bit = 4 },
-  { labelKey = "log_gyro_raw", labelFallback = "Gyro Raw", bit = 5 },
-  { labelKey = "log_gyro", labelFallback = "Gyro", bit = 6 },
-  { labelKey = "log_acc", labelFallback = "Acc", bit = 7 },
-  { labelKey = "log_mag", labelFallback = "Mag", bit = 8 },
-  { labelKey = "log_alt", labelFallback = "Alt", bit = 9 },
-  { labelKey = "log_battery", labelFallback = "Battery", bit = 10 },
-  { labelKey = "log_rssi", labelFallback = "RSSI", bit = 11 },
-  { labelKey = "log_gps", labelFallback = "GPS", bit = 12, featureBit = FEATURE_BITS.gps },
-  { labelKey = "log_rpm", labelFallback = "RPM", bit = 13 },
-  { labelKey = "log_motors", labelFallback = "Motors", bit = 14 },
-  { labelKey = "log_servos", labelFallback = "Servos", bit = 15 },
-  { labelKey = "log_vbec", labelFallback = "VBEC", bit = 16 },
-  { labelKey = "log_vbus", labelFallback = "VBUS", bit = 17 },
-  { labelKey = "log_temps", labelFallback = "Temps", bit = 18 },
-  { labelKey = "log_esc", labelFallback = "ESC", bit = 19, apiversiongte = { 12, 0, 7 }, featureBit = FEATURE_BITS.esc_sensor },
-  { labelKey = "log_bec", labelFallback = "BEC", bit = 20, apiversiongte = { 12, 0, 7 }, featureBit = FEATURE_BITS.esc_sensor },
-  { labelKey = "log_esc2", labelFallback = "ESC2", bit = 21, apiversiongte = { 12, 0, 7 }, featureBit = FEATURE_BITS.esc_sensor },
-  { labelKey = "log_governor", labelFallback = "Governor", bit = 22, apiversiongte = { 12, 0, 9 }, featureBit = FEATURE_BITS.governor }
+  { labelKey = "log_command", labelFallback = "Command", bit = 0,
+    helpKey = "help_log_command", helpFallback = "Logs the stick commands for roll, pitch, yaw and collective, plus the throttle command." },
+  { labelKey = "log_setpoint", labelFallback = "Setpoint", bit = 1,
+    helpKey = "help_log_setpoint", helpFallback = "Logs the setpoints the flight controller aims for on roll, pitch, yaw and collective." },
+  { labelKey = "log_mixer", labelFallback = "Mixer", bit = 2,
+    helpKey = "help_log_mixer", helpFallback = "Logs the stabilized roll, pitch, yaw and collective values the flight controller feeds into the mixer." },
+  { labelKey = "log_pid", labelFallback = "PID", bit = 3,
+    helpKey = "help_log_pid", helpFallback = "Logs the P, I, D and feedforward terms for roll, pitch and yaw, plus boost and offset terms when those gains are set." },
+  { labelKey = "log_attitude", labelFallback = "Attitude", bit = 4,
+    helpKey = "help_log_attitude", helpFallback = "Logs the attitude angles the flight controller estimates for all three axes." },
+  { labelKey = "log_gyro_raw", labelFallback = "Gyro Raw", bit = 5,
+    helpKey = "help_log_gyro_raw", helpFallback = "Logs the gyro rates for all three axes before the gyro filters, only downsampled." },
+  { labelKey = "log_gyro", labelFallback = "Gyro", bit = 6,
+    helpKey = "help_log_gyro", helpFallback = "Logs the filtered gyro rates for all three axes." },
+  { labelKey = "log_acc", labelFallback = "Acc", bit = 7,
+    helpKey = "help_log_acc", helpFallback = "Logs the accelerometer readings for all three axes, if the board has an accelerometer." },
+  { labelKey = "log_mag", labelFallback = "Mag", bit = 8,
+    helpKey = "help_log_mag", helpFallback = "Logs the magnetometer (compass) readings, if a magnetometer is present." },
+  { labelKey = "log_alt", labelFallback = "Alt", bit = 9,
+    helpKey = "help_log_alt", helpFallback = "Logs the estimated altitude and climb rate from the barometer, if a barometer is present." },
+  { labelKey = "log_battery", labelFallback = "Battery", bit = 10,
+    helpKey = "help_log_battery", helpFallback = "Logs the battery voltage and current, each only if its sensor is configured." },
+  { labelKey = "log_rssi", labelFallback = "RSSI", bit = 11,
+    helpKey = "help_log_rssi", helpFallback = "Logs the receiver signal strength (RSSI), if an RSSI source is configured." },
+  { labelKey = "log_gps", labelFallback = "GPS", bit = 12,
+    helpKey = "help_log_gps", helpFallback = "Logs the GPS satellite count, position, altitude, speed and course, if the GPS feature is enabled.", featureBit = FEATURE_BITS.gps },
+  { labelKey = "log_rpm", labelFallback = "RPM", bit = 13,
+    helpKey = "help_log_rpm", helpFallback = "Logs the measured headspeed and, with a tail motor, the tail speed." },
+  { labelKey = "log_motors", labelFallback = "Motors", bit = 14,
+    helpKey = "help_log_motors", helpFallback = "Logs the output value the flight controller sends to each motor." },
+  { labelKey = "log_servos", labelFallback = "Servos", bit = 15,
+    helpKey = "help_log_servos", helpFallback = "Logs the output value of each servo, up to eight servos." },
+  { labelKey = "log_vbec", labelFallback = "VBEC", bit = 16,
+    helpKey = "help_log_vbec", helpFallback = "Logs the BEC voltage measured by the flight controller, if the board can measure it." },
+  { labelKey = "log_vbus", labelFallback = "VBUS", bit = 17,
+    helpKey = "help_log_vbus", helpFallback = "Logs the +5 V supply voltage measured by the flight controller, if the board can measure it." },
+  { labelKey = "log_temps", labelFallback = "Temps", bit = 18,
+    helpKey = "help_log_temps", helpFallback = "Logs the flight controller's processor temperature, plus the ESC temperature when ESC telemetry is on." },
+  { labelKey = "log_esc", labelFallback = "ESC", bit = 19,
+    helpKey = "help_log_esc", helpFallback = "Logs the ESC telemetry: voltage, current, consumption, RPM, throttle, PWM and temperature.", apiversiongte = { 12, 0, 7 }, featureBit = FEATURE_BITS.esc_sensor },
+  { labelKey = "log_bec", labelFallback = "BEC", bit = 20,
+    helpKey = "help_log_bec", helpFallback = "Logs the BEC voltage and current reported by the ESC telemetry.", apiversiongte = { 12, 0, 7 }, featureBit = FEATURE_BITS.esc_sensor },
+  { labelKey = "log_esc2", labelFallback = "ESC2", bit = 21,
+    helpKey = "help_log_esc2", helpFallback = "Logs the telemetry of a second ESC: voltage, current, consumption, RPM and temperature.", apiversiongte = { 12, 0, 7 }, featureBit = FEATURE_BITS.esc_sensor },
+  { labelKey = "log_governor", labelFallback = "Governor", bit = 22,
+    helpKey = "help_log_governor", helpFallback = "Logs the governor's target and requested headspeed and its P, I, D, feedforward and sum terms.", apiversiongte = { 12, 0, 9 }, featureBit = FEATURE_BITS.governor }
 }
 
 local ui = {
@@ -476,7 +499,11 @@ function M.build(ctx)
           ui.cfg.fields = setBit(ui.cfg.fields, def.bit, v)
           ui.dirty = true
         end,
-        function() return canEdit() end
+        function() return canEdit() end,
+        {
+          helpText = pageText(i18n, def.helpKey, def.helpFallback),
+          helpTitle = label
+        }
       )
     end
   end
