@@ -166,7 +166,7 @@ lastCtx.requestRebuild()
 node = draw()
 equal(asked(node), 120, "a page too short to scroll is asked for the old place")
 equal(asked(node), 120, "and on the next pass, in case the first ask came early")
-equal(asked(node), 0, "and kept at its top once three asks went unanswered, not asked every pass")
+equal(asked(node), 0, "and kept at its top from the third ask on, not asked every pass")
 equal(asked(node), 0, "still at its top on the pass after")
 
 -- The help view over the page is not the page: it gets no scroll handling and leaves the place alone.
@@ -202,6 +202,17 @@ equal(state.pendingBuildUI, true, "Back taken by the page asks for a rebuild (co
 node = draw()
 equal(asked(node), 0, "Back taken by the page starts its new view at the top")
 registry.byMenuId.test_long.onBack = nil
+report(node, 200)
+
+-- Reload reads the page afresh and starts at its top.
+registry.byMenuId.test_long.onReload = function() return true end
+local reload = assert(find(M.buildUI, "onReload"), "home onReload missing")
+node = draw(); report(node, 220)
+equal(asked(node), 220, "scrolled before the reload (control)")
+reload()
+node = draw()
+equal(asked(node), 0, "a reload starts at the top")
+registry.byMenuId.test_long.onReload = nil
 report(node, 200)
 
 -- Another page starts at its top, and so does the first page opened again.

@@ -1034,8 +1034,8 @@ end
 -- page's first control again.
 -- The scroll that puts the view back is bounded by the new content and reports where it ended
 -- through `scrolled`. A rebuilt page too short to scroll does not move at all and reports nothing,
--- so a restore still unanswered after RESTORE_ASKS asks means the body is at its top, and that is
--- what is kept from then on, rather than asking for the old place on every pass.
+-- so a restore still unanswered at the RESTORE_ASKS-th ask after the build means the body is at its
+-- top: that ask and every one after it answer the top, rather than the old place on every pass.
 local RESTORE_ASKS = 3
 
 local function keepPageScroll(_, y)
@@ -2179,6 +2179,9 @@ local function onReload()
       -- Before the page re-reads, not after: every route into a reload ends here, and the
       -- page issues its requests inside onReload below.
       dropMspResponseCache()
+      -- A reload reads the page afresh, and pages reset their own view with it (a list's window,
+      -- an open detail), so it starts at the top like a page just opened.
+      state.pageScrollTop = true
       -- Keep preferences in-memory for reload to avoid repeated disk loads and table churn.
       _G.rfsuite.preferences = state.preferences
       local okReload, shouldRebuild = pcall(page.onReload, {
