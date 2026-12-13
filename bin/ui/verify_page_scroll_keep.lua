@@ -243,6 +243,27 @@ do
   equal(opened, 1, "Telemetry: opening a sensor group asks for a rebuild at the top")
 end
 
+-- The tool opened from the dashboard draws a page it has just opened on the pass after its build
+-- (drawPendingPage); the scroll is followed there and kept across the page's own rebuild too.
+do
+  state.hosted = true
+  current = "test_other"
+  state.pendingBuildUI = false
+  Stubs.lvgl.trees = {}
+  M.buildUI()
+  equal(pageNode(), nil, "hosted: the pass that builds the opened page shows the notice, no page yet (control)")
+  Stubs.tick(); Home.run(0)
+  local hostedNode = pageNode()
+  equal(type(hostedNode), "table", "hosted: the next pass draws the page")
+  equal(asked(hostedNode), 0, "hosted: the page drawn on the next pass starts at its top")
+  report(hostedNode, 260)
+  equal(asked(hostedNode), 260, "hosted: a scroll on the page drawn on the next pass is followed")
+  lastCtx.requestRebuild()
+  hostedNode = draw()
+  equal(asked(hostedNode), 260, "hosted: the page's own rebuild keeps the scroll")
+  state.hosted = false
+end
+
 -- A page whose build failed, and a menu, get no scroll handling.
 current = "test_broken"
 node = draw()
