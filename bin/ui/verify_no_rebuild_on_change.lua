@@ -134,6 +134,13 @@ local function savedMask(menuId, heldLow, heldHigh, change)
   for _ = 1, 60 do Stubs.tick(); Home.run(0) end
   local before = getPage and getPage()
   if type(before) == "table" and type(before.onClose) == "function" then before.onClose() end
+  -- The session holds the opposite of what the flight controller will report, so a mask taken from
+  -- the session instead of the read fails the checks below.
+  local session = _G.rfsuite and _G.rfsuite.session
+  if type(session) == "table" then
+    session.setup_beepers = session.setup_beepers or {}
+    session.setup_beepers.beeper_off_flags = (heldHigh == 0x0C) and 0 or 0x0C00
+  end
   local written, reads = nil, 0
   local prevReply = FC.dynamicReply
   FC.dynamicReply = function(cmd, data)
