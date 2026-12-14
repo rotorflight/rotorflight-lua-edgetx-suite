@@ -427,16 +427,22 @@ local function stepSort()
       local mid = math.floor((lo + hi) / 2)
       if before(row, sort.rows[mid]) then hi = mid - 1 else lo = mid + 1 end
     end
-    table.insert(sort.rows, lo, row)
-    local name = records[i].name
-    if name then
-      sort.counts[name] = (sort.counts[name] or 0) + 1
-      if sort.counts[name] > 1 then sort.dupes[name] = true end
+    -- A pass stopped after the insertion and before `next` moved inserts this store again on the
+    -- next pass: equal keys sort after one another, so the copy would stand right before `lo`.
+    local prev = sort.rows[lo - 1]
+    if not (prev and prev.record == records[i]) then
+      table.insert(sort.rows, lo, row)
+      local name = records[i].name
+      if name then
+        sort.counts[name] = (sort.counts[name] or 0) + 1
+        if sort.counts[name] > 1 then sort.dupes[name] = true end
+      end
     end
     sort.next = i + 1
   end
   if sort.next <= #records then return false end
   ui.dupes, ui.rowsLive, ui.rowsLiveName = sort.dupes, sort.live, sort.liveName
+  ui.listDrawn = false
   ui.rows = sort.rows
   ui.sort = nil
   log("info", "model list: %d store(s) in order", #ui.rows)
@@ -498,6 +504,7 @@ local function buildList(ctx, children, x, y, w, h, i18n, btnH)
   if #ui.rows == 0 then
     appendNote(children, x, cursorY, w,
       t(i18n, "no_models", "No model has been connected yet. A model is listed once its flight controller has been connected."))
+    ui.listDrawn = true
     return
   end
 
@@ -555,6 +562,8 @@ local function buildList(ctx, children, x, y, w, h, i18n, btnH)
       appendButton(children, x + w - navW, cursorY, navW, btnH, t(i18n, "page_next", "Next >"), turn(1))
     end
   end
+  -- Drawn: the wakeups stop asking for this list's build.
+  ui.listDrawn = true
 end
 
 -- â”€â”€ One model â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -975,7 +984,7 @@ function M.getHeaderActions()
   return { save = ui.view == "model", reload = false, help = true }
 end
 
-function M.wakeup()
+function M.wakeup(ctx)
   if ui.view ~= "list" then
     -- A model page drawn before its model's board identified, or before another one dropped: drawn
     -- again, so its bar, its rows and whether it stays on a lost link follow the connection.
@@ -984,11 +993,11 @@ function M.wakeup()
     end
     return
   end
-  if ui.job and ui.job.done and not ui.rows and not ui.sort then startSort(nil) end
+  if ui.job and ui.job.done and not ui.rows and not ui.sort then startSort(ctx and ctx.i18n) end
   if ui.job and ui.job.done and ui.sort then
     -- A few stores into the order per pass; the list is drawn once all are in.
     if stepSort() and ui.runtime and ui.runtime.requestRebuild then ui.runtime.requestRebuild() end
-  elseif ui.job and ui.job.done and not ui.rows and ui.runtime and ui.runtime.requestRebuild then
+  elseif ui.job and ui.job.done and (not ui.rows or ui.listDrawn == false) and ui.runtime and ui.runtime.requestRebuild then
     -- Read through and not drawn yet: the build starts the order, or a build stopped asks again.
     ui.runtime.requestRebuild()
   elseif ui.job and not ui.job.done then

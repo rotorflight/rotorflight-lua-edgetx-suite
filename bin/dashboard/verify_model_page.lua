@@ -189,10 +189,10 @@ local function buttonFor(children, label)
   return nil
 end
 
-local function readAll(world)
+local function readAll(world, maxPasses)
   local passes = 0
   build(world)
-  while passes < 50 do
+  while passes < (maxPasses or 50) do
     passes = passes + 1
     world.page.wakeup()
     local children = build(world)
@@ -971,7 +971,9 @@ local function run()
       for i = 1, extra do
         assert(world.MP.saveByMcuId(string.format("%024X", 700000 + i), { dashboard = {}, craft = { name = string.format("Yank %02d", i) } }))
       end
-      readAll(world)
+      local _, drawn = readAll(world, 300)
+      local total = 5 + extra
+      check(string.find(texts(drawn), "1-25 / " .. total, 1, true) ~= nil, "list build: " .. total .. " models listed, page 1 drawn")
       local n = 0
       debug.sethook(function() n = n + 1 end, "", 1)
       build(world)
@@ -997,8 +999,54 @@ local function run()
     end
     local passes = 0
     while ui and ui.job and not ui.job.done and passes < 100 do world.page.wakeup() passes = passes + 1 end
-    world.page.wakeup()
-    check(ui ~= nil and ui.sort ~= nil and ui.sort.next == 11, "ordering: one wakeup takes ten stores (" .. tostring(ui and ui.sort and ui.sort.next) .. ")")
+    -- Every wakeup takes at most ten more, the last one the rest; 35 stores make four passes.
+    local steps, inOrder, ok = 0, 0, true
+    while ui and not ui.rows and steps < 20 do
+      world.page.wakeup()
+      steps = steps + 1
+      local now = ui.rows and #ui.rows or (ui.sort and (ui.sort.next - 1) or 0)
+      if now - inOrder > 10 then ok = false end
+      inOrder = now
+    end
+    check(ok and steps == 4 and inOrder == 35, "ordering: ten stores per wakeup (" .. steps .. " wakeups, " .. inOrder .. " in order)")
+    -- A wakeup stopped after an insertion, before it moved on: the store is not listed twice.
+    world.page.onClose()
+    local world2 = newWorld()
+    for i = 1, 20 do
+      assert(world2.MP.saveByMcuId(string.format("%024X", 500000 + i), { dashboard = {}, craft = { name = string.format("Whiskey %02d", i) } }))
+    end
+    local ui2
+    for i = 1, 200 do
+      local name, value = debug.getupvalue(world2.page.wakeup, i)
+      if not name then break end
+      if name == "ui" then ui2 = value end
+    end
+    build(world2)
+    while ui2 and ui2.job and not ui2.job.done do world2.page.wakeup() end
+    world2.page.wakeup()
+    if ui2 and ui2.sort then ui2.sort.next = ui2.sort.next - 1 end
+    local _, again = readAll(world2)
+    local seen, twice = {}, 0
+    for _, row in ipairs(ui2 and ui2.rows or {}) do
+      if seen[row.record.mcuId] then twice = twice + 1 end
+      seen[row.record.mcuId] = true
+    end
+    check(ui2 ~= nil and ui2.rows ~= nil and twice == 0 and #ui2.rows == 25, "ordering resumed after a stop: every store once (" .. twice .. " twice, "
+      .. tostring(ui2 and ui2.rows and #ui2.rows) .. " rows)")
+    -- The order complete and its build request lost: the next wakeups still ask until it is drawn.
+    local world3 = newWorld()
+    local ui3
+    for i = 1, 200 do
+      local name, value = debug.getupvalue(world3.page.wakeup, i)
+      if not name then break end
+      if name == "ui" then ui3 = value end
+    end
+    build(world3)
+    local guard = 0
+    while ui3 and not ui3.rows and guard < 50 do world3.page.wakeup() guard = guard + 1 end
+    local before = world3.rebuilds
+    world3.page.wakeup()
+    check(world3.rebuilds > before, "ordered, not drawn: a wakeup still asks for the build")
   end
 end
 
@@ -1025,7 +1073,6 @@ if selfTest then
     { name = "a failed save keeps the written values", '    if not ok then\n      d.overrides, d.model_override', '    if false then\n      d.overrides, d.model_override' },
     { name = "the model page kept after leaving for the grid", 'if not intoTheme then', 'if false then' },
     { name = "the model page not drawn again on a connection change", 'if ui.view == "model" and ui.record and connectedId() ~= ui.builtLive', 'if false' },
-    { name = "a list put in order does not ask for its build", 'if stepSort() and ui.runtime and ui.runtime.requestRebuild then ui.runtime.requestRebuild() end', 'stepSort()' },
     { name = "the order made in the build at once", 'local SORT_PER_PASS = 10', 'local SORT_PER_PASS = 100000' },
     { name = "a step past the last store", 'if job.records ~= nil and job.read >= job.total then', 'if false then', file = MODEL_LIST },
     { name = "Save writes every key from the page", 'if ui.config[key] ~= held[key] then d[key] = ui.config[key] end', 'd[key] = ui.config[key]' },
@@ -1040,6 +1087,8 @@ if selfTest then
     { name = "the connected model's late name not shown", 'if live ~= nil and record.mcuId == live and liveName ~= nil then record.name = liveName end', '' },
     { name = "Reset all drops the pending switch", '    refreshModelHalf(ui.readFor, modelPrefs)\n  else', '    readModelHalf(ui.readFor, modelPrefs)\n  else' },
     { name = "a stop while measuring text swallowed", '      if (type(isStop) == "function" and isStop(w)) or string.find(tostring(w), "CPU limit", 1, true) then error(w, 0) end\n', '' },
+    { name = "a store inserted twice after a stop", '    if not (prev and prev.record == records[i]) then', '    if true then' },
+    { name = "an ordered list not asked for again", '  elseif ui.job and ui.job.done and (not ui.rows or ui.listDrawn == false) and', '  elseif ui.job and ui.job.done and not ui.rows and' },
     { name = "the tile only with themes", '      entries, modelEntries, menus = first, firstModel, firstMenus', '      if #found == 0 then first, firstMenus = {}, {} end\n      entries, modelEntries, menus = first, firstModel, firstMenus', file = BUILDER },
   }
   local bad = 0
