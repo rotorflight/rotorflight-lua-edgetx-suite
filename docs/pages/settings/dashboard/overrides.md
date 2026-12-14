@@ -6,33 +6,52 @@ sidebar_position: 25
 
 # Per-Model Settings
 
-The theme settings the connected model uses instead of the standard ones. The page opens the
-settings of each theme the model draws for this model alone, and below that lists every setting
-the model changes, next to the standard value it replaces, and lets each of them be reset.
+Every model the card holds settings for, with or without its flight controller connected, and
+for each of them its own theme and theme settings: the ones it uses instead of the standard.
 
 ## Where to find it
 
-*System* → *Settings* → *Dashboard* → *Settings* → *Per-Model Settings*, the first tile of that grid.
+*System* → *Settings* → *Dashboard* → *Settings* → *Per-Model Settings*, the first tile of that
+grid. The tile is always there.
 
-The tile is there only while a flight controller is connected and per-model settings are on for
-its model: *Allow per-model settings* and *Own settings for this model* on
-[*Theme*](theme.md), or — on a card that has not stored those switches yet — a model that
-already has a theme or theme settings of its own. The grid checks this when it is opened, so a
-switch turned on under *Theme* shows the tile the next time the grid is entered.
+## The list
 
-## Settings
+The page first reads the models on the card, one at a time, under a loading bar, and then lists
+them: the connected model first, marked *(connected)*, then the models with settings of their
+own, then the rest, each group by name.
+
+| Row | What it shows |
+| --- | --- |
+| *(the model's name)* | The craft name its flight controller reported when it was last connected. A model without one reads *Unnamed* and the last six characters of its flight controller's id, for example *Unnamed (3A7F21)*; two models of the same name both get those six characters. The button beside it says what the model uses and opens its page: *own theme:* and the theme, *theme missing* where that theme is not installed, the number of theme settings that are *different*, *own settings off*, or *Standard*. |
+| *Unreadable* | A model whose file on the card cannot be read, with the last six characters of its id. It cannot be opened. |
+
+A model appears once its flight controller has been connected with this suite: that is when its
+file is written. With *Allow per-model settings* off on [*Theme*](theme.md), the list says so:
+every model then uses the standard values, and its own settings can still be edited.
+
+## A model's page
+
+Under a coloured bar that names the model — *Per-model settings:* and its name, and *(connected)*
+when it is the connected one. The page edits that model and no other, whether its flight
+controller is connected or not, and connecting or unplugging a flight controller does not change
+it.
 
 | Setting | What it does |
 | --- | --- |
-| *Model:* and the name | The model the page is about: the craft name the flight controller reports, or the radio's model name where it reports none. |
-| *(one row per theme the model draws)* | Under *Edit for this model*. The flight phases the theme is drawn in — *All flight phases*, or the phases it covers when *Per-Phase Themes* gives a phase a theme of its own — and a button with the theme's name that opens its settings for this model. The settings page's first line reads *Own settings for this model*. |
+| Own settings for this model | Turns the model's own theme and theme settings on. Off, the model shows the standard; what it stored is kept. |
+| Theme | Only while *Own settings for this model* is on. The model's theme for the whole flight; *Disabled* keeps the standard theme. A stored theme that is not installed reads as its folder name and *(not installed)*, and stays stored until another theme is picked. |
+| Inflight Override, Postflight Override | Only while *Per-Phase Themes* is on, on *Theme*. A different theme for that phase; *Use theme above* keeps the model's theme. |
+| *(one row per theme the model draws)* | Under *Edit for this model*. The flight phases the theme is drawn in and a button with the theme's name that opens its settings for this model, under the same coloured bar. A theme of the pilot's own whose settings cannot be edited for a model that is not connected reads *Only with this model connected* instead. |
 | *(one row per setting)* | Under *Different from standard*. The theme, the setting and the model's value, followed by the standard value it replaces — *standard* and the radio's value, or *theme default* where the radio has none. |
 | Reset | Removes this one value from the model. The model then uses the standard value, and follows it when the standard changes later. Saved at once. |
-| Reset all | Removes every theme setting of the model, after asking. Saved at once. |
+| Reset all | Removes all of the model's own dashboard settings — its theme settings and its theme — after asking. The model then uses the standard. Saved at once. |
 
-Only the themes this model draws are listed: its own theme for each phase, or the standard theme
-where it has none. A setting of any other theme would be stored and never shown. When none of
-them has settings, the page says so.
+The switch and the themes are saved with the header's *Save*. *Back* returns to the list, and asks
+first where a change is not saved.
+
+Only the themes the model draws are listed under *Edit for this model*: its own theme for each
+phase, or the standard theme where it has none. A setting of any other theme would be stored and
+never shown.
 
 A setting from a theme's shared pages reads as those pages show it: the page and the tile's
 caption, or *Key* and the key, then the chosen value by its name — for example
@@ -40,34 +59,37 @@ caption, or *Key* and the key, then the chosen value by its name — for example
 
 Model and standard values retain up to two decimal places without trailing zeros (for example, 25.2 stays 25.2 and 18.0 appears as 18).
 
-With no setting to show, the page says the model uses the standard values.
-
 ## Notes
 
-- **Only what differs is stored.** Saving a theme's page for this model stores the values that
-  differ from the standard — the radio's value where it has one, the theme's default otherwise —
-  and removes the ones that are equal. The list therefore shows what the model changes, and a
-  later change of the standard reaches every value the model does not change.
+- **Only the model's own file is written.** A save stores the model's values in its file on the
+  card and nowhere else. Editing a model while another one is connected does not reload the
+  dashboard, which keeps showing the connected model; saving the connected model's page reloads
+  it, as every save of the connected model does.
+- **The page stays open when the link drops** while it edits a model that is not the connected
+  one: its changes do not need that link, and *Save* writes them to that model's file. The
+  connected model's page closes with the link, as every page does.
+- **After a flight**, with the battery unplugged, the dashboard keeps showing the flown model's
+  post-flight screen. A change saved for that model here is not shown there until its flight
+  controller connects again.
+- **Only what differs is stored.** Saving a theme's page for a model stores the values that differ
+  from the standard — the radio's value where it has one, the theme's default otherwise — and
+  removes the ones that are equal. The list therefore shows what the model changes, and a later
+  change of the standard reaches every value the model does not change.
 - A card from an earlier version stored every value of a theme saved while a flight controller
   was connected, so its list can show rows whose value equals the standard. Saving that theme
   once from here, or resetting the rows, removes them.
 - A reset is written to the model's file the moment it is pressed. Where that write fails, the
-  page says *Save failed* with the reason: *the settings file could not be written to the SD
-  card*, or *model settings store not available* where the part of the suite that writes the
-  model's file could not be loaded.
-  A Reset whose save fails leaves the setting in place, so the row stays and can be reset again.
-- A reset does not turn per-model settings off: the model keeps *Own settings for this model* on, and its
-  theme choice on *Theme* is not touched. Turning them off is done on *Theme*, and keeps
-  the values.
+  page says *Save failed* with the reason, and leaves the setting in place, so the row stays and
+  can be reset again.
+- *Own settings for this model* off is the way to stop using a model's own settings for a while:
+  they stay stored. The model's file is never deleted from here — it also holds its battery,
+  announcement and flight-log settings.
 - A row whose theme is no longer installed is still listed, as *Theme not installed*, so it can be
   reset.
-- The page needs the flight controller. When the connection is lost the tool returns to the
-  start screen; a theme page opened for the model that is left without the model's file refuses
-  to save rather than writing into the standard values.
 
 ## Related
 
-- [Theme](theme.md) — the switches that turn per-model settings on.
+- [Theme](theme.md) — the standard theme and the switch that allows per-model settings.
 - [Settings](settings.md) — the standard theme settings.
 
 *Documented against RFSuite 0.1.7.*

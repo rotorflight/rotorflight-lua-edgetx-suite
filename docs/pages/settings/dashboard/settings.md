@@ -121,6 +121,13 @@ it for another page.
   on purpose. It stays the standard for every model without values of its own until it is changed
   on the theme's tile. For the battery voltage bounds that means those models do not scale the
   bounds to the cell count they measure.
+- **Opened for a model** from its page under *Per-Model Settings*, a theme's settings stand under
+  a coloured bar naming the model -- *Per-model settings:* and its name, *(connected)* when it is
+  the connected one -- and are saved into that model's file, whether its flight controller is
+  connected or not. Opened from a theme tile, they read *Standard values for all models* and are the
+  radio's. A theme of the pilot's own whose settings module reads only the connected model shows
+  *Only with this model connected* for any other model. While the page edits a model that is not
+  the connected one, it stays open when the connected model's link drops.
 - A theme split into pages saves the page that is open. Leaving a page for another one of the
   same theme discards what has not been saved, so save before stepping across.
 - Saving reloads the dashboard, so a change is visible on the widget as soon as the tool is
