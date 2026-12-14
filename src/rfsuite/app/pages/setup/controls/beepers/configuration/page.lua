@@ -22,6 +22,9 @@ local t = nil
 
 -- Each label is a key and fallback pair in the form the packager translates in place, so an
 -- installed suite shows it in the pilot's language.
+-- Bits 10 and 11 (ACC calibration, ACC calibration fail) have no row: the firmware defines the two
+-- conditions but never sounds them, so a switch for them would change nothing. The whole mask is
+-- read and written back, so whatever the flight controller holds in those bits is kept on Save.
 local BEEPER_FIELDS = {
   { bit = 0, labelKey = "field_gyro_calibrated", labelFallback = "Gyro calibrated",
     help = { labelKey = "help_field_gyro_calibrated", labelFallback = "Beeps when the gyro calibration has finished, normally shortly after the flight controller powers on." } },
@@ -43,10 +46,6 @@ local BEEPER_FIELDS = {
     help = { labelKey = "help_field_gps_status", labelFallback = "Beeps out the number of GPS satellites while the GPS satellite-count mode is switched on and the GPS has a fix with five or more satellites." } },
   { bit = 9, labelKey = "field_rx_set", labelFallback = "RX set",
     help = { labelKey = "help_field_rx_set", labelFallback = "Beeps while the Beeper mode is switched on from the radio." } },
-  { bit = 10, labelKey = "field_acc_calibration", labelFallback = "ACC calibration",
-    help = { labelKey = "help_field_acc_calibration", labelFallback = "A tone the flight controller does not play; a finished accelerometer calibration sounds the general confirmation beep." } },
-  { bit = 11, labelKey = "field_acc_calibration_fail", labelFallback = "ACC calibration fail",
-    help = { labelKey = "help_field_acc_calibration_fail", labelFallback = "A tone the flight controller does not play; a failed accelerometer calibration sounds no tone of its own." } },
   { bit = 12, labelKey = "field_ready_beep", labelFallback = "Ready beep",
     help = { labelKey = "help_field_ready_beep", labelFallback = "Plays a tone once the GPS has a healthy fix with enough satellites, five or the GPS rescue minimum if rescue is set up." } },
   { bit = 14, labelKey = "field_disarm_repeat", labelFallback = "Disarm repeat",

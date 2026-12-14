@@ -106,7 +106,7 @@ end
 
 -- Pages that rebuilt only for that line.
 local LINE_PAGES = {
-  { id = "setup_controls_beepers_configuration_page", name = "Beepers Configuration", toggles = 19, choices = 0 },
+  { id = "setup_controls_beepers_configuration_page", name = "Beepers Configuration", toggles = 17, choices = 0 },
   { id = "setup_controls_beepers_dshot_page", name = "Beepers DShot", toggles = 2, choices = 1 },
   { id = "setup_controls_blackbox_logging_page", name = "Blackbox Logging", toggles = 18, choices = 0 },
 }
@@ -123,6 +123,40 @@ for _, spec in ipairs(LINE_PAGES) do
   for _, entry in ipairs(choices) do if rebuilds(entry.node, entry.node.get() == 1 and 2 or 1) then asked = asked + 1 end end
   equal(asked, 0, spec.name .. ": no switch or choice rebuilds the page")
   if line then equal(line.text() ~= "", true, spec.name .. ": the unsaved line shows after a change") end
+end
+
+-- Beepers Configuration shows no row for bits 10 and 11 (the accelerometer calibration conditions the
+-- firmware never sounds), and a save writes back what the flight controller holds there.
+do
+  local written
+  local prevReply = FC.dynamicReply
+  FC.dynamicReply = function(cmd, data)
+    if cmd == 184 then return { 0x00, 0x0C, 0x00, 0x00, 1, 0x00, 0x00, 0x00, 0x00 } end
+    if cmd == 185 then written = data; return {} end
+    if prevReply then return prevReply(cmd, data) end
+  end
+  local body = open("setup_controls_beepers_configuration_page")
+  local labels = {}
+  for _, entry in ipairs(controls(body, "toggle")) do labels[tostring(entry.label)] = entry end
+  equal(labels["ACC calibration"] == nil and labels["ACC calibration fail"] == nil, true,
+    "Beepers Configuration: no row for the two accelerometer calibration conditions")
+  local gyro = labels["Gyro calibrated"]
+  equal(type(gyro), "table", "Beepers Configuration: Gyro calibrated is built (control)")
+  local getPage = find(Home.run, "getActivePageModule")
+  local page = getPage and getPage()
+  equal(type(page) == "table" and type(page.onSave), "function", "Beepers Configuration: the page offers Save (control)")
+  if gyro and type(page) == "table" and type(page.onSave) == "function" then
+    gyro.node.set(0)
+    page.onSave({})
+    for _ = 1, 120 do Stubs.tick(); Home.run(0); if written then break end end
+    equal(type(written), "table", "Beepers Configuration: Save sends the beeper configuration (control)")
+    if written then
+      local mask = (written[1] or 0) | ((written[2] or 0) << 8) | ((written[3] or 0) << 16) | ((written[4] or 0) << 24)
+      equal(mask & 0x0C00, 0x0C00, "Beepers Configuration: bits 10 and 11 held by the flight controller survive a save")
+      equal(mask & 0x0001, 0x0001, "Beepers Configuration: the switch changed on the page is written (control)")
+    end
+  end
+  FC.dynamicReply = prevReply
 end
 
 -- Failsafe: a channel's mode greys or frees its value field as it is now, without a rebuild.
