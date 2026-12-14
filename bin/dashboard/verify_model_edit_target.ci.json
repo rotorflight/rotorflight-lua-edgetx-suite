@@ -1,0 +1,9 @@
+{
+  "id": "model-edit-target",
+  "name": "Theme settings of the edited model",
+  "commands": [
+    "lua5.3 bin/dashboard/verify_model_edit_target.lua",
+    "lua5.3 bin/dashboard/verify_model_edit_target.lua --self-test"
+  ],
+  "step": "Check theme settings read and save the edited model"
+}

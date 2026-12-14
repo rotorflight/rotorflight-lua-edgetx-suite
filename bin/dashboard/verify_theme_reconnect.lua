@@ -1091,6 +1091,89 @@ for _, bump in ipairs({ false, true }) do
     tostring(world.w.themePath))
 end
 
+-- Another model's settings saved from the tool while this board is connected: through the edit
+-- target (app/pages/settings/dashboard/edit_target.lua) the dashboard does not reload; a save of
+-- the same store through saveByMcuId does, which is the control that the reload is seen at all.
+-- And after a flight with the link down: the flown model edited through the edit target leaves
+-- the retained post-flight theme as it is, and the next connect shows the edit.
+do
+  -- A real size and a write clock per file, so a save moves the stamps as on a radio with a
+  -- running clock (the stub answers one stat for every file).
+  local clock, mtime = 0, {}
+  local function realStat(world)
+    local rawOpen = io.open
+    world.restoreOpen = rawOpen
+    io.open = function(path, mode, ...)
+      local f, e = rawOpen(path, mode, ...)
+      if f and type(mode) == "string" and (string.find(mode, "w", 1, true) or string.find(mode, "a", 1, true)) then
+        clock = clock + 1
+        mtime[path] = clock
+      end
+      return f, e
+    end
+    _G.fstat = function(path)
+      local f = rawOpen(path, "rb")
+      if not f then return nil end
+      local size = f:seek("end")
+      f:close()
+      local t = mtime[path] or 0
+      return { size = size, time = { year = 2026, mon = 1, day = 1, hour = 0, min = t // 60, sec = t % 60 } }
+    end
+  end
+
+  local OTHER = "00112233445566778899AABB"
+  local tag = "edit target, connected"
+  local world = newWorld()
+  realStat(world)
+  assert(world.MP.saveByMcuId(OTHER, { dashboard = { overrides = true, model_theme_preflight = "system/grid" } }))
+  connectAndSettle(world)
+  passes(world, 30, "idle")
+  local Target = _G.rfsuite.require("app/pages/settings/dashboard/edit_target.lua")
+  expect(Target.set(OTHER) == true, tag .. ": the other model picked")
+  local id, prefs = Target.current()
+  prefs.dashboard.cfg_system_grid_scheme = "dark"
+  local reloads, resolves = world.prefReloads, #world.reloads
+  local saved = Target.save(id)
+  passes(world, 60, "after")
+  expect(saved == true, tag .. ": the other model saved", tostring(saved))
+  expect(world.prefReloads == reloads and #world.reloads == resolves, tag .. ": the dashboard reloads nothing",
+    (world.prefReloads - reloads) .. " reload(s), " .. (#world.reloads - resolves) .. " resolve(s)")
+  Target.clear()
+  reloads = world.prefReloads
+  assert(world.MP.saveByMcuId(OTHER, prefs))
+  passes(world, 60, "control")
+  expect(world.prefReloads == reloads + 1, tag .. ": control: the same save through saveByMcuId reloads once",
+    (world.prefReloads - reloads) .. " reload(s)")
+  io.open = world.restoreOpen
+
+  tag = "edit target, after a flight"
+  world = newWorld()
+  realStat(world)
+  connectAndSettle(world)
+  fly(world)
+  world.linkUp = false
+  passes(world, 40, "offline")
+  -- What the runtime leaves once the link is gone: no board, no store in the session.
+  expect(_G.rfsuite.session.mcu_id == nil and _G.rfsuite.session.modelPreferences == nil,
+    tag .. ": control: the session holds no board after the drop", tostring(_G.rfsuite.session.mcu_id))
+  Target = _G.rfsuite.require("app/pages/settings/dashboard/edit_target.lua")
+  expect(Target.set(world.mcuId) == true, tag .. ": the flown model picked")
+  id, prefs = Target.current()
+  prefs.dashboard.model_theme_postflight = "system/grid"
+  prefs.dashboard.model_theme_preflight = "system/grid"
+  reloads = world.prefReloads
+  expect(Target.save(id) == true, tag .. ": the flown model saved")
+  Target.clear()
+  passes(world, 60, "offline")
+  expect(world.prefReloads == reloads and world.w.themePath == "system/urban",
+    tag .. ": the retained post-flight theme stays", (world.prefReloads - reloads) .. " reload(s), "
+      .. tostring(world.w.themePath))
+  world.linkUp = true
+  passes(world, 300, "reconnect")
+  expect(world.w.themePath == "system/grid", tag .. ": the next connect shows the edit", tostring(world.w.themePath))
+  io.open = world.restoreOpen
+end
+
 -- The memory probe's own control: an allocation it must see.
 do
   collectgarbage("collect")

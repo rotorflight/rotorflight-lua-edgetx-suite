@@ -148,12 +148,17 @@ local ui = {
 ui.runtime = nil
 local t = nil
 
+local EditTarget = nil
+
 local function ensureDeps()
   if not Common then
     Common = loadModule("app/pages/settings/common.lua")
   end
   if not DashboardLib then
     DashboardLib = loadModule("app/pages/settings/dashboard/lib.lua")
+  end
+  if not EditTarget then
+    EditTarget = loadModule("app/pages/settings/dashboard/edit_target.lua")
   end
   if not ui.runtime then
     ui.runtime = Common.createFormRuntime(ui)
@@ -224,9 +229,32 @@ local function connectedModelName()
   return nil
 end
 
+-- The model the model scope edits (edit_target.lua): the connected one, or the one picked from the
+-- list, with the table its values live in.
 local function modelStoreReady()
-  local session = type(_G) == "table" and _G.rfsuite and _G.rfsuite.session or nil
-  return type(session) == "table" and session.mcu_id ~= nil and type(session.modelPreferences) == "table"
+  local id, prefs = EditTarget.current()
+  return id ~= nil and type(prefs) == "table"
+end
+
+-- A picked model that is not the connected one can be edited only by a theme whose module reads and
+-- saves through edit_target.lua; any other module reads the session, which is the connected model.
+local function editRefused(module)
+  if ui.activeScope ~= "model" or type(module) ~= "table" or module.offlineEdit == true then return false end
+  local picked = EditTarget.picked()
+  if picked == nil then return false end
+  local id, _, connected = EditTarget.current()
+  return not (connected and id == picked)
+end
+
+-- The name the edited model goes by: the connected model's as before, a picked model's from its store.
+local function editedModelName()
+  local _, prefs, connected = EditTarget.current()
+  if connected == false then
+    local craft = type(prefs) == "table" and prefs.craft or nil
+    if type(craft) == "table" and type(craft.name) == "string" and craft.name ~= "" then return craft.name end
+    return nil
+  end
+  return connectedModelName()
 end
 
 -- What the theme declared for the page this menu id names, so the module is told the page by
@@ -282,6 +310,8 @@ local function loadThemeModule(ctx)
 
   local path, pageId, scope = themePathFromMenu(ctx)
   DashboardLib.setEditScope(scope)
+  -- The standard values belong to no model: a model picked earlier is not what this page edits.
+  if scope ~= "model" then EditTarget.clear() end
   if type(path) ~= "string" or path == "" then
     ui.activeThemeConfigPath = nil
     ui.activePageId = nil
@@ -378,7 +408,8 @@ function M.onReload(ctx)
 
   ensureLoaded(ctx.preferences)
   local module = loadThemeModule(ctx)
-  if type(module) == "table" and type(module.onReload) == "function" then
+  -- A refused module is not reloaded either: its reload reads the session, the connected model.
+  if type(module) == "table" and type(module.onReload) == "function" and not editRefused(module) then
     local result = module.onReload(ctx)
     ui.reloadOwed = nil
     return result
@@ -392,6 +423,15 @@ function M.onSave(ctx)
   local module = loadThemeModule(ctx)
   -- Without the model's store the library saves nothing in the model scope, so a model page
   -- that has lost its flight controller says so rather than reporting a save that did not happen.
+  if editRefused(module) then
+    if type(ctx.reportSave) == "function" then
+      ctx.reportSave({
+        title = t(ctx.i18n, "save_error_title", "Error"),
+        message = t(ctx.i18n, "model_needs_connection", "Only with this model connected")
+      })
+    end
+    return true
+  end
   if ui.activeScope == "model" and not modelStoreReady() then
     if type(ctx.reportSave) == "function" then
       ctx.reportSave({
@@ -400,6 +440,15 @@ function M.onSave(ctx)
       })
     end
     return true
+  end
+  -- A picked model that is not connected is saved to its own file alone: its model-scope save
+  -- changes nothing of the radio's, and writing the radio's preferences anyway would tell the
+  -- dashboard drawing the connected model to reload (lib/preferences.lua save).
+  if ui.activeScope == "model" and EditTarget.picked() ~= nil then
+    local _, _, connected = EditTarget.current()
+    if not connected then
+      ctx = setmetatable({ savePreferences = function() return true end }, { __index = ctx })
+    end
   end
   if type(module) == "table" then
     if type(module.onSave) == "function" then
@@ -441,7 +490,8 @@ function M.build(ctx)
   -- theme's module as it was: the module is kept between loads, and it still holds the values it
   -- read before, beside whatever its factory has set up afresh since. The build after it runs the
   -- theme's reload first, so the page shows what is stored now.
-  if ui.reloadOwed == "callback" and type(module) == "table" and type(module.onReload) == "function" then
+  if ui.reloadOwed == "callback" and type(module) == "table" and type(module.onReload) == "function"
+    and not editRefused(module) then
     emitLog("theme settings reload stopped before the theme's own reload, run by the build", "debug")
     module.onReload(ctx)
   end
@@ -453,7 +503,7 @@ function M.build(ctx)
     local scopeText
     if ui.activeScope == "model" then
       scopeText = t(ctx.i18n, "scope_model", "Own settings for this model")
-      local name = connectedModelName()
+      local name = editedModelName()
       if name then scopeText = scopeText .. ": " .. name end
     else
       scopeText = t(ctx.i18n, "scope_standard", "Standard values for all models")
@@ -477,6 +527,19 @@ function M.build(ctx)
         y = ctx.y,
         w = ctx.w,
         text = t(ctx.i18n, "model_store_missing", "Connect the flight controller to save this model's settings"),
+        color = Palette.text,
+        font = SMLSIZE
+      }
+      return
+    end
+
+    if editRefused(module) then
+      ctx.children[#ctx.children + 1] = {
+        type = "label",
+        x = ctx.x,
+        y = ctx.y,
+        w = ctx.w,
+        text = t(ctx.i18n, "model_needs_connection", "Only with this model connected"),
         color = Palette.text,
         font = SMLSIZE
       }
@@ -531,6 +594,7 @@ end
 function M.onClose()
   -- Leaving the page ends the edit: the library reads what applies again, as the dashboard does.
   if DashboardLib then DashboardLib.setEditScope(nil) end
+  EditTarget = nil
   Common.resetPageState(ui)
   ui.themes = nil
   ui.configurableThemes = nil

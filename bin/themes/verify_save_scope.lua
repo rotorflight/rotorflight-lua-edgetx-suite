@@ -420,16 +420,19 @@ if selfTest then
     {
       name = "the model scope answers true after its file was refused",
       mutate = function(source)
-        return replaceOnce(source, "if modelScope then return saved, err end", "if false then return saved, err end",
-          "model scope's answer")
+        return replaceOnce(source, "if saved ~= nil and modelScope then return saved, err end",
+          "if false then return saved, err end", "model scope's answer")
       end,
       case = "connected, model write: rename", scope = "model",
     },
     {
       name = "a model store that will not load answers a file name",
       mutate = function(source)
-        return replaceOnce(source, 'if modelScope then return false, "unavailable" end',
-          'if modelScope then return false, "model_preferences" end', "module-absent answer")
+        -- The answer for a store module that will not load comes from edit_target.lua; the theme
+        -- passes it on, and this copy puts a file name in its place.
+        return replaceOnce(source, "if saved ~= nil and modelScope then return saved, err end",
+          'if saved ~= nil and modelScope then return saved, (err == "unavailable" and "model_preferences" or err) end',
+          "module-absent answer")
       end,
       case = "connected, model module absent", scope = "model",
     },

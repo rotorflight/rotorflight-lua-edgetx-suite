@@ -824,8 +824,54 @@ settings page sets an edit scope in the library before it runs anything of the m
 In the model scope `setThemeConfig` stores only the values that differ from the standard — the
 radio's value, else the default the module passed to `getThemeConfig` — and removes the others
 from the model, so a module has to read through `getThemeConfig` before it saves. The module
-still hands both tables over and saves the model's with `model_preferences.saveByMcuId` when a
-flight controller is connected; which of the two actually changes is the library's decision.
+still hands both tables over and saves the model's whenever there is a model to edit; which of
+the two actually changes is the library's decision.
+
+**Which model.** The model the page edits is the connected one, or one picked from the models the
+card holds a store for, with or without a connection. A module reaches it through
+`app/pages/settings/dashboard/edit_target.lua`, never through the session's `mcu_id` and
+`modelPreferences`, which are the connected board:
+
+```lua
+local EditTarget = loadModule("app/pages/settings/dashboard/edit_target.lua")
+
+-- where the values are read
+local modelReadFor, modelPrefs = EditTarget.current()
+ui.modelReadFor = modelReadFor
+local cfg = DashboardLib.getThemeConfig(prefs, THEME_PATH, THEME_DEFAULTS, modelPrefs)
+
+-- where they are saved: the table only while it is still the model read for
+local modelPrefs = EditTarget.tableFor(ui.modelReadFor)
+DashboardLib.setThemeConfig(prefs, THEME_PATH, values, modelPrefs)
+local modelScope = DashboardLib.getEditScope() == "model"
+local saved, err = EditTarget.save(ui.modelReadFor, not modelScope)
+if saved ~= nil and modelScope then return saved, err end
+return true
+```
+
+`current()` answers the model's id and the table its values live in: the session's table for the
+connected model -- also when the picked model connects while its page is open -- and otherwise the
+picked model's store, read from its file when it was picked and read again where a module writes
+into it, so that what a connection of that model saved in between is not written over. Asking it again at the save is
+what keeps a connect in between from writing the wrong table: `tableFor(readFor)` answers the table only while the edited model is still the one the values were read for, and nothing otherwise, so another model's table is never written into. `save(readFor)` writes that table
+and refuses with `missing_mcu_id` when the model is no longer the one the values were read for; it
+answers `nil` where there is no model store at all. A save of the standard values passes `true` as the second argument: it carries nothing of the model's, and the model's file is written again as it stands for whichever model is edited now. For a picked model that is not connected the settings page does not write the radio's preferences either, since its model-scope save changes nothing of them and that write would make the dashboard reload. The connected model is saved as before and the
+dashboard reads it again; another model is written to its own file without telling the dashboard,
+which keeps drawing the connected one.
+
+A module that works this way says so, so its settings can be edited for a model that is not
+connected:
+
+```lua
+local M = {}
+M.offlineEdit = true
+```
+
+A module without it is opened for the connected model exactly as before; for a picked model that
+is not connected the settings page shows *Only with this model connected* instead, because such a
+module reads the session and would edit the connected model. Every shipped theme declares it;
+`bin/dashboard/verify_model_edit_target.lua` checks that each one reads and saves the picked model,
+keeps every other section of its file, and leaves the connected model and the dashboard alone.
 With no scope set, as in the widget, `getThemeConfig` returns what applies: the model's values
 only while per-model settings are on for that model (`DashboardLib.modelOverridesActive`).
 
@@ -833,31 +879,30 @@ only while per-model settings are on for that model (`DashboardLib.modelOverride
 store that carries the values was written. Which store that is depends on the scope, so read it
 with `DashboardLib.getEditScope()` when the save is made:
 
-- `"model"` — the values are in the model's preferences, and `saveByMcuId` answers whether its
+- `"model"` — the values are in the model's preferences, and `EditTarget.save` answers whether its
   file was written (`ok, err`). That answer decides the save: a failure is reported as *Save
   failed* with its reason, and so is a `lib/model_preferences.lua` that will not load, which
-  `saveConfig` answers as `"unavailable"`, the word `saveByMcuId` uses for a store it cannot load.
+  `EditTarget.save` answers as `"unavailable"`, the word `saveByMcuId` uses for a store it cannot load.
 - `"standard"` — the values are in the radio's preferences, which `ctx.savePreferences()`
-  writes, and its answer decides the save. The model's file is still rewritten while a flight
-  controller is connected, but it carries none of this save's values, so its answer is not
-  reported.
+  writes, and its answer decides the save. The model's file is still rewritten while there is a
+  model to edit, but it carries none of this save's values, so its answer is not reported.
 
 The shipped themes do this in `saveConfig`, which returns `true` or `false, err` by that rule
-(`true` where no flight controller is connected), and in `onSave`, which reports a failure when
+(`true` where there is no model to edit), and in `onSave`, which reports a failure when
 either `saveConfig` or `ctx.savePreferences()` failed.
 
 What a store answers is not for the screen. A refused write comes back as a token of
 `lib/config_store.lua` (`io`, `write`, `delete`, `rename`), or as the error text `io.open` gave,
 which is the file's path followed by `file error`; the model's store adds `unavailable` and
 `missing_mcu_id`. `onSave` therefore shows the sentence `DashboardLib.saveFailureReason(i18n, err,
-modelStore)` maps the answer to, with `modelStore` true for the answer of `saveByMcuId`:
+modelStore)` maps the answer to, with `modelStore` true for the answer of the model's store:
 `unavailable` from the model's store reads as `model_store_unavailable` (*model settings store
 not available*), `missing_mcu_id` as `model_store_missing` (*Connect the flight controller to save
 this model's settings*), and every other answer of either store as `store_write_failed` (*the
 settings file could not be written to the SD card*), all under
 `app.pages.settings_dashboard_settings`. The *Theme* page reports its two stores the same way. The settings page refuses a model-scope
-save without the model's store before `onSave` runs, so a module is not asked to save the model
-scope with no flight controller connected.
+save without a model to edit before `onSave` runs, so a module is not asked to save the model
+scope with neither a connected nor a picked model.
 
 `bin/themes/verify_save_scope.lua` drives every shipped theme's module through this contract
 offline, in both scopes and both shipped locales; see

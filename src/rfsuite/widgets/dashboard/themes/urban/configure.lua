@@ -13,6 +13,7 @@ end
 
 local Controls = loadModule("ui/controls.lua")
 local DashboardLib = loadModule("app/pages/settings/dashboard/lib.lua")
+local EditTarget = loadModule("app/pages/settings/dashboard/edit_target.lua")
 -- The radio-wide key choices, which decide whether a key is this theme's to bind at all.
 local GlobalKeys = loadModule("widgets/dashboard/keys.lua")
 -- Through the suite's module loader where there is one, as the theme's own modules load it: in the
@@ -199,10 +200,10 @@ end
 local function loadConfig(prefs)
   if ui.loaded then return end
 
-  local session = type(_G) == "table" and _G.rfsuite and type(_G.rfsuite.session) == "table" and _G.rfsuite.session or nil
-  -- The per-model store is only addressable once the flight controller's id is known, so
-  -- the read is conditioned on it exactly as the save is.
-  local modelPrefs = session and session.mcu_id and session.modelPreferences or nil
+  -- The model edited -- the connected one, or one picked from the list -- and the table its
+  -- values are read from; the save is held to the same model (edit_target.lua).
+  local modelReadFor, modelPrefs = EditTarget.current()
+  ui.modelReadFor = modelReadFor
 
   local cfg = DashboardLib.getThemeConfig(prefs, THEME_PATH, THEME_DEFAULTS, modelPrefs)
   for i = 1, SLOT_COUNT do
@@ -268,11 +269,10 @@ local function loadConfig(prefs)
 end
 
 local function saveConfig(prefs)
-  local session = type(_G) == "table" and _G.rfsuite and type(_G.rfsuite.session) == "table" and _G.rfsuite.session or nil
   -- Where the values land is the settings page's scope, not this module's: the library
-  -- writes the radio's standard values, or this model's own ones, which need the flight
-  -- controller's id -- without it the model scope saves nothing.
-  local modelPrefs = session and session.mcu_id and session.modelPreferences or nil
+  -- writes the radio's standard values, or this model's own ones, which need the model's
+  -- store -- without one the model scope saves nothing.
+  local modelPrefs = EditTarget.tableFor(ui.modelReadFor)
 
   local values = {}
   for i = 1, SLOT_COUNT do
@@ -296,29 +296,24 @@ local function saveConfig(prefs)
   end
   DashboardLib.setThemeConfig(prefs, THEME_PATH, values, modelPrefs)
 
-  -- The model's file is written whenever a flight controller is connected, as every theme's
+  -- The model's file is written whenever there is a model to edit, as every theme's
   -- module does, but it carries this save's values only in the model scope: there its answer is
   -- what the save reports. In the standard scope the values went into the radio's preferences,
   -- which the page's own save writes, and this save changed nothing in the model's file -- a
   -- failure to rewrite it is not a failure of this save.
   local modelScope = type(DashboardLib.getEditScope) == "function" and DashboardLib.getEditScope() == "model"
-  if session and session.mcu_id and modelPrefs then
-    local loadMod = loadScript(_G.rfsuite.paths.core .. "/lib/model_preferences.lua", "t")
-    if type(loadMod) == "function" then
-      local ok, MP = pcall(loadMod)
-      if ok and type(MP) == "table" and type(MP.saveByMcuId) == "function" then
-        local saved, err = MP.saveByMcuId(session.mcu_id, modelPrefs)
-        if modelScope then return saved, err end
-        return true
-      end
-    end
-    -- saveByMcuId's own word for a store that will not load; onSave turns it into a sentence.
-    if modelScope then return false, "unavailable" end
-  end
+  -- The model edited, saved through edit_target.lua: to the model the values were read for and no
+  -- other; nil where there is no model store at all.
+  local saved, err = EditTarget.save(ui.modelReadFor, not modelScope)
+  if saved ~= nil and modelScope then return saved, err end
   return true
 end
 
 local M = {}
+
+-- Reads and saves the model's values through edit_target.lua, so its settings can be edited for any
+-- model the card holds a store for, connected or not.
+M.offlineEdit = true
 
 function M.getHeaderActions()
   return { save = true, help = false }
