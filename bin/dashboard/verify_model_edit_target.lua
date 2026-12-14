@@ -304,10 +304,12 @@ local function run()
     local bTable = world.MP.loadByMcuId(MCU_B, true)
     bTable.dashboard.cfg_system_default_v_min = 17.5
     assert(world.MP.saveByMcuId(MCU_B, bTable))
-    -- A number field answers the position in its range, which starts at 5.0 V: 17.5 V is 125.
+    -- The Min row's number field, which answers the position in its range from 5.0 V: 17.5 V is 125.
     local function shows(children, want)
+      local after = false
       for _, c in ipairs(children) do
-        if type(c) == "table" and c.type == "numberEdit" and type(c.get) == "function" and c.get() == want then return true end
+        if type(c) == "table" and c.type == "label" and c.text == "Min" then after = true end
+        if after and type(c) == "table" and c.type == "numberEdit" and type(c.get) == "function" then return c.get() == want end
       end
       return false
     end
@@ -624,26 +626,14 @@ local function run()
     build(menuOlder)
     check(_G.__olderFactoryRead == MCU_A, "reload first: the older module was made while A was connected")
     world.session.mcu_id, world.session.modelPreferences = MCU_B, world.MP.loadByMcuId(MCU_B, true)
-    pcall(Page.onReload, { preferences = world.radio, i18n = nil, requestRebuild = function() end,
+    _G.__olderReloaded = 0
+    local reloadOk, reloadErr = pcall(Page.onReload, { preferences = world.radio, i18n = nil, requestRebuild = function() end,
       menu = { getCurrentMenuId = function() return menuOlder end } })
+    check(reloadOk, "reload first: the reload ran (" .. tostring(reloadErr) .. ")")
     check(_G.__olderFactoryRead == MCU_B, "reload first: the older module made again for B (" .. tostring(_G.__olderFactoryRead) .. ")")
+    check(_G.__olderReloaded == 1, "reload first: B's module reloaded once (" .. tostring(_G.__olderReloaded) .. ")")
     world.session.mcu_id, world.session.modelPreferences = MCU_A, world.MP.loadByMcuId(MCU_A, true)
     world.Target.clear()
-
-    -- Nothing picked, the older module drawn for A; B connects before the Save: the module the Save
-    -- would reach was made for B and never drawn, so it is not asked to save, and the pilot is told.
-    -- (A shipped module saves nothing undrawn by itself: it records its model when it builds.)
-    Page = mutated(PAGE)()
-    build(menuOlder)
-    world.session.mcu_id, world.session.modelPreferences = MCU_B, world.MP.loadByMcuId(MCU_B, true)
-    _G.__olderSaved = 0
-    local swapReport = saveOn(menuOlder)
-    check(_G.__olderSaved == 0 and swapReport ~= nil and swapReport.ok ~= true,
-      "board swapped before Save: the undrawn module not saved, said (" .. tostring(swapReport and swapReport.message) .. ")")
-    build(menuOlder)
-    saveOn(menuOlder)
-    check(_G.__olderSaved == 1, "board swapped, drawn again: Save reaches the module")
-    world.session.mcu_id, world.session.modelPreferences = MCU_A, world.MP.loadByMcuId(MCU_A, true)
 
     _G.__olderBuilt = 0
     ok, err, text = build("settings_dashboard_model_" .. hex("user/older") .. "_page")
@@ -653,10 +643,8 @@ end
 
 if selfTest then
   local MUTATIONS = {
-    { name = "the settings page saves a module it never drew", file = PAGE,
-      'if type(module) == "table" and module ~= ui.builtModule then', 'if false then' },
-    { name = "a Reload keeps the module the theme's file returned", file = PAGE,
-      '    loadedThemeConfigs[ui.activeTheme.configurePath .. "|" .. tostring(ui.activeScope) .. "|" .. tostring(ui.activeEdited)] = nil\n', '' },
+    { name = "a Reload keeps the modules the theme files returned", file = PAGE,
+      '  for key in pairs(loadedThemeConfigs) do loadedThemeConfigs[key] = nil end\n', '' },
     { name = "the picked model read through the session",
       'return target.mcuId, target.prefs, false', 'return live, s.modelPreferences, true' },
     { name = "another board saved with the reload signal",

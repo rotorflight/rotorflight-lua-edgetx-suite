@@ -412,12 +412,10 @@ end
 -- What a Reload throws away: the theme lists and the theme's module, so both are read afresh and
 -- the module's factory runs again. Only then is the Reload owed nothing but the theme's own reload.
 local function discardForReload()
-  -- The module the theme's file returned is dropped from the cache too: a file that returns its
-  -- module as a table read its values when it ran, and a Reload reads them again.
-  if ui.activeTheme and type(ui.activeTheme.configurePath) == "string" then
-    loadedThemeConfigs[ui.activeTheme.configurePath .. "|" .. tostring(ui.activeScope) .. "|" .. tostring(ui.activeEdited)] = nil
-  end
-  ui.builtModule = nil
+  -- Every module the theme files returned is dropped from the cache too: a file that returns its
+  -- module as a table read its values when it ran, for whichever model was edited then, and a
+  -- Reload reads them again.
+  for key in pairs(loadedThemeConfigs) do loadedThemeConfigs[key] = nil end
   ui.loaded = false
   ui.themes = nil
   ui.configurableThemes = nil
@@ -474,19 +472,6 @@ function M.onSave(ctx)
         message = t(ctx.i18n, "model_store_missing", "Connect the flight controller to save this model's settings")
       })
     end
-    return true
-  end
-  -- A module made after the last build -- the edited model changed between the build and the Save,
-  -- a board connected in between -- has shown the pilot nothing: its values are not saved.
-  if type(module) == "table" and module ~= ui.builtModule then
-    emitLog("theme settings save refused: the edited model changed since the page was drawn", "warn")
-    if type(ctx.reportSave) == "function" then
-      ctx.reportSave({
-        title = t(ctx.i18n, "save_error_title", "Error"),
-        message = t(ctx.i18n, "model_changed", "The model edited here changed; nothing was saved. Check the values and save again.")
-      })
-    end
-    if type(ctx.requestRebuild) == "function" then ctx.requestRebuild() end
     return true
   end
   -- A picked model that is not connected is saved to its own file alone: its model-scope save
@@ -609,8 +594,6 @@ function M.build(ctx)
     end
   end
 
-  -- The module the pilot is looking at: a Save is for this one and no other.
-  ui.builtModule = type(module) == "table" and module or nil
   if type(module) == "table" then
     if type(module.build) == "function" then
       module.build(ctx)
@@ -656,7 +639,6 @@ function M.onClose()
   ui.activePage = nil
   ui.activeTheme = nil
   ui.activeModule = nil
-  ui.builtModule = nil
   ui.loadError = nil
   ui.reloadOwed = nil
   Common = nil
