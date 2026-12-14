@@ -410,7 +410,7 @@ local function before(a, b)
 end
 
 local function startSort(i18n)
-  ui.sort = { rows = {}, next = 1, dupes = {}, counts = {}, live = connectedId(), liveName = liveCraftName(),
+  ui.sort = { rows = {}, next = 1, dupes = {}, counts = {}, counted = {}, live = connectedId(), liveName = liveCraftName(),
     unnamed = string.lower(t(i18n, "unnamed", "Unnamed")) }
 end
 
@@ -427,17 +427,17 @@ local function stepSort()
       local mid = math.floor((lo + hi) / 2)
       if before(row, sort.rows[mid]) then hi = mid - 1 else lo = mid + 1 end
     end
-    -- A pass stopped after the insertion and before `next` moved inserts this store again on the
-    -- next pass: equal keys sort after one another, so the copy would stand right before `lo`.
-    local prev = sort.rows[lo - 1]
-    if not (prev and prev.record == records[i]) then
-      table.insert(sort.rows, lo, row)
-      local name = records[i].name
-      if name then
-        sort.counts[name] = (sort.counts[name] or 0) + 1
-        if sort.counts[name] > 1 then sort.dupes[name] = true end
-      end
+    -- A pass stopped part way takes this store again on the next pass, so both halves are done once
+    -- per store whatever was done before the stop: the name counted (for namesakes), then the row
+    -- inserted -- equal keys sort after one another, so a copy would stand right before `lo`.
+    local name = records[i].name
+    if name and not sort.counted[records[i]] then
+      sort.counts[name] = (sort.counts[name] or 0) + 1
+      if sort.counts[name] > 1 then sort.dupes[name] = true end
+      sort.counted[records[i]] = true
     end
+    local prev = sort.rows[lo - 1]
+    if not (prev and prev.record == records[i]) then table.insert(sort.rows, lo, row) end
     sort.next = i + 1
   end
   if sort.next <= #records then return false end

@@ -1033,6 +1033,40 @@ local function run()
     end
     check(ui2 ~= nil and ui2.rows ~= nil and twice == 0 and #ui2.rows == 25, "ordering resumed after a stop: every store once (" .. twice .. " twice, "
       .. tostring(ui2 and ui2.rows and #ui2.rows) .. " rows)")
+    -- Two namesakes, and a pass stopped after a store's name was counted and before its row went in:
+    -- the store goes in once and the namesakes still carry their ids.
+    local world4 = newWorld({ eName = "Bravo" })
+    for i = 1, 20 do
+      assert(world4.MP.saveByMcuId(string.format("%024X", 400000 + i), { dashboard = {}, craft = { name = string.format("Victor %02d", i) } }))
+    end
+    local ui4
+    for i = 1, 200 do
+      local name, value = debug.getupvalue(world4.page.wakeup, i)
+      if not name then break end
+      if name == "ui" then ui4 = value end
+    end
+    build(world4)
+    while ui4 and ui4.job and not ui4.job.done do world4.page.wakeup() end
+    world4.page.wakeup()
+    if ui4 and ui4.sort then
+      -- Undo the last insertion of the pass, keep its count: as if the stop came between the two.
+      local lastRecord = ui4.job.records[ui4.sort.next - 1]
+      for k = #ui4.sort.rows, 1, -1 do
+        if ui4.sort.rows[k].record == lastRecord then table.remove(ui4.sort.rows, k) break end
+      end
+      ui4.sort.next = ui4.sort.next - 1
+    end
+    local _, listed4 = readAll(world4)
+    local once = {}
+    for _, row in ipairs(ui4 and ui4.rows or {}) do once[row.record.mcuId] = (once[row.record.mcuId] or 0) + 1 end
+    local extra = 0
+    for _, n in pairs(once) do if n > 1 then extra = extra + 1 end end
+    local shown4 = texts(listed4)
+    check(ui4 ~= nil and ui4.rows ~= nil and #ui4.rows == 25 and extra == 0
+      and string.find(shown4, "Bravo (DCBA98)", 1, true) ~= nil and string.find(shown4, "Bravo (66FFEE)", 1, true) ~= nil,
+      "ordering resumed between count and insert: each store once, namesakes told apart")
+    check(not string.find(shown4, "Victor %d+ %("), "ordering resumed between count and insert: a store counted once, no id on a unique name")
+
     -- The order complete and its build request lost: the next wakeups still ask until it is drawn.
     local world3 = newWorld()
     local ui3
@@ -1087,7 +1121,8 @@ if selfTest then
     { name = "the connected model's late name not shown", 'if live ~= nil and record.mcuId == live and liveName ~= nil then record.name = liveName end', '' },
     { name = "Reset all drops the pending switch", '    refreshModelHalf(ui.readFor, modelPrefs)\n  else', '    readModelHalf(ui.readFor, modelPrefs)\n  else' },
     { name = "a stop while measuring text swallowed", '      if (type(isStop) == "function" and isStop(w)) or string.find(tostring(w), "CPU limit", 1, true) then error(w, 0) end\n', '' },
-    { name = "a store inserted twice after a stop", '    if not (prev and prev.record == records[i]) then', '    if true then' },
+    { name = "a store inserted twice after a stop", 'if not (prev and prev.record == records[i]) then table.insert', 'if true then table.insert' },
+    { name = "a name counted twice after a stop", 'if name and not sort.counted[records[i]] then', 'if name then' },
     { name = "an ordered list not asked for again", '  elseif ui.job and ui.job.done and (not ui.rows or ui.listDrawn == false) and', '  elseif ui.job and ui.job.done and not ui.rows and' },
     { name = "the tile only with themes", '      entries, modelEntries, menus = first, firstModel, firstMenus', '      if #found == 0 then first, firstMenus = {}, {} end\n      entries, modelEntries, menus = first, firstModel, firstMenus', file = BUILDER },
   }
