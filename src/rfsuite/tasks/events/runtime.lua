@@ -88,6 +88,10 @@ local state = {
   -- The re-ask's code failed to load (a load stopped by the instruction limit, say); not tried
   -- again before this time. Cleared with the link and with a kept flight's end.
   reaskLoadAfter = 0,
+  -- A kept flight was just ended as a new session, and no disarmed pass has come since: the MSP
+  -- runtime may still hold the old flight's armed state, so only a current armed reading counts as
+  -- this session's first arm (stopBatteryReask).
+  reaskAfterKept = false,
 }
 
 -- The argument a runner's wakeup is called with. One table for every call rather than a
@@ -207,6 +211,7 @@ local function endKeptFlight(session)
   -- asked again until this session's first arm.
   state.armedThisLink = false
   state.reaskLoadAfter = 0
+  state.reaskAfterKept = true
   if BatteryReask and type(BatteryReask.reset) == "function" then
     pcall(BatteryReask.reset, "kept flight ended")
   end
@@ -328,6 +333,7 @@ local function publishConnected(val)
   if val == false and not state.flightKept then
     state.armedThisLink = false
     state.reaskLoadAfter = 0
+    state.reaskAfterKept = false
     if BatteryReask and type(BatteryReask.reset) == "function" then
       pcall(BatteryReask.reset, "link down")
     end
@@ -451,12 +457,13 @@ end
 -- across the swap (a backup supply), the link does not go down and the re-ask stays ended.
 local function stopBatteryReask(why)
   if state.armedThisLink then return end
-  -- Only an armed state received since the link came up is an arm of this link. The MSP runtime
-  -- keeps its last armed state across a link loss, so right after a kept flight is ended for want
-  -- of a reading (settleFlightAfterGap), `armed` can still be the old flight's.
-  -- A check that did not finish (the instruction limit) decides nothing: it is made again on the
-  -- next armed pass.
-  if MspRuntime and type(MspRuntime.armedReading) == "function" then
+  -- Right after a kept flight is ended for want of a reading (settleFlightAfterGap), the MSP
+  -- runtime can still hold the old flight's armed state; until a disarmed pass, only an armed
+  -- reading received since the link came back counts. A check that did not finish (the
+  -- instruction limit) decides nothing and is made again on the next armed pass. Everywhere else
+  -- the runtime's armed state stands: a dashboard that decodes its own telemetry may have no
+  -- radio sensor rows for armedReading() to read.
+  if state.reaskAfterKept and MspRuntime and type(MspRuntime.armedReading) == "function" then
     local ok, armedNow, current = pcall(MspRuntime.armedReading)
     if not ok or armedNow ~= true or current ~= true then return end
   end
@@ -559,6 +566,7 @@ function Events.reset()
   -- So does the battery configuration re-ask: its first-arm end and its load hold.
   state.armedThisLink = false
   state.reaskLoadAfter = 0
+  state.reaskAfterKept = false
   if BatteryReask and type(BatteryReask.reset) == "function" then
     pcall(BatteryReask.reset, "events reset")
   end
@@ -736,6 +744,7 @@ function Events.wakeup(carry)
 
     local onconnectActive = false
     if state.linkStableUp and not armed and not refused and armedKnown then
+      state.reaskAfterKept = false
       local onconnect = ensureEventRunner("onconnect")
       if onconnect then
         local wasActive = false

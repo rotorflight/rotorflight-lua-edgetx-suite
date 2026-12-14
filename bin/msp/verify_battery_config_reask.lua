@@ -23,7 +23,9 @@
 --                   than the first pause and grow apart, one at a time;
 --   armed           the connect read lost and the craft armed before the first re-ask: no
 --                   request goes out while armed, and none after the disarm either -- the
---                   re-ask ends at the first arm of a connection;
+--                   re-ask ends at the first arm of a connection. Also where the radio has no
+--                   sensor rows for the armed state (the dashboard decodes its own telemetry) and
+--                   where those rows are old: the arm the MSP runtime reads still ends it;
 --   link down       a link that armed (which ended its re-ask) goes down: no request while it is
 --                   down, and on the next link, whose connect read is lost too, the re-ask runs
 --                   again and reads the configuration;
@@ -369,17 +371,24 @@ do
 end
 
 -- armed: the craft armed before the first re-ask; nothing while armed, nothing after the disarm.
-do
+-- Three ways the radio answers for the armed state's sensor rows: as received, none at all, old.
+for _, rows in ipairs({ "rows", "no rows", "old rows" }) do
+  local tag = rows == "rows" and "armed" or ("armed, " .. rows)
   local widget = newWorld(3)
-  check(connect(widget), "armed: the connect finishes")
+  local Msp = _G.rfsuite.require("tasks/msp/runtime.lua")
+  local reading = Msp.armedReading
+  if rows == "no rows" then Msp.armedReading = function() return nil end end
+  if rows == "old rows" then Msp.armedReading = function() return true, false end end
+  check(connect(widget), tag .. ": the connect finishes")
   local armedFrom = w.cycle
   for _ = 1, 300 do cycle(widget, true) end
-  check(readsSince(armedFrom) == 0, "armed: no request while armed", "requests: " .. readsSince(armedFrom))
+  check(readsSince(armedFrom) == 0, tag .. ": no request while armed", "requests: " .. readsSince(armedFrom))
   local disarmedFrom = w.cycle
   for _ = 1, 900 do cycle(widget, false) end
-  check(readsSince(disarmedFrom) == 0, "armed: none after the disarm either (first arm ends the re-ask)",
+  Msp.armedReading = reading
+  check(readsSince(disarmedFrom) == 0, tag .. ": none after the disarm either (first arm ends the re-ask)",
     "requests: " .. readsSince(disarmedFrom))
-  check(w.writes == 0, "armed: nothing is written", "writes: " .. w.writes)
+  check(w.writes == 0, tag .. ": nothing is written", "writes: " .. w.writes)
 end
 
 -- link down: the re-ask stops with the link, and the next link reads at its connect.
