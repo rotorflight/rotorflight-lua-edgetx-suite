@@ -454,9 +454,11 @@ local function stopBatteryReask(why)
   -- Only an armed state received since the link came up is an arm of this link. The MSP runtime
   -- keeps its last armed state across a link loss, so right after a kept flight is ended for want
   -- of a reading (settleFlightAfterGap), `armed` can still be the old flight's.
+  -- A check that did not finish (the instruction limit) decides nothing: it is made again on the
+  -- next armed pass.
   if MspRuntime and type(MspRuntime.armedReading) == "function" then
     local ok, armedNow, current = pcall(MspRuntime.armedReading)
-    if ok and (armedNow ~= true or current ~= true) then return end
+    if not ok or armedNow ~= true or current ~= true then return end
   end
   state.armedThisLink = true
   if BatteryReask and type(BatteryReask.stop) == "function" then

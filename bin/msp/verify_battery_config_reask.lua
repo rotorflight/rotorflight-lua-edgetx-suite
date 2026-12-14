@@ -38,7 +38,8 @@
 --                   the configuration is still read;
 --   not confirmed   the link lost while armed and back with frames that carry no armed state: the
 --                   kept flight is ended after its wait as a new session, and its lost connect
---                   read is asked again;
+--                   read is asked again -- also when the first armed-state check after the
+--                   settlement raises;
 --   load fails      the re-ask's module fails to load once: it is loaded again a little later,
 --                   and the configuration is read;
 --   blocked queue   another client's unanswered request holds the queue for a minute and a half,
@@ -529,8 +530,10 @@ local function readWithin(widget, limit)
   return nil
 end
 
--- not confirmed: no armed state after the gap, so the kept flight ends after its wait.
-do
+-- not confirmed: no armed state after the gap, so the kept flight ends after its wait. Run twice:
+-- the second time the first armed-state check after the settlement raises.
+for _, interrupt in ipairs({ false, true }) do
+  local tag = interrupt and "not confirmed, check raises" or "not confirmed"
   local widget = newWorld(0)
   local Log = _G.rfsuite.require("lib/log.lua")
   local emit, outcome = Log.emit, nil
@@ -538,7 +541,15 @@ do
     if string.find(tostring(msg), "link back after a loss in flight", 1, true) then outcome = tostring(msg) end
     return emit(tag, msg, ...)
   end
-  check(connect(widget), "not confirmed: the connect finishes")
+  check(connect(widget), tag .. ": the connect finishes")
+  local Msp = _G.rfsuite.require("tasks/msp/runtime.lua")
+  local reading, raisedAt = Msp.armedReading, nil
+  if interrupt then
+    Msp.armedReading = function(...)
+      if raisedAt == nil and outcome ~= nil then raisedAt = w.cycle error("CPU limit (simulated)") end
+      return reading(...)
+    end
+  end
   w.drop = 3
   for _ = 1, 50 do cycle(widget, true) end
   for _ = 1, 60 do cycle(widget, nil) end
@@ -549,14 +560,18 @@ do
   for _ = 1, 80 do cycle(widget, false) end
   w.noArm = nil
   local done = connect(widget)
-  check(done, "not confirmed: the connect after the gap finishes")
-  check(readsSince(from) == 3 and not configRead(), "not confirmed: its connect read is lost",
+  check(done, tag .. ": the connect after the gap finishes")
+  check(readsSince(from) == 3 and not configRead(), tag .. ": its connect read is lost",
     "requests: " .. readsSince(from) .. ", configuration read: " .. tostring(configRead()))
   local at = readWithin(widget, REASK_WITHIN_CYCLES)
   Log.emit = emit
+  Msp.armedReading = reading
   check(outcome ~= nil and string.find(outcome, "not confirmed", 1, true) ~= nil,
-    "not confirmed: the kept flight was ended for want of an armed reading", tostring(outcome))
-  check(at ~= nil, "not confirmed: the configuration is asked again and read",
+    tag .. ": the kept flight was ended for want of an armed reading", tostring(outcome))
+  if interrupt then
+    check(raisedAt ~= nil, tag .. ": an armed-state check after the settlement raised", tostring(raisedAt))
+  end
+  check(at ~= nil, tag .. ": the configuration is asked again and read",
     at and ("after " .. at .. " cycles") or ("not within " .. REASK_WITHIN_CYCLES .. " cycles"))
 end
 
