@@ -74,6 +74,12 @@ local function readPicked(target)
   local CS = configStore()
   local P = modelStore()
   if not (CS and P) then return nil, "unavailable" end
+  -- A model picked while it was connected has no path yet; its file is where a connect finds it.
+  if type(target.path) ~= "string" and type(P.buildPath) == "function" then target.path = P.buildPath(target.mcuId) end
+  if type(target.path) ~= "string" then
+    target.unreadable = true
+    return nil, "missing_mcu_id"
+  end
   local store = CS.new({ name = "model preferences", schema = P.MODEL_SCHEMA })
   local prefs, info = store:load(target.path, { recover = false, legacy = false, messages = {} })
   -- A read cut off at the instruction limit (the tool runs inside the dashboard there) is no
@@ -105,6 +111,12 @@ function M.set(mcuId, path)
   if not s then return false, "unavailable" end
   M.clear()
   if mcuId == nil then return true end
+  -- The connected board itself is edited in the session's table and needs no copy, nor a path.
+  if connectedId(s) == mcuId then
+    s.dashboardEditTarget = { mcuId = mcuId, path = path }
+    log("info", "edit target %s picked (connected)", tostring(mcuId))
+    return true
+  end
   local P = modelStore()
   if not P then return false, "unavailable" end
   path = path or P.buildPath(mcuId)
@@ -113,8 +125,7 @@ function M.set(mcuId, path)
     return false, "missing_mcu_id"
   end
   local target = { mcuId = mcuId, path = path }
-  -- The connected board itself is edited in the session's table and needs no copy.
-  if connectedId(s) ~= mcuId then
+  do
     local prefs, err = readPicked(target)
     if not prefs then return false, err end
   end

@@ -589,7 +589,7 @@ local function run()
     world.Target.set(MCU_B)
 
     ok, err, text = build("settings_dashboard_model_" .. hex("system/urban") .. "_page")
-    check(ok and string.find(text, "Own settings for this model: Bravo", 1, true) ~= nil, "settings page, urban, B picked: opened for Bravo (" .. tostring(err or text) .. ")")
+    check(ok and string.find(text, "Per-model settings: Bravo", 1, true) ~= nil, "settings page, urban, B picked: opened for Bravo (" .. tostring(err or text) .. ")")
 
     ok, err = build("settings_dashboard_settings_" .. hex("system/urban") .. "_page")
     check(ok and world.Target.picked() == nil, "settings page: the standard values clear the pick (" .. tostring(err) .. ")")

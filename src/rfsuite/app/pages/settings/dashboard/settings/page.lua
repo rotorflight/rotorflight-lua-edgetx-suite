@@ -553,28 +553,48 @@ function M.build(ctx)
   end
   ui.reloadOwed = nil
 
+  -- A picked model that is not connected keeps its page when a connected model's link drops: its
+  -- edit does not need that link. The connected model's page leaves as every page does.
+  if ui.activeScope == "model" and EditTarget.picked() ~= nil then
+    local _, _, connected = EditTarget.current()
+    M.handlesDisconnect = (connected == false) or nil
+  else
+    M.handlesDisconnect = nil
+  end
+
   -- Which values the page edits, above whatever the theme draws: the theme's module is the same
-  -- in both scopes and cannot say it.
+  -- in both scopes and cannot say it. A model's values under a coloured bar naming the model, the
+  -- standard values under a plain line.
   if ui.activeTheme ~= nil then
-    local scopeText
     if ui.activeScope == "model" then
-      scopeText = t(ctx.i18n, "scope_model", "Own settings for this model")
+      local scopeText = t(ctx.i18n, "scope_model_banner", "Per-model settings")
       local name = editedModelName()
       if name then scopeText = scopeText .. ": " .. name end
+      local _, _, connected = EditTarget.current()
+      if connected then scopeText = scopeText .. " " .. t(ctx.i18n, "scope_connected", "(connected)") end
+      ctx.children[#ctx.children + 1] = {
+        type = "rectangle", x = ctx.x, y = ctx.y, w = ctx.w, h = SCOPE_LABEL_H + 6,
+        color = Palette.accent, filled = true
+      }
+      ctx.children[#ctx.children + 1] = {
+        type = "label", x = ctx.x + 8, y = ctx.y + 3, w = ctx.w - 16,
+        text = fitToRow(scopeText, SMLSIZE, ctx.w - 16), color = Palette.accentText, font = SMLSIZE
+      }
+      ctx.y = ctx.y + SCOPE_LABEL_H + 12
+      if type(ctx.h) == "number" then ctx.h = ctx.h - SCOPE_LABEL_H - 12 end
     else
-      scopeText = t(ctx.i18n, "scope_standard", "Standard values for all models")
+      ctx.children[#ctx.children + 1] = {
+        type = "label",
+        x = ctx.x,
+        y = ctx.y,
+        w = ctx.w,
+        text = t(ctx.i18n, "scope_standard", "Standard values for all models"),
+        color = Palette.text,
+        font = SMLSIZE
+      }
+      ctx.y = ctx.y + SCOPE_LABEL_H
+      if type(ctx.h) == "number" then ctx.h = ctx.h - SCOPE_LABEL_H end
     end
-    ctx.children[#ctx.children + 1] = {
-      type = "label",
-      x = ctx.x,
-      y = ctx.y,
-      w = ctx.w,
-      text = scopeText,
-      color = Palette.text,
-      font = SMLSIZE
-    }
-    ctx.y = ctx.y + SCOPE_LABEL_H
-    if type(ctx.h) == "number" then ctx.h = ctx.h - SCOPE_LABEL_H end
 
     if ui.activeScope == "model" and not modelStoreReady() then
       ctx.children[#ctx.children + 1] = {

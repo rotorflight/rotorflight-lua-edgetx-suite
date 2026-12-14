@@ -212,9 +212,6 @@ local CHOICE = {
   theme_preflight = "Theme#1",
   theme_inflight = "Inflight Override#1",
   theme_postflight = "Postflight Override#1",
-  model_theme_preflight = "Theme#2",
-  model_theme_inflight = "Inflight Override#2",
-  model_theme_postflight = "Postflight Override#2",
 }
 
 local function shown(choice)
@@ -634,144 +631,18 @@ local function run()
     check(#world.saves == 0, "no flight controller: no model store written")
   end
 
-  -- Another flight controller identified while the page is open: the first model's missing theme
-  -- is neither offered on the second one's select nor written into the second one's file.
+  -- With a model connected the Theme page writes the radio's file alone: a model's own theme is
+  -- set on that model's page under Per-Model Settings.
   do
     local radio, model = freshValues()
     model.model_theme_preflight = "system/gone"
     local world = newWorld(radio, model, true)
     local choices = build(world)
-    check(shown(choices["Theme#2"]) == "gone (not installed)", "model switch: first model's theme shown as not installed")
-    local otherMcu = "FEDCBA9876543210FEDCBA98"
-    world.session.mcu_id = otherMcu
-    world.session.modelPreferences = { dashboard = { overrides = true, model_theme_preflight = "system/urban",
-      model_theme_inflight = "nil", model_theme_postflight = "nil" } }
-    choices = build(world)
-    local choice = choices["Theme#2"]
-    check(choice ~= nil and indexOf(choice, "gone (not installed)") == nil, "model switch: the first model's entry is not offered for the second")
-    check(shown(choice) == "Urban", "model switch: the second model's own theme shown (got " .. tostring(shown(choice)) .. ")")
-    local inflight = choices["Inflight Override#1"]
-    inflight.set(indexOf(inflight, "Default"))
-    save(world)
-    local s = world.saves[#world.saves]
-    check(s ~= nil and s.id == otherMcu, "model switch: saved to the second model's store")
-    check(s ~= nil and s.prefs.dashboard.model_theme_preflight == "system/urban", "model switch: the second model's theme kept (got " .. tostring(s and s.prefs.dashboard.model_theme_preflight) .. ")")
-  end
-
-  -- Model A with one missing theme, then model B with another, for each of the model's three
-  -- selects: B offers only its own, and a save writes B's path into B's file.
-  for _, key in ipairs({ "model_theme_preflight", "model_theme_inflight", "model_theme_postflight" }) do
-    local tag = "A to B, " .. key .. ": "
-    local radio, model = freshValues()
-    model[key] = "user/old"
-    local world = newWorld(radio, model, true)
-    build(world)
-    local otherMcu = "FEDCBA9876543210FEDCBA98"
-    local dashB = { overrides = true, model_theme_preflight = "system/urban", model_theme_inflight = "nil",
-      model_theme_postflight = "nil" }
-    dashB[key] = "system/gone"
-    world.session.mcu_id = otherMcu
-    world.session.modelPreferences = { dashboard = dashB }
-    local choices = build(world)
-    local choice = choices[CHOICE[key]]
-    check(shown(choice) == "gone (not installed)", tag .. "B's own missing theme shown (got " .. tostring(shown(choice)) .. ")")
-    for _, k in ipairs({ "model_theme_preflight", "model_theme_inflight", "model_theme_postflight" }) do
-      check(indexOf(choices[CHOICE[k]], "old (not installed)") == nil, tag .. "A's missing theme not offered on B's " .. k)
-    end
-    local inflight = choices["Inflight Override#1"]
-    inflight.set(indexOf(inflight, "Default"))
-    save(world)
-    local s = world.saves[#world.saves]
-    check(s ~= nil and s.id == otherMcu and s.prefs.dashboard[key] == "system/gone", tag .. "B's own path saved into B's file")
-  end
-
-  -- Opened before the flight controller answered: its missing theme is named once it is read.
-  do
-    local radio, model = freshValues()
-    model.model_theme_inflight = "user/old"
-    local world = newWorld(radio, nil, false)
-    build(world)
-    world.session.mcu_id = MCU
-    world.session.modelPreferences = { dashboard = model }
-    local choices = build(world)
-    check(shown(choices["Inflight Override#2"]) == "old (not installed)", "late identification: named once read (got " .. tostring(shown(choices["Inflight Override#2"])) .. ")")
-    save(world)
-    local s = world.saves[#world.saves]
-    check(s ~= nil and s.prefs.dashboard.model_theme_inflight == "user/old", "late identification: kept by a save")
-  end
-
-  -- The same flight controller back after a dropped link: the entry is still offered and kept.
-  do
-    local radio, model = freshValues()
-    model.model_theme_preflight = "user/old"
-    local world = newWorld(radio, model, true)
-    build(world)
-    local prefsTable = world.session.modelPreferences
-    world.session.mcu_id, world.session.modelPreferences = nil, nil
-    build(world)
-    world.session.mcu_id, world.session.modelPreferences = MCU, prefsTable
-    local choice = build(world)["Theme#2"]
-    check(shown(choice) == "old (not installed)", "reconnect: still named (got " .. tostring(shown(choice)) .. ")")
-  end
-
-  -- A pick and the pick back on the model's missing theme, then the link lost: no model edit is
-  -- left, so the save reports ok; a pick left standing reports the model unsaved.
-  do
-    local radio, model = freshValues()
-    model.model_theme_preflight = "user/old"
-    local world = newWorld(radio, model, true)
-    local choice = build(world)["Theme#2"]
-    choice.set(indexOf(choice, "Urban"))
-    choice = build(world)["Theme#2"]
-    choice.set(indexOf(choice, "old (not installed)"))
-    world.session.mcu_id, world.session.modelPreferences = nil, nil
-    build(world)
-    local ok, report = save(world)
-    check(ok, "pick back, link lost: save ok (" .. tostring(report and report.message) .. ")")
-    check(not unsaved(world), "pick back, link lost: nothing unsaved")
-
-    local radio2, model2 = freshValues()
-    model2.model_theme_preflight = "user/old"
-    local world2 = newWorld(radio2, model2, true)
-    choice = build(world2)["Theme#2"]
-    choice.set(indexOf(choice, "Urban"))
-    world2.session.mcu_id, world2.session.modelPreferences = nil, nil
-    build(world2)
-    ok = save(world2)
-    check(not ok, "pick left, link lost: save reported failed")
-    check(unsaved(world2), "pick left, link lost: still unsaved")
-  end
-
-  -- The model's theme edited, its save failed, the link lost, Save again: still failed, still
-  -- unsaved -- the edit is not taken for written by the failed attempt.
-  do
-    local radio, model = freshValues()
-    model.model_theme_preflight = "user/old"
-    local world = newWorld(radio, model, true)
-    world.failModel = true
-    local choice = build(world)["Theme#2"]
-    choice.set(indexOf(choice, "Urban"))
-    local ok = save(world)
-    check(not ok, "model edit, failed save: reported failed")
-    world.session.mcu_id, world.session.modelPreferences = nil, nil
-    build(world)
-    ok = save(world)
-    check(not ok, "model edit, failed save, link lost: still reported failed")
-    check(unsaved(world), "model edit, failed save, link lost: still unsaved")
-  end
-
-  -- A model save that fails: reported, and the page stays unsaved.
-  do
-    local radio, model = freshValues()
-    model.model_theme_preflight = "user/old"
-    local world = newWorld(radio, model, true)
-    world.failModel = true
-    local choices = build(world)
+    check(choices["Theme#2"] == nil, "connected: no model select on the Theme page")
     local inflight = choices["Inflight Override#1"]
     inflight.set(indexOf(inflight, "Urban"))
-    local ok = save(world)
-    check(not ok, "failed model save: reported failed")
-    check(unsaved(world), "failed model save: still unsaved")
+    save(world)
+    check(#world.saves == 0, "connected: no model file written by the Theme page")
   end
 
   -- Closed and opened again: the page reads the stored theme again and still names it.
@@ -800,24 +671,6 @@ local function run()
     choices = build(world)
     check(indexOf(choices["Theme#1"], "old (not installed)") == nil, "replaced and reopened: the entry is gone")
     check(shown(choices["Theme#1"]) == "Urban", "replaced and reopened: the replacement shown")
-  end
-
-  -- Connected, nothing edited: the model store receives exactly what it held.
-  do
-    local radio, model = freshValues()
-    model.model_theme_inflight = "system/gone"
-    local before = copy(model)
-    local world = newWorld(radio, model, true)
-    build(world)
-    save(world)
-    local s = world.saves[#world.saves]
-    local same = s ~= nil
-    if s then
-      for k, v in pairs(before) do
-        if k ~= "model_override" and s.prefs.dashboard[k] ~= v then same = false end
-      end
-    end
-    check(same, "connected, no edit: model store written back unchanged")
   end
 end
 
@@ -848,12 +701,8 @@ if selfTest then
       'local own = byPath[cacheKey]\n  if own then return own end', 'local own = byPath[next(byPath) or cacheKey]\n  if own then return own end' },
     { name = "not-installed answer removed",
       'if theme == false then return NOT_INSTALLED_ID end', '' },
-    { name = "model entries not cleared on another model's read",
-      'for i = 1, #MODEL_KEYS do ui.notInstalled[MODEL_KEYS[i]] = nil end', '' },
     { name = "a pick not marked unsaved",
       '    ui.config[key] = nextPath\n    ui.runtime.markDirty()', '    ui.config[key] = nextPath' },
-    { name = "the model half taken for saved after a failed write",
-      'if modelOk ~= false then snapshotModelHalf() end', 'snapshotModelHalf()' },
     { name = "nothing stored answered by the first theme listed",
       'isSelection(src.theme_preflight) and src.theme_preflight or DEFAULT_THEME', 'src.theme_preflight or "system/@aerc"' },
   }

@@ -1,12 +1,20 @@
--- Settings > Dashboard > Settings > Per-Model Settings: what the connected model changes.
+-- Settings > Dashboard > Settings > Per-Model Settings: the models the card holds a store for, and
+-- the page of one of them.
 --
--- First, one row per theme the model draws opens that theme's settings in the model's scope.
--- Below them, the page lists every theme setting the model's own file holds, beside the standard
--- value it replaces, and lets each one -- or all of them -- be removed again. A removed override
--- is not set to anything: the model then reads the standard value, so a later change of the
--- standard reaches it.
+-- The list: every model with a store on the card -- the connected one first, then those with
+-- settings of their own, then the rest, by name -- read one store per pass under a loading bar
+-- (model_list.lua). A model is named by the craft name its flight controller reported; without
+-- one, and where two share a name, the last six characters of its id say which it is. A store
+-- that cannot be read is listed and cannot be opened.
 --
--- Those buttons open entries of this page's own menu list, which the dashboard settings builder
+-- A model's page, under a bar naming the model: its own-settings switch and its theme (per flight
+-- phase where Per-Phase Themes is on), one row per theme it draws that opens that theme's settings
+-- for this model alone, and every theme setting the model's file holds beside the standard value
+-- it replaces, each with Reset, and Reset all. The tapped model is the one edited, whether it is
+-- connected or not, and connecting or unplugging a flight controller does not change it
+-- (edit_target.lua): its values are read for it and saved only into its file.
+--
+-- The theme rows open entries of this page's own menu list, which the dashboard settings builder
 -- fills with the model-scope theme entries. The menu registry opens an entry of the list that
 -- belongs to the current menu id, and this page's id is that menu id, so opening one of them is
 -- the same step a tile press takes, and going back returns here.
@@ -17,12 +25,21 @@ local function loadModule(path)
   return chunk()
 end
 
+local function requireModule(path)
+  if _G.rfsuite and _G.rfsuite.require then return _G.rfsuite.require(path) end
+  return loadModule(path)
+end
+
 local Palette = _G.rfsuite and _G.rfsuite.palette or (_G.rfsuite and _G.rfsuite.require or loadModule)("ui/palette.lua")
 
 local Common = nil
 local Controls = nil
 local DashboardLib = nil
 local ConfirmDialog = nil
+local EditTarget = nil
+local ModelList = nil
+local LoadingOverlay = nil
+local Log = nil
 
 local M = {}
 
@@ -32,6 +49,7 @@ local ui = {
   config = {},
   themes = nil,
   notice = nil,
+  view = "list",
 }
 
 ui.runtime = nil
@@ -40,6 +58,16 @@ local t = nil
 local NOTE_LINE_H = 24
 local RESET_BTN_W = 96
 local THEME_BTN_W = 240
+local BANNER_H = 30
+local MODEL_KEYS = { "overrides", "model_theme_preflight", "model_theme_inflight", "model_theme_postflight" }
+local THEME_KEYS = { "model_theme_preflight", "model_theme_inflight", "model_theme_postflight" }
+local NOT_INSTALLED_ID = -1
+
+local function log(level, fmt, ...)
+  if Log and type(Log.emitf) == "function" then
+    Log.emitf("dashboard.models", level, fmt, ...)
+  end
+end
 
 local function ensureDeps()
   if not Common then
@@ -50,6 +78,13 @@ local function ensureDeps()
   end
   if not DashboardLib then
     DashboardLib = loadModule("app/pages/settings/dashboard/lib.lua")
+  end
+  if not EditTarget then
+    EditTarget = requireModule("app/pages/settings/dashboard/edit_target.lua")
+  end
+  if Log == nil then
+    local ok, mod = pcall(requireModule, "lib/log.lua")
+    Log = ok and mod or false
   end
   if not ui.runtime then
     ui.runtime = Common.createFormRuntime(ui)
@@ -65,13 +100,6 @@ local function getSession()
   return nil
 end
 
--- The model's store is addressed by the flight controller's id, so nothing can be read from it
--- or written to it without one.
-local function modelStoreReady()
-  local session = getSession()
-  return session ~= nil and session.mcu_id ~= nil and type(session.modelPreferences) == "table"
-end
-
 local function getPreferences(ctx)
   if ctx and type(ctx.preferences) == "table" then return ctx.preferences end
   local root = type(_G) == "table" and _G.rfsuite or nil
@@ -79,26 +107,66 @@ local function getPreferences(ctx)
   return nil
 end
 
--- The name the connected model goes by: the flight controller's craft name where it has one,
--- the name its store recorded for it, and the radio's model name otherwise.
-local function connectedModelName()
+local function radioDashboard(ctx)
+  local prefs = getPreferences(ctx)
+  return prefs and type(prefs.dashboard) == "table" and prefs.dashboard or {}
+end
+
+-- The id of the board connected now with its store loaded, or nil.
+local function connectedId()
   local session = getSession()
-  if session then
-    if type(session.modelName) == "string" and session.modelName ~= "" then
-      return session.modelName
-    end
-    local craft = type(session.modelPreferences) == "table" and session.modelPreferences.craft or nil
-    if type(craft) == "table" and type(craft.name) == "string" and craft.name ~= "" then
-      return craft.name
-    end
-  end
-  if type(model) == "table" and type(model.getInfo) == "function" then
-    local ok, info = pcall(model.getInfo)
-    if ok and type(info) == "table" and type(info.name) == "string" and info.name ~= "" then
-      return info.name
-    end
-  end
+  if session and session.mcu_id ~= nil and type(session.modelPreferences) == "table" then return session.mcu_id end
   return nil
+end
+
+-- The name a store goes by: its craft name, or "Unnamed"; the last six characters of the id where
+-- the name alone does not tell it apart.
+local function shortId(id)
+  local s = tostring(id or "")
+  return string.sub(s, -6)
+end
+
+local function modelLabel(i18n, record, duplicates)
+  local name = record.name
+  if name == nil then
+    return t(i18n, "unnamed", "Unnamed") .. " (" .. shortId(record.mcuId) .. ")"
+  end
+  if duplicates and duplicates[name] then return name .. " (" .. shortId(record.mcuId) .. ")" end
+  return name
+end
+
+-- A text cut to a width with "...", as the settings page cuts a row (fitToRow there).
+local ELLIPSIS = "..."
+local function textWidth(text, font)
+  local fn = lcd and lcd.sizeText
+  if type(fn) == "function" then
+    local ok, w = pcall(fn, text, font)
+    w = tonumber(w)
+    if ok and w then return w end
+  end
+  return #text * 7
+end
+
+local function fitToWidth(text, font, maxW)
+  if type(maxW) ~= "number" or maxW <= 0 or textWidth(text, font) <= maxW then return text end
+  local room = maxW - textWidth(ELLIPSIS, font)
+  local best, lo, hi = 0, 0, #text - 1
+  while lo <= hi do
+    local mid = math.floor((lo + hi) / 2)
+    local n = mid
+    while n > 0 do
+      local byte = string.byte(text, n + 1)
+      if not byte or byte < 0x80 or byte >= 0xC0 then break end
+      n = n - 1
+    end
+    if textWidth(string.sub(text, 1, n), font) <= room then
+      if n > best then best = n end
+      lo = mid + 1
+    else
+      hi = mid - 1
+    end
+  end
+  return (string.gsub(string.sub(text, 1, best), "[%.%s:]+$", "")) .. ELLIPSIS
 end
 
 local function formatValue(i18n, value)
@@ -134,88 +202,6 @@ local function appendNote(children, x, y, w, text)
     end
   end
   return lines * NOTE_LINE_H
-end
-
--- Writes the model's store and says on the page whether it worked, because the header's Save
--- is not involved: a reset is saved the moment it is pressed.
-local function saveModel(i18n)
-  local session = getSession()
-  -- A module that will not load answers as saveByMcuId does when it has no store: "unavailable".
-  local ok, err = false, "unavailable"
-  local chunk = loadScript(_G.rfsuite.paths.core .. "/lib/model_preferences.lua", "t")
-  if type(chunk) == "function" then
-    local loaded, MP = pcall(chunk)
-    if loaded and type(MP) == "table" and type(MP.saveByMcuId) == "function" then
-      ok, err = MP.saveByMcuId(session.mcu_id, session.modelPreferences)
-    end
-  end
-  if ok then
-    ui.notice = t(i18n, "reset_saved", "Saved")
-  else
-    ui.notice = t(i18n, "save_error_message", "Save failed") .. ": " .. Common.saveFailureReason(i18n, err, true)
-  end
-  ui.runtime.markDirty()
-  return ok
-end
-
--- Removes one override, or all of them with `key` nil, and saves. A model whose switch was only
--- inferred from the settings in its file would lose it with the last one, so the switch is
--- written down first: removing overrides is not turning them off.
-local function resetOverrides(i18n, key)
-  if not modelStoreReady() then
-    ui.notice = t(i18n, "model_store_missing", "Connect the flight controller to change this model's settings")
-    ui.runtime.markDirty()
-    return
-  end
-  local modelPrefs = getSession().modelPreferences
-  local modelDashboard = modelPrefs.dashboard
-  -- Keep the removed values so a failed write leaves the session's model table unchanged.
-  local modelPrevious = {}
-  local overridesInferred = type(modelDashboard) == "table" and modelDashboard.overrides == nil
-  if type(modelDashboard) == "table" then
-    if key ~= nil then
-      modelPrevious[key] = modelDashboard[key]
-    else
-      for k, value in pairs(modelDashboard) do
-        if type(k) == "string" and string.sub(k, 1, 4) == "cfg_" then
-          modelPrevious[k] = value
-        end
-      end
-    end
-    if overridesInferred then
-      modelDashboard.overrides = DashboardLib.modelOverridesOn(modelDashboard)
-    end
-  end
-  DashboardLib.clearModelOverride(modelPrefs, key)
-  if not saveModel(i18n) and type(modelDashboard) == "table" then
-    for k, value in pairs(modelPrevious) do
-      modelDashboard[k] = value
-    end
-    if overridesInferred then modelDashboard.overrides = nil end
-  end
-end
-
-local function offerResetAll(i18n)
-  if ConfirmDialog == nil then
-    ConfirmDialog = loadModule("ui/confirm_dialog.lua")
-  end
-  local shown = false
-  if ConfirmDialog and type(ConfirmDialog.show) == "function" then
-    shown = ConfirmDialog.show({
-      title = t(i18n, "reset_all", "Reset all"),
-      message = t(i18n, "reset_all_question", "Remove all of this model's theme settings? It then uses the standard values."),
-      onConfirm = function() resetOverrides(i18n, nil) end,
-      onCancel = function()
-        ui.notice = t(i18n, "reset_cancelled", "Nothing was changed")
-        ui.runtime.markDirty()
-      end
-    })
-  end
-  if not shown then
-    -- No confirmation could be put up, so there is no answer to act on.
-    ui.notice = t(i18n, "no_dialog", "This radio cannot show the confirmation.")
-    ui.runtime.markDirty()
-  end
 end
 
 -- The settings a theme that declares boxes takes from the shared pages
@@ -339,47 +325,382 @@ local function appendThemeRow(children, x, y, w, btnH, labelText, buttonText, pr
   return rowH + 1
 end
 
-function M.getHeaderActions()
-  -- A reset is saved when it is pressed, so the page has nothing for the header to save.
-  return { save = false, reload = false, help = true }
+
+-- â”€â”€ The list â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+
+-- What the list says about a model, in one short phrase.
+local function statusText(i18n, record)
+  local hasOwn = record.modelTheme ~= nil or (record.deviations or 0) > 0
+  if not record.ownOn then
+    if hasOwn then return t(i18n, "status_off", "own settings off") end
+    return t(i18n, "status_standard", "Standard")
+  end
+  if record.modelTheme ~= nil then
+    local theme = DashboardLib.getThemeByPath(ui.themes, record.modelTheme)
+    if not theme then return t(i18n, "status_theme_missing", "theme missing") end
+    return t(i18n, "status_theme", "own theme") .. ": " .. tostring(theme.name)
+  end
+  if (record.deviations or 0) > 0 then
+    return tostring(record.deviations) .. " " .. t(i18n, "status_different", "different")
+  end
+  return t(i18n, "status_standard", "Standard")
 end
 
-function M.build(ctx)
-  ensureDeps()
-  -- This page edits the connected model: a model picked elsewhere is not what its rows open. The
-  -- module that holds the pick is loaded only where there is one to clear.
-  local session = getSession()
-  if session and session.dashboardEditTarget ~= nil then
-    local okTarget, EditTarget = pcall(_G.rfsuite and _G.rfsuite.require or loadModule,
-      "app/pages/settings/dashboard/edit_target.lua")
-    if okTarget and type(EditTarget) == "table" then EditTarget.clear() end
+-- Connected first, then the models with settings of their own, then the rest; by name in each.
+local function sortedRecords(records, i18n)
+  local live = connectedId()
+  local counts, duplicates = {}, {}
+  for i = 1, #records do
+    local name = records[i].name
+    if name then
+      counts[name] = (counts[name] or 0) + 1
+      if counts[name] > 1 then duplicates[name] = true end
+    end
   end
-  ui.runtime.setRequestRebuild(ctx.requestRebuild)
-  if not ui.themes then
-    ui.themes = DashboardLib.listThemes()
+  local rows = {}
+  for i = 1, #records do
+    local record = records[i]
+    local rank = 3
+    if live ~= nil and record.mcuId == live then
+      rank = 1
+    elseif record.ownOn and (record.modelTheme ~= nil or (record.deviations or 0) > 0) then
+      rank = 2
+    end
+    rows[#rows + 1] = { record = record, rank = rank, label = modelLabel(i18n, record, duplicates),
+      sortKey = string.lower(modelLabel(i18n, record, duplicates)) }
   end
+  table.sort(rows, function(a, b)
+    if a.rank ~= b.rank then return a.rank < b.rank end
+    return a.sortKey < b.sortKey
+  end)
+  return rows
+end
 
-  local children = ctx.children
-  local x, y, w = ctx.x, ctx.y, ctx.w
-  local i18n = ctx.i18n
+local function listProgress()
+  return ui.job and ui.job.progress() or 0
+end
+
+local function buildList(ctx, children, x, y, w, h, i18n, btnH)
   local cursorY = y
-  local btnH = (lvgl and lvgl.UI_ELEMENT_HEIGHT) or Controls.CTRL_H or 32
-
-  local name = connectedModelName()
-  if name then
-    cursorY = cursorY + appendNote(children, x, cursorY, w, t(i18n, "model_name", "Model") .. ": " .. name)
+  if not ui.job then
+    if not ModelList then ModelList = requireModule("app/pages/settings/dashboard/model_list.lua") end
+    ui.job = ModelList.newJob()
+    ui.rows = nil
+    log("debug", "model list: reading the stores")
+  end
+  if not ui.job.done then
+    if not LoadingOverlay then LoadingOverlay = requireModule("ui/loading_overlay.lua") end
+    LoadingOverlay.append(children, {
+      x = x, y = y, w = w, h = h,
+      title = t(i18n, "loading_title", "Loading"),
+      message = t(i18n, "loading_message", "Reading the models on the card"),
+      progress = listProgress,
+    })
+    return
+  end
+  if not ui.rows then
+    ui.rows = sortedRecords(ui.job.records or {}, i18n)
+    log("info", "model list: %d store(s)", #ui.rows)
   end
 
-  if not modelStoreReady() then
+  if not DashboardLib.overridesAllowed(radioDashboard(ctx)) then
+    cursorY = cursorY + appendNote(children, x, cursorY, w,
+      t(i18n, "radio_off", "Switched off on the radio: every model uses the standard values."))
+  end
+  if #ui.rows == 0 then
     appendNote(children, x, cursorY, w,
-      t(i18n, "model_store_missing", "Connect the flight controller to change this model's settings"))
+      t(i18n, "no_models", "No model has been connected yet. A model is listed once its flight controller has been connected."))
     return
   end
 
-  local session = getSession()
+  local live = connectedId()
+  local connected = " " .. t(i18n, "connected", "(connected)")
+  local labelW = w - math.min(THEME_BTN_W, w) - 20
+  for i = 1, #ui.rows do
+    local row = ui.rows[i]
+    local record = row.record
+    local label = row.label
+    if live ~= nil and record.mcuId == live then label = label .. connected end
+    if record.error then
+      cursorY = cursorY + appendNote(children, x, cursorY, w,
+        t(i18n, "unreadable", "Unreadable") .. " (" .. shortId(record.mcuId) .. ")")
+    else
+      cursorY = cursorY + appendThemeRow(children, x, cursorY, w, btnH,
+        fitToWidth(label, SMLSIZE, labelW), statusText(i18n, record),
+        function()
+          ui.view = "model"
+          ui.record = record
+          ui.readFor = nil
+          ui.notice = nil
+          ui.pickError = nil
+          log("info", "model page opened for %s", tostring(record.mcuId))
+          if type(ctx.requestRebuild) == "function" then ctx.requestRebuild() end
+        end)
+    end
+  end
+end
 
-  -- The theme entries the builder registered for this page, each opening the theme's settings
-  -- in the model's scope.
+-- â”€â”€ One model â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+
+-- The model's half, read for the model edited now and recorded as read for it: only values read
+-- for a model are saved for it.
+local function readModelHalf(id, prefs)
+  local dashboard = type(prefs) == "table" and type(prefs.dashboard) == "table" and prefs.dashboard or {}
+  ui.config.overrides = DashboardLib.modelOverridesOn(dashboard)
+  for i = 1, #THEME_KEYS do
+    local key = THEME_KEYS[i]
+    local value = dashboard[key]
+    ui.config[key] = (type(value) == "string" and value ~= "") and value or "nil"
+  end
+  ui.notInstalled = {}
+  for i = 1, #THEME_KEYS do
+    local key = THEME_KEYS[i]
+    local value = ui.config[key]
+    if value ~= "nil" and not DashboardLib.getThemeByPath(ui.themes, value) then ui.notInstalled[key] = value end
+  end
+  ui.held = {}
+  for i = 1, #MODEL_KEYS do ui.held[MODEL_KEYS[i]] = ui.config[MODEL_KEYS[i]] end
+  ui.readFor = id
+  ui.dirty = false
+  log("debug", "model page: values read for %s", tostring(id))
+end
+
+local function folderOf(path)
+  return string.match(path, "([^/]+)/*$") or path
+end
+
+local function themeId(key)
+  local path = ui.config[key]
+  if path == nil or path == "" or path == "nil" then return 0 end
+  local theme = DashboardLib.getThemeByPath(ui.themes, path)
+  if theme then return theme.id end
+  return NOT_INSTALLED_ID
+end
+
+local function optionsFor(key, options, i18n)
+  local stored = ui.notInstalled and ui.notInstalled[key] or nil
+  if not stored then return options end
+  local own = {}
+  for i = 1, #options do own[i] = options[i] end
+  own[#own + 1] = { value = NOT_INSTALLED_ID,
+    label = folderOf(stored) .. " (" .. t(i18n, "theme_not_installed", "not installed") .. ")" }
+  return own
+end
+
+local function setTheme(key, id)
+  local numeric = tonumber(id) or 0
+  local nextPath
+  if numeric == 0 then
+    nextPath = "nil"
+  elseif numeric == NOT_INSTALLED_ID then
+    nextPath = ui.notInstalled and ui.notInstalled[key] or nil
+    if not nextPath then return end
+  else
+    local theme = DashboardLib.getThemeById(ui.themes, numeric)
+    if not theme then return end
+    nextPath = theme.path
+  end
+  if ui.config[key] ~= nextPath then
+    ui.config[key] = nextPath
+    ui.runtime.markDirty()
+  end
+end
+
+local function modelEdited()
+  local held = ui.held or {}
+  for i = 1, #MODEL_KEYS do
+    if ui.config[MODEL_KEYS[i]] ~= held[MODEL_KEYS[i]] then return true end
+  end
+  return false
+end
+
+-- Writes the model's table to its file and says on the page whether it worked.
+local function saveModel(i18n)
+  local ok, err = EditTarget.save(ui.readFor)
+  if ok then
+    ui.notice = t(i18n, "reset_saved", "Saved")
+  else
+    ui.notice = t(i18n, "save_error_message", "Save failed") .. ": " .. Common.saveFailureReason(i18n, err or "unavailable", true)
+  end
+  ui.runtime.markDirty()
+  return ok == true
+end
+
+-- The model's table, but only while it is still the model the page read its values for.
+local function modelTable()
+  return EditTarget.tableFor(ui.readFor)
+end
+
+-- Removes one override, or all of them with `key` nil -- with `whole` also the model's theme --
+-- and saves. A model whose switch was only inferred from the settings in its file would lose it
+-- with the last one, so the switch is written down first: removing overrides is not turning them
+-- off.
+local function resetOverrides(i18n, key, whole)
+  local modelPrefs = modelTable()
+  if type(modelPrefs) ~= "table" then
+    ui.notice = t(i18n, "model_not_readable", "This model's settings cannot be read now.")
+    ui.runtime.markDirty()
+    return
+  end
+  modelPrefs.dashboard = modelPrefs.dashboard or {}
+  local modelDashboard = modelPrefs.dashboard
+  -- Kept so that a failed write leaves the model's table as it was.
+  local previous = {}
+  if key ~= nil then
+    previous[key] = modelDashboard[key]
+  else
+    for k, value in pairs(modelDashboard) do
+      if type(k) == "string" and string.sub(k, 1, 4) == "cfg_" then previous[k] = value end
+    end
+  end
+  -- The theme keys by name, since a key that was absent has to come back absent.
+  local previousThemes = nil
+  if whole then
+    previousThemes = {}
+    for i = 1, #THEME_KEYS do previousThemes[i] = modelDashboard[THEME_KEYS[i]] end
+  end
+  local overridesInferred = modelDashboard.overrides == nil
+  if overridesInferred then
+    modelDashboard.overrides = DashboardLib.modelOverridesOn(modelDashboard)
+  end
+  DashboardLib.clearModelOverride(modelPrefs, key)
+  if whole then
+    for i = 1, #THEME_KEYS do modelDashboard[THEME_KEYS[i]] = "nil" end
+  end
+  if saveModel(i18n) then
+    log("info", "model page: %s reset (%s)", tostring(ui.readFor), key and tostring(key) or (whole and "all" or "settings"))
+    readModelHalf(ui.readFor, modelPrefs)
+  else
+    for k, value in pairs(previous) do modelDashboard[k] = value end
+    if previousThemes then
+      for i = 1, #THEME_KEYS do modelDashboard[THEME_KEYS[i]] = previousThemes[i] end
+    end
+    if overridesInferred then modelDashboard.overrides = nil end
+  end
+end
+
+local function offerResetAll(i18n)
+  if ConfirmDialog == nil then
+    ConfirmDialog = loadModule("ui/confirm_dialog.lua")
+  end
+  local shown = false
+  if ConfirmDialog and type(ConfirmDialog.show) == "function" then
+    shown = ConfirmDialog.show({
+      title = t(i18n, "reset_all", "Reset all"),
+      message = t(i18n, "reset_all_question_full", "Remove all of this model's own dashboard settings? It then uses the standard."),
+      onConfirm = function() resetOverrides(i18n, nil, true) end,
+      onCancel = function()
+        ui.notice = t(i18n, "reset_cancelled", "Nothing was changed")
+        ui.runtime.markDirty()
+      end
+    })
+  end
+  if not shown then
+    ui.notice = t(i18n, "no_dialog", "This radio cannot show the confirmation.")
+    ui.runtime.markDirty()
+  end
+end
+
+-- Whether a user theme's settings module can edit a model that is not connected; asked of the
+-- module once per visit, and only for the themes the model draws.
+local function themeEditsOffline(theme)
+  if theme.source ~= "user" then return true end
+  ui.offlineByPath = ui.offlineByPath or {}
+  local known = ui.offlineByPath[theme.path]
+  if known ~= nil then return known end
+  local answer = false
+  local ok, chunk = pcall(loadScript, theme.configurePath, "t")
+  if ok and type(chunk) == "function" then
+    local ran, loaded = pcall(chunk)
+    if ran and type(loaded) == "function" then
+      local made, module = pcall(loaded, { theme = theme })
+      loaded = made and module or nil
+    end
+    answer = ran and type(loaded) == "table" and loaded.offlineEdit == true
+  end
+  ui.offlineByPath[theme.path] = answer
+  return answer
+end
+
+-- The bar across the top that names the model the page edits.
+local function appendBanner(children, x, y, w, text)
+  children[#children + 1] = { type = "rectangle", x = x, y = y, w = w, h = BANNER_H, color = Palette.accent, filled = true }
+  children[#children + 1] = {
+    type = "label", x = x + 8, y = y + 3, w = w - 16,
+    text = fitToWidth(text, SMLSIZE, w - 16), color = Palette.accentText, font = SMLSIZE
+  }
+  return BANNER_H + 6
+end
+
+local function buildModel(ctx, children, x, y, w, h, i18n, btnH)
+  local record = ui.record
+  local cursorY = y
+  local live = connectedId()
+  local isLive = live ~= nil and live == record.mcuId
+
+  if EditTarget.picked() ~= record.mcuId then
+    local ok, err = EditTarget.set(record.mcuId, record.path)
+    if not ok then
+      ui.pickError = err
+      log("warn", "model page: %s not picked (%s)", tostring(record.mcuId), tostring(err))
+    end
+  end
+  local id, prefs, connected = EditTarget.current()
+  -- B's page stays open while A's link drops; the connected model's page leaves as every page does.
+  M.handlesDisconnect = (id ~= nil and not connected) or nil
+
+  local name = modelLabel(i18n, record, nil)
+  local bannerText = t(i18n, "banner", "Per-model settings") .. ": " .. name
+  if isLive then bannerText = bannerText .. " " .. t(i18n, "connected", "(connected)") end
+  cursorY = cursorY + appendBanner(children, x, cursorY, w, bannerText)
+
+  if id ~= record.mcuId or type(prefs) ~= "table" then
+    appendNote(children, x, cursorY, w, t(i18n, "unreadable_model", "This model's settings cannot be read."))
+    return
+  end
+  if ui.readFor ~= id then readModelHalf(id, prefs) end
+
+  local radio = radioDashboard(ctx)
+  if not DashboardLib.overridesAllowed(radio) then
+    cursorY = cursorY + appendNote(children, x, cursorY, w,
+      t(i18n, "radio_off", "Switched off on the radio: every model uses the standard values."))
+  end
+
+  cursorY = cursorY + Controls.appendRadioSwitch(children, x, cursorY, w,
+    t(i18n, "own_settings", "Own settings for this model"),
+    ui.runtime.getBoolGetter("overrides"),
+    ui.runtime.getBoolSetter("overrides"),
+    nil,
+    { helpText = t(i18n, "help_own_settings",
+      "Turns this model's own theme and theme settings on; off keeps them stored and shows the standard.") })
+
+  if ui.config.overrides == true then
+    local modelOptions = DashboardLib.buildModelThemeOptions(ui.themes, t(i18n, "model_disabled", "Disabled"))
+    cursorY = cursorY + Controls.appendComboSelect(children, x, cursorY, w,
+      t(i18n, "theme", "Theme"),
+      optionsFor("model_theme_preflight", modelOptions, i18n),
+      themeId("model_theme_preflight"),
+      function(v) setTheme("model_theme_preflight", v) end,
+      { helpText = t(i18n, "help_model_theme", "This model's theme for the whole flight; Disabled keeps the standard theme.") })
+    if radio.theme_per_phase == true then
+      local overrideOptions = DashboardLib.buildModelThemeOptions(ui.themes, t(i18n, "theme_use_context", "Use theme above"))
+      cursorY = cursorY + Controls.appendComboSelect(children, x, cursorY, w,
+        t(i18n, "theme_inflight_override", "Inflight Override"),
+        optionsFor("model_theme_inflight", overrideOptions, i18n),
+        themeId("model_theme_inflight"),
+        function(v) setTheme("model_theme_inflight", v) end,
+        { helpText = t(i18n, "help_inflight_override", "Another theme while flying; Use theme above keeps this model's theme.") })
+      cursorY = cursorY + Controls.appendComboSelect(children, x, cursorY, w,
+        t(i18n, "theme_postflight_override", "Postflight Override"),
+        optionsFor("model_theme_postflight", overrideOptions, i18n),
+        themeId("model_theme_postflight"),
+        function(v) setTheme("model_theme_postflight", v) end,
+        { helpText = t(i18n, "help_postflight_override", "Another theme after the flight; Use theme above keeps this model's theme.") })
+    end
+  end
+  cursorY = cursorY + 6
+
+  -- The theme rows: the builder's model-scope entries for the themes this model draws.
   local menu = ctx.menu
   local menuId = menu and menu.getCurrentMenuId and menu.getCurrentMenuId() or nil
   local def = menu and type(menu.menus) == "table" and menuId and menu.menus[menuId] or nil
@@ -388,11 +709,7 @@ function M.build(ctx)
     Controls.appendSectionHeader(children, x, cursorY, w,
       t(i18n, "section_edit", "Edit for this model"), true, function() end)
     cursorY = cursorY + Controls.SECTION_H
-
-    -- Only the themes this model draws are offered: a setting of any other theme would be stored
-    -- and never shown. One row per theme, named by the flight phases it is drawn in.
-    local prefs = getPreferences(ctx)
-    local inUse = DashboardLib.themesInUse(prefs and prefs.dashboard, session.modelPreferences.dashboard)
+    local inUse = DashboardLib.themesInUse(radio, prefs.dashboard)
     local rows = 0
     for i = 1, #inUse do
       local entry = nil
@@ -400,18 +717,23 @@ function M.build(ctx)
         if entries[j].themePath == inUse[i].path then entry = entries[j] end
       end
       if entry then
-        local entryId = entry.id
-        cursorY = cursorY + appendThemeRow(children, x, cursorY, w, btnH,
-          describePhases(i18n, inUse[i].phases), tostring(entry.title),
-          function()
-            if menu.openEntry(entryId) and type(ctx.requestRebuild) == "function" then
-              ctx.requestRebuild()
-            end
-          end)
+        local theme = DashboardLib.getThemeByPath(ui.themes, inUse[i].path)
+        local label = describePhases(i18n, inUse[i].phases)
+        if theme and not connected and not themeEditsOffline(theme) then
+          cursorY = cursorY + appendNote(children, x, cursorY, w,
+            label .. ": " .. tostring(entry.title) .. " - " .. t(i18n, "needs_connection", "Only with this model connected"))
+        else
+          local entryId = entry.id
+          cursorY = cursorY + appendThemeRow(children, x, cursorY, w, btnH, label, tostring(entry.title),
+            function()
+              if menu.openEntry(entryId) and type(ctx.requestRebuild) == "function" then
+                ctx.requestRebuild()
+              end
+            end)
+        end
         rows = rows + 1
       end
     end
-
     if rows == 0 then
       cursorY = cursorY + appendNote(children, x, cursorY, w,
         t(i18n, "no_theme_settings", "The themes this model uses have no settings."))
@@ -419,14 +741,15 @@ function M.build(ctx)
     cursorY = cursorY + 6
   end
 
-  local list = DashboardLib.listModelOverrides(getPreferences(ctx), session.modelPreferences, ui.themes)
-
-  -- What the model changes, below the themes it is edited through.
+  local list = DashboardLib.listModelOverrides(getPreferences(ctx), prefs, ui.themes)
   Controls.appendSectionHeader(children, x, cursorY, w,
     t(i18n, "section_different", "Different from standard"), true, function() end)
   cursorY = cursorY + Controls.SECTION_H
-
-  if #list == 0 then
+  local hasTheme = false
+  for i = 1, #THEME_KEYS do
+    if ui.held[THEME_KEYS[i]] ~= "nil" then hasTheme = true end
+  end
+  if #list == 0 and not hasTheme then
     cursorY = cursorY + appendNote(children, x, cursorY, w,
       t(i18n, "no_overrides", "This model uses the standard values."))
   else
@@ -438,10 +761,9 @@ function M.build(ctx)
       if rowH < btnH + 4 then rowH = btnH + 4 end
       local key = entry.key
       appendButton(children, x + w - RESET_BTN_W, cursorY, RESET_BTN_W, btnH, resetText,
-        function() resetOverrides(i18n, key) end)
+        function() resetOverrides(i18n, key, false) end)
       cursorY = cursorY + rowH
     end
-
     local allW = math.min(240, w)
     appendButton(children, x + math.floor((w - allW) / 2), cursorY + 4, allW, btnH,
       t(i18n, "reset_all", "Reset all"),
@@ -454,20 +776,124 @@ function M.build(ctx)
   end
 end
 
+-- â”€â”€ Hooks â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+
+function M.getHeaderActions()
+  -- The list has nothing to save; a model's switch and theme are saved with the header's Save,
+  -- its resets at once.
+  return { save = ui.view == "model", reload = false, help = true }
+end
+
+function M.wakeup()
+  if ui.view == "list" and ui.job and not ui.job.done then
+    -- One store per pass; the bar reads the progress itself, and the list is built once all are read.
+    if ui.job.step() and ui.runtime and ui.runtime.requestRebuild then ui.runtime.requestRebuild() end
+  end
+end
+
+function M.onSave(ctx)
+  ensureDeps()
+  local i18n = ctx and ctx.i18n
+  if ui.view ~= "model" then return true end
+  local modelPrefs = modelTable()
+  local ok, err = false, "missing_mcu_id"
+  if type(modelPrefs) == "table" then
+    modelPrefs.dashboard = modelPrefs.dashboard or {}
+    local d = modelPrefs.dashboard
+    -- `model_override` mirrors the switch for a build that predates `overrides`.
+    d.overrides = ui.config.overrides == true
+    d.model_override = ui.config.overrides == true
+    for i = 1, #THEME_KEYS do d[THEME_KEYS[i]] = ui.config[THEME_KEYS[i]] end
+    ok, err = EditTarget.save(ui.readFor)
+  end
+  if ok then
+    readModelHalf(ui.readFor, modelPrefs)
+    log("info", "model page: %s saved", tostring(ui.readFor))
+  end
+  if ctx and type(ctx.reportSave) == "function" then
+    if ok then
+      ctx.reportSave({ ok = true, title = t(i18n, "saved_title", "Saved"), message = t(i18n, "saved_message", "Model settings saved") })
+    else
+      ctx.reportSave({ title = t(i18n, "save_error_title", "Error"),
+        message = t(i18n, "save_error_message", "Save failed") .. ": " .. Common.saveFailureReason(i18n, err or "unavailable", true) })
+    end
+  end
+  return true
+end
+
+-- Back from a model's page goes to the list; from the list it leaves the page.
+function M.onBack(ctx)
+  if ui.view ~= "model" then return false end
+  local function toList()
+    ui.view = "list"
+    ui.record, ui.readFor, ui.notice, ui.held = nil, nil, nil, nil
+    ui.job, ui.rows = nil, nil
+    ui.dirty = false
+    M.handlesDisconnect = nil
+    if EditTarget then EditTarget.clear() end
+    if ctx and type(ctx.requestRebuild) == "function" then ctx.requestRebuild() end
+  end
+  if modelEdited() then
+    if ConfirmDialog == nil then ConfirmDialog = loadModule("ui/confirm_dialog.lua") end
+    local i18n = ctx and ctx.i18n
+    if ConfirmDialog and type(ConfirmDialog.show) == "function" and ConfirmDialog.show({
+      title = t(i18n, "leave_title", "Unsaved changes"),
+      message = t(i18n, "leave_question", "Leave this model without saving its changes?"),
+      onConfirm = toList,
+      onCancel = function() end,
+    }) then
+      return true
+    end
+  end
+  toList()
+  return true
+end
+
+function M.build(ctx)
+  ensureDeps()
+  ui.runtime.setRequestRebuild(ctx.requestRebuild)
+  if not ui.themes then
+    ui.themes = DashboardLib.listThemes()
+  end
+  local children = ctx.children
+  local x, y, w = ctx.x, ctx.y, ctx.w
+  local h = ctx.h or 300
+  local i18n = ctx.i18n
+  local btnH = (lvgl and lvgl.UI_ELEMENT_HEIGHT) or Controls.CTRL_H or 32
+
+  if ui.view == "model" and ui.record then
+    buildModel(ctx, children, x, y, w, h, i18n, btnH)
+  else
+    ui.view = "list"
+    -- The list edits no model: a model picked before is not edited any more.
+    EditTarget.clear()
+    M.handlesDisconnect = nil
+    buildList(ctx, children, x, y, w, h, i18n, btnH)
+  end
+end
+
+function M.hasUnsavedChanges()
+  return ui.view == "model" and modelEdited()
+end
+
 function M.onClose()
   -- The module is kept by the page registry after this, so everything a visit built is dropped
-  -- here and made again by the next build.
+  -- here and made again by the next build. The pick is NOT cleared here: the registry closes this
+  -- page also when a theme row opens that theme's settings for the picked model.
   if Common then
     Common.resetPageState(ui)
   end
   ui.themes = nil
   ui.notice = nil
   ui.captions = nil
+  ui.job, ui.rows = nil, nil
+  ui.offlineByPath = nil
   Fields, FieldsForm, Keys = nil, nil, nil
   Common = nil
   Controls = nil
   DashboardLib = nil
   ConfirmDialog = nil
+  LoadingOverlay = nil
   t = nil
 end
 

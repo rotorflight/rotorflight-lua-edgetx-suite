@@ -99,21 +99,6 @@ local function buildThemeEntry(t, token, index, menus, scope)
   }
 end
 
--- The model overrides tile exists only while it has something to edit: a flight controller is
--- connected, so the model's store can be addressed, and overrides are on for that model and
--- allowed on this radio. Asked whenever the grid is drawn or entered, so turning overrides on
--- under Design shows the tile the next time the grid is opened.
-local function modelOverridesVisible()
-  local root = type(_G) == "table" and _G.rfsuite or nil
-  local session = root and root.session
-  if type(session) ~= "table" or session.mcu_id == nil then return false end
-  local modelPrefs = session.modelPreferences
-  if type(modelPrefs) ~= "table" then return false end
-  local prefs = root.preferences
-  local dashboard = type(prefs) == "table" and prefs.dashboard or nil
-  return DashboardLib.modelOverridesActive(dashboard, modelPrefs.dashboard) == true
-end
-
 -- How many themes one step of the build takes on, both scopes each. A budget rather than a
 -- measured optimum, like the caps in lib/precompile.lua: it bounds what one call may do, so the
 -- step costs the same however many themes are installed, and a menu of many themes takes more
@@ -155,11 +140,10 @@ local function newThemeMenuBuild()
       if not scan.step() then return false end
       local found = DashboardLib.getConfigurableThemes(scan.themes)
       local first, firstModel, firstMenus = {}, {}, {}
-      -- The overview is a page, and its theme entries are what its buttons open: the menu
-      -- registry opens an entry of the current menu id's list, and that id is the page's own. Its
-      -- tile comes first, ahead of the themes: it is the one tile that is about the connected
-      -- model, and the grid lays out only the tiles it shows, so while it is hidden the themes
-      -- start the grid.
+      -- The Per-Model Settings page is a page, and its theme entries are what its buttons open:
+      -- the menu registry opens an entry of the current menu id's list, and that id is the page's
+      -- own. Its tile comes first, ahead of the themes, and is always there: the page lists every
+      -- model the card holds a store for, with or without a flight controller connected.
       if #found > 0 then
         firstMenus[OVERRIDES_MENU_ID] = {
           title = OVERRIDES_TITLE,
@@ -171,8 +155,7 @@ local function newThemeMenuBuild()
           menuId = OVERRIDES_MENU_ID,
           icon = OVERRIDES_ICON,
           row = 1,
-          col = 1,
-          visibleWhen = modelOverridesVisible
+          col = 1
         }
       end
       entries, modelEntries, menus = first, firstModel, firstMenus
