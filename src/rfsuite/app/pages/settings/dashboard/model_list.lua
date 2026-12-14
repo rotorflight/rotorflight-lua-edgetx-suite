@@ -83,9 +83,11 @@ function M.newJob()
       return true
     end
     if job.records == nil then
-      -- One directory listing per user root, no file read (listKnownModelIds).
-      job.records = MP.listKnownModelIds()
-      job.total = #job.records
+      -- One directory listing per user root, no file read (listKnownModelIds). The count first and
+      -- the list last: the list is what says the listing is done.
+      local records = MP.listKnownModelIds()
+      job.total = #records
+      job.records = records
       if job.total == 0 then job.done = true end
       return job.done
     end

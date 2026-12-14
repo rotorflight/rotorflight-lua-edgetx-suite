@@ -21,6 +21,10 @@ them: the connected model first, marked *(connected)*, then the models with sett
 own, then the rest, each group by name. A model that connects while the list is open moves to the
 top.
 
+The list shows 25 models at a time. Where the card holds more, *Next >* shows the next 25 and
+*< Back* the ones before, with the range shown beside them; the connected model is always on the
+first page.
+
 | Row | What it shows |
 | --- | --- |
 | *(the model's name)* | The craft name its flight controller reported when it was last connected. A model without one reads *Unnamed* and the last six characters of its flight controller's id, for example *Unnamed (3A7F21)*; two models of the same name both get those six characters. The button beside it says what the model uses and opens its page: *own theme:* and the theme, *own phase themes* where it chose a theme only for flying or after the flight, *theme missing* where a theme it chose for any phase is not installed, the number of theme settings that are *different*, *own settings off*, or *Standard*. |

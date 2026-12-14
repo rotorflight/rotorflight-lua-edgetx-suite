@@ -56,6 +56,9 @@ ui.runtime = nil
 local t = nil
 
 local NOTE_LINE_H = 24
+-- Models drawn at once. Each row costs a fixed share of the build, so the list is shown a page at a
+-- time and its build stays the same however many models the card holds.
+local ROWS_PER_PAGE = 25
 local RESET_BTN_W = 96
 local THEME_BTN_W = 240
 local BANNER_H = 30
@@ -453,7 +456,12 @@ local function buildList(ctx, children, x, y, w, h, i18n, btnH)
 
   local connected = " " .. t(i18n, "connected", "(connected)")
   local labelW = w - math.min(THEME_BTN_W, w) - 20
-  for i = 1, #ui.rows do
+  local pages = math.max(1, math.ceil(#ui.rows / ROWS_PER_PAGE))
+  local page = math.min(math.max(ui.listPage or 1, 1), pages)
+  ui.listPage = page
+  local first = (page - 1) * ROWS_PER_PAGE + 1
+  local last = math.min(#ui.rows, page * ROWS_PER_PAGE)
+  for i = first, last do
     local row = ui.rows[i]
     local record = row.record
     local label = row.label
@@ -474,6 +482,28 @@ local function buildList(ctx, children, x, y, w, h, i18n, btnH)
           log("info", "model page opened for %s", tostring(record.mcuId))
           if type(ctx.requestRebuild) == "function" then ctx.requestRebuild() end
         end)
+    end
+  end
+
+  if pages > 1 then
+    local navW = math.min(160, math.floor((w - 20) / 2))
+    cursorY = cursorY + 4
+    children[#children + 1] = {
+      type = "label", x = x, y = Controls.labelY(cursorY, btnH + 8), w = w - 2 * navW - 20,
+      text = string.format("%d-%d / %d", first, last, #ui.rows), color = Palette.text, font = SMLSIZE
+    }
+    local function turn(step)
+      return function()
+        ui.listPage = page + step
+        log("debug", "model list: page %d of %d", ui.listPage, pages)
+        if type(ctx.requestRebuild) == "function" then ctx.requestRebuild() end
+      end
+    end
+    if page > 1 then
+      appendButton(children, x + w - 2 * navW - 10, cursorY, navW, btnH, t(i18n, "page_back", "< Back"), turn(-1))
+    end
+    if page < pages then
+      appendButton(children, x + w - navW, cursorY, navW, btnH, t(i18n, "page_next", "Next >"), turn(1))
     end
   end
 end
@@ -514,7 +544,10 @@ local function refreshModelHalf(id, prefs, fresh)
     local key = THEME_KEYS[i]
     local value = stored[key]
     if value == "nil" or DashboardLib.getThemeByPath(ui.themes, value) then value = ui.config[key] end
-    if value ~= "nil" and not DashboardLib.getThemeByPath(ui.themes, value) and not ui.notInstalled[key] then
+    -- A missing theme the file holds now is the one offered; an older one, replaced by an installed
+    -- theme, stays offered for the visit.
+    if value ~= "nil" and not DashboardLib.getThemeByPath(ui.themes, value)
+      and (not ui.notInstalled[key] or value == stored[key]) then
       ui.notInstalled[key] = value
     end
   end
@@ -585,18 +618,15 @@ local function modelEdited()
 end
 
 -- Writes the model's table to its file and says on the page whether it worked.
--- A raise inside the write (an instruction-limit stop while the file is written) is handed back as
--- the second answer, so the caller puts its table back before it is raised on.
 local function saveModel(i18n)
-  local called, ok, err = pcall(EditTarget.save, ui.readFor)
-  if not called then return false, ok end
+  local ok, err = EditTarget.save(ui.readFor)
   if ok then
     ui.notice = t(i18n, "reset_saved", "Saved")
   else
     ui.notice = t(i18n, "save_error_message", "Save failed") .. ": " .. Common.saveFailureReason(i18n, err or "unavailable", true)
   end
   ui.runtime.markDirty()
-  return ok == true, nil
+  return ok == true
 end
 
 -- The model's table, but only while it is still the model the page read its values for.
@@ -640,8 +670,7 @@ local function resetOverrides(i18n, key, whole)
   if whole then
     for i = 1, #THEME_KEYS do modelDashboard[THEME_KEYS[i]] = "nil" end
   end
-  local saved, raised = saveModel(i18n)
-  if saved then
+  if saveModel(i18n) then
     log("info", "model page: %s reset (%s)", tostring(ui.readFor), key and tostring(key) or (whole and "all" or "settings"))
     -- Reset all asked to remove the model's own theme as well, so the page shows what is stored
     -- now; a single Reset keeps the switch and theme changed on the page and not saved yet.
@@ -656,7 +685,6 @@ local function resetOverrides(i18n, key, whole)
       for i = 1, #THEME_KEYS do modelDashboard[THEME_KEYS[i]] = previousThemes[i] end
     end
     if overridesInferred then modelDashboard.overrides = nil end
-    if raised ~= nil then error(raised, 0) end
   end
 end
 
@@ -945,14 +973,12 @@ function M.onSave(ctx)
       local key = THEME_KEYS[i]
       if ui.config[key] ~= held[key] then d[key] = ui.config[key] end
     end
-    local called, a, b = pcall(EditTarget.save, ui.readFor)
-    if called then ok, err = a, b else ok, err = false, a end
+    ok, err = EditTarget.save(ui.readFor)
     if not ok then
       d.overrides, d.model_override = previous.overrides, previous.model_override
       for i = 1, #THEME_KEYS do d[THEME_KEYS[i]] = previous[THEME_KEYS[i]] end
       log("warn", "model page: %s not saved (%s), its values stay unsaved", tostring(ui.readFor), tostring(err))
     end
-    if not called then error(a, 0) end
   end
   if ok then
     -- What was saved is the baseline now; a missing theme replaced by this save stays offered.
@@ -1043,6 +1069,7 @@ function M.onClose(ctx)
     if ui.view == "model" then log("debug", "model page left for %s: the next visit starts at the list", tostring(nextId)) end
     ui.view = "list"
     ui.record, ui.recordLabel, ui.readFor, ui.held, ui.notInstalled, ui.builtLive = nil, nil, nil, nil, nil, nil
+    ui.listPage = nil
     ui.config = {}
     M.handlesDisconnect = nil
     if EditTarget then EditTarget.clear() end

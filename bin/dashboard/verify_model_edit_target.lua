@@ -498,9 +498,9 @@ local function run()
     _G.mkdir(_G.rfsuite.paths.user .. "/dashboard")
     _G.mkdir(userDir)
     local f = assert(io.open(userDir .. "/configure.lua", "w"))
-    f:write("local s = _G.rfsuite.session\n_G.__olderFactoryRead = s and s.mcu_id or \"none\"\n_G.__olderRuns = (_G.__olderRuns or 0) + 1\n"
+    f:write("local s = _G.rfsuite.session\nlocal madeFor = s and s.mcu_id or \"none\"\n_G.__olderFactoryRead = madeFor\n_G.__olderRuns = (_G.__olderRuns or 0) + 1\n"
       .. "local M = {}\nfunction M.build(ctx) _G.__olderBuilt = (_G.__olderBuilt or 0) + 1 end\n"
-      .. "function M.onSave(ctx) _G.__olderSaved = (_G.__olderSaved or 0) + 1 return true end\n"
+      .. "function M.onSave(ctx) _G.__olderSaved = (_G.__olderSaved or 0) + 1 _G.__olderSavedBy = madeFor return true end\n"
       .. "function M.onReload(ctx) _G.__olderReloaded = (_G.__olderReloaded or 0) + 1 return true end\nreturn M\n")
     f:close()
     f = assert(io.open(userDir .. "/init.lua", "w"))
@@ -721,6 +721,22 @@ local function run()
     world.session.mcu_id, world.session.modelPreferences = MCU_A, world.MP.loadByMcuId(MCU_A, true)
     world.Target.clear()
 
+    -- Nothing picked, the older module drawn for A in the model scope; B connects before the Save:
+    -- the page drew A's values, so nothing is saved and the pilot is told. Drawn again, the Save
+    -- reaches the module made for B and no other.
+    Page = mutated(PAGE)()
+    build(menuOlder)
+    world.session.mcu_id, world.session.modelPreferences = MCU_B, world.MP.loadByMcuId(MCU_B, true)
+    _G.__olderSaved, _G.__olderSavedBy = 0, nil
+    local swapReport = saveOn(menuOlder)
+    check(_G.__olderSaved == 0 and swapReport ~= nil and swapReport.ok ~= true,
+      "board swapped before Save: nothing saved, said (" .. tostring(swapReport and swapReport.message) .. ")")
+    build(menuOlder)
+    saveOn(menuOlder)
+    check(_G.__olderSaved == 1 and _G.__olderSavedBy == MCU_B, "board swapped, drawn again: the Save reaches B's module ("
+      .. tostring(_G.__olderSavedBy) .. ")")
+    world.session.mcu_id, world.session.modelPreferences = MCU_A, world.MP.loadByMcuId(MCU_A, true)
+
     _G.__olderBuilt = 0
     ok, err, text = build("settings_dashboard_model_" .. hex("user/older") .. "_page")
     check(ok and _G.__olderBuilt == 1, "settings page, older module, nothing picked: opened for the connected model as before (" .. tostring(err or text) .. ")")
@@ -731,6 +747,8 @@ if selfTest then
   local MUTATIONS = {
     { name = "a Reload keeps a picked model's copy", file = PAGE,
       '    editTarget().forget()\n', '' },
+    { name = "the settings page saves values drawn for another model", file = PAGE,
+      'if type(module) == "table" and ui.builtKey ~= drawnKey() then', 'if false then' },
     { name = "a Reload keeps the modules the theme files returned", file = PAGE,
       '    for key in pairs(loadedThemeConfigs) do loadedThemeConfigs[key] = nil end\n', '' },
     { name = "the picked model read through the session",

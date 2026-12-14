@@ -31,8 +31,8 @@
 --     kept by a save that changes something else (the phase selects hidden included), and
 --     restored by choosing its entry again after another theme;
 --   * the Per-Model Settings tile is made when no theme has settings;
---   * a raise while the connected model is written leaves its session table as it was; a Save writes
---     only what changed on the page; a missing entry stays offered after a replacement was saved;
+--   * a Save writes only what changed on the page; a missing entry stays offered after a replacement
+--     was saved, and the one the file holds now is the one offered; the list is shown 25 at a time;
 --   * left for the grid the page starts at the list with nothing picked, left for a theme it keeps
 --     the model's page; a model page is drawn again when the connection changes; a list read through
 --     without a build asks for one; a namesake keeps its id in the bar and on the pick;
@@ -624,7 +624,9 @@ local function run()
     children = build(world)
     own = choice(children, TITLES[key])
     own.set(indexOf(own, "Urban"))
-    save(world)
+    local replaced = save(world)
+    check(replaced ~= nil and replaced.ok == true and world.MP.loadByMcuId(MCU_B, true).dashboard[key] == "system/urban",
+      key .. ": the replacement reached the file")
     children = build(world)
     own = choice(children, TITLES[key])
     check(indexOf(own, "gone (not installed)") ~= nil, key .. ": entry still offered after a replacement was saved")
@@ -668,21 +670,6 @@ local function run()
     check(tile ~= nil and tile.id == "dashboard_overrides", "builder: the tile is made with no theme to configure")
     check(job.menus ~= nil and tile ~= nil and job.menus[tile.menuId] ~= nil, "builder: and its menu")
   end
-  -- 13. A raise while the connected model's file is written: its session table stays as it was.
-  do
-    local world = newWorld()
-    local children = openModel(world, "Alpha (connected)")
-    local themeSelect = choice(children, "Theme")
-    themeSelect.set(indexOf(themeSelect, "Grid"))
-    local realSave = world.Target.save
-    world.Target.save = function() error("CPU limit exceeded", 0) end
-    local raised = not pcall(save, world)
-    world.Target.save = realSave
-    check(raised, "raise in Save: raised on")
-    check(world.session.modelPreferences.dashboard.model_theme_preflight == "system/urban",
-      "raise in Save: A's session table unchanged (" .. tostring(world.session.modelPreferences.dashboard.model_theme_preflight) .. ")")
-  end
-
   -- 14. Left for the grid, the page starts at the list next time with nothing picked; left for a
   -- theme's settings it keeps the model's page and its pick.
   do
@@ -795,6 +782,59 @@ local function run()
     check(opened[#opened] == "m_default", "missing phase theme: Default's settings opened (" .. tostring(opened[#opened]) .. ")")
     world.radio.dashboard.theme_per_phase = false
   end
+  -- 20. The file's missing theme changed under the page: the entry offered is the one the file holds.
+  do
+    local world = newWorld({ bTheme = "user/alpha" })
+    local children = openModel(world, "Bravo")
+    local fresh = world.MP.loadByMcuId(MCU_B, true)
+    fresh.dashboard.model_theme_preflight = "user/beta"
+    assert(world.MP.saveByMcuId(MCU_B, fresh))
+    -- Something else saved: the page reads the file's choice as its own.
+    children = build(world)
+    save(world)
+    children = build(world)
+    local own = choice(children, "Theme")
+    check(shownValue(own) == "beta (not installed)", "missing changed in the file: the file's entry shown (" .. tostring(shownValue(own)) .. ")")
+    save(world)
+    check(world.MP.loadByMcuId(MCU_B, true).dashboard.model_theme_preflight == "user/beta", "missing changed in the file: kept by a save")
+  end
+
+  -- 21. 31 stores (the five of every world and 26 more): 25 drawn, Next shows the other six, Back
+  -- returns; the connected one first.
+  do
+    local world = newWorld()
+    for i = 1, 26 do
+      assert(world.MP.saveByMcuId(string.format("%024X", 900000 + i), { dashboard = {}, craft = { name = string.format("Zulu %02d", i) } }))
+    end
+    local _, children = readAll(world)
+    local rows = 0
+    for _, c in ipairs(children) do
+      if c.type == "button" and c.text ~= "Next >" and c.text ~= "< Back" then rows = rows + 1 end
+      if c.type == "label" and string.sub(c.text or "", 1, 10) == "Unreadable" then rows = rows + 1 end
+    end
+    local labels = {}
+    for _, c in ipairs(children) do if c.type == "label" then labels[#labels + 1] = c.text end end
+    check(labels[1] == "Alpha (connected)", "pages: the connected model first on page 1")
+    check(rows == 25 and string.find(texts(children), "1-25 / 31", 1, true) ~= nil, "pages: 25 models on page 1 (" .. rows .. ")")
+    local nextBtn, backBtn
+    for _, c in ipairs(children) do
+      if c.type == "button" and c.text == "Next >" then nextBtn = c end
+      if c.type == "button" and c.text == "< Back" then backBtn = c end
+    end
+    check(nextBtn ~= nil and backBtn == nil, "pages: Next on page 1, no Back")
+    if nextBtn then
+      nextBtn.press()
+      children = build(world)
+      local shown = texts(children)
+      check(string.find(shown, "26-31 / 31", 1, true) ~= nil, "pages: page 2 shows 26-31 of 31 (" .. string.sub(shown, -80) .. ")")
+      backBtn = nil
+      for _, c in ipairs(children) do if c.type == "button" and c.text == "< Back" then backBtn = c end end
+      check(backBtn ~= nil, "pages: Back on page 2")
+      if backBtn then backBtn.press() end
+      children = build(world)
+      check(string.find(texts(children), "1-25 / 31", 1, true) ~= nil, "pages: Back returns to page 1")
+    end
+  end
 end
 
 if selfTest then
@@ -802,7 +842,7 @@ if selfTest then
     { name = "the list read in one pass", 'if not ui.job.done then', 'while not ui.job.step() do end\n  if false then' },
     { name = "B's page not held against a lost link", 'M.handlesDisconnect = (id ~= nil and not connected) or nil', 'M.handlesDisconnect = nil' },
     { name = "a duplicate name not told apart", 'if duplicates and duplicates[name] then', 'if false then' },
-    { name = "Reset all keeps the model's theme", '    for i = 1, #THEME_KEYS do modelDashboard[THEME_KEYS[i]] = "nil" end\n  end\n  local saved, raised = saveModel', '  end\n  local saved, raised = saveModel' },
+    { name = "Reset all keeps the model's theme", '    for i = 1, #THEME_KEYS do modelDashboard[THEME_KEYS[i]] = "nil" end\n  end\n  if saveModel', '  end\n  if saveModel' },
     { name = "a save without the model read for", 'local function modelTable()\n  return EditTarget.tableFor(ui.readFor)', 'local function modelTable()\n  return select(2, EditTarget.current())' },
     { name = "back leaves without asking", 'if modelEdited() then', 'if false then' },
     { name = "a user theme row opened for a model not connected", 'if theme and not connected and not themeEditsOffline(theme) then', 'if false then' },
@@ -819,7 +859,6 @@ if selfTest then
     { name = "a new store not read on its first connect", '    if not known then\n', '    if false then\n' },
     { name = "a connect while reading not read again", 'if not ui.rows and live ~= nil and live ~= ui.jobLive then', 'if ui.rows and live ~= nil and live ~= ui.jobLive then' },
     { name = "a failed save keeps the written values", '    if not ok then\n      d.overrides, d.model_override', '    if false then\n      d.overrides, d.model_override' },
-    { name = "a raise in Save skips putting the table back", 'local called, a, b = pcall(EditTarget.save, ui.readFor)', 'local called, a, b = true, EditTarget.save(ui.readFor)' },
     { name = "the model page kept after leaving for the grid", 'if not intoTheme then', 'if false then' },
     { name = "the model page not drawn again on a connection change", 'if ui.view == "model" and ui.record and connectedId() ~= ui.builtLive', 'if false' },
     { name = "a list read through and not drawn stays on the bar", 'if ui.job and ui.job.done and not ui.rows and', 'if false and' },
@@ -829,6 +868,8 @@ if selfTest then
     { name = "a missing phase theme has no settings row", 'if not DashboardLib.getThemeByPath(ui.themes, path) then path = "system/default" end', '' },
     { name = "the bar loses the list's name", 'local name = ui.recordLabel or modelLabel(i18n, record, nil)', 'local name = modelLabel(i18n, record, nil)' },
     { name = "a missing entry dropped once replaced", 'if fresh or not ui.notInstalled then ui.notInstalled = {} end', 'ui.notInstalled = {}' },
+    { name = "the list drawn whole", 'local last = math.min(#ui.rows, page * ROWS_PER_PAGE)', 'local last = #ui.rows' },
+    { name = "an older missing entry kept over the file's", '      and (not ui.notInstalled[key] or value == stored[key]) then', '      and not ui.notInstalled[key] then' },
     { name = "the tile only with themes", '      entries, modelEntries, menus = first, firstModel, firstMenus', '      if #found == 0 then first, firstMenus = {}, {} end\n      entries, modelEntries, menus = first, firstModel, firstMenus', file = BUILDER },
   }
   local bad = 0

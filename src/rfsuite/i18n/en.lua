@@ -4008,6 +4008,7 @@ return {
         scope_connected = "(connected)",
         scope_standard = "Standard values for all models",
         model_store_missing = "Connect the flight controller to save this model's settings",
+        model_changed = "The model edited here changed; nothing was saved. Check the values and save again.",
         model_needs_connection = "Only with this model connected",
         theme_settings_load_failed = "This theme's settings could not be loaded",
         model_store_unavailable = "model settings store not available",
@@ -4153,6 +4154,8 @@ return {
         needs_connection = "Only with this model connected",
         no_models = "No model has been connected yet. A model is listed once its flight controller has been connected.",
         own_settings = "Own settings for this model",
+        page_back = "< Back",
+        page_next = "Next >",
         radio_off = "Switched off on the radio: every model uses the standard values.",
         reset_all_question_full = "Remove all of this model's own dashboard settings? It then uses the standard.",
         save_error_title = "Error",
@@ -4172,7 +4175,7 @@ return {
         unnamed = "Unnamed",
         unreadable = "Unreadable",
         unreadable_model = "This model's settings cannot be read.",
-        help_message = "Every model the card holds settings for, connected or not; tap one to set its own theme and theme settings, which only that model uses."
+        help_message = "Every model the card holds settings for, connected or not; tap one to set its own theme and theme settings, which only that model uses.\nNext >: the next 25 models where the card holds more; < Back goes to the ones before."
       },
       tools_flight_log = {
         title = "Flight Log",

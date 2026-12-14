@@ -425,6 +425,14 @@ local function loadThemeModule(ctx)
   return loaded
 end
 
+-- What the page drew last: the theme, its page, the scope and the model edited. Recorded once the
+-- theme's own build has returned, cleared when a build starts, so a build stopped part way records
+-- nothing.
+local function drawnKey()
+  return tostring(ui.activeThemeConfigPath) .. "|" .. tostring(ui.activePageId) .. "|" .. tostring(ui.activeScope)
+    .. "|" .. tostring(ui.activeEdited)
+end
+
 -- A picked model's page drawn before its board identified, or while it was connected and has
 -- since dropped, is drawn again: its bar and whether it stays on a lost link follow the connection.
 -- Read from the session directly, without the edit target, so the pass that does it stays cheap.
@@ -434,9 +442,8 @@ function M.wakeup()
   local target = type(session) == "table" and session.dashboardEditTarget or nil
   if type(target) ~= "table" then return end
   local now = session.mcu_id ~= nil and session.mcu_id == target.mcuId and type(session.modelPreferences) == "table"
+  -- The build records what it drew; this only asks for one, on every pass until it has run.
   if now ~= ui.builtConnected and ui.runtime and type(ui.runtime.requestRebuild) == "function" then
-    ui.builtConnected = now
-    emitLog("picked model connection changed, the page is drawn again", "debug")
     ui.runtime.requestRebuild()
   end
 end
@@ -517,6 +524,33 @@ function M.onSave(ctx)
     end
     return true
   end
+  -- A theme whose settings could not be loaded has nothing on the page to save.
+  if ui.loadError ~= nil then
+    if type(ctx.reportSave) == "function" then
+      ctx.reportSave({
+        title = t(ctx.i18n, "save_error_title", "Error"),
+        message = t(ctx.i18n, "theme_settings_load_failed", "This theme's settings could not be loaded")
+      })
+    end
+    return true
+  end
+  -- The module the Save reaches is the one the page drew for the model edited now: where the edited
+  -- model changed since -- a board connected or the pick changed between the build and the Save --
+  -- the values on the page were read for another model and are not saved.
+  if type(module) == "table" and ui.builtKey ~= drawnKey() then
+    local L = _G.rfsuite and _G.rfsuite.Log
+    if type(L) == "table" and type(L.emit) == "function" then
+      L.emit("dashboard.settings", "save refused: drawn for " .. tostring(ui.builtKey) .. ", now " .. drawnKey(), "warn")
+    end
+    if type(ctx.reportSave) == "function" then
+      ctx.reportSave({
+        title = t(ctx.i18n, "save_error_title", "Error"),
+        message = t(ctx.i18n, "model_changed", "The model edited here changed; nothing was saved. Check the values and save again.")
+      })
+    end
+    if type(ctx.requestRebuild) == "function" then ctx.requestRebuild() end
+    return true
+  end
   -- A picked model that is not connected is saved to its own file alone: its model-scope save
   -- changes nothing of the radio's, and writing the radio's preferences anyway would tell the
   -- dashboard drawing the connected model to reload (lib/preferences.lua save).
@@ -550,6 +584,7 @@ end
 
 function M.build(ctx)
   ensureDeps()
+  ui.builtKey = nil
   -- A Reload stopped at the instruction limit before it had thrown the theme's module away: the
   -- module still holds what its factory read before, so it is thrown away here, before anything
   -- loads it again.
@@ -662,13 +697,16 @@ function M.build(ctx)
   if type(module) == "table" then
     if type(module.build) == "function" then
       module.build(ctx)
+      ui.builtKey = drawnKey()
       return
     end
     if type(module.configure) == "function" then
       module.configure(ctx)
+      ui.builtKey = drawnKey()
       return
     end
     if ui.activeTheme ~= nil then
+      ui.builtKey = drawnKey()
       return
     end
   end
@@ -705,6 +743,7 @@ function M.onClose()
   ui.activeTheme = nil
   ui.activeModule = nil
   ui.builtConnected = nil
+  ui.builtKey = nil
   ui.loadError = nil
   ui.reloadOwed = nil
   Common = nil
