@@ -560,6 +560,11 @@ local function run()
     local copyB = world.Target.tableFor(MCU_B)
     local fileValue = world.readStore(world.pathB).dashboard.model_theme_preflight
     copyB.dashboard.model_theme_preflight = "system/rejected"
+    -- And a third value in B's file, so only a read of the file can find it.
+    local onCard = world.MP.loadByMcuId(MCU_B, true)
+    onCard.dashboard.model_theme_preflight = "system/third"
+    assert(world.MP.saveByMcuId(MCU_B, onCard))
+    fileValue = "system/third"
     world.lastRead = nil
     local reloadOk, reloadErr = pcall(Page.onReload, { preferences = world.radio, i18n = nil, requestRebuild = function() end,
       menu = { getCurrentMenuId = function() return menuB end } })
@@ -647,15 +652,51 @@ local function run()
     world.session.mcu_id, world.session.modelPreferences = MCU_A, world.MP.loadByMcuId(MCU_A, true)
     world.Target.clear()
 
+    -- The same older module refused for B, and the build stopped before the page recorded it (as at
+    -- the instruction limit); B connects: the module is made again for B, not taken from the cache.
+    Page = mutated(PAGE)()
+    world.Target.set(MCU_B)
+    build(menuOlder)
+    for i = 1, 200 do
+      local name, value = debug.getupvalue(Page.build, i)
+      if not name then break end
+      if name == "ui" then value.activeModule, value.activeRefused = nil, nil end
+    end
+    world.session.mcu_id, world.session.modelPreferences = MCU_B, world.MP.loadByMcuId(MCU_B, true)
+    build(menuOlder)
+    check(_G.__olderFactoryRead == MCU_B, "stopped before recorded: the older module made again for B (" .. tostring(_G.__olderFactoryRead) .. ")")
+    world.session.mcu_id, world.session.modelPreferences = MCU_A, world.MP.loadByMcuId(MCU_A, true)
+    world.Target.clear()
+
+    -- B picked and not connected, a value edited on Urban's page; B connects before the Save: the
+    -- edit is saved into B's file (the module holding it is kept, it edits through the edit target).
+    Page = mutated(PAGE)()
+    world.Target.set(MCU_B)
+    local urbanChildren = {}
+    pcall(Page.build, { children = urbanChildren, x = 0, y = 0, w = 800, h = 400, preferences = world.radio,
+      requestRebuild = function() end, menu = { getCurrentMenuId = function() return menuB end } })
+    local before = world.readStore(world.pathB).dashboard
+    local beforeKeys = themeKeys(before, "urban")
+    check(editOne(urbanChildren), "connect before Save: a field edited on Urban")
+    world.session.mcu_id, world.session.modelPreferences = MCU_B, world.MP.loadByMcuId(MCU_B, true)
+    local connectReport = saveOn(menuB)
+    local afterKeys = themeKeys(world.readStore(world.pathB).dashboard, "urban")
+    check(connectReport ~= nil and connectReport.ok == true and afterKeys ~= beforeKeys,
+      "connect before Save: the edit reached B's file (" .. tostring(connectReport and connectReport.message) .. ")")
+    world.session.mcu_id, world.session.modelPreferences = MCU_A, world.MP.loadByMcuId(MCU_A, true)
+    world.Target.clear()
+
     -- Nothing picked, the same model before and after: a Reload runs the theme's file again all the
     -- same, so a module that read its values when its file ran reads them afresh.
     Page = mutated(PAGE)()
-    build(menuOlder)
+    local builtOk = build(menuOlder)
     local runsBefore = _G.__olderRuns or 0
-    pcall(Page.onReload, { preferences = world.radio, i18n = nil, requestRebuild = function() end,
+    _G.__olderReloaded = 0
+    local sameOk, sameResult = pcall(Page.onReload, { preferences = world.radio, i18n = nil, requestRebuild = function() end,
       menu = { getCurrentMenuId = function() return menuOlder end } })
-    check((_G.__olderRuns or 0) == runsBefore + 1, "reload, same model: the theme's file run again ("
-      .. tostring((_G.__olderRuns or 0) - runsBefore) .. " run(s))")
+    check(builtOk and sameOk and sameResult == true, "reload, same model: built and reloaded (" .. tostring(sameResult) .. ")")
+    check((_G.__olderRuns or 0) == runsBefore + 1 and _G.__olderReloaded == 1, "reload, same model: the file run again and its reload called once ("
+      .. tostring((_G.__olderRuns or 0) - runsBefore) .. " run(s), " .. tostring(_G.__olderReloaded) .. " reload(s))")
 
     _G.__olderBuilt = 0
     ok, err, text = build("settings_dashboard_model_" .. hex("user/older") .. "_page")
@@ -686,8 +727,10 @@ if selfTest then
       '      error(err, 0)\n', '' },
     { name = "an unreadable picked store still answered as a model",
       '    if target.prefs == nil then return nil, nil end\n', '' },
-    { name = "a module made while the picked model was not connected kept once it is", file = PAGE,
-      'if id ~= nil then edited = tostring(id) .. (connected and "+" or "-") end', 'if id ~= nil then edited = tostring(id) end' },
+    { name = "the settings page keeps a refused module once it is allowed", file = PAGE,
+      'if refusedBefore and type(ui.activeModule) == "table" and not editRefused(ui.activeModule) then', 'if false then' },
+    { name = "a table module made while the picked model was offline kept once it connects", file = PAGE,
+      'if connectedNow == true and madeOffline[cacheKey] and', 'if false and' },
     { name = "a failed read stays latched after the board connected",
       '      target.unreadable = nil\n', '' },
     { name = "the settings page keeps one module copy for every model", file = PAGE,

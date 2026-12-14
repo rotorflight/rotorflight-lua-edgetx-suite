@@ -1,6 +1,9 @@
 
 local loadedModules = {}
 local loadedThemeConfigs = {}
+-- The cache entries made while the model edited was a picked one that was not connected. A theme
+-- file that returns its module as a table ran then, and may have read the connected board.
+local madeOffline = {}
 local function loadModule(path)
   if loadedModules[path] then return loadedModules[path] end
   local fullPath = _G.rfsuite.paths.core .. "/" .. path
@@ -321,18 +324,17 @@ local function loadThemeModule(ctx)
   DashboardLib.setEditScope(scope)
   -- The standard values belong to no model: a model picked earlier is not what this page edits.
   if scope ~= "model" and pickOnSession() then editTarget().clear() end
-  -- The model edited, and whether it is the connected one: a module made while a picked model was
-  -- not connected may have read the connected board, so it is not the module once that model is.
-  local edited = nil
+  local edited, connectedNow = nil, nil
   if scope == "model" then
-    local id, _, connected = editTarget().current()
-    if id ~= nil then edited = tostring(id) .. (connected and "+" or "-") end
+    local _
+    edited, _, connectedNow = editTarget().current()
   end
   if type(path) ~= "string" or path == "" then
     ui.activeThemeConfigPath = nil
     ui.activePageId = nil
     ui.activeScope = nil
   ui.activeEdited = nil
+  ui.activeRefused = nil
     ui.activePage = nil
     ui.activeTheme = nil
     ui.activeModule = nil
@@ -344,6 +346,14 @@ local function loadThemeModule(ctx)
   -- load has finished, so a build stopped part-way through it -- at the instruction limit, which
   -- ui/home.lua answers by building again on the next pass -- loads again rather than finding
   -- a module that was never loaded.
+  -- A module this page refused, now allowed (the picked model has connected), is loaded again: it
+  -- may have read the connected model of the moment it was made, and that is not this model.
+  local refusedBefore = ui.activeRefused == true
+  if refusedBefore and type(ui.activeModule) == "table" and not editRefused(ui.activeModule) then
+    loadedThemeConfigs[tostring(ui.activeTheme and ui.activeTheme.configurePath) .. "|" .. tostring(scope) .. "|" .. tostring(edited)] = nil
+    ui.activeModule = nil
+    ui.activeRefused = nil
+  end
   if ui.activeThemeConfigPath == path and ui.activePageId == pageId and ui.activeScope == scope
     and ui.activeEdited == edited and ui.activeModule ~= nil then
     setContextPage(ctx)
@@ -369,7 +379,16 @@ local function loadThemeModule(ctx)
     return nil
   end
 
+  -- A module the theme's file returned as a table while the picked model was not connected, and that
+  -- does not edit through the edit target, is made again once that model is connected: it may hold
+  -- the connected board's values of the moment it ran. A module that does keeps what is edited.
+  local cacheKey = theme.configurePath .. "|" .. tostring(scope) .. "|" .. tostring(edited)
+  local cachedNow = loadedThemeConfigs[cacheKey]
+  if connectedNow == true and madeOffline[cacheKey] and type(cachedNow) == "table" and cachedNow.offlineEdit ~= true then
+    loadedThemeConfigs[cacheKey], madeOffline[cacheKey] = nil, nil
+  end
   local loaded, loadErr = loadThemeConfig(theme.configurePath, scope, edited)
+  if connectedNow == false and loadedThemeConfigs[cacheKey] ~= nil then madeOffline[cacheKey] = true end
   if type(loaded) == "function" then
     local createdOk, created = pcall(loaded, {
       theme = theme,
@@ -394,6 +413,8 @@ local function loadThemeModule(ctx)
     end
     loaded = {}
   end
+  -- Whether it is refused first, the module last: the module is what the next build takes as made.
+  ui.activeRefused = editRefused(loaded) or nil
   ui.activeModule = loaded
   return loaded
 end
@@ -411,6 +432,7 @@ local function discardForReload()
   -- module as a table read its values when it ran, for whichever model was edited then, and a
   -- Reload reads them again.
   for key in pairs(loadedThemeConfigs) do loadedThemeConfigs[key] = nil end
+  for key in pairs(madeOffline) do madeOffline[key] = nil end
   -- A picked model's copy is read from its file again too: a save that failed left its edit in the
   -- copy, and a Reload shows what the file holds.
   if pickOnSession() then editTarget().forget() end
@@ -421,6 +443,7 @@ local function discardForReload()
   ui.activePageId = nil
   ui.activeScope = nil
   ui.activeEdited = nil
+  ui.activeRefused = nil
   ui.activePage = nil
   ui.activeTheme = nil
   ui.activeModule = nil
@@ -632,6 +655,7 @@ function M.onClose()
   ui.activePageId = nil
   ui.activeScope = nil
   ui.activeEdited = nil
+  ui.activeRefused = nil
   ui.activePage = nil
   ui.activeTheme = nil
   ui.activeModule = nil

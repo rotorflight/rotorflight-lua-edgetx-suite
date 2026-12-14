@@ -861,7 +861,8 @@ answers `false, "unavailable"` where values were read for a model that can no lo
 `nil` where nothing was read for a model and there is no model store at all. Which model is picked
 is the business of the page that opens the theme's settings: it picks one with `set` and clears the
 pick with `clear`. The settings page clears a pick left over when the standard values are opened,
-and a Reload reads a picked model's file again; the theme's module itself never changes the pick. A save of the standard values passes `true` as the second argument: it carries nothing of the model's, and the model's file is written again as it stands for whichever model is edited now. For a picked model that is not connected the settings page does not write the radio's preferences either, since its model-scope save changes nothing of them and that write would make the dashboard reload. The connected model is saved as before and the
+and a Reload reads the file of a picked model that is not connected again (a connected one is the
+session's table); the theme's module itself never changes the pick. A save of the standard values passes `true` as the second argument: it carries nothing of the model's, and the model's file is written again as it stands for whichever model is edited now. For a picked model that is not connected the settings page does not write the radio's preferences either, since its model-scope save changes nothing of them and that write would make the dashboard reload. The connected model is saved as before and the
 dashboard reads it again; another model is written to its own file without telling the dashboard,
 which keeps drawing the connected one.
 
