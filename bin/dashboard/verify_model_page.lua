@@ -663,7 +663,7 @@ if selfTest then
     { name = "a single Reset reads the stored values over the page", 'else\n      refreshModelHalf(ui.readFor, modelPrefs)\n    end', 'else\n      readModelHalf(ui.readFor, modelPrefs)\n    end' },
     { name = "the page not read again on return", '    refreshModelHalf(id, prefs)\n  end\n', '  end\n' },
     { name = "phase-only themes not counted", 'return record.modelTheme ~= nil or phaseThemeCount(record) > 0 or', 'return record.modelTheme ~= nil or' },
-    { name = "phase-only themes not said", 'if phaseThemeCount(record) > 0 then return t(i18n, "status_phase_themes"', 'if false then return t(i18n, "status_phase_themes"' },
+    { name = "phase-only themes not said", 'if phaseThemeCount(record) > 0 then return', 'if false then return' },
     { name = "a missing phase theme not said", 'for i = 1, phaseThemeCount(record) do chosen[#chosen + 1] = record.phaseThemes[i] end', '' },
     { name = "no question, changes dropped", '    -- Without the question the changes are not dropped unasked: the page stays and says why.\n', '    do toList() return true end\n' },
     { name = "the list not sorted again", 'if ui.rows and ui.rowsLive ~= live then', 'if false then' },
