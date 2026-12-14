@@ -126,37 +126,64 @@ for _, spec in ipairs(LINE_PAGES) do
 end
 
 -- Beepers Configuration shows no row for bits 10 and 11 (the accelerometer calibration conditions the
--- firmware never sounds), and a save writes back what the flight controller holds there.
-do
-  local written
+-- firmware never sounds). Both pages that write the beeper configuration send back what the flight
+-- controller holds there, set or clear, while the change made on the page is written.
+local function savedMask(menuId, heldLow, heldHigh, change)
+  local getPage = find(Home.run, "getActivePageModule")
+  -- Each case starts from a closed page, so its open reads the flight controller again.
+  for _ = 1, 60 do Stubs.tick(); Home.run(0) end
+  local before = getPage and getPage()
+  if type(before) == "table" and type(before.onClose) == "function" then before.onClose() end
+  local written, reads = nil, 0
   local prevReply = FC.dynamicReply
   FC.dynamicReply = function(cmd, data)
-    if cmd == 184 then return { 0x00, 0x0C, 0x00, 0x00, 1, 0x00, 0x00, 0x00, 0x00 } end
+    if cmd == 184 then reads = reads + 1; return { heldLow, heldHigh, 0x00, 0x00, 1, 0x00, 0x00, 0x00, 0x00 } end
     if cmd == 185 then written = data; return {} end
     if prevReply then return prevReply(cmd, data) end
   end
-  local body = open("setup_controls_beepers_configuration_page")
-  local labels = {}
-  for _, entry in ipairs(controls(body, "toggle")) do labels[tostring(entry.label)] = entry end
-  equal(labels["ACC calibration"] == nil and labels["ACC calibration fail"] == nil, true,
-    "Beepers Configuration: no row for the two accelerometer calibration conditions")
-  local gyro = labels["Gyro calibrated"]
-  equal(type(gyro), "table", "Beepers Configuration: Gyro calibrated is built (control)")
-  local getPage = find(Home.run, "getActivePageModule")
+  local body = open(menuId)
+  equal(reads >= 1, true, menuId .. ": the open read the flight controller's beeper configuration (control)")
   local page = getPage and getPage()
-  equal(type(page) == "table" and type(page.onSave), "function", "Beepers Configuration: the page offers Save (control)")
-  if gyro and type(page) == "table" and type(page.onSave) == "function" then
-    gyro.node.set(0)
+  local changed = change(body)
+  if changed and type(page) == "table" and type(page.onSave) == "function" then
     page.onSave({})
     for _ = 1, 120 do Stubs.tick(); Home.run(0); if written then break end end
-    equal(type(written), "table", "Beepers Configuration: Save sends the beeper configuration (control)")
-    if written then
-      local mask = (written[1] or 0) | ((written[2] or 0) << 8) | ((written[3] or 0) << 16) | ((written[4] or 0) << 24)
-      equal(mask & 0x0C00, 0x0C00, "Beepers Configuration: bits 10 and 11 held by the flight controller survive a save")
-      equal(mask & 0x0001, 0x0001, "Beepers Configuration: the switch changed on the page is written (control)")
-    end
   end
   FC.dynamicReply = prevReply
+  if not written then return nil, body end
+  return (written[1] or 0) | ((written[2] or 0) << 8) | ((written[3] or 0) << 16) | ((written[4] or 0) << 24), body, written
+end
+
+local function labelled(body, kind, label)
+  for _, entry in ipairs(controls(body, kind)) do
+    if entry.label == label then return entry end
+  end
+end
+
+for _, held in ipairs({ { name = "set", high = 0x0C }, { name = "clear", high = 0x00 } }) do
+  local mask = savedMask("setup_controls_beepers_configuration_page", 0x00, held.high, function(body)
+    if held.name == "set" then
+      equal(labelled(body, "toggle", "ACC calibration") == nil and labelled(body, "toggle", "ACC calibration fail") == nil, true,
+        "Beepers Configuration: no row for the two accelerometer calibration conditions")
+      equal(#controls(body, "toggle"), 17, "Beepers Configuration: the other 17 conditions keep their rows (control)")
+    end
+    local gyro = labelled(body, "toggle", "Gyro calibrated")
+    if gyro then gyro.node.set(0); return true end
+  end)
+  equal(type(mask), "number", "Beepers Configuration, bits 10/11 " .. held.name .. ": Save sends the beeper configuration (control)")
+  if mask then
+    equal(mask & 0x0C00, held.high << 8, "Beepers Configuration: bits 10 and 11 " .. held.name .. " on the flight controller stay " .. held.name .. " after a save")
+    equal(mask & 0x0001, 0x0001, "Beepers Configuration, bits 10/11 " .. held.name .. ": the switch changed on the page is written (control)")
+  end
+  local dmask, _, dwritten = savedMask("setup_controls_beepers_dshot_page", 0x00, held.high, function(body)
+    local tone = controls(body, "choice")[1]
+    if tone then tone.node.set(tone.node.get() == 1 and 2 or 1); return true end
+  end)
+  equal(type(dmask), "number", "ESC Beacon, bits 10/11 " .. held.name .. ": Save sends the beeper configuration (control)")
+  if dmask then
+    equal(dmask & 0x0C00, held.high << 8, "ESC Beacon: bits 10 and 11 " .. held.name .. " on the flight controller stay " .. held.name .. " after a save")
+    equal(dwritten[5] ~= 1, true, "ESC Beacon, bits 10/11 " .. held.name .. ": the tone changed on the page is written (control)")
+  end
 end
 
 -- Failsafe: a channel's mode greys or frees its value field as it is now, without a rebuild.
