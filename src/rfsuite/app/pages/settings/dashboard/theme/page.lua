@@ -272,6 +272,9 @@ end
 local function optionsFor(key, options, i18n)
   local stored = ui.notInstalled and ui.notInstalled[key] or nil
   if not stored then return options end
+  if Log and type(Log.wanted) == "function" and Log.wanted("trace") then
+    Log.emit("dashboard.theme.page", DEBUG_PREFIX .. key .. " offers its stored theme as not installed: " .. stored, "trace")
+  end
   local own = {}
   for i = 1, #options do own[i] = options[i] end
   own[#own + 1] = {
