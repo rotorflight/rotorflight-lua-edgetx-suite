@@ -374,18 +374,31 @@ local function run()
     check(s ~= nil and s.prefs.dashboard.model_theme_preflight == "system/urban", "model switch: the second model's theme kept (got " .. tostring(s and s.prefs.dashboard.model_theme_preflight) .. ")")
   end
 
-  -- Model A with one missing theme, then model B with another: B offers only its own.
-  do
+  -- Model A with one missing theme, then model B with another, for each of the model's three
+  -- selects: B offers only its own, and a save writes B's path into B's file.
+  for _, key in ipairs({ "model_theme_preflight", "model_theme_inflight", "model_theme_postflight" }) do
+    local tag = "A to B, " .. key .. ": "
     local radio, model = freshValues()
-    model.model_theme_preflight = "user/old"
+    model[key] = "user/old"
     local world = newWorld(radio, model, true)
     build(world)
-    world.session.mcu_id = "FEDCBA9876543210FEDCBA98"
-    world.session.modelPreferences = { dashboard = { overrides = true, model_theme_preflight = "system/gone",
-      model_theme_inflight = "nil", model_theme_postflight = "nil" } }
-    local choice = build(world)["Theme#2"]
-    check(shown(choice) == "Not installed: gone", "A to B: B's own missing theme shown (got " .. tostring(shown(choice)) .. ")")
-    check(indexOf(choice, "Not installed: old") == nil, "A to B: A's missing theme not offered on B")
+    local otherMcu = "FEDCBA9876543210FEDCBA98"
+    local dashB = { overrides = true, model_theme_preflight = "system/urban", model_theme_inflight = "nil",
+      model_theme_postflight = "nil" }
+    dashB[key] = "system/gone"
+    world.session.mcu_id = otherMcu
+    world.session.modelPreferences = { dashboard = dashB }
+    local choices = build(world)
+    local choice = choices[CHOICE[key]]
+    check(shown(choice) == "Not installed: gone", tag .. "B's own missing theme shown (got " .. tostring(shown(choice)) .. ")")
+    for _, k in ipairs({ "model_theme_preflight", "model_theme_inflight", "model_theme_postflight" }) do
+      check(indexOf(choices[CHOICE[k]], "Not installed: old") == nil, tag .. "A's missing theme not offered on B's " .. k)
+    end
+    local inflight = choices["Inflight Override#1"]
+    inflight.set(indexOf(inflight, "Default"))
+    save(world)
+    local s = world.saves[#world.saves]
+    check(s ~= nil and s.id == otherMcu and s.prefs.dashboard[key] == "system/gone", tag .. "B's own path saved into B's file")
   end
 
   -- Opened before the flight controller answered: its missing theme is named once it is read.
@@ -445,6 +458,24 @@ local function run()
     check(unsaved(world2), "pick left, link lost: still unsaved")
   end
 
+  -- The model's theme edited, its save failed, the link lost, Save again: still failed, still
+  -- unsaved -- the edit is not taken for written by the failed attempt.
+  do
+    local radio, model = freshValues()
+    model.model_theme_preflight = "user/old"
+    local world = newWorld(radio, model, true)
+    world.failModel = true
+    local choice = build(world)["Theme#2"]
+    choice.set(indexOf(choice, "Urban"))
+    local ok = save(world)
+    check(not ok, "model edit, failed save: reported failed")
+    world.session.mcu_id, world.session.modelPreferences = nil, nil
+    build(world)
+    ok = save(world)
+    check(not ok, "model edit, failed save, link lost: still reported failed")
+    check(unsaved(world), "model edit, failed save, link lost: still unsaved")
+  end
+
   -- A model save that fails: reported, and the page stays unsaved.
   do
     local radio, model = freshValues()
@@ -499,6 +530,8 @@ if selfTest then
       'for i = 1, #MODEL_KEYS do ui.notInstalled[MODEL_KEYS[i]] = nil end', '' },
     { name = "a pick not marked unsaved",
       '    ui.config[key] = nextPath\n    ui.runtime.markDirty()', '    ui.config[key] = nextPath' },
+    { name = "the model half taken for saved after a failed write",
+      'if modelOk ~= false then snapshotModelHalf() end', 'snapshotModelHalf()' },
     { name = "nothing stored answered by the first theme listed",
       'isSelection(src.theme_preflight) and src.theme_preflight or DEFAULT_THEME', 'src.theme_preflight or DashboardLib.getThemeById(ui.themes, 1).path' },
   }
