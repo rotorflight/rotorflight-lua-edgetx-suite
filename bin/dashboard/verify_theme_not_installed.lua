@@ -18,8 +18,9 @@
 -- kept while Per-Phase Themes is off; a missing radio theme with no flight controller connected
 -- saves without an error; the page logs the kept theme once at warn.
 --
--- --self-test runs the same checks on the page with its not-installed answer removed and expects
--- them to fail.
+-- --self-test runs the same checks on the page with one part of the change removed at a time --
+-- the not-installed answer, the clearing of a model's entries when another model is read, the
+-- unsaved mark of a pick, the Default for nothing stored -- and expects each to fail.
 
 local ROOT = "."
 do
@@ -52,10 +53,14 @@ end
 -- A source change applied to the page as it is loaded, for the self-test.
 local mutation = nil
 
+-- What the theme scan answers; a case may replace it.
+local themesNow = nil
+
 local function loadRel(rel)
   local text = readFile(SRC .. rel)
   if text == nil then return nil end
   if rel == PAGE and mutation then
+    text = string.gsub(text, "\r\n", "\n")
     local first, last = string.find(text, mutation[1], 1, true)
     if first == nil or string.find(text, mutation[1], last + 1, true) ~= nil then
       error("mutation anchor not found exactly once in " .. rel)
@@ -93,13 +98,15 @@ end
 
 -- One visit to the page: a fresh module, a fresh library and a fresh session.
 local function newWorld(radio, modelDashboard, connected)
-  local world = { saves = {}, reports = {}, logs = {}, rebuilds = 0 }
+  local world = { saves = {}, reports = {}, logs = {}, rebuilds = 0, radioSaves = 0, radioSaved = nil,
+    failModel = false }
   local Log = {
     wanted = function() return false end,
     emit = function(tag, msg, level) world.logs[#world.logs + 1] = { tag = tag, msg = msg, level = level } end,
   }
   local MP = {
     saveByMcuId = function(id, prefs)
+      if world.failModel then return false, "io" end
       world.saves[#world.saves + 1] = { id = id, prefs = copy(prefs) }
       return true
     end,
@@ -117,7 +124,7 @@ local function newWorld(radio, modelDashboard, connected)
       return function()
         if not lib then
           lib = loadRel(rel)()
-          lib.listThemes = function() return THEMES end
+          lib.listThemes = function() return themesNow or THEMES end
           lib.invalidateThemeCache = function() end
         end
         return lib
@@ -182,7 +189,11 @@ end
 local function save(world)
   world.page.onSave({
     preferences = world.prefs, i18n = nil,
-    savePreferences = function() return true end,
+    savePreferences = function()
+      world.radioSaves = world.radioSaves + 1
+      world.radioSaved = copy(world.prefs)
+      return true
+    end,
     reportSave = function(r) world.reports[#world.reports + 1] = r end,
   })
   local last = world.reports[#world.reports]
@@ -194,7 +205,11 @@ local function stored(world, key)
     local s = world.saves[#world.saves]
     return s and s.prefs.dashboard[key]
   end
-  return world.prefs.dashboard[key]
+  return world.radioSaved and world.radioSaved.dashboard[key]
+end
+
+local function unsaved(world)
+  return world.page.hasUnsavedChanges() == true
 end
 
 local function freshValues()
@@ -228,13 +243,18 @@ local function run()
       check(choice ~= nil, tag .. "select drawn")
       check(shown(choice) == "Not installed: " .. missing.name, tag .. "shown as not installed (got " .. tostring(shown(choice)) .. ")")
 
+      check(not unsaved(world), tag .. "nothing unsaved after the build")
+
       -- An unrelated edit, then Save: the stored value comes back unchanged.
       local other = key == "theme_postflight" and "theme_inflight" or "theme_postflight"
       local otherChoice = choices[CHOICE[other]]
       otherChoice.set(indexOf(otherChoice, "Default"))
+      check(unsaved(world), tag .. "the unrelated edit counts as unsaved")
       local ok = save(world)
       check(ok, tag .. "save reported ok")
-      check(world.prefs.dashboard[other] == "system/default", tag .. "the unrelated edit was written")
+      check(not unsaved(world), tag .. "nothing unsaved after the save")
+      check(world.radioSaves == 1, tag .. "the radio's file was written once")
+      check(stored(world, other) == "system/default", tag .. "the unrelated edit was written")
       check(stored(world, key) == missing.path, tag .. "stored value kept by an unrelated save (got " .. tostring(stored(world, key)) .. ")")
       local warned = 0
       for _, line in ipairs(world.logs) do
@@ -246,6 +266,7 @@ local function run()
       choices = build(world)
       choice = choices[title]
       choice.set(indexOf(choice, "Mine"))
+      check(unsaved(world), tag .. "a picked theme counts as unsaved")
       save(world)
       check(stored(world, key) == "user/mine", tag .. "a picked theme is written")
       choices = build(world)
@@ -253,6 +274,7 @@ local function run()
       local back = indexOf(choice, "Not installed: " .. missing.name)
       check(back ~= nil, tag .. "the not-installed entry stays offered after another pick")
       if back then choice.set(back) end
+      check(unsaved(world), tag .. "picking the entry back counts as unsaved")
       save(world)
       check(stored(world, key) == missing.path, tag .. "the not-installed entry restores the stored value")
     end
@@ -264,6 +286,26 @@ local function run()
     local world = newWorld(radio, nil, false)
     local choices = build(world)
     check(shown(choices["Theme#1"]) == "Default", "unset theme shown as Default (got " .. tostring(shown(choices["Theme#1"])) .. ")")
+    choices["Theme#1"].set(indexOf(choices["Theme#1"], "Urban"))
+    choices = build(world)
+    choices["Theme#1"].set(indexOf(choices["Theme#1"], "Default"))
+    save(world)
+    check(stored(world, "theme_preflight") == "system/default", "unset theme: a save stores system/default")
+  end
+
+  -- Nothing stored and Default not in the scan (its init.lua missing): still system/default,
+  -- named as not installed, never the first folder listed.
+  do
+    themesNow = { THEMES[1], THEMES[2], THEMES[4] }
+    local radio = { theme_per_phase = true, model_overrides = false }
+    local world = newWorld(radio, nil, false)
+    local choices = build(world)
+    check(shown(choices["Theme#1"]) == "Not installed: default", "no Default listed: shown as not installed (got " .. tostring(shown(choices["Theme#1"])) .. ")")
+    local inflight = choices["Inflight Override#1"]
+    inflight.set(indexOf(inflight, "Urban"))
+    save(world)
+    check(stored(world, "theme_preflight") == "system/default", "no Default listed: an unrelated save stores system/default (got " .. tostring(stored(world, "theme_preflight")) .. ")")
+    themesNow = nil
   end
 
   -- A missing phase override is kept while Per-Phase Themes is off (its select is not drawn).
@@ -289,6 +331,128 @@ local function run()
     check(#world.saves == 0, "no flight controller: no model store written")
   end
 
+  -- Another flight controller identified while the page is open: the first model's missing theme
+  -- is neither offered on the second one's select nor written into the second one's file.
+  do
+    local radio, model = freshValues()
+    model.model_theme_preflight = "system/gone"
+    local world = newWorld(radio, model, true)
+    local choices = build(world)
+    check(shown(choices["Theme#2"]) == "Not installed: gone", "model switch: first model's theme shown as not installed")
+    local otherMcu = "FEDCBA9876543210FEDCBA98"
+    world.session.mcu_id = otherMcu
+    world.session.modelPreferences = { dashboard = { overrides = true, model_theme_preflight = "system/urban",
+      model_theme_inflight = "nil", model_theme_postflight = "nil" } }
+    choices = build(world)
+    local choice = choices["Theme#2"]
+    check(choice ~= nil and indexOf(choice, "Not installed: gone") == nil, "model switch: the first model's entry is not offered for the second")
+    check(shown(choice) == "Urban", "model switch: the second model's own theme shown (got " .. tostring(shown(choice)) .. ")")
+    local inflight = choices["Inflight Override#1"]
+    inflight.set(indexOf(inflight, "Default"))
+    save(world)
+    local s = world.saves[#world.saves]
+    check(s ~= nil and s.id == otherMcu, "model switch: saved to the second model's store")
+    check(s ~= nil and s.prefs.dashboard.model_theme_preflight == "system/urban", "model switch: the second model's theme kept (got " .. tostring(s and s.prefs.dashboard.model_theme_preflight) .. ")")
+  end
+
+  -- Model A with one missing theme, then model B with another: B offers only its own.
+  do
+    local radio, model = freshValues()
+    model.model_theme_preflight = "user/old"
+    local world = newWorld(radio, model, true)
+    build(world)
+    world.session.mcu_id = "FEDCBA9876543210FEDCBA98"
+    world.session.modelPreferences = { dashboard = { overrides = true, model_theme_preflight = "system/gone",
+      model_theme_inflight = "nil", model_theme_postflight = "nil" } }
+    local choice = build(world)["Theme#2"]
+    check(shown(choice) == "Not installed: gone", "A to B: B's own missing theme shown (got " .. tostring(shown(choice)) .. ")")
+    check(indexOf(choice, "Not installed: old") == nil, "A to B: A's missing theme not offered on B")
+  end
+
+  -- Opened before the flight controller answered: its missing theme is named once it is read.
+  do
+    local radio, model = freshValues()
+    model.model_theme_inflight = "user/old"
+    local world = newWorld(radio, nil, false)
+    build(world)
+    world.session.mcu_id = MCU
+    world.session.modelPreferences = { dashboard = model }
+    local choices = build(world)
+    check(shown(choices["Inflight Override#2"]) == "Not installed: old", "late identification: named once read (got " .. tostring(shown(choices["Inflight Override#2"])) .. ")")
+    save(world)
+    local s = world.saves[#world.saves]
+    check(s ~= nil and s.prefs.dashboard.model_theme_inflight == "user/old", "late identification: kept by a save")
+  end
+
+  -- The same flight controller back after a dropped link: the entry is still offered and kept.
+  do
+    local radio, model = freshValues()
+    model.model_theme_preflight = "user/old"
+    local world = newWorld(radio, model, true)
+    build(world)
+    local prefsTable = world.session.modelPreferences
+    world.session.mcu_id, world.session.modelPreferences = nil, nil
+    build(world)
+    world.session.mcu_id, world.session.modelPreferences = MCU, prefsTable
+    local choice = build(world)["Theme#2"]
+    check(shown(choice) == "Not installed: old", "reconnect: still named (got " .. tostring(shown(choice)) .. ")")
+  end
+
+  -- A pick and the pick back on the model's missing theme, then the link lost: no model edit is
+  -- left, so the save reports ok; a pick left standing reports the model unsaved.
+  do
+    local radio, model = freshValues()
+    model.model_theme_preflight = "user/old"
+    local world = newWorld(radio, model, true)
+    local choice = build(world)["Theme#2"]
+    choice.set(indexOf(choice, "Urban"))
+    choice = build(world)["Theme#2"]
+    choice.set(indexOf(choice, "Not installed: old"))
+    world.session.mcu_id, world.session.modelPreferences = nil, nil
+    build(world)
+    local ok, report = save(world)
+    check(ok, "pick back, link lost: save ok (" .. tostring(report and report.message) .. ")")
+    check(not unsaved(world), "pick back, link lost: nothing unsaved")
+
+    local radio2, model2 = freshValues()
+    model2.model_theme_preflight = "user/old"
+    local world2 = newWorld(radio2, model2, true)
+    choice = build(world2)["Theme#2"]
+    choice.set(indexOf(choice, "Urban"))
+    world2.session.mcu_id, world2.session.modelPreferences = nil, nil
+    build(world2)
+    ok = save(world2)
+    check(not ok, "pick left, link lost: save reported failed")
+    check(unsaved(world2), "pick left, link lost: still unsaved")
+  end
+
+  -- A model save that fails: reported, and the page stays unsaved.
+  do
+    local radio, model = freshValues()
+    model.model_theme_preflight = "user/old"
+    local world = newWorld(radio, model, true)
+    world.failModel = true
+    local choices = build(world)
+    local inflight = choices["Inflight Override#1"]
+    inflight.set(indexOf(inflight, "Urban"))
+    local ok = save(world)
+    check(not ok, "failed model save: reported failed")
+    check(unsaved(world), "failed model save: still unsaved")
+  end
+
+  -- Closed and opened again: the page reads the stored theme again and still names it.
+  do
+    local radio, model = freshValues()
+    radio.theme_preflight = "user/old"
+    local world = newWorld(radio, model, true)
+    build(world)
+    world.page.onClose()
+    local choices = build(world)
+    check(shown(choices["Theme#1"]) == "Not installed: old", "reopened: still shown as not installed (got " .. tostring(shown(choices["Theme#1"])) .. ")")
+    local ok = save(world)
+    check(ok and world.prefs.dashboard.theme_preflight == "user/old", "reopened: a save keeps the stored theme")
+  end
+
   -- Connected, nothing edited: the model store receives exactly what it held.
   do
     local radio, model = freshValues()
@@ -309,17 +473,28 @@ local function run()
 end
 
 if selfTest then
-  -- The page answering for a missing theme as master does: the select's fallback id.
-  mutation = {
-    'if notInstalledThemeName(ui.themes, path) then return NOT_INSTALLED_ID end',
-    '',
+  local MUTATIONS = {
+    { name = "not-installed answer removed",
+      'if theme == false then return NOT_INSTALLED_ID end', '' },
+    { name = "model entries not cleared on another model's read",
+      'for i = 1, #MODEL_KEYS do ui.notInstalled[MODEL_KEYS[i]] = nil end', '' },
+    { name = "a pick not marked unsaved",
+      '    ui.config[key] = nextPath\n    ui.runtime.markDirty()', '    ui.config[key] = nextPath' },
+    { name = "nothing stored answered by the first theme listed",
+      'src.theme_preflight or "system/default"', 'src.theme_preflight or DashboardLib.getThemeById(ui.themes, 1).path' },
   }
-  run()
-  if failures == 0 then
-    print("FAIL self-test: the checks passed with the not-installed answer removed")
+  local bad = 0
+  for _, m in ipairs(MUTATIONS) do
+    mutation = { m[1], m[2] }
+    failures, assertions = 0, 0
+    run()
+    print(string.format("self-test %s: %d of %d checks fail", m.name, failures, assertions))
+    if failures == 0 then bad = bad + 1 end
+  end
+  if bad > 0 then
+    print("FAIL self-test: " .. bad .. " mutation(s) passed every check")
     os.exit(1)
   end
-  print(string.format("self-test ok: %d of %d checks fail on the mutated page", failures, assertions))
   os.exit(0)
 end
 
