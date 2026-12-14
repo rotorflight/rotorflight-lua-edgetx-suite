@@ -594,12 +594,12 @@ local function run()
     ok, err = build("settings_dashboard_settings_" .. hex("system/urban") .. "_page")
     check(ok and world.Target.picked() == nil, "settings page: the standard values clear the pick (" .. tostring(err) .. ")")
 
-    -- The connected model's overview clears a pick made elsewhere: its rows edit the connected model.
+    -- The Per-Model Settings list clears a pick made elsewhere: it edits no model.
     world.Target.set(MCU_B)
     local Overview = mutated(OVERVIEW)()
     pcall(Overview.build, { children = {}, x = 0, y = 0, w = 800, h = 400, preferences = world.radio,
       requestRebuild = function() end })
-    check(world.Target.picked() == nil, "overview: a pick made elsewhere is cleared")
+    check(world.Target.picked() == nil, "the list: a pick made elsewhere is cleared")
 
     -- The older module made while A was connected and B picked (refused), then B connects with the
     -- page open: the module is made again, so what it read at its making is B's.
@@ -778,8 +778,8 @@ if selfTest then
     { name = "the settings page opens an older module for a picked model", file = PAGE,
       'if ui.activeScope ~= "model" or type(module) ~= "table" or module.offlineEdit == true then return false end',
       'do return false end' },
-    { name = "the overview keeps a pick made elsewhere", file = OVERVIEW,
-      'if okTarget and type(EditTarget) == "table" then EditTarget.clear() end', '' },
+    { name = "the list keeps a pick made elsewhere", file = OVERVIEW,
+      '    -- The list edits no model: a model picked before is not edited any more.\n    EditTarget.clear()\n', '' },
     { name = "the settings page keeps a pick on the standard values", file = PAGE,
       'if scope ~= "model" and pickOnSession() then editTarget().clear() end', '' },
     { name = "an unreadable store picked",
