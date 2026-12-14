@@ -911,6 +911,36 @@ local function run()
     if resetAll then resetAll.press() end
     check(world.page.hasUnsavedChanges() == true, "reset all: the switch turned off on the page is still unsaved")
   end
+  -- 26. Another board of the same craft name connects: the list is sorted again by the id, and the
+  -- connected row is the newly connected one's.
+  do
+    local world = newWorld({ eName = "Alpha" })
+    readAll(world)
+    world.session.mcu_id = MCU_E
+    world.session.modelPreferences = world.MP.loadByMcuId(MCU_E, true)
+    local before = world.rebuilds
+    world.page.wakeup()
+    check(world.rebuilds > before, "same name, other board: the list asks to be drawn again")
+    local children = build(world)
+    local first
+    for _, c in ipairs(children) do if c.type == "label" then first = c.text break end end
+    check(first == "Alpha (66FFEE) (connected)", "same name, other board: its row first and marked (" .. tostring(first) .. ")")
+  end
+
+  -- 27. Measuring text stopped at the instruction limit: the stop is raised on; a measurement that
+  -- fails otherwise falls back and the list is drawn.
+  do
+    local world = newWorld()
+    readAll(world)
+    local real = lcd.sizeText
+    lcd.sizeText = function() error("CPU limit exceeded", 0) end
+    local ok, err = pcall(build, world)
+    check(not ok and string.find(tostring(err), "CPU limit", 1, true) ~= nil, "text measured at a stop: raised on (" .. tostring(err) .. ")")
+    lcd.sizeText = function() error("no such font", 0) end
+    ok = pcall(build, world)
+    check(ok, "text measurement failing otherwise: the list is drawn")
+    lcd.sizeText = real
+  end
 end
 
 if selfTest then
@@ -949,6 +979,7 @@ if selfTest then
     { name = "a cut row loses its id", 'local label = fitToWidth(row.name, SMLSIZE, labelW - textWidth(suffix, SMLSIZE)) .. suffix', 'local label = fitToWidth(row.name .. suffix, SMLSIZE, labelW)' },
     { name = "the connected model's late name not shown", 'if live ~= nil and records[i].mcuId == live and liveName ~= nil then records[i].name = liveName end', '' },
     { name = "Reset all drops the pending switch", '    refreshModelHalf(ui.readFor, modelPrefs)\n  else', '    readModelHalf(ui.readFor, modelPrefs)\n  else' },
+    { name = "a stop while measuring text swallowed", '      if (type(isStop) == "function" and isStop(w)) or string.find(tostring(w), "CPU limit", 1, true) then error(w, 0) end\n', '' },
     { name = "the tile only with themes", '      entries, modelEntries, menus = first, firstModel, firstMenus', '      if #found == 0 then first, firstMenus = {}, {} end\n      entries, modelEntries, menus = first, firstModel, firstMenus', file = BUILDER },
   }
   local bad = 0
