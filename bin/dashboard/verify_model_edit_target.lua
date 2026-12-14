@@ -630,18 +630,19 @@ local function run()
     world.session.mcu_id, world.session.modelPreferences = MCU_A, world.MP.loadByMcuId(MCU_A, true)
     world.Target.clear()
 
-    -- Nothing picked, Urban drawn for A; B connects before the Save: the module Save would reach was
-    -- never drawn, so nothing is saved and the pilot is told.
+    -- Nothing picked, the older module drawn for A; B connects before the Save: the module the Save
+    -- would reach was made for B and never drawn, so it is not asked to save, and the pilot is told.
+    -- (A shipped module saves nothing undrawn by itself: it records its model when it builds.)
     Page = mutated(PAGE)()
-    build(menuB)
-    local bBeforeSwap = readFile(world.pathB)
+    build(menuOlder)
     world.session.mcu_id, world.session.modelPreferences = MCU_B, world.MP.loadByMcuId(MCU_B, true)
-    local swapReport = saveOn(menuB)
-    check(swapReport ~= nil and swapReport.ok ~= true and readFile(world.pathB) == bBeforeSwap,
-      "board swapped before Save: nothing saved, said (" .. tostring(swapReport and swapReport.message) .. ")")
-    build(menuB)
-    swapReport = saveOn(menuB)
-    check(swapReport ~= nil and swapReport.ok == true, "board swapped, drawn again: Save saves (" .. tostring(swapReport and swapReport.message) .. ")")
+    _G.__olderSaved = 0
+    local swapReport = saveOn(menuOlder)
+    check(_G.__olderSaved == 0 and swapReport ~= nil and swapReport.ok ~= true,
+      "board swapped before Save: the undrawn module not saved, said (" .. tostring(swapReport and swapReport.message) .. ")")
+    build(menuOlder)
+    saveOn(menuOlder)
+    check(_G.__olderSaved == 1, "board swapped, drawn again: Save reaches the module")
     world.session.mcu_id, world.session.modelPreferences = MCU_A, world.MP.loadByMcuId(MCU_A, true)
 
     _G.__olderBuilt = 0
