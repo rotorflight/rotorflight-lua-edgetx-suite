@@ -387,8 +387,10 @@ local function loadThemeModule(ctx)
   if connectedNow == true and madeOffline[cacheKey] and type(cachedNow) == "table" and cachedNow.offlineEdit ~= true then
     loadedThemeConfigs[cacheKey], madeOffline[cacheKey] = nil, nil
   end
+  -- Marked before the load can put anything in the cache, so a cache entry made offline is never
+  -- without its mark, also where the build stops in between.
+  if connectedNow == false and loadedThemeConfigs[cacheKey] == nil then madeOffline[cacheKey] = true end
   local loaded, loadErr = loadThemeConfig(theme.configurePath, scope, edited)
-  if connectedNow == false and loadedThemeConfigs[cacheKey] ~= nil then madeOffline[cacheKey] = true end
   if type(loaded) == "function" then
     local createdOk, created = pcall(loaded, {
       theme = theme,

@@ -568,7 +568,7 @@ local function run()
     world.lastRead = nil
     local reloadOk, reloadErr = pcall(Page.onReload, { preferences = world.radio, i18n = nil, requestRebuild = function() end,
       menu = { getCurrentMenuId = function() return menuB end } })
-    check(reloadOk, "reload after a rejected save: the reload ran (" .. tostring(reloadErr) .. ")")
+    check(reloadOk and reloadErr == true, "reload after a rejected save: the reload ran and answered true (" .. tostring(reloadErr) .. ")")
     -- What the theme itself read on the reload, not what this check reads afterwards.
     local seen = world.lastRead and world.lastRead.modelPrefs
     check(type(seen) == "table" and seen.dashboard.model_theme_preflight == fileValue,
@@ -681,8 +681,15 @@ local function run()
     world.session.mcu_id, world.session.modelPreferences = MCU_B, world.MP.loadByMcuId(MCU_B, true)
     local connectReport = saveOn(menuB)
     local afterKeys = themeKeys(world.readStore(world.pathB).dashboard, "urban")
-    check(connectReport ~= nil and connectReport.ok == true and afterKeys ~= beforeKeys,
-      "connect before Save: the edit reached B's file (" .. tostring(connectReport and connectReport.message) .. ")")
+    -- Exactly the edited setting moved, and nothing else of Urban's.
+    local function split(text) local t = {} for kv in string.gmatch(text, "[^,]+") do t[kv] = true end return t end
+    local b4, af = split(beforeKeys), split(afterKeys)
+    local gone, came = 0, 0
+    for kv in pairs(b4) do if not af[kv] then gone = gone + 1 end end
+    for kv in pairs(af) do if not b4[kv] then came = came + 1 end end
+    check(connectReport ~= nil and connectReport.ok == true and came == 1 and gone <= 1,
+      "connect before Save: exactly the edited setting reached B's file (" .. came .. " new, " .. gone .. " gone; "
+      .. tostring(connectReport and connectReport.message) .. ")")
     world.session.mcu_id, world.session.modelPreferences = MCU_A, world.MP.loadByMcuId(MCU_A, true)
     world.Target.clear()
 
@@ -731,6 +738,8 @@ if selfTest then
       'if refusedBefore and type(ui.activeModule) == "table" and not editRefused(ui.activeModule) then', 'if false then' },
     { name = "a table module made while the picked model was offline kept once it connects", file = PAGE,
       'if connectedNow == true and madeOffline[cacheKey] and', 'if false and' },
+    { name = "the offline mark set after the load", file = PAGE,
+      '  if connectedNow == false and loadedThemeConfigs[cacheKey] == nil then madeOffline[cacheKey] = true end\n', '' },
     { name = "a failed read stays latched after the board connected",
       '      target.unreadable = nil\n', '' },
     { name = "the settings page keeps one module copy for every model", file = PAGE,
