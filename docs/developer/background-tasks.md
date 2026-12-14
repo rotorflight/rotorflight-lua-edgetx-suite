@@ -79,7 +79,9 @@ service widget and a tool hosted by the dashboard all use the same event runtime
    it again under the same conditions, from the next pass on: one request at a time with a single
    5 s attempt, the first 5 s after the chain; after each unanswered one the next follows after a
    pause that doubles, up to 60 s, until the configuration is read. The first arm on the link
-   ends it for that link. A disconnect resets it, except for a flight kept across the link loss
+   ends it for that link. Right after a kept flight is ended as a new session (2. above), the MSP
+   runtime can still hold the old flight's armed state, so until the next disarmed pass an arm
+   counts only once a current armed reading confirms it or the armed state has held for 10 s. A disconnect resets it, except for a flight kept across the link loss
    (2. above): the re-ask stays ended if the flight goes on, and is reset when the kept flight is
    ended. Each request carries the client name `battery_config_reask` and its own id; one whose
    answer or give-up has not come back within 60 s (a callback stopped by the instruction limit)

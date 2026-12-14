@@ -92,6 +92,8 @@ local state = {
   -- runtime may still hold the old flight's armed state, so only a current armed reading counts as
   -- this session's first arm (stopBatteryReask).
   reaskAfterKept = false,
+  -- Inside that window: since when the craft has been read as armed without a break.
+  reaskKeptArmedSince = nil,
 }
 
 -- The argument a runner's wakeup is called with. One table for every call rather than a
@@ -212,6 +214,7 @@ local function endKeptFlight(session)
   state.armedThisLink = false
   state.reaskLoadAfter = 0
   state.reaskAfterKept = true
+  state.reaskKeptArmedSince = nil
   if BatteryReask and type(BatteryReask.reset) == "function" then
     pcall(BatteryReask.reset, "kept flight ended")
   end
@@ -334,6 +337,7 @@ local function publishConnected(val)
     state.armedThisLink = false
     state.reaskLoadAfter = 0
     state.reaskAfterKept = false
+    state.reaskKeptArmedSince = nil
     if BatteryReask and type(BatteryReask.reset) == "function" then
       pcall(BatteryReask.reset, "link down")
     end
@@ -455,7 +459,12 @@ end
 -- flown and the capacity callout speak after the landing. Where a pack swap power-cycles the
 -- board, the connect after it reads the configuration afresh; on a model whose board stays powered
 -- across the swap (a backup supply), the link does not go down and the re-ask stays ended.
-local function stopBatteryReask(why)
+-- Inside the window after a kept flight ends, an armed state held this long without a break is a
+-- flight, not the old one's leftover: the leftover goes as soon as a disarmed frame is read, while
+-- a radio with no armed sensor rows can never give the current reading the window otherwise waits for.
+local REASK_KEPT_ARMED_SECONDS = 10
+
+local function stopBatteryReask(why, t)
   if state.armedThisLink then return end
   -- Right after a kept flight is ended for want of a reading (settleFlightAfterGap), the MSP
   -- runtime can still hold the old flight's armed state; until a disarmed pass, only an armed
@@ -463,9 +472,14 @@ local function stopBatteryReask(why)
   -- instruction limit) decides nothing and is made again on the next armed pass. Everywhere else
   -- the runtime's armed state stands: a dashboard that decodes its own telemetry may have no
   -- radio sensor rows for armedReading() to read.
-  if state.reaskAfterKept and MspRuntime and type(MspRuntime.armedReading) == "function" then
-    local ok, armedNow, current = pcall(MspRuntime.armedReading)
-    if not ok or armedNow ~= true or current ~= true then return end
+  if state.reaskAfterKept then
+    state.reaskKeptArmedSince = state.reaskKeptArmedSince or t
+    local held = t - state.reaskKeptArmedSince >= REASK_KEPT_ARMED_SECONDS
+    if not held then
+      if not (MspRuntime and type(MspRuntime.armedReading) == "function") then return end
+      local ok, armedNow, current = pcall(MspRuntime.armedReading)
+      if not ok or armedNow ~= true or current ~= true then return end
+    end
   end
   state.armedThisLink = true
   if BatteryReask and type(BatteryReask.stop) == "function" then
@@ -567,6 +581,7 @@ function Events.reset()
   state.armedThisLink = false
   state.reaskLoadAfter = 0
   state.reaskAfterKept = false
+  state.reaskKeptArmedSince = nil
   if BatteryReask and type(BatteryReask.reset) == "function" then
     pcall(BatteryReask.reset, "events reset")
   end
@@ -745,6 +760,7 @@ function Events.wakeup(carry)
     local onconnectActive = false
     if state.linkStableUp and not armed and not refused and armedKnown then
       state.reaskAfterKept = false
+      state.reaskKeptArmedSince = nil
       local onconnect = ensureEventRunner("onconnect")
       if onconnect then
         local wasActive = false
@@ -777,7 +793,7 @@ function Events.wakeup(carry)
         end
       end
     elseif armed then
-      stopBatteryReask("armed")
+      stopBatteryReask("armed", t)
     end
 
     -- Defer telemetry_bg until onconnect tasks are done to avoid blocking the Lua VM during startup

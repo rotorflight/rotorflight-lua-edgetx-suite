@@ -42,6 +42,10 @@
 --                   kept flight is ended after its wait as a new session, and its lost connect
 --                   read is asked again -- also when the first armed-state check after the
 --                   settlement raises;
+--   kept, no rows   the link lost while armed and back armed on a radio with no armed sensor
+--                   rows: the settlement cannot confirm the flight and ends it, but the armed
+--                   state held through the flight still ends the re-ask, so after the landing a
+--                   lost connect read is not asked again;
 --   load fails      the re-ask's module fails to load once: it is loaded again a little later,
 --                   and the configuration is read;
 --   blocked queue   another client's unanswered request holds the queue for a minute and a half,
@@ -582,6 +586,33 @@ for _, interrupt in ipairs({ false, true }) do
   end
   check(at ~= nil, tag .. ": the configuration is asked again and read",
     at and ("after " .. at .. " cycles") or ("not within " .. REASK_WITHIN_CYCLES .. " cycles"))
+end
+
+-- kept, no rows: no current armed reading ever, the flight goes on and lands.
+do
+  local widget = newWorld(0)
+  local Msp = _G.rfsuite.require("tasks/msp/runtime.lua")
+  local reading = Msp.armedReading
+  check(connect(widget), "kept, no rows: the connect finishes")
+  Msp.armedReading = function() return nil end
+  for _ = 1, 50 do cycle(widget, true) end
+  for _ = 1, 60 do cycle(widget, nil) end
+  w.forget()
+  -- Back, still flying: five seconds and more with frames that carry no armed state, then armed
+  -- frames for half a minute, then the landing.
+  w.noArm = true
+  for _ = 1, 70 do cycle(widget, true) end
+  w.noArm = nil
+  for _ = 1, 300 do cycle(widget, true) end
+  w.drop = 1000
+  local from = w.cycle
+  local done = connect(widget)
+  local after = w.cycle
+  for _ = 1, 900 do cycle(widget, false) end
+  Msp.armedReading = reading
+  check(done, "kept, no rows: the connect after the landing finishes")
+  check(readsSince(after) == 0, "kept, no rows: nothing is asked again after the landing",
+    "requests after the connect: " .. readsSince(after) .. " (connect read: " .. (readsSince(from) - readsSince(after)) .. ")")
 end
 
 -- load fails: the module's first load raises.
