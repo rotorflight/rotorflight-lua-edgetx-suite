@@ -154,6 +154,8 @@ function M.current()
   local live = connectedId(s)
   if target then
     if live ~= nil and live == target.mcuId then
+      -- A read that failed before is no verdict any more: the board is here with its store.
+      target.unreadable = nil
       if target.prefs ~= nil then
         target.prefs, target.store = nil, nil
         log("debug", "edit target %s connected: edited in the session's table from now", tostring(live))

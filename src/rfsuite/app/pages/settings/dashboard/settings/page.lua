@@ -58,8 +58,9 @@ end
 -- scope are unchanged, so a failing module is loaded and logged once per open of the page and
 -- once per Reload, which both clear it. A stop at the instruction limit is no failure (see
 -- raiseLimitStop).
-local function loadThemeConfig(configurePath, scope)
-  local cacheKey = configurePath .. "|" .. tostring(scope)
+-- Keyed by the model edited as well: a module keeps the values it read, and those are one model's.
+local function loadThemeConfig(configurePath, scope, edited)
+  local cacheKey = configurePath .. "|" .. tostring(scope) .. "|" .. tostring(edited)
   local cached = loadedThemeConfigs[cacheKey]
   if cached ~= nil then
     return cached
@@ -320,10 +321,13 @@ local function loadThemeModule(ctx)
   DashboardLib.setEditScope(scope)
   -- The standard values belong to no model: a model picked earlier is not what this page edits.
   if scope ~= "model" and pickOnSession() then editTarget().clear() end
+  local edited = nil
+  if scope == "model" then edited = editTarget().current() end
   if type(path) ~= "string" or path == "" then
     ui.activeThemeConfigPath = nil
     ui.activePageId = nil
     ui.activeScope = nil
+  ui.activeEdited = nil
   ui.activeRefused = nil
     ui.activePage = nil
     ui.activeTheme = nil
@@ -340,12 +344,12 @@ local function loadThemeModule(ctx)
   -- may have read the connected model of the moment it was made, and that is not this model.
   local refusedBefore = ui.activeRefused == true
   if refusedBefore and type(ui.activeModule) == "table" and not editRefused(ui.activeModule) then
-    loadedThemeConfigs[tostring(ui.activeThemeConfigPath and ui.activeTheme and ui.activeTheme.configurePath) .. "|" .. tostring(scope)] = nil
+    loadedThemeConfigs[tostring(ui.activeTheme and ui.activeTheme.configurePath) .. "|" .. tostring(scope) .. "|" .. tostring(edited)] = nil
     ui.activeModule = nil
     ui.activeRefused = nil
   end
   if ui.activeThemeConfigPath == path and ui.activePageId == pageId and ui.activeScope == scope
-    and ui.activeModule ~= nil then
+    and ui.activeEdited == edited and ui.activeModule ~= nil then
     setContextPage(ctx)
     return ui.activeModule
   end
@@ -354,6 +358,7 @@ local function loadThemeModule(ctx)
   ui.activeThemeConfigPath = path
   ui.activePageId = pageId
   ui.activeScope = scope
+  ui.activeEdited = edited
   ui.activePage = findThemePage(theme, pageId)
   ui.activeTheme = theme
   ui.activeModule = nil
@@ -365,7 +370,7 @@ local function loadThemeModule(ctx)
     return nil
   end
 
-  local loaded, loadErr = loadThemeConfig(theme.configurePath, scope)
+  local loaded, loadErr = loadThemeConfig(theme.configurePath, scope, edited)
   if type(loaded) == "function" then
     local createdOk, created = pcall(loaded, {
       theme = theme,
@@ -410,6 +415,7 @@ local function discardForReload()
   ui.activeThemeConfigPath = nil
   ui.activePageId = nil
   ui.activeScope = nil
+  ui.activeEdited = nil
   ui.activeRefused = nil
   ui.activePage = nil
   ui.activeTheme = nil
@@ -621,6 +627,7 @@ function M.onClose()
   ui.activeThemeConfigPath = nil
   ui.activePageId = nil
   ui.activeScope = nil
+  ui.activeEdited = nil
   ui.activeRefused = nil
   ui.activePage = nil
   ui.activeTheme = nil

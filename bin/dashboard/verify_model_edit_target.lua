@@ -319,16 +319,36 @@ local function run()
     end
   end
 
-  -- 4. The picked board connects before the save: the session's table, the connected save.
+  -- 4. The picked board connects before the save: the session's table, the connected save, and
+  -- the edit made before the connect is in B's file.
   do
     local world = newWorld()
     world.Target.set(MCU_B)
-    local module = openTheme(world, "urban", "model")
+    local module, children = openTheme(world, "urban", "model")
+    local before = themeKeys(world.readStore(world.pathB).dashboard, "urban")
+    editOne(children)
     world.session.mcu_id = MCU_B
     world.session.modelPreferences = world.MP.loadByMcuId(MCU_B, true)
     saveTheme(world, module)
     check(#world.saveCalls == 1 and world.saveCalls[1].id == MCU_B
       and world.saveCalls[1].prefs == world.session.modelPreferences, "B connects: saved as the connected board's table")
+    check(themeKeys(world.readStore(world.pathB).dashboard, "urban") ~= before, "B connects: the edit is in B's file")
+  end
+
+  -- 4c. A read that failed, then the board connected and unplugged again: its file is read again.
+  do
+    local world = newWorld()
+    world.Target.set(MCU_B)
+    local good = readFile(world.pathB)
+    local bad = assert(io.open(world.pathB, "w")) bad:write("not a store {") bad:close()
+    world.session.dashboardEditTarget.prefs = nil
+    world.Target.current()
+    local fix = assert(io.open(world.pathB, "w")) fix:write(good) fix:close()
+    world.session.mcu_id, world.session.modelPreferences = MCU_B, world.MP.loadByMcuId(MCU_B, true)
+    world.Target.current()
+    world.session.mcu_id, world.session.modelPreferences = MCU_A, world.MP.loadByMcuId(MCU_A, true)
+    local id, prefs = world.Target.current()
+    check(id == MCU_B and type(prefs) == "table", "unreadable, then connected, then unplugged: B can be edited again")
   end
 
   -- 4b. B picked, then connected: its session saves another section; after the unplug a theme edit
@@ -540,6 +560,24 @@ local function run()
 
     -- The older module made while A was connected and B picked (refused), then B connects with the
     -- page open: the module is made again, so what it read at its making is B's.
+    -- One page kept while the edited model changes (B picked, then the pick gone with A connected):
+    -- the theme's module is made again for A, so it holds A's values and not B's.
+    do
+      local P2 = mutated(PAGE)()
+      world.Target.set(MCU_B)
+      local menuU = "settings_dashboard_model_" .. hex("system/urban") .. "_page"
+      local function buildP2()
+        pcall(P2.build, { children = {}, x = 0, y = 0, w = 800, h = 400, preferences = world.radio,
+          requestRebuild = function() end, menu = { getCurrentMenuId = function() return menuU end } })
+      end
+      buildP2()
+      world.Target.clear()
+      world.lastRead = nil
+      buildP2()
+      check(world.lastRead ~= nil and world.lastRead.modelPrefs == world.session.modelPreferences,
+        "one page, the edited model changed: the theme's module reads the model edited now")
+    end
+
     -- A fresh page, as the host gives one on every open (it drops the page when it is left).
     Page = mutated(PAGE)()
     world.Target.set(MCU_B)
@@ -582,6 +620,10 @@ if selfTest then
       '    if target.prefs == nil then return nil, nil end\n', '' },
     { name = "the settings page keeps a refused module once it is allowed", file = PAGE,
       'if refusedBefore and type(ui.activeModule) == "table" and not editRefused(ui.activeModule) then', 'if false then' },
+    { name = "a failed read stays latched after the board connected",
+      '      target.unreadable = nil\n', '' },
+    { name = "the settings page keeps one module copy for every model", file = PAGE,
+      'local cacheKey = configurePath .. "|" .. tostring(scope) .. "|" .. tostring(edited)', 'local cacheKey = configurePath .. "|" .. tostring(scope)' },
     { name = "a save with no model left reported as done",
       '    if readFor ~= nil and not standard then', '    if false then' },
     { name = "a store found only in the former format picked",
