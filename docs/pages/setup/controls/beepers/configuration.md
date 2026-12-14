@@ -47,7 +47,7 @@ Every row has a `?` beside its switch with the same explanation.
   them again and drops changes not saved.
 - *Unsaved changes* shows under the last row as soon as a switch is changed, and goes once the
   change is saved or reloaded. A change leaves the page where it is: the next turn of the wheel
-  goes on to the next row.
+  goes to that row's `?`, the turn after it to the next row.
 
 ## Related
 
