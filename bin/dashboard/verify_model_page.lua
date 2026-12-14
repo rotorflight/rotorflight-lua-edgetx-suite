@@ -268,6 +268,56 @@ local function run()
     end
   end
 
+  -- 2b. A theme of the pilot's own whose settings module does not declare offlineEdit: for B (not
+  -- connected) its row says it needs the model connected and opens nothing; the shipped theme's
+  -- row opens its settings.
+  do
+    local world = newWorld({ bTheme = "user/older" })
+    local userDir = _G.rfsuite.paths.user .. "/dashboard/older"
+    _G.mkdir(_G.rfsuite.paths.user .. "/dashboard")
+    _G.mkdir(userDir)
+    local f = assert(io.open(userDir .. "/configure.lua", "w"))
+    f:write("local M = {}\nfunction M.build() end\nreturn M\n")
+    f:close()
+    world.page.onClose()
+    -- The theme list and the builder's model-scope entries for these two themes.
+    local Lib = _G.rfsuite.require("app/pages/settings/dashboard/lib.lua")
+    local themes = {
+      { id = 1, path = "system/grid", name = "Grid", source = "system", folder = "grid",
+        configurePath = _G.rfsuite.paths.core .. "/widgets/dashboard/themes/grid/configure.lua" },
+      { id = 2, path = "user/older", name = "Older", source = "user", folder = "older", configurePath = userDir .. "/configure.lua" },
+    }
+    local opened = {}
+    world.menu = {
+      getCurrentMenuId = function() return "settings_dashboard_overrides_page" end,
+      menus = { settings_dashboard_overrides_page = { pages = {
+        { id = "m_grid", title = "Grid", themePath = "system/grid" },
+        { id = "m_older", title = "Older", themePath = "user/older" } } } },
+      openEntry = function(id) opened[#opened + 1] = id return true end,
+    }
+    world.page = pageChunk()()
+    local realList = Lib.listThemes
+    local _, children = readAll(world)
+    buttonFor(children, "Bravo").press()
+    -- The page's own copy of the library lists the themes given here.
+    for i = 1, 200 do
+      local name, value = debug.getupvalue(world.page.build, i)
+      if not name then break end
+      if name == "ui" then value.themes = themes end
+    end
+    world.radio.dashboard.theme_per_phase = true
+    local bDash = world.MP.loadByMcuId(MCU_B, true)
+    bDash.dashboard.model_theme_inflight = "system/grid"
+    world.MP.saveByMcuId(MCU_B, bDash)
+    world.Target.clear()
+    children = build(world)
+    local shown = texts(children)
+    check(string.find(shown, "Older - Only with this model connected", 1, true) ~= nil, "user theme row: needs the model connected (" .. shown .. ")")
+    check(buttonFor(children, "Inflight") ~= nil or string.find(shown, "Grid", 1, true) ~= nil, "user theme row: the shipped theme's row is there")
+    world.radio.dashboard.theme_per_phase = false
+    Lib.listThemes = realList
+  end
+
   -- 3. The connected model's page does not hold the page against a lost link.
   do
     local world = newWorld()
@@ -325,6 +375,7 @@ if selfTest then
     { name = "Reset all keeps the model's theme", '    for i = 1, #THEME_KEYS do modelDashboard[THEME_KEYS[i]] = "nil" end\n  end\n  if saveModel', '  end\n  if saveModel' },
     { name = "a save without the model read for", 'local function modelTable()\n  return EditTarget.tableFor(ui.readFor)', 'local function modelTable()\n  return select(2, EditTarget.current())' },
     { name = "back leaves without asking", 'if modelEdited() then', 'if false then' },
+    { name = "a user theme row opened for a model not connected", 'if theme and not connected and not themeEditsOffline(theme) then', 'if false then' },
   }
   local bad = 0
   for _, m in ipairs(MUTATIONS) do
