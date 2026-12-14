@@ -1,1 +1,1 @@
-- **The rotary focus stays on a changed row that shows or hides no other on Beepers, Blackbox Logging, Failsafe and Audio Events; each setting there has its own `?` (`setup/controls`)** (#1310)
+- **The rotary focus stays on a changed row that shows or hides no other on Beepers, Blackbox Logging, Failsafe and Audio Events; each setting there has its own `?`, and Beepers no longer shows the two accelerometer calibration switches the firmware never sounds (`setup/controls`)** (#1310)
