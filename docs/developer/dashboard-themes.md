@@ -852,7 +852,9 @@ return true
 `current()` answers the model's id and the table its values live in: the session's table for the
 connected model -- also when the picked model connects while its page is open -- and otherwise the
 picked model's store, read from its file when it was picked and read again where a module writes
-into it, so that what a connection of that model saved in between is not written over. Asking it again at the save is
+into it, so that what a connection of that model saved in between -- other sections of its store,
+other themes' settings -- is not written over; the module's own values are written as the page
+shows them. Asking it again at the save is
 what keeps a connect in between from writing the wrong table: `tableFor(readFor)` answers the table only while the edited model is still the one the values were read for, and nothing otherwise, so another model's table is never written into. `save(readFor)` writes that table
 and refuses with `missing_mcu_id` when the model is no longer the one the values were read for; it
 answers `nil` where there is no model store at all. A save of the standard values passes `true` as the second argument: it carries nothing of the model's, and the model's file is written again as it stands for whichever model is edited now. For a picked model that is not connected the settings page does not write the radio's preferences either, since its model-scope save changes nothing of them and that write would make the dashboard reload. The connected model is saved as before and the
