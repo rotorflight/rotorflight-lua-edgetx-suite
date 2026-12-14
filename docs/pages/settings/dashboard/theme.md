@@ -88,7 +88,8 @@ The model's own theme settings are edited under
   it: the theme, a phase override, or the model's own theme. The dashboard draws *Default* for
   it. The stored choice stays until another theme is picked there, so saving the page for any
   other reason does not replace it; for the rest of the visit the entry stays in the list, so it
-  can be picked back. This holds also for a phase override while *Per-Phase Themes* is off.
+  can be picked back. A phase override keeps its stored choice also while *Per-Phase Themes* is
+  off and its select is hidden.
 - **The theme list is kept between visits.** The page lists the theme folders when it is first
   opened and keeps that list while the tool runs, until the tool drops the page from its cache of
   recently opened pages. The page has no *Reload*: a theme copied onto the card while the tool is

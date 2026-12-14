@@ -186,7 +186,10 @@ local function indexOf(choice, label)
   return nil
 end
 
+-- One Save, and the report THIS save made: a save that reports nothing answers nil, never an
+-- earlier save's report.
 local function save(world)
+  local before = #world.reports
   world.page.onSave({
     preferences = world.prefs, i18n = nil,
     savePreferences = function()
@@ -196,6 +199,7 @@ local function save(world)
     end,
     reportSave = function(r) world.reports[#world.reports + 1] = r end,
   })
+  if #world.reports ~= before + 1 then return nil, nil end
   local last = world.reports[#world.reports]
   return last and last.ok == true, last
 end
@@ -264,6 +268,11 @@ local function run()
 
       -- Picking a theme writes it; picking the not-installed entry again restores the stored value.
       choices = build(world)
+      local again = 0
+      for _, line in ipairs(world.logs) do
+        if line.level == "warn" and string.find(line.msg, key .. "=" .. missing.path, 1, true) then again = again + 1 end
+      end
+      check(again == 1, tag .. "not logged again by a later build (got " .. again .. ")")
       choice = choices[title]
       choice.set(indexOf(choice, "Mine"))
       check(unsaved(world), tag .. "a picked theme counts as unsaved")
@@ -278,6 +287,29 @@ local function run()
       save(world)
       check(stored(world, key) == missing.path, tag .. "the not-installed entry restores the stored value")
     end
+  end
+
+  -- Two different missing themes at once, one in the radio's and one in the model's phase select:
+  -- each select names its own, and picking each back stores each one's own path in its own file.
+  do
+    local radio, model = freshValues()
+    radio.theme_inflight = "user/alpha"
+    model.model_theme_inflight = "user/beta"
+    local world = newWorld(radio, model, true)
+    local choices = build(world)
+    local r, m = choices[CHOICE.theme_inflight], choices[CHOICE.model_theme_inflight]
+    check(shown(r) == "alpha (not installed)" and shown(m) == "beta (not installed)",
+      "two missing: each named (" .. tostring(shown(r)) .. ", " .. tostring(shown(m)) .. ")")
+    check(indexOf(r, "beta (not installed)") == nil and indexOf(m, "alpha (not installed)") == nil,
+      "two missing: neither list offers the other's entry")
+    r.set(indexOf(r, "Urban")); m.set(indexOf(m, "Urban"))
+    choices = build(world)
+    r, m = choices[CHOICE.theme_inflight], choices[CHOICE.model_theme_inflight]
+    r.set(indexOf(r, "alpha (not installed)") or 1); m.set(indexOf(m, "beta (not installed)") or 1)
+    save(world)
+    check(stored(world, "theme_inflight") == "user/alpha" and stored(world, "model_theme_inflight") == "user/beta",
+      "two missing: each picked back into its own file (" .. tostring(stored(world, "theme_inflight")) .. ", "
+      .. tostring(stored(world, "model_theme_inflight")) .. ")")
   end
 
   -- Nothing stored for the radio's theme: Default, as the dashboard draws it, not the first folder.
@@ -501,6 +533,16 @@ local function run()
     check(shown(choices["Theme#1"]) == "old (not installed)", "reopened: still shown as not installed (got " .. tostring(shown(choices["Theme#1"])) .. ")")
     local ok = save(world)
     check(ok and world.prefs.dashboard.theme_preflight == "user/old", "reopened: a save keeps the stored theme")
+    -- A replacement saved: the entry stays for this visit, and the next visit no longer has it.
+    choices = build(world)
+    choices["Theme#1"].set(indexOf(choices["Theme#1"], "Urban"))
+    save(world)
+    choices = build(world)
+    check(indexOf(choices["Theme#1"], "old (not installed)") ~= nil, "replaced: the entry stays for the visit")
+    world.page.onClose()
+    choices = build(world)
+    check(indexOf(choices["Theme#1"], "old (not installed)") == nil, "replaced and reopened: the entry is gone")
+    check(shown(choices["Theme#1"]) == "Urban", "replaced and reopened: the replacement shown")
   end
 
   -- Connected, nothing edited: the model store receives exactly what it held.
