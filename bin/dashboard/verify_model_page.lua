@@ -18,7 +18,17 @@
 --     of the pilot's own without offlineEdit is "Only with this model connected" for B;
 --   * values read for one model never saved for another: B picked, the pick changed in between,
 --     the save refused and A untouched;
---   * Back from a model's page with unsaved changes asks before it leaves.
+--   * Back from a model's page with unsaved changes asks before it leaves, and stays where the
+--     question cannot be shown;
+--   * a single Reset keeps a theme changed on the page and not saved; a theme's settings saved for
+--     the model (which writes its switch) are not undone by the next header Save;
+--   * a model with only an inflight or postflight theme is listed as having settings of its own,
+--     and a missing theme of any phase is said;
+--   * the list is sorted again when another model connects;
+--   * a theme that is not installed, for each of the three model theme keys: named in its select,
+--     kept by a save that changes something else (the phase selects hidden included), and
+--     restored by choosing its entry again after another theme;
+--   * the Per-Model Settings tile is made when no theme has settings.
 --
 -- --self-test changes the page one part at a time and expects each change to fail a check.
 
@@ -33,6 +43,7 @@ end
 
 local Stubs = assert(loadfile("bin/accounting/stubs/edgetx.lua"))()
 local PAGE = "src/rfsuite/app/pages/settings/dashboard/overrides/page.lua"
+local BUILDER = "src/rfsuite/app/lib/dashboard_builder.lua"
 local MCU_A = "0123456789ABCDEF01234567"
 local MCU_B = "FEDCBA9876543210FEDCBA98"
 local MCU_C = "00112233445566778899AABB"
@@ -72,17 +83,19 @@ local function copy(v)
   for k, x in pairs(v) do out[k] = copy(x) end
   return out
 end
-local function pageChunk()
-  local text = string.gsub(assert(readFile(PAGE)), "\r\n", "\n")
-  if mutation then
+local function sourceChunk(path, name)
+  local text = string.gsub(assert(readFile(path)), "\r\n", "\n")
+  if mutation and (mutation.file or PAGE) == path then
     local first, last = string.find(text, mutation[1], 1, true)
     if first == nil or string.find(text, mutation[1], last + 1, true) ~= nil then
       error("mutation anchor not found exactly once: " .. mutation[1])
     end
     text = string.sub(text, 1, first - 1) .. mutation[2] .. string.sub(text, last + 1)
   end
-  return assert(load(text, "@overrides/page.lua"))
+  return assert(load(text, name))
 end
+
+local function pageChunk() return sourceChunk(PAGE, "@overrides/page.lua") end
 
 -- One world: a card with the stores of A (connected), B, C, D (unreadable) and E.
 local function newWorld(opts)
@@ -105,7 +118,7 @@ local function newWorld(opts)
     cfg_system_default_link_colors = true, cfg_system_default_v_min = 19 }, craft = { name = "Bravo" },
     battery = { pack1_capacity = 5000 } }))
   assert(MP.saveByMcuId(MCU_C, { dashboard = {} }))
-  assert(MP.saveByMcuId(MCU_E, { dashboard = {}, craft = { name = opts.eName or "Echo" } }))
+  assert(MP.saveByMcuId(MCU_E, { dashboard = opts.eDash or {}, craft = { name = opts.eName or "Echo" } }))
   assert(MP.saveByMcuId(MCU_D, { dashboard = {} }))
   local f = assert(io.open(MP.buildPath(MCU_D), "w"))
   f:write("this is not a store {")
@@ -117,13 +130,16 @@ local function newWorld(opts)
   session.modelPreferences = MP.loadByMcuId(MCU_A, true)
   world.session = session
   world.radio = { dashboard = { model_overrides = not opts.radioOff, theme_preflight = "system/default",
-    theme_per_phase = false } }
+    theme_per_phase = opts.perPhase == true } }
   _G.rfsuite.preferences = world.radio
   local realLoad = _G.loadScript
   _G.loadScript = function(path, mode)
     if string.find(path, "ui/confirm_dialog.lua", 1, true) then
       return function()
-        return { show = function(o) world.dialogs[#world.dialogs + 1] = o; if world.answer then o[world.answer]() end; return true end }
+        return { show = function(o)
+          if world.noDialog then return false end
+          world.dialogs[#world.dialogs + 1] = o; if world.answer then o[world.answer]() end; return true
+        end }
       end
     end
     return realLoad(path, mode)
@@ -177,6 +193,35 @@ end
 local function req(world)
   local text = readFile(world.reqPath)
   return text and #text or 0
+end
+
+local function choice(children, title)
+  for _, c in ipairs(children) do
+    if c.type == "choice" and c.title == title then return c end
+  end
+  return nil
+end
+
+local function shownValue(c) return c and c.values[c.get()] or nil end
+
+local function indexOf(c, label)
+  for i, v in ipairs(c and c.values or {}) do if v == label then return i end end
+  return nil
+end
+
+local function openModel(world, label)
+  local _, children = readAll(world)
+  local row = buttonFor(children, label)
+  if not row then return nil end
+  row.press()
+  return build(world)
+end
+
+local function save(world)
+  local report
+  world.page.onSave({ preferences = world.radio, savePreferences = function() return true end,
+    reportSave = function(r) report = r end })
+  return report
 end
 
 local function run()
@@ -365,6 +410,172 @@ local function run()
     children = build(world)
     check(world.Target.picked() == nil, "back: the list clears the pick")
   end
+  -- 6. A single Reset keeps a theme changed on the page and not saved yet.
+  do
+    local world = newWorld()
+    local children = openModel(world, "Bravo")
+    local themeSelect = choice(children, "Theme")
+    themeSelect.set(indexOf(themeSelect, "Urban"))
+    local reset
+    for _, c in ipairs(children) do if c.type == "button" and c.text == "Reset" then reset = c break end end
+    check(reset ~= nil, "single reset: offered")
+    if reset then
+      reset.press()
+      local after = world.MP.loadByMcuId(MCU_B, true)
+      local cfg = 0
+      for k in pairs(after.dashboard) do if string.sub(k, 1, 4) == "cfg_" then cfg = cfg + 1 end end
+      check(cfg == 1, "single reset: one setting removed from B's file (" .. cfg .. " left)")
+      check(after.dashboard.model_theme_preflight == "system/grid", "single reset: B's stored theme not changed by it")
+      children = build(world)
+      check(shownValue(choice(children, "Theme")) == "Urban", "single reset: the theme picked on the page kept ("
+        .. tostring(shownValue(choice(children, "Theme"))) .. ")")
+      check(world.page.hasUnsavedChanges() == true, "single reset: the pick still unsaved")
+      local report = save(world)
+      check(report and report.ok == true and world.MP.loadByMcuId(MCU_B, true).dashboard.model_theme_preflight == "system/urban",
+        "single reset: the kept pick saved afterwards")
+    end
+  end
+
+  -- 7. A theme's settings saved for C, which has no switch of its own and nothing stored, write its
+  -- switch on; back on C's page, the header Save does not write it off again.
+  do
+    local world = newWorld()
+    local children = openModel(world, "Unnamed (99AABB)")
+    check(children ~= nil and choice(children, "Theme") == nil, "child save: C's own settings start off")
+    -- What a theme's settings module does for C (dashboard/lib.lua setThemeConfig in model scope).
+    local tbl = world.Target.tableFor(MCU_C)
+    check(type(tbl) == "table", "child save: C's table for the theme module")
+    if type(tbl) == "table" then
+      tbl.dashboard = tbl.dashboard or {}
+      tbl.dashboard.overrides = true
+      tbl.dashboard.cfg_system_default_v_min = 20
+      check(world.Target.save(MCU_C) == true, "child save: the theme module's save")
+    end
+    children = build(world)
+    check(choice(children, "Theme") ~= nil, "child save: C's page shows its own settings on")
+    check(world.page.hasUnsavedChanges() ~= true, "child save: nothing unsaved on C's page")
+    save(world)
+    local after = world.MP.loadByMcuId(MCU_C, true)
+    check(after.dashboard.overrides == true and after.dashboard.cfg_system_default_v_min == 20,
+      "child save: C's switch and setting survive the header Save (" .. tostring(after.dashboard.overrides) .. ")")
+  end
+
+  -- 8. Only an inflight or postflight theme of its own.
+  do
+    local world = newWorld({ eDash = { overrides = true, model_theme_inflight = "system/grid" } })
+    local _, children = readAll(world)
+    local row = buttonFor(children, "Echo")
+    check(row ~= nil and row.text == "own phase themes", "phase only: E's status (" .. tostring(row and row.text) .. ")")
+    local joined = texts(children)
+    local posE = string.find(joined, "Echo", 1, true) or 0
+    local posC = string.find(joined, "Unnamed (99AABB)", 1, true) or 0
+    check(posE > 0 and posC > 0 and posE < posC, "phase only: E among the models with settings of their own")
+  end
+  do
+    local world = newWorld({ eDash = { overrides = true, model_theme_postflight = "user/gone" } })
+    local _, children = readAll(world)
+    local row = buttonFor(children, "Echo")
+    check(row ~= nil and row.text == "theme missing", "phase only: E's missing postflight theme said (" .. tostring(row and row.text) .. ")")
+  end
+  do
+    local world = newWorld({ eDash = { overrides = false, model_theme_inflight = "system/grid" } })
+    local _, children = readAll(world)
+    local row = buttonFor(children, "Echo")
+    check(row ~= nil and row.text == "own settings off", "phase only: E switched off said (" .. tostring(row and row.text) .. ")")
+  end
+
+  -- 9. Back with unsaved changes where the question cannot be shown: the page stays and says why.
+  do
+    local world = newWorld()
+    local children = openModel(world, "Bravo")
+    local themeSelect = choice(children, "Theme")
+    themeSelect.set(indexOf(themeSelect, "Urban"))
+    world.noDialog = true
+    local handled = world.page.onBack({ requestRebuild = function() end })
+    children = build(world)
+    check(handled == true and world.Target.picked() == MCU_B, "no dialog: B's page kept")
+    check(string.find(texts(children), "cannot show the confirmation", 1, true) ~= nil, "no dialog: said on the page")
+    check(world.page.hasUnsavedChanges() == true, "no dialog: the change kept")
+  end
+
+  -- 10. Another model connects while the list is shown: sorted again, connected first.
+  do
+    local world = newWorld()
+    local _, children = readAll(world)
+    world.session.mcu_id = MCU_B
+    world.session.modelPreferences = world.MP.loadByMcuId(MCU_B, true)
+    local before = world.rebuilds
+    world.page.wakeup()
+    check(world.rebuilds > before, "connect: the list asks to be built again")
+    children = build(world)
+    local first
+    for _, c in ipairs(children) do if c.type == "label" then first = c.text break end end
+    check(first == "Bravo (connected)", "connect: the newly connected model first (" .. tostring(first) .. ")")
+  end
+
+  -- 11. A theme that is not installed, for each model theme key.
+  local TITLES = { model_theme_preflight = "Theme", model_theme_inflight = "Inflight Override",
+    model_theme_postflight = "Postflight Override" }
+  for _, key in ipairs({ "model_theme_preflight", "model_theme_inflight", "model_theme_postflight" }) do
+    local world = newWorld({ perPhase = true })
+    local bTable = world.MP.loadByMcuId(MCU_B, true)
+    bTable.dashboard[key] = "user/gone"
+    assert(world.MP.saveByMcuId(MCU_B, bTable))
+    local children = openModel(world, "Bravo")
+    local own = choice(children, TITLES[key])
+    check(shownValue(own) == "gone (not installed)", key .. ": named in its select (" .. tostring(shownValue(own)) .. ")")
+    -- Something else changed and saved: the missing theme stays stored.
+    local other = key == "model_theme_postflight" and "Inflight Override" or "Postflight Override"
+    local otherSelect = choice(children, other)
+    otherSelect.set(indexOf(otherSelect, "Urban"))
+    save(world)
+    check(world.MP.loadByMcuId(MCU_B, true).dashboard[key] == "user/gone", key .. ": kept by a save of another select")
+    -- Another theme, then its entry again: the stored path comes back and is saved.
+    children = build(world)
+    own = choice(children, TITLES[key])
+    own.set(indexOf(own, "Urban"))
+    children = build(world)
+    own = choice(children, TITLES[key])
+    own.set(indexOf(own, "gone (not installed)") or 1)
+    save(world)
+    check(world.MP.loadByMcuId(MCU_B, true).dashboard[key] == "user/gone", key .. ": restored by choosing its entry again")
+    -- With the phase selects hidden, a save keeps what they hold.
+    world.radio.dashboard.theme_per_phase = false
+    children = build(world)
+    local switchOff = choice(children, "Theme")
+    if key ~= "model_theme_preflight" then
+      switchOff.set(indexOf(switchOff, "Urban"))
+      save(world)
+      check(world.MP.loadByMcuId(MCU_B, true).dashboard[key] == "user/gone", key .. ": kept by a save with its select hidden")
+    end
+  end
+
+  -- 12. The Per-Model Settings tile when no installed theme has settings.
+  do
+    Stubs.install(".")
+    Stubs.installTool()
+    Stubs.reset()
+    local realLoad = _G.loadScript
+    _G.loadScript = function(path, mode)
+      if string.find(path, "app/pages/settings/dashboard/lib.lua", 1, true) then
+        return function()
+          return {
+            newThemeScan = function() return { step = function() return true end, themes = {} } end,
+            getConfigurableThemes = function() return {} end,
+          }
+        end
+      end
+      return realLoad(path, mode)
+    end
+    local Builder = sourceChunk(BUILDER, "@dashboard_builder.lua")()
+    _G.loadScript = realLoad
+    local job = Builder.newThemeMenuBuild()
+    local n = 0
+    while not job.step() and n < 20 do n = n + 1 end
+    local tile = job.entries and job.entries[1]
+    check(tile ~= nil and tile.id == "dashboard_overrides", "builder: the tile is made with no theme to configure")
+    check(job.menus ~= nil and tile ~= nil and job.menus[tile.menuId] ~= nil, "builder: and its menu")
+  end
 end
 
 if selfTest then
@@ -376,10 +587,21 @@ if selfTest then
     { name = "a save without the model read for", 'local function modelTable()\n  return EditTarget.tableFor(ui.readFor)', 'local function modelTable()\n  return select(2, EditTarget.current())' },
     { name = "back leaves without asking", 'if modelEdited() then', 'if false then' },
     { name = "a user theme row opened for a model not connected", 'if theme and not connected and not themeEditsOffline(theme) then', 'if false then' },
+    { name = "a single Reset reads the stored values over the page", 'else\n      refreshModelHalf(ui.readFor, modelPrefs)\n    end', 'else\n      readModelHalf(ui.readFor, modelPrefs)\n    end' },
+    { name = "the page not read again on return", '    refreshModelHalf(id, prefs)\n  end\n', '  end\n' },
+    { name = "phase-only themes not counted", 'return record.modelTheme ~= nil or phaseThemeCount(record) > 0 or', 'return record.modelTheme ~= nil or' },
+    { name = "phase-only themes not said", 'if phaseThemeCount(record) > 0 then return t(i18n, "status_phase_themes"', 'if false then return t(i18n, "status_phase_themes"' },
+    { name = "a missing phase theme not said", 'for i = 1, phaseThemeCount(record) do chosen[#chosen + 1] = record.phaseThemes[i] end', '' },
+    { name = "no question, changes dropped", '    -- Without the question the changes are not dropped unasked: the page stays and says why.\n', '    do toList() return true end\n' },
+    { name = "the list not sorted again", 'if ui.rows and ui.rowsLive ~= live then', 'if false then' },
+    { name = "the list not rebuilt on a connect", 'elseif ui.rows and ui.rowsLive ~= connectedId() and', 'elseif false and' },
+    { name = "the missing entry not restored", 'nextPath = ui.notInstalled and ui.notInstalled[key] or nil', 'nextPath = nil' },
+    { name = "a save drops a missing theme", 'for i = 1, #THEME_KEYS do d[THEME_KEYS[i]] = ui.config[THEME_KEYS[i]] end', 'for i = 1, #THEME_KEYS do d[THEME_KEYS[i]] = ui.notInstalled[THEME_KEYS[i]] and "nil" or ui.config[THEME_KEYS[i]] end' },
+    { name = "the tile only with themes", '      entries, modelEntries, menus = first, firstModel, firstMenus', '      if #found == 0 then first, firstMenus = {}, {} end\n      entries, modelEntries, menus = first, firstModel, firstMenus', file = BUILDER },
   }
   local bad = 0
   for _, m in ipairs(MUTATIONS) do
-    mutation = { m[1], m[2] }
+    mutation = { m[1], m[2], file = m.file }
     failures, checks = 0, 0
     local ok, err = pcall(run)
     print(string.format("self-test %s: %d of %d checks fail%s", m.name, failures, checks, ok and "" or (" (raised: " .. tostring(err) .. ")")))

@@ -328,18 +328,34 @@ end
 
 -- â”€â”€ The list â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
+-- Whether a model's store holds anything of its own: a theme for any flight phase, or a setting.
+local function phaseThemeCount(record)
+  return type(record.phaseThemes) == "table" and #record.phaseThemes or 0
+end
+
+local function hasOwnSettings(record)
+  return record.modelTheme ~= nil or phaseThemeCount(record) > 0 or (record.deviations or 0) > 0
+end
+
 -- What the list says about a model, in one short phrase.
 local function statusText(i18n, record)
-  local hasOwn = record.modelTheme ~= nil or (record.deviations or 0) > 0
   if not record.ownOn then
-    if hasOwn then return t(i18n, "status_off", "own settings off") end
+    if hasOwnSettings(record) then return t(i18n, "status_off", "own settings off") end
     return t(i18n, "status_standard", "Standard")
+  end
+  -- A theme the model chose for any phase that is not on the card any more is what matters most.
+  local chosen = { record.modelTheme }
+  for i = 1, phaseThemeCount(record) do chosen[#chosen + 1] = record.phaseThemes[i] end
+  for i = 1, #chosen do
+    if not DashboardLib.getThemeByPath(ui.themes, chosen[i]) then
+      return t(i18n, "status_theme_missing", "theme missing")
+    end
   end
   if record.modelTheme ~= nil then
     local theme = DashboardLib.getThemeByPath(ui.themes, record.modelTheme)
-    if not theme then return t(i18n, "status_theme_missing", "theme missing") end
     return t(i18n, "status_theme", "own theme") .. ": " .. tostring(theme.name)
   end
+  if phaseThemeCount(record) > 0 then return t(i18n, "status_phase_themes", "own phase themes") end
   if (record.deviations or 0) > 0 then
     return tostring(record.deviations) .. " " .. t(i18n, "status_different", "different")
   end
@@ -363,7 +379,7 @@ local function sortedRecords(records, i18n)
     local rank = 3
     if live ~= nil and record.mcuId == live then
       rank = 1
-    elseif record.ownOn and (record.modelTheme ~= nil or (record.deviations or 0) > 0) then
+    elseif record.ownOn and hasOwnSettings(record) then
       rank = 2
     end
     rows[#rows + 1] = { record = record, rank = rank, label = modelLabel(i18n, record, duplicates),
@@ -398,8 +414,15 @@ local function buildList(ctx, children, x, y, w, h, i18n, btnH)
     })
     return
   end
+  -- Sorted again when another model has connected since: the connected one comes first.
+  local live = connectedId()
+  if ui.rows and ui.rowsLive ~= live then
+    log("debug", "model list: connected model now %s, sorted again", tostring(live))
+    ui.rows = nil
+  end
   if not ui.rows then
     ui.rows = sortedRecords(ui.job.records or {}, i18n)
+    ui.rowsLive = live
     log("info", "model list: %d store(s)", #ui.rows)
   end
 
@@ -413,7 +436,6 @@ local function buildList(ctx, children, x, y, w, h, i18n, btnH)
     return
   end
 
-  local live = connectedId()
   local connected = " " .. t(i18n, "connected", "(connected)")
   local labelW = w - math.min(THEME_BTN_W, w) - 20
   for i = 1, #ui.rows do
@@ -442,27 +464,55 @@ end
 
 -- â”€â”€ One model â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
--- The model's half, read for the model edited now and recorded as read for it: only values read
--- for a model are saved for it.
-local function readModelHalf(id, prefs)
+-- The model's half as its table holds it now: the switch and the three theme selections.
+local function storedModelHalf(prefs)
   local dashboard = type(prefs) == "table" and type(prefs.dashboard) == "table" and prefs.dashboard or {}
-  ui.config.overrides = DashboardLib.modelOverridesOn(dashboard)
+  local stored = { overrides = DashboardLib.modelOverridesOn(dashboard) }
   for i = 1, #THEME_KEYS do
     local key = THEME_KEYS[i]
     local value = dashboard[key]
-    ui.config[key] = (type(value) == "string" and value ~= "") and value or "nil"
+    stored[key] = (type(value) == "string" and value ~= "") and value or "nil"
   end
+  return stored
+end
+
+-- The page's values for the model's half, taken again from its table. A value changed on the page
+-- and not saved yet is kept: the table moves under the page when a theme's settings saved for this
+-- model write its switch, or a Reset saves, and neither is a reason to drop what the pilot chose.
+-- `fresh` takes every value from the table, for a model the page has not read before.
+local function refreshModelHalf(id, prefs, fresh)
+  local stored = storedModelHalf(prefs)
+  local held = (not fresh) and ui.held or nil
+  local moved = held == nil
+  for i = 1, #MODEL_KEYS do
+    local key = MODEL_KEYS[i]
+    local pending = held ~= nil and ui.config[key] ~= held[key]
+    if held ~= nil and held[key] ~= stored[key] then moved = true end
+    if not pending then ui.config[key] = stored[key] end
+  end
+  ui.held = stored
   ui.notInstalled = {}
   for i = 1, #THEME_KEYS do
     local key = THEME_KEYS[i]
-    local value = ui.config[key]
+    local value = stored[key]
+    if value == "nil" or DashboardLib.getThemeByPath(ui.themes, value) then value = ui.config[key] end
     if value ~= "nil" and not DashboardLib.getThemeByPath(ui.themes, value) then ui.notInstalled[key] = value end
   end
-  ui.held = {}
-  for i = 1, #MODEL_KEYS do ui.held[MODEL_KEYS[i]] = ui.config[MODEL_KEYS[i]] end
   ui.readFor = id
-  ui.dirty = false
-  log("debug", "model page: values read for %s", tostring(id))
+  local edited = false
+  for i = 1, #MODEL_KEYS do
+    if ui.config[MODEL_KEYS[i]] ~= stored[MODEL_KEYS[i]] then edited = true end
+  end
+  ui.dirty = edited
+  if moved then
+    log("debug", "model page: values read for %s (%s)", tostring(id), fresh and "first read" or "store moved")
+  end
+end
+
+-- The model's half, read for the model edited now and recorded as read for it: only values read
+-- for a model are saved for it.
+local function readModelHalf(id, prefs)
+  refreshModelHalf(id, prefs, true)
 end
 
 local function folderOf(path)
@@ -569,7 +619,13 @@ local function resetOverrides(i18n, key, whole)
   end
   if saveModel(i18n) then
     log("info", "model page: %s reset (%s)", tostring(ui.readFor), key and tostring(key) or (whole and "all" or "settings"))
-    readModelHalf(ui.readFor, modelPrefs)
+    -- Reset all asked to remove the model's own theme as well, so the page shows what is stored
+    -- now; a single Reset keeps the switch and theme changed on the page and not saved yet.
+    if whole then
+      readModelHalf(ui.readFor, modelPrefs)
+    else
+      refreshModelHalf(ui.readFor, modelPrefs)
+    end
   else
     for k, value in pairs(previous) do modelDashboard[k] = value end
     if previousThemes then
@@ -658,7 +714,12 @@ local function buildModel(ctx, children, x, y, w, h, i18n, btnH)
     appendNote(children, x, cursorY, w, t(i18n, "unreadable_model", "This model's settings cannot be read."))
     return
   end
-  if ui.readFor ~= id then readModelHalf(id, prefs) end
+  if ui.readFor ~= id then
+    readModelHalf(id, prefs)
+  else
+    -- Back from a theme's settings saved for this model, which may have written its switch.
+    refreshModelHalf(id, prefs)
+  end
 
   local radio = radioDashboard(ctx)
   if not DashboardLib.overridesAllowed(radio) then
@@ -785,9 +846,13 @@ function M.getHeaderActions()
 end
 
 function M.wakeup()
-  if ui.view == "list" and ui.job and not ui.job.done then
+  if ui.view ~= "list" then return end
+  if ui.job and not ui.job.done then
     -- One store per pass; the bar reads the progress itself, and the list is built once all are read.
     if ui.job.step() and ui.runtime and ui.runtime.requestRebuild then ui.runtime.requestRebuild() end
+  elseif ui.rows and ui.rowsLive ~= connectedId() and ui.runtime and ui.runtime.requestRebuild then
+    -- Another model connected or the link dropped: built again, connected model first.
+    ui.runtime.requestRebuild()
   end
 end
 
@@ -827,7 +892,7 @@ function M.onBack(ctx)
   local function toList()
     ui.view = "list"
     ui.record, ui.readFor, ui.notice, ui.held = nil, nil, nil, nil
-    ui.job, ui.rows = nil, nil
+    ui.job, ui.rows, ui.rowsLive = nil, nil, nil
     ui.dirty = false
     M.handlesDisconnect = nil
     if EditTarget then EditTarget.clear() end
@@ -844,6 +909,12 @@ function M.onBack(ctx)
     }) then
       return true
     end
+    -- Without the question the changes are not dropped unasked: the page stays and says why.
+    ui.notice = t(i18n, "no_dialog", "This radio cannot show the confirmation.")
+    log("warn", "model page: leave question not shown, %s kept open", tostring(ui.readFor))
+    if ui.runtime then ui.runtime.markDirty() end
+    if ctx and type(ctx.requestRebuild) == "function" then ctx.requestRebuild() end
+    return true
   end
   toList()
   return true
@@ -886,7 +957,7 @@ function M.onClose()
   ui.themes = nil
   ui.notice = nil
   ui.captions = nil
-  ui.job, ui.rows = nil, nil
+  ui.job, ui.rows, ui.rowsLive = nil, nil, nil
   ui.offlineByPath = nil
   Fields, FieldsForm, Keys = nil, nil, nil
   Common = nil

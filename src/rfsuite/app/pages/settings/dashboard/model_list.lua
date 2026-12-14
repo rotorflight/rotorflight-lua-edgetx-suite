@@ -46,7 +46,11 @@ local function summarise(record, prefs, Lib)
   local dashboard = type(prefs.dashboard) == "table" and prefs.dashboard or {}
   record.ownOn = Lib.modelOverridesOn(dashboard)
   record.modelTheme = selection(dashboard.model_theme_preflight)
-  record.phaseThemes = selection(dashboard.model_theme_inflight) ~= nil or selection(dashboard.model_theme_postflight) ~= nil
+  -- The inflight and postflight themes the model chose, as paths; empty where it chose none.
+  local phaseThemes = {}
+  phaseThemes[#phaseThemes + 1] = selection(dashboard.model_theme_inflight)
+  phaseThemes[#phaseThemes + 1] = selection(dashboard.model_theme_postflight)
+  record.phaseThemes = phaseThemes
   local deviations = 0
   for k in pairs(dashboard) do
     if type(k) == "string" and string.sub(k, 1, 4) == "cfg_" then deviations = deviations + 1 end

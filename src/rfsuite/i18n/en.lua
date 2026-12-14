@@ -4161,6 +4161,7 @@ return {
         saved_title = "Saved",
         status_different = "different",
         status_off = "own settings off",
+        status_phase_themes = "own phase themes",
         status_standard = "Standard",
         status_theme = "own theme",
         status_theme_missing = "theme missing",

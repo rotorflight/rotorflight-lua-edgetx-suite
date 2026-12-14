@@ -144,20 +144,18 @@ local function newThemeMenuBuild()
       -- the menu registry opens an entry of the current menu id's list, and that id is the page's
       -- own. Its tile comes first, ahead of the themes, and is always there: the page lists every
       -- model the card holds a store for, with or without a flight controller connected.
-      if #found > 0 then
-        firstMenus[OVERRIDES_MENU_ID] = {
-          title = OVERRIDES_TITLE,
-          pages = firstModel
-        }
-        first[1] = {
-          id = "dashboard_overrides",
-          title = OVERRIDES_TITLE,
-          menuId = OVERRIDES_MENU_ID,
-          icon = OVERRIDES_ICON,
-          row = 1,
-          col = 1
-        }
-      end
+      firstMenus[OVERRIDES_MENU_ID] = {
+        title = OVERRIDES_TITLE,
+        pages = firstModel
+      }
+      first[1] = {
+        id = "dashboard_overrides",
+        title = OVERRIDES_TITLE,
+        menuId = OVERRIDES_MENU_ID,
+        icon = OVERRIDES_ICON,
+        row = 1,
+        col = 1
+      }
       entries, modelEntries, menus = first, firstModel, firstMenus
       buildLog = (Log and Log.wanted("debug") == true) and {} or nil
       themes = found

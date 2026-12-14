@@ -4155,6 +4155,7 @@ return {
         saved_title = "Gespeichert",
         status_different = "abweichend",
         status_off = "eigene Einstellungen aus",
+        status_phase_themes = "eigene Phasen-Designs",
         status_standard = "Standard",
         status_theme = "eigenes Design",
         status_theme_missing = "Design fehlt",

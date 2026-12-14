@@ -17,7 +17,8 @@ settings whether or not it is the one in use.
 
 The theme tiles edit the **standard values**, which every model without settings of its own uses; the first
 line of a theme's page reads *Standard values for all models*. A model with settings of its own changes
-some of them for itself, on the *Per-Model Settings* tile.
+some of them for itself: the *Per-Model Settings* tile lists every model the card holds settings for, connected or
+not, and sets a model's own values there.
 
 ## Where to find it
 
@@ -38,7 +39,7 @@ page, for one -- while its tiles are made, sixteen at a time, and then all of th
 
 | Setting | What it does |
 | --- | --- |
-| Per-Model Settings | The first tile, only while a flight controller is connected and per-model settings are on for its model (see [*Theme*](theme.md)). Opens [the list of what that model changes](overrides.md), and from there the settings of each theme that model draws, for that model alone. |
+| Per-Model Settings | Always the first tile. Opens [the list of models](overrides.md) the card holds settings for, connected or not; a model's page there sets its own theme and switch, and opens the settings of each theme it draws, for that model alone. |
 | *(one tile per theme)* | Opens that theme's standard settings. What the page holds is the theme's own business; several of the shipped themes offer the battery voltage bounds their gauges are scaled to. |
 
 ### Default
@@ -85,7 +86,7 @@ Nothing. The radio-wide choice takes priority over both standard and model-speci
 
 The phase choices, the info bar arrangement and theme key bindings are ordinary theme settings: the theme tile edits
 the standard values, and opening the theme through [Per-Model Settings](overrides.md) lets
-the connected model override them, along with its Look settings. Save each page before leaving
+a model override them, along with its Look settings. Save each page before leaving
 it for another page.
 
 ## Notes
@@ -102,8 +103,8 @@ it for another page.
 - Where a value is stored follows the page, not the connection: a theme tile stores the radio's
   standard values whether or not a flight controller is connected, and a theme opened from
   *Per-Model Settings* stores the model's values — only those that differ from the standard. A
-  model reads its own values only while per-model settings are on for it; switching them off on
-  *Theme* keeps the values and ignores them.
+  model reads its own values only while its own settings are on; switching them off on its page
+  under *Per-Model Settings* keeps the values and ignores them.
 - A save says *Saved* only when its values reached the card. A theme opened from *Per-Model
   Settings* stores them in the model's own file, so the save reports that file: where the card
   refuses it, the page shows *Save failed: the settings file could not be written to the SD card*,
@@ -114,7 +115,7 @@ it for another page.
   answer.
 - A card from an earlier version may hold per-model theme settings saved while a flight
   controller was connected. Such a model keeps using them, and they are listed under *Per-Model
-  Settings*, until the switches on *Theme* are saved off.
+  Settings*, until its own settings are switched off on its page there.
 - A card from an earlier version may also hold, in the radio's own settings, a copy of a value
   that was saved for a model. Earlier versions removed that copy whenever the theme was saved for
   a model; this one does not, because such a copy cannot be told apart from a standard value set
@@ -130,8 +131,9 @@ it for another page.
   the connected one, it stays open when the connected model's link drops.
 - A theme split into pages saves the page that is open. Leaving a page for another one of the
   same theme discards what has not been saved, so save before stepping across.
-- Saving reloads the dashboard, so a change is visible on the widget as soon as the tool is
-  closed.
+- Saving the standard values or the connected model's values reloads the dashboard, so a change
+  is visible on the widget as soon as the tool is closed. A model that is not connected reads its
+  values when it next connects.
 - A theme's page that cannot be loaded says so under its first line, with the reason, and the
   same line goes to the log. A reason too long for the row is cut short with `...`; the log keeps
   it whole. *Reload* tries the load again.

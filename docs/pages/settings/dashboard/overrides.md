@@ -18,11 +18,12 @@ grid. The tile is always there.
 
 The page first reads the models on the card, one at a time, under a loading bar, and then lists
 them: the connected model first, marked *(connected)*, then the models with settings of their
-own, then the rest, each group by name.
+own, then the rest, each group by name. A model that connects while the list is open moves to the
+top.
 
 | Row | What it shows |
 | --- | --- |
-| *(the model's name)* | The craft name its flight controller reported when it was last connected. A model without one reads *Unnamed* and the last six characters of its flight controller's id, for example *Unnamed (3A7F21)*; two models of the same name both get those six characters. The button beside it says what the model uses and opens its page: *own theme:* and the theme, *theme missing* where that theme is not installed, the number of theme settings that are *different*, *own settings off*, or *Standard*. |
+| *(the model's name)* | The craft name its flight controller reported when it was last connected. A model without one reads *Unnamed* and the last six characters of its flight controller's id, for example *Unnamed (3A7F21)*; two models of the same name both get those six characters. The button beside it says what the model uses and opens its page: *own theme:* and the theme, *own phase themes* where it chose a theme only for flying or after the flight, *theme missing* where a theme it chose for any phase is not installed, the number of theme settings that are *different*, *own settings off*, or *Standard*. |
 | *Unreadable* | A model whose file on the card cannot be read, with the last six characters of its id. It cannot be opened. |
 
 A model appears once its flight controller has been connected with this suite: that is when its
@@ -80,7 +81,10 @@ Model and standard values retain up to two decimal places without trailing zeros
   once from here, or resetting the rows, removes them.
 - A reset is written to the model's file the moment it is pressed. Where that write fails, the
   page says *Save failed* with the reason, and leaves the setting in place, so the row stays and
-  can be reset again.
+  can be reset again. A switch or theme changed on the page and not saved yet stays as it is
+  after a single *Reset*; *Reset all* removes the model's theme too.
+- *Back* with changes not saved asks first. Where the radio cannot show that question, the page
+  stays open and says so, and nothing is lost.
 - *Own settings for this model* off is the way to stop using a model's own settings for a while:
   they stay stored. The model's file is never deleted from here — it also holds its battery,
   announcement and flight-log settings.
