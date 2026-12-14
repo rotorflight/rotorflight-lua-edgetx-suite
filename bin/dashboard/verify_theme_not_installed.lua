@@ -328,21 +328,27 @@ local function run()
 
   -- Nothing stored for the radio's theme: Default, as the dashboard draws it, not the first folder.
   do
-    local radio = { theme_per_phase = false, model_overrides = false }
+    local radio = { theme_per_phase = true, model_overrides = false }
     local world = newWorld(radio, nil, false)
     local choices = build(world)
     check(shown(choices["Theme#1"]) == "Default", "unset theme shown as Default (got " .. tostring(shown(choices["Theme#1"])) .. ")")
-    -- An unrelated save first, the Theme select untouched: what is written is what is shown.
+    -- An unrelated edit saved first, the Theme select untouched: what is written is what is shown.
+    choices["Inflight Override#1"].set(indexOf(choices["Inflight Override#1"], "Urban"))
     local writes = world.radioSaves
-    save(world)
-    check(world.radioSaves == writes + 1 and world.radioSaved.dashboard.theme_preflight == "system/default",
-      "unset theme: an unrelated save stores system/default (" .. tostring(world.radioSaved and world.radioSaved.dashboard.theme_preflight) .. ")")
+    local ok = save(world)
+    check(ok == true and world.radioSaves == writes + 1 and world.radioSaved.dashboard.theme_preflight == "system/default"
+      and world.radioSaved.dashboard.theme_inflight == "system/urban",
+      "unset theme: an unrelated save stores system/default beside the edit (" .. tostring(world.radioSaved and world.radioSaved.dashboard.theme_preflight) .. ")")
     choices = build(world)
     choices["Theme#1"].set(indexOf(choices["Theme#1"], "Urban"))
+    writes = world.radioSaves
+    save(world)
+    check(world.radioSaves == writes + 1 and world.radioSaved.dashboard.theme_preflight == "system/urban", "unset theme: Urban saved")
     choices = build(world)
     choices["Theme#1"].set(indexOf(choices["Theme#1"], "Default"))
+    writes = world.radioSaves
     save(world)
-    check(stored(world, "theme_preflight") == "system/default", "unset theme: a save stores system/default")
+    check(world.radioSaves == writes + 1 and stored(world, "theme_preflight") == "system/default", "unset theme: a save stores system/default")
   end
 
   -- Nothing stored and Default not in the scan (its init.lua missing): still system/default,
