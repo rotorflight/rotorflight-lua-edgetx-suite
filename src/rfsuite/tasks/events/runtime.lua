@@ -401,11 +401,20 @@ local function driveBatteryReask(t, mspState)
   local session = _G.rfsuite and _G.rfsuite.session
   if type(session) ~= "table" then return end
   if not batteryConfigMissing(session) then
-    if BatteryReask then BatteryReask = nil end
+    if BatteryReask then
+      BatteryReask = nil
+      if Log and type(Log.emitf) == "function" then
+        pcall(Log.emitf, "rfsuite.events", "trace", "battery configuration in the session; re-ask released")
+      end
+    end
     return
   end
   if BatteryReask == nil then
     BatteryReask = loadPlain("tasks/events/battery_config_reask.lua")
+    if Log and type(Log.emitf) == "function" then
+      pcall(Log.emitf, "rfsuite.events", "trace", "battery configuration missing after the connect; re-ask %s",
+        BatteryReask and "loaded" or "failed to load")
+    end
   end
   if BatteryReask and type(BatteryReask.wakeup) == "function" then
     local ok, err = pcall(BatteryReask.wakeup, t, mspState)
@@ -425,8 +434,14 @@ local function stopBatteryReask(why)
   if BatteryReask and type(BatteryReask.stop) == "function" then
     pcall(BatteryReask.stop, why)
   end
-  -- Its code is not needed again on this link.
-  if BatteryReask then BatteryReask = nil end
+  -- Its code is not needed again on this link. Logged only when a re-ask was running: this is the
+  -- arming pass, and a connect that read the configuration pays nothing more on it.
+  if BatteryReask then
+    BatteryReask = nil
+    if Log and type(Log.emitf) == "function" then
+      pcall(Log.emitf, "rfsuite.events", "trace", "first arm on this link (%s): battery configuration re-ask released", tostring(why))
+    end
+  end
 end
 
 -- The Tune Advisor capture's passes. Its state is the session's (rfsuite.session.tuneCapture),

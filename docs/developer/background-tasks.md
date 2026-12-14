@@ -74,7 +74,13 @@ service widget and a tool hosted by the dashboard all use the same event runtime
    version was not refused, and the MSP runtime knows this link's armed state (`armedKnown`: a
    current reading of `ARM` or `STAT` has arrived since the link came up, or 5 s have passed
    without one; the MSP runtime's own version and UID reads wait for the same). When the chain
-   finishes, a garbage collection runs.
+   finishes, a garbage collection runs. Once it has finished, if the session still holds no battery
+   configuration (the `battery_config` read went unanswered), `battery_config_reask.lua` asks for
+   it again under the same conditions, from the next pass on: one request at a time with a single
+   5 s attempt, the first 5 s after the chain, then after a pause that doubles up to 60 s, until
+   the configuration is read. The first arm on the link ends it for that link; a disconnect
+   resets it. Its code is loaded only when the configuration is missing and is dropped once it is
+   there or the craft arms.
 4. **`telemetry_bg`.** This runs while the link is held up. In the widget context the full pass
    waits until `onconnect` has finished, and until the armed state is known, unless the craft is
    armed. The wait exists because of the
@@ -169,7 +175,7 @@ controller unless it says otherwise:
 | `telemetry` | both | `TELEMETRY_CONFIG`: the telemetry port settings, the enabled sensors and the CRSF telemetry mode and rate. |
 | `flight_stats` | widget | The board's flight count and total flight time. |
 | `dataflash_summary` | widget | The state of the blackbox flash. |
-| `battery_config` | both | The battery settings. |
+| `battery_config` | both | The battery settings. If the read goes unanswered, it is asked again after the chain (step 3 above). |
 | `governor_config` | both | The governor settings. The governor feature flag is read too, and its reply may arrive after the task has completed. |
 | `esc_sensor_config` | tool | The ESC telemetry protocol and ESC type. |
 | `smartfuel_config` | both | The SmartFuel settings, from MSP API 12.0.9. On an older or still unknown version it completes without a read. |
