@@ -332,6 +332,12 @@ local function run()
     local world = newWorld(radio, nil, false)
     local choices = build(world)
     check(shown(choices["Theme#1"]) == "Default", "unset theme shown as Default (got " .. tostring(shown(choices["Theme#1"])) .. ")")
+    -- An unrelated save first, the Theme select untouched: what is written is what is shown.
+    local writes = world.radioSaves
+    save(world)
+    check(world.radioSaves == writes + 1 and world.radioSaved.dashboard.theme_preflight == "system/default",
+      "unset theme: an unrelated save stores system/default (" .. tostring(world.radioSaved and world.radioSaved.dashboard.theme_preflight) .. ")")
+    choices = build(world)
     choices["Theme#1"].set(indexOf(choices["Theme#1"], "Urban"))
     choices = build(world)
     choices["Theme#1"].set(indexOf(choices["Theme#1"], "Default"))
@@ -379,9 +385,11 @@ local function run()
       theme_per_phase = false, model_overrides = false }
     local world = newWorld(radio, nil, false)
     build(world)
+    local writes = world.radioSaves
     local ok, report = save(world)
     check(ok, "per-phase off: save ok (" .. tostring(report and report.message) .. ")")
-    check(world.prefs.dashboard.theme_inflight == "user/old", "per-phase off: missing override kept (got " .. tostring(world.prefs.dashboard.theme_inflight) .. ")")
+    check(world.radioSaves == writes + 1 and world.radioSaved.dashboard.theme_inflight == "user/old",
+      "per-phase off: missing override kept in the file (got " .. tostring(world.radioSaved and world.radioSaved.dashboard.theme_inflight) .. ")")
   end
 
   -- A missing radio theme with no flight controller: the save is no model edit and reports ok.
@@ -390,9 +398,11 @@ local function run()
       theme_per_phase = true, model_overrides = true }
     local world = newWorld(radio, nil, false)
     build(world)
+    local writes = world.radioSaves
     local ok, report = save(world)
     check(ok, "no flight controller: save ok (" .. tostring(report and report.message) .. ")")
-    check(world.prefs.dashboard.theme_preflight == "user/old", "no flight controller: missing theme kept")
+    check(world.radioSaves == writes + 1 and world.radioSaved.dashboard.theme_preflight == "user/old",
+      "no flight controller: missing theme kept in the file")
     check(#world.saves == 0, "no flight controller: no model store written")
   end
 
