@@ -90,6 +90,10 @@ local OPTIONAL_THEME_KEYS = {
 local THEME_KEYS = { "theme_preflight" }
 for i = 1, #OPTIONAL_THEME_KEYS do THEME_KEYS[#THEME_KEYS + 1] = OPTIONAL_THEME_KEYS[i] end
 
+-- The dashboard's own theme for nothing stored (runtime.lua resolveThemePathForState, and the
+-- default in lib/preferences.lua).
+local DEFAULT_THEME = "system/default"
+
 -- Whether a stored value selects a theme at all: "nil", "" and nil select none.
 local function isSelection(path)
   return type(path) == "string" and path ~= "" and path ~= "nil"
@@ -108,32 +112,52 @@ local NOT_INSTALLED_ID = -1
 -- not installed, nil for no selection; and the id the main select shows with nothing stored.
 local selected = {}
 local defaultId = 1
+-- The option lists built for a not-installed entry in this build, per shared list and stored path,
+-- so that selects naming the same missing theme share one copy.
+local ownOptions = {}
+-- Whether a trace line would be written, asked once per build and only where a select stands on a
+-- missing theme.
+local traceOn = false
 
 -- A stored theme that is not installed stays what it is: the dashboard draws Default for it, and
 -- the page names it rather than showing another theme in its place, which a Save for any other
 -- reason would then have written as the pilot's choice. Noted per select, with the stored path, so
 -- that its entry stays offered after the pilot picks another theme and can be picked back.
 local function resolveSelections()
-  defaultId = DashboardLib.getThemeIdByPath(ui.themes, DashboardLib.getDefaultThemePath(ui.themes), 1)
+  -- What the main select shows for nothing stored: Default where it is listed, which is what the
+  -- dashboard draws then; the first theme listed only where it is not.
+  defaultId = DashboardLib.getThemeIdByPath(ui.themes, DEFAULT_THEME, ui.themes[1] and ui.themes[1].id or 1)
+  ownOptions = {}
   local noted = ui.notInstalled
   if not noted then
     noted = {}
     ui.notInstalled = noted
   end
+  -- One pass over the list instead of one per select: a missing theme is a full scan each.
+  local byPath = {}
+  local themes = ui.themes or {}
+  for i = 1, #themes do byPath[themes[i].path] = themes[i] end
+  local newly = nil
   for i = 1, #THEME_KEYS do
     local key = THEME_KEYS[i]
     local value = ui.config[key]
     local theme = nil
     if isSelection(value) then
-      theme = DashboardLib.getThemeByPath(ui.themes, value) or false
+      theme = byPath[value] or false
       if theme == false and noted[key] == nil then
         noted[key] = value
-        if Log and type(Log.emit) == "function" then
-          Log.emit("dashboard.theme.page", DEBUG_PREFIX .. "stored theme not installed, kept: " .. key .. "=" .. value, "warn")
-        end
+        newly = (newly and (newly .. ", ") or "") .. key .. "=" .. value
       end
     end
     selected[key] = theme
+  end
+  traceOn = false
+  if next(noted) ~= nil and Log and type(Log.wanted) == "function" then
+    traceOn = Log.wanted("trace") == true
+  end
+  -- One line for every select newly found standing on a missing theme in this visit.
+  if newly and Log and type(Log.emit) == "function" then
+    Log.emit("dashboard.theme.page", DEBUG_PREFIX .. "stored theme not installed, kept: " .. newly, "warn")
   end
 end
 
@@ -262,10 +286,11 @@ local function ensureLoaded(prefs)
     refreshThemes(false)
   end
   ui.notInstalled = {}
-  -- Nothing stored is the dashboard's own default, system/default, whether or not it is listed:
-  -- the widget draws it then (runtime.lua resolveThemePathForState), so the page shows that and
-  -- a Save for another reason stores that, never whichever folder the scan listed first.
-  ui.config.theme_preflight = src.theme_preflight or "system/default"
+  -- Nothing stored ("nil" and "" included) is the dashboard's own default, system/default, whether
+  -- or not it is listed: the widget draws it then (runtime.lua resolveThemePathForState), so the
+  -- page shows that and a Save for another reason stores that, never whichever folder the scan
+  -- listed first.
+  ui.config.theme_preflight = isSelection(src.theme_preflight) and src.theme_preflight or DEFAULT_THEME
   ui.config.theme_inflight = src.theme_inflight or "nil"
   ui.config.theme_postflight = src.theme_postflight or "nil"
   ui.config.theme_per_phase = src.theme_per_phase == true
@@ -294,15 +319,23 @@ end
 local function optionsFor(key, options, i18n)
   local stored = ui.notInstalled and ui.notInstalled[key] or nil
   if not stored then return options end
-  if Log and type(Log.wanted) == "function" and Log.wanted("trace") then
+  if traceOn then
     Log.emit("dashboard.theme.page", DEBUG_PREFIX .. key .. " offers its stored theme as not installed: " .. stored, "trace")
   end
-  local own = {}
+  local byPath = ownOptions[options]
+  if not byPath then
+    byPath = {}
+    ownOptions[options] = byPath
+  end
+  local own = byPath[stored]
+  if own then return own end
+  own = {}
   for i = 1, #options do own[i] = options[i] end
   own[#own + 1] = {
     value = NOT_INSTALLED_ID,
     label = t(i18n, "theme_not_installed", "Not installed") .. ": " .. folderOf(stored)
   }
+  byPath[stored] = own
   return own
 end
 

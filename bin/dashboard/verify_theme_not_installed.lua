@@ -308,6 +308,25 @@ local function run()
     themesNow = nil
   end
 
+  -- "nil" or "" stored as the radio's theme selects none: Default, with and without Default in the
+  -- scan, and a save stores system/default, the theme the dashboard draws for it.
+  for _, value in ipairs({ "nil", "" }) do
+    for _, withDefault in ipairs({ true, false }) do
+      local tag = "stored '" .. value .. "'" .. (withDefault and "" or ", no Default listed") .. ": "
+      themesNow = (not withDefault) and { THEMES[1], THEMES[2], THEMES[4] } or nil
+      local radio = { theme_preflight = value, theme_per_phase = true, model_overrides = false }
+      local world = newWorld(radio, nil, false)
+      local choices = build(world)
+      local want = withDefault and "Default" or "Not installed: default"
+      check(shown(choices["Theme#1"]) == want, tag .. "shown as " .. want .. " (got " .. tostring(shown(choices["Theme#1"])) .. ")")
+      local inflight = choices["Inflight Override#1"]
+      inflight.set(indexOf(inflight, "Urban"))
+      save(world)
+      check(stored(world, "theme_preflight") == "system/default", tag .. "a save stores system/default (got " .. tostring(stored(world, "theme_preflight")) .. ")")
+      themesNow = nil
+    end
+  end
+
   -- A missing phase override is kept while Per-Phase Themes is off (its select is not drawn).
   do
     local radio = { theme_preflight = "system/urban", theme_inflight = "user/old", theme_postflight = "nil",
@@ -481,7 +500,7 @@ if selfTest then
     { name = "a pick not marked unsaved",
       '    ui.config[key] = nextPath\n    ui.runtime.markDirty()', '    ui.config[key] = nextPath' },
     { name = "nothing stored answered by the first theme listed",
-      'src.theme_preflight or "system/default"', 'src.theme_preflight or DashboardLib.getThemeById(ui.themes, 1).path' },
+      'isSelection(src.theme_preflight) and src.theme_preflight or DEFAULT_THEME', 'src.theme_preflight or DashboardLib.getThemeById(ui.themes, 1).path' },
   }
   local bad = 0
   for _, m in ipairs(MUTATIONS) do

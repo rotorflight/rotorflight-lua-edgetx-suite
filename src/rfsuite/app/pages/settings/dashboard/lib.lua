@@ -450,15 +450,11 @@ function M.invalidateThemeCache()
   debugLog("theme cache invalidated")
 end
 
--- The theme a select shows when nothing is stored: the dashboard's own answer, system/default
--- (widgets/dashboard/runtime.lua resolveThemePathForState), where it is installed. The first theme
--- listed is only the last resort, since dir() lists the folders in the card's order, not by name.
 function M.getDefaultThemePath(themes)
-  if type(themes) ~= "table" or #themes == 0 then return nil end
-  for i = 1, #themes do
-    if themes[i].path == "system/default" then return "system/default" end
+  if type(themes) == "table" and #themes > 0 then
+    return themes[1].path
   end
-  return themes[1].path
+  return nil
 end
 
 function M.getThemeById(themes, id)
