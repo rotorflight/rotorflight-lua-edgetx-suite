@@ -562,7 +562,7 @@ function M.build(ctx)
     getThemeId("theme_preflight"),
     function(id) setThemeFromId("theme_preflight", id) end,
     { helpText = t(i18n, "help_theme",
-      "The theme every model shows unless it has settings of its own; it covers before, during and after the flight itself.") }
+      "The theme every model shows unless it has settings of its own; it covers the whole flight. Not installed: stored but missing on the card, drawn as Default.") }
   )
 
   if perPhase then
