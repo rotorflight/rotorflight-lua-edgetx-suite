@@ -81,8 +81,11 @@ service widget and a tool hosted by the dashboard all use the same event runtime
    pause that doubles, up to 60 s, until the configuration is read. The first arm on the link
    ends it for that link. A disconnect resets it, except for a flight kept across the link loss
    (2. above): the re-ask stays ended if the flight goes on, and is reset when the kept flight is
-   ended. Its code is loaded only when the configuration is missing and is dropped once it is
-   there or the craft arms.
+   ended. Each request carries the client name `battery_config_reask` and its own id; one whose
+   answer or give-up has not come back within 60 s (a callback stopped by the instruction limit)
+   is removed from the queue by that id (`Queue:cancel`) before the next is asked. Its code is
+   loaded only when the configuration is missing (a failed load is tried again 10 s later) and is
+   dropped once it is there or the craft arms.
 4. **`telemetry_bg`.** This runs while the link is held up. In the widget context the full pass
    waits until `onconnect` has finished, and until the armed state is known, unless the craft is
    armed. The wait exists because of the

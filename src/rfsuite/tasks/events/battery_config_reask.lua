@@ -12,14 +12,20 @@
 -- holds no configuration. It calls `stop` when the craft arms and `reset` when the link goes down.
 -- This module therefore only decides WHEN to ask and how often:
 --
---   * one request at a time, never a second copy while one is queued;
+--   * one request at a time, never a second copy while one is queued. Each request carries this
+--     module's client name and its own id; only the callbacks of the request still outstanding
+--     change anything. A request whose answer or give-up has not come back within
+--     PENDING_LIMIT_SECONDS -- a callback stopped by the widget's instruction limit, an add
+--     interrupted before or after the queue took it -- is removed from the queue by that id
+--     (Queue:cancel) before anything is asked again, so a lost callback can neither stop the
+--     re-ask nor put a second copy behind the first;
 --   * a single attempt per request (maxRetries 0), so an unanswered request holds the shared MSP
 --     queue for one timeout rather than for the connect read's three;
 --   * the first request FIRST_DELAY_SECONDS after the chain finished, then a pause that doubles
 --     after every unanswered request, up to MAX_DELAY_SECONDS;
 --   * only until the first arm of the connection. A configuration that arrived after a flight
 --     would have the pack-not-full check judge the pack the craft has just flown and the capacity
---     callout speak after the landing; a pack swap power-cycles the board, and the connect that
+--     callout speak after the landing. Where a pack swap power-cycles the board, the connect that
 --     follows reads the configuration afresh;
 --   * a read only: nothing is ever written to the flight controller.
 --
@@ -30,20 +36,25 @@ local M = {}
 local FIRST_DELAY_SECONDS = 5
 local MAX_DELAY_SECONDS = 60
 local READ_TIMEOUT_SECONDS = 5.0
+-- Far above one attempt's reply window plus the wait behind another client's request on the
+-- shared queue (a page read with the transport's own retries); only a request that lost its
+-- callback stays outstanding this long.
+local PENDING_LIMIT_SECONDS = 60
+local CLIENT = "battery_config_reask"
 local LOG_TAG = "rfsuite.tasks.battery"
 
 local Api = nil
 local Log = nil
 
--- A request is on the MSP queue and its answer or its give-up has not come back.
-local inFlight = false
+-- The id of the request handed to the queue whose answer or give-up has not come back, and when
+-- it is given up on. Ids are never reused, so a callback of an older request changes nothing.
+local pending = nil
+local pendingUntil = 0
+local serial = 0
 -- When the next request may go, in seconds of getTime(); nil until the next pass sets it.
 local nextAt = nil
 local delay = FIRST_DELAY_SECONDS
 local attempts = 0
--- Raised by reset(). A reply or a give-up for a request sent before it belongs to an episode that
--- is over and changes nothing.
-local epoch = 0
 -- The craft has armed since the link came up: nothing more is asked until the link goes down.
 local stopped = false
 
@@ -82,7 +93,25 @@ end
 
 --- One pass. `now` is in seconds of getTime(); `mspState` is the MSP runtime's state.
 function M.wakeup(now, mspState)
-  if inFlight or stopped then return end
+  if stopped then return end
+  local queue = mspState and mspState.queue
+
+  if pending ~= nil then
+    if now < pendingUntil then return end
+    -- No answer and no give-up came back for it. Forgotten first, so the "cancelled" callback the
+    -- queue makes for it from inside cancel() finds it no longer outstanding and changes nothing.
+    local id = pending
+    pending = nil
+    local dropped = false
+    if type(queue) == "table" and type(queue.cancel) == "function" then
+      local ok, found = pcall(queue.cancel, queue, CLIENT, id)
+      dropped = ok and found == true
+    end
+    emit("warn", "battery configuration request %d unresolved after %d s; %s", id, PENDING_LIMIT_SECONDS,
+      dropped and "removed from the queue" or "no longer queued")
+    backOff()
+    return
+  end
 
   if nextAt == nil then
     nextAt = now + delay
@@ -95,29 +124,29 @@ function M.wakeup(now, mspState)
   end
   if now < nextAt then return end
 
-  local queue = mspState and mspState.queue
   if type(queue) ~= "table" or type(queue.add) ~= "function" then return end
   if not Api then Api = loadUncached("tasks/msp/api/battery_config.lua") end
   if not Api then return end
   local api = Api
 
   attempts = attempts + 1
-  local mine = epoch
+  serial = serial + 1
+  local id = serial
   local attempt = attempts
-  -- The latch is set only once the queue holds the request, and the next request is held back
-  -- past this one's answer first. A call stopped in between (the widget's instruction limit,
-  -- caught by the caller's pcall) then leaves either nothing queued, and this asks again after the
-  -- hold, or a queued request whose answer or give-up resets the hold -- never a latch that no
-  -- callback will release, and never a second copy beside the first.
-  nextAt = now + READ_TIMEOUT_SECONDS + delay
+  -- Outstanding from before the add: a call stopped inside it leaves a request that is either
+  -- queued or not, and the limit above settles both without a second copy.
+  pending = id
+  pendingUntil = now + PENDING_LIMIT_SECONDS
   queue:add({
     command = api.command,
     simulatorResponse = api.simulatorResponse,
     timeout = READ_TIMEOUT_SECONDS,
     maxRetries = 0,
+    client = CLIENT,
+    requestId = id,
     processReply = function(_, buf)
-      if mine ~= epoch then return end
-      inFlight = false
+      if pending ~= id then return end
+      pending = nil
       local data = type(api.parse) == "function" and api.parse(buf) or nil
       local session = _G.rfsuite and _G.rfsuite.session
       if type(data) ~= "table" or type(session) ~= "table" then
@@ -131,8 +160,8 @@ function M.wakeup(now, mspState)
       emit("info", "battery configuration read on attempt %d after connect", attempt)
     end,
     errorHandler = function(_, reason)
-      if mine ~= epoch then return end
-      inFlight = false
+      if pending ~= id then return end
+      pending = nil
       -- "cleared" is the queue dropping the request, not the board refusing it: nothing was
       -- answered, so it is asked again after the same pause.
       if reason == "cleared" then
@@ -144,26 +173,23 @@ function M.wakeup(now, mspState)
       backOff()
     end,
   })
-  inFlight = true
   emit("debug", "asking for the battery configuration again (attempt %d)", attempt)
 end
 
 -- Drops the episode in progress. A request still on the queue is left to the queue, which clears
--- it on an arm and on a disconnect alike; its answer is no longer waited for.
+-- it on an arm and on a disconnect alike; forgetting its id makes its answer change nothing.
 local function endEpisode()
-  epoch = epoch + 1
-  inFlight = false
+  pending = nil
   nextAt = nil
   delay = FIRST_DELAY_SECONDS
   attempts = 0
 end
 
---- The craft armed: nothing more is asked on this connection. Called on every armed pass, so it
---- is a comparison once it has stopped.
+--- The craft armed: nothing more is asked on this connection.
 function M.stop(why)
   if stopped then return end
   stopped = true
-  if inFlight or nextAt ~= nil or attempts > 0 then
+  if pending ~= nil or nextAt ~= nil or attempts > 0 then
     emit("info", "battery configuration re-ask ended (%s) after %d attempt(s), no configuration", tostring(why), attempts)
   end
   endEpisode()
@@ -173,7 +199,7 @@ end
 --- The link went down: the next connect reads the configuration afresh, and its re-ask starts
 --- from the beginning.
 function M.reset(why)
-  if not stopped and not inFlight and nextAt == nil and attempts == 0 then return end
+  if not stopped and pending == nil and nextAt == nil and attempts == 0 then return end
   emit("debug", "battery configuration re-ask reset (%s)", tostring(why))
   stopped = false
   endEpisode()

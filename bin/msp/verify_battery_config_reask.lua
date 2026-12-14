@@ -36,6 +36,19 @@
 --                   -- which then goes unanswered, so it is still out on the passes that follow --
 --                   and once before it did: no second copy goes out while the first is out, and
 --                   the configuration is still read;
+--   not confirmed   the link lost while armed and back with frames that carry no armed state: the
+--                   kept flight is ended after its wait as a new session, and its lost connect
+--                   read is asked again;
+--   load fails      the re-ask's module fails to load once: it is loaded again a little later,
+--                   and the configuration is read;
+--   blocked queue   another client's unanswered request holds the queue for a minute and a half,
+--                   longer than the re-ask waits for an answer, and the call that queues the re-ask
+--                   raises after the queue took it: never two copies on the queue at once (the
+--                   first is taken off by its id before the next goes on), and the configuration
+--                   is read once the queue moves;
+--   lost callback   the queue is cleared by a dropout too short to count as a disconnect, and the
+--                   re-ask's "cleared" callback is stopped before it runs: the re-ask is not left
+--                   waiting for it, and the configuration is read;
 --   no write        no MSP_SET_BATTERY_CONFIG (command 33) leaves the radio in any scenario.
 --
 -- Exit status: 0 green, 1 failed expectations, 2 invalid arguments.
@@ -62,6 +75,8 @@ local FC = assert(loadfile(ROOT .. "/bin/accounting/stubs/fc.lua"))()
 
 local API_DIR = ROOT .. "/src/rfsuite/tasks/msp/api"
 local CMD_READ, CMD_WRITE = 32, 33
+-- A read the connect never makes, so no reply to it is cached: the blocked-queue scenario's blocker.
+local BLOCKER = 199
 
 -- The most cycles a connect may take: the connect read waits 3 x 5 s when it is lost.
 local CONNECT_LIMIT_CYCLES = 600
@@ -104,9 +119,12 @@ local API_FILES = apiFiles()
 local frameId = 0
 local function pushFrame(armed, decivolts)
   frameId = (frameId + 1) & 0xFF
-  Stubs.pushFrame(0x88, { 0xEA, 0xC8, frameId,
-    0x10, 0x11, (decivolts >> 8) & 0xFF, decivolts & 0xFF,
-    0x12, 0x02, armed and 1 or 0 })
+  local f = { 0xEA, 0xC8, frameId, 0x10, 0x11, (decivolts >> 8) & 0xFF, decivolts & 0xFF }
+  -- `w.noArm`: frames that carry no armed state at all.
+  if not (w and w.noArm) then
+    f[#f + 1], f[#f + 2], f[#f + 3] = 0x12, 0x02, armed and 1 or 0
+  end
+  Stubs.pushFrame(0x88, f)
 end
 
 -- Per world: the cycle count, the battery configuration requests by cycle, the writes, the files
@@ -131,7 +149,7 @@ local function newWorld(drop)
   FC.reset()
   FC.loadReplies(API_DIR, API_FILES)
   frameId = 0
-  w = { cycle = 0, reads = {}, writes = 0, played = {}, drop = drop }
+  w = { cycle = 0, reads = {}, writes = 0, played = {}, drop = drop, block = {} }
 
   _G.playFile = function(path) w.played[#w.played + 1] = { path = path, cycle = w.cycle } end
 
@@ -166,6 +184,8 @@ local function newWorld(drop)
           return true
         end
       end
+      -- `w.block[cmd]`: a command the flight controller never answers (a blocker on the queue).
+      if cmd and w.block[cmd] then return true end
     end
     return fcPush(frameType, payload)
   end
@@ -446,16 +466,17 @@ for _, when in ipairs({ "after", "before" }) do
     end
     return add(self, msg)
   end
+  -- Before: the request never reached the queue; it is given up on after the re-ask's 60 s limit.
   local after = w.cycle
   local readAt = nil
-  for i = 1, 400 do
+  for i = 1, 1000 do
     cycle(widget, false)
     if configRead() and readAt == nil then readAt = i end
   end
   queue.add = add
   check(raised, "interrupted " .. when .. ": the queueing call raised")
   check(readAt ~= nil, "interrupted " .. when .. ": the configuration is still read",
-    readAt and ("after " .. readAt .. " cycles") or "not within 400 cycles")
+    readAt and ("after " .. readAt .. " cycles") or "not within 1000 cycles")
   -- Before: the first call queued nothing, so the first copy is the second call's.
   local first = queued[when == "after" and 1 or 2]
   local within = 0
@@ -467,6 +488,126 @@ for _, when in ipairs({ "after", "before" }) do
   check(readsSince(after) == (when == "after" and 2 or 1),
     "interrupted " .. when .. ": " .. (when == "after" and "the lost request, then the one answered" or "one request"),
     "requests: " .. readsSince(after))
+end
+
+-- Cycles until the configuration is read, or nil within `limit`.
+local function readWithin(widget, limit)
+  for i = 1, limit do
+    cycle(widget, false)
+    if configRead() then return i end
+  end
+  return nil
+end
+
+-- not confirmed: no armed state after the gap, so the kept flight ends after its wait.
+do
+  local widget = newWorld(0)
+  check(connect(widget), "not confirmed: the connect finishes")
+  w.drop = 3
+  for _ = 1, 50 do cycle(widget, true) end
+  for _ = 1, 60 do cycle(widget, nil) end
+  w.forget()
+  w.noArm = true
+  local from = w.cycle
+  local done = connect(widget)
+  check(done, "not confirmed: the connect after the gap finishes")
+  check(readsSince(from) == 3 and not configRead(), "not confirmed: its connect read is lost",
+    "requests: " .. readsSince(from) .. ", configuration read: " .. tostring(configRead()))
+  local at = readWithin(widget, REASK_WITHIN_CYCLES)
+  check(at ~= nil, "not confirmed: the configuration is asked again and read",
+    at and ("after " .. at .. " cycles") or ("not within " .. REASK_WITHIN_CYCLES .. " cycles"))
+end
+
+-- load fails: the module's first load raises.
+do
+  local widget = newWorld(3)
+  local utils = _G.rfsuite.utils
+  local loader = utils.loadScriptUncached
+  local failed = 0
+  utils.loadScriptUncached = function(path, ...)
+    if failed == 0 and string.find(path, "battery_config_reask", 1, true) then
+      failed = 1
+      return function() error("CPU limit (simulated)") end
+    end
+    return loader(path, ...)
+  end
+  check(connect(widget), "load fails: the connect finishes")
+  local at = readWithin(widget, 400)
+  utils.loadScriptUncached = loader
+  check(failed == 1, "load fails: the first load failed")
+  check(at ~= nil, "load fails: the module is loaded again and the configuration read",
+    at and ("after " .. at .. " cycles") or "not within 400 cycles")
+end
+
+-- blocked queue: a 30 s blocker in front, the re-ask's add raises after insertion.
+do
+  local widget, Msp = newWorld(3)
+  check(connect(widget), "blocked queue: the connect finishes")
+  local queue = Msp.getState().queue
+  -- A command no reply is cached for (a cached read is served without going on the wire).
+  w.block[BLOCKER] = true
+  queue:add({ command = BLOCKER, timeout = 15.0, maxRetries = 5, processReply = function() end,
+    errorHandler = function() end })
+  local add = queue.add
+  -- Copies on the queue right now: one more when handed to it, one less when its reply or give-up
+  -- (a cancel included) comes back.
+  local raised, queued, live, peak = false, {}, 0, 0
+  queue.add = function(self, msg)
+    if type(msg) == "table" and msg.command == CMD_READ then
+      queued[#queued + 1] = w.cycle
+      local reply, err = msg.processReply, msg.errorHandler
+      local done = false
+      local function settle() if not done then done = true live = live - 1 end end
+      msg.processReply = function(...) settle() return reply(...) end
+      msg.errorHandler = function(...) settle() return err(...) end
+      live = live + 1
+      if live > peak then peak = live end
+    end
+    if not raised and type(msg) == "table" and msg.command == CMD_READ then
+      raised = true
+      add(self, msg)
+      error("CPU limit (simulated)")
+    end
+    return add(self, msg)
+  end
+  local at = readWithin(widget, 1800)
+  queue.add = add
+  w.block[BLOCKER] = nil
+  check(raised, "blocked queue: the queueing call raised")
+  check(peak == 1, "blocked queue: never two copies on the queue at once",
+    "peak " .. peak .. ", handed to the queue at cycles: " .. table.concat(queued, " "))
+  check(#queued >= 2, "blocked queue: the first copy was given up on and asked again",
+    "handed to the queue at cycles: " .. table.concat(queued, " "))
+  check(at ~= nil, "blocked queue: the configuration is read once the queue moves",
+    at and ("after " .. at .. " cycles") or "not within 1800 cycles")
+end
+
+-- lost callback: a queue clear whose "cleared" callback for the re-ask never runs.
+do
+  local widget, Msp = newWorld(4)
+  check(connect(widget), "lost callback: the connect finishes")
+  local queue = Msp.getState().queue
+  local add = queue.add
+  local wrapped = false
+  queue.add = function(self, msg)
+    if not wrapped and type(msg) == "table" and msg.command == CMD_READ then
+      wrapped = true
+      msg.errorHandler = function() error("CPU limit (simulated)") end
+    end
+    return add(self, msg)
+  end
+  local sent = nil
+  for _ = 1, 100 do
+    cycle(widget, false)
+    if wrapped and sent == nil then sent = w.cycle end
+    if sent and w.cycle >= sent + 10 then break end
+  end
+  queue.add = add
+  queue:clear()
+  check(wrapped, "lost callback: the re-ask's request was queued and its callback replaced")
+  local at = readWithin(widget, 1200)
+  check(at ~= nil, "lost callback: the configuration is still read",
+    at and ("after " .. at .. " cycles") or "not within 1200 cycles")
 end
 
 if failures > 0 then

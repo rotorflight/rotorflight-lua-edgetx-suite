@@ -85,6 +85,9 @@ local state = {
   -- The craft has armed on this link, so the battery configuration is not asked for again until
   -- the link goes down (see driveBatteryReask). Kept across a link loss in flight, with the flight.
   armedThisLink = false,
+  -- The re-ask's code failed to load (a load stopped by the instruction limit, say); not tried
+  -- again before this time. Cleared with the link and with a kept flight's end.
+  reaskLoadAfter = 0,
 }
 
 -- The argument a runner's wakeup is called with. One table for every call rather than a
@@ -203,6 +206,7 @@ local function endKeptFlight(session)
   -- Not the same flight after all, so not the same link either: the battery configuration may be
   -- asked again until this session's first arm.
   state.armedThisLink = false
+  state.reaskLoadAfter = 0
   if BatteryReask and type(BatteryReask.reset) == "function" then
     pcall(BatteryReask.reset, "kept flight ended")
   end
@@ -323,6 +327,7 @@ local function publishConnected(val)
   -- across the loss is still the same flight, and the re-ask stays ended for it.
   if val == false and not state.flightKept then
     state.armedThisLink = false
+    state.reaskLoadAfter = 0
     if BatteryReask and type(BatteryReask.reset) == "function" then
       pcall(BatteryReask.reset, "link down")
     end
@@ -416,10 +421,18 @@ local function driveBatteryReask(t, mspState)
     return
   end
   if BatteryReask == nil then
-    BatteryReask = loadPlain("tasks/events/battery_config_reask.lua")
+    if t < state.reaskLoadAfter then return end
+    -- Never kept as `false`: a load stopped by the instruction limit is tried again a little later.
+    BatteryReask = loadPlain("tasks/events/battery_config_reask.lua") or nil
+    if not BatteryReask then
+      state.reaskLoadAfter = t + 10
+      if Log and type(Log.emit) == "function" then
+        pcall(Log.emit, "rfsuite.events", "battery configuration re-ask failed to load; trying again in 10 s", "warn")
+      end
+      return
+    end
     if Log and type(Log.emitf) == "function" then
-      pcall(Log.emitf, "rfsuite.events", "trace", "battery configuration missing after the connect; re-ask %s",
-        BatteryReask and "loaded" or "failed to load")
+      pcall(Log.emitf, "rfsuite.events", "trace", "battery configuration missing after the connect; re-ask loaded")
     end
   end
   if BatteryReask and type(BatteryReask.wakeup) == "function" then
@@ -432,8 +445,9 @@ end
 
 -- The craft armed: the re-ask ends for the rest of this link, whether or not it had started. A
 -- configuration first read after a flight would have the pack-not-full check judge the pack just
--- flown and the capacity callout speak after the landing; a pack swap power-cycles the board, and
--- the connect after it reads the configuration afresh.
+-- flown and the capacity callout speak after the landing. Where a pack swap power-cycles the
+-- board, the connect after it reads the configuration afresh; on a model whose board stays powered
+-- across the swap (a backup supply), the link does not go down and the re-ask stays ended.
 local function stopBatteryReask(why)
   if state.armedThisLink then return end
   state.armedThisLink = true
