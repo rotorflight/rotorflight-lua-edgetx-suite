@@ -31,8 +31,8 @@ Every row has a `?` beside its switch with the same explanation.
 | Battery low | Warning beeps, repeated while the battery is at its low warning level. |
 | GPS status | Beeps out the number of GPS satellites while the GPS satellite-count mode is switched on and the GPS has a fix with five or more satellites. |
 | RX set | Beeps while the Beeper mode is switched on from the radio. |
-| ACC calibration | A tone Rotorflight 4.6 and 4.7 do not play; a finished accelerometer calibration sounds the general confirmation beep. |
-| ACC calibration fail | A tone Rotorflight 4.6 and 4.7 do not play; a failed accelerometer calibration sounds no tone of its own. |
+| ACC calibration | A tone the flight controller does not play; a finished accelerometer calibration sounds the general confirmation beep. |
+| ACC calibration fail | A tone the flight controller does not play; a failed accelerometer calibration sounds no tone of its own. |
 | Ready beep | Plays a tone once the GPS has a healthy fix with enough satellites, five or the GPS rescue minimum if rescue is set up. |
 | Disarm repeat | With stick arming, repeats a tone while the disarm stick command (collective low, yaw left) is held and the heli is already disarmed. |
 | Armed | Repeating warning beeps while the heli is armed and the throttle is off, until throttle is raised or it is disarmed. |
