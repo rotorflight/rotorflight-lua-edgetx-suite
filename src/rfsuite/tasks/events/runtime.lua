@@ -393,14 +393,19 @@ end
 
 -- Asks for the battery configuration again while it is missing after a finished connect. Called
 -- only on a pass where the connect chain may run (link held up, disarmed, version accepted, armed
--- state known) and has nothing left to do. A configuration that is there costs two table lookups;
--- the re-ask's code is loaded the first time one is missing.
+-- state known) and has nothing left to do. A configuration that is there costs a few table
+-- lookups. The re-ask's code is loaded, uncached, the first time one is missing, and let go again
+-- once the configuration is there, so a connect that read it keeps nothing of it.
 local function driveBatteryReask(t, mspState)
   if state.armedThisLink then return end
   local session = _G.rfsuite and _G.rfsuite.session
-  if type(session) ~= "table" or not batteryConfigMissing(session) then return end
+  if type(session) ~= "table" then return end
+  if not batteryConfigMissing(session) then
+    if BatteryReask then BatteryReask = nil end
+    return
+  end
   if BatteryReask == nil then
-    BatteryReask = loadModule("tasks/events/battery_config_reask.lua") or false
+    BatteryReask = loadPlain("tasks/events/battery_config_reask.lua")
   end
   if BatteryReask and type(BatteryReask.wakeup) == "function" then
     local ok, err = pcall(BatteryReask.wakeup, t, mspState)
@@ -420,6 +425,8 @@ local function stopBatteryReask(why)
   if BatteryReask and type(BatteryReask.stop) == "function" then
     pcall(BatteryReask.stop, why)
   end
+  -- Its code is not needed again on this link.
+  if BatteryReask then BatteryReask = nil end
 end
 
 -- The Tune Advisor capture's passes. Its state is the session's (rfsuite.session.tuneCapture),

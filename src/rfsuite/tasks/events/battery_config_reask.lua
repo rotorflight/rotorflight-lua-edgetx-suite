@@ -47,11 +47,19 @@ local epoch = 0
 -- The craft has armed since the link came up: nothing more is asked until the link goes down.
 local stopped = false
 
-local function loadModule(path)
+-- The logger is one instance per Lua state, so it comes through lib/require.lua. The API module is
+-- loaded uncached and let go once the configuration is read, as the connect task's own copy is.
+local function loadShared(path)
   local req = _G.rfsuite and _G.rfsuite.require
   if type(req) == "function" then return req(path) end
+  return nil
+end
+
+local function loadUncached(path)
+  local utils = _G.rfsuite and _G.rfsuite.utils
+  local loader = utils and utils.loadScriptUncached or loadScript
   local mode = (_G.rfsuite and _G.rfsuite.loadMode) or "bt"
-  local chunk = loadScript(_G.rfsuite.paths.core .. "/" .. path, mode)
+  local chunk = loader(_G.rfsuite.paths.core .. "/" .. path, mode)
   if type(chunk) ~= "function" then return nil end
   local ok, mod = pcall(chunk)
   if not ok then return nil end
@@ -59,7 +67,7 @@ local function loadModule(path)
 end
 
 local function emit(level, fmt, ...)
-  if Log == nil then Log = loadModule("lib/log.lua") or false end
+  if Log == nil then Log = loadShared("lib/log.lua") or false end
   if Log and type(Log.emitf) == "function" then
     pcall(Log.emitf, LOG_TAG, level, fmt, ...)
   end
@@ -89,8 +97,9 @@ function M.wakeup(now, mspState)
 
   local queue = mspState and mspState.queue
   if type(queue) ~= "table" or type(queue.add) ~= "function" then return end
-  if Api == nil then Api = loadModule("tasks/msp/api/battery_config.lua") or false end
+  if not Api then Api = loadUncached("tasks/msp/api/battery_config.lua") end
   if not Api then return end
+  local api = Api
 
   attempts = attempts + 1
   inFlight = true
@@ -99,14 +108,14 @@ function M.wakeup(now, mspState)
   emit("debug", "asking for the battery configuration again (attempt %d)", attempt)
 
   queue:add({
-    command = Api.command,
-    simulatorResponse = Api.simulatorResponse,
+    command = api.command,
+    simulatorResponse = api.simulatorResponse,
     timeout = READ_TIMEOUT_SECONDS,
     maxRetries = 0,
     processReply = function(_, buf)
       if mine ~= epoch then return end
       inFlight = false
-      local data = type(Api.parse) == "function" and Api.parse(buf) or nil
+      local data = type(api.parse) == "function" and api.parse(buf) or nil
       local session = _G.rfsuite and _G.rfsuite.session
       if type(data) ~= "table" or type(session) ~= "table" then
         emit("warn", "battery configuration reply unreadable (attempt %d)", attempt)
@@ -115,6 +124,7 @@ function M.wakeup(now, mspState)
       end
       session.battery_config = data
       session.batteryConfig = data
+      Api = nil
       emit("info", "battery configuration read on attempt %d after connect", attempt)
     end,
     errorHandler = function(_, reason)
@@ -152,6 +162,7 @@ function M.stop(why)
     emit("info", "battery configuration re-ask ended (%s) after %d attempt(s), no configuration", tostring(why), attempts)
   end
   endEpisode()
+  Api = nil
 end
 
 --- The link went down: the next connect reads the configuration afresh, and its re-ask starts
