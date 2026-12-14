@@ -24,7 +24,9 @@
 --     the model (which writes its switch) are not undone by the next header Save;
 --   * a model with only an inflight or postflight theme is listed as having settings of its own,
 --     and a missing theme of any phase is said;
---   * the list is sorted again when another model connects;
+--   * the list is sorted again when another model connects, and read again when that model's
+--     store was made after the list was read;
+--   * a Save that fails leaves the change unsaved: Back still asks;
 --   * a theme that is not installed, for each of the three model theme keys: named in its select,
 --     kept by a save that changes something else (the phase selects hidden included), and
 --     restored by choosing its entry again after another theme;
@@ -49,6 +51,7 @@ local MCU_B = "FEDCBA9876543210FEDCBA98"
 local MCU_C = "00112233445566778899AABB"
 local MCU_D = "AABBCCDDEEFF001122334455"
 local MCU_E = "55443322110099887766FFEE"
+local MCU_F = "F0F1F2F3F4F5F6F7F8F9FAFB"
 
 local failures, checks = 0, 0
 local function check(ok, label)
@@ -393,6 +396,24 @@ local function run()
     check(same(world.session.modelPreferences, aTable), "pick changed: A's table untouched")
   end
 
+  -- 4b. B's file written elsewhere after the page read it (a connect saving its battery section):
+  -- the page's Save writes into the file as it is now and keeps that section.
+  do
+    local world = newWorld()
+    local children = openModel(world, "Bravo")
+    local fresh = world.MP.loadByMcuId(MCU_B, true)
+    fresh.battery = fresh.battery or {}
+    fresh.battery.pack1_capacity = 6000
+    assert(world.MP.saveByMcuId(MCU_B, fresh))
+    local themeSelect = choice(children, "Theme")
+    themeSelect.set(indexOf(themeSelect, "Urban"))
+    save(world)
+    local after = world.MP.loadByMcuId(MCU_B, true)
+    check(after.dashboard.model_theme_preflight == "system/urban", "fresh file: the pick saved")
+    check(after.battery and after.battery.pack1_capacity == 6000,
+      "fresh file: the section written since kept (" .. tostring(after.battery and after.battery.pack1_capacity) .. ")")
+  end
+
   -- 5. Back with unsaved changes asks; back without goes to the list.
   do
     local world = newWorld()
@@ -513,6 +534,42 @@ local function run()
     check(first == "Bravo (connected)", "connect: the newly connected model first (" .. tostring(first) .. ")")
   end
 
+  -- 10b. A model connected for the first time after the list was read: its store is read too.
+  do
+    local world = newWorld()
+    readAll(world)
+    assert(world.MP.saveByMcuId(MCU_F, { dashboard = {}, craft = { name = "Foxtrot" } }))
+    world.session.mcu_id = MCU_F
+    world.session.modelPreferences = world.MP.loadByMcuId(MCU_F, true)
+    local before = world.rebuilds
+    world.page.wakeup()
+    check(world.rebuilds > before, "first connect: the list asks to be built again")
+    local _, children = readAll(world)
+    local first
+    for _, c in ipairs(children) do if c.type == "label" then first = c.text break end end
+    check(first == "Foxtrot (connected)", "first connect: the new model listed first (" .. tostring(first) .. ")")
+  end
+
+  -- 10c. A Save that fails: the change stays unsaved, and Back asks.
+  do
+    local world = newWorld()
+    local children = openModel(world, "Bravo")
+    local themeSelect = choice(children, "Theme")
+    themeSelect.set(indexOf(themeSelect, "Urban"))
+    local realSave = world.Target.save
+    world.Target.save = function() return false, "io" end
+    local report = save(world)
+    world.Target.save = realSave
+    check(report ~= nil and report.ok ~= true, "failed save: reported")
+    children = build(world)
+    check(world.page.hasUnsavedChanges() == true, "failed save: the change still unsaved after the rebuild")
+    check(shownValue(choice(children, "Theme")) == "Urban", "failed save: the pick still shown")
+    world.answer = nil
+    world.page.onBack({ requestRebuild = function() end })
+    check(#world.dialogs == 1, "failed save: Back asks")
+    check(world.MP.loadByMcuId(MCU_B, true).dashboard.model_theme_preflight == "system/grid", "failed save: B's file unchanged")
+  end
+
   -- 11. A theme that is not installed, for each model theme key.
   local TITLES = { model_theme_preflight = "Theme", model_theme_inflight = "Inflight Override",
     model_theme_postflight = "Postflight Override" }
@@ -597,6 +654,8 @@ if selfTest then
     { name = "the list not rebuilt on a connect", 'elseif ui.rows and ui.rowsLive ~= connectedId() and', 'elseif false and' },
     { name = "the missing entry not restored", 'nextPath = ui.notInstalled and ui.notInstalled[key] or nil', 'nextPath = nil' },
     { name = "a save drops a missing theme", 'for i = 1, #THEME_KEYS do d[THEME_KEYS[i]] = ui.config[THEME_KEYS[i]] end', 'for i = 1, #THEME_KEYS do d[THEME_KEYS[i]] = ui.notInstalled[THEME_KEYS[i]] and "nil" or ui.config[THEME_KEYS[i]] end' },
+    { name = "a new store not read on its first connect", '    if not known then\n', '    if false then\n' },
+    { name = "a failed save keeps the written values", '    if not ok then\n      d.overrides, d.model_override', '    if false then\n      d.overrides, d.model_override' },
     { name = "the tile only with themes", '      entries, modelEntries, menus = first, firstModel, firstMenus', '      if #found == 0 then first, firstMenus = {}, {} end\n      entries, modelEntries, menus = first, firstModel, firstMenus', file = BUILDER },
   }
   local bad = 0

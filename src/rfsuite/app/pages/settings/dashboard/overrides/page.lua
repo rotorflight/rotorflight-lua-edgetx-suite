@@ -414,11 +414,22 @@ local function buildList(ctx, children, x, y, w, h, i18n, btnH)
     })
     return
   end
-  -- Sorted again when another model has connected since: the connected one comes first.
+  -- Sorted again when another model has connected since: the connected one comes first. A model
+  -- connected for the first time has a store the list has not read yet, so the stores are read again.
   local live = connectedId()
   if ui.rows and ui.rowsLive ~= live then
-    log("debug", "model list: connected model now %s, sorted again", tostring(live))
     ui.rows = nil
+    local known = live == nil
+    local records = ui.job.records or {}
+    for i = 1, #records do
+      if records[i].mcuId == live then known = true end
+    end
+    if not known then
+      log("debug", "model list: %s connected and not listed, the stores are read again", tostring(live))
+      ui.job = nil
+      return buildList(ctx, children, x, y, w, h, i18n, btnH)
+    end
+    log("debug", "model list: connected model now %s, sorted again", tostring(live))
   end
   if not ui.rows then
     ui.rows = sortedRecords(ui.job.records or {}, i18n)
@@ -866,10 +877,19 @@ function M.onSave(ctx)
     modelPrefs.dashboard = modelPrefs.dashboard or {}
     local d = modelPrefs.dashboard
     -- `model_override` mirrors the switch for a build that predates `overrides`.
+    -- Kept so that a failed write leaves the table as the file has it: the page reads its baseline
+    -- from this table, and a change not stored has to stay a change not saved.
+    local previous = { overrides = d.overrides, model_override = d.model_override }
+    for i = 1, #THEME_KEYS do previous[THEME_KEYS[i]] = d[THEME_KEYS[i]] end
     d.overrides = ui.config.overrides == true
     d.model_override = ui.config.overrides == true
     for i = 1, #THEME_KEYS do d[THEME_KEYS[i]] = ui.config[THEME_KEYS[i]] end
     ok, err = EditTarget.save(ui.readFor)
+    if not ok then
+      d.overrides, d.model_override = previous.overrides, previous.model_override
+      for i = 1, #THEME_KEYS do d[THEME_KEYS[i]] = previous[THEME_KEYS[i]] end
+      log("warn", "model page: %s not saved (%s), its values stay unsaved", tostring(ui.readFor), tostring(err))
+    end
   end
   if ok then
     readModelHalf(ui.readFor, modelPrefs)
