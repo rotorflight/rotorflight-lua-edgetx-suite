@@ -321,14 +321,18 @@ local function loadThemeModule(ctx)
   DashboardLib.setEditScope(scope)
   -- The standard values belong to no model: a model picked earlier is not what this page edits.
   if scope ~= "model" and pickOnSession() then editTarget().clear() end
+  -- The model edited, and whether it is the connected one: a module made while a picked model was
+  -- not connected may have read the connected board, so it is not the module once that model is.
   local edited = nil
-  if scope == "model" then edited = editTarget().current() end
+  if scope == "model" then
+    local id, _, connected = editTarget().current()
+    if id ~= nil then edited = tostring(id) .. (connected and "+" or "-") end
+  end
   if type(path) ~= "string" or path == "" then
     ui.activeThemeConfigPath = nil
     ui.activePageId = nil
     ui.activeScope = nil
   ui.activeEdited = nil
-  ui.activeRefused = nil
     ui.activePage = nil
     ui.activeTheme = nil
     ui.activeModule = nil
@@ -340,14 +344,6 @@ local function loadThemeModule(ctx)
   -- load has finished, so a build stopped part-way through it -- at the instruction limit, which
   -- ui/home.lua answers by building again on the next pass -- loads again rather than finding
   -- a module that was never loaded.
-  -- A module this page refused, now allowed (the picked model has connected), is loaded again: it
-  -- may have read the connected model of the moment it was made, and that is not this model.
-  local refusedBefore = ui.activeRefused == true
-  if refusedBefore and type(ui.activeModule) == "table" and not editRefused(ui.activeModule) then
-    loadedThemeConfigs[tostring(ui.activeTheme and ui.activeTheme.configurePath) .. "|" .. tostring(scope) .. "|" .. tostring(edited)] = nil
-    ui.activeModule = nil
-    ui.activeRefused = nil
-  end
   if ui.activeThemeConfigPath == path and ui.activePageId == pageId and ui.activeScope == scope
     and ui.activeEdited == edited and ui.activeModule ~= nil then
     setContextPage(ctx)
@@ -398,8 +394,6 @@ local function loadThemeModule(ctx)
     end
     loaded = {}
   end
-  -- Whether it is refused first, the module last: the module is what the next build takes as made.
-  ui.activeRefused = editRefused(loaded) or nil
   ui.activeModule = loaded
   return loaded
 end
@@ -419,7 +413,7 @@ local function discardForReload()
   for key in pairs(loadedThemeConfigs) do loadedThemeConfigs[key] = nil end
   -- A picked model's copy is read from its file again too: a save that failed left its edit in the
   -- copy, and a Reload shows what the file holds.
-  if editTarget().picked() ~= nil then editTarget().forget() end
+  if pickOnSession() then editTarget().forget() end
   ui.loaded = false
   ui.themes = nil
   ui.configurableThemes = nil
@@ -427,7 +421,6 @@ local function discardForReload()
   ui.activePageId = nil
   ui.activeScope = nil
   ui.activeEdited = nil
-  ui.activeRefused = nil
   ui.activePage = nil
   ui.activeTheme = nil
   ui.activeModule = nil
@@ -639,7 +632,6 @@ function M.onClose()
   ui.activePageId = nil
   ui.activeScope = nil
   ui.activeEdited = nil
-  ui.activeRefused = nil
   ui.activePage = nil
   ui.activeTheme = nil
   ui.activeModule = nil

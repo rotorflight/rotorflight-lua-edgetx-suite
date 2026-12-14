@@ -498,7 +498,7 @@ local function run()
     _G.mkdir(_G.rfsuite.paths.user .. "/dashboard")
     _G.mkdir(userDir)
     local f = assert(io.open(userDir .. "/configure.lua", "w"))
-    f:write("local s = _G.rfsuite.session\n_G.__olderFactoryRead = s and s.mcu_id or \"none\"\n"
+    f:write("local s = _G.rfsuite.session\n_G.__olderFactoryRead = s and s.mcu_id or \"none\"\n_G.__olderRuns = (_G.__olderRuns or 0) + 1\n"
       .. "local M = {}\nfunction M.build(ctx) _G.__olderBuilt = (_G.__olderBuilt or 0) + 1 end\n"
       .. "function M.onSave(ctx) _G.__olderSaved = (_G.__olderSaved or 0) + 1 return true end\n"
       .. "function M.onReload(ctx) _G.__olderReloaded = (_G.__olderReloaded or 0) + 1 return true end\nreturn M\n")
@@ -560,11 +560,14 @@ local function run()
     local copyB = world.Target.tableFor(MCU_B)
     local fileValue = world.readStore(world.pathB).dashboard.model_theme_preflight
     copyB.dashboard.model_theme_preflight = "system/rejected"
-    pcall(Page.onReload, { preferences = world.radio, i18n = nil, requestRebuild = function() end,
+    world.lastRead = nil
+    local reloadOk, reloadErr = pcall(Page.onReload, { preferences = world.radio, i18n = nil, requestRebuild = function() end,
       menu = { getCurrentMenuId = function() return menuB end } })
-    local _, afterReload = world.Target.current()
-    check(type(afterReload) == "table" and afterReload.dashboard.model_theme_preflight == fileValue,
-      "reload after a rejected save: B's copy read from its file again (" .. tostring(afterReload and afterReload.dashboard.model_theme_preflight) .. ")")
+    check(reloadOk, "reload after a rejected save: the reload ran (" .. tostring(reloadErr) .. ")")
+    -- What the theme itself read on the reload, not what this check reads afterwards.
+    local seen = world.lastRead and world.lastRead.modelPrefs
+    check(type(seen) == "table" and seen.dashboard.model_theme_preflight == fileValue,
+      "reload after a rejected save: the theme read B's file again (" .. tostring(seen and seen.dashboard.model_theme_preflight) .. ")")
     -- B's file unreadable between the read and the save: the save says it did not save.
     local goodB = readFile(world.pathB)
     local badB = assert(io.open(world.pathB, "w"))
@@ -644,6 +647,16 @@ local function run()
     world.session.mcu_id, world.session.modelPreferences = MCU_A, world.MP.loadByMcuId(MCU_A, true)
     world.Target.clear()
 
+    -- Nothing picked, the same model before and after: a Reload runs the theme's file again all the
+    -- same, so a module that read its values when its file ran reads them afresh.
+    Page = mutated(PAGE)()
+    build(menuOlder)
+    local runsBefore = _G.__olderRuns or 0
+    pcall(Page.onReload, { preferences = world.radio, i18n = nil, requestRebuild = function() end,
+      menu = { getCurrentMenuId = function() return menuOlder end } })
+    check((_G.__olderRuns or 0) == runsBefore + 1, "reload, same model: the theme's file run again ("
+      .. tostring((_G.__olderRuns or 0) - runsBefore) .. " run(s))")
+
     _G.__olderBuilt = 0
     ok, err, text = build("settings_dashboard_model_" .. hex("user/older") .. "_page")
     check(ok and _G.__olderBuilt == 1, "settings page, older module, nothing picked: opened for the connected model as before (" .. tostring(err or text) .. ")")
@@ -653,7 +666,7 @@ end
 if selfTest then
   local MUTATIONS = {
     { name = "a Reload keeps a picked model's copy", file = PAGE,
-      '  if editTarget().picked() ~= nil then editTarget().forget() end\n', '' },
+      '  if pickOnSession() then editTarget().forget() end\n', '' },
     { name = "a Reload keeps the modules the theme files returned", file = PAGE,
       '  for key in pairs(loadedThemeConfigs) do loadedThemeConfigs[key] = nil end\n', '' },
     { name = "the picked model read through the session",
@@ -673,8 +686,8 @@ if selfTest then
       '      error(err, 0)\n', '' },
     { name = "an unreadable picked store still answered as a model",
       '    if target.prefs == nil then return nil, nil end\n', '' },
-    { name = "the settings page keeps a refused module once it is allowed", file = PAGE,
-      'if refusedBefore and type(ui.activeModule) == "table" and not editRefused(ui.activeModule) then', 'if false then' },
+    { name = "a module made while the picked model was not connected kept once it is", file = PAGE,
+      'if id ~= nil then edited = tostring(id) .. (connected and "+" or "-") end', 'if id ~= nil then edited = tostring(id) end' },
     { name = "a failed read stays latched after the board connected",
       '      target.unreadable = nil\n', '' },
     { name = "the settings page keeps one module copy for every model", file = PAGE,
