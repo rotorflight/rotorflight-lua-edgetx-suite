@@ -461,15 +461,6 @@ function M.getDefaultThemePath(themes)
   return themes[1].path
 end
 
--- A stored selection that names no installed theme: answers the folder it names, which is all
--- that is known of it, and nil for an installed theme or no selection at all ("nil", "" or nil).
--- The dashboard draws Default for such a selection; the stored value is the pilot's and stays.
-function M.notInstalledThemeName(themes, path)
-  if type(path) ~= "string" or path == "" or path == "nil" then return nil end
-  if M.getThemeByPath(themes, path) then return nil end
-  return string.match(path, "([^/]+)/*$") or path
-end
-
 function M.getThemeById(themes, id)
   if type(themes) ~= "table" then return nil end
   local wanted = tonumber(id)

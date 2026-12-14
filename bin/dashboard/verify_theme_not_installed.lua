@@ -311,7 +311,7 @@ end
 if selfTest then
   -- The page answering for a missing theme as master does: the select's fallback id.
   mutation = {
-    'if DashboardLib.notInstalledThemeName(ui.themes, path) then return NOT_INSTALLED_ID end',
+    'if notInstalledThemeName(ui.themes, path) then return NOT_INSTALLED_ID end',
     '',
   }
   run()

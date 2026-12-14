@@ -90,6 +90,16 @@ local OPTIONAL_THEME_KEYS = {
 local THEME_KEYS = { "theme_preflight" }
 for i = 1, #OPTIONAL_THEME_KEYS do THEME_KEYS[#THEME_KEYS + 1] = OPTIONAL_THEME_KEYS[i] end
 
+-- A stored selection that names no installed theme: answers the folder it names, which is all
+-- that is known of it, and nil for an installed theme or no selection at all ("nil", "" or nil).
+-- The dashboard draws Default for such a selection; the stored value is the pilot's and stays.
+-- Kept here rather than in the dashboard library, which the widget loads as well.
+local function notInstalledThemeName(themes, path)
+  if type(path) ~= "string" or path == "" or path == "nil" then return nil end
+  if DashboardLib.getThemeByPath(themes, path) then return nil end
+  return string.match(path, "([^/]+)/*$") or path
+end
+
 -- The select value of a stored theme that is not installed. Not a theme id (those count from 1)
 -- and not "Use theme above" / "Disabled" (0).
 local NOT_INSTALLED_ID = -1
@@ -107,7 +117,7 @@ local function noteNotInstalled()
   for i = 1, #THEME_KEYS do
     local key = THEME_KEYS[i]
     local value = ui.config[key]
-    if noted[key] == nil and DashboardLib.notInstalledThemeName(ui.themes, value) then
+    if noted[key] == nil and notInstalledThemeName(ui.themes, value) then
       noted[key] = value
       if Log and type(Log.emit) == "function" then
         Log.emit("dashboard.theme.page", DEBUG_PREFIX .. "stored theme not installed, kept: " .. key .. "=" .. tostring(value), "warn")
@@ -256,7 +266,7 @@ end
 -- missing, and for nothing stored the main select's Default and an optional select's 0.
 local function getThemeId(key)
   local path = ui.config[key]
-  if DashboardLib.notInstalledThemeName(ui.themes, path) then return NOT_INSTALLED_ID end
+  if notInstalledThemeName(ui.themes, path) then return NOT_INSTALLED_ID end
   local fallback = DashboardLib.getThemeIdByPath(ui.themes, DashboardLib.getDefaultThemePath(ui.themes), 1)
   return DashboardLib.getThemeIdByPath(ui.themes, path, fallback)
 end
@@ -279,7 +289,7 @@ local function optionsFor(key, options, i18n)
   for i = 1, #options do own[i] = options[i] end
   own[#own + 1] = {
     value = NOT_INSTALLED_ID,
-    label = t(i18n, "theme_not_installed", "Not installed") .. ": " .. DashboardLib.notInstalledThemeName(ui.themes, stored)
+    label = t(i18n, "theme_not_installed", "Not installed") .. ": " .. notInstalledThemeName(ui.themes, stored)
   }
   return own
 end
