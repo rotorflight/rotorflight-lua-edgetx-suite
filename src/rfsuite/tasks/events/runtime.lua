@@ -200,6 +200,12 @@ local function endKeptFlight(session)
   session.flightlog = nil
   endSession(session)
   state.lastArmed = false
+  -- Not the same flight after all, so not the same link either: the battery configuration may be
+  -- asked again until this session's first arm.
+  state.armedThisLink = false
+  if BatteryReask and type(BatteryReask.reset) == "function" then
+    pcall(BatteryReask.reset, "kept flight ended")
+  end
   -- The flight controller kept the Tune Advisor's numbers of the flight that ended in the gap,
   -- so they are still owed to the flight history -- the one thing of that flight that is.
   if Env and Env.get() == "widget" then

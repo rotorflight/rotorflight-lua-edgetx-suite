@@ -77,9 +77,11 @@ service widget and a tool hosted by the dashboard all use the same event runtime
    finishes, a garbage collection runs. Once it has finished, if the session still holds no battery
    configuration (the `battery_config` read went unanswered), `battery_config_reask.lua` asks for
    it again under the same conditions, from the next pass on: one request at a time with a single
-   5 s attempt, the first 5 s after the chain, then after a pause that doubles up to 60 s, until
-   the configuration is read. The first arm on the link ends it for that link; a disconnect
-   resets it. Its code is loaded only when the configuration is missing and is dropped once it is
+   5 s attempt, the first 5 s after the chain; after each unanswered one the next follows after a
+   pause that doubles, up to 60 s, until the configuration is read. The first arm on the link
+   ends it for that link. A disconnect resets it, except for a flight kept across the link loss
+   (2. above): the re-ask stays ended if the flight goes on, and is reset when the kept flight is
+   ended. Its code is loaded only when the configuration is missing and is dropped once it is
    there or the craft arms.
 4. **`telemetry_bg`.** This runs while the link is held up. In the widget context the full pass
    waits until `onconnect` has finished, and until the armed state is known, unless the craft is

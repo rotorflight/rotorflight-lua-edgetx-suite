@@ -102,11 +102,14 @@ function M.wakeup(now, mspState)
   local api = Api
 
   attempts = attempts + 1
-  inFlight = true
   local mine = epoch
   local attempt = attempts
-  emit("debug", "asking for the battery configuration again (attempt %d)", attempt)
-
+  -- The latch is set only once the queue holds the request, and the next request is held back
+  -- past this one's answer first. A call stopped in between (the widget's instruction limit,
+  -- caught by the caller's pcall) then leaves either nothing queued, and this asks again after the
+  -- hold, or a queued request whose answer or give-up resets the hold -- never a latch that no
+  -- callback will release, and never a second copy beside the first.
+  nextAt = now + READ_TIMEOUT_SECONDS + delay
   queue:add({
     command = api.command,
     simulatorResponse = api.simulatorResponse,
@@ -141,6 +144,8 @@ function M.wakeup(now, mspState)
       backOff()
     end,
   })
+  inFlight = true
+  emit("debug", "asking for the battery configuration again (attempt %d)", attempt)
 end
 
 -- Drops the episode in progress. A request still on the queue is left to the queue, which clears

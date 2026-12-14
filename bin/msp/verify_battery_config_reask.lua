@@ -27,6 +27,15 @@
 --   link down       a link that armed (which ended its re-ask) goes down: no request while it is
 --                   down, and on the next link, whose connect read is lost too, the re-ask runs
 --                   again and reads the configuration;
+--   kept, ended     the link lost while armed, back with the craft disarmed: the kept flight is
+--                   ended, so this is a new session, and its lost connect read is asked again;
+--   kept, goes on   the link lost while armed, back still armed, then the disarm: the same flight
+--                   on the same link, so its lost connect read is not asked again;
+--   interrupted     the call that queues the request raises (as the widget's instruction limit
+--                   does under the caller's pcall), once right after the queue took the request
+--                   -- which then goes unanswered, so it is still out on the passes that follow --
+--                   and once before it did: no second copy goes out while the first is out, and
+--                   the configuration is still read;
 --   no write        no MSP_SET_BATTERY_CONFIG (command 33) leaves the radio in any scenario.
 --
 -- Exit status: 0 green, 1 failed expectations, 2 invalid arguments.
@@ -139,6 +148,10 @@ local function newWorld(drop)
     local v = Stubs.sensors[name]
     if v == nil then return nil end
     return v, written[name] == true
+  end
+  -- A row counts as current once received since the link came up: a lost link forgets that.
+  w.forget = function()
+    for k in pairs(written) do written[k] = nil end
   end
 
   local fcPush = Stubs.onPush
@@ -365,6 +378,95 @@ do
   end
   check(readAt ~= nil, "link down: the next link asks again and reads the configuration",
     readAt and ("after " .. readAt .. " cycles") or ("not within " .. REASK_WITHIN_CYCLES .. " cycles"))
+end
+
+-- Arms, loses the link while armed, and brings it back with the frames reading `back`.
+local function keptFlight(widget, back)
+  for _ = 1, 50 do cycle(widget, true) end
+  for _ = 1, 60 do cycle(widget, nil) end
+  w.forget()
+  for _ = 1, 80 do cycle(widget, back) end
+end
+
+-- kept, ended: a new session after all, so the re-ask runs for it.
+do
+  local widget = newWorld(0)
+  check(connect(widget), "kept, ended: the connect finishes")
+  w.drop = 3
+  local from = w.cycle
+  keptFlight(widget, false)
+  local done = connect(widget)
+  check(done, "kept, ended: the connect after the gap finishes")
+  check(readsSince(from) == 3 and not configRead(), "kept, ended: its connect read is lost",
+    "requests: " .. readsSince(from) .. ", configuration read: " .. tostring(configRead()))
+  local readAt = nil
+  for i = 1, REASK_WITHIN_CYCLES do
+    cycle(widget, false)
+    if configRead() then readAt = i break end
+  end
+  check(readAt ~= nil, "kept, ended: the configuration is asked again and read",
+    readAt and ("after " .. readAt .. " cycles") or ("not within " .. REASK_WITHIN_CYCLES .. " cycles"))
+end
+
+-- kept, goes on: the same flight, so nothing is asked again after its disarm.
+do
+  local widget = newWorld(0)
+  check(connect(widget), "kept, goes on: the connect finishes")
+  w.drop = 1000
+  keptFlight(widget, true)
+  for _ = 1, 50 do cycle(widget, true) end
+  local from = w.cycle
+  local done = connect(widget)
+  check(done, "kept, goes on: the connect after the disarm finishes")
+  local after = w.cycle
+  for _ = 1, 900 do cycle(widget, false) end
+  check(readsSince(after) == 0, "kept, goes on: no request after the connect that follows the disarm",
+    "requests after the connect: " .. readsSince(after) .. " (connect read: " .. (readsSince(from) - readsSince(after)) .. ")")
+end
+
+-- interrupted: queue:add raises once for the re-ask's request, after or before taking it.
+for _, when in ipairs({ "after", "before" }) do
+  local widget, Msp = newWorld(3)
+  check(connect(widget), "interrupted " .. when .. ": the connect finishes")
+  -- After: the interrupted request is lost too, so it stays out for its whole timeout.
+  if when == "after" then w.drop = 1 end
+  local queue = Msp.getState().queue
+  local add = queue.add
+  local raised = false
+  -- The cycles the queue was handed a battery configuration request in: a second copy queued
+  -- behind the first only reaches the wire after the first's timeout, so the frames alone could
+  -- not show it.
+  local queued = {}
+  queue.add = function(self, msg)
+    if type(msg) == "table" and msg.command == CMD_READ then queued[#queued + 1] = w.cycle end
+    if not raised and type(msg) == "table" and msg.command == CMD_READ then
+      raised = true
+      if when == "after" then add(self, msg) end
+      error("CPU limit (simulated)")
+    end
+    return add(self, msg)
+  end
+  local after = w.cycle
+  local readAt = nil
+  for i = 1, 400 do
+    cycle(widget, false)
+    if configRead() and readAt == nil then readAt = i end
+  end
+  queue.add = add
+  check(raised, "interrupted " .. when .. ": the queueing call raised")
+  check(readAt ~= nil, "interrupted " .. when .. ": the configuration is still read",
+    readAt and ("after " .. readAt .. " cycles") or "not within 400 cycles")
+  -- Before: the first call queued nothing, so the first copy is the second call's.
+  local first = queued[when == "after" and 1 or 2]
+  local within = 0
+  for i = 1, #queued do
+    if first and queued[i] > first and queued[i] <= first + 50 then within = within + 1 end
+  end
+  check(first ~= nil and within == 0, "interrupted " .. when .. ": no second copy queued while the first is out",
+    "handed to the queue at cycles: " .. table.concat(queued, " "))
+  check(readsSince(after) == (when == "after" and 2 or 1),
+    "interrupted " .. when .. ": " .. (when == "after" and "the lost request, then the one answered" or "one request"),
+    "requests: " .. readsSince(after))
 end
 
 if failures > 0 then
