@@ -1130,12 +1130,17 @@ do
   passes(world, 30, "idle")
   local Target = _G.rfsuite.require("app/pages/settings/dashboard/edit_target.lua")
   expect(Target.set(OTHER) == true, tag .. ": the other model picked")
-  local id, prefs = Target.current()
+  -- As a theme module does it: the table handed out for the model read for, edited, saved.
+  local id = Target.current()
+  local prefs = Target.tableFor(id)
   prefs.dashboard.cfg_system_grid_scheme = "dark"
   local reloads, resolves = world.prefReloads, #world.reloads
   local saved = Target.save(id)
   passes(world, 60, "after")
   expect(saved == true, tag .. ": the other model saved", tostring(saved))
+  local storedOther = world.MP.loadByMcuId(OTHER, true)
+  expect(storedOther.dashboard.cfg_system_grid_scheme == "dark", tag .. ": the edit is in the other model's file",
+    tostring(storedOther.dashboard.cfg_system_grid_scheme))
   expect(world.prefReloads == reloads and #world.reloads == resolves, tag .. ": the dashboard reloads nothing",
     (world.prefReloads - reloads) .. " reload(s), " .. (#world.reloads - resolves) .. " resolve(s)")
   Target.clear()
@@ -1158,7 +1163,8 @@ do
     tag .. ": control: the session holds no board after the drop", tostring(_G.rfsuite.session.mcu_id))
   Target = _G.rfsuite.require("app/pages/settings/dashboard/edit_target.lua")
   expect(Target.set(world.mcuId) == true, tag .. ": the flown model picked")
-  id, prefs = Target.current()
+  id = Target.current()
+  prefs = Target.tableFor(id)
   prefs.dashboard.model_theme_postflight = "system/grid"
   prefs.dashboard.model_theme_preflight = "system/grid"
   reloads = world.prefReloads

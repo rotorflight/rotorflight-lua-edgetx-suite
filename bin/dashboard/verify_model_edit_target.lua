@@ -296,6 +296,30 @@ local function run()
     world.Target.clear()
   end
 
+  -- 2b. The values a module SHOWS are the edited model's: A and B hold different battery bounds for
+  -- Default; opened for B the field shows B's, opened with nothing picked it shows A's.
+  do
+    local world = newWorld()
+    world.session.modelPreferences.dashboard.cfg_system_default_v_min = 21.0
+    local bTable = world.MP.loadByMcuId(MCU_B, true)
+    bTable.dashboard.cfg_system_default_v_min = 17.5
+    assert(world.MP.saveByMcuId(MCU_B, bTable))
+    -- A number field answers the position in its range, which starts at 5.0 V: 17.5 V is 125.
+    local function shows(children, want)
+      for _, c in ipairs(children) do
+        if type(c) == "table" and c.type == "numberEdit" and type(c.get) == "function" and c.get() == want then return true end
+      end
+      return false
+    end
+    world.Target.set(MCU_B)
+    local _, childrenB = openTheme(world, "default", "model")
+    check(shows(childrenB, 125) and not shows(childrenB, 160), "values shown: B picked, Default shows B's minimum")
+    world.Target.clear()
+    local _, childrenA = openTheme(world, "default", "model")
+    check(shows(childrenA, 160) and not shows(childrenA, 125), "values shown: nothing picked, Default shows A's minimum")
+    world.Lib.setEditScope(nil)
+  end
+
   -- 3. Nothing picked: the connected model's own table, saved as before.
   for _, scope in ipairs({ "model", "standard" }) do
     for _, theme in ipairs(driven) do
@@ -593,6 +617,33 @@ local function run()
     world.session.mcu_id, world.session.modelPreferences = MCU_A, world.MP.loadByMcuId(MCU_A, true)
     world.Target.clear()
 
+    -- The same older module refused for B, then B connects and Reload is the first thing pressed:
+    -- the module the file returned is made again, for B.
+    Page = mutated(PAGE)()
+    world.Target.set(MCU_B)
+    build(menuOlder)
+    check(_G.__olderFactoryRead == MCU_A, "reload first: the older module was made while A was connected")
+    world.session.mcu_id, world.session.modelPreferences = MCU_B, world.MP.loadByMcuId(MCU_B, true)
+    pcall(Page.onReload, { preferences = world.radio, i18n = nil, requestRebuild = function() end,
+      menu = { getCurrentMenuId = function() return menuOlder end } })
+    check(_G.__olderFactoryRead == MCU_B, "reload first: the older module made again for B (" .. tostring(_G.__olderFactoryRead) .. ")")
+    world.session.mcu_id, world.session.modelPreferences = MCU_A, world.MP.loadByMcuId(MCU_A, true)
+    world.Target.clear()
+
+    -- Nothing picked, Urban drawn for A; B connects before the Save: the module Save would reach was
+    -- never drawn, so nothing is saved and the pilot is told.
+    Page = mutated(PAGE)()
+    build(menuB)
+    local bBeforeSwap = readFile(world.pathB)
+    world.session.mcu_id, world.session.modelPreferences = MCU_B, world.MP.loadByMcuId(MCU_B, true)
+    local swapReport = saveOn(menuB)
+    check(swapReport ~= nil and swapReport.ok ~= true and readFile(world.pathB) == bBeforeSwap,
+      "board swapped before Save: nothing saved, said (" .. tostring(swapReport and swapReport.message) .. ")")
+    build(menuB)
+    swapReport = saveOn(menuB)
+    check(swapReport ~= nil and swapReport.ok == true, "board swapped, drawn again: Save saves (" .. tostring(swapReport and swapReport.message) .. ")")
+    world.session.mcu_id, world.session.modelPreferences = MCU_A, world.MP.loadByMcuId(MCU_A, true)
+
     _G.__olderBuilt = 0
     ok, err, text = build("settings_dashboard_model_" .. hex("user/older") .. "_page")
     check(ok and _G.__olderBuilt == 1, "settings page, older module, nothing picked: opened for the connected model as before (" .. tostring(err or text) .. ")")
@@ -601,6 +652,10 @@ end
 
 if selfTest then
   local MUTATIONS = {
+    { name = "the settings page saves a module it never drew", file = PAGE,
+      'if type(module) == "table" and module ~= ui.builtModule then', 'if false then' },
+    { name = "a Reload keeps the module the theme's file returned", file = PAGE,
+      '    loadedThemeConfigs[ui.activeTheme.configurePath .. "|" .. tostring(ui.activeScope) .. "|" .. tostring(ui.activeEdited)] = nil\n', '' },
     { name = "the picked model read through the session",
       'return target.mcuId, target.prefs, false', 'return live, s.modelPreferences, true' },
     { name = "another board saved with the reload signal",
