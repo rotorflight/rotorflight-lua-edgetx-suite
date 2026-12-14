@@ -467,6 +467,7 @@ local function buildList(ctx, children, x, y, w, h, i18n, btnH)
         function()
           ui.view = "model"
           ui.record = record
+          ui.recordLabel = row.label
           ui.readFor = nil
           ui.notice = nil
           ui.pickError = nil
@@ -506,12 +507,16 @@ local function refreshModelHalf(id, prefs, fresh)
     if not pending then ui.config[key] = stored[key] end
   end
   ui.held = stored
-  ui.notInstalled = {}
+  -- A missing theme stays offered for the whole visit to this model, also once another theme has
+  -- been saved in its place, so it can be picked back; a model read afresh starts a new list.
+  if fresh or not ui.notInstalled then ui.notInstalled = {} end
   for i = 1, #THEME_KEYS do
     local key = THEME_KEYS[i]
     local value = stored[key]
     if value == "nil" or DashboardLib.getThemeByPath(ui.themes, value) then value = ui.config[key] end
-    if value ~= "nil" and not DashboardLib.getThemeByPath(ui.themes, value) then ui.notInstalled[key] = value end
+    if value ~= "nil" and not DashboardLib.getThemeByPath(ui.themes, value) and not ui.notInstalled[key] then
+      ui.notInstalled[key] = value
+    end
   end
   ui.readFor = id
   local edited = false
@@ -580,15 +585,18 @@ local function modelEdited()
 end
 
 -- Writes the model's table to its file and says on the page whether it worked.
+-- A raise inside the write (an instruction-limit stop while the file is written) is handed back as
+-- the second answer, so the caller puts its table back before it is raised on.
 local function saveModel(i18n)
-  local ok, err = EditTarget.save(ui.readFor)
+  local called, ok, err = pcall(EditTarget.save, ui.readFor)
+  if not called then return false, ok end
   if ok then
     ui.notice = t(i18n, "reset_saved", "Saved")
   else
     ui.notice = t(i18n, "save_error_message", "Save failed") .. ": " .. Common.saveFailureReason(i18n, err or "unavailable", true)
   end
   ui.runtime.markDirty()
-  return ok == true
+  return ok == true, nil
 end
 
 -- The model's table, but only while it is still the model the page read its values for.
@@ -632,7 +640,8 @@ local function resetOverrides(i18n, key, whole)
   if whole then
     for i = 1, #THEME_KEYS do modelDashboard[THEME_KEYS[i]] = "nil" end
   end
-  if saveModel(i18n) then
+  local saved, raised = saveModel(i18n)
+  if saved then
     log("info", "model page: %s reset (%s)", tostring(ui.readFor), key and tostring(key) or (whole and "all" or "settings"))
     -- Reset all asked to remove the model's own theme as well, so the page shows what is stored
     -- now; a single Reset keeps the switch and theme changed on the page and not saved yet.
@@ -647,6 +656,7 @@ local function resetOverrides(i18n, key, whole)
       for i = 1, #THEME_KEYS do modelDashboard[THEME_KEYS[i]] = previousThemes[i] end
     end
     if overridesInferred then modelDashboard.overrides = nil end
+    if raised ~= nil then error(raised, 0) end
   end
 end
 
@@ -679,16 +689,28 @@ local function themeEditsOffline(theme)
   ui.offlineByPath = ui.offlineByPath or {}
   local known = ui.offlineByPath[theme.path]
   if known ~= nil then return known end
-  local answer = false
+  -- Only a module that loads and answers is judged here. One that cannot be asked this way -- its
+  -- factory wants the page it is opened for -- gets its row, and the theme's settings page, which
+  -- refuses a module without offlineEdit itself, decides there. A stop at the instruction limit is
+  -- raised on: it says nothing about the module.
+  local isStop = _G.rfsuite and _G.rfsuite.isCpuLimitError
+  local function stopped(err)
+    return (type(isStop) == "function" and isStop(err)) or string.find(tostring(err), "CPU limit", 1, true) ~= nil
+  end
+  local answer = true
   local ok, chunk = pcall(loadScript, theme.configurePath, "t")
+  if not ok and stopped(chunk) then error(chunk, 0) end
   if ok and type(chunk) == "function" then
     local ran, loaded = pcall(chunk)
+    if not ran and stopped(loaded) then error(loaded, 0) end
     if ran and type(loaded) == "function" then
-      local made, module = pcall(loaded, { theme = theme })
+      local made, module = pcall(loaded, { theme = theme, preferences = getPreferences(nil), dashboardLib = DashboardLib })
+      if not made and stopped(module) then error(module, 0) end
       loaded = made and module or nil
     end
-    answer = ran and type(loaded) == "table" and loaded.offlineEdit == true
+    if ran and type(loaded) == "table" then answer = loaded.offlineEdit == true end
   end
+  log("debug", "model page: %s edits a model not connected: %s", tostring(theme.path), tostring(answer))
   ui.offlineByPath[theme.path] = answer
   return answer
 end
@@ -711,6 +733,9 @@ local function buildModel(ctx, children, x, y, w, h, i18n, btnH)
 
   if EditTarget.picked() ~= record.mcuId then
     local ok, err = EditTarget.set(record.mcuId, record.path)
+    -- The name the list gave it, so the theme's settings page names the model the same way.
+    local target = getSession() and getSession().dashboardEditTarget or nil
+    if ok and type(target) == "table" then target.label = ui.recordLabel end
     if not ok then
       ui.pickError = err
       log("warn", "model page: %s not picked (%s)", tostring(record.mcuId), tostring(err))
@@ -719,8 +744,9 @@ local function buildModel(ctx, children, x, y, w, h, i18n, btnH)
   local id, prefs, connected = EditTarget.current()
   -- B's page stays open while A's link drops; the connected model's page leaves as every page does.
   M.handlesDisconnect = (id ~= nil and not connected) or nil
+  ui.builtLive = live
 
-  local name = modelLabel(i18n, record, nil)
+  local name = ui.recordLabel or modelLabel(i18n, record, nil)
   local bannerText = t(i18n, "banner", "Per-model settings") .. ": " .. name
   if isLive then bannerText = bannerText .. " " .. t(i18n, "connected", "(connected)") end
   cursorY = cursorY + appendBanner(children, x, cursorY, w, bannerText)
@@ -785,16 +811,29 @@ local function buildModel(ctx, children, x, y, w, h, i18n, btnH)
     Controls.appendSectionHeader(children, x, cursorY, w,
       t(i18n, "section_edit", "Edit for this model"), true, function() end)
     cursorY = cursorY + Controls.SECTION_H
+    -- A theme chosen and not installed is drawn as Default, so its phases are Default's row.
+    local drawn, byPath = {}, {}
     local inUse = DashboardLib.themesInUse(radio, prefs.dashboard)
-    local rows = 0
     for i = 1, #inUse do
+      local path = inUse[i].path
+      if not DashboardLib.getThemeByPath(ui.themes, path) then path = "system/default" end
+      local row = byPath[path]
+      if not row then
+        row = { path = path, phases = {} }
+        byPath[path] = row
+        drawn[#drawn + 1] = row
+      end
+      for k = 1, #inUse[i].phases do row.phases[#row.phases + 1] = inUse[i].phases[k] end
+    end
+    local rows = 0
+    for i = 1, #drawn do
       local entry = nil
       for j = 1, #entries do
-        if entries[j].themePath == inUse[i].path then entry = entries[j] end
+        if entries[j].themePath == drawn[i].path then entry = entries[j] end
       end
       if entry then
-        local theme = DashboardLib.getThemeByPath(ui.themes, inUse[i].path)
-        local label = describePhases(i18n, inUse[i].phases)
+        local theme = DashboardLib.getThemeByPath(ui.themes, drawn[i].path)
+        local label = describePhases(i18n, drawn[i].phases)
         if theme and not connected and not themeEditsOffline(theme) then
           cursorY = cursorY + appendNote(children, x, cursorY, w,
             label .. ": " .. tostring(entry.title) .. " - " .. t(i18n, "needs_connection", "Only with this model connected"))
@@ -861,8 +900,18 @@ function M.getHeaderActions()
 end
 
 function M.wakeup()
-  if ui.view ~= "list" then return end
-  if ui.job and not ui.job.done then
+  if ui.view ~= "list" then
+    -- A model page drawn before its model's board identified, or before another one dropped: drawn
+    -- again, so its bar, its rows and whether it stays on a lost link follow the connection.
+    if ui.view == "model" and ui.record and connectedId() ~= ui.builtLive and ui.runtime and ui.runtime.requestRebuild then
+      ui.runtime.requestRebuild()
+    end
+    return
+  end
+  if ui.job and ui.job.done and not ui.rows and ui.runtime and ui.runtime.requestRebuild then
+    -- Read through and not drawn yet: a build stopped after the last store asks again.
+    ui.runtime.requestRebuild()
+  elseif ui.job and not ui.job.done then
     -- One store per pass; the bar reads the progress itself, and the list is built once all are read.
     if ui.job.step() and ui.runtime and ui.runtime.requestRebuild then ui.runtime.requestRebuild() end
   elseif ui.rows and ui.rowsLive ~= connectedId() and ui.runtime and ui.runtime.requestRebuild then
@@ -885,18 +934,29 @@ function M.onSave(ctx)
     -- from this table, and a change not stored has to stay a change not saved.
     local previous = { overrides = d.overrides, model_override = d.model_override }
     for i = 1, #THEME_KEYS do previous[THEME_KEYS[i]] = d[THEME_KEYS[i]] end
-    d.overrides = ui.config.overrides == true
-    d.model_override = ui.config.overrides == true
-    for i = 1, #THEME_KEYS do d[THEME_KEYS[i]] = ui.config[THEME_KEYS[i]] end
-    ok, err = EditTarget.save(ui.readFor)
+    -- Only what was changed on the page goes into the table, which was just read from the file:
+    -- a value changed in the file since the page read it, and not here, stays as the file has it.
+    local held = ui.held or {}
+    if ui.config.overrides ~= held.overrides then
+      d.overrides = ui.config.overrides == true
+      d.model_override = ui.config.overrides == true
+    end
+    for i = 1, #THEME_KEYS do
+      local key = THEME_KEYS[i]
+      if ui.config[key] ~= held[key] then d[key] = ui.config[key] end
+    end
+    local called, a, b = pcall(EditTarget.save, ui.readFor)
+    if called then ok, err = a, b else ok, err = false, a end
     if not ok then
       d.overrides, d.model_override = previous.overrides, previous.model_override
       for i = 1, #THEME_KEYS do d[THEME_KEYS[i]] = previous[THEME_KEYS[i]] end
       log("warn", "model page: %s not saved (%s), its values stay unsaved", tostring(ui.readFor), tostring(err))
     end
+    if not called then error(a, 0) end
   end
   if ok then
-    readModelHalf(ui.readFor, modelPrefs)
+    -- What was saved is the baseline now; a missing theme replaced by this save stays offered.
+    refreshModelHalf(ui.readFor, modelPrefs)
     log("info", "model page: %s saved", tostring(ui.readFor))
   end
   if ctx and type(ctx.reportSave) == "function" then
@@ -915,7 +975,7 @@ function M.onBack(ctx)
   if ui.view ~= "model" then return false end
   local function toList()
     ui.view = "list"
-    ui.record, ui.readFor, ui.notice, ui.held = nil, nil, nil, nil
+    ui.record, ui.recordLabel, ui.readFor, ui.notice, ui.held = nil, nil, nil, nil, nil
     ui.job, ui.rows, ui.rowsLive, ui.jobLive = nil, nil, nil, nil
     ui.dirty = false
     M.handlesDisconnect = nil
@@ -971,10 +1031,22 @@ function M.hasUnsavedChanges()
   return ui.view == "model" and modelEdited()
 end
 
-function M.onClose()
+function M.onClose(ctx)
   -- The module is kept by the page registry after this, so everything a visit built is dropped
-  -- here and made again by the next build. The pick is NOT cleared here: the registry closes this
-  -- page also when a theme row opens that theme's settings for the picked model.
+  -- here and made again by the next build. The registry closes this page also when a theme row
+  -- opens that theme's settings for the picked model: then the model's page and its pick stay, so
+  -- Back returns to it. Left any other way -- Back to the grid, the tool closed, a lost link
+  -- unwinding the menu -- the next visit starts at the list, with nothing picked.
+  local nextId = ctx and ctx.menu and type(ctx.menu.getCurrentMenuId) == "function" and ctx.menu.getCurrentMenuId() or nil
+  local intoTheme = type(nextId) == "string" and string.find(nextId, "^settings_dashboard_model_") ~= nil
+  if not intoTheme then
+    if ui.view == "model" then log("debug", "model page left for %s: the next visit starts at the list", tostring(nextId)) end
+    ui.view = "list"
+    ui.record, ui.recordLabel, ui.readFor, ui.held, ui.notInstalled, ui.builtLive = nil, nil, nil, nil, nil, nil
+    ui.config = {}
+    M.handlesDisconnect = nil
+    if EditTarget then EditTarget.clear() end
+  end
   if Common then
     Common.resetPageState(ui)
   end

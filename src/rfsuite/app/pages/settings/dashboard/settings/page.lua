@@ -261,6 +261,10 @@ end
 -- The name the edited model goes by: the connected model's as before, a picked model's from its store.
 local function editedModelName()
   local _, prefs, connected = editTarget().current()
+  -- The name the model list gave the picked model, told apart from a namesake the same way.
+  local session = _G.rfsuite and _G.rfsuite.session
+  local target = type(session) == "table" and session.dashboardEditTarget or nil
+  if type(target) == "table" and type(target.label) == "string" and target.label ~= "" then return target.label end
   if connected == false then
     local craft = type(prefs) == "table" and prefs.craft or nil
     if type(craft) == "table" and type(craft.name) == "string" and craft.name ~= "" then return craft.name end
@@ -421,6 +425,22 @@ local function loadThemeModule(ctx)
   return loaded
 end
 
+-- A picked model's page drawn before its board identified, or while it was connected and has
+-- since dropped, is drawn again: its bar and whether it stays on a lost link follow the connection.
+-- Read from the session directly, without the edit target, so the pass that does it stays cheap.
+function M.wakeup()
+  if ui.builtConnected == nil then return end
+  local session = _G.rfsuite and _G.rfsuite.session
+  local target = type(session) == "table" and session.dashboardEditTarget or nil
+  if type(target) ~= "table" then return end
+  local now = session.mcu_id ~= nil and session.mcu_id == target.mcuId and type(session.modelPreferences) == "table"
+  if now ~= ui.builtConnected and ui.runtime and type(ui.runtime.requestRebuild) == "function" then
+    ui.builtConnected = now
+    emitLog("picked model connection changed, the page is drawn again", "debug")
+    ui.runtime.requestRebuild()
+  end
+end
+
 function M.getHeaderActions()
   -- Save and Reload always active for theme settings
   return { save = true, reload = true, help = true }
@@ -558,8 +578,10 @@ function M.build(ctx)
   if ui.activeScope == "model" and editTarget().picked() ~= nil then
     local _, _, connected = editTarget().current()
     M.handlesDisconnect = (connected == false) or nil
+    ui.builtConnected = connected == true
   else
     M.handlesDisconnect = nil
+    ui.builtConnected = nil
   end
 
   -- Which values the page edits, above whatever the theme draws: the theme's module is the same
@@ -682,6 +704,7 @@ function M.onClose()
   ui.activePage = nil
   ui.activeTheme = nil
   ui.activeModule = nil
+  ui.builtConnected = nil
   ui.loadError = nil
   ui.reloadOwed = nil
   Common = nil

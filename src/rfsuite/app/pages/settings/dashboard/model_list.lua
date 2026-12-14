@@ -73,6 +73,11 @@ function M.newJob()
 
   function job.step()
     if job.done then return true end
+    -- A step stopped between the last store and `done` finishes here rather than reading past it.
+    if job.records ~= nil and job.read >= job.total then
+      job.done = true
+      return true
+    end
     if not (MP and CS and Lib) then
       job.records, job.done = {}, true
       return true

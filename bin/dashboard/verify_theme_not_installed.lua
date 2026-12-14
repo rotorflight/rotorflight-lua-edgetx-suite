@@ -197,6 +197,7 @@ local function build(world, width)
     world.page.wakeup()
     if world.rebuilds > asked then children = buildOnce(world, width) end
   end
+  world.children = children
   -- The selects in the order the page draws them; a title occurs once per section.
   local seen, choices = {}, {}
   for _, child in ipairs(children) do
@@ -423,40 +424,39 @@ local function run()
     end
   end
 
-  -- Two different missing themes at once, one in the radio's and one in the model's phase select:
-  -- each select names its own, and picking each back stores each one's own path in its own file.
+  -- Two different missing themes at once, in the two phase selects: each select names its own;
+  -- two different installed themes saved in their place, then each picked back one at a time, the
+  -- other keeping its replacement.
   do
     local radio, model = freshValues()
     radio.theme_inflight = "user/alpha"
-    model.model_theme_inflight = "user/beta"
+    radio.theme_postflight = "user/beta"
     local world = newWorld(radio, model, true)
     local choices = build(world)
-    local r, m = choices[CHOICE.theme_inflight], choices[CHOICE.model_theme_inflight]
+    local r, m = choices[CHOICE.theme_inflight], choices[CHOICE.theme_postflight]
     check(shown(r) == "alpha (not installed)" and shown(m) == "beta (not installed)",
       "two missing: each named (" .. tostring(shown(r)) .. ", " .. tostring(shown(m)) .. ")")
     check(indexOf(r, "beta (not installed)") == nil and indexOf(m, "alpha (not installed)") == nil,
       "two missing: neither list offers the other's entry")
-    -- Two different installed themes saved first, so a select that ignored its edit would show.
     r.set(indexOf(r, "Urban")); m.set(indexOf(m, "Mine"))
     save(world)
-    check(stored(world, "theme_inflight") == "system/urban" and stored(world, "model_theme_inflight") == "user/mine",
+    check(stored(world, "theme_inflight") == "system/urban" and stored(world, "theme_postflight") == "user/mine",
       "two missing: both replacements saved (" .. tostring(stored(world, "theme_inflight")) .. ", "
-      .. tostring(stored(world, "model_theme_inflight")) .. ")")
-    -- One back at a time: the other file keeps its replacement.
+      .. tostring(stored(world, "theme_postflight")) .. ")")
     choices = build(world)
     r = choices[CHOICE.theme_inflight]
     r.set(indexOf(r, "alpha (not installed)") or 1)
     save(world)
-    check(stored(world, "theme_inflight") == "user/alpha" and stored(world, "model_theme_inflight") == "user/mine",
-      "two missing: the radio's picked back, the model's kept (" .. tostring(stored(world, "theme_inflight")) .. ", "
-      .. tostring(stored(world, "model_theme_inflight")) .. ")")
+    check(stored(world, "theme_inflight") == "user/alpha" and stored(world, "theme_postflight") == "user/mine",
+      "two missing: the first picked back, the second kept (" .. tostring(stored(world, "theme_inflight")) .. ", "
+      .. tostring(stored(world, "theme_postflight")) .. ")")
     choices = build(world)
-    m = choices[CHOICE.model_theme_inflight]
+    m = choices[CHOICE.theme_postflight]
     m.set(indexOf(m, "beta (not installed)") or 1)
     save(world)
-    check(stored(world, "theme_inflight") == "user/alpha" and stored(world, "model_theme_inflight") == "user/beta",
-      "two missing: the model's picked back, the radio's kept (" .. tostring(stored(world, "theme_inflight")) .. ", "
-      .. tostring(stored(world, "model_theme_inflight")) .. ")")
+    check(stored(world, "theme_inflight") == "user/alpha" and stored(world, "theme_postflight") == "user/beta",
+      "two missing: the second picked back, the first kept (" .. tostring(stored(world, "theme_inflight")) .. ", "
+      .. tostring(stored(world, "theme_postflight")) .. ")")
   end
 
   -- The label keeps "(not installed)": the theme selects are wider than a select's default, and a
@@ -645,6 +645,36 @@ local function run()
     check(#world.saves == 0, "connected: no model file written by the Theme page")
   end
 
+  -- The radio's switch: never stored, it is not written by a save of something else; switched off
+  -- it is stored off.
+  do
+    local radio, model = freshValues()
+    radio.model_overrides = nil
+    local world = newWorld(radio, model, true)
+    local choices = build(world)
+    -- The toggle drawn after the switch's own label (Per-Phase Themes has one too).
+    local function radioSwitch()
+      local after = false
+      for _, c in ipairs(world.children) do
+        if c.type == "label" and c.text == "Allow per-model settings" then after = true end
+        if after and c.type == "toggle" then return c end
+      end
+      return nil
+    end
+    local toggle = radioSwitch()
+    check(toggle ~= nil and toggle.get() == true, "radio switch: shown on when never stored")
+    local inflight = choices["Inflight Override#1"]
+    inflight.set(indexOf(inflight, "Urban"))
+    save(world)
+    check(world.radioSaved ~= nil and world.radioSaved.dashboard.model_overrides == nil,
+      "radio switch: not written by a save of something else (" .. tostring(world.radioSaved and world.radioSaved.dashboard.model_overrides) .. ")")
+    build(world)
+    toggle = radioSwitch()
+    toggle.set(false)
+    save(world)
+    check(world.radioSaved.dashboard.model_overrides == false, "radio switch: switched off is stored off")
+  end
+
   -- Closed and opened again: the page reads the stored theme again and still names it.
   do
     local radio, model = freshValues()
@@ -699,6 +729,8 @@ if selfTest then
       'lastW, lastComboW = w, math.max(172, math.floor((tonumber(w) or 0) * COMBO_SHARE))', 'lastW, lastComboW = w, 172' },
     { name = "one list of options shared by every select whatever its stored theme",
       'local own = byPath[cacheKey]\n  if own then return own end', 'local own = byPath[next(byPath) or cacheKey]\n  if own then return own end' },
+    { name = "the radio switch written by every save",
+      'if not (ui.modelOverridesInferred and', 'if true or not (ui.modelOverridesInferred and' },
     { name = "not-installed answer removed",
       'if theme == false then return NOT_INSTALLED_ID end', '' },
     { name = "a pick not marked unsaved",
