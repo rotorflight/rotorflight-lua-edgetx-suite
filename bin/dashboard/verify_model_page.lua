@@ -936,13 +936,23 @@ local function run()
     local world = newWorld()
     readAll(world)
     local real = lcd.sizeText
-    lcd.sizeText = function() error("CPU limit", 0) end
+    local normal = build(world)
+    -- The radio raises the stop once in a call; a measurement after it would answer again.
+    local raised = false
+    lcd.sizeText = function(...) if not raised then raised = true error("CPU limit", 0) end return real(...) end
     local ok, err = pcall(build, world)
     check(not ok and string.find(tostring(err), "CPU limit", 1, true) ~= nil, "text measured at a stop: raised on (" .. tostring(err) .. ")")
     lcd.sizeText = function() error("no such font", 0) end
     local drawn
     ok, drawn = pcall(build, world)
-    check(ok and string.find(texts(drawn or {}), "Bravo", 1, true) ~= nil, "text measurement failing otherwise: the list is drawn")
+    local function rowTexts(children)
+      local out = {}
+      for _, c in ipairs(children or {}) do
+        if c.type == "button" then out[#out + 1] = c.text end
+      end
+      return table.concat(out, "|")
+    end
+    check(ok and rowTexts(drawn) == rowTexts(normal), "text measurement failing otherwise: the same rows and buttons are drawn")
     lcd.sizeText = real
   end
 end
