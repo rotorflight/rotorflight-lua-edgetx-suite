@@ -677,7 +677,13 @@ local function run()
       requestRebuild = function() end, menu = { getCurrentMenuId = function() return menuB end } })
     local before = world.readStore(world.pathB).dashboard
     local beforeKeys = themeKeys(before, "urban")
+    -- The number field the edit moves, and the value it shows afterwards.
+    local edited
+    for _, c in ipairs(urbanChildren) do
+      if type(c) == "table" and c.type == "numberEdit" and type(c.set) == "function" then edited = c end
+    end
     check(editOne(urbanChildren), "connect before Save: a field edited on Urban")
+    local shownAfter = edited and edited.get()
     world.session.mcu_id, world.session.modelPreferences = MCU_B, world.MP.loadByMcuId(MCU_B, true)
     local connectReport = saveOn(menuB)
     local afterKeys = themeKeys(world.readStore(world.pathB).dashboard, "urban")
@@ -687,6 +693,12 @@ local function run()
     local gone, came = 0, 0
     for kv in pairs(b4) do if not af[kv] then gone = gone + 1 end end
     for kv in pairs(af) do if not b4[kv] then came = came + 1 end end
+    -- The one setting that changed holds the position the field showed after the edit.
+    local changed
+    for kv in pairs(af) do if not b4[kv] then changed = kv end end
+    local changedValue = changed and tonumber(string.match(changed, "=(.+)$"))
+    check(changedValue ~= nil and shownAfter ~= nil and (changedValue == shownAfter or changedValue == shownAfter + (edited.min or 0)),
+      "connect before Save: B's file holds the value the field showed (" .. tostring(changed) .. ", shown " .. tostring(shownAfter) .. ")")
     check(connectReport ~= nil and connectReport.ok == true and came == 1 and gone <= 1,
       "connect before Save: exactly the edited setting reached B's file (" .. came .. " new, " .. gone .. " gone; "
       .. tostring(connectReport and connectReport.message) .. ")")
@@ -738,8 +750,11 @@ if selfTest then
       'if refusedBefore and type(ui.activeModule) == "table" and not editRefused(ui.activeModule) then', 'if false then' },
     { name = "a table module made while the picked model was offline kept once it connects", file = PAGE,
       'if connectedNow == true and madeOffline[cacheKey] and', 'if false and' },
-    { name = "the offline mark set after the load", file = PAGE,
-      '  if connectedNow == false and loadedThemeConfigs[cacheKey] == nil then madeOffline[cacheKey] = true end\n', '' },
+    -- (A mark set after the load instead cannot be told apart here: no check stops the build between
+    -- the cache insertion and the mark. That window is declared; the mark comes first by the rule.)
+    { name = "the offline mark never set", file = PAGE,
+      '  if loadedThemeConfigs[cacheKey] == nil then madeOffline[cacheKey] = (connectedNow == false) or nil end\n  local loaded, loadErr = loadThemeConfig(theme.configurePath, scope, edited)\n',
+      '  local loaded, loadErr = loadThemeConfig(theme.configurePath, scope, edited)\n  if loaded ~= nil and false then madeOffline[cacheKey] = true end\n' },
     { name = "a failed read stays latched after the board connected",
       '      target.unreadable = nil\n', '' },
     { name = "the settings page keeps one module copy for every model", file = PAGE,
