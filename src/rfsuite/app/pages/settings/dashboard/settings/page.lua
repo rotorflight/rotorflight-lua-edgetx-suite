@@ -148,7 +148,18 @@ local ui = {
 ui.runtime = nil
 local t = nil
 
+-- The module that holds a picked model, loaded where a model's values are edited or a pick is to be
+-- cleared: the standard values with nothing picked never load it.
 local EditTarget = nil
+local function editTarget()
+  if not EditTarget then EditTarget = loadModule("app/pages/settings/dashboard/edit_target.lua") end
+  return EditTarget
+end
+
+local function pickOnSession()
+  local s = type(_G) == "table" and _G.rfsuite and _G.rfsuite.session or nil
+  return type(s) == "table" and s.dashboardEditTarget ~= nil
+end
 
 local function ensureDeps()
   if not Common then
@@ -156,9 +167,6 @@ local function ensureDeps()
   end
   if not DashboardLib then
     DashboardLib = loadModule("app/pages/settings/dashboard/lib.lua")
-  end
-  if not EditTarget then
-    EditTarget = loadModule("app/pages/settings/dashboard/edit_target.lua")
   end
   if not ui.runtime then
     ui.runtime = Common.createFormRuntime(ui)
@@ -232,7 +240,7 @@ end
 -- The model the model scope edits (edit_target.lua): the connected one, or the one picked from the
 -- list, with the table its values live in.
 local function modelStoreReady()
-  local id, prefs = EditTarget.current()
+  local id, prefs = editTarget().current()
   return id ~= nil and type(prefs) == "table"
 end
 
@@ -240,15 +248,15 @@ end
 -- saves through edit_target.lua; any other module reads the session, which is the connected model.
 local function editRefused(module)
   if ui.activeScope ~= "model" or type(module) ~= "table" or module.offlineEdit == true then return false end
-  local picked = EditTarget.picked()
+  local picked = editTarget().picked()
   if picked == nil then return false end
-  local id, _, connected = EditTarget.current()
+  local id, _, connected = editTarget().current()
   return not (connected and id == picked)
 end
 
 -- The name the edited model goes by: the connected model's as before, a picked model's from its store.
 local function editedModelName()
-  local _, prefs, connected = EditTarget.current()
+  local _, prefs, connected = editTarget().current()
   if connected == false then
     local craft = type(prefs) == "table" and prefs.craft or nil
     if type(craft) == "table" and type(craft.name) == "string" and craft.name ~= "" then return craft.name end
@@ -311,7 +319,7 @@ local function loadThemeModule(ctx)
   local path, pageId, scope = themePathFromMenu(ctx)
   DashboardLib.setEditScope(scope)
   -- The standard values belong to no model: a model picked earlier is not what this page edits.
-  if scope ~= "model" then EditTarget.clear() end
+  if scope ~= "model" and pickOnSession() then editTarget().clear() end
   if type(path) ~= "string" or path == "" then
     ui.activeThemeConfigPath = nil
     ui.activePageId = nil
@@ -456,8 +464,8 @@ function M.onSave(ctx)
   -- A picked model that is not connected is saved to its own file alone: its model-scope save
   -- changes nothing of the radio's, and writing the radio's preferences anyway would tell the
   -- dashboard drawing the connected model to reload (lib/preferences.lua save).
-  if ui.activeScope == "model" and EditTarget.picked() ~= nil then
-    local _, _, connected = EditTarget.current()
+  if ui.activeScope == "model" and editTarget().picked() ~= nil then
+    local _, _, connected = editTarget().current()
     if not connected then
       ctx = setmetatable({ savePreferences = function() return true end }, { __index = ctx })
     end

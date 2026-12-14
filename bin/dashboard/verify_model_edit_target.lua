@@ -510,6 +510,20 @@ local function run()
       reportSave = function(r) pageReport = r end, menu = { getCurrentMenuId = function() return menuB end } })
     check(radioWrites == 0 and pageReport ~= nil and pageReport.ok == true, "settings page, urban, B picked: saved without the radio's preferences ("
       .. radioWrites .. " radio write(s))")
+    -- B's file unreadable between the read and the save: the save says it did not save.
+    local goodB = readFile(world.pathB)
+    local badB = assert(io.open(world.pathB, "w"))
+    badB:write("not a store {")
+    badB:close()
+    pageReport = nil
+    Page.onSave({ preferences = world.radio, i18n = nil, savePreferences = function() return true end,
+      reportSave = function(r) pageReport = r end, menu = { getCurrentMenuId = function() return menuB end } })
+    check(pageReport ~= nil and pageReport.ok ~= true, "settings page, urban, B unreadable at the save: reported not saved ("
+      .. tostring(pageReport and pageReport.message) .. ")")
+    local restoreB = assert(io.open(world.pathB, "w"))
+    restoreB:write(goodB)
+    restoreB:close()
+    world.Target.set(MCU_B)
 
     ok, err, text = build("settings_dashboard_model_" .. hex("system/urban") .. "_page")
     check(ok and string.find(text, "Own settings for this model: Bravo", 1, true) ~= nil, "settings page, urban, B picked: opened for Bravo (" .. tostring(err or text) .. ")")
@@ -568,6 +582,8 @@ if selfTest then
       '    if target.prefs == nil then return nil, nil end\n', '' },
     { name = "the settings page keeps a refused module once it is allowed", file = PAGE,
       'if refusedBefore and type(ui.activeModule) == "table" and not editRefused(ui.activeModule) then', 'if false then' },
+    { name = "a save with no model left reported as done",
+      '    if readFor ~= nil and not standard then', '    if false then' },
     { name = "a store found only in the former format picked",
       '{ recover = false, legacy = false, messages = {} }', '{ recover = false, messages = {} }' },
     { name = "a board identifying saved without the reload signal",
@@ -584,7 +600,7 @@ if selfTest then
     { name = "the overview keeps a pick made elsewhere", file = OVERVIEW,
       'if okTarget and type(EditTarget) == "table" then EditTarget.clear() end', '' },
     { name = "the settings page keeps a pick on the standard values", file = PAGE,
-      'if scope ~= "model" then EditTarget.clear() end', '' },
+      'if scope ~= "model" and pickOnSession() then editTarget().clear() end', '' },
     { name = "an unreadable store picked",
       'if type(info) ~= "table" or not info.found or info.error or type(prefs) ~= "table" then', 'if false then' },
   }

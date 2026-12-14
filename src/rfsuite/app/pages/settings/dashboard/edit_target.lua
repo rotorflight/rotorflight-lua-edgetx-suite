@@ -205,7 +205,15 @@ end
 --- now, as before this module existed.
 function M.save(readFor, standard)
   local id, prefs, connected = M.current()
-  if id == nil then return nil end
+  if id == nil then
+    -- Values read for a model that can no longer be edited (its store became unreadable, or the
+    -- pick went) are not saved, and that is said: nothing was written.
+    if readFor ~= nil and not standard then
+      log("warn", "model values read for %s not saved: no model to edit now", tostring(readFor))
+      return false, "unavailable"
+    end
+    return nil
+  end
   if not standard and readFor ~= id then
     log("warn", "model values read for %s not saved to %s", tostring(readFor), tostring(id))
     return false, "missing_mcu_id"

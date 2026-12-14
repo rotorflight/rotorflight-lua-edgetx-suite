@@ -346,10 +346,14 @@ end
 
 function M.build(ctx)
   ensureDeps()
-  -- This page edits the connected model: a model picked elsewhere is not what its rows open.
-  local okTarget, EditTarget = pcall(_G.rfsuite and _G.rfsuite.require or loadModule,
-    "app/pages/settings/dashboard/edit_target.lua")
-  if okTarget and type(EditTarget) == "table" then EditTarget.clear() end
+  -- This page edits the connected model: a model picked elsewhere is not what its rows open. The
+  -- module that holds the pick is loaded only where there is one to clear.
+  local session = getSession()
+  if session and session.dashboardEditTarget ~= nil then
+    local okTarget, EditTarget = pcall(_G.rfsuite and _G.rfsuite.require or loadModule,
+      "app/pages/settings/dashboard/edit_target.lua")
+    if okTarget and type(EditTarget) == "table" then EditTarget.clear() end
+  end
   ui.runtime.setRequestRebuild(ctx.requestRebuild)
   if not ui.themes then
     ui.themes = DashboardLib.listThemes()
