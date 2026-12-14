@@ -109,9 +109,8 @@ end
 local NOT_INSTALLED_ID = -1
 
 -- What each select stands on, resolved once per build: its theme, false for a stored theme that is
--- not installed, nil for no selection; and the id the main select shows with nothing stored.
+-- not installed, nil for no selection.
 local selected = {}
-local defaultId = 1
 -- The option lists built for a not-installed entry in this build, per shared list and stored path,
 -- so that selects naming the same missing theme share one copy.
 local ownOptions = {}
@@ -124,9 +123,6 @@ local traceOn = false
 -- reason would then have written as the pilot's choice. Noted per select, with the stored path, so
 -- that its entry stays offered after the pilot picks another theme and can be picked back.
 local function resolveSelections()
-  -- What the main select shows for nothing stored: Default where it is listed, which is what the
-  -- dashboard draws then; the first theme listed only where it is not.
-  defaultId = DashboardLib.getThemeIdByPath(ui.themes, DEFAULT_THEME, ui.themes[1] and ui.themes[1].id or 1)
   ownOptions = {}
   local noted = ui.notInstalled
   if not noted then
@@ -300,18 +296,14 @@ local function ensureLoaded(prefs)
 end
 
 -- The select's value for a key, from what resolveSelections found in this build: its theme's id,
--- the not-installed entry for a stored theme that is missing, and for nothing stored the main
--- select's Default and an optional select's 0.
+-- the not-installed entry for a stored theme that is missing, and 0 ("Use theme above" /
+-- "Disabled") for no selection. The main select always holds one: ensureLoaded stores
+-- system/default for nothing stored.
 local function getThemeId(key)
   local theme = selected[key]
   if theme == false then return NOT_INSTALLED_ID end
   if theme then return theme.id end
-  return defaultId
-end
-
-local function getOptionalThemeId(key)
-  if selected[key] == nil then return 0 end
-  return getThemeId(key)
+  return 0
 end
 
 -- The options of one select: the shared list, plus the not-installed entry while that select has
@@ -378,7 +370,7 @@ local function appendPhaseOverrides(children, x, y, w, i18n, prefix, options, ac
     children, x, y + used, w,
     t(i18n, "theme_inflight_override", "Inflight Override"),
     optionsFor(prefix .. "inflight", options, i18n),
-    getOptionalThemeId(prefix .. "inflight"),
+    getThemeId(prefix .. "inflight"),
     function(id) setOptionalThemeFromId(prefix .. "inflight", id) end,
     { active = active, helpText = t(i18n, "help_inflight_override",
       "Another theme while flying; Use theme above keeps the theme of this section.") }
@@ -388,7 +380,7 @@ local function appendPhaseOverrides(children, x, y, w, i18n, prefix, options, ac
     children, x, y + used, w,
     t(i18n, "theme_postflight_override", "Postflight Override"),
     optionsFor(prefix .. "postflight", options, i18n),
-    getOptionalThemeId(prefix .. "postflight"),
+    getThemeId(prefix .. "postflight"),
     function(id) setOptionalThemeFromId(prefix .. "postflight", id) end,
     { active = active, helpText = t(i18n, "help_postflight_override",
       "Another theme after the flight; Use theme above keeps the theme of this section.") }
@@ -661,7 +653,7 @@ function M.build(ctx)
           children, x, cursorY, w,
           t(i18n, "theme", "Theme"),
           optionsFor("model_theme_preflight", modelOptions, i18n),
-          getOptionalThemeId("model_theme_preflight"),
+          getThemeId("model_theme_preflight"),
           function(id) setOptionalThemeFromId("model_theme_preflight", id) end,
           { helpText = t(i18n, "help_model_theme", "This model's theme for the whole flight; Disabled keeps the theme above.") }
         )
