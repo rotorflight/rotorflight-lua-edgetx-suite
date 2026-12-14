@@ -342,13 +342,26 @@ local function run()
     choices = build(world)
     choices["Theme#1"].set(indexOf(choices["Theme#1"], "Urban"))
     writes = world.radioSaves
-    save(world)
-    check(world.radioSaves == writes + 1 and world.radioSaved.dashboard.theme_preflight == "system/urban", "unset theme: Urban saved")
+    ok = save(world)
+    check(ok == true and world.radioSaves == writes + 1 and world.radioSaved.dashboard.theme_preflight == "system/urban", "unset theme: Urban saved")
     choices = build(world)
     choices["Theme#1"].set(indexOf(choices["Theme#1"], "Default"))
     writes = world.radioSaves
-    save(world)
-    check(world.radioSaves == writes + 1 and stored(world, "theme_preflight") == "system/default", "unset theme: a save stores system/default")
+    ok = save(world)
+    check(ok == true and world.radioSaves == writes + 1 and stored(world, "theme_preflight") == "system/default"
+      and stored(world, "theme_inflight") == "system/urban", "unset theme: a save stores system/default and keeps the inflight edit")
+  end
+
+  -- The same with Per-Phase Themes off: nothing stored is shown and saved as Default.
+  do
+    local radio = { theme_per_phase = false, model_overrides = false }
+    local world = newWorld(radio, nil, false)
+    local choices = build(world)
+    check(shown(choices["Theme#1"]) == "Default", "unset theme, phases off: shown as Default (got " .. tostring(shown(choices["Theme#1"])) .. ")")
+    local writes = world.radioSaves
+    local ok = save(world)
+    check(ok == true and world.radioSaves == writes + 1 and world.radioSaved.dashboard.theme_preflight == "system/default",
+      "unset theme, phases off: a save stores system/default")
   end
 
   -- Nothing stored and Default not in the scan (its init.lua missing): still system/default,
