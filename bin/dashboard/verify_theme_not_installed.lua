@@ -199,6 +199,7 @@ local function save(world)
     end,
     reportSave = function(r) world.reports[#world.reports + 1] = r end,
   })
+  check(#world.reports == before + 1, "a save reports exactly once (" .. (#world.reports - before) .. " report(s))")
   if #world.reports ~= before + 1 then return nil, nil end
   local last = world.reports[#world.reports]
   return last and last.ok == true, last
@@ -302,13 +303,26 @@ local function run()
       "two missing: each named (" .. tostring(shown(r)) .. ", " .. tostring(shown(m)) .. ")")
     check(indexOf(r, "beta (not installed)") == nil and indexOf(m, "alpha (not installed)") == nil,
       "two missing: neither list offers the other's entry")
-    r.set(indexOf(r, "Urban")); m.set(indexOf(m, "Urban"))
+    -- Two different installed themes saved first, so a select that ignored its edit would show.
+    r.set(indexOf(r, "Urban")); m.set(indexOf(m, "Mine"))
+    save(world)
+    check(stored(world, "theme_inflight") == "system/urban" and stored(world, "model_theme_inflight") == "user/mine",
+      "two missing: both replacements saved (" .. tostring(stored(world, "theme_inflight")) .. ", "
+      .. tostring(stored(world, "model_theme_inflight")) .. ")")
+    -- One back at a time: the other file keeps its replacement.
     choices = build(world)
-    r, m = choices[CHOICE.theme_inflight], choices[CHOICE.model_theme_inflight]
-    r.set(indexOf(r, "alpha (not installed)") or 1); m.set(indexOf(m, "beta (not installed)") or 1)
+    r = choices[CHOICE.theme_inflight]
+    r.set(indexOf(r, "alpha (not installed)") or 1)
+    save(world)
+    check(stored(world, "theme_inflight") == "user/alpha" and stored(world, "model_theme_inflight") == "user/mine",
+      "two missing: the radio's picked back, the model's kept (" .. tostring(stored(world, "theme_inflight")) .. ", "
+      .. tostring(stored(world, "model_theme_inflight")) .. ")")
+    choices = build(world)
+    m = choices[CHOICE.model_theme_inflight]
+    m.set(indexOf(m, "beta (not installed)") or 1)
     save(world)
     check(stored(world, "theme_inflight") == "user/alpha" and stored(world, "model_theme_inflight") == "user/beta",
-      "two missing: each picked back into its own file (" .. tostring(stored(world, "theme_inflight")) .. ", "
+      "two missing: the model's picked back, the radio's kept (" .. tostring(stored(world, "theme_inflight")) .. ", "
       .. tostring(stored(world, "model_theme_inflight")) .. ")")
   end
 
@@ -536,10 +550,15 @@ local function run()
     -- A replacement saved: the entry stays for this visit, and the next visit no longer has it.
     choices = build(world)
     choices["Theme#1"].set(indexOf(choices["Theme#1"], "Urban"))
+    local writes = world.radioSaves
     save(world)
+    check(world.radioSaves == writes + 1 and world.radioSaved.dashboard.theme_preflight == "system/urban",
+      "replaced: the replacement reached the radio's file (" .. tostring(world.radioSaved and world.radioSaved.dashboard.theme_preflight) .. ")")
     choices = build(world)
     check(indexOf(choices["Theme#1"], "old (not installed)") ~= nil, "replaced: the entry stays for the visit")
     world.page.onClose()
+    -- Opened again from what the file holds, not from the table the page wrote into.
+    world.prefs = copy(world.radioSaved)
     choices = build(world)
     check(indexOf(choices["Theme#1"], "old (not installed)") == nil, "replaced and reopened: the entry is gone")
     check(shown(choices["Theme#1"]) == "Urban", "replaced and reopened: the replacement shown")
@@ -566,6 +585,8 @@ end
 
 if selfTest then
   local MUTATIONS = {
+    { name = "one list of options shared by every select whatever its stored theme",
+      'local own = byPath[stored]\n  if own then return own end', 'local own = byPath[next(byPath) or stored]\n  if own then return own end' },
     { name = "not-installed answer removed",
       'if theme == false then return NOT_INSTALLED_ID end', '' },
     { name = "model entries not cleared on another model's read",
