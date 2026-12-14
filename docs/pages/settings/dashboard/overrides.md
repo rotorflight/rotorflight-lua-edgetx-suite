@@ -86,7 +86,7 @@ Model and standard values retain up to two decimal places without trailing zeros
 - A reset is written to the model's file the moment it is pressed. Where that write fails, the
   page says *Save failed* with the reason, and leaves the setting in place, so the row stays and
   can be reset again. A switch or theme changed on the page and not saved yet stays as it is
-  after a single *Reset*; *Reset all* removes the model's theme too.
+  after *Reset* and *Reset all*; *Reset all* removes the model's stored theme too.
 - *Back* with changes not saved asks first. Where the radio cannot show that question, the page
   stays open and says so, and nothing is lost.
 - *Own settings for this model* off is the way to stop using a model's own settings for a while:

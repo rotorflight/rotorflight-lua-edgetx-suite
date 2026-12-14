@@ -827,6 +827,20 @@ local function run()
       children = build(world)
       local shown = texts(children)
       check(string.find(shown, "26-31 / 31", 1, true) ~= nil, "pages: page 2 shows 26-31 of 31 (" .. string.sub(shown, -80) .. ")")
+      check(string.find(shown, "Zulu 26", 1, true) ~= nil and string.find(shown, "Zulu 01", 1, true) == nil,
+        "pages: page 2 holds the last models, not the first again")
+      local row26 = buttonFor(children, "Zulu 26")
+      if row26 then
+        row26.press()
+        build(world)
+        check(world.Target.picked() == string.format("%024X", 900026), "pages: a row on page 2 opens its own model")
+        world.page.onBack({ requestRebuild = function() end })
+      end
+      -- Back from that model: the list is read again and stays on its page.
+      local _, again = readAll(world)
+      children = again
+      shown = texts(children)
+      check(string.find(shown, "26-31 / 31", 1, true) ~= nil, "pages: back from a model on page 2 returns to page 2")
       backBtn = nil
       for _, c in ipairs(children) do if c.type == "button" and c.text == "< Back" then backBtn = c end end
       check(backBtn ~= nil, "pages: Back on page 2")
@@ -834,6 +848,67 @@ local function run()
       children = build(world)
       check(string.find(texts(children), "1-25 / 31", 1, true) ~= nil, "pages: Back returns to page 1")
     end
+  end
+  -- 22. B's file unreadable at a Save with an edit pending: the page still holds against A's lost link.
+  do
+    local world = newWorld()
+    local children = openModel(world, "Bravo")
+    local themeSelect = choice(children, "Theme")
+    themeSelect.set(indexOf(themeSelect, "Urban"))
+    local good = readFile(world.paths.B)
+    local f = assert(io.open(world.paths.B, "w")); f:write("not a store {"); f:close()
+    save(world)
+    build(world)
+    check(world.page.handlesDisconnect == true, "B unreadable at a Save: the page still stays on A's lost link")
+    f = assert(io.open(world.paths.B, "w")); f:write(good); f:close()
+  end
+
+  -- 23. Two namesakes with long names on a narrow row: each keeps its id after the cut.
+  do
+    local long = "Bravo with a very long craft name for a narrow screen"
+    local world = newWorld({ eName = long })
+    local b = world.MP.loadByMcuId(MCU_B, true)
+    b.craft.name = long
+    assert(world.MP.saveByMcuId(MCU_B, b))
+    build(world)
+    for _ = 1, 20 do world.page.wakeup() end
+    local children = {}
+    world.page.build({ children = children, x = 0, y = 0, w = 470, h = 300, preferences = world.radio, i18n = nil,
+      requestRebuild = function() world.rebuilds = world.rebuilds + 1 end, menu = world.menu })
+    local shown = texts(children)
+    check(string.find(shown, "(DCBA98)", 1, true) ~= nil and string.find(shown, "(66FFEE)", 1, true) ~= nil,
+      "namesakes cut to a narrow row keep their ids (" .. string.sub(shown, 1, 160) .. ")")
+  end
+
+  -- 24. A model listed unnamed, its name written by the connect afterwards: the list shows the name.
+  do
+    local world = newWorld()
+    world.session.mcu_id = MCU_C
+    world.session.modelPreferences = world.MP.loadByMcuId(MCU_C, true)
+    local _, children = readAll(world)
+    check(string.find(texts(children), "Unnamed (99AABB) (connected)", 1, true) ~= nil, "late name: listed unnamed first")
+    world.session.modelPreferences.craft = world.session.modelPreferences.craft or {}
+    world.session.modelPreferences.craft.name = "Charlie"
+    local before = world.rebuilds
+    world.page.wakeup()
+    check(world.rebuilds > before, "late name: the list asks to be drawn again")
+    children = build(world)
+    check(string.find(texts(children), "Charlie (connected)", 1, true) ~= nil, "late name: the name the connect wrote is shown")
+  end
+
+  -- 25. Reset all with the switch turned off on the page and not saved: the switch stays off.
+  do
+    local world = newWorld()
+    local children = openModel(world, "Bravo")
+    local toggle
+    for _, c in ipairs(children) do if c.type == "toggle" then toggle = c end end
+    toggle.set(false)
+    world.answer = "onConfirm"
+    children = build(world)
+    local resetAll
+    for _, c in ipairs(children) do if c.type == "button" and c.text == "Reset all" then resetAll = c end end
+    if resetAll then resetAll.press() end
+    check(world.page.hasUnsavedChanges() == true, "reset all: the switch turned off on the page is still unsaved")
   end
 end
 
@@ -846,7 +921,6 @@ if selfTest then
     { name = "a save without the model read for", 'local function modelTable()\n  return EditTarget.tableFor(ui.readFor)', 'local function modelTable()\n  return select(2, EditTarget.current())' },
     { name = "back leaves without asking", 'if modelEdited() then', 'if false then' },
     { name = "a user theme row opened for a model not connected", 'if theme and not connected and not themeEditsOffline(theme) then', 'if false then' },
-    { name = "a single Reset reads the stored values over the page", 'else\n      refreshModelHalf(ui.readFor, modelPrefs)\n    end', 'else\n      readModelHalf(ui.readFor, modelPrefs)\n    end' },
     { name = "the page not read again on return", '    refreshModelHalf(id, prefs)\n  end\n', '  end\n' },
     { name = "phase-only themes not counted", 'return record.modelTheme ~= nil or phaseThemeCount(record) > 0 or', 'return record.modelTheme ~= nil or' },
     { name = "phase-only themes not said", 'if phaseThemeCount(record) > 0 then return', 'if false then return' },
@@ -870,6 +944,10 @@ if selfTest then
     { name = "a missing entry dropped once replaced", 'if fresh or not ui.notInstalled then ui.notInstalled = {} end', 'ui.notInstalled = {}' },
     { name = "the list drawn whole", 'local last = math.min(#ui.rows, page * ROWS_PER_PAGE)', 'local last = #ui.rows' },
     { name = "an older missing entry kept over the file's", '      and (not ui.notInstalled[key] or value == stored[key]) then', '      and not ui.notInstalled[key] then' },
+    { name = "the disconnect hold taken from a readable copy", 'M.handlesDisconnect = (pickedId ~= nil and pickedId ~= live) or nil', 'M.handlesDisconnect = (id ~= nil and not connected) or nil' },
+    { name = "a cut row loses its id", 'local label = fitToWidth(row.name, SMLSIZE, labelW - textWidth(suffix, SMLSIZE)) .. suffix', 'local label = fitToWidth(row.name .. suffix, SMLSIZE, labelW)' },
+    { name = "the connected model's late name not shown", 'if live ~= nil and records[i].mcuId == live and liveName ~= nil then records[i].name = liveName end', '' },
+    { name = "Reset all drops the pending switch", '    refreshModelHalf(ui.readFor, modelPrefs)\n  else', '    readModelHalf(ui.readFor, modelPrefs)\n  else' },
     { name = "the tile only with themes", '      entries, modelEntries, menus = first, firstModel, firstMenus', '      if #found == 0 then first, firstMenus = {}, {} end\n      entries, modelEntries, menus = first, firstModel, firstMenus', file = BUILDER },
   }
   local bad = 0

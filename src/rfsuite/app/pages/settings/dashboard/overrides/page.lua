@@ -129,13 +129,30 @@ local function shortId(id)
   return string.sub(s, -6)
 end
 
-local function modelLabel(i18n, record, duplicates)
+-- The name and the part that tells it apart, separately, so a row cut to its width keeps the id.
+local function labelParts(i18n, record, duplicates)
   local name = record.name
   if name == nil then
-    return t(i18n, "unnamed", "Unnamed") .. " (" .. shortId(record.mcuId) .. ")"
+    return t(i18n, "unnamed", "Unnamed"), " (" .. shortId(record.mcuId) .. ")"
   end
-  if duplicates and duplicates[name] then return name .. " (" .. shortId(record.mcuId) .. ")" end
-  return name
+  if duplicates and duplicates[name] then return name, " (" .. shortId(record.mcuId) .. ")" end
+  return name, ""
+end
+
+local function modelLabel(i18n, record, duplicates)
+  local name, suffix = labelParts(i18n, record, duplicates)
+  return name .. suffix
+end
+
+-- The connected model's craft name as its session has it now: the connect writes it after the list
+-- may have read the store.
+local function liveCraftName()
+  local session = getSession()
+  local prefs = session and session.modelPreferences
+  local craft = type(prefs) == "table" and prefs.craft or nil
+  local name = type(craft) == "table" and craft.name or nil
+  if type(name) == "string" and name ~= "" then return name end
+  return nil
 end
 
 -- A text cut to a width with "...", as the settings page cuts a row (fitToRow there).
@@ -368,6 +385,10 @@ end
 -- Connected first, then the models with settings of their own, then the rest; by name in each.
 local function sortedRecords(records, i18n)
   local live = connectedId()
+  local liveName = liveCraftName()
+  for i = 1, #records do
+    if live ~= nil and records[i].mcuId == live and liveName ~= nil then records[i].name = liveName end
+  end
   local counts, duplicates = {}, {}
   for i = 1, #records do
     local name = records[i].name
@@ -385,8 +406,9 @@ local function sortedRecords(records, i18n)
     elseif record.ownOn and hasOwnSettings(record) then
       rank = 2
     end
-    rows[#rows + 1] = { record = record, rank = rank, label = modelLabel(i18n, record, duplicates),
-      sortKey = string.lower(modelLabel(i18n, record, duplicates)) }
+    local name, suffix = labelParts(i18n, record, duplicates)
+    rows[#rows + 1] = { record = record, rank = rank, name = name, suffix = suffix, label = name .. suffix,
+      sortKey = string.lower(name .. suffix) }
   end
   table.sort(rows, function(a, b)
     if a.rank ~= b.rank then return a.rank < b.rank end
@@ -422,7 +444,7 @@ local function buildList(ctx, children, x, y, w, h, i18n, btnH)
   -- that connected after the reading began -- before it ended included -- may have a store the
   -- list has not read, so the stores are read again, once per model that connects.
   local live = connectedId()
-  if ui.rows and ui.rowsLive ~= live then
+  if ui.rows and (ui.rowsLive ~= live or ui.rowsLiveName ~= liveCraftName()) then
     ui.rows = nil
     log("debug", "model list: connected model now %s, sorted again", tostring(live))
   end
@@ -441,6 +463,7 @@ local function buildList(ctx, children, x, y, w, h, i18n, btnH)
   if not ui.rows then
     ui.rows = sortedRecords(ui.job.records or {}, i18n)
     ui.rowsLive = live
+    ui.rowsLiveName = liveCraftName()
     log("info", "model list: %d store(s)", #ui.rows)
   end
 
@@ -464,14 +487,15 @@ local function buildList(ctx, children, x, y, w, h, i18n, btnH)
   for i = first, last do
     local row = ui.rows[i]
     local record = row.record
-    local label = row.label
-    if live ~= nil and record.mcuId == live then label = label .. connected end
+    local suffix = row.suffix
+    if live ~= nil and record.mcuId == live then suffix = suffix .. connected end
+    local label = fitToWidth(row.name, SMLSIZE, labelW - textWidth(suffix, SMLSIZE)) .. suffix
     if record.error then
       cursorY = cursorY + appendNote(children, x, cursorY, w,
         t(i18n, "unreadable", "Unreadable") .. " (" .. shortId(record.mcuId) .. ")")
     else
       cursorY = cursorY + appendThemeRow(children, x, cursorY, w, btnH,
-        fitToWidth(label, SMLSIZE, labelW), statusText(i18n, record),
+        label, statusText(i18n, record),
         function()
           ui.view = "model"
           ui.record = record
@@ -672,13 +696,9 @@ local function resetOverrides(i18n, key, whole)
   end
   if saveModel(i18n) then
     log("info", "model page: %s reset (%s)", tostring(ui.readFor), key and tostring(key) or (whole and "all" or "settings"))
-    -- Reset all asked to remove the model's own theme as well, so the page shows what is stored
-    -- now; a single Reset keeps the switch and theme changed on the page and not saved yet.
-    if whole then
-      readModelHalf(ui.readFor, modelPrefs)
-    else
-      refreshModelHalf(ui.readFor, modelPrefs)
-    end
+    -- What is stored now is the baseline; the switch and theme changed on the page and not saved
+    -- yet stay as they are, after a single Reset and after Reset all.
+    refreshModelHalf(ui.readFor, modelPrefs)
   else
     for k, value in pairs(previous) do modelDashboard[k] = value end
     if previousThemes then
@@ -771,7 +791,10 @@ local function buildModel(ctx, children, x, y, w, h, i18n, btnH)
   end
   local id, prefs, connected = EditTarget.current()
   -- B's page stays open while A's link drops; the connected model's page leaves as every page does.
-  M.handlesDisconnect = (id ~= nil and not connected) or nil
+  -- Held while the pick is not the connected model, also where its file could not be read just now:
+  -- its page may hold edits that are not saved yet.
+  local pickedId = EditTarget.picked()
+  M.handlesDisconnect = (pickedId ~= nil and pickedId ~= live) or nil
   ui.builtLive = live
 
   local name = ui.recordLabel or modelLabel(i18n, record, nil)
@@ -942,7 +965,7 @@ function M.wakeup()
   elseif ui.job and not ui.job.done then
     -- One store per pass; the bar reads the progress itself, and the list is built once all are read.
     if ui.job.step() and ui.runtime and ui.runtime.requestRebuild then ui.runtime.requestRebuild() end
-  elseif ui.rows and ui.rowsLive ~= connectedId() and ui.runtime and ui.runtime.requestRebuild then
+  elseif ui.rows and (ui.rowsLive ~= connectedId() or ui.rowsLiveName ~= liveCraftName()) and ui.runtime and ui.runtime.requestRebuild then
     -- Another model connected or the link dropped: built again, connected model first.
     ui.runtime.requestRebuild()
   end
@@ -1069,6 +1092,7 @@ function M.onClose(ctx)
     if ui.view == "model" then log("debug", "model page left for %s: the next visit starts at the list", tostring(nextId)) end
     ui.view = "list"
     ui.record, ui.recordLabel, ui.readFor, ui.held, ui.notInstalled, ui.builtLive = nil, nil, nil, nil, nil, nil
+    ui.rowsLiveName = nil
     ui.listPage = nil
     ui.config = {}
     M.handlesDisconnect = nil
