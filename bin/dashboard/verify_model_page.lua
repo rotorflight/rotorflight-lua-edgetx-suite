@@ -925,6 +925,9 @@ local function run()
     local first
     for _, c in ipairs(children) do if c.type == "label" then first = c.text break end end
     check(first == "Alpha (66FFEE) (connected)", "same name, other board: its row first and marked (" .. tostring(first) .. ")")
+    local shownAll = texts(children)
+    local marks = select(2, string.gsub(shownAll, "%(connected%)", ""))
+    check(marks == 1 and string.find(shownAll, "Alpha (234567)", 1, true) ~= nil, "same name, other board: A listed by its id, one row marked")
   end
 
   -- 27. Measuring text stopped at the instruction limit: the stop is raised on; a measurement that
@@ -933,12 +936,13 @@ local function run()
     local world = newWorld()
     readAll(world)
     local real = lcd.sizeText
-    lcd.sizeText = function() error("CPU limit exceeded", 0) end
+    lcd.sizeText = function() error("CPU limit", 0) end
     local ok, err = pcall(build, world)
     check(not ok and string.find(tostring(err), "CPU limit", 1, true) ~= nil, "text measured at a stop: raised on (" .. tostring(err) .. ")")
     lcd.sizeText = function() error("no such font", 0) end
-    ok = pcall(build, world)
-    check(ok, "text measurement failing otherwise: the list is drawn")
+    local drawn
+    ok, drawn = pcall(build, world)
+    check(ok and string.find(texts(drawn or {}), "Bravo", 1, true) ~= nil, "text measurement failing otherwise: the list is drawn")
     lcd.sizeText = real
   end
 end
