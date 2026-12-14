@@ -401,6 +401,7 @@ local function buildList(ctx, children, x, y, w, h, i18n, btnH)
   if not ui.job then
     if not ModelList then ModelList = requireModule("app/pages/settings/dashboard/model_list.lua") end
     ui.job = ModelList.newJob()
+    ui.jobLive = connectedId()
     ui.rows = nil
     log("debug", "model list: reading the stores")
   end
@@ -415,11 +416,15 @@ local function buildList(ctx, children, x, y, w, h, i18n, btnH)
     return
   end
   -- Sorted again when another model has connected since: the connected one comes first. A model
-  -- connected for the first time has a store the list has not read yet, so the stores are read again.
+  -- that connected after the reading began -- before it ended included -- may have a store the
+  -- list has not read, so the stores are read again, once per model that connects.
   local live = connectedId()
   if ui.rows and ui.rowsLive ~= live then
     ui.rows = nil
-    local known = live == nil
+    log("debug", "model list: connected model now %s, sorted again", tostring(live))
+  end
+  if not ui.rows and live ~= nil and live ~= ui.jobLive then
+    local known = false
     local records = ui.job.records or {}
     for i = 1, #records do
       if records[i].mcuId == live then known = true end
@@ -429,7 +434,6 @@ local function buildList(ctx, children, x, y, w, h, i18n, btnH)
       ui.job = nil
       return buildList(ctx, children, x, y, w, h, i18n, btnH)
     end
-    log("debug", "model list: connected model now %s, sorted again", tostring(live))
   end
   if not ui.rows then
     ui.rows = sortedRecords(ui.job.records or {}, i18n)
@@ -912,7 +916,7 @@ function M.onBack(ctx)
   local function toList()
     ui.view = "list"
     ui.record, ui.readFor, ui.notice, ui.held = nil, nil, nil, nil
-    ui.job, ui.rows, ui.rowsLive = nil, nil, nil
+    ui.job, ui.rows, ui.rowsLive, ui.jobLive = nil, nil, nil, nil
     ui.dirty = false
     M.handlesDisconnect = nil
     if EditTarget then EditTarget.clear() end
@@ -977,7 +981,7 @@ function M.onClose()
   ui.themes = nil
   ui.notice = nil
   ui.captions = nil
-  ui.job, ui.rows, ui.rowsLive = nil, nil, nil
+  ui.job, ui.rows, ui.rowsLive, ui.jobLive = nil, nil, nil, nil
   ui.offlineByPath = nil
   Fields, FieldsForm, Keys = nil, nil, nil
   Common = nil

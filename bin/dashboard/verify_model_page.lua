@@ -550,6 +550,22 @@ local function run()
     check(first == "Foxtrot (connected)", "first connect: the new model listed first (" .. tostring(first) .. ")")
   end
 
+  -- 10d. The same model connected while the stores are being read, before the reading ends.
+  do
+    local world = newWorld()
+    world.session.mcu_id, world.session.modelPreferences = nil, nil
+    build(world)
+    world.page.wakeup()
+    build(world)
+    assert(world.MP.saveByMcuId(MCU_F, { dashboard = {}, craft = { name = "Foxtrot" } }))
+    world.session.mcu_id = MCU_F
+    world.session.modelPreferences = world.MP.loadByMcuId(MCU_F, true)
+    local _, children = readAll(world)
+    local first
+    for _, c in ipairs(children) do if c.type == "label" then first = c.text break end end
+    check(first == "Foxtrot (connected)", "connect while reading: the new model listed first (" .. tostring(first) .. ")")
+  end
+
   -- 10c. A Save that fails: the change stays unsaved, and Back asks.
   do
     local world = newWorld()
@@ -655,6 +671,7 @@ if selfTest then
     { name = "the missing entry not restored", 'nextPath = ui.notInstalled and ui.notInstalled[key] or nil', 'nextPath = nil' },
     { name = "a save drops a missing theme", 'for i = 1, #THEME_KEYS do d[THEME_KEYS[i]] = ui.config[THEME_KEYS[i]] end', 'for i = 1, #THEME_KEYS do d[THEME_KEYS[i]] = ui.notInstalled[THEME_KEYS[i]] and "nil" or ui.config[THEME_KEYS[i]] end' },
     { name = "a new store not read on its first connect", '    if not known then\n', '    if false then\n' },
+    { name = "a connect while reading not read again", 'if not ui.rows and live ~= nil and live ~= ui.jobLive then', 'if ui.rows and live ~= nil and live ~= ui.jobLive then' },
     { name = "a failed save keeps the written values", '    if not ok then\n      d.overrides, d.model_override', '    if false then\n      d.overrides, d.model_override' },
     { name = "the tile only with themes", '      entries, modelEntries, menus = first, firstModel, firstMenus', '      if #found == 0 then first, firstMenus = {}, {} end\n      entries, modelEntries, menus = first, firstModel, firstMenus', file = BUILDER },
   }
