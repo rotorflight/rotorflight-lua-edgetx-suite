@@ -1,0 +1,1 @@
+- **A stored dashboard theme that is no longer on the card is shown as Not installed and kept, instead of being replaced by the first theme listed (`settings/dashboard/theme`)** (#603)

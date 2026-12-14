@@ -24,7 +24,7 @@ model's values then, as it does when it is opened with the flight controller con
 
 | Setting | What it does |
 | --- | --- |
-| Theme | The dashboard theme of every model without settings of its own. A theme covers all three flight phases — before, during and after the flight — itself. |
+| Theme | The dashboard theme of every model without settings of its own. A theme covers all three flight phases — before, during and after the flight — itself. With nothing stored it shows *Default*, the theme the dashboard draws then. |
 | Inflight Override, Postflight Override | Only while *Per-Phase Themes* is on. A different theme for that one phase; left at *Use theme above*, the phase keeps the theme above. |
 
 ### Per-Model Settings
@@ -83,6 +83,12 @@ The model's own theme settings are edited under
   own from the SD card again. A flight controller that does not identify itself gets the radio's
   theme. A model armed before it has identified itself keeps the connection screen until the
   disarm: the flight controller is asked again then, and its theme follows.
+- **A stored theme that is not on the card** — a user theme deleted or renamed, or a card moved
+  between versions — is shown as *Not installed:* and its folder name, in whichever select stores
+  it: the theme, a phase override, or the model's own theme. The dashboard draws *Default* for
+  it. The stored choice stays until another theme is picked there, so saving the page for any
+  other reason does not replace it; for the rest of the visit the entry stays in the list, so it
+  can be picked back. This holds also for a phase override while *Per-Phase Themes* is off.
 - **The theme list is kept between visits.** The page lists the theme folders when it is first
   opened and keeps that list while the tool runs, until the tool drops the page from its cache of
   recently opened pages. The page has no *Reload*: a theme copied onto the card while the tool is
