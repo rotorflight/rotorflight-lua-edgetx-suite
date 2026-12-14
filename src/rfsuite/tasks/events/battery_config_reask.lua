@@ -18,7 +18,8 @@
 --     PENDING_LIMIT_SECONDS -- a callback stopped by the widget's instruction limit, an add
 --     interrupted before or after the queue took it -- is removed from the queue by that id
 --     (Queue:cancel) before anything is asked again, so a lost callback can neither stop the
---     re-ask nor put a second copy behind the first;
+--     re-ask nor put a second copy behind the first. A request stops being outstanding only as
+--     the last step of its callback or once its cancel has returned;
 --   * a single attempt per request (maxRetries 0), so an unanswered request holds the shared MSP
 --     queue for one timeout rather than for the connect read's three;
 --   * the first request FIRST_DELAY_SECONDS after the chain finished, then a pause that doubles
@@ -98,18 +99,20 @@ function M.wakeup(now, mspState)
 
   if pending ~= nil then
     if now < pendingUntil then return end
-    -- No answer and no give-up came back for it. Forgotten first, so the "cancelled" callback the
-    -- queue makes for it from inside cancel() finds it no longer outstanding and changes nothing.
+    -- No answer and no give-up came back for it: taken off the queue by its id. It stays
+    -- outstanding until that returns, so a cancel stopped part-way is simply made again on the
+    -- next pass. If it was still queued, its "cancelled" callback runs from inside cancel() and
+    -- settles it like any give-up; if not, it is settled here.
     local id = pending
-    pending = nil
-    local dropped = false
     if type(queue) == "table" and type(queue.cancel) == "function" then
-      local ok, found = pcall(queue.cancel, queue, CLIENT, id)
-      dropped = ok and found == true
+      queue:cancel(CLIENT, id)
     end
-    emit("warn", "battery configuration request %d unresolved after %d s; %s", id, PENDING_LIMIT_SECONDS,
-      dropped and "removed from the queue" or "no longer queued")
-    backOff()
+    if pending == id then
+      emit("warn", "battery configuration request %d unresolved after %d s and no longer queued", id,
+        PENDING_LIMIT_SECONDS)
+      backOff()
+      pending = nil
+    end
     return
   end
 
@@ -133,8 +136,9 @@ function M.wakeup(now, mspState)
   serial = serial + 1
   local id = serial
   local attempt = attempts
-  -- Outstanding from before the add: a call stopped inside it leaves a request that is either
-  -- queued or not, and the limit above settles both without a second copy.
+  -- Outstanding from before the add, and cleared by a callback only as its LAST step: a call
+  -- stopped anywhere in between -- the add, a reply's parse, a give-up's handling -- leaves the
+  -- request outstanding, and the limit above settles it without a second copy.
   pending = id
   pendingUntil = now + PENDING_LIMIT_SECONDS
   queue:add({
@@ -146,31 +150,32 @@ function M.wakeup(now, mspState)
     requestId = id,
     processReply = function(_, buf)
       if pending ~= id then return end
-      pending = nil
       local data = type(api.parse) == "function" and api.parse(buf) or nil
       local session = _G.rfsuite and _G.rfsuite.session
       if type(data) ~= "table" or type(session) ~= "table" then
         emit("warn", "battery configuration reply unreadable (attempt %d)", attempt)
         backOff()
+        pending = nil
         return
       end
       session.battery_config = data
       session.batteryConfig = data
       Api = nil
       emit("info", "battery configuration read on attempt %d after connect", attempt)
+      pending = nil
     end,
     errorHandler = function(_, reason)
       if pending ~= id then return end
-      pending = nil
       -- "cleared" is the queue dropping the request, not the board refusing it: nothing was
       -- answered, so it is asked again after the same pause.
       if reason == "cleared" then
         nextAt = nil
         emit("trace", "battery configuration request dropped by the queue (attempt %d)", attempt)
-        return
+      else
+        emit("debug", "battery configuration request unanswered (attempt %d, %s)", attempt, tostring(reason))
+        backOff()
       end
-      emit("debug", "battery configuration request unanswered (attempt %d, %s)", attempt, tostring(reason))
-      backOff()
+      pending = nil
     end,
   })
   emit("debug", "asking for the battery configuration again (attempt %d)", attempt)

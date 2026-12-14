@@ -114,6 +114,10 @@ local function apiFiles()
 end
 local API_FILES = apiFiles()
 
+-- Per world: the cycle count, the battery configuration requests by cycle, the writes, the files
+-- played, and how many requests are still to be swallowed. Declared before pushFrame, which reads it.
+local w = nil
+
 -- A custom telemetry frame: the battery voltage (0x1011, hundredths of a volt) and the arming flags
 -- (0x1202, one byte).
 local frameId = 0
@@ -126,10 +130,6 @@ local function pushFrame(armed, decivolts)
   end
   Stubs.pushFrame(0x88, f)
 end
-
--- Per world: the cycle count, the battery configuration requests by cycle, the writes, the files
--- played, and how many requests are still to be swallowed.
-local w = nil
 
 -- The MSP command of the first chunk of a request, as tasks/msp/common.lua frames it (v1 and v3).
 local function requestCommand(payload)
@@ -208,7 +208,14 @@ local function cycle(widget, armed, decivolts)
   else
     _G.getRSSI = function() return 0, 45, 42 end
   end
-  widget.background(widget)
+  -- `w.catch`: the pass is protected as the widget's entry point protects it on the radio, which
+  -- catches the instruction limit's error and runs the widget again later.
+  if w.catch then
+    local ok, err = pcall(widget.background, widget)
+    if not ok then w.caught[#w.caught + 1] = tostring(err) end
+  else
+    widget.background(widget)
+  end
   _G.getRSSI = rssi
 end
 
@@ -490,6 +497,29 @@ for _, when in ipairs({ "after", "before" }) do
     "requests: " .. readsSince(after))
 end
 
+-- Counts the battery configuration requests on `queue` right now: one more when one is handed to
+-- it, one less when its reply or give-up (a cancel included) comes back. `onAdd(msg)`, if given,
+-- runs first and may raise. Returns the tracker and a function that puts the queue back.
+local function trackCopies(queue, onAdd)
+  local t = { queued = {}, live = 0, peak = 0 }
+  local add = queue.add
+  queue.add = function(self, msg)
+    if type(msg) == "table" and msg.command == CMD_READ then
+      t.queued[#t.queued + 1] = w.cycle
+      local reply, err = msg.processReply, msg.errorHandler
+      local done = false
+      local function settle() if not done then done = true t.live = t.live - 1 end end
+      msg.processReply = function(...) local r = reply(...) settle() return r end
+      msg.errorHandler = function(...) local r = err(...) settle() return r end
+      t.live = t.live + 1
+      if t.live > t.peak then t.peak = t.live end
+      if onAdd then return onAdd(self, msg, add) end
+    end
+    return add(self, msg)
+  end
+  return t, function() queue.add = add end
+end
+
 -- Cycles until the configuration is read, or nil within `limit`.
 local function readWithin(widget, limit)
   for i = 1, limit do
@@ -502,18 +532,30 @@ end
 -- not confirmed: no armed state after the gap, so the kept flight ends after its wait.
 do
   local widget = newWorld(0)
+  local Log = _G.rfsuite.require("lib/log.lua")
+  local emit, outcome = Log.emit, nil
+  Log.emit = function(tag, msg, ...)
+    if string.find(tostring(msg), "link back after a loss in flight", 1, true) then outcome = tostring(msg) end
+    return emit(tag, msg, ...)
+  end
   check(connect(widget), "not confirmed: the connect finishes")
   w.drop = 3
   for _ = 1, 50 do cycle(widget, true) end
   for _ = 1, 60 do cycle(widget, nil) end
   w.forget()
+  -- Back without any armed state for longer than the settlement waits, then disarmed frames.
   w.noArm = true
   local from = w.cycle
+  for _ = 1, 80 do cycle(widget, false) end
+  w.noArm = nil
   local done = connect(widget)
   check(done, "not confirmed: the connect after the gap finishes")
   check(readsSince(from) == 3 and not configRead(), "not confirmed: its connect read is lost",
     "requests: " .. readsSince(from) .. ", configuration read: " .. tostring(configRead()))
   local at = readWithin(widget, REASK_WITHIN_CYCLES)
+  Log.emit = emit
+  check(outcome ~= nil and string.find(outcome, "not confirmed", 1, true) ~= nil,
+    "not confirmed: the kept flight was ended for want of an armed reading", tostring(outcome))
   check(at ~= nil, "not confirmed: the configuration is asked again and read",
     at and ("after " .. at .. " cycles") or ("not within " .. REASK_WITHIN_CYCLES .. " cycles"))
 end
@@ -608,6 +650,89 @@ do
   local at = readWithin(widget, 1200)
   check(at ~= nil, "lost callback: the configuration is still read",
     at and ("after " .. at .. " cycles") or "not within 1200 cycles")
+end
+
+-- cancel fails once: the 60 s give-up's cancel raises on its first call, behind a long blocker.
+do
+  local widget, Msp = newWorld(3)
+  check(connect(widget), "cancel fails: the connect finishes")
+  local queue = Msp.getState().queue
+  w.block[BLOCKER] = true
+  queue:add({ command = BLOCKER, timeout = 15.0, maxRetries = 5, processReply = function() end,
+    errorHandler = function() end })
+  local cancel, raised = queue.cancel, 0
+  queue.cancel = function(self, ...)
+    if raised == 0 then raised = 1 error("CPU limit (simulated)") end
+    return cancel(self, ...)
+  end
+  local t, restore = trackCopies(queue)
+  local at = readWithin(widget, 1800)
+  restore()
+  queue.cancel = cancel
+  w.block[BLOCKER] = nil
+  check(raised == 1, "cancel fails: the first cancel raised")
+  check(t.peak == 1, "cancel fails: never two copies on the queue at once",
+    "peak " .. t.peak .. ", handed to the queue at cycles: " .. table.concat(t.queued, " "))
+  check(at ~= nil, "cancel fails: the configuration is read once the queue moves",
+    at and ("after " .. at .. " cycles") or "not within 1800 cycles")
+end
+
+-- parse fails once: the reply's parse raises; the reply is not answered again.
+do
+  local widget, Msp = newWorld(3)
+  local utils = _G.rfsuite.utils
+  local loader = utils.loadScriptUncached
+  local raised = 0
+  utils.loadScriptUncached = function(path, ...)
+    local chunk = loader(path, ...)
+    if string.find(path, "api/battery_config.lua", 1, true) and type(chunk) == "function" then
+      return function()
+        local api = chunk()
+        local parse = api.parse
+        api.parse = function(...)
+          if raised == 0 then raised = 1 error("CPU limit (simulated)") end
+          return parse(...)
+        end
+        return api
+      end
+    end
+    return chunk
+  end
+  check(connect(widget), "parse fails: the connect finishes")
+  w.catch, w.caught = true, {}
+  local t, restore = trackCopies(Msp.getState().queue)
+  local at = readWithin(widget, 1200)
+  restore()
+  utils.loadScriptUncached = loader
+  w.catch = nil
+  check(raised == 1 and #w.caught == 1, "parse fails: the re-ask's parse raised once, out of the pass",
+    "raised " .. raised .. ", passes stopped: " .. #w.caught)
+  check(t.peak == 1, "parse fails: never two copies on the queue at once",
+    "peak " .. t.peak .. ", handed to the queue at cycles: " .. table.concat(t.queued, " "))
+  check(at ~= nil, "parse fails: the configuration is still read",
+    at and ("after " .. at .. " cycles") or "not within 1200 cycles")
+end
+
+-- loader raises: the loader call itself raises (not the chunk); the next try waits its hold.
+do
+  local widget = newWorld(3)
+  local utils = _G.rfsuite.utils
+  local loader = utils.loadScriptUncached
+  local calls = {}
+  utils.loadScriptUncached = function(path, ...)
+    if string.find(path, "battery_config_reask", 1, true) then
+      calls[#calls + 1] = w.cycle
+      if #calls == 1 then error("CPU limit (simulated)") end
+    end
+    return loader(path, ...)
+  end
+  check(connect(widget), "loader raises: the connect finishes")
+  local at = readWithin(widget, 400)
+  utils.loadScriptUncached = loader
+  check(#calls >= 2 and calls[2] - calls[1] >= 90, "loader raises: the second load waits its hold",
+    "loads at cycles: " .. table.concat(calls, " "))
+  check(at ~= nil, "loader raises: the configuration is read",
+    at and ("after " .. at .. " cycles") or "not within 400 cycles")
 end
 
 if failures > 0 then

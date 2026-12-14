@@ -422,10 +422,11 @@ local function driveBatteryReask(t, mspState)
   end
   if BatteryReask == nil then
     if t < state.reaskLoadAfter then return end
-    -- Never kept as `false`: a load stopped by the instruction limit is tried again a little later.
+    -- Never kept as `false`: a load that fails -- or is stopped by the instruction limit, which may
+    -- raise past loadPlain -- is tried again a little later. The hold is set before the attempt.
+    state.reaskLoadAfter = t + 10
     BatteryReask = loadPlain("tasks/events/battery_config_reask.lua") or nil
     if not BatteryReask then
-      state.reaskLoadAfter = t + 10
       if Log and type(Log.emit) == "function" then
         pcall(Log.emit, "rfsuite.events", "battery configuration re-ask failed to load; trying again in 10 s", "warn")
       end
@@ -450,6 +451,13 @@ end
 -- across the swap (a backup supply), the link does not go down and the re-ask stays ended.
 local function stopBatteryReask(why)
   if state.armedThisLink then return end
+  -- Only an armed state received since the link came up is an arm of this link. The MSP runtime
+  -- keeps its last armed state across a link loss, so right after a kept flight is ended for want
+  -- of a reading (settleFlightAfterGap), `armed` can still be the old flight's.
+  if MspRuntime and type(MspRuntime.armedReading) == "function" then
+    local ok, armedNow, current = pcall(MspRuntime.armedReading)
+    if ok and (armedNow ~= true or current ~= true) then return end
+  end
   state.armedThisLink = true
   if BatteryReask and type(BatteryReask.stop) == "function" then
     pcall(BatteryReask.stop, why)
@@ -546,6 +554,12 @@ function Events.reset()
   -- A flight kept across a link loss belongs to the link this forgets.
   state.flightKept = false
   state.flightPendingSince = nil
+  -- So does the battery configuration re-ask: its first-arm end and its load hold.
+  state.armedThisLink = false
+  state.reaskLoadAfter = 0
+  if BatteryReask and type(BatteryReask.reset) == "function" then
+    pcall(BatteryReask.reset, "events reset")
+  end
   ensureSession()
   _G.rfsuite.session.isConnected = false
   _G.rfsuite.session.rfConnected = false
