@@ -857,7 +857,10 @@ other themes' settings -- is not written over; the module's own values are writt
 shows them. Asking it again at the save is
 what keeps a connect in between from writing the wrong table: `tableFor(readFor)` answers the table only while the edited model is still the one the values were read for, and nothing otherwise, so another model's table is never written into. `save(readFor)` writes that table
 and refuses with `missing_mcu_id` when the model is no longer the one the values were read for; it
-answers `nil` where there is no model store at all. A save of the standard values passes `true` as the second argument: it carries nothing of the model's, and the model's file is written again as it stands for whichever model is edited now. For a picked model that is not connected the settings page does not write the radio's preferences either, since its model-scope save changes nothing of them and that write would make the dashboard reload. The connected model is saved as before and the
+answers `false, "unavailable"` where values were read for a model that can no longer be edited, and
+`nil` where nothing was read for a model and there is no model store at all. Which model is picked
+is the business of the page that opens the theme's settings: it picks one with `set` and clears the
+pick with `clear`; the theme's own page never changes it. A save of the standard values passes `true` as the second argument: it carries nothing of the model's, and the model's file is written again as it stands for whichever model is edited now. For a picked model that is not connected the settings page does not write the radio's preferences either, since its model-scope save changes nothing of them and that write would make the dashboard reload. The connected model is saved as before and the
 dashboard reads it again; another model is written to its own file without telling the dashboard,
 which keeps drawing the connected one.
 

@@ -556,6 +556,15 @@ local function run()
       reportSave = function(r) pageReport = r end, menu = { getCurrentMenuId = function() return menuB end } })
     check(radioWrites == 0 and pageReport ~= nil and pageReport.ok == true, "settings page, urban, B picked: saved without the radio's preferences ("
       .. radioWrites .. " radio write(s))")
+    -- A save of B that did not reach the card left its edit in B's copy; a Reload shows the file.
+    local copyB = world.Target.tableFor(MCU_B)
+    local fileValue = world.readStore(world.pathB).dashboard.model_theme_preflight
+    copyB.dashboard.model_theme_preflight = "system/rejected"
+    pcall(Page.onReload, { preferences = world.radio, i18n = nil, requestRebuild = function() end,
+      menu = { getCurrentMenuId = function() return menuB end } })
+    local _, afterReload = world.Target.current()
+    check(type(afterReload) == "table" and afterReload.dashboard.model_theme_preflight == fileValue,
+      "reload after a rejected save: B's copy read from its file again (" .. tostring(afterReload and afterReload.dashboard.model_theme_preflight) .. ")")
     -- B's file unreadable between the read and the save: the save says it did not save.
     local goodB = readFile(world.pathB)
     local badB = assert(io.open(world.pathB, "w"))
@@ -643,6 +652,8 @@ end
 
 if selfTest then
   local MUTATIONS = {
+    { name = "a Reload keeps a picked model's copy", file = PAGE,
+      '  if editTarget().picked() ~= nil then editTarget().forget() end\n', '' },
     { name = "a Reload keeps the modules the theme files returned", file = PAGE,
       '  for key in pairs(loadedThemeConfigs) do loadedThemeConfigs[key] = nil end\n', '' },
     { name = "the picked model read through the session",

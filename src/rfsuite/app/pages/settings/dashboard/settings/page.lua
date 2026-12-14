@@ -398,8 +398,9 @@ local function loadThemeModule(ctx)
     end
     loaded = {}
   end
-  ui.activeModule = loaded
+  -- Whether it is refused first, the module last: the module is what the next build takes as made.
   ui.activeRefused = editRefused(loaded) or nil
+  ui.activeModule = loaded
   return loaded
 end
 
@@ -416,6 +417,9 @@ local function discardForReload()
   -- module as a table read its values when it ran, for whichever model was edited then, and a
   -- Reload reads them again.
   for key in pairs(loadedThemeConfigs) do loadedThemeConfigs[key] = nil end
+  -- A picked model's copy is read from its file again too: a save that failed left its edit in the
+  -- copy, and a Reload shows what the file holds.
+  if editTarget().picked() ~= nil then editTarget().forget() end
   ui.loaded = false
   ui.themes = nil
   ui.configurableThemes = nil

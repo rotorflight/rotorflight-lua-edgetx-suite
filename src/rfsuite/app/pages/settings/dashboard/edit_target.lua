@@ -134,6 +134,16 @@ function M.clear()
 end
 
 --- The picked model's id, or nil where no model is picked.
+--- Drops the picked model's copy, so the next current() reads its file again; a read that failed
+--- before is tried again too. The pick itself stays.
+function M.forget()
+  local s = session()
+  local target = s and s.dashboardEditTarget
+  if not target then return end
+  target.prefs, target.store, target.unreadable = nil, nil, nil
+  log("debug", "edit target %s: copy dropped, read again on the next use", tostring(target.mcuId))
+end
+
 function M.picked()
   local s = session()
   local target = s and s.dashboardEditTarget or nil
