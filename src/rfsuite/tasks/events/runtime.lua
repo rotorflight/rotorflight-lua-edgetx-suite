@@ -30,6 +30,9 @@ local FlightRecord = nil
 -- The Tune Advisor capture (tasks/events/tune_capture.lua), loaded only while a capture has work
 -- and is due. See driveTuneCapture.
 local TuneCapture = nil
+-- The battery configuration re-ask (tasks/events/battery_config_reask.lua), loaded only once a
+-- connect has finished without that configuration. See driveBatteryReask.
+local BatteryReask = nil
 
 -- Per-category task runners cache will be stored at `_G.rfsuite.tasks.events`
 local function ensureEventRunner(name)
@@ -79,6 +82,9 @@ local state = {
   armingFlagsOnly = false,
   -- The connect-time pass has published the armed state since it began; logged once per connect.
   armedSourceSeen = false,
+  -- The craft has armed on this link, so the battery configuration is not asked for again until
+  -- the link goes down (see driveBatteryReask). Kept across a link loss in flight, with the flight.
+  armedThisLink = false,
 }
 
 -- The argument a runner's wakeup is called with. One table for every call rather than a
@@ -306,6 +312,15 @@ local function publishConnected(val)
   if Log and type(Log.emit) == "function" then
     pcall(Log.emit, "rfsuite.events", "session.isConnected=" .. tostring(val), "info")
   end
+  -- The battery configuration re-ask belongs to the link it was asking: the next connect reads
+  -- the configuration afresh. (Not a runner, so the loop below does not reach it.) A flight kept
+  -- across the loss is still the same flight, and the re-ask stays ended for it.
+  if val == false and not state.flightKept then
+    state.armedThisLink = false
+    if BatteryReask and type(BatteryReask.reset) == "function" then
+      pcall(BatteryReask.reset, "link down")
+    end
+  end
   if val == false and _G.rfsuite and _G.rfsuite.tasks and _G.rfsuite.tasks.events then
     for name, runner in pairs(_G.rfsuite.tasks.events) do
       if type(runner) == "table" and type(runner.reset) == "function" then
@@ -365,6 +380,45 @@ local function restorePendingModelName()
   local ok, restored = pcall(nameStore.restore)
   if ok and restored and Log and type(Log.emit) == "function" then
     pcall(Log.emit, "rfsuite.events", "model name put back: " .. tostring(restored), "info")
+  end
+end
+
+-- Whether the session holds a battery configuration read from the flight controller: the readers
+-- take `batteryConfig` first, and a table without a cell count is not a reply (the Battery page
+-- puts an empty one in place while its own read is out).
+local function batteryConfigMissing(session)
+  local config = session.batteryConfig or session.battery_config
+  return type(config) ~= "table" or config.batteryCellCount == nil
+end
+
+-- Asks for the battery configuration again while it is missing after a finished connect. Called
+-- only on a pass where the connect chain may run (link held up, disarmed, version accepted, armed
+-- state known) and has nothing left to do. A configuration that is there costs two table lookups;
+-- the re-ask's code is loaded the first time one is missing.
+local function driveBatteryReask(t, mspState)
+  if state.armedThisLink then return end
+  local session = _G.rfsuite and _G.rfsuite.session
+  if type(session) ~= "table" or not batteryConfigMissing(session) then return end
+  if BatteryReask == nil then
+    BatteryReask = loadModule("tasks/events/battery_config_reask.lua") or false
+  end
+  if BatteryReask and type(BatteryReask.wakeup) == "function" then
+    local ok, err = pcall(BatteryReask.wakeup, t, mspState)
+    if not ok and Log and type(Log.emit) == "function" then
+      pcall(Log.emit, "rfsuite.events", "battery_config_reask.wakeup error: " .. tostring(err), "error")
+    end
+  end
+end
+
+-- The craft armed: the re-ask ends for the rest of this link, whether or not it had started. A
+-- configuration first read after a flight would have the pack-not-full check judge the pack just
+-- flown and the capacity callout speak after the landing; a pack swap power-cycles the board, and
+-- the connect after it reads the configuration afresh.
+local function stopBatteryReask(why)
+  if state.armedThisLink then return end
+  state.armedThisLink = true
+  if BatteryReask and type(BatteryReask.stop) == "function" then
+    pcall(BatteryReask.stop, why)
   end
 end
 
@@ -650,8 +704,13 @@ function Events.wakeup(carry)
           if Log and type(Log.recording) == "function" and Log.recording() then
             pcall(Log.emit, "rfsuite.events", "after the GC: " .. Log.resources(), "info")
           end
+        elseif not onconnectActive then
+          -- Not on the pass the chain finished: that pass has just run the GC above.
+          driveBatteryReask(t, mspState)
         end
       end
+    elseif armed then
+      stopBatteryReask("armed")
     end
 
     -- Defer telemetry_bg until onconnect tasks are done to avoid blocking the Lua VM during startup

@@ -1,0 +1,1 @@
+- **A battery configuration lost at connect is asked again until the first arm, so the low-voltage alert works (`tasks/events`)** (#1315)

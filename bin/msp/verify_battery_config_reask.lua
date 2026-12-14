@@ -1,0 +1,374 @@
+-- Whether the battery configuration is asked for again when its connect read went unanswered, and
+-- whether the low-voltage alert then works. Offline, from the repository root:
+--
+--   lua5.3 bin/msp/verify_battery_config_reask.lua
+--   lua5.3 bin/msp/verify_battery_config_reask.lua --verbose
+--
+-- The real dashboard runtime is driven through widget.background, one stub clock step (0.1 s) per
+-- cycle, with the flight controller stub answering every MSP request from the API modules'
+-- simulator responses. Each cycle the flight controller sends a custom telemetry frame with the
+-- pack voltage and the arming flags. The radio's MSP_BATTERY_CONFIG requests (command 32) are
+-- counted, and the first DROP of them are swallowed without an answer -- what a lost request looks
+-- like to the radio.
+--
+-- What is checked:
+--   answered        every request answered: one battery configuration request for the whole
+--                   connection, also over two idle minutes after the connect (what a connect that
+--                   went right costs), and the alert sounds when the pack drops under the
+--                   warning line in flight -- the positive control for the alert;
+--   re-asked        the connect read's three requests lost: the connect finishes without the
+--                   configuration, then the radio asks again while disarmed, the answer reaches
+--                   the session, and the alert sounds in the flight that follows;
+--   never answered  every request lost: the requests after the connect come no closer together
+--                   than the first pause and grow apart, one at a time;
+--   armed           the connect read lost and the craft armed before the first re-ask: no
+--                   request goes out while armed, and none after the disarm either -- the
+--                   re-ask ends at the first arm of a connection;
+--   link down       a link that armed (which ended its re-ask) goes down: no request while it is
+--                   down, and on the next link, whose connect read is lost too, the re-ask runs
+--                   again and reads the configuration;
+--   no write        no MSP_SET_BATTERY_CONFIG (command 33) leaves the radio in any scenario.
+--
+-- Exit status: 0 green, 1 failed expectations, 2 invalid arguments.
+
+local ROOT = "."
+do
+  local this = arg and arg[0]
+  local dir = type(this) == "string" and string.match(this, "^(.*)[/\\][^/\\]*$") or nil
+  if dir then ROOT = string.match(dir, "^(.*)[/\\]bin[/\\]msp$") or (dir .. "/../..") end
+end
+
+local verbose = false
+for i = 1, #arg do
+  if arg[i] == "--verbose" then
+    verbose = true
+  else
+    io.stderr:write("usage: lua5.3 bin/msp/verify_battery_config_reask.lua [--verbose]\n")
+    os.exit(2)
+  end
+end
+
+local Stubs = assert(loadfile(ROOT .. "/bin/accounting/stubs/edgetx.lua"))()
+local FC = assert(loadfile(ROOT .. "/bin/accounting/stubs/fc.lua"))()
+
+local API_DIR = ROOT .. "/src/rfsuite/tasks/msp/api"
+local CMD_READ, CMD_WRITE = 32, 33
+
+-- The most cycles a connect may take: the connect read waits 3 x 5 s when it is lost.
+local CONNECT_LIMIT_CYCLES = 600
+-- Idle time after the connect in the cost scenario: two minutes.
+local IDLE_CYCLES = 1200
+-- The re-ask's first pause (FIRST_DELAY_SECONDS in tasks/events/battery_config_reask.lua) plus
+-- room for the request to go out and be answered.
+local REASK_WITHIN_CYCLES = 100
+-- The pack voltage in hundredths of a volt: full, and under the warning line of the simulated
+-- configuration (6 cells x 3.50 V = 21.0 V) but above its minimum (6 x 3.30 V = 19.8 V).
+local PACK_FULL, PACK_LOW = 2460, 2050
+-- Cycles the low pack is held in flight; the alert's own hold is 2 s.
+local LOW_CYCLES = 150
+
+local failures, checks = 0, 0
+local function check(ok, label, detail)
+  checks = checks + 1
+  if ok then
+    if verbose then print("ok   " .. label .. (detail and ("  (" .. detail .. ")") or "")) end
+  else
+    failures = failures + 1
+    print("FAIL " .. label .. (detail and ("  (" .. detail .. ")") or ""))
+  end
+end
+
+local function apiFiles()
+  local files = {}
+  local p = io.popen('ls -1 "' .. API_DIR .. '"')
+  for line in p:lines() do
+    if string.sub(line, -4) == ".lua" then files[#files + 1] = line end
+  end
+  p:close()
+  table.sort(files)
+  return files
+end
+local API_FILES = apiFiles()
+
+-- A custom telemetry frame: the battery voltage (0x1011, hundredths of a volt) and the arming flags
+-- (0x1202, one byte).
+local frameId = 0
+local function pushFrame(armed, decivolts)
+  frameId = (frameId + 1) & 0xFF
+  Stubs.pushFrame(0x88, { 0xEA, 0xC8, frameId,
+    0x10, 0x11, (decivolts >> 8) & 0xFF, decivolts & 0xFF,
+    0x12, 0x02, armed and 1 or 0 })
+end
+
+-- Per world: the cycle count, the battery configuration requests by cycle, the writes, the files
+-- played, and how many requests are still to be swallowed.
+local w = nil
+
+-- The MSP command of the first chunk of a request, as tasks/msp/common.lua frames it (v1 and v3).
+local function requestCommand(payload)
+  local status = payload[3]
+  if status == nil or (status & 0x10) == 0 then return nil end
+  if ((status >> 5) & 0x03) == 3 then
+    return (payload[4] or 0) | ((payload[5] or 0) << 8)
+  end
+  return (payload[5] or 0) | ((payload[6] or 0) << 8)
+end
+
+local function newWorld(drop)
+  Stubs.clearCard()
+  Stubs.install(ROOT)
+  FC.install(Stubs)
+  Stubs.reset()
+  FC.reset()
+  FC.loadReplies(API_DIR, API_FILES)
+  frameId = 0
+  w = { cycle = 0, reads = {}, writes = 0, played = {}, drop = drop }
+
+  _G.playFile = function(path) w.played[#w.played + 1] = { path = path, cycle = w.cycle } end
+
+  local publish = _G.setTelemetryValue
+  local written = {}
+  _G.setTelemetryValue = function(id, sub, instance, value, unit, prec, name)
+    if type(name) == "string" and name ~= "" then
+      Stubs.sensors[name] = value
+      written[name] = true
+    end
+    return publish(id, sub, instance, value, unit, prec, name)
+  end
+  _G.getSourceValue = function(name)
+    local v = Stubs.sensors[name]
+    if v == nil then return nil end
+    return v, written[name] == true
+  end
+
+  local fcPush = Stubs.onPush
+  Stubs.onPush = function(frameType, payload)
+    if frameType == 0x7A or frameType == 0x7C then
+      local cmd = requestCommand(payload)
+      if cmd == CMD_WRITE then w.writes = w.writes + 1 end
+      if cmd == CMD_READ then
+        w.reads[#w.reads + 1] = w.cycle
+        if w.drop > 0 then
+          w.drop = w.drop - 1
+          return true
+        end
+      end
+    end
+    return fcPush(frameType, payload)
+  end
+
+  local runtime = assert(loadfile(ROOT .. "/src/rfsuite/widgets/dashboard/runtime.lua"))()
+  local widget = runtime.new({ x = 0, y = 0, w = 800, h = 458 }, {})
+  local Msp = _G.rfsuite.require("tasks/msp/runtime.lua")
+  assert(type(Msp) == "table" and type(Msp.getState) == "function", "msp runtime did not load")
+  return widget, Msp
+end
+
+-- One host cycle. `armed` nil is the link down: no frame, and the radio reads an RSSI of 0, which
+-- is what tasks/msp/runtime.lua takes a lost link from.
+local function cycle(widget, armed, decivolts)
+  w.cycle = w.cycle + 1
+  Stubs.tick()
+  local rssi = _G.getRSSI
+  if armed ~= nil then
+    pushFrame(armed, decivolts or PACK_FULL)
+  else
+    _G.getRSSI = function() return 0, 45, 42 end
+  end
+  widget.background(widget)
+  _G.getRSSI = rssi
+end
+
+local function onconnectActive()
+  local events = _G.rfsuite.tasks and _G.rfsuite.tasks.events
+  local runner = events and events.onconnect
+  if type(runner) ~= "table" or type(runner.active) ~= "function" then return nil end
+  local session = _G.rfsuite.session
+  local saved = session.event_context
+  session.event_context = "widget"
+  local active = runner.active() == true
+  session.event_context = saved
+  return active
+end
+
+local function configRead()
+  local session = _G.rfsuite.session
+  local config = session and (session.batteryConfig or session.battery_config)
+  return type(config) == "table" and config.batteryCellCount ~= nil
+end
+
+-- Cycles until the connect chain has started and finished, disarmed, full pack.
+local function connect(widget)
+  local started = false
+  for _ = 1, CONNECT_LIMIT_CYCLES do
+    cycle(widget, false)
+    local active = onconnectActive()
+    if active == true then started = true end
+    if started and active == false then return true end
+  end
+  return false
+end
+
+local function readsSince(c)
+  local n = 0
+  for i = 1, #w.reads do
+    if w.reads[i] > c then n = n + 1 end
+  end
+  return n
+end
+
+local function playedSince(c, fragment)
+  for i = 1, #w.played do
+    local p = w.played[i]
+    if p.cycle > c and string.find(p.path, fragment, 1, true) then return true end
+  end
+  return false
+end
+
+-- Arms, holds a low pack for LOW_CYCLES, disarms. Whether the low-voltage alert was played.
+--
+-- The announcements are lib/audio.lua's Audio.process, called here on an owner of its own every
+-- cycle of the flight: this world drives the dashboard through widget.background alone, which
+-- leaves its start-up -- and with it its own announcement pass -- to a foreground call it never
+-- gets. What the alert reads from the session is the session this world's connect and re-ask
+-- filled; the owner carries only what telemetry would put on the dashboard's state, and turns
+-- every other announcement off. This world has no sound pack, so the alert's file is not found
+-- and Audio.process says so in its log instead of playing it: the alert counts as sounded when
+-- the file is played or that line names it.
+local function lowPackFlight(widget)
+  local Audio = _G.rfsuite.require("lib/audio.lua")
+  local owner = {
+    preferences = { audio_events = {
+      voltage_alert = true, governor_state = false, arming_flags = false, model_announcement = false,
+      pid_profile = false, rate_profile = false, battery_profile = false, pack_not_full = false,
+      main_power = false, smartfuel = false, initial_fuel = false,
+    } },
+    state = { voltage = PACK_FULL / 100, batteryCellCount = 6, armed = false, armedSeen = true },
+    audioState = {},
+  }
+  local alerted = false
+  local opts = { log = function(msg)
+    if string.find(tostring(msg), "lowvbat", 1, true) then alerted = true end
+  end }
+  local function step(armed, decivolts)
+    cycle(widget, armed, decivolts)
+    owner.state.armed = armed
+    owner.state.voltage = decivolts / 100
+    Audio.process(owner, opts)
+  end
+  for _ = 1, 20 do step(false, PACK_FULL) end
+  local from = w.cycle
+  for _ = 1, 20 do step(true, PACK_FULL) end
+  for _ = 1, LOW_CYCLES do step(true, PACK_LOW) end
+  for _ = 1, 20 do step(false, PACK_LOW) end
+  return alerted or playedSince(from, "lowvbat")
+end
+
+-- answered: one request for the connection, and the alert as the positive control.
+do
+  local widget = newWorld(0)
+  check(connect(widget), "answered: the connect finishes")
+  check(configRead(), "answered: the configuration is in the session after the connect")
+  local after = w.cycle
+  for _ = 1, IDLE_CYCLES do cycle(widget, false) end
+  check(#w.reads == 1, "answered: one battery configuration request for the whole connection",
+    "requests: " .. #w.reads .. ", after the connect: " .. readsSince(after))
+  check(lowPackFlight(widget), "answered: the low-voltage alert sounds in flight (control)")
+  check(w.writes == 0, "answered: nothing is written", "writes: " .. w.writes)
+end
+
+-- re-asked: the connect read lost, the re-ask answered, the alert in the next flight.
+do
+  local widget = newWorld(3)
+  check(connect(widget), "re-asked: the connect finishes")
+  check(#w.reads == 3 and not configRead(),
+    "re-asked: the connect read's three requests went unanswered and left no configuration",
+    "requests: " .. #w.reads .. ", configuration read: " .. tostring(configRead()))
+  local after, readAt = w.cycle, nil
+  for i = 1, REASK_WITHIN_CYCLES do
+    cycle(widget, false)
+    if configRead() then readAt = i break end
+  end
+  check(readAt ~= nil, "re-asked: the configuration is asked again and read while disarmed",
+    readAt and ("after " .. readAt .. " cycles, " .. readsSince(after) .. " request(s)")
+      or ("not within " .. REASK_WITHIN_CYCLES .. " cycles, " .. readsSince(after) .. " request(s)"))
+  local settled = w.cycle
+  for _ = 1, 600 do cycle(widget, false) end
+  check(readsSince(settled) == 0, "re-asked: no more requests once it is read",
+    "requests: " .. readsSince(settled))
+  check(lowPackFlight(widget), "re-asked: the low-voltage alert sounds in the next flight")
+  check(w.writes == 0, "re-asked: nothing is written", "writes: " .. w.writes)
+end
+
+-- never answered: a bounded, growing pace, one request at a time.
+do
+  local widget = newWorld(1000)
+  check(connect(widget), "never answered: the connect finishes")
+  local after = w.cycle
+  for _ = 1, 3000 do cycle(widget, false) end
+  local gaps, minGap, growing = {}, nil, true
+  local prev = after
+  for i = 1, #w.reads do
+    if w.reads[i] > after then
+      local gap = w.reads[i] - prev
+      gaps[#gaps + 1] = gap
+      if minGap == nil or gap < minGap then minGap = gap end
+      if #gaps >= 2 and gap + 1 < gaps[#gaps - 1] then growing = false end
+      prev = w.reads[i]
+    end
+  end
+  local n = #gaps
+  -- Five minutes: pauses of 5, 10, 20, 40 and then 60 s, each after a 5 s give-up.
+  check(n >= 4 and n <= 8, "never answered: a bounded number of requests over five minutes",
+    "requests: " .. n .. ", gaps (cycles): " .. table.concat(gaps, " "))
+  check(minGap ~= nil and minGap >= 50, "never answered: requests no closer than the first pause",
+    "smallest gap: " .. tostring(minGap))
+  check(growing, "never answered: the pause does not shrink", table.concat(gaps, " "))
+  check(w.writes == 0, "never answered: nothing is written", "writes: " .. w.writes)
+end
+
+-- armed: the craft armed before the first re-ask; nothing while armed, nothing after the disarm.
+do
+  local widget = newWorld(3)
+  check(connect(widget), "armed: the connect finishes")
+  local armedFrom = w.cycle
+  for _ = 1, 300 do cycle(widget, true) end
+  check(readsSince(armedFrom) == 0, "armed: no request while armed", "requests: " .. readsSince(armedFrom))
+  local disarmedFrom = w.cycle
+  for _ = 1, 900 do cycle(widget, false) end
+  check(readsSince(disarmedFrom) == 0, "armed: none after the disarm either (first arm ends the re-ask)",
+    "requests: " .. readsSince(disarmedFrom))
+  check(w.writes == 0, "armed: nothing is written", "writes: " .. w.writes)
+end
+
+-- link down: the re-ask stops with the link, and the next link reads at its connect.
+do
+  local widget = newWorld(1000)
+  check(connect(widget), "link down: the connect finishes")
+  for _ = 1, 100 do cycle(widget, true) end
+  for _ = 1, 100 do cycle(widget, false) end
+  local before = #w.reads
+  for _ = 1, 600 do cycle(widget, nil) end
+  check(_G.rfsuite.session.isConnected == false, "link down: the link is held down",
+    "isConnected = " .. tostring(_G.rfsuite.session.isConnected))
+  check(#w.reads == before, "link down: no request while the link is down",
+    "requests: " .. (#w.reads - before))
+  w.drop = 3
+  local from = w.cycle
+  check(connect(widget), "link down: the next link connects")
+  check(readsSince(from) == 3 and not configRead(), "link down: the next link's connect read is lost as well",
+    "requests: " .. readsSince(from) .. ", configuration read: " .. tostring(configRead()))
+  local readAt = nil
+  for i = 1, REASK_WITHIN_CYCLES do
+    cycle(widget, false)
+    if configRead() then readAt = i break end
+  end
+  check(readAt ~= nil, "link down: the next link asks again and reads the configuration",
+    readAt and ("after " .. readAt .. " cycles") or ("not within " .. REASK_WITHIN_CYCLES .. " cycles"))
+end
+
+if failures > 0 then
+  print(failures .. " of " .. checks .. " expectations failed")
+  os.exit(1)
+end
+print("battery configuration re-ask: all " .. checks .. " expectations hold")
