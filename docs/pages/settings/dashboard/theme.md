@@ -84,7 +84,7 @@ The model's own theme settings are edited under
   theme. A model armed before it has identified itself keeps the connection screen until the
   disarm: the flight controller is asked again then, and its theme follows.
 - **A stored theme that is not on the card** — a user theme deleted or renamed, or a card moved
-  between versions — is shown as *Not installed:* and its folder name, in whichever select stores
+  between versions — is shown as its folder name followed by *(not installed)*, in whichever select stores
   it: the theme, a phase override, or the model's own theme. The dashboard draws *Default* for
   it. The stored choice stays until another theme is picked there, so saving the page for any
   other reason does not replace it; for the rest of the visit the entry stays in the list, so it

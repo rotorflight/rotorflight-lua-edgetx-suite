@@ -325,7 +325,7 @@ local function optionsFor(key, options, i18n)
   for i = 1, #options do own[i] = options[i] end
   own[#own + 1] = {
     value = NOT_INSTALLED_ID,
-    label = t(i18n, "theme_not_installed", "Not installed") .. ": " .. folderOf(stored)
+    label = folderOf(stored) .. " (" .. t(i18n, "theme_not_installed", "not installed") .. ")"
   }
   byPath[stored] = own
   return own
@@ -599,7 +599,7 @@ function M.build(ctx)
     getThemeId("theme_preflight"),
     function(id) setThemeFromId("theme_preflight", id) end,
     { helpText = t(i18n, "help_theme",
-      "The theme every model shows unless it has settings of its own; it covers the whole flight. Not installed: stored but missing on the card, drawn as Default.") }
+      "The theme every model shows unless it has settings of its own; it covers the whole flight. A name with (not installed) is stored but not on the card; Default is drawn.") }
   )
 
   if perPhase then

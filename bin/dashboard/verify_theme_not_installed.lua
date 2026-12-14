@@ -241,7 +241,7 @@ local function run()
       local choices = build(world)
       local choice = choices[title]
       check(choice ~= nil, tag .. "select drawn")
-      check(shown(choice) == "Not installed: " .. missing.name, tag .. "shown as not installed (got " .. tostring(shown(choice)) .. ")")
+      check(shown(choice) == missing.name .. " (not installed)", tag .. "shown as not installed (got " .. tostring(shown(choice)) .. ")")
 
       check(not unsaved(world), tag .. "nothing unsaved after the build")
 
@@ -271,7 +271,7 @@ local function run()
       check(stored(world, key) == "user/mine", tag .. "a picked theme is written")
       choices = build(world)
       choice = choices[title]
-      local back = indexOf(choice, "Not installed: " .. missing.name)
+      local back = indexOf(choice, missing.name .. " (not installed)")
       check(back ~= nil, tag .. "the not-installed entry stays offered after another pick")
       if back then choice.set(back) end
       check(unsaved(world), tag .. "picking the entry back counts as unsaved")
@@ -300,7 +300,7 @@ local function run()
     local radio = { theme_per_phase = true, model_overrides = false }
     local world = newWorld(radio, nil, false)
     local choices = build(world)
-    check(shown(choices["Theme#1"]) == "Not installed: default", "no Default listed: shown as not installed (got " .. tostring(shown(choices["Theme#1"])) .. ")")
+    check(shown(choices["Theme#1"]) == "default (not installed)", "no Default listed: shown as not installed (got " .. tostring(shown(choices["Theme#1"])) .. ")")
     local inflight = choices["Inflight Override#1"]
     inflight.set(indexOf(inflight, "Urban"))
     save(world)
@@ -317,7 +317,7 @@ local function run()
       local radio = { theme_preflight = value, theme_per_phase = true, model_overrides = false }
       local world = newWorld(radio, nil, false)
       local choices = build(world)
-      local want = withDefault and "Default" or "Not installed: default"
+      local want = withDefault and "Default" or "default (not installed)"
       check(shown(choices["Theme#1"]) == want, tag .. "shown as " .. want .. " (got " .. tostring(shown(choices["Theme#1"])) .. ")")
       local inflight = choices["Inflight Override#1"]
       inflight.set(indexOf(inflight, "Urban"))
@@ -357,14 +357,14 @@ local function run()
     model.model_theme_preflight = "system/gone"
     local world = newWorld(radio, model, true)
     local choices = build(world)
-    check(shown(choices["Theme#2"]) == "Not installed: gone", "model switch: first model's theme shown as not installed")
+    check(shown(choices["Theme#2"]) == "gone (not installed)", "model switch: first model's theme shown as not installed")
     local otherMcu = "FEDCBA9876543210FEDCBA98"
     world.session.mcu_id = otherMcu
     world.session.modelPreferences = { dashboard = { overrides = true, model_theme_preflight = "system/urban",
       model_theme_inflight = "nil", model_theme_postflight = "nil" } }
     choices = build(world)
     local choice = choices["Theme#2"]
-    check(choice ~= nil and indexOf(choice, "Not installed: gone") == nil, "model switch: the first model's entry is not offered for the second")
+    check(choice ~= nil and indexOf(choice, "gone (not installed)") == nil, "model switch: the first model's entry is not offered for the second")
     check(shown(choice) == "Urban", "model switch: the second model's own theme shown (got " .. tostring(shown(choice)) .. ")")
     local inflight = choices["Inflight Override#1"]
     inflight.set(indexOf(inflight, "Default"))
@@ -390,9 +390,9 @@ local function run()
     world.session.modelPreferences = { dashboard = dashB }
     local choices = build(world)
     local choice = choices[CHOICE[key]]
-    check(shown(choice) == "Not installed: gone", tag .. "B's own missing theme shown (got " .. tostring(shown(choice)) .. ")")
+    check(shown(choice) == "gone (not installed)", tag .. "B's own missing theme shown (got " .. tostring(shown(choice)) .. ")")
     for _, k in ipairs({ "model_theme_preflight", "model_theme_inflight", "model_theme_postflight" }) do
-      check(indexOf(choices[CHOICE[k]], "Not installed: old") == nil, tag .. "A's missing theme not offered on B's " .. k)
+      check(indexOf(choices[CHOICE[k]], "old (not installed)") == nil, tag .. "A's missing theme not offered on B's " .. k)
     end
     local inflight = choices["Inflight Override#1"]
     inflight.set(indexOf(inflight, "Default"))
@@ -410,7 +410,7 @@ local function run()
     world.session.mcu_id = MCU
     world.session.modelPreferences = { dashboard = model }
     local choices = build(world)
-    check(shown(choices["Inflight Override#2"]) == "Not installed: old", "late identification: named once read (got " .. tostring(shown(choices["Inflight Override#2"])) .. ")")
+    check(shown(choices["Inflight Override#2"]) == "old (not installed)", "late identification: named once read (got " .. tostring(shown(choices["Inflight Override#2"])) .. ")")
     save(world)
     local s = world.saves[#world.saves]
     check(s ~= nil and s.prefs.dashboard.model_theme_inflight == "user/old", "late identification: kept by a save")
@@ -427,7 +427,7 @@ local function run()
     build(world)
     world.session.mcu_id, world.session.modelPreferences = MCU, prefsTable
     local choice = build(world)["Theme#2"]
-    check(shown(choice) == "Not installed: old", "reconnect: still named (got " .. tostring(shown(choice)) .. ")")
+    check(shown(choice) == "old (not installed)", "reconnect: still named (got " .. tostring(shown(choice)) .. ")")
   end
 
   -- A pick and the pick back on the model's missing theme, then the link lost: no model edit is
@@ -439,7 +439,7 @@ local function run()
     local choice = build(world)["Theme#2"]
     choice.set(indexOf(choice, "Urban"))
     choice = build(world)["Theme#2"]
-    choice.set(indexOf(choice, "Not installed: old"))
+    choice.set(indexOf(choice, "old (not installed)"))
     world.session.mcu_id, world.session.modelPreferences = nil, nil
     build(world)
     local ok, report = save(world)
@@ -498,7 +498,7 @@ local function run()
     build(world)
     world.page.onClose()
     local choices = build(world)
-    check(shown(choices["Theme#1"]) == "Not installed: old", "reopened: still shown as not installed (got " .. tostring(shown(choices["Theme#1"])) .. ")")
+    check(shown(choices["Theme#1"]) == "old (not installed)", "reopened: still shown as not installed (got " .. tostring(shown(choices["Theme#1"])) .. ")")
     local ok = save(world)
     check(ok and world.prefs.dashboard.theme_preflight == "user/old", "reopened: a save keeps the stored theme")
   end
