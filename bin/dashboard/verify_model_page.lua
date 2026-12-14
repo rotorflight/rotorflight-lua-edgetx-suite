@@ -536,7 +536,7 @@ local function run()
     local before = world.rebuilds
     world.page.wakeup()
     check(world.rebuilds > before, "connect: the list asks to be built again")
-    children = build(world)
+    _, children = readAll(world)
     local first
     for _, c in ipairs(children) do if c.type == "label" then first = c.text break end end
     check(first == "Bravo (connected)", "connect: the newly connected model first (" .. tostring(first) .. ")")
@@ -699,10 +699,18 @@ local function run()
   do
     local world = newWorld()
     build(world)
-    for _ = 1, 20 do world.page.wakeup() end
+    -- Read by wakeups alone, then put in order: the wakeup that completes the order asks for the build.
+    local ui
+    for i = 1, 200 do
+      local name, value = debug.getupvalue(world.page.wakeup, i)
+      if not name then break end
+      if name == "ui" then ui = value end
+    end
+    local n = 0
+    while ui and ui.job and not ui.job.done and n < 50 do world.page.wakeup() n = n + 1 end
     local before = world.rebuilds
-    world.page.wakeup()
-    check(world.rebuilds > before, "list read, not drawn: a wakeup asks for the build")
+    for _ = 1, 5 do world.page.wakeup() end
+    check(world.rebuilds > before, "list read and ordered without a build: a wakeup asks for the build")
     local ModelList = sourceChunk(MODEL_LIST, "@model_list.lua")()
     local job = ModelList.newJob()
     job.step()
@@ -872,7 +880,7 @@ local function run()
     b.craft.name = long
     assert(world.MP.saveByMcuId(MCU_B, b))
     build(world)
-    for _ = 1, 20 do world.page.wakeup() end
+    for _ = 1, 30 do world.page.wakeup() end
     local children = {}
     world.page.build({ children = children, x = 0, y = 0, w = 470, h = 300, preferences = world.radio, i18n = nil,
       requestRebuild = function() world.rebuilds = world.rebuilds + 1 end, menu = world.menu })
@@ -893,7 +901,7 @@ local function run()
     local before = world.rebuilds
     world.page.wakeup()
     check(world.rebuilds > before, "late name: the list asks to be drawn again")
-    children = build(world)
+    _, children = readAll(world)
     check(string.find(texts(children), "Charlie (connected)", 1, true) ~= nil, "late name: the name the connect wrote is shown")
   end
 
@@ -921,7 +929,7 @@ local function run()
     local before = world.rebuilds
     world.page.wakeup()
     check(world.rebuilds > before, "same name, other board: the list asks to be drawn again")
-    local children = build(world)
+    local _, children = readAll(world)
     local first
     for _, c in ipairs(children) do if c.type == "label" then first = c.text break end end
     check(first == "Alpha (66FFEE) (connected)", "same name, other board: its row first and marked (" .. tostring(first) .. ")")
@@ -955,11 +963,48 @@ local function run()
     check(ok and rowTexts(drawn) == rowTexts(normal), "text measurement failing otherwise: the same rows and buttons are drawn")
     lcd.sizeText = real
   end
+  -- 28. The build that draws the list costs the same with 80 models as with 30 (a page of 25 is
+  -- drawn; the order is made by the wakeups), counted with a count hook of 1.
+  do
+    local function drawCost(extra)
+      local world = newWorld()
+      for i = 1, extra do
+        assert(world.MP.saveByMcuId(string.format("%024X", 700000 + i), { dashboard = {}, craft = { name = string.format("Yank %02d", i) } }))
+      end
+      readAll(world)
+      local n = 0
+      debug.sethook(function() n = n + 1 end, "", 1)
+      build(world)
+      debug.sethook()
+      return n
+    end
+    local c30, c80 = drawCost(25), drawCost(75)
+    check(c80 < c30 * 1.15, "list build: 80 models cost about what 30 do (" .. c30 .. " -> " .. c80 .. ")")
+  end
+
+  -- 29. One wakeup puts at most ten stores in order.
+  do
+    local world = newWorld()
+    for i = 1, 30 do
+      assert(world.MP.saveByMcuId(string.format("%024X", 600000 + i), { dashboard = {}, craft = { name = string.format("Xray %02d", i) } }))
+    end
+    build(world)
+    local ui
+    for i = 1, 200 do
+      local name, value = debug.getupvalue(world.page.wakeup, i)
+      if not name then break end
+      if name == "ui" then ui = value end
+    end
+    local passes = 0
+    while ui and ui.job and not ui.job.done and passes < 100 do world.page.wakeup() passes = passes + 1 end
+    world.page.wakeup()
+    check(ui ~= nil and ui.sort ~= nil and ui.sort.next == 11, "ordering: one wakeup takes ten stores (" .. tostring(ui and ui.sort and ui.sort.next) .. ")")
+  end
 end
 
 if selfTest then
   local MUTATIONS = {
-    { name = "the list read in one pass", 'if not ui.job.done then', 'while not ui.job.step() do end\n  if false then' },
+    { name = "the list read in one pass", 'if not ui.job.done or not ui.rows then', 'while not ui.job.step() do end\n  if not ui.rows then' },
     { name = "B's page not held against a lost link", 'M.handlesDisconnect = (pickedId ~= nil and pickedId ~= live) or nil', 'M.handlesDisconnect = nil' },
     { name = "a duplicate name not told apart", 'if duplicates and duplicates[name] then', 'if false then' },
     { name = "Reset all keeps the model's theme", '    for i = 1, #THEME_KEYS do modelDashboard[THEME_KEYS[i]] = "nil" end\n  end\n  if saveModel', '  end\n  if saveModel' },
@@ -971,16 +1016,17 @@ if selfTest then
     { name = "phase-only themes not said", 'if phaseThemeCount(record) > 0 then return', 'if false then return' },
     { name = "a missing phase theme not said", 'for i = 1, phaseThemeCount(record) do chosen[#chosen + 1] = record.phaseThemes[i] end', '' },
     { name = "no question, changes dropped", '    -- Without the question the changes are not dropped unasked: the page stays and says why.\n', '    do toList() return true end\n' },
-    { name = "the list not sorted again", 'if ui.rows and (ui.rowsLive ~= live or ui.rowsLiveName ~= liveCraftName()) then', 'if ui.rows and ui.rowsLiveName ~= liveCraftName() then' },
+    { name = "the list not sorted again", 'if ui.job.done and ui.rows and (ui.rowsLive ~= live or ui.rowsLiveName ~= liveCraftName()) then', 'if ui.job.done and ui.rows and ui.rowsLiveName ~= liveCraftName() then' },
     { name = "the list not rebuilt on a connect", 'elseif ui.rows and (ui.rowsLive ~= connectedId() or ui.rowsLiveName ~= liveCraftName()) and', 'elseif ui.rows and ui.rowsLiveName ~= liveCraftName() and' },
     { name = "the missing entry not restored", 'nextPath = ui.notInstalled and ui.notInstalled[key] or nil', 'nextPath = nil' },
     { name = "a save drops a missing theme", 'if ui.config[key] ~= held[key] then d[key] = ui.config[key] end', 'if ui.config[key] ~= held[key] then d[key] = ui.notInstalled[key] and "nil" or ui.config[key] end' },
     { name = "a new store not read on its first connect", '    if not known then\n', '    if false then\n' },
-    { name = "a connect while reading not read again", 'if not ui.rows and live ~= nil and live ~= ui.jobLive then', 'if ui.rows and live ~= nil and live ~= ui.jobLive then' },
+    { name = "a connect while reading not read again", 'if ui.job.done and live ~= nil and live ~= ui.jobLive then', 'if false then' },
     { name = "a failed save keeps the written values", '    if not ok then\n      d.overrides, d.model_override', '    if false then\n      d.overrides, d.model_override' },
     { name = "the model page kept after leaving for the grid", 'if not intoTheme then', 'if false then' },
     { name = "the model page not drawn again on a connection change", 'if ui.view == "model" and ui.record and connectedId() ~= ui.builtLive', 'if false' },
-    { name = "a list read through and not drawn stays on the bar", 'if ui.job and ui.job.done and not ui.rows and', 'if false and' },
+    { name = "a list put in order does not ask for its build", 'if stepSort() and ui.runtime and ui.runtime.requestRebuild then ui.runtime.requestRebuild() end', 'stepSort()' },
+    { name = "the order made in the build at once", 'local SORT_PER_PASS = 10', 'local SORT_PER_PASS = 100000' },
     { name = "a step past the last store", 'if job.records ~= nil and job.read >= job.total then', 'if false then', file = MODEL_LIST },
     { name = "Save writes every key from the page", 'if ui.config[key] ~= held[key] then d[key] = ui.config[key] end', 'd[key] = ui.config[key]' },
     { name = "a module the probe cannot ask refused", 'local answer = true\n', 'local answer = false\n' },
@@ -990,8 +1036,8 @@ if selfTest then
     { name = "the list drawn whole", 'local last = math.min(#ui.rows, page * ROWS_PER_PAGE)', 'local last = #ui.rows' },
     { name = "an older missing entry kept over the file's", '      and (not ui.notInstalled[key] or value == stored[key]) then', '      and not ui.notInstalled[key] then' },
     { name = "the disconnect hold taken from a readable copy", 'M.handlesDisconnect = (pickedId ~= nil and pickedId ~= live) or nil', 'M.handlesDisconnect = (id ~= nil and not connected) or nil' },
-    { name = "a cut row loses its id", 'local label = fitToWidth(row.name, SMLSIZE, labelW - textWidth(suffix, SMLSIZE)) .. suffix', 'local label = fitToWidth(row.name .. suffix, SMLSIZE, labelW)' },
-    { name = "the connected model's late name not shown", 'if live ~= nil and records[i].mcuId == live and liveName ~= nil then records[i].name = liveName end', '' },
+    { name = "a cut row loses its id", 'local label = fitToWidth(rowName, SMLSIZE, labelW - textWidth(suffix, SMLSIZE)) .. suffix', 'local label = fitToWidth(rowName .. suffix, SMLSIZE, labelW)' },
+    { name = "the connected model's late name not shown", 'if live ~= nil and record.mcuId == live and liveName ~= nil then record.name = liveName end', '' },
     { name = "Reset all drops the pending switch", '    refreshModelHalf(ui.readFor, modelPrefs)\n  else', '    readModelHalf(ui.readFor, modelPrefs)\n  else' },
     { name = "a stop while measuring text swallowed", '      if (type(isStop) == "function" and isStop(w)) or string.find(tostring(w), "CPU limit", 1, true) then error(w, 0) end\n', '' },
     { name = "the tile only with themes", '      entries, modelEntries, menus = first, firstModel, firstMenus', '      if #found == 0 then first, firstMenus = {}, {} end\n      entries, modelEntries, menus = first, firstModel, firstMenus', file = BUILDER },

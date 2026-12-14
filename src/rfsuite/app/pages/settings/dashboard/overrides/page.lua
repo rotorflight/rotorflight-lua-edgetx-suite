@@ -387,42 +387,67 @@ local function statusText(i18n, record)
   return t(i18n, "status_standard", "Standard")
 end
 
--- Connected first, then the models with settings of their own, then the rest; by name in each.
-local function sortedRecords(records, i18n)
-  local live = connectedId()
-  local liveName = liveCraftName()
-  for i = 1, #records do
-    if live ~= nil and records[i].mcuId == live and liveName ~= nil then records[i].name = liveName end
+-- Connected first, then the models with settings of their own, then the rest; by name in each, and
+-- by id between namesakes. The order is made a few stores per pass (wakeup), each inserted where it
+-- belongs, so neither the build nor one pass pays for every model on the card; the build only labels
+-- and draws the rows of its page.
+local SORT_PER_PASS = 10
+
+local function rowFor(record, live, liveName, unnamed)
+  if live ~= nil and record.mcuId == live and liveName ~= nil then record.name = liveName end
+  local rank = 3
+  if live ~= nil and record.mcuId == live then
+    rank = 1
+  elseif record.ownOn and hasOwnSettings(record) then
+    rank = 2
   end
-  local counts, duplicates = {}, {}
-  for i = 1, #records do
+  return { record = record, rank = rank, sortKey = string.lower(record.name or unnamed) .. "\0" .. tostring(record.mcuId) }
+end
+
+local function before(a, b)
+  if a.rank ~= b.rank then return a.rank < b.rank end
+  return a.sortKey < b.sortKey
+end
+
+local function startSort(i18n)
+  ui.sort = { rows = {}, next = 1, dupes = {}, counts = {}, live = connectedId(), liveName = liveCraftName(),
+    unnamed = string.lower(t(i18n, "unnamed", "Unnamed")) }
+end
+
+-- Up to SORT_PER_PASS stores into the order; true once every store is in, and then the order is the
+-- list's (published last, so a pass stopped part way leaves the list still being sorted).
+local function stepSort()
+  local sort = ui.sort
+  local records = ui.job and ui.job.records or {}
+  local last = math.min(#records, sort.next + SORT_PER_PASS - 1)
+  for i = sort.next, last do
+    local row = rowFor(records[i], sort.live, sort.liveName, sort.unnamed)
+    local lo, hi = 1, #sort.rows
+    while lo <= hi do
+      local mid = math.floor((lo + hi) / 2)
+      if before(row, sort.rows[mid]) then hi = mid - 1 else lo = mid + 1 end
+    end
+    table.insert(sort.rows, lo, row)
     local name = records[i].name
     if name then
-      counts[name] = (counts[name] or 0) + 1
-      if counts[name] > 1 then duplicates[name] = true end
+      sort.counts[name] = (sort.counts[name] or 0) + 1
+      if sort.counts[name] > 1 then sort.dupes[name] = true end
     end
+    sort.next = i + 1
   end
-  local rows = {}
-  for i = 1, #records do
-    local record = records[i]
-    local rank = 3
-    if live ~= nil and record.mcuId == live then
-      rank = 1
-    elseif record.ownOn and hasOwnSettings(record) then
-      rank = 2
-    end
-    local name, suffix = labelParts(i18n, record, duplicates)
-    rows[#rows + 1] = { record = record, rank = rank, name = name, suffix = suffix, label = name .. suffix,
-      sortKey = string.lower(name .. suffix) }
-  end
-  table.sort(rows, function(a, b)
-    if a.rank ~= b.rank then return a.rank < b.rank end
-    return a.sortKey < b.sortKey
-  end)
-  return rows
+  if sort.next <= #records then return false end
+  ui.dupes, ui.rowsLive, ui.rowsLiveName = sort.dupes, sort.live, sort.liveName
+  ui.rows = sort.rows
+  ui.sort = nil
+  log("info", "model list: %d store(s) in order", #ui.rows)
+  return true
 end
 
 local function listProgress()
+  if ui.job and ui.job.done and ui.sort then
+    local total = ui.job.records and #ui.job.records or 0
+    return total > 0 and (ui.sort.next - 1) / total or 1
+  end
   return ui.job and ui.job.progress() or 0
 end
 
@@ -432,28 +457,17 @@ local function buildList(ctx, children, x, y, w, h, i18n, btnH)
     if not ModelList then ModelList = requireModule("app/pages/settings/dashboard/model_list.lua") end
     ui.job = ModelList.newJob()
     ui.jobLive = connectedId()
-    ui.rows = nil
+    ui.rows, ui.sort = nil, nil
     log("debug", "model list: reading the stores")
   end
-  if not ui.job.done then
-    if not LoadingOverlay then LoadingOverlay = requireModule("ui/loading_overlay.lua") end
-    LoadingOverlay.append(children, {
-      x = x, y = y, w = w, h = h,
-      title = t(i18n, "loading_title", "Loading"),
-      message = t(i18n, "loading_message", "Reading the models on the card"),
-      progress = listProgress,
-    })
-    return
-  end
-  -- Sorted again when another model has connected since: the connected one comes first. A model
-  -- that connected after the reading began -- before it ended included -- may have a store the
-  -- list has not read, so the stores are read again, once per model that connects.
   local live = connectedId()
-  if ui.rows and (ui.rowsLive ~= live or ui.rowsLiveName ~= liveCraftName()) then
-    ui.rows = nil
+  if ui.job.done and ui.rows and (ui.rowsLive ~= live or ui.rowsLiveName ~= liveCraftName()) then
+    ui.rows, ui.sort = nil, nil
     log("debug", "model list: connected model now %s, sorted again", tostring(live))
   end
-  if not ui.rows and live ~= nil and live ~= ui.jobLive then
+  -- A model that connected after the reading began -- before it ended included -- may have a store
+  -- the list has not read, so the stores are read again, once per model that connects.
+  if ui.job.done and live ~= nil and live ~= ui.jobLive then
     local known = false
     local records = ui.job.records or {}
     for i = 1, #records do
@@ -464,14 +478,19 @@ local function buildList(ctx, children, x, y, w, h, i18n, btnH)
       ui.job = nil
       return buildList(ctx, children, x, y, w, h, i18n, btnH)
     end
+    ui.jobLive = live
   end
-  if not ui.rows then
-    ui.rows = sortedRecords(ui.job.records or {}, i18n)
-    ui.rowsLive = live
-    ui.rowsLiveName = liveCraftName()
-    log("info", "model list: %d store(s)", #ui.rows)
+  if ui.job.done and not ui.rows and not ui.sort then startSort(i18n) end
+  if not ui.job.done or not ui.rows then
+    if not LoadingOverlay then LoadingOverlay = requireModule("ui/loading_overlay.lua") end
+    LoadingOverlay.append(children, {
+      x = x, y = y, w = w, h = h,
+      title = t(i18n, "loading_title", "Loading"),
+      message = t(i18n, "loading_message", "Reading the models on the card"),
+      progress = listProgress,
+    })
+    return
   end
-
   if not DashboardLib.overridesAllowed(radioDashboard(ctx)) then
     cursorY = cursorY + appendNote(children, x, cursorY, w,
       t(i18n, "radio_off", "Switched off on the radio: every model uses the standard values."))
@@ -492,9 +511,10 @@ local function buildList(ctx, children, x, y, w, h, i18n, btnH)
   for i = first, last do
     local row = ui.rows[i]
     local record = row.record
-    local suffix = row.suffix
+    local rowName, rowSuffix = labelParts(i18n, record, ui.dupes)
+    local suffix = rowSuffix
     if live ~= nil and record.mcuId == live then suffix = suffix .. connected end
-    local label = fitToWidth(row.name, SMLSIZE, labelW - textWidth(suffix, SMLSIZE)) .. suffix
+    local label = fitToWidth(rowName, SMLSIZE, labelW - textWidth(suffix, SMLSIZE)) .. suffix
     if record.error then
       cursorY = cursorY + appendNote(children, x, cursorY, w,
         t(i18n, "unreadable", "Unreadable") .. " (" .. shortId(record.mcuId) .. ")")
@@ -504,7 +524,7 @@ local function buildList(ctx, children, x, y, w, h, i18n, btnH)
         function()
           ui.view = "model"
           ui.record = record
-          ui.recordLabel = row.label
+          ui.recordLabel = rowName .. rowSuffix
           ui.readFor = nil
           ui.notice = nil
           ui.pickError = nil
@@ -964,8 +984,12 @@ function M.wakeup()
     end
     return
   end
-  if ui.job and ui.job.done and not ui.rows and ui.runtime and ui.runtime.requestRebuild then
-    -- Read through and not drawn yet: a build stopped after the last store asks again.
+  if ui.job and ui.job.done and not ui.rows and not ui.sort then startSort(nil) end
+  if ui.job and ui.job.done and ui.sort then
+    -- A few stores into the order per pass; the list is drawn once all are in.
+    if stepSort() and ui.runtime and ui.runtime.requestRebuild then ui.runtime.requestRebuild() end
+  elseif ui.job and ui.job.done and not ui.rows and ui.runtime and ui.runtime.requestRebuild then
+    -- Read through and not drawn yet: the build starts the order, or a build stopped asks again.
     ui.runtime.requestRebuild()
   elseif ui.job and not ui.job.done then
     -- One store per pass; the bar reads the progress itself, and the list is built once all are read.
@@ -1030,7 +1054,7 @@ function M.onBack(ctx)
   local function toList()
     ui.view = "list"
     ui.record, ui.recordLabel, ui.readFor, ui.notice, ui.held = nil, nil, nil, nil, nil
-    ui.job, ui.rows, ui.rowsLive, ui.jobLive = nil, nil, nil, nil
+    ui.job, ui.rows, ui.rowsLive, ui.jobLive, ui.sort, ui.dupes = nil, nil, nil, nil, nil, nil
     ui.dirty = false
     M.handlesDisconnect = nil
     if EditTarget then EditTarget.clear() end
@@ -1109,7 +1133,7 @@ function M.onClose(ctx)
   ui.themes = nil
   ui.notice = nil
   ui.captions = nil
-  ui.job, ui.rows, ui.rowsLive, ui.jobLive = nil, nil, nil, nil
+  ui.job, ui.rows, ui.rowsLive, ui.jobLive, ui.sort, ui.dupes = nil, nil, nil, nil, nil, nil
   ui.offlineByPath = nil
   Fields, FieldsForm, Keys = nil, nil, nil
   Common = nil
