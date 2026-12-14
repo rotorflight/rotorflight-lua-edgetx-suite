@@ -16,6 +16,10 @@ local t = nil
 
 local ALERT_TYPE_MIN = 0
 local ALERT_TYPE_MAX = 2
+-- 0 is Off. A model file that has no flighttime yet reads as 0 here, because lib/audio.lua
+-- reads a missing flighttime as 0 and announces nothing; showing a time instead would show a
+-- callout the radio does not make, and saving the page untouched would switch one on.
+local ALERT_TIMER_OFF = 0
 local ALERT_TIMER_MIN = 0
 local ALERT_TIMER_MAX = 3600
 local ALERT_VOLT_MIN = 30
@@ -39,7 +43,7 @@ local ui = {
 	dirty = false,
 	config = {
 		alert_type = 0,
-		flighttime = 300,
+		flighttime = ALERT_TIMER_OFF,
 		becalertvalue = 65,
 		rxalertvalue = 75
 	},
@@ -66,6 +70,32 @@ local function ensureDeps()
 	if not Controls then Controls = loadModule("ui/controls.lua") end
 	if not PowerModelPreferences then PowerModelPreferences = loadModule("app/pages/setup/power/model_preferences.lua") end
 	if not t then t = Common and Common.pageT("setup_power_alerts") or nil end
+end
+
+-- The suite's logger as lib/log.lua publishes it: the page loads no copy of its own.
+local function sharedLog()
+	return _G.rfsuite and _G.rfsuite.Log
+end
+
+local function logDebug(message)
+	local Log = sharedLog()
+	if Log and type(Log.emit) == "function" then
+		pcall(Log.emit, "rfsuite.power.alerts", message, "debug")
+	end
+end
+
+local function logInfo(message)
+	local Log = sharedLog()
+	if Log and type(Log.emit) == "function" then
+		pcall(Log.emit, "rfsuite.power.alerts", message, "info")
+	end
+end
+
+local function logWarn(message)
+	local Log = sharedLog()
+	if Log and type(Log.emit) == "function" then
+		pcall(Log.emit, "rfsuite.power.alerts", message, "warn")
+	end
 end
 
 local function pageText(i18n, key, fallback)
@@ -132,9 +162,12 @@ local function loadFromSession()
 	local batteryPrefs = getBatteryPrefs(session)
 
 	ui.config.alert_type = clampInt(batteryPrefs and batteryPrefs.alert_type, ALERT_TYPE_MIN, ALERT_TYPE_MAX, 0)
-	ui.config.flighttime = clampInt(batteryPrefs and batteryPrefs.flighttime, ALERT_TIMER_MIN, ALERT_TIMER_MAX, 300)
+	ui.config.flighttime = clampInt(batteryPrefs and batteryPrefs.flighttime, ALERT_TIMER_MIN, ALERT_TIMER_MAX, ALERT_TIMER_OFF)
 	ui.config.becalertvalue = clampInt(batteryPrefs and batteryPrefs.becalertvalue, ALERT_VOLT_MIN, ALERT_VOLT_MAX, 65)
 	ui.config.rxalertvalue = clampInt(batteryPrefs and batteryPrefs.rxalertvalue, ALERT_VOLT_MIN, ALERT_VOLT_MAX, 75)
+	logDebug("loaded: timer " .. tostring(ui.config.flighttime) .. " s"
+		.. ((batteryPrefs and batteryPrefs.flighttime ~= nil) and "" or " (none stored, shown as Off)")
+		.. ", alert type " .. tostring(ui.config.alert_type))
 end
 
 local function ensureLoaded()
@@ -167,7 +200,7 @@ end
 local function getFlightTimeSetter()
 	if ui.runtime.flightTimeSet then return ui.runtime.flightTimeSet end
 	ui.runtime.flightTimeSet = function(value)
-		local nextValue = clampInt(value, ALERT_TIMER_MIN, ALERT_TIMER_MAX, 300)
+		local nextValue = clampInt(value, ALERT_TIMER_MIN, ALERT_TIMER_MAX, ALERT_TIMER_OFF)
 		if ui.config.flighttime == nextValue then return end
 		ui.config.flighttime = nextValue
 		markDirty()
@@ -223,6 +256,14 @@ local function formatSeconds(totalSeconds)
 	return tostring(mm) .. ":" .. tostring(ss)
 end
 
+-- What the Timer row shows at 0, translated at build; the row's display function is one for the
+-- module rather than a new closure per build.
+local timerOffText = "OFF"
+local function formatTimer(seconds)
+	if (tonumber(seconds) or 0) <= ALERT_TIMER_OFF then return timerOffText end
+	return formatSeconds(seconds)
+end
+
 local function formatDeciVolts(value)
 	local deci = clampInt(value, ALERT_VOLT_MIN, ALERT_VOLT_MAX, ALERT_VOLT_MIN)
 	return string.format("%.1fV", deci / 10)
@@ -257,12 +298,13 @@ function M.onSave(ctx)
 	end
 
 	batteryPrefs.alert_type = clampInt(ui.config.alert_type, ALERT_TYPE_MIN, ALERT_TYPE_MAX, 0)
-	batteryPrefs.flighttime = clampInt(ui.config.flighttime, ALERT_TIMER_MIN, ALERT_TIMER_MAX, 300)
+	batteryPrefs.flighttime = clampInt(ui.config.flighttime, ALERT_TIMER_MIN, ALERT_TIMER_MAX, ALERT_TIMER_OFF)
 	batteryPrefs.becalertvalue = clampInt(ui.config.becalertvalue, ALERT_VOLT_MIN, ALERT_VOLT_MAX, 65)
 	batteryPrefs.rxalertvalue = clampInt(ui.config.rxalertvalue, ALERT_VOLT_MIN, ALERT_VOLT_MAX, 75)
 
 	local okPrefs, errPrefs = saveModelPreferences(session)
 	if not okPrefs then
+		logWarn("save failed: " .. tostring(errPrefs))
 		if ctx and type(ctx.reportSave) == "function" then
 			ctx.reportSave({
 				title = pageText(ctx.i18n, "save_error_title", "Error"),
@@ -280,6 +322,7 @@ function M.onSave(ctx)
 		})
 	end
 
+	logInfo("saved: timer " .. tostring(batteryPrefs.flighttime) .. " s, alert type " .. tostring(batteryPrefs.alert_type))
 	ui.dirty = false
 	ui.runtime.lastSessionSignature = buildSessionSignature()
 	return true
@@ -315,6 +358,8 @@ function M.build(ctx)
 	local w = ctx.w
 	local i18n = ctx.i18n
 
+	timerOffText = pageText(i18n, "value_alert_off", "OFF")
+
 	local cursorY = y
 	Controls.appendStaticSectionHeader(children, x, cursorY, w, pageText(i18n, "section_alerts", "Alerts"))
 	cursorY = cursorY + Controls.STATIC_SECTION_H
@@ -326,7 +371,7 @@ function M.build(ctx)
 			max = ALERT_TIMER_MAX,
 			get = function() return ui.config.flighttime end,
 			set = getFlightTimeSetter(),
-			display = formatSeconds,
+			display = formatTimer,
 			helpText = pageText(i18n, "help_timer"),
 			helpTitle = pageText(i18n, "timer", "Timer"),
 			onHelp = getInlineHelpHandler()

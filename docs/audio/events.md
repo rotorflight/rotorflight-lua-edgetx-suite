@@ -68,7 +68,7 @@ Monitors the main pack voltage and the model's power supply.
 | Announce as | `voltage_announce` | Pack | Radio | How a flight pack voltage is spoken: *Pack* says the pack voltage with one decimal, *Cell* the voltage per cell with two. It applies to the voltage alert, to the pack coming back after *Main power lost*, and to *Pack Not Full* on the *On Connect* page. The BEC voltage spoken with *Main power lost*, and the BEC / receiver alerts of *Setup* → *Power* → *Alerts*, are not flight pack readings and are spoken as they are. Where no cell count is known, the pack voltage is spoken. |
 | Repeat | `voltage_repeat` | Until cleared | Radio | How often an alert on this page speaks while its condition holds -- see *Repeat and Haptic* below. |
 | Haptic | `voltage_haptic` | On | Radio | Transmitter vibration alongside the voltage, main power and BEC / receiver alerts. |
-| Raise Volume BEC/RX | `bec_rx_raise` | On | Radio | *Master volume* mode only -- see *Raise Volume* below. The BEC / receiver alert set up under *Setup* → *Power* → *Alerts* is spoken at the *Alert Level*. One switch for both, since only one of them is on at a time. |
+| Raise Volume BEC/RX | `bec_rx_raise` | On | Radio | *Master volume* mode only -- see *Raise Volume* below. The BEC / receiver alert set up under *Setup* → *Power* → *Alerts* ([its page](../pages/setup/power/alerts.md)) is spoken at the *Alert Level*. One switch for both, since only one of them is on at a time. |
 
 #### Sag Under Load, and a Pack That Is Genuinely Gone
 - **Warning threshold:** it is not set on this page. It is the flight controller's own `vbatwarningcellvoltage` times the cell count, so the alert and the flight controller judge the same pack.

@@ -3186,7 +3186,8 @@ function Audio.process(self, opts)
           audioState.lastAlertAt.rx_voltage = 0
           alertCleared(audioState, "rx_voltage")
         elseif alertType == 2 then
-          local threshold = normalizeAlertVoltage(batteryPrefs and batteryPrefs.rxalertvalue, 7.4)
+          -- 7.5 V, the value Setup > Power > Alerts shows and saves when none is stored.
+          local threshold = normalizeAlertVoltage(batteryPrefs and batteryPrefs.rxalertvalue, 7.5)
           if avgBEC < threshold then
             if alertMaySpeak(audioState, events, "rx_voltage", now) then
               local played, why = tryPlayAlertFile(self, audioState, events, now, "evt/rxvolt.wav", opts,
