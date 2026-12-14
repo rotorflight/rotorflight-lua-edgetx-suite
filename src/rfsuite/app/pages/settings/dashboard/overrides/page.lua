@@ -161,6 +161,11 @@ local function textWidth(text, font)
   local fn = lcd and lcd.sizeText
   if type(fn) == "function" then
     local ok, w = pcall(fn, text, font)
+    if not ok then
+      -- A stop at the instruction limit is raised on; only a font the radio cannot measure falls back.
+      local isStop = _G.rfsuite and _G.rfsuite.isCpuLimitError
+      if (type(isStop) == "function" and isStop(w)) or string.find(tostring(w), "CPU limit", 1, true) then error(w, 0) end
+    end
     w = tonumber(w)
     if ok and w then return w end
   end

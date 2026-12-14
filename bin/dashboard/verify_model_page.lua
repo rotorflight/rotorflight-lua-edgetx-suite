@@ -830,6 +830,7 @@ local function run()
       check(string.find(shown, "Zulu 26", 1, true) ~= nil and string.find(shown, "Zulu 01", 1, true) == nil,
         "pages: page 2 holds the last models, not the first again")
       local row26 = buttonFor(children, "Zulu 26")
+      check(row26 ~= nil, "pages: Zulu 26 can be opened from page 2")
       if row26 then
         row26.press()
         build(world)
@@ -915,7 +916,7 @@ end
 if selfTest then
   local MUTATIONS = {
     { name = "the list read in one pass", 'if not ui.job.done then', 'while not ui.job.step() do end\n  if false then' },
-    { name = "B's page not held against a lost link", 'M.handlesDisconnect = (id ~= nil and not connected) or nil', 'M.handlesDisconnect = nil' },
+    { name = "B's page not held against a lost link", 'M.handlesDisconnect = (pickedId ~= nil and pickedId ~= live) or nil', 'M.handlesDisconnect = nil' },
     { name = "a duplicate name not told apart", 'if duplicates and duplicates[name] then', 'if false then' },
     { name = "Reset all keeps the model's theme", '    for i = 1, #THEME_KEYS do modelDashboard[THEME_KEYS[i]] = "nil" end\n  end\n  if saveModel', '  end\n  if saveModel' },
     { name = "a save without the model read for", 'local function modelTable()\n  return EditTarget.tableFor(ui.readFor)', 'local function modelTable()\n  return select(2, EditTarget.current())' },
@@ -926,8 +927,8 @@ if selfTest then
     { name = "phase-only themes not said", 'if phaseThemeCount(record) > 0 then return', 'if false then return' },
     { name = "a missing phase theme not said", 'for i = 1, phaseThemeCount(record) do chosen[#chosen + 1] = record.phaseThemes[i] end', '' },
     { name = "no question, changes dropped", '    -- Without the question the changes are not dropped unasked: the page stays and says why.\n', '    do toList() return true end\n' },
-    { name = "the list not sorted again", 'if ui.rows and ui.rowsLive ~= live then', 'if false then' },
-    { name = "the list not rebuilt on a connect", 'elseif ui.rows and ui.rowsLive ~= connectedId() and', 'elseif false and' },
+    { name = "the list not sorted again", 'if ui.rows and (ui.rowsLive ~= live or ui.rowsLiveName ~= liveCraftName()) then', 'if ui.rows and ui.rowsLiveName ~= liveCraftName() then' },
+    { name = "the list not rebuilt on a connect", 'elseif ui.rows and (ui.rowsLive ~= connectedId() or ui.rowsLiveName ~= liveCraftName()) and', 'elseif ui.rows and ui.rowsLiveName ~= liveCraftName() and' },
     { name = "the missing entry not restored", 'nextPath = ui.notInstalled and ui.notInstalled[key] or nil', 'nextPath = nil' },
     { name = "a save drops a missing theme", 'if ui.config[key] ~= held[key] then d[key] = ui.config[key] end', 'if ui.config[key] ~= held[key] then d[key] = ui.notInstalled[key] and "nil" or ui.config[key] end' },
     { name = "a new store not read on its first connect", '    if not known then\n', '    if false then\n' },
