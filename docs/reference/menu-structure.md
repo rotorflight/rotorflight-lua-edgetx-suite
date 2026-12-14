@@ -25,7 +25,7 @@ so it matches the code it was generated from.
   an entry (`id`, `title`, `menuId`, `icon`, `row`, `col`) are left out. What a condition
   does is not explained here.
 
-**142 entries, 120 of them open a page, 96 of those pages are documented.**
+**142 entries, 120 of them open a page, 97 of those pages are documented.**
 
 ## Diagrams
 
@@ -201,7 +201,7 @@ flowchart LR
   n0 --> n27
   n28["Battery"]:::documented
   n27 --> n28
-  n29["Alerts"]:::undocumented
+  n29["Alerts"]:::documented
   n27 --> n29
   n30["Sources"]:::documented
   n27 --> n30
@@ -490,7 +490,7 @@ Section `configuration`.
 | Setup &rsaquo; Controls &rsaquo; Stats | `stats` | `setup_controls_stats_page` | `setup/controls/stats` | **none** | `lockedWhileArmed = true` |
 | Setup &rsaquo; Power | `power` | `power_menu` | menu, 5 entries | &mdash; | &mdash; |
 | Setup &rsaquo; Power &rsaquo; Battery | `battery` | `setup_power_battery_page` | `setup/power/battery` | [setup/power/battery.md](../pages/setup/power/battery.md) | `lockedWhileArmed = true` |
-| Setup &rsaquo; Power &rsaquo; Alerts | `alerts` | `setup_power_alerts_page` | `setup/power/alerts` | **none** | &mdash; |
+| Setup &rsaquo; Power &rsaquo; Alerts | `alerts` | `setup_power_alerts_page` | `setup/power/alerts` | [setup/power/alerts.md](../pages/setup/power/alerts.md) | &mdash; |
 | Setup &rsaquo; Power &rsaquo; Sources | `sources` | `setup_power_sources_page` | `setup/power/sources` | [setup/power/sources.md](../pages/setup/power/sources.md) | `lockedWhileArmed = true` |
 | Setup &rsaquo; Power &rsaquo; SmartFuel | `smartfuel` | `setup_power_smartfuel_page` | `setup/power/smartfuel` | [setup/power/smartfuel.md](../pages/setup/power/smartfuel.md) | `minApiVersion = { 12, 0, 9 }`, `lockedWhileArmed = true` |
 | Setup &rsaquo; Power &rsaquo; Preferences | `preferences` | `setup_power_preferences_page` | `setup/power/preferences` | [setup/power/preferences.md](../pages/setup/power/preferences.md) | &mdash; |
