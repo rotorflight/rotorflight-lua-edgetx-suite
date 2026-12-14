@@ -554,9 +554,9 @@ if PAGE_CASES[case] then
   end
 
   if case == "removedtheme" then
-    -- The model's file names a theme that is no longer installed; the page drops it to "nil" when it
-    -- draws. That is not the pilot's edit: a Save with the link gone must not report the model's
-    -- settings as not saved.
+    -- The model's file names a theme that is no longer installed; the page keeps it and names it as
+    -- not installed when it draws. That is not the pilot's edit: a Save with the link gone must not
+    -- report the model's settings as not saved.
     local pageUi = pageState()
     local MCU_C = "00112233aabbccdd"
     local seededC = MP.loadByMcuId(MCU_C, true) or {}
@@ -569,8 +569,8 @@ if PAGE_CASES[case] then
     session.mcu_id = MCU_C
     session.modelPreferences = MP.loadByMcuId(MCU_C, true)
     runFor(5)
-    expect(pageUi ~= nil and pageUi.config.model_theme_preflight == "nil",
-      "the page did not drop the missing theme (control): " .. tostring(pageUi and pageUi.config.model_theme_preflight))
+    expect(pageUi ~= nil and pageUi.config.model_theme_preflight == "system/no_such_theme",
+      "the page did not keep the missing theme (control): " .. tostring(pageUi and pageUi.config.model_theme_preflight))
     session.mcu_id = nil
     session.modelPreferences = nil
     runFor(5)
