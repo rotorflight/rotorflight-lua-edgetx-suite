@@ -160,6 +160,9 @@ up is not listed at all: a feature switched off, no packs for this model, or fir
 connected. While the firmware's version is not known, without a connection or before the board has
 said it, a row that needs a newer one is grey rather than gone.
 
+**The header is one line**: the heading on the left takes the room the header's message on the right never needs, and a
+smaller face where it would still not fit.
+
 **The header's line says how things stand**, one message by rank: *SENDING...* or *NOT SAVED*, or *Could
 not open* for a page the tool could not open, until the next detent or press; then *Connection error*,
 in the error colour, *Not connected* or *Connecting*, in the warning colour; then *Connected*, in green. A tap on it shows the details the tool's connection
