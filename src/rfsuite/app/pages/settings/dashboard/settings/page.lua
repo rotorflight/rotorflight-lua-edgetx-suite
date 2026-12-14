@@ -555,8 +555,8 @@ function M.build(ctx)
 
   -- A picked model that is not connected keeps its page when a connected model's link drops: its
   -- edit does not need that link. The connected model's page leaves as every page does.
-  if ui.activeScope == "model" and EditTarget.picked() ~= nil then
-    local _, _, connected = EditTarget.current()
+  if ui.activeScope == "model" and editTarget().picked() ~= nil then
+    local _, _, connected = editTarget().current()
     M.handlesDisconnect = (connected == false) or nil
   else
     M.handlesDisconnect = nil
@@ -570,7 +570,7 @@ function M.build(ctx)
       local scopeText = t(ctx.i18n, "scope_model_banner", "Per-model settings")
       local name = editedModelName()
       if name then scopeText = scopeText .. ": " .. name end
-      local _, _, connected = EditTarget.current()
+      local _, _, connected = editTarget().current()
       if connected then scopeText = scopeText .. " " .. t(ctx.i18n, "scope_connected", "(connected)") end
       ctx.children[#ctx.children + 1] = {
         type = "rectangle", x = ctx.x, y = ctx.y, w = ctx.w, h = SCOPE_LABEL_H + 6,
