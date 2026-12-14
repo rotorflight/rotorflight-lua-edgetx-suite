@@ -76,6 +76,16 @@ local function readPicked(target)
   if not (CS and P) then return nil, "unavailable" end
   local store = CS.new({ name = "model preferences", schema = P.MODEL_SCHEMA })
   local prefs, info = store:load(target.path, { recover = false, legacy = false, messages = {} })
+  -- A read cut off at the instruction limit (the tool runs inside the dashboard there) is no
+  -- verdict on the file: the stop is raised on, as the settings page does with its own loads, and
+  -- the next build reads again.
+  local err = type(info) == "table" and info.error or nil
+  if err ~= nil then
+    local isStop = _G.rfsuite and _G.rfsuite.isCpuLimitError
+    if (type(isStop) == "function" and isStop(err)) or string.find(tostring(err), "CPU limit", 1, true) then
+      error(err, 0)
+    end
+  end
   if type(info) ~= "table" or not info.found or info.error or type(prefs) ~= "table" then
     log("warn", "edit target %s: store not read (%s)", tostring(target.mcuId),
       tostring(info and (info.error or (not info.found and "not found")) or "no answer"))
@@ -153,6 +163,9 @@ function M.current()
     end
     -- Read again where the copy was dropped, but not on every call after a read that failed.
     if target.prefs == nil and not target.unreadable then readPicked(target) end
+    -- A picked store that cannot be read has no table, and then no model either: a module that
+    -- reads now records no model, and nothing it holds can be saved for this one later.
+    if target.prefs == nil then return nil, nil end
     log("trace", "edit target %s: its own store (connected: %s)", tostring(target.mcuId), tostring(live))
     return target.mcuId, target.prefs, false
   end

@@ -291,7 +291,7 @@ local function run()
     -- The shared store saves A next, numbered from A's own file.
     assert(world.MP.saveByMcuId(MCU_A, world.session.modelPreferences))
     local genAfter = generationOf(readFile(world.pathA))
-    check(genA ~= nil and (genAfter == genA + 1 or genAfter == 1), tag .. "A's next generation follows A's file ("
+    check(genA ~= nil and genAfter == genA + 1, tag .. "A's next generation follows A's file ("
       .. tostring(genA) .. " -> " .. tostring(genAfter) .. ")")
     world.Target.clear()
   end
@@ -398,6 +398,13 @@ local function run()
   -- 7. A store that does not parse, or is not there, is not picked and not written.
   do
     local world = newWorld()
+    -- Picked while readable, unreadable afterwards: no model to edit, so nothing is read for it.
+    world.Target.set(MCU_B)
+    local gf = io.open(world.pathB, "w") gf:write("this is not a store {") gf:close()
+    world.session.dashboardEditTarget.prefs = nil
+    local idNow, tableNow = world.Target.current()
+    check(idNow == nil and tableNow == nil, "picked, then unreadable: no model to edit (" .. tostring(idNow) .. ")")
+    world.Target.clear()
     local f = io.open(world.pathB, "w")
     f:write("this is not a store {")
     f:close()
@@ -414,6 +421,24 @@ local function run()
     lf:close()
     local okLegacy, whyLegacy = world.Target.set(legacyId)
     check(okLegacy == false and readFile(legacyPath) == nil, "former format only: not picked, no store written (" .. tostring(whyLegacy) .. ")")
+    -- A read cut off at the instruction limit is raised on, and is no verdict on the file.
+    assert(world.MP.saveByMcuId(MCU_B, { dashboard = { overrides = true } }))
+    local okB = world.Target.set(MCU_B)
+    check(okB == true, "limit case: B picked while readable")
+    -- The store's load answers a stop inside the file's chunk as its error (lib/config_store.lua
+    -- runs the chunk under pcall); one is put in that place here.
+    local CS = _G.rfsuite.require("lib/config_store.lua")
+    local realNew = CS.new
+    CS.new = function(...)
+      local store = realNew(...)
+      store.load = function(self, path)
+        return self:defaults(), { path = path, found = true, error = "CPU limit exceeded" }
+      end
+      return store
+    end
+    local raised, stop = pcall(world.Target.tableFor, MCU_B)
+    CS.new = realNew
+    check(not raised and string.find(tostring(stop), "CPU limit", 1, true) ~= nil, "a read stopped at the limit is raised on (" .. tostring(stop) .. ")")
     local ok2 = world.Target.set("00000000000000000000AAAA")
     check(ok2 == false and readFile(world.MP.buildPath("00000000000000000000AAAA")) == nil, "absent store: not picked, not created")
   end
@@ -427,7 +452,8 @@ local function run()
     _G.mkdir(_G.rfsuite.paths.user .. "/dashboard")
     _G.mkdir(userDir)
     local f = assert(io.open(userDir .. "/configure.lua", "w"))
-    f:write("local M = {}\nfunction M.build(ctx) _G.__olderBuilt = (_G.__olderBuilt or 0) + 1 end\n"
+    f:write("local s = _G.rfsuite.session\n_G.__olderFactoryRead = s and s.mcu_id or \"none\"\n"
+      .. "local M = {}\nfunction M.build(ctx) _G.__olderBuilt = (_G.__olderBuilt or 0) + 1 end\n"
       .. "function M.onSave(ctx) _G.__olderSaved = (_G.__olderSaved or 0) + 1 return true end\n"
       .. "function M.onReload(ctx) _G.__olderReloaded = (_G.__olderReloaded or 0) + 1 return true end\nreturn M\n")
     f:close()
@@ -498,6 +524,23 @@ local function run()
       requestRebuild = function() end })
     check(world.Target.picked() == nil, "overview: a pick made elsewhere is cleared")
 
+    -- The older module made while A was connected and B picked (refused), then B connects with the
+    -- page open: the module is made again, so what it read at its making is B's.
+    -- A fresh page, as the host gives one on every open (it drops the page when it is left).
+    Page = mutated(PAGE)()
+    world.Target.set(MCU_B)
+    local menuOlder = "settings_dashboard_model_" .. hex("user/older") .. "_page"
+    _G.__olderFactoryRead = nil
+    build(menuOlder)
+    check(_G.__olderFactoryRead == MCU_A, "older module refused: made while A was connected (" .. tostring(_G.__olderFactoryRead) .. ")")
+    world.session.mcu_id, world.session.modelPreferences = MCU_B, world.MP.loadByMcuId(MCU_B, true)
+    _G.__olderBuilt = 0
+    build(menuOlder)
+    check(_G.__olderFactoryRead == MCU_B and _G.__olderBuilt == 1, "older module allowed once B connects: made again for B ("
+      .. tostring(_G.__olderFactoryRead) .. ")")
+    world.session.mcu_id, world.session.modelPreferences = MCU_A, world.MP.loadByMcuId(MCU_A, true)
+    world.Target.clear()
+
     _G.__olderBuilt = 0
     ok, err, text = build("settings_dashboard_model_" .. hex("user/older") .. "_page")
     check(ok and _G.__olderBuilt == 1, "settings page, older module, nothing picked: opened for the connected model as before (" .. tostring(err or text) .. ")")
@@ -519,6 +562,12 @@ if selfTest then
       '    prefs = readPicked(s.dashboardEditTarget)\n', '' },
     { name = "a board identifying saved with the reload signal twice",
       '    P.bumpReloadCounter(P.getUserRoot(id))\n', '    P.bumpReloadCounter(P.getUserRoot(id))\n    P.bumpReloadCounter(P.getUserRoot(id))\n' },
+    { name = "a read stopped at the limit taken for an unreadable store",
+      '      error(err, 0)\n', '' },
+    { name = "an unreadable picked store still answered as a model",
+      '    if target.prefs == nil then return nil, nil end\n', '' },
+    { name = "the settings page keeps a refused module once it is allowed", file = PAGE,
+      'if refusedBefore and type(ui.activeModule) == "table" and not editRefused(ui.activeModule) then', 'if false then' },
     { name = "a store found only in the former format picked",
       '{ recover = false, legacy = false, messages = {} }', '{ recover = false, messages = {} }' },
     { name = "a board identifying saved without the reload signal",
@@ -526,8 +575,7 @@ if selfTest then
     { name = "the settings page writes the radio's preferences for a picked model", file = PAGE,
       'ctx = setmetatable({ savePreferences = function() return true end }, { __index = ctx })', '' },
     { name = "the settings page reloads a refused module", file = PAGE,
-      'if type(module) == "table" and type(module.onReload) == "function" and not editRefused(module) then',
-      'if type(module) == "table" and type(module.onReload) == "function" then' },
+      'type(module.onReload) == "function" and not editRefused(module)\n', 'type(module.onReload) == "function"\n' },
     { name = "a save for another model than read for",
       'if not standard and readFor ~= id then', 'if false then' },
     { name = "the settings page opens an older module for a picked model", file = PAGE,

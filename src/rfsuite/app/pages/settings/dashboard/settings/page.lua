@@ -316,6 +316,7 @@ local function loadThemeModule(ctx)
     ui.activeThemeConfigPath = nil
     ui.activePageId = nil
     ui.activeScope = nil
+  ui.activeRefused = nil
     ui.activePage = nil
     ui.activeTheme = nil
     ui.activeModule = nil
@@ -327,6 +328,14 @@ local function loadThemeModule(ctx)
   -- load has finished, so a build stopped part-way through it -- at the instruction limit, which
   -- ui/home.lua answers by building again on the next pass -- loads again rather than finding
   -- a module that was never loaded.
+  -- A module this page refused, now allowed (the picked model has connected), is loaded again: it
+  -- may have read the connected model of the moment it was made, and that is not this model.
+  local refusedBefore = ui.activeRefused == true
+  if refusedBefore and type(ui.activeModule) == "table" and not editRefused(ui.activeModule) then
+    loadedThemeConfigs[tostring(ui.activeThemeConfigPath and ui.activeTheme and ui.activeTheme.configurePath) .. "|" .. tostring(scope)] = nil
+    ui.activeModule = nil
+    ui.activeRefused = nil
+  end
   if ui.activeThemeConfigPath == path and ui.activePageId == pageId and ui.activeScope == scope
     and ui.activeModule ~= nil then
     setContextPage(ctx)
@@ -374,6 +383,7 @@ local function loadThemeModule(ctx)
     loaded = {}
   end
   ui.activeModule = loaded
+  ui.activeRefused = editRefused(loaded) or nil
   return loaded
 end
 
@@ -392,6 +402,7 @@ local function discardForReload()
   ui.activeThemeConfigPath = nil
   ui.activePageId = nil
   ui.activeScope = nil
+  ui.activeRefused = nil
   ui.activePage = nil
   ui.activeTheme = nil
   ui.activeModule = nil
@@ -409,7 +420,8 @@ function M.onReload(ctx)
   ensureLoaded(ctx.preferences)
   local module = loadThemeModule(ctx)
   -- A refused module is not reloaded either: its reload reads the session, the connected model.
-  if type(module) == "table" and type(module.onReload) == "function" and not editRefused(module) then
+  if type(module) == "table" and type(module.onReload) == "function" and not editRefused(module)
+    and (ui.activeScope ~= "model" or modelStoreReady()) then
     local result = module.onReload(ctx)
     ui.reloadOwed = nil
     return result
@@ -491,7 +503,7 @@ function M.build(ctx)
   -- read before, beside whatever its factory has set up afresh since. The build after it runs the
   -- theme's reload first, so the page shows what is stored now.
   if ui.reloadOwed == "callback" and type(module) == "table" and type(module.onReload) == "function"
-    and not editRefused(module) then
+    and not editRefused(module) and (ui.activeScope ~= "model" or modelStoreReady()) then
     emitLog("theme settings reload stopped before the theme's own reload, run by the build", "debug")
     module.onReload(ctx)
   end
@@ -601,6 +613,7 @@ function M.onClose()
   ui.activeThemeConfigPath = nil
   ui.activePageId = nil
   ui.activeScope = nil
+  ui.activeRefused = nil
   ui.activePage = nil
   ui.activeTheme = nil
   ui.activeModule = nil
