@@ -3125,6 +3125,8 @@ local function updateConnectionState(self)
       elseif audioState then
         -- Not known to be the same flight: what was owed or said in the one before does not count.
         audioState.fuelEmptyOwed, audioState.fuelEmptySpoken, audioState.fuelSeenPositive = nil, nil, false
+        -- A flight that went on and ended without a fuel reading has not used this up.
+        audioState.seedInitialFuel = nil
       end
       if softTimeoutReady and not self._flightWentOn then
         widgetLog(self, "Splash soft-timeout reached; continuing without full startup prerequisites", "warn")

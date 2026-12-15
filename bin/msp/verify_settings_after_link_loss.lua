@@ -15,6 +15,8 @@
 --   late         the link goes after the flight time was spoken: it is spoken once;
 --   fuel         nothing set for the model, the pack emptying: "battery empty" at the reserve after each loss,
 --                as often as without one, also when the reserve is reached while the link is away;
+--   no fuel      the flight goes on and no fuel reading comes before it ends: the fuel level is announced
+--                after the landing and for the next connection, and in a flight that goes on it is not;
 --   soon         a fault that is there from the loss on is spoken within seconds of the return, while the
 --                version and id reads stay owed and the connect tasks run after the landing;
 --   landing      after the landing the board is asked who it is, and an answer from another board brings
@@ -93,8 +95,11 @@ local function pushFrame()
   -- The pack's voltage and what is used of it, the board's own fuel figure, BEC voltage, ESC temperature.
   local function u16(id, v) add(id >> 8, id & 0xFF, (v >> 8) & 0xFF, v & 0xFF) end
   u16(0x1011, w.vbat or 2400)
-  u16(0x1013, w.used or 1500)
-  add(0x10, 0x14, w.fuel or 60)
+  -- `w.noFuel`: neither the capacity used nor the fuel figure is in the frame (cycle() empties their rows).
+  if not w.noFuel then
+    u16(0x1013, w.used or 1500)
+    add(0x10, 0x14, w.fuel or 60)
+  end
   u16(0x1081, w.bec or 800)
   add(0x10, 0xA0, w.esc or 50)
   Stubs.pushFrame(0x88, frame)
@@ -175,6 +180,7 @@ local function cycle(widget)
   -- The radio's own link rows, which the dashboard waits for beside the flight controller's.
   Stubs.sensors["RQly"] = w.linkDown and 0 or 100
   Stubs.sensors["1RSS"] = w.linkDown and 0 or -60
+  if w.noFuel then Stubs.sensors["Capa"], Stubs.sensors["Bat%"] = nil, nil end
   local rssi = _G.getRSSI
   if w.linkDown then
     -- EdgeTX marks every value old again every 10 ms while nothing is received (telemetryInterrupt10ms),
@@ -265,9 +271,11 @@ local function saveSettings(mcu, alertVolts)
 end
 
 -- A connected world with the board's SmartFuel on, the settings read from the card, one minute on.
-local function connected(host, withSettings)
+-- `noFuel`: a craft that sends no fuel reading.
+local function connected(host, withSettings, noFuel)
   HOST = host
   local widget = newWorld()
+  w.noFuel = noFuel
   FC.replies[SMARTFUEL_CONFIG] = { 3, 10, 50, 40 }
   sounds = {}
   _G.playFile = function(path) sounds[#sounds + 1] = { at = w.cycle, path = tostring(path) } end
@@ -395,6 +403,50 @@ for _, case in ipairs({ { 0, 50 }, { 2, 50 }, { 10, 50 }, { 60, 50 }, { 2, 500 }
   end
   check(n >= 1 and n <= emptyCalls, string.format("fuel, link away %.1f s from %.1f s: battery empty at the reserve, no oftener than without a loss",
     loss / 10, at / 10), string.format("%d against %d", n, emptyCalls))
+end
+
+-- --- no fuel reading before the flight ends -------------------------------------------------------
+-- A craft that sends none. `how`: the first one comes in flight, after the landing, or with the next connection.
+-- A flight of 10 s after the return lands before the start screen's own timeout of 25 s, one of 30 s after it.
+for _, case in ipairs({ { "in flight", 100 }, { "after the landing", 100 }, { "after the landing", 300 },
+  { "with the next connection", 100 }, { "with the next connection", 300 } }) do
+  local how, rest = case[1], case[2]
+  local name = string.format("no fuel, %d s in flight after the return, first reading %s", rest // 10, how)
+  local widget = connected("dashboard", false, true)
+  w.armed = true
+  run(widget, 100)
+  w.linkDown = true
+  w.forget()
+  run(widget, 60)
+  w.linkDown = false
+  run(widget, rest)
+  local audioState = widget.audioState
+  check(widget.connectionReady == true and audioState.initialFuelAnnounced ~= true, name .. ": the dashboard is up and no fuel level was taken")
+  if how ~= "in flight" then
+    w.armed = false
+    run(widget, 100)
+  end
+  if how == "with the next connection" then
+    w.linkDown = true
+    w.forget()
+    run(widget, 60)
+    w.linkDown = false
+  end
+  local from = w.cycle
+  -- A full pack: the flight controller's raw figure and the one without the reserve are the same then, and no
+  -- step is crossed between the two.
+  w.noFuel, w.used, w.fuel = false, 0, 100
+  run(widget, how == "in flight" and 200 or 600)
+  -- A level is a number up to 100; the capacity, spoken with the same sound, is above that.
+  local levels = 0
+  for _, snd in ipairs(sounds) do
+    if snd.at > from and type(snd.value) == "number" and snd.value <= 100 then levels = levels + 1 end
+  end
+  if how == "in flight" then
+    check(audioState.initialFuelAnnounced == true and levels == 0, name .. ": taken, and not announced", tostring(levels))
+  else
+    check(widget.connectionReady == true and levels == 1, name .. ": the level is announced once", tostring(levels))
+  end
 end
 
 -- --- how soon after the return ---------------------------------------------------------------------
