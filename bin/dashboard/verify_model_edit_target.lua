@@ -415,8 +415,9 @@ local function run()
     check(req(world) == (reqBefore % 32) + 1, "B identifying: the reload request moved once")
   end
 
-  -- 5b. A save of B that stops between the old file and the new one: the next Save finishes it, with
-  -- what is on the page and the rest of B's store; a pick made anew still writes nothing.
+  -- 5b. A save of B that stops between the old file and the new one leaves the new one under its
+  -- temporary name, the only copy there is. Nothing here writes over it: a Save pressed again is
+  -- refused, a pick made anew too, and the connect of B brings the file back with the edit.
   do
     local world = newWorld()
     world.Target.set(MCU_B)
@@ -431,19 +432,15 @@ local function run()
     end
     local ok, err = world.Target.save(id)
     _G.rename = realRename
-    check(ok == false and err == "rename" and readFile(world.pathB) == nil, "save cut off: the failure is said (" .. tostring(err) .. ")")
-    local again = world.Target.tableFor(id)
-    check(type(again) == "table" and again.craft.name == craft, "save cut off: B can be edited again without its board")
-    if type(again) == "table" then
-      again.dashboard.cfg_system_grid_scheme = "light"
-      check(world.Target.save(id) == true, "save cut off: the next Save goes through")
-      local after = world.readStore(world.pathB)
-      check(after.dashboard.cfg_system_grid_scheme == "light" and after.craft.name == craft, "save cut off: B's file holds it and the rest")
-    end
-    -- Left behind by something else, it is the connect's to finish.
-    world.Target.clear()
-    assert(os.rename(world.pathB, world.pathB .. ".tmp"))
-    check(world.Target.set(MCU_B) == false and readFile(world.pathB) == nil, "save cut off: a pick made anew finishes nothing")
+    local kept = readFile(world.pathB .. ".tmp")
+    check(ok == false and err == "rename" and readFile(world.pathB) == nil and kept ~= nil,
+      "save cut off: the failure is said, the new file kept (" .. tostring(err) .. ")")
+    check(world.Target.tableFor(id) == nil and world.Target.save(id) == false, "save cut off: the next Save is refused")
+    check(world.Target.set(MCU_B) == false, "save cut off: B cannot be picked anew")
+    check(readFile(world.pathB .. ".tmp") == kept and readFile(world.pathB) == nil, "save cut off: the only copy is untouched")
+    local back = world.MP.loadByMcuId(MCU_B, true)
+    check(back.dashboard.cfg_system_grid_scheme == "dark" and back.craft.name == craft and readFile(world.pathB) == kept,
+      "save cut off: the connect brings the file back with the edit")
   end
 
   -- 6. Values read for B, the pick changed to nothing before the save: nothing of B's reaches A's
@@ -970,8 +967,7 @@ if selfTest then
       '    -- The list edits no model: a model picked before is not edited any more.\n    EditTarget.clear()\n', '' },
     { name = "the settings page keeps a pick on the standard values", file = PAGE,
       'if scope ~= "model" and pickOnSession() then editTarget().clear() end', '' },
-    { name = "a save cut off not finished by the next one", 'if err == "rename" then target.unfinished = true end', '' },
-    { name = "a pick finishing a save that is not its own", 'recover = target.unfinished == true', 'recover = true' },
+    { name = "a save cut off finished without its board", '{ recover = false, legacy', '{ recover = true, legacy' },
     { name = "an unreadable store picked",
       'if type(info) ~= "table" or not info.found or info.error or type(prefs) ~= "table" then', 'if false then' },
   }
