@@ -462,7 +462,8 @@ end
 local THEMES_SHARE, ORDER_FROM = 0.4, 0.9
 
 local function listProgress()
-  if ui.job and ui.job.done and ui.rows then return 1 end
+  -- Full once the order holds for the model connected now: for another one the stores may be read again.
+  if ui.job and ui.job.done and ui.rows then return ui.rowsLive == connectedId() and 1 or ORDER_FROM end
   if ui.job and ui.job.done and ui.sort then
     local total = ui.job.records and #ui.job.records or 0
     return ORDER_FROM + (1 - ORDER_FROM) * (total > 0 and (ui.sort.next - 1) / total or 1)

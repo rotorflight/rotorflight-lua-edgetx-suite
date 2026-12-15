@@ -1328,6 +1328,14 @@ local function run()
     local Overlay = _G.rfsuite.require("ui/loading_overlay.lua")
     local realAppend, bar = Overlay.append, nil
     Overlay.append = function(children, opts) bar = opts return realAppend(children, opts) end
+    -- A world whose overlay tells `bar` too: every world has modules of its own.
+    local function barWorld()
+      local world = newWorld()
+      local own = _G.rfsuite.require("ui/loading_overlay.lua")
+      local append = own.append
+      own.append = function(children, opts) bar = opts return append(children, opts) end
+      return world
+    end
     build(world8)
     local ui8
     for i = 1, 200 do
@@ -1371,7 +1379,7 @@ local function run()
       for pass = 1, passes do
         bar = nil
         build(world)
-        if not bar then return true end
+        if not bar then return pass > 1 end
         local standing = bar
         local function look()
           local now = standing.progress()
@@ -1385,9 +1393,7 @@ local function run()
       end
       return false
     end
-    Overlay.append = function(children, opts) bar = opts return realAppend(children, opts) end
-
-    local world9 = newWorld()
+    local world9 = barWorld()
     for i = 1, 20 do
       assert(world9.MP.saveByMcuId(string.format("%024X", 4096 + i), { dashboard = {}, craft = { name = "Bar " .. i } }))
     end
@@ -1395,24 +1401,33 @@ local function run()
     check(follow(world9, seen, 120) and not seen.back, "loading: the order of 25 models does not set the bar back (" .. tostring(seen.back) .. ")")
     check(seen.at == 1, "loading: the bar that stands when the order ends is full (" .. tostring(seen.at) .. ")")
 
-    local world10 = newWorld()
-    local ui10 = stateOf(world10)
-    local connected, reread, firstJob = false, false, nil
-    seen = { at = 0 }
-    local drawn = follow(world10, seen, 120, function()
-      if ui10.job and ui10.job.records and not connected then
-        firstJob, connected = ui10.job, true
-        assert(world10.MP.saveByMcuId(MCU_F, { dashboard = {}, craft = { name = "Foxtrot" } }))
-        world10.session.mcu_id = MCU_F
-        world10.session.modelPreferences = world10.MP.loadByMcuId(MCU_F, true)
-      elseif firstJob and ui10.job and ui10.job ~= firstJob then
-        reread = true
+    -- The new model connects while the stores are read, or before the last pass that orders them.
+    for _, during in ipairs({ "read", "order" }) do
+      local world10 = barWorld()
+      for i = 1, 20 do
+        assert(world10.MP.saveByMcuId(string.format("%024X", 4096 + i), { dashboard = {}, craft = { name = "Bar " .. i } }))
       end
-    end)
-    check(drawn and reread and not seen.back, "loading: stores read again for a new model do not set the bar back ("
-      .. tostring(reread) .. ", " .. tostring(seen.back) .. ")")
+      local ui10 = stateOf(world10)
+      local connected, reread, firstJob, again = false, false, nil, 0
+      seen = { at = 0 }
+      local drawn = follow(world10, seen, 120, function()
+        local now = ui10.job and ui10.job.records and (during == "read" or (ui10.sort and ui10.sort.next > 20))
+        if now and not connected then
+          firstJob, connected = ui10.job, true
+          assert(world10.MP.saveByMcuId(MCU_F, { dashboard = {}, craft = { name = "Foxtrot" } }))
+          world10.session.mcu_id = MCU_F
+          world10.session.modelPreferences = world10.MP.loadByMcuId(MCU_F, true)
+        elseif firstJob and ui10.job and ui10.job ~= firstJob then
+          reread = true
+          if not ui10.job.done then again = math.max(again, seen.at) end
+        end
+      end)
+      check(drawn and reread and not seen.back, "loading: stores read again for a new model do not set the bar back ("
+        .. during .. ", " .. tostring(reread) .. ", " .. tostring(seen.back) .. ")")
+      check(again > 0 and again < 1, "loading: nor does the bar stand full while they are (" .. during .. ", " .. tostring(again) .. ")")
+    end
 
-    local world11 = newWorld()
+    local world11 = barWorld()
     openModel(world11, "Bravo")
     world11.page.onClose({ menu = { getCurrentMenuId = function() return "settings_dashboard_model_73797374656d2f67726964_page" end } })
     bar = nil
@@ -1435,8 +1450,6 @@ local function run()
     build(world11)
     check(left > 0, "loading: the visit before was left part way (" .. tostring(left) .. ")")
     check(bar ~= nil and bar.progress() == 0, "loading: the next visit's bar starts empty (" .. tostring(bar and bar.progress()) .. ")")
-    Overlay.append = realAppend
-
     -- Armed, the host calls no wakeup: the list and a model's page are drawn by their builds alone.
     local world7 = newWorld()
     world7.armed = true
@@ -1533,7 +1546,8 @@ if selfTest then
     { name = "a model's page not held once its board's id is gone", 'M.handlesDisconnect = EditTarget.picked() ~= nil or nil', 'M.handlesDisconnect = (live ~= nil and EditTarget.picked() ~= nil) or nil' },
     { name = "the connected model's page not held", 'M.handlesDisconnect = EditTarget.picked() ~= nil or nil', 'M.handlesDisconnect = (EditTarget.picked() ~= nil and EditTarget.picked() ~= live) or nil' },
     { name = "the bar going back when a reading starts over", '  if at < bar.at then bar.base = bar.shown end\n', '' },
-    { name = "the bar short of its end once the order is made", '  if ui.job and ui.job.done and ui.rows then return 1 end\n', '' },
+    { name = "the bar short of its end once the order is made", '  if ui.job and ui.job.done and ui.rows then return ui.rowsLive == connectedId() and 1 or ORDER_FROM end\n', '' },
+    { name = "the bar full before the stores are read again", 'return ui.rowsLive == connectedId() and 1 or ORDER_FROM end', 'return 1 end' },
     { name = "the next visit's bar going on from the last one", 'ui.themes, ui.themeScan, ui.bar = nil, nil, nil', 'ui.themes, ui.themeScan = nil, nil' },
     { name = "a folder of the scan ending beside its own end", '    if at.entry > #at.entries then return src.to end\n', '', file = SCAN_LIB },
     { name = "the themes read in one call", 'if not ThemeLoad.ready(', 'ui.themes = ui.themes or DashboardLib.listThemes()\n  if not ThemeLoad.ready(' },
@@ -1591,7 +1605,8 @@ if selfTest then
     failures, checks = 0, 0
     local ok, err = pcall(run)
     print(string.format("self-test %s: %d of %d checks fail%s", m.name, failures, checks, ok and "" or (" (raised: " .. tostring(err) .. ")")))
-    if (ok and failures == 0) or (not ok and string.find(tostring(err), "mutation anchor", 1, true)) then bad = bad + 1 end
+    -- Caught is a check that failed. A raise alone is not: the change may not compile or apply.
+    if failures == 0 then bad = bad + 1 end
   end
   if bad > 0 then
     print("FAIL self-test: " .. bad .. " mutation(s) passed every check")
