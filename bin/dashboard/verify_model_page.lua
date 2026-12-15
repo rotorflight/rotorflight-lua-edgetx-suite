@@ -1225,7 +1225,7 @@ if selfTest then
     { name = "the model's missing theme label cut at its remark", 'label = notInstalledLabel(folderOf(stored), " (" .. t(i18n, "theme_not_installed", "not installed") .. ")",', 'label = (folderOf(stored) .. " (" .. t(i18n, "theme_not_installed", "not installed") .. ")") or notInstalledLabel("", "",' },
     { name = "the model's missing theme cut on half a UTF-8 character", 'if not b or b < 0x80 or b >= 0xC0 then break end\n      n = n - 1\n    end\n    if textWidth(string.sub(folder', 'if true then break end\n      n = n - 1\n    end\n    if textWidth(string.sub(folder' },
     { name = "the model's missing theme dropped for the remark", 'return string.sub(folder, 1, best) .. ELLIPSIS .. suffix', 'return ELLIPSIS .. suffix' },
-    { name = "the model's theme selects at the default width", 'return math.max(172, math.floor((tonumber(w) or 0) * COMBO_SHARE))', 'return 172' },
+    { name = "the model's theme selects at the default width", 'lastW, lastComboW = w, math.max(172, math.floor((tonumber(w) or 0) * COMBO_SHARE))', 'lastW, lastComboW = w, 172' },
     { name = "the tile only with themes", '      entries, modelEntries, menus = first, firstModel, firstMenus', '      if #found == 0 then first, firstMenus = {}, {} end\n      entries, modelEntries, menus = first, firstModel, firstMenus', file = BUILDER },
   }
   local bad = 0

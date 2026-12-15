@@ -647,8 +647,12 @@ end
 -- screen. A folder name too long for the select is cut with "..." before the remark.
 local COMBO_SHARE = 0.45
 local COMBO_PAD = 36
+local lastW, lastComboW
 local function comboWidth(w)
-  return math.max(172, math.floor((tonumber(w) or 0) * COMBO_SHARE))
+  if w ~= lastW then
+    lastW, lastComboW = w, math.max(172, math.floor((tonumber(w) or 0) * COMBO_SHARE))
+  end
+  return lastComboW
 end
 
 -- A theme select at comboWidth, as on the Theme page: Controls.appendComboSelect draws its select
