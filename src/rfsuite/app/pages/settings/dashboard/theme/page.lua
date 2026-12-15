@@ -315,6 +315,26 @@ local function comboWidth(w)
   return math.max(172, math.floor((tonumber(w) or 0) * COMBO_SHARE))
 end
 
+-- A theme select at comboWidth: Controls.appendComboSelect draws its select 172 wide, so the select
+-- is widened to the left afterwards and the label shortened by as much; the help button and the row
+-- stay where they are. Only these selects pay for it.
+local function appendThemeSelect(children, x, y, w, label, options, value, onSelect, opts)
+  local first = #children + 1
+  local used = Controls.appendComboSelect(children, x, y, w, label, options, value, onSelect, opts)
+  local grow = math.min(comboWidth(w), w) - math.min(172, w)
+  if grow > 0 then
+    for i = first, #children do
+      local c = children[i]
+      if c.type == "choice" then
+        c.x, c.w = c.x - grow, c.w + grow
+      elseif c.type == "label" then
+        c.w = c.w - grow
+      end
+    end
+  end
+  return used
+end
+
 -- A text's width in the standard font. A stop at the instruction limit is raised on, so the build
 -- is retried; only a radio that cannot measure falls back to the estimate.
 local function textWidth(text)
@@ -416,23 +436,23 @@ end
 local function appendPhaseOverrides(children, x, y, w, i18n, prefix, options, active)
   local used = 0
 
-  used = used + Controls.appendComboSelect(
+  used = used + appendThemeSelect(
     children, x, y + used, w,
     t(i18n, "theme_inflight_override", "Inflight Override"),
     optionsFor(prefix .. "inflight", options, i18n, comboWidth(w)),
     getThemeId(prefix .. "inflight"),
     function(id) setOptionalThemeFromId(prefix .. "inflight", id) end,
-    { active = active, comboW = comboWidth(w), helpText = t(i18n, "help_inflight_override",
+    { active = active, helpText = t(i18n, "help_inflight_override",
       "Another theme while flying; Use theme above keeps the theme of this section.") }
   )
 
-  used = used + Controls.appendComboSelect(
+  used = used + appendThemeSelect(
     children, x, y + used, w,
     t(i18n, "theme_postflight_override", "Postflight Override"),
     optionsFor(prefix .. "postflight", options, i18n, comboWidth(w)),
     getThemeId(prefix .. "postflight"),
     function(id) setOptionalThemeFromId(prefix .. "postflight", id) end,
-    { active = active, comboW = comboWidth(w), helpText = t(i18n, "help_postflight_override",
+    { active = active, helpText = t(i18n, "help_postflight_override",
       "Another theme after the flight; Use theme above keeps the theme of this section.") }
   )
 
@@ -642,13 +662,13 @@ function M.build(ctx)
 
   -- One theme for everything that is not the connected model. It carries all three flight
   -- phases, which it declares and switches between itself.
-  cursorY = cursorY + Controls.appendComboSelect(
+  cursorY = cursorY + appendThemeSelect(
     children, x, cursorY, w,
     t(i18n, "theme", "Theme"),
     optionsFor("theme_preflight", themeOptions, i18n, comboWidth(w)),
     getThemeId("theme_preflight"),
     function(id) setThemeFromId("theme_preflight", id) end,
-    { comboW = comboWidth(w), helpText = t(i18n, "help_theme",
+    { helpText = t(i18n, "help_theme",
       "The theme every model shows unless it has settings of its own; it covers the whole flight. A name with (not installed) is stored but not on the card; Default is drawn.") }
   )
 
@@ -699,13 +719,13 @@ function M.build(ctx)
       )
 
       if ui.config.overrides == true then
-        cursorY = cursorY + Controls.appendComboSelect(
+        cursorY = cursorY + appendThemeSelect(
           children, x, cursorY, w,
           t(i18n, "theme", "Theme"),
           optionsFor("model_theme_preflight", modelOptions, i18n, comboWidth(w)),
           getThemeId("model_theme_preflight"),
           function(id) setOptionalThemeFromId("model_theme_preflight", id) end,
-          { comboW = comboWidth(w), helpText = t(i18n, "help_model_theme", "This model's theme for the whole flight; Disabled keeps the theme above.") }
+          { helpText = t(i18n, "help_model_theme", "This model's theme for the whole flight; Disabled keeps the theme above.") }
         )
 
         if perPhase then
