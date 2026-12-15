@@ -332,9 +332,22 @@ local function run()
   -- edgetx_font_widths.lua): the lrg set at 800x480, the std set at 480x320.
   do
     local Widths = assert(loadfile(ROOT .. "/bin/dashboard/edgetx_font_widths.lua"))()
+    -- Byte by byte, as the font draws it: half a UTF-8 character draws nothing, so a cut that
+    -- ends inside one always looks as if it fits and only the character check can see it.
     local function widthIn(font, text)
-      local w = 0
-      for _, code in utf8.codes(tostring(text)) do w = w + (font[code] or 10) end
+      text = tostring(text)
+      local w, i = 0, 1
+      while i <= #text do
+        local b = string.byte(text, i)
+        local c = string.byte(text, i + 1)
+        if b < 0x80 then
+          w, i = w + (font[b] or 10), i + 1
+        elseif b >= 0xC2 and b < 0xE0 and c and c >= 0x80 and c < 0xC0 then
+          w, i = w + (font[(b - 0xC0) * 64 + (c - 0x80)] or 10), i + 2
+        else
+          i = i + 1
+        end
+      end
       return w
     end
     local SUFFIX = "... (not installed)"
@@ -342,7 +355,7 @@ local function run()
       _G.lcd = _G.lcd or {}
       local realSize = lcd.sizeText
       lcd.sizeText = function(text) return widthIn(screen.font, text), screen.font.line end
-      for _, folder in ipairs({ "mytheme", "competition-night-contrast-v2", "aaaaa\195\188berlang-very-long-theme-name" }) do
+      for _, folder in ipairs({ "mytheme", "competition-night-contrast-v2", "aaaaa\195\188berlang-very-long-theme-name", string.rep("\195\188", 40) }) do
         local radio = { theme_preflight = "user/" .. folder, theme_per_phase = false, model_overrides = false }
         local world = newWorld(radio, nil, false)
         local choices = build(world, screen.w)
