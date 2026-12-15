@@ -310,6 +310,9 @@ local function run()
     buildOnce(world)
     world.page.wakeup()
     world.page.onClose()
+    local steps, rebuilds = world.steps, world.rebuilds
+    world.page.wakeup()
+    check(world.steps == steps and world.rebuilds == rebuilds, "left while loading: nothing runs on after the page is closed")
     check(shown(build(world)["Theme#1"]) == "old (not installed)" and world.scans == 4, "left while loading: read again on the next visit")
   end
 
