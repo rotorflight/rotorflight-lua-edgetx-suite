@@ -1,0 +1,1 @@
+- **Alerts Setup gains three topics: ESC & Temps, Flight States, and Connect & Switching (`alerts_setup`)**

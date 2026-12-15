@@ -25,7 +25,7 @@ so it matches the code it was generated from.
   an entry (`id`, `title`, `menuId`, `icon`, `row`, `col`) are left out. What a condition
   does is not explained here.
 
-**146 entries, 123 of them open a page, 99 of those pages are documented.**
+**149 entries, 126 of them open a page, 102 of those pages are documented.**
 
 ## Diagrams
 
@@ -325,6 +325,12 @@ flowchart LR
   n23 --> n25
   n26["2. Link"]:::documented
   n23 --> n26
+  n27["3. ESC #amp; Temps"]:::documented
+  n23 --> n27
+  n28["4. Flight States"]:::documented
+  n23 --> n28
+  n29["5. Connect #amp; Switching"]:::documented
+  n23 --> n29
   classDef section stroke:#78909c,stroke-width:3px,font-weight:bold
   classDef menu stroke:#1e88e5,stroke-width:2px
   classDef documented stroke:#43a047,stroke-width:2px
@@ -552,10 +558,13 @@ Section `configuration`.
 | Wizards &rsaquo; Helicopter Setup &rsaquo; 18. Gyro check | `step_18` | `helicopter_setup_step_18_page` | `helicopter_setup` | [helicopter_setup.md](../pages/helicopter_setup.md) | `doneWhen = helicopterStepDone ( 18 )`, `enabledWhen = "fblConnected"`, `lockedWhileArmed = true`, `minApiVersion = { 12, 0, 10 }` |
 | Wizards &rsaquo; Helicopter Setup &rsaquo; 19. Finish | `step_19` | `helicopter_setup_step_19_page` | `helicopter_setup` | [helicopter_setup.md](../pages/helicopter_setup.md) | `doneWhen = helicopterStepDone ( 19 )`, `enabledWhen = "fblConnected"`, `lockedWhileArmed = true`, `minApiVersion = { 12, 0, 10 }` |
 | Wizards &rsaquo; Helicopter Setup &rsaquo; Setup history | `history` | `helicopter_setup_history_page` | `helicopter_setup` | [helicopter_setup.md](../pages/helicopter_setup.md) | `enabledWhen = "fblConnected"`, `lockedWhileArmed = true`, `minApiVersion = { 12, 0, 10 }` |
-| Wizards &rsaquo; Alerts Setup | `alerts_setup` | `alerts_setup_menu` | menu, 3 entries | &mdash; | `lockedWhileArmed = true` |
+| Wizards &rsaquo; Alerts Setup | `alerts_setup` | `alerts_setup_menu` | menu, 6 entries | &mdash; | `lockedWhileArmed = true` |
 | Wizards &rsaquo; Alerts Setup &rsaquo; Complete setup | `all` | `alerts_setup_page` | `alerts_setup` | [alerts_setup.md](../pages/alerts_setup.md) | `lockedWhileArmed = true` |
 | Wizards &rsaquo; Alerts Setup &rsaquo; 1. Battery | `step_01` | `alerts_setup_step_01_page` | `alerts_setup` | [alerts_setup.md](../pages/alerts_setup.md) | `lockedWhileArmed = true` |
 | Wizards &rsaquo; Alerts Setup &rsaquo; 2. Link | `step_02` | `alerts_setup_step_02_page` | `alerts_setup` | [alerts_setup.md](../pages/alerts_setup.md) | `lockedWhileArmed = true` |
+| Wizards &rsaquo; Alerts Setup &rsaquo; 3. ESC & Temps | `step_03` | `alerts_setup_step_03_page` | `alerts_setup` | [alerts_setup.md](../pages/alerts_setup.md) | `lockedWhileArmed = true` |
+| Wizards &rsaquo; Alerts Setup &rsaquo; 4. Flight States | `step_04` | `alerts_setup_step_04_page` | `alerts_setup` | [alerts_setup.md](../pages/alerts_setup.md) | `lockedWhileArmed = true` |
+| Wizards &rsaquo; Alerts Setup &rsaquo; 5. Connect & Switching | `step_05` | `alerts_setup_step_05_page` | `alerts_setup` | [alerts_setup.md](../pages/alerts_setup.md) | `lockedWhileArmed = true` |
 
 ## System
 

@@ -36,6 +36,9 @@ end
 local STEPS = {
   { path = "app/pages/alerts_setup/steps/battery.lua", labelKey = "step_battery", labelFallback = "Battery" },
   { path = "app/pages/alerts_setup/steps/link.lua", labelKey = "step_link", labelFallback = "Link" },
+  { path = "app/pages/alerts_setup/steps/esc.lua", labelKey = "step_esc", labelFallback = "ESC & Temps" },
+  { path = "app/pages/alerts_setup/steps/states.lua", labelKey = "step_states", labelFallback = "Flight States" },
+  { path = "app/pages/alerts_setup/steps/connect.lua", labelKey = "step_connect", labelFallback = "Connect & Switching" },
 }
 
 local function stepOfMenuId(menuId)

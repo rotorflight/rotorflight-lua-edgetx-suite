@@ -32,6 +32,9 @@ The menu lists the topics as tiles, as the helicopter setup lists its steps.
 | Complete setup | Every topic in order, from the first. *Back* on a topic's first card goes to the topic before. |
 | 1. Battery | The flight pack: the low-voltage alert, *Main Power Lost*, the SmartFuel callouts, and what is said on connect about the pack -- its capacity, the first SmartFuel reading and *Pack Not Full*. These rows sit on three Events pages: *Voltage*, *SmartFuel* and *On Connect*. |
 | 2. Link | The radio link and the telemetry over it: *Link Quality*, *Telemetry Lost*, *Telemetry Dropouts*, *TX Power*, *RSSI*, *Downlink*, *SNR* and *Downlink SNR* -- the *Link* page. |
+| 3. ESC & Temps | *ESC Temperature*, *MCU Temperature* and *ESC Load* -- the *ESC* page. The ESC temperature's two levels are not in this topic: it offers the switch but no card of levels; they are set on the *ESC* page -- radio-wide, or for a connected model its own -- and saving this topic leaves them as they are. |
+| 4. Flight States | What is said when the flight controller's state changes: arming (*Arming Flags*), the governor (*Governor State* and which of its states are spoken) and a rescue (*Rescue Active*, *Rescue Off*) -- the *Arming*, *Governor* and *Rescue* pages. |
+| 5. Connect & Switching | The model's name on connect (*Model Name*), the *PID Profile* and *Rate Profile* when they change, and an adjustment function's new value (*Adjustment Announcements*) -- the *On Connect*, *Profiles* and *Adjustments* pages. |
 
 A topic opened from its own tile also goes on to the next one at its end; *Exit* leaves at any card.
 
@@ -64,8 +67,8 @@ Nothing scrolls: what does not fit on one card goes on over the next, so a small
 | Card | What it shows |
 | --- | --- |
 | Choose | The topic's switches, each with a line saying what it does. Two rows that are both called *SmartFuel* on their Events pages are *SmartFuel callouts* and *SmartFuel on connect* here. The count in the header follows a switch at once, since each alarm that is on can add cards. The card itself stays as it is, except where a change decides whether more cards follow (the first alarm switched on, or the last one off): it is then drawn again with the other button. |
-| One card per alarm that is on | Named after the alarm: its levels, as on its Events page, under a line saying what they mean -- what *Warning* and *Critical* are spoken at, what *Hold* waits for. An alarm that is off, or has no level of its own, gets no card. |
-| Repeat | *Repeat* and *Haptic* of the Events pages the topic's switched-on alarms belong to, under a line saying what they do; for the battery also *Announce as*, and one card each for *Voltage* and *SmartFuel callouts*. Not shown while all of them are off. With only *Pack Not Full* on, the battery shows *Announce as* alone: it decides how *Pack Not Full* is spoken, while *Repeat* and *Haptic* do not apply to it. *Telemetry Lost* alone brings *Haptic* without *Repeat*, since it speaks once per loss, and *Telemetry Dropouts* alone *Repeat* without *Haptic*, since it never vibrates. |
+| One card per alarm that is on | Named after the alarm: its levels, as on its Events page, under a line saying what they mean -- what *Warning* and *Critical* are spoken at, what *Hold* waits for; for the governor, which of its states are spoken. An alarm that is off, or has no level of its own, gets no card. |
+| Repeat | *Repeat* and *Haptic* of the Events pages the topic's switched-on alarms belong to, under a line saying what they do; for the battery also *Announce as*, and one card each for *Voltage* and *SmartFuel callouts*. Not shown while all of them are off, and not in *Flight States* and *Connect & Switching*, whose rows are announcements rather than alerts. With only *Pack Not Full* on, the battery shows *Announce as* alone: it decides how *Pack Not Full* is spoken, while *Repeat* and *Haptic* do not apply to it. *Telemetry Lost* alone brings *Haptic* without *Repeat*, since it speaks once per loss, and *Telemetry Dropouts* alone *Repeat* without *Haptic*, since it never vibrates. |
 
 ## Notes
 
