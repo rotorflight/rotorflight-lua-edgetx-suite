@@ -405,9 +405,9 @@ function M.newThemeScan(forceRefresh)
     local at = pos
     local src = SCAN_SOURCES[at.source]
     if job.themes or src == nil then return 1 end
-    local count = at.entries and #at.entries or 0
-    if count == 0 then return src.from end
-    return src.from + (src.to - src.from) * (at.entry - 1) / count
+    if at.entries == nil then return src.from end
+    if at.entry > #at.entries then return src.to end
+    return src.from + (src.to - src.from) * (at.entry - 1) / #at.entries
   end
 
   function job.step()

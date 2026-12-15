@@ -191,7 +191,10 @@ local function buildOnce(world, width, armed)
   local children = {}
   world.page.build({
     children = children, x = 0, y = 0, w = width or 800, i18n = nil, preferences = world.prefs, armed = armed == true,
-    requestRebuild = function() world.rebuilds = world.rebuilds + 1 end,
+    requestRebuild = function()
+      if world.stopRequest then world.stopRequest = nil error("CPU limit", 0) end
+      world.rebuilds = world.rebuilds + 1
+    end,
   })
   return children
 end
@@ -301,12 +304,12 @@ local function run()
     world.lastScan = nil
     world = newWorld(radio, model, true)
     world.steps, world.whole = 0, 0
+    -- The host asks for the header before it builds the page, so the answer may not wait for the list.
+    check(world.page.getHeaderActions().save == true, "loading: Save stands in the header before the first build")
     first = buildOnce(world)
     check(showsText(first, "Reading the installed themes") and choicesIn(first) == 0,
       "loading: the first build draws the notice and no select (" .. choicesIn(first) .. ")")
     check((world.steps or 0) == 0 and (world.whole or 0) == 0, "loading: the first build reads no theme itself")
-    -- The host asks for the header before it builds the page, so the answer may not wait for the list.
-    check(world.page.getHeaderActions().save == true, "loading: Save stands in the header from the first build on")
     local reports = #world.reports
     world.page.onSave({ preferences = world.prefs, i18n = nil,
       savePreferences = function() world.radioSaves = world.radioSaves + 1 return true end,
@@ -357,6 +360,15 @@ local function run()
     world.page.wakeup()
     check(world.rebuilds > asked, "loading, stopped: the next pass asks for the build")
     check(choicesIn(buildOnce(world)) == 3, "loading, stopped: the page is drawn")
+    -- The request itself stopped before the host had it: made again on the next pass.
+    world = newWorld(radio, model, true)
+    buildOnce(world)
+    world.page.wakeup()
+    world.page.wakeup()
+    world.stopRequest = true
+    check(not pcall(world.page.wakeup) and world.rebuilds == 0, "request stopped: raised on, the host has none")
+    world.page.wakeup()
+    check(world.rebuilds == 1, "request stopped: made again on the next pass (" .. world.rebuilds .. ")")
   end
 
   -- Armed, the host calls no page's wakeup: the page is drawn by its build alone, also where the
@@ -710,9 +722,11 @@ if selfTest then
   local MUTATIONS = {
     { name = "the whole scan in one build", file = LOAD,
       'ui.themes = ui.themeScan.themes', 'ui.themes = lib.listThemes()' },
-    { name = "a loading bar that stays empty", file = LOAD, '  bar.progress = ui.themeScan.progress\n', '' },
+    { name = "a loading bar that stays empty", file = LOAD, '  bar.progress = function() return scan.progress() * share end\n', '' },
     { name = "a finished scan asks on every pass", file = LOAD, '    scan.asked = true\n', '' },
     { name = "the request noted before it is made", file = LOAD,
+      '    requestRebuild()\n    scan.asked = true\n', '    scan.asked = true\n    requestRebuild()\n' },
+    { name = "a scan that ended in a stopped pass never asks", file = LOAD,
       'if scan.step() and not scan.asked and requestRebuild then', 'if not scan.themes and scan.step() and requestRebuild then' },
     { name = "armed, the scan waits for a wakeup", file = LOAD, 'if armed then', 'if false then' },
     { name = "every build starts the scan over", file = LOAD,
@@ -748,8 +762,8 @@ if selfTest then
     local ok, err = pcall(run)
     print(string.format("self-test %s: %d of %d checks fail%s", m.name, failures, assertions,
       ok and "" or (" (raised: " .. tostring(err) .. ")")))
-    -- A mutation that does not apply proves nothing; one that makes the run raise is caught.
-    if (ok and failures == 0) or (not ok and string.find(tostring(err), "mutation anchor", 1, true)) then bad = bad + 1 end
+    -- Caught is a check that failed. A raise alone is not: the change may not compile or apply.
+    if failures == 0 then bad = bad + 1 end
   end
   if bad > 0 then
     print("FAIL self-test: " .. bad .. " mutation(s) passed every check")

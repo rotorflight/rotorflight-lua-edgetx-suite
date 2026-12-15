@@ -12,9 +12,11 @@
 local M = {}
 
 --- Whether the list is there. Until it is, the loading bar is appended to `children` and the page
---- draws nothing else; `bar` is what ui/loading_overlay.lua takes, and shows how far the scan is. `armed` is the build's: the host
---- calls no page's wakeup while the craft is armed, so the scan is then taken here in one go. That is
---- the tool on its own, which has no such limit; the dashboard closes the tool on arming.
+--- draws nothing else. `bar` is what ui/loading_overlay.lua takes, and shows how far the scan is;
+--- `bar.share` is the part of it the scan fills where the page reads something else after it.
+--- `armed` is the build's: the host calls no page's wakeup while the craft is armed, so the scan is
+--- then taken here in one go. That is the tool on its own, which has no such limit; the dashboard
+--- closes the tool on arming.
 function M.ready(ui, lib, children, bar, armed)
   if not ui.themes then
     ui.themeScan = ui.themeScan or lib.newThemeScan()
@@ -27,7 +29,8 @@ function M.ready(ui, lib, children, bar, armed)
     ui.themeScan = nil
     return true
   end
-  bar.progress = ui.themeScan.progress
+  local scan, share = ui.themeScan, bar.share or 1
+  bar.progress = function() return scan.progress() * share end
   local load = _G.rfsuite.require
   local overlay = load and load("ui/loading_overlay.lua")
     or assert(loadScript(_G.rfsuite.paths.core .. "/ui/loading_overlay.lua", "t"))()

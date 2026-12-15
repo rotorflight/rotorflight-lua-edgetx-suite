@@ -17,8 +17,8 @@ a model's own theme is set on its page under [*Per-Model Settings*](overrides.md
 Always available, with or without a flight controller connected.
 
 The first time the page is opened, a loading bar is shown while the installed themes are read, a few
-per step. With theme files the radio has not opened before this can take several seconds. The page is
-drawn once, when they are read.
+per step. With theme files the radio has not opened before this can take several seconds. The settings
+appear when the last one is read. While the craft is armed they are read in one go, without the bar.
 
 ## Settings
 

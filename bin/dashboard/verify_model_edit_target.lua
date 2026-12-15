@@ -499,7 +499,7 @@ local function run()
     _G.mkdir(userDir)
     local f = assert(io.open(userDir .. "/configure.lua", "w"))
     f:write("local s = _G.rfsuite.session\nlocal madeFor = s and s.mcu_id or \"none\"\n_G.__olderFactoryRead = madeFor\n_G.__olderRuns = (_G.__olderRuns or 0) + 1\n"
-      .. "local M = {}\nfunction M.build(ctx) _G.__olderBuilt = (_G.__olderBuilt or 0) + 1 end\n"
+      .. "local M = {}\nlocal run = _G.__olderRuns\nfunction M.build(ctx) _G.__olderBuilt = (_G.__olderBuilt or 0) + 1 _G.__olderShown = run end\n"
       .. "function M.onSave(ctx) _G.__olderSaved = (_G.__olderSaved or 0) + 1 _G.__olderSavedBy = madeFor return true end\n"
       .. "function M.onReload(ctx) _G.__olderReloaded = (_G.__olderReloaded or 0) + 1 return true end\nreturn M\n")
     f:close()
@@ -835,15 +835,20 @@ local function run()
       local bad = assert(io.open(pathA, "w"))
       bad:write("not a store {")
       bad:close()
+      local shownBefore = _G.__olderShown
       world.session.mcu_id, world.session.modelPreferences = nil, nil
-      build(menuOlder)
+      local gapOk, gapErr, text2 = build(menuOlder)
+      check(gapOk and string.find(text2, "Connect the flight controller to save this model's settings", 1, true) ~= nil
+        and _G.__olderShown == shownBefore, "older module, A's file unreadable in the gap: nothing to edit, and said (" .. tostring(gapErr or text2) .. ")")
       local fix = assert(io.open(pathA, "w"))
       fix:write(good)
       fix:close()
       local inBetween = _G.__olderRuns or 0
       world.session.mcu_id, world.session.modelPreferences = MCU_A, world.MP.loadByMcuId(MCU_A, true)
-      build(menuOlder)
-      check((_G.__olderRuns or 0) == inBetween, "older module, A's file unreadable in the gap, A back: A's module is shown again, not made anew")
+      _G.__olderShown = nil
+      local backOk, backErr = build(menuOlder)
+      check(backOk and (_G.__olderRuns or 0) == inBetween and _G.__olderShown ~= nil and _G.__olderShown == shownBefore,
+        "older module, A's file unreadable in the gap, A back: A's module is shown again, not made anew (" .. tostring(backErr or _G.__olderShown) .. ")")
       world.Target.clear()
     end
 

@@ -545,6 +545,21 @@ local function run()
         if done then break end
       end
       _G.dir = realDir
+      -- Three entries: their last third must not end above the folder's own end.
+      asked, lists = 0, { 3, 0 }
+      _G.dir = function()
+        asked = asked + 1
+        local n, i = lists[asked] or 0, 0
+        return function() i = i + 1 return i <= n and ("none" .. i) or nil end
+      end
+      local short, at = Lib.newThemeScan(true), 0
+      for _ = 1, 10 do
+        local done = short.step()
+        if short.progress() < at then back = true end
+        at = short.progress()
+        if done then break end
+      end
+      _G.dir = realDir
       check(not back and last == 1 and #seen >= 3, "theme scan: the bar fills step by step and ends full (" .. #seen .. " stages, "
         .. tostring(last) .. ")")
     end
@@ -1303,6 +1318,40 @@ local function run()
     local _, after = readAll(world6)
     check(string.find(texts(after), "Bravo", 1, true) ~= nil, "themes taken over, stopped before the scan was let go: the list is finished")
 
+    -- One bar on the way to the list: themes, stores and their order, never back.
+    local world8 = newWorld()
+    local Overlay = _G.rfsuite.require("ui/loading_overlay.lua")
+    local realAppend, bar = Overlay.append, nil
+    Overlay.append = function(children, opts) bar = opts return realAppend(children, opts) end
+    build(world8)
+    local ui8
+    for i = 1, 200 do
+      local name, value = debug.getupvalue(world8.page.wakeup, i)
+      if not name then break end
+      if name == "ui" then ui8 = value end
+    end
+    -- A card whose theme scan takes four steps, so the themes fill a part of the bar before the stores.
+    assert(ui8.themeScan and not ui8.themeScan.themes, "no theme scan under way (instrument)")
+    local scan, real, left = ui8.themeScan, ui8.themeScan.step, 4
+    scan.progress = function() return (4 - left) / 4 end
+    scan.step = function()
+      if left > 0 then left = left - 1 end
+      return left == 0 and real() or false
+    end
+    local at, back, stages = -1, false, 0
+    for _ = 1, 60 do
+      if not bar then break end
+      local now = bar.progress()
+      if now < at then back = true end
+      if now > at then stages = stages + 1 end
+      at = now
+      bar = nil
+      world8.page.wakeup()
+      build(world8)
+    end
+    Overlay.append = realAppend
+    check(not back and stages >= 5 and at > 0.8 and at <= 1, "loading: one bar to the end, never back (" .. stages .. " stages, last " .. tostring(at) .. ")")
+
     -- Armed, the host calls no wakeup: the list and a model's page are drawn by their builds alone.
     local world7 = newWorld()
     world7.armed = true
@@ -1398,6 +1447,7 @@ if selfTest then
     { name = "B's page not held against a lost link", 'M.handlesDisconnect = EditTarget.picked() ~= nil or nil', 'M.handlesDisconnect = nil' },
     { name = "a model's page not held once its board's id is gone", 'M.handlesDisconnect = EditTarget.picked() ~= nil or nil', 'M.handlesDisconnect = (live ~= nil and EditTarget.picked() ~= nil) or nil' },
     { name = "the connected model's page not held", 'M.handlesDisconnect = EditTarget.picked() ~= nil or nil', 'M.handlesDisconnect = (EditTarget.picked() ~= nil and EditTarget.picked() ~= live) or nil' },
+    { name = "the bar starting over for the stores", '  local from = ui.barFrom or 0\n', '  local from = 0\n' },
     { name = "the themes read in one call", 'if not ThemeLoad.ready(', 'ui.themes = ui.themes or DashboardLib.listThemes()\n  if not ThemeLoad.ready(' },
     { name = "the scan not let go after a stop", 'if not ThemeLoad.ready(', 'if not ui.themes and not ThemeLoad.ready(' },
     { name = "a change of the connection asked for on every pass", '    ui.askedFor = reason\n', '' },

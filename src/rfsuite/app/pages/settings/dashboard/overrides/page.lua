@@ -457,12 +457,17 @@ local function stepSort()
   return true
 end
 
+-- One bar for the whole way to the list: the themes where this visit reads them, then the stores, and
+-- the last tenth their order.
+local THEMES_SHARE, ORDER_FROM = 0.4, 0.9
+
 local function listProgress()
+  local from = ui.barFrom or 0
   if ui.job and ui.job.done and ui.sort then
     local total = ui.job.records and #ui.job.records or 0
-    return total > 0 and (ui.sort.next - 1) / total or 1
+    return ORDER_FROM + (1 - ORDER_FROM) * (total > 0 and (ui.sort.next - 1) / total or 1)
   end
-  return ui.job and ui.job.progress() or 0
+  return from + (ORDER_FROM - from) * (ui.job and ui.job.progress() or 0)
 end
 
 -- The bar shown while the page reads: the installed themes first, then the models. It names the
@@ -473,6 +478,7 @@ local function loadingBar(x, y, w, h, i18n)
     title = t(i18n, "loading_title", "Loading"),
     message = ui.view ~= "model" and t(i18n, "loading_message", "Reading the models on the card") or nil,
     progress = listProgress,
+    share = ui.view ~= "model" and THEMES_SHARE or 1,
   }
 end
 
@@ -1152,6 +1158,7 @@ function M.onBack(ctx)
     ui.view = "list"
     ui.record, ui.recordLabel, ui.readFor, ui.notice, ui.held = nil, nil, nil, nil, nil
     ui.job, ui.rows, ui.rowsLive, ui.jobLive, ui.sort, ui.dupes = nil, nil, nil, nil, nil, nil
+    ui.barFrom = nil
     ui.dirty = false
     M.handlesDisconnect = nil
     if EditTarget then EditTarget.clear() end
@@ -1193,7 +1200,10 @@ function M.build(ctx)
     EditTarget.clear()
     M.handlesDisconnect = nil
   end
-  if not ThemeLoad.ready(ui, DashboardLib, children, loadingBar(x, y, w, h, i18n), ctx.armed == true) then return end
+  if not ThemeLoad.ready(ui, DashboardLib, children, loadingBar(x, y, w, h, i18n), ctx.armed == true) then
+    ui.barFrom = THEMES_SHARE
+    return
+  end
   local btnH = (lvgl and lvgl.UI_ELEMENT_HEIGHT) or Controls.CTRL_H or 32
 
   if ui.view == "model" then
@@ -1228,7 +1238,7 @@ function M.onClose(ctx)
   if Common then
     Common.resetPageState(ui)
   end
-  ui.themes, ui.themeScan = nil, nil
+  ui.themes, ui.themeScan, ui.barFrom = nil, nil, nil
   ui.notice = nil
   ui.captions = nil
   ui.job, ui.rows, ui.rowsLive, ui.jobLive, ui.sort, ui.dupes = nil, nil, nil, nil, nil, nil
