@@ -722,7 +722,7 @@ if selfTest then
   local MUTATIONS = {
     { name = "the whole scan in one build", file = LOAD,
       'ui.themes = ui.themeScan.themes', 'ui.themes = lib.listThemes()' },
-    { name = "a loading bar that stays empty", file = LOAD, '  bar.progress = function() return scan.progress() * share end\n', '' },
+    { name = "a loading bar that stays empty", file = LOAD, '    local at = scan.progress() * share\n', '    local at = 0\n' },
     { name = "a finished scan asks on every pass", file = LOAD, '    scan.asked = true\n', '' },
     { name = "the request noted before it is made", file = LOAD,
       '    requestRebuild()\n    scan.asked = true\n', '    scan.asked = true\n    requestRebuild()\n' },
