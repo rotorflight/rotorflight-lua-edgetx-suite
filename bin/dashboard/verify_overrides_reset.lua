@@ -119,7 +119,10 @@ for _, case in ipairs(cases) do
           end }
         end
       end
-      error("unexpected module: " .. tostring(path))
+      if rel == "app/pages/settings/dashboard/theme_load.lua" then
+      return assert(loadfile(ROOT .. "/src/rfsuite/app/pages/settings/dashboard/theme_load.lua"))
+    end
+    error("unexpected module: " .. tostring(path))
     end
     DashboardLib = assert(loadfile(ROOT .. "/src/rfsuite/app/pages/settings/dashboard/lib.lua"))()
     DashboardLib.listThemes = function() return themes end
@@ -232,6 +235,9 @@ do
     if rel == "app/pages/settings/dashboard/lib.lua" then return function() return DashboardLib end end
     if rel == "app/pages/settings/dashboard/edit_target.lua" then
       return assert(loadfile(ROOT .. "/src/rfsuite/app/pages/settings/dashboard/edit_target.lua"))
+    end
+    if rel == "app/pages/settings/dashboard/theme_load.lua" then
+      return assert(loadfile(ROOT .. "/src/rfsuite/app/pages/settings/dashboard/theme_load.lua"))
     end
     error("unexpected module: " .. tostring(path))
   end

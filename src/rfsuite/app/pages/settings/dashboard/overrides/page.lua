@@ -35,6 +35,7 @@ local Palette = _G.rfsuite and _G.rfsuite.palette or (_G.rfsuite and _G.rfsuite.
 local Common = nil
 local Controls = nil
 local DashboardLib = nil
+local ThemeLoad = nil
 local ConfirmDialog = nil
 local EditTarget = nil
 local ModelList = nil
@@ -81,6 +82,9 @@ local function ensureDeps()
   end
   if not DashboardLib then
     DashboardLib = loadModule("app/pages/settings/dashboard/lib.lua")
+  end
+  if not ThemeLoad then
+    ThemeLoad = loadModule("app/pages/settings/dashboard/theme_load.lua")
   end
   if not EditTarget then
     EditTarget = requireModule("app/pages/settings/dashboard/edit_target.lua")
@@ -463,14 +467,13 @@ end
 
 -- The bar shown while the page reads: the installed themes first, then the models. It names the
 -- models only on the way to the list; a model's page waits for the themes alone.
-local function appendLoading(children, x, y, w, h, i18n)
-  if not LoadingOverlay then LoadingOverlay = requireModule("ui/loading_overlay.lua") end
-  LoadingOverlay.append(children, {
+local function loadingBar(x, y, w, h, i18n)
+  return {
     x = x, y = y, w = w, h = h,
     title = t(i18n, "loading_title", "Loading"),
     message = ui.view ~= "model" and t(i18n, "loading_message", "Reading the models on the card") or nil,
     progress = listProgress,
-  })
+  }
 end
 
 local function buildList(ctx, children, x, y, w, h, i18n, btnH)
@@ -504,7 +507,8 @@ local function buildList(ctx, children, x, y, w, h, i18n, btnH)
   end
   if ui.job.done and not ui.rows and not ui.sort then startSort(i18n) end
   if not ui.job.done or not ui.rows then
-    appendLoading(children, x, y, w, h, i18n)
+    if not LoadingOverlay then LoadingOverlay = requireModule("ui/loading_overlay.lua") end
+    LoadingOverlay.append(children, loadingBar(x, y, w, h, i18n))
     return
   end
   if not DashboardLib.overridesAllowed(radioDashboard(ctx)) then
@@ -1046,12 +1050,8 @@ function M.getHeaderActions()
 end
 
 function M.wakeup(ctx)
-  if ui.themeScan then
-    -- A few theme folders per pass; the build takes the finished list over, and a build that was
-    -- stopped is asked for again.
-    if ui.themeScan.step() and ui.runtime and ui.runtime.requestRebuild then ui.runtime.requestRebuild() end
-    return
-  end
+  -- The installed themes first, a few per pass (theme_load.lua).
+  if ThemeLoad and ThemeLoad.step(ui, ui.runtime and ui.runtime.requestRebuild) then return end
   if ui.view ~= "list" then
     -- A model page drawn before its model's board identified, or before another one dropped: drawn
     -- again, so its bar and its rows follow the connection.
@@ -1172,18 +1172,7 @@ function M.build(ctx)
     EditTarget.clear()
     M.handlesDisconnect = nil
   end
-  -- The theme scan loads every installed theme's init.lua, and opened from the dashboard one call
-  -- has to fit the widget's instruction limit: the scan is taken a few folders per pass (wakeup)
-  -- under the loading bar, so no pass grows with the number of themes installed.
-  if not ui.themes then
-    ui.themeScan = ui.themeScan or DashboardLib.newThemeScan()
-    ui.themes = ui.themeScan.themes
-    if not ui.themes then
-      appendLoading(children, x, y, w, h, i18n)
-      return
-    end
-  end
-  ui.themeScan = nil
+  if not ui.themes and not ThemeLoad.ready(ui, DashboardLib, children, loadingBar(x, y, w, h, i18n)) then return end
   local btnH = (lvgl and lvgl.UI_ELEMENT_HEIGHT) or Controls.CTRL_H or 32
 
   if ui.view == "model" then
@@ -1227,6 +1216,7 @@ function M.onClose(ctx)
   Common = nil
   Controls = nil
   DashboardLib = nil
+  ThemeLoad = nil
   ConfirmDialog = nil
   LoadingOverlay = nil
   t = nil
