@@ -409,7 +409,12 @@ local function run()
     check(editOne(children), "B identifying: a value edited")
     local report = saveTheme(world, module)
     check(report ~= nil and report.ok == true, "B identifying: save ok")
-    check(themeKeys(world.readStore(world.pathB).dashboard, "urban") ~= keysBefore, "B identifying: the edit is in B's file")
+    -- The last number field of Urban's settings is its red fuel step: 0 unless set, 1 after the edit.
+    local after = world.readStore(world.pathB).dashboard
+    check(tostring(after.cfg_system_urban_fuel_crit) == "1", "B identifying: the edited value is in B's file (got "
+      .. tostring(after.cfg_system_urban_fuel_crit) .. ")")
+    after.cfg_system_urban_fuel_crit = nil
+    check(themeKeys(after, "urban") == keysBefore, "B identifying: and no other key of the theme changed (" .. themeKeys(after, "urban") .. ")")
     check(#world.saveCalls == 0, "B identifying: no saveByMcuId")
     check(readFile(world.pathA) == aBefore, "B identifying: A's file untouched")
     check(req(world) == (reqBefore % 32) + 1, "B identifying: the reload request moved once")
@@ -975,10 +980,15 @@ if selfTest then
   for _, m in ipairs(MUTATIONS) do
     mutation = { m[1], m[2], file = m.file or TARGET }
     failures, checks = 0, 0
-    local ok, err = pcall(run)
+    -- Loaded once by itself first: a change that does not apply or compile is no catch, whatever check
+    -- fails after it, since the code under test may swallow that error.
+    local applies, setupErr = pcall(mutated, mutation.file)
+    local ok, err = true, nil
+    if applies then ok, err = pcall(run) end
     print(string.format("self-test %s: %d of %d checks fail%s", m.name, failures, checks, ok and "" or (" (raised: " .. tostring(err) .. ")")))
     -- Caught is a check that failed. A raise alone is not: the change may not compile or apply.
-    if failures == 0 then bad = bad + 1 end
+    if not applies then print("  not set up: " .. tostring(setupErr)) end
+    if not applies or failures == 0 then bad = bad + 1 end
   end
   if bad > 0 then
     print("FAIL self-test: " .. bad .. " mutation(s) passed every check")

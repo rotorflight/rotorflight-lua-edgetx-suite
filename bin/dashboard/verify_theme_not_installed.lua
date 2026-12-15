@@ -759,11 +759,17 @@ if selfTest then
   for _, m in ipairs(MUTATIONS) do
     mutation = { m[1], m[2], file = m.file }
     failures, assertions = 0, 0
-    local ok, err = pcall(run)
+    -- Loaded once by itself first: a change that does not apply or compile is no catch, whatever check
+    -- fails after it, since the code under test may swallow that error.
+    local applies, setupErr = pcall(loadRel, mutation.file or PAGE)
+    if applies and not setupErr then applies, setupErr = false, "no such file" end
+    local ok, err = true, nil
+    if applies then ok, err = pcall(run) end
     print(string.format("self-test %s: %d of %d checks fail%s", m.name, failures, assertions,
       ok and "" or (" (raised: " .. tostring(err) .. ")")))
     -- Caught is a check that failed. A raise alone is not: the change may not compile or apply.
-    if failures == 0 then bad = bad + 1 end
+    if not applies then print("  not set up: " .. tostring(setupErr)) end
+    if not applies or failures == 0 then bad = bad + 1 end
   end
   if bad > 0 then
     print("FAIL self-test: " .. bad .. " mutation(s) passed every check")
