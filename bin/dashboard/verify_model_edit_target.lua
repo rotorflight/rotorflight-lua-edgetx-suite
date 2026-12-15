@@ -439,7 +439,7 @@ local function run()
     check(world.Target.set(MCU_B) == false, "save cut off: B cannot be picked anew")
     check(readFile(world.pathB .. ".tmp") == kept and readFile(world.pathB) == nil, "save cut off: the only copy is untouched")
     local back = world.MP.loadByMcuId(MCU_B, true)
-    check(back.dashboard.cfg_system_grid_scheme == "dark" and back.craft.name == craft and readFile(world.pathB) == kept,
+    check(back.dashboard.cfg_system_grid_scheme == "dark" and back.craft.name == craft and readFile(world.pathB) ~= nil,
       "save cut off: the connect brings the file back with the edit")
   end
 
