@@ -162,7 +162,7 @@ end
 
 local function build(world, width)
   local children = {}
-  world.page.build({ children = children, x = 0, y = 0, w = width or 800, h = 400, preferences = world.radio, i18n = nil,
+  world.page.build({ children = children, x = 0, y = 0, w = width or 800, h = 400, preferences = world.radio, i18n = nil, armed = world.armed == true,
     requestRebuild = function() world.rebuilds = world.rebuilds + 1 end, menu = world.menu })
   world.children = children
   return children
@@ -222,7 +222,7 @@ end
 local function buildReady(world)
   local children = build(world)
   for _ = 1, 60 do
-    if world.page.getHeaderActions().save == true or string.find(texts(children), "Loading", 1, true) == nil then break end
+    if string.find(texts(children), "Loading", 1, true) == nil then break end
     world.page.wakeup()
     children = build(world)
   end
@@ -513,10 +513,11 @@ local function run()
       end
       for _ = 1, 60 do
         inCall = 0
+        local asked = world.rebuilds
         world.page.wakeup()
         if inCall > most then most = inCall end
-        build(world)
-        if scan.themes then break end
+        check((world.rebuilds > asked) == (scan.themes ~= nil), "theme scan: the build is asked for when the scan is through, and only then")
+        if world.rebuilds > asked then build(world) break end
       end
       check(scan.themes ~= nil and steps == 6 and most == 1, "theme scan: one step per pass, " .. steps .. " passes, at most "
         .. most .. " in one")
@@ -527,12 +528,12 @@ local function run()
     openModel(world, "Bravo")
     world.page.onClose({ menu = { getCurrentMenuId = function() return "settings_dashboard_model_73797374656d2f67726964_page" end } })
     build(world)
-    check(world.page.getHeaderActions().save == false and world.Target.picked() == MCU_B and world.page.handlesDisconnect == true,
-      "theme scan: no Save while the model's page waits, its pick and its hold kept")
+    check(world.page.getHeaderActions().save == true and world.Target.picked() == MCU_B and world.page.handlesDisconnect == true,
+      "theme scan: Save stands in the header before the page is built, the pick and the hold kept")
     local bBefore = readFile(world.paths.B)
     check(save(world) == nil and readFile(world.paths.B) == bBefore, "theme scan: a Save in between writes nothing")
     local children = buildReady(world)
-    check(world.page.getHeaderActions().save == true and string.find(texts(children), "Per-model settings: Bravo", 1, true) ~= nil,
+    check(string.find(texts(children), "Per-model settings: Bravo", 1, true) ~= nil,
       "theme scan: the model's page drawn once the themes are read")
   end
 
@@ -849,7 +850,7 @@ local function run()
   -- 16. The stores read through without a build in between: a wakeup asks for the list's build.
   do
     local world = newWorld()
-    build(world)
+    themesRead(world)
     -- Read by wakeups alone, then put in order: the wakeup that completes the order asks for the build.
     local ui
     for i = 1, 200 do
@@ -1172,10 +1173,12 @@ local function run()
       if not name then break end
       if name == "ui" then ui2 = value end
     end
-    build(world2)
+    themesRead(world2)
+    assert(ui2.job and not ui2.job.done, "the reading has not started (instrument)")
     while ui2 and ui2.job and not ui2.job.done do world2.page.wakeup() end
     world2.page.wakeup()
-    if ui2 and ui2.sort then ui2.sort.next = ui2.sort.next - 1 end
+    assert(ui2.sort and ui2.sort.next > 1, "no order under way to interrupt (instrument)")
+    ui2.sort.next = ui2.sort.next - 1
     local _, again = readAll(world2)
     local seen, twice = {}, 0
     for _, row in ipairs(ui2 and ui2.rows or {}) do
@@ -1196,9 +1199,11 @@ local function run()
       if not name then break end
       if name == "ui" then ui4 = value end
     end
-    build(world4)
+    themesRead(world4)
+    assert(ui4.job and not ui4.job.done, "the reading has not started (instrument)")
     while ui4 and ui4.job and not ui4.job.done do world4.page.wakeup() end
     world4.page.wakeup()
+    assert(ui4.sort and ui4.sort.next > 1, "no order under way to interrupt (instrument)")
     if ui4 and ui4.sort then
       -- Undo the last insertion of the pass, keep its count: as if the stop came between the two.
       local lastRecord = ui4.job.records[ui4.sort.next - 1]
@@ -1229,10 +1234,12 @@ local function run()
       if not name then break end
       if name == "ui" then ui5 = value end
     end
-    build(world5)
+    themesRead(world5)
+    assert(ui5.job and not ui5.job.done, "the reading has not started (instrument)")
     while ui5 and ui5.job and not ui5.job.done do world5.page.wakeup() end
     world5.page.wakeup()
-    if ui5 and ui5.sort then ui5.sort.next, ui5.sort.rows = 1, {} end
+    assert(ui5.sort and ui5.sort.next > 1, "no order under way to interrupt (instrument)")
+    ui5.sort.next, ui5.sort.rows = 1, {}
     local _, listed5 = readAll(world5)
     local shown5 = texts(listed5)
     check(not string.find(shown5, "Uniform %d+ %(") and string.find(shown5, "Bravo (DCBA98)", 1, true) ~= nil
@@ -1246,12 +1253,39 @@ local function run()
       if not name then break end
       if name == "ui" then ui3 = value end
     end
-    build(world3)
+    themesRead(world3)
     local guard = 0
     while ui3 and not ui3.rows and guard < 50 do world3.page.wakeup() guard = guard + 1 end
+    check(ui3.rows ~= nil and ui3.listDrawn == false, "ordered, not drawn yet")
     local before = world3.rebuilds
     world3.page.wakeup()
-    check(world3.rebuilds > before, "ordered, not drawn: a wakeup still asks for the build")
+    check(world3.rebuilds == before, "ordered, not drawn: the build is not asked for on every pass")
+    ui3.askedFor = nil
+    world3.page.wakeup()
+    check(world3.rebuilds > before, "ordered, the pass stopped before it asked: the next one asks for the build")
+
+    -- The list of themes taken over, and the build stopped before the scan was let go: the models are read.
+    local world6 = newWorld()
+    themesRead(world6)
+    local ui6
+    for i = 1, 200 do
+      local name, value = debug.getupvalue(world6.page.wakeup, i)
+      if not name then break end
+      if name == "ui" then ui6 = value end
+    end
+    ui6.job = nil
+    ui6.themeScan = { themes = ui6.themes, step = function() return true end }
+    local _, after = readAll(world6)
+    check(string.find(texts(after), "Bravo", 1, true) ~= nil, "themes taken over, stopped before the scan was let go: the list is finished")
+
+    -- Armed, the host calls no wakeup: the list and a model's page are drawn by their builds alone.
+    local world7 = newWorld()
+    world7.armed = true
+    local armedList = build(world7)
+    local row = buttonFor(armedList, "Bravo")
+    check(row ~= nil, "armed: the list is drawn without a wakeup")
+    if row then row.press() end
+    check(string.find(texts(build(world7)), "Per-model settings: Bravo", 1, true) ~= nil, "armed: the model's page is drawn without a wakeup")
   end
   -- 30. A missing theme with a long folder name, in each of the three model theme selects, measured
   -- with the standard font's glyph widths (bin/dashboard/edgetx_font_widths.lua: the lrg set at
@@ -1339,7 +1373,11 @@ if selfTest then
     { name = "B's page not held against a lost link", 'M.handlesDisconnect = EditTarget.picked() ~= nil or nil', 'M.handlesDisconnect = nil' },
     { name = "a model's page not held once its board's id is gone", 'M.handlesDisconnect = EditTarget.picked() ~= nil or nil', 'M.handlesDisconnect = (live ~= nil and EditTarget.picked() ~= nil) or nil' },
     { name = "the connected model's page not held", 'M.handlesDisconnect = EditTarget.picked() ~= nil or nil', 'M.handlesDisconnect = (EditTarget.picked() ~= nil and EditTarget.picked() ~= live) or nil' },
-    { name = "the themes read in one call", 'if not ui.themes and not ThemeLoad.ready(', 'ui.themes = ui.themes or DashboardLib.listThemes()\n  if not ui.themes and not ThemeLoad.ready(' },
+    { name = "the themes read in one call", 'if not ThemeLoad.ready(', 'ui.themes = ui.themes or DashboardLib.listThemes()\n  if not ThemeLoad.ready(' },
+    { name = "the scan not let go after a stop", 'if not ThemeLoad.ready(', 'if not ui.themes and not ThemeLoad.ready(' },
+    { name = "a change of the connection asked for on every pass", '    ui.askedFor = reason\n', '' },
+    { name = "armed, the stores wait for a wakeup", '    while not ui.job.step() do end\n', '' },
+    { name = "armed, the order waits for a wakeup", '    while ui.sort and not stepSort() do end\n', '' },
     { name = "a wakeup that takes no theme step", 'if ThemeLoad and ThemeLoad.step(ui, ui.runtime and ui.runtime.requestRebuild) then return end', 'if ui.themeScan then return end' },
     { name = "a Save taken before the themes are read", 'if ui.view ~= "model" or not ui.themes then return true end', 'if ui.view ~= "model" then return true end' },
     { name = "a duplicate name not told apart", 'if duplicates and duplicates[name] then', 'if false then' },
@@ -1377,7 +1415,7 @@ if selfTest then
     { name = "a stop while measuring text swallowed", '      if (type(isStop) == "function" and isStop(w)) or string.find(tostring(w), "CPU limit", 1, true) then error(w, 0) end\n', '' },
     { name = "a store inserted twice after a stop", 'if not (prev and prev.record == records[i]) then table.insert', 'if true then table.insert' },
     { name = "a name taken for a namesake when its own store comes again", '      elseif first ~= records[i] then', '      else' },
-    { name = "an ordered list not asked for again", '  elseif ui.job and ui.job.done and (not ui.rows or ui.listDrawn == false) and', '  elseif ui.job and ui.job.done and not ui.rows and' },
+    { name = "an ordered list not asked for again", '  elseif ui.job and ui.job.done and ui.rows and ui.listDrawn == false then', '  elseif false then' },
     { name = "the model's missing theme label cut at its remark", 'label = notInstalledLabel(folderOf(stored), " (" .. t(i18n, "theme_not_installed", "not installed") .. ")",', 'label = (folderOf(stored) .. " (" .. t(i18n, "theme_not_installed", "not installed") .. ")") or notInstalledLabel("", "",' },
     { name = "the model's missing theme cut on half a UTF-8 character", 'if not b or b < 0x80 or b >= 0xC0 then break end\n      n = n - 1\n    end\n    if textWidth(string.sub(folder', 'if true then break end\n      n = n - 1\n    end\n    if textWidth(string.sub(folder' },
     { name = "the model's missing theme dropped for the remark", 'return string.sub(folder, 1, best) .. ELLIPSIS .. suffix', 'return ELLIPSIS .. suffix' },

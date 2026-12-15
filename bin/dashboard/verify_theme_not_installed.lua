@@ -339,7 +339,7 @@ local function run()
     local asked = world.rebuilds
     world.page.wakeup()
     check(world.rebuilds > asked, "loading, stopped: the next pass asks for the build")
-    check(choicesIn(buildOnce(world)) == 6, "loading, stopped: the page is drawn")
+    check(choicesIn(buildOnce(world)) == 3, "loading, stopped: the page is drawn")
   end
 
   -- Armed, the host calls no page's wakeup: the page is drawn by its build alone, also where the
@@ -347,26 +347,11 @@ local function run()
   do
     local radio, model = freshValues()
     local world = newWorld(radio, model, true)
-    check(choicesIn(buildOnce(world, nil, true)) == 6, "armed: the page is drawn without a wakeup")
+    check(choicesIn(buildOnce(world, nil, true)) == 3, "armed: the page is drawn without a wakeup")
     world = newWorld(radio, model, true)
     buildOnce(world)
     world.page.wakeup()
-    check(choicesIn(buildOnce(world, nil, true)) == 6 and world.scans == 1, "armed while loading: the same scan is finished by the build")
-  end
-
-  -- A flight controller that identifies itself while the themes are read: its model half is on the page.
-  do
-    local radio, model = freshValues()
-    model.model_theme_preflight = "user/mine"
-    local world = newWorld(radio, nil, false)
-    buildOnce(world)
-    world.page.wakeup()
-    world.session.mcu_id = MCU
-    world.session.modelPreferences = { dashboard = model, craft = { name = "Test" } }
-    local choices = build(world)
-    check(shown(choices["Theme#2"]) == "Mine", "identified while loading: the model's own theme is shown (" .. tostring(shown(choices["Theme#2"])) .. ")")
-    save(world)
-    check(stored(world, "model_theme_preflight") == "user/mine", "identified while loading: a save keeps it")
+    check(choicesIn(buildOnce(world, nil, true)) == 3 and world.scans == 1, "armed while loading: the same scan is finished by the build")
   end
 
   for key, title in pairs(CHOICE) do

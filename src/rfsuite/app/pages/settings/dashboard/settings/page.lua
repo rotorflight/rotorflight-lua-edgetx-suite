@@ -354,7 +354,11 @@ local function loadThemeModule(ctx)
   -- may have read the connected model of the moment it was made, and that is not this model.
   local refusedBefore = ui.activeRefused == true
   if refusedBefore and type(ui.activeModule) == "table" and not editRefused(ui.activeModule) then
-    loadedThemeConfigs[tostring(ui.activeTheme and ui.activeTheme.configurePath) .. "|" .. tostring(scope) .. "|" .. tostring(edited)] = nil
+    -- Only that module: where the model's file could not be read meanwhile, the refused one was made
+    -- for no model, and the one kept for this model still holds what was changed on it.
+    local key = tostring(ui.activeTheme and ui.activeTheme.configurePath) .. "|" .. tostring(scope) .. "|" .. tostring(edited)
+    local kept = loadedThemeConfigs[key]
+    if type(kept) ~= "table" or kept == ui.activeModule or madeOffline[key] then loadedThemeConfigs[key] = nil end
     ui.activeModule = nil
     ui.activeRefused = nil
   end
@@ -442,9 +446,11 @@ function M.wakeup()
   local target = type(session) == "table" and session.dashboardEditTarget or nil
   if type(target) ~= "table" then return end
   local now = session.mcu_id ~= nil and session.mcu_id == target.mcuId and type(session.modelPreferences) == "table"
-  -- The build records what it drew; this only asks for one, on every pass until it has run.
-  if now ~= ui.builtConnected and ui.runtime and type(ui.runtime.requestRebuild) == "function" then
+  -- The build records what it drew; this asks for one, once: the host makes a stopped build again
+  -- itself, and a view over the page would be drawn again on every pass if this went on asking.
+  if now ~= ui.builtConnected and ui.connectedAsked ~= now and ui.runtime and type(ui.runtime.requestRebuild) == "function" then
     ui.runtime.requestRebuild()
+    ui.connectedAsked = now
   end
 end
 
@@ -614,6 +620,7 @@ function M.build(ctx)
     local _, _, connected = editTarget().current()
     M.handlesDisconnect = true
     ui.builtConnected = connected == true
+    ui.connectedAsked = nil
   else
     M.handlesDisconnect = nil
     ui.builtConnected = nil

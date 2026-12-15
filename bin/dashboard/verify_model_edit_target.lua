@@ -742,6 +742,15 @@ local function run()
         check(drawn, tag .. "the page was drawn (" .. tostring(why) .. ")")
         return children, table.concat(texts, " | ")
       end
+      -- The one Urban setting that differs between two readings of its keys, and whether it holds the
+      -- position a field showed (a field with a minimum shows its position from there).
+      local function holds(before, after, shownAt, f)
+        local old, changed, n = {}, nil, 0
+        for kv in string.gmatch(before, "[^,]+") do old[kv] = true end
+        for kv in string.gmatch(after, "[^,]+") do if not old[kv] then changed, n = kv, n + 1 end end
+        local value = changed and tonumber(string.match(changed, "=(.+)$"))
+        return n == 1 and value ~= nil and (value == shownAt or value == shownAt + (f.min or 0)), tostring(changed)
+      end
       local function field(children)
         local f
         for _, c in ipairs(children) do
@@ -767,8 +776,9 @@ local function run()
       local keys0, req0 = themeKeys(world.readStore(pathA).dashboard, "urban"), readFile(world.MP.reloadRequestPath(MCU_A))
       local inGap = saveOn(menuB)
       local keys1 = themeKeys(world.readStore(pathA).dashboard, "urban")
-      check(inGap ~= nil and inGap.ok == true and keys1 ~= keys0, tag .. "saved in the gap into A's file ("
-        .. tostring(inGap and inGap.message) .. ")")
+      local right, what = holds(keys0, keys1, edit1, field(children))
+      check(inGap ~= nil and inGap.ok == true and right, tag .. "the edited value saved in the gap into A's file ("
+        .. tostring(inGap and inGap.message) .. ", " .. what .. ", shown " .. tostring(edit1) .. ")")
       check(readFile(world.MP.reloadRequestPath(MCU_A)) == req0, tag .. "no reload asked for in the gap")
       -- A second change, still in the gap, then a board connects.
       children = draw()
@@ -780,16 +790,22 @@ local function run()
       Page.wakeup()
       children, shown = draw()
       check(field(children).get() == edit2, tag .. "the change from the gap kept")
-      check((string.find(shown, "(connected)", 1, true) ~= nil) == (back == "A"), tag .. "connected said only for A (" .. shown .. ")")
+      check(string.find(shown, "Per-model settings: Alpha", 1, true) ~= nil
+        and (string.find(shown, "(connected)", 1, true) ~= nil) == (back == "A"), tag .. "the bar names A, connected only when it is (" .. shown .. ")")
       local bKeys = themeKeys(world.MP.loadByMcuId(MCU_B, true).dashboard, "urban")
-      local bTable = back == "B" and themeKeys(world.session.modelPreferences.dashboard, "urban") or nil
+      local bTable = back == "B" and copy(world.session.modelPreferences) or nil
       local after = saveOn(menuB)
-      check(after ~= nil and after.ok == true and themeKeys(world.readStore(pathA).dashboard, "urban") ~= keys1,
-        tag .. "saved into A's file (" .. tostring(after and after.message) .. ")")
+      right, what = holds(keys1, themeKeys(world.readStore(pathA).dashboard, "urban"), edit2, field(children))
+      check(after ~= nil and after.ok == true and right, tag .. "the value from the gap saved into A's file ("
+        .. tostring(after and after.message) .. ", " .. what .. ", shown " .. tostring(edit2) .. ")")
+      if back == "A" then
+        check(themeKeys(world.session.modelPreferences.dashboard, "urban") == themeKeys(world.readStore(pathA).dashboard, "urban"),
+          tag .. "A's table holds what its file holds")
+      end
       check(readFile(world.pathB) == bFile and themeKeys(world.MP.loadByMcuId(MCU_B, true).dashboard, "urban") == bKeys,
         tag .. "B's file untouched")
       if back == "B" then
-        check(themeKeys(world.session.modelPreferences.dashboard, "urban") == bTable, tag .. "B's table untouched")
+        check(same(world.session.modelPreferences, bTable), tag .. "B's table untouched")
       end
       world.Target.clear()
     end
@@ -812,6 +828,22 @@ local function run()
       world.session.mcu_id, world.session.modelPreferences = MCU_A, world.MP.loadByMcuId(MCU_A, true)
       build(menuOlder)
       check((_G.__olderRuns or 0) == runs, "older module, A back: the module with its changes kept")
+      -- The same with A's file unreadable in the gap: the page then stands on no model, and what was
+      -- made for that is dropped, not the module that holds A's changes.
+      local pathA = world.MP.buildPath(MCU_A)
+      local good = readFile(pathA)
+      local bad = assert(io.open(pathA, "w"))
+      bad:write("not a store {")
+      bad:close()
+      world.session.mcu_id, world.session.modelPreferences = nil, nil
+      build(menuOlder)
+      local fix = assert(io.open(pathA, "w"))
+      fix:write(good)
+      fix:close()
+      local inBetween = _G.__olderRuns or 0
+      world.session.mcu_id, world.session.modelPreferences = MCU_A, world.MP.loadByMcuId(MCU_A, true)
+      build(menuOlder)
+      check((_G.__olderRuns or 0) == inBetween, "older module, A's file unreadable in the gap, A back: A's module is shown again, not made anew")
       world.Target.clear()
     end
 
@@ -890,6 +922,8 @@ if selfTest then
     { name = "the settings page opens an older module for a picked model", file = PAGE,
       'if ui.activeScope ~= "model" or type(module) ~= "table" or module.offlineEdit == true then return false end',
       'do return false end' },
+    { name = "the module kept for the model dropped with the refused one", file = PAGE,
+      'if type(kept) ~= "table" or kept == ui.activeModule or madeOffline[key] then loadedThemeConfigs[key] = nil end', 'loadedThemeConfigs[key] = nil' },
     { name = "the settings page not held for the connected model", file = PAGE,
       '    M.handlesDisconnect = true\n', '    M.handlesDisconnect = (connected == false) or nil\n' },
     { name = "the settings page leaves with a lost link", file = PAGE,

@@ -485,6 +485,11 @@ local function buildList(ctx, children, x, y, w, h, i18n, btnH)
     ui.rows, ui.sort = nil, nil
     log("debug", "model list: reading the stores")
   end
+  -- Armed, the host calls no page's wakeup: the stores are read and put in order here in one go. That
+  -- is the tool on its own, which has no per-call limit; the dashboard closes the tool on arming.
+  if ctx.armed == true then
+    while not ui.job.step() do end
+  end
   local live = connectedId()
   if ui.job.done and ui.rows and (ui.rowsLive ~= live or ui.rowsLiveName ~= liveCraftName()) then
     ui.rows, ui.sort = nil, nil
@@ -506,6 +511,9 @@ local function buildList(ctx, children, x, y, w, h, i18n, btnH)
     ui.jobLive = live
   end
   if ui.job.done and not ui.rows and not ui.sort then startSort(i18n) end
+  if ctx.armed == true then
+    while ui.sort and not stepSort() do end
+  end
   if not ui.job.done or not ui.rows then
     if not LoadingOverlay then LoadingOverlay = requireModule("ui/loading_overlay.lua") end
     LoadingOverlay.append(children, loadingBar(x, y, w, h, i18n))
@@ -1046,7 +1054,19 @@ end
 function M.getHeaderActions()
   -- The list has nothing to save; a model's switch and theme are saved with the header's Save,
   -- its resets at once.
-  return { save = ui.view == "model" and ui.themes ~= nil, reload = false, help = true }
+  return { save = ui.view == "model", reload = false, help = true }
+end
+
+-- A build asked for once per reason: the host makes a stopped build again itself, and a view over the
+-- page (the help sheet, a notice) would be drawn again on every pass if the page went on asking. A
+-- build of the page clears it. Noted after the request, so a pass stopped before it asks again.
+local function askOnce(reason)
+  if ui.askedFor == reason then return end
+  local rebuild = ui.runtime and ui.runtime.requestRebuild
+  if type(rebuild) == "function" then
+    rebuild()
+    ui.askedFor = reason
+  end
 end
 
 function M.wakeup(ctx)
@@ -1055,24 +1075,24 @@ function M.wakeup(ctx)
   if ui.view ~= "list" then
     -- A model page drawn before its model's board identified, or before another one dropped: drawn
     -- again, so its bar and its rows follow the connection.
-    if ui.view == "model" and ui.record and connectedId() ~= ui.builtLive and ui.runtime and ui.runtime.requestRebuild then
-      ui.runtime.requestRebuild()
+    if ui.view == "model" and ui.record and connectedId() ~= ui.builtLive then
+      askOnce("model|" .. tostring(connectedId()))
     end
     return
   end
   if ui.job and ui.job.done and not ui.rows and not ui.sort then startSort(ctx and ctx.i18n) end
   if ui.job and ui.job.done and ui.sort then
     -- A few stores into the order per pass; the list is drawn once all are in.
-    if stepSort() and ui.runtime and ui.runtime.requestRebuild then ui.runtime.requestRebuild() end
-  elseif ui.job and ui.job.done and (not ui.rows or ui.listDrawn == false) and ui.runtime and ui.runtime.requestRebuild then
-    -- Read through and not drawn yet: the build starts the order, or a build stopped asks again.
-    ui.runtime.requestRebuild()
+    if stepSort() then askOnce("list") end
+  elseif ui.job and ui.job.done and ui.rows and ui.listDrawn == false then
+    -- In order and not drawn yet, the pass that ordered it stopped before it asked.
+    askOnce("list")
   elseif ui.job and not ui.job.done then
     -- One store per pass; the bar reads the progress itself, and the list is built once all are read.
-    if ui.job.step() and ui.runtime and ui.runtime.requestRebuild then ui.runtime.requestRebuild() end
-  elseif ui.rows and (ui.rowsLive ~= connectedId() or ui.rowsLiveName ~= liveCraftName()) and ui.runtime and ui.runtime.requestRebuild then
+    if ui.job.step() then askOnce("read") end
+  elseif ui.rows and (ui.rowsLive ~= connectedId() or ui.rowsLiveName ~= liveCraftName()) then
     -- Another model connected or the link dropped: built again, connected model first.
-    ui.runtime.requestRebuild()
+    askOnce("live|" .. tostring(connectedId()) .. "|" .. tostring(liveCraftName()))
   end
 end
 
@@ -1162,6 +1182,7 @@ end
 function M.build(ctx)
   ensureDeps()
   ui.runtime.setRequestRebuild(ctx.requestRebuild)
+  ui.askedFor = nil
   local children = ctx.children
   local x, y, w = ctx.x, ctx.y, ctx.w
   local h = ctx.h or 300
@@ -1172,7 +1193,7 @@ function M.build(ctx)
     EditTarget.clear()
     M.handlesDisconnect = nil
   end
-  if not ui.themes and not ThemeLoad.ready(ui, DashboardLib, children, loadingBar(x, y, w, h, i18n)) then return end
+  if not ThemeLoad.ready(ui, DashboardLib, children, loadingBar(x, y, w, h, i18n), ctx.armed == true) then return end
   local btnH = (lvgl and lvgl.UI_ELEMENT_HEIGHT) or Controls.CTRL_H or 32
 
   if ui.view == "model" then
