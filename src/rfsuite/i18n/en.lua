@@ -1205,7 +1205,7 @@ return {
         why_esc_load = "While armed: speaks the current as a share of the ESC Current Limit (Setup > Power > Preferences). Silent without a limit.",
         why_rescue_active = "Confirms once when the flight controller starts a rescue.",
         why_rescue_off = "Confirms once when the flight controller ends the rescue.",
-        why_model_announcement = "Plays the sound file named after the model, SOUNDS/<name>.wav, once on connect, so you hear which model the radio found.",
+        why_model_announcement = "Plays SOUNDS/<name>.wav once on connect, so you hear which model was found. <name> is the craft name in the flight controller, or the radio's model name while that is not known.",
         why_adjustment_events = "Speaks the new value once it has held for a second when an adjustment function changes a setting, so you know what you just set.",
         level_mcu = "MCU Temperature",
         level_esc_load = "ESC Load",

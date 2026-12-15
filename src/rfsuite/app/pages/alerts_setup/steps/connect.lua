@@ -6,7 +6,7 @@ return {
   keyPrefix = "app.pages.alerts_setup",
   switches = {
     { section = "connect", key = "model_announcement",
-      why = { labelKey = "why_model_announcement", labelFallback = "Plays the sound file named after the model, SOUNDS/<name>.wav, once on connect, so you hear which model the radio found." } },
+      why = { labelKey = "why_model_announcement", labelFallback = "Plays SOUNDS/<name>.wav once on connect, so you hear which model was found. <name> is the craft name in the flight controller, or the radio's model name while that is not known." } },
     { section = "profiles", key = "pid_profile",
       what = { labelKey = "what_pid_profile", labelFallback = "Speaks the PID profile's number when it changes." } },
     { section = "profiles", key = "rate_profile",

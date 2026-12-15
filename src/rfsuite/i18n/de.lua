@@ -1205,7 +1205,7 @@ return {
         why_esc_load = "Bei scharfem Modell: sagt den Strom in % der ESC-Strombegrenzung (Setup > Power > Einstellungen). Ohne Begrenzung still.",
         why_rescue_active = "Bestätigt einmal, wenn der Flugcontroller eine Rettung beginnt.",
         why_rescue_off = "Bestätigt einmal, wenn der Flugcontroller die Rettung beendet.",
-        why_model_announcement = "Spielt beim Verbinden einmal die nach dem Modell benannte Datei SOUNDS/<Name>.wav, damit du hörst, welches Modell das Radio gefunden hat.",
+        why_model_announcement = "Spielt beim Verbinden einmal SOUNDS/<Name>.wav, damit du hörst, welches Modell gefunden wurde. <Name> ist der Modellname im Flugcontroller oder, solange der nicht bekannt ist, der im Sender.",
         why_adjustment_events = "Sagt den neuen Wert, sobald er eine Sekunde steht, wenn eine Adjustment-Funktion eine Einstellung ändert, damit du weißt, was du gerade eingestellt hast.",
         level_mcu = "MCU-Temperatur",
         level_esc_load = "ESC-Last",
