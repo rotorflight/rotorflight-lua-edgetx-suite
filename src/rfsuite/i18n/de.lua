@@ -3976,6 +3976,8 @@ return {
         model_name = "Modell",
         model_disabled = "Deaktiviert",
         theme_not_installed = "nicht installiert",
+        loading_title = "Laden",
+        loading_message = "Installierte Designs werden gelesen",
         no_themes_found = "Keine Dashboard-Designs gefunden",
         value_theme_preflight = "STANDARD",
         value_theme_inflight = "STANDARD",

@@ -3948,6 +3948,8 @@ return {
         model_name = "Model",
         model_disabled = "Disabled",
         theme_not_installed = "not installed",
+        loading_title = "Loading",
+        loading_message = "Reading the installed themes",
         no_themes_found = "No dashboard themes found",
         value_theme_preflight = "DEFAULT",
         value_theme_inflight = "DEFAULT",

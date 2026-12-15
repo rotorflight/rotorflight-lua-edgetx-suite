@@ -9,6 +9,7 @@ local Palette = _G.rfsuite and _G.rfsuite.palette or (_G.rfsuite and _G.rfsuite.
 local Common = nil
 local Controls = nil
 local DashboardLib = nil
+local ThemeLoad = nil
 local Log = nil
 
 local M = {}
@@ -59,6 +60,9 @@ local function ensureDeps()
   if not DashboardLib then
     DashboardLib = loadModule("app/pages/settings/dashboard/lib.lua")
   end
+  if not ThemeLoad then
+    ThemeLoad = loadModule("app/pages/settings/dashboard/theme_load.lua")
+  end
   if not Log then
     Log = loadModule("lib/log.lua")
   end
@@ -68,12 +72,6 @@ local function ensureDeps()
   if not t then
     t = Common.pageT("settings_dashboard_theme")
   end
-end
-
-local function refreshThemes(forceRefresh)
-  ensureDeps()
-  ui.themes = DashboardLib.listThemes(forceRefresh == true)
-  debugLog("refreshThemes count=%s", ui.themes and #ui.themes or 0)
 end
 
 -- Every selection except the general theme may legitimately be unset: a per-model theme that
@@ -278,9 +276,6 @@ local function ensureLoaded(prefs)
     return
   end
 
-  if not ui.themes then
-    refreshThemes(false)
-  end
   ui.notInstalled = {}
   -- Nothing stored ("nil" and "" included) is the dashboard's own default, system/default, whether
   -- or not it is listed: the widget draws it then (runtime.lua resolveThemePathForState), so the
@@ -532,6 +527,7 @@ end
 -- this page again when it does.
 function M.wakeup()
   if not (ui.loaded and ui.runtime) then return end
+  if ThemeLoad and ThemeLoad.step(ui, ui.runtime.requestRebuild) then return end
   local wanted = modelHalfStale() or (modelControlsAvailable() ~= (ui.drawnWithModel == true))
   if not wanted then return end
   local asked = tostring(modelStoreKey()) .. "|" .. tostring(modelControlsAvailable())
@@ -544,7 +540,8 @@ end
 
 function M.getHeaderActions()
   ensureDeps()
-  return { save = true, help = true }
+  -- Nothing to save before the page is drawn.
+  return { save = ui.themes ~= nil, help = true }
 end
 
 
@@ -553,7 +550,7 @@ function M.onReload(ctx)
   refreshDebug()
   ui.loaded = false
   ui.dirty = false
-  ui.themes = nil
+  ui.themes, ui.themeScan = nil, nil
   if DashboardLib and type(DashboardLib.invalidateThemeCache) == "function" then
     DashboardLib.invalidateThemeCache()
   end
@@ -572,6 +569,7 @@ end
 
 function M.onSave(ctx)
   ensureDeps()
+  if not ui.themes then return true end
   -- The page saves into two stores. Both have to be believed before the save
   -- is reported as done, and a failure in either one has to be shown -- as the
   -- sentence the library maps the store's answer to, never the token or path itself.
@@ -617,11 +615,15 @@ function M.build(ctx)
   ensureDeps()
   refreshDebug()
   ensureLoaded(ctx.preferences)
-  if not ui.themes then
-    refreshThemes(false)
+  ui.runtime.setRequestRebuild(ctx.requestRebuild)
+  if not ThemeLoad.ready(ui, DashboardLib, ctx.children, {
+      x = ctx.x, y = ctx.y, w = ctx.w, h = ctx.h or 300,
+      title = t(ctx.i18n, "loading_title", "Loading"),
+      message = t(ctx.i18n, "loading_message", "Reading the installed themes"),
+    }) then
+    return
   end
   resolveSelections()
-  ui.runtime.setRequestRebuild(ctx.requestRebuild)
   ui.drawnWithModel = modelControlsAvailable()
   ui.rebuildAskedFor = nil
 
@@ -755,6 +757,7 @@ end
 function M.onClose()
   Common.resetPageState(ui)
   ui.notInstalled = nil
+  ui.themeScan = nil
   -- The theme list is kept: listing it loads every theme's init.lua and looks for its icon, and
   -- the library's own cache goes with the library below, so dropping it here made every visit
   -- list the theme folders again. They are listed again once the registry drops this module,
@@ -762,6 +765,7 @@ function M.onClose()
   Controls = nil
   Common = nil
   DashboardLib = nil
+  ThemeLoad = nil
   Log = nil
   t = nil
 end
