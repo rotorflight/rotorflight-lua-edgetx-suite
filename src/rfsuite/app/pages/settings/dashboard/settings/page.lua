@@ -430,14 +430,15 @@ end
 -- What a Reload throws away: the theme lists and the theme's module, so both are read afresh and
 -- the module's factory runs again. Only then is the Reload owed nothing but the theme's own reload.
 local function discardForReload()
-  -- Every module the theme files returned is dropped from the cache too: a file that returns its
-  -- module as a table read its values when it ran, for whichever model was edited then, and a
-  -- Reload reads them again.
-  for key in pairs(loadedThemeConfigs) do loadedThemeConfigs[key] = nil end
-  for key in pairs(madeOffline) do madeOffline[key] = nil end
-  -- A picked model's copy is read from its file again too: a save that failed left its edit in the
-  -- copy, and a Reload shows what the file holds.
-  if pickOnSession() then editTarget().forget() end
+  -- With a model picked, every module the theme files returned is dropped from the cache too: a
+  -- file that returns its module as a table read its values when it ran, for whichever model was
+  -- edited then, and a Reload reads them again; the picked model's copy is read from its file again,
+  -- since a save that failed left its edit in the copy. With nothing picked a Reload is as before.
+  if pickOnSession() then
+    for key in pairs(loadedThemeConfigs) do loadedThemeConfigs[key] = nil end
+    for key in pairs(madeOffline) do madeOffline[key] = nil end
+    editTarget().forget()
+  end
   ui.loaded = false
   ui.themes = nil
   ui.configurableThemes = nil

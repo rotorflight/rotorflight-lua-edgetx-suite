@@ -705,9 +705,11 @@ local function run()
     world.session.mcu_id, world.session.modelPreferences = MCU_A, world.MP.loadByMcuId(MCU_A, true)
     world.Target.clear()
 
-    -- Nothing picked, the same model before and after: a Reload runs the theme's file again all the
-    -- same, so a module that read its values when its file ran reads them afresh.
+    -- B picked and connected, the same model before and after: a Reload runs the theme's file again,
+    -- so a module that read its values when its file ran reads them afresh.
     Page = mutated(PAGE)()
+    world.Target.set(MCU_B)
+    world.session.mcu_id, world.session.modelPreferences = MCU_B, world.MP.loadByMcuId(MCU_B, true)
     local builtOk = build(menuOlder)
     local runsBefore = _G.__olderRuns or 0
     _G.__olderReloaded = 0
@@ -716,6 +718,8 @@ local function run()
     check(builtOk and sameOk and sameResult == true, "reload, same model: built and reloaded (" .. tostring(sameResult) .. ")")
     check((_G.__olderRuns or 0) == runsBefore + 1 and _G.__olderReloaded == 1, "reload, same model: the file run again and its reload called once ("
       .. tostring((_G.__olderRuns or 0) - runsBefore) .. " run(s), " .. tostring(_G.__olderReloaded) .. " reload(s))")
+    world.session.mcu_id, world.session.modelPreferences = MCU_A, world.MP.loadByMcuId(MCU_A, true)
+    world.Target.clear()
 
     _G.__olderBuilt = 0
     ok, err, text = build("settings_dashboard_model_" .. hex("user/older") .. "_page")
@@ -726,9 +730,9 @@ end
 if selfTest then
   local MUTATIONS = {
     { name = "a Reload keeps a picked model's copy", file = PAGE,
-      '  if pickOnSession() then editTarget().forget() end\n', '' },
+      '    editTarget().forget()\n', '' },
     { name = "a Reload keeps the modules the theme files returned", file = PAGE,
-      '  for key in pairs(loadedThemeConfigs) do loadedThemeConfigs[key] = nil end\n', '' },
+      '    for key in pairs(loadedThemeConfigs) do loadedThemeConfigs[key] = nil end\n', '' },
     { name = "the picked model read through the session",
       'return target.mcuId, target.prefs, false', 'return live, s.modelPreferences, true' },
     { name = "another board saved with the reload signal",
@@ -751,7 +755,7 @@ if selfTest then
     { name = "a table module made while the picked model was offline kept once it connects", file = PAGE,
       'if connectedNow == true and madeOffline[cacheKey] and', 'if false and' },
     -- (A mark set after the load instead cannot be told apart here: no check stops the build between
-    -- the cache insertion and the mark. That window is declared; the mark comes first by the rule.)
+    -- the cache insertion and the mark, so the mark is set before the load in the page.)
     { name = "the offline mark never set", file = PAGE,
       '  if loadedThemeConfigs[cacheKey] == nil then madeOffline[cacheKey] = (connectedNow == false) or nil end\n  local loaded, loadErr = loadThemeConfig(theme.configurePath, scope, edited)\n',
       '  local loaded, loadErr = loadThemeConfig(theme.configurePath, scope, edited)\n  if loaded ~= nil and false then madeOffline[cacheKey] = true end\n' },
