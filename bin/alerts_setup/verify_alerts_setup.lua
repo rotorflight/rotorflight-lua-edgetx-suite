@@ -168,7 +168,24 @@ local function runAt(W, H, lang)
   local function header()
     for _, n in ipairs(all("button")) do if n.y == 2 then return n end end
   end
+  -- The walks below press until a card is reached. A button that is missing, or more presses than any
+  -- topic has cards, would keep one going for ever: the run ends there and says where it stood.
+  local MAX_PRESSES = 100
+  local pressed = 0
+  local function stop(why)
+    local where = "outside the assistant"
+    local page = getPage()
+    local w = type(page) == "table" and type(page.build) == "function" and find(page.build, "w")
+    if type(w) == "table" and w.index then
+      where = "topic " .. w.index .. ", card " .. tostring(w.card) .. " of " .. tostring(w.cardCount)
+    end
+    failures = failures + 1
+    print("FAIL " .. tag .. why .. " (" .. where .. "); the run ends here")
+    print(string.format("%d checks, %d failures", checks, failures))
+    os.exit(1)
+  end
   local function open(menuId)
+    pressed = 0
     local before = getPage()
     if type(before) == "table" and type(before.onClose) == "function" then before.onClose() end
     current = menuId
@@ -178,8 +195,12 @@ local function runAt(W, H, lang)
   end
   local function press(text)
     local b = type(text) == "table" and text or button(text)
-    check(type(b), "table", "a '" .. tostring(type(text) == "string" and text or "node") .. "' button is drawn")
-    if b then b.press(); passes() end
+    local name = "'" .. tostring(type(text) == "string" and text or "node") .. "'"
+    check(type(b), "table", "a " .. name .. " button is drawn")
+    if not b then stop("no " .. name .. " button to press") end
+    pressed = pressed + 1
+    if pressed > MAX_PRESSES then stop(name .. " pressed, and still not there after " .. MAX_PRESSES .. " presses") end
+    b.press(); passes()
   end
   local function rtn() hostBack("event"); passes() end
   -- How often the host was asked to go back to the menu since the last call.
@@ -369,7 +390,7 @@ local function runAt(W, H, lang)
   end
   check(names, #tiles, "every tile shows its name (instrument)")
   check(wide, "", "every tile holds its name")
-  while not state.menu.isRoot() do if not state.menu.goBack() then break end end
+  for _ = 1, 10 do if state.menu.isRoot() or not state.menu.goBack() then break end end
   for name, fn in pairs(stood) do state.menu[name] = fn end
   -- The host has released the page that was open before.
   current = nil
@@ -418,8 +439,9 @@ local function runAt(W, H, lang)
   rtn()
   local index, card, count = place()
   check(index == 1 and card == count, true, "RTN goes from a topic's first card to the last card of the one before")
-  while select(2, place()) > 1 do
+  for _ = 1, MAX_PRESSES do
     local at = select(2, place())
+    if at <= 1 then break end
     rtn()
     if select(2, place()) ~= at - 1 then check(select(2, place()), at - 1, "RTN goes one card back"); break end
   end
@@ -526,11 +548,9 @@ local function runAt(W, H, lang)
     press("Continue")
     for _, n in ipairs(all("choice")) do if n.title == "Maximum (mW)" then maxRow, ownRow = n, all("toggle")[1] end end
   end
-  if ownRow then
-    state.pendingBuildUI = false
-    ownRow.set(1)
-    check(maxRow.active() == true and state.pendingBuildUI ~= true, true, "Own Maximum frees Maximum (mW) without a build")
-  end
+  state.pendingBuildUI = false
+  if ownRow then ownRow.set(1) end
+  check(ownRow ~= nil and maxRow.active() == true and state.pendingBuildUI ~= true, true, "Own Maximum frees Maximum (mW) without a build")
   set(false)
   for _, case in ipairs({ { "settings_audio_events_fuel_page", "fuel_alerts", "Repeat" }, { "settings_audio_events_link_page", "tpwr_limit", "Maximum (mW)" } }) do
     for _, on in ipairs({ false, true }) do
@@ -730,7 +750,8 @@ local function runAt(W, H, lang)
   end
   events.telemetry_lost = true; open(LINK)
   while button("Continue") do press("Continue") end
-  check(#all("choice") == 0 and #all("toggle") == 1, true, "Telemetry Lost speaks once, so it brings Haptic without Repeat")
+  check(select(2, place()) == select(3, place()) and shows("Haptic") and #all("choice") == 0 and #all("toggle") == 1, true,
+    "Telemetry Lost speaks once, so it brings Haptic without Repeat")
   set(false); events.dropouts_alert = true; open(LINK)
   local rep, hap = repeatCard()
   check(rep and not hap, true, "Telemetry Dropouts never vibrates, so it brings Repeat without Haptic")
