@@ -70,9 +70,10 @@ Model and standard values retain up to two decimal places without trailing zeros
   card and nowhere else. Editing a model while another one is connected does not reload the
   dashboard, which keeps showing the connected model; saving the connected model's page reloads
   it, as every save of the connected model does.
-- **The page stays open when the link drops** while it edits a model that is not the connected
-  one: its changes do not need that link, and *Save* writes them to that model's file. The
-  connected model's page closes with the link, as every page does.
+- **A model's page stays open when the link drops**, the connected model's too, and so do the theme
+  settings opened from it: the changes do not need the link, and *Save* writes them to that
+  model's file. The bar at the top keeps naming the model the page edits, also when another
+  flight controller connects meanwhile.
 - **After a flight**, with the battery unplugged, the dashboard keeps showing the flown model's
   post-flight screen. A change saved for that model here is not shown there until its flight
   controller connects again.

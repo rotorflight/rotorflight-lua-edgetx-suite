@@ -461,6 +461,18 @@ local function listProgress()
   return ui.job and ui.job.progress() or 0
 end
 
+-- The bar shown while the page reads: the installed themes first, then the models. It names the
+-- models only on the way to the list; a model's page waits for the themes alone.
+local function appendLoading(children, x, y, w, h, i18n)
+  if not LoadingOverlay then LoadingOverlay = requireModule("ui/loading_overlay.lua") end
+  LoadingOverlay.append(children, {
+    x = x, y = y, w = w, h = h,
+    title = t(i18n, "loading_title", "Loading"),
+    message = ui.view ~= "model" and t(i18n, "loading_message", "Reading the models on the card") or nil,
+    progress = listProgress,
+  })
+end
+
 local function buildList(ctx, children, x, y, w, h, i18n, btnH)
   local cursorY = y
   if not ui.job then
@@ -492,13 +504,7 @@ local function buildList(ctx, children, x, y, w, h, i18n, btnH)
   end
   if ui.job.done and not ui.rows and not ui.sort then startSort(i18n) end
   if not ui.job.done or not ui.rows then
-    if not LoadingOverlay then LoadingOverlay = requireModule("ui/loading_overlay.lua") end
-    LoadingOverlay.append(children, {
-      x = x, y = y, w = w, h = h,
-      title = t(i18n, "loading_title", "Loading"),
-      message = t(i18n, "loading_message", "Reading the models on the card"),
-      progress = listProgress,
-    })
+    appendLoading(children, x, y, w, h, i18n)
     return
   end
   if not DashboardLib.overridesAllowed(radioDashboard(ctx)) then
@@ -880,11 +886,10 @@ local function buildModel(ctx, children, x, y, w, h, i18n, btnH)
     end
   end
   local id, prefs, connected = EditTarget.current()
-  -- B's page stays open while A's link drops; the connected model's page leaves as every page does.
-  -- Held while the pick is not the connected model, also where its file could not be read just now:
-  -- its page may hold edits that are not saved yet.
-  local pickedId = EditTarget.picked()
-  M.handlesDisconnect = (pickedId ~= nil and pickedId ~= live) or nil
+  -- A model's page stays open when the link drops, the connected model's too: its values are saved
+  -- to its file with or without the link, and the page may hold edits that are not saved yet. Held
+  -- as long as a model is picked, also where its file could not be read just now.
+  M.handlesDisconnect = EditTarget.picked() ~= nil or nil
   ui.builtLive = live
 
   local name = ui.recordLabel or modelLabel(i18n, record, nil)
@@ -1037,13 +1042,19 @@ end
 function M.getHeaderActions()
   -- The list has nothing to save; a model's switch and theme are saved with the header's Save,
   -- its resets at once.
-  return { save = ui.view == "model", reload = false, help = true }
+  return { save = ui.view == "model" and ui.themes ~= nil, reload = false, help = true }
 end
 
 function M.wakeup(ctx)
+  if ui.themeScan then
+    -- A few theme folders per pass; the build takes the finished list over, and a build that was
+    -- stopped is asked for again.
+    if ui.themeScan.step() and ui.runtime and ui.runtime.requestRebuild then ui.runtime.requestRebuild() end
+    return
+  end
   if ui.view ~= "list" then
     -- A model page drawn before its model's board identified, or before another one dropped: drawn
-    -- again, so its bar, its rows and whether it stays on a lost link follow the connection.
+    -- again, so its bar and its rows follow the connection.
     if ui.view == "model" and ui.record and connectedId() ~= ui.builtLive and ui.runtime and ui.runtime.requestRebuild then
       ui.runtime.requestRebuild()
     end
@@ -1068,7 +1079,8 @@ end
 function M.onSave(ctx)
   ensureDeps()
   local i18n = ctx and ctx.i18n
-  if ui.view ~= "model" then return true end
+  -- Without the theme list there is no model page drawn yet, so nothing to save.
+  if ui.view ~= "model" or not ui.themes then return true end
   local modelPrefs = modelTable()
   local ok, err = false, "missing_mcu_id"
   if type(modelPrefs) == "table" then
@@ -1150,22 +1162,33 @@ end
 function M.build(ctx)
   ensureDeps()
   ui.runtime.setRequestRebuild(ctx.requestRebuild)
-  if not ui.themes then
-    ui.themes = DashboardLib.listThemes()
-  end
   local children = ctx.children
   local x, y, w = ctx.x, ctx.y, ctx.w
   local h = ctx.h or 300
   local i18n = ctx.i18n
-  local btnH = (lvgl and lvgl.UI_ELEMENT_HEIGHT) or Controls.CTRL_H or 32
-
-  if ui.view == "model" and ui.record then
-    buildModel(ctx, children, x, y, w, h, i18n, btnH)
-  else
+  if ui.view ~= "model" or not ui.record then
     ui.view = "list"
     -- The list edits no model: a model picked before is not edited any more.
     EditTarget.clear()
     M.handlesDisconnect = nil
+  end
+  -- The theme scan loads every installed theme's init.lua, and opened from the dashboard one call
+  -- has to fit the widget's instruction limit: the scan is taken a few folders per pass (wakeup)
+  -- under the loading bar, so no pass grows with the number of themes installed.
+  if not ui.themes then
+    ui.themeScan = ui.themeScan or DashboardLib.newThemeScan()
+    ui.themes = ui.themeScan.themes
+    if not ui.themes then
+      appendLoading(children, x, y, w, h, i18n)
+      return
+    end
+  end
+  ui.themeScan = nil
+  local btnH = (lvgl and lvgl.UI_ELEMENT_HEIGHT) or Controls.CTRL_H or 32
+
+  if ui.view == "model" then
+    buildModel(ctx, children, x, y, w, h, i18n, btnH)
+  else
     buildList(ctx, children, x, y, w, h, i18n, btnH)
   end
 end
@@ -1195,7 +1218,7 @@ function M.onClose(ctx)
   if Common then
     Common.resetPageState(ui)
   end
-  ui.themes = nil
+  ui.themes, ui.themeScan = nil, nil
   ui.notice = nil
   ui.captions = nil
   ui.job, ui.rows, ui.rowsLive, ui.jobLive, ui.sort, ui.dupes = nil, nil, nil, nil, nil, nil

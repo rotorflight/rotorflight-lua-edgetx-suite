@@ -123,6 +123,8 @@ for _, case in ipairs(cases) do
     end
     DashboardLib = assert(loadfile(ROOT .. "/src/rfsuite/app/pages/settings/dashboard/lib.lua"))()
     DashboardLib.listThemes = function() return themes end
+    -- The page takes the theme scan in steps; here it is already through.
+    DashboardLib.newThemeScan = function() return { themes = themes, step = function() return true end } end
     local page = assert(loadfile(pagePath))()
     -- The connected model's page, as a tap on its row in the list opens it.
     for i = 1, 200 do
@@ -235,6 +237,7 @@ do
   end
   DashboardLib = assert(loadfile(ROOT .. "/src/rfsuite/app/pages/settings/dashboard/lib.lua"))()
   DashboardLib.listThemes = function() return themes end
+  DashboardLib.newThemeScan = function() return { themes = themes, step = function() return true end } end
   local page = assert(loadfile(pagePath))()
   for i = 1, 200 do
     local upName, upValue = debug.getupvalue(page.build, i)

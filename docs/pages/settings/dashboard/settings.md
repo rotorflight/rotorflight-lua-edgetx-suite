@@ -127,8 +127,8 @@ it for another page.
   the connected one -- and are saved into that model's file, whether its flight controller is
   connected or not. Opened from a theme tile, they read *Standard values for all models* and are the
   radio's. A theme of the pilot's own whose settings module reads only the connected model shows
-  *Only with this model connected* for any other model. While the page edits a model that is not
-  the connected one, it stays open when the connected model's link drops.
+  *Only with this model connected* for any other model, and for the connected one while its link is
+  gone. The page stays open when the link drops, and what was changed on it is kept.
 - A theme split into pages saves the page that is open. Leaving a page for another one of the
   same theme discards what has not been saved, so save before stepping across.
 - Saving the standard values or the connected model's values reloads the dashboard, so a change

@@ -341,6 +341,8 @@ Controls.appendSectionHeader = function() end
 local defaultTheme = { path = "system/default", name = "Default",
   configurePath = CORE .. "widgets/dashboard/themes/default/configure.lua" }
 DashboardLib.listThemes = function() return { defaultTheme } end
+-- The page takes the theme scan in steps; here it is already through.
+DashboardLib.newThemeScan = function() return { themes = { defaultTheme }, step = function() return true end } end
 DashboardLib.getConfigurableThemes = function(themes) return themes end
 local postKey = postRows[1].key
 local modelDashboard = { overrides = true,

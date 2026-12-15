@@ -721,6 +721,100 @@ local function run()
     world.session.mcu_id, world.session.modelPreferences = MCU_A, world.MP.loadByMcuId(MCU_A, true)
     world.Target.clear()
 
+    -- A picked and connected, its Urban page open, and A's link drops with a change unsaved: the page
+    -- stays open, keeps the change and saves it into A's file without a reload; a change made in the
+    -- gap is saved after A is back; and with B's board connected instead, the page still names and
+    -- saves A, and B's file and table are not touched.
+    for _, back in ipairs({ "A", "B" }) do
+      local tag = "A's link drops, then " .. back .. " connects: "
+      Page = mutated(PAGE)()
+      local pathA = world.MP.buildPath(MCU_A)
+      world.session.mcu_id, world.session.modelPreferences = MCU_A, world.MP.loadByMcuId(MCU_A, true)
+      world.session.isConnected = true
+      world.Target.set(MCU_A)
+      local rebuilds = 0
+      local function draw()
+        local children, texts = {}, {}
+        local drawn, why = pcall(Page.build, { children = children, x = 0, y = 0, w = 800, h = 400, preferences = world.radio,
+          i18n = nil, requestRebuild = function() rebuilds = rebuilds + 1 end,
+          menu = { getCurrentMenuId = function() return menuB end } })
+        for _, c in ipairs(children) do if c.type == "label" then texts[#texts + 1] = tostring(c.text) end end
+        check(drawn, tag .. "the page was drawn (" .. tostring(why) .. ")")
+        return children, table.concat(texts, " | ")
+      end
+      local function field(children)
+        local f
+        for _, c in ipairs(children) do
+          if type(c) == "table" and c.type == "numberEdit" and type(c.set) == "function" then f = c end
+        end
+        return f
+      end
+      local children, shown = draw()
+      check(Page.handlesDisconnect == true and string.find(shown, "(connected)", 1, true) ~= nil, tag .. "held and shown connected before")
+      check(editOne(children), tag .. "a field edited")
+      local edit1 = field(children) and field(children).get()
+      local bFile = readFile(world.pathB)
+      world.session.mcu_id, world.session.modelPreferences = nil, nil
+      Page.wakeup()
+      check(rebuilds > 0, tag .. "drawn again when the link drops")
+      children, shown = draw()
+      check(Page.handlesDisconnect == true, tag .. "held with A's id gone")
+      world.session.isConnected = false
+      children, shown = draw()
+      check(Page.handlesDisconnect == true and string.find(shown, "Per-model settings:", 1, true) ~= nil
+        and string.find(shown, "(connected)", 1, true) == nil, tag .. "held, the bar not saying connected (" .. shown .. ")")
+      check(field(children) ~= nil and field(children).get() == edit1, tag .. "the unsaved value kept")
+      local keys0, req0 = themeKeys(world.readStore(pathA).dashboard, "urban"), readFile(world.MP.reloadRequestPath(MCU_A))
+      local inGap = saveOn(menuB)
+      local keys1 = themeKeys(world.readStore(pathA).dashboard, "urban")
+      check(inGap ~= nil and inGap.ok == true and keys1 ~= keys0, tag .. "saved in the gap into A's file ("
+        .. tostring(inGap and inGap.message) .. ")")
+      check(readFile(world.MP.reloadRequestPath(MCU_A)) == req0, tag .. "no reload asked for in the gap")
+      -- A second change, still in the gap, then a board connects.
+      children = draw()
+      check(editOne(children), tag .. "a field edited in the gap")
+      local edit2 = field(children).get()
+      local id = back == "A" and MCU_A or MCU_B
+      world.session.mcu_id, world.session.modelPreferences = id, world.MP.loadByMcuId(id, true)
+      world.session.isConnected = true
+      Page.wakeup()
+      children, shown = draw()
+      check(field(children).get() == edit2, tag .. "the change from the gap kept")
+      check((string.find(shown, "(connected)", 1, true) ~= nil) == (back == "A"), tag .. "connected said only for A (" .. shown .. ")")
+      local bKeys = themeKeys(world.MP.loadByMcuId(MCU_B, true).dashboard, "urban")
+      local bTable = back == "B" and themeKeys(world.session.modelPreferences.dashboard, "urban") or nil
+      local after = saveOn(menuB)
+      check(after ~= nil and after.ok == true and themeKeys(world.readStore(pathA).dashboard, "urban") ~= keys1,
+        tag .. "saved into A's file (" .. tostring(after and after.message) .. ")")
+      check(readFile(world.pathB) == bFile and themeKeys(world.MP.loadByMcuId(MCU_B, true).dashboard, "urban") == bKeys,
+        tag .. "B's file untouched")
+      if back == "B" then
+        check(themeKeys(world.session.modelPreferences.dashboard, "urban") == bTable, tag .. "B's table untouched")
+      end
+      world.Target.clear()
+    end
+
+    -- A theme of the pilot's own that edits only the connected model: in the gap its page says so and
+    -- saves nothing, and once A is back the same module, with what was changed on it, is shown again.
+    do
+      Page = mutated(PAGE)()
+      world.session.mcu_id, world.session.modelPreferences = MCU_A, world.MP.loadByMcuId(MCU_A, true)
+      world.Target.set(MCU_A)
+      build(menuOlder)
+      local runs = _G.__olderRuns or 0
+      world.session.mcu_id, world.session.modelPreferences = nil, nil
+      local _, _, gapText = build(menuOlder)
+      check(Page.handlesDisconnect == true and string.find(gapText, "Only with this model connected", 1, true) ~= nil,
+        "older module, A's link drops: held, and the page says it needs A (" .. gapText .. ")")
+      _G.__olderSaved = 0
+      local gapReport = saveOn(menuOlder)
+      check(_G.__olderSaved == 0 and gapReport ~= nil and gapReport.ok ~= true, "older module, A's link drops: its save refused")
+      world.session.mcu_id, world.session.modelPreferences = MCU_A, world.MP.loadByMcuId(MCU_A, true)
+      build(menuOlder)
+      check((_G.__olderRuns or 0) == runs, "older module, A back: the module with its changes kept")
+      world.Target.clear()
+    end
+
     -- Nothing picked, the older module drawn for A in the model scope; B connects before the Save:
     -- the page drew A's values, so nothing is saved and the pilot is told. Drawn again, the Save
     -- reaches the module made for B and no other.
@@ -796,6 +890,10 @@ if selfTest then
     { name = "the settings page opens an older module for a picked model", file = PAGE,
       'if ui.activeScope ~= "model" or type(module) ~= "table" or module.offlineEdit == true then return false end',
       'do return false end' },
+    { name = "the settings page not held for the connected model", file = PAGE,
+      '    M.handlesDisconnect = true\n', '    M.handlesDisconnect = (connected == false) or nil\n' },
+    { name = "the settings page leaves with a lost link", file = PAGE,
+      '    M.handlesDisconnect = true\n', '    M.handlesDisconnect = connected == true or nil\n' },
     { name = "the list keeps a pick made elsewhere", file = OVERVIEW,
       '    -- The list edits no model: a model picked before is not edited any more.\n    EditTarget.clear()\n', '' },
     { name = "the settings page keeps a pick on the standard values", file = PAGE,

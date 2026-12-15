@@ -13,7 +13,7 @@
 --     tappable; the note when the radio switch is off;
 --   * a model's page for B while A is connected: the bar naming B; B's values read; its theme
 --     select naming a theme that is not installed; a Save writes B's file and nothing of A's, and
---     no reload request; the page declares it handles a lost link while it edits B and not while
+--     no reload request; the page declares it handles a lost link while it edits B, and also while
 --     it edits A; Reset all removes B's theme settings and its theme after the question; a theme
 --     of the pilot's own without offlineEdit is "Only with this model connected" for B;
 --   * values read for one model never saved for another: B picked, the pick changed in between,
@@ -201,6 +201,34 @@ local function readAll(world, maxPasses)
   return passes, world.children
 end
 
+-- The passes until the installed themes are read and the build after them has started the list.
+local function themesRead(world)
+  build(world)
+  local ui
+  for i = 1, 200 do
+    local name, value = debug.getupvalue(world.page.wakeup, i)
+    if not name then break end
+    if name == "ui" then ui = value end
+  end
+  for _ = 1, 60 do
+    if not ui.themeScan then break end
+    world.page.wakeup()
+    build(world)
+  end
+  assert(ui.themes, "the theme scan never finished (instrument)")
+end
+
+-- The page built until the installed themes are read, as the host's passes do it.
+local function buildReady(world)
+  local children = build(world)
+  for _ = 1, 60 do
+    if world.page.getHeaderActions().save == true or string.find(texts(children), "Loading", 1, true) == nil then break end
+    world.page.wakeup()
+    children = build(world)
+  end
+  return children
+end
+
 local function req(world)
   local text = readFile(world.reqPath)
   return text and #text or 0
@@ -374,7 +402,9 @@ local function run()
     Lib.listThemes = realList
   end
 
-  -- 3. The connected model's page does not hold the page against a lost link.
+  -- 3. The connected model's page stays open when its link drops, through both steps the session
+  -- takes: the board's id and table go at once, isConnected only after the link has been down for a
+  -- while, and the host looks at the page's answer on that second step.
   do
     local world = newWorld()
     local _, children = readAll(world)
@@ -382,7 +412,128 @@ local function run()
     if row then row.press() end
     children = build(world)
     check(string.find(texts(children), "Per-model settings: Alpha (connected)", 1, true) ~= nil, "A's page: the bar names A as connected")
-    check(world.page.handlesDisconnect ~= true, "A's page: leaves with a lost link as every page does")
+    check(world.page.handlesDisconnect == true, "A's page: held before the link drops")
+    local themeSelect = choice(children, "Theme")
+    themeSelect.set(indexOf(themeSelect, "Grid"))
+    local bBefore, reqBefore = readFile(world.paths.B), req(world)
+    world.session.isConnected = true
+    world.session.mcu_id, world.session.modelPreferences = nil, nil
+    local asked = world.rebuilds
+    world.page.wakeup()
+    check(world.rebuilds > asked, "A's link drops: the page is drawn again")
+    children = build(world)
+    check(world.page.handlesDisconnect == true, "A's link drops, its id gone: still held")
+    world.session.isConnected = false
+    world.page.wakeup()
+    children = build(world)
+    check(world.page.handlesDisconnect == true, "A's link down for good: still held")
+    local shown = texts(children)
+    check(string.find(shown, "Per-model settings: Alpha", 1, true) ~= nil and string.find(shown, "(connected)", 1, true) == nil,
+      "A's link down: the bar still names A, not as connected")
+    check(shownValue(choice(children, "Theme")) == "Grid" and world.page.hasUnsavedChanges() == true,
+      "A's link down: the unsaved theme is kept (" .. tostring(shownValue(choice(children, "Theme"))) .. ")")
+    -- Saved in the gap: A's file has it, nothing else is written and no reload is asked for.
+    local report = save(world)
+    check(report ~= nil and report.ok == true, "A's link down: the Save reports ok (" .. tostring(report and report.message) .. ")")
+    check(world.MP.loadByMcuId(MCU_A, true).dashboard.model_theme_preflight == "system/grid", "A's link down: A's file holds the theme")
+    check(readFile(world.paths.B) == bBefore and req(world) == reqBefore, "A's link down: B's file and the reload request untouched")
+    -- A change made in the gap and saved after the link is back.
+    children = build(world)
+    themeSelect = choice(children, "Theme")
+    themeSelect.set(indexOf(themeSelect, "Urban"))
+    world.session.mcu_id, world.session.modelPreferences = MCU_A, world.MP.loadByMcuId(MCU_A, true)
+    world.session.isConnected = true
+    world.page.wakeup()
+    children = build(world)
+    check(string.find(texts(children), "Per-model settings: Alpha (connected)", 1, true) ~= nil, "A's link back: the bar says connected again")
+    check(shownValue(choice(children, "Theme")) == "Urban", "A's link back: the change from the gap is kept")
+    report = save(world)
+    check(report ~= nil and report.ok == true
+      and world.MP.loadByMcuId(MCU_A, true).dashboard.model_theme_preflight == "system/urban"
+      and world.session.modelPreferences.dashboard.model_theme_preflight == "system/urban",
+      "A's link back: saved into A's file and the session's table")
+    check(req(world) > reqBefore, "A's link back: the Save asks the dashboard to reload")
+  end
+
+  -- 3b. A's page with an unsaved change, A unplugged and B's board connected: the page still names
+  -- and edits A, its Save goes into A's file, and neither B's file nor B's table is touched.
+  do
+    local world = newWorld()
+    local children = openModel(world, "Alpha (connected)")
+    local themeSelect = choice(children, "Theme")
+    themeSelect.set(indexOf(themeSelect, "Grid"))
+    world.session.mcu_id, world.session.modelPreferences = nil, nil
+    world.page.wakeup()
+    build(world)
+    world.session.mcu_id, world.session.modelPreferences = MCU_B, world.MP.loadByMcuId(MCU_B, true)
+    local bBefore, reqBefore = readFile(world.paths.B), req(world)
+    local bTable = copy(world.session.modelPreferences)
+    world.page.wakeup()
+    children = build(world)
+    local shown = texts(children)
+    check(string.find(shown, "Per-model settings: Alpha", 1, true) ~= nil and string.find(shown, "(connected)", 1, true) == nil,
+      "another board connects: the bar still names A, not as connected")
+    check(world.page.handlesDisconnect == true, "another board connects: the page is still held")
+    check(shownValue(choice(children, "Theme")) == "Grid", "another board connects: the unsaved theme is kept")
+    local report = save(world)
+    check(report ~= nil and report.ok == true, "another board connects: the Save reports ok")
+    check(world.MP.loadByMcuId(MCU_A, true).dashboard.model_theme_preflight == "system/grid", "another board connects: saved into A's file")
+    check(readFile(world.paths.B) == bBefore and same(world.session.modelPreferences, bTable) and req(world) == reqBefore,
+      "another board connects: B's file, B's table and the reload request untouched")
+  end
+
+  -- 3c. The installed themes are read a few folders per pass, never all in one call, and until then
+  -- the page offers no Save and one pressed writes nothing.
+  do
+    local world = newWorld()
+    build(world)
+    local Lib
+    for i = 1, 200 do
+      local name, value = debug.getupvalue(world.page.build, i)
+      if not name then break end
+      if name == "DashboardLib" then Lib = value end
+    end
+    local steps, most, whole, inCall = 0, 0, 0, 0
+    local realList = Lib.listThemes
+    Lib.listThemes = function(...) whole = whole + 1 return realList(...) end
+    local scan
+    for i = 1, 200 do
+      local name, value = debug.getupvalue(world.page.build, i)
+      if not name then break end
+      if name == "ui" then scan = value.themeScan end
+    end
+    check(type(scan) == "table" and scan.themes == nil, "theme scan: the first build only starts it")
+    if type(scan) == "table" then
+      -- A card whose scan takes six steps: the page has to come back for every one of them.
+      local step = scan.step
+      scan.step = function()
+        steps, inCall = steps + 1, inCall + 1
+        if steps < 6 then return false end
+        return step()
+      end
+      for _ = 1, 60 do
+        inCall = 0
+        world.page.wakeup()
+        if inCall > most then most = inCall end
+        build(world)
+        if scan.themes then break end
+      end
+      check(scan.themes ~= nil and steps == 6 and most == 1, "theme scan: one step per pass, " .. steps .. " passes, at most "
+        .. most .. " in one")
+    end
+    check(whole == 0, "theme scan: never the whole scan in one call")
+    readAll(world)
+    -- Into a theme's settings and back: the model's page waits for the themes again, its pick kept.
+    openModel(world, "Bravo")
+    world.page.onClose({ menu = { getCurrentMenuId = function() return "settings_dashboard_model_73797374656d2f67726964_page" end } })
+    build(world)
+    check(world.page.getHeaderActions().save == false and world.Target.picked() == MCU_B and world.page.handlesDisconnect == true,
+      "theme scan: no Save while the model's page waits, its pick and its hold kept")
+    local bBefore = readFile(world.paths.B)
+    check(save(world) == nil and readFile(world.paths.B) == bBefore, "theme scan: a Save in between writes nothing")
+    local children = buildReady(world)
+    check(world.page.getHeaderActions().save == true and string.find(texts(children), "Per-model settings: Bravo", 1, true) ~= nil,
+      "theme scan: the model's page drawn once the themes are read")
   end
 
   -- 4. Values read for B, the pick changed under the page: the save is refused, A untouched.
@@ -676,7 +827,7 @@ local function run()
     local world = newWorld()
     openModel(world, "Bravo")
     world.page.onClose({ menu = { getCurrentMenuId = function() return "settings_dashboard_model_73797374656d2f67726964_page" end } })
-    local children = build(world)
+    local children = buildReady(world)
     check(string.find(texts(children), "Per-model settings: Bravo", 1, true) ~= nil and world.Target.picked() == MCU_B,
       "left for a theme: B's page and pick kept")
     world.page.onClose({ menu = { getCurrentMenuId = function() return "settings_dashboard_settings_page" end } })
@@ -879,7 +1030,7 @@ local function run()
     local b = world.MP.loadByMcuId(MCU_B, true)
     b.craft.name = long
     assert(world.MP.saveByMcuId(MCU_B, b))
-    build(world)
+    themesRead(world)
     for _ = 1, 30 do world.page.wakeup() end
     local children = {}
     world.page.build({ children = children, x = 0, y = 0, w = 470, h = 300, preferences = world.radio, i18n = nil,
@@ -990,7 +1141,7 @@ local function run()
     for i = 1, 30 do
       assert(world.MP.saveByMcuId(string.format("%024X", 600000 + i), { dashboard = {}, craft = { name = string.format("Xray %02d", i) } }))
     end
-    build(world)
+    themesRead(world)
     local ui
     for i = 1, 200 do
       local name, value = debug.getupvalue(world.page.wakeup, i)
@@ -1185,7 +1336,11 @@ end
 if selfTest then
   local MUTATIONS = {
     { name = "the list read in one pass", 'if not ui.job.done or not ui.rows then', 'while not ui.job.step() do end\n  if not ui.rows then' },
-    { name = "B's page not held against a lost link", 'M.handlesDisconnect = (pickedId ~= nil and pickedId ~= live) or nil', 'M.handlesDisconnect = nil' },
+    { name = "B's page not held against a lost link", 'M.handlesDisconnect = EditTarget.picked() ~= nil or nil', 'M.handlesDisconnect = nil' },
+    { name = "a model's page not held once its board's id is gone", 'M.handlesDisconnect = EditTarget.picked() ~= nil or nil', 'M.handlesDisconnect = (live ~= nil and EditTarget.picked() ~= nil) or nil' },
+    { name = "the connected model's page not held", 'M.handlesDisconnect = EditTarget.picked() ~= nil or nil', 'M.handlesDisconnect = (EditTarget.picked() ~= nil and EditTarget.picked() ~= live) or nil' },
+    { name = "the themes read in one call", 'ui.themes = ui.themeScan.themes\n', 'ui.themes = DashboardLib.listThemes()\n' },
+    { name = "a Save taken before the themes are read", 'if ui.view ~= "model" or not ui.themes then return true end', 'if ui.view ~= "model" then return true end' },
     { name = "a duplicate name not told apart", 'if duplicates and duplicates[name] then', 'if false then' },
     { name = "Reset all keeps the model's theme", '    for i = 1, #THEME_KEYS do modelDashboard[THEME_KEYS[i]] = "nil" end\n  end\n  if saveModel', '  end\n  if saveModel' },
     { name = "a save without the model read for", 'local function modelTable()\n  return EditTarget.tableFor(ui.readFor)', 'local function modelTable()\n  return select(2, EditTarget.current())' },
@@ -1214,7 +1369,7 @@ if selfTest then
     { name = "a missing entry dropped once replaced", 'if fresh or not ui.notInstalled then ui.notInstalled = {} end', 'ui.notInstalled = {}' },
     { name = "the list drawn whole", 'local last = math.min(#ui.rows, page * ROWS_PER_PAGE)', 'local last = #ui.rows' },
     { name = "an older missing entry kept over the file's", '      and (not ui.notInstalled[key] or value == stored[key]) then', '      and not ui.notInstalled[key] then' },
-    { name = "the disconnect hold taken from a readable copy", 'M.handlesDisconnect = (pickedId ~= nil and pickedId ~= live) or nil', 'M.handlesDisconnect = (id ~= nil and not connected) or nil' },
+    { name = "the disconnect hold taken from a readable copy", 'M.handlesDisconnect = EditTarget.picked() ~= nil or nil', 'M.handlesDisconnect = (id ~= nil and not connected) or nil' },
     { name = "a cut row loses its id", 'local label = fitToWidth(rowName, SMLSIZE, labelW - textWidth(suffix, SMLSIZE)) .. suffix', 'local label = fitToWidth(rowName .. suffix, SMLSIZE, labelW)' },
     { name = "the connected model's late name not shown", 'if live ~= nil and record.mcuId == live and liveName ~= nil then record.name = liveName end', '' },
     { name = "Reset all drops the pending switch", '    refreshModelHalf(ui.readFor, modelPrefs)\n  else', '    readModelHalf(ui.readFor, modelPrefs)\n  else' },

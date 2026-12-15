@@ -434,7 +434,7 @@ local function drawnKey()
 end
 
 -- A picked model's page drawn before its board identified, or while it was connected and has
--- since dropped, is drawn again: its bar and whether it stays on a lost link follow the connection.
+-- since dropped, is drawn again: its bar follows the connection.
 -- Read from the session directly, without the edit target, so the pass that does it stays cheap.
 function M.wakeup()
   if ui.builtConnected == nil then return end
@@ -608,11 +608,11 @@ function M.build(ctx)
   end
   ui.reloadOwed = nil
 
-  -- A picked model that is not connected keeps its page when a connected model's link drops: its
-  -- edit does not need that link. The connected model's page leaves as every page does.
+  -- A picked model's page stays open when the link drops, the connected model's too: its edits are
+  -- saved to its file with or without the link.
   if ui.activeScope == "model" and editTarget().picked() ~= nil then
     local _, _, connected = editTarget().current()
-    M.handlesDisconnect = (connected == false) or nil
+    M.handlesDisconnect = true
     ui.builtConnected = connected == true
   else
     M.handlesDisconnect = nil
