@@ -129,7 +129,8 @@ local function newWorld(radio, modelDashboard, connected)
           lib.listThemes = function() world.whole = (world.whole or 0) + 1 return themesNow or THEMES end
           lib.newThemeScan = function()
             world.scans = (world.scans or 0) + 1
-            local scan, left = { themes = nil }, world.scanSteps or 3
+            local scan, left = { themes = nil }, 3
+            world.lastScan = scan
             scan.step = function()
               if scan.themes then return true end
               world.steps = (world.steps or 0) + 1
@@ -163,10 +164,24 @@ local function newWorld(radio, modelDashboard, connected)
   return world
 end
 
-local function buildOnce(world, width)
+local function choicesIn(children)
+  local n = 0
+  for _, child in ipairs(children) do if child.type == "choice" then n = n + 1 end end
+  return n
+end
+
+local function showsText(children, text)
+  for _, child in ipairs(children) do
+    if child.text == text then return true end
+    if type(child.children) == "table" and showsText(child.children, text) then return true end
+  end
+  return false
+end
+
+local function buildOnce(world, width, armed)
   local children = {}
   world.page.build({
-    children = children, x = 0, y = 0, w = width or 800, i18n = nil, preferences = world.prefs,
+    children = children, x = 0, y = 0, w = width or 800, i18n = nil, preferences = world.prefs, armed = armed == true,
     requestRebuild = function() world.rebuilds = world.rebuilds + 1 end,
   })
   return children
@@ -177,7 +192,7 @@ end
 local function build(world, width)
   local children = buildOnce(world, width)
   for _ = 1, 20 do
-    if world.page.getHeaderActions().save then break end
+    if choicesIn(children) > 0 then break end
     local asked = world.rebuilds
     world.page.wakeup()
     if world.rebuilds > asked then children = buildOnce(world, width) end
@@ -262,12 +277,6 @@ local MISSING = {
   { path = "user/old", name = "old" },
 }
 
-local function choicesIn(children)
-  local n = 0
-  for _, child in ipairs(children) do if child.type == "choice" then n = n + 1 end end
-  return n
-end
-
 local function run()
   -- The themes are read a step per pass: the first build draws the loading bar and no select, every
   -- wakeup takes one step, the build after the last one draws the page once, and a Save in between
@@ -276,10 +285,13 @@ local function run()
     local radio, model = freshValues()
     radio.theme_preflight = "user/old"
     local world = newWorld(radio, model, true)
+    world.steps, world.whole = 0, 0
     local first = buildOnce(world)
-    check(#first > 0 and choicesIn(first) == 0, "loading: the first build draws the bar and no select (" .. choicesIn(first) .. ")")
+    check(showsText(first, "Reading the installed themes") and choicesIn(first) == 0,
+      "loading: the first build draws the notice and no select (" .. choicesIn(first) .. ")")
     check((world.steps or 0) == 0 and (world.whole or 0) == 0, "loading: the first build reads no theme itself")
-    check(world.page.getHeaderActions().save == false, "loading: no Save offered")
+    -- The host asks for the header before it builds the page, so the answer may not wait for the list.
+    check(world.page.getHeaderActions().save == true, "loading: Save stands in the header from the first build on")
     local reports = #world.reports
     world.page.onSave({ preferences = world.prefs, i18n = nil,
       savePreferences = function() world.radioSaves = world.radioSaves + 1 return true end,
@@ -291,13 +303,13 @@ local function run()
       check(world.steps == pass, "loading: one step per pass (" .. world.steps .. " after " .. pass .. ")")
       check((world.rebuilds > asked) == (pass == 3), "loading: the build is asked for after the last step, pass " .. pass)
     end
-    -- That build was stopped before it ran: asked for again.
+    -- A view over the page keeps that build from it: it is not asked for on every pass.
     local asked = world.rebuilds
     world.page.wakeup()
-    check(world.rebuilds > asked, "loading: asked for again until the page is built")
+    world.page.wakeup()
+    check(world.rebuilds == asked, "loading: the build is asked for once, not on every pass")
     local drawn = buildOnce(world)
     check(choicesIn(drawn) == 6, "loading: the page is drawn with its six selects (" .. choicesIn(drawn) .. ")")
-    check(world.page.getHeaderActions().save == true, "loading: Save offered once the page is drawn")
     check((world.whole or 0) == 0, "loading: the whole scan never in one call")
     world.page.onClose()
     check(choicesIn(buildOnce(world)) == 6 and world.scans == 1, "second visit: the list is kept, no loading bar")
@@ -314,6 +326,49 @@ local function run()
     world.page.wakeup()
     check(world.steps == steps and world.rebuilds == rebuilds, "left while loading: nothing runs on after the page is closed")
     check(shown(build(world)["Theme#1"]) == "old (not installed)" and world.scans == 4, "left while loading: read again on the next visit")
+  end
+
+  -- The last step's pass stopped before it asked for the build: the next pass asks.
+  do
+    local radio, model = freshValues()
+    local world = newWorld(radio, model, true)
+    buildOnce(world)
+    world.page.wakeup()
+    world.page.wakeup()
+    local real = world.lastScan.step
+    world.lastScan.step = function() real() world.lastScan.step = real error("CPU limit", 0) end
+    check(not pcall(world.page.wakeup), "loading, stopped: the stop is raised on")
+    local asked = world.rebuilds
+    world.page.wakeup()
+    check(world.rebuilds > asked, "loading, stopped: the next pass asks for the build")
+    check(choicesIn(buildOnce(world)) == 6, "loading, stopped: the page is drawn")
+  end
+
+  -- Armed, the host calls no page's wakeup: the page is drawn by its build alone, also where the
+  -- craft is armed while the themes are read.
+  do
+    local radio, model = freshValues()
+    local world = newWorld(radio, model, true)
+    check(choicesIn(buildOnce(world, nil, true)) == 6, "armed: the page is drawn without a wakeup")
+    world = newWorld(radio, model, true)
+    buildOnce(world)
+    world.page.wakeup()
+    check(choicesIn(buildOnce(world, nil, true)) == 6 and world.scans == 1, "armed while loading: the same scan is finished by the build")
+  end
+
+  -- A flight controller that identifies itself while the themes are read: its model half is on the page.
+  do
+    local radio, model = freshValues()
+    model.model_theme_preflight = "user/mine"
+    local world = newWorld(radio, nil, false)
+    buildOnce(world)
+    world.page.wakeup()
+    world.session.mcu_id = MCU
+    world.session.modelPreferences = { dashboard = model, craft = { name = "Test" } }
+    local choices = build(world)
+    check(shown(choices["Theme#2"]) == "Mine", "identified while loading: the model's own theme is shown (" .. tostring(shown(choices["Theme#2"])) .. ")")
+    save(world)
+    check(stored(world, "model_theme_preflight") == "user/mine", "identified while loading: a save keeps it")
   end
 
   for key, title in pairs(CHOICE) do
@@ -770,8 +825,10 @@ if selfTest then
   local MUTATIONS = {
     { name = "the whole scan in one build", file = LOAD,
       'ui.themes = ui.themeScan.themes', 'ui.themes = lib.listThemes()' },
-    { name = "a finished scan asks for its build once only", file = LOAD,
-      'if ui.themeScan.step() and requestRebuild then', 'if not ui.themeScan.themes and ui.themeScan.step() and requestRebuild then' },
+    { name = "a finished scan asks on every pass", file = LOAD, '    scan.asked = true\n', '' },
+    { name = "the request noted before it is made", file = LOAD,
+      'if scan.step() and not scan.asked and requestRebuild then', 'if not scan.themes and scan.step() and requestRebuild then' },
+    { name = "armed, the scan waits for a wakeup", file = LOAD, 'if armed then', 'if false then' },
     { name = "every build starts the scan over", file = LOAD,
       'ui.themeScan = ui.themeScan or lib.newThemeScan()', 'ui.themeScan = lib.newThemeScan()' },
     { name = "a Save taken before the themes are read",
@@ -798,15 +855,17 @@ if selfTest then
     { name = "the model half taken for saved after a failed write",
       'if modelOk ~= false then snapshotModelHalf() end', 'snapshotModelHalf()' },
     { name = "nothing stored answered by the first theme listed",
-      'isSelection(src.theme_preflight) and src.theme_preflight or DEFAULT_THEME', 'src.theme_preflight or DashboardLib.getThemeById(ui.themes, 1).path' },
+      'isSelection(src.theme_preflight) and src.theme_preflight or DEFAULT_THEME', 'src.theme_preflight or "system/@aerc"' },
   }
   local bad = 0
   for _, m in ipairs(MUTATIONS) do
     mutation = { m[1], m[2], file = m.file }
     failures, assertions = 0, 0
-    run()
-    print(string.format("self-test %s: %d of %d checks fail", m.name, failures, assertions))
-    if failures == 0 then bad = bad + 1 end
+    local ok, err = pcall(run)
+    print(string.format("self-test %s: %d of %d checks fail%s", m.name, failures, assertions,
+      ok and "" or (" (raised: " .. tostring(err) .. ")")))
+    -- A mutation that does not apply proves nothing; one that makes the run raise is caught.
+    if (ok and failures == 0) or (not ok and string.find(tostring(err), "mutation anchor", 1, true)) then bad = bad + 1 end
   end
   if bad > 0 then
     print("FAIL self-test: " .. bad .. " mutation(s) passed every check")

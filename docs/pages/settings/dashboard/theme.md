@@ -18,9 +18,8 @@ because a model's own values are stored in the file named after that flight cont
 before the flight controller has answered, the page shows them as soon as it has: it reads the
 model's values then, as it does when it is opened with the flight controller connected.
 
-The first time the page is opened, and after *Reload*, a loading bar is shown for a moment while the
-installed themes are read, a few per step. Opened from the dashboard this keeps the page within
-what one step may do, however many themes are on the card.
+The first time the page is opened, a loading notice is shown for a moment while the installed themes
+are read, a few per step. The page is drawn once, when they are read.
 
 ## Settings
 

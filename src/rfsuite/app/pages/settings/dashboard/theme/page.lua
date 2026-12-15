@@ -540,8 +540,7 @@ end
 
 function M.getHeaderActions()
   ensureDeps()
-  -- Nothing to save before the page is drawn.
-  return { save = ui.themes ~= nil, help = true }
+  return { save = true, help = true }
 end
 
 
@@ -569,6 +568,7 @@ end
 
 function M.onSave(ctx)
   ensureDeps()
+  -- Nothing to save before the page is drawn: the loading bar is up.
   if not ui.themes then return true end
   -- The page saves into two stores. Both have to be believed before the save
   -- is reported as done, and a failure in either one has to be shown -- as the
@@ -620,7 +620,7 @@ function M.build(ctx)
       x = ctx.x, y = ctx.y, w = ctx.w, h = ctx.h or 300,
       title = t(ctx.i18n, "loading_title", "Loading"),
       message = t(ctx.i18n, "loading_message", "Reading the installed themes"),
-    }) then
+    }, ctx.armed == true) then
     return
   end
   resolveSelections()
