@@ -90,9 +90,6 @@ local volume_refreshed_at = nil
 -- flag is dropped without a word: a model that answers again a quarter of an hour later is a
 -- new flight, and "telemetry recovered" belongs to the one that was interrupted.
 local CONNECTION_RECOVERY_WINDOW = 120
--- A "battery empty" spoken before a link loss is not repeated after it. That it was spoken is forgotten once the
--- pack has shown charge for this long, before a loss as well as after it. Shortly after the return the flight controller's raw figure, without the reserve, can stand above zero.
-local EMPTY_MARK_SECONDS = 15.0
 
 -- How long the flight controller's telemetry frames may stay away, with the RF link up, before
 -- the model counts as lost. Rotorflight sends a sensor whose value has not changed every 3 s
@@ -2562,16 +2559,10 @@ function Audio.resetConnectionState(audioState, newSession)
   audioState.nextAllowedAt = 0
   audioState.nextProcessAt = 0
   -- A link lost in flight does not answer a "battery empty" that is still owed: reached while the link
-  -- is away, it is spoken once the flight goes on, and one that was spoken is not spoken again. The
-  -- disarm ends both (Audio.process).
-  if newSession == true or audioState.flightArmed ~= true then
-    audioState.fuelEmptySpoken = nil
-  elseif audioState.fuelEmptySpoken then
-    audioState.fuelEmptySpoken = "before the loss"
-    audioState.fuelChargeSince = nil
-  end
+  -- is away, it is spoken once the flight goes on. One that was spoken is not owed, until the pack shows
+  -- charge again. The disarm ends it (Audio.process).
   audioState.fuelSeenPositive = newSession ~= true and audioState.flightArmed == true and audioState.fuelSeenPositive == true
-    and audioState.fuelEmptySpoken == nil
+    and audioState.fuelEmptySpoken ~= true
   audioState.fuelEmptyOwed = audioState.fuelSeenPositive or nil
   audioState.lastFuelCallout = nil
   audioState.smartfuelModelType = nil
@@ -3156,9 +3147,7 @@ function Audio.process(self, opts)
     local batteryPrefs = readBatteryPrefs()
     local armed = isArmedFromState(self.state)
     if audioState.flightArmed ~= armed then
-      -- Before the edge is noted: a pass stopped here does it again. Every flight has its own "battery empty",
-      -- also after one that was spoken on the ground.
-      audioState.fuelEmptySpoken = nil
+      -- Before the edge is noted: a pass stopped here does it again.
       if not armed and audioState.fuelEmptyOwed then
         audioState.fuelSeenPositive = false
         audioState.fuelEmptyOwed = nil
@@ -3287,7 +3276,6 @@ function Audio.process(self, opts)
       audioState.lastAlertAt.fuel_empty = 0
       alertCleared(audioState, "fuel_empty")
       audioState.lastFuelCallout = nil
-      audioState.fuelChargeSince = nil
       audioState.fuelSeenPositive = audioState.fuelEmptyOwed == true
       goto fuel_alerts_done
     end
@@ -3298,18 +3286,17 @@ function Audio.process(self, opts)
     -- against what was last announced, as before; a positive reading is still taken as one, so a
     -- fall that turns out to be a sag leaves the empty alarm armed.
     if type(fuelValue) == "number" and not fcQuiet and batteryHeld then
-      if fuelValue > 0 then audioState.fuelSeenPositive = true end
+      if fuelValue > 0 then
+        audioState.fuelSeenPositive = true
+        audioState.fuelEmptySpoken, audioState.fuelEmptyOwed = nil, nil
+      end
     elseif type(fuelValue) == "number" and not fcQuiet then
       if fuelValue < 0 then fuelValue = 0 end
       if fuelValue > 100 then fuelValue = 100 end
       if fuelValue > 0 then
         audioState.fuelSeenPositive = true
-        if audioState.fuelEmptySpoken then
-          audioState.fuelChargeSince = audioState.fuelChargeSince or now
-          if now - audioState.fuelChargeSince >= EMPTY_MARK_SECONDS then audioState.fuelEmptySpoken = nil end
-        end
-      else
-        audioState.fuelChargeSince = nil
+        -- From here on the pack stands for itself: nothing spoken or owed before counts.
+        audioState.fuelEmptySpoken, audioState.fuelEmptyOwed = nil, nil
       end
 
       local isElectricModel, modelType, cellCount, hasCapacity = resolveSmartfuelModel(self)
@@ -3336,10 +3323,11 @@ function Audio.process(self, opts)
       end
 
       if fuelValue <= 0 and audioState.fuelSeenPositive == true then
-        if audioState.fuelEmptySpoken ~= "before the loss" and alertMaySpeak(audioState, events, "fuel_empty", now) then
+        if alertMaySpeak(audioState, events, "fuel_empty", now) then
           local played, why = tryPlayAlertFile(self, audioState, events, now, emptyFuelSound, opts, "fuel_empty", true)
           if announcementDone(played, why) then
             audioState.fuelEmptySpoken = true
+            audioState.fuelEmptyOwed = nil
             alertSpoken(audioState, events, "fuel_empty", now, played)
           end
         end
