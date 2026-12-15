@@ -86,6 +86,11 @@ local state = {
   linkUpAt = nil,
   -- The last current reading said armed; polled until lib/armed.lua says the same.
   readingArmed = false,
+  -- What was known about the board when the link was lost while the craft was armed: versions, MCU id
+  -- and model settings. Put aside, not published; see settleIdentity().
+  heldIdentity = nil,
+  -- The values in use were put back for a flight that went on; this link's board has not been asked.
+  identityRestored = false,
   -- The identity `session.signature` was last built from; see publish().
   signatureApiVersion = nil,
   signatureMcuId = nil
@@ -797,6 +802,92 @@ local function enqueueUidRead(now)
   return true
 end
 
+local IDENTITY_FIELDS = { "apiVersion", "fcVersion", "rfVersion", "mcuId", "modelPreferences", "modelPreferencesFile" }
+
+-- Puts the board's identity and the model's settings aside on a link lost while the craft was armed.
+-- A second loss before the first is settled leaves what is there, which is whole: the values in use can
+-- be half put back.
+local function holdIdentity()
+  if state.lastArmed ~= true then
+    state.heldIdentity = nil
+    return
+  end
+  local values = state.values
+  if state.heldIdentity ~= nil or values.apiVersion == "0" or values.apiVersion == "" then return end
+  local held = {}
+  for i = 1, #IDENTITY_FIELDS do held[IDENTITY_FIELDS[i]] = values[IDENTITY_FIELDS[i]] end
+  -- A page or the dashboard can have put a newer table into the session than the one read here.
+  local session = _G.rfsuite and _G.rfsuite.session
+  if values.mcuId ~= nil and type(session) == "table" and session.mcu_id == values.mcuId
+    and type(session.modelPreferences) == "table" then
+    held.modelPreferences = session.modelPreferences
+    held.modelPreferencesFile = session.modelPreferencesFile
+  end
+  state.heldIdentity = held
+end
+
+local function clearIdentity()
+  state.values.apiVersion = "0"
+  state.values.fcVersion = "0"
+  state.values.rfVersion = "0"
+  state.values.mcuId = nil
+  state.values.modelPreferences = nil
+  state.values.modelPreferencesFile = nil
+  -- Last: a pass stopped before it clears again.
+  state.identityRestored = false
+end
+
+-- The identity goes with the link. Asked again on every pass without a link and where it comes back: a
+-- pass stopped in doDisconnect() is not run a second time, and the id of the board before would stand
+-- for the next one.
+local function dropIdentityWithLink()
+  local values = state.values
+  if values.mcuId == nil and (values.apiVersion == "0" or values.apiVersion == "")
+    and not state.identityRestored then return end
+  holdIdentity()
+  clearIdentity()
+  publish()
+end
+
+-- Decides on the identity put aside, once the link is back. Nothing can be asked of an armed craft,
+-- so without this the alerts and the board's SmartFuel would be without their settings until the
+-- landing. A reading received since the link came back that says armed is the same flight: a pack or
+-- a board is not changed under an armed craft. Anything else -- disarmed, or no armed state for as
+-- long as tick() holds the last one -- can be another craft, so the identity is dropped. Until then it
+-- stays unpublished: nothing reads or saves the settings of a model that may be gone.
+-- What was put back serves the flight only. With the disarm it goes as well, and the board is asked
+-- who it is, as after any link loss in flight.
+-- Answers the armed state for the rest of the tick: what put the settings back counts as armed there
+-- too, also while lib/armed.lua has not caught up (readingArmed).
+local function settleIdentity(armed)
+  local reading, current = readArmedSources()
+  -- The disarm ends it by the reading itself as well: tick() can hold the old armed state a little longer.
+  if state.identityRestored and (not armed or (reading == false and current == true)) then
+    state.heldIdentity = nil
+    clearIdentity()
+    publish()
+    return armed
+  end
+  -- Still there after a pass stopped while putting it back: done again.
+  local held = state.heldIdentity
+  if held == nil then return armed end
+  if reading == true and current == true then
+    state.identityRestored = true
+    for i = 1, #IDENTITY_FIELDS do state.values[IDENTITY_FIELDS[i]] = held[IDENTITY_FIELDS[i]] end
+    publish()
+    state.heldIdentity = nil
+    state.readingArmed = true
+    log("link back, still armed: the model's settings apply again", "info")
+    return true
+  end
+  -- A current disarmed reading ends it at once, also while tick() still holds the old armed state.
+  if (reading == false and current == true) or (not armed and state.armedKnown) then
+    state.heldIdentity = nil
+    log("link back, not armed: the board is identified anew", "debug")
+  end
+  return armed
+end
+
 -- `keepLink` is for a refusal rather than a loss: everything a disconnect does to the runtime's
 -- own state still happens, but the link is NOT reported as gone.
 --
@@ -867,12 +958,8 @@ local function doDisconnect(now, reason, keepLink)
   state.consecutiveApiVersionFailures = 0
   state.consecutiveUidFailures = 0
   state.requestBackoffUntil = 0
-  state.values.apiVersion = "0"
-  state.values.fcVersion = "0"
-  state.values.rfVersion = "0"
-  state.values.mcuId = nil
-  state.values.modelPreferences = nil
-  state.values.modelPreferencesFile = nil
+  if keepLink then state.heldIdentity = nil else holdIdentity() end
+  clearIdentity()
   publish()
 end
 
@@ -1030,8 +1117,8 @@ function Runtime.tick()
   local linkCameUp = false
 
   if state.lastConnected ~= connected then
-    state.lastConnected = connected
     if connected then
+      dropIdentityWithLink()
       linkCameUp = true
       -- Reset disconnect guard when link becomes active again
       state._disconnectHandled = false
@@ -1052,7 +1139,11 @@ function Runtime.tick()
       state.armedKnown = false
       state.linkUpAt = now
       state.readingArmed = false
+      -- Last: a pass stopped in the lines above does them again, and the settings put aside are not
+      -- judged by what was known about the link before.
+      state.lastConnected = true
     else
+      state.lastConnected = false
       -- A real loss of the link. `lastConnected` is already false from the line above, so the
       -- refusal form is not wanted here.
       doDisconnect(now, state.unsupportedApi and "unsupported API" or nil)
@@ -1060,6 +1151,7 @@ function Runtime.tick()
   end
 
   if not connected then
+    dropIdentityWithLink()
     -- Only continuous uncertainty with the link up spends the hold; a reconnect starts afresh.
     armedUncertainSinceTicks = nil
     return false
@@ -1092,6 +1184,7 @@ function Runtime.tick()
     state.armedKnown = true
     log("armed state known (armed)", "debug")
   end
+  if state.heldIdentity or state.identityRestored then armed = settleIdentity(armed) end
   if armed then
     if state.lastArmed ~= true then
       state.lastArmed = true

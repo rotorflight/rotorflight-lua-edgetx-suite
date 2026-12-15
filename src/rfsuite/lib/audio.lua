@@ -2557,7 +2557,17 @@ function Audio.resetConnectionState(audioState)
   audioState.initialFuelAnnounced = false
   audioState.nextAllowedAt = 0
   audioState.nextProcessAt = 0
-  audioState.fuelSeenPositive = false
+  -- A link lost in flight does not answer a "battery empty" that is still owed: reached while the link
+  -- is away, it is spoken once the flight goes on, and one that was spoken is not spoken again. The
+  -- disarm ends both (Audio.process).
+  if audioState.flightArmed ~= true then
+    audioState.fuelEmptySpoken = nil
+  elseif audioState.fuelEmptySpoken then
+    audioState.fuelEmptySpoken = "before the loss"
+  end
+  audioState.fuelSeenPositive = audioState.flightArmed == true and audioState.fuelSeenPositive == true
+    and audioState.fuelEmptySpoken == nil
+  audioState.fuelEmptyOwed = audioState.fuelSeenPositive or nil
   audioState.lastFuelCallout = nil
   audioState.smartfuelModelType = nil
   audioState.smartfuelCellCount = nil
@@ -3156,6 +3166,8 @@ function Audio.process(self, opts)
         audioState.flightTimerStartAt = nil
         audioState.lastAlertAt.flight_time = 0
         resetBecAverage(audioState)
+        audioState.fuelEmptySpoken = nil
+        if audioState.fuelEmptyOwed then audioState.fuelEmptyOwed, audioState.fuelSeenPositive = nil, false end
       end
     end
 
@@ -3265,7 +3277,7 @@ function Audio.process(self, opts)
       audioState.lastAlertAt.fuel_empty = 0
       alertCleared(audioState, "fuel_empty")
       audioState.lastFuelCallout = nil
-      audioState.fuelSeenPositive = false
+      audioState.fuelSeenPositive = audioState.fuelEmptyOwed == true
       goto fuel_alerts_done
     end
 
@@ -3307,9 +3319,10 @@ function Audio.process(self, opts)
       end
 
       if fuelValue <= 0 and audioState.fuelSeenPositive == true then
-        if alertMaySpeak(audioState, events, "fuel_empty", now) then
+        if audioState.fuelEmptySpoken ~= "before the loss" and alertMaySpeak(audioState, events, "fuel_empty", now) then
           local played, why = tryPlayAlertFile(self, audioState, events, now, emptyFuelSound, opts, "fuel_empty", true)
           if announcementDone(played, why) then
+            audioState.fuelEmptySpoken = true
             alertSpoken(audioState, events, "fuel_empty", now, played)
           end
         end

@@ -1,0 +1,756 @@
+-- The model's settings after a link loss in flight: the alerts set for the model, its fuel reserve and the
+-- flight controller's own SmartFuel have to work again once the link is back, and nothing of them may
+-- reach another craft. Offline, from the repository root:
+--
+--   lua5.3 bin/msp/verify_settings_after_link_loss.lua [--verbose]
+--
+-- The real dashboard and service widgets, MSP runtime, audio and SmartFuel run against the scripted flight
+-- controller in bin/accounting/stubs/fc.lua, one stub clock step (0.1 s) per cycle. The settings lie in the
+-- model's own file on the card and reach the session through a connect.
+--
+-- What is checked:
+--   alerts       link away 0.2, 1 and 6 s while armed, the armed reading back with it: the BEC voltage alert,
+--                the flight time and the ESC temperature alert are spoken as without a loss, and nothing is
+--                sent in flight; without settings in the file none is spoken (the control);
+--   late         the link goes after the flight time was spoken: it is spoken once;
+--   fuel         nothing set for the model, the pack emptying: "battery empty" at the reserve after each loss,
+--                as often as without one, also when the reserve is reached while the link is away;
+--   soon         a fault that is there from the loss on is spoken within seconds of the return, while the
+--                version and id reads stay owed and the connect tasks run after the landing;
+--   landing      after the landing the board is asked who it is, and an answer from another board brings
+--                that board's settings;
+--   disarmed     the link comes back disarmed: the settings are not put back, the board is asked;
+--   no state     the link comes back without an armed state: the same once the armed state's hold is over;
+--   other craft  another board comes back, its armed state at once, late or never: the first board's id and
+--                settings are never in the session, its file is not written, and the other board's are read.
+--                Where armed frames of the first craft still come in first, they go with the disarm;
+--   twice        a second loss before the first is settled: the settings are back after it;
+--   the rest     a link lost while disarmed keeps nothing; the settings put back are the session's own;
+--   service      the service widget alone: the settings are back.
+--
+-- Exit status: 0 green, 1 failed expectations, 2 invalid arguments.
+
+local ROOT = "."
+do
+  local this = arg and arg[0]
+  local dir = type(this) == "string" and string.match(this, "^(.*)[/\\][^/\\]*$") or nil
+  if dir then ROOT = string.match(dir, "^(.*)[/\\]bin[/\\]msp$") or (dir .. "/../..") end
+end
+local HOST = "dashboard"
+local verbose = false
+for i = 1, #(arg or {}) do
+  if arg[i] == "--verbose" then
+    verbose = true
+  else
+    io.stderr:write("usage: lua5.3 bin/msp/verify_settings_after_link_loss.lua [--verbose]\n")
+    os.exit(2)
+  end
+end
+
+local Stubs = assert(loadfile(ROOT .. "/bin/accounting/stubs/edgetx.lua"))()
+local FC = assert(loadfile(ROOT .. "/bin/accounting/stubs/fc.lua"))()
+
+local API_DIR = ROOT .. "/src/rfsuite/tasks/msp/api"
+local CONNECT_LIMIT_CYCLES = 1200
+
+local failures, checks = 0, 0
+local function check(ok, label, detail)
+  checks = checks + 1
+  if ok then
+    if verbose then print("ok   " .. label .. (detail and ("  (" .. detail .. ")") or "")) end
+  else
+    failures = failures + 1
+    print("FAIL " .. label .. (detail and ("  (" .. detail .. ")") or ""))
+  end
+end
+
+local function apiFiles()
+  local files = {}
+  local p = io.popen('ls -1 "' .. API_DIR .. '"')
+  for line in p:lines() do
+    if string.sub(line, -4) == ".lua" then files[#files + 1] = line end
+  end
+  p:close()
+  table.sort(files)
+  return files
+end
+local API_FILES = apiFiles()
+
+-- Per world: the cycle count, the requests by command (the cycles their first chunk went out
+-- in), the commands dropped (a number: that many first chunks, then answered; true: never
+-- answered), the armed state the frames carry, and whether the radio's sensor rows read as current.
+local w = nil
+
+local frameId = 0
+local function pushFrame()
+  frameId = (frameId + 1) & 0xFF
+  local frame = { 0xEA, 0xC8, frameId, 0x10, 0x11, 0x00, 0xF6 }
+  local function add(...) for _, b in ipairs({ ... }) do frame[#frame + 1] = b end end
+  -- `w.noArmSensor`: the arming flags' own sensor is not in the frame. `w.status`: the System Status
+  -- word is, with this armed bit.
+  if not w.noArmSensor then add(0x12, 0x02, w.armed and 1 or 0) end
+  if w.status then add(0x12, 0x30, 0, 0, 0, w.status) end
+  -- The pack's voltage and what is used of it, the board's own fuel figure, BEC voltage, ESC temperature.
+  local function u16(id, v) add(id >> 8, id & 0xFF, (v >> 8) & 0xFF, v & 0xFF) end
+  u16(0x1011, w.vbat or 2400)
+  u16(0x1013, w.used or 1500)
+  add(0x10, 0x14, w.fuel or 60)
+  u16(0x1081, w.bec or 800)
+  add(0x10, 0xA0, w.esc or 50)
+  Stubs.pushFrame(0x88, frame)
+end
+
+local function newWorld(drop)
+  Stubs.clearCard()
+  Stubs.install(ROOT)
+  FC.install(Stubs)
+  Stubs.reset()
+  FC.reset()
+  FC.loadReplies(API_DIR, API_FILES)
+  frameId = 0
+  w = { cycle = 0, sent = {}, drop = drop or {}, armed = false, noCurrent = false }
+
+  -- A radio clock, or the clock write is skipped for want of a time to send.
+  _G.getRtcTime = function() return 1767268800 end
+
+  local publish = _G.setTelemetryValue
+  local written = {}
+  _G.setTelemetryValue = function(id, sub, instance, value, unit, prec, name)
+    -- `w.noStatusRow`: the radio has no sensor for the status word, as when its list is full.
+    if type(name) == "string" and name ~= "" and not (w.noStatusRow and name == "STAT") then
+      Stubs.sensors[name] = value
+      written[name] = true
+    end
+    return publish(id, sub, instance, value, unit, prec, name)
+  end
+  -- A row counts as current once received since the link came up: a lost link forgets that.
+  w.forget = function()
+    for k in pairs(written) do written[k] = nil end
+  end
+  -- `w.noCurrent`: the radio has the rows but has not received them since the link came back.
+  _G.getSourceValue = function(name)
+    local v = Stubs.sensors[name]
+    if v == nil then return nil end
+    if name == "RQly" or name == "1RSS" then return v, not w.linkDown end
+    return v, (not w.noCurrent) and written[name] == true
+  end
+
+  local fcPush = Stubs.onPush
+  local current = nil
+  local swallow = false
+  Stubs.onPush = function(frameType, payload)
+    if frameType == 0x7A or frameType == 0x7C then
+      local status = payload[3]
+      if status and (status & 0x10) ~= 0 then
+        local version = (status >> 5) & 0x03
+        if version == 3 then
+          current = (payload[4] or 0) | ((payload[5] or 0) << 8)
+        else
+          current = (payload[5] or 0) | ((payload[6] or 0) << 8)
+        end
+        local list = w.sent[current] or {}
+        list[#list + 1] = w.cycle
+        w.sent[current] = list
+        local d = w.drop[current]
+        swallow = d == true or (type(d) == "number" and d > 0)
+        if type(d) == "number" and d > 0 then w.drop[current] = d - 1 end
+      end
+      if swallow then return true end
+    end
+    return fcPush(frameType, payload)
+  end
+
+  local runtime = assert(loadfile(ROOT .. "/src/rfsuite/widgets/" .. HOST .. "/runtime.lua"))()
+  local widget = runtime.new({ x = 0, y = 0, w = 800, h = 458 }, {})
+  local Events = _G.rfsuite.require("tasks/events/runtime.lua")
+  assert(type(Events) == "table", "events runtime did not load")
+  return widget, Events
+end
+
+-- `w.linkDown`: no frame, and the radio reads an RSSI of 0, which is what tasks/msp/runtime.lua
+-- takes a lost link from.
+local function cycle(widget)
+  w.cycle = w.cycle + 1
+  Stubs.tick()
+  -- The radio's own link rows, which the dashboard waits for beside the flight controller's.
+  Stubs.sensors["RQly"] = w.linkDown and 0 or 100
+  Stubs.sensors["1RSS"] = w.linkDown and 0 or -60
+  local rssi = _G.getRSSI
+  if w.linkDown then
+    -- EdgeTX marks every value old again every 10 ms while nothing is received (telemetryInterrupt10ms),
+    -- what a script still writes in that time included.
+    w.forget()
+    _G.getRSSI = function() return 0, 45, 42 end
+  else
+    pushFrame()
+  end
+  widget.background(widget)
+  if w.linkDown then w.forget() end
+  _G.getRSSI = rssi
+end
+
+local function onconnectActive()
+  local events = _G.rfsuite.tasks and _G.rfsuite.tasks.events
+  local runner = events and events.onconnect
+  if type(runner) ~= "table" or type(runner.active) ~= "function" then return nil end
+  local session = _G.rfsuite.session
+  local saved = session.event_context
+  session.event_context = "widget"
+  local active = runner.active() == true
+  session.event_context = saved
+  return active
+end
+
+local function connect(widget)
+  local started = false
+  for _ = 1, CONNECT_LIMIT_CYCLES do
+    cycle(widget)
+    local active = onconnectActive()
+    if active == true then started = true end
+    if started and active == false then return true end
+  end
+  return false
+end
+
+
+local SMARTFUEL_CONFIG = 0x4000
+local MSP_UID = 160
+local MSP_BATTERY_CONFIG = 32
+
+-- The sound pack is there, and every file written on the card is noted.
+local stubOpen = io.open
+local writes = {}
+io.open = function(path, mode)
+  if type(path) == "string" then
+    if string.sub(path, 1, 8) == "/SOUNDS/" then return stubOpen("/dev/null", "r") end
+    if mode and string.find(mode, "[wa+]") then writes[#writes + 1] = path end
+  end
+  return stubOpen(path, mode)
+end
+
+local sounds
+local function spoken(name, from, to)
+  local n = 0
+  for _, s in ipairs(sounds) do
+    if s.at > from and s.at <= to and string.find(s.path, name, 1, true) then n = n + 1 end
+  end
+  return n
+end
+
+local function requestsBetween(from, to)
+  local n = 0
+  for _, list in pairs(w.sent) do
+    for _, at in ipairs(list) do if at > from and at <= to then n = n + 1 end end
+  end
+  return n
+end
+
+local function run(widget, n, each)
+  for _ = 1, n do
+    cycle(widget)
+    if each then each() end
+  end
+end
+
+local function saveSettings(mcu, alertVolts)
+  local Store = _G.rfsuite.require("lib/model_preferences.lua")
+  local prefs = Store.loadByMcuId(mcu, true)
+  prefs.battery = prefs.battery or {}
+  prefs.battery.alert_type, prefs.battery.becalertvalue = 1, alertVolts
+  prefs.battery.flighttime = 40
+  prefs.battery.consumption_warning_percentage = 10
+  prefs.audio_events = prefs.audio_events or {}
+  prefs.audio_events.esc_threshold, prefs.audio_events.esc_critical = 70, 80
+  assert(Store.saveByMcuId(mcu, prefs))
+end
+
+-- A connected world with the board's SmartFuel on, the settings read from the card, one minute on.
+local function connected(host, withSettings)
+  HOST = host
+  local widget = newWorld()
+  FC.replies[SMARTFUEL_CONFIG] = { 3, 10, 50, 40 }
+  sounds = {}
+  _G.playFile = function(path) sounds[#sounds + 1] = { at = w.cycle, path = tostring(path) } end
+  _G.playNumber = function(value) sounds[#sounds + 1] = { at = w.cycle, path = "number", value = value } end
+  _G.playHaptic = function() end
+  assert(connect(widget), "the first connect did not finish")
+  local mcu = _G.rfsuite.session.mcu_id
+  assert(type(mcu) == "string" and mcu ~= "", "no board id after the connect")
+  if withSettings then saveSettings(mcu, 6.5) end
+  w.linkDown = true
+  w.forget()
+  run(widget, 60)
+  w.linkDown = false
+  run(widget, 600)
+  if type(widget.preferences) == "table" then
+    widget.preferences.audio_events = widget.preferences.audio_events or {}
+    widget.preferences.audio_events.esc_temperature = true
+  end
+  writes = {}
+  return widget, mcu
+end
+
+local function lose(widget, cycles)
+  w.linkDown = true
+  w.forget()
+  run(widget, cycles)
+  w.linkDown = false
+end
+
+local function alertType()
+  local prefs = _G.rfsuite.session.modelPreferences
+  return type(prefs) == "table" and type(prefs.battery) == "table" and prefs.battery.alert_type or nil
+end
+
+-- --- alerts, landing ------------------------------------------------------------------------
+-- `at`: when the link goes, in cycles after the arming.
+local function flight(loss, withSettings, at)
+  local widget, mcu = connected("dashboard", withSettings)
+  w.armed = true
+  local armedAt = w.cycle
+  run(widget, at or 50)
+  local lostAt = w.cycle
+  if loss > 0 then lose(widget, loss) end
+  while w.cycle - armedAt < 250 do cycle(widget) end
+  local faultAt = w.cycle
+  w.bec, w.esc = 500, 85
+  while w.cycle - armedAt < 850 do cycle(widget) end
+  local result = {
+    widget = widget, mcu = mcu, landedAt = w.cycle,
+    bec = spoken("becvolt", faultAt, w.cycle), esc = spoken("esctemp", faultAt, w.cycle),
+    time = spoken("elapsed", armedAt, w.cycle), sent = requestsBetween(lostAt, w.cycle),
+    api = _G.rfsuite.session.apiVersion
+  }
+  w.bec, w.esc, w.armed = 800, 50, false
+  return result
+end
+
+do
+  local without = flight(0, false)
+  check(without.bec == 0 and without.esc == 0 and without.time == 0, "control: nothing set for the model, nothing spoken",
+    string.format("bec %d esc %d time %d", without.bec, without.esc, without.time))
+  local base = flight(0, true)
+  check(base.bec >= 5 and base.esc >= 5 and base.time == 1, "control: no loss, all three spoken",
+    string.format("bec %d esc %d time %d", base.bec, base.esc, base.time))
+  for _, loss in ipairs({ 2, 10, 60 }) do
+    local name = string.format("alerts, link away %.1f s", loss / 10)
+    local f = flight(loss, true)
+    check(f.bec >= base.bec - 1, name .. ": BEC voltage alert", string.format("%d against %d", f.bec, base.bec))
+    check(f.esc >= base.esc - 1, name .. ": ESC temperature alert", string.format("%d against %d", f.esc, base.esc))
+    check(f.time == 1, name .. ": flight time once", tostring(f.time))
+    check(f.sent == 0, name .. ": nothing sent in flight", tostring(f.sent))
+    local landed = w.cycle
+    run(f.widget, 600)
+    check(#(w.sent[MSP_UID] or {}) > 0 and w.sent[MSP_UID][#w.sent[MSP_UID]] > landed, name .. ": the board is asked after the landing")
+    check(_G.rfsuite.session.mcu_id == f.mcu and alertType() == 1, name .. ": the same settings after the landing",
+      tostring(_G.rfsuite.session.mcu_id))
+  end
+end
+
+-- The link goes after the flight time was spoken: it is not spoken a second time.
+for _, loss in ipairs({ 2, 10, 60 }) do
+  local f = flight(loss, true, 450)
+  check(f.time == 1, string.format("late, link away %.1f s: the flight time is spoken once", loss / 10), tostring(f.time))
+end
+
+-- --- fuel -----------------------------------------------------------------------------------
+-- `at`: when the link goes, in cycles after the arming; the reserve is reached after 600.
+local emptyCalls
+for _, case in ipairs({ { 0, 50 }, { 2, 50 }, { 10, 50 }, { 60, 50 }, { 2, 500 }, { 10, 500 }, { 60, 500 },
+  { 2, 599 }, { 10, 595 }, { 20, 590 }, { 60, 570 }, { 60, 545 }, { 2, 650 }, { 10, 650 }, { 60, 650 } }) do
+  local loss, at = case[1], case[2]
+  local widget = connected("dashboard", false)
+  w.vbat, w.used, w.fuel = 2460, 500, 90
+  run(widget, 50)
+  w.armed = true
+  local armedAt = w.cycle
+  for c = 1, 850 do
+    w.used = 500 + 5 * c
+    w.vbat = math.floor(2460 - 360 * c / 850 + 0.5)
+    w.fuel = math.max(0, math.floor(100 - w.used / 50 + 0.5))
+    if loss > 0 and c == at + 1 then w.linkDown = true w.forget() end
+    if w.linkDown and c > at + loss then w.linkDown = false end
+    cycle(widget)
+  end
+  local n = spoken("lowbat", armedAt, w.cycle)
+  emptyCalls = emptyCalls or n
+  local first
+  for _, snd in ipairs(sounds) do
+    if not first and snd.at > armedAt and string.find(snd.path, "lowbat", 1, true) then first = snd.at - armedAt end
+  end
+  check(first ~= nil and first >= 590 and first <= math.max(620, at + loss + 60), string.format("fuel, link away %.1f s from %.1f s: not before the reserve, not late",
+    loss / 10, at / 10), tostring(first))
+  -- The callouts go on downwards. A step that was spoken is not spoken again, which the flight controller's
+  -- raw figure, without the reserve and so higher, would cause; and an empty pack has no level to announce.
+  if loss > 0 then
+    local before, wrong = nil, nil
+    for _, snd in ipairs(sounds) do
+      if snd.value and snd.at > armedAt then
+        if snd.at <= armedAt + at then before = snd.value
+        elseif (before and snd.value >= before) or (at >= 590 and snd.value) then wrong = wrong or snd.value end
+      end
+    end
+    check(before ~= nil and wrong == nil, string.format("fuel, link away %.1f s from %.1f s: no step spoken twice", loss / 10, at / 10),
+      tostring(before) .. ", then " .. tostring(wrong))
+  end
+  check(n >= 1 and n <= emptyCalls, string.format("fuel, link away %.1f s from %.1f s: battery empty at the reserve, no oftener than without a loss",
+    loss / 10, at / 10), string.format("%d against %d", n, emptyCalls))
+end
+
+-- --- how soon after the return ---------------------------------------------------------------------
+-- The fault is there from the loss on; without the pause of a connect the alert comes within seconds.
+for _, loss in ipairs({ 2, 10, 60 }) do
+  local widget = connected("dashboard", true)
+  w.armed = true
+  run(widget, 100)
+  w.bec = 500
+  lose(widget, loss)
+  local back = w.cycle
+  run(widget, 150)
+  local first
+  for _, snd in ipairs(sounds) do
+    if not first and snd.at > back and string.find(snd.path, "becvolt", 1, true) then first = snd.at - back end
+  end
+  check(first ~= nil and first <= 60, string.format("soon, link away %.1f s: the alert within 6 s of the return", loss / 10), tostring(first))
+  local state = _G.rfsuite.require("tasks/msp/runtime.lua").getState()
+  check(state.versionReadCompleted == false and state.uidReadSettled == false and state.pendingUidRead == true,
+    string.format("soon, link away %.1f s: the reads themselves stay owed", loss / 10))
+  -- The connect tasks run after the landing as after any loss held as one.
+  local landed = w.cycle
+  w.bec, w.armed = 800, false
+  check(widget.connectionReady == true, string.format("soon, link away %.1f s: the dashboard is up in flight", loss / 10))
+  -- The reads that were owed take a moment; the gate closes for its hold at most, as after the timeout.
+  local shut = 0
+  run(widget, 600, function() if widget.connectionReady ~= true then shut = shut + 1 end end)
+  check(shut <= 12, string.format("soon, link away %.1f s: the landing does not bring the start screen back", loss / 10), shut .. " passes")
+  local battery = w.sent[MSP_BATTERY_CONFIG] or {}
+  -- A loss shorter than two seconds is not held as one, and no connect task runs after it.
+  if loss >= 20 then
+    check(#battery > 0 and battery[#battery] > landed, string.format("soon, link away %.1f s: the connect tasks run after the landing", loss / 10))
+  end
+end
+
+-- --- another board after the landing ----------------------------------------------------------
+local function otherBoard(mcu)
+  local reply = {}
+  for i, b in ipairs(FC.replies[MSP_UID]) do reply[i] = b end
+  reply[1] = (reply[1] + 1) % 256
+  local Api = assert(loadfile(API_DIR .. "/uid.lua"))()
+  local id = tostring(Api.parse(reply).mcuId)
+  assert(id ~= mcu, "the other board has the same id")
+  saveSettings(id, 5.5)
+  writes = {}
+  return reply, id
+end
+
+local function settingsVolts()
+  local prefs = _G.rfsuite.session.modelPreferences
+  return type(prefs) == "table" and type(prefs.battery) == "table" and tonumber(prefs.battery.becalertvalue) or nil
+end
+
+do
+  local widget, mcu = connected("dashboard", true)
+  local reply, id = otherBoard(mcu)
+  w.armed = true
+  run(widget, 50)
+  lose(widget, 10)
+  run(widget, 50)
+  check(_G.rfsuite.session.mcu_id == mcu, "landing: the board's id is back in flight", tostring(_G.rfsuite.session.mcu_id))
+  FC.replies[MSP_UID] = reply
+  w.armed = false
+  run(widget, 600)
+  check(_G.rfsuite.session.mcu_id == id and settingsVolts() == 5.5, "landing: another board's answer brings its settings",
+    tostring(_G.rfsuite.session.mcu_id) .. " " .. tostring(settingsVolts()))
+end
+
+-- --- disarmed, no state, other craft ----------------------------------------------------------
+-- `prepare` sets what comes back with the link; `late` is the number of cycles without an armed state.
+local function ended(name, loss, late, other, stalePasses)
+  local widget, mcu = connected("dashboard", true)
+  local reply, id
+  if other then reply, id = otherBoard(mcu) end
+  w.armed = true
+  run(widget, 50)
+  check(_G.rfsuite.session.mcu_id == mcu, name .. ": the first board's id before the loss")
+  w.linkDown = true
+  w.forget()
+  run(widget, loss)
+  if other then FC.replies[MSP_UID] = reply end
+  w.linkDown = false
+  local back, old, oldFrom, disarmedAt = w.cycle, 0, nil, w.cycle
+  local Msp = _G.rfsuite.require("tasks/msp/runtime.lua")
+  w.armed = false
+  w.noArmSensor = late ~= 0
+  -- Until the board has answered; its answer may be the same id.
+  local function watch()
+    local answered = w.cycle > back + 1 and Msp.getState().uidReadSettled == true
+    if disarmedAt and w.cycle > disarmedAt + (stalePasses and 2 or 0) and (other or not answered) and (_G.rfsuite.session.mcu_id == mcu or settingsVolts() == 6.5) then
+      old = old + 1
+      oldFrom = oldFrom or w.cycle - back
+    end
+    if late > 0 and w.cycle - back >= late then w.noArmSensor = false end
+  end
+  -- Armed frames of the first craft that still arrive: while they do, it is the same flight.
+  if stalePasses then
+    -- The other board's id takes its time, so what is left standing after the disarm is seen.
+    w.drop[MSP_UID] = 2
+    w.armed = true
+    disarmedAt = nil
+    run(widget, stalePasses, watch)
+    check(_G.rfsuite.session.mcu_id == mcu, name .. ": the first board's settings apply while it reads armed")
+    w.armed = false
+    disarmedAt = w.cycle
+  end
+  run(widget, 700, watch)
+  if late == -1 and loss >= 20 then
+    -- Without an armed state the craft counts as armed for 5 s and then as disarmed: asked after that, not before.
+    local api, firstAsk = w.sent[1] or {}, nil
+    for _, at in ipairs(api) do if not firstAsk and at > back then firstAsk = at - back end end
+    check(firstAsk ~= nil and firstAsk >= 50 and firstAsk <= 70, name .. ": the board is asked once the 5 s are over", tostring(firstAsk))
+  end
+  check(old == 0, name .. ": the first board's settings stay away", string.format("%d passes, from %s", old, tostring(oldFrom)))
+  -- After a loss too short to be held as one, the old arming flags stay the last word and the board is
+  -- not asked until it reports a state; only the loss of 6 s has an end without one.
+  local asked = late >= 0 or loss >= 20
+  if other then
+    local hit = 0
+    for _, path in ipairs(writes) do if string.find(path, mcu, 1, true) then hit = hit + 1 end end
+    check(hit == 0, name .. ": the first board's file is not written", tostring(hit))
+    if asked then
+      check(_G.rfsuite.session.mcu_id == id and settingsVolts() == 5.5, name .. ": the other board's settings are read",
+        tostring(_G.rfsuite.session.mcu_id) .. " " .. tostring(settingsVolts()))
+      w.noArmSensor, w.armed = false, true
+      run(widget, 20)
+      check(_G.rfsuite.session.mcu_id == id, name .. ": and stay when it arms", tostring(_G.rfsuite.session.mcu_id))
+    end
+  elseif asked then
+    check(_G.rfsuite.session.mcu_id == mcu and settingsVolts() == 6.5, name .. ": the board is asked and answers",
+      tostring(_G.rfsuite.session.mcu_id))
+  end
+end
+
+for _, loss in ipairs({ 2, 10, 60 }) do
+  local s = string.format(", link away %.1f s", loss / 10)
+  ended("disarmed" .. s, loss, 0, false)
+  ended("no state" .. s, loss, -1, false)
+  ended("other craft" .. s, loss, 0, true)
+  ended("other craft, armed state 3 s late" .. s, loss, 30, true)
+  ended("other craft, no armed state" .. s, loss, -1, true)
+end
+ended("other craft, old armed frames first", 60, 0, true, 20)
+
+-- --- twice, service ---------------------------------------------------------------------------
+do
+  local widget, mcu = connected("dashboard", true)
+  w.armed = true
+  run(widget, 50)
+  lose(widget, 10)
+  w.noArmSensor = true
+  run(widget, 20)
+  check(_G.rfsuite.session.mcu_id == nil, "twice: not settled without an armed state", tostring(_G.rfsuite.session.mcu_id))
+  lose(widget, 10)
+  w.noArmSensor = false
+  run(widget, 20)
+  check(_G.rfsuite.session.mcu_id == mcu and alertType() == 1, "twice: the settings are back after the second loss",
+    tostring(_G.rfsuite.session.mcu_id))
+end
+-- The pass that sees the loss is stopped before the runtime has put the settings aside, as the radio's
+-- instruction limit can stop it: the next pass without a link does it.
+do
+  local widget, mcu = connected("dashboard", true)
+  local reply, id = otherBoard(mcu)
+  w.armed = true
+  run(widget, 50)
+  w.linkDown = true
+  w.forget()
+  local rssi = _G.getRSSI
+  local fired = false
+  for _ = 1, 3 do
+    debug.sethook(function()
+      local info = debug.getinfo(2, "n")
+      if info.name == "holdIdentity" or info.name == "clearIdentity" then fired = true debug.sethook() error("stopped", 0) end
+    end, "c")
+    pcall(cycle, widget)
+    debug.sethook()
+    _G.getRSSI = rssi
+    if fired then break end
+  end
+  check(fired, "stopped at the loss: the pass was stopped")
+  run(widget, 3)
+  check(_G.rfsuite.session.mcu_id == nil, "stopped at the loss: the id goes with the next passes", tostring(_G.rfsuite.session.mcu_id))
+  run(widget, 10)
+  w.linkDown, w.armed = false, false
+  FC.replies[MSP_UID] = reply
+  run(widget, 600)
+  check(_G.rfsuite.session.mcu_id == id, "stopped at the loss: the other board is read", tostring(_G.rfsuite.session.mcu_id))
+end
+-- The pass that puts the settings back is stopped half way, and the link goes again before the next one.
+do
+  local widget, mcu = connected("dashboard", true)
+  local values = _G.rfsuite.require("tasks/msp/runtime.lua").getState().values
+  w.armed = true
+  run(widget, 50)
+  lose(widget, 10)
+  local rssi, stopped = _G.getRSSI, false
+  for _ = 1, 30 do
+    debug.sethook(function()
+      if values.apiVersion ~= "0" and values.mcuId == nil then stopped = true debug.sethook() error("stopped", 0) end
+    end, "l")
+    pcall(cycle, widget)
+    debug.sethook()
+    _G.getRSSI = rssi
+    if stopped then break end
+  end
+  check(stopped, "half back: the pass was stopped half way")
+  lose(widget, 10)
+  run(widget, 30)
+  check(_G.rfsuite.session.mcu_id == mcu and alertType() == 1, "half back: the whole settings are back after the second loss",
+    tostring(_G.rfsuite.session.mcu_id))
+end
+-- The other craft says disarmed in the System Status word, and arms before anything else is known of it.
+do
+  local widget, mcu = connected("dashboard", true)
+  w.armed = true
+  run(widget, 50)
+  w.linkDown = true
+  w.forget()
+  run(widget, 10)
+  w.linkDown, w.noArmSensor, w.status, w.armed = false, true, 0, false
+  local Msp = _G.rfsuite.require("tasks/msp/runtime.lua")
+  local said = false
+  for _ = 1, 40 do
+    cycle(widget)
+    local armed, current = Msp.armedReading()
+    if current == true and armed == false then said = true break end
+  end
+  check(said, "disarmed for a moment: the reading was there")
+  cycle(widget)
+  w.noArmSensor, w.status, w.armed = false, 1, true
+  w.drop[MSP_UID] = true
+  local seen = 0
+  run(widget, 40, function() if _G.rfsuite.session.mcu_id == mcu then seen = seen + 1 end end)
+  check(seen == 0, "disarmed for a moment: the first board's settings stay away", tostring(seen))
+end
+-- Another craft that is armed with its first telemetry is taken for the same flight until it disarms.
+-- Even then nothing is written to the first board's file.
+do
+  local widget, mcu = connected("dashboard", true)
+  local reply, id = otherBoard(mcu)
+  w.armed = true
+  run(widget, 50)
+  w.linkDown = true
+  w.forget()
+  run(widget, 60)
+  FC.replies[MSP_UID] = reply
+  w.linkDown, w.noArmSensor = false, true
+  run(widget, 20)
+  w.noArmSensor = false
+  run(widget, 300)
+  check(_G.rfsuite.session.mcu_id == mcu, "armed other craft: taken for the same flight", tostring(_G.rfsuite.session.mcu_id))
+  w.armed = false
+  run(widget, 600)
+  local hit = 0
+  for _, path in ipairs(writes) do if string.find(path, mcu, 1, true) then hit = hit + 1 end end
+  check(hit == 0, "armed other craft: the first board's file is not written", tostring(hit))
+  check(_G.rfsuite.session.mcu_id == id and settingsVolts() == 5.5, "armed other craft: its own settings after the landing",
+    tostring(_G.rfsuite.session.mcu_id))
+end
+-- A pack that is empty from its first reading on is not announced for a craft that never had a fuller one,
+-- whatever the craft before it still had to say.
+do
+  local widget = connected("dashboard", false)
+  w.vbat, w.used, w.fuel = 2400, 500, 90
+  run(widget, 50)
+  w.armed = true
+  run(widget, 100)
+  w.linkDown = true
+  w.forget()
+  run(widget, 60)
+  w.linkDown, w.noArmSensor, w.armed = false, true, false
+  w.vbat, w.used, w.fuel = 2100, 5000, 0
+  local back = w.cycle
+  run(widget, 600)
+  check(widget.connectionReady == true, "empty from the start: the dashboard is up")
+  check(spoken("lowbat", back, w.cycle) == 0, "empty from the start: nothing left over from the craft before", tostring(spoken("lowbat", back, w.cycle)))
+end
+-- Spoken before the loss, and a raw figure above zero comes in before SmartFuel does: still not spoken again.
+do
+  local widget = connected("dashboard", false)
+  local Audio = _G.rfsuite.require("lib/audio.lua")
+  w.armed = true
+  run(widget, 100)
+  widget.audioState.fuelEmptySpoken = true
+  Audio.resetConnectionState(widget.audioState)
+  run(widget, 20)
+  check(widget.audioState.fuelSeenPositive == true, "spoken before: a figure above zero came in")
+  local from = w.cycle
+  w.used, w.fuel = 5000, 0
+  run(widget, 100)
+  check(spoken("lowbat", from, w.cycle) == 0, "spoken before: battery empty is not spoken again in this flight", tostring(spoken("lowbat", from, w.cycle)))
+  w.armed, w.used, w.fuel = false, 500, 90
+  run(widget, 100)
+  w.armed = true
+  run(widget, 50)
+  from = w.cycle
+  w.used, w.fuel = 5000, 0
+  run(widget, 100)
+  check(spoken("lowbat", from, w.cycle) >= 1, "spoken before: the next flight has its own")
+end
+-- The settings are back, and the disarm is in the readings before the armed state of the runtime follows.
+do
+  local widget, mcu = connected("dashboard", true)
+  w.armed = true
+  run(widget, 50)
+  lose(widget, 10)
+  run(widget, 40)
+  local Msp = _G.rfsuite.require("tasks/msp/runtime.lua")
+  local Armed = _G.rfsuite.require("lib/armed.lua")
+  local isArmed, isUncertain = Armed.isArmed, Armed.isUncertain
+  Armed.isArmed = function() return false end
+  Armed.isUncertain = function() return true end
+  check(_G.rfsuite.session.mcu_id == mcu, "late disarm: the settings are back", tostring(_G.rfsuite.session.mcu_id))
+  w.armed = false
+  for _ = 1, 10 do
+    cycle(widget)
+    local armed, current = Msp.armedReading()
+    if current == true and armed == false then break end
+  end
+  run(widget, 2)
+  check(_G.rfsuite.session.mcu_id == nil, "late disarm: they go with the reading", tostring(_G.rfsuite.session.mcu_id))
+  Armed.isArmed, Armed.isUncertain = isArmed, isUncertain
+end
+-- The link goes while the craft is disarmed: nothing is kept, also when it comes back armed.
+do
+  local widget, mcu = connected("dashboard", true)
+  lose(widget, 10)
+  w.armed = true
+  run(widget, 100)
+  check(_G.rfsuite.session.mcu_id == nil, "lost disarmed, back armed: nothing is put back", tostring(_G.rfsuite.session.mcu_id))
+end
+-- A page or the dashboard replaces the session's table when it saves or reads the file again.
+do
+  local widget = connected("dashboard", true)
+  local newer = { battery = { alert_type = 2 } }
+  w.armed = true
+  run(widget, 50)
+  _G.rfsuite.session.modelPreferences = newer
+  lose(widget, 10)
+  run(widget, 20)
+  check(_G.rfsuite.session.modelPreferences == newer, "newer settings in the session are the ones put back", tostring(alertType()))
+end
+for _, loss in ipairs({ 2, 10, 60 }) do
+  local widget, mcu = connected("service", true)
+  w.armed = true
+  run(widget, 50)
+  lose(widget, loss)
+  run(widget, 100)
+  check(_G.rfsuite.session.mcu_id == mcu and alertType() == 1, string.format("service, link away %.1f s: the settings are back", loss / 10),
+    tostring(_G.rfsuite.session.mcu_id))
+end
+
+Stubs.releaseCard()
+if failures > 0 then
+  print(string.format("settings after a link loss: %d of %d checks failed", failures, checks))
+  os.exit(1)
+end
+print(string.format("settings after a link loss: %d checks hold", checks))

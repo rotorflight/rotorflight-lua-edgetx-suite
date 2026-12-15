@@ -15,6 +15,8 @@ local SPLASH_READY_HOLD_SECONDS = 1.0
 local LOGIC_TICK_SECONDS = 0.1
 local LOGIC_TICK_STARTING_SECONDS = 0.05
 local SPLASH_SOFT_TIMEOUT_SECONDS = 25.0
+-- How long the gate waits for SmartFuel where a flight went on after a link loss.
+local SPLASH_FLIGHT_FUEL_SECONDS = 4.0
 -- Boxes rendered per JOB pass by the stepped scene build. Provisional -- to be calibrated
 -- by offline instruction accounting; what matters structurally is that it is a constant,
 -- so a pass's build cost no longer scales with the theme's object count.
@@ -2947,8 +2949,35 @@ local function updateConnectionState(self)
     self.readySince = nil
   end
 
+  -- A flight that went on after a link loss (identityRestored, tasks/msp/runtime.lua) does not wait for
+  -- the timeout: the startup reads cannot go out before the landing, and until the gate opens the start
+  -- screen is up and no alert is spoken. Kept past the disarm, until the reads are through or the link
+  -- goes again, so the landing finds the gate as the timeout leaves it.
+  if not connected or rawReady then
+    self._flightWentOn = nil
+    self._flightFuelAt = nil
+  elseif type(runtimeState) == "table" and runtimeState.identityRestored == true and batteryReady and rfReady then
+    self._flightWentOn = true
+  end
+  local timeout = SPLASH_SOFT_TIMEOUT_SECONDS
+  if self._flightWentOn then
+    -- SmartFuel needs a moment longer than the link. Opened before, the first callouts would take the
+    -- flight controller's raw figure, without the reserve, for the fuel that is left. An estimate that
+    -- is not back by then is not waited for. Once open it stays open.
+    local smart = session and session.smartfuel
+    if type(smart) ~= "table" or type(smart.fuel) ~= "number" then
+      self._flightFuelAt = nil
+    elseif self._flightFuelAt == nil then
+      self._flightFuelAt = now
+    end
+    -- One telemetry read more, so that the figure has reached `state.fuel`.
+    local fuelBack = self._flightFuelAt ~= nil and (now - self._flightFuelAt) >= SPLASH_READY_HOLD_SECONDS
+    timeout = self.connectionReady == true and 0
+      or fuelBack and SPLASH_READY_HOLD_SECONDS
+      or SPLASH_FLIGHT_FUEL_SECONDS
+  end
   local softTimeoutReady = connected and not refused and not compiling and self.pendingSince ~= nil
-    and (now - self.pendingSince) >= SPLASH_SOFT_TIMEOUT_SECONDS
+    and (now - self.pendingSince) >= timeout
   -- The hold steadies a gate that flickers, and a flicker is a gate that has been open and has
   -- shut again. The FIRST time the conditions come true after the widget starts is not that:
   -- they have been false since boot and are now true. Spending the hold there costs a second of
@@ -3088,7 +3117,16 @@ local function updateConnectionState(self)
     self.renderKey = nil
     if ready then
       widgetLog(self, utils.withResources("FBL connected and telemetry initialized"), "info")
-      if softTimeoutReady then
+      local audioState = self.audioState
+      if self._flightWentOn then
+        -- The same flight: its fuel level is not announced as that of a new connection.
+        if audioState then audioState.seedInitialFuel = true end
+        widgetLog(self, "The flight went on after a link loss; not waiting for the startup reads", "info")
+      elseif audioState then
+        -- Not known to be the same flight: what was owed or said in the one before does not count.
+        audioState.fuelEmptyOwed, audioState.fuelEmptySpoken, audioState.fuelSeenPositive = nil, nil, false
+      end
+      if softTimeoutReady and not self._flightWentOn then
         widgetLog(self, "Splash soft-timeout reached; continuing without full startup prerequisites", "warn")
       end
       -- NOTE: do NOT call reloadPreferencesIfNeeded() here. The FBL
