@@ -808,7 +808,7 @@ local IDENTITY_FIELDS = { "apiVersion", "fcVersion", "rfVersion", "mcuId", "mode
 -- A second loss before the first is settled leaves what is there, which is whole: the values in use can
 -- be half put back.
 local function holdIdentity()
-  if state.lastArmed ~= true then
+  if state.lastArmed ~= true or state.identityRestored == "ending" then
     state.heldIdentity = nil
     return
   end
@@ -844,6 +844,8 @@ local function dropIdentityWithLink()
   local values = state.values
   if values.mcuId == nil and (values.apiVersion == "0" or values.apiVersion == "")
     and not state.identityRestored then return end
+  -- With the identity back in flight, a read that still counted as done would pass for one of this link.
+  state.versionReadCompleted = false
   holdIdentity()
   clearIdentity()
   publish()
@@ -862,7 +864,10 @@ end
 local function settleIdentity(armed)
   local reading, current = readArmedSources()
   -- The disarm ends it by the reading itself as well: tick() can hold the old armed state a little longer.
-  if state.identityRestored and (not armed or (reading == false and current == true)) then
+  -- "ending" first: a pass stopped below goes on with it, whatever the next reading says.
+  if state.identityRestored == "ending"
+    or state.identityRestored and (not armed or (reading == false and current == true)) then
+    state.identityRestored = "ending"
     state.heldIdentity = nil
     clearIdentity()
     publish()

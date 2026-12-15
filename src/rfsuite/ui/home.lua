@@ -1755,7 +1755,7 @@ local function updateRuntimeMenuConditions()
     state.rfConnected = nextRfConnected
     if not nextRfConnected and wasRfConnected then
       if Audio and type(Audio.resetConnectionState) == "function" then
-        Audio.resetConnectionState(state.audioState)
+        Audio.resetConnectionState(state.audioState, true)
       end
       returnToRootOnDisconnect()
     end
@@ -4785,7 +4785,7 @@ function M.run(event, touchState)
         -- the link up keeps its last readings and never reaches this edge. `Audio.process` hears
         -- that case from the telemetry frames, while the tool is still in the branch above.
         if Audio and type(Audio.resetConnectionState) == "function" then
-          Audio.resetConnectionState(state.audioState)
+          Audio.resetConnectionState(state.audioState, true)
         else
           state.audioState.initialized = false
           state.audioState.modelAnnounced = false

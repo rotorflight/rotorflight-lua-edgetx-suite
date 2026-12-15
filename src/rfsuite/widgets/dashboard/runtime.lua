@@ -3117,16 +3117,8 @@ local function updateConnectionState(self)
     self.renderKey = nil
     if ready then
       widgetLog(self, utils.withResources("FBL connected and telemetry initialized"), "info")
-      local audioState = self.audioState
       if self._flightWentOn then
-        -- The same flight: its fuel level is not announced as that of a new connection.
-        if audioState then audioState.seedInitialFuel = true end
         widgetLog(self, "The flight went on after a link loss; not waiting for the startup reads", "info")
-      elseif audioState then
-        -- Not known to be the same flight: what was owed or said in the one before does not count.
-        audioState.fuelEmptyOwed, audioState.fuelEmptySpoken, audioState.fuelSeenPositive = nil, nil, false
-        -- A flight that went on and ended without a fuel reading has not used this up.
-        audioState.seedInitialFuel = nil
       end
       if softTimeoutReady and not self._flightWentOn then
         widgetLog(self, "Splash soft-timeout reached; continuing without full startup prerequisites", "warn")
@@ -3182,7 +3174,26 @@ local function updateConnectionState(self)
   -- This is the condition `ready` itself carried before the chain left the gate above, soft
   -- timeout included, so the audio path sees no change at all.
   -- The wait for a cell count above holds the scene only, not the announcement.
-  self.startupComplete = unheldReady and (tasksDone or softTimeoutReady)
+  local startupComplete = unheldReady and (tasksDone or softTimeoutReady)
+  -- The fuel announcements of a flight that went on, sorted out before the announcements start and before
+  -- that is noted, so a pass stopped in between does it again.
+  local audioState = self.audioState
+  if audioState then
+    local flightGoesOn = self._flightWentOn == true and type(runtimeState) == "table"
+      and runtimeState.identityRestored == true
+    if startupComplete and self.startupComplete ~= true then
+      if flightGoesOn then
+        -- The same flight: its fuel level is not announced as that of a new connection.
+        audioState.seedInitialFuel = true
+      else
+        -- Not known to be the same flight: what was owed or said in the one before does not count.
+        audioState.fuelEmptyOwed, audioState.fuelEmptySpoken, audioState.fuelSeenPositive = nil, nil, false
+      end
+    end
+    -- Not used up by a reading when that flight ends, it must not silence the first one after it.
+    if not flightGoesOn then audioState.seedInitialFuel = nil end
+  end
+  self.startupComplete = startupComplete
   return ready, statusLine
 end
 

@@ -243,6 +243,38 @@ local function spoken(name, from, to)
   return n
 end
 
+-- The fuel levels spoken: the battery sound and, in the same pass, a number up to 100. The capacity, spoken
+-- with the same sound, is above that.
+local function levels(from, to)
+  local out = {}
+  for i = 2, #sounds do
+    local a, b = sounds[i - 1], sounds[i]
+    if b.at > from and b.at <= to and a.at == b.at and string.find(a.path, "evt/battery", 1, true)
+      and type(b.value) == "number" and b.value <= 100 then out[#out + 1] = b.value end
+  end
+  return out
+end
+
+-- Passes until `cond` holds inside one, which is stopped there as the radio's instruction limit stops it.
+-- `event`: "l" asks on every line, "c" on every call, with the function's name.
+local function stopWhen(widget, passes, event, cond)
+  local rssi, stopped = _G.getRSSI, false
+  for _ = 1, passes do
+    pcall(function()
+      debug.sethook(function()
+        local name = event == "c" and debug.getinfo(2, "n").name or nil
+        if cond(name) then stopped = true debug.sethook() error("stopped", 0) end
+      end, event)
+      cycle(widget)
+      debug.sethook()
+    end)
+    debug.sethook()
+    _G.getRSSI = rssi
+    if stopped then return true end
+  end
+  return false
+end
+
 local function requestsBetween(from, to)
   local n = 0
   for _, list in pairs(w.sent) do
@@ -391,12 +423,11 @@ for _, case in ipairs({ { 0, 50 }, { 2, 50 }, { 10, 50 }, { 60, 50 }, { 2, 500 }
   -- The callouts go on downwards. A step that was spoken is not spoken again, which the flight controller's
   -- raw figure, without the reserve and so higher, would cause; and an empty pack has no level to announce.
   if loss > 0 then
-    local before, wrong = nil, nil
-    for _, snd in ipairs(sounds) do
-      if snd.value and snd.at > armedAt then
-        if snd.at <= armedAt + at then before = snd.value
-        elseif (before and snd.value >= before) or (at >= 590 and snd.value) then wrong = wrong or snd.value end
-      end
+    local said = levels(armedAt, armedAt + at)
+    local before, wrong = said[#said], nil
+    -- The steps are whole tens; another figure is the first level of a connection.
+    for _, value in ipairs(levels(armedAt + at, w.cycle)) do
+      if (before and value >= before) or at >= 590 or value % 10 ~= 0 then wrong = wrong or value end
     end
     check(before ~= nil and wrong == nil, string.format("fuel, link away %.1f s from %.1f s: no step spoken twice", loss / 10, at / 10),
       tostring(before) .. ", then " .. tostring(wrong))
@@ -409,9 +440,12 @@ end
 -- A craft that sends none. `how`: the first one comes in flight, after the landing, or with the next connection.
 -- A flight of 10 s after the return lands before the start screen's own timeout of 25 s, one of 30 s after it.
 for _, case in ipairs({ { "in flight", 100 }, { "after the landing", 100 }, { "after the landing", 300 },
-  { "with the next connection", 100 }, { "with the next connection", 300 } }) do
+  { "with the next connection", 100 }, { "with the next connection", 300 },
+  -- The board does not answer who it is after the landing, so the dashboard stays up as it is.
+  { "after the landing", 100, true }, { "after the landing", 300, true } }) do
   local how, rest = case[1], case[2]
-  local name = string.format("no fuel, %d s in flight after the return, first reading %s", rest // 10, how)
+  local name = string.format("no fuel, %d s in flight after the return, %sfirst reading %s", rest // 10,
+    case[3] and "no id after the landing, " or "", how)
   local widget = connected("dashboard", false, true)
   w.armed = true
   run(widget, 100)
@@ -423,6 +457,7 @@ for _, case in ipairs({ { "in flight", 100 }, { "after the landing", 100 }, { "a
   local audioState = widget.audioState
   check(widget.connectionReady == true and audioState.initialFuelAnnounced ~= true, name .. ": the dashboard is up and no fuel level was taken")
   if how ~= "in flight" then
+    if case[3] then w.drop[MSP_UID] = true end
     w.armed = false
     run(widget, 100)
   end
@@ -437,15 +472,11 @@ for _, case in ipairs({ { "in flight", 100 }, { "after the landing", 100 }, { "a
   -- step is crossed between the two.
   w.noFuel, w.used, w.fuel = false, 0, 100
   run(widget, how == "in flight" and 200 or 600)
-  -- A level is a number up to 100; the capacity, spoken with the same sound, is above that.
-  local levels = 0
-  for _, snd in ipairs(sounds) do
-    if snd.at > from and type(snd.value) == "number" and snd.value <= 100 then levels = levels + 1 end
-  end
+  local said = levels(from, w.cycle)
   if how == "in flight" then
-    check(audioState.initialFuelAnnounced == true and levels == 0, name .. ": taken, and not announced", tostring(levels))
+    check(audioState.initialFuelAnnounced == true and #said == 0, name .. ": taken, and not announced", table.concat(said, " "))
   else
-    check(widget.connectionReady == true and levels == 1, name .. ": the level is announced once", tostring(levels))
+    check(widget.connectionReady == true and #said == 1 and said[1] == 100, name .. ": the level is announced once", table.concat(said, " "))
   end
 end
 
@@ -636,28 +667,72 @@ do
   run(widget, 600)
   check(_G.rfsuite.session.mcu_id == id, "stopped at the loss: the other board is read", tostring(_G.rfsuite.session.mcu_id))
 end
--- The pass that puts the settings back is stopped half way, and the link goes again before the next one.
-do
+-- The pass that puts the settings back is stopped, and the link goes again before the next one. `early`: stopped
+-- before the first of them is back, and the second loss is stopped too, so only the passes without a link
+-- can take back that a flight went on.
+for _, early in ipairs({ false, true }) do
+  local name = early and "half back, nothing back yet" or "half back"
   local widget, mcu = connected("dashboard", true)
-  local values = _G.rfsuite.require("tasks/msp/runtime.lua").getState().values
+  local msp = _G.rfsuite.require("tasks/msp/runtime.lua").getState()
+  local values = msp.values
   w.armed = true
   run(widget, 50)
   lose(widget, 10)
-  local rssi, stopped = _G.getRSSI, false
-  for _ = 1, 30 do
-    debug.sethook(function()
-      if values.apiVersion ~= "0" and values.mcuId == nil then stopped = true debug.sethook() error("stopped", 0) end
-    end, "l")
-    pcall(cycle, widget)
-    debug.sethook()
-    _G.getRSSI = rssi
-    if stopped then break end
+  check(stopWhen(widget, 30, "l", function()
+    if early then return msp.identityRestored == true and values.apiVersion == "0" end
+    return values.apiVersion ~= "0" and values.mcuId == nil
+  end), name .. ": the pass was stopped there")
+  w.linkDown = true
+  w.forget()
+  if early then
+    check(stopWhen(widget, 3, "c", function(fn) return fn == "setFraming" end), name .. ": the second loss was stopped")
   end
-  check(stopped, "half back: the pass was stopped half way")
+  run(widget, 10)
+  check(_G.rfsuite.session.mcu_id == nil and not msp.identityRestored, name .. ": nothing stands while the link is away",
+    tostring(msp.identityRestored))
+  w.linkDown, w.noArmSensor = false, true
+  run(widget, 10)
+  check(not msp.identityRestored and widget.connectionReady ~= true, name .. ": no flight goes on before it is known",
+    tostring(msp.identityRestored))
+  w.noArmSensor = false
+  run(widget, 30)
+  check(_G.rfsuite.session.mcu_id == mcu and alertType() == 1, name .. ": the whole settings are back after the second loss",
+    tostring(_G.rfsuite.session.mcu_id))
+end
+-- The loss is stopped before the version read is owed again: with the settings back in flight, the board must
+-- not count as read on this link.
+do
+  local widget, mcu = connected("dashboard", true)
+  local Msp = _G.rfsuite.require("tasks/msp/runtime.lua")
+  w.armed = true
+  run(widget, 50)
+  w.linkDown = true
+  w.forget()
+  check(stopWhen(widget, 3, "c", function(fn) return fn == "setFraming" end), "loss cut short: the pass was stopped")
+  run(widget, 10)
+  w.linkDown = false
+  run(widget, 30)
+  check(_G.rfsuite.session.mcu_id == mcu and Msp.isFblConnected() == false, "loss cut short: the settings are back, the board is not taken as read",
+    tostring(Msp.isFblConnected()))
+end
+-- The disarm is stopped before the settings are gone, and the craft reads armed again at once.
+do
+  local widget, mcu = connected("dashboard", true)
+  w.armed = true
+  run(widget, 50)
   lose(widget, 10)
   run(widget, 30)
-  check(_G.rfsuite.session.mcu_id == mcu and alertType() == 1, "half back: the whole settings are back after the second loss",
-    tostring(_G.rfsuite.session.mcu_id))
+  check(_G.rfsuite.session.mcu_id == mcu, "disarm cut short: the settings are back", tostring(_G.rfsuite.session.mcu_id))
+  w.armed = false
+  check(stopWhen(widget, 20, "c", function(fn) return fn == "clearIdentity" end), "disarm cut short: the pass was stopped")
+  -- Known before the next pass: the function script can decode the frame between two passes of the widget.
+  local Armed = _G.rfsuite.require("lib/armed.lua")
+  local isArmed = Armed.isArmed
+  w.armed, Stubs.sensors["ARM"] = true, 1
+  Armed.isArmed = function() return true end
+  run(widget, 5)
+  Armed.isArmed = isArmed
+  check(_G.rfsuite.session.mcu_id == nil, "disarm cut short: they go all the same", tostring(_G.rfsuite.session.mcu_id))
 end
 -- The other craft says disarmed in the System Status word, and arms before anything else is known of it.
 do
@@ -747,6 +822,85 @@ do
   w.used, w.fuel = 5000, 0
   run(widget, 100)
   check(spoken("lowbat", from, w.cycle) >= 1, "spoken before: the next flight has its own")
+end
+-- "Battery empty" spoken in flight, and the pass stopped before it is booked: not spoken again after a loss.
+do
+  local widget = connected("dashboard", false)
+  w.armed = true
+  run(widget, 100)
+  local from = w.cycle
+  w.used, w.fuel = 5000, 0
+  check(stopWhen(widget, 100, "c", function(fn) return fn == "alertSpoken" and spoken("lowbat", from, w.cycle) > 0 end),
+    "spoken, not booked: the pass was stopped")
+  w.linkDown = true
+  w.forget()
+  run(widget, 30)
+  w.linkDown = false
+  from = w.cycle
+  run(widget, 150)
+  check(widget.connectionReady == true and spoken("lowbat", from, w.cycle) == 0, "spoken, not booked: not spoken again after the loss",
+    tostring(spoken("lowbat", from, w.cycle)))
+  -- And the disarm stopped as it is noted: the next flight has its own.
+  w.armed = false
+  local audioState = widget.audioState
+  check(stopWhen(widget, 20, "l", function() return audioState.flightArmed == false end), "disarm noted: the pass was stopped")
+  w.used, w.fuel = 500, 90
+  run(widget, 10)
+  check(audioState.fuelEmptySpoken == nil, "disarm noted: nothing of it is left", tostring(audioState.fuelEmptySpoken))
+  w.armed = true
+  run(widget, 50)
+  from = w.cycle
+  w.used, w.fuel = 5000, 0
+  run(widget, 100)
+  check(spoken("lowbat", from, w.cycle) >= 1, "disarm noted: the next flight has its own battery empty")
+end
+-- The flight goes on, and the pass in which the dashboard opens is stopped: the level is still not announced as
+-- that of a new connection.
+do
+  local widget = connected("dashboard", false)
+  w.armed = true
+  run(widget, 100)
+  lose(widget, 10)
+  local from = w.cycle
+  check(stopWhen(widget, 100, "l", function() return widget.connectionReady == true and widget.startupComplete ~= true end),
+    "opening cut short: the pass was stopped")
+  run(widget, 200)
+  check(widget.audioState.initialFuelAnnounced == true and #levels(from, w.cycle) == 0, "opening cut short: the level is not announced",
+    table.concat(levels(from, w.cycle), " "))
+end
+-- The first reading in a flight that goes on, stopped while it is taken.
+do
+  local widget = connected("dashboard", false, true)
+  w.armed = true
+  run(widget, 100)
+  lose(widget, 60)
+  run(widget, 100)
+  local from, audioState = w.cycle, widget.audioState
+  w.noFuel, w.used, w.fuel = false, 0, 100
+  check(stopWhen(widget, 60, "l", function() return (audioState.initialFuelAnnounced == true) ~= (audioState.seedInitialFuel == nil) end),
+    "first reading cut short: the pass was stopped")
+  run(widget, 200)
+  check(#levels(from, w.cycle) == 0, "first reading cut short: the level is not announced", table.concat(levels(from, w.cycle), " "))
+end
+-- The standalone tool continues no flight: its reset keeps nothing of a "battery empty".
+do
+  newWorld()
+  local Audio = _G.rfsuite.require("lib/audio.lua")
+  local kept = { flightArmed = true, fuelSeenPositive = true }
+  Audio.resetConnectionState(kept)
+  check(kept.fuelEmptyOwed == true, "tool: the dashboard's reset keeps it (control)")
+  local state = { flightArmed = true, fuelSeenPositive = true, fuelEmptySpoken = true }
+  Audio.resetConnectionState(state, true)
+  check(not state.fuelSeenPositive and state.fuelEmptySpoken == nil and state.fuelEmptyOwed == nil, "tool: its reset does not")
+  local f = assert(stubOpen(ROOT .. "/src/rfsuite/ui/home.lua", "r"))
+  local source = f:read("a")
+  f:close()
+  local all, new = 0, 0
+  for args in string.gmatch(source, "Audio%.resetConnectionState(%b())") do
+    all = all + 1
+    if string.find(args, ", true)", 1, true) then new = new + 1 end
+  end
+  check(all > 0 and all == new, "tool: every reset of the tool is one for a new session", new .. " of " .. all)
 end
 -- The settings are back, and the disarm is in the readings before the armed state of the runtime follows.
 do

@@ -2532,7 +2532,8 @@ function Audio.playSample(level)
   return true
 end
 
-function Audio.resetConnectionState(audioState)
+-- `newSession`: what comes next is no flight that goes on, so nothing of a "battery empty" is kept for it.
+function Audio.resetConnectionState(audioState, newSession)
   if type(audioState) ~= "table" then
     return
   end
@@ -2560,12 +2561,12 @@ function Audio.resetConnectionState(audioState)
   -- A link lost in flight does not answer a "battery empty" that is still owed: reached while the link
   -- is away, it is spoken once the flight goes on, and one that was spoken is not spoken again. The
   -- disarm ends both (Audio.process).
-  if audioState.flightArmed ~= true then
+  if newSession == true or audioState.flightArmed ~= true then
     audioState.fuelEmptySpoken = nil
   elseif audioState.fuelEmptySpoken then
     audioState.fuelEmptySpoken = "before the loss"
   end
-  audioState.fuelSeenPositive = audioState.flightArmed == true and audioState.fuelSeenPositive == true
+  audioState.fuelSeenPositive = newSession ~= true and audioState.flightArmed == true and audioState.fuelSeenPositive == true
     and audioState.fuelEmptySpoken == nil
   audioState.fuelEmptyOwed = audioState.fuelSeenPositive or nil
   audioState.lastFuelCallout = nil
@@ -3151,6 +3152,15 @@ function Audio.process(self, opts)
     local batteryPrefs = readBatteryPrefs()
     local armed = isArmedFromState(self.state)
     if audioState.flightArmed ~= armed then
+      if not armed then
+        -- Before the disarm is noted: a pass stopped here does it again, and the next flight has its own
+        -- "battery empty".
+        audioState.fuelEmptySpoken = nil
+        if audioState.fuelEmptyOwed then
+          audioState.fuelSeenPositive = false
+          audioState.fuelEmptyOwed = nil
+        end
+      end
       audioState.flightArmed = armed
       -- A safeguard: re-evaluate the silence from the next pass, so that a quiet edge spent
       -- while disarmed cannot leave an armed model unannounced. Today the arm state arrives
@@ -3166,8 +3176,6 @@ function Audio.process(self, opts)
         audioState.flightTimerStartAt = nil
         audioState.lastAlertAt.flight_time = 0
         resetBecAverage(audioState)
-        audioState.fuelEmptySpoken = nil
-        if audioState.fuelEmptyOwed then audioState.fuelEmptyOwed, audioState.fuelSeenPositive = nil, false end
       end
     end
 
@@ -3384,8 +3392,8 @@ function Audio.process(self, opts)
       -- connection, and a caller that rebuilds its audio state for its own reasons has not
       -- reconnected. The flag clears itself, so a real reconnect still speaks.
       if type(fuel) == "number" and audioState.seedInitialFuel then
-        audioState.seedInitialFuel = nil
         audioState.initialFuelAnnounced = true
+        audioState.seedInitialFuel = nil
         audioState.fuelDeferUntil = nil
       -- Held as well while the battery warnings are (the pack falling away or gone): the first fuel
       -- reading of such a pack is no news to announce, and the callout is made once the hold ends.
