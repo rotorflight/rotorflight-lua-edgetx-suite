@@ -321,16 +321,12 @@ end
 local function appendThemeSelect(children, x, y, w, label, options, value, onSelect, opts)
   local first = #children + 1
   local used = Controls.appendComboSelect(children, x, y, w, label, options, value, onSelect, opts)
-  local grow = math.min(comboWidth(w), w) - math.min(172, w)
-  if grow > 0 then
-    for i = first, #children do
-      local c = children[i]
-      if c.type == "choice" then
-        c.x, c.w = c.x - grow, c.w + grow
-      elseif c.type == "label" then
-        c.w = c.w - grow
-      end
-    end
+  -- The shared control appends the label, then the select.
+  local grow = comboWidth(w) - 172
+  local text, select = children[first], children[first + 1]
+  if grow > 0 and w > grow + 172 and select and select.type == "choice" then
+    select.x, select.w = select.x - grow, select.w + grow
+    text.w = text.w - grow
   end
   return used
 end
