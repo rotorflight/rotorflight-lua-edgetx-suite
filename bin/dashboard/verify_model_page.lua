@@ -1066,6 +1066,26 @@ local function run()
       and string.find(shown4, "Bravo (DCBA98)", 1, true) ~= nil and string.find(shown4, "Bravo (66FFEE)", 1, true) ~= nil,
       "ordering resumed between count and insert: each store once, namesakes told apart")
     check(not string.find(shown4, "Victor %d+ %("), "ordering resumed between count and insert: a store counted once, no id on a unique name")
+    -- A whole pass taken again from the first store (every store of it seen twice): unique names stay
+    -- without an id, the namesakes keep theirs.
+    local world5 = newWorld({ eName = "Bravo" })
+    for i = 1, 8 do
+      assert(world5.MP.saveByMcuId(string.format("%024X", 300000 + i), { dashboard = {}, craft = { name = string.format("Uniform %02d", i) } }))
+    end
+    local ui5
+    for i = 1, 200 do
+      local name, value = debug.getupvalue(world5.page.wakeup, i)
+      if not name then break end
+      if name == "ui" then ui5 = value end
+    end
+    build(world5)
+    while ui5 and ui5.job and not ui5.job.done do world5.page.wakeup() end
+    world5.page.wakeup()
+    if ui5 and ui5.sort then ui5.sort.next, ui5.sort.rows = 1, {} end
+    local _, listed5 = readAll(world5)
+    local shown5 = texts(listed5)
+    check(not string.find(shown5, "Uniform %d+ %(") and string.find(shown5, "Bravo (DCBA98)", 1, true) ~= nil
+      and string.find(shown5, "Bravo (66FFEE)", 1, true) ~= nil, "a pass taken again: unique names without id, namesakes with")
 
     -- The order complete and its build request lost: the next wakeups still ask until it is drawn.
     local world3 = newWorld()
@@ -1122,7 +1142,7 @@ if selfTest then
     { name = "Reset all drops the pending switch", '    refreshModelHalf(ui.readFor, modelPrefs)\n  else', '    readModelHalf(ui.readFor, modelPrefs)\n  else' },
     { name = "a stop while measuring text swallowed", '      if (type(isStop) == "function" and isStop(w)) or string.find(tostring(w), "CPU limit", 1, true) then error(w, 0) end\n', '' },
     { name = "a store inserted twice after a stop", 'if not (prev and prev.record == records[i]) then table.insert', 'if true then table.insert' },
-    { name = "a name counted twice after a stop", 'if name and not sort.counted[records[i]] then', 'if name then' },
+    { name = "a name taken for a namesake when its own store comes again", '      elseif first ~= records[i] then', '      else' },
     { name = "an ordered list not asked for again", '  elseif ui.job and ui.job.done and (not ui.rows or ui.listDrawn == false) and', '  elseif ui.job and ui.job.done and not ui.rows and' },
     { name = "the tile only with themes", '      entries, modelEntries, menus = first, firstModel, firstMenus', '      if #found == 0 then first, firstMenus = {}, {} end\n      entries, modelEntries, menus = first, firstModel, firstMenus', file = BUILDER },
   }
