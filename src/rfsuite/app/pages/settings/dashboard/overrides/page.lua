@@ -651,6 +651,25 @@ local function comboWidth(w)
   return math.max(172, math.floor((tonumber(w) or 0) * COMBO_SHARE))
 end
 
+-- A theme select at comboWidth, as on the Theme page: Controls.appendComboSelect draws its select
+-- 172 wide, so the select is widened to the left afterwards and the label shortened by as much.
+local function appendThemeSelect(children, x, y, w, label, options, value, onSelect, opts)
+  local first = #children + 1
+  local used = Controls.appendComboSelect(children, x, y, w, label, options, value, onSelect, opts)
+  local grow = math.min(comboWidth(w), w) - math.min(172, w)
+  if grow > 0 then
+    for i = first, #children do
+      local c = children[i]
+      if c.type == "choice" then
+        c.x, c.w = c.x - grow, c.w + grow
+      elseif c.type == "label" then
+        c.w = c.w - grow
+      end
+    end
+  end
+  return used
+end
+
 -- The cut keeps the remark before any of the name and never ends on half a UTF-8 character;
 -- textWidth raises a stop at the instruction limit on.
 local function notInstalledLabel(folder, suffix, room)
@@ -900,26 +919,26 @@ local function buildModel(ctx, children, x, y, w, h, i18n, btnH)
 
   if ui.config.overrides == true then
     local modelOptions = DashboardLib.buildModelThemeOptions(ui.themes, t(i18n, "model_disabled", "Disabled"))
-    cursorY = cursorY + Controls.appendComboSelect(children, x, cursorY, w,
+    cursorY = cursorY + appendThemeSelect(children, x, cursorY, w,
       t(i18n, "theme", "Theme"),
       optionsFor("model_theme_preflight", modelOptions, i18n, comboWidth(w)),
       themeId("model_theme_preflight"),
       function(v) setTheme("model_theme_preflight", v) end,
-      { comboW = comboWidth(w), helpText = t(i18n, "help_model_theme", "This model's theme for the whole flight; Disabled keeps the standard theme.") })
+      { helpText = t(i18n, "help_model_theme", "This model's theme for the whole flight; Disabled keeps the standard theme.") })
     if radio.theme_per_phase == true then
       local overrideOptions = DashboardLib.buildModelThemeOptions(ui.themes, t(i18n, "theme_use_context", "Use theme above"))
-      cursorY = cursorY + Controls.appendComboSelect(children, x, cursorY, w,
+      cursorY = cursorY + appendThemeSelect(children, x, cursorY, w,
         t(i18n, "theme_inflight_override", "Inflight Override"),
         optionsFor("model_theme_inflight", overrideOptions, i18n, comboWidth(w)),
         themeId("model_theme_inflight"),
         function(v) setTheme("model_theme_inflight", v) end,
-        { comboW = comboWidth(w), helpText = t(i18n, "help_inflight_override", "Another theme while flying; Use theme above keeps this model's theme.") })
-      cursorY = cursorY + Controls.appendComboSelect(children, x, cursorY, w,
+        { helpText = t(i18n, "help_inflight_override", "Another theme while flying; Use theme above keeps this model's theme.") })
+      cursorY = cursorY + appendThemeSelect(children, x, cursorY, w,
         t(i18n, "theme_postflight_override", "Postflight Override"),
         optionsFor("model_theme_postflight", overrideOptions, i18n, comboWidth(w)),
         themeId("model_theme_postflight"),
         function(v) setTheme("model_theme_postflight", v) end,
-        { comboW = comboWidth(w), helpText = t(i18n, "help_postflight_override", "Another theme after the flight; Use theme above keeps this model's theme.") })
+        { helpText = t(i18n, "help_postflight_override", "Another theme after the flight; Use theme above keeps this model's theme.") })
     end
   end
   cursorY = cursorY + 6
