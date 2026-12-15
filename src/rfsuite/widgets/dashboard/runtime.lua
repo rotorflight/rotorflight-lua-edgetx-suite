@@ -3180,6 +3180,8 @@ local function updateConnectionState(self)
   local audioState = self.audioState
   if audioState then
     local flightGoesOn = type(runtimeState) == "table" and runtimeState.identityRestored == true
+    -- Noted before anything is kept silent for it, so a pass stopped here still finds its end to clear up.
+    if flightGoesOn then self._fuelFlightKept = true end
     if startupComplete and self.startupComplete ~= true then
       if flightGoesOn then
         -- The same flight: its fuel level is not announced as that of a new connection.
@@ -3189,9 +3191,7 @@ local function updateConnectionState(self)
         audioState.fuelEmptyOwed, audioState.fuelEmptySpoken, audioState.fuelSeenPositive = nil, nil, false
       end
     end
-    if flightGoesOn then
-      self._fuelFlightKept = true
-    elseif self._fuelFlightKept and not (type(runtimeState) == "table" and runtimeState.heldIdentity ~= nil) then
+    if not flightGoesOn and self._fuelFlightKept and not (type(runtimeState) == "table" and runtimeState.heldIdentity ~= nil) then
       -- Its end, and not just another loss, after which it is not known yet. Also where the disarm was too short for the announcements to see. What was not used up by a
       -- reading must not silence the first level after it, nor what was said before the loss the next flight.
       audioState.seedInitialFuel = nil

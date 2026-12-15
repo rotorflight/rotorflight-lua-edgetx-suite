@@ -90,6 +90,9 @@ local volume_refreshed_at = nil
 -- flag is dropped without a word: a model that answers again a quarter of an hour later is a
 -- new flight, and "telemetry recovered" belongs to the one that was interrupted.
 local CONNECTION_RECOVERY_WINDOW = 120
+-- A "battery empty" spoken before a link loss is not repeated after it. That it was spoken is forgotten once the
+-- pack has shown charge for this long, before a loss as well as after it. Shortly after the return the flight controller's raw figure, without the reserve, can stand above zero.
+local EMPTY_MARK_SECONDS = 15.0
 
 -- How long the flight controller's telemetry frames may stay away, with the RF link up, before
 -- the model counts as lost. Rotorflight sends a sensor whose value has not changed every 3 s
@@ -2565,6 +2568,7 @@ function Audio.resetConnectionState(audioState, newSession)
     audioState.fuelEmptySpoken = nil
   elseif audioState.fuelEmptySpoken then
     audioState.fuelEmptySpoken = "before the loss"
+    audioState.fuelChargeSince = nil
   end
   audioState.fuelSeenPositive = newSession ~= true and audioState.flightArmed == true and audioState.fuelSeenPositive == true
     and audioState.fuelEmptySpoken == nil
@@ -3283,6 +3287,7 @@ function Audio.process(self, opts)
       audioState.lastAlertAt.fuel_empty = 0
       alertCleared(audioState, "fuel_empty")
       audioState.lastFuelCallout = nil
+      audioState.fuelChargeSince = nil
       audioState.fuelSeenPositive = audioState.fuelEmptyOwed == true
       goto fuel_alerts_done
     end
@@ -3299,6 +3304,12 @@ function Audio.process(self, opts)
       if fuelValue > 100 then fuelValue = 100 end
       if fuelValue > 0 then
         audioState.fuelSeenPositive = true
+        if audioState.fuelEmptySpoken then
+          audioState.fuelChargeSince = audioState.fuelChargeSince or now
+          if now - audioState.fuelChargeSince >= EMPTY_MARK_SECONDS then audioState.fuelEmptySpoken = nil end
+        end
+      else
+        audioState.fuelChargeSince = nil
       end
 
       local isElectricModel, modelType, cellCount, hasCapacity = resolveSmartfuelModel(self)

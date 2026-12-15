@@ -941,6 +941,41 @@ do
   run(widget, 100)
   check(spoken("lowbat", from, w.cycle) >= 1, "spoken on the ground: the flight has its own battery empty", tostring(spoken("lowbat", from, w.cycle)))
 end
+-- The mark of one spoken before the loss goes by itself once the pack has shown charge for 15 s, whatever else was
+-- missed: here the disarm and the arming between two flights, with no loss in the first. `first`: that charge
+-- comes before the loss, and the pack is empty 5 s after it.
+for _, first in ipairs({ false, true }) do
+  local widget = connected("dashboard", false)
+  local Audio = _G.rfsuite.require("lib/audio.lua")
+  local audioState, process = widget.audioState, Audio.process
+  w.armed = true
+  run(widget, 100)
+  w.used, w.fuel = 5000, 0
+  run(widget, 100)
+  Audio.process = function() end
+  w.armed = false
+  run(widget, 5)
+  w.armed = true
+  run(widget, 5)
+  Audio.process = process
+  w.used, w.fuel = 500, 90
+  check(audioState.fuelEmptySpoken == true, "old mark: it is there (control)", tostring(audioState.fuelEmptySpoken))
+  if first then
+    run(widget, 200)
+    lose(widget, 10)
+    run(widget, 50)
+  else
+    lose(widget, 10)
+    run(widget, 80)
+    check(audioState.flightArmed == true and audioState.fuelEmptySpoken == "before the loss", "old mark: it is there after the loss (control)",
+      tostring(audioState.fuelEmptySpoken))
+    run(widget, 160)
+  end
+  local from = w.cycle
+  w.used, w.fuel = 5000, 0
+  run(widget, 100)
+  check(spoken("lowbat", from, w.cycle) >= 1, (first and "old mark, charge before the loss" or "old mark") .. ": gone after 15 s of charge, battery empty is spoken", tostring(spoken("lowbat", from, w.cycle)))
+end
 -- A second loss in a flight that went on: what is owed is still owed after it.
 do
   local widget = connected("dashboard", false)
