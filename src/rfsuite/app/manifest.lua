@@ -40,10 +40,9 @@ local manifest = {
       pages = {
         { id = "flight_tuning", title = "@i18n(app.modules.flight_tuning.name)@", menuId = "flight_tuning_menu", icon = "@pages/flight_tuning/icon.png", enabledWhen = "fblConnected", lockedWhileArmed = true },
         { id = "setup", title = "@i18n(app.modules.setup.name)@", menuId = "setup_menu", icon = "@pages/setup/icon.png", enabledWhen = "fblConnected", lockedWhileArmed = true },
-        -- The setup assistant is a preview feature and Settings > General > Preview is what shows it.
-        -- `visibleWhen` rather than `hideWhenDisabled`, because the tile still has to grey out on
-        -- `enabledWhen` once it is shown and no flight controller has answered.
-        { id = "wizards", title = "@i18n(app.modules.wizards.name)@", menuId = "wizards_menu", icon = "@pages/setup/icon.png", enabledWhen = "fblConnected", visibleWhen = "previewSetupWizard", lockedWhileArmed = true }
+        -- Always there: the alerts setup inside runs without a flight controller. What needs one,
+        -- or is still a preview, is decided per entry in wizards_menu.
+        { id = "wizards", title = "@i18n(app.modules.wizards.name)@", menuId = "wizards_menu", icon = "@pages/setup/icon.png" }
       }
     },
     {
@@ -331,9 +330,28 @@ local manifest = {
     wizards_menu = {
       title = "@i18n(app.modules.wizards.name)@",
       pages = {
-        { id = "helicopter_setup", title = "@i18n(app.modules.helicopter_setup.name)@", menuId = "helicopter_setup_menu", icon = "@pages/setup/icon.png", enabledWhen = "fblConnected", lockedWhileArmed = true, minApiVersion = {12, 0, 10} }
+        -- A preview feature: Settings > General > Preview shows it. `visibleWhen` rather than
+        -- `hideWhenDisabled`, because the entry still has to grey out on `enabledWhen` once it is
+        -- shown and no flight controller has answered.
+        { id = "helicopter_setup", title = "@i18n(app.modules.helicopter_setup.name)@", menuId = "helicopter_setup_menu", icon = "@pages/setup/icon.png", enabledWhen = "fblConnected", visibleWhen = "previewSetupWizard", lockedWhileArmed = true, minApiVersion = {12, 0, 10} },
+        -- The alarms and announcements are the radio's settings, so no flight controller is needed.
+        { id = "alerts_setup", title = "@i18n(app.modules.alerts_setup.name)@", menuId = "alerts_setup_menu", icon = "@pages/setup/icon.png", lockedWhileArmed = true }
       }
     },
+    -- Complete runs every step in a row; each step also opens on its own. The steps keep their
+    -- numbers as more of them are added.
+    alerts_setup_menu = {
+      title = "@i18n(app.modules.alerts_setup.name)@",
+      -- No `help`: the assistant explains on its cards and shows no `?`; the entries say what they are.
+      pages = {
+        { id = "all", title = "@i18n(app.modules.alerts_setup.complete)@", menuId = "alerts_setup_page", icon = "@pages/settings/audio/icon.png", lockedWhileArmed = true },
+        { id = "step_01", title = 1 .. ". " .. "@i18n(app.modules.alerts_setup.battery)@", menuId = "alerts_setup_step_01_page", icon = "@pages/settings/audio/icon.png", lockedWhileArmed = true },
+        { id = "step_02", title = 2 .. ". " .. "@i18n(app.modules.alerts_setup.link)@", menuId = "alerts_setup_step_02_page", icon = "@pages/settings/audio/icon.png", lockedWhileArmed = true }
+      }
+    },
+    alerts_setup_page = { title = "@i18n(app.modules.alerts_setup.name)@", pages = {} },
+    alerts_setup_step_01_page = { title = "@i18n(app.modules.alerts_setup.battery)@", pages = {} },
+    alerts_setup_step_02_page = { title = "@i18n(app.modules.alerts_setup.link)@", pages = {} },
     -- The whole run and its parts, side by side. The parts are not shortcuts into a walk: each
     -- opens the same assistant bounded to one section, with the same criteria and the same list.
     helicopter_setup_menu = {

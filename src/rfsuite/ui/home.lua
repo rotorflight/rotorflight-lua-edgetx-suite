@@ -734,7 +734,8 @@ state = {
     },
     byMenuId = {
       settings_general_page      = { save = true, reload = true, help = false },
-      settings_localization_page = { save = true, reload = true, help = false }
+      settings_localization_page = { save = true, reload = true, help = false },
+      alerts_setup_menu          = { hideHelp = true }
     }
   },
   children = {}
@@ -3426,6 +3427,10 @@ local function buildScene()
         openPage = function(menuId) if type(menuId) == "string" then state.pendingPageOpen = menuId end end,
         -- The unsaved-changes question, for a page about to drop an edit of its own accord.
         askUnsavedChanges = function(answers) return askUnsavedChanges(pageModule, answers) end,
+        -- The header's Save, for a page whose own button ends a step by saving it (a setup
+        -- assistant's last card). The same path, overlay, arming check and outcome as the header's;
+        -- `onSaved` runs once the page's onSave has said its writes were taken.
+        requestSave = function(onSaved) onSave(false, onSaved) end,
         openHelp = function(message, title, subtitle)
           local resolvedTitle = title or pageTitle
           local resolvedSubtitle = subtitle

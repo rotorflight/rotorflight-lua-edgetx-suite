@@ -117,6 +117,7 @@ a page file are in [_template.md](../_template.md), and the mechanics are explai
 | Page | File | In-app help | Conditions | Status |
 | --- | --- | --- | --- | --- |
 | Helicopter Setup (complete, 19 steps, history) | [helicopter_setup.md](helicopter_setup.md) | yes | preview switch *Setup Assistant*, connected/disarmed, needs MSP API 12.10 (offered from 12.09, then shows *Firmware too old*) | written |
+| Alerts Setup (complete, one per topic) | [alerts_setup.md](alerts_setup.md) | no (explains on its cards) | locked while armed | written |
 
 ## System → Tools
 

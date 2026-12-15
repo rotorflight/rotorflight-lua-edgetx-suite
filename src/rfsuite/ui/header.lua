@@ -67,6 +67,8 @@ function Header.resolveActions(ctx)
         if byMenu.reload ~= nil then actions.reload = byMenu.reload == true end
         if byMenu.star   ~= nil then actions.star   = byMenu.star   == true end
         if byMenu.help   ~= nil then actions.help   = byMenu.help   == true end
+        -- A menu with no `?` at all, not even greyed (the alerts setup, which explains on its cards).
+        if byMenu.hideHelp == true then actions.hideHelp = true end
       end
 
       local pageModule = PageRegistry and PageRegistry.byMenuId and PageRegistry.byMenuId[menuId] or nil
@@ -165,7 +167,9 @@ function Header.appendToLayout(lyt, ctx)
   appendButton(lyt, cfg, xSave,   cfg.topButtonWAction, t("save",   "SAVE"),   actions.save,   ctx.onSave)
   appendButton(lyt, cfg, xReload, cfg.topButtonWAction, t("reload", "RELOAD"), actions.reload, ctx.onReload)
   appendButton(lyt, cfg, xStar,   cfg.topButtonWSmall,  t("star",   "*"),      actions.star,   ctx.onStar)
-  appendButton(lyt, cfg, xHelp,   cfg.topButtonWSmall,  t("help",   "?"),      actions.help,   ctx.onHelp)
+  if not actions.hideHelp then
+    appendButton(lyt, cfg, xHelp,   cfg.topButtonWSmall,  t("help",   "?"),      actions.help,   ctx.onHelp)
+  end
 
   -- The connection status button, at the left end of the row and on every screen the header is
   -- on. It is the one control here that reports rather than acts, and the state it reports
