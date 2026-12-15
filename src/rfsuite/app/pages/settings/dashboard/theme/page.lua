@@ -315,15 +315,41 @@ local function comboWidth(w)
   return math.max(172, math.floor((tonumber(w) or 0) * COMBO_SHARE))
 end
 
+-- A text's width in the standard font. A stop at the instruction limit is raised on, so the build
+-- is retried; only a radio that cannot measure falls back to the estimate.
+local function textWidth(text)
+  local fn = lcd and lcd.sizeText
+  if type(fn) == "function" then
+    local ok, w = pcall(fn, text)
+    if not ok then
+      local isStop = _G.rfsuite and _G.rfsuite.isCpuLimitError
+      if (type(isStop) == "function" and isStop(w)) or string.find(tostring(w), "CPU limit", 1, true) then error(w, 0) end
+    end
+    w = tonumber(w)
+    if ok and w then return w end
+  end
+  return #text * 8
+end
+
 -- "<folder> (not installed)", the folder name cut with "..." where the whole does not fit, so the
--- remark is always seen.
+-- remark is kept before any of the name. The cut never ends on half a UTF-8 character.
 local function notInstalledLabel(folder, suffix, room)
-  local function fits(text) return (Controls.textSize(text)) <= room end
-  if fits(folder .. suffix) then return folder .. suffix end
-  local lo, hi, best = 1, #folder - 1, 1
+  if textWidth(folder .. suffix) <= room then return folder .. suffix end
+  local best, lo, hi = 0, 1, #folder - 1
   while lo <= hi do
     local mid = math.floor((lo + hi) / 2)
-    if fits(string.sub(folder, 1, mid) .. "..." .. suffix) then best, lo = mid, mid + 1 else hi = mid - 1 end
+    local n = mid
+    while n > 0 do
+      local b = string.byte(folder, n + 1)
+      if not b or b < 0x80 or b >= 0xC0 then break end
+      n = n - 1
+    end
+    if textWidth(string.sub(folder, 1, n) .. "..." .. suffix) <= room then
+      if n > best then best = n end
+      lo = mid + 1
+    else
+      hi = mid - 1
+    end
   end
   return string.sub(folder, 1, best) .. "..." .. suffix
 end

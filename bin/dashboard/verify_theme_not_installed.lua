@@ -326,28 +326,64 @@ local function run()
       .. tostring(stored(world, "model_theme_inflight")) .. ")")
   end
 
-  -- The label always shows "(not installed)": the theme selects are wider than a select's
-  -- default, and a folder name too long for the select is cut with "..." before the remark. Text
-  -- measured as the radio's standard font measures at 800x480 (about 9 pixels a character) and at
-  -- 480x320 (about 7).
-  for _, screen in ipairs({ { w = 780, px = 9 }, { w = 470, px = 7 } }) do
+  -- The label keeps "(not installed)": the theme selects are wider than a select's default, and a
+  -- folder name too long for the select is cut with "..." before the remark, never inside a UTF-8
+  -- character. Text measured with the standard font's glyph widths (bin/dashboard/
+  -- edgetx_font_widths.lua): the lrg set at 800x480, the std set at 480x320.
+  do
+    local Widths = assert(loadfile(ROOT .. "/bin/dashboard/edgetx_font_widths.lua"))()
+    local function widthIn(font, text)
+      local w = 0
+      for _, code in utf8.codes(tostring(text)) do w = w + (font[code] or 10) end
+      return w
+    end
+    local SUFFIX = "... (not installed)"
+    for _, screen in ipairs({ { w = 780, font = Widths.lrg.STD }, { w = 470, font = Widths.std.STD } }) do
+      _G.lcd = _G.lcd or {}
+      local realSize = lcd.sizeText
+      lcd.sizeText = function(text) return widthIn(screen.font, text), screen.font.line end
+      for _, folder in ipairs({ "mytheme", "competition-night-contrast-v2", "aaaaa\195\188berlang-very-long-theme-name" }) do
+        local radio = { theme_preflight = "user/" .. folder, theme_per_phase = false, model_overrides = false }
+        local world = newWorld(radio, nil, false)
+        local choices = build(world, screen.w)
+        local select = choices["Theme#1"]
+        local label = shown(select)
+        local room = (select and select.w or 0) - 36
+        local tag = "label at " .. screen.w .. " wide, " .. folder .. ": "
+        check(select ~= nil and select.w > 172, tag .. "the select is wider than the default (" .. tostring(select and select.w) .. ")")
+        check(type(label) == "string" and utf8.len(label) ~= nil, tag .. "whole UTF-8 characters (" .. tostring(label) .. ")")
+        check(type(label) == "string" and string.sub(label, -15) == "(not installed)", tag .. "ends with (not installed) (" .. tostring(label) .. ")")
+        check(type(label) == "string" and widthIn(screen.font, label) <= room, tag .. "fits the select's text room (" .. tostring(label) .. ")")
+        if folder == "mytheme" then
+          check(label == "mytheme (not installed)", tag .. "a short name whole")
+        elseif type(label) == "string" then
+          -- The longest prefix of whole characters that fits, then "...", then the remark.
+          local prefix = string.sub(label, 1, #label - #SUFFIX)
+          check(string.sub(label, -#SUFFIX) == SUFFIX, tag .. "cut with ... before the remark (" .. label .. ")")
+          check(#prefix > 0 and string.sub(folder, 1, #prefix) == prefix, tag .. "keeps the start of the name (" .. label .. ")")
+          local nextChar = string.match(string.sub(folder, #prefix + 1), "^[\0-\127\194-\244][\128-\191]*")
+          check(nextChar ~= nil and widthIn(screen.font, prefix .. nextChar .. SUFFIX) > room,
+            tag .. "the next character would not fit (" .. label .. ")")
+        end
+      end
+      lcd.sizeText = realSize
+    end
+  end
+
+  -- A stop at the instruction limit while a label is measured is raised on, not measured around.
+  do
     _G.lcd = _G.lcd or {}
     local realSize = lcd.sizeText
-    lcd.sizeText = function(text) return #tostring(text) * screen.px, 20 end
-    for _, folder in ipairs({ "mytheme", "competition-night-contrast-v2" }) do
-      local radio = { theme_preflight = "user/" .. folder, theme_per_phase = false, model_overrides = false }
-      local world = newWorld(radio, nil, false)
-      local choices = build(world, screen.w)
-      local select = choices["Theme#1"]
-      local label = shown(select)
-      local room = (select and select.w or 0) - 36
-      local tag = "label at " .. screen.w .. " wide, " .. folder .. ": "
-      check(select ~= nil and select.w > 172, tag .. "the select is wider than the default (" .. tostring(select and select.w) .. ")")
-      check(type(label) == "string" and string.sub(label, -15) == "(not installed)", tag .. "ends with (not installed) (" .. tostring(label) .. ")")
-      check(type(label) == "string" and #label * screen.px <= room, tag .. "fits the select's text room (" .. tostring(label) .. ")")
-      if folder == "mytheme" then check(label == "mytheme (not installed)", tag .. "a short name whole") end
+    lcd.sizeText = function(text)
+      if string.find(tostring(text), "(not installed)", 1, true) then error("CPU limit", 0) end
+      return #tostring(text) * 8, 20
     end
+    local radio = { theme_preflight = "user/missing-theme", theme_per_phase = false, model_overrides = false }
+    local world = newWorld(radio, nil, false)
+    local ok, err = pcall(build, world, 780)
     lcd.sizeText = realSize
+    check(not ok and string.find(tostring(err), "CPU limit", 1, true) ~= nil,
+      "a stop while a label is measured is raised on (" .. tostring(ok) .. ", " .. tostring(err) .. ")")
   end
 
   -- Nothing stored for the radio's theme: Default, as the dashboard draws it, not the first folder.
@@ -640,6 +676,12 @@ if selfTest then
   local MUTATIONS = {
     { name = "the not-installed remark cut instead of the name",
       'label = notInstalledLabel(folderOf(stored), " (" .. t(i18n, "theme_not_installed", "not installed") .. ")",', 'label = (folderOf(stored) .. " (" .. t(i18n, "theme_not_installed", "not installed") .. ")") or notInstalledLabel("", "",' },
+    { name = "a cut that ends on half a UTF-8 character",
+      'if not b or b < 0x80 or b >= 0xC0 then break end', 'if true then break end' },
+    { name = "a stop at the instruction limit measured around",
+      'string.find(tostring(w), "CPU limit", 1, true) then error(w, 0) end', 'string.find(tostring(w), "CPU limit", 1, true) then w = nil end' },
+    { name = "the whole name dropped for the remark",
+      'return string.sub(folder, 1, best) .. "..." .. suffix', 'return "..." .. suffix' },
     { name = "the theme selects at the default width",
       'return math.max(172, math.floor((tonumber(w) or 0) * COMBO_SHARE))', 'return 172' },
     { name = "one list of options shared by every select whatever its stored theme",
