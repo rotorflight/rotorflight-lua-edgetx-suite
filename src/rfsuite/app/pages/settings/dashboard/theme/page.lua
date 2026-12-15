@@ -306,9 +306,31 @@ local function getThemeId(key)
   return 0
 end
 
+-- The theme selects are wider than a select's default: a theme's folder name and "(not
+-- installed)" have to fit, and the radio's standard font, which the closed select draws in, is
+-- larger on a larger screen. The text room is the select less its arrow and padding.
+local COMBO_SHARE = 0.45
+local COMBO_PAD = 36
+local function comboWidth(w)
+  return math.max(172, math.floor((tonumber(w) or 0) * COMBO_SHARE))
+end
+
+-- "<folder> (not installed)", the folder name cut with "..." where the whole does not fit, so the
+-- remark is always seen.
+local function notInstalledLabel(folder, suffix, room)
+  local function fits(text) return (Controls.textSize(text)) <= room end
+  if fits(folder .. suffix) then return folder .. suffix end
+  local lo, hi, best = 1, #folder - 1, 1
+  while lo <= hi do
+    local mid = math.floor((lo + hi) / 2)
+    if fits(string.sub(folder, 1, mid) .. "..." .. suffix) then best, lo = mid, mid + 1 else hi = mid - 1 end
+  end
+  return string.sub(folder, 1, best) .. "..." .. suffix
+end
+
 -- The options of one select: the shared list, plus the not-installed entry while that select has
 -- a stored theme that is missing.
-local function optionsFor(key, options, i18n)
+local function optionsFor(key, options, i18n, comboW)
   local stored = ui.notInstalled and ui.notInstalled[key] or nil
   if not stored then return options end
   if traceOn then
@@ -319,15 +341,17 @@ local function optionsFor(key, options, i18n)
     byPath = {}
     ownOptions[options] = byPath
   end
-  local own = byPath[stored]
+  local cacheKey = stored .. "|" .. tostring(comboW)
+  local own = byPath[cacheKey]
   if own then return own end
   own = {}
   for i = 1, #options do own[i] = options[i] end
   own[#own + 1] = {
     value = NOT_INSTALLED_ID,
-    label = folderOf(stored) .. " (" .. t(i18n, "theme_not_installed", "not installed") .. ")"
+    label = notInstalledLabel(folderOf(stored), " (" .. t(i18n, "theme_not_installed", "not installed") .. ")",
+      (comboW or 172) - COMBO_PAD)
   }
-  byPath[stored] = own
+  byPath[cacheKey] = own
   return own
 end
 
@@ -369,20 +393,20 @@ local function appendPhaseOverrides(children, x, y, w, i18n, prefix, options, ac
   used = used + Controls.appendComboSelect(
     children, x, y + used, w,
     t(i18n, "theme_inflight_override", "Inflight Override"),
-    optionsFor(prefix .. "inflight", options, i18n),
+    optionsFor(prefix .. "inflight", options, i18n, comboWidth(w)),
     getThemeId(prefix .. "inflight"),
     function(id) setOptionalThemeFromId(prefix .. "inflight", id) end,
-    { active = active, helpText = t(i18n, "help_inflight_override",
+    { active = active, comboW = comboWidth(w), helpText = t(i18n, "help_inflight_override",
       "Another theme while flying; Use theme above keeps the theme of this section.") }
   )
 
   used = used + Controls.appendComboSelect(
     children, x, y + used, w,
     t(i18n, "theme_postflight_override", "Postflight Override"),
-    optionsFor(prefix .. "postflight", options, i18n),
+    optionsFor(prefix .. "postflight", options, i18n, comboWidth(w)),
     getThemeId(prefix .. "postflight"),
     function(id) setOptionalThemeFromId(prefix .. "postflight", id) end,
-    { active = active, helpText = t(i18n, "help_postflight_override",
+    { active = active, comboW = comboWidth(w), helpText = t(i18n, "help_postflight_override",
       "Another theme after the flight; Use theme above keeps the theme of this section.") }
   )
 
@@ -595,10 +619,10 @@ function M.build(ctx)
   cursorY = cursorY + Controls.appendComboSelect(
     children, x, cursorY, w,
     t(i18n, "theme", "Theme"),
-    optionsFor("theme_preflight", themeOptions, i18n),
+    optionsFor("theme_preflight", themeOptions, i18n, comboWidth(w)),
     getThemeId("theme_preflight"),
     function(id) setThemeFromId("theme_preflight", id) end,
-    { helpText = t(i18n, "help_theme",
+    { comboW = comboWidth(w), helpText = t(i18n, "help_theme",
       "The theme every model shows unless it has settings of its own; it covers the whole flight. A name with (not installed) is stored but not on the card; Default is drawn.") }
   )
 
@@ -652,10 +676,10 @@ function M.build(ctx)
         cursorY = cursorY + Controls.appendComboSelect(
           children, x, cursorY, w,
           t(i18n, "theme", "Theme"),
-          optionsFor("model_theme_preflight", modelOptions, i18n),
+          optionsFor("model_theme_preflight", modelOptions, i18n, comboWidth(w)),
           getThemeId("model_theme_preflight"),
           function(id) setOptionalThemeFromId("model_theme_preflight", id) end,
-          { helpText = t(i18n, "help_model_theme", "This model's theme for the whole flight; Disabled keeps the theme above.") }
+          { comboW = comboWidth(w), helpText = t(i18n, "help_model_theme", "This model's theme for the whole flight; Disabled keeps the theme above.") }
         )
 
         if perPhase then

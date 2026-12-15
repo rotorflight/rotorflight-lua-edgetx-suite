@@ -85,8 +85,9 @@ The model's own theme settings are edited under
   disarm: the flight controller is asked again then, and its theme follows.
 - **A stored theme that is not on the card** — a user theme deleted or renamed, or a card moved
   between versions — is shown as its folder name followed by *(not installed)*, in whichever select stores
-  it: the theme, a phase override, or the model's own theme. The dashboard draws *Default* for
-  it. The stored choice stays until another theme is picked there, so saving the page for any
+  it: the theme, a phase override, or the model's own theme. A folder name too long for the
+  select is cut with `...` before *(not installed)*, so the remark is always seen. The dashboard
+  draws *Default* for it. The stored choice stays until another theme is picked there, so saving the page for any
   other reason does not replace it; for the rest of the visit the entry stays in the list, so it
   can be picked back. A phase override keeps its stored choice also while *Per-Phase Themes* is
   off and its select is hidden.

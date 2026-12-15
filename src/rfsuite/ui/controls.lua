@@ -682,7 +682,9 @@ function Controls.appendComboSelect(children, x, y, w, labelText, options,
   opts = opts or {}
 
   local rowH = opts.rowH or Controls.ROW_H
-  local comboW = 172
+  -- 172 unless the page asks for more: the closed select draws its text in the radio's standard
+  -- font, which is larger on a larger screen, so a fixed width holds less text there.
+  local comboW = tonumber(opts.comboW) or 172
   if comboW > w then comboW = w end
   local helpText = opts.helpText
   local helpTitle = opts.helpTitle

@@ -148,10 +148,10 @@ local function newWorld(radio, modelDashboard, connected)
   return world
 end
 
-local function build(world)
+local function build(world, width)
   local children = {}
   world.page.build({
-    children = children, x = 0, y = 0, w = 800, i18n = nil, preferences = world.prefs,
+    children = children, x = 0, y = 0, w = width or 800, i18n = nil, preferences = world.prefs,
     requestRebuild = function() world.rebuilds = world.rebuilds + 1 end,
   })
   -- The selects in the order the page draws them; a title occurs once per section.
@@ -324,6 +324,30 @@ local function run()
     check(stored(world, "theme_inflight") == "user/alpha" and stored(world, "model_theme_inflight") == "user/beta",
       "two missing: the model's picked back, the radio's kept (" .. tostring(stored(world, "theme_inflight")) .. ", "
       .. tostring(stored(world, "model_theme_inflight")) .. ")")
+  end
+
+  -- The label always shows "(not installed)": the theme selects are wider than a select's
+  -- default, and a folder name too long for the select is cut with "..." before the remark. Text
+  -- measured as the radio's standard font measures at 800x480 (about 9 pixels a character) and at
+  -- 480x320 (about 7).
+  for _, screen in ipairs({ { w = 780, px = 9 }, { w = 470, px = 7 } }) do
+    _G.lcd = _G.lcd or {}
+    local realSize = lcd.sizeText
+    lcd.sizeText = function(text) return #tostring(text) * screen.px, 20 end
+    for _, folder in ipairs({ "mytheme", "competition-night-contrast-v2" }) do
+      local radio = { theme_preflight = "user/" .. folder, theme_per_phase = false, model_overrides = false }
+      local world = newWorld(radio, nil, false)
+      local choices = build(world, screen.w)
+      local select = choices["Theme#1"]
+      local label = shown(select)
+      local room = (select and select.w or 0) - 36
+      local tag = "label at " .. screen.w .. " wide, " .. folder .. ": "
+      check(select ~= nil and select.w > 172, tag .. "the select is wider than the default (" .. tostring(select and select.w) .. ")")
+      check(type(label) == "string" and string.sub(label, -15) == "(not installed)", tag .. "ends with (not installed) (" .. tostring(label) .. ")")
+      check(type(label) == "string" and #label * screen.px <= room, tag .. "fits the select's text room (" .. tostring(label) .. ")")
+      if folder == "mytheme" then check(label == "mytheme (not installed)", tag .. "a short name whole") end
+    end
+    lcd.sizeText = realSize
   end
 
   -- Nothing stored for the radio's theme: Default, as the dashboard draws it, not the first folder.
@@ -614,8 +638,12 @@ end
 
 if selfTest then
   local MUTATIONS = {
+    { name = "the not-installed remark cut instead of the name",
+      'label = notInstalledLabel(folderOf(stored), " (" .. t(i18n, "theme_not_installed", "not installed") .. ")",', 'label = (folderOf(stored) .. " (" .. t(i18n, "theme_not_installed", "not installed") .. ")") or notInstalledLabel("", "",' },
+    { name = "the theme selects at the default width",
+      'return math.max(172, math.floor((tonumber(w) or 0) * COMBO_SHARE))', 'return 172' },
     { name = "one list of options shared by every select whatever its stored theme",
-      'local own = byPath[stored]\n  if own then return own end', 'local own = byPath[next(byPath) or stored]\n  if own then return own end' },
+      'local own = byPath[cacheKey]\n  if own then return own end', 'local own = byPath[next(byPath) or cacheKey]\n  if own then return own end' },
     { name = "not-installed answer removed",
       'if theme == false then return NOT_INSTALLED_ID end', '' },
     { name = "model entries not cleared on another model's read",
