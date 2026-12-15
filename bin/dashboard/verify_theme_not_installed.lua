@@ -696,7 +696,7 @@ if selfTest then
     { name = "the whole name dropped for the remark",
       'return string.sub(folder, 1, best) .. "..." .. suffix', 'return "..." .. suffix' },
     { name = "the theme selects at the default width",
-      'return math.max(172, math.floor((tonumber(w) or 0) * COMBO_SHARE))', 'return 172' },
+      'lastW, lastComboW = w, math.max(172, math.floor((tonumber(w) or 0) * COMBO_SHARE))', 'lastW, lastComboW = w, 172' },
     { name = "one list of options shared by every select whatever its stored theme",
       'local own = byPath[cacheKey]\n  if own then return own end', 'local own = byPath[next(byPath) or cacheKey]\n  if own then return own end' },
     { name = "not-installed answer removed",

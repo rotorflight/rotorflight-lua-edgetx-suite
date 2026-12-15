@@ -311,8 +311,12 @@ end
 -- larger on a larger screen. The text room is the select less its arrow and padding.
 local COMBO_SHARE = 0.45
 local COMBO_PAD = 36
+local lastW, lastComboW
 local function comboWidth(w)
-  return math.max(172, math.floor((tonumber(w) or 0) * COMBO_SHARE))
+  if w ~= lastW then
+    lastW, lastComboW = w, math.max(172, math.floor((tonumber(w) or 0) * COMBO_SHARE))
+  end
+  return lastComboW
 end
 
 -- A theme select at comboWidth: Controls.appendComboSelect draws its select 172 wide, so the select
