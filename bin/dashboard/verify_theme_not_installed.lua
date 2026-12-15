@@ -755,6 +755,12 @@ if selfTest then
     { name = "nothing stored answered by the first theme listed",
       'isSelection(src.theme_preflight) and src.theme_preflight or DEFAULT_THEME', 'src.theme_preflight or "system/@aerc"' },
   }
+  -- The code as it is first: a check that fails without any change would count every change as caught.
+  local clean, cleanErr = pcall(run)
+  if not clean or failures > 0 then
+    print(string.format("FAIL self-test: %d of %d checks fail without a change%s", failures, assertions, clean and "" or (" (raised: " .. tostring(cleanErr) .. ")")))
+    os.exit(1)
+  end
   local bad = 0
   for _, m in ipairs(MUTATIONS) do
     mutation = { m[1], m[2], file = m.file }

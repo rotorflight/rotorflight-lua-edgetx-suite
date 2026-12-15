@@ -1599,6 +1599,12 @@ if selfTest then
     { name = "the model's theme selects at the default width", 'lastW, lastComboW = w, math.max(172, math.floor((tonumber(w) or 0) * COMBO_SHARE))', 'lastW, lastComboW = w, 172' },
     { name = "the tile only with themes", '      entries, modelEntries, menus = first, firstModel, firstMenus', '      if #found == 0 then first, firstMenus = {}, {} end\n      entries, modelEntries, menus = first, firstModel, firstMenus', file = BUILDER },
   }
+  -- The code as it is first: a check that fails without any change would count every change as caught.
+  local clean, cleanErr = pcall(run)
+  if not clean or failures > 0 then
+    print(string.format("FAIL self-test: %d of %d checks fail without a change%s", failures, checks, clean and "" or (" (raised: " .. tostring(cleanErr) .. ")")))
+    os.exit(1)
+  end
   local bad = 0
   for _, m in ipairs(MUTATIONS) do
     mutation = { m[1], m[2], file = m.file }

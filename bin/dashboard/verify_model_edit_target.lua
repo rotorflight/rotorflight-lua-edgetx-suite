@@ -405,16 +405,17 @@ local function run()
     world.session.mcu_id = MCU_B
     world.session.modelPreferences = nil
     local reqBefore = req(world)
-    local keysBefore = themeKeys(world.readStore(world.pathB).dashboard, "urban")
+    local expected = world.readStore(world.pathB)
     check(editOne(children), "B identifying: a value edited")
     local report = saveTheme(world, module)
     check(report ~= nil and report.ok == true, "B identifying: save ok")
-    -- The last number field of Urban's settings is its red fuel step: 0 unless set, 1 after the edit.
-    local after = world.readStore(world.pathB).dashboard
-    check(tostring(after.cfg_system_urban_fuel_crit) == "1", "B identifying: the edited value is in B's file (got "
-      .. tostring(after.cfg_system_urban_fuel_crit) .. ")")
-    after.cfg_system_urban_fuel_crit = nil
-    check(themeKeys(after, "urban") == keysBefore, "B identifying: and no other key of the theme changed (" .. themeKeys(after, "urban") .. ")")
+    -- The last number field of Urban's settings is its red fuel step: 0 unless set, stored as "1" after
+    -- the edit. Nothing else of B's store changes.
+    local after = world.readStore(world.pathB)
+    check(after.dashboard.cfg_system_urban_fuel_crit == "1", "B identifying: the edited value is in B's file (got "
+      .. tostring(after.dashboard.cfg_system_urban_fuel_crit) .. ")")
+    expected.dashboard.cfg_system_urban_fuel_crit = "1"
+    check(same(after, expected), "B identifying: and nothing else in B's file changed")
     check(#world.saveCalls == 0, "B identifying: no saveByMcuId")
     check(readFile(world.pathA) == aBefore, "B identifying: A's file untouched")
     check(req(world) == (reqBefore % 32) + 1, "B identifying: the reload request moved once")
@@ -976,6 +977,12 @@ if selfTest then
     { name = "an unreadable store picked",
       'if type(info) ~= "table" or not info.found or info.error or type(prefs) ~= "table" then', 'if false then' },
   }
+  -- The code as it is first: a check that fails without any change would count every change as caught.
+  local clean, cleanErr = pcall(run)
+  if not clean or failures > 0 then
+    print(string.format("FAIL self-test: %d of %d checks fail without a change%s", failures, checks, clean and "" or (" (raised: " .. tostring(cleanErr) .. ")")))
+    os.exit(1)
+  end
   local bad = 0
   for _, m in ipairs(MUTATIONS) do
     mutation = { m[1], m[2], file = m.file or TARGET }
