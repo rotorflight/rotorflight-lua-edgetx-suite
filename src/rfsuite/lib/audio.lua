@@ -3152,14 +3152,12 @@ function Audio.process(self, opts)
     local batteryPrefs = readBatteryPrefs()
     local armed = isArmedFromState(self.state)
     if audioState.flightArmed ~= armed then
-      if not armed then
-        -- Before the disarm is noted: a pass stopped here does it again, and the next flight has its own
-        -- "battery empty".
-        audioState.fuelEmptySpoken = nil
-        if audioState.fuelEmptyOwed then
-          audioState.fuelSeenPositive = false
-          audioState.fuelEmptyOwed = nil
-        end
+      -- Before the edge is noted: a pass stopped here does it again. Every flight has its own "battery empty",
+      -- also after one that was spoken on the ground.
+      audioState.fuelEmptySpoken = nil
+      if not armed and audioState.fuelEmptyOwed then
+        audioState.fuelSeenPositive = false
+        audioState.fuelEmptyOwed = nil
       end
       audioState.flightArmed = armed
       -- A safeguard: re-evaluate the silence from the next pass, so that a quiet edge spent

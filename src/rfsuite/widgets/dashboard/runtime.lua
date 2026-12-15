@@ -3179,8 +3179,7 @@ local function updateConnectionState(self)
   -- that is noted, so a pass stopped in between does it again.
   local audioState = self.audioState
   if audioState then
-    local flightGoesOn = self._flightWentOn == true and type(runtimeState) == "table"
-      and runtimeState.identityRestored == true
+    local flightGoesOn = type(runtimeState) == "table" and runtimeState.identityRestored == true
     if startupComplete and self.startupComplete ~= true then
       if flightGoesOn then
         -- The same flight: its fuel level is not announced as that of a new connection.
@@ -3190,8 +3189,19 @@ local function updateConnectionState(self)
         audioState.fuelEmptyOwed, audioState.fuelEmptySpoken, audioState.fuelSeenPositive = nil, nil, false
       end
     end
-    -- Not used up by a reading when that flight ends, it must not silence the first one after it.
-    if not flightGoesOn then audioState.seedInitialFuel = nil end
+    if flightGoesOn then
+      self._fuelFlightKept = true
+    elseif self._fuelFlightKept and not (type(runtimeState) == "table" and runtimeState.heldIdentity ~= nil) then
+      -- Its end, and not just another loss, after which it is not known yet. Also where the disarm was too short for the announcements to see. What was not used up by a
+      -- reading must not silence the first level after it, nor what was said before the loss the next flight.
+      audioState.seedInitialFuel = nil
+      audioState.fuelEmptySpoken = nil
+      if audioState.fuelEmptyOwed then
+        audioState.fuelSeenPositive = false
+        audioState.fuelEmptyOwed = nil
+      end
+      self._fuelFlightKept = nil
+    end
   end
   self.startupComplete = startupComplete
   return ready, statusLine
@@ -4372,8 +4382,9 @@ readTelemetry = function(state, audioState)
       local f = fuel
       if f < 0 then f = 0 end
       if f > 100 then f = 100 end
-      state.fuelTelemetrySeen = true
+      -- The figure first: a pass stopped in between would leave the old one standing for a reading.
       setField("fuel", f)
+      state.fuelTelemetrySeen = true
     end
   end
 
