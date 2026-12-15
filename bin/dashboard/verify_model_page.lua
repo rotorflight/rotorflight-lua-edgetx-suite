@@ -948,24 +948,34 @@ local function run()
     local userDir = _G.rfsuite.paths.user .. "/dashboard/needspage"
     _G.mkdir(_G.rfsuite.paths.user .. "/dashboard")
     _G.mkdir(userDir)
+    -- And one that answers by the page: offlineEdit only where it was given one.
+    local askDir = _G.rfsuite.paths.user .. "/dashboard/askspage"
+    _G.mkdir(askDir)
+    local a = assert(io.open(askDir .. "/configure.lua", "w"))
+    a:write("return function(ctx)\n  local M = { offlineEdit = ctx.page ~= nil and ctx.page.id == 'one' }\n  function M.build() end\n  return M\nend\n")
+    a:close()
     local f = assert(io.open(userDir .. "/configure.lua", "w"))
     f:write("return function(ctx)\n  local id = ctx.page.id\n  local M = { offlineEdit = true }\n  function M.build() end\n  return M\nend\n")
     f:close()
     local bTable = world.MP.loadByMcuId(MCU_B, true)
     bTable.dashboard.model_theme_inflight = "user/gone"
+    bTable.dashboard.model_theme_postflight = "user/askspage"
     assert(world.MP.saveByMcuId(MCU_B, bTable))
     world.page.onClose()
     local themes = {
       { id = 1, path = "system/default", name = "Default", source = "system", folder = "default",
         configurePath = _G.rfsuite.paths.core .. "/widgets/dashboard/themes/default/configure.lua" },
       { id = 2, path = "user/needspage", name = "Needs Page", source = "user", folder = "needspage", configurePath = userDir .. "/configure.lua" },
+      { id = 3, path = "user/askspage", name = "Asks Page", source = "user", folder = "askspage", configurePath = askDir .. "/configure.lua",
+        pages = { { id = "one", title = "One" }, { id = "two", title = "Two" } } },
     }
     local opened = {}
     world.menu = {
       getCurrentMenuId = function() return "settings_dashboard_overrides_page" end,
       menus = { settings_dashboard_overrides_page = { pages = {
         { id = "m_default", title = "Default", themePath = "system/default" },
-        { id = "m_needs", title = "Needs Page", themePath = "user/needspage" } } } },
+        { id = "m_needs", title = "Needs Page", themePath = "user/needspage" },
+        { id = "m_asks", title = "Asks Page", themePath = "user/askspage" } } } },
       openEntry = function(id) opened[#opened + 1] = id return true end,
     }
     world.page = pageChunk()()
@@ -980,6 +990,12 @@ local function run()
     children = build(world)
     local shown = texts(children)
     check(string.find(shown, "Only with this model connected", 1, true) == nil, "needs-page theme: not refused for B (" .. shown .. ")")
+    for label, want in pairs({ Preflight = "m_needs", Postflight = "m_asks" }) do
+      local row = buttonFor(children, label)
+      if row then row.press() end
+      check(row ~= nil and opened[#opened] == want, "user theme that needs its page: its settings opened for B (" .. label .. ", "
+        .. tostring(opened[#opened]) .. ")")
+    end
     local inflightRow = buttonFor(children, "Inflight")
     check(inflightRow ~= nil and inflightRow.text == "Default", "missing phase theme: its phase opens Default ("
       .. tostring(inflightRow and inflightRow.text) .. ")")
@@ -1113,7 +1129,11 @@ local function run()
     children = build(world)
     local resetAll
     for _, c in ipairs(children) do if c.type == "button" and c.text == "Reset all" then resetAll = c end end
+    check(resetAll ~= nil, "reset all: the button is there")
     if resetAll then resetAll.press() end
+    local stored = world.MP.loadByMcuId(MCU_B, true).dashboard
+    check(stored.model_theme_preflight == "nil" and stored.overrides == true, "reset all: the stored theme cleared, the stored switch kept ("
+      .. tostring(stored.model_theme_preflight) .. ", " .. tostring(stored.overrides) .. ")")
     check(world.page.hasUnsavedChanges() == true, "reset all: the switch turned off on the page is still unsaved")
   end
   -- 26. Another board of the same craft name connects: the list is sorted again by the id, and the
@@ -1537,10 +1557,106 @@ local function run()
         "stop at a label: raised on (" .. tostring(ok) .. ", " .. tostring(err) .. ")")
     end
   end
+  -- 32. A model with only its former file, and one whose last save stopped before its rename: both
+  -- listed, read without a write, opened and saved. Other callers of the store list do not get them.
+  do
+    local world = newWorld()
+    local OLD, CUT = "C0C1C2C3C4C5C6C7C8C9CACB", "D0D1D2D3D4D5D6D7D8D9DADB"
+    local oldLua, cutLua = world.MP.buildPath(OLD), world.MP.buildPath(CUT)
+    local oldIni = string.gsub(oldLua, "%.lua$", ".ini")
+    local f = assert(io.open(oldIni, "w"))
+    f:write("[craft]\nname = Oldie\n[dashboard]\noverrides = true\nmodel_theme_preflight = system/grid\n")
+    f:close()
+    assert(world.MP.saveByMcuId(CUT, { dashboard = { overrides = true, model_theme_preflight = "system/grid" }, craft = { name = "Cutoff" },
+      battery = { pack1_capacity = 4200 } }))
+    assert(os.rename(cutLua, cutLua .. ".tmp"))
+    local ini, tmp = readFile(oldIni), readFile(cutLua .. ".tmp")
+    for _, record in ipairs(world.MP.listKnownModelIds()) do
+      check(record.mcuId ~= OLD and record.mcuId ~= CUT and record.form == nil, "unsettled stores: not in the plain list (" .. record.mcuId .. ")")
+    end
+    local writes = 0
+    local rawOpen, rawRename, rawDel = io.open, _G.rename, _G.del
+    io.open = function(path, mode, ...)
+      if type(mode) == "string" and string.find(mode, "[wa+]") then writes = writes + 1 end
+      return rawOpen(path, mode, ...)
+    end
+    _G.rename = function(...) writes = writes + 1 return rawRename(...) end
+    _G.del = function(...) writes = writes + 1 return rawDel(...) end
+    local _, children = readAll(world)
+    io.open, _G.rename, _G.del = rawOpen, rawRename, rawDel
+    check(writes == 0 and readFile(oldIni) == ini and readFile(cutLua .. ".tmp") == tmp and not readFile(oldLua) and not readFile(cutLua),
+      "unsettled stores: the list writes nothing (" .. writes .. " writes)")
+    for _, case in ipairs({ { "Oldie", oldLua }, { "Cutoff", cutLua } }) do
+      local name, path = case[1], case[2]
+      local row = buttonFor(children, name)
+      check(row ~= nil and row.text == "own theme: Grid", name .. ": listed with its theme (" .. tostring(row and row.text) .. ")")
+      if row then
+        row.press()
+        local select = choice(build(world), "Theme")
+        check(select ~= nil, name .. ": its page opens")
+        if select then select.set(indexOf(select, "Urban")) end
+        local report = save(world)
+        local after = readFile(path) and world.MP.loadByMcuId(name == "Oldie" and OLD or CUT, true) or {}
+        check(report ~= nil and report.ok == true and after.dashboard and after.dashboard.model_theme_preflight == "system/urban"
+          and after.craft.name == name and (name == "Oldie" or after.battery.pack1_capacity == 4200), name .. ": saved with the rest of its store")
+        world.page.onBack({ requestRebuild = function() end })
+        _, children = readAll(world)
+      end
+    end
+  end
+
+  -- 33. A Reset all that fails at the rename, then the header's Save: what the page shows is stored, and
+  -- the line of the failure goes.
+  do
+    local world = newWorld()
+    openModel(world, "Bravo")
+    world.answer = "onConfirm"
+    local children = build(world)
+    local resetAll
+    for _, c in ipairs(children) do if c.type == "button" and c.text == "Reset all" then resetAll = c end end
+    local rawRename = _G.rename
+    _G.rename = function(from, to) if to == world.paths.B then return 1 end return rawRename(from, to) end
+    if resetAll then resetAll.press() end
+    local shown = texts(build(world))
+    check(resetAll ~= nil and string.find(shown, "Save failed", 1, true) ~= nil, "cut off reset: the failure is said (" .. shown .. ")")
+    _G.rename = rawRename
+    local report = save(world)
+    shown = texts(build(world))
+    check(report ~= nil and report.ok == true and string.find(shown, "Save failed", 1, true) == nil, "cut off reset, then Save: the old line is gone (" .. shown .. ")")
+    local after = world.MP.loadByMcuId(MCU_B, true)
+    check(after.dashboard.model_theme_preflight == "system/grid" and after.battery.pack1_capacity == 5000,
+      "cut off reset, then Save: the theme the page shows is stored (" .. tostring(after.dashboard.model_theme_preflight) .. ")")
+  end
+
+  -- 34. B's file cannot be read at the Save and can again: the first says so, the second saves the change.
+  do
+    local world = newWorld()
+    local select = choice(openModel(world, "Bravo"), "Theme")
+    select.set(indexOf(select, "Urban"))
+    local good = readFile(world.paths.B)
+    local function put(text) local f = assert(io.open(world.paths.B, "w")) f:write(text) f:close() end
+    put("not a store {")
+    local report = save(world)
+    check(report ~= nil and report.ok ~= true and report.message == "This model's settings cannot be read now.",
+      "read failed at the Save: said (" .. tostring(report and report.message) .. ")")
+    build(world)
+    put(good)
+    report = save(world)
+    local after = world.MP.loadByMcuId(MCU_B, true)
+    check(report ~= nil and report.ok == true and after.dashboard.model_theme_preflight == "system/urban", "read works again: the change is saved ("
+      .. tostring(after.dashboard.model_theme_preflight) .. ")")
+  end
 end
 
 if selfTest then
   local MUTATIONS = {
+    { name = "stores not under their own name left out", 'MP.listKnownModelIds(true)', 'MP.listKnownModelIds()', file = MODEL_LIST },
+    { name = "the former file not read for the list", 'legacy = record.form == "ini"', 'legacy = false', file = MODEL_LIST },
+    { name = "a cut off save not read for the list", 'record.form == "tmp" and record.path .. ".tmp" or record.path', 'record.path', file = MODEL_LIST },
+    { name = "after a cut off save only changes written", 'not ui.writeAll and ui.held or {}', 'ui.held or {}' },
+    { name = "the failed Reset's line kept after a Save", 'ui.writeAll, ui.notice = nil, nil', 'ui.writeAll = nil' },
+    { name = "an unreadable file reported as a missing link", 'message = unreadable and t(', 'message = false and t(' },
+    { name = "a user theme asked without its page", 'page = type(theme.pages) == "table" and theme.pages[1] or nil,', '' },
     { name = "the list read in one pass", 'if not ui.job.done or not ui.rows then', 'while not ui.job.step() do end\n  if not ui.rows then' },
     { name = "B's page not held against a lost link", 'M.handlesDisconnect = EditTarget.picked() ~= nil or nil', 'M.handlesDisconnect = nil' },
     { name = "a model's page not held once its board's id is gone", 'M.handlesDisconnect = EditTarget.picked() ~= nil or nil', 'M.handlesDisconnect = (live ~= nil and EditTarget.picked() ~= nil) or nil' },
@@ -1573,7 +1689,7 @@ if selfTest then
     { name = "a save drops a missing theme", 'if ui.config[key] ~= held[key] then d[key] = ui.config[key] end', 'if ui.config[key] ~= held[key] then d[key] = ui.notInstalled[key] and "nil" or ui.config[key] end' },
     { name = "a new store not read on its first connect", '    if not known then\n', '    if false then\n' },
     { name = "a connect while reading not read again", 'if ui.job.done and live ~= nil and live ~= ui.jobLive then', 'if false then' },
-    { name = "a failed save keeps the written values", '    if not ok then\n      d.overrides, d.model_override', '    if false then\n      d.overrides, d.model_override' },
+    { name = "a failed save keeps the written values", 'ui.writeAll = true end\n      d.overrides, d.model_override = previous.overrides, previous.model_override\n      for i = 1, #THEME_KEYS do d[THEME_KEYS[i]] = previous[THEME_KEYS[i]] end\n', 'ui.writeAll = true end\n' },
     { name = "the model page kept after leaving for the grid", 'if not intoTheme then', 'if false then' },
     { name = "the model page not drawn again on a connection change", 'if ui.view == "model" and ui.record and connectedId() ~= ui.builtLive', 'if false' },
     { name = "the order made in the build at once", 'local SORT_PER_PASS = 10', 'local SORT_PER_PASS = 100000' },
@@ -1619,6 +1735,7 @@ if selfTest then
     if not applies then print("  not set up: " .. tostring(setupErr)) end
     if not applies or failures == 0 then bad = bad + 1 end
   end
+  Stubs.releaseCard()
   if bad > 0 then
     print("FAIL self-test: " .. bad .. " mutation(s) passed every check")
     os.exit(1)
@@ -1627,6 +1744,7 @@ if selfTest then
 end
 
 run()
+Stubs.releaseCard()
 if failures > 0 then
   print(string.format("%d of %d checks failed", failures, checks))
   os.exit(1)

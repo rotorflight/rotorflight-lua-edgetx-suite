@@ -551,8 +551,18 @@ if PAGE_CASES[case] then
   if case == "themesave" then
     expect(state.fblConnected == true and state.activePageMenuId == PAGE, "the page was left when the flight controller answered")
     expect(type(pressSave) == "function", "the header's Save was not found (instrument)")
+    -- A change of the radio's theme on the page, so the queued Save shows in the radio's file.
+    local page = find(Home.run, "getActivePageModule")()
+    local pageUi = page and find(page.onSave, "ui")
+    expect(type(pageUi) == "table" and type(pageUi.config) == "table" and pageUi.config.theme_preflight ~= own,
+      "the Theme page's values were not found, or show the model's theme (instrument)")
+    pageUi.config.theme_preflight = own
     if pressSave then pressSave() end
     runFor(10)
+    local radioFile = io.open(_G.rfsuite.paths.user .. "/preferences.lua", "r")
+    local radioText = radioFile and radioFile:read("a") or ""
+    if radioFile then radioFile:close() end
+    expect(string.find(radioText, 'theme_preflight = "' .. own .. '"', 1, true) ~= nil, "the Theme page's Save did not write the radio's file")
     local after = MP.loadByMcuId(MCU, true) or {}
     local dash = after.dashboard or {}
     expect(dash.written_by_save == nil, "the Theme page's Save wrote the model's file")

@@ -6,7 +6,8 @@
 -- sections the list shows and never saves: a save writes the sections its schema declares and
 -- drops the rest, and the shared model store moves its generation counter on every file it reads
 -- (lib/model_preferences.lua readKnownModel says the same of its own reader). Nothing is written,
--- nothing is recovered or migrated, and only a summary of each store is kept.
+-- nothing is recovered or migrated, and only a summary of each store is kept. A store still in the
+-- former format, and one whose last save stopped before its rename, are read where they are.
 --
 --   local job = ModelList.newJob()
 --   job.step()      -> true once every store is read
@@ -85,7 +86,7 @@ function M.newJob()
     if job.records == nil then
       -- One directory listing per user root, no file read (listKnownModelIds). The count first and
       -- the list last: the list is what says the listing is done.
-      local records = MP.listKnownModelIds()
+      local records = MP.listKnownModelIds(true)
       job.total = #records
       job.records = records
       if job.total == 0 then job.done = true end
@@ -96,7 +97,8 @@ function M.newJob()
       reader = CS.new({ name = "model preferences", schema = {
         craft = MP.MODEL_SCHEMA.craft, dashboard = MP.MODEL_SCHEMA.dashboard } })
     end
-    local prefs, info = reader:load(record.path, { recover = false, legacy = false, messages = {} })
+    local from = record.form == "tmp" and record.path .. ".tmp" or record.path
+    local prefs, info = reader:load(from, { recover = false, legacy = record.form == "ini", messages = {} })
     local err = type(info) == "table" and info.error or nil
     if err ~= nil and isLimitStop(err) then error(err, 0) end
     if type(info) ~= "table" or not info.found or err or type(prefs) ~= "table" then

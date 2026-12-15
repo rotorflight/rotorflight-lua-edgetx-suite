@@ -535,11 +535,17 @@ end
 --- WHAT IT COSTS: one directory listing per user root, with each entry matched once. A caller
 --- that must stay inside a widget call lists once, then reads one record per pass with
 --- readKnownModel rather than reading every store in the listing pass.
-function M.listKnownModelIds()
+---
+--- `unsettled` also lists the models whose store is not there under its own name, and says in the
+--- record's `form` what is: "tmp", a save that stopped before its rename (the whole new store under
+--- its temporary name), or "ini", the former format no connect has brought across yet. `path` is the
+--- store's own name in either case.
+function M.listKnownModelIds(unsettled)
   local out = {}
 
   local ids = {}
   local rootOf = {}
+  local formOf, otherRoot = {}, {}
   local roots = orderedRoots(nil)
 
   for i = 1, #roots do
@@ -556,8 +562,25 @@ function M.listKnownModelIds()
             rootOf[id] = userRoot
             ids[#ids + 1] = id
           end
+          if unsettled and not id then
+            local form = "tmp"
+            local other = string.match(entry, "^([%w_-]+)%.lua%.tmp$")
+            if not other then form, other = "ini", string.match(entry, "^(%x+)%.ini$") end
+            if other and not NOT_A_STORE[other .. ".lua"] and (formOf[other] == nil or (form == "tmp" and formOf[other] == "ini")) then
+              formOf[other], otherRoot[other] = form, userRoot
+            end
+          end
         end
       end
+    end
+  end
+
+  for id in pairs(formOf) do
+    if rootOf[id] then
+      formOf[id] = nil
+    else
+      ids[#ids + 1] = id
+      rootOf[id] = otherRoot[id]
     end
   end
 
@@ -571,6 +594,7 @@ function M.listKnownModelIds()
       mcuId = id,
       path = buildPathForRoot(rootOf[id], id),
       root = rootOf[id],
+      form = formOf[id],
     }
   end
 

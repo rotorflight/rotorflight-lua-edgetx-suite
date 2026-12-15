@@ -7,8 +7,9 @@ sidebar_position: 10
 # Theme
 
 Which dashboard theme the widget shows, and whether a model may use a theme and theme settings
-of its own. The theme chosen here is the one every model shows unless it has settings of its own;
-a model's own theme is set on its page under [*Per-Model Settings*](overrides.md).
+of its own. The theme chosen here is the one every model shows unless it has a theme of its own
+switched on; theme settings of its own alone do not change which theme it shows. A model's own theme
+is set on its page under [*Per-Model Settings*](overrides.md).
 
 ## Where to find it
 
@@ -26,7 +27,7 @@ appear when the last one is read. While the craft is armed they are read in one 
 
 | Setting | What it does |
 | --- | --- |
-| Theme | The dashboard theme of every model without settings of its own. A theme covers all three flight phases — before, during and after the flight — itself. With nothing stored it is *Default*, the theme the dashboard draws then. |
+| Theme | The dashboard theme of every model without a theme of its own. A theme covers all three flight phases — before, during and after the flight — itself. With nothing stored it is *Default*, the theme the dashboard draws then. |
 | Inflight Override, Postflight Override | Only while *Per-Phase Themes* is on. A different theme for that one phase; left at *Use theme above*, the phase keeps the theme above. |
 
 ### Per-Model Settings

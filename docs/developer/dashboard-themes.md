@@ -833,6 +833,10 @@ card holds a store for, with or without a connection. A module reaches it throug
 `modelPreferences`, which are the connected board:
 
 ```lua
+-- the suite hands a theme's file no loader: each module brings its own
+local function loadModule(path)
+  return assert(loadScript(_G.rfsuite.paths.core .. "/" .. path, "t"))()
+end
 local EditTarget = loadModule("app/pages/settings/dashboard/edit_target.lua")
 
 -- where the values are read
@@ -891,6 +895,8 @@ with `DashboardLib.getEditScope()` when the save is made:
   file was written (`ok, err`). That answer decides the save: a failure is reported as *Save
   failed* with its reason, and so is a `lib/model_preferences.lua` that will not load, which
   `EditTarget.save` answers as `"unavailable"`, the word `saveByMcuId` uses for a store it cannot load.
+  For the connected model `ctx.savePreferences()` writes the radio's preferences as well, and a failure
+  there is reported too; for a picked model that is not connected it writes nothing and answers true.
 - `"standard"` — the values are in the radio's preferences, which `ctx.savePreferences()`
   writes, and its answer decides the save. The model's file is still rewritten while there is a
   model to edit, but it carries none of this save's values, so its answer is not reported.

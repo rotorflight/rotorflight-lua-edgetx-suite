@@ -11,6 +11,9 @@
 
 local M = {}
 
+-- How often in a row the scan may be stopped at one place before the build takes it over.
+local STOPS_AT_ONE_PLACE = 5
+
 --- Whether the list is there. Until it is, the loading bar is appended to `children` and the page
 --- draws nothing else. `bar` is what ui/loading_overlay.lua takes, and shows how far the scan is;
 --- `bar.share` is the part of it the scan fills where the page reads something else after it.
@@ -21,7 +24,9 @@ local M = {}
 function M.ready(ui, lib, children, bar, armed)
   if not ui.themes then
     ui.themeScan = ui.themeScan or lib.newThemeScan()
-    if armed then
+    -- Stuck: one theme costs more than a call may, so no wakeup gets past it. Taken here, the stop is
+    -- the build's, and the host says that the page could not be drawn instead of loading for ever.
+    if armed or ui.themeScan.stuck then
       while not ui.themeScan.step() do end
     end
     ui.themes = ui.themeScan.themes
@@ -49,6 +54,21 @@ end
 function M.step(ui, requestRebuild)
   local scan = ui.themeScan
   if not scan then return false end
+  if scan.stuck then
+    if not scan.asked and requestRebuild then
+      requestRebuild()
+      scan.asked = true
+    end
+    return true
+  end
+  -- Counted before the step, since a stopped one does not come back here.
+  local at = scan.progress()
+  if scan.stoppedAt ~= at then scan.stoppedAt, scan.stops = at, 0 end
+  scan.stops = scan.stops + 1
+  if scan.stops > STOPS_AT_ONE_PLACE then
+    scan.stuck = true
+    return M.step(ui, requestRebuild)
+  end
   if scan.step() and not scan.asked and requestRebuild then
     requestRebuild()
     scan.asked = true

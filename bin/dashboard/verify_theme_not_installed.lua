@@ -383,6 +383,28 @@ local function run()
     check(choicesIn(buildOnce(world, nil, true)) == 3 and world.scans == 1, "armed while loading: the same scan is finished by the build")
   end
 
+  -- A theme that costs more than a call may: the scan is stopped at one place every time. After a few
+  -- stops the build takes it over, so the host can say that the page cannot be drawn; a stop that
+  -- passes changes nothing.
+  do
+    local radio, model = freshValues()
+    local world = newWorld(radio, model, true)
+    buildOnce(world)
+    local scan = world.lastScan
+    local real, stopping = scan.step, true
+    scan.step = function() if stopping then error("CPU limit", 0) end return real() end
+    for _ = 1, 4 do pcall(world.page.wakeup) end
+    stopping = false
+    world.page.wakeup()
+    stopping = true
+    for _ = 1, 4 do pcall(world.page.wakeup) end
+    check(world.rebuilds == 0 and pcall(buildOnce, world), "a scan stopped for a while: still loading, the build not stopped")
+    for _ = 1, 4 do pcall(world.page.wakeup) end
+    check(world.rebuilds == 1, "a scan that gets no further: the build is asked for once (" .. world.rebuilds .. ")")
+    local ok, err = pcall(buildOnce, world)
+    check(not ok and string.find(tostring(err), "CPU limit", 1, true) ~= nil, "a scan that gets no further: the stop is the build's (" .. tostring(err) .. ")")
+  end
+
   for key, title in pairs(CHOICE) do
     for _, missing in ipairs(MISSING) do
       local tag = key .. " " .. missing.path .. ": "
@@ -723,12 +745,14 @@ if selfTest then
     { name = "the whole scan in one build", file = LOAD,
       'ui.themes = ui.themeScan.themes', 'ui.themes = lib.listThemes()' },
     { name = "a loading bar that stays empty", file = LOAD, '    local at = scan.progress() * share\n', '    local at = 0\n' },
-    { name = "a finished scan asks on every pass", file = LOAD, '    scan.asked = true\n', '' },
+    { name = "a scan that gets no further loads for ever", file = LOAD, '    scan.stuck = true\n', '' },
+    { name = "a scan that moved on taken for stuck", file = LOAD, '  if scan.stoppedAt ~= at then scan.stoppedAt, scan.stops = at, 0 end\n', '  scan.stops = scan.stops or 0\n' },
+    { name = "a finished scan asks on every pass", file = LOAD, '    requestRebuild()\n    scan.asked = true\n', '    requestRebuild()\n' },
     { name = "the request noted before it is made", file = LOAD,
       '    requestRebuild()\n    scan.asked = true\n', '    scan.asked = true\n    requestRebuild()\n' },
     { name = "a scan that ended in a stopped pass never asks", file = LOAD,
       'if scan.step() and not scan.asked and requestRebuild then', 'if not scan.themes and scan.step() and requestRebuild then' },
-    { name = "armed, the scan waits for a wakeup", file = LOAD, 'if armed then', 'if false then' },
+    { name = "armed, the scan waits for a wakeup", file = LOAD, 'if armed or ui.themeScan.stuck then', 'if ui.themeScan.stuck then' },
     { name = "every build starts the scan over", file = LOAD,
       'ui.themeScan = ui.themeScan or lib.newThemeScan()', 'ui.themeScan = lib.newThemeScan()' },
     { name = "a Save taken before the themes are read",

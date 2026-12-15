@@ -31,7 +31,9 @@ first page.
 | *Unreadable* | A model whose file on the card cannot be read, with the last six characters of its id. It cannot be opened. |
 
 A model appears once its flight controller has been connected with this suite: that is when its
-file is written. With *Allow per-model settings* off on [*Theme*](theme.md), the list says so:
+file is written. A model whose settings are still in the file of an earlier release is listed too,
+and so is one whose last save was cut off while the new file took the old one's place. Looking at the
+list changes no file; a *Save* writes the current format. With *Allow per-model settings* off on [*Theme*](theme.md), the list says so:
 every model then uses the standard values, and its own settings can still be edited.
 
 ## A model's page
@@ -45,7 +47,7 @@ it.
 | --- | --- |
 | Own settings for this model | Turns the model's own theme and theme settings on. Off, the model shows the standard; what it stored is kept. |
 | Theme | Only while *Own settings for this model* is on. The model's theme for the whole flight; *Disabled* keeps the standard theme. A stored theme that is not installed reads as its folder name and *(not installed)*, and stays stored until another theme is picked. |
-| Inflight Override, Postflight Override | Only while *Per-Phase Themes* is on, on *Theme*. A different theme for that phase; *Use theme above* keeps the model's theme. |
+| Inflight Override, Postflight Override | Only while *Per-Phase Themes* is on, on *Theme*. A different theme for that phase; *Use theme above* is the model's theme where it has one, and otherwise the radio's theme for that phase. |
 | *(one row per theme the model draws)* | Under *Edit for this model*. The flight phases the theme is drawn in and a button with the theme's name that opens its settings for this model, under the same coloured bar. A theme of the pilot's own whose settings cannot be edited for a model that is not connected reads *Only with this model connected* instead. |
 | *(one row per setting)* | Under *Different from standard*. The theme, the setting and the model's value, followed by the standard value it replaces — *standard* and the radio's value, or *theme default* where the radio has none. |
 | Reset | Removes this one value from the model. The model then uses the standard value, and follows it when the standard changes later. Saved at once. |

@@ -225,6 +225,16 @@ local function themeKeys(dashboard, theme)
   return table.concat(keys, ",")
 end
 
+-- What editOne moves on Urban's settings: its last number field, the red fuel step, 0 unless set.
+local URBAN_EDITED = "cfg_system_urban_fuel_crit"
+
+-- A list themeKeys made, as key and value.
+local function split(text)
+  local out = {}
+  for key, value in string.gmatch(text, "([^,=]+)=([^,]*)") do out[key] = value end
+  return out
+end
+
 local SECTIONS = { "battery", "audio_events", "flightlog", "inflight", "craft", "widgets", "setup_wizard", "model" }
 
 local function saveTheme(world, module)
@@ -421,32 +431,60 @@ local function run()
     check(req(world) == (reqBefore % 32) + 1, "B identifying: the reload request moved once")
   end
 
-  -- 5b. A save of B that stops between the old file and the new one leaves the new one under its
-  -- temporary name, the only copy there is. Nothing here writes over it: a Save pressed again is
-  -- refused, a pick made anew too, and the connect of B brings the file back with the edit.
-  do
+  -- 5b. A save of B that stops between the old file and the new one leaves the new one, whole, under
+  -- its temporary name: the only copy there is. While that rename keeps failing a Save is refused and
+  -- the copy is not touched; once it goes through, B is edited again without its board, with the edit
+  -- and every other section it had. The connect does the same.
+  for _, way in ipairs({ "save", "pick", "connect" }) do
+    local tag = "save cut off, " .. way .. ": "
     local world = newWorld()
     world.Target.set(MCU_B)
     local id = world.Target.current()
     local prefs = world.Target.tableFor(id)
-    local craft = prefs.craft.name
+    local before = world.readStore(world.pathB)
     prefs.dashboard.cfg_system_grid_scheme = "dark"
+    before.dashboard.cfg_system_grid_scheme = "dark"
     local realRename = _G.rename
     _G.rename = function(from, to)
       if to == world.pathB then return 1 end
       return realRename(from, to)
     end
     local ok, err = world.Target.save(id)
-    _G.rename = realRename
     local kept = readFile(world.pathB .. ".tmp")
     check(ok == false and err == "rename" and readFile(world.pathB) == nil and kept ~= nil,
-      "save cut off: the failure is said, the new file kept (" .. tostring(err) .. ")")
-    check(world.Target.tableFor(id) == nil and world.Target.save(id) == false, "save cut off: the next Save is refused")
-    check(world.Target.set(MCU_B) == false, "save cut off: B cannot be picked anew")
-    check(readFile(world.pathB .. ".tmp") == kept and readFile(world.pathB) == nil, "save cut off: the only copy is untouched")
-    local back = world.MP.loadByMcuId(MCU_B, true)
-    check(back.dashboard.cfg_system_grid_scheme == "dark" and back.craft.name == craft and readFile(world.pathB) ~= nil,
-      "save cut off: the connect brings the file back with the edit")
+      tag .. "the failure is said, the new file kept (" .. tostring(err) .. ")")
+    check(world.Target.tableFor(id) == nil and world.Target.save(id) == false, tag .. "the next Save is refused while the card still fails")
+    check(world.Target.set(MCU_B) == false, tag .. "B cannot be picked while the card still fails")
+    check(readFile(world.pathB .. ".tmp") == kept and readFile(world.pathB) == nil, tag .. "the only copy is untouched")
+    _G.rename = realRename
+    if way == "connect" then
+      world.MP.loadByMcuId(MCU_B, true)
+    else
+      check(world.Target.set(MCU_B) == true, tag .. "B picked once the card works again")
+      if way == "save" then
+        local again = world.Target.tableFor(MCU_B)
+        again.dashboard.cfg_system_grid_scheme = "light"
+        before.dashboard.cfg_system_grid_scheme = "light"
+        check(world.Target.save(MCU_B) == true, tag .. "and saved")
+      end
+    end
+    check(readFile(world.pathB) ~= nil and same(world.readStore(world.pathB), before), tag .. "the file is back with the edit and all its sections")
+  end
+
+  -- 5c. A read of B that fails at the Save and works again: the Save pressed again goes through.
+  do
+    local world = newWorld()
+    world.Target.set(MCU_B)
+    local id = world.Target.current()
+    local good = readFile(world.pathB)
+    local function put(text) local f = assert(io.open(world.pathB, "w")) f:write(text) f:close() end
+    put("not a store {")
+    check(world.Target.tableFor(id) == nil and world.Target.current() == nil, "read failed at the Save: no table")
+    check(readFile(world.pathB) == "not a store {", "read failed at the Save: the file untouched")
+    put(good)
+    check(world.Target.tableFor("another") == nil and world.Target.current() == nil, "read failed at the Save: not tried again for another model")
+    local again = world.Target.tableFor(id)
+    check(type(again) == "table" and world.Target.save(id) == true, "read works again: the next Save goes through")
   end
 
   -- 6. Values read for B, the pick changed to nothing before the save: nothing of B's reaches A's
@@ -495,14 +533,23 @@ local function run()
     check(ok == false and why == "unreadable", "unreadable store: not picked (" .. tostring(why) .. ")")
     check(world.Target.picked() == nil, "unreadable store: nothing picked")
     check(readFile(world.pathB) == before, "unreadable store: its file untouched")
-    -- Only the former format on the card, the store itself missing: not picked either.
+    -- Only the former format on the card: read where it is, nothing written; the first save writes the store.
     local legacyId = "00000000000000000000BBBB"
     local legacyPath = world.MP.buildPath(legacyId)
     local lf = assert(io.open(string.gsub(legacyPath, "%.lua$", ".ini"), "w"))
-    lf:write("[dashboard]\noverrides = true\n")
+    lf:write("[craft]\nname = Oldie\n[dashboard]\noverrides = true\n")
     lf:close()
     local okLegacy, whyLegacy = world.Target.set(legacyId)
-    check(okLegacy == false and readFile(legacyPath) == nil, "former format only: not picked, no store written (" .. tostring(whyLegacy) .. ")")
+    local _, legacyPrefs = world.Target.current()
+    check(okLegacy == true and readFile(legacyPath) == nil and legacyPrefs and legacyPrefs.craft.name == "Oldie",
+      "former format only: picked with its values, no store written (" .. tostring(whyLegacy) .. ")")
+    local iniBefore = readFile((string.gsub(legacyPath, "%.lua$", ".ini")))
+    world.Target.tableFor(legacyId).dashboard.cfg_system_grid_scheme = "dark"
+    check(world.Target.save(legacyId) == true, "former format only: saved")
+    local fromOld = world.readStore(legacyPath)
+    check(fromOld.craft.name == "Oldie" and fromOld.dashboard.overrides == true and fromOld.dashboard.cfg_system_grid_scheme == "dark"
+      and readFile((string.gsub(legacyPath, "%.lua$", ".ini"))) == iniBefore, "former format only: the store holds the old values and the edit")
+    world.Target.clear()
     -- A read cut off at the instruction limit is raised on, and is no verdict on the file.
     assert(world.MP.saveByMcuId(MCU_B, { dashboard = { overrides = true } }))
     local okB = world.Target.set(MCU_B)
@@ -713,30 +760,15 @@ local function run()
       requestRebuild = function() end, menu = { getCurrentMenuId = function() return menuB end } })
     local before = world.readStore(world.pathB).dashboard
     local beforeKeys = themeKeys(before, "urban")
-    -- The number field the edit moves, and the value it shows afterwards.
-    local edited
-    for _, c in ipairs(urbanChildren) do
-      if type(c) == "table" and c.type == "numberEdit" and type(c.set) == "function" then edited = c end
-    end
     check(editOne(urbanChildren), "connect before Save: a field edited on Urban")
-    local shownAfter = edited and edited.get()
     world.session.mcu_id, world.session.modelPreferences = MCU_B, world.MP.loadByMcuId(MCU_B, true)
     local connectReport = saveOn(menuB)
-    local afterKeys = themeKeys(world.readStore(world.pathB).dashboard, "urban")
-    -- Exactly the edited setting moved, and nothing else of Urban's.
-    local function split(text) local t = {} for kv in string.gmatch(text, "[^,]+") do t[kv] = true end return t end
-    local b4, af = split(beforeKeys), split(afterKeys)
-    local gone, came = 0, 0
-    for kv in pairs(b4) do if not af[kv] then gone = gone + 1 end end
-    for kv in pairs(af) do if not b4[kv] then came = came + 1 end end
-    -- The one setting that changed holds the position the field showed after the edit.
-    local changed
-    for kv in pairs(af) do if not b4[kv] then changed = kv end end
-    local changedValue = changed and tonumber(string.match(changed, "=(.+)$"))
-    check(changedValue ~= nil and shownAfter ~= nil and (changedValue == shownAfter or changedValue == shownAfter + (edited.min or 0)),
-      "connect before Save: B's file holds the value the field showed (" .. tostring(changed) .. ", shown " .. tostring(shownAfter) .. ")")
-    check(connectReport ~= nil and connectReport.ok == true and came == 1 and gone <= 1,
-      "connect before Save: exactly the edited setting reached B's file (" .. came .. " new, " .. gone .. " gone; "
+    -- Exactly the edited setting moved, under its own key, and nothing else of Urban's.
+    local after = world.readStore(world.pathB).dashboard
+    local stored = after[URBAN_EDITED]
+    after[URBAN_EDITED] = before[URBAN_EDITED]
+    check(connectReport ~= nil and connectReport.ok == true and stored == "1" and themeKeys(after, "urban") == beforeKeys,
+      "connect before Save: the edited setting and no other reached B's file (" .. tostring(stored) .. "; "
       .. tostring(connectReport and connectReport.message) .. ")")
     world.session.mcu_id, world.session.modelPreferences = MCU_A, world.MP.loadByMcuId(MCU_A, true)
     world.Target.clear()
@@ -778,14 +810,12 @@ local function run()
         check(drawn, tag .. "the page was drawn (" .. tostring(why) .. ")")
         return children, table.concat(texts, " | ")
       end
-      -- The one Urban setting that differs between two readings of its keys, and whether it holds the
-      -- position a field showed (a field with a minimum shows its position from there).
-      local function holds(before, after, shownAt, f)
-        local old, changed, n = {}, nil, 0
-        for kv in string.gmatch(before, "[^,]+") do old[kv] = true end
-        for kv in string.gmatch(after, "[^,]+") do if not old[kv] then changed, n = kv, n + 1 end end
-        local value = changed and tonumber(string.match(changed, "=(.+)$"))
-        return n == 1 and value ~= nil and (value == shownAt or value == shownAt + (f.min or 0)), tostring(changed)
+      -- Whether the edited setting, under its own key, is what the field showed and Urban's only change.
+      local function holds(before, after, shownAt)
+        local b4, af = split(before), split(after)
+        local value = af[URBAN_EDITED]
+        b4[URBAN_EDITED], af[URBAN_EDITED] = nil, nil
+        return value == tostring(shownAt) and same(b4, af), tostring(value)
       end
       local function field(children)
         local f
@@ -812,7 +842,7 @@ local function run()
       local keys0, req0 = themeKeys(world.readStore(pathA).dashboard, "urban"), readFile(world.MP.reloadRequestPath(MCU_A))
       local inGap = saveOn(menuB)
       local keys1 = themeKeys(world.readStore(pathA).dashboard, "urban")
-      local right, what = holds(keys0, keys1, edit1, field(children))
+      local right, what = holds(keys0, keys1, edit1)
       check(inGap ~= nil and inGap.ok == true and right, tag .. "the edited value saved in the gap into A's file ("
         .. tostring(inGap and inGap.message) .. ", " .. what .. ", shown " .. tostring(edit1) .. ")")
       check(readFile(world.MP.reloadRequestPath(MCU_A)) == req0, tag .. "no reload asked for in the gap")
@@ -831,7 +861,7 @@ local function run()
       local bKeys = themeKeys(world.MP.loadByMcuId(MCU_B, true).dashboard, "urban")
       local bTable = back == "B" and copy(world.session.modelPreferences) or nil
       local after = saveOn(menuB)
-      right, what = holds(keys1, themeKeys(world.readStore(pathA).dashboard, "urban"), edit2, field(children))
+      right, what = holds(keys1, themeKeys(world.readStore(pathA).dashboard, "urban"), edit2)
       check(after ~= nil and after.ok == true and right, tag .. "the value from the gap saved into A's file ("
         .. tostring(after and after.message) .. ", " .. what .. ", shown " .. tostring(edit2) .. ")")
       if back == "A" then
@@ -896,7 +926,8 @@ local function run()
     world.session.mcu_id, world.session.modelPreferences = MCU_B, world.MP.loadByMcuId(MCU_B, true)
     _G.__olderSaved, _G.__olderSavedBy = 0, nil
     local swapReport = saveOn(menuOlder)
-    check(_G.__olderSaved == 0 and swapReport ~= nil and swapReport.ok ~= true,
+    check(_G.__olderSaved == 0 and swapReport ~= nil and swapReport.ok ~= true
+        and string.find(tostring(swapReport.message), "The model edited here changed", 1, true) ~= nil,
       "board swapped before Save: nothing saved, said (" .. tostring(swapReport and swapReport.message) .. ")")
     build(menuOlder)
     saveOn(menuOlder)
@@ -950,8 +981,9 @@ if selfTest then
       'local cacheKey = configurePath .. "|" .. tostring(scope) .. "|" .. tostring(edited)', 'local cacheKey = configurePath .. "|" .. tostring(scope)' },
     { name = "a save with no model left reported as done",
       '    if readFor ~= nil and not standard then', '    if false then' },
-    { name = "a store found only in the former format picked",
-      '{ recover = false, legacy = false, messages = {} }', '{ recover = false, messages = {} }' },
+    { name = "a store found only in the former format not read", 'legacy = not there and not unfinished', 'legacy = false' },
+    { name = "a failed read not tried again by the Save", 'if picked and picked.mcuId == readFor then picked.unreadable = nil end', '' },
+    { name = "a failed read tried again for any model", 'if picked and picked.mcuId == readFor then', 'if picked then' },
     { name = "a board identifying saved without the reload signal",
       'if s.mcu_id == id and type(P.bumpReloadCounter) == "function" then', 'if false then' },
     { name = "the settings page writes the radio's preferences for a picked model", file = PAGE,
@@ -973,7 +1005,8 @@ if selfTest then
       '    -- The list edits no model: a model picked before is not edited any more.\n    EditTarget.clear()\n', '' },
     { name = "the settings page keeps a pick on the standard values", file = PAGE,
       'if scope ~= "model" and pickOnSession() then editTarget().clear() end', '' },
-    { name = "a save cut off finished without its board", '{ recover = false, legacy', '{ recover = true, legacy' },
+    { name = "a save cut off not finished without its board", 'recover = unfinished', 'recover = false' },
+    { name = "a save over the only copy", 'if unfinished and not exists(target.path) then', 'if false then' },
     { name = "an unreadable store picked",
       'if type(info) ~= "table" or not info.found or info.error or type(prefs) ~= "table" then', 'if false then' },
   }
@@ -997,6 +1030,7 @@ if selfTest then
     if not applies then print("  not set up: " .. tostring(setupErr)) end
     if not applies or failures == 0 then bad = bad + 1 end
   end
+  Stubs.releaseCard()
   if bad > 0 then
     print("FAIL self-test: " .. bad .. " mutation(s) passed every check")
     os.exit(1)
@@ -1005,6 +1039,7 @@ if selfTest then
 end
 
 run()
+Stubs.releaseCard()
 if failures > 0 then
   print(string.format("%d of %d checks failed", failures, checks))
   os.exit(1)

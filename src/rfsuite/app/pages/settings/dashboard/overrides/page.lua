@@ -628,6 +628,7 @@ end
 -- model write its switch, or a Reset saves, and neither is a reason to drop what the pilot chose.
 -- `fresh` takes every value from the table, for a model the page has not read before.
 local function refreshModelHalf(id, prefs, fresh)
+  if fresh then ui.writeAll = nil end
   local stored = storedModelHalf(prefs)
   local held = (not fresh) and ui.held or nil
   local moved = held == nil
@@ -776,6 +777,7 @@ local function saveModel(i18n)
   if ok then
     ui.notice = t(i18n, "reset_saved", "Saved")
   else
+    if err == "rename" then ui.writeAll = true end
     ui.notice = t(i18n, "save_error_message", "Save failed") .. ": " .. Common.saveFailureReason(i18n, err or "unavailable", true)
   end
   ui.runtime.markDirty()
@@ -881,7 +883,9 @@ local function themeEditsOffline(theme)
     local ran, loaded = pcall(chunk)
     if not ran and stopped(loaded) then error(loaded, 0) end
     if ran and type(loaded) == "function" then
-      local made, module = pcall(loaded, { theme = theme, preferences = getPreferences(nil), dashboardLib = DashboardLib })
+      local made, module = pcall(loaded, {
+        theme = theme, page = type(theme.pages) == "table" and theme.pages[1] or nil,
+        preferences = getPreferences(nil), dashboardLib = DashboardLib })
       if not made and stopped(module) then error(module, 0) end
       loaded = made and module or nil
     end
@@ -970,13 +974,13 @@ local function buildModel(ctx, children, x, y, w, h, i18n, btnH)
         optionsFor("model_theme_inflight", overrideOptions, i18n, comboWidth(w)),
         themeId("model_theme_inflight"),
         function(v) setTheme("model_theme_inflight", v) end,
-        { helpText = t(i18n, "help_inflight_override", "Another theme while flying; Use theme above keeps this model's theme.") })
+        { helpText = t(i18n, "help_inflight_override", "Another theme while flying; Use theme above: this model's theme if it has one, else the radio's.") })
       cursorY = cursorY + appendThemeSelect(children, x, cursorY, w,
         t(i18n, "theme_postflight_override", "Postflight Override"),
         optionsFor("model_theme_postflight", overrideOptions, i18n, comboWidth(w)),
         themeId("model_theme_postflight"),
         function(v) setTheme("model_theme_postflight", v) end,
-        { helpText = t(i18n, "help_postflight_override", "Another theme after the flight; Use theme above keeps this model's theme.") })
+        { helpText = t(i18n, "help_postflight_override", "Another theme after the flight; Use theme above: this model's theme if it has one, else the radio's.") })
     end
   end
   cursorY = cursorY + 6
@@ -1134,7 +1138,9 @@ function M.onSave(ctx)
     for i = 1, #THEME_KEYS do previous[THEME_KEYS[i]] = d[THEME_KEYS[i]] end
     -- Only what was changed on the page goes into the table, which was just read from the file:
     -- a value changed in the file since the page read it, and not here, stays as the file has it.
-    local held = ui.held or {}
+    -- After a save that stopped before its rename the file may hold that save's values, which the page
+    -- has no baseline for: then every one of them is written.
+    local held = not ui.writeAll and ui.held or {}
     if ui.config.overrides ~= held.overrides then
       d.overrides = ui.config.overrides == true
       d.model_override = ui.config.overrides == true
@@ -1145,14 +1151,19 @@ function M.onSave(ctx)
     end
     ok, err = EditTarget.save(ui.readFor)
     if not ok then
+      if err == "rename" then ui.writeAll = true end
       d.overrides, d.model_override = previous.overrides, previous.model_override
       for i = 1, #THEME_KEYS do d[THEME_KEYS[i]] = previous[THEME_KEYS[i]] end
       log("warn", "model page: %s not saved (%s), its values stay unsaved", tostring(ui.readFor), tostring(err))
     end
   end
+  -- Still the model picked here, and its file could not be read: that is the card's, not the link's.
+  local unreadable = type(modelPrefs) ~= "table" and ui.readFor ~= nil and EditTarget.picked() == ui.readFor
   if ok then
     -- What was saved is the baseline now; a missing theme replaced by this save stays offered.
     refreshModelHalf(ui.readFor, modelPrefs)
+    -- A line left by a Reset that failed is answered by this save.
+    ui.writeAll, ui.notice = nil, nil
     log("info", "model page: %s saved", tostring(ui.readFor))
   end
   if ctx and type(ctx.reportSave) == "function" then
@@ -1160,7 +1171,8 @@ function M.onSave(ctx)
       ctx.reportSave({ ok = true, title = t(i18n, "saved_title", "Saved"), message = t(i18n, "saved_message", "Model settings saved") })
     else
       ctx.reportSave({ title = t(i18n, "save_error_title", "Error"),
-        message = t(i18n, "save_error_message", "Save failed") .. ": " .. Common.saveFailureReason(i18n, err or "unavailable", true) })
+        message = unreadable and t(i18n, "model_not_readable", "This model's settings cannot be read now.")
+          or t(i18n, "save_error_message", "Save failed") .. ": " .. Common.saveFailureReason(i18n, err or "unavailable", true) })
     end
   end
   return true
