@@ -864,7 +864,8 @@ pick with `clear`. The settings page clears a pick left over when the standard v
 and a Reload reads the file of a picked model that is not connected again (a connected one is the
 session's table); the theme's module itself never changes the pick. A save of the standard values passes `true` as the second argument: it carries nothing of the model's, and the model's file is written again as it stands for whichever model is edited now. For a picked model that is not connected the settings page does not write the radio's preferences either, since its model-scope save changes nothing of them and that write would make the dashboard reload. The connected model is saved as before and the
 dashboard reads it again; another model is written to its own file without telling the dashboard,
-which keeps drawing the connected one.
+which keeps drawing the connected one. The exception is a picked model that is just connecting, its
+id known and its settings not read yet: its own file is written and the dashboard is told to read it.
 
 A module that works this way says so, so its settings can be edited for a model that is not
 connected:

@@ -405,12 +405,45 @@ local function run()
     world.session.mcu_id = MCU_B
     world.session.modelPreferences = nil
     local reqBefore = req(world)
-    editOne(children)
+    local keysBefore = themeKeys(world.readStore(world.pathB).dashboard, "urban")
+    check(editOne(children), "B identifying: a value edited")
     local report = saveTheme(world, module)
     check(report ~= nil and report.ok == true, "B identifying: save ok")
+    check(themeKeys(world.readStore(world.pathB).dashboard, "urban") ~= keysBefore, "B identifying: the edit is in B's file")
     check(#world.saveCalls == 0, "B identifying: no saveByMcuId")
     check(readFile(world.pathA) == aBefore, "B identifying: A's file untouched")
     check(req(world) == (reqBefore % 32) + 1, "B identifying: the reload request moved once")
+  end
+
+  -- 5b. A save of B that stops between the old file and the new one: the next Save finishes it, with
+  -- what is on the page and the rest of B's store; a pick made anew still writes nothing.
+  do
+    local world = newWorld()
+    world.Target.set(MCU_B)
+    local id = world.Target.current()
+    local prefs = world.Target.tableFor(id)
+    local craft = prefs.craft.name
+    prefs.dashboard.cfg_system_grid_scheme = "dark"
+    local realRename = _G.rename
+    _G.rename = function(from, to)
+      if to == world.pathB then return 1 end
+      return realRename(from, to)
+    end
+    local ok, err = world.Target.save(id)
+    _G.rename = realRename
+    check(ok == false and err == "rename" and readFile(world.pathB) == nil, "save cut off: the failure is said (" .. tostring(err) .. ")")
+    local again = world.Target.tableFor(id)
+    check(type(again) == "table" and again.craft.name == craft, "save cut off: B can be edited again without its board")
+    if type(again) == "table" then
+      again.dashboard.cfg_system_grid_scheme = "light"
+      check(world.Target.save(id) == true, "save cut off: the next Save goes through")
+      local after = world.readStore(world.pathB)
+      check(after.dashboard.cfg_system_grid_scheme == "light" and after.craft.name == craft, "save cut off: B's file holds it and the rest")
+    end
+    -- Left behind by something else, it is the connect's to finish.
+    world.Target.clear()
+    assert(os.rename(world.pathB, world.pathB .. ".tmp"))
+    check(world.Target.set(MCU_B) == false and readFile(world.pathB) == nil, "save cut off: a pick made anew finishes nothing")
   end
 
   -- 6. Values read for B, the pick changed to nothing before the save: nothing of B's reaches A's
@@ -937,6 +970,8 @@ if selfTest then
       '    -- The list edits no model: a model picked before is not edited any more.\n    EditTarget.clear()\n', '' },
     { name = "the settings page keeps a pick on the standard values", file = PAGE,
       'if scope ~= "model" and pickOnSession() then editTarget().clear() end', '' },
+    { name = "a save cut off not finished by the next one", 'if err == "rename" then target.unfinished = true end', '' },
+    { name = "a pick finishing a save that is not its own", 'recover = target.unfinished == true', 'recover = true' },
     { name = "an unreadable store picked",
       'if type(info) ~= "table" or not info.found or info.error or type(prefs) ~= "table" then', 'if false then' },
   }
@@ -946,8 +981,8 @@ if selfTest then
     failures, checks = 0, 0
     local ok, err = pcall(run)
     print(string.format("self-test %s: %d of %d checks fail%s", m.name, failures, checks, ok and "" or (" (raised: " .. tostring(err) .. ")")))
-    -- A mutation that does not apply proves nothing; one that makes the run raise is caught.
-    if (ok and failures == 0) or (not ok and string.find(tostring(err), "mutation anchor", 1, true)) then bad = bad + 1 end
+    -- Caught is a check that failed. A raise alone is not: the change may not compile or apply.
+    if failures == 0 then bad = bad + 1 end
   end
   if bad > 0 then
     print("FAIL self-test: " .. bad .. " mutation(s) passed every check")

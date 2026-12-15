@@ -65,8 +65,8 @@ end
 -- A picked model's store, read whole by a store of its own: the shared store moves its generation
 -- counter on every file it reads (lib/config_store.lua), so reading another board's file with it
 -- would leave the connected board's next save numbered from the wrong file. The read writes
--- nothing -- no recovery of an interrupted save, no migration, no settling of a file an older
--- release wrote -- because a model that is only looked at must not be written. A file that is not
+-- nothing -- no recovery of an interrupted save (other than this pick's own, see M.save), no
+-- migration, no settling of a file an older release wrote -- because a model that is only looked at must not be written. A file that is not
 -- there or does not parse answers nil: defaults in its place would be saved over it. So does a
 -- store found only in the former format beside it: that is the connect's to bring across, and a
 -- save from here would write the store from a copy nobody has looked at since.
@@ -81,7 +81,7 @@ local function readPicked(target)
     return nil, "missing_mcu_id"
   end
   local store = CS.new({ name = "model preferences", schema = P.MODEL_SCHEMA })
-  local prefs, info = store:load(target.path, { recover = false, legacy = false, messages = {} })
+  local prefs, info = store:load(target.path, { recover = target.unfinished == true, legacy = false, messages = {} })
   -- A read cut off at the instruction limit (the tool runs inside the dashboard there) is no
   -- verdict on the file: the stop is raised on, as the settings page does with its own loads, and
   -- the next build reads again.
@@ -98,7 +98,7 @@ local function readPicked(target)
     target.store, target.prefs, target.unreadable = nil, nil, true
     return nil, "unreadable"
   end
-  target.store, target.prefs, target.unreadable = store, prefs, nil
+  target.store, target.prefs, target.unreadable, target.unfinished = store, prefs, nil, nil
   return prefs
 end
 
@@ -252,6 +252,9 @@ function M.save(readFor, standard)
   local ok, err = target.store:save(target.path, prefs)
   if not ok then
     log("error", "edit target %s not saved: %s", tostring(id), tostring(err))
+    -- The old file is gone and the new one complete under its temporary name: the next read of this
+    -- pick finishes that save, so Save can be pressed again without the board.
+    if err == "rename" then target.unfinished = true end
     return false, err or "io"
   end
   if s.mcu_id == id and type(P.bumpReloadCounter) == "function" then

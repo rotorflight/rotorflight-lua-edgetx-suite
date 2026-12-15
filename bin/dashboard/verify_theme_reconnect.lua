@@ -1111,6 +1111,14 @@ do
       end
       return f, e
     end
+    -- A store is written under a temporary name and renamed: its time goes with it.
+    local rawRename = _G.rename
+    world.restoreRename = rawRename
+    _G.rename = function(from, to)
+      local answer = rawRename(from, to)
+      if answer == 0 then mtime[to], mtime[from] = mtime[from], nil end
+      return answer
+    end
     _G.fstat = function(path)
       local f = rawOpen(path, "rb")
       if not f then return nil end
@@ -1149,7 +1157,7 @@ do
   passes(world, 60, "control")
   expect(world.prefReloads == reloads + 1, tag .. ": control: the same save through saveByMcuId reloads once",
     (world.prefReloads - reloads) .. " reload(s)")
-  io.open = world.restoreOpen
+  io.open, _G.rename = world.restoreOpen, world.restoreRename
 
   tag = "edit target, after a flight"
   world = newWorld()
@@ -1169,6 +1177,9 @@ do
   prefs.dashboard.model_theme_preflight = "system/grid"
   reloads = world.prefReloads
   expect(Target.save(id) == true, tag .. ": the flown model saved")
+  local flown = world.MP.loadByMcuId(world.mcuId, true)
+  expect(flown.dashboard.model_theme_postflight == "system/grid", tag .. ": the post-flight theme is in its file",
+    tostring(flown.dashboard.model_theme_postflight))
   Target.clear()
   passes(world, 60, "offline")
   expect(world.prefReloads == reloads and world.w.themePath == "system/urban",
@@ -1177,7 +1188,7 @@ do
   world.linkUp = true
   passes(world, 300, "reconnect")
   expect(world.w.themePath == "system/grid", tag .. ": the next connect shows the edit", tostring(world.w.themePath))
-  io.open = world.restoreOpen
+  io.open, _G.rename = world.restoreOpen, world.restoreRename
 end
 
 -- The memory probe's own control: an allocation it must see.
