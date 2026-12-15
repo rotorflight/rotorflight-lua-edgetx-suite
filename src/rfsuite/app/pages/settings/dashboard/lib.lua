@@ -301,8 +301,10 @@ local function scanEntry(rawEntry, loadBasePath, source, id, log)
 end
 
 local SCAN_SOURCES = {
-  { list = SYSTEM_THEMES_LIST_PATH, load = SYSTEM_THEMES_LOAD_PATH, source = "system" },
-  { list = USER_THEMES_LIST_PATH, load = USER_THEMES_LOAD_PATH, source = "user" },
+  -- `from` and `to`: the part of a loading bar a folder fills (job.progress). Most cards have no theme
+  -- of the pilot's own, so the shipped ones take most of it.
+  { list = SYSTEM_THEMES_LIST_PATH, load = SYSTEM_THEMES_LOAD_PATH, source = "system", from = 0, to = 0.8 },
+  { list = USER_THEMES_LIST_PATH, load = USER_THEMES_LOAD_PATH, source = "user", from = 0.8, to = 1 },
 }
 
 -- How many items one step of a scan takes on: listing a folder is one, and so is each entry of
@@ -396,6 +398,16 @@ function M.newThemeScan(forceRefresh)
     themesCache = themes
     job.themes = themes
     return true
+  end
+
+  --- How far the scan is, 0 to 1, for a loading bar; it never goes back.
+  function job.progress()
+    local at = pos
+    local src = SCAN_SOURCES[at.source]
+    if job.themes or src == nil then return 1 end
+    local count = at.entries and #at.entries or 0
+    if count == 0 then return src.from end
+    return src.from + (src.to - src.from) * (at.entry - 1) / count
   end
 
   function job.step()

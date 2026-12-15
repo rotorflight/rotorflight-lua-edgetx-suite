@@ -131,6 +131,7 @@ local function newWorld(radio, modelDashboard, connected)
             world.scans = (world.scans or 0) + 1
             local scan, left = { themes = nil }, 3
             world.lastScan = scan
+            scan.progress = function() return (3 - left) / 3 end
             scan.step = function()
               if scan.themes then return true end
               world.steps = (world.steps or 0) + 1
@@ -144,6 +145,14 @@ local function newWorld(radio, modelDashboard, connected)
           lib.invalidateThemeCache = function() end
         end
         return lib
+      end
+    end
+    if rel == "ui/loading_overlay.lua" then
+      return function()
+        local overlay = loadRel(rel)()
+        local append = overlay.append
+        overlay.append = function(children, opts) world.overlay = opts return append(children, opts) end
+        return overlay
       end
     end
     return loadRel(rel)
@@ -285,6 +294,14 @@ local function run()
     local world = newWorld(radio, model, true)
     world.steps, world.whole = 0, 0
     local first = buildOnce(world)
+    local Overlay = world.overlay
+    check(Overlay ~= nil and type(Overlay.progress) == "function" and Overlay.progress() == 0, "loading: the bar starts empty")
+    world.page.wakeup()
+    check(Overlay ~= nil and Overlay.progress() > 0 and Overlay.progress() < 1, "loading: the bar follows the scan")
+    world.lastScan = nil
+    world = newWorld(radio, model, true)
+    world.steps, world.whole = 0, 0
+    first = buildOnce(world)
     check(showsText(first, "Reading the installed themes") and choicesIn(first) == 0,
       "loading: the first build draws the notice and no select (" .. choicesIn(first) .. ")")
     check((world.steps or 0) == 0 and (world.whole or 0) == 0, "loading: the first build reads no theme itself")
@@ -693,6 +710,7 @@ if selfTest then
   local MUTATIONS = {
     { name = "the whole scan in one build", file = LOAD,
       'ui.themes = ui.themeScan.themes', 'ui.themes = lib.listThemes()' },
+    { name = "a loading bar that stays empty", file = LOAD, '  bar.progress = ui.themeScan.progress\n', '' },
     { name = "a finished scan asks on every pass", file = LOAD, '    scan.asked = true\n', '' },
     { name = "the request noted before it is made", file = LOAD,
       'if scan.step() and not scan.asked and requestRebuild then', 'if not scan.themes and scan.step() and requestRebuild then' },

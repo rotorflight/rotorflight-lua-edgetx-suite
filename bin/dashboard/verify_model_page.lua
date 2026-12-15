@@ -523,6 +523,31 @@ local function run()
         .. most .. " in one")
     end
     check(whole == 0, "theme scan: never the whole scan in one call")
+    -- The loading bar follows the scan: from nothing to full, never back, over both theme folders.
+    do
+      local realDir = _G.dir
+      local lists = { 9, 6 }
+      local asked = 0
+      _G.dir = function()
+        asked = asked + 1
+        local n, i = lists[asked] or 0, 0
+        return function() i = i + 1 return i <= n and ("none" .. i) or nil end
+      end
+      local job = Lib.newThemeScan(true)
+      local last, seen, back = job.progress(), {}, false
+      check(last == 0, "theme scan: the bar starts empty (" .. tostring(last) .. ")")
+      for _ = 1, 40 do
+        local done = job.step()
+        local now = job.progress()
+        if now < last then back = true end
+        if now > last and now < 1 then seen[#seen + 1] = now end
+        last = now
+        if done then break end
+      end
+      _G.dir = realDir
+      check(not back and last == 1 and #seen >= 3, "theme scan: the bar fills step by step and ends full (" .. #seen .. " stages, "
+        .. tostring(last) .. ")")
+    end
     readAll(world)
     -- Into a theme's settings and back: the model's page waits for the themes again, its pick kept.
     openModel(world, "Bravo")
