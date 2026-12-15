@@ -1102,6 +1102,21 @@ local function run()
     world3.page.wakeup()
     check(world3.rebuilds > before, "ordered, not drawn: a wakeup still asks for the build")
   end
+  -- 30. A missing theme with a long folder name, measured as the radio's standard font measures at
+  -- 800x480: the select is wider than the default and the label keeps "(not installed)".
+  do
+    local world = newWorld({ bTheme = "user/competition-night-contrast-v2" })
+    _G.lcd = _G.lcd or {}
+    local realSize = lcd.sizeText
+    lcd.sizeText = function(text) return #tostring(text) * 9, 20 end
+    local children = openModel(world, "Bravo")
+    local select = choice(children, "Theme")
+    local label = shownValue(select)
+    lcd.sizeText = realSize
+    check(select ~= nil and select.w > 172, "long missing name: the select is wider than the default (" .. tostring(select and select.w) .. ")")
+    check(type(label) == "string" and string.sub(label, -15) == "(not installed)" and #label * 9 <= select.w - 36,
+      "long missing name: cut before (not installed) and fits (" .. tostring(label) .. ")")
+  end
 end
 
 if selfTest then
@@ -1144,6 +1159,8 @@ if selfTest then
     { name = "a store inserted twice after a stop", 'if not (prev and prev.record == records[i]) then table.insert', 'if true then table.insert' },
     { name = "a name taken for a namesake when its own store comes again", '      elseif first ~= records[i] then', '      else' },
     { name = "an ordered list not asked for again", '  elseif ui.job and ui.job.done and (not ui.rows or ui.listDrawn == false) and', '  elseif ui.job and ui.job.done and not ui.rows and' },
+    { name = "the model's missing theme label cut at its remark", 'label = notInstalledLabel(folderOf(stored), " (" .. t(i18n, "theme_not_installed", "not installed") .. ")",', 'label = (folderOf(stored) .. " (" .. t(i18n, "theme_not_installed", "not installed") .. ")") or notInstalledLabel("", "",' },
+    { name = "the model's theme selects at the default width", 'return math.max(172, math.floor((tonumber(w) or 0) * COMBO_SHARE))', 'return 172' },
     { name = "the tile only with themes", '      entries, modelEntries, menus = first, firstModel, firstMenus', '      if #found == 0 then first, firstMenus = {}, {} end\n      entries, modelEntries, menus = first, firstModel, firstMenus', file = BUILDER },
   }
   local bad = 0

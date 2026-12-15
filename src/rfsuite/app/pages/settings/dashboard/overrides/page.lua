@@ -642,13 +642,34 @@ local function themeId(key)
   return NOT_INSTALLED_ID
 end
 
-local function optionsFor(key, options, i18n)
+-- The theme selects are wider than a select's default, as on the Theme page: a theme's folder
+-- name and "(not installed)" have to fit, in the radio's standard font, which is larger on a larger
+-- screen. A folder name too long for the select is cut with "..." so the remark is always seen.
+local COMBO_SHARE = 0.45
+local COMBO_PAD = 36
+local function comboWidth(w)
+  return math.max(172, math.floor((tonumber(w) or 0) * COMBO_SHARE))
+end
+
+local function notInstalledLabel(folder, suffix, room)
+  local function fits(text) return (Controls.textSize(text)) <= room end
+  if fits(folder .. suffix) then return folder .. suffix end
+  local lo, hi, best = 1, #folder - 1, 1
+  while lo <= hi do
+    local mid = math.floor((lo + hi) / 2)
+    if fits(string.sub(folder, 1, mid) .. "..." .. suffix) then best, lo = mid, mid + 1 else hi = mid - 1 end
+  end
+  return string.sub(folder, 1, best) .. "..." .. suffix
+end
+
+local function optionsFor(key, options, i18n, comboW)
   local stored = ui.notInstalled and ui.notInstalled[key] or nil
   if not stored then return options end
   local own = {}
   for i = 1, #options do own[i] = options[i] end
   own[#own + 1] = { value = NOT_INSTALLED_ID,
-    label = folderOf(stored) .. " (" .. t(i18n, "theme_not_installed", "not installed") .. ")" }
+    label = notInstalledLabel(folderOf(stored), " (" .. t(i18n, "theme_not_installed", "not installed") .. ")",
+      (comboW or 172) - COMBO_PAD) }
   return own
 end
 
@@ -869,24 +890,24 @@ local function buildModel(ctx, children, x, y, w, h, i18n, btnH)
     local modelOptions = DashboardLib.buildModelThemeOptions(ui.themes, t(i18n, "model_disabled", "Disabled"))
     cursorY = cursorY + Controls.appendComboSelect(children, x, cursorY, w,
       t(i18n, "theme", "Theme"),
-      optionsFor("model_theme_preflight", modelOptions, i18n),
+      optionsFor("model_theme_preflight", modelOptions, i18n, comboWidth(w)),
       themeId("model_theme_preflight"),
       function(v) setTheme("model_theme_preflight", v) end,
-      { helpText = t(i18n, "help_model_theme", "This model's theme for the whole flight; Disabled keeps the standard theme.") })
+      { comboW = comboWidth(w), helpText = t(i18n, "help_model_theme", "This model's theme for the whole flight; Disabled keeps the standard theme.") })
     if radio.theme_per_phase == true then
       local overrideOptions = DashboardLib.buildModelThemeOptions(ui.themes, t(i18n, "theme_use_context", "Use theme above"))
       cursorY = cursorY + Controls.appendComboSelect(children, x, cursorY, w,
         t(i18n, "theme_inflight_override", "Inflight Override"),
-        optionsFor("model_theme_inflight", overrideOptions, i18n),
+        optionsFor("model_theme_inflight", overrideOptions, i18n, comboWidth(w)),
         themeId("model_theme_inflight"),
         function(v) setTheme("model_theme_inflight", v) end,
-        { helpText = t(i18n, "help_inflight_override", "Another theme while flying; Use theme above keeps this model's theme.") })
+        { comboW = comboWidth(w), helpText = t(i18n, "help_inflight_override", "Another theme while flying; Use theme above keeps this model's theme.") })
       cursorY = cursorY + Controls.appendComboSelect(children, x, cursorY, w,
         t(i18n, "theme_postflight_override", "Postflight Override"),
-        optionsFor("model_theme_postflight", overrideOptions, i18n),
+        optionsFor("model_theme_postflight", overrideOptions, i18n, comboWidth(w)),
         themeId("model_theme_postflight"),
         function(v) setTheme("model_theme_postflight", v) end,
-        { helpText = t(i18n, "help_postflight_override", "Another theme after the flight; Use theme above keeps this model's theme.") })
+        { comboW = comboWidth(w), helpText = t(i18n, "help_postflight_override", "Another theme after the flight; Use theme above keeps this model's theme.") })
     end
   end
   cursorY = cursorY + 6
