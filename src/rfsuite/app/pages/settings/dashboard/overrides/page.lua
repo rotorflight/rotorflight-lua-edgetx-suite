@@ -644,22 +644,34 @@ end
 
 -- The theme selects are wider than a select's default, as on the Theme page: a theme's folder
 -- name and "(not installed)" have to fit, in the radio's standard font, which is larger on a larger
--- screen. A folder name too long for the select is cut with "..." so the remark is always seen.
+-- screen. A folder name too long for the select is cut with "..." before the remark.
 local COMBO_SHARE = 0.45
 local COMBO_PAD = 36
 local function comboWidth(w)
   return math.max(172, math.floor((tonumber(w) or 0) * COMBO_SHARE))
 end
 
+-- The cut keeps the remark before any of the name and never ends on half a UTF-8 character;
+-- textWidth raises a stop at the instruction limit on.
 local function notInstalledLabel(folder, suffix, room)
-  local function fits(text) return (Controls.textSize(text)) <= room end
-  if fits(folder .. suffix) then return folder .. suffix end
-  local lo, hi, best = 1, #folder - 1, 1
+  if textWidth(folder .. suffix) <= room then return folder .. suffix end
+  local best, lo, hi = 0, 1, #folder - 1
   while lo <= hi do
     local mid = math.floor((lo + hi) / 2)
-    if fits(string.sub(folder, 1, mid) .. "..." .. suffix) then best, lo = mid, mid + 1 else hi = mid - 1 end
+    local n = mid
+    while n > 0 do
+      local b = string.byte(folder, n + 1)
+      if not b or b < 0x80 or b >= 0xC0 then break end
+      n = n - 1
+    end
+    if textWidth(string.sub(folder, 1, n) .. ELLIPSIS .. suffix) <= room then
+      if n > best then best = n end
+      lo = mid + 1
+    else
+      hi = mid - 1
+    end
   end
-  return string.sub(folder, 1, best) .. "..." .. suffix
+  return string.sub(folder, 1, best) .. ELLIPSIS .. suffix
 end
 
 local function optionsFor(key, options, i18n, comboW)

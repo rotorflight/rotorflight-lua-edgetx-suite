@@ -160,9 +160,9 @@ local function newWorld(opts)
   return world
 end
 
-local function build(world)
+local function build(world, width)
   local children = {}
-  world.page.build({ children = children, x = 0, y = 0, w = 800, h = 400, preferences = world.radio, i18n = nil,
+  world.page.build({ children = children, x = 0, y = 0, w = width or 800, h = 400, preferences = world.radio, i18n = nil,
     requestRebuild = function() world.rebuilds = world.rebuilds + 1 end, menu = world.menu })
   world.children = children
   return children
@@ -220,12 +220,12 @@ local function indexOf(c, label)
   return nil
 end
 
-local function openModel(world, label)
+local function openModel(world, label, width)
   local _, children = readAll(world)
   local row = buttonFor(children, label)
   if not row then return nil end
   row.press()
-  return build(world)
+  return build(world, width)
 end
 
 local function save(world)
@@ -1102,20 +1102,70 @@ local function run()
     world3.page.wakeup()
     check(world3.rebuilds > before, "ordered, not drawn: a wakeup still asks for the build")
   end
-  -- 30. A missing theme with a long folder name, measured as the radio's standard font measures at
-  -- 800x480: the select is wider than the default and the label keeps "(not installed)".
+  -- 30. A missing theme with a long folder name, in each of the three model theme selects, measured
+  -- with the standard font's glyph widths (bin/dashboard/edgetx_font_widths.lua: the lrg set at
+  -- 800x480, the std set at 480x320): the select is wider than the default, and the name is cut on
+  -- a whole character with "..." before "(not installed)", keeping as much of it as fits.
   do
-    local world = newWorld({ bTheme = "user/competition-night-contrast-v2" })
+    local Widths = assert(loadfile("bin/dashboard/edgetx_font_widths.lua"))()
+    local function widthIn(font, text)
+      local w = 0
+      for _, code in utf8.codes(tostring(text)) do w = w + (font[code] or 10) end
+      return w
+    end
+    local SUFFIX = "... (not installed)"
+    local TITLES = { model_theme_preflight = "Theme", model_theme_inflight = "Inflight Override",
+      model_theme_postflight = "Postflight Override" }
     _G.lcd = _G.lcd or {}
-    local realSize = lcd.sizeText
-    lcd.sizeText = function(text) return #tostring(text) * 9, 20 end
-    local children = openModel(world, "Bravo")
-    local select = choice(children, "Theme")
-    local label = shownValue(select)
-    lcd.sizeText = realSize
-    check(select ~= nil and select.w > 172, "long missing name: the select is wider than the default (" .. tostring(select and select.w) .. ")")
-    check(type(label) == "string" and string.sub(label, -15) == "(not installed)" and #label * 9 <= select.w - 36,
-      "long missing name: cut before (not installed) and fits (" .. tostring(label) .. ")")
+    for _, screen in ipairs({ { w = 780, font = Widths.lrg.STD }, { w = 470, font = Widths.std.STD } }) do
+      for _, folder in ipairs({ "competition-night-contrast-v2", "aaaaa\195\188berlang-very-long-theme-name" }) do
+        for _, key in ipairs({ "model_theme_preflight", "model_theme_inflight", "model_theme_postflight" }) do
+          local world = newWorld({ perPhase = true })
+          local bTable = world.MP.loadByMcuId(MCU_B, true)
+          bTable.dashboard[key] = "user/" .. folder
+          assert(world.MP.saveByMcuId(MCU_B, bTable))
+          local realSize = lcd.sizeText
+          lcd.sizeText = function(text) return widthIn(screen.font, text), screen.font.line end
+          local children = openModel(world, "Bravo", screen.w)
+          local select = choice(children, TITLES[key])
+          local label = shownValue(select)
+          lcd.sizeText = realSize
+          local room = (select and select.w or 0) - 36
+          local tag = "long missing name at " .. screen.w .. ", " .. key .. ", " .. folder .. ": "
+          check(select ~= nil and select.w > 172, tag .. "the select is wider than the default (" .. tostring(select and select.w) .. ")")
+          check(type(label) == "string" and utf8.len(label) ~= nil, tag .. "whole UTF-8 characters (" .. tostring(label) .. ")")
+          check(type(label) == "string" and string.sub(label, -#SUFFIX) == SUFFIX and widthIn(screen.font, label) <= room,
+            tag .. "cut before (not installed) and fits (" .. tostring(label) .. ")")
+          if type(label) == "string" then
+            local prefix = string.sub(label, 1, #label - #SUFFIX)
+            check(#prefix > 0 and string.sub(folder, 1, #prefix) == prefix, tag .. "keeps the start of the name (" .. label .. ")")
+            local nextChar = string.match(string.sub(folder, #prefix + 1), "^[\0-\127\194-\244][\128-\191]*")
+            check(nextChar ~= nil and widthIn(screen.font, prefix .. nextChar .. SUFFIX) > room,
+              tag .. "the next character would not fit (" .. label .. ")")
+          end
+        end
+      end
+    end
+  end
+  -- 31. A stop at the instruction limit while a missing theme's label is measured is raised on.
+  do
+    local world = newWorld({ bTheme = "user/missing-theme" })
+    local _, list = readAll(world)
+    local row = buttonFor(list, "Bravo")
+    check(row ~= nil, "stop at a label: Bravo listed")
+    if row then
+      row.press()
+      local real = lcd.sizeText
+      local raised = false
+      lcd.sizeText = function(text, ...)
+        if not raised and string.find(tostring(text), "(not installed)", 1, true) then raised = true error("CPU limit", 0) end
+        return real(text, ...)
+      end
+      local ok, err = pcall(build, world)
+      lcd.sizeText = real
+      check(raised and not ok and string.find(tostring(err), "CPU limit", 1, true) ~= nil,
+        "stop at a label: raised on (" .. tostring(ok) .. ", " .. tostring(err) .. ")")
+    end
   end
 end
 
@@ -1160,6 +1210,8 @@ if selfTest then
     { name = "a name taken for a namesake when its own store comes again", '      elseif first ~= records[i] then', '      else' },
     { name = "an ordered list not asked for again", '  elseif ui.job and ui.job.done and (not ui.rows or ui.listDrawn == false) and', '  elseif ui.job and ui.job.done and not ui.rows and' },
     { name = "the model's missing theme label cut at its remark", 'label = notInstalledLabel(folderOf(stored), " (" .. t(i18n, "theme_not_installed", "not installed") .. ")",', 'label = (folderOf(stored) .. " (" .. t(i18n, "theme_not_installed", "not installed") .. ")") or notInstalledLabel("", "",' },
+    { name = "the model's missing theme cut on half a UTF-8 character", 'if not b or b < 0x80 or b >= 0xC0 then break end\n      n = n - 1\n    end\n    if textWidth(string.sub(folder', 'if true then break end\n      n = n - 1\n    end\n    if textWidth(string.sub(folder' },
+    { name = "the model's missing theme dropped for the remark", 'return string.sub(folder, 1, best) .. ELLIPSIS .. suffix', 'return ELLIPSIS .. suffix' },
     { name = "the model's theme selects at the default width", 'return math.max(172, math.floor((tonumber(w) or 0) * COMBO_SHARE))', 'return 172' },
     { name = "the tile only with themes", '      entries, modelEntries, menus = first, firstModel, firstMenus', '      if #found == 0 then first, firstMenus = {}, {} end\n      entries, modelEntries, menus = first, firstModel, firstMenus', file = BUILDER },
   }
