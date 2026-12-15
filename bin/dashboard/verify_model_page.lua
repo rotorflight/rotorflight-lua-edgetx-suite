@@ -53,6 +53,7 @@ end
 local Stubs = assert(loadfile("bin/accounting/stubs/edgetx.lua"))()
 local PAGE = "src/rfsuite/app/pages/settings/dashboard/overrides/page.lua"
 local BUILDER = "src/rfsuite/app/lib/dashboard_builder.lua"
+local SCAN_LIB = "src/rfsuite/app/pages/settings/dashboard/lib.lua"
 local MODEL_LIST = "src/rfsuite/app/pages/settings/dashboard/model_list.lua"
 local MCU_A = "0123456789ABCDEF01234567"
 local MCU_B = "FEDCBA9876543210FEDCBA98"
@@ -533,7 +534,8 @@ local function run()
         local n, i = lists[asked] or 0, 0
         return function() i = i + 1 return i <= n and ("none" .. i) or nil end
       end
-      local job = Lib.newThemeScan(true)
+      local ScanLib = sourceChunk(SCAN_LIB, "@dashboard/lib.lua")()
+      local job = ScanLib.newThemeScan(true)
       local last, seen, back = job.progress(), {}, false
       check(last == 0, "theme scan: the bar starts empty (" .. tostring(last) .. ")")
       for _ = 1, 40 do
@@ -552,14 +554,17 @@ local function run()
         local n, i = lists[asked] or 0, 0
         return function() i = i + 1 return i <= n and ("none" .. i) or nil end
       end
-      local short, at = Lib.newThemeScan(true), 0
+      local short, at, firstEnd = ScanLib.newThemeScan(true), 0, nil
       for _ = 1, 10 do
         local done = short.step()
+        firstEnd = firstEnd or short.progress()
         if short.progress() < at then back = true end
         at = short.progress()
         if done then break end
       end
       _G.dir = realDir
+      check(firstEnd == 0.8 and at == 1, "theme scan: a folder of three ends exactly at its own end (" .. tostring(firstEnd) .. ", "
+        .. tostring(at) .. ")")
       check(not back and last == 1 and #seen >= 3, "theme scan: the bar fills step by step and ends full (" .. #seen .. " stages, "
         .. tostring(last) .. ")")
     end
@@ -1352,6 +1357,86 @@ local function run()
     Overlay.append = realAppend
     check(not back and stages >= 5 and at > 0.8 and at <= 1, "loading: one bar to the end, never back (" .. stages .. " stages, last " .. tostring(at) .. ")")
 
+    -- The bar never goes back, read from the overlay that stands as well as from the next one: with
+    -- an order of several passes, a model that connects unlisted on the way, and Back from a model's
+    -- page while its themes are still read.
+    local function stateOf(world)
+      for i = 1, 200 do
+        local name, value = debug.getupvalue(world.page.wakeup, i)
+        if not name then return nil end
+        if name == "ui" then return value end
+      end
+    end
+    local function follow(world, seen, passes, onPass)
+      for pass = 1, passes do
+        bar = nil
+        build(world)
+        if not bar then return true end
+        local standing = bar
+        local function look()
+          local now = standing.progress()
+          if now < seen.at then seen.back = string.format("%.3f after %.3f", now, seen.at) end
+          seen.at = now
+        end
+        look()
+        if onPass then onPass(pass) end
+        world.page.wakeup()
+        look()
+      end
+      return false
+    end
+    Overlay.append = function(children, opts) bar = opts return realAppend(children, opts) end
+
+    local world9 = newWorld()
+    for i = 1, 20 do
+      assert(world9.MP.saveByMcuId(string.format("%024X", 4096 + i), { dashboard = {}, craft = { name = "Bar " .. i } }))
+    end
+    local seen = { at = 0 }
+    check(follow(world9, seen, 120) and not seen.back, "loading: the order of 25 models does not set the bar back (" .. tostring(seen.back) .. ")")
+    check(seen.at == 1, "loading: the bar that stands when the order ends is full (" .. tostring(seen.at) .. ")")
+
+    local world10 = newWorld()
+    local ui10 = stateOf(world10)
+    local connected, reread, firstJob = false, false, nil
+    seen = { at = 0 }
+    local drawn = follow(world10, seen, 120, function()
+      if ui10.job and ui10.job.records and not connected then
+        firstJob, connected = ui10.job, true
+        assert(world10.MP.saveByMcuId(MCU_F, { dashboard = {}, craft = { name = "Foxtrot" } }))
+        world10.session.mcu_id = MCU_F
+        world10.session.modelPreferences = world10.MP.loadByMcuId(MCU_F, true)
+      elseif firstJob and ui10.job and ui10.job ~= firstJob then
+        reread = true
+      end
+    end)
+    check(drawn and reread and not seen.back, "loading: stores read again for a new model do not set the bar back ("
+      .. tostring(reread) .. ", " .. tostring(seen.back) .. ")")
+
+    local world11 = newWorld()
+    openModel(world11, "Bravo")
+    world11.page.onClose({ menu = { getCurrentMenuId = function() return "settings_dashboard_model_73797374656d2f67726964_page" end } })
+    bar = nil
+    build(world11)
+    local ui11 = stateOf(world11)
+    assert(bar and ui11.view == "model" and ui11.themeScan, "no model page waiting for its themes (instrument)")
+    ui11.themeScan.progress = function() return 0.8 end
+    seen = { at = bar.progress() }
+    check(seen.at == 0.8, "loading: a model's page waits for the themes alone (" .. tostring(seen.at) .. ")")
+    world11.page.onBack({ requestRebuild = function() end })
+    check(follow(world11, seen, 120) and not seen.back, "loading: Back while the themes are read does not set the bar back ("
+      .. tostring(seen.back) .. ")")
+    -- Left while the bar is part full, the next visit starts with an empty one.
+    world11.page.onClose({})
+    build(world11)
+    ui11.themeScan.progress = function() return 0.8 end
+    local left = bar.progress()
+    world11.page.onClose({})
+    bar = nil
+    build(world11)
+    check(left > 0, "loading: the visit before was left part way (" .. tostring(left) .. ")")
+    check(bar ~= nil and bar.progress() == 0, "loading: the next visit's bar starts empty (" .. tostring(bar and bar.progress()) .. ")")
+    Overlay.append = realAppend
+
     -- Armed, the host calls no wakeup: the list and a model's page are drawn by their builds alone.
     local world7 = newWorld()
     world7.armed = true
@@ -1447,7 +1532,10 @@ if selfTest then
     { name = "B's page not held against a lost link", 'M.handlesDisconnect = EditTarget.picked() ~= nil or nil', 'M.handlesDisconnect = nil' },
     { name = "a model's page not held once its board's id is gone", 'M.handlesDisconnect = EditTarget.picked() ~= nil or nil', 'M.handlesDisconnect = (live ~= nil and EditTarget.picked() ~= nil) or nil' },
     { name = "the connected model's page not held", 'M.handlesDisconnect = EditTarget.picked() ~= nil or nil', 'M.handlesDisconnect = (EditTarget.picked() ~= nil and EditTarget.picked() ~= live) or nil' },
-    { name = "the bar starting over for the stores", '  local from = ui.barFrom or 0\n', '  local from = 0\n' },
+    { name = "the bar going back when a reading starts over", '  if at < bar.at then bar.base = bar.shown end\n', '' },
+    { name = "the bar short of its end once the order is made", '  if ui.job and ui.job.done and ui.rows then return 1 end\n', '' },
+    { name = "the next visit's bar going on from the last one", 'ui.themes, ui.themeScan, ui.bar = nil, nil, nil', 'ui.themes, ui.themeScan = nil, nil' },
+    { name = "a folder of the scan ending beside its own end", '    if at.entry > #at.entries then return src.to end\n', '', file = SCAN_LIB },
     { name = "the themes read in one call", 'if not ThemeLoad.ready(', 'ui.themes = ui.themes or DashboardLib.listThemes()\n  if not ThemeLoad.ready(' },
     { name = "the scan not let go after a stop", 'if not ThemeLoad.ready(', 'if not ui.themes and not ThemeLoad.ready(' },
     { name = "a change of the connection asked for on every pass", '    ui.askedFor = reason\n', '' },

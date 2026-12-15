@@ -462,22 +462,36 @@ end
 local THEMES_SHARE, ORDER_FROM = 0.4, 0.9
 
 local function listProgress()
-  local from = ui.barFrom or 0
+  if ui.job and ui.job.done and ui.rows then return 1 end
   if ui.job and ui.job.done and ui.sort then
     local total = ui.job.records and #ui.job.records or 0
     return ORDER_FROM + (1 - ORDER_FROM) * (total > 0 and (ui.sort.next - 1) / total or 1)
   end
-  return from + (ORDER_FROM - from) * (ui.job and ui.job.progress() or 0)
+  return ORDER_FROM * (ui.job and ui.job.progress() or 0)
+end
+
+-- What the bar shows for `at`, how far the present part of the reading is. A part that starts lower
+-- than the last one ended (the stores after the themes, a reading taken again for a model that just
+-- connected, Back while the themes are read) fills what is left of the bar, so it never goes back.
+-- `bar` lasts until the page or the list is drawn.
+local function onward(bar, at)
+  if at < bar.at then bar.base = bar.shown end
+  bar.at = at
+  bar.shown = bar.base + (1 - bar.base) * at
+  return bar.shown
 end
 
 -- The bar shown while the page reads: the installed themes first, then the models. It names the
 -- models only on the way to the list; a model's page waits for the themes alone.
 local function loadingBar(x, y, w, h, i18n)
+  local bar = ui.bar or { base = 0, at = 0, shown = 0 }
+  ui.bar = bar
   return {
     x = x, y = y, w = w, h = h,
     title = t(i18n, "loading_title", "Loading"),
     message = ui.view ~= "model" and t(i18n, "loading_message", "Reading the models on the card") or nil,
-    progress = listProgress,
+    progress = function() return onward(bar, listProgress()) end,
+    onward = function(at) return onward(bar, at) end,
     share = ui.view ~= "model" and THEMES_SHARE or 1,
   }
 end
@@ -532,7 +546,7 @@ local function buildList(ctx, children, x, y, w, h, i18n, btnH)
   if #ui.rows == 0 then
     appendNote(children, x, cursorY, w,
       t(i18n, "no_models", "No model has been connected yet. A model is listed once its flight controller has been connected."))
-    ui.listDrawn = true
+    ui.listDrawn, ui.bar = true, nil
     return
   end
 
@@ -591,7 +605,7 @@ local function buildList(ctx, children, x, y, w, h, i18n, btnH)
     end
   end
   -- Drawn: the wakeups stop asking for this list's build.
-  ui.listDrawn = true
+  ui.listDrawn, ui.bar = true, nil
 end
 
 -- â”€â”€ One model â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -1158,7 +1172,6 @@ function M.onBack(ctx)
     ui.view = "list"
     ui.record, ui.recordLabel, ui.readFor, ui.notice, ui.held = nil, nil, nil, nil, nil
     ui.job, ui.rows, ui.rowsLive, ui.jobLive, ui.sort, ui.dupes = nil, nil, nil, nil, nil, nil
-    ui.barFrom = nil
     ui.dirty = false
     M.handlesDisconnect = nil
     if EditTarget then EditTarget.clear() end
@@ -1201,13 +1214,13 @@ function M.build(ctx)
     M.handlesDisconnect = nil
   end
   if not ThemeLoad.ready(ui, DashboardLib, children, loadingBar(x, y, w, h, i18n), ctx.armed == true) then
-    ui.barFrom = THEMES_SHARE
     return
   end
   local btnH = (lvgl and lvgl.UI_ELEMENT_HEIGHT) or Controls.CTRL_H or 32
 
   if ui.view == "model" then
     buildModel(ctx, children, x, y, w, h, i18n, btnH)
+    ui.bar = nil
   else
     buildList(ctx, children, x, y, w, h, i18n, btnH)
   end
@@ -1238,7 +1251,7 @@ function M.onClose(ctx)
   if Common then
     Common.resetPageState(ui)
   end
-  ui.themes, ui.themeScan, ui.barFrom = nil, nil, nil
+  ui.themes, ui.themeScan, ui.bar = nil, nil, nil
   ui.notice = nil
   ui.captions = nil
   ui.job, ui.rows, ui.rowsLive, ui.jobLive, ui.sort, ui.dupes = nil, nil, nil, nil, nil, nil
