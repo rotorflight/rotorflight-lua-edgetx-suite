@@ -33,7 +33,9 @@ first page.
 A model appears once its flight controller has been connected with this suite: that is when its
 file is written. A model whose settings are still in the file of an earlier release, or whose last save
 was cut off, is listed with *Connect once to edit*: its next connection brings the file into its place,
-and the model can be opened after that. Looking at the list changes no file. With *Allow per-model settings* off on [*Theme*](theme.md), the list says so:
+and the model can be opened after that. The tool does this when it is opened on its own, and so does the
+background script; with the tool opened from the dashboard alone, the model can be edited while it is
+connected, and a *Save* there brings the file into its place as well. Looking at the list changes no file. With *Allow per-model settings* off on [*Theme*](theme.md), the list says so:
 every model then uses the standard values, and its own settings can still be edited.
 
 ## A model's page

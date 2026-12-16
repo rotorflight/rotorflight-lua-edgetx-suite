@@ -177,29 +177,34 @@ for _, store in ipairs(STORES) do
   io.open, io.read = plainOpen, plainRead
   check(shortened and got == store.new, store.name .. ", one short read of a cut off save: it still counts (" .. tostring(got) .. ")")
 
-  -- The same save gone through leaves the store beside the former file. The card then fails one read of
-  -- the store while the tool loads it: the former values are not written over it.
-  fresh()
-  Stubs.clearCard()
-  store.save(store.new)
-  path = store.path()
-  assert(os.remove(path))
-  putFormer(store, path)
-  fresh(true)
-  check(store.save(store.new) and readFile(path) ~= nil and readFile((string.gsub(path, "%.lua$", ".ini"))) ~= nil,
-    store.name .. ", a widget's save: the store stands beside the former file (instrument)")
-  fresh()
-  local CS = _G.rfsuite.require("lib/config_store.lua")
-  local realOpen, refused = io.open, false
-  io.open = function(name, mode, ...)
-    if not refused and name == path and not string.find(mode or "r", "[wa+]") and CS then refused = true return nil, "io" end
-    return realOpen(name, mode, ...)
+  -- The same save gone through leaves the store beside the former file. The card then refuses one opening of
+  -- the store while the tool loads it, whichever one it is: the former values are not written over it.
+  for nth = 1, 8 do
+    fresh()
+    Stubs.clearCard()
+    store.save(store.new)
+    path = store.path()
+    assert(os.remove(path))
+    putFormer(store, path)
+    fresh(true)
+    check(store.save(store.new) and readFile(path) ~= nil and readFile((string.gsub(path, "%.lua$", ".ini"))) ~= nil,
+      store.name .. ", a widget's save: the store stands beside the former file (instrument)")
+    fresh()
+    local realOpen, asked = io.open, 0
+    io.open = function(name, mode, ...)
+      if name == path and not string.find(mode or "r", "[wa+]") then
+        asked = asked + 1
+        if asked == nth then return nil, "io" end
+      end
+      return realOpen(name, mode, ...)
+    end
+    store.read()
+    io.open = realOpen
+    if asked < nth then break end
+    fresh()
+    got = store.read()
+    check(got == store.new, store.name .. ", opening " .. nth .. " of the store refused at a load: it is kept (" .. tostring(got) .. ")")
   end
-  CS.new({ name = "one failed read", schema = {} }):migrate(path, CS.legacyPath(path))
-  io.open = realOpen
-  fresh()
-  got = store.read()
-  check(refused and got == store.new, store.name .. ", one read of the store fails at the migration: it is kept (" .. tostring(got) .. ")")
 end
 end
 

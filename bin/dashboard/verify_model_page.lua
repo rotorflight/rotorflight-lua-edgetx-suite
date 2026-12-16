@@ -54,7 +54,6 @@ local Stubs = assert(loadfile("bin/accounting/stubs/edgetx.lua"))()
 local PAGE = "src/rfsuite/app/pages/settings/dashboard/overrides/page.lua"
 local BUILDER = "src/rfsuite/app/lib/dashboard_builder.lua"
 local SCAN_LIB = "src/rfsuite/app/pages/settings/dashboard/lib.lua"
-local EDIT_TARGET = "src/rfsuite/app/pages/settings/dashboard/edit_target.lua"
 local MODEL_LIST = "src/rfsuite/app/pages/settings/dashboard/model_list.lua"
 local MCU_A = "0123456789ABCDEF01234567"
 local MCU_B = "FEDCBA9876543210FEDCBA98"
@@ -960,7 +959,7 @@ local function run()
     local askDir = _G.rfsuite.paths.user .. "/dashboard/askspage"
     _G.mkdir(askDir)
     local a = assert(io.open(askDir .. "/configure.lua", "w"))
-    a:write("return function(ctx)\n  local M = { offlineEdit = ctx.page ~= nil and ctx.page.id == 'one' }\n  function M.build() end\n  return M\nend\n")
+    a:write("return function(ctx)\n  local M = { offlineEdit = ctx.page ~= nil and ctx.page.id == 'two' }\n  function M.build() end\n  return M\nend\n")
     a:close()
     local f = assert(io.open(userDir .. "/configure.lua", "w"))
     f:write("return function(ctx)\n  local id = ctx.page.id\n  local M = { offlineEdit = true }\n  function M.build() end\n  return M\nend\n")
@@ -1597,6 +1596,15 @@ local function run()
       "unsettled stores: the list writes nothing (" .. writes .. " writes)")
     local CSmod = _G.rfsuite.require("lib/config_store.lua")
     local allowed = CSmod.migrationAllowed()
+    -- Connected where the former file may not be brought across, as in the dashboard: edited while connected,
+    -- to be connected first again without its board.
+    CSmod.allowMigration(false)
+    world.session.mcu_id, world.session.modelPreferences = OLD, world.MP.loadByMcuId(OLD, true)
+    _, children = readAll(world)
+    check(readFile(oldLua) == nil and buttonFor(children, "Oldie (connected)") ~= nil, "Oldie: can be opened while connected from its former file")
+    world.session.mcu_id, world.session.modelPreferences = nil, nil
+    _, children = readAll(world)
+    CSmod.allowMigration(allowed)
     for _, case in ipairs({ { "Oldie", OLD }, { "Cutoff", CUT } }) do
       local name, id = case[1], case[2]
       check(buttonFor(children, name) == nil and string.find(texts(children), name .. " - Connect once to edit", 1, true) ~= nil,
@@ -1721,8 +1729,9 @@ local function run()
     if row then row.press() end
     allow()
     check(row ~= nil and same(a.dashboard, before), tag .. "Reset: the session's table is as before")
-    build(world)
+    check(string.find(texts(build(world)), "Save failed", 1, true) ~= nil, tag .. "Reset: the failure is said")
     check(save(world).ok == true, tag .. "the next Save goes through")
+    check(string.find(texts(build(world)), "Save failed", 1, true) == nil, tag .. "the next Save: the failed Reset's line is gone")
     local after = world.MP.loadByMcuId(MCU_A, true).dashboard
     check(after.model_theme_preflight == "system/grid" and after.cfg_system_default_v_min == 19, tag .. "what the page shows is stored")
   end
@@ -1761,6 +1770,27 @@ local function run()
     world.session.mcu_id, world.session.modelPreferences = MCU_D, d
     _, children = readAll(world)
     check(buttonFor(children, "Unnamed (AABBCCDD) (connected)") ~= nil, "unreadable, unplugged and connected again: read again (" .. texts(children) .. ")")
+  end
+  -- Connected and gone again after it was read and before the others were.
+  do
+    local w2 = newWorld()
+    assert(os.rename(w2.paths.B, w2.paths.B .. ".tmp"))
+    themesRead(w2)
+    local ui2
+    for i = 1, 200 do
+      local name, value = debug.getupvalue(w2.page.wakeup, i)
+      if not name then break end
+      if name == "ui" then ui2 = value end
+    end
+    local function marked()
+      for _, r in ipairs(ui2.job.records or {}) do if r.mcuId == MCU_B and r.connectFirst then return true end end
+      return false
+    end
+    for _ = 1, 20 do if marked() then break end w2.page.wakeup() end
+    local early = marked() and not ui2.job.done
+    assert(os.rename(w2.paths.B .. ".tmp", w2.paths.B))
+    local _, list = readAll(w2)
+    check(early and buttonFor(list, "Bravo") ~= nil, "connected and gone while the others are read: can be opened (" .. texts(list) .. ")")
   end
   do
     local world = newWorld()
@@ -1955,7 +1985,6 @@ if selfTest then
     { name = "a model to be connected first opened", 'elseif record.connectFirst and record.mcuId ~= live then', 'elseif false then' },
     { name = "a model to be connected first not opened for its board", 'elseif record.connectFirst and record.mcuId ~= live then', 'elseif record.connectFirst then' },
     { name = "a model that connected not read again", 'and not records[i].error and not records[i].connectFirst then', 'and not records[i].error then' },
-    { name = "a failed save's copy kept", 'target.prefs, target.store = nil, nil\n    log("error"', 'log("error"', file = EDIT_TARGET },
     { name = "the connected model's table keeps a failed save", '  for k, v in pairs(base) do dashboard[k] = v end\n', '' },
     { name = "a key a failed save added stays", '    if base[k] == nil then dashboard[k] = nil end\n', '' },
     { name = "the same model connected again not read again", '  if live == nil then ui.jobLive = nil end\n', '' },
@@ -1963,7 +1992,8 @@ if selfTest then
     { name = "the pick named once only", 'if type(target) == "table" and target.mcuId == record.mcuId then target.label', 'if type(target) == "table" and not ui.readFor then target.label' },
     { name = "the failed Reset's line kept after a Save", '    -- A line left by a Reset that failed is answered by this save.\n    ui.notice = nil\n', '' },
     { name = "an unreadable file reported as a missing link", 'message = unreadable and t(', 'message = false and t(' },
-    { name = "a user theme asked without its page", 'page = type(theme.pages) == "table" and theme.pages[1] or nil,', '' },
+    { name = "a theme in pages judged without its page", 'if type(theme.pages) ~= "table" or #theme.pages == 0 then', 'if true then' },
+    { name = "a model connected while the others are read not asked again", 'if CS.whichFile(record.path) == "store" then readRecord(record) end', '', file = MODEL_LIST },
     { name = "the list read in one pass", 'if not ui.job.done or not ui.rows then', 'while not ui.job.step() do end\n  if not ui.rows then' },
     { name = "the page not held against a lost link", 'local M = { handlesDisconnect = true }', 'local M = {}' },
     { name = "the list not held against a lost link", '    -- The list edits no model: a model picked before is not edited any more.\n', '    M.handlesDisconnect = nil\n' },

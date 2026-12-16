@@ -459,6 +459,21 @@ local function run()
       "save cut off: the connect brings the file back with the edit")
   end
 
+  -- 5d. A save of B that the card refuses before anything was replaced: the table the next use gets is the
+  -- file's, without the edit that was not stored.
+  do
+    local world = newWorld()
+    world.Target.set(MCU_B)
+    local id = world.Target.current()
+    world.Target.tableFor(id).dashboard.cfg_system_grid_scheme = "dark"
+    local realOpen = io.open
+    io.open = function(path, mode) if mode == "w" and path == world.pathB .. ".tmp" then return nil, "full" end return realOpen(path, mode) end
+    local ok = world.Target.save(id)
+    io.open = realOpen
+    local _, now = world.Target.current()
+    check(ok == false and type(now) == "table" and now.dashboard.cfg_system_grid_scheme == nil, "save refused: the edit is not in the table read next")
+  end
+
   -- 5c. A read of B that fails at the Save and works again: the Save pressed again goes through.
   do
     local world = newWorld()
@@ -839,6 +854,12 @@ local function run()
       local again = saveOn(menuB)
       check(again ~= nil and again.ok == true and holds(keys1, themeKeys(world.readStore(pathA).dashboard, "urban"), edit2),
         tag .. "the next Save reads it and goes through (" .. tostring(again and again.message) .. ")")
+      -- And a change that is not saved when the board connects.
+      children = draw()
+      check(editOne(children), tag .. "another field edited in the gap")
+      local saved2 = edit2
+      edit2 = field(children).get()
+      check(edit2 ~= saved2, tag .. "and different from the one saved (instrument)")
       local id = back == "A" and MCU_A or MCU_B
       world.session.mcu_id, world.session.modelPreferences = id, world.MP.loadByMcuId(id, true)
       world.session.isConnected = true
@@ -972,6 +993,7 @@ if selfTest then
       '    if readFor ~= nil and not standard then', '    if false then' },
     { name = "a store found only in the former format picked",
       '{ recover = false, legacy = false, messages = {} }', '{ recover = false, messages = {} }' },
+    { name = "a failed save's copy kept", 'target.prefs, target.store = nil, nil\n    log("error"', 'log("error"' },
     { name = "a failed read not tried again by the Save", 'if picked and picked.mcuId == readFor then picked.unreadable = nil end', '' },
     { name = "a failed read not tried again by the theme settings page", file = PAGE,
       'if pickOnSession() and editTarget().current() == nil then editTarget().forget() end', '' },

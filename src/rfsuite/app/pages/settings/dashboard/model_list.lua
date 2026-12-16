@@ -76,10 +76,44 @@ function M.newJob()
     return job.read / job.total
   end
 
+  local function readRecord(record)
+    -- Counted before the read, since a stopped one does not come back here.
+    record.reads = (record.reads or 0) + 1
+    record.error, record.connectFirst = nil, nil
+    local prefs, info
+    local form = nil
+    if record.reads <= STOPS_AT_ONE_STORE then
+      -- Which file is the store is asked now: a connect since the listing may have brought it under its name.
+      form = record.unsettled and CS.whichFile(record.path) or "store"
+      prefs, info = reader:load(form == "unfinished" and record.path .. ".tmp" or record.path,
+        { recover = false, legacy = form == "former", messages = {} })
+    end
+    local err = type(info) == "table" and info.error or nil
+    if err ~= nil and isLimitStop(err) then error(err, 0) end
+    if type(info) ~= "table" or not info.found or err or type(prefs) ~= "table" then
+      record.error = tostring(err or "not found")
+    else
+      summarise(record, prefs, Lib)
+      -- Read for its name; the file is the connect's to bring under the store's name (edit_target.lua).
+      if form ~= "store" then record.connectFirst, job.again = true, 1 end
+    end
+  end
+
   function job.step()
     if job.done then return true end
     -- A step stopped between the last store and `done` finishes here rather than reading past it.
     if job.records ~= nil and job.read >= job.total then
+      -- A model to be connected first may have been connected and gone again while the others were read:
+      -- each is asked once more, one per step, before the list is given out.
+      while job.again and job.again <= job.total do
+        local record = job.records[job.again]
+        if record.connectFirst and not record.asked then
+          record.asked = true
+          if CS.whichFile(record.path) == "store" then readRecord(record) end
+          return false
+        end
+        job.again = job.again + 1
+      end
       job.done = true
       return true
     end
@@ -101,29 +135,10 @@ function M.newJob()
       reader = CS.new({ name = "model preferences", schema = {
         craft = MP.MODEL_SCHEMA.craft, dashboard = MP.MODEL_SCHEMA.dashboard } })
     end
-    -- Counted before the read, since a stopped one does not come back here.
-    record.reads = (record.reads or 0) + 1
-    record.error, record.connectFirst = nil, nil
-    local prefs, info
-    local form = nil
-    if record.reads <= STOPS_AT_ONE_STORE then
-      -- Which file is the store is asked now: a connect since the listing may have brought it under its name.
-      form = record.unsettled and CS.whichFile(record.path) or "store"
-      prefs, info = reader:load(form == "unfinished" and record.path .. ".tmp" or record.path,
-        { recover = false, legacy = form == "former", messages = {} })
-    end
-    local err = type(info) == "table" and info.error or nil
-    if err ~= nil and isLimitStop(err) then error(err, 0) end
-    if type(info) ~= "table" or not info.found or err or type(prefs) ~= "table" then
-      record.error = tostring(err or "not found")
-    else
-      summarise(record, prefs, Lib)
-      -- Read for its name; the file is the connect's to bring under the store's name (edit_target.lua).
-      if form ~= "store" then record.connectFirst = true end
-    end
+    readRecord(record)
     -- Moved past only once the record is complete: a step stopped part way repeats this store.
     job.read = job.read + 1
-    if job.read >= job.total then job.done = true end
+    if job.read >= job.total and not job.again then job.done = true end
     return job.done
   end
 

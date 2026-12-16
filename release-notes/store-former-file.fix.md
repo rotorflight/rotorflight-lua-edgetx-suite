@@ -1,0 +1,1 @@
+- **An old settings file no longer overwrites newer settings after a save that was cut off: radio settings, model settings, replaced model names (`lib/config_store`)** (#1341)

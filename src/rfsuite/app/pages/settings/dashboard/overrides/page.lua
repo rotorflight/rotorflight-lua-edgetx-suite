@@ -903,9 +903,11 @@ local function themeEditsOffline(theme)
     local ran, loaded = pcall(chunk)
     if not ran and stopped(loaded) then error(loaded, 0) end
     if ran and type(loaded) == "function" then
-      local made, module = pcall(loaded, {
-        theme = theme, page = type(theme.pages) == "table" and theme.pages[1] or nil,
-        preferences = getPreferences(nil), dashboardLib = DashboardLib })
+      -- A theme split into pages may answer differently for each: its settings page asks for the one opened.
+      local made, module = true, nil
+      if type(theme.pages) ~= "table" or #theme.pages == 0 then
+        made, module = pcall(loaded, { theme = theme, preferences = getPreferences(nil), dashboardLib = DashboardLib })
+      end
       if not made and stopped(module) then error(module, 0) end
       loaded = made and module or nil
     end
