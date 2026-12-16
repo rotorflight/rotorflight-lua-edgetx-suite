@@ -85,10 +85,10 @@ a page file are in [_template.md](../_template.md), and the mechanics are explai
 | Controls → Modes | [setup/controls/modes.md](setup/controls/modes.md) | yes | read-only while armed | written |
 | Controls → Adjustments | [setup/controls/adjustments.md](setup/controls/adjustments.md) | yes | read-only while armed | written |
 | Controls → Failsafe | [setup/controls/failsafe.md](setup/controls/failsafe.md) | yes | read-only while armed | written |
-| Controls → Beepers → Configuration | `setup/controls/beepers/configuration.md` | yes | read-only while armed | to write |
-| Controls → Beepers → ESC Beacon | `setup/controls/beepers/dshot.md` | yes | read-only while armed | to write |
+| Controls → Beepers → Configuration | [setup/controls/beepers/configuration.md](setup/controls/beepers/configuration.md) | yes | read-only while armed | written |
+| Controls → Beepers → ESC Beacon | [setup/controls/beepers/dshot.md](setup/controls/beepers/dshot.md) | yes | read-only while armed | written |
 | Controls → Blackbox → Configuration | `setup/controls/blackbox/configuration.md` | yes | read-only while armed | to write |
-| Controls → Blackbox → Logging | `setup/controls/blackbox/logging.md` | yes | read-only while armed | to write |
+| Controls → Blackbox → Logging | [setup/controls/blackbox/logging.md](setup/controls/blackbox/logging.md) | yes | read-only while armed | written |
 | Controls → Blackbox → Status | [setup/controls/blackbox/status.md](setup/controls/blackbox/status.md) | yes | read-only while armed | written |
 | Controls → Stats | `setup/controls/stats.md` | yes | read-only while armed | to write |
 | Power → Battery | [setup/power/battery.md](setup/power/battery.md) | yes | read-only while armed | written |
