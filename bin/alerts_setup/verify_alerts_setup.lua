@@ -1101,6 +1101,27 @@ local function runAt(W, H, lang)
     check(tried > 20 and kept2, true, "a close was stopped and the host kept the page (instrument)")
     set(false); events.tpwr_max, events.link_haptic, events.link_repeat = nil, nil, nil
 
+    -- Continue pressed once more before its card is gone from the screen: the next card is the topic's
+    -- last, and the second press must not save there.
+    events.telemetry_lost = true
+    open(LINK)
+    for _ = 1, MAX_PRESSES do
+      local _, card, count = place()
+      if card >= count - 1 then break end
+      press("Continue")
+    end
+    local topic, stoodAt, inAll = place()
+    edited("link", "lq_alert", true); edited("link", "lq_alert", false); edited("link", "link_haptic", false)
+    events.link_haptic = nil
+    local twice = button("Continue")
+    check(twice ~= nil and stoodAt == inAll - 1, true, "the card before the last was reached (instrument)")
+    if twice then twice.press(); twice.press() end
+    passes()
+    local topic2, standsAt = place()
+    check(topic2 == topic and standsAt == stoodAt + 1, true, "Continue pressed twice goes on by one card")
+    check(events.link_haptic == nil and getPage().hasUnsavedChanges(), true, "and saves nothing")
+    set(false)
+
     -- A way on that is stopped after the write is no failed save.
     open(LINK); edited("link", "telemetry_lost", true)
     local went, told = 0, 0
@@ -1116,7 +1137,8 @@ local function runAt(W, H, lang)
       getPage().onClose()
       local page = getPage()
       local stopped = stoppedAt(at, function()
-        page.build({ children = {}, x = 0, y = 0, w = W, h = H, i18n = state.i18n, preferences = prefs, menu = state.menu,
+        page.build({ children = {}, x = 0, y = 0, w = W, h = H, visit = state.pageVisit, i18n = state.i18n,
+          preferences = prefs, menu = state.menu,
           requestRebuild = function() end })
       end)
       local past = find(page.build, "w").step ~= nil
