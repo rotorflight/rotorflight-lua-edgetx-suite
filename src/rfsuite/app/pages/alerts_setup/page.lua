@@ -75,6 +75,10 @@ local function openStep(index, ctx)
     return false
   end
 
+  -- Whether a control was used since the last save. An Events page marks itself changed after it has taken
+  -- the value, and the radio can stop it in between (the CPU limit); this is set before.
+  local touched = false
+
   -- A block drawing some rows of one Events page. `names` gives a row a label of the topic's own.
   local function rows(section, keys, names)
     local only = {}
@@ -98,6 +102,7 @@ local function openStep(index, ctx)
                 if c.requestRebuild then c.requestRebuild() end
                 return
               end
+              touched = true
               set(...)
               -- A switch can add or take cards, which the Events page knows nothing of.
               if switch and c.requestRebuild then c.requestRebuild() end
@@ -496,6 +501,7 @@ local function openStep(index, ctx)
     end
     stand.held = { prefs = prefs, events = before }
     stand.unwritten = true
+    touched = false
     -- What a later change is compared with once this save is done.
     local done = { loaded = {} }
     for section, set in pairs(stand.loaded) do
@@ -542,7 +548,7 @@ local function openStep(index, ctx)
       putBack()
     end
     if stand.uncertain then return true end
-    local edited = stand.unwritten == true
+    local edited = touched or stand.unwritten == true
     for _, p in pairs(pages) do
       if edited then break end
       edited = p.hasUnsavedChanges()
