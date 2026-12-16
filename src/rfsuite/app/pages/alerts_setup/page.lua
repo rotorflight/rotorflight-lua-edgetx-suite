@@ -368,7 +368,14 @@ local function openStep(index, ctx)
   --   held       what the preferences held before the save under way: { prefs =, events = }
   --   uncertain  the writer was called and has not said yes: one that was stopped, or that could not
   --              finish replacing the file, may have left either on the card
-  local stand = { loaded = {} }
+  --   stored     what the preferences held when the pages loaded: key -> value, or nil without any
+  local function storedEvents(prefs)
+    if type(prefs) ~= "table" or type(prefs.audio_events) ~= "table" then return nil end
+    local copy = {}
+    for k, v in pairs(prefs.audio_events) do copy[k] = v end
+    return copy
+  end
+  local stand = { loaded = {}, stored = storedEvents(preferences) }
   local function mark(section, keys)
     local set = stand.loaded[section]
     if not set then set = {}; stand.loaded[section] = set end
@@ -419,15 +426,18 @@ local function openStep(index, ctx)
   -- rows, and the rows the pilot was shown and can operate, so that the alarm goes by what its card
   -- said. A page brings a stored value it does not offer into its range when it loads, so the two can
   -- differ. A row that did not stand on the screen keeps what is stored, and so does one that is
-  -- greyed or whose alarm is off when the save comes: no alarm goes by it.
-  local function keysToSave(section, now)
+  -- greyed or whose alarm is off when the save comes: no alarm goes by it. Nor is an unchanged row
+  -- written where the preferences (`held`) have got another value since the page loaded its own: the
+  -- one on the card is the older one then.
+  local function keysToSave(section, now, held)
     local set = changedKeys(section, now)
     if not set then return nil end
-    local stood = seen[section] or {}
+    local stood, stored = seen[section] or {}, stand.stored or {}
+    held = held or {}
     local function add(from, keys)
       if from ~= section then return end
       for k = 1, #keys do
-        if stood[keys[k]] and operable(section, keys[k], now) then set[keys[k]] = true end
+        if stood[keys[k]] and held[keys[k]] == stored[keys[k]] and operable(section, keys[k], now) then set[keys[k]] = true end
       end
     end
     for i = 1, #spec.switches do add(spec.switches[i].section, { spec.switches[i].key }) end
@@ -481,11 +491,7 @@ local function openStep(index, ctx)
       end,
     }, { __index = ctx2 })
     -- The Events pages hand their values over before the file is written.
-    local before = nil
-    if type(prefs) == "table" and type(prefs.audio_events) == "table" then
-      before = {}
-      for k, v in pairs(prefs.audio_events) do before[k] = v end
-    end
+    local before = storedEvents(prefs)
     stand.held = { prefs = prefs, events = before }
     stand.unwritten = true
     -- What a later change is compared with once this save is done.
@@ -496,7 +502,7 @@ local function openStep(index, ctx)
       done.loaded[section] = now
     end
     for section in pairs(stand.loaded) do
-      local keys = keysToSave(section, done.loaded[section])
+      local keys = keysToSave(section, done.loaded[section], before)
       if keys then
         sub.saveKeys = keys
         -- A write that raises is one that failed.
@@ -508,6 +514,7 @@ local function openStep(index, ctx)
         end
       end
     end
+    done.stored = storedEvents(prefs)
     if wanted then
       local err = "io"
       local write = ctx2.savePreferences
