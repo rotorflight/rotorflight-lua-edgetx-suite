@@ -548,7 +548,8 @@ local function run()
     check(world.Target.save(legacyId) == true, "former format only: saved")
     local fromOld = world.readStore(legacyPath)
     check(fromOld.craft.name == "Oldie" and fromOld.dashboard.overrides == true and fromOld.dashboard.cfg_system_grid_scheme == "dark"
-      and readFile((string.gsub(legacyPath, "%.lua$", ".ini"))) == iniBefore, "former format only: the store holds the old values and the edit")
+      and readFile((string.gsub(legacyPath, "%.lua$", ".ini"))) == nil and readFile((string.gsub(legacyPath, "%.lua$", ".ini.bak"))) == iniBefore,
+      "former format only: the store holds the old values and the edit, the former file is set aside unchanged")
     world.Target.clear()
     -- A read cut off at the instruction limit is raised on, and is no verdict on the file.
     assert(world.MP.saveByMcuId(MCU_B, { dashboard = { overrides = true } }))

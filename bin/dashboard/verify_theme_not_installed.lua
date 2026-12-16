@@ -762,7 +762,7 @@ if selfTest then
     { name = "the whole scan in one build", file = LOAD,
       'ui.themes = ui.themeScan.themes', 'ui.themes = lib.listThemes()' },
     { name = "a loading bar that stays empty", file = LOAD, '    local at = scan.progress() * share\n', '    local at = 0\n' },
-    { name = "a scan that gets no further loads for ever", file = LOAD, '    scan.stuck = true\n', '' },
+    { name = "a scan that gets no further loads for ever", file = LOAD, 'if scan.stops > STOPS_AT_ONE_PLACE then', 'if false then' },
     { name = "a scan that moved on taken for stuck", file = LOAD, '  if scan.stoppedAt ~= at then scan.stoppedAt, scan.stops = at, 0 end\n', '  scan.stops = scan.stops or 0\n' },
     { name = "a finished scan asks on every pass", file = LOAD, '    requestRebuild()\n    scan.asked = true\n', '    requestRebuild()\n' },
     { name = "the request noted before it is made", file = LOAD,

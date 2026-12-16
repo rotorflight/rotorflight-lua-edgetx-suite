@@ -27,8 +27,8 @@ first page.
 
 | Row | What it shows |
 | --- | --- |
-| *(the model's name)* | The craft name its flight controller reported when it was last connected. A model without one reads *Unnamed* and the first eight characters of its flight controller's id, for example *Unnamed (3a7f21c4)*; two models of the same name both get those eight characters, and the whole id where those are the same too. The button beside it says what the model uses and opens its page: *own theme:* and the theme, *own phase themes* where it chose a theme only for flying or after the flight, *theme missing* where a theme it chose for any phase is not installed, the number of theme settings that are *different*, *own settings off*, or *Standard*. |
-| *Unreadable* | A model whose file on the card cannot be read, with the first eight characters of its id, or the whole id where another unreadable file starts with the same eight. It cannot be opened. |
+| *(the model's name)* | The craft name its flight controller reported when it was last connected. A model without one reads *Unnamed* and the first eight characters of its flight controller's id, for example *Unnamed (3a7f21c4)*; two models of the same name both get those eight characters. Where another model's id starts with the same eight, the whole id is shown. The button beside it says what the model uses and opens its page: *own theme:* and the theme, *own phase themes* where it chose a theme only for flying or after the flight, *theme missing* where a theme it chose for any phase is not installed, the number of theme settings that are *different*, *own settings off*, or *Standard*. |
+| *Unreadable* | A model whose file on the card cannot be read, with the first eight characters of its id, or the whole id as above. It cannot be opened. |
 
 A model appears once its flight controller has been connected with this suite: that is when its
 file is written. A model whose settings are still in the file of an earlier release is listed too,
@@ -68,8 +68,9 @@ Model and standard values retain up to two decimal places without trailing zeros
 
 ## Notes
 
-- **Only the model's own file is written.** A save stores the model's values in its file on the
-  card and nowhere else. Editing a model while another one is connected does not reload the
+- **A model's values go into its own file only.** A save stores them in that model's file on the
+  card and nowhere else; saving a theme's settings for the connected model writes the radio's
+  settings file as well, as on the standard pages. Editing a model while another one is connected does not reload the
   dashboard, which keeps showing the connected model; saving the connected model's page reloads
   it, as every save of the connected model does.
 - **The list stays open when the link drops**; the model that was connected is then listed with the

@@ -28,6 +28,10 @@ local function loadModule(path)
   return nil
 end
 
+-- How often the read of one store may be stopped before it is listed as unreadable: opened from the
+-- dashboard, a file that costs more than a call may would be started over for ever.
+local STOPS_AT_ONE_STORE = 5
+
 local function isLimitStop(err)
   local fn = _G.rfsuite and _G.rfsuite.isCpuLimitError
   if type(fn) == "function" then return fn(err) == true end
@@ -97,8 +101,17 @@ function M.newJob()
       reader = CS.new({ name = "model preferences", schema = {
         craft = MP.MODEL_SCHEMA.craft, dashboard = MP.MODEL_SCHEMA.dashboard } })
     end
-    local from = record.form == "tmp" and record.path .. ".tmp" or record.path
-    local prefs, info = reader:load(from, { recover = false, legacy = record.form == "ini", messages = {} })
+    -- Counted before the read, since a stopped one does not come back here.
+    record.reads = (record.reads or 0) + 1
+    record.error = nil
+    local prefs, info
+    if record.reads <= STOPS_AT_ONE_STORE then
+      prefs, info = reader:load(record.path, { recover = false, legacy = record.form == "ini", messages = {} })
+      -- Under its own name first: a connect since the listing may have finished the save.
+      if record.form == "tmp" and type(info) == "table" and not info.found then
+        prefs, info = reader:load(record.path .. ".tmp", { recover = false, legacy = false, messages = {} })
+      end
+    end
     local err = type(info) == "table" and info.error or nil
     if err ~= nil and isLimitStop(err) then error(err, 0) end
     if type(info) ~= "table" or not info.found or err or type(prefs) ~= "table" then

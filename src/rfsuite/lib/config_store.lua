@@ -737,6 +737,19 @@ function Store:save(path, tbl, opts)
   return true
 end
 
+--- Sets a former file aside where the store is on the card: the store is what is read, so the former
+--- one is a leftover, and left in place it would be brought across again over a save that stopped
+--- before its rename. Answers false where the store is not there; nothing is parsed and no store written.
+function Store:setLegacyAside(luaPath, iniPath, opts)
+  if iniPath == luaPath or not fileExists(iniPath) or readWhole(luaPath) == nil then return false end
+  local backup = iniPath .. ".bak"
+  if fileExists(backup) then removeFile(backup) end
+  if not renameFile(iniPath, backup) then
+    sinkFor(opts)("warn", "%s: could not be set aside as %s", tostring(iniPath), tostring(backup))
+  end
+  return true
+end
+
 --- Brings a store held in the former INI format across, once. Safe to call on every load: it
 --- costs one failed open where there is nothing to do, and it can be interrupted at any point
 --- without losing either file.
@@ -759,13 +772,7 @@ function Store:migrate(luaPath, iniPath, opts)
 
   -- Both files present: the Lua one is what is read, so the INI is a leftover from a migration
   -- whose rename did not get through. Nothing is parsed and nothing is written.
-  if readWhole(luaPath) ~= nil then
-    if fileExists(backup) then removeFile(backup) end
-    if not renameFile(iniPath, backup) then
-      emit("warn", "%s: could not be set aside as %s", tostring(iniPath), tostring(backup))
-    end
-    return false
-  end
+  if self:setLegacyAside(luaPath, iniPath, opts) then return false end
 
   local src = readWhole(iniPath)
   if src == nil then

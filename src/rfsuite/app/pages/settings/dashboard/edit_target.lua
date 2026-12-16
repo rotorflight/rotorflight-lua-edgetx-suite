@@ -270,7 +270,12 @@ function M.save(readFor, standard)
   end
   local s = session()
   local target = s.dashboardEditTarget
+  -- A former file beside the store goes aside first: a connect would bring it across over a save that
+  -- stopped before its rename. Where the former file is all there is, it stays until this save is whole.
+  local legacyPath = configStore().legacyPath(target.path)
+  target.store:setLegacyAside(target.path, legacyPath)
   local ok, err = target.store:save(target.path, prefs)
+  if ok then target.store:setLegacyAside(target.path, legacyPath) end
   if not ok then
     log("error", "edit target %s not saved: %s", tostring(id), tostring(err))
     return false, err or "io"
