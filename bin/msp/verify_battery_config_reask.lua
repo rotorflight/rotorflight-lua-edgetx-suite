@@ -19,13 +19,15 @@
 --   re-asked        the connect read's three requests lost: the connect finishes without the
 --                   configuration, then the radio asks again while disarmed, the answer reaches
 --                   the session, and the alert sounds in the flight that follows;
+--   one name        the answer is stored under the name the connect read uses and under no other, also
+--                   where a page opened before had left an empty table under both;
 --   never answered  every request lost: the requests after the connect come no closer together
 --                   than the first pause and grow apart, one at a time;
 --   armed           the connect read lost and the craft armed before the first re-ask: no
 --                   request goes out while armed, and none after the disarm either -- the
---                   re-ask ends at the first arm of a connection. Also where the radio has no
---                   sensor rows for the armed state (the dashboard decodes its own telemetry) and
---                   where those rows are old: the arm the MSP runtime reads still ends it;
+--                   re-ask ends at the first arm of a connection. Also where the extra check of
+--                   the armed state's sensor rows (Msp.armedReading, replaced here) finds none or
+--                   only old ones: the arm the MSP runtime reads still ends it;
 --   link down       a link that armed (which ended its re-ask) goes down: no request while it is
 --                   down, and on the next link, whose connect read is lost too, the re-ask runs
 --                   again and reads the configuration;
@@ -56,6 +58,26 @@
 --   lost callback   the queue is cleared by a dropout too short to count as a disconnect, and the
 --                   re-ask's "cleared" callback is stopped before it runs: the re-ask is not left
 --                   waiting for it, and the configuration is read;
+--   next board      a configuration the re-ask brought in, then the link down and another flight
+--                   controller whose connect reads in front of the battery read go unanswered: the
+--                   session and the dashboard hold no configuration until its own read answers,
+--                   also where the disconnect was stopped part-way, where the link was lost while
+--                   armed, and where the next one reads armed before it is disarmed;
+--   next pack       the same with a pack of another cell count, no cell count sensor and a flight
+--                   controller set to detect the count: the dashboard's count is the new pack's;
+--   kept, held      the link lost while armed and back still flying: the configuration the re-ask
+--                   brought in is there on every cycle of the rest of the flight and the low-voltage
+--                   alert sounds, also where no armed reading confirms the flight;
+--   kept, late      the same with the first armed reading 5.2 to 5.6 s after the link is back, when the MSP
+--                   runtime no longer holds the armed state and the flight is not settled yet;
+--   pause           the event runtime is not called for ten seconds: the same configuration is there on
+--                   every pass after it, it is not asked for again, and the alert sounds in the next
+--                   flight;
+--   pause in flight the same pause while armed: nothing is dropped, and the alert sounds;
+--   second flight   after such a flight and its landing, with the same craft on the same link: the
+--                   configuration is read again, by the connect reads or, where those are lost or
+--                   were never started, by the re-ask, and the alert sounds in the next flight;
+--   API fails       the battery API never loads: it is tried after the pauses, not on every pass;
 --   no write        no MSP_SET_BATTERY_CONFIG (command 33) leaves the radio in any scenario.
 --
 -- Exit status: 0 green, 1 failed expectations, 2 invalid arguments.
@@ -120,6 +142,8 @@ local function apiFiles()
   return files
 end
 local API_FILES = apiFiles()
+-- MSP_SET_BATTERY_CONFIG frames over all scenarios.
+local allWrites = 0
 
 -- Per world: the cycle count, the battery configuration requests by cycle, the writes, the files
 -- played, and how many requests are still to be swallowed. Declared before pushFrame, which reads it.
@@ -178,12 +202,13 @@ local function newWorld(drop)
   w.forget = function()
     for k in pairs(written) do written[k] = nil end
   end
+  w.current = function(name) written[name] = true end
 
   local fcPush = Stubs.onPush
   Stubs.onPush = function(frameType, payload)
     if frameType == 0x7A or frameType == 0x7C then
       local cmd = requestCommand(payload)
-      if cmd == CMD_WRITE then w.writes = w.writes + 1 end
+      if cmd == CMD_WRITE then w.writes = w.writes + 1 allWrites = allWrites + 1 end
       if cmd == CMD_READ then
         w.reads[#w.reads + 1] = w.cycle
         if w.drop > 0 then
@@ -264,25 +289,16 @@ local function readsSince(c)
   return n
 end
 
-local function playedSince(c, fragment)
-  for i = 1, #w.played do
-    local p = w.played[i]
-    if p.cycle > c and string.find(p.path, fragment, 1, true) then return true end
-  end
-  return false
-end
-
 -- Arms, holds a low pack for LOW_CYCLES, disarms. Whether the low-voltage alert was played.
 --
--- The announcements are lib/audio.lua's Audio.process, called here on an owner of its own every
--- cycle of the flight: this world drives the dashboard through widget.background alone, which
--- leaves its start-up -- and with it its own announcement pass -- to a foreground call it never
--- gets. What the alert reads from the session is the session this world's connect and re-ask
--- filled; the owner carries only what telemetry would put on the dashboard's state, and turns
--- every other announcement off. This world has no sound pack, so the alert's file is not found
--- and Audio.process says so in its log instead of playing it: the alert counts as sounded when
--- the file is played or that line names it.
-local function lowPackFlight(widget)
+-- Whoever speaks counts. The dashboard's own announcements run in some of these worlds and not in others
+-- (its start-up is left to a foreground call this world never makes, or ends at its 25 s timeout), so
+-- lib/audio.lua's Audio.process is called here as well, on an owner that carries only what telemetry
+-- would put on the dashboard's state and has every other announcement off. Both take the warning line
+-- from the session this world's connect and re-ask filled, and both note the alert in the one throttle
+-- they share (`__rfsuiteLastLowVoltageAt`) when it is made, also where its sound file is missing.
+-- `flying`: the craft is armed already, so the flight goes on rather than starting with an arm.
+local function lowPackFlight(widget, flying)
   local Audio = _G.rfsuite.require("lib/audio.lua")
   local owner = {
     preferences = { audio_events = {
@@ -293,22 +309,23 @@ local function lowPackFlight(widget)
     state = { voltage = PACK_FULL / 100, batteryCellCount = 6, armed = false, armedSeen = true },
     audioState = {},
   }
-  local alerted = false
-  local opts = { log = function(msg)
-    if string.find(tostring(msg), "lowvbat", 1, true) then alerted = true end
-  end }
+  _G.__rfsuiteLastLowVoltageAt = nil
+  local function sounded() return (tonumber(_G.__rfsuiteLastLowVoltageAt) or 0) > 0 end
+  local opts = { log = function() end }
   local function step(armed, decivolts)
     cycle(widget, armed, decivolts)
     owner.state.armed = armed
     owner.state.voltage = decivolts / 100
     Audio.process(owner, opts)
   end
-  for _ = 1, 20 do step(false, PACK_FULL) end
-  local from = w.cycle
-  for _ = 1, 20 do step(true, PACK_FULL) end
+  if not flying then for _ = 1, 20 do step(false, PACK_FULL) end end
+  for _ = 1, 40 do step(true, PACK_FULL) end
+  -- A full pack is no reason for the alert: one that sounds here is not the one waited for.
+  if sounded() then return false end
   for _ = 1, LOW_CYCLES do step(true, PACK_LOW) end
+  local inFlight = sounded()
   for _ = 1, 20 do step(false, PACK_LOW) end
-  return alerted or playedSince(from, "lowvbat")
+  return inFlight
 end
 
 -- answered: one request for the connection, and the alert as the positive control.
@@ -347,6 +364,26 @@ do
   check(w.writes == 0, "re-asked: nothing is written", "writes: " .. w.writes)
 end
 
+-- one name: stored as the connect read stores it, also over the empty table an opened page leaves under
+-- both names; what a page reads afterwards is then what every reader gets.
+for _, planted in ipairs({ false, true }) do
+  local tag = planted and "one name, page opened before" or "one name"
+  local widget = newWorld(3)
+  check(connect(widget), tag .. ": the connect finishes")
+  local session = _G.rfsuite.session
+  if planted then
+    session.battery_config = {}
+    session.batteryConfig = session.battery_config
+  end
+  for _ = 1, REASK_WITHIN_CYCLES do
+    if configRead() then break end
+    cycle(widget, false)
+  end
+  check(configRead(), tag .. ": the configuration is read (control)")
+  check(session.batteryConfig == nil and type(session.battery_config) == "table"
+    and session.battery_config.batteryCellCount ~= nil, tag .. ": it is under the connect read's name alone")
+end
+
 -- never answered: a bounded, growing pace, one request at a time.
 do
   local widget = newWorld(1000)
@@ -375,7 +412,7 @@ do
 end
 
 -- armed: the craft armed before the first re-ask; nothing while armed, nothing after the disarm.
--- Three ways the radio answers for the armed state's sensor rows: as received, none at all, old.
+-- Three answers of the extra check of the armed state's sensor rows: the real one, none at all, old.
 for _, rows in ipairs({ "rows", "no rows", "old rows" }) do
   local tag = rows == "rows" and "armed" or ("armed, " .. rows)
   local widget = newWorld(3)
@@ -615,6 +652,275 @@ do
     "requests after the connect: " .. readsSince(after) .. " (connect read: " .. (readsSince(from) - readsSince(after)) .. ")")
 end
 
+-- The re-ask's own configuration in the session of a connection whose connect read was lost.
+local function reasked(tag, drop)
+  local widget, Msp = newWorld(drop or 3)
+  check(connect(widget), tag .. ": the connect finishes")
+  check(readWithin(widget, REASK_WITHIN_CYCLES) ~= nil, tag .. ": the re-ask reads the configuration (control)")
+  for _ = 1, 10 do cycle(widget, false) end
+  check(widget.state.battery_config ~= nil, tag .. ": the dashboard has it (control)")
+  return widget, Msp
+end
+
+-- Whether the session or the dashboard holds the first flight controller's configuration: the next one's
+-- gives 5000 mAh for the first profile (the replies built below).
+local function holdsOld(widget)
+  local session = _G.rfsuite.session
+  for _, config in ipairs({ session.batteryConfig or false, session.battery_config or false, widget.state.battery_config or false }) do
+    if type(config) == "table" and config.batteryCellCount ~= nil and config.batteryCapacity_0 ~= 5000 then return true end
+  end
+  return false
+end
+
+-- next board: nothing of the last flight controller's configuration reaches the next one.
+--   disarmed, armed  how the craft was when the link went;
+--   stopped          the call that publishes the disconnect is stopped (the runtime catches that and
+--                    the next pass goes on), in its first lines or behind the runner resets;
+--   armed on return  the next one reads armed before it is disarmed, so it passes for the same flight.
+for _, how in ipairs({ "disarmed", "disarmed, stopped", "armed", "armed, stopped", "armed on return" }) do
+  local tag = "next board, " .. how
+  local widget = reasked(tag)
+  local wasArmed = string.sub(how, 1, 5) == "armed"
+  if wasArmed then for _ = 1, 50 do cycle(widget, true) end end
+  local session = _G.rfsuite.session
+  local stops, wanted = 0, string.find(how, "stopped", 1, true) and 1 or 0
+  if wanted == 1 then
+    -- publishConnected(false) writes rfConnected right after isConnected: the write raises once.
+    rawset(session, "rfConnected", nil)
+    setmetatable(session, { __newindex = function(t, k, v)
+      if k == "rfConnected" and v == false and stops == 0 then
+        stops = 1
+        error("CPU limit (simulated)")
+      end
+      rawset(t, k, v)
+    end })
+  end
+  for _ = 1, 60 do cycle(widget, nil) end
+  setmetatable(session, nil)
+  check(stops == wanted, tag .. ": the disconnect was stopped as asked (control)", "stops: " .. stops)
+  if not wasArmed then
+    check(not configRead() and widget.state.battery_config == nil, tag .. ": no configuration is left once the link is down")
+  end
+  -- The next one: other capacities, and the two connect reads in front of its battery read are lost.
+  w.forget()
+  w.block[14], w.block[70] = true, true
+  local reply = { table.unpack(FC.replies[CMD_READ]) }
+  reply[16], reply[17] = 0x88, 0x13
+  local previous = FC.dynamicReply
+  FC.dynamicReply = function(cmd, data)
+    if cmd == CMD_READ then return reply end
+    if previous then return previous(cmd, data) end
+  end
+  if how == "armed on return" then for _ = 1, 80 do cycle(widget, true) end end
+  -- A lost flight is settled first, and the radio reads the armed state: two seconds at most.
+  local settle = how == "disarmed" and 1 or 20
+  for _ = 1, settle do cycle(widget, false) end
+  local before, held, passes = #w.reads, 0, 0
+  for _ = 1, 900 do
+    cycle(widget, false)
+    if #w.reads > before then break end
+    passes = passes + 1
+    if holdsOld(widget) then held = held + 1 end
+  end
+  if wanted == 0 then
+    check(passes > 200, tag .. ": the battery read waits behind the two lost ones (control)", "cycles: " .. passes)
+  end
+  check(held == 0, tag .. ": the old configuration is not there", "held on " .. held .. " of " .. passes .. " cycles")
+  readWithin(widget, 100)
+  FC.dynamicReply = previous
+  local config = session.batteryConfig or session.battery_config
+  check(type(config) == "table" and config.batteryCapacity_0 == 5000, tag .. ": the configuration read then is its own",
+    "capacity: " .. tostring(type(config) == "table" and config.batteryCapacity_0))
+  check(w.writes == 0, tag .. ": nothing is written", "writes: " .. w.writes)
+end
+
+-- next pack: 6 cells configured on the first, 5 cells detected on the second.
+do
+  local widget = reasked("next pack")
+  for _ = 1, 60 do cycle(widget, nil) end
+  w.forget()
+  Stubs.sensors["Cel#"] = nil
+  local reply = { table.unpack(FC.replies[CMD_READ]) }
+  reply[3] = 0
+  for i = 28, 33 do reply[i] = 0 end
+  local previous = FC.dynamicReply
+  FC.dynamicReply = function(cmd, data)
+    if cmd == CMD_READ then return reply end
+    if previous then return previous(cmd, data) end
+  end
+  -- The connect tasks hold back every telemetry value but the armed state, so the voltage is put on the
+  -- sensor here, as a radio with the sensor of its own has it. The two reads in front of the battery read
+  -- are lost, so the voltage is there well before the configuration.
+  w.block[14], w.block[70] = true, true
+  local early = 0
+  for _ = 1, 600 do
+    Stubs.sensors["Vbat"] = 20.9
+    w.current("Vbat")
+    cycle(widget, false, 2090)
+    if not configRead() and widget.state.voltage == 20.9 and widget.state.batteryCellSource == "voltage"
+      and widget.state.batteryCellCount == 5 then early = early + 1 end
+  end
+  FC.dynamicReply = previous
+  local config = _G.rfsuite.session.batteryConfig or _G.rfsuite.session.battery_config
+  check(early > 0, "next pack: the count is taken from the voltage before the configuration is there (control)", "cycles: " .. early)
+  check(type(config) == "table" and config.batteryCellCount == 0, "next pack: its flight controller detects the count (control)")
+  check(widget.state.batteryCellCount == 5, "next pack: 20.9 V is taken for 5 cells",
+    "cells: " .. tostring(widget.state.batteryCellCount) .. ", from the " .. tostring(widget.state.batteryCellSource))
+end
+
+-- kept, held: the same flight keeps its configuration, confirmed as armed or not.
+for _, rows in ipairs({ "rows", "no rows" }) do
+  local tag = "kept, held, " .. rows
+  local widget, Msp = reasked(tag)
+  local reading = Msp.armedReading
+  if rows == "no rows" then Msp.armedReading = function() return nil end end
+  local missing, cycles = 0, 0
+  local function fly(n, armed)
+    for _ = 1, n do
+      cycle(widget, armed)
+      cycles = cycles + 1
+      if not configRead() then missing = missing + 1 end
+    end
+  end
+  fly(50, true)
+  fly(60, nil)
+  w.forget()
+  fly(150, true)
+  check(missing == 0, tag .. ": the configuration is there on every cycle", "missing on " .. missing .. " of " .. cycles)
+  check(widget.state.battery_config ~= nil, tag .. ": the dashboard has it")
+  check(lowPackFlight(widget, true), tag .. ": the low-voltage alert sounds in the flight that goes on")
+  Msp.armedReading = reading
+end
+
+-- kept, late: no armed state at all, neither a frame nor the radio's last value, until just before the
+-- flight would be given up. `script`: the radio's background script decodes the frames, so the sensor is
+-- there between two passes and the suite's own lookup finds it some passes later; the connect tasks run
+-- until then and read the configuration anew, so it is compared with a connect whose read was answered.
+for _, case in ipairs({ { 51 }, { 53 }, { 55 }, { 53, true }, { 55, true } }) do
+  local silent, script = case[1], case[2]
+  local tag = "kept, late, " .. silent / 10 .. " s" .. (script and ", script" or "")
+  local function fly(widget, Msp)
+    for _ = 1, 50 do cycle(widget, true) end
+    for _ = 1, 60 do cycle(widget, nil) end
+    w.forget()
+    local missing, let, lag = 0, 0, 0
+    w.noArm = true
+    for _ = 1, silent do
+      Stubs.sensors["ARM"], Stubs.sensors["STAT"] = nil, nil
+      cycle(widget, true)
+      if Msp.getState().lastArmed ~= true then let = let + 1 end
+      if not configRead() then missing = missing + 1 end
+    end
+    if not script then w.noArm = nil end
+    for i = 1, 100 do
+      if script then
+        Stubs.sensors["ARM"] = 1
+        w.current("ARM")
+      end
+      cycle(widget, true)
+      if Msp.getState().lastArmed ~= true then lag = i end
+      if not configRead() then missing = missing + 1 end
+    end
+    w.noArm = nil
+    return missing, let, lag
+  end
+  local allowed = 0
+  if script then
+    local widget, Msp = newWorld(0)
+    check(connect(widget), tag .. ": the connect whose read is answered finishes")
+    for _ = 1, 110 do cycle(widget, false) end
+    allowed = fly(widget, Msp)
+  end
+  local widget, Msp = reasked(tag)
+  local missing, let, lag = fly(widget, Msp)
+  check(let > 0, tag .. ": the armed state was let go before (control)", "cycles: " .. let)
+  if script then check(lag > 1, tag .. ": the MSP runtime sees the arm later (control)", "cycles: " .. lag) end
+  check(missing == allowed, tag .. ": the configuration is there as after a connect whose read was answered",
+    "missing on " .. missing .. " cycles, there on " .. allowed)
+  check(lowPackFlight(widget, true), tag .. ": the low-voltage alert sounds in the flight that goes on")
+end
+
+-- pause: the tool was opened and closed, nothing else. No disconnect was seen, so the configuration
+-- stays as one the connect read does: the same table from the first pass on, and nothing is asked.
+do
+  local widget = reasked("pause")
+  local session = _G.rfsuite.session
+  local kept = session.battery_config
+  check(type(kept) == "table", "pause: the configuration is there before it (control)")
+  for _ = 1, 100 do Stubs.tick() end
+  local asked, other = #w.reads, 0
+  for _ = 1, 300 do
+    cycle(widget, false)
+    if session.battery_config ~= kept or session.batteryConfig ~= nil then other = other + 1 end
+  end
+  check(other == 0, "pause: the same configuration is there on every pass", "not on " .. other .. " of 300")
+  check(#w.reads == asked, "pause: it is not asked for again", "requests: " .. (#w.reads - asked))
+  check(lowPackFlight(widget), "pause: the low-voltage alert sounds in the next flight")
+end
+
+-- pause in flight: nothing is dropped, and nothing is silenced.
+do
+  local widget = reasked("pause in flight")
+  for _ = 1, 50 do cycle(widget, true) end
+  for _ = 1, 100 do Stubs.tick() end
+  local missing = 0
+  for _ = 1, 100 do
+    cycle(widget, true)
+    if not configRead() or widget.state.battery_config == nil then missing = missing + 1 end
+  end
+  check(missing == 0, "pause in flight: the configuration is there on every cycle", "missing on " .. missing .. " of 100")
+  check(lowPackFlight(widget, true), "pause in flight: the low-voltage alert sounds")
+end
+
+-- second flight: the configuration is back for it, whichever way.
+for _, how in ipairs({ "read", "read lost", "disconnect stopped" }) do
+  local tag = "second flight, " .. how
+  local widget = reasked(tag)
+  for _ = 1, 50 do cycle(widget, true) end
+  local session, stops = _G.rfsuite.session, 0
+  if how == "disconnect stopped" then
+    rawset(session, "rfConnected", nil)
+    setmetatable(session, { __newindex = function(t, k, v)
+      if k == "rfConnected" and v == false and stops == 0 then
+        stops = 1
+        error("CPU limit (simulated)")
+      end
+      rawset(t, k, v)
+    end })
+  end
+  for _ = 1, 60 do cycle(widget, nil) end
+  setmetatable(session, nil)
+  if how == "disconnect stopped" then check(stops == 1, tag .. ": the disconnect was stopped (control)") end
+  w.forget()
+  for _ = 1, 150 do cycle(widget, true) end
+  local from = #w.reads
+  if how == "read lost" then w.drop = 3 end
+  for _ = 1, 600 do cycle(widget, false) end
+  -- The connect read makes three requests; the fourth is the re-ask's.
+  check(#w.reads - from >= (how == "read lost" and 4 or 1), tag .. ": the configuration is asked for after the landing",
+    "requests: " .. (#w.reads - from))
+  check(configRead(), tag .. ": and it is there before the next flight")
+  check(lowPackFlight(widget), tag .. ": the low-voltage alert sounds in the next flight")
+  check(w.writes == 0, tag .. ": nothing is written", "writes: " .. w.writes)
+end
+
+-- API fails: the battery API file never loads.
+do
+  local widget = newWorld(3)
+  check(connect(widget), "API fails: the connect finishes")
+  local utils = _G.rfsuite.utils
+  local loader = utils.loadScriptUncached
+  local tries = 0
+  utils.loadScriptUncached = function(path, ...)
+    if string.find(path, "api/battery_config.lua", 1, true) then tries = tries + 1 return nil end
+    return loader(path, ...)
+  end
+  for _ = 1, 600 do cycle(widget, false) end
+  utils.loadScriptUncached = loader
+  check(tries >= 2 and tries <= 5, "API fails: tried a few times in a minute, not on every pass", "tries: " .. tries)
+  check(readWithin(widget, 700) ~= nil, "API fails: the configuration is read once the file loads")
+end
+
 -- load fails: the module's first load raises.
 do
   local widget = newWorld(3)
@@ -636,7 +942,7 @@ do
     at and ("after " .. at .. " cycles") or "not within 400 cycles")
 end
 
--- blocked queue: a 30 s blocker in front, the re-ask's add raises after insertion.
+-- blocked queue: a 90 s blocker in front, the re-ask's add raises after insertion.
 do
   local widget, Msp = newWorld(3)
   check(connect(widget), "blocked queue: the connect finishes")
@@ -790,6 +1096,7 @@ do
     at and ("after " .. at .. " cycles") or "not within 400 cycles")
 end
 
+check(allWrites == 0, "no scenario writes a battery configuration", "writes: " .. allWrites)
 if failures > 0 then
   print(failures .. " of " .. checks .. " expectations failed")
   os.exit(1)
