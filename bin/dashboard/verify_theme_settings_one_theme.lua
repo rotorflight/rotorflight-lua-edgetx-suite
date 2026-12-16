@@ -16,11 +16,12 @@ local MCU = "0123456789ABCDEF01234567"
 local USER = "/SCRIPTS/RFSUITE/user/dashboard/"
 local SYSTEM_FOLDERS = { "deck", "default", "grid", "urban" }
 
-local failures, checks = 0, 0
+local failures, checks, failed = 0, 0, {}
 local function check(ok, label)
   checks = checks + 1
   if not ok then
     failures = failures + 1
+    failed[#failed + 1] = label
     if not selfTest then print("FAIL " .. label) end
   end
 end
@@ -40,10 +41,11 @@ local function writeFile(path, text)
 end
 
 -- A source change applied to a file as it is loaded, for the self-test.
+-- The page that uses the list alone is what the other is compared with, so it stays unchanged.
 local mutation = nil
-local function mutated(file)
+local function mutated(file, asItIs)
   local text = string.gsub(assert(readFile(file)), "\r\n", "\n")
-  if mutation and mutation.file == file then
+  if mutation and mutation.file == file and not asItIs then
     local first, last = string.find(text, mutation[1], 1, true)
     if first == nil or string.find(text, mutation[1], last + 1, true) ~= nil then
       error("mutation anchor not found exactly once: " .. mutation[1])
@@ -94,7 +96,7 @@ local function newWorld(opts)
       if opts.hide and string.find(path, opts.hide, 1, true) then return nil end
     end
     if string.find(path, "app/pages/settings/dashboard/lib.lua", 1, true) then
-      local chunk = mutated(LIB)
+      local chunk = mutated(LIB, opts.listOnly)
       return function(...)
         local lib = chunk(...)
         if opts.listOnly then lib.readTheme = function() return nil end end
@@ -111,7 +113,7 @@ local function newWorld(opts)
   world.modelFile = MP.buildPath(MCU)
   world.Preferences = _G.rfsuite.require("lib/preferences.lua")
   world.prefs = world.Preferences.load()
-  world.Page = mutated(PAGE)()
+  world.Page = mutated(PAGE, opts.listOnly)()
   return world
 end
 
@@ -225,6 +227,7 @@ local function run()
   for _, scope in ipairs({ "settings", "model" }) do
     local menuId = "settings_dashboard_" .. scope .. "_" .. hex("system/default") .. "_look_page"
     local files = {}
+    local key = "cfg_system_default_v_min"
     for i, listOnly in ipairs({ true, false }) do
       local world = newWorld({ listOnly = listOnly })
       local before = scope == "model" and readFile(world.modelFile) or readFile(world.Preferences.getPath())
@@ -244,6 +247,13 @@ local function run()
       check(ok and moved and saved and world.report and world.report.ok == true,
         scope .. " save: a value changed and saved (" .. tostring(moved) .. " " .. tostring(err or text) .. ")")
       check(after ~= nil and after ~= before, scope .. " save: the file changed")
+      -- The minimum voltage, moved by a tenth from its default 18.0: in the file edited and not in the other.
+      local other = scope == "model" and files[i].radio or files[i].model
+      local stored = load(after or "")
+      stored = stored and stored() or {}
+      local value = type(stored.dashboard) == "table" and stored.dashboard[key] or nil
+      check(tonumber(value) == 18.1, scope .. " save: the changed value is in the file (" .. tostring(value) .. ")")
+      check(not has(other or "", key), scope .. " save: the other file does not carry it")
     end
     check(files[1].radio == files[2].radio and files[1].model == files[2].model, scope .. " save: the same bytes both ways")
   end
@@ -256,6 +266,28 @@ local function run()
   ok, text = build(world, default)
   local _, whole = build(newWorld({}), default)
   check(ok and text == whole, "stopped while reading the theme: drawn by the next build (" .. text .. ")")
+
+  -- The picked model connects while the card refuses the theme's init.lua: the module is made anew for
+  -- it, from the theme the page already read.
+  local OTHER = "FEDCBA9876543210FEDCBA98"
+  world = newWorld({ setup = own })
+  local MP = _G.rfsuite.require("lib/model_preferences.lua")
+  assert(MP.saveByMcuId(OTHER, { dashboard = { overrides = true }, craft = { name = "Bravo" } }))
+  local Target = _G.rfsuite.require("app/pages/settings/dashboard/edit_target.lua")
+  assert(Target.set(OTHER))
+  local ownModel = "settings_dashboard_model_" .. hex("user/mine") .. "_page"
+  ok, text = build(world, ownModel)
+  check(ok and has(text, "Only with this model connected"), "picked model not connected: the page says so (" .. text .. ")")
+  local session = _G.rfsuite.session
+  session.mcu_id, session.modelPreferences = OTHER, MP.loadByMcuId(OTHER, true)
+  local load = _G.loadScript
+  _G.loadScript = function(path, mode)
+    if string.find(path, "user/dashboard/mine/init.lua", 1, true) then return nil end
+    return load(path, mode)
+  end
+  ok, text = build(world, ownModel)
+  check(ok and has(text, "MARK-MINE"), "picked model connects: its page is drawn without reading the theme again (" .. text .. ")")
+  Target.clear()
 
   -- Read once while the page is open, and again by a Reload, which shows a theme changed meanwhile.
   world = newWorld({ setup = own })
@@ -270,14 +302,22 @@ local function run()
 end
 
 if selfTest then
+  -- `by`: the check that has to fail, so that a change is not counted for another check's failure.
   local MUTATIONS = {
-    { name = "every theme read again", file = PAGE, '  local theme = DashboardLib.readTheme(path)\n', '  local theme = nil\n' },
-    { name = "no list where the folder gives no theme", file = PAGE,
+    { name = "every theme read again", file = PAGE, by = "only its own init.lua is read",
+      '  local theme = DashboardLib.readTheme(path)\n', '  local theme = nil\n' },
+    { name = "no list where the folder gives no theme", file = PAGE, by = "from the index: the theme's rows are drawn",
       '  return DashboardLib.getThemeByPath(DashboardLib.getConfigurableThemes(DashboardLib.listThemes()), path)\n', '  return nil\n' },
-    { name = "a standalone theme taken", file = PAGE, 'return DashboardLib.getConfigurableThemes({ theme })[1] end', 'return theme end' },
-    { name = "the shipped theme of the same name taken", file = LIB, '    if src.source == source then\n', '    if true then\n      source = src.source\n      wanted = asThemePath(source, folder)\n' },
-    { name = "the theme kept over a Reload", file = PAGE, '  ui.activeThemeConfigPath = nil\n  ui.activePageId = nil\n  ui.activeScope = nil\n  ui.activeEdited = nil\n  ui.activeRefused = nil\n  ui.activePage = nil\n  ui.activeTheme = nil\n  ui.activeModule = nil\n  ui.loadError = nil\n  ui.reloadOwed = "callback"\n', '  ui.reloadOwed = "callback"\n' },
-    { name = "a stop while a theme is read taken for a missing theme", file = LIB,
+    { name = "a standalone theme taken", file = PAGE, by = "standalone theme: no settings",
+      'return DashboardLib.getConfigurableThemes({ theme })[1] end', 'return theme end' },
+    { name = "the shipped theme of the same name taken", file = LIB, by = "own theme named as a shipped one: the own one",
+      '    if src.source == source then\n', '    if true then\n      source = src.source\n      wanted = asThemePath(source, folder)\n' },
+    { name = "the theme kept over a Reload", file = PAGE, by = "Reload: the theme is read again",
+      '  ui.activeTheme = nil\n  ui.activeModule = nil\n  ui.loadError = nil\n  ui.reloadOwed = "callback"\n',
+      '  ui.activeModule = nil\n  ui.loadError = nil\n  ui.reloadOwed = "callback"\n' },
+    { name = "the theme read again for a new module", file = PAGE, by = "drawn without reading the theme again",
+      '  if theme == nil or theme.path ~= path then theme = findTheme(path) end\n', '  theme = findTheme(path)\n' },
+    { name = "a stop while a theme is read taken for a missing theme", file = LIB, by = "stopped while reading the theme: raised on",
       '  local ok, chunk = pcall(loadScript, initPath, "t")\n  if not ok then raiseLimitStop(chunk) end\n  if not (ok and chunk) then\n',
       '  local ok, chunk = pcall(loadScript, initPath, "t")\n  if not (ok and chunk) then\n' },
   }
@@ -290,7 +330,7 @@ if selfTest then
   local bad = 0
   for _, m in ipairs(MUTATIONS) do
     mutation = m
-    failures, checks = 0, 0
+    failures, checks, failed = 0, 0, {}
     local applies, setupErr = pcall(mutated, m.file)
     local ok, err = true, nil
     m.handedOut = nil
@@ -298,11 +338,14 @@ if selfTest then
     if applies and not m.handedOut then applies, setupErr = false, "the changed source was never loaded" end
     print(string.format("self-test %s: %d of %d checks fail%s", m.name, failures, checks, ok and "" or (" (raised: " .. tostring(err) .. ")")))
     if not applies then print("  not set up: " .. tostring(setupErr)) end
-    if not applies or failures == 0 then bad = bad + 1 end
+    local caught = false
+    for _, label in ipairs(failed) do caught = caught or string.find(label, m.by, 1, true) ~= nil end
+    if applies and not caught then print("  not caught by: " .. m.by) end
+    if not applies or not caught then bad = bad + 1 end
   end
   Stubs.releaseCard()
   if bad > 0 then
-    print("FAIL self-test: " .. bad .. " mutation(s) passed every check")
+    print("FAIL self-test: " .. bad .. " change(s) not caught by the check named for them")
     os.exit(1)
   end
   os.exit(0)

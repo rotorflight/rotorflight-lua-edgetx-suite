@@ -366,7 +366,10 @@ local function loadThemeModule(ctx)
   -- The module goes first: a build stopped at the instruction limit between here and the new
   -- module leaves no module paired with an identity it was not made for.
   ui.activeModule = nil
-  local theme = findTheme(path)
+  -- Kept where only the module is made anew (the picked model connected), so a card that refuses the
+  -- read just then costs the page nothing; a Reload clears it and reads the theme again.
+  local theme = ui.activeTheme
+  if theme == nil or theme.path ~= path then theme = findTheme(path) end
   ui.activeThemeConfigPath = path
   ui.activePageId = pageId
   ui.activeScope = scope

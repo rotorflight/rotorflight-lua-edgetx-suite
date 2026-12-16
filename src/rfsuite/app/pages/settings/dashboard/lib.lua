@@ -457,8 +457,9 @@ function M.listThemes(forceRefresh)
 end
 
 --- The one installed theme `path` names, as the scan would list it, read without the others: a
---- page about a single theme needs no list, whose cost grows with every installed theme. Nil where
---- its folder holds no theme.
+--- page about a single theme needs no list, whose cost grows with every installed theme. Its `id` is
+--- its place in a list, so here it is always 1: a theme is known by its path. Nil where its folder
+--- holds no theme.
 function M.readTheme(path)
   local wanted = normalizePath(path)
   if not wanted then return nil end
