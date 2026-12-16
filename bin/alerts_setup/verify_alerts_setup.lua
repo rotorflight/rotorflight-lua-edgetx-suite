@@ -830,6 +830,8 @@ local function runAt(W, H, lang)
   local setAll = set
   set = function(on) setAll(on); events.tpwr_limit = true end
   kept(LINK, "link", "tpwr_alert", "tpwr_max", 333, 100, "telemetry_lost")
+  kept(ESC, "esc", "esc_load", "esc_load_hold", 45, 30, "esc_temperature")
+  kept(ESC, "esc", "mcu_temperature", "mcu_threshold", 35, 40, "esc_temperature")
   set = setAll
   set(false)
 
@@ -941,6 +943,7 @@ local function runAt(W, H, lang)
   local SAVES = {
     { LINK, { { "link", "lq_alert" }, { "link", "telemetry_lost" } } },
     { BATTERY, { { "voltage", "voltage_alert" }, { "fuel", "fuel_alerts" }, { "connect", "pack_not_full" } } },
+    { CONNECT, { { "connect", "model_announcement" }, { "profiles", "pid_profile" }, { "adjustment", "adjustment_events" } } },
   }
   local function change(list)
     for _, r in ipairs(list) do edited(r[1], r[2], not configOf(r[1]).config[r[2]]) end
