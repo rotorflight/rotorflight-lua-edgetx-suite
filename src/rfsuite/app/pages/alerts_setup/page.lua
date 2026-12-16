@@ -86,10 +86,13 @@ local function openStep(index, ctx)
         -- The screen stands until the next one is built, so a control can still report a change after
         -- the topic is closed. It is dropped: the Events page behind it has let go of its state.
         for i = 1, #built do
-          local set = built[i].set
+          local set, switch = built[i].set, built[i].type == "toggle"
           if set then
             built[i].set = function(...)
-              if pages[section] then return set(...) end
+              if not pages[section] then return end
+              set(...)
+              -- A switch can add or take cards, which the Events page knows nothing of.
+              if switch and c.requestRebuild then c.requestRebuild() end
             end
           end
         end
