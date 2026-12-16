@@ -1,0 +1,7 @@
+{
+  "id": "page-scroll-keep",
+  "name": "A page keeps its scroll across its own rebuild",
+  "commands": [
+    "lua5.3 bin/ui/verify_page_scroll_keep.lua"
+  ]
+}
