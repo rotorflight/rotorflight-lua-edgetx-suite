@@ -1050,6 +1050,64 @@ local function runAt(W, H, lang)
   end
   set(false)
 
+  -- ── A close or a first build the radio stops halfway ──
+  -- The host catches either, and keeps the page's module. `stoppedAt` runs fn and stops it after `at`
+  -- instructions; it answers whether it came to that.
+  local function stoppedAt(at, fn)
+    local stopped = false
+    pcall(function()
+      debug.sethook(function() debug.sethook(); stopped = true; error("CPU limit", 0) end, "", at)
+      fn()
+      debug.sethook()
+    end)
+    debug.sethook()
+    return stopped
+  end
+  -- The page is built again as it was left, with no close before it.
+  local function comeBack() Stubs.lvgl.trees = {}; M.buildUI(); passes(10) end
+  if W >= 700 then
+    local wrong, tried, at = "", 0, 1
+    while wrong == "" do
+      set(false); events.lq_alert, events.lq_warn, events.lq_critical = true, 70, 50
+      open(LINK, 10); walkCards()
+      if not stoppedAt(at, getPage().onClose) then break end
+      tried = tried + 1
+      -- The other entry has opened the topic in between and saved another level.
+      events.lq_warn = 85
+      comeBack()
+      edited("link", "telemetry_lost", true)
+      save(true)
+      if events.lq_warn ~= 85 or events.telemetry_lost ~= true then
+        wrong = at .. ": telemetry_lost " .. tostring(events.telemetry_lost) .. ", the level " .. tostring(events.lq_warn)
+      end
+      at = at + 1
+    end
+    check(wrong, "", "a close stopped at any instruction: the next visit leaves a level saved since as it is")
+    check(tried > 20, true, "a close was stopped (instrument)")
+    set(false); events.lq_warn, events.lq_critical, events.link_haptic = nil, nil, nil
+
+    wrong, tried, at = "", 0, 1
+    open(LINK)
+    while wrong == "" do
+      getPage().onClose()
+      local page = getPage()
+      local stopped = stoppedAt(at, function()
+        page.build({ children = {}, x = 0, y = 0, w = W, h = H, i18n = state.i18n, preferences = prefs, menu = state.menu,
+          requestRebuild = function() end })
+      end)
+      local past = find(page.build, "w").step ~= nil
+      tried = tried + 1
+      comeBack()
+      edited("link", "telemetry_lost", true)
+      if not shows("Unsaved changes") then wrong = tostring(at) end
+      if past or not stopped then break end
+      at = at + 1
+    end
+    check(wrong, "", "a first build stopped at any instruction: a change is still called unsaved")
+    check(tried > 20, true, "a first build was stopped (instrument)")
+    open(LINK); set(false)
+  end
+
   -- A save that leaves the topic open is what the next change is compared with.
   open(LINK)
   all("toggle")[1].set(1); save(true)

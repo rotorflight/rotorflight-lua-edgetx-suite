@@ -64,8 +64,10 @@ function M.new(def)
   end
 
   local function closeStep()
-    if w.step and type(w.step.close) == "function" then pcall(w.step.close) end
+    -- Let go first: a pass stopped in the close (the CPU limit) then leaves no step that looks open.
+    local step = w.step
     w.step, w.cards, w.noteHeights, w.overview = nil, nil, nil, nil
+    if step and type(step.close) == "function" then pcall(step.close) end
   end
 
   local function openStep(index, ctx)
@@ -298,7 +300,8 @@ function M.new(def)
   function page.build(ctx)
     ensureDeps()
     local i18n = ctx.i18n
-    if not palette then
+    -- What is asked for here is set last, so a build stopped in between (the CPU limit) does all of it again.
+    if not w.unsavedText then
       local Schemes = loadModule("lib/color_schemes.lua")
       local general = ctx.preferences and ctx.preferences.general
       palette = Schemes.colors(Schemes.name(general and general.color_scheme))
@@ -459,9 +462,12 @@ function M.new(def)
   end
 
   function page.onClose()
-    closeStep()
-    if type(def.close) == "function" then def.close() end
+    -- The host keeps this module and catches a close that is stopped (the CPU limit). So the visit ends
+    -- first, and the next one starts anew whatever the rest of this got to.
+    local step = w.step
     w = {}
+    if step and type(step.close) == "function" then pcall(step.close) end
+    if type(def.close) == "function" then def.close() end
     Common, Frame, palette, t = nil, nil, nil, nil
   end
 
