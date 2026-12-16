@@ -549,7 +549,7 @@ local function runAt(W, H, lang)
 
   -- Each switch that decides about cards does so in the press itself, whatever its Events page asks for:
   -- Pack Not Full has no row under it there, so that page has no reason to draw itself again.
-  for _, menuId in ipairs({ BATTERY, LINK }) do
+  for menuId, bring in pairs({ [BATTERY] = 4, [LINK] = 8, [ESC] = 3, [STATES] = 1 }) do
     set(false); open(menuId)
     local unmoved, pressedAny = "", 0
     while true do
@@ -578,7 +578,7 @@ local function runAt(W, H, lang)
       press("Continue")
     end
     check(unmoved, "", "every switch that brings cards moves the count at once")
-    check(pressedAny >= 4, true, "such switches were pressed (instrument)")
+    check(pressedAny, bring, "such switches were pressed (instrument)")
   end
   set(false)
 
