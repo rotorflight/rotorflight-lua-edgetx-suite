@@ -115,6 +115,10 @@ function Rig.new(opts)
       apiVersion = opts.apiVersion or "12.10",
       activeProfile = 0,
       activeRateProfile = 0,
+      -- What a connect that went through leaves behind. Without it the event runtime would ask
+      -- for the battery configuration again (tasks/events/battery_config_reask.lua), and that
+      -- read would sit among the requests these checks count.
+      battery_config = { batteryCellCount = 6 },
     },
     require = function(path)
       if modules[path] == nil then
