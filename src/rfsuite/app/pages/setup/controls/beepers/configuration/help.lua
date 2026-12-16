@@ -12,13 +12,11 @@ return function(ctx)
   local t = Common and Common.pageT("setup_beepers") or function(_, _, fb) return fb end
   local i18n = ctx.i18n
 
-  local help_p1 = t(i18n, "help_p1", "Configure analog beeper conditions and DShot beacon behavior.")
-  local help_p2 = t(i18n, "help_p2", "ESC Beacon page controls beacon tone and conditions.")
-
-  local parts = { help_p1, help_p2 }
+  -- One sentence for the page; each row's own ? carries its specifics.
+  local help_p1 = t(i18n, "help_p1", "Choose when the flight controller's buzzer sounds; ESC Beacon lets the ESCs beep through the motors on signal loss or with the Beeper switch.")
 
   return {
     title = t(i18n, "help_title", "Beepers Help"),
-    message = table.concat(parts, "\n\n")
+    message = help_p1
   }
 end

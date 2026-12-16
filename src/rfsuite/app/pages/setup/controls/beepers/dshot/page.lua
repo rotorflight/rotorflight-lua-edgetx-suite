@@ -23,8 +23,10 @@ local t = nil
 -- Each label is a key and fallback pair in the form the packager translates in place, so an
 -- installed suite shows it in the pilot's language.
 local DSHOT_FIELDS = {
-  { bit = 1, labelKey = "field_rx_lost", labelFallback = "RX lost" },
-  { bit = 9, labelKey = "field_rx_set", labelFallback = "RX set" }
+  { bit = 1, labelKey = "field_rx_lost", labelFallback = "RX lost",
+    help = { labelKey = "help_dshot_rx_lost", labelFallback = "Lets the ESCs beep through the motors after signal loss, once armed since power-up, while disarmed with the motors stopped." } },
+  { bit = 9, labelKey = "field_rx_set", labelFallback = "RX set",
+    help = { labelKey = "help_dshot_rx_set", labelFallback = "Lets the ESCs beep through the motors while the Beeper mode is switched on from the radio, disarmed with the motors stopped." } }
 }
 
 local ui = {
@@ -283,6 +285,9 @@ function M.build(ctx)
   local w = ctx.w
   local h = ctx.h
   local i18n = ctx.i18n
+  -- The suite's own help view for the rows' `?`. Without it the control opens the radio's message box,
+  -- which stops the tool's run() while it is up: a link that goes and comes back behind it is not seen.
+  local openHelp = ctx.openHelp
 
   if ui.loading or ui.saving then
     local titleText = ui.loading and "@i18n(app.loading)@" or "@i18n(app.saving)@"
@@ -326,10 +331,12 @@ function M.build(ctx)
     function(val)
       ui.config.dshotBeaconTone = val
       ui.dirty = true
-      if type(ui.runtime.requestRebuild) == "function" then
-        ui.runtime.requestRebuild()
-      end
-    end
+    end,
+    {
+      helpText = pageText(i18n, "help_dshot_tone", "Selects which of the five DShot beacon tones the ESCs play through the motors."),
+      helpTitle = pageText(i18n, "dshot_tone", "ESC beacon tone"),
+      onHelp = openHelp
+    }
   )
 
   -- Condition switches
@@ -347,22 +354,28 @@ function M.build(ctx)
       function(v)
         setDshotConditionEnabled(def.bit, v)
         ui.dirty = true
-        if type(ui.runtime.requestRebuild) == "function" then
-          ui.runtime.requestRebuild()
-        end
-      end
+      end,
+      {
+        helpText = pageText(i18n, def.help.labelKey, def.help.labelFallback),
+        helpTitle = label,
+        onHelp = openHelp
+      }
     )
   end
 
-  if ui.dirty then
-    children[#children + 1] = {
-      type = "label",
-      x = x + 16, y = cursorY + 10,
-      text = pageText(i18n, "unsaved_changes", "Unsaved changes"),
-      color = Palette.accent,
-      font = SMLSIZE
-    }
-  end
+  -- Always drawn, empty while nothing is unsaved: a function text follows ui.dirty on every pass,
+  -- so a change does not have to rebuild the page to show it (a rebuild puts the page back at its
+  -- top and the rotary focus on its first control).
+  local unsavedText = pageText(i18n, "unsaved_changes", "Unsaved changes")
+  children[#children + 1] = {
+    type = "label",
+    x = x + 16, y = cursorY + 10,
+    text = function()
+      return ui.dirty and unsavedText or ""
+    end,
+    color = Palette.accent,
+    font = SMLSIZE
+  }
 end
 
 function M.canSave()
