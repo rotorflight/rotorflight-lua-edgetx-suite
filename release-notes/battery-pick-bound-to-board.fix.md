@@ -1,0 +1,1 @@
+- **A pack picked at the battery prompt writes its profile only to the helicopter its capacities were read on (`lib/battery_pick`, `widgets/dashboard`)** (#1339)

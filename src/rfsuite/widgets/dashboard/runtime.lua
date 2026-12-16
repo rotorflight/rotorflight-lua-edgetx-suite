@@ -2183,7 +2183,9 @@ local function batteryPickApplyStep(self)
   -- picked twice.
   local write = { press = press }
   pick.writing = write
-  local queued, why = BatteryPick.applyProfile(target, { reason = "battery pick", answer = function(ok)
+  local config = self.state.battery_config
+  local link = type(config) == "table" and config.link or nil
+  local queued, why = BatteryPick.applyProfile(target, { reason = "battery pick", link = link, answer = function(ok)
     if self.state.batteryPick ~= pick or pick.writing ~= write then
       widgetLog(self, "battery pick answer ignored: the pick was replaced", "debug")
       return

@@ -621,6 +621,53 @@ do
   check(got("A", from, CHOICE) == "176 250", "battery: a profile pressed is stored on its board (control)", got("A", from, CHOICE))
 end
 
+-- A pack picked in the dashboard, whose profile is written with the pick.
+local function pickPack()
+  local widget = w.widget
+  -- In any of its methods: on screen the dashboard puts another one in place of its own refresh.
+  local apply
+  for _, method in pairs(widget) do apply = apply or find(method, "batteryPickApplyStep") end
+  assert(type(apply) == "function", "the battery pick's step was not found")
+  widget.preferences = widget.preferences or {}
+  widget.preferences.flightlog = { enabled = true, set_fc_profile = true }
+  local pick = widget.state.batteryPick
+  pick.loaded, pick.byId, pick.boardProfile = true, { A1 = { id = "A1", profile = 2 } }, nil
+  widget._batteryPickRequest = "A1"
+  apply(widget)
+  return pick.applied
+end
+
+do
+  newWorld()
+  w.full = true
+  run(20)
+  local from = w.cycle
+  local applied = pickPack()
+  run(60)
+  check(applied == "queued" and got("A", from, CHOICE) == "176 250", "battery: a pack picked writes its profile to its board (control)", tostring(applied) .. " " .. got("A", from, CHOICE))
+end
+
+-- Two losses in one flight; after the second another board answers, without saying who it is.
+for _, gap in ipairs({ 15, 60 }) do
+  newWorld()
+  w.full = true
+  run(20)
+  w.armed = true
+  run(20)
+  lose(gap)
+  back("A")
+  run(60)
+  lose(gap)
+  w.armed = false
+  local from = w.cycle
+  w.board, w.mute, w.linkDown = "B", { [UID] = true, [101] = true, [73] = true }, false
+  run(20)
+  local applied = pickPack()
+  run(400)
+  check(applied == "queued", "battery: after two losses of " .. gap / 10 .. " s a pack can be picked (control)", tostring(applied))
+  check(got("B", from, CHOICE) == "", "battery: after two losses of " .. gap / 10 .. " s a pack picked does not reach the second board", got("B", from, CHOICE))
+end
+
 -- The second board does not answer the reads that come before its battery configuration, so what is offered is still
 -- what the first one had; the long gap runs the connect sequence again, the short one does not.
 for _, gap in ipairs({ 15, 60 }) do
