@@ -273,6 +273,9 @@ function M.save(readFor, standard)
   end
   local s = session()
   local target = s.dashboardEditTarget
+  -- Before the write, so a stop after it cannot leave the runtime with the older settings.
+  local Msp = _G.__rfsuite_msp_runtime_module
+  if type(Msp) == "table" and type(Msp.modelFileChanging) == "function" then Msp.modelFileChanging(id) end
   local ok, err = target.store:save(target.path, prefs)
   if not ok then
     -- What the card holds now depends on the step that failed: the copy goes, and the next use reads it.

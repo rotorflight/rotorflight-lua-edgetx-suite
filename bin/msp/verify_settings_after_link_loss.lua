@@ -1254,6 +1254,30 @@ do
   run(widget, 20)
   check(_G.rfsuite.session.modelPreferences == newer, "newer settings in the session are the ones put back", tostring(alertType()))
 end
+-- The model's page saves the model's file while the link is away in flight: what is put back is what the file
+-- holds then, so a later save of the session does not take the page's change back.
+do
+  local widget, mcu = connected("dashboard", true)
+  w.armed = true
+  run(widget, 50)
+  w.linkDown = true
+  run(widget, 10)
+  local Target = _G.rfsuite.require("app/pages/settings/dashboard/edit_target.lua")
+  local Store = _G.rfsuite.require("lib/model_preferences.lua")
+  check(_G.rfsuite.session.mcu_id == nil and Target.set(mcu) == true, "saved while away: the model is edited without its board")
+  local prefs = Target.tableFor(mcu)
+  prefs.dashboard.model_theme_preflight = "system/grid"
+  check(Target.save(mcu) == true, "saved while away: written")
+  w.linkDown = false
+  run(widget, 40)
+  local session = _G.rfsuite.session
+  local function theme(p) return type(p) == "table" and type(p.dashboard) == "table" and p.dashboard.model_theme_preflight or nil end
+  check(session.mcu_id == mcu and alertType() == 1 and theme(session.modelPreferences) == "system/grid",
+    "saved while away: the settings put back are the file's", tostring(theme(session.modelPreferences)))
+  assert(Store.saveByMcuId(mcu, session.modelPreferences))
+  check(theme(Store.loadByMcuId(mcu, true)) == "system/grid", "saved while away: a save of the session keeps the change")
+  Target.clear()
+end
 for _, loss in ipairs({ 2, 10, 60 }) do
   local widget, mcu = connected("service", true)
   w.armed = true

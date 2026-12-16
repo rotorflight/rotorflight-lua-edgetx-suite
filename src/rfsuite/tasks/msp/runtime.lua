@@ -877,6 +877,18 @@ local function settleIdentity(armed)
   local held = state.heldIdentity
   if held == nil then return armed end
   if reading == true and current == true then
+    -- The model's file was written while the link was away (modelFileChanging): what was put aside is older.
+    if held.fileChanged then
+      if not ModelPreferences then ModelPreferences = loadModule("lib/model_preferences.lua") end
+      local prefs, filePath
+      if ModelPreferences and type(ModelPreferences.loadByMcuId) == "function" then
+        prefs, filePath = ModelPreferences.loadByMcuId(held.mcuId, true)
+      end
+      if type(prefs) == "table" and prefs.loadError == nil then
+        held.modelPreferences, held.modelPreferencesFile = prefs, filePath
+      end
+      held.fileChanged = nil
+    end
     state.identityRestored = true
     for i = 1, #IDENTITY_FIELDS do state.values[IDENTITY_FIELDS[i]] = held[IDENTITY_FIELDS[i]] end
     publish()
@@ -1290,6 +1302,14 @@ function Runtime.setModelPreferences(prefs, filePath)
     _G.rfsuite.session.modelPreferences = prefs
     _G.rfsuite.session.modelPreferencesFile = filePath
   end
+end
+
+--- Said before a model's file is written past the session, which a page does for a model without its board.
+--- Settings put aside for that model on a link lost in flight are then read from the file again when they
+--- are put back: published as they were, the next save of the session would write them over the file.
+function Runtime.modelFileChanging(mcuId)
+  local held = state.heldIdentity
+  if held ~= nil and held.mcuId == mcuId then held.fileChanged = true end
 end
 
 function Runtime.getState()
