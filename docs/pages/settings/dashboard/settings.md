@@ -141,6 +141,7 @@ it for another page.
   do. A theme's page whose opening needs more is built again on the next pass, so there it can
   take a moment longer to appear than from the radio's tool list. A stop at that limit is not
   shown as a theme whose settings could not be loaded.
+- A theme's page reads that theme alone, so themes added to the card do not make it slower to open.
 
 ## Related
 

@@ -456,6 +456,23 @@ function M.listThemes(forceRefresh)
   return job.themes
 end
 
+--- The one installed theme `path` names, as the scan would list it, read without the others: a
+--- page about a single theme needs no list, whose cost grows with every installed theme. Nil where
+--- its folder holds no theme.
+function M.readTheme(path)
+  local wanted = normalizePath(path)
+  if not wanted then return nil end
+  local source, folder = string.match(wanted, "^(%a+)/(.+)$")
+  for i = 1, #SCAN_SOURCES do
+    local src = SCAN_SOURCES[i]
+    if src.source == source then
+      local theme = scanEntry(folder, src.load, source, 1, nil)
+      if theme and theme.path == wanted then return theme end
+    end
+  end
+  return nil
+end
+
 function M.invalidateThemeCache()
   refreshDebug()
   themesCache = nil

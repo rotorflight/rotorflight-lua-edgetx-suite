@@ -136,9 +136,6 @@ local DashboardLib = nil
 local M = {}
 
 local ui = {
-  loaded = false,
-  themes = nil,
-  configurableThemes = nil,
   activeThemeConfigPath = nil,
   activePageId = nil,
   activeScope = nil,
@@ -297,32 +294,22 @@ local function setContextPage(ctx)
   end
 end
 
--- Asked once per page module, not on every call: the build, a save and a reload all reach the
--- theme through here, and opened from the dashboard the build runs under the widget's per-call
--- instruction limit. The module is loaded afresh when the page opens, so a theme copied onto the
--- card is found at the next open, and Reload clears the list to ask again.
-local function ensureThemes()
-  ensureDeps()
-  if ui.themes ~= nil then return end
-  -- Both lists or neither: a build stopped between the two would otherwise leave the themes
-  -- listed and the configurable ones missing, and every later build would find no theme to load.
-  local themes = DashboardLib.listThemes()
-  ui.configurableThemes = DashboardLib.getConfigurableThemes(themes)
-  ui.themes = themes
-end
-
-local function ensureLoaded(prefs)
-  if ui.loaded then return end
-  ensureThemes()
-
-  ui.loaded = true
+-- The theme this page is for, where it has settings to show. Its own folder is read and no other
+-- theme's: opened from the dashboard the build runs under the widget's per-call instruction limit,
+-- and reading every installed theme took about half of it with the shipped ones alone. The whole
+-- list is asked only where that folder gives no theme, so what it finds another way is still found.
+-- Read when the page opens and after a Reload, not on every call (loadThemeModule keeps it).
+local function findTheme(path)
+  local theme = DashboardLib.readTheme(path)
+  if theme ~= nil then return DashboardLib.getConfigurableThemes({ theme })[1] end
+  return DashboardLib.getThemeByPath(DashboardLib.getConfigurableThemes(DashboardLib.listThemes()), path)
 end
 
 -- Every hook that reaches the theme's module comes through here, so this is where the scope is
 -- set: before anything of the module runs, because the module reads and saves through the
 -- library without being told which half of the configuration it is editing.
 local function loadThemeModule(ctx)
-  ensureThemes()
+  ensureDeps()
 
   local path, pageId, scope = themePathFromMenu(ctx)
   DashboardLib.setEditScope(scope)
@@ -379,7 +366,7 @@ local function loadThemeModule(ctx)
   -- The module goes first: a build stopped at the instruction limit between here and the new
   -- module leaves no module paired with an identity it was not made for.
   ui.activeModule = nil
-  local theme = DashboardLib.getThemeByPath(ui.configurableThemes, path)
+  local theme = findTheme(path)
   ui.activeThemeConfigPath = path
   ui.activePageId = pageId
   ui.activeScope = scope
@@ -468,7 +455,7 @@ function M.getHeaderActions()
 end
 
 
--- What a Reload throws away: the theme lists and the theme's module, so both are read afresh and
+-- What a Reload throws away: the theme and the theme's module, so both are read afresh and
 -- the module's factory runs again. Only then is the Reload owed nothing but the theme's own reload.
 local function discardForReload()
   -- With a model picked, every module the theme files returned is dropped from the cache too: a
@@ -480,9 +467,6 @@ local function discardForReload()
     for key in pairs(madeOffline) do madeOffline[key] = nil end
     editTarget().forget()
   end
-  ui.loaded = false
-  ui.themes = nil
-  ui.configurableThemes = nil
   ui.activeThemeConfigPath = nil
   ui.activePageId = nil
   ui.activeScope = nil
@@ -502,7 +486,6 @@ function M.onReload(ctx)
   discardForReload()
   ensureDeps()
 
-  ensureLoaded(ctx.preferences)
   local module = loadThemeModule(ctx)
   -- A refused module is not reloaded either: its reload reads the session, the connected model.
   if type(module) == "table" and type(module.onReload) == "function" and not editRefused(module)
@@ -614,7 +597,6 @@ function M.build(ctx)
     emitLog("theme settings reload stopped before its module was discarded, discarded by the build", "debug")
     discardForReload()
   end
-  ensureLoaded(ctx.preferences)
   ui.runtime.setRequestRebuild(ctx.requestRebuild)
 
   local module = loadThemeModule(ctx)
@@ -755,8 +737,6 @@ function M.onClose()
   if DashboardLib then DashboardLib.setEditScope(nil) end
   EditTarget = nil
   Common.resetPageState(ui)
-  ui.themes = nil
-  ui.configurableThemes = nil
   ui.activeThemeConfigPath = nil
   ui.activePageId = nil
   ui.activeScope = nil
