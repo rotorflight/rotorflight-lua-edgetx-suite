@@ -297,7 +297,17 @@ function M.new(def)
     Frame.append(children, Frame.metrics(ctx.w, ctx.h), palette, spec)
   end
 
+  -- Ends the visit first and closes its step then, so a pass stopped in the close (the CPU limit)
+  -- leaves no visit behind that looks open.
+  local function endVisit(visit)
+    local step = w.step
+    w = { visit = visit }
+    if step and type(step.close) == "function" then pcall(step.close) end
+  end
+
   function page.build(ctx)
+    -- The host keeps this module between two visits, and a visit's own close may never have run.
+    if ctx.visit ~= nil and ctx.visit ~= w.visit then endVisit(ctx.visit) end
     ensureDeps()
     local i18n = ctx.i18n
     -- What is asked for here is set last, so a build stopped in between (the CPU limit) does all of it again.
@@ -444,7 +454,9 @@ function M.new(def)
     end
     if ok then
       log("info", "step " .. tostring(w.index) .. " written")
-      if ctx and type(ctx.onSaved) == "function" then ctx.onSaved() end
+      -- What is written is written: a way on that is stopped (the CPU limit) is no failed save. The
+      -- pilot then stays on the card, with nothing unsaved, and presses again.
+      if ctx and type(ctx.onSaved) == "function" then pcall(ctx.onSaved) end
       return true
     end
     log("warn", "step " .. tostring(w.index) .. " not written: " .. tostring(err))
@@ -462,11 +474,7 @@ function M.new(def)
   end
 
   function page.onClose()
-    -- The host keeps this module and catches a close that is stopped (the CPU limit). So the visit ends
-    -- first, and the next one starts anew whatever the rest of this got to.
-    local step = w.step
-    w = {}
-    if step and type(step.close) == "function" then pcall(step.close) end
+    endVisit()
     if type(def.close) == "function" then def.close() end
     Common, Frame, palette, t = nil, nil, nil, nil
   end

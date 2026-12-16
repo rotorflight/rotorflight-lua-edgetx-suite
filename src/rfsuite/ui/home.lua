@@ -1012,6 +1012,10 @@ local function syncActivePageModule()
   if state.activePageMenuId == currentMenuId then
     return
   end
+  -- Which visit this is, for a page that keeps something for one visit only (`ctx.visit`). Counted
+  -- before the outgoing page is released: the release can be stopped at the instruction limit, and the
+  -- page's module is kept all the same, so its own close is no proof that a visit has ended.
+  state.pageVisit = (state.pageVisit or 0) + 1
 
   -- Take the outgoing page's reads back before it is released. Every one of them carries a
   -- processReply that closes over the widgets this rebuild is about to destroy, so a reply that
@@ -3414,6 +3418,7 @@ local function buildScene()
         w = contentW,
         h = pageBodyH,
         armed = isArmed,
+        visit = state.pageVisit,
         i18n = state.i18n,
         preferences = state.preferences,
         menu = state.menu,
