@@ -27,7 +27,8 @@ The page opens on a list of sensor groups -- Battery, Voltage, Current, Temperat
 ESC 2, RPM, Barometer, Gyro, GPS, Status, Profiles, Control, System and Debug. Each row shows how
 many of the group's sensors are switched on, of all the group offers (for example `5 / 7`).
 The chevron opens the group, which shows a switch for each of its sensors and nothing else; Back
-returns to the list, and Back on the list leaves the page.
+returns to the list, and Back on the list leaves the page. A group and the list each open at their
+top; a sensor switched on or off leaves the group where it is.
 Sensor names are translated like the rest of the page.
 
 Switches changed in one group are kept while another group is opened, and Save writes all of

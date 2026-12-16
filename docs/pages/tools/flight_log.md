@@ -33,7 +33,8 @@ registry are not tabs of their own: they keep the tab they came from marked and 
 naming what they show, the flight's date and time and the pack's name.
 
 Back steps out of whatever was opened before it leaves the page: an open pack editor, then a
-flight or a pack detail, then a filtered flight list, then the page itself.
+flight or a pack detail, then a filtered flight list, then the page itself. Each of these views,
+a tab and the next or previous part of the flight list open at their top.
 
 Every switch and number on the *Settings* tab and in the pack editor has its own `?` beside it
 with what that setting does; *Id* and *Name*, which are typed in, have none. The `?` in the page
