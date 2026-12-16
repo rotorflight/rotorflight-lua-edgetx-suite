@@ -405,8 +405,7 @@ local function restorePendingModelName()
 end
 
 -- Whether the session holds a battery configuration read from the flight controller: the readers
--- take `batteryConfig` first, and a table without a cell count is not a reply (the Battery page
--- puts an empty one in place while its own read is out).
+-- take `batteryConfig` first, and a table without a cell count is not a reply.
 local function batteryConfigMissing(session)
   local config = session.batteryConfig or session.battery_config
   return type(config) ~= "table" or config.batteryCellCount == nil

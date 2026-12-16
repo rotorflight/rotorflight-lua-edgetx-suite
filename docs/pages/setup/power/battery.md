@@ -52,6 +52,10 @@ values for every profile.
   the radio before starting the flight-controller save, even if that save is refused or fails;
   a failure to save the model preferences is reported with its reason, separately from the
   flight-controller outcome.
+- The page can be saved right after connecting, also while the suite is still reading the battery
+  configuration itself: the save uses the record read before. A value changed before the first
+  record has arrived is not saved: Save is refused, and **Reload** reads the flight controller's
+  values in place of the change.
 - **When the flight controller uses a saved value.** Capacity, maximum cell voltage and the
   profile apply at once. The cell count and the warning and minimum cell voltage are taken when
   the flight controller detects a pack, so with a pack connected they apply at the next plug-in
