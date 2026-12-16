@@ -411,11 +411,18 @@ function M.new(def)
       onHeader = function() w.overview = true; requestRebuild() end
     })
 
+    -- Whether this card is still the one the flow stands on: a press or a change can reach the old screen
+    -- once the pilot has gone on and the next one is not drawn yet.
+    local drawnStep, drawnCard = w.step, w.card
+    local function stands()
+      return w.step == drawnStep and w.card == drawnCard and not w.pendingStep and not w.overview
+    end
+
     -- A change on the card builds the page again only when it decides whether this card is the
     -- step's last: the forward button then changes its text.
     local last = w.card >= #cards
     local blockCtx = setmetatable({
-      frame = Frame, metrics = m, palette = palette,
+      frame = Frame, metrics = m, palette = palette, stands = stands,
       requestRebuild = function()
         if not w.step then return end
         if (w.card >= #currentCards(ctx)) ~= last and ctx.requestRebuild then
@@ -435,11 +442,10 @@ function M.new(def)
       end
       y = nextY
     end
-    -- The button does what it says: one that still stands after its card was left (pressed twice, or a
-    -- redraw that was stopped) only asks for the screen again, so a Continue never saves.
-    local drawnStep, drawnCard = w.step, w.card
+    -- The button does what it says: where the card was left or a switch on it has changed what comes
+    -- next, it only asks for the screen again, so a Continue never saves.
     local function press()
-      if w.step ~= drawnStep or w.card ~= drawnCard or w.pendingStep or w.overview then requestRebuild(); return end
+      if not stands() or (w.card >= #currentCards(ctx)) ~= last then requestRebuild(); return end
       forward()
     end
     Frame.appendForward(children, m, palette, not last and t(i18n, "continue", "Continue")

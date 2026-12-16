@@ -90,6 +90,11 @@ local function openStep(index, ctx)
           if set then
             built[i].set = function(...)
               if not pages[section] then return end
+              -- Nor on a card the pilot has left for one that is not drawn yet.
+              if c.stands and not c.stands() then
+                if c.requestRebuild then c.requestRebuild() end
+                return
+              end
               set(...)
               -- A switch can add or take cards, which the Events page knows nothing of.
               if switch and c.requestRebuild then c.requestRebuild() end

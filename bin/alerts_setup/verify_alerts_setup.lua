@@ -1054,6 +1054,55 @@ local function runAt(W, H, lang)
     check(events.link_haptic == nil and getPage().hasUnsavedChanges(), true, "and saves nothing")
     set(false)
 
+    -- A Continue whose card has become the last one while it stands: it must not save either.
+    events.pack_not_full = true
+    open(BATTERY)
+    for _ = 1, MAX_PRESSES do
+      local w = flow()
+      local here = false
+      for _, it in ipairs(w.cards[w.card].items) do if it.key == "pack_not_full" then here = true end end
+      if here then break end
+      press("Continue")
+    end
+    local toggles, goOn = all("toggle"), button("Continue")
+    local from, fromCard = place()
+    check(goOn ~= nil and value(toggles[#toggles].get) == true, true, "Pack Not Full's card says Continue (instrument)")
+    toggles[#toggles].set(0)
+    if goOn then goOn.press() end
+    check(events.pack_not_full == true and state.pendingSaveAction == nil, true, "that Continue saves nothing")
+    passes()
+    local now, nowCard = place()
+    check(now == from and nowCard == fromCard and events.pack_not_full == true and button("Next topic") ~= nil, true,
+      "the card stays and its button says Next topic")
+    press("Next topic")
+    check(events.pack_not_full == false and place() == 2, true, "which saves and goes on")
+
+    -- A change on a topic that was left and still stands on the screen: refused, so nothing is lost unseen.
+    set(false); events.fuel_alerts, events.fuel_haptic_below_zero = true, false
+    open(BATTERY)
+    while button("Continue") do press("Continue") end
+    local haptic = all("toggle")[1]
+    check(haptic ~= nil and button("Next topic") ~= nil, true, "the last card of Battery has a switch (instrument)")
+    button("Next topic").press()
+    local left3 = flow().step
+    if haptic then haptic.set(1) end
+    check(left3 ~= nil and left3.dirty(), false, "a topic that was left takes no change from its old screen")
+    passes()
+    check(place(), 2, "and the next topic opens")
+    set(false); events.fuel_haptic_below_zero = nil
+
+    -- The host stopped between taking a build off and making it: the build is still owed.
+    open(LINK)
+    local realBuild, asked2 = M.buildUI, 0
+    local owedThen
+    M.buildUI = function() asked2 = asked2 + 1; owedThen = state.sceneBuildOwed; error("CPU limit", 0) end
+    state.pendingBuildUI = true
+    pcall(Home.run, 0)
+    M.buildUI = realBuild
+    check(asked2 == 1 and owedThen == true and state.pendingBuildUI == false, true, "a build is owed from before it is taken off")
+    passes(3)
+    check(state.sceneBuildOwed, false, "and is made on the next pass")
+
     -- A way on that is stopped after the write is no failed save.
     open(LINK); edited("link", "telemetry_lost", true)
     local went, told = 0, 0
