@@ -375,11 +375,14 @@ local function openStep(index, ctx)
     for k = 1, #keys do set[keys[k]] = value(section, keys[k]) end
   end
 
-  -- The changed rows of one section as a set of keys, or nil.
-  local function changedKeys(section)
+  -- The changed rows of one section as a set of keys, or nil. `now` holds what the rows hold where the
+  -- caller has read them already: a save is the dearest pass, and each reading goes through the page.
+  local function changedKeys(section, now)
     local set = nil
     for key, was in pairs(stand.loaded[section]) do
-      if value(section, key) ~= was then
+      local holds
+      if now then holds = now[key] else holds = value(section, key) end
+      if holds ~= was then
         set = set or {}
         set[key] = true
       end
@@ -404,10 +407,11 @@ local function openStep(index, ctx)
   end
 
   -- Whether a row can be operated as things stand: the row that frees it, where it has one, is on.
-  local function operable(section, key)
+  local function operable(section, key, now)
     local on = eventsPage(section).freedBy(key)
     if not on then return true end
-    local v = value(section, on)
+    local v = now[on]
+    if v == nil then v = value(section, on) end
     return v == true or (type(v) == "number" and v ~= 0)
   end
 
@@ -416,14 +420,14 @@ local function openStep(index, ctx)
   -- said. A page brings a stored value it does not offer into its range when it loads, so the two can
   -- differ. A row that did not stand on the screen keeps what is stored, and so does one that is
   -- greyed or whose alarm is off when the save comes: no alarm goes by it.
-  local function keysToSave(section)
-    local set = changedKeys(section)
+  local function keysToSave(section, now)
+    local set = changedKeys(section, now)
     if not set then return nil end
     local stood = seen[section] or {}
     local function add(from, keys)
       if from ~= section then return end
       for k = 1, #keys do
-        if stood[keys[k]] and operable(section, keys[k]) then set[keys[k]] = true end
+        if stood[keys[k]] and operable(section, keys[k], now) then set[keys[k]] = true end
       end
     end
     for i = 1, #spec.switches do add(spec.switches[i].section, { spec.switches[i].key }) end
@@ -492,7 +496,7 @@ local function openStep(index, ctx)
       done.loaded[section] = now
     end
     for section in pairs(stand.loaded) do
-      local keys = keysToSave(section)
+      local keys = keysToSave(section, done.loaded[section])
       if keys then
         sub.saveKeys = keys
         -- A write that raises is one that failed.
