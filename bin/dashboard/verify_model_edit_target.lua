@@ -783,6 +783,47 @@ local function run()
     world.session.mcu_id, world.session.modelPreferences = MCU_A, world.MP.loadByMcuId(MCU_A, true)
     world.Target.clear()
 
+    -- B picked, Default's Info bar page, a choice changed; B's file cannot be read at the Save nor when the page
+    -- is drawn again, and then it can: the change is still there, and the next Save stores it.
+    do
+      world.themes[#world.themes + 1] = { id = 3, path = "system/default", name = "Default", source = "system", folder = "default",
+        configurePath = _G.rfsuite.paths.core .. "/widgets/dashboard/themes/default/configure.lua", pages = { { id = "bar", title = "Info bar" } } }
+      local menuBar = "settings_dashboard_model_" .. hex("system/default") .. "_bar_page"
+      local function drawBar()
+        local children = {}
+        local ok, err = pcall(Page.build, { children = children, x = 0, y = 0, w = 800, h = 400, preferences = world.radio, i18n = nil,
+          requestRebuild = function() end, menu = { getCurrentMenuId = function() return menuBar end } })
+        check(ok, "Info bar: drawn (" .. tostring(err) .. ")")
+        for _, c in ipairs(children) do if c.type == "choice" then return c end end
+        return nil
+      end
+      Page = mutated(PAGE)()
+      world.Target.set(MCU_B)
+      local side = drawBar()
+      check(side ~= nil, "Info bar: a choice to change (instrument)")
+      if side then
+        local was = side.get()
+        local want = was == 1 and 2 or 1
+        side.set(want)
+        local good = readFile(world.pathB)
+        local function put(text) local h = assert(io.open(world.pathB, "w")) h:write(text) h:close() end
+        put("not a store {")
+        local refused = saveOn(menuBar)
+        check(refused ~= nil and refused.ok ~= true and drawBar() == nil, "Info bar, file unreadable: the Save is refused, no field drawn")
+        put(good)
+        side = drawBar()
+        check(side ~= nil and side.get() == want, "Info bar, file readable again: the change is still on the page")
+        local report = saveOn(menuBar)
+        Page = mutated(PAGE)()
+        world.Target.set(MCU_B)
+        side = drawBar()
+        check(report ~= nil and report.ok == true and side ~= nil and side.get() == want, "Info bar: the next Save stores it ("
+          .. tostring(report and report.message) .. ")")
+      end
+      world.Target.clear()
+      world.themes[#world.themes] = nil
+    end
+
     -- A picked and connected, its Urban page open, and A's link drops with a change unsaved: the page
     -- stays open, keeps the change and saves it into A's file without a reload; a change made in the
     -- gap is saved after A is back; and with B's board connected instead, the page still names and
@@ -1001,6 +1042,8 @@ if selfTest then
     { name = "a failed read not tried again by the Save", 'if picked and picked.mcuId == readFor then picked.unreadable = nil end', '' },
     { name = "a failed read not tried again by the theme settings page", file = PAGE,
       'if pickOnSession() and editTarget().current() == nil then editTarget().forget() end', '' },
+    { name = "the theme's module made anew after a failed read", file = PAGE,
+      'if edited == nil and scope == "model" and pickOnSession() and ui.activeModule ~= nil', 'if false and ui.activeModule ~= nil' },
     { name = "a failed read not tried again by the page's build", file = PAGE, '  ensureDeps()\n  retryFailedRead()\n  ui.builtKey = nil', '  ensureDeps()\n  ui.builtKey = nil' },
     { name = "a failed read tried again for any model", 'if picked and picked.mcuId == readFor then', 'if picked then' },
     { name = "a board identifying saved without the reload signal",

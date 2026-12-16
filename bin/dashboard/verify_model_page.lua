@@ -1229,6 +1229,25 @@ local function run()
     check(rows >= 20 and n < 8000, "list build: " .. rows .. " rows without a button stay cheap (" .. n .. " instructions, bound 8000)")
   end
 
+  -- 28c. The same for a page full of rows whose label goes on a line above the button.
+  do
+    local world = newWorld()
+    for i = 1, 30 do
+      assert(world.MP.saveByMcuId(string.format("ABABABAB%016X", i), { dashboard = {}, craft = { name = "A B C D E F G H" } }))
+    end
+    local realSize = lcd.sizeText
+    lcd.sizeText = function(text) return #text * 7, 14 end
+    readAll(world, 300)
+    local n = 0
+    debug.sethook(function() n = n + 1 end, "", 1)
+    local drawn = build(world, 460)
+    debug.sethook()
+    lcd.sizeText = realSize
+    local rows = 0
+    for _, c in ipairs(drawn) do if c.type == "label" and c.w == 460 and string.find(c.text, "(ABABABAB0", 1, true) then rows = rows + 1 end end
+    check(rows >= 20 and n < 12000, "list build: " .. rows .. " rows with a line of their own stay cheap (" .. n .. " instructions, bound 12000)")
+  end
+
   -- 29. One wakeup puts at most ten stores in order.
   do
     local world = newWorld()
@@ -1670,6 +1689,37 @@ local function run()
     check(string.find(texts(children), "Bravo - Connect once to edit", 1, true) ~= nil, "cut off save, no question to show: Back goes to the list (" .. texts(children) .. ")")
   end
 
+  -- The same radio, and one read of B's file that failed at the Save: Back asks the card again, and where the
+  -- file can be read the change is not dropped.
+  do
+    local world = newWorld()
+    local select = choice(openModel(world, "Bravo"), "Theme")
+    select.set(indexOf(select, "Urban"))
+    local good = readFile(world.paths.B)
+    local f = assert(io.open(world.paths.B, "w")) f:write("not a store {") f:close()
+    save(world)
+    f = assert(io.open(world.paths.B, "w")) f:write(good) f:close()
+    world.noDialog = true
+    world.page.onBack({ requestRebuild = function() end })
+    check(world.page.hasUnsavedChanges() == true and save(world).ok == true, "one failed read, no question to show: Back keeps the change, and it can be saved")
+  end
+  -- A first save that was cut off while it was written, and no other file: to be connected first, and opened
+  -- from the session's table where the connect may write nothing, as in the dashboard.
+  do
+    local world = newWorld()
+    local TORN = "E0E1E2E3E4E5E6E7E8E9EAEB"
+    local f = assert(io.open(world.MP.buildPath(TORN) .. ".tmp", "w")) f:write("return { dashboard = {") f:close()
+    local _, children = readAll(world)
+    check(string.find(texts(children), "Unnamed (E0E1E2E3) - Connect once to edit", 1, true) ~= nil, "torn first save: to be connected first (" .. texts(children) .. ")")
+    local CSmod = _G.rfsuite.require("lib/config_store.lua")
+    local allowed = CSmod.migrationAllowed()
+    CSmod.allowMigration(false)
+    world.session.mcu_id, world.session.modelPreferences = TORN, world.MP.loadByMcuId(TORN, true)
+    _, children = readAll(world)
+    CSmod.allowMigration(allowed)
+    check(buttonFor(children, "Unnamed (E0E1E2E3) (connected)") ~= nil, "torn first save: can be opened while connected (" .. texts(children) .. ")")
+  end
+
   -- 33. A Reset all and a Save of B that stop at the rename: said, the only copy not touched again, the
   -- model to be connected first; the connect brings that save, and the page goes on from it.
   for _, way in ipairs({ "Reset all", "Save" }) do
@@ -2082,6 +2132,8 @@ if selfTest then
     { name = "phase-only themes not counted", 'return record.modelTheme ~= nil or phaseThemeCount(record) > 0 or', 'return record.modelTheme ~= nil or' },
     { name = "phase-only themes not said", 'if phaseThemeCount(record) > 0 then return', 'if false then return' },
     { name = "a missing phase theme not said", 'for i = 1, phaseThemeCount(record) do chosen[#chosen + 1] = record.phaseThemes[i] end', '' },
+    { name = "one failed read drops the changes on Back", '    if EditTarget.current() == nil then EditTarget.forget() end\n', '' },
+    { name = "a torn first save listed as unreadable", 'if record.unsettled then form = CS.whichFile(record.path) end', 'if record.unsettled then form = CS.whichFile(record.path) or "store" end', file = MODEL_LIST },
     { name = "held on a page that cannot save", '    if EditTarget.current() == nil then\n      log("warn", "model page: %s left', '    if false then\n      log("warn", "model page: %s left' },
     { name = "no question, changes dropped", '    -- Without the question the changes are not dropped unasked: the page stays and says why.\n', '    do toList() return true end\n' },
     { name = "the list not sorted again", 'if ui.job.done and ui.rows and (ui.rowsLive ~= live or ui.rowsLiveName ~= liveCraftName()) then', 'if ui.job.done and ui.rows and ui.rowsLiveName ~= liveCraftName() then' },

@@ -333,6 +333,14 @@ local function loadThemeModule(ctx)
     local _
     edited, _, connectedNow = editTarget().current()
   end
+  -- The picked model's file cannot be read just now: the module made for it stays as it is. Made anew for
+  -- no model and again for this one, it would lose what was changed on it.
+  if edited == nil and scope == "model" and pickOnSession() and ui.activeModule ~= nil
+    and ui.activeThemeConfigPath == path and ui.activePageId == pageId and ui.activeScope == scope
+    and ui.activeEdited ~= nil and ui.activeEdited == editTarget().picked() then
+    setContextPage(ctx)
+    return ui.activeModule
+  end
   if type(path) ~= "string" or path == "" then
     ui.activeThemeConfigPath = nil
     ui.activePageId = nil

@@ -600,7 +600,7 @@ local function buildList(ctx, children, x, y, w, h, i18n, btnH)
       local label = ""
       if nameW < MIN_NAME_W and textWidth(rowName, SMLSIZE) > nameW then
         -- A whole id, or an id and "(connected)", does not fit beside the button of a narrow screen.
-        cursorY = cursorY + appendNote(children, x, cursorY, w, rowName .. suffix)
+        cursorY = cursorY + appendLine(children, x, cursorY, w, rowName, suffix)
       else
         label = fitToWidth(rowName, SMLSIZE, nameW) .. suffix
       end
@@ -1230,6 +1230,8 @@ function M.onBack(ctx)
     end
     -- A model without a readable store shows no controls: what is pending can be neither saved nor taken
     -- back here, so staying would hold the pilot on the page for nothing.
+    -- Asked of the card again: one read that failed is no reason to drop them.
+    if EditTarget.current() == nil then EditTarget.forget() end
     if EditTarget.current() == nil then
       log("warn", "model page: %s left with changes that cannot be saved", tostring(ui.readFor))
       toList()
