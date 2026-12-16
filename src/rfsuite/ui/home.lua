@@ -4263,6 +4263,9 @@ function M.run(event, touchState)
     if state.pendingLayout ~= nil and not state.isClosing and drawPendingPage() then
       builtThisPass = true
     elseif state.pendingBuildUI and not state.isClosing and not slotsThisPass then
+      -- Owed before the request is taken off: a pass stopped in between would otherwise lose the build and
+      -- leave the old screen standing (M.buildUI).
+      state.sceneBuildOwed = true
       state.pendingBuildUI = false
       local doGc = state.pendingGcAfterBuild == true
       state.pendingGcAfterBuild = false
