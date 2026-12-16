@@ -3306,7 +3306,8 @@ function Audio.process(self, opts)
         )
       end
 
-      if fuelValue <= 0 and audioState.fuelSeenPositive == true then
+      -- `fuelZeroCounts`: the dashboard's word for a flight that went on after a link loss (its updateConnectionState).
+      if fuelValue <= 0 and (audioState.fuelSeenPositive == true or audioState.fuelZeroCounts == true) then
         if alertMaySpeak(audioState, events, "fuel_empty", now) then
           local played, why = tryPlayAlertFile(self, audioState, events, now, emptyFuelSound, opts, "fuel_empty", true)
           if announcementDone(played, why) then
@@ -3371,8 +3372,8 @@ function Audio.process(self, opts)
       -- connection, and a caller that rebuilds its audio state for its own reasons has not
       -- reconnected. The flag clears itself, so a real reconnect still speaks.
       if type(fuel) == "number" and audioState.seedInitialFuel then
-        audioState.seedInitialFuel = nil
         audioState.initialFuelAnnounced = true
+        audioState.seedInitialFuel = nil
         audioState.fuelDeferUntil = nil
       -- Held as well while the battery warnings are (the pack falling away or gone): the first fuel
       -- reading of such a pack is no news to announce, and the callout is made once the hold ends.
