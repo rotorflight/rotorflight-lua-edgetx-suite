@@ -2,6 +2,8 @@
 local M = {}
 
 local done = false
+-- True when the request ended without an answer it could use; see hasFailed().
+local failed = false
 local requestSent = false
 local smartfuelConfigApi = nil
 local Log = nil
@@ -105,6 +107,9 @@ function M.wakeup()
       local data = smartfuelConfigApi.parse(buf)
       if type(data) == "table" then
         session.smartfuel_config = data
+      else
+        -- A reply the parser rejects carries none of the data, so it counts as failed, like no reply.
+        failed = true
       end
       done = true
       if type(Log) == "table" and type(Log.emit) == "function" then
@@ -123,6 +128,11 @@ function M.wakeup()
         requestSent = false
         return
       end
+      -- "refused" is the board answering that it does not offer this command: the firmware compiles
+      -- MSP2_GET_SMARTFUEL_CONFIG only with USE_SMARTFUEL, and a build without it answers with an error. The request
+      -- then counts as skipped, as on an MSP API version without it. Any other end (no answer,
+      -- withheld, cancelled) leaves the task without what it asked for.
+      failed = reason ~= "refused"
       done = true
       if type(Log) == "table" and type(Log.emit) == "function" then
         pcall(Log.emit, "rfsuite.tasks.smartfuel", "smartfuel_config read failed", "warn")
@@ -135,8 +145,15 @@ function M.isComplete()
   return done
 end
 
+--- True when the task finished without what its request was for: the flight controller never
+--- answered it. The runner counts such a task as failed, not complete.
+function M.hasFailed()
+  return failed
+end
+
 function M.reset()
   done = false
+  failed = false
   requestSent = false
   waitingLogged = false
 end
