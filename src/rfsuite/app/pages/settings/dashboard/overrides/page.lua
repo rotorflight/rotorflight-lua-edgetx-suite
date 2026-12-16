@@ -847,13 +847,14 @@ local function putBack(dashboard, base)
 end
 
 -- A Save or a Reset stopped at the instruction limit between its first change of the table and the answer of
--- the write: taken for what is stored, the change would count as saved. The table gets back what it held --
--- the connected model's, which the session keeps -- and a copy of another model is read from its file again.
+-- the write: whether the file has the change is not known, so the file is asked. The table gets what it
+-- says, or what it held before where there is no file to read. It is the very table that was changed: the
+-- session's for the connected model, the edit target's copy for another.
 local function settleOwedWrite()
   local owed = ui.writeOwed
   if not owed then return end
-  putBack(owed.dashboard, owed.base)
-  EditTarget.forget()
+  local stored = EditTarget.readStored()
+  putBack(owed.dashboard, stored and type(stored.dashboard) == "table" and stored.dashboard or owed.base)
   ui.writeOwed = nil
 end
 

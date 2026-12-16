@@ -120,6 +120,13 @@ local function fileExists(path)
   return true
 end
 
+-- Whether the card lists a file with content under this name, asked of the directory entry and not by
+-- opening it: a file that does not open just now is still there.
+local function hasContent(path)
+  local entry = type(fstat) == "function" and fstat(path) or nil
+  return type(entry) == "table" and (tonumber(entry.size) or 0) > 0
+end
+
 local function readWhole(path)
   local f = io.open(path, "r")
   if not f then return nil end
@@ -386,6 +393,10 @@ function Store:loadLegacy(path, opts, info, state)
 
   local src = readWhole(iniPath)
   if src == nil then
+    if hasContent(iniPath) then
+      info.unread = true
+      return nil
+    end
     self.legacyGone[iniPath] = true
     return nil
   end
@@ -434,15 +445,13 @@ end
 --- One interruption leaves one of these states and none in which the answer is in doubt. A temporary file
 --- cut off while it was written counts for nothing: what it was to replace is still there.
 ---
---- The first two are asked for twice before they count as missing or cut off, since one read the card
---- refuses would otherwise pass an older file for the store. The text read comes back with them, for a
---- caller that would otherwise depend on yet another read.
+--- The unfinished file is asked for twice before it counts as cut off, since one read that comes back short
+--- would otherwise pass an older file for the store. The text read comes back with the first and the third,
+--- for a caller that would otherwise depend on yet another read.
 function M.whichFile(path)
-  local text = readWhole(path) or readWhole(path)
+  local text = readWhole(path)
   if text ~= nil then return "store", text end
-  -- The directory entry says whether there is a file with content, without opening it.
-  local entry = type(fstat) == "function" and fstat(path) or nil
-  if type(entry) == "table" and (tonumber(entry.size) or 0) > 0 then return "unread" end
+  if hasContent(path) then return "unread" end
   for _ = 1, 2 do
     text = readWhole(path .. TMP_SUFFIX)
     if text ~= nil and string.match(text, "\n%-%- generation %d+[^\n]*\n$") then return "unfinished", text end
@@ -510,6 +519,8 @@ end
 ---
 --- info.found      the file was there and carried something
 --- info.complete   every declared key was in the file (false also when it was not there)
+--- info.unread     the card holds settings it did not give just now, so what is answered is older or the
+---                 defaults, and must not be written in their place
 --- info.recovered  the file was picked up under its temporary name (see save below)
 --- info.error      the chunk did not compile, did not run, or did not return a table
 ---
@@ -564,15 +575,9 @@ function Store:load(path, opts)
     -- settings, so the former file is read here and NOTHING is written: the migration belongs
     -- to the tool and to the background decoder. It ends by itself -- the moment one of them
     -- has run, the store is there and this branch is not reached again.
-    -- Found beside the store just now: an earlier read the card refused is no miss for good.
-    if form == "former" then self.legacyGone[M.legacyPath(path)] = nil end
     local merged = self:loadLegacy(path, opts, info, state)
-    if merged then
-      -- The store itself is there and was not given: the older values serve for now and are not to be
-      -- written, so nothing is said to be missing from them.
-      if form == "unread" then info.complete = true end
-      return merged, info
-    end
+    if form == "unread" then info.unread = true end
+    if merged then return merged, info end
     return self:defaults(), info
   end
   info.found = true
@@ -816,6 +821,7 @@ function Store:migrate(luaPath, iniPath, opts)
   if form == "unfinished" or form == "unread" then return false end
 
   local src = readWhole(iniPath)
+  if src == nil and hasContent(iniPath) then return false end
   if src == nil then
     -- An empty INI carries nothing, so there is nothing to bring across.
     if fileExists(backup) then removeFile(backup) end

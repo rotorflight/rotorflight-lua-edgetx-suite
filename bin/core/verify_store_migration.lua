@@ -177,42 +177,52 @@ for _, store in ipairs(STORES) do
   io.open, io.read = plainOpen, plainRead
   check(shortened and got == store.new, store.name .. ", one short read of a cut off save: it still counts (" .. tostring(got) .. ")")
 
-  -- The same save gone through leaves the store beside the former file. The card then refuses one opening of
-  -- the store while the tool loads it, whichever one it is, or that one and the next: the former values are
-  -- not written over it. The directory entry answers all the while, as on a radio.
-  for long = 1, 2 do for nth = 1, 8 do
-    fresh()
-    Stubs.clearCard()
-    store.save(store.new)
-    path = store.path()
-    assert(os.remove(path))
-    putFormer(store, path)
-    fresh(true)
-    check(store.save(store.new) and readFile(path) ~= nil and readFile((string.gsub(path, "%.lua$", ".ini"))) ~= nil,
-      store.name .. ", a widget's save: the store stands beside the former file (instrument)")
-    fresh()
-    local realOpen, asked, realStat = io.open, 0, _G.fstat
-    _G.fstat = function(name)
-      local f = realOpen(name, "rb")
-      if not f then return nil end
-      local size = f:seek("end")
-      f:close()
-      return { size = size }
-    end
-    io.open = function(name, mode, ...)
-      if name == path and not string.find(mode or "r", "[wa+]") then
-        asked = asked + 1
-        if asked >= nth and asked < nth + long then return nil, "io" end
+  -- The card refuses some openings of one file in a row while the tool loads, whichever they are: the store
+  -- beside its former file, the store alone, and the former file alone. What that file holds is what a later
+  -- load answers; nothing older and no defaults are written in its place. The directory entry answers all the
+  -- while, as on a radio.
+  for _, card in ipairs({ "store and former", "store", "former" }) do
+    for long = 1, 5 do for nth = 1, 10 do
+      fresh()
+      Stubs.clearCard()
+      store.save(store.new)
+      path = store.path()
+      local ini = string.gsub(path, "%.lua$", ".ini")
+      if card ~= "store" then
+        assert(os.remove(path))
+        putFormer(store, path)
       end
-      return realOpen(name, mode, ...)
-    end
-    store.read()
-    io.open, _G.fstat = realOpen, realStat
-    if asked < nth then break end
-    fresh()
-    got = store.read()
-    check(got == store.new, store.name .. ", opening " .. nth .. (long > 1 and " and the next" or "") .. " of the store refused at a load: it is kept (" .. tostring(got) .. ")")
-  end end
+      if card == "store and former" then
+        fresh(true)
+        check(store.save(store.new) and readFile(path) ~= nil and readFile(ini) ~= nil,
+          store.name .. ", a widget's save: the store stands beside the former file (instrument)")
+      end
+      local refused, want = card == "former" and ini or path, card == "former" and store.old or store.new
+      fresh()
+      store.path()
+      local realOpen, asked, realStat = io.open, 0, _G.fstat
+      _G.fstat = function(name)
+        local f = realOpen(name, "rb")
+        if not f then return nil end
+        local size = f:seek("end")
+        f:close()
+        return { size = size }
+      end
+      io.open = function(name, mode, ...)
+        if name == refused and not string.find(mode or "r", "[wa+]") then
+          asked = asked + 1
+          if asked >= nth and asked < nth + long then return nil, "io" end
+        end
+        return realOpen(name, mode, ...)
+      end
+      store.read()
+      io.open, _G.fstat = realOpen, realStat
+      if asked < nth then break end
+      fresh()
+      got = store.read()
+      check(got == want, string.format("%s, %s on the card, openings %d to %d refused at a load: it is kept (%s)", store.name, card, nth, nth + long - 1, tostring(got)))
+    end end
+  end
 end
 end
 
@@ -221,7 +231,9 @@ if selfTest then
     { name = "migrated over a cut off save", 'if form == "unfinished" or form == "unread" then return false end', 'if form == "unread" then return false end' },
     { name = "migrated over a store the card does not give", 'if form == "unfinished" or form == "unread" then return false end', 'if form == "unfinished" then return false end' },
     { name = "a torn temporary file taken for the store", 'if text ~= nil and string.match(text,', 'if text ~= nil or string.match("",' },
-    { name = "one failed read taken for a missing store", 'readWhole(path) or readWhole(path)', 'readWhole(path)' },
+    { name = "a former file the card does not give taken for empty", 'if src == nil and hasContent(iniPath) then return false end', '' },
+    { name = "a former file not given said to be missing", '    if hasContent(iniPath) then\n      info.unread = true\n      return nil\n    end\n', '' },
+    { name = "a store not given said to be missing", 'if form == "unread" then info.unread = true end', '' },
     { name = "one short read taken for a cut off file", 'for _ = 1, 2 do\n    text', 'for _ = 1, 1 do\n    text' },
     { name = "a store not recognised by the migration", 'if form == "store" then\n    if fileExists', 'if false then\n    if fileExists' },
   }

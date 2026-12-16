@@ -2330,6 +2330,16 @@ do
     local whole = #world.MP.listKnownModelIds(true)
     _G.dir = dir
     check(bare == 5 and whole == 5, "paths instead of names: the same models (" .. bare .. ", " .. whole .. ")")
+    _G.dir = function(path)
+      local names = dir(path)
+      return function()
+        local name = names()
+        return name and string.gsub(path .. "/" .. name, "/", "\\") or nil
+      end
+    end
+    whole = #world.MP.listKnownModelIds(true)
+    _G.dir = dir
+    check(whole == 5, "paths with the other separator: the same models (" .. whole .. ")")
   end)
 
   -- 44. The connected model's file is broken: it can be opened, and its Save makes a whole file of it.
@@ -2513,6 +2523,32 @@ do
       "A's Save stopped: the next Save stores both (" .. tostring(stored.model_theme_preflight) .. ", " .. tostring(stored.model_theme_inflight) .. ")")
   end)
 
+  -- Stopped right after the write: the file has the change, so the page and the session's table take it for
+  -- stored, and going back to the former theme is a change again, also where the link is gone by the Save.
+  case("47-3", function()
+    local world = newWorld({ perPhase = true })
+    local children = openModel(world, "Alpha (connected)")
+    local theme = choice(children, "Theme")
+    theme.set(indexOf(theme, "Grid"))
+    local realSave = world.Target.save
+    world.Target.save = function(...) realSave(...) error("CPU limit", 0) end
+    local ok = pcall(save, world)
+    world.Target.save = realSave
+    check(not ok and world.MP.loadByMcuId(MCU_A, true).dashboard.model_theme_preflight == "system/grid", "stopped after the write: A's file has the theme (instrument)")
+    children = build(world)
+    check(world.session.modelPreferences.dashboard.model_theme_preflight == "system/grid" and world.page.hasUnsavedChanges() == false,
+      "stopped after the write: the session and the page have it as stored")
+    local inflight
+    theme, inflight = choice(children, "Theme"), choice(children, "Inflight Override")
+    theme.set(indexOf(theme, "Urban"))
+    inflight.set(indexOf(inflight, "Deck"))
+    world.session.mcu_id, world.session.modelPreferences = nil, nil
+    local report = save(world)
+    local stored = world.MP.loadByMcuId(MCU_A, true).dashboard
+    check(report ~= nil and report.ok == true and stored.model_theme_preflight == "system/urban" and stored.model_theme_inflight == "system/deck",
+      "stopped after the write: the former theme chosen again is stored (" .. tostring(stored.model_theme_preflight) .. ", " .. tostring(stored.model_theme_inflight) .. ")")
+  end)
+
   -- 48. The card refuses a model's former file at one connect; at the next one, in the same Lua state, it is
   -- read, and the model can be opened.
   case("48", function()
@@ -2662,10 +2698,12 @@ if selfTest then
       'string.match(string.lower(entry), "^(%x+)(', 'string.match(string.lower(entry), "^([%w_-]+)(' },
     { name = "a table the read itself wrote marked as unread", at = "46", file = "src/rfsuite/lib/model_preferences.lua",
       '      if written then return prefs, path end\n', '' },
-    { name = "a stopped Save taken for done", at = "47", '  EditTarget.forget()\n  ui.writeOwed = nil\n', '  ui.writeOwed = nil\n' },
-    { name = "the connected model's stopped Save taken for done", at = "47-2", '  putBack(owed.dashboard, owed.base)\n', '' },
+    { name = "a stopped Save taken for done", at = "47", '  if not owed then return end\n', '  do return end\n' },
+    { name = "the connected model's stopped Save taken for done", at = "47-2",
+      'putBack(owed.dashboard, stored and', 'local _ = (stored and' },
+    { name = "a stopped Save taken back although it is stored", at = "47-3", '  local stored = EditTarget.readStored()\n', '  local stored = nil\n' },
     { name = "a former file refused once taken for gone", at = "48", file = "src/rfsuite/lib/config_store.lua",
-      '    if form == "former" then self.legacyGone[M.legacyPath(path)] = nil end\n', '' },
+      '    if hasContent(iniPath) then\n      info.unread = true\n      return nil\n    end\n', '' },
     { name = "the last model's values taken for the next one's changes", at = "49", '    ui.config, ui.writeOwed = {}, nil\n', '' },
     { name = "defaults taken over a copy read before", at = "40-stopped", file = "src/rfsuite/app/pages/settings/dashboard/edit_target.lua",
       'type(prefs) == "table" and prefs.loadError == nil then return s.mcu_id end', 'type(prefs) == "table" then return s.mcu_id end' },
@@ -2680,7 +2718,7 @@ if selfTest then
     { name = "a name in capitals taken for another board", at = "43", file = "src/rfsuite/lib/model_preferences.lua",
       'string.match(string.lower(entry), "^', 'string.match(entry, "^' },
     { name = "a listing of whole paths not understood", at = "43-2", file = "src/rfsuite/lib/model_preferences.lua",
-      'if not id and string.find(entry, "/", 1, true) then', 'if false then' },
+      'if not id and string.find(entry, "[/\\\\]") then', 'if false then' },
     { name = "a connected model with a broken file not opened", at = "44",
       'if record.error and record.mcuId ~= live then', 'if record.error then' },
     { name = "the themes walked for every question", at = "45",

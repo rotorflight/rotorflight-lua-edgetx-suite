@@ -161,6 +161,15 @@ function M.forget()
   log("debug", "edit target %s: copy dropped, read again on the next use", tostring(target.mcuId))
 end
 
+--- What the picked model's file holds now, read beside everything in memory; nil where it has none under its
+--- own name or cannot be read.
+function M.readStored()
+  local s = session()
+  local target = s and s.dashboardEditTarget
+  if not target then return nil end
+  return (readPicked({ mcuId = target.mcuId, path = target.path }))
+end
+
 function M.picked()
   local s = session()
   local target = s and s.dashboardEditTarget or nil
