@@ -1065,26 +1065,50 @@ local function runAt(W, H, lang)
   end
   -- The page is built again as it was left, with no close before it.
   local function comeBack() Stubs.lvgl.trees = {}; M.buildUI(); passes(10) end
+  -- The pilot goes to the topic's menu and back. `at` stops the page's close after so many instructions,
+  -- 0 before its first; the host catches that and keeps the page. Answers whether the close was stopped.
+  local function awayAndBack(at)
+    local page, stopped = getPage(), false
+    local realClose = page.onClose
+    page.onClose = function()
+      if at == 0 then stopped = true; error("CPU limit", 0) end
+      stopped = stoppedAt(at, realClose)
+    end
+    current = "alerts_setup_menu"; comeBack()
+    page.onClose = realClose
+    current = LINK; comeBack()
+    return stopped, getPage() == page
+  end
   if W >= 700 then
-    local wrong, tried, at = "", 0, 1
+    local wrong, tried, at, kept2 = "", 0, 0, true
     while wrong == "" do
-      set(false); events.lq_alert, events.lq_warn, events.lq_critical = true, 70, 50
+      set(false); events.tpwr_alert, events.tpwr_limit, events.tpwr_max, events.lq_alert = true, true, 333, false
       open(LINK, 10); walkCards()
-      if not stoppedAt(at, getPage().onClose) then break end
-      tried = tried + 1
-      -- The other entry has opened the topic in between and saved another level.
-      events.lq_warn = 85
-      comeBack()
+      local stopped, same2 = awayAndBack(at)
+      if not stopped then break end
+      tried, kept2 = tried + 1, kept2 and same2
+      -- This visit has seen the first card alone.
+      local w = flow()
+      if w.card ~= 1 or not w.step then wrong = at .. ": the old visit came back, on card " .. tostring(w.card); break end
       edited("link", "telemetry_lost", true)
       save(true)
-      if events.lq_warn ~= 85 or events.telemetry_lost ~= true then
-        wrong = at .. ": telemetry_lost " .. tostring(events.telemetry_lost) .. ", the level " .. tostring(events.lq_warn)
+      if events.tpwr_max ~= 333 or events.telemetry_lost ~= true then
+        wrong = at .. ": telemetry_lost " .. tostring(events.telemetry_lost) .. ", the maximum " .. tostring(events.tpwr_max)
       end
       at = at + 1
     end
-    check(wrong, "", "a close stopped at any instruction: the next visit leaves a level saved since as it is")
-    check(tried > 20, true, "a close was stopped (instrument)")
-    set(false); events.lq_warn, events.lq_critical, events.link_haptic = nil, nil, nil
+    check(wrong, "", "a close stopped at any instruction: the next visit is a new one")
+    check(tried > 20 and kept2, true, "a close was stopped and the host kept the page (instrument)")
+    set(false); events.tpwr_max, events.link_haptic, events.link_repeat = nil, nil, nil
+
+    -- A way on that is stopped after the write is no failed save.
+    open(LINK); edited("link", "telemetry_lost", true)
+    local went, told = 0, 0
+    local answer2 = getPage().onSave({ preferences = prefs, i18n = state.i18n, savePreferences = function() return true end,
+      reportSave = function() told = told + 1 end, onSaved = function() went = went + 1; error("CPU limit", 0) end })
+    check(answer2 == true and went == 1 and told == 0, true, "a way on that is stopped after the write is no failed save")
+    check(events.telemetry_lost == true and not getPage().hasUnsavedChanges(), true, "and the change is saved")
+    set(false)
 
     wrong, tried, at = "", 0, 1
     open(LINK)
