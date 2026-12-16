@@ -1,0 +1,7 @@
+{
+  "id": "accelerometer-saves",
+  "name": "Accelerometer page saves",
+  "commands": [
+    "lua5.3 bin/setup/verify_save_accelerometer_page.lua"
+  ]
+}

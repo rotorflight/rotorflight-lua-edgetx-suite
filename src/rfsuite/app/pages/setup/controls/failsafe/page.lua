@@ -351,6 +351,36 @@ function M.build(ctx)
   local modeX = valueX - gap - modeW
   local titleW = modeX - leftMargin - gap
 
+  -- Column heads with their own ? above the mode and the value column: the two settings every
+  -- channel row repeats, so each is explained once rather than on 36 controls.
+  local helpW, helpH = 30, 30
+  local headH = helpH + 6
+  local openHelp = ctx and ctx.openHelp
+  local function columnHead(colX, colW, labelText, helpText)
+    children[#children + 1] = {
+      type = "label",
+      x = x + colX, y = cursorY + math.floor((headH - 21) / 2),
+      w = colW - helpW - 6,
+      text = labelText,
+      color = Palette.text,
+      font = SMLSIZE
+    }
+    children[#children + 1] = {
+      type = "button",
+      x = x + colX + colW - helpW, y = cursorY + 3,
+      w = helpW, h = helpH,
+      text = "?",
+      press = function()
+        if type(openHelp) == "function" then openHelp(helpText, labelText) end
+      end
+    }
+  end
+  columnHead(modeX, modeW, pageText(i18n, "mode", "Mode"),
+    pageText(i18n, "help_mode", "Auto: Roll, Pitch, Yaw and Collective go to center, Throttle to the failsafe throttle, AUX channels hold. Hold: the last good value. Set: the value beside it."))
+  columnHead(valueX, valueW, pageText(i18n, "value", "Value"),
+    pageText(i18n, "help_value", "The value a channel takes in Set mode, 875 to 2125 us in steps of 5 us; greyed in the other modes."))
+  cursorY = cursorY + headH
+
   local labelYOffset = (Controls and Controls.labelY and Controls.labelY(0, rowH)) or math.floor((rowH - 21) / 2)
   local controlYOffset = (Controls and Controls.controlY and Controls.controlY(0, rowH)) or math.floor((rowH - 32) / 2)
 
@@ -406,17 +436,14 @@ function M.build(ctx)
           if oldMode ~= ch.mode then
             ui.dirtyChannels[i] = true
             ui.dirty = true
-            -- Request rebuild to show/hide/enable/disable the value field
-            if type(ui.runtime.requestRebuild) == "function" then
-              ui.runtime.requestRebuild()
-            end
           end
         end
       end
     }
 
-    -- 3. NumberEdit field for value
-    local isEnabled = (ch.mode == 2) -- Active only when Set (2)
+    -- 3. NumberEdit field for value, editable only while the mode is Set (2). Read on every pass,
+    -- so a mode change greys or frees it without a rebuild (which would put the page back at its
+    -- top and the rotary focus on its first control).
     children[#children + 1] = {
       type = "numberEdit",
       x = x + valueX, y = cursorY + controlYOffset,
@@ -424,7 +451,7 @@ function M.build(ctx)
       min = math.floor(875 / 5),
       max = math.ceil(2125 / 5),
       active = function()
-        return isEnabled
+        return ch.mode == 2
       end,
       get = function()
         local current = tonumber(ch.value) or 1500
@@ -460,15 +487,17 @@ function M.build(ctx)
     cursorY = cursorY + rowH + 1
   end
 
-  if ui.dirty then
-    children[#children + 1] = {
-      type = "label",
-      x = x + 16, y = cursorY + 10,
-      text = pageText(i18n, "unsaved_changes", "Unsaved changes"),
-      color = Palette.accent,
-      font = SMLSIZE
-    }
-  end
+  -- Always drawn, empty while nothing is unsaved: the function text follows ui.dirty on every pass.
+  local unsavedText = pageText(i18n, "unsaved_changes", "Unsaved changes")
+  children[#children + 1] = {
+    type = "label",
+    x = x + 16, y = cursorY + 10,
+    text = function()
+      return ui.dirty and unsavedText or ""
+    end,
+    color = Palette.accent,
+    font = SMLSIZE
+  }
 end
 
 function M.canSave()

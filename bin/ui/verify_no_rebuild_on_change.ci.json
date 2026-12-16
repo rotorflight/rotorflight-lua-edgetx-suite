@@ -1,0 +1,7 @@
+{
+  "id": "no-rebuild-on-change",
+  "name": "A change on a long settings page rebuilds it only where rows appear or disappear",
+  "commands": [
+    "lua5.3 bin/ui/verify_no_rebuild_on_change.lua"
+  ]
+}
