@@ -28,6 +28,9 @@ local t = nil
 
 -- Rotorflight firmware limit: MAX_SUPPORTED_RC_CHANNEL_COUNT (18) - CONTROL_CHANNEL_COUNT (5) = 13 (AUX 1..13, indices 0..12)
 local AUX_CHANNEL_COUNT = 13
+-- The channel of a range whose AUTO was picked and no switch moved yet. It is no byte, so it can
+-- never be sent, and it is not 255, which an enable channel uses for "Always".
+local NO_CHANNEL = -1
 local RANGE_MIN = 875
 local RANGE_MAX = 2125
 local RANGE_STEP = 5
@@ -148,6 +151,8 @@ local ui = {
   awaitingApiVersion = false,
   readError = false,
   dirtySlots = {},
+  -- slot -> the switch positions a channel waiting for its switch compares with. They say only what
+  -- listens; that a channel is missing stands in the record.
   autoDetectEnaSlots = {},
   autoDetectAdjSlots = {},
   runtime = {
@@ -194,6 +199,15 @@ local function pageText(i18n, key, fallback)
     end
   end
   return fallback
+end
+
+-- Reached through the global lib/log.lua publishes, so the page pays for no second copy of the
+-- logger. Absent logger, absent lines.
+local function logf(level, fmt, ...)
+  local Log = _G.rfsuite and _G.rfsuite.Log
+  if type(Log) == "table" and type(Log.emitf) == "function" then
+    pcall(Log.emitf, "rfsuite.adjustments", level, fmt, ...)
+  end
 end
 
 local function clamp(value, minValue, maxValue)
@@ -344,8 +358,14 @@ local function channelRawToUs(value)
   return nil
 end
 
-local function auxIndexToMember(auxIndex)
-  local idx = clamp(auxIndex or 0, 0, AUX_CHANNEL_COUNT - 1)
+-- Whether a channel index is one the flight controller has. It stores any byte (an older
+-- Configurator saved a channel left on AUTO as 255) but has no channel behind one outside, so
+-- such an index is shown as AUTO and never turned into a channel the pilot did not pick.
+local function isAuxIndex(index)
+  return type(index) == "number" and index >= 0 and index < AUX_CHANNEL_COUNT
+end
+
+local function auxIndexToMember(idx)
   local session = getSession()
   local rx = session and session.rx
   local map = rx and rx.map or nil
@@ -364,6 +384,7 @@ local function auxIndexToMember(auxIndex)
 end
 
 local function getAuxPulseUs(auxIndex)
+  if not isAuxIndex(auxIndex) then return nil end
   local member = auxIndexToMember(auxIndex)
   local chName = "ch" .. tostring(member + 1)
   local getV = _G.getValue
@@ -371,6 +392,18 @@ local function getAuxPulseUs(auxIndex)
   local ok, raw = pcall(getV, chName)
   if not ok or raw == nil or type(raw) ~= "number" then return nil end
   return channelRawToUs(raw)
+end
+
+-- Whether a slot's enable or value channel is missing: AUTO was picked and no switch moved yet, or
+-- the flight controller holds an index it has no channel for. 255 on the enable channel is "Always".
+-- They take the record and not the slot: the controls on screen ask with the record they were built
+-- for, which is there even while the table behind the slots is being filled again.
+local function enaChannelNotSet(record)
+  return record.enaChannel ~= 255 and not isAuxIndex(record.enaChannel)
+end
+
+local function adjChannelNotSet(record)
+  return not isAuxIndex(record.adjChannel)
 end
 
 local function getAdjustmentType(adjRange)
@@ -490,10 +523,9 @@ end
 local function sanitizeAdjustmentRange(adjRange)
   if type(adjRange) ~= "table" then adjRange = {} end
   adjRange.adjFunction = clamp(math.floor(adjRange.adjFunction or 0), 0, 255)
-  if adjRange.enaChannel ~= 255 then
-    adjRange.enaChannel = clamp(math.floor(adjRange.enaChannel or 0), 0, AUX_CHANNEL_COUNT - 1)
-  end
-  adjRange.adjChannel = clamp(math.floor(adjRange.adjChannel or 0), 0, AUX_CHANNEL_COUNT - 1)
+  -- An index the flight controller has no channel for is kept: the page shows it as AUTO.
+  adjRange.enaChannel = math.floor(adjRange.enaChannel or 0)
+  adjRange.adjChannel = math.floor(adjRange.adjChannel or 0)
   adjRange.adjStep = clamp(math.floor(adjRange.adjStep or 0), 0, 255)
 
   if type(adjRange.enaRange) ~= "table" then adjRange.enaRange = { start = 1300, ["end"] = 1700 } end
@@ -873,19 +905,22 @@ local function buildSlotPayload(slotIndex, record)
   local minLo, minHi = toS16Bytes(adjRange.adjMin)
   local maxLo, maxHi = toS16Bytes(adjRange.adjMax)
 
-  local enaChannel = adjRange.enaChannel
-  if enaChannel ~= 255 then
-    enaChannel = clamp(math.floor(enaChannel or 0), 0, AUX_CHANNEL_COUNT - 1)
+  -- Save has checked every changed slot before the first write. The error is the backstop: the
+  -- shared save ends on it as on a refused write. A slot without a function may lack a channel. The
+  -- flight controller has no value for that, so 0 is sent; the record keeps the channel missing.
+  local enaMissing = enaChannelNotSet(adjRange)
+  local adjMissing = adjChannelNotSet(adjRange)
+  if (enaMissing or adjMissing) and adjRange.adjFunction ~= 0 then
+    error("slot " .. tostring(slotIndex) .. " has no channel")
   end
-  local adjChannel = clamp(math.floor(adjRange.adjChannel or 0), 0, AUX_CHANNEL_COUNT - 1)
 
   return {
     slotIndex - 1,
     clamp(adjRange.adjFunction, 0, 255),
-    enaChannel,
+    enaMissing and 0 or adjRange.enaChannel,
     toS8Byte(enaStartStep),
     toS8Byte(enaEndStep),
-    adjChannel,
+    adjMissing and 0 or adjRange.adjChannel,
     toS8Byte(adjRange1StartStep),
     toS8Byte(adjRange1EndStep),
     toS8Byte(adjRange2StartStep),
@@ -898,7 +933,36 @@ local function buildSlotPayload(slotIndex, record)
   }
 end
 
-local function queueAdjustmentsWrite(requestRebuild)
+-- The names of slots without a channel in one line: the first three, then "...".
+local function channelNotSetMessage(i18n, names)
+  local shown = table.concat(names, ", ", 1, math.min(#names, 3))
+  if #names > 3 then shown = shown .. ", ..." end
+  return shown .. ": " .. pageText(i18n, "msg_channel_not_set", "no channel yet. Pick a channel, or AUTO and then move the switch.")
+end
+
+-- The changed slots that may not be written because a channel is not set, named for the notice; nil
+-- when there is none. A slot without a function does nothing and is left out.
+local function refuseChannelNotSet(i18n)
+  local names = nil
+  for slot = 1, #ui.adjustmentRanges do
+    local record = ui.adjustmentRanges[slot]
+    local fnId = record.adjFunction or 0
+    if ui.dirtySlots[slot] and fnId ~= 0 and (enaChannelNotSet(record) or adjChannelNotSet(record)) then
+      names = names or {}
+      names[#names + 1] = pageText(i18n, "range", "Range") .. " " .. tostring(slot) .. " - " .. getFunctionDisplayName(i18n, fnId)
+      logf("info", "save refused: slot %s has no channel", slot)
+    end
+  end
+  logf("trace", "channel check before the save: %s slot(s) without a channel", names and #names or 0)
+  return names
+end
+
+local function queueAdjustmentsWrite(requestRebuild, i18n)
+  local names = refuseChannelNotSet(i18n)
+  if names then
+    return false, channelNotSetMessage(i18n, names)
+  end
+
   if not SavePipeline then SavePipeline = loadModule("tasks/msp/save_pipeline.lua") end
   if not SavePipeline then
     return false, "msp_runtime_unavailable"
@@ -995,6 +1059,7 @@ local function checkLiveUpdates()
           if delta >= AUTODETECT_DELTA_US then
             adjRange.enaChannel = auxIdx
             ui.autoDetectEnaSlots[slot] = nil
+            logf("debug", "slot %s enable channel takes aux index %s", slot, auxIdx)
             ui.dirtySlots[slot] = true
             ui.dirty = true
             needsRebuild = true
@@ -1019,6 +1084,7 @@ local function checkLiveUpdates()
           if delta >= AUTODETECT_DELTA_US then
             adjRange.adjChannel = auxIdx
             ui.autoDetectAdjSlots[slot] = nil
+            logf("debug", "slot %s value channel takes aux index %s", slot, auxIdx)
             ui.dirtySlots[slot] = true
             ui.dirty = true
             needsRebuild = true
@@ -1316,7 +1382,9 @@ function M.build(ctx)
       if type(ui.runtime.requestRebuild) == "function" then
         ui.runtime.requestRebuild()
       end
-    end
+    end,
+    { helpText = pageText(i18n, "help_range",
+      "The slot shown below, 1 to 42. Changes in the other slots are kept until Save.") }
   )
 
   -- Everything below is the selected slot's own record, so it is drawn only once that
@@ -1353,7 +1421,9 @@ function M.build(ctx)
       if type(ui.runtime.requestRebuild) == "function" then
         ui.runtime.requestRebuild()
       end
-    end
+    end,
+    { helpText = pageText(i18n, "help_type",
+      "OFF: the slot does nothing. MAPPED: the channel's position sets the value. STEPPED: two windows of the channel step the value down and up.") }
   )
 
   -- 3) Enable Channel Row (choice + live + set)
@@ -1388,9 +1458,9 @@ function M.build(ctx)
   end
 
   local function getSelectedEnaIndex()
-    if ui.autoDetectEnaSlots[ui.selectedRangeIndex] then return 1 end
+    if enaChannelNotSet(adjRange) then return 1 end
     if adjRange.enaChannel == 255 then return 2 end
-    return clamp((adjRange.enaChannel or 0) + 3, 3, #auxOptions)
+    return adjRange.enaChannel + 3
   end
 
   children[#children + 1] = {
@@ -1403,6 +1473,7 @@ function M.build(ctx)
     set = function(value)
       local val = tonumber(value) or 2
       if val == 1 then
+        adjRange.enaChannel = NO_CHANNEL
         ui.autoDetectEnaSlots[ui.selectedRangeIndex] = { baseline = nil }
       elseif val == 2 then
         ui.autoDetectEnaSlots[ui.selectedRangeIndex] = nil
@@ -1458,7 +1529,7 @@ function M.build(ctx)
       end
     end,
     active = function()
-      return adjRange.enaChannel ~= 255 and not ui.autoDetectEnaSlots[ui.selectedRangeIndex]
+      return adjRange.enaChannel ~= 255 and not enaChannelNotSet(adjRange)
     end
   }
 
@@ -1568,12 +1639,13 @@ function M.build(ctx)
       title = pageText(i18n, "value_channel", "Value Channel"),
       values = adjAuxOptions,
       get = function()
-        if ui.autoDetectAdjSlots[ui.selectedRangeIndex] then return 1 end
-        return clamp((adjRange.adjChannel or 0) + 2, 2, #adjAuxOptions)
+        if adjChannelNotSet(adjRange) then return 1 end
+        return adjRange.adjChannel + 2
       end,
       set = function(value)
         local val = tonumber(value) or 2
         if val == 1 then
+          adjRange.adjChannel = NO_CHANNEL
           ui.autoDetectAdjSlots[ui.selectedRangeIndex] = { baseline = nil }
         else
           ui.autoDetectAdjSlots[ui.selectedRangeIndex] = nil
@@ -1629,7 +1701,9 @@ function M.build(ctx)
             ui.dirtySlots[ui.selectedRangeIndex] = true
             ui.dirty = true
           end,
-          display = function(v) return tostring(v) end
+          display = function(v) return tostring(v) end,
+          helpText = pageText(i18n, "help_step_size",
+            "How far one step moves the value, 0 to 255. At 0 the slot becomes MAPPED.")
         }
       )
     end
@@ -1700,7 +1774,7 @@ function M.build(ctx)
         end
       end,
       active = function()
-        return not ui.autoDetectAdjSlots[ui.selectedRangeIndex]
+        return not adjChannelNotSet(adjRange)
       end
     }
 
@@ -1776,7 +1850,7 @@ function M.build(ctx)
           end
         end,
         active = function()
-          return not ui.autoDetectAdjSlots[ui.selectedRangeIndex]
+          return not adjChannelNotSet(adjRange)
         end
       }
 
@@ -1804,7 +1878,9 @@ function M.build(ctx)
         if type(ui.runtime.requestRebuild) == "function" then
           ui.runtime.requestRebuild()
         end
-      end
+      end,
+      { helpText = pageText(i18n, "help_function",
+        "The parameter this slot changes. Only functions the connected flight controller knows are listed.") }
     )
 
     -- Value Range Row
@@ -1877,12 +1953,12 @@ function M.onSave(ctx)
   -- The header's Save stays reachable over the overlay. The shared save refuses a second save
   -- while this one runs, and that refusal would be reported as a failed save.
   if ui.saving then return false end
-  local ok, err = queueAdjustmentsWrite(ctx and ctx.requestRebuild)
+  local ok, err = queueAdjustmentsWrite(ctx and ctx.requestRebuild, ctx and ctx.i18n)
   if not ok then
     if ctx and type(ctx.reportSave) == "function" then
       ctx.reportSave({
         ok = false,
-        title = pageText(ctx and ctx.i18n, "save_error_title", "Error"),
+        title = "@i18n(app.save.failed_title)@",
         message = tostring(err or pageText(ctx and ctx.i18n, "save_error_message", "Save failed"))
       })
     end
