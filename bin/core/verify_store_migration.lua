@@ -234,7 +234,7 @@ if selfTest then
     { name = "a former file the card does not give taken for empty", 'if src == nil and hasContent(iniPath) then return false end', '' },
     { name = "a former file not given said to be missing", '    if hasContent(iniPath) then\n      info.unread = true\n      return nil\n    end\n', '' },
     { name = "a store not given said to be missing", 'if form == "unread" then info.unread = true end', '' },
-    { name = "one short read taken for a cut off file", 'for _ = 1, 2 do\n    text', 'for _ = 1, 1 do\n    text' },
+    { name = "one short read taken for a cut off file", 'for n = 1, 2 do\n    text', 'for n = 1, 1 do\n    text' },
     { name = "a store not recognised by the migration", 'if form == "store" then\n    if fileExists', 'if false then\n    if fileExists' },
   }
   run()

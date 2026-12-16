@@ -851,6 +851,25 @@ local function dropIdentityWithLink()
   publish()
 end
 
+-- The settings put aside are older than the model's file: it was written while the link was away
+-- (modelFileChanging). Read again on a pass without a link, else on one of its own before they are put
+-- back: that pass is a dear one already. A stopped pass reads again.
+local function readHeldSettings(held)
+  if not ModelPreferences then ModelPreferences = loadModule("lib/model_preferences.lua") end
+  local prefs, filePath
+  if ModelPreferences and type(ModelPreferences.loadByMcuId) == "function" then
+    prefs, filePath = ModelPreferences.loadByMcuId(held.mcuId, true)
+  end
+  if type(prefs) == "table" and prefs.loadError == nil then
+    held.modelPreferences, held.modelPreferencesFile = prefs, filePath
+  end
+  -- A disconnect stopped between the id and the settings leaves the older table in the session, and publish()
+  -- keeps a table that stands there.
+  local session = _G.rfsuite and _G.rfsuite.session
+  if type(session) == "table" and session.mcu_id == nil then session.modelPreferences = nil end
+  held.fileChanged = nil
+end
+
 -- Decides on the identity put aside, once the link is back. Nothing can be asked of an armed craft,
 -- so without this the alerts and the board's SmartFuel would be without their settings until the
 -- landing. A reading received since the link came back that says armed is the same flight: a pack or
@@ -876,19 +895,11 @@ local function settleIdentity(armed)
   -- Still there after a pass stopped while putting it back: done again.
   local held = state.heldIdentity
   if held == nil then return armed end
+  if held.fileChanged then
+    readHeldSettings(held)
+    return armed
+  end
   if reading == true and current == true then
-    -- The model's file was written while the link was away (modelFileChanging): what was put aside is older.
-    if held.fileChanged then
-      if not ModelPreferences then ModelPreferences = loadModule("lib/model_preferences.lua") end
-      local prefs, filePath
-      if ModelPreferences and type(ModelPreferences.loadByMcuId) == "function" then
-        prefs, filePath = ModelPreferences.loadByMcuId(held.mcuId, true)
-      end
-      if type(prefs) == "table" and prefs.loadError == nil then
-        held.modelPreferences, held.modelPreferencesFile = prefs, filePath
-      end
-      held.fileChanged = nil
-    end
     state.identityRestored = true
     for i = 1, #IDENTITY_FIELDS do state.values[IDENTITY_FIELDS[i]] = held[IDENTITY_FIELDS[i]] end
     publish()
@@ -1169,6 +1180,7 @@ function Runtime.tick()
 
   if not connected then
     dropIdentityWithLink()
+    if state.heldIdentity and state.heldIdentity.fileChanged then readHeldSettings(state.heldIdentity) end
     -- Only continuous uncertainty with the link up spends the hold; a reconnect starts afresh.
     armedUncertainSinceTicks = nil
     return false

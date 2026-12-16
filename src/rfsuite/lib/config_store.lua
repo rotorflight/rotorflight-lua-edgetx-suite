@@ -436,21 +436,31 @@ end
 
 -- The first three answers of whichFile below, for a load and a migration, which open the former file
 -- themselves where none of them holds: opened here as well, it would have one more chance to be refused.
-local function currentForm(path)
-  local text = readWhole(path)
-  if text ~= nil then return "store", text end
-  if hasContent(path) then return "unread" end
-  for _ = 1, 2 do
-    text = readWhole(path .. TMP_SUFFIX)
-    if text ~= nil and string.match(text, "\n%-%- generation %d+[^\n]*\n$") then return "unfinished", text end
+-- `missed`: the caller has just tried the store itself. A state that may not write runs under an
+-- instruction limit: it tries the unfinished file a second time only where the directory lists one.
+local function currentForm(path, missed)
+  local text = nil
+  if not missed then text = readWhole(path) end
+  if text == nil and hasContent(path) then
+    text = readWhole(path)
+    if text == nil then return "unread" end
   end
+  if text ~= nil then return "store", text end
+  local tmp = path .. TMP_SUFFIX
+  for n = 1, 2 do
+    text = readWhole(tmp)
+    if text ~= nil and string.match(text, "\n%-%- generation %d+[^\n]*\n$") then return "unfinished", text end
+    if n == 1 and text == nil and not migrationAllowed and not hasContent(tmp) then return nil end
+  end
+  if text == nil and hasContent(tmp) then return "unread" end
   return nil
 end
 
 --- Which file on the card is the store at `path`, for everything that has to know:
 ---
 ---   "store"       the file under its own name, where it holds anything
----   "unread"      the same, but the card does not give it just now: nothing older may take its place
+---   "unread"      the same, or the unfinished file, but the card does not give it just now: nothing older
+---                 may take its place
 ---   "unfinished"  the file under the temporary name: a save that stopped before its rename. It counts
 ---                 only where it was written to its end, which its last line, the generation, says
 ---   "former"      the former INI file beside it
@@ -557,7 +567,7 @@ function Store:load(path, opts)
   local src = readWhole(path)
   local form, text = nil, nil
   if src == nil and not (opts and opts.recover == false) then
-    form, text = currentForm(path)
+    form, text = currentForm(path, true)
     if form == "store" then src = text end
   end
   if form == "unfinished" then

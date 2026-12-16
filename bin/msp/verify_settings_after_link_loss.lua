@@ -1255,20 +1255,40 @@ do
   check(_G.rfsuite.session.modelPreferences == newer, "newer settings in the session are the ones put back", tostring(alertType()))
 end
 -- The model's page saves the model's file while the link is away in flight: what is put back is what the file
--- holds then, so a later save of the session does not take the page's change back.
-do
+-- holds then, so a later save of the session does not take the page's change back. The file is read on a pass
+-- without a link, or where the link is back at once on a pass of its own before the settings are put back.
+-- `stale`: the disconnect was stopped between the id and the settings, so the session still has the older table.
+for _, case in ipairs({ { away = 5 }, { away = 0 }, { away = 0, stale = true } }) do
+  local away = case.away
   local widget, mcu = connected("dashboard", true)
   w.armed = true
   run(widget, 50)
+  local older = _G.rfsuite.session.modelPreferences
   w.linkDown = true
   run(widget, 10)
+  if case.stale then _G.rfsuite.session.modelPreferences = older end
   local Target = _G.rfsuite.require("app/pages/settings/dashboard/edit_target.lua")
   local Store = _G.rfsuite.require("lib/model_preferences.lua")
   check(_G.rfsuite.session.mcu_id == nil and Target.set(mcu) == true, "saved while away: the model is edited without its board")
   local prefs = Target.tableFor(mcu)
   prefs.dashboard.model_theme_preflight = "system/grid"
   check(Target.save(mcu) == true, "saved while away: written")
+  local Msp = _G.rfsuite.require("tasks/msp/runtime.lua")
+  check(Msp.getState().heldIdentity ~= nil and Msp.getState().heldIdentity.fileChanged == true, "saved while away: noted beside what was put aside")
+  local reads, together, load = 0, false, Store.loadByMcuId
+  Store.loadByMcuId = function(...)
+    reads = reads + 1
+    return load(...)
+  end
+  run(widget, away)
   w.linkDown = false
+  for _ = 1, 40 do
+    local before, was = reads, Msp.getState().identityRestored
+    cycle(widget)
+    if reads > before and was ~= true and Msp.getState().identityRestored == true then together = true end
+  end
+  Store.loadByMcuId = load
+  check(reads == 1 and not together, "saved while away: read once, not on the pass that puts the settings back", reads .. ", " .. tostring(together))
   run(widget, 40)
   local session = _G.rfsuite.session
   local function theme(p) return type(p) == "table" and type(p.dashboard) == "table" and p.dashboard.model_theme_preflight or nil end
