@@ -3176,28 +3176,28 @@ local function updateConnectionState(self)
   -- The wait for a cell count above holds the scene only, not the announcement.
   local startupComplete = unheldReady and (tasksDone or softTimeoutReady)
   -- The fuel announcements of a flight that went on, sorted out before the announcements start and before
-  -- that is noted, so a pass stopped in between does it again.
+  -- that is noted, so a pass stopped in between does it again. Any other pass pays the two tests.
+  local flightGoesOn = type(runtimeState) == "table" and runtimeState.identityRestored == true
   local audioState = self.audioState
-  if audioState then
-    local flightGoesOn = type(runtimeState) == "table" and runtimeState.identityRestored == true
-    -- Noted before anything is kept silent for it, so a pass stopped here still finds its end to clear up.
-    if flightGoesOn then self._fuelFlightKept = true end
-    if startupComplete and self.startupComplete ~= true and flightGoesOn then
+  if flightGoesOn and audioState then
+    -- Noted before anything is set for it, so a pass stopped here still finds its end to clear up.
+    self._fuelFlightKept = true
+    if startupComplete and self.startupComplete ~= true then
       -- The same flight: its fuel level is not announced as that of a new connection.
       audioState.seedInitialFuel = true
     end
     -- With the reserve kept, a pack that ran empty meanwhile never reads above zero again, which "battery empty"
     -- otherwise waits for after every loss. So here SmartFuel's zero counts by itself. Worked out on every
-    -- pass and kept nowhere: there is no edge to miss. Without an estimate the raw figure stands, and it may be
-    -- a craft's that measures no battery and always reads zero.
-    local smart = flightGoesOn and session and session.smartfuel
+    -- pass of such a flight and gone with it: there is no edge to miss. Without an estimate the raw figure stands,
+    -- and it may be a craft's that measures no battery and always reads zero.
+    local smart = session and session.smartfuel
     audioState.fuelZeroCounts = type(smart) == "table" and type(smart.fuel) == "number"
-    if not flightGoesOn and self._fuelFlightKept then
-      -- Its end, or another loss, after which it is seeded anew. Also where the disarm was too short for the
-      -- announcements to see. A seed no reading has used up must not silence the first level after it.
-      audioState.seedInitialFuel = nil
-      self._fuelFlightKept = nil
-    end
+  elseif self._fuelFlightKept and audioState then
+    -- Its end, or another loss, after which it is seeded anew. Also where the disarm was too short for the
+    -- announcements to see. A seed no reading has used up must not silence the first level after it.
+    audioState.fuelZeroCounts = nil
+    audioState.seedInitialFuel = nil
+    self._fuelFlightKept = nil
   end
   self.startupComplete = startupComplete
   return ready, statusLine
