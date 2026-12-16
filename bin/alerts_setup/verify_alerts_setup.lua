@@ -2,8 +2,8 @@
 -- helicopter setup inside keeps its preview switch and its flight controller, and the alerts setup
 -- runs without one. Each topic first asks which alarms to hear, then shows the levels of the alarms
 -- that are on, then how they repeat, and its last card goes on to the next topic, saving what changed.
--- Every row is the Settings > Audio > Events page's own, so what the assistant saves is what that
--- page saves. Builds the real pages through ui/home.lua on the accounting stubs and calls each
+-- Every row is the Settings > Audio > Events page's own and goes through that page's save, which the
+-- assistant hands only the rows that were changed or shown. Builds the real pages through ui/home.lua on the accounting stubs and calls each
 -- control's `set` and each button's `press` the way EdgeTX does.
 --   lua5.3 bin/alerts_setup/verify_alerts_setup.lua
 local checks, failures = 0, 0
