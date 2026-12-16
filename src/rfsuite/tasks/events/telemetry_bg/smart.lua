@@ -164,7 +164,8 @@ end
 -- value that is no longer being produced must not shadow the sensor chain behind it: the local
 -- source can be switched from voltage to current mid-session, and the consumption the voltage
 -- path estimates then stops existing while the flight controller's own count carries on.
-local function handOver(fuel, consumption, unavailable)
+-- `board`: the figure is the flight controller's own SmartFuel, which a lost radio link does not restart.
+local function handOver(fuel, consumption, unavailable, board)
   local session = getSession()
   if type(session) ~= "table" then return end
   local values = session.smartfuel
@@ -174,6 +175,7 @@ local function handOver(fuel, consumption, unavailable)
   end
   values.fuel = fuel
   values.consumption = consumption
+  values.board = board == true
   -- An explicitly invalid estimate must not fall back to the last published sensor value.
   -- Keep that absence through recovery's stabilization, until a new estimate is ready.
   if unavailable then
@@ -304,6 +306,8 @@ local function getSmartConfig(session)
     and last.stableWindow == stableWindow then
     return smartConfig
   end
+  -- Gone before the values are noted: a pass stopped in between builds it again instead of going on with the old one.
+  smartConfig = nil
   last.apiVersion, last.mode, last.remoteSource = apiVersion, mode, remoteSource
   last.localSource, last.calcLocal, last.publish = localSource, calcLocal, publish
   last.voltageDropRate, last.chargeDropRate, last.sagGain = voltageDropRate, chargeDropRate, sagGain
@@ -363,6 +367,20 @@ local function getSmartConfig(session)
     sagGain = tonumber(sagGain) or 40
   }
   return smartConfig
+end
+
+-- What the estimate is configured from. In a flight that went on after a link loss the version and the model's settings
+-- are put back (tasks/msp/runtime.lua). The flight controller's SmartFuel goes on with them. The suite's own estimate has
+-- started since the loss without them, and taking them in would start it once more, under load: it goes on with what the
+-- radio and the flight controller say until the landing.
+local withoutModel = {}
+local function knownSession(session)
+  if not (MspRuntime and type(MspRuntime.getState) == "function" and MspRuntime.getState().identityRestored == true) then
+    return session
+  end
+  if (tonumber(getFirmwareSource(session, session.smartfuel_config)) or 0) > 0 then return session end
+  withoutModel.smartfuel_config, withoutModel.battery_config = session.smartfuel_config, session.battery_config
+  return withoutModel
 end
 
 -- Firmware with per-profile battery cells (tasks/msp/api/battery_config.lua, `hasProfileCells`)
@@ -647,7 +665,8 @@ function Smart.wakeup()
     return
   end
 
-  local cfg = getSmartConfig(session)
+  local known = knownSession(session)
+  local cfg = getSmartConfig(known)
   local sourceMode = tonumber(cfg.source) or 0
   local firmwareSource = tonumber(cfg.firmwareSource)
   local firmwareActive = type(firmwareSource) == "number" and firmwareSource > 0
@@ -681,7 +700,7 @@ function Smart.wakeup()
     end
   end
 
-  local reserve = resolveReservePercent(session, batteryConfig)
+  local reserve = resolveReservePercent(known, batteryConfig)
   local usableCapacity = getUsableCapacity(packCapacity, reserve)
 
   if not firmwareActive and (usableCapacity <= 0 or cellCount <= 0) then
@@ -789,7 +808,7 @@ function Smart.wakeup()
 
   -- An invalid count inference publishes explicit absence above. Other early returns,
   -- including the cadence guard, keep the hand-over until the next computing wakeup.
-  handOver(percent, consumed)
+  handOver(percent, consumed, nil, firmwareActive)
 end
 
 function Smart.reset()

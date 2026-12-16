@@ -2168,6 +2168,15 @@ local function batteryPickApplyStep(self)
     return true
   end
 
+  -- After the landing of a flight with a link loss the flight controller has not answered yet who it is: nothing is
+  -- written before, as from the menus (updateConnectionState).
+  if self.writesHeld == true then
+    widgetLog(self, "battery pick refused: the flight controller has not answered yet", "warn")
+    pick.applied = "refused:not ready"
+    if press ~= nil then press.report("failed") end
+    return true
+  end
+
   -- The reply is handled outside the job pass, so the card write waits for the next one, and that
   -- runs while the widget is on screen. A reply that outlives its connection, or one to a write a
   -- later pick has replaced, records nothing: each write is its own table, as the same pack can be
@@ -2957,6 +2966,8 @@ local function updateConnectionState(self)
     self._flightWentOn = nil
     self._flightFuelAt = nil
   elseif type(runtimeState) == "table" and runtimeState.identityRestored == true and batteryReady and rfReady then
+    -- The guard of the fuel announcements below first: it has to be there when they open early.
+    self._fuelFlightKept = true
     self._flightWentOn = true
   end
   local timeout = SPLASH_SOFT_TIMEOUT_SECONDS
@@ -3179,25 +3190,57 @@ local function updateConnectionState(self)
   -- that is noted, so a pass stopped in between does it again. Any other pass pays the two tests.
   local flightGoesOn = type(runtimeState) == "table" and runtimeState.identityRestored == true
   local audioState = self.audioState
-  if flightGoesOn and audioState then
-    -- Noted before anything is set for it, so a pass stopped here still finds its end to clear up.
-    self._fuelFlightKept = true
-    if startupComplete and self.startupComplete ~= true then
+  if (flightGoesOn or self._fuelFlightKept) and audioState then
+    if flightGoesOn then
+      -- Noted before anything is set for it, so a pass stopped here still finds its end to clear up.
+      self._fuelFlightKept = true
       -- The same flight: its fuel level is not announced as that of a new connection.
-      audioState.seedInitialFuel = true
+      if startupComplete and self.startupComplete ~= true then audioState.seedInitialFuel = true end
+    else
+      -- Landed, or another loss. A seed no reading has used up must not silence the first level after it.
+      audioState.seedInitialFuel = nil
     end
-    -- With the reserve kept, a pack that ran empty meanwhile never reads above zero again, which "battery empty"
-    -- otherwise waits for after every loss. So here SmartFuel's zero counts by itself. Worked out on every
-    -- pass of such a flight and gone with it: there is no edge to miss. Without an estimate the raw figure stands,
-    -- and it may be a craft's that measures no battery and always reads zero.
-    local smart = session and session.smartfuel
-    audioState.fuelZeroCounts = type(smart) == "table" and type(smart.fuel) == "number"
-  elseif self._fuelFlightKept and audioState then
-    -- Its end, or another loss, after which it is seeded anew. Also where the disarm was too short for the
-    -- announcements to see. A seed no reading has used up must not silence the first level after it.
-    audioState.fuelZeroCounts = nil
-    audioState.seedInitialFuel = nil
-    self._fuelFlightKept = nil
+    if not flightGoesOn and not self._flightWentOn then
+      -- Its end: the reads are through, or the link is gone.
+      audioState.fuelEstimate = nil
+      self.writesHeld, self.state.writesHeld = nil, nil
+      self._fuelFromBoard, self._fuelRearmedAt = nil, nil
+      self._fuelFlightKept = nil
+    else
+      -- The announcements open early in such a flight. Of the fuel figures only the flight controller's own SmartFuel can
+      -- be judged that early: it keeps running through a loss. Its zero counts by itself, because with the reserve kept a
+      -- pack that ran empty meanwhile never reads above zero again, which "battery empty" otherwise waits for after a loss.
+      -- Any other figure waits (false) for the timeout the start screen otherwise waits for, also past a disarm: the
+      -- suite's own estimate starts anew under load, and the raw figure can read zero over a pack that is not empty.
+      -- From then on it is judged as after any connect.
+      local waits = self.pendingSince == nil or (now - self.pendingSince) < SPLASH_SOFT_TIMEOUT_SECONDS
+      -- What writes to the flight controller or erases on it from here, the menus' entries and the battery pick, waits for
+      -- the same: the early opening is for what is shown and spoken.
+      self.writesHeld, self.state.writesHeld = waits, waits
+      -- Landed, and armed again before the flight controller has answered: its SmartFuel is not used without an answer, and
+      -- the suite's own estimate starts in its place, under load. So that flight waits as long, from its arming on. Not on
+      -- the ground, and not where the suite has estimated all along.
+      local rearmedWaits = false
+      if self._fuelFromBoard and not flightGoesOn and type(runtimeState) == "table" then
+        if runtimeState.lastArmed ~= true then
+          self._fuelRearmedAt = nil
+        else
+          self._fuelRearmedAt = self._fuelRearmedAt or now
+          rearmedWaits = (now - self._fuelRearmedAt) < SPLASH_SOFT_TIMEOUT_SECONDS
+        end
+      end
+      local smart = flightGoesOn and session and session.smartfuel
+      if type(smart) == "table" and smart.board == true and type(smart.fuel) == "number" then
+        audioState.fuelEstimate = smart.fuel
+        self._fuelFromBoard = true
+      elseif waits or rearmedWaits then
+        audioState.fuelEstimate = false
+      elseif audioState.fuelEstimate ~= nil then
+        -- The first judgement comes with this pass, as where the announcements open here, not an interval later.
+        audioState.nextProcessAt = 0
+        audioState.fuelEstimate = nil
+      end
+    end
   end
   self.startupComplete = startupComplete
   return ready, statusLine
