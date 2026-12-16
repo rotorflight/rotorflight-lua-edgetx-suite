@@ -2219,7 +2219,7 @@ return {
         value_alert_off = "OFF",
         value_alert_bec = "BEC",
         value_alert_rxbatt = "RX BATT",
-        help_timer = "Says \"Timer elapsed\" once a flight when the model has been armed this long. OFF: no callout.",
+        help_timer = "Says \"Timer elapsed\" when the model has been armed this long. OFF: no callout.",
         help_alert_type = "Which voltage alert speaks while armed: OFF, BEC or RX BATT. Both judge the BEC voltage reading.",
         help_bec_voltage_alert = "Threshold for BEC voltage alerts when alert type is set to BEC.",
         help_rx_voltage_alert = "Threshold for RX battery voltage alerts when alert type is set to RX BATT.",

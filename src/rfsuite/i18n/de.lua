@@ -2219,7 +2219,7 @@ return {
         value_alert_off = "AUS",
         value_alert_bec = "BEC",
         value_alert_rxbatt = "RX AKKU",
-        help_timer = "Sagt einmal pro Flug \"Timer abgelaufen\", wenn das Modell so lange scharf war. AUS: keine Ansage.",
+        help_timer = "Sagt \"Timer abgelaufen\", wenn das Modell so lange scharf war. AUS: keine Ansage.",
         help_alert_type = "Welcher Spannungsalarm im scharfen Zustand spricht: AUS, BEC oder RX AKKU. Beide bewerten die BEC-Spannung.",
         help_bec_voltage_alert = "Schwellwert fuer BEC-Spannungsalarme, wenn Alarmtyp auf BEC steht.",
         help_rx_voltage_alert = "Schwellwert fuer RX-Spannungsalarme, wenn Alarmtyp auf RX AKKU steht.",

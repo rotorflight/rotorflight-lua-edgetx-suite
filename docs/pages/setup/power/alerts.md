@@ -22,7 +22,7 @@ controller answers and locked while the model is armed, and Save is refused whil
 
 | Setting | What it does |
 | --- | --- |
-| Timer | How long the model has to be armed before the radio says *Timer elapsed*, once per flight. 0:00 to 60:00 in steps of one second. *OFF* (0) makes no callout, and is what a machine shows until a time has been saved here. |
+| Timer | How long the model has to be armed before the radio says *Timer elapsed*. 0:00 to 60:00 in steps of one second. *OFF* (0) makes no callout, and is what a machine shows until a time has been saved here. |
 | Alert Type | Whether a low voltage is announced while the model is armed, and as which: *OFF*, *BEC* or *RX BATT*. Default *OFF*. Only one of the two can be on at a time. |
 | BEC Voltage Alert | The level below which *BEC Voltage Warning* is spoken. 3.0 V to 14.0 V, default 6.5 V. Greyed out unless *Alert Type* is *BEC*. |
 | RX Voltage Alert | The level below which *RX Batt Voltage Warning* is spoken. 3.0 V to 14.0 V, default 7.5 V. Greyed out unless *Alert Type* is *RX BATT*. |
@@ -38,10 +38,13 @@ controller answers and locked while the model is armed, and Save is refused whil
   changed until then keeps the change. If another flight controller answers than the one
   identified before, unsaved changes are dropped and the page shows that one's values.
 - **The timer counts armed time.** On the dashboard it reads the flight's own armed time, which
-  starts again from zero on the next flight, so the callout is made once per flight. Where the
-  tool runs on its own, it counts from the moment it first sees the model armed. A tool opened in the
+  starts again from zero on the next flight, so the callout can come again there. Each RFSuite dashboard
+  on the radio makes it for itself. Where the tool runs on its own, it counts from the moment it first sees the model armed. A tool opened in the
   middle of a flight, with the radio already showing the model armed, makes no callout: it first has to
   identify the flight controller, and nothing is asked of an armed one.
+- **They need the stored settings.** The timer and the voltage alerts go by the settings the radio has read
+  for the identified flight controller. A model armed before that flies without them: the flight
+  controller is identified after the disarm.
 - **Both voltage alerts read the same telemetry value**, the BEC voltage the flight controller
   reports, averaged over its most recent samples (up to five). *RX BATT* only changes the level
   and the words.
