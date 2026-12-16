@@ -1,0 +1,1 @@
+- **Alerts set for the model and the battery empty callout keep working after a link loss in flight (`setup/power/alerts`, `settings/audio`)** (#1332)
