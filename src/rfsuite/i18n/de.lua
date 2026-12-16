@@ -3011,13 +3011,13 @@ return {
         save_error_title = "Fehler",
         save_error_message = "Speichern fehlgeschlagen",
         help_title = "Modi Hilfe",
-        help_p1 = "Bereiche aktivieren Flugmodi, solange AUX-Kanaele im Fenster liegen. Speichern schreibt alle geänderten Bereiche, oder keinen, solange einem geänderten, benutzten der Kanal fehlt.",
-        help_p2 = "Modus: Zeigt Bereiche des Modus aus der Liste des Flugcontrollers.\nAkt. Bereiche: Zeigt, wie viele Flugcontroller-Slots dieser Modus belegt.\nBereich: Pro Zeile AUX (AUTO: wählen, Schalter bewegen, dann speichern), OR/AND mit anderen Bereichen und Start/End in us waehlen; + Add fuegt einen Bereich hinzu, X loescht ihn.\nSet: Setzt nach Bestaetigung das Fenster auf die aktuelle Kanalposition mit je 50 us beiderseits."
+        help_p1 = "Bereiche aktivieren Flugmodi, solange AUX-Kanäle im Fenster liegen. Speichern schreibt alle geänderten Bereiche, oder keinen, solange einem geänderten, benutzten der Kanal fehlt.",
+        help_p2 = "Modus: Zeigt Bereiche des Modus aus der Liste des Flugcontrollers.\nAkt. Bereiche: Zeigt, wie viele Flugcontroller-Slots dieser Modus belegt.\nBereich: Pro Zeile AUX (AUTO: wählen, Schalter bewegen, dann speichern), OR/AND mit anderen Bereichen und Start/End in us wählen; + Add fügt einen Bereich hinzu, X löscht ihn.\nSet: Setzt nach Bestätigung das Fenster auf die aktuelle Kanalposition mit je 50 us beiderseits."
       },
       setup_adjustments = {
         title = "Anpassungen",
         help_title = "Anpassungen Hilfe",
-        help_p1 = "Bereiche und Kanaele der Anpassungsfunktionen konfigurieren; Speichern schreibt jeden geänderten Bereich, oder keinen, solange einem geänderten, benutzten der Kanal fehlt.",
+        help_p1 = "Bereiche und Kanäle der Anpassungsfunktionen konfigurieren; Speichern schreibt jeden geänderten Bereich, oder keinen, solange einem geänderten, benutzten der Kanal fehlt.",
         active_ranges = "Akt. Bereiche",
         current_output = "Aktueller Wert",
         range = "Bereich",
