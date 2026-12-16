@@ -63,7 +63,8 @@ the model is armed.** Before the connection is ready — at start, or with the l
 battery profile page still open — a write would wait for the next connection, which can be a
 different board; the battery profile page then draws its profiles without a press, as while armed
 (see [the battery profile page](#the-battery-profile-page)). After the landing of a flight with a link
-loss they wait until the flight controller has answered who it is, 25 seconds at most. While the model is
+loss they wait until the flight controller has answered who it is, or until 25 seconds have passed since
+the link came back. While the model is
 armed nothing they send would arrive: the suite sends no configuration messages to
 the flight controller and drops the ones waiting, so an erase or a profile change pressed in the
 air would never reach the board. A menu that was already open when the model armed still shows
