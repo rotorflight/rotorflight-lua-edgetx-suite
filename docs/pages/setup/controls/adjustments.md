@@ -30,7 +30,7 @@ settings below move down to make room.
 | Type | *OFF*: the slot does nothing. *MAPPED*: the value channel's position sets the value directly. *STEPPED*: two windows of the value channel step the value down and up. |
 | Enable Channel | The AUX channel that switches the slot on, *Always* for a slot that is always on, or *AUTO*: move the switch you want and the page takes the AUX channel that moved. The live position of the channel is shown beside it: AUX 1 to AUX 3 are the radio channels the flight controller's channel map gives them, AUX 4 and above are radio channels 9 and up. *Set* takes the channel's current position, 50 µs either side, as the enable range, after asking. |
 | Enable Range | The window, in µs, inside which the enable channel switches the slot on. 875 to 2125 µs, in steps of 5 µs. |
-| Value Channel | *MAPPED* and *STEPPED* only. The AUX channel that carries the value, or *AUTO* as above, with its live position. |
+| Value Channel | *MAPPED* and *STEPPED* only. The AUX channel that carries the value, or *AUTO* as above, with its live position. A slot the flight controller holds with a channel outside AUX 1 to AUX 13 is shown as *AUTO* too. |
 | Step Size | *STEPPED* only. How far one step moves the value, 0 to 255. |
 | Adjust Range | *MAPPED* only. The window of the value channel that is spread over the value range. *Set* works as on the enable channel. |
 | Decrease Range / Increase Range | *STEPPED* only. The two windows of the value channel that step the value down and up. |
@@ -55,6 +55,15 @@ settings below move down to make room.
   A save that worked reads *Settings saved.*; one that failed reads *Not saved*. A save the page
   is left during, or the tool opened from the dashboard closes during, still finishes with the
   values Save was pressed with.
+- A changed slot with a channel on *AUTO* whose switch has not moved yet has no channel there, so
+  Save writes nothing at all, not even the other changed slots. The notice names the slot and its
+  function, at most the first three. Select that slot and move the switch, or pick a channel, and
+  save again. A slot set to *OFF* does not hold the save up.
+- The flight controller has no value for a missing channel in a slot that is *OFF*. After such a slot
+  is saved and read again, it shows AUX 1, as an empty slot does.
+- A slot the flight controller holds with a channel outside AUX 1 to AUX 13 is shown as *AUTO* and
+  does not wait for a switch by itself: pick *AUTO* again for that, or a channel. Firmware from
+  rotorflight-firmware#637 on ignores a slot whose value channel is outside.
 - Reload discards every unsaved change, on every slot: a slot changed before Reload is not
   written by the next Save, and is read from the flight controller again when it is selected.
 - The function names are shown in the radio's language.
