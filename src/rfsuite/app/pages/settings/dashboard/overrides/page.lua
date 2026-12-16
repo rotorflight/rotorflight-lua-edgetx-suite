@@ -874,6 +874,7 @@ local function resetOverrides(i18n, key, whole)
     ui.runtime.markDirty()
     return
   end
+  ui.writeOwed = true
   modelPrefs.dashboard = modelPrefs.dashboard or {}
   local modelDashboard = modelPrefs.dashboard
   local base = copyOf(modelDashboard)
@@ -892,6 +893,7 @@ local function resetOverrides(i18n, key, whole)
   else
     putBack(modelDashboard, base)
   end
+  ui.writeOwed = nil
 end
 
 local function offerResetAll(i18n)
@@ -986,6 +988,12 @@ local function buildModel(ctx, children, x, y, w, h, i18n, btnH)
   -- So the theme's settings page names the model the same way. On every build: one may have stopped here.
   local target = getSession() and getSession().dashboardEditTarget or nil
   if type(target) == "table" and target.mcuId == record.mcuId then target.label = name end
+  -- A Save or a Reset stopped at the instruction limit before its write left its change in the copy alone:
+  -- taken for what is stored, the change would count as saved. The copy is read from the file again.
+  if ui.writeOwed then
+    EditTarget.forget()
+    ui.writeOwed = nil
+  end
   local id, prefs, connected = EditTarget.current()
   ui.builtLive = live
 
@@ -1189,6 +1197,7 @@ function M.onSave(ctx)
   local modelPrefs = modelTable()
   local ok, err = false, "missing_mcu_id"
   if type(modelPrefs) == "table" then
+    ui.writeOwed = true
     modelPrefs.dashboard = modelPrefs.dashboard or {}
     local d = modelPrefs.dashboard
     -- `model_override` mirrors the switch for a build that predates `overrides`.
@@ -1209,6 +1218,7 @@ function M.onSave(ctx)
       putBack(d, base)
       log("warn", "model page: %s not saved (%s), its values stay unsaved", tostring(ui.readFor), tostring(err))
     end
+    ui.writeOwed = nil
   end
   -- Still the model picked here, and its file could not be read: that is the card's, not the link's.
   local unreadable = type(modelPrefs) ~= "table" and ui.readFor ~= nil and EditTarget.picked() == ui.readFor
@@ -1239,6 +1249,8 @@ function M.onBack(ctx)
   local function toList()
     ui.view = "list"
     ui.record, ui.recordName, ui.recordId, ui.readFor, ui.notice, ui.held = nil, nil, nil, nil, nil, nil
+    -- The next model has no values here until its own are read.
+    ui.config, ui.writeOwed = {}, nil
     ui.job, ui.rows, ui.rowsLive, ui.jobLive, ui.sort, ui.dupes = nil, nil, nil, nil, nil, nil
     ui.dirty = false
     if EditTarget then EditTarget.clear() end

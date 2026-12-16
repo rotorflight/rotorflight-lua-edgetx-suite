@@ -2152,7 +2152,7 @@ do
     local world = newWorld()
     local root = string.match(world.paths.A, "^(.*)/[^/]+$")
     local others = { "preferences_backup.lua", "Preferences.lua", "model-7.lua", "0123456789abcdef.lua",
-      "0123456789abcdef01234567_old.lua", "preferences_backup.lua.tmp", "BEEF.ini" }
+      "0123456789abcdef01234567_old.lua", "preferences_backup_12345.lua", "preferences_backup.lua.tmp", "BEEF.ini" }
     local text = 'return { general = { language = "de" } }\n-- generation 1\n'
     for _, name in ipairs(others) do
       local f = assert(io.open(root .. "/" .. name, "w"))
@@ -2373,14 +2373,149 @@ do
     for i = 1, 80 do
       ui.themes[i] = { id = i, path = string.format("user/t%02d", i), name = string.format("Theme %02d", i), folder = string.format("t%02d", i), source = "user" }
     end
-    local _, children = readAll(world, 80)
-    local n = 0
-    debug.sethook(function() n = n + 1 end, "", 1)
-    children = build(world)
-    debug.sethook()
-    local row = buttonFor(children, "Model 1")
+    -- Every build until the list is there, the first one that draws it included, and one after it.
+    local n, children, row = 0, nil, nil
+    for _ = 1, 80 do
+      world.page.wakeup()
+      local this = 0
+      debug.sethook(function() this = this + 1 end, "", 1)
+      children = build(world)
+      debug.sethook()
+      n = math.max(n, this)
+      if row then break end
+      row = buttonFor(children, "Model 1")
+    end
     check(row ~= nil and row.text == "own theme: Theme 80", "80 themes: the rows name the theme (" .. tostring(row and row.text) .. ")")
     check(n < 15000, "80 themes: the list's build is bounded (" .. n .. " instructions)")
+  end)
+
+  -- 46. The standalone tool connects a board that has only its former file, and the card refuses one opening
+  -- of it, so the file is read and the store written from it: what the session holds is what the file says,
+  -- and the model is edited as the connected one. A page that saves the session's table keeps the change.
+  case("46", function()
+    local world = newWorld()
+    _G.rfsuite.require("lib/config_store.lua").allowMigration(true)
+    local path = world.MP.buildPath(MCU_F)
+    local ini = string.gsub(path, "%.lua$", ".ini")
+    local f = assert(io.open(ini, "w"))
+    f:write("[craft]\nname = Foxtrot\n[dashboard]\noverrides = true\nmodel_theme_preflight = system/grid\n")
+    f:close()
+    local open, refused = io.open, 0
+    io.open = function(p, mode)
+      if p == ini and refused == 0 then
+        refused = 1
+        return nil
+      end
+      return open(p, mode)
+    end
+    local prefs = world.MP.loadByMcuId(MCU_F, true)
+    io.open = open
+    check(refused == 1 and readFile(path) ~= nil and prefs.craft.name == "Foxtrot", "settled by the read: the store is written (instrument: " .. refused .. ", " .. tostring(readFile(path) ~= nil)
+      .. ", " .. tostring(prefs.craft.name) .. ")")
+    check(prefs.loadError == nil, "settled by the read: not marked as unread (" .. tostring(prefs.loadError) .. ")")
+    world.session.mcu_id, world.session.modelPreferences = MCU_F, prefs
+    local children = openModel(world, "Foxtrot (connected)")
+    check(children ~= nil, "settled by the read: opened as the connected model")
+    if children then
+      local select = choice(children, "Theme")
+      select.set(indexOf(select, "Urban"))
+      save(world)
+      prefs.battery = { pack1_capacity = 3300 }
+      assert(world.MP.saveByMcuId(MCU_F, world.session.modelPreferences))
+      local stored = world.MP.loadByMcuId(MCU_F, true)
+      check(stored.dashboard.model_theme_preflight == "system/urban" and stored.battery.pack1_capacity == 3300,
+        "settled by the read: another page's save keeps the theme (" .. tostring(stored.dashboard.model_theme_preflight) .. ")")
+    end
+  end)
+
+  -- 47. A Save and a Reset of B stopped at the instruction limit before the write: the change is still open
+  -- afterwards, and the next Save stores it.
+  case("47", function()
+    local world = newWorld()
+    local children = openModel(world, "Bravo")
+    local select = choice(children, "Theme")
+    select.set(indexOf(select, "Urban"))
+    local before = readFile(world.paths.B)
+    local realSave = world.Target.save
+    local function stop() error("CPU limit", 0) end
+    world.Target.save = stop
+    local ok, err = pcall(save, world)
+    world.Target.save = realSave
+    check(not ok and string.find(tostring(err), "CPU limit", 1, true) ~= nil and readFile(world.paths.B) == before,
+      "Save stopped: nothing written (instrument)")
+    children = build(world)
+    check(shownValue(choice(children, "Theme")) == "Urban" and world.page.hasUnsavedChanges() == true, "Save stopped: the theme is still unsaved")
+    local report = save(world)
+    check(report ~= nil and report.ok == true and world.MP.loadByMcuId(MCU_B, true).dashboard.model_theme_preflight == "system/urban",
+      "Save stopped: the next Save stores it (" .. tostring(world.MP.loadByMcuId(MCU_B, true).dashboard.model_theme_preflight) .. ")")
+    children = build(world)
+    local rows = 0
+    local function resets(list)
+      local n, first = 0, nil
+      for _, c in ipairs(list) do if c.type == "button" and c.text == "Reset" then n, first = n + 1, first or c end end
+      return n, first
+    end
+    local button
+    rows, button = resets(children)
+    world.Target.save = stop
+    pcall(button.press)
+    world.Target.save = realSave
+    check(rows > 0 and resets(build(world)) == rows, "Reset stopped: its row is still there (" .. rows .. ")")
+  end)
+
+  -- 48. The card refuses a model's former file at one connect; at the next one, in the same Lua state, it is
+  -- read, and the model can be opened.
+  case("48", function()
+    local world = newWorld()
+    local CS = _G.rfsuite.require("lib/config_store.lua")
+    CS.allowMigration(false)
+    local ini = string.gsub(world.MP.buildPath(MCU_F), "%.lua$", ".ini")
+    local text = "[craft]\nname = Foxtrot\n[dashboard]\noverrides = true\nmodel_theme_preflight = system/grid\n"
+    local f = assert(io.open(ini, "w"))
+    f:write(text)
+    f:close()
+    local open, stat = io.open, _G.fstat
+    -- The folder answers to two spellings, and the card refuses the file under both.
+    io.open = function(p, mode)
+      if string.find(p, MCU_F .. ".ini", 1, true) then return nil end
+      return open(p, mode)
+    end
+    _G.fstat = function(p)
+      if p == ini then return { size = #text } end
+      return stat(p)
+    end
+    local first = world.MP.loadByMcuId(MCU_F, true)
+    io.open, _G.fstat = open, stat
+    check(first.loadError ~= nil, "former file refused: marked (instrument)")
+    local second = world.MP.loadByMcuId(MCU_F, true)
+    check(second.loadError == nil and second.craft.name == "Foxtrot", "former file refused: read at the next connect (" .. tostring(second.loadError) .. ")")
+    world.session.mcu_id, world.session.modelPreferences = MCU_F, second
+    local _, children = readAll(world)
+    check(buttonFor(children, "Foxtrot (connected)") ~= nil, "former file refused: then it can be opened")
+    CS.allowMigration(true)
+  end)
+
+  -- 49. A opened and left, then B, whose file the card refuses: nothing was changed on B, so Back asks nothing.
+  case("49", function()
+    local world = newWorld()
+    openModel(world, "Alpha (connected)")
+    world.page.onBack({ requestRebuild = function() end })
+    local _, children = readAll(world)
+    local row = buttonFor(children, "Bravo")
+    local open = io.open
+    io.open = function(p, mode)
+      if p == world.paths.B then return nil end
+      return open(p, mode)
+    end
+    row.press()
+    children = build(world)
+    check(string.find(texts(children), "This model's settings cannot be read.", 1, true) ~= nil, "B refused: its page says so (instrument)")
+    check(world.page.hasUnsavedChanges() == false, "B refused: no change is open on it")
+    local asked = #world.dialogs
+    world.page.onBack({ requestRebuild = function() end })
+    io.open = open
+    _, children = readAll(world)
+    check(#world.dialogs == asked and buttonFor(children, "Bravo") ~= nil, "B refused: Back goes to the list without a question")
   end)
 
   -- 42. A save cut off while it was written leaves a torn temporary file, which counts for nothing: what it
@@ -2472,9 +2607,15 @@ end
 if selfTest then
   local MUTATIONS = {
     { name = "a file that is no board's store listed", at = "39", file = "src/rfsuite/lib/model_preferences.lua",
-      '          if unsettled and not isBoardId(id) then id = nil end\n', '' },
-    { name = "an unfinished or former file that is no board's listed", at = "39", file = "src/rfsuite/lib/model_preferences.lua",
-      'if isBoardId(other) then otherRoot', 'if other then otherRoot' },
+      'if id and #id == 24 then', 'if id then' },
+    { name = "a name with other letters than hex listed", at = "39", file = "src/rfsuite/lib/model_preferences.lua",
+      '"^(%x+)(%.[%a%.]+)$"', '"^(' .. string.rep("[%w_-]", 24) .. ')(%.[%a%.]+)$"' },
+    { name = "a table the read itself wrote marked as unread", at = "46", file = "src/rfsuite/lib/model_preferences.lua",
+      '      if written then return prefs, path end\n', '' },
+    { name = "a stopped Save taken for done", at = "47", '    EditTarget.forget()\n    ui.writeOwed = nil\n', '    ui.writeOwed = nil\n' },
+    { name = "a former file refused once taken for gone", at = "48", file = "src/rfsuite/lib/config_store.lua",
+      '    if form == "former" then self.legacyGone[M.legacyPath(path)] = nil end\n', '' },
+    { name = "the last model's values taken for the next one's changes", at = "49", '    ui.config, ui.writeOwed = {}, nil\n', '' },
     { name = "defaults taken over a copy read before", at = "40-stopped", file = "src/rfsuite/app/pages/settings/dashboard/edit_target.lua",
       'type(prefs) == "table" and prefs.loadError == nil then return s.mcu_id end', 'type(prefs) == "table" then return s.mcu_id end' },
     { name = "a stopped read not marked", at = "40-stopped", file = "src/rfsuite/lib/model_preferences.lua",
@@ -2486,7 +2627,7 @@ if selfTest then
     { name = "a connected board without a file not listed", at = "41-empty", file = "src/rfsuite/app/pages/settings/dashboard/model_list.lua",
       '      addConnected(records, MP)\n', '' },
     { name = "a name in capitals taken for another board", at = "43", file = "src/rfsuite/lib/model_preferences.lua",
-      '        if entry and unsettled then entry = string.lower(entry) end\n', '' },
+      'string.match(string.lower(entry), "^', 'string.match(entry, "^' },
     { name = "a connected model with a broken file not opened", at = "44",
       'if record.error and record.mcuId ~= live then', 'if record.error then' },
     { name = "the themes walked for every question", at = "45",

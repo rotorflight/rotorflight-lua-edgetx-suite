@@ -560,6 +560,8 @@ function Store:load(path, opts)
     -- settings, so the former file is read here and NOTHING is written: the migration belongs
     -- to the tool and to the background decoder. It ends by itself -- the moment one of them
     -- has run, the store is there and this branch is not reached again.
+    -- Found beside the store just now: an earlier read the card refused is no miss for good.
+    if form == "former" then self.legacyGone[M.legacyPath(path)] = nil end
     local merged = self:loadLegacy(path, opts, info, state)
     if merged then return merged, info end
     return self:defaults(), info

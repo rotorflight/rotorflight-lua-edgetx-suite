@@ -380,11 +380,11 @@ function M.loadByMcuId(mcuId, force)
     store:migrate(path, ConfigStore.legacyPath(path))
 
     local prefs, info = store:load(path)
-    local settled = info.found
+    local settled, written = info.found, false
     if ConfigStore.migrationAllowed() and (not info.found or not info.complete) then
       local ok, err = store:save(path, prefs)
       if ok then
-        settled = true
+        settled, written = true, true
       else
         logD("loadByMcuId: could not write %s: %s", path, tostring(err))
       end
@@ -403,6 +403,7 @@ function M.loadByMcuId(mcuId, force)
       local readFrom = info.legacy and ConfigStore.legacyPath(path) or path
       logD("loadByMcuId: loaded from disk %s (force=%s, override=%s, preflight=%s)",
         readFrom, tostring(force), tostring(d.model_override), tostring(d.model_theme_preflight))
+      if written then return prefs, path end
       -- The file is there and was not read, because the widget's instruction limit stopped it: these are
       -- the declared defaults, and a page that saves them would put them over the file. The mark is no
       -- section of the schema, so a save does not write it. A file that is broken gets none: it will not
@@ -577,11 +578,6 @@ local function entryName(entry)
   return string.match(trimmed, "([^/\\]+)$")
 end
 
--- The form of the id the flight controller reports: three 32-bit words in hex (tasks/msp/api/uid.lua).
-local function isBoardId(id)
-  return type(id) == "string" and #id == 24 and string.match(id, "^%x+$") ~= nil
-end
-
 --- The stores this card holds, without reading them. Answers { mcuId, path, root } records,
 --- sorted by id and de-duplicated across user roots. It writes nothing.
 ---
@@ -609,20 +605,33 @@ function M.listKnownModelIds(unsettled)
     local entries = listDirectory(userRoot)
     if type(entries) == "table" then
       for j = 1, #entries do
-        local entry = entryName(entries[j])
-        if entry and unsettled then entry = string.lower(entry) end
+        local entry = entries[j]
+        if unsettled and type(entry) == "string" then
+          -- One match an entry: the whole folder is walked in one call, which opened from the dashboard
+          -- has an instruction limit. The form of the id the flight controller reports: three 32-bit
+          -- words in hex (tasks/msp/api/uid.lua).
+          local id, kind = string.match(string.lower(entry), "^(%x+)(%.[%a%.]+)$")
+          if id and #id == 24 then
+            if kind == ".lua" then
+              if not rootOf[id] then
+                rootOf[id] = userRoot
+                ids[#ids + 1] = id
+              end
+            elseif (kind == ".lua.tmp" or kind == ".ini") and not otherRoot[id] then
+              otherRoot[id] = userRoot
+            end
+          end
+          entry = nil
+        else
+          entry = entryName(entry)
+        end
         if entry and not NOT_A_STORE[entry] then
           -- Exactly the shape normalizeMcuId produces, which is what keeps everything else in
           -- the root out without a second list to maintain.
           local id = string.match(entry, "^([%w_-]+)%.lua$")
-          if unsettled and not isBoardId(id) then id = nil end
           if id and not rootOf[id] then
             rootOf[id] = userRoot
             ids[#ids + 1] = id
-          end
-          if unsettled and not id then
-            local other = string.match(entry, "^([%w_-]+)%.lua%.tmp$") or string.match(entry, "^(%x+)%.ini$")
-            if isBoardId(other) then otherRoot[other] = otherRoot[other] or userRoot end
           end
         end
       end
