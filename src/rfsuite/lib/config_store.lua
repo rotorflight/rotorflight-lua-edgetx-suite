@@ -737,17 +737,10 @@ function Store:save(path, tbl, opts)
   return true
 end
 
---- Sets a former file aside where the store is on the card: the store is what is read, so the former
---- one is a leftover, and left in place it would be brought across again over a save that stopped
---- before its rename. Answers false where the store is not there; nothing is parsed and no store written.
-function Store:setLegacyAside(luaPath, iniPath, opts)
-  if iniPath == luaPath or not fileExists(iniPath) or readWhole(luaPath) == nil then return false end
-  local backup = iniPath .. ".bak"
-  if fileExists(backup) then removeFile(backup) end
-  if not renameFile(iniPath, backup) then
-    sinkFor(opts)("warn", "%s: could not be set aside as %s", tostring(iniPath), tostring(backup))
-  end
-  return true
+-- Whether the file holds a store written to its end: the generation line is the last thing a save writes.
+local function isWholeStore(path)
+  local src = readWhole(path)
+  return src ~= nil and string.match(src, "\n%-%- generation %d+[^\n]*\n$") ~= nil
 end
 
 --- Brings a store held in the former INI format across, once. Safe to call on every load: it
@@ -772,7 +765,17 @@ function Store:migrate(luaPath, iniPath, opts)
 
   -- Both files present: the Lua one is what is read, so the INI is a leftover from a migration
   -- whose rename did not get through. Nothing is parsed and nothing is written.
-  if self:setLegacyAside(luaPath, iniPath, opts) then return false end
+  if readWhole(luaPath) ~= nil then
+    if fileExists(backup) then removeFile(backup) end
+    if not renameFile(iniPath, backup) then
+      emit("warn", "%s: could not be set aside as %s", tostring(iniPath), tostring(backup))
+    end
+    return false
+  end
+
+  -- A save that stopped before its rename left the store whole under its temporary name. That is newer
+  -- than the former file, and the save below would write over it: the load after this finishes it.
+  if isWholeStore(luaPath .. TMP_SUFFIX) then return false end
 
   local src = readWhole(iniPath)
   if src == nil then

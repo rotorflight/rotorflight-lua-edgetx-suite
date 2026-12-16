@@ -524,6 +524,8 @@ local function buildList(ctx, children, x, y, w, h, i18n, btnH)
     while not ui.job.step() do end
   end
   local live = connectedId()
+  -- A model that connects again is a new connection: one that was unreadable is then read again.
+  if live == nil then ui.jobLive = nil end
   if ui.job.done and ui.rows and (ui.rowsLive ~= live or ui.rowsLiveName ~= liveCraftName()) then
     ui.rows, ui.sort = nil, nil
     log("debug", "model list: connected model now %s, sorted again", tostring(live))
@@ -648,7 +650,6 @@ end
 -- model write its switch, or a Reset saves, and neither is a reason to drop what the pilot chose.
 -- `fresh` takes every value from the table, for a model the page has not read before.
 local function refreshModelHalf(id, prefs, fresh)
-  if fresh then ui.undo = nil end
   local stored = storedModelHalf(prefs)
   local held = (not fresh) and ui.held or nil
   local moved = held == nil
@@ -791,34 +792,17 @@ local function modelEdited()
   return false
 end
 
--- A save that fails changes nothing for the pilot: the page keeps what it showed. In memory that is the
--- dashboard section put back as it was. On the card it is not where the save stopped before its rename:
--- the new file is whole under its temporary name and the next read finishes it. What that save changed
--- is therefore kept (ui.undo) and taken back by the next save, each value only while the file still
--- holds what the failed save wrote, so nothing saved since is undone.
 local function copyOf(dashboard)
   local out = {}
   for k, v in pairs(dashboard) do out[k] = v end
   return out
 end
 
-local function takeBackFailed(dashboard)
-  for _, change in ipairs(ui.undo or {}) do
-    if dashboard[change.key] == change.written then dashboard[change.key] = change.old end
-  end
-end
-
-local function putBack(dashboard, base, err)
-  if err == "rename" then
-    local undo = {}
-    for k, v in pairs(base) do
-      if dashboard[k] ~= v then undo[#undo + 1] = { key = k, old = v, written = dashboard[k] } end
-    end
-    for k, v in pairs(dashboard) do
-      if base[k] == nil then undo[#undo + 1] = { key = k, written = v } end
-    end
-    ui.undo = undo
-  end
+-- After a save that failed: the table is put back to what the card holds. That is what it held before,
+-- except where the save stopped at its last step, the rename: the new file is then whole under its
+-- temporary name and is what the next read finds, so the table keeps the new values.
+local function afterFailedSave(dashboard, base, err)
+  if err == "rename" then return end
   for k in pairs(dashboard) do
     if base[k] == nil then dashboard[k] = nil end
   end
@@ -855,7 +839,6 @@ local function resetOverrides(i18n, key, whole)
   end
   modelPrefs.dashboard = modelPrefs.dashboard or {}
   local modelDashboard = modelPrefs.dashboard
-  takeBackFailed(modelDashboard)
   local base = copyOf(modelDashboard)
   if modelDashboard.overrides == nil then
     modelDashboard.overrides = DashboardLib.modelOverridesOn(modelDashboard)
@@ -866,13 +849,12 @@ local function resetOverrides(i18n, key, whole)
   end
   local ok, err = saveModel(i18n)
   if ok then
-    ui.undo = nil
     log("info", "model page: %s reset (%s)", tostring(ui.readFor), key and tostring(key) or (whole and "all" or "settings"))
     -- What is stored now is the baseline; the switch and theme changed on the page and not saved
     -- yet stay as they are, after a single Reset and after Reset all.
     refreshModelHalf(ui.readFor, modelPrefs)
   else
-    putBack(modelDashboard, base, err)
+    afterFailedSave(modelDashboard, base, err)
   end
 end
 
@@ -951,8 +933,10 @@ local function buildModel(ctx, children, x, y, w, h, i18n, btnH)
   local bannerText = t(i18n, "banner", "Per-model settings") .. ": "
   local connectedText = " " .. t(i18n, "connected", "(connected)")
   -- The name the list gave it. A name too long for the bar is cut, so that its id stays in view.
-  local name = fitToWidth(ui.recordName, SMLSIZE,
-    w - 16 - textWidth(bannerText .. ui.recordId .. connectedText, SMLSIZE)) .. ui.recordId
+  local ownName, ownId = ui.recordName, ui.recordId
+  if not ownName or not ownId then ownName, ownId = labelParts(i18n, record, ui.dupes) end
+  local name = fitToWidth(ownName, SMLSIZE,
+    w - 16 - textWidth(bannerText .. ownId .. connectedText, SMLSIZE)) .. ownId
 
   if EditTarget.picked() ~= record.mcuId then
     local ok, err = EditTarget.set(record.mcuId, record.path)
@@ -1169,7 +1153,6 @@ function M.onSave(ctx)
     modelPrefs.dashboard = modelPrefs.dashboard or {}
     local d = modelPrefs.dashboard
     -- `model_override` mirrors the switch for a build that predates `overrides`.
-    takeBackFailed(d)
     local base = copyOf(d)
     -- Only what was changed on the page goes into the table, which was just read from the file:
     -- a value changed in the file since the page read it, and not here, stays as the file has it.
@@ -1184,7 +1167,7 @@ function M.onSave(ctx)
     end
     ok, err = EditTarget.save(ui.readFor)
     if not ok then
-      putBack(d, base, err)
+      afterFailedSave(d, base, err)
       log("warn", "model page: %s not saved (%s), its values stay unsaved", tostring(ui.readFor), tostring(err))
     end
   end
@@ -1194,7 +1177,7 @@ function M.onSave(ctx)
     -- What was saved is the baseline now; a missing theme replaced by this save stays offered.
     refreshModelHalf(ui.readFor, modelPrefs)
     -- A line left by a Reset that failed is answered by this save.
-    ui.undo, ui.notice = nil, nil
+    ui.notice = nil
     log("info", "model page: %s saved", tostring(ui.readFor))
   end
   if ctx and type(ctx.reportSave) == "function" then

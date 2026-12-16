@@ -509,6 +509,8 @@ end
 
 function M.onSave(ctx)
   ensureDeps()
+  -- A read of the picked model that failed before is tried again by a Save, as on the model's page.
+  if pickOnSession() and editTarget().current() == nil then editTarget().forget() end
   local module = loadThemeModule(ctx)
   -- Without the model's store the library saves nothing in the model scope, so a model page
   -- that has lost its flight controller says so rather than reporting a save that did not happen.

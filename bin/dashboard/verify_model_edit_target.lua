@@ -548,8 +548,7 @@ local function run()
     check(world.Target.save(legacyId) == true, "former format only: saved")
     local fromOld = world.readStore(legacyPath)
     check(fromOld.craft.name == "Oldie" and fromOld.dashboard.overrides == true and fromOld.dashboard.cfg_system_grid_scheme == "dark"
-      and readFile((string.gsub(legacyPath, "%.lua$", ".ini"))) == nil and readFile((string.gsub(legacyPath, "%.lua$", ".ini.bak"))) == iniBefore,
-      "former format only: the store holds the old values and the edit, the former file is set aside unchanged")
+      and readFile((string.gsub(legacyPath, "%.lua$", ".ini"))) == iniBefore, "former format only: the store holds the old values and the edit")
     world.Target.clear()
     -- A read cut off at the instruction limit is raised on, and is no verdict on the file.
     assert(world.MP.saveByMcuId(MCU_B, { dashboard = { overrides = true } }))
@@ -851,6 +850,16 @@ local function run()
       children = draw()
       check(editOne(children), tag .. "a field edited in the gap")
       local edit2 = field(children).get()
+      -- The file cannot be read at a Save and can again at the next one: said, then saved.
+      local goodA = readFile(pathA)
+      local function putA(text) local f = assert(io.open(pathA, "w")) f:write(text) f:close() end
+      putA("not a store {")
+      local unread = saveOn(menuB)
+      check(unread ~= nil and unread.ok ~= true and readFile(pathA) == "not a store {", tag .. "a Save that cannot read the file writes nothing")
+      putA(goodA)
+      local again = saveOn(menuB)
+      check(again ~= nil and again.ok == true and holds(keys1, themeKeys(world.readStore(pathA).dashboard, "urban"), edit2),
+        tag .. "the next Save reads it and goes through (" .. tostring(again and again.message) .. ")")
       local id = back == "A" and MCU_A or MCU_B
       world.session.mcu_id, world.session.modelPreferences = id, world.MP.loadByMcuId(id, true)
       world.session.isConnected = true
@@ -984,6 +993,8 @@ if selfTest then
       '    if readFor ~= nil and not standard then', '    if false then' },
     { name = "a store found only in the former format not read", 'legacy = not there and not unfinished', 'legacy = false' },
     { name = "a failed read not tried again by the Save", 'if picked and picked.mcuId == readFor then picked.unreadable = nil end', '' },
+    { name = "a failed read not tried again by the theme settings page", file = PAGE,
+      'if pickOnSession() and editTarget().current() == nil then editTarget().forget() end', '' },
     { name = "a failed read tried again for any model", 'if picked and picked.mcuId == readFor then', 'if picked then' },
     { name = "a board identifying saved without the reload signal",
       'if s.mcu_id == id and type(P.bumpReloadCounter) == "function" then', 'if false then' },
@@ -1007,7 +1018,7 @@ if selfTest then
     { name = "the settings page keeps a pick on the standard values", file = PAGE,
       'if scope ~= "model" and pickOnSession() then editTarget().clear() end', '' },
     { name = "a save cut off not finished without its board", 'recover = unfinished', 'recover = false' },
-    { name = "a save over the only copy", 'if unfinished and not exists(target.path) then', 'if false then' },
+    { name = "a save over the only copy", 'if unfinished and not filled(target.path) then', 'if false then' },
     { name = "an unreadable store picked",
       'if type(info) ~= "table" or not info.found or info.error or type(prefs) ~= "table" then', 'if false then' },
   }

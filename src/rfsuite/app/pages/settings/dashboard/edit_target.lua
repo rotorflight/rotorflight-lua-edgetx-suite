@@ -62,12 +62,13 @@ local function connectedId(s)
   return nil
 end
 
-local function exists(path)
-  if type(fstat) == "function" and fstat(path) ~= nil then return true end
+-- Whether there is something in the file: an empty one is what a save cut off while writing in place leaves.
+local function filled(path)
   local f = io.open(path, "r")
   if not f then return false end
+  local first = io.read(f, 1)
   io.close(f)
-  return true
+  return type(first) == "string" and first ~= ""
 end
 
 -- A picked model's store, read whole by a store of its own: the shared store moves its generation
@@ -93,10 +94,10 @@ local function readPicked(target)
     return nil, "missing_mcu_id"
   end
   local store = CS.new({ name = "model preferences", schema = P.MODEL_SCHEMA })
-  local there = exists(target.path)
-  local unfinished = not there and exists(target.path .. ".tmp")
+  local there = filled(target.path)
+  local unfinished = not there and filled(target.path .. ".tmp")
   local prefs, info = store:load(target.path, { recover = unfinished, legacy = not there and not unfinished, messages = {} })
-  if unfinished and not exists(target.path) then
+  if unfinished and not filled(target.path) then
     log("warn", "edit target %s: its interrupted save could not be finished", tostring(target.mcuId))
     info = { error = type(info) == "table" and info.error or "rename" }
   end
@@ -270,12 +271,7 @@ function M.save(readFor, standard)
   end
   local s = session()
   local target = s.dashboardEditTarget
-  -- A former file beside the store goes aside first: a connect would bring it across over a save that
-  -- stopped before its rename. Where the former file is all there is, it stays until this save is whole.
-  local legacyPath = configStore().legacyPath(target.path)
-  target.store:setLegacyAside(target.path, legacyPath)
   local ok, err = target.store:save(target.path, prefs)
-  if ok then target.store:setLegacyAside(target.path, legacyPath) end
   if not ok then
     log("error", "edit target %s not saved: %s", tostring(id), tostring(err))
     return false, err or "io"

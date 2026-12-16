@@ -54,7 +54,7 @@ local Stubs = assert(loadfile("bin/accounting/stubs/edgetx.lua"))()
 local PAGE = "src/rfsuite/app/pages/settings/dashboard/overrides/page.lua"
 local BUILDER = "src/rfsuite/app/lib/dashboard_builder.lua"
 local SCAN_LIB = "src/rfsuite/app/pages/settings/dashboard/lib.lua"
-local EDIT_TARGET = "src/rfsuite/app/pages/settings/dashboard/edit_target.lua"
+local CONFIG_STORE = "src/rfsuite/lib/config_store.lua"
 local MODEL_LIST = "src/rfsuite/app/pages/settings/dashboard/model_list.lua"
 local MCU_A = "0123456789ABCDEF01234567"
 local MCU_B = "FEDCBA9876543210FEDCBA98"
@@ -1626,63 +1626,58 @@ local function run()
     shown = texts(build(world))
     check(report ~= nil and report.ok == true and string.find(shown, "Save failed", 1, true) == nil, "cut off reset, then Save: the old line is gone (" .. shown .. ")")
     local after = world.MP.loadByMcuId(MCU_B, true)
-    check(after.dashboard.model_theme_preflight == "system/grid" and after.battery.pack1_capacity == 5000,
-      "cut off reset, then Save: the theme the page shows is stored (" .. tostring(after.dashboard.model_theme_preflight) .. ")")
-    check(after.dashboard.cfg_system_default_link_colors == true and after.dashboard.cfg_system_default_v_min == 19,
-      "cut off reset, then Save: the theme settings the page shows are stored")
+    check(after.dashboard.model_theme_preflight == "nil" and after.dashboard.cfg_system_default_v_min == nil and after.battery.pack1_capacity == 5000,
+      "cut off reset, then Save: what the page shows is stored (" .. tostring(after.dashboard.model_theme_preflight) .. ")")
   end
-  -- The same with a single Reset, a value saved for the model in between, and a Save that is cut off twice.
-  do
-    local world = newWorld()
-    local children = openModel(world, "Bravo")
-    local before = world.MP.loadByMcuId(MCU_B, true).dashboard
-    local rawRename = _G.rename
-    local function cut(press)
-      _G.rename = function(from, to) if to == world.paths.B then return 1 end return rawRename(from, to) end
-      press()
-      _G.rename = rawRename
-      return build(world)
-    end
-    local function resetButton(list)
-      for _, c in ipairs(list) do if c.type == "button" and c.text == "Reset" then return c end end
-    end
-    check(resetButton(children) ~= nil, "cut off single reset: offered")
-    children = cut(resetButton(children).press)
-    local select = choice(children, "Theme")
-    select.set(indexOf(select, "Urban"))
-    cut(function() save(world) end)
-    check(world.page.hasUnsavedChanges() == true, "cut off twice: the theme is still unsaved")
-    world.Target.tableFor(MCU_B)
-    local between = world.MP.loadByMcuId(MCU_B, true)
-    between.dashboard.cfg_system_default_v_min = 21
-    assert(world.MP.saveByMcuId(MCU_B, between))
-    local report = save(world)
-    local after = world.MP.loadByMcuId(MCU_B, true).dashboard
-    before.model_theme_preflight, before.cfg_system_default_v_min = "system/urban", 21
-    check(report ~= nil and report.ok == true and same(after, before), "cut off twice, then Save: the page's theme, the value saved in between, and all else as before")
-  end
-  -- A value a cut off Save wrote and a later one replaced is not put back to the older one.
-  do
+  -- A save that stops at its rename, then every way on: the page shows what the card holds, before and
+  -- after the model connects, and another choice saved afterwards is the one stored.
+  for _, way in ipairs({ "read", "connect", "other" }) do
+    local tag = "cut off save, " .. way .. ": "
     local world = newWorld()
     local select = choice(openModel(world, "Bravo"), "Theme")
     select.set(indexOf(select, "Urban"))
     local rawRename = _G.rename
     _G.rename = function(from, to) if to == world.paths.B then return 1 end return rawRename(from, to) end
-    save(world)
+    local report = save(world)
     _G.rename = rawRename
-    build(world)
-    select = choice(world.children, "Theme")
-    select.set(indexOf(select, "Grid"))
-    world.Target.tableFor(MCU_B)
-    local between = world.MP.loadByMcuId(MCU_B, true)
-    between.dashboard.model_theme_preflight = "system/default"
-    assert(world.MP.saveByMcuId(MCU_B, between))
-    save(world)
-    check(world.MP.loadByMcuId(MCU_B, true).dashboard.model_theme_preflight == "system/default", "a later save is not undone with the failed one")
+    check(report ~= nil and report.ok ~= true, tag .. "the failure is said")
+    check(shownValue(choice(build(world), "Theme")) == "Urban" and world.page.hasUnsavedChanges() == false, tag .. "the page shows what the card holds")
+    local want = "system/urban"
+    if way ~= "read" then
+      world.session.mcu_id, world.session.modelPreferences = MCU_B, world.MP.loadByMcuId(MCU_B, true)
+      select = choice(build(world), "Theme")
+      check(shownValue(select) == "Urban", tag .. "also once the model connected")
+      if way == "other" then select.set(indexOf(select, "Grid")) want = "system/grid" end
+      check(save(world).ok == true, tag .. "Save goes through")
+    end
+    local after = world.MP.loadByMcuId(MCU_B, true)
+    check(after.dashboard.model_theme_preflight == want and after.dashboard.cfg_system_default_v_min == 19, tag .. "stored as shown ("
+      .. tostring(after.dashboard.model_theme_preflight) .. ")")
   end
-  -- A model saved from its former file: a later Save that is cut off is what the next connect brings back,
-  -- not the former file.
+  -- A save that fails before anything was replaced: the file and the table are as before, keys that were
+  -- not there included, and the change is still unsaved.
   do
+    local world = newWorld()
+    local children = openModel(world, "Bravo")
+    local before, fileBefore = copy(select(2, world.Target.current()).dashboard), readFile(world.paths.B)
+    local realOpen = io.open
+    io.open = function(path, mode) if mode == "w" and path == world.paths.B .. ".tmp" then return nil, "full" end return realOpen(path, mode) end
+    local pick = choice(children, "Theme")
+    pick.set(indexOf(pick, "Urban"))
+    save(world)
+    local row
+    for _, c in ipairs(build(world)) do if c.type == "button" and c.text == "Reset" then row = row or c end end
+    row.press()
+    io.open = realOpen
+    check(readFile(world.paths.B) == fileBefore and same(select(2, world.Target.current()).dashboard, before), "save refused by the card: file and table as before")
+    build(world)
+    check(world.page.hasUnsavedChanges() == true, "save refused by the card: the change is still unsaved")
+  end
+  -- A model with only its former file, whose first Save here, or a later one with the former file still
+  -- there, is cut off: the connect brings back that save and not the former file. A temporary file that is
+  -- not whole does not stand in its way.
+  for _, way in ipairs({ "first", "later", "torn" }) do
+    local tag = "former file, " .. way .. ": "
     local world = newWorld()
     local CSmod = _G.rfsuite.require("lib/config_store.lua")
     local OLD = "C0C1C2C3C4C5C6C7C8C9CACB"
@@ -1691,25 +1686,31 @@ local function run()
     local f = assert(io.open(oldIni, "w"))
     f:write("[craft]\nname = Oldie\n[dashboard]\noverrides = true\nmodel_theme_preflight = system/grid\n")
     f:close()
-    local select = choice(openModel(world, "Oldie"), "Theme")
     local allowed = CSmod.migrationAllowed()
-    CSmod.allowMigration(false)
-    select.set(indexOf(select, "Urban"))
-    save(world)
-    check(readFile(oldIni) == nil and readFile(oldIni .. ".bak") ~= nil, "former file: set aside once the store is written")
-    -- Put back, as a set-aside that failed leaves it: the next Save sets it aside before it writes.
-    assert(os.rename(oldIni .. ".bak", oldIni))
-    select = choice(build(world), "Theme")
-    select.set(indexOf(select, "Default"))
-    local rawRename = _G.rename
-    _G.rename = function(from, to) if to == oldLua then return 1 end return rawRename(from, to) end
-    save(world)
-    _G.rename = rawRename
+    local pick = choice(openModel(world, "Oldie"), "Theme")
+    if way == "later" then
+      pick.set(indexOf(pick, "Default"))
+      check(save(world).ok == true and readFile(oldIni) ~= nil, tag .. "saved, the former file left for the connect")
+      pick = choice(build(world), "Theme")
+    end
+    local want = "system/urban"
+    if way == "torn" then
+      f = assert(io.open(oldLua .. ".tmp", "w")) f:write("return { dashboard = {") f:close()
+      want = "system/grid"
+    else
+      pick.set(indexOf(pick, "Urban"))
+      local rawRename = _G.rename
+      _G.rename = function(from, to) if to == oldLua then return 1 end return rawRename(from, to) end
+      save(world)
+      _G.rename = rawRename
+    end
     CSmod.allowMigration(true)
     local after = world.MP.loadByMcuId(OLD, true)
-    CSmod.allowMigration(allowed)
-    check(after.dashboard.model_theme_preflight == "system/default", "former file: a cut off save is what the connect brings back ("
+    check(after.dashboard.model_theme_preflight == want and after.craft.name == "Oldie", tag .. "the connect has the right one ("
       .. tostring(after.dashboard.model_theme_preflight) .. ")")
+    world.MP.loadByMcuId(OLD, true)
+    CSmod.allowMigration(allowed)
+    check(readFile(oldIni) == nil and readFile(oldLua .. ".tmp") == nil and readFile(oldLua) ~= nil, tag .. "one store is left under its name")
   end
   -- The reading of the stores: a cut off save that a connect finished since the listing, a model listed
   -- as unreadable that connects, and a store whose read is stopped every time.
@@ -1734,6 +1735,18 @@ local function run()
     world.session.mcu_id, world.session.modelPreferences = MCU_D, world.MP.loadByMcuId(MCU_D, true)
     _, children = readAll(world)
     check(buttonFor(children, "Unnamed (AABBCCDD) (connected)") ~= nil, "unreadable, then connected: read again (" .. texts(children) .. ")")
+    -- The same model: connected and unreadable, unplugged, its file repaired, connected again.
+    local d = world.session.modelPreferences
+    f = assert(io.open(world.MP.buildPath(MCU_D), "w")) f:write("not a store {") f:close()
+    world.page.onClose()
+    _, children = readAll(world)
+    check(string.find(texts(children), "Unreadable (AABBCCDD)", 1, true) ~= nil, "unreadable while connected: listed as unreadable")
+    world.session.mcu_id, world.session.modelPreferences = nil, nil
+    readAll(world)
+    f = assert(io.open(world.MP.buildPath(MCU_D), "w")) f:write(good) f:close()
+    world.session.mcu_id, world.session.modelPreferences = MCU_D, d
+    _, children = readAll(world)
+    check(buttonFor(children, "Unnamed (AABBCCDD) (connected)") ~= nil, "unreadable, unplugged and connected again: read again (" .. texts(children) .. ")")
   end
   do
     local world = newWorld()
@@ -1926,13 +1939,14 @@ if selfTest then
     { name = "a save finished since the listing not found", 'prefs, info = reader:load(record.path, {', 'prefs, info = reader:load(record.form == "tmp" and record.path .. ".tmp" or record.path, {', file = MODEL_LIST },
     { name = "a store that stops every read loads for ever", 'if record.reads <= STOPS_AT_ONE_STORE then', 'if true then', file = MODEL_LIST },
     { name = "an unreadable model that connects not read again", 'if records[i].mcuId == live and not records[i].error then', 'if records[i].mcuId == live then' },
-    { name = "a failed save's changes stay in the file", 'if err == "rename" then\n    local undo', 'if false then\n    local undo' },
-    { name = "values a failed save removed stay removed", '      if dashboard[k] ~= v then undo', '      if dashboard[k] ~= nil and dashboard[k] ~= v then undo' },
-    { name = "a later save undone with the failed one", 'if dashboard[change.key] == change.written then', 'if true then' },
-    { name = "a former file left beside the store", 'target.store:setLegacyAside(target.path, legacyPath)\n  local ok', 'local ok', file = EDIT_TARGET },
+    { name = "the page goes back to values the card no longer holds", '  if err == "rename" then return end\n', '' },
+    { name = "a key a failed save added stays", '    if base[k] == nil then dashboard[k] = nil end\n', '' },
+    { name = "the former file brought across over a newer save", 'if isWholeStore(luaPath .. TMP_SUFFIX) then return false end', '', file = CONFIG_STORE },
+    { name = "a torn temporary file stops the former one", 'if isWholeStore(luaPath .. TMP_SUFFIX) then', 'if readWhole(luaPath .. TMP_SUFFIX) ~= nil then', file = CONFIG_STORE },
+    { name = "the same model connected again not read again", '  if live == nil then ui.jobLive = nil end\n', '' },
     { name = "a press stopped part way opens the model", '          ui.record = record\n', '          ui.view = "model"\n          ui.record = record\n' },
     { name = "the pick named once only", 'if type(target) == "table" and target.mcuId == record.mcuId then target.label', 'if type(target) == "table" and not ui.readFor then target.label' },
-    { name = "the failed Reset's line kept after a Save", 'ui.undo, ui.notice = nil, nil', 'ui.undo = nil' },
+    { name = "the failed Reset's line kept after a Save", '    -- A line left by a Reset that failed is answered by this save.\n    ui.notice = nil\n', '' },
     { name = "an unreadable file reported as a missing link", 'message = unreadable and t(', 'message = false and t(' },
     { name = "a user theme asked without its page", 'page = type(theme.pages) == "table" and theme.pages[1] or nil,', '' },
     { name = "the list read in one pass", 'if not ui.job.done or not ui.rows then', 'while not ui.job.step() do end\n  if not ui.rows then' },
@@ -1943,7 +1957,7 @@ if selfTest then
     { name = "the same short id twice not told apart", 'local whole = duplicates and duplicates[idKey(record)]', 'local whole = false' },
     { name = "the whole id on every namesake", 'local whole = duplicates and duplicates[idKey(record)]', 'local whole = duplicates ~= nil' },
     { name = "a label wider than its row", 'if nameW < MIN_NAME_W and textWidth(rowName, SMLSIZE) > nameW then', 'if false then' },
-    { name = "the bar cuts the id of a long name", 'local name = fitToWidth(ui.recordName, SMLSIZE,\n    w - 16 - textWidth(bannerText .. ui.recordId .. connectedText, SMLSIZE)) .. ui.recordId', 'local name = ui.recordName .. ui.recordId' },
+    { name = "the bar cuts the id of a long name", 'local name = fitToWidth(ownName, SMLSIZE,\n    w - 16 - textWidth(bannerText .. ownId .. connectedText, SMLSIZE)) .. ownId', 'local name = ownName .. ownId' },
     { name = "the bar going back when a reading starts over", '  if at < bar.at then bar.base = bar.shown end\n', '' },
     { name = "the bar short of its end once the order is made", '  if ui.job and ui.job.done and ui.rows then return ui.rowsLive == connectedId() and 1 or ORDER_FROM end\n', '' },
     { name = "the bar full before the stores are read again", 'return ui.rowsLive == connectedId() and 1 or ORDER_FROM end', 'return 1 end' },
@@ -1972,7 +1986,7 @@ if selfTest then
     { name = "a save drops a missing theme", 'if ui.config[key] ~= held[key] then d[key] = ui.config[key] end', 'if ui.config[key] ~= held[key] then d[key] = ui.notInstalled[key] and "nil" or ui.config[key] end' },
     { name = "a new store not read on its first connect", '    if not known then\n', '    if false then\n' },
     { name = "a connect while reading not read again", 'if ui.job.done and live ~= nil and live ~= ui.jobLive then', 'if false then' },
-    { name = "a failed save keeps the written values", '      putBack(d, base, err)\n', '' },
+    { name = "a failed save keeps the written values", '      afterFailedSave(d, base, err)\n', '' },
     { name = "the model page kept after leaving for the grid", 'if not intoTheme then', 'if false then' },
     { name = "the model page not drawn again on a connection change", 'if ui.view == "model" and ui.record and connectedId() ~= ui.builtLive', 'if false' },
     { name = "the order made in the build at once", 'local SORT_PER_PASS = 10', 'local SORT_PER_PASS = 100000' },
