@@ -72,6 +72,15 @@ flight controller that reports neither, but also one whose first report is late 
 tell the two apart, so a model armed before the link came up can be sent requests if its armed
 state takes longer than that to arrive. That wait is part of the circling arrows.
 
+A link that drops while the model is armed does not cost the model its settings for the rest of the
+flight. Nothing can be asked of an armed flight controller, so the suite puts the settings aside at
+the loss. They apply again once telemetry received after the return says the model is still armed:
+the alerts set for the model, its fuel reserve and the flight controller's own SmartFuel. Telemetry
+that says disarmed drops them at once, because it can be another model, and so does an armed state
+that stays unknown until the suite takes the model as disarmed. They are not put back on a radio
+that cannot tell a fresh reading from an old one. After the landing the suite asks the flight
+controller which model it is, as on any connect.
+
 On a fast link the connect sequence can be through within a few seconds of opening the tool, so
 the step count may be seen only briefly or not at all. That is not a fault: the step count is
 shown for as long as there is a step still to read.

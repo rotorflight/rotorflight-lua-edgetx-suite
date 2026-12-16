@@ -27,7 +27,10 @@
 --   both sources     the arming flags already on the radio, then frames carrying the System Status
 --                    word in front of them (lib/sensors.lua reads the arming flags);
 --   after connect    the same gate, with every MSP request answered and the connect finished, as
---                    the positive control that the scenario can see an arm at all;
+--                    the positive control that the scenario can see an arm at all; and over the
+--                    whole of it, ten seconds disarmed after the disarm included, the battery
+--                    configuration is asked for once: a connect that read it is not asked again
+--                    (tasks/events/battery_config_reask.lua);
 --   function script  while it is draining for the radio, the widget still records that telemetry
 --                    is arriving (session.telemetryFrameAt) during the connect;
 --   armed first      the craft armed from the first frame: no MSP request frame goes out until the
@@ -125,6 +128,8 @@ end
 
 -- MSP request frames the radio sent, answered or not, and the cycle the first went out in.
 local mspSent = 0
+-- MSP_BATTERY_CONFIG requests among them (the command off a request's first chunk).
+local batteryReads = 0
 local firstSentCycle = nil
 local cycleNo = 0
 -- Marks a radio row as received in this world (set per world in newWorld).
@@ -139,6 +144,7 @@ local function newWorld(answerMsp)
   FC.loadReplies(API_DIR, API_FILES)
   frameId = 0
   mspSent = 0
+  batteryReads = 0
   firstSentCycle = nil
   cycleNo = 0
 
@@ -164,6 +170,16 @@ local function newWorld(answerMsp)
   Stubs.onPush = function(frameType, payload)
     if frameType == 0x7A or frameType == 0x7C then
       mspSent = mspSent + 1
+      local status = payload[3]
+      if status and (status & 0x10) ~= 0 then
+        local cmd
+        if ((status >> 5) & 0x03) == 3 then
+          cmd = (payload[4] or 0) | ((payload[5] or 0) << 8)
+        else
+          cmd = (payload[5] or 0) | ((payload[6] or 0) << 8)
+        end
+        if cmd == 32 then batteryReads = batteryReads + 1 end
+      end
       if firstSentCycle == nil then firstSentCycle = cycleNo end
       if not answerMsp then return true end
     end
@@ -281,6 +297,12 @@ local function scenario(name, answerMsp, expectConnectWaiting, source, armSource
     end
     check(clearedAt ~= nil, name .. ": the MSP runtime reads the disarm within "
       .. ARM_WITHIN_CYCLES .. " cycles", clearedAt and ("cycle " .. clearedAt) or "never")
+  end
+
+  if not expectConnectWaiting then
+    for _ = 1, 100 do cycle(widget, false, armSource) end
+    check(batteryReads == 1, name .. ": the battery configuration is asked for once, the arm and the disarm add no request",
+      "MSP_BATTERY_CONFIG requests: " .. batteryReads)
   end
 end
 

@@ -1,0 +1,7 @@
+{
+  "id": "battery-config-reask",
+  "name": "The battery configuration is asked again when its connect read is lost",
+  "commands": [
+    "lua5.3 bin/msp/verify_battery_config_reask.lua"
+  ]
+}
