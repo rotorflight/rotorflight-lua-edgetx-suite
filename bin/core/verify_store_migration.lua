@@ -178,8 +178,9 @@ for _, store in ipairs(STORES) do
   check(shortened and got == store.new, store.name .. ", one short read of a cut off save: it still counts (" .. tostring(got) .. ")")
 
   -- The same save gone through leaves the store beside the former file. The card then refuses one opening of
-  -- the store while the tool loads it, whichever one it is: the former values are not written over it.
-  for nth = 1, 8 do
+  -- the store while the tool loads it, whichever one it is, or that one and the next: the former values are
+  -- not written over it. The directory entry answers all the while, as on a radio.
+  for long = 1, 2 do for nth = 1, 8 do
     fresh()
     Stubs.clearCard()
     store.save(store.new)
@@ -190,27 +191,35 @@ for _, store in ipairs(STORES) do
     check(store.save(store.new) and readFile(path) ~= nil and readFile((string.gsub(path, "%.lua$", ".ini"))) ~= nil,
       store.name .. ", a widget's save: the store stands beside the former file (instrument)")
     fresh()
-    local realOpen, asked = io.open, 0
+    local realOpen, asked, realStat = io.open, 0, _G.fstat
+    _G.fstat = function(name)
+      local f = realOpen(name, "rb")
+      if not f then return nil end
+      local size = f:seek("end")
+      f:close()
+      return { size = size }
+    end
     io.open = function(name, mode, ...)
       if name == path and not string.find(mode or "r", "[wa+]") then
         asked = asked + 1
-        if asked == nth then return nil, "io" end
+        if asked >= nth and asked < nth + long then return nil, "io" end
       end
       return realOpen(name, mode, ...)
     end
     store.read()
-    io.open = realOpen
+    io.open, _G.fstat = realOpen, realStat
     if asked < nth then break end
     fresh()
     got = store.read()
-    check(got == store.new, store.name .. ", opening " .. nth .. " of the store refused at a load: it is kept (" .. tostring(got) .. ")")
-  end
+    check(got == store.new, store.name .. ", opening " .. nth .. (long > 1 and " and the next" or "") .. " of the store refused at a load: it is kept (" .. tostring(got) .. ")")
+  end end
 end
 end
 
 if selfTest then
   local MUTATIONS = {
-    { name = "migrated over a cut off save", 'if form == "unfinished" then return false end', '' },
+    { name = "migrated over a cut off save", 'if form == "unfinished" or form == "unread" then return false end', 'if form == "unread" then return false end' },
+    { name = "migrated over a store the card does not give", 'if form == "unfinished" or form == "unread" then return false end', 'if form == "unfinished" then return false end' },
     { name = "a torn temporary file taken for the store", 'if text ~= nil and string.match(text,', 'if text ~= nil or string.match("",' },
     { name = "one failed read taken for a missing store", 'readWhole(path) or readWhole(path)', 'readWhole(path)' },
     { name = "one short read taken for a cut off file", 'for _ = 1, 2 do\n    text', 'for _ = 1, 1 do\n    text' },

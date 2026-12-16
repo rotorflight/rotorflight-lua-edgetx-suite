@@ -611,6 +611,9 @@ function M.listKnownModelIds(unsettled)
           -- has an instruction limit. The form of the id the flight controller reports: three 32-bit
           -- words in hex (tasks/msp/api/uid.lua).
           local id, kind = string.match(string.lower(entry), "^(%x+)(%.[%a%.]+)$")
+          if not id and string.find(entry, "/", 1, true) then
+            id, kind = string.match(string.lower(entryName(entry) or ""), "^(%x+)(%.[%a%.]+)$")
+          end
           if id and #id == 24 then
             if kind == ".lua" then
               if not rootOf[id] then

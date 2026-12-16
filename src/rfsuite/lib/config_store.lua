@@ -425,6 +425,7 @@ end
 --- Which file on the card is the store at `path`, for everything that has to know:
 ---
 ---   "store"       the file under its own name, where it holds anything
+---   "unread"      the same, but the card does not give it just now: nothing older may take its place
 ---   "unfinished"  the file under the temporary name: a save that stopped before its rename. It counts
 ---                 only where it was written to its end, which its last line, the generation, says
 ---   "former"      the former INI file beside it
@@ -439,6 +440,9 @@ end
 function M.whichFile(path)
   local text = readWhole(path) or readWhole(path)
   if text ~= nil then return "store", text end
+  -- The directory entry says whether there is a file with content, without opening it.
+  local entry = type(fstat) == "function" and fstat(path) or nil
+  if type(entry) == "table" and (tonumber(entry.size) or 0) > 0 then return "unread" end
   for _ = 1, 2 do
     text = readWhole(path .. TMP_SUFFIX)
     if text ~= nil and string.match(text, "\n%-%- generation %d+[^\n]*\n$") then return "unfinished", text end
@@ -563,7 +567,12 @@ function Store:load(path, opts)
     -- Found beside the store just now: an earlier read the card refused is no miss for good.
     if form == "former" then self.legacyGone[M.legacyPath(path)] = nil end
     local merged = self:loadLegacy(path, opts, info, state)
-    if merged then return merged, info end
+    if merged then
+      -- The store itself is there and was not given: the older values serve for now and are not to be
+      -- written, so nothing is said to be missing from them.
+      if form == "unread" then info.complete = true end
+      return merged, info
+    end
     return self:defaults(), info
   end
   info.found = true
@@ -803,7 +812,8 @@ function Store:migrate(luaPath, iniPath, opts)
 
   -- A save that stopped before its rename left the store whole under its temporary name. That is newer
   -- than the former file, and the save below would write over it: the load after this finishes it.
-  if form == "unfinished" then return false end
+  -- And a store the card does not give just now is newer too.
+  if form == "unfinished" or form == "unread" then return false end
 
   local src = readWhole(iniPath)
   if src == nil then

@@ -846,6 +846,17 @@ local function putBack(dashboard, base)
   for k, v in pairs(base) do dashboard[k] = v end
 end
 
+-- A Save or a Reset stopped at the instruction limit between its first change of the table and the answer of
+-- the write: taken for what is stored, the change would count as saved. The table gets back what it held --
+-- the connected model's, which the session keeps -- and a copy of another model is read from its file again.
+local function settleOwedWrite()
+  local owed = ui.writeOwed
+  if not owed then return end
+  putBack(owed.dashboard, owed.base)
+  EditTarget.forget()
+  ui.writeOwed = nil
+end
+
 -- Writes the model's table to its file and says on the page whether it worked.
 local function saveModel(i18n)
   local ok, err = EditTarget.save(ui.readFor)
@@ -868,16 +879,17 @@ end
 -- with the last one, so the switch is written down first: removing overrides is not turning them
 -- off.
 local function resetOverrides(i18n, key, whole)
+  settleOwedWrite()
   local modelPrefs = modelTable()
   if type(modelPrefs) ~= "table" then
     ui.notice = t(i18n, "model_not_readable", "This model's settings cannot be read now.")
     ui.runtime.markDirty()
     return
   end
-  ui.writeOwed = true
   modelPrefs.dashboard = modelPrefs.dashboard or {}
   local modelDashboard = modelPrefs.dashboard
   local base = copyOf(modelDashboard)
+  ui.writeOwed = { dashboard = modelDashboard, base = base }
   if modelDashboard.overrides == nil then
     modelDashboard.overrides = DashboardLib.modelOverridesOn(modelDashboard)
   end
@@ -988,12 +1000,7 @@ local function buildModel(ctx, children, x, y, w, h, i18n, btnH)
   -- So the theme's settings page names the model the same way. On every build: one may have stopped here.
   local target = getSession() and getSession().dashboardEditTarget or nil
   if type(target) == "table" and target.mcuId == record.mcuId then target.label = name end
-  -- A Save or a Reset stopped at the instruction limit before its write left its change in the copy alone:
-  -- taken for what is stored, the change would count as saved. The copy is read from the file again.
-  if ui.writeOwed then
-    EditTarget.forget()
-    ui.writeOwed = nil
-  end
+  settleOwedWrite()
   local id, prefs, connected = EditTarget.current()
   ui.builtLive = live
 
@@ -1194,14 +1201,15 @@ function M.onSave(ctx)
   local i18n = ctx and ctx.i18n
   -- Without the theme list there is no model page drawn yet, so nothing to save.
   if ui.view ~= "model" or not ui.themes then return true end
+  settleOwedWrite()
   local modelPrefs = modelTable()
   local ok, err = false, "missing_mcu_id"
   if type(modelPrefs) == "table" then
-    ui.writeOwed = true
     modelPrefs.dashboard = modelPrefs.dashboard or {}
     local d = modelPrefs.dashboard
     -- `model_override` mirrors the switch for a build that predates `overrides`.
     local base = copyOf(d)
+    ui.writeOwed = { dashboard = d, base = base }
     -- Only what was changed on the page goes into the table, which was just read from the file:
     -- a value changed in the file since the page read it, and not here, stays as the file has it.
     local held = ui.held or {}
