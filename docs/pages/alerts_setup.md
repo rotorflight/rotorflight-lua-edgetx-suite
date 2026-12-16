@@ -52,10 +52,9 @@ screen and follows *Color scheme* on
 
 Leaving with unsaved changes asks whether to save or discard them, as any settings page does; on an
 armed model there is no question, and they are dropped. If the radio cannot write the settings, an
-error is shown and the topic stays unsaved, also when you take the change back, until a save has
-worked: until you restart the radio the alarms go on with what was saved before, and the same button
-tries again. A write that broke off near its end can have reached the file all the same; leave without
-saving again, and the radio may come up with the change.
+error is shown, the topic stays unsaved and the alarms go back to what was set before; the same button
+tries again. A write that broke off near its end can have reached the file all the same: if you leave
+without saving again, the change can take effect when the suite next reads its settings.
 
 A save writes the rows you changed. On an Events page with a change it also writes the rows you were
 shown since you opened the topic, as their cards showed them, where they can be operated. Everything
