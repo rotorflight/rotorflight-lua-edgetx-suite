@@ -1277,17 +1277,58 @@ for _, answers in ipairs({ true, false }) do
   check(openAt ~= nil and (answers and msp().versionReadCompleted == true or not answers and openAt - back >= 250), name .. ": offered after it", tostring(openAt and openAt - back))
   check(spoken("esctemp", landed, landed + 100) >= 1, name .. ": an ESC far too hot is spoken meanwhile")
 end
+-- A model that keeps the suite's fuel figures off the radio's telemetry keeps them off after a loss in flight as well, while
+-- the estimate itself goes on.
+for _, case in ipairs({ { "published", nil }, { "switched on", true }, { "switched off", false } }) do
+  local name = "the fuel sensors, " .. case[1]
+  local widget, mcu = connected("dashboard", false)
+  local Store = _G.rfsuite.require("lib/model_preferences.lua")
+  local prefs = Store.loadByMcuId(mcu, true)
+  prefs.battery = prefs.battery or {}
+  prefs.battery.smartfuel_publish = case[2]
+  assert(Store.saveByMcuId(mcu, prefs))
+  FC.replies[SMARTFUEL_CONFIG] = { 0, 10, 50, 40 }
+  w.vbat, w.fuel = 2430, 0
+  lose(widget, 60)
+  run(widget, 600)
+  w.armed = true
+  run(widget, 100)
+  lose(widget, 10)
+  local Runtime = _G.rfsuite.require("tasks/msp/runtime.lua")
+  for _ = 1, 60 do cycle(widget) if Runtime.getState().identityRestored == true then break end end
+  check(Runtime.getState().identityRestored == true, name .. ": the flight goes on (control)")
+  local pushed, plain = 0, _G.setTelemetryValue
+  _G.setTelemetryValue = function(id, sub, instance, value, unit, prec, label)
+    if label == "SmFt" or label == "SmCp" then pushed = pushed + 1 end
+    return plain(id, sub, instance, value, unit, prec, label)
+  end
+  run(widget, 200, function() w.used = (w.used or 1500) + 5 end)
+  _G.setTelemetryValue = plain
+  local smart = _G.rfsuite.session.smartfuel
+  check(type(smart) == "table" and smart.board == false and type(smart.fuel) == "number", name .. ": the suite estimates (control)")
+  check((pushed > 0) == (case[2] ~= false), name .. ": as the model has it", tostring(pushed))
+end
 -- The flight controller's SmartFuel until the landing, 27 s after the return; then no answer, armed again, and the suite's own
--- estimate starts under load at zero: the figure above zero was the other one's.
-do
-  local name = "armed again after the landing, SmartFuel before it"
+-- estimate starts under load at zero: the figure above zero was the other one's. Also where the flight controller's SmartFuel
+-- has given no figure since the return.
+for _, silent in ipairs({ false, true }) do
+  local name = "armed again after the landing, SmartFuel " .. (silent and "without a figure " or "") .. "before it"
   local widget = connected("dashboard", false)
   w.used, w.fuel = 1500, 60
   w.armed = true
   run(widget, 100)
+  w.noBat = silent
   lose(widget, 25)
-  run(widget, 270)
-  check(widget.audioState.fuelSeenPositive == true and _G.rfsuite.session.smartfuel.board == true, name .. ": its figure was judged (control)")
+  local figures = 0
+  run(widget, 270, function()
+    local given = _G.rfsuite.session.smartfuel
+    if type(widget.audioState.fuelEstimate) == "number" or (w.linkDown ~= true and type(given) == "table" and type(given.fuel) == "number") then
+      figures = figures + 1
+    end
+  end)
+  check(_G.rfsuite.session.smartfuel.board == true and (figures == 0) == silent, name .. ": as meant (control)", tostring(figures))
+  if not silent then check(widget.audioState.fuelSeenPositive == true, name .. ": its figure was judged (control)") end
+  w.noBat = nil
   w.drop[MSP_API_VERSION] = true
   w.armed = false
   run(widget, 10)

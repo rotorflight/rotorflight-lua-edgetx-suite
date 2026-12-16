@@ -3230,9 +3230,11 @@ local function updateConnectionState(self)
         end
       end
       local smart = flightGoesOn and session and session.smartfuel
-      if type(smart) == "table" and smart.board == true and type(smart.fuel) == "number" then
+      local board = type(smart) == "table" and smart.board == true
+      -- Also where it has given no figure: what follows a quick arming is the suite's own estimate all the same.
+      if board then self._fuelFromBoard = true end
+      if board and type(smart.fuel) == "number" then
         audioState.fuelEstimate = smart.fuel
-        self._fuelFromBoard = true
       elseif waits or rearmedWaits then
         audioState.fuelEstimate = false
       elseif audioState.fuelEstimate ~= nil then

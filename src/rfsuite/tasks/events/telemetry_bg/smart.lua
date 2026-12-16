@@ -372,7 +372,8 @@ end
 -- What the estimate is configured from. In a flight that went on after a link loss the version and the model's settings
 -- are put back (tasks/msp/runtime.lua). The flight controller's SmartFuel goes on with them. The suite's own estimate has
 -- started since the loss without them, and taking them in would start it once more, under load: it goes on with what the
--- radio and the flight controller say until the landing.
+-- radio and the flight controller say until the landing. Second, for such a flight, whether the model publishes the sensors:
+-- that changes nothing about the estimate, so it counts at once.
 local withoutModel = {}
 local function knownSession(session)
   if not (MspRuntime and type(MspRuntime.getState) == "function" and MspRuntime.getState().identityRestored == true) then
@@ -380,7 +381,8 @@ local function knownSession(session)
   end
   if (tonumber(getFirmwareSource(session, session.smartfuel_config)) or 0) > 0 then return session end
   withoutModel.smartfuel_config, withoutModel.battery_config = session.smartfuel_config, session.battery_config
-  return withoutModel
+  local own = session.modelPreferences and session.modelPreferences.battery
+  return withoutModel, (own and own.smartfuel_publish) ~= false
 end
 
 -- Firmware with per-profile battery cells (tasks/msp/api/battery_config.lua, `hasProfileCells`)
@@ -665,8 +667,9 @@ function Smart.wakeup()
     return
   end
 
-  local known = knownSession(session)
+  local known, publishes = knownSession(session)
   local cfg = getSmartConfig(known)
+  if publishes == nil then publishes = cfg.publishSensors end
   local sourceMode = tonumber(cfg.source) or 0
   local firmwareSource = tonumber(cfg.firmwareSource)
   local firmwareActive = type(firmwareSource) == "number" and firmwareSource > 0
@@ -788,7 +791,7 @@ function Smart.wakeup()
   local percent = nil
   if type(fuelPercent) == "number" then
     percent = clamp(fuelPercent, 0, 100)
-    if cfg.publishSensors then
+    if publishes then
       publishTelemetryValue(APPID_SMARTFUEL, percent, UNIT_PERCENT or 0, SENSOR_NAME_SMARTFUEL, "lastFuelValue", "lastFuelPush")
     end
   end
@@ -800,7 +803,7 @@ function Smart.wakeup()
   if type(virtualConsumption) == "number" and virtualConsumption >= 0 then
     local mah = math.max(0, virtualConsumption)
     consumed = roundInt(mah)
-    if cfg.publishSensors then
+    if publishes then
       publishTelemetryValue(APPID_SMARTCONSUMPTION, mah, UNIT_MAH or 0, SENSOR_NAME_SMARTCONSUMPTION,
         "lastConsumptionValue", "lastConsumptionPush")
     end
