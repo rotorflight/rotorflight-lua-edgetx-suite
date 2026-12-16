@@ -232,6 +232,27 @@ read while they are open. If the link drops and comes back from a different flig
 another board, or one reporting a different MSP API version -- such a page reads again. A link that drops and comes back to the same
 board does not make it read again, so values edited and not yet saved stay on the page.
 
+## Settings kept for the model
+
+The two ESC temperature levels under *Settings* > *Audio* > *Events* > *ESC* and everything under
+*Setup* > *Power* > *Preferences* are kept on the SD card in the connected model's own file. Both
+pages note which model they read these settings for, and save them for that model only. When another
+model is there, or one has come where none was known:
+
+- **None of these settings changed:** the page reads the model's own ones and shows them. Save does the
+  same before it writes.
+- **One of them changed and not saved yet:** the page keeps it and Save is refused, with the reason
+  that these settings were not loaded for the connected model. Nothing is written. On the ESC page
+  that includes the radio's settings, and the notice says *Nothing on this page was saved*.
+  Opening the page again loads the model's settings; changes not saved can be lost. On
+  *Preferences* a setting changed and set back counts as changed.
+
+While no model is known, a change made for a model is refused with *Connect the flight controller to
+save this model's settings*; it can be saved when the same one is back after a short loss, while the
+page is still open. The ESC levels changed and saved while no model is there are the radio's. The
+other settings on the ESC page always are: a change of them stays when a model comes, and is saved
+with the page.
+
 ## When the profile changes under an open page
 
 PIDs, Rates and Governor, and the advanced tuning pages except Filters, each show one PID or rate
