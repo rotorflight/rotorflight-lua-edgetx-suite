@@ -433,9 +433,9 @@ end
 --- One interruption leaves one of these states and none in which the answer is in doubt. A temporary file
 --- cut off while it was written counts for nothing: what it was to replace is still there.
 ---
---- Each file is asked for twice before it counts as missing or cut off, since one read the card refuses
---- would otherwise pass an older file for the store. The text read comes back with the first two answers,
---- so the caller does not depend on yet another read.
+--- The first two are asked for twice before they count as missing or cut off, since one read the card
+--- refuses would otherwise pass an older file for the store. The text read comes back with them, for a
+--- caller that would otherwise depend on yet another read.
 function M.whichFile(path)
   local text = readWhole(path) or readWhole(path)
   if text ~= nil then return "store", text end

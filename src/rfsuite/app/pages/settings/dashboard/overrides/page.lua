@@ -520,6 +520,13 @@ local function loadingBar(x, y, w, h, i18n)
   }
 end
 
+-- For a rebuild that shows another view of the page -- a model from the list, the list's next part, the list
+-- again -- which starts at its top. A rebuild of the same view, for a link that came or went, keeps the scroll.
+local function showOtherView(ctx)
+  local fn = ui.rebuildAtTop or (ctx and ctx.requestRebuild)
+  if type(fn) == "function" then fn() end
+end
+
 local function buildList(ctx, children, x, y, w, h, i18n, btnH)
   local cursorY = y
   if not ui.job then
@@ -615,7 +622,7 @@ local function buildList(ctx, children, x, y, w, h, i18n, btnH)
           -- Last, so a press stopped part way leaves the list open.
           ui.view = "model"
           log("info", "model page opened for %s", tostring(record.mcuId))
-          if type(ctx.requestRebuild) == "function" then ctx.requestRebuild() end
+          showOtherView(ctx)
         end)
     end
   end
@@ -631,7 +638,7 @@ local function buildList(ctx, children, x, y, w, h, i18n, btnH)
       return function()
         ui.listPage = page + step
         log("debug", "model list: page %d of %d", ui.listPage, pages)
-        if type(ctx.requestRebuild) == "function" then ctx.requestRebuild() end
+        showOtherView(ctx)
       end
     end
     if page > 1 then
@@ -1217,7 +1224,7 @@ function M.onBack(ctx)
     ui.job, ui.rows, ui.rowsLive, ui.jobLive, ui.sort, ui.dupes = nil, nil, nil, nil, nil, nil
     ui.dirty = false
     if EditTarget then EditTarget.clear() end
-    if ctx and type(ctx.requestRebuild) == "function" then ctx.requestRebuild() end
+    showOtherView(ctx)
   end
   if modelEdited() then
     if ConfirmDialog == nil then ConfirmDialog = loadModule("ui/confirm_dialog.lua") end
@@ -1253,6 +1260,7 @@ function M.build(ctx)
   ui.runtime.setRequestRebuild(ctx.requestRebuild)
   ui.askedFor = nil
   ui.askHost = ctx.askUnsavedChanges
+  ui.rebuildAtTop = ctx.requestRebuildAtTop
   local children = ctx.children
   local x, y, w = ctx.x, ctx.y, ctx.w
   local h = ctx.h or 300
@@ -1303,7 +1311,7 @@ function M.onClose(ctx)
   ui.notice = nil
   ui.captions = nil
   ui.job, ui.rows, ui.rowsLive, ui.jobLive, ui.sort, ui.dupes = nil, nil, nil, nil, nil, nil
-  ui.offlineByPath, ui.askHost = nil, nil
+  ui.offlineByPath, ui.askHost, ui.rebuildAtTop = nil, nil, nil
   Fields, FieldsForm, Keys = nil, nil, nil
   Common = nil
   Controls = nil

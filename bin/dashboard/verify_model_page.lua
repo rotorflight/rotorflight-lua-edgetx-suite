@@ -173,7 +173,8 @@ end
 local function build(world, width)
   local children = {}
   world.page.build({ children = children, x = 0, y = 0, w = width or 800, h = 400, preferences = world.radio, i18n = nil, armed = world.armed == true,
-    requestRebuild = function() world.rebuilds = world.rebuilds + 1 end, menu = world.menu, askUnsavedChanges = world.askHost })
+    requestRebuild = function() world.rebuilds = world.rebuilds + 1 end, menu = world.menu, askUnsavedChanges = world.askHost,
+    requestRebuildAtTop = function() world.tops = (world.tops or 0) + 1 end })
   world.children = children
   return children
 end
@@ -1248,6 +1249,40 @@ local function run()
     check(rows >= 20 and n < 12000, "list build: " .. rows .. " rows with a line of their own stay cheap (" .. n .. " instructions, bound 12000)")
   end
 
+  -- 28d. Another view of the page starts at its top: the list's next part, a model, the list again, also on
+  -- the answer to the leave question. The same view drawn again for a link that dropped keeps its scroll.
+  do
+    local world = newWorld()
+    for i = 1, 30 do
+      assert(world.MP.saveByMcuId(string.format("%024X", 650000 + i), { dashboard = {}, craft = { name = string.format("Quebec %02d", i) } }))
+    end
+    local _, children = readAll(world, 300)
+    local function tops(act)
+      local t, r = world.tops or 0, world.rebuilds
+      act()
+      return (world.tops or 0) - t, world.rebuilds - r
+    end
+    local nextPage
+    for _, c in ipairs(children) do if c.type == "button" and c.text == "Next >" then nextPage = c end end
+    local up, plain = tops(nextPage.press)
+    check(up == 1 and plain == 0, "next part of the list: starts at its top")
+    children = build(world)
+    for _, c in ipairs(children) do if c.type == "button" and c.text == "< Back" then c.press() end end
+    children = build(world)
+    up, plain = tops(buttonFor(children, "Bravo").press)
+    check(up == 1 and plain == 0, "a model from the list: starts at its top")
+    local select = choice(build(world), "Theme")
+    select.set(indexOf(select, "Urban"))
+    up = tops(function() world.page.onBack({ requestRebuild = function() end }) end)
+    check(up == 0 and #world.dialogs == 1, "Back with a change: nothing before the answer")
+    up = tops(world.dialogs[1].onConfirm)
+    check(up == 1, "the answer: the list starts at its top")
+    readAll(world, 300)
+    world.session.mcu_id, world.session.modelPreferences = nil, nil
+    up, plain = tops(world.page.wakeup)
+    check(up == 0 and plain == 1, "link dropped on the list: the same view, its scroll kept")
+  end
+
   -- 29. One wakeup puts at most ten stores in order.
   do
     local world = newWorld()
@@ -2148,6 +2183,7 @@ if selfTest then
     { name = "a missing phase theme not said", 'for i = 1, phaseThemeCount(record) do chosen[#chosen + 1] = record.phaseThemes[i] end', '' },
     { name = "a torn first save listed as unreadable", 'if record.unsettled then form = CS.whichFile(record.path) end', 'if record.unsettled then form = CS.whichFile(record.path) or "store" end', file = MODEL_LIST },
     { name = "the host's Save does not lead to the list", '  if ok and ctx and type(ctx.onSaved) == "function" then ctx.onSaved() end\n', '' },
+    { name = "another view keeps the old one's scroll", 'local fn = ui.rebuildAtTop or (ctx and ctx.requestRebuild)', 'local fn = ctx and ctx.requestRebuild' },
     { name = "the host not asked where the page cannot", '    if ui.askHost and ui.askHost({', '    if false and ui.askHost({' },
     { name = "the changes dropped before the host's answer", 'saved = toList, discard = toList }) then', 'saved = toList, discard = toList }) then toList()' },
     { name = "no question, changes dropped", '    -- Neither can ask -- armed, or a save under way: the page stays and says why.\n', '    do toList() return true end\n' },
