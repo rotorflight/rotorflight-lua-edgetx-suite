@@ -407,10 +407,12 @@ way. A page opened again during that time is covered by *Saving*, and reads the 
 once the save is over; before, the remaining writes were built from that visit's values. Save and
 Reload pressed in the header while a save runs have no effect (a confirmation the preferences ask
 for first is still shown). The save ends without its remaining writes when the link is lost, when
-the model arms, or when no answer has come for 30 seconds; the notice then says *Not saved*, and
-the flight controller may run the ranges it had already answered until it restarts. A tool opened
-from the dashboard that was closed meanwhile shows no notice for it; the page opened again shows
-what the flight controller holds.
+the model arms, or when no answer has come for 30 seconds. The notice then says *Not saved*, which
+means that the save was not confirmed: the flight controller may already run ranges it has received,
+and after a restart it loads what its EEPROM holds. That can be the new ranges, when only the answer
+to the EEPROM write was lost. Reload shows what the flight controller holds at the moment. A tool
+opened from the dashboard that was closed meanwhile shows no notice; the page opened again reads the
+flight controller.
 
 Blackbox Configuration and Blackbox Logging send their save through the tool's shared save rather
 than from the page: Configuration writes its logging settings and then its debug settings, Logging
