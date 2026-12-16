@@ -63,6 +63,10 @@ function M.new(def)
     if not t then t = Common.pageT("wizards") end
   end
 
+  -- Counts the steps opened. What stays on the old screen knows its step by this number: holding the
+  -- step itself would keep all of it in memory beside the next one, until the next screen is drawn.
+  local opened = 0
+
   local function closeStep()
     -- Let go first: a pass stopped in the close (the CPU limit) then leaves no step that looks open.
     local step = w.step
@@ -73,6 +77,7 @@ function M.new(def)
   local function openStep(index, ctx)
     closeStep()
     w.index, w.card = index, 1
+    opened = opened + 1
     w.step = def.openStep(index, ctx)
     -- Its cards are worked out in a pass of their own, after the one that opened the step.
     w.packed, w.backTaken = false, nil
@@ -277,10 +282,11 @@ function M.new(def)
   -- makes the nodes in their order and asks a label for its text when it makes it, so the last node is
   -- asked once every row above it is there, and a build that was stopped is never asked.
   local function cardStatus(card)
-    local step = w.step
+    local number = opened
     return function()
       if card then
-        if type(step.shown) == "function" then step.shown(card) end
+        local step = w.step
+        if step and opened == number and type(step.shown) == "function" then step.shown(card) end
         card = nil
       end
       return unsavedText()
@@ -413,9 +419,9 @@ function M.new(def)
 
     -- Whether this card is still the one the flow stands on: a press or a change can reach the old screen
     -- once the pilot has gone on and the next one is not drawn yet.
-    local drawnStep, drawnCard = w.step, w.card
+    local drawnStep, drawnCard = opened, w.card
     local function stands()
-      return w.step == drawnStep and w.card == drawnCard and not w.pendingStep and not w.overview
+      return w.step ~= nil and opened == drawnStep and w.card == drawnCard and not w.pendingStep and not w.overview
     end
 
     -- A change on the card builds the page again only when it decides whether this card is the
