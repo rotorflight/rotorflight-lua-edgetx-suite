@@ -1,0 +1,1 @@
+- **Modes saves what stood on the page when Save was pressed, also when the page is left and opened again meanwhile (`setup/controls`)** (#1343)
