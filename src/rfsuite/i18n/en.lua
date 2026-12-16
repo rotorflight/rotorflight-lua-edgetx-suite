@@ -4140,6 +4140,7 @@ return {
         phase_postflight = "Postflight",
         no_theme_settings = "The themes this model uses have no settings.",
         banner = "Per-model settings",
+        connect_first = "Connect once to edit",
         connected = "(connected)",
         help_inflight_override = "Another theme while flying; Use theme above: this model's theme if it has one, else the radio's.",
         help_model_theme = "This model's theme for the whole flight; Disabled keeps the standard theme.",

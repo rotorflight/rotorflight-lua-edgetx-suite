@@ -4,6 +4,7 @@
 -- Desktop Lua 5.3, from the repository root:
 --
 --   lua5.3 bin/core/verify_store_migration.lua
+--   lua5.3 bin/core/verify_store_migration.lua --self-test
 --
 -- A save writes the new file under a temporary name, deletes the old one and renames. Stopped between
 -- the two, the temporary file is the whole new store. With a former file still there, the next load must
@@ -12,12 +13,15 @@
 
 local Stubs = assert(loadfile("bin/accounting/stubs/edgetx.lua"))()
 
+local selfTest = arg[1] == "--self-test"
+local CONFIG_STORE = "/lib/config_store.lua"
+local mutation = nil
 local failures, checks = 0, 0
 local function check(ok, label)
   checks = checks + 1
   if not ok then
     failures = failures + 1
-    print("FAIL " .. label)
+    if not selfTest then print("FAIL " .. label) end
   end
 end
 
@@ -39,6 +43,15 @@ end
 local function fresh(widget)
   _G.__rfsuite_config_store, _G.__rfsuite_model_name_store = nil, nil
   Stubs.install(".")
+  local plainLoad = _G.loadScript
+  _G.loadScript = function(path, mode)
+    if not mutation or string.sub(path, -#CONFIG_STORE) ~= CONFIG_STORE then return plainLoad(path, mode) end
+    local text = string.gsub(assert(readFile("src/rfsuite" .. CONFIG_STORE)), "\r\n", "\n")
+    local first, last = string.find(text, mutation[1], 1, true)
+    assert(first and not string.find(text, mutation[1], last + 1, true), "anchor not found exactly once: " .. mutation[1])
+    mutation.handedOut = true
+    return assert(load(string.sub(text, 1, first - 1) .. mutation[2] .. string.sub(text, last + 1), "@config_store.lua"))
+  end
   Stubs.installTool()
   Stubs.reset()
   _G.rfsuite.require("lib/config_store.lua").allowMigration(not widget)
@@ -81,6 +94,7 @@ local function putFormer(store, path)
   writeFile((string.gsub(path, "%.lua$", ".ini")), type(store.former) == "function" and store.former() or store.former)
 end
 
+local function run()
 for _, store in ipairs(STORES) do
   fresh()
   Stubs.clearCard()
@@ -138,7 +152,80 @@ for _, store in ipairs(STORES) do
   fresh()
   local got = store.read()
   check(got == store.new, store.name .. ", a widget's save cut off: the tool finds that save (" .. tostring(got) .. ")")
+
+  -- The cut off save again, and one read of it comes back short while the tool loads it.
+  fresh()
+  Stubs.clearCard()
+  store.save(store.new)
+  path = store.path()
+  assert(os.rename(path, path .. ".tmp"))
+  putFormer(store, path)
+  fresh()
+  store.path()
+  local plainRead, shortened, tmpHandle, plainOpen = io.read, false, nil, io.open
+  io.open = function(name, mode, ...)
+    local f, why = plainOpen(name, mode, ...)
+    if f and not shortened and name == path .. ".tmp" and not string.find(mode or "r", "[wa+]") then tmpHandle = f end
+    return f, why
+  end
+  io.read = function(f, ...)
+    local part = plainRead(f, ...)
+    if f == tmpHandle and not shortened and type(part) == "string" and #part > 40 then shortened = true return string.sub(part, 1, 20) end
+    return part
+  end
+  got = store.read()
+  io.open, io.read = plainOpen, plainRead
+  check(shortened and got == store.new, store.name .. ", one short read of a cut off save: it still counts (" .. tostring(got) .. ")")
+
+  -- The same save gone through leaves the store beside the former file. The card then fails one read of
+  -- the store while the tool loads it: the former values are not written over it.
+  fresh()
+  Stubs.clearCard()
+  store.save(store.new)
+  path = store.path()
+  assert(os.remove(path))
+  putFormer(store, path)
+  fresh(true)
+  check(store.save(store.new) and readFile(path) ~= nil and readFile((string.gsub(path, "%.lua$", ".ini"))) ~= nil,
+    store.name .. ", a widget's save: the store stands beside the former file (instrument)")
+  fresh()
+  local CS = _G.rfsuite.require("lib/config_store.lua")
+  local realOpen, refused = io.open, false
+  io.open = function(name, mode, ...)
+    if not refused and name == path and not string.find(mode or "r", "[wa+]") and CS then refused = true return nil, "io" end
+    return realOpen(name, mode, ...)
+  end
+  CS.new({ name = "one failed read", schema = {} }):migrate(path, CS.legacyPath(path))
+  io.open = realOpen
+  fresh()
+  got = store.read()
+  check(refused and got == store.new, store.name .. ", one read of the store fails at the migration: it is kept (" .. tostring(got) .. ")")
 end
+end
+
+if selfTest then
+  local MUTATIONS = {
+    { name = "migrated over a cut off save", 'if form == "unfinished" then return false end', '' },
+    { name = "a torn temporary file taken for the store", 'if text ~= nil and string.match(text,', 'if text ~= nil or string.match("",' },
+    { name = "one failed read taken for a missing store", 'readWhole(path) or readWhole(path)', 'readWhole(path)' },
+    { name = "one short read taken for a cut off file", 'for _ = 1, 2 do\n    text', 'for _ = 1, 1 do\n    text' },
+    { name = "a store not recognised by the migration", 'if form == "store" then\n    if fileExists', 'if false then\n    if fileExists' },
+  }
+  run()
+  if failures > 0 then print("FAIL self-test: " .. failures .. " checks fail without a change") os.exit(1) end
+  local bad = 0
+  for _, m in ipairs(MUTATIONS) do
+    mutation, failures, checks = m, 0, 0
+    local ok, err = pcall(run)
+    print(string.format("self-test %s: %d of %d checks fail%s", m.name, failures, checks, ok and "" or (" (raised: " .. tostring(err) .. ")")))
+    if failures == 0 or not m.handedOut then bad = bad + 1 end
+  end
+  Stubs.releaseCard()
+  if bad > 0 then print("FAIL self-test: " .. bad .. " change(s) not caught") end
+  os.exit(bad > 0 and 1 or 0)
+end
+
+run()
 
 Stubs.releaseCard()
 if failures > 0 then

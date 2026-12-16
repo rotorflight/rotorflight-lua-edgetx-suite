@@ -5,7 +5,8 @@
 -- settings of their own, then the rest, by name -- read one store per pass under a loading bar
 -- (model_list.lua). A model is named by the craft name its flight controller reported; without
 -- one, and where two share a name, the first eight characters of its id say which it is, or the
--- whole id where those are the same too. A store that cannot be read is listed and cannot be opened.
+-- whole id where those are the same too. A store that cannot be read is listed and cannot be opened, and
+-- one that is not under its own name yet only once its board has connected.
 --
 -- A model's page, under a bar naming the model: its own-settings switch and its theme (per flight
 -- phase where Per-Phase Themes is on), one row per theme it draws that opens that theme's settings
@@ -536,7 +537,7 @@ local function buildList(ctx, children, x, y, w, h, i18n, btnH)
     local known = false
     local records = ui.job.records or {}
     for i = 1, #records do
-      if records[i].mcuId == live and not records[i].error then known = true end
+      if records[i].mcuId == live and not records[i].error and not records[i].connectFirst then known = true end
     end
     if not known then
       log("debug", "model list: %s connected and not listed, the stores are read again", tostring(live))
@@ -581,6 +582,9 @@ local function buildList(ctx, children, x, y, w, h, i18n, btnH)
     if record.error then
       cursorY = cursorY + appendNote(children, x, cursorY, w,
         t(i18n, "unreadable", "Unreadable") .. idText(record, ui.dupes))
+    elseif record.connectFirst and record.mcuId ~= live then
+      cursorY = cursorY + appendNote(children, x, cursorY, w,
+        rowName .. rowSuffix .. " - " .. t(i18n, "connect_first", "Connect once to edit"))
     else
       local nameW = labelW - textWidth(suffix, SMLSIZE)
       local label = ""

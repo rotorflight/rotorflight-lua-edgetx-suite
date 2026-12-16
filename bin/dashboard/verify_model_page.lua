@@ -55,7 +55,6 @@ local PAGE = "src/rfsuite/app/pages/settings/dashboard/overrides/page.lua"
 local BUILDER = "src/rfsuite/app/lib/dashboard_builder.lua"
 local SCAN_LIB = "src/rfsuite/app/pages/settings/dashboard/lib.lua"
 local EDIT_TARGET = "src/rfsuite/app/pages/settings/dashboard/edit_target.lua"
-local CONFIG_STORE = "src/rfsuite/lib/config_store.lua"
 local MODEL_LIST = "src/rfsuite/app/pages/settings/dashboard/model_list.lua"
 local MCU_A = "0123456789ABCDEF01234567"
 local MCU_B = "FEDCBA9876543210FEDCBA98"
@@ -1567,7 +1566,8 @@ local function run()
     end
   end
   -- 32. A model with only its former file, and one whose last save stopped before its rename: both
-  -- listed, read without a write, opened and saved. Other callers of the store list do not get them.
+  -- listed with their names, read without a write, and opened only once their board has connected. Other
+  -- callers of the store list do not get them.
   do
     local world = newWorld()
     local OLD, CUT = "C0C1C2C3C4C5C6C7C8C9CACB", "D0D1D2D3D4D5D6D7D8D9DADB"
@@ -1595,18 +1595,29 @@ local function run()
     io.open, _G.rename, _G.del = rawOpen, rawRename, rawDel
     check(writes == 0 and readFile(oldIni) == ini and readFile(cutLua .. ".tmp") == tmp and not readFile(oldLua) and not readFile(cutLua),
       "unsettled stores: the list writes nothing (" .. writes .. " writes)")
-    for _, case in ipairs({ { "Oldie", oldLua }, { "Cutoff", cutLua } }) do
-      local name, path = case[1], case[2]
-      local row = buttonFor(children, name)
-      check(row ~= nil and row.text == "own theme: Grid", name .. ": listed with its theme (" .. tostring(row and row.text) .. ")")
+    local CSmod = _G.rfsuite.require("lib/config_store.lua")
+    local allowed = CSmod.migrationAllowed()
+    for _, case in ipairs({ { "Oldie", OLD }, { "Cutoff", CUT } }) do
+      local name, id = case[1], case[2]
+      check(buttonFor(children, name) == nil and string.find(texts(children), name .. " - Connect once to edit", 1, true) ~= nil,
+        name .. ": listed, to be connected first (" .. texts(children) .. ")")
+      CSmod.allowMigration(true)
+      world.session.mcu_id, world.session.modelPreferences = id, world.MP.loadByMcuId(id, true)
+      CSmod.allowMigration(allowed)
+      _, children = readAll(world)
+      local row = buttonFor(children, name .. " (connected)")
+      check(row ~= nil and row.text == "own theme: Grid", name .. ": can be opened once connected (" .. texts(children) .. ")")
+      world.session.mcu_id, world.session.modelPreferences = nil, nil
+      _, children = readAll(world)
+      row = buttonFor(children, name)
+      check(row ~= nil, name .. ": and stays so without its board")
       if row then
         row.press()
         local select = choice(build(world), "Theme")
-        check(select ~= nil, name .. ": its page opens")
-        if select then select.set(indexOf(select, "Urban")) end
+        select.set(indexOf(select, "Urban"))
         local report = save(world)
-        local after = readFile(path) and world.MP.loadByMcuId(name == "Oldie" and OLD or CUT, true) or {}
-        check(report ~= nil and report.ok == true and after.dashboard and after.dashboard.model_theme_preflight == "system/urban"
+        local after = world.MP.loadByMcuId(id, true)
+        check(report ~= nil and report.ok == true and after.dashboard.model_theme_preflight == "system/urban"
           and after.craft.name == name and (name == "Oldie" or after.battery.pack1_capacity == 4200), name .. ": saved with the rest of its store")
         world.page.onBack({ requestRebuild = function() end })
         _, children = readAll(world)
@@ -1614,52 +1625,43 @@ local function run()
     end
   end
 
-  -- 33. A Reset all that fails at the rename, then the header's Save: what the page shows is stored, and
-  -- the line of the failure goes.
-  do
+  -- 33. A Reset all and a Save of B that stop at the rename: said, the only copy not touched again, the
+  -- model to be connected first; the connect brings that save, and the page goes on from it.
+  for _, way in ipairs({ "Reset all", "Save" }) do
+    local tag = "cut off " .. way .. ": "
     local world = newWorld()
-    openModel(world, "Bravo")
+    local children = openModel(world, "Bravo")
     world.answer = "onConfirm"
-    local children = build(world)
-    local resetAll
-    for _, c in ipairs(children) do if c.type == "button" and c.text == "Reset all" then resetAll = c end end
     local rawRename = _G.rename
     _G.rename = function(from, to) if to == world.paths.B then return 1 end return rawRename(from, to) end
-    if resetAll then resetAll.press() end
-    local shown = texts(build(world))
-    check(resetAll ~= nil and string.find(shown, "Save failed", 1, true) ~= nil, "cut off reset: the failure is said (" .. shown .. ")")
-    _G.rename = rawRename
-    local report = save(world)
-    shown = texts(build(world))
-    check(report ~= nil and report.ok == true and string.find(shown, "Save failed", 1, true) == nil, "cut off reset, then Save: the old line is gone (" .. shown .. ")")
-    local after = world.MP.loadByMcuId(MCU_B, true)
-    check(after.dashboard.model_theme_preflight == "nil" and after.dashboard.cfg_system_default_v_min == nil and after.battery.pack1_capacity == 5000,
-      "cut off reset, then Save: what the page shows is stored (" .. tostring(after.dashboard.model_theme_preflight) .. ")")
-  end
-  -- A save that stops at its rename, then every way on: the page shows what the card holds, before and
-  -- after the model connects, and another choice saved afterwards is the one stored.
-  for _, way in ipairs({ "read", "connect", "other" }) do
-    local tag = "cut off save, " .. way .. ": "
-    local world = newWorld()
-    local select = choice(openModel(world, "Bravo"), "Theme")
-    select.set(indexOf(select, "Urban"))
-    local rawRename = _G.rename
-    _G.rename = function(from, to) if to == world.paths.B then return 1 end return rawRename(from, to) end
-    local report = save(world)
-    _G.rename = rawRename
-    check(report ~= nil and report.ok ~= true, tag .. "the failure is said")
-    check(shownValue(choice(build(world), "Theme")) == "Urban" and world.page.hasUnsavedChanges() == false, tag .. "the page shows what the card holds")
-    local want = "system/urban"
-    if way ~= "read" then
-      world.session.mcu_id, world.session.modelPreferences = MCU_B, world.MP.loadByMcuId(MCU_B, true)
-      select = choice(build(world), "Theme")
-      check(shownValue(select) == "Urban", tag .. "also once the model connected")
-      if way == "other" then select.set(indexOf(select, "Grid")) want = "system/grid" end
-      check(save(world).ok == true, tag .. "Save goes through")
+    if way == "Save" then
+      local select = choice(children, "Theme")
+      select.set(indexOf(select, "Urban"))
+      local report = save(world)
+      check(report ~= nil and report.ok ~= true, tag .. "the failure is said")
+    else
+      for _, c in ipairs(children) do if c.type == "button" and c.text == "Reset all" then c.press() break end end
+      check(string.find(texts(build(world)), "Save failed", 1, true) ~= nil, tag .. "the failure is said (" .. texts(world.children) .. ")")
     end
+    _G.rename = rawRename
+    local kept = readFile(world.paths.B .. ".tmp")
+    local report = save(world)
+    check(kept ~= nil and report ~= nil and report.ok ~= true and readFile(world.paths.B .. ".tmp") == kept and readFile(world.paths.B) == nil,
+      tag .. "the next Save is refused and the only copy untouched")
+    world.page.onBack({ requestRebuild = function() end })
+    _, children = readAll(world)
+    check(buttonFor(children, "Bravo") == nil and string.find(texts(children), "Bravo - Connect once to edit", 1, true) ~= nil,
+      tag .. "listed, to be connected first (" .. texts(children) .. ")")
+    world.session.mcu_id, world.session.modelPreferences = MCU_B, world.MP.loadByMcuId(MCU_B, true)
+    _, children = readAll(world)
+    buttonFor(children, "Bravo (connected)").press()
+    local select = choice(build(world), "Theme")
+    check(shownValue(select) == (way == "Save" and "Urban" or "Disabled"), tag .. "the connect brought it (" .. tostring(shownValue(select)) .. ")")
+    select.set(indexOf(select, "Grid"))
+    check(save(world).ok == true, tag .. "saved again")
     local after = world.MP.loadByMcuId(MCU_B, true)
-    check(after.dashboard.model_theme_preflight == want and after.dashboard.cfg_system_default_v_min == 19, tag .. "stored as shown ("
-      .. tostring(after.dashboard.model_theme_preflight) .. ")")
+    check(after.dashboard.model_theme_preflight == "system/grid" and after.battery.pack1_capacity == 5000
+      and after.dashboard.cfg_system_default_v_min == (way == "Save" and 19 or nil), tag .. "stored as shown")
   end
   -- A save that fails before anything was replaced: the file and the table are as before, keys that were
   -- not there included, and the change is still unsaved.
@@ -1723,50 +1725,6 @@ local function run()
     check(save(world).ok == true, tag .. "the next Save goes through")
     local after = world.MP.loadByMcuId(MCU_A, true).dashboard
     check(after.model_theme_preflight == "system/grid" and after.cfg_system_default_v_min == 19, tag .. "what the page shows is stored")
-  end
-  -- A model with only its former file, whose first Save here, or a later one with the former file still
-  -- there, is cut off: the connect brings back that save and not the former file. A temporary file that is
-  -- not whole does not stand in its way.
-  for _, way in ipairs({ "first", "later", "torn", "torn, then saved" }) do
-    local tag = "former file, " .. way .. ": "
-    local world = newWorld()
-    local CSmod = _G.rfsuite.require("lib/config_store.lua")
-    local OLD = "C0C1C2C3C4C5C6C7C8C9CACB"
-    local oldLua = world.MP.buildPath(OLD)
-    local oldIni = string.gsub(oldLua, "%.lua$", ".ini")
-    local f = assert(io.open(oldIni, "w"))
-    f:write("[craft]\nname = Oldie\n[dashboard]\noverrides = true\nmodel_theme_preflight = system/grid\n")
-    f:close()
-    local allowed = CSmod.migrationAllowed()
-    if string.sub(way, 1, 4) == "torn" then
-      f = assert(io.open(oldLua .. ".tmp", "w")) f:write("return { dashboard = {") f:close()
-    end
-    local pick = choice(openModel(world, "Oldie"), "Theme")
-    if way == "later" then
-      pick.set(indexOf(pick, "Default"))
-      check(save(world).ok == true and readFile(oldIni) ~= nil, tag .. "saved, the former file left for the connect")
-      pick = choice(build(world), "Theme")
-    end
-    local want = "system/urban"
-    if way == "torn" then
-      want = "system/grid"
-    elseif way == "torn, then saved" then
-      pick.set(indexOf(pick, "Urban"))
-      check(save(world).ok == true, tag .. "the Save goes through")
-    else
-      pick.set(indexOf(pick, "Urban"))
-      local rawRename = _G.rename
-      _G.rename = function(from, to) if to == oldLua then return 1 end return rawRename(from, to) end
-      save(world)
-      _G.rename = rawRename
-    end
-    CSmod.allowMigration(true)
-    local after = world.MP.loadByMcuId(OLD, true)
-    check(after.dashboard.model_theme_preflight == want and after.craft.name == "Oldie", tag .. "the connect has the right one ("
-      .. tostring(after.dashboard.model_theme_preflight) .. ")")
-    world.MP.loadByMcuId(OLD, true)
-    CSmod.allowMigration(allowed)
-    check(readFile(oldIni) == nil and readFile(oldLua .. ".tmp") == nil and readFile(oldLua) ~= nil, tag .. "one store is left under its name")
   end
   -- The reading of the stores: a cut off save that a connect finished since the listing, a model listed
   -- as unreadable that connects, and a store whose read is stopped every time.
@@ -1993,13 +1951,13 @@ if selfTest then
     { name = "the former file not read for the list", 'legacy = form == "former"', 'legacy = false', file = MODEL_LIST },
     { name = "a cut off save not read for the list", 'form == "unfinished" and record.path .. ".tmp" or record.path', 'record.path', file = MODEL_LIST },
     { name = "a store that stops every read loads for ever", 'if record.reads <= STOPS_AT_ONE_STORE then', 'if true then', file = MODEL_LIST },
-    { name = "an unreadable model that connects not read again", 'if records[i].mcuId == live and not records[i].error then', 'if records[i].mcuId == live then' },
+    { name = "an unreadable model that connects not read again", 'and not records[i].error and not records[i].connectFirst then', 'and not records[i].connectFirst then' },
+    { name = "a model to be connected first opened", 'elseif record.connectFirst and record.mcuId ~= live then', 'elseif false then' },
+    { name = "a model to be connected first not opened for its board", 'elseif record.connectFirst and record.mcuId ~= live then', 'elseif record.connectFirst then' },
+    { name = "a model that connected not read again", 'and not records[i].error and not records[i].connectFirst then', 'and not records[i].error then' },
     { name = "a failed save's copy kept", 'target.prefs, target.store = nil, nil\n    log("error"', 'log("error"', file = EDIT_TARGET },
     { name = "the connected model's table keeps a failed save", '  for k, v in pairs(base) do dashboard[k] = v end\n', '' },
     { name = "a key a failed save added stays", '    if base[k] == nil then dashboard[k] = nil end\n', '' },
-    { name = "the former file brought across over a newer save", 'if M.whichFile(luaPath) == "unfinished" then return false end', '', file = CONFIG_STORE },
-    { name = "a torn temporary file taken for a store", 'if tmp ~= nil and string.match(tmp,', 'if tmp ~= nil or string.match("",', file = CONFIG_STORE },
-    { name = "a former file not found", 'if former ~= path and fileExists(former) then return "former" end', '', file = CONFIG_STORE },
     { name = "the same model connected again not read again", '  if live == nil then ui.jobLive = nil end\n', '' },
     { name = "a press stopped part way opens the model", '          ui.record = record\n', '          ui.view = "model"\n          ui.record = record\n' },
     { name = "the pick named once only", 'if type(target) == "table" and target.mcuId == record.mcuId then target.label', 'if type(target) == "table" and not ui.readFor then target.label' },

@@ -432,10 +432,17 @@ end
 ---
 --- One interruption leaves one of these states and none in which the answer is in doubt. A temporary file
 --- cut off while it was written counts for nothing: what it was to replace is still there.
+---
+--- Each file is asked for twice before it counts as missing or cut off, since one read the card refuses
+--- would otherwise pass an older file for the store. The text read comes back with the first two answers,
+--- so the caller does not depend on yet another read.
 function M.whichFile(path)
-  if readWhole(path) ~= nil then return "store" end
-  local tmp = readWhole(path .. TMP_SUFFIX)
-  if tmp ~= nil and string.match(tmp, "\n%-%- generation %d+[^\n]*\n$") then return "unfinished" end
+  local text = readWhole(path) or readWhole(path)
+  if text ~= nil then return "store", text end
+  for _ = 1, 2 do
+    text = readWhole(path .. TMP_SUFFIX)
+    if text ~= nil and string.match(text, "\n%-%- generation %d+[^\n]*\n$") then return "unfinished", text end
+  end
   local former = M.legacyPath(path)
   if former ~= path and fileExists(former) then return "former" end
   return nil
@@ -524,12 +531,17 @@ function Store:load(path, opts)
   local state = { complete = true }
 
   local src = readWhole(path)
-  if src == nil and not (opts and opts.recover == false) and M.whichFile(path) == "unfinished" then
+  local form, text = nil, nil
+  if src == nil and not (opts and opts.recover == false) then
+    form, text = M.whichFile(path)
+    if form == "store" then src = text end
+  end
+  if form == "unfinished" then
     -- A save interrupted between the delete and the rename leaves the new content under the
     -- temporary name and nothing under the real one. Finishing that rename here is what makes
     -- the write indivisible as far as a reader is concerned.
     local tmp = path .. TMP_SUFFIX
-    src = readWhole(tmp)
+    src = text
     if src ~= nil then
       info.recovered = true
       -- The real name can still be TAKEN here even though nothing could be read from it: a
@@ -778,7 +790,8 @@ function Store:migrate(luaPath, iniPath, opts)
 
   -- Both files present: the Lua one is what is read, so the INI is a leftover from a migration
   -- whose rename did not get through. Nothing is parsed and nothing is written.
-  if readWhole(luaPath) ~= nil then
+  local form = M.whichFile(luaPath)
+  if form == "store" then
     if fileExists(backup) then removeFile(backup) end
     if not renameFile(iniPath, backup) then
       emit("warn", "%s: could not be set aside as %s", tostring(iniPath), tostring(backup))
@@ -788,7 +801,7 @@ function Store:migrate(luaPath, iniPath, opts)
 
   -- A save that stopped before its rename left the store whole under its temporary name. That is newer
   -- than the former file, and the save below would write over it: the load after this finishes it.
-  if M.whichFile(luaPath) == "unfinished" then return false end
+  if form == "unfinished" then return false end
 
   local src = readWhole(iniPath)
   if src == nil then

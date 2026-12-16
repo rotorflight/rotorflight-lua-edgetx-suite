@@ -13,7 +13,7 @@
 --   job.step()      -> true once every store is read
 --   job.progress()  -> 0 .. 1
 --   job.records     -> one record per store, in the order listed (sorted by id):
---                      mcuId, path, name, error, ownOn, modelTheme, phaseThemes, deviations
+--                      mcuId, path, name, error, connectFirst, ownOn, modelTheme, phaseThemes, deviations
 
 local M = {}
 
@@ -103,11 +103,12 @@ function M.newJob()
     end
     -- Counted before the read, since a stopped one does not come back here.
     record.reads = (record.reads or 0) + 1
-    record.error = nil
+    record.error, record.connectFirst = nil, nil
     local prefs, info
+    local form = nil
     if record.reads <= STOPS_AT_ONE_STORE then
       -- Which file is the store is asked now: a connect since the listing may have brought it under its name.
-      local form = record.unsettled and CS.whichFile(record.path) or "store"
+      form = record.unsettled and CS.whichFile(record.path) or "store"
       prefs, info = reader:load(form == "unfinished" and record.path .. ".tmp" or record.path,
         { recover = false, legacy = form == "former", messages = {} })
     end
@@ -117,6 +118,8 @@ function M.newJob()
       record.error = tostring(err or "not found")
     else
       summarise(record, prefs, Lib)
+      -- Read for its name; the file is the connect's to bring under the store's name (edit_target.lua).
+      if form ~= "store" then record.connectFirst = true end
     end
     -- Moved past only once the record is complete: a step stopped part way repeats this store.
     job.read = job.read + 1

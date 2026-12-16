@@ -4134,6 +4134,7 @@ return {
         phase_postflight = "Nachflug",
         no_theme_settings = "Die Designs dieses Modells haben keine Einstellungen.",
         banner = "Modell-Einstellungen",
+        connect_first = "Einmal verbinden, um zu bearbeiten",
         connected = "(verbunden)",
         help_inflight_override = "Ein anderes Design während des Flugs; Design von oben: das Design dieses Modells, falls es eines hat, sonst das des Senders.",
         help_model_theme = "Das Design dieses Modells für den ganzen Flug; Deaktiviert behält das Standard-Design.",

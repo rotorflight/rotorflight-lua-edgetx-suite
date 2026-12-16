@@ -431,44 +431,32 @@ local function run()
     check(req(world) == (reqBefore % 32) + 1, "B identifying: the reload request moved once")
   end
 
-  -- 5b. A save of B that stops between the old file and the new one leaves the new one, whole, under
-  -- its temporary name: the only copy there is. While that rename keeps failing a Save is refused and
-  -- the copy is not touched; once it goes through, B is edited again without its board, with the edit
-  -- and every other section it had. The connect does the same.
-  for _, way in ipairs({ "save", "pick", "connect" }) do
-    local tag = "save cut off, " .. way .. ": "
+  -- 5b. A save of B that stops between the old file and the new one leaves the new one under its
+  -- temporary name, the only copy there is. Nothing here writes over it: a Save pressed again is
+  -- refused, a pick made anew too, and the connect of B brings the file back with the edit.
+  do
     local world = newWorld()
     world.Target.set(MCU_B)
     local id = world.Target.current()
     local prefs = world.Target.tableFor(id)
-    local before = world.readStore(world.pathB)
+    local craft = prefs.craft.name
     prefs.dashboard.cfg_system_grid_scheme = "dark"
-    before.dashboard.cfg_system_grid_scheme = "dark"
     local realRename = _G.rename
     _G.rename = function(from, to)
       if to == world.pathB then return 1 end
       return realRename(from, to)
     end
     local ok, err = world.Target.save(id)
+    _G.rename = realRename
     local kept = readFile(world.pathB .. ".tmp")
     check(ok == false and err == "rename" and readFile(world.pathB) == nil and kept ~= nil,
-      tag .. "the failure is said, the new file kept (" .. tostring(err) .. ")")
-    check(world.Target.tableFor(id) == nil and world.Target.save(id) == false, tag .. "the next Save is refused while the card still fails")
-    check(world.Target.set(MCU_B) == false, tag .. "B cannot be picked while the card still fails")
-    check(readFile(world.pathB .. ".tmp") == kept and readFile(world.pathB) == nil, tag .. "the only copy is untouched")
-    _G.rename = realRename
-    if way == "connect" then
-      world.MP.loadByMcuId(MCU_B, true)
-    else
-      check(world.Target.set(MCU_B) == true, tag .. "B picked once the card works again")
-      if way == "save" then
-        local again = world.Target.tableFor(MCU_B)
-        again.dashboard.cfg_system_grid_scheme = "light"
-        before.dashboard.cfg_system_grid_scheme = "light"
-        check(world.Target.save(MCU_B) == true, tag .. "and saved")
-      end
-    end
-    check(readFile(world.pathB) ~= nil and same(world.readStore(world.pathB), before), tag .. "the file is back with the edit and all its sections")
+      "save cut off: the failure is said, the new file kept (" .. tostring(err) .. ")")
+    check(world.Target.tableFor(id) == nil and world.Target.save(id) == false, "save cut off: the next Save is refused")
+    check(world.Target.set(MCU_B) == false, "save cut off: B cannot be picked anew")
+    check(readFile(world.pathB .. ".tmp") == kept and readFile(world.pathB) == nil, "save cut off: the only copy is untouched")
+    local back = world.MP.loadByMcuId(MCU_B, true)
+    check(back.dashboard.cfg_system_grid_scheme == "dark" and back.craft.name == craft and readFile(world.pathB) ~= nil,
+      "save cut off: the connect brings the file back with the edit")
   end
 
   -- 5c. A read of B that fails at the Save and works again: the Save pressed again goes through.
@@ -533,23 +521,14 @@ local function run()
     check(ok == false and why == "unreadable", "unreadable store: not picked (" .. tostring(why) .. ")")
     check(world.Target.picked() == nil, "unreadable store: nothing picked")
     check(readFile(world.pathB) == before, "unreadable store: its file untouched")
-    -- Only the former format on the card: read where it is, nothing written; the first save writes the store.
+    -- Only the former format on the card, the store itself missing: not picked either.
     local legacyId = "00000000000000000000BBBB"
     local legacyPath = world.MP.buildPath(legacyId)
     local lf = assert(io.open(string.gsub(legacyPath, "%.lua$", ".ini"), "w"))
-    lf:write("[craft]\nname = Oldie\n[dashboard]\noverrides = true\n")
+    lf:write("[dashboard]\noverrides = true\n")
     lf:close()
     local okLegacy, whyLegacy = world.Target.set(legacyId)
-    local _, legacyPrefs = world.Target.current()
-    check(okLegacy == true and readFile(legacyPath) == nil and legacyPrefs and legacyPrefs.craft.name == "Oldie",
-      "former format only: picked with its values, no store written (" .. tostring(whyLegacy) .. ")")
-    local iniBefore = readFile((string.gsub(legacyPath, "%.lua$", ".ini")))
-    world.Target.tableFor(legacyId).dashboard.cfg_system_grid_scheme = "dark"
-    check(world.Target.save(legacyId) == true, "former format only: saved")
-    local fromOld = world.readStore(legacyPath)
-    check(fromOld.craft.name == "Oldie" and fromOld.dashboard.overrides == true and fromOld.dashboard.cfg_system_grid_scheme == "dark"
-      and readFile((string.gsub(legacyPath, "%.lua$", ".ini"))) == iniBefore, "former format only: the store holds the old values and the edit")
-    world.Target.clear()
+    check(okLegacy == false and readFile(legacyPath) == nil, "former format only: not picked, no store written (" .. tostring(whyLegacy) .. ")")
     -- A read cut off at the instruction limit is raised on, and is no verdict on the file.
     assert(world.MP.saveByMcuId(MCU_B, { dashboard = { overrides = true } }))
     local okB = world.Target.set(MCU_B)
@@ -991,7 +970,8 @@ if selfTest then
       'local cacheKey = configurePath .. "|" .. tostring(scope) .. "|" .. tostring(edited)', 'local cacheKey = configurePath .. "|" .. tostring(scope)' },
     { name = "a save with no model left reported as done",
       '    if readFor ~= nil and not standard then', '    if false then' },
-    { name = "a store found only in the former format not read", 'legacy = form == "former"', 'legacy = false' },
+    { name = "a store found only in the former format picked",
+      '{ recover = false, legacy = false, messages = {} }', '{ recover = false, messages = {} }' },
     { name = "a failed read not tried again by the Save", 'if picked and picked.mcuId == readFor then picked.unreadable = nil end', '' },
     { name = "a failed read not tried again by the theme settings page", file = PAGE,
       'if pickOnSession() and editTarget().current() == nil then editTarget().forget() end', '' },
@@ -1017,8 +997,8 @@ if selfTest then
       '    -- The list edits no model: a model picked before is not edited any more.\n    EditTarget.clear()\n', '' },
     { name = "the settings page keeps a pick on the standard values", file = PAGE,
       'if scope ~= "model" and pickOnSession() then editTarget().clear() end', '' },
-    { name = "a save cut off not finished without its board", 'recover = form == "unfinished"', 'recover = false' },
-    { name = "a save over the only copy", 'if form == "unfinished" and CS.whichFile(target.path) ~= "store" then', 'if false then' },
+    { name = "a save cut off finished without its board",
+      '{ recover = false, legacy = false, messages = {} }', '{ legacy = false, messages = {} }' },
     { name = "an unreadable store picked",
       'if type(info) ~= "table" or not info.found or info.error or type(prefs) ~= "table" then', 'if false then' },
   }

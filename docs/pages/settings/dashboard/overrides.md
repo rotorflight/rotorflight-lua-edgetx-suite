@@ -31,9 +31,9 @@ first page.
 | *Unreadable* | A model whose file on the card cannot be read, with the first eight characters of its id, or the whole id as above. It cannot be opened. |
 
 A model appears once its flight controller has been connected with this suite: that is when its
-file is written. A model whose settings are still in the file of an earlier release is listed too,
-and so is one whose last save was cut off while the new file took the old one's place. Looking at the
-list changes no file; a *Save* writes the current format. With *Allow per-model settings* off on [*Theme*](theme.md), the list says so:
+file is written. A model whose settings are still in the file of an earlier release, or whose last save
+was cut off, is listed with *Connect once to edit*: its next connection brings the file into its place,
+and the model can be opened after that. Looking at the list changes no file. With *Allow per-model settings* off on [*Theme*](theme.md), the list says so:
 every model then uses the standard values, and its own settings can still be edited.
 
 ## A model's page
@@ -95,8 +95,9 @@ Model and standard values retain up to two decimal places without trailing zeros
 - A reset is written to the model's file the moment it is pressed. Where that write fails, the
   page says *Save failed* with the reason, and leaves the setting in place, so the row stays and
   can be reset again. A write can also stop at its last step, with the new file complete on the card
-  and only its name missing. The next read of the model finishes that step, so the new values then
-  stand although the write was reported as failed. The same holds for *Save*. A switch or theme changed on the page and not saved yet stays as it is
+  and only its name missing. The model's next connection finishes that step, and the new values then
+  stand although the write was reported as failed. A model that is not connected cannot be edited until
+  then. The same holds for *Save*. A switch or theme changed on the page and not saved yet stays as it is
   after *Reset* and *Reset all*; *Reset all* removes the model's stored theme too.
 - *Back* with changes not saved asks first. Where the radio cannot show that question, the page
   stays open and says so, and nothing is lost.

@@ -69,10 +69,9 @@ end
 -- only looked at must not be written. A file that is not there or does not parse answers nil:
 -- defaults in its place would be saved over it.
 --
--- Which file is the store is the config store's answer (whichFile). One still in the former format is
--- read where it is, and the first save writes the current one. A save that stopped before its rename is
--- finished here, as a connect does it. Where the rename fails again the model has no table: a save opens
--- that same temporary name for writing, and it is the only copy.
+-- Only a store under its own name is edited here. One still in the former format, and one whose last save
+-- stopped before its rename, are the connect's to bring under it (lib/config_store.lua whichFile): until
+-- then the model has no table, and nothing here writes beside or over the only file it has.
 local function readPicked(target)
   local CS = configStore()
   local P = modelStore()
@@ -84,12 +83,7 @@ local function readPicked(target)
     return nil, "missing_mcu_id"
   end
   local store = CS.new({ name = "model preferences", schema = P.MODEL_SCHEMA })
-  local form = CS.whichFile(target.path)
-  local prefs, info = store:load(target.path, { recover = form == "unfinished", legacy = form == "former", messages = {} })
-  if form == "unfinished" and CS.whichFile(target.path) ~= "store" then
-    log("warn", "edit target %s: its interrupted save could not be finished", tostring(target.mcuId))
-    info = { error = type(info) == "table" and info.error or "rename" }
-  end
+  local prefs, info = store:load(target.path, { recover = false, legacy = false, messages = {} })
   -- A read cut off at the instruction limit (the tool runs inside the dashboard there) is no
   -- verdict on the file: the stop is raised on, as the settings page does with its own loads, and
   -- the next build reads again.
