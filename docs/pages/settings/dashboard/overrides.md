@@ -79,7 +79,8 @@ Model and standard values retain up to two decimal places without trailing zeros
   others, and moves back to the top when its flight controller connects again.
 - **A model's page stays open when the link drops**, the connected model's too, and so do the theme
   settings opened from it: the changes do not need the link, and *Save* writes them to that
-  model's file. The bar at the top keeps naming the model the page edits, also when another
+  model's file. A model that still has only the file of an earlier release is the exception: without
+  its flight controller it can be saved only once its file has been brought into its place (see above). The bar at the top keeps naming the model the page edits, also when another
   flight controller connects meanwhile. A theme of the pilot's own that can edit only the connected
   model says so while the link is gone; a change on it can be saved once that model is connected
   again. It is kept until then, unless such a theme makes its settings anew each time they are

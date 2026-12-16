@@ -88,6 +88,7 @@ local function mutated(file)
       error("mutation anchor not found exactly once: " .. mutation[1])
     end
     text = string.sub(text, 1, first - 1) .. mutation[2] .. string.sub(text, last + 1)
+    mutation.handedOut = true
   end
   return assert(load(text, "@" .. file))
 end
@@ -951,25 +952,30 @@ local function run()
       check((_G.__olderRuns or 0) == runs, "older module, A back: the module with its changes kept")
       -- The same with A's file unreadable in the gap: the page then stands on no model, and what was
       -- made for that is dropped, not the module that holds A's changes.
-      local pathA = world.MP.buildPath(MCU_A)
-      local good = readFile(pathA)
-      local bad = assert(io.open(pathA, "w"))
-      bad:write("not a store {")
-      bad:close()
-      local shownBefore = _G.__olderShown
-      world.session.mcu_id, world.session.modelPreferences = nil, nil
-      local gapOk, gapErr, text2 = build(menuOlder)
-      check(gapOk and string.find(text2, "Connect the flight controller to save this model's settings", 1, true) ~= nil
-        and _G.__olderShown == shownBefore, "older module, A's file unreadable in the gap: nothing to edit, and said (" .. tostring(gapErr or text2) .. ")")
-      local fix = assert(io.open(pathA, "w"))
-      fix:write(good)
-      fix:close()
-      local inBetween = _G.__olderRuns or 0
-      world.session.mcu_id, world.session.modelPreferences = MCU_A, world.MP.loadByMcuId(MCU_A, true)
-      _G.__olderShown = nil
-      local backOk, backErr = build(menuOlder)
-      check(backOk and (_G.__olderRuns or 0) == inBetween and _G.__olderShown ~= nil and _G.__olderShown == shownBefore,
-        "older module, A's file unreadable in the gap, A back: A's module is shown again, not made anew (" .. tostring(backErr or _G.__olderShown) .. ")")
+      for _, other in ipairs({ false, true }) do
+        local tag = "older module" .. (other and ", another theme opened meanwhile, " or ", ")
+        local pathA = world.MP.buildPath(MCU_A)
+        local good = readFile(pathA)
+        local bad = assert(io.open(pathA, "w"))
+        bad:write("not a store {")
+        bad:close()
+        local shownBefore = _G.__olderShown
+        world.session.mcu_id, world.session.modelPreferences = nil, nil
+        -- Another theme's page in between: this one is then made anew for no model, and refused.
+        if other then build(menuB) end
+        local gapOk, gapErr, text2 = build(menuOlder)
+        check(gapOk and string.find(text2, "Connect the flight controller to save this model's settings", 1, true) ~= nil
+          and _G.__olderShown == shownBefore, tag .. "A's file unreadable in the gap: nothing to edit, and said (" .. tostring(gapErr or text2) .. ")")
+        local fix = assert(io.open(pathA, "w"))
+        fix:write(good)
+        fix:close()
+        local inBetween = _G.__olderRuns or 0
+        world.session.mcu_id, world.session.modelPreferences = MCU_A, world.MP.loadByMcuId(MCU_A, true)
+        _G.__olderShown = nil
+        local backOk, backErr = build(menuOlder)
+        check(backOk and (_G.__olderRuns or 0) == inBetween and _G.__olderShown ~= nil and _G.__olderShown == shownBefore,
+          tag .. "A's file unreadable in the gap, A back: A's module is shown again, not made anew (" .. tostring(backErr or _G.__olderShown) .. ")")
+      end
       world.Target.clear()
     end
 
@@ -1086,7 +1092,9 @@ if selfTest then
     -- fails after it, since the code under test may swallow that error.
     local applies, setupErr = pcall(mutated, mutation.file)
     local ok, err = true, nil
+    mutation.handedOut = nil
     if applies then ok, err = pcall(run) end
+    if applies and not mutation.handedOut then applies, setupErr = false, "the changed source was never loaded" end
     print(string.format("self-test %s: %d of %d checks fail%s", m.name, failures, checks, ok and "" or (" (raised: " .. tostring(err) .. ")")))
     -- Caught is a check that failed. A raise alone is not: the change may not compile or apply.
     if not applies then print("  not set up: " .. tostring(setupErr)) end

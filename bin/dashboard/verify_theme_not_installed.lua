@@ -67,6 +67,7 @@ local function loadRel(rel)
       error("mutation anchor not found exactly once in " .. rel)
     end
     text = string.sub(text, 1, first - 1) .. mutation[2] .. string.sub(text, last + 1)
+    mutation.handedOut = true
   end
   return assert(load(text, "@" .. rel))
 end
@@ -812,7 +813,9 @@ if selfTest then
     local applies, setupErr = pcall(loadRel, mutation.file or PAGE)
     if applies and not setupErr then applies, setupErr = false, "no such file" end
     local ok, err = true, nil
+    mutation.handedOut = nil
     if applies then ok, err = pcall(run) end
+    if applies and not mutation.handedOut then applies, setupErr = false, "the changed source was never loaded" end
     print(string.format("self-test %s: %d of %d checks fail%s", m.name, failures, assertions,
       ok and "" or (" (raised: " .. tostring(err) .. ")")))
     -- Caught is a check that failed. A raise alone is not: the change may not compile or apply.
