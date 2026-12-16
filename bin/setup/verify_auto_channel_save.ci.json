@@ -1,0 +1,7 @@
+{
+  "id": "setup-auto-channel-save",
+  "name": "No save while a channel is on AUTO",
+  "commands": [
+    "lua5.3 bin/setup/verify_auto_channel_save.lua"
+  ]
+}

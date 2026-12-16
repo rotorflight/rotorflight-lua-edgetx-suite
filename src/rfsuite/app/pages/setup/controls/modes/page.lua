@@ -26,6 +26,9 @@ local t = nil
 local MODE_LOGIC_OPTIONS = {"OR", "AND"}
 -- Rotorflight firmware limit: MAX_SUPPORTED_RC_CHANNEL_COUNT (18) - CONTROL_CHANNEL_COUNT (5) = 13 (AUX 1..13, indices 0..12)
 local AUX_CHANNEL_COUNT = 13
+-- The channel of a range whose AUTO was picked and no switch moved yet. It is no byte, so it can
+-- never be sent, and it is not 255, which an enable channel uses for "Always".
+local NO_CHANNEL = -1
 local RANGE_MIN = 875
 local RANGE_MAX = 2125
 local RANGE_STEP = 5
@@ -44,6 +47,8 @@ local ui = {
   modeRangesExtra = {},
   modes = {},
   selectedModeIndex = 1,
+  -- slot -> the switch positions a range waiting for its switch compares with. It says only who
+  -- listens; that a channel is missing stands in the range.
   autoDetectSlots = {},
   -- slot -> true for every range edited since the last read or save; Save writes only these
   dirtySlots = {},
@@ -91,6 +96,15 @@ local function pageText(i18n, key, fallback)
   return fallback
 end
 
+-- Reached through the global lib/log.lua publishes, so the page pays for no second copy of the
+-- logger. Absent logger, absent lines.
+local function logf(level, fmt, ...)
+  local Log = _G.rfsuite and _G.rfsuite.Log
+  if type(Log) == "table" and type(Log.emitf) == "function" then
+    pcall(Log.emitf, "rfsuite.modes", level, fmt, ...)
+  end
+end
+
 local function clamp(value, minValue, maxValue)
   if value < minValue then return minValue end
   if value > maxValue then return maxValue end
@@ -118,8 +132,14 @@ local function channelRawToUs(value)
   return nil
 end
 
-local function auxIndexToMember(auxIndex)
-  local idx = clamp(auxIndex or 0, 0, AUX_CHANNEL_COUNT - 1)
+-- Whether a channel index is one the flight controller has. It stores any byte (an older
+-- Configurator saved a channel left on AUTO as 255) but has no channel behind one outside, so
+-- such an index is shown as AUTO and never turned into a channel the pilot did not pick.
+local function isAuxIndex(index)
+  return type(index) == "number" and index >= 0 and index < AUX_CHANNEL_COUNT
+end
+
+local function auxIndexToMember(idx)
   local session = getSession()
   local rx = session and session.rx
   local map = rx and rx.map or nil
@@ -138,6 +158,7 @@ local function auxIndexToMember(auxIndex)
 end
 
 local function getAuxPulseUs(auxIndex)
+  if not isAuxIndex(auxIndex) then return nil end
   local member = auxIndexToMember(auxIndex)
   local chName = "ch" .. tostring(member + 1)
   local getV = _G.getValue
@@ -206,6 +227,25 @@ local function buildModesFromRaw()
   end
 
   ui.selectedModeIndex = clamp(ui.selectedModeIndex, 1, math.max(#ui.modes, 1))
+end
+
+-- What the pilot reads a range as, "ARM Range 2", counted as the page lists it.
+local function rangeName(slot, i18n)
+  for m = 1, #ui.modes do
+    for i = 1, #ui.modes[m].ranges do
+      if ui.modes[m].ranges[i].slot == slot then
+        return ui.modes[m].name .. " " .. pageText(i18n, "range", "Range") .. " " .. tostring(i)
+      end
+    end
+  end
+  return pageText(i18n, "mode", "Mode") .. " " .. tostring(ui.modeRanges[slot] and ui.modeRanges[slot].id)
+end
+
+-- The names of ranges without a channel in one line: the first three, then "...".
+local function channelNotSetMessage(i18n, names)
+  local shown = table.concat(names, ", ", 1, math.min(#names, 3))
+  if #names > 3 then shown = shown .. ", ..." end
+  return shown .. ": " .. pageText(i18n, "msg_channel_not_set", "no channel yet. Pick a channel, or AUTO and then move the switch.")
 end
 
 local function removeRangeSlot(slot)
@@ -318,6 +358,8 @@ local function addRangeToSelectedMode(i18n)
     linkedTo = 0
   }
 
+  -- The new range does not inherit the waiting of the one that had the slot before.
+  ui.autoDetectSlots[freeSlot] = nil
   ui.dirtySlots[freeSlot] = true
   ui.dirty = true
   buildModesFromRaw()
@@ -414,17 +456,20 @@ local function appendRangeRow(children, x, y, w, rangeIndex, modeRange, i18n)
     title = pageText(i18n, "mode", "Mode"),
     values = auxOptions,
     get = function()
-      if ui.autoDetectSlots[slot] then return 1 end
-      return clamp((rawRange.auxChannelIndex or 0) + 2, 2, #auxOptions)
+      if not isAuxIndex(rawRange.auxChannelIndex) then return 1 end
+      return rawRange.auxChannelIndex + 2
     end,
     set = function(value)
       local val = tonumber(value) or 2
       if val == 1 then
+        rawRange.auxChannelIndex = NO_CHANNEL
         ui.autoDetectSlots[slot] = { baseline = nil }
       else
         ui.autoDetectSlots[slot] = nil
         rawRange.auxChannelIndex = clamp(val - 2, 0, AUX_CHANNEL_COUNT - 1)
       end
+      -- The live value is drawn with the page: it starts or stops to read "AUTO...".
+      if type(ui.runtime.requestRebuild) == "function" then ui.runtime.requestRebuild() end
       ui.dirtySlots[slot] = true
       ui.dirty = true
     end
@@ -688,6 +733,23 @@ local function startLoad(requestRebuild)
   return true
 end
 
+-- The changed ranges in use that have no channel, named for the notice; nil when there is none. It
+-- reads the records the write is built from, all of them before the first one is sent. A range with
+-- an empty window is left out: the flight controller does not use it.
+local function refuseChannelNotSet(i18n)
+  local names = nil
+  for slot = 1, #ui.modeRanges do
+    local range = ui.modeRanges[slot]
+    if ui.dirtySlots[slot] and not isAuxIndex(range.auxChannelIndex) and range.range.start < range.range["end"] then
+      names = names or {}
+      names[#names + 1] = rangeName(slot, i18n)
+      logf("info", "save refused: mode %s slot %s has no channel", range.id, slot)
+    end
+  end
+  logf("trace", "channel check before the save: %s range(s) without a channel", names and #names or 0)
+  return names
+end
+
 local function queueModesWrite(requestRebuild, i18n, ctx)
   if not MspRuntime or type(MspRuntime.getState) ~= "function" then
     return false, "msp_runtime_unavailable"
@@ -713,6 +775,11 @@ local function queueModesWrite(requestRebuild, i18n, ctx)
     return true
   end
 
+  local names = refuseChannelNotSet(i18n)
+  if names then
+    return false, channelNotSetMessage(i18n, names)
+  end
+
   ui.saving = true
   ui.progress = 0
   if type(requestRebuild) == "function" then
@@ -731,7 +798,7 @@ local function queueModesWrite(requestRebuild, i18n, ctx)
     if ctx and type(ctx.reportSave) == "function" then
       ctx.reportSave({
         ok = false,
-        title = pageText(i18n, "save_error_title", "Error"),
+        title = "@i18n(app.save.failed_title)@",
         message = tostring(reason or pageText(i18n, "save_error_message", "Save failed"))
       })
     end
@@ -789,12 +856,24 @@ local function queueModesWrite(requestRebuild, i18n, ctx)
     local range = ui.modeRanges[slot] or {id = 0, auxChannelIndex = 0, range = {start = 900, ["end"] = 900}}
     local extra = ui.modeRangesExtra[slot] or {id = 0, modeLogic = 0, linkedTo = 0}
 
+    -- Save has checked every changed range before the first write. This is the backstop for a
+    -- table replaced under a running save: nothing is made up for a channel that is missing.
+    local channel = range.auxChannelIndex
+    if not isAuxIndex(channel) then
+      if range.range.start < range.range["end"] then
+        logf("error", "save stopped: slot %s has no channel", slot)
+        failed(channelNotSetMessage(i18n, { rangeName(slot, i18n) }))
+        return
+      end
+      channel = 0
+    end
+
     local startStep = clamp((range.range.start - 1500) / 5, -125, 125)
     local endStep = clamp((range.range["end"] - 1500) / 5, -125, 125)
     local payload = {
       slot - 1,
       clamp(range.id or 0, 0, 255),
-      clamp(range.auxChannelIndex or 0, 0, AUX_CHANNEL_COUNT - 1),
+      channel,
       toS8Byte(startStep),
       toS8Byte(endStep),
       clamp(extra.modeLogic or 0, 0, 1),
@@ -866,6 +945,7 @@ local function checkLiveUpdates()
               if delta >= 120 then
                 rawRange.auxChannelIndex = auxIdx
                 ui.autoDetectSlots[slot] = nil
+                logf("debug", "slot %s takes aux index %s", slot, auxIdx)
                 ui.dirtySlots[slot] = true
                 ui.dirty = true
                 needsRebuild = true
@@ -887,7 +967,7 @@ local function checkLiveUpdates()
           lastLiveValues[slot] = us
           lastInRangeStates[slot] = inRange
 
-          if not lastUs or math.abs(us - lastUs) >= 15 or inRange ~= lastInRange then
+          if not us or not lastUs or math.abs(us - lastUs) >= 15 or inRange ~= lastInRange then
             needsRebuild = true
           end
         end
@@ -1040,7 +1120,9 @@ function M.build(ctx)
       if type(ui.runtime.requestRebuild) == "function" then
         ui.runtime.requestRebuild()
       end
-    end
+    end,
+    { helpText = pageText(i18n, "help_mode",
+      "The flight mode whose ranges are listed below. A range counts while its AUX channel is inside the window.") }
   )
 
   local selectedMode = ui.modes[ui.selectedModeIndex]
@@ -1120,7 +1202,7 @@ function M.onSave(ctx)
     if ctx and type(ctx.reportSave) == "function" then
       ctx.reportSave({
         ok = false,
-        title = pageText(ctx and ctx.i18n, "save_error_title", "Error"),
+        title = "@i18n(app.save.failed_title)@",
         message = tostring(err or pageText(ctx and ctx.i18n, "save_error_message", "Save failed"))
       })
     end
