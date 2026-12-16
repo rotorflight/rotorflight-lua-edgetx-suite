@@ -435,8 +435,15 @@ function M.new(def)
       end
       y = nextY
     end
+    -- The button does what it says: one that still stands after its card was left (pressed twice, or a
+    -- redraw that was stopped) only asks for the screen again, so a Continue never saves.
+    local drawnStep, drawnCard = w.step, w.card
+    local function press()
+      if w.step ~= drawnStep or w.card ~= drawnCard or w.pendingStep or w.overview then requestRebuild(); return end
+      forward()
+    end
     Frame.appendForward(children, m, palette, not last and t(i18n, "continue", "Continue")
-      or w.index < def.stepCount and t(i18n, "next_topic", "Next topic") or t(i18n, "finish", "Finish"), forward)
+      or w.index < def.stepCount and t(i18n, "next_topic", "Next topic") or t(i18n, "finish", "Finish"), press)
     -- Last of all: it answers for everything before it.
     Frame.appendStatus(children, m, palette, cardStatus(card))
   end
