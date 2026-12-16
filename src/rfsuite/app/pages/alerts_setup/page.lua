@@ -356,19 +356,26 @@ local function openStep(index, ctx)
     return cards
   end
 
-  -- What the pages loaded for every row the step can show: section -> key -> value. A row counts as
-  -- changed while the page holds something else, so a change taken back is none.
-  local loaded = {}
+  -- Where the step stands against the file, in one table, so that a finished save replaces it in one
+  -- assignment: the radio can stop a save between any two instructions (the CPU limit).
+  --   loaded     what the pages loaded for every row the step can show: section -> key -> value. A row
+  --              counts as changed while the page holds something else, so a change taken back is none
+  --   unwritten  a save has failed or was stopped; the Events pages take their values as saved
+  --              before the file is written, so their own word does not count until it is
+  --   held       what the preferences held before the save under way: { prefs =, events = }
+  --   uncertain  the writer was called and has not said yes: one that was stopped, or that could not
+  --              finish replacing the file, may have left either on the card
+  local stand = { loaded = {} }
   local function mark(section, keys)
-    local set = loaded[section]
-    if not set then set = {}; loaded[section] = set end
+    local set = stand.loaded[section]
+    if not set then set = {}; stand.loaded[section] = set end
     for k = 1, #keys do set[keys[k]] = value(section, keys[k]) end
   end
 
   -- The changed rows of one section as a set of keys, or nil.
   local function changedKeys(section)
     local set = nil
-    for key, was in pairs(loaded[section]) do
+    for key, was in pairs(stand.loaded[section]) do
       if value(section, key) ~= was then
         set = set or {}
         set[key] = true
@@ -377,17 +384,44 @@ local function openStep(index, ctx)
     return set
   end
 
-  -- What a save writes on one Events page, or nil where nothing on it was changed: every row the
-  -- topic has on a card, so that what is stored is what the cards showed, and a changed row whose
-  -- card has gone since. A page brings a stored value it does not offer into its range when it
-  -- loads, and the alarm would go by another value than its card says. An alarm that is off has no
-  -- card of levels, so what is stored for it stays.
+  -- The rows that stood on the screen since the step was opened: section -> key -> true.
+  local seen = {}
+
+  -- The flow reports a card once it stands on the screen.
+  function step.shown(shownCard)
+    local items = shownCard.items
+    for i = 1, #items do
+      local it = items[i]
+      if it.key then
+        local set = seen[it.section]
+        if not set then set = {}; seen[it.section] = set end
+        set[it.key] = true
+      end
+    end
+  end
+
+  -- Whether a row can be operated as things stand: the row that frees it, where it has one, is on.
+  local function operable(section, key)
+    local on = eventsPage(section).freedBy(key)
+    if not on then return true end
+    local v = value(section, on)
+    return v == true or (type(v) == "number" and v ~= 0)
+  end
+
+  -- What a save writes on one Events page, or nil where nothing on it was changed: the changed
+  -- rows, and the rows the pilot was shown and can operate, so that the alarm goes by what its card
+  -- said. A page brings a stored value it does not offer into its range when it loads, so the two can
+  -- differ. A row that did not stand on the screen keeps what is stored, and so does one that is
+  -- greyed or whose alarm is off when the save comes: no alarm goes by it.
   local function keysToSave(section)
     local set = changedKeys(section)
     if not set then return nil end
+    local stood = seen[section] or {}
     local function add(from, keys)
       if from ~= section then return end
-      for k = 1, #keys do set[keys[k]] = true end
+      for k = 1, #keys do
+        if stood[keys[k]] and operable(section, keys[k]) then set[keys[k]] = true end
+      end
     end
     for i = 1, #spec.switches do add(spec.switches[i].section, { spec.switches[i].key }) end
     for i = 1, #spec.levels do
@@ -401,18 +435,25 @@ local function openStep(index, ctx)
     return set
   end
 
-  -- A write of the file that failed: each page has taken its own values as saved by then.
-  local writeFailed = false
-
-  local function putBack(prefs, before)
-    if type(prefs) ~= "table" then return end
-    if not before then prefs.audio_events = nil; return end
-    local events = prefs.audio_events
-    if type(events) ~= "table" then events = {}; prefs.audio_events = events end
-    for k in pairs(events) do
-      if before[k] == nil then events[k] = nil end
+  -- Puts the preferences back to what they held before a save that was not finished.
+  local function putBack()
+    local held = stand.held
+    if not held then return end
+    local prefs, before = held.prefs, held.events
+    if type(prefs) == "table" then
+      if not before then
+        prefs.audio_events = nil
+      else
+        local events = prefs.audio_events
+        if type(events) ~= "table" then events = {}; prefs.audio_events = events end
+        for k in pairs(events) do
+          if before[k] == nil then events[k] = nil end
+        end
+        for k, v in pairs(before) do events[k] = v end
+      end
     end
-    for k, v in pairs(before) do events[k] = v end
+    -- Last, so that a pass stopped in here is made good by the next one.
+    stand.held = nil
   end
 
   -- Every Events page of this step with a changed row saves it, as its own Save would; the file is
@@ -420,8 +461,10 @@ local function openStep(index, ctx)
   -- the alarms in flight nor a later save of another page take values the file does not hold. The
   -- Events pages keep the edits, so the step stays unsaved and another Save tries again.
   function step.save(ctx2)
+    putBack()
     local prefs = ctx2.preferences
-    local wanted, reported = false, false
+    -- A file that may hold a save the pilot was told had failed is written again in any case.
+    local wanted, reported = stand.uncertain == true, false
     local sub = setmetatable({
       savePreferences = function() wanted = true; return true end,
       -- A page that reports its own failure (the model's file) is the one that says why.
@@ -436,15 +479,23 @@ local function openStep(index, ctx)
       before = {}
       for k, v in pairs(prefs.audio_events) do before[k] = v end
     end
-    for section in pairs(loaded) do
+    stand.held = { prefs = prefs, events = before }
+    stand.unwritten = true
+    -- What a later change is compared with once this save is done.
+    local done = { loaded = {} }
+    for section, set in pairs(stand.loaded) do
+      local now = {}
+      for key in pairs(set) do now[key] = value(section, key) end
+      done.loaded[section] = now
+    end
+    for section in pairs(stand.loaded) do
       local keys = keysToSave(section)
       if keys then
         sub.saveKeys = keys
         -- A write that raises is one that failed.
         local called, ok = pcall(pages[section].onSave, sub)
         if not (called and ok) then
-          writeFailed = true
-          putBack(prefs, before)
+          putBack()
           log("warn", "section " .. tostring(section) .. " not written; the preferences are put back")
           return false, "section " .. tostring(section), reported
         end
@@ -452,40 +503,44 @@ local function openStep(index, ctx)
     end
     if wanted then
       local ok, err = false, "io"
-      if type(ctx2.savePreferences) == "function" then
-        local called, answer, why = pcall(ctx2.savePreferences)
+      local write = ctx2.savePreferences
+      if type(write) == "function" then
+        stand.uncertain = true
+        local called, answer, why = pcall(write)
         ok, err = called and answer, called and why or answer
       end
       if not ok then
-        writeFailed = true
-        putBack(prefs, before)
+        putBack()
         log("warn", "step not written; the preferences are put back, the edits wait for another Save")
         return false, err
       end
     end
-    writeFailed = false
-    -- What is saved now is what a later change is compared with.
-    for section, set in pairs(loaded) do
-      for key in pairs(set) do set[key] = value(section, key) end
-    end
+    stand = done
     return true
   end
 
-  -- Asked on every pass for the status line, so the rows are compared only after an edit.
+  -- Asked on every pass for the status line, so the rows are compared only after an edit. A save that
+  -- was stopped halfway has its values put back here.
   function step.dirty()
-    local edited = writeFailed
+    if stand.held then
+      log("warn", "a save was stopped before it was done; the preferences are put back")
+      putBack()
+    end
+    if stand.uncertain then return true end
+    local edited = stand.unwritten == true
     for _, p in pairs(pages) do
       if edited then break end
       edited = p.hasUnsavedChanges()
     end
     if not edited then return false end
-    for section in pairs(loaded) do
+    for section in pairs(stand.loaded) do
       if changedKeys(section) then return true end
     end
     return false
   end
 
   function step.close()
+    putBack()
     for _, p in pairs(pages) do pcall(p.onClose) end
     pages = {}
   end

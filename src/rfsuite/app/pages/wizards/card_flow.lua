@@ -18,7 +18,8 @@
 --   def.stepCount     how many steps the assistant has
 --   def.stepTitle(i, i18n) -> the step's title, translated by the assistant's own page
 --   def.openStep(i, ctx)  -> the step: { cards(layout) -> { card, ... }, save(saveCtx) -> ok, err,
---                           dirty() -> bool, close() }
+--                           dirty() -> bool, close(), shown(card) }; shown is optional and called once
+--                           a card stands on the screen
 --   def.stepOfMenuId(menuId) -> step index, "complete", or nil
 --   def.title(i18n)   -> the assistant's name, translated
 --   def.log           optional function(level, message)
@@ -266,15 +267,31 @@ function M.new(def)
     return true
   end
 
+  local function unsavedText()
+    return w.step and w.step.dirty() and w.unsavedText or ""
+  end
+
+  -- The status line of a card, which also tells the step that the card stands on the screen. The radio
+  -- makes the nodes in their order and asks a label for its text when it makes it, so the last node is
+  -- asked once every row above it is there, and a build that was stopped is never asked.
+  local function cardStatus(card)
+    local step = w.step
+    return function()
+      if card then
+        if type(step.shown) == "function" then step.shown(card) end
+        card = nil
+      end
+      return unsavedText()
+    end
+  end
+
   local function frameOf(ctx, children, spec)
     local i18n = ctx.i18n
     spec.back = { text = t(i18n, "back", "Back"), press = function()
       if not page.onBack() and w.requestClose then w.requestClose() end
     end }
     if spec.exit ~= false then spec.exit = { text = t(i18n, "exit", "Exit"), press = leave } else spec.exit = nil end
-    spec.status = function()
-      return w.step and w.step.dirty() and w.unsavedText or ""
-    end
+    if not spec.ownStatus then spec.status = unsavedText end
     Frame.append(children, Frame.metrics(ctx.w, ctx.h), palette, spec)
   end
 
@@ -376,7 +393,7 @@ function M.new(def)
       return placeText
     end
     frameOf(ctx, children, {
-      title = def.stepTitle(w.index, i18n), card = card and card.title or "", place = place,
+      title = def.stepTitle(w.index, i18n), card = card and card.title or "", place = place, ownStatus = true,
       counter = string.format(t(i18n, "topic_counter", "Topic %d/%d"), w.index, def.stepCount),
       onHeader = function() w.overview = true; requestRebuild() end
     })
@@ -407,12 +424,21 @@ function M.new(def)
     end
     Frame.appendForward(children, m, palette, not last and t(i18n, "continue", "Continue")
       or w.index < def.stepCount and t(i18n, "next_topic", "Next topic") or t(i18n, "finish", "Finish"), forward)
+    -- Last of all: it answers for everything before it.
+    Frame.appendStatus(children, m, palette, cardStatus(card))
   end
 
   -- The leave question's Save and the last card's save arrive here.
   function page.onSave(ctx)
     if not w.step then return false end
-    local ok, err, reported = w.step.save(ctx)
+    local called, ok, err, reported = pcall(w.step.save, ctx)
+    if not called then
+      -- Stopped halfway (the CPU limit), which the radio raises once and then lets the rest of the call
+      -- run. Asking the step has it take back now what was not written; a step with nothing left to
+      -- save was stopped after its write was done.
+      err, reported = ok, false
+      ok = not w.step.dirty()
+    end
     if ok then
       log("info", "step " .. tostring(w.index) .. " written")
       if ctx and type(ctx.onSaved) == "function" then ctx.onSaved() end

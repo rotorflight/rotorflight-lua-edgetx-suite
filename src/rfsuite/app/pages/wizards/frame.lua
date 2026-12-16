@@ -56,7 +56,8 @@ end
 --   card, place      the card's name and a text or function giving its place, "(2/6)"; both optional
 --   counter          "Topic 1/5"; left out where the line is too short for it
 --   onHeader         opens the overview; without it the header is plain text
---   status           text or function for the line above the footer
+--   status           text or function for the line above the footer; without it the caller appends the
+--                    line itself (M.appendStatus)
 --   back, exit, forward   { text =, press = }; the last two are optional
 function M.append(all, m, palette, s)
   local width, large, controlH = m.width, m.large, m.controlH
@@ -125,7 +126,12 @@ function M.append(all, m, palette, s)
     stroke(all, arrowX, up, arrowX + k, down, palette.accentInk)
     stroke(all, arrowX + k, down, arrowX + 2 * k, up, palette.accentInk)
   end
-  label(all, 10, m.statusY, width - 20, smallH, s.status or "", palette.muted)
+  if s.status then M.appendStatus(all, m, palette, s.status) end
+end
+
+-- The line above the footer: a text, or a function giving it.
+function M.appendStatus(all, m, palette, status)
+  label(all, 10, m.statusY, m.width - 20, m.large and 24 or 18, status, palette.muted)
 end
 
 -- The forward button, in the accent colour. Appended after the card's rows, so the wheel reaches it

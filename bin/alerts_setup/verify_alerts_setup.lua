@@ -148,8 +148,14 @@ local function runAt(W, H, lang)
     if trees[#trees] then add(trees[#trees]) end
     return list
   end
-  local function passes(n) for _ = 1, n or 60 do Stubs.tick(); Home.run(0) end end
   local function value(v) if type(v) == "function" then return v() end return v end
+  -- After each pass the radio asks every label on the screen for its text.
+  local function passes(n)
+    for _ = 1, n or 60 do
+      Stubs.tick(); Home.run(0)
+      for _, node in ipairs(screen()) do if node.type == "label" then value(node.text) end end
+    end
+  end
   local function all(kind)
     local found = {}
     for _, n in ipairs(screen()) do if n.type == kind then found[#found + 1] = n end end
@@ -184,14 +190,14 @@ local function runAt(W, H, lang)
     print(string.format("%d checks, %d failures", checks, failures))
     os.exit(1)
   end
-  local function open(menuId)
+  local function open(menuId, n)
     pressed = 0
     local before = getPage()
     if type(before) == "table" and type(before.onClose) == "function" then before.onClose() end
     current = menuId
     Stubs.lvgl.trees = {}
     M.buildUI()
-    passes()
+    passes(n)
   end
   local function press(text)
     local b = type(text) == "table" and text or button(text)
@@ -637,48 +643,299 @@ local function runAt(W, H, lang)
   open(LINK)
   all("toggle")[1].set(1); all("toggle")[1].set(0)
   check(getPage().hasUnsavedChanges(), false, "a change taken back leaves nothing unsaved")
-  -- What a save leaves stored, over everything that decides it: what the card held before, the alarm
-  -- before and after, and what was changed. Whatever the topic has a card for is stored as its card
-  -- showed it, as soon as anything on that Events page was changed; the rest stays as it was.
+  -- What a save leaves stored, over everything that decides it: what was stored before, the alarm
+  -- before and after, whether Own Maximum frees the maximum, what was changed, and whether the pilot
+  -- went over the cards or saved from the first one. The changed rows are written, and the rows he was
+  -- shown and can operate; the rest stays as it was.
+  local function walkCards()
+    for _ = 1, MAX_PRESSES do
+      local b = button("Continue")
+      if not b then return end
+      b.press(); passes(8)
+    end
+    stop("the last card was not reached")
+  end
+  local function configOf(section) return find(find(flow().step.save, "pages")[section].build, "ui") end
+  local function edited(section, key, v)
+    local ui = configOf(section)
+    ui.config[key], ui.dirty = v, true
+  end
   local rows = 0
   events.link_repeat, events.link_haptic = nil, nil
   for _, was in ipairs({ 250, 333, "missing" }) do
     for _, before in ipairs({ false, true }) do
       for _, after in ipairs({ false, true }) do
-        for _, edit in ipairs({ "nothing", "own level", "another row" }) do
-          rows = rows + 1
-          set(false)
-          events.tpwr_alert, events.tpwr_max, events.tpwr_warn = before, was ~= "missing" and was or nil, 60
-          events.rssi_alert = nil
-          open(LINK)
-          local link = find(find(flow().step.save, "pages").link.build, "ui")
-          local shown = link.config.tpwr_max
-          if after ~= before then link.config.tpwr_alert, link.dirty = after, true end
-          if edit == "own level" then link.config.tpwr_warn, link.dirty = 55, true end
-          if edit == "another row" then link.config.telemetry_lost, link.dirty = true, true end
-          local any = after ~= before or edit ~= "nothing"
-          writes = 0
-          local row = "stored " .. was .. ", alarm " .. tostring(before) .. " to " .. tostring(after) .. ", " .. edit .. " changed: "
-          check(getPage().hasUnsavedChanges(), any, row .. "unsaved")
-          check(save(true) == true and writes == (any and 1 or 0), true, row .. "the file is written only for a change")
-          local want = was ~= "missing" and was or nil
-          if any and after then want = shown end
-          check(events.tpwr_max, want, row .. "the maximum stored")
-          check(events.tpwr_warn, edit == "own level" and 55 or 60, row .. "the warning level stored")
-          check(events.tpwr_alert == after and (events.telemetry_lost == true) == (edit == "another row"), true, row .. "the switches stored")
-          -- TX Power brings Repeat and Haptic, Telemetry Lost Haptic alone.
-          check(events.link_repeat ~= nil, any and after, row .. "Repeat stored only where it has a card")
-          check(events.link_haptic ~= nil, any and (after or edit == "another row"), row .. "Haptic stored only where it has a card")
-          check(events.lq_raise, true, row .. "a row the topic does not draw")
-          check(events.rssi_alert == false, any, row .. "a switch that was not stored yet")
-          check(getPage().hasUnsavedChanges(), false, row .. "nothing unsaved after it")
-          events.link_repeat, events.link_haptic = nil, nil
+        for _, own in ipairs({ false, true }) do
+          for _, edit in ipairs({ "nothing", "own level", "another row" }) do
+            for _, walked in ipairs({ false, true }) do
+              rows = rows + 1
+              set(false)
+              events.tpwr_alert, events.tpwr_max, events.tpwr_warn = before, was ~= "missing" and was or nil, 60
+              events.tpwr_limit, events.rssi_alert = own, nil
+              open(LINK)
+              local shown = configOf("link").config.tpwr_max
+              local rssiStood = walked
+              for _, it in ipairs(flow().cards[1].items) do if it.key == "rssi_alert" then rssiStood = true end end
+              if after ~= before then edited("link", "tpwr_alert", after) end
+              if edit == "own level" then edited("link", "tpwr_warn", 55) end
+              if edit == "another row" then edited("link", "telemetry_lost", true) end
+              if walked then walkCards() end
+              local any = after ~= before or edit ~= "nothing"
+              writes = 0
+              local row = "stored " .. was .. ", alarm " .. tostring(before) .. " to " .. tostring(after) .. ", Own Maximum "
+                .. tostring(own) .. ", " .. edit .. " changed, " .. (walked and "every card seen: " or "first card only: ")
+              check(getPage().hasUnsavedChanges(), any, row .. "unsaved")
+              check(save(true) == true and writes == (any and 1 or 0), true, row .. "the file is written only for a change")
+              local want = was ~= "missing" and was or nil
+              if any and after and own and walked then want = shown end
+              check(events.tpwr_max, want, row .. "the maximum stored")
+              check(events.tpwr_warn, edit == "own level" and 55 or 60, row .. "the warning level stored")
+              check(events.tpwr_alert == after and events.tpwr_limit == own and (events.telemetry_lost == true) == (edit == "another row"),
+                true, row .. "the switches stored")
+              -- TX Power brings Repeat and Haptic, Telemetry Lost Haptic alone.
+              check(events.link_repeat, any and walked and after and 0 or nil, row .. "Repeat stored only where it was shown")
+              check(events.link_haptic, any and walked and (after or edit == "another row") or nil, row .. "Haptic stored only where it was shown")
+              check(events.lq_raise, true, row .. "a row the topic does not draw")
+              check(events.rssi_alert == false, any and rssiStood, row .. "a switch that was not stored yet")
+              check(getPage().hasUnsavedChanges(), false, row .. "nothing unsaved after it")
+              events.link_repeat, events.link_haptic = nil, nil
+            end
+          end
         end
       end
     end
   end
-  check(rows, 36, "every combination was tried")
+  check(rows, 144, "every combination was tried")
   set(false); events.tpwr_max, events.tpwr_warn = nil, nil
+
+  -- A value set by hand that the suite does not offer: kept while its card did not stand on the
+  -- screen, and stored as the card showed it once it did.
+  local function kept(menuId, section, alarm, key, byHand, shown, other)
+    for _, walked in ipairs({ false, true }) do
+      set(false)
+      events[alarm], events[key], events[other] = true, byHand, false
+      open(menuId)
+      check(configOf(section).config[key], shown, key .. " " .. byHand .. " is shown as " .. shown .. " (instrument)")
+      if walked then walkCards() end
+      edited(section, other, true)
+      check(save(true) == true and events[other] == true, true, key .. ": the changed row is written")
+      check(events[key], walked and shown or byHand, key .. " set to " .. byHand .. " by hand, its card "
+        .. (walked and "seen" or "never opened"))
+      events[alarm], events[key], events[other] = nil, nil, nil
+    end
+    set(false)
+  end
+  kept(BATTERY, "fuel", "fuel_alerts", "fuel_callout_percent", 15, 10, "fuel_haptic_below_zero")
+  events.tpwr_limit = true
+  local setAll = set
+  set = function(on) setAll(on); events.tpwr_limit = true end
+  kept(LINK, "link", "tpwr_alert", "tpwr_max", 333, 100, "telemetry_lost")
+  set = setAll
+  set(false)
+
+  -- A row that was shown and is greyed, or whose alarm is off, when the save comes keeps what is
+  -- stored; one that was shown greyed and is freed afterwards is stored as shown. What counts is what
+  -- the alarm goes by after the save.
+  for _, case in ipairs({
+    { "greyed after it was shown", true, "tpwr_limit", false, 333 },
+    { "its alarm switched off after it was shown", true, "tpwr_alert", false, 333 },
+    { "freed after it was shown", false, "tpwr_limit", true, 100 },
+  }) do
+    set(false)
+    events.tpwr_alert, events.tpwr_limit, events.tpwr_max = true, case[2], 333
+    open(LINK); walkCards()
+    edited("link", case[3], case[4])
+    check(save(true) == true and events[case[3]] == case[4], true, "Maximum (mW), " .. case[1] .. ": the change is written")
+    check(events.tpwr_max, case[5], "Maximum (mW), " .. case[1])
+  end
+  set(false); events.tpwr_max = nil
+
+  -- A build that is stopped before the card stands has shown nothing.
+  local function toLevels()
+    events.tpwr_alert, events.tpwr_limit, events.tpwr_max = true, true, 333
+    open(LINK)
+    for _ = 1, MAX_PRESSES do
+      local w = flow()
+      local follows = w.cards[w.card + 1]
+      local isNext = false
+      for _, it in ipairs(follows and follows.items or {}) do if it.key == "tpwr_max" then isNext = true end end
+      if isNext then return end
+      press("Continue")
+    end
+  end
+  for _, where in ipairs({ "page", "radio" }) do
+    toLevels()
+    local link = find(flow().step.save, "pages").link
+    local pageBuild, radioBuild, asked = link.build, lvgl.build, false
+    if where == "page" then
+      link.build = function() asked = true; error("CPU limit", 0) end
+    else
+      -- The radio makes the nodes one after the other, and is stopped before the last.
+      lvgl.build = function(children)
+        asked = true
+        for i = 1, #children - 1 do
+          if children[i].type == "label" then value(children[i].text) end
+        end
+        error("CPU limit", 0)
+      end
+    end
+    button("Continue").press()
+    pcall(M.buildUI)
+    link.build, lvgl.build = pageBuild, radioBuild
+    check(asked, true, "the build of the card was stopped in the " .. where .. " (instrument)")
+    edited("link", "telemetry_lost", true)
+    save(true)
+    check(events.tpwr_max, 333, "a card whose build the " .. where .. " did not finish was not shown")
+    Stubs.lvgl.trees = {}; M.buildUI(); passes()
+    edited("link", "telemetry_lost", false)
+    save(true)
+    check(events.tpwr_max, 100, "and is once it stands (instrument)")
+  end
+  set(false); events.tpwr_max, events.tpwr_warn, events.link_repeat, events.link_haptic = nil, nil, nil, nil
+
+  -- ── A save the radio stops halfway ──
+  -- The radio raises its stop once and lets the rest of the call run. `file` is what the card holds: the writer replaces it
+  -- halfway through its own work, so a stop inside the writer finds the old file or the new one.
+  local file
+  -- How many instructions the save took to the file's replacement, where they are counted.
+  local counted, replacedAt = nil, nil
+  local function copy(from) local to = {}; for k, v in pairs(from) do to[k] = v end; return to end
+  local function same(a, b)
+    for k, v in pairs(a) do if b[k] ~= v then return false end end
+    for k in pairs(b) do if a[k] == nil then return false end end
+    return true
+  end
+  local function write()
+    local text, work = copy(prefs.audio_events), 0
+    for i = 1, 5 do work = work + i end
+    file, replacedAt = text, counted
+    for i = 1, 5 do work = work + i end
+    return true
+  end
+  -- Saves, stopped after `at` instructions; without `at` to the end. Answers whether it was stopped
+  -- and what the page answered.
+  local function stoppedSave(at)
+    local stopped, page, answer = false, getPage(), nil
+    local saveCtx = { preferences = prefs, i18n = state.i18n, reportSave = function() end, savePreferences = write }
+    pcall(function()
+      if at then
+        debug.sethook(function() debug.sethook(); stopped = true; error("CPU limit", 0) end, "", at)
+      end
+      answer = page.onSave(saveCtx)
+      debug.sethook()
+    end)
+    debug.sethook()
+    return stopped, answer
+  end
+  -- The length of a whole save in instructions; `replacedAt` is where the file was replaced in it.
+  local function countedSave()
+    local page, length = getPage(), nil
+    local saveCtx = { preferences = prefs, i18n = state.i18n, reportSave = function() end, savePreferences = write }
+    counted = 0
+    debug.sethook(function() counted = counted + 1 end, "", 1)
+    page.onSave(saveCtx)
+    debug.sethook()
+    length, counted = counted, nil
+    return length
+  end
+  local SAVES = {
+    { LINK, { { "link", "lq_alert" }, { "link", "telemetry_lost" } } },
+    { BATTERY, { { "voltage", "voltage_alert" }, { "fuel", "fuel_alerts" }, { "connect", "pack_not_full" } } },
+  }
+  local function change(list)
+    for _, r in ipairs(list) do edited(r[1], r[2], not configOf(r[1]).config[r[2]]) end
+  end
+  -- The file and the preferences are one, and both hold what the rows show.
+  local function settledAs(list)
+    for _, r in ipairs(list) do if file[r[2]] ~= configOf(r[1]).config[r[2]] then return false end end
+    return same(events, file)
+  end
+  -- What has to hold as soon as the stopped call is over, before any other pass; nil where it does.
+  local function afterStop(before, list, answer)
+    local new = settledAs(list)
+    if not same(events, before) and not new then return "the preferences hold what no file does" end
+    local unsaved = getPage().hasUnsavedChanges()
+    if not unsaved and not new then return "it looks saved and is not" end
+    if not unsaved and answer == false then return "it is saved and reported as failed" end
+    if unsaved and answer == true then return "it is unsaved and reported as saved" end
+  end
+  -- How the pilot goes on from there.
+  local GOES_ON = {
+    ["saves again"] = function(list)
+      if getPage().hasUnsavedChanges() then stoppedSave() end
+      return settledAs(list)
+    end,
+    ["takes the change back"] = function(list)
+      change(list)
+      if getPage().hasUnsavedChanges() then stoppedSave() end
+      return settledAs(list)
+    end,
+    -- What was not saved is gone from the preferences. The file can hold it where the stop came
+    -- between its replacement and the writer's answer; the Events pages have the same gap.
+    ["discards"] = function(_, before)
+      local unsaved = getPage().hasUnsavedChanges()
+      getPage().onClose()
+      return same(events, unsaved and before or file)
+    end,
+    ["loses the link and saves again"] = function(list)
+      local step = flow().step
+      _G.rfsuite.session.isConnected, _G.rfsuite.session.fblConnected = false, false
+      passes(4)
+      if state.rfConnected ~= false or flow().step ~= step then return false end
+      if getPage().hasUnsavedChanges() then stoppedSave() end
+      return settledAs(list)
+    end,
+  }
+  -- The save does not depend on the screen, so one size is enough.
+  if W >= 700 then
+    for _, s in ipairs(SAVES) do
+      local list, length, first, last = s[2], 0, math.huge, 0
+      -- Switched on and off again: the two are not of the same length.
+      set(false); open(s[1])
+      for _ = 1, 2 do
+        change(list)
+        length = math.max(length, countedSave())
+        first, last = math.min(first, replacedAt), math.max(last, replacedAt)
+      end
+      for _, how in ipairs({ "saves again", "takes the change back", "discards", "loses the link and saves again" }) do
+        local wrong, stops, unsaved, at = "", 0, 0, 1
+        local reopens = how ~= "saves again" and how ~= "takes the change back"
+        local linked = how == "loses the link and saves again"
+        set(false); open(s[1]); file = copy(events)
+        while wrong == "" do
+          if reopens then
+            set(false); file = copy(events)
+            _G.rfsuite.session.isConnected = linked
+            open(s[1], 10)
+            if linked and state.rfConnected ~= true then wrong = "the link was never there"; break end
+          end
+          if getPage().hasUnsavedChanges() or not same(events, file) then wrong = at .. ": it did not start saved"; break end
+          local before = copy(events)
+          change(list)
+          local stopped, answer = stoppedSave(at)
+          if not stopped then break end
+          stops = stops + 1
+          local bad = afterStop(before, list, answer)
+          if getPage().hasUnsavedChanges() then unsaved = unsaved + 1 end
+          if not bad and not GOES_ON[how](list, before) then bad = "the pilot " .. how .. ", and the file, the preferences and the rows differ" end
+          if bad then wrong = at .. ": " .. bad end
+          -- Every instruction around the write, where the file and the preferences part. Over the rest every
+          -- third, or forty points where the topic is opened anew for each.
+          local near = at > first - 40 and at < last + 80
+          local stride = near and 1 or reopens and length // 40 or 3
+          -- Not over the stretch around the write.
+          if at < first - 39 then stride = math.min(stride, first - 39 - at) end
+          at = at + stride
+        end
+        _G.rfsuite.session.isConnected = false
+        check(wrong, "", "a save stopped halfway; the pilot " .. how)
+        check(unsaved > 50 and unsaved < stops and at >= first, true, "stops before and after the write were tried (instrument)")
+        print("        " .. tag .. "the pilot " .. how .. ": " .. stops .. " stops in " .. length .. " instructions, the file replaced at "
+          .. first .. " to " .. last)
+      end
+    end
+  end
+  set(false)
 
   -- A save that leaves the topic open is what the next change is compared with.
   open(LINK)
