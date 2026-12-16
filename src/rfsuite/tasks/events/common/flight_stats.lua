@@ -68,6 +68,7 @@ function M.wakeup(args)
   end
 
   mspState.queue:add({
+    client = "events",
     command = flightStats.command,
     simulatorResponse = flightStats.simulatorResponse,
     timeout = 5.0,

@@ -83,25 +83,6 @@ local function qreset(q)
   q.last = 0
 end
 
-local function qcompact(q)
-  local first = q.first
-  local last = q.last
-  if first <= 1 or first > last then return end
-
-  local data = q.data
-  local write = 1
-  for read = first, last do
-    data[write] = data[read]
-    if write ~= read then
-      data[read] = nil
-    end
-    write = write + 1
-  end
-
-  q.first = 1
-  q.last = write - 1
-end
-
 local function qpop(q)
   if q.first > q.last then return nil end
   local idx = q.first
@@ -114,13 +95,28 @@ local function qpop(q)
     q.last = 0
   else
     q.first = idx
-    local active = q.last - q.first + 1
-    if q.first > QUEUE_COMPACT_THRESHOLD and q.first > active then
-      qcompact(q)
-    end
   end
 
   return v
+end
+
+-- The second half of taking the head of the queue as the current message (processQueue). `taking` is the
+-- slot it is taken from. A call stopped in between leaves it in both places, and whatever touches the queue
+-- next comes through here first: so it is never lost, run twice or told twice. By the slot and not by the
+-- message, because a caller may have queued the same table again.
+local function finishTake(self)
+  local q = self.queue
+  -- Nothing taken and no empty slot in front: the usual case.
+  if self.taking == nil and (q.first > q.last or q.data[q.first] ~= nil) then return end
+  if self.taking and self.currentMessage ~= nil then q.data[self.taking] = nil end
+  self.taking = nil
+  -- Slots that are empty already: the one just taken, or one taken from further back (nextSlot).
+  while q.first <= q.last and q.data[q.first] == nil do q.first = q.first + 1 end
+  if q.first > QUEUE_COMPACT_THRESHOLD and q.first > qcount(q) then
+    local moved = newQueue()
+    for i = q.first, q.last do qpush(moved, q.data[i]) end
+    self.queue = moved
+  end
 end
 
 -- Commands the firmware answers as a READ that takes an argument: the request payload is an index
@@ -251,6 +247,16 @@ function Queue.new(common, opts)
   self.logf = opts.logf or function() end
   self.wanted = opts.wanted or function() return false end
   self.hex = opts.hex or function() return "-" end
+  -- Both from tasks/msp/runtime.lua, which knows the link: the table of the link as it is now, noted on
+  -- every message, and whether anything may be processed in this call. Absent, nothing is asked.
+  self.linkNow = opts.linkNow
+  self.mayProcess = opts.mayProcess
+  -- Likewise: the link a message is meant for, asked as it is added, and whether the flight controller on
+  -- the link now is the one of that link (true, false, or nil while it has not said who it is). `askFirst`
+  -- is the client whose reads find that out.
+  self.linkFor = opts.linkFor
+  self.meantFor = opts.meantFor
+  self.askFirst = opts.askFirst
   self.isSimulator = opts.isSimulator == true
 
   self.queue = newQueue()
@@ -321,6 +327,8 @@ function Queue:add(message)
   -- It is only filled in when the caller left it empty, so a caller that already tags its
   -- messages keeps its own value.
   message.client = message.client or self.defaultClient
+  message.__queuedOn = self.linkNow and self.linkNow() or nil
+  message.__for = self.linkFor and self.linkFor(message) or nil
   qpush(self.queue, message)
   self.logf("trace", "queued cmd=%s rw=%s client=%s from=%s depth=%d",
     tostring(message.command),
@@ -333,8 +341,8 @@ end
 
 --- Drop queued work and report it to whoever queued it.
 --
--- With no argument everything goes, exactly as before: a disconnect, an unsupported API version
--- or an arm event invalidate every request in flight whoever it belongs to.
+-- With no argument everything goes, exactly as before: an unsupported API version or an arm event
+-- invalidate every request in flight whoever it belongs to. For a lost link see dropBefore below.
 --
 -- With a client id only that client's messages go and the rest keep their place in the FIFO.
 -- That is what lets one caller give up, or go away, without taking work with it that belongs to
@@ -346,6 +354,7 @@ end
 -- stays wanted whether or not anybody is still looking. Dropping one silently would report a
 -- save that never left the radio.
 function Queue:clear(clientId, opts)
+  finishTake(self)
   local handlers = {}
   local keepWrites = type(opts) == "table" and opts.keepWrites == true
   -- What was in flight and what was queued when the clear arrived, said BEFORE anything is
@@ -439,6 +448,77 @@ function Queue:clear(clientId, opts)
   end
 end
 
+--- Drop every message `keep` does not answer true for, and then tell whoever queued them, in order.
+function Queue:dropUnless(keep, reason)
+  finishTake(self)
+  local dropped = {}
+  local current = self.currentMessage
+  if current and not keep(current) then
+    dropped[1] = current
+    if self.retryCount > 0 then keepCommandQuiet(self, current) end
+    self.currentMessage = nil
+    self.currentMessageStartTime = nil
+    self.lastTimeCommandSent = nil
+    self.retryCount = 0
+  end
+  local kept = newQueue()
+  for i = self.queue.first, self.queue.last do
+    local msg = self.queue.data[i]
+    if msg and keep(msg) then qpush(kept, msg) elseif msg then dropped[#dropped + 1] = msg end
+  end
+  -- One assignment, with the old queue untouched until then.
+  self.queue = kept
+  self._nextMessageAt = 0
+  if self.common and self.common.clearTxBuf then self.common.clearTxBuf() end
+  if self.common and self.common.clearRxBuf then self.common.clearRxBuf() end
+  if #dropped > 0 then
+    self.logf("warn", "dropped %d (%s), kept %d, first cmd=%s client=%s", #dropped, reason, qcount(kept),
+      tostring(dropped[1].command), tostring(dropped[1].client))
+  end
+  for i = 1, #dropped do
+    if type(dropped[i].errorHandler) == "function" then pcall(dropped[i].errorHandler, dropped[i], reason) end
+  end
+end
+
+--- Drop what was queued before `link` became the link.
+--
+-- For a lost link. Work that was queued since stays: the handlers told here, and a page the lost link
+-- closes, queue what the flight controller still needs when it comes back. That makes it repeatable,
+-- which a call stopped part-way needs: the second one takes nothing the first one caused.
+function Queue:dropBefore(link)
+  self:dropUnless(function(msg) return msg.__queuedOn == link end, "cleared")
+end
+
+-- The slot to take the next message from, nil for none in this call.
+--
+-- A message goes to the flight controller it is meant for and to no other. While the one on the link has not
+-- said who it is, one from before waits at the head and everything behind it waits too, so the order
+-- stays; only the reads that ask who it is are taken from behind it. When it is another one, or will not
+-- say, all from before that are queued at that moment are given up together. That holds for
+-- reads as well: a page that read another one's values would save them to its own later.
+local function nextSlot(self)
+  local q = self.queue
+  local head = q.data[q.first]
+  if not head or not self.meantFor then return q.first end
+  local fits = self.meantFor(head.__for)
+  if fits == true then return q.first end
+  if fits == nil then
+    for i = q.first + 1, q.last do
+      if q.data[i] and q.data[i].client == self.askFirst then return i end
+    end
+    return nil
+  end
+  self:dropUnless(function(msg) return self.meantFor(msg.__for) ~= false end, "withheld")
+  return nil
+end
+
+--- Is the queue held by a message that waits for the flight controller to say who it is? For the reads that
+-- ask: they otherwise wait for an idle queue, which it will not be before they are answered.
+function Queue:waitsForId()
+  local head = self.queue.data[self.queue.first]
+  return self.currentMessage == nil and head ~= nil and self.meantFor ~= nil and self.meantFor(head.__for) == nil
+end
+
 --- Drop one message, named by the client that queued it and the id it was given.
 --
 -- Clearing by client is the right tool when a caller goes away; it is the wrong one when a
@@ -454,6 +534,7 @@ function Queue:cancel(clientId, requestId)
     return false
   end
 
+  finishTake(self)
   local handler = nil
   local found = false
 
@@ -560,8 +641,13 @@ function Queue:processQueue(now)
   if simulatorMode and not self.isSimulator then
     self.isSimulator = true
   end
+  finishTake(self)
+  local idle = self:isProcessed()
+  -- Asked here and not by the callers: the runtime's tick, its pump and a page that drives the queue
+  -- itself all come through. Only with something to send: a look at the link can also find it gone.
+  if not idle and not simulatorMode and self.mayProcess and not self.mayProcess() then return end
 
-  if self:isProcessed() then
+  if idle then
     -- Nothing is being asked, but what is still on its way has to be read and dropped now, or it
     -- is waiting in the transport when the next request with that command goes out.
     if self.quietUntil and not simulatorMode then
@@ -582,7 +668,6 @@ function Queue:processQueue(now)
     if self.interMessageDelay > 0 and now < self._nextMessageAt then
       return
     end
-    self.currentMessage = qpop(self.queue)
     self.currentMessageStartTime = nil
     self.lastTimeCommandSent = nil
     self.retryCount = 0
@@ -590,6 +675,12 @@ function Queue:processQueue(now)
     -- and what the board answered last time says nothing about this time.
     self.errorReplySeen = false
     self.writeHeld = false
+    local slot = self.queue.first
+    if not simulatorMode then slot = nextSlot(self) end
+    if not slot then return end
+    self.taking = slot
+    self.currentMessage = self.queue.data[slot]
+    finishTake(self)
   end
 
   local msg = self.currentMessage

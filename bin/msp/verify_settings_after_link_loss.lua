@@ -1365,7 +1365,8 @@ do
   while w.cycle - from < 240 do pack() cycle(widget) end
   check(spoken("lowbat", from, w.cycle) == 0, name .. ": not announced")
 end
--- A pass stopped while the settings are put back into the session: done again, but not before the next current armed reading.
+-- A pass stopped while the settings are put back into the session, before the id that comes last: the next pass finishes it.
+-- It needs no new armed reading for that: all values were taken back on a current one, only showing them was left.
 do
   local name = "putting back cut short"
   local widget, mcu = connected("dashboard", true)
@@ -1373,10 +1374,14 @@ do
   run(widget, 50)
   lose(widget, 10)
   local session = _G.rfsuite.session
-  check(stopWhen(widget, 60, "l", function() return session.mcu_id == mcu and session.modelPreferences == nil end), name .. ": the pass was stopped")
+  local state = _G.rfsuite.require("tasks/msp/runtime.lua").getState()
+  check(stopWhen(widget, 60, "l", function()
+    return state.identityRestored == true and session.mcu_id == nil and session.modelPreferences ~= nil
+  end), name .. ": the pass was stopped")
   w.noCurrent = true
-  run(widget, 5)
-  check(settingsVolts() == nil, name .. ": not without a current armed reading")
+  run(widget, 1)
+  check(session.mcu_id == mcu and settingsVolts() == 6.5, name .. ": finished by the next pass", tostring(session.mcu_id))
+  run(widget, 4)
   w.noCurrent = false
   run(widget, 5)
   check(settingsVolts() == 6.5 and type(session.modelPreferencesFile) == "string", name .. ": the settings are back with their file")

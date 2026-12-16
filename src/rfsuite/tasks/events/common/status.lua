@@ -72,6 +72,7 @@ function M.wakeup(args)
   end
 
   mspState.queue:add({
+    client = "events",
     command = statusApi.command,
     simulatorResponse = statusApi.simulatorResponse,
     timeout = 5.0,

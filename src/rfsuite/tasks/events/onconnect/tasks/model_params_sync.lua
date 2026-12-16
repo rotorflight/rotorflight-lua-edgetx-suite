@@ -165,6 +165,7 @@ function M.wakeup()
   end
 
   mspState.queue:add({
+    client = "events",
     command = PilotConfigApi.command,
     simulatorResponse = PilotConfigApi.simulatorResponse,
     timeout = 5.0,

@@ -81,6 +81,10 @@ including the opening probe and one started by Reload, instead of leaving the bu
 until disarm. Reload is refused while armed, as on every flight-controller page. After disarm the refusal clears
 and the buttons are available; press *Probe* to start a fresh read.
 
+If another flight controller has been connected since the page was opened, a sync stops as well,
+and the Status row reads *Write failed*: the settings read before can be the first one's. Open the
+page again and sync then.
+
 The Status row reads *Unavailable while armed* for as long as the model is armed, and shows what
 the page last did again once it is disarmed.
 
