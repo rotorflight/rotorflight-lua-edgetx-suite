@@ -24,6 +24,8 @@ A save that cannot be stored reports *Save failed* with the reason: *the setting
 
 Every row on these pages has a `?` button beside its control, which opens a short explanation of that row. The `?` in the page header says what the page is for.
 
+A switch that other rows are drawn under (an alert's own switch, which brings its *Raise Volume* row, and the Governor page's switch, which brings the announced states) redraws the page when it is changed, and the rotary focus starts again at the first row. Every other switch and every choice changes only its own row, so the next turn of the wheel goes on from there. A row that depends on a switch without being drawn under it is greyed while that switch is off; on the SmartFuel page *Callout %*, *Finer below*, *Haptic* and, with *Finer below* set, *Finer step* are not greyed, but take no change while *SmartFuel* is off.
+
 ### 1. On Connect
 
 What is said once when a model connects. On a quick connect the model's name and the pack check come on the first pass after the connection (the dashboard starts its announcements once the battery configuration has been read from the flight controller), the battery capacity one pass later, and the SmartFuel level last; on a slow connect the battery capacity can come before the pack check. The rows are listed in the quick-connect order.

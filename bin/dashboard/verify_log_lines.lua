@@ -583,6 +583,47 @@ do
   runnerCase("off", false)
   runnerCase("debug", false)
   runnerCase("debug", true)
+
+  -- A task that completes without what it asked for (hasFailed true) is counted as failed, with
+  -- a warn line naming it at every level, and no completion line.
+  local function lostCase(level)
+    world()
+    begin(level, true)
+    control("runner lost " .. level, level == "off" and "error" or level)
+    local realLoadScript = _G.loadScript
+    _G.loadScript = function(path, mode)
+      if type(path) == "string" and string.find(path, TASKS_DIR, 1, true) then
+        if string.find(path, "manifest.lua", 1, true) then
+          return function() return { "lost" } end
+        elseif string.find(path, "/lost.lua", 1, true) then
+          return function()
+            return {
+              wakeup = function() end,
+              isComplete = function() return true end,
+              hasFailed = function() return true end,
+            }
+          end
+        end
+        return nil
+      end
+      return realLoadScript(path, mode)
+    end
+    local Runner = assert(loadfile(root .. "/src/rfsuite/tasks/events/common/runner.lua"))()
+    local runner = Runner.new("logrun")
+    runner.findTasks()
+    runner.wakeup({})
+    local progress = runner.getProgress()
+    check(progress.done == 1 and progress.failed == 1,
+      "runner lost " .. level .. ": the task is done and counted as failed", progress.failed)
+    local lines = find("rfsuite.tasks.logrun", "task lost finished without its data")
+    check(#lines == 1 and lines[1].level == "warn",
+      "runner lost " .. level .. ": one warn line names the task", #lines)
+    check(count("rfsuite.tasks.logrun", "completed task ") == 0,
+      "runner lost " .. level .. ": no completion line")
+    _G.loadScript = realLoadScript
+  end
+  lostCase("off")
+  lostCase("debug")
 end
 
 -- ---------------------------------------------------------------------------

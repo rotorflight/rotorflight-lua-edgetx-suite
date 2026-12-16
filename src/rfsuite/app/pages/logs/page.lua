@@ -754,6 +754,7 @@ function M.wakeup(ctx)
   ensureDeps()
   if type(ctx) == "table" and type(ctx.requestRebuild) == "function" then
     state.requestRebuild = ctx.requestRebuild
+    state.requestRebuildAtTop = ctx.requestRebuildAtTop
   end
   local widgetCall = inWidgetCall()
   -- The units of log walk this wakeup may still spend, in the reading block and the busy block
@@ -1016,6 +1017,13 @@ local function rebuild()
   if state.requestRebuild then state.requestRebuild() end
 end
 
+-- A rebuild that shows another view (the next window of the list, a log's statistics or plot):
+-- it starts at its top, where the host would otherwise keep the previous view's scroll.
+local function rebuildAtTop()
+  local fn = state.requestRebuildAtTop or state.requestRebuild
+  if fn then fn() end
+end
+
 -- The list is built a window of logs at a time, into the page body, which scrolls on its own:
 -- a touch drags it, and the rotary encoder moves the focus from one row's View button to the
 -- next, which scrolls the focused row into view. A page of this tool is handed no key or rotary
@@ -1172,7 +1180,7 @@ local function buildCurvePicker(children, x, y, w, i18n)
           for j = 1, #tpl.cols do state.slots[j] = tpl.cols[j] end
           state.graphRefused = not Graph.applyColumns(tpl.cols)
           if not state.graphRefused then state.pickCurves = false end
-          rebuild()
+          rebuildAtTop()
         end
       }
     end
@@ -1250,7 +1258,7 @@ local function buildCurvePicker(children, x, y, w, i18n)
       if #chosen == 0 then return end
       state.graphRefused = not Graph.applyColumns(chosen)
       if not state.graphRefused then state.pickCurves = false end
-      rebuild()
+      rebuildAtTop()
     end
   }
 end
@@ -1429,7 +1437,7 @@ local function buildChart(children, x, y, w, availH, i18n)
     { text = ">>", press = function() Graph.pan(1) rebuild() end },
     { text = pageText(i18n, "graph_curves"), press = function()
         state.pickCurves = true
-        rebuild()
+        rebuildAtTop()
       end }
   }
   local n = #labels
@@ -1519,6 +1527,7 @@ end
 function M.build(ctx)
   ensureDeps()
   state.requestRebuild = ctx and ctx.requestRebuild or nil
+  state.requestRebuildAtTop = ctx and ctx.requestRebuildAtTop or nil
 
   local children = ctx.children
   local x = ctx.x
@@ -1772,7 +1781,7 @@ function M.build(ctx)
       text = pageText(i18n, "graph_open"),
       press = function()
         openGraph()
-        if state.requestRebuild then state.requestRebuild() end
+        rebuildAtTop()
       end
     }
 
@@ -1911,7 +1920,7 @@ function M.build(ctx)
     if top > 0 then
       onPrev = function()
         state.listTop = top - LIST_WINDOW
-        rebuild()
+        rebuildAtTop()
       end
     end
     cursorY = cursorY + appendWindowNav(children, x, cursorY, w, pageText(i18n, "page_prev"),
@@ -1965,9 +1974,7 @@ function M.build(ctx)
         state.summary = nil
         state.loading = true
         state.reading = false
-        if state.requestRebuild then
-          state.requestRebuild()
-        end
+        rebuildAtTop()
       end
     }
 
@@ -1987,9 +1994,7 @@ function M.build(ctx)
         state.loading = false
         state.reading = false
         openGraph(true)
-        if state.requestRebuild then
-          state.requestRebuild()
-        end
+        rebuildAtTop()
       end
     }
 
@@ -2011,7 +2016,7 @@ function M.build(ctx)
     if last < logCount then
       onNext = function()
         state.listTop = top + LIST_WINDOW
-        rebuild()
+        rebuildAtTop()
       end
     end
     appendWindowNav(children, x, cursorY, w, pageText(i18n, "page_next"), onNext, true, rangeText)
