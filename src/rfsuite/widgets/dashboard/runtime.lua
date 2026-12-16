@@ -3187,19 +3187,14 @@ local function updateConnectionState(self)
         -- The same flight: its fuel level is not announced as that of a new connection.
         audioState.seedInitialFuel = true
       else
-        -- Not known to be the same flight: what was owed or said in the one before does not count.
-        audioState.fuelEmptyOwed, audioState.fuelSeenPositive = nil, false
-      end
-    end
-    if not flightGoesOn and self._fuelFlightKept and not (type(runtimeState) == "table" and runtimeState.heldIdentity ~= nil) then
-      -- Its end, and not just another loss, after which it is not known yet. Also where the disarm was too short
-      -- for the announcements to see. A seed no reading has used up must not silence the first level after it,
-      -- and a "battery empty" still owed is not one of the next flight.
-      audioState.seedInitialFuel = nil
-      if audioState.fuelEmptyOwed then
-        audioState.fuelSeenPositive = false
+        -- Not known to be the same flight: what was owed in the one before does not count.
         audioState.fuelEmptyOwed = nil
       end
+    end
+    if not flightGoesOn and self._fuelFlightKept then
+      -- Its end, or another loss, after which it is seeded anew. Also where the disarm was too short for the
+      -- announcements to see. A seed no reading has used up must not silence the first level after it.
+      audioState.seedInitialFuel = nil
       self._fuelFlightKept = nil
     end
   end
@@ -5453,7 +5448,9 @@ function Runtime.new(zone, options)
         Sensors.reset()
       end
       if self.audioState and DashboardAudio and type(DashboardAudio.resetConnectionState) == "function" then
-        DashboardAudio.resetConnectionState(self.audioState)
+        -- The board has answered, which an armed one is not asked to: no flight goes on here, also where
+        -- the disarm was too short for the announcements to see.
+        DashboardAudio.resetConnectionState(self.audioState, true)
       end
       widgetLog(self, utils.withResources("FBL reconnect edge: reset dashboard session state"), "info")
     elseif not isFblConnected and wasFblConnected then

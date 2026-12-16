@@ -2558,12 +2558,13 @@ function Audio.resetConnectionState(audioState, newSession)
   audioState.initialFuelAnnounced = false
   audioState.nextAllowedAt = 0
   audioState.nextProcessAt = 0
-  -- A link lost in flight does not answer a "battery empty" that is still owed: reached while the link
-  -- is away, it is spoken once the flight goes on. One that was spoken is not owed, until the pack shows
-  -- charge again. The disarm ends it (Audio.process).
-  audioState.fuelSeenPositive = newSession ~= true and audioState.flightArmed == true and audioState.fuelSeenPositive == true
-    and audioState.fuelEmptySpoken ~= true
-  audioState.fuelEmptyOwed = audioState.fuelSeenPositive or nil
+  -- A pack that showed charge in this flight may be empty when the link is back, and with the reserve kept it
+  -- never reads above zero again. So "battery empty" is owed until the disarm (Audio.process), after every
+  -- loss anew, also where it was spoken before. Apart from `fuelSeenPositive` on purpose: what is owed can only
+  -- add an announcement, never take one away.
+  audioState.fuelEmptyOwed = newSession ~= true and audioState.flightArmed == true
+    and (audioState.fuelSeenPositive == true or audioState.fuelEmptyOwed == true) or nil
+  audioState.fuelSeenPositive = false
   audioState.lastFuelCallout = nil
   audioState.smartfuelModelType = nil
   audioState.smartfuelCellCount = nil
@@ -3148,10 +3149,7 @@ function Audio.process(self, opts)
     local armed = isArmedFromState(self.state)
     if audioState.flightArmed ~= armed then
       -- Before the edge is noted: a pass stopped here does it again.
-      if not armed and audioState.fuelEmptyOwed then
-        audioState.fuelSeenPositive = false
-        audioState.fuelEmptyOwed = nil
-      end
+      if not armed then audioState.fuelEmptyOwed = nil end
       audioState.flightArmed = armed
       -- A safeguard: re-evaluate the silence from the next pass, so that a quiet edge spent
       -- while disarmed cannot leave an armed model unannounced. Today the arm state arrives
@@ -3276,7 +3274,7 @@ function Audio.process(self, opts)
       audioState.lastAlertAt.fuel_empty = 0
       alertCleared(audioState, "fuel_empty")
       audioState.lastFuelCallout = nil
-      audioState.fuelSeenPositive = audioState.fuelEmptyOwed == true
+      audioState.fuelSeenPositive = false
       goto fuel_alerts_done
     end
 
@@ -3286,17 +3284,12 @@ function Audio.process(self, opts)
     -- against what was last announced, as before; a positive reading is still taken as one, so a
     -- fall that turns out to be a sag leaves the empty alarm armed.
     if type(fuelValue) == "number" and not fcQuiet and batteryHeld then
-      if fuelValue > 0 then
-        audioState.fuelSeenPositive = true
-        audioState.fuelEmptySpoken, audioState.fuelEmptyOwed = nil, nil
-      end
+      if fuelValue > 0 then audioState.fuelSeenPositive = true end
     elseif type(fuelValue) == "number" and not fcQuiet then
       if fuelValue < 0 then fuelValue = 0 end
       if fuelValue > 100 then fuelValue = 100 end
       if fuelValue > 0 then
         audioState.fuelSeenPositive = true
-        -- From here on the pack stands for itself: nothing spoken or owed before counts.
-        audioState.fuelEmptySpoken, audioState.fuelEmptyOwed = nil, nil
       end
 
       local isElectricModel, modelType, cellCount, hasCapacity = resolveSmartfuelModel(self)
@@ -3322,12 +3315,10 @@ function Audio.process(self, opts)
         )
       end
 
-      if fuelValue <= 0 and audioState.fuelSeenPositive == true then
+      if fuelValue <= 0 and (audioState.fuelSeenPositive == true or audioState.fuelEmptyOwed == true) then
         if alertMaySpeak(audioState, events, "fuel_empty", now) then
           local played, why = tryPlayAlertFile(self, audioState, events, now, emptyFuelSound, opts, "fuel_empty", true)
           if announcementDone(played, why) then
-            audioState.fuelEmptySpoken = true
-            audioState.fuelEmptyOwed = nil
             alertSpoken(audioState, events, "fuel_empty", now, played)
           end
         end

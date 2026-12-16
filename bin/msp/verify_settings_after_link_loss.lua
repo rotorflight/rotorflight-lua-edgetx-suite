@@ -221,6 +221,7 @@ end
 
 
 local SMARTFUEL_CONFIG = 0x4000
+local MSP_API_VERSION = 1
 local MSP_UID = 160
 local MSP_BATTERY_CONFIG = 32
 
@@ -437,7 +438,8 @@ for _, case in ipairs({ { 0, 50 }, { 2, 50 }, { 10, 50 }, { 60, 50 }, { 2, 500 }
     check(before ~= nil and wrong == nil, string.format("fuel, link away %.1f s from %.1f s: no step spoken twice", loss / 10, at / 10),
       tostring(before) .. ", then " .. tostring(wrong))
   end
-  check(n >= 1 and n <= emptyCalls, string.format("fuel, link away %.1f s from %.1f s: battery empty at the reserve, no oftener than without a loss",
+  -- Spoken before the loss, it is spoken once more after it.
+  check(n >= 1 and n <= emptyCalls + (at > 600 and 1 or 0), string.format("fuel, link away %.1f s from %.1f s: battery empty at the reserve, no oftener than without a loss",
     loss / 10, at / 10), string.format("%d against %d", n, emptyCalls))
 end
 
@@ -806,7 +808,26 @@ do
   check(widget.connectionReady == true, "empty from the start: the dashboard is up")
   check(spoken("lowbat", back, w.cycle) == 0, "empty from the start: nothing left over from the craft before", tostring(spoken("lowbat", back, w.cycle)))
 end
--- Spoken before the loss, and the pack stays empty: not spoken again. Once it shows charge, the next empty is.
+-- The same craft or another, no armed state and no answer from the board: the dashboard opens on its timeout, and
+-- nothing is left over there either.
+do
+  local widget = connected("dashboard", false)
+  w.armed = true
+  run(widget, 100)
+  w.linkDown = true
+  w.forget()
+  run(widget, 60)
+  w.linkDown, w.noArmSensor, w.armed = false, true, false
+  w.drop[MSP_API_VERSION] = true
+  w.vbat, w.used, w.fuel = 2100, 5000, 0
+  check(widget.audioState.fuelEmptyOwed == true, "no answer, no armed state: owed at the loss (control)")
+  local back = w.cycle
+  run(widget, 600)
+  check(widget.startupComplete == true and widget.lastFblConnected ~= true, "no answer, no armed state: opened on the timeout (control)",
+    tostring(widget.startupComplete) .. " " .. tostring(widget.lastFblConnected))
+  check(spoken("lowbat", back, w.cycle) == 0, "no answer, no armed state: nothing left over", tostring(spoken("lowbat", back, w.cycle)))
+end
+-- Spoken before the loss, and the pack stays empty: spoken once more, not on and on. After charge, the next empty is too.
 do
   local widget = connected("dashboard", false)
   w.armed = true
@@ -818,7 +839,7 @@ do
   lose(widget, 10)
   from = w.cycle
   run(widget, 150)
-  check(widget.connectionReady == true and spoken("lowbat", from, w.cycle) == 0, "spoken before: battery empty is not spoken again after the loss",
+  check(widget.connectionReady == true and spoken("lowbat", from, w.cycle) == 1, "spoken before: battery empty is spoken once more after the loss",
     tostring(spoken("lowbat", from, w.cycle)))
   w.used, w.fuel = 500, 90
   run(widget, 30)
@@ -827,7 +848,7 @@ do
   run(widget, 100)
   check(spoken("lowbat", from, w.cycle) >= 1, "spoken before: after charge it is", tostring(spoken("lowbat", from, w.cycle)))
 end
--- "Battery empty" spoken in flight, and the pass stopped before it is booked: not spoken again after a loss.
+-- "Battery empty" spoken in flight, and the pass stopped before it is booked: as above.
 do
   local widget = connected("dashboard", false)
   w.armed = true
@@ -842,7 +863,7 @@ do
   w.linkDown = false
   from = w.cycle
   run(widget, 150)
-  check(widget.connectionReady == true and spoken("lowbat", from, w.cycle) == 0, "spoken, not booked: not spoken again after the loss",
+  check(widget.connectionReady == true and spoken("lowbat", from, w.cycle) == 1, "spoken, not booked: spoken once more after the loss",
     tostring(spoken("lowbat", from, w.cycle)))
   -- And the disarm stopped as it is noted: the next flight has its own.
   w.armed = false
@@ -865,7 +886,7 @@ do
   local widget = connected("dashboard", false)
   local Audio = _G.rfsuite.require("lib/audio.lua")
   local audioState, stopped = widget.audioState, false
-  audioState.flightArmed, audioState.fuelSeenPositive, audioState.fuelEmptyOwed = true, true, true
+  audioState.flightArmed, audioState.fuelEmptyOwed = true, true
   Stubs.tick()
   pcall(function()
     debug.sethook(function()
@@ -875,8 +896,61 @@ do
     debug.sethook()
   end)
   debug.sethook()
-  check(stopped and not audioState.fuelEmptyOwed and not audioState.fuelSeenPositive, "disarm noted, the announcements alone: cleared before it is noted",
+  check(stopped and not audioState.fuelEmptyOwed, "disarm noted, the announcements alone: cleared before it is noted",
     tostring(stopped) .. " " .. tostring(audioState.fuelEmptyOwed))
+end
+-- The reset at the loss, stopped at every line of it and then done again: what the pack showed is still owed, and the
+-- repeat count is the new connection's.
+do
+  newWorld()
+  local Audio = _G.rfsuite.require("lib/audio.lua")
+  local lines, lost, counted = 0, 0, 0
+  for at = 1, 500 do
+    local audioState = { flightArmed = true, fuelSeenPositive = true, alertRepeats = { fuel_empty = 9 }, lastAlertAt = { fuel_empty = 1 } }
+    local n, stopped = 0, false
+    pcall(function()
+      debug.sethook(function()
+        n = n + 1
+        if n == at then stopped = true debug.sethook() error("stopped", 0) end
+      end, "l")
+      Audio.resetConnectionState(audioState)
+      debug.sethook()
+    end)
+    debug.sethook()
+    Audio.resetConnectionState(audioState)
+    if audioState.fuelEmptyOwed ~= true then lost = lost + 1 end
+    if audioState.alertRepeats.fuel_empty or audioState.lastAlertAt.fuel_empty ~= 0 then counted = counted + 1 end
+    if not stopped then break end
+    lines = at
+  end
+  check(lines > 20 and lines < 499, "reset cut short: stopped at every line (control)", tostring(lines))
+  check(lost == 0 and counted == 0, "reset cut short: battery empty is owed and may speak", lost .. " " .. counted)
+end
+-- Owed, spoken after the loss, landed: the next flight with a fresh pack has its own, and nothing is carried into it.
+do
+  local widget = connected("dashboard", false)
+  local audioState = widget.audioState
+  w.armed = true
+  run(widget, 100)
+  w.linkDown = true
+  w.forget()
+  run(widget, 10)
+  w.used, w.fuel = 5000, 0
+  w.linkDown = false
+  local from = w.cycle
+  run(widget, 100)
+  check(audioState.fuelEmptyOwed == true and spoken("lowbat", from, w.cycle) == 1, "owed, then the next flight: spoken after the loss (control)")
+  w.armed = false
+  run(widget, 100)
+  check(not audioState.fuelEmptyOwed, "owed, then the next flight: nothing is owed after the landing")
+  w.used, w.fuel = 500, 90
+  run(widget, 400)
+  w.armed = true
+  run(widget, 50)
+  from = w.cycle
+  w.used, w.fuel = 5000, 0
+  run(widget, 100)
+  check(spoken("lowbat", from, w.cycle) >= 1, "owed, then the next flight: it has its own battery empty", tostring(spoken("lowbat", from, w.cycle)))
 end
 -- Disarmed and armed again between two passes of the announcements, which never see the disarm. `spokenBefore`:
 -- "battery empty" was spoken before the loss; else the pack was not empty yet. `late`: the receiver's readings stay
@@ -902,8 +976,7 @@ for _, case in ipairs({ { true, false }, { false, false }, { true, true } }) do
   end
   check(widget.connectionReady == true and (late and 1 or 0) == (widget._flightWentOn and 0 or 1), name .. ": opened as meant (control)",
     tostring(widget.connectionReady) .. " " .. tostring(widget._flightWentOn))
-  check(not spokenBefore or audioState.fuelEmptySpoken == true, name .. ": the flight before has its mark (control)",
-    tostring(audioState.fuelEmptySpoken))
+  check(audioState.fuelEmptyOwed == true, name .. ": the flight before has its mark (control)", tostring(audioState.fuelEmptyOwed))
   Audio.process = function() end
   w.armed = false
   for _ = 1, 30 do cycle(widget) if _G.rfsuite.session.mcu_id == nil then break end end
@@ -911,7 +984,6 @@ for _, case in ipairs({ { true, false }, { false, false }, { true, true } }) do
   run(widget, 3)
   Audio.process = process
   check(audioState.flightArmed == true, name .. ": the announcements saw no disarm (control)")
-  check(not audioState.fuelEmptyOwed, name .. ": nothing of the flight before is owed", tostring(audioState.fuelEmptyOwed))
   w.used, w.fuel = 500, 90
   run(widget, 50)
   local from = w.cycle
@@ -919,9 +991,50 @@ for _, case in ipairs({ { true, false }, { false, false }, { true, true } }) do
   run(widget, 100)
   check(spoken("lowbat", from, w.cycle) >= 1, name .. ": the next flight has its own battery empty", tostring(spoken("lowbat", from, w.cycle)))
 end
--- Charge seen after the return counts by itself: a disarm too short for the announcements to see takes away only what was
--- owed from before the loss, and the pack is empty without having shown charge again.
-do
+-- The same with the board answering who it is in between: the connection after it is a new one, and owes nothing from
+-- the flight before. `fresh`: a pack that shows charge, which has its own "battery empty"; else the one that ran empty.
+for _, fresh in ipairs({ false, true }) do
+  local name = "short disarm, the board answers, " .. (fresh and "fresh pack" or "the empty pack stays")
+  local widget = connected("dashboard", false)
+  local Audio = _G.rfsuite.require("lib/audio.lua")
+  local Msp = _G.rfsuite.require("tasks/msp/runtime.lua")
+  local audioState, process = widget.audioState, Audio.process
+  w.armed = true
+  run(widget, 100)
+  w.linkDown = true
+  w.forget()
+  run(widget, 10)
+  w.used, w.fuel = 5000, 0
+  w.linkDown = false
+  run(widget, 100)
+  check(audioState.fuelEmptyOwed == true and not Msp.isFblConnected(), name .. ": the flight before has its mark (control)",
+    tostring(audioState.fuelEmptyOwed))
+  Audio.process = function() end
+  w.armed = false
+  for _ = 1, 100 do cycle(widget) if widget.lastFblConnected == true then break end end
+  w.armed = true
+  run(widget, 10)
+  Audio.process = process
+  check(widget.lastFblConnected == true and audioState.flightArmed == true, name .. ": the board has answered, no disarm seen (control)",
+    tostring(widget.lastFblConnected) .. " " .. tostring(audioState.flightArmed))
+  check(not audioState.fuelEmptyOwed, name .. ": nothing is owed from the flight before", tostring(audioState.fuelEmptyOwed))
+  local from = w.cycle
+  if fresh then w.used, w.fuel = 500, 90 end
+  run(widget, 300)
+  check(widget.startupComplete == true and spoken("lowbat", from, w.cycle) == 0, name .. ": battery empty is not spoken for it",
+    tostring(widget.startupComplete) .. " " .. spoken("lowbat", from, w.cycle))
+  if fresh then
+    from = w.cycle
+    w.used, w.fuel = 5000, 0
+    run(widget, 100)
+    check(spoken("lowbat", from, w.cycle) >= 1, name .. ": the next flight has its own battery empty", tostring(spoken("lowbat", from, w.cycle)))
+  end
+end
+-- Charge seen after the return counts by itself, and after a disarm too short for the announcements to see the pack is
+-- empty without having shown charge again. Where the board did not answer in between, battery empty is spoken. Where it
+-- did, this is a new connection, which has to see charge first, as after any connect.
+for _, answers in ipairs({ false, true }) do
+  local name = "charge after the return, the board " .. (answers and "answers" or "does not answer")
   local widget = connected("dashboard", false)
   local Audio = _G.rfsuite.require("lib/audio.lua")
   local audioState, process = widget.audioState, Audio.process
@@ -929,18 +1042,23 @@ do
   run(widget, 100)
   lose(widget, 10)
   run(widget, 300)
-  check(audioState.fuelSeenPositive == true, "charge after the return: seen (control)")
+  check(audioState.fuelSeenPositive == true, name .. ": seen (control)")
   Audio.process = function() end
+  if not answers then w.drop[MSP_API_VERSION] = true end
   w.armed = false
   for _ = 1, 30 do cycle(widget) if _G.rfsuite.session.mcu_id == nil then break end end
+  if answers then for _ = 1, 100 do cycle(widget) if widget.lastFblConnected == true then break end end end
   w.armed = true
-  w.used, w.fuel = 5000, 0
+  -- By voltage too: without an answer the suite estimates the fuel itself, anew from here on.
+  w.vbat, w.used, w.fuel = 2100, 5000, 0
   run(widget, 20)
   Audio.process = process
-  check(audioState.flightArmed == true, "charge after the return: the announcements saw no disarm (control)")
+  check(audioState.flightArmed == true, name .. ": the announcements saw no disarm (control)")
+  check((widget.lastFblConnected == true) == answers, name .. ": as meant (control)", tostring(widget.lastFblConnected))
   local from = w.cycle
   run(widget, 100)
-  check(spoken("lowbat", from, w.cycle) >= 1, "charge after the return: battery empty is spoken", tostring(spoken("lowbat", from, w.cycle)))
+  check((spoken("lowbat", from, w.cycle) >= 1) == (not answers), name .. ": battery empty " .. (answers and "waits for charge" or "is spoken"),
+    tostring(spoken("lowbat", from, w.cycle)))
 end
 -- "Battery empty" spoken on the ground, then a fresh pack: the flight has its own, also after a loss in it.
 do
@@ -948,7 +1066,7 @@ do
   local audioState = widget.audioState
   w.used, w.fuel = 5000, 0
   run(widget, 100)
-  check(audioState.fuelEmptySpoken == true, "spoken on the ground: spoken (control)", tostring(audioState.fuelEmptySpoken))
+  check(spoken("lowbat", 0, w.cycle) >= 1, "spoken on the ground: spoken (control)")
   w.used, w.fuel = 500, 90
   run(widget, 50)
   w.armed = true
@@ -979,7 +1097,7 @@ for _, case in ipairs({ { 0, false }, { 10, false }, { 140, false }, { 200, fals
   w.armed = true
   run(widget, 5)
   Audio.process = process
-  check(audioState.fuelEmptySpoken == true and audioState.flightArmed == true, name .. ": spoken, and no disarm seen (control)", tostring(audioState.fuelEmptySpoken))
+  check(spoken("lowbat", 0, w.cycle) >= 1 and audioState.flightArmed == true, name .. ": spoken, and no disarm seen (control)")
   if charge > 0 then w.used, w.fuel = 500, 90 run(widget, charge) end
   w.linkDown = true
   w.forget()
