@@ -910,6 +910,11 @@ local function resetOverrides(i18n, key, whole)
     refreshModelHalf(ui.readFor, modelPrefs)
   else
     putBack(modelDashboard, base)
+    -- As after a refused Save: the file may have taken the cleared themes all the same.
+    if whole then
+      ui.unsaved = ui.unsaved or {}
+      for i = 1, #THEME_KEYS do ui.unsaved[THEME_KEYS[i]] = true end
+    end
   end
   ui.writeOwed = nil
 end
@@ -1235,7 +1240,7 @@ function M.onSave(ctx)
     ok, err = EditTarget.save(ui.readFor)
     if not ok then
       putBack(d, base)
-      ui.unsaved = wrote
+      ui.unsaved = next(wrote) and wrote or ui.unsaved
       log("warn", "model page: %s not saved (%s), its values stay unsaved", tostring(ui.readFor), tostring(err))
     end
     ui.writeOwed = nil

@@ -2637,6 +2637,51 @@ do
     end)
   end
 
+  -- The same for a Reset all whose rename the card refuses, with another theme chosen before it.
+  for _, way in ipairs({ "drawn again", "not drawn again" }) do
+    case("47-8 " .. way, function()
+      local tag = "Reset all refused, " .. way .. ": "
+      local world = newWorld({ perPhase = true })
+      local children = openModel(world, "Alpha (connected)")
+      local theme, all = choice(children, "Theme"), nil
+      theme.set(indexOf(theme, "Grid"))
+      for _, c in ipairs(children) do if c.type == "button" and c.text == "Reset all" then all = c end end
+      local rename = _G.rename
+      _G.rename = function() return 1 end
+      world.answer = "onConfirm"
+      all.press()
+      _G.rename, world.answer = rename, nil
+      check(readFile(world.paths.A) == nil and readFile(world.paths.A .. ".tmp") ~= nil, tag .. "the new file under its temporary name (instrument)")
+      children = build(world)
+      local inflight
+      theme, inflight = choice(children, "Theme"), choice(children, "Inflight Override")
+      check(shownValue(theme) == "Grid", tag .. "the theme chosen before it is still on the page")
+      theme.set(indexOf(theme, "Urban"))
+      inflight.set(indexOf(inflight, "Deck"))
+      world.session.mcu_id, world.session.modelPreferences = MCU_A, world.MP.loadByMcuId(MCU_A, true)
+      check(world.session.modelPreferences.dashboard.model_theme_preflight == "nil", tag .. "A's next read takes the new file (instrument)")
+      if way == "drawn again" then build(world) end
+      local report = save(world)
+      local stored = world.MP.loadByMcuId(MCU_A, true).dashboard
+      check(report ~= nil and report.ok == true and stored.model_theme_preflight == "system/urban" and stored.model_theme_inflight == "system/deck",
+        tag .. "what the page shows is stored (" .. tostring(stored.model_theme_preflight) .. ", " .. tostring(stored.model_theme_inflight) .. ")")
+    end)
+  end
+
+  -- A Save with nothing changed that the card refuses leaves nothing to ask about.
+  case("47-9", function()
+    local world = newWorld()
+    openModel(world, "Alpha (connected)")
+    local open = io.open
+    io.open = function(p, mode)
+      if type(mode) == "string" and string.find(mode, "w", 1, true) then return nil, "io" end
+      return open(p, mode)
+    end
+    local report = save(world)
+    io.open = open
+    check(report ~= nil and report.ok ~= true and world.page.hasUnsavedChanges() == false, "a refused Save of no change: nothing is unsaved")
+  end)
+
   -- A's Reset all stopped before its write, and the page left at once, by Back or closed: the session's table
   -- is whole again, so the next page that saves it stores no half Reset. Left open, the page asks to be drawn.
   for _, way in ipairs({ "Back", "closed", "open" }) do
@@ -2826,6 +2871,9 @@ if selfTest then
     { name = "a refused Save's values replaced by the next build", at = "47-6 drawn again",
       ' or (ui.unsaved ~= nil and ui.unsaved[key] == true))', ')' },
     { name = "a refused Save's values not asked about by Back", at = "47-6 Back", '  if ui.unsaved then return true end\n', '' },
+    { name = "a refused Reset all not kept in mind", at = "47-8 drawn again",
+      'for i = 1, #THEME_KEYS do ui.unsaved[THEME_KEYS[i]] = true end', '' },
+    { name = "a refused Save of no change asked about", at = "47-9", 'next(wrote) and wrote or ui.unsaved', 'wrote' },
     { name = "a stopped Reset forgotten by Back", at = "47-7 Back", '  local function toList()\n    settleOwedWrite()\n', '  local function toList()\n' },
     { name = "a stopped Reset forgotten at the close", at = "47-7 closed", '  if EditTarget then settleOwedWrite() end\n', '' },
     { name = "no build asked for after a stopped Reset", at = "47-7 open", '  if ui.writeOwed then askOnce("owed") end\n', '' },
