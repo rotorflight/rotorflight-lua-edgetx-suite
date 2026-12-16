@@ -173,7 +173,7 @@ end
 local function build(world, width)
   local children = {}
   world.page.build({ children = children, x = 0, y = 0, w = width or 800, h = 400, preferences = world.radio, i18n = nil, armed = world.armed == true,
-    requestRebuild = function() world.rebuilds = world.rebuilds + 1 end, menu = world.menu })
+    requestRebuild = function() world.rebuilds = world.rebuilds + 1 end, menu = world.menu, askUnsavedChanges = world.askHost })
   world.children = children
   return children
 end
@@ -1673,35 +1673,49 @@ local function run()
     end
   end
 
-  -- A Save of B that stops at the rename on a radio that cannot show the question: Back still leaves.
-  do
-    local world = newWorld()
-    local select = choice(openModel(world, "Bravo"), "Theme")
-    select.set(indexOf(select, "Urban"))
-    local rawRename = _G.rename
-    _G.rename = function(from, to) if to == world.paths.B then return 1 end return rawRename(from, to) end
-    save(world)
-    _G.rename = rawRename
-    build(world)
-    world.noDialog = true
-    world.page.onBack({ requestRebuild = function() end })
-    local _, children = readAll(world)
-    check(string.find(texts(children), "Bravo - Connect once to edit", 1, true) ~= nil, "cut off save, no question to show: Back goes to the list (" .. texts(children) .. ")")
-  end
-
-  -- The same radio, and one read of B's file that failed at the Save: Back asks the card again, and where the
-  -- file can be read the change is not dropped.
-  do
+  -- A radio without the dialog, and a change that is still open when a card step fails: a Save or a Reset
+  -- refused at the rename, or a read refused at the Save. Back asks through the host, drops nothing before the
+  -- answer, and leaves on it. Where the host cannot ask either the page stays.
+  for _, way in ipairs({ "Save", "Reset", "read" }) do
+    local tag = "no dialog, " .. way .. " refused: "
     local world = newWorld()
     local select = choice(openModel(world, "Bravo"), "Theme")
     select.set(indexOf(select, "Urban"))
     local good = readFile(world.paths.B)
-    local f = assert(io.open(world.paths.B, "w")) f:write("not a store {") f:close()
-    save(world)
-    f = assert(io.open(world.paths.B, "w")) f:write(good) f:close()
+    local rawRename = _G.rename
+    if way == "read" then
+      local f = assert(io.open(world.paths.B, "w")) f:write("not a store {") f:close()
+      save(world)
+    else
+      _G.rename = function(from, to) if to == world.paths.B then return 1 end return rawRename(from, to) end
+      if way == "Save" then save(world) else
+        for _, c in ipairs(build(world)) do if c.type == "button" and c.text == "Reset" then c.press() break end end
+      end
+      _G.rename = rawRename
+    end
     world.noDialog = true
-    world.page.onBack({ requestRebuild = function() end })
-    check(world.page.hasUnsavedChanges() == true and save(world).ok == true, "one failed read, no question to show: Back keeps the change, and it can be saved")
+    build(world)
+    check(world.page.onBack({ requestRebuild = function() end }) == true and world.page.hasUnsavedChanges() == true, tag .. "the host cannot ask, the page stays")
+    local asked = nil
+    world.askHost = function(answers) asked = answers return true end
+    build(world)
+    check(world.page.onBack({ requestRebuild = function() end }) == true and asked ~= nil and type(asked.message) == "string"
+      and world.page.hasUnsavedChanges() == true, tag .. "the host asks, nothing dropped before the answer")
+    if way == "read" then
+      -- The Save of that question: refused it stays here, stored it goes on to the list.
+      local function saveAsked()
+        world.page.onSave({ preferences = world.radio, savePreferences = function() return true end, reportSave = function() end, onSaved = asked.saved })
+        local _, listed = readAll(world, 60)
+        return buttonFor(listed, "Bravo")
+      end
+      check(saveAsked() == nil and world.page.hasUnsavedChanges() == true, tag .. "Save in the question, refused: the page stays with the change")
+      local f = assert(io.open(world.paths.B, "w")) f:write(good) f:close()
+      check(saveAsked() ~= nil and world.MP.loadByMcuId(MCU_B, true).dashboard.model_theme_preflight == "system/urban", tag .. "the change can still be saved")
+    elseif asked then
+      asked.discard()
+      local _, children = readAll(world)
+      check(string.find(texts(children), "Bravo - Connect once to edit", 1, true) ~= nil, tag .. "the answer leads to the list (" .. texts(children) .. ")")
+    end
   end
   -- A first save that was cut off while it was written, and no other file: to be connected first, and opened
   -- from the session's table where the connect may write nothing, as in the dashboard.
@@ -2132,10 +2146,11 @@ if selfTest then
     { name = "phase-only themes not counted", 'return record.modelTheme ~= nil or phaseThemeCount(record) > 0 or', 'return record.modelTheme ~= nil or' },
     { name = "phase-only themes not said", 'if phaseThemeCount(record) > 0 then return', 'if false then return' },
     { name = "a missing phase theme not said", 'for i = 1, phaseThemeCount(record) do chosen[#chosen + 1] = record.phaseThemes[i] end', '' },
-    { name = "one failed read drops the changes on Back", '    if EditTarget.current() == nil then EditTarget.forget() end\n', '' },
     { name = "a torn first save listed as unreadable", 'if record.unsettled then form = CS.whichFile(record.path) end', 'if record.unsettled then form = CS.whichFile(record.path) or "store" end', file = MODEL_LIST },
-    { name = "held on a page that cannot save", '    if EditTarget.current() == nil then\n      log("warn", "model page: %s left', '    if false then\n      log("warn", "model page: %s left' },
-    { name = "no question, changes dropped", '    -- Without the question the changes are not dropped unasked: the page stays and says why.\n', '    do toList() return true end\n' },
+    { name = "the host's Save does not lead to the list", '  if ok and ctx and type(ctx.onSaved) == "function" then ctx.onSaved() end\n', '' },
+    { name = "the host not asked where the page cannot", '    if ui.askHost and ui.askHost({', '    if false and ui.askHost({' },
+    { name = "the changes dropped before the host's answer", 'saved = toList, discard = toList }) then', 'saved = toList, discard = toList }) then toList()' },
+    { name = "no question, changes dropped", '    -- Neither can ask -- armed, or a save under way: the page stays and says why.\n', '    do toList() return true end\n' },
     { name = "the list not sorted again", 'if ui.job.done and ui.rows and (ui.rowsLive ~= live or ui.rowsLiveName ~= liveCraftName()) then', 'if ui.job.done and ui.rows and ui.rowsLiveName ~= liveCraftName() then' },
     { name = "the list not rebuilt on a connect", '  elseif ui.rows and (ui.rowsLive ~= connectedId() or ui.rowsLiveName ~= liveCraftName()) then', '  elseif ui.rows and ui.rowsLiveName ~= liveCraftName() then' },
     { name = "the missing entry not restored", 'nextPath = ui.notInstalled and ui.notInstalled[key] or nil', 'nextPath = nil' },

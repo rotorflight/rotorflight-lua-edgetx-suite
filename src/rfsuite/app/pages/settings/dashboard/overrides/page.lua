@@ -1203,6 +1203,8 @@ function M.onSave(ctx)
           or t(i18n, "save_error_message", "Save failed") .. ": " .. Common.saveFailureReason(i18n, err or "unavailable", true) })
     end
   end
+  -- The Save of the host's leave question (onBack): on to the list once it is stored, and not before.
+  if ok and ctx and type(ctx.onSaved) == "function" then ctx.onSaved() end
   return true
 end
 
@@ -1228,16 +1230,14 @@ function M.onBack(ctx)
     }) then
       return true
     end
-    -- A model without a readable store shows no controls: what is pending can be neither saved nor taken
-    -- back here, so staying would hold the pilot on the page for nothing.
-    -- Asked of the card again: one read that failed is no reason to drop them.
-    if EditTarget.current() == nil then EditTarget.forget() end
-    if EditTarget.current() == nil then
-      log("warn", "model page: %s left with changes that cannot be saved", tostring(ui.readFor))
-      toList()
+    -- The changes go only on the pilot's answer. Where this radio has no dialog for the question the host
+    -- asks it in a view of its own, also for a model whose store cannot be read just now and whose page
+    -- therefore shows nothing that could be taken back.
+    if ui.askHost and ui.askHost({ message = t(i18n, "leave_question", "Leave this model without saving its changes?"),
+      saved = toList, discard = toList }) then
       return true
     end
-    -- Without the question the changes are not dropped unasked: the page stays and says why.
+    -- Neither can ask -- armed, or a save under way: the page stays and says why.
     ui.notice = t(i18n, "no_dialog", "This radio cannot show the confirmation.")
     log("warn", "model page: leave question not shown, %s kept open", tostring(ui.readFor))
     if ui.runtime then ui.runtime.markDirty() end
@@ -1252,6 +1252,7 @@ function M.build(ctx)
   ensureDeps()
   ui.runtime.setRequestRebuild(ctx.requestRebuild)
   ui.askedFor = nil
+  ui.askHost = ctx.askUnsavedChanges
   local children = ctx.children
   local x, y, w = ctx.x, ctx.y, ctx.w
   local h = ctx.h or 300
@@ -1302,7 +1303,7 @@ function M.onClose(ctx)
   ui.notice = nil
   ui.captions = nil
   ui.job, ui.rows, ui.rowsLive, ui.jobLive, ui.sort, ui.dupes = nil, nil, nil, nil, nil, nil
-  ui.offlineByPath = nil
+  ui.offlineByPath, ui.askHost = nil, nil
   Fields, FieldsForm, Keys = nil, nil, nil
   Common = nil
   Controls = nil
