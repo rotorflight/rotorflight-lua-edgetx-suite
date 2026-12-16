@@ -2549,6 +2549,55 @@ do
       "stopped after the write: the former theme chosen again is stored (" .. tostring(stored.model_theme_preflight) .. ", " .. tostring(stored.model_theme_inflight) .. ")")
   end)
 
+  -- Stopped between the deletion of the old file and the rename: the whole new file stands under its temporary
+  -- name. The pilot goes back to the former theme and changes another one; the board connects, which brings
+  -- the new file under its name, and the Save stores what the page shows.
+  case("47-4", function()
+    local world = newWorld({ perPhase = true, bTheme = "system/urban" })
+    local children = openModel(world, "Bravo")
+    local theme = choice(children, "Theme")
+    theme.set(indexOf(theme, "Grid"))
+    local rename = _G.rename
+    _G.rename = function() error("CPU limit", 0) end
+    local ok = pcall(save, world)
+    _G.rename = rename
+    check(not ok and readFile(world.paths.B) == nil and readFile(world.paths.B .. ".tmp") ~= nil, "stopped before the rename: the new file under its temporary name (instrument)")
+    children = build(world)
+    local inflight
+    theme, inflight = choice(children, "Theme"), choice(children, "Inflight Override")
+    check(theme ~= nil and shownValue(theme) == "Grid", "stopped before the rename: the change is still on the page")
+    if theme and inflight then
+      theme.set(indexOf(theme, "Urban"))
+      inflight.set(indexOf(inflight, "Deck"))
+      world.session.mcu_id, world.session.modelPreferences = MCU_B, world.MP.loadByMcuId(MCU_B, true)
+      check(world.session.modelPreferences.dashboard.model_theme_preflight == "system/grid", "stopped before the rename: the connect finds the new file (instrument)")
+      local report = save(world)
+      local stored = world.MP.loadByMcuId(MCU_B, true).dashboard
+      check(report ~= nil and report.ok == true and stored.model_theme_preflight == "system/urban" and stored.model_theme_inflight == "system/deck",
+        "stopped before the rename: what the page shows is stored (" .. tostring(stored.model_theme_preflight) .. ", " .. tostring(stored.model_theme_inflight) .. ")")
+    end
+  end)
+
+  -- The own-settings switch in the same place.
+  case("47-5", function()
+    local world = newWorld()
+    local children = openModel(world, "Bravo")
+    local function switchOf(list) for _, c in ipairs(list) do if c.type == "toggle" then return c end end end
+    switchOf(children).set(0)
+    local rename = _G.rename
+    _G.rename = function() error("CPU limit", 0) end
+    pcall(save, world)
+    _G.rename = rename
+    local switch = switchOf(build(world))
+    check(switch ~= nil and switch.get() == 0, "switch, stopped before the rename: still off on the page (" .. tostring(switch and switch.get()) .. ")")
+    if switch then
+      switch.set(1)
+      world.session.mcu_id, world.session.modelPreferences = MCU_B, world.MP.loadByMcuId(MCU_B, true)
+      save(world)
+      check(world.MP.loadByMcuId(MCU_B, true).dashboard.overrides == true, "switch, stopped before the rename: on again is stored")
+    end
+  end)
+
   -- 48. The card refuses a model's former file at one connect; at the next one, in the same Lua state, it is
   -- read, and the model can be opened.
   case("48", function()
@@ -2702,6 +2751,10 @@ if selfTest then
     { name = "the connected model's stopped Save taken for done", at = "47-2",
       'putBack(owed.dashboard, stored and', 'local _ = (stored and' },
     { name = "a stopped Save taken back although it is stored", at = "47-3", '  local stored = EditTarget.readStored()\n', '  local stored = nil\n' },
+    { name = "a choice dropped because the page takes it for stored", at = "47-4",
+      'if chosen[key] or ui.config[key] ~= held[key] then', 'if ui.config[key] ~= held[key] then' },
+    { name = "the switch dropped because the page takes it for stored", at = "47-5",
+      'if chosen.overrides or ui.config.overrides ~= held.overrides then', 'if ui.config.overrides ~= held.overrides then' },
     { name = "a former file refused once taken for gone", at = "48", file = "src/rfsuite/lib/config_store.lua",
       '    if hasContent(iniPath) then\n      info.unread = true\n      return nil\n    end\n', '' },
     { name = "the last model's values taken for the next one's changes", at = "49", '    ui.config, ui.writeOwed = {}, nil\n', '' },

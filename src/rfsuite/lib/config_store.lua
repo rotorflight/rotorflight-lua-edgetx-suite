@@ -457,7 +457,8 @@ function M.whichFile(path)
     if text ~= nil and string.match(text, "\n%-%- generation %d+[^\n]*\n$") then return "unfinished", text end
   end
   local former = M.legacyPath(path)
-  if former ~= path and fileExists(former) then return "former" end
+  -- Asked of the directory entry, so that the former file is opened once, by the read that follows.
+  if former ~= path and (hasContent(former) or fileExists(former)) then return "former" end
   return nil
 end
 
