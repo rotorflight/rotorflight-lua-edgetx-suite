@@ -56,9 +56,13 @@ local function session()
   return nil
 end
 
--- The board the session has connected AND whose store it holds; nil while either is missing.
+-- The board the session has connected AND whose store it holds; nil while either is missing. A store
+-- that is on the card and could not be read (lib/model_preferences.lua loadByMcuId) is not held: the
+-- session then has the declared defaults, which must not replace a copy read before nor be saved over
+-- the file. The model is edited in a copy of its own until a later read gives the session its store.
 local function connectedId(s)
-  if s and s.mcu_id ~= nil and type(s.modelPreferences) == "table" then return s.mcu_id end
+  local prefs = s and s.modelPreferences
+  if s and s.mcu_id ~= nil and type(prefs) == "table" and prefs.loadError == nil then return s.mcu_id end
   return nil
 end
 

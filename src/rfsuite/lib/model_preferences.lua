@@ -310,6 +310,21 @@ function M.buildPath(mcuId)
   return buildPathForRoot(roots[1], safeId)
 end
 
+-- Whether a board's settings are on the card although they could not be read: fstat reads the directory
+-- entry alone. They can be in the file, under the name an interrupted save leaves, or in the former
+-- format. Where not even the suite's own folder answers, the card does not, and nothing can be said.
+local function fileUnread(roots, safeId)
+  if type(fstat) ~= "function" then return false end
+  for i = 1, #roots do
+    local path = buildPathForRoot(roots[i], safeId)
+    for _, name in ipairs({ path, path .. ".tmp", ConfigStore.legacyPath(path) }) do
+      local st = fstat(name)
+      if type(st) == "table" and (tonumber(st.size) or 0) > 0 then return true end
+    end
+  end
+  return fstat(_G.rfsuite.paths.core) == nil
+end
+
 --- Reads the store for one board. Answers the table and the path it came from; the table is
 --- usable whatever the card did, and its identity is fresh on every call so that a caller may
 --- treat it as a generation marker.
@@ -363,12 +378,17 @@ function M.loadByMcuId(mcuId, force)
       local readFrom = info.legacy and ConfigStore.legacyPath(path) or path
       logD("loadByMcuId: loaded from disk %s (force=%s, override=%s, preflight=%s)",
         readFrom, tostring(force), tostring(d.model_override), tostring(d.model_theme_preflight))
+      -- The file is there and could not be read (in a widget the instruction limit can stop it): these
+      -- are the declared defaults, and a page that saves them would put them over the file. The mark is
+      -- no section of the schema, so a save does not write it.
+      if info.error then prefs.loadError = info.error end
       return prefs, path
     end
   end
 
   -- No root at all to read or write; the declared defaults are still the right answer.
   local fallback = store:defaults()
+  if fileUnread(roots, safeId) then fallback.loadError = "the file could not be opened" end
   logD("loadByMcuId: fallback defaults for mcuId=%s", safeId)
   return fallback, nil
 end
@@ -529,6 +549,11 @@ local function entryName(entry)
   return string.match(trimmed, "([^/\\]+)$")
 end
 
+-- The form of the id the flight controller reports: three 32-bit words in hex (tasks/msp/api/uid.lua).
+local function isBoardId(id)
+  return type(id) == "string" and #id == 24 and string.match(id, "^%x+$") ~= nil
+end
+
 --- The stores this card holds, without reading them. Answers { mcuId, path, root } records,
 --- sorted by id and de-duplicated across user roots. It writes nothing.
 ---
@@ -539,6 +564,9 @@ end
 --- `unsettled` also lists the models whose store is not there under its own name, marked so in the
 --- record: a save that stopped before its rename, or the former format no connect has brought across yet.
 --- `path` is the store's own name in either case; lib/config_store.lua whichFile says what there is.
+--- It is asked for by the list whose stores can be edited, so it takes board ids alone: a copy such as
+--- `preferences_backup.lua`, or `Preferences.lua` on a card that does not tell the two spellings apart,
+--- would be written over as a model's store.
 function M.listKnownModelIds(unsettled)
   local out = {}
 
@@ -557,13 +585,14 @@ function M.listKnownModelIds(unsettled)
           -- Exactly the shape normalizeMcuId produces, which is what keeps everything else in
           -- the root out without a second list to maintain.
           local id = string.match(entry, "^([%w_-]+)%.lua$")
+          if unsettled and not isBoardId(id) then id = nil end
           if id and not rootOf[id] then
             rootOf[id] = userRoot
             ids[#ids + 1] = id
           end
           if unsettled and not id then
             local other = string.match(entry, "^([%w_-]+)%.lua%.tmp$") or string.match(entry, "^(%x+)%.ini$")
-            if other and not NOT_A_STORE[other .. ".lua"] then otherRoot[other] = otherRoot[other] or userRoot end
+            if isBoardId(other) then otherRoot[other] = otherRoot[other] or userRoot end
           end
         end
       end

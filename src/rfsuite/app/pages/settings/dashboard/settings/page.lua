@@ -443,7 +443,8 @@ function M.wakeup()
   local session = _G.rfsuite and _G.rfsuite.session
   local target = type(session) == "table" and session.dashboardEditTarget or nil
   if type(target) ~= "table" then return end
-  local now = session.mcu_id ~= nil and session.mcu_id == target.mcuId and type(session.modelPreferences) == "table"
+  local prefs = session.modelPreferences
+  local now = session.mcu_id ~= nil and session.mcu_id == target.mcuId and type(prefs) == "table" and prefs.loadError == nil
   -- The build records what it drew; this asks for one, once: the host makes a stopped build again
   -- itself, and a view over the page would be drawn again on every pass if this went on asking.
   if now ~= ui.builtConnected and ui.connectedAsked ~= now and ui.runtime and type(ui.runtime.requestRebuild) == "function" then

@@ -30,8 +30,10 @@ first page.
 | *(the model's name)* | The craft name its flight controller reported when it was last connected. A model without one reads *Unnamed* and the first eight characters of its flight controller's id, for example *Unnamed (3a7f21c4)*; two models of the same name both get those eight characters. Where another model's id starts with the same eight, the whole id is shown. The button beside it says what the model uses and opens its page: *own theme:* and the theme, *own phase themes* where it chose a theme only for flying or after the flight, *theme missing* where a theme it chose for any phase is not installed, the number of theme settings that are *different*, *own settings off*, or *Standard*. |
 | *Unreadable* | A model whose file on the card cannot be read, with the first eight characters of its id, or the whole id as above. It cannot be opened. |
 
-A model appears once its flight controller has been connected with this suite: that is when its
-file is written. A model whose settings are still in the file of an earlier release, or whose last save
+A model appears while its flight controller is connected, and stays in the list once it has a file on
+the card. The file is written when the flight controller is connected with the tool opened on its own
+or with the background script; with the tool opened from the dashboard alone, the model's first *Save*
+writes it. A model whose settings are still in the file of an earlier release, or whose last save
 was cut off, is listed with *Connect once to edit*: its next connection brings the file into its place,
 and the model can be opened after that. The tool does this when it is opened on its own, and so does the
 background script; with the tool opened from the dashboard alone, the model can be edited while it is

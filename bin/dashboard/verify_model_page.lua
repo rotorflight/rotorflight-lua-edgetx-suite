@@ -2143,6 +2143,153 @@ do
     world.page.onBack({ requestRebuild = function() end })
     check(world.page.handlesDisconnect == true, "list: held after Back from a model's page")
   end)
+
+  -- 39. Files beside the stores whose names are no board id: a copy of the radio's settings, the radio's
+  -- settings in another spelling, a short name. None is listed, so none can be opened and written over.
+  case("39", function()
+    local world = newWorld()
+    local root = string.match(world.paths.A, "^(.*)/[^/]+$")
+    local others = { "preferences_backup.lua", "Preferences.lua", "model-7.lua", "0123456789ABCDEF.lua",
+      "0123456789ABCDEF01234567_old.lua", "preferences_backup.lua.tmp", "BEEF.ini" }
+    local text = 'return { general = { language = "de" } }\n-- generation 1\n'
+    for _, name in ipairs(others) do
+      local f = assert(io.open(root .. "/" .. name, "w"))
+      f:write(text)
+      f:close()
+    end
+    local _, children = readAll(world)
+    local rows = 0
+    for _, c in ipairs(children) do if c.type == "button" then rows = rows + 1 end end
+    check(rows == 4 and #world.MP.listKnownModelIds(true) == 5, "no board id: the four readable models are the only rows to open ("
+      .. rows .. ", " .. #world.MP.listKnownModelIds(true) .. " listed: " .. texts(children) .. ")")
+    -- Control: the files are there and the plain listing, which nothing is edited through, names one.
+    local named = false
+    for _, record in ipairs(world.MP.listKnownModelIds()) do named = named or record.mcuId == "preferences_backup" end
+    check(named, "no board id: the plain listing names the copy (control)")
+    for _, name in ipairs(others) do check(readFile(root .. "/" .. name) == text, "no board id: " .. name .. " is as it was") end
+  end)
+
+  -- 40. B edited without its board, then its board connects and the session's read of its file fails: the
+  -- session holds the declared defaults. The page goes on with B's own file, and its Save keeps everything
+  -- else that file holds.
+  for _, how in ipairs({ "stopped", "refused" }) do
+    case("40-" .. how, function()
+      local world = newWorld()
+      local CS = _G.rfsuite.require("lib/config_store.lua")
+      CS.allowMigration(false)
+      local children = openModel(world, "Bravo")
+      local select = choice(children, "Theme")
+      select.set(indexOf(select, "Urban"))
+      local before, reqBefore = readFile(world.paths.B), req(world)
+      local prefs
+      if how == "stopped" then
+        -- The instruction limit inside the file's own chunk, which the store runs under a pcall.
+        local load = _G.load
+        _G.load = function(text, name, ...)
+          if name == "=model preferences" then return function() error("CPU limit", 0) end end
+          return load(text, name, ...)
+        end
+        prefs = world.MP.loadByMcuId(MCU_B, true)
+        _G.load = load
+      else
+        -- The card refuses to open the file; its directory entry is there.
+        local open, stat = io.open, _G.fstat
+        io.open = function(path, mode)
+          if string.find(path, MCU_B, 1, true) then return nil end
+          return open(path, mode)
+        end
+        _G.fstat = function(path)
+          if path == world.paths.B then return { size = #before } end
+          return stat(path)
+        end
+        prefs = world.MP.loadByMcuId(MCU_B, true)
+        io.open, _G.fstat = open, stat
+      end
+      check(type(prefs) == "table" and (prefs.battery or {}).pack1_capacity == nil and readFile(world.paths.B) == before,
+        how .. ": the session gets the defaults, the file is as it was (instrument)")
+      world.session.mcu_id, world.session.modelPreferences = MCU_B, prefs
+      world.page.wakeup()
+      children = build(world)
+      local shown = texts(children)
+      check(string.find(shown, "Per-model settings: Bravo", 1, true) ~= nil and string.find(shown, "(connected)", 1, true) == nil,
+        how .. ": the bar names B without the connected mark (" .. string.sub(shown, 1, 80) .. ")")
+      check(shownValue(choice(children, "Theme")) == "Urban", how .. ": the unsaved theme is kept")
+      local asked = world.rebuilds
+      for _ = 1, 3 do world.page.wakeup() end
+      check(world.rebuilds == asked, how .. ": the page does not go on asking for a build")
+      local report = save(world)
+      local stored = world.MP.loadByMcuId(MCU_B, true)
+      check(report ~= nil and report.ok == true and stored.dashboard.model_theme_preflight == "system/urban",
+        how .. ": the Save stores the theme (" .. tostring(report and report.message) .. ")")
+      check((stored.battery or {}).pack1_capacity == 5000 and stored.dashboard.cfg_system_default_v_min == 19
+        and stored.craft.name == "Bravo", how .. ": and keeps the battery, the theme's settings and the name")
+      check(req(world) ~= reqBefore, how .. ": the dashboard is asked to read B's file")
+      -- Read by the dashboard for that request, the session has B's store, and the page follows.
+      world.session.modelPreferences = world.MP.loadByMcuId(MCU_B, true)
+      world.page.wakeup()
+      children = build(world)
+      check(string.find(texts(children), "Per-model settings: Bravo (connected)", 1, true) ~= nil, how .. ": read again, B is shown connected")
+      CS.allowMigration(true)
+    end)
+  end
+
+  -- 41. A board without a file on the card, connected where the connect may not write one: it is listed,
+  -- can be opened, and its Save makes the file. Gone without a Save, it is named and cannot be opened.
+  for _, card in ipairs({ "empty", "five" }) do
+    case("41-" .. card, function()
+      local world = newWorld()
+      local CS = _G.rfsuite.require("lib/config_store.lua")
+      CS.allowMigration(false)
+      if card == "empty" then
+        for _, id in ipairs({ MCU_A, MCU_B, MCU_C, MCU_D, MCU_E }) do os.remove(world.MP.buildPath(id)) end
+      end
+      local path = world.MP.buildPath(MCU_F)
+      world.session.mcu_id, world.session.modelPreferences = nil, nil
+      local _, children = readAll(world)
+      check((string.find(texts(children), "No model has been connected yet", 1, true) ~= nil) == (card == "empty"),
+        card .. ": the sentence for an empty list, with nothing connected (control)")
+      world.session.mcu_id, world.session.modelPreferences = MCU_F, world.MP.loadByMcuId(MCU_F, true)
+      check(readFile(path) == nil, card .. ": the connect wrote no file (instrument)")
+      world.page.wakeup()
+      _, children = readAll(world)
+      local shown = texts(children)
+      check(string.find(shown, "No model has been connected yet", 1, true) == nil, card .. ": the empty list's sentence is gone (" .. shown .. ")")
+      check(buttonFor(children, "Unnamed (F0F1F2F3) (connected)") ~= nil, card .. ": the new board is listed by its id (" .. shown .. ")")
+      -- The name arrives a little later, in the session alone.
+      world.session.modelName = "Foxtrot"
+      world.page.wakeup()
+      _, children = readAll(world)
+      local row = buttonFor(children, "Foxtrot (connected)")
+      check(row ~= nil and children[1].text == "Foxtrot (connected)", card .. ": then by its name, on top (" .. texts(children) .. ")")
+      check(row ~= nil and row.text == "Standard", card .. ": with the standard values (" .. tostring(row and row.text) .. ")")
+      -- Gone without a Save: no file, so nothing to open.
+      local held = world.session.modelPreferences
+      world.session.mcu_id, world.session.modelPreferences, world.session.modelName = nil, nil, nil
+      world.page.wakeup()
+      _, children = readAll(world)
+      check(string.find(texts(children), "Connect once to edit", 1, true) ~= nil and readFile(path) == nil,
+        card .. ": gone without a Save, it is to be connected first (" .. texts(children) .. ")")
+      world.session.mcu_id, world.session.modelPreferences, world.session.modelName = MCU_F, held, "Foxtrot"
+      world.page.wakeup()
+      _, children = readAll(world)
+      row = buttonFor(children, "Foxtrot (connected)")
+      check(row ~= nil, card .. ": back, it can be opened again")
+      if row then
+        row.press()
+        children = build(world)
+        check(string.find(texts(children), "Per-model settings: Foxtrot (connected)", 1, true) ~= nil, card .. ": its page is drawn")
+        for _, c in ipairs(children) do
+          if type(c) == "table" and c.type == "toggle" and type(c.set) == "function" then c.set(1) break end
+        end
+        check(world.page.hasUnsavedChanges() == true, card .. ": its switch is turned on (instrument)")
+        local report = save(world)
+        check(report ~= nil and report.ok == true and readFile(path) ~= nil
+          and world.MP.loadByMcuId(MCU_F, true).dashboard.overrides == true, card .. ": the Save makes its file ("
+          .. tostring(report and report.message) .. ")")
+      end
+      CS.allowMigration(true)
+    end)
+  end
 end
 
 -- Every case is a world of its own, so one can run without the others. The self-test runs the case named
@@ -2161,13 +2308,15 @@ local STOP = {}
 -- What the cases put their own functions in place of. A case stopped at a check has not put it back.
 local function keepGlobals()
   local open, gmatch = io.open, string.gmatch
-  local names, values = { "rename", "del", "dir", "fstat", "loadScript", "lcd" }, {}
+  local names, values = { "rename", "del", "dir", "fstat", "loadScript", "lcd", "load" }, {}
   for i, name in ipairs(names) do values[i] = _G[name] end
   local sizeText = _G.lcd and _G.lcd.sizeText
   return function()
     debug.sethook()
     io.open, string.gmatch = open, gmatch
     for i, name in ipairs(names) do _G[name] = values[i] end
+    local CS = _G.rfsuite and _G.rfsuite.require and _G.rfsuite.require("lib/config_store.lua")
+    if type(CS) == "table" then CS.allowMigration(true) end
     if _G.lcd then _G.lcd.sizeText = sizeText end
   end
 end
@@ -2190,6 +2339,22 @@ end
 
 if selfTest then
   local MUTATIONS = {
+    { name = "a file that is no board's store listed", at = "39", file = "src/rfsuite/lib/model_preferences.lua",
+      '          if unsettled and not isBoardId(id) then id = nil end\n', '' },
+    { name = "an unfinished or former file that is no board's listed", at = "39", file = "src/rfsuite/lib/model_preferences.lua",
+      'if isBoardId(other) then otherRoot', 'if other then otherRoot' },
+    { name = "defaults taken over a copy read before", at = "40-stopped", file = "src/rfsuite/app/pages/settings/dashboard/edit_target.lua",
+      'type(prefs) == "table" and prefs.loadError == nil then return s.mcu_id end', 'type(prefs) == "table" then return s.mcu_id end' },
+    { name = "a stopped read not marked", at = "40-stopped", file = "src/rfsuite/lib/model_preferences.lua",
+      '      if info.error then prefs.loadError = info.error end\n', '' },
+    { name = "a refused read not marked", at = "40-refused", file = "src/rfsuite/lib/model_preferences.lua",
+      '  if fileUnread(roots, safeId) then fallback.loadError = "the file could not be opened" end\n', '' },
+    { name = "a board whose file was not read shown connected", at = "40-stopped",
+      'type(prefs) == "table" and prefs.loadError == nil then return session.mcu_id end', 'type(prefs) == "table" then return session.mcu_id end' },
+    { name = "a connected board without a file not listed", at = "41-empty", file = "src/rfsuite/app/pages/settings/dashboard/model_list.lua",
+      '      addConnected(records, MP)\n', '' },
+    { name = "a board without a file not named by the session", at = "41-empty",
+      '  name = session and session.modelName\n', '  name = nil\n' },
     { name = "stores not under their own name left out", at = "32-3", 'MP.listKnownModelIds(true)', 'MP.listKnownModelIds()', file = MODEL_LIST },
     { name = "the former file not read for the list", at = "33-7", 'legacy = form == "former"', 'legacy = false', file = MODEL_LIST },
     { name = "a cut off save not read for the list", at = "32", 'form == "unfinished" and record.path .. ".tmp" or record.path', 'record.path', file = MODEL_LIST },

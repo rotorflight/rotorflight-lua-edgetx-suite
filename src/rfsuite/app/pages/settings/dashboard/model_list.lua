@@ -63,6 +63,20 @@ local function summarise(record, prefs, Lib)
   record.deviations = deviations
 end
 
+-- The connected board where the listing has no store for it: a new board's file is made by its first
+-- save (with the tool opened from the dashboard alone, by no connect), and until then the session alone
+-- knows it. Listed as a model to be connected first, so it can be edited while it is connected, and its
+-- Save makes the file. Not where its store is there and could not be read.
+local function addConnected(records, MP)
+  local session = _G.rfsuite and _G.rfsuite.session
+  local prefs = type(session) == "table" and session.modelPreferences or nil
+  if type(prefs) ~= "table" or session.mcu_id == nil or prefs.loadError ~= nil then return end
+  for i = 1, #records do
+    if records[i].mcuId == session.mcu_id then return end
+  end
+  records[#records + 1] = { mcuId = session.mcu_id, path = MP.buildPath(session.mcu_id), unsettled = true }
+end
+
 function M.newJob()
   local MP = loadModule("lib/model_preferences.lua")
   local CS = loadModule("lib/config_store.lua")
@@ -128,6 +142,7 @@ function M.newJob()
       -- One directory listing per user root, no file read (listKnownModelIds). The count first and
       -- the list last: the list is what says the listing is done.
       local records = MP.listKnownModelIds(true)
+      addConnected(records, MP)
       job.total = #records
       job.records = records
       if job.total == 0 then job.done = true end

@@ -142,6 +142,7 @@ it for another page.
   take a moment longer to appear than from the radio's tool list. A stop at that limit is not
   shown as a theme whose settings could not be loaded.
 - A theme's page reads that theme alone, so themes added to the card do not make it slower to open.
+  Only where the theme's own `init.lua` cannot be read are all installed themes looked through.
 
 ## Related
 

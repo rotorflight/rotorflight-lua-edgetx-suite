@@ -122,10 +122,12 @@ local function radioDashboard(ctx)
   return prefs and type(prefs.dashboard) == "table" and prefs.dashboard or {}
 end
 
--- The id of the board connected now with its store loaded, or nil.
+-- The id of the board connected now with its store loaded, or nil; a store that could not be read
+-- counts as not loaded (edit_target.lua connectedId).
 local function connectedId()
   local session = getSession()
-  if session and session.mcu_id ~= nil and type(session.modelPreferences) == "table" then return session.mcu_id end
+  local prefs = session and session.modelPreferences
+  if session and session.mcu_id ~= nil and type(prefs) == "table" and prefs.loadError == nil then return session.mcu_id end
   return nil
 end
 
@@ -163,6 +165,9 @@ local function liveCraftName()
   local prefs = session and session.modelPreferences
   local craft = type(prefs) == "table" and prefs.craft or nil
   local name = type(craft) == "table" and craft.name or nil
+  if type(name) == "string" and name ~= "" then return name end
+  -- A board with no store yet has its name in the session alone.
+  name = session and session.modelName
   if type(name) == "string" and name ~= "" then return name end
   return nil
 end
