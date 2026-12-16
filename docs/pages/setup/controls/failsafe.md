@@ -18,7 +18,8 @@ Read-only while the model is armed.
 
 ## Settings
 
-Each channel row has a Mode selector followed by a Value field. Rows appear in this order:
+Each channel row has a Mode selector followed by a Value field; the `?` beside *Mode* and *Value*
+above the columns explains each. Rows appear in this order:
 Roll, Pitch, Yaw, Collective, Throttle, then the available AUX channels (AUX 1 to AUX 13).
 
 | Setting | What it does |
@@ -28,6 +29,8 @@ Roll, Pitch, Yaw, Collective, Throttle, then the available AUX channels (AUX 1 t
 
 ## Notes
 
+- Changing a Mode or a Value leaves the page where it is: the Value field greys or frees itself,
+  and the *Unsaved changes* line under the last channel appears at once.
 - Save writes each edited channel separately through the shared save pipeline.
 - Reload discards unsaved edits and reads the channels again; rows above the reported channel
   count are removed.
