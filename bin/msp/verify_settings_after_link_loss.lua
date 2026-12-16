@@ -1258,7 +1258,8 @@ end
 -- holds then, so a later save of the session does not take the page's change back. The file is read on a pass
 -- without a link, or where the link is back at once on a pass of its own before the settings are put back.
 -- `stale`: the disconnect was stopped between the id and the settings, so the session still has the older table.
-for _, case in ipairs({ { away = 5 }, { away = 0 }, { away = 0, stale = true } }) do
+-- `refused`: the card does not give the file that many times; at last the flight has the older settings, marked.
+for _, case in ipairs({ { away = 5 }, { away = 0 }, { away = 0, stale = true }, { away = 0, refused = 3 }, { away = 5, refused = 1000 } }) do
   local away = case.away
   local widget, mcu = connected("dashboard", true)
   w.armed = true
@@ -1278,7 +1279,9 @@ for _, case in ipairs({ { away = 5 }, { away = 0 }, { away = 0, stale = true } }
   local reads, together, load = 0, false, Store.loadByMcuId
   Store.loadByMcuId = function(...)
     reads = reads + 1
-    return load(...)
+    local got, path = load(...)
+    if reads <= (case.refused or 0) then got.loadError = "refused" end
+    return got, path
   end
   run(widget, away)
   w.linkDown = false
@@ -1288,15 +1291,22 @@ for _, case in ipairs({ { away = 5 }, { away = 0 }, { away = 0, stale = true } }
     if reads > before and was ~= true and Msp.getState().identityRestored == true then together = true end
   end
   Store.loadByMcuId = load
-  check(reads == 1 and not together, "saved while away: read once, not on the pass that puts the settings back", reads .. ", " .. tostring(together))
+  check((case.refused and reads == math.min(case.refused + 1, 20) or reads == 1) and not together, "saved while away: read once, not on the pass that puts the settings back", reads .. ", " .. tostring(together))
   run(widget, 40)
   local session = _G.rfsuite.session
   local function theme(p) return type(p) == "table" and type(p.dashboard) == "table" and p.dashboard.model_theme_preflight or nil end
+  if case.refused == 1000 then
+    check(session.mcu_id == mcu and alertType() == 1 and session.modelPreferences.loadError ~= nil, "saved while away, never read: the older settings, marked")
+    check(select(2, Target.current()) ~= session.modelPreferences, "saved while away, never read: the page does not take them")
+    Target.clear()
+    goto next
+  end
   check(session.mcu_id == mcu and alertType() == 1 and theme(session.modelPreferences) == "system/grid",
     "saved while away: the settings put back are the file's", tostring(theme(session.modelPreferences)))
   assert(Store.saveByMcuId(mcu, session.modelPreferences))
   check(theme(Store.loadByMcuId(mcu, true)) == "system/grid", "saved while away: a save of the session keeps the change")
   Target.clear()
+  ::next::
 end
 for _, loss in ipairs({ 2, 10, 60 }) do
   local widget, mcu = connected("service", true)

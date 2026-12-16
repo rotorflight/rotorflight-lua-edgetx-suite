@@ -853,7 +853,10 @@ end
 
 -- The settings put aside are older than the model's file: it was written while the link was away
 -- (modelFileChanging). Read again on a pass without a link, else on one of its own before they are put
--- back: that pass is a dear one already. A stopped pass reads again.
+-- back: that pass is a dear one already. A stopped pass reads again, and so does the next one where the
+-- card does not give the file. After HELD_READS of them the flight gets the older settings, for its alerts,
+-- marked as unread so that the model's page does not save them over the file.
+local HELD_READS = 20
 local function readHeldSettings(held)
   if not ModelPreferences then ModelPreferences = loadModule("lib/model_preferences.lua") end
   local prefs, filePath
@@ -862,12 +865,16 @@ local function readHeldSettings(held)
   end
   if type(prefs) == "table" and prefs.loadError == nil then
     held.modelPreferences, held.modelPreferencesFile = prefs, filePath
+  else
+    held.reads = (held.reads or 0) + 1
+    if held.reads < HELD_READS then return end
+    if type(held.modelPreferences) == "table" then held.modelPreferences.loadError = "older than the file" end
   end
   -- A disconnect stopped between the id and the settings leaves the older table in the session, and publish()
   -- keeps a table that stands there.
   local session = _G.rfsuite and _G.rfsuite.session
   if type(session) == "table" and session.mcu_id == nil then session.modelPreferences = nil end
-  held.fileChanged = nil
+  held.fileChanged, held.reads = nil, nil
 end
 
 -- Decides on the identity put aside, once the link is back. Nothing can be asked of an armed craft,
