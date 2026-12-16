@@ -16,7 +16,8 @@ written to the flight controller.
 *Configuration* → *Setup* → *Power* → *Alerts*
 
 Always available. The page itself adds no condition; *Setup* above it is greyed out until the flight
-controller answers and locked while the model is armed, and Save is refused while armed.
+controller answers and locked while the model is armed, and a Save is refused while the radio reads the model
+as armed.
 
 ## Settings
 
