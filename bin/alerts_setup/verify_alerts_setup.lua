@@ -547,6 +547,41 @@ local function runAt(W, H, lang)
     "switching an alarm off lowers the count in the header")
   set(false)
 
+  -- Each switch that decides about cards does so in the press itself, whatever its Events page asks for:
+  -- Pack Not Full has no row under it there, so that page has no reason to draw itself again.
+  for _, menuId in ipairs({ BATTERY, LINK }) do
+    set(false); open(menuId)
+    local unmoved, pressedAny = "", 0
+    while true do
+      local w = flow()
+      local items, n = w.cards[w.card].items, 0
+      for _, it in ipairs(items) do
+        if it.key then
+          n = n + 1
+          local decides = false
+          local spec = find(w.step.cards, "spec")
+          for _, lv in ipairs(spec.levels) do if lv.section == it.section and lv.alarm == it.key then decides = true end end
+          for _, b in ipairs(spec.behaviour) do
+            for _, on in ipairs(b.when) do if on[1] == it.section and on[2] == it.key then decides = true end end
+          end
+          if decides then
+            local was = w.cardCount
+            pressedAny = pressedAny + 1
+            all("toggle")[n].set(1)
+            if w.cardCount <= was then unmoved = unmoved .. " " .. it.key end
+            all("toggle")[n].set(0)
+            if w.cardCount ~= was then unmoved = unmoved .. " " .. it.key .. " (off)" end
+          end
+        end
+      end
+      if not button("Continue") then break end
+      press("Continue")
+    end
+    check(unmoved, "", "every switch that brings cards moves the count at once")
+    check(pressedAny >= 4, true, "such switches were pressed (instrument)")
+  end
+  set(false)
+
   -- ── The rows are the Events pages' own ──
   events.tpwr_alert = true
   for _, own in ipairs({ false, true }) do
