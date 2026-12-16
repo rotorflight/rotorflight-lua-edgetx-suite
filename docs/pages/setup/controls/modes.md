@@ -27,7 +27,7 @@ controller's slots (*Active ranges*), and whether there are unsaved changes.
 | Mode | The flight mode whose ranges are shown, from the list the flight controller reports. |
 | + Add | Adds a range to the selected mode in the first free slot: AUX 1, 1300 to 1700 µs. |
 | Range | One row per range. The channel's live position is shown beside it, with a `*` while it is inside the window. *Set* takes the channel's current position, 50 µs either side, as the window, after asking. |
-| AUX channel | The AUX channel the range watches, AUX 1 to AUX 13, or *AUTO*: move the switch you want and the page takes the AUX channel that moved. |
+| AUX channel | The AUX channel the range watches, AUX 1 to AUX 13, or *AUTO*: move the switch you want and the page takes the AUX channel that moved. A range the flight controller holds with a channel outside AUX 1 to AUX 13 is shown as *AUTO* too. |
 | Logic | *OR* or *AND*: how this range combines with the mode's other ranges. |
 | Start / End | The window, 875 to 2125 µs in steps of 5 µs. |
 | X | Deletes the range and frees its slot. |
@@ -36,8 +36,17 @@ controller's slots (*Active ranges*), and whether there are unsaved changes.
 
 - Save writes each range that was changed, then one EEPROM write. A Save with nothing changed
   writes nothing.
+- A changed range on *AUTO* whose switch has not moved yet has no channel, so Save writes nothing
+  at all, not even the other changed ranges. The notice names the mode and the range, at most the
+  first three. Show that mode and move the switch, or pick a channel, and save again. A range with
+  an empty window (*Start* equal to *End*) does nothing and does not hold the save up.
+- A range the flight controller holds with a channel outside AUX 1 to AUX 13 is shown as *AUTO* and
+  does not wait for a switch by itself: pick *AUTO* again for that, or a channel. Firmware from
+  rotorflight-firmware#637 on ignores such a range.
 - While the save runs the page is covered by its progress, so a range cannot be changed half-way
-  through it; Save and Reload pressed in the header meanwhile do nothing.
+  through it; Save and Reload pressed in the header meanwhile do nothing. The page can be left: the
+  save goes on with the values Save was pressed with. Opened again before it is over, the page shows
+  *Saving* and then reads the ranges from the flight controller.
 - Reload reads every range from the flight controller again and discards every unsaved change.
 - If that read does not complete, only a sentence saying the settings could not be read is shown
   in place of the ranges. Reload reads again; Save stays refused until a read completes.
