@@ -1,0 +1,7 @@
+{
+  "id": "settings-after-link-loss",
+  "name": "Model settings after a link loss in flight",
+  "commands": [
+    "lua5.3 bin/msp/verify_settings_after_link_loss.lua"
+  ]
+}
