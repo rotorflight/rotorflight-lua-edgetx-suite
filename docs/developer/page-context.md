@@ -22,8 +22,10 @@ widgets exist, and a page reaches its widgets only through the functions it bind
 | `requestRebuildAtTop()` | The same, for a rebuild that shows another view of the page (the next part of a list, a row's detail, an editor): that view starts at its top. Back taken by the page's `onBack` and a header Reload start at the top on their own. |
 | `requestClose()` | Leaves the page as the last step of the back key does, without the back key's unsaved-changes prompt and without the page's `onBack`. |
 | `askUnsavedChanges(answers)` | Asks the unsaved-changes question for a page about to drop an edit of its own accord. |
+| `requestSave(onSaved)` | The header's Save for a page's own button, with the same question, overlay, arming check and outcome. `onSaved` reaches the page's `onSave` in its context, and the page calls it once its writes have been taken. |
 | `openHelp(message, title, subtitle)` | Opens the help dialog. |
 | `openPage(menuId)` | Leaves this page and opens another one by its menu id. |
+| `visit` | A number that changes with every visit to a page. The tool keeps a page's module between visits, and the instruction limit can stop the release before the page's `onClose` runs. A page that keeps something for one visit only compares this number and starts anew when it differs. |
 
 ## `openPage`
 
