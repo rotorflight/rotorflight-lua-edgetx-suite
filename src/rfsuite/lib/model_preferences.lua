@@ -362,6 +362,8 @@ function M.loadByMcuId(mcuId, force)
   if not store then return nil, nil end
 
   local roots = orderedRoots(safeId)
+  -- The declared defaults a load answers where a root has no store.
+  local missing = nil
 
   for i = 1, #roots do
     local userRoot = roots[i]
@@ -376,6 +378,7 @@ function M.loadByMcuId(mcuId, force)
 
     local prefs, info = store:load(path)
     local settled, written = info.found, false
+    if not info.found then missing = prefs end
     if ConfigStore.migrationAllowed() and (not info.found or not info.complete) then
       local ok, err = store:save(path, prefs)
       if ok then
@@ -411,7 +414,7 @@ function M.loadByMcuId(mcuId, force)
   end
 
   -- No root at all to read or write; the declared defaults are still the right answer.
-  local fallback = store:defaults()
+  local fallback = missing or store:defaults()
   if fileUnread(roots, safeId) then fallback.loadError = "the file could not be opened" end
   logD("loadByMcuId: fallback defaults for mcuId=%s", safeId)
   return fallback, nil
