@@ -106,11 +106,10 @@ function M.newJob()
     record.error = nil
     local prefs, info
     if record.reads <= STOPS_AT_ONE_STORE then
-      prefs, info = reader:load(record.path, { recover = false, legacy = record.form == "ini", messages = {} })
-      -- Under its own name first: a connect since the listing may have finished the save.
-      if record.form == "tmp" and type(info) == "table" and not info.found then
-        prefs, info = reader:load(record.path .. ".tmp", { recover = false, legacy = false, messages = {} })
-      end
+      -- Which file is the store is asked now: a connect since the listing may have brought it under its name.
+      local form = record.unsettled and CS.whichFile(record.path) or "store"
+      prefs, info = reader:load(form == "unfinished" and record.path .. ".tmp" or record.path,
+        { recover = false, legacy = form == "former", messages = {} })
     end
     local err = type(info) == "table" and info.error or nil
     if err ~= nil and isLimitStop(err) then error(err, 0) end

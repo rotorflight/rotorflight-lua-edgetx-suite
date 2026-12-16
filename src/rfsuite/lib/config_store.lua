@@ -422,6 +422,25 @@ function M.migrationAllowed()
   return migrationAllowed
 end
 
+--- Which file on the card is the store at `path`, for everything that has to know:
+---
+---   "store"       the file under its own name, where it holds anything
+---   "unfinished"  the file under the temporary name: a save that stopped before its rename. It counts
+---                 only where it was written to its end, which its last line, the generation, says
+---   "former"      the former INI file beside it
+---   nil           none of them
+---
+--- One interruption leaves one of these states and none in which the answer is in doubt. A temporary file
+--- cut off while it was written counts for nothing: what it was to replace is still there.
+function M.whichFile(path)
+  if readWhole(path) ~= nil then return "store" end
+  local tmp = readWhole(path .. TMP_SUFFIX)
+  if tmp ~= nil and string.match(tmp, "\n%-%- generation %d+[^\n]*\n$") then return "unfinished" end
+  local former = M.legacyPath(path)
+  if former ~= path and fileExists(former) then return "former" end
+  return nil
+end
+
 --- A store over one schema. `name` names the store in the file's header and in the chunk name
 --- the compiler puts in front of a syntax error.
 function M.new(opts)
@@ -505,7 +524,7 @@ function Store:load(path, opts)
   local state = { complete = true }
 
   local src = readWhole(path)
-  if src == nil and not (opts and opts.recover == false) then
+  if src == nil and not (opts and opts.recover == false) and M.whichFile(path) == "unfinished" then
     -- A save interrupted between the delete and the rename leaves the new content under the
     -- temporary name and nothing under the real one. Finishing that rename here is what makes
     -- the write indivisible as far as a reader is concerned.
@@ -737,12 +756,6 @@ function Store:save(path, tbl, opts)
   return true
 end
 
--- Whether the file holds a store written to its end: the generation line is the last thing a save writes.
-local function isWholeStore(path)
-  local src = readWhole(path)
-  return src ~= nil and string.match(src, "\n%-%- generation %d+[^\n]*\n$") ~= nil
-end
-
 --- Brings a store held in the former INI format across, once. Safe to call on every load: it
 --- costs one failed open where there is nothing to do, and it can be interrupted at any point
 --- without losing either file.
@@ -775,7 +788,7 @@ function Store:migrate(luaPath, iniPath, opts)
 
   -- A save that stopped before its rename left the store whole under its temporary name. That is newer
   -- than the former file, and the save below would write over it: the load after this finishes it.
-  if isWholeStore(luaPath .. TMP_SUFFIX) then return false end
+  if M.whichFile(luaPath) == "unfinished" then return false end
 
   local src = readWhole(iniPath)
   if src == nil then

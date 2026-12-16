@@ -536,16 +536,15 @@ end
 --- that must stay inside a widget call lists once, then reads one record per pass with
 --- readKnownModel rather than reading every store in the listing pass.
 ---
---- `unsettled` also lists the models whose store is not there under its own name, and says in the
---- record's `form` what is: "tmp", a save that stopped before its rename (the whole new store under
---- its temporary name), or "ini", the former format no connect has brought across yet. `path` is the
---- store's own name in either case.
+--- `unsettled` also lists the models whose store is not there under its own name, marked so in the
+--- record: a save that stopped before its rename, or the former format no connect has brought across yet.
+--- `path` is the store's own name in either case; lib/config_store.lua whichFile says what there is.
 function M.listKnownModelIds(unsettled)
   local out = {}
 
   local ids = {}
   local rootOf = {}
-  local formOf, otherRoot = {}, {}
+  local otherRoot = {}
   local roots = orderedRoots(nil)
 
   for i = 1, #roots do
@@ -563,24 +562,20 @@ function M.listKnownModelIds(unsettled)
             ids[#ids + 1] = id
           end
           if unsettled and not id then
-            local form = "tmp"
-            local other = string.match(entry, "^([%w_-]+)%.lua%.tmp$")
-            if not other then form, other = "ini", string.match(entry, "^(%x+)%.ini$") end
-            if other and not NOT_A_STORE[other .. ".lua"] and (formOf[other] == nil or (form == "tmp" and formOf[other] == "ini")) then
-              formOf[other], otherRoot[other] = form, userRoot
-            end
+            local other = string.match(entry, "^([%w_-]+)%.lua%.tmp$") or string.match(entry, "^(%x+)%.ini$")
+            if other and not NOT_A_STORE[other .. ".lua"] then otherRoot[other] = otherRoot[other] or userRoot end
           end
         end
       end
     end
   end
 
-  for id in pairs(formOf) do
+  for id, userRoot in pairs(otherRoot) do
     if rootOf[id] then
-      formOf[id] = nil
+      otherRoot[id] = nil
     else
       ids[#ids + 1] = id
-      rootOf[id] = otherRoot[id]
+      rootOf[id] = userRoot
     end
   end
 
@@ -594,7 +589,7 @@ function M.listKnownModelIds(unsettled)
       mcuId = id,
       path = buildPathForRoot(rootOf[id], id),
       root = rootOf[id],
-      form = formOf[id],
+      unsettled = otherRoot[id] ~= nil or nil,
     }
   end
 

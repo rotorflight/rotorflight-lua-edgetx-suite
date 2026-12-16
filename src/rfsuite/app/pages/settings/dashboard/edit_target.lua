@@ -62,15 +62,6 @@ local function connectedId(s)
   return nil
 end
 
--- Whether there is something in the file: an empty one is what a save cut off while writing in place leaves.
-local function filled(path)
-  local f = io.open(path, "r")
-  if not f then return false end
-  local first = io.read(f, 1)
-  io.close(f)
-  return type(first) == "string" and first ~= ""
-end
-
 -- A picked model's store, read whole by a store of its own: the shared store moves its generation
 -- counter on every file it reads (lib/config_store.lua), so reading another board's file with it
 -- would leave the connected board's next save numbered from the wrong file. The read writes
@@ -78,11 +69,10 @@ end
 -- only looked at must not be written. A file that is not there or does not parse answers nil:
 -- defaults in its place would be saved over it.
 --
--- Two stores are not under their own name. One still in the former format is read where it is, and
--- the first save writes the current one. One whose last save stopped between removing the old file
--- and renaming the new one is whole under its temporary name; that rename is finished here, as a
--- connect does it. Where it fails again the model has no table: a save opens that same temporary
--- name for writing, and it is the only copy.
+-- Which file is the store is the config store's answer (whichFile). One still in the former format is
+-- read where it is, and the first save writes the current one. A save that stopped before its rename is
+-- finished here, as a connect does it. Where the rename fails again the model has no table: a save opens
+-- that same temporary name for writing, and it is the only copy.
 local function readPicked(target)
   local CS = configStore()
   local P = modelStore()
@@ -94,10 +84,9 @@ local function readPicked(target)
     return nil, "missing_mcu_id"
   end
   local store = CS.new({ name = "model preferences", schema = P.MODEL_SCHEMA })
-  local there = filled(target.path)
-  local unfinished = not there and filled(target.path .. ".tmp")
-  local prefs, info = store:load(target.path, { recover = unfinished, legacy = not there and not unfinished, messages = {} })
-  if unfinished and not filled(target.path) then
+  local form = CS.whichFile(target.path)
+  local prefs, info = store:load(target.path, { recover = form == "unfinished", legacy = form == "former", messages = {} })
+  if form == "unfinished" and CS.whichFile(target.path) ~= "store" then
     log("warn", "edit target %s: its interrupted save could not be finished", tostring(target.mcuId))
     info = { error = type(info) == "table" and info.error or "rename" }
   end
@@ -273,6 +262,8 @@ function M.save(readFor, standard)
   local target = s.dashboardEditTarget
   local ok, err = target.store:save(target.path, prefs)
   if not ok then
+    -- What the card holds now depends on the step that failed: the copy goes, and the next use reads it.
+    target.prefs, target.store = nil, nil
     log("error", "edit target %s not saved: %s", tostring(id), tostring(err))
     return false, err or "io"
   end

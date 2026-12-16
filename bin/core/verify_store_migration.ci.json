@@ -1,0 +1,8 @@
+{
+  "id": "store-migration",
+  "name": "Former settings files and cut off saves",
+  "commands": [
+    "lua5.3 bin/core/verify_store_migration.lua"
+  ],
+  "step": "Check that a former file never replaces a newer save"
+}

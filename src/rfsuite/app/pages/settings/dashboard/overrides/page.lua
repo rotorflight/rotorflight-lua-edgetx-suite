@@ -798,11 +798,9 @@ local function copyOf(dashboard)
   return out
 end
 
--- After a save that failed: the table is put back to what the card holds. That is what it held before,
--- except where the save stopped at its last step, the rename: the new file is then whole under its
--- temporary name and is what the next read finds, so the table keeps the new values.
-local function afterFailedSave(dashboard, base, err)
-  if err == "rename" then return end
+-- After a save that failed: the table is as it was before it. That is the connected model's, which the
+-- session keeps; the copy of another model is dropped by then and read from the card again.
+local function putBack(dashboard, base)
   for k in pairs(dashboard) do
     if base[k] == nil then dashboard[k] = nil end
   end
@@ -818,7 +816,7 @@ local function saveModel(i18n)
     ui.notice = t(i18n, "save_error_message", "Save failed") .. ": " .. Common.saveFailureReason(i18n, err or "unavailable", true)
   end
   ui.runtime.markDirty()
-  return ok == true, err
+  return ok == true
 end
 
 -- The model's table, but only while it is still the model the page read its values for.
@@ -847,14 +845,13 @@ local function resetOverrides(i18n, key, whole)
   if whole then
     for i = 1, #THEME_KEYS do modelDashboard[THEME_KEYS[i]] = "nil" end
   end
-  local ok, err = saveModel(i18n)
-  if ok then
+  if saveModel(i18n) then
     log("info", "model page: %s reset (%s)", tostring(ui.readFor), key and tostring(key) or (whole and "all" or "settings"))
     -- What is stored now is the baseline; the switch and theme changed on the page and not saved
     -- yet stay as they are, after a single Reset and after Reset all.
     refreshModelHalf(ui.readFor, modelPrefs)
   else
-    afterFailedSave(modelDashboard, base, err)
+    putBack(modelDashboard, base)
   end
 end
 
@@ -956,6 +953,7 @@ local function buildModel(ctx, children, x, y, w, h, i18n, btnH)
   cursorY = cursorY + appendBanner(children, x, cursorY, w, bannerText)
 
   if id ~= record.mcuId or type(prefs) ~= "table" then
+    if ui.notice then cursorY = cursorY + appendNote(children, x, cursorY, w, ui.notice) end
     appendNote(children, x, cursorY, w, t(i18n, "unreadable_model", "This model's settings cannot be read."))
     return
   end
@@ -1167,7 +1165,7 @@ function M.onSave(ctx)
     end
     ok, err = EditTarget.save(ui.readFor)
     if not ok then
-      afterFailedSave(d, base, err)
+      putBack(d, base)
       log("warn", "model page: %s not saved (%s), its values stay unsaved", tostring(ui.readFor), tostring(err))
     end
   end

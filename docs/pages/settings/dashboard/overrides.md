@@ -94,9 +94,9 @@ Model and standard values retain up to two decimal places without trailing zeros
   once from here, or resetting the rows, removes them.
 - A reset is written to the model's file the moment it is pressed. Where that write fails, the
   page says *Save failed* with the reason, and leaves the setting in place, so the row stays and
-  can be reset again. The exception is a write that stopped at its last step, giving the new file its
-  name: the new file is then complete on the card, so the page shows the new values and the next read
-  of the model finishes the step. The same holds for *Save*. A switch or theme changed on the page and not saved yet stays as it is
+  can be reset again. A write can also stop at its last step, with the new file complete on the card
+  and only its name missing. The next read of the model finishes that step, so the new values then
+  stand although the write was reported as failed. The same holds for *Save*. A switch or theme changed on the page and not saved yet stays as it is
   after *Reset* and *Reset all*; *Reset all* removes the model's stored theme too.
 - *Back* with changes not saved asks first. Where the radio cannot show that question, the page
   stays open and says so, and nothing is lost.

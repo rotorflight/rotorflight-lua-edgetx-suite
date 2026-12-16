@@ -54,6 +54,7 @@ local Stubs = assert(loadfile("bin/accounting/stubs/edgetx.lua"))()
 local PAGE = "src/rfsuite/app/pages/settings/dashboard/overrides/page.lua"
 local BUILDER = "src/rfsuite/app/lib/dashboard_builder.lua"
 local SCAN_LIB = "src/rfsuite/app/pages/settings/dashboard/lib.lua"
+local EDIT_TARGET = "src/rfsuite/app/pages/settings/dashboard/edit_target.lua"
 local CONFIG_STORE = "src/rfsuite/lib/config_store.lua"
 local MODEL_LIST = "src/rfsuite/app/pages/settings/dashboard/model_list.lua"
 local MCU_A = "0123456789ABCDEF01234567"
@@ -104,6 +105,7 @@ local function sourceChunk(path, name)
       error("mutation anchor not found exactly once: " .. mutation[1])
     end
     text = string.sub(text, 1, first - 1) .. mutation[2] .. string.sub(text, last + 1)
+    mutation.handedOut = true
   end
   return assert(load(text, name))
 end
@@ -113,7 +115,15 @@ local function pageChunk() return sourceChunk(PAGE, "@overrides/page.lua") end
 -- One world: a card with the stores of A (connected), B, C, D (unreadable) and E.
 local function newWorld(opts)
   opts = opts or {}
+  _G.__rfsuite_config_store = nil
   Stubs.install(".")
+  -- A self-test change reaches a module whoever loads it, from the first load on.
+  local plainLoad = _G.loadScript
+  _G.loadScript = function(path, mode)
+    local changed = mutation and mutation.file and string.match(mutation.file, "^src/rfsuite(/.+)$")
+    if changed and string.sub(path, -#changed) == changed then return sourceChunk(mutation.file, "@" .. changed) end
+    return plainLoad(path, mode)
+  end
   Stubs.installTool()
   Stubs.reset()
   Stubs.clearCard()
@@ -147,9 +157,6 @@ local function newWorld(opts)
   _G.rfsuite.preferences = world.radio
   local realLoad = _G.loadScript
   _G.loadScript = function(path, mode)
-    -- A self-test change of a module the page loads itself.
-    local changed = mutation and mutation.file and string.match(mutation.file, "^src/rfsuite(/.+)$")
-    if changed and string.sub(path, -#changed) == changed then return sourceChunk(mutation.file, "@" .. changed) end
     if string.find(path, "ui/confirm_dialog.lua", 1, true) then
       return function()
         return { show = function(o)
@@ -1574,7 +1581,7 @@ local function run()
     assert(os.rename(cutLua, cutLua .. ".tmp"))
     local ini, tmp = readFile(oldIni), readFile(cutLua .. ".tmp")
     for _, record in ipairs(world.MP.listKnownModelIds()) do
-      check(record.mcuId ~= OLD and record.mcuId ~= CUT and record.form == nil, "unsettled stores: not in the plain list (" .. record.mcuId .. ")")
+      check(record.mcuId ~= OLD and record.mcuId ~= CUT and record.unsettled == nil, "unsettled stores: not in the plain list (" .. record.mcuId .. ")")
     end
     local writes = 0
     local rawOpen, rawRename, rawDel = io.open, _G.rename, _G.del
@@ -1658,7 +1665,12 @@ local function run()
   -- not there included, and the change is still unsaved.
   do
     local world = newWorld()
+    -- Without its switch written down: a Reset adds the key.
+    local noSwitch = world.MP.loadByMcuId(MCU_B, true)
+    noSwitch.dashboard.overrides, noSwitch.dashboard.model_override = nil, nil
+    assert(world.MP.saveByMcuId(MCU_B, noSwitch))
     local children = openModel(world, "Bravo")
+    check(select(2, world.Target.current()).dashboard.overrides == nil, "save refused by the card: the switch is not written down (instrument)")
     local before, fileBefore = copy(select(2, world.Target.current()).dashboard), readFile(world.paths.B)
     local realOpen = io.open
     io.open = function(path, mode) if mode == "w" and path == world.paths.B .. ".tmp" then return nil, "full" end return realOpen(path, mode) end
@@ -1673,10 +1685,49 @@ local function run()
     build(world)
     check(world.page.hasUnsavedChanges() == true, "save refused by the card: the change is still unsaved")
   end
+  -- The same for the connected model, whose table is the session's: as it was after a Save and after a
+  -- Reset that failed, at the first step or at the rename, and the next Save stores what the page shows.
+  for _, step in ipairs({ "open", "rename" }) do
+    local tag = "connected, " .. step .. " refused: "
+    local world = newWorld()
+    local a = world.session.modelPreferences
+    a.dashboard.cfg_system_default_v_min, a.dashboard.overrides, a.dashboard.model_override = 19, nil, nil
+    assert(world.MP.saveByMcuId(MCU_A, a))
+    local before = copy(a.dashboard)
+    local children = openModel(world, "Alpha (connected)")
+    local realOpen, rawRename = io.open, _G.rename
+    local name = string.match(world.paths.A, "[^/]+$")
+    local function refuse()
+      if step == "open" then
+        io.open = function(path, mode) if mode == "w" and string.find(path, name, 1, true) then return nil, "full" end return realOpen(path, mode) end
+      else
+        _G.rename = function(from, to) if string.sub(to, -#name) == name then return 1 end return rawRename(from, to) end
+      end
+    end
+    local function allow() io.open, _G.rename = realOpen, rawRename end
+    local pick = choice(children, "Theme")
+    pick.set(indexOf(pick, "Grid"))
+    refuse()
+    local report = save(world)
+    allow()
+    check(report ~= nil and report.ok ~= true and same(a.dashboard, before), tag .. "Save: the session's table is as before")
+    children = build(world)
+    check(world.page.hasUnsavedChanges() == true and shownValue(choice(children, "Theme")) == "Grid", tag .. "Save: the change stays on the page, unsaved")
+    local row
+    for _, c in ipairs(children) do if c.type == "button" and c.text == "Reset" then row = row or c end end
+    refuse()
+    if row then row.press() end
+    allow()
+    check(row ~= nil and same(a.dashboard, before), tag .. "Reset: the session's table is as before")
+    build(world)
+    check(save(world).ok == true, tag .. "the next Save goes through")
+    local after = world.MP.loadByMcuId(MCU_A, true).dashboard
+    check(after.model_theme_preflight == "system/grid" and after.cfg_system_default_v_min == 19, tag .. "what the page shows is stored")
+  end
   -- A model with only its former file, whose first Save here, or a later one with the former file still
   -- there, is cut off: the connect brings back that save and not the former file. A temporary file that is
   -- not whole does not stand in its way.
-  for _, way in ipairs({ "first", "later", "torn" }) do
+  for _, way in ipairs({ "first", "later", "torn", "torn, then saved" }) do
     local tag = "former file, " .. way .. ": "
     local world = newWorld()
     local CSmod = _G.rfsuite.require("lib/config_store.lua")
@@ -1687,6 +1738,9 @@ local function run()
     f:write("[craft]\nname = Oldie\n[dashboard]\noverrides = true\nmodel_theme_preflight = system/grid\n")
     f:close()
     local allowed = CSmod.migrationAllowed()
+    if string.sub(way, 1, 4) == "torn" then
+      f = assert(io.open(oldLua .. ".tmp", "w")) f:write("return { dashboard = {") f:close()
+    end
     local pick = choice(openModel(world, "Oldie"), "Theme")
     if way == "later" then
       pick.set(indexOf(pick, "Default"))
@@ -1695,8 +1749,10 @@ local function run()
     end
     local want = "system/urban"
     if way == "torn" then
-      f = assert(io.open(oldLua .. ".tmp", "w")) f:write("return { dashboard = {") f:close()
       want = "system/grid"
+    elseif way == "torn, then saved" then
+      pick.set(indexOf(pick, "Urban"))
+      check(save(world).ok == true, tag .. "the Save goes through")
     else
       pick.set(indexOf(pick, "Urban"))
       local rawRename = _G.rename
@@ -1934,15 +1990,16 @@ end
 if selfTest then
   local MUTATIONS = {
     { name = "stores not under their own name left out", 'MP.listKnownModelIds(true)', 'MP.listKnownModelIds()', file = MODEL_LIST },
-    { name = "the former file not read for the list", 'legacy = record.form == "ini"', 'legacy = false', file = MODEL_LIST },
-    { name = "a cut off save not read for the list", 'if record.form == "tmp" and', 'if false and', file = MODEL_LIST },
-    { name = "a save finished since the listing not found", 'prefs, info = reader:load(record.path, {', 'prefs, info = reader:load(record.form == "tmp" and record.path .. ".tmp" or record.path, {', file = MODEL_LIST },
+    { name = "the former file not read for the list", 'legacy = form == "former"', 'legacy = false', file = MODEL_LIST },
+    { name = "a cut off save not read for the list", 'form == "unfinished" and record.path .. ".tmp" or record.path', 'record.path', file = MODEL_LIST },
     { name = "a store that stops every read loads for ever", 'if record.reads <= STOPS_AT_ONE_STORE then', 'if true then', file = MODEL_LIST },
     { name = "an unreadable model that connects not read again", 'if records[i].mcuId == live and not records[i].error then', 'if records[i].mcuId == live then' },
-    { name = "the page goes back to values the card no longer holds", '  if err == "rename" then return end\n', '' },
+    { name = "a failed save's copy kept", 'target.prefs, target.store = nil, nil\n    log("error"', 'log("error"', file = EDIT_TARGET },
+    { name = "the connected model's table keeps a failed save", '  for k, v in pairs(base) do dashboard[k] = v end\n', '' },
     { name = "a key a failed save added stays", '    if base[k] == nil then dashboard[k] = nil end\n', '' },
-    { name = "the former file brought across over a newer save", 'if isWholeStore(luaPath .. TMP_SUFFIX) then return false end', '', file = CONFIG_STORE },
-    { name = "a torn temporary file stops the former one", 'if isWholeStore(luaPath .. TMP_SUFFIX) then', 'if readWhole(luaPath .. TMP_SUFFIX) ~= nil then', file = CONFIG_STORE },
+    { name = "the former file brought across over a newer save", 'if M.whichFile(luaPath) == "unfinished" then return false end', '', file = CONFIG_STORE },
+    { name = "a torn temporary file taken for a store", 'if tmp ~= nil and string.match(tmp,', 'if tmp ~= nil or string.match("",', file = CONFIG_STORE },
+    { name = "a former file not found", 'if former ~= path and fileExists(former) then return "former" end', '', file = CONFIG_STORE },
     { name = "the same model connected again not read again", '  if live == nil then ui.jobLive = nil end\n', '' },
     { name = "a press stopped part way opens the model", '          ui.record = record\n', '          ui.view = "model"\n          ui.record = record\n' },
     { name = "the pick named once only", 'if type(target) == "table" and target.mcuId == record.mcuId then target.label', 'if type(target) == "table" and not ui.readFor then target.label' },
@@ -1971,7 +2028,7 @@ if selfTest then
     { name = "a wakeup that takes no theme step", 'if ThemeLoad and ThemeLoad.step(ui, ui.runtime and ui.runtime.requestRebuild) then return end', 'if ui.themeScan then return end' },
     { name = "a Save taken before the themes are read", 'if ui.view ~= "model" or not ui.themes then return true end', 'if ui.view ~= "model" then return true end' },
     { name = "a duplicate name not told apart", 'if duplicates and duplicates[name] then', 'if false then' },
-    { name = "Reset all keeps the model's theme", '    for i = 1, #THEME_KEYS do modelDashboard[THEME_KEYS[i]] = "nil" end\n  end\n  local ok, err = saveModel', '  end\n  local ok, err = saveModel' },
+    { name = "Reset all keeps the model's theme", '    for i = 1, #THEME_KEYS do modelDashboard[THEME_KEYS[i]] = "nil" end\n  end\n  if saveModel', '  end\n  if saveModel' },
     { name = "a save without the model read for", 'local function modelTable()\n  return EditTarget.tableFor(ui.readFor)', 'local function modelTable()\n  return select(2, EditTarget.current())' },
     { name = "back leaves without asking", 'if modelEdited() then', 'if false then' },
     { name = "a user theme row opened for a model not connected", 'if theme and not connected and not themeEditsOffline(theme) then', 'if false then' },
@@ -1986,7 +2043,7 @@ if selfTest then
     { name = "a save drops a missing theme", 'if ui.config[key] ~= held[key] then d[key] = ui.config[key] end', 'if ui.config[key] ~= held[key] then d[key] = ui.notInstalled[key] and "nil" or ui.config[key] end' },
     { name = "a new store not read on its first connect", '    if not known then\n', '    if false then\n' },
     { name = "a connect while reading not read again", 'if ui.job.done and live ~= nil and live ~= ui.jobLive then', 'if false then' },
-    { name = "a failed save keeps the written values", '      afterFailedSave(d, base, err)\n', '' },
+    { name = "a failed save keeps the written values", '      putBack(d, base)\n', '' },
     { name = "the model page kept after leaving for the grid", 'if not intoTheme then', 'if false then' },
     { name = "the model page not drawn again on a connection change", 'if ui.view == "model" and ui.record and connectedId() ~= ui.builtLive', 'if false' },
     { name = "the order made in the build at once", 'local SORT_PER_PASS = 10', 'local SORT_PER_PASS = 100000' },
@@ -2025,7 +2082,9 @@ if selfTest then
     -- fails after it, since the code under test may swallow that error.
     local applies, setupErr = pcall(sourceChunk, mutation.file or PAGE, "@self-test")
     local ok, err = true, nil
+    mutation.handedOut = nil
     if applies then ok, err = pcall(run) end
+    if applies and not mutation.handedOut then applies, setupErr = false, "the changed source was never loaded" end
     print(string.format("self-test %s: %d of %d checks fail%s", m.name, failures, checks, ok and "" or (" (raised: " .. tostring(err) .. ")")))
     -- Caught is a check that failed. A raise alone is not: the change may not compile or apply.
     if not applies then print("  not set up: " .. tostring(setupErr)) end
