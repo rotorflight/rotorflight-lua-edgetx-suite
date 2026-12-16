@@ -2600,6 +2600,72 @@ do
     end)
   end
 
+  -- A's Save whose rename the card refuses: the whole new file is left under its temporary name, and that is
+  -- what the next read of A takes. Going back to the former theme is then a change, which the Save stores,
+  -- whether the page was drawn again after A's short absence or not.
+  for _, way in ipairs({ "drawn again", "not drawn again", "Back" }) do
+    case("47-6 " .. way, function()
+      local tag = "rename refused, " .. way .. ": "
+      local world = newWorld({ perPhase = true })
+      local children = openModel(world, "Alpha (connected)")
+      local theme = choice(children, "Theme")
+      theme.set(indexOf(theme, "Grid"))
+      local rename = _G.rename
+      _G.rename = function() return 1 end
+      local report = save(world)
+      _G.rename = rename
+      check(report ~= nil and report.ok ~= true and readFile(world.paths.A) == nil and readFile(world.paths.A .. ".tmp") ~= nil,
+        tag .. "said, the new file under its temporary name (instrument)")
+      children = build(world)
+      local inflight
+      theme, inflight = choice(children, "Theme"), choice(children, "Inflight Override")
+      theme.set(indexOf(theme, "Urban"))
+      if way == "Back" then
+        local asked = #world.dialogs
+        world.page.onBack({ requestRebuild = function() end })
+        check(#world.dialogs == asked + 1, tag .. "the former theme is asked about")
+        return
+      end
+      inflight.set(indexOf(inflight, "Deck"))
+      world.session.mcu_id, world.session.modelPreferences = MCU_A, world.MP.loadByMcuId(MCU_A, true)
+      check(world.session.modelPreferences.dashboard.model_theme_preflight == "system/grid", tag .. "A's next read takes the new file (instrument)")
+      if way == "drawn again" then build(world) end
+      report = save(world)
+      local stored = world.MP.loadByMcuId(MCU_A, true).dashboard
+      check(report ~= nil and report.ok == true and stored.model_theme_preflight == "system/urban" and stored.model_theme_inflight == "system/deck",
+        tag .. "what the page shows is stored (" .. tostring(stored.model_theme_preflight) .. ", " .. tostring(stored.model_theme_inflight) .. ")")
+    end)
+  end
+
+  -- A's Reset all stopped before its write, and the page left at once, by Back or closed: the session's table
+  -- is whole again, so the next page that saves it stores no half Reset. Left open, the page asks to be drawn.
+  for _, way in ipairs({ "Back", "closed", "open" }) do
+    case("47-7 " .. way, function()
+      local world = newWorld()
+      local children = openModel(world, "Alpha (connected)")
+      local before = copy(world.session.modelPreferences.dashboard)
+      local all
+      for _, c in ipairs(children) do if c.type == "button" and c.text == "Reset all" then all = c end end
+      world.answer = "onConfirm"
+      local realSave = world.Target.save
+      world.Target.save = function() error("CPU limit", 0) end
+      local ok = pcall(all.press)
+      world.Target.save, world.answer = realSave, nil
+      check(not ok and not same(world.session.modelPreferences.dashboard, before), "Reset all stopped, " .. way .. ": half done in the table (instrument)")
+      local asked = world.rebuilds
+      if way == "Back" then
+        world.page.onBack({ requestRebuild = function() end })
+      elseif way == "closed" then
+        world.page.onClose()
+      else
+        world.page.wakeup()
+        check(world.rebuilds > asked, "Reset all stopped, open: the page asks to be drawn")
+        build(world)
+      end
+      check(same(world.session.modelPreferences.dashboard, before), "Reset all stopped, " .. way .. ": the table holds what is stored")
+    end)
+  end
+
   -- 48. The card refuses a model's former file at one connect; at the next one, in the same Lua state, it is
   -- read, and the model can be opened.
   case("48", function()
@@ -2755,9 +2821,17 @@ if selfTest then
     { name = "a stopped Save taken back although it is stored", at = "47-3", '  local stored = EditTarget.readStored()\n', '  local stored = nil\n' },
     { name = "a file left under its temporary name not taken for stored", at = "47-4 drawn again", file = "src/rfsuite/app/pages/settings/dashboard/edit_target.lua",
       '  if CS.whichFile(path) == "unfinished" then path = path .. ".tmp" end\n', '' },
+    { name = "a refused Save's values written only where they differ", at = "47-6 not drawn again",
+      'if unsaved[key] or ui.config[key] ~= held[key] then', 'if ui.config[key] ~= held[key] then' },
+    { name = "a refused Save's values replaced by the next build", at = "47-6 drawn again",
+      ' or (ui.unsaved ~= nil and ui.unsaved[key] == true))', ')' },
+    { name = "a refused Save's values not asked about by Back", at = "47-6 Back", '  if ui.unsaved then return true end\n', '' },
+    { name = "a stopped Reset forgotten by Back", at = "47-7 Back", '  local function toList()\n    settleOwedWrite()\n', '  local function toList()\n' },
+    { name = "a stopped Reset forgotten at the close", at = "47-7 closed", '  if EditTarget then settleOwedWrite() end\n', '' },
+    { name = "no build asked for after a stopped Reset", at = "47-7 open", '  if ui.writeOwed then askOnce("owed") end\n', '' },
     { name = "a former file refused once taken for gone", at = "48", file = "src/rfsuite/lib/config_store.lua",
       '    if hasContent(iniPath) then\n      info.unread = true\n      return nil\n    end\n', '' },
-    { name = "the last model's values taken for the next one's changes", at = "49", '    -- The next model has no values here until its own are read.\n    ui.config, ui.writeOwed = {}, nil\n', '' },
+    { name = "the last model's values taken for the next one's changes", at = "49", '    -- The next model has no values here until its own are read.\n    ui.config, ui.writeOwed, ui.unsaved = {}, nil, nil\n', '' },
     { name = "defaults taken over a copy read before", at = "40-stopped", file = "src/rfsuite/app/pages/settings/dashboard/edit_target.lua",
       'type(prefs) == "table" and prefs.loadError == nil then return s.mcu_id end', 'type(prefs) == "table" then return s.mcu_id end' },
     { name = "a stopped read not marked", at = "40-stopped", file = "src/rfsuite/lib/model_preferences.lua",
@@ -2835,7 +2909,7 @@ if selfTest then
     { name = "the list not sorted again", at = "26", 'if ui.job.done and ui.rows and (ui.rowsLive ~= live or ui.rowsLiveName ~= liveCraftName()) then', 'if ui.job.done and ui.rows and ui.rowsLiveName ~= liveCraftName() then' },
     { name = "the list not rebuilt on a connect", at = "26", '  elseif ui.rows and (ui.rowsLive ~= connectedId() or ui.rowsLiveName ~= liveCraftName()) then', '  elseif ui.rows and ui.rowsLiveName ~= liveCraftName() then' },
     { name = "the missing entry not restored", at = "11", 'nextPath = ui.notInstalled and ui.notInstalled[key] or nil', 'nextPath = nil' },
-    { name = "a save drops a missing theme", at = "2", 'if ui.config[key] ~= held[key] then d[key] = ui.config[key] end', 'if ui.config[key] ~= held[key] then d[key] = ui.notInstalled[key] and "nil" or ui.config[key] end' },
+    { name = "a save drops a missing theme", at = "2", '        d[key] = ui.config[key]\n', '        d[key] = ui.notInstalled[key] and "nil" or ui.config[key]\n' },
     { name = "a new store not read on its first connect", at = "10b", '    if not known then\n', '    if false then\n' },
     { name = "a connect while reading not read again", at = "10b", 'if ui.job.done and live ~= nil and live ~= ui.jobLive then', 'if false then' },
     { name = "a failed save keeps the written values", at = "10c", '      putBack(d, base)\n', '' },
@@ -2844,7 +2918,7 @@ if selfTest then
     { name = "a row without a button measured for where it wraps", at = "28b", '    text = fitToWidth(name, SMLSIZE, w - textWidth(tail, SMLSIZE)) .. tail\n  }\n  return NOTE_LINE_H\n', '    text = fitToWidth(name, SMLSIZE, w - textWidth(tail, SMLSIZE)) .. tail\n  }\n  Controls.estimateWrappedTextHeight(name .. tail, w, SMLSIZE)\n  Controls.estimateWrappedTextHeight("Ag", w, SMLSIZE)\n  return NOTE_LINE_H\n' },
     { name = "the order made in the build at once", at = "29", 'local SORT_PER_PASS = 10', 'local SORT_PER_PASS = 100000' },
     { name = "a step past the last store", at = "16", 'if job.records ~= nil and job.read >= job.total then', 'if false then', file = MODEL_LIST },
-    { name = "Save writes every key from the page", at = "17", 'if ui.config[key] ~= held[key] then d[key] = ui.config[key] end', 'd[key] = ui.config[key]' },
+    { name = "Save writes every key from the page", at = "17", 'if unsaved[key] or ui.config[key] ~= held[key] then', 'if true then' },
     { name = "a module the probe cannot ask refused", at = "19", 'local answer = true\n', 'local answer = false\n' },
     { name = "a missing phase theme has no settings row", at = "19", 'if not DashboardLib.getThemeByPath(ui.themes, path) then path = "system/default" end', '' },
     { name = "the bar loses the list's id", at = "18", 'ui.recordName, ui.recordId = rowName, rowSuffix', 'ui.recordName, ui.recordId = rowName, ""' },

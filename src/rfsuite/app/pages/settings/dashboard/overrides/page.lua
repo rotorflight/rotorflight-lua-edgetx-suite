@@ -694,7 +694,7 @@ local function refreshModelHalf(id, prefs, fresh)
   local moved = held == nil
   for i = 1, #MODEL_KEYS do
     local key = MODEL_KEYS[i]
-    local pending = held ~= nil and ui.config[key] ~= held[key]
+    local pending = held ~= nil and (ui.config[key] ~= held[key] or (ui.unsaved ~= nil and ui.unsaved[key] == true))
     if held ~= nil and held[key] ~= stored[key] then moved = true end
     if not pending then ui.config[key] = stored[key] end
   end
@@ -824,6 +824,9 @@ local function setTheme(key, id)
 end
 
 local function modelEdited()
+  -- What a Save the card refused was to write stays unsaved until a Save goes through, whatever is chosen
+  -- for it meanwhile: the file may have taken it, under its own name or the temporary one.
+  if ui.unsaved then return true end
   local held = ui.held or {}
   for i = 1, #MODEL_KEYS do
     if ui.config[MODEL_KEYS[i]] ~= held[MODEL_KEYS[i]] then return true end
@@ -855,6 +858,8 @@ local function settleOwedWrite()
   if not owed then return end
   local stored = EditTarget.readStored()
   putBack(owed.dashboard, stored and type(stored.dashboard) == "table" and stored.dashboard or owed.base)
+  -- The page takes the same for stored; what is changed on it beside that stays open.
+  if ui.held and ui.readFor then refreshModelHalf(ui.readFor, owed) end
   ui.writeOwed = nil
 end
 
@@ -1173,6 +1178,7 @@ end
 function M.wakeup(ctx)
   -- The installed themes first, a few per pass (theme_load.lua).
   if ThemeLoad and ThemeLoad.step(ui, ui.runtime and ui.runtime.requestRebuild) then return end
+  if ui.writeOwed then askOnce("owed") end
   if ui.view ~= "list" then
     -- A model page drawn before its model's board identified, or before another one dropped: drawn
     -- again, so its bar and its rows follow the connection.
@@ -1213,18 +1219,23 @@ function M.onSave(ctx)
     ui.writeOwed = { dashboard = d, base = base }
     -- Only what was changed on the page goes into the table, which was just read from the file:
     -- a value changed in the file since the page read it, and not here, stays as the file has it.
-    local held = ui.held or {}
-    if ui.config.overrides ~= held.overrides then
+    local held, unsaved, wrote = ui.held or {}, ui.unsaved or {}, {}
+    if unsaved.overrides or ui.config.overrides ~= held.overrides then
+      wrote.overrides = true
       d.overrides = ui.config.overrides == true
       d.model_override = ui.config.overrides == true
     end
     for i = 1, #THEME_KEYS do
       local key = THEME_KEYS[i]
-      if ui.config[key] ~= held[key] then d[key] = ui.config[key] end
+      if unsaved[key] or ui.config[key] ~= held[key] then
+        wrote[key] = true
+        d[key] = ui.config[key]
+      end
     end
     ok, err = EditTarget.save(ui.readFor)
     if not ok then
       putBack(d, base)
+      ui.unsaved = wrote
       log("warn", "model page: %s not saved (%s), its values stay unsaved", tostring(ui.readFor), tostring(err))
     end
     ui.writeOwed = nil
@@ -1232,6 +1243,7 @@ function M.onSave(ctx)
   -- Still the model picked here, and its file could not be read: that is the card's, not the link's.
   local unreadable = type(modelPrefs) ~= "table" and ui.readFor ~= nil and EditTarget.picked() == ui.readFor
   if ok then
+    ui.unsaved = nil
     -- What was saved is the baseline now; a missing theme replaced by this save stays offered.
     refreshModelHalf(ui.readFor, modelPrefs)
     -- A line left by a Reset that failed is answered by this save.
@@ -1256,10 +1268,11 @@ end
 function M.onBack(ctx)
   if ui.view ~= "model" then return false end
   local function toList()
+    settleOwedWrite()
     ui.view = "list"
     ui.record, ui.recordName, ui.recordId, ui.readFor, ui.notice, ui.held = nil, nil, nil, nil, nil, nil
     -- The next model has no values here until its own are read.
-    ui.config, ui.writeOwed = {}, nil
+    ui.config, ui.writeOwed, ui.unsaved = {}, nil, nil
     ui.job, ui.rows, ui.rowsLive, ui.jobLive, ui.sort, ui.dupes = nil, nil, nil, nil, nil, nil
     ui.dirty = false
     if EditTarget then EditTarget.clear() end
@@ -1334,13 +1347,14 @@ function M.onClose(ctx)
   -- unwinding the menu -- the next visit starts at the list, with nothing picked.
   local nextId = ctx and ctx.menu and type(ctx.menu.getCurrentMenuId) == "function" and ctx.menu.getCurrentMenuId() or nil
   local intoTheme = type(nextId) == "string" and string.find(nextId, "^settings_dashboard_model_") ~= nil
+  if EditTarget then settleOwedWrite() end
   if not intoTheme then
     if ui.view == "model" then log("debug", "model page left for %s: the next visit starts at the list", tostring(nextId)) end
     ui.view = "list"
     ui.record, ui.recordName, ui.recordId, ui.readFor, ui.held, ui.notInstalled, ui.builtLive = nil, nil, nil, nil, nil, nil, nil
     ui.rowsLiveName = nil
     ui.listPage = nil
-    ui.config, ui.writeOwed = {}, nil
+    ui.config, ui.writeOwed, ui.unsaved = {}, nil, nil
     if EditTarget then EditTarget.clear() end
   end
   if Common then
