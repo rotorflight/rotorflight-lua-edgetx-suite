@@ -1207,6 +1207,27 @@ local function run()
     local c30, c80 = drawCost(25), drawCost(75)
     check(c80 < c30 * 1.15, "list build: 80 models cost about what 30 do (" .. c30 .. " -> " .. c80 .. ")")
   end
+  -- 28b. A page full of rows without a button, models to be connected first and unreadable ones, costs no
+  -- more than a page of buttons: each row is one measured line, not a note measured for where it wraps.
+  do
+    local world = newWorld()
+    for i = 1, 40 do
+      local path = world.MP.buildPath(string.format("%024X", 700000 + i))
+      local f = assert(io.open(i % 2 == 0 and (string.gsub(path, "%.lua$", ".ini")) or path, "w"))
+      f:write(i % 2 == 0 and string.format("[craft]\nname = Aaron with a long name %02d\n", i) or "not a store {")
+      f:close()
+    end
+    local _, drawn = readAll(world, 300)
+    local rows = 0
+    for _, c in ipairs(drawn) do
+      if c.type == "label" and (string.find(c.text, " - Connect once to edit", 1, true) or string.find(c.text, "Unreadable (", 1, true)) then rows = rows + 1 end
+    end
+    local n = 0
+    debug.sethook(function() n = n + 1 end, "", 1)
+    build(world)
+    debug.sethook()
+    check(rows >= 20 and n < 8000, "list build: " .. rows .. " rows without a button stay cheap (" .. n .. " instructions, bound 8000)")
+  end
 
   -- 29. One wakeup puts at most ten stores in order.
   do
@@ -2072,6 +2093,7 @@ if selfTest then
     { name = "a failed save keeps the written values", '      putBack(d, base)\n', '' },
     { name = "the model page kept after leaving for the grid", 'if not intoTheme then', 'if false then' },
     { name = "the model page not drawn again on a connection change", 'if ui.view == "model" and ui.record and connectedId() ~= ui.builtLive', 'if false' },
+    { name = "a row without a button measured for where it wraps", '    text = fitToWidth(name, SMLSIZE, w - textWidth(tail, SMLSIZE)) .. tail\n  }\n  return NOTE_LINE_H\n', '    text = fitToWidth(name, SMLSIZE, w - textWidth(tail, SMLSIZE)) .. tail\n  }\n  Controls.estimateWrappedTextHeight(name .. tail, w, SMLSIZE)\n  Controls.estimateWrappedTextHeight("Ag", w, SMLSIZE)\n  return NOTE_LINE_H\n' },
     { name = "the order made in the build at once", 'local SORT_PER_PASS = 10', 'local SORT_PER_PASS = 100000' },
     { name = "a step past the last store", 'if job.records ~= nil and job.read >= job.total then', 'if false then', file = MODEL_LIST },
     { name = "Save writes every key from the page", 'if ui.config[key] ~= held[key] then d[key] = ui.config[key] end', 'd[key] = ui.config[key]' },
