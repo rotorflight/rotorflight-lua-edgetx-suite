@@ -421,6 +421,7 @@ local function drivePage(pageSource)
   end
   local page = pageSource and assert(load(pageSource, "@" .. PAGE_PATH))() or assert(loadfile(PAGE_PATH))()
   local ctx = { requestRebuild = function() d.rebuilds = d.rebuilds + 1 end }
+  getVersion = function() return "2.12.6", "stub", 2, 12, 6 end
   function d.build()
     page.build({ children = {}, x = 0, y = 0, w = 480, i18n = nil, requestRebuild = ctx.requestRebuild })
   end
@@ -429,6 +430,8 @@ local function drivePage(pageSource)
     page.wakeup(ctx)
     if d.rebuilds > before then d.build() end
   end
+  -- A pass whose drawing has not happened yet: the controls on screen are still the ones before.
+  function d.wake() page.wakeup(ctx) end
   function d.identify(id, battery)
     d.session.mcu_id = id
     d.session.modelPreferences = { battery = battery, dashboard = {} }
@@ -440,7 +443,7 @@ local function drivePage(pageSource)
   function d.save()
     d.last = nil
     local n = #d.saves
-    page.onSave({ reportSave = function(outcome) d.last = outcome end })
+    d.answer = page.onSave({ reportSave = function(outcome) d.last = outcome end })
     return #d.saves > n and d.saves[#d.saves] or nil
   end
   d.dirty = page.hasUnsavedChanges
@@ -557,6 +560,11 @@ local function lateIdChecks(pageSource)
     d.pass()
     d.identify("B", { flighttime = 90, alert_type = 2 })
     if seen then d.pass() end
+    if not seen then
+      c("another one answers, Save came first: nothing is written and it does not say saved",
+        d.save() == nil and d.answer == false and d.last ~= nil and d.last.ok ~= true, d.last and tostring(d.last.ok))
+      d.pass()
+    end
     local s = d.save()
     c("another one answers, " .. (seen and "the page saw it" or "Save came first") .. ": its file keeps its own values",
       s ~= nil and s.board == "B" and stored(s, "flighttime") == 90 and stored(s, "alert_type") == 2,
@@ -731,6 +739,7 @@ local function lateIdChecks(pageSource)
       d.build()
       d.pass()
       if start.alert_type then d.rows["BEC Voltage Alert"].set(76) end
+      d.rows["Timer"].set(45)
       d.rows["Alert Type"].set(2)
       local live = d.session.modelPreferences
       local n, ok = 0, nil
@@ -743,8 +752,8 @@ local function lateIdChecks(pageSource)
         debug.sethook()
       end)
       local b = live.battery
-      local old = b.alert_type == start.alert_type and b.becalertvalue == start.becalertvalue and b.rxalertvalue == start.rxalertvalue
-      local new = b.alert_type == 2 and b.becalertvalue == (start.alert_type and 76 or 65) and b.rxalertvalue == (start.alert_type and 74 or 75)
+      local old = b.alert_type == start.alert_type and b.flighttime == start.flighttime and b.becalertvalue == start.becalertvalue and b.rxalertvalue == start.rxalertvalue
+      local new = b.alert_type == 2 and b.flighttime == 45 and b.becalertvalue == (start.alert_type and 76 or 65) and b.rxalertvalue == (start.alert_type and 74 or 75)
       if not old and not new then mixed = mixed + 1 end
       if ok then through, kept = true, b.smartfuel_source break end
       stops = stops + 1
@@ -784,6 +793,71 @@ local function lateIdChecks(pageSource)
     c("another board while a number is turned: the page is drawn again at once", d.rebuilds == before + 1 and d.rows["Timer"].get() == 90,
       d.rows["Timer"].get())
   end
+  -- Another board answers while the editor is open: what it still sends before the page is drawn again was
+  -- meant for the one before.
+  for _, turned in ipairs({ true, false }) do
+    local d = drivePage(pageSource)
+    local tag = "another board, the editor " .. (turned and "turned" or "only opened")
+    d.identify("A", { flighttime = 300, alert_type = 0 })
+    d.build()
+    d.pass()
+    if turned then d.rows["Timer"].click(200) end
+    d.identify("B", { flighttime = 90, alert_type = 0 })
+    d.wake()
+    d.rows["Timer"].click(210)
+    d.rows["Alert Type"].set(2)
+    d.build()
+    c(tag .. ": a click before the page is drawn again changes nothing", d.rows["Timer"].get() == 90 and d.dirty() == false,
+      d.rows["Timer"].get())
+    d.rows["Timer"].set(100)
+    local s = d.save()
+    c(tag .. ": after it a change is taken and saved", stored(s, "flighttime") == 100 and stored(s, "alert_type") == 0 and s.board == "B",
+      stored(s, "flighttime"))
+  end
+  -- The pass that sees the other board is stopped at any line, and the first one is back on the next.
+  do
+    local stops, stuck, through = 0, 0, false
+    for line = 1, 300 do
+      local d = drivePage(pageSource)
+      d.identify("A", { flighttime = 300, alert_type = 0 })
+      d.build()
+      d.pass()
+      d.rows["Alert Type"].set(1)
+      d.identify("B", { flighttime = 90, alert_type = 0 })
+      local n = 0
+      local ok = pcall(function()
+        debug.sethook(function()
+          n = n + 1
+          if n == line then debug.sethook() error("CPU limit (simulated)", 0) end
+        end, "l")
+        d.wake()
+        debug.sethook()
+      end)
+      d.identify("A", { flighttime = 300, alert_type = 0 })
+      d.pass()
+      d.pass()
+      d.rows["Timer"].set(150)
+      local s = d.save()
+      if not (s and s.board == "A" and s.file.flighttime == 150 and d.answer == true) then stuck = stuck + 1 end
+      if ok then through = true break end
+      stops = stops + 1
+    end
+    c("another board's pass stopped at any line: it was stopped and got through in the end (control)", stops > 10 and through, stops)
+    c("another board's pass stopped at any line, the first one back: the page takes a change and saves it", stuck == 0, stuck .. " of " .. stops)
+  end
+  -- Before EdgeTX 2.11.5 nothing tells that an editor was closed.
+  do
+    local d = drivePage(pageSource)
+    getVersion = function() return "2.11.4", "stub", 2, 11, 4 end
+    d.build()
+    d.pass()
+    d.rows["Timer"].click(5)
+    d.identify("A", { flighttime = 300, alert_type = 1 })
+    local before = d.rebuilds
+    d.pass()
+    c("EdgeTX 2.11.4, the id comes while a number is turned: the page is drawn again at once",
+      d.rebuilds == before + 1 and d.rows["Alert Type"].get() == 1 and d.rows["Timer"].get() == 5, d.rebuilds - before)
+  end
   do
     local d = drivePage(pageSource)
     d.build()
@@ -805,6 +879,7 @@ local function lateIdChecks(pageSource)
     d.failWrites = true
     local tried = d.save()
     c("a write that fails: it was tried and is reported", tried ~= nil and d.last ~= nil and d.last.ok ~= true)
+    c("a write that fails: the page answers false", d.answer == false, d.answer)
     local before = d.rebuilds
     d.pass()
     c("a write that fails: the change stays unsaved and the page is not drawn again",

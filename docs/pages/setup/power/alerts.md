@@ -34,9 +34,10 @@ controller answers. While the tool reads the model as armed, *Setup* is locked a
   because the file cannot be written stays in force in the running suite, although the file does not
   hold it.
 - **The stored values can come a moment after the page.** Opened before the flight controller has been
-  identified, the page shows the defaults; the rows take the stored values as soon as it has, and a row
-  changed until then keeps the change. If another flight controller answers than the one
-  identified before, unsaved changes are dropped and the page shows that one's values.
+  identified, the page shows the defaults; the rows take the stored values as soon as it has
+  (while a number is being turned, once that is done), and a row changed until then keeps the change. If another flight controller answers than the one
+  identified before, unsaved changes are dropped, a Save made at that moment says
+  *Save failed*, and the page shows that one's values.
 - **The timer counts armed time.** On the dashboard it reads the flight's own armed time, which
   starts again from zero on the next flight, so the callout can come again there. Each RFSuite dashboard
   on the radio makes it for itself. Where the tool runs on its own, it counts from the moment it first sees the model armed. A tool opened in the

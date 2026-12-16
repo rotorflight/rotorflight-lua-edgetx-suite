@@ -225,10 +225,16 @@ local function followStored()
 	local board = connectedBoardId()
 	local signature = buildSessionSignature()
 	local otherBoard = board ~= nil and ui.config.board ~= nil and board ~= ui.config.board
+	if otherBoard then
+		-- Until the page is drawn again its controls are the ones of the flight controller before. The
+		-- drawing is owed first, so that a call stopped after the mark cannot leave it standing.
+		ui.runtime.editing = nil
+		ui.runtime.rebuildOwed = true
+		ui.runtime.stale = (ui.dirty or ui.runtime.stale == "dropped") and "dropped" or "shown"
+	end
 	if otherBoard and ui.dirty then
 		logWarn("another flight controller answered: the unsaved changes are dropped")
 		ui.runtime.edited = {}
-		ui.runtime.editing = nil
 		ui.dirty = false
 	end
 	if ui.dirty and ui.config.read then return end
@@ -249,6 +255,7 @@ end
 local function getAlertTypeSetter()
 	if ui.runtime.alertTypeSet then return ui.runtime.alertTypeSet end
 	ui.runtime.alertTypeSet = function(value)
+		if ui.runtime.stale then return end
 		local nextValue = clampInt(value, ALERT_TYPE_MIN, ALERT_TYPE_MAX, 0)
 		if ui.config.alert_type == nextValue then return end
 		ui.config.alert_type = nextValue
@@ -257,7 +264,21 @@ local function getAlertTypeSetter()
 	return ui.runtime.alertTypeSet
 end
 
--- A number row's `set` runs on every click while its editor is open, `edited` once it is closed.
+-- A number row's `set` runs on every click while its editor is open, `edited` once it is closed. EdgeTX
+-- calls that from 2.11.5 on; before it nothing would end the wait, so none is begun there.
+local tellsEditClosed = nil
+local function editing()
+	if tellsEditClosed == nil then
+		tellsEditClosed = false
+		if type(getVersion) == "function" then
+			local _, _, maj, minor, rev = getVersion()
+			maj, minor, rev = tonumber(maj) or 0, tonumber(minor) or 0, tonumber(rev) or 0
+			tellsEditClosed = maj > 2 or (maj == 2 and (minor > 11 or (minor == 11 and rev >= 5)))
+		end
+	end
+	return tellsEditClosed or nil
+end
+
 local function editClosed()
 	ui.runtime.editing = nil
 end
@@ -265,11 +286,12 @@ end
 local function getFlightTimeSetter()
 	if ui.runtime.flightTimeSet then return ui.runtime.flightTimeSet end
 	ui.runtime.flightTimeSet = function(value)
+		if ui.runtime.stale then return end
 		local nextValue = clampInt(value, ALERT_TIMER_MIN, ALERT_TIMER_MAX, ALERT_TIMER_OFF)
 		if ui.config.flighttime == nextValue then return end
 		ui.config.flighttime = nextValue
 		markDirty("flighttime")
-		ui.runtime.editing = true
+		ui.runtime.editing = editing()
 	end
 	return ui.runtime.flightTimeSet
 end
@@ -277,11 +299,12 @@ end
 local function getBecAlertSetter()
 	if ui.runtime.becAlertSet then return ui.runtime.becAlertSet end
 	ui.runtime.becAlertSet = function(value)
+		if ui.runtime.stale then return end
 		local nextValue = clampInt(value, ALERT_VOLT_MIN, ALERT_VOLT_MAX, 65)
 		if ui.config.becalertvalue == nextValue then return end
 		ui.config.becalertvalue = nextValue
 		markDirty("becalertvalue")
-		ui.runtime.editing = true
+		ui.runtime.editing = editing()
 	end
 	return ui.runtime.becAlertSet
 end
@@ -289,11 +312,12 @@ end
 local function getRxAlertSetter()
 	if ui.runtime.rxAlertSet then return ui.runtime.rxAlertSet end
 	ui.runtime.rxAlertSet = function(value)
+		if ui.runtime.stale then return end
 		local nextValue = clampInt(value, ALERT_VOLT_MIN, ALERT_VOLT_MAX, 75)
 		if ui.config.rxalertvalue == nextValue then return end
 		ui.config.rxalertvalue = nextValue
 		markDirty("rxalertvalue")
-		ui.runtime.editing = true
+		ui.runtime.editing = editing()
 	end
 	return ui.runtime.rxAlertSet
 end
@@ -356,11 +380,12 @@ function M.onReload()
 end
 
 local function reportSaveFailure(ctx, err)
-	logWarn("save failed: " .. tostring(err))
+	logWarn("save failed: " .. tostring(err or "the changes were made for another flight controller"))
 	if ctx and type(ctx.reportSave) == "function" then
 		ctx.reportSave({
 			title = pageText(ctx.i18n, "save_error_title", "Error"),
-			message = pageText(ctx.i18n, "save_error_message", "Save failed") .. ": " .. modelSaveReason(ctx.i18n, err)
+			message = pageText(ctx.i18n, "save_error_message", "Save failed")
+				.. (err and ": " .. modelSaveReason(ctx.i18n, err) or "")
 		})
 	end
 end
@@ -376,6 +401,11 @@ function M.onSave(ctx)
 		PowerModelPreferences.resolveMcuId(session)
 	end
 	followStored()
+	if ui.runtime.stale == "dropped" then
+		-- The changes were made for another flight controller and are gone: nothing of them is saved.
+		reportSaveFailure(ctx)
+		return false
+	end
 	local batteryPrefs = getBatteryPrefs(session)
 	if not batteryPrefs or isUnread(session) then
 		reportSaveFailure(ctx, connectedBoardId() and "unavailable" or "missing_mcu_id")
@@ -434,6 +464,7 @@ function M.build(ctx)
 	ui.runtime.requestRebuild = ctx and ctx.requestRebuild or nil
 	ui.runtime.openHelp = ctx and ctx.openHelp or nil
 	ui.runtime.editing = nil
+	ui.runtime.stale = nil
 
 	local children = ctx.children
 	local x = ctx.x
