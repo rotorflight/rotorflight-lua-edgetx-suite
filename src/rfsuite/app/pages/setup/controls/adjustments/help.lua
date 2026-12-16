@@ -12,7 +12,7 @@ return function(ctx)
   local t = Common and Common.pageT("setup_adjustments") or function(_, _, fb) return fb end
   local i18n = ctx.i18n
 
-  local help_p1 = t(i18n, "help_p1", "Configure adjustment function ranges and channels; Save writes every changed range and then the EEPROM.")
+  local help_p1 = t(i18n, "help_p1", "Configure adjustment function ranges and channels; Save writes every changed range, or none while a changed one in use needs a channel.")
 
   return {
     title = t(i18n, "help_title", "Adjustments Help"),
