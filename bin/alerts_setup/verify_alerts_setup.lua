@@ -1033,6 +1033,30 @@ local function runAt(W, H, lang)
     check(tried > 20 and kept2, true, "a close was stopped and the host kept the page (instrument)")
     set(false); events.tpwr_max, events.link_haptic, events.link_repeat = nil, nil, nil
 
+    -- A number the radio stops taking halfway: what its row then holds is either the old value or unsaved.
+    wrong, tried, at = "", 0, 1
+    local took = 0
+    while wrong == "" do
+      set(false); events.lq_alert, events.lq_warn, events.lq_critical = true, 70, 50
+      open(LINK, 10)
+      for _ = 1, MAX_PRESSES do
+        if all("numberEdit")[1] or not button("Continue") then break end
+        button("Continue").press(); passes(8)
+      end
+      local warning = all("numberEdit")[1]
+      local stopped = stoppedAt(at, function() warning.set(80) end)
+      local holds = configOf("link").config.lq_warn
+      if holds ~= 70 then
+        took = took + 1
+        if not getPage().hasUnsavedChanges() then wrong = at .. ": the row holds " .. tostring(holds) .. " and nothing is unsaved" end
+      end
+      if not stopped then break end
+      tried, at = tried + 1, at + 1
+    end
+    check(wrong, "", "a number stopped at any instruction is not lost unseen")
+    check(tried > 5 and took > 1, true, "it was stopped before and after it took the value (instrument)")
+    set(false); events.lq_warn, events.lq_critical = nil, nil
+
     -- Continue pressed once more before its card is gone from the screen: the next card is the topic's
     -- last, and the second press must not save there.
     events.telemetry_lost = true
