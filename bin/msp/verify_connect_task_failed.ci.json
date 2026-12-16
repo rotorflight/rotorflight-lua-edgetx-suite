@@ -1,0 +1,7 @@
+{
+  "id": "connect-task-failed",
+  "name": "A connect task whose request was not answered is counted as failed",
+  "commands": [
+    "lua5.3 bin/msp/verify_connect_task_failed.lua"
+  ]
+}

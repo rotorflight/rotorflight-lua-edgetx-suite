@@ -129,6 +129,9 @@ Each of these categories is a folder with a `manifest.lua`, a `tasks.lua` that r
   while it waits. If the fourth attempt also times out, the task is marked failed and skipped. A
   failed task counts towards `done` in `getProgress()`, and `failed` says how many of those gave
   up.
+- A task that completes while its optional `hasFailed()` returns true is marked failed rather than
+  complete, in the same pass. The chain moves on as it does after a timeout, and the task counts
+  towards `failed`.
 - `reset()` (on disconnect, and on every arm or disarm edge for that edge's runner) marks every
   task as not done and calls each loaded module's `reset()`.
 
@@ -140,17 +143,31 @@ function M.wakeup(args) end   -- called once per wakeup while this task is the c
                               -- args.context is "tool" or "widget". Do not keep `args` and do
                               -- not write to it: the same table is reused for every call.
 function M.isComplete() end   -- true once the work is finished or deliberately stopped
+function M.hasFailed() end    -- optional; true when it finished without what it asked for
 function M.reset() end        -- optional; forget everything, so the next run starts fresh
 return M
 ```
 
-`isComplete()` returning true means the task is finished with, not that its read succeeded. The
-`status` task, for one, reports complete on an MSP error too, so `failed` in the progress counts
-tasks that timed out, not every read that failed.
+`isComplete()` returning true means the task is finished with, not that its read succeeded. A task
+whose request the flight controller never answered also completes, so the chain is not held up,
+and so does one whose reply its parser rejects (a reply too short for the data; the firmware's
+`msp.c` writes these replies at a fixed length the parsers accept, so such a reply is a damaged
+one); both say so through `hasFailed()`: the runner then counts it in `failed`, and the connection status
+shows the warning symbol with the number of steps not completed. A task that skips its read on
+purpose, for an MSP API version that has no such read, completes without failing. So does a task
+whose command the firmware compiles only with a feature (`rtc`, `esc_sensor_config`,
+`smartfuel_config`) when the queue gives its request up as `"refused"` (an error reply came back):
+that is a build without the feature. For every other task an error reply is a failed read.
+A wrapper in the category folder that hands `isComplete()` on to a shared module hands
+`hasFailed()` on as well (`onconnect/tasks/status.lua`).
 
 A task that sends an MSP request latches it in a module-local flag, so it does not send the
 request again on the next wakeup. If the queue drops the request (reason `"cleared"`), it
-releases the latch so the next wakeup sends again (`common/status.lua` shows the pattern). The
+releases the latch so the next wakeup sends again, and that is not a failure. Any other reason
+the queue gives up the request for ends the task with `hasFailed()` true (`common/status.lua`
+shows the pattern), apart from `"refused"` in the three feature-dependent tasks above.
+A request a task queues after it has completed, such as
+the governor feature read that trails `governor_config`, cannot fail the task and only logs. The
 runner's 25 s start when the task starts, and the queue starts a message's timeout only when the
 message is sent, so a request's waiting time and all of its retries have to fit inside the 25 s.
 Otherwise the runner retries the task while its first request is still in flight.

@@ -25,7 +25,7 @@ so it matches the code it was generated from.
   an entry (`id`, `title`, `menuId`, `icon`, `row`, `col`) are left out. What a condition
   does is not explained here.
 
-**142 entries, 120 of them open a page, 97 of those pages are documented.**
+**142 entries, 120 of them open a page, 100 of those pages are documented.**
 
 ## Diagrams
 
@@ -183,15 +183,15 @@ flowchart LR
   n15 --> n18
   n19["Beepers"]:::menu
   n15 --> n19
-  n20["Configuration"]:::undocumented
+  n20["Configuration"]:::documented
   n19 --> n20
-  n21["ESC Beacon"]:::undocumented
+  n21["ESC Beacon"]:::documented
   n19 --> n21
   n22["Blackbox"]:::menu
   n15 --> n22
   n23["Configuration"]:::undocumented
   n22 --> n23
-  n24["Logging"]:::undocumented
+  n24["Logging"]:::documented
   n22 --> n24
   n25["Status"]:::documented
   n22 --> n25
@@ -481,11 +481,11 @@ Section `configuration`.
 | Setup &rsaquo; Controls &rsaquo; Adjustments | `adjustments` | `setup_controls_adjustments_page` | `setup/controls/adjustments` | [setup/controls/adjustments.md](../pages/setup/controls/adjustments.md) | `lockedWhileArmed = true` |
 | Setup &rsaquo; Controls &rsaquo; Failsafe | `failsafe` | `setup_controls_failsafe_page` | `setup/controls/failsafe` | [setup/controls/failsafe.md](../pages/setup/controls/failsafe.md) | `lockedWhileArmed = true` |
 | Setup &rsaquo; Controls &rsaquo; Beepers | `beepers` | `beepers_menu` | menu, 2 entries | &mdash; | &mdash; |
-| Setup &rsaquo; Controls &rsaquo; Beepers &rsaquo; Configuration | `configuration` | `setup_controls_beepers_configuration_page` | `setup/controls/beepers/configuration` | **none** | `lockedWhileArmed = true` |
-| Setup &rsaquo; Controls &rsaquo; Beepers &rsaquo; ESC Beacon | `dshot` | `setup_controls_beepers_dshot_page` | `setup/controls/beepers/dshot` | **none** | `lockedWhileArmed = true` |
+| Setup &rsaquo; Controls &rsaquo; Beepers &rsaquo; Configuration | `configuration` | `setup_controls_beepers_configuration_page` | `setup/controls/beepers/configuration` | [setup/controls/beepers/configuration.md](../pages/setup/controls/beepers/configuration.md) | `lockedWhileArmed = true` |
+| Setup &rsaquo; Controls &rsaquo; Beepers &rsaquo; ESC Beacon | `dshot` | `setup_controls_beepers_dshot_page` | `setup/controls/beepers/dshot` | [setup/controls/beepers/dshot.md](../pages/setup/controls/beepers/dshot.md) | `lockedWhileArmed = true` |
 | Setup &rsaquo; Controls &rsaquo; Blackbox | `blackbox` | `blackbox_menu` | menu, 3 entries | &mdash; | &mdash; |
 | Setup &rsaquo; Controls &rsaquo; Blackbox &rsaquo; Configuration | `configuration` | `setup_controls_blackbox_configuration_page` | `setup/controls/blackbox/configuration` | **none** | `lockedWhileArmed = true` |
-| Setup &rsaquo; Controls &rsaquo; Blackbox &rsaquo; Logging | `logging` | `setup_controls_blackbox_logging_page` | `setup/controls/blackbox/logging` | **none** | `lockedWhileArmed = true` |
+| Setup &rsaquo; Controls &rsaquo; Blackbox &rsaquo; Logging | `logging` | `setup_controls_blackbox_logging_page` | `setup/controls/blackbox/logging` | [setup/controls/blackbox/logging.md](../pages/setup/controls/blackbox/logging.md) | `lockedWhileArmed = true` |
 | Setup &rsaquo; Controls &rsaquo; Blackbox &rsaquo; Status | `status` | `setup_controls_blackbox_status_page` | `setup/controls/blackbox/status` | [setup/controls/blackbox/status.md](../pages/setup/controls/blackbox/status.md) | `lockedWhileArmed = true` |
 | Setup &rsaquo; Controls &rsaquo; Stats | `stats` | `setup_controls_stats_page` | `setup/controls/stats` | **none** | `lockedWhileArmed = true` |
 | Setup &rsaquo; Power | `power` | `power_menu` | menu, 5 entries | &mdash; | &mdash; |
