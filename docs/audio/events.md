@@ -409,7 +409,7 @@ test *Telemetry Lost* is spoken on (also when that announcement is off):
   flight controller whose telemetry never records one, nothing is held and *Telemetry Lost* is
   not spoken.
 
-A radio link that is lost in flight is a different case: while it is gone there are no readings at all. Once it is back and the telemetry says the model is still armed, and the first readings are in, the dashboard goes on with the model's own settings within a few seconds ([Connection status](../reference/connection-status.md)). A value that is past its alert level then is spoken, and so is a pack that ran empty meanwhile. A pack that was already announced as empty before the loss is announced once more after it. The suite's tool, when it is open in flight, stays quiet until the landing.
+A radio link that is lost in flight is a different case: while it is gone there are no readings at all. Once it is back and the telemetry says the model is still armed, and the first readings are in, the dashboard goes on with the model's own settings within a few seconds ([Connection status](../reference/connection-status.md)). A value that is past its alert level then is spoken, and so is a pack that is empty by then, also one that was announced as empty before the loss. The suite's tool, when it is open in flight, stays quiet until the landing.
 
 ## Raise Volume
 

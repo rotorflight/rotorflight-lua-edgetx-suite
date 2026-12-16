@@ -174,6 +174,7 @@ end
 
 -- `w.linkDown`: no frame, and the radio reads an RSSI of 0, which is what tasks/msp/runtime.lua
 -- takes a lost link from.
+local ruleSeen, ruleBroken = {}, 0
 local function cycle(widget)
   w.cycle = w.cycle + 1
   Stubs.tick()
@@ -194,6 +195,17 @@ local function cycle(widget)
   widget.background(widget)
   if w.linkDown then w.forget() end
   _G.getRSSI = rssi
+  -- The one rule behind every "battery empty" case below: SmartFuel's zero counts by itself exactly while the settings
+  -- stand put back. A few passes are the two runtimes' different paces.
+  local session, audioState = _G.rfsuite.session, widget.audioState
+  local msp = _G.rfsuite.require("tasks/msp/runtime.lua").getState()
+  local smart = session and session.smartfuel
+  if audioState and widget.startupComplete == true then
+    local want = msp.identityRestored == true and type(smart) == "table" and type(smart.fuel) == "number"
+    w.apart = want ~= (audioState.fuelZeroCounts == true) and (w.apart or 0) + 1 or 0
+    ruleSeen[want] = (ruleSeen[want] or 0) + 1
+    if w.apart > 3 then ruleBroken = ruleBroken + 1 end
+  end
 end
 
 local function onconnectActive()
@@ -820,7 +832,6 @@ do
   w.linkDown, w.noArmSensor, w.armed = false, true, false
   w.drop[MSP_API_VERSION] = true
   w.vbat, w.used, w.fuel = 2100, 5000, 0
-  check(widget.audioState.fuelEmptyOwed == true, "no answer, no armed state: owed at the loss (control)")
   local back = w.cycle
   run(widget, 600)
   check(widget.startupComplete == true and widget.lastFblConnected ~= true, "no answer, no armed state: opened on the timeout (control)",
@@ -880,31 +891,12 @@ do
   run(widget, 100)
   check(spoken("lowbat", from, w.cycle) >= 1, "disarm noted: the next flight has its own battery empty")
 end
--- The announcements on their own, as in the tool, which has nobody else to clear up: cleared before the disarm is
--- noted.
-do
-  local widget = connected("dashboard", false)
-  local Audio = _G.rfsuite.require("lib/audio.lua")
-  local audioState, stopped = widget.audioState, false
-  audioState.flightArmed, audioState.fuelEmptyOwed = true, true
-  Stubs.tick()
-  pcall(function()
-    debug.sethook(function()
-      if audioState.flightArmed == false then stopped = true debug.sethook() error("stopped", 0) end
-    end, "l")
-    for _ = 1, 20 do Stubs.tick() Audio.process(widget, {}) end
-    debug.sethook()
-  end)
-  debug.sethook()
-  check(stopped and not audioState.fuelEmptyOwed, "disarm noted, the announcements alone: cleared before it is noted",
-    tostring(stopped) .. " " .. tostring(audioState.fuelEmptyOwed))
-end
--- The reset at the loss, stopped at every line of it and then done again: what the pack showed is still owed, and the
--- repeat count is the new connection's.
+-- The reset at the loss, stopped at every line of it and then done again: the repeat count is the new connection's, so
+-- that "battery empty" may speak again.
 do
   newWorld()
   local Audio = _G.rfsuite.require("lib/audio.lua")
-  local lines, lost, counted = 0, 0, 0
+  local lines, counted = 0, 0
   for at = 1, 500 do
     local audioState = { flightArmed = true, fuelSeenPositive = true, alertRepeats = { fuel_empty = 9 }, lastAlertAt = { fuel_empty = 1 } }
     local n, stopped = 0, false
@@ -918,13 +910,12 @@ do
     end)
     debug.sethook()
     Audio.resetConnectionState(audioState)
-    if audioState.fuelEmptyOwed ~= true then lost = lost + 1 end
     if audioState.alertRepeats.fuel_empty or audioState.lastAlertAt.fuel_empty ~= 0 then counted = counted + 1 end
     if not stopped then break end
     lines = at
   end
   check(lines > 20 and lines < 499, "reset cut short: stopped at every line (control)", tostring(lines))
-  check(lost == 0 and counted == 0, "reset cut short: battery empty is owed and may speak", lost .. " " .. counted)
+  check(counted == 0, "reset cut short: battery empty may speak", tostring(counted))
 end
 -- Owed, spoken after the loss, landed: the next flight with a fresh pack has its own, and nothing is carried into it.
 do
@@ -939,10 +930,10 @@ do
   w.linkDown = false
   local from = w.cycle
   run(widget, 100)
-  check(audioState.fuelEmptyOwed == true and spoken("lowbat", from, w.cycle) == 1, "owed, then the next flight: spoken after the loss (control)")
+  check(audioState.fuelZeroCounts == true and spoken("lowbat", from, w.cycle) == 1, "owed, then the next flight: spoken after the loss (control)")
   w.armed = false
   run(widget, 100)
-  check(not audioState.fuelEmptyOwed, "owed, then the next flight: nothing is owed after the landing")
+  check(not audioState.fuelZeroCounts, "owed, then the next flight: zero does not count by itself after the landing")
   w.used, w.fuel = 500, 90
   run(widget, 400)
   w.armed = true
@@ -976,7 +967,7 @@ for _, case in ipairs({ { true, false }, { false, false }, { true, true } }) do
   end
   check(widget.connectionReady == true and (late and 1 or 0) == (widget._flightWentOn and 0 or 1), name .. ": opened as meant (control)",
     tostring(widget.connectionReady) .. " " .. tostring(widget._flightWentOn))
-  check(audioState.fuelEmptyOwed == true, name .. ": the flight before has its mark (control)", tostring(audioState.fuelEmptyOwed))
+  check(audioState.fuelZeroCounts == true, name .. ": zero counts in the flight before (control)", tostring(audioState.fuelZeroCounts))
   Audio.process = function() end
   w.armed = false
   for _ = 1, 30 do cycle(widget) if _G.rfsuite.session.mcu_id == nil then break end end
@@ -1007,8 +998,8 @@ for _, fresh in ipairs({ false, true }) do
   w.used, w.fuel = 5000, 0
   w.linkDown = false
   run(widget, 100)
-  check(audioState.fuelEmptyOwed == true and not Msp.isFblConnected(), name .. ": the flight before has its mark (control)",
-    tostring(audioState.fuelEmptyOwed))
+  check(audioState.fuelZeroCounts == true and not Msp.isFblConnected(), name .. ": zero counts in the flight before (control)",
+    tostring(audioState.fuelZeroCounts))
   Audio.process = function() end
   w.armed = false
   for _ = 1, 100 do cycle(widget) if widget.lastFblConnected == true then break end end
@@ -1017,7 +1008,7 @@ for _, fresh in ipairs({ false, true }) do
   Audio.process = process
   check(widget.lastFblConnected == true and audioState.flightArmed == true, name .. ": the board has answered, no disarm seen (control)",
     tostring(widget.lastFblConnected) .. " " .. tostring(audioState.flightArmed))
-  check(not audioState.fuelEmptyOwed, name .. ": nothing is owed from the flight before", tostring(audioState.fuelEmptyOwed))
+  check(not audioState.fuelZeroCounts, name .. ": nothing is left of the flight before", tostring(audioState.fuelZeroCounts))
   local from = w.cycle
   if fresh then w.used, w.fuel = 500, 90 end
   run(widget, 300)
@@ -1029,6 +1020,52 @@ for _, fresh in ipairs({ false, true }) do
     run(widget, 100)
     check(spoken("lowbat", from, w.cycle) >= 1, name .. ": the next flight has its own battery empty", tostring(spoken("lowbat", from, w.cycle)))
   end
+end
+-- The link is lost right after the arming, before the announcements have seen it: the flight goes on, and what they had
+-- noted by then is not what decides. The pack reaches the reserve in the gap.
+do
+  local widget = connected("dashboard", false)
+  local Audio = _G.rfsuite.require("lib/audio.lua")
+  local msp = _G.rfsuite.require("tasks/msp/runtime.lua").getState()
+  local audioState, process = widget.audioState, Audio.process
+  Audio.process = function() end
+  w.armed = true
+  for _ = 1, 30 do cycle(widget) if msp.lastArmed == true then break end end
+  check(msp.lastArmed == true and audioState.flightArmed ~= true, "lost right after the arming: only the MSP runtime knows it (control)",
+    tostring(msp.lastArmed) .. " " .. tostring(audioState.flightArmed))
+  w.linkDown = true
+  w.forget()
+  run(widget, 10)
+  Audio.process = process
+  w.used, w.fuel = 4000, 20
+  w.linkDown = false
+  local from = w.cycle
+  run(widget, 150)
+  check(msp.identityRestored == true and widget.state.fuel == 0, "lost right after the arming: the flight goes on, at the reserve (control)",
+    tostring(msp.identityRestored) .. " " .. tostring(widget.state.fuel))
+  check(spoken("lowbat", from, w.cycle) == 1, "lost right after the arming: battery empty is spoken", tostring(spoken("lowbat", from, w.cycle)))
+end
+-- A craft that measures no battery: no estimate, and the raw figure is always zero. Never announced, a loss or not.
+do
+  local widget = connected("dashboard", false)
+  local session = _G.rfsuite.session
+  for _, config in ipairs({ session.battery_config, session.batteryConfig }) do
+    config.batteryCapacity = 0
+    for profile = 0, 5 do config["batteryCapacity_" .. profile] = 0 end
+  end
+  session.smartfuel_config.smartfuel_mode = 0
+  if type(session.smartfuel) == "table" then session.smartfuel.fuel = nil end
+  w.used, w.fuel = 0, 0
+  w.armed = true
+  run(widget, 100)
+  local from = w.cycle
+  lose(widget, 10)
+  run(widget, 150)
+  local smart = session.smartfuel
+  check(widget.connectionReady == true and widget.state.fuel == 0 and widget.state.fuelTelemetrySeen == true
+    and not (type(smart) == "table" and type(smart.fuel) == "number"), "no battery measured: a raw zero, no estimate (control)",
+    tostring(widget.state.fuel) .. " " .. tostring(type(smart) == "table" and smart.fuel))
+  check(spoken("lowbat", from, w.cycle) == 0, "no battery measured: not announced", tostring(spoken("lowbat", from, w.cycle)))
 end
 -- Charge seen after the return counts by itself, and after a disarm too short for the announcements to see the pack is
 -- empty without having shown charge again. Where the board did not answer in between, battery empty is spoken. Where it
@@ -1051,8 +1088,10 @@ for _, answers in ipairs({ false, true }) do
   w.armed = true
   -- By voltage too: without an answer the suite estimates the fuel itself, anew from here on.
   w.vbat, w.used, w.fuel = 2100, 5000, 0
-  run(widget, 20)
+  -- Until the new estimate is in: the figure from before would show the announcements charge once more.
+  for i = 1, 120 do cycle(widget) if i >= 20 and (answers or widget.state.fuel == 0) then break end end
   Audio.process = process
+  check(answers or widget.state.fuel == 0, name .. ": empty when they go on (control)", tostring(widget.state.fuel))
   check(audioState.flightArmed == true, name .. ": the announcements saw no disarm (control)")
   check((widget.lastFblConnected == true) == answers, name .. ": as meant (control)", tostring(widget.lastFblConnected))
   local from = w.cycle
@@ -1173,26 +1212,6 @@ do
   run(widget, 200)
   check(#levels(from, w.cycle) == 0, "first reading cut short: the level is not announced", table.concat(levels(from, w.cycle), " "))
 end
--- The standalone tool continues no flight: its reset keeps nothing of a "battery empty".
-do
-  newWorld()
-  local Audio = _G.rfsuite.require("lib/audio.lua")
-  local kept = { flightArmed = true, fuelSeenPositive = true }
-  Audio.resetConnectionState(kept)
-  check(kept.fuelEmptyOwed == true, "tool: the dashboard's reset keeps it (control)")
-  local state = { flightArmed = true, fuelSeenPositive = true }
-  Audio.resetConnectionState(state, true)
-  check(not state.fuelSeenPositive and state.fuelEmptyOwed == nil, "tool: the reset for a new session does not")
-  local f = assert(stubOpen(ROOT .. "/src/rfsuite/ui/home.lua", "r"))
-  local source = f:read("a")
-  f:close()
-  local all, new = 0, 0
-  for args in string.gmatch(source, "Audio%.resetConnectionState(%b())") do
-    all = all + 1
-    if args == "(state.audioState, true)" then new = new + 1 end
-  end
-  check(all == 2 and new == 2, "tool: both its resets are for a new session", new .. " of " .. all)
-end
 -- The settings are back, and the disarm is in the readings before the armed state of the runtime follows.
 do
   local widget, mcu = connected("dashboard", true)
@@ -1244,6 +1263,10 @@ for _, loss in ipairs({ 2, 10, 60 }) do
   check(_G.rfsuite.session.mcu_id == mcu and alertType() == 1, string.format("service, link away %.1f s: the settings are back", loss / 10),
     tostring(_G.rfsuite.session.mcu_id))
 end
+
+check(ruleBroken == 0 and (ruleSeen[true] or 0) > 1000 and (ruleSeen[false] or 0) > 1000,
+  "in every case above: SmartFuel's zero counts by itself exactly while the settings stand put back",
+  string.format("%d wrong, %d with, %d without", ruleBroken, ruleSeen[true] or 0, ruleSeen[false] or 0))
 
 Stubs.releaseCard()
 if failures > 0 then

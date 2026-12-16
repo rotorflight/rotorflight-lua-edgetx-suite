@@ -2532,8 +2532,7 @@ function Audio.playSample(level)
   return true
 end
 
--- `newSession`: what comes next is no flight that goes on, so nothing of a "battery empty" is kept for it.
-function Audio.resetConnectionState(audioState, newSession)
+function Audio.resetConnectionState(audioState)
   if type(audioState) ~= "table" then
     return
   end
@@ -2558,12 +2557,6 @@ function Audio.resetConnectionState(audioState, newSession)
   audioState.initialFuelAnnounced = false
   audioState.nextAllowedAt = 0
   audioState.nextProcessAt = 0
-  -- A pack that showed charge in this flight may be empty when the link is back, and with the reserve kept it
-  -- never reads above zero again. So "battery empty" is owed until the disarm (Audio.process), after every
-  -- loss anew, also where it was spoken before. Apart from `fuelSeenPositive` on purpose: what is owed can only
-  -- add an announcement, never take one away.
-  audioState.fuelEmptyOwed = newSession ~= true and audioState.flightArmed == true
-    and (audioState.fuelSeenPositive == true or audioState.fuelEmptyOwed == true) or nil
   audioState.fuelSeenPositive = false
   audioState.lastFuelCallout = nil
   audioState.smartfuelModelType = nil
@@ -3148,8 +3141,6 @@ function Audio.process(self, opts)
     local batteryPrefs = readBatteryPrefs()
     local armed = isArmedFromState(self.state)
     if audioState.flightArmed ~= armed then
-      -- Before the edge is noted: a pass stopped here does it again.
-      if not armed then audioState.fuelEmptyOwed = nil end
       audioState.flightArmed = armed
       -- A safeguard: re-evaluate the silence from the next pass, so that a quiet edge spent
       -- while disarmed cannot leave an armed model unannounced. Today the arm state arrives
@@ -3315,7 +3306,8 @@ function Audio.process(self, opts)
         )
       end
 
-      if fuelValue <= 0 and (audioState.fuelSeenPositive == true or audioState.fuelEmptyOwed == true) then
+      -- `fuelZeroCounts`: the dashboard's word for a flight that went on after a link loss (its updateConnectionState).
+      if fuelValue <= 0 and (audioState.fuelSeenPositive == true or audioState.fuelZeroCounts == true) then
         if alertMaySpeak(audioState, events, "fuel_empty", now) then
           local played, why = tryPlayAlertFile(self, audioState, events, now, emptyFuelSound, opts, "fuel_empty", true)
           if announcementDone(played, why) then

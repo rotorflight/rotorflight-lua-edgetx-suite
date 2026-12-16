@@ -3182,15 +3182,16 @@ local function updateConnectionState(self)
     local flightGoesOn = type(runtimeState) == "table" and runtimeState.identityRestored == true
     -- Noted before anything is kept silent for it, so a pass stopped here still finds its end to clear up.
     if flightGoesOn then self._fuelFlightKept = true end
-    if startupComplete and self.startupComplete ~= true then
-      if flightGoesOn then
-        -- The same flight: its fuel level is not announced as that of a new connection.
-        audioState.seedInitialFuel = true
-      else
-        -- Not known to be the same flight: what was owed in the one before does not count.
-        audioState.fuelEmptyOwed = nil
-      end
+    if startupComplete and self.startupComplete ~= true and flightGoesOn then
+      -- The same flight: its fuel level is not announced as that of a new connection.
+      audioState.seedInitialFuel = true
     end
+    -- With the reserve kept, a pack that ran empty meanwhile never reads above zero again, which "battery empty"
+    -- otherwise waits for after every loss. So here SmartFuel's zero counts by itself. Worked out on every
+    -- pass and kept nowhere: there is no edge to miss. Without an estimate the raw figure stands, and it may be
+    -- a craft's that measures no battery and always reads zero.
+    local smart = flightGoesOn and session and session.smartfuel
+    audioState.fuelZeroCounts = type(smart) == "table" and type(smart.fuel) == "number"
     if not flightGoesOn and self._fuelFlightKept then
       -- Its end, or another loss, after which it is seeded anew. Also where the disarm was too short for the
       -- announcements to see. A seed no reading has used up must not silence the first level after it.
@@ -5448,9 +5449,7 @@ function Runtime.new(zone, options)
         Sensors.reset()
       end
       if self.audioState and DashboardAudio and type(DashboardAudio.resetConnectionState) == "function" then
-        -- The board has answered, which an armed one is not asked to: no flight goes on here, also where
-        -- the disarm was too short for the announcements to see.
-        DashboardAudio.resetConnectionState(self.audioState, true)
+        DashboardAudio.resetConnectionState(self.audioState)
       end
       widgetLog(self, utils.withResources("FBL reconnect edge: reset dashboard session state"), "info")
     elseif not isFblConnected and wasFblConnected then
