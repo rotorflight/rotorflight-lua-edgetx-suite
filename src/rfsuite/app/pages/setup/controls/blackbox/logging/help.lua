@@ -13,7 +13,7 @@ return function(ctx)
   local i18n = ctx.i18n
 
   -- One sentence for the page; each row's own ? carries its specifics.
-  local help_p1 = t(i18n, "help_logging_p1", "Choose which groups of values the flight controller writes to the Blackbox log; what a group records depends on the sensors and features present.")
+  local help_p1 = t(i18n, "help_logging_p1", "Choose which groups of values the flight controller writes to the Blackbox log; the switches are greyed until a logging device and a logging mode are set on Blackbox > Configuration.")
 
   return {
     title = t(i18n, "help_logging_title", "Blackbox Logging Help"),

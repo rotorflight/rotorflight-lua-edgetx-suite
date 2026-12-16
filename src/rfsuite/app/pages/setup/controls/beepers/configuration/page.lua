@@ -318,6 +318,9 @@ function M.build(ctx)
   local w = ctx.w
   local h = ctx.h
   local i18n = ctx.i18n
+  -- The suite's own help view for the rows' `?`. Without it the control opens the radio's message box,
+  -- which stops the tool's run() while it is up: a link that goes and comes back behind it is not seen.
+  local openHelp = ctx.openHelp
 
   if ui.loading or ui.saving then
     local titleText = ui.loading and "@i18n(app.loading)@" or "@i18n(app.saving)@"
@@ -360,7 +363,8 @@ function M.build(ctx)
       end,
       {
         helpText = pageText(i18n, def.help.labelKey, def.help.labelFallback),
-        helpTitle = label
+        helpTitle = label,
+        onHelp = openHelp
       }
     )
   end

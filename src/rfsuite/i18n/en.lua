@@ -3250,7 +3250,7 @@ return {
 
         title_logging = "Blackbox Logging",
         help_logging_title = "Blackbox Logging Help",
-        help_logging_p1 = "Choose which groups of values the flight controller writes to the Blackbox log; what a group records depends on the sensors and features present.",
+        help_logging_p1 = "Choose which groups of values the flight controller writes to the Blackbox log; the switches are greyed until a logging device and a logging mode are set on Blackbox > Configuration.",
         loading_logging = "Loading blackbox logging...",
         saving_logging = "Saving blackbox logging...",
 

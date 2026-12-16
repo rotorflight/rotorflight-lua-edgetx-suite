@@ -4,8 +4,10 @@
 -- Blackbox > Logging and Failsafe no change rebuilds: the "Unsaved changes" line reads its text on
 -- every pass, and Failsafe's value field greys or frees itself from the channel's mode as it is now.
 -- On Settings > Audio > Events only a switch that other rows are drawn under rebuilds; every other
--- switch and every choice keeps the page as it is. Builds the real pages through ui/home.lua on the
--- accounting stubs and calls each control's `set` the way EdgeTX does.
+-- switch and every choice keeps the page as it is. Every row's `?` on the first three pages opens the
+-- suite's own help view; the radio's message box would stop the tool's run() while it is up. Builds
+-- the real pages through ui/home.lua on the accounting stubs and calls each control's `set` the way
+-- EdgeTX does.
 --   lua5.3 bin/ui/verify_no_rebuild_on_change.lua
 local NAME = "no rebuild on change"
 local checks, failures = 0, 0
@@ -125,6 +127,51 @@ for _, spec in ipairs(LINE_PAGES) do
   if line then equal(line.text() ~= "", true, spec.name .. ": the unsaved line shows after a change") end
 end
 
+-- Each row's `?` there opens the suite's help view with that row's text, while run() goes on and the
+-- link is looked at on every pass: lost behind the help, the page is left like any other.
+do
+  local messages = 0
+  local realMessage = _G.lvgl.message
+  _G.lvgl.message = function() messages = messages + 1 end
+  for _, spec in ipairs(LINE_PAGES) do
+    local body = open(spec.id)
+    local pressed, opened, titles = 0, 0, {}
+    local label
+    for _, node in ipairs(body) do
+      if node.type == "label" and type(node.text) == "string" then label = node.text end
+      if node.type == "button" and node.text == "?" then
+        pressed = pressed + 1
+        state.helpContent, state.helpPageTitle = nil, nil
+        node.press()
+        if type(state.helpContent) == "string" and state.helpContent ~= "" and state.helpPageTitle == label then
+          opened = opened + 1
+        else
+          titles[#titles + 1] = tostring(label)
+        end
+      end
+    end
+    equal(pressed, spec.toggles + spec.choices, spec.name .. ": every row has its ? (control)")
+    equal(opened, pressed, spec.name .. ": every row's ? opens the suite's help view, not " .. table.concat(titles, ", "))
+    -- The last one stays open while the link goes: the passes see it and the help is closed with the page.
+    local realRSSI = _G.getRSSI
+    for _ = 1, 40 do Stubs.tick(); Home.run(0) end
+    equal(type(state.helpContent), "string", spec.name .. ": the help stays while the link is up (control)")
+    local realBack, backs = menu.goBack, 0
+    menu.goBack = function() backs = backs + 1 return false end
+    _G.getRSSI = function() return 0, 45, 42 end
+    for _ = 1, 60 do Stubs.tick(); Home.run(0) end
+    equal(state.helpContent, nil, spec.name .. ": a link lost behind the help closes it")
+    equal(backs >= 1, true, spec.name .. ": and the tool goes back from the page")
+    menu.goBack = realBack
+    _G.getRSSI = realRSSI
+    for _ = 1, 200 do Stubs.tick(); Home.run(0) end
+    state.helpContent, state.helpPageTitle = nil, nil
+    state.pendingBuildUI = false
+  end
+  equal(messages, 0, "no row's ? opens the radio's own message box")
+  _G.lvgl.message = realMessage
+end
+
 -- Beepers Configuration shows no row for bits 10 and 11 (the accelerometer calibration conditions the
 -- firmware never sounds). Both pages that write the beeper configuration send back what the flight
 -- controller holds there, set or clear, while the change made on the page is written.
@@ -184,12 +231,12 @@ for _, held in ipairs({ { name = "set", high = 0x0C }, { name = "clear", high = 
   end
   local dmask, _, dwritten = savedMask("setup_controls_beepers_dshot_page", 0x00, held.high, function(body)
     local tone = controls(body, "choice")[1]
-    if tone then tone.node.set(tone.node.get() == 1 and 2 or 1); return true end
+    if tone then tone.node.set(3); return true end
   end)
   equal(type(dmask), "number", "ESC Beacon, bits 10/11 " .. held.name .. ": Save sends the beeper configuration (control)")
   if dmask then
     equal(dmask & 0x0C00, held.high << 8, "ESC Beacon: bits 10 and 11 " .. held.name .. " on the flight controller stay " .. held.name .. " after a save")
-    equal(dwritten[5] ~= 1, true, "ESC Beacon, bits 10/11 " .. held.name .. ": the tone changed on the page is written (control)")
+    equal(dwritten[5], 3, "ESC Beacon, bits 10/11 " .. held.name .. ": the tone changed on the page is written (control)")
   end
 end
 
@@ -204,15 +251,15 @@ do
   local asked, live = 0, 0
   for i, entry in ipairs(modes) do
     local field = values[i] and values[i].node
-    local free = 0
+    local free = {}
     for idx = 1, #entry.node.values do
       if rebuilds(entry.node, idx) then asked = asked + 1 end
-      if field and field.active and field.active() then free = free + 1 end
+      if field and field.active and field.active() then free[#free + 1] = entry.node.values[idx] end
     end
-    if free == 1 then live = live + 1 end
+    if #free == 1 and free[1] == "Set" then live = live + 1 end
   end
   equal(asked, 0, "Failsafe: no mode change rebuilds the page")
-  equal(live, #modes, "Failsafe: each value field is editable in exactly one mode, read as the mode is now")
+  equal(live, #modes, "Failsafe: each value field is editable in the mode Set alone, read as the mode is now")
   if line then equal(line.text() ~= "", true, "Failsafe: the unsaved line shows after a change") end
 end
 

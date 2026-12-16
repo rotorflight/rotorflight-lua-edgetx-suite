@@ -3250,7 +3250,7 @@ return {
 
         title_logging = "Blackbox-Protokollierung",
         help_logging_title = "Blackbox-Protokollierung Hilfe",
-        help_logging_p1 = "Lege fest, welche Wertegruppen der Flugcontroller ins Blackbox-Log schreibt; was eine Gruppe aufzeichnet, hängt von den vorhandenen Sensoren und Funktionen ab.",
+        help_logging_p1 = "Lege fest, welche Wertegruppen der Flugcontroller ins Blackbox-Log schreibt; die Schalter sind ausgegraut, bis in der Blackbox-Konfiguration ein Logging-Gerät und ein Logging-Modus gesetzt sind.",
         loading_logging = "Lade Blackbox-Protokollierung...",
         saving_logging = "Speichere Blackbox-Protokollierung...",
 
