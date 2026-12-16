@@ -502,18 +502,18 @@ local function openStep(index, ctx)
       end
     end
     if wanted then
-      local ok, err = false, "io"
+      local err = "io"
       local write = ctx2.savePreferences
       if type(write) == "function" then
         stand.uncertain = true
         local called, answer, why = pcall(write)
-        ok, err = called and answer, called and why or answer
+        -- Right behind the answer: a stop in between would take back what the file already holds.
+        if called and answer then stand = done; return true end
+        err = called and why or answer
       end
-      if not ok then
-        putBack()
-        log("warn", "step not written; the preferences are put back, the edits wait for another Save")
-        return false, err
-      end
+      putBack()
+      log("warn", "step not written; the preferences are put back, the edits wait for another Save")
+      return false, err
     end
     stand = done
     return true

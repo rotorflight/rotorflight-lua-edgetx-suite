@@ -799,6 +799,8 @@ local function runAt(W, H, lang)
   local file
   -- How many instructions the save took to the file's replacement, where they are counted.
   local counted, replacedAt = nil, nil
+  -- Whether the writer got as far as its answer.
+  local answered = false
   local function copy(from) local to = {}; for k, v in pairs(from) do to[k] = v end; return to end
   local function same(a, b)
     for k, v in pairs(a) do if b[k] ~= v then return false end end
@@ -806,10 +808,12 @@ local function runAt(W, H, lang)
     return true
   end
   local function write()
+    answered = false
     local text, work = copy(prefs.audio_events), 0
     for i = 1, 5 do work = work + i end
     file, replacedAt = text, counted
     for i = 1, 5 do work = work + i end
+    answered = true
     return true
   end
   -- Saves, stopped after `at` instructions; without `at` to the end. Answers whether it was stopped
@@ -898,7 +902,7 @@ local function runAt(W, H, lang)
         first, last = math.min(first, replacedAt), math.max(last, replacedAt)
       end
       for _, how in ipairs({ "saves again", "takes the change back", "discards", "loses the link and saves again" }) do
-        local wrong, stops, unsaved, at = "", 0, 0, 1
+        local wrong, stops, unsaved, late, at = "", 0, 0, 0, 1
         local reopens = how ~= "saves again" and how ~= "takes the change back"
         local linked = how == "loses the link and saves again"
         set(false); open(s[1]); file = copy(events)
@@ -912,11 +916,15 @@ local function runAt(W, H, lang)
           if getPage().hasUnsavedChanges() or not same(events, file) then wrong = at .. ": it did not start saved"; break end
           local before = copy(events)
           change(list)
+          answered = false
           local stopped, answer = stoppedSave(at)
           if not stopped then break end
           stops = stops + 1
           local bad = afterStop(before, list, answer)
-          if getPage().hasUnsavedChanges() then unsaved = unsaved + 1 end
+          if getPage().hasUnsavedChanges() then
+            unsaved = unsaved + 1
+            if answered then late = late + 1 end
+          end
           if not bad and not GOES_ON[how](list, before) then bad = "the pilot " .. how .. ", and the file, the preferences and the rows differ" end
           if bad then wrong = at .. ": " .. bad end
           -- Every instruction around the write, where the file and the preferences part. Over the rest every
@@ -929,6 +937,8 @@ local function runAt(W, H, lang)
         end
         _G.rfsuite.session.isConnected = false
         check(wrong, "", "a save stopped halfway; the pilot " .. how)
+        -- The answer and what the step makes of it are not one instruction. The stretch in between stays short.
+        check(late <= 10, true, "the answer of the writer is taken at once (" .. late .. " stops in between)")
         check(unsaved > 50 and unsaved < stops and at >= first, true, "stops before and after the write were tried (instrument)")
         print("        " .. tag .. "the pilot " .. how .. ": " .. stops .. " stops in " .. length .. " instructions, the file replaced at "
           .. first .. " to " .. last)

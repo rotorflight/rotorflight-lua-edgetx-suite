@@ -50,9 +50,10 @@ screen and follows *Color scheme* on
 | Exit | Leaves the assistant. |
 | Continue | The next card. On a topic's last card the button reads *Next topic*, on the last topic's *Finish*: it saves the topic if something was changed and goes on, or leaves. |
 
-Leaving with unsaved changes asks whether to save or discard them, as any settings page does. If the
-radio cannot write the settings, an error is shown and the topic stays unsaved: the alarms go on with
-what was saved before, and the same button tries again with the changes.
+Leaving with unsaved changes asks whether to save or discard them, as any settings page does; on an
+armed model there is no question, and they are dropped. If the radio cannot write the settings, an
+error is shown and the topic stays unsaved, also when you take the change back, until a save has
+worked: the alarms go on with what was saved before, and the same button tries again.
 
 A save writes the rows you changed. On an Events page with a change it also writes the rows you were
 shown since you opened the topic, as their cards showed them, where they can be operated. Everything
@@ -61,11 +62,11 @@ else stays as it is stored: a card you did not open, a greyed row, the levels of
 
 This matters only for a value the suite does not offer, such as a *Maximum (mW)* of 333 written into
 the settings file by hand. Its card shows the value the suite falls back to, here 100, as the Events
-page does. If you were shown that card, *TX Power* and *Own Maximum* are on, and you save a change on
-the same Events page, 100 is stored; if you
-save nothing, or did not open the card, 333 stays and the alarm goes by it. A number between two steps
-of its control, such as a *Reset* of 120 mV where the control steps by 50, is kept as it is although
-the card shows the nearest step, here too as on the Events page.
+page does. With *TX Power* and *Own Maximum* on, saving another change on the same Events page then
+stores 100 if you were shown that card. If you were not, or save nothing, 333 stays and the alarm goes
+by it, also when you have just switched the alarm on. A number between two steps of its control, such
+as a *Reset* of 120 mV where the control steps by 50, is kept as it is although the card shows the
+nearest step, here too as on the Events page.
 
 ## The cards of a topic
 
