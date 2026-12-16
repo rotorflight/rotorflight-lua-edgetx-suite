@@ -35,7 +35,7 @@ It is always pressable, in every state.
 | --- | --- | --- |
 | **A cross** | No telemetry link. The radio is not receiving telemetry from the model. The suite raises the link on the receiver's RSSI, so this is the model being off, out of range, or telemetry being off for it -- it is not yet a statement about the flight controller. | Power the model, and check that telemetry is enabled for it. [No connection to the flight controller](../troubleshooting/no-connection.md) is the order to check things in. |
 | **Circling arrows** | Connecting. Either telemetry is arriving and the flight controller has not completed the MSP handshake yet -- the tiles that need it are still greyed out -- or the handshake is through, the tiles are usable, and the connect sequence is reading the configuration. Press the button to see which of the two, and which step. | Give it a few seconds. Opening a page while the sequence runs is fine; the page reads what it needs itself. |
-| **A tick** | Connected. Everything is read. | Nothing. |
+| **A tick** | Connected. The connect sequence is through and no step of it was given up on. | Nothing. |
 | **A warning triangle** | Either the handshake failed -- no answer, or a firmware whose MSP API version the suite does not speak (12.09 and 12.10 are the ones it does) -- or the connection finished with one or more connect steps given up on. Press the button for which. | For a failed handshake, the page above is the order to check things in. For a step that was given up on, see below. |
 
 ## What pressing it shows
