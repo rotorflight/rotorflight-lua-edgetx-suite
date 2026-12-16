@@ -161,13 +161,19 @@ function M.forget()
   log("debug", "edit target %s: copy dropped, read again on the next use", tostring(target.mcuId))
 end
 
---- What the picked model's file holds now, read beside everything in memory; nil where it has none under its
---- own name or cannot be read.
+--- What the picked model's file holds now, read beside everything in memory; nil where it has none or it
+--- cannot be read. A save that stopped before its rename left the whole new file under its temporary name:
+--- that is the store then, as the next connect takes it, and it is read where it is.
 function M.readStored()
   local s = session()
   local target = s and s.dashboardEditTarget
   if not target then return nil end
-  return (readPicked({ mcuId = target.mcuId, path = target.path }))
+  local CS = configStore()
+  local P = modelStore()
+  local path = target.path or (P and P.buildPath(target.mcuId))
+  if not CS or type(path) ~= "string" then return nil end
+  if CS.whichFile(path) == "unfinished" then path = path .. ".tmp" end
+  return (readPicked({ mcuId = target.mcuId, path = path }))
 end
 
 function M.picked()

@@ -804,18 +804,6 @@ local function optionsFor(key, options, i18n, comboW)
   return own
 end
 
--- What the pilot set on the page since the last Save. It is stored whatever the page takes for the stored
--- value: after a Save that was stopped, the file may hold another one than the page was drawn from.
-local function noteChosen(key)
-  ui.chosen = ui.chosen or {}
-  ui.chosen[key] = true
-end
-
-local function setOwnSettings(value)
-  ui.runtime.getBoolSetter("overrides")(value)
-  noteChosen("overrides")
-end
-
 local function setTheme(key, id)
   local numeric = tonumber(id) or 0
   local nextPath
@@ -831,7 +819,6 @@ local function setTheme(key, id)
   end
   if ui.config[key] ~= nextPath then
     ui.config[key] = nextPath
-    noteChosen(key)
     ui.runtime.markDirty()
   end
 end
@@ -1043,7 +1030,7 @@ local function buildModel(ctx, children, x, y, w, h, i18n, btnH)
   cursorY = cursorY + Controls.appendRadioSwitch(children, x, cursorY, w,
     t(i18n, "own_settings", "Own settings for this model"),
     ui.runtime.getBoolGetter("overrides"),
-    setOwnSettings,
+    ui.runtime.getBoolSetter("overrides"),
     nil,
     { helpText = t(i18n, "help_own_settings",
       "Turns this model's own theme and theme settings on; off keeps them stored and shows the standard.") })
@@ -1226,14 +1213,14 @@ function M.onSave(ctx)
     ui.writeOwed = { dashboard = d, base = base }
     -- Only what was changed on the page goes into the table, which was just read from the file:
     -- a value changed in the file since the page read it, and not here, stays as the file has it.
-    local held, chosen = ui.held or {}, ui.chosen or {}
-    if chosen.overrides or ui.config.overrides ~= held.overrides then
+    local held = ui.held or {}
+    if ui.config.overrides ~= held.overrides then
       d.overrides = ui.config.overrides == true
       d.model_override = ui.config.overrides == true
     end
     for i = 1, #THEME_KEYS do
       local key = THEME_KEYS[i]
-      if chosen[key] or ui.config[key] ~= held[key] then d[key] = ui.config[key] end
+      if ui.config[key] ~= held[key] then d[key] = ui.config[key] end
     end
     ok, err = EditTarget.save(ui.readFor)
     if not ok then
@@ -1245,7 +1232,6 @@ function M.onSave(ctx)
   -- Still the model picked here, and its file could not be read: that is the card's, not the link's.
   local unreadable = type(modelPrefs) ~= "table" and ui.readFor ~= nil and EditTarget.picked() == ui.readFor
   if ok then
-    ui.chosen = nil
     -- What was saved is the baseline now; a missing theme replaced by this save stays offered.
     refreshModelHalf(ui.readFor, modelPrefs)
     -- A line left by a Reset that failed is answered by this save.
@@ -1273,7 +1259,7 @@ function M.onBack(ctx)
     ui.view = "list"
     ui.record, ui.recordName, ui.recordId, ui.readFor, ui.notice, ui.held = nil, nil, nil, nil, nil, nil
     -- The next model has no values here until its own are read.
-    ui.config, ui.writeOwed, ui.chosen = {}, nil, nil
+    ui.config, ui.writeOwed = {}, nil
     ui.job, ui.rows, ui.rowsLive, ui.jobLive, ui.sort, ui.dupes = nil, nil, nil, nil, nil, nil
     ui.dirty = false
     if EditTarget then EditTarget.clear() end
@@ -1354,7 +1340,7 @@ function M.onClose(ctx)
     ui.record, ui.recordName, ui.recordId, ui.readFor, ui.held, ui.notInstalled, ui.builtLive = nil, nil, nil, nil, nil, nil, nil
     ui.rowsLiveName = nil
     ui.listPage = nil
-    ui.config, ui.chosen, ui.writeOwed = {}, nil, nil
+    ui.config, ui.writeOwed = {}, nil
     if EditTarget then EditTarget.clear() end
   end
   if Common then

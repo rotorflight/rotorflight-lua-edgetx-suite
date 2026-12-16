@@ -123,8 +123,9 @@ end
 -- Whether the card lists a file with content under this name, asked of the directory entry and not by
 -- opening it: a file that does not open just now is still there.
 local function hasContent(path)
-  local entry = type(fstat) == "function" and fstat(path) or nil
-  return type(entry) == "table" and (tonumber(entry.size) or 0) > 0
+  if type(fstat) ~= "function" then return false end
+  local ok, entry = pcall(fstat, path)
+  return ok and type(entry) == "table" and (tonumber(entry.size) or 0) > 0
 end
 
 local function readWhole(path)
@@ -433,6 +434,19 @@ function M.migrationAllowed()
   return migrationAllowed
 end
 
+-- The first three answers of whichFile below, for a load and a migration, which open the former file
+-- themselves where none of them holds: opened here as well, it would have one more chance to be refused.
+local function currentForm(path)
+  local text = readWhole(path)
+  if text ~= nil then return "store", text end
+  if hasContent(path) then return "unread" end
+  for _ = 1, 2 do
+    text = readWhole(path .. TMP_SUFFIX)
+    if text ~= nil and string.match(text, "\n%-%- generation %d+[^\n]*\n$") then return "unfinished", text end
+  end
+  return nil
+end
+
 --- Which file on the card is the store at `path`, for everything that has to know:
 ---
 ---   "store"       the file under its own name, where it holds anything
@@ -449,16 +463,10 @@ end
 --- would otherwise pass an older file for the store. The text read comes back with the first and the third,
 --- for a caller that would otherwise depend on yet another read.
 function M.whichFile(path)
-  local text = readWhole(path)
-  if text ~= nil then return "store", text end
-  if hasContent(path) then return "unread" end
-  for _ = 1, 2 do
-    text = readWhole(path .. TMP_SUFFIX)
-    if text ~= nil and string.match(text, "\n%-%- generation %d+[^\n]*\n$") then return "unfinished", text end
-  end
+  local form, text = currentForm(path)
+  if form ~= nil then return form, text end
   local former = M.legacyPath(path)
-  -- Asked of the directory entry, so that the former file is opened once, by the read that follows.
-  if former ~= path and (hasContent(former) or fileExists(former)) then return "former" end
+  if former ~= path and fileExists(former) then return "former" end
   return nil
 end
 
@@ -549,7 +557,7 @@ function Store:load(path, opts)
   local src = readWhole(path)
   local form, text = nil, nil
   if src == nil and not (opts and opts.recover == false) then
-    form, text = M.whichFile(path)
+    form, text = currentForm(path)
     if form == "store" then src = text end
   end
   if form == "unfinished" then
@@ -807,7 +815,7 @@ function Store:migrate(luaPath, iniPath, opts)
 
   -- Both files present: the Lua one is what is read, so the INI is a leftover from a migration
   -- whose rename did not get through. Nothing is parsed and nothing is written.
-  local form = M.whichFile(luaPath)
+  local form = currentForm(luaPath)
   if form == "store" then
     if fileExists(backup) then removeFile(backup) end
     if not renameFile(iniPath, backup) then
