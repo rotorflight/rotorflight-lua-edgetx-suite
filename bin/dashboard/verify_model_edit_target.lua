@@ -850,7 +850,11 @@ local function run()
       putA("not a store {")
       local unread = saveOn(menuB)
       check(unread ~= nil and unread.ok ~= true and readFile(pathA) == "not a store {", tag .. "a Save that cannot read the file writes nothing")
+      -- The host draws the page again after the message, with the file still unreadable and once it is not.
+      if back == "B" then draw() end
       putA(goodA)
+      children = draw()
+      check(field(children) ~= nil and field(children).get() == edit2, tag .. "the change is kept through the failed read")
       local again = saveOn(menuB)
       check(again ~= nil and again.ok == true and holds(keys1, themeKeys(world.readStore(pathA).dashboard, "urban"), edit2),
         tag .. "the next Save reads it and goes through (" .. tostring(again and again.message) .. ")")
@@ -997,6 +1001,7 @@ if selfTest then
     { name = "a failed read not tried again by the Save", 'if picked and picked.mcuId == readFor then picked.unreadable = nil end', '' },
     { name = "a failed read not tried again by the theme settings page", file = PAGE,
       'if pickOnSession() and editTarget().current() == nil then editTarget().forget() end', '' },
+    { name = "a failed read not tried again by the page's build", file = PAGE, '  ensureDeps()\n  retryFailedRead()\n  ui.builtKey = nil', '  ensureDeps()\n  ui.builtKey = nil' },
     { name = "a failed read tried again for any model", 'if picked and picked.mcuId == readFor then', 'if picked then' },
     { name = "a board identifying saved without the reload signal",
       'if s.mcu_id == id and type(P.bumpReloadCounter) == "function" then', 'if false then' },

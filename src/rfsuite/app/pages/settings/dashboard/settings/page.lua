@@ -507,10 +507,15 @@ function M.onReload(ctx)
   return true
 end
 
+-- A read of the picked model that failed before is tried again, by a Save and by the build the host makes
+-- after a Save's message: without it that build would draw no page, and the next Save be refused for it.
+local function retryFailedRead()
+  if pickOnSession() and editTarget().current() == nil then editTarget().forget() end
+end
+
 function M.onSave(ctx)
   ensureDeps()
-  -- A read of the picked model that failed before is tried again by a Save, as on the model's page.
-  if pickOnSession() and editTarget().current() == nil then editTarget().forget() end
+  retryFailedRead()
   local module = loadThemeModule(ctx)
   -- Without the model's store the library saves nothing in the model scope, so a model page
   -- that has lost its flight controller says so rather than reporting a save that did not happen.
@@ -592,6 +597,7 @@ end
 
 function M.build(ctx)
   ensureDeps()
+  retryFailedRead()
   ui.builtKey = nil
   -- A Reload stopped at the instruction limit before it had thrown the theme's module away: the
   -- module still holds what its factory read before, so it is thrown away here, before anything
