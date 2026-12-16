@@ -4,8 +4,8 @@
 -- The list: every model with a store on the card -- the connected one first, then those with
 -- settings of their own, then the rest, by name -- read one store per pass under a loading bar
 -- (model_list.lua). A model is named by the craft name its flight controller reported; without
--- one, and where two share a name, the last six characters of its id say which it is. A store
--- that cannot be read is listed and cannot be opened.
+-- one, and where two share a name, the first eight characters of its id say which it is, or the
+-- whole id where those are the same too. A store that cannot be read is listed and cannot be opened.
 --
 -- A model's page, under a bar naming the model: its own-settings switch and its theme (per flight
 -- phase where Per-Phase Themes is on), one row per theme it draws that opens that theme's settings
@@ -42,7 +42,9 @@ local ModelList = nil
 local LoadingOverlay = nil
 local Log = nil
 
-local M = {}
+-- The list and a model's page both work from the card, so the page stays open when the link drops: a
+-- model's page may hold edits that are not saved yet, and its Save does not need the link.
+local M = { handlesDisconnect = true }
 
 local ui = {
   loaded = false,
@@ -126,26 +128,31 @@ local function connectedId()
   return nil
 end
 
--- The name a store goes by: its craft name, or "Unnamed"; the last six characters of the id where
--- the name alone does not tell it apart.
+-- The name a store goes by: its craft name, or "Unnamed"; its id where the name alone does not tell it
+-- apart: its first eight characters, the first of the three words the flight controller reports.
 local function shortId(id)
-  local s = tostring(id or "")
-  return string.sub(s, -6)
+  return string.sub(tostring(id or ""), 1, 8)
+end
+
+-- Two stores with the same key would read the same in the list with the short id. Counted beside the
+-- names in the same table; the "\0" keeps the two apart.
+local function idKey(record)
+  return (record.error and "\1" or record.name or "") .. "\0" .. shortId(record.mcuId)
+end
+
+local function idText(record, duplicates)
+  local whole = duplicates and duplicates[idKey(record)]
+  return " (" .. (whole and tostring(record.mcuId) or shortId(record.mcuId)) .. ")"
 end
 
 -- The name and the part that tells it apart, separately, so a row cut to its width keeps the id.
 local function labelParts(i18n, record, duplicates)
   local name = record.name
   if name == nil then
-    return t(i18n, "unnamed", "Unnamed"), " (" .. shortId(record.mcuId) .. ")"
+    return t(i18n, "unnamed", "Unnamed"), idText(record, duplicates)
   end
-  if duplicates and duplicates[name] then return name, " (" .. shortId(record.mcuId) .. ")" end
+  if duplicates and duplicates[name] then return name, idText(record, duplicates) end
   return name, ""
-end
-
-local function modelLabel(i18n, record, duplicates)
-  local name, suffix = labelParts(i18n, record, duplicates)
-  return name .. suffix
 end
 
 -- The connected model's craft name as its session has it now: the connect writes it after the list
@@ -396,6 +403,8 @@ end
 -- belongs, so neither the build nor one pass pays for every model on the card; the build only labels
 -- and draws the rows of its page.
 local SORT_PER_PASS = 10
+-- What a row leaves a name at least; less, and the label goes on a line of its own above the button.
+local MIN_NAME_W = 60
 
 local function rowFor(record, live, liveName, unnamed)
   if live ~= nil and record.mcuId == live and liveName ~= nil then record.name = liveName end
@@ -418,6 +427,17 @@ local function startSort(i18n)
     unnamed = string.lower(t(i18n, "unnamed", "Unnamed")) }
 end
 
+-- Marks `key` once a second store carries it. The first store per key is kept, so a store taken again
+-- after a stopped pass is not its own twin.
+local function noteTwin(sort, key, record)
+  local first = sort.firstOf[key]
+  if first == nil then
+    sort.firstOf[key] = record
+  elseif first ~= record then
+    sort.dupes[key] = true
+  end
+end
+
 -- Up to SORT_PER_PASS stores into the order; true once every store is in, and then the order is the
 -- list's (published last, so a pass stopped part way leaves the list still being sorted).
 local function stepSort()
@@ -432,18 +452,10 @@ local function stepSort()
       if before(row, sort.rows[mid]) then hi = mid - 1 else lo = mid + 1 end
     end
     -- A pass stopped part way takes this store again on the next pass, so both halves hold however
-    -- often they run: a name is a namesake's once a second store carries it (the first store per
-    -- name is kept), and the row goes in once -- equal keys sort after one another, so a copy would
-    -- stand right before `lo`.
-    local name = records[i].name
-    if name then
-      local first = sort.firstOf[name]
-      if first == nil then
-        sort.firstOf[name] = records[i]
-      elseif first ~= records[i] then
-        sort.dupes[name] = true
-      end
-    end
+    -- often they run: names and short ids are counted by noteTwin, and the row goes in once -- equal
+    -- keys sort after one another, so a copy would stand right before `lo`.
+    if records[i].name then noteTwin(sort, records[i].name, records[i]) end
+    noteTwin(sort, idKey(records[i]), records[i])
     local prev = sort.rows[lo - 1]
     if not (prev and prev.record == records[i]) then table.insert(sort.rows, lo, row) end
     sort.next = i + 1
@@ -564,17 +576,24 @@ local function buildList(ctx, children, x, y, w, h, i18n, btnH)
     local rowName, rowSuffix = labelParts(i18n, record, ui.dupes)
     local suffix = rowSuffix
     if live ~= nil and record.mcuId == live then suffix = suffix .. connected end
-    local label = fitToWidth(rowName, SMLSIZE, labelW - textWidth(suffix, SMLSIZE)) .. suffix
     if record.error then
       cursorY = cursorY + appendNote(children, x, cursorY, w,
-        t(i18n, "unreadable", "Unreadable") .. " (" .. shortId(record.mcuId) .. ")")
+        t(i18n, "unreadable", "Unreadable") .. idText(record, ui.dupes))
     else
+      local nameW = labelW - textWidth(suffix, SMLSIZE)
+      local label = ""
+      if nameW < MIN_NAME_W and textWidth(rowName, SMLSIZE) > nameW then
+        -- A whole id, or an id and "(connected)", does not fit beside the button of a narrow screen.
+        cursorY = cursorY + appendNote(children, x, cursorY, w, rowName .. suffix)
+      else
+        label = fitToWidth(rowName, SMLSIZE, nameW) .. suffix
+      end
       cursorY = cursorY + appendThemeRow(children, x, cursorY, w, btnH,
         label, statusText(i18n, record),
         function()
           ui.view = "model"
           ui.record = record
-          ui.recordLabel = rowName .. rowSuffix
+          ui.recordName, ui.recordId = rowName, rowSuffix
           ui.readFor = nil
           ui.notice = nil
           ui.pickError = nil
@@ -911,27 +930,27 @@ local function buildModel(ctx, children, x, y, w, h, i18n, btnH)
   local cursorY = y
   local live = connectedId()
   local isLive = live ~= nil and live == record.mcuId
+  local bannerText = t(i18n, "banner", "Per-model settings") .. ": "
+  local connectedText = " " .. t(i18n, "connected", "(connected)")
+  -- The name the list gave it. A name too long for the bar is cut, so that its id stays in view.
+  local name = fitToWidth(ui.recordName, SMLSIZE,
+    w - 16 - textWidth(bannerText .. ui.recordId .. connectedText, SMLSIZE)) .. ui.recordId
 
   if EditTarget.picked() ~= record.mcuId then
     local ok, err = EditTarget.set(record.mcuId, record.path)
-    -- The name the list gave it, so the theme's settings page names the model the same way.
+    -- So the theme's settings page names the model the same way.
     local target = getSession() and getSession().dashboardEditTarget or nil
-    if ok and type(target) == "table" then target.label = ui.recordLabel end
+    if ok and type(target) == "table" then target.label = name end
     if not ok then
       ui.pickError = err
       log("warn", "model page: %s not picked (%s)", tostring(record.mcuId), tostring(err))
     end
   end
   local id, prefs, connected = EditTarget.current()
-  -- A model's page stays open when the link drops, the connected model's too: its values are saved
-  -- to its file with or without the link, and the page may hold edits that are not saved yet. Held
-  -- as long as a model is picked, also where its file could not be read just now.
-  M.handlesDisconnect = EditTarget.picked() ~= nil or nil
   ui.builtLive = live
 
-  local name = ui.recordLabel or modelLabel(i18n, record, nil)
-  local bannerText = t(i18n, "banner", "Per-model settings") .. ": " .. name
-  if isLive then bannerText = bannerText .. " " .. t(i18n, "connected", "(connected)") end
+  bannerText = bannerText .. name
+  if isLive then bannerText = bannerText .. connectedText end
   cursorY = cursorY + appendBanner(children, x, cursorY, w, bannerText)
 
   if id ~= record.mcuId or type(prefs) ~= "table" then
@@ -1183,10 +1202,9 @@ function M.onBack(ctx)
   if ui.view ~= "model" then return false end
   local function toList()
     ui.view = "list"
-    ui.record, ui.recordLabel, ui.readFor, ui.notice, ui.held = nil, nil, nil, nil, nil
+    ui.record, ui.recordName, ui.recordId, ui.readFor, ui.notice, ui.held = nil, nil, nil, nil, nil, nil
     ui.job, ui.rows, ui.rowsLive, ui.jobLive, ui.sort, ui.dupes = nil, nil, nil, nil, nil, nil
     ui.dirty = false
-    M.handlesDisconnect = nil
     if EditTarget then EditTarget.clear() end
     if ctx and type(ctx.requestRebuild) == "function" then ctx.requestRebuild() end
   end
@@ -1224,7 +1242,6 @@ function M.build(ctx)
     ui.view = "list"
     -- The list edits no model: a model picked before is not edited any more.
     EditTarget.clear()
-    M.handlesDisconnect = nil
   end
   if not ThemeLoad.ready(ui, DashboardLib, children, loadingBar(x, y, w, h, i18n), ctx.armed == true) then
     return
@@ -1254,11 +1271,10 @@ function M.onClose(ctx)
   if not intoTheme then
     if ui.view == "model" then log("debug", "model page left for %s: the next visit starts at the list", tostring(nextId)) end
     ui.view = "list"
-    ui.record, ui.recordLabel, ui.readFor, ui.held, ui.notInstalled, ui.builtLive = nil, nil, nil, nil, nil, nil
+    ui.record, ui.recordName, ui.recordId, ui.readFor, ui.held, ui.notInstalled, ui.builtLive = nil, nil, nil, nil, nil, nil, nil
     ui.rowsLiveName = nil
     ui.listPage = nil
     ui.config = {}
-    M.handlesDisconnect = nil
     if EditTarget then EditTarget.clear() end
   end
   if Common then

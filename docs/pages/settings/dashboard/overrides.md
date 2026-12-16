@@ -27,8 +27,8 @@ first page.
 
 | Row | What it shows |
 | --- | --- |
-| *(the model's name)* | The craft name its flight controller reported when it was last connected. A model without one reads *Unnamed* and the last six characters of its flight controller's id, for example *Unnamed (3A7F21)*; two models of the same name both get those six characters. The button beside it says what the model uses and opens its page: *own theme:* and the theme, *own phase themes* where it chose a theme only for flying or after the flight, *theme missing* where a theme it chose for any phase is not installed, the number of theme settings that are *different*, *own settings off*, or *Standard*. |
-| *Unreadable* | A model whose file on the card cannot be read, with the last six characters of its id. It cannot be opened. |
+| *(the model's name)* | The craft name its flight controller reported when it was last connected. A model without one reads *Unnamed* and the first eight characters of its flight controller's id, for example *Unnamed (3a7f21c4)*; two models of the same name both get those eight characters, and the whole id where those are the same too. The button beside it says what the model uses and opens its page: *own theme:* and the theme, *own phase themes* where it chose a theme only for flying or after the flight, *theme missing* where a theme it chose for any phase is not installed, the number of theme settings that are *different*, *own settings off*, or *Standard*. |
+| *Unreadable* | A model whose file on the card cannot be read, with the first eight characters of its id, or the whole id where another unreadable file starts with the same eight. It cannot be opened. |
 
 A model appears once its flight controller has been connected with this suite: that is when its
 file is written. A model whose settings are still in the file of an earlier release is listed too,
@@ -72,6 +72,8 @@ Model and standard values retain up to two decimal places without trailing zeros
   card and nowhere else. Editing a model while another one is connected does not reload the
   dashboard, which keeps showing the connected model; saving the connected model's page reloads
   it, as every save of the connected model does.
+- **The list stays open when the link drops**; the model that was connected is then listed with the
+  others, and moves back to the top when its flight controller connects again.
 - **A model's page stays open when the link drops**, the connected model's too, and so do the theme
   settings opened from it: the changes do not need the link, and *Save* writes them to that
   model's file. The bar at the top keeps naming the model the page edits, also when another

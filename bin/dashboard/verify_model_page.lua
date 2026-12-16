@@ -9,7 +9,7 @@
 --   * the list: a loading bar until every store is read, one store per pass; nothing on the card
 --     written by reading it; the connected model first and marked, then models with settings of
 --     their own, then the rest by name; a model without a name and two of the same name told
---     apart by the last six characters of their id; a store that cannot be read listed and not
+--     apart by the first eight characters of their id, or the whole id where those match too; a store that cannot be read listed and not
 --     tappable; the note when the radio switch is off;
 --   * a model's page for B while A is connected: the bar naming B; B's values read; its theme
 --     select naming a theme that is not installed; a Save writes B's file and nothing of A's, and
@@ -146,6 +146,9 @@ local function newWorld(opts)
   _G.rfsuite.preferences = world.radio
   local realLoad = _G.loadScript
   _G.loadScript = function(path, mode)
+    -- A self-test change of a module the page loads itself.
+    local changed = mutation and mutation.file and string.match(mutation.file, "^src/rfsuite(/.+)$")
+    if changed and string.sub(path, -#changed) == changed then return sourceChunk(mutation.file, "@" .. changed) end
     if string.find(path, "ui/confirm_dialog.lua", 1, true) then
       return function()
         return { show = function(o)
@@ -281,17 +284,15 @@ local function run()
     end
     local joined = table.concat(labels, " | ")
     check(labels[1] == "Alpha (connected)", "list: the connected model first and marked (" .. tostring(labels[1]) .. ")")
-    check(string.find(joined, "Bravo (BA9876543210FEDCBA98)", 1, true) == nil, "list: (instrument) short id is six characters")
-    check(string.find(joined, "Bravo (FEDCBA98)", 1, true) == nil and string.find(joined, "Bravo (EDCBA98)", 1, true) == nil, "list: (instrument)")
-    check(string.find(joined, "Bravo (DCBA98)", 1, true) ~= nil and string.find(joined, "Bravo (66FFEE)", 1, true) ~= nil,
+    check(string.find(joined, "Bravo (FEDCBA98)", 1, true) ~= nil and string.find(joined, "Bravo (55443322)", 1, true) ~= nil,
       "list: two models of one name told apart by their id (" .. joined .. ")")
-    check(string.find(joined, "Unnamed (99AABB)", 1, true) ~= nil, "list: a model without a name (" .. joined .. ")")
-    check(string.find(joined, "Unreadable (334455)", 1, true) ~= nil, "list: a store that cannot be read is listed")
-    check(buttonFor(children, "Unreadable (334455)") == nil, "list: and cannot be opened")
-    local posB = string.find(joined, "Bravo (DCBA98)", 1, true) or 0
-    local posC = string.find(joined, "Unnamed (99AABB)", 1, true) or 0
+    check(string.find(joined, "Unnamed (00112233)", 1, true) ~= nil, "list: a model without a name (" .. joined .. ")")
+    check(string.find(joined, "Unreadable (AABBCCDD)", 1, true) ~= nil, "list: a store that cannot be read is listed")
+    check(buttonFor(children, "Unreadable (AABBCCDD)") == nil, "list: and cannot be opened")
+    local posB = string.find(joined, "Bravo (FEDCBA98)", 1, true) or 0
+    local posC = string.find(joined, "Unnamed (00112233)", 1, true) or 0
     check(posB > 0 and posC > 0 and posB < posC, "list: a model with settings of its own before the rest")
-    local statusB = buttonFor(children, "Bravo (DCBA98)")
+    local statusB = buttonFor(children, "Bravo (FEDCBA98)")
     check(statusB ~= nil and statusB.text == "own theme: Grid", "list: B's status (" .. tostring(statusB and statusB.text) .. ")")
   end
   do
@@ -666,7 +667,7 @@ local function run()
   -- switch on; back on C's page, the header Save does not write it off again.
   do
     local world = newWorld()
-    local children = openModel(world, "Unnamed (99AABB)")
+    local children = openModel(world, "Unnamed (00112233)")
     check(children ~= nil and choice(children, "Theme") == nil, "child save: C's own settings start off")
     -- What a theme's settings module does for C (dashboard/lib.lua setThemeConfig in model scope).
     local tbl = world.Target.tableFor(MCU_C)
@@ -694,7 +695,7 @@ local function run()
     check(row ~= nil and row.text == "own phase themes", "phase only: E's status (" .. tostring(row and row.text) .. ")")
     local joined = texts(children)
     local posE = string.find(joined, "Echo", 1, true) or 0
-    local posC = string.find(joined, "Unnamed (99AABB)", 1, true) or 0
+    local posC = string.find(joined, "Unnamed (00112233)", 1, true) or 0
     check(posE > 0 and posC > 0 and posE < posC, "phase only: E among the models with settings of their own")
   end
   do
@@ -935,10 +936,10 @@ local function run()
   -- 18. Two models of one name: the bar and the theme's settings page name B as the list did.
   do
     local world = newWorld({ eName = "Bravo" })
-    local children = openModel(world, "Bravo (DCBA98)")
-    check(string.find(texts(children), "Per-model settings: Bravo (DCBA98)", 1, true) ~= nil, "namesake: the bar keeps the id")
+    local children = openModel(world, "Bravo (FEDCBA98)")
+    check(string.find(texts(children), "Per-model settings: Bravo (FEDCBA98)", 1, true) ~= nil, "namesake: the bar keeps the id")
     local target = world.session.dashboardEditTarget
-    check(type(target) == "table" and target.label == "Bravo (DCBA98)", "namesake: the pick carries the list's name")
+    check(type(target) == "table" and target.label == "Bravo (FEDCBA98)", "namesake: the pick carries the list's name")
   end
   -- 19. A user theme whose factory needs the page it is opened for, declaring offlineEdit: its row
   -- opens it for B. A phase whose chosen theme is not installed is drawn as Default, so that phase
@@ -1098,7 +1099,7 @@ local function run()
     world.page.build({ children = children, x = 0, y = 0, w = 470, h = 300, preferences = world.radio, i18n = nil,
       requestRebuild = function() world.rebuilds = world.rebuilds + 1 end, menu = world.menu })
     local shown = texts(children)
-    check(string.find(shown, "(DCBA98)", 1, true) ~= nil and string.find(shown, "(66FFEE)", 1, true) ~= nil,
+    check(string.find(shown, "(FEDCBA98)", 1, true) ~= nil and string.find(shown, "(55443322)", 1, true) ~= nil,
       "namesakes cut to a narrow row keep their ids (" .. string.sub(shown, 1, 160) .. ")")
   end
 
@@ -1108,7 +1109,7 @@ local function run()
     world.session.mcu_id = MCU_C
     world.session.modelPreferences = world.MP.loadByMcuId(MCU_C, true)
     local _, children = readAll(world)
-    check(string.find(texts(children), "Unnamed (99AABB) (connected)", 1, true) ~= nil, "late name: listed unnamed first")
+    check(string.find(texts(children), "Unnamed (00112233) (connected)", 1, true) ~= nil, "late name: listed unnamed first")
     world.session.modelPreferences.craft = world.session.modelPreferences.craft or {}
     world.session.modelPreferences.craft.name = "Charlie"
     local before = world.rebuilds
@@ -1149,10 +1150,10 @@ local function run()
     local _, children = readAll(world)
     local first
     for _, c in ipairs(children) do if c.type == "label" then first = c.text break end end
-    check(first == "Alpha (66FFEE) (connected)", "same name, other board: its row first and marked (" .. tostring(first) .. ")")
+    check(first == "Alpha (55443322) (connected)", "same name, other board: its row first and marked (" .. tostring(first) .. ")")
     local shownAll = texts(children)
     local marks = select(2, string.gsub(shownAll, "%(connected%)", ""))
-    check(marks == 1 and string.find(shownAll, "Alpha (234567)", 1, true) ~= nil, "same name, other board: A listed by its id, one row marked")
+    check(marks == 1 and string.find(shownAll, "Alpha (01234567)", 1, true) ~= nil, "same name, other board: A listed by its id, one row marked")
   end
 
   -- 27. Measuring text stopped at the instruction limit: the stop is raised on; a measurement that
@@ -1284,7 +1285,7 @@ local function run()
     for _, n in pairs(once) do if n > 1 then extra = extra + 1 end end
     local shown4 = texts(listed4)
     check(ui4 ~= nil and ui4.rows ~= nil and #ui4.rows == 25 and extra == 0
-      and string.find(shown4, "Bravo (DCBA98)", 1, true) ~= nil and string.find(shown4, "Bravo (66FFEE)", 1, true) ~= nil,
+      and string.find(shown4, "Bravo (FEDCBA98)", 1, true) ~= nil and string.find(shown4, "Bravo (55443322)", 1, true) ~= nil,
       "ordering resumed between count and insert: each store once, namesakes told apart")
     check(not string.find(shown4, "Victor %d+ %("), "ordering resumed between count and insert: a store counted once, no id on a unique name")
     -- A whole pass taken again from the first store (every store of it seen twice): unique names stay
@@ -1307,8 +1308,8 @@ local function run()
     ui5.sort.next, ui5.sort.rows = 1, {}
     local _, listed5 = readAll(world5)
     local shown5 = texts(listed5)
-    check(not string.find(shown5, "Uniform %d+ %(") and string.find(shown5, "Bravo (DCBA98)", 1, true) ~= nil
-      and string.find(shown5, "Bravo (66FFEE)", 1, true) ~= nil, "a pass taken again: unique names without id, namesakes with")
+    check(not string.find(shown5, "Uniform %d+ %(") and string.find(shown5, "Bravo (FEDCBA98)", 1, true) ~= nil
+      and string.find(shown5, "Bravo (55443322)", 1, true) ~= nil, "a pass taken again: unique names without id, namesakes with")
 
     -- The order complete and its build request lost: the next wakeups still ask until it is drawn.
     local world3 = newWorld()
@@ -1339,7 +1340,7 @@ local function run()
       if name == "ui" then ui6 = value end
     end
     ui6.job = nil
-    ui6.themeScan = { themes = ui6.themes, step = function() return true end }
+    ui6.themeScan = { themes = ui6.themes, step = function() return true end, progress = function() return 1 end }
     local _, after = readAll(world6)
     check(string.find(texts(after), "Bravo", 1, true) ~= nil, "themes taken over, stopped before the scan was let go: the list is finished")
 
@@ -1646,6 +1647,135 @@ local function run()
     check(report ~= nil and report.ok == true and after.dashboard.model_theme_preflight == "system/urban", "read works again: the change is saved ("
       .. tostring(after.dashboard.model_theme_preflight) .. ")")
   end
+
+  -- 35. Namesakes whose ids start with the same eight characters, and two files that cannot be read
+  -- with one start: the whole id tells them apart. One more namesake with another start, an unnamed
+  -- model and a model of another name that share the start keep the short form.
+  do
+    local START = "FEDCBA98"
+    local B2, C2, D2, E2 = START .. "0000000000000001", START .. "0000000000000002", "AABBCCDD0000000000000003", START .. "0000000000000004"
+    local world = newWorld({ eName = "Bravo" })
+    assert(world.MP.saveByMcuId(B2, { dashboard = {}, craft = { name = "Bravo" } }))
+    assert(world.MP.saveByMcuId(C2, { dashboard = {} }))
+    assert(world.MP.saveByMcuId(E2, { dashboard = {}, craft = { name = "Zulu" } }))
+    local f = assert(io.open(world.MP.buildPath(D2), "w")); f:write("not a store {"); f:close()
+    local _, children = readAll(world)
+    local shown = " | " .. texts(children) .. " | "
+    for _, label in ipairs({ "Bravo (" .. MCU_B .. ")", "Bravo (" .. B2 .. ")", "Bravo (55443322)", "Unnamed (" .. START .. ")",
+      "Unnamed (00112233)", "Zulu", "Unreadable (" .. MCU_D .. ")", "Unreadable (" .. D2 .. ")" }) do
+      check(string.find(shown, " | " .. label .. " | ", 1, true) ~= nil, "one start of the id: " .. label .. " listed (" .. shown .. ")")
+    end
+    local row = buttonFor(children, "Bravo (" .. B2 .. ")")
+    if row then row.press() end
+    children = build(world)
+    check(world.Target.picked() == B2, "one start of the id: the row opens its own model")
+    check(string.find(texts(children), "Per-model settings: Bravo (" .. B2 .. ")", 1, true) ~= nil, "one start of the id: the bar shows the whole id")
+    world.page.onBack({ requestRebuild = function() end })
+    -- On a narrow screen the whole id does not fit beside the button: the label has a line of its own.
+    local realSize = lcd.sizeText
+    lcd.sizeText = function(text) return #text * 8, 14 end
+    for _ = 1, 60 do world.page.wakeup(); build(world, 460) end
+    children = build(world, 460)
+    local at
+    for i, c in ipairs(children) do
+      if c.type == "label" and c.text == "Bravo (" .. B2 .. ")" then at = i end
+      if c.type == "label" and string.find(c.text, "Bravo", 1, true) then
+        check(lcd.sizeText(c.text, SMLSIZE) <= c.w, "narrow row: no label wider than its place (" .. c.text .. ")")
+      end
+    end
+    check(at ~= nil and children[at].w == 460, "narrow row: the label with the whole id has the whole width")
+    local button = at and children[at + 2]
+    check(button ~= nil and button.type == "button" and button.y > children[at].y, "narrow row: its button is below it")
+    if button and button.press then button.press() end
+    build(world, 460)
+    check(world.Target.picked() == B2, "narrow row: the button opens that model")
+    lcd.sizeText = realSize
+  end
+
+  -- 36. A long name in the bar of a narrow page: the name is cut, the id and the mark stay.
+  do
+    local long = "Bravo with a very long craft name for a narrow screen"
+    local world = newWorld({ eName = long })
+    local b = world.MP.loadByMcuId(MCU_B, true)
+    b.craft.name = long
+    assert(world.MP.saveByMcuId(MCU_B, b))
+    world.session.mcu_id, world.session.modelPreferences = MCU_B, b
+    local _, children = readAll(world)
+    local row = buttonFor(children, long .. " (FEDCBA98) (connected)")
+    check(row ~= nil, "long name: B's row found")
+    if row then row.press() end
+    children = build(world, 460)
+    local bar
+    for _, c in ipairs(children) do
+      if c.type == "label" and string.find(c.text, "Per-model settings: ", 1, true) then bar = c end
+    end
+    check(bar ~= nil and string.find(bar.text, "... (FEDCBA98) (connected)", 1, true) ~= nil and lcd.sizeText(bar.text, SMLSIZE) <= bar.w,
+      "long name: the bar keeps the id and the mark (" .. tostring(bar and bar.text) .. ")")
+    local target = world.session.dashboardEditTarget
+    check(type(target) == "table" and string.find(target.label, "... (FEDCBA98)", 1, true) ~= nil, "long name: the pick's name keeps the id")
+  end
+
+  -- 38. The rows in the small font's glyph widths at 780 and 460 wide, with a name of the sixteen
+  -- characters a flight controller holds, a namesake, an unnamed and the connected model: no label is
+  -- wider than its place, every id and mark is whole, and only a row that has no room takes two lines.
+  do
+    local Widths = dofile("bin/dashboard/edgetx_font_widths.lua")
+    local name = "Goblin 700 Sport"
+    local function rowWidth(font, text)
+      local w = 0
+      for i = 1, #text do w = w + font[string.byte(text, i)] end
+      return w
+    end
+    for _, screen in ipairs({ { w = 780, font = Widths.lrg.XS, own = 0 }, { w = 460, font = Widths.std.XS, own = 0 } }) do
+      local world = newWorld({ eName = name })
+      local a = world.session.modelPreferences
+      a.craft.name = name
+      assert(world.MP.saveByMcuId(MCU_A, a))
+      local realSize = lcd.sizeText
+      lcd.sizeText = function(text) return rowWidth(screen.font, text), screen.font.line end
+      readAll(world)
+      local children = build(world, screen.w)
+      lcd.sizeText = realSize
+      local tag, own, shown = "rows at " .. screen.w .. ": ", 0, texts(children)
+      for i, c in ipairs(children) do
+        if c.type == "label" then
+          check(rowWidth(screen.font, c.text) <= c.w, tag .. "fits (" .. c.text .. ")")
+          local after = children[i + 1]
+          if c.w == screen.w and after and after.type == "label" and after.text == "" then own = own + 1 end
+        end
+      end
+      for _, part in ipairs({ " (01234567) (connected)", " (55443322)", "Unnamed (00112233)", "Bravo" }) do
+        check(string.find(shown, part, 1, true) ~= nil, tag .. part .. " whole (" .. shown .. ")")
+      end
+      check(own == screen.own, tag .. own .. " row(s) with a line of their own, expected " .. screen.own)
+    end
+  end
+
+  -- 37. The list through a lost link and back: held before its first build, while the stores are read
+  -- and once drawn, A listed without its mark in the gap, on top again after it; held again after Back.
+  do
+    local world = newWorld()
+    check(world.page.handlesDisconnect == true, "list: held before its first build")
+    build(world)
+    check(world.page.handlesDisconnect == true, "list: held while it reads")
+    local _, children = readAll(world)
+    check(world.page.handlesDisconnect == true, "list: held once drawn")
+    local a = world.session.modelPreferences
+    world.session.mcu_id, world.session.modelPreferences = nil, nil
+    local before = world.rebuilds
+    world.page.wakeup()
+    check(world.rebuilds > before, "list: drawn again when the link drops")
+    _, children = readAll(world)
+    check(world.page.handlesDisconnect == true, "list: held in the gap")
+    check(string.find(texts(children), "(connected)", 1, true) == nil and buttonFor(children, "Alpha") ~= nil, "list: A listed without the mark in the gap")
+    world.session.mcu_id, world.session.modelPreferences = MCU_A, a
+    _, children = readAll(world)
+    check(children[1].text == "Alpha (connected)", "list: A on top again after the gap (" .. tostring(children[1].text) .. ")")
+    buttonFor(children, "Bravo").press()
+    build(world)
+    world.page.onBack({ requestRebuild = function() end })
+    check(world.page.handlesDisconnect == true, "list: held after Back from a model's page")
+  end
 end
 
 if selfTest then
@@ -1658,9 +1788,15 @@ if selfTest then
     { name = "an unreadable file reported as a missing link", 'message = unreadable and t(', 'message = false and t(' },
     { name = "a user theme asked without its page", 'page = type(theme.pages) == "table" and theme.pages[1] or nil,', '' },
     { name = "the list read in one pass", 'if not ui.job.done or not ui.rows then', 'while not ui.job.step() do end\n  if not ui.rows then' },
-    { name = "B's page not held against a lost link", 'M.handlesDisconnect = EditTarget.picked() ~= nil or nil', 'M.handlesDisconnect = nil' },
-    { name = "a model's page not held once its board's id is gone", 'M.handlesDisconnect = EditTarget.picked() ~= nil or nil', 'M.handlesDisconnect = (live ~= nil and EditTarget.picked() ~= nil) or nil' },
-    { name = "the connected model's page not held", 'M.handlesDisconnect = EditTarget.picked() ~= nil or nil', 'M.handlesDisconnect = (EditTarget.picked() ~= nil and EditTarget.picked() ~= live) or nil' },
+    { name = "the page not held against a lost link", 'local M = { handlesDisconnect = true }', 'local M = {}' },
+    { name = "the list not held against a lost link", '    -- The list edits no model: a model picked before is not edited any more.\n', '    M.handlesDisconnect = nil\n' },
+    { name = "the hold lost on Back from a model's page", '    ui.dirty = false\n    if EditTarget then EditTarget.clear() end\n', '    ui.dirty = false\n    M.handlesDisconnect = nil\n    if EditTarget then EditTarget.clear() end\n' },
+    { name = "the last characters of the id shown", 'return string.sub(tostring(id or ""), 1, 8)', 'return string.sub(tostring(id or ""), -8)' },
+    { name = "the same short id twice not told apart", 'local whole = duplicates and duplicates[idKey(record)]', 'local whole = false' },
+    { name = "the whole id on every namesake", 'local whole = duplicates and duplicates[idKey(record)]', 'local whole = duplicates ~= nil' },
+    { name = "a short id counted across names", '(record.error and "\\1" or record.name or "") ..', '"" ..' },
+    { name = "a label wider than its row", 'if nameW < MIN_NAME_W and textWidth(rowName, SMLSIZE) > nameW then', 'if false then' },
+    { name = "the bar cuts the id of a long name", 'local name = fitToWidth(ui.recordName, SMLSIZE,\n    w - 16 - textWidth(bannerText .. ui.recordId .. connectedText, SMLSIZE)) .. ui.recordId', 'local name = ui.recordName .. ui.recordId' },
     { name = "the bar going back when a reading starts over", '  if at < bar.at then bar.base = bar.shown end\n', '' },
     { name = "the bar short of its end once the order is made", '  if ui.job and ui.job.done and ui.rows then return ui.rowsLive == connectedId() and 1 or ORDER_FROM end\n', '' },
     { name = "the bar full before the stores are read again", 'return ui.rowsLive == connectedId() and 1 or ORDER_FROM end', 'return 1 end' },
@@ -1697,17 +1833,16 @@ if selfTest then
     { name = "Save writes every key from the page", 'if ui.config[key] ~= held[key] then d[key] = ui.config[key] end', 'd[key] = ui.config[key]' },
     { name = "a module the probe cannot ask refused", 'local answer = true\n', 'local answer = false\n' },
     { name = "a missing phase theme has no settings row", 'if not DashboardLib.getThemeByPath(ui.themes, path) then path = "system/default" end', '' },
-    { name = "the bar loses the list's name", 'local name = ui.recordLabel or modelLabel(i18n, record, nil)', 'local name = modelLabel(i18n, record, nil)' },
+    { name = "the bar loses the list's id", 'ui.recordName, ui.recordId = rowName, rowSuffix', 'ui.recordName, ui.recordId = rowName, ""' },
     { name = "a missing entry dropped once replaced", 'if fresh or not ui.notInstalled then ui.notInstalled = {} end', 'ui.notInstalled = {}' },
     { name = "the list drawn whole", 'local last = math.min(#ui.rows, page * ROWS_PER_PAGE)', 'local last = #ui.rows' },
     { name = "an older missing entry kept over the file's", '      and (not ui.notInstalled[key] or value == stored[key]) then', '      and not ui.notInstalled[key] then' },
-    { name = "the disconnect hold taken from a readable copy", 'M.handlesDisconnect = EditTarget.picked() ~= nil or nil', 'M.handlesDisconnect = (id ~= nil and not connected) or nil' },
-    { name = "a cut row loses its id", 'local label = fitToWidth(rowName, SMLSIZE, labelW - textWidth(suffix, SMLSIZE)) .. suffix', 'local label = fitToWidth(rowName .. suffix, SMLSIZE, labelW)' },
+    { name = "a cut row loses its id", 'label = fitToWidth(rowName, SMLSIZE, nameW) .. suffix', 'label = fitToWidth(rowName .. suffix, SMLSIZE, labelW)' },
     { name = "the connected model's late name not shown", 'if live ~= nil and record.mcuId == live and liveName ~= nil then record.name = liveName end', '' },
     { name = "Reset all drops the pending switch", '    refreshModelHalf(ui.readFor, modelPrefs)\n  else', '    readModelHalf(ui.readFor, modelPrefs)\n  else' },
     { name = "a stop while measuring text swallowed", '      if (type(isStop) == "function" and isStop(w)) or string.find(tostring(w), "CPU limit", 1, true) then error(w, 0) end\n', '' },
     { name = "a store inserted twice after a stop", 'if not (prev and prev.record == records[i]) then table.insert', 'if true then table.insert' },
-    { name = "a name taken for a namesake when its own store comes again", '      elseif first ~= records[i] then', '      else' },
+    { name = "a name taken for a namesake when its own store comes again", '  elseif first ~= record then', '  else' },
     { name = "an ordered list not asked for again", '  elseif ui.job and ui.job.done and ui.rows and ui.listDrawn == false then', '  elseif false then' },
     { name = "the model's missing theme label cut at its remark", 'label = notInstalledLabel(folderOf(stored), " (" .. t(i18n, "theme_not_installed", "not installed") .. ")",', 'label = (folderOf(stored) .. " (" .. t(i18n, "theme_not_installed", "not installed") .. ")") or notInstalledLabel("", "",' },
     { name = "the model's missing theme cut on half a UTF-8 character", 'if not b or b < 0x80 or b >= 0xC0 then break end\n      n = n - 1\n    end\n    if textWidth(string.sub(folder', 'if true then break end\n      n = n - 1\n    end\n    if textWidth(string.sub(folder' },

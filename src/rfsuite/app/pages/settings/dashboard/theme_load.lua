@@ -61,7 +61,7 @@ function M.step(ui, requestRebuild)
     end
     return true
   end
-  -- Counted before the step, since a stopped one does not come back here.
+  -- Counted before the step, since a stopped one does not come back here, and taken off after it.
   local at = scan.progress()
   if scan.stoppedAt ~= at then scan.stoppedAt, scan.stops = at, 0 end
   scan.stops = scan.stops + 1
@@ -69,7 +69,9 @@ function M.step(ui, requestRebuild)
     scan.stuck = true
     return M.step(ui, requestRebuild)
   end
-  if scan.step() and not scan.asked and requestRebuild then
+  local done = scan.step()
+  scan.stops = 0
+  if done and not scan.asked and requestRebuild then
     requestRebuild()
     scan.asked = true
   end

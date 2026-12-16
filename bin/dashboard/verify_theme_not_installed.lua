@@ -403,6 +403,23 @@ local function run()
     check(world.rebuilds == 1, "a scan that gets no further: the build is asked for once (" .. world.rebuilds .. ")")
     local ok, err = pcall(buildOnce, world)
     check(not ok and string.find(tostring(err), "CPU limit", 1, true) ~= nil, "a scan that gets no further: the stop is the build's (" .. tostring(err) .. ")")
+    -- Stopped on every pass, and each stopped pass got further than the one before: not stuck.
+    world = newWorld(radio, model, true)
+    buildOnce(world)
+    scan = world.lastScan
+    local at = 0
+    scan.progress = function() return at end
+    scan.step = function() at = at + 0.05 error("CPU limit", 0) end
+    for _ = 1, 12 do pcall(world.page.wakeup) end
+    check(world.rebuilds == 0, "a scan stopped at a new place every time: still loading (" .. world.rebuilds .. ")")
+    -- Steps that come back unfinished without moving the bar are no stops.
+    world = newWorld(radio, model, true)
+    buildOnce(world)
+    scan = world.lastScan
+    scan.progress = function() return 0 end
+    scan.step = function() return false end
+    for _ = 1, 12 do world.page.wakeup() end
+    check(world.rebuilds == 0, "a scan that is not stopped and slow: still loading (" .. world.rebuilds .. ")")
   end
 
   for key, title in pairs(CHOICE) do
@@ -751,7 +768,8 @@ if selfTest then
     { name = "the request noted before it is made", file = LOAD,
       '    requestRebuild()\n    scan.asked = true\n', '    scan.asked = true\n    requestRebuild()\n' },
     { name = "a scan that ended in a stopped pass never asks", file = LOAD,
-      'if scan.step() and not scan.asked and requestRebuild then', 'if not scan.themes and scan.step() and requestRebuild then' },
+      'local done = scan.step()', 'local done = not scan.themes and scan.step()' },
+    { name = "a step that came back counted as a stop", file = LOAD, '  scan.stops = 0\n  if done', '  if done' },
     { name = "armed, the scan waits for a wakeup", file = LOAD, 'if armed or ui.themeScan.stuck then', 'if ui.themeScan.stuck then' },
     { name = "every build starts the scan over", file = LOAD,
       'ui.themeScan = ui.themeScan or lib.newThemeScan()', 'ui.themeScan = lib.newThemeScan()' },
