@@ -8,8 +8,8 @@ sidebar_label: Page context
 `ui/home.lua` builds the page on screen with `pageModule.build(ctx)`. Besides the layout
 (`children`, `x`, `y`, `w`, `h`) and the shared state (`i18n`, `preferences`, `menu`, `manifest`),
 this build context carries the calls a page needs to act on the tool around it. `wakeup` gets a
-smaller table with the shared state and `requestRebuild` only, so a page that needs one of the
-other calls later keeps it from its build:
+smaller table with the shared state, `requestRebuild` and `requestRebuildAtTop` only, so a page
+that needs one of the other calls later keeps it from its build:
 
 `build` appends the page's widgets to `children` as tables; `lvgl.build` makes them afterwards. In
 the tool opened from the dashboard that happens on the pass after the page's first build of a
@@ -18,7 +18,8 @@ widgets exist, and a page reaches its widgets only through the functions it bind
 
 | Field | What it does |
 | --- | --- |
-| `requestRebuild()` | Builds the scene again on the next pass. |
+| `requestRebuild()` | Builds the scene again on the next pass. The page body keeps the scroll it had, so a change that rebuilds a long page leaves it where the pilot was. |
+| `requestRebuildAtTop()` | The same, for a rebuild that shows another view of the page (the next part of a list, a row's detail, an editor): that view starts at its top. Back taken by the page's `onBack` and a header Reload start at the top on their own. |
 | `requestClose()` | Leaves the page as the last step of the back key does, without the back key's unsaved-changes prompt and without the page's `onBack`. |
 | `askUnsavedChanges(answers)` | Asks the unsaved-changes question for a page about to drop an edit of its own accord. |
 | `openHelp(message, title, subtitle)` | Opens the help dialog. |

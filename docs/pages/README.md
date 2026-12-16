@@ -29,6 +29,14 @@ than the screen is read on by turning the rotary encoder, one line of the text p
 either direction (the line marker in the focus colour shows where), or by dragging on a touch
 screen.
 
+On a page longer than the screen, some switches and choices redraw the page when they are
+changed, for example to show or hide the rows that depend on them. The page then stays scrolled
+where it was. The rotary focus does not: after such a redraw it is on the page's first control
+again, which may be above the part of the page on screen. The next turn of the wheel moves the view
+back to it, and ENTER pressed before any turn acts on that first control. Another view of the same page
+(the next window of the flight log list, a log's statistics, the view Back returns to), a page
+opened again, or another page starts at its top.
+
 The *Conditions* column names what hides, greys out or locks a page; the sentences to use in
 a page file are in [_template.md](../_template.md), and the mechanics are explained in
 [reference/](../reference/README.md) (`hidden-and-locked-pages.md`, to write).
