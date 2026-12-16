@@ -1339,6 +1339,16 @@ local function runAt(W, H, lang)
   check(rep and not hap, true, "Telemetry Dropouts never vibrates, so it brings Repeat without Haptic")
   set(false)
 
+  -- The old screen stands until the next one is drawn. It must not keep the topic it was drawn for: the
+  -- next topic would have to find room beside all of it.
+  open(LINK)
+  local kept = setmetatable({ flow().step }, { __mode = "v" })
+  check(kept[1] ~= nil, true, "a topic is open (instrument)")
+  getPage().onClose()
+  collectgarbage(); collectgarbage()
+  check(button("Continue") ~= nil or button("Finish") ~= nil, true, "its screen still stands (instrument)")
+  check(kept[1], nil, "and the topic is let go")
+
   -- ── The host's own way in and out: its menu, its question, its release ──
   getPage().onClose()
   local stand = {}
