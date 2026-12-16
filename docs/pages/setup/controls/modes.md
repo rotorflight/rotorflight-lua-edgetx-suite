@@ -44,7 +44,9 @@ controller's slots (*Active ranges*), and whether there are unsaved changes.
   does not wait for a switch by itself: pick *AUTO* again for that, or a channel. Firmware from
   rotorflight-firmware#637 on ignores such a range.
 - While the save runs the page is covered by its progress, so a range cannot be changed half-way
-  through it; Save and Reload pressed in the header meanwhile do nothing.
+  through it; Save and Reload pressed in the header meanwhile do nothing. The page can be left: the
+  save goes on with the values Save was pressed with. Opened again before it is over, the page shows
+  *Saving* and then reads the ranges from the flight controller.
 - Reload reads every range from the flight controller again and discards every unsaved change.
 - If that read does not complete, only a sentence saying the settings could not be read is shown
   in place of the ranges. Reload reads again; Save stays refused until a read completes.

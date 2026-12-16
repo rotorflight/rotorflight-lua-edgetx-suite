@@ -10,8 +10,9 @@ local function equal(actual, expected, label)
   end
 end
 
-local SET_MODE, SET_ADJUSTMENT, EEPROM = 35, 53, 250
+local SET_MODE, SET_ADJUSTMENT, EEPROM, BOXIDS = 35, 53, 250, 119
 local channels, ticks
+local STOP = "CPU limit"
 
 -- The controls the two pages draw through the shared helpers, kept as plain nodes.
 local Controls = { ROW_H = 40, STATIC_SECTION_H = 30 }
@@ -43,7 +44,7 @@ local function open(pagePath, apiVersion, replies)
     ["ui/controls.lua"] = Controls,
     ["ui/confirm_dialog.lua"] = {},
     ["ui/loading_overlay.lua"] = {
-      append = function(children) children[#children + 1] = { type = "overlay" } end,
+      append = function(children, o) children[#children + 1] = { type = "overlay", title = o.title } end,
       appendNotice = function(children, o)
         children[#children + 1] = { type = "notice", message = o.message, press = o.press }
       end
@@ -74,41 +75,90 @@ local function open(pagePath, apiVersion, replies)
   -- A module that keeps its state in the global table, so the page's own copy shares this one's.
   local pipeline = assert(loadfile("src/rfsuite/tasks/msp/save_pipeline.lua"))()
   pipeline.reset()
-  local h = { page = page, reports = {}, writes = {}, eeprom = 0, replies = replies }
+  local h = { page = page, reports = {}, writes = {}, order = {}, eeprom = 0, replies = replies }
 
   local function ctx()
     return { children = {}, x = 0, y = 0, w = 780, h = 400, requestRebuild = function() h.wanted = true end,
       reportSave = function(report) h.reports[#h.reports + 1] = report end }
   end
+  -- The instruction limit stops a pass anywhere; the host goes on with the next one.
+  local function stoppable(fn, ...)
+    local ok, err = pcall(fn, ...)
+    if not ok and err ~= STOP then error(err, 0) end
+    return ok, err
+  end
+  -- Handles the next message as tasks/msp/queue.lua does off the wire: one that may not be sent is given
+  -- up; one whose handler the instruction limit stopped stays, is sent again and answered again.
+  function h.answer()
+    local entry = queue.entries[queue.at]
+    if not entry then return false end
+    if entry.sendIf then
+      local asked, allowed = stoppable(entry.sendIf)
+      if not asked then return false end
+      if not allowed then
+        if not stoppable(entry.errorHandler, entry, "withheld") then return false end
+        queue.at = queue.at + 1
+        return true
+      end
+    end
+    local bytes = {}
+    h.order[#h.order + 1] = entry.command
+    if entry.command == EEPROM then
+      h.eeprom, h.stored = h.eeprom + 1, true
+    elseif entry.isWrite then
+      h.writes[#h.writes + 1] = entry
+      h.store(entry.payload)
+    else
+      bytes = h.replies[entry.command] or entry.simulatorResponse
+      if type(bytes) == "function" then
+        slotAsked = entry.payload[1] + 1
+        bytes = bytes(entry.payload)
+      end
+    end
+    if not stoppable(entry.processReply, entry, bytes) then return false end
+    queue.at = queue.at + 1
+    return true
+  end
+  -- An answer that was under way when the save was given up: the message itself is out already.
+  function h.lateAnswer()
+    local entry = queue.entries[queue.at]
+    queue.at = queue.at + 1
+    stoppable(entry.processReply, entry, {})
+  end
+  -- The link is lost, or the model arms: everything queued is dropped and its owners are told.
+  function h.drop()
+    local last = #queue.entries
+    for i = queue.at, last do
+      local entry = queue.entries[i]
+      queue.at = i + 1
+      if entry.errorHandler then stoppable(entry.errorHandler, entry, "cleared") end
+    end
+  end
+  function h.wait(seconds) ticks = ticks + seconds * 100; h.run() end
+  -- The page's file was let go while other pages were open and is loaded again; the session stays.
+  function h.loadAgain()
+    page = assert(loadfile("src/rfsuite/app/pages/" .. pagePath))()
+    h.page = page
+  end
   function h.run()
     for _ = 1, 6 do
       while queue.entries[queue.at] and not (h.held and queue.entries[queue.at].isWrite) do
-        local entry = queue.entries[queue.at]
-        queue.at = queue.at + 1
-        if entry.command == EEPROM then
-          h.eeprom = h.eeprom + 1
-          entry.processReply(entry, {})
-        elseif entry.isWrite then
-          h.writes[#h.writes + 1] = entry
-          h.store(entry.payload)
-          entry.processReply(entry, {})
-        else
-          local bytes = h.replies[entry.command] or entry.simulatorResponse
-          if type(bytes) == "function" then
-            slotAsked = entry.payload[1] + 1
-            bytes = bytes(entry.payload)
-          end
-          entry.processReply(entry, bytes)
-        end
+        if not h.answer() then break end
       end
       ticks = ticks + 20
       pipeline.wakeup()
-      page.wakeup(ctx())
+      stoppable(page.wakeup, ctx())
       -- The host builds the page again when asked, but not under a notice of its own.
       if h.wanted and not h.covered then h.build() end
     end
   end
-  function h.build() h.wanted, h.covered = false, false; local c = ctx(); page.build(c); return c.children end
+  -- What stands on screen is the last build that came through; one that was stopped is tried again.
+  function h.build()
+    h.wanted, h.covered = false, false
+    local c = ctx()
+    if stoppable(page.build, c) then h.scene = c.children else h.wanted = true end
+    return c.children
+  end
   function h.find(match)
     local found = {}
     for _, node in ipairs(h.build()) do if match(node) then found[#found + 1] = node end end
@@ -129,10 +179,10 @@ local function open(pagePath, apiVersion, replies)
     end
     error("no entry " .. name)
   end
-  function h.combo(label, value)
+  function h.combo(label, value, alone)
     local node = assert(h.find(function(c) return c.type == "combo" and c.label == label end)[1], "no " .. label)
     node.set(value)
-    h.run()
+    if not alone then h.run() end
   end
   function h.press(text) assert(h.find(function(c) return c.type == "button" and c.text == text end)[1], text).press() end
   function h.hasText(text)
@@ -147,9 +197,28 @@ local function open(pagePath, apiVersion, replies)
     return result
   end
   function h.reload() page.onReload(ctx()); h.run() end
-  function h.close() page.onClose() end
+  function h.close() stoppable(page.onClose); h.wanted = true end
+  -- One pass with at most one answer before it, as a slow link has it.
+  function h.pass()
+    h.answer()
+    ticks = ticks + 20
+    stoppable(page.wakeup, ctx())
+    if h.wanted and not h.covered then h.build() end
+  end
+  -- Reads waiting in the queue, behind a write that is held for instance.
+  function h.readsWaiting()
+    local n = 0
+    for i = queue.at, #queue.entries do if not queue.entries[i].isWrite then n = n + 1 end end
+    return n
+  end
+  function h.idle() return queue.entries[queue.at] == nil end
   function h.records() return records end
-  function h.startSave() h.held, h.writes, h.eeprom, h.reports = true, {}, 0, {}; page.onSave(ctx()); h.run() end
+  function h.startSave()
+    h.held, h.writes, h.order, h.eeprom, h.reports = true, {}, {}, 0, {}
+    local _, started = stoppable(page.onSave, ctx())
+    h.run()
+    return started == true
+  end
   function h.finishSave() h.held = false; h.run() end
   -- Radio channel ch is moved; the page sees its resting place first.
   function h.toggle(ch) h.run(); channels["ch" .. ch] = channels["ch" .. ch] == 0 and 1024 or 0; h.run() end
@@ -268,6 +337,205 @@ do
   h.find(function(c) return c.type == "numberEdit" end)[1].set(425)
   written(h, "an emptied window", 1)
   equal(aux(h), 0, "an emptied window: index")
+end
+
+-- A Modes save that is still on its way when the page is left ------------------------------------
+--
+-- Two ranges are changed: the first gets another logic, the second, whose stored channel is `stored`,
+-- gets AUX 13. The writes are held, so what follows happens while the save runs.
+local function saveUnderWay(stored)
+  local h = openModes({ { 0, 2, 40, 80 }, { 1, stored, 40, 80 } })
+  local function logic(n) h.find(function(c) return c.type == "choice" and c.values[1] == "OR" end)[1].set(n) end
+  -- One save before, so that the session holds the table a page opened again starts with.
+  logic(2); h.save()
+  h.reload(); logic(1); h.combo("Mode", 2); h.pick("AUX 13")
+  equal(h.startSave(), true, "the save starts")
+  return h
+end
+local function busy(h, title)
+  return #h.find(function(c) return c.type == "overlay" and (title == nil or c.title == title) end) > 0
+end
+local function overlays(scene)
+  local titles = {}
+  for _, c in ipairs(scene) do if c.type == "overlay" then titles[#titles + 1] = c.title end end
+  return titles
+end
+local function position(h, command)
+  for i, c in ipairs(h.order) do if c == command then return i end end
+  return nil
+end
+-- Both ranges went out as they stood when Save was pressed, once, and were stored.
+local function whole(h, at)
+  equal(#h.writes, 2, at .. ": ranges written")
+  equal(aux(h, 1), 2, at .. ": first channel"); equal(aux(h, 2), 12, at .. ": second channel")
+  equal(h.eeprom, 1, at .. ": one EEPROM write")
+  equal(#h.reports, 1, at .. ": one notice")
+  equal(h.reports[1] and h.reports[1].ok, true, at .. ": the notice says saved")
+end
+-- The page can be used: it is not covered, shows the stored channel of the second range, and saves.
+local function usable(h, at, channel)
+  local ready = #h.find(function(c) return c.type == "combo" and c.label == "Mode" end) == 1
+  equal(ready, true, at .. ": the page can be used")
+  if not ready then return end
+  h.combo("Mode", 2)
+  equal(h.shown(), channel, at .. ": the stored channel is shown")
+  equal(h.page.hasUnsavedChanges(), false, at .. ": no change is marked")
+  h.pick("AUX 9")
+  written(h, at .. ", then AUX 9 picked", 1)
+  equal(aux(h), 8, at .. ", then AUX 9 picked: index")
+end
+
+for _, stored in ipairs({ 255, 4 }) do
+  for _, again in ipairs({ false, true }) do
+    local at = "opened again during a save, stored channel " .. stored .. (again and ", page file loaded again" or "")
+    local h = saveUnderWay(stored)
+    h.close()
+    if again then h.loadAgain() end
+    h.run()
+    equal(busy(h, "@i18n(app.saving)@"), true, at .. ": the page is covered by the saving box")
+    equal(h.page.onSave({}), false, at .. ": a second Save does not start")
+    h.page.onReload({}); h.run()
+    equal(#h.order, 0, at .. ": nothing is read or written meanwhile")
+    equal(h.readsWaiting(), 0, at .. ": and no read waits behind the writes")
+    h.finishSave()
+    whole(h, at)
+    local first = 0
+    for _, command in ipairs(h.order) do if command == BOXIDS then first = first + 1 end end
+    equal(first, 1, at .. ": the page reads once")
+    equal((position(h, 34) or 0) > (position(h, EEPROM) or 0), true, at .. ": it reads after the EEPROM write")
+    usable(h, at, "AUX 13")
+  end
+end
+do
+  local at = "left during a save and not opened again"
+  local h = saveUnderWay(255)
+  h.close()
+  h.held = false
+  for _ = 1, 10 do h.answer() end
+  whole(h, at)
+  equal(h.reports[1] and h.reports[1].message, "Mode configuration saved", at .. ": the message")
+end
+for _, left in ipairs({ false, true }) do
+  -- The same for a lost link and for a model that arms: the queue is cleared.
+  local at = "queue cleared after the first range, page " .. (left and "opened again" or "open")
+  local h = saveUnderWay(4)
+  h.answer()
+  if left then h.close(); h.run() end
+  h.drop(); h.held = false; h.run()
+  equal(#h.writes, 1, at .. ": the second range is not sent any more")
+  equal(h.eeprom, 0, at .. ": no EEPROM write")
+  equal(h.reports[1] and h.reports[1].ok, false, at .. ": the notice says not saved")
+  equal(h.page.hasUnsavedChanges(), not left, at .. ": changes kept")
+  if left then usable(h, at, "AUX 5") else written(h, at .. ", Save again", 2) end
+end
+do
+  local at = "a slow save"
+  local h = saveUnderWay(4)
+  h.close(); h.run()
+  h.wait(25); h.answer(); h.wait(25)
+  equal(busy(h), true, at .. ": 50 s after Save, 25 s after an answer, it still runs")
+  h.finishSave()
+  whole(h, at)
+end
+for _, left in ipairs({ false, true }) do
+  local at = "no answer for 30 s, page " .. (left and "opened again" or "open")
+  local h = saveUnderWay(4)
+  h.answer()
+  if left then h.close(); h.run() end
+  h.wait(31)
+  equal(h.reports[1] and h.reports[1].ok, false, at .. ": the notice says not saved")
+  h.finishSave()
+  equal(#h.writes, 1, at .. ": a late answer sends nothing more")
+  equal(h.eeprom, 0, at .. ": no EEPROM write")
+  equal(#h.reports, 1, at .. ": one notice")
+  if left then usable(h, at, "AUX 5") else written(h, at .. ", Save again", 2) end
+end
+
+for _, stopped in ipairs({ "late", "withheld" }) do
+  -- The page is closed for longer than the limit: nobody looks at the clock until the next message.
+  local at = "no answer for 30 s with the page closed, then " .. stopped
+  local h = saveUnderWay(4)
+  h.answer()
+  h.close(); ticks = ticks + 3100
+  if stopped == "late" then h.lateAnswer() else h.answer() end
+  equal(#h.writes, 1, at .. ": nothing more is sent")
+  equal(h.reports[1] and h.reports[1].ok, false, at .. ": the notice says not saved")
+  h.held = false; h.run()
+  usable(h, at, "AUX 5")
+end
+
+-- One pass is stopped at one instruction of the page, anywhere between Save and the page in use again.
+-- Whatever the place: a range goes out with the bytes of Save and no others, "saved" is said only when
+-- everything was answered, the page does not stay covered, and once it can be used, no write of the first
+-- save follows one of the next.
+local COURSES = {
+  ["left and opened again"] = function(h) h.startSave(); h.close(); h.run(); h.finishSave() end,
+  ["page stays open"] = function(h) h.startSave(); h.finishSave() end,
+  ["queue cleared"] = function(h) h.startSave(); h.answer(); h.drop(); h.held = false; h.run() end,
+  ["queue cleared, opened again"] = function(h) h.startSave(); h.close(); h.run(); h.drop(); h.held = false; h.run() end,
+  ["no answer"] = function(h) h.startSave(); h.wait(31); h.held = false; h.run() end,
+  ["no answer, opened again"] = function(h) h.startSave(); h.close(); h.run(); h.wait(31); h.held = false; h.run() end,
+}
+local PAGE_SOURCE = "@src/rfsuite/app/pages/" .. MODES
+for course, run in pairs(COURSES) do
+  local step = tonumber(os.getenv("STOP_EVERY")) or 23
+  local at, stops = 1, 0
+  while true do
+    local h = openModes({ { 0, 2, 40, 80 }, { 1, 4, 40, 80 } })
+    h.find(function(c) return c.type == "choice" and c.values[1] == "OR" end)[1].set(2)
+    h.combo("Mode", 2); h.pick("AUX 13")
+    local stopped = false
+    -- After `at` instructions, at the next one that is the page's own.
+    local function stop()
+      if debug.getinfo(2, "S").source ~= PAGE_SOURCE then return debug.sethook(stop, "", 1) end
+      stopped = true
+      debug.sethook()
+      error(STOP, 0)
+    end
+    debug.sethook(stop, "", at)
+    run(h)
+    debug.sethook()
+    if not stopped then break end
+    stops = stops + 1
+    local label = course .. ", stopped at instruction " .. at
+    -- The pilot changes a range as soon as the page is uncovered, whatever is still on its way.
+    local edited = false
+    for n = 1, 200 do
+      h.pass()
+      if not edited and not next(h.scene and overlays(h.scene) or {}) and h.page.canSave() then
+        edited = true
+        h.combo("Mode", 2, true); h.pick("AUX 7")
+      end
+      if h.idle() and (edited or n > 170) then break end
+    end
+    for _, title in ipairs(overlays(h.scene)) do
+      equal(title ~= "@i18n(app.saving)@", true, label .. ": the saving box does not stay on screen")
+    end
+    if edited then
+      equal(h.page.hasUnsavedChanges(), true, label .. ": a change made at once keeps its mark")
+    end
+    -- A read stopped before its first message leaves the loading box up until the page is opened again.
+    if busy(h) then h.close(); h.run() end
+    for _, w in ipairs(h.writes) do
+      equal(table.concat(w.payload, " "), w.payload[1] == 0 and "0 0 2 40 80 1 0" or "1 1 12 40 80 0 0", label .. ": bytes")
+    end
+    for _, report in ipairs(h.reports) do
+      if report.ok then
+        local seen = {}
+        for _, w in ipairs(h.writes) do seen[w.payload[1]] = true end
+        equal(seen[0] and seen[1] and h.stored, true, label .. ": saved is said with everything stored")
+      end
+    end
+    -- Reload reads. Only a read stopped before its first message holds it up until the page is opened again.
+    h.reload()
+    if busy(h) or not h.page.canSave() then h.close(); h.run() end
+    h.combo("Mode", 2); h.pick("AUX 9")
+    equal(h.save(), true, label .. ": Save runs again")
+    equal(#h.writes, 1, label .. ": with the one changed range")
+    equal(aux(h), 8, label .. ": and the new channel")
+    at = at + step
+  end
+  equal(stops > 20, true, course .. ": stopped at " .. stops .. " places")
 end
 
 -- Adjustments ------------------------------------------------------------------------------------
@@ -417,19 +685,6 @@ do
   equal(#h.find(function(c) return c.type == "choice" and c.values[1] == "AUTO" end), 2, "and the emptied row is still there")
 end
 do
-  -- Modes is left and opened again while its save still writes, and the table the page holds then has
-  -- no channel for the second range: it is not sent with a made-up one, and the save says so.
-  local h = openModes({ { 0, 2, 40, 80 }, { 1, 255, 40, 80 } })
-  local function logic() h.find(function(c) return c.type == "choice" and c.values[1] == "OR" end)[1].set(2) end
-  logic(); written(h, "before the page is left", 1)
-  h.reload(); logic(); h.combo("Mode", 2); h.pick("AUX 13")
-  h.startSave()
-  h.close(); h.run(); h.finishSave()
-  equal(#h.writes, 1, "page opened again during a save: the range without a channel is not sent")
-  equal(h.eeprom, 0, "page opened again during a save: no EEPROM write")
-  equal(h.reports[1] and h.reports[1].ok, false, "page opened again during a save: the pilot is told")
-end
-do
   -- A slot saved as OFF is sent with some byte for a missing channel. The page keeps "missing".
   for _, n in ipairs({ VALUE, ENABLE }) do
     local h = openAdjustments({ { 14, 5, 5, 0 } })
@@ -451,10 +706,11 @@ do
     local nodes = h.build()
     _G.rfsuite.session.signature = "other board"
     ticks = ticks + 20
-    debug.sethook(function() debug.sethook(); error("CPU limit", 0) end, "", at)
-    local done = pcall(h.page.wakeup, { requestRebuild = function() end })
+    debug.sethook(function() debug.sethook(); error(STOP, 0) end, "", at)
+    local done, err = pcall(h.page.wakeup, { requestRebuild = function() end })
     debug.sethook()
     if not done then
+      equal(err, STOP, "stopped at " .. at .. ": by the limit and nothing else")
       stopped = stopped + 1
       for _, node in ipairs(nodes) do
         if type(node.get) == "function" and not pcall(node.get) then errors = errors + 1 end
@@ -463,6 +719,11 @@ do
     end
   end
   equal(stopped > 10, true, "passes were stopped: " .. stopped)
+  local h = openAdjustments({ [40] = { 14, 2, 3, 5 } })
+  h.combo("Range", 40); h.build()
+  _G.rfsuite.session.signature = "other board"
+  ticks = ticks + 20
+  equal(pcall(h.page.wakeup, { requestRebuild = function() end }), true, "the same pass runs through without the limit")
   equal(errors, 0, "controls on screen after a stopped pass: errors")
 end
 

@@ -750,160 +750,6 @@ local function refuseChannelNotSet(i18n)
   return names
 end
 
-local function queueModesWrite(requestRebuild, i18n, ctx)
-  if not MspRuntime or type(MspRuntime.getState) ~= "function" then
-    return false, "msp_runtime_unavailable"
-  end
-
-  local mspState = MspRuntime.getState()
-  local queue = mspState and mspState.queue
-  if not queue or type(queue.add) ~= "function" then
-    return false, "msp_queue_unavailable"
-  end
-
-  -- Only the ranges edited since the last read or save are written: each MSP_SET_MODE_RANGE makes
-  -- the flight controller re-initialise its mode conditions, and a range written back unedited is
-  -- still clamped on the way out. With nothing edited, nothing is sent and EEPROM is not written.
-  local changedSlots = {}
-  for i = 1, #ui.modeRanges do
-    if ui.dirtySlots[i] then
-      changedSlots[#changedSlots + 1] = i
-    end
-  end
-
-  if #changedSlots == 0 then
-    return true
-  end
-
-  local names = refuseChannelNotSet(i18n)
-  if names then
-    return false, channelNotSetMessage(i18n, names)
-  end
-
-  ui.saving = true
-  ui.progress = 0
-  if type(requestRebuild) == "function" then
-    requestRebuild()
-  end
-
-  local slotPos = 1
-  local total = #changedSlots
-
-  local function failed(reason)
-    ui.saving = false
-    ui.progress = 0
-    if type(requestRebuild) == "function" then
-      requestRebuild()
-    end
-    if ctx and type(ctx.reportSave) == "function" then
-      ctx.reportSave({
-        ok = false,
-        title = "@i18n(app.save.failed_title)@",
-        message = tostring(reason or pageText(i18n, "save_error_message", "Save failed"))
-      })
-    end
-  end
-
-  local function writeNext()
-    if slotPos > total then
-      local eepromApi = loadModule("tasks/msp/api/eeprom_write.lua")
-      if eepromApi then
-        queue:add({
-          command = eepromApi.writeCommand,
-          payload = {},
-          isWrite = true,
-          simulatorResponse = {},
-          processReply = function()
-            ui.saving = false
-            ui.dirty = false
-            ui.dirtySlots = {}
-            ui.progress = 100
-            saveToSession()
-            if type(requestRebuild) == "function" then
-              requestRebuild()
-            end
-            if ctx and type(ctx.reportSave) == "function" then
-              ctx.reportSave({
-                ok = true,
-                title = pageText(i18n, "saved_title", "Saved"),
-                message = pageText(i18n, "saved_message", "Mode configuration saved")
-              })
-            end
-          end,
-          errorHandler = function() failed("EEPROM write failed") end
-        })
-      else
-        ui.saving = false
-        ui.dirty = false
-        ui.dirtySlots = {}
-        ui.progress = 100
-        saveToSession()
-        if type(requestRebuild) == "function" then
-          requestRebuild()
-        end
-        if ctx and type(ctx.reportSave) == "function" then
-          ctx.reportSave({
-            ok = true,
-            title = pageText(i18n, "saved_title", "Saved"),
-            message = pageText(i18n, "saved_message", "Mode configuration saved")
-          })
-        end
-      end
-      return
-    end
-
-    local slot = changedSlots[slotPos]
-    local range = ui.modeRanges[slot] or {id = 0, auxChannelIndex = 0, range = {start = 900, ["end"] = 900}}
-    local extra = ui.modeRangesExtra[slot] or {id = 0, modeLogic = 0, linkedTo = 0}
-
-    -- Save has checked every changed range before the first write. This is the backstop for a
-    -- table replaced under a running save: nothing is made up for a channel that is missing.
-    local channel = range.auxChannelIndex
-    if not isAuxIndex(channel) then
-      if range.range.start < range.range["end"] then
-        logf("error", "save stopped: slot %s has no channel", slot)
-        failed(channelNotSetMessage(i18n, { rangeName(slot, i18n) }))
-        return
-      end
-      channel = 0
-    end
-
-    local startStep = clamp((range.range.start - 1500) / 5, -125, 125)
-    local endStep = clamp((range.range["end"] - 1500) / 5, -125, 125)
-    local payload = {
-      slot - 1,
-      clamp(range.id or 0, 0, 255),
-      channel,
-      toS8Byte(startStep),
-      toS8Byte(endStep),
-      clamp(extra.modeLogic or 0, 0, 1),
-      clamp(extra.linkedTo or 0, 0, 255)
-    }
-
-    ui.progress = math.floor((slotPos - 1) * 90 / total)
-    if type(requestRebuild) == "function" then
-      requestRebuild()
-    end
-
-    queue:add({
-      command = 35, -- SET_MODE_RANGE
-      payload = payload,
-      isWrite = true,
-      simulatorResponse = {},
-      processReply = function()
-        slotPos = slotPos + 1
-        writeNext()
-      end,
-      errorHandler = function()
-        failed("SET_MODE_RANGE failed at slot " .. tostring(slot))
-      end
-    })
-  end
-
-  writeNext()
-  return true, nil
-end
-
 local function nowSeconds()
   if type(getTime) == "function" then
     local ok, value = pcall(getTime)
@@ -915,6 +761,151 @@ local function nowSeconds()
     return os.clock()
   end
   return 0
+end
+
+-- A save that gets no further for this long counts as failed, as in tasks/msp/save_pipeline.lua.
+local SAVE_SILENCE_SECONDS = 30
+
+-- The save that still has writes to send, or nil. It stands in the session and not in this module: the
+-- page can be left while it runs, and a module that was let go meanwhile is loaded anew. One that is over
+-- stands there until the pilot has been told; a call stopped by the instruction limit does that again.
+local function runningSave()
+  local session = getSession()
+  local save = session and session.modes_save
+  if not save then return nil end
+  if save.alive() then return save end
+  save.tell()
+  return nil
+end
+
+local function queueModesWrite(requestRebuild, i18n, ctx)
+  if not MspRuntime or type(MspRuntime.getState) ~= "function" then
+    return false, "msp_runtime_unavailable"
+  end
+
+  local mspState = MspRuntime.getState()
+  local queue = mspState and mspState.queue
+  if not queue or type(queue.add) ~= "function" then
+    return false, "msp_queue_unavailable"
+  end
+
+  local names = refuseChannelNotSet(i18n)
+  if names then
+    return false, channelNotSetMessage(i18n, names)
+  end
+
+  -- Only the ranges edited since the last read or save are written: each MSP_SET_MODE_RANGE makes
+  -- the flight controller re-initialise its mode conditions, and a range written back unedited is
+  -- still clamped on the way out. With nothing edited, nothing is sent and EEPROM is not written.
+  --
+  -- Everything that goes out is put together now, as Save was pressed. The page can be left while the
+  -- writes are on their way, and one opened again holds other records.
+  local payloads = {}
+  for slot = 1, #ui.modeRanges do
+    if ui.dirtySlots[slot] then
+      local range = ui.modeRanges[slot]
+      local extra = ui.modeRangesExtra[slot] or {}
+      payloads[#payloads + 1] = {
+        slot - 1,
+        clamp(range.id or 0, 0, 255),
+        -- Only a range with an empty window gets here without a channel: the rest was refused above.
+        isAuxIndex(range.auxChannelIndex) and range.auxChannelIndex or 0,
+        toS8Byte(clamp((range.range.start - 1500) / 5, -125, 125)),
+        toS8Byte(clamp((range.range["end"] - 1500) / 5, -125, 125)),
+        clamp(extra.modeLogic or 0, 0, 1),
+        clamp(extra.linkedTo or 0, 0, 255)
+      }
+    end
+  end
+  if #payloads == 0 then
+    return true
+  end
+
+  local session = getSession()
+  local eepromApi = loadModule("tasks/msp/api/eeprom_write.lua")
+  if not session or not eepromApi then
+    return false, "msp_runtime_unavailable"
+  end
+
+  -- The notices too: the translation is let go when the page closes.
+  local savedTitle = pageText(i18n, "saved_title", "Saved")
+  local savedMessage = pageText(i18n, "saved_message", "Mode configuration saved")
+  local failedMessage = pageText(i18n, "save_error_message", "Save failed")
+
+  -- `answered` is the last write whose answer is dealt with. `outcome` ends the save in one assignment:
+  -- from then on nothing of it is sent, whatever becomes of the rest.
+  local save = { at = nowSeconds(), answered = 0, outcome = nil }
+
+  local function fail(reason)
+    save.outcome = save.outcome
+      or { ok = false, title = "@i18n(app.save.failed_title)@", message = reason or failedMessage }
+  end
+
+  function save.alive()
+    if not save.outcome and nowSeconds() - save.at >= SAVE_SILENCE_SECONDS then
+      fail()
+      logf("warn", "save given up: no answer for %s s", SAVE_SILENCE_SECONDS)
+    end
+    return save.outcome == nil
+  end
+
+  function save.tell()
+    if session.modes_save ~= save then return end
+    ui.saving = false
+    ui.progress = save.outcome.ok and 100 or 0
+    if save.outcome.ok then
+      ui.dirty = false
+      ui.dirtySlots = {}
+      saveToSession()
+    end
+    if type(requestRebuild) == "function" then
+      requestRebuild()
+    end
+    if ctx and type(ctx.reportSave) == "function" then
+      ctx.reportSave(save.outcome)
+    end
+    session.modes_save = nil
+  end
+
+  -- Sends write `pos`, the EEPROM write after the last range. One is queued at a time.
+  local function send(pos)
+    local payload = payloads[pos]
+    save.at = nowSeconds()
+    ui.progress = math.floor((pos - 1) * 90 / #payloads)
+    if type(requestRebuild) == "function" then
+      requestRebuild()
+    end
+    queue:add({
+      command = payload and 35 or eepromApi.writeCommand, -- SET_MODE_RANGE
+      payload = payload or {},
+      isWrite = true,
+      simulatorResponse = {},
+      sendIf = save.alive,
+      processReply = function()
+        -- An answer is handled again when the instruction limit stopped this, so it goes on from its
+        -- own position and only once.
+        if save.answered >= pos then return end
+        if save.alive() then
+          if payload then
+            send(pos + 1)
+          else
+            save.outcome = { ok = true, title = savedTitle, message = savedMessage }
+          end
+        end
+        if save.outcome then save.tell() end
+        save.answered = pos
+      end,
+      errorHandler = function()
+        fail(payload and "SET_MODE_RANGE failed at slot " .. tostring(payload[1] + 1) or "EEPROM write failed")
+        save.tell()
+      end
+    })
+  end
+
+  session.modes_save = save
+  ui.saving = true
+  send(1)
+  return true, nil
 end
 
 local lastLiveValues = {}
@@ -984,6 +975,17 @@ end
 
 local function ensureLoaded()
   if ui.loaded then return end
+  -- A save of an earlier visit still writes: what would be read now is half of it. The page stays as it
+  -- is, not loaded and under the saving box (M.build), and loads when that save is over. So it reads once,
+  -- and no second save can pass the first.
+  if runningSave() then
+    ui.waiting = true
+    return
+  end
+  if ui.waiting then
+    if ui.runtime and type(ui.runtime.requestRebuild) == "function" then ui.runtime.requestRebuild() end
+    ui.waiting = false
+  end
 
   if not ui.runtime then
     ui.runtime = {
@@ -1010,10 +1012,13 @@ end
 local lastCheckTime = 0
 function M.wakeup(ctx)
   ensureDeps()
-  ensureLoaded()
   if type(ctx) == "table" and type(ctx.requestRebuild) == "function" then
     ui.runtime.requestRebuild = ctx.requestRebuild
   end
+  ensureLoaded()
+  if not ui.loaded then return end
+  -- Looks at the clock of this visit's save, and tells the pilot where that was cut off.
+  runningSave()
 
   local signature = buildSessionSignature()
   if signature ~= ui.runtime.lastSessionSignature then
@@ -1065,9 +1070,9 @@ function M.build(ctx)
     return
   end
 
-  -- The save covers the page as the load does: the chain reads each range only when it reaches
-  -- it, so an edit made while it runs could be dropped and still reported as saved.
-  if ui.loading or ui.saving then
+  -- The save covers the page as the load does: an edit made while it runs would lose its mark when the
+  -- save ends and still be reported as saved.
+  if ui.loading or ui.saving or not ui.loaded then
     local titleText = ui.loading and "@i18n(app.loading)@" or "@i18n(app.saving)@"
     local msgText = ui.loading and pageText(i18n, "loading", "Loading mode data...")
       or pageText(i18n, "saving_config", "Saving mode configuration")
@@ -1189,14 +1194,15 @@ function M.build(ctx)
 end
 
 function M.canSave()
-  return ui.runtime ~= nil and ui.runtime.readComplete == true and not ui.runtime.readPending
+  -- Under the saving box of an earlier visit Save does nothing, as under this one's (M.onSave).
+  return ui.runtime ~= nil and (not ui.loaded or ui.runtime.readComplete == true) and not ui.runtime.readPending
 end
 
 function M.onSave(ctx)
   if not M.canSave() then return false, "loaded_data_missing" end
   -- The header's Save stays reachable over the overlay. A second chain beside the running one
   -- would write the same ranges twice, and the first one's reply would clear the marks under it.
-  if ui.saving then return false end
+  if ui.saving or not ui.loaded then return false end
   local ok, err = queueModesWrite(ctx and ctx.requestRebuild, ctx and ctx.i18n, ctx)
   if not ok then
     if ctx and type(ctx.reportSave) == "function" then
@@ -1212,8 +1218,8 @@ function M.onSave(ctx)
 end
 
 function M.onReload(ctx)
-  -- A read started under a running save would replace the ranges the chain has still to send.
-  if ui.saving then return true end
+  -- A read started under a running save would bring back a table that is half written.
+  if ui.saving or not ui.loaded then return true end
   local session = getSession()
   if session then
     ui.dirtySlots = {}
