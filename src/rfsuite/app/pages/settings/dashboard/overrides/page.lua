@@ -241,6 +241,16 @@ local function appendNote(children, x, y, w, text)
   return lines * NOTE_LINE_H
 end
 
+-- A row of the list without a button: one line, the name cut where it has to be. Not a note: measuring
+-- where a text wraps costs an amount per character, and a card may hold a page full of these.
+local function appendLine(children, x, y, w, name, tail)
+  children[#children + 1] = {
+    type = "label", x = x, y = y, w = w, color = Palette.text, font = SMLSIZE,
+    text = fitToWidth(name, SMLSIZE, w - textWidth(tail, SMLSIZE)) .. tail
+  }
+  return NOTE_LINE_H
+end
+
 -- The settings a theme that declares boxes takes from the shared pages
 -- (app/pages/settings/dashboard/fields_form.lua) are stored under names made for the store --
 -- `field_postflight_5_7`, `theme_key_mdl` -- and hold catalogue ids. They are described as the
@@ -580,11 +590,11 @@ local function buildList(ctx, children, x, y, w, h, i18n, btnH)
     local suffix = rowSuffix
     if live ~= nil and record.mcuId == live then suffix = suffix .. connected end
     if record.error then
-      cursorY = cursorY + appendNote(children, x, cursorY, w,
-        t(i18n, "unreadable", "Unreadable") .. idText(record, ui.dupes))
+      cursorY = cursorY + appendLine(children, x, cursorY, w,
+        t(i18n, "unreadable", "Unreadable"), idText(record, ui.dupes))
     elseif record.connectFirst and record.mcuId ~= live then
-      cursorY = cursorY + appendNote(children, x, cursorY, w,
-        rowName .. rowSuffix .. " - " .. t(i18n, "connect_first", "Connect once to edit"))
+      cursorY = cursorY + appendLine(children, x, cursorY, w,
+        rowName, rowSuffix .. " - " .. t(i18n, "connect_first", "Connect once to edit"))
     else
       local nameW = labelW - textWidth(suffix, SMLSIZE)
       local label = ""
@@ -1216,6 +1226,13 @@ function M.onBack(ctx)
       onConfirm = toList,
       onCancel = function() end,
     }) then
+      return true
+    end
+    -- A model without a readable store shows no controls: what is pending can be neither saved nor taken
+    -- back here, so staying would hold the pilot on the page for nothing.
+    if EditTarget.current() == nil then
+      log("warn", "model page: %s left with changes that cannot be saved", tostring(ui.readFor))
+      toList()
       return true
     end
     -- Without the question the changes are not dropped unasked: the page stays and says why.

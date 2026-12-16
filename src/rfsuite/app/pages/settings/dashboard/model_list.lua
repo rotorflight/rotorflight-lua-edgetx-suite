@@ -81,21 +81,22 @@ function M.newJob()
     record.reads = (record.reads or 0) + 1
     record.error, record.connectFirst = nil, nil
     local prefs, info
-    local form = nil
+    -- Which file is the store is asked now: a connect since the listing may have brought it under its name.
+    local form = record.unsettled and CS.whichFile(record.path) or "store"
     if record.reads <= STOPS_AT_ONE_STORE then
-      -- Which file is the store is asked now: a connect since the listing may have brought it under its name.
-      form = record.unsettled and CS.whichFile(record.path) or "store"
       prefs, info = reader:load(form == "unfinished" and record.path .. ".tmp" or record.path,
         { recover = false, legacy = form == "former", messages = {} })
     end
     local err = type(info) == "table" and info.error or nil
     if err ~= nil and isLimitStop(err) then error(err, 0) end
-    if type(info) ~= "table" or not info.found or err or type(prefs) ~= "table" then
+    local read = type(info) == "table" and info.found and not err and type(prefs) == "table"
+    if read then summarise(record, prefs, Lib) end
+    if form ~= "store" then
+      -- Read for its name alone, and listed without one where a large former file costs more than a call
+      -- may: the file is the connect's to bring under the store's name (edit_target.lua).
+      record.connectFirst, job.again = true, 1
+    elseif not read then
       record.error = tostring(err or "not found")
-    else
-      summarise(record, prefs, Lib)
-      -- Read for its name; the file is the connect's to bring under the store's name (edit_target.lua).
-      if form ~= "store" then record.connectFirst, job.again = true, 1 end
     end
   end
 

@@ -1633,6 +1633,22 @@ local function run()
     end
   end
 
+  -- A Save of B that stops at the rename on a radio that cannot show the question: Back still leaves.
+  do
+    local world = newWorld()
+    local select = choice(openModel(world, "Bravo"), "Theme")
+    select.set(indexOf(select, "Urban"))
+    local rawRename = _G.rename
+    _G.rename = function(from, to) if to == world.paths.B then return 1 end return rawRename(from, to) end
+    save(world)
+    _G.rename = rawRename
+    build(world)
+    world.noDialog = true
+    world.page.onBack({ requestRebuild = function() end })
+    local _, children = readAll(world)
+    check(string.find(texts(children), "Bravo - Connect once to edit", 1, true) ~= nil, "cut off save, no question to show: Back goes to the list (" .. texts(children) .. ")")
+  end
+
   -- 33. A Reset all and a Save of B that stop at the rename: said, the only copy not touched again, the
   -- model to be connected first; the connect brings that save, and the page goes on from it.
   for _, way in ipairs({ "Reset all", "Save" }) do
@@ -1804,6 +1820,26 @@ local function run()
     local shown = texts(world.children)
     check(stops == 5 and string.find(shown, "Unreadable (FEDCBA98)", 1, true) ~= nil and string.find(shown, "Echo", 1, true) ~= nil,
       "a store that stops every read: listed as unreadable after " .. stops .. " stops, the rest listed (" .. shown .. ")")
+  end
+  -- The same with a former file: it is listed without its name, to be connected first.
+  do
+    local world = newWorld()
+    local OLD = "C0C1C2C3C4C5C6C7C8C9CACB"
+    local f = assert(io.open((string.gsub(world.MP.buildPath(OLD), "%.lua$", ".ini")), "w"))
+    f:write("[craft]\nname = Oldie\n[dashboard]\noverrides = true\n") f:close()
+    themesRead(world)
+    local realMatch, stops = string.gmatch, 0
+    string.gmatch = function(text, ...)
+      if string.find(text, "name = Oldie", 1, true) then error("CPU limit", 0) end
+      return realMatch(text, ...)
+    end
+    for _ = 1, 60 do
+      if not pcall(world.page.wakeup) then stops = stops + 1 end
+      build(world)
+    end
+    string.gmatch = realMatch
+    check(stops == 5 and string.find(texts(world.children), "Unnamed (C0C1C2C3) - Connect once to edit", 1, true) ~= nil,
+      "a former file that stops every read: to be connected first, after " .. stops .. " stops (" .. texts(world.children) .. ")")
   end
   -- A press and a build stopped part way: the list stays, and the pick gets its name on the next build.
   do
@@ -1980,6 +2016,7 @@ if selfTest then
     { name = "stores not under their own name left out", 'MP.listKnownModelIds(true)', 'MP.listKnownModelIds()', file = MODEL_LIST },
     { name = "the former file not read for the list", 'legacy = form == "former"', 'legacy = false', file = MODEL_LIST },
     { name = "a cut off save not read for the list", 'form == "unfinished" and record.path .. ".tmp" or record.path', 'record.path', file = MODEL_LIST },
+    { name = "a large former file listed as unreadable", '    if form ~= "store" then\n', '    if form ~= "store" and read then\n', file = MODEL_LIST },
     { name = "a store that stops every read loads for ever", 'if record.reads <= STOPS_AT_ONE_STORE then', 'if true then', file = MODEL_LIST },
     { name = "an unreadable model that connects not read again", 'and not records[i].error and not records[i].connectFirst then', 'and not records[i].connectFirst then' },
     { name = "a model to be connected first opened", 'elseif record.connectFirst and record.mcuId ~= live then', 'elseif false then' },
@@ -2024,6 +2061,7 @@ if selfTest then
     { name = "phase-only themes not counted", 'return record.modelTheme ~= nil or phaseThemeCount(record) > 0 or', 'return record.modelTheme ~= nil or' },
     { name = "phase-only themes not said", 'if phaseThemeCount(record) > 0 then return', 'if false then return' },
     { name = "a missing phase theme not said", 'for i = 1, phaseThemeCount(record) do chosen[#chosen + 1] = record.phaseThemes[i] end', '' },
+    { name = "held on a page that cannot save", '    if EditTarget.current() == nil then\n      log("warn", "model page: %s left', '    if false then\n      log("warn", "model page: %s left' },
     { name = "no question, changes dropped", '    -- Without the question the changes are not dropped unasked: the page stays and says why.\n', '    do toList() return true end\n' },
     { name = "the list not sorted again", 'if ui.job.done and ui.rows and (ui.rowsLive ~= live or ui.rowsLiveName ~= liveCraftName()) then', 'if ui.job.done and ui.rows and ui.rowsLiveName ~= liveCraftName() then' },
     { name = "the list not rebuilt on a connect", '  elseif ui.rows and (ui.rowsLive ~= connectedId() or ui.rowsLiveName ~= liveCraftName()) then', '  elseif ui.rows and ui.rowsLiveName ~= liveCraftName() then' },
