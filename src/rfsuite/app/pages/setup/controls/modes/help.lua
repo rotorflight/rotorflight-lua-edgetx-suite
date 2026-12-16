@@ -12,8 +12,8 @@ return function(ctx)
   local t = Common and Common.pageT("setup_modes") or function(_, _, fb) return fb end
   local i18n = ctx.i18n
 
-  local help_p1 = t(i18n, "help_p1", "Ranges activate modes while AUX channels are in their windows. Save writes all changed ranges.")
-  local help_p2 = t(i18n, "help_p2", "Mode: Shows ranges for a mode from the flight controller's list.\nActive ranges: Shows this mode's range count out of the controller's slots.\nRange: Each row sets AUX (AUTO: move a switch to detect its channel), OR/AND with other ranges and Start/End in us; + Add adds a range, X deletes it.\nSet: Uses the current channel position +/-50 us as the window after confirmation.")
+  local help_p1 = t(i18n, "help_p1", "Ranges activate modes while AUX channels are in their windows. Save writes all changed ranges, or none while a changed one in use needs a channel.")
+  local help_p2 = t(i18n, "help_p2", "Mode: Shows ranges for a mode from the flight controller's list.\nActive ranges: Shows this mode's range count out of the controller's slots.\nRange: Each row sets AUX (AUTO: pick it, move the switch, then Save), OR/AND with other ranges and Start/End in us; + Add adds a range, X deletes it.\nSet: Uses the current channel position +/-50 us as the window after confirmation.")
 
   local parts = { help_p1, help_p2 }
 

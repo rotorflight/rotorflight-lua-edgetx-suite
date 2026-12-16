@@ -400,12 +400,19 @@ save that worked, Failsafe reads the flight controller again if it is still open
 not, as before. In the EdgeTX simulator without a flight controller these two saves behave as on
 the other pages that use the shared save.
 
-Modes sends its save as a chain of writes,
-every write after the first built only when the one before it is answered, then one EEPROM write. While that chain runs, Save and
-Reload pressed in the header have no effect (a confirmation the preferences ask for first is still
-shown): a second Save would send every write again with a second EEPROM write, and a Reload would
-bring the flight controller's stored values back onto the page -- from the page's last read, or
-from the new read's replies -- before the chain has built its remaining writes from it. Once the save has finished, both work as before.
+Modes sends its own chain: one write for each range that was changed, each queued when the one
+before it is answered, then one EEPROM write. All of them are put together when Save is pressed, so
+what goes out is what stood on the page then, also when the page is left while they are on their
+way. A page opened again during that time is covered by *Saving*, and reads the flight controller
+once the save is over; before, the remaining writes were built from that visit's values. Save and
+Reload pressed in the header while a save runs have no effect (a confirmation the preferences ask
+for first is still shown). The save ends without its remaining writes when the link is lost, when
+the model arms, or when no answer has come for 30 seconds. The notice then says *Not saved*, which
+means that the save was not confirmed: the flight controller may already run ranges it has received,
+and after a restart it loads what its EEPROM holds. That can be the new ranges, when only the answer
+to the EEPROM write was lost. Reload shows what the flight controller holds at the moment. A tool
+opened from the dashboard that was closed meanwhile shows no notice; the page opened again reads the
+flight controller.
 
 Blackbox Configuration and Blackbox Logging send their save through the tool's shared save rather
 than from the page: Configuration writes its logging settings and then its debug settings, Logging
