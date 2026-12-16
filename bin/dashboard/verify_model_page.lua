@@ -56,12 +56,12 @@ local PAGE = "src/rfsuite/app/pages/settings/dashboard/overrides/page.lua"
 local BUILDER = "src/rfsuite/app/lib/dashboard_builder.lua"
 local SCAN_LIB = "src/rfsuite/app/pages/settings/dashboard/lib.lua"
 local MODEL_LIST = "src/rfsuite/app/pages/settings/dashboard/model_list.lua"
-local MCU_A = "0123456789ABCDEF01234567"
-local MCU_B = "FEDCBA9876543210FEDCBA98"
-local MCU_C = "00112233445566778899AABB"
-local MCU_D = "AABBCCDDEEFF001122334455"
-local MCU_E = "55443322110099887766FFEE"
-local MCU_F = "F0F1F2F3F4F5F6F7F8F9FAFB"
+local MCU_A = "0123456789abcdef01234567"
+local MCU_B = "fedcba9876543210fedcba98"
+local MCU_C = "00112233445566778899aabb"
+local MCU_D = "aabbccddeeff001122334455"
+local MCU_E = "55443322110099887766ffee"
+local MCU_F = "f0f1f2f3f4f5f6f7f8f9fafb"
 
 local failures, checks = 0, 0
 local cases, running, caughtBy, stopAtFailure = {}, nil, nil, false
@@ -131,6 +131,8 @@ local function newWorld(opts)
   Stubs.reset()
   Stubs.clearCard()
   _G.fstat = function(path)
+    -- The suite's own folder, which answers as long as the card does.
+    if path == _G.rfsuite.paths.core then return { size = 0 } end
     local f = io.open(path, "rb")
     if not f then return nil end
     local size = f:seek("end")
@@ -297,15 +299,15 @@ do
     end
     local joined = table.concat(labels, " | ")
     check(labels[1] == "Alpha (connected)", "list: the connected model first and marked (" .. tostring(labels[1]) .. ")")
-    check(string.find(joined, "Bravo (FEDCBA98)", 1, true) ~= nil and string.find(joined, "Bravo (55443322)", 1, true) ~= nil,
+    check(string.find(joined, "Bravo (fedcba98)", 1, true) ~= nil and string.find(joined, "Bravo (55443322)", 1, true) ~= nil,
       "list: two models of one name told apart by their id (" .. joined .. ")")
     check(string.find(joined, "Unnamed (00112233)", 1, true) ~= nil, "list: a model without a name (" .. joined .. ")")
-    check(string.find(joined, "Unreadable (AABBCCDD)", 1, true) ~= nil, "list: a store that cannot be read is listed")
-    check(buttonFor(children, "Unreadable (AABBCCDD)") == nil, "list: and cannot be opened")
-    local posB = string.find(joined, "Bravo (FEDCBA98)", 1, true) or 0
+    check(string.find(joined, "Unreadable (aabbccdd)", 1, true) ~= nil, "list: a store that cannot be read is listed")
+    check(buttonFor(children, "Unreadable (aabbccdd)") == nil, "list: and cannot be opened")
+    local posB = string.find(joined, "Bravo (fedcba98)", 1, true) or 0
     local posC = string.find(joined, "Unnamed (00112233)", 1, true) or 0
     check(posB > 0 and posC > 0 and posB < posC, "list: a model with settings of its own before the rest")
-    local statusB = buttonFor(children, "Bravo (FEDCBA98)")
+    local statusB = buttonFor(children, "Bravo (fedcba98)")
     check(statusB ~= nil and statusB.text == "own theme: Grid", "list: B's status (" .. tostring(statusB and statusB.text) .. ")")
   end)
   case("1-2", function()
@@ -951,10 +953,10 @@ do
   -- 18. Two models of one name: the bar and the theme's settings page name B as the list did.
   case("18", function()
     local world = newWorld({ eName = "Bravo" })
-    local children = openModel(world, "Bravo (FEDCBA98)")
-    check(string.find(texts(children), "Per-model settings: Bravo (FEDCBA98)", 1, true) ~= nil, "namesake: the bar keeps the id")
+    local children = openModel(world, "Bravo (fedcba98)")
+    check(string.find(texts(children), "Per-model settings: Bravo (fedcba98)", 1, true) ~= nil, "namesake: the bar keeps the id")
     local target = world.session.dashboardEditTarget
-    check(type(target) == "table" and target.label == "Bravo (FEDCBA98)", "namesake: the pick carries the list's name")
+    check(type(target) == "table" and target.label == "Bravo (fedcba98)", "namesake: the pick carries the list's name")
   end)
   -- 19. A user theme whose factory needs the page it is opened for, declaring offlineEdit: its row
   -- opens it for B. A phase whose chosen theme is not installed is drawn as Default, so that phase
@@ -1041,7 +1043,7 @@ do
   case("21", function()
     local world = newWorld()
     for i = 1, 26 do
-      assert(world.MP.saveByMcuId(string.format("%024X", 900000 + i), { dashboard = {}, craft = { name = string.format("Zulu %02d", i) } }))
+      assert(world.MP.saveByMcuId(string.format("%024x", 900000 + i), { dashboard = {}, craft = { name = string.format("Zulu %02d", i) } }))
     end
     local _, children = readAll(world)
     local rows = 0
@@ -1071,7 +1073,7 @@ do
       if row26 then
         row26.press()
         build(world)
-        check(world.Target.picked() == string.format("%024X", 900026), "pages: a row on page 2 opens its own model")
+        check(world.Target.picked() == string.format("%024x", 900026), "pages: a row on page 2 opens its own model")
         world.page.onBack({ requestRebuild = function() end })
       end
       -- Back from that model: the list is read again and stays on its page.
@@ -1114,7 +1116,7 @@ do
     world.page.build({ children = children, x = 0, y = 0, w = 470, h = 300, preferences = world.radio, i18n = nil,
       requestRebuild = function() world.rebuilds = world.rebuilds + 1 end, menu = world.menu })
     local shown = texts(children)
-    check(string.find(shown, "(FEDCBA98)", 1, true) ~= nil and string.find(shown, "(55443322)", 1, true) ~= nil,
+    check(string.find(shown, "(fedcba98)", 1, true) ~= nil and string.find(shown, "(55443322)", 1, true) ~= nil,
       "namesakes cut to a narrow row keep their ids (" .. string.sub(shown, 1, 160) .. ")")
   end)
 
@@ -1202,7 +1204,7 @@ do
     local function drawCost(extra)
       local world = newWorld()
       for i = 1, extra do
-        assert(world.MP.saveByMcuId(string.format("%024X", 700000 + i), { dashboard = {}, craft = { name = string.format("Yank %02d", i) } }))
+        assert(world.MP.saveByMcuId(string.format("%024x", 700000 + i), { dashboard = {}, craft = { name = string.format("Yank %02d", i) } }))
       end
       local _, drawn = readAll(world, 300)
       local total = 5 + extra
@@ -1221,7 +1223,7 @@ do
   case("28b", function()
     local world = newWorld()
     for i = 1, 40 do
-      local path = world.MP.buildPath(string.format("%024X", 700000 + i))
+      local path = world.MP.buildPath(string.format("%024x", 700000 + i))
       local f = assert(io.open(i % 2 == 0 and (string.gsub(path, "%.lua$", ".ini")) or path, "w"))
       f:write(i % 2 == 0 and string.format("[craft]\nname = Aaron with a long name %02d\n", i) or "not a store {")
       f:close()
@@ -1242,7 +1244,7 @@ do
   case("28c", function()
     local world = newWorld()
     for i = 1, 30 do
-      assert(world.MP.saveByMcuId(string.format("ABABABAB%016X", i), { dashboard = {}, craft = { name = "A B C D E F G H" } }))
+      assert(world.MP.saveByMcuId(string.format("abababab%016X", i), { dashboard = {}, craft = { name = "A B C D E F G H" } }))
     end
     local realSize = lcd.sizeText
     lcd.sizeText = function(text) return #text * 7, 14 end
@@ -1253,7 +1255,7 @@ do
     debug.sethook()
     lcd.sizeText = realSize
     local rows = 0
-    for _, c in ipairs(drawn) do if c.type == "label" and c.w == 460 and string.find(c.text, "(ABABABAB0", 1, true) then rows = rows + 1 end end
+    for _, c in ipairs(drawn) do if c.type == "label" and c.w == 460 and string.find(c.text, "(abababab0", 1, true) then rows = rows + 1 end end
     check(rows >= 20 and n < 12000, "list build: " .. rows .. " rows with a line of their own stay cheap (" .. n .. " instructions, bound 12000)")
   end)
 
@@ -1262,7 +1264,7 @@ do
   case("28d", function()
     local world = newWorld()
     for i = 1, 30 do
-      assert(world.MP.saveByMcuId(string.format("%024X", 650000 + i), { dashboard = {}, craft = { name = string.format("Quebec %02d", i) } }))
+      assert(world.MP.saveByMcuId(string.format("%024x", 650000 + i), { dashboard = {}, craft = { name = string.format("Quebec %02d", i) } }))
     end
     local _, children = readAll(world, 300)
     local function tops(act)
@@ -1295,7 +1297,7 @@ do
   case("29", function()
     local world = newWorld()
     for i = 1, 30 do
-      assert(world.MP.saveByMcuId(string.format("%024X", 600000 + i), { dashboard = {}, craft = { name = string.format("Xray %02d", i) } }))
+      assert(world.MP.saveByMcuId(string.format("%024x", 600000 + i), { dashboard = {}, craft = { name = string.format("Xray %02d", i) } }))
     end
     themesRead(world)
     local ui
@@ -1320,7 +1322,7 @@ do
     world.page.onClose()
     local world2 = newWorld()
     for i = 1, 20 do
-      assert(world2.MP.saveByMcuId(string.format("%024X", 500000 + i), { dashboard = {}, craft = { name = string.format("Whiskey %02d", i) } }))
+      assert(world2.MP.saveByMcuId(string.format("%024x", 500000 + i), { dashboard = {}, craft = { name = string.format("Whiskey %02d", i) } }))
     end
     local ui2
     for i = 1, 200 do
@@ -1346,7 +1348,7 @@ do
     -- the store goes in once and the namesakes still carry their ids.
     local world4 = newWorld({ eName = "Bravo" })
     for i = 1, 20 do
-      assert(world4.MP.saveByMcuId(string.format("%024X", 400000 + i), { dashboard = {}, craft = { name = string.format("Victor %02d", i) } }))
+      assert(world4.MP.saveByMcuId(string.format("%024x", 400000 + i), { dashboard = {}, craft = { name = string.format("Victor %02d", i) } }))
     end
     local ui4
     for i = 1, 200 do
@@ -1374,14 +1376,14 @@ do
     for _, n in pairs(once) do if n > 1 then extra = extra + 1 end end
     local shown4 = texts(listed4)
     check(ui4 ~= nil and ui4.rows ~= nil and #ui4.rows == 25 and extra == 0
-      and string.find(shown4, "Bravo (FEDCBA98)", 1, true) ~= nil and string.find(shown4, "Bravo (55443322)", 1, true) ~= nil,
+      and string.find(shown4, "Bravo (fedcba98)", 1, true) ~= nil and string.find(shown4, "Bravo (55443322)", 1, true) ~= nil,
       "ordering resumed between count and insert: each store once, namesakes told apart")
     check(not string.find(shown4, "Victor %d+ %("), "ordering resumed between count and insert: a store counted once, no id on a unique name")
     -- A whole pass taken again from the first store (every store of it seen twice): unique names stay
     -- without an id, the namesakes keep theirs.
     local world5 = newWorld({ eName = "Bravo" })
     for i = 1, 8 do
-      assert(world5.MP.saveByMcuId(string.format("%024X", 300000 + i), { dashboard = {}, craft = { name = string.format("Uniform %02d", i) } }))
+      assert(world5.MP.saveByMcuId(string.format("%024x", 300000 + i), { dashboard = {}, craft = { name = string.format("Uniform %02d", i) } }))
     end
     local ui5
     for i = 1, 200 do
@@ -1397,7 +1399,7 @@ do
     ui5.sort.next, ui5.sort.rows = 1, {}
     local _, listed5 = readAll(world5)
     local shown5 = texts(listed5)
-    check(not string.find(shown5, "Uniform %d+ %(") and string.find(shown5, "Bravo (FEDCBA98)", 1, true) ~= nil
+    check(not string.find(shown5, "Uniform %d+ %(") and string.find(shown5, "Bravo (fedcba98)", 1, true) ~= nil
       and string.find(shown5, "Bravo (55443322)", 1, true) ~= nil, "a pass taken again: unique names without id, namesakes with")
 
     -- The order complete and its build request lost: the next wakeups still ask until it is drawn.
@@ -1505,7 +1507,7 @@ do
     end
     local world9 = barWorld()
     for i = 1, 20 do
-      assert(world9.MP.saveByMcuId(string.format("%024X", 4096 + i), { dashboard = {}, craft = { name = "Bar " .. i } }))
+      assert(world9.MP.saveByMcuId(string.format("%024x", 4096 + i), { dashboard = {}, craft = { name = "Bar " .. i } }))
     end
     local seen = { at = 0 }
     check(follow(world9, seen, 120) and not seen.back, "loading: the order of 25 models does not set the bar back (" .. tostring(seen.back) .. ")")
@@ -1515,7 +1517,7 @@ do
     for _, during in ipairs({ "read", "order" }) do
       local world10 = barWorld()
       for i = 1, 20 do
-        assert(world10.MP.saveByMcuId(string.format("%024X", 4096 + i), { dashboard = {}, craft = { name = "Bar " .. i } }))
+        assert(world10.MP.saveByMcuId(string.format("%024x", 4096 + i), { dashboard = {}, craft = { name = "Bar " .. i } }))
       end
       local ui10 = stateOf(world10)
       local connected, reread, firstJob, again = false, false, nil, 0
@@ -1652,7 +1654,7 @@ do
   -- callers of the store list do not get them.
   case("32", function()
     local world = newWorld()
-    local OLD, CUT = "C0C1C2C3C4C5C6C7C8C9CACB", "D0D1D2D3D4D5D6D7D8D9DADB"
+    local OLD, CUT = "c0c1c2c3c4c5c6c7c8c9cacb", "d0d1d2d3d4d5d6d7d8d9dadb"
     local oldLua, cutLua = world.MP.buildPath(OLD), world.MP.buildPath(CUT)
     local oldIni = string.gsub(oldLua, "%.lua$", ".ini")
     local f = assert(io.open(oldIni, "w"))
@@ -1766,17 +1768,17 @@ do
   -- from the session's table where the connect may write nothing, as in the dashboard.
   case("32-3", function()
     local world = newWorld()
-    local TORN = "E0E1E2E3E4E5E6E7E8E9EAEB"
+    local TORN = "e0e1e2e3e4e5e6e7e8e9eaeb"
     local f = assert(io.open(world.MP.buildPath(TORN) .. ".tmp", "w")) f:write("return { dashboard = {") f:close()
     local _, children = readAll(world)
-    check(string.find(texts(children), "Unnamed (E0E1E2E3) - Connect once to edit", 1, true) ~= nil, "torn first save: to be connected first (" .. texts(children) .. ")")
+    check(string.find(texts(children), "Unnamed (e0e1e2e3) - Connect once to edit", 1, true) ~= nil, "torn first save: to be connected first (" .. texts(children) .. ")")
     local CSmod = _G.rfsuite.require("lib/config_store.lua")
     local allowed = CSmod.migrationAllowed()
     CSmod.allowMigration(false)
     world.session.mcu_id, world.session.modelPreferences = TORN, world.MP.loadByMcuId(TORN, true)
     _, children = readAll(world)
     CSmod.allowMigration(allowed)
-    check(buttonFor(children, "Unnamed (E0E1E2E3) (connected)") ~= nil, "torn first save: can be opened while connected (" .. texts(children) .. ")")
+    check(buttonFor(children, "Unnamed (e0e1e2e3) (connected)") ~= nil, "torn first save: can be opened while connected (" .. texts(children) .. ")")
   end)
 
   -- 33. A Reset all and a Save of B that stop at the rename: said, the only copy not touched again, the
@@ -1904,22 +1906,22 @@ do
 
     local good = readFile(world.paths.C)
     local f = assert(io.open(world.MP.buildPath(MCU_D), "w")) f:write(good) f:close()
-    check(string.find(texts(children), "Unreadable (AABBCCDD)", 1, true) ~= nil, "unreadable, then connected: listed as unreadable first")
+    check(string.find(texts(children), "Unreadable (aabbccdd)", 1, true) ~= nil, "unreadable, then connected: listed as unreadable first")
     world.session.mcu_id, world.session.modelPreferences = MCU_D, world.MP.loadByMcuId(MCU_D, true)
     _, children = readAll(world)
-    check(buttonFor(children, "Unnamed (AABBCCDD) (connected)") ~= nil, "unreadable, then connected: read again (" .. texts(children) .. ")")
+    check(buttonFor(children, "Unnamed (aabbccdd) (connected)") ~= nil, "unreadable, then connected: read again (" .. texts(children) .. ")")
     -- The same model: connected and unreadable, unplugged, its file repaired, connected again.
     local d = world.session.modelPreferences
     f = assert(io.open(world.MP.buildPath(MCU_D), "w")) f:write("not a store {") f:close()
     world.page.onClose()
     _, children = readAll(world)
-    check(string.find(texts(children), "Unreadable (AABBCCDD)", 1, true) ~= nil, "unreadable while connected: listed as unreadable")
+    check(buttonFor(children, "Unnamed (aabbccdd) (connected)") ~= nil, "unreadable while connected: opened on what its session has")
     world.session.mcu_id, world.session.modelPreferences = nil, nil
     readAll(world)
     f = assert(io.open(world.MP.buildPath(MCU_D), "w")) f:write(good) f:close()
     world.session.mcu_id, world.session.modelPreferences = MCU_D, d
     _, children = readAll(world)
-    check(buttonFor(children, "Unnamed (AABBCCDD) (connected)") ~= nil, "unreadable, unplugged and connected again: read again (" .. texts(children) .. ")")
+    check(buttonFor(children, "Unnamed (aabbccdd) (connected)") ~= nil, "unreadable, unplugged and connected again: read again (" .. texts(children) .. ")")
   end)
   -- Connected and gone again after it was read and before the others were.
   case("33-5", function()
@@ -1952,13 +1954,13 @@ do
       build(world)
     end
     local shown = texts(world.children)
-    check(stops == 5 and string.find(shown, "Unreadable (FEDCBA98)", 1, true) ~= nil and string.find(shown, "Echo", 1, true) ~= nil,
+    check(stops == 5 and string.find(shown, "Unreadable (fedcba98)", 1, true) ~= nil and string.find(shown, "Echo", 1, true) ~= nil,
       "a store that stops every read: listed as unreadable after " .. stops .. " stops, the rest listed (" .. shown .. ")")
   end)
   -- The same with a former file: it is listed without its name, to be connected first.
   case("33-7", function()
     local world = newWorld()
-    local OLD = "C0C1C2C3C4C5C6C7C8C9CACB"
+    local OLD = "c0c1c2c3c4c5c6c7c8c9cacb"
     local f = assert(io.open((string.gsub(world.MP.buildPath(OLD), "%.lua$", ".ini")), "w"))
     f:write("[craft]\nname = Oldie\n[dashboard]\noverrides = true\n") f:close()
     themesRead(world)
@@ -1972,7 +1974,7 @@ do
       build(world)
     end
     string.gmatch = realMatch
-    check(stops == 5 and string.find(texts(world.children), "Unnamed (C0C1C2C3) - Connect once to edit", 1, true) ~= nil,
+    check(stops == 5 and string.find(texts(world.children), "Unnamed (c0c1c2c3) - Connect once to edit", 1, true) ~= nil,
       "a former file that stops every read: to be connected first, after " .. stops .. " stops (" .. texts(world.children) .. ")")
   end)
   -- A press and a build stopped part way: the list stays, and the pick gets its name on the next build.
@@ -1985,7 +1987,7 @@ do
       if not name then break end
       if name == "ui" then uiP = value end
     end
-    local press = buttonFor(children, "Bravo (FEDCBA98)").press
+    local press = buttonFor(children, "Bravo (fedcba98)").press
     setmetatable(uiP, { __newindex = function(_, k) if k == "recordName" then error("CPU limit", 0) end end })
     check(not pcall(press) and uiP.view == "list", "a press stopped part way: the list stays open")
     setmetatable(uiP, nil)
@@ -1993,7 +1995,7 @@ do
     build(world)
     world.session.dashboardEditTarget.label = nil
     build(world)
-    check(world.session.dashboardEditTarget.label == "Bravo (FEDCBA98)", "a build stopped before the pick had its name: the next one gives it")
+    check(world.session.dashboardEditTarget.label == "Bravo (fedcba98)", "a build stopped before the pick had its name: the next one gives it")
   end)
 
   -- 34. B's file cannot be read at the Save and can again: the first says so, the second saves the change.
@@ -2019,8 +2021,8 @@ do
   -- with one start: the whole id tells them apart, also for the unnamed model that shares the start. A
   -- namesake with another start keeps the short form, a name of its own shows no id.
   case("35", function()
-    local START = "FEDCBA98"
-    local B2, C2, D2, E2 = START .. "0000000000000001", START .. "0000000000000002", "AABBCCDD0000000000000003", START .. "0000000000000004"
+    local START = "fedcba98"
+    local B2, C2, D2, E2 = START .. "0000000000000001", START .. "0000000000000002", "aabbccdd0000000000000003", START .. "0000000000000004"
     local world = newWorld({ eName = "Bravo" })
     assert(world.MP.saveByMcuId(B2, { dashboard = {}, craft = { name = "Bravo" } }))
     assert(world.MP.saveByMcuId(C2, { dashboard = {} }))
@@ -2068,7 +2070,7 @@ do
     assert(world.MP.saveByMcuId(MCU_B, b))
     world.session.mcu_id, world.session.modelPreferences = MCU_B, b
     local _, children = readAll(world)
-    local row = buttonFor(children, long .. " (FEDCBA98) (connected)")
+    local row = buttonFor(children, long .. " (fedcba98) (connected)")
     check(row ~= nil, "long name: B's row found")
     if row then row.press() end
     children = build(world, 460)
@@ -2076,10 +2078,10 @@ do
     for _, c in ipairs(children) do
       if c.type == "label" and string.find(c.text, "Per-model settings: ", 1, true) then bar = c end
     end
-    check(bar ~= nil and string.find(bar.text, "... (FEDCBA98) (connected)", 1, true) ~= nil and lcd.sizeText(bar.text, SMLSIZE) <= bar.w,
+    check(bar ~= nil and string.find(bar.text, "... (fedcba98) (connected)", 1, true) ~= nil and lcd.sizeText(bar.text, SMLSIZE) <= bar.w,
       "long name: the bar keeps the id and the mark (" .. tostring(bar and bar.text) .. ")")
     local target = world.session.dashboardEditTarget
-    check(type(target) == "table" and string.find(target.label, "... (FEDCBA98)", 1, true) ~= nil, "long name: the pick's name keeps the id")
+    check(type(target) == "table" and string.find(target.label, "... (fedcba98)", 1, true) ~= nil, "long name: the pick's name keeps the id")
   end)
 
   -- 38. The rows in the small font's glyph widths at 780 and 460 wide, with a name of the sixteen
@@ -2149,8 +2151,8 @@ do
   case("39", function()
     local world = newWorld()
     local root = string.match(world.paths.A, "^(.*)/[^/]+$")
-    local others = { "preferences_backup.lua", "Preferences.lua", "model-7.lua", "0123456789ABCDEF.lua",
-      "0123456789ABCDEF01234567_old.lua", "preferences_backup.lua.tmp", "BEEF.ini" }
+    local others = { "preferences_backup.lua", "Preferences.lua", "model-7.lua", "0123456789abcdef.lua",
+      "0123456789abcdef01234567_old.lua", "preferences_backup.lua.tmp", "BEEF.ini" }
     local text = 'return { general = { language = "de" } }\n-- generation 1\n'
     for _, name in ipairs(others) do
       local f = assert(io.open(root .. "/" .. name, "w"))
@@ -2254,7 +2256,7 @@ do
       _, children = readAll(world)
       local shown = texts(children)
       check(string.find(shown, "No model has been connected yet", 1, true) == nil, card .. ": the empty list's sentence is gone (" .. shown .. ")")
-      check(buttonFor(children, "Unnamed (F0F1F2F3) (connected)") ~= nil, card .. ": the new board is listed by its id (" .. shown .. ")")
+      check(buttonFor(children, "Unnamed (f0f1f2f3) (connected)") ~= nil, card .. ": the new board is listed by its id (" .. shown .. ")")
       -- The name arrives a little later, in the session alone.
       world.session.modelName = "Foxtrot"
       world.page.wakeup()
@@ -2286,6 +2288,136 @@ do
         check(report ~= nil and report.ok == true and readFile(path) ~= nil
           and world.MP.loadByMcuId(MCU_F, true).dashboard.overrides == true, card .. ": the Save makes its file ("
           .. tostring(report and report.message) .. ")")
+      end
+      CS.allowMigration(true)
+    end)
+  end
+
+  -- 43. A store whose name is in capitals is the same file on the card and the same board: one row, the
+  -- connected one.
+  case("43", function()
+    local world = newWorld()
+    local dir = _G.dir
+    _G.dir = function(path)
+      local names = dir(path)
+      return function()
+        local name = names()
+        return name and string.gsub(name, "^" .. MCU_A, string.upper(MCU_A)) or nil
+      end
+    end
+    local _, children = readAll(world)
+    _G.dir = dir
+    local rows = 0
+    for _, c in ipairs(children) do
+      if c.type == "label" and string.find(tostring(c.text), "Alpha", 1, true) then rows = rows + 1 end
+    end
+    local row = buttonFor(children, "Alpha (connected)")
+    check(rows == 1 and row ~= nil and row.text == "own theme: Urban" and string.find(texts(children), "(01234567", 1, true) == nil,
+      "a name in capitals: one row, connected and read (" .. texts(children) .. ")")
+  end)
+
+  -- 44. The connected model's file is broken: it can be opened, and its Save makes a whole file of it.
+  case("44", function()
+    local world = newWorld()
+    local CS = _G.rfsuite.require("lib/config_store.lua")
+    CS.allowMigration(false)
+    world.session.mcu_id, world.session.modelPreferences = MCU_D, world.MP.loadByMcuId(MCU_D, true)
+    local _, children = readAll(world)
+    local row = buttonFor(children, "Unnamed (aabbccdd) (connected)")
+    check(row ~= nil, "broken file, connected: can be opened (" .. texts(children) .. ")")
+    if row then
+      row.press()
+      children = build(world)
+      local switch
+      for _, c in ipairs(children) do if c.type == "toggle" then switch = c end end
+      if switch then switch.set(1) end
+      local report = save(world)
+      check(report ~= nil and report.ok == true and world.MP.loadByMcuId(MCU_D, true).dashboard.overrides == true,
+        "broken file, connected: the Save writes it anew (" .. tostring(report and report.message) .. ")")
+    end
+    CS.allowMigration(true)
+  end)
+
+  -- Listed as unreadable, then its file is whole again and it connects: read again, so its row says what the
+  -- file holds.
+  case("44-2", function()
+    local world = newWorld()
+    local _, children = readAll(world)
+    check(string.find(texts(children), "Unreadable (aabbccdd)", 1, true) ~= nil, "whole again: listed as unreadable first")
+    assert(world.MP.saveByMcuId(MCU_D, { dashboard = { overrides = true, model_theme_preflight = "system/grid" }, craft = { name = "Delta" } }))
+    world.session.mcu_id, world.session.modelPreferences = MCU_D, world.MP.loadByMcuId(MCU_D, true)
+    world.page.wakeup()
+    _, children = readAll(world)
+    local row = buttonFor(children, "Delta (connected)")
+    check(row ~= nil and row.text == "own theme: Grid", "whole again and connected: read again (" .. texts(children) .. ")")
+  end)
+
+  -- 45. 80 installed themes and 25 models that each chose the last of them for every phase: the build that
+  -- draws the list stays well inside a widget call.
+  case("45", function()
+    local world = newWorld()
+    for _, id in ipairs({ MCU_A, MCU_B, MCU_C, MCU_D, MCU_E }) do os.remove(world.MP.buildPath(id)) end
+    for i = 1, 25 do
+      assert(world.MP.saveByMcuId(string.format("%024x", i), { craft = { name = "Model " .. i }, dashboard = { overrides = true,
+        model_theme_preflight = "user/t80", model_theme_inflight = "user/t80", model_theme_postflight = "user/t80" } }))
+    end
+    world.session.mcu_id, world.session.modelPreferences = nil, nil
+    local ui
+    for i = 1, 200 do
+      local name, value = debug.getupvalue(world.page.wakeup, i)
+      if not name then break end
+      if name == "ui" then ui = value end
+    end
+    build(world)
+    ui.themes, ui.themeScan = {}, nil
+    for i = 1, 80 do
+      ui.themes[i] = { id = i, path = string.format("user/t%02d", i), name = string.format("Theme %02d", i), folder = string.format("t%02d", i), source = "user" }
+    end
+    local _, children = readAll(world, 80)
+    local n = 0
+    debug.sethook(function() n = n + 1 end, "", 1)
+    children = build(world)
+    debug.sethook()
+    local row = buttonFor(children, "Model 1")
+    check(row ~= nil and row.text == "own theme: Theme 80", "80 themes: the rows name the theme (" .. tostring(row and row.text) .. ")")
+    check(n < 15000, "80 themes: the list's build is bounded (" .. n .. " instructions)")
+  end)
+
+  -- 42. A save cut off while it was written leaves a torn temporary file, which counts for nothing: what it
+  -- was to replace is still there. A board that has no more than that, and one whose store is the former
+  -- file beside it, are read rightly, so both can be edited and saved while they are connected.
+  for _, beside in ipairs({ "nothing", "former" }) do
+    case("42-" .. beside, function()
+      local world = newWorld()
+      local CS = _G.rfsuite.require("lib/config_store.lua")
+      CS.allowMigration(false)
+      local path = world.MP.buildPath(MCU_F)
+      local f = assert(io.open(path .. ".tmp", "w"))
+      f:write('-- RFSuite model preferences.\nreturn {\n  craft = {\n    name = "Tor')
+      f:close()
+      if beside == "former" then
+        f = assert(io.open((string.gsub(path, "%.lua$", ".ini")), "w"))
+        f:write("[craft]\nname = Foxtrot\n[battery]\npack1_capacity = 4200\n")
+        f:close()
+      end
+      world.session.mcu_id, world.session.modelPreferences = MCU_F, world.MP.loadByMcuId(MCU_F, true)
+      world.session.modelName = "Foxtrot"
+      local _, children = readAll(world)
+      local row = buttonFor(children, "Foxtrot (connected)")
+      check(row ~= nil, "torn file beside " .. beside .. ": the connected board can be opened (" .. texts(children) .. ")")
+      if row then
+        row.press()
+        children = build(world)
+        local switch
+        for _, c in ipairs(children) do if c.type == "toggle" then switch = c end end
+        if switch then switch.set(1) end
+        local report = save(world)
+        local stored = world.MP.loadByMcuId(MCU_F, true)
+        check(report ~= nil and report.ok == true and stored.dashboard.overrides == true and stored.loadError == nil,
+          "torn file beside " .. beside .. ": saved (" .. tostring(report and report.message) .. ")")
+        if beside == "former" then
+          check(tostring((stored.battery or {}).pack1_capacity) == "4200", "torn file beside former: the rest of the former file is kept")
+        end
       end
       CS.allowMigration(true)
     end)
@@ -2346,13 +2478,19 @@ if selfTest then
     { name = "defaults taken over a copy read before", at = "40-stopped", file = "src/rfsuite/app/pages/settings/dashboard/edit_target.lua",
       'type(prefs) == "table" and prefs.loadError == nil then return s.mcu_id end', 'type(prefs) == "table" then return s.mcu_id end' },
     { name = "a stopped read not marked", at = "40-stopped", file = "src/rfsuite/lib/model_preferences.lua",
-      '      if info.error then prefs.loadError = info.error end\n', '' },
+      '      if info.error and string.find(info.error, "CPU limit", 1, true) then prefs.loadError = info.error end\n', '' },
     { name = "a refused read not marked", at = "40-refused", file = "src/rfsuite/lib/model_preferences.lua",
       '  if fileUnread(roots, safeId) then fallback.loadError = "the file could not be opened" end\n', '' },
     { name = "a board whose file was not read shown connected", at = "40-stopped",
       'type(prefs) == "table" and prefs.loadError == nil then return session.mcu_id end', 'type(prefs) == "table" then return session.mcu_id end' },
     { name = "a connected board without a file not listed", at = "41-empty", file = "src/rfsuite/app/pages/settings/dashboard/model_list.lua",
       '      addConnected(records, MP)\n', '' },
+    { name = "a name in capitals taken for another board", at = "43", file = "src/rfsuite/lib/model_preferences.lua",
+      '        if entry and unsettled then entry = string.lower(entry) end\n', '' },
+    { name = "a connected model with a broken file not opened", at = "44",
+      'if record.error and record.mcuId ~= live then', 'if record.error then' },
+    { name = "the themes walked for every question", at = "45",
+      'if ui.themesByPath == nil or ui.themesIndexed ~= ui.themes then', 'if true then' },
     { name = "a board without a file not named by the session", at = "41-empty",
       '  name = session and session.modelName\n', '  name = nil\n' },
     { name = "stores not under their own name left out", at = "32-3", 'MP.listKnownModelIds(true)', 'MP.listKnownModelIds()', file = MODEL_LIST },
@@ -2360,7 +2498,7 @@ if selfTest then
     { name = "a cut off save not read for the list", at = "32", 'form == "unfinished" and record.path .. ".tmp" or record.path', 'record.path', file = MODEL_LIST },
     { name = "a large former file listed as unreadable", at = "33-7", '    if form ~= "store" then\n', '    if form ~= "store" and read then\n', file = MODEL_LIST },
     { name = "a store that stops every read loads for ever", at = "33-7", 'if record.reads <= STOPS_AT_ONE_STORE then', 'if true then', file = MODEL_LIST },
-    { name = "an unreadable model that connects not read again", at = "33-4", 'and not records[i].error and not records[i].connectFirst then', 'and not records[i].connectFirst then' },
+    { name = "an unreadable model that connects not read again", at = "44-2", 'and not records[i].error and not records[i].connectFirst then', 'and not records[i].connectFirst then' },
     { name = "a model to be connected first opened", at = "33-7", 'elseif record.connectFirst and record.mcuId ~= live then', 'elseif false then' },
     { name = "a model to be connected first not opened for its board", at = "32-3", 'elseif record.connectFirst and record.mcuId ~= live then', 'elseif record.connectFirst then' },
     { name = "a model that connected not read again", at = "32", 'and not records[i].error and not records[i].connectFirst then', 'and not records[i].error then' },
@@ -2385,7 +2523,7 @@ if selfTest then
     { name = "the bar going back when a reading starts over", at = "29", '  if at < bar.at then bar.base = bar.shown end\n', '' },
     { name = "the bar short of its end once the order is made", at = "29", '  if ui.job and ui.job.done and ui.rows then return ui.rowsLive == connectedId() and 1 or ORDER_FROM end\n', '' },
     { name = "the bar full before the stores are read again", at = "29", 'return ui.rowsLive == connectedId() and 1 or ORDER_FROM end', 'return 1 end' },
-    { name = "the next visit's bar going on from the last one", at = "29", 'ui.themes, ui.themeScan, ui.bar = nil, nil, nil', 'ui.themes, ui.themeScan = nil, nil' },
+    { name = "the next visit's bar going on from the last one", at = "29", 'ui.themes, ui.themeScan, ui.bar, ui.themesByPath, ui.themesIndexed = nil, nil, nil, nil, nil', 'ui.themes, ui.themeScan, ui.themesByPath, ui.themesIndexed = nil, nil, nil, nil' },
     { name = "a folder of the scan ending beside its own end", at = "3c", '    if at.entry > #at.entries then return src.to end\n', '', file = SCAN_LIB },
     { name = "the themes read in one call", at = "3c", 'if not ThemeLoad.ready(', 'ui.themes = ui.themes or DashboardLib.listThemes()\n  if not ThemeLoad.ready(' },
     { name = "the scan not let go after a stop", at = "29", 'if not ThemeLoad.ready(', 'if not ui.themes and not ThemeLoad.ready(' },

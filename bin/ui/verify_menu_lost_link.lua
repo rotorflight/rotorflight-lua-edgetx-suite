@@ -1,7 +1,8 @@
 -- A lost link takes the tool back to its root from a menu (ui/home.lua returnToRootOnDisconnect), except
 -- from a menu that says it stays (`handlesDisconnect` in its definition). This check walks every menu of
--- the tool, the ones made while it runs included, through the real home and menu registry: the grids a
--- theme's pages open in for a model stay, with the model still picked, and every other menu goes back.
+-- the tool, the ones made while it runs included, through the real home and menu registry: a theme's
+-- settings opened for a model stay, the grid of their pages and each page, also one that has not been
+-- built yet and has said nothing itself; every other menu goes back.
 --
 -- Run from the repository root: lua5.3 bin/ui/verify_menu_lost_link.lua
 local checks, failures = 0, 0
@@ -59,17 +60,17 @@ for _, id in ipairs(ids) do
   menu.breadcrumbStack = {}
   _G.rfsuite.session.dashboardEditTarget = { mcuId = "0123456789ABCDEF01234567" }
   returnToRoot()
-  local grid = string.match(id, "^settings_dashboard_model_%x+_menu$") ~= nil
-  if string.match(id, "^settings_dashboard_settings_%x+_menu$") then standard = standard + 1 end
+  local grid = string.match(id, "^settings_dashboard_model_%x+_") ~= nil
+  if string.match(id, "^settings_dashboard_settings_%x+_") then standard = standard + 1 end
   if grid then
     stayed = stayed + 1
-    check(menu.currentMenuId == id, id .. ": a model's page grid stays when the link is lost")
+    check(menu.currentMenuId == id, id .. ": a model's grid or page stays when the link is lost")
   else
     left = left + 1
     check(menu.isRoot(), id .. ": goes back to the root when the link is lost")
   end
 end
-check(stayed > 0 and standard == stayed, "a model's grid and a standard one for each theme with pages (" .. stayed .. ", " .. standard .. ")")
+check(stayed > 0 and standard == stayed, "each menu of a theme's settings is there for a model and for the standard values (" .. stayed .. ", " .. standard .. ")")
 check(left > 50, "the tool's other menus were walked (" .. left .. ")")
 
 Stubs.releaseCard()

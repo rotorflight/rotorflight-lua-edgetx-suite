@@ -389,6 +389,17 @@ local function hasOwnSettings(record)
   return record.modelTheme ~= nil or phaseThemeCount(record) > 0 or (record.deviations or 0) > 0
 end
 
+-- The installed theme at `path`. The list asks up to four times a row, so the themes are walked once for
+-- all of them, not once for each question: with many themes that alone would fill a widget call.
+local function installedTheme(path)
+  if ui.themesByPath == nil or ui.themesIndexed ~= ui.themes then
+    local byPath = {}
+    for i = #ui.themes, 1, -1 do byPath[ui.themes[i].path] = ui.themes[i] end
+    ui.themesByPath, ui.themesIndexed = byPath, ui.themes
+  end
+  return ui.themesByPath[path]
+end
+
 -- What the list says about a model, in one short phrase.
 local function statusText(i18n, record)
   if not record.ownOn then
@@ -399,12 +410,12 @@ local function statusText(i18n, record)
   local chosen = { record.modelTheme }
   for i = 1, phaseThemeCount(record) do chosen[#chosen + 1] = record.phaseThemes[i] end
   for i = 1, #chosen do
-    if not DashboardLib.getThemeByPath(ui.themes, chosen[i]) then
+    if not installedTheme(chosen[i]) then
       return t(i18n, "status_theme_missing", "theme missing")
     end
   end
   if record.modelTheme ~= nil then
-    local theme = DashboardLib.getThemeByPath(ui.themes, record.modelTheme)
+    local theme = installedTheme(record.modelTheme)
     return t(i18n, "status_theme", "own theme") .. ": " .. tostring(theme.name)
   end
   if phaseThemeCount(record) > 0 then return t(i18n, "status_phase_themes", "own phase themes") end
@@ -601,7 +612,9 @@ local function buildList(ctx, children, x, y, w, h, i18n, btnH)
     local rowName, rowSuffix = labelParts(i18n, record, ui.dupes)
     local suffix = rowSuffix
     if live ~= nil and record.mcuId == live then suffix = suffix .. connected end
-    if record.error then
+    -- A broken file: the connected model can be opened all the same, on the values its session has, and its
+    -- Save writes the file anew.
+    if record.error and record.mcuId ~= live then
       cursorY = cursorY + appendLine(children, x, cursorY, w,
         t(i18n, "unreadable", "Unreadable"), idText(record, ui.dupes))
     elseif record.connectFirst and record.mcuId ~= live then
@@ -1312,7 +1325,7 @@ function M.onClose(ctx)
   if Common then
     Common.resetPageState(ui)
   end
-  ui.themes, ui.themeScan, ui.bar = nil, nil, nil
+  ui.themes, ui.themeScan, ui.bar, ui.themesByPath, ui.themesIndexed = nil, nil, nil, nil, nil
   ui.notice = nil
   ui.captions = nil
   ui.job, ui.rows, ui.rowsLive, ui.jobLive, ui.sort, ui.dupes = nil, nil, nil, nil, nil, nil

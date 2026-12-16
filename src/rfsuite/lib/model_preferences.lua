@@ -310,17 +310,42 @@ function M.buildPath(mcuId)
   return buildPathForRoot(roots[1], safeId)
 end
 
--- Whether a board's settings are on the card although they could not be read: fstat reads the directory
--- entry alone. They can be in the file, under the name an interrupted save leaves, or in the former
--- format. Where not even the suite's own folder answers, the card does not, and nothing can be said.
+-- Whether a file with content is on the card under this name, also where it does not open: fstat reads the
+-- directory entry alone.
+local function onCard(name)
+  local st = type(fstat) == "function" and fstat(name) or nil
+  return type(st) == "table" and (tonumber(st.size) or 0) > 0
+end
+
+-- Whether the file under the name an interrupted save leaves holds settings: it does not open now, or its
+-- last line is the one the store ends every file with. One cut off before that holds none.
+local function tmpHoldsSettings(name)
+  if not onCard(name) then return false end
+  local f = io.open(name, "r")
+  if not f then return true end
+  local tail = ""
+  while true do
+    local chunk = io.read(f, 512)
+    if chunk == nil or chunk == "" then break end
+    tail = string.sub(tail .. chunk, -200)
+  end
+  io.close(f)
+  return string.match(tail, "\n%-%- generation %d+[^\n]*\n$") ~= nil
+end
+
+-- The current settings of a board: its file, or what an interrupted save left.
+local function currentOnCard(path)
+  return onCard(path) or tmpHoldsSettings(path .. ".tmp")
+end
+
+-- Whether a board's settings are on the card although nothing could be read: the current ones, or those in
+-- the former format. Where not even the suite's own folder answers, the card does not, and nothing can be
+-- said.
 local function fileUnread(roots, safeId)
   if type(fstat) ~= "function" then return false end
   for i = 1, #roots do
     local path = buildPathForRoot(roots[i], safeId)
-    for _, name in ipairs({ path, path .. ".tmp", ConfigStore.legacyPath(path) }) do
-      local st = fstat(name)
-      if type(st) == "table" and (tonumber(st.size) or 0) > 0 then return true end
-    end
+    if currentOnCard(path) or onCard(ConfigStore.legacyPath(path)) then return true end
   end
   return fstat(_G.rfsuite.paths.core) == nil
 end
@@ -378,10 +403,13 @@ function M.loadByMcuId(mcuId, force)
       local readFrom = info.legacy and ConfigStore.legacyPath(path) or path
       logD("loadByMcuId: loaded from disk %s (force=%s, override=%s, preflight=%s)",
         readFrom, tostring(force), tostring(d.model_override), tostring(d.model_theme_preflight))
-      -- The file is there and could not be read (in a widget the instruction limit can stop it): these
-      -- are the declared defaults, and a page that saves them would put them over the file. The mark is
-      -- no section of the schema, so a save does not write it.
-      if info.error then prefs.loadError = info.error end
+      -- The file is there and was not read, because the widget's instruction limit stopped it: these are
+      -- the declared defaults, and a page that saves them would put them over the file. The mark is no
+      -- section of the schema, so a save does not write it. A file that is broken gets none: it will not
+      -- read any better later, and a save repairs it.
+      if info.error and string.find(info.error, "CPU limit", 1, true) then prefs.loadError = info.error end
+      -- An older copy in the former format, while the current file is there and was not read.
+      if info.legacy and currentOnCard(path) then prefs.loadError = "the current file could not be read" end
       return prefs, path
     end
   end
@@ -566,7 +594,8 @@ end
 --- `path` is the store's own name in either case; lib/config_store.lua whichFile says what there is.
 --- It is asked for by the list whose stores can be edited, so it takes board ids alone: a copy such as
 --- `preferences_backup.lua`, or `Preferences.lua` on a card that does not tell the two spellings apart,
---- would be written over as a model's store.
+--- would be written over as a model's store. A name in capitals is the same file there and the same
+--- board: the id is answered as the flight controller reports it, in small letters.
 function M.listKnownModelIds(unsettled)
   local out = {}
 
@@ -581,6 +610,7 @@ function M.listKnownModelIds(unsettled)
     if type(entries) == "table" then
       for j = 1, #entries do
         local entry = entryName(entries[j])
+        if entry and unsettled then entry = string.lower(entry) end
         if entry and not NOT_A_STORE[entry] then
           -- Exactly the shape normalizeMcuId produces, which is what keeps everything else in
           -- the root out without a second list to maintain.

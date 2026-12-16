@@ -35,8 +35,8 @@ end
 -- tile edits the radio's standard values, the model overrides page edits the connected model's.
 -- The settings page reads the scope off the id's prefix, so the two never share a cached module.
 local STANDARD_SCOPE = { menuPrefix = "settings_dashboard_settings_", idPrefix = "dashboard_settings_" }
--- A model's grid stays when the link drops, as its pages do (ui/home.lua returnToRootOnDisconnect):
--- they edit the model's file on the card.
+-- A model's grid and its pages stay when the link drops (ui/home.lua returnToRootOnDisconnect): they
+-- edit the model's file on the card. Said by the menus, so it holds before a page's first build as well.
 local MODEL_SCOPE = { menuPrefix = "settings_dashboard_model_", idPrefix = "dashboard_model_", handlesDisconnect = true }
 local OVERRIDES_MENU_ID = "settings_dashboard_overrides_page"
 local OVERRIDES_TITLE = "@i18n(app.modules.dashboard_overrides.name)@"
@@ -63,7 +63,8 @@ local function buildThemePageMenu(t, token, themeIcon, menus, scope)
     menus[pageMenuId] = {
       title = page.title,
       pages = {},
-      themePath = t.path
+      themePath = t.path,
+      handlesDisconnect = scope.handlesDisconnect
     }
   end
 
@@ -88,7 +89,8 @@ local function buildThemeEntry(t, token, index, menus, scope)
     menus[menuId] = {
       title = t.name,
       pages = {},
-      themePath = t.path
+      themePath = t.path,
+      handlesDisconnect = scope.handlesDisconnect
     }
   end
   return {
