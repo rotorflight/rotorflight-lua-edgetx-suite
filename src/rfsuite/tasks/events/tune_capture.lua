@@ -184,11 +184,11 @@ local function failed(tc)
 end
 
 local function clearReplies(tc)
+  tc.saveDue = false           -- first: a pass stopped in here must not leave a save without replies
   tc.replies = {}
   tc.profilesRead = nil
   tc.profilesUnknown = nil
   tc.flown = nil
-  tc.saveDue = false
   tc.job = nil
 end
 
@@ -574,15 +574,18 @@ end
 
 -- Whether this reading is the flight saved last, read again: its clear never got through and nothing
 -- was flown since. The flight time alone does not tell: another flight of the same length would be
--- skipped, and then cleared off the flight controller unsaved. So the tune and every count must be
--- the same as well, and the profiles flown where the firmware names them (the active ones may have
--- been switched on the ground since).
+-- skipped, and then cleared off the flight controller unsaved. So every count must be the same as
+-- well, and the profiles flown and the tune where the firmware names those profiles. Firmware that
+-- does not reports the tune of the active profiles, which may have been switched on the ground since.
 local function sameAsSaved(last, flown, replies, tuneKeys, seconds)
   if not last or last.seconds ~= seconds then return false end
   if flown and (flown.pidProfile ~= last.pid or flown.rateProfile ~= last.rate) then return false end
   local v = heldOf(replies, tuneKeys).v
+  -- heldOf: per axis the tune first, then its counts; the feedforward counts after all three
+  local perAxis, tune = (#v - AXIS_COUNT) // AXIS_COUNT, flown and 0 or #tuneKeys
   for i = 1, #v do
-    if v[i] ~= last.v[i] then return false end
+    local isTune = i <= #v - AXIS_COUNT and (i - 1) % perAxis < tune
+    if not isTune and v[i] ~= last.v[i] then return false end
   end
   return true
 end

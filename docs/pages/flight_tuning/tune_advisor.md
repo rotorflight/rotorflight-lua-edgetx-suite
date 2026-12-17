@@ -52,10 +52,11 @@ such a build measures after a switch is under *Adjustment functions*.
 
 After each disarm the radio reads all three axes from the flight controller, saves them as one flight, then clears
 the flight controller's measurements so the next flight is measured on its own. It starts 5 seconds after the
-disarm and waits 2 seconds after each answer before the next request, so telemetry sensors keep updating; the
-flight is saved about 10 seconds after the disarm (2 seconds later without the *PID#* and *RTE#* sensors, when the
-profiles are asked for after the three axes; that question is asked again on a link error like an axis, and an
-answer the radio cannot read does not stop the save). The profiles flown are asked for last, right before the save.
+disarm and waits 2 seconds after the roll and the pitch answer before the next request, so telemetry sensors keep
+updating; the flight is saved about 10 seconds after the disarm (2 seconds later without the *PID#* and *RTE#*
+sensors, when the profiles are asked for after the three axes; that question is asked again on a link error like an
+axis, and an answer the radio cannot read does not stop the save). The profiles flown are asked for last, right
+before the save.
 
 On firmware from before #630, which does not name them, the radio reads the cyclic polarity, the cyclic ring and
 the I-term relax type after the clear and adds them to the saved flight, since they change what its numbers mean. A
@@ -76,30 +77,33 @@ profiles when that answer could not be read; such a flight is never combined.
   within about 10 seconds of the disarm loses that flight.
 - **A link loss is caught up.** If the model is disarmed while the link is down, the flight is read once the radio
   reconnects, provided the flight controller has not been powered off in between. If the link drops the reading,
-  the radio asks again 5 seconds later; after three failures it waits for the next disarm, and since the flight
-  controller was not cleared, that flight is then saved together with this one. An answer for another axis than
-  the one asked for is not kept; that axis is asked again, and it counts as one of those failures. If the link
-  drops after the flight is saved but before the flight controller is cleared, the clear is not sent when the
-  link is back: the model may have flown meanwhile, and the clear would erase that flight unread. The flight
-  controller is then cleared after the next disarm, as below.
+  the radio asks again 5 seconds later; after three failures it waits for the next disarm, which reads what the
+  flight controller then holds (see *Arming again before the flight is saved*). An answer for another axis than the
+  one asked for is not kept; that axis is asked again, and it counts as one of those failures. If the link drops
+  after the flight is saved but before the flight controller is cleared, the clear is not sent when the link is
+  back: the model may have flown meanwhile, and the clear would erase that flight unread. The flight controller is
+  then cleared after the next disarm, as below.
 - **If another flight controller is connected before the clear**, it is not cleared, and its settings are not
   added to the first one's flight; that flight stays saved with its settings unknown.
-- **Arming again before the flight is saved** stops the reading. The flight controller keeps adding to its
-  measurements, so the next disarm saves both flights as one.
+- **Arming again before the flight is saved** stops the reading. If the next flight is on the same profiles and
+  tune, the flight controller adds it to the measurements and the next disarm saves both flights as one. On
+  firmware with #630, a next flight on another profile pair is measured beside the first one: only the pair with
+  the most acro flight since you last armed is saved, and the clear after it drops the other. Wait until the flight
+  is saved before you fly on another pair.
 - **Arming again after the flight is saved but before the clear has gone through** (or after a clear lost to the
-  link) leaves that flight in the flight controller, which adds the next flight to it. The radio does not send that
-  old clear afterwards, since it would erase the next flight before it is read; the next disarm reads first, saves,
-  and then clears. That reading holds the earlier flight as well, so it is saved marked as containing it, and the
-  page leaves the earlier flight out instead of counting it twice. Nothing saved is removed for this. The radio
-  marks a reading only when no clear was answered and the link was not lost since that save, and the reading has
-  the same profiles and tune, a longer flight time and no smaller count. The tune it compares is what the flight
-  controller reports: P, F, B, the rates type, the rates and the I-term relax cut-off. A change that makes the
-  flight controller start its measurements again but is not among these, such as an I gain or an expo, erases the
-  earlier flight from it as well. The next reading can then be mistaken for one that includes the earlier flight,
-  which is left out of the advice although it is not in that reading; it stays saved. Made between flights, such a
-  change restarts the measurements when you arm; made during a flight, only on firmware with #607. A master gain
-  does either only from #608 on (see *Adjustment functions*). On firmware with #607, a value changed during the flight
-  and set back can do the same.
+  link) leaves that flight in the flight controller, which adds the next flight to it when that is on the same
+  profiles and tune. The radio does not send that old clear afterwards, since it would erase the next flight before
+  it is read; the next disarm reads first, saves, and then clears. When that reading holds the earlier flight as
+  well, it is saved marked as containing it, and the page leaves the earlier flight out instead of counting it
+  twice. Nothing saved is removed for this. The radio marks a reading only when no clear was answered and the link
+  was not lost since that save, and the reading has the same profiles and tune, a longer flight time and no smaller
+  count. The tune it compares is what the flight controller reports: P, F, B, the rates type, the rates and the
+  I-term relax cut-off. A change that makes the flight controller start its measurements again but is not among
+  these, such as an I gain or an expo, erases the earlier flight from it as well. The next reading can then be
+  mistaken for one that includes the earlier flight, which is left out of the advice although it is not in that
+  reading; it stays saved. Made between flights, such a change restarts the measurements when you arm; made during
+  a flight, only on firmware with #607. A master gain does either only from #608 on (see *Adjustment functions*).
+  On firmware with #607, a value changed during the flight and set back can do the same.
 - **The same holds while the RFSuite widgets do not run for more than 5 seconds** (the configuration tool open):
   the model may have flown meanwhile, so a clear still owed is not sent afterwards, and the flight controller is
   cleared after the next disarm. A pack swapped meanwhile is not seen either: a longer next flight on the same
@@ -108,12 +112,12 @@ profiles when that answer could not be read; such a flight is never combined.
   reading that still holds the earlier flight is then saved beside it unmarked, and that flight counts twice.
 - **The same measurements read again are not saved twice.** After a clear that did not get through, and with no acro
   flight since, the next disarm reads the same flight again. The radio takes it for the saved one only when the
-  flight time, the tune and every count on all three axes are the same, and so are the profiles when the firmware
-  names them. Otherwise it is another flight, even one of the same length, and is saved before the clear.
+  flight time and every count on all three axes are the same, and, on firmware with #630, the profiles flown and the
+  tune. Otherwise it is another flight, even one of the same length, and is saved before the clear.
 - **A flight that cannot be written to the SD card** (the card is full or write-protected, or the history file is
   over the 16 KiB the page reads) is tried again 5 seconds later, and after three failed writes the radio waits for
-  the next disarm. The flight controller is not cleared, so that disarm reads the flight again, together with the
-  next one.
+  the next disarm. The flight controller is not cleared, so that disarm reads what it then holds (see *Arming
+  again before the flight is saved*).
 - A flight with no acro flight time is not saved.
 
 **Coming from another dashboard:** put the RFSuite dashboard or the RFSuite Service widget on a screen of the model

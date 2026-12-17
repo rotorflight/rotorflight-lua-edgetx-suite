@@ -3,12 +3,13 @@
 -- Run from the repository root:
 --     lua5.3 bin/flight_tuning/verify_tune_capture_stops.lua [--all]
 --
--- On the radio a widget call that runs too long is stopped in the middle and the next one goes on from
--- whatever state it left. The capture runs over many passes, so this stops it once, at one instruction of
+-- On the radio a widget call that runs too long is stopped in the middle and the next one goes on from whatever
+-- state it left. The capture runs over many passes, so this stops it once, at one instruction of
 -- src/rfsuite/tasks/events/tune_capture.lua or of tasks/events/ondisarm/tasks/tune_history.lua, lets it run on,
--- flies a second flight and looks at what was saved. A handler that was stopped gets its answer again, as the
--- MSP queue sends the request again when its handler did not return. Every 37th instruction by default,
--- every one with --all.
+-- flies a second flight and looks at what was saved. The same once more with the model armed while the first flight
+-- was being saved: then the stop is in the second flight, and a third follows. A handler that was stopped gets its
+-- answer again, as the MSP queue sends the request again when its handler did not return. Every 53rd instruction by
+-- default, and every one of the two functions that drop what an earlier flight left; every one of all with --all.
 --
 -- What must never happen, wherever it is stopped: a flight cleared off the flight controller unsaved, one saved
 -- under other profiles or settings than flown, one axis saved as another, one flight saved twice, or a capture
@@ -19,7 +20,7 @@
 --
 -- Exit status: 0 green, 1 failed expectations.
 
-local STEP = 37
+local STEP = 53
 for i = 1, #(arg or {}) do if arg[i] == "--all" then STEP = 1 end end
 
 local failures, checks = 0, 0
@@ -80,36 +81,43 @@ local MCU = "abc123"
 local FLOWN = {
   { pid = 3, rate = 2, polar = 1, ring = 80, relax = 1 },
   { pid = 2, rate = 4, polar = 0, ring = 60, relax = 0 },
+  { pid = 1, rate = 3, polar = 1, ring = 90, relax = 2 },
 }
-local SECONDS = { 147, 60 }
+local SECONDS = { 147, 60, 95 }
 
 local STOPPED = { "/tasks/events/tune_capture.lua", "/ondisarm/tasks/tune_history.lua" }
+local DROPPING = { owe = true, clearReplies = true }
 local function inCapture(source)
   for _, name in ipairs(STOPPED) do if string.find(source, name, 1, true) then return true end end
   return false
 end
 
 -- ---------------------------------------------------------------------------
--- Two flights, the first with one stop
+-- Two flights, the first with one stop; or three, the second with the stop
 -- ---------------------------------------------------------------------------
 -- `at`: the capture's instruction the first flight is stopped at, nil for none. `names`: the firmware names the
--- profiles flown. `cost`: count every instruction of every call instead, the rest of the pass included.
--- `seed`: called with the rig before the first flight. Returns whether it was stopped, what went wrong, and
--- the dearest call.
-local function fly(at, names, cost, seed)
+-- profiles flown. `dropping`: a table that takes the numbers of the instructions in DROPPING. `cost`: count every
+-- instruction of every call instead, the rest of the pass included. `seed`: called with the rig before the first
+-- flight. `early`: the first flight is left for the second while its save is being prepared, and the stop is in the
+-- second. Returns whether it was stopped, what went wrong, and the dearest call.
+local function fly(at, names, cost, seed, early, dropping)
   for k in pairs(files) do files[k] = nil end
   local rig = Rig.new({})
   History = assert(loadfile("src/rfsuite/lib/tune_history.lua"))()
   if seed then seed(rig) end
-  local board, wrong = 0, {}
+  local board, wrong, reported = 0, {}, 0
+  local flown = early and 3 or 2
+  local counted = early and 2 or 1
+  local running = 1
   local count, stopped, dearest = 0, at == nil, 0
   local function call(fn)
-    if stopped and not cost then return pcall(fn) end
+    if (stopped or running ~= counted) and not cost then return pcall(fn) end
     local before = count
     debug.sethook(function()
       if cost then count = count + 1; return end
       if not inCapture(debug.getinfo(2, "S").source) then return end
       count = count + 1
+      if dropping and DROPPING[debug.getinfo(2, "n").name] then dropping[count] = true end
       if count == at then
         stopped = true
         debug.sethook()
@@ -154,7 +162,8 @@ local function fly(at, names, cost, seed)
     call(rig.pass)
   end
 
-  for n = 1, 2 do
+  for n = 1, flown do
+    running = n
     for i = #rig.requests, 1, -1 do
       local msg = table.remove(rig.requests, i)
       msg.errorHandler(msg, "cleared")
@@ -162,6 +171,7 @@ local function fly(at, names, cost, seed)
     rig.setArmed(true)
     -- Flown on another pair than the last flight, that pair's numbers are what the board reports
     board = names and SECONDS[n] or board + SECONDS[n]
+    reported = board
     rig.flown = FLOWN[n]
     rig.passes(20, 1)
     call(function() rig.setArmed(false) end)
@@ -171,16 +181,20 @@ local function fly(at, names, cost, seed)
       local tc = rig.capture()
       local busy = #rig.requests > 0 or not tc or tc.pending or tc.clearPending or tc.contextPending
       quiet = busy and 0 or quiet + 1
-      if quiet > 6 then break end
+      if quiet > 6 or (early and n == 1 and tc and tc.job) then break end
     end
-    if n == 1 and at and not stopped then return false, wrong, dearest end
-    stopped = true
+    if n == counted then
+      if at and not stopped then return false, wrong, dearest end
+      stopped = true
+    end
   end
 
-  local flights, first = History.read(MCU), 0
+  local flights, times = History.read(MCU), {}
   for _, flight in ipairs(flights) do
-    local is = flight.seconds == SECONDS[1] and FLOWN[1] or FLOWN[2]
-    if flight.seconds == SECONDS[1] then first = first + 1 end
+    times[flight.seconds] = (times[flight.seconds] or 0) + 1
+    if times[flight.seconds] > 1 then wrong.twice = true end
+    local is = {}
+    for n, seconds in ipairs(SECONDS) do if flight.seconds == seconds then is = FLOWN[n] end end
     for axis = 1, 3 do
       local a, sent = flight.axes[axis], rig.api.parse(rig.api.simulatorResponseFor(axis)).a
       if not a or a.P ~= sent.P or a.ffCount ~= sent.ffCount or a.releases ~= sent.releases then wrong.axes = true end
@@ -188,9 +202,13 @@ local function fly(at, names, cost, seed)
           or a.cyclicRing ~= is.ring or a.relaxType ~= is.relax) then wrong.profiles = true end
     end
   end
-  if first > 1 then wrong.twice = true end
+  for _, line in ipairs(rig.logs) do
+    if string.find(line, "tune capture error", 1, true) and not string.find(line, "CPU limit", 1, true) then
+      wrong.raised = true
+    end
+  end
   local last = flights[#flights]
-  if not seed and (not last or last.seconds == SECONDS[1]) then wrong.stuck = true end
+  if not seed and (not last or last.seconds ~= reported) then wrong.stuck = true end
   return true, wrong, dearest
 end
 
@@ -200,14 +218,25 @@ local WHAT = {
   { "axes", "each axis is saved as itself" },
   { "twice", "no flight is saved twice" },
   { "stuck", "the next flight is saved" },
+  { "raised", "no later pass of the capture raises" },
 }
-for _, names in ipairs({ true, false }) do
-  print(names and "Firmware that names the profiles flown" or "Firmware that does not name them")
-  local _, wrong = fly(nil, names)
-  check("(control) without a stop both flights are saved as flown", next(wrong) == nil, next(wrong))
+for case = 1, 4 do
+  local names, early = case % 2 == 1, case > 2
+  print((names and "Firmware that names the profiles flown" or "Firmware that does not name them")
+    .. (early and ", armed during the save" or ""))
+  local _, wrong = fly(nil, names, nil, nil, early)
+  check("(control) without a stop the flights are saved as flown", next(wrong) == nil, next(wrong))
+  -- Stopped after the last instruction there is: the flights, with the numbers noted
+  local dropping = {}
+  fly(math.huge, names, nil, nil, early, dropping)
+  local points = {}
+  for at in pairs(dropping) do if STEP > 1 and at % STEP ~= 1 then points[#points + 1] = at end end
+  check("(control) the dropping functions were passed", STEP == 1 or #points > 20, #points .. " instructions")
+  for at = 1, 100000, STEP do points[#points + 1] = at end
+  table.sort(points)
   local stops, found = 0, {}
-  for at = 1, math.huge, STEP do
-    local hit, bad = fly(at, names)
+  for _, at in ipairs(points) do
+    local hit, bad = fly(at, names, nil, nil, early)
     if not hit then break end
     stops = stops + 1
     for kind in pairs(bad) do

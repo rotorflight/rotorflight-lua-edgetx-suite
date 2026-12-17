@@ -204,6 +204,8 @@ function Rig.new(opts)
     buf[3], buf[4] = s & 0xFF, (s >> 8) & 0xFF
     local gains = buf[5] | (buf[6] << 8) | (buf[7] << 16) | (buf[8] << 24)
     local p, b = gains % 1024, (gains // (1024 * 1024)) % 1024
+    -- Firmware that does not name the profiles flown reports the gains of the active one
+    if not h.flown then p = p + 5 * (_G.rfsuite.session.activeProfile or 0) end
     gains = p + h.reply.F * 1024 + b * 1024 * 1024
     buf[5], buf[6], buf[7], buf[8] = gains & 0xFF, (gains >> 8) & 0xFF, (gains >> 16) & 0xFF, (gains >> 24) & 0xFF
     -- releases (U16 at byte 41) when the caller sets one

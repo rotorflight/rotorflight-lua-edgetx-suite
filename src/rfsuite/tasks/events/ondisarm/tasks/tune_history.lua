@@ -32,21 +32,23 @@ function M.owe(s, now)
     tc.saved = (tc.saved or 0) + 1
     tc.savedMcu = tc.context.mcuId
   end
-  tc.pending = true
-  tc.busy = false            -- arming emptied the queue: no request of before is still to be answered
+  tc.busy = false            -- arming emptied the queue, and each request in it was told so
   tc.failures = 0
   tc.writeFailures = 0
   tc.unsaved = false
+  tc.saveDue = false
   tc.replies = {}
   tc.profilesRead = nil
   tc.profilesUnknown = nil   -- an unreadable answer before an arm belongs to that flight only
   tc.flown = nil             -- so do the profiles it was flown on
-  tc.saveDue = false
   tc.job = nil
   tc.contextPending = false
   tc.context = nil
   tc.nextAt = now + START_SECONDS
   tc.state = "reading"
+  -- Last: a pass stopped before this leaves nothing of the flight before to go on with, so its save
+  -- cannot end in a clear of this one. This flight then waits for the next disarm.
+  tc.pending = true
 end
 
 function M.wakeup()
