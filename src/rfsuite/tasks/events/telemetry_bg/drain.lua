@@ -129,6 +129,11 @@ local mspRuntime = _G.__rfsuite_msp_runtime_module
 local mspState = mspRuntime and mspRuntime.getState()
 local SID_ARMING_FLAGS = 0x1202
 local SID_SYSTEM_STATUS = 0x1230
+-- When each single the flight controller sends was last PUBLISHED: a reading held back as stale
+-- says nothing. While it keeps coming it is never derived; it counts as gone once it has been away
+-- for SINGLE_GONE_SECONDS while the words still come -- the singles go out at least every 3 s by
+-- default (rotorflight-firmware telemetry/crsf.c), and a background script that sat through the
+-- save which dropped them sees no lost link to clear this.
 local SINGLE_GONE_SECONDS = 10
 local singleAt = {}
 
@@ -413,11 +418,6 @@ local DERIVED_SINGLES = {
     [SID_SYSTEM_CONFIG] = { 0x1211, 0, 0x7, 0x1212, 3, 0x7, 0x1214, 6, 0x7 },
 }
 
--- When each single the flight controller sends was last PUBLISHED: a reading held back as stale
--- says nothing. While it keeps coming it is never derived; it counts as gone once it has been away
--- for SINGLE_GONE_SECONDS while the words still come -- the singles go out at least every 3 s by
--- default (rotorflight-firmware telemetry/crsf.c), and a background script that sat through the
--- save which dropped them sees no lost link to clear this.
 -- The word each derivation last ran on, and when: unchanged inside the refresh interval, it changes
 -- no single either.
 local derivedWord, derivedAt = {}, {}
