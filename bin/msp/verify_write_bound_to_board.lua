@@ -893,7 +893,7 @@ for _, way in ipairs({ "answered", "given up", "cleared", "dropped" }) do
       debug.sethook(function()
         if hit or not stops[debug.getinfo(2, "f").func] then return end
         n = n + 1
-        if n == at then hit = true debug.sethook() error("CPU limit", 0) end
+        if n == at then hit = true debug.sethook() error(STOP, 0) end
       end, "", 1)
     end
     local pressed, rest = false, 5
