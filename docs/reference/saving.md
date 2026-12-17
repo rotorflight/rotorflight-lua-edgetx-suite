@@ -300,6 +300,13 @@ model only. When another model is there, or one has come where none was known:
   *Preferences* a setting changed and set back counts as changed, on the ESC page a level does so after
   a save that was stopped on the way.
 
+For *Preferences* this holds on the link it was opened on, for example where the model was not known yet
+at the opening, and when the same flight controller is back. Once another one has been connected, or the
+link was lost before the model was known, its Save is refused as described under
+[When a different flight controller answers](#when-a-different-flight-controller-answers), changed or
+not, and the page has to be opened again. The ESC page is a page of the radio's settings and is not
+refused for that.
+
 While no model is known, a change made for a model is refused with *Connect the flight controller to
 save this model's settings*; it can be saved when the same one is back after a short loss, while the
 page is still open. The ESC levels changed and saved while no model is there are the radio's. The
