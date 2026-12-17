@@ -464,24 +464,28 @@ function Queue:clear(clientId, opts)
   for i = 1, #handlers do
     local ok, err = pcall(handlers[i].fn, handlers[i].msg, "cleared")
     if not ok and isCpuLimitError(err) then
-      -- Stopped half way: the next turn of the queue tells it again (tellOwed). The others are told now.
+      -- Stopped half way: it is told once more (tellOwed), as soon as processQueue is reached again, which can wait
+      -- for the link or for the model to be disarmed. The others are told now.
       self.queue.owed = self.queue.owed or {}
-      self.queue.owed[#self.queue.owed + 1] = { msg = handlers[i].msg, reason = "cleared" }
+      self.queue.owed[#self.queue.owed + 1] = { msg = handlers[i].msg, reason = "cleared", calls = 1 }
     end
   end
 end
 
 -- Tells whoever queued a dropped message. One is struck off once its handler has come through: a pass stopped in
--- between is gone on with by the next turn of the queue, and one stopped in a handler or right behind it calls that
--- handler again, as at the give-up after the retries (withhold). No handler drives the queue itself.
+-- between is gone on with by the next processQueue, and one stopped in a handler or right behind it calls that
+-- handler once more. `calls` is counted before the call, so no stop takes it back: a handler that is stopped both
+-- times is given up, or the queue would stand still for it. No handler may call processQueue.
 local function tellOwed(self)
   finishDrop(self)
   local owed = self.queue.owed
   while owed and owed[1] do
-    local msg, reason = owed[1].msg, owed[1].reason
-    if type(msg.errorHandler) == "function" then
-      local ok, err = pcall(msg.errorHandler, msg, reason)
-      if not ok and isCpuLimitError(err) then error(err, 0) end
+    local entry = owed[1]
+    local msg, calls = entry.msg, entry.calls or 0
+    if calls < 2 and type(msg.errorHandler) == "function" then
+      entry.calls = calls + 1
+      local ok, err = pcall(msg.errorHandler, msg, entry.reason)
+      if not ok and calls == 0 and isCpuLimitError(err) then error(err, 0) end
     end
     table.remove(owed, 1)
   end

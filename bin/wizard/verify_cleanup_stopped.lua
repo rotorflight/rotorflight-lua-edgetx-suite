@@ -10,8 +10,11 @@
 --
 -- What has to hold after every one of these:
 --   settled   nothing is counted as outstanding any more, so the page is not blocked;
---   released  every release has reached the board, or the page knows that the cleanup failed and owes it;
+--   released  every release has reached the board, or the page knows that the cleanup failed and owes it; the page
+--             knows it in any case where the one that is stopped was not answered;
 --   closed    leaving the page then ends, with the page closed or the failure shown.
+--
+-- Not swept: a stop in Queue:clear() itself, outside a handler.
 --
 -- Exit status: 0 green, 1 failed expectations, 2 invalid arguments.
 
@@ -61,14 +64,14 @@ local function stoppable(fn)
   end
 end
 
-local link, answering, reply, got
+local link, reply, got
 local function newWorld(all)
-  link, answering, reply, got, armed, stop = {}, true, nil, {}, false, nil
+  link, reply, got, armed, stop = {}, nil, {}, false, nil
   _G.rfsuite.session = { fblConnected = true, mcu_id = "test-board", apiVersion = "12.10" }
   queue = Queue.new({
     sendRequest = function(command, payload)
       got[command .. ":" .. tostring(payload[1])] = true
-      if answering then reply = command end
+      reply = command
       return true
     end,
     pollReply = function() local command = reply reply = nil return command, command and {} end,
@@ -164,7 +167,7 @@ local function one(all, i, how, next, at)
   if pending(w) ~= 0 then faults[#faults + 1] = "settled" end
   local missing = 0
   for _, key in ipairs(wanted) do if not got[key] then missing = missing + 1 end end
-  if missing > 0 and not (w.cleanupFailed and w.needsRelease) then faults[#faults + 1] = "released" end
+  if (missing > 0 or how == "unanswered") and not (w.cleanupFailed and w.needsRelease) then faults[#faults + 1] = "released" end
   w:close()
   for _ = 1, 400 do
     if not w.active or w.error then break end

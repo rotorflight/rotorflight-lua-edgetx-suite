@@ -1262,6 +1262,21 @@ do
   queue:processQueue()
   queue:processQueue()
   check(table.concat(order, " ") == "1cleared 2cleared 1cleared", "stops: and that handler is called once more", table.concat(order, " "))
+
+  -- One that never comes through does not hold the queue up, cleared or dropped.
+  for _, way in ipairs({ "cleared", "dropped" }) do
+    local calls, through, raised = 0, false, 0
+    w.mute = { [33] = true }
+    queue:add({ client = "old", command = 33, isWrite = true, payload = { 7 },
+      errorHandler = function() calls = calls + 1 error("CPU limit", 0) end })
+    if way == "cleared" then queue:clear("old") elseif not pcall(drop) then raised = 1 end
+    if not pcall(queue.processQueue, queue) then raised = raised + 1 end
+    queue:add({ client = "new", command = 33, isWrite = true, payload = { 9 }, processReply = function() through = true end })
+    w.mute = {}
+    run(40)
+    check(calls == 2 and through and raised == (way == "cleared" and 0 or 1),
+      "stops: one that is stopped every time is called twice and the queue goes on, " .. way, calls .. " " .. raised)
+  end
 end
 
 for moment, step in pairs({ loss = 37, ["return"] = 89 }) do
