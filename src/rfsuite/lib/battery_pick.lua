@@ -306,6 +306,7 @@ function M.readProfile(callback)
     return false, "noapi"
   end
   state.queue:add({
+    client = "battery-pick",
     command = api.command,
     simulatorResponse = api.simulatorResponse,
     processReply = function(_, buf)
@@ -389,13 +390,16 @@ function M.applyProfile(index0, opts)
   end
   local function givenUp() settle(false) end
 
+  -- Named, so that the writes are not taken for ones of the page that is open (tasks/msp/runtime.lua).
   state.queue:add({
+    client = "battery-pick",
     command = api.writeCommand,
     payload = api.buildWritePayload({ batteryProfile = index }),
     simulatorResponse = {},
     errorHandler = givenUp
   })
   state.queue:add({
+    client = "battery-pick",
     command = eeprom.writeCommand,
     payload = eeprom.buildWritePayload({}),
     simulatorResponse = {},

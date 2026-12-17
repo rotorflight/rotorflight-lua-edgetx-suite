@@ -1,0 +1,1 @@
+- **Once a lost link has been noticed, what an open page, a save or the Battery Profile menu holds for one helicopter is no longer sent to another one that gives its id (`tasks/msp`)** (#1339)

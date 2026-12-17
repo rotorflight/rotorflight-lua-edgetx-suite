@@ -1,4 +1,6 @@
 local M = {}
+-- What Save stores is the radio's, so another flight controller does not stop it (checkPageSaveReady in ui/home.lua).
+M.savesForRadio = true
 
 local function loadModule(path)
   local fullPath = _G.rfsuite.paths.core .. "/" .. path

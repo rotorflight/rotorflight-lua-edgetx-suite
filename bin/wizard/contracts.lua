@@ -18,7 +18,7 @@ return function(h)
   local function drain(w)
     for _=1,1500 do
       h.measure("contract wakeup",function() w:tick() end);h.pump();h.advance(1)
-      if w.error or (w.bus:idle() and (w.cleanupPending or 0)==0) then return end
+      if w.error or (w.bus:idle() and w:cleanupLeft()==0) then return end
     end
     check(false,"contract transport completes")
   end
@@ -4078,7 +4078,7 @@ return function(h)
         check(queue:isProcessed(),"REVIEW OFF queue settles")
         if replyAt==0 then check(getTime()-started>=200,"REVIEW single OFF attempt gets its full timeout") end
         if kind~="trial" then
-          eq(w.cleanupPending,0,"REVIEW cleanup accounting settles after one attempt")
+          eq(w:cleanupLeft(),0,"REVIEW cleanup accounting settles after one attempt")
           check((w.cleanupFailed==true)==(replyAt==0),"REVIEW a lost OFF reply fails cleanup closed")
           if replyAt==0 then
             -- The controller consumes the queue failure on its next frame.
@@ -4087,6 +4087,26 @@ return function(h)
           end
         end
       end
+    end
+  end)
+  case("REVIEW.cleanup-answered-twice",function()
+    -- The queue calls a handler again where a pass was stopped right behind it.
+    for _,how in ipairs({"cleared","reply"}) do
+      local w=world();settle(w)
+      w.holds={{kind="mixer",index=1},{kind="mixer",index=2},{kind="mixer",index=4}}
+      w:release()
+      local message=table.remove(q.messages,1)
+      eq(w:cleanupLeft(),3,"REVIEW three OFFs are owed")
+      local function answer()
+        if how=="cleared" then message.errorHandler(message,"cleared") else message.processReply(message,{}) end
+      end
+      answer()
+      local pending,queued=w:cleanupLeft(),#q.messages
+      eq(pending,how=="cleared" and 0 or 2,"REVIEW "..how.." settles what it answers")
+      answer()
+      eq(w:cleanupLeft(),pending,"REVIEW "..how.." told twice counts once")
+      eq(#q.messages,queued,"REVIEW "..how.." told twice queues nothing more")
+      while #q.messages>0 do table.remove(q.messages) end
     end
   end)
   case("REVIEW.cleanup-before-unlock",function()
