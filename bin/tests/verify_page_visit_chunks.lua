@@ -25,6 +25,8 @@ local OTHER_PAGE_FILE = CORE .. "app/pages/settings/general/helpers.lua"
 local reads = {}
 local wizardPage = { visitMenu = "helicopter_setup_menu", closed = 0 }
 function wizardPage.onClose() wizardPage.closed = wizardPage.closed + 1 end
+local alertsPage = { visitMenu = "alerts_setup_menu" }
+function alertsPage.onClose() end
 local plainPage = { closed = 0 }
 function plainPage.onClose() plainPage.closed = plainPage.closed + 1 end
 local home = { init = function() end, run = function() return 0 end }
@@ -32,6 +34,7 @@ local home = { init = function() end, run = function() return 0 end }
 local function radioLoadScript(path)
   reads[path] = (reads[path] or 0) + 1
   if path == WIZARD .. "page.lua" then return function() return wizardPage end end
+  if path == CORE .. "app/pages/alerts_setup/page.lua" then return function() return alertsPage end end
   if path == CORE .. "app/pages/settings/general/page.lua" then return function() return plainPage end end
   if path == CORE .. "ui/home.lua" then return function() return home end end
   if path == CORE .. "lib/require.lua" then return function() end end
@@ -101,6 +104,16 @@ local function walkArea(label)
   equal(reads[SHARED_FILE], 1, label .. " a file outside the folder is read once")
   ended = registry.endVisits("configuration_menu")
   equal(ended, 0, label .. " an ended visit does not end twice")
+
+  -- The alerts setup: its menu entry and both steps are one page, whose visit its own menu keeps.
+  equal(registry.get("alerts_setup_page"), alertsPage, label .. " alerts setup page loaded")
+  registry.release("alerts_setup_page", {})
+  equal(registry.get("alerts_setup_step_01_page"), alertsPage, label .. " alerts setup step 1 opens the same page")
+  registry.release("alerts_setup_step_01_page", {})
+  equal(registry.get("alerts_setup_step_02_page"), alertsPage, label .. " alerts setup step 2 opens the same page")
+  registry.release("alerts_setup_step_02_page", {})
+  equal(registry.endVisits("alerts_setup_menu"), 0, label .. " back on the alerts setup menu the visit goes on")
+  equal(registry.endVisits("configuration_menu"), 1, label .. " leaving the alerts setup ends its visit")
 
   -- A page without visitMenu keeps its folder's chunks.
   equal(registry.get("settings_general_page"), plainPage, label .. " plain page loaded")

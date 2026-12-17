@@ -7,15 +7,16 @@ title: Helicopter Setup
 A guided helicopter setup based on the Configurator wizard, with ESC telemetry
 before the spin test in the 19-step sequence.
 See the [generated wizard flow](../reference/helicopter-wizard-flow.md) for cards, pilot actions, gates and MSP traffic.
-It is the only entry in the Wizards menu. Remove the main
+It is one of two entries in the Wizards menu, beside the [alerts setup](alerts_setup.md). Remove the main
 and tail blades before bench work. Keep servos unplugged until the connection gate.
 
 ## Where to find it
 
 *Configuration* → *Wizards* → *Helicopter Setup*.
 
-The Wizards group is hidden until *System* → *Settings* → *General* → *Preview* →
-*Setup Assistant* is enabled (`visibleWhen = "previewSetupWizard"` on the parent).
+The entry is hidden until *System* → *Settings* → *General* → *Preview* →
+*Setup Assistant* is enabled (`visibleWhen = "previewSetupWizard"` on the entry; the Wizards tile
+itself is always shown).
 The page is greyed out until the flight controller answers
 (`enabledWhen = "fblConnected"`), locked while armed (`lockedWhileArmed = true`),
 and offered only from MSP API 12.10 (`minApiVersion = {12, 0, 10}`, Rotorflight 4.7): on an older

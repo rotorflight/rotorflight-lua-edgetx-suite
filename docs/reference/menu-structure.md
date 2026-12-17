@@ -25,7 +25,7 @@ so it matches the code it was generated from.
   an entry (`id`, `title`, `menuId`, `icon`, `row`, `col`) are left out. What a condition
   does is not explained here.
 
-**142 entries, 120 of them open a page, 99 of those pages are documented.**
+**146 entries, 123 of them open a page, 102 of those pages are documented.**
 
 ## Diagrams
 
@@ -72,23 +72,25 @@ flowchart LR
   n0 --> n14
   n15["Helicopter Setup"]:::menu
   n14 --> n15
-  n16["System"]:::section
-  n17["Tools"]:::menu
-  n16 --> n17
-  n18["Diagnostics"]:::menu
+  n16["Alerts Setup"]:::menu
+  n14 --> n16
+  n17["System"]:::section
+  n18["Tools"]:::menu
   n17 --> n18
-  n19["Logs"]:::documented
-  n16 --> n19
-  n20["Settings"]:::menu
-  n16 --> n20
-  n21["Dashboard"]:::menu
-  n20 --> n21
-  n22["Audio"]:::undocumented
-  n20 --> n22
-  n23["Events"]:::undocumented
-  n22 --> n23
-  n24["Developer"]:::menu
-  n16 --> n24
+  n19["Diagnostics"]:::menu
+  n18 --> n19
+  n20["Logs"]:::documented
+  n17 --> n20
+  n21["Settings"]:::menu
+  n17 --> n21
+  n22["Dashboard"]:::menu
+  n21 --> n22
+  n23["Audio"]:::undocumented
+  n21 --> n23
+  n24["Events"]:::undocumented
+  n23 --> n24
+  n25["Developer"]:::menu
+  n17 --> n25
   classDef section stroke:#78909c,stroke-width:3px,font-weight:bold
   classDef menu stroke:#1e88e5,stroke-width:2px
   classDef documented stroke:#43a047,stroke-width:2px
@@ -315,6 +317,14 @@ flowchart LR
   n1 --> n21
   n22["Setup history"]:::documented
   n1 --> n22
+  n23["Alerts Setup"]:::menu
+  n0 --> n23
+  n24["Complete setup"]:::documented
+  n23 --> n24
+  n25["1. Battery"]:::documented
+  n23 --> n25
+  n26["2. Link"]:::documented
+  n23 --> n26
   classDef section stroke:#78909c,stroke-width:3px,font-weight:bold
   classDef menu stroke:#1e88e5,stroke-width:2px
   classDef documented stroke:#43a047,stroke-width:2px
@@ -519,8 +529,8 @@ Section `configuration`.
 | Setup &rsaquo; Governor &rsaquo; Bypass Curve | `curves` | `setup_governor_curves_page` | `setup/governor/curves` | [setup/governor/curves.md](../pages/setup/governor/curves.md) | `lockedWhileArmed = true` |
 | Setup &rsaquo; Model | `model` | `setup_model_page` | `setup/model` | [setup/model.md](../pages/setup/model.md) | `enabledWhen = "fblConnected"`, `lockedWhileArmed = true` |
 | Setup &rsaquo; GPS | `gps` | `setup_gps_page` | `setup/gps` | **none** | `lockedWhileArmed = true` |
-| Wizards | `wizards` | `wizards_menu` | menu, 1 entry | &mdash; | `enabledWhen = "fblConnected"`, `visibleWhen = "previewSetupWizard"`, `lockedWhileArmed = true` |
-| Wizards &rsaquo; Helicopter Setup | `helicopter_setup` | `helicopter_setup_menu` | menu, 21 entries | &mdash; | `enabledWhen = "fblConnected"`, `lockedWhileArmed = true`, `minApiVersion = { 12, 0, 10 }`, menu: `help = "@i18n(app.modules.helicopter_setup.menuHelp)@"` |
+| Wizards | `wizards` | `wizards_menu` | menu, 2 entries | &mdash; | &mdash; |
+| Wizards &rsaquo; Helicopter Setup | `helicopter_setup` | `helicopter_setup_menu` | menu, 21 entries | &mdash; | `enabledWhen = "fblConnected"`, `visibleWhen = "previewSetupWizard"`, `lockedWhileArmed = true`, `minApiVersion = { 12, 0, 10 }`, menu: `help = "@i18n(app.modules.helicopter_setup.menuHelp)@"` |
 | Wizards &rsaquo; Helicopter Setup &rsaquo; Complete setup | `all` | `helicopter_setup_page` | `helicopter_setup` | [helicopter_setup.md](../pages/helicopter_setup.md) | `enabledWhen = "fblConnected"`, `lockedWhileArmed = true`, `minApiVersion = { 12, 0, 10 }` |
 | Wizards &rsaquo; Helicopter Setup &rsaquo; 1. Board orientation | `step_01` | `helicopter_setup_step_01_page` | `helicopter_setup` | [helicopter_setup.md](../pages/helicopter_setup.md) | `doneWhen = helicopterStepDone ( 1 )`, `enabledWhen = "fblConnected"`, `lockedWhileArmed = true`, `minApiVersion = { 12, 0, 10 }` |
 | Wizards &rsaquo; Helicopter Setup &rsaquo; 2. Receiver | `step_02` | `helicopter_setup_step_02_page` | `helicopter_setup` | [helicopter_setup.md](../pages/helicopter_setup.md) | `doneWhen = helicopterStepDone ( 2 )`, `enabledWhen = "fblConnected"`, `lockedWhileArmed = true`, `minApiVersion = { 12, 0, 10 }` |
@@ -542,6 +552,10 @@ Section `configuration`.
 | Wizards &rsaquo; Helicopter Setup &rsaquo; 18. Gyro check | `step_18` | `helicopter_setup_step_18_page` | `helicopter_setup` | [helicopter_setup.md](../pages/helicopter_setup.md) | `doneWhen = helicopterStepDone ( 18 )`, `enabledWhen = "fblConnected"`, `lockedWhileArmed = true`, `minApiVersion = { 12, 0, 10 }` |
 | Wizards &rsaquo; Helicopter Setup &rsaquo; 19. Finish | `step_19` | `helicopter_setup_step_19_page` | `helicopter_setup` | [helicopter_setup.md](../pages/helicopter_setup.md) | `doneWhen = helicopterStepDone ( 19 )`, `enabledWhen = "fblConnected"`, `lockedWhileArmed = true`, `minApiVersion = { 12, 0, 10 }` |
 | Wizards &rsaquo; Helicopter Setup &rsaquo; Setup history | `history` | `helicopter_setup_history_page` | `helicopter_setup` | [helicopter_setup.md](../pages/helicopter_setup.md) | `enabledWhen = "fblConnected"`, `lockedWhileArmed = true`, `minApiVersion = { 12, 0, 10 }` |
+| Wizards &rsaquo; Alerts Setup | `alerts_setup` | `alerts_setup_menu` | menu, 3 entries | &mdash; | `lockedWhileArmed = true` |
+| Wizards &rsaquo; Alerts Setup &rsaquo; Complete setup | `all` | `alerts_setup_page` | `alerts_setup` | [alerts_setup.md](../pages/alerts_setup.md) | `lockedWhileArmed = true` |
+| Wizards &rsaquo; Alerts Setup &rsaquo; 1. Battery | `step_01` | `alerts_setup_step_01_page` | `alerts_setup` | [alerts_setup.md](../pages/alerts_setup.md) | `lockedWhileArmed = true` |
+| Wizards &rsaquo; Alerts Setup &rsaquo; 2. Link | `step_02` | `alerts_setup_step_02_page` | `alerts_setup` | [alerts_setup.md](../pages/alerts_setup.md) | `lockedWhileArmed = true` |
 
 ## System
 
