@@ -300,6 +300,13 @@ A chained load must finish successfully even if an earlier error allowed the pag
 reading other records. Previously read session values alone do not grant permission to save.
 The page's existing parameter help and save/reboot sequence are otherwise unchanged.
 
+Power > Battery, Sources and SmartFuel save a record that was read from the flight controller, with the
+changes made on the page. The suite reads the same settings itself after connecting and clears its
+shared copy while it does, so a page opened right after connecting can be ready to save while that
+copy is empty; the save then uses the record read before. If a value is changed before the first
+record has arrived, the other fields still show starting values: Save stays refused, and **Reload**
+reads them.
+
 Configuration, Radio Config, Accelerometer and SmartFuel write whole records from what the page
 holds, and before a read has succeeded that is the page's own starting values rather than the
 board's. On Configuration that would be every feature switched off -- the serial receiver
