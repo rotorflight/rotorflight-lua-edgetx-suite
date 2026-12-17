@@ -348,23 +348,43 @@ do
   check(run(300, function() return count(READ_PAGE, from) > 0 end), "Configuration: the page reads after it")
 end
 
--- The pipeline's file does not load in the tool that is opened during the save: once, as after a stop at the
--- instruction limit, and the page goes on waiting; or never, and the page is not held for good.
-for _, times in ipairs({ 1, 1000000 }) do
-  local require_, refused = nil, 0
-  local label = "Failsafe, the pipeline's file " .. (times == 1 and "loads at the second try: " or "never loads: ")
+-- The pipeline's file fails to load for the hold, or for both the hold and the build. The page
+-- still waits for the save if the file loads later, and is built if the retries run out.
+for _, times in ipairs({ 1, 2, 1000000 }) do
+  local require_, build, refused, recovered, shown = nil, nil, 0, false, false
+  local label = "Failsafe, the pipeline's file " .. (times < 3 and "fails " .. times .. " time(s): " or "never loads: ")
   local p, from = openedDuring(PAGES[1].menuId, function()
     require_ = _G.rfsuite.require
     _G.rfsuite.require = function(path, ...)
-      if path == "tasks/msp/save_pipeline.lua" and refused < times and string.find(debug.traceback(), "ui/home.lua", 1, true) then
-        refused = refused + 1
-        return nil
+      if path == "tasks/msp/save_pipeline.lua" and string.find(debug.traceback(), "ui/home.lua", 1, true) then
+        if refused < times then
+          refused = refused + 1
+          return nil
+        end
+        recovered = true
       end
       return require_(path, ...)
     end
+    if times == 2 then
+      build = lvgl.build
+      lvgl.build = function(children)
+        if refused == 2 and not recovered then
+          for _, node in ipairs(children) do
+            if node.text == "Saving..." then shown = true end
+          end
+        end
+        return build(children)
+      end
+    end
   end)
+  if build then
+    lvgl.build = build
+    check(shown, label .. "the Saving notice is drawn before the file loads")
+  end
   check(refused >= 1, label .. "it was refused (control)", refused)
-  if times == 1 then
+  if times < 3 then
+    check(refused == times, label .. "the expected loads failed (control)", refused)
+    check(count(p.read, from) == 0, label .. "nothing is read while the save writes", count(p.read, from))
     w.held = nil
     run(400)
     local stored, read = position(EEPROM, from), position(p.read, from)
@@ -375,7 +395,9 @@ for _, times in ipairs({ 1, 1000000 }) do
     w.page.wakeup = function(...) woken = woken + 1 return wakeup(...) end
     run(10)
     check(_G.rfsuite.tasks.savePipeline.run ~= nil, label .. "the save still runs (control)")
+    check(not w.state.saveOverlayVisible, label .. "the notice clears when retries run out")
     check(woken > 0, label .. "the page is woken all the same", woken)
+    check(run(500, function() return count(p.read, from) > 0 end), label .. "the page is built and reads")
   end
   _G.rfsuite.require = require_
 end
