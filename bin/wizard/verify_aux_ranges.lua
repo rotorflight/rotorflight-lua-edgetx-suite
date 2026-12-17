@@ -8,7 +8,7 @@ local PATHS = dofile(ROOT .. "lib/paths.lua")
 _G.rfsuite = { paths = PATHS, session = { fblConnected = true, mcu_id = "test-board", apiVersion = "12.10" } }
 local ticks, assertions, failures = 100, 0, 0
 function getTime() return ticks end
-function loadScript(path) return loadfile(ROOT .. path:sub(#PATHS.core + 2)) end
+function loadScript(path) return loadfile(ROOT .. string.sub(path, #PATHS.core + 2)) end
 local function load(path) return assert(loadfile(ROOT .. path))() end
 local H = assert(loadfile(source .. "math.lua"))()
 local L = load("app/pages/helicopter_setup/labels.lua")

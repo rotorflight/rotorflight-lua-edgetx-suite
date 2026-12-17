@@ -33,6 +33,7 @@ return function(w)
     -- Firmware can still evaluate stored duplicates without a usable value channel.
     for i,r in ipairs(ranges) do
       if functions[r.adjFunction] and not used[i] and not H.isAuxIndex(r.adjChannel) then
+        if w.logDebug then w:log("debug","adjustment slot %s, function %s without a channel, cleared",i,r.adjFunction) end
         ranges[i]=H.mapped(0,0,1500,1500,0,0)
         w.bus:add(w:rangeJob("adjustment_ranges",i))
       end

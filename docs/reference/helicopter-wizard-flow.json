@@ -30,7 +30,7 @@
     "src/rfsuite/app/pages/helicopter_setup/steps/modes.lua": "8686fbe9b632f1df53406b2d42c903f66355743f2d7c1e1289867fe2d4ec5b53",
     "src/rfsuite/app/pages/helicopter_setup/steps/motor.lua": "86e24e10ffeb7096f26e5815a889dd503366be64e7f46320dfbb5dcaed3a9ca7",
     "src/rfsuite/app/pages/helicopter_setup/steps/pitch.lua": "0e85a424aaed649eb347aeef420a78c097a1ae0a4566038d365ec3c24f4ce464",
-    "src/rfsuite/app/pages/helicopter_setup/steps/profiles.lua": "daa0034dd13491555340a6494532fc1a8994289ba5bb4b6bedd0b1cd83f7d2ea",
+    "src/rfsuite/app/pages/helicopter_setup/steps/profiles.lua": "ba1a48932c815e3c65a6ed8c502481a15cb225ec3fa6a9d27f31cff09ac1abe6",
     "src/rfsuite/app/pages/helicopter_setup/steps/rates.lua": "301a240de5b9c9961c1cf040fbac2a4d06a050704a3d0d0dcb45ef8bda6490d4",
     "src/rfsuite/app/pages/helicopter_setup/steps/receiver.lua": "11288ef7b2b40a15593ecd7d5e8cfd7083252ef6ab0eb26a4a117ad3c962105c",
     "src/rfsuite/app/pages/helicopter_setup/steps/sensors.lua": "a6d4e469340696022acfd8ed5008961f6fd953f27164518737741d658c2822d7",
