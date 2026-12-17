@@ -346,7 +346,6 @@ settle = function()
     S.outcome = { status = status, result = result,
       clearAt = clearsItself(result) and (nowSeconds() + OUTCOME_LINGER_SECONDS) or nil }
   end
-  changed()
 
   if not result.dismissed and type(desc.onDone) == "function" and (run.onDoneCalls or 0) < 2 then
     -- The callback belongs to the page, not to the pipeline, so a fault in it must not take the
@@ -360,6 +359,8 @@ settle = function()
     end
   end
   S.run = nil
+  -- The notice is written above; the redraw it asks for comes after the run is let go, as the log line does.
+  changed()
   -- info rather than debug: whether a save reached the board is not a detail, and this is the
   -- one line that says it. `saved` is the pipeline's own verdict, `reboot`/`rebootProven` say
   -- whether the board was asked to restart and whether it was seen to. Written after the run is let go: a pass
@@ -421,17 +422,18 @@ local function enter(phase)
   -- whole pipeline rather than the handful of places somebody remembered to write a line in.
   -- The elapsed time is the previous phase's, which is what tells a wait apart from a stall.
   local now = nowSeconds()
-  logf("debug", "phase %s -> %s after %.2fs page=%s",
-    tostring(S.run.phase or "-"), tostring(phase),
-    S.run.phaseStart and (now - S.run.phaseStart.at) or 0,
-    tostring(S.run.desc and S.run.desc.pageId))
-  -- Also covers the step index, which queueStep sets just before it enters the write phase.
-  changed()
+  local before, since = S.run.phase, S.run.phaseStart
+  -- The phase first: a pass stopped every time further down is already in it, and its bound runs.
+  S.run.phase = phase
   -- Entered again (a handler run once more after a stop), the phase keeps its start, so its bound still runs out.
   -- One assignment: a stop cannot fall between the start and what it belongs to.
   local key = phase .. ":" .. tostring(S.run.stepIndex)
-  if not S.run.phaseStart or S.run.phaseStart.key ~= key then S.run.phaseStart = { key = key, at = now } end
-  S.run.phase = phase
+  if not since or since.key ~= key then S.run.phaseStart = { key = key, at = now } end
+  -- Also covers the step index, which queueStep sets just before it enters the write phase.
+  changed()
+  logf("debug", "phase %s -> %s after %.2fs page=%s",
+    tostring(before or "-"), tostring(phase), since and (now - since.at) or 0,
+    tostring(S.run.desc and S.run.desc.pageId))
 end
 
 local function invalidateSessionKeys()
@@ -1095,15 +1097,16 @@ function M.wakeup()
   end
 
   if S.run.phase == PHASE.ONCONNECT then
+    -- The bound first, as in every other phase: a pass stopped every time on the way out must not keep it open.
+    if (now - S.run.phaseStart.at) > ONCONNECT_TIMEOUT_SECONDS then
+      timedOut("onconnect")
+      return
+    end
     local active = Events and type(Events.isOnconnectActive) == "function"
       and Events.isOnconnectActive() == true
     if not active then
       enter(PHASE.VERIFY)
       askLastRead()
-      return
-    end
-    if (now - S.run.phaseStart.at) > ONCONNECT_TIMEOUT_SECONDS then
-      timedOut("onconnect")
     end
     return
   end

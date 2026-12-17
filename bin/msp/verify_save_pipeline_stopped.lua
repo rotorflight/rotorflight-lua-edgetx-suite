@@ -396,12 +396,13 @@ for _, kind in ipairs(kinds) do
 end
 
 -- The same stop in every pass: a radio at its limit stops each pass at the same place. Armed once the run is in a phase,
--- at each line the pipeline runs there, outside the helpers every way to the end goes through (a radio stopped in one of
--- those every time cannot end anything). The save ends within its bound, restarts once at most, and Save works again.
+-- at each line the pipeline runs there, outside the helpers every way to the end goes through, and outside the lines of
+-- wakeup() that every pass of that phase runs up to its bound (a radio stopped in one of those every time cannot end
+-- anything, before this change either). The save ends within its bound, restarts once at most, and Save works again.
 local source = {}
 for l in io.lines(PATH) do source[#source + 1] = l end
-local HELPERS = { changed = true, logf = true, enter = true, nowSeconds = true, ensureDeps = true, finish = true,
-  settle = true, ["M.wakeup"] = true, getQueue = true, whileCurrent = true }
+local HELPERS = { changed = true, logf = true, nowSeconds = true, ensureDeps = true, finish = true,
+  getQueue = true, whileCurrent = true }
 local function functionAt(line)
   local text = source[line] or ""
   return string.match(text, "function%s+([%w_%.:]+)") or string.match(text, "([%w_%.]+)%s*=%s*function") or "?"
@@ -409,7 +410,7 @@ end
 local function phaseOf(w) local active = w and w.shared.run return active and not active.result and active.phase or nil end
 local repeatedSites, repeatedBad = 0, 0
 for _, kind in ipairs({ kinds[2], kinds[4] }) do
-  local sites, seen = {}, {}
+  local sites, seen, every, passes = {}, {}, {}, {}
   do
     local w
     w = newWorld(kind)
@@ -418,9 +419,19 @@ for _, kind in ipairs({ kinds[2], kinds[4] }) do
     debug.sethook(function(_, line)
       local info = debug.getinfo(2, "S")
       local phase = info.source == "@" .. PATH and phaseOf(w)
-      if phase and not seen[phase .. line] and not HELPERS[functionAt(info.linedefined)] then
+      if not phase then return end
+      local fn = functionAt(info.linedefined)
+      if fn == "M.wakeup" then
+        -- Passes of the phase that ran this line, counted once per pass.
+        local key = phase .. line
+        if every[key] ~= w.time then every[key] = w.time passes[key] = (passes[key] or 0) + 1 end
+        if passes[phase] == nil or passes[phase][1] ~= w.time then
+          passes[phase] = { w.time, ((passes[phase] or {})[2] or 0) + 1 }
+        end
+      end
+      if not seen[phase .. line] and not HELPERS[fn] then
         seen[phase .. line] = true
-        sites[#sites + 1] = { phase, line }
+        sites[#sites + 1] = { phase, line, fn }
       end
     end, "l")
     w.started = w.time
@@ -429,6 +440,7 @@ for _, kind in ipairs({ kinds[2], kinds[4] }) do
     debug.sethook()
   end
   for _, site in ipairs(sites) do
+    if site[3] == "M.wakeup" and passes[site[1] .. site[2]] == (passes[site[1]] or {})[2] then goto continue end
     local w = newWorld(kind)
     w.drops, w.stopped = kind.drops, function() return true end
     if kind.restore then w.started = w.time assert(w.pipeline.start(w.desc)) drive(w, kind) w.reboots = 0 end
@@ -456,10 +468,12 @@ for _, kind in ipairs({ kinds[2], kinds[4] }) do
       repeatedBad = repeatedBad + 1
       if verbose then print("repeated", kind.name, site[1], site[2], phaseOf(w), w.reboots) end
     end
+    ::continue::
   end
 end
--- The end of a save, stopped every pass at its log line or at the page's callback: the slot is free and Save works again.
-for _, text in ipairs({ 'logf("info", "pipeline %s', "local ok, err = pcall(desc.onDone, result)" }) do
+-- The end of a save, stopped every pass at its log line, at the page's callback or at the redraw it asks for (from the
+-- moment its outcome stands): the slot is free and Save works again.
+for _, text in ipairs({ 'logf("info", "pipeline %s', "local ok, err = pcall(desc.onDone, result)", "S.revision = S.revision + 1" }) do
   local at
   for i, l in ipairs(source) do if string.find(l, text, 1, true) then at = i end end
   assert(at, "no line " .. text)
@@ -467,6 +481,9 @@ for _, text in ipairs({ 'logf("info", "pipeline %s', "local ok, err = pcall(desc
     local w = newWorld(kind)
     debug.sethook(function(_, line)
       if line ~= at or w.passStopped or debug.getinfo(2, "S").source ~= "@" .. PATH then return end
+      if not (w.shared.run and w.shared.run.result) and not string.find(text, "pipeline", 1, true) then
+        if not string.find(text, "onDone", 1, true) then return end
+      end
       w.passStopped = true
       error(STOP, 0)
     end, "l")
