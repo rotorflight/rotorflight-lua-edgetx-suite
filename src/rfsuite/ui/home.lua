@@ -4387,6 +4387,9 @@ function M.run(event, touchState)
 
     if state.pendingSaveAction and state.saveOverlayVisible and not state.isClosing then
       local action = state.pendingSaveAction
+      -- Owed before the save is taken off, like a build above: a pass stopped in between would leave the
+      -- Saving notice standing with nothing behind it.
+      state.sceneBuildOwed = true
       state.pendingSaveAction = nil
       state.saveOverlayVisible = false
       local ok, err = pcall(action)
