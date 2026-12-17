@@ -82,17 +82,19 @@ local function getSession()
 	return root and root.session or nil
 end
 
+-- The session's record, or the last one this visit has seen there while the session has none: the
+-- connect task clears it as its own read starts (tasks/events/common/battery_config.lua). Nil where
+-- none was read yet, never a made-up one, because Save writes back what this returns. The connect
+-- task stores its record under one of the two names only; readers take the other one first.
 local function getBatteryConfig(session)
-	if type(session) ~= "table" then return nil end
-	if type(session.battery_config) ~= "table" then
-		if type(session.batteryConfig) == "table" then
-			session.battery_config = session.batteryConfig
-		else
-			session.battery_config = {}
-		end
+	local record = type(session) == "table" and session.battery_config or nil
+	local runtime = ui.runtime
+	if not runtime then return record end
+	if record then
+		runtime.record = record
+		session.batteryConfig = record
 	end
-	session.batteryConfig = session.battery_config
-	return session.battery_config
+	return runtime.record
 end
 
 local function markDirty()
@@ -111,6 +113,7 @@ local function loadFromSession()
 	local batteryConfig = getBatteryConfig(session)
 	ui.config.voltageMeterSource = clampInt(batteryConfig and batteryConfig.voltageMeterSource, SOURCE_MIN, SOURCE_MAX, 0)
 	ui.config.currentMeterSource = clampInt(batteryConfig and batteryConfig.currentMeterSource, SOURCE_MIN, SOURCE_MAX, 0)
+	if batteryConfig then ui.runtime.fieldsRead = true end
 end
 
 local function getInlineHelpHandler()
@@ -159,6 +162,7 @@ local function queueBatteryRead()
 				local parsed = BatteryConfigApi.parse and BatteryConfigApi.parse(buf) or nil
 				if type(parsed) ~= "table" then return Common.failPageRead(ui) end
 				if type(parsed) == "table" then
+					ui.runtime.record = parsed
 					session.battery_config = parsed
 					session.batteryConfig = parsed
 				end
@@ -166,7 +170,8 @@ local function queueBatteryRead()
 			if not ui.dirty then
 				loadFromSession()
 			end
-			ui.runtime.readComplete = readValid
+			-- With an edit made before anything was read, the other fields still hold starting values.
+			ui.runtime.readComplete = readValid and (not ui.dirty or ui.runtime.fieldsRead == true)
 			if type(ui.runtime.requestRebuild) == "function" then
 				ui.runtime.requestRebuild()
 			end
@@ -322,8 +327,14 @@ function M.onSave(ctx)
 
 	batteryConfig.voltageMeterSource = clampInt(ui.config.voltageMeterSource, SOURCE_MIN, SOURCE_MAX, 0)
 	batteryConfig.currentMeterSource = clampInt(ui.config.currentMeterSource, SOURCE_MIN, SOURCE_MAX, 0)
-	session.battery_config = batteryConfig
-	session.batteryConfig = batteryConfig
+	-- Where the session has none, it stays so until the read after the save: a record put there now would
+	-- hold values the flight controller may never get, and end the suite's own asking for the real one.
+	if session.battery_config ~= batteryConfig then
+		local Log = _G.rfsuite.require and _G.rfsuite.require("lib/log.lua")
+		if Log and Log.emit then
+			pcall(Log.emit, "rfsuite.power.sources", "session record cleared by a read under way; saving the one read before", "debug")
+		end
+	end
 
 	local ok, err = queueBatteryWrite(batteryConfig)
 	if not ok then

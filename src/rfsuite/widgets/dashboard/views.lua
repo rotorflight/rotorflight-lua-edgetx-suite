@@ -181,9 +181,10 @@ function CONDITIONS.modelDisarmed(widget)
 end
 
 -- Fullscreen shortcuts can open the menu before the connection is ready. The rows that write to
--- the flight controller stay hidden until it is, as they do while the model is armed.
+-- the flight controller stay hidden until it is, as they do while the model is armed. `writesHeld`: after a
+-- flight that went on over a link loss the dashboard is open before the flight controller has answered.
 function CONDITIONS.connectionReadyDisarmed(widget)
-  return widget.connectionReady == true and CONDITIONS.modelDisarmed(widget)
+  return widget.connectionReady == true and widget.writesHeld ~= true and CONDITIONS.modelDisarmed(widget)
 end
 
 -- The BATTERY PROFILE row: while the connection is ready and the model is disarmed, like the write

@@ -3252,7 +3252,10 @@ function Audio.process(self, opts)
   end
 
   if prefEnabled(events, "fuel_alerts", true) then
-    if self.state.fuelTelemetrySeen ~= true then
+    -- `fuelEstimate`: the dashboard's word for a flight that went on after a link loss (its updateConnectionState),
+    -- the flight controller's SmartFuel, whose zero needs no reading above it before, or false while nothing is judged.
+    local estimate = audioState.fuelEstimate
+    if self.state.fuelTelemetrySeen ~= true or estimate == false then
       -- Skip fuel/empty alerts until we have seen at least one real fuel telemetry sample.
       audioState.lastAlertAt.fuel_empty = 0
       alertCleared(audioState, "fuel_empty")
@@ -3261,7 +3264,7 @@ function Audio.process(self, opts)
       goto fuel_alerts_done
     end
 
-    local fuelValue = tonumber(self.state.fuel)
+    local fuelValue = tonumber(estimate or self.state.fuel)
     -- A voltage-based SmartFuel runs down to 0 % while an unplugged pack's capacitors discharge.
     -- While held nothing is spoken and no step is passed, so a pack that comes back is compared
     -- against what was last announced, as before; a positive reading is still taken as one, so a
@@ -3298,8 +3301,7 @@ function Audio.process(self, opts)
         )
       end
 
-      -- `fuelZeroCounts`: the dashboard's word for a flight that went on after a link loss (its updateConnectionState).
-      if fuelValue <= 0 and (audioState.fuelSeenPositive == true or audioState.fuelZeroCounts == true) then
+      if fuelValue <= 0 and (audioState.fuelSeenPositive == true or estimate) then
         if alertMaySpeak(audioState, events, "fuel_empty", now) then
           local played, why = tryPlayAlertFile(self, audioState, events, now, emptyFuelSound, opts, "fuel_empty", true)
           if announcementDone(played, why) then

@@ -1,0 +1,1 @@
+- **Saving Battery, Sources or SmartFuel right after connecting no longer sends zeros or default values in place of the settings read from the flight controller (`setup/power`)** (#1346)
