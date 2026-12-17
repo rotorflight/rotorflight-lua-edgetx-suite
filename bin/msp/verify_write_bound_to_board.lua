@@ -231,6 +231,8 @@ local function reload()
   if w.confirm then w.confirm.confirm() end
 end
 local function pageOpen() return w.widget._toolHost ~= nil end
+-- The page the case was opened with is still the one that is up, so a Save pressed now is its own.
+local function samePage() return pageOpen() and hidden("getActivePageModule")() == w.page end
 
 local function lose(passes)
   w.linkDown = true
@@ -364,7 +366,8 @@ for _, when in ipairs({ "at once", "once the board has given its id" }) do
   local from = w.cycle
   back("B")
   run(when == "at once" and 1 or 60)
-  if pageOpen() then save() end
+  check(samePage(), "open page: it is still the one that is up (control, " .. when .. ")")
+  save()
   run(120)
   check(got("B", from, PAGE_WRITES) == "", "open page: Save " .. when .. " sends nothing to another board", got("B", from, PAGE_WRITES))
 end
@@ -446,6 +449,21 @@ do
   save()
   run(200)
   names("restart", "queueReboot")
+
+  -- The read that has to hold before a write: asked of the flight controller the write is for.
+  openPage("setup_configuration_page")
+  link, queue, seen = Msp().pageLink(), Msp().getState().queue, {}
+  add = queue.add
+  queue.add = function(self, message)
+    if message.client == "save:checked" and not message.isWrite then
+      seen.check = { n = 1, wrong = message.forLink == link and 0 or 1 }
+    end
+    return add(self, message)
+  end
+  Pipeline().start({ pageId = "checked", reboot = false, steps = { { command = 33, payload = { 1 },
+    check = { command = 101, holds = function() return true end } } } })
+  run(60)
+  names("check", "queueCheck")
 end
 
 -- ---------------------------------------------------------------------------------------------
@@ -571,10 +589,9 @@ for _, swap in ipairs({ true, false }) do
   w.board, w.mute, w.linkDown = "A", {}, false
   run(60)
   local from = w.cycle
-  if pageOpen() then
-    save()
-    run(120)
-  end
+  check(samePage(), "read on B: the page is still the one that is up (control)")
+  save()
+  run(120)
   check(got("A", from, PAGE_WRITES) == "", "read on B: values of a link nobody identified are not saved on A", got("A", from, PAGE_WRITES))
 end
 
@@ -758,6 +775,11 @@ local function closeTool()
   assert(w.widget._toolHost == nil, "the tool did not close")
 end
 
+-- An error that is not the stop put in is one of the code under test.
+local function onlyTheStop(ok, err)
+  if not ok and not string.find(tostring(err), "CPU limit", 1, true) then error(err, 0) end
+end
+
 -- Runs `fn` and stops it once, at the `at`-th instruction that `counts(source)` says yes to. The innermost
 -- pcall takes the stop and the rest runs on, as after the radio's instruction limit.
 local function stopped(at, counts, fn)
@@ -771,8 +793,9 @@ local function stopped(at, counts, fn)
       error("CPU limit", 0)
     end
   end, "", 1)
-  pcall(fn)
+  local ok, err = pcall(fn)
   debug.sethook()
+  onlyTheStop(ok, err)
   return hit
 end
 local function inQueue(source) return string.find(source, "tasks/msp/queue.lua", 1, true) ~= nil end
@@ -887,8 +910,9 @@ do
           n = n + 1
           if n == at then hit = true debug.sethook() error("CPU limit", 0) end
         end, "", 1)
-        pcall(pass)
+        local ok, err = pcall(pass)
         debug.sethook()
+        onlyTheStop(ok, err)
       end
     end
     if not hit then break end
@@ -911,14 +935,14 @@ do
   back("B")
   run(300)
   lose(60)
-  Pipeline().dismiss()
   back("A")
   run(300)
+  Pipeline().dismiss()
+  run(10)
   local from = w.cycle
-  if pageOpen() then
-    save()
-    run(120)
-  end
+  check(samePage(), "left behind: that page is still the one that is up (control)")
+  save()
+  run(120)
   check(got("A", from, PAGE_WRITES) == "", "left behind: a page held while another board was there saves nothing on its own either",
     got("A", from, PAGE_WRITES))
 end
@@ -942,6 +966,21 @@ do
   save()
   run(20)
   check(calls == 1, "left behind: with another board there its Save is not run", calls)
+end
+
+-- The same where the other flight controller does not say who it is: nothing the page queues would reach it.
+do
+  openPage("setup_power_battery_page")
+  local onSave, calls = w.page.onSave, 0
+  w.page.onSave = function(...) calls = calls + 1 return onSave(...) end
+  lose(15)
+  back("B")
+  w.mute = { [UID] = true }
+  run(150)
+  check(samePage() and Msp().getState().link.id == nil, "left behind: Battery stands while a board without an id is there (control)")
+  save()
+  run(20)
+  check(calls == 0, "left behind: its Save is not run for that one either", calls)
 end
 
 -- These hold the radio's own settings: another flight controller does not stop their Save.
@@ -993,9 +1032,10 @@ do
   again()
   run(2)
   w.mute, w.armed = {}, true
-  run(30)
-  local from = w.cycle
-  run(50)
+  -- From the pass that sees the model armed, that one included.
+  check(run(30, function() return Msp().getState().lastArmed == true end), "armed: the model is seen armed (control)")
+  local from = w.cycle - 1
+  run(80)
   check(Msp().getState().lastArmed == true and got("A", from, { [33] = true }) == "", "armed: what a handler queues again stays here")
 end
 
@@ -1020,8 +1060,9 @@ do
         n = n + 1
         if n == at then hit = true debug.sethook() error("CPU limit", 0) end
       end, "", 1)
-      pcall(pass)
+      local ok, err = pcall(pass)
       debug.sethook()
+      onlyTheStop(ok, err)
       if hit then break end
     end
     if not hit then break end
@@ -1150,6 +1191,63 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- Stops: one pass stopped where the loss or the return is seen
 -- ---------------------------------------------------------------------------------------------
+
+-- A message that is dropped is either still queued after a stop, or its handler is told by the next turn. After the
+-- stop the queue goes on, the dropping is made again, as after a lost link, or the client is cleared.
+do
+  newWorld()
+  local queue = Msp().getState().queue
+  w.mute = { [33] = true }
+  local count, lost, twice, sent = {}, 0, 0, 0
+  local function drop() queue:dropUnless(function(m) return m.client ~= "old" end, "cleared") end
+  for _, then_ in ipairs({ "goes on", "drops again", "clears" }) do
+    count[then_] = 0
+    for at = 1, 2000 do
+      queue:clear()
+      local told, messages = { 0, 0 }, {}
+      for i = 1, 2 do
+        messages[i] = { client = "old", command = 33, isWrite = true, payload = { 7 },
+          errorHandler = function() told[i] = told[i] + 1 end }
+        queue:add(messages[i])
+      end
+      -- The first is being sent.
+      run(1)
+      if queue.currentMessage == messages[1] then sent = sent + 1 end
+      local hit = stopped(at, inQueue, drop)
+      if not hit then break end
+      count[then_] = count[then_] + 1
+      local before = { told[1], told[2] }
+      if then_ == "drops again" then drop() elseif then_ == "clears" then queue:clear("old") end
+      queue:processQueue()
+      for i = 1, 2 do
+        local left = queue.currentMessage == messages[i]
+        for _, m in pairs(queue.queue.data) do left = left or m == messages[i] end
+        if told[i] == 0 and not left then lost = lost + 1 end
+        -- A stop right behind a handler calls it once more: better than a sender left waiting.
+        if told[i] > (before[i] > 0 and 2 or 1) then twice = twice + 1 end
+      end
+    end
+  end
+  for then_, n in pairs(count) do check(n > 50, "stops: the dropping was stopped at its instructions, it " .. then_, n) end
+  check(sent > 100, "stops: one of the messages was being sent (control)", sent)
+  check(lost == 0, "stops: no one who queued a dropped message is left waiting", lost)
+  check(twice == 0, "stops: and no one is told twice for a stop before the telling", twice)
+
+  -- A stop inside a handler: it is raised on, and the next turn tells that one again and then the rest, in order.
+  queue:clear()
+  local order, once = {}, true
+  for i = 1, 2 do
+    queue:add({ client = "old", command = 33, isWrite = true, payload = { 7 }, errorHandler = function()
+      order[#order + 1] = i
+      if once then once = false error("CPU limit", 0) end
+    end })
+  end
+  run(1)
+  local ok = pcall(drop)
+  check(not ok and table.concat(order, " ") == "1", "stops: one inside a handler is raised on", table.concat(order, " "))
+  queue:processQueue()
+  check(table.concat(order, " ") == "1 1 2", "stops: and the next turn goes on with that handler", table.concat(order, " "))
+end
 
 for moment, step in pairs({ loss = 37, ["return"] = 89 }) do
   local count, wrong, stale, unknown, dead = 0, 0, 0, 0, 0

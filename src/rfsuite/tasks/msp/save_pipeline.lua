@@ -770,6 +770,7 @@ local function queueCheck(run, index, step, payload, queue)
     payload = {},
     simulatorResponse = check.simulatorResponse,
     client = run.client,
+    forLink = run.link,
     processReply = function(_, buf)
       if not isCurrent(run) then return end
       local ok, holds = pcall(check.holds, buf)

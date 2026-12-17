@@ -60,8 +60,9 @@ local DEFAULT_DRAIN_MAX_POLLS = 6
 local QUEUE_COMPACT_THRESHOLD = 64
 local EMPTY_PAYLOAD = {}
 
-local function newQueue()
-  return { first = 1, last = 0, data = {} }
+-- `owed`: dropped messages whose handlers are still to be told (tellOwed). They go along where the queue is rebuilt.
+local function newQueue(owed)
+  return { first = 1, last = 0, data = {}, owed = owed }
 end
 
 local function qcount(q)
@@ -113,7 +114,7 @@ local function finishTake(self)
   -- Slots that are empty already: the one just taken, or one taken from further back (nextSlot).
   while q.first <= q.last and q.data[q.first] == nil do q.first = q.first + 1 end
   if q.first > QUEUE_COMPACT_THRESHOLD and q.first > qcount(q) then
-    local moved = newQueue()
+    local moved = newQueue(q.owed)
     for i = q.first, q.last do qpush(moved, q.data[i]) end
     self.queue = moved
   end
@@ -232,6 +233,22 @@ local function keepCommandQuiet(self, msg, now)
   self.quietUntil = quiet
   self.logf("debug", "cmd=%s kept quiet for its reply window, attempts=%d",
     tostring(msg.command), self.retryCount)
+end
+
+-- The second half of dropping the current message: once it is owed it is current no more. A call stopped in between
+-- leaves it in both places, and whatever drops, clears or tells next comes through here first, so it is not told twice.
+local function finishDrop(self)
+  local owed, current = self.queue.owed, self.currentMessage
+  for i = 1, current and owed and #owed or 0 do
+    if owed[i].msg == current then
+      if self.retryCount > 0 then keepCommandQuiet(self, current) end
+      self.currentMessage = nil
+      self.currentMessageStartTime = nil
+      self.lastTimeCommandSent = nil
+      self.retryCount = 0
+      return
+    end
+  end
 end
 
 function Queue.new(common, opts)
@@ -355,6 +372,7 @@ end
 -- save that never left the radio.
 function Queue:clear(clientId, opts)
   finishTake(self)
+  finishDrop(self)
   local handlers = {}
   local keepWrites = type(opts) == "table" and opts.keepWrites == true
   -- What was in flight and what was queued when the clear arrived, said BEFORE anything is
@@ -410,7 +428,7 @@ function Queue:clear(clientId, opts)
       end
     end
 
-    local kept = newQueue()
+    local kept = newQueue(self.queue.owed)
     while qcount(self.queue) > 0 do
       local msg = qpop(self.queue)
       if msg then
@@ -448,26 +466,41 @@ function Queue:clear(clientId, opts)
   end
 end
 
+-- Tells whoever queued a dropped message. One is struck off once its handler has come through: a pass stopped in
+-- between is gone on with by the next turn of the queue, and one stopped in a handler or right behind it calls that
+-- handler again, as at the give-up after the retries (withhold). No handler drives the queue itself.
+local function tellOwed(self)
+  finishDrop(self)
+  local owed = self.queue.owed
+  while owed and owed[1] do
+    local msg, reason = owed[1].msg, owed[1].reason
+    if type(msg.errorHandler) == "function" then
+      local ok, err = pcall(msg.errorHandler, msg, reason)
+      if not ok and isCpuLimitError(err) then error(err, 0) end
+    end
+    table.remove(owed, 1)
+  end
+  self.queue.owed = nil
+end
+
 --- Drop every message `keep` does not answer true for, and then tell whoever queued them, in order.
 function Queue:dropUnless(keep, reason)
   finishTake(self)
-  local dropped = {}
+  finishDrop(self)
+  local dropped, owed = {}, {}
+  for i = 1, #(self.queue.owed or EMPTY_PAYLOAD) do owed[i] = self.queue.owed[i] end
   local current = self.currentMessage
-  if current and not keep(current) then
-    dropped[1] = current
-    if self.retryCount > 0 then keepCommandQuiet(self, current) end
-    self.currentMessage = nil
-    self.currentMessageStartTime = nil
-    self.lastTimeCommandSent = nil
-    self.retryCount = 0
-  end
-  local kept = newQueue()
+  if current and keep(current) then current = nil end
+  dropped[1] = current
+  local kept = newQueue(owed)
   for i = self.queue.first, self.queue.last do
     local msg = self.queue.data[i]
     if msg and keep(msg) then qpush(kept, msg) elseif msg then dropped[#dropped + 1] = msg end
   end
+  for i = 1, #dropped do owed[#owed + 1] = { msg = dropped[i], reason = reason } end
   -- One assignment, with the old queue untouched until then.
   self.queue = kept
+  finishDrop(self)
   self._nextMessageAt = 0
   if self.common and self.common.clearTxBuf then self.common.clearTxBuf() end
   if self.common and self.common.clearRxBuf then self.common.clearRxBuf() end
@@ -475,9 +508,7 @@ function Queue:dropUnless(keep, reason)
     self.logf("warn", "dropped %d (%s), kept %d, first cmd=%s client=%s", #dropped, reason, qcount(kept),
       tostring(dropped[1].command), tostring(dropped[1].client))
   end
-  for i = 1, #dropped do
-    if type(dropped[i].errorHandler) == "function" then pcall(dropped[i].errorHandler, dropped[i], reason) end
-  end
+  tellOwed(self)
 end
 
 --- Drop what was queued before `link` became the link.
@@ -535,6 +566,7 @@ function Queue:cancel(clientId, requestId)
   end
 
   finishTake(self)
+  finishDrop(self)
   local handler = nil
   local found = false
 
@@ -557,7 +589,7 @@ function Queue:cancel(clientId, requestId)
     end
   end
 
-  local kept = newQueue()
+  local kept = newQueue(self.queue.owed)
   while qcount(self.queue) > 0 do
     local msg = qpop(self.queue)
     if msg then
@@ -642,6 +674,7 @@ function Queue:processQueue(now)
     self.isSimulator = true
   end
   finishTake(self)
+  if self.queue.owed then tellOwed(self) end
   local idle = self:isProcessed()
   -- Asked here and not by the callers: the runtime's tick, its pump and a page that drives the queue
   -- itself all come through. Only with something to send: a look at the link can also find it gone.

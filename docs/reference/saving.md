@@ -239,6 +239,7 @@ override. After a lost link none of it goes to another flight controller:
 - **Another flight controller is there,** or no id arrives in time: what was waiting is dropped. If another
   flight controller has answered, or the link goes again without an id, a page still open from before
   is refused its Save with a notice, also when the first one is back; open it again before saving.
+  On a flight controller that does not give its id the Save is refused as well, until the first one is back.
   A page that saves settings of the radio only, such as *Alerts Setup*, is not refused. A save that had
   stored its settings and was about to restart the flight controller reports that it has not come back yet,
   or **Not saved** where the restart was already on its way when the link went.

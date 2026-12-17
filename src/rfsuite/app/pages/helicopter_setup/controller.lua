@@ -549,29 +549,33 @@ function M.new(runtime, transport, mathModule, labels)
     -- One OFF is in flight at a time. Each callback queues at most one next
     -- message, so STATUS can run between them and the owner survives page close.
     local dispatch
-    local function complete(_,reason)
-      self.cleanupPending=self.cleanupPending-1
+    -- `at` is the OFF that is answered. The queue can answer it twice, where a pass was stopped right behind this
+    -- (tasks/msp/queue.lua): `index` moves last, with the count, and the second time it is another one.
+    local function complete(at,reason)
+      if at~=index then return end
       if reason then
         failed,self.cleanupFailed,self.needsRelease=true,true,true
         self:log("warn", "override cleanup not confirmed: %s", reason)
       end
-      index=index+1
       local session=self:session()
       local armed=self.runtime.armedReading()
       local connected=session.fblConnected==true and session.mcu_id==self.identity and armed~=true
-      if reason=="cleared" or not connected then
-        self.cleanupPending=self.cleanupPending-(#jobs-index+1)
-        self.cleanupFailed,self.needsRelease=true,true;return
-      end
+      local ends=reason=="cleared" or not connected
+      if ends then self.cleanupFailed,self.needsRelease=true,true end
+      local answered=ends and #jobs-index+1 or 1
+      self.cleanupPending=self.cleanupPending-answered
+      index=index+answered
+      if ends then return end
       if index<=#jobs then dispatch()
       elseif full then self.cleanupFailed,self.needsRelease=failed,failed or nil end
     end
     dispatch=function()
-      local job=jobs[index]
+      local at=index
+      local job=jobs[at]
       -- MSP replies match only the command (tasks/msp/queue.lua): a late retry ACK could
       -- confirm the next OFF even if it never arrived. One attempt keeps a lost reply a cleanup failure.
       q:add({command=job.command,payload=job.payload,isWrite=true,client="helicopter-cleanup",ofPage=true,
-        maxRetries=0,processReply=function(m) complete(m,nil) end,errorHandler=complete})
+        maxRetries=0,processReply=function() complete(at,nil) end,errorHandler=function(_,reason) complete(at,reason) end})
     end
     dispatch()
   end

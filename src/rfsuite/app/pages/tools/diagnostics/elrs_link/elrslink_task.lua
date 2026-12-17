@@ -896,7 +896,7 @@ writeRefusal = function()
     if armed.isArmed() == true then return "status_stopped_armed" end
     if yesArmCount == nil or armed.changeCount() ~= yesArmCount then return "status_stopped_armed" end
     -- The configuration in the session can be the one of another flight controller by now.
-    local msp = loadModule("tasks/msp/runtime.lua")
+    local msp = _G.rfsuite.require and _G.rfsuite.require("tasks/msp/runtime.lua")
     if msp and msp.pageGivenUp and msp.pageGivenUp() then return "status_rotorflight_write_failed" end
     return nil
 end

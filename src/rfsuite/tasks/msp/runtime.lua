@@ -1169,9 +1169,11 @@ function Runtime.pageLink()
   return state.pageLink or currentLink()
 end
 
---- Has another flight controller been there since the page that is up was opened (giveUpPage)?
+--- Has another flight controller been there since the page that is up was opened (giveUpPage), or does the one
+-- on the link not say who it is? What the page queues is not sent to that one.
 function Runtime.pageGivenUp()
-  return state.pageGivenUp
+  return state.pageGivenUp or (state.pageLink ~= nil and state.link.up and state.link.cleaned == true
+    and meantFor(state.pageLink) == false)
 end
 
 --- The link now, for what is chosen now and queued later (`forLink`).

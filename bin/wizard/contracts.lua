@@ -4089,6 +4089,26 @@ return function(h)
       end
     end
   end)
+  case("REVIEW.cleanup-answered-twice",function()
+    -- The queue calls a handler again where a pass was stopped right behind it.
+    for _,how in ipairs({"cleared","reply"}) do
+      local w=world();settle(w)
+      w.holds={{kind="mixer",index=1},{kind="mixer",index=2},{kind="mixer",index=4}}
+      w:release()
+      local message=table.remove(q.messages,1)
+      eq(w.cleanupPending,3,"REVIEW three OFFs are owed")
+      local function answer()
+        if how=="cleared" then message.errorHandler(message,"cleared") else message.processReply(message,{}) end
+      end
+      answer()
+      local pending,queued=w.cleanupPending,#q.messages
+      eq(pending,how=="cleared" and 0 or 2,"REVIEW "..how.." settles what it answers")
+      answer()
+      eq(w.cleanupPending,pending,"REVIEW "..how.." told twice counts once")
+      eq(#q.messages,queued,"REVIEW "..how.." told twice queues nothing more")
+      while #q.messages>0 do table.remove(q.messages) end
+    end
+  end)
   case("REVIEW.cleanup-before-unlock",function()
     local w=world();settle(w)
     if h.mutation=="cleanup-unlock" then
