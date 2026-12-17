@@ -1,0 +1,1 @@
+- **Setup > Power > Alerts shows the flight timer as OFF until a time is saved, as the radio treats it, and an untouched save no longer switches on a 5:00 callout (`setup/power/alerts`)** (#1319)
