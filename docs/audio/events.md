@@ -151,14 +151,18 @@ set to Fahrenheit under [Localization](../pages/settings/localization.md) the pa
 °F -- each step is still one degree Celsius, so they move in steps of about 2 °F -- and both
 alerts speak the temperature in °F.
 
-The ESC levels are stored with the model while a flight controller is connected -- the rows then
-read *Warning [Model]* and *Critical [Model]* -- and are otherwise the radio-wide defaults that every
+The ESC levels are stored with the model while a flight controller is connected -- the rows
+read *Warning [Model]* and *Critical [Model]* while the levels shown are a model's -- and are otherwise the radio-wide defaults that every
 model without a value of its own reads. Each level is taken from the model where the model has one
 and from the radio where it has not. The MCU levels are always radio-wide.
 
 When the model's file cannot be written, *Save* reports the failure and the model goes on with the
 levels it had before. The page still shows the number that was entered, so saving again writes
 it once the file can be written.
+
+A level changed while the rows read *[Model]* is saved only for that model, and one changed while they
+do not only as the radio's, with no model there. If that has changed by the time of *Save*, see
+[Settings kept for the model](../reference/saving.md#settings-kept-for-the-model).
 
 #### ESC load
 
