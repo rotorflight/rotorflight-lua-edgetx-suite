@@ -11,7 +11,7 @@
 --   e  the flight controller is restarted once at most;
 --   f  what is reported is true: "done" only with both values and the commit stored; "failed" of a save the
 --      flight controller would have taken only where nothing was sent; a restart only and always after the
---      commit; one command at most is sent once more, and none after a stop in the ending.
+--      commit's own reply; one command at most is sent once more, and none after a stop in the ending.
 -- Exit status: 0 green, 1 a failed check.
 local PATH = (arg and arg[1]) or "src/rfsuite/tasks/msp/save_pipeline.lua"
 local STOP = "CPU limit, put in by this test"
@@ -81,6 +81,14 @@ local function newWorld(kind)
     w.lastAdded = msg
     -- The commit's answer came at its last try: stopped in it, the queue has none left and gives it up.
     if kind.oneCommit and msg.command == EEPROM then msg.maxRetries = 0 end
+    if msg.command == EEPROM then
+      local giveUp = msg.errorHandler
+      msg.errorHandler = function(given, reason)
+        local active = w.shared.run
+        if active and active.waitsFor == given and given.buf then w.givenUp = true end
+        return giveUp(given, reason)
+      end
+    end
     return add(self, msg)
   end
   local msp = { queue = w.queue, values = { mcuId = "board" }, lastConnected = true }
@@ -242,6 +250,7 @@ end
 -- Every page's onSaved may add to what it keeps (a journal): it is called once, or twice where the stop fell
 -- between its end and the note of it. Counted, for it is the one place where that is so.
 local savedTwice = 0
+local restartsLost = 0
 local ACTING = { WRITE1, WRITE2, EEPROM, REBOOT }
 local function untrue(kind, w, result)
   if not result or not w.published then return false end
@@ -252,6 +261,12 @@ local function untrue(kind, w, result)
   if w.sentBefore then
     return w.sends ~= w.sentBefore or w.reboots > 0 or result.status ~= "done" or not result.saved
       or result.rebootProven ~= nil
+  end
+  -- Stored, but the queue gave the commit up, as the handling of its answer was stopped: never a restart from there,
+  -- whatever reason the queue has, for what was stopped with it is not known. The pilot is told to see to it.
+  if w.givenUp and kind.reboot then
+    restartsLost = restartsLost + 1
+    return w.reboots > 0 or result.status ~= "done" or not result.saved or result.rebootProven ~= nil
   end
   -- The last read was queued already as the pass was stopped: it is not asked for again.
   if w.asked and w.count[TX_INFO] > kind.count[TX_INFO] then return true end
@@ -424,6 +439,7 @@ do
     or w.count[WRITE1] ~= 1 or w.count[EEPROM] ~= 1 then late = 1 end
 end
 print(string.format("onSaved called twice after %d stops", savedTwice))
+print(string.format("commit given up after its answer, no restart: %d stops", restartsLost))
 print(string.format("late answers of an ended run: %s", late == 0 and "ignored" or "FAILED"))
 print(string.format("%d save stops, %d failed (a=%d b=%d c=%d d=%d e=%d f=%d)",
   total, failing, table.unpack(totals)))

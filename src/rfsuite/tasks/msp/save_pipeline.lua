@@ -685,9 +685,9 @@ local function startReboot()
   end)
 end
 
---- The settings are stored. `dropped`: that is only found out as the commit is dropped, because the model armed
--- or the link went; the restart is not asked for then, and the notice says that it was not confirmed.
-local function afterCommit(dropped)
+--- The settings are stored. `givenUp`: that is only found out as the queue gives the commit up; the restart is not
+-- asked for then, and the notice says that it was not confirmed.
+local function afterCommit(givenUp)
   S.run.saved = true
   if S.run.dismissRequested == true then S.run.dismissed = true end
   changed()
@@ -706,7 +706,7 @@ local function afterCommit(dropped)
     return
   end
 
-  if dropped then finish("done") else startReboot() end
+  if givenUp then finish("done") else startReboot() end
 end
 
 local function queueCommit()
@@ -727,11 +727,12 @@ local function queueCommit()
       if not isCurrent(run, msg) then return end
       afterCommit()
     end,
-    errorHandler = function(msg, reason)
+    errorHandler = function(msg)
       if not isCurrent(run, msg) then return end
       -- With `buf` its answer had come (tasks/msp/queue.lua), and the handling of it was stopped.
-      -- "refused" can come with it too: an earlier try was refused, and this one was taken.
-      if msg.buf then afterCommit(wasDropped(reason)) else fail("commit") end
+      -- Stored then, but no restart from here, whatever the reason: the clean-up behind it can have been stopped too,
+      -- and the model been armed in between. A restart follows only from the commit's own reply.
+      if msg.buf then afterCommit(true) else fail("commit") end
     end,
   })
 end
