@@ -1,0 +1,1 @@
+- **The helicopter wizard takes a stored range without a channel (AUTO, index 255) for not assigned: ARM needs a real switch, and a profile or gain range like that is not copied, and goes when its own function gets a switch or None is picked (`helicopter_setup`)** (#1342)

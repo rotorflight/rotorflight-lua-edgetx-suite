@@ -15,7 +15,7 @@
     "src/rfsuite/app/pages/helicopter_setup/history.lua": "7a5378a01b8bb4ca80a7a367b7e02978fda35c7cf7f54625ae89ebf57eace9e2",
     "src/rfsuite/app/pages/helicopter_setup/history_store.lua": "4fddb757f91ab30116513d2b71938690b9f2af5ba8383aff15cd60f88d1ffbfa",
     "src/rfsuite/app/pages/helicopter_setup/labels.lua": "855835e6d6b02aa3c472804abdab123d109e298d1a39ea8aaa92eafb927aa1ce",
-    "src/rfsuite/app/pages/helicopter_setup/math.lua": "f125cbdc577a170e8060688d69552d248e5ed6b092852c03139cc2d11d05b1a0",
+    "src/rfsuite/app/pages/helicopter_setup/math.lua": "85b924a487974a01c935334b7a7f780724db2126277697b072f48cab4695a857",
     "src/rfsuite/app/pages/helicopter_setup/navigation.lua": "66463bc584e42b2cf11d7a2745d9178291cdaa37e4c84ba4aa9484b16b7e03f9",
     "src/rfsuite/app/pages/helicopter_setup/page.lua": "8fb3d1883eba913184b840b997ce19cadc938c85c18caa5b9e914b19b90aa5e2",
     "src/rfsuite/app/pages/helicopter_setup/power_cards.lua": "2ba4097e9b25d9f4b4a9c19ab692f9b11165a04d48f4a91b5e067546b615aa05",
@@ -23,14 +23,14 @@
     "src/rfsuite/app/pages/helicopter_setup/steps/connect.lua": "e410a039b00627ae1803fe415904ec5dede44f8ec8b76b0bc3736374ef40d479",
     "src/rfsuite/app/pages/helicopter_setup/steps/direction.lua": "a423aa3c4712965c5d12a0a265d0476c82c8a6beda2b714284b80c3ba83548b2",
     "src/rfsuite/app/pages/helicopter_setup/steps/escTelemetry.lua": "29f8b1d34e1eb2135cdca2d3337d05079be09aad687f36f3de5bda4d2ec980ad",
-    "src/rfsuite/app/pages/helicopter_setup/steps/finish.lua": "5eba2b19b6852afbfc4cb0f36543bfc74a2449725ba4a98f73cbda94ee987889",
+    "src/rfsuite/app/pages/helicopter_setup/steps/finish.lua": "eed712e27728e9e1582b0ab23b4f2b5b6a07a4b709bbf8a62af263cc7c7d0e28",
     "src/rfsuite/app/pages/helicopter_setup/steps/governor.lua": "2fb4f03958217be9d38e7f4fe3c12865331cec3e49c31628027364caa7c6838f",
     "src/rfsuite/app/pages/helicopter_setup/steps/gyro.lua": "934b4990c6eae2c40a352551325e9b866607ade22208427f0ab7e7f5af0a59d8",
     "src/rfsuite/app/pages/helicopter_setup/steps/level.lua": "6a318a5534dedf1039c3b56e2f85025cc3f145705cafc1a5152fb6c1e1110d74",
-    "src/rfsuite/app/pages/helicopter_setup/steps/modes.lua": "24045aabadef81d85cc7f31fe54d42edd182a51ab416f710fb460ae6985dde44",
+    "src/rfsuite/app/pages/helicopter_setup/steps/modes.lua": "8686fbe9b632f1df53406b2d42c903f66355743f2d7c1e1289867fe2d4ec5b53",
     "src/rfsuite/app/pages/helicopter_setup/steps/motor.lua": "86e24e10ffeb7096f26e5815a889dd503366be64e7f46320dfbb5dcaed3a9ca7",
     "src/rfsuite/app/pages/helicopter_setup/steps/pitch.lua": "0e85a424aaed649eb347aeef420a78c097a1ae0a4566038d365ec3c24f4ce464",
-    "src/rfsuite/app/pages/helicopter_setup/steps/profiles.lua": "f2622e0780be301ad1f42a4335af35c9c9541f1d0e0bb58feca4e348a9df3ed3",
+    "src/rfsuite/app/pages/helicopter_setup/steps/profiles.lua": "ba1a48932c815e3c65a6ed8c502481a15cb225ec3fa6a9d27f31cff09ac1abe6",
     "src/rfsuite/app/pages/helicopter_setup/steps/rates.lua": "301a240de5b9c9961c1cf040fbac2a4d06a050704a3d0d0dcb45ef8bda6490d4",
     "src/rfsuite/app/pages/helicopter_setup/steps/receiver.lua": "11288ef7b2b40a15593ecd7d5e8cfd7083252ef6ab0eb26a4a117ad3c962105c",
     "src/rfsuite/app/pages/helicopter_setup/steps/sensors.lua": "a6d4e469340696022acfd8ed5008961f6fd953f27164518737741d658c2822d7",
@@ -3520,7 +3520,7 @@
               ],
               "additions": [],
               "source": "src/rfsuite/app/pages/helicopter_setup/steps/profiles.lua",
-              "expression": "{ kind = \"choice\" , label = L . method , values = { L . none , L . knob , L . buttons } , get = function ( ) return p . gain end , set = function ( v ) if p . gain == v then return end ; cancel ( ) ; p . gain = v ; remove ( 83 ) ; remove ( 84 ) w . buildRequested = true ; w : rebuild ( ) end }"
+              "expression": "{ kind = \"choice\" , label = L . method , values = { L . none , L . knob , L . buttons } , get = function ( ) return p . gain end , set = function ( v ) if p . gain == v then if v ~= 1 then return end local stored for _ , r in ipairs ( ranges ) do if r . adjFunction == 83 or r . adjFunction == 84 then stored = true ; break end end if not stored then return end end cancel ( ) ; p . gain = v ; remove ( 83 ) ; remove ( 84 ) w . buildRequested = true ; w : rebuild ( ) end }"
             }
           ]
         },
@@ -13247,7 +13247,7 @@
               ],
               "additions": [],
               "source": "src/rfsuite/app/pages/helicopter_setup/steps/finish.lua",
-              "expression": "w : value ( L . arm , function ( ) for _ , r in ipairs ( w . data . mode_ranges . mode_ranges ) do if r . id == 0 and r . range . start < r . range [ \"end\" ] then return L . assigned end end return L . armRequired end )"
+              "expression": "w : value ( L . arm , function ( ) return w . math . modeRangeOf ( w . data . mode_ranges . mode_ranges , 0 ) and L . assigned or L . armRequired end )"
             },
             {
               "kind": "pilot confirms",

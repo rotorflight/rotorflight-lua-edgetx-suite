@@ -25,8 +25,7 @@ return function(w)
       w:value(L.throttleType,function() return ({L.normal,L.switch,L.functionMode})[w.data.governor_config.gov_throttle_type+1] or L.unknown end),
       w:value(L.fastRpm,function() return w:fastRpm() and L.available or L.rpmMissing end),
       w:value(L.arm,function()
-        for _,r in ipairs(w.data.mode_ranges.mode_ranges) do if r.id==0 and r.range.start<r.range["end"] then return L.assigned end end
-        return L.armRequired
+        return w.math.modeRangeOf(w.data.mode_ranges.mode_ranges,0) and L.assigned or L.armRequired
       end),
       w:check("finish",L.finalCheck)
     })

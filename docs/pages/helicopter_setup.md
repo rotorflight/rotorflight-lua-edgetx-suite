@@ -64,6 +64,16 @@ accelerometer. This reports stored calibration, independently of calibration pro
 Mode cards show **ON/OFF** for the live switch/mode state, retaining **Unavailable**
 when there is no reading.
 
+Only ranges on AUX1 through AUX13 (stored channel indices 0 through 12) count as
+assigned. A range saved with AUTO (index 255) or another out-of-range channel is
+unassigned in Switches, Profiles & gain, Rates, Governor, Pitch and Finish. ARM
+must have a usable assignment before leaving Switches. A range without a usable
+channel stays as stored until the pilot assigns a switch to that same function,
+selects **None** or uses **Remove**: a new switch for the PID profile alone leaves
+a stored rate profile range as it is. Firmware without rotorflight-firmware#637
+still evaluates it.
+An adjustment's enable channel 255 still means **Always**.
+
 Profile-switch recording stops after its window and retains the found positions for
 **Use switch**, reporting the recorded count. Fewer than two positions keep the
 two-position hint; listening without movement still times out. The trim-button guide

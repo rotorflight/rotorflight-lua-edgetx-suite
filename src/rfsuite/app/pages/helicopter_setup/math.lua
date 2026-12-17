@@ -94,8 +94,20 @@ end
 -- A servo's pulse band from its centre. Narrow runs 560-960 us around 760, wide 1120-1920 us around
 -- 1520; the limit lies between the two, so a centre nudged to a band's edge stays in that band.
 function M.narrowServo(mid) return mid <= 1040 end
+function M.isAuxIndex(index)
+  return type(index) == "number" and index >= 0 and index < 13
+end
+function M.modeRangeOf(ranges, id)
+  for _, r in ipairs(ranges) do
+    if r.id == id and M.isAuxIndex(r.auxChannelIndex) and r.range.start < r.range["end"] then return r end
+  end
+end
 function M.rangeOf(ranges, fn)
-  for _,r in ipairs(ranges) do if r.adjFunction==fn then return r end end
+  for i,r in ipairs(ranges) do
+    -- AUTO is not a value channel; only the enable channel has an Always sentinel.
+    if r.adjFunction==fn and M.isAuxIndex(r.adjChannel)
+      and (r.enaChannel==255 or M.isAuxIndex(r.enaChannel)) then return r, i end
+  end
 end
 function M.profileMode(ranges)
   local pid,rate=M.rangeOf(ranges,2),M.rangeOf(ranges,1)
