@@ -97,7 +97,7 @@ local function newWorld()
   FC.loadReplies(API_DIR, API_FILES)
   Stubs.installTool()
   frameId = 0
-  w = { cycle = 0, log = {}, held = nil, failsafe = {}, slots = {} }
+  w = { cycle = 0, log = {}, asked = {}, held = nil, failsafe = {}, slots = {} }
   for i = 1, 18 do w.failsafe[i] = { 1, 220, 5 } end
   _G.getRtcTime = function() return 1767268800 end
   _G.playFile, _G.playNumber, _G.playHaptic = function() end, function() end, function() end
@@ -115,6 +115,7 @@ local function newWorld()
 
   FC.dynamicReply = function(cmd, data)
     w.log[#w.log + 1] = cmd
+    if cmd == w.restartsOn then w.silentUntil = w.cycle + 30 end
     if cmd == SET_FAILSAFE then
       w.failsafe[data[1] + 1] = { data[2], data[3], data[4] }
     elseif cmd == READ_FAILSAFE then
@@ -131,13 +132,15 @@ local function newWorld()
     return FC.replies[cmd]
   end
   -- `w.held`: that command does not reach the flight controller, so the save stands still between two writes.
+  -- `w.restartsOn`: after that one it hears nothing for three seconds. `w.asked`: every request, heard or not.
   local toBoard, swallow = Stubs.onPush, false
   Stubs.onPush = function(frameType, p)
     if w.down then return true end
     if (frameType == 0x7A or frameType == 0x7C) and p[3] and (p[3] & 0x10) ~= 0 then
       local compact = ((p[3] >> 5) & 3) == 3
       local cmd = compact and ((p[4] or 0) | ((p[5] or 0) << 8)) or ((p[5] or 0) | ((p[6] or 0) << 8))
-      swallow = cmd == w.held
+      swallow = cmd == w.held or w.cycle < (w.silentUntil or 0)
+      w.asked[#w.asked + 1] = cmd
     end
     if swallow then return true end
     return toBoard(frameType, p)
@@ -244,7 +247,7 @@ end
 local function Pipeline() return _G.rfsuite.require("tasks/msp/save_pipeline.lua") end
 
 -- Failsafe saved, the save held after two writes, the tool closed and opened again on `menuId`.
-local function openedDuring(menuId)
+local function openedDuring(menuId, between)
   local p = PAGES[1]
   newWorld()
   openPage(p.menuId)
@@ -256,6 +259,7 @@ local function openedDuring(menuId)
   run(60, function() return count(p.write, from) >= 2 end)
   w.held = p.write
   closeTool()
+  if between then between() end
   openPage(menuId)
   run(8)
   return p, from
@@ -268,7 +272,8 @@ for _, how in ipairs({ "no answer", "the link goes" }) do
   local label, host = "Failsafe, " .. how .. ": ", w.widget._toolHost
   check(count(p.read, from) == 0, label .. "nothing is read while the save writes")
   if how == "the link goes" then
-    w.down = true
+    -- Nothing is held any more: it is the link that ends this save.
+    w.down, w.held = true, nil
     run(15)
     w.down = false
   end
@@ -315,8 +320,14 @@ do
   openPage("setup_configuration_page")
   run(300, function() return w.page.canSave == nil or w.page.canSave() == true end)
   run(10)
-  local from = #w.log
-  w.held = SET_PAGE
+  local from, asked = #w.log, #w.asked
+  -- Requests for the page's values since the save, those the restarting flight controller did not hear included.
+  local function reads()
+    local n = 0
+    for i = asked + 1, #w.asked do if w.asked[i] == READ_PAGE then n = n + 1 end end
+    return n
+  end
+  w.held, w.restartsOn = SET_PAGE, REBOOT
   save()
   run(5)
   closeTool()
@@ -324,11 +335,49 @@ do
   run(5)
   w.held = nil
   check(run(300, function() return count(REBOOT, from) > 0 end), "Configuration: the save restarts the flight controller")
-  check(count(READ_PAGE, from) == 0, "Configuration: nothing is read before the restart")
-  local early = run(900, function() return count(READ_PAGE, from) > 0 and Pipeline().isActive() and not Pipeline().hasOutcome() end)
-  check(not early, "Configuration: nor while it is waited for")
+  check(reads() == 0, "Configuration: nothing is read before the restart")
+  local silent, early = 0, false
+  run(900, function()
+    if w.cycle < (w.silentUntil or 0) then silent = silent + 1 end
+    if not Pipeline().isActive() then return true end
+    early = early or reads() > 0
+  end)
+  check(silent > 20, "Configuration: the flight controller was silent for a while (control)", silent)
+  check(not early, "Configuration: nor while it is waited for or the notice stands")
   if Pipeline().hasOutcome() then Pipeline().dismiss() end
   check(run(300, function() return count(READ_PAGE, from) > 0 end), "Configuration: the page reads after it")
+end
+
+-- The pipeline's file does not load in the tool that is opened during the save: once, as after a stop at the
+-- instruction limit, and the page goes on waiting; or never, and the page is not held for good.
+for _, times in ipairs({ 1, 1000000 }) do
+  local require_, refused = nil, 0
+  local label = "Failsafe, the pipeline's file " .. (times == 1 and "loads at the second try: " or "never loads: ")
+  local p, from = openedDuring(PAGES[1].menuId, function()
+    require_ = _G.rfsuite.require
+    _G.rfsuite.require = function(path, ...)
+      if path == "tasks/msp/save_pipeline.lua" and refused < times and string.find(debug.traceback(), "ui/home.lua", 1, true) then
+        refused = refused + 1
+        return nil
+      end
+      return require_(path, ...)
+    end
+  end)
+  check(refused >= 1, label .. "it was refused (control)", refused)
+  if times == 1 then
+    w.held = nil
+    run(400)
+    local stored, read = position(EEPROM, from), position(p.read, from)
+    check(stored ~= nil and read ~= nil and read > stored, label .. "it reads after the last write",
+      tostring(read) .. " against " .. tostring(stored))
+  else
+    local woken, wakeup = 0, w.page.wakeup
+    w.page.wakeup = function(...) woken = woken + 1 return wakeup(...) end
+    run(10)
+    check(_G.rfsuite.tasks.savePipeline.run ~= nil, label .. "the save still runs (control)")
+    check(woken > 0, label .. "the page is woken all the same", woken)
+  end
+  _G.rfsuite.require = require_
 end
 
 -- Modes keeps a save of its own, which its page waits for itself: the tool holds nothing for it.
@@ -337,13 +386,10 @@ do
   openPage("setup_controls_modes_page")
   run(60)
   _G.rfsuite.session.modes_save = { alive = function() return true end, tell = function() end }
-  local woken, wakeup = 0, w.page.wakeup
-  w.page.wakeup = function(...) woken = woken + 1 return wakeup(...) end
   closeTool()
   openPage("setup_controls_modes_page")
-  wakeup = w.page.wakeup
+  local woken, wakeup = 0, w.page.wakeup
   w.page.wakeup = function(...) woken = woken + 1 return wakeup(...) end
-  woken = 0
   run(10)
   check(woken > 0, "Modes, its own save running: its page is woken", woken)
   _G.rfsuite.session.modes_save = nil

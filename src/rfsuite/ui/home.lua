@@ -1080,7 +1080,7 @@ local function syncActivePageModule()
   -- page's module is kept all the same, so its own close is no proof that a visit has ended.
   state.pageVisit = (state.pageVisit or 0) + 1
   -- Its first wakeup starts its reads, and waits while the notice of a save covers it (M.run).
-  state.pageNotWoken = true
+  state.pageNotWoken, state.pipelineTries = true, 0
 
   -- Take the outgoing page's reads back before it is released. Every one of them carries a
   -- processReply that closes over the widgets this rebuild is about to destroy, so a reply that
@@ -4650,14 +4650,20 @@ function M.run(event, touchState)
       -- Nor a page opened under the notice of a save, until that is gone. While the save writes, a read can go out
       -- between two writes and bring back values from before it, which the page's next save would put back; while
       -- it restarts the flight controller, the read can be lost; and an outcome the page has waiting for itself
-      -- would take the place of the one that is shown.
+      -- would take the place of the one that is shown. A save dismissed during its restart has no notice and holds
+      -- nothing.
       if state.pageNotWoken then
-        -- A page the tool is opened on is woken before its first build, which is what loads the pipeline.
+        -- Asked before the first build as well, which otherwise loads the pipeline.
         local shared = _G.rfsuite.tasks and _G.rfsuite.tasks.savePipeline
-        if shared and (shared.run or shared.outcome) and not SavePipeline then
+        local stands = shared ~= nil and (shared.run or shared.outcome) ~= nil
+        if stands and not SavePipeline then
+          state.pipelineTries = state.pipelineTries + 1
           SavePipeline = loadModule("tasks/msp/save_pipeline.lua")
         end
-        state.pageNotWoken = SavePipeline ~= nil and SavePipeline.coversScreen()
+        if SavePipeline then state.pageNotWoken = SavePipeline.coversScreen()
+        -- The loading can be stopped at the instruction limit: the next passes try again. A file that cannot be
+        -- loaded at all does not hold the page for good.
+        else state.pageNotWoken = stands and state.pipelineTries < 5 end
       end
       if (not transitionedMenuThisTick) and (not buildFailedHere) and (not slotsThisPass) and not state.pageNotWoken then
         local activePage = getActivePageModule()
