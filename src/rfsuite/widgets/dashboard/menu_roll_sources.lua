@@ -115,7 +115,7 @@ local REASON_ARMED, REASON_FC = "armed", "fc"
 local function quickWhy(widget, entry)
   if widget.state and widget.state.armed == true then return REASON_ARMED end
   local id = entry.id
-  if (id == "erase_blackbox" or id == "battery_profile") and widget.connectionReady ~= true then return REASON_FC end
+  if (id == "erase_blackbox" or id == "battery_profile") and (widget.connectionReady ~= true or widget.writesHeld == true) then return REASON_FC end
   return nil
 end
 
@@ -132,7 +132,7 @@ end
 local function whyOf(widget, row)
   if widget.state and widget.state.armed == true then return REASON_ARMED end
   if row.tree == true then return treeWhy(widget, row) end
-  if row.needsConnection == true and widget.connectionReady ~= true then return REASON_FC end
+  if row.needsConnection == true and (widget.connectionReady ~= true or widget.writesHeld == true) then return REASON_FC end
   if row.id ~= nil and row.kind ~= nil then return quickWhy(widget, row) end
   return nil
 end

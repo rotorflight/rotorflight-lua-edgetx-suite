@@ -274,6 +274,13 @@ local function caseOfflineHidesAndRefuses(menu)
   if #adds ~= 0 then return "an offline press queued " .. #adds .. " message(s)" end
   if exits ~= 0 then return "an offline press left full screen" end
   if Views.pendingConfirm(w) ~= nil then return "an offline press raised a confirmation" end
+  -- The same where the dashboard is open but the flight controller has not answered yet (`writesHeld`).
+  w.connectionReady, w.writesHeld = true, true
+  if menu.visible(w, entry) then return "the erase row is visible while the writes are held" end
+  menu.run(w, entry)
+  if #adds ~= 0 or Views.pendingConfirm(w) ~= nil then return "a press while the writes are held was taken" end
+  w.writesHeld = nil
+  if not menu.visible(w, entry) then return "the erase row does not come back once the writes are free" end
   return nil
 end
 
@@ -293,6 +300,9 @@ local function caseProfilePressNeedsReadyConnection(menu)
   w.connectionReady = nil
   options[1].press(function() end)
   if #adds ~= 0 then return "a press before the connection is ready queued " .. #adds .. " message(s)" end
+  w.connectionReady, w.writesHeld = true, true
+  options[1].press(function() end)
+  if #adds ~= 0 then return "a press while the writes are held queued " .. #adds .. " message(s)" end
   return nil
 end
 

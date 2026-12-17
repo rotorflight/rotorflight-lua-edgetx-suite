@@ -1,0 +1,7 @@
+{
+  "id": "power-own-record",
+  "name": "Power saves only a record that was read",
+  "commands": [
+    "lua5.3 bin/power/verify_save_own_record.lua"
+  ]
+}

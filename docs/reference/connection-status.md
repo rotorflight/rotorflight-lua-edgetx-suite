@@ -75,7 +75,9 @@ state takes longer than that to arrive. That wait is part of the circling arrows
 A link that drops while the model is armed does not cost the model its settings for the rest of the
 flight. Nothing can be asked of an armed flight controller, so the suite puts the settings aside at
 the loss. They apply again once telemetry received after the return says the model is still armed:
-the alerts set for the model, its fuel reserve and the flight controller's own SmartFuel. Telemetry
+the alerts set for the model, its fuel reserve and the flight controller's own SmartFuel. Where the
+suite estimates the fuel itself, the model's reserve and fuel mode apply again after the landing only;
+until then the estimate goes by the flight controller's reserve. Telemetry
 that says disarmed drops them at once, because it can be another model, and so does an armed state
 that stays unknown until the suite takes the model as disarmed. They are not put back on a radio
 that cannot tell a fresh reading from an old one. After the landing the suite asks the flight

@@ -744,7 +744,8 @@ state = {
     },
     byMenuId = {
       settings_general_page      = { save = true, reload = true, help = false },
-      settings_localization_page = { save = true, reload = true, help = false }
+      settings_localization_page = { save = true, reload = true, help = false },
+      alerts_setup_menu          = { hideHelp = true }
     }
   },
   children = {}
@@ -1074,6 +1075,10 @@ local function syncActivePageModule()
   if state.activePageMenuId == currentMenuId then
     return
   end
+  -- Which visit this is, for a page that keeps something for one visit only (`ctx.visit`). Counted
+  -- before the outgoing page is released: the release can be stopped at the instruction limit, and the
+  -- page's module is kept all the same, so its own close is no proof that a visit has ended.
+  state.pageVisit = (state.pageVisit or 0) + 1
 
   -- Take the outgoing page's reads back before it is released. Every one of them carries a
   -- processReply that closes over the widgets this rebuild is about to destroy, so a reply that
@@ -3500,6 +3505,7 @@ local function buildScene()
         w = contentW,
         h = pageBodyH,
         armed = isArmed,
+        visit = state.pageVisit,
         i18n = state.i18n,
         preferences = state.preferences,
         menu = state.menu,
@@ -3513,6 +3519,10 @@ local function buildScene()
         openPage = function(menuId) if type(menuId) == "string" then state.pendingPageOpen = menuId end end,
         -- The unsaved-changes question, for a page about to drop an edit of its own accord.
         askUnsavedChanges = function(answers) return askUnsavedChanges(pageModule, answers) end,
+        -- The header's Save, for a page whose own button ends a step by saving it (a setup
+        -- assistant's last card). The same path, overlay, arming check and outcome as the header's;
+        -- `onSaved` runs once the page's onSave has said its writes were taken.
+        requestSave = function(onSaved) onSave(false, onSaved) end,
         openHelp = function(message, title, subtitle)
           local resolvedTitle = title or pageTitle
           local resolvedSubtitle = subtitle
@@ -4345,6 +4355,9 @@ function M.run(event, touchState)
     if state.pendingLayout ~= nil and not state.isClosing and drawPendingPage() then
       builtThisPass = true
     elseif state.pendingBuildUI and not state.isClosing and not slotsThisPass then
+      -- Owed before the request is taken off: a pass stopped in between would otherwise lose the build and
+      -- leave the old screen standing (M.buildUI).
+      state.sceneBuildOwed = true
       state.pendingBuildUI = false
       local doGc = state.pendingGcAfterBuild == true
       state.pendingGcAfterBuild = false
@@ -4378,6 +4391,9 @@ function M.run(event, touchState)
 
     if state.pendingSaveAction and state.saveOverlayVisible and not state.isClosing then
       local action = state.pendingSaveAction
+      -- Owed before the save is taken off, like a build above: a pass stopped in between would leave the
+      -- Saving notice standing with nothing behind it.
+      state.sceneBuildOwed = true
       state.pendingSaveAction = nil
       state.saveOverlayVisible = false
       local ok, err = pcall(action)

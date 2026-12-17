@@ -1,0 +1,9 @@
+{
+  "id": "power-alerts-timer-off",
+  "name": "Power alerts: an unsaved flight timer is Off, the receiver alert falls back to 7.5 V",
+  "commands": [
+    "lua5.3 bin/power/verify_alerts_timer_off.lua"
+  ],
+  "step": "Open Setup > Power > Alerts over stored and missing values, save it untouched, and run the receiver voltage alert armed",
+  "rationale": "lib/audio.lua reads a model file without flighttime as 0 and announces nothing, while the Alerts page showed such a file as 5:00 and an untouched save switched on a 5:00 callout. The page now shows OFF and keeps 0. The receiver voltage alert with no value stored judged against 7.4 V while the page shows and saves 7.5 V. The check drives the real page and Audio.process, and loads copies of both with the old fallbacks to prove it can go red."
+}

@@ -1,0 +1,9 @@
+{
+  "id": "wizard-frame",
+  "name": "Setup assistants: the shared frame stands where the helicopter setup's does",
+  "commands": [
+    "lua5.3 bin/alerts_setup/verify_frame.lua"
+  ],
+  "step": "Draw one card with one number row in both frames at 800x480, 480x320 and 480x272 and compare header, card, buttons, status line and columns",
+  "rationale": "The setup assistants beside the helicopter setup draw their own frame with the same measures, because the helicopter setup's view draws only from its own controller and its own steps. A change to one of the two has to show, or the assistants drift apart on the screen."
+}
