@@ -134,7 +134,7 @@ It does not name the individual writes. A save that restarts the flight controll
 is waiting for -- *Restarting the flight controller...*, *Waiting for the flight controller...*,
 *Reconnecting...*, *Reading the settings back...* -- and the notice ends with the outcome.
 If the radio cuts a save off before anything was sent, the notice says *Not saved* and Save can be
-pressed again. Before, *Saving* could stay on the screen, and no page could save any more.
+pressed again.
 
 ## A save that restarts the flight controller
 

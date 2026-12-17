@@ -672,17 +672,20 @@ local function startReboot()
   end)
 end
 
-local function afterCommit()
+--- The settings are stored. `dropped`: that is only found out as the commit is dropped, because the model armed
+-- or the link went; the restart is not asked for then, and the notice says that it was not confirmed.
+local function afterCommit(dropped)
   S.run.saved = true
   if S.run.dismissRequested == true then S.run.dismissed = true end
   changed()
-  if type(S.run.desc.onSaved) == "function" then
+  if type(S.run.desc.onSaved) == "function" and not S.run.onSavedCalled then
     -- Read before the call: the callback runs while S.run is still live and may end the run.
     local pageId = S.run.desc.pageId
     local ok, err = pcall(S.run.desc.onSaved)
     if not ok then
       logf("warn", "onSaved failed page=%s err=%s", tostring(pageId), tostring(err))
     end
+    if S.run then S.run.onSavedCalled = true end
   end
 
   if not S.run.reboot then
@@ -690,7 +693,7 @@ local function afterCommit()
     return
   end
 
-  startReboot()
+  if dropped then finish("done") else startReboot() end
 end
 
 local function queueCommit()
@@ -711,10 +714,10 @@ local function queueCommit()
       if not isCurrent(run, msg) then return end
       afterCommit()
     end,
-    errorHandler = function(msg)
+    errorHandler = function(msg, reason)
       if not isCurrent(run, msg) then return end
       -- With `buf` its answer had come (tasks/msp/queue.lua), and the handling of it was stopped.
-      if msg.buf then afterCommit() else fail("commit") end
+      if msg.buf then afterCommit(reason ~= "max_retries") else fail("commit") end
     end,
   })
 end

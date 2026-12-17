@@ -28,7 +28,7 @@ end
 
 local function newWorld(kind)
   local w = { time = 0, rtc = 1, silentUntil = 0, writes = {}, stored = {}, sends = 0, count = {},
-    reboots = 0, callbacks = 0, completedCallbacks = 0, ordinary = {}, wakeErrors = 0 }
+    reboots = 0, savedCalls = 0, callbacks = 0, completedCallbacks = 0, ordinary = {}, wakeErrors = 0 }
   local reply, onconnectUntil
   local transport = {
     sendRequest = function(cmd, payload)
@@ -58,6 +58,7 @@ local function newWorld(kind)
       if not reply then return end
       local cmd, buf = reply[1], reply[2]
       reply = nil
+      if cmd == EEPROM then w.commitAnswered = true end
       return cmd, buf
     end,
   }
@@ -120,6 +121,7 @@ local function newWorld(kind)
   end
   w.desc = { pageId = "page", reboot = kind.reboot,
     steps = { { command = WRITE1, payload = { 11 } }, { command = WRITE2, payload = { 22 } } },
+    onSaved = function() w.savedCalls = w.savedCalls + 1 end,
     onDone = function(result)
       w.callbacks = w.callbacks + 1
       w.callbackResult = result
@@ -146,6 +148,12 @@ local function drive(w)
   repeat
     w.advance()
     call(w, w.pipeline.wakeup)
+    if w.dropsCommit and w.stopped() and w.commitAnswered and not w.count[TX_INFO] then
+      -- The model arms: the runtime clears the queue twice on that pass and on every one after it.
+      w.dropsCommit, w.sentBefore = nil, w.sends
+      call(w, w.queue.clear, w.queue)
+      call(w, w.queue.clear, w.queue)
+    end
     call(w, w.queue.processQueue, w.queue, w.time / 100)
     local outcome = w.shared.outcome
     if outcome and outcome ~= w.oldOutcome then w.outcome = outcome end
@@ -160,8 +168,9 @@ local function drive(w)
   until (not w.shared.run and w.queue:isProcessed()) or w.time - w.started > 7000
 end
 
-local function run(kind, hook, count)
+local function run(kind, hook, count, stopped)
   local w = newWorld(kind)
+  w.dropsCommit, w.stopped = kind.drops, stopped
   if kind.restore then
     w.started = w.time
     assert(w.pipeline.start(w.desc))
@@ -195,9 +204,18 @@ local function run(kind, hook, count)
   return w
 end
 
+-- Every page's onSaved may add to what it keeps (a journal): it is called once, or twice where the stop fell
+-- between its end and the note of it. Counted, for it is the one place where that is so.
+local savedTwice = 0
 local ACTING = { WRITE1, WRITE2, EEPROM, REBOOT }
 local function untrue(kind, w, result)
   if not result or not w.published then return false end
+  if not kind.restore and result.saved and w.savedCalls == 0 or w.savedCalls > 2 then return true end
+  if w.savedCalls == 2 then savedTwice = savedTwice + 1 end
+  -- Stored, then dropped by the arming before the restart was asked for: told as stored, and nothing goes out.
+  if w.sentBefore then
+    return w.sends ~= w.sentBefore or w.reboots > 0 or not result.saved or result.rebootProven ~= nil
+  end
   local restarts = kind.reboot or kind.restore
   if result.status == "failed" then
     -- Only the silent write makes a save fail here; any other failure is one that never began.
@@ -237,7 +255,9 @@ local function discover(exercise)
     local site = debug.getinfo(2, "Sl")
     if site.source == "@" .. PATH then targets[#targets + 1] = { instructions, site.currentline } end
   end
-  return exercise(record, 1), targets
+  -- Asked the same way as in interrupt(), so that the instructions before a stop are the same ones.
+  local site
+  return exercise(record, 1, function() return site ~= nil end), targets
 end
 
 local function interrupt(exercise, target, label)
@@ -250,7 +270,7 @@ local function interrupt(exercise, target, label)
     endingStopped = shared ~= nil and shared.run ~= nil and shared.run.result ~= nil
     error(STOP, 0)
   end
-  local world = exercise(stop, n)
+  local world = exercise(stop, n, function() return site ~= nil end)
   assert(site and site.source == "@" .. PATH and site.currentline == line,
     string.format("%s instruction %d expected line %d, hit %s:%s", label, n, line,
       tostring(site and site.source), tostring(site and site.currentline)))
@@ -264,6 +284,7 @@ local kinds = {
   { name = "unanswered", silentWrite = true, status = "failed" },
   { name = "restart after failure", silentWrite = true, restore = true, status = "done" },
   { name = "reboot, commit at its last try", reboot = true, oneCommit = true, status = "done" },
+  { name = "reboot, armed as the commit is answered", reboot = true, drops = true, status = "done" },
   { name = "dismissed", reboot = true, dismiss = true, status = "done" },
 }
 local total, failing = 0, 0
@@ -271,7 +292,7 @@ local totals = { 0, 0, 0, 0, 0, 0 }
 local verbose = os.getenv("SAVE_STOP_DETAILS") ~= nil
 local measuredAt = os.clock()
 for _, kind in ipairs(kinds) do
-  local function exercise(hook, count) return run(kind, hook, count) end
+  local function exercise(hook, count, stopped) return run(kind, hook, count, stopped) end
   local clean, targets = discover(exercise)
   local cleanResult = clean.shared.outcome and clean.shared.outcome.result
   kind.count = clean.count
@@ -308,7 +329,7 @@ end
 -- Claiming a held result is a separate page action. A stop may leave the handoff still owed,
 -- but the page must be able to find the original result in the entry or in the notice.
 local function claim(hook, count)
-  local w = newWorld(kinds[6])
+  local w = newWorld(kinds[7])
   w.held = { status = "done", saved = true, reboot = true, rebootProven = true, dismissed = true }
   w.shared.pending.page = { result = w.held }
   debug.sethook(hook, "", count)
@@ -351,6 +372,7 @@ do
   if not w.outcome or w.outcome.status ~= "done" or w.stored[1] ~= 11 or w.stored[2] ~= 22
     or w.count[WRITE1] ~= 1 or w.count[EEPROM] ~= 1 then late = 1 end
 end
+print(string.format("onSaved called twice after %d stops", savedTwice))
 print(string.format("late answers of an ended run: %s", late == 0 and "ignored" or "FAILED"))
 print(string.format("%d save stops, %d failed (a=%d b=%d c=%d d=%d e=%d f=%d)",
   total, failing, table.unpack(totals)))

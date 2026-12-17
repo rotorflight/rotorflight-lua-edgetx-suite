@@ -1,1 +1,1 @@
-- **A save no longer stays at *Saving* for good when the radio cuts it off: it ends with a notice, and the flight controller is not restarted a second time (`tasks/msp/save_pipeline`, `ui/home`)** (#1366)
+- **A save that the radio cuts off no longer stays at *Saving* for good: it ends with a notice, and the page can save again (`tasks/msp/save_pipeline`, `ui/home`)** (#1366)
