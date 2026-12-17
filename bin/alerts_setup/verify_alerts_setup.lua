@@ -953,12 +953,16 @@ local function runAt(W, H, lang)
     answered = true
     return true
   end
+  -- An error other than the stop itself is a fault in the code under test, not a way a sweep may end.
+  local function onlyTheStop(ok, why)
+    if not ok and why ~= "CPU limit" then stop("an error of its own: " .. tostring(why)) end
+  end
   -- Saves, stopped after `at` instructions; without `at` to the end. Answers whether it was stopped
   -- and what the page answered.
   local function stoppedSave(at)
     local stopped, page, answer = false, getPage(), nil
     local saveCtx = { preferences = prefs, i18n = state.i18n, reportSave = function() end, savePreferences = write }
-    pcall(function()
+    local ok, why = pcall(function()
       if at then
         debug.sethook(function() debug.sethook(); stopped = true; error("CPU limit", 0) end, "", at)
       end
@@ -966,6 +970,7 @@ local function runAt(W, H, lang)
       debug.sethook()
     end)
     debug.sethook()
+    onlyTheStop(ok, why)
     return stopped, answer
   end
   -- The length of a whole save in instructions; `replacedAt` is where the file was replaced in it.
@@ -1001,16 +1006,20 @@ local function runAt(W, H, lang)
     if not unsaved and answer == false then return "it is saved and reported as failed" end
     if unsaved and answer == true then return "it is unsaved and reported as saved" end
   end
+  -- Saves what is unsaved, with no stop; the page has to say that it did.
+  local function savedAnew()
+    if not getPage().hasUnsavedChanges() then return true end
+    local _, answer = stoppedSave()
+    return answer == true
+  end
   -- How the pilot goes on from there.
   local GOES_ON = {
     ["saves again"] = function(list)
-      if getPage().hasUnsavedChanges() then stoppedSave() end
-      return settledAs(list)
+      return savedAnew() and settledAs(list)
     end,
     ["takes the change back"] = function(list)
       change(list)
-      if getPage().hasUnsavedChanges() then stoppedSave() end
-      return settledAs(list)
+      return savedAnew() and settledAs(list)
     end,
     -- What was not saved is gone from the preferences. The file can hold it where the stop came
     -- between its replacement and the writer's answer; the Events pages have the same gap.
@@ -1024,8 +1033,7 @@ local function runAt(W, H, lang)
       _G.rfsuite.session.isConnected, _G.rfsuite.session.fblConnected = false, false
       passes(4)
       if state.rfConnected ~= false or flow().step ~= step then return false end
-      if getPage().hasUnsavedChanges() then stoppedSave() end
-      return settledAs(list)
+      return savedAnew() and settledAs(list)
     end,
   }
   -- The save does not depend on the screen, so one size is enough.
@@ -1090,12 +1098,13 @@ local function runAt(W, H, lang)
   -- instructions; it answers whether it came to that.
   local function stoppedAt(at, fn)
     local stopped = false
-    pcall(function()
+    local ok, why = pcall(function()
       debug.sethook(function() debug.sethook(); stopped = true; error("CPU limit", 0) end, "", at)
       fn()
       debug.sethook()
     end)
     debug.sethook()
+    onlyTheStop(ok, why)
     return stopped
   end
   -- The page is built again as it was left, with no close before it.
@@ -1230,6 +1239,15 @@ local function runAt(W, H, lang)
     passes(3)
     check(state.sceneBuildOwed, false, "and is made on the next pass")
 
+    -- The same for a queued save: a build is owed from before the save is taken off.
+    local owedAtSave, ranSave = nil, 0
+    state.pendingSaveAction = function() ranSave = ranSave + 1; owedAtSave = state.sceneBuildOwed end
+    state.saveOverlayVisible = true
+    passes(1)
+    check(ranSave == 1 and owedAtSave == true, true, "a queued save runs with a build owed")
+    passes(3)
+    check(ranSave == 1 and state.sceneBuildOwed == false and state.saveOverlayVisible == false, true, "once, and the page is drawn again")
+
     -- A way on that is stopped after the write is no failed save.
     open(LINK); edited("link", "telemetry_lost", true)
     local went, told = 0, 0
@@ -1249,15 +1267,16 @@ local function runAt(W, H, lang)
           preferences = prefs, menu = state.menu,
           requestRebuild = function() end })
       end)
-      local past = find(page.build, "w").step ~= nil
+      if not stopped then break end
       tried = tried + 1
       comeBack()
       edited("link", "telemetry_lost", true)
       if not shows("Unsaved changes") then wrong = tostring(at) end
-      if past or not stopped then break end
-      at = at + 1
+      -- Every instruction up to the status text, with room after it; from there to the end of the build every 37th.
+      at = at + (at < 1500 and 1 or 37)
     end
-    check(wrong, "", "a first build stopped at any instruction: a change is still called unsaved")
+    check(wrong, "", "a first build stopped up to its end: a change is still called unsaved")
+    print("        " .. tag .. "a first build: " .. tried .. " stops in about " .. at .. " instructions")
     check(tried > 20, true, "a first build was stopped (instrument)")
     open(LINK); set(false)
   end
