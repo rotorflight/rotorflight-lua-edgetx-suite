@@ -48,6 +48,12 @@
 -- again as a failed axis read is (so is a status module that does not load), and a reply that cannot
 -- be read saves the flight without profiles.
 --
+-- The flight controller keeps a flight through a profile switch, so a flight flown on idle-up and
+-- landed on normal is read while normal is active. It is therefore asked which profiles and
+-- settings the numbers were measured on, and the flight is saved under those (requestFlown).
+-- Firmware without that answer ends it with an MSP error: the flight is then saved under the
+-- active profiles, and the settings are read as follows.
+--
 -- After the flight is saved and the clear has gone through, RC_TUNING and PID_PROFILE are read
 -- and the cyclic polarity, the cyclic ring and the I-term relax type are added to the flight,
 -- since they change what its numbers mean; a value that could not be read stays unknown.
@@ -178,10 +184,11 @@ local function failed(tc)
 end
 
 local function clearReplies(tc)
+  tc.saveDue = false           -- first: a pass stopped in here must not leave a save without replies
   tc.replies = {}
   tc.profilesRead = nil
   tc.profilesUnknown = nil
-  tc.saveDue = false
+  tc.flown = nil
   tc.job = nil
 end
 
@@ -250,6 +257,8 @@ end
 
 local function requestAxis(tc, queue, axis)
   local api = TuneAdvisorApi
+  -- Before busy: a pass stopped in between would leave the capture waiting for a request never queued
+  local simulated = api.simulatorResponseFor(axis)
   tc.busy = true
   queue:add({
     client = "events",
@@ -262,11 +271,16 @@ local function requestAxis(tc, queue, axis)
     -- The error reply of a firmware without the command reaches processReply, marked by the
     -- queue, instead of being sent again.
     completeOnErrorReplyAttempt = 1,
-    simulatorResponse = api.simulatorResponseFor(axis),
+    simulatorResponse = simulated,
     processReply = function(msg, buf)
       if msg.__errorReply then handleError(tc, "nocommand"); return end
       local data = api.parse(buf)
-      if not data then handleError(tc, "refused"); return end
+      if not data then
+        -- A late answer to requestFlown is no other reply layout: the axis is asked again
+        if api.parseFlown(buf) then failed(tc); publishState(tc); return end
+        handleError(tc, "refused")
+        return
+      end
       -- A reply carries only the command number, so a late answer to an earlier request can
       -- arrive here: stored, it would put another axis's numbers under this one
       if data.axis ~= axis then
@@ -276,7 +290,8 @@ local function requestAxis(tc, queue, axis)
         return
       end
       local replies = tc.replies
-      replies[#replies + 1] = data
+      -- By its axis: a pass the instruction limit stopped in here takes the answer a second time
+      replies[axis] = data
       if #replies < AXIS_COUNT then
         waitFor(tc, GAP_SECONDS)
       else
@@ -287,6 +302,64 @@ local function requestAxis(tc, queue, axis)
     end,
     errorHandler = function(_, reason)
       handleError(tc, reason == "refused" and "nocommand" or reason)
+    end,
+  })
+end
+
+local function activeProfiles()
+  local Profile = loadShared("lib/profile.lua")
+  if type(Profile) ~= "table" then return nil, nil end
+  local okP, pid = pcall(Profile.getActivePidProfile)
+  local okR, rate = pcall(Profile.getActiveRateProfile)
+  return okP and pid or nil, okR and rate or nil
+end
+
+-- Which profiles and settings the numbers just read were measured on. tc.flown is the answer, or
+-- false when the firmware does not have it.
+local function requestFlown(tc, queue)
+  local api = TuneAdvisorApi
+  local replies = tc.replies
+  local simulated = api.simulatorFlownFor(activeProfiles())
+  tc.busy = true
+  queue:add({
+    client = "events",
+    command = api.command,
+    payload = { AXIS_COUNT },
+    isWrite = false,
+    maxRetries = 2,
+    completeOnErrorReplyAttempt = 1,
+    simulatorResponse = simulated,
+    processReply = function(msg, buf)
+      if msg.__errorReply then
+        log("the firmware does not name the profiles flown: the active ones are taken", "debug")
+        tc.flown = false
+        waitFor(tc, 0)
+        return
+      end
+      local flown = api.parseFlown(buf)
+      if not flown then
+        -- A late answer to an axis request: asked again
+        log("reply does not name the profiles flown: asked again", "warn")
+        failed(tc)
+      elseif not replies[1] or flown.seconds ~= replies[1].seconds then
+        -- The flight controller restarted or flew since the axes were read
+        log("the profiles flown are of another flight time: the axes are read again", "debug")
+        clearReplies(tc)
+        failed(tc)
+      else
+        tc.flown = flown
+        log(string.format("flown on PID %d, rates %d", flown.pidProfile, flown.rateProfile), "debug")
+        waitFor(tc, 0)
+      end
+      publishState(tc)
+    end,
+    errorHandler = function(_, reason)
+      if reason == "refused" then
+        tc.flown = false
+        waitFor(tc, 0)
+        return
+      end
+      handleError(tc, reason)
     end,
   })
 end
@@ -320,7 +393,7 @@ local function sendClear(tc, queue)
       -- The statistics are gone from the flight controller: its next flight is a new one, even
       -- with the same flight time as the one just saved, and contains none saved before
       if tc.clearMcu ~= nil then
-        tc.lastSeconds[tc.clearMcu] = nil
+        if tc.last then tc.last[tc.clearMcu] = nil end
         if tc.held then tc.held[tc.clearMcu] = nil end
       end
       tc.clearMcu = nil
@@ -341,14 +414,6 @@ local function sendClear(tc, queue)
       handleError(tc, reason == "refused" and "nocommand" or reason)
     end,
   })
-end
-
-local function activeProfiles()
-  local Profile = loadShared("lib/profile.lua")
-  if type(Profile) ~= "table" then return nil, nil end
-  local okP, pid = pcall(Profile.getActivePidProfile)
-  local okR, rate = pcall(Profile.getActiveRateProfile)
-  return okP and pid or nil, okR and rate or nil
 end
 
 -- Whether both profiles come from the telemetry right now (PID#, RTE#). Without these sensors
@@ -459,8 +524,9 @@ end
 -- Not ffCount, which is the count of the best feedforward lag, and that lag can move.
 local GROWING = { "fullCount", "fullSatCount", "releases", "bigRebounds", "shakeCount" }
 
--- What a later reading is checked against (held): per axis the tune bytes and the counts, in one
--- array, with the profiles, the radio time and the seconds the flight was saved with
+-- What a later reading is checked against (held, last): per axis the tune bytes and the counts, in one
+-- array, with the profiles, the radio time and the seconds the flight was saved with. The three
+-- feedforward counts come last, for sameAsSaved alone.
 local function heldOf(replies, tuneKeys, pid, rate, time, seconds)
   local v, n = {}, 0
   for axis = 1, AXIS_COUNT do
@@ -472,6 +538,7 @@ local function heldOf(replies, tuneKeys, pid, rate, time, seconds)
       n = n + 1; v[n] = a.collBands[i].count
     end
   end
+  for axis = 1, AXIS_COUNT do v[n + axis] = replies[axis].a.ffCount or 0 end
   return { pid = pid, rate = rate, time = time, seconds = seconds, v = v }
 end
 
@@ -505,6 +572,24 @@ local function containsHeld(held, replies, tuneKeys, pid, rate, seconds)
   return true
 end
 
+-- Whether this reading is the flight saved last, read again: its clear never got through and nothing
+-- was flown since. The flight time alone does not tell: another flight of the same length would be
+-- skipped, and then cleared off the flight controller unsaved. So every count must be the same as
+-- well, and the profiles flown and the tune where the firmware names those profiles. Firmware that
+-- does not reports the tune of the active profiles, which may have been switched on the ground since.
+local function sameAsSaved(last, flown, replies, tuneKeys, seconds)
+  if not last or last.seconds ~= seconds then return false end
+  if flown and (flown.pidProfile ~= last.pid or flown.rateProfile ~= last.rate) then return false end
+  local v = heldOf(replies, tuneKeys).v
+  -- heldOf: per axis the tune first, then its counts; the feedforward counts after all three
+  local perAxis, tune = (#v - AXIS_COUNT) // AXIS_COUNT, flown and 0 or #tuneKeys
+  for i = 1, #v do
+    local isTune = i <= #v - AXIS_COUNT and (i - 1) % perAxis < tune
+    if not isTune and v[i] ~= last.v[i] then return false end
+  end
+  return true
+end
+
 -- All three axes are in: save them as one flight. Each call is one pass: a module to load, or
 -- the save itself.
 local function finishCapture(tc, mcuId)
@@ -522,16 +607,24 @@ local function finishCapture(tc, mcuId)
       return
     end
   end
-  -- 0: no acro flight. Same as last time: the clear after that flight never got through and
-  -- nothing new was flown.
+  -- 0: no acro flight. Asked once, before the save's first step
   local saved, flown = false, nil
-  if seconds > 0 and tc.lastSeconds[mcuId] ~= seconds then
+  local again = tc.job == nil and TuneHistory
+    and sameAsSaved(tc.last and tc.last[mcuId], tc.flown, replies, TuneHistory.TUNE_KEYS, seconds)
+  if again then log("the flight saved last, read again: not saved twice", "debug") end
+  if seconds > 0 and not again then
     -- The save is a job of a few steps, one per pass (lib/tune_history.lua, step)
     local job = tc.job
     if not job then
       local pid, rate = activeProfiles()
       -- The flight controller's answer could not be read: no profiles rather than the session's
       if tc.profilesUnknown then pid, rate = nil, nil end
+      local context = tc.flown
+      if context then
+        pid, rate = context.pidProfile, context.rateProfile
+      else
+        context = { pidProfile = pid, rateProfile = rate }
+      end
       local time = ChangeJournal and ChangeJournal.timestamp and ChangeJournal.timestamp() or 0
       ChangeJournal = false       -- its clock was all the save needed of it
       -- A flight saved before and not cleared off the board since: this reading may hold it too
@@ -549,33 +642,35 @@ local function finishCapture(tc, mcuId)
           log("the saved flight is not held in this reading (" .. tostring(why) .. ")", "debug")
         end
       end
-      job = TuneHistory and TuneHistory.saveJob(mcuId, replies, { pidProfile = pid, rateProfile = rate }, time,
-        previous)
+      job = TuneHistory and TuneHistory.saveJob(mcuId, replies, context, time, previous)
       if not job then
         writeFailed(tc, "module")
         return
       end
+      job.held = heldOf(replies, TuneHistory.TUNE_KEYS, pid, rate, job.time, seconds)
       tc.job = job
       return
     end
     local ok, why = TuneHistory.step(job)
     if ok == nil then return end
-    tc.job = nil
     flown = job.context
     if not ok then
+      tc.job = nil
       -- No MSP, so not counted against the link errors' MAX_FAILURES; its own count instead
       writeFailed(tc, why)
       return
     end
-    tc.lastSeconds[mcuId] = seconds
-    tc.held = tc.held or {}
-    tc.held[mcuId] = heldOf(replies, TuneHistory.TUNE_KEYS, flown and flown.pidProfile, flown and flown.rateProfile,
-      job.time, seconds)
+    -- One table for both: held ends with the link, last with an answered clear. The job goes after
+    -- them: a pass stopped before that writes the same file again, not the flight a second time.
+    tc.last, tc.held = tc.last or {}, tc.held or {}
+    tc.last[mcuId], tc.held[mcuId] = job.held, job.held
+    tc.job = nil
     if job.marked then
       log("flight saved as containing the one before it, which the advice now leaves out", "info")
     end
     saved = true
   end
+  local settingsSaved = tc.flown ~= nil and tc.flown ~= false
   clearReplies(tc)
   TuneHistory, ChangeJournal = nil, nil
   tc.pending = false
@@ -587,6 +682,8 @@ local function finishCapture(tc, mcuId)
     tc.contextPending = true
     tc.context = { mcuId = mcuId, step = 1,
       flownPid = flown and flown.pidProfile, flownRate = flown and flown.rateProfile }
+    -- Saved with its settings: nothing is owed
+    if settingsSaved then dropContext(tc) end
   end
   waitFor(tc, GAP_SECONDS)
 end
@@ -680,7 +777,11 @@ function M.tick(tc, mspState, linkUp, now)
     end
     if tc.saveDue or #tc.replies >= AXIS_COUNT then
       if tc.profilesRead or profilesLive() then
-        finishCapture(tc, tc.mcuId)
+        if tc.flown == nil then
+          requestFlown(tc, queue)
+        else
+          finishCapture(tc, tc.mcuId)
+        end
       elseif StatusApi == nil then
         StatusApi = loadPlain("tasks/msp/api/status.lua")
       elseif StatusApi then
