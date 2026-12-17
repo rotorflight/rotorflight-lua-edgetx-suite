@@ -234,6 +234,8 @@ local function followStored()
 	end
 	if otherBoard and ui.dirty then
 		logWarn("another flight controller answered: the unsaved changes are dropped")
+		-- First: where the rest is stopped and the one before is back, the rows are still read again.
+		ui.runtime.lastSessionSignature = nil
 		ui.runtime.edited = {}
 		ui.dirty = false
 	end

@@ -816,7 +816,7 @@ local function lateIdChecks(pageSource)
   end
   -- The pass that sees the other board is stopped at any line, and the first one is back on the next.
   do
-    local stops, stuck, through = 0, 0, false
+    local stops, stuck, passedOff, through = 0, 0, 0, false
     for line = 1, 300 do
       local d = drivePage(pageSource)
       d.identify("A", { flighttime = 300, alert_type = 0 })
@@ -836,6 +836,7 @@ local function lateIdChecks(pageSource)
       d.identify("A", { flighttime = 300, alert_type = 0 })
       d.pass()
       d.pass()
+      if d.rows["Alert Type"].get() ~= 0 and not d.dirty() then passedOff = passedOff + 1 end
       d.rows["Timer"].set(150)
       local s = d.save()
       if not (s and s.board == "A" and s.file.flighttime == 150 and d.answer == true) then stuck = stuck + 1 end
@@ -844,6 +845,8 @@ local function lateIdChecks(pageSource)
     end
     c("another board's pass stopped at any line: it was stopped and got through in the end (control)", stops > 10 and through, stops)
     c("another board's pass stopped at any line, the first one back: the page takes a change and saves it", stuck == 0, stuck .. " of " .. stops)
+    c("another board's pass stopped at any line, the first one back: no unsaved change is shown as a stored value", passedOff == 0,
+      passedOff .. " of " .. stops)
   end
   -- Before EdgeTX 2.11.5 nothing tells that an editor was closed.
   do
