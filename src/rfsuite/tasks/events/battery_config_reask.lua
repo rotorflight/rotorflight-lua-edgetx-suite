@@ -30,8 +30,11 @@
 --     follows reads the configuration afresh;
 --   * a read only: nothing is ever written to the flight controller.
 --
--- A reply is parsed by the same API module the connect read uses and stored under both names the
--- session keeps the configuration by, so every reader sees it from the next pass on.
+-- A reply is parsed by the same API module the connect read uses and stored as that read stores it:
+-- as `session.battery_config`, with nothing under the second name, `session.batteryConfig`. Most
+-- readers take that one first, so a table left there would hide what a page reads later. The table is
+-- noted as `session.reaskedBatteryConfig` as well: tasks/events/runtime.lua takes it out of the
+-- session when the link it was read on ends, so the next flight controller never finds it there.
 local M = {}
 
 local FIRST_DELAY_SECONDS = 5
@@ -92,8 +95,9 @@ local function backOff()
   nextAt = nil
 end
 
---- One pass. `now` is in seconds of getTime(); `mspState` is the MSP runtime's state.
-function M.wakeup(now, mspState)
+--- One pass. `now` is in seconds of getTime(); `mspState` is the MSP runtime's state. `atOnce`: the first
+--- request goes without the first pause, for a configuration that was there and was taken back.
+function M.wakeup(now, mspState, atOnce)
   if stopped then return end
   local queue = mspState and mspState.queue
 
@@ -117,9 +121,9 @@ function M.wakeup(now, mspState)
   end
 
   if nextAt == nil then
-    nextAt = now + delay
+    nextAt = (atOnce and attempts == 0) and now or now + delay
     if attempts == 0 then
-      emit("info", "battery configuration not read at connect; asking again in %d s", delay)
+      emit("info", "battery configuration not there; asking again in %d s", atOnce and 0 or delay)
     else
       emit("debug", "battery configuration still missing; asking again in %d s", delay)
     end
@@ -128,8 +132,16 @@ function M.wakeup(now, mspState)
   if now < nextAt then return end
 
   if type(queue) ~= "table" or type(queue.add) ~= "function" then return end
+  -- The pause is set before the load: one that raises (the instruction limit) waits it out as well.
+  nextAt = now + delay
   if not Api then Api = loadUncached("tasks/msp/api/battery_config.lua") end
-  if not Api then return end
+  if not Api then
+    -- Tried again after the same growing pause as an unanswered request, not on every pass.
+    emit("warn", "battery configuration API did not load; trying again later")
+    attempts = attempts + 1
+    backOff()
+    return
+  end
   local api = Api
 
   attempts = attempts + 1
@@ -158,8 +170,10 @@ function M.wakeup(now, mspState)
         pending = nil
         return
       end
+      -- Noted first: a call stopped in between leaves a note without a configuration, never the reverse.
+      session.reaskedBatteryConfig = data
+      session.batteryConfig = nil
       session.battery_config = data
-      session.batteryConfig = data
       Api = nil
       emit("info", "battery configuration read on attempt %d after connect", attempt)
       pending = nil

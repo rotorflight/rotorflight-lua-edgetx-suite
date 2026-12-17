@@ -87,7 +87,12 @@ service widget and a tool hosted by the dashboard all use the same event runtime
    answer or give-up has not come back within 60 s (a callback stopped by the instruction limit)
    is removed from the queue by that id (`Queue:cancel`) before the next is asked. Its code is
    loaded only when the configuration is missing (a failed load is tried again 10 s later) and is
-   dropped once it is there or the craft arms.
+   dropped once it is there or the craft arms. A configuration it read is taken out of the session
+   when the link it was read on ends, so the next connection starts without one
+   (`dropReaskedConfig`): at the disconnect, or, where the link was lost while armed, on the first pass
+   with the craft disarmed that meets the conditions of this step. The re-ask is open again from then until the next arm, in case the connect read
+   that follows is lost too, and its first request goes without the first pause. A pause in which the event runtime is
+   not called ends no link: the configuration stays, as one the connect read does.
 4. **`telemetry_bg`.** This runs while the link is held up. In the widget context the full pass
    waits until `onconnect` has finished, and until the armed state is known, unless the craft is
    armed. The wait exists because of the
