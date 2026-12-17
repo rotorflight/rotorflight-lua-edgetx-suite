@@ -329,7 +329,10 @@ function Queue:add(message)
   -- wire is handed over, so the order and the timing a page sees do not change. Delivering it
   -- from inside add() would run processReply while the caller is still setting the page up --
   -- and every multi-read page nests its next read inside that callback.
-  if message.command and not isWriteMessage(message) then
+  -- Not between a loss of the link and the end of its cleanup, which empties the cache (`cleaned`): until then
+  -- it holds the answers from before, and this message is still there once the link is back.
+  local link = self.linkNow and self.linkNow() or nil
+  if message.command and not isWriteMessage(message) and (link == nil or link.cleaned) then
     local cache = getCache()
     local buf = cache and cache.get(message.command) or nil
     if buf then
@@ -344,7 +347,7 @@ function Queue:add(message)
   -- It is only filled in when the caller left it empty, so a caller that already tags its
   -- messages keeps its own value.
   message.client = message.client or self.defaultClient
-  message.__queuedOn = self.linkNow and self.linkNow() or nil
+  message.__queuedOn = link
   message.__for = self.linkFor and self.linkFor(message) or nil
   qpush(self.queue, message)
   self.logf("trace", "queued cmd=%s rw=%s client=%s from=%s depth=%d",

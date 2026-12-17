@@ -1,0 +1,1 @@
+- **A page opened again while its save is still running no longer shows the old values: it reads the flight controller once the save is over (`ui/home.lua`)** (#1347)

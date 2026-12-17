@@ -1,0 +1,1 @@
+- **A page opened in the moment the link is lost no longer shows a value from before the gap once the same helicopter is back: it asks the flight controller (`tasks/msp/queue.lua`)** (#1339)
