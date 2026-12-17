@@ -38,6 +38,8 @@ function Rig.new(opts)
     clock = 1000,
     requests = {},       -- every message put on the MSP queue, oldest first, until answered
     contextAsked = {},   -- names of the RC_TUNING / PID_PROFILE reads, in order
+    flownAsked = {},     -- the reads of what the statistics were measured on
+    flown = nil,         -- {pid, rate, polar, ring, relax}: the firmware answers that read; nil: an error
     statusAsked = {},    -- the MSP_STATUS reads (the profiles before a save without PID#/RTE#)
     loads = {},          -- every path loaded through loadScript
     shared = {},         -- path -> module instance handed out on every load of that path
@@ -167,6 +169,7 @@ function Rig.new(opts)
 
   function h.name(msg)
     if msg.command == CLEAR then return "clear" end
+    if msg.command == READ and msg.payload and msg.payload[1] == 3 then return "flown" end
     if msg.command == READ then return NAMES[(msg.payload and msg.payload[1] or 0) + 1] end
     if msg.command == RC_TUNING then return "rc_tuning" end
     if msg.command == PID_PROFILE then return "pid_profile" end
@@ -189,6 +192,10 @@ function Rig.new(opts)
       return buf
     end
     if msg.command ~= READ then return msg.simulatorResponse end
+    if msg.payload[1] == 3 then
+      local f, s = h.flown, h.flown.seconds or h.reply.seconds
+      return { 3, 3, s & 0xFF, (s >> 8) & 0xFF, f.pid, f.rate, f.polar, f.ring, f.relax }
+    end
     local axis = msg.payload[1] + 1
     local src = h.api.simulatorResponseFor(axis)
     local buf = {}
@@ -197,6 +204,8 @@ function Rig.new(opts)
     buf[3], buf[4] = s & 0xFF, (s >> 8) & 0xFF
     local gains = buf[5] | (buf[6] << 8) | (buf[7] << 16) | (buf[8] << 24)
     local p, b = gains % 1024, (gains // (1024 * 1024)) % 1024
+    -- Firmware that does not name the profiles flown reports the gains of the active one
+    if not h.flown then p = p + 5 * (_G.rfsuite.session.activeProfile or 0) end
     gains = p + h.reply.F * 1024 + b * 1024 * 1024
     buf[5], buf[6], buf[7], buf[8] = gains & 0xFF, (gains >> 8) & 0xFF, (gains >> 16) & 0xFF, (gains >> 24) & 0xFF
     -- releases (U16 at byte 41) when the caller sets one
@@ -207,6 +216,10 @@ function Rig.new(opts)
 
   --- What the queue does with a reply: processReply, marked as not the error reply.
   function h.answer(msg)
+    if h.name(msg) == "flown" then
+      h.flownAsked[#h.flownAsked + 1] = "flown"
+      if not h.flown then h.errorReply(msg); return end
+    end
     msg.__errorReply = false
     msg.processReply(msg, h.replyFor(msg))
   end

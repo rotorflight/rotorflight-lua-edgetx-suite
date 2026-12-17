@@ -118,6 +118,7 @@ _G.rfsuite.paths = dofile(ROOT .. "lib/paths.lua")
 
 local profiles = { pid = 1, rate = 1 }
 local boardPid = nil              -- the board's PID profile when it differs from the radio's sensor
+local boardRate = nil             -- the same for its rate profile
 local statusBytes = nil
 local dialogs = {}
 local axisSetter = nil
@@ -141,8 +142,8 @@ local stubs = {
   },
   ["ui/confirm_dialog.lua"] = { show = function(d) dialogs[#dialogs + 1] = d; return true end },
   ["lib/profile.lua"] = {
-    getActivePidProfile = function() return profiles.pid end,
-    getActiveRateProfile = function() return profiles.rate end
+    getActivePidProfile = function(default) return profiles.pid or default end,
+    getActiveRateProfile = function(default) return profiles.rate or default end
   },
   ["tasks/msp/runtime.lua"] = { getState = function() return mspState end },
   ["tasks/msp/cache.lua"] = { clear = function() end },
@@ -214,7 +215,7 @@ end
 local function statusReply()
   local buf = {}
   for i, b in ipairs(codecs.status.simulatorResponse) do buf[i] = b end
-  buf[24], buf[26] = (boardPid or profiles.pid) - 1, profiles.rate - 1
+  buf[24], buf[26] = (boardPid or profiles.pid) - 1, (boardRate or profiles.rate) - 1
   -- statusBytes: a reply cut short after that many bytes
   if statusBytes then for i = #buf, statusBytes + 1, -1 do buf[i] = nil end end
   return buf
@@ -1198,6 +1199,8 @@ do
   check("flown on another PID profile: no flight on the active ones, the page says so and Save is off",
     not canSave() and ui.view.data == noteFor(1, 1), ui.view.data)
   check("the active profiles are named", shown(string.format(T().profileFmt, 1, 1)))
+  check("the profiles the last flight is kept under are named", contains(ui.view.whys,
+    "The last flight is saved on PID 2, rates 1."), table.concat(ui.view.whys, " | "))
   profiles.pid = 2
   openPage(true)
   check("(control) with that PID profile active its flight is shown", ui.view.data ~= noteFor(2, 1)
@@ -1229,7 +1232,64 @@ do
   openPage()
   check("flights of unknown profiles are not shown: Save is off and the page says no flight is on the active ones",
     not canSave() and ui.view.data == noteFor(1, 1), ui.view.data)
+  check("flights of unknown profiles: no profile to switch to is named", #ui.view.whys == 0,
+    table.concat(ui.view.whys, " | "))
   resetFlights()
+end
+
+print("A profile the radio does not know")
+do
+  -- Neither the sensors nor the session name it, and the page's own status read is lost. The flight
+  -- was flown on PID 1, rates 1. Save must never take over whatever the flight controller flies.
+  local function lostStatus(m) if m.command == codecs.status.command then return "error" end end
+  local function openUnknown()
+    if opened then Page.onClose() end
+    files[TuneHistory.path(MCU)] = nil
+    saveFlight()
+    queue.entries = {}
+    build()
+    opened = true
+    pump(lostStatus)
+  end
+  for _, kind in ipairs({ "rate", "pid" }) do
+    resetFc()
+    resetFlights()
+    journal({})
+    profiles[kind] = nil
+    boardPid, boardRate = kind == "pid" and 2 or 1, kind == "rate" and 2 or 1
+    openUnknown()
+    local before, offered = snapshot(), canSave()
+    local sent = applyNow()
+    check("the " .. kind .. " profile unknown and the flight controller on another one: nothing is written",
+      offered and changedFields(before) == "" and not has(sent, codecs.tuning.writeCommand) and not has(sent, EEPROM)
+      and lastReport().message == T().changed, tostring(offered) .. " / " .. table.concat(sent, ","))
+    boardPid, boardRate = 1, 1
+    openUnknown()
+    before = snapshot()
+    sent = applyNow()
+    check("(control) the same with the flight controller on the profile flown: written and committed",
+      changedFields(before) ~= "" and has(sent, EEPROM), table.concat(sent, ","))
+    profiles[kind], boardPid, boardRate = 1, nil, nil
+  end
+
+  -- A saved flight that knows only one of its two profiles names none to switch to
+  local path = TuneHistory.path(MCU)
+  for _, missing in ipairs({ "nil,2", "2,nil" }) do
+    resetFc()
+    resetFlights()
+    flightContext = { pidProfile = 2, rateProfile = 2 }
+    files[path] = nil
+    saveFlight()
+    local n
+    files[path], n = string.gsub(files[path], '(",)2,2,', "%1" .. missing .. ",")
+    local ok, err = pcall(openPage, true)
+    check("a flight saved with the profiles " .. missing .. ": the page opens and names no profile to switch to",
+      n == 3 and ok and ui.flightCount == 1 and #ui.view.whys == 0 and not canSave(),
+      ok and n .. " / " .. table.concat(ui.view.whys, " | ") or err)
+  end
+  resetFlights()
+  resetFc()
+  journal({})
 end
 
 print("Differences from the Ethos suite: flights per PID and rate profile (#1166)")
@@ -1254,6 +1314,19 @@ do
   twoFlights({ pidProfile = 2 })
   check("an older flight on another PID profile is not combined, and the first reason says it is kept",
     shown("1/5") and ui.view.whys[1] == OTHER, seen())
+  -- Flown on PID 2 and landed on PID 1, which has an earlier flight: its advice is shown, not the last flight's
+  resetFc()
+  resetFlights()
+  files[TuneHistory.path(MCU)] = nil
+  files[TuneHistory.path(MCU) .. ".bak"] = nil
+  saveFlight()
+  flightContext = { pidProfile = 2 }
+  saveFlight()
+  flightContext = nil
+  openPage(true)
+  check("the last flight on other profiles: the first reason names them, and Save stays with the active ones",
+    shown("1/5") and ui.view.whys[1] == "The last flight is saved on PID 2, rates 1. Switch to them to see its advice."
+    and not contains(ui.view.whys, OTHER) and ui.view.tune.pidProfile == 1, seen())
   twoFlights({ rateProfile = 2 })
   check("an older flight on another rate profile is not combined, and the first reason says it is kept",
     shown("1/5") and ui.view.whys[1] == OTHER, seen())

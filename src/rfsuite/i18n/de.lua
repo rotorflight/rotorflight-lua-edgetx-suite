@@ -1503,6 +1503,7 @@ return {
         not_read = "Letzter Flug nicht gelesen. Er wird beim nächsten Entschärfen gelesen.",
         not_saved = "Letzter Flug nicht auf der Karte gespeichert. Vor dem nächsten Flug die Karte prüfen; das nächste Entschärfen versucht es erneut.",
         no_flight = "Noch kein Flug gespeichert",
+        last_flight_elsewhere_fmt = "Der letzte Flug ist für PID %d, Raten %d gespeichert. Für den Rat dazu auf diese Profile wechseln.",
         no_flight_profile_fmt = "Noch kein Flug auf PID %d, Raten %d gespeichert",
         reading_profiles = "Aktive Profile werden gelesen...",
         act_no_flight = "Im Acro-Modus fliegen, mit dem RFSuite-Dashboard oder dem Service-Widget auf diesem Modell, dann entschärfen.",
