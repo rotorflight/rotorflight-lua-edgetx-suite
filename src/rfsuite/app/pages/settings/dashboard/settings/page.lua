@@ -553,7 +553,9 @@ function M.onSave(ctx)
     if type(ctx.reportSave) == "function" then
       ctx.reportSave({
         title = t(ctx.i18n, "save_error_title", "Error"),
-        message = t(ctx.i18n, "model_changed", "The model edited here changed; nothing was saved. Check the values and save again.")
+        message = ui.builtKey == nil
+          and t(ctx.i18n, "not_drawn", "The settings were not on the page; nothing was saved. Check the values and save again.")
+          or t(ctx.i18n, "model_changed", "The model edited here changed; nothing was saved. Check the values and save again.")
       })
     end
     if type(ctx.requestRebuild) == "function" then ctx.requestRebuild() end

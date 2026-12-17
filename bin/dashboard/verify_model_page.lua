@@ -1038,6 +1038,27 @@ do
     check(world.MP.loadByMcuId(MCU_B, true).dashboard.model_theme_preflight == "user/beta", "missing changed in the file: kept by a save")
   end)
 
+  -- The other way round: the missing theme is chosen on the page, and the file's changes to another missing one.
+  -- The select names the one a Save writes.
+  case("20-2", function()
+    local world = newWorld({ bTheme = "user/alpha" })
+    local own = choice(openModel(world, "Bravo"), "Theme")
+    own.set(indexOf(own, "Urban"))
+    save(world)
+    own = choice(build(world), "Theme")
+    own.set(indexOf(own, "alpha (not installed)"))
+    local fresh = world.MP.loadByMcuId(MCU_B, true)
+    fresh.dashboard.model_theme_preflight = "user/beta"
+    assert(world.MP.saveByMcuId(MCU_B, fresh))
+    world.Target.forget()
+    own = choice(build(world), "Theme")
+    local shown = shownValue(own)
+    save(world)
+    local stored = world.MP.loadByMcuId(MCU_B, true).dashboard.model_theme_preflight
+    check(shown == "alpha (not installed)" and stored == "user/alpha",
+      "missing chosen, another missing in the file: shown and stored are one (" .. tostring(shown) .. ", " .. tostring(stored) .. ")")
+  end)
+
   -- 21. 31 stores (the five of every world and 26 more): 25 drawn, Next shows the other six, Back
   -- returns; the connected one first.
   case("21", function()
@@ -1977,6 +1998,76 @@ do
     check(stops == 5 and string.find(texts(world.children), "Unnamed (c0c1c2c3) - Connect once to edit", 1, true) ~= nil,
       "a former file that stops every read: to be connected first, after " .. stops .. " stops (" .. texts(world.children) .. ")")
   end)
+  -- The card refuses the first opening of a former file: it is listed with its name all the same.
+  case("33-9", function()
+    local world = newWorld()
+    local OLD = "c0c1c2c3c4c5c6c7c8c9cacb"
+    local f = assert(io.open((string.gsub(world.MP.buildPath(OLD), "%.lua$", ".ini")), "w"))
+    f:write("[craft]\nname = Oldie\n[dashboard]\noverrides = true\n") f:close()
+    themesRead(world)
+    local plainOpen, plainWhich, refused = io.open, nil, 0
+    local Store = _G.rfsuite.require("lib/config_store.lua")
+    plainWhich = Store.whichFile
+    Store.whichFile = function(path)
+      if not string.find(path, OLD, 1, true) or refused > 0 then return plainWhich(path) end
+      io.open = function(p, mode)
+        if string.find(p, OLD .. ".ini", 1, true) and refused == 0 then refused = 1 return nil end
+        return plainOpen(p, mode)
+      end
+      local form, text = plainWhich(path)
+      io.open = plainOpen
+      return form, text
+    end
+    local _, children = readAll(world)
+    Store.whichFile = plainWhich
+    check(refused == 1 and string.find(texts(children), "Oldie", 1, true) ~= nil,
+      "a former file refused once: listed with its name (" .. texts(children) .. ")")
+  end)
+  -- B's store under its temporary name at the first read, then under its own, and the read of that is stopped:
+  -- the row stays one to be connected first until a read has answered. A read that never ends ends the list.
+  for _, stopsAt in ipairs({ 2, 1000 }) do
+    case("33-10 " .. stopsAt, function()
+      local world = newWorld()
+      themesRead(world)
+      local text = readFile(world.paths.B)
+      assert(os.rename(world.paths.B, world.paths.B .. ".tmp"))
+      local ui
+      for i = 1, 200 do
+        local name, value = debug.getupvalue(world.page.wakeup, i)
+        if not name then break end
+        if name == "ui" then ui = value end
+      end
+      for _ = 1, 30 do
+        if ui.job and ui.job.records and ui.job.read >= ui.job.total then break end
+        world.page.wakeup()
+        build(world)
+      end
+      local record
+      for _, r in ipairs(ui.job and ui.job.records or {}) do if r.mcuId == MCU_B then record = r end end
+      check(record ~= nil and record.connectFirst == true and ui.job.done ~= true, "promoted during the list: to be connected first (instrument)")
+      if not record then return end
+      assert(os.rename(world.paths.B .. ".tmp", world.paths.B))
+      local plainLoad, stops, open = _G.load, 0, false
+      _G.load = function(src, ...)
+        if src == text and stops < stopsAt then return function() stops = stops + 1 error("CPU limit", 0) end end
+        return plainLoad(src, ...)
+      end
+      local passes = 0
+      while not ui.job.done and passes < 60 do
+        passes = passes + 1
+        local ok = pcall(world.page.wakeup)
+        if not ok and not record.connectFirst and not record.error then open = true end
+      end
+      _G.load = plainLoad
+      check(not open, "promoted during the list, its read stopped: never offered before it was read")
+      local _, children = readAll(world)
+      if stopsAt == 2 then
+        check(stops == 2 and buttonFor(children, "Bravo") ~= nil, "promoted during the list, its read stopped twice: then it can be opened (" .. stops .. ")")
+      else
+        check(passes < 60 and buttonFor(children, "Bravo") == nil and stops <= 6, "promoted during the list, its read always stopped: the list ends, the row not offered (" .. stops .. ")")
+      end
+    end)
+  end
   -- A press and a build stopped part way: the list stays, and the pick gets its name on the next build.
   case("33-8", function()
     local world = newWorld({ eName = "Bravo" })
@@ -2549,6 +2640,33 @@ do
       "stopped after the write: the former theme chosen again is stored (" .. tostring(stored.model_theme_preflight) .. ", " .. tostring(stored.model_theme_inflight) .. ")")
   end)
 
+  -- The same, and the card refuses one opening right after the file has been asked which it is: what was read
+  -- then is enough.
+  case("47-5", function()
+    local world = newWorld()
+    local theme = choice(openModel(world, "Alpha (connected)"), "Theme")
+    theme.set(indexOf(theme, "Grid"))
+    local realSave = world.Target.save
+    world.Target.save = function(...) realSave(...) error("CPU limit", 0) end
+    local ok = pcall(save, world)
+    world.Target.save = realSave
+    local Store, plainOpen, refused = _G.rfsuite.require("lib/config_store.lua"), io.open, 0
+    local plainWhich = Store.whichFile
+    Store.whichFile = function(...)
+      local form, text = plainWhich(...)
+      io.open = function(p, mode)
+        if refused == 0 and string.find(p, MCU_A .. ".lua", 1, true) then refused = 1 return nil end
+        return plainOpen(p, mode)
+      end
+      return form, text
+    end
+    build(world)
+    Store.whichFile, io.open = plainWhich, plainOpen
+    check(not ok and world.session.modelPreferences.dashboard.model_theme_preflight == "system/grid" and world.page.hasUnsavedChanges() == false,
+      "stopped after the write, one opening refused: the session has what is stored ("
+        .. tostring(world.session.modelPreferences.dashboard.model_theme_preflight) .. ")")
+  end)
+
   -- Stopped between the deletion of the old file and the rename: the whole new file stands under its temporary
   -- name. That is what is stored, for the page as for the next connect. The pilot goes back to the former
   -- theme, alone or with another change; the board connects, with the page drawn again for it or the Save
@@ -2666,6 +2784,47 @@ do
       check(report ~= nil and report.ok == true and stored.model_theme_preflight == "system/urban" and stored.model_theme_inflight == "system/deck",
         tag .. "what the page shows is stored (" .. tostring(stored.model_theme_preflight) .. ", " .. tostring(stored.model_theme_inflight) .. ")")
     end)
+  end
+
+  -- A Reset all the card refuses, and the next one it takes: the themes are cleared on the page too, and a Save
+  -- after it does not bring them back. A theme chosen on the page before or between stays a change, and so does
+  -- one a refused Save was to write.
+  for _, how in ipairs({ "rename", "write" }) do
+    for _, chosen in ipairs({ "none", "before", "between", "none, a Save between" }) do
+      case("47-10 " .. how .. " " .. chosen, function()
+        local tag = "Reset all refused at the " .. how .. ", then taken, chosen: " .. chosen .. ": "
+        local world = newWorld()
+        local children = openModel(world, "Alpha (connected)")
+        local function pick() local c = choice(children, "Theme") c.set(indexOf(c, "Grid")) end
+        local function resetAll()
+          for _, c in ipairs(children) do if c.type == "button" and c.text == "Reset all" then c.press() return end end
+          error("no Reset all (instrument)")
+        end
+        local function refusing(fn)
+          local rename, open = _G.rename, io.open
+          if how == "rename" then _G.rename = function() return 1 end
+          else io.open = function(p, mode) if type(mode) == "string" and string.find(mode, "w", 1, true) then return nil, "io" end return open(p, mode) end end
+          fn()
+          _G.rename, io.open = rename, open
+        end
+        if chosen == "before" then pick() end
+        world.answer = "onConfirm"
+        refusing(resetAll)
+        children = build(world)
+        check(world.page.hasUnsavedChanges() == true, tag .. "the refused one is still open (instrument)")
+        if chosen == "between" then pick() end
+        if chosen == "none, a Save between" then refusing(function() save(world) end) children = build(world) end
+        resetAll()
+        world.answer = nil
+        check(world.MP.loadByMcuId(MCU_A, true).dashboard.model_theme_preflight == "nil", tag .. "the card has it cleared (instrument)")
+        children = build(world)
+        local keep = chosen == "before" or chosen == "between"
+        check(world.page.hasUnsavedChanges() == keep, tag .. "open changes after it (" .. tostring(world.page.hasUnsavedChanges()) .. ")")
+        local report = save(world)
+        local stored = world.MP.loadByMcuId(MCU_A, true).dashboard.model_theme_preflight
+        check(report ~= nil and report.ok == true and stored == (keep and "system/grid" or "nil"), tag .. "the Save after it (" .. tostring(stored) .. ")")
+      end)
+    end
   end
 
   -- A Save with nothing changed that the card refuses leaves nothing to ask about.
@@ -2863,14 +3022,28 @@ if selfTest then
       'putBack(owed.dashboard, stored and', 'local _ = (stored and' },
     { name = "a stopped Save taken back although it is stored", at = "47-3", '  local stored = EditTarget.readStored()\n', '  local stored = nil\n' },
     { name = "a file left under its temporary name not taken for stored", at = "47-4 drawn again", file = "src/rfsuite/app/pages/settings/dashboard/edit_target.lua",
-      '  if CS.whichFile(path) == "unfinished" then path = path .. ".tmp" end\n', '' },
+      'if form ~= "store" and form ~= "unfinished" then return nil end', 'if form ~= "store" then return nil end' },
+    { name = "a stopped Save's file opened once more", at = "47-5", file = "src/rfsuite/app/pages/settings/dashboard/edit_target.lua",
+      'path = path }, text))', 'path = path }))' },
+    { name = "a Reset all taken after a refused one leaves the theme open", at = "47-10 rename none",
+      'if whole and ui.unsaved then', 'if false then' },
+    { name = "a Reset all taken after a refused one drops a chosen theme", at = "47-10 write before",
+      'if not mark.chosen and ui.config[k] == mark.shown then', 'if true then' },
+    { name = "a refused Save after a refused Reset all taken for a choice", at = "47-10 write none, a Save between",
+      'wrote[key] = unsaved[key] or true', 'wrote[key] = true' },
+    { name = "the file's missing theme named over the chosen one", at = "20-2",
+      'if value == "nil" or DashboardLib.getThemeByPath(ui.themes, value) then value = stored[key] end', 'value = stored[key]' },
+    { name = "a former file refused once not listed as one", at = "33-9", file = "src/rfsuite/lib/config_store.lua",
+      '(fileExists(former) or hasContent(former))', 'fileExists(former)' },
+    { name = "a row opened before its second read has answered", at = "33-10 2", file = "src/rfsuite/app/pages/settings/dashboard/model_list.lua",
+      '    local prefs, info\n    -- Which file', '    record.error, record.connectFirst = nil, nil\n    local prefs, info\n    -- Which file' },
     { name = "a refused Save's values written only where they differ", at = "47-6 not drawn again",
       'if unsaved[key] or ui.config[key] ~= held[key] then', 'if ui.config[key] ~= held[key] then' },
     { name = "a refused Save's values replaced by the next build", at = "47-6 drawn again",
-      ' or (ui.unsaved ~= nil and ui.unsaved[key] == true))', ')' },
+      ' or (ui.unsaved ~= nil and ui.unsaved[key] ~= nil))', ')' },
     { name = "a refused Save's values not asked about by Back", at = "47-6 Back", '  if ui.unsaved then return true end\n', '' },
     { name = "a refused Reset all not kept in mind", at = "47-8 drawn again",
-      'for i = 1, #THEME_KEYS do ui.unsaved[THEME_KEYS[i]] = true end', '' },
+      'ui.unsaved[k] = ui.unsaved[k] or {', 'local _ = {' },
     { name = "a refused Save of no change asked about", at = "47-9", 'next(wrote) and wrote or ui.unsaved', 'wrote' },
     { name = "a stopped Reset forgotten by Back", at = "47-7 Back", '  local function toList()\n    settleOwedWrite()\n', '  local function toList()\n' },
     { name = "a stopped Reset forgotten at the close", at = "47-7 closed", '  if EditTarget then settleOwedWrite() end\n', '' },
@@ -2970,7 +3143,7 @@ if selfTest then
     { name = "the bar loses the list's id", at = "18", 'ui.recordName, ui.recordId = rowName, rowSuffix', 'ui.recordName, ui.recordId = rowName, ""' },
     { name = "a missing entry dropped once replaced", at = "11", 'if fresh or not ui.notInstalled then ui.notInstalled = {} end', 'ui.notInstalled = {}' },
     { name = "the list drawn whole", at = "28b", 'local last = math.min(#ui.rows, page * ROWS_PER_PAGE)', 'local last = #ui.rows' },
-    { name = "an older missing entry kept over the file's", at = "20", '      and (not ui.notInstalled[key] or value == stored[key]) then', '      and not ui.notInstalled[key] then' },
+    { name = "an older missing entry kept over the file's", at = "20", 'if value ~= "nil" and not DashboardLib.getThemeByPath(ui.themes, value) then', 'if value ~= "nil" and not DashboardLib.getThemeByPath(ui.themes, value) and not ui.notInstalled[key] then' },
     { name = "a cut row loses its id", at = "23", 'label = fitToWidth(rowName, SMLSIZE, nameW) .. suffix', 'label = fitToWidth(rowName .. suffix, SMLSIZE, labelW)' },
     { name = "the connected model's late name not shown", at = "24", 'if live ~= nil and record.mcuId == live and liveName ~= nil then record.name = liveName end', '' },
     { name = "Reset all drops the pending switch", at = "25", '    refreshModelHalf(ui.readFor, modelPrefs)\n  else', '    readModelHalf(ui.readFor, modelPrefs)\n  else' },

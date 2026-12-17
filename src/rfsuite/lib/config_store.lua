@@ -122,10 +122,14 @@ end
 
 -- Whether the card lists a file with content under this name, asked of the directory entry and not by
 -- opening it: a file that does not open just now is still there.
-local function hasContent(path)
-  if type(fstat) ~= "function" then return false end
+local function listedSize(path)
+  if type(fstat) ~= "function" then return 0 end
   local ok, entry = pcall(fstat, path)
-  return ok and type(entry) == "table" and (tonumber(entry.size) or 0) > 0
+  return ok and type(entry) == "table" and tonumber(entry.size) or 0
+end
+
+local function hasContent(path)
+  return listedSize(path) > 0
 end
 
 -- Whether the card answers at all: the suite's own folder is always on it. Without fstat nothing can be said,
@@ -137,6 +141,11 @@ local function cardAnswers()
   return ok and type(entry) == "table"
 end
 
+-- The last line of every file this module writes: the whole file was written, and the whole file was read.
+local TRAILER = "\n%-%- generation (%d+)[^\n]*\n$"
+
+-- The whole file or nil. A read the card breaks off ends like the end of the file, so text without the
+-- trailer is held against the size in the directory: a part of a file is no answer, as a refused opening.
 local function readWhole(path)
   local f = io.open(path, "r")
   if not f then return nil end
@@ -151,6 +160,7 @@ local function readWhole(path)
 
   local content = table.concat(parts)
   if content == "" then return nil end
+  if not string.match(content, TRAILER) and listedSize(path) > #content then return nil end
   return content
 end
 
@@ -459,7 +469,7 @@ local function currentForm(path, missed)
   local tmp = path .. TMP_SUFFIX
   for n = 1, 2 do
     text = readWhole(tmp)
-    if text ~= nil and string.match(text, "\n%-%- generation %d+[^\n]*\n$") then return "unfinished", text end
+    if text ~= nil and string.match(text, TRAILER) then return "unfinished", text end
     if n == 1 and text == nil and not migrationAllowed and not hasContent(tmp) then return nil end
   end
   if text == nil and hasContent(tmp) then return "unread" end
@@ -486,7 +496,7 @@ function M.whichFile(path)
   local form, text = currentForm(path)
   if form ~= nil then return form, text end
   local former = M.legacyPath(path)
-  if former ~= path and fileExists(former) then return "former" end
+  if former ~= path and (fileExists(former) or hasContent(former)) then return "former" end
   return nil
 end
 
@@ -563,6 +573,8 @@ end
 --- yet, instead of reading the former file in its place. It is for a caller that reads on a
 --- cadence and handles that case once itself, since the former file cannot change under it.
 ---
+--- `opts.text` is the file's text where the caller has just read it (whichFile): it is not read again.
+---
 --- `opts.fromIni` and `opts.raw` are the migration's, and apply to the in-memory read for the
 --- same reason: it has to answer what the migration would have written.
 ---
@@ -574,7 +586,7 @@ function Store:load(path, opts)
   local info = { path = path, found = false, complete = false, messages = opts and opts.messages }
   local state = { complete = true }
 
-  local src = readWhole(path)
+  local src = opts and opts.text or readWhole(path)
   local form, text = nil, nil
   if src == nil and not (opts and opts.recover == false) then
     form, text = currentForm(path, true)
@@ -616,7 +628,7 @@ function Store:load(path, opts)
   -- writes, and an open section's values are strings a pilot may put anything into. One reading
   -- `generation 99` used to be found first and pin the counter at 99 for ever, which leaves two
   -- saves inside one FAT timestamp slot looking to a reader like no save at all.
-  local seen = tonumber(string.match(src, "\n%-%- generation (%d+)[^\n]*\n$"))
+  local seen = tonumber(string.match(src, TRAILER))
   if seen then self.generation = seen end
 
   -- Text mode and an empty environment, both deliberately.
@@ -774,6 +786,17 @@ function Store:save(path, tbl, opts)
   local target = atomic and tmp or path
   if not atomic then
     emit("warn", "%s: no rename available, so the store is written in place", tostring(path))
+  end
+
+  -- Nothing under the real name, and a save before this one left the store under the temporary name, which is
+  -- opened for writing next: it takes its own name first. Where the card does not let it, or does not give
+  -- it, this save fails and the only copy stays.
+  if atomic and not fileExists(path) and not hasContent(path) then
+    local form = currentForm(path)
+    if form == "unread" or (form == "unfinished" and not renameFile(tmp, path)) then
+      emit("error", "%s: holds the store and could not be renamed to %s", tostring(tmp), tostring(path))
+      return false, "rename"
+    end
   end
 
   local f, err = io.open(target, "w")

@@ -114,8 +114,9 @@ it for another page.
   while a flight controller is connected, holds none of those values and does not decide the
   answer.
 - A card from an earlier version may hold per-model theme settings saved while a flight
-  controller was connected. Such a model keeps using them, and they are listed under *Per-Model
-  Settings*, until its own settings are switched off on its page there.
+  controller was connected. Such a model keeps using them until its own settings are switched off
+  on its page under *Per-Model Settings*. They stay stored and listed there after that, and can be
+  reset.
 - A card from an earlier version may also hold, in the radio's own settings, a copy of a value
   that was saved for a model. Earlier versions removed that copy whenever the theme was saved for
   a model; this one does not, because such a copy cannot be told apart from a standard value set

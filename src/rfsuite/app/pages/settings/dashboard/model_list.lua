@@ -93,7 +93,6 @@ function M.newJob()
   local function readRecord(record)
     -- Counted before the read, since a stopped one does not come back here.
     record.reads = (record.reads or 0) + 1
-    record.error, record.connectFirst = nil, nil
     local prefs, info
     -- Which file is the store is asked now: a connect since the listing may have brought it under its name.
     local form = "store"
@@ -106,6 +105,8 @@ function M.newJob()
     if err ~= nil and isLimitStop(err) then error(err, 0) end
     local read = type(info) == "table" and info.found and not err and type(prefs) == "table"
     if read then summarise(record, prefs, Lib) end
+    -- What the row says changes only here, with the answer: a stopped read leaves it as it was.
+    record.error, record.connectFirst = nil, nil
     if form ~= "store" then
       -- Read for its name alone, and listed without one where a large former file costs more than a call
       -- may, or where a first save was cut off while it was written: the connect brings the file under the
@@ -124,9 +125,13 @@ function M.newJob()
       -- each is asked once more, one per step, before the list is given out.
       while job.again and job.again <= job.total do
         local record = job.records[job.again]
-        if record.connectFirst and not record.asked then
-          record.asked = true
+        local asked = record.asked or 0
+        if record.connectFirst and asked <= STOPS_AT_ONE_STORE then
+          -- Counted before and closed after: a stopped one is asked again, as often as a first read is.
+          record.asked = asked + 1
+          if asked == 0 then record.reads = nil end
           if CS.whichFile(record.path) == "store" then readRecord(record) end
+          record.asked = STOPS_AT_ONE_STORE + 1
           return false
         end
         job.again = job.again + 1

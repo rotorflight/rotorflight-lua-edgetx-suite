@@ -4149,6 +4149,7 @@ return {
         scope_standard = "Standard values for all models",
         model_store_missing = "Connect the flight controller to save this model's settings",
         model_changed = "The model edited here changed; nothing was saved. Check the values and save again.",
+        not_drawn = "The settings were not on the page; nothing was saved. Check the values and save again.",
         model_needs_connection = "Only with this model connected",
         theme_settings_load_failed = "This theme's settings could not be loaded",
         model_store_unavailable = "model settings store not available",

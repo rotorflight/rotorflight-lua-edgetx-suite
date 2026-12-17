@@ -694,7 +694,7 @@ local function refreshModelHalf(id, prefs, fresh)
   local moved = held == nil
   for i = 1, #MODEL_KEYS do
     local key = MODEL_KEYS[i]
-    local pending = held ~= nil and (ui.config[key] ~= held[key] or (ui.unsaved ~= nil and ui.unsaved[key] == true))
+    local pending = held ~= nil and (ui.config[key] ~= held[key] or (ui.unsaved ~= nil and ui.unsaved[key] ~= nil))
     if held ~= nil and held[key] ~= stored[key] then moved = true end
     if not pending then ui.config[key] = stored[key] end
   end
@@ -704,12 +704,11 @@ local function refreshModelHalf(id, prefs, fresh)
   if fresh or not ui.notInstalled then ui.notInstalled = {} end
   for i = 1, #THEME_KEYS do
     local key = THEME_KEYS[i]
-    local value = stored[key]
-    if value == "nil" or DashboardLib.getThemeByPath(ui.themes, value) then value = ui.config[key] end
-    -- A missing theme the file holds now is the one offered; an older one, replaced by an installed
-    -- theme, stays offered for the visit.
-    if value ~= "nil" and not DashboardLib.getThemeByPath(ui.themes, value)
-      and (not ui.notInstalled[key] or value == stored[key]) then
+    local value = ui.config[key]
+    if value == "nil" or DashboardLib.getThemeByPath(ui.themes, value) then value = stored[key] end
+    -- The missing theme chosen on the page is the one offered, since a Save writes it, else the one the file
+    -- holds now; an older one, replaced by an installed theme, stays offered for the visit.
+    if value ~= "nil" and not DashboardLib.getThemeByPath(ui.themes, value) then
       ui.notInstalled[key] = value
     end
   end
@@ -905,6 +904,19 @@ local function resetOverrides(i18n, key, whole)
   end
   if saveModel(i18n) then
     log("info", "model page: %s reset (%s)", tostring(ui.readFor), key and tostring(key) or (whole and "all" or "settings"))
+    -- What a Reset all refused before this one kept open is done now: a theme nobody has changed on the page
+    -- is the one cleared here, not a change.
+    if whole and ui.unsaved then
+      for i = 1, #THEME_KEYS do
+        local k = THEME_KEYS[i]
+        local mark = ui.unsaved[k]
+        if type(mark) == "table" then
+          if not mark.chosen and ui.config[k] == mark.shown then ui.config[k] = modelDashboard[k] end
+          ui.unsaved[k] = nil
+        end
+      end
+      if next(ui.unsaved) == nil then ui.unsaved = nil end
+    end
     -- What is stored now is the baseline; the switch and theme changed on the page and not saved
     -- yet stay as they are, after a single Reset and after Reset all.
     refreshModelHalf(ui.readFor, modelPrefs)
@@ -913,7 +925,10 @@ local function resetOverrides(i18n, key, whole)
     -- As after a refused Save: the file may have taken the cleared themes all the same.
     if whole then
       ui.unsaved = ui.unsaved or {}
-      for i = 1, #THEME_KEYS do ui.unsaved[THEME_KEYS[i]] = true end
+      for i = 1, #THEME_KEYS do
+        local k = THEME_KEYS[i]
+        ui.unsaved[k] = ui.unsaved[k] or { shown = ui.config[k], chosen = ui.config[k] ~= (ui.held or {})[k] }
+      end
     end
   end
   ui.writeOwed = nil
@@ -1233,7 +1248,7 @@ function M.onSave(ctx)
     for i = 1, #THEME_KEYS do
       local key = THEME_KEYS[i]
       if unsaved[key] or ui.config[key] ~= held[key] then
-        wrote[key] = true
+        wrote[key] = unsaved[key] or true
         d[key] = ui.config[key]
       end
     end

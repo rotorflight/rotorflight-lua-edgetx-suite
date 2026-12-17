@@ -76,7 +76,8 @@ end
 -- Only a store under its own name is edited here. One still in the former format, and one whose last save
 -- stopped before its rename, are the connect's to bring under it (lib/config_store.lua whichFile): until
 -- then the model has no table, and nothing here writes beside or over the only file it has.
-local function readPicked(target)
+-- `text`: the file's text where the caller has just read it.
+local function readPicked(target, text)
   local CS = configStore()
   local P = modelStore()
   if not (CS and P) then return nil, "unavailable" end
@@ -87,7 +88,9 @@ local function readPicked(target)
     return nil, "missing_mcu_id"
   end
   local store = CS.new({ name = "model preferences", schema = P.MODEL_SCHEMA })
-  local prefs, info = store:load(target.path, { recover = false, legacy = false, messages = {} })
+  local opts = { recover = false, legacy = false, messages = {} }
+  opts.text = text
+  local prefs, info = store:load(target.path, opts)
   -- A read cut off at the instruction limit (the tool runs inside the dashboard there) is no
   -- verdict on the file: the stop is raised on, as the settings page does with its own loads, and
   -- the next build reads again.
@@ -172,8 +175,9 @@ function M.readStored()
   local P = modelStore()
   local path = target.path or (P and P.buildPath(target.mcuId))
   if not CS or type(path) ~= "string" then return nil end
-  if CS.whichFile(path) == "unfinished" then path = path .. ".tmp" end
-  return (readPicked({ mcuId = target.mcuId, path = path }))
+  local form, text = CS.whichFile(path)
+  if form ~= "store" and form ~= "unfinished" then return nil end
+  return (readPicked({ mcuId = target.mcuId, path = path }, text))
 end
 
 function M.picked()

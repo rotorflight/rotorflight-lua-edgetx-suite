@@ -1747,6 +1747,7 @@ for _, case in ipairs({ { away = 5 }, { away = 0 }, { away = 0, stale = true }, 
   w.armed = true
   run(widget, 50)
   local older = _G.rfsuite.session.modelPreferences
+  local olderTheme = older.dashboard.model_theme_preflight
   w.linkDown = true
   run(widget, 10)
   if case.stale then _G.rfsuite.session.modelPreferences = older end
@@ -1779,6 +1780,8 @@ for _, case in ipairs({ { away = 5 }, { away = 0 }, { away = 0, stale = true }, 
   local function theme(p) return type(p) == "table" and type(p.dashboard) == "table" and p.dashboard.model_theme_preflight or nil end
   if case.refused == 1000 then
     check(session.mcu_id == mcu and alertType() == 1 and session.modelPreferences.loadError ~= nil, "saved while away, never read: the older settings, marked")
+    check(olderTheme ~= "system/grid" and theme(session.modelPreferences) == olderTheme, "saved while away, never read: the older theme, not the one of the read that failed",
+      tostring(theme(session.modelPreferences)))
     check(select(2, Target.current()) ~= session.modelPreferences, "saved while away, never read: the page does not take them")
     Target.clear()
     goto next

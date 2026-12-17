@@ -812,6 +812,9 @@ local function run()
         local refused = saveOn(menuBar)
         check(refused ~= nil and refused.ok ~= true and drawBar() == nil, "Info bar, file unreadable: the Save is refused, no field drawn")
         put(good)
+        refused = saveOn(menuBar)
+        check(refused ~= nil and refused.ok ~= true and string.find(tostring(refused.message), "not on the page", 1, true) ~= nil,
+          "Info bar, readable again and not drawn: nothing saved, and the model is not said to have changed (" .. tostring(refused and refused.message) .. ")")
         side = drawBar()
         check(side ~= nil and side.get() == want, "Info bar, file readable again: the change is still on the page")
         local report = saveOn(menuBar)
@@ -1051,6 +1054,7 @@ if selfTest then
     { name = "the theme's module made anew after a failed read", file = PAGE,
       'if edited == nil and scope == "model" and pickOnSession() and ui.activeModule ~= nil', 'if false and ui.activeModule ~= nil' },
     { name = "a failed read not tried again by the page's build", file = PAGE, '  ensureDeps()\n  retryFailedRead()\n  ui.builtKey = nil', '  ensureDeps()\n  ui.builtKey = nil' },
+    { name = "a page not drawn said to be another model's", file = PAGE, 'message = ui.builtKey == nil', 'message = false' },
     { name = "a failed read tried again for any model", 'if picked and picked.mcuId == readFor then', 'if picked then' },
     { name = "a board identifying saved without the reload signal",
       'if s.mcu_id == id and type(P.bumpReloadCounter) == "function" then', 'if false then' },
@@ -1081,6 +1085,7 @@ if selfTest then
   -- The code as it is first: a check that fails without any change would count every change as caught.
   local clean, cleanErr = pcall(run)
   if not clean or failures > 0 then
+    Stubs.releaseCard()
     print(string.format("FAIL self-test: %d of %d checks fail without a change%s", failures, checks, clean and "" or (" (raised: " .. tostring(cleanErr) .. ")")))
     os.exit(1)
   end
@@ -1108,8 +1113,9 @@ if selfTest then
   os.exit(0)
 end
 
-run()
+local ran, runErr = pcall(run)
 Stubs.releaseCard()
+if not ran then error(runErr, 0) end
 if failures > 0 then
   print(string.format("%d of %d checks failed", failures, checks))
   os.exit(1)

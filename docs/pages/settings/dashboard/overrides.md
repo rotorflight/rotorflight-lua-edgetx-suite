@@ -28,7 +28,7 @@ first page.
 | Row | What it shows |
 | --- | --- |
 | *(the model's name)* | The craft name its flight controller reported when it was last connected. A model without one reads *Unnamed* and the first eight characters of its flight controller's id, for example *Unnamed (3a7f21c4)*; two models of the same name both get those eight characters. Where another model's id starts with the same eight, the whole id is shown. The button beside it says what the model uses and opens its page: *own theme:* and the theme, *own phase themes* where it chose a theme only for flying or after the flight, *theme missing* where a theme it chose for any phase is not installed, the number of theme settings that are *different*, *own settings off*, or *Standard*. |
-| *Unreadable* | A model whose file on the card cannot be read, with the first eight characters of its id, or the whole id as above. It cannot be opened, except while it is the connected one: its page then starts from the standard values, and a *Save* writes the file anew. |
+| *Unreadable* | A model whose file on the card cannot be read, with the first eight characters of its id, or the whole id as above. It cannot be opened, with one exception: where the file itself is broken and the model is the connected one, its page starts from the standard values, and a *Save* writes the file anew. Where the card only did not give the file just then, nothing is written over it: open the page again, and take the card out and check it if the row stays. |
 
 A model appears while its flight controller is connected, and stays in the list once it has a file on
 the card. The file is written when the flight controller is connected with the tool opened on its own
@@ -50,7 +50,7 @@ it.
 | Setting | What it does |
 | --- | --- |
 | Own settings for this model | Turns the model's own theme and theme settings on. Off, the model shows the standard; what it stored is kept. |
-| Theme | Only while *Own settings for this model* is on. The model's theme for the whole flight; *Disabled* keeps the standard theme. A stored theme that is not installed reads as its folder name and *(not installed)*, and stays stored until another theme is picked. |
+| Theme | Only while *Own settings for this model* is on. The model's theme for the whole flight; *Disabled* keeps the standard theme. A stored theme that is not installed reads as its folder name and *(not installed)*, and stays stored until another theme is picked or *Reset all* clears it. |
 | Inflight Override, Postflight Override | Only while *Per-Phase Themes* is on, on *Theme*. A different theme for that phase; *Use theme above* is the model's theme where it has one, and otherwise the radio's theme for that phase. |
 | *(one row per theme the model draws)* | Under *Edit for this model*. The flight phases the theme is drawn in and a button with the theme's name that opens its settings for this model, under the same coloured bar. A theme of the pilot's own whose settings cannot be edited for a model that is not connected reads *Only with this model connected* instead. |
 | *(one row per setting)* | Under *Different from standard*. The theme, the setting and the model's value, followed by the standard value it replaces — *standard* and the radio's value, or *theme default* where the radio has none. |

@@ -177,6 +177,76 @@ for _, store in ipairs(STORES) do
   io.open, io.read = plainOpen, plainRead
   check(shortened and got == store.new, store.name .. ", one short read of a cut off save: it still counts (" .. tostring(got) .. ")")
 
+  -- A read the card breaks off after some bytes, which looks like the end of the file. While the tool loads:
+  -- the cut off save beside its former file, its first opening refused and every read after it broken off; and
+  -- the store alone, every read of it broken off. A later load finds what was there.
+  for _, card in ipairs({ ".tmp", "" }) do
+    fresh()
+    Stubs.clearCard()
+    store.save(store.new)
+    path = store.path()
+    if card == ".tmp" then
+      assert(os.rename(path, path .. ".tmp"))
+      putFormer(store, path)
+    end
+    fresh()
+    store.path()
+    local realOpen, realRead, realStat, opened, handles, given = io.open, io.read, _G.fstat, 0, {}, {}
+    _G.fstat = function(name)
+      if name == _G.rfsuite.paths.core then return { size = 0 } end
+      local f = realOpen(name, "rb")
+      if not f then return nil end
+      local size = f:seek("end")
+      f:close()
+      return { size = size }
+    end
+    io.open = function(name, mode, ...)
+      local reads = name == path .. card and not string.find(mode or "r", "[wa+]")
+      if reads then opened = opened + 1 end
+      if reads and card == ".tmp" and opened == 1 then return nil, "io" end
+      local f, why = realOpen(name, mode, ...)
+      if f and reads then handles[f] = true end
+      return f, why
+    end
+    io.read = function(f, ...)
+      if not handles[f] then return realRead(f, ...) end
+      if given[f] then return "" end
+      given[f] = true
+      local part = realRead(f, ...)
+      return type(part) == "string" and string.sub(part, 1, 40) or part
+    end
+    store.read()
+    io.open, io.read, _G.fstat = realOpen, realRead, realStat
+    fresh()
+    got = store.read()
+    check(next(given) ~= nil and got == store.new, store.name .. ", every read of the " .. (card == "" and "store" or "cut off save") .. " broken off at a load: it is kept (" .. tostring(got) .. ")")
+  end
+
+  -- The store is there under its temporary name alone and the card refuses to rename it: a save that the card
+  -- then cannot write leaves it, and one after the card takes the rename again stores its value.
+  fresh()
+  Stubs.clearCard()
+  store.save(store.new)
+  path = store.path()
+  assert(os.rename(path, path .. ".tmp"))
+  fresh()
+  do
+    local realRename, realWrite = _G.rename, io.write
+    _G.rename = function() return 1 end
+    io.write = function(f, ...) if io.type(f) == "file" then return nil, "full" end return realWrite(f, ...) end
+    local wrote = store.save(store.own)
+    _G.rename, io.write = realRename, realWrite
+    fresh()
+    got = store.read()
+    check(not wrote and got == store.new, store.name .. ", a save over the only copy fails: the copy is kept (" .. tostring(got) .. ")")
+    assert(os.rename(path, path .. ".tmp"))
+    fresh(true)
+    wrote = store.save(store.own)
+    fresh()
+    got = store.read()
+    check(wrote and got == store.own, store.name .. ", a save beside the only copy: stored (" .. tostring(got) .. ")")
+  end
+
   -- Only the former file is there, and the card answers nothing at all, neither an opening nor a directory
   -- entry, while a widget loads. Then it lists the file and does not open it: a model's settings say so. Once it
   -- answers again, the same widget finds the file.
@@ -273,6 +343,8 @@ if selfTest then
     { name = "migrated over a cut off save", 'if form == "unfinished" or form == "unread" then return false end', 'if form == "unread" then return false end' },
     { name = "migrated over a store the card does not give", 'if form == "unfinished" or form == "unread" then return false end', 'if form == "unfinished" then return false end' },
     { name = "a torn temporary file taken for the store", 'if text ~= nil and string.match(text,', 'if text ~= nil or string.match("",' },
+    { name = "a part of a file taken for the whole", 'if not string.match(content, TRAILER) and listedSize(path) > #content then return nil end', '' },
+    { name = "a save over the only copy", 'if atomic and not fileExists(path) and not hasContent(path) then', 'if false then' },
     { name = "a former file the card does not give taken for empty", 'if src == nil and hasContent(iniPath) then return false end', '' },
     { name = "a former file not given said to be missing", '    if hasContent(iniPath) then\n      info.unread = true\n      return nil\n    end\n', '' },
     { name = "a former file kept in mind as missing from a look the card did not answer", 'if cardAnswers() then self.legacyGone[iniPath] = true end', 'self.legacyGone[iniPath] = true' },
