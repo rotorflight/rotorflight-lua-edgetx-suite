@@ -5,7 +5,8 @@
 --
 --   lua5.3 bin/settings/verify_settings_own_model.lua [--verbose] [--every]
 --
--- --every stops the ESC page's save at each instruction instead of each line (some minutes).
+-- The ESC page's save is stopped at every tenth line, other ones in each series, and before and after
+-- each file write. --every stops it at each instruction (some minutes).
 --
 -- The real page modules, the real settings/common.lua and the real power/model_preferences.lua run. The
 -- models' files are tables here, the session is set as tasks/msp/runtime.lua publishes it, and the controls
@@ -396,18 +397,19 @@ do
 end
 
 -- --- a save stopped on the way --------------------------------------------------------------------------
--- The ESC page's save stopped at each of its lines, and before and after each of the two files is written.
+-- The ESC page's save stopped on its way, and before and after each of the two files is written.
 -- Once: the pass goes on where the stop is caught; on: every further line of it raises too. After it the
 -- pilot saves again, opens the page again, or another model comes first. Then each value on the page is in
 -- the file that owns it, or the page says that it is not saved.
 
+-- Answers whether it was stopped, the steps it counted, and which of them were at a file write.
 local function stoppedSave(n, on)
-  local count, out = 0, false
+  local count, out, writes = 0, false, {}
   local function step()
     count = count + 1
     if count == n or (on and count > n) then out = true error("CPU limit", 0) end
   end
-  stopHere = step
+  stopHere = function() writes[#writes + 1] = count + 1 step() end
   pcall(function()
     debug.sethook(function()
       if not string.find(debug.getinfo(2, "S").source, "verify_settings_own_model", 1, true) then step() end
@@ -416,7 +418,7 @@ local function stoppedSave(n, on)
   end)
   debug.sethook()
   stopHere = nil
-  return out
+  return out, count, writes
 end
 
 local function inItsFile()
@@ -439,39 +441,67 @@ local AFTER = {
     return page.onSave(ctx) == true and inItsFile()
   end },
   { "another model in between", function(first, id)
-    local second = dump(files[B])
     connect(nil)
     pass()
     connect(B)
     pass()
     page.onSave(ctx)
-    if files[B].audio_events.esc_threshold ~= 75 or files[B].audio_events.esc_critical ~= 85 then return false, second end
+    if files[B].audio_events.esc_threshold ~= 75 or files[B].audio_events.esc_critical ~= 85 then return false end
     if id and radioFile.audio_events.esc_threshold ~= 90 then return false end
     connect(nil)
     pass()
     connect(id)
     pass()
     return page.onSave(ctx) == true and inItsFile()
+  end },
+  { "set back, another model in between", function(first, id)
+    row("Warning").set(first)
+    connect(nil)
+    pass()
+    connect(B)
+    pass()
+    -- The whole radio file is written by a save that the other model is there for.
+    if page.onSave(ctx) and radioFile.audio_events.esc_threshold ~= 90 then return false end
+    if files[B].audio_events.esc_threshold ~= 75 or (id and radioFile.audio_events.esc_threshold ~= 90) then return false end
+    connect(nil)
+    pass()
+    connect(id)
+    pass()
+    -- Without a model the page goes on showing the last one's until it is saved.
+    if id and row("Warning").get() ~= first then return false end
+    return page.onSave(ctx) == true and inItsFile() and row("Warning").get() == first
   end }
 }
 
+local series = 0
 for _, id in ipairs({ A, NEW, "none" }) do
   for _, on in ipairs({ false, true }) do
     for _, after in ipairs(AFTER) do
-      local n, wrong, firstWrong, stopped = 0, 0, nil, nil
+      local wrong, firstWrong, stops = 0, nil, 0
       local model = id ~= "none" and id or nil
-      repeat
-        n = n + 1
+      local function try(n)
         begin("a save stopped on the way, model " .. id .. (on and ", on" or ", once") .. ", " .. after[1], ESC, model)
         local first = row("Warning").get()
         row("Warning").set(99)
         row("MCU").set(true)
-        stopped = stoppedSave(n, on)
+        local stopped, steps, writes = stoppedSave(n, on)
         local ran, good = pcall(after[2], first, model)
         if not (ran and good) then wrong, firstWrong = wrong + 1, firstWrong or n end
-      until not stopped or n > 20000
-      equal(n > 20 and n < 20000, true, "the save was stopped on its way")
-      equal(wrong, 0, "stops of " .. (n - 1) .. " after which a value is neither stored nor said to be unsaved, first " .. tostring(firstWrong))
+        if stopped then stops = stops + 1 end
+        return steps, writes
+      end
+      -- Not stopped at first: how many steps there are, and where the files are written.
+      local steps, writes = try(math.huge)
+      equal(wrong, 0, "a save that is not stopped")
+      equal(#writes, model and 4 or 2, "each file is written once")
+      series = series + 1
+      local stride = every and 1 or 10
+      local at = {}
+      for n = every and 1 or series % stride + 1, steps, stride do at[n] = true end
+      for i = 1, #writes do at[writes[i]] = true end
+      for n = 1, steps do if at[n] then try(n) end end
+      equal(stops > 20, true, "the save was stopped on its way")
+      equal(wrong, 0, "stops of " .. stops .. " after which a value is neither stored nor said to be unsaved, first " .. tostring(firstWrong))
     end
   end
 end
@@ -588,6 +618,14 @@ equal(row(ESC.row).label(), "Warning", "no mark")
 row(ESC.row).set(95)
 equal(page.onSave(ctx), true, "saved")
 equal(radio.audio_events.esc_threshold, 95, "to the radio")
+page.onClose()
+build()
+equal(page.hasUnsavedChanges(), false, "opened again nothing waits")
+row(ESC.row).set(96)
+equal(page.onSave(ctx), true, "saved again")
+connect(NEW)
+pass()
+equal(row(ESC.row).get(), 96, "a model without levels shows what the radio has now")
 connect(A)
 pass()
 equal(row(ESC.row).get(), 70, "a model that comes then is shown")

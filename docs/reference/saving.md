@@ -246,7 +246,8 @@ model only. When another model is there, or one has come where none was known:
   that these settings were not loaded for the connected model. Nothing is written. On the ESC page
   that includes the radio's settings, and the notice says *Nothing on this page was saved*.
   Opening the page again loads the model's settings; changes not saved can be lost. On
-  *Preferences* a setting changed and set back counts as changed.
+  *Preferences* a setting changed and set back counts as changed, on the ESC page a level does so after
+  a save that was stopped on the way.
 
 While no model is known, a change made for a model is refused with *Connect the flight controller to
 save this model's settings*; it can be saved when the same one is back after a short loss, while the

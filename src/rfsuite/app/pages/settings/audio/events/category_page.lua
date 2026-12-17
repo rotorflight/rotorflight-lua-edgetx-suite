@@ -1074,10 +1074,10 @@ function M.new(sectionKey)
   -- ui.config holds the values by their key, and beside them `loaded`, the values as they were read,
   -- which tell a field the pilot changed from one that merely carries what it was loaded with,
   -- `readFor`, the model the levels were read for (nil without one), `own`, the levels that are that
-  -- model's own and not the radio's, and `radio`, the radio's levels as they were read or last stored
-  -- from here: a save that failed or was stopped leaves its values in `prefs`, which are then not known
-  -- to be in the radio's file. All of it is put in place by one
-  -- assignment, so that a pass stopped on the way leaves the page as it was.
+  -- model's own and not the radio's, and `radio`, the radio's levels as `prefs` had them when the page was
+  -- opened or reloaded, or as this page has stored them since: a save that failed or was stopped leaves
+  -- its values in `prefs`, also where the radio's file does not have them. All of it is put in place by
+  -- one assignment, so that a pass stopped on the way leaves the page as it was.
   local function copyFromPrefs(prefs, modelOnly)
     local audio_events = (prefs and prefs.audio_events) or {}
     local modelEvents = modelAudioEvents(false)
@@ -1134,7 +1134,9 @@ function M.new(sectionKey)
 
   -- ui.owed is set while a save is not known to be in its file: the key of the model it is for, or ""
   -- once only the radio's file is left. A save stopped on the way leaves it standing, and then the next
-  -- one writes again, also where the session's table holds the value already.
+  -- one for that model writes again, also where the session's table holds the value already. It is one
+  -- note, of the last save, and lives as long as this page's instance; the alerts setup opens a new one
+  -- for each step.
   local function modelOwed()
     return ui.config.readFor ~= nil and ui.owed == ui.config.readFor
   end
@@ -1306,6 +1308,9 @@ function M.new(sectionKey)
             modelPrevious[field.key] = modelEvents[field.key]
           end
           modelEvents[field.key] = ui.config[field.key]
+          -- The radio's whole file is written below: its level goes in as the page knows it, not as a save
+          -- that failed has left it.
+          ctx.preferences.audio_events[field.key] = ui.config.radio[field.key]
         else
           if field.scope == "model" then radioLevels[#radioLevels + 1] = field.key end
           ctx.preferences.audio_events[field.key] = ui.config[field.key]
@@ -1369,7 +1374,8 @@ function M.new(sectionKey)
         -- What is stored now is no edit any more (modelFieldsEdited).
         for i = 1, #radioLevels do
           local key = radioLevels[i]
-          ui.config.radio[key], loaded[key] = ui.config[key], ui.config[key]
+          ui.config.radio[key] = ui.config[key]
+          loaded[key] = ui.config[key]
         end
       end
     else
