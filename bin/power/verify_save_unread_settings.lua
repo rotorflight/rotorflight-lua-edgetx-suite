@@ -416,6 +416,40 @@ local function otherWriters()
   end
 end
 
+-- The load itself, in a state that may write the card (the tool opened on its own, the background script) and in
+-- one that may not (the dashboard): a read stopped at the instruction limit keeps the file and is marked, with the
+-- card answering normally after the stop; a broken file and a file missing a key are completed by the load where
+-- it may write, and a new model gets its file there.
+local function loadChecks()
+  for _, writes in ipairs({ true, false }) do
+    local tag = writes and "a state that may write: " or "a state that may not write: "
+    newWorld()
+    seed()
+    _G.rfsuite.require("lib/config_store.lua").allowMigration(writes)
+    local store = modelStore()
+    stopAt("chunk", false)
+    local prefs = store.loadByMcuId(w.id, true)
+    debug.sethook()
+    check(w.stopped and prefs.loadError ~= nil, tag .. "a stopped read is marked")
+    check(bytes(w.path) == w.before, tag .. "a stopped read keeps the file")
+    local f = assert(cardOpen(w.path, "w")) f:write("return { battery = {\n") f:close()
+    prefs = store.loadByMcuId(w.id, true)
+    local held = assert(load(bytes(w.path)) or function() end)()
+    check(prefs.loadError == nil and (not writes or type(held) == "table"), tag .. "a broken file is not marked" .. (writes and ", and the load writes it anew" or ""))
+    local text, cut = string.gsub(w.before, "\n%s*model_theme_inflight = [^\n]*", "")
+    assert(cut == 1, "model_theme_inflight not in the file")
+    f = assert(cardOpen(w.path, "w")) f:write(text) f:close()
+    prefs = store.loadByMcuId(w.id, true)
+    held = assert(load(bytes(w.path)))()
+    check(prefs.loadError == nil and (held.dashboard.model_theme_inflight ~= nil) == writes, tag .. "a file missing a key " .. (writes and "is completed" or "is left as it is"))
+    assert(os.remove(w.path))
+    prefs = store.loadByMcuId(w.id, true)
+    local made = cardOpen(w.path, "rb")
+    if made then made:close() end
+    check(prefs.loadError == nil and (made ~= nil) == writes, tag .. "a new model " .. (writes and "gets its file" or "is answered from the defaults"))
+  end
+end
+
 local function allCases()
   for _, spec in ipairs(PAGES) do
     scenario(spec, "control", 10)
@@ -433,6 +467,7 @@ local function allCases()
   writerChecks()
   driveChecks()
   otherWriters()
+  loadChecks()
 end
 
 -- Each mutation runs with the other guards still in place.
@@ -470,6 +505,8 @@ if arg[1] == "--self-test" then
         scenario(spec, "stopped", 0)
       end)
   end
+  undo("the load writes over a stopped read", { "lib/model_preferences.lua" },
+    "not info.unread and not stopped and", "not info.unread and", loadChecks)
   undo("flight list invents missing settings", { "widgets/dashboard/inflight/drive.lua" },
     'if type(prefs) ~= "table" then return false, "unread" end',
     'prefs = prefs or {}', driveChecks)

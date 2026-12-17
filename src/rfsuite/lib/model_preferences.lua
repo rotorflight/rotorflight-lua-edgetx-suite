@@ -346,7 +346,10 @@ function M.loadByMcuId(mcuId, force)
     local settled = info.found
     unread = unread or info.unread
     if not info.found then missing = prefs end
-    if ConfigStore.migrationAllowed() and not info.unread and (not info.found or not info.complete) then
+    -- The file is there and was not read, because the instruction limit stopped it: these are the declared
+    -- defaults, and nothing may save them over the file, this load included.
+    local stopped = info.error and string.find(info.error, "CPU limit", 1, true)
+    if ConfigStore.migrationAllowed() and not info.unread and not stopped and (not info.found or not info.complete) then
       local ok, err = store:save(path, prefs)
       if ok then
         settled = true
@@ -368,11 +371,10 @@ function M.loadByMcuId(mcuId, force)
       local readFrom = info.legacy and ConfigStore.legacyPath(path) or path
       logD("loadByMcuId: loaded from disk %s (force=%s, override=%s, preflight=%s)",
         readFrom, tostring(force), tostring(d.model_override), tostring(d.model_theme_preflight))
-      -- The file is there and was not read, because the widget's instruction limit stopped it: these are
-      -- the declared defaults, and a page that saves them would put them over the file. The mark is no
-      -- section of the schema, so a save does not write it. A file that is broken gets none: it will not
-      -- read any better later, and a save repairs it.
-      if info.error and string.find(info.error, "CPU limit", 1, true) then prefs.loadError = info.error end
+      -- A stopped read (above) is marked, so that no page saves it either. The mark is no section of the
+      -- schema, so a save does not write it. A file that is broken gets none: it will not read any better
+      -- later, and a save repairs it.
+      if stopped then prefs.loadError = info.error end
       -- An older copy in the former format, while the current file is there and was not read.
       if info.legacy and info.unread then prefs.loadError = "the current file could not be read" end
       return prefs, path
