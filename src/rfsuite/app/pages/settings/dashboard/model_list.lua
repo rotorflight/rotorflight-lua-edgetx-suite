@@ -106,14 +106,16 @@ function M.newJob()
     local read = type(info) == "table" and info.found and not err and type(prefs) == "table"
     if read then summarise(record, prefs, Lib) end
     -- What the row says changes only here, with the answer: a stopped read leaves it as it was.
-    record.error, record.connectFirst = nil, nil
     if form ~= "store" then
       -- Read for its name alone, and listed without one where a large former file costs more than a call
       -- may, or where a first save was cut off while it was written: the connect brings the file under the
       -- store's name, or makes it (edit_target.lua).
       record.connectFirst, job.again = true, 1
-    elseif not read then
-      record.error = tostring(err or "not found")
+      record.error = nil
+    else
+      -- The error before the other mark goes: without either the row is offered.
+      record.error = not read and tostring(err or "not found") or nil
+      record.connectFirst = nil
     end
   end
 

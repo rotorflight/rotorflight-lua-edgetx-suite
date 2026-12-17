@@ -122,14 +122,15 @@ end
 
 -- Whether the card lists a file with content under this name, asked of the directory entry and not by
 -- opening it: a file that does not open just now is still there.
+-- nil where it is not listed, or this state cannot ask.
 local function listedSize(path)
-  if type(fstat) ~= "function" then return 0 end
+  if type(fstat) ~= "function" then return nil end
   local ok, entry = pcall(fstat, path)
-  return ok and type(entry) == "table" and tonumber(entry.size) or 0
+  return ok and type(entry) == "table" and tonumber(entry.size) or nil
 end
 
 local function hasContent(path)
-  return listedSize(path) > 0
+  return (listedSize(path) or 0) > 0
 end
 
 -- Whether the card answers at all: the suite's own folder is always on it. Without fstat nothing can be said,
@@ -160,7 +161,7 @@ local function readWhole(path)
 
   local content = table.concat(parts)
   if content == "" then return nil end
-  if not string.match(content, TRAILER) and listedSize(path) > #content then return nil end
+  if not string.match(content, TRAILER) and (listedSize(path) or 0) > #content then return nil end
   return content
 end
 
@@ -412,6 +413,8 @@ function Store:loadLegacy(path, opts, info, state)
   if iniPath == path or self.legacyGone[iniPath] then return nil end
 
   local src = readWhole(iniPath)
+  -- One refusal is not the end of it: a caller may save the defaults this would leave it with.
+  if src == nil and hasContent(iniPath) then src = readWhole(iniPath) end
   if src == nil then
     if hasContent(iniPath) then
       info.unread = true
@@ -806,6 +809,11 @@ function Store:save(path, tbl, opts)
   end
   local wrote, writeErr = io.write(f, body)
   io.close(f)
+  -- The last part reaches the card only with the close, which does not say whether it did. The directory does.
+  if wrote then
+    local size = listedSize(target)
+    if size ~= nil and size ~= #body then wrote, writeErr = nil, "short write" end
+  end
 
   if not wrote then
     if atomic and fileExists(tmp) then

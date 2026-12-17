@@ -473,6 +473,9 @@ function M.recordModelName(mcuId, prefs, name)
     if type(target) ~= "table" then return false, "unavailable" end
   end
 
+  -- The defaults of a file that was not read: saved for the name's sake they would replace it.
+  if target.loadError ~= nil then return false, "unread" end
+
   local section = target[CRAFT_SECTION]
   if type(section) ~= "table" then
     section = {}

@@ -222,6 +222,47 @@ for _, store in ipairs(STORES) do
     check(next(given) ~= nil and got == store.new, store.name .. ", every read of the " .. (card == "" and "store" or "cut off save") .. " broken off at a load: it is kept (" .. tostring(got) .. ")")
   end
 
+  -- The last part of a save does not reach the card, and only the directory shows it: the save says so, and the
+  -- store before it stays. Nothing of the file there, and a part of it.
+  for _, lost in ipairs({ 0, 20 }) do
+  fresh()
+  Stubs.clearCard()
+  store.save(store.new)
+  path = store.path()
+  fresh()
+  store.path()
+  do
+    local realStat, realClose, short = _G.fstat, io.close, nil
+    local names, realOpen = {}, io.open
+    _G.fstat = function(name)
+      local f = realOpen(name, "rb")
+      if not f then return nil end
+      local size = f:seek("end")
+      f:close()
+      return { size = size }
+    end
+    io.open = function(name, mode, ...)
+      local f, why = realOpen(name, mode, ...)
+      if f and mode == "w" and string.sub(name, -4) == ".tmp" then names[f] = name end
+      return f, why
+    end
+    io.close = function(f)
+      realClose(f)
+      if names[f] then
+        short = names[f]
+        local e = assert(realOpen(short, "w"))
+        e:write(string.rep("-", lost))
+        e:close()
+      end
+    end
+    local wrote = store.save(store.own)
+    _G.fstat, io.close, io.open = realStat, realClose, realOpen
+    fresh()
+    got = store.read()
+    check(short ~= nil and not wrote and got == store.new, store.name .. ", a save lost with its close, " .. lost .. " bytes there: said, the store before it kept (" .. tostring(got) .. ")")
+  end
+  end
+
   -- The store is there under its temporary name alone and the card refuses to rename it: a save that the card
   -- then cannot write leaves it, and one after the card takes the rename again stores its value.
   fresh()
@@ -239,12 +280,73 @@ for _, store in ipairs(STORES) do
     fresh()
     got = store.read()
     check(not wrote and got == store.new, store.name .. ", a save over the only copy fails: the copy is kept (" .. tostring(got) .. ")")
+    -- The same copy, and the card does not open it: nothing is written over it either.
+    assert(os.rename(path, path .. ".tmp"))
+    fresh()
+    store.path()
+    local realOpen, realStat = io.open, _G.fstat
+    _G.fstat = function(name)
+      if name == _G.rfsuite.paths.core then return { size = 0 } end
+      local f = realOpen(name, "rb")
+      if not f then return nil end
+      local size = f:seek("end")
+      f:close()
+      return { size = size }
+    end
+    io.open = function(name, mode, ...)
+      -- The folder answers to two spellings, and the card refuses the file under both.
+      if string.match(name, "[^/]+$") == string.match(path, "[^/]+$") .. ".tmp" and not string.find(mode or "r", "[wa+]") then return nil, "io" end
+      return realOpen(name, mode, ...)
+    end
+    wrote = store.save(store.own)
+    io.open, _G.fstat = realOpen, realStat
+    fresh()
+    got = store.read()
+    check(not wrote and got == store.new, store.name .. ", a save over the only copy, which does not open: the copy is kept (" .. tostring(got) .. ")")
     assert(os.rename(path, path .. ".tmp"))
     fresh(true)
     wrote = store.save(store.own)
     fresh()
     got = store.read()
     check(wrote and got == store.own, store.name .. ", a save beside the only copy: stored (" .. tostring(got) .. ")")
+  end
+
+  -- Only the former file is there and a widget's first opening of it is refused, though the directory lists it:
+  -- the same load reads it all the same.
+  fresh()
+  Stubs.clearCard()
+  store.save(store.new)
+  path = store.path()
+  assert(os.remove(path))
+  putFormer(store, path)
+  fresh(true)
+  store.path()
+  do
+    local realOpen, realStat, refused, loading = io.open, _G.fstat, 0, false
+    local ini = string.gsub(path, "%.lua$", ".ini")
+    _G.fstat = function(name)
+      if name == _G.rfsuite.paths.core then return { size = 0 } end
+      local f = realOpen(name, "rb")
+      if not f then return nil end
+      local size = f:seek("end")
+      f:close()
+      return { size = size }
+    end
+    local Store = getmetatable(_G.rfsuite.require("lib/config_store.lua").new({})).__index
+    local plain = Store.loadLegacy
+    Store.loadLegacy = function(...)
+      loading = true
+      local a, b = plain(...)
+      loading = false
+      return a, b
+    end
+    io.open = function(name, mode, ...)
+      if loading and refused == 0 and name == ini then refused = 1 return nil, "io" end
+      return realOpen(name, mode, ...)
+    end
+    got = store.read()
+    io.open, _G.fstat, Store.loadLegacy = realOpen, realStat, plain
+    check(refused == 1 and got == store.old, store.name .. ", a widget's first opening of the former file refused: read all the same (" .. tostring(got) .. ")")
   end
 
   -- Only the former file is there, and the card answers nothing at all, neither an opening nor a directory
@@ -343,7 +445,10 @@ if selfTest then
     { name = "migrated over a cut off save", 'if form == "unfinished" or form == "unread" then return false end', 'if form == "unread" then return false end' },
     { name = "migrated over a store the card does not give", 'if form == "unfinished" or form == "unread" then return false end', 'if form == "unfinished" then return false end' },
     { name = "a torn temporary file taken for the store", 'if text ~= nil and string.match(text,', 'if text ~= nil or string.match("",' },
-    { name = "a part of a file taken for the whole", 'if not string.match(content, TRAILER) and listedSize(path) > #content then return nil end', '' },
+    { name = "a part of a file taken for the whole", 'if not string.match(content, TRAILER) and (listedSize(path) or 0) > #content then return nil end', '' },
+    { name = "a save lost with its close taken for written", 'if size ~= nil and size ~= #body then', 'if false then' },
+    { name = "a save over the only copy where it does not open", 'if form == "unread" or (form == "unfinished" and', 'if (form == "unfinished" and' },
+    { name = "a former file given up after one refusal", 'if src == nil and hasContent(iniPath) then src = readWhole(iniPath) end', '' },
     { name = "a save over the only copy", 'if atomic and not fileExists(path) and not hasContent(path) then', 'if false then' },
     { name = "a former file the card does not give taken for empty", 'if src == nil and hasContent(iniPath) then return false end', '' },
     { name = "a former file not given said to be missing", '    if hasContent(iniPath) then\n      info.unread = true\n      return nil\n    end\n', '' },

@@ -2902,6 +2902,33 @@ do
     CS.allowMigration(true)
   end)
 
+  -- 50. The card does not give the model's file at the connect, and the flight controller then tells another name:
+  -- the name is not worth writing the defaults over the file for. Read again, the name is stored beside the rest.
+  case("50", function()
+    local world = newWorld()
+    local open, before, stat = io.open, readFile(world.paths.B), _G.fstat
+    local Store = _G.rfsuite.require("lib/config_store.lua")
+    Store.allowMigration(true)
+    _G.fstat = function(p)
+      if string.find(p, MCU_B .. ".lua", 1, true) and string.sub(p, -4) == ".lua" then return { size = #before } end
+      return stat(p)
+    end
+    io.open = function(p, mode)
+      if string.find(p, MCU_B, 1, true) and not string.find(mode or "r", "w", 1, true) then return nil, "io" end
+      return open(p, mode)
+    end
+    local prefs = world.MP.loadByMcuId(MCU_B, true)
+    io.open, _G.fstat = open, stat
+    check(prefs.loadError ~= nil, "name after a refused read: marked (instrument)")
+    local wrote = world.MP.recordModelName(MCU_B, prefs, "Renamed")
+    check(not wrote and readFile(world.paths.B) == before, "name after a refused read: the file is left alone")
+    prefs = world.MP.loadByMcuId(MCU_B, true)
+    wrote = world.MP.recordModelName(MCU_B, prefs, "Renamed")
+    local after = world.MP.loadByMcuId(MCU_B, true)
+    check(wrote == true and after.craft.name == "Renamed" and after.dashboard.cfg_system_default_v_min == 19 and after.battery.pack1_capacity == 5000,
+      "name after a read that worked: stored beside the rest")
+  end)
+
   -- 49. A opened and left, then B, whose file the card refuses: nothing was changed on B, so Back asks nothing.
   case("49", function()
     local world = newWorld()
@@ -3033,6 +3060,8 @@ if selfTest then
       'wrote[key] = unsaved[key] or true', 'wrote[key] = true' },
     { name = "the file's missing theme named over the chosen one", at = "20-2",
       'if value == "nil" or DashboardLib.getThemeByPath(ui.themes, value) then value = stored[key] end', 'value = stored[key]' },
+    { name = "a name written with the defaults of a file not read", at = "50", file = "src/rfsuite/lib/model_preferences.lua",
+      'if target.loadError ~= nil then return false, "unread" end', '' },
     { name = "a former file refused once not listed as one", at = "33-9", file = "src/rfsuite/lib/config_store.lua",
       '(fileExists(former) or hasContent(former))', 'fileExists(former)' },
     { name = "a row opened before its second read has answered", at = "33-10 2", file = "src/rfsuite/app/pages/settings/dashboard/model_list.lua",

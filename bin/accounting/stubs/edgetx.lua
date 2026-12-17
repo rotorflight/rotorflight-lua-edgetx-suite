@@ -536,7 +536,15 @@ function Stubs.install(root)
   -- The radio's own file stat. Answers for the preference files only: the widget entry
   -- point and the dashboard runtime both watch them, and a stat that changes between two
   -- passes would enqueue a reload nobody asked for.
-  _G.fstat = function(_path)
+  _G.fstat = function(path)
+    -- A store's temporary file says its own size: the save holds it against what it wrote.
+    if type(path) == "string" and string.sub(path, -8) == ".lua.tmp" then
+      local f = io.open(path, "rb")
+      if not f then return nil end
+      local size = f:seek("end")
+      f:close()
+      return { size = size }
+    end
     return Stubs.prefsStat
   end
 
