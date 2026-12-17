@@ -35,7 +35,7 @@ It is always pressable, in every state.
 | --- | --- | --- |
 | **A cross** | No telemetry link. The radio is not receiving telemetry from the model. The suite raises the link on the receiver's RSSI, so this is the model being off, out of range, or telemetry being off for it -- it is not yet a statement about the flight controller. | Power the model, and check that telemetry is enabled for it. [No connection to the flight controller](../troubleshooting/no-connection.md) is the order to check things in. |
 | **Circling arrows** | Connecting. Either telemetry is arriving and the flight controller has not completed the MSP handshake yet -- the tiles that need it are still greyed out -- or the handshake is through, the tiles are usable, and the connect sequence is reading the configuration. Press the button to see which of the two, and which step. | Give it a few seconds. Opening a page while the sequence runs is fine; the page reads what it needs itself. |
-| **A tick** | Connected. Everything is read. | Nothing. |
+| **A tick** | Connected. The connect sequence is through and no step of it was given up on. | Nothing. |
 | **A warning triangle** | Either the handshake failed -- no answer, or a firmware whose MSP API version the suite does not speak (12.09 and 12.10 are the ones it does) -- or the connection finished with one or more connect steps given up on. Press the button for which. | For a failed handshake, the page above is the order to check things in. For a step that was given up on, see below. |
 
 ## What pressing it shows
@@ -71,6 +71,17 @@ most 5 seconds: if neither has arrived by then, the suite connects without them.
 flight controller that reports neither, but also one whose first report is late -- the suite cannot
 tell the two apart, so a model armed before the link came up can be sent requests if its armed
 state takes longer than that to arrive. That wait is part of the circling arrows.
+
+A link that drops while the model is armed does not cost the model its settings for the rest of the
+flight. Nothing can be asked of an armed flight controller, so the suite puts the settings aside at
+the loss. They apply again once telemetry received after the return says the model is still armed:
+the alerts set for the model, its fuel reserve and the flight controller's own SmartFuel. Where the
+suite estimates the fuel itself, the model's reserve and fuel mode apply again after the landing only;
+until then the estimate goes by the flight controller's reserve. Telemetry
+that says disarmed drops them at once, because it can be another model, and so does an armed state
+that stays unknown until the suite takes the model as disarmed. They are not put back on a radio
+that cannot tell a fresh reading from an old one. After the landing the suite asks the flight
+controller which model it is, as on any connect.
 
 On a fast link the connect sequence can be through within a few seconds of opening the tool, so
 the step count may be seen only briefly or not at all. That is not a fault: the step count is

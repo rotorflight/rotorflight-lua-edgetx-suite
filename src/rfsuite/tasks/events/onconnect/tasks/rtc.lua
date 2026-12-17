@@ -2,6 +2,8 @@
 local M = {}
 
 local done = false
+-- True when the request ended without an answer it could use; see hasFailed().
+local failed = false
 local requestSent = false
 local RtcApi = nil
 local Log = nil
@@ -120,6 +122,8 @@ function M.wakeup(args)
   end
 
   mspState.queue:add({
+    -- Named, so that the write is not taken for one of the page that is open (tasks/msp/runtime.lua).
+    client = "events",
     command = RtcApi.writeCommand,
     payload = payload,
     simulatorResponse = {}, -- we don't expect a meaningful response from writing
@@ -139,6 +143,11 @@ function M.wakeup(args)
         requestSent = false
         return
       end
+      -- "refused" is the board answering that it does not offer this command: the firmware compiles
+      -- MSP_SET_RTC only with USE_RTC_TIME, and a build without it answers with an error. The request
+      -- then counts as skipped, as on an MSP API version without it. Any other end (no answer,
+      -- withheld, cancelled) leaves the task without what it asked for.
+      failed = reason ~= "refused"
       done = true
       if type(Log) == "table" and type(Log.emit) == "function" then 
         pcall(Log.emit, "rfsuite.tasks.rtc", "RTC sync failed", "warn") 
@@ -151,8 +160,15 @@ function M.isComplete()
   return done
 end
 
+--- True when the task finished without what its request was for: the flight controller never
+--- answered it. The runner counts such a task as failed, not complete.
+function M.hasFailed()
+  return failed
+end
+
 function M.reset()
   done = false
+  failed = false
   requestSent = false
 end
 

@@ -375,6 +375,12 @@ return {
     --
     -- A page that cannot be opened in the run's world -- no menu leads to it, its tile is
     -- disabled, or it has no build of its own -- has no row, and the report names it.
+    ["page.alerts_setup_page.build"] = { target = 13450, measured = 10754 },
+    ["page.alerts_setup_step_01_page.build"] = { target = 13500, measured = 10771 },
+    ["page.alerts_setup_step_02_page.build"] = { target = 11700, measured = 9333 },
+    ["page.alerts_setup_step_03_page.build"] = { target = 9350, measured = 7473 },
+    ["page.alerts_setup_step_04_page.build"] = { target = 12700, measured = 10134 },
+    ["page.alerts_setup_step_05_page.build"] = { target = 12050, measured = 9602 },
     ["page.developer_api_tester_page.build"] = { target = 2100, measured = 1669 },
     ["page.developer_msp_experiments_page.build"] = { target = 5600, measured = 4448 },
     ["page.developer_msp_speed_page.build"] = { target = 4150, measured = 3318 },
@@ -450,10 +456,12 @@ return {
     ["page.setup_alignment_page.build"] = { target = 20000, measured = 16113 },
     ["page.setup_configuration_page.build"] = { target = 4300, measured = 3427 },
     ["page.setup_controls_adjustments_page.build"] = { target = 19250, measured = 15379 },
-    ["page.setup_controls_beepers_configuration_page.build"] = { target = 6450, measured = 5147 },
+    -- Every condition row carries its own ? button and help text since the inline help was added.
+    ["page.setup_controls_beepers_configuration_page.build"] = { target = 9850, measured = 7878, proposed = 6450 },
     ["page.setup_controls_beepers_dshot_page.build"] = { target = 3450, measured = 2727 },
     ["page.setup_controls_blackbox_configuration_page.build"] = { target = 5600, measured = 4476 },
-    ["page.setup_controls_blackbox_logging_page.build"] = { target = 7050, measured = 5620 },
+    -- Every field row carries its own ? button and help text since the inline help was added.
+    ["page.setup_controls_blackbox_logging_page.build"] = { target = 11300, measured = 9031, proposed = 7050 },
     ["page.setup_controls_blackbox_status_page.build"] = { target = 3800, measured = 3007 },
     ["page.setup_controls_failsafe_page.build"] = { target = 6750, measured = 5396 },
     ["page.setup_controls_modes_page.build"] = { target = 4650, measured = 3703 },

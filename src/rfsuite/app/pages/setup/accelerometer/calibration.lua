@@ -58,6 +58,7 @@ function M.start(queue, statusApi, session, getSession, done, phaseChanged)
       payload = {},
       isWrite = true,
       client = CLIENT,
+      ofPage = true, -- for the page's flight controller only, although it names its client (tasks/msp/runtime.lua)
       maxRetries = 0, -- a lost ACK must not restart the averaging
       simulatorResponse = {},
       processReply = function()

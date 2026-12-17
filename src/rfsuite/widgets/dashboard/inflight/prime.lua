@@ -155,8 +155,9 @@ end
 --
 -- The name is `session.signature`, which tasks/msp/runtime.lua builds from the API version and the
 -- MCU id and which the tool pages already keep their reads by. It is answered only while the
--- runtime holds an MCU id for THIS link: the runtime drops the id on every disconnect and sets it
--- again when the UID read answers, while the signature stays at the previous board's name across
+-- runtime holds an MCU id: the runtime drops the id on every disconnect and sets it again when the
+-- UID read answers -- or, in a flight that goes on after a link loss, puts the one from before back
+-- until the disarm, while nothing is sent -- while the signature stays at the previous board's name across
 -- the drop, so the signature alone would name the old board for the whole of that window. One form
 -- only: the runtime builds the signature in the same publish that takes the id in, so an id with no
 -- signature beside it is a moment that has not been published yet, and is answered as unknown.

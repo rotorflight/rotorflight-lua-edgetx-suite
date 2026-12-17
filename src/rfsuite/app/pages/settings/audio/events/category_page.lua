@@ -412,7 +412,8 @@ local SECTIONS = {
       { kind = "choice", key = "fuel_callout_percent", labelKey = "fuel_callout_percent", labelFallback = "Callout %" },
       -- The step below the level the row above it names; drawn greyed while that row is Off.
       { kind = "choice", key = "fuel_finer_below", labelKey = "fuel_finer_below", labelFallback = "Finer below" },
-      { kind = "choice", key = "fuel_finer_step", labelKey = "fuel_finer_step", labelFallback = "Finer step" },
+      { kind = "choice", key = "fuel_finer_step", labelKey = "fuel_finer_step", labelFallback = "Finer step",
+        freedBy = "fuel_finer_below" },
       -- The same two rows the other categories carry, under the same subheader. The empty
       -- alert is the only one on this page that has a condition to hold, so the pair reads
       -- the same as the "below 0%" wording it replaces and means exactly what it did.
@@ -726,11 +727,17 @@ function M.new(sectionKey)
   -- from one that merely carries the value it was loaded with.
   local loadedConfig = {}
 
-  local function ownsField(field)
-    return field.section == sectionKey
-  end
-
   local ownFields = SECTION_FIELDS[sectionKey] or {}
+
+  -- The switches some row of this page is drawn under (`requires`). Turning one of them adds or
+  -- removes rows, so it rebuilds the page. Every other switch, and every choice, changes only its
+  -- own value: the number rows grey through their live `enabled` getter and *Finer step* through
+  -- `fuelFinerActive`, so those changes leave the page as it is. A rebuild puts the rotary focus
+  -- back on the page's first control, which is what keeping them out of it avoids.
+  local gatingKeys = {}
+  for _, item in ipairs(section.items) do
+    if item.requires then gatingKeys[item.requires] = true end
+  end
 
   -- Only this page's own keys: every read and write of ui.config here is of a key the page draws
   -- or saves, so another page's defaults would be built for nothing in the pass that opens it.
@@ -840,7 +847,7 @@ function M.new(sectionKey)
       if not FUEL_CALLOUT_VALUES[nextValue] then nextValue = 10 end
       if ui.config.fuel_callout_percent ~= nextValue then
         ui.config.fuel_callout_percent = nextValue
-        ui.runtime.markDirty()
+        ui.runtime.markValueChanged()
       end
     end
     return ui.runtime.fuelCalloutSet
@@ -870,8 +877,8 @@ function M.new(sectionKey)
       if not FUEL_FINER_BELOW_VALUES[nextValue] then nextValue = 0 end
       if ui.config.fuel_finer_below ~= nextValue then
         ui.config.fuel_finer_below = nextValue
-        -- A rebuild, so the *Finer step* row below is drawn greyed or live to match.
-        ui.runtime.markDirty()
+        -- No rebuild: the *Finer step* row below greys or frees itself through fuelFinerActive.
+        ui.runtime.markValueChanged()
       end
     end
     return ui.runtime.fuelFinerBelowSet
@@ -908,7 +915,7 @@ function M.new(sectionKey)
       if not FUEL_FINER_STEP_VALUES[nextValue] then nextValue = 5 end
       if ui.config.fuel_finer_step ~= nextValue then
         ui.config.fuel_finer_step = nextValue
-        ui.runtime.markDirty()
+        ui.runtime.markValueChanged()
       end
     end
     return ui.runtime.fuelFinerStepSet
@@ -952,7 +959,7 @@ function M.new(sectionKey)
       if nextValue > 10 then nextValue = 10 end
       if ui.config[key] ~= nextValue then
         ui.config[key] = nextValue
-        ui.runtime.markDirty()
+        ui.runtime.markValueChanged()
       end
     end
     return cache[key]
@@ -987,7 +994,7 @@ function M.new(sectionKey)
       if not TX_POWER_MAX_VALUES[nextValue] then nextValue = 100 end
       if ui.config.tpwr_max ~= nextValue then
         ui.config.tpwr_max = nextValue
-        ui.runtime.markDirty()
+        ui.runtime.markValueChanged()
       end
     end
     return ui.runtime.txPowerMaxSet
@@ -1017,7 +1024,7 @@ function M.new(sectionKey)
       local nextValue = (tonumber(value) == 1) and 1 or 0
       if ui.config.voltage_announce ~= nextValue then
         ui.config.voltage_announce = nextValue
-        ui.runtime.markDirty()
+        ui.runtime.markValueChanged()
       end
     end
     return ui.runtime.announceSet
@@ -1039,10 +1046,24 @@ function M.new(sectionKey)
       local nextBool = (nextVal == true)
       if ui.config.fuel_haptic_below_zero ~= nextBool then
         ui.config.fuel_haptic_below_zero = nextBool
-        ui.runtime.markDirty()
+        ui.runtime.markValueChanged()
       end
     end
     return ui.runtime.fuelHapticSet
+  end
+
+  -- A switch no row is drawn under: its value only, no rebuild (see gatingKeys).
+  local function getPlainBoolSetter(key)
+    local cache = numberCache("plainBoolSetters")
+    if cache[key] then return cache[key] end
+    cache[key] = function(nextVal)
+      local nextBool = (nextVal == true)
+      if ui.config[key] ~= nextBool then
+        ui.config[key] = nextBool
+        ui.runtime.markValueChanged()
+      end
+    end
+    return cache[key]
   end
 
   -- Loads this page's settings from preferences using the schema
@@ -1129,6 +1150,18 @@ function M.new(sectionKey)
     return { helpText = text, helpTitle = title, onHelp = onHelp }
   end
 
+  local function itemsByKey()
+    local byKey = section.itemByKey
+    if not byKey then
+      byKey = {}
+      for _, it in ipairs(section.items) do
+        if it.key then byKey[it.key] = it end
+      end
+      section.itemByKey = byKey
+    end
+    return byKey
+  end
+
   -- ─── Module API ────────────────────────────────────────────────────────────
 
   function page.getHeaderActions()
@@ -1164,8 +1197,13 @@ function M.new(sectionKey)
     -- writes nothing and answers success, and the value is gone at the next start.
     local modelChanged, modelPrevious = {}, {}
     local modelEventsCreated = false
-    for _, field in ipairs(CONFIG_SCHEMA) do
-      if ownsField(field) then
+    -- The page's own fields, in schema order: the same fields a walk of the whole schema keeps.
+    -- A host that draws only some of the rows (the alerts setup) names the keys it drew in
+    -- `ctx.saveKeys`; the others are left as they are stored, so a row the pilot could not see is
+    -- not written from the value the page loaded.
+    local saveKeys = ctx.saveKeys
+    for _, field in ipairs(ownFields) do
+      if saveKeys == nil or saveKeys[field.key] then
         local toModel = false
         if field.scope == "model" then
           modelScoped = true
@@ -1212,18 +1250,16 @@ function M.new(sectionKey)
     local okLog, Log = pcall(loadModule, "lib/log.lua")
     if okLog and type(Log) == "table" and type(Log.emit) == "function" then
       local parts = {}
-      for _, field in ipairs(CONFIG_SCHEMA) do
-        if ownsField(field) then
-          parts[#parts + 1] = tostring(field.key) .. "=" .. tostring(ui.config[field.key])
-        end
+      for _, field in ipairs(ownFields) do
+        parts[#parts + 1] = tostring(field.key) .. "=" .. tostring(ui.config[field.key])
       end
       pcall(Log.emit, "rfsuite", "onSave[" .. sectionKey .. "]: audio_events " .. table.concat(parts, ","), "debug")
       if modelScoped then
         -- The line above shows the value the page holds, not where it went: a `scope = "model"`
         -- field is not written to the global store while the model holds it.
         local parts2 = {}
-        for _, field in ipairs(CONFIG_SCHEMA) do
-          if ownsField(field) and field.scope == "model" then
+        for _, field in ipairs(ownFields) do
+          if field.scope == "model" then
             local v = modelEvents and modelEvents[field.key]
             parts2[#parts2 + 1] = tostring(field.key) .. "=" .. tostring(v == nil and "<nil>" or v)
           end
@@ -1279,7 +1315,9 @@ function M.new(sectionKey)
     ui.runtime.setRequestRebuild(ctx.requestRebuild)
     ui.runtime.openHelp = ctx.openHelp
     local cursorY        = ctx.y
-    local helpTexts      = ROW_HELP[sectionKey](t, i18n)
+    -- A host that explains on the card itself (the alerts setup wizard, `ctx.noHelp`) draws the rows
+    -- without their `?`; the texts are then not built either.
+    local helpTexts      = ctx.noHelp and {} or ROW_HELP[sectionKey](t, i18n)
     local onHelp         = getInlineHelpHandler()
     -- The number rows' closure caches, looked up at the first number row rather than per row.
     local enabledCache, getterCache, setterCache = nil, nil, nil
@@ -1290,13 +1328,34 @@ function M.new(sectionKey)
     -- Per build rather than per page: the language can change while the page is open.
     local labels = {}
 
-    Controls.appendStaticSectionHeader(children, x, cursorY, w, t(i18n, section.titleKey, section.titleFallback))
-    cursorY = cursorY + Controls.STATIC_SECTION_H
+    -- A host that draws this page's rows inside a page of its own (the alerts setup wizard) names
+    -- the rows it wants in `ctx.onlyKeys` and draws its own title (`ctx.embedded`). Every row it
+    -- draws is this page's own: the label, the range, the `?` and the setter are the same, and so
+    -- is the save. Subheaders are left out with a filter, since they head rows that are not drawn.
+    local onlyKeys = ctx.onlyKeys
+    if not ctx.embedded then
+      Controls.appendStaticSectionHeader(children, x, cursorY, w, t(i18n, section.titleKey, section.titleFallback))
+      cursorY = cursorY + Controls.STATIC_SECTION_H
+    end
 
-    for _, item in ipairs(section.items) do
+    -- `ctx.onlyList` names the rows in the host's order: they are drawn in that order, and the
+    -- page's other rows are not walked at all.
+    local items = section.items
+    local onlyList = ctx.onlyList
+    if onlyList then
+      local byKey = itemsByKey()
+      items = {}
+      for i = 1, #onlyList do
+        if byKey[onlyList[i]] then items[#items + 1] = byKey[onlyList[i]] end
+      end
+    end
+
+    for _, item in ipairs(items) do
       local k = item.key
       if item.requires and ui.config[item.requires] ~= true then
         -- drawn only while the switch it qualifies is on
+      elseif onlyKeys and not (k and onlyKeys[k]) then
+        -- not one of the rows the host asked for
       else
         local labelKey = item.labelKey
         local labelText = labels[labelKey]
@@ -1334,13 +1393,22 @@ function M.new(sectionKey)
           else
             options, selected, onSelect = getRepeatOptions(i18n), getRepeatGetter(k)(), getRepeatSetter(k, item.enabledBy)
           end
+          local opts = comboOpts or helpOpts(helpTexts, k, labelText, onHelp)
+          -- A choice under its own enable greys while that switch is off, read on every pass like
+          -- the number rows: its setter refuses then, and a pick it refused would otherwise stay
+          -- shown once the switch, which no longer rebuilds the page, is turned on.
+          if item.enabledBy and not comboOpts then
+            if not enabledCache then enabledCache = numberCache("numberEnabled") end
+            opts = opts or {}
+            opts.active = getNumberEnabled(enabledCache, item.enabledBy)
+          end
           cursorY = cursorY + Controls.appendComboSelect(
             children, x, cursorY, w,
             labelText,
             options,
             selected,
             onSelect,
-            comboOpts or helpOpts(helpTexts, k, labelText, onHelp)
+            opts
           )
         elseif item.kind == "number" then
           if not getterCache then
@@ -1385,12 +1453,13 @@ function M.new(sectionKey)
           cursorY = cursorY + Controls.appendRadioSwitch(children, x, cursorY, w,
             labelText,
             ui.runtime.getBoolGetter(k),
-            ui.runtime.getBoolSetter(k),
+            gatingKeys[k] and ui.runtime.getBoolSetter(k) or getPlainBoolSetter(k),
             helpOpts(helpTexts, k, labelText, onHelp)
           )
         end
       end
     end
+    return cursorY
   end
 
   function page.onClose()
@@ -1411,6 +1480,21 @@ function M.new(sectionKey)
   -- Asked before the page is left (ui/home.lua): true while an edit here is not saved.
   function page.hasUnsavedChanges()
     return ui.dirty == true
+  end
+
+  -- The row that frees this one, as a key: its own switch, or the choice it follows. A host that spreads
+  -- the rows over several cards keeps the two together.
+  function page.freedBy(key)
+    local item = itemsByKey()[key]
+    return item and (item.enabledBy or item.freedBy) or nil
+  end
+
+  -- What a row of this page holds now, edits included, for a host that decides from it what to
+  -- show next (the alerts setup wizard shows an alarm's levels only while the alarm is on).
+  function page.value(preferences, key)
+    ensureDeps()
+    ensureLoaded(preferences)
+    return ui.config[key]
   end
 
   return page

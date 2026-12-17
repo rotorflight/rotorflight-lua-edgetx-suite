@@ -7,6 +7,8 @@
 local M = {}
 
 local done = false
+-- True when the request ended without an answer it could use; see hasFailed().
+local failed = false
 local requestSent = false
 local taggedLog = nil
 local PilotConfigApi = nil
@@ -163,6 +165,7 @@ function M.wakeup()
   end
 
   mspState.queue:add({
+    client = "events",
     command = PilotConfigApi.command,
     simulatorResponse = PilotConfigApi.simulatorResponse,
     timeout = 5.0,
@@ -183,6 +186,9 @@ function M.wakeup()
           applyParameter(data.model_param2_type, data.model_param2_value)
           applyParameter(data.model_param3_type, data.model_param3_value)
         end
+      else
+        -- A reply the parser rejects carries none of the data, so it counts as failed, like no reply.
+        failed = true
       end
       done = true
     end,
@@ -195,6 +201,7 @@ function M.wakeup()
         return
       end
       log("pilot config read failed", "warn")
+      failed = true
       done = true
     end
   })
@@ -204,8 +211,15 @@ function M.isComplete()
   return done
 end
 
+--- True when the task finished without what its request was for: the flight controller refused
+--- it or never answered. The runner counts such a task as failed, not complete.
+function M.hasFailed()
+  return failed
+end
+
 function M.reset()
   done = false
+  failed = false
   requestSent = false
   local root = _G and _G.rfsuite
   if type(root) == "table" and type(root.session) == "table" then

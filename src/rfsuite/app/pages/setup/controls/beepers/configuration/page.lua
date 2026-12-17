@@ -22,26 +22,44 @@ local t = nil
 
 -- Each label is a key and fallback pair in the form the packager translates in place, so an
 -- installed suite shows it in the pilot's language.
+-- Bits 10 and 11 (ACC calibration, ACC calibration fail) have no row: the firmware defines the two
+-- conditions but never sounds them, so a switch for them would change nothing. The whole mask is
+-- read and written back, so whatever the flight controller holds in those bits is kept on Save.
 local BEEPER_FIELDS = {
-  { bit = 0, labelKey = "field_gyro_calibrated", labelFallback = "Gyro calibrated" },
-  { bit = 1, labelKey = "field_rx_lost", labelFallback = "RX lost" },
-  { bit = 2, labelKey = "field_rx_lost_landing", labelFallback = "RX lost landing" },
-  { bit = 3, labelKey = "field_disarming", labelFallback = "Disarming" },
-  { bit = 4, labelKey = "field_arming", labelFallback = "Arming" },
-  { bit = 5, labelKey = "field_arming_gps_fix", labelFallback = "Arming GPS fix" },
-  { bit = 6, labelKey = "field_bat_crit_low", labelFallback = "Battery critical low" },
-  { bit = 7, labelKey = "field_bat_low", labelFallback = "Battery low" },
-  { bit = 8, labelKey = "field_gps_status", labelFallback = "GPS status" },
-  { bit = 9, labelKey = "field_rx_set", labelFallback = "RX set" },
-  { bit = 10, labelKey = "field_acc_calibration", labelFallback = "ACC calibration" },
-  { bit = 11, labelKey = "field_acc_calibration_fail", labelFallback = "ACC calibration fail" },
-  { bit = 12, labelKey = "field_ready_beep", labelFallback = "Ready beep" },
-  { bit = 14, labelKey = "field_disarm_repeat", labelFallback = "Disarm repeat" },
-  { bit = 15, labelKey = "field_armed", labelFallback = "Armed" },
-  { bit = 16, labelKey = "field_system_init", labelFallback = "System init" },
-  { bit = 17, labelKey = "field_usb", labelFallback = "USB" },
-  { bit = 18, labelKey = "field_blackbox_erase", labelFallback = "Blackbox erase" },
-  { bit = 21, labelKey = "field_arming_gps_no_fix", labelFallback = "Arming GPS no fix" }
+  { bit = 0, labelKey = "field_gyro_calibrated", labelFallback = "Gyro calibrated",
+    help = { labelKey = "help_field_gyro_calibrated", labelFallback = "Beeps when the gyro calibration has finished, normally shortly after the flight controller powers on." } },
+  { bit = 1, labelKey = "field_rx_lost", labelFallback = "RX lost",
+    help = { labelKey = "help_field_rx_lost", labelFallback = "Beeps repeatedly while the receiver signal is lost, until the link returns, once the heli has been armed since power-up." } },
+  { bit = 2, labelKey = "field_rx_lost_landing", labelFallback = "RX lost landing",
+    help = { labelKey = "help_field_rx_lost_landing", labelFallback = "Beeps an SOS pattern while the heli is still armed in the failsafe landing or GPS rescue stage after the signal was lost." } },
+  { bit = 3, labelKey = "field_disarming", labelFallback = "Disarming",
+    help = { labelKey = "help_field_disarming", labelFallback = "Beeps when the flight controller is disarmed." } },
+  { bit = 4, labelKey = "field_arming", labelFallback = "Arming",
+    help = { labelKey = "help_field_arming", labelFallback = "Beeps when the flight controller is armed; with the GPS feature enabled one of the two GPS arming tones plays instead." } },
+  { bit = 5, labelKey = "field_arming_gps_fix", labelFallback = "Arming GPS fix",
+    help = { labelKey = "help_field_arming_gps_fix", labelFallback = "With GPS enabled, plays a special tone on arming when the GPS has a fix with at least five satellites." } },
+  { bit = 6, labelKey = "field_bat_crit_low", labelFallback = "Battery critical low",
+    help = { labelKey = "help_field_bat_crit_low", labelFallback = "Longer warning beeps, repeated while the battery is at its critical level." } },
+  { bit = 7, labelKey = "field_bat_low", labelFallback = "Battery low",
+    help = { labelKey = "help_field_bat_low", labelFallback = "Warning beeps, repeated while the battery is at its low warning level." } },
+  { bit = 8, labelKey = "field_gps_status", labelFallback = "GPS status",
+    help = { labelKey = "help_field_gps_status", labelFallback = "Beeps out the number of GPS satellites while the GPS satellite-count mode is switched on and the GPS has a fix with five or more satellites." } },
+  { bit = 9, labelKey = "field_rx_set", labelFallback = "RX set",
+    help = { labelKey = "help_field_rx_set", labelFallback = "Beeps while the Beeper mode is switched on from the radio." } },
+  { bit = 12, labelKey = "field_ready_beep", labelFallback = "Ready beep",
+    help = { labelKey = "help_field_ready_beep", labelFallback = "Plays a tone once the GPS has a healthy fix with enough satellites, five or the GPS rescue minimum if rescue is set up." } },
+  { bit = 14, labelKey = "field_disarm_repeat", labelFallback = "Disarm repeat",
+    help = { labelKey = "help_field_disarm_repeat", labelFallback = "With stick arming, repeats a tone while the disarm stick command (collective low, yaw left) is held and the heli is already disarmed." } },
+  { bit = 15, labelKey = "field_armed", labelFallback = "Armed",
+    help = { labelKey = "help_field_armed", labelFallback = "Repeating warning beeps while the heli is armed and the throttle is off, until throttle is raised or it is disarmed." } },
+  { bit = 16, labelKey = "field_system_init", labelFallback = "System init",
+    help = { labelKey = "help_field_system_init", labelFallback = "Plays the short start-up beeps when the flight controller powers on." } },
+  { bit = 17, labelKey = "field_usb", labelFallback = "USB",
+    help = { labelKey = "help_field_usb", labelFallback = "Lets the buzzer sound while no flight battery is detected, as on USB power at the bench; off mutes it then, except the start-up beeps." } },
+  { bit = 18, labelKey = "field_blackbox_erase", labelFallback = "Blackbox erase",
+    help = { labelKey = "help_field_blackbox_erase", labelFallback = "Beeps when erasing the onboard flash log memory starts and again when it has finished." } },
+  { bit = 21, labelKey = "field_arming_gps_no_fix", labelFallback = "Arming GPS no fix",
+    help = { labelKey = "help_field_arming_gps_no_fix", labelFallback = "With GPS enabled, plays a special tone on arming when the GPS has no fix or fewer than five satellites." } }
 }
 
 local ui = {
@@ -300,6 +318,9 @@ function M.build(ctx)
   local w = ctx.w
   local h = ctx.h
   local i18n = ctx.i18n
+  -- The suite's own help view for the rows' `?`. Without it the control opens the radio's message box,
+  -- which stops the tool's run() while it is up: a link that goes and comes back behind it is not seen.
+  local openHelp = ctx.openHelp
 
   if ui.loading or ui.saving then
     local titleText = ui.loading and "@i18n(app.loading)@" or "@i18n(app.saving)@"
@@ -339,22 +360,28 @@ function M.build(ctx)
       function(v)
         setBeeperEnabled(def.bit, v)
         ui.dirty = true
-        if type(ui.runtime.requestRebuild) == "function" then
-          ui.runtime.requestRebuild()
-        end
-      end
+      end,
+      {
+        helpText = pageText(i18n, def.help.labelKey, def.help.labelFallback),
+        helpTitle = label,
+        onHelp = openHelp
+      }
     )
   end
 
-  if ui.dirty then
-    children[#children + 1] = {
-      type = "label",
-      x = x + 16, y = cursorY + 10,
-      text = pageText(i18n, "unsaved_changes", "Unsaved changes"),
-      color = Palette.accent,
-      font = SMLSIZE
-    }
-  end
+  -- Always drawn, empty while nothing is unsaved: a function text follows ui.dirty on every pass,
+  -- so a change does not have to rebuild the page to show it (a rebuild puts the page back at its
+  -- top and the rotary focus on its first control).
+  local unsavedText = pageText(i18n, "unsaved_changes", "Unsaved changes")
+  children[#children + 1] = {
+    type = "label",
+    x = x + 16, y = cursorY + 10,
+    text = function()
+      return ui.dirty and unsavedText or ""
+    end,
+    color = Palette.accent,
+    font = SMLSIZE
+  }
 end
 
 function M.canSave()

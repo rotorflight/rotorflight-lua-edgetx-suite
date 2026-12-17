@@ -170,7 +170,7 @@ function M.attach(w)
       local api,q=self.bus.apis[trial.api],self.bus:queue()
       if api and q then
         q:add({command=api.command,payload=api.buildPayload(2),isWrite=true,
-          client="helicopter-cleanup",maxRetries=0})
+          client="helicopter-cleanup",ofPage=true,maxRetries=0})
       end
     end
   end

@@ -2,6 +2,8 @@
 local M = {}
 
 local done = false
+-- True when the request ended without an answer it could use; see hasFailed().
+local failed = false
 local requestSent = false
 local EscSensorConfigApi = nil
 local Log = nil
@@ -63,6 +65,7 @@ function M.wakeup(args)
   end
 
   mspState.queue:add({
+    client = "events",
     command = EscSensorConfigApi.command,
     simulatorResponse = EscSensorConfigApi.simulatorResponse,
     timeout = 5.0,
@@ -78,6 +81,9 @@ function M.wakeup(args)
         if type(Log) == "table" and type(Log.emit) == "function" then
           pcall(Log.emit, "rfsuite.tasks.esc_sensor_config", "esc_sensor_config received (protocol=" .. tostring(proto) .. ")", "info")
         end
+      else
+        -- A reply the parser rejects carries none of the data, so it counts as failed, like no reply.
+        failed = true
       end
       done = true
     end,
@@ -89,6 +95,12 @@ function M.wakeup(args)
         requestSent = false
         return
       end
+      -- "refused" is the board answering that it does not offer this command: the firmware compiles
+      -- MSP_ESC_SENSOR_CONFIG only with USE_ESC_SENSOR, which also needs DSHOT, and a build without
+      -- it answers with an error. The request then counts as skipped, as on an MSP API version
+      -- without it. Any other end (no answer, withheld, cancelled) leaves the task without what it
+      -- asked for.
+      failed = reason ~= "refused"
       done = true
       if type(Log) == "table" and type(Log.emit) == "function" then
         pcall(Log.emit, "rfsuite.tasks.esc_sensor_config", "esc_sensor_config read failed", "warn")
@@ -101,8 +113,15 @@ function M.isComplete()
   return done
 end
 
+--- True when the task finished without what its request was for: the flight controller never
+--- answered it. The runner counts such a task as failed, not complete.
+function M.hasFailed()
+  return failed
+end
+
 function M.reset()
   done = false
+  failed = false
   requestSent = false
   local root = _G and _G.rfsuite
   if root and type(root.session) == "table" then

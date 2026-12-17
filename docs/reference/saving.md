@@ -226,11 +226,62 @@ moving the save or restart that follows.
 
 ## When a different flight controller answers
 
-Adjustments, Beepers, Blackbox, Failsafe and Stats under Setup > Controls, the four Governor pages,
-both Servos pages, and ESC/Motors Motor Override, RPM, Telemetry and Throttle keep what they have
-read while they are open. If the link drops and comes back from a different flight controller --
-another board, or one reporting a different MSP API version -- such a page reads again. A link that drops and comes back to the same
-board does not make it read again, so values edited and not yet saved stay on the page.
+What a page shows belongs to the flight controller it was read from, and so does everything the page
+sends: a save, the restart after it, a value sent live under an override, the release of an
+override. After a lost link none of it goes to another flight controller:
+
+- **The link has not been lost** since the page was opened: everything is sent as usual.
+- **The link was lost and the same flight controller is back:** what was asked for while the link was
+  down is sent once the flight controller has given its id, in the order it was asked for. That is the
+  rollback of a trial value and the release of an override from a page the lost link closed, and the
+  restart of a save that had stored its settings just before. What was already on its way when the link
+  went is dropped: a save that was still writing has failed.
+- **Another flight controller is there,** or no id arrives in time: what was waiting is dropped. If another
+  flight controller has answered, or the link goes again without an id, a page still open from before
+  is refused its Save with a notice, also when the first one is back; open it again before saving.
+  On a flight controller that does not give its id the Save is refused as well, until the first one is back.
+  A page that saves settings of the radio only, such as *Alerts Setup*, is not refused. A save that had
+  stored its settings and was about to restart the flight controller reports that it has not come back yet,
+  or **Not saved** where the restart was already on its way when the link went.
+
+The wait for the id ends when the flight controller has not answered the first few requests for its
+version or its id, or when the link has been up for 30 seconds without one. A save that waits longer than
+its own time limit has failed. The model arming, or the link going again, drops what waits as well.
+
+After a lost link a page that is opened again starts without what it had read on its visit before; the
+exceptions for a short gap below still apply. A page that stays open keeps its values and its edits when
+the same one comes back and no other was connected in between. If the flight controller had not given its
+id before the link was lost, the page has to be opened again before it can save, even on the same flight
+controller. Setup > Helicopter Setup handles a lost link itself.
+
+A battery profile pressed under **Battery Profile** in the dashboard's menu goes only to the flight
+controller whose capacities were listed. After a short gap on one that never gives its id, have its
+capacities read again, by opening Setup > Power > Battery, and press the profile again. A pack picked at the battery prompt is not tied to a flight controller like that, and after a short
+gap its profile can still be worked out from the capacities of the one before.
+
+After a gap of less than two seconds the suite keeps what it has read at connect and what the radio has
+received as telemetry, also when another helicopter has taken the place of the first. Until the next longer
+gap, or until the new one has sent its own, these are still the values of the first one: the battery warnings,
+the pilot configuration, the battery capacities, the active profiles. A page opened then can show some of
+them and save them to the second one, for example **Tools > Select Profile** or a page under **Setup >
+Power**.
+Leave a helicopter off for a few seconds before connecting the next.
+
+**An override that could not be released** can keep its flight controller from arming: the Governor
+tile shows *Override* as the reason. This happens when the link is lost while a servo or mixer override
+is active and that flight controller does not come back, or does not give its id. Switch it off and on
+again, and do so before saving anything else on it: until then it may still run a trial value, and the
+next save from any page would store that too.
+
+All this holds for a lost link that the suite's connection to the flight controller has seen. The radio
+needs about a second without telemetry to report one. Another helicopter that takes the connection over
+faster than that, or just as the loss is reported, cannot be told from the first. A change while the
+suite stands still is not noticed either, for example while a dialog of the radio is open over the
+standalone tool: open the page again after changing the helicopter.
+
+If the same flight controller comes back with a different MSP API version, Adjustments, Beepers,
+Blackbox, Failsafe and Stats under Setup > Controls, the four Governor pages, both Servos pages, and
+ESC/Motors Motor Override, RPM, Telemetry and Throttle read again when they are still open.
 
 ## When the profile changes under an open page
 
@@ -299,6 +350,13 @@ profile switch while the page is open leaves every profile's values where they w
 A chained load must finish successfully even if an earlier error allowed the page to continue
 reading other records. Previously read session values alone do not grant permission to save.
 The page's existing parameter help and save/reboot sequence are otherwise unchanged.
+
+Power > Battery, Sources and SmartFuel save a record that was read from the flight controller, with the
+changes made on the page. The suite reads the same settings itself after connecting and clears its
+shared copy while it does, so a page opened right after connecting can be ready to save while that
+copy is empty; the save then uses the record read before. If a value is changed before the first
+record has arrived, the other fields still show starting values: Save stays refused, and **Reload**
+reads them.
 
 Configuration, Radio Config, Accelerometer and SmartFuel write whole records from what the page
 holds, and before a read has succeeded that is the page's own starting values rather than the
@@ -400,12 +458,19 @@ save that worked, Failsafe reads the flight controller again if it is still open
 not, as before. In the EdgeTX simulator without a flight controller these two saves behave as on
 the other pages that use the shared save.
 
-Modes sends its save as a chain of writes,
-every write after the first built only when the one before it is answered, then one EEPROM write. While that chain runs, Save and
-Reload pressed in the header have no effect (a confirmation the preferences ask for first is still
-shown): a second Save would send every write again with a second EEPROM write, and a Reload would
-bring the flight controller's stored values back onto the page -- from the page's last read, or
-from the new read's replies -- before the chain has built its remaining writes from it. Once the save has finished, both work as before.
+Modes sends its own chain: one write for each range that was changed, each queued when the one
+before it is answered, then one EEPROM write. All of them are put together when Save is pressed, so
+what goes out is what stood on the page then, also when the page is left while they are on their
+way. A page opened again during that time is covered by *Saving*, and reads the flight controller
+once the save is over; before, the remaining writes were built from that visit's values. Save and
+Reload pressed in the header while a save runs have no effect (a confirmation the preferences ask
+for first is still shown). The save ends without its remaining writes when the link is lost, when
+the model arms, or when no answer has come for 30 seconds. The notice then says *Not saved*, which
+means that the save was not confirmed: the flight controller may already run ranges it has received,
+and after a restart it loads what its EEPROM holds. That can be the new ranges, when only the answer
+to the EEPROM write was lost. Reload shows what the flight controller holds at the moment. A tool
+opened from the dashboard that was closed meanwhile shows no notice; the page opened again reads the
+flight controller.
 
 Blackbox Configuration and Blackbox Logging send their save through the tool's shared save rather
 than from the page: Configuration writes its logging settings and then its debug settings, Logging

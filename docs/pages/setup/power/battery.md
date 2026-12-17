@@ -49,9 +49,13 @@ values for every profile.
   board's own storage; the shared save reports success only after the writes and EEPROM commit
   succeed, or reports *Not saved* if a write fails. A cell voltage that was not edited goes back
   exactly as the flight controller reported it. The page still saves this model's preferences on
-  the radio before starting the flight-controller save, even if that save is refused or fails;
+  the radio before starting the flight-controller save, even if the flight controller then refuses it;
   a failure to save the model preferences is reported with its reason, separately from the
   flight-controller outcome.
+- The page can be saved right after connecting, also while the suite is still reading the battery
+  configuration itself: the save uses the record read before. A value changed before the first
+  record has arrived is not saved: Save is refused before anything is written, this model's
+  preferences included, and **Reload** reads the flight controller's values in place of the change.
 - **When the flight controller uses a saved value.** Capacity, maximum cell voltage and the
   profile apply at once. The cell count and the warning and minimum cell voltage are taken when
   the flight controller detects a pack, so with a pack connected they apply at the next plug-in

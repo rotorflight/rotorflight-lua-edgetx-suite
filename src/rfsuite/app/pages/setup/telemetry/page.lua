@@ -878,10 +878,12 @@ local function getGroupOpener(groupKey)
   local opener = ui.runtime.groupOpeners[groupKey]
   if opener then return opener end
 
+  -- Opening a group shows another view of the page, which starts at its top.
   opener = function()
     ui.group = groupKey
-    if type(ui.runtime.requestRebuild) == "function" then
-      ui.runtime.requestRebuild()
+    local rebuild = ui.runtime.requestRebuildAtTop or ui.runtime.requestRebuild
+    if type(rebuild) == "function" then
+      rebuild()
     end
   end
   ui.runtime.groupOpeners[groupKey] = opener
@@ -1059,6 +1061,8 @@ function M.build(ctx)
   else
     ui.runtime.requestRebuild = ctx and ctx.requestRebuild or nil
   end
+  -- For a view change (a sensor group opened from the list), which starts at its top.
+  ui.runtime.requestRebuildAtTop = ctx and ctx.requestRebuildAtTop or nil
 
   local children = ctx.children
   local x = ctx.x

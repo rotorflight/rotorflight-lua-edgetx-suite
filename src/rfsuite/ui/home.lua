@@ -633,6 +633,16 @@ state = {
   pendingLayoutMenuId = nil,
   -- The page the previous pass drew from such a layout, whose usage the next pass logs.
   drawnMenuId = nil,
+  -- How far the open page's body is scrolled, so that the page's own rebuild (a switch or a
+  -- choice asking for one) puts it back where the pilot had it. Reset when the menu moves; only
+  -- followed while `pageScrollLive` is set (see keepPageScroll).
+  pageScrollY = 0,
+  pageScrollLive = false,
+  pageScrollRestoring = 0,
+  -- Set when the next build shows another view of the page (Back handled by the page, a header
+  -- Reload, or a page's own requestRebuildAtTop): that build starts at the top rather than at the
+  -- kept scroll.
+  pageScrollTop = false,
   helpContent = nil,
   helpPageTitle = nil,
   helpPageSubtitle = nil,
@@ -734,7 +744,8 @@ state = {
     },
     byMenuId = {
       settings_general_page      = { save = true, reload = true, help = false },
-      settings_localization_page = { save = true, reload = true, help = false }
+      settings_localization_page = { save = true, reload = true, help = false },
+      alerts_setup_menu          = { hideHelp = true }
     }
   },
   children = {}
@@ -1005,12 +1016,69 @@ end
 -- the sixth, which is the active page's wakeup in `M.run`.
 local function requestRebuild() scheduleBuildUI(false) end
 local function requestRebuildWithGc() scheduleBuildUI(true) end
+-- For a page whose rebuild shows another view of it (a list's next window, a list row's detail),
+-- which starts at its top rather than at the scroll the previous view had.
+local function requestRebuildAtTop()
+  state.pageScrollTop = true
+  scheduleBuildUI(false)
+end
+
+-- The page body's `scrolled` and `scrollTo`, shared by every build, so no closure is made per
+-- build. EdgeTX calls `scrolled` on every scroll of the body (finger, focus, animation steps) and
+-- asks `scrollTo` on every pass, scrolling only when the answer differs from where the body is. So
+-- while a page is up the answer is where the body already is and nothing is pulled, and after a
+-- rebuild, whose new body starts at the top, the answer differs once and puts the view back.
+-- `pageScrollLive` is closed when a scene build starts and opened once lvgl.build has made the page
+-- (openPageScroll): anything the old body reports while it is torn down, or the new one while it is
+-- built, is not taken for the pilot's position. The page object asks `scrollTo` once as it is
+-- created, before its rows exist, and that ask cannot scroll; only the asks after the build count.
+-- The rotary focus is not kept: EdgeTX has no call that sets it, so after a rebuild it is on the
+-- page's first control again.
+-- The scroll that puts the view back is bounded by the new content and reports where it ended
+-- through `scrolled`. A rebuilt page too short to scroll does not move at all and reports nothing,
+-- so a restore still unanswered at the RESTORE_ASKS-th ask after the build means the body is at its
+-- top: that ask and every one after it answer the top, rather than the old place on every pass.
+local RESTORE_ASKS = 3
+
+local function keepPageScroll(_, y)
+  if state.pageScrollLive and type(y) == "number" and y >= 0 then
+    state.pageScrollY = math.floor(y)
+    state.pageScrollRestoring = 0
+  end
+end
+
+local function pageScrollPosition()
+  local left = state.pageScrollRestoring
+  if state.pageScrollLive and left > 0 then
+    left = left - 1
+    state.pageScrollRestoring = left
+    if left == 0 then
+      state.pageScrollY = 0
+      logf("trace", "page body did not move back, kept at its top")
+    end
+  end
+  return 0, state.pageScrollY
+end
+
+-- Called once lvgl.build has made a page: from here on the body's reports are the pilot's, and a
+-- kept place is asked for until the body reports it, RESTORE_ASKS times at most.
+local function openPageScroll()
+  state.pageScrollLive = true
+  state.pageScrollRestoring = state.pageScrollY > 0 and RESTORE_ASKS or 0
+  if state.pageScrollRestoring > 0 then
+    logf("trace", "page body asked back to %d after its rebuild", state.pageScrollY)
+  end
+end
 
 local function syncActivePageModule()
   local currentMenuId = state.menu and state.menu.getCurrentMenuId and state.menu.getCurrentMenuId() or nil
   if state.activePageMenuId == currentMenuId then
     return
   end
+  -- Which visit this is, for a page that keeps something for one visit only (`ctx.visit`). Counted
+  -- before the outgoing page is released: the release can be stopped at the instruction limit, and the
+  -- page's module is kept all the same, so its own close is no proof that a visit has ended.
+  state.pageVisit = (state.pageVisit or 0) + 1
 
   -- Take the outgoing page's reads back before it is released. Every one of them carries a
   -- processReply that closes over the widgets this rebuild is about to destroy, so a reply that
@@ -1050,7 +1118,23 @@ local function syncActivePageModule()
   if Log and type(Log.wanted) == "function" and Log.wanted("debug") and type(Log.resources) == "function" then
     logf("debug", "page %s -> %s, %s", tostring(state.activePageMenuId), tostring(currentMenuId), Log.resources())
   end
+  -- From here everything queued belongs to the page that is up, without the page saying so: the
+  -- pages hold the queue itself and most of them name no client. It also ties what the page writes to
+  -- the flight controller on the link now. Before the page counts as the active one, and not guarded:
+  -- a pass the instruction limit stops here comes through again, and no page is up without it.
+  if MspRuntime and type(MspRuntime.setDefaultClient) == "function" then
+    MspRuntime.setDefaultClient(mspClientForMenu(currentMenuId), not state.menu.isRoot())
+    if not state.menu.isRoot() then
+      ensurePageRegistry()
+      if PageRegistry and PageRegistry.open then
+        PageRegistry.open(currentMenuId, MspRuntime.pageLink(), buildPageContext())
+      end
+    end
+  end
   state.activePageMenuId = currentMenuId
+  -- A scroll is kept for the page it was made on; another page, or the same one opened again,
+  -- starts at its top.
+  state.pageScrollY = 0
   -- The page the tool was opened on (see openLanding) is that only until another one is up.
   if state.landingMenuId ~= nil and currentMenuId ~= state.landingMenuId
     and state.visitMenuId ~= state.landingMenuId then
@@ -1061,12 +1145,6 @@ local function syncActivePageModule()
   state.buildLimitStops = 0
   -- The page that has just come up has not been drawn yet (see drawPendingPage).
   state.firstDrawMenuId = currentMenuId
-
-  -- From here everything queued belongs to the page that is up, without the page saying so: the
-  -- pages hold the queue itself and none of them names a client.
-  if MspRuntime and type(MspRuntime.setDefaultClient) == "function" then
-    pcall(MspRuntime.setDefaultClient, mspClientForMenu(currentMenuId))
-  end
 end
 
 -- ── Handlers ─────────────────────────────────────────────────────────────────
@@ -1229,6 +1307,8 @@ local function onBack(source, ev)
         if fromEvent then
           state.suppressBackFrames = 6
         end
+        -- The page took Back to show another view of itself, which starts at its top.
+        state.pageScrollTop = true
         scheduleBuildUI(true)
         return
       end
@@ -2112,6 +2192,9 @@ local function onReload()
       -- Before the page re-reads, not after: every route into a reload ends here, and the
       -- page issues its requests inside onReload below.
       dropMspResponseCache()
+      -- A reload reads the page afresh, and pages reset their own view with it (a list's window,
+      -- an open detail), so it starts at the top like a page just opened.
+      state.pageScrollTop = true
       -- Keep preferences in-memory for reload to avoid repeated disk loads and table churn.
       _G.rfsuite.preferences = state.preferences
       local okReload, shouldRebuild = pcall(page.onReload, {
@@ -2189,7 +2272,17 @@ end
 -- Read-backed pages own the completion condition: a loading overlay disappearing is not
 -- proof that every record needed by their write was received and accepted. A page may name why
 -- it refuses as a second value; "profile_changed" is the one with a notice of its own.
+--
+-- A page that another flight controller has come in between is refused before its onSave runs: the queue would
+-- send nothing of it, but a page can change what the session or the card holds for the one that is there now.
+-- Not one whose settings are the radio's: a settings page, or one that says `savesForRadio`.
 local function checkPageSaveReady(page)
+  if MspRuntime and type(MspRuntime.pageGivenUp) == "function" and MspRuntime.pageGivenUp()
+    and not isLocalSettingsPage() and page.savesForRadio ~= true then
+    logf("info", "save refused: another flight controller has been connected since %s was opened", tostring(state.activePageMenuId))
+    reportSaveOutcome({ ok = false, title = SAVE_TEXT.failed_title, message = SAVE_TEXT.page_changed })
+    return false
+  end
   if type(page.canSave) ~= "function" then return true end
   local ok, ready, reason = pcall(page.canSave)
   if not ok then
@@ -2776,8 +2869,10 @@ local function drawPendingPage()
     return false
   end
   logStep("draw page=" .. tostring(menuId))
+  state.pageScrollLive = false
   if type(lvgl.clear) == "function" then lvgl.clear() end
   lvgl.build(lyt)
+  openPageScroll()
   state.sceneBuildOwed = false
   state.firstDrawMenuId = nil
   -- Both passes' usage, so a log says how much room each one left: the build pass's now, the
@@ -2807,9 +2902,19 @@ local function buildScene()
   state.pendingLayoutMenuId = nil
   -- Whether this build is a page's first after it was opened, to be drawn on the next pass.
   local drawNextPass = false
+  -- Whether the page body keeps the pilot's scroll across the page's own rebuilds: only for a page
+  -- whose build went through, not for the menus, the help view or a failure page.
+  local keepScroll = false
   -- Whatever this build draws, the root menu's tiles drawn before it are gone; the root branch
   -- below records the new ones.
   state.rootDrawn = nil
+  -- The body about to be torn down no longer reports the pilot's scroll (see keepPageScroll).
+  state.pageScrollLive = false
+  if state.pageScrollTop then
+    state.pageScrollTop = false
+    state.pageScrollY = 0
+    logf("trace", "page view changed, its body starts at the top")
+  end
 
   local isArmed = isModelArmed()
 
@@ -3413,6 +3518,7 @@ local function buildScene()
         w = contentW,
         h = pageBodyH,
         armed = isArmed,
+        visit = state.pageVisit,
         i18n = state.i18n,
         preferences = state.preferences,
         menu = state.menu,
@@ -3426,6 +3532,10 @@ local function buildScene()
         openPage = function(menuId) if type(menuId) == "string" then state.pendingPageOpen = menuId end end,
         -- The unsaved-changes question, for a page about to drop an edit of its own accord.
         askUnsavedChanges = function(answers) return askUnsavedChanges(pageModule, answers) end,
+        -- The header's Save, for a page whose own button ends a step by saving it (a setup
+        -- assistant's last card). The same path, overlay, arming check and outcome as the header's;
+        -- `onSaved` runs once the page's onSave has said its writes were taken.
+        requestSave = function(onSaved) onSave(false, onSaved) end,
         openHelp = function(message, title, subtitle)
           local resolvedTitle = title or pageTitle
           local resolvedSubtitle = subtitle
@@ -3434,13 +3544,15 @@ local function buildScene()
           end
           openPageHelpDialog(message, resolvedTitle, resolvedSubtitle)
         end,
-        requestRebuild = requestRebuild
+        requestRebuild = requestRebuild,
+        requestRebuildAtTop = requestRebuildAtTop
       })
 
       if ok then
         state.pageBuildFailed = nil
         state.buildLimitStops = 0
         drawNextPass = state.hosted == true and state.firstDrawMenuId == currentMenuId
+        keepScroll = true
       else
         -- Stopped at the instruction limit, which happens only where the tool runs inside the
         -- dashboard widget. EdgeTX raises that stop once per call and lets the rest of the call
@@ -3559,6 +3671,8 @@ local function buildScene()
       subtitle = rootSubtitle,
       icon     = APP_ICON,
       back     = onBack,
+      scrolled = keepScroll and keepPageScroll or nil,
+      scrollTo = keepScroll and pageScrollPosition or nil,
       children = children
     }
   }
@@ -3592,6 +3706,7 @@ local function buildScene()
     return loadingGrid
   end
   lvgl.build(lyt)
+  openPageScroll()
   return loadingGrid
 end
 
@@ -4253,6 +4368,9 @@ function M.run(event, touchState)
     if state.pendingLayout ~= nil and not state.isClosing and drawPendingPage() then
       builtThisPass = true
     elseif state.pendingBuildUI and not state.isClosing and not slotsThisPass then
+      -- Owed before the request is taken off: a pass stopped in between would otherwise lose the build and
+      -- leave the old screen standing (M.buildUI).
+      state.sceneBuildOwed = true
       state.pendingBuildUI = false
       local doGc = state.pendingGcAfterBuild == true
       state.pendingGcAfterBuild = false
@@ -4286,6 +4404,9 @@ function M.run(event, touchState)
 
     if state.pendingSaveAction and state.saveOverlayVisible and not state.isClosing then
       local action = state.pendingSaveAction
+      -- Owed before the save is taken off, like a build above: a pass stopped in between would leave the
+      -- Saving notice standing with nothing behind it.
+      state.sceneBuildOwed = true
       state.pendingSaveAction = nil
       state.saveOverlayVisible = false
       local ok, err = pcall(action)
@@ -4436,7 +4557,9 @@ function M.run(event, touchState)
     end
 
     local currentMenuId = state.menu and state.menu.getCurrentMenuId and state.menu.getCurrentMenuId() or nil
+    -- The page drives the queue itself, but after a loss only tick() can make the link usable again.
     local mspSpeedPageActive = currentMenuId == "developer_msp_speed_page"
+      and not (MspRuntime and type(MspRuntime.needsTick) == "function" and MspRuntime.needsTick())
 
     -- The start screen stands only while the compile pass (or the move of the pilot's data) runs.
     -- It does not wait for the flight controller: the connection runs behind the menu exactly as
@@ -4536,6 +4659,7 @@ function M.run(event, touchState)
           wakeupContext.menu = state.menu
           wakeupContext.manifest = state.manifest
           wakeupContext.requestRebuild = requestRebuild
+          wakeupContext.requestRebuildAtTop = requestRebuildAtTop
           local ok, err = pcall(wakeupFn, wakeupContext)
           if not ok then
             reportHookCrash("activePage.wakeup", state.activePageMenuId, err)

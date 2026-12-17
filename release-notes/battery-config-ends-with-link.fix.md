@@ -1,0 +1,1 @@
+- **A battery configuration that was asked for again after a lost read goes when its flight controller disconnects, so the battery profile menu no longer offers the one before's capacities (`tasks/events`)** (#1318)

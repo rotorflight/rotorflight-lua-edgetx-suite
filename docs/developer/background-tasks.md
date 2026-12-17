@@ -74,7 +74,25 @@ service widget and a tool hosted by the dashboard all use the same event runtime
    version was not refused, and the MSP runtime knows this link's armed state (`armedKnown`: a
    current reading of `ARM` or `STAT` has arrived since the link came up, or 5 s have passed
    without one; the MSP runtime's own version and UID reads wait for the same). When the chain
-   finishes, a garbage collection runs.
+   finishes, a garbage collection runs. Once it has finished, if the session still holds no battery
+   configuration (the `battery_config` read went unanswered), `battery_config_reask.lua` asks for
+   it again under the same conditions, from the next pass on: one request at a time with a single
+   5 s attempt, the first 5 s after the chain; after each unanswered one the next follows after a
+   pause that doubles, up to 60 s, until the configuration is read. The first arm on the link
+   ends it for that link. Right after a kept flight is ended as a new session (2. above), the MSP
+   runtime can still hold the old flight's armed state, so until the next disarmed pass an arm
+   counts only once a current armed reading confirms it or the armed state has held for 10 s. A disconnect resets it, except for a flight kept across the link loss
+   (2. above): the re-ask stays ended if the flight goes on, and is reset when the kept flight is
+   ended. Each request carries the client name `battery_config_reask` and its own id; one whose
+   answer or give-up has not come back within 60 s (a callback stopped by the instruction limit)
+   is removed from the queue by that id (`Queue:cancel`) before the next is asked. Its code is
+   loaded only when the configuration is missing (a failed load is tried again 10 s later) and is
+   dropped once it is there or the craft arms. A configuration it read is taken out of the session
+   when the link it was read on ends, so the next connection starts without one
+   (`dropReaskedConfig`): at the disconnect, or, where the link was lost while armed, on the first pass
+   with the craft disarmed that meets the conditions of this step. The re-ask is open again from then until the next arm, in case the connect read
+   that follows is lost too, and its first request goes without the first pause. A pause in which the event runtime is
+   not called ends no link: the configuration stays, as one the connect read does.
 4. **`telemetry_bg`.** This runs while the link is held up. In the widget context the full pass
    waits until `onconnect` has finished, and until the armed state is known, unless the craft is
    armed. The wait exists because of the
@@ -129,6 +147,9 @@ Each of these categories is a folder with a `manifest.lua`, a `tasks.lua` that r
   while it waits. If the fourth attempt also times out, the task is marked failed and skipped. A
   failed task counts towards `done` in `getProgress()`, and `failed` says how many of those gave
   up.
+- A task that completes while its optional `hasFailed()` returns true is marked failed rather than
+  complete, in the same pass. The chain moves on as it does after a timeout, and the task counts
+  towards `failed`.
 - `reset()` (on disconnect, and on every arm or disarm edge for that edge's runner) marks every
   task as not done and calls each loaded module's `reset()`.
 
@@ -140,17 +161,31 @@ function M.wakeup(args) end   -- called once per wakeup while this task is the c
                               -- args.context is "tool" or "widget". Do not keep `args` and do
                               -- not write to it: the same table is reused for every call.
 function M.isComplete() end   -- true once the work is finished or deliberately stopped
+function M.hasFailed() end    -- optional; true when it finished without what it asked for
 function M.reset() end        -- optional; forget everything, so the next run starts fresh
 return M
 ```
 
-`isComplete()` returning true means the task is finished with, not that its read succeeded. The
-`status` task, for one, reports complete on an MSP error too, so `failed` in the progress counts
-tasks that timed out, not every read that failed.
+`isComplete()` returning true means the task is finished with, not that its read succeeded. A task
+whose request the flight controller never answered also completes, so the chain is not held up,
+and so does one whose reply its parser rejects (a reply too short for the data; the firmware's
+`msp.c` writes these replies at a fixed length the parsers accept, so such a reply is a damaged
+one); both say so through `hasFailed()`: the runner then counts it in `failed`, and the connection status
+shows the warning symbol with the number of steps not completed. A task that skips its read on
+purpose, for an MSP API version that has no such read, completes without failing. So does a task
+whose command the firmware compiles only with a feature (`rtc`, `esc_sensor_config`,
+`smartfuel_config`) when the queue gives its request up as `"refused"` (an error reply came back):
+that is a build without the feature. For every other task an error reply is a failed read.
+A wrapper in the category folder that hands `isComplete()` on to a shared module hands
+`hasFailed()` on as well (`onconnect/tasks/status.lua`).
 
 A task that sends an MSP request latches it in a module-local flag, so it does not send the
 request again on the next wakeup. If the queue drops the request (reason `"cleared"`), it
-releases the latch so the next wakeup sends again (`common/status.lua` shows the pattern). The
+releases the latch so the next wakeup sends again, and that is not a failure. Any other reason
+the queue gives up the request for ends the task with `hasFailed()` true (`common/status.lua`
+shows the pattern), apart from `"refused"` in the three feature-dependent tasks above.
+A request a task queues after it has completed, such as
+the governor feature read that trails `governor_config`, cannot fail the task and only logs. The
 runner's 25 s start when the task starts, and the queue starts a message's timeout only when the
 message is sent, so a request's waiting time and all of its retries have to fit inside the 25 s.
 Otherwise the runner retries the task while its first request is still in flight.
@@ -169,7 +204,7 @@ controller unless it says otherwise:
 | `telemetry` | both | `TELEMETRY_CONFIG`: the telemetry port settings, the enabled sensors and the CRSF telemetry mode and rate. |
 | `flight_stats` | widget | The board's flight count and total flight time. |
 | `dataflash_summary` | widget | The state of the blackbox flash. |
-| `battery_config` | both | The battery settings. |
+| `battery_config` | both | The battery settings. If the read goes unanswered, it is asked again after the chain (step 3 above). |
 | `governor_config` | both | The governor settings. The governor feature flag is read too, and its reply may arrive after the task has completed. |
 | `esc_sensor_config` | tool | The ESC telemetry protocol and ESC type. |
 | `smartfuel_config` | both | The SmartFuel settings, from MSP API 12.0.9. On an older or still unknown version it completes without a read. |

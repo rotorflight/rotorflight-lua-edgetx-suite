@@ -37,6 +37,10 @@ Read-only while the model is armed.
 - Save writes the battery configuration through the shared save, which reports success only after
   the write and EEPROM commit succeed, or *Not saved* if a write fails. See
   [Saving configuration](../../../reference/saving.md).
+- The page can be saved right after connecting, also while the suite is still reading the battery
+  configuration itself: the save uses the record read before. A source changed before the first
+  record has arrived is not saved: Save is refused, and **Reload** reads the flight controller's
+  values in place of the change.
 
 ## Related
 

@@ -95,7 +95,8 @@ local function newHost()
     end },
     ["tasks/msp/api/telemetry_config.lua"] = telemetryApi,
     ["tasks/msp/api/eeprom_write.lua"] = { writeCommand = 250 },
-    ["tasks/msp/runtime.lua"] = { getState = function() return { queue = queue } end },
+    ["tasks/msp/runtime.lua"] = { getState = function() return { queue = queue } end,
+      pageGivenUp = function() return host.givenUp == true end },
   }
   getTime = function() return host.ticks end
   -- Exercise the real task's simulated replies, paced by its 0.5 s parameter reads.
@@ -412,6 +413,25 @@ scenario("ELRS->RF sync with a board write queued at arming is left alone", func
   host:run(1)
   equal(host:snapshot().status, "Stopped: model was armed", "ELRS->RF: the row names the arming")
   host:finished("ELRS->RF after disarm")
+end)
+
+-- The page is given up: another flight controller was there, or the one that is there gives no id
+-- (tasks/msp/runtime.lua). What was read before can be another one's, so a sync writes nothing more.
+scenario("a sync stops once the page is given up", function()
+  local host = newHost()
+  host.fcLinkRate = 250
+  host:run(2)
+  equal(host:press(2), true, "given up: RF->ELRS available")
+  host:answer("yes")
+  host:run(0.1)
+  equal(host.task.isRunning(), true, "given up: the sync runs before (control)")
+  host.givenUp = true
+  host:run(20)
+  equal(host.task.isRunning(), false, "given up: the sync ends")
+  equal(host:snapshot().status, "Write failed", "given up: the row says so")
+  for _, frame in ipairs(host.pushes) do
+    equal(frame.kind ~= 0x2D, true, "given up: no ELRS write")
+  end
 end)
 
 print(string.format("ELRS probe while armed: %d checks, %d failures", checks, failures))
