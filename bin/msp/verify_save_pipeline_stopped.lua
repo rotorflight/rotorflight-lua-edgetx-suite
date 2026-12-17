@@ -37,7 +37,7 @@ local function newWorld(kind)
       if w.time < w.silentUntil then return true end
       if cmd == REBOOT then
         w.reboots = w.reboots + 1
-        w.rtc, w.silentUntil = 0, w.time + 250
+        w.rtc, w.silentUntil = 0, w.time + (kind.slowRestart and 1700 or 250)
         w.writes = { w.stored[1], w.stored[2] }
       else
         local buf = {}
@@ -349,6 +349,7 @@ local kinds = {
   { name = "reboot, link lost as the commit is answered", reboot = true, drops = "commit, link", status = "done" },
   { name = "reboot, link lost under the read before the restart", reboot = true, drops = "first probe", status = "done" },
   { name = "reboot, link lost with the restart", reboot = true, drops = "restart", queueFirst = true, status = "done" },
+  { name = "reboot, the flight controller back after 17 s", reboot = true, slowRestart = true, status = "done" },
   { name = "dismissed", reboot = true, dismiss = true, status = "done" },
 }
 local total, failing = 0, 0

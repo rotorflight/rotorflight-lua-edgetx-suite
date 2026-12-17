@@ -423,12 +423,13 @@ local function enter(phase)
   -- The elapsed time is the previous phase's, which is what tells a wait apart from a stall.
   local now = nowSeconds()
   local before, since = S.run.phase, S.run.phaseStart
-  -- The phase first: a pass stopped every time further down is already in it, and its bound runs.
-  S.run.phase = phase
-  -- Entered again (a handler run once more after a stop), the phase keeps its start, so its bound still runs out.
-  -- One assignment: a stop cannot fall between the start and what it belongs to.
+  -- The start first, then the phase. Entered again (a handler run once more after a stop), the phase keeps its start,
+  -- so its bound still runs out; stopped between the two, the old phase runs on with the new key, and the next entry
+  -- keeps that start. A new phase never runs on the start of the one before. One assignment: a stop cannot fall
+  -- between the start and the key it belongs to.
   local key = phase .. ":" .. tostring(S.run.stepIndex)
   if not since or since.key ~= key then S.run.phaseStart = { key = key, at = now } end
+  S.run.phase = phase
   -- Also covers the step index, which queueStep sets just before it enters the write phase.
   changed()
   logf("debug", "phase %s -> %s after %.2fs page=%s",
