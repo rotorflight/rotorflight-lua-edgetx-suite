@@ -1,1 +1,1 @@
-- **Nothing queued goes out to the flight controller any more on the pass that decodes the arming, where the widget or the tool decodes it itself (`tasks/msp/runtime.lua`)** (#1323)
+- **What is queued is held back on the pass that decodes the arming, when the widget or the tool detects it in its own Lua state (`tasks/msp/runtime.lua`)** (#1323)

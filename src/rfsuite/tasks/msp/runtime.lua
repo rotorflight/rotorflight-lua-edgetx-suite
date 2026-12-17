@@ -1325,8 +1325,8 @@ function Runtime.tick()
       end
     end
   elseif armed then
-    -- The regular reader has caught up, so its next disarm need not retry the radio sources.
-    state.readingArmed = false
+    -- Keep the radio-source retry until the regular reader confirms the arm.
+    if armedUncertainSinceTicks == nil then state.readingArmed = false end
     if not state.armedKnown then
       state.armedKnown = true
       log("armed state known (armed)", "debug")

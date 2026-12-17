@@ -38,9 +38,11 @@ with RFSuite.
 When the dashboard, service widget, or tool decodes arming in its own Lua state, it clears
 queued MSP requests, including settings writes and EEPROM saves, before they can be sent in
 that pass. Requests queued between that pass and the next regular tick are also blocked.
-Arming flags take precedence over System Status for this check. When the background function
-script decodes in a separate Lua state, MSP learns the armed state from the radio sensors on
-its regular tick. MSP resumes when the regular armed-state reader sees the disarm.
+Arming flags received less than ten seconds ago take precedence over System Status for this check.
+When the background function script decodes in a separate Lua state, MSP learns the armed state
+from the radio sensors on its regular tick. If the link comes up while the model is already armed,
+current radio readings keep MSP paused while the regular armed-state reader searches for its
+sensors. After the five-second hold, those radio readings can also show the disarm and resume MSP.
 
 ## Which widget to add
 

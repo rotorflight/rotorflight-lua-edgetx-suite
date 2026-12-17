@@ -1,7 +1,7 @@
 -- A custom telemetry arm decoded between tick() and pump() must stop queued MSP in that pass.
 -- Run from the repository root: lua5.3 bin/msp/verify_pump_arming_pass.lua [--without-cure]
 -- The dashboard, event runtime, MSP runtime, queue and CRSF transport are real; only EdgeTX and
--- the flight controller are scripted. --without-cure restores the paired-only mark and the landing retry.
+-- the flight controller are scripted. --without-cure restores the earlier startup, pump and landing behavior.
 local withoutCure = false
 for _, option in ipairs(arg or {}) do
   if option == "--without-cure" then withoutCure = true else error("unknown option: " .. option) end
@@ -17,6 +17,7 @@ local idleLine = '  if type(state.queue.isProcessed) == "function" and state.que
 local first = assert(source:find(idleLine, 1, true)) + #idleLine
 local last = assert(source:find("  state.queue:processQueue(nowSeconds())", first, true))
 local original = source:sub(1, first) .. "\n\n" .. source:sub(last)
+local startupRuntime = source
 
 if withoutCure then
   local function undo(cured, previous)
@@ -24,6 +25,14 @@ if withoutCure then
     assert(from, "missing code for the negative control")
     source = source:sub(1, from - 1) .. previous .. source:sub(to + 1)
   end
+  undo([[
+    -- Keep the radio-source retry until the regular reader confirms the arm.
+    if armedUncertainSinceTicks == nil then state.readingArmed = false end
+]], [[
+    -- The regular reader has caught up, so its next disarm need not retry the radio sources.
+    state.readingArmed = false
+]])
+  startupRuntime = source
   undo([[
   elseif armed then
     -- The regular reader has caught up, so its next disarm need not retry the radio sources.
@@ -80,7 +89,7 @@ local function pass(armed, source)
   w.widget.background(w.widget)
 end
 
-local function newWorld(baseline, startupSource)
+local function newWorld(baseline, startupSource, skipConnect)
   Stubs.clearCard()
   Stubs.install(".")
   FC.install(Stubs)
@@ -90,9 +99,15 @@ local function newWorld(baseline, startupSource)
   w = { frameId = 0, sent = {}, wire = {}, outgoing = {}, written = {}, probes = 0,
     startupSource = startupSource }
   local loader = _G.loadScript
+  local runtimeSource = source
+  if baseline then
+    runtimeSource = original
+  elseif skipConnect then
+    runtimeSource = startupRuntime
+  end
   _G.loadScript = function(path, mode)
     if path:find("/tasks/msp/runtime.lua", 1, true) then
-      return assert(load(baseline and original or source, "@" .. runtimePath, "t"))
+      return assert(load(runtimeSource, "@" .. runtimePath, "t"))
     end
     return loader(path, mode)
   end
@@ -128,6 +143,10 @@ local function newWorld(baseline, startupSource)
     return push(cmd, bytes)
   end
   w.widget = dofile("src/rfsuite/widgets/dashboard/runtime.lua").new({ x = 0, y = 0, w = 800, h = 458 }, {})
+  if skipConnect then
+    w.msp = _G.rfsuite.require("tasks/msp/runtime.lua")
+    return
+  end
   local started = false
   for _ = 1, 1500 do
     pass(false)
@@ -511,6 +530,58 @@ local function instructions(fn)
   return n
 end
 
+newWorld(false, "ARM", true)
+local startupState = w.msp.getState()
+_G.getRSSI = function() return 0 end
+w.msp.tick()
+assert(not startupState.lastConnected, "runtime did not start with the link down")
+
+-- The radio can answer by name while its sensor lookup has yet to find that row.
+local value, readSource = 1, _G.getSourceValue
+_G.getSourceValue = function(name)
+  if name == "ARM" then return value, true end
+  return readSource(name)
+end
+_G.getRSSI = function() return 90 end
+Stubs.tick()
+local linkAt = getTime()
+w.msp.tick()
+assert(startupState.readingArmed and startupState.lastArmed, "the first tick did not take the radio's arm")
+
+local firstDisarm, heldInstructions
+while getTime() - linkAt < 800 do
+  Stubs.tick()
+  local elapsed = getTime() - linkAt
+  if elapsed == 510 then
+    assert(w.msp.enqueue({ command = 32 }) and not startupState.queue:isProcessed(), "read not queued")
+  end
+  if not heldInstructions then
+    heldInstructions = instructions(w.msp.tick)
+  else
+    w.msp.tick()
+  end
+  w.msp.pump()
+  if startupState.lastArmed ~= true and not firstDisarm then firstDisarm = elapsed end
+end
+assert(_G.rfsuite.require("lib/armed.lua").isUncertain(), "the regular reader found an armed-state sensor")
+print(string.format("armed link through 8 s: first disarm tick=%s MSP frames=%d held tick instructions=%d",
+  tostring(firstDisarm), #w.wire, heldInstructions))
+check(not firstDisarm, "link stays armed on every tick while the radio says armed", firstDisarm)
+check(#w.wire == 0, "armed link sends no MSP while the regular reader is uncertain", #w.wire)
+
+value = 0
+w.outgoing = {}
+assert(w.msp.enqueue({ command = 32 }))
+Stubs.tick()
+w.msp.tick()
+check(startupState.lastArmed == false, "the startup link sees the radio's disarm")
+for _ = 1, 15 do
+  Stubs.tick()
+  w.msp.tick()
+end
+print("after the radio reports disarm: requests=[" .. table.concat(w.outgoing, " ") .. "]")
+check(table.concat(w.outgoing, " "):match("%f[%d]32%f[%D]"), "the disarmed link sends the queued read")
+
 local function landing(baseline)
   newWorld(baseline, "ARM")
   local state = w.msp.getState()
@@ -525,6 +596,9 @@ local function landing(baseline)
   end
   for _ = 1, 5 do pass(true, "ARM") end
   assert(state.lastArmed and not state.heldIdentity and not state.identityRestored, "flight did not settle")
+  if not baseline then
+    print(string.format("confirmed armed tick: instructions=%d", instructions(w.msp.tick)))
+  end
 
   Stubs.tick()
   -- The radio keeps the last STAT value after that sensor has stopped reporting.
