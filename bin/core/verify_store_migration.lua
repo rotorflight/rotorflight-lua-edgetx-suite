@@ -226,7 +226,7 @@ for _, store in ipairs(STORES) do
 
   -- The last part of a save does not reach the card, and only the directory shows it: the save says so, and the
   -- store before it stays. Nothing of the file there, and a part of it.
-  for _, lost in ipairs({ 0, 20 }) do
+  for _, lost in ipairs({ 0, 20, "not listed" }) do
   fresh()
   Stubs.clearCard()
   store.save(store.new)
@@ -252,9 +252,13 @@ for _, store in ipairs(STORES) do
       realClose(f)
       if names[f] then
         short = names[f]
-        local e = assert(realOpen(short, "w"))
-        e:write(string.rep("-", lost))
-        e:close()
+        if lost == "not listed" then
+          assert(os.remove(short))
+        else
+          local e = assert(realOpen(short, "w"))
+          e:write(string.rep("-", lost))
+          e:close()
+        end
       end
     end
     local wrote = store.save(store.own)
@@ -311,6 +315,30 @@ for _, store in ipairs(STORES) do
     fresh()
     got = store.read()
     check(wrote and got == store.own, store.name .. ", a save beside the only copy: stored (" .. tostring(got) .. ")")
+  end
+
+  -- The store is whole, and the card answers nothing at all for one load of the tool, neither an opening nor a
+  -- directory entry. The tool writes nothing in its place: what it holds is there afterwards.
+  fresh()
+  Stubs.clearCard()
+  store.save(store.new)
+  path = store.path()
+  fresh()
+  store.path()
+  _G.rfsuite.require("lib/model_name_store.lua")
+  do
+    local realOpen, realStat, looks = io.open, _G.fstat, 0
+    local base = string.match(path, "([^/]+)%.lua$")
+    _G.fstat = function() return nil end
+    io.open = function(name, mode, ...)
+      if string.find(name, base, 1, true) and not string.find(mode or "r", "[wa+]") then looks = looks + 1 return nil, "io" end
+      return realOpen(name, mode, ...)
+    end
+    store.read()
+    io.open, _G.fstat = realOpen, realStat
+    fresh()
+    got = store.read()
+    check(looks > 0 and got == store.new, store.name .. ", a card that answered nothing for one load of the tool: the store is kept (" .. tostring(got) .. ")")
   end
 
   -- Only the former file is there and a widget's first opening of it is refused, though the directory lists it:
@@ -448,14 +476,15 @@ if selfTest then
     { name = "migrated over a store the card does not give", 'if form == "unfinished" or form == "unread" then return false end', 'if form == "unfinished" then return false end' },
     { name = "a torn temporary file taken for the store", 'if text ~= nil and string.match(text,', 'if text ~= nil or string.match("",' },
     { name = "a part of a file taken for the whole", 'if not string.match(content, TRAILER) and (listedSize(path) or 0) > #content then return nil end', '' },
-    { name = "a save lost with its close taken for written", 'if size ~= nil and size ~= #body then', 'if false then' },
+    { name = "a save lost with its close taken for written", 'if wrote and type(fstat) == "function" and listedSize(target) ~= #body then', 'if false then' },
     { name = "a save over the only copy where it does not open", 'if form == "unread" or (form == "unfinished" and', 'if (form == "unfinished" and' },
     { name = "a former file given up after one refusal", '    src = readWhole(iniPath)\n    if src == nil then\n', '    if src == nil then\n' },
     { name = "a save over the only copy", 'if atomic and not fileExists(path) and not hasContent(path) then', 'if false then' },
     { name = "a former file the card does not give taken for empty", 'if src == nil and hasContent(iniPath) then return false end', '' },
     { name = "a former file not given said to be missing", '    if src == nil then\n      info.unread = true\n', '    if src == nil then\n' },
     { name = "a former file kept in mind as missing from a look the card did not answer", 'if cardAnswers() then self.legacyGone[iniPath] = true end', 'self.legacyGone[iniPath] = true' },
-    { name = "a store not given said to be missing", 'if form == "unread" then info.unread = true end', '' },
+    { name = "a store said to be missing by a card that does not answer", 'if form == "unread" or migrationAllowed and not (merged or cardAnswers()) then', 'if form == "unread" then' },
+    { name = "a store not given said to be missing", 'if form == "unread" or migrationAllowed and not (merged or cardAnswers()) then', 'if migrationAllowed and not (merged or cardAnswers()) then' },
     { name = "one short read taken for a cut off file", 'for n = 1, 2 do\n    text', 'for n = 1, 1 do\n    text' },
     { name = "a store not recognised by the migration", 'if form == "store" then\n    if fileExists', 'if false then\n    if fileExists' },
   }

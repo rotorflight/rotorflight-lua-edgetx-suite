@@ -1798,6 +1798,45 @@ for _, case in ipairs({ { away = 5 }, { away = 0 }, { away = 0, stale = true }, 
   Target.clear()
   ::next::
 end
+-- The file saved while the link is away and the card refusing it, on passes where the radio's reading alone says armed and
+-- lib/armed.lua has not caught up: the pass that only reads the file counts as armed as well, so nothing is sent.
+do
+  local widget, mcu = connected("dashboard", true)
+  w.armed = true
+  run(widget, 50)
+  w.linkDown = true
+  w.forget()
+  run(widget, 10)
+  local Target = _G.rfsuite.require("app/pages/settings/dashboard/edit_target.lua")
+  local Store, Msp = _G.rfsuite.require("lib/model_preferences.lua"), _G.rfsuite.require("tasks/msp/runtime.lua")
+  Target.set(mcu)
+  Target.tableFor(mcu).dashboard.model_theme_preflight = "system/grid"
+  check(Target.save(mcu) == true, "saved while away, read before lib/armed.lua: written (instrument)")
+  local load = Store.loadByMcuId
+  Store.loadByMcuId = function(id, ...)
+    local got, path = load(id, ...)
+    if id == mcu then got.loadError = "refused" end
+    return got, path
+  end
+  w.linkDown = false
+  local Armed = _G.rfsuite.require("lib/armed.lua")
+  local from, late, names = w.cycle, 0, {}
+  for k, v in pairs(Armed) do if type(v) == "function" then names[k] = v end end
+  for _ = 1, 8 do
+    cycle(widget)
+    -- What tick() knew of the reading is taken back, so that the next pass has lib/armed.lua's answer alone.
+    local state = Msp.getState()
+    if state.heldIdentity ~= nil then late = late + 1 state.readingArmed, state.armedKnown, state.lastArmed = false, true, false end
+    for k in pairs(names) do Armed[k] = function() return false end end
+  end
+  for k, v in pairs(names) do Armed[k] = v end
+  Store.loadByMcuId = load
+  local sent = 0
+  for _, list in pairs(w.sent) do for _, at in ipairs(list) do if at > from then sent = sent + 1 end end end
+  check(late >= 5, "saved while away, read before lib/armed.lua: the file is owed for several passes (instrument)", tostring(late))
+  check(sent == 0, "saved while away, read before lib/armed.lua: nothing is sent to the armed craft", tostring(sent))
+  Target.clear()
+end
 -- The file saved while the link is away, the card refusing it, and another board comes back disarmed: what was
 -- put aside ends with that reading, although the file is still owed, and does not come over that craft when it arms.
 do

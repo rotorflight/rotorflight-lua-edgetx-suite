@@ -622,7 +622,9 @@ function Store:load(path, opts)
     -- to the tool and to the background decoder. It ends by itself -- the moment one of them
     -- has run, the store is there and this branch is not reached again.
     local merged = self:loadLegacy(path, opts, info, state)
-    if form == "unread" then info.unread = true end
+    -- "Not there" is an answer only of a card that answers. Asked where this state may write something in
+    -- its place; loadByMcuId asks once itself for all others.
+    if form == "unread" or migrationAllowed and not (merged or cardAnswers()) then info.unread = true end
     if merged then return merged, info end
     return self:defaults(), info
   end
@@ -812,10 +814,7 @@ function Store:save(path, tbl, opts)
   local wrote, writeErr = io.write(f, body)
   io.close(f)
   -- The last part reaches the card only with the close, which does not say whether it did. The directory does.
-  if wrote then
-    local size = listedSize(target)
-    if size ~= nil and size ~= #body then wrote, writeErr = nil, "short write" end
-  end
+  if wrote and type(fstat) == "function" and listedSize(target) ~= #body then wrote, writeErr = nil, "short write" end
 
   if not wrote then
     if atomic and fileExists(tmp) then

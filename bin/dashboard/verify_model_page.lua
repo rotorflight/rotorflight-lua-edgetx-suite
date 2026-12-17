@@ -2068,6 +2068,40 @@ do
       end
     end)
   end
+  -- The second read of a row finds its file broken, and the stop comes as the row is told so: it is not offered.
+  case("33-11", function()
+    local world = newWorld()
+    themesRead(world)
+    assert(os.rename(world.paths.B, world.paths.B .. ".tmp"))
+    local ui
+    for i = 1, 200 do
+      local name, value = debug.getupvalue(world.page.wakeup, i)
+      if not name then break end
+      if name == "ui" then ui = value end
+    end
+    for _ = 1, 30 do
+      if ui.job and ui.job.records and ui.job.read >= ui.job.total then break end
+      world.page.wakeup()
+      build(world)
+    end
+    local record
+    for _, r in ipairs(ui.job and ui.job.records or {}) do if r.mcuId == MCU_B then record = r end end
+    check(record ~= nil and record.connectFirst == true and record.error == nil, "broken at its second read: to be connected first (instrument)")
+    if not record then return end
+    assert(os.remove(world.paths.B .. ".tmp"))
+    local f = assert(io.open(world.paths.B, "w")) f:write("not a store {") f:close()
+    local stops = 0
+    setmetatable(record, { __newindex = function(t, k, v)
+      if k == "error" and stops == 0 then stops = 1 error("CPU limit", 0) end
+      rawset(t, k, v)
+    end })
+    for _ = 1, 10 do
+      if stops > 0 then break end
+      pcall(world.page.wakeup)
+    end
+    check(stops == 1 and (record.connectFirst == true or record.error ~= nil), "broken at its second read, stopped as it is told: the row is not offered")
+    setmetatable(record, nil)
+  end)
   -- A press and a build stopped part way: the list stays, and the pick gets its name on the next build.
   case("33-8", function()
     local world = newWorld({ eName = "Bravo" })
@@ -3062,6 +3096,8 @@ if selfTest then
       'if value == "nil" or DashboardLib.getThemeByPath(ui.themes, value) then value = stored[key] end', 'value = stored[key]' },
     { name = "a name written with the defaults of a file not read", at = "50", file = "src/rfsuite/lib/model_preferences.lua",
       'if target.loadError ~= nil then return false, "unread" end', '' },
+    { name = "a row's marks changed in the wrong order", at = "33-11", file = "src/rfsuite/app/pages/settings/dashboard/model_list.lua",
+      '      record.error = not read and tostring(err or "not found") or nil\n      record.connectFirst = nil\n', '      record.connectFirst = nil\n      record.error = not read and tostring(err or "not found") or nil\n' },
     { name = "a former file refused once not listed as one", at = "33-9", file = "src/rfsuite/lib/config_store.lua",
       '(fileExists(former) or hasContent(former))', 'fileExists(former)' },
     { name = "a row opened before its second read has answered", at = "33-10 2", file = "src/rfsuite/app/pages/settings/dashboard/model_list.lua",
