@@ -1370,13 +1370,19 @@ function M.new(sectionKey)
     local ok, err = nil, nil
     if type(ctx.savePreferences) == "function" then
       ok, err = ctx.savePreferences()
-      if ok then
-        -- What is stored now is no edit any more (modelFieldsEdited).
+      if ok and #radioLevels > 0 then
+        -- What is stored now is no edit any more (modelFieldsEdited), and is the radio's: both by one
+        -- assignment, as in copyFromPrefs.
+        local rows, read, radio = {}, {}, {}
+        for key, value in pairs(ui.config) do rows[key] = value end
+        for key, value in pairs(ui.config.loaded) do read[key] = value end
+        for key, value in pairs(ui.config.radio) do radio[key] = value end
         for i = 1, #radioLevels do
           local key = radioLevels[i]
-          ui.config.radio[key] = ui.config[key]
-          loaded[key] = ui.config[key]
+          read[key], radio[key] = rows[key], rows[key]
         end
+        rows.loaded, rows.radio = read, radio
+        ui.config = rows
       end
     else
       if okLog and type(Log) == "table" and type(Log.emit) == "function" then

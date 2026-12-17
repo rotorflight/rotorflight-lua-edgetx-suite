@@ -5,8 +5,8 @@
 --
 --   lua5.3 bin/settings/verify_settings_own_model.lua [--verbose] [--every]
 --
--- The ESC page's save is stopped at every tenth line, other ones in each series, and before and after
--- each file write. --every stops it at each instruction (some minutes).
+-- The ESC page's save is stopped at every tenth line, other ones in each series, before and after each
+-- file write and at the lines that follow one. --every stops it at each instruction (some minutes).
 --
 -- The real page modules, the real settings/common.lua and the real power/model_preferences.lua run. The
 -- models' files are tables here, the session is set as tasks/msp/runtime.lua publishes it, and the controls
@@ -498,7 +498,9 @@ for _, id in ipairs({ A, NEW, "none" }) do
       local stride = every and 1 or 10
       local at = {}
       for n = every and 1 or series % stride + 1, steps, stride do at[n] = true end
-      for i = 1, #writes do at[writes[i]] = true end
+      for i = 1, #writes do
+        for n = writes[i], writes[i] + (i % 2 == 0 and 15 or 0) do at[n] = true end
+      end
       for n = 1, steps do if at[n] then try(n) end end
       equal(stops > 20, true, "the save was stopped on its way")
       equal(wrong, 0, "stops of " .. stops .. " after which a value is neither stored nor said to be unsaved, first " .. tostring(firstWrong))
