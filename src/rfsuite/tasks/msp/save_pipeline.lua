@@ -270,15 +270,16 @@ local function whileCurrent(run)
 end
 
 -- The message is noted after it is queued: stopped in between, the handler before it is still the one the run
--- waits for and queues it again, and this one is not sent (whileCurrent).
+-- waits for and queues it again, and this one is not sent (whileCurrent). The first step has no handler before it:
+-- the run then waits for nothing and ends as not saved.
 local function queueMessage(queue, run, msg)
   msg.sendIf = msg.sendIf or whileCurrent(run)
   queue:add(msg)
   run.waitsFor = msg
 end
 
---- Was a message given up because it was taken off the queue (the link went, the model armed, another flight
--- controller answers), and not because the flight controller did not answer it?
+--- Was a message given up because it was taken off the queue (any clear: the link went, the model armed, another
+-- flight controller answers), and not because the flight controller did not answer it?
 local function wasDropped(reason)
   return reason == "cleared" or reason == "withheld"
 end
@@ -425,7 +426,12 @@ local function enter(phase)
     tostring(S.run.desc and S.run.desc.pageId))
   -- Also covers the step index, which queueStep sets just before it enters the write phase.
   changed()
-  S.run.phaseStarted = now
+  -- Entered again (a handler run once more after a stop), the phase keeps its start, so its bound still runs out.
+  local key = phase .. ":" .. tostring(S.run.stepIndex)
+  if key ~= S.run.phaseKey then
+    S.run.phaseStarted = now
+    S.run.phaseKey = key
+  end
   S.run.phase = phase
 end
 
@@ -457,8 +463,7 @@ local function startOnconnectWait()
   -- link state without resetting any runner, so the tasks would keep complete = true and the
   -- clock would never be re-sent -- which is the one thing this step exists for.
   if Events and type(Events.rerunOnconnect) == "function" then
-    local ok, err = pcall(Events.rerunOnconnect)
-    if not ok and isCpuLimitError(err) then error(err, 0) end
+    pcall(Events.rerunOnconnect)
   end
 end
 
@@ -1025,6 +1030,15 @@ function M.restartAfterFailure()
   return true
 end
 
+--- The read after the connect steps: whether they set the clock again.
+local function askLastRead()
+  probeOnce(function(value)
+    if not S.run then return end
+    S.run.rtcVerified = (value == 1)
+    reload()
+  end)
+end
+
 --- Drive the phases that wait on time rather than on a reply. Called from the run loop.
 function M.wakeup()
   if S.run and S.run.result then settle() end
@@ -1084,16 +1098,8 @@ function M.wakeup()
     local active = Events and type(Events.isOnconnectActive) == "function"
       and Events.isOnconnectActive() == true
     if not active then
-      -- Asked already where a pass was stopped between the question and the phase.
-      if not S.run.waitsFor then
-        probeOnce(function(value)
-          if not S.run then return end
-          S.run.rtcVerified = (value == 1)
-          reload()
-        end)
-      end
-      -- Without a queue the run has ended above.
-      if S.run and S.run.phase == PHASE.ONCONNECT then enter(PHASE.VERIFY) end
+      enter(PHASE.VERIFY)
+      askLastRead()
       return
     end
     if (now - S.run.phaseStarted) > ONCONNECT_TIMEOUT_SECONDS then
@@ -1102,15 +1108,27 @@ function M.wakeup()
     return
   end
 
-  if S.run.phase == PHASE.RELOAD then reload() return end
+  if S.run.phase == PHASE.RELOAD then
+    -- Stopped there every time: the settings are stored and read again when the page opens, so it ends.
+    if (now - S.run.phaseStarted) > STEP_TIMEOUT_SECONDS then finish("done") else reload() end
+    return
+  end
 
   if S.run.phase == PHASE.WRITE or S.run.phase == PHASE.COMMIT
     or S.run.phase == PHASE.PREFLIGHT or S.run.phase == PHASE.REBOOT
     or S.run.phase == PHASE.VERIFY then
-    if not S.run.waitsFor then
-      fail(S.run.phase)
-    elseif (now - S.run.phaseStarted) > STEP_TIMEOUT_SECONDS then
+    -- The bound first: a pass stopped at the same place every time must not keep the phase open.
+    if (now - S.run.phaseStarted) > STEP_TIMEOUT_SECONDS then
       timedOut(S.run.phase)
+    -- The last read is asked again where a stop came between the phase and the question, at the probe's pace: a read
+    -- queued and stopped before it was noted stays queued until it is withheld at its send.
+    elseif not S.run.waitsFor and S.run.phase == PHASE.VERIFY then
+      if now >= (S.run.nextAskAt or 0) then
+        S.run.nextAskAt = now + PROBE_INTERVAL_SECONDS
+        askLastRead()
+      end
+    elseif not S.run.waitsFor then
+      fail(S.run.phase)
     end
   end
 end

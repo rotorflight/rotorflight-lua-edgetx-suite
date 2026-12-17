@@ -146,6 +146,7 @@ local function newWorld(kind)
   end
   assert(watchFinish(w.pipeline.wakeup, {}), "could not observe finish")
   w.advance = function()
+    w.passStopped = nil
     w.time = w.time + 10
     if onconnectUntil and w.time >= onconnectUntil then
       w.rtc, onconnectUntil = 1, nil
@@ -274,8 +275,6 @@ local function untrue(kind, w, result)
   end
   -- The connect steps run once after the restart: no second clock write.
   if w.clockWrites > kind.clockWrites then return true end
-  -- The last read was queued already as the pass was stopped: it is not asked for again.
-  if w.asked and w.count[TX_INFO] > kind.count[TX_INFO] then return true end
   local restarts = kind.reboot or kind.restore
   if result.status == "failed" then
     -- Only the silent write makes a save fail here; any other failure is one that never began.
@@ -322,22 +321,20 @@ end
 
 local function interrupt(exercise, target, label)
   local n, line = target[1], target[2]
-  local site, endingStopped, asked
+  local site, endingStopped
   local function stop()
     debug.sethook()
     site = debug.getinfo(2, "Sl")
     local shared = _G.rfsuite.tasks and _G.rfsuite.tasks.savePipeline
     local active = shared and shared.run
     endingStopped = active ~= nil and active.result ~= nil
-    asked = active ~= nil and active.phase == "onconnect" and active.waitsFor ~= nil and active.waitsFor.__queuedOn ~= nil
-      and active.waitsFor.__sentAt == nil
     error(STOP, 0)
   end
   local world = exercise(stop, n, function() return site ~= nil end)
   assert(site and site.source == "@" .. PATH and site.currentline == line,
     string.format("%s instruction %d expected line %d, hit %s:%s", label, n, line,
       tostring(site and site.source), tostring(site and site.currentline)))
-  world.endingStopped, world.asked = endingStopped, asked
+  world.endingStopped = endingStopped
   return world, line
 end
 
@@ -397,6 +394,72 @@ for _, kind in ipairs(kinds) do
   print(string.format("%s: %d stops, %d failed (a=%d b=%d c=%d d=%d e=%d f=%d)",
     kind.name, #targets, scenarios, table.unpack(counts)))
 end
+
+-- The same stop in every pass: a radio at its limit stops each pass at the same place. Armed once the run is in a phase,
+-- at each line the pipeline runs there, outside the helpers every way to the end goes through (a radio stopped in one of
+-- those every time cannot end anything). The save ends within its bound, restarts once at most, and Save works again.
+local source = {}
+for l in io.lines(PATH) do source[#source + 1] = l end
+local HELPERS = { changed = true, logf = true, enter = true, nowSeconds = true, ensureDeps = true, finish = true,
+  settle = true, ["M.wakeup"] = true, getQueue = true, whileCurrent = true }
+local function functionAt(line)
+  local text = source[line] or ""
+  return string.match(text, "function%s+([%w_%.:]+)") or string.match(text, "([%w_%.]+)%s*=%s*function") or "?"
+end
+local function phaseOf(w) local active = w and w.shared.run return active and not active.result and active.phase or nil end
+local repeatedSites, repeatedBad = 0, 0
+for _, kind in ipairs({ kinds[2], kinds[4] }) do
+  local sites, seen = {}, {}
+  do
+    local w
+    w = newWorld(kind)
+    w.drops, w.stopped = kind.drops, function() return false end
+    if kind.restore then w.started = w.time assert(w.pipeline.start(w.desc)) drive(w, kind) end
+    debug.sethook(function(_, line)
+      local info = debug.getinfo(2, "S")
+      local phase = info.source == "@" .. PATH and phaseOf(w)
+      if phase and not seen[phase .. line] and not HELPERS[functionAt(info.linedefined)] then
+        seen[phase .. line] = true
+        sites[#sites + 1] = { phase, line }
+      end
+    end, "l")
+    w.started = w.time
+    if kind.restore then w.pipeline.restartAfterFailure() else w.pipeline.start(w.desc) end
+    drive(w, kind)
+    debug.sethook()
+  end
+  for _, site in ipairs(sites) do
+    local w = newWorld(kind)
+    w.drops, w.stopped = kind.drops, function() return true end
+    if kind.restore then w.started = w.time assert(w.pipeline.start(w.desc)) drive(w, kind) w.reboots = 0 end
+    local armed = false
+    debug.sethook(function(_, line)
+      if line ~= site[2] or w.passStopped then return end
+      if not armed then if phaseOf(w) ~= site[1] then return end armed = true end
+      if debug.getinfo(2, "S").source ~= "@" .. PATH then return end
+      w.passStopped = true
+      error(STOP, 0)
+    end, "l")
+    w.started = w.time
+    call(w, kind.restore and w.pipeline.restartAfterFailure or w.pipeline.start, (not kind.restore) and w.desc or nil)
+    w.published = w.shared.run ~= nil
+    if w.published then drive(w, kind) end
+    debug.sethook()
+    repeatedSites = repeatedSites + 1
+    local ended = w.shared.run == nil and not w.overdue and w.reboots <= 1
+    if ended then
+      if w.shared.outcome then w.pipeline.dismiss() end
+      w.shared.pending.page = nil
+      ended = w.pipeline.start(w.desc) == true
+    end
+    if not ended then
+      repeatedBad = repeatedBad + 1
+      if verbose then print("repeated", kind.name, site[1], site[2], phaseOf(w), w.reboots) end
+    end
+  end
+end
+print(string.format("the same stop in every pass: %d sites, %d left a save open, late, or restarted twice", repeatedSites, repeatedBad))
+failing = failing + repeatedBad
 
 -- Claiming a held result is a separate page action. A stop may leave the handoff still owed,
 -- but the page must be able to find the original result in the entry or in the notice.
