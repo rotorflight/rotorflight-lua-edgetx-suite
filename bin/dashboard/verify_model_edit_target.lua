@@ -1,0 +1,809 @@
+-- The model a theme's settings are edited for (app/pages/settings/dashboard/edit_target.lua), with
+-- the real model store, config store and theme configure modules on the accounting stubs' card.
+-- Desktop Lua 5.3, from the repository root:
+--
+--   lua5.3 bin/dashboard/verify_model_edit_target.lua
+--   lua5.3 bin/dashboard/verify_model_edit_target.lua --self-test
+--
+-- What is checked:
+--   * every shipped theme's configure module declares offlineEdit and no longer reads the
+--     session's board or saves through saveByMcuId itself;
+--   * with model A connected and model B picked, each of the shipped modules reads B's values
+--     (a marker only B's file holds) and its save writes B's file, keeps every other section of
+--     B's file, leaves A's file and the reload request untouched, and does not move the shared
+--     store's generation counter (A's next save is numbered from A's file);
+--   * with nothing picked, each module reads and saves the connected model's own table through
+--     saveByMcuId, as before -- the reload request moves once per save;
+--   * the picked board connecting: its values are then edited in the session's table and saved
+--     as the connected board's; its id known but its store not loaded yet, the save goes to its
+--     own file and nowhere else;
+--   * values read for one model are never saved for another (the target changed in between);
+--   * a store that does not parse, or is not there, is not picked and is never written;
+--   * the settings page clears a pick when it opens the standard values, and refuses a module
+--     that does not declare offlineEdit for a picked model that is not connected.
+--
+-- --self-test runs the checks with parts of edit_target.lua changed and expects each to fail.
+
+local selfTest = false
+for i = 1, #arg do
+  if arg[i] == "--self-test" then selfTest = true
+  else
+    io.stderr:write("usage: lua5.3 bin/dashboard/verify_model_edit_target.lua [--self-test]\n")
+    os.exit(2)
+  end
+end
+
+local Stubs = assert(loadfile("bin/accounting/stubs/edgetx.lua"))()
+
+local THEMES = { "@aerc", "@aerc-n", "@kevd", "@kse4", "@kse5", "@rt-rc", "@rt-rc-n", "@srb-rc",
+  "deck", "default", "grid", "rfstatus", "urban" }
+local MCU_A = "0123456789ABCDEF01234567"
+local MCU_B = "FEDCBA9876543210FEDCBA98"
+local TARGET = "src/rfsuite/app/pages/settings/dashboard/edit_target.lua"
+
+local failures, checks = 0, 0
+local function check(ok, label)
+  checks = checks + 1
+  if not ok then
+    failures = failures + 1
+    if not selfTest then print("FAIL " .. label) end
+  end
+end
+
+local function readFile(path)
+  local f = io.open(path, "rb")
+  if not f then return nil end
+  local text = f:read("a")
+  f:close()
+  return text
+end
+
+local function copy(value)
+  if type(value) ~= "table" then return value end
+  local out = {}
+  for k, v in pairs(value) do out[k] = copy(v) end
+  return out
+end
+
+local function same(a, b)
+  if type(a) ~= type(b) then return false end
+  if type(a) ~= "table" then return a == b end
+  for k, v in pairs(a) do if not same(v, b[k]) then return false end end
+  for k in pairs(b) do if a[k] == nil then return false end end
+  return true
+end
+
+-- A source change applied to edit_target.lua as it is loaded, for the self-test.
+local mutation = nil
+
+local PAGE = "src/rfsuite/app/pages/settings/dashboard/settings/page.lua"
+local OVERVIEW = "src/rfsuite/app/pages/settings/dashboard/overrides/page.lua"
+
+-- A file's chunk with the self-test's change applied where it names that file.
+local function mutated(file)
+  local text = string.gsub(assert(readFile(file)), "\r\n", "\n")
+  if mutation and mutation.file == file then
+    local first, last = string.find(text, mutation[1], 1, true)
+    if first == nil or string.find(text, mutation[1], last + 1, true) ~= nil then
+      error("mutation anchor not found exactly once: " .. mutation[1])
+    end
+    text = string.sub(text, 1, first - 1) .. mutation[2] .. string.sub(text, last + 1)
+  end
+  return assert(load(text, "@" .. file))
+end
+
+local function generationOf(text)
+  return tonumber(string.match(text or "", "\n%-%- generation (%d+)[^\n]*\n$"))
+end
+
+-- One world: a fresh card holding the stores of A and B, A connected.
+local function newWorld()
+  Stubs.install(".")
+  Stubs.installTool()
+  Stubs.reset()
+  Stubs.clearCard()
+  -- A real size for every file, so the reload request's rotating counter moves as on the radio
+  -- (the stub answers one fixed stat for every path, and the counter then never moves).
+  _G.fstat = function(path)
+    local f = io.open(path, "rb")
+    if not f then return nil end
+    local size = f:seek("end")
+    f:close()
+    return { size = size }
+  end
+  local realLoadScript = _G.loadScript
+  _G.loadScript = function(path, mode)
+    if mutation and mutation.file == TARGET and string.find(path, "settings/dashboard/edit_target.lua", 1, true) then
+      return mutated(TARGET)
+    end
+    local chunk = realLoadScript(path, mode)
+    -- Every copy of the dashboard library a module loads reports what it reads for the model.
+    if chunk and string.find(path, "settings/dashboard/lib.lua", 1, true) then
+      return function(...)
+        local lib = chunk(...)
+        -- A fixed theme list where a case gives one: this card cannot list the shipped themes
+        -- beside a theme of the pilot's own (the stub dir() lists the card only).
+        local listThemes = lib.listThemes
+        lib.listThemes = function(...)
+          local w = _G.__verifyEditTargetWorld
+          if w and w.themes then return w.themes end
+          return listThemes(...)
+        end
+        local getThemeConfig = lib.getThemeConfig
+        lib.getThemeConfig = function(prefs, p, defaults, modelPrefs)
+          local out = getThemeConfig(prefs, p, defaults, modelPrefs)
+          if _G.__verifyEditTargetWorld then _G.__verifyEditTargetWorld.lastRead = { modelPrefs = modelPrefs, cfg = out } end
+          return out
+        end
+        return lib
+      end
+    end
+    return chunk
+  end
+  local world = { saveCalls = {} }
+  _G.__verifyEditTargetWorld = world
+  local MP = _G.rfsuite.require("lib/model_preferences.lua")
+  world.MP = MP
+  -- Every save through saveByMcuId, recorded; the call goes through.
+  local saveByMcuId = MP.saveByMcuId
+  MP.saveByMcuId = function(id, prefs)
+    world.saveCalls[#world.saveCalls + 1] = { id = id, prefs = prefs }
+    return saveByMcuId(id, prefs)
+  end
+  assert(MP.saveByMcuId(MCU_A, { dashboard = { overrides = true, model_theme_preflight = "system/urban" },
+    craft = { name = "Alpha" } }))
+  local b = { dashboard = { overrides = true, model_theme_preflight = "system/grid" }, craft = { name = "Bravo" },
+    battery = { pack1_capacity = 5000 }, audio_events = { armed = false }, flightlog = { last = "pack1" },
+    inflight = { step = 7, step_headspeed = 40, flight_list = "x" }, widgets = { w1 = "kept" },
+    setup_wizard = { done = true }, model = { previous_name = "Old" } }
+  for _, theme in ipairs(THEMES) do
+    local key = "cfg_system_" .. string.gsub(theme, "[^%w]", "_") .. "_zzmarker"
+    b.dashboard[key] = "B"
+  end
+  assert(MP.saveByMcuId(MCU_B, b))
+  world.saveCalls = {}
+  world.pathA, world.pathB = MP.buildPath(MCU_A), MP.buildPath(MCU_B)
+  world.reqPath = MP.reloadRequestPath(MCU_A)
+  local session = _G.rfsuite.session
+  session.mcu_id = MCU_A
+  session.modelPreferences = MP.loadByMcuId(MCU_A, true)
+  world.session = session
+  world.Target = _G.rfsuite.require("app/pages/settings/dashboard/edit_target.lua")
+  world.Lib = _G.rfsuite.require("app/pages/settings/dashboard/lib.lua")
+  -- A reader of its own for this check's looks at a file, so they move no counter the suite uses.
+  local ConfigStore = _G.rfsuite.require("lib/config_store.lua")
+  function world.readStore(path)
+    local reader = ConfigStore.new({ name = "check", schema = MP.MODEL_SCHEMA })
+    return (reader:load(path, { recover = false, messages = {} }))
+  end
+  world.radio = { dashboard = {} }
+  return world
+end
+
+local function req(world)
+  local text = readFile(world.reqPath)
+  return text and #text or 0
+end
+
+-- One theme's settings, opened, built and saved as the settings page does it.
+local function openTheme(world, theme, scope)
+  world.Lib.setEditScope(scope)
+  local path = "system/" .. theme
+  local chunk = assert(loadfile("src/rfsuite/widgets/dashboard/themes/" .. theme .. "/configure.lua"))
+  local loaded = chunk()
+  if type(loaded) == "function" then
+    loaded = loaded({ theme = { path = path, folder = theme, source = "system" }, preferences = world.radio,
+      dashboardLib = world.Lib })
+  end
+  world.lastRead = nil
+  local children = {}
+  loaded.build({ children = children, x = 0, y = 0, w = 800, h = 400, preferences = world.radio, i18n = nil,
+    requestRebuild = function() end })
+  return loaded, children
+end
+
+-- An edit as the pilot makes it: the page's last number field moved one step.
+local function editOne(children)
+  local field = nil
+  for _, c in ipairs(children) do
+    if type(c) == "table" and c.type == "numberEdit" and type(c.set) == "function" then field = c end
+  end
+  if not field then return false end
+  local idx = field.get()
+  field.set(idx < field.max and idx + 1 or idx - 1)
+  return true
+end
+
+-- The theme's own keys in a dashboard section, as text, for a before/after comparison.
+local function themeKeys(dashboard, theme)
+  local prefix = "cfg_system_" .. string.gsub(theme, "[^%w]", "_") .. "_"
+  local keys = {}
+  for k, v in pairs(dashboard or {}) do
+    if string.sub(k, 1, #prefix) == prefix and k ~= prefix .. "zzmarker" then keys[#keys + 1] = k .. "=" .. tostring(v) end
+  end
+  table.sort(keys)
+  return table.concat(keys, ",")
+end
+
+local SECTIONS = { "battery", "audio_events", "flightlog", "inflight", "craft", "widgets", "setup_wizard", "model" }
+
+local function saveTheme(world, module)
+  local report = nil
+  module.onSave({ preferences = world.radio, i18n = nil, savePreferences = function() return true end,
+    reportSave = function(r) report = r end })
+  return report
+end
+
+local function run()
+  -- 0. The module under test is there at all (it is not on a tree before this change).
+  if readFile(TARGET) == nil then
+    check(false, "app/pages/settings/dashboard/edit_target.lua is present")
+    return
+  end
+  -- 1. Every shipped module declares it and reads no session board itself.
+  for _, theme in ipairs(THEMES) do
+    local text = string.gsub(assert(readFile("src/rfsuite/widgets/dashboard/themes/" .. theme .. "/configure.lua")), "\r\n", "\n")
+    check(string.find(text, "\nM.offlineEdit = true\n", 1, true) ~= nil, theme .. ": declares offlineEdit")
+    check(string.find(text, "session.mcu_id", 1, true) == nil, theme .. ": reads no session.mcu_id")
+    check(string.find(text, "saveByMcuId", 1, true) == nil, theme .. ": calls no saveByMcuId")
+  end
+
+  -- 2. A connected, B picked: each module edits B in B's file, quietly. The self-test's mutations
+  -- are in the shared code, so two themes carry them there.
+  local driven = selfTest and { "urban", "@aerc" } or THEMES
+  for _, theme in ipairs(driven) do
+    local tag = "picked B, " .. theme .. ": "
+    local world = newWorld()
+    local ok = world.Target.set(MCU_B)
+    check(ok == true, tag .. "B picked")
+    local aBefore, bBefore = readFile(world.pathA), readFile(world.pathB)
+    local reqBefore = req(world)
+    local genA = generationOf(aBefore)
+    local otherBefore = world.readStore(world.pathB)
+    if theme == THEMES[1] then
+      for _, section in ipairs(SECTIONS) do
+        check(next(otherBefore[section] or {}) ~= nil, "fixture: B's " .. section .. " seeded and read back")
+      end
+    end
+    local sessionBefore = copy(world.session.modelPreferences)
+    local module, children = openTheme(world, theme, "model")
+    check(module.offlineEdit == true, tag .. "module declares offlineEdit")
+    local read = world.lastRead
+    check(read ~= nil and read.modelPrefs ~= world.session.modelPreferences, tag .. "not the connected model's table")
+    check(read ~= nil and read.cfg.zzmarker == "B", tag .. "B's values read (got " .. tostring(read and read.cfg.zzmarker) .. ")")
+    check(editOne(children), tag .. "a number field edited")
+    local radioBefore = copy(world.radio)
+    local report = saveTheme(world, module)
+    check(report ~= nil and report.ok == true, tag .. "save reported ok (" .. tostring(report and report.message) .. ")")
+    check(same(world.radio, radioBefore), tag .. "the radio's values untouched by a model-scope save")
+    check(#world.saveCalls == 0, tag .. "no saveByMcuId")
+    check(same(world.session.modelPreferences, sessionBefore), tag .. "the connected model's table untouched")
+    check(readFile(world.pathA) == aBefore, tag .. "A's file untouched")
+    check(req(world) == reqBefore, tag .. "no reload request")
+    local bAfter = readFile(world.pathB)
+    check(bAfter ~= nil and bAfter ~= bBefore, tag .. "B's file written")
+    local after = world.readStore(world.pathB)
+    for _, section in ipairs(SECTIONS) do
+      check(same(after[section], otherBefore[section]), tag .. "B's " .. section .. " kept")
+    end
+    check(themeKeys(after.dashboard, theme) ~= themeKeys(otherBefore.dashboard, theme), tag .. "the edit is in B's file")
+    check(after.dashboard["cfg_system_" .. string.gsub(theme, "[^%w]", "_") .. "_zzmarker"] == "B", tag .. "B's own value kept")
+    -- The shared store saves A next, numbered from A's own file.
+    assert(world.MP.saveByMcuId(MCU_A, world.session.modelPreferences))
+    local genAfter = generationOf(readFile(world.pathA))
+    check(genA ~= nil and genAfter == genA + 1, tag .. "A's next generation follows A's file ("
+      .. tostring(genA) .. " -> " .. tostring(genAfter) .. ")")
+    world.Target.clear()
+  end
+
+  -- 2b. The values a module SHOWS are the edited model's: A and B hold different battery bounds for
+  -- Default; opened for B the field shows B's, opened with nothing picked it shows A's.
+  do
+    local world = newWorld()
+    world.session.modelPreferences.dashboard.cfg_system_default_v_min = 21.0
+    local bTable = world.MP.loadByMcuId(MCU_B, true)
+    bTable.dashboard.cfg_system_default_v_min = 17.5
+    assert(world.MP.saveByMcuId(MCU_B, bTable))
+    -- The Min row's number field, which answers the position in its range from 5.0 V: 17.5 V is 125.
+    local function shows(children, want)
+      local after = false
+      for _, c in ipairs(children) do
+        if type(c) == "table" and c.type == "label" and c.text == "Min" then after = true end
+        if after and type(c) == "table" and c.type == "numberEdit" and type(c.get) == "function" then return c.get() == want end
+      end
+      return false
+    end
+    world.Target.set(MCU_B)
+    local _, childrenB = openTheme(world, "default", "model")
+    check(shows(childrenB, 125) and not shows(childrenB, 160), "values shown: B picked, Default shows B's minimum")
+    world.Target.clear()
+    local _, childrenA = openTheme(world, "default", "model")
+    check(shows(childrenA, 160) and not shows(childrenA, 125), "values shown: nothing picked, Default shows A's minimum")
+    world.Lib.setEditScope(nil)
+  end
+
+  -- 3. Nothing picked: the connected model's own table, saved as before.
+  for _, scope in ipairs({ "model", "standard" }) do
+    for _, theme in ipairs(driven) do
+      local tag = "nothing picked, " .. scope .. ", " .. theme .. ": "
+      local world = newWorld()
+      local reqBefore = req(world)
+      local module, children = openTheme(world, theme, scope)
+      check(world.lastRead ~= nil and world.lastRead.modelPrefs == world.session.modelPreferences, tag .. "the session's table read")
+      local sessionBefore = themeKeys(world.session.modelPreferences.dashboard, theme)
+      local radioBefore = themeKeys(world.radio.dashboard, theme)
+      check(editOne(children), tag .. "a number field edited")
+      saveTheme(world, module)
+      if scope == "model" then
+        check(themeKeys(world.session.modelPreferences.dashboard, theme) ~= sessionBefore, tag .. "the edit is in the session's table")
+      else
+        check(themeKeys(world.radio.dashboard, theme) ~= radioBefore, tag .. "the edit is in the radio's values")
+      end
+      check(#world.saveCalls == 1 and world.saveCalls[1].id == MCU_A
+        and world.saveCalls[1].prefs == world.session.modelPreferences, tag .. "saved through saveByMcuId for A")
+      check(req(world) == (reqBefore % 32) + 1, tag .. "the reload request moved once")
+    end
+  end
+
+  -- 4. The picked board connects before the save: the session's table, the connected save, and
+  -- the edit made before the connect is in B's file.
+  do
+    local world = newWorld()
+    world.Target.set(MCU_B)
+    local module, children = openTheme(world, "urban", "model")
+    local before = themeKeys(world.readStore(world.pathB).dashboard, "urban")
+    editOne(children)
+    world.session.mcu_id = MCU_B
+    world.session.modelPreferences = world.MP.loadByMcuId(MCU_B, true)
+    saveTheme(world, module)
+    check(#world.saveCalls == 1 and world.saveCalls[1].id == MCU_B
+      and world.saveCalls[1].prefs == world.session.modelPreferences, "B connects: saved as the connected board's table")
+    check(themeKeys(world.readStore(world.pathB).dashboard, "urban") ~= before, "B connects: the edit is in B's file")
+  end
+
+  -- 4c. A read that failed, then the board connected and unplugged again: its file is read again.
+  do
+    local world = newWorld()
+    world.Target.set(MCU_B)
+    local good = readFile(world.pathB)
+    local bad = assert(io.open(world.pathB, "w")) bad:write("not a store {") bad:close()
+    world.session.dashboardEditTarget.prefs = nil
+    world.Target.current()
+    local fix = assert(io.open(world.pathB, "w")) fix:write(good) fix:close()
+    world.session.mcu_id, world.session.modelPreferences = MCU_B, world.MP.loadByMcuId(MCU_B, true)
+    world.Target.current()
+    world.session.mcu_id, world.session.modelPreferences = MCU_A, world.MP.loadByMcuId(MCU_A, true)
+    local id, prefs = world.Target.current()
+    check(id == MCU_B and type(prefs) == "table", "unreadable, then connected, then unplugged: B can be edited again")
+  end
+
+  -- 4b. B picked, then connected: its session saves another section; after the unplug a theme edit
+  -- of B keeps what the connection saved (the copy read at the pick is not written back).
+  do
+    local world = newWorld()
+    world.Target.set(MCU_B)
+    world.session.mcu_id = MCU_B
+    world.session.modelPreferences = world.MP.loadByMcuId(MCU_B, true)
+    world.session.modelPreferences.craft.name = "Bravo renamed"
+    assert(world.MP.saveByMcuId(MCU_B, world.session.modelPreferences))
+    world.session.mcu_id, world.session.modelPreferences = MCU_A, world.MP.loadByMcuId(MCU_A, true)
+    local module, children = openTheme(world, "urban", "model")
+    editOne(children)
+    saveTheme(world, module)
+    local after = world.readStore(world.pathB)
+    check(after.craft and after.craft.name == "Bravo renamed", "connected then unplugged: what the connection saved is kept (got "
+      .. tostring(after.craft and after.craft.name) .. ")")
+  end
+
+  -- 5. Its id known, its store not loaded yet: the save goes to B's own file, nowhere else, and the
+  -- dashboard is told to read it.
+  do
+    local world = newWorld()
+    world.Target.set(MCU_B)
+    local module, children = openTheme(world, "urban", "model")
+    local aBefore = readFile(world.pathA)
+    world.session.mcu_id = MCU_B
+    world.session.modelPreferences = nil
+    local reqBefore = req(world)
+    editOne(children)
+    local report = saveTheme(world, module)
+    check(report ~= nil and report.ok == true, "B identifying: save ok")
+    check(#world.saveCalls == 0, "B identifying: no saveByMcuId")
+    check(readFile(world.pathA) == aBefore, "B identifying: A's file untouched")
+    check(req(world) == (reqBefore % 32) + 1, "B identifying: the reload request moved once")
+  end
+
+  -- 6. Values read for B, the pick changed to nothing before the save: nothing of B's reaches A's
+  -- table or file.
+  do
+    local world = newWorld()
+    world.Target.set(MCU_B)
+    local module, children = openTheme(world, "urban", "model")
+    local aBefore = readFile(world.pathA)
+    local sessionBefore = copy(world.session.modelPreferences)
+    world.Target.clear()
+    editOne(children)
+    local report = saveTheme(world, module)
+    check(report ~= nil and report.ok ~= true, "pick dropped: the save is refused")
+    check(#world.saveCalls == 0 and readFile(world.pathA) == aBefore, "pick dropped: A's file untouched")
+    check(same(world.session.modelPreferences, sessionBefore), "pick dropped: A's table untouched")
+  end
+
+  -- 6b. The standard values opened with nothing connected, A connected before the save: A's file is
+  -- written again as before this change.
+  do
+    local world = newWorld()
+    world.session.mcu_id, world.session.modelPreferences = nil, nil
+    local module, children = openTheme(world, "urban", "standard")
+    world.session.mcu_id, world.session.modelPreferences = MCU_A, world.MP.loadByMcuId(MCU_A, true)
+    editOne(children)
+    saveTheme(world, module)
+    check(#world.saveCalls == 1 and world.saveCalls[1].id == MCU_A, "standard, connected late: A's file written as before")
+  end
+
+  -- 7. A store that does not parse, or is not there, is not picked and not written.
+  do
+    local world = newWorld()
+    -- Picked while readable, unreadable afterwards: no model to edit, so nothing is read for it.
+    world.Target.set(MCU_B)
+    local gf = io.open(world.pathB, "w") gf:write("this is not a store {") gf:close()
+    world.session.dashboardEditTarget.prefs = nil
+    local idNow, tableNow = world.Target.current()
+    check(idNow == nil and tableNow == nil, "picked, then unreadable: no model to edit (" .. tostring(idNow) .. ")")
+    world.Target.clear()
+    local f = io.open(world.pathB, "w")
+    f:write("this is not a store {")
+    f:close()
+    local before = readFile(world.pathB)
+    local ok, why = world.Target.set(MCU_B)
+    check(ok == false and why == "unreadable", "unreadable store: not picked (" .. tostring(why) .. ")")
+    check(world.Target.picked() == nil, "unreadable store: nothing picked")
+    check(readFile(world.pathB) == before, "unreadable store: its file untouched")
+    -- Only the former format on the card, the store itself missing: not picked either.
+    local legacyId = "00000000000000000000BBBB"
+    local legacyPath = world.MP.buildPath(legacyId)
+    local lf = assert(io.open(string.gsub(legacyPath, "%.lua$", ".ini"), "w"))
+    lf:write("[dashboard]\noverrides = true\n")
+    lf:close()
+    local okLegacy, whyLegacy = world.Target.set(legacyId)
+    check(okLegacy == false and readFile(legacyPath) == nil, "former format only: not picked, no store written (" .. tostring(whyLegacy) .. ")")
+    -- A read cut off at the instruction limit is raised on, and is no verdict on the file.
+    assert(world.MP.saveByMcuId(MCU_B, { dashboard = { overrides = true } }))
+    local okB = world.Target.set(MCU_B)
+    check(okB == true, "limit case: B picked while readable")
+    -- The store's load answers a stop inside the file's chunk as its error (lib/config_store.lua
+    -- runs the chunk under pcall); one is put in that place here.
+    local CS = _G.rfsuite.require("lib/config_store.lua")
+    local realNew = CS.new
+    CS.new = function(...)
+      local store = realNew(...)
+      store.load = function(self, path)
+        return self:defaults(), { path = path, found = true, error = "CPU limit exceeded" }
+      end
+      return store
+    end
+    local raised, stop = pcall(world.Target.tableFor, MCU_B)
+    CS.new = realNew
+    check(not raised and string.find(tostring(stop), "CPU limit", 1, true) ~= nil, "a read stopped at the limit is raised on (" .. tostring(stop) .. ")")
+    local ok2 = world.Target.set("00000000000000000000AAAA")
+    check(ok2 == false and readFile(world.MP.buildPath("00000000000000000000AAAA")) == nil, "absent store: not picked, not created")
+  end
+
+  -- 8. The settings page: the standard values clear a pick; a module without offlineEdit is refused
+  -- for a picked model that is not connected, and is opened as before for the connected one.
+  do
+    local world = newWorld()
+    -- A theme of the pilot's own whose module predates the edit target, on the card.
+    local userDir = _G.rfsuite.paths.user .. "/dashboard/older"
+    _G.mkdir(_G.rfsuite.paths.user .. "/dashboard")
+    _G.mkdir(userDir)
+    local f = assert(io.open(userDir .. "/configure.lua", "w"))
+    f:write("local s = _G.rfsuite.session\n_G.__olderFactoryRead = s and s.mcu_id or \"none\"\n_G.__olderRuns = (_G.__olderRuns or 0) + 1\n"
+      .. "local M = {}\nfunction M.build(ctx) _G.__olderBuilt = (_G.__olderBuilt or 0) + 1 end\n"
+      .. "function M.onSave(ctx) _G.__olderSaved = (_G.__olderSaved or 0) + 1 return true end\n"
+      .. "function M.onReload(ctx) _G.__olderReloaded = (_G.__olderReloaded or 0) + 1 return true end\nreturn M\n")
+    f:close()
+    f = assert(io.open(userDir .. "/init.lua", "w"))
+    f:write("return { name = \"Older\", configure = \"configure.lua\", preflight = \"preflight.lua\" }\n")
+    f:close()
+    world.themes = {
+      { id = 1, path = "system/urban", name = "Urban", source = "system", folder = "urban",
+        configurePath = _G.rfsuite.paths.core .. "/widgets/dashboard/themes/urban/configure.lua" },
+      { id = 2, path = "user/older", name = "Older", source = "user", folder = "older",
+        configurePath = userDir .. "/configure.lua" },
+    }
+    local Page = mutated(PAGE)()
+    local function hex(s)
+      local out = ""
+      for c in string.gmatch(s, ".") do out = out .. string.format("%02x", string.byte(c)) end
+      return out
+    end
+    local function build(menuId)
+      local children = {}
+      local ok, err = pcall(Page.build, { children = children, x = 0, y = 0, w = 800, h = 400,
+        preferences = world.radio, i18n = nil, requestRebuild = function() end,
+        menu = { getCurrentMenuId = function() return menuId end } })
+      local texts = {}
+      for _, c in ipairs(children) do if c.type == "label" then texts[#texts + 1] = tostring(c.text) end end
+      return ok, err, table.concat(texts, " | ")
+    end
+    local function saveOn(menuId)
+      local report = nil
+      Page.onSave({ preferences = world.radio, i18n = nil, savePreferences = function() return true end,
+        reportSave = function(r) report = r end, menu = { getCurrentMenuId = function() return menuId end } })
+      return report
+    end
+
+    world.Target.set(MCU_B)
+    _G.__olderBuilt, _G.__olderSaved = 0, 0
+    local ok, err, text = build("settings_dashboard_model_" .. hex("user/older") .. "_page")
+    check(ok, "settings page, older module, B picked: build ran (" .. tostring(err) .. ")")
+    check(string.find(text, "Only with this model connected", 1, true) ~= nil, "settings page, older module, B picked: refused (" .. text .. ")")
+    check(_G.__olderBuilt == 0, "settings page, older module, B picked: its build not called")
+    local report = saveOn("settings_dashboard_model_" .. hex("user/older") .. "_page")
+    check(_G.__olderSaved == 0 and report ~= nil and report.ok ~= true, "settings page, older module, B picked: its save refused")
+    _G.__olderReloaded = 0
+    pcall(Page.onReload, { preferences = world.radio, i18n = nil, requestRebuild = function() end,
+      menu = { getCurrentMenuId = function() return "settings_dashboard_model_" .. hex("user/older") .. "_page" end } })
+    check(_G.__olderReloaded == 0, "settings page, older module, B picked: its reload not called")
+
+    -- Urban for B through the page's save: the radio's preferences are not written.
+    local menuB = "settings_dashboard_model_" .. hex("system/urban") .. "_page"
+    build(menuB)
+    local radioWrites = 0
+    local pageReport = nil
+    Page.onSave({ preferences = world.radio, i18n = nil, savePreferences = function() radioWrites = radioWrites + 1 return true end,
+      reportSave = function(r) pageReport = r end, menu = { getCurrentMenuId = function() return menuB end } })
+    check(radioWrites == 0 and pageReport ~= nil and pageReport.ok == true, "settings page, urban, B picked: saved without the radio's preferences ("
+      .. radioWrites .. " radio write(s))")
+    -- A save of B that did not reach the card left its edit in B's copy; a Reload shows the file.
+    local copyB = world.Target.tableFor(MCU_B)
+    local fileValue = world.readStore(world.pathB).dashboard.model_theme_preflight
+    copyB.dashboard.model_theme_preflight = "system/rejected"
+    -- And a third value in B's file, so only a read of the file can find it.
+    local onCard = world.MP.loadByMcuId(MCU_B, true)
+    onCard.dashboard.model_theme_preflight = "system/third"
+    assert(world.MP.saveByMcuId(MCU_B, onCard))
+    fileValue = "system/third"
+    world.lastRead = nil
+    local reloadOk, reloadErr = pcall(Page.onReload, { preferences = world.radio, i18n = nil, requestRebuild = function() end,
+      menu = { getCurrentMenuId = function() return menuB end } })
+    check(reloadOk and reloadErr == true, "reload after a rejected save: the reload ran and answered true (" .. tostring(reloadErr) .. ")")
+    -- What the theme itself read on the reload, not what this check reads afterwards.
+    local seen = world.lastRead and world.lastRead.modelPrefs
+    check(type(seen) == "table" and seen.dashboard.model_theme_preflight == fileValue,
+      "reload after a rejected save: the theme read B's file again (" .. tostring(seen and seen.dashboard.model_theme_preflight) .. ")")
+    -- B's file unreadable between the read and the save: the save says it did not save.
+    local goodB = readFile(world.pathB)
+    local badB = assert(io.open(world.pathB, "w"))
+    badB:write("not a store {")
+    badB:close()
+    pageReport = nil
+    Page.onSave({ preferences = world.radio, i18n = nil, savePreferences = function() return true end,
+      reportSave = function(r) pageReport = r end, menu = { getCurrentMenuId = function() return menuB end } })
+    check(pageReport ~= nil and pageReport.ok ~= true, "settings page, urban, B unreadable at the save: reported not saved ("
+      .. tostring(pageReport and pageReport.message) .. ")")
+    local restoreB = assert(io.open(world.pathB, "w"))
+    restoreB:write(goodB)
+    restoreB:close()
+    world.Target.set(MCU_B)
+
+    ok, err, text = build("settings_dashboard_model_" .. hex("system/urban") .. "_page")
+    check(ok and string.find(text, "Own settings for this model: Bravo", 1, true) ~= nil, "settings page, urban, B picked: opened for Bravo (" .. tostring(err or text) .. ")")
+
+    ok, err = build("settings_dashboard_settings_" .. hex("system/urban") .. "_page")
+    check(ok and world.Target.picked() == nil, "settings page: the standard values clear the pick (" .. tostring(err) .. ")")
+
+    -- The connected model's overview clears a pick made elsewhere: its rows edit the connected model.
+    world.Target.set(MCU_B)
+    local Overview = mutated(OVERVIEW)()
+    pcall(Overview.build, { children = {}, x = 0, y = 0, w = 800, h = 400, preferences = world.radio,
+      requestRebuild = function() end })
+    check(world.Target.picked() == nil, "overview: a pick made elsewhere is cleared")
+
+    -- The older module made while A was connected and B picked (refused), then B connects with the
+    -- page open: the module is made again, so what it read at its making is B's.
+    -- One page kept while the edited model changes (B picked, then the pick gone with A connected):
+    -- the theme's module is made again for A, so it holds A's values and not B's.
+    do
+      local P2 = mutated(PAGE)()
+      world.Target.set(MCU_B)
+      local menuU = "settings_dashboard_model_" .. hex("system/urban") .. "_page"
+      local function buildP2()
+        pcall(P2.build, { children = {}, x = 0, y = 0, w = 800, h = 400, preferences = world.radio,
+          requestRebuild = function() end, menu = { getCurrentMenuId = function() return menuU end } })
+      end
+      buildP2()
+      world.Target.clear()
+      world.lastRead = nil
+      buildP2()
+      check(world.lastRead ~= nil and world.lastRead.modelPrefs == world.session.modelPreferences,
+        "one page, the edited model changed: the theme's module reads the model edited now")
+    end
+
+    -- A fresh page, as the host gives one on every open (it drops the page when it is left).
+    Page = mutated(PAGE)()
+    world.Target.set(MCU_B)
+    local menuOlder = "settings_dashboard_model_" .. hex("user/older") .. "_page"
+    _G.__olderFactoryRead = nil
+    build(menuOlder)
+    check(_G.__olderFactoryRead == MCU_A, "older module refused: made while A was connected (" .. tostring(_G.__olderFactoryRead) .. ")")
+    world.session.mcu_id, world.session.modelPreferences = MCU_B, world.MP.loadByMcuId(MCU_B, true)
+    _G.__olderBuilt = 0
+    build(menuOlder)
+    check(_G.__olderFactoryRead == MCU_B and _G.__olderBuilt == 1, "older module allowed once B connects: made again for B ("
+      .. tostring(_G.__olderFactoryRead) .. ")")
+    world.session.mcu_id, world.session.modelPreferences = MCU_A, world.MP.loadByMcuId(MCU_A, true)
+    world.Target.clear()
+
+    -- The same older module refused for B, then B connects and Reload is the first thing pressed:
+    -- the module the file returned is made again, for B.
+    Page = mutated(PAGE)()
+    world.Target.set(MCU_B)
+    build(menuOlder)
+    check(_G.__olderFactoryRead == MCU_A, "reload first: the older module was made while A was connected")
+    world.session.mcu_id, world.session.modelPreferences = MCU_B, world.MP.loadByMcuId(MCU_B, true)
+    _G.__olderReloaded = 0
+    local reloadOk, reloadErr = pcall(Page.onReload, { preferences = world.radio, i18n = nil, requestRebuild = function() end,
+      menu = { getCurrentMenuId = function() return menuOlder end } })
+    check(reloadOk, "reload first: the reload ran (" .. tostring(reloadErr) .. ")")
+    check(_G.__olderFactoryRead == MCU_B, "reload first: the older module made again for B (" .. tostring(_G.__olderFactoryRead) .. ")")
+    check(_G.__olderReloaded == 1, "reload first: B's module reloaded once (" .. tostring(_G.__olderReloaded) .. ")")
+    world.session.mcu_id, world.session.modelPreferences = MCU_A, world.MP.loadByMcuId(MCU_A, true)
+    world.Target.clear()
+
+    -- The same older module refused for B, and the build stopped before the page recorded it (as at
+    -- the instruction limit); B connects: the module is made again for B, not taken from the cache.
+    Page = mutated(PAGE)()
+    world.Target.set(MCU_B)
+    build(menuOlder)
+    for i = 1, 200 do
+      local name, value = debug.getupvalue(Page.build, i)
+      if not name then break end
+      if name == "ui" then value.activeModule, value.activeRefused = nil, nil end
+    end
+    world.session.mcu_id, world.session.modelPreferences = MCU_B, world.MP.loadByMcuId(MCU_B, true)
+    build(menuOlder)
+    check(_G.__olderFactoryRead == MCU_B, "stopped before recorded: the older module made again for B (" .. tostring(_G.__olderFactoryRead) .. ")")
+    world.session.mcu_id, world.session.modelPreferences = MCU_A, world.MP.loadByMcuId(MCU_A, true)
+    world.Target.clear()
+
+    -- B picked and not connected, a value edited on Urban's page; B connects before the Save: the
+    -- edit is saved into B's file (the module holding it is kept, it edits through the edit target).
+    Page = mutated(PAGE)()
+    world.Target.set(MCU_B)
+    local urbanChildren = {}
+    pcall(Page.build, { children = urbanChildren, x = 0, y = 0, w = 800, h = 400, preferences = world.radio,
+      requestRebuild = function() end, menu = { getCurrentMenuId = function() return menuB end } })
+    local before = world.readStore(world.pathB).dashboard
+    local beforeKeys = themeKeys(before, "urban")
+    -- The number field the edit moves, and the value it shows afterwards.
+    local edited
+    for _, c in ipairs(urbanChildren) do
+      if type(c) == "table" and c.type == "numberEdit" and type(c.set) == "function" then edited = c end
+    end
+    check(editOne(urbanChildren), "connect before Save: a field edited on Urban")
+    local shownAfter = edited and edited.get()
+    world.session.mcu_id, world.session.modelPreferences = MCU_B, world.MP.loadByMcuId(MCU_B, true)
+    local connectReport = saveOn(menuB)
+    local afterKeys = themeKeys(world.readStore(world.pathB).dashboard, "urban")
+    -- Exactly the edited setting moved, and nothing else of Urban's.
+    local function split(text) local t = {} for kv in string.gmatch(text, "[^,]+") do t[kv] = true end return t end
+    local b4, af = split(beforeKeys), split(afterKeys)
+    local gone, came = 0, 0
+    for kv in pairs(b4) do if not af[kv] then gone = gone + 1 end end
+    for kv in pairs(af) do if not b4[kv] then came = came + 1 end end
+    -- The one setting that changed holds the position the field showed after the edit.
+    local changed
+    for kv in pairs(af) do if not b4[kv] then changed = kv end end
+    local changedValue = changed and tonumber(string.match(changed, "=(.+)$"))
+    check(changedValue ~= nil and shownAfter ~= nil and (changedValue == shownAfter or changedValue == shownAfter + (edited.min or 0)),
+      "connect before Save: B's file holds the value the field showed (" .. tostring(changed) .. ", shown " .. tostring(shownAfter) .. ")")
+    check(connectReport ~= nil and connectReport.ok == true and came == 1 and gone <= 1,
+      "connect before Save: exactly the edited setting reached B's file (" .. came .. " new, " .. gone .. " gone; "
+      .. tostring(connectReport and connectReport.message) .. ")")
+    world.session.mcu_id, world.session.modelPreferences = MCU_A, world.MP.loadByMcuId(MCU_A, true)
+    world.Target.clear()
+
+    -- B picked and connected, the same model before and after: a Reload runs the theme's file again,
+    -- so a module that read its values when its file ran reads them afresh.
+    Page = mutated(PAGE)()
+    world.Target.set(MCU_B)
+    world.session.mcu_id, world.session.modelPreferences = MCU_B, world.MP.loadByMcuId(MCU_B, true)
+    local builtOk = build(menuOlder)
+    local runsBefore = _G.__olderRuns or 0
+    _G.__olderReloaded = 0
+    local sameOk, sameResult = pcall(Page.onReload, { preferences = world.radio, i18n = nil, requestRebuild = function() end,
+      menu = { getCurrentMenuId = function() return menuOlder end } })
+    check(builtOk and sameOk and sameResult == true, "reload, same model: built and reloaded (" .. tostring(sameResult) .. ")")
+    check((_G.__olderRuns or 0) == runsBefore + 1 and _G.__olderReloaded == 1, "reload, same model: the file run again and its reload called once ("
+      .. tostring((_G.__olderRuns or 0) - runsBefore) .. " run(s), " .. tostring(_G.__olderReloaded) .. " reload(s))")
+    world.session.mcu_id, world.session.modelPreferences = MCU_A, world.MP.loadByMcuId(MCU_A, true)
+    world.Target.clear()
+
+    _G.__olderBuilt = 0
+    ok, err, text = build("settings_dashboard_model_" .. hex("user/older") .. "_page")
+    check(ok and _G.__olderBuilt == 1, "settings page, older module, nothing picked: opened for the connected model as before (" .. tostring(err or text) .. ")")
+  end
+end
+
+if selfTest then
+  local MUTATIONS = {
+    { name = "a Reload keeps a picked model's copy", file = PAGE,
+      '    editTarget().forget()\n', '' },
+    { name = "a Reload keeps the modules the theme files returned", file = PAGE,
+      '    for key in pairs(loadedThemeConfigs) do loadedThemeConfigs[key] = nil end\n', '' },
+    { name = "the picked model read through the session",
+      'return target.mcuId, target.prefs, false', 'return live, s.modelPreferences, true' },
+    { name = "another board saved with the reload signal",
+      'local ok, err = target.store:save(target.path, prefs)', 'local ok, err = MP.saveByMcuId(id, prefs)' },
+    { name = "the picked file read and saved with one section declared",
+      'local store = CS.new({ name = "model preferences", schema = P.MODEL_SCHEMA })',
+      'local store = CS.new({ name = "model preferences", schema = { craft = P.MODEL_SCHEMA.craft } })' },
+    { name = "the table handed out for another model than read for",
+      'if id == nil or id ~= readFor then return nil end', 'if id == nil then return nil end' },
+    { name = "the copy read at the pick written back after its board was connected",
+      '    prefs = readPicked(s.dashboardEditTarget)\n', '' },
+    { name = "a board identifying saved with the reload signal twice",
+      '    P.bumpReloadCounter(P.getUserRoot(id))\n', '    P.bumpReloadCounter(P.getUserRoot(id))\n    P.bumpReloadCounter(P.getUserRoot(id))\n' },
+    { name = "a read stopped at the limit taken for an unreadable store",
+      '      error(err, 0)\n', '' },
+    { name = "an unreadable picked store still answered as a model",
+      '    if target.prefs == nil then return nil, nil end\n', '' },
+    { name = "the settings page keeps a refused module once it is allowed", file = PAGE,
+      'if refusedBefore and type(ui.activeModule) == "table" and not editRefused(ui.activeModule) then', 'if false then' },
+    { name = "a table module made while the picked model was offline kept once it connects", file = PAGE,
+      'if connectedNow == true and madeOffline[cacheKey] and', 'if false and' },
+    -- (A mark set after the load instead cannot be told apart here: no check stops the build between
+    -- the cache insertion and the mark, so the mark is set before the load in the page.)
+    { name = "the offline mark never set", file = PAGE,
+      '  if loadedThemeConfigs[cacheKey] == nil then madeOffline[cacheKey] = (connectedNow == false) or nil end\n  local loaded, loadErr = loadThemeConfig(theme.configurePath, scope, edited)\n',
+      '  local loaded, loadErr = loadThemeConfig(theme.configurePath, scope, edited)\n  if loaded ~= nil and false then madeOffline[cacheKey] = true end\n' },
+    { name = "a failed read stays latched after the board connected",
+      '      target.unreadable = nil\n', '' },
+    { name = "the settings page keeps one module copy for every model", file = PAGE,
+      'local cacheKey = configurePath .. "|" .. tostring(scope) .. "|" .. tostring(edited)', 'local cacheKey = configurePath .. "|" .. tostring(scope)' },
+    { name = "a save with no model left reported as done",
+      '    if readFor ~= nil and not standard then', '    if false then' },
+    { name = "a store found only in the former format picked",
+      '{ recover = false, legacy = false, messages = {} }', '{ recover = false, messages = {} }' },
+    { name = "a board identifying saved without the reload signal",
+      'if s.mcu_id == id and type(P.bumpReloadCounter) == "function" then', 'if false then' },
+    { name = "the settings page writes the radio's preferences for a picked model", file = PAGE,
+      'ctx = setmetatable({ savePreferences = function() return true end }, { __index = ctx })', '' },
+    { name = "the settings page reloads a refused module", file = PAGE,
+      'type(module.onReload) == "function" and not editRefused(module)\n', 'type(module.onReload) == "function"\n' },
+    { name = "a save for another model than read for",
+      'if not standard and readFor ~= id then', 'if false then' },
+    { name = "the settings page opens an older module for a picked model", file = PAGE,
+      'if ui.activeScope ~= "model" or type(module) ~= "table" or module.offlineEdit == true then return false end',
+      'do return false end' },
+    { name = "the overview keeps a pick made elsewhere", file = OVERVIEW,
+      'if okTarget and type(EditTarget) == "table" then EditTarget.clear() end', '' },
+    { name = "the settings page keeps a pick on the standard values", file = PAGE,
+      'if scope ~= "model" and pickOnSession() then editTarget().clear() end', '' },
+    { name = "an unreadable store picked",
+      'if type(info) ~= "table" or not info.found or info.error or type(prefs) ~= "table" then', 'if false then' },
+  }
+  local bad = 0
+  for _, m in ipairs(MUTATIONS) do
+    mutation = { m[1], m[2], file = m.file or TARGET }
+    failures, checks = 0, 0
+    local ok, err = pcall(run)
+    print(string.format("self-test %s: %d of %d checks fail%s", m.name, failures, checks, ok and "" or (" (raised: " .. tostring(err) .. ")")))
+    -- A mutation that does not apply proves nothing; one that makes the run raise is caught.
+    if (ok and failures == 0) or (not ok and string.find(tostring(err), "mutation anchor", 1, true)) then bad = bad + 1 end
+  end
+  if bad > 0 then
+    print("FAIL self-test: " .. bad .. " mutation(s) passed every check")
+    os.exit(1)
+  end
+  os.exit(0)
+end
+
+run()
+if failures > 0 then
+  print(string.format("%d of %d checks failed", failures, checks))
+  os.exit(1)
+end
+print(string.format("ok: %d checks", checks))

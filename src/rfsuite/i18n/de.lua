@@ -4154,6 +4154,7 @@ return {
         scope_standard = "Standardwerte für alle Modelle",
         scope_model = "Eigene Einstellungen für dieses Modell",
         model_store_missing = "Zum Speichern der Einstellungen dieses Modells den Flugcontroller verbinden",
+        model_needs_connection = "Nur mit verbundenem Heli",
         theme_settings_load_failed = "Die Einstellungen dieses Designs konnten nicht geladen werden",
         model_store_unavailable = "Speicher für Modelleinstellungen nicht verfügbar",
         model_store_changed = "nicht für das verbundene Modell geladen. Seite neu öffnen; Änderungen hier können verloren gehen",

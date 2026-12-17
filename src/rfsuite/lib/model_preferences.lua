@@ -120,6 +120,11 @@ local MODEL_SCHEMA = {
   craft = { optional = { "name" } },
 }
 
+-- Handed out so that a store of another board can be read and written whole by a store of its own
+-- (app/pages/settings/dashboard/edit_target.lua): a save writes the sections its schema declares
+-- and drops the rest.
+M.MODEL_SCHEMA = MODEL_SCHEMA
+
 local ConfigStore = loadConfigStore()
 local store = ConfigStore and ConfigStore.new({ name = "model preferences", schema = MODEL_SCHEMA })
 
