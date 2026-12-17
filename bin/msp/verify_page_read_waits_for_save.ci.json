@@ -1,0 +1,7 @@
+{
+  "id": "page-read-waits-for-save",
+  "name": "A page opened during a save reads after it",
+  "commands": [
+    "lua5.3 bin/msp/verify_page_read_waits_for_save.lua"
+  ]
+}

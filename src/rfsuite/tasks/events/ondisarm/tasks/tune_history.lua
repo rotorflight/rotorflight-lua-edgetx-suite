@@ -19,12 +19,12 @@ local done = false
 
 --- This flight is owed: the capture's state (rfsuite.session.tuneCapture) starts a new capture
 --- due START_SECONDS from `now`. What it keeps from the last one: the clear still owed, the
---- flight time last saved per flight controller, the error-reply latch.
+--- flight last saved per flight controller, the error-reply latch.
 function M.owe(s, now)
   if type(s) ~= "table" then return end
   local tc = s.tuneCapture
   if type(tc) ~= "table" then
-    tc = { lastSeconds = {}, saved = 0 }
+    tc = { saved = 0 }
     s.tuneCapture = tc
   end
   -- A saved flight whose settings were still owed is complete as it is: tell the reader now
@@ -32,19 +32,23 @@ function M.owe(s, now)
     tc.saved = (tc.saved or 0) + 1
     tc.savedMcu = tc.context.mcuId
   end
-  tc.pending = true
+  tc.busy = false            -- arming emptied the queue, and each request in it was told so
   tc.failures = 0
   tc.writeFailures = 0
   tc.unsaved = false
+  tc.saveDue = false
   tc.replies = {}
   tc.profilesRead = nil
   tc.profilesUnknown = nil   -- an unreadable answer before an arm belongs to that flight only
-  tc.saveDue = false
+  tc.flown = nil             -- so do the profiles it was flown on
   tc.job = nil
   tc.contextPending = false
   tc.context = nil
   tc.nextAt = now + START_SECONDS
   tc.state = "reading"
+  -- Last: a pass stopped before this leaves nothing of the flight before to go on with, so its save
+  -- cannot end in a clear of this one. This flight then waits for the next disarm.
+  tc.pending = true
 end
 
 function M.wakeup()
