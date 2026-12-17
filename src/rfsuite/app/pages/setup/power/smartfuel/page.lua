@@ -268,17 +268,17 @@ local function queueSmartfuelWrite()
 	end
 
 	local api = SmartfuelApi
-	local payload = api.buildWritePayload({
+	local saved = {
 		smartfuel_mode = ui.config.firmware_mode,
 		voltage_drop_rate = ui.config.voltage_drop_rate,
 		charge_drop_rate = ui.config.charge_drop_rate,
 		sag_gain = ui.config.sag_gain
-	})
+	}
 	local steps = {
 		{
 			label = "MSP_SET_SMARTFUEL_CONFIG",
 			command = api.writeCommand,
-			payload = payload
+			payload = api.buildWritePayload(saved)
 		}
 	}
 
@@ -287,6 +287,14 @@ local function queueSmartfuelWrite()
 		steps = steps,
 		reboot = false,
 		onSaved = function()
+			-- Only now: the session and the record the page keeps hold what the flight controller has.
+			local session = getSession()
+			if session then
+				session.smartfuel_config = saved
+				if type(session.battery_config) == "table" then
+					session.battery_config.smartfuelRemoteSource = saved.smartfuel_mode
+				end
+			end
 			if not ui.runtime then return end
 			ui.dirty = false
 			ui.runtime.lastSessionSignature = buildSessionSignature()
@@ -345,20 +353,9 @@ function M.onSave(ctx)
 
 	local okPrefs, errPrefs = saveModelPreferences(session)
 
-	local record = getSmartfuelConfig(session)
-	if session.smartfuel_config ~= record then
-		logDebug("session record cleared by a read under way; saving the one read before")
+	if session.smartfuel_config == nil then
+		logDebug("session record cleared by a read under way; saving from the one read before")
 	end
-	session.smartfuel_config = record
-	session.smartfuel_config.smartfuel_mode = ui.config.firmware_mode
-	session.smartfuel_config.voltage_drop_rate = ui.config.voltage_drop_rate
-	session.smartfuel_config.charge_drop_rate = ui.config.charge_drop_rate
-	session.smartfuel_config.sag_gain = ui.config.sag_gain
-
-	if type(session.battery_config) == "table" then
-		session.battery_config.smartfuelRemoteSource = ui.config.firmware_mode
-	end
-
 	local ok, err = queueSmartfuelWrite()
 
 	-- Force smart calculator to pick up new config immediately.

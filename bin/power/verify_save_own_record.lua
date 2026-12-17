@@ -285,6 +285,12 @@ end
 
 local function inSession(page) return rawget(session(), page.key) end
 
+-- A record as the bytes a save of it would send.
+local function bytesOf(page, record)
+  local name = page.read == BATTERY and "battery_config" or "smartfuel_config"
+  return record and text(_G.rfsuite.require("tasks/msp/api/" .. name .. ".lua").buildWritePayload(record)) or "nothing"
+end
+
 -- No record in the session, or one without anything in it.
 local function emptied(page)
   local record = inSession(page)
@@ -392,6 +398,31 @@ for _, page in ipairs(PAGES) do
     check(w.page.hasUnsavedChanges() == true, page.name .. ": the failed save keeps the edit")
   end
 
+  -- SmartFuel: the session gets the new values once they are stored, not before.
+  if page.read == SMARTFUEL then
+    opened(page)
+    run(80)
+    local held = text(w.board[page.read])
+    edit(page)
+    w.mute = { [page.write] = true }
+    press()
+    check(run(700, function() return _G.rfsuite.require("tasks/msp/save_pipeline.lua").hasOutcome() end),
+      page.name .. ": the save without an answer fails (control)")
+    check(bytesOf(page, inSession(page)) == held and bytesOf(page, w.ui.runtime.record) == held,
+      page.name .. ": a save that failed changes neither the session nor the kept record", bytesOf(page, inSession(page)))
+    opened(page)
+    run(80)
+    local want = edited(page, w.board[page.read])
+    edit(page)
+    w.mute = { [page.read] = true }
+    press()
+    check(run(60, function() return select(3, got(page)) > 0 and not w.ui.dirty end),
+      page.name .. ": the save is confirmed (control)")
+    run(3)
+    check(bytesOf(page, inSession(page)) == text(want) and w.ui.config.sag_gain == 77,
+      page.name .. ": the stored values are in the session and on the page before they are read again", bytesOf(page, inSession(page)))
+  end
+
   -- Never read: the page's own request and the connect task's both stay unanswered.
   newWorld()
   w.mute[page.read] = true
@@ -413,6 +444,7 @@ for _, page in ipairs(PAGES) do
   w.mute = {}
   local held = w.board[page.read]
   assert(run(300, function() return not w.ui.runtime.readPending end), page.name .. " got no reply")
+  check(bytesOf(page, w.ui.runtime.record) == text(held), page.name .. ": the page's own read was answered (control)")
   refused(page, "edited before the first reply")
   w.page.onReload()
   assert(run(300, ready), page.name .. " did not read again")
@@ -559,7 +591,7 @@ local stops = 0
 for _, page in ipairs(PAGES) do
   local record = page.read == BATTERY and FC.replies[BATTERY] or SMARTFUEL_RECORD
   for _, moment in ipairs({ "read", "cleared", "save" }) do
-    local tried, count, wrong, dead = {}, 0, {}, {}
+    local tried, count, wrong, unstored, dead = {}, 0, {}, {}, {}
     local want = text(moment == "save" and edited(page, record) or record)
     while true do
       local hit
@@ -601,6 +633,7 @@ for _, page in ipairs(PAGES) do
         end
       end
       if sent > 1 or besides(page) then wrong[#wrong + 1] = hit end
+      if sent > 0 and select(3, got(page, 0)) ~= sent then unstored[#unstored + 1] = hit end
       if sent == 0 then
         -- The stop left the page without its read, and Save was refused.
         w.page.onReload()
@@ -615,6 +648,7 @@ for _, page in ipairs(PAGES) do
     local label = page.name .. ": stopped at the " .. moment
     check(count > 5, label .. ", at several lines (control)", count)
     check(#wrong == 0, label .. ", no other record is sent", "lines " .. text(wrong))
+    check(#unstored == 0, label .. ", what was sent is stored", "lines " .. text(unstored))
     check(#dead == 0, label .. ", the page can be saved after a Reload", "lines " .. text(dead))
     if verbose then print("     " .. label .. " at " .. count .. " lines") end
   end
