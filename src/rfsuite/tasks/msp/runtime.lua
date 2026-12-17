@@ -1324,9 +1324,13 @@ function Runtime.tick()
         log("armed state not reported within " .. ARMED_STATE_WAIT_SECONDS .. " s; connecting without it", "info")
       end
     end
-  elseif armed and not state.armedKnown then
-    state.armedKnown = true
-    log("armed state known (armed)", "debug")
+  elseif armed then
+    -- The regular reader has caught up, so its next disarm need not retry the radio sources.
+    state.readingArmed = false
+    if not state.armedKnown then
+      state.armedKnown = true
+      log("armed state known (armed)", "debug")
+    end
   end
   if state.heldIdentity or state.identityRestored then armed = settleIdentity(armed) end
   if armed then
@@ -1401,8 +1405,8 @@ end
 -- publish copied: while the link is up, everything in this file that changes them publishes
 -- itself, writes the session itself, or runs before tick()'s own publish. That is not a
 -- refusal -- the turn was there, nothing was on it -- so it returns true.
--- A host passes true only for the turn immediately after its tick and event wakeup. A
--- pump-only turn can follow a stopped host call, so it leaves that call's mark alone.
+-- A completed arm also stops a pump-only turn, since work can arrive after an idle pump.
+-- An unfinished publication blocks only the turn immediately after the event wakeup.
 function Runtime.pump(afterEvents)
   if not state.initialized or not state.available then return false end
   if not state.queue or type(state.queue.processQueue) ~= "function" then return false end
@@ -1412,8 +1416,8 @@ function Runtime.pump(afterEvents)
   if state.unsupportedApi then return false end
   if type(state.queue.isProcessed) == "function" and state.queue:isProcessed() then return true end
 
-  local armed = afterEvents and state.link.armedInPass
-  if armed then
+  local armed = state.link.armedInPass
+  if armed and (afterEvents or armed == true) then
     if not lookAtLink() or not state.link.cleaned or armed ~= true then return false end
     -- Let tick settle any held identity with its normal readings. Set the retry before the
     -- gate so a stop between them still leaves tick looking for the newly reported arm.

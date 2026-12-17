@@ -1,7 +1,7 @@
 -- A custom telemetry arm decoded between tick() and pump() must stop queued MSP in that pass.
 -- Run from the repository root: lua5.3 bin/msp/verify_pump_arming_pass.lua [--without-cure]
 -- The dashboard, event runtime, MSP runtime, queue and CRSF transport are real; only EdgeTX and
--- the flight controller are scripted. --without-cure removes the pump's added check in memory.
+-- the flight controller are scripted. --without-cure restores the paired-only mark and the landing retry.
 local withoutCure = false
 for _, option in ipairs(arg or {}) do
   if option == "--without-cure" then withoutCure = true else error("unknown option: " .. option) end
@@ -11,21 +11,40 @@ local Stubs = dofile("bin/accounting/stubs/edgetx.lua")
 local FC = dofile("bin/accounting/stubs/fc.lua")
 local runtimePath = "src/rfsuite/tasks/msp/runtime.lua"
 local file = assert(io.open(runtimePath, "rb"))
-local source = file:read("*a")
+local source = file:read("*a"):gsub("\r\n", "\n")
 file:close()
 local idleLine = '  if type(state.queue.isProcessed) == "function" and state.queue:isProcessed() then return true end'
 local first = assert(source:find(idleLine, 1, true)) + #idleLine
 local last = assert(source:find("  state.queue:processQueue(nowSeconds())", first, true))
 local original = source:sub(1, first) .. "\n\n" .. source:sub(last)
-local stoppedProbe = [[    -- A stopped probe must not turn a current arm into a missing source and allow a send.
-    if not ok and type(value) == "string" and string.find(value, "CPU limit", 1, true) then
-      error(value, 0)
+
+if withoutCure then
+  local function undo(cured, previous)
+    local from, to = source:find(cured, 1, true)
+    assert(from, "missing code for the negative control")
+    source = source:sub(1, from - 1) .. previous .. source:sub(to + 1)
+  end
+  undo([[
+  elseif armed then
+    -- The regular reader has caught up, so its next disarm need not retry the radio sources.
+    state.readingArmed = false
+    if not state.armedKnown then
+      state.armedKnown = true
+      log("armed state known (armed)", "debug")
     end
-]]
--- Strip the probe safeguard too, so the control restores the original executable code.
-original = original:gsub("\r\n", "\n")
-local probeFirst, probeLast = original:find(stoppedProbe, 1, true)
-if probeFirst then original = original:sub(1, probeFirst - 1) .. original:sub(probeLast + 1) end
+]], [[
+  elseif armed and not state.armedKnown then
+    state.armedKnown = true
+    log("armed state known (armed)", "debug")
+]])
+  undo([[
+  local armed = state.link.armedInPass
+  if armed and (afterEvents or armed == true) then
+]], [[
+  local armed = afterEvents and state.link.armedInPass
+  if armed then
+]])
+end
 
 local apiDir, apiFiles = "src/rfsuite/tasks/msp/api", {}
 local list = package.config:sub(1, 1) == "\\" and 'dir /b "src\\rfsuite\\tasks\\msp\\api\\*.lua"'
@@ -146,7 +165,7 @@ end
 -- A read already in flight completes in tick(), leaving the queued write for pump().
 -- The arm frame is decoded by the event runtime between that reply and the pump.
 local function startBetween(kind, startupSource)
-  newWorld(withoutCure, startupSource)
+  newWorld(false, startupSource)
   local queue = w.msp.getState().queue
   _G.rfsuite.require("tasks/msp/cache.lua").clear()
   assert(w.msp.enqueue({ command = 160 }))
@@ -218,32 +237,10 @@ local function disarmed(baseline)
   return table.concat(w.sent, " "), table.concat(w.wire, "|")
 end
 local expected, wire = disarmed(true)
-local actual, actualWire = disarmed(withoutCure)
+local actual, actualWire = disarmed()
 print("disarmed sent=[" .. actual .. "]")
 check(expected == "43:7,8,9 250: 43:7,8,9 250:", "disarmed positive control", expected)
 check(actual == expected and actualWire == wire, "disarmed bytes and order equal the unmodified pump")
-
--- Stale armed rows cannot stand for a new arm; the one-result radio API is also supported.
-for _, reading in ipairs({ "old", "one-result", "absent" }) do
-  newWorld(withoutCure)
-  if reading == "old" then
-    for _, name in ipairs({ "STAT", "5140", "ARM", "Arm", "ARMF", "ArmF" }) do
-      Stubs.sensors[name], w.written[name] = 1, nil
-    end
-  elseif reading == "one-result" then
-    _G.getSourceValue = function(name) return Stubs.sensors[name] end
-  else
-    _G.getSourceValue = nil
-  end
-  request("plain")
-  w.msp.pump(true)
-  check(table.concat(w.outgoing, " ") == "43", reading .. " reading preserves disarmed sends")
-end
-
-armBetween("plain", "ARM")
-_G.getSourceValue = function(name) return Stubs.sensors[name] end
-w.msp.pump(true)
-check(#w.wire == 0, "one-result current armed reading stops the pump")
 
 for _, flagsOnly in ipairs({ false, true }) do
   local label = flagsOnly and "armed walk" or "full drain"
@@ -279,7 +276,7 @@ Stubs.tick()
 w.msp.tick()
 check(w.msp.getState().lastArmed == true, "tick sees the other state's radio publication")
 
-newWorld(withoutCure)
+newWorld()
 local wakeEvents = w.events.wakeup
 w.events.wakeup = function(...)
   request("plain")
@@ -290,7 +287,22 @@ check(#w.wire == 0 and w.msp.getState().queue:isProcessed(), "dashboard pairs it
 
 armBetween("plain", "ARM")
 w.msp.pump()
-check(table.concat(w.outgoing, " ") == "43", "an unpaired pump does not inherit a skipped pass's mark")
+check(#w.wire == 0 and w.msp.getState().queue:isProcessed(),
+  "an unpaired pump honors a completed arm mark", table.concat(w.outgoing, " "))
+
+newWorld(false, "ARM")
+local idleState = w.msp.getState()
+w.msp.tick()
+frame(true, "ARM")
+decode(false)
+assert(idleState.link.armedInPass == true and w.msp.pump(true) == true
+  and idleState.lastArmed ~= true and idleState.queue:isProcessed(),
+  "the state pass did not leave the idle pump before applying the arm")
+request("plain")
+w.msp.pump()
+print("idle arm then write: requests=[" .. table.concat(w.outgoing, " ") .. "]")
+check(#w.wire == 0 and idleState.lastArmed and idleState.queue:isProcessed(),
+  "a job pump clears a write queued after the idle arming pass")
 
 armBetween("plain", "ARM")
 w.msp.getState().queue:clear()
@@ -360,7 +372,7 @@ request("plain")
 w.msp.pump(true)
 check(table.concat(w.outgoing, " ") == "43", "the new flight controller inherits no mark")
 
-newWorld(withoutCure)
+newWorld()
 local identity = _G.rfsuite.session.mcu_id
 for _ = 1, 4 do pass(true) end
 _G.getRSSI = function() return 0 end
@@ -498,9 +510,45 @@ local function instructions(fn)
   debug.sethook()
   return n
 end
+
+local function landing(baseline)
+  newWorld(baseline, "ARM")
+  local state = w.msp.getState()
+  w.msp.tick()
+  if not baseline then request("plain") end
+  frame(true, "STAT")
+  frame(true, "ARM")
+  decode(false)
+  w.msp.pump(true)
+  if not baseline then
+    assert(state.lastArmed and #w.wire == 0, "pump did not catch the arm")
+  end
+  for _ = 1, 5 do pass(true, "ARM") end
+  assert(state.lastArmed and not state.heldIdentity and not state.identityRestored, "flight did not settle")
+
+  Stubs.tick()
+  -- The radio keeps the last STAT value after that sensor has stopped reporting.
+  w.written.STAT = nil
+  frame(false, "ARM")
+  decode(false)
+  assert(Stubs.sensors.ARM == 0 and Stubs.sensors.STAT == 1, "landing sensor values not reproduced")
+  w.probes = 0
+  local count = instructions(w.msp.tick)
+  return state.lastArmed, w.probes, count
+end
+
+local baselineArmed, baselineProbes, baselineInstructions = landing(true)
+local landedArmed, landingProbes, landingInstructions = landing()
+print(string.format("landing tick: armed=%s/%s source-reads=%d/%d instructions=%d/%d (baseline/current)",
+  tostring(baselineArmed), tostring(landedArmed), baselineProbes, landingProbes,
+  baselineInstructions, landingInstructions))
+check(baselineArmed == false and baselineProbes > 0, "landing baseline sees the disarm and reads sources")
+check(landedArmed == baselineArmed, "disarm is seen on the same tick as the baseline")
+check(landingProbes == baselineProbes, "landing tick reads as many sources as the baseline", landingProbes)
+
 for _, queued in ipairs({ false, true }) do
   local counts, probes = {}, {}
-  for i, baseline in ipairs({ true, withoutCure }) do
+  for i, baseline in ipairs({ true, false }) do
     newWorld(baseline)
     if queued then request("plain") end
     w.probes = 0

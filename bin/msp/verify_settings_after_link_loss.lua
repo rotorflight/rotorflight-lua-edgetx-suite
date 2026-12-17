@@ -1541,7 +1541,8 @@ for _, answers in ipairs({ false, true }) do
   if not answers then w.drop[MSP_API_VERSION] = true end
   w.armed = false
   for _ = 1, 30 do cycle(widget) if _G.rfsuite.session.mcu_id == nil then break end end
-  if answers then for _ = 1, 100 do cycle(widget) if widget.lastFblConnected == true then break end end end
+  -- Answered: the id as well. Armed before that, nothing more is asked of the board in this flight.
+  if answers then for _ = 1, 100 do cycle(widget) if widget.lastFblConnected == true and _G.rfsuite.session.mcu_id ~= nil then break end end end
   w.armed = true
   -- By voltage too: without an answer the suite estimates the fuel itself, anew from here on.
   w.vbat, w.used, w.fuel = 2100, 5000, 0
