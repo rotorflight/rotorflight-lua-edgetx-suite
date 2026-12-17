@@ -283,6 +283,36 @@ If the same flight controller comes back with a different MSP API version, Adjus
 Blackbox, Failsafe and Stats under Setup > Controls, the four Governor pages, both Servos pages, and
 ESC/Motors Motor Override, RPM, Telemetry and Throttle read again when they are still open.
 
+## Settings kept for the model
+
+Everything under *Setup* > *Power* > *Preferences* is kept on the SD card in the connected model's own
+file. Each of the two ESC temperature levels under *Settings* > *Audio* > *Events* > *ESC* is kept there
+on its own: one the model has no value for is the radio's, and Save adds it to the model's file only
+when it was changed. Both pages note which model they read these settings for, and save them for that
+model only. When another model is there, or one has come where none was known:
+
+- **None of these settings changed:** the page reads the model's own ones and shows them. Save does the
+  same before it writes.
+- **One of them changed and not saved yet:** the page keeps it and Save is refused, with the reason
+  that these settings were not loaded for the connected model. Nothing is written. On the ESC page
+  that includes the radio's settings, and the notice says *Nothing on this page was saved*.
+  Opening the page again loads the model's settings; changes not saved can be lost. On
+  *Preferences* a setting changed and set back counts as changed, on the ESC page a level does so after
+  a save that was stopped on the way.
+
+For *Preferences* this holds on the link it was opened on, for example where the model was not known yet
+at the opening, and when the same flight controller is back. Once another one has been connected, or the
+link was lost before the model was known, its Save is refused as described under
+[When a different flight controller answers](#when-a-different-flight-controller-answers), changed or
+not, and the page has to be opened again. The ESC page is a page of the radio's settings and is not
+refused for that.
+
+While no model is known, a change made for a model is refused with *Connect the flight controller to
+save this model's settings*; it can be saved when the same one is back after a short loss, while the
+page is still open. The ESC levels changed and saved while no model is there are the radio's. The
+other settings on the ESC page always are: a change of them stays when a model comes, and is saved
+with the page.
+
 ## When the profile changes under an open page
 
 PIDs, Rates and Governor, and the advanced tuning pages except Filters, each show one PID or rate
