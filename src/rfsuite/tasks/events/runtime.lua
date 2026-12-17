@@ -92,6 +92,11 @@ local state = {
   -- runtime may still hold the old flight's armed state, so only a current armed reading counts as
   -- this session's first arm (stopBatteryReask).
   reaskAfterKept = false,
+  -- The link was held down since the re-ask last had nothing to take back: a configuration it brought in
+  -- is the ended link's (dropReaskedConfig).
+  reaskLinkEnded = false,
+  -- It was taken back: the craft may be armed any moment, so the re-ask does not wait before it asks.
+  reaskAtOnce = false,
   -- Inside that window: since when the craft has been read as armed without a break.
   reaskKeptArmedSince = nil,
 }
@@ -203,6 +208,54 @@ local function loadPlain(path)
   if type(chunk) ~= "function" then return false end
   local ok, mod = pcall(chunk)
   return ok and type(mod) == "table" and mod or false
+end
+
+-- Takes a configuration the re-ask brought in out of the session once the link it was read on has
+-- ended. The next connect clears it only when its own battery read starts, which two lost reads in
+-- front of it can put off past the opening of the dashboard: the battery profile menu would offer the
+-- last flight controller's capacities, and a choice would send the wrong index to this one. One read
+-- by the connect itself stays as before, and so does one a page has put in its place. A pause in which
+-- the runtime is not called (the standalone tool open) ends nothing, as for the connect's own.
+-- Never in flight, or the low-voltage alert would lose its line: where the craft was armed when the link
+-- went, it goes on the first pass with the link back and the craft disarmed that may run the connect
+-- tasks. It does not wait for the disarm's tasks, whose reads can take longer than the dashboard needs to
+-- open; the flight log has its cell count from the flight itself. Whether that flight counted as the same one makes no difference: the connect
+-- tasks run again after it and read the configuration afresh.
+-- The re-ask is open again from here until the next arm: should that read be lost as well, or the
+-- disconnect have been stopped before it reset the connect tasks, nothing else would fetch it and the
+-- next flight would have no low-voltage alert.
+-- The marks go last, so that a call stopped on the way is made again.
+local function dropReaskedConfig()
+  local session = _G.rfsuite and _G.rfsuite.session
+  local reasked = type(session) == "table" and session.reaskedBatteryConfig or nil
+  if reasked == nil then
+    state.reaskLinkEnded = false
+    return
+  end
+  if session.batteryConfig == reasked then session.batteryConfig = nil end
+  if session.battery_config == reasked then session.battery_config = nil end
+  state.armedThisLink = false
+  state.reaskLoadAfter = 0
+  state.reaskAtOnce = true
+  if BatteryReask and type(BatteryReask.reset) == "function" then
+    pcall(BatteryReask.reset, "its configuration was of the ended link")
+  end
+  session.reaskedBatteryConfig = nil
+  state.reaskLinkEnded = false
+  if Log and type(Log.emit) == "function" then
+    pcall(Log.emit, "rfsuite.events", "battery configuration of the ended link dropped", "debug")
+  end
+end
+
+-- Whether a flight can still be going on although the MSP runtime reads the craft as disarmed. It stops
+-- holding its last armed state a little before settleFlightAfterGap gives a kept flight up, and it can see an
+-- armed reading later than that one has (lib/sensors.lua waits before it looks again for a sensor it did not
+-- find). A reading that could not be taken counts as one: asked again on the next pass.
+local function flightMayGoOn()
+  if state.flightPendingSince ~= nil then return true end
+  if not (MspRuntime and type(MspRuntime.armedReading) == "function") then return false end
+  local ok, armed, current = pcall(MspRuntime.armedReading)
+  return not ok or (armed == true and current == true)
 end
 
 local function endKeptFlight(session)
@@ -405,8 +458,7 @@ local function restorePendingModelName()
 end
 
 -- Whether the session holds a battery configuration read from the flight controller: the readers
--- take `batteryConfig` first, and a table without a cell count is not a reply (the Battery page
--- puts an empty one in place while its own read is out).
+-- take `batteryConfig` first, and a table without a cell count is not a reply.
 local function batteryConfigMissing(session)
   local config = session.batteryConfig or session.battery_config
   return type(config) ~= "table" or config.batteryCellCount == nil
@@ -422,6 +474,7 @@ local function driveBatteryReask(t, mspState)
   local session = _G.rfsuite and _G.rfsuite.session
   if type(session) ~= "table" then return end
   if not batteryConfigMissing(session) then
+    state.reaskAtOnce = false
     if BatteryReask then
       BatteryReask = nil
       if Log and type(Log.emitf) == "function" then
@@ -447,7 +500,7 @@ local function driveBatteryReask(t, mspState)
     end
   end
   if BatteryReask and type(BatteryReask.wakeup) == "function" then
-    local ok, err = pcall(BatteryReask.wakeup, t, mspState)
+    local ok, err = pcall(BatteryReask.wakeup, t, mspState, state.reaskAtOnce)
     if not ok and Log and type(Log.emit) == "function" then
       pcall(Log.emit, "rfsuite.events", "battery_config_reask.wakeup error: " .. tostring(err), "error")
     end
@@ -585,6 +638,8 @@ function Events.reset()
   if BatteryReask and type(BatteryReask.reset) == "function" then
     pcall(BatteryReask.reset, "events reset")
   end
+  state.reaskLinkEnded = true
+  dropReaskedConfig()
   ensureSession()
   _G.rfsuite.session.isConnected = false
   _G.rfsuite.session.rfConnected = false
@@ -713,10 +768,13 @@ function Events.wakeup(carry)
     if not state.linkDownSince then state.linkDownSince = t end
     local publishedDown = false
     if state.linkStableUp and (t - state.linkDownSince) >= DISCONNECT_STABLE_SECONDS then
+      -- First: the two lines after it run once, and a call stopped in them is not made again.
+      state.reaskLinkEnded = true
       state.linkStableUp = false
       publishConnected(false)
       publishedDown = true
     end
+    if state.reaskLinkEnded and state.lastArmed ~= true then dropReaskedConfig() end
     -- Only once the link is HELD to be down. The two seconds above exist because a brief
     -- telemetry dropout is not a disconnect, and a restore inside one would rename the model in
     -- flight and spend the record -- while linkStableUp never changed, so the returning link
@@ -759,6 +817,7 @@ function Events.wakeup(carry)
 
     local onconnectActive = false
     if state.linkStableUp and not armed and not refused and armedKnown then
+      if state.reaskLinkEnded and not flightMayGoOn() then dropReaskedConfig() end
       state.reaskAfterKept = false
       state.reaskKeptArmedSince = nil
       local onconnect = ensureEventRunner("onconnect")

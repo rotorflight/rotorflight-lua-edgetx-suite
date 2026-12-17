@@ -476,7 +476,8 @@ probeOnce = function(onValue)
 end
 
 --- The board on the link now, by the MCU id it answered MSP_UID with (tasks/msp/runtime.lua keeps it
--- in its values and drops it when the link goes). nil while no board has identified itself.
+-- in its values and drops it when the link goes; in a flight that goes on after a link loss it puts the one
+-- from before back until the disarm, while nothing is sent). nil while no board has identified itself.
 local function boardId()
   local _, mspState = getQueue()
   local values = mspState and mspState.values
