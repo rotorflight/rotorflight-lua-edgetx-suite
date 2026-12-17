@@ -124,7 +124,9 @@ state: instruction budget 12% now, 41% peak/5s, 97% peak since load, 58 objects,
 
 The same memory figures are added to the lines that mark the configuration tool being opened and
 closed, the in-flight tuning surface changing phase or closing — from *INFO* up — and, at *DEBUG*,
-every page change in the tool. Two such lines around a visit say what that visit kept.
+every page change in the tool. Two such lines around a visit say what that visit kept,
+except on the dashboard's `tool closed` line: it is written before the radio has taken all of the
+closed tool's memory back. What such a visit kept shows in the state lines once `lua` has stopped falling.
 
 ## Reading a dashboard log
 

@@ -244,7 +244,11 @@ Two things are different from the tool started from the tool list:
   at once. When **FLIGHT LOG** or a row of the rolling menu opens the tool on a page, that page is
   built one frame after the tool has started up and appears one frame later.
 - **Some memory stays in use after it is closed.** The pages are released, but the parts of the
-  tool the dashboard shares stay loaded until the widget is.
+  tool the dashboard shares stay loaded until the widget is. The radio takes the rest back bit
+  by bit after the close rather than in one go, so the dashboard comes back without holding the
+  closing screen. A page opened again before that is done first clears what the last visit left,
+  so it takes longer to open. With little radio memory free, the closing screen and the next page
+  wait for the clearing as well.
 
 ## The battery profile page
 
