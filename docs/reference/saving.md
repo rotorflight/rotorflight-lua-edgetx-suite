@@ -234,10 +234,11 @@ board does not make it read again, so values edited and not yet saved stay on th
 
 ## Settings kept for the model
 
-The two ESC temperature levels under *Settings* > *Audio* > *Events* > *ESC* and everything under
-*Setup* > *Power* > *Preferences* are kept on the SD card in the connected model's own file. Both
-pages note which model they read these settings for, and save them for that model only. When another
-model is there, or one has come where none was known:
+Everything under *Setup* > *Power* > *Preferences* is kept on the SD card in the connected model's own
+file. Each of the two ESC temperature levels under *Settings* > *Audio* > *Events* > *ESC* is kept there
+on its own: one the model has no value for is the radio's, and Save adds it to the model's file only
+when it was changed. Both pages note which model they read these settings for, and save them for that
+model only. When another model is there, or one has come where none was known:
 
 - **None of these settings changed:** the page reads the model's own ones and shows them. Save does the
   same before it writes.

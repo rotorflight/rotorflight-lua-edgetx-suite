@@ -1068,32 +1068,24 @@ function M.new(sectionKey)
     return cache[key]
   end
 
-  -- The radio's levels as they stood before a save, noted in ui.radioLevels until its file is written
-  -- (page.onSave), go back into the radio's table: after a write that failed or was stopped they are
-  -- read from there again, and what is not stored must not be read as the radio's.
-  local function putBackRadioLevels(audio_events)
-    local noted = ui.radioLevels
-    if not noted then return end
-    for i = 1, #noted do audio_events[noted[i].key] = noted[i].value end
-    ui.radioLevels = nil
-  end
-
   -- Loads this page's settings from preferences using the schema; with `modelOnly` only those that
   -- can belong to the model, and the radio's keep what the page holds.
   --
   -- ui.config holds the values by their key, and beside them `loaded`, the values as they were read,
   -- which tell a field the pilot changed from one that merely carries what it was loaded with,
-  -- `readFor`, the model the levels were read for (nil without one), and `own`, the levels that are
-  -- that model's own and not the radio's. All of it is put in place by one
+  -- `readFor`, the model the levels were read for (nil without one), `own`, the levels that are that
+  -- model's own and not the radio's, and `radio`, the radio's levels as they were read or last stored
+  -- from here: a save that failed or was stopped leaves its values in `prefs`, which are then not known
+  -- to be in the radio's file. All of it is put in place by one
   -- assignment, so that a pass stopped on the way leaves the page as it was.
   local function copyFromPrefs(prefs, modelOnly)
     local audio_events = (prefs and prefs.audio_events) or {}
-    putBackRadioLevels(audio_events)
     local modelEvents = modelAudioEvents(false)
     local held = ui.config
     local loaded = {}
     local own = {}
-    local rows = { loaded = loaded, own = own, readFor = hasModelFields and Common.modelStoreKey() or nil }
+    local radio = {}
+    local rows = { loaded = loaded, own = own, radio = radio, readFor = hasModelFields and Common.modelStoreKey() or nil }
     -- One walk over the page's own fields, which runs in the pass that builds the page.
     for i = 1, #ownFields do
       local field = ownFields[i]
@@ -1102,9 +1094,13 @@ function M.new(sectionKey)
         rows[key], loaded[key] = held[key], held.loaded[key]
       else
         local raw = audio_events[key]
-        if field.scope == "model" and modelEvents and modelEvents[key] ~= nil then
-          raw = modelEvents[key]
-          own[key] = true
+        if field.scope == "model" then
+          if modelOnly then raw = held.radio[key] end
+          radio[key] = raw
+          if modelEvents and modelEvents[key] ~= nil then
+            raw = modelEvents[key]
+            own[key] = true
+          end
         end
         local value
         if field.type == "number" then
@@ -1136,7 +1132,15 @@ function M.new(sectionKey)
     ui.config = rows
   end
 
+  -- ui.owed is set while a save is not known to be in its file: the key of the model it is for, or ""
+  -- once only the radio's file is left. A save stopped on the way leaves it standing, and then the next
+  -- one writes again, also where the session's table holds the value already.
+  local function modelOwed()
+    return ui.config.readFor ~= nil and ui.owed == ui.config.readFor
+  end
+
   local function modelFieldsEdited()
+    if modelOwed() then return true end
     for i = 1, #ownFields do
       local key = ownFields[i].key
       if ownFields[i].scope == "model" and ui.config[key] ~= ui.config.loaded[key] then return true end
@@ -1165,6 +1169,7 @@ function M.new(sectionKey)
   local function ensureLoaded(prefs)
     if ui.loaded then return end
     copyFromPrefs(prefs)
+    if ui.owed == "" or modelOwed() then ui.dirty = true end
     ui.loaded = true
   end
 
@@ -1229,7 +1234,7 @@ function M.new(sectionKey)
   function page.onReload(ctx)
     ensureDeps()
     copyFromPrefs(ctx.preferences)
-    ui.dirty = false
+    ui.dirty = ui.owed == "" or modelOwed()
     return true
   end
 
@@ -1268,9 +1273,9 @@ function M.new(sectionKey)
     -- writes nothing and answers success, and the value is gone at the next start.
     local modelChanged, modelPrevious = {}, {}
     local modelEventsCreated = false
-    putBackRadioLevels(ctx.preferences.audio_events)
     local radioLevels = {}
-    ui.radioLevels = radioLevels
+    local writeAgain = modelOwed()
+    ui.owed = ui.config.readFor or ""
     -- The page's own fields, in schema order: the same fields a walk of the whole schema keeps.
     -- A host that draws only some of the rows (the alerts setup) names the keys it drew in
     -- `ctx.saveKeys`; the others are left as they are stored, so a row the pilot could not see is
@@ -1295,16 +1300,14 @@ function M.new(sectionKey)
           end
         end
         if toModel then
-          if modelEvents[field.key] ~= ui.config[field.key] then
+          if writeAgain or modelEvents[field.key] ~= ui.config[field.key] then
             modelDirty = true
             modelChanged[#modelChanged + 1] = field.key
             modelPrevious[field.key] = modelEvents[field.key]
           end
           modelEvents[field.key] = ui.config[field.key]
-        elseif field.scope ~= "model" then
-          ctx.preferences.audio_events[field.key] = ui.config[field.key]
         else
-          radioLevels[#radioLevels + 1] = { key = field.key, value = ctx.preferences.audio_events[field.key] }
+          if field.scope == "model" then radioLevels[#radioLevels + 1] = field.key end
           ctx.preferences.audio_events[field.key] = ui.config[field.key]
         end
       end
@@ -1331,6 +1334,7 @@ function M.new(sectionKey)
         end
       end
     end
+    if modelOk then ui.owed = "" end
 
     -- Diagnostic logging for save flow
     local okLog, Log = pcall(loadModule, "lib/log.lua")
@@ -1362,11 +1366,11 @@ function M.new(sectionKey)
     if type(ctx.savePreferences) == "function" then
       ok, err = ctx.savePreferences()
       if ok then
-        ui.radioLevels = nil
         -- What is stored now is no edit any more (modelFieldsEdited).
-        for i = 1, #radioLevels do loaded[radioLevels[i].key] = ui.config[radioLevels[i].key] end
-      else
-        putBackRadioLevels(ctx.preferences.audio_events)
+        for i = 1, #radioLevels do
+          local key = radioLevels[i]
+          ui.config.radio[key], loaded[key] = ui.config[key], ui.config[key]
+        end
       end
     else
       if okLog and type(Log) == "table" and type(Log.emit) == "function" then
@@ -1382,6 +1386,7 @@ function M.new(sectionKey)
     end
 
     if ok then
+      ui.owed = nil
       ui.dirty = false
       if okLog and type(Log) == "table" and type(Log.emit) == "function" then
         pcall(Log.emit, "rfsuite", "onSave: savePreferences OK", "info")

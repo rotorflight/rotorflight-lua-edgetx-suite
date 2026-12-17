@@ -3,7 +3,9 @@
 -- takes its place: what it then saves has to be what was read for, or changed for, that very model.
 -- Offline, from the repository root:
 --
---   lua5.3 bin/settings/verify_settings_own_model.lua [--verbose]
+--   lua5.3 bin/settings/verify_settings_own_model.lua [--verbose] [--every]
+--
+-- --every stops the ESC page's save at each instruction instead of each line (some minutes).
 --
 -- The real page modules, the real settings/common.lua and the real power/model_preferences.lua run. The
 -- models' files are tables here, the session is set as tasks/msp/runtime.lua publishes it, and the controls
@@ -11,10 +13,11 @@
 --
 -- Exit status: 0 green, 1 failed expectations, 2 invalid arguments.
 
-local verbose = false
+local verbose, every = false, false
 for i = 1, #(arg or {}) do
   if arg[i] == "--verbose" then verbose = true
-  else io.stderr:write("usage: lua5.3 bin/settings/verify_settings_own_model.lua [--verbose]\n") os.exit(2) end
+  elseif arg[i] == "--every" then every = true
+  else io.stderr:write("usage: lua5.3 bin/settings/verify_settings_own_model.lua [--verbose] [--every]\n") os.exit(2) end
 end
 
 local checks, failures = 0, 0
@@ -69,9 +72,15 @@ function Controls.appendRadioSwitch(_, _, _, _, label, get, set)
   return 40
 end
 
+-- A place a stop can come at: before a file is written, and after it.
+local stopHere = nil
+local function stopPoint() if stopHere then stopHere() end end
+
 local Store = {}
 function Store.saveByMcuId(id, prefs)
+  stopPoint()
   files[id] = copy(prefs)
+  stopPoint()
   return true
 end
 function Store.buildPath(id) return id .. ".lua" end
@@ -98,6 +107,7 @@ local function newWorld()
     [NEW] = { inflight = { step = 9 } }
   }
   radio = { audio_events = { esc_threshold = 90, esc_critical = 110, mcu_temperature = false, esc_temperature = true } }
+  radioFile = copy(radio)
   reports, rebuilds, runtimeId, radioFails = {}, 0, nil, false
   _G.rfsuite = { palette = {}, session = {}, paths = dofile("src/rfsuite/lib/paths.lua") }
 end
@@ -118,7 +128,12 @@ local function open(path)
   page = page or assert(loadfile("src/rfsuite/app/pages/" .. path .. "/page.lua"))()
   ctx = {
     preferences = radio,
-    savePreferences = function() if radioFails == "stopped" then error("CPU limit", 0) end if radioFails then return false, "io" end radioFile = copy(radio) return true end,
+    savePreferences = function() if radioFails == "stopped" then error("CPU limit", 0) end if radioFails then return false, "io" end
+      stopPoint()
+      radioFile = copy(radio)
+      stopPoint()
+      return true
+    end,
     requestRebuild = function() rebuilds = rebuilds + 1 end,
     reportSave = function(report) reports[#reports + 1] = report end
   }
@@ -380,6 +395,87 @@ do
   equal(wrong, 0, "stops after which a change is taken away again")
 end
 
+-- --- a save stopped on the way --------------------------------------------------------------------------
+-- The ESC page's save stopped at each of its lines, and before and after each of the two files is written.
+-- Once: the pass goes on where the stop is caught; on: every further line of it raises too. After it the
+-- pilot saves again, opens the page again, or another model comes first. Then each value on the page is in
+-- the file that owns it, or the page says that it is not saved.
+
+local function stoppedSave(n, on)
+  local count, out = 0, false
+  local function step()
+    count = count + 1
+    if count == n or (on and count > n) then out = true error("CPU limit", 0) end
+  end
+  stopHere = step
+  pcall(function()
+    debug.sethook(function()
+      if not string.find(debug.getinfo(2, "S").source, "verify_settings_own_model", 1, true) then step() end
+    end, every and "" or "l", every and 1 or 0)
+    page.onSave(ctx)
+  end)
+  debug.sethook()
+  stopHere = nil
+  return out
+end
+
+local function inItsFile()
+  local id = _G.rfsuite.session.mcu_id
+  local own = id and files[id].audio_events
+  local warning = own and own.esc_threshold or radioFile.audio_events.esc_threshold
+  return row("Warning").get() == warning and row("MCU").get() == radioFile.audio_events.mcu_temperature
+end
+
+local AFTER = {
+  { "saved again", function() return page.onSave(ctx) == true and inItsFile() and not page.hasUnsavedChanges() end },
+  { "set back and saved", function(first)
+    row("Warning").set(first)
+    return page.onSave(ctx) == true and inItsFile() and not page.hasUnsavedChanges()
+  end },
+  { "opened again", function()
+    page.onClose()
+    build()
+    if not (inItsFile() or page.hasUnsavedChanges()) then return false end
+    return page.onSave(ctx) == true and inItsFile()
+  end },
+  { "another model in between", function(first, id)
+    local second = dump(files[B])
+    connect(nil)
+    pass()
+    connect(B)
+    pass()
+    page.onSave(ctx)
+    if files[B].audio_events.esc_threshold ~= 75 or files[B].audio_events.esc_critical ~= 85 then return false, second end
+    if id and radioFile.audio_events.esc_threshold ~= 90 then return false end
+    connect(nil)
+    pass()
+    connect(id)
+    pass()
+    return page.onSave(ctx) == true and inItsFile()
+  end }
+}
+
+for _, id in ipairs({ A, NEW, "none" }) do
+  for _, on in ipairs({ false, true }) do
+    for _, after in ipairs(AFTER) do
+      local n, wrong, firstWrong, stopped = 0, 0, nil, nil
+      local model = id ~= "none" and id or nil
+      repeat
+        n = n + 1
+        begin("a save stopped on the way, model " .. id .. (on and ", on" or ", once") .. ", " .. after[1], ESC, model)
+        local first = row("Warning").get()
+        row("Warning").set(99)
+        row("MCU").set(true)
+        stopped = stoppedSave(n, on)
+        local ran, good = pcall(after[2], first, model)
+        if not (ran and good) then wrong, firstWrong = wrong + 1, firstWrong or n end
+      until not stopped or n > 20000
+      equal(n > 20 and n < 20000, true, "the save was stopped on its way")
+      equal(wrong, 0, "stops of " .. (n - 1) .. " after which a value is neither stored nor said to be unsaved, first " .. tostring(firstWrong))
+    end
+  end
+end
+
 -- --- ESC: the radio's own settings on the same page ---------------------------------------------------
 
 begin("a radio-wide change before the model comes", ESC, nil)
@@ -478,10 +574,12 @@ local write = Store.saveByMcuId
 Store.saveByMcuId = function() error("CPU limit", 0) end
 equal(pcall(page.onSave, ctx), false, "stopped")
 Store.saveByMcuId = write
-page.onSave(ctx)
+equal(page.hasUnsavedChanges(), true, "still not saved")
+equal(page.onSave(ctx), true, "saved again")
+equal(files[NEW].audio_events and files[NEW].audio_events.esc_threshold, 99, "and written by that save")
 connect(nil)
 connect(NEW)
-equal(page.onSave(ctx), true, "saved again")
+equal(page.onSave(ctx), true, "saved once more")
 equal(radioFile.audio_events.esc_threshold, 90, "the radio's level stays")
 equal(files[NEW].audio_events and files[NEW].audio_events.esc_threshold, 99, "the model has its level")
 
