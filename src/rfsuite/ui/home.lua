@@ -4673,14 +4673,14 @@ function M.run(event, touchState)
           state.pipelineTries = state.pipelineTries + 1
           SavePipeline = loadModule("tasks/msp/save_pipeline.lua")
         end
-        if SavePipeline then state.pageNotWoken = SavePipeline.coversScreen()
+        local waits
+        if SavePipeline then waits = SavePipeline.coversScreen()
         -- The loading can be stopped at the instruction limit: the next passes try again. A file that cannot be
         -- loaded at all does not hold the page for good.
-        else state.pageNotWoken = stands and state.pipelineTries < 5 end
-        -- The notice the build has drawn for a pipeline that was not loaded yet (buildScene).
-        if loadingPipeline and state.saveOverlayVisible and (SavePipeline or not state.pageNotWoken) then
-          scheduleBuildUI(false)
-        end
+        else waits = stands and state.pipelineTries < 5 end
+        -- The notice the build has drawn for a pipeline that was not loaded yet (buildScene) is replaced.
+        if loadingPipeline and state.saveOverlayVisible and (SavePipeline or not waits) then scheduleBuildUI(false) end
+        state.pageNotWoken = waits
       end
       if (not transitionedMenuThisTick) and (not buildFailedHere) and (not slotsThisPass) and not state.pageNotWoken then
         local activePage = getActivePageModule()

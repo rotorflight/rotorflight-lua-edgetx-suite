@@ -254,7 +254,7 @@ local function isCurrent(run, msg)
     and run.phase ~= PHASE.RELOAD
 end
 
---- The `sendIf` of writes and the EEPROM commit: they go out only while their run waits for them.
+--- The `sendIf` of every message without one of its own: it goes out only while its run waits for it.
 -- The queue asks it at every send
 -- and before it flushes buffered bytes, so a message an ended run left behind is withheld at the
 -- send, however far the drop of that run's messages got (timedOut) -- the drop cannot be the
@@ -269,8 +269,10 @@ local function whileCurrent(run)
   end
 end
 
--- Leave the previous handler current until its successor is on the queue.
+-- The message is noted after it is queued: stopped in between, the handler before it is still the one the run
+-- waits for and queues it again, and this one is not sent (whileCurrent).
 local function queueMessage(queue, run, msg)
+  msg.sendIf = msg.sendIf or whileCurrent(run)
   queue:add(msg)
   run.waitsFor = msg
 end
@@ -705,14 +707,14 @@ local function queueCommit()
     isWrite = true,
     client = S.run.client,
     forLink = run.link,
-    sendIf = whileCurrent(run),
     processReply = function(msg)
       if not isCurrent(run, msg) then return end
       afterCommit()
     end,
     errorHandler = function(msg)
       if not isCurrent(run, msg) then return end
-      fail("commit")
+      -- With `buf` its answer had come (tasks/msp/queue.lua), and the handling of it was stopped.
+      if msg.buf then afterCommit() else fail("commit") end
     end,
   })
 end
@@ -729,7 +731,6 @@ local function queueWrite(run, index, step, payload)
     isWrite = true,
     client = run.client,
     forLink = run.link,
-    sendIf = whileCurrent(run),
     -- A checked write is not retried after a lost reply: the retry would go out unchecked, possibly
     -- after what the check was about has changed
     maxRetries = step.check ~= nil and 0 or nil,
@@ -756,8 +757,7 @@ local function queueWrite(run, index, step, payload)
       fail(step.label or tostring(step.command))
     end,
   }
-  queue:add(msg)
-  run.waitsFor = msg
+  queueMessage(queue, run, msg)
 end
 
 --- The read a step's `check` asks for, and its write only when the answer holds.

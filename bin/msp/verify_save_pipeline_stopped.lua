@@ -69,6 +69,13 @@ local function newWorld(kind)
   end
   w.queue = newQueue().new(transport, { maxRetries = 1, interMessageDelay = 0.1,
     logf = function(level, fmt, ...) logf(nil, level, fmt, ...) end })
+  local add = w.queue.add
+  function w.queue:add(msg)
+    w.lastAdded = msg
+    -- The commit's answer came at its last try: stopped in it, the queue has none left and gives it up.
+    if kind.oneCommit and msg.command == EEPROM then msg.maxRetries = 0 end
+    return add(self, msg)
+  end
   local msp = { queue = w.queue, values = { mcuId = "board" }, lastConnected = true }
   local modules = {
     ["tasks/msp/runtime.lua"] = { getState = function() return msp end },
@@ -194,7 +201,7 @@ local function untrue(kind, w, result)
   local restarts = kind.reboot or kind.restore
   if result.status == "failed" then
     -- Only the silent write makes a save fail here; any other failure is one that never began.
-    if w.reboots > 0 or (not kind.silentWrite and w.sends > 0) then return true end
+    if w.reboots > 0 or result.saved or (not kind.silentWrite and w.sends > 0) then return true end
   elseif restarts and w.reboots ~= 1 then
     return true
   end
@@ -256,6 +263,7 @@ local kinds = {
   { name = "reboot", reboot = true, status = "done" },
   { name = "unanswered", silentWrite = true, status = "failed" },
   { name = "restart after failure", silentWrite = true, restore = true, status = "done" },
+  { name = "reboot, commit at its last try", reboot = true, oneCommit = true, status = "done" },
   { name = "dismissed", reboot = true, dismiss = true, status = "done" },
 }
 local total, failing = 0, 0
@@ -300,7 +308,7 @@ end
 -- Claiming a held result is a separate page action. A stop may leave the handoff still owed,
 -- but the page must be able to find the original result in the entry or in the notice.
 local function claim(hook, count)
-  local w = newWorld(kinds[5])
+  local w = newWorld(kinds[6])
   w.held = { status = "done", saved = true, reboot = true, rebootProven = true, dismissed = true }
   w.shared.pending.page = { result = w.held }
   debug.sethook(hook, "", count)
@@ -325,18 +333,18 @@ local late = 0
 do
   local w = newWorld(kinds[1])
   assert(w.pipeline.start(w.desc))
-  local first = w.shared.run.waitsFor
+  local first = w.lastAdded
   w.queue.clear = function() end
   w.time = w.time + 3100
   w.pipeline.wakeup()
   local told = w.callbacks
   assert(not w.shared.run and w.shared.outcome.status == "timeout" and told == 1, "the first run did not time out")
   assert(w.pipeline.start(w.desc))
-  local run, second = w.shared.run, w.shared.run.waitsFor
+  local run, second = w.shared.run, w.lastAdded
   local sends = first.sendIf(first)
   first.processReply(first, {})
   first.errorHandler(first, "cleared")
-  if sends or w.shared.run ~= run or run.waitsFor ~= second or run.stepIndex ~= 1 or run.sentAny
+  if sends or w.shared.run ~= run or w.lastAdded ~= second or run.stepIndex ~= 1 or run.sentAny
     or w.shared.outcome or w.callbacks ~= told then late = 1 end
   w.started = w.time
   drive(w)
