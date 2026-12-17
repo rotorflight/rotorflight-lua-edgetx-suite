@@ -1,1 +1,1 @@
-- **A pack picked at the battery prompt writes its profile only to the helicopter its capacities were read on (`lib/battery_pick`, `widgets/dashboard`)** (#1339)
+- **The battery profile of a pack picked at the battery prompt goes only to the helicopter whose capacities the suite holds, not to one that gives another id (`lib/battery_pick`, `widgets/dashboard`)** (#1339)
