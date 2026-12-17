@@ -255,11 +255,11 @@ id before the link was lost, the page has to be opened again before it can save,
 controller. Setup > Helicopter Setup handles a lost link itself.
 
 A battery profile pressed under **Battery Profile** in the dashboard's menu goes only to the flight
-controller whose capacities were listed. After a short gap on one that never gives its id, have its
-capacities read again, by opening Setup > Power > Battery, and press the profile again. The profile of a
-pack picked at the battery prompt is tied in the same way, to the flight controller whose capacities it
-was worked out from. That happens a moment after the press: if the capacities of another flight
-controller have been read by then, the pack is matched to those.
+controller whose capacities were listed. The profile of a pack picked at the battery prompt is tied in the
+same way, to the flight controller whose capacities the suite holds when it is written, a moment after the
+press; a pack with a profile of its own in the battery list as well. After a short gap on one that never
+gives its id, have its capacities read again, by opening Setup > Power > Battery, and press the profile or
+pick the pack again.
 
 After a gap of less than two seconds the suite keeps what it has read at connect and what the radio has
 received as telemetry, also when another helicopter has taken the place of the first. Until the next longer

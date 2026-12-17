@@ -2091,6 +2091,8 @@ local function batteryPickApplyStep(self)
   -- has arrived all the same, so the pack is recorded, and only a picker still up is closed.
   local written = self._batteryPickWritten
   if written ~= nil then
+    -- Taken: an answer that comes again from here on is that of a pick that is over, and records nothing.
+    pick.writing = nil
     self._batteryPickWritten = nil
     pick.boardProfile = written.target
     -- Armed since the answer: a pack recorded now would be written against the flight in progress.

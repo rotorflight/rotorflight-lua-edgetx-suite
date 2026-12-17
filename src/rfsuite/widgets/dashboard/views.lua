@@ -997,15 +997,14 @@ function M.reporter(widget, id)
       status = {}
       session.status = status
     end
-    if status[id] ~= value then
-      -- A theme draws the outcome, so a new one is a new picture. Asked for first: a report that is stopped and made
-      -- once more then finds the outcome missing and goes through all of it again.
-      if widget._viewStack == session then
-        widget.built = false
-        widget.renderKey = nil
-      end
-      status[id] = value
+    if status[id] == value and value ~= "failed" then return end
+    status[id] = value
+    -- A theme draws the outcome, so a new one is a new picture.
+    if widget._viewStack == session then
+      widget.built = false
+      widget.renderKey = nil
     end
+    -- Last: a report that is stopped before can be made once more (queue.lua) and is drawn then.
     if value == "failed" then failed = true end
   end
   runs[id] = report
