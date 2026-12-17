@@ -65,6 +65,7 @@ function M.wakeup(args)
   end
 
   mspState.queue:add({
+    client = "events",
     command = EscSensorConfigApi.command,
     simulatorResponse = EscSensorConfigApi.simulatorResponse,
     timeout = 5.0,

@@ -303,6 +303,7 @@ local function finish(status, extra)
     pageId = S.run.desc and S.run.desc.pageId or nil,
     -- The board the run wrote to (MSP_UID's MCU id at the start), nil if none had identified itself.
     mcuId = S.run.mcuId,
+    link = S.run.link,
     -- Whoever asked for the save is not necessarily looking any more. A caller that reports its
     -- outcome in a dialog uses this to stay quiet and let takeResult() report on re-entry
     -- instead, so a message about one page cannot appear on top of another.
@@ -580,6 +581,7 @@ local function queueReboot()
     payload = RebootApi.buildWritePayload({ rebootMode = 0 }),
     isWrite = true,
     client = S.run.client,
+    forLink = run.link,
     -- A board that is rebooting does not acknowledge the command that reboots it, so this
     -- message completes on silence rather than on a reply. Declaring that here is what lets the
     -- queue stop carrying MSP command 68 as a special case in its generic success test.
@@ -608,8 +610,15 @@ local function queueReboot()
       S.run.probeDeadline = nowSeconds() + RECONNECT_TIMEOUT_SECONDS
       S.run.nextProbeAt = 0
     end,
-    errorHandler = function()
+    errorHandler = function(_, reason)
       if not isCurrent(run) then return end
+      -- The settings are stored and their flight controller has not come back, as far as can be told: another
+      -- one has, or one that does not say who it is. It gets no restart. Reported as any that does not come back is: "not saved" would be wrong.
+      if reason == "withheld" and run.saved == true then
+        logf("warn", "restart withheld, the flight controller of this save is gone page=%s", tostring(run.desc.pageId))
+        finish("timeout", { phase = "reconnect" })
+        return
+      end
       fail("reboot")
     end,
   })
@@ -687,6 +696,7 @@ local function queueCommit()
     payload = {},
     isWrite = true,
     client = S.run.client,
+    forLink = run.link,
     sendIf = whileCurrent(run),
     processReply = function()
       if not isCurrent(run) then return end
@@ -711,6 +721,7 @@ local function queueWrite(run, index, step, payload)
     payload = payload,
     isWrite = true,
     client = run.client,
+    forLink = run.link,
     sendIf = whileCurrent(run),
     -- A checked write is not retried after a lost reply: the retry would go out unchecked, possibly
     -- after what the check was about has changed
@@ -759,6 +770,7 @@ local function queueCheck(run, index, step, payload, queue)
     payload = {},
     simulatorResponse = check.simulatorResponse,
     client = run.client,
+    forLink = run.link,
     processReply = function(_, buf)
       if not isCurrent(run) then return end
       local ok, holds = pcall(check.holds, buf)
@@ -887,6 +899,8 @@ function M.start(desc)
     stepIndex = 0,
     -- The board the writes go to; a restart offered after this save fails reaches only that one.
     mcuId = boardId(),
+    -- The link the page was opened on. The queue sends the run's writes to that flight controller only.
+    link = type(MspRuntime.pageLink) == "function" and MspRuntime.pageLink() or nil,
   }
   S.pending[desc.pageId or ""] = nil
   S.outcome = nil
@@ -971,6 +985,7 @@ function M.restartAfterFailure()
     dismissed = false,
     stepIndex = 0,
     mcuId = result.mcuId,
+    link = result.link,
   }
   S.outcome = nil
   changed()

@@ -230,6 +230,24 @@ local function evictIfNeeded(keepMenuId, ctx)
   end
 end
 
+-- The page that is open and the link it was opened on (registry.open). The link is kept on the module, as
+-- `visitLink`: what a page has read is from the flight controller on that link.
+local openMenuId, openLink = nil, nil
+
+-- Calls a module's close hook. A closed module stays in the cache and is closed once more when it leaves it,
+-- which can be after another flight controller has connected: what the hook queues is for the one of its visit
+-- all the same. The mark stays on a module whose hook did not come through -- opened from the dashboard,
+-- the instruction limit can stop it anywhere -- and may still hold what its page had read.
+local function closeHook(module, ctx)
+  local hook = module.onClose or module.close or module.closePage or module.destroy
+  if type(hook) ~= "function" then return end
+  local MspRuntime = module.visitLink and _G.rfsuite.require("tasks/msp/runtime.lua")
+  if MspRuntime then MspRuntime.closing(module.visitLink) end
+  module.closeUnfinished = true
+  if pcall(hook, ctx or {}) then module.closeUnfinished = nil end
+  if MspRuntime then MspRuntime.closing(nil) end
+end
+
 local function loadPageModule(menuId)
   local entry = entries[menuId]
   if not entry and isDynamicDashboardSettingsPage(menuId) then
@@ -261,6 +279,7 @@ local function loadPageModule(menuId)
     return failedPage(menuId, module)
   end
   if isCacheableMenuId(menuId) then
+    if type(module) == "table" and menuId == openMenuId then module.visitLink = openLink end
     loadedByMenuId[menuId] = module
     touchCache(menuId)
   end
@@ -277,10 +296,7 @@ closePageModule = function(menuId, ctx)
     local fullPath = _G.rfsuite.paths.core .. "/app/pages/" .. entry.pagePath
     local module = loadedByPagePath[fullPath]
     if type(module) == "table" then
-      local hook = module.onClose or module.close or module.closePage or module.destroy
-      if type(hook) == "function" then
-        pcall(hook, ctx or {})
-      end
+      closeHook(module, ctx)
       loadedByPagePath[fullPath] = nil
       return true
     end
@@ -293,10 +309,7 @@ closePageModule = function(menuId, ctx)
     removeFromCacheOrder(menuId)
     return false
   end
-  local hook = module.onClose or module.close or module.closePage or module.destroy
-  if type(hook) == "function" then
-    pcall(hook, ctx or {})
-  end
+  closeHook(module, ctx)
   loadedByMenuId[menuId] = nil
   removeFromCacheOrder(menuId)
   return true
@@ -328,6 +341,19 @@ function registry.get(menuId)
     evictIfNeeded(menuId)
   end
   return loaded
+end
+
+--- A page opens on `link` (tasks/msp/runtime.lua). One kept from a visit on an earlier link, or whose close
+-- did not come through, is let go and loaded anew, so it starts without anything it had read there.
+function registry.open(menuId, link, ctx)
+  openMenuId, openLink = menuId, link
+  local module = loadedByMenuId[menuId]
+  if type(module) ~= "table" then return end
+  if module.closeUnfinished or (module.visitLink ~= nil and module.visitLink ~= link) then
+    closePageModule(menuId, ctx)
+  else
+    module.visitLink = link
+  end
 end
 
 -- Pages whose code leaves the tool's loader once the pilot has left their area.
@@ -391,10 +417,7 @@ function registry.release(menuId, ctx)
   else
     local module = loadedByMenuId[menuId]
     if type(module) == "table" then
-      local hook = module.onClose or module.close or module.closePage or module.destroy
-      if type(hook) == "function" then
-        pcall(hook, ctx or {})
-      end
+      closeHook(module, ctx)
       released = true
     end
   end
@@ -416,10 +439,7 @@ function registry.releaseAll(ctx)
   -- session, and the session outlives the tool when the tool runs inside the dashboard.
   for fullPath, module in pairs(loadedByPagePath) do
     if type(module) == "table" then
-      local hook = module.onClose or module.close or module.closePage or module.destroy
-      if type(hook) == "function" then
-        pcall(hook, ctx or {})
-      end
+      closeHook(module, ctx)
       released = true
     end
     loadedByPagePath[fullPath] = nil

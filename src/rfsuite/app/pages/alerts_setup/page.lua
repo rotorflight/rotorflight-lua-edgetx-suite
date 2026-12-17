@@ -595,5 +595,7 @@ local page = CardFlow.new({
   close = function() Common, t = nil, nil end,
 })
 page.visitMenu = "alerts_setup_menu"
+-- What Save stores is the radio's, so another flight controller does not stop it (checkPageSaveReady in ui/home.lua).
+page.savesForRadio = true
 
 return page

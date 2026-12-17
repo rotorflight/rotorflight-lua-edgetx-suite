@@ -576,6 +576,7 @@ local function syncElrsToRotorflight(fcConfig, moduleRate, moduleRatioLabel, rat
     local epoch = generation
     mspState.queue:add({
         client = ownerClient,
+        ofPage = true,
         command = api.writeCommand,
         payload = writeBuffer,
         isWrite = true,
@@ -593,6 +594,7 @@ local function syncElrsToRotorflight(fcConfig, moduleRate, moduleRatioLabel, rat
             local eepromApi = loadModule("tasks/msp/api/eeprom_write.lua")
             mspState.queue:add({
                 client = ownerClient,
+                ofPage = true,
                 command = eepromApi.writeCommand,
                 payload = {},
                 isWrite = true,
@@ -893,6 +895,9 @@ writeRefusal = function()
     if not armed then return "status_arming_unknown" end
     if armed.isArmed() == true then return "status_stopped_armed" end
     if yesArmCount == nil or armed.changeCount() ~= yesArmCount then return "status_stopped_armed" end
+    -- The configuration in the session can be the one of another flight controller by now.
+    local msp = _G.rfsuite.require and _G.rfsuite.require("tasks/msp/runtime.lua")
+    if msp and msp.pageGivenUp and msp.pageGivenUp() then return "status_rotorflight_write_failed" end
     return nil
 end
 
