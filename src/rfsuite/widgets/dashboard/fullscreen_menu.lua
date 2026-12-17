@@ -533,7 +533,7 @@ function BUILD.battery_profile(widget, t)
               press = function(report)
                 -- The page can stay up when the link drops, and a key can open it on the
                 -- connection screen: queue nothing until the connection is ready, as while armed.
-                if w.connectionReady ~= true or (w.state and w.state.armed == true) then return end
+                if w.connectionReady ~= true or w.writesHeld == true or (w.state and w.state.armed == true) then return end
                 local mspModule = requireModule("tasks/msp/runtime.lua")
                 if mspModule and mspModule.getState then
                   local mState = mspModule.getState()
@@ -799,11 +799,12 @@ function M.fitFirst(texts, font, maxW, measure)
 end
 
 --- What moves the menu: the profile in force, which the BATTERY PROFILE row names, and the board's
---- battery configuration arriving or going, which decides whether the row is there. A state alone
+--- battery configuration arriving or going, which decides whether the row is there, and whether what
+--- writes is held (widgets/dashboard/runtime.lua, updateConnectionState). A state alone
 --- is what a theme's view has to key on, so a theme asks this rather than writing it out again.
 function M.stateKey(state)
   if state == nil then return "" end
-  return tostring(state.batteryProfile) .. (state.battery_config ~= nil and "|c" or "|")
+  return tostring(state.batteryProfile) .. (state.battery_config ~= nil and "|c" or "|") .. (state.writesHeld == true and "h" or "")
 end
 
 --- How full the blackbox of `entry` is as a whole percentage, or nil where nothing has been read.

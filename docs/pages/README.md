@@ -92,7 +92,7 @@ a page file are in [_template.md](../_template.md), and the mechanics are explai
 | Controls → Blackbox → Status | [setup/controls/blackbox/status.md](setup/controls/blackbox/status.md) | yes | read-only while armed | written |
 | Controls → Stats | `setup/controls/stats.md` | yes | read-only while armed | to write |
 | Power → Battery | [setup/power/battery.md](setup/power/battery.md) | yes | read-only while armed | written |
-| Power → Alerts | `setup/power/alerts.md` | yes | always available | to write |
+| Power → Alerts | [setup/power/alerts.md](setup/power/alerts.md) | yes | always available | written |
 | Power → Sources | [setup/power/sources.md](setup/power/sources.md) | yes | read-only while armed | written |
 | Power → SmartFuel | [setup/power/smartfuel.md](setup/power/smartfuel.md) | yes | read-only while armed, needs MSP API 12.09 | written |
 | Power → Preferences | [setup/power/preferences.md](setup/power/preferences.md) | yes | always available | written |
@@ -125,6 +125,7 @@ a page file are in [_template.md](../_template.md), and the mechanics are explai
 | Page | File | In-app help | Conditions | Status |
 | --- | --- | --- | --- | --- |
 | Helicopter Setup (complete, 19 steps, history) | [helicopter_setup.md](helicopter_setup.md) | yes | preview switch *Setup Assistant*, connected/disarmed, needs MSP API 12.10 (offered from 12.09, then shows *Firmware too old*) | written |
+| Alerts Setup (complete, one per topic) | [alerts_setup.md](alerts_setup.md) | no (explains on its cards) | locked while armed | written |
 
 ## System → Tools
 

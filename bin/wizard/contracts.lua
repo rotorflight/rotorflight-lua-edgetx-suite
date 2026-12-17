@@ -252,8 +252,10 @@ return function(h)
   end)
   case("CORE.api-12-10-gate",function()
     local manifest=load("app/manifest.lua")
-    eq(#manifest.menus.wizards_menu.pages,1,"CORE Wizards lists only Helicopter Setup")
-    eq(manifest.menus.wizards_menu.pages[1].id,"helicopter_setup","CORE Helicopter Setup is the wizard menu entry")
+    -- The alerts setup sits beside it and asks for no flight controller, so no API version either.
+    eq(#manifest.menus.wizards_menu.pages,2,"CORE Wizards lists Helicopter Setup and the alerts setup")
+    eq(manifest.menus.wizards_menu.pages[1].id,"helicopter_setup","CORE Helicopter Setup is the first wizard menu entry")
+    eq(manifest.menus.wizards_menu.pages[2].id,"alerts_setup","CORE the alerts setup is the second wizard menu entry")
     check(manifest.menus.setup_wizard_menu==nil,"CORE the old assistant has no menu definition")
     local entries={}
     for _,entry in ipairs(manifest.menus.wizards_menu.pages) do

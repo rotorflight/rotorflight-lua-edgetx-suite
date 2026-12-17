@@ -392,13 +392,15 @@ local function run(mutate)
     moveTo(r.levels[1], "tool")
     build(w)
     local rows = r.levels[2].rows
-    check("the wizards are absent with their preview off", find(rows, "wizards") == nil)
+    -- The Wizards row is always there (the alerts setup needs no preview and no flight controller);
+    -- the preview switch decides only the Helicopter Setup inside it.
+    check("the wizards are there with their preview off", find(rows, "wizards") ~= nil)
     check("the developer tools are absent with their switch off", find(rows, "developer") == nil)
     w.preferences.general.preview_setup_wizard = true
     w.preferences.general.developer_tools = true
     build(w)
     rows = r.levels[2].rows
-    check("and there with them on", find(rows, "wizards") ~= nil and find(rows, "developer") ~= nil)
+    check("and the developer tools there with them on", find(rows, "wizards") ~= nil and find(rows, "developer") ~= nil)
   end
   do
     -- Literal `enabled = false` stays absent, whatever else holds.

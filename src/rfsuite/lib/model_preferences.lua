@@ -305,6 +305,46 @@ function M.buildPath(mcuId)
   return buildPathForRoot(roots[1], safeId)
 end
 
+-- Whether a file with content is on the card under this name, also where it does not open: fstat reads the
+-- directory entry alone.
+local function onCard(name)
+  local st = type(fstat) == "function" and fstat(name) or nil
+  return type(st) == "table" and (tonumber(st.size) or 0) > 0
+end
+
+-- Whether the file under the name an interrupted save leaves holds settings: it does not open now, or its
+-- last line is the one the store ends every file with. One cut off before that holds none.
+local function tmpHoldsSettings(name)
+  if not onCard(name) then return false end
+  local f = io.open(name, "r")
+  if not f then return true end
+  local tail = ""
+  while true do
+    local chunk = io.read(f, 512)
+    if chunk == nil or chunk == "" then break end
+    tail = string.sub(tail .. chunk, -200)
+  end
+  io.close(f)
+  return string.match(tail, "\n%-%- generation %d+[^\n]*\n$") ~= nil
+end
+
+-- The current settings of a board: its file, or what an interrupted save left.
+local function currentOnCard(path)
+  return onCard(path) or tmpHoldsSettings(path .. ".tmp")
+end
+
+-- Whether a board's settings are on the card although nothing could be read: the current ones, or those in
+-- the former format. Where not even the suite's own folder answers, the card does not, and nothing can be
+-- said.
+local function fileUnread(roots, safeId)
+  if type(fstat) ~= "function" then return false end
+  for i = 1, #roots do
+    local path = buildPathForRoot(roots[i], safeId)
+    if currentOnCard(path) or onCard(ConfigStore.legacyPath(path)) then return true end
+  end
+  return fstat(_G.rfsuite.paths.core) == nil
+end
+
 --- Reads the store for one board. Answers the table and the path it came from; the table is
 --- usable whatever the card did, and its identity is fresh on every call so that a caller may
 --- treat it as a generation marker.
@@ -322,6 +362,8 @@ function M.loadByMcuId(mcuId, force)
   if not store then return nil, nil end
 
   local roots = orderedRoots(safeId)
+  -- The declared defaults a load answers where a root has no store.
+  local missing = nil
 
   for i = 1, #roots do
     local userRoot = roots[i]
@@ -335,11 +377,12 @@ function M.loadByMcuId(mcuId, force)
     store:migrate(path, ConfigStore.legacyPath(path))
 
     local prefs, info = store:load(path)
-    local settled = info.found
+    local settled, written = info.found, false
+    if not info.found then missing = prefs end
     if ConfigStore.migrationAllowed() and (not info.found or not info.complete) then
       local ok, err = store:save(path, prefs)
       if ok then
-        settled = true
+        settled, written = true, true
       else
         logD("loadByMcuId: could not write %s: %s", path, tostring(err))
       end
@@ -358,12 +401,21 @@ function M.loadByMcuId(mcuId, force)
       local readFrom = info.legacy and ConfigStore.legacyPath(path) or path
       logD("loadByMcuId: loaded from disk %s (force=%s, override=%s, preflight=%s)",
         readFrom, tostring(force), tostring(d.model_override), tostring(d.model_theme_preflight))
+      if written then return prefs, path end
+      -- The file is there and was not read, because the widget's instruction limit stopped it: these are
+      -- the declared defaults, and a page that saves them would put them over the file. The mark is no
+      -- section of the schema, so a save does not write it. A file that is broken gets none: it will not
+      -- read any better later, and a save repairs it.
+      if info.error and string.find(info.error, "CPU limit", 1, true) then prefs.loadError = info.error end
+      -- An older copy in the former format, while the current file is there and was not read.
+      if info.legacy and currentOnCard(path) then prefs.loadError = "the current file could not be read" end
       return prefs, path
     end
   end
 
   -- No root at all to read or write; the declared defaults are still the right answer.
-  local fallback = store:defaults()
+  local fallback = missing or store:defaults()
+  if fileUnread(roots, safeId) then fallback.loadError = "the file could not be opened" end
   logD("loadByMcuId: fallback defaults for mcuId=%s", safeId)
   return fallback, nil
 end
