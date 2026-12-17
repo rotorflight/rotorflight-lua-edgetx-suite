@@ -78,6 +78,7 @@ function M.wakeup()
   pending = true
   log("wakeup: adding cmd=" .. tostring(TelemetryApi.command) .. " to queue")
   mspState.queue:add({
+    client = "events",
     command = TelemetryApi.command,
     timeout = 5.0,
     maxRetries = 2,

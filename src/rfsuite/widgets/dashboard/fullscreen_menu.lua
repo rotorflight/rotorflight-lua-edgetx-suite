@@ -544,6 +544,7 @@ function BUILD.battery_profile(widget, t)
                      if api and type(api.buildWritePayload) == "function" then
                        chain[#chain+1] = {
                           command = api.writeCommand,
+                          forLink = config.link, -- for the one whose capacities are listed
                           payload = api.buildWritePayload({ batteryProfile = i }),
                           simulatorResponse = {}
                        }
@@ -558,6 +559,7 @@ function BUILD.battery_profile(widget, t)
                      if eepromApi and type(eepromApi.buildWritePayload) == "function" then
                        chain[#chain+1] = {
                           command = eepromApi.writeCommand,
+                          forLink = config.link,
                           payload = eepromApi.buildWritePayload({}),
                           simulatorResponse = {},
                           isWrite = true,

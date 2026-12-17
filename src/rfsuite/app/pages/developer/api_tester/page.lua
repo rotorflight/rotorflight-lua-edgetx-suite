@@ -329,6 +329,7 @@ local function enqueueApiRead(apiName)
           requestRebuild()
         end,
         errorHandler = function(_, err)
+          if not ui.activeRequest or ui.activeRequest.id ~= requestId then return end
           ui.connState = 0
           ui.activeRequest = nil
           abortLoading(ui.i18n, tostring(err or "Reset failed"))
@@ -359,6 +360,7 @@ local function enqueueApiRead(apiName)
           requestRebuild()
         end,
         errorHandler = function(_, err)
+          if not ui.activeRequest or ui.activeRequest.id ~= requestId then return end
           ui.connState = 0
           ui.activeRequest = nil
           abortLoading(ui.i18n, tostring(err or "Selection failed"))

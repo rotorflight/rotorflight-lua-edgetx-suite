@@ -122,6 +122,7 @@ function M.new(runtime, allowed, failed)
       command = j.write and api.writeCommand or api.command,
       payload = payload or {}, isWrite = j.write == true,
       client = j.override and "helicopter-overrides" or "helicopter-setup",
+      ofPage = true,
       -- Queue timeouts are seconds; a lost override reply must leave room for the next refresh.
       -- Not repeated unless a job asks for it: the queue matches a reply by its command alone, so a
       -- late reply to a repeated request could be taken for a later record, profile or status.

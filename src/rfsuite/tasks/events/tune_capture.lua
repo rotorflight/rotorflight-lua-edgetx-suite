@@ -252,6 +252,7 @@ local function requestAxis(tc, queue, axis)
   local api = TuneAdvisorApi
   tc.busy = true
   queue:add({
+    client = "events",
     command = api.command,
     payload = { axis - 1 },
     isWrite = false,
@@ -293,6 +294,8 @@ end
 local function sendClear(tc, queue)
   tc.busy = true
   queue:add({
+    -- Named, so that the write is not taken for one of the page that is open (tasks/msp/runtime.lua).
+    client = "events",
     command = TuneAdvisorApi.writeCommand,
     payload = {},
     isWrite = true,
@@ -379,6 +382,7 @@ local function readProfiles(tc, queue)
   tc.busy = true
   local api = StatusApi
   queue:add({
+    client = "events",
     command = api.command,
     isWrite = false,
     maxRetries = 2,
@@ -432,6 +436,7 @@ end
 local function readContext(tc, queue, api, onParsed)
   tc.busy = true
   queue:add({
+    client = "events",
     command = api.command,
     isWrite = false,
     maxRetries = 2,

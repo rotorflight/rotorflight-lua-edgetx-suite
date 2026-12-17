@@ -122,6 +122,8 @@ function M.wakeup(args)
   end
 
   mspState.queue:add({
+    -- Named, so that the write is not taken for one of the page that is open (tasks/msp/runtime.lua).
+    client = "events",
     command = RtcApi.writeCommand,
     payload = payload,
     simulatorResponse = {}, -- we don't expect a meaningful response from writing

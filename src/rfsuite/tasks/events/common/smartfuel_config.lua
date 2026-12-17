@@ -97,6 +97,7 @@ function M.wakeup()
   end
 
   mspState.queue:add({
+    client = "events",
     command = smartfuelConfigApi.command,
     simulatorResponse = smartfuelConfigApi.simulatorResponse,
     timeout = 5.0,
