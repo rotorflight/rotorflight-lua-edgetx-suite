@@ -347,14 +347,6 @@ settle = function()
       clearAt = clearsItself(result) and (nowSeconds() + OUTCOME_LINGER_SECONDS) or nil }
   end
   changed()
-  -- info rather than debug: whether a save reached the board is not a detail, and this is the
-  -- one line that says it. `saved` is the pipeline's own verdict, `reboot`/`rebootProven` say
-  -- whether the board was asked to restart and whether it was seen to.
-  logf("info", "pipeline %s page=%s saved=%s sent=%s restart=%s reboot=%s proven=%s rtc=%s step=%s phase=%s",
-    tostring(status), tostring(desc.pageId), tostring(result.saved), tostring(result.sentAny),
-    tostring(result.restart), tostring(result.reboot),
-    tostring(result.rebootProven), tostring(result.rtcVerified),
-    tostring(result.step), tostring(result.phase))
 
   if not result.dismissed and type(desc.onDone) == "function" and (run.onDoneCalls or 0) < 2 then
     -- The callback belongs to the page, not to the pipeline, so a fault in it must not take the
@@ -368,6 +360,15 @@ settle = function()
     end
   end
   S.run = nil
+  -- info rather than debug: whether a save reached the board is not a detail, and this is the
+  -- one line that says it. `saved` is the pipeline's own verdict, `reboot`/`rebootProven` say
+  -- whether the board was asked to restart and whether it was seen to. Written after the run is let go: a pass
+  -- stopped here every time costs this line, not the slot.
+  logf("info", "pipeline %s page=%s saved=%s sent=%s restart=%s reboot=%s proven=%s rtc=%s step=%s phase=%s",
+    tostring(status), tostring(desc.pageId), tostring(result.saved), tostring(result.sentAny),
+    tostring(result.restart), tostring(result.reboot),
+    tostring(result.rebootProven), tostring(result.rtcVerified),
+    tostring(result.step), tostring(result.phase))
 end
 
 local function fail(step)
@@ -422,16 +423,14 @@ local function enter(phase)
   local now = nowSeconds()
   logf("debug", "phase %s -> %s after %.2fs page=%s",
     tostring(S.run.phase or "-"), tostring(phase),
-    S.run.phaseStarted and (now - S.run.phaseStarted) or 0,
+    S.run.phaseStart and (now - S.run.phaseStart.at) or 0,
     tostring(S.run.desc and S.run.desc.pageId))
   -- Also covers the step index, which queueStep sets just before it enters the write phase.
   changed()
   -- Entered again (a handler run once more after a stop), the phase keeps its start, so its bound still runs out.
+  -- One assignment: a stop cannot fall between the start and what it belongs to.
   local key = phase .. ":" .. tostring(S.run.stepIndex)
-  if key ~= S.run.phaseKey then
-    S.run.phaseStarted = now
-    S.run.phaseKey = key
-  end
+  if not S.run.phaseStart or S.run.phaseStart.key ~= key then S.run.phaseStart = { key = key, at = now } end
   S.run.phase = phase
 end
 
@@ -472,7 +471,7 @@ end
 -- serves as the pre-flight control, as the proof that the reset happened, and as the final
 -- verification that the connect chain ran through. onValue(nil, reason) when there is no answer, with the
 -- queue's reason if it gave the read up.
-probeOnce = function(onValue)
+probeOnce = function(onValue, forLink)
   local queue = getQueue()
   if not queue or not TxInfoApi then
     onValue(nil)
@@ -484,6 +483,7 @@ probeOnce = function(onValue)
     payload = {},
     client = run.client,
     simulatorResponse = TxInfoApi.simulatorResponse,
+    forLink = forLink,
     processReply = function(msg, buf)
       if not isCurrent(run, msg) then return end
       local parsed = TxInfoApi.parse and TxInfoApi.parse(buf) or nil
@@ -930,7 +930,7 @@ function M.start(desc)
     dismissed = false,
     stepIndex = 0,
     phase = PHASE.WRITE,
-    phaseStarted = nowSeconds(),
+    phaseStart = { key = PHASE.WRITE .. ":0", at = nowSeconds() },
     -- The board the writes go to; a restart offered after this save fails reaches only that one.
     mcuId = boardId(),
     -- The link the page was opened on. The queue sends the run's writes to that flight controller only.
@@ -1019,7 +1019,7 @@ function M.restartAfterFailure()
     dismissed = false,
     stepIndex = 0,
     phase = PHASE.PREFLIGHT,
-    phaseStarted = nowSeconds(),
+    phaseStart = { key = PHASE.PREFLIGHT .. ":0", at = nowSeconds() },
     mcuId = result.mcuId,
     link = result.link,
   }
@@ -1031,12 +1031,12 @@ function M.restartAfterFailure()
 end
 
 --- The read after the connect steps: whether they set the clock again.
-local function askLastRead()
+local function askLastRead(forLink)
   probeOnce(function(value)
     if not S.run then return end
     S.run.rtcVerified = (value == 1)
     reload()
-  end)
+  end, forLink)
 end
 
 --- Drive the phases that wait on time rather than on a reply. Called from the run loop.
@@ -1102,7 +1102,7 @@ function M.wakeup()
       askLastRead()
       return
     end
-    if (now - S.run.phaseStarted) > ONCONNECT_TIMEOUT_SECONDS then
+    if (now - S.run.phaseStart.at) > ONCONNECT_TIMEOUT_SECONDS then
       timedOut("onconnect")
     end
     return
@@ -1110,7 +1110,7 @@ function M.wakeup()
 
   if S.run.phase == PHASE.RELOAD then
     -- Stopped there every time: the settings are stored and read again when the page opens, so it ends.
-    if (now - S.run.phaseStarted) > STEP_TIMEOUT_SECONDS then finish("done") else reload() end
+    if (now - S.run.phaseStart.at) > STEP_TIMEOUT_SECONDS then finish("done") else reload() end
     return
   end
 
@@ -1118,14 +1118,15 @@ function M.wakeup()
     or S.run.phase == PHASE.PREFLIGHT or S.run.phase == PHASE.REBOOT
     or S.run.phase == PHASE.VERIFY then
     -- The bound first: a pass stopped at the same place every time must not keep the phase open.
-    if (now - S.run.phaseStarted) > STEP_TIMEOUT_SECONDS then
+    if (now - S.run.phaseStart.at) > STEP_TIMEOUT_SECONDS then
       timedOut(S.run.phase)
     -- The last read is asked again where a stop came between the phase and the question, at the probe's pace: a read
     -- queued and stopped before it was noted stays queued until it is withheld at its send.
     elseif not S.run.waitsFor and S.run.phase == PHASE.VERIFY then
       if now >= (S.run.nextAskAt or 0) then
         S.run.nextAskAt = now + PROBE_INTERVAL_SECONDS
-        askLastRead()
+        -- Only to the flight controller of this save: another one connected since says nothing about it.
+        askLastRead(S.run.link)
       end
     elseif not S.run.waitsFor then
       fail(S.run.phase)

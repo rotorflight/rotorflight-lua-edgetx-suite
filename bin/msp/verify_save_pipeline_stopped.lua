@@ -208,8 +208,8 @@ local function drive(w, kind)
     local active = w.shared.run
     if not active then
       w.endedAt = w.endedAt or w.time
-    elseif active.phaseStarted and not active.result then
-      local deadline = active.phaseStarted + (active.phase == "onconnect" and 15 or 30)
+    elseif active.phaseStart and not active.result then
+      local deadline = active.phaseStart.at + (active.phase == "onconnect" and 15 or 30)
       if active.phase == "probe" then deadline = active.probeDeadline end
       if deadline and w.time / 100 > deadline + 0.2 then w.overdue = true end
     end
@@ -455,6 +455,30 @@ for _, kind in ipairs({ kinds[2], kinds[4] }) do
     if not ended then
       repeatedBad = repeatedBad + 1
       if verbose then print("repeated", kind.name, site[1], site[2], phaseOf(w), w.reboots) end
+    end
+  end
+end
+-- The end of a save, stopped every pass at its log line or at the page's callback: the slot is free and Save works again.
+for _, text in ipairs({ 'logf("info", "pipeline %s', "local ok, err = pcall(desc.onDone, result)" }) do
+  local at
+  for i, l in ipairs(source) do if string.find(l, text, 1, true) then at = i end end
+  assert(at, "no line " .. text)
+  for _, kind in ipairs({ kinds[1], kinds[2] }) do
+    local w = newWorld(kind)
+    debug.sethook(function(_, line)
+      if line ~= at or w.passStopped or debug.getinfo(2, "S").source ~= "@" .. PATH then return end
+      w.passStopped = true
+      error(STOP, 0)
+    end, "l")
+    w.started = w.time
+    call(w, w.pipeline.start, w.desc)
+    drive(w, kind)
+    debug.sethook()
+    repeatedSites = repeatedSites + 1
+    -- At the callback itself it is given up after its second try (it may never have run): the slot is what counts.
+    if w.shared.run or not w.pipeline.start(w.desc) then
+      repeatedBad = repeatedBad + 1
+      if verbose then print("repeated at the end", kind.name, text) end
     end
   end
 end
