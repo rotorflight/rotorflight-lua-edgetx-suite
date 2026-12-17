@@ -2955,7 +2955,8 @@ do
     io.open, _G.fstat = open, stat
     check(prefs.loadError ~= nil, "name after a refused read: marked (instrument)")
     local wrote = world.MP.recordModelName(MCU_B, prefs, "Renamed")
-    check(not wrote and readFile(world.paths.B) == before, "name after a refused read: the file is left alone")
+    check(not wrote and readFile(world.paths.B) == before and prefs.craft.name == nil,
+      "name after a refused read: the file is left alone, and the name is not put into the settings that were not read")
     prefs = world.MP.loadByMcuId(MCU_B, true)
     wrote = world.MP.recordModelName(MCU_B, prefs, "Renamed")
     local after = world.MP.loadByMcuId(MCU_B, true)
@@ -3119,7 +3120,7 @@ if selfTest then
     { name = "defaults taken over a copy read before", at = "40-stopped", file = "src/rfsuite/app/pages/settings/dashboard/edit_target.lua",
       'type(prefs) == "table" and prefs.loadError == nil then return s.mcu_id end', 'type(prefs) == "table" then return s.mcu_id end' },
     { name = "a stopped read not marked", at = "40-stopped", file = "src/rfsuite/lib/model_preferences.lua",
-      '      if info.error and string.find(info.error, "CPU limit", 1, true) then prefs.loadError = info.error end\n', '' },
+      '      if stopped then prefs.loadError = info.error end\n', '' },
     { name = "a refused read not marked", at = "40-refused", file = "src/rfsuite/lib/model_preferences.lua",
       '    unread = unread or info.unread\n', '' },
     { name = "a board whose file was not read shown connected", at = "40-stopped",
