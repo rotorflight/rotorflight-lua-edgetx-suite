@@ -964,6 +964,8 @@ do
   check("a file whose read is stopped: it was stopped (control)", stopped == 1, stopped)
   check("a file whose read is stopped: no values, and the mark", prefs.battery.flighttime == nil
     and string.find(tostring(prefs.loadError), "CPU limit", 1, true) ~= nil, tostring(prefs.loadError))
+  -- The card answers for the suite's own folder, as on the radio.
+  fstat = function(p) if p == rfsuite.paths.core then return { size = 0 } end return nil end
   -- Broken files: cut off in the middle, and the same left by an interrupted save with no file beside it.
   local function put(name, content)
     local h = assert(io.open(name, "w"))
@@ -997,7 +999,9 @@ do
     if string.match(p, "/A1%.[^/]+$") then refused = refused + 1 return nil end
     return stubOpen(p, mode)
   end
-  -- An older copy in the former format opens while the current file does not.
+  -- An older copy in the former format opens while the current file does not. Nothing in the suite creates a
+  -- former file, so a store remembers that there is none: it is put there before a fresh start.
+  Store = assert(loadScript("/SCRIPTS/RFSUITE/core/lib/model_preferences.lua", "t"))()
   local ini = string.gsub(path, "%.lua$", ".ini")
   f = assert(stubOpen(ini, "w"))
   io.write(f, "[battery]\nflighttime=60\n")
@@ -1017,6 +1021,7 @@ do
   io.open = all
   for _, name in ipairs({ "A1.lua", "A1.lua.tmp", "A1.ini" }) do
     there = name
+    Store = assert(loadScript("/SCRIPTS/RFSUITE/core/lib/model_preferences.lua", "t"))()
     prefs = Store.loadByMcuId("A1", true)
     check(name .. " is there and does not open: no values, and the mark", prefs.battery.flighttime == nil and prefs.loadError ~= nil)
   end

@@ -177,6 +177,48 @@ for _, store in ipairs(STORES) do
   io.open, io.read = plainOpen, plainRead
   check(shortened and got == store.new, store.name .. ", one short read of a cut off save: it still counts (" .. tostring(got) .. ")")
 
+  -- Only the former file is there, and the card answers nothing at all, neither an opening nor a directory
+  -- entry, while a widget loads. Then it lists the file and does not open it: a model's settings say so. Once it
+  -- answers again, the same widget finds the file.
+  fresh()
+  Stubs.clearCard()
+  store.save(store.new)
+  path = store.path()
+  assert(os.remove(path))
+  putFormer(store, path)
+  fresh(true)
+  store.path()
+  local names = _G.rfsuite.require("lib/model_name_store.lua")
+  do
+    local realOpen, realStat, dead, shut, looks = io.open, _G.fstat, true, true, 0
+    _G.fstat = function(name)
+      if dead then return nil end
+      if name == _G.rfsuite.paths.core then return { size = 0 } end
+      local f = realOpen(name, "rb")
+      if not f then return nil end
+      local size = f:seek("end")
+      f:close()
+      return { size = size }
+    end
+    io.open = function(name, mode, ...)
+      if dead then looks = looks + 1 return nil, "io" end
+      if shut and string.sub(name, -4) == ".ini" then return nil, "io" end
+      return realOpen(name, mode, ...)
+    end
+    local first = store.read()
+    dead = false
+    if store.name == "a model's settings" then
+      local prefs = _G.rfsuite.require("lib/model_preferences.lua").loadByMcuId(MCU, true)
+      check(prefs.loadError ~= nil, store.name .. ", a card that did not answer once and then does not open the former file: said to be unread")
+    end
+    shut = false
+    names.invalidate()
+    got = store.read()
+    io.open, _G.fstat = realOpen, realStat
+    check(looks > 0 and first ~= store.old, store.name .. ", a card that does not answer: nothing was read (instrument)")
+    check(got == store.old, store.name .. ", a card that did not answer once: a widget finds the former file after it (" .. tostring(got) .. ")")
+  end
+
   -- The card refuses some openings of one file in a row while the tool loads, whichever they are: the store
   -- beside its former file, the store alone, and the former file alone. What that file holds is what a later
   -- load answers; nothing older and no defaults are written in its place. The directory entry answers all the
@@ -233,6 +275,7 @@ if selfTest then
     { name = "a torn temporary file taken for the store", 'if text ~= nil and string.match(text,', 'if text ~= nil or string.match("",' },
     { name = "a former file the card does not give taken for empty", 'if src == nil and hasContent(iniPath) then return false end', '' },
     { name = "a former file not given said to be missing", '    if hasContent(iniPath) then\n      info.unread = true\n      return nil\n    end\n', '' },
+    { name = "a former file kept in mind as missing from a look the card did not answer", 'if cardAnswers() then self.legacyGone[iniPath] = true end', 'self.legacyGone[iniPath] = true' },
     { name = "a store not given said to be missing", 'if form == "unread" then info.unread = true end', '' },
     { name = "one short read taken for a cut off file", 'for n = 1, 2 do\n    text', 'for n = 1, 1 do\n    text' },
     { name = "a store not recognised by the migration", 'if form == "store" then\n    if fileExists', 'if false then\n    if fileExists' },

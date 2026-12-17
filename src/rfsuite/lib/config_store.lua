@@ -128,6 +128,15 @@ local function hasContent(path)
   return ok and type(entry) == "table" and (tonumber(entry.size) or 0) > 0
 end
 
+-- Whether the card answers at all: the suite's own folder is always on it. Without fstat nothing can be said,
+-- and it counts as answering.
+local function cardAnswers()
+  local core = _G.rfsuite and _G.rfsuite.paths and _G.rfsuite.paths.core
+  if type(fstat) ~= "function" or type(core) ~= "string" then return true end
+  local ok, entry = pcall(fstat, core)
+  return ok and type(entry) == "table"
+end
+
 local function readWhole(path)
   local f = io.open(path, "r")
   if not f then return nil end
@@ -398,7 +407,8 @@ function Store:loadLegacy(path, opts, info, state)
       info.unread = true
       return nil
     end
-    self.legacyGone[iniPath] = true
+    -- A look the card did not answer says nothing about the file: the next load looks again.
+    if cardAnswers() then self.legacyGone[iniPath] = true end
     return nil
   end
 
