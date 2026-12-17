@@ -7,11 +7,14 @@ return function(w)
   local s = w.modeListen
   local function assigned(id)
     for i, r in ipairs(w.data.mode_ranges.mode_ranges) do
-      if r.id == id and r.range.start < r.range["end"] then return i, r end
+      if r.id == id and H.isAuxIndex(r.auxChannelIndex) and r.range.start < r.range["end"] then return i, r end
     end
   end
   local function slot(id)
-    local own = assigned(id); if own then return own end
+    -- Reclaim stored ranges without a usable channel as well as assigned ones.
+    for i, r in ipairs(w.data.mode_ranges.mode_ranges) do
+      if r.id == id and r.range.start < r.range["end"] then return i end
+    end
     for i, r in ipairs(w.data.mode_ranges.mode_ranges) do if r.range.start >= r.range["end"] then return i end end
   end
   local function send(i)

@@ -94,7 +94,7 @@ return function(w)
     local uses={}
     local value=channelValue(channel)
     for _,r in ipairs(w.data.mode_ranges.mode_ranges) do
-      if r.auxChannelIndex==channel and r.range.start<r.range["end"] then
+      if H.isAuxIndex(r.auxChannelIndex) and r.auxChannelIndex==channel and r.range.start<r.range["end"] then
         local name=r.id==0 and L.arm or r.id==53 and L.rescue or r.id==47 and L.trainer or tostring(r.id)
         if value then name=name.." "..((value>=r.range.start and value<r.range["end"]) and L.stateOn or L.stateOff) end
         uses[#uses+1]=name
@@ -184,7 +184,9 @@ return function(w)
     if beyond then card.summary,card.summaryColor=L.beyondEight,"warning" end
   end
   local channels={}
-  for _,r in ipairs(w.data.mode_ranges.mode_ranges) do if r.range.start<r.range["end"] then channels[r.auxChannelIndex]=true end end
+  for _,r in ipairs(w.data.mode_ranges.mode_ranges) do
+    if H.isAuxIndex(r.auxChannelIndex) and r.range.start<r.range["end"] then channels[r.auxChannelIndex]=true end
+  end
   for _,fn in ipairs({2,83}) do local r=H.rangeOf(ranges,fn);if r then channels[r.adjChannel]=true end end
   for channel in pairs(channels) do if w:channelNumber(channel)>8 then beyond=true end end
   for channel=3,26 do
@@ -197,7 +199,7 @@ return function(w)
   -- these per PID profile; the wizard sets every profile the same way and shows the active one.
   local function rescueSwitch()
     for _,r in ipairs(w.data.mode_ranges.mode_ranges) do
-      if r.id==53 and r.range.start<r.range["end"] then return r end
+      if r.id==53 and H.isAuxIndex(r.auxChannelIndex) and r.range.start<r.range["end"] then return r end
     end
   end
   local function rescueGet(i)

@@ -1,0 +1,1 @@
+- **The helicopter wizard treats stored AUTO or out-of-range channels as unassigned, requires a usable ARM switch, and keeps unusable profile/gain ranges out of profile selection and copying (`helicopter_setup`)** (#1342)

@@ -64,6 +64,14 @@ accelerometer. This reports stored calibration, independently of calibration pro
 Mode cards show **ON/OFF** for the live switch/mode state, retaining **Unavailable**
 when there is no reading.
 
+Only ranges on AUX1 through AUX13 (stored channel indices 0 through 12) count as
+assigned. A range saved with AUTO (index 255) or another out-of-range channel is
+unassigned in Switches, Profiles & gain, Rates and Governor. ARM must have a usable
+assignment before leaving Switches. Assigning a switch replaces that mode's stored
+range and clears its other active ranges, including ones with unusable channels.
+Unrelated ranges are kept; entering a step does not repair or write stored ranges.
+An adjustment's enable channel 255 still means **Always**.
+
 Profile-switch recording stops after its window and retains the found positions for
 **Use switch**, reporting the recorded count. Fewer than two positions keep the
 two-position hint; listening without movement still times out. The trim-button guide
