@@ -204,5 +204,19 @@ do
   check("the module's default simulator reply is roll's", Api.simulatorResponse == Api.simulatorResponseFor(1))
 end
 
+do
+  -- Axis 3: what the statistics were measured on
+  local f = Api.parseFlown({ 3, 3 + 4 + 32, 0x2C, 0x01, 2, 4, 1, 80, 2 })
+  check("the profiles flown decode", f ~= nil and f.seconds == 300 and f.pidProfile == 2 and f.rateProfile == 4
+    and f.cyclicPolarity == 1 and f.cyclicRing == 80 and f.relaxType == 2)
+  check("an axis reply is not the profiles flown", Api.parseFlown(Api.simulatorResponseFor(3)) == nil)
+  check("nor the profiles flown an axis reply", Api.parse(Api.simulatorFlownFor(1, 1)) == nil)
+  check("an error reply, another version and another axis are refused", Api.parseFlown({}) == nil
+    and Api.parseFlown({ 4, 3, 0, 0, 1, 1, 0, 0, 0 }) == nil and Api.parseFlown({ 3, 2, 0, 0, 1, 1, 0, 0, 0 }) == nil)
+  local sim = Api.parseFlown(Api.simulatorFlownFor(2, 3))
+  check("the simulator's answer names the profiles given and roll's flight time", sim ~= nil and sim.pidProfile == 2
+    and sim.rateProfile == 3 and sim.seconds == Api.parse(Api.simulatorResponseFor(1)).seconds)
+end
+
 print(string.format("\n%d checks, %d failed", checks, failures))
 os.exit(failures == 0 and 0 or 1)

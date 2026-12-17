@@ -331,7 +331,6 @@ local function enqueueApiRead(apiName)
         errorHandler = function(_, err)
           if not ui.activeRequest or ui.activeRequest.id ~= requestId then return end
           ui.connState = 0
-          ui.activeRequest = nil
           abortLoading(ui.i18n, tostring(err or "Reset failed"))
           setStatus(tr("label_error", "Error"))
           setInfoRows({
@@ -339,6 +338,8 @@ local function enqueueApiRead(apiName)
             { label = tr("label_error", "Error"), value = tostring(err) }
           }, 0)
           requestRebuild()
+          -- Last: stopped before this, it is all done once more when the queue tells it again.
+          ui.activeRequest = nil
         end
       })
       return true
@@ -362,7 +363,6 @@ local function enqueueApiRead(apiName)
         errorHandler = function(_, err)
           if not ui.activeRequest or ui.activeRequest.id ~= requestId then return end
           ui.connState = 0
-          ui.activeRequest = nil
           abortLoading(ui.i18n, tostring(err or "Selection failed"))
           setStatus(tr("label_error", "Error"))
           setInfoRows({
@@ -370,6 +370,8 @@ local function enqueueApiRead(apiName)
             { label = tr("label_error", "Error"), value = tostring(err) }
           }, 0)
           requestRebuild()
+          -- Last: stopped before this, it is all done once more when the queue tells it again.
+          ui.activeRequest = nil
         end
       })
       return true

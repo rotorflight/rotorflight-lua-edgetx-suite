@@ -1,0 +1,7 @@
+{
+  "id": "tune-capture-stops",
+  "name": "Tune Advisor capture stopped at any instruction",
+  "commands": [
+    "lua5.3 bin/flight_tuning/verify_tune_capture_stops.lua"
+  ]
+}

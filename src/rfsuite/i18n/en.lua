@@ -1503,6 +1503,7 @@ return {
         not_read = "Last flight not read. It is read at the next disarm.",
         not_saved = "Last flight not saved to the card. Check the card before the next flight; the next disarm tries again.",
         no_flight = "No flight saved yet",
+        last_flight_elsewhere_fmt = "The last flight is saved on PID %d, rates %d. Switch to them to see its advice.",
         no_flight_profile_fmt = "No flight saved on PID %d, rates %d yet",
         reading_profiles = "Reading the active profiles...",
         act_no_flight = "Fly in acro mode with the RFSuite dashboard or Service widget on this model, then disarm.",

@@ -775,9 +775,11 @@ local function closeTool()
   assert(w.widget._toolHost == nil, "the tool did not close")
 end
 
--- An error that is not the stop put in is one of the code under test.
+-- The stop put in. The code under test knows it by "CPU limit", as the radio's; the rest of the text is this test's
+-- own, so any other error, one from the limit itself included, is one of the code under test.
+local STOP = "CPU limit, put in by this test"
 local function onlyTheStop(ok, err)
-  if not ok and not string.find(tostring(err), "CPU limit", 1, true) then error(err, 0) end
+  if not ok and err ~= STOP then error(err, 0) end
 end
 
 -- Runs `fn` and stops it once, at the `at`-th instruction that `counts(source)` says yes to. The innermost
@@ -790,7 +792,7 @@ local function stopped(at, counts, fn)
     if n == at then
       hit = true
       debug.sethook()
-      error("CPU limit", 0)
+      error(STOP, 0)
     end
   end, "", 1)
   local ok, err = pcall(fn)
@@ -908,7 +910,7 @@ do
           local fn = debug.getinfo(2, "f").func
           if hit or not fn or (fn ~= runtime.closing and fn ~= runtime.setDefaultClient) then return end
           n = n + 1
-          if n == at then hit = true debug.sethook() error("CPU limit", 0) end
+          if n == at then hit = true debug.sethook() error(STOP, 0) end
         end, "", 1)
         local ok, err = pcall(pass)
         debug.sethook()
@@ -998,6 +1000,50 @@ end
 check(_G.rfsuite.require("app/pages/developer/developer_settings/page.lua").savesForRadio == true, "left behind: nor that of the developer settings")
 
 -- ---------------------------------------------------------------------------------------------
+-- Cache: between the loss and its cleanup nothing is answered from what the flight controller said before
+-- ---------------------------------------------------------------------------------------------
+
+for _, board in ipairs({ "A", "B" }) do
+  local READ, LONG = 36, 33
+  newWorld()
+  local runtime, queue = Msp(), Msp().getState().queue
+  local function ask(note)
+    queue:add({ client = note.client, command = READ, processReply = function(_, buf) note.reply = table.concat(buf, ",") end,
+      errorHandler = function(_, reason) note.reason = reason end })
+  end
+  local first, again, page = { client = "x" }, { client = "x" }, {}
+  ask(first)
+  run(20)
+  local changed = {}
+  for i, b in ipairs(FC.replies[READ]) do changed[i] = b end
+  changed[1] = (changed[1] + 1) % 256
+  FC.replies[READ] = changed
+  ask(again)
+  run(20)
+  check(first.reply ~= nil and again.reply == first.reply, "cache: a second read is answered from it (control)", again.reply)
+  -- The link goes between the tick and the pump of one pass, and a page is opened in that pass.
+  w.mute = { [LONG] = true }
+  queue:add({ client = "x", command = LONG })
+  run(2)
+  w.linkDown = true
+  w.forget()
+  runtime.pump()
+  local state = runtime.getState()
+  check(state.link.up == false and not state.link.cleaned and state.lastConnected == true, "cache: the loss is seen and not cleaned up (control)")
+  runtime.setDefaultClient("opened_then", true)
+  ask(page)
+  run(15)
+  back(board)
+  run(300)
+  if board == "A" then
+    check(page.reply == table.concat(changed, ","), "cache: the page opened then shows what the flight controller has now", page.reply)
+  else
+    check(page.reply == nil and page.reason == "withheld" and runtime.pageGivenUp() == true,
+      "cache: on another one it gets nothing, and its Save is refused", tostring(page.reply) .. " " .. tostring(page.reason))
+  end
+end
+
+-- ---------------------------------------------------------------------------------------------
 -- Signature and armed
 -- ---------------------------------------------------------------------------------------------
 
@@ -1058,7 +1104,7 @@ do
       debug.sethook(function()
         if hit or not looks[debug.getinfo(2, "f").func] then return end
         n = n + 1
-        if n == at then hit = true debug.sethook() error("CPU limit", 0) end
+        if n == at then hit = true debug.sethook() error(STOP, 0) end
       end, "", 1)
       local ok, err = pcall(pass)
       debug.sethook()
@@ -1240,7 +1286,7 @@ do
   for i = 1, 2 do
     queue:add({ client = "old", command = 33, isWrite = true, payload = { 7 }, errorHandler = function()
       order[#order + 1] = i
-      if once then once = false error("CPU limit", 0) end
+      if once then once = false error(STOP, 0) end
     end })
   end
   run(1)
@@ -1254,7 +1300,7 @@ do
   for i = 1, 2 do
     queue:add({ client = "old", command = 33, isWrite = true, payload = { 7 }, errorHandler = function(_, reason)
       order[#order + 1] = i .. reason
-      if once then once = false error("CPU limit", 0) end
+      if once then once = false error(STOP, 0) end
     end })
   end
   queue:clear("old")
@@ -1268,7 +1314,7 @@ do
     local calls, through, raised = 0, false, 0
     w.mute = { [33] = true }
     queue:add({ client = "old", command = 33, isWrite = true, payload = { 7 },
-      errorHandler = function() calls = calls + 1 error("CPU limit", 0) end })
+      errorHandler = function() calls = calls + 1 error(STOP, 0) end })
     if way == "cleared" then queue:clear("old") elseif not pcall(drop) then raised = 1 end
     if not pcall(queue.processQueue, queue) then raised = raised + 1 end
     queue:add({ client = "new", command = 33, isWrite = true, payload = { 9 }, processReply = function() through = true end })
