@@ -1282,6 +1282,7 @@ function Runtime.cancel(clientId, requestId)
 end
 
 function Runtime.tick()
+  state.link.armedInPass = nil
   if not initIfNeeded() then
     return false
   end
@@ -1355,9 +1356,13 @@ function Runtime.tick()
         log("armed state not reported within " .. ARMED_STATE_WAIT_SECONDS .. " s; connecting without it", "info")
       end
     end
-  elseif armed and not state.armedKnown then
-    state.armedKnown = true
-    log("armed state known (armed)", "debug")
+  elseif armed then
+    -- Keep the radio-source retry until the regular reader confirms the arm.
+    if armedUncertainSinceTicks == nil then state.readingArmed = false end
+    if not state.armedKnown then
+      state.armedKnown = true
+      log("armed state known (armed)", "debug")
+    end
   end
   if state.heldIdentity or state.identityRestored then armed = settleIdentity(armed) end
   if armed then
@@ -1419,8 +1424,7 @@ end
 --
 -- This is the queue half of tick(). Where something is queued the link is looked at as in tick(): a host
 -- can run passes that only pump. What a loss asks for stays with tick() -- here nothing is sent until that is done.
--- No arm handling, no version re-negotiation and no enqueueing of its own either, so running it a
--- second time in a pass cannot move any other state that tick() owns. It refuses where tick() would not have reached
+-- No version re-negotiation and no enqueueing of its own. It refuses where tick() would not have reached
 -- processQueue either, and while armed, where tick() reaches it only with a queue it has just
 -- cleared. It never initialises the runtime: a host that has not ticked yet has nothing queued
 -- to pump.
@@ -1433,7 +1437,9 @@ end
 -- publish copied: while the link is up, everything in this file that changes them publishes
 -- itself, writes the session itself, or runs before tick()'s own publish. That is not a
 -- refusal -- the turn was there, nothing was on it -- so it returns true.
-function Runtime.pump()
+-- A completed arm also stops a pump-only turn, since work can arrive after an idle pump.
+-- An unfinished publication blocks only the turn immediately after the event wakeup.
+function Runtime.pump(afterEvents)
   if not state.initialized or not state.available then return false end
   if not state.queue or type(state.queue.processQueue) ~= "function" then return false end
   if state.lastConnected ~= true then return false end
@@ -1441,6 +1447,18 @@ function Runtime.pump()
   if not state.armedKnown then return false end
   if state.unsupportedApi then return false end
   if type(state.queue.isProcessed) == "function" and state.queue:isProcessed() then return true end
+
+  local armed = state.link.armedInPass
+  if armed and (afterEvents or armed == true) then
+    if not lookAtLink() or not state.link.cleaned or armed ~= true then return false end
+    -- Let tick settle any held identity with its normal readings. Set the retry before the
+    -- gate so a stop between them still leaves tick looking for the newly reported arm.
+    state.readingArmed = true
+    state.lastArmed = true
+    state.queue:clear()
+    log("MSP paused while ARMED", "info")
+    return false
+  end
 
   state.queue:processQueue(nowSeconds())
   if not publishedStateIntact() then publish() end

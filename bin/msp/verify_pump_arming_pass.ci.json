@@ -1,0 +1,7 @@
+{
+  "id": "pump-arming-pass",
+  "name": "MSP pump stops on the pass that publishes arming",
+  "commands": [
+    "lua5.3 bin/msp/verify_pump_arming_pass.lua"
+  ]
+}

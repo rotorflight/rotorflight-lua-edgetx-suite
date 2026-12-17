@@ -35,6 +35,15 @@ hand-over lines tell who did. From *DEBUG* up each hand-over has a line of its o
 EdgeTX keeps the screen layout per model, so the choice below is made once for every model you fly
 with RFSuite.
 
+When the dashboard, service widget, or tool decodes arming in its own Lua state, it clears
+queued MSP requests, including settings writes and EEPROM saves, before they can be sent in
+that pass. Requests queued between that pass and the next regular tick are also blocked.
+Arming flags received less than ten seconds ago take precedence over System Status for this check.
+When the background function script decodes in a separate Lua state, MSP learns the armed state
+from the radio sensors on its regular tick. If the link comes up while the model is already armed,
+current radio readings keep MSP paused while the regular armed-state reader searches for its
+sensors. After the five-second hold, those radio readings can also show the disarm and resume MSP.
+
 ## Which widget to add
 
 | You want … | Add | Setup of the background service |

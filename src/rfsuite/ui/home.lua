@@ -4639,7 +4639,7 @@ function M.run(event, touchState)
         -- second turn here every request it enqueues waits for the next tick of this block
         -- before it is looked at.
         if type(MspRuntime.pump) == "function" then
-          MspRuntime.pump()
+          MspRuntime.pump(true)
         end
       end
     end
