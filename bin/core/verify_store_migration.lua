@@ -318,7 +318,8 @@ for _, store in ipairs(STORES) do
   end
 
   -- The store is whole, and the card answers nothing at all for one load of the tool, neither an opening nor a
-  -- directory entry. The tool writes nothing in its place: what it holds is there afterwards.
+  -- directory entry, and is back where the tool would write. It writes nothing in the store's place: what that
+  -- holds is there afterwards.
   fresh()
   Stubs.clearCard()
   store.save(store.new)
@@ -327,11 +328,20 @@ for _, store in ipairs(STORES) do
   store.path()
   _G.rfsuite.require("lib/model_name_store.lua")
   do
-    local realOpen, realStat, looks = io.open, _G.fstat, 0
+    local realOpen, realStat, looks, dead = io.open, _G.fstat, 0, true
     local base = string.match(path, "([^/]+)%.lua$")
-    _G.fstat = function() return nil end
+    _G.fstat = function(name)
+      if dead then return nil end
+      if name == _G.rfsuite.paths.core then return { size = 0 } end
+      local f = realOpen(name, "rb")
+      if not f then return nil end
+      local size = f:seek("end")
+      f:close()
+      return { size = size }
+    end
     io.open = function(name, mode, ...)
-      if string.find(name, base, 1, true) and not string.find(mode or "r", "[wa+]") then looks = looks + 1 return nil, "io" end
+      if string.find(mode or "r", "[wa+]") then dead = false end
+      if dead and string.find(name, base, 1, true) then looks = looks + 1 return nil, "io" end
       return realOpen(name, mode, ...)
     end
     store.read()
