@@ -18,13 +18,16 @@ because a model's own values are stored in the file named after that flight cont
 before the flight controller has answered, the page shows them as soon as it has: it reads the
 model's values then, as it does when it is opened with the flight controller connected.
 
+The first time the page is opened, a loading notice is shown for a moment while the installed themes
+are read, a few per step. The page is drawn once, when they are read.
+
 ## Settings
 
 ### Dashboard Theme
 
 | Setting | What it does |
 | --- | --- |
-| Theme | The dashboard theme of every model without settings of its own. A theme covers all three flight phases — before, during and after the flight — itself. |
+| Theme | The dashboard theme of every model without settings of its own. A theme covers all three flight phases — before, during and after the flight — itself. With nothing stored it is *Default*, the theme the dashboard draws then. |
 | Inflight Override, Postflight Override | Only while *Per-Phase Themes* is on. A different theme for that one phase; left at *Use theme above*, the phase keeps the theme above. |
 
 ### Per-Model Settings
@@ -83,6 +86,14 @@ The model's own theme settings are edited under
   own from the SD card again. A flight controller that does not identify itself gets the radio's
   theme. A model armed before it has identified itself keeps the connection screen until the
   disarm: the flight controller is asked again then, and its theme follows.
+- **A stored theme that is not on the card** — a user theme deleted or renamed, or a card moved
+  between versions — is shown as its folder name followed by *(not installed)*, in whichever select stores
+  it: the theme, a phase override, or the model's own theme. A folder name too long for the
+  select is cut with `...` before *(not installed)*, so the remark is kept before any of the name. The dashboard
+  draws *Default* for it. The stored choice stays until another theme is picked there, so saving the page for any
+  other reason does not replace it; for the rest of the visit the entry stays in the list, so it
+  can be picked back. A phase override keeps its stored choice also while *Per-Phase Themes* is
+  off and its select is hidden.
 - **The theme list is kept between visits.** The page lists the theme folders when it is first
   opened and keeps that list while the tool runs, until the tool drops the page from its cache of
   recently opened pages. The page has no *Reload*: a theme copied onto the card while the tool is

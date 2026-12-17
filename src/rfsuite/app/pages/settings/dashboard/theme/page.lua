@@ -9,6 +9,7 @@ local Palette = _G.rfsuite and _G.rfsuite.palette or (_G.rfsuite and _G.rfsuite.
 local Common = nil
 local Controls = nil
 local DashboardLib = nil
+local ThemeLoad = nil
 local Log = nil
 
 local M = {}
@@ -59,6 +60,9 @@ local function ensureDeps()
   if not DashboardLib then
     DashboardLib = loadModule("app/pages/settings/dashboard/lib.lua")
   end
+  if not ThemeLoad then
+    ThemeLoad = loadModule("app/pages/settings/dashboard/theme_load.lua")
+  end
   if not Log then
     Log = loadModule("lib/log.lua")
   end
@@ -68,12 +72,6 @@ local function ensureDeps()
   if not t then
     t = Common.pageT("settings_dashboard_theme")
   end
-end
-
-local function refreshThemes(forceRefresh)
-  ensureDeps()
-  ui.themes = DashboardLib.listThemes(forceRefresh == true)
-  debugLog("refreshThemes count=%s", ui.themes and #ui.themes or 0)
 end
 
 -- Every selection except the general theme may legitimately be unset: a per-model theme that
@@ -87,24 +85,73 @@ local OPTIONAL_THEME_KEYS = {
   "model_theme_postflight",
 }
 
-local function ensureValidSelections()
-  local defaultPath = DashboardLib.getDefaultThemePath(ui.themes)
-  if not defaultPath then return end
+local THEME_KEYS = { "theme_preflight" }
+for i = 1, #OPTIONAL_THEME_KEYS do THEME_KEYS[#THEME_KEYS + 1] = OPTIONAL_THEME_KEYS[i] end
 
-  if not DashboardLib.getThemeByPath(ui.themes, ui.config.theme_preflight) then
-    ui.config.theme_preflight = defaultPath
+-- The dashboard's own theme for nothing stored (runtime.lua resolveThemePathForState, and the
+-- default in lib/preferences.lua).
+local DEFAULT_THEME = "system/default"
+
+-- Whether a stored value selects a theme at all: "nil", "" and nil select none.
+local function isSelection(path)
+  return type(path) == "string" and path ~= "" and path ~= "nil"
+end
+
+-- The folder a stored path names, which is all that is known of a theme that is not installed.
+local function folderOf(path)
+  return string.match(path, "([^/]+)/*$") or path
+end
+
+-- The select value of a stored theme that is not installed. Not a theme id (those count from 1)
+-- and not "Use theme above" / "Disabled" (0).
+local NOT_INSTALLED_ID = -1
+
+-- What each select stands on, resolved once per build: its theme, false for a stored theme that is
+-- not installed, nil for no selection.
+local selected = {}
+-- The option lists built for a not-installed entry in this build, per shared list and stored path,
+-- so that selects naming the same missing theme share one copy.
+local ownOptions = {}
+-- Whether a trace line would be written, asked once per build and only where a select stands on a
+-- missing theme.
+local traceOn = false
+
+-- A stored theme that is not installed stays what it is: the dashboard draws Default for it, and
+-- the page names it rather than showing another theme in its place, which a Save for any other
+-- reason would then have written as the pilot's choice. Noted per select, with the stored path, so
+-- that its entry stays offered after the pilot picks another theme and can be picked back.
+local function resolveSelections()
+  ownOptions = {}
+  local noted = ui.notInstalled
+  if not noted then
+    noted = {}
+    ui.notInstalled = noted
   end
-
-  for i = 1, #OPTIONAL_THEME_KEYS do
-    local key = OPTIONAL_THEME_KEYS[i]
+  -- One pass over the list instead of one per select: a missing theme is a full scan each.
+  local byPath = {}
+  local themes = ui.themes or {}
+  for i = 1, #themes do byPath[themes[i].path] = themes[i] end
+  local newly = nil
+  for i = 1, #THEME_KEYS do
+    local key = THEME_KEYS[i]
     local value = ui.config[key]
-    if value ~= "nil" and not DashboardLib.getThemeByPath(ui.themes, value) then
-      ui.config[key] = "nil"
-      -- A theme no longer installed is dropped here, not by the pilot: it is no edit of the model
-      -- half, so Save does not count it as one (modelHalfEdited).
-      local held = ui.modelHeld
-      if held and held[key] == value then held[key] = "nil" end
+    local theme = nil
+    if isSelection(value) then
+      theme = byPath[value] or false
+      if theme == false and noted[key] == nil then
+        noted[key] = value
+        newly = (newly and (newly .. ", ") or "") .. key .. "=" .. value
+      end
     end
+    selected[key] = theme
+  end
+  traceOn = false
+  if next(noted) ~= nil and Log and type(Log.wanted) == "function" then
+    traceOn = Log.wanted("trace") == true
+  end
+  -- One line for every select newly found standing on a missing theme in this visit.
+  if newly and Log and type(Log.emit) == "function" then
+    Log.emit("dashboard.theme.page", DEBUG_PREFIX .. "stored theme not installed, kept: " .. newly, "warn")
   end
 end
 
@@ -194,6 +241,10 @@ local function readModelHalf(src)
   end
 
   ui.config.overrides = modelOverridesOn
+  -- What was noted as not installed belongs to the model read before; noted again at the build.
+  if ui.notInstalled then
+    for i = 1, #MODEL_KEYS do ui.notInstalled[MODEL_KEYS[i]] = nil end
+  end
   ui.config.model_theme_preflight = (modelSrc and modelSrc.model_theme_preflight) or "nil"
   ui.config.model_theme_inflight = (modelSrc and modelSrc.model_theme_inflight) or "nil"
   ui.config.model_theme_postflight = (modelSrc and modelSrc.model_theme_postflight) or "nil"
@@ -225,12 +276,12 @@ local function ensureLoaded(prefs)
     return
   end
 
-  if not ui.themes then
-    refreshThemes(false)
-  end
-  local defaultPath = DashboardLib.getDefaultThemePath(ui.themes)
-
-  ui.config.theme_preflight = src.theme_preflight or defaultPath
+  ui.notInstalled = {}
+  -- Nothing stored ("nil" and "" included) is the dashboard's own default, system/default, whether
+  -- or not it is listed: the widget draws it then (runtime.lua resolveThemePathForState), so the
+  -- page shows that and a Save for another reason stores that, never whichever folder the scan
+  -- listed first.
+  ui.config.theme_preflight = isSelection(src.theme_preflight) and src.theme_preflight or DEFAULT_THEME
   ui.config.theme_inflight = src.theme_inflight or "nil"
   ui.config.theme_postflight = src.theme_postflight or "nil"
   ui.config.theme_per_phase = src.theme_per_phase == true
@@ -239,37 +290,139 @@ local function ensureLoaded(prefs)
   ui.loaded = true
 end
 
-local function getThemeId(path)
-  local fallback = DashboardLib.getThemeIdByPath(ui.themes, DashboardLib.getDefaultThemePath(ui.themes), 1)
-  return DashboardLib.getThemeIdByPath(ui.themes, path, fallback)
+-- The select's value for a key, from what resolveSelections found in this build: its theme's id,
+-- the not-installed entry for a stored theme that is missing, and 0 ("Use theme above" /
+-- "Disabled") for no selection. The main select always holds one: ensureLoaded stores
+-- system/default for nothing stored.
+local function getThemeId(key)
+  local theme = selected[key]
+  if theme == false then return NOT_INSTALLED_ID end
+  if theme then return theme.id end
+  return 0
 end
 
-local function getOptionalThemeId(path)
-  if path == nil or path == "" or path == "nil" then return 0 end
-  local fallback = DashboardLib.getThemeIdByPath(ui.themes, DashboardLib.getDefaultThemePath(ui.themes), 1)
-  return DashboardLib.getThemeIdByPath(ui.themes, path, fallback)
+-- The theme selects are wider than a select's default: a theme's folder name and "(not
+-- installed)" have to fit, and the radio's standard font, which the closed select draws in, is
+-- larger on a larger screen. The text room is the select less its arrow and padding.
+local COMBO_SHARE = 0.45
+local COMBO_PAD = 36
+local lastW, lastComboW
+local function comboWidth(w)
+  if w ~= lastW then
+    lastW, lastComboW = w, math.max(172, math.floor((tonumber(w) or 0) * COMBO_SHARE))
+  end
+  return lastComboW
+end
+
+-- A theme select at comboWidth: Controls.appendComboSelect draws its select 172 wide, so the select
+-- is widened to the left afterwards and the label shortened by as much; the help button and the row
+-- stay where they are. Only these selects pay for it.
+local function appendThemeSelect(children, x, y, w, label, options, value, onSelect, opts)
+  local first = #children + 1
+  local used = Controls.appendComboSelect(children, x, y, w, label, options, value, onSelect, opts)
+  -- The shared control appends the label, then the select.
+  local grow = comboWidth(w) - 172
+  local text, select = children[first], children[first + 1]
+  if grow > 0 and w > grow + 172 and select and select.type == "choice" then
+    select.x, select.w = select.x - grow, select.w + grow
+    text.w = text.w - grow
+  end
+  return used
+end
+
+-- A text's width in the standard font. A stop at the instruction limit is raised on, so the build
+-- is retried; only a radio that cannot measure falls back to the estimate.
+local function textWidth(text)
+  local fn = lcd and lcd.sizeText
+  if type(fn) == "function" then
+    local ok, w = pcall(fn, text)
+    if not ok then
+      local isStop = _G.rfsuite and _G.rfsuite.isCpuLimitError
+      if (type(isStop) == "function" and isStop(w)) or string.find(tostring(w), "CPU limit", 1, true) then error(w, 0) end
+    end
+    w = tonumber(w)
+    if ok and w then return w end
+  end
+  return #text * 8
+end
+
+-- "<folder> (not installed)", the folder name cut with "..." where the whole does not fit, so the
+-- remark is kept before any of the name. The cut never ends on half a UTF-8 character.
+local function notInstalledLabel(folder, suffix, room)
+  if textWidth(folder .. suffix) <= room then return folder .. suffix end
+  local best, lo, hi = 0, 1, #folder - 1
+  while lo <= hi do
+    local mid = math.floor((lo + hi) / 2)
+    local n = mid
+    while n > 0 do
+      local b = string.byte(folder, n + 1)
+      if not b or b < 0x80 or b >= 0xC0 then break end
+      n = n - 1
+    end
+    if textWidth(string.sub(folder, 1, n) .. "..." .. suffix) <= room then
+      if n > best then best = n end
+      lo = mid + 1
+    else
+      hi = mid - 1
+    end
+  end
+  return string.sub(folder, 1, best) .. "..." .. suffix
+end
+
+-- The options of one select: the shared list, plus the not-installed entry while that select has
+-- a stored theme that is missing.
+local function optionsFor(key, options, i18n, comboW)
+  local stored = ui.notInstalled and ui.notInstalled[key] or nil
+  if not stored then return options end
+  if traceOn then
+    Log.emit("dashboard.theme.page", DEBUG_PREFIX .. key .. " offers its stored theme as not installed: " .. stored, "trace")
+  end
+  local byPath = ownOptions[options]
+  if not byPath then
+    byPath = {}
+    ownOptions[options] = byPath
+  end
+  local cacheKey = stored .. "|" .. tostring(comboW)
+  local own = byPath[cacheKey]
+  if own then return own end
+  own = {}
+  for i = 1, #options do own[i] = options[i] end
+  own[#own + 1] = {
+    value = NOT_INSTALLED_ID,
+    label = notInstalledLabel(folderOf(stored), " (" .. t(i18n, "theme_not_installed", "not installed") .. ")",
+      (comboW or 172) - COMBO_PAD)
+  }
+  byPath[cacheKey] = own
+  return own
+end
+
+local function setPath(key, nextPath)
+  if ui.config[key] ~= nextPath then
+    ui.config[key] = nextPath
+    ui.runtime.markDirty()
+  end
 end
 
 local function setThemeFromId(key, id)
+  if tonumber(id) == NOT_INSTALLED_ID then
+    local stored = ui.notInstalled and ui.notInstalled[key] or nil
+    if stored then
+      debugLog("%s set back to the stored theme that is not installed: %s", key, stored)
+      setPath(key, stored)
+    end
+    return
+  end
   local theme = DashboardLib.getThemeById(ui.themes, id)
   if not theme then return end
-  if ui.config[key] ~= theme.path then
-    ui.config[key] = theme.path
-    ui.runtime.markDirty()
-  end
+  setPath(key, theme.path)
 end
 
 local function setOptionalThemeFromId(key, id)
   local numeric = tonumber(id) or 0
-  local nextPath = "nil"
-  if numeric ~= 0 then
-    local theme = DashboardLib.getThemeById(ui.themes, numeric)
-    if not theme then return end
-    nextPath = theme.path
-  end
-  if ui.config[key] ~= nextPath then
-    ui.config[key] = nextPath
-    ui.runtime.markDirty()
+  if numeric == 0 then
+    setPath(key, "nil")
+  else
+    setThemeFromId(key, numeric)
   end
 end
 
@@ -278,21 +431,21 @@ end
 local function appendPhaseOverrides(children, x, y, w, i18n, prefix, options, active)
   local used = 0
 
-  used = used + Controls.appendComboSelect(
+  used = used + appendThemeSelect(
     children, x, y + used, w,
     t(i18n, "theme_inflight_override", "Inflight Override"),
-    options,
-    getOptionalThemeId(ui.config[prefix .. "inflight"]),
+    optionsFor(prefix .. "inflight", options, i18n, comboWidth(w)),
+    getThemeId(prefix .. "inflight"),
     function(id) setOptionalThemeFromId(prefix .. "inflight", id) end,
     { active = active, helpText = t(i18n, "help_inflight_override",
       "Another theme while flying; Use theme above keeps the theme of this section.") }
   )
 
-  used = used + Controls.appendComboSelect(
+  used = used + appendThemeSelect(
     children, x, y + used, w,
     t(i18n, "theme_postflight_override", "Postflight Override"),
-    options,
-    getOptionalThemeId(ui.config[prefix .. "postflight"]),
+    optionsFor(prefix .. "postflight", options, i18n, comboWidth(w)),
+    getThemeId(prefix .. "postflight"),
     function(id) setOptionalThemeFromId(prefix .. "postflight", id) end,
     { active = active, helpText = t(i18n, "help_postflight_override",
       "Another theme after the flight; Use theme above keeps the theme of this section.") }
@@ -374,6 +527,7 @@ end
 -- this page again when it does.
 function M.wakeup()
   if not (ui.loaded and ui.runtime) then return end
+  if ThemeLoad and ThemeLoad.step(ui, ui.runtime.requestRebuild) then return end
   local wanted = modelHalfStale() or (modelControlsAvailable() ~= (ui.drawnWithModel == true))
   if not wanted then return end
   local asked = tostring(modelStoreKey()) .. "|" .. tostring(modelControlsAvailable())
@@ -395,7 +549,7 @@ function M.onReload(ctx)
   refreshDebug()
   ui.loaded = false
   ui.dirty = false
-  ui.themes = nil
+  ui.themes, ui.themeScan = nil, nil
   if DashboardLib and type(DashboardLib.invalidateThemeCache) == "function" then
     DashboardLib.invalidateThemeCache()
   end
@@ -414,6 +568,8 @@ end
 
 function M.onSave(ctx)
   ensureDeps()
+  -- Nothing to save before the page is drawn: the loading bar is up.
+  if not ui.themes then return true end
   -- The page saves into two stores. Both have to be believed before the save
   -- is reported as done, and a failure in either one has to be shown -- as the
   -- sentence the library maps the store's answer to, never the token or path itself.
@@ -459,11 +615,15 @@ function M.build(ctx)
   ensureDeps()
   refreshDebug()
   ensureLoaded(ctx.preferences)
-  if not ui.themes then
-    refreshThemes(false)
-  end
-  ensureValidSelections()
   ui.runtime.setRequestRebuild(ctx.requestRebuild)
+  if not ThemeLoad.ready(ui, DashboardLib, ctx.children, {
+      x = ctx.x, y = ctx.y, w = ctx.w, h = ctx.h or 300,
+      title = t(ctx.i18n, "loading_title", "Loading"),
+      message = t(ctx.i18n, "loading_message", "Reading the installed themes"),
+    }, ctx.armed == true) then
+    return
+  end
+  resolveSelections()
   ui.drawnWithModel = modelControlsAvailable()
   ui.rebuildAskedFor = nil
 
@@ -504,14 +664,14 @@ function M.build(ctx)
 
   -- One theme for everything that is not the connected model. It carries all three flight
   -- phases, which it declares and switches between itself.
-  cursorY = cursorY + Controls.appendComboSelect(
+  cursorY = cursorY + appendThemeSelect(
     children, x, cursorY, w,
     t(i18n, "theme", "Theme"),
-    themeOptions,
-    getThemeId(ui.config.theme_preflight),
+    optionsFor("theme_preflight", themeOptions, i18n, comboWidth(w)),
+    getThemeId("theme_preflight"),
     function(id) setThemeFromId("theme_preflight", id) end,
     { helpText = t(i18n, "help_theme",
-      "The theme every model shows unless it has settings of its own; it covers before, during and after the flight itself.") }
+      "The theme every model shows unless it has settings of its own; it covers the whole flight. A name with (not installed) is stored but not on the card; Default is drawn.") }
   )
 
   if perPhase then
@@ -561,11 +721,11 @@ function M.build(ctx)
       )
 
       if ui.config.overrides == true then
-        cursorY = cursorY + Controls.appendComboSelect(
+        cursorY = cursorY + appendThemeSelect(
           children, x, cursorY, w,
           t(i18n, "theme", "Theme"),
-          modelOptions,
-          getOptionalThemeId(ui.config.model_theme_preflight),
+          optionsFor("model_theme_preflight", modelOptions, i18n, comboWidth(w)),
+          getThemeId("model_theme_preflight"),
           function(id) setOptionalThemeFromId("model_theme_preflight", id) end,
           { helpText = t(i18n, "help_model_theme", "This model's theme for the whole flight; Disabled keeps the theme above.") }
         )
@@ -596,6 +756,8 @@ end
 
 function M.onClose()
   Common.resetPageState(ui)
+  ui.notInstalled = nil
+  ui.themeScan = nil
   -- The theme list is kept: listing it loads every theme's init.lua and looks for its icon, and
   -- the library's own cache goes with the library below, so dropping it here made every visit
   -- list the theme folders again. They are listed again once the registry drops this module,
@@ -603,6 +765,7 @@ function M.onClose()
   Controls = nil
   Common = nil
   DashboardLib = nil
+  ThemeLoad = nil
   Log = nil
   t = nil
 end
