@@ -385,6 +385,15 @@ local function run(mutate)
     q.state.connectionReady = false
     scene(Menu, q)
     check("the link gone, the erase question goes with its row", rq.focus == 1 and (rq.levels[2] == nil or rq.levels[2].question == nil))
+    -- The same where the dashboard is open but the flight controller has not answered yet, and the menu is drawn anew for it.
+    local h = open()
+    local rh = roll(h)
+    Roll.press(h)
+    local key = Menu.renderKey(h)
+    h.writesHeld, h.state.writesHeld = true, true
+    check("the writes held, the menu is drawn anew", Menu.renderKey(h) ~= key)
+    scene(Menu, h)
+    check("the writes held, the erase question goes with its row", rh.focus == 1 and (rh.levels[2] == nil or rh.levels[2].question == nil))
   end
   do
     -- ERASE current: CANCEL is the labelled row above it.

@@ -54,7 +54,7 @@ end
 function M.renderKey(widget)
   local state = widget and widget.state or {}
   return tostring(state.batteryProfile) .. (state.armed == true and "|a" or "|")
-    .. (state.connectionReady == true and "r" or "")
+    .. (state.connectionReady == true and state.writesHeld ~= true and "r" or "")
 end
 
 function M.build(children, widget)
@@ -69,7 +69,7 @@ function M.build(children, widget)
   local armed = widget.state and widget.state.armed == true
   -- The runtime sets `state.connectionReady` together with the widget's own `connectionReady`,
   -- which a profile's press asks (fullscreen_menu.lua): before it is ready a press queues nothing.
-  local notReady = not (widget.state and widget.state.connectionReady == true)
+  local notReady = not (widget.state and widget.state.connectionReady == true and widget.state.writesHeld ~= true)
   local inert = armed or notReady
 
   local p, colors, listY = Look.frame(children, widget,

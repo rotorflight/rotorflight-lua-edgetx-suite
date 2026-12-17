@@ -789,4 +789,29 @@ if case == "registry" then
   expect(setupEnabled() == false, "a completed setCondition did not drop the caches (control)")
 end
 
+-- A menu whose header actions carry `hideHelp` (the alerts setup, which explains on its cards) gets no `?`
+-- in the header at all, not even a greyed one. A menu that only switches help off keeps its greyed `?`,
+-- and so does a menu with no actions of its own.
+do
+  local Header = assert(_G.rfsuite.require("ui/header.lua"), "header module missing")
+  local function helpButtons(menuId)
+    local actions = Header.resolveActions({
+      headerActions = { defaults = { menu = { help = false } }, byEntryId = {},
+        byMenuId = { hidden_menu = { hideHelp = true }, off_menu = { help = false } } },
+      menu = { getCurrentMenuId = function() return menuId end, isRoot = function() return false end },
+      PageRegistry = { byMenuId = {} },
+      HelpRegistry = { hasHelp = function() return false end },
+    })
+    local layout, n = {}, 0
+    Header.appendToLayout(layout, { actions = actions, onBack = function() end })
+    for _, node in ipairs(layout) do if node.text == "?" then n = n + 1 end end
+    return n, #layout
+  end
+  local none, left = helpButtons("hidden_menu")
+  local greyed, all = helpButtons("off_menu")
+  expect(none == 0, "a menu with hideHelp draws no ? in the header")
+  expect(greyed == 1 and all == left + 1, "a menu with help off keeps its greyed ?, and the other buttons are the same (control)")
+  expect(helpButtons("plain_menu") == 1, "a menu without header actions keeps its ? (control)")
+end
+
 print("CHECKS " .. checks)

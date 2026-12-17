@@ -637,7 +637,6 @@ end
 local function resetBecAverage(audioState)
   audioState.becSampleIndex = 0
   audioState.becSampleCount = 0
-  audioState.becSampleSum = 0
   local samples = audioState.becSamples
   if type(samples) ~= "table" then
     samples = {}
@@ -660,26 +659,16 @@ local function pushBecAverage(audioState, value)
   if idx > size then idx = 1 end
 
   local count = tonumber(audioState.becSampleCount) or 0
-  local sum = tonumber(audioState.becSampleSum) or 0
-
-  local old = samples[idx]
-  if old ~= nil and count >= size then
-    sum = sum - old
-  elseif count < size then
-    count = count + 1
-  end
+  if count < size then count = count + 1 end
 
   samples[idx] = value
-  sum = sum + value
-
   audioState.becSampleIndex = idx
   audioState.becSampleCount = count
-  audioState.becSampleSum = sum
 
-  if count <= 0 then
-    return value
-  end
-
+  -- Added up anew each time: a sum carried on keeps the rounding of every reading since it began, and in
+  -- single precision that comes to a millivolt within minutes.
+  local sum = 0
+  for i = 1, count do sum = sum + (samples[i] or value) end
   return sum / count
 end
 
@@ -3171,7 +3160,9 @@ function Audio.process(self, opts)
         -- announcements and take the voltage category's repeat and haptic like the rest of it.
         if alertType == 1 then
           local threshold = normalizeAlertVoltage(batteryPrefs and batteryPrefs.becalertvalue, 6.5)
-          if avgBEC < threshold then
+          -- Rounding can leave the average a hair under a level every reading is at; a reading below it
+          -- moves the average by 0.002 V at least.
+          if avgBEC < threshold - 0.001 then
             if alertMaySpeak(audioState, events, "bec_voltage", now) then
               local played, why = tryPlayAlertFile(self, audioState, events, now, "evt/becvolt.wav", opts,
                 "bec_voltage", true)
@@ -3186,8 +3177,9 @@ function Audio.process(self, opts)
           audioState.lastAlertAt.rx_voltage = 0
           alertCleared(audioState, "rx_voltage")
         elseif alertType == 2 then
-          local threshold = normalizeAlertVoltage(batteryPrefs and batteryPrefs.rxalertvalue, 7.4)
-          if avgBEC < threshold then
+          -- 7.5 V, the value Setup > Power > Alerts shows and saves when none is stored.
+          local threshold = normalizeAlertVoltage(batteryPrefs and batteryPrefs.rxalertvalue, 7.5)
+          if avgBEC < threshold - 0.001 then -- as for the BEC
             if alertMaySpeak(audioState, events, "rx_voltage", now) then
               local played, why = tryPlayAlertFile(self, audioState, events, now, "evt/rxvolt.wav", opts,
                 "rx_voltage", true)
@@ -3260,7 +3252,10 @@ function Audio.process(self, opts)
   end
 
   if prefEnabled(events, "fuel_alerts", true) then
-    if self.state.fuelTelemetrySeen ~= true then
+    -- `fuelEstimate`: the dashboard's word for a flight that went on after a link loss (its updateConnectionState),
+    -- the flight controller's SmartFuel, whose zero needs no reading above it before, or false while nothing is judged.
+    local estimate = audioState.fuelEstimate
+    if self.state.fuelTelemetrySeen ~= true or estimate == false then
       -- Skip fuel/empty alerts until we have seen at least one real fuel telemetry sample.
       audioState.lastAlertAt.fuel_empty = 0
       alertCleared(audioState, "fuel_empty")
@@ -3269,7 +3264,7 @@ function Audio.process(self, opts)
       goto fuel_alerts_done
     end
 
-    local fuelValue = tonumber(self.state.fuel)
+    local fuelValue = tonumber(estimate or self.state.fuel)
     -- A voltage-based SmartFuel runs down to 0 % while an unplugged pack's capacitors discharge.
     -- While held nothing is spoken and no step is passed, so a pack that comes back is compared
     -- against what was last announced, as before; a positive reading is still taken as one, so a
@@ -3306,8 +3301,7 @@ function Audio.process(self, opts)
         )
       end
 
-      -- `fuelZeroCounts`: the dashboard's word for a flight that went on after a link loss (its updateConnectionState).
-      if fuelValue <= 0 and (audioState.fuelSeenPositive == true or audioState.fuelZeroCounts == true) then
+      if fuelValue <= 0 and (audioState.fuelSeenPositive == true or estimate) then
         if alertMaySpeak(audioState, events, "fuel_empty", now) then
           local played, why = tryPlayAlertFile(self, audioState, events, now, emptyFuelSound, opts, "fuel_empty", true)
           if announcementDone(played, why) then

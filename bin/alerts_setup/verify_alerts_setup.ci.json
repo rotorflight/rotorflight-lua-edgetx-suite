@@ -1,0 +1,9 @@
+{
+  "id": "alerts-setup",
+  "name": "Alerts setup: the Wizards tile, the topic cards and the save of each topic",
+  "commands": [
+    "lua5.3 bin/alerts_setup/verify_alerts_setup.lua"
+  ],
+  "step": "At 800x480, 480x320 and 480x272: read the Wizards menu from the manifest, then open the alerts setup through ui/home.lua, walk the cards and the overview, switch alarms on and save",
+  "rationale": "The alerts setup draws the rows of Settings > Audio > Events through their own page code and saves them through that page's own save, so it must show only the rows a card names, keep the focus on a switch that was changed, show an alarm's levels only while it is on, and write the rows that were changed or shown and nothing else, also where the instruction limit stops the save. The Wizards tile has to be there without a flight controller while Helicopter setup keeps its preview switch."
+}

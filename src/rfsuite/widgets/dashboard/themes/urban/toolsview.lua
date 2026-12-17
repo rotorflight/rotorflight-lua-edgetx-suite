@@ -112,11 +112,12 @@ function M.build(children, zone, state, ctx)
   return children
 end
 
--- Rebuilt when the profile in force moves and when the tuning surface's state appears or goes;
+-- Rebuilt when the profile in force moves, when the tuning surface's state appears or goes and when the
+-- profiles may be written again (`writesHeld`, widgets/dashboard/runtime.lua);
 -- a new outcome rebuilds the view on the host's side.
 function M.renderKey(_, state)
   if state == nil then return "" end
-  return tostring(state.batteryProfile) .. (type(state.inflight) == "table" and "|t" or "|")
+  return tostring(state.batteryProfile) .. (type(state.inflight) == "table" and "|t" or "|") .. (state.writesHeld == true and "h" or "")
 end
 
 return M

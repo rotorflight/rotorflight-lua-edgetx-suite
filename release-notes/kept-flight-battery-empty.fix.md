@@ -1,0 +1,1 @@
+- **No battery empty callout over a pack that is not empty after a link loss in flight (`lib/audio`, `widgets/dashboard`)** (#1332): the fuel is announced early only from the flight controller's own SmartFuel; after the landing the dashboard menus write nothing before the flight controller has answered

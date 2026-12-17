@@ -242,8 +242,9 @@ local function publish()
     session.modelPreferences = nil
     session.modelPreferencesFile = nil
   elseif session.modelPreferences == nil then
-    session.modelPreferences = state.values.modelPreferences
+    -- The path first: the table is what this asks for.
     session.modelPreferencesFile = state.values.modelPreferencesFile
+    session.modelPreferences = state.values.modelPreferences
   end
   -- Which board the session's values came from. Pages keep what they read for as long as this
   -- stays the same and read again when it changes, so it names the board rather than the link:
@@ -802,7 +803,8 @@ local function enqueueUidRead(now)
   return true
 end
 
-local IDENTITY_FIELDS = { "apiVersion", "fcVersion", "rfVersion", "mcuId", "modelPreferences", "modelPreferencesFile" }
+-- The id last: publish() shows the settings only beside an id, so a pass stopped while these are put back shows none.
+local IDENTITY_FIELDS = { "apiVersion", "fcVersion", "rfVersion", "modelPreferencesFile", "modelPreferences", "mcuId" }
 
 -- Puts the board's identity and the model's settings aside on a link lost while the craft was armed.
 -- A second loss before the first is settled leaves what is there, which is whole: the values in use can
@@ -826,6 +828,7 @@ local function holdIdentity()
   state.heldIdentity = held
 end
 
+-- `identityRestored` is taken back by the caller, after the publish(): a pass stopped before that clears again.
 local function clearIdentity()
   state.values.apiVersion = "0"
   state.values.fcVersion = "0"
@@ -833,8 +836,6 @@ local function clearIdentity()
   state.values.mcuId = nil
   state.values.modelPreferences = nil
   state.values.modelPreferencesFile = nil
-  -- Last: a pass stopped before it clears again.
-  state.identityRestored = false
 end
 
 -- The identity goes with the link. Asked again on every pass without a link and where it comes back: a
@@ -849,6 +850,7 @@ local function dropIdentityWithLink()
   holdIdentity()
   clearIdentity()
   publish()
+  state.identityRestored = false
 end
 
 -- Decides on the identity put aside, once the link is back. Nothing can be asked of an armed craft,
@@ -871,14 +873,18 @@ local function settleIdentity(armed)
     state.heldIdentity = nil
     clearIdentity()
     publish()
+    state.identityRestored = false
     return armed
   end
-  -- Still there after a pass stopped while putting it back: done again.
+  -- Still there after a pass stopped while putting it back: done again, but never without a current armed reading.
   local held = state.heldIdentity
   if held == nil then return armed end
   if reading == true and current == true then
     state.identityRestored = true
     for i = 1, #IDENTITY_FIELDS do state.values[IDENTITY_FIELDS[i]] = held[IDENTITY_FIELDS[i]] end
+    -- The session has had no settings since the loss. A table that stands there is an empty one a page has made for itself.
+    local session = _G.rfsuite and _G.rfsuite.session
+    if type(session) == "table" then session.modelPreferences = nil end
     publish()
     state.heldIdentity = nil
     state.readingArmed = true
@@ -966,6 +972,7 @@ local function doDisconnect(now, reason, keepLink)
   if keepLink then state.heldIdentity = nil else holdIdentity() end
   clearIdentity()
   publish()
+  state.identityRestored = false
 end
 
 local function initIfNeeded()
