@@ -3042,6 +3042,7 @@ local function buildScene()
     waitingForPipeline = shared ~= nil and (shared.run or shared.outcome) ~= nil
   end
 
+  state.pipelineNotice = waitingForPipeline
   if state.pendingSaveAction or saveProgress or state.saveOutcome or waitingForPipeline then
     local title = state.i18n and state.i18n.t and state.i18n.t("app.saving") or "Saving..."
     local message = state.i18n and state.i18n.t and state.i18n.t("app.saving_settings") or "Applying settings"
@@ -4668,8 +4669,7 @@ function M.run(event, touchState)
         -- Asked before the first build as well, which otherwise loads the pipeline.
         local shared = _G.rfsuite.tasks and _G.rfsuite.tasks.savePipeline
         local stands = shared ~= nil and (shared.run or shared.outcome) ~= nil
-        local loadingPipeline = not SavePipeline
-        if stands and loadingPipeline then
+        if stands and not SavePipeline then
           state.pipelineTries = state.pipelineTries + 1
           SavePipeline = loadModule("tasks/msp/save_pipeline.lua")
         end
@@ -4679,7 +4679,11 @@ function M.run(event, touchState)
         -- loaded at all does not hold the page for good.
         else waits = stands and state.pipelineTries < 5 end
         -- The notice the build has drawn for a pipeline that was not loaded yet (buildScene) is replaced.
-        if loadingPipeline and state.saveOverlayVisible and (SavePipeline or not waits) then scheduleBuildUI(false) end
+        -- The page is woken after that build, as on any other opening.
+        if state.pipelineNotice and (SavePipeline or not waits) then
+          scheduleBuildUI(false)
+          waits = true
+        end
         state.pageNotWoken = waits
       end
       if (not transitionedMenuThisTick) and (not buildFailedHere) and (not slotsThisPass) and not state.pageNotWoken then

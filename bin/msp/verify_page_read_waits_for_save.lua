@@ -247,7 +247,7 @@ end
 local function Pipeline() return _G.rfsuite.require("tasks/msp/save_pipeline.lua") end
 
 -- Failsafe saved, the save held after two writes, the tool closed and opened again on `menuId`.
-local function openedDuring(menuId, between)
+local function openedDuring(menuId, between, opened)
   local p = PAGES[1]
   newWorld()
   openPage(p.menuId)
@@ -261,6 +261,7 @@ local function openedDuring(menuId, between)
   closeTool()
   if between then between() end
   openPage(menuId)
+  if opened then opened() end
   run(8)
   return p, from
 end
@@ -352,6 +353,7 @@ end
 -- still waits for the save if the file loads later, and is built if the retries run out.
 for _, times in ipairs({ 1, 2, 1000000 }) do
   local require_, build, refused, recovered, shown = nil, nil, 0, false, false
+  local woken, under = 0, false
   local label = "Failsafe, the pipeline's file " .. (times < 3 and "fails " .. times .. " time(s): " or "never loads: ")
   local p, from = openedDuring(PAGES[1].menuId, function()
     require_ = _G.rfsuite.require
@@ -376,6 +378,12 @@ for _, times in ipairs({ 1, 2, 1000000 }) do
         return build(children)
       end
     end
+  end, function()
+    local wakeup = w.page.wakeup
+    w.page.wakeup = function(...)
+      woken, under = woken + 1, under or w.state.saveOverlayVisible == true
+      return wakeup(...)
+    end
   end)
   if build then
     lvgl.build = build
@@ -391,14 +399,43 @@ for _, times in ipairs({ 1, 2, 1000000 }) do
     check(stored ~= nil and read ~= nil and read > stored, label .. "it reads after the last write",
       tostring(read) .. " against " .. tostring(stored))
   else
-    local woken, wakeup = 0, w.page.wakeup
-    w.page.wakeup = function(...) woken = woken + 1 return wakeup(...) end
     run(10)
+    check(not under, label .. "the page is woken after its build, not under the notice")
     check(_G.rfsuite.tasks.savePipeline.run ~= nil, label .. "the save still runs (control)")
     check(not w.state.saveOverlayVisible, label .. "the notice clears when retries run out")
     check(woken > 0, label .. "the page is woken all the same", woken)
     check(run(500, function() return count(p.read, from) > 0 end), label .. "the page is built and reads")
   end
+  _G.rfsuite.require = require_
+end
+
+-- The same with a save that was dismissed, which has no notice: the file loads at the third try, and the pass is
+-- stopped right behind that. The notice drawn for the missing file goes all the same.
+do
+  local require_, refused, stopped = nil, 0, false
+  openedDuring(PAGES[1].menuId, function()
+    _G.rfsuite.tasks.savePipeline.run.dismissed = true
+    require_ = _G.rfsuite.require
+    _G.rfsuite.require = function(path, ...)
+      if path ~= "tasks/msp/save_pipeline.lua" or not string.find(debug.traceback(), "ui/home.lua", 1, true) then
+        return require_(path, ...)
+      end
+      if refused < 2 then
+        refused = refused + 1
+        return nil
+      end
+      return setmetatable({ coversScreen = function()
+        if not stopped then
+          stopped = true
+          error("CPU limit", 0)
+        end
+        return require_(path).coversScreen()
+      end }, { __index = require_(path) })
+    end
+  end)
+  run(10)
+  check(stopped and _G.rfsuite.tasks.savePipeline.run ~= nil, "Failsafe, a dismissed save: stopped behind the loading (control)")
+  check(not w.state.saveOverlayVisible, "Failsafe, a dismissed save: the notice for the missing file goes")
   _G.rfsuite.require = require_
 end
 

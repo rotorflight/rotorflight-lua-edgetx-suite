@@ -277,6 +277,12 @@ local function queueMessage(queue, run, msg)
   run.waitsFor = msg
 end
 
+--- Was a message given up because it was taken off the queue (the link went, the model armed, another flight
+-- controller answers), and not because the flight controller did not answer it?
+local function wasDropped(reason)
+  return reason == "cleared" or reason == "withheld"
+end
+
 --- Does this outcome need no acknowledgement? A save that asked for a restart is a plain success
 -- only once the restart was seen. An answer after the reboot proves only that the board is usable:
 -- a reboot command lost on the link leaves a board that never restarted answering just the same,
@@ -458,7 +464,8 @@ end
 --- Read MSP_TX_INFO once. Its second byte is rtcDateTimeIsSet, and the firmware derives that
 -- from a RAM value which only MSP_SET_RTC sets and every reset clears -- so the same cheap read
 -- serves as the pre-flight control, as the proof that the reset happened, and as the final
--- verification that the connect chain ran through.
+-- verification that the connect chain ran through. onValue(nil, reason) when there is no answer, with the
+-- queue's reason if it gave the read up.
 probeOnce = function(onValue)
   local queue = getQueue()
   if not queue or not TxInfoApi then
@@ -477,9 +484,9 @@ probeOnce = function(onValue)
       local value = parsed and parsed.rtc_datetime_set or nil
       onValue(tonumber(value))
     end,
-    errorHandler = function(msg)
+    errorHandler = function(msg, reason)
       if not isCurrent(run, msg) then return end
-      onValue(nil)
+      onValue(nil, reason)
     end,
   })
 end
@@ -642,8 +649,14 @@ local function startReboot()
   -- RTC_NOT_SUPPORTED, or not answering at all, degrades the pipeline to responsiveness-only
   -- and says so in its result instead of silently claiming a verified reboot.
   enter(PHASE.PREFLIGHT)
-  probeOnce(function(value)
+  probeOnce(function(value, reason)
     if not S.run then return end
+    -- Dropped, not unanswered: a restart queued now would go out whenever the link is back. The settings are
+    -- stored, and the notice says that the restart was not confirmed.
+    if wasDropped(reason) and not S.run.restart then
+      finish("done")
+      return
+    end
     S.run.probeDegraded = (value ~= 1)
     -- The restart offered after a failed save is checked again here, a round trip after the
     -- press: no reboot is queued into a link that went down, or for a craft that armed since.
@@ -717,7 +730,8 @@ local function queueCommit()
     errorHandler = function(msg, reason)
       if not isCurrent(run, msg) then return end
       -- With `buf` its answer had come (tasks/msp/queue.lua), and the handling of it was stopped.
-      if msg.buf then afterCommit(reason ~= "max_retries") else fail("commit") end
+      -- "refused" can come with it too: an earlier try was refused, and this one was taken.
+      if msg.buf then afterCommit(wasDropped(reason)) else fail("commit") end
     end,
   })
 end
@@ -1056,6 +1070,8 @@ function M.wakeup()
         -- chain re-sending it after a link drop, makes a restarted board read 1 as well, but once
         -- the pre-flight read 1, only a reset clears the flag.
         S.run.rebootProven = S.run.rebootProven == true or ((not S.run.probeDegraded) and value == 0)
+        -- Nothing is asked in the next phase yet; a message noted there is its own read.
+        S.run.waitsFor = nil
         startOnconnectWait()
       end)
     end
@@ -1066,12 +1082,15 @@ function M.wakeup()
     local active = Events and type(Events.isOnconnectActive) == "function"
       and Events.isOnconnectActive() == true
     if not active then
-      probeOnce(function(value)
-        if not S.run then return end
-        S.run.rtcVerified = (value == 1)
-        reload()
-      end)
-      -- Last: stopped before this, the next call asks once more. Without a queue the run has ended above.
+      -- Asked already where a pass was stopped between the question and the phase.
+      if not S.run.waitsFor then
+        probeOnce(function(value)
+          if not S.run then return end
+          S.run.rtcVerified = (value == 1)
+          reload()
+        end)
+      end
+      -- Without a queue the run has ended above.
       if S.run and S.run.phase == PHASE.ONCONNECT then enter(PHASE.VERIFY) end
       return
     end

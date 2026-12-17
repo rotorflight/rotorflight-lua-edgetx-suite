@@ -160,8 +160,10 @@ not in effect yet. The same notice comes up where the clock was not set before t
 not be read -- a board built without a clock answers so, and the connection may have failed to set
 it -- because then nothing can show that the board restarted. A GPS that sends the date can also set
 the clock again before the board's first answer; a restart is then reported as unconfirmed although
-it happened. In all these cases the notice reads *Settings saved, but the flight controller's
-restart could not be confirmed. Power it off and on before flying.* and stays up until it is closed.
+it happened. If the link is lost or the model arms after the settings are stored and before the restart
+is asked for, no restart is sent, not even once the link is back. In all these cases the notice reads
+*Settings saved, but the flight controller's restart could not be confirmed. Power it off and on
+before flying.* and stays up until it is closed.
 The settings are stored either way. A board that does not answer again within 20 seconds is
 reported as *The flight controller has not come back yet*, as before.
 

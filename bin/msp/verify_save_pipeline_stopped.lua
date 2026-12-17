@@ -45,7 +45,12 @@ local function newWorld(kind)
         elseif cmd == WRITE2 then
           if kind.silentWrite then return true end
           w.writes[2] = payload[1]
-        elseif cmd == EEPROM then w.stored = { w.writes[1], w.writes[2] }
+        elseif cmd == EEPROM then
+          if kind.refuses and w.count[EEPROM] == 1 then
+            reply = { cmd, buf, true }
+            return true
+          end
+          w.stored = { w.writes[1], w.writes[2] }
         elseif cmd == TX_INFO then
           buf = { 0, w.rtc }
         elseif cmd == STATUS then buf = statusReply
@@ -56,10 +61,10 @@ local function newWorld(kind)
     end,
     pollReply = function()
       if not reply then return end
-      local cmd, buf = reply[1], reply[2]
+      local cmd, buf, refused = reply[1], reply[2], reply[3]
       reply = nil
-      if cmd == EEPROM then w.commitAnswered = true end
-      return cmd, buf
+      if cmd == EEPROM and not refused then w.commitAnswered = true end
+      return cmd, buf, refused
     end,
   }
   local function logf(_, _, fmt, ...)
@@ -68,7 +73,8 @@ local function newWorld(kind)
       if err ~= STOP then w.ordinary[#w.ordinary + 1] = string.format(fmt, ...) end
     end
   end
-  w.queue = newQueue().new(transport, { maxRetries = 1, interMessageDelay = 0.1,
+  local link = {}
+  w.queue = newQueue().new(transport, { maxRetries = 1, interMessageDelay = 0.1, linkNow = function() return link end,
     logf = function(level, fmt, ...) logf(nil, level, fmt, ...) end })
   local add = w.queue.add
   function w.queue:add(msg)
@@ -78,6 +84,20 @@ local function newWorld(kind)
     return add(self, msg)
   end
   local msp = { queue = w.queue, values = { mcuId = "board" }, lastConnected = true }
+  -- The link goes for a second, and the same flight controller comes back. Nothing is sent in between, and what was
+  -- queued before is dropped, again on the next pass where that was stopped (tasks/msp/runtime.lua).
+  function w.loseLink()
+    link, reply, msp.lastConnected = {}, nil, false
+    w.downUntil, w.cleaning = w.time + 100, true
+  end
+  function w.arm() msp.lastArmed = true end
+  function w.linkDown()
+    if not w.downUntil then return false end
+    if w.cleaning and pcall(w.queue.dropBefore, w.queue, link) then w.cleaning = false end
+    if w.cleaning or w.time < w.downUntil then return true end
+    w.downUntil, msp.lastConnected = nil, true
+    return false
+  end
   local modules = {
     ["tasks/msp/runtime.lua"] = { getState = function() return msp end },
     ["tasks/events/runtime.lua"] = {
@@ -144,17 +164,32 @@ local function call(w, fn, ...)
   return false, value
 end
 
-local function drive(w)
+-- When a kind of save loses its link or its queue.
+local DROPS = {
+  ["commit, armed"] = function(w) return w.stopped() and w.commitAnswered and not w.count[TX_INFO] end,
+  ["commit, link"] = function(w) return w.stopped() and w.commitAnswered and not w.count[TX_INFO] end,
+  ["first probe"] = function(w) return w.count[TX_INFO] ~= nil end,
+  ["restart"] = function(w) return w.shared.run ~= nil and w.shared.run.phase == "probe" end,
+}
+
+local function drive(w, kind)
   repeat
     w.advance()
-    call(w, w.pipeline.wakeup)
-    if w.dropsCommit and w.stopped() and w.commitAnswered and not w.count[TX_INFO] then
-      -- The model arms: the runtime clears the queue twice on that pass and on every one after it.
-      w.dropsCommit, w.sentBefore = nil, w.sends
-      call(w, w.queue.clear, w.queue)
-      call(w, w.queue.clear, w.queue)
+    if not kind.queueFirst then call(w, w.pipeline.wakeup) end
+    if w.drops and DROPS[w.drops](w) then
+      if w.drops ~= "restart" then w.sentBefore = w.sends end
+      if w.drops == "commit, armed" then
+        -- The model arms: the runtime clears the queue twice on that pass and on every one after it.
+        w.arm()
+        call(w, w.queue.clear, w.queue)
+        call(w, w.queue.clear, w.queue)
+      else
+        w.loseLink()
+      end
+      w.drops = nil
     end
-    call(w, w.queue.processQueue, w.queue, w.time / 100)
+    if not w.linkDown() then call(w, w.queue.processQueue, w.queue, w.time / 100) end
+    if kind.queueFirst then call(w, w.pipeline.wakeup) end
     local outcome = w.shared.outcome
     if outcome and outcome ~= w.oldOutcome then w.outcome = outcome end
     local active = w.shared.run
@@ -170,11 +205,11 @@ end
 
 local function run(kind, hook, count, stopped)
   local w = newWorld(kind)
-  w.dropsCommit, w.stopped = kind.drops, stopped
+  w.drops, w.stopped = kind.drops, stopped
   if kind.restore then
     w.started = w.time
     assert(w.pipeline.start(w.desc))
-    drive(w)
+    drive(w, kind)
     assert(w.pipeline.offersRestart(w.shared.outcome and w.shared.outcome.result), "restart setup did not fail")
     w.sends, w.count, w.callbacks, w.callbackResult = 0, {}, 0, nil
     w.oldOutcome = w.shared.outcome
@@ -191,7 +226,7 @@ local function run(kind, hook, count, stopped)
     local ok = call(w, w.pipeline.dismissWhenStored)
     if not ok then call(w, w.pipeline.dismissWhenStored) end
   end
-  if w.published then drive(w) end
+  if w.published then drive(w, kind) end
   debug.sethook()
   local pending = w.shared.pending.page
   w.held = pending and pending.result
@@ -212,10 +247,14 @@ local function untrue(kind, w, result)
   if not result or not w.published then return false end
   if not kind.restore and result.saved and w.savedCalls == 0 or w.savedCalls > 2 then return true end
   if w.savedCalls == 2 then savedTwice = savedTwice + 1 end
-  -- Stored, then dropped by the arming before the restart was asked for: told as stored, and nothing goes out.
+  -- Stored, then dropped by the arming or with the link before the restart was asked for: told as stored, and
+  -- nothing goes out, also when the flight controller is back.
   if w.sentBefore then
-    return w.sends ~= w.sentBefore or w.reboots > 0 or not result.saved or result.rebootProven ~= nil
+    return w.sends ~= w.sentBefore or w.reboots > 0 or result.status ~= "done" or not result.saved
+      or result.rebootProven ~= nil
   end
+  -- The last read was queued already as the pass was stopped: it is not asked for again.
+  if w.asked and w.count[TX_INFO] > kind.count[TX_INFO] then return true end
   local restarts = kind.reboot or kind.restore
   if result.status == "failed" then
     -- Only the silent write makes a save fail here; any other failure is one that never began.
@@ -262,19 +301,22 @@ end
 
 local function interrupt(exercise, target, label)
   local n, line = target[1], target[2]
-  local site, endingStopped
+  local site, endingStopped, asked
   local function stop()
     debug.sethook()
     site = debug.getinfo(2, "Sl")
     local shared = _G.rfsuite.tasks and _G.rfsuite.tasks.savePipeline
-    endingStopped = shared ~= nil and shared.run ~= nil and shared.run.result ~= nil
+    local active = shared and shared.run
+    endingStopped = active ~= nil and active.result ~= nil
+    asked = active ~= nil and active.phase == "onconnect" and active.waitsFor ~= nil and active.waitsFor.__queuedOn ~= nil
+      and active.waitsFor.__sentAt == nil
     error(STOP, 0)
   end
   local world = exercise(stop, n, function() return site ~= nil end)
   assert(site and site.source == "@" .. PATH and site.currentline == line,
     string.format("%s instruction %d expected line %d, hit %s:%s", label, n, line,
       tostring(site and site.source), tostring(site and site.currentline)))
-  world.endingStopped = endingStopped
+  world.endingStopped, world.asked = endingStopped, asked
   return world, line
 end
 
@@ -284,7 +326,11 @@ local kinds = {
   { name = "unanswered", silentWrite = true, status = "failed" },
   { name = "restart after failure", silentWrite = true, restore = true, status = "done" },
   { name = "reboot, commit at its last try", reboot = true, oneCommit = true, status = "done" },
-  { name = "reboot, armed as the commit is answered", reboot = true, drops = true, status = "done" },
+  { name = "reboot, commit refused before it is taken", reboot = true, refuses = true, status = "done" },
+  { name = "reboot, armed as the commit is answered", reboot = true, drops = "commit, armed", status = "done" },
+  { name = "reboot, link lost as the commit is answered", reboot = true, drops = "commit, link", status = "done" },
+  { name = "reboot, link lost under the read before the restart", reboot = true, drops = "first probe", status = "done" },
+  { name = "reboot, link lost with the restart", reboot = true, drops = "restart", queueFirst = true, status = "done" },
   { name = "dismissed", reboot = true, dismiss = true, status = "done" },
 }
 local total, failing = 0, 0
@@ -298,8 +344,13 @@ for _, kind in ipairs(kinds) do
   kind.count = clean.count
   local cleanChecks = violations(kind, clean)
   assert(cleanResult and cleanResult.status == kind.status and clean.startedNormally, kind.name .. ": undisturbed verdict")
-  for _, failed in ipairs(cleanChecks) do assert(not failed, kind.name .. ": undisturbed save failed a check") end
-  if kind.reboot or kind.restore then
+  local cleanFails = 0
+  for _, failed in ipairs(cleanChecks) do if failed then cleanFails = 1 end end
+  if cleanFails > 0 then
+    print(string.format("%s: FAILED without a stop, %s, %d restarts", kind.name, cleanResult.status, clean.reboots))
+    failing = failing + 1
+  end
+  if (kind.reboot or kind.restore) and kind.drops ~= "first probe" then
     assert(clean.reboots == 1 and cleanResult.rebootProven == true and cleanResult.rtcVerified == true,
       kind.name .. ": undisturbed restart was not verified")
   end
@@ -329,7 +380,7 @@ end
 -- Claiming a held result is a separate page action. A stop may leave the handoff still owed,
 -- but the page must be able to find the original result in the entry or in the notice.
 local function claim(hook, count)
-  local w = newWorld(kinds[7])
+  local w = newWorld(kinds[#kinds])
   w.held = { status = "done", saved = true, reboot = true, rebootProven = true, dismissed = true }
   w.shared.pending.page = { result = w.held }
   debug.sethook(hook, "", count)
@@ -368,7 +419,7 @@ do
   if sends or w.shared.run ~= run or w.lastAdded ~= second or run.stepIndex ~= 1 or run.sentAny
     or w.shared.outcome or w.callbacks ~= told then late = 1 end
   w.started = w.time
-  drive(w)
+  drive(w, kinds[1])
   if not w.outcome or w.outcome.status ~= "done" or w.stored[1] ~= 11 or w.stored[2] ~= 22
     or w.count[WRITE1] ~= 1 or w.count[EEPROM] ~= 1 then late = 1 end
 end
