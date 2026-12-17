@@ -76,6 +76,7 @@ function M.wakeup(args)
   end
 
   mspState.queue:add({
+    client = "events",
     command = batteryConfigApi.command,
     simulatorResponse = batteryConfigApi.simulatorResponse,
     timeout = 5.0,

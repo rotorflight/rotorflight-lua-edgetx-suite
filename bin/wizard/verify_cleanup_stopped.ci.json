@@ -1,0 +1,7 @@
+{
+  "id": "wizard-cleanup-stopped",
+  "name": "Wizard releases after a stopped pass",
+  "commands": [
+    "lua5.3 bin/wizard/verify_cleanup_stopped.lua"
+  ]
+}

@@ -115,6 +115,7 @@ local function queueTrial(action, quiet)
     payload = EscSensorTrialApi.buildPayload(action),
     isWrite = action ~= EscSensorTrialApi.ACTION_POLL,
     client = "setup_esc_wiring_trial",
+    ofPage = true, -- for the page's flight controller only, although it names its client (tasks/msp/runtime.lua)
     processReply = function(_, buf)
       if ui.runtime ~= runtime or ui.runtime.trial ~= trial then return end
       local current = ui.runtime.trial

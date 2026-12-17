@@ -68,6 +68,7 @@ function M.wakeup(args)
   end
 
   mspState.queue:add({
+    client = "events",
     command = dataflashApi.command,
     simulatorResponse = dataflashApi.simulatorResponse,
     timeout = 5.0,
