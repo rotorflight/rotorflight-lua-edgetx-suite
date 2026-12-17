@@ -4,7 +4,7 @@ return {
   top = {
     { id = "flight_tuning", title = "@i18n(app.modules.flight_tuning.name)@", menuId = "flight_tuning_menu", kind = "level", icon = "flight_tuning_icon", enabledWhen = "fblConnected" },
     { id = "setup", title = "@i18n(app.modules.setup.name)@", menuId = "setup_menu", kind = "level", icon = "setup_icon", enabledWhen = "fblConnected" },
-    { id = "wizards", title = "@i18n(app.modules.wizards.name)@", menuId = "wizards_menu", kind = "level", icon = "setup_icon", visibleWhen = "previewSetupWizard", enabledWhen = "fblConnected" },
+    { id = "wizards", title = "@i18n(app.modules.wizards.name)@", menuId = "wizards_menu", kind = "level", icon = "setup_icon" },
     { id = "tools", title = "@i18n(app.modules.tools.name)@", menuId = "tools_menu", kind = "level", icon = "tools_icon" },
     { id = "logs", title = "@i18n(app.modules.logs.name)@", menuId = "logs_page", icon = "logs_icon" },
     { id = "settings", title = "@i18n(app.modules.settings.name)@", menuId = "settings_admin", kind = "level", icon = "settings_icon" },
@@ -35,7 +35,8 @@ return {
       { id = "gps", title = "@i18n(app.modules.gps.name)@", menuId = "setup_gps_page", icon = "setup_gps_icon" },
     },
     wizards_menu = {
-      { id = "helicopter_setup", title = "@i18n(app.modules.helicopter_setup.name)@", menuId = "helicopter_setup_menu", kind = "tiles", icon = "setup_icon", enabledWhen = "fblConnected", minApiVersion = { 12, 0, 10 } },
+      { id = "helicopter_setup", title = "@i18n(app.modules.helicopter_setup.name)@", menuId = "helicopter_setup_menu", kind = "tiles", icon = "setup_icon", visibleWhen = "previewSetupWizard", enabledWhen = "fblConnected", minApiVersion = { 12, 0, 10 } },
+      { id = "alerts_setup", title = "@i18n(app.modules.alerts_setup.name)@", menuId = "alerts_setup_menu", kind = "tiles", icon = "setup_icon" },
     },
     tools_menu = {
       { id = "copy_profiles", title = "@i18n(app.modules.copyprofiles.name)@", menuId = "tools_copy_profiles_page", icon = "tools_copy", enabledWhen = "fblConnected" },

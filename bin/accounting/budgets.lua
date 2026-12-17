@@ -375,6 +375,12 @@ return {
     --
     -- A page that cannot be opened in the run's world -- no menu leads to it, its tile is
     -- disabled, or it has no build of its own -- has no row, and the report names it.
+    ["page.alerts_setup_page.build"] = { target = 13450, measured = 10754 },
+    ["page.alerts_setup_step_01_page.build"] = { target = 13500, measured = 10771 },
+    ["page.alerts_setup_step_02_page.build"] = { target = 11700, measured = 9333 },
+    ["page.alerts_setup_step_03_page.build"] = { target = 9350, measured = 7473 },
+    ["page.alerts_setup_step_04_page.build"] = { target = 12700, measured = 10134 },
+    ["page.alerts_setup_step_05_page.build"] = { target = 12050, measured = 9602 },
     ["page.developer_api_tester_page.build"] = { target = 2100, measured = 1669 },
     ["page.developer_msp_experiments_page.build"] = { target = 5600, measured = 4448 },
     ["page.developer_msp_speed_page.build"] = { target = 4150, measured = 3318 },
