@@ -3226,6 +3226,7 @@ if selfTest then
   local clean, cleanErr = pcall(run)
   if not clean or failures > 0 then
     print(string.format("FAIL self-test: %d of %d checks fail without a change%s", failures, checks, clean and "" or (" (raised: " .. tostring(cleanErr) .. ")")))
+    Stubs.releaseCard()
     os.exit(1)
   end
   local keep = keepGlobals()
@@ -3262,8 +3263,9 @@ if selfTest then
   os.exit(0)
 end
 
-run()
+local ran, raised = xpcall(run, debug.traceback)
 Stubs.releaseCard()
+if not ran then error(raised, 0) end
 if failures > 0 then
   print(string.format("%d of %d checks failed", failures, checks))
   os.exit(1)
