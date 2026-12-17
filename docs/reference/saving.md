@@ -483,7 +483,11 @@ page closed by then, the first slot or channel was changed on the flight control
 were not, and nothing was stored; with the page opened again at once, the remaining writes went out
 with that visit's values -- on Adjustments a slot's starting values, which switched the slot off --
 and were stored. A change made on a visit opened while an earlier save was still running is kept
-when that save finishes; before, it was marked as saved and the next Save did not write it. After a
+when that save finishes; before, it was marked as saved and the next Save did not write it. A page
+opened while a save of the shared kind runs is covered by its notice and reads the flight controller
+only once that is gone: after a save that worked has cleared itself or was dismissed, after a restart,
+or once a notice that stays up is closed. Before, it read between two writes, showed values from
+before the save, and the next Save could write them back. After a
 save that worked, Failsafe reads the flight controller again if it is still open; Adjustments does
 not, as before. In the EdgeTX simulator without a flight controller these two saves behave as on
 the other pages that use the shared save.

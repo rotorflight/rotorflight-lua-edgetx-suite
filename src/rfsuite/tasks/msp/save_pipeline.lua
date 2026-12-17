@@ -1075,6 +1075,12 @@ function M.isActive()
   return S.run ~= nil or S.outcome ~= nil
 end
 
+--- Does the notice of a save cover the screen: a run that was not dismissed, or an outcome that still stands?
+-- getProgress() answers a table then.
+function M.coversScreen()
+  return S.outcome ~= nil or (S.run ~= nil and S.run.dismissed ~= true)
+end
+
 --- Is a finished save still waiting to be read? The page is free to change at that point --
 -- what is held is only the notice.
 function M.hasOutcome()
