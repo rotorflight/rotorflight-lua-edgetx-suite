@@ -554,10 +554,6 @@ local function readArmedSources()
   local disarmed, disarmedCurrent = nil, nil
   for i = 1, #ARM_SOURCES do
     local ok, value, current = pcall(getSrcV, ARM_SOURCES[i])
-    -- A stopped probe must not turn a current arm into a missing source and allow a send.
-    if not ok and type(value) == "string" and string.find(value, "CPU limit", 1, true) then
-      error(value, 0)
-    end
     if ok and value ~= nil then
       local armed = armedFromValue(value)
       if armed ~= nil then
@@ -1257,6 +1253,7 @@ function Runtime.cancel(clientId, requestId)
 end
 
 function Runtime.tick()
+  state.link.armedInPass = nil
   if not initIfNeeded() then
     return false
   end
@@ -1404,7 +1401,9 @@ end
 -- publish copied: while the link is up, everything in this file that changes them publishes
 -- itself, writes the session itself, or runs before tick()'s own publish. That is not a
 -- refusal -- the turn was there, nothing was on it -- so it returns true.
-function Runtime.pump()
+-- A host passes true only for the turn immediately after its tick and event wakeup. A
+-- pump-only turn can follow a stopped host call, so it leaves that call's mark alone.
+function Runtime.pump(afterEvents)
   if not state.initialized or not state.available then return false end
   if not state.queue or type(state.queue.processQueue) ~= "function" then return false end
   if state.lastConnected ~= true then return false end
@@ -1413,11 +1412,11 @@ function Runtime.pump()
   if state.unsupportedApi then return false end
   if type(state.queue.isProcessed) == "function" and state.queue:isProcessed() then return true end
 
-  -- Events can publish an arm after tick() read disarmed. Ask only with work queued, directly
-  -- from the radio: lib/armed.lua can still hold its earlier reading. Old rows do not count.
-  local armed, current = readArmedSources()
-  if armed and current ~= false then
-    -- Keep tick() checking the direct reading, and bar re-entrant sends from clear handlers.
+  local armed = afterEvents and state.link.armedInPass
+  if armed then
+    if not lookAtLink() or not state.link.cleaned or armed ~= true then return false end
+    -- Let tick settle any held identity with its normal readings. Set the retry before the
+    -- gate so a stop between them still leaves tick looking for the newly reported arm.
     state.readingArmed = true
     state.lastArmed = true
     state.queue:clear()

@@ -55,20 +55,21 @@ local function frame(armed, kind)
   Stubs.pushFrame(0x88, bytes)
 end
 
-local function pass(armed)
+local function pass(armed, source)
   Stubs.tick()
-  frame(armed)
+  frame(armed, source or w.startupSource)
   w.widget.background(w.widget)
 end
 
-local function newWorld(baseline)
+local function newWorld(baseline, startupSource)
   Stubs.clearCard()
   Stubs.install(".")
   FC.install(Stubs)
   Stubs.reset()
   FC.reset()
   FC.loadReplies(apiDir, apiFiles)
-  w = { frameId = 0, sent = {}, wire = {}, outgoing = {}, written = {}, probes = 0 }
+  w = { frameId = 0, sent = {}, wire = {}, outgoing = {}, written = {}, probes = 0,
+    startupSource = startupSource }
   local loader = _G.loadScript
   _G.loadScript = function(path, mode)
     if path:find("/tasks/msp/runtime.lua", 1, true) then
@@ -143,9 +144,9 @@ local function request(kind, handler)
 end
 
 -- A read already in flight completes in tick(), leaving the queued write for pump().
--- The arm frame waits behind that reply and is decoded by the real event runtime afterwards.
-local function armBetween(kind, armSource)
-  newWorld(withoutCure)
+-- The arm frame is decoded by the event runtime between that reply and the pump.
+local function startBetween(kind, startupSource)
+  newWorld(withoutCure, startupSource)
   local queue = w.msp.getState().queue
   _G.rfsuite.require("tasks/msp/cache.lua").clear()
   assert(w.msp.enqueue({ command = 160 }))
@@ -154,25 +155,39 @@ local function armBetween(kind, armSource)
   w.calls, w.reason = 0, nil
   request(kind, function(result, reason) w.calls, w.reason, w.result = w.calls + 1, reason, result end)
   Stubs.tick()
-  frame(true, armSource)
   w.msp.tick()
   assert(w.msp.getState().lastArmed ~= true, "tick already saw arming")
   assert(not queue.currentMessage, "tick did not finish the preceding read")
+  w.sent, w.wire, w.outgoing = {}, {}, {}
+end
+
+local function decode(flagsOnly)
+  if flagsOnly then
+    return _G.rfsuite.telemetryDecoder.wakeupArmingFlags(getTime() / 100)
+  end
   _G.rfsuite.session.event_context = "widget"
   w.events.wakeup()
   _G.rfsuite.session.event_context = nil
+end
+
+local function armBetween(kind, armSource, flagsOnly)
+  startBetween(kind, armSource)
+  frame(true, armSource)
+  local _, published = decode(flagsOnly)
+  if flagsOnly then assert(published == armSource, "armed walk did not publish " .. armSource) end
   local armed, current = w.msp.armedReading()
   assert(armed == true and current == true, "event runtime did not publish the arm frame")
-  w.sent, w.wire, w.outgoing = {}, {}, {}
 end
 
 for _, kind in ipairs({ "plain", "EEPROM", "save" }) do
   for _, armSource in ipairs({ "ARM", "STAT" }) do
-    armBetween(kind, armSource)
-    w.msp.pump()
+    armBetween(kind, armSource, kind == "EEPROM")
+    w.probes = 0
+    w.msp.pump(true)
     print("arming pass " .. kind .. "/" .. armSource .. " requests=[" .. table.concat(w.outgoing, " ")
       .. "] frames=[" .. table.concat(w.wire, "|") .. "]")
     check(#w.wire == 0, kind .. "/" .. armSource .. " sends no MSP after publication")
+    check(w.probes == 0, kind .. "/" .. armSource .. " pump does not ask the radio", w.probes)
     check(w.msp.getState().queue:isProcessed(), kind .. "/" .. armSource .. " queue cleared")
     if kind ~= "save" then
       check(w.calls == 1 and w.reason == "cleared", kind .. "/" .. armSource .. " handler told once", w.calls)
@@ -221,14 +236,155 @@ for _, reading in ipairs({ "old", "one-result", "absent" }) do
     _G.getSourceValue = nil
   end
   request("plain")
-  w.msp.pump()
+  w.msp.pump(true)
   check(table.concat(w.outgoing, " ") == "43", reading .. " reading preserves disarmed sends")
 end
 
 armBetween("plain", "ARM")
 _G.getSourceValue = function(name) return Stubs.sensors[name] end
-w.msp.pump()
+w.msp.pump(true)
 check(#w.wire == 0, "one-result current armed reading stops the pump")
+
+for _, flagsOnly in ipairs({ false, true }) do
+  local label = flagsOnly and "armed walk" or "full drain"
+  startBetween("plain", "ARM")
+  frame(true, "STAT")
+  decode(flagsOnly)
+  w.msp.pump(true)
+  check(table.concat(w.outgoing, " ") == "43", label .. " respects prior disarmed ARM over new STAT")
+
+  startBetween("plain", "STAT")
+  frame(true, "STAT")
+  frame(false, "ARM")
+  decode(flagsOnly)
+  w.msp.pump(true)
+  check(table.concat(w.outgoing, " ") == "43", label .. " respects disarmed ARM over STAT in the pass")
+
+  startBetween("plain", "STAT")
+  frame(true, "ARM")
+  frame(false, "STAT")
+  decode(flagsOnly)
+  w.msp.pump(true)
+  check(#w.wire == 0 and w.msp.getState().queue:isProcessed(), label .. " respects armed ARM over STAT")
+end
+
+startBetween("plain", "ARM")
+-- A background function in another Lua state can write this radio row without running the local drain.
+setTelemetryValue(0x1202, 0, 0, 1, 0, 0, "ARM")
+setShmVar(_G.rfsuite.telemetryDecoder.SHM_LIVENESS_ID, 1)
+decode(false)
+w.msp.pump(true)
+check(table.concat(w.outgoing, " ") == "43", "radio-only publication leaves the same-pass pump unchanged")
+Stubs.tick()
+w.msp.tick()
+check(w.msp.getState().lastArmed == true, "tick sees the other state's radio publication")
+
+newWorld(withoutCure)
+local wakeEvents = w.events.wakeup
+w.events.wakeup = function(...)
+  request("plain")
+  return wakeEvents(...)
+end
+pass(true)
+check(#w.wire == 0 and w.msp.getState().queue:isProcessed(), "dashboard pairs its wakeup with the marked pump")
+
+armBetween("plain", "ARM")
+w.msp.pump()
+check(table.concat(w.outgoing, " ") == "43", "an unpaired pump does not inherit a skipped pass's mark")
+
+armBetween("plain", "ARM")
+w.msp.getState().queue:clear()
+setTelemetryValue(0x1202, 0, 0, 0, 0, 0, "ARM")
+_G.rfsuite.telemetryDecoder.reset()
+Stubs.tick()
+w.msp.tick()
+request("plain")
+w.msp.pump(true)
+check(table.concat(w.outgoing, " ") == "43", "tick forgets a previous pass's unconsumed mark")
+
+armBetween("plain", "ARM")
+Stubs.tick()
+frame(false, "ARM")
+decode(false)
+w.msp.tick()
+w.msp.pump(true)
+check(table.concat(w.outgoing, " ") == "43", "disarm and the next tick leave no arming mark")
+
+startBetween("plain", "ARM")
+frame(true, "ARM")
+frame(false, "ARM")
+decode(false)
+w.msp.pump(true)
+check(table.concat(w.outgoing, " ") == "43", "a newer disarm cancels the mark in the same pass")
+
+startBetween("plain", "ARM")
+local publish = _G.setTelemetryValue
+_G.setTelemetryValue = function(id, sub, instance, value, ...)
+  publish(id, sub, instance, value, ...)
+  if id == 0x1202 and value == 0 then error("CPU limit", 0) end
+end
+frame(true, "ARM")
+frame(false, "ARM")
+decode(false)
+_G.setTelemetryValue = publish
+w.msp.pump(true)
+check(#w.wire == 0 and w.calls == 0, "interrupted disarm waits without clearing pending work")
+Stubs.tick()
+frame(false, "ARM")
+decode(false)
+w.msp.tick()
+w.msp.pump(true)
+check(table.concat(w.outgoing, " ") == "43", "the next completed disarm sends the pending request")
+
+armBetween("plain", "ARM")
+local linkBeforeLoss = w.msp.getState().link
+_G.getRSSI = function() return 0 end
+w.msp.pump(true)
+check(#w.wire == 0 and w.calls == 0 and w.msp.getState().link ~= linkBeforeLoss,
+  "link loss leaves the old request for disconnect handling")
+_G.getRSSI = function() return 90 end
+frame(true, "ARM")
+decode(true)
+w.msp.pump(true)
+check(#w.wire == 0 and w.calls == 0, "a returning link must settle before its mark can clear work")
+_G.getRSSI = function() return 0 end
+w.msp.tick()
+w.written = {}
+_G.getRSSI = function() return 90 end
+FC.replies[160] = { 9, 8, 7, 6, 5, 4, 3, 2, 1, 0, 0, 1 }
+for _ = 1, 80 do pass(false) end
+check(w.msp.getState().link.id ~= nil and w.msp.getState().link.id ~= linkBeforeLoss.id,
+  "a different flight controller is identified after the lost pass")
+w.outgoing = {}
+request("plain")
+w.msp.pump(true)
+check(table.concat(w.outgoing, " ") == "43", "the new flight controller inherits no mark")
+
+newWorld(withoutCure)
+local identity = _G.rfsuite.session.mcu_id
+for _ = 1, 4 do pass(true) end
+_G.getRSSI = function() return 0 end
+Stubs.tick()
+w.msp.tick()
+w.written = {}
+decode(false)
+_G.rfsuite.telemetryDecoder.reset()
+local held = w.msp.getState()
+assert(held.heldIdentity and not held.identityRestored, "loss did not hold identity")
+_G.getRSSI = function() return 90 end
+Stubs.tick()
+w.msp.tick()
+assert(held.heldIdentity and not held.identityRestored, "identity settled before current arming")
+frame(true, "ARM")
+decode(true)
+w.wire = {}
+w.msp.pump(true)
+w.msp.tick()
+check(held.heldIdentity == nil and held.identityRestored == true and _G.rfsuite.session.mcu_id == identity
+  and #w.wire == 0, "the next tick restores the held identity from the current arm",
+  tostring(held.identityRestored) .. "/" .. tostring(_G.rfsuite.session.mcu_id) .. "/" .. #w.wire)
+for _ = 1, 4 do pass(false) end
+check(held.identityRestored == false and held.lastArmed ~= true, "disarm ends the restored identity")
 
 -- A handler can queue work and drive the queue while the arm clear is still running.
 armBetween("plain", "ARM")
@@ -237,23 +393,25 @@ request("plain", function()
   w.msp.enqueue({ command = 250, write = true })
   w.msp.getState().queue:processQueue(getTime() / 100)
 end)
-w.msp.pump()
+w.msp.pump(true)
 check(#w.wire == 0, "a clear handler cannot send new work on the arming pass")
 
--- Stop once at each instruction in the pump and its runtime helpers, including inside the
--- sensor probe's pcall. The remainder of that call runs as on EdgeTX; then another pump and
--- tick must recover. Only the pre-pump snapshot is restored between independent trials.
-armBetween("plain", "ARM")
-local state, queue, getter = w.msp.getState(), w.msp.getState().queue, _G.getSourceValue
+-- Stop once at each instruction in the pump and its callees. The paired pump is
+-- followed by normal recovery, where tick() can see the arm in the radio's sensors.
+startBetween("plain", "ARM")
+local state, queue = w.msp.getState(), w.msp.getState().queue
 local function stopTrial(at)
   queue:clear()
+  -- Each trial starts before the first send, with no reply window from the previous trial.
+  queue.quietUntil = nil
   state.lastArmed, state.readingArmed = false, false
+  frame(true, "ARM")
+  decode(true)
   request("plain")
   w.wire = {}
   local n, hit = 0, false
   debug.sethook(function()
-    local info = debug.getinfo(2, "Sf")
-    if info.func == getter or info.source == "@" .. runtimePath then
+    if debug.getinfo(2, "f").func ~= stopTrial then
       n = n + 1
       if n == at then
         hit = true
@@ -262,23 +420,76 @@ local function stopTrial(at)
       end
     end
   end, "", 1)
-  local ok, err = pcall(w.msp.pump)
+  local ok, err = pcall(w.msp.pump, true)
   debug.sethook()
   assert(ok or tostring(err):find("CPU limit", 1, true), tostring(err))
   local sent = #w.wire
-  w.msp.pump()
   w.msp.tick()
   return hit, n, sent == 0 and #w.wire == 0 and queue:isProcessed()
 end
 local _, stopCount = stopTrial(math.huge)
-local unsafe = 0
+local unsafe, reached = 0, 0
 for at = 1, stopCount do
   local hit, _, safe = stopTrial(at)
-  assert(hit, "instruction stop not reached: " .. at)
-  if not safe then unsafe = unsafe + 1 end
+  if hit then
+    reached = reached + 1
+    if not safe then unsafe = unsafe + 1 end
+  end
 end
-print(string.format("one-shot CPU stops: %d instructions, %d unsafe recoveries", stopCount, unsafe))
+print(string.format("one-shot CPU stops: %d/%d instructions, %d unsafe recoveries", reached, stopCount, unsafe))
+check(reached == stopCount, "all pump instruction stops reached")
 check(unsafe == 0, "instruction-limit stops preserve the armed gate")
+
+-- A stop can be caught by the event runner and leave the pump running. Walk every
+-- instruction through each drain and its publishers, including the radio stub.
+for _, flagsOnly in ipairs({ false, true }) do
+  startBetween("plain", "STAT")
+  local drain = _G.rfsuite.telemetryDecoder
+  local wake = flagsOnly and drain.wakeupArmingFlags or drain.wakeup
+  local s = w.msp.getState()
+  local function drainTrial(at)
+    s.queue:clear()
+    s.queue.quietUntil = nil
+    s.lastArmed, s.readingArmed = false, false
+    drain.reset()
+    w.written = {}
+    while _G.rfsuite.crsf_manager.popFrame(0x88) do end
+    w.msp.tick()
+    request("plain")
+    frame(true, "STAT")
+    w.wire, w.probes = {}, 0
+    local n, hit = 0, false
+    local now = getTime() / 100
+    debug.sethook(function()
+      if debug.getinfo(2, "f").func == drainTrial then return end
+      n = n + 1
+      if n == at then
+        hit = true
+        debug.sethook()
+        error("CPU limit", 0)
+      end
+    end, "", 1)
+    pcall(wake, now)
+    debug.sethook()
+    local published = w.written.STAT or w.written.ARM
+    w.msp.pump(true)
+    return hit, n, published, #w.wire == 0
+  end
+  local _, count, published, safe = drainTrial(math.huge)
+  assert(published, "unstopped drain did not publish")
+  local unsafeDrains, reached = 0, 0
+  for at = 1, count do
+    local hit, _, wrote, stopped = drainTrial(at)
+    if hit then
+      reached = reached + 1
+      if wrote and not stopped then unsafeDrains = unsafeDrains + 1 end
+    end
+  end
+  print(string.format("%s one-shot CPU stops: %d/%d instructions, %d unsafe sends",
+    flagsOnly and "armed walk" or "full drain", reached, count, unsafeDrains))
+  check(reached == count, "all drain instruction stops reached")
+  check(safe and unsafeDrains == 0, "published arm blocks the pump after an interrupted drain")
+end
 
 local function instructions(fn)
   local n = 0
@@ -293,13 +504,14 @@ for _, queued in ipairs({ false, true }) do
     newWorld(baseline)
     if queued then request("plain") end
     w.probes = 0
-    counts[i] = instructions(w.msp.pump)
+    counts[i] = instructions(function() w.msp.pump(true) end)
     probes[i] = w.probes
   end
   print(string.format("instructions %s baseline=%d current=%d added=%d source-probes=%d/%d",
     queued and "queued" or "idle", counts[1], counts[2], counts[2] - counts[1], probes[1], probes[2]))
-  if not queued then check(probes[2] == 0 and counts[2] == counts[1], "idle pump adds no work") end
+  check(probes[2] == 0, "pump reads no armed sources")
 end
 
 print(string.format("pump arming pass: %d checks, %d failures", checks, failures))
+Stubs.releaseCard()
 os.exit(failures == 0 and 0 or 1)

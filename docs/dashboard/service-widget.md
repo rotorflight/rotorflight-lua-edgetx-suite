@@ -35,10 +35,11 @@ hand-over lines tell who did. From *DEBUG* up each hand-over has a line of its o
 EdgeTX keeps the screen layout per model, so the choice below is made once for every model you fly
 with RFSuite.
 
-MSP configuration traffic stops as soon as the background work publishes a current armed
-reading, including on the dashboard pass that first decodes it. Queued requests, including
-settings writes and EEPROM saves, are cleared rather than sent later in that pass. An armed
-reading left over from before a link loss does not count as a new arm. MSP resumes after disarm.
+When the dashboard, service widget, or tool decodes arming in its own Lua state, it clears
+queued MSP requests, including settings writes and EEPROM saves, before they can be sent in
+that pass. Arming flags take precedence over System Status for this check. When the background
+function script decodes in a separate Lua state, MSP learns the armed state from the radio
+sensors on its regular tick. MSP resumes after disarm.
 
 ## Which widget to add
 

@@ -123,6 +123,15 @@ local FORCE_REFRESH_INTERVAL = 2.0
 local lastPublishedValue = {}
 local lastPublishedAt = {}
 
+-- A background function script decodes in another Lua state and only publishes radio sensors.
+-- The widget or tool loads MSP before its event runner, so only its local decoder can mark the pass.
+local mspRuntime = _G.__rfsuite_msp_runtime_module
+local mspState = mspRuntime and mspRuntime.getState()
+local SID_ARMING_FLAGS = 0x1202
+local SID_SYSTEM_STATUS = 0x1230
+local SINGLE_GONE_SECONDS = 10
+local singleAt = {}
+
 -- The decoder's own two counters, and they need a publisher of their own rather than the one
 -- above. `publishSensorValue` throttles by CHANGE, and the frame count changes in every single
 -- frame by construction -- so through that publisher it would go out at the full frame rate and
@@ -188,10 +197,27 @@ end
 
 local function publishSensorValue(sid, value, sensor, now)
     local stale = (now - (lastPublishedAt[sid] or 0)) >= FORCE_REFRESH_INTERVAL
-    if lastPublishedValue[sid] == value and not stale then return end
-    setTelemetryValue(sid, 0, 0, value, sensor.unit or 0, sensor.prec or 0, sensor.name or "")
-    lastPublishedValue[sid] = value
-    lastPublishedAt[sid] = now
+    local link, armed
+    if mspState and not mspState.lastArmed then
+        if sid == SID_ARMING_FLAGS then
+            link = mspState.link
+        elseif sid == SID_SYSTEM_STATUS then
+            local at = singleAt[SID_ARMING_FLAGS]
+            if not at or now - at >= SINGLE_GONE_SECONDS then link = mspState.link end
+        end
+        if link then
+            armed = (value & 1) ~= 0 or nil
+            -- The pump waits if publication was stopped between the radio write and the verdict.
+            -- A live ARM single owns that verdict even when STAT is decoded later.
+            link.armedInPass = "publishing"
+        end
+    end
+    if lastPublishedValue[sid] ~= value or stale then
+        setTelemetryValue(sid, 0, 0, value, sensor.unit or 0, sensor.prec or 0, sensor.name or "")
+        lastPublishedValue[sid] = value
+        lastPublishedAt[sid] = now
+    end
+    if link then link.armedInPass = armed end
 end
 
 -- A decoder that yields several sensors cannot hand them back through its one return value, so
@@ -356,10 +382,6 @@ local freshFrames = false
 -- earlier pass emptied the queue.
 local passFresh = false
 
--- The arming flags' and the System Status word's sensor ids (lib/rf2tlm_sensors.lua, "ARM", "STAT").
-local SID_ARMING_FLAGS = 0x1202
-local SID_SYSTEM_STATUS = 0x1230
-
 -- Whether a decoded arming flags or System Status value may be published now: an armed one always,
 -- a disarmed one only from fresh frames (see freshFrames).
 local function armedBit(val)
@@ -390,8 +412,6 @@ local DERIVED_SINGLES = {
 -- for SINGLE_GONE_SECONDS while the words still come -- the singles go out at least every 3 s by
 -- default (rotorflight-firmware telemetry/crsf.c), and a background script that sat through the
 -- save which dropped them sees no lost link to clear this.
-local SINGLE_GONE_SECONDS = 10
-local singleAt = {}
 -- The word each derivation last ran on, and when: unchanged inside the refresh interval, it changes
 -- no single either.
 local derivedWord, derivedAt = {}, {}

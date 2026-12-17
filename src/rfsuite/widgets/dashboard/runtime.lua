@@ -727,7 +727,7 @@ tickMspRuntime = function(self, carry)
   -- turn here every request it enqueues waits for the next host tick before it is even looked
   -- at, which on a chain of a dozen serial round trips is a dozen ticks of pure waiting.
   if type(MspRuntime.pump) == "function" then
-    MspRuntime.pump()
+    MspRuntime.pump(true)
   end
 end
 end -- of the block scoping the MSP tick's helpers
