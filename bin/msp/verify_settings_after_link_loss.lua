@@ -1798,6 +1798,43 @@ for _, case in ipairs({ { away = 5 }, { away = 0 }, { away = 0, stale = true }, 
   Target.clear()
   ::next::
 end
+-- The file saved while the link is away, the card refusing it, and another board comes back disarmed: what was
+-- put aside ends with that reading, although the file is still owed, and does not come over that craft when it arms.
+do
+  local widget, mcu = connected("dashboard", true)
+  local reply = otherBoard(mcu)
+  w.armed = true
+  run(widget, 50)
+  w.linkDown = true
+  w.forget()
+  run(widget, 10)
+  local Target = _G.rfsuite.require("app/pages/settings/dashboard/edit_target.lua")
+  local Store, Msp = _G.rfsuite.require("lib/model_preferences.lua"), _G.rfsuite.require("tasks/msp/runtime.lua")
+  Target.set(mcu)
+  Target.tableFor(mcu).dashboard.model_theme_preflight = "system/grid"
+  check(Target.save(mcu) == true and Msp.getState().heldIdentity.fileChanged == true, "saved while away, another board: the file is owed (instrument)")
+  local load, refused = Store.loadByMcuId, 0
+  Store.loadByMcuId = function(id, ...)
+    local got, path = load(id, ...)
+    if id == mcu then refused = refused + 1 got.loadError = "refused" end
+    return got, path
+  end
+  FC.replies[MSP_UID] = reply
+  w.drop[MSP_UID] = true
+  w.linkDown, w.armed = false, false
+  local first, kept = 0, 0
+  local function watch()
+    if _G.rfsuite.session.mcu_id == mcu then first = first + 1 end
+  end
+  run(widget, 3, function() watch() if Msp.getState().heldIdentity ~= nil then kept = kept + 1 end end)
+  local atArming = Msp.getState().heldIdentity
+  w.armed = true
+  run(widget, 60, watch)
+  Store.loadByMcuId = load
+  check(atArming == nil and kept <= 1, "saved while away, another board disarmed: what was put aside is gone at once", tostring(kept))
+  check(first == 0, "saved while away, another board: the first board's id and settings do not come over it", tostring(first))
+  Target.clear()
+end
 for _, loss in ipairs({ 2, 10, 60 }) do
   local widget, mcu = connected("service", true)
   w.armed = true

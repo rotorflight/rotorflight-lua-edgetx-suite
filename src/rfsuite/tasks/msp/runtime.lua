@@ -985,11 +985,19 @@ local function settleIdentity(armed)
   -- Still there after a pass stopped while putting it back: done again, but never without a current armed reading.
   local held = state.heldIdentity
   if held == nil then return armed end
-  if held.fileChanged then
-    readHeldSettings(held)
+  local same = reading == true and current == true
+  -- A current disarmed reading ends it at once, also while tick() still holds the old armed state.
+  if not same and ((reading == false and current == true) or (not armed and state.armedKnown)) then
+    state.heldIdentity = nil
+    log("link back, not armed: the board is identified anew", "debug")
     return armed
   end
-  if reading == true and current == true then
+  if held.fileChanged then
+    readHeldSettings(held)
+    -- Armed for the rest of the tick by the reading too, as below: nothing is sent.
+    return armed or same
+  end
+  if same then
     state.identityRestored = true
     for i = 1, #IDENTITY_FIELDS do state.values[IDENTITY_FIELDS[i]] = held[IDENTITY_FIELDS[i]] end
     -- The session has had no settings since the loss. A table that stands there is an empty one a page has made for itself.
@@ -1000,11 +1008,6 @@ local function settleIdentity(armed)
     state.readingArmed = true
     log("link back, still armed: the model's settings apply again", "info")
     return true
-  end
-  -- A current disarmed reading ends it at once, also while tick() still holds the old armed state.
-  if (reading == false and current == true) or (not armed and state.armedKnown) then
-    state.heldIdentity = nil
-    log("link back, not armed: the board is identified anew", "debug")
   end
   return armed
 end
