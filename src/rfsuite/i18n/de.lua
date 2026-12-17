@@ -2172,6 +2172,7 @@ return {
         saved_title = "Gespeichert",
         saved_message = "Audio-Ereignisse gespeichert",
         save_error_title = "Fehler",
+        save_refused = "Auf dieser Seite wurde nichts gespeichert",
         save_error_message = "Speichern fehlgeschlagen"
       },
       settings_audio_events_connect = {
@@ -4154,6 +4155,7 @@ return {
         model_store_missing = "Zum Speichern der Einstellungen dieses Modells den Flugcontroller verbinden",
         theme_settings_load_failed = "Die Einstellungen dieses Designs konnten nicht geladen werden",
         model_store_unavailable = "Speicher für Modelleinstellungen nicht verfügbar",
+        model_store_changed = "nicht für das verbundene Modell geladen. Seite neu öffnen; Änderungen hier können verloren gehen",
         store_write_failed = "die Einstellungsdatei konnte nicht auf die SD-Karte geschrieben werden",
         help_message = "Die Einstellungen dieses Designs. Die erste Zeile sagt, wessen Werte es sind.\nStandardwerte für alle Modelle: Gilt für jedes Modell ohne eigene Einstellungen; was ein Modell abweichend braucht, unter Modell-Einstellungen einstellen.\nEigene Einstellungen für dieses Modell: Nur dieses Modell; gespeichert wird nur, was vom Standard abweicht.",
         value_theme_config = "OEFFNEN",

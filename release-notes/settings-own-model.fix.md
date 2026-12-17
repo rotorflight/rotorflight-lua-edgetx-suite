@@ -1,0 +1,1 @@
+- **ESC temperature levels and Power Preferences are saved only for the model they were read for (`app/pages/settings`, `app/pages/setup/power/preferences`)** (#1348)
