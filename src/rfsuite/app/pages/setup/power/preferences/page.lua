@@ -45,13 +45,15 @@ local ui = {
 	config = {
 		smartfuel_model_type = 0,
 		smartfuel_source = 0,
-		esc_current_limit = 0
+		esc_current_limit = 0,
+		-- The values as the store had them when the page loaded, and where the limit came from. A save
+		-- marks the limit as typed in by hand only where it differs from this one: every save writes the
+		-- row back, and an unchanged figure must keep the family that reported it.
+		loaded = {},
+		limitOrigin = nil,
+		-- The model the values were read for (settings/common.lua, modelStoreKey); nil before one is known.
+		readFor = nil
 	},
-	-- The limit as the store had it when the page loaded, and where it came from. A save marks the
-	-- figure as typed in by hand only where it differs from this one: every save writes the row
-	-- back, and an unchanged figure must keep the family that reported it.
-	loadedEscCurrentLimit = 0,
-	escCurrentLimitOrigin = nil,
 	runtime = newRuntime()
 }
 
@@ -99,13 +101,16 @@ end
 
 local function getBatteryPrefs(session)
 	if type(session) ~= "table" then return nil end
-	if type(session.modelPreferences) ~= "table" then
-		session.modelPreferences = {}
-	end
+	-- Nothing is put in their place: an empty table would be saved as that model's whole file.
+	if type(session.modelPreferences) ~= "table" then return nil end
 	if type(session.modelPreferences.battery) ~= "table" then
 		session.modelPreferences.battery = {}
 	end
 	return session.modelPreferences.battery
+end
+
+local function modelStoreKey()
+	return Common and Common.modelStoreKey() or nil
 end
 
 local function buildSessionSignature()
@@ -122,6 +127,24 @@ local function markDirty()
 	ui.dirty = true
 end
 
+-- The values as well as the flag: a pass stopped between the two has changed a value and not set it.
+local function isEdited()
+	if ui.dirty then return true end
+	for key, value in pairs(ui.config.loaded) do
+		if ui.config[key] ~= value then return true end
+	end
+	return false
+end
+
+local function copyOfValues(rows)
+	return {
+		smartfuel_model_type = rows.smartfuel_model_type,
+		smartfuel_source = rows.smartfuel_source,
+		smartfuel_publish = rows.smartfuel_publish,
+		esc_current_limit = rows.esc_current_limit
+	}
+end
+
 local function getInlineHelpHandler()
 	if ui.runtime.inlineHelpHandler then return ui.runtime.inlineHelpHandler end
 	ui.runtime.inlineHelpHandler = function(helpText, helpTitle)
@@ -135,17 +158,20 @@ local function getInlineHelpHandler()
 end
 
 local function loadFromSession()
-	local session = getSession()
-	local batteryPrefs = getBatteryPrefs(session)
+	local key = modelStoreKey()
+	local batteryPrefs = key and getBatteryPrefs(getSession())
 
-	ui.config.smartfuel_model_type = clampInt(batteryPrefs and batteryPrefs.smartfuel_model_type, MODEL_TYPE_MIN, MODEL_TYPE_MAX, 0)
-	ui.config.smartfuel_source = clampInt((batteryPrefs and batteryPrefs.smartfuel_source) or (batteryPrefs and batteryPrefs.calc_local), LOCAL_SOURCE_MIN, LOCAL_SOURCE_MAX, 0)
+	-- Built aside and put in place by one assignment: a pass stopped on the way leaves the page as it was.
+	local rows = { readFor = key }
+	rows.smartfuel_model_type = clampInt(batteryPrefs and batteryPrefs.smartfuel_model_type, MODEL_TYPE_MIN, MODEL_TYPE_MAX, 0)
+	rows.smartfuel_source = clampInt((batteryPrefs and batteryPrefs.smartfuel_source) or (batteryPrefs and batteryPrefs.calc_local), LOCAL_SOURCE_MIN, LOCAL_SOURCE_MAX, 0)
 	-- Absent means on: a store written before this setting existed describes a suite that
 	-- published, and only an explicit `false` turns it off.
-	ui.config.smartfuel_publish = (batteryPrefs and batteryPrefs.smartfuel_publish) ~= false
-	ui.config.esc_current_limit = clampInt(batteryPrefs and batteryPrefs.esc_current_limit, ESC_CURRENT_LIMIT_MIN, ESC_CURRENT_LIMIT_MAX, 0)
-	ui.loadedEscCurrentLimit = ui.config.esc_current_limit
-	ui.escCurrentLimitOrigin = batteryPrefs and batteryPrefs.esc_current_limit_origin or nil
+	rows.smartfuel_publish = (batteryPrefs and batteryPrefs.smartfuel_publish) ~= false
+	rows.esc_current_limit = clampInt(batteryPrefs and batteryPrefs.esc_current_limit, ESC_CURRENT_LIMIT_MIN, ESC_CURRENT_LIMIT_MAX, 0)
+	rows.loaded = copyOfValues(rows)
+	rows.limitOrigin = batteryPrefs and batteryPrefs.esc_current_limit_origin or nil
+	ui.config = rows
 end
 
 -- Where the figure on the row comes from, as the row shows it: nil where there is no limit, by
@@ -155,8 +181,8 @@ end
 local function escCurrentLimitOrigin()
 	local limit = tonumber(ui.config.esc_current_limit) or 0
 	if limit <= 0 then return nil end
-	if limit ~= ui.loadedEscCurrentLimit then return "hand" end
-	return ui.escCurrentLimitOrigin or "unknown"
+	if limit ~= ui.config.loaded.esc_current_limit then return "hand" end
+	return ui.config.limitOrigin or "unknown"
 end
 
 -- The row's label for one origin. Resolved when an origin is first shown and then kept for the
@@ -265,9 +291,30 @@ function M.onReload()
 	return false
 end
 
+local function reportSaveFailure(ctx, err)
+	if ctx and type(ctx.reportSave) == "function" then
+		ctx.reportSave({
+			title = pageText(ctx.i18n, "save_error_title", "Error"),
+			message = pageText(ctx.i18n, "save_error_message", "Save failed") .. ": " .. modelSaveReason(ctx.i18n, err)
+		})
+	end
+end
+
 function M.onSave(ctx)
 	ensureDeps()
 	ensureLoaded()
+
+	-- All values of the page are written, so they have to be the ones of the model that is there now:
+	-- with nothing edited they are read again, an edit made for another one is not saved.
+	local key = modelStoreKey()
+	if key ~= nil and key ~= ui.config.readFor and not isEdited() then
+		loadFromSession()
+	end
+	local refused = key == nil and "missing_mcu_id" or Common.modelStoreMismatch(ui.config.readFor)
+	if refused then
+		reportSaveFailure(ctx, refused)
+		return false
+	end
 
 	local session = getSession()
 	local batteryPrefs = getBatteryPrefs(session)
@@ -289,7 +336,7 @@ function M.onSave(ctx)
 	-- Only a figure the pilot changed here becomes one set by hand, and no limit has no origin.
 	if batteryPrefs.esc_current_limit <= 0 then
 		batteryPrefs[originKey] = nil
-	elseif batteryPrefs.esc_current_limit ~= ui.loadedEscCurrentLimit then
+	elseif batteryPrefs.esc_current_limit ~= ui.config.loaded.esc_current_limit then
 		batteryPrefs[originKey] = (EscCurrentLimit and EscCurrentLimit.ORIGIN_HAND) or "hand"
 	end
 
@@ -297,12 +344,7 @@ function M.onSave(ctx)
 	if not okPrefs then
 		batteryPrefs.esc_current_limit = previousLimit
 		batteryPrefs[originKey] = previousOrigin
-		if ctx and type(ctx.reportSave) == "function" then
-			ctx.reportSave({
-				title = pageText(ctx.i18n, "save_error_title", "Error"),
-				message = pageText(ctx.i18n, "save_error_message", "Save failed") .. ": " .. modelSaveReason(ctx.i18n, errPrefs)
-			})
-		end
+		reportSaveFailure(ctx, errPrefs)
 		return false
 	end
 
@@ -315,8 +357,8 @@ function M.onSave(ctx)
 	end
 
 	ui.dirty = false
-	ui.loadedEscCurrentLimit = batteryPrefs.esc_current_limit
-	ui.escCurrentLimitOrigin = batteryPrefs[originKey]
+	ui.config.loaded = copyOfValues(ui.config)
+	ui.config.limitOrigin = batteryPrefs[originKey]
 	ui.runtime.lastSessionSignature = buildSessionSignature()
 	return true
 end
@@ -327,15 +369,16 @@ function M.wakeup(ctx)
 	if type(ctx) == "table" and type(ctx.requestRebuild) == "function" then
 		ui.runtime.requestRebuild = ctx.requestRebuild
 	end
-	if ui.dirty then return end
+	if isEdited() then return end
 
 	local signature = buildSessionSignature()
-	if signature ~= ui.runtime.lastSessionSignature then
-		loadFromSession()
-		ui.runtime.lastSessionSignature = signature
+	if signature ~= ui.runtime.lastSessionSignature or modelStoreKey() ~= ui.config.readFor then
+		-- Asked for before the read, so that a pass stopped behind it still draws the page again.
 		if type(ui.runtime.requestRebuild) == "function" then
 			ui.runtime.requestRebuild()
 		end
+		loadFromSession()
+		ui.runtime.lastSessionSignature = signature
 	end
 end
 
