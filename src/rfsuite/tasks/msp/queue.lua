@@ -462,7 +462,12 @@ function Queue:clear(clientId, opts)
   end
 
   for i = 1, #handlers do
-    pcall(handlers[i].fn, handlers[i].msg, "cleared")
+    local ok, err = pcall(handlers[i].fn, handlers[i].msg, "cleared")
+    if not ok and isCpuLimitError(err) then
+      -- Stopped half way: the next turn of the queue tells it again (tellOwed). The others are told now.
+      self.queue.owed = self.queue.owed or {}
+      self.queue.owed[#self.queue.owed + 1] = { msg = handlers[i].msg, reason = "cleared" }
+    end
   end
 end
 

@@ -1193,20 +1193,20 @@ end
 -- ---------------------------------------------------------------------------------------------
 
 -- A message that is dropped is either still queued after a stop, or its handler is told by the next turn. After the
--- stop the queue goes on, the dropping is made again, as after a lost link, or the client is cleared.
+-- stop the queue goes on, the dropping is made again, as after a lost link, the client is cleared, or each is cancelled.
 do
   newWorld()
   local queue = Msp().getState().queue
   w.mute = { [33] = true }
   local count, lost, twice, sent = {}, 0, 0, 0
   local function drop() queue:dropUnless(function(m) return m.client ~= "old" end, "cleared") end
-  for _, then_ in ipairs({ "goes on", "drops again", "clears" }) do
+  for _, then_ in ipairs({ "goes on", "drops again", "clears", "cancels" }) do
     count[then_] = 0
     for at = 1, 2000 do
       queue:clear()
       local told, messages = { 0, 0 }, {}
       for i = 1, 2 do
-        messages[i] = { client = "old", command = 33, isWrite = true, payload = { 7 },
+        messages[i] = { client = "old", requestId = "r" .. i, command = 33, isWrite = true, payload = { 7 },
           errorHandler = function() told[i] = told[i] + 1 end }
         queue:add(messages[i])
       end
@@ -1217,7 +1217,8 @@ do
       if not hit then break end
       count[then_] = count[then_] + 1
       local before = { told[1], told[2] }
-      if then_ == "drops again" then drop() elseif then_ == "clears" then queue:clear("old") end
+      if then_ == "drops again" then drop() elseif then_ == "clears" then queue:clear("old")
+      elseif then_ == "cancels" then queue:cancel("old", "r1") queue:cancel("old", "r2") end
       queue:processQueue()
       for i = 1, 2 do
         local left = queue.currentMessage == messages[i]
@@ -1247,6 +1248,20 @@ do
   check(not ok and table.concat(order, " ") == "1", "stops: one inside a handler is raised on", table.concat(order, " "))
   queue:processQueue()
   check(table.concat(order, " ") == "1 1 2", "stops: and the next turn goes on with that handler", table.concat(order, " "))
+
+  -- The same in a clear, which is not given up for it: the others are told at once and that one by the next turn.
+  order, once = {}, true
+  for i = 1, 2 do
+    queue:add({ client = "old", command = 33, isWrite = true, payload = { 7 }, errorHandler = function(_, reason)
+      order[#order + 1] = i .. reason
+      if once then once = false error("CPU limit", 0) end
+    end })
+  end
+  queue:clear("old")
+  check(table.concat(order, " ") == "1cleared 2cleared", "stops: one inside a handler of a clear keeps no other from being told", table.concat(order, " "))
+  queue:processQueue()
+  queue:processQueue()
+  check(table.concat(order, " ") == "1cleared 2cleared 1cleared", "stops: and that handler is called once more", table.concat(order, " "))
 end
 
 for moment, step in pairs({ loss = 37, ["return"] = 89 }) do

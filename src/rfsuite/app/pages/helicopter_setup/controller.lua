@@ -41,7 +41,7 @@ end
 
 function M.new(runtime, transport, mathModule, labels)
   local w = { runtime = runtime, math = mathModule, L = labels, data = {}, saved = {}, sent = {}, dirty = {},
-    step = 1, card = 1, ready = false, active = true, holds = {}, live = {}, checks = {},
+    step = 1, card = 1, ready = false, active = true, holds = {}, cleanups = {}, live = {}, checks = {},
     progress = 0, message = labels.loading, generation = 0, selectedServo = 0, percent = 10, edits = 0 }
   -- The debug level, which decides what reaches the Session Logs, is read once per visit: it is
   -- chosen on the developer settings page, which is not open while this page is. At a level that
@@ -260,14 +260,14 @@ function M.new(runtime, transport, mathModule, labels)
   end
   -- The stop screen, once no release is outstanding. A failed release is shown on it, not as Retry.
   function w:memoryStopTick()
-    if self.memoryStop ~= "releasing" or (self.cleanupPending or 0) > 0 or not self.bus:idle() then return end
+    if self.memoryStop ~= "releasing" or self:cleanupLeft() > 0 or not self.bus:idle() then return end
     self.memoryStop, self.error = true, "memory"
     self.confirmExit, self.exitToSteps, self.backTarget, self.jumpTarget, self.stepMenu = nil, nil, nil, nil, nil
     if self.logInfo then self:log("info", "memory stop shown, unsaved changes %s", tostring(next(self.dirty) ~= nil)) end
     self:rebuild()
   end
   function w:usable()
-    return self.ready and self.locked and not self.error and not self.memoryStop and not self.transition and (self.cleanupPending or 0)==0 and self:allowed()
+    return self.ready and self.locked and not self.error and not self.memoryStop and not self.transition and self:cleanupLeft()==0 and self:allowed()
       and now() - (self.statusAt or 0) <= 300
   end
   function w:acceptStatus(d)
@@ -345,7 +345,7 @@ function M.new(runtime, transport, mathModule, labels)
   end
   function w:retry()
     if self.memoryStop then return end
-    if not self.bus:idle() or not self:allowed() or (self.cleanupPending or 0)>0 then return end
+    if not self.bus:idle() or not self:allowed() or self:cleanupLeft()>0 then return end
     if self.logInfo then self:log("info", "retry") end
     if self.cleanupFailed or self.needsRelease then self:release(true) end
     self.error, self.transition, self.locked = nil, true, false
@@ -497,6 +497,12 @@ function M.new(runtime, transport, mathModule, labels)
       self.sent[api] = copy(d[api]); return d[api]
     end)
   end
+  -- How many OFFs of all releases are still without an answer.
+  function w:cleanupLeft()
+    local left=0
+    for i=1,#self.cleanups do left=left+self.cleanups[i].left end
+    return left
+  end
   function w:release(all)
     if self.stopLink then self:stopLink() end
     local held, motor = self.holds, self.motorHold
@@ -542,17 +548,20 @@ function M.new(runtime, transport, mathModule, labels)
       if motor then send("motor_override",{index=motor.index,value=0}) end
     end
     if #jobs==0 then return end
-    local index,failed=1,false
-    self.cleanupPending=(self.cleanupPending or 0)+#jobs
+    -- `left` is all that says how far this release is: which OFF is the next to be answered and how many are owed.
+    local owed,failed={left=#jobs},false
+    if self:cleanupLeft()==0 then self.cleanups={} end
+    self.cleanups[#self.cleanups+1]=owed
     self.canEdit,self.canNext=false,false
     self.needsRelease=nil
     -- One OFF is in flight at a time. Each callback queues at most one next
     -- message, so STATUS can run between them and the owner survives page close.
     local dispatch
-    -- `at` is the OFF that is answered. The queue can answer it twice, where a pass was stopped right behind this
-    -- (tasks/msp/queue.lua): `index` moves last, with the count, and the second time it is another one.
+    -- `at` is the OFF that is answered. A pass can be stopped at any instruction in here, and the queue then answers
+    -- the same OFF once more (tasks/msp/queue.lua). So `left` is written last and in one go: before that the second
+    -- answer does all of it again, where an OFF queued twice does no harm, and after it nothing is left to do.
     local function complete(at,reason)
-      if at~=index then return end
+      if at~=#jobs-owed.left+1 then return end
       if reason then
         failed,self.cleanupFailed,self.needsRelease=true,true,true
         self:log("warn", "override cleanup not confirmed: %s", reason)
@@ -561,28 +570,24 @@ function M.new(runtime, transport, mathModule, labels)
       local armed=self.runtime.armedReading()
       local connected=session.fblConnected==true and session.mcu_id==self.identity and armed~=true
       local ends=reason=="cleared" or not connected
-      if ends then self.cleanupFailed,self.needsRelease=true,true end
-      local answered=ends and #jobs-index+1 or 1
-      self.cleanupPending=self.cleanupPending-answered
-      index=index+answered
-      if ends then return end
-      if index<=#jobs then dispatch()
+      if ends then self.cleanupFailed,self.needsRelease=true,true
+      elseif at<#jobs then dispatch(at+1)
       elseif full then self.cleanupFailed,self.needsRelease=failed,failed or nil end
+      owed.left=ends and 0 or #jobs-at
     end
-    dispatch=function()
-      local at=index
+    dispatch=function(at)
       local job=jobs[at]
       -- MSP replies match only the command (tasks/msp/queue.lua): a late retry ACK could
       -- confirm the next OFF even if it never arrived. One attempt keeps a lost reply a cleanup failure.
       q:add({command=job.command,payload=job.payload,isWrite=true,client="helicopter-cleanup",ofPage=true,
         maxRetries=0,processReply=function() complete(at,nil) end,errorHandler=function(_,reason) complete(at,reason) end})
     end
-    dispatch()
+    dispatch(1)
   end
   function w:afterRelease(fn)
     local done=false
     self.bus:add({expand=function()
-      if (self.cleanupPending or 0)>0 then return {run=function() end} end
+      if self:cleanupLeft()>0 then return {run=function() end} end
       if self.cleanupFailed or self.needsRelease then self:fail("cleanup",self.L.cleanupFailed);return end
       if not done then done=true;return {run=fn} end
     end})
@@ -1237,7 +1242,7 @@ function M.new(runtime, transport, mathModule, labels)
       if not self.bus:idle() then self.bus:tick() end
       return
     end
-    if self.cleanupFailed and (self.cleanupPending or 0)==0 and not self.error then
+    if self.cleanupFailed and self:cleanupLeft()==0 and not self.error then
       self:fail("cleanup",self.L.cleanupFailed);return
     end
     -- STATUS preempts long indexed writes and wiring trials. Check expiry before
