@@ -393,6 +393,14 @@ function M.saveByMcuId(mcuId, prefs)
   local safeId = normalizeMcuId(mcuId)
   if not safeId then return false, "missing_mcu_id" end
   if not store then return false, "unavailable" end
+  -- The whole file is written: settings that were not read from it would take the place of those it holds.
+  if type(prefs) ~= "table" or prefs.loadError ~= nil then
+    local L = _G.rfsuite and _G.rfsuite.Log
+    if L and type(L.emitf) == "function" then
+      L.emitf("rfsuite.modelprefs", "warn", "save refused for %s: its settings were not read", safeId)
+    end
+    return false, "unread"
+  end
 
   local roots = orderedRoots(safeId)
   local lastErr = "io"

@@ -79,6 +79,8 @@ local function stopPoint() if stopHere then stopHere() end end
 
 local Store = {}
 function Store.saveByMcuId(id, prefs)
+  -- As the real store: settings that were not read are not saved.
+  if type(prefs) ~= "table" or prefs.loadError ~= nil then return false, "unread" end
   stopPoint()
   files[id] = copy(prefs)
   stopPoint()
@@ -160,6 +162,7 @@ local function refused(words)
   equal(last ~= nil and last.ok ~= true and string.find(last.message, words, 1, true) ~= nil, true, "the pilot is told: " .. words)
 end
 local CHANGED, GONE = "not loaded for the connected model", "Connect the flight controller"
+local UNREAD = "this model's settings have not been read from the SD card"
 
 -- --- the pages --------------------------------------------------------------------------------------
 
@@ -508,7 +511,66 @@ for _, id in ipairs({ A, NEW, "none" }) do
   end
 end
 
+-- Only a row of the radio's changed: a save of it stopped on its way leaves nothing of the model waiting,
+-- and the next save does not need the model back.
+for _, on in ipairs({ false, true }) do
+  local wrong, firstWrong, stops = 0, nil, 0
+  local function try(n)
+    begin("a save of a radio-wide row stopped on the way" .. (on and ", on" or ", once"), ESC, A)
+    local own = dump(files[A])
+    row("MCU").set(true)
+    local stopped, steps = stoppedSave(n, on)
+    if stopped then stops = stops + 1 end
+    connect(nil)
+    pass()
+    connect(B)
+    pass()
+    local good = row("Warning").get() == 75 and page.onSave(ctx) == true
+    if not (good and radioFile.audio_events.mcu_temperature == true and radioFile.audio_events.esc_threshold == 90
+        and files[B].audio_events.esc_threshold == 75 and dump(files[A]) == own) then
+      wrong, firstWrong = wrong + 1, firstWrong or n
+    end
+    return steps
+  end
+  local steps = try(math.huge)
+  for n = 1, steps, every and 1 or 5 do try(n) end
+  equal(stops > 20, true, "the save was stopped on its way")
+  equal(wrong, 0, "stops of " .. stops .. " after which it is refused or stores a wrong value, first " .. tostring(firstWrong))
+end
+
 -- --- ESC: the radio's own settings on the same page ---------------------------------------------------
+
+-- Settings that were not read from the card are the declared defaults, marked: the store refuses to save them
+-- (lib/model_preferences.lua saveByMcuId), and the page says why.
+begin("a level changed while the model's settings are marked", ESC, A)
+_G.rfsuite.session.modelPreferences = { loadError = "CPU limit" }
+page.onReload(ctx)
+build()
+row(ESC.row).set(99)
+equal(page.onSave(ctx), false, "the level is refused")
+refused(UNREAD)
+equal(radioFile.audio_events.esc_threshold, 90, "the radio keeps its level")
+equal(ESC.own(A), "70/80", "the model's file is unchanged")
+-- What the notice asks: the flight controller connected again, the page opened again.
+connect(A)
+page.onReload(ctx)
+build()
+equal(row(ESC.row).get(), 70, "opened again, the page shows the model's own level")
+row(ESC.row).set(99)
+equal(page.onSave(ctx), true, "and stores what is changed after that")
+equal(ESC.own(A), "99/80", "the model has that level and keeps its other one")
+
+begin("a level changed while the model's settings are marked, the board gone by the Save", ESC, A)
+_G.rfsuite.session.modelPreferences = { loadError = "CPU limit" }
+page.onReload(ctx)
+build()
+row(ESC.row).set(99)
+connect(nil)
+pass()
+equal(page.onSave(ctx), false, "the level is refused")
+refused(GONE)
+equal(radioFile.audio_events.esc_threshold, 90, "the radio keeps its level")
+equal(ESC.own(A), "70/80", "the model's file is unchanged")
 
 begin("a radio-wide change before the model comes", ESC, nil)
 row("MCU").set(true)
@@ -674,7 +736,18 @@ refused(GONE)
 _G.rfsuite.session.mcu_id = A
 pass()
 equal(page.onSave(ctx), false, "refused while the session has the id alone")
+refused(UNREAD)
 equal(dump(files[A]), stored, "the model's file untouched")
+
+begin("Preferences with the model's settings marked", POWER, A)
+_G.rfsuite.session.modelPreferences = { loadError = "CPU limit" }
+page.onReload(ctx)
+build()
+equal(row(POWER.row).get(), 0, "shows its default while unread")
+row(POWER.row).set(99)
+equal(page.onSave(ctx), false, "refuses while unread")
+refused(UNREAD)
+equal(files[A].battery.esc_current_limit, 120, "the model's file is unchanged")
 
 if failures > 0 then
   print(string.format("%d of %d checks failed", failures, checks))

@@ -38,6 +38,8 @@ when the local source under *Power* → *Preferences* is *VOLTAGE* or *COMBINED*
   *OFF (LOCAL)*. Where that copy cannot be written, the notice says the model's
   settings were not saved and why — for example *the settings file could not be written to the
   SD card*.
+- If the model's own settings have not been read from the SD card, Save refuses to write them and
+  asks you to reconnect the flight controller, then open the page again.
 - While the suite reads the same settings itself after connecting, the page keeps showing, and saves,
   the ones it has read.
 - With *OFF (LOCAL)* the radio computes the estimate itself, from the local source set under

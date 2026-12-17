@@ -102,7 +102,7 @@ end
 local function getBatteryPrefs(session)
 	if type(session) ~= "table" then return nil end
 	-- Nothing is put in their place: an empty table would be saved as that model's whole file.
-	if type(session.modelPreferences) ~= "table" then return nil end
+	if type(session.modelPreferences) ~= "table" or session.modelPreferences.loadError ~= nil then return nil end
 	if type(session.modelPreferences.battery) ~= "table" then
 		session.modelPreferences.battery = {}
 	end
@@ -310,7 +310,7 @@ function M.onSave(ctx)
 	if key ~= nil and key ~= ui.config.readFor and not isEdited() then
 		loadFromSession()
 	end
-	local refused = key == nil and "missing_mcu_id" or Common.modelStoreMismatch(ui.config.readFor)
+	local refused = (Common and Common.modelStoreMismatch(ui.config.readFor)) or (key == nil and "missing_mcu_id")
 	if refused then
 		reportSaveFailure(ctx, refused)
 		return false
@@ -319,6 +319,8 @@ function M.onSave(ctx)
 	local session = getSession()
 	local batteryPrefs = getBatteryPrefs(session)
 	if not batteryPrefs then
+		-- The model is known and its settings are not read from the card.
+		reportSaveFailure(ctx, "unread")
 		return false
 	end
 

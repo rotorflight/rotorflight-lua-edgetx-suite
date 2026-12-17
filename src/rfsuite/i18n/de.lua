@@ -4155,6 +4155,7 @@ return {
         model_needs_connection = "Nur mit verbundenem Heli",
         theme_settings_load_failed = "Die Einstellungen dieses Designs konnten nicht geladen werden",
         model_store_unavailable = "Speicher für Modelleinstellungen nicht verfügbar",
+        model_store_unread = "die Einstellungen dieses Modells wurden nicht von der SD-Karte gelesen. Flugcontroller neu verbinden, dann diese Seite neu öffnen",
         model_store_changed = "nicht für das verbundene Modell geladen. Seite neu öffnen; Änderungen hier können verloren gehen",
         store_write_failed = "die Einstellungsdatei konnte nicht auf die SD-Karte geschrieben werden",
         help_message = "Die Einstellungen dieses Designs. Die erste Zeile sagt, wessen Werte es sind.\nStandardwerte für alle Modelle: Gilt für jedes Modell ohne eigene Einstellungen; was ein Modell abweichend braucht, unter Modell-Einstellungen einstellen.\nModell-Einstellungen: Nur das Modell in der Leiste; gespeichert wird nur, was vom Standard abweicht.",

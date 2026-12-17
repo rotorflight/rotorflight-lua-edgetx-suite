@@ -55,6 +55,8 @@ controller answers. While the tool reads the model as armed, *Setup* is locked a
   [audio events](../../../audio/events.md).
 - **The settings are stored per flight controller**, in this machine's own file on the card, not
   per radio. A save that file does not take shows *Save failed* with the reason.
+- If the model's settings have not been read from the SD card, Save refuses to write them and
+  asks you to reconnect the flight controller, then open the page again.
 
 ## Related
 

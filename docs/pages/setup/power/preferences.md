@@ -81,6 +81,8 @@ so a figure first typed in by hand becomes the controller's once its page has be
   page opens. A page opened before that shows the defaults. What becomes of a change made that early
   is described under
   [Settings kept for the model](../../../reference/saving.md#settings-kept-for-the-model).
+- If the model's settings have not been read from the SD card, Save refuses to write them and
+  asks you to reconnect the flight controller, then open the page again.
 - ***Publish SmFt / SmCp* only matters for things outside the suite.** The dashboard, the
   per-flight statistics and the spoken announcements read the value directly from the script that
   computes it and are unaffected by this setting either way. Logical switches, special functions,

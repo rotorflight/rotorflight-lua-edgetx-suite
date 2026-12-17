@@ -4155,6 +4155,7 @@ return {
         model_needs_connection = "Only with this model connected",
         theme_settings_load_failed = "This theme's settings could not be loaded",
         model_store_unavailable = "model settings store not available",
+        model_store_unread = "this model's settings have not been read from the SD card. Reconnect the flight controller, then open this page again",
         model_store_changed = "not loaded for the connected model. Open the page again; changes made here can be lost",
         store_write_failed = "the settings file could not be written to the SD card",
         help_message = "The settings of this theme. The first line says whose values they are.\nStandard values for all models: used by every model without settings of its own; set what one model needs differently under Per-Model Settings.\nPer-model settings: the model named in the bar only; only a value that differs from the standard is stored.",

@@ -173,9 +173,8 @@ end
 
 local function getBatteryPrefs(session)
 	if type(session) ~= "table" then return nil end
-	if type(session.modelPreferences) ~= "table" then
-		session.modelPreferences = {}
-	end
+	-- Nothing is put in their place: an empty table would be saved as that model's whole file.
+	if type(session.modelPreferences) ~= "table" or session.modelPreferences.loadError ~= nil then return nil end
 	if type(session.modelPreferences.battery) ~= "table" then
 		session.modelPreferences.battery = {}
 	end
@@ -680,7 +679,7 @@ function M.onSave(ctx)
 	local session = getSession()
 	local batteryPrefs = getBatteryPrefs(session)
 	local batteryConfig = getBatteryConfig(session)
-	if not batteryPrefs or not batteryConfig then
+	if type(session) ~= "table" or not batteryConfig then
 		return false
 	end
 
@@ -747,9 +746,10 @@ function M.onSave(ctx)
 	end
 
 	-- Only persist the reserve preference when the pilot explicitly changed it.
-	if ui.reserveDirty then
+	if ui.reserveDirty and batteryPrefs then
 		batteryPrefs.consumption_warning_percentage = reserve
 	end
+	-- Refused where the model's settings were not read; the flight controller gets its part either way.
 	local okPrefs, errPrefs = saveModelPreferences(session)
 
 	local ok, err = queueBatteryWrite(batteryConfig, activeProfile)

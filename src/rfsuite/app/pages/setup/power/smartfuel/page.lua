@@ -125,9 +125,8 @@ end
 
 local function getBatteryPrefs(session)
 	if type(session) ~= "table" then return nil end
-	if type(session.modelPreferences) ~= "table" then
-		session.modelPreferences = {}
-	end
+	-- Nothing is put in their place: an empty table would be saved as that model's whole file.
+	if type(session.modelPreferences) ~= "table" or session.modelPreferences.loadError ~= nil then return nil end
 	if type(session.modelPreferences.battery) ~= "table" then
 		session.modelPreferences.battery = {}
 	end
@@ -341,16 +340,14 @@ function M.onSave(ctx)
 	if SavePipeline and SavePipeline.isActive() then return false end
 
 	local session = getSession()
+	if type(session) ~= "table" then return false end
 	local batteryPrefs = getBatteryPrefs(session)
-	if not batteryPrefs then
-		logWarn("onSave aborted: missing batteryPrefs")
-		return false
+	if batteryPrefs then
+		batteryPrefs.voltage_drop_rate = ui.config.voltage_drop_rate
+		batteryPrefs.charge_drop_rate = ui.config.charge_drop_rate
+		batteryPrefs.sag_gain = ui.config.sag_gain
 	end
-
-	batteryPrefs.voltage_drop_rate = ui.config.voltage_drop_rate
-	batteryPrefs.charge_drop_rate = ui.config.charge_drop_rate
-	batteryPrefs.sag_gain = ui.config.sag_gain
-
+	-- Refused where the model's settings were not read; the flight controller gets its part either way.
 	local okPrefs, errPrefs = saveModelPreferences(session)
 
 	if session.smartfuel_config == nil then

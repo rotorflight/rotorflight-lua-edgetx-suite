@@ -1,0 +1,1 @@
+- **Save protects unread model settings on the SD card, and Battery and SmartFuel still save to the flight controller when the card copy is refused (`setup/power`, `lib/model_preferences`)**
