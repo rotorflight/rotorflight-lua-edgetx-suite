@@ -845,6 +845,47 @@ local function stopped(at, counts, fn)
   onlyTheStop(ok, err)
   return hit
 end
+
+-- The writes of a pick are given up, and telling so is stopped at each instruction in turn: told once more, the press
+-- says that it failed, and the pick holds nothing back.
+do
+  local count, wrong = 0, 0
+  for at = 1, 400 do
+    newWorld()
+    w.full = true
+    run(20)
+    local widget = w.widget
+    local Views = _G.rfsuite.require("widgets/dashboard/views.lua")
+    local report = Views.reporter(widget, "battery_pick")
+    report("busy")
+    widget._batteryPickPress = { report = report, visit = Views.session(widget), top = Views.top(widget) }
+    local applied = pickPack()
+    local pick, session, queue = widget.state.batteryPick, Views.session(widget), Msp().getState().queue
+    local told
+    for i = queue.queue.first, queue.queue.last do
+      local msg = queue.queue.data[i]
+      if msg and msg.client == "battery-pick" then told = told or msg.errorHandler end
+    end
+    assert(applied == "queued" and told, "the pick queued no write")
+    local settle = find(told, "settle")
+    local stops = { [told] = true, [settle] = true, [find(settle, "answer")] = true, [report] = true }
+    local n, hit = 0, false
+    debug.sethook(function()
+      if hit or not stops[debug.getinfo(2, "f").func] then return end
+      n = n + 1
+      if n == at then hit = true debug.sethook() error("CPU limit", 0) end
+    end, "", 1)
+    local ok, err = pcall(queue.dropUnless, queue, function(msg) return msg.client ~= "battery-pick" end, "given up")
+    debug.sethook()
+    onlyTheStop(ok, err)
+    if not hit then break end
+    count = count + 1
+    run(5)
+    if pick.applied ~= "failed" or pick.writing ~= nil or (session.status or {}).battery_pick ~= "failed" then wrong = wrong + 1 end
+  end
+  check(count > 20, "battery: telling a pick that its write was given up was stopped", count)
+  check(wrong == 0, "battery: the pick fails all the same, and its press says so", wrong)
+end
 local function inQueue(source) return string.find(source, "tasks/msp/queue.lua", 1, true) ~= nil end
 local function inRuntime(source) return string.find(source, "tasks/msp/runtime.lua", 1, true) ~= nil end
 local function inMsp(source)

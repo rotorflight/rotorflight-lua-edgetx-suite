@@ -992,19 +992,21 @@ function M.reporter(widget, id)
   local report
   report = function(value)
     if failed or session.runs ~= runs or runs[id] ~= report then return end
-    if value == "failed" then failed = true end
     local status = session.status
     if status == nil then
       status = {}
       session.status = status
     end
-    if status[id] == value then return end
-    status[id] = value
-    -- A theme draws the outcome, so a new one is a new picture.
-    if widget._viewStack == session then
-      widget.built = false
-      widget.renderKey = nil
+    if status[id] ~= value then
+      -- A theme draws the outcome, so a new one is a new picture. Asked for first: a report that is stopped and made
+      -- once more then finds the outcome missing and goes through all of it again.
+      if widget._viewStack == session then
+        widget.built = false
+        widget.renderKey = nil
+      end
+      status[id] = value
     end
+    if value == "failed" then failed = true end
   end
   runs[id] = report
   return report

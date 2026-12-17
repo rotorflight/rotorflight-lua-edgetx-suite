@@ -2190,7 +2190,7 @@ local function batteryPickApplyStep(self)
       widgetLog(self, "battery pick answer ignored: the pick was replaced", "debug")
       return
     end
-    pick.writing = nil
+    -- Let go of last: where this is stopped in between, it is called once more and has to come through then.
     if ok then
       widgetLog(self, "battery pick: profile " .. tostring(target) .. " written", "debug")
       self._batteryPickWritten = { id = id, target = target, press = press }
@@ -2199,6 +2199,7 @@ local function batteryPickApplyStep(self)
       pick.applied = "failed"
       if press ~= nil then press.report("failed") end
     end
+    pick.writing = nil
   end })
   -- A queued write can still be dropped, so the board's answer from the load no longer says which
   -- profile it is on. Forgotten rather than set to the target: the next pick then always writes.
