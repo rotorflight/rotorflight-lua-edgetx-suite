@@ -109,6 +109,11 @@ function Api.parse(buf)
     end
     out.hasProfileCells = true
   end
+  -- The link it was read on, not part of the record: a battery profile is chosen by these capacities, and the
+  -- choice is for this flight controller only (`forLink` in tasks/msp/runtime.lua).
+  local requireModule = _G.rfsuite and _G.rfsuite.require
+  local MspRuntime = requireModule and requireModule("tasks/msp/runtime.lua")
+  out.link = MspRuntime and MspRuntime.linkNow and MspRuntime.linkNow() or nil
   return out
 end
 

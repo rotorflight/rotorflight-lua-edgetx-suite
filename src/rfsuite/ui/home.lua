@@ -1118,6 +1118,19 @@ local function syncActivePageModule()
   if Log and type(Log.wanted) == "function" and Log.wanted("debug") and type(Log.resources) == "function" then
     logf("debug", "page %s -> %s, %s", tostring(state.activePageMenuId), tostring(currentMenuId), Log.resources())
   end
+  -- From here everything queued belongs to the page that is up, without the page saying so: the
+  -- pages hold the queue itself and most of them name no client. It also ties what the page writes to
+  -- the flight controller on the link now. Before the page counts as the active one, and not guarded:
+  -- a pass the instruction limit stops here comes through again, and no page is up without it.
+  if MspRuntime and type(MspRuntime.setDefaultClient) == "function" then
+    MspRuntime.setDefaultClient(mspClientForMenu(currentMenuId), not state.menu.isRoot())
+    if not state.menu.isRoot() then
+      ensurePageRegistry()
+      if PageRegistry and PageRegistry.open then
+        PageRegistry.open(currentMenuId, MspRuntime.pageLink(), buildPageContext())
+      end
+    end
+  end
   state.activePageMenuId = currentMenuId
   -- A scroll is kept for the page it was made on; another page, or the same one opened again,
   -- starts at its top.
@@ -1132,12 +1145,6 @@ local function syncActivePageModule()
   state.buildLimitStops = 0
   -- The page that has just come up has not been drawn yet (see drawPendingPage).
   state.firstDrawMenuId = currentMenuId
-
-  -- From here everything queued belongs to the page that is up, without the page saying so: the
-  -- pages hold the queue itself and none of them names a client.
-  if MspRuntime and type(MspRuntime.setDefaultClient) == "function" then
-    pcall(MspRuntime.setDefaultClient, mspClientForMenu(currentMenuId))
-  end
 end
 
 -- ── Handlers ─────────────────────────────────────────────────────────────────
@@ -2269,7 +2276,17 @@ end
 -- Read-backed pages own the completion condition: a loading overlay disappearing is not
 -- proof that every record needed by their write was received and accepted. A page may name why
 -- it refuses as a second value; "profile_changed" is the one with a notice of its own.
+--
+-- A page that another flight controller has come in between is refused before its onSave runs: the queue would
+-- send nothing of it, but a page can change what the session or the card holds for the one that is there now.
+-- Not one whose settings are the radio's: a settings page, or one that says `savesForRadio`.
 local function checkPageSaveReady(page)
+  if MspRuntime and type(MspRuntime.pageGivenUp) == "function" and MspRuntime.pageGivenUp()
+    and not isLocalSettingsPage() and page.savesForRadio ~= true then
+    logf("info", "save refused: another flight controller has been connected since %s was opened", tostring(state.activePageMenuId))
+    reportSaveOutcome({ ok = false, title = SAVE_TEXT.failed_title, message = SAVE_TEXT.page_changed })
+    return false
+  end
   if type(page.canSave) ~= "function" then return true end
   local ok, ready, reason = pcall(page.canSave)
   if not ok then
@@ -4544,7 +4561,9 @@ function M.run(event, touchState)
     end
 
     local currentMenuId = state.menu and state.menu.getCurrentMenuId and state.menu.getCurrentMenuId() or nil
+    -- The page drives the queue itself, but after a loss only tick() can make the link usable again.
     local mspSpeedPageActive = currentMenuId == "developer_msp_speed_page"
+      and not (MspRuntime and type(MspRuntime.needsTick) == "function" and MspRuntime.needsTick())
 
     -- The start screen stands only while the compile pass (or the move of the pilot's data) runs.
     -- It does not wait for the flight controller: the connection runs behind the menu exactly as

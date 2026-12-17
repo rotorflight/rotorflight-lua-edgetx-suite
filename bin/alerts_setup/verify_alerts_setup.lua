@@ -1110,7 +1110,9 @@ local function runAt(W, H, lang)
   -- The page is built again as it was left, with no close before it.
   local function comeBack() Stubs.lvgl.trees = {}; M.buildUI(); passes(10) end
   -- The pilot goes to the topic's menu and back. `at` stops the page's close after so many instructions,
-  -- 0 before its first; the host catches that and keeps the page. Answers whether the close was stopped.
+  -- 0 before its first. Only that one reaches the host, which loads the page anew for the next visit
+  -- (registry.open in app/pages/init.lua); the others are caught here, so the host keeps the page. Answers
+  -- whether the close was stopped, and whether the page is still the same.
   local function awayAndBack(at)
     local page, stopped = getPage(), false
     local realClose = page.onClose
@@ -1130,7 +1132,7 @@ local function runAt(W, H, lang)
       open(LINK, 10); walkCards()
       local stopped, same2 = awayAndBack(at)
       if not stopped then break end
-      tried, kept2 = tried + 1, kept2 and same2
+      tried, kept2 = tried + 1, kept2 and same2 == (at > 0)
       -- This visit has seen the first card alone.
       local w = flow()
       if w.card ~= 1 or not w.step then wrong = at .. ": the old visit came back, on card " .. tostring(w.card); break end
@@ -1142,7 +1144,7 @@ local function runAt(W, H, lang)
       at = at + 1
     end
     check(wrong, "", "a close stopped at any instruction: the next visit is a new one")
-    check(tried > 20 and kept2, true, "a close was stopped and the host kept the page (instrument)")
+    check(tried > 20 and kept2, true, "a close was stopped and the host kept the page, or loaded it anew where it saw the stop (instrument)")
     set(false); events.tpwr_max, events.link_haptic, events.link_repeat = nil, nil, nil
 
     -- A number the radio stops taking halfway: what its row then holds is either the old value or unsaved.

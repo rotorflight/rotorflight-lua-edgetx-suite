@@ -77,6 +77,7 @@ function M.wakeup(args)
 
   local queue = mspState.queue
   queue:add({
+    client = "events",
     command = governorConfigApi.command,
     simulatorResponse = governorConfigApi.simulatorResponse,
     timeout = 5.0,
@@ -102,6 +103,7 @@ function M.wakeup(args)
       local featureConfigApi = loadModule("tasks/msp/api/feature_config.lua")
       if featureConfigApi then
         queue:add({
+          client = "events",
           command = featureConfigApi.command,
           simulatorResponse = featureConfigApi.simulatorResponse,
           timeout = 5.0,
