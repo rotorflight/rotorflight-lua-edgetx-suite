@@ -437,7 +437,23 @@ neither a view, the base layer nor the dashboard's own work runs beside it:
   found on `_G.rfsuite`, puts back the `loadScript` it replaced -- unless something has been put
   over it since, in which case its copy passes every call through -- and lets go of the kept
   chunks, drops the module cache entries under `app/` and `ui/`, and drops the
-  scene, so the next pass builds the base layer, or with none the quick menu. No condition is
+  scene, so the next pass builds the base layer, or with none the quick menu. It runs no full
+  garbage collection unless the radio reports less than 350 kB free, where the next build must not
+  come on top of the closed tool: that call is not counted by the instruction hook and held the closing
+  screen for seconds on a radio, while the radio steps the widget state's collector on every GUI
+  pass, so what the tool left is collected over the passes that follow -- within one or two
+  collector cycles, since a part of the tool the running cycle had already marked
+  survives that cycle. The close keeps the tool's own tables, and every module it drops from the
+  cache (the cache was a second way to them), in a weak table; the collector clears
+  an entry exactly when it finds that table dead and frees its memory over the sweep that follows,
+  which an open inside it does not wait for unless free memory is low. No Lua runs inside the
+  collector for this: a finaliser would run in the radio's per-pass collector step, outside any
+  widget call, where an error it raises (a failed allocation, say) escapes the collector and ends
+  every widget for the session. The next open, before it loads
+  anything, runs one full collection while that has not happened yet, or when the radio reports
+  less than 350 kB free, and none otherwise. A page opened again at once would otherwise build on
+  top of one or two previous visits' garbage. The record is kept in `tool_host.lua` itself, not on
+  the widget: the heap is the Lua state's, which every dashboard widget shares. No condition is
   asked while the tool is open, so that pass compares against what the conditions answered when
   it was opened: a theme's view whose condition held then and still holds stays closed, and one
   whose condition rises later opens as it would have. A widget sent to the background drops the

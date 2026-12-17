@@ -1,0 +1,1 @@
+- **Closing a page opened from the dashboard returns to it without the frozen "Closing" screen; a quick re-open clears memory first (`widgets/dashboard`)**
