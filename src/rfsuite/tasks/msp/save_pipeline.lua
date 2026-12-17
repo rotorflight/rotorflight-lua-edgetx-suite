@@ -450,6 +450,8 @@ reload = function()
 end
 
 local function startOnconnectWait()
+  -- First: stopped behind it, the run waits in this phase and the steps are not run a second time.
+  enter(PHASE.ONCONNECT)
   -- Scoped to the connect runner, and only now that the link answers, so its tasks do not burn
   -- their retries into a dead link. Events.reset() is deliberately not used here: it clears the
   -- link state without resetting any runner, so the tasks would keep complete = true and the
@@ -458,7 +460,6 @@ local function startOnconnectWait()
     local ok, err = pcall(Events.rerunOnconnect)
     if not ok and isCpuLimitError(err) then error(err, 0) end
   end
-  enter(PHASE.ONCONNECT)
 end
 
 --- Read MSP_TX_INFO once. Its second byte is rtcDateTimeIsSet, and the firmware derives that

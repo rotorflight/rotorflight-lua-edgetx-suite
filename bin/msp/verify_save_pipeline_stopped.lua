@@ -28,7 +28,7 @@ end
 
 local function newWorld(kind)
   local w = { time = 0, rtc = 1, silentUntil = 0, writes = {}, stored = {}, sends = 0, count = {},
-    reboots = 0, savedCalls = 0, callbacks = 0, completedCallbacks = 0, ordinary = {}, wakeErrors = 0 }
+    reboots = 0, clockWrites = 0, savedCalls = 0, callbacks = 0, completedCallbacks = 0, ordinary = {}, wakeErrors = 0 }
   local reply, onconnectUntil
   local transport = {
     sendRequest = function(cmd, payload)
@@ -109,7 +109,11 @@ local function newWorld(kind)
   local modules = {
     ["tasks/msp/runtime.lua"] = { getState = function() return msp end },
     ["tasks/events/runtime.lua"] = {
-      rerunOnconnect = function() onconnectUntil = w.time + 30 end,
+      -- Each run of the connect steps writes the clock (MSP_SET_RTC) to the flight controller once.
+      rerunOnconnect = function()
+        onconnectUntil = w.time + 30
+        w.clockWrites = w.clockWrites + 1
+      end,
       isOnconnectActive = function() return onconnectUntil ~= nil end,
     },
     ["lib/armed.lua"] = { isArmed = function() return false end, isUncertain = function() return false end },
@@ -268,6 +272,8 @@ local function untrue(kind, w, result)
     restartsLost = restartsLost + 1
     return w.reboots > 0 or result.status ~= "done" or not result.saved or result.rebootProven ~= nil
   end
+  -- The connect steps run once after the restart: no second clock write.
+  if w.clockWrites > kind.clockWrites then return true end
   -- The last read was queued already as the pass was stopped: it is not asked for again.
   if w.asked and w.count[TX_INFO] > kind.count[TX_INFO] then return true end
   local restarts = kind.reboot or kind.restore
@@ -356,7 +362,7 @@ for _, kind in ipairs(kinds) do
   local function exercise(hook, count, stopped) return run(kind, hook, count, stopped) end
   local clean, targets = discover(exercise)
   local cleanResult = clean.shared.outcome and clean.shared.outcome.result
-  kind.count = clean.count
+  kind.count, kind.clockWrites = clean.count, clean.clockWrites
   local cleanChecks = violations(kind, clean)
   assert(cleanResult and cleanResult.status == kind.status and clean.startedNormally, kind.name .. ": undisturbed verdict")
   local cleanFails = 0
