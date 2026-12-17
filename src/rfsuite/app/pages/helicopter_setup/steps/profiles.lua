@@ -9,9 +9,13 @@ return function(w)
   -- Reserve every required slot before changing anything. A full table must not
   -- leave only one half of a paired profile or gain assignment installed.
   local function writeRanges(items)
-    local slots,used={},{}
+    local slots,used,functions={},{},{}
     for n,r in ipairs(items) do
-      for i,old in ipairs(ranges) do if old.adjFunction==r.adjFunction and not used[i] then slots[n]=i;break end end
+      local _,slot=H.rangeOf(ranges,r.adjFunction)
+      if slot and not used[slot] then slots[n]=slot end
+      if not slots[n] then
+        for i,old in ipairs(ranges) do if old.adjFunction==r.adjFunction and not used[i] then slots[n]=i;break end end
+      end
       if not slots[n] then
         for i,old in ipairs(ranges) do if old.adjFunction==0 and not used[i] then slots[n]=i;break end end
       end
@@ -19,12 +23,19 @@ return function(w)
         w:log("warn","no free adjustment slot, %s ranges refused",#items)
         w.message=L.noSlots;return false
       end
-      used[slots[n]]=true
+      used[slots[n]],functions[r.adjFunction]=true,true
     end
     if w.logDebug then w:log("debug","%s adjustment ranges queued",#items) end
     for n,r in ipairs(items) do
       local slot=slots[n];ranges[slot]=r
       w.bus:add(w:rangeJob("adjustment_ranges",slot))
+    end
+    -- Firmware can still evaluate stored duplicates without a usable value channel.
+    for i,r in ipairs(ranges) do
+      if functions[r.adjFunction] and not used[i] and not H.isAuxIndex(r.adjChannel) then
+        ranges[i]=H.mapped(0,0,1500,1500,0,0)
+        w.bus:add(w:rangeJob("adjustment_ranges",i))
+      end
     end
     w:touch("adjustment_ranges");return true
   end
@@ -141,7 +152,15 @@ return function(w)
     w:cardDef(L.masterGain,L.gainHint,{
       {kind="choice",label=L.method,values={L.none,L.knob,L.buttons},get=function() return p.gain end,
         set=function(v)
-          if p.gain==v then return end;cancel();p.gain=v;remove(83);remove(84)
+          if p.gain==v then
+            if v~=1 then return end
+            local stored
+            for _,r in ipairs(ranges) do
+              if r.adjFunction==83 or r.adjFunction==84 then stored=true;break end
+            end
+            if not stored then return end
+          end
+          cancel();p.gain=v;remove(83);remove(84)
           w.buildRequested=true;w:rebuild()
         end},
       w:button(function() return p.listen and L.cancelDetect or L.detect end,function() if p.listen then cancel() elseif p.gain>1 then listen("gain") end end),

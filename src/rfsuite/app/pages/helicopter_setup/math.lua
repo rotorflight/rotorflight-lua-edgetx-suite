@@ -97,11 +97,16 @@ function M.narrowServo(mid) return mid <= 1040 end
 function M.isAuxIndex(index)
   return type(index) == "number" and index >= 0 and index < 13
 end
+function M.modeRangeOf(ranges, id)
+  for _, r in ipairs(ranges) do
+    if r.id == id and M.isAuxIndex(r.auxChannelIndex) and r.range.start < r.range["end"] then return r end
+  end
+end
 function M.rangeOf(ranges, fn)
-  for _,r in ipairs(ranges) do
+  for i,r in ipairs(ranges) do
     -- AUTO is not a value channel; only the enable channel has an Always sentinel.
     if r.adjFunction==fn and M.isAuxIndex(r.adjChannel)
-      and (r.enaChannel==255 or M.isAuxIndex(r.enaChannel)) then return r end
+      and (r.enaChannel==255 or M.isAuxIndex(r.enaChannel)) then return r, i end
   end
 end
 function M.profileMode(ranges)

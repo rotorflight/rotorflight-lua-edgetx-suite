@@ -66,10 +66,10 @@ when there is no reading.
 
 Only ranges on AUX1 through AUX13 (stored channel indices 0 through 12) count as
 assigned. A range saved with AUTO (index 255) or another out-of-range channel is
-unassigned in Switches, Profiles & gain, Rates and Governor. ARM must have a usable
-assignment before leaving Switches. Assigning a switch replaces that mode's stored
-range and clears its other active ranges, including ones with unusable channels.
-Unrelated ranges are kept; entering a step does not repair or write stored ranges.
+unassigned in Switches, Profiles & gain, Rates, Governor, Pitch and Finish. ARM
+must have a usable assignment before leaving Switches. A range without a usable
+channel stays as stored until the pilot assigns a switch, selects **None** or
+uses **Remove**. Firmware without rotorflight-firmware#637 still evaluates it.
 An adjustment's enable channel 255 still means **Always**.
 
 Profile-switch recording stops after its window and retains the found positions for
