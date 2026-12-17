@@ -67,6 +67,7 @@ local function loadRel(rel)
       error("mutation anchor not found exactly once in " .. rel)
     end
     text = string.sub(text, 1, first - 1) .. mutation[2] .. string.sub(text, last + 1)
+    mutation.handedOut = true
   end
   return assert(load(text, "@" .. rel))
 end
@@ -131,6 +132,7 @@ local function newWorld(radio, modelDashboard, connected)
             world.scans = (world.scans or 0) + 1
             local scan, left = { themes = nil }, 3
             world.lastScan = scan
+            scan.progress = function() return (3 - left) / 3 end
             scan.step = function()
               if scan.themes then return true end
               world.steps = (world.steps or 0) + 1
@@ -144,6 +146,14 @@ local function newWorld(radio, modelDashboard, connected)
           lib.invalidateThemeCache = function() end
         end
         return lib
+      end
+    end
+    if rel == "ui/loading_overlay.lua" then
+      return function()
+        local overlay = loadRel(rel)()
+        local append = overlay.append
+        overlay.append = function(children, opts) world.overlay = opts return append(children, opts) end
+        return overlay
       end
     end
     return loadRel(rel)
@@ -182,7 +192,10 @@ local function buildOnce(world, width, armed)
   local children = {}
   world.page.build({
     children = children, x = 0, y = 0, w = width or 800, i18n = nil, preferences = world.prefs, armed = armed == true,
-    requestRebuild = function() world.rebuilds = world.rebuilds + 1 end,
+    requestRebuild = function()
+      if world.stopRequest then world.stopRequest = nil error("CPU limit", 0) end
+      world.rebuilds = world.rebuilds + 1
+    end,
   })
   return children
 end
@@ -197,6 +210,7 @@ local function build(world, width)
     world.page.wakeup()
     if world.rebuilds > asked then children = buildOnce(world, width) end
   end
+  world.children = children
   -- The selects in the order the page draws them; a title occurs once per section.
   local seen, choices = {}, {}
   for _, child in ipairs(children) do
@@ -212,9 +226,6 @@ local CHOICE = {
   theme_preflight = "Theme#1",
   theme_inflight = "Inflight Override#1",
   theme_postflight = "Postflight Override#1",
-  model_theme_preflight = "Theme#2",
-  model_theme_inflight = "Inflight Override#2",
-  model_theme_postflight = "Postflight Override#2",
 }
 
 local function shown(choice)
@@ -287,11 +298,19 @@ local function run()
     local world = newWorld(radio, model, true)
     world.steps, world.whole = 0, 0
     local first = buildOnce(world)
+    local Overlay = world.overlay
+    check(Overlay ~= nil and type(Overlay.progress) == "function" and Overlay.progress() == 0, "loading: the bar starts empty")
+    world.page.wakeup()
+    check(Overlay ~= nil and Overlay.progress() > 0 and Overlay.progress() < 1, "loading: the bar follows the scan")
+    world.lastScan = nil
+    world = newWorld(radio, model, true)
+    world.steps, world.whole = 0, 0
+    -- The host asks for the header before it builds the page, so the answer may not wait for the list.
+    check(world.page.getHeaderActions().save == true, "loading: Save stands in the header before the first build")
+    first = buildOnce(world)
     check(showsText(first, "Reading the installed themes") and choicesIn(first) == 0,
       "loading: the first build draws the notice and no select (" .. choicesIn(first) .. ")")
     check((world.steps or 0) == 0 and (world.whole or 0) == 0, "loading: the first build reads no theme itself")
-    -- The host asks for the header before it builds the page, so the answer may not wait for the list.
-    check(world.page.getHeaderActions().save == true, "loading: Save stands in the header from the first build on")
     local reports = #world.reports
     world.page.onSave({ preferences = world.prefs, i18n = nil,
       savePreferences = function() world.radioSaves = world.radioSaves + 1 return true end,
@@ -309,10 +328,10 @@ local function run()
     world.page.wakeup()
     check(world.rebuilds == asked, "loading: the build is asked for once, not on every pass")
     local drawn = buildOnce(world)
-    check(choicesIn(drawn) == 6, "loading: the page is drawn with its six selects (" .. choicesIn(drawn) .. ")")
+    check(choicesIn(drawn) == 3, "loading: the page is drawn with its three selects (" .. choicesIn(drawn) .. ")")
     check((world.whole or 0) == 0, "loading: the whole scan never in one call")
     world.page.onClose()
-    check(choicesIn(buildOnce(world)) == 6 and world.scans == 1, "second visit: the list is kept, no loading bar")
+    check(choicesIn(buildOnce(world)) == 3 and world.scans == 1, "second visit: the list is kept, no loading bar")
     world.page.onReload({ preferences = world.prefs })
     check(choicesIn(buildOnce(world)) == 0 and world.scans == 2, "Reload: the themes are read again under the bar")
     check(choicesIn(buildOnce(world)) == 0 and world.scans == 2, "Reload: a build in between does not start over")
@@ -341,7 +360,16 @@ local function run()
     local asked = world.rebuilds
     world.page.wakeup()
     check(world.rebuilds > asked, "loading, stopped: the next pass asks for the build")
-    check(choicesIn(buildOnce(world)) == 6, "loading, stopped: the page is drawn")
+    check(choicesIn(buildOnce(world)) == 3, "loading, stopped: the page is drawn")
+    -- The request itself stopped before the host had it: made again on the next pass.
+    world = newWorld(radio, model, true)
+    buildOnce(world)
+    world.page.wakeup()
+    world.page.wakeup()
+    world.stopRequest = true
+    check(not pcall(world.page.wakeup) and world.rebuilds == 0, "request stopped: raised on, the host has none")
+    world.page.wakeup()
+    check(world.rebuilds == 1, "request stopped: made again on the next pass (" .. world.rebuilds .. ")")
   end
 
   -- Armed, the host calls no page's wakeup: the page is drawn by its build alone, also where the
@@ -349,26 +377,50 @@ local function run()
   do
     local radio, model = freshValues()
     local world = newWorld(radio, model, true)
-    check(choicesIn(buildOnce(world, nil, true)) == 6, "armed: the page is drawn without a wakeup")
+    check(choicesIn(buildOnce(world, nil, true)) == 3, "armed: the page is drawn without a wakeup")
     world = newWorld(radio, model, true)
     buildOnce(world)
     world.page.wakeup()
-    check(choicesIn(buildOnce(world, nil, true)) == 6 and world.scans == 1, "armed while loading: the same scan is finished by the build")
+    check(choicesIn(buildOnce(world, nil, true)) == 3 and world.scans == 1, "armed while loading: the same scan is finished by the build")
   end
 
-  -- A flight controller that identifies itself while the themes are read: its model half is on the page.
+  -- A theme that costs more than a call may: the scan is stopped at one place every time. After a few
+  -- stops the build takes it over, so the host can say that the page cannot be drawn; a stop that
+  -- passes changes nothing.
   do
     local radio, model = freshValues()
-    model.model_theme_preflight = "user/mine"
-    local world = newWorld(radio, nil, false)
+    local world = newWorld(radio, model, true)
     buildOnce(world)
+    local scan = world.lastScan
+    local real, stopping = scan.step, true
+    scan.step = function() if stopping then error("CPU limit", 0) end return real() end
+    for _ = 1, 4 do pcall(world.page.wakeup) end
+    stopping = false
     world.page.wakeup()
-    world.session.mcu_id = MCU
-    world.session.modelPreferences = { dashboard = model, craft = { name = "Test" } }
-    local choices = build(world)
-    check(shown(choices["Theme#2"]) == "Mine", "identified while loading: the model's own theme is shown (" .. tostring(shown(choices["Theme#2"])) .. ")")
-    save(world)
-    check(stored(world, "model_theme_preflight") == "user/mine", "identified while loading: a save keeps it")
+    stopping = true
+    for _ = 1, 4 do pcall(world.page.wakeup) end
+    check(world.rebuilds == 0 and pcall(buildOnce, world), "a scan stopped for a while: still loading, the build not stopped")
+    for _ = 1, 4 do pcall(world.page.wakeup) end
+    check(world.rebuilds == 1, "a scan that gets no further: the build is asked for once (" .. world.rebuilds .. ")")
+    local ok, err = pcall(buildOnce, world)
+    check(not ok and string.find(tostring(err), "CPU limit", 1, true) ~= nil, "a scan that gets no further: the stop is the build's (" .. tostring(err) .. ")")
+    -- Stopped on every pass, and each stopped pass got further than the one before: not stuck.
+    world = newWorld(radio, model, true)
+    buildOnce(world)
+    scan = world.lastScan
+    local at = 0
+    scan.progress = function() return at end
+    scan.step = function() at = at + 0.05 error("CPU limit", 0) end
+    for _ = 1, 12 do pcall(world.page.wakeup) end
+    check(world.rebuilds == 0, "a scan stopped at a new place every time: still loading (" .. world.rebuilds .. ")")
+    -- Steps that come back unfinished without moving the bar are no stops.
+    world = newWorld(radio, model, true)
+    buildOnce(world)
+    scan = world.lastScan
+    scan.progress = function() return 0 end
+    scan.step = function() return false end
+    for _ = 1, 12 do world.page.wakeup() end
+    check(world.rebuilds == 0, "a scan that is not stopped and slow: still loading (" .. world.rebuilds .. ")")
   end
 
   for key, title in pairs(CHOICE) do
@@ -426,40 +478,39 @@ local function run()
     end
   end
 
-  -- Two different missing themes at once, one in the radio's and one in the model's phase select:
-  -- each select names its own, and picking each back stores each one's own path in its own file.
+  -- Two different missing themes at once, in the two phase selects: each select names its own;
+  -- two different installed themes saved in their place, then each picked back one at a time, the
+  -- other keeping its replacement.
   do
     local radio, model = freshValues()
     radio.theme_inflight = "user/alpha"
-    model.model_theme_inflight = "user/beta"
+    radio.theme_postflight = "user/beta"
     local world = newWorld(radio, model, true)
     local choices = build(world)
-    local r, m = choices[CHOICE.theme_inflight], choices[CHOICE.model_theme_inflight]
+    local r, m = choices[CHOICE.theme_inflight], choices[CHOICE.theme_postflight]
     check(shown(r) == "alpha (not installed)" and shown(m) == "beta (not installed)",
       "two missing: each named (" .. tostring(shown(r)) .. ", " .. tostring(shown(m)) .. ")")
     check(indexOf(r, "beta (not installed)") == nil and indexOf(m, "alpha (not installed)") == nil,
       "two missing: neither list offers the other's entry")
-    -- Two different installed themes saved first, so a select that ignored its edit would show.
     r.set(indexOf(r, "Urban")); m.set(indexOf(m, "Mine"))
     save(world)
-    check(stored(world, "theme_inflight") == "system/urban" and stored(world, "model_theme_inflight") == "user/mine",
+    check(stored(world, "theme_inflight") == "system/urban" and stored(world, "theme_postflight") == "user/mine",
       "two missing: both replacements saved (" .. tostring(stored(world, "theme_inflight")) .. ", "
-      .. tostring(stored(world, "model_theme_inflight")) .. ")")
-    -- One back at a time: the other file keeps its replacement.
+      .. tostring(stored(world, "theme_postflight")) .. ")")
     choices = build(world)
     r = choices[CHOICE.theme_inflight]
     r.set(indexOf(r, "alpha (not installed)") or 1)
     save(world)
-    check(stored(world, "theme_inflight") == "user/alpha" and stored(world, "model_theme_inflight") == "user/mine",
-      "two missing: the radio's picked back, the model's kept (" .. tostring(stored(world, "theme_inflight")) .. ", "
-      .. tostring(stored(world, "model_theme_inflight")) .. ")")
+    check(stored(world, "theme_inflight") == "user/alpha" and stored(world, "theme_postflight") == "user/mine",
+      "two missing: the first picked back, the second kept (" .. tostring(stored(world, "theme_inflight")) .. ", "
+      .. tostring(stored(world, "theme_postflight")) .. ")")
     choices = build(world)
-    m = choices[CHOICE.model_theme_inflight]
+    m = choices[CHOICE.theme_postflight]
     m.set(indexOf(m, "beta (not installed)") or 1)
     save(world)
-    check(stored(world, "theme_inflight") == "user/alpha" and stored(world, "model_theme_inflight") == "user/beta",
-      "two missing: the model's picked back, the radio's kept (" .. tostring(stored(world, "theme_inflight")) .. ", "
-      .. tostring(stored(world, "model_theme_inflight")) .. ")")
+    check(stored(world, "theme_inflight") == "user/alpha" and stored(world, "theme_postflight") == "user/beta",
+      "two missing: the second picked back, the first kept (" .. tostring(stored(world, "theme_inflight")) .. ", "
+      .. tostring(stored(world, "theme_postflight")) .. ")")
   end
 
   -- The label keeps "(not installed)": the theme selects are wider than a select's default, and a
@@ -634,144 +685,48 @@ local function run()
     check(#world.saves == 0, "no flight controller: no model store written")
   end
 
-  -- Another flight controller identified while the page is open: the first model's missing theme
-  -- is neither offered on the second one's select nor written into the second one's file.
+  -- With a model connected the Theme page writes the radio's file alone: a model's own theme is
+  -- set on that model's page under Per-Model Settings.
   do
     local radio, model = freshValues()
     model.model_theme_preflight = "system/gone"
     local world = newWorld(radio, model, true)
     local choices = build(world)
-    check(shown(choices["Theme#2"]) == "gone (not installed)", "model switch: first model's theme shown as not installed")
-    local otherMcu = "FEDCBA9876543210FEDCBA98"
-    world.session.mcu_id = otherMcu
-    world.session.modelPreferences = { dashboard = { overrides = true, model_theme_preflight = "system/urban",
-      model_theme_inflight = "nil", model_theme_postflight = "nil" } }
-    choices = build(world)
-    local choice = choices["Theme#2"]
-    check(choice ~= nil and indexOf(choice, "gone (not installed)") == nil, "model switch: the first model's entry is not offered for the second")
-    check(shown(choice) == "Urban", "model switch: the second model's own theme shown (got " .. tostring(shown(choice)) .. ")")
-    local inflight = choices["Inflight Override#1"]
-    inflight.set(indexOf(inflight, "Default"))
-    save(world)
-    local s = world.saves[#world.saves]
-    check(s ~= nil and s.id == otherMcu, "model switch: saved to the second model's store")
-    check(s ~= nil and s.prefs.dashboard.model_theme_preflight == "system/urban", "model switch: the second model's theme kept (got " .. tostring(s and s.prefs.dashboard.model_theme_preflight) .. ")")
-  end
-
-  -- Model A with one missing theme, then model B with another, for each of the model's three
-  -- selects: B offers only its own, and a save writes B's path into B's file.
-  for _, key in ipairs({ "model_theme_preflight", "model_theme_inflight", "model_theme_postflight" }) do
-    local tag = "A to B, " .. key .. ": "
-    local radio, model = freshValues()
-    model[key] = "user/old"
-    local world = newWorld(radio, model, true)
-    build(world)
-    local otherMcu = "FEDCBA9876543210FEDCBA98"
-    local dashB = { overrides = true, model_theme_preflight = "system/urban", model_theme_inflight = "nil",
-      model_theme_postflight = "nil" }
-    dashB[key] = "system/gone"
-    world.session.mcu_id = otherMcu
-    world.session.modelPreferences = { dashboard = dashB }
-    local choices = build(world)
-    local choice = choices[CHOICE[key]]
-    check(shown(choice) == "gone (not installed)", tag .. "B's own missing theme shown (got " .. tostring(shown(choice)) .. ")")
-    for _, k in ipairs({ "model_theme_preflight", "model_theme_inflight", "model_theme_postflight" }) do
-      check(indexOf(choices[CHOICE[k]], "old (not installed)") == nil, tag .. "A's missing theme not offered on B's " .. k)
-    end
-    local inflight = choices["Inflight Override#1"]
-    inflight.set(indexOf(inflight, "Default"))
-    save(world)
-    local s = world.saves[#world.saves]
-    check(s ~= nil and s.id == otherMcu and s.prefs.dashboard[key] == "system/gone", tag .. "B's own path saved into B's file")
-  end
-
-  -- Opened before the flight controller answered: its missing theme is named once it is read.
-  do
-    local radio, model = freshValues()
-    model.model_theme_inflight = "user/old"
-    local world = newWorld(radio, nil, false)
-    build(world)
-    world.session.mcu_id = MCU
-    world.session.modelPreferences = { dashboard = model }
-    local choices = build(world)
-    check(shown(choices["Inflight Override#2"]) == "old (not installed)", "late identification: named once read (got " .. tostring(shown(choices["Inflight Override#2"])) .. ")")
-    save(world)
-    local s = world.saves[#world.saves]
-    check(s ~= nil and s.prefs.dashboard.model_theme_inflight == "user/old", "late identification: kept by a save")
-  end
-
-  -- The same flight controller back after a dropped link: the entry is still offered and kept.
-  do
-    local radio, model = freshValues()
-    model.model_theme_preflight = "user/old"
-    local world = newWorld(radio, model, true)
-    build(world)
-    local prefsTable = world.session.modelPreferences
-    world.session.mcu_id, world.session.modelPreferences = nil, nil
-    build(world)
-    world.session.mcu_id, world.session.modelPreferences = MCU, prefsTable
-    local choice = build(world)["Theme#2"]
-    check(shown(choice) == "old (not installed)", "reconnect: still named (got " .. tostring(shown(choice)) .. ")")
-  end
-
-  -- A pick and the pick back on the model's missing theme, then the link lost: no model edit is
-  -- left, so the save reports ok; a pick left standing reports the model unsaved.
-  do
-    local radio, model = freshValues()
-    model.model_theme_preflight = "user/old"
-    local world = newWorld(radio, model, true)
-    local choice = build(world)["Theme#2"]
-    choice.set(indexOf(choice, "Urban"))
-    choice = build(world)["Theme#2"]
-    choice.set(indexOf(choice, "old (not installed)"))
-    world.session.mcu_id, world.session.modelPreferences = nil, nil
-    build(world)
-    local ok, report = save(world)
-    check(ok, "pick back, link lost: save ok (" .. tostring(report and report.message) .. ")")
-    check(not unsaved(world), "pick back, link lost: nothing unsaved")
-
-    local radio2, model2 = freshValues()
-    model2.model_theme_preflight = "user/old"
-    local world2 = newWorld(radio2, model2, true)
-    choice = build(world2)["Theme#2"]
-    choice.set(indexOf(choice, "Urban"))
-    world2.session.mcu_id, world2.session.modelPreferences = nil, nil
-    build(world2)
-    ok = save(world2)
-    check(not ok, "pick left, link lost: save reported failed")
-    check(unsaved(world2), "pick left, link lost: still unsaved")
-  end
-
-  -- The model's theme edited, its save failed, the link lost, Save again: still failed, still
-  -- unsaved -- the edit is not taken for written by the failed attempt.
-  do
-    local radio, model = freshValues()
-    model.model_theme_preflight = "user/old"
-    local world = newWorld(radio, model, true)
-    world.failModel = true
-    local choice = build(world)["Theme#2"]
-    choice.set(indexOf(choice, "Urban"))
-    local ok = save(world)
-    check(not ok, "model edit, failed save: reported failed")
-    world.session.mcu_id, world.session.modelPreferences = nil, nil
-    build(world)
-    ok = save(world)
-    check(not ok, "model edit, failed save, link lost: still reported failed")
-    check(unsaved(world), "model edit, failed save, link lost: still unsaved")
-  end
-
-  -- A model save that fails: reported, and the page stays unsaved.
-  do
-    local radio, model = freshValues()
-    model.model_theme_preflight = "user/old"
-    local world = newWorld(radio, model, true)
-    world.failModel = true
-    local choices = build(world)
+    check(choices["Theme#2"] == nil, "connected: no model select on the Theme page")
     local inflight = choices["Inflight Override#1"]
     inflight.set(indexOf(inflight, "Urban"))
-    local ok = save(world)
-    check(not ok, "failed model save: reported failed")
-    check(unsaved(world), "failed model save: still unsaved")
+    save(world)
+    check(#world.saves == 0, "connected: no model file written by the Theme page")
+  end
+
+  -- The radio's switch: never stored, it is not written by a save of something else; switched off
+  -- it is stored off.
+  do
+    local radio, model = freshValues()
+    radio.model_overrides = nil
+    local world = newWorld(radio, model, true)
+    local choices = build(world)
+    -- The toggle drawn after the switch's own label (Per-Phase Themes has one too).
+    local function radioSwitch()
+      local after = false
+      for _, c in ipairs(world.children) do
+        if c.type == "label" and c.text == "Allow per-model settings" then after = true end
+        if after and c.type == "toggle" then return c end
+      end
+      return nil
+    end
+    local toggle = radioSwitch()
+    check(toggle ~= nil and toggle.get() == true, "radio switch: shown on when never stored")
+    local inflight = choices["Inflight Override#1"]
+    inflight.set(indexOf(inflight, "Urban"))
+    save(world)
+    check(world.radioSaved ~= nil and world.radioSaved.dashboard.model_overrides == nil,
+      "radio switch: not written by a save of something else (" .. tostring(world.radioSaved and world.radioSaved.dashboard.model_overrides) .. ")")
+    build(world)
+    toggle = radioSwitch()
+    toggle.set(false)
+    save(world)
+    check(world.radioSaved.dashboard.model_overrides == false, "radio switch: switched off is stored off")
   end
 
   -- Closed and opened again: the page reads the stored theme again and still names it.
@@ -801,34 +756,22 @@ local function run()
     check(indexOf(choices["Theme#1"], "old (not installed)") == nil, "replaced and reopened: the entry is gone")
     check(shown(choices["Theme#1"]) == "Urban", "replaced and reopened: the replacement shown")
   end
-
-  -- Connected, nothing edited: the model store receives exactly what it held.
-  do
-    local radio, model = freshValues()
-    model.model_theme_inflight = "system/gone"
-    local before = copy(model)
-    local world = newWorld(radio, model, true)
-    build(world)
-    save(world)
-    local s = world.saves[#world.saves]
-    local same = s ~= nil
-    if s then
-      for k, v in pairs(before) do
-        if k ~= "model_override" and s.prefs.dashboard[k] ~= v then same = false end
-      end
-    end
-    check(same, "connected, no edit: model store written back unchanged")
-  end
 end
 
 if selfTest then
   local MUTATIONS = {
     { name = "the whole scan in one build", file = LOAD,
       'ui.themes = ui.themeScan.themes', 'ui.themes = lib.listThemes()' },
-    { name = "a finished scan asks on every pass", file = LOAD, '    scan.asked = true\n', '' },
+    { name = "a loading bar that stays empty", file = LOAD, '    local at = scan.progress() * share\n', '    local at = 0\n' },
+    { name = "a scan that gets no further loads for ever", file = LOAD, 'if scan.stops > STOPS_AT_ONE_PLACE then', 'if false then' },
+    { name = "a scan that moved on taken for stuck", file = LOAD, '  if scan.stoppedAt ~= at then scan.stoppedAt, scan.stops = at, 0 end\n', '  scan.stops = scan.stops or 0\n' },
+    { name = "a finished scan asks on every pass", file = LOAD, '    requestRebuild()\n    scan.asked = true\n', '    requestRebuild()\n' },
     { name = "the request noted before it is made", file = LOAD,
-      'if scan.step() and not scan.asked and requestRebuild then', 'if not scan.themes and scan.step() and requestRebuild then' },
-    { name = "armed, the scan waits for a wakeup", file = LOAD, 'if armed then', 'if false then' },
+      '    requestRebuild()\n    scan.asked = true\n', '    scan.asked = true\n    requestRebuild()\n' },
+    { name = "a scan that ended in a stopped pass never asks", file = LOAD,
+      'local done = scan.step()', 'local done = not scan.themes and scan.step()' },
+    { name = "a step that came back counted as a stop", file = LOAD, '  scan.stops = 0\n  if done', '  if done' },
+    { name = "armed, the scan waits for a wakeup", file = LOAD, 'if armed or ui.themeScan.stuck then', 'if ui.themeScan.stuck then' },
     { name = "every build starts the scan over", file = LOAD,
       'ui.themeScan = ui.themeScan or lib.newThemeScan()', 'ui.themeScan = lib.newThemeScan()' },
     { name = "a Save taken before the themes are read",
@@ -846,26 +789,38 @@ if selfTest then
       'lastW, lastComboW = w, math.max(172, math.floor((tonumber(w) or 0) * COMBO_SHARE))', 'lastW, lastComboW = w, 172' },
     { name = "one list of options shared by every select whatever its stored theme",
       'local own = byPath[cacheKey]\n  if own then return own end', 'local own = byPath[next(byPath) or cacheKey]\n  if own then return own end' },
+    { name = "the radio switch written by every save",
+      'if not (ui.modelOverridesInferred and', 'if true or not (ui.modelOverridesInferred and' },
     { name = "not-installed answer removed",
       'if theme == false then return NOT_INSTALLED_ID end', '' },
-    { name = "model entries not cleared on another model's read",
-      'for i = 1, #MODEL_KEYS do ui.notInstalled[MODEL_KEYS[i]] = nil end', '' },
     { name = "a pick not marked unsaved",
       '    ui.config[key] = nextPath\n    ui.runtime.markDirty()', '    ui.config[key] = nextPath' },
-    { name = "the model half taken for saved after a failed write",
-      'if modelOk ~= false then snapshotModelHalf() end', 'snapshotModelHalf()' },
     { name = "nothing stored answered by the first theme listed",
       'isSelection(src.theme_preflight) and src.theme_preflight or DEFAULT_THEME', 'src.theme_preflight or "system/@aerc"' },
   }
+  -- The code as it is first: a check that fails without any change would count every change as caught.
+  local clean, cleanErr = pcall(run)
+  if not clean or failures > 0 then
+    print(string.format("FAIL self-test: %d of %d checks fail without a change%s", failures, assertions, clean and "" or (" (raised: " .. tostring(cleanErr) .. ")")))
+    os.exit(1)
+  end
   local bad = 0
   for _, m in ipairs(MUTATIONS) do
     mutation = { m[1], m[2], file = m.file }
     failures, assertions = 0, 0
-    local ok, err = pcall(run)
+    -- Loaded once by itself first: a change that does not apply or compile is no catch, whatever check
+    -- fails after it, since the code under test may swallow that error.
+    local applies, setupErr = pcall(loadRel, mutation.file or PAGE)
+    if applies and not setupErr then applies, setupErr = false, "no such file" end
+    local ok, err = true, nil
+    mutation.handedOut = nil
+    if applies then ok, err = pcall(run) end
+    if applies and not mutation.handedOut then applies, setupErr = false, "the changed source was never loaded" end
     print(string.format("self-test %s: %d of %d checks fail%s", m.name, failures, assertions,
       ok and "" or (" (raised: " .. tostring(err) .. ")")))
-    -- A mutation that does not apply proves nothing; one that makes the run raise is caught.
-    if (ok and failures == 0) or (not ok and string.find(tostring(err), "mutation anchor", 1, true)) then bad = bad + 1 end
+    -- Caught is a check that failed. A raise alone is not: the change may not compile or apply.
+    if not applies then print("  not set up: " .. tostring(setupErr)) end
+    if not applies or failures == 0 then bad = bad + 1 end
   end
   if bad > 0 then
     print("FAIL self-test: " .. bad .. " mutation(s) passed every check")

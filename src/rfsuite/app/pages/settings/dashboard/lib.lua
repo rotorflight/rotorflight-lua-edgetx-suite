@@ -301,8 +301,10 @@ local function scanEntry(rawEntry, loadBasePath, source, id, log)
 end
 
 local SCAN_SOURCES = {
-  { list = SYSTEM_THEMES_LIST_PATH, load = SYSTEM_THEMES_LOAD_PATH, source = "system" },
-  { list = USER_THEMES_LIST_PATH, load = USER_THEMES_LOAD_PATH, source = "user" },
+  -- `from` and `to`: the part of a loading bar a folder fills (job.progress). Most cards have no theme
+  -- of the pilot's own, so the shipped ones take most of it.
+  { list = SYSTEM_THEMES_LIST_PATH, load = SYSTEM_THEMES_LOAD_PATH, source = "system", from = 0, to = 0.8 },
+  { list = USER_THEMES_LIST_PATH, load = USER_THEMES_LOAD_PATH, source = "user", from = 0.8, to = 1 },
 }
 
 -- How many items one step of a scan takes on: listing a folder is one, and so is each entry of
@@ -398,6 +400,16 @@ function M.newThemeScan(forceRefresh)
     return true
   end
 
+  --- How far the scan is, 0 to 1, for a loading bar; it never goes back.
+  function job.progress()
+    local at = pos
+    local src = SCAN_SOURCES[at.source]
+    if job.themes or src == nil then return 1 end
+    if at.entries == nil then return src.from end
+    if at.entry > #at.entries then return src.to end
+    return src.from + (src.to - src.from) * (at.entry - 1) / #at.entries
+  end
+
   function job.step()
     if job.themes then return true end
     if useCache and type(themesCache) == "table" then
@@ -442,6 +454,24 @@ function M.listThemes(forceRefresh)
   local job = M.newThemeScan(forceRefresh)
   while not job.step() do end
   return job.themes
+end
+
+--- The one installed theme `path` names, as the scan would list it, read without the others: a
+--- page about a single theme needs no list, whose cost grows with every installed theme. Its `id` is
+--- its place in a list, so here it is always 1: a theme is known by its path. Nil where its folder
+--- holds no theme.
+function M.readTheme(path)
+  local wanted = normalizePath(path)
+  if not wanted then return nil end
+  local source, folder = string.match(wanted, "^(%a+)/(.+)$")
+  for i = 1, #SCAN_SOURCES do
+    local src = SCAN_SOURCES[i]
+    if src.source == source then
+      local theme = scanEntry(folder, src.load, source, 1, nil)
+      if theme and theme.path == wanted then return theme end
+    end
+  end
+  return nil
 end
 
 function M.invalidateThemeCache()

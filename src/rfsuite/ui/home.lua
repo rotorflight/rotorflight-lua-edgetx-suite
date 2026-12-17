@@ -1702,6 +1702,10 @@ local function returnToRootOnDisconnect()
   end
   local page = getActivePageModule()
   if page and page.handlesDisconnect == true then return end
+  -- A menu's definition can say the same; a theme's settings opened for a model do, the grid of their
+  -- pages and each page, which has not said so itself before its first build.
+  local menuDef = state.menu.menus and state.menu.menus[state.menu.getCurrentMenuId()] or nil
+  if menuDef and menuDef.handlesDisconnect == true then return end
 
   -- A visit from the host's menu goes back there: the place the pilot came from shows what the lost
   -- link means for each of its rows, and the tool's root would be a screen the pilot never asked for.

@@ -38,10 +38,6 @@ local ui = {
     theme_inflight = nil,
     theme_postflight = nil,
     model_overrides = false,
-    overrides = false,
-    model_theme_preflight = "nil",
-    model_theme_inflight = "nil",
-    model_theme_postflight = "nil",
     theme_per_phase = false,
   },
   themes = nil,
@@ -74,15 +70,11 @@ local function ensureDeps()
   end
 end
 
--- Every selection except the general theme may legitimately be unset: a per-model theme that
--- is not given falls through to the general one, and a phase override that is not given falls
--- through to the theme of its own context.
+-- Every selection except the theme itself may legitimately be unset: a phase override that is not
+-- given falls through to the theme of its own context.
 local OPTIONAL_THEME_KEYS = {
   "theme_inflight",
   "theme_postflight",
-  "model_theme_preflight",
-  "model_theme_inflight",
-  "model_theme_postflight",
 }
 
 local THEME_KEYS = { "theme_preflight" }
@@ -155,126 +147,9 @@ local function resolveSelections()
   end
 end
 
--- The name the connected model goes by: the flight controller's craft name where it has one,
--- the name its store recorded for it, and the radio's model name otherwise.
-local function connectedModelName()
-  local session = type(_G) == "table" and _G.rfsuite and _G.rfsuite.session or nil
-  if type(session) == "table" then
-    if type(session.modelName) == "string" and session.modelName ~= "" then
-      return session.modelName
-    end
-    local craft = type(session.modelPreferences) == "table" and session.modelPreferences.craft or nil
-    if type(craft) == "table" and type(craft.name) == "string" and craft.name ~= "" then
-      return craft.name
-    end
-  end
-  if type(model) == "table" and type(model.getInfo) == "function" then
-    local ok, info = pcall(model.getInfo)
-    if ok and type(info) == "table" and type(info.name) == "string" and info.name ~= "" then
-      return info.name
-    end
-  end
-  return nil
-end
-
--- The flight controller whose stored model settings can be read now: its id while the session
--- holds both the id and that model's preferences, nil otherwise. The id arrives first and the
--- preferences are loaded for it, so the id alone does not yet mean the model can be read.
-local function modelStoreKey()
-  local session = type(_G) == "table" and _G.rfsuite and _G.rfsuite.session or nil
-  if type(session) == "table" and session.mcu_id ~= nil and type(session.modelPreferences) == "table" then
-    return session.mcu_id
-  end
-  return nil
-end
-
--- The model half as it was read or last written, so that Save can tell an edit of it from values
--- that merely stand there: an edit that could not be written is not reported as saved.
-local MODEL_KEYS = { "overrides", "model_theme_preflight", "model_theme_inflight", "model_theme_postflight" }
-
-local function snapshotModelHalf()
-  local held = ui.modelHeld or {}
-  for i = 1, #MODEL_KEYS do
-    held[MODEL_KEYS[i]] = ui.config[MODEL_KEYS[i]]
-  end
-  ui.modelHeld = held
-end
-
-local function modelHalfEdited()
-  local held = ui.modelHeld or {}
-  for i = 1, #MODEL_KEYS do
-    if ui.config[MODEL_KEYS[i]] ~= held[MODEL_KEYS[i]] then return true end
-  end
-  return false
-end
-
--- The model half of the page, read for the flight controller identified now (modelStoreKey), and
--- recorded as read for it: only values read for a flight controller are drawn and saved for it.
--- Read with the page, and again whenever the flight controller identified changes while the page
--- is open -- typically when it answers after the page was opened, which used to leave the defaults
--- standing and let Save write them over the model's own settings.
-local function readModelHalf(src)
-  local key = modelStoreKey()
-  local modelSrc = nil
-  if key ~= nil and type(_G.rfsuite.session.modelPreferences.dashboard) == "table" then
-    modelSrc = _G.rfsuite.session.modelPreferences.dashboard
-  end
-
-  -- What the two switches show is what the dashboard does with them (lib.lua). An absent radio
-  -- switch allows overrides, and is shown as whatever the connected model already does, so a
-  -- card written before the switch existed opens on a page that matches what it draws; with no
-  -- model to ask, it is shown off.
-  local modelOverridesOn = DashboardLib.modelOverridesOn(modelSrc)
-  ui.modelOverridesInferred = src.model_overrides == nil
-  if src.model_overrides ~= nil then
-    if not ui.loaded then
-      ui.config.model_overrides = src.model_overrides == true
-      ui.modelOverridesShown = ui.config.model_overrides
-    end
-  elseif not ui.loaded or (ui.config.model_overrides == true) == (ui.modelOverridesShown == true) then
-    -- An inferred switch is only a picture of it, drawn again for the new model unless the pilot
-    -- has changed it on this visit; saving the page for another reason must not turn that picture
-    -- into a decision (see saveToPreferences).
-    local allowed = key ~= nil and modelOverridesOn or false
-    ui.config.model_overrides = allowed
-    ui.modelOverridesShown = allowed
-  end
-
-  ui.config.overrides = modelOverridesOn
-  -- What was noted as not installed belongs to the model read before; noted again at the build.
-  if ui.notInstalled then
-    for i = 1, #MODEL_KEYS do ui.notInstalled[MODEL_KEYS[i]] = nil end
-  end
-  ui.config.model_theme_preflight = (modelSrc and modelSrc.model_theme_preflight) or "nil"
-  ui.config.model_theme_inflight = (modelSrc and modelSrc.model_theme_inflight) or "nil"
-  ui.config.model_theme_postflight = (modelSrc and modelSrc.model_theme_postflight) or "nil"
-  ui.modelReadFor = key
-  snapshotModelHalf()
-end
-
--- Whether the model half has to be read again: a flight controller is identified now and it is not
--- the one the half was read for. A link that drops clears the id for a moment; the values stay as
--- read, so edits not yet saved survive a reconnect to the same flight controller.
-local function modelHalfStale()
-  local key = modelStoreKey()
-  return key ~= nil and key ~= ui.modelReadFor
-end
-
--- Whether the model's controls can be drawn: its half was read for the flight controller identified
--- now. False while a dropped link has cleared the id, true again when the same one is back.
-local function modelControlsAvailable()
-  return ui.modelReadFor ~= nil and modelStoreKey() == ui.modelReadFor
-end
-
 local function ensureLoaded(prefs)
   local src = (prefs and prefs.dashboard) or {}
-  if ui.loaded then
-    if modelHalfStale() then
-      debugLog("model half read again: flight controller %s -> %s", tostring(ui.modelReadFor), tostring(modelStoreKey()))
-      readModelHalf(src)
-    end
-    return
-  end
+  if ui.loaded then return end
 
   ui.notInstalled = {}
   -- Nothing stored ("nil" and "" included) is the dashboard's own default, system/default, whether
@@ -285,7 +160,12 @@ local function ensureLoaded(prefs)
   ui.config.theme_inflight = src.theme_inflight or "nil"
   ui.config.theme_postflight = src.theme_postflight or "nil"
   ui.config.theme_per_phase = src.theme_per_phase == true
-  readModelHalf(src)
+  -- What the radio's switch shows is what the dashboard does with it (lib.lua overridesAllowed):
+  -- an absent switch allows per-model settings. It is written only once the pilot changes it, so a
+  -- card written before the switch existed keeps every model as it was.
+  ui.modelOverridesInferred = src.model_overrides == nil
+  ui.config.model_overrides = DashboardLib.overridesAllowed(src)
+  ui.modelOverridesShown = ui.config.model_overrides
 
   ui.loaded = true
 end
@@ -427,7 +307,7 @@ local function setOptionalThemeFromId(key, id)
 end
 
 -- The two phase rows are identical in both sections and differ only in the key prefix they
--- write to: "theme_" for the general context, "model_theme_" for the connected model.
+-- write to: "theme_" here, "model_theme_" on a model's own page (overrides/page.lua).
 local function appendPhaseOverrides(children, x, y, w, i18n, prefix, options, active)
   local used = 0
 
@@ -461,81 +341,23 @@ local function saveToPreferences(prefs)
   prefs.dashboard.theme_postflight = ui.config.theme_postflight
   prefs.dashboard.theme_per_phase = ui.config.theme_per_phase == true
   -- Once written, the switch is the answer and nothing is inferred. An absent one is written only
-  -- when the pilot changed it: with no flight controller connected it is shown off, and writing
-  -- that picture back would switch off every model that already carries its own values.
+  -- when the pilot changed it.
   if not (ui.modelOverridesInferred and (ui.config.model_overrides == true) == (ui.modelOverridesShown == true)) then
     prefs.dashboard.model_overrides = ui.config.model_overrides == true
     ui.modelOverridesInferred = false
   end
-  -- Ensure legacy model_override keys are not stored in global preferences
+  -- A model's theme is stored in the model's own file (Per-Model Settings), never in the radio's.
   prefs.dashboard.model_override = nil
   prefs.dashboard.model_theme_preflight = nil
   prefs.dashboard.model_theme_inflight = nil
   prefs.dashboard.model_theme_postflight = nil
 
-  -- Nothing per-model to write is a success; anything attempted has to report.
-  local modelOk, modelErr = true, nil
-
-  if type(_G) == "table" and _G.rfsuite and type(_G.rfsuite.session) == "table" then
-    local session = _G.rfsuite.session
-    -- Only values read for the flight controller identified now are written to its store; the
-    -- model half of a page opened before it answered was defaults, not the model's settings.
-    if session.mcu_id ~= nil and session.mcu_id ~= ui.modelReadFor then
-      debugLog("model half not saved: read for %s, flight controller now %s", tostring(ui.modelReadFor), tostring(session.mcu_id))
-    end
-    if session.mcu_id ~= nil and session.mcu_id == ui.modelReadFor and type(session.modelPreferences) == "table" then
-      if type(session.modelPreferences.dashboard) ~= "table" then session.modelPreferences.dashboard = {} end
-      local mDashboard = session.modelPreferences.dashboard
-
-      -- `model_override` mirrors the switch because a build that predates `overrides` reads
-      -- that key. Switching off keeps the model's theme choice: it is ignored until the switch
-      -- is turned on again, exactly as its theme settings are.
-      mDashboard.overrides = ui.config.overrides == true
-      mDashboard.model_override = ui.config.overrides == true
-      mDashboard.model_theme_preflight = ui.config.model_theme_preflight
-      mDashboard.model_theme_inflight = ui.config.model_theme_inflight
-      mDashboard.model_theme_postflight = ui.config.model_theme_postflight
-
-      -- Save model preferences using ModelPreferences module
-      modelOk, modelErr = false, "unavailable"
-      local loadMod = loadScript(_G.rfsuite.paths.core .. "/lib/model_preferences.lua", "t")
-      if type(loadMod) == "function" then
-        local loaded, MP = pcall(loadMod)
-        if loaded and type(MP) == "table" and type(MP.saveByMcuId) == "function" then
-          modelOk, modelErr = MP.saveByMcuId(session.mcu_id, session.modelPreferences)
-        end
-      end
-      if modelOk ~= false then snapshotModelHalf() end
-    elseif modelHalfEdited() then
-      -- An edit of the model half with no flight controller to write it for -- the link dropped
-      -- after the edit -- is a failed model save: the page stays unsaved and the pilot is told.
-      debugLog("model half edited but not saved: no flight controller it was read for")
-      modelOk, modelErr = false, "missing_mcu_id"
-    end
-  end
-
-  return modelOk ~= false, modelErr
+  return true
 end
 
--- The model's settings can arrive after the page is drawn: the flight controller identifies itself
--- and its stored settings are loaded for it a pass or more later, and nothing else redraws the page
--- then. A change of the flight controller identified asks for a build, which reads them (ensureLoaded),
--- and so does the same flight controller coming back after a dropped link: the build in between drew
--- the page without the model's controls, and nothing else draws them again.
--- Asked once per state: a build that a covering view (the help sheet, a notice) keeps from reaching
--- this page would otherwise be asked for on every pass until the view closes, and the host builds
--- this page again when it does.
+-- The installed themes are read a few per pass; the last step asks for the build that draws the page.
 function M.wakeup()
-  if not (ui.loaded and ui.runtime) then return end
-  if ThemeLoad and ThemeLoad.step(ui, ui.runtime.requestRebuild) then return end
-  local wanted = modelHalfStale() or (modelControlsAvailable() ~= (ui.drawnWithModel == true))
-  if not wanted then return end
-  local asked = tostring(modelStoreKey()) .. "|" .. tostring(modelControlsAvailable())
-  if ui.rebuildAskedFor ~= asked then
-    ui.rebuildAskedFor = asked
-    local rebuild = ui.runtime.requestRebuild
-    if rebuild then rebuild() end
-  end
+  if ui.loaded and ui.runtime and ThemeLoad then ThemeLoad.step(ui, ui.runtime.requestRebuild) end
 end
 
 function M.getHeaderActions()
@@ -624,8 +446,6 @@ function M.build(ctx)
     return
   end
   resolveSelections()
-  ui.drawnWithModel = modelControlsAvailable()
-  ui.rebuildAskedFor = nil
 
   debugLog("build theme count=%s preflight=%s inflight=%s postflight=%s", ui.themes and #ui.themes or 0, ui.config.theme_preflight, ui.config.theme_inflight, ui.config.theme_postflight)
   if type(ui.themes) == "table" then
@@ -654,7 +474,6 @@ function M.build(ctx)
   end
 
   local themeOptions = DashboardLib.buildThemeOptions(ui.themes)
-  local modelOptions = DashboardLib.buildModelThemeOptions(ui.themes, t(i18n, "model_disabled", "Disabled"))
   local overrideOptions = DashboardLib.buildModelThemeOptions(ui.themes, t(i18n, "theme_use_context", "Use theme above"))
   local perPhase = ui.config.theme_per_phase == true
 
@@ -662,7 +481,7 @@ function M.build(ctx)
     t(i18n, "section_dashboard_theme", "Dashboard Theme"), true, function() end)
   cursorY = cursorY + Controls.SECTION_H
 
-  -- One theme for everything that is not the connected model. It carries all three flight
+  -- One theme for every model without a theme of its own. It carries all three flight
   -- phases, which it declares and switches between itself.
   cursorY = cursorY + appendThemeSelect(
     children, x, cursorY, w,
@@ -685,7 +504,7 @@ function M.build(ctx)
 
   cursorY = cursorY + appendNote(children, x, cursorY, w,
     t(i18n, "model_overrides_note",
-      "Lets each model use its own theme and theme settings. Stored on the SD card for the connected flight controller."))
+      "Lets each model use its own theme and theme settings, stored on the SD card in that model's file."))
 
   -- The radio's switch. Off, every model draws the theme and the settings above, whatever its
   -- own file holds.
@@ -698,44 +517,10 @@ function M.build(ctx)
       "Whether a model may use its own theme and theme settings; off, every model shows the theme above and keeps what it stored.") }
   )
 
-  if ui.config.model_overrides == true then
-    if not modelControlsAvailable() then
-      cursorY = cursorY + appendNote(children, x, cursorY, w,
-        t(i18n, "model_overrides_unavailable",
-          "Connect a flight controller to set this model's own theme and theme settings"))
-    else
-      local name = connectedModelName()
-      if name then
-        cursorY = cursorY + appendNote(children, x, cursorY, w,
-          t(i18n, "model_name", "Model") .. ": " .. name)
-      end
-
-      -- The connected model's switch, and below it the model's theme for all three phases.
-      cursorY = cursorY + Controls.appendRadioSwitch(children, x, cursorY, w,
-        t(i18n, "model_overrides_this", "Own settings for this model"),
-        ui.runtime.getBoolGetter("overrides"),
-        ui.runtime.getBoolSetter("overrides"),
-        nil,
-        { helpText = t(i18n, "help_model_overrides_this",
-          "Turns this model's own theme and theme settings on; off keeps them stored and shows the theme above.") }
-      )
-
-      if ui.config.overrides == true then
-        cursorY = cursorY + appendThemeSelect(
-          children, x, cursorY, w,
-          t(i18n, "theme", "Theme"),
-          optionsFor("model_theme_preflight", modelOptions, i18n, comboWidth(w)),
-          getThemeId("model_theme_preflight"),
-          function(id) setOptionalThemeFromId("model_theme_preflight", id) end,
-          { helpText = t(i18n, "help_model_theme", "This model's theme for the whole flight; Disabled keeps the theme above.") }
-        )
-
-        if perPhase then
-          cursorY = cursorY + appendPhaseOverrides(children, x, cursorY, w, i18n, "model_theme_", overrideOptions, nil)
-        end
-      end
-    end
-  end
+  -- Each model's own theme and theme settings are set on its own page, for any model the card
+  -- holds a store for, under Dashboard > Settings > Per-Model Settings.
+  cursorY = cursorY + appendNote(children, x, cursorY, w,
+    t(i18n, "model_overrides_where", "A model's own theme and settings: Settings > Per-Model Settings."))
 
   cursorY = cursorY + 10
   Controls.appendSectionHeader(children, x, cursorY, w,

@@ -35,7 +35,9 @@ end
 -- tile edits the radio's standard values, the model overrides page edits the connected model's.
 -- The settings page reads the scope off the id's prefix, so the two never share a cached module.
 local STANDARD_SCOPE = { menuPrefix = "settings_dashboard_settings_", idPrefix = "dashboard_settings_" }
-local MODEL_SCOPE = { menuPrefix = "settings_dashboard_model_", idPrefix = "dashboard_model_" }
+-- A model's grid and its pages stay when the link drops (ui/home.lua returnToRootOnDisconnect): they
+-- edit the model's file on the card. Said by the menus, so it holds before a page's first build as well.
+local MODEL_SCOPE = { menuPrefix = "settings_dashboard_model_", idPrefix = "dashboard_model_", handlesDisconnect = true }
 local OVERRIDES_MENU_ID = "settings_dashboard_overrides_page"
 local OVERRIDES_TITLE = "@i18n(app.modules.dashboard_overrides.name)@"
 
@@ -61,14 +63,16 @@ local function buildThemePageMenu(t, token, themeIcon, menus, scope)
     menus[pageMenuId] = {
       title = page.title,
       pages = {},
-      themePath = t.path
+      themePath = t.path,
+      handlesDisconnect = scope.handlesDisconnect
     }
   end
 
   menus[menuId] = {
     title = t.name,
     pages = pages,
-    themePath = t.path
+    themePath = t.path,
+    handlesDisconnect = scope.handlesDisconnect
   }
 
   return menuId
@@ -85,7 +89,8 @@ local function buildThemeEntry(t, token, index, menus, scope)
     menus[menuId] = {
       title = t.name,
       pages = {},
-      themePath = t.path
+      themePath = t.path,
+      handlesDisconnect = scope.handlesDisconnect
     }
   end
   return {
@@ -97,21 +102,6 @@ local function buildThemeEntry(t, token, index, menus, scope)
     col = ((index - 1) % 6) + 1,
     themePath = t.path
   }
-end
-
--- The model overrides tile exists only while it has something to edit: a flight controller is
--- connected, so the model's store can be addressed, and overrides are on for that model and
--- allowed on this radio. Asked whenever the grid is drawn or entered, so turning overrides on
--- under Design shows the tile the next time the grid is opened.
-local function modelOverridesVisible()
-  local root = type(_G) == "table" and _G.rfsuite or nil
-  local session = root and root.session
-  if type(session) ~= "table" or session.mcu_id == nil then return false end
-  local modelPrefs = session.modelPreferences
-  if type(modelPrefs) ~= "table" then return false end
-  local prefs = root.preferences
-  local dashboard = type(prefs) == "table" and prefs.dashboard or nil
-  return DashboardLib.modelOverridesActive(dashboard, modelPrefs.dashboard) == true
 end
 
 -- How many themes one step of the build takes on, both scopes each. A budget rather than a
@@ -155,26 +145,22 @@ local function newThemeMenuBuild()
       if not scan.step() then return false end
       local found = DashboardLib.getConfigurableThemes(scan.themes)
       local first, firstModel, firstMenus = {}, {}, {}
-      -- The overview is a page, and its theme entries are what its buttons open: the menu
-      -- registry opens an entry of the current menu id's list, and that id is the page's own. Its
-      -- tile comes first, ahead of the themes: it is the one tile that is about the connected
-      -- model, and the grid lays out only the tiles it shows, so while it is hidden the themes
-      -- start the grid.
-      if #found > 0 then
-        firstMenus[OVERRIDES_MENU_ID] = {
-          title = OVERRIDES_TITLE,
-          pages = firstModel
-        }
-        first[1] = {
-          id = "dashboard_overrides",
-          title = OVERRIDES_TITLE,
-          menuId = OVERRIDES_MENU_ID,
-          icon = OVERRIDES_ICON,
-          row = 1,
-          col = 1,
-          visibleWhen = modelOverridesVisible
-        }
-      end
+      -- The Per-Model Settings page is a page, and its theme entries are what its buttons open:
+      -- the menu registry opens an entry of the current menu id's list, and that id is the page's
+      -- own. Its tile comes first, ahead of the themes, and is always there: the page lists every
+      -- model the card holds a store for, with or without a flight controller connected.
+      firstMenus[OVERRIDES_MENU_ID] = {
+        title = OVERRIDES_TITLE,
+        pages = firstModel
+      }
+      first[1] = {
+        id = "dashboard_overrides",
+        title = OVERRIDES_TITLE,
+        menuId = OVERRIDES_MENU_ID,
+        icon = OVERRIDES_ICON,
+        row = 1,
+        col = 1
+      }
       entries, modelEntries, menus = first, firstModel, firstMenus
       buildLog = (Log and Log.wanted("debug") == true) and {} or nil
       themes = found

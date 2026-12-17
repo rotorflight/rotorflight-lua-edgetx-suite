@@ -157,7 +157,7 @@ a page file are in [_template.md](../_template.md), and the mechanics are explai
 | General | [settings/general.md](settings/general.md) | yes | always available | written |
 | Dashboard → Theme | [settings/dashboard/theme.md](settings/dashboard/theme.md) | yes | always available | written |
 | Dashboard → Settings (one page per configurable theme) | [settings/dashboard/settings.md](settings/dashboard/settings.md) | yes | always available | written |
-| Dashboard → Settings → Per-Model Settings (and each theme's settings for the model) | [settings/dashboard/overrides.md](settings/dashboard/overrides.md) | yes | shown only while a flight controller is connected and per-model settings are on for its model | written |
+| Dashboard → Settings → Per-Model Settings (and each theme's settings for the model) | [settings/dashboard/overrides.md](settings/dashboard/overrides.md) | yes | always available | written |
 | Dashboard → Quick Settings | [settings/dashboard/quick_menu.md](settings/dashboard/quick_menu.md) | yes | always available | written |
 | Dashboard → Keys | [settings/dashboard/keys.md](settings/dashboard/keys.md) | yes | always available | written |
 | Dashboard → Standby screen | [settings/dashboard/standby.md](settings/dashboard/standby.md) | yes | always available | written |

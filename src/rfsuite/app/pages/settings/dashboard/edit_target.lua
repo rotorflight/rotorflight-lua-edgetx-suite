@@ -56,26 +56,41 @@ local function session()
   return nil
 end
 
--- The board the session has connected AND whose store it holds; nil while either is missing.
+-- The board the session has connected AND whose store it holds; nil while either is missing. A store
+-- that is on the card and could not be read (lib/model_preferences.lua loadByMcuId) is not held: the
+-- session then has the declared defaults, which must not replace a copy read before nor be saved over
+-- the file. The model is edited in a copy of its own until a later read gives the session its store.
 local function connectedId(s)
-  if s and s.mcu_id ~= nil and type(s.modelPreferences) == "table" then return s.mcu_id end
+  local prefs = s and s.modelPreferences
+  if s and s.mcu_id ~= nil and type(prefs) == "table" and prefs.loadError == nil then return s.mcu_id end
   return nil
 end
 
 -- A picked model's store, read whole by a store of its own: the shared store moves its generation
 -- counter on every file it reads (lib/config_store.lua), so reading another board's file with it
 -- would leave the connected board's next save numbered from the wrong file. The read writes
--- nothing -- no recovery of an interrupted save, no migration, no settling of a file an older
--- release wrote -- because a model that is only looked at must not be written. A file that is not
--- there or does not parse answers nil: defaults in its place would be saved over it. So does a
--- store found only in the former format beside it: that is the connect's to bring across, and a
--- save from here would write the store from a copy nobody has looked at since.
-local function readPicked(target)
+-- nothing -- no migration, no settling of a file an older release wrote -- because a model that is
+-- only looked at must not be written. A file that is not there or does not parse answers nil:
+-- defaults in its place would be saved over it.
+--
+-- Only a store under its own name is edited here. One still in the former format, and one whose last save
+-- stopped before its rename, are the connect's to bring under it (lib/config_store.lua whichFile): until
+-- then the model has no table, and nothing here writes beside or over the only file it has.
+-- `text`: the file's text where the caller has just read it.
+local function readPicked(target, text)
   local CS = configStore()
   local P = modelStore()
   if not (CS and P) then return nil, "unavailable" end
+  -- A model picked while it was connected has no path yet; its file is where a connect finds it.
+  if type(target.path) ~= "string" and type(P.buildPath) == "function" then target.path = P.buildPath(target.mcuId) end
+  if type(target.path) ~= "string" then
+    target.unreadable = true
+    return nil, "missing_mcu_id"
+  end
   local store = CS.new({ name = "model preferences", schema = P.MODEL_SCHEMA })
-  local prefs, info = store:load(target.path, { recover = false, legacy = false, messages = {} })
+  local opts = { recover = false, legacy = false, messages = {} }
+  opts.text = text
+  local prefs, info = store:load(target.path, opts)
   -- A read cut off at the instruction limit (the tool runs inside the dashboard there) is no
   -- verdict on the file: the stop is raised on, as the settings page does with its own loads, and
   -- the next build reads again.
@@ -105,6 +120,12 @@ function M.set(mcuId, path)
   if not s then return false, "unavailable" end
   M.clear()
   if mcuId == nil then return true end
+  -- The connected board itself is edited in the session's table and needs no copy, nor a path.
+  if connectedId(s) == mcuId then
+    s.dashboardEditTarget = { mcuId = mcuId, path = path }
+    log("info", "edit target %s picked (connected)", tostring(mcuId))
+    return true
+  end
   local P = modelStore()
   if not P then return false, "unavailable" end
   path = path or P.buildPath(mcuId)
@@ -113,8 +134,7 @@ function M.set(mcuId, path)
     return false, "missing_mcu_id"
   end
   local target = { mcuId = mcuId, path = path }
-  -- The connected board itself is edited in the session's table and needs no copy.
-  if connectedId(s) ~= mcuId then
+  do
     local prefs, err = readPicked(target)
     if not prefs then return false, err end
   end
@@ -142,6 +162,22 @@ function M.forget()
   if not target then return end
   target.prefs, target.store, target.unreadable = nil, nil, nil
   log("debug", "edit target %s: copy dropped, read again on the next use", tostring(target.mcuId))
+end
+
+--- What the picked model's file holds now, read beside everything in memory; nil where it has none or it
+--- cannot be read. A save that stopped before its rename left the whole new file under its temporary name:
+--- that is the store then, as the next connect takes it, and it is read where it is.
+function M.readStored()
+  local s = session()
+  local target = s and s.dashboardEditTarget
+  if not target then return nil end
+  local CS = configStore()
+  local P = modelStore()
+  local path = target.path or (P and P.buildPath(target.mcuId))
+  if not CS or type(path) ~= "string" then return nil end
+  local form, text = CS.whichFile(path)
+  if form ~= "store" and form ~= "unfinished" then return nil end
+  return (readPicked({ mcuId = target.mcuId, path = path }, text))
 end
 
 function M.picked()
@@ -195,6 +231,9 @@ end
 --- that connection may have saved other sections of its store, which writing the older copy back
 --- would undo. The module's own values go into the fresh copy; nothing else of it changes.
 function M.tableFor(readFor)
+  -- Asked for by a save: a read of the picked model that failed before is tried again.
+  local picked = session() and session().dashboardEditTarget or nil
+  if picked and picked.mcuId == readFor then picked.unreadable = nil end
   local id, prefs, connected = M.current()
   if id == nil or id ~= readFor then return nil end
   if connected == false then
@@ -238,8 +277,13 @@ function M.save(readFor, standard)
   end
   local s = session()
   local target = s.dashboardEditTarget
+  -- Before the write, so a stop after it cannot leave the runtime with the older settings.
+  local Msp = _G.__rfsuite_msp_runtime_module
+  if type(Msp) == "table" and type(Msp.modelFileChanging) == "function" then Msp.modelFileChanging(id) end
   local ok, err = target.store:save(target.path, prefs)
   if not ok then
+    -- What the card holds now depends on the step that failed: the copy goes, and the next use reads it.
+    target.prefs, target.store = nil, nil
     log("error", "edit target %s not saved: %s", tostring(id), tostring(err))
     return false, err or "io"
   end

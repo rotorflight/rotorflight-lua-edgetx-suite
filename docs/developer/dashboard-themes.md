@@ -833,6 +833,10 @@ card holds a store for, with or without a connection. A module reaches it throug
 `modelPreferences`, which are the connected board:
 
 ```lua
+-- the suite hands a theme's file no loader: each module brings its own
+local function loadModule(path)
+  return assert(loadScript(_G.rfsuite.paths.core .. "/" .. path, "t"))()
+end
 local EditTarget = loadModule("app/pages/settings/dashboard/edit_target.lua")
 
 -- where the values are read
@@ -864,7 +868,8 @@ pick with `clear`. The settings page clears a pick left over when the standard v
 and a Reload reads the file of a picked model that is not connected again (a connected one is the
 session's table); the theme's module itself never changes the pick. A save of the standard values passes `true` as the second argument: it carries nothing of the model's, and the model's file is written again as it stands for whichever model is edited now. For a picked model that is not connected the settings page does not write the radio's preferences either, since its model-scope save changes nothing of them and that write would make the dashboard reload. The connected model is saved as before and the
 dashboard reads it again; another model is written to its own file without telling the dashboard,
-which keeps drawing the connected one.
+which keeps drawing the connected one. The exception is a picked model that is just connecting, its
+id known and its settings not read yet: its own file is written and the dashboard is told to read it.
 
 A module that works this way says so, so its settings can be edited for a model that is not
 connected:
@@ -890,6 +895,8 @@ with `DashboardLib.getEditScope()` when the save is made:
   file was written (`ok, err`). That answer decides the save: a failure is reported as *Save
   failed* with its reason, and so is a `lib/model_preferences.lua` that will not load, which
   `EditTarget.save` answers as `"unavailable"`, the word `saveByMcuId` uses for a store it cannot load.
+  For the connected model `ctx.savePreferences()` writes the radio's preferences as well, and a failure
+  there is reported too; for a picked model that is not connected it writes nothing and answers true.
 - `"standard"` — the values are in the radio's preferences, which `ctx.savePreferences()`
   writes, and its answer decides the save. The model's file is still rewritten while there is a
   model to edit, but it carries none of this save's values, so its answer is not reported.

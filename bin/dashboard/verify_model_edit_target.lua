@@ -88,6 +88,7 @@ local function mutated(file)
       error("mutation anchor not found exactly once: " .. mutation[1])
     end
     text = string.sub(text, 1, first - 1) .. mutation[2] .. string.sub(text, last + 1)
+    mutation.handedOut = true
   end
   return assert(load(text, "@" .. file))
 end
@@ -223,6 +224,16 @@ local function themeKeys(dashboard, theme)
   end
   table.sort(keys)
   return table.concat(keys, ",")
+end
+
+-- What editOne moves on Urban's settings: its last number field, the red fuel step, 0 unless set.
+local URBAN_EDITED = "cfg_system_urban_fuel_crit"
+
+-- A list themeKeys made, as key and value.
+local function split(text)
+  local out = {}
+  for key, value in string.gmatch(text, "([^,=]+)=([^,]*)") do out[key] = value end
+  return out
 end
 
 local SECTIONS = { "battery", "audio_events", "flightlog", "inflight", "craft", "widgets", "setup_wizard", "model" }
@@ -405,12 +416,79 @@ local function run()
     world.session.mcu_id = MCU_B
     world.session.modelPreferences = nil
     local reqBefore = req(world)
-    editOne(children)
+    local expected = world.readStore(world.pathB)
+    check(editOne(children), "B identifying: a value edited")
     local report = saveTheme(world, module)
     check(report ~= nil and report.ok == true, "B identifying: save ok")
+    -- The last number field of Urban's settings is its red fuel step: 0 unless set, stored as "1" after
+    -- the edit. Nothing else of B's store changes.
+    local after = world.readStore(world.pathB)
+    check(after.dashboard.cfg_system_urban_fuel_crit == "1", "B identifying: the edited value is in B's file (got "
+      .. tostring(after.dashboard.cfg_system_urban_fuel_crit) .. ")")
+    expected.dashboard.cfg_system_urban_fuel_crit = "1"
+    check(same(after, expected), "B identifying: and nothing else in B's file changed")
     check(#world.saveCalls == 0, "B identifying: no saveByMcuId")
     check(readFile(world.pathA) == aBefore, "B identifying: A's file untouched")
     check(req(world) == (reqBefore % 32) + 1, "B identifying: the reload request moved once")
+  end
+
+  -- 5b. A save of B that stops between the old file and the new one leaves the new one under its
+  -- temporary name, the only copy there is. Nothing here writes over it: a Save pressed again is
+  -- refused, a pick made anew too, and the connect of B brings the file back with the edit.
+  do
+    local world = newWorld()
+    world.Target.set(MCU_B)
+    local id = world.Target.current()
+    local prefs = world.Target.tableFor(id)
+    local craft = prefs.craft.name
+    prefs.dashboard.cfg_system_grid_scheme = "dark"
+    local realRename = _G.rename
+    _G.rename = function(from, to)
+      if to == world.pathB then return 1 end
+      return realRename(from, to)
+    end
+    local ok, err = world.Target.save(id)
+    _G.rename = realRename
+    local kept = readFile(world.pathB .. ".tmp")
+    check(ok == false and err == "rename" and readFile(world.pathB) == nil and kept ~= nil,
+      "save cut off: the failure is said, the new file kept (" .. tostring(err) .. ")")
+    check(world.Target.tableFor(id) == nil and world.Target.save(id) == false, "save cut off: the next Save is refused")
+    check(world.Target.set(MCU_B) == false, "save cut off: B cannot be picked anew")
+    check(readFile(world.pathB .. ".tmp") == kept and readFile(world.pathB) == nil, "save cut off: the only copy is untouched")
+    local back = world.MP.loadByMcuId(MCU_B, true)
+    check(back.dashboard.cfg_system_grid_scheme == "dark" and back.craft.name == craft and readFile(world.pathB) ~= nil,
+      "save cut off: the connect brings the file back with the edit")
+  end
+
+  -- 5d. A save of B that the card refuses before anything was replaced: the table the next use gets is the
+  -- file's, without the edit that was not stored.
+  do
+    local world = newWorld()
+    world.Target.set(MCU_B)
+    local id = world.Target.current()
+    world.Target.tableFor(id).dashboard.cfg_system_grid_scheme = "dark"
+    local realOpen = io.open
+    io.open = function(path, mode) if mode == "w" and path == world.pathB .. ".tmp" then return nil, "full" end return realOpen(path, mode) end
+    local ok = world.Target.save(id)
+    io.open = realOpen
+    local _, now = world.Target.current()
+    check(ok == false and type(now) == "table" and now.dashboard.cfg_system_grid_scheme == nil, "save refused: the edit is not in the table read next")
+  end
+
+  -- 5c. A read of B that fails at the Save and works again: the Save pressed again goes through.
+  do
+    local world = newWorld()
+    world.Target.set(MCU_B)
+    local id = world.Target.current()
+    local good = readFile(world.pathB)
+    local function put(text) local f = assert(io.open(world.pathB, "w")) f:write(text) f:close() end
+    put("not a store {")
+    check(world.Target.tableFor(id) == nil and world.Target.current() == nil, "read failed at the Save: no table")
+    check(readFile(world.pathB) == "not a store {", "read failed at the Save: the file untouched")
+    put(good)
+    check(world.Target.tableFor("another") == nil and world.Target.current() == nil, "read failed at the Save: not tried again for another model")
+    local again = world.Target.tableFor(id)
+    check(type(again) == "table" and world.Target.save(id) == true, "read works again: the next Save goes through")
   end
 
   -- 6. Values read for B, the pick changed to nothing before the save: nothing of B's reaches A's
@@ -498,9 +576,9 @@ local function run()
     _G.mkdir(_G.rfsuite.paths.user .. "/dashboard")
     _G.mkdir(userDir)
     local f = assert(io.open(userDir .. "/configure.lua", "w"))
-    f:write("local s = _G.rfsuite.session\n_G.__olderFactoryRead = s and s.mcu_id or \"none\"\n_G.__olderRuns = (_G.__olderRuns or 0) + 1\n"
-      .. "local M = {}\nfunction M.build(ctx) _G.__olderBuilt = (_G.__olderBuilt or 0) + 1 end\n"
-      .. "function M.onSave(ctx) _G.__olderSaved = (_G.__olderSaved or 0) + 1 return true end\n"
+    f:write("local s = _G.rfsuite.session\nlocal madeFor = s and s.mcu_id or \"none\"\n_G.__olderFactoryRead = madeFor\n_G.__olderRuns = (_G.__olderRuns or 0) + 1\n"
+      .. "local M = {}\nlocal run = _G.__olderRuns\nfunction M.build(ctx) _G.__olderBuilt = (_G.__olderBuilt or 0) + 1 _G.__olderShown = run end\n"
+      .. "function M.onSave(ctx) _G.__olderSaved = (_G.__olderSaved or 0) + 1 _G.__olderSavedBy = madeFor return true end\n"
       .. "function M.onReload(ctx) _G.__olderReloaded = (_G.__olderReloaded or 0) + 1 return true end\nreturn M\n")
     f:close()
     f = assert(io.open(userDir .. "/init.lua", "w"))
@@ -589,17 +667,17 @@ local function run()
     world.Target.set(MCU_B)
 
     ok, err, text = build("settings_dashboard_model_" .. hex("system/urban") .. "_page")
-    check(ok and string.find(text, "Own settings for this model: Bravo", 1, true) ~= nil, "settings page, urban, B picked: opened for Bravo (" .. tostring(err or text) .. ")")
+    check(ok and string.find(text, "Per-model settings: Bravo", 1, true) ~= nil, "settings page, urban, B picked: opened for Bravo (" .. tostring(err or text) .. ")")
 
     ok, err = build("settings_dashboard_settings_" .. hex("system/urban") .. "_page")
     check(ok and world.Target.picked() == nil, "settings page: the standard values clear the pick (" .. tostring(err) .. ")")
 
-    -- The connected model's overview clears a pick made elsewhere: its rows edit the connected model.
+    -- The Per-Model Settings list clears a pick made elsewhere: it edits no model.
     world.Target.set(MCU_B)
     local Overview = mutated(OVERVIEW)()
     pcall(Overview.build, { children = {}, x = 0, y = 0, w = 800, h = 400, preferences = world.radio,
       requestRebuild = function() end })
-    check(world.Target.picked() == nil, "overview: a pick made elsewhere is cleared")
+    check(world.Target.picked() == nil, "the list: a pick made elsewhere is cleared")
 
     -- The older module made while A was connected and B picked (refused), then B connects with the
     -- page open: the module is made again, so what it read at its making is B's.
@@ -677,30 +755,15 @@ local function run()
       requestRebuild = function() end, menu = { getCurrentMenuId = function() return menuB end } })
     local before = world.readStore(world.pathB).dashboard
     local beforeKeys = themeKeys(before, "urban")
-    -- The number field the edit moves, and the value it shows afterwards.
-    local edited
-    for _, c in ipairs(urbanChildren) do
-      if type(c) == "table" and c.type == "numberEdit" and type(c.set) == "function" then edited = c end
-    end
     check(editOne(urbanChildren), "connect before Save: a field edited on Urban")
-    local shownAfter = edited and edited.get()
     world.session.mcu_id, world.session.modelPreferences = MCU_B, world.MP.loadByMcuId(MCU_B, true)
     local connectReport = saveOn(menuB)
-    local afterKeys = themeKeys(world.readStore(world.pathB).dashboard, "urban")
-    -- Exactly the edited setting moved, and nothing else of Urban's.
-    local function split(text) local t = {} for kv in string.gmatch(text, "[^,]+") do t[kv] = true end return t end
-    local b4, af = split(beforeKeys), split(afterKeys)
-    local gone, came = 0, 0
-    for kv in pairs(b4) do if not af[kv] then gone = gone + 1 end end
-    for kv in pairs(af) do if not b4[kv] then came = came + 1 end end
-    -- The one setting that changed holds the position the field showed after the edit.
-    local changed
-    for kv in pairs(af) do if not b4[kv] then changed = kv end end
-    local changedValue = changed and tonumber(string.match(changed, "=(.+)$"))
-    check(changedValue ~= nil and shownAfter ~= nil and (changedValue == shownAfter or changedValue == shownAfter + (edited.min or 0)),
-      "connect before Save: B's file holds the value the field showed (" .. tostring(changed) .. ", shown " .. tostring(shownAfter) .. ")")
-    check(connectReport ~= nil and connectReport.ok == true and came == 1 and gone <= 1,
-      "connect before Save: exactly the edited setting reached B's file (" .. came .. " new, " .. gone .. " gone; "
+    -- Exactly the edited setting moved, under its own key, and nothing else of Urban's.
+    local after = world.readStore(world.pathB).dashboard
+    local stored = after[URBAN_EDITED]
+    after[URBAN_EDITED] = before[URBAN_EDITED]
+    check(connectReport ~= nil and connectReport.ok == true and stored == "1" and themeKeys(after, "urban") == beforeKeys,
+      "connect before Save: the edited setting and no other reached B's file (" .. tostring(stored) .. "; "
       .. tostring(connectReport and connectReport.message) .. ")")
     world.session.mcu_id, world.session.modelPreferences = MCU_A, world.MP.loadByMcuId(MCU_A, true)
     world.Target.clear()
@@ -721,6 +784,221 @@ local function run()
     world.session.mcu_id, world.session.modelPreferences = MCU_A, world.MP.loadByMcuId(MCU_A, true)
     world.Target.clear()
 
+    -- B picked, Default's Info bar page, a choice changed; B's file cannot be read at the Save nor when the page
+    -- is drawn again, and then it can: the change is still there, and the next Save stores it.
+    do
+      world.themes[#world.themes + 1] = { id = 3, path = "system/default", name = "Default", source = "system", folder = "default",
+        configurePath = _G.rfsuite.paths.core .. "/widgets/dashboard/themes/default/configure.lua", pages = { { id = "bar", title = "Info bar" } } }
+      local menuBar = "settings_dashboard_model_" .. hex("system/default") .. "_bar_page"
+      local function drawBar()
+        local children = {}
+        local ok, err = pcall(Page.build, { children = children, x = 0, y = 0, w = 800, h = 400, preferences = world.radio, i18n = nil,
+          requestRebuild = function() end, menu = { getCurrentMenuId = function() return menuBar end } })
+        check(ok, "Info bar: drawn (" .. tostring(err) .. ")")
+        for _, c in ipairs(children) do if c.type == "choice" then return c end end
+        return nil
+      end
+      Page = mutated(PAGE)()
+      world.Target.set(MCU_B)
+      local side = drawBar()
+      check(side ~= nil, "Info bar: a choice to change (instrument)")
+      if side then
+        local was = side.get()
+        local want = was == 1 and 2 or 1
+        side.set(want)
+        local good = readFile(world.pathB)
+        local function put(text) local h = assert(io.open(world.pathB, "w")) h:write(text) h:close() end
+        put("not a store {")
+        local refused = saveOn(menuBar)
+        check(refused ~= nil and refused.ok ~= true and drawBar() == nil, "Info bar, file unreadable: the Save is refused, no field drawn")
+        put(good)
+        refused = saveOn(menuBar)
+        check(refused ~= nil and refused.ok ~= true and string.find(tostring(refused.message), "not on the page", 1, true) ~= nil,
+          "Info bar, readable again and not drawn: nothing saved, and the model is not said to have changed (" .. tostring(refused and refused.message) .. ")")
+        side = drawBar()
+        check(side ~= nil and side.get() == want, "Info bar, file readable again: the change is still on the page")
+        local report = saveOn(menuBar)
+        Page = mutated(PAGE)()
+        world.Target.set(MCU_B)
+        side = drawBar()
+        check(report ~= nil and report.ok == true and side ~= nil and side.get() == want, "Info bar: the next Save stores it ("
+          .. tostring(report and report.message) .. ")")
+      end
+      world.Target.clear()
+      world.themes[#world.themes] = nil
+    end
+
+    -- A picked and connected, its Urban page open, and A's link drops with a change unsaved: the page
+    -- stays open, keeps the change and saves it into A's file without a reload; a change made in the
+    -- gap is saved after A is back; and with B's board connected instead, the page still names and
+    -- saves A, and B's file and table are not touched.
+    for _, back in ipairs({ "A", "B" }) do
+      local tag = "A's link drops, then " .. back .. " connects: "
+      Page = mutated(PAGE)()
+      local pathA = world.MP.buildPath(MCU_A)
+      world.session.mcu_id, world.session.modelPreferences = MCU_A, world.MP.loadByMcuId(MCU_A, true)
+      world.session.isConnected = true
+      world.Target.set(MCU_A)
+      local rebuilds = 0
+      local function draw()
+        local children, texts = {}, {}
+        local drawn, why = pcall(Page.build, { children = children, x = 0, y = 0, w = 800, h = 400, preferences = world.radio,
+          i18n = nil, requestRebuild = function() rebuilds = rebuilds + 1 end,
+          menu = { getCurrentMenuId = function() return menuB end } })
+        for _, c in ipairs(children) do if c.type == "label" then texts[#texts + 1] = tostring(c.text) end end
+        check(drawn, tag .. "the page was drawn (" .. tostring(why) .. ")")
+        return children, table.concat(texts, " | ")
+      end
+      -- Whether the edited setting, under its own key, is what the field showed and Urban's only change.
+      local function holds(before, after, shownAt)
+        local b4, af = split(before), split(after)
+        local value = af[URBAN_EDITED]
+        b4[URBAN_EDITED], af[URBAN_EDITED] = nil, nil
+        return value == tostring(shownAt) and same(b4, af), tostring(value)
+      end
+      local function field(children)
+        local f
+        for _, c in ipairs(children) do
+          if type(c) == "table" and c.type == "numberEdit" and type(c.set) == "function" then f = c end
+        end
+        return f
+      end
+      local children, shown = draw()
+      check(Page.handlesDisconnect == true and string.find(shown, "(connected)", 1, true) ~= nil, tag .. "held and shown connected before")
+      check(editOne(children), tag .. "a field edited")
+      local edit1 = field(children) and field(children).get()
+      local bFile = readFile(world.pathB)
+      world.session.mcu_id, world.session.modelPreferences = nil, nil
+      Page.wakeup()
+      check(rebuilds > 0, tag .. "drawn again when the link drops")
+      children, shown = draw()
+      check(Page.handlesDisconnect == true, tag .. "held with A's id gone")
+      world.session.isConnected = false
+      children, shown = draw()
+      check(Page.handlesDisconnect == true and string.find(shown, "Per-model settings:", 1, true) ~= nil
+        and string.find(shown, "(connected)", 1, true) == nil, tag .. "held, the bar not saying connected (" .. shown .. ")")
+      check(field(children) ~= nil and field(children).get() == edit1, tag .. "the unsaved value kept")
+      local keys0, req0 = themeKeys(world.readStore(pathA).dashboard, "urban"), readFile(world.MP.reloadRequestPath(MCU_A))
+      local inGap = saveOn(menuB)
+      local keys1 = themeKeys(world.readStore(pathA).dashboard, "urban")
+      local right, what = holds(keys0, keys1, edit1)
+      check(inGap ~= nil and inGap.ok == true and right, tag .. "the edited value saved in the gap into A's file ("
+        .. tostring(inGap and inGap.message) .. ", " .. what .. ", shown " .. tostring(edit1) .. ")")
+      check(readFile(world.MP.reloadRequestPath(MCU_A)) == req0, tag .. "no reload asked for in the gap")
+      -- A second change, still in the gap, then a board connects.
+      children = draw()
+      check(editOne(children), tag .. "a field edited in the gap")
+      local edit2 = field(children).get()
+      -- The file cannot be read at a Save and can again at the next one: said, then saved.
+      local goodA = readFile(pathA)
+      local function putA(text) local f = assert(io.open(pathA, "w")) f:write(text) f:close() end
+      putA("not a store {")
+      local unread = saveOn(menuB)
+      check(unread ~= nil and unread.ok ~= true and readFile(pathA) == "not a store {", tag .. "a Save that cannot read the file writes nothing")
+      -- The host draws the page again after the message, with the file still unreadable and once it is not.
+      if back == "B" then draw() end
+      putA(goodA)
+      children = draw()
+      check(field(children) ~= nil and field(children).get() == edit2, tag .. "the change is kept through the failed read")
+      local again = saveOn(menuB)
+      check(again ~= nil and again.ok == true and holds(keys1, themeKeys(world.readStore(pathA).dashboard, "urban"), edit2),
+        tag .. "the next Save reads it and goes through (" .. tostring(again and again.message) .. ")")
+      -- And a change that is not saved when the board connects.
+      children = draw()
+      check(editOne(children), tag .. "another field edited in the gap")
+      local saved2 = edit2
+      edit2 = field(children).get()
+      check(edit2 ~= saved2, tag .. "and different from the one saved (instrument)")
+      local id = back == "A" and MCU_A or MCU_B
+      world.session.mcu_id, world.session.modelPreferences = id, world.MP.loadByMcuId(id, true)
+      world.session.isConnected = true
+      Page.wakeup()
+      children, shown = draw()
+      check(field(children).get() == edit2, tag .. "the change from the gap kept")
+      check(string.find(shown, "Per-model settings: Alpha", 1, true) ~= nil
+        and (string.find(shown, "(connected)", 1, true) ~= nil) == (back == "A"), tag .. "the bar names A, connected only when it is (" .. shown .. ")")
+      local bKeys = themeKeys(world.MP.loadByMcuId(MCU_B, true).dashboard, "urban")
+      local bTable = back == "B" and copy(world.session.modelPreferences) or nil
+      local after = saveOn(menuB)
+      right, what = holds(keys1, themeKeys(world.readStore(pathA).dashboard, "urban"), edit2)
+      check(after ~= nil and after.ok == true and right, tag .. "the value from the gap saved into A's file ("
+        .. tostring(after and after.message) .. ", " .. what .. ", shown " .. tostring(edit2) .. ")")
+      if back == "A" then
+        check(themeKeys(world.session.modelPreferences.dashboard, "urban") == themeKeys(world.readStore(pathA).dashboard, "urban"),
+          tag .. "A's table holds what its file holds")
+      end
+      check(readFile(world.pathB) == bFile and themeKeys(world.MP.loadByMcuId(MCU_B, true).dashboard, "urban") == bKeys,
+        tag .. "B's file untouched")
+      if back == "B" then
+        check(same(world.session.modelPreferences, bTable), tag .. "B's table untouched")
+      end
+      world.Target.clear()
+    end
+
+    -- A theme of the pilot's own that edits only the connected model: in the gap its page says so and
+    -- saves nothing, and once A is back the same module, with what was changed on it, is shown again.
+    do
+      Page = mutated(PAGE)()
+      world.session.mcu_id, world.session.modelPreferences = MCU_A, world.MP.loadByMcuId(MCU_A, true)
+      world.Target.set(MCU_A)
+      build(menuOlder)
+      local runs = _G.__olderRuns or 0
+      world.session.mcu_id, world.session.modelPreferences = nil, nil
+      local _, _, gapText = build(menuOlder)
+      check(Page.handlesDisconnect == true and string.find(gapText, "Only with this model connected", 1, true) ~= nil,
+        "older module, A's link drops: held, and the page says it needs A (" .. gapText .. ")")
+      _G.__olderSaved = 0
+      local gapReport = saveOn(menuOlder)
+      check(_G.__olderSaved == 0 and gapReport ~= nil and gapReport.ok ~= true, "older module, A's link drops: its save refused")
+      world.session.mcu_id, world.session.modelPreferences = MCU_A, world.MP.loadByMcuId(MCU_A, true)
+      build(menuOlder)
+      check((_G.__olderRuns or 0) == runs, "older module, A back: the module with its changes kept")
+      -- The same with A's file unreadable in the gap: the page then stands on no model, and what was
+      -- made for that is dropped, not the module that holds A's changes.
+      for _, other in ipairs({ false, true }) do
+        local tag = "older module" .. (other and ", another theme opened meanwhile, " or ", ")
+        local pathA = world.MP.buildPath(MCU_A)
+        local good = readFile(pathA)
+        local bad = assert(io.open(pathA, "w"))
+        bad:write("not a store {")
+        bad:close()
+        local shownBefore = _G.__olderShown
+        world.session.mcu_id, world.session.modelPreferences = nil, nil
+        -- Another theme's page in between: this one is then made anew for no model, and refused.
+        if other then build(menuB) end
+        local gapOk, gapErr, text2 = build(menuOlder)
+        check(gapOk and string.find(text2, "Connect the flight controller to save this model's settings", 1, true) ~= nil
+          and _G.__olderShown == shownBefore, tag .. "A's file unreadable in the gap: nothing to edit, and said (" .. tostring(gapErr or text2) .. ")")
+        local fix = assert(io.open(pathA, "w"))
+        fix:write(good)
+        fix:close()
+        local inBetween = _G.__olderRuns or 0
+        world.session.mcu_id, world.session.modelPreferences = MCU_A, world.MP.loadByMcuId(MCU_A, true)
+        _G.__olderShown = nil
+        local backOk, backErr = build(menuOlder)
+        check(backOk and (_G.__olderRuns or 0) == inBetween and _G.__olderShown ~= nil and _G.__olderShown == shownBefore,
+          tag .. "A's file unreadable in the gap, A back: A's module is shown again, not made anew (" .. tostring(backErr or _G.__olderShown) .. ")")
+      end
+      world.Target.clear()
+    end
+
+    -- Nothing picked, the older module drawn for A in the model scope; B connects before the Save:
+    -- the page drew A's values, so nothing is saved and the pilot is told. Drawn again, the Save
+    -- reaches the module made for B and no other.
+    Page = mutated(PAGE)()
+    build(menuOlder)
+    world.session.mcu_id, world.session.modelPreferences = MCU_B, world.MP.loadByMcuId(MCU_B, true)
+    _G.__olderSaved, _G.__olderSavedBy = 0, nil
+    local swapReport = saveOn(menuOlder)
+    check(_G.__olderSaved == 0 and swapReport ~= nil and swapReport.ok ~= true
+        and string.find(tostring(swapReport.message), "The model edited here changed", 1, true) ~= nil,
+      "board swapped before Save: nothing saved, said (" .. tostring(swapReport and swapReport.message) .. ")")
+    build(menuOlder)
+    saveOn(menuOlder)
+    check(_G.__olderSaved == 1 and _G.__olderSavedBy == MCU_B, "board swapped, drawn again: the Save reaches B's module ("
+      .. tostring(_G.__olderSavedBy) .. ")")
+    world.session.mcu_id, world.session.modelPreferences = MCU_A, world.MP.loadByMcuId(MCU_A, true)
+
     _G.__olderBuilt = 0
     ok, err, text = build("settings_dashboard_model_" .. hex("user/older") .. "_page")
     check(ok and _G.__olderBuilt == 1, "settings page, older module, nothing picked: opened for the connected model as before (" .. tostring(err or text) .. ")")
@@ -731,6 +1009,8 @@ if selfTest then
   local MUTATIONS = {
     { name = "a Reload keeps a picked model's copy", file = PAGE,
       '    editTarget().forget()\n', '' },
+    { name = "the settings page saves values drawn for another model", file = PAGE,
+      'if type(module) == "table" and ui.builtKey ~= drawnKey() then', 'if false then' },
     { name = "a Reload keeps the modules the theme files returned", file = PAGE,
       '    for key in pairs(loadedThemeConfigs) do loadedThemeConfigs[key] = nil end\n', '' },
     { name = "the picked model read through the session",
@@ -767,6 +1047,15 @@ if selfTest then
       '    if readFor ~= nil and not standard then', '    if false then' },
     { name = "a store found only in the former format picked",
       '{ recover = false, legacy = false, messages = {} }', '{ recover = false, messages = {} }' },
+    { name = "a failed save's copy kept", 'target.prefs, target.store = nil, nil\n    log("error"', 'log("error"' },
+    { name = "a failed read not tried again by the Save", 'if picked and picked.mcuId == readFor then picked.unreadable = nil end', '' },
+    { name = "a failed read not tried again by the theme settings page", file = PAGE,
+      'if pickOnSession() and editTarget().current() == nil then editTarget().forget() end', '' },
+    { name = "the theme's module made anew after a failed read", file = PAGE,
+      'if edited == nil and scope == "model" and pickOnSession() and ui.activeModule ~= nil', 'if false and ui.activeModule ~= nil' },
+    { name = "a failed read not tried again by the page's build", file = PAGE, '  ensureDeps()\n  retryFailedRead()\n  ui.builtKey = nil', '  ensureDeps()\n  ui.builtKey = nil' },
+    { name = "a page not drawn said to be another model's", file = PAGE, 'message = ui.builtKey == nil', 'message = false' },
+    { name = "a failed read tried again for any model", 'if picked and picked.mcuId == readFor then', 'if picked then' },
     { name = "a board identifying saved without the reload signal",
       'if s.mcu_id == id and type(P.bumpReloadCounter) == "function" then', 'if false then' },
     { name = "the settings page writes the radio's preferences for a picked model", file = PAGE,
@@ -778,22 +1067,45 @@ if selfTest then
     { name = "the settings page opens an older module for a picked model", file = PAGE,
       'if ui.activeScope ~= "model" or type(module) ~= "table" or module.offlineEdit == true then return false end',
       'do return false end' },
-    { name = "the overview keeps a pick made elsewhere", file = OVERVIEW,
-      'if okTarget and type(EditTarget) == "table" then EditTarget.clear() end', '' },
+    { name = "the module kept for the model dropped with the refused one", file = PAGE,
+      'if type(kept) ~= "table" or kept == ui.activeModule or madeOffline[key] then loadedThemeConfigs[key] = nil end', 'loadedThemeConfigs[key] = nil' },
+    { name = "the settings page not held for the connected model", file = PAGE,
+      '    M.handlesDisconnect = true\n', '    M.handlesDisconnect = (connected == false) or nil\n' },
+    { name = "the settings page leaves with a lost link", file = PAGE,
+      '    M.handlesDisconnect = true\n', '    M.handlesDisconnect = connected == true or nil\n' },
+    { name = "the list keeps a pick made elsewhere", file = OVERVIEW,
+      '    -- The list edits no model: a model picked before is not edited any more.\n    EditTarget.clear()\n', '' },
     { name = "the settings page keeps a pick on the standard values", file = PAGE,
       'if scope ~= "model" and pickOnSession() then editTarget().clear() end', '' },
+    { name = "a save cut off finished without its board",
+      '{ recover = false, legacy = false, messages = {} }', '{ legacy = false, messages = {} }' },
     { name = "an unreadable store picked",
       'if type(info) ~= "table" or not info.found or info.error or type(prefs) ~= "table" then', 'if false then' },
   }
+  -- The code as it is first: a check that fails without any change would count every change as caught.
+  local clean, cleanErr = pcall(run)
+  if not clean or failures > 0 then
+    Stubs.releaseCard()
+    print(string.format("FAIL self-test: %d of %d checks fail without a change%s", failures, checks, clean and "" or (" (raised: " .. tostring(cleanErr) .. ")")))
+    os.exit(1)
+  end
   local bad = 0
   for _, m in ipairs(MUTATIONS) do
     mutation = { m[1], m[2], file = m.file or TARGET }
     failures, checks = 0, 0
-    local ok, err = pcall(run)
+    -- Loaded once by itself first: a change that does not apply or compile is no catch, whatever check
+    -- fails after it, since the code under test may swallow that error.
+    local applies, setupErr = pcall(mutated, mutation.file)
+    local ok, err = true, nil
+    mutation.handedOut = nil
+    if applies then ok, err = pcall(run) end
+    if applies and not mutation.handedOut then applies, setupErr = false, "the changed source was never loaded" end
     print(string.format("self-test %s: %d of %d checks fail%s", m.name, failures, checks, ok and "" or (" (raised: " .. tostring(err) .. ")")))
-    -- A mutation that does not apply proves nothing; one that makes the run raise is caught.
-    if (ok and failures == 0) or (not ok and string.find(tostring(err), "mutation anchor", 1, true)) then bad = bad + 1 end
+    -- Caught is a check that failed. A raise alone is not: the change may not compile or apply.
+    if not applies then print("  not set up: " .. tostring(setupErr)) end
+    if not applies or failures == 0 then bad = bad + 1 end
   end
+  Stubs.releaseCard()
   if bad > 0 then
     print("FAIL self-test: " .. bad .. " mutation(s) passed every check")
     os.exit(1)
@@ -801,7 +1113,9 @@ if selfTest then
   os.exit(0)
 end
 
-run()
+local ran, runErr = pcall(run)
+Stubs.releaseCard()
+if not ran then error(runErr, 0) end
 if failures > 0 then
   print(string.format("%d of %d checks failed", failures, checks))
   os.exit(1)

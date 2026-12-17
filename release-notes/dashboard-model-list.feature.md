@@ -1,0 +1,1 @@
+- **Per-Model Settings lists every model the card holds and edits any of them, connected or not, under a bar naming the model (`settings/dashboard/overrides`)** (#1096)

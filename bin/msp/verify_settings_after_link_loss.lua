@@ -1741,6 +1741,139 @@ do
   run(widget, 20)
   check(_G.rfsuite.session.modelPreferences == newer, "newer settings in the session are the ones put back", tostring(alertType()))
 end
+-- The model's page saves the model's file while the link is away in flight: what is put back is what the file
+-- holds then, so a later save of the session does not take the page's change back. The file is read on a pass
+-- without a link, or where the link is back at once on a pass of its own before the settings are put back.
+-- `stale`: the disconnect was stopped between the id and the settings, so the session still has the older table.
+-- `refused`: the card does not give the file that many times; at last the flight has the older settings, marked.
+for _, case in ipairs({ { away = 5 }, { away = 0 }, { away = 0, stale = true }, { away = 0, refused = 3 }, { away = 5, refused = 1000 } }) do
+  local away = case.away
+  local widget, mcu = connected("dashboard", true)
+  w.armed = true
+  run(widget, 50)
+  local older = _G.rfsuite.session.modelPreferences
+  local olderTheme = older.dashboard.model_theme_preflight
+  w.linkDown = true
+  run(widget, 10)
+  if case.stale then _G.rfsuite.session.modelPreferences = older end
+  local Target = _G.rfsuite.require("app/pages/settings/dashboard/edit_target.lua")
+  local Store = _G.rfsuite.require("lib/model_preferences.lua")
+  check(_G.rfsuite.session.mcu_id == nil and Target.set(mcu) == true, "saved while away: the model is edited without its board")
+  local prefs = Target.tableFor(mcu)
+  prefs.dashboard.model_theme_preflight = "system/grid"
+  check(Target.save(mcu) == true, "saved while away: written")
+  local Msp = _G.rfsuite.require("tasks/msp/runtime.lua")
+  check(Msp.getState().heldIdentity ~= nil and Msp.getState().heldIdentity.fileChanged == true, "saved while away: noted beside what was put aside")
+  local reads, together, load = 0, false, Store.loadByMcuId
+  Store.loadByMcuId = function(...)
+    reads = reads + 1
+    local got, path = load(...)
+    if reads <= (case.refused or 0) then got.loadError = "refused" end
+    return got, path
+  end
+  run(widget, away)
+  w.linkDown = false
+  for _ = 1, 40 do
+    local before, was = reads, Msp.getState().identityRestored
+    cycle(widget)
+    if reads > before and was ~= true and Msp.getState().identityRestored == true then together = true end
+  end
+  Store.loadByMcuId = load
+  check((case.refused and reads == math.min(case.refused + 1, 20) or reads == 1) and not together, "saved while away: read once, not on the pass that puts the settings back", reads .. ", " .. tostring(together))
+  run(widget, 40)
+  local session = _G.rfsuite.session
+  local function theme(p) return type(p) == "table" and type(p.dashboard) == "table" and p.dashboard.model_theme_preflight or nil end
+  if case.refused == 1000 then
+    check(session.mcu_id == mcu and alertType() == 1 and session.modelPreferences.loadError ~= nil, "saved while away, never read: the older settings, marked")
+    check(olderTheme ~= "system/grid" and theme(session.modelPreferences) == olderTheme, "saved while away, never read: the older theme, not the one of the read that failed",
+      tostring(theme(session.modelPreferences)))
+    check(select(2, Target.current()) ~= session.modelPreferences, "saved while away, never read: the page does not take them")
+    Target.clear()
+    goto next
+  end
+  check(session.mcu_id == mcu and alertType() == 1 and theme(session.modelPreferences) == "system/grid",
+    "saved while away: the settings put back are the file's", tostring(theme(session.modelPreferences)))
+  assert(Store.saveByMcuId(mcu, session.modelPreferences))
+  check(theme(Store.loadByMcuId(mcu, true)) == "system/grid", "saved while away: a save of the session keeps the change")
+  Target.clear()
+  ::next::
+end
+-- The file saved while the link is away and the card refusing it, on passes where the radio's reading alone says armed and
+-- lib/armed.lua has not caught up: the pass that only reads the file counts as armed as well, so nothing is sent.
+do
+  local widget, mcu = connected("dashboard", true)
+  w.armed = true
+  run(widget, 50)
+  w.linkDown = true
+  w.forget()
+  run(widget, 10)
+  local Target = _G.rfsuite.require("app/pages/settings/dashboard/edit_target.lua")
+  local Store, Msp = _G.rfsuite.require("lib/model_preferences.lua"), _G.rfsuite.require("tasks/msp/runtime.lua")
+  Target.set(mcu)
+  Target.tableFor(mcu).dashboard.model_theme_preflight = "system/grid"
+  check(Target.save(mcu) == true, "saved while away, read before lib/armed.lua: written (instrument)")
+  local load = Store.loadByMcuId
+  Store.loadByMcuId = function(id, ...)
+    local got, path = load(id, ...)
+    if id == mcu then got.loadError = "refused" end
+    return got, path
+  end
+  w.linkDown = false
+  local Armed = _G.rfsuite.require("lib/armed.lua")
+  local from, late, names = w.cycle, 0, {}
+  for k, v in pairs(Armed) do if type(v) == "function" then names[k] = v end end
+  for _ = 1, 8 do
+    cycle(widget)
+    -- What tick() knew of the reading is taken back, so that the next pass has lib/armed.lua's answer alone.
+    local state = Msp.getState()
+    if state.heldIdentity ~= nil then late = late + 1 state.readingArmed, state.armedKnown, state.lastArmed = false, true, false end
+    for k in pairs(names) do Armed[k] = function() return false end end
+  end
+  for k, v in pairs(names) do Armed[k] = v end
+  Store.loadByMcuId = load
+  local sent = 0
+  for _, list in pairs(w.sent) do for _, at in ipairs(list) do if at > from then sent = sent + 1 end end end
+  check(late >= 5, "saved while away, read before lib/armed.lua: the file is owed for several passes (instrument)", tostring(late))
+  check(sent == 0, "saved while away, read before lib/armed.lua: nothing is sent to the armed craft", tostring(sent))
+  Target.clear()
+end
+-- The file saved while the link is away, the card refusing it, and another board comes back disarmed: what was
+-- put aside ends with that reading, although the file is still owed, and does not come over that craft when it arms.
+do
+  local widget, mcu = connected("dashboard", true)
+  local reply = otherBoard(mcu)
+  w.armed = true
+  run(widget, 50)
+  w.linkDown = true
+  w.forget()
+  run(widget, 10)
+  local Target = _G.rfsuite.require("app/pages/settings/dashboard/edit_target.lua")
+  local Store, Msp = _G.rfsuite.require("lib/model_preferences.lua"), _G.rfsuite.require("tasks/msp/runtime.lua")
+  Target.set(mcu)
+  Target.tableFor(mcu).dashboard.model_theme_preflight = "system/grid"
+  check(Target.save(mcu) == true and Msp.getState().heldIdentity.fileChanged == true, "saved while away, another board: the file is owed (instrument)")
+  local load, refused = Store.loadByMcuId, 0
+  Store.loadByMcuId = function(id, ...)
+    local got, path = load(id, ...)
+    if id == mcu then refused = refused + 1 got.loadError = "refused" end
+    return got, path
+  end
+  FC.replies[MSP_UID] = reply
+  w.drop[MSP_UID] = true
+  w.linkDown, w.armed = false, false
+  local first, kept = 0, 0
+  local function watch()
+    if _G.rfsuite.session.mcu_id == mcu then first = first + 1 end
+  end
+  run(widget, 3, function() watch() if Msp.getState().heldIdentity ~= nil then kept = kept + 1 end end)
+  local atArming = Msp.getState().heldIdentity
+  w.armed = true
+  run(widget, 60, watch)
+  Store.loadByMcuId = load
+  check(atArming == nil and kept <= 1, "saved while away, another board disarmed: what was put aside is gone at once", tostring(kept))
+  check(first == 0, "saved while away, another board: the first board's id and settings do not come over it", tostring(first))
+  Target.clear()
+end
 for _, loss in ipairs({ 2, 10, 60 }) do
   local widget, mcu = connected("service", true)
   w.armed = true

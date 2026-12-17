@@ -937,6 +937,28 @@ local function clearIdentity()
   state.values.modelPreferencesFile = nil
 end
 
+-- The settings put aside are older than the model's file: it was written while the link was away
+-- (modelFileChanging). Read again on a pass without a link, else on one of its own before they are put
+-- back: that pass is a dear one already. A stopped pass reads again, and so does the next one where the
+-- card does not give the file. After HELD_READS of them the flight gets the older settings, for its alerts,
+-- marked as unread so that the model's page does not save them over the file.
+local HELD_READS = 20
+local function readHeldSettings(held)
+  if not ModelPreferences then ModelPreferences = loadModule("lib/model_preferences.lua") end
+  local prefs, filePath
+  if ModelPreferences and type(ModelPreferences.loadByMcuId) == "function" then
+    prefs, filePath = ModelPreferences.loadByMcuId(held.mcuId, true)
+  end
+  if type(prefs) == "table" and prefs.loadError == nil then
+    held.modelPreferences, held.modelPreferencesFile = prefs, filePath
+  else
+    held.reads = (held.reads or 0) + 1
+    if held.reads < HELD_READS then return end
+    if type(held.modelPreferences) == "table" then held.modelPreferences.loadError = "older than the file" end
+  end
+  held.fileChanged, held.reads = nil, nil
+end
+
 -- Decides on the identity put aside, once the link is back. Nothing can be asked of an armed craft,
 -- so without this the alerts and the board's SmartFuel would be without their settings until the
 -- landing. A reading received since the link came back that says armed is the same flight: a pack or
@@ -963,7 +985,19 @@ local function settleIdentity(armed)
   -- Still there after a pass stopped while putting it back: done again, but never without a current armed reading.
   local held = state.heldIdentity
   if held == nil then return armed end
-  if reading == true and current == true then
+  local same = reading == true and current == true
+  -- A current disarmed reading ends it at once, also while tick() still holds the old armed state.
+  if not same and ((reading == false and current == true) or (not armed and state.armedKnown)) then
+    state.heldIdentity = nil
+    log("link back, not armed: the board is identified anew", "debug")
+    return armed
+  end
+  if held.fileChanged then
+    readHeldSettings(held)
+    -- Armed for the rest of the tick by the reading too, as below: nothing is sent.
+    return armed or same
+  end
+  if same then
     state.identityRestored = true
     for i = 1, #IDENTITY_FIELDS do state.values[IDENTITY_FIELDS[i]] = held[IDENTITY_FIELDS[i]] end
     -- The session has had no settings since the loss. A table that stands there is an empty one a page has made for itself.
@@ -974,11 +1008,6 @@ local function settleIdentity(armed)
     state.readingArmed = true
     log("link back, still armed: the model's settings apply again", "info")
     return true
-  end
-  -- A current disarmed reading ends it at once, also while tick() still holds the old armed state.
-  if (reading == false and current == true) or (not armed and state.armedKnown) then
-    state.heldIdentity = nil
-    log("link back, not armed: the board is identified anew", "debug")
   end
   return armed
 end
@@ -1298,7 +1327,10 @@ function Runtime.tick()
     end
   end
 
-  if not connected then return false end
+  if not connected then
+    if state.heldIdentity and state.heldIdentity.fileChanged then readHeldSettings(state.heldIdentity) end
+    return false
+  end
 
   local armed = readArmedState(now)
   -- The radio's own answer, read directly: lib/armed.lua goes through lib/sensors.lua, which asks
@@ -1434,6 +1466,14 @@ function Runtime.setModelPreferences(prefs, filePath)
     _G.rfsuite.session.modelPreferences = prefs
     _G.rfsuite.session.modelPreferencesFile = filePath
   end
+end
+
+--- Said before a model's file is written past the session, which a page does for a model without its board.
+--- Settings put aside for that model on a link lost in flight are then read from the file again when they
+--- are put back: published as they were, the next save of the session would write them over the file.
+function Runtime.modelFileChanging(mcuId)
+  local held = state.heldIdentity
+  if held ~= nil and held.mcuId == mcuId then held.fileChanged = true end
 end
 
 function Runtime.getState()
