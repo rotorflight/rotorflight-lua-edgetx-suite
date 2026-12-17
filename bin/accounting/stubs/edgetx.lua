@@ -545,6 +545,9 @@ function Stubs.install(root)
       f:close()
       return { size = size }
     end
+    -- The suite's own folder is there as long as the card answers.
+    local root = _G.rfsuite
+    if root and root.paths and path == root.paths.core then return { size = 0 } end
     return Stubs.prefsStat
   end
 

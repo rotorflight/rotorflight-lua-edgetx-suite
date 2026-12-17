@@ -153,7 +153,8 @@ for _, store in ipairs(STORES) do
   local got = store.read()
   check(got == store.new, store.name .. ", a widget's save cut off: the tool finds that save (" .. tostring(got) .. ")")
 
-  -- The cut off save again, and one read of it comes back short while the tool loads it.
+  -- The cut off save again, and one read of it comes back short while the tool loads it, where no directory entry
+  -- can be asked for the size.
   fresh()
   Stubs.clearCard()
   store.save(store.new)
@@ -162,7 +163,8 @@ for _, store in ipairs(STORES) do
   putFormer(store, path)
   fresh()
   store.path()
-  local plainRead, shortened, tmpHandle, plainOpen = io.read, false, nil, io.open
+  local plainRead, shortened, tmpHandle, plainOpen, plainStat = io.read, false, nil, io.open, _G.fstat
+  _G.fstat = nil
   io.open = function(name, mode, ...)
     local f, why = plainOpen(name, mode, ...)
     if f and not shortened and name == path .. ".tmp" and not string.find(mode or "r", "[wa+]") then tmpHandle = f end
@@ -174,7 +176,7 @@ for _, store in ipairs(STORES) do
     return part
   end
   got = store.read()
-  io.open, io.read = plainOpen, plainRead
+  io.open, io.read, _G.fstat = plainOpen, plainRead, plainStat
   check(shortened and got == store.new, store.name .. ", one short read of a cut off save: it still counts (" .. tostring(got) .. ")")
 
   -- A read the card breaks off after some bytes, which looks like the end of the file. While the tool loads:
@@ -448,10 +450,10 @@ if selfTest then
     { name = "a part of a file taken for the whole", 'if not string.match(content, TRAILER) and (listedSize(path) or 0) > #content then return nil end', '' },
     { name = "a save lost with its close taken for written", 'if size ~= nil and size ~= #body then', 'if false then' },
     { name = "a save over the only copy where it does not open", 'if form == "unread" or (form == "unfinished" and', 'if (form == "unfinished" and' },
-    { name = "a former file given up after one refusal", 'if src == nil and hasContent(iniPath) then src = readWhole(iniPath) end', '' },
+    { name = "a former file given up after one refusal", '    src = readWhole(iniPath)\n    if src == nil then\n', '    if src == nil then\n' },
     { name = "a save over the only copy", 'if atomic and not fileExists(path) and not hasContent(path) then', 'if false then' },
     { name = "a former file the card does not give taken for empty", 'if src == nil and hasContent(iniPath) then return false end', '' },
-    { name = "a former file not given said to be missing", '    if hasContent(iniPath) then\n      info.unread = true\n      return nil\n    end\n', '' },
+    { name = "a former file not given said to be missing", '    if src == nil then\n      info.unread = true\n', '    if src == nil then\n' },
     { name = "a former file kept in mind as missing from a look the card did not answer", 'if cardAnswers() then self.legacyGone[iniPath] = true end', 'self.legacyGone[iniPath] = true' },
     { name = "a store not given said to be missing", 'if form == "unread" then info.unread = true end', '' },
     { name = "one short read taken for a cut off file", 'for n = 1, 2 do\n    text', 'for n = 1, 1 do\n    text' },

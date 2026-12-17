@@ -3078,7 +3078,7 @@ if selfTest then
     { name = "a stopped Reset forgotten at the close", at = "47-7 closed", '  if EditTarget then settleOwedWrite() end\n', '' },
     { name = "no build asked for after a stopped Reset", at = "47-7 open", '  if ui.writeOwed then askOnce("owed") end\n', '' },
     { name = "a former file refused once taken for gone", at = "48", file = "src/rfsuite/lib/config_store.lua",
-      '    if hasContent(iniPath) then\n      info.unread = true\n      return nil\n    end\n', '' },
+      '    if not hasContent(iniPath) then\n', '    if true then\n' },
     { name = "the last model's values taken for the next one's changes", at = "49", '    -- The next model has no values here until its own are read.\n    ui.config, ui.writeOwed, ui.unsaved = {}, nil, nil\n', '' },
     { name = "defaults taken over a copy read before", at = "40-stopped", file = "src/rfsuite/app/pages/settings/dashboard/edit_target.lua",
       'type(prefs) == "table" and prefs.loadError == nil then return s.mcu_id end', 'type(prefs) == "table" then return s.mcu_id end' },

@@ -413,16 +413,18 @@ function Store:loadLegacy(path, opts, info, state)
   if iniPath == path or self.legacyGone[iniPath] then return nil end
 
   local src = readWhole(iniPath)
-  -- One refusal is not the end of it: a caller may save the defaults this would leave it with.
-  if src == nil and hasContent(iniPath) then src = readWhole(iniPath) end
   if src == nil then
-    if hasContent(iniPath) then
+    if not hasContent(iniPath) then
+      -- A look the card did not answer says nothing about the file: the next load looks again.
+      if cardAnswers() then self.legacyGone[iniPath] = true end
+      return nil
+    end
+    -- One refusal is not the end of it: a caller may save the defaults this would leave it with.
+    src = readWhole(iniPath)
+    if src == nil then
       info.unread = true
       return nil
     end
-    -- A look the card did not answer says nothing about the file: the next load looks again.
-    if cardAnswers() then self.legacyGone[iniPath] = true end
-    return nil
   end
 
   local parsed = self:parseLegacyIni(src, opts)
