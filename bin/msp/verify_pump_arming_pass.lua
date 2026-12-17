@@ -11,19 +11,21 @@ local Stubs = dofile("bin/accounting/stubs/edgetx.lua")
 local FC = dofile("bin/accounting/stubs/fc.lua")
 local runtimePath = "src/rfsuite/tasks/msp/runtime.lua"
 local file = assert(io.open(runtimePath, "rb"))
-local source = file:read("*a"):gsub("\r\n", "\n")
+local source = string.gsub(file:read("*a"), "\r\n", "\n")
 file:close()
 local idleLine = '  if type(state.queue.isProcessed) == "function" and state.queue:isProcessed() then return true end'
-local first = assert(source:find(idleLine, 1, true)) + #idleLine
-local last = assert(source:find("  state.queue:processQueue(nowSeconds())", first, true))
-local original = source:sub(1, first) .. "\n\n" .. source:sub(last)
+local first = assert(string.find(source, idleLine, 1, true)) + #idleLine
+local last = assert(string.find(source, "  state.queue:processQueue(nowSeconds())", first, true))
+local original = string.sub(source, 1, first) .. "\n\n" .. string.sub(source, last)
+local unmarkedRuntime, removed = string.gsub(original, "  state%.link%.armedInPass = nil\n", "")
+assert(removed == 1, "missing tick mark reset")
 local startupRuntime = source
 
 if withoutCure then
   local function undo(cured, previous)
-    local from, to = source:find(cured, 1, true)
+    local from, to = string.find(source, cured, 1, true)
     assert(from, "missing code for the negative control")
-    source = source:sub(1, from - 1) .. previous .. source:sub(to + 1)
+    source = string.sub(source, 1, from - 1) .. previous .. string.sub(source, to + 1)
   end
   undo([[
     -- Keep the radio-source retry until the regular reader confirms the arm.
@@ -56,10 +58,10 @@ if withoutCure then
 end
 
 local apiDir, apiFiles = "src/rfsuite/tasks/msp/api", {}
-local list = package.config:sub(1, 1) == "\\" and 'dir /b "src\\rfsuite\\tasks\\msp\\api\\*.lua"'
+local list = string.sub(package.config, 1, 1) == "\\" and 'dir /b "src\\rfsuite\\tasks\\msp\\api\\*.lua"'
   or 'ls -1 "src/rfsuite/tasks/msp/api"'
 local pipe = assert(io.popen(list))
-for name in pipe:lines() do if name:sub(-4) == ".lua" then apiFiles[#apiFiles + 1] = name end end
+for name in pipe:lines() do if string.sub(name, -4) == ".lua" then apiFiles[#apiFiles + 1] = name end end
 assert(pipe:close())
 table.sort(apiFiles)
 assert(#apiFiles > 0, "no API fixtures found")
@@ -100,13 +102,15 @@ local function newWorld(baseline, startupSource, skipConnect)
     startupSource = startupSource }
   local loader = _G.loadScript
   local runtimeSource = source
-  if baseline then
+  if baseline == "unmarked" then
+    runtimeSource = unmarkedRuntime
+  elseif baseline then
     runtimeSource = original
   elseif skipConnect then
     runtimeSource = startupRuntime
   end
   _G.loadScript = function(path, mode)
-    if path:find("/tasks/msp/runtime.lua", 1, true) then
+    if string.find(path, "/tasks/msp/runtime.lua", 1, true) then
       return assert(load(runtimeSource, "@" .. runtimePath, "t"))
     end
     return loader(path, mode)
@@ -453,7 +457,7 @@ local function stopTrial(at)
   end, "", 1)
   local ok, err = pcall(w.msp.pump, true)
   debug.sethook()
-  assert(ok or tostring(err):find("CPU limit", 1, true), tostring(err))
+  assert(ok or string.find(tostring(err), "CPU limit", 1, true), tostring(err))
   local sent = #w.wire
   w.msp.tick()
   return hit, n, sent == 0 and #w.wire == 0 and queue:isProcessed()
@@ -473,8 +477,8 @@ check(unsafe == 0, "instruction-limit stops preserve the armed gate")
 
 -- A stop can be caught by the event runner and leave the pump running. Walk every
 -- instruction through each drain and its publishers, including the radio stub.
-for _, flagsOnly in ipairs({ false, true }) do
-  startBetween("plain", "STAT")
+local function drainStops(flagsOnly, armSource)
+  startBetween("plain", armSource)
   local drain = _G.rfsuite.telemetryDecoder
   local wake = flagsOnly and drain.wakeupArmingFlags or drain.wakeup
   local s = w.msp.getState()
@@ -487,7 +491,7 @@ for _, flagsOnly in ipairs({ false, true }) do
     while _G.rfsuite.crsf_manager.popFrame(0x88) do end
     w.msp.tick()
     request("plain")
-    frame(true, "STAT")
+    frame(true, armSource)
     w.wire, w.probes = {}, 0
     local n, hit = 0, false
     local now = getTime() / 100
@@ -516,10 +520,15 @@ for _, flagsOnly in ipairs({ false, true }) do
       if wrote and not stopped then unsafeDrains = unsafeDrains + 1 end
     end
   end
-  print(string.format("%s one-shot CPU stops: %d/%d instructions, %d unsafe sends",
-    flagsOnly and "armed walk" or "full drain", reached, count, unsafeDrains))
-  check(reached == count, "all drain instruction stops reached")
-  check(safe and unsafeDrains == 0, "published arm blocks the pump after an interrupted drain")
+  print(string.format("%s/%s one-shot CPU stops: %d/%d instructions, %d unsafe sends",
+    flagsOnly and "armed walk" or "full drain", armSource, reached, count, unsafeDrains))
+  return reached == count, safe and unsafeDrains == 0
+end
+for _, flagsOnly in ipairs({ false, true }) do
+  local armReached, armSafe = drainStops(flagsOnly, "ARM")
+  local statReached, statSafe = drainStops(flagsOnly, "STAT")
+  check(armReached and statReached, "all drain instruction stops reached")
+  check(armSafe and statSafe, "published arm blocks the pump after an interrupted drain")
 end
 
 local function instructions(fn)
@@ -580,7 +589,7 @@ for _ = 1, 15 do
   w.msp.tick()
 end
 print("after the radio reports disarm: requests=[" .. table.concat(w.outgoing, " ") .. "]")
-check(table.concat(w.outgoing, " "):match("%f[%d]32%f[%D]"), "the disarmed link sends the queued read")
+check(string.match(table.concat(w.outgoing, " "), "%f[%d]32%f[%D]"), "the disarmed link sends the queued read")
 
 local function landing(baseline)
   newWorld(baseline, "ARM")
@@ -621,16 +630,24 @@ check(landedArmed == baselineArmed, "disarm is seen on the same tick as the base
 check(landingProbes == baselineProbes, "landing tick reads as many sources as the baseline", landingProbes)
 
 for _, queued in ipairs({ false, true }) do
-  local counts, probes = {}, {}
-  for i, baseline in ipairs({ true, false }) do
+  local ticks, pumps, probes = {}, {}, {}
+  for i, baseline in ipairs({ "unmarked", false }) do
+    newWorld(baseline)
+    if queued then request("plain") end
+    ticks[i] = instructions(w.msp.tick)
+
+    -- Give pump the same starting queue, since tick can send the request itself.
     newWorld(baseline)
     if queued then request("plain") end
     w.probes = 0
-    counts[i] = instructions(function() w.msp.pump(true) end)
+    pumps[i] = instructions(function() w.msp.pump(true) end)
     probes[i] = w.probes
   end
-  print(string.format("instructions %s baseline=%d current=%d added=%d source-probes=%d/%d",
-    queued and "queued" or "idle", counts[1], counts[2], counts[2] - counts[1], probes[1], probes[2]))
+  local label = queued and "queued" or "idle"
+  print(string.format("tick instructions %s baseline=%d current=%d added=%d",
+    label, ticks[1], ticks[2], ticks[2] - ticks[1]))
+  print(string.format("pump instructions %s baseline=%d current=%d added=%d source-probes=%d/%d",
+    label, pumps[1], pumps[2], pumps[2] - pumps[1], probes[1], probes[2]))
   check(probes[2] == 0, "pump reads no armed sources")
 end
 

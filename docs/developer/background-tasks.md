@@ -278,6 +278,12 @@ pass -- except in the background function script, where it is also cleared after
 a second: that script runs on every cycle of the radio's script loop, so a gap there means a tool
 had it paused, not a slow radio.
 
+When MSP and the decoder share a Lua state, only the publishers for `ARM` and `STAT` can mark the
+current pass for the MSP pump. A current `ARM` single takes precedence over `STAT`. A qualifying
+publisher marks the reading as pending before it hands the value to the radio and records the
+verdict after updating the publication caches. It also records the verdict when the value is
+unchanged and no radio refresh is due.
+
 The armed-state walk also does not publish an older *disarmed* arming flags value once a newer frame of
 the same pass carried an armed System Status word: the MSP runtime takes the arming flags over the
 word, so that value would read a craft that has just armed as disarmed. If a decoder raises during

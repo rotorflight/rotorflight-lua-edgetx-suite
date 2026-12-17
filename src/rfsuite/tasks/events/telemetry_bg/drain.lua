@@ -197,28 +197,34 @@ end
 
 local function publishSensorValue(sid, value, sensor, now)
     local stale = (now - (lastPublishedAt[sid] or 0)) >= FORCE_REFRESH_INTERVAL
-    local link, armed
-    if mspState and not mspState.lastArmed then
-        if sid == SID_ARMING_FLAGS then
-            link = mspState.link
-        elseif sid == SID_SYSTEM_STATUS then
-            local at = singleAt[SID_ARMING_FLAGS]
-            if not at or now - at >= SINGLE_GONE_SECONDS then link = mspState.link end
-        end
-        if link then
-            armed = (value & 1) ~= 0 or nil
-            -- The pump waits if publication was stopped between the radio write and the verdict.
-            -- A live ARM single owns that verdict even when STAT is decoded later.
-            link.armedInPass = "publishing"
-        end
-    end
     if lastPublishedValue[sid] ~= value or stale then
         setTelemetryValue(sid, 0, 0, value, sensor.unit or 0, sensor.prec or 0, sensor.name or "")
         lastPublishedValue[sid] = value
         lastPublishedAt[sid] = now
     end
+end
+
+local function publishArmingValue(sid, value, sensor, now)
+    local link, armed
+    if mspState and not mspState.lastArmed then
+        -- A live ARM single owns the verdict even when STAT is decoded later.
+        local at = sid == SID_SYSTEM_STATUS and singleAt[SID_ARMING_FLAGS]
+        if not at or now - at >= SINGLE_GONE_SECONDS then link = mspState.link end
+        if link then
+            armed = (value & 1) ~= 0 or nil
+            -- The pump waits for the verdict if publication is interrupted.
+            link.armedInPass = "publishing"
+        end
+    end
+    publishSensorValue(sid, value, sensor, now)
+    -- A reading that needed no radio refresh can still settle this pass's verdict.
     if link then link.armedInPass = armed end
 end
+
+local armingPublishers = {
+    [SID_ARMING_FLAGS] = publishArmingValue,
+    [SID_SYSTEM_STATUS] = publishArmingValue,
+}
 
 -- A decoder that yields several sensors cannot hand them back through its one return value, so
 -- it publishes them itself -- and asks this first, with the span of bytes it decoded. Equal bytes
@@ -436,7 +442,8 @@ local function publishDerivedSingles(wordSid, word, now, armedOnly)
             if traceOn and lastPublishedValue[sid] ~= value then
                 logf("trace", "derived %s=%d", tostring(sensor.name), value)
             end
-            publishSensorValue(sid, value, sensor, now)
+            local publish = armingPublishers[sid] or publishSensorValue
+            publish(sid, value, sensor, now)
         end
     end
 end
@@ -491,7 +498,8 @@ local function decodeFrame(data, now)
             val,ptr = dec(data, ptr + 2)
             if val and (passFresh or (sid ~= SID_ARMING_FLAGS and sid ~= SID_SYSTEM_STATUS)
                     or armedStateTrusted(val)) then
-                publishSensorValue(sid, val, sensor, now)
+                local publish = armingPublishers[sid] or publishSensorValue
+                publish(sid, val, sensor, now)
             end
         else
             break
@@ -521,7 +529,8 @@ local function decodeFrameTraced(data, now)
                     or armedStateTrusted(val)) then
                 -- Asked first so a change can be named; a refresh of an unchanged value is not one.
                 local changed = lastPublishedValue[sid] ~= val
-                publishSensorValue(sid, val, sensor, now)
+                local publish = armingPublishers[sid] or publishSensorValue
+                publish(sid, val, sensor, now)
                 if changed then
                     traceChanged[#traceChanged + 1] = tostring(sensor.name or sid) .. "=" .. tostring(val)
                 end
@@ -959,13 +968,13 @@ local function publishArmedSource(data, now, withStatus, newerArmed)
             if not armedStateTrusted(val) then return false, statusFound, statusArmed, false end
             if newerArmed and not armedBit(val) then return true, statusFound, statusArmed, false end
             if val then
-                publishSensorValue(sid, val, sensor, now)
+                publishArmingValue(sid, val, sensor, now)
                 singleAt[sid] = now
             end
             return true, statusFound, statusArmed, true
         elseif sid == SID_SYSTEM_STATUS and withStatus and not statusFound and armedStateTrusted(val) then
             statusFound, statusArmed = true, armedBit(val)
-            if val then publishSensorValue(sid, val, sensor, now) end
+            if val then publishArmingValue(sid, val, sensor, now) end
         end
     end
     walkOnly = false
