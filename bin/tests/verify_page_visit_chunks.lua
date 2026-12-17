@@ -112,6 +112,11 @@ local function walkArea(label)
   registry.release("alerts_setup_step_01_page", {})
   equal(registry.get("alerts_setup_step_02_page"), alertsPage, label .. " alerts setup step 2 opens the same page")
   registry.release("alerts_setup_step_02_page", {})
+  for n = 3, 5 do
+    local id = "alerts_setup_step_0" .. n .. "_page"
+    equal(registry.get(id), alertsPage, label .. " alerts setup step " .. n .. " opens the same page")
+    registry.release(id, {})
+  end
   equal(registry.endVisits("alerts_setup_menu"), 0, label .. " back on the alerts setup menu the visit goes on")
   equal(registry.endVisits("configuration_menu"), 1, label .. " leaving the alerts setup ends its visit")
 

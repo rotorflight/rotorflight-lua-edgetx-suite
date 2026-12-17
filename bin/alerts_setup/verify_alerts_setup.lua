@@ -64,8 +64,15 @@ if failures > 0 then
 end
 local tiles = manifest.menus.alerts_setup_menu.pages
 equal(tiles[1].menuId, "alerts_setup_page", "the suite's menu opens with the complete setup")
-equal(tiles[2].menuId == "alerts_setup_step_01_page" and tiles[3].menuId == "alerts_setup_step_02_page", true,
+equal(tiles[2].menuId == "alerts_setup_step_01_page" and tiles[3].menuId == "alerts_setup_step_02_page" and #tiles == 6, true,
   "the suite's menu lists each topic as a tile of its own")
+
+-- Every tile opens the topic it names, in the menu and in the page.
+for i, name in ipairs({ "battery", "link", "esc", "states", "connect" }) do
+  local tile = tiles[i + 1]
+  equal(tile.menuId, string.format("alerts_setup_step_%02d_page", i), "tile " .. i .. " opens topic " .. i)
+  equal(string.find(tile.title, "app.modules.alerts_setup." .. name, 1, true) ~= nil, true, "tile " .. i .. " is named " .. name)
+end
 
 local WIDTHS = dofile("bin/dashboard/edgetx_font_widths.lua")
 -- The assistant's buttons and the name of its switches cards, as each language has them.
@@ -79,8 +86,13 @@ for _, lang in ipairs({ "en", "de" }) do
 end
 local ALL = { "voltage_alert", "main_power_lost", "fuel_alerts", "battery_profile", "initial_fuel", "pack_not_full",
   "lq_alert", "telemetry_lost", "dropouts_alert", "tpwr_alert", "rssi_alert", "trss_alert", "rsnr_alert", "tsnr_alert",
-  "tpwr_limit" }
+  "tpwr_limit", "esc_temperature", "mcu_temperature", "esc_load", "arming_flags", "governor_state", "rescue_active",
+  "rescue_off", "model_announcement", "pid_profile", "rate_profile", "adjustment_events",
+  "governor_state_off", "governor_state_idle", "governor_state_spoolup", "governor_state_recovery",
+  "governor_state_active", "governor_state_thr_off", "governor_state_lost_hs", "governor_state_autorot",
+  "governor_state_bailout", "governor_state_bypass" }
 local BATTERY, LINK = "alerts_setup_step_01_page", "alerts_setup_step_02_page"
+local ESC, STATES, CONNECT = "alerts_setup_step_03_page", "alerts_setup_step_04_page", "alerts_setup_step_05_page"
 
 -- The three screens the suite targets: 800x480 (TX16S MK3), 480x320 (TX15, GX15), 480x272 (TX16S MK2).
 -- Each walk runs on a fresh host, with the radio's own glyph widths; an argument WxH runs that screen alone.
@@ -324,7 +336,10 @@ local function runAt(W, H, lang)
   end
   set(true)
   walk(BATTERY, "Battery", T.topic)
-  walk(LINK, "Link", T.finish)
+  walk(LINK, "Link", T.topic)
+  walk(ESC, "ESC", T.topic)
+  walk(STATES, "Flight States", T.topic)
+  walk(CONNECT, "Connect", T.finish)
   press(header())
   check(problems(), "", "the overview fits")
   -- The assistant has no `?`, its tile menu included; the menu above it keeps its own.
@@ -424,7 +439,7 @@ local function runAt(W, H, lang)
   open("alerts_setup_page")
   check(shows("Battery") and shows("Choose") and shows("(1/" .. select(3, place()) .. ")"), true,
     "the header names the topic, the card and its place")
-  check(shows("Topic 1/2"), true, "the header counts the topics")
+  check(shows("Topic 1/5"), true, "the header counts the topics")
   check(#all("toggle") >= 1 and shows("Switch on what you want to hear. Some alarms get a card with their levels."),
     true, "a switches card opens with what it is for")
   press(header())
@@ -477,7 +492,7 @@ local function runAt(W, H, lang)
   open(LINK)
   while select(2, place()) < select(3, place()) do press("Continue") end
   local last = all("toggle")
-  check(type(button("Finish")), "table", "with every alarm off the last switches card finishes the last topic")
+  check(type(button("Next topic")), "table", "with every alarm off the last switches card ends the topic")
   state.pendingBuildUI = false
   last[#last].set(1)
   check(state.pendingBuildUI == true, true, "the first alarm switched on there gives the topic more cards: the card is built again")
@@ -499,9 +514,14 @@ local function runAt(W, H, lang)
   end
   check(controls, 3, "Downlink SNR's three levels are all shown")
   check(#all("choice") == 1 and #all("toggle") == 1, true, "the last card holds Repeat and Haptic")
-  watchLeaving(); press("Finish")
-  check(events.tsnr_alert == true and left == 1, true, "Finish writes the change and leaves, with no card after it")
+  press("Next topic")
+  check(events.tsnr_alert == true and place() == 3, true, "the topic's end writes the change")
   events.tsnr_alert = false
+  open(CONNECT); all("toggle")[1].set(1)
+  while not button("Finish") do press("Continue") end
+  watchLeaving(); press("Finish")
+  check(events.model_announcement == true and left == 1, true, "Finish writes the change and leaves, with no card after it")
+  events.model_announcement = false
 
   open(BATTERY)
   events.voltage_alert = false
@@ -529,7 +549,7 @@ local function runAt(W, H, lang)
 
   -- Each switch that decides about cards does so in the press itself, whatever its Events page asks for:
   -- Pack Not Full has no row under it there, so that page has no reason to draw itself again.
-  for _, menuId in ipairs({ BATTERY, LINK }) do
+  for menuId, bring in pairs({ [BATTERY] = 4, [LINK] = 8, [ESC] = 3, [STATES] = 1 }) do
     set(false); open(menuId)
     local unmoved, pressedAny = "", 0
     while true do
@@ -558,7 +578,7 @@ local function runAt(W, H, lang)
       press("Continue")
     end
     check(unmoved, "", "every switch that brings cards moves the count at once")
-    check(pressedAny >= 4, true, "such switches were pressed (instrument)")
+    check(pressedAny, bring, "such switches were pressed (instrument)")
   end
   set(false)
 
@@ -628,6 +648,53 @@ local function runAt(W, H, lang)
       savePreferences = function() writes = writes + 1; if ok then return true end return false, "io" end,
       reportSave = function(o) if reports then reports[#reports + 1] = o end end })
   end
+  -- ── ESC & Temps, Flight States, Connect & Switching ──
+  -- What a topic's cards draw, the switches cards and the others apart.
+  local function tally(menuId)
+    local t = { switches = 0, toggle = 0, numberEdit = 0, choice = 0, texts = {}, titles = {} }
+    open(menuId)
+    while true do
+      local choose = shows("Choose")
+      for _, n in ipairs(screen()) do
+        if n.type == "toggle" and choose then t.switches = t.switches + 1
+        elseif t[n.type] then t[n.type] = t[n.type] + 1
+        elseif n.type == "label" then t.texts[plain(value(n.text))] = true end
+      end
+      local w = flow()
+      t.titles[w.cards[w.card].title] = true
+      if not button("Continue") then return t end
+      press("Continue")
+    end
+  end
+  events.esc_temperature = true
+  local seen = tally(ESC)
+  check(seen.switches, 3, "ESC asks for its three alarms")
+  check(seen.numberEdit == 0 and seen.choice == 1 and seen.toggle == 1, true, "ESC Temperature alone brings Repeat and Haptic but no levels: they are the model's")
+  check(seen.texts["Speaks the ESC temperature at its warning and critical levels. They are set under Settings > Audio > Events > ESC: radio-wide, or for a connected model its own."],
+    true, "its line says where the levels are set")
+  events.esc_temperature, events.mcu_temperature = false, true
+  seen = tally(ESC)
+  check(seen.numberEdit == 2 and seen.titles["MCU Temperature"], true, "MCU Temperature brings a card with its two levels")
+  set(false)
+  events.governor_state = true
+  seen = tally(STATES)
+  check(seen.switches == 4 and seen.toggle == 10 and seen.choice == 0, true,
+    "Flight States: four switches, the governor's ten states, no Repeat")
+  open(STATES)
+  while shows("Choose") do press("Continue") end
+  state.pendingBuildUI = false
+  all("toggle")[1].set(1)
+  check(shows("Governor") and state.pendingBuildUI ~= true, true, "a governor state changes without a build")
+  local governor = find(find(flow().step.save, "pages").governor.build, "ui").config
+  check(governor.governor_state_off == true and getPage().hasUnsavedChanges(), true, "its switch changes the state it names")
+  save(true)
+  check(events.governor_state_off, true, "and Save writes it")
+  set(false)
+  seen = tally(STATES)
+  check(seen.switches == 4 and seen.toggle == 0, true, "with the governor off there is no card of its states")
+  seen = tally(CONNECT)
+  check(seen.switches == 4 and seen.toggle + seen.numberEdit + seen.choice == 0, true, "Connect & Switching holds four switches and nothing else")
+
   open(LINK); edit()
   local reports = {}
   check(save(false, reports), false, "a failed write is reported as failed")
@@ -654,6 +721,39 @@ local function runAt(W, H, lang)
   save(true)
   check(events.lq_alert == true and events.lq_raise == true, true, "a row the topic does not draw stays as it is stored")
   events.lq_alert = false
+
+  -- The ESC temperature's own levels are not drawn either.
+  events.esc_threshold, events.esc_critical = 77, 97
+  open(ESC)
+  pages = find(flow().step.save, "pages")
+  ui = find(pages.esc.build, "ui")
+  ui.config.esc_threshold, ui.config.esc_critical, ui.config.mcu_temperature, ui.dirty = 60, 61, true, true
+  save(true)
+  check(events.mcu_temperature == true and events.esc_threshold == 77 and events.esc_critical == 97, true,
+    "the ESC topic leaves the ESC temperature's levels as they are stored")
+  events.mcu_temperature = false
+  -- Nor with a model connected that has levels of its own: neither store is touched.
+  local session = _G.rfsuite.session
+  local oldId, oldModel = session.mcu_id, session.modelPreferences
+  local store = { audio_events = { esc_threshold = 66, esc_critical = 88 } }
+  session.mcu_id, session.modelPreferences = "probe", store
+  open(ESC)
+  ui = find(find(flow().step.save, "pages").esc.build, "ui")
+  check(ui.config.esc_threshold, 66, "the page reads the model's level (instrument)")
+  ui.config.esc_threshold, ui.config.esc_critical, ui.config.mcu_temperature, ui.dirty = 60, 61, true, true
+  -- The host clears the session's model while no flight controller answers; it is connected again for the save.
+  session.mcu_id, session.modelPreferences = "probe", store
+  local realKeys = find(flow().step.save, "pages").esc.onSave
+  save(true)
+  local model = store.audio_events
+  check(events.mcu_temperature == true and model.esc_threshold == 66 and model.esc_critical == 88, true, "the model's levels stay")
+  check(events.esc_threshold == 77 and events.esc_critical == 97, true, "and the radio's")
+  -- The page's own save does write the model's level, so the instrument sees it.
+  session.mcu_id, session.modelPreferences = "probe", store
+  realKeys({ preferences = prefs, i18n = state.i18n, savePreferences = function() return true end })
+  check(model.esc_threshold, 60, "while the Events page's own save writes it (instrument)")
+  session.mcu_id, session.modelPreferences = oldId, oldModel
+  events.mcu_temperature = false
 
   -- One page of a topic cannot write: its message is the only one, and what it handed over goes back.
   events.fuel_alerts = false
@@ -765,6 +865,8 @@ local function runAt(W, H, lang)
   local setAll = set
   set = function(on) setAll(on); events.tpwr_limit = true end
   kept(LINK, "link", "tpwr_alert", "tpwr_max", 333, 100, "telemetry_lost")
+  kept(ESC, "esc", "esc_load", "esc_load_hold", 45, 30, "esc_temperature")
+  kept(ESC, "esc", "mcu_temperature", "mcu_threshold", 35, 40, "esc_temperature")
   set = setAll
   set(false)
 
@@ -885,6 +987,7 @@ local function runAt(W, H, lang)
   local SAVES = {
     { LINK, { { "link", "lq_alert" }, { "link", "telemetry_lost" } } },
     { BATTERY, { { "voltage", "voltage_alert" }, { "fuel", "fuel_alerts" }, { "connect", "pack_not_full" } } },
+    { CONNECT, { { "connect", "model_announcement" }, { "profiles", "pid_profile" }, { "adjustment", "adjustment_events" } } },
   }
   local function change(list)
     for _, r in ipairs(list) do edited(r[1], r[2], not configOf(r[1]).config[r[2]]) end

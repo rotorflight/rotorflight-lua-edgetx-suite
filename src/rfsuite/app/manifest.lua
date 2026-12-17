@@ -346,12 +346,18 @@ local manifest = {
       pages = {
         { id = "all", title = "@i18n(app.modules.alerts_setup.complete)@", menuId = "alerts_setup_page", icon = "@pages/settings/audio/icon.png", lockedWhileArmed = true },
         { id = "step_01", title = 1 .. ". " .. "@i18n(app.modules.alerts_setup.battery)@", menuId = "alerts_setup_step_01_page", icon = "@pages/settings/audio/icon.png", lockedWhileArmed = true },
-        { id = "step_02", title = 2 .. ". " .. "@i18n(app.modules.alerts_setup.link)@", menuId = "alerts_setup_step_02_page", icon = "@pages/settings/audio/icon.png", lockedWhileArmed = true }
+        { id = "step_02", title = 2 .. ". " .. "@i18n(app.modules.alerts_setup.link)@", menuId = "alerts_setup_step_02_page", icon = "@pages/settings/audio/icon.png", lockedWhileArmed = true },
+        { id = "step_03", title = 3 .. ". " .. "@i18n(app.modules.alerts_setup.esc)@", menuId = "alerts_setup_step_03_page", icon = "@pages/settings/audio/icon.png", lockedWhileArmed = true },
+        { id = "step_04", title = 4 .. ". " .. "@i18n(app.modules.alerts_setup.states)@", menuId = "alerts_setup_step_04_page", icon = "@pages/settings/audio/icon.png", lockedWhileArmed = true },
+        { id = "step_05", title = 5 .. ". " .. "@i18n(app.modules.alerts_setup.connect)@", menuId = "alerts_setup_step_05_page", icon = "@pages/settings/audio/icon.png", lockedWhileArmed = true }
       }
     },
     alerts_setup_page = { title = "@i18n(app.modules.alerts_setup.name)@", pages = {} },
     alerts_setup_step_01_page = { title = "@i18n(app.modules.alerts_setup.battery)@", pages = {} },
     alerts_setup_step_02_page = { title = "@i18n(app.modules.alerts_setup.link)@", pages = {} },
+    alerts_setup_step_03_page = { title = "@i18n(app.modules.alerts_setup.esc)@", pages = {} },
+    alerts_setup_step_04_page = { title = "@i18n(app.modules.alerts_setup.states)@", pages = {} },
+    alerts_setup_step_05_page = { title = "@i18n(app.modules.alerts_setup.connect)@", pages = {} },
     -- The whole run and its parts, side by side. The parts are not shortcuts into a walk: each
     -- opens the same assistant bounded to one section, with the same criteria and the same list.
     helicopter_setup_menu = {
