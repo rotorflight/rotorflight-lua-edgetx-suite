@@ -1,0 +1,1 @@
+- **Queued MSP requests stop on the dashboard pass that first publishes arming (`tasks/msp/runtime.lua`)**: Recheck current armed sensors before pumping queued work, clearing pending requests and saves before they can send. Idle passes do no additional sensor reads (#1323).

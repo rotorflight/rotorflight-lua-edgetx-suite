@@ -554,6 +554,10 @@ local function readArmedSources()
   local disarmed, disarmedCurrent = nil, nil
   for i = 1, #ARM_SOURCES do
     local ok, value, current = pcall(getSrcV, ARM_SOURCES[i])
+    -- A stopped probe must not turn a current arm into a missing source and allow a send.
+    if not ok and type(value) == "string" and string.find(value, "CPU limit", 1, true) then
+      error(value, 0)
+    end
     if ok and value ~= nil then
       local armed = armedFromValue(value)
       if armed ~= nil then
@@ -1387,8 +1391,7 @@ end
 --
 -- This is the queue half of tick(). Where something is queued the link is looked at as in tick(): a host
 -- can run passes that only pump. What a loss asks for stays with tick() -- here nothing is sent until that is done.
--- No arm handling, no version re-negotiation and no enqueueing of its own either, so running it a
--- second time in a pass cannot move any other state that tick() owns. It refuses where tick() would not have reached
+-- No version re-negotiation and no enqueueing of its own. It refuses where tick() would not have reached
 -- processQueue either, and while armed, where tick() reaches it only with a queue it has just
 -- cleared. It never initialises the runtime: a host that has not ticked yet has nothing queued
 -- to pump.
@@ -1409,6 +1412,18 @@ function Runtime.pump()
   if not state.armedKnown then return false end
   if state.unsupportedApi then return false end
   if type(state.queue.isProcessed) == "function" and state.queue:isProcessed() then return true end
+
+  -- Events can publish an arm after tick() read disarmed. Ask only with work queued, directly
+  -- from the radio: lib/armed.lua can still hold its earlier reading. Old rows do not count.
+  local armed, current = readArmedSources()
+  if armed and current ~= false then
+    -- Keep tick() checking the direct reading, and bar re-entrant sends from clear handlers.
+    state.readingArmed = true
+    state.lastArmed = true
+    state.queue:clear()
+    log("MSP paused while ARMED", "info")
+    return false
+  end
 
   state.queue:processQueue(nowSeconds())
   if not publishedStateIntact() then publish() end

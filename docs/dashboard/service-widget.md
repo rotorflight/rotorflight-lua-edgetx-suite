@@ -35,6 +35,11 @@ hand-over lines tell who did. From *DEBUG* up each hand-over has a line of its o
 EdgeTX keeps the screen layout per model, so the choice below is made once for every model you fly
 with RFSuite.
 
+MSP configuration traffic stops as soon as the background work publishes a current armed
+reading, including on the dashboard pass that first decodes it. Queued requests, including
+settings writes and EEPROM saves, are cleared rather than sent later in that pass. An armed
+reading left over from before a link loss does not count as a new arm. MSP resumes after disarm.
+
 ## Which widget to add
 
 | You want … | Add | Setup of the background service |
