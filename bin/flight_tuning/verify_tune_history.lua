@@ -43,6 +43,7 @@ local files = {}
 local renameFails = {}         -- source path -> true: that rename answers an error
 local openFails = {}           -- path -> n: the next n opens for reading answer nil
 local renames = {}
+local cardRoom = nil           -- a full card: the bytes a file written now may still take
 
 io.open = function(path, mode)
   mode = mode or "r"
@@ -64,6 +65,11 @@ io.read = function(f, n)
 end
 io.write = function(f, ...)
   for i = 1, select("#", ...) do files[f.path] = files[f.path] .. tostring((select(i, ...))) end
+  if cardRoom and #files[f.path] > cardRoom then
+    -- A full card: what fits is written, and the write answers an error
+    files[f.path] = string.sub(files[f.path], 1, cardRoom)
+    return nil, "disk full"
+  end
   return f
 end
 io.close = function() return true end
@@ -102,6 +108,7 @@ local function reset()
   for k in pairs(renameFails) do renameFails[k] = nil end
   for k in pairs(openFails) do openFails[k] = nil end
   for i = #renames, 1, -1 do renames[i] = nil end
+  cardRoom = nil
 end
 
 -- Three decoded simulator replies with these overrides on every axis
@@ -1531,6 +1538,26 @@ do
 end
 
 do
+  -- The card runs full in the middle of the write: the flights saved before stay as they were, the
+  -- new one is not taken for saved and the flight controller keeps its numbers
+  fresh()
+  flyThrough(140)
+  local before = files[HISTORY]
+  cardRoom = 300
+  rig.reply.seconds = 150
+  rig.clock = rig.clock + 60
+  update(true)
+  update(false)
+  local asked = pump(nil, nil, 120)
+  check("a card that runs full during the write: not told as saved, the flights before kept, nothing cleared",
+    asked == "roll,pitch,yaw" and files[HISTORY] == before and rig.capture().saved == 1
+    and rig.states[#rig.states] == "unsaved", asked .. " / saved " .. tostring(rig.capture().saved))
+  cardRoom = nil
+  asked = flyThrough(160)
+  check("(control) with room again the next disarm saves", asked == "roll,pitch,yaw,clear" and #lines() == 7, asked)
+end
+
+do
   -- A history over the read cap: the same three tries, then the note
   fresh()
   flyThrough(140)
@@ -2570,6 +2597,49 @@ do
     and kept(axisOf()), asked .. " / " .. say(axisOf()))
 end
 
+do
+  -- Armed between the answer and the save: the next flight is another one, so its own answer counts
+  local FIRST = { pid = 3, rate = 2, polar = 1, ring = 80, relax = 1 }
+  local SECOND = { pid = 1, rate = 1, polar = 0, ring = 150, relax = 2 }
+  fresh()
+  rig.flown = FIRST
+  rig.reply.seconds = 100
+  update(true)
+  update(false)
+  for _ = 1, 200 do
+    if #rig.flownAsked > 0 then break end
+    rig.clock = rig.clock + 0.5
+    rig.pass()
+    while rig.requests[1] do rig.answer(rig.take()) end
+  end
+  check("(setup) the profiles flown are answered and the flight is not saved yet", #rig.flownAsked == 1
+    and files[HISTORY] == nil)
+  update(true)
+  rig.flown = SECOND
+  flyThrough(160)
+  local flights = tuneHistory.read(MCU)
+  local a = flights[1] and flights[1].axes[1] or {}
+  check("armed before the save: the next flight is asked for its own profiles and saved under them",
+    #flights == 1 and #rig.flownAsked == 2 and a.pidProfile == 1 and a.rateProfile == 1 and a.cyclicRing == 150
+    and a.relaxType == 2, #flights .. " flights, asked " .. #rig.flownAsked .. ", PID " .. tostring(a.pidProfile)
+    .. " rates " .. tostring(a.rateProfile))
+end
+
+do
+  -- What the capture asks is not the open page's: filed under the page's name, a request would be
+  -- meant for the flight controller the page was read from, and dropped after a lost link
+  fresh()
+  rig.flown = { pid = 3, rate = 2, polar = 1, ring = 80, relax = 1 }
+  local add, unnamed = rig.mspState.queue.add, {}
+  rig.mspState.queue.add = function(q, msg)
+    if msg.client ~= "events" then unnamed[#unnamed + 1] = rig.name(msg) end
+    return add(q, msg)
+  end
+  flyThrough(147)
+  check("every request of the capture names its own client", #rig.flownAsked == 1 and #unnamed == 0,
+    table.concat(unnamed, ","))
+end
+
 -- ---------------------------------------------------------------------------
 print("Differences from the Ethos suite: owed work stays with its flight controller (#988)")
 -- ---------------------------------------------------------------------------
@@ -2644,6 +2714,36 @@ do
   asked = pump()
   check("the same statistics read again before their clear are not saved twice, and cleared then",
     asked == "roll,pitch,yaw,clear" and #tuneHistory.read(MCU) == 1, asked .. " / " .. #tuneHistory.read(MCU) .. " flights")
+
+  -- One flight saved, its clear never answered; then a second reading of the same 147 s
+  local LOST = { clear = { n = 3, reason = "timeout" } }
+  local function secondReading(flown, change)
+    fresh()
+    rig.flown = flown
+    rig.reply.releases = 20
+    update(true)
+    update(false)
+    pump(LOST, nil, 60)
+    LOST.clear.n = 3
+    change()
+    local again = flyThrough(147)
+    local flights = tuneHistory.read(MCU)
+    local last = flights[#flights] or {}
+    rig.reply.releases = nil
+    return #flights, again .. " / " .. #flights .. " flights, last on " .. tostring(last.pidProfile) .. "/"
+      .. tostring(last.rateProfile), last
+  end
+  local TWO, ONE = { pid = 2, rate = 2, polar = 0, ring = 150, relax = 2 }, { pid = 1, rate = 1, polar = 0, ring = 150, relax = 2 }
+  local n, say, last = secondReading(TWO, function() rig.flown = ONE end)
+  check("a flight of the same length on other profiles is another flight: saved before the clear",
+    n == 2 and last.pidProfile == 1 and last.rateProfile == 1, say)
+  n, say = secondReading(TWO, function() rig.reply.releases = 21 end)
+  check("so is one of the same length with other counts", n == 2, say)
+  n, say = secondReading(TWO, function() rig.session.activeProfile = 1 end)
+  check("(control) the same profiles flown, tune and counts read again are not saved twice", n == 1, say)
+  n, say = secondReading(nil, function() rig.session.activeProfile = 1 end)
+  check("firmware that does not name the profiles: the same reading after a switch on the ground is not saved twice",
+    n == 1, say)
 end
 
 -- ---------------------------------------------------------------------------
