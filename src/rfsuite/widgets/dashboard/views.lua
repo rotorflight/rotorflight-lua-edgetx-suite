@@ -992,19 +992,20 @@ function M.reporter(widget, id)
   local report
   report = function(value)
     if failed or session.runs ~= runs or runs[id] ~= report then return end
-    if value == "failed" then failed = true end
     local status = session.status
     if status == nil then
       status = {}
       session.status = status
     end
-    if status[id] == value then return end
+    if status[id] == value and value ~= "failed" then return end
     status[id] = value
     -- A theme draws the outcome, so a new one is a new picture.
     if widget._viewStack == session then
       widget.built = false
       widget.renderKey = nil
     end
+    -- Last: a report that is stopped before can be made once more (queue.lua) and is drawn then.
+    if value == "failed" then failed = true end
   end
   runs[id] = report
   return report

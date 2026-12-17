@@ -341,8 +341,10 @@ end
 --
 -- The armed guard is here and nowhere else. `opts.reason` only reaches the log line, so that a
 -- write in the log can be told from the quick menu's. `opts.answer(ok)`, where given, is called
--- once: true when the EEPROM write has been answered, false when either message is given up --
--- out of retries, timed out or dropped by a clear of the queue.
+-- once, and once more where the instruction limit stopped it: true when the EEPROM write has been
+-- answered, false when either message is given up -- out of retries, timed out or dropped by a clear
+-- of the queue. `opts.link`: the link the battery configuration was read on; the profile is written to
+-- that flight controller only.
 function M.applyProfile(index0, opts)
   local reason = (type(opts) == "table" and type(opts.reason) == "string") and opts.reason or "battery pick"
 
@@ -380,22 +382,27 @@ function M.applyProfile(index0, opts)
   end
 
   local answer = (type(opts) == "table" and type(opts.answer) == "function") and opts.answer or nil
-  local answered = false
+  -- The first outcome stands. Noted as told only once `answer` is through: a call stopped in it comes again (queue.lua).
+  local answered, outcome = false, nil
   local function settle(ok)
     if answered then return end
-    answered = true
+    if outcome == nil then outcome = ok end
+    ok = outcome
     log(string.format("profile write %s (%s): profile %d", ok and "answered" or "given up", reason, index + 1),
       ok and "info" or "warn")
     if answer then answer(ok) end
+    answered = true
   end
   local function givenUp() settle(false) end
 
+  local link = type(opts) == "table" and opts.link or nil
   -- Named, so that the writes are not taken for ones of the page that is open (tasks/msp/runtime.lua).
   state.queue:add({
     client = "battery-pick",
     command = api.writeCommand,
     payload = api.buildWritePayload({ batteryProfile = index }),
     simulatorResponse = {},
+    forLink = link,
     errorHandler = givenUp
   })
   state.queue:add({
@@ -404,6 +411,7 @@ function M.applyProfile(index0, opts)
     payload = eeprom.buildWritePayload({}),
     simulatorResponse = {},
     isWrite = true,
+    forLink = link,
     processReply = function() settle(true) end,
     errorHandler = givenUp
   })

@@ -1237,7 +1237,7 @@ local function runtimeLocal(fn, name, seen)
   end
 end
 -- After the landing of such a flight: the menus write nothing and erase nothing before the board has answered, or the start
--- screen's own timeout is over; what is spoken does not wait.
+-- screen's own timeout is over; what is spoken does not wait. The link knows no board before it has answered itself.
 for _, answers in ipairs({ true, false }) do
   local name = "menus after the landing, the board " .. (answers and "answers" or "does not answer")
   local widget, mcu = connected("dashboard", true)
@@ -1250,7 +1250,7 @@ for _, answers in ipairs({ true, false }) do
   lose(widget, 10)
   local back = w.cycle
   run(widget, 80)
-  check(_G.rfsuite.session.mcu_id == mcu and msp().versionReadCompleted ~= true, name .. ": the settings are back, the board has not answered")
+  check(_G.rfsuite.session.mcu_id == mcu and msp().link.id == nil, name .. ": the settings are back, the link knows no board")
   -- Over the radio-wide level as well: the model's own goes with the landing.
   w.armed, w.esc = false, 150
   w.drop[MSP_API_VERSION] = true
@@ -1269,12 +1269,12 @@ for _, answers in ipairs({ true, false }) do
     cycle(widget)
     if offered() then
       openAt = openAt or w.cycle
-      if msp().versionReadCompleted ~= true and w.cycle - back < 250 then early = early + 1 end
+      if msp().link.id == nil and w.cycle - back < 250 then early = early + 1 end
     end
   end
   check(widget.connectionReady == true, name .. ": the dashboard is open (control)")
   check(early == 0, name .. ": nothing offered before", tostring(early))
-  check(openAt ~= nil and (answers and msp().versionReadCompleted == true or not answers and openAt - back >= 250), name .. ": offered after it", tostring(openAt and openAt - back))
+  check(openAt ~= nil and (answers and msp().link.id == mcu or not answers and openAt - back >= 250), name .. ": offered after it", tostring(openAt and openAt - back))
   check(spoken("esctemp", landed, landed + 100) >= 1, name .. ": an ESC far too hot is spoken meanwhile")
 end
 -- A model that keeps the suite's fuel figures off the radio's telemetry keeps them off after a loss in flight as well, while

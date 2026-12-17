@@ -2091,6 +2091,8 @@ local function batteryPickApplyStep(self)
   -- has arrived all the same, so the pack is recorded, and only a picker still up is closed.
   local written = self._batteryPickWritten
   if written ~= nil then
+    -- Taken: an answer that comes again from here on is that of a pick that is over, and records nothing.
+    pick.writing = nil
     self._batteryPickWritten = nil
     pick.boardProfile = written.target
     -- Armed since the answer: a pack recorded now would be written against the flight in progress.
@@ -2183,12 +2185,14 @@ local function batteryPickApplyStep(self)
   -- picked twice.
   local write = { press = press }
   pick.writing = write
-  local queued, why = BatteryPick.applyProfile(target, { reason = "battery pick", answer = function(ok)
+  local config = self.state.battery_config
+  local link = type(config) == "table" and config.link or nil
+  local queued, why = BatteryPick.applyProfile(target, { reason = "battery pick", link = link, answer = function(ok)
     if self.state.batteryPick ~= pick or pick.writing ~= write then
       widgetLog(self, "battery pick answer ignored: the pick was replaced", "debug")
       return
     end
-    pick.writing = nil
+    -- Let go of last: where this is stopped in between, it is called once more and has to come through then.
     if ok then
       widgetLog(self, "battery pick: profile " .. tostring(target) .. " written", "debug")
       self._batteryPickWritten = { id = id, target = target, press = press }
@@ -2197,6 +2201,7 @@ local function batteryPickApplyStep(self)
       pick.applied = "failed"
       if press ~= nil then press.report("failed") end
     end
+    pick.writing = nil
   end })
   -- A queued write can still be dropped, so the board's answer from the load no longer says which
   -- profile it is on. Forgotten rather than set to the target: the next pick then always writes.
