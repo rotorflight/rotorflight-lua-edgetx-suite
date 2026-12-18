@@ -10,7 +10,7 @@ local LIMIT, MAX_PASSES = 20000, 100
 assert(#arg == 0 or (#arg == 1 and arg[1] == "--self-test"), "unknown option")
 
 local files = {}
-local command = package.config:sub(1, 1) == "\\" and 'dir /b "' or 'ls -1 "'
+local command = string.sub(package.config, 1, 1) == "\\" and 'dir /b "' or 'ls -1 "'
 local pipe = assert(io.popen(command .. SRC .. API_DIR .. '"'))
 for name in pipe:lines() do files[#files + 1] = name end
 assert(pipe:close())
@@ -18,25 +18,38 @@ assert(pipe:close())
 local ticks = 0
 function getTime() return ticks end
 local function loadFromDisk(path, mode)
-  assert(path:sub(1, #CORE + 1) == CORE .. "/", "unexpected core path: " .. path)
-  return loadfile(SRC .. path:sub(#CORE + 2), mode)
+  assert(string.sub(path, 1, #CORE + 1) == CORE .. "/", "unexpected core path: " .. path)
+  return loadfile(SRC .. string.sub(path, #CORE + 2), mode)
 end
 
 local function newWorld(interruptName)
   ticks = 0
   local cache = {}
   local stats = { uncachedLoads = 0, cache = cache, stopped = nil }
+  local queue = {
+    messages = {},
+    clears = 0,
+    add = function(self, message) self.messages[#self.messages + 1] = message end,
+    clear = function(self)
+      self.messages = {}
+      self.clears = self.clears + 1
+    end,
+  }
+  stats.queue = queue
   _G.rfsuite = { paths = { core = CORE }, preferences = { general = { debug_level = "debug" } }, utils = {} }
   function loadScript(path, mode)
+    if path == CORE .. "/tasks/msp/runtime.lua" then
+      return function() return { getState = function() return { queue = queue } end } end
+    end
     if cache[path] then return cache[path] end
     local chunk, err = loadFromDisk(path, _G.rfsuite.loadMode or mode)
-    if chunk and not (path:find("/app/pages/", 1, true) and path:sub(-9) == "/page.lua") then
+    if chunk and not (string.find(path, "/app/pages/", 1, true) and string.sub(path, -9) == "/page.lua") then
       cache[path] = chunk
     end
     return chunk, err
   end
   _G.rfsuite.utils.loadScriptUncached = function(path, mode)
-    if path:sub(1, #API_PREFIX) == API_PREFIX then
+    if string.sub(path, 1, #API_PREFIX) == API_PREFIX then
       stats.uncachedLoads = stats.uncachedLoads + 1
       assert(mode == (_G.rfsuite.loadMode or "bt"), "wrong discovery load mode")
       if interruptName and not stats.stopped and path == API_PREFIX .. interruptName .. ".lua" then
@@ -56,14 +69,14 @@ newWorld()
 local expected = {}
 local excludedEsc, excludedNoParse, moduleCount = 0, 0, 0
 for _, file in ipairs(files) do
-  if file:sub(-4) == ".lua" and file ~= "api_template.lua" then
+  if string.sub(file, -4) == ".lua" and file ~= "api_template.lua" then
     moduleCount = moduleCount + 1
     local api = assert(loadfile(SRC .. API_DIR .. "/" .. file))()
     if type(api) == "table" and api.command ~= nil then
-      local name = file:sub(1, -5)
+      local name = string.sub(file, 1, -5)
       if type(api.parse) ~= "function" then
         excludedNoParse = excludedNoParse + 1
-      elseif api.command == 217 or name:match("^esc_parameters_") then
+      elseif api.command == 217 or string.match(name, "^esc_parameters_") then
         excludedEsc = excludedEsc + 1
       else
         expected[#expected + 1] = name
@@ -109,6 +122,13 @@ local function choiceOf(children)
   error("build did not draw the API choice")
 end
 
+local function testButtonOf(children)
+  for _, child in ipairs(children) do
+    if child.type == "button" then return child end
+  end
+  error("build did not draw the Test button")
+end
+
 local function heapKb()
   collectgarbage("collect")
   return collectgarbage("count")
@@ -121,7 +141,7 @@ local function run(label, twins, source, wakeLimit, interruptName)
   for i = #files, 1, -1 do
     local file = files[i]
     entries[#entries + 1] = file
-    if twins and file:sub(-4) == ".lua" then entries[#entries + 1] = file .. "c" end
+    if twins and string.sub(file, -4) == ".lua" then entries[#entries + 1] = file .. "c" end
   end
   function dir(path)
     assert(path == CORE .. "/" .. API_DIR, "unexpected directory: " .. path)
@@ -165,14 +185,7 @@ local function run(label, twins, source, wakeLimit, interruptName)
     local reason = build()
     if reason then return reason end
     if revisit then
-      local button
-      for _, child in ipairs(ctx.children) do
-        if child.type == "button" then
-          button = child
-          break
-        end
-      end
-      assert(button, "build did not draw the Test button")
+      local button = testButtonOf(ctx.children)
       reason = call("pending Test press", button.press)
       if reason then return reason end
       if rebuilds ~= 0 then return "pending Test press requested a rebuild" end
@@ -191,7 +204,7 @@ local function run(label, twins, source, wakeLimit, interruptName)
     local count = (#actual == 1 and actual[1] == "") and 0 or #actual
     local cachedApis = 0
     for path in pairs(stats.cache) do
-      if path:sub(1, #API_PREFIX) == API_PREFIX then cachedApis = cachedApis + 1 end
+      if string.sub(path, 1, #API_PREFIX) == API_PREFIX then cachedApis = cachedApis + 1 end
     end
     if not revisit and count > 0 then
       local after = heapKb()
@@ -216,7 +229,7 @@ local function run(label, twins, source, wakeLimit, interruptName)
       return string.format("choice has %d of %d APIs", count, #wanted)
     end
     for _, name in ipairs(actual) do
-      if name:match("^esc_parameters_") then return "choice contains ESC API " .. name end
+      if string.match(name, "^esc_parameters_") then return "choice contains ESC API " .. name end
     end
     for i, name in ipairs(wanted) do
       if actual[i] ~= name then
@@ -252,6 +265,52 @@ local function run(label, twins, source, wakeLimit, interruptName)
       label .. (revisit and " (revisit, pending Test press)" or ""), count, passes, worst, worstWake, steady))
   end
 
+  local function verifyReplies()
+    local names = choiceOf(ctx.children).values
+    local queue = stats.queue
+    local skipped = 0
+    local handlerMax, buildMax, totalMax = 0, 0, 0
+    local handlerApi, buildApi, totalApi
+    for i, name in ipairs(names) do
+      local api = assert(loadfile(SRC .. API_DIR .. "/" .. name .. ".lua"))()
+      local choice = choiceOf(ctx.children)
+      choice.set(i)
+      assert(choice.get() == i, name .. ": could not select API")
+      local clears = queue.clears
+      local reason = call(name .. " Test press", testButtonOf(ctx.children).press)
+      if reason then return reason end
+      assert(queue.clears == clears + 1 and #queue.messages == 1, name .. ": expected one queued read")
+      local message = queue.messages[1]
+      assert(message.command == api.command, name .. ": wrong queued command")
+      assert(message.payload == nil or (type(message.payload) == "table" and next(message.payload) == nil),
+        name .. ": read has a payload")
+      assert(not message.isWrite, name .. ": read marked as write")
+      if not api.simulatorResponse then
+        skipped = skipped + 1
+        -- Release the pending request as the simulator does when a read has no fixture.
+        message.errorHandler(message, "no_simulator_response")
+      else
+        local beforeReply = rebuilds
+        local handlerCost, hit, ok, err = underLimit(LIMIT, message.processReply, message, api.simulatorResponse)
+        worst = math.max(worst, handlerCost)
+        if hit then return string.format("%s reply handler hit instruction limit (%d)", name, handlerCost) end
+        assert(ok, name .. " reply handler failed: " .. tostring(err))
+        assert(rebuilds == beforeReply + 1, name .. ": reply did not request a rebuild")
+        ctx.children = {}
+        local buildCost
+        reason, buildCost = call(name .. " reply build", page.build)
+        if reason then return reason end
+        if handlerCost > handlerMax then handlerMax, handlerApi = handlerCost, name end
+        if buildCost > buildMax then buildMax, buildApi = buildCost, name end
+        if handlerCost + buildCost > totalMax then
+          totalMax, totalApi = handlerCost + buildCost, name
+        end
+      end
+    end
+    print(string.format("%s: %d replies checked, %d skipped (no simulatorResponse); worst handler %s %d, worst build %s %d, worst combined %s %d",
+      label, #names - skipped, skipped, handlerApi, handlerMax, buildApi, buildMax, totalApi, totalMax))
+  end
+
   before = heapKb()
   page = (source and assert(load(source, "@" .. PAGE)) or assert(loadfile(PAGE)))()
   local reason = visit()
@@ -259,6 +318,7 @@ local function run(label, twins, source, wakeLimit, interruptName)
     reason = call("close", page.onClose) or visit(true)
   end
   if not reason and interruptName then reason = "instruction stop was not injected" end
+  if not reason then reason = verifyReplies() end
   if reason then print(string.format("FAIL %s: %s (%d wakeups, worst call %d)", label, reason, passes, worst)) end
   return reason, worstWake
 end
@@ -273,7 +333,7 @@ if arg[1] == "--self-test" then
   local f = assert(io.open(PAGE, "rb"))
   local source = f:read("a")
   f:close()
-  local shadowed, changed = source:gsub("return M%s*$", [[
+  local shadowed, changed = string.gsub(source, "return M%s*$", [[
 function M.wakeup()
   local now = nowSeconds()
   if ui.loading and AsyncLoadUi and type(AsyncLoadUi.isTimedOut) == "function" and AsyncLoadUi.isTimedOut(ui, now) then
@@ -287,23 +347,41 @@ return M
   local reason = run("shadowed wakeup control", false, shadowed)
   assert(reason == string.format("choice has 0 of %d APIs", #expected), "shadowing control did not fail as expected")
   reason = run("lower instruction limit control", false, nil, worstWake - 1)
-  assert(reason and reason:find("wakeup hit instruction limit", 1, true), "limit control did not fail as expected")
-  local unfiltered, removed = source:gsub(" and not isEscApi%(apiName, api%.command%)", "")
+  assert(reason and string.find(reason, "wakeup hit instruction limit", 1, true), "limit control did not fail as expected")
+  local unfiltered, removed = string.gsub(source, " and not isEscApi%(apiName, api%.command%)", "")
   assert(removed == 1, "could not remove the ESC filter")
   reason = run("ESC filter removed control", false, unfiltered)
   assert(reason == string.format("choice has %d of %d APIs", #expected + excludedEsc, #expected),
     "ESC filter control did not fail as expected")
-  local writeOnly, removedParse = source:gsub(' and type%(api%.parse%) == "function"', "")
+  local writeOnly, removedParse = string.gsub(source, ' and type%(api%.parse%) == "function"', "")
   assert(removedParse == 1, "could not remove the parse filter")
   reason = run("parse filter removed control", false, writeOnly)
   assert(reason == "choice contains write-only APIs: reboot, eeprom_write, set_pid_profile",
     "parse filter control did not fail as expected")
-  local cached, removedUncached = source:gsub("local loader = utils and utils%.loadScriptUncached", "local loader = loadScript")
+  local cached, removedUncached = string.gsub(source, "local loader = utils and utils%.loadScriptUncached", "local loader = loadScript")
   assert(removedUncached == 1, "could not restore the caching loader")
   reason = run("caching loader control", false, cached)
   assert(reason == "discovery retained " .. moduleCount .. " cached API chunks",
     "caching loader control did not fail as expected")
-  print("Self-test passed: all five controls detected")
+  local oldSort, restoredKeys = string.gsub(source, "local ROW_ORDER_RANK = [^\r\n]+",
+    'local ROW_ORDER_KEYS = { "status", "info", "error", "value" }')
+  local restoredComparator
+  oldSort, restoredComparator = string.gsub(oldSort, "table%.sort%(keys%)%s+local priority, count = {}, 0.-return ordered", [[table.sort(keys, function(a, b)
+    local rankA = #ROW_ORDER_KEYS + 1
+    local rankB = #ROW_ORDER_KEYS + 1
+    for i = 1, #ROW_ORDER_KEYS do
+      if ROW_ORDER_KEYS[i] == a then rankA = i end
+      if ROW_ORDER_KEYS[i] == b then rankB = i end
+    end
+    if rankA ~= rankB then return rankA < rankB end
+    return a < b
+  end)
+  return keys]])
+  assert(restoredKeys == 1 and restoredComparator == 1, "could not restore the old comparator")
+  reason = run("old comparator control", false, oldSort)
+  assert(reason == "led_strip_modecolor reply handler hit instruction limit (" .. LIMIT .. ")",
+    "old comparator control did not fail as expected")
+  print("Self-test passed: all six controls detected")
 end
 
 print("API tester list checks passed")

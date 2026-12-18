@@ -22,7 +22,7 @@ local AsyncLoadUi = nil
 
 local API_DIR = _G.rfsuite.paths.core .. "/tasks/msp/api"
 
-local ROW_ORDER_KEYS = { "status", "info", "error", "value" }
+local ROW_ORDER_RANK = { status = 1, info = 2, error = 3, value = 4 }
 
 local ui = {
   loaded = false,
@@ -121,19 +121,28 @@ end
 local function sortedKeys(tbl)
   local keys = {}
   for k in pairs(tbl or {}) do
-    keys[#keys + 1] = tostring(k)
+    local key = tostring(k)
+    if key ~= "buffer" then keys[#keys + 1] = key end
   end
-  table.sort(keys, function(a, b)
-    local rankA = #ROW_ORDER_KEYS + 1
-    local rankB = #ROW_ORDER_KEYS + 1
-    for i = 1, #ROW_ORDER_KEYS do
-      if ROW_ORDER_KEYS[i] == a then rankA = i end
-      if ROW_ORDER_KEYS[i] == b then rankB = i end
+  -- Default string comparisons stay in C, leaving the priority ordering to a single pass.
+  table.sort(keys)
+  local priority, count = {}, 0
+  for i = 1, #keys do
+    local key = keys[i]
+    local rank = ROW_ORDER_RANK[key]
+    if rank then
+      priority[rank] = key
+    else
+      count = count + 1
+      keys[count] = key
     end
-    if rankA ~= rankB then return rankA < rankB end
-    return a < b
-  end)
-  return keys
+  end
+  local ordered = {}
+  for rank = 1, 4 do
+    if priority[rank] then ordered[#ordered + 1] = priority[rank] end
+  end
+  table.move(keys, 1, count, #ordered + 1, ordered)
+  return ordered
 end
 
 local function ensureUiDeps()
@@ -345,7 +354,6 @@ local function enqueueApiRead(apiName)
     local keys = sortedKeys(parsed)
     for i = 1, #keys do
       local key = keys[i]
-      if key ~= "buffer" then
       local value = parsed[key]
       if type(value) == "table" then
         value = "<table>"
@@ -357,16 +365,15 @@ local function enqueueApiRead(apiName)
         value = tostring(value)
       end
       rows[#rows + 1] = { label = key, value = value }
-      end
     end
 
-    local displayFieldCount = #rows
+    local fieldCount = #rows
     if #rows == 0 then
       rows[1] = { label = tr("label_info", "Info"), value = tr("msg_read_completed_zero", "Read completed with 0 fields") }
     end
 
-    setInfoRows(rows, displayFieldCount)
-    setStatus(tr("status_ok", "OK") .. ": " .. tostring(displayFieldCount) .. " " .. tr("label_fields", "fields"))
+    setInfoRows(rows, fieldCount)
+    setStatus(tr("status_ok", "OK") .. ": " .. tostring(fieldCount) .. " " .. tr("label_fields", "fields"))
     ui.activeRequest = nil
     requestRebuild()
   end
