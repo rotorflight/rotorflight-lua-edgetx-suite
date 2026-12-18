@@ -1,0 +1,559 @@
+-- One stop at each instruction of the save pipeline over a whole save, as EdgeTX makes it at its
+-- instruction limit, and the passes after it run on. Offline, from the repository root:
+--
+--   lua5.3 bin/msp/verify_save_pipeline_stopped.lua [another save_pipeline.lua]
+--
+-- The real pipeline and the real MSP queue run against a scripted flight controller. After every stop:
+--   a  the run ends;
+--   b  a notice, or the entry held for the page, says how;
+--   c  the page's onDone has been called;
+--   d  wakeup() raises nothing but the stop;
+--   e  the flight controller is restarted once at most;
+--   f  what is reported is true: "done" only with both values and the commit stored; "failed" of a save the
+--      flight controller would have taken only where nothing was sent; a restart only and always after the
+--      commit's own reply; one command at most is sent once more, and none after a stop in the ending.
+-- Exit status: 0 green, 1 a failed check.
+local PATH = (arg and arg[1]) or "src/rfsuite/tasks/msp/save_pipeline.lua"
+local STOP = "CPU limit, put in by this test"
+local newQueue = assert(loadfile("src/rfsuite/tasks/msp/queue.lua"))
+local newPipeline = assert(loadfile(PATH))
+local WRITE1, WRITE2, EEPROM, REBOOT, TX_INFO, STATUS = 78, 91, 250, 68, 187, 101
+local statusReply = {}
+for i = 1, 21 do statusReply[i] = 0 end
+local apis = {}
+for _, name in ipairs({ "eeprom_write", "reboot", "tx_info", "status" }) do
+  local path = "tasks/msp/api/" .. name .. ".lua"
+  apis[path] = assert(loadfile("src/rfsuite/" .. path))
+end
+
+local function newWorld(kind)
+  local w = { time = 0, rtc = 1, silentUntil = 0, writes = {}, stored = {}, sends = 0, count = {},
+    reboots = 0, clockWrites = 0, savedCalls = 0, callbacks = 0, completedCallbacks = 0, ordinary = {}, wakeErrors = 0 }
+  local reply, onconnectUntil
+  local transport = {
+    sendRequest = function(cmd, payload)
+      w.sends = w.sends + 1
+      w.count[cmd] = (w.count[cmd] or 0) + 1
+      if w.time < w.silentUntil then return true end
+      if cmd == REBOOT then
+        w.reboots = w.reboots + 1
+        w.rtc, w.silentUntil = 0, w.time + (kind.slowRestart and 1700 or 250)
+        w.writes = { w.stored[1], w.stored[2] }
+      else
+        local buf = {}
+        if cmd == WRITE1 then w.writes[1] = payload[1]
+        elseif cmd == WRITE2 then
+          if kind.silentWrite then return true end
+          w.writes[2] = payload[1]
+        elseif cmd == EEPROM then
+          if kind.refuses and w.count[EEPROM] == 1 then
+            reply = { cmd, buf, true }
+            return true
+          end
+          w.stored = { w.writes[1], w.writes[2] }
+        elseif cmd == TX_INFO then
+          buf = { 0, w.rtc }
+        elseif cmd == STATUS then buf = statusReply
+        else error("unexpected MSP command " .. tostring(cmd)) end
+        reply = { cmd, buf }
+      end
+      return true
+    end,
+    pollReply = function()
+      if not reply then return end
+      local cmd, buf, refused = reply[1], reply[2], reply[3]
+      reply = nil
+      if cmd == EEPROM and not refused then w.commitAnswered = true end
+      return cmd, buf, refused
+    end,
+  }
+  local function logf(_, _, fmt, ...)
+    if string.find(fmt, " handler raised", 1, true) or string.find(fmt, "onDone failed", 1, true) then
+      local err = select(select("#", ...), ...)
+      if err ~= STOP then w.ordinary[#w.ordinary + 1] = string.format(fmt, ...) end
+    end
+  end
+  local link = {}
+  w.queue = newQueue().new(transport, { maxRetries = 1, interMessageDelay = 0.1, linkNow = function() return link end,
+    logf = function(level, fmt, ...) logf(nil, level, fmt, ...) end })
+  local add = w.queue.add
+  function w.queue:add(msg)
+    w.lastAdded = msg
+    -- The commit's answer came at its last try: stopped in it, the queue has none left and gives it up.
+    if kind.oneCommit and msg.command == EEPROM then msg.maxRetries = 0 end
+    if msg.command == EEPROM then
+      local giveUp = msg.errorHandler
+      msg.errorHandler = function(given, reason)
+        local active = w.shared.run
+        if active and active.waitsFor == given and given.buf then w.givenUp = true end
+        return giveUp(given, reason)
+      end
+    end
+    return add(self, msg)
+  end
+  local msp = { queue = w.queue, values = { mcuId = "board" }, lastConnected = true }
+  -- The link goes for a second, and the same flight controller comes back. Nothing is sent in between, and what was
+  -- queued before is dropped, again on the next pass where that was stopped (tasks/msp/runtime.lua).
+  function w.loseLink()
+    link, reply, msp.lastConnected = {}, nil, false
+    w.downUntil, w.cleaning = w.time + 100, true
+  end
+  function w.arm() msp.lastArmed = true end
+  function w.linkDown()
+    if not w.downUntil then return false end
+    if w.cleaning and pcall(w.queue.dropBefore, w.queue, link) then w.cleaning = false end
+    if w.cleaning or w.time < w.downUntil then return true end
+    w.downUntil, msp.lastConnected = nil, true
+    return false
+  end
+  local modules = {
+    ["tasks/msp/runtime.lua"] = { getState = function() return msp end },
+    ["tasks/events/runtime.lua"] = {
+      -- Each run of the connect steps writes the clock (MSP_SET_RTC) to the flight controller once.
+      rerunOnconnect = function()
+        onconnectUntil = w.time + 30
+        w.clockWrites = w.clockWrites + 1
+      end,
+      isOnconnectActive = function() return onconnectUntil ~= nil end,
+    },
+    ["lib/armed.lua"] = { isArmed = function() return false end, isUncertain = function() return false end },
+    ["lib/log.lua"] = { emitf = logf },
+  }
+  _G.rfsuite = { paths = { core = "src/rfsuite" }, require = function() return nil end }
+  _G.getTime = function() return w.time end
+  _G.loadScript = function(file)
+    local path = string.sub(file, #"src/rfsuite/" + 1)
+    return apis[path] or function() return modules[path] end
+  end
+  w.pipeline = newPipeline()
+  w.shared = _G.rfsuite.tasks.savePipeline
+  -- Observe the first verdict even if finish is stopped before either notice is written.
+  local function watchFinish(fn, seen)
+    if seen[fn] then return false end
+    seen[fn] = true
+    for i = 1, math.huge do
+      local name, value = debug.getupvalue(fn, i)
+      if not name then return false end
+      if name == "finish" then
+        debug.setupvalue(fn, i, function(status, extra)
+          w.firstStatus = w.firstStatus or status
+          return value(status, extra)
+        end)
+        return true
+      end
+      if type(value) == "function" and watchFinish(value, seen) then return true end
+    end
+  end
+  assert(watchFinish(w.pipeline.wakeup, {}), "could not observe finish")
+  w.advance = function()
+    w.passStopped = nil
+    w.time = w.time + 10
+    if onconnectUntil and w.time >= onconnectUntil then
+      w.rtc, onconnectUntil = 1, nil
+    end
+  end
+  w.desc = { pageId = "page", reboot = kind.reboot,
+    steps = { { command = WRITE1, payload = { 11 } }, { command = WRITE2, payload = { 22 } } },
+    onSaved = function() w.savedCalls = w.savedCalls + 1 end,
+    onDone = function(result)
+      w.callbacks = w.callbacks + 1
+      w.callbackResult = result
+      -- The page can see the outcome and ask for a redraw from inside its callback.
+      local progress = w.pipeline.getProgress()
+      assert(progress and progress.result == result, "callback has no outcome")
+      assert(w.pipeline.hasOutcome() and w.pipeline.coversScreen() and w.pipeline.isActive(), "callback lost its notice")
+      assert(not w.pipeline.blocksNavigation() and not w.pipeline.isDismissible(), "callback sees a running save")
+      w.completedCallbacks = w.completedCallbacks + 1
+    end,
+  }
+  return w
+end
+
+local function call(w, fn, ...)
+  local ok, value = pcall(fn, ...)
+  if ok or value == STOP then return ok, value end
+  w.ordinary[#w.ordinary + 1] = value
+  if fn == w.pipeline.wakeup then w.wakeErrors = w.wakeErrors + 1 end
+  return false, value
+end
+
+-- When a kind of save loses its link or its queue.
+local DROPS = {
+  ["commit, armed"] = function(w) return w.stopped() and w.commitAnswered and not w.count[TX_INFO] end,
+  ["commit, link"] = function(w) return w.stopped() and w.commitAnswered and not w.count[TX_INFO] end,
+  ["first probe"] = function(w) return w.count[TX_INFO] ~= nil end,
+  ["restart"] = function(w) return w.shared.run ~= nil and w.shared.run.phase == "probe" end,
+}
+
+local function drive(w, kind)
+  repeat
+    w.advance()
+    if not kind.queueFirst then call(w, w.pipeline.wakeup) end
+    if w.drops and DROPS[w.drops](w) then
+      if w.drops ~= "restart" then w.sentBefore = w.sends end
+      if w.drops == "commit, armed" then
+        -- The model arms: the runtime clears the queue twice on that pass and on every one after it.
+        w.arm()
+        call(w, w.queue.clear, w.queue)
+        call(w, w.queue.clear, w.queue)
+      else
+        w.loseLink()
+      end
+      w.drops = nil
+    end
+    if not w.linkDown() then call(w, w.queue.processQueue, w.queue, w.time / 100) end
+    if kind.queueFirst then call(w, w.pipeline.wakeup) end
+    local outcome = w.shared.outcome
+    if outcome and outcome ~= w.oldOutcome then w.outcome = outcome end
+    local active = w.shared.run
+    if not active then
+      w.endedAt = w.endedAt or w.time
+    elseif active.phaseStart and not active.result then
+      local deadline = active.phaseStart.at + (active.phase == "onconnect" and 15 or 30)
+      if active.phase == "probe" then deadline = active.probeDeadline end
+      if deadline and w.time / 100 > deadline + 0.2 then w.overdue = true end
+    end
+  until (not w.shared.run and w.queue:isProcessed()) or w.time - w.started > 7000
+end
+
+local function run(kind, hook, count, stopped)
+  local w = newWorld(kind)
+  w.drops, w.stopped = kind.drops, stopped
+  if kind.restore then
+    w.started = w.time
+    assert(w.pipeline.start(w.desc))
+    drive(w, kind)
+    assert(w.pipeline.offersRestart(w.shared.outcome and w.shared.outcome.result), "restart setup did not fail")
+    w.sends, w.count, w.callbacks, w.callbackResult = 0, {}, 0, nil
+    w.oldOutcome = w.shared.outcome
+    w.firstStatus, w.outcome, w.endedAt, w.completedCallbacks = nil, nil, nil, 0
+  end
+  w.started = w.time
+  local entry = kind.restore and w.pipeline.restartAfterFailure or w.pipeline.start
+  local args = kind.restore and nil or w.desc
+  debug.sethook(hook, "", count)
+  w.startedNormally = call(w, entry, args)
+  w.published = w.shared.run ~= nil
+  if kind.dismiss then
+    -- Request dismissal before the writes, so even an early failure is reported on re-entry.
+    local ok = call(w, w.pipeline.dismissWhenStored)
+    if not ok then call(w, w.pipeline.dismissWhenStored) end
+  end
+  if w.published then drive(w, kind) end
+  debug.sethook()
+  local pending = w.shared.pending.page
+  w.held = pending and pending.result
+  if w.held then
+    w.beforeClaim = w.callbacks
+    local _, claimed = call(w, w.pipeline.takeResult, "page")
+    w.claimed = claimed
+    w.outcome = w.shared.outcome
+  end
+  return w
+end
+
+-- Every page's onSaved may add to what it keeps (a journal): it is called once, or twice where the stop fell
+-- between its end and the note of it. Counted, for it is the one place where that is so.
+local savedTwice = 0
+local restartsLost = 0
+local ACTING = { WRITE1, WRITE2, EEPROM, REBOOT }
+local function untrue(kind, w, result)
+  if not result or not w.published then return false end
+  if not kind.restore and result.saved and w.savedCalls == 0 or w.savedCalls > 2 then return true end
+  if w.savedCalls == 2 then savedTwice = savedTwice + 1 end
+  -- Stored, then dropped by the arming or with the link before the restart was asked for: told as stored, and
+  -- nothing goes out, also when the flight controller is back.
+  if w.sentBefore then
+    return w.sends ~= w.sentBefore or w.reboots > 0 or result.status ~= "done" or not result.saved
+      or result.rebootProven ~= nil
+  end
+  -- Stored, but the queue gave the commit up, as the handling of its answer was stopped: never a restart from there,
+  -- whatever reason the queue has, for what was stopped with it is not known. The pilot is told to see to it.
+  if w.givenUp and kind.reboot then
+    restartsLost = restartsLost + 1
+    return w.reboots > 0 or result.status ~= "done" or not result.saved or result.rebootProven ~= nil
+  end
+  -- The connect steps run once after the restart: no second clock write.
+  if w.clockWrites > kind.clockWrites then return true end
+  local restarts = kind.reboot or kind.restore
+  if result.status == "failed" then
+    -- Only the silent write makes a save fail here; any other failure is one that never began.
+    if w.reboots > 0 or result.saved or (not kind.silentWrite and w.sends > 0) then return true end
+  elseif restarts and w.reboots ~= 1 then
+    return true
+  end
+  -- A stopped reply leaves its message current, and the queue sends that one again. Nothing else goes out twice.
+  local again = 0
+  for _, cmd in ipairs(ACTING) do again = again + math.max(0, (w.count[cmd] or 0) - (kind.count[cmd] or 0)) end
+  return again > (w.endingStopped and 0 or 1)
+end
+
+local function violations(kind, w)
+  local result = w.outcome and w.outcome.result
+  local a = w.shared.run ~= nil
+  local b = (w.published or w.firstStatus) and not a and not result
+  local c = result and not kind.restore and w.callbacks == 0
+  local d = w.wakeErrors > 0
+  local e = w.reboots > ((kind.reboot or kind.restore) and 1 or 0)
+  local other = w.overdue or #w.ordinary > w.wakeErrors
+    or (result and w.callbacks > 0 and (w.completedCallbacks == 0 or w.callbacks > 2))
+    or (w.sends == 0 and w.published
+      and ((w.endedAt or w.time) - w.started > 300 or (result and result.status ~= "failed")))
+    or (result and result.status == "done" and not kind.restore and (w.stored[1] ~= 11 or w.stored[2] ~= 22))
+    or (result and w.firstStatus and result.status ~= w.firstStatus)
+    or (result and w.callbackResult and result.status ~= w.callbackResult.status)
+    or untrue(kind, w, result)
+    or (w.held and (w.beforeClaim ~= 0 or w.shared.pending.page or w.claimed ~= w.held or w.callbacks ~= 1))
+  return { a or false, b or false, c or false, d or false, e or false, other or false }
+end
+
+local function discover(exercise)
+  local targets, instructions = {}, 0
+  local function record()
+    instructions = instructions + 1
+    local site = debug.getinfo(2, "Sl")
+    if site.source == "@" .. PATH then targets[#targets + 1] = { instructions, site.currentline } end
+  end
+  -- Asked the same way as in interrupt(), so that the instructions before a stop are the same ones.
+  local site
+  return exercise(record, 1, function() return site ~= nil end), targets
+end
+
+local function interrupt(exercise, target, label)
+  local n, line = target[1], target[2]
+  local site, endingStopped
+  local function stop()
+    debug.sethook()
+    site = debug.getinfo(2, "Sl")
+    local shared = _G.rfsuite.tasks and _G.rfsuite.tasks.savePipeline
+    local active = shared and shared.run
+    endingStopped = active ~= nil and active.result ~= nil
+    error(STOP, 0)
+  end
+  local world = exercise(stop, n, function() return site ~= nil end)
+  assert(site and site.source == "@" .. PATH and site.currentline == line,
+    string.format("%s instruction %d expected line %d, hit %s:%s", label, n, line,
+      tostring(site and site.source), tostring(site and site.currentline)))
+  world.endingStopped = endingStopped
+  return world, line
+end
+
+local kinds = {
+  { name = "plain", status = "done" },
+  { name = "reboot", reboot = true, status = "done" },
+  { name = "unanswered", silentWrite = true, status = "failed" },
+  { name = "restart after failure", silentWrite = true, restore = true, status = "done" },
+  { name = "reboot, commit at its last try", reboot = true, oneCommit = true, status = "done" },
+  { name = "reboot, commit refused before it is taken", reboot = true, refuses = true, status = "done" },
+  { name = "reboot, armed as the commit is answered", reboot = true, drops = "commit, armed", status = "done" },
+  { name = "reboot, link lost as the commit is answered", reboot = true, drops = "commit, link", status = "done" },
+  { name = "reboot, link lost under the read before the restart", reboot = true, drops = "first probe", status = "done" },
+  { name = "reboot, link lost with the restart", reboot = true, drops = "restart", queueFirst = true, status = "done" },
+  { name = "reboot, the flight controller back after 17 s", reboot = true, slowRestart = true, status = "done" },
+  { name = "dismissed", reboot = true, dismiss = true, status = "done" },
+}
+local total, failing = 0, 0
+local totals = { 0, 0, 0, 0, 0, 0 }
+local verbose = os.getenv("SAVE_STOP_DETAILS") ~= nil
+local measuredAt = os.clock()
+for _, kind in ipairs(kinds) do
+  local function exercise(hook, count, stopped) return run(kind, hook, count, stopped) end
+  local clean, targets = discover(exercise)
+  local cleanResult = clean.shared.outcome and clean.shared.outcome.result
+  kind.count, kind.clockWrites = clean.count, clean.clockWrites
+  local cleanChecks = violations(kind, clean)
+  assert(cleanResult and cleanResult.status == kind.status and clean.startedNormally, kind.name .. ": undisturbed verdict")
+  local cleanFails = 0
+  for _, failed in ipairs(cleanChecks) do if failed then cleanFails = 1 end end
+  if cleanFails > 0 then
+    print(string.format("%s: FAILED without a stop, %s, %d restarts", kind.name, cleanResult.status, clean.reboots))
+    failing = failing + 1
+  end
+  if (kind.reboot or kind.restore) and kind.drops ~= "first probe" then
+    assert(clean.reboots == 1 and cleanResult.rebootProven == true and cleanResult.rtcVerified == true,
+      kind.name .. ": undisturbed restart was not verified")
+  end
+  assert(not kind.dismiss or clean.held, kind.name .. ": undisturbed save was not held")
+  local counts = { 0, 0, 0, 0, 0, 0 }
+  local scenarios = 0
+  for _, target in ipairs(targets) do
+    local world, line = interrupt(exercise, target, kind.name)
+    local any = false
+    for i, bad in ipairs(violations(kind, world)) do
+      if bad then
+        counts[i], totals[i], any = counts[i] + 1, totals[i] + 1, true
+        if verbose then
+          local result = world.shared.outcome and world.shared.outcome.result
+          print(kind.name, line, i, world.time - world.started, world.sends,
+            world.firstStatus, result and result.status, world.callbacks, world.ordinary[1])
+        end
+      end
+    end
+    if any then scenarios = scenarios + 1 end
+  end
+  total, failing = total + #targets, failing + scenarios
+  print(string.format("%s: %d stops, %d failed (a=%d b=%d c=%d d=%d e=%d f=%d)",
+    kind.name, #targets, scenarios, table.unpack(counts)))
+end
+
+-- The same stop in every pass: a radio at its limit stops each pass at the same place. Armed once the run is in a phase,
+-- at each line the pipeline runs there, outside the helpers every way to the end goes through, and outside the lines of
+-- wakeup() that every pass of that phase runs up to its bound (a radio stopped in one of those every time cannot end
+-- anything, before this change either). The save ends within its bound, restarts once at most, and Save works again.
+local source = {}
+for l in io.lines(PATH) do source[#source + 1] = l end
+local HELPERS = { changed = true, logf = true, nowSeconds = true, ensureDeps = true, finish = true,
+  getQueue = true, whileCurrent = true }
+local function functionAt(line)
+  local text = source[line] or ""
+  return string.match(text, "function%s+([%w_%.:]+)") or string.match(text, "([%w_%.]+)%s*=%s*function") or "?"
+end
+local function phaseOf(w) local active = w and w.shared.run return active and not active.result and active.phase or nil end
+local repeatedSites, repeatedBad = 0, 0
+for _, kind in ipairs({ kinds[2], kinds[4] }) do
+  local sites, seen, every, passes = {}, {}, {}, {}
+  do
+    local w
+    w = newWorld(kind)
+    w.drops, w.stopped = kind.drops, function() return false end
+    if kind.restore then w.started = w.time assert(w.pipeline.start(w.desc)) drive(w, kind) end
+    debug.sethook(function(_, line)
+      local info = debug.getinfo(2, "S")
+      local phase = info.source == "@" .. PATH and phaseOf(w)
+      if not phase then return end
+      local fn = functionAt(info.linedefined)
+      if fn == "M.wakeup" then
+        -- Passes of the phase that ran this line, counted once per pass.
+        local key = phase .. line
+        if every[key] ~= w.time then every[key] = w.time passes[key] = (passes[key] or 0) + 1 end
+        if passes[phase] == nil or passes[phase][1] ~= w.time then
+          passes[phase] = { w.time, ((passes[phase] or {})[2] or 0) + 1 }
+        end
+      end
+      if not seen[phase .. line] and not HELPERS[fn] then
+        seen[phase .. line] = true
+        sites[#sites + 1] = { phase, line, fn }
+      end
+    end, "l")
+    w.started = w.time
+    if kind.restore then w.pipeline.restartAfterFailure() else w.pipeline.start(w.desc) end
+    drive(w, kind)
+    debug.sethook()
+  end
+  for _, site in ipairs(sites) do
+    if site[3] == "M.wakeup" and passes[site[1] .. site[2]] == (passes[site[1]] or {})[2] then goto continue end
+    local w = newWorld(kind)
+    w.drops, w.stopped = kind.drops, function() return true end
+    if kind.restore then w.started = w.time assert(w.pipeline.start(w.desc)) drive(w, kind) w.reboots = 0 end
+    local armed = false
+    debug.sethook(function(_, line)
+      if line ~= site[2] or w.passStopped then return end
+      if not armed then if phaseOf(w) ~= site[1] then return end armed = true end
+      if debug.getinfo(2, "S").source ~= "@" .. PATH then return end
+      w.passStopped = true
+      error(STOP, 0)
+    end, "l")
+    w.started = w.time
+    call(w, kind.restore and w.pipeline.restartAfterFailure or w.pipeline.start, (not kind.restore) and w.desc or nil)
+    w.published = w.shared.run ~= nil
+    if w.published then drive(w, kind) end
+    debug.sethook()
+    repeatedSites = repeatedSites + 1
+    local ended = w.shared.run == nil and not w.overdue and w.reboots <= 1
+    if ended then
+      if w.shared.outcome then w.pipeline.dismiss() end
+      w.shared.pending.page = nil
+      ended = w.pipeline.start(w.desc) == true
+    end
+    if not ended then
+      repeatedBad = repeatedBad + 1
+      if verbose then print("repeated", kind.name, site[1], site[2], phaseOf(w), w.reboots) end
+    end
+    ::continue::
+  end
+end
+-- The end of a save, stopped every pass at its log line, at the page's callback or at the redraw it asks for (from the
+-- moment its outcome stands): the slot is free and Save works again.
+for _, text in ipairs({ 'logf("info", "pipeline %s', "local ok, err = pcall(desc.onDone, result)", "S.revision = S.revision + 1" }) do
+  local at
+  for i, l in ipairs(source) do if string.find(l, text, 1, true) then at = i end end
+  assert(at, "no line " .. text)
+  for _, kind in ipairs({ kinds[1], kinds[2] }) do
+    local w = newWorld(kind)
+    debug.sethook(function(_, line)
+      if line ~= at or w.passStopped or debug.getinfo(2, "S").source ~= "@" .. PATH then return end
+      if not (w.shared.run and w.shared.run.result) and not string.find(text, "pipeline", 1, true) then
+        if not string.find(text, "onDone", 1, true) then return end
+      end
+      w.passStopped = true
+      error(STOP, 0)
+    end, "l")
+    w.started = w.time
+    call(w, w.pipeline.start, w.desc)
+    drive(w, kind)
+    debug.sethook()
+    repeatedSites = repeatedSites + 1
+    -- At the callback itself it is given up after its second try (it may never have run): the slot is what counts.
+    if w.shared.run or not w.pipeline.start(w.desc) then
+      repeatedBad = repeatedBad + 1
+      if verbose then print("repeated at the end", kind.name, text) end
+    end
+  end
+end
+print(string.format("the same stop in every pass: %d sites, %d left a save open, late, or restarted twice", repeatedSites, repeatedBad))
+failing = failing + repeatedBad
+
+-- Claiming a held result is a separate page action. A stop may leave the handoff still owed,
+-- but the page must be able to find the original result in the entry or in the notice.
+local function claim(hook, count)
+  local w = newWorld(kinds[#kinds])
+  w.held = { status = "done", saved = true, reboot = true, rebootProven = true, dismissed = true }
+  w.shared.pending.page = { result = w.held }
+  debug.sethook(hook, "", count)
+  local _, result = call(w, w.pipeline.takeResult, "page")
+  debug.sethook()
+  w.claimed = result
+  return w
+end
+local cleanClaim, claimTargets = discover(claim)
+assert(cleanClaim.claimed == cleanClaim.held and cleanClaim.shared.outcome.result == cleanClaim.held
+  and cleanClaim.shared.pending.page == nil, "undisturbed claim")
+local lost = 0
+for _, target in ipairs(claimTargets) do
+  local w = interrupt(claim, target, "takeResult")
+  local entry, outcome = w.shared.pending.page, w.shared.outcome
+  assert(#w.ordinary == 0, w.ordinary[1])
+  if not (entry and entry.result == w.held) and not (outcome and outcome.result == w.held) then lost = lost + 1 end
+end
+-- What an ended run left behind comes late: it moves neither the next run of the same page, which waits for
+-- the same command, nor that page, and it is not sent any more.
+local late = 0
+do
+  local w = newWorld(kinds[1])
+  assert(w.pipeline.start(w.desc))
+  local first = w.lastAdded
+  w.queue.clear = function() end
+  w.time = w.time + 3100
+  w.pipeline.wakeup()
+  local told = w.callbacks
+  assert(not w.shared.run and w.shared.outcome.status == "timeout" and told == 1, "the first run did not time out")
+  assert(w.pipeline.start(w.desc))
+  local run, second = w.shared.run, w.lastAdded
+  local sends = first.sendIf(first)
+  first.processReply(first, {})
+  first.errorHandler(first, "cleared")
+  if sends or w.shared.run ~= run or w.lastAdded ~= second or run.stepIndex ~= 1 or run.sentAny
+    or w.shared.outcome or w.callbacks ~= told then late = 1 end
+  w.started = w.time
+  drive(w, kinds[1])
+  if not w.outcome or w.outcome.status ~= "done" or w.stored[1] ~= 11 or w.stored[2] ~= 22
+    or w.count[WRITE1] ~= 1 or w.count[EEPROM] ~= 1 then late = 1 end
+end
+print(string.format("onSaved called twice after %d stops", savedTwice))
+print(string.format("commit given up after its answer, no restart: %d stops", restartsLost))
+print(string.format("late answers of an ended run: %s", late == 0 and "ignored" or "FAILED"))
+print(string.format("%d save stops, %d failed (a=%d b=%d c=%d d=%d e=%d f=%d)",
+  total, failing, table.unpack(totals)))
+print(string.format("takeResult: %d stops, %d lost outcomes; total time %.2fs", #claimTargets, lost, os.clock() - measuredAt))
+failing = failing + lost + late
+os.exit(failing == 0 and 0 or 1)

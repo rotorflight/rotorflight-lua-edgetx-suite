@@ -3034,8 +3034,19 @@ local function buildScene()
 
   local saveProgress = SavePipeline and type(SavePipeline.getProgress) == "function"
     and SavePipeline.getProgress() or nil
+  -- A page opened under a save is not built before the pipeline is loaded: its build can start its reads.
+  -- The same limit on the tries as for its wakeup (M.run).
+  local waitingForPipeline = false
+  if state.pageNotWoken and not SavePipeline and state.pipelineTries < 5 then
+    local shared = _G.rfsuite.tasks and _G.rfsuite.tasks.savePipeline
+    waitingForPipeline = shared ~= nil and (shared.run or shared.outcome) ~= nil
+    if waitingForPipeline then
+      logf("debug", "page opened under a save, the pipeline not loaded yet (try %d): Saving notice drawn", state.pipelineTries)
+    end
+  end
 
-  if state.pendingSaveAction or saveProgress or state.saveOutcome then
+  state.pipelineNotice = waitingForPipeline
+  if state.pendingSaveAction or saveProgress or state.saveOutcome or waitingForPipeline then
     local title = state.i18n and state.i18n.t and state.i18n.t("app.saving") or "Saving..."
     local message = state.i18n and state.i18n.t and state.i18n.t("app.saving_settings") or "Applying settings"
     local progress = 0.35
@@ -3175,6 +3186,7 @@ local function buildScene()
     state.saveOverlayVisible = true
     return
   end
+  state.saveOverlayVisible = false
 
   -- The tool's own box rather than a native confirmation: that one has two answers, and Back on
   -- it is the same answer as its No, so a three-way question cannot be put through it without
@@ -4664,10 +4676,18 @@ function M.run(event, touchState)
           state.pipelineTries = state.pipelineTries + 1
           SavePipeline = loadModule("tasks/msp/save_pipeline.lua")
         end
-        if SavePipeline then state.pageNotWoken = SavePipeline.coversScreen()
+        local waits
+        if SavePipeline then waits = SavePipeline.coversScreen()
         -- The loading can be stopped at the instruction limit: the next passes try again. A file that cannot be
         -- loaded at all does not hold the page for good.
-        else state.pageNotWoken = stands and state.pipelineTries < 5 end
+        else waits = stands and state.pipelineTries < 5 end
+        -- The notice the build has drawn for a pipeline that was not loaded yet (buildScene) is replaced.
+        -- The page is woken after that build, as on any other opening.
+        if state.pipelineNotice and (SavePipeline or not waits) then
+          scheduleBuildUI(false)
+          waits = true
+        end
+        state.pageNotWoken = waits
       end
       if (not transitionedMenuThisTick) and (not buildFailedHere) and (not slotsThisPass) and not state.pageNotWoken then
         local activePage = getActivePageModule()

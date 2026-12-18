@@ -133,6 +133,8 @@ settings are stored.
 It does not name the individual writes. A save that restarts the flight controller then says what it
 is waiting for -- *Restarting the flight controller...*, *Waiting for the flight controller...*,
 *Reconnecting...*, *Reading the settings back...* -- and the notice ends with the outcome.
+If the radio cuts a save off before anything was sent, the notice says *Not saved* and Save can be
+pressed again.
 
 ## A save that restarts the flight controller
 
@@ -158,10 +160,15 @@ not in effect yet. The same notice comes up where the clock was not set before t
 not be read -- a board built without a clock answers so, and the connection may have failed to set
 it -- because then nothing can show that the board restarted. A GPS that sends the date can also set
 the clock again before the board's first answer; a restart is then reported as unconfirmed although
-it happened. In all these cases the notice reads *Settings saved, but the flight controller's
-restart could not be confirmed. Power it off and on before flying.* and stays up until it is closed.
-The settings are stored either way. A board that does not answer again within 20 seconds is
-reported as *The flight controller has not come back yet*, as before.
+it happened. If the link is lost or the model arms after the settings are stored and before the restart
+is asked for, no restart is sent, not even once the link is back; nor is one where the radio cut off the
+tool after it had taken in the flight controller's confirmation and no further one came. In all these
+cases the notice reads *Settings saved, but the flight controller's restart could not be confirmed.
+Power it off and on before flying.* and stays up until it is closed; the settings are stored either
+way. A board that does not answer again within 20 seconds is reported as *The flight controller has
+not come back yet*, as before. Where the radio cut off the tool before it had taken the
+confirmation in, the tool cannot tell whether the flight controller stored the settings, and the save
+is reported as not saved, as before.
 
 The tool opened from the dashboard closes when full screen is left or the model arms, and it can
 do so while such a save is still under way. The close does what Back does on that notice: the save

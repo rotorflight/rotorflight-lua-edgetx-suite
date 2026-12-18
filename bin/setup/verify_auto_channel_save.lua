@@ -93,7 +93,7 @@ local function open(pagePath, apiVersion, replies)
     local entry = queue.entries[queue.at]
     if not entry then return false end
     if entry.sendIf then
-      local asked, allowed = stoppable(entry.sendIf)
+      local asked, allowed = stoppable(entry.sendIf, entry)
       if not asked then return false end
       if not allowed then
         if not stoppable(entry.errorHandler, entry, "withheld") then return false end
