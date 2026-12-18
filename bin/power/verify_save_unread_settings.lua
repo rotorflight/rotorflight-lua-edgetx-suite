@@ -310,8 +310,11 @@ local function scenario(spec, case, wait, writes)
   local success = case == "control" or anew
   local prefs = session().modelPreferences
   local snapshot = clone(prefs)
-  if case == "late" or case == "runtime id" then
-    check((case == "runtime id" or session().mcu_id == w.id) and prefs == nil, label .. " has an ID and no settings")
+  if case == "runtime id" then
+    local held = _G.rfsuite.require("tasks/msp/runtime.lua").getState().values.mcuId
+    check(session().mcu_id == nil and held == w.id, label .. " the id is the MSP runtime's alone", tostring(held))
+  elseif case == "late" then
+    check(session().mcu_id == w.id and prefs == nil, label .. " has an ID and no settings")
   elseif not success then
     check((case == "stopped" or w.refusals and w.refusals > 0) and prefs and prefs.loadError ~= nil,
       label .. " settings still marked", prefs and prefs.loadError)
