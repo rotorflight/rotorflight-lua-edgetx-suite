@@ -299,7 +299,7 @@ for _, spec in ipairs(DISMISS) do
     eq(Pipeline.isDismissible(), true, "stored and holding the page: the notice can be dismissed")
     Pipeline.dismiss()
     -- The restart then fails (the clock probe answers, the reboot is refused): the run ends held. An unanswered probe
-    -- would end it stored with the restart owed instead, without a reboot.
+    -- would end it stored, the restart not confirmed, without a reboot.
     local probe = assert(find(CMD.txinfo), "clock probe queued")
     ack(probe, { 0, 1 })
     local reboot = assert(find(CMD.reboot), "reboot queued")

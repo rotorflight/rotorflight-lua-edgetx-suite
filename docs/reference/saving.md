@@ -158,7 +158,7 @@ still set, the reboot command most likely did not take effect (it can be lost on
 board keeps answering), and settings that take effect at boot, such as a port's function, are then
 not in effect yet. The same notice comes up where the clock was not set before the restart -- a board
 built without a clock answers so, and the connection may have failed to set it -- because then nothing
-can show that the board restarted. If that read before the restart gets no answer, no restart is sent:
+can show that the board restarted. If that read before the restart gets no answer, or an error, no restart is sent:
 while the receiver keeps its link, the tool does not ask again which flight controller is behind it, so
 one connected there since could take the restart. The settings are stored, and the notice says the
 restart could not be confirmed; power the flight controller off and on before flying. A GPS that sends the date can also set

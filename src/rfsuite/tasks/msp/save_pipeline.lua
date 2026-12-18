@@ -668,9 +668,9 @@ local function startReboot()
       finish("done")
       return
     end
-    -- Not answered while the link stays up: the tool does not read the board's id again then, so a flight controller
-    -- that answers behind the same receiver now would take the restart. None is sent; the notice says the restart was
-    -- not confirmed.
+    -- Not answered, or answered with an error, while the link stays up: the tool does not read the board's id again
+    -- then, so a flight controller that answers behind the same receiver now would take the restart. None is sent; the
+    -- notice says the restart was not confirmed.
     if value == nil and not S.run.restart then
       logf("warn", "settings stored, no restart: the read before it was not answered (%s) page=%s",
         tostring(reason), tostring(S.run.desc.pageId))
@@ -760,8 +760,9 @@ local function queueCommit()
       if msg.buf then
         afterCommit(true)
       else
-        -- Sent and its answer lost (cleared with an arming or a link loss, or given up): the flight controller may
-        -- have stored the settings. Told apart from a commit that never went out; nothing is owed for it.
+        -- Sent and its answer lost (cleared with an arming or a link loss, or given up), or refused, which the firmware
+        -- does only while armed and then stores the settings at the disarm: the flight controller may have stored them.
+        -- Told apart from a commit that never went out.
         finish("failed", { step = "commit", commitSent = msg.__sentAt ~= nil })
       end
     end,
