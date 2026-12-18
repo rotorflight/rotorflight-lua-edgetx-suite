@@ -164,10 +164,11 @@ it happened. If the link is lost or the model arms after the settings are stored
 is asked for, no restart is sent, not even once the link is back; nor is one where the radio cut off the
 tool after it had taken in the flight controller's confirmation and no further one came. In all these
 cases the notice reads *Settings saved, but the flight controller's restart could not be confirmed.
-Power it off and on before flying.* and stays up until it is closed. Cut off before it had taken the
-confirmation in, the tool has lost it, and the save is reported as not saved, as before.
-The settings are stored either way. A board that does not answer again within 20 seconds is
-reported as *The flight controller has not come back yet*, as before.
+Power it off and on before flying.* and stays up until it is closed; the settings are stored either
+way. A board that does not answer again within 20 seconds is reported as *The flight controller has
+not come back yet*, as before. Where the radio cut off the tool before it had taken the
+confirmation in, the tool cannot tell whether the flight controller stored the settings, and the save
+is reported as not saved, as before.
 
 The tool opened from the dashboard closes when full screen is left or the model arms, and it can
 do so while such a save is still under way. The close does what Back does on that notice: the save
