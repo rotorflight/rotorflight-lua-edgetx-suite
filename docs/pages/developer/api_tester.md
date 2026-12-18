@@ -42,16 +42,13 @@ The *Read Result* section can be expanded or collapsed and shows the response ro
 | Error | The reason the read or load failed. |
 | Parsed fields | One row per parsed field, with its name and value, excluding the raw buffer. The fields `status`, `info`, `error` and `value`, when present, appear first in that order, followed by the remaining fields alphabetically. Tables appear as `<table>` and booleans as `true` or `false`. |
 
-The loading wait times out after eight seconds. If the page redraws while the read is still
-pending, it shows *Loading failed: Timeout* while the status still reads *Reading* followed by
-the API name. The read can continue after that timeout, with a five-second reply window per
-attempt and up to five retries over CRSF or three over other protocols.
+The loading wait gives up after eight seconds and can show *Loading failed: Timeout*; the read
+may still complete after that.
 
-If the flight controller never answers and the retries run out, the page changes the status to
-*Error*, shows *Read failed* in the result and reports `max_retries` in the *Error* row and the
-*Loading failed: max_retries* notice. If the flight controller returns an error reply and the
-read ultimately fails, the reason is `refused` instead. For example, a single servo's configuration
-or a single mixer input's configuration requires an index, and this test sends no arguments.
+When a read fails, the status changes to *Error*, the result shows *Read failed*, and the *Error*
+row and the *Loading failed* notice name the reason, for example `max_retries` (no reply) or
+`refused` (the flight controller answered with an error). Reads that need an index, such as a
+single servo's or a single mixer input's configuration, are sent without one and fail.
 
 ## Notes
 
