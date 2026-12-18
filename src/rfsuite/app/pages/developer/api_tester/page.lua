@@ -20,9 +20,7 @@ local MspRuntime = nil
 local LoadingOverlay = nil
 local AsyncLoadUi = nil
 
-local API_DIR_CANDIDATES = {
-  _G.rfsuite.paths.core .. "/tasks/msp/api/",
-}
+local API_DIR = _G.rfsuite.paths.core .. "/tasks/msp/api"
 
 local ROW_ORDER_KEYS = { "status", "info", "error", "value" }
 
@@ -36,6 +34,7 @@ local ui = {
   rows = {},
   activeRequest = nil,
   requestSeq = 0,
+  -- True starts a listing, a table holds its progress, and false means discovery is idle.
   pendingDiscover = false,
   apiNames = {},
   choices = {},
@@ -203,74 +202,14 @@ local function getLoadingMessage(i18n)
 end
 
 local function selectedApiName()
+  if ui.pendingDiscover then return nil end
   local idx = tonumber(ui.selectedIndex) or 1
   return ui.apiNames[idx]
 end
 
-local function addApiName(name, names, seen)
-  if type(name) ~= "string" or name == "" then
-    return
-  end
-  if name == "api_template" then
-    return
-  end
-  if seen[name] then
-    return
-  end
-  seen[name] = true
-  names[#names + 1] = name
+local function isEscApi(apiName, command)
+  return tonumber(command) == 217 or string.sub(apiName, 1, 15) == "esc_parameters_"
 end
-
-local function listApiDir(path, names, seen)
-  Log.emit("api_tester", "listApiDir: trying path " .. tostring(path), "debug")
-
-  -- Prefer EdgeTX/Ethos native dir() if available
-  if type(dir) == "function" then
-    Log.emit("api_tester", "listApiDir: using dir() for " .. tostring(path), "debug")
-    
-    -- IMPORTANT: guard the dir() call and keep what it returns
-    local okDir, iterator = pcall(dir, path)
-    
-    -- Only enter the loop when an iterator (a function) really came back
-    if okDir and type(iterator) == "function" then
-      for fname in iterator do
-        local ok, err = pcall(function()
-          Log.emit("api_tester", "listApiDir: processing entry: '" .. tostring(fname) .. "' (type=" .. type(fname) .. ")", "debug")
-          
-          local clean = ""
-          if type(fname) == "string" then
-            clean = string.gsub(fname, "^/*", "")
-            clean = string.gsub(clean, "/*$", "")
-            clean = string.gsub(clean, "%s+$", "")
-          end
-          
-          Log.emit("api_tester", "listApiDir: clean='" .. tostring(clean) .. "'", "debug")
-          
-          if type(clean) == "string" and clean ~= "" then
-            local apiName = string.match(clean, "([%w_%-]+)%.lua$")
-            
-            if apiName then
-              Log.emit("api_tester", "listApiDir: calling addApiName with apiName='" .. tostring(apiName) .. "'", "debug")
-              addApiName(apiName, names, seen)
-            end
-          end
-        end)
-        if not ok then
-          Log.emit("api_tester", "listApiDir: error processing '" .. tostring(fname) .. "': " .. tostring(err), "error")
-        end
-      end
-    else
-      -- folder missing or empty
-      Log.emit("api_tester", "listApiDir: folder not found or empty for " .. tostring(path), "warn")
-    end
-
-    local namesStr = (names and #names > 0) and table.concat(names, ", ") or "<empty>"
-    Log.emit("api_tester", "listApiDir: final names for path '" .. tostring(path) .. "': [" .. namesStr .. "]", "debug")
-  else
-    Log.emit("api_tester", "listApiDir: no dir() available for " .. tostring(path), "error")
-  end
-end
-
 
 local function enqueueApiRead(apiName)
   ensureMspDeps()
@@ -295,7 +234,7 @@ local function enqueueApiRead(apiName)
     return false
   end
 
-  local isEsc = (command == 217 or string.sub(apiName, 1, 15) == "esc_parameters_")
+  local isEsc = isEscApi(apiName, command)
 
   if (not isEsc or not ui.connState or ui.connState == 0) and type(queue.clear) == "function" then
     queue:clear()
@@ -497,45 +436,58 @@ end
 
 
 local function discoverApis()
-  Log.emit("api_tester", "discoverApis: starting", "debug")
-  
-  local names = {}
-  local seen = {}
-
-  -- Search every configured folder
-  for i = 1, #API_DIR_CANDIDATES do
-    local path = API_DIR_CANDIDATES[i]
-    Log.emit("api_tester", "discoverApis: checking candidate " .. tostring(path), "debug")
-    listApiDir(path, names, seen)
-  end
-
-  table.sort(names)
-
-  -- Filter: list only APIs that define a `command`.
-  local filtered = {}
-  for i = 1, #names do
-    local apiName = names[i]
-    local loaderPath = "tasks/msp/api/" .. tostring(apiName) .. ".lua"
-    local ok, api = pcall(loadModule, loaderPath)
-    if ok and type(api) == "table" and api.command ~= nil then
-      filtered[#filtered + 1] = apiName
-    else
-      Log.emit("api_tester", "discoverApis: skipping '" .. tostring(apiName) .. "' (no command or load failed)", "debug")
+  if ui.pendingDiscover == true then
+    Log.emit("api_tester", "discoverApis: starting", "debug")
+    local names = {}
+    if type(dir) == "function" then
+      local iterator = dir(API_DIR)
+      if type(iterator) == "function" then
+        for fname in iterator do
+          local name = string.match(fname, "^([%w_%-]+)%.lua$")
+          if name and name ~= "api_template" then
+            names[#names + 1] = name
+          end
+        end
+      end
     end
+    table.sort(names)
+    ui.pendingDiscover = { names = names, filtered = {}, cursor = 1 }
+    Log.emit("api_tester", "discoverApis: listed " .. #names .. " names", "debug")
+    return
   end
 
-  -- Prepare the UI data
-  ui.apiNames = filtered
-  ui.choices = {}
-  ui.choiceLabels = {}
+  local discovery = ui.pendingDiscover
+  if discovery.cursor <= #discovery.names then
+    -- Four modules per pass leave room for the rest of the widget call, even at
+    -- about 1,150 instructions per module against the 20,000 instruction limit.
+    for i = discovery.cursor, math.min(discovery.cursor + 3, #discovery.names) do
+      local apiName = discovery.names[i]
+      -- A stop caught while loading a module must not retry that module forever.
+      discovery.cursor = i + 1
+      local ok, api = pcall(loadModule, "tasks/msp/api/" .. apiName .. ".lua")
+      -- This page's ESC path writes to the ESC, so omit those APIs.
+      if ok and type(api) == "table" and api.command ~= nil and not isEscApi(apiName, api.command) then
+        discovery.filtered[#discovery.filtered + 1] = apiName
+      end
+    end
+    return
+  end
 
+  local filtered = discovery.filtered
+  local choices, labels = {}, {}
   for i = 1, #filtered do
-    ui.choices[i] = i
-    ui.choiceLabels[i] = filtered[i]
+    choices[i] = i
+    labels[i] = filtered[i]
   end
 
+  -- Keep discovery pending until the complete list and its rebuild are ready.
+  ui.apiNames = filtered
+  ui.choices = choices
+  ui.choiceLabels = labels
   ui.selectedIndex = 1
-  Log.emit("api_tester", "discoverApis: finished. Found " .. tostring(#names) .. " APIs.", "debug")
+  Log.emit("api_tester", "discoverApis: finished. Found " .. #filtered .. " APIs.", "debug")
+  requestRebuild()
+  ui.pendingDiscover = false
 end
 
 function M.onReload()
@@ -562,10 +514,14 @@ function M.onReload()
 end
 
 function M.wakeup()
-  if ui.pendingDiscover == true then
-    ui.pendingDiscover = false
+  local now = nowSeconds()
+  if ui.loading and AsyncLoadUi and type(AsyncLoadUi.isTimedOut) == "function" and AsyncLoadUi.isTimedOut(ui, now) then
+    abortLoading(ui.i18n, tr("loading_timeout", "Timeout"))
+  end
+
+  if ui.pendingDiscover then
     discoverApis()
-    requestRebuild()
+    return
   end
 
   if ui.connState == 2 and ui.connTimer then
@@ -584,6 +540,7 @@ function M.wakeup()
 end
 
 function M.onClose()
+  ui.pendingDiscover = false
   ui.requestSeq = (tonumber(ui.requestSeq) or 0) + 1
   ui.activeRequest = nil
   ui.connState = nil
@@ -625,16 +582,16 @@ function M.build(ctx)
   ensureUiDeps()
   ensureHandlers()
 
+  ui.rebuild = ctx.requestRebuild
+
   if not ui.loaded then
-    ui.loaded = true
     ui.pendingDiscover = true
     setStatus(t(ctx.i18n, "status_idle", "Idle"))
     setInfoRows({
       { label = t(ctx.i18n, "label_info", "Info"), value = t(ctx.i18n, "msg_choose_api", "Choose an API and press Test") }
     }, 0)
+    ui.loaded = true
   end
-
-  ui.rebuild = ctx.requestRebuild
 
   local children = ctx.children
   local x, y, w = ctx.x, ctx.y, ctx.w
@@ -676,8 +633,9 @@ function M.build(ctx)
     y = ctrlY,
     w = comboW,
     title = tostring(t(i18n, "label_api", "API")),
-    values = (#ui.choiceLabels > 0) and ui.choiceLabels or { "" },
+    values = (not ui.pendingDiscover and #ui.choiceLabels > 0) and ui.choiceLabels or { "" },
     get = function()
+      if ui.pendingDiscover then return 1 end
       local idx = tonumber(ui.selectedIndex) or 1
       if idx < 1 then idx = 1 end
       if idx > #ui.choices then idx = #ui.choices end
@@ -685,6 +643,7 @@ function M.build(ctx)
       return idx
     end,
     set = function(nextIndex)
+      if ui.pendingDiscover then return end
       local idx = tonumber(nextIndex) or 1
       if idx < 1 then idx = 1 end
       if idx > #ui.choices then idx = #ui.choices end
@@ -773,13 +732,6 @@ function M.build(ctx)
       overlay = LoadingOverlay,
       requestRebuild = ctx and ctx.requestRebuild
     }, ui, i18n, t)
-  end
-end
-
-function M.wakeup()
-  local now = nowSeconds()
-  if ui.loading and AsyncLoadUi and type(AsyncLoadUi.isTimedOut) == "function" and AsyncLoadUi.isTimedOut(ui, now) then
-    abortLoading(ui.i18n, tr("loading_timeout", "Timeout"))
   end
 end
 
