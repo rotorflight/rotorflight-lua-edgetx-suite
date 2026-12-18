@@ -41,6 +41,7 @@ local function newWorld(interruptName)
     if path == CORE .. "/tasks/msp/runtime.lua" then
       return function() return { getState = function() return { queue = queue } end } end
     end
+    if path == stats.replyPath then return function() return stats.replyApi end end
     if cache[path] then return cache[path] end
     local chunk, err = loadFromDisk(path, _G.rfsuite.loadMode or mode)
     if chunk and not (string.find(path, "/app/pages/", 1, true) and string.sub(path, -9) == "/page.lua") then
@@ -132,6 +133,44 @@ end
 local function heapKb()
   collectgarbage("collect")
   return collectgarbage("count")
+end
+
+local function verifyRows(children, parsed)
+  local keys, remaining, priority = {}, {}, {}
+  for _, key in ipairs({ "status", "info", "error", "value" }) do
+    priority[key] = true
+    if parsed[key] ~= nil then keys[#keys + 1] = key end
+  end
+  for key in pairs(parsed) do
+    if key ~= "buffer" and not priority[key] then remaining[#remaining + 1] = key end
+  end
+  table.sort(remaining)
+  for _, key in ipairs(remaining) do keys[#keys + 1] = key end
+
+  local rows, status, inResult = {}, nil, false
+  for i, child in ipairs(children) do
+    if child.type == "label" and child.text == "Read Result" then
+      inResult = true
+    end
+    local value = children[i + 1]
+    if child.type == "label" and value and value.type == "label" and child.y == value.y and child.x < value.x then
+      if inResult then
+        rows[#rows + 1] = { label = child.text, value = value.text }
+      elseif child.text == "Status" then
+        status = value.text
+      end
+    end
+  end
+  if not inResult then return "missing Read Result section" end
+  if #rows ~= #keys then return string.format("shown %d rows, expected %d", #rows, #keys) end
+  for i, key in ipairs(keys) do
+    local row = rows[i]
+    if row.label ~= key then return string.format("row %d is %s, expected %s", i, row.label, key) end
+    local value = type(parsed[key]) == "table" and "<table>" or tostring(parsed[key])
+    if row.value ~= value then return string.format("row %s value is %s, expected %s", key, row.value, value) end
+  end
+  local expectedStatus = string.format("OK: %d fields", #rows)
+  if status ~= expectedStatus then return "status is " .. tostring(status) .. ", expected " .. expectedStatus end
 end
 
 local function run(label, twins, source, wakeLimit, interruptName)
@@ -271,8 +310,8 @@ local function run(label, twins, source, wakeLimit, interruptName)
     local skipped = 0
     local handlerMax, buildMax, totalMax = 0, 0, 0
     local handlerApi, buildApi, totalApi
-    for i, name in ipairs(names) do
-      local api = assert(loadfile(SRC .. API_DIR .. "/" .. name .. ".lua"))()
+    local ledChecked, priorityChecked = false, false
+    local function verifyReply(i, name, api)
       local choice = choiceOf(ctx.children)
       choice.set(i)
       assert(choice.get() == i, name .. ": could not select API")
@@ -285,6 +324,7 @@ local function run(label, twins, source, wakeLimit, interruptName)
       assert(message.payload == nil or (type(message.payload) == "table" and next(message.payload) == nil),
         name .. ": read has a payload")
       assert(not message.isWrite, name .. ": read marked as write")
+      assert(message.write ~= true, name .. ": read marked with write flag")
       if not api.simulatorResponse then
         skipped = skipped + 1
         -- Release the pending request as the simulator does when a read has no fixture.
@@ -300,6 +340,22 @@ local function run(label, twins, source, wakeLimit, interruptName)
         local buildCost
         reason, buildCost = call(name .. " reply build", page.build)
         if reason then return reason end
+        local parsed = api.parse(api.simulatorResponse)
+        local hasPriority = type(parsed) == "table" and
+          (parsed.status ~= nil or parsed.info ~= nil or parsed.error ~= nil or parsed.value ~= nil)
+        if name == "led_strip_modecolor" or hasPriority then
+          assert(type(parsed) == "table", name .. ": missing parsed result")
+          reason = verifyRows(ctx.children, parsed)
+          if reason then return name .. ": " .. reason end
+          local count = 0
+          for key in pairs(parsed) do if key ~= "buffer" then count = count + 1 end end
+          if name == "led_strip_modecolor" then
+            assert(count > 10, name .. ": expected more than 10 parsed fields")
+            ledChecked = true
+          end
+          if hasPriority then priorityChecked = true end
+          print(string.format("%s: %s content, order and field count checked (%d rows)", label, name, count))
+        end
         if handlerCost > handlerMax then handlerMax, handlerApi = handlerCost, name end
         if buildCost > buildMax then buildMax, buildApi = buildCost, name end
         if handlerCost + buildCost > totalMax then
@@ -307,8 +363,28 @@ local function run(label, twins, source, wakeLimit, interruptName)
         end
       end
     end
+    for i, name in ipairs(names) do
+      local api = assert(loadfile(SRC .. API_DIR .. "/" .. name .. ".lua"))()
+      local reason = verifyReply(i, name, api)
+      if reason then return reason end
+    end
+    assert(ledChecked, "led_strip_modecolor rows were not checked")
     print(string.format("%s: %d replies checked, %d skipped (no simulatorResponse); worst handler %s %d, worst build %s %d, worst combined %s %d",
       label, #names - skipped, skipped, handlerApi, handlerMax, buildApi, buildMax, totalApi, totalMax))
+    if not priorityChecked then
+      -- Exercise all priority keys and value types when the real fixtures contain none.
+      stats.replyPath = API_PREFIX .. names[1] .. ".lua"
+      stats.replyApi = {
+        command = 1,
+        simulatorResponse = {},
+        parse = function()
+          return { value = 1, zeta = 2, alpha = true, status = "s", buffer = {}, info = {}, error = "e", beta = false }
+        end,
+      }
+      local reason = verifyReply(1, "priority fixture", stats.replyApi)
+      if reason then return reason end
+    end
+    assert(priorityChecked, "priority rows were not checked")
   end
 
   before = heapKb()
@@ -381,7 +457,13 @@ return M
   reason = run("old comparator control", false, oldSort)
   assert(reason == "led_strip_modecolor reply handler hit instruction limit (" .. LIMIT .. ")",
     "old comparator control did not fail as expected")
-  print("Self-test passed: all six controls detected")
+  local alphabetic, removedPriority = string.gsub(source, "table%.sort%(keys%)%s+local priority, count = {}, 0.-return ordered",
+    "table.sort(keys)\n  return keys")
+  assert(removedPriority == 1, "could not remove priority ordering")
+  reason = run("priority ordering removed control", false, alphabetic)
+  assert(reason and string.find(reason, "row 1 is ", 1, true) and string.find(reason, ", expected ", 1, true),
+    "priority ordering control did not fail as expected")
+  print("Self-test passed: all seven controls detected")
 end
 
 print("API tester list checks passed")
