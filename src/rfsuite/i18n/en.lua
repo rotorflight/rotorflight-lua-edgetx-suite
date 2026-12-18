@@ -2228,7 +2228,8 @@ return {
         saved_message = "SmartFuel settings saved",
         save_error_title = "Error",
         warning_title = "Warning",
-        model_prefs_failed_message = "Model settings not saved"
+        model_prefs_failed_message = "Model settings not saved",
+        save_refused = "Nothing on this page was saved"
       },
       flight_tuning_pids = {
         title = "PIDs",
@@ -2282,7 +2283,8 @@ return {
         saved_message = "Battery settings saved",
         save_error_title = "Error",
         warning_title = "Warning",
-        model_prefs_failed_message = "Model settings not saved"
+        model_prefs_failed_message = "Model settings not saved",
+        save_refused = "Nothing on this page was saved"
       },
       setup_power_sources = {
         section_sources = "Sources",
@@ -4155,6 +4157,7 @@ return {
         model_needs_connection = "Only with this model connected",
         theme_settings_load_failed = "This theme's settings could not be loaded",
         model_store_unavailable = "model settings store not available",
+        model_store_unread = "this model's settings have not been read from the SD card. Reconnect the flight controller, then open this page again",
         model_store_changed = "not loaded for the connected model. Open the page again; changes made here can be lost",
         store_write_failed = "the settings file could not be written to the SD card",
         help_message = "The settings of this theme. The first line says whose values they are.\nStandard values for all models: used by every model without settings of its own; set what one model needs differently under Per-Model Settings.\nPer-model settings: the model named in the bar only; only a value that differs from the standard is stored.",
@@ -4955,6 +4958,7 @@ return {
       inflight_pick_apply = "Apply",
       inflight_pick_save = "Save default",
       inflight_save_failed = "Not saved as the model default:",
+      inflight_save_unread = "not read",
       inflight_bounds_refused = "Beyond the FC limits: set up the FC again",
       inflight_read_again = "Read again",
       inflight_restore_all = "Restore all",

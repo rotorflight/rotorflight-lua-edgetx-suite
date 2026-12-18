@@ -322,6 +322,9 @@ page is still open. The ESC levels changed and saved while no model is there are
 other settings on the ESC page always are: a change of them stays when a model comes, and is saved
 with the page.
 
+If the flight controller is identified but its settings have not been read from the SD card,
+saving those settings is refused with a request to reconnect the flight controller and open the page again.
+
 ## When the profile changes under an open page
 
 PIDs, Rates and Governor, and the advanced tuning pages except Filters, each show one PID or rate

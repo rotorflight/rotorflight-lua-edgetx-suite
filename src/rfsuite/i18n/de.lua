@@ -2228,7 +2228,8 @@ return {
         saved_message = "SmartFuel Einstellungen gespeichert",
         save_error_title = "Fehler",
         warning_title = "Warnung",
-        model_prefs_failed_message = "Modelleinstellungen nicht gespeichert"
+        model_prefs_failed_message = "Modelleinstellungen nicht gespeichert",
+        save_refused = "Auf dieser Seite wurde nichts gespeichert"
       },
       flight_tuning_pids = {
         title = "PIDs",
@@ -2282,7 +2283,8 @@ return {
         saved_message = "Batterieeinstellungen gespeichert",
         save_error_title = "Fehler",
         warning_title = "Warnung",
-        model_prefs_failed_message = "Modelleinstellungen nicht gespeichert"
+        model_prefs_failed_message = "Modelleinstellungen nicht gespeichert",
+        save_refused = "Auf dieser Seite wurde nichts gespeichert"
       },
       setup_power_sources = {
         section_sources = "Quellen",
@@ -4155,6 +4157,7 @@ return {
         model_needs_connection = "Nur mit verbundenem Heli",
         theme_settings_load_failed = "Die Einstellungen dieses Designs konnten nicht geladen werden",
         model_store_unavailable = "Speicher für Modelleinstellungen nicht verfügbar",
+        model_store_unread = "die Einstellungen dieses Modells wurden nicht von der SD-Karte gelesen. Flugcontroller neu verbinden, dann diese Seite neu öffnen",
         model_store_changed = "nicht für das verbundene Modell geladen. Seite neu öffnen; Änderungen hier können verloren gehen",
         store_write_failed = "die Einstellungsdatei konnte nicht auf die SD-Karte geschrieben werden",
         help_message = "Die Einstellungen dieses Designs. Die erste Zeile sagt, wessen Werte es sind.\nStandardwerte für alle Modelle: Gilt für jedes Modell ohne eigene Einstellungen; was ein Modell abweichend braucht, unter Modell-Einstellungen einstellen.\nModell-Einstellungen: Nur das Modell in der Leiste; gespeichert wird nur, was vom Standard abweicht.",
@@ -4949,6 +4952,7 @@ return {
       inflight_pick_apply = "Übernehmen",
       inflight_pick_save = "Als Standard",
       inflight_save_failed = "Nicht als Modell-Standard gespeichert:",
+      inflight_save_unread = "ungelesen",
       inflight_bounds_refused = "Außerhalb der FC-Grenzen: FC neu einrichten",
       inflight_read_again = "Erneut lesen",
       inflight_restore_all = "Alle zurück",

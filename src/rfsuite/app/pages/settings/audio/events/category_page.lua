@@ -1277,7 +1277,7 @@ function M.new(sectionKey)
     local modelEventsCreated = false
     local radioLevels = {}
     local writeAgain = modelOwed()
-    ui.owed = ui.config.readFor or ""
+    if not writeAgain then ui.owed = "" end
     -- The page's own fields, in schema order: the same fields a walk of the whole schema keeps.
     -- A host that draws only some of the rows (the alerts setup) names the keys it drew in
     -- `ctx.saveKeys`; the others are left as they are stored, so a row the pilot could not see is
@@ -1303,6 +1303,8 @@ function M.new(sectionKey)
         end
         if toModel then
           if writeAgain or modelEvents[field.key] ~= ui.config[field.key] then
+            -- Before the first change of the model's table: a save of other rows leaves the model nothing.
+            ui.owed = ui.config.readFor
             modelDirty = true
             modelChanged[#modelChanged + 1] = field.key
             modelPrevious[field.key] = modelEvents[field.key]

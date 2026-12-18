@@ -1,0 +1,8 @@
+{
+  "id": "power-unread-model-settings",
+  "name": "Save protects unread model settings",
+  "commands": [
+    "lua5.3 bin/power/verify_save_unread_settings.lua",
+    "lua5.3 bin/power/verify_save_unread_settings.lua --self-test"
+  ]
+}

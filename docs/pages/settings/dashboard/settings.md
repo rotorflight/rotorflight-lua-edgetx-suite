@@ -12,8 +12,8 @@ gauges against, the values it puts in its rows, the colours it uses. Nothing her
 of the suite: what a tile opens is written by the theme, so two radios with different themes
 installed see different pages.
 
-Which theme a model actually shows is chosen on [*Theme*](theme.md), and a theme keeps its
-settings whether or not it is the one in use.
+Which theme a model actually shows is chosen on [*Theme*](theme.md), or for one model alone under
+[*Per-Model Settings*](overrides.md), and a theme keeps its settings whether or not it is the one in use.
 
 The theme tiles edit the **standard values**, which every model without settings of its own uses; the first
 line of a theme's page reads *Standard values for all models*. A model with settings of its own changes
@@ -143,7 +143,8 @@ it for another page.
   take a moment longer to appear than from the radio's tool list. A stop at that limit is not
   shown as a theme whose settings could not be loaded.
 - A theme's page reads that theme alone, so themes added to the card do not make it slower to open.
-  Only where the theme's own `init.lua` cannot be read are all installed themes looked through.
+  Only where the theme's own folder gives no theme, because its `init.lua` is missing, broken or
+  cannot be read, are all installed themes looked through.
 
 ## Related
 

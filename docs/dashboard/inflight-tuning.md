@@ -211,6 +211,8 @@ never written to the model by itself. **Save default** also stores it as this
 model's flight list on the next pass; the ground surface says if that write failed. **Cancel**
 changes nothing. The picker closes when the model is armed.
 The flight list is edited only here, on the ground screen; the radio settings have no second editor.
+If the model's settings have not been read from the SD card, reconnect the flight controller
+before saving its flight list.
 
 **Set up suggested functions** is the secondary action **Functions** when the board offers parameters.
 After a completed read with no tunable slots on the configured channel pair, a line explains

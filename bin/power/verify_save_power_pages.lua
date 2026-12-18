@@ -12,7 +12,8 @@ local base = "app/pages/setup/power/"
 local pipelinePath = "tasks/msp/save_pipeline.lua"
 local function newPage(name)
   -- Module handles, the queue and the pipeline's shared state belong to one scenario.
-  _G.rfsuite = { palette = {}, session = {} }
+  -- The model settings have already been read when the page begins its own MSP read.
+  _G.rfsuite = { palette = {}, session = { mcu_id = "model", modelPreferences = { battery = {} } } }
   _G.rfsuite.paths = dofile("src/rfsuite/lib/paths.lua")
   local ticks = 0
   function getTime() return ticks end

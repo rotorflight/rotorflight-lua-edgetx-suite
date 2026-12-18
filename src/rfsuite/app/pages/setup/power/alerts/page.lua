@@ -130,6 +130,7 @@ local function getBatteryPrefs(session)
 	if type(session) ~= "table" then return nil end
 	if type(session.modelPreferences) ~= "table" then return nil end
 	if type(session.modelPreferences.battery) ~= "table" then
+		if session.modelPreferences.loadError ~= nil then return nil end
 		session.modelPreferences.battery = {}
 	end
 	return session.modelPreferences.battery
@@ -187,7 +188,7 @@ local function loadFromSession()
 	local batteryPrefs = getBatteryPrefs(getSession())
 	local edited = ui.runtime.edited
 	local board = connectedBoardId()
-	-- Without an id a table is not this model's: the Power Preferences page puts an empty one there.
+	-- The board must be identified before the rows can belong to it.
 	local rows = { read = batteryPrefs ~= nil and board ~= nil and not isUnread(getSession()), board = board }
 	local function take(key, minValue, maxValue, fallback)
 		rows[key] = edited[key] and ui.config[key] or clampInt(batteryPrefs and batteryPrefs[key], minValue, maxValue, fallback)
@@ -403,14 +404,14 @@ function M.onSave(ctx)
 		PowerModelPreferences.resolveMcuId(session)
 	end
 	followStored()
+	local batteryPrefs = getBatteryPrefs(session)
+	if not batteryPrefs or isUnread(session) then
+		reportSaveFailure(ctx, connectedBoardId() and "unread" or "missing_mcu_id")
+		return false
+	end
 	if ui.runtime.stale == "dropped" then
 		-- The changes were made for another flight controller and are gone: nothing of them is saved.
 		reportSaveFailure(ctx)
-		return false
-	end
-	local batteryPrefs = getBatteryPrefs(session)
-	if not batteryPrefs or isUnread(session) then
-		reportSaveFailure(ctx, connectedBoardId() and "unavailable" or "missing_mcu_id")
 		return false
 	end
 

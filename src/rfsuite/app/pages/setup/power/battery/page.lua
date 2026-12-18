@@ -173,9 +173,8 @@ end
 
 local function getBatteryPrefs(session)
 	if type(session) ~= "table" then return nil end
-	if type(session.modelPreferences) ~= "table" then
-		session.modelPreferences = {}
-	end
+	-- Nothing is put in their place: an empty table would be saved as that model's whole file.
+	if type(session.modelPreferences) ~= "table" or session.modelPreferences.loadError ~= nil then return nil end
 	if type(session.modelPreferences.battery) ~= "table" then
 		session.modelPreferences.battery = {}
 	end
@@ -677,10 +676,27 @@ function M.onSave(ctx)
 	ensureDeps()
 	ensureLoaded()
 
+	-- Nothing goes out while the model's settings are not read: its part of this Save could not be stored, and the
+	-- pipeline's own notice would then say "saved" over the one that says so. Both parts go together once it is read.
+	local current = getSession()
+	local held = type(current) == "table" and current.modelPreferences or nil
+	-- The id as the save takes it: the session's, else the MSP runtime's, which a reconnect publishes a moment later.
+	-- resolveMcuId also writes that id into the session, as the save below would.
+	local id = type(current) == "table" and (current.mcu_id or (PowerModelPreferences and PowerModelPreferences.resolveMcuId(current)))
+	if id ~= nil and (type(held) ~= "table" or held.loadError ~= nil) then
+		if ctx and type(ctx.reportSave) == "function" then
+			ctx.reportSave({
+				title = pageText(ctx.i18n, "save_error_title", "Error"),
+				message = pageText(ctx.i18n, "save_refused", "Nothing on this page was saved") .. ": " .. modelSaveReason(ctx.i18n, "unread")
+			})
+		end
+		return false
+	end
+
 	local session = getSession()
 	local batteryPrefs = getBatteryPrefs(session)
 	local batteryConfig = getBatteryConfig(session)
-	if not batteryPrefs or not batteryConfig then
+	if type(session) ~= "table" or not batteryConfig then
 		return false
 	end
 
@@ -747,9 +763,10 @@ function M.onSave(ctx)
 	end
 
 	-- Only persist the reserve preference when the pilot explicitly changed it.
-	if ui.reserveDirty then
+	if ui.reserveDirty and batteryPrefs then
 		batteryPrefs.consumption_warning_percentage = reserve
 	end
+	-- Refused by the store where no board id is known (the guard above has the other cases).
 	local okPrefs, errPrefs = saveModelPreferences(session)
 
 	local ok, err = queueBatteryWrite(batteryConfig, activeProfile)

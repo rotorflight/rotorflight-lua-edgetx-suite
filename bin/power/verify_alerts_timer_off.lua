@@ -1032,12 +1032,12 @@ do
   check("the files were refused each time (control)", refused >= 10, refused)
   io.open, fstat = stubOpen, stubStat
   prefs.battery.flighttime = 120
-  check("marked settings are saved by a caller that does not ask (control)", Store.saveByMcuId("A1", prefs) == true)
+  local saved, reason = Store.saveByMcuId("A1", prefs)
+  check("the writer refuses marked settings", saved == false and reason == "unread", reason)
   f = assert(io.open(path, "r"))
   local written = io.read(f, 100000)
   io.close(f)
-  check("the mark is not written to the file", string.find(written, "flighttime = 120", 1, true) ~= nil
-    and not string.find(written, "loadError", 1, true))
+  check("the file is unchanged", written == text)
   -- The tool may write: only the older copy is there, and the card refuses it once, to the step that
   -- brings it across. The load reads it and writes the current file, which is then there and is what the
   -- table holds.

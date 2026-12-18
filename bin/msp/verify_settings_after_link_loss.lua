@@ -1446,6 +1446,7 @@ do
   local name = "landing cut short"
   local widget, mcu = connected("dashboard", false)
   _G.fstat = function(path)
+    if path == _G.rfsuite.paths.core then return { size = 0 } end
     local f = io.open(path, "r")
     if not f then return nil end
     local size = f:seek("end")
