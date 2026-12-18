@@ -384,6 +384,15 @@ Power > Sources writes the battery configuration, whose cell values belong to th
 on MSP API 12.10. Its Save sends every profile's cell values back as they were read, so a battery
 profile switch while the page is open leaves every profile's values where they were.
 
+## When a save is not taken
+
+The notice shows a sentence when another save is still finishing, the model is armed, or values
+could not be prepared for sending. A message that consists only of another internal
+reason word, or says "MSP write failed", reads "The save could not be completed." A page's own
+sentence is shown as it is, also where it names a reason among other words. An unexpected error
+while saving a page also gets the generic sentence. Where the tool cannot load these sentences,
+the notice shows the page's message unchanged.
+
 ## Pages covered
 
 - Flight Tuning: PIDs, Rates and Governor.

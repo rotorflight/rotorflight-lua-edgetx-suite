@@ -81,6 +81,11 @@ return {
       leave_save = "Save",
       leave_discard = "Discard"
     },
+    save_reason = {
+      busy = "Another save is still being finished. Wait a moment, then save again.",
+      payload = "The values on this page could not be prepared for sending, so nothing was saved. Check them, or use Reload.",
+      unknown = "The save could not be completed.",
+    },
     closing_rfsuite = "Closing RFSuite...",
     model_armed_title = "Model Armed",
     model_armed_badge = "!",

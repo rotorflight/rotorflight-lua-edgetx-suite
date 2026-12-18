@@ -2147,10 +2147,43 @@ end
 -- notice as well. Raising a dialog for it puts a second box on top of a first one that cannot
 -- be repainted away, because the report is made from inside the save the notice is announcing --
 -- and while a native modal stands the tool's run() does not run at all.
+--
+-- A refused save is reported by many pages as the token their save was refused with; the pilot
+-- reads a sentence instead (lib/settings_core/save_reasons.lua), loaded only once a save has not
+-- gone through. `pageError` marks a page whose onSave raised: its error is in the log already.
+local function saveReasonMessage(outcome)
+  local ok, replacement = pcall(function()
+    local reasons = loadModule("lib/settings_core/save_reasons.lua")
+    local message
+    if type(reasons) == "table" then
+      if outcome.pageError then
+        message = reasons.sentence(nil)
+      else
+        message = reasons.message(outcome)
+      end
+    end
+    if type(_G.rfsuite.clearModule) == "function" then
+      _G.rfsuite.clearModule("lib/settings_core/save_reasons.lua")
+    end
+    return message
+  end)
+  -- Any failure here, an instruction-limit stop included, shows the page's message as given --
+  -- what the tool showed before. It is not raised on: nothing retries the save action, so a
+  -- raise would lose the notice. A stop may have landed between loading and releasing the module.
+  if not ok then
+    if type(_G.rfsuite.clearModule) == "function" then
+      pcall(_G.rfsuite.clearModule, "lib/settings_core/save_reasons.lua")
+    end
+    return nil
+  end
+  if type(replacement) == "string" then return replacement end
+end
+
 local function reportSaveOutcome(outcome)
   if type(outcome) ~= "table" then return end
+  local replacement = outcome.ok ~= true and saveReasonMessage(outcome)
   local title = outcome.title
-  local message = outcome.message
+  local message = replacement or outcome.message
   if type(title) ~= "string" and type(message) ~= "string" then return end
   state.saveOutcome = { title = title, message = message }
   -- A save that worked has nothing to be acknowledged, so its notice gets a moment to be read
@@ -2383,7 +2416,8 @@ local function onSave(fromLeavePrompt, onSaved)
           reportSaveOutcome({
             ok = false,
             title = SAVE_TEXT.failed_title,
-            message = tostring(shouldRebuild)
+            message = tostring(shouldRebuild),
+            pageError = true
           })
           scheduleBuildUI(false)
           return
