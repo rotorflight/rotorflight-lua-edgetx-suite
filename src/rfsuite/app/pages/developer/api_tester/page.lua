@@ -36,8 +36,6 @@ local ui = {
   requestSeq = 0,
   -- True starts a listing, a table holds its progress, and false means discovery is idle.
   pendingDiscover = false,
-  -- Test can only use the list once the finished choice has been drawn.
-  choiceShown = false,
   apiNames = {},
   choices = {},
   choiceLabels = {},
@@ -338,7 +336,7 @@ local function enqueueApiRead(apiName)
     if not ui.activeRequest or ui.activeRequest.id ~= requestId then
       return
     end
-    if AsyncLoadUi and type(AsyncLoadUi.stepDone) == "function" then
+    if ui.loading and AsyncLoadUi and type(AsyncLoadUi.stepDone) == "function" then
       AsyncLoadUi.stepDone(ui)
     end
     ui.errorMessage = nil
@@ -412,10 +410,13 @@ local function enqueueApiRead(apiName)
   return true
 end
 
+-- A blank choice drawn during discovery must not act on the list that replaces it.
+local function ignoreTestPress() end
+
 local function ensureHandlers()
   if not ui.handlers.test then
     ui.handlers.test = function()
-      if ui.pendingDiscover or ui.activeRequest or not ui.choiceShown then
+      if ui.pendingDiscover or ui.activeRequest then
         return
       end
 
@@ -529,7 +530,6 @@ function M.onReload()
     ui.i18n = _G.rfsuite.i18n
   end
   ui.pendingDiscover = true
-  ui.choiceShown = false
   ui.apiNames = {}
   ui.choices = {}
   ui.choiceLabels = {}
@@ -576,7 +576,6 @@ end
 
 function M.onClose()
   ui.pendingDiscover = false
-  ui.choiceShown = false
   ui.requestSeq = (tonumber(ui.requestSeq) or 0) + 1
   ui.activeRequest = nil
   ui.connState = nil
@@ -663,7 +662,6 @@ function M.build(ctx)
     font = SMLSIZE,
   }
 
-  ui.choiceShown = not ui.pendingDiscover
   children[#children + 1] = {
     type = "choice",
     x = comboX,
@@ -695,7 +693,7 @@ function M.build(ctx)
     w = buttonW,
     text = "",
     color = Palette.accent,
-    press = ui.handlers.test,
+    press = ui.pendingDiscover and ignoreTestPress or ui.handlers.test,
   }
 
   children[#children + 1] = {
@@ -745,10 +743,11 @@ function M.build(ctx)
     ensureOverlayDeps()
   end
 
+  if ui.loading and AsyncLoadUi and type(AsyncLoadUi.isTimedOut) == "function" and AsyncLoadUi.isTimedOut(ui, nowSeconds()) then
+    abortLoading(i18n, tr("loading_timeout", "Timeout"))
+  end
+
   if ui.loading and ui.showLoadingOverlay and LoadingOverlay then
-    if AsyncLoadUi and type(AsyncLoadUi.isTimedOut) == "function" and AsyncLoadUi.isTimedOut(ui, nowSeconds()) then
-      abortLoading(i18n, tr("loading_timeout", "Timeout"))
-    end
     local title = t(i18n, "loading_title", "Loading")
     local message = string.format("%s %d/%d", getLoadingMessage(i18n), ui.done or 0, ui.total or 0)
     LoadingOverlay.append(children, {

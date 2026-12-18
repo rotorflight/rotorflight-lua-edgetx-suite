@@ -9,6 +9,10 @@ local LIMIT, MAX_PASSES = 20000, 100
 
 assert(#arg == 0 or (#arg == 1 and arg[1] == "--self-test"), "unknown option")
 
+local pageFile = assert(io.open(PAGE, "rb"))
+local pageSource = pageFile:read("a")
+pageFile:close()
+
 local files = {}
 local command = string.sub(package.config, 1, 1) == "\\" and 'dir /b "' or 'ls -1 "'
 local pipe = assert(io.popen(command .. SRC .. API_DIR .. '"'))
@@ -59,6 +63,7 @@ local function newWorld(interruptName, interruptCount)
   _G.rfsuite.utils.loadScriptUncached = function(path, mode)
     if string.sub(path, 1, #API_PREFIX) == API_PREFIX then
       stats.uncachedLoads = stats.uncachedLoads + 1
+      stats.lastUncached = path
       assert(mode == (_G.rfsuite.loadMode or "bt"), "wrong discovery load mode")
       if interruptName and stats.stops < (interruptCount or 1) and path == API_PREFIX .. interruptName .. ".lua" then
         stats.stops = stats.stops + 1
@@ -99,28 +104,35 @@ assert(#expected > 50, "too few readable API modules: " .. #expected)
 print(string.format("Oracle: %d module files, %d readable APIs, %d readable ESC APIs and %d command modules without parse excluded",
   moduleCount, #expected, excludedEsc, excludedNoParse))
 
--- EdgeTX raises once per widget call. Keep the hit recorded even if a nested pcall catches
--- the error and the remainder of the call succeeds, as in the firmware's line-only hook.
-local function underLimit(limit, fn, ...)
-  local args = table.pack(...)
-  local used, hit = 0, false
-  local function hook(event)
+-- Raise once, then leave the rest of the call unmetered so a caught stop can unwind normally.
+local function underLimit(limit, fn, stop, ...)
+  local used, hit, injected = 0, false, false
+  local function hook(event, line)
     if event == "count" then
       used = used + 1
-      if used >= limit then
-        hit = true
-        debug.sethook(hook, "l")
-        error("CPU limit", 0)
-      end
+    elseif stop and line == stop.line and debug.getinfo(2, "S").source == "@" .. PAGE and
+        (not stop.when or stop.when()) then
+      injected = true
+    end
+    if used >= limit or injected then
+      hit = true
+      debug.sethook()
+      error("CPU limit", 0)
     end
   end
-  local ok, err = pcall(function()
-    debug.sethook(hook, "", 1)
-    fn(table.unpack(args, 1, args.n))
-    debug.sethook()
-  end)
-  debug.sethook()
-  return used, hit, ok, err
+  local thread = coroutine.create(fn)
+  debug.sethook(thread, hook, stop and "l" or "", 1)
+  local ok, err = coroutine.resume(thread, ...)
+  debug.sethook(thread)
+  return used, hit, ok, err, injected
+end
+
+local function sourceLine(source, pattern)
+  local matches = string.gmatch(source, pattern)
+  local pos = assert(matches(), "could not locate the stop line")
+  assert(not matches(), "stop line is ambiguous")
+  local _, lines = string.gsub(string.sub(source, 1, pos - 1), "\n", "")
+  return lines + 1
 end
 
 local function choiceOf(children)
@@ -180,7 +192,7 @@ local function verifyRows(children, parsed)
   if status ~= expectedStatus then return "status is " .. tostring(status) .. ", expected " .. expectedStatus end
 end
 
-local function run(label, twins, source, wakeLimit, interruptName, interruptCount)
+local function run(label, twins, source, wakeLimit, interruptName, interruptCount, stopAt)
   interruptCount = interruptCount or (interruptName and 1 or 0)
   local stats = newWorld(interruptName, interruptCount)
   local entries = {}
@@ -202,18 +214,35 @@ local function run(label, twins, source, wakeLimit, interruptName, interruptCoun
   local page
   local rebuilds, worst, worstWake, passes = 0, 0, 0, 0
   local reportedStops = 0
+  local discoveryStop, replyStop, lineStopInjected
+  if stopAt == "discovery" then
+    discoveryStop = {
+      line = sourceLine(source or pageSource, "()discovery%.cursor = i %+ 1%s+discovery%.retrying = nil"),
+      when = function() return stats.lastUncached == API_PREFIX .. expected[1] .. ".lua" end,
+    }
+  elseif stopAt == "reply" then
+    replyStop = {
+      line = sourceLine(source or pageSource, "%-%- Last: a stopped handler[^\r\n]+%s+()"),
+    }
+  end
   local ctx = {
     x = 0, y = 40, w = 480, h = 240,
     requestRebuild = function() rebuilds = rebuilds + 1 end,
   }
   local function call(name, fn, limit)
-    local used, hit, ok, err = underLimit(limit or LIMIT, fn, ctx)
+    local stop = name == "wakeup" and not lineStopInjected and discoveryStop or nil
+    local used, hit, ok, err, injected = underLimit(limit or LIMIT, fn, stop, ctx)
     worst = math.max(worst, used)
     if name == "wakeup" then worstWake = math.max(worstWake, used) end
     if hit then
       if interruptName and stats.stops > reportedStops and name == "wakeup" and ok then
         reportedStops = stats.stops
-        print(string.format("%s: instruction limit caught during %s load (%d)", label, interruptName, used))
+        print(string.format("%s: instruction limit during %s load (%d)", label, interruptName, used))
+        return nil, used
+      elseif injected and stop and not ok and err == "CPU limit" then
+        lineStopInjected = true
+        print(string.format("%s: instruction stop after appending %s (line %d)", label, expected[1], stop.line))
+        return nil, used
       else
         return string.format("%s hit instruction limit (%d)", name, used)
       end
@@ -273,7 +302,10 @@ local function run(label, twins, source, wakeLimit, interruptName, interruptCoun
         label, before, after, after - before, cachedApis, stats.uncachedLoads - loadsBefore))
     end
     local selected = {}
-    for _, name in ipairs(actual) do selected[name] = true end
+    for _, name in ipairs(actual) do
+      if selected[name] then return name .. " listed twice" end
+      selected[name] = true
+    end
     local forbidden = {}
     for _, name in ipairs({ "reboot", "eeprom_write", "set_pid_profile" }) do
       if selected[name] then forbidden[#forbidden + 1] = name end
@@ -299,7 +331,7 @@ local function run(label, twins, source, wakeLimit, interruptName, interruptCoun
     end
     if rebuilds ~= 1 then return "expected one rebuild, got " .. rebuilds end
     if cachedApis ~= 0 then return "discovery retained " .. cachedApis .. " cached API chunks" end
-    local wantedLoads = moduleCount + (interruptName and 1 or 0)
+    local wantedLoads = moduleCount + ((interruptName or discoveryStop) and 1 or 0)
     if stats.uncachedLoads - loadsBefore ~= wantedLoads then
       return string.format("discovery loaded %d of %d modules uncached", stats.uncachedLoads - loadsBefore, wantedLoads)
     end
@@ -374,12 +406,15 @@ local function run(label, twins, source, wakeLimit, interruptName, interruptCoun
         -- Release the pending request as the simulator does when a read has no fixture.
         message.errorHandler(message, "no_simulator_response")
       else
-        if name == "acc_trim" then
+        if name == "acc_trim" and not replyStop then
           local beforeTimeout = rebuilds
           ticks = ticks + 810
           reason = call("wakeup", page.wakeup)
           if reason then return reason end
           if rebuilds ~= beforeTimeout + 1 then return "loading timeout did not request a rebuild" end
+          reason = call("wakeup", page.wakeup)
+          if reason then return reason end
+          if rebuilds ~= beforeTimeout + 1 then return "loading timeout did not end the wait" end
           reason = build()
           if reason then return reason end
           local notice = false
@@ -387,12 +422,41 @@ local function run(label, twins, source, wakeLimit, interruptName, interruptCoun
             if child.text == "Loading failed: Timeout" then notice = true end
           end
           if not notice then return "loading timeout notice was not drawn" end
+        elseif name == "adjustment_ranges" then
+          reason = build()
+          if reason then return reason end
+          local overlay = false
+          for _, child in ipairs(ctx.children) do
+            if child.text == "Reading live data 0/1" then overlay = true end
+          end
+          assert(overlay, "loading overlay was not drawn before timeout")
+          ticks = ticks + 810
+          reason = build()
+          if reason then return reason end
+          local notice = false
+          for _, child in ipairs(ctx.children) do
+            if child.text == "Loading failed: Timeout" then notice = true end
+            if child.text == "Loading" or string.match(child.text or "", "^Reading live data") then
+              return "expired build drew a loading overlay"
+            end
+          end
+          if not notice then return "expired build did not draw the timeout notice" end
+        end
+        if name == "acc_trim" and replyStop then
+          local used, hit, ok, err, injected = underLimit(LIMIT, message.processReply, replyStop, message, message.simulatorResponse)
+          worst = math.max(worst, used)
+          if not injected or not hit or ok or err ~= "CPU limit" then return "reply stop was not injected" end
+          lineStopInjected = true
+          print(string.format("%s: instruction stop in reply handler (line %d)", label, replyStop.line))
         end
         local beforeReply = rebuilds
-        local handlerCost, hit, ok, err = underLimit(LIMIT, message.processReply, message, message.simulatorResponse)
+        local handlerCost, hit, ok, err = underLimit(LIMIT, message.processReply, nil, message, message.simulatorResponse)
         worst = math.max(worst, handlerCost)
         if hit then return string.format("%s reply handler hit instruction limit (%d)", name, handlerCost) end
         assert(ok, name .. " reply handler failed: " .. tostring(err))
+        if name == "acc_trim" and replyStop and rebuilds ~= beforeReply + 1 then
+          return "replayed reply did not request a rebuild"
+        end
         assert(rebuilds == beforeReply + 1, name .. ": reply did not request a rebuild")
         ctx.children = {}
         local buildCost
@@ -412,6 +476,12 @@ local function run(label, twins, source, wakeLimit, interruptName, interruptCoun
           assert(type(parsed) == "table", name .. ": missing parsed result")
           reason = verifyRows(ctx.children, parsed)
           if reason then return name .. ": " .. reason end
+          if name == "acc_trim" and replyStop then
+            local requested = rebuilds
+            local _, duplicateHit, duplicateOk, duplicateErr = underLimit(LIMIT, message.processReply, nil, message, message.simulatorResponse)
+            assert(not duplicateHit and duplicateOk, tostring(duplicateErr))
+            if rebuilds ~= requested then return "replayed reply did not release the request" end
+          end
           local count = 0
           for key in pairs(parsed) do if key ~= "buffer" then count = count + 1 end end
           if name == "led_strip_modecolor" then
@@ -455,11 +525,12 @@ local function run(label, twins, source, wakeLimit, interruptName, interruptCoun
   before = heapKb()
   page = (source and assert(load(source, "@" .. PAGE)) or assert(loadfile(PAGE)))()
   local reason = visit()
-  if not reason and interruptName == nil then
+  if not reason and interruptName == nil and not stopAt then
     reason = call("close", page.onClose) or visit(true)
   end
   if not reason and stats.stops ~= interruptCount then reason = "instruction stop was not injected" end
   if not reason then reason = verifyReplies() end
+  if not reason and stopAt and not lineStopInjected then reason = "source line stop was not injected" end
   if reason then print(string.format("FAIL %s: %s (%d wakeups, worst call %d)", label, reason, passes, worst)) end
   return reason, worstWake
 end
@@ -470,11 +541,12 @@ if plain or twins then os.exit(1) end
 local interrupted = run("interrupted discovery", false, nil, nil, expected[1])
 local twiceInterrupted = run("twice interrupted discovery", false, nil, nil, expected[1], 2)
 if interrupted or twiceInterrupted then os.exit(1) end
+local appendInterrupted = run("interrupted append", false, nil, nil, nil, nil, "discovery")
+local replyInterrupted = run("interrupted reply", false, nil, nil, nil, nil, "reply")
+if appendInterrupted or replyInterrupted then os.exit(1) end
 
 if arg[1] == "--self-test" then
-  local f = assert(io.open(PAGE, "rb"))
-  local source = f:read("a")
-  f:close()
+  local source = pageSource
   local shadowed, changed = string.gsub(source, "return M%s*$", [[
 function M.wakeup()
   local now = nowSeconds()
@@ -550,18 +622,38 @@ return M
   assert(removedBound == 1, "could not remove the discovery retry bound")
   reason = run("discovery retry bound removed control", false, unlimitedRetry, nil, expected[1], 2)
   assert(reason == string.format("choice has %d of %d APIs", #expected, #expected - 1), "retry bound control did not fail as expected")
-  local undrawn, removedGuard = string.gsub(source, " or not ui%.choiceShown", "")
-  assert(removedGuard == 1, "could not remove the drawn choice guard")
+  local noStopReturn, removedReturn = string.gsub(source,
+    '(if not ok and type%(api%) == "string" and string%.find%(api, "CPU limit", 1, true%) then%s+if discovery%.cursor > i then discovery%.retrying = nil end)%s+return',
+    "%1")
+  assert(removedReturn == 1, "could not remove the discovery stop return")
+  reason = run("discovery stop return removed control", false, noStopReturn, nil, expected[1])
+  assert(reason == string.format("choice has %d of %d APIs", #expected - 1, #expected), "stop return control did not fail as expected")
+  local noDuplicateGuard, removedDuplicateGuard = string.gsub(source,
+    "if discovery%.filtered%[#discovery%.filtered%] ~= apiName then%s+(discovery%.filtered%[#discovery%.filtered %+ 1%] = apiName)%s+end", "%1")
+  assert(removedDuplicateGuard == 1, "could not remove the duplicate append guard")
+  reason = run("duplicate append control", false, noDuplicateGuard, nil, nil, nil, "discovery")
+  assert(reason == expected[1] .. " listed twice", "duplicate append control did not fail as expected")
+  local oldReplyOrder, restoredReplyOrder = string.gsub(source,
+    "requestRebuild%(%)%s+(%-%- Last: a stopped handler[^\r\n]+)%s+ui%.activeRequest = nil",
+    "ui.activeRequest = nil\n    %1\n    requestRebuild()")
+  assert(restoredReplyOrder == 1, "could not restore the old reply order")
+  reason = run("reply release order control", false, oldReplyOrder, nil, nil, nil, "reply")
+  assert(reason == "replayed reply did not request a rebuild", "reply release order control did not fail as expected")
+  local binding = "press = ui%.pendingDiscover and ignoreTestPress or ui%.handlers%.test"
+  local undrawn, removedGuard = string.gsub(source, binding, "press = ui.handlers.test")
+  assert(removedGuard == 1, "could not remove the discovery press binding")
   reason = run("undrawn choice control", false, undrawn)
   assert(reason == "undrawn Test press changed the request state", "undrawn choice control did not fail as expected")
-  local revisitUndrawn, changedGuard = string.gsub(source, " or not ui%.choiceShown", " or (not ui.choiceShown and ui.requestSeq == 0)")
-  assert(changedGuard == 1, "could not remove the guard on revisit")
+  local revisitUndrawn, changedGuard = string.gsub(source, binding,
+    "press = ui.pendingDiscover and ui.requestSeq == 0 and ignoreTestPress or ui.handlers.test")
+  assert(changedGuard == 1, "could not remove the discovery press binding on revisit")
   reason = run("undrawn choice revisit control", false, revisitUndrawn)
   assert(reason == "undrawn Test press changed the request state on revisit", "undrawn revisit control did not fail as expected")
-  local changedRows, addedRows = string.gsub(source, "if ui%.pendingDiscover or ui%.activeRequest or not ui%.choiceShown then", [[if not ui.pendingDiscover and not ui.choiceShown then
+  local changedRows, addedRows = string.gsub(source, binding, [[press = ui.pendingDiscover and function()
+      if not ui.pendingDiscover then
         ui.rows[#ui.rows + 1] = { label = "Extra", value = "Row" }
       end
-      if ui.pendingDiscover or ui.activeRequest or not ui.choiceShown then]])
+    end or ui.handlers.test]])
   assert(addedRows == 1, "could not change undrawn result rows")
   reason = run("undrawn rows control", false, changedRows)
   assert(reason == "undrawn Test press changed the rows", "undrawn rows control did not fail as expected")
@@ -577,12 +669,18 @@ return M
   local noTimeoutNotice, removedAbort = string.gsub(source, 'requestRebuild%(%)%s+abortLoading%(ui%.i18n, tr%("loading_timeout", "Timeout"%)%)', "requestRebuild()")
   assert(removedAbort == 1, "could not remove the timeout notice")
   reason = run("timeout notice control", false, noTimeoutNotice)
-  assert(reason == "loading timeout notice was not drawn", "timeout notice control did not fail as expected")
+  assert(reason == "loading timeout did not end the wait", "timeout notice control did not fail as expected")
+  local lateBuildTimeout, movedTimeout = string.gsub(source,
+    'if ui%.loading and (AsyncLoadUi and type%(AsyncLoadUi%.isTimedOut%) == "function" and AsyncLoadUi%.isTimedOut%(ui, nowSeconds%(%)%) then%s+abortLoading%(i18n, tr%("loading_timeout", "Timeout"%)%)%s+end)%s+if ui%.loading and ui%.showLoadingOverlay and LoadingOverlay then',
+    "if ui.loading and ui.showLoadingOverlay and LoadingOverlay then\n    if %1")
+  assert(movedTimeout == 1, "could not restore the timeout check inside the overlay branch")
+  reason = run("build timeout control", false, lateBuildTimeout)
+  assert(reason == "expired build drew a loading overlay", "build timeout control did not fail as expected")
   local noLateRows, removedRows = string.gsub(source, "\n    setInfoRows%(rows, fieldCount%)", "\n    setInfoRows({}, fieldCount)")
   assert(removedRows == 1, "could not remove the parsed rows")
   reason = run("late reply rows control", false, noLateRows)
   assert(reason == "acc_trim: shown 0 rows, expected 2", "late reply rows control did not fail as expected")
-  print("Self-test passed: all nineteen controls detected")
+  print("Self-test passed: all twenty-three controls detected")
 end
 
 print("API tester list checks passed")
