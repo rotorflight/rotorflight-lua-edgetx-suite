@@ -807,43 +807,68 @@ function M.setThemeConfig(prefs, path, values, modelPrefs, options)
   end
 end
 
+-- Sort the keys directly, so the sort needs no Lua comparator.
+function M.collectModelOverrideKeys(modelPrefs)
+  local dashboard = type(modelPrefs) == "table" and modelPrefs.dashboard or nil
+  local keys = {}
+  if type(dashboard) == "table" then
+    local match, n = string.match, 0
+    for key in pairs(dashboard) do
+      if type(key) == "string" and match(key, "^cfg_") then
+        n = n + 1
+        keys[n] = key
+      end
+    end
+    table.sort(keys)
+  end
+  return keys
+end
+
 -- The overrides a model's file holds, for the overview: one entry per theme setting, with the
 -- theme it belongs to (by path, where one of `themes` matches its key), the model's value and
 -- the radio's standard value (nil where the radio has none and the theme's default applies).
-function M.listModelOverrides(prefs, modelPrefs, themes)
+-- An optional inclusive page range resolves only those entries. The returned sorted keys can be
+-- reused while the model's dashboard keys are unchanged.
+function M.listModelOverrides(prefs, modelPrefs, themes, first, last, keys)
   local out = {}
   local modelDashboard = type(modelPrefs) == "table" and modelPrefs.dashboard or nil
-  if type(modelDashboard) ~= "table" then return out end
+  if type(modelDashboard) ~= "table" then return out, 0 end
   local global = (type(prefs) == "table" and type(prefs.dashboard) == "table") and prefs.dashboard or {}
 
   local prefixes = {}
   if type(themes) == "table" then
     for i = 1, #themes do
-      local prefix = sanitizeThemeKey(themes[i].path)
-      if prefix then
-        prefixes[#prefixes + 1] = { prefix = "cfg_" .. prefix .. "_", theme = themes[i] }
-      end
+      local theme = themes[i]
+      local prefix = sanitizeThemeKey(theme.path)
+      if prefix then prefixes[prefix] = prefixes[prefix] or theme end
     end
   end
 
-  for key, value in pairs(modelDashboard) do
-    if type(key) == "string" and string.sub(key, 1, 4) == "cfg_" then
-      local theme, setting = nil, string.sub(key, 5)
-      local best = 0
-      for i = 1, #prefixes do
-        local p = prefixes[i].prefix
-        if #p > best and string.sub(key, 1, #p) == p then
-          best = #p
-          theme = prefixes[i].theme
-          setting = string.sub(key, #p + 1)
-        end
+  keys = keys or M.collectModelOverrideKeys(modelPrefs)
+  local count = #keys
+  -- Clamp to the last page when its final row has been removed.
+  if first and last and first > count then
+    local rows = last - first + 1
+    first = math.max(1, math.floor((count - 1) / rows) * rows + 1)
+    last = first + rows - 1
+  end
+  for i = first or 1, math.min(last or count, count) do
+    local key = keys[i]
+    local theme, setting = nil, string.sub(key, 5)
+    -- Try the longest possible theme prefix first, keeping the first theme on a tie.
+    local prefix = string.match(setting, "^(.+)_")
+    while prefix do
+      theme = prefixes[prefix]
+      if theme then
+        setting = string.sub(setting, #prefix + 2)
+        break
       end
-      out[#out + 1] = { key = key, theme = theme, setting = setting, value = value, standard = global[key] }
+      prefix = string.match(prefix, "^(.+)_")
     end
+    out[#out + 1] = { key = key, theme = theme, setting = setting, value = modelDashboard[key], standard = global[key] }
   end
 
-  table.sort(out, function(a, b) return a.key < b.key end)
-  return out
+  return out, count, keys
 end
 
 -- Removes one override (`key`) or all of them (`key` nil) from a model's file; the caller saves.
