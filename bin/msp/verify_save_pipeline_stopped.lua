@@ -121,7 +121,9 @@ local function newWorld(kind)
     ["lib/armed.lua"] = { isArmed = function() return false end, isUncertain = function() return false end },
     ["lib/log.lua"] = { emitf = logf },
   }
-  _G.rfsuite = { paths = { core = "src/rfsuite" }, require = function() return nil end }
+  -- What the page keeps in the session for its next open; a stored save drops it, so the next open reads the board.
+  w.session = { kept = true }
+  _G.rfsuite = { paths = { core = "src/rfsuite" }, require = function() return nil end, session = w.session }
   _G.getTime = function() return w.time end
   _G.loadScript = function(file)
     local path = string.sub(file, #"src/rfsuite/" + 1)
@@ -154,7 +156,7 @@ local function newWorld(kind)
       w.rtc, onconnectUntil = 1, nil
     end
   end
-  w.desc = { pageId = "page", reboot = kind.reboot,
+  w.desc = { pageId = "page", reboot = kind.reboot, invalidateSessionKeys = { "kept" },
     steps = { { command = WRITE1, payload = { 11 } }, { command = WRITE2, payload = { 22 } } },
     onSaved = function() w.savedCalls = w.savedCalls + 1 end,
     onDone = function(result)
@@ -263,6 +265,9 @@ local function untrue(kind, w, result)
   if not result or not w.published then return false end
   if not kind.restore and result.saved and w.savedCalls == 0 or w.savedCalls > 2 then return true end
   if w.savedCalls == 2 then savedTwice = savedTwice + 1 end
+  -- Stored and ended: what the page kept from before the save is dropped, however the run ended -- with the restart,
+  -- without it, or with the restart not confirmed.
+  if not kind.restore and result.status == "done" and result.saved and w.session.kept ~= nil then return true end
   -- Stored, then dropped by the arming or with the link before the restart was asked for: told as stored, and
   -- nothing goes out, also when the flight controller is back.
   if w.sentBefore then
@@ -584,6 +589,59 @@ for _, sent in ipairs({ true, false }) do
   until not w.shared.run or w.time - w.started > 7000
   local result = w.shared.outcome and w.shared.outcome.result
   if not result or result.status ~= "failed" or (result.commitSent == true) ~= sent then sentApart = sentApart + 1 end
+end
+-- The same where the commit's backstop ends the run first: the queue is held from the moment the commit is due (not
+-- sent) or from the moment it went out (sent, no answer), so its own give-up never comes.
+for _, sent in ipairs({ true, false }) do
+  local w = newWorld(kinds[1])
+  w.started = w.time
+  assert(w.pipeline.start(w.desc))
+  repeat
+    w.advance()
+    call(w, w.pipeline.wakeup)
+    local commitDue = w.shared.run and w.shared.run.phase == "commit"
+    if commitDue then w.silentUntil = math.huge end
+    local held = (sent and w.count[EEPROM]) or (not sent and commitDue)
+    if not held then call(w, w.queue.processQueue, w.queue, w.time / 100) end
+  until not w.shared.run or w.time - w.started > 7000
+  local result = w.shared.outcome and w.shared.outcome.result
+  if not result or result.status ~= "timeout" or result.saved or (result.commitSent == true) ~= sent
+    or (w.count[EEPROM] ~= nil) ~= sent then
+    sentApart = sentApart + 1
+  end
+end
+-- And where a stop falls in the queue between the start of the commit's send and the note of it, and the link goes
+-- before a later pass notes it: its bytes may be out by then (a later pass flushes them first), so it counts as sent.
+do
+  local QUEUE_PATH, sendLine = "src/rfsuite/tasks/msp/queue.lua", nil
+  local n = 0
+  for l in io.lines(QUEUE_PATH) do
+    n = n + 1
+    if not sendLine and string.find(l, "local okSend =", 1, true) then sendLine = n end
+  end
+  assert(sendLine, "no send line in the queue")
+  local w = newWorld(kinds[1])
+  w.started = w.time
+  assert(w.pipeline.start(w.desc))
+  local stopped = false
+  repeat
+    w.advance()
+    call(w, w.pipeline.wakeup)
+    if not stopped and w.shared.run and w.shared.run.phase == "commit" then
+      debug.sethook(function(_, line)
+        if line == sendLine and debug.getinfo(2, "S").source == "@" .. QUEUE_PATH then
+          debug.sethook()
+          stopped = true
+          error(STOP, 0)
+        end
+      end, "l")
+    end
+    if not w.linkDown() then call(w, w.queue.processQueue, w.queue, w.time / 100) end
+    debug.sethook()
+    if stopped and not w.downUntil and not w.lostAtSend then w.loseLink() w.lostAtSend = true end
+  until not w.shared.run or w.time - w.started > 7000
+  local result = w.shared.outcome and w.shared.outcome.result
+  if not stopped or not result or result.status ~= "failed" or result.commitSent ~= true then sentApart = sentApart + 1 end
 end
 print(string.format("a stopped restart decision: %s", decision == 0 and "raised, the next press restarts" or "FAILED"))
 print(string.format("a commit sent and its answer lost: %s", sentApart == 0 and "told apart" or "FAILED"))

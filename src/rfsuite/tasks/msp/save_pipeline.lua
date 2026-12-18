@@ -405,6 +405,8 @@ local function timedOut(phase)
   if S.run.phase == PHASE.WRITE and msg and msg.isWrite and msg.__sentAt ~= nil then
     S.run.sentAny = true
   end
+  -- The same for the commit: one that went out may have been stored, and the notice says so (see its errorHandler).
+  local commitSent = (S.run.phase == PHASE.COMMIT and msg and (msg.__sentAt ~= nil or msg.__sendStarted == true)) or nil
   -- A run that ends on a backstop leaves its own messages on the queue. Sent later, they would
   -- still act on the board: a queued EEPROM write would store what the notice calls not saved,
   -- a queued reboot would restart a board long after the pilot moved on. Each carries a sendIf that
@@ -412,7 +414,7 @@ local function timedOut(phase)
   -- find no current run and change nothing. The drop is owed from before the run ends, and the next
   -- wakeup does what an instruction-limit stop left of it (dropOwedMessages).
   S.owedClear = S.run.client
-  finish("timeout", { phase = phase })
+  finish("timeout", { phase = phase, commitSent = commitSent })
   dropOwedMessages()
 end
 
@@ -450,7 +452,7 @@ end
 local reload, probeOnce, queueStep
 
 --- The last phase: drop what the page cached, so the values it shows next are read back from
--- the flight controller rather than from before the reboot.
+-- the flight controller rather than from before the reboot. A stored save that ends without the restart drops it too.
 reload = function()
   enter(PHASE.RELOAD)
   invalidateSessionKeys()
@@ -665,6 +667,7 @@ local function startReboot()
     if wasDropped(reason) and not S.run.restart then
       logf("warn", "settings stored, no restart: the read before it was dropped (%s: link lost, armed or another flight controller) page=%s",
         tostring(reason), tostring(S.run.desc.pageId))
+      invalidateSessionKeys()
       finish("done")
       return
     end
@@ -674,6 +677,7 @@ local function startReboot()
     if value == nil and not S.run.restart then
       logf("warn", "settings stored, no restart: the read before it was not answered (%s) page=%s",
         tostring(reason), tostring(S.run.desc.pageId))
+      invalidateSessionKeys()
       finish("done")
       return
     end
@@ -728,6 +732,7 @@ local function afterCommit(givenUp)
 
   if givenUp then
     logf("warn", "settings stored, no restart: the commit was given up after its answer page=%s", tostring(S.run.desc.pageId))
+    invalidateSessionKeys()
     finish("done")
   else
     startReboot()
@@ -762,8 +767,9 @@ local function queueCommit()
       else
         -- Sent and its answer lost (cleared with an arming or a link loss, or given up), or refused, which the firmware
         -- does only while armed and then stores the settings at the disarm: the flight controller may have stored them.
-        -- Told apart from a commit that never went out.
-        finish("failed", { step = "commit", commitSent = msg.__sentAt ~= nil })
+        -- Told apart from a commit that never went out. Its send counts from its start (`__sendStarted`, tasks/msp/queue.lua):
+        -- a stop after it can leave the bytes to be flushed on a later pass, before the send is noted.
+        finish("failed", { step = "commit", commitSent = msg.__sentAt ~= nil or msg.__sendStarted == true })
       end
     end,
   })
