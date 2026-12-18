@@ -90,6 +90,7 @@ local function pass()
   end
   if w.full then w.widget.refresh(w.widget, 0) else w.widget.background(w.widget) end
   if not up then w.forget() end
+  if w.watchLink then w.watchLink() end
 end
 
 local function run(n, stop)
@@ -149,6 +150,7 @@ local function newWorld(withoutId)
   local uidB = {}
   for i, b in ipairs(uid) do uidB[i] = b end
   uidB[1] = (uidB[1] + 1) % 256
+  w.uidB = uidB
   FC.dynamicReply = function(cmd, data)
     local bytes = {}
     for i, b in ipairs(data) do bytes[i] = b end
@@ -190,8 +192,7 @@ end
 
 -- The page opened from the dashboard's menu, read and ready to be saved.
 -- `standing`: from the tool's own menu, which stays when the page is left; otherwise on a visit, which closes it.
-local function openPage(menuId, standing, withoutId)
-  newWorld(withoutId)
+local function reopenPage(menuId, standing)
   local Host = _G.rfsuite.require("widgets/dashboard/tool_host.lua")
   w.full = true
   run(5)
@@ -202,6 +203,11 @@ local function openPage(menuId, standing, withoutId)
   w.page = hidden("getActivePageModule")()
   assert(w.state.menu.getCurrentMenuId() == menuId, menuId .. " is not up")
   assert(run(400, function() return w.page.canSave == nil or w.page.canSave() == true end), menuId .. " was never ready to save")
+end
+
+local function openPage(menuId, standing, withoutId)
+  newWorld(withoutId)
+  reopenPage(menuId, standing)
 end
 
 local function save() hidden("onSave")(true) end
@@ -237,12 +243,16 @@ local function bytes(board, from, cmd)
   end
 end
 
-local function readyTrims(withoutId)
-  openPage("setup_mixer_trims_page", false, withoutId)
+local function editTrims()
   local ui = find(w.page.onSave, "ui")
   ui.config.swash_trim_0 = ui.config.swash_trim_0 + 7
   ui.dirty = true
   assert(run(400, function() return w.queue:isProcessed() end), "page queue did not settle")
+end
+
+local function readyTrims(withoutId)
+  openPage("setup_mixer_trims_page", false, withoutId)
+  editTrims()
 end
 
 local function outcome()
@@ -287,6 +297,7 @@ do
   readyTrims()
   local session = _G.rfsuite.session
   local prefs, signature = session.modelPreferences, session.signature
+  local link = Msp().getState().link
   local from = w.cycle
   save()
   local result = outcome()
@@ -301,6 +312,7 @@ do
   local actual = pageWriteBytes("A", from)
   check(actual == ORIGINAL_WRITES, "wire bytes: all page-write payloads equal the original save", actual)
   check(ordered == "160 43 250" and bytes("A", from, UID) == "", "wire bytes: the only added save command is an empty UID request", ordered)
+  check(Msp().getState().link == link, "same id: the runtime keeps its link")
 end
 
 for _, olderLink in ipairs({ false, true }) do
@@ -320,12 +332,40 @@ for _, olderLink in ipairs({ false, true }) do
     check(samePage() and Msp().pageLink() == link and link.id ~= nil
       and Msp().getState().link.id == link.id and (not olderLink or link ~= Msp().getState().link),
       label .. ": the page retains its original identified link")
+    -- The link is replaced before the other_board result is reported.
+    local lastLink, replacements = Msp().getState().link, 0
+    w.watchLink = function()
+      local current = Msp().getState().link
+      if current ~= lastLink then
+        replacements = replacements + 1
+        lastLink = current
+      end
+    end
     local from = w.cycle
     save()
     local result = outcome()
     check(got("B", from, PAGE_WRITES) == "", label .. ": B receives no page write", got("B", from, PAGE_WRITES))
     check(result and result.status == "failed" and result.reason == "other_board", label .. ": reports another board",
       result and result.reason)
+
+    Pipeline().dismiss()
+    w.full = false
+    assert(run(60, function() return not pageOpen() end), "the page did not close")
+    local boardBId = _G.rfsuite.require("tasks/msp/api/uid.lua").parse(w.uidB).mcuId
+    check(run(300, function()
+      return _G.rfsuite.session.mcu_id == boardBId and Msp().getState().link.id == boardBId and w.queue:isProcessed()
+    end), label .. ": the runtime identifies B again", _G.rfsuite.session.mcu_id)
+    reopenPage("setup_mixer_trims_page")
+    editTrims()
+    from = w.cycle
+    save()
+    result = outcome()
+    local writes = got("B", from, PAGE_WRITES)
+    check(writes == "43 250" and result and result.saved, label .. ": after reopening, B receives the writes and stores the page", writes)
+    check(replacements == 1, label .. ": the runtime replaced its link exactly once", replacements)
+    local atCompletion = replacements
+    run(5 * PASSES_PER_SECOND)
+    check(replacements == atCompletion, label .. ": the link stays the same for another 5 s", replacements)
   end
 end
 

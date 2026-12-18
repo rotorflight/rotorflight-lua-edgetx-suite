@@ -606,6 +606,17 @@ local function loseLink()
   state.link = { up = false, before = old }
 end
 
+-- The next tick runs doDisconnect, clearing the response cache, old queue entries and identity.
+-- The connect edge reads the version and sets the new link's id from the board's answer.
+-- The connect tasks are not run again here: the events layer does not see a loss this short.
+function Runtime.otherBoardAnswered(link, id)
+  if link == state.link and link.id ~= nil and id ~= nil and id ~= link.id then
+    loseLink()
+    return true
+  end
+  return false
+end
+
 -- Looks at the link, and is the only place that does. A loss is one assignment: the new table knows no
 -- flight controller. A look the instruction limit stopped is made again by the next pass, and takes nothing
 -- for lost: in flight that would cost the model's settings until the landing, with the link up all the time.

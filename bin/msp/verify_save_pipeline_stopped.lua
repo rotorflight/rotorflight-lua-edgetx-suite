@@ -30,7 +30,8 @@ end
 
 local function newWorld(kind)
   local w = { time = 0, rtc = 1, silentUntil = 0, writes = {}, stored = {}, sends = 0, count = {},
-    reboots = 0, clockWrites = 0, savedCalls = 0, callbacks = 0, completedCallbacks = 0, ordinary = {}, wakeErrors = 0 }
+    reboots = 0, clockWrites = 0, savedCalls = 0, callbacks = 0, completedCallbacks = 0, ordinary = {}, wakeErrors = 0,
+    otherBoardCalls = {} }
   local reply, onconnectUntil
   local transport = {
     sendRequest = function(cmd, payload)
@@ -88,10 +89,28 @@ local function newWorld(kind)
   local link = {}
   if kind.identity then link.id = apis["tasks/msp/api/uid.lua"]().parse(uidReply).mcuId end
   w.queue = newQueue().new(transport, { maxRetries = 1, interMessageDelay = 0.1, linkNow = function() return link end,
+    isSimulator = kind.simulator,
     logf = function(level, fmt, ...) logf(nil, level, fmt, ...) end })
   local add = w.queue.add
   function w.queue:add(msg)
     w.lastAdded = msg
+    if kind.simulator then
+      msg.simulatorResponse = msg.command == UID and uidReply or {}
+      local processReply = msg.processReply
+      local answered = false
+      msg.processReply = function(given, buf)
+        -- Account for the simulated exchange once, even if its handler is run again after a stop.
+        if not answered then
+          answered = true
+          local active = w.shared.run
+          if active and not active.result and active.waitsFor == given then
+            transport.sendRequest(given.command, given.payload)
+            transport.pollReply()
+          end
+        end
+        return processReply(given, buf)
+      end
+    end
     -- The commit's answer came at its last try: stopped in it, the queue has none left and gives it up.
     if kind.oneCommit and msg.command == EEPROM then msg.maxRetries = 0 end
     if msg.command == EEPROM then
@@ -119,9 +138,17 @@ local function newWorld(kind)
     w.downUntil, msp.lastConnected = nil, true
     return false
   end
+  local answeredLinks = {}
   local modules = {
     ["tasks/msp/runtime.lua"] = { getState = function() return msp end,
-      pageLink = kind.identity and function() return link end or nil },
+      pageLink = kind.identity and function() return link end or nil,
+      linkNow = function() return link end,
+      otherBoardAnswered = function(answeredLink, id)
+        w.otherBoardCalls[#w.otherBoardCalls + 1] = { link = answeredLink, id = id }
+        if answeredLinks[answeredLink] then return false end
+        answeredLinks[answeredLink] = true
+        return true
+      end },
     ["tasks/events/runtime.lua"] = {
       -- Each run of the connect steps writes the clock (MSP_SET_RTC) to the flight controller once.
       rerunOnconnect = function()
@@ -379,6 +406,7 @@ local kinds = {
   { name = "reboot, the read before the restart not answered", reboot = true, silentPreflight = true, status = "done" },
   dismissedKind,
   { name = "identity matches", identity = "same", status = "done" },
+  { name = "identity matches, simulator", identity = "same", simulator = true, status = "done" },
   { name = "identity differs", identity = "other", status = "failed", reason = "other_board" },
   { name = "identity reply empty", identity = "empty", status = "failed", reason = "fc_unanswered" },
   { name = "identity unanswered", identity = "silent", status = "failed", reason = "fc_unanswered" },
@@ -397,6 +425,9 @@ for _, kind in ipairs(kinds) do
   assert(cleanResult and cleanResult.status == kind.status and clean.startedNormally, kind.name .. ": undisturbed verdict")
   if kind.identity then
     assert(clean.count[UID] and cleanResult.reason == kind.reason, kind.name .. ": undisturbed identity check")
+    if kind.identity == "other" then
+      assert(#clean.otherBoardCalls == 1, kind.name .. ": undisturbed board change notification")
+    end
     if kind.status == "failed" then
       assert(not clean.count[WRITE1] and not clean.count[EEPROM] and not cleanResult.sentAny,
         kind.name .. ": writes before identity confirmed")

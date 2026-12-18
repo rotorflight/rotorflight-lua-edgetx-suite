@@ -175,7 +175,7 @@ local function newWorld(baseline, startupSource, skipConnect)
 end
 
 local function request(kind, handler)
-  if kind == "save" then
+  if kind == "save" or kind == "save, after its id answer" then
     assert(w.pipeline.start({ pageId = "arming-test", reboot = false,
       steps = { { command = 43, payload = { 7, 8, 9 } } }, onDone = handler }))
   else
@@ -201,6 +201,20 @@ local function startBetween(kind, startupSource)
   assert(w.msp.getState().lastArmed ~= true, "tick already saw arming")
   assert(not queue.currentMessage, "tick did not finish the preceding read")
   w.sent, w.wire, w.outgoing = {}, {}, {}
+  if kind == "save, after its id answer" then
+    local nextMessage
+    for _ = 1, 30 do
+      Stubs.tick()
+      w.msp.tick()
+      nextMessage = queue.queue.data[queue.queue.first]
+      if not queue.currentMessage and nextMessage and nextMessage.command == 43 then break end
+    end
+    assert(not queue.currentMessage and nextMessage and nextMessage.command == 43 and nextMessage.isWrite,
+      "the first save write was not queued after the id answer")
+    assert(table.concat(w.sent, " ") == "160:" and table.concat(w.outgoing, " ") == "160",
+      "only the save's id read should have been sent")
+    w.sent, w.wire, w.outgoing = {}, {}, {}
+  end
 end
 
 local function decode(flagsOnly)
@@ -221,7 +235,7 @@ local function armBetween(kind, armSource, flagsOnly)
   assert(armed == true and current == true, "event runtime did not publish the arm frame")
 end
 
-for _, kind in ipairs({ "plain", "EEPROM", "save" }) do
+for _, kind in ipairs({ "plain", "EEPROM", "save", "save, after its id answer" }) do
   for _, armSource in ipairs({ "ARM", "STAT" }) do
     armBetween(kind, armSource, kind == "EEPROM")
     w.probes = 0
@@ -231,7 +245,7 @@ for _, kind in ipairs({ "plain", "EEPROM", "save" }) do
     check(#w.wire == 0, kind .. "/" .. armSource .. " sends no MSP after publication")
     check(w.probes == 0, kind .. "/" .. armSource .. " pump does not ask the radio", w.probes)
     check(w.msp.getState().queue:isProcessed(), kind .. "/" .. armSource .. " queue cleared")
-    if kind ~= "save" then
+    if kind ~= "save" and kind ~= "save, after its id answer" then
       check(w.calls == 1 and w.reason == "cleared", kind .. "/" .. armSource .. " handler told once", w.calls)
     else
       local p = w.pipeline.getProgress()

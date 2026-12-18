@@ -54,7 +54,8 @@
 --
 -- Before the first write (or a commit with no steps), a page read under a known flight controller
 -- id asks for that id again. A matching answer starts the writes; another id or an unanswered read
--- fails the save before anything is written. A page read without an id saves without this check.
+-- fails the save before anything is written. A page whose link has never carried an id saves
+-- without this check.
 --
 -- A step may carry `buildPayload = function() return { ... } end` instead of `payload`. It is
 -- called when that step is queued -- the first step's inside start(), every later one in the
@@ -917,10 +918,23 @@ local function queueIdentity(queue, run, readId)
       local id = ok and type(parsed) == "table" and parsed.mcuId or nil
       if id == readId then
         logf("trace", "identity matched id=%s", readId)
+        -- Give the first write its full bound from the identity answer, only once.
+        if run.phaseStart == nil or run.phaseStart.key ~= PHASE.WRITE .. ":identified" then
+          run.phaseStart = { key = PHASE.WRITE .. ":identified", at = nowSeconds() }
+        end
         queueStep(1, run.firstPayload)
         run.firstPayload = nil
       elseif id and id ~= "" then
         logf("warn", "identity changed read=%s answered=%s", readId, id)
+        local now = type(MspRuntime.linkNow) == "function" and MspRuntime.linkNow() or nil
+        -- On retry after a stop, isCurrent rejects a finished run and otherBoardAnswered ignores a replaced link.
+        if type(MspRuntime.otherBoardAnswered) == "function" then
+          local ok, err = pcall(MspRuntime.otherBoardAnswered, now, id)
+          if not ok then
+            if isCpuLimitError(err) then error(err, 0) end
+            logf("warn", "identity change notification failed: %s", tostring(err))
+          end
+        end
         finish("failed", { reason = "other_board" })
       else
         logf("warn", "identity unanswered id=%s", readId)
@@ -931,7 +945,11 @@ local function queueIdentity(queue, run, readId)
       if not isCurrent(run, msg) then return end
       if wasDropped(reason) then
         local step = run.desc.steps[1]
-        fail(step and (step.label or tostring(step.command)) or "commit")
+        if step then
+          fail(step.label or tostring(step.command))
+        else
+          finish("failed", { step = "identity" })
+        end
       else
         logf("warn", "identity unanswered id=%s reason=%s", readId, tostring(reason))
         finish("failed", { reason = "fc_unanswered" })

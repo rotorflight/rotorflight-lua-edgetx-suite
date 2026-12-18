@@ -47,8 +47,14 @@ Before writing anything through the shared Save action, the suite asks the fligh
 its identity. If it is a different flight controller from the one the page was read from, nothing
 is saved and the notice reports *Not saved*. If the flight controller does not answer, nothing is
 saved either. Close the notice and press Save again: it asks again, without the longer wait
-the suite keeps between its own identity reads after a failure. A page read
-before the flight controller identified itself saves as before.
+the suite keeps between its own identity reads after a failure. Where the flight controller has
+not identified itself at all since the link came up, Save works as before, without this check.
+
+When another flight controller answers, the suite treats it as a new connection and reads its
+identity again, so pages opened and read again work and save as usual.
+Unsaved changes on an open page are treated just as when the radio reconnects to another flight
+controller, so the page may read again, while settings read at connection, such as battery and
+telemetry settings, are read again only on the next full reconnect.
 
 This check covers saves to the flight controller through the shared Save action. Settings stored
 only on the SD card and changes sent outside Save, such as live adjustments, wizards and profile
