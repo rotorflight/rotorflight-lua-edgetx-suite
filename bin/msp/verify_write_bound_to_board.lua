@@ -385,14 +385,14 @@ for _, board in ipairs({ "B", "A" }) do
   back(board)
   run(200)
   local progress = Pipeline().getProgress()
-  if board == "B" then
-    check(got("B", from, PAGE_WRITES) == "", "restart: another board is not restarted", got("B", from, PAGE_WRITES))
-    check(progress ~= nil and progress.status == "timeout" and progress.saved == true,
-      "restart: the save reports stored settings and a board that has not come back",
-      progress and (tostring(progress.status) .. ", saved " .. tostring(progress.saved)))
-  else
-    check(got("A", from, PAGE_WRITES) == "68", "restart: the same board still gets its restart", got("A", from, PAGE_WRITES))
-  end
+  -- The read before the restart is dropped with the link, so no restart is asked for: the settings are stored, and
+  -- the notice says the restart could not be confirmed. A restart queued then would go out whenever a link is back.
+  check(got("B", from, PAGE_WRITES) == "", "restart: another board is not restarted", got("B", from, PAGE_WRITES))
+  check(got("A", from, PAGE_WRITES) == "", "restart: nor the same one once it is back", got("A", from, PAGE_WRITES))
+  check(progress ~= nil and progress.status == "done" and progress.saved == true
+    and progress.result and progress.result.rebootProven == nil,
+    "restart: the save reports stored settings and a restart not confirmed (" .. board .. ")",
+    progress and (tostring(progress.status) .. ", saved " .. tostring(progress.saved)))
 end
 
 -- ---------------------------------------------------------------------------------------------
