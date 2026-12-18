@@ -663,6 +663,8 @@ local function startReboot()
     -- Dropped, not unanswered: a restart queued now would go out whenever the link is back. The settings are
     -- stored, and the notice says that the restart was not confirmed.
     if wasDropped(reason) and not S.run.restart then
+      logf("warn", "settings stored, no restart: the read before it was dropped (%s: link lost, armed or another flight controller) page=%s",
+        tostring(reason), tostring(S.run.desc.pageId))
       finish("done")
       return
     end
@@ -715,7 +717,12 @@ local function afterCommit(givenUp)
     return
   end
 
-  if givenUp then finish("done") else startReboot() end
+  if givenUp then
+    logf("warn", "settings stored, no restart: the commit was given up after its answer page=%s", tostring(S.run.desc.pageId))
+    finish("done")
+  else
+    startReboot()
+  end
 end
 
 local function queueCommit()

@@ -3040,6 +3040,9 @@ local function buildScene()
   if state.pageNotWoken and not SavePipeline and state.pipelineTries < 5 then
     local shared = _G.rfsuite.tasks and _G.rfsuite.tasks.savePipeline
     waitingForPipeline = shared ~= nil and (shared.run or shared.outcome) ~= nil
+    if waitingForPipeline then
+      logf("debug", "page opened under a save, the pipeline not loaded yet (try %d): Saving notice drawn", state.pipelineTries)
+    end
   end
 
   state.pipelineNotice = waitingForPipeline
