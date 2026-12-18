@@ -363,6 +363,7 @@ local SAVE_TEXT = {
   timeout_message = "@i18n(app.save.timeout_message)@",
   restart_unconfirmed = "@i18n(app.save.restart_unconfirmed)@",
   failed_title    = "@i18n(app.save.failed_title)@",
+  not_confirmed_title = "@i18n(app.save.not_confirmed_title)@",
   failed_message  = "@i18n(app.save.failed_message)@",
   failed_running  = "@i18n(app.save.failed_running)@",
   restart         = "@i18n(app.save.restart)@",
@@ -3091,7 +3092,8 @@ local function buildScene()
           title = SAVE_TEXT.timeout_title
           message = SAVE_TEXT.timeout_message
         elseif saveProgress.status ~= "done" then
-          title = SAVE_TEXT.failed_title
+          -- A commit that went out and whose answer was lost may have stored the settings: not titled as not saved.
+          title = result.commitSent == true and SAVE_TEXT.not_confirmed_title or SAVE_TEXT.failed_title
           message = SAVE_TEXT.failed_message
           -- A write was acknowledged before the failure, so the board may run new values until it
           -- restarts. Continue comes first, so Enter straight after the notice changes nothing; the

@@ -64,6 +64,7 @@ return {
       restart_unconfirmed = "Einstellungen gespeichert, aber der Neustart des Flugcontrollers ließ sich nicht bestätigen. Vor dem Fliegen aus- und wieder einschalten.",
       done_message = "Einstellungen gespeichert.",
       failed_title = "Nicht gespeichert",
+      not_confirmed_title = "Nicht bestätigt",
       failed_message = "Der Flugcontroller hat die Einstellungen nicht bestätigt.",
       failed_running = "Der Flugcontroller hat die Einstellungen nicht bestätigt, nutzt aber vielleicht schon einige neue Werte. Ein Neustart holt die gespeicherten Einstellungen zurück.",
       restart = "FC neu starten",

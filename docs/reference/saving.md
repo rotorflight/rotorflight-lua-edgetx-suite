@@ -156,9 +156,12 @@ clears it -- and reads it again as soon as the board answers. *Settings saved.* 
 cleared, so the board did restart, and the notice clears itself after two seconds. If the clock is
 still set, the reboot command most likely did not take effect (it can be lost on the link while the
 board keeps answering), and settings that take effect at boot, such as a port's function, are then
-not in effect yet. The same notice comes up where the clock was not set before the restart or could
-not be read -- a board built without a clock answers so, and the connection may have failed to set
-it -- because then nothing can show that the board restarted. A GPS that sends the date can also set
+not in effect yet. The same notice comes up where the clock was not set before the restart -- a board
+built without a clock answers so, and the connection may have failed to set it -- because then nothing
+can show that the board restarted. If that read before the restart gets no answer, no restart is sent:
+while the receiver keeps its link, the tool does not ask again which flight controller is behind it, so
+one connected there since could take the restart. The settings are stored, and the notice says the
+restart could not be confirmed; power the flight controller off and on before flying. A GPS that sends the date can also set
 the clock again before the board's first answer; a restart is then reported as unconfirmed although
 it happened. If the link is lost or the model arms after the settings are stored and before the restart
 is asked for, no restart is sent, not even once the link is back; nor is one where the radio cut off the
@@ -201,7 +204,11 @@ has confirmed the EEPROM write, the notice *Not saved* says which of two cases i
 - **A write may have been taken.** At least one write was confirmed, or a write was sent and
   never answered -- a lost answer looks the same as a lost write -- and then a later write or the
   EEPROM write failed or was not answered. The flight controller may then run some of the new
-  values until it restarts. The notice says so and offers **Continue** and **Restart FC**.
+  values until it restarts. The notice says so and offers **Continue** and **Restart FC**. Where the
+  EEPROM write itself had gone out and only its answer was lost -- the link went or the model armed
+  before it came -- the flight controller may have stored the settings, so that notice is titled
+  *Not confirmed* instead. An EEPROM write the flight controller refuses because the model is armed
+  is stored by the flight controller once it is disarmed.
 
 **Continue** keeps the page with its changes, so Save can be tried again. **Restart FC** restarts
 the flight controller and writes nothing; the notice shows the same waiting steps as a save that

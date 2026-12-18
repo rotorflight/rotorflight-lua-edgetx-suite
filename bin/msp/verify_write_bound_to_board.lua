@@ -408,6 +408,24 @@ for _, board in ipairs({ "B", "A" }) do
 end
 
 -- ---------------------------------------------------------------------------------------------
+-- The read before the restart is not answered while the receiver's link stays up, and another flight controller answers
+-- behind it: the board on the link is not read again then, so a restart sent now could reach that one. None is sent.
+do
+  openPage("setup_configuration_page")
+  w.mute[186], w.mute[187] = true, true
+  enterPhase("preflight")
+  local from = w.cycle
+  run(120)
+  w.board, w.mute = "B", {}
+  run(400)
+  check(not string.find(got("B", from, PAGE_WRITES), "68", 1, true), "silent read: the flight controller answering now is not restarted",
+    got("B", from, PAGE_WRITES))
+  local progress = Pipeline().getProgress()
+  check(progress ~= nil and progress.status == "done" and progress.saved == true and progress.result.rebootProven == nil,
+    "silent read: stored, restart not confirmed", progress and tostring(progress.status))
+end
+
+-- ---------------------------------------------------------------------------------------------
 -- The save's link: every write of a save names the link its page was opened on
 -- ---------------------------------------------------------------------------------------------
 

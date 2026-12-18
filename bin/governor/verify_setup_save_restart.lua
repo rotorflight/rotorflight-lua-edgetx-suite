@@ -298,10 +298,10 @@ for _, spec in ipairs(DISMISS) do
     ack(assert(find(CMD.eeprom), "EEPROM write queued"))
     eq(Pipeline.isDismissible(), true, "stored and holding the page: the notice can be dismissed")
     Pipeline.dismiss()
-    -- The restart then fails (no answer to the clock probe, reboot refused): the run ends held.
+    -- The restart then fails (the clock probe answers, the reboot is refused): the run ends held. An unanswered probe
+    -- would end it stored with the restart owed instead, without a reboot.
     local probe = assert(find(CMD.txinfo), "clock probe queued")
-    probe.done = true
-    probe.errorHandler(probe, "max_retries")
+    ack(probe, { 0, 1 })
     local reboot = assert(find(CMD.reboot), "reboot queued")
     reboot.done = true
     reboot.errorHandler(reboot, "refused")
@@ -332,8 +332,7 @@ for _, spec in ipairs(DISMISS) do
     page.build(ctx)
     eq(Pipeline.hasOutcome(), false, "the run still goes on: nothing to show yet (control)")
     local probe = assert(find(CMD.txinfo), "clock probe queued")
-    probe.done = true
-    probe.errorHandler(probe, "max_retries")
+    ack(probe, { 0, 1 })
     local reboot = assert(find(CMD.reboot), "reboot queued")
     reboot.done = true
     reboot.errorHandler(reboot, "refused")

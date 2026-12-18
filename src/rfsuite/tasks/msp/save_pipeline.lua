@@ -668,6 +668,15 @@ local function startReboot()
       finish("done")
       return
     end
+    -- Not answered while the link stays up: the tool does not read the board's id again then, so a flight controller
+    -- that answers behind the same receiver now would take the restart. None is sent; the notice says the restart was
+    -- not confirmed.
+    if value == nil and not S.run.restart then
+      logf("warn", "settings stored, no restart: the read before it was not answered (%s) page=%s",
+        tostring(reason), tostring(S.run.desc.pageId))
+      finish("done")
+      return
+    end
     S.run.probeDegraded = (value ~= 1)
     -- The restart offered after a failed save is checked again here, a round trip after the
     -- press: no reboot is queued into a link that went down, or for a craft that armed since.
@@ -748,7 +757,13 @@ local function queueCommit()
       -- With `buf` its answer had come (tasks/msp/queue.lua), and the handling of it was stopped.
       -- Stored then, but no restart from here, whatever the reason: the clean-up behind it can have been stopped too,
       -- and the model been armed in between. A restart follows only from the commit's own reply.
-      if msg.buf then afterCommit(true) else fail("commit") end
+      if msg.buf then
+        afterCommit(true)
+      else
+        -- Sent and its answer lost (cleared with an arming or a link loss, or given up): the flight controller may
+        -- have stored the settings. Told apart from a commit that never went out; nothing is owed for it.
+        finish("failed", { step = "commit", commitSent = msg.__sentAt ~= nil })
+      end
     end,
   })
 end
@@ -927,6 +942,9 @@ function M.start(desc)
   local reboot = desc.reboot
   if type(reboot) == "function" then
     local ok, value = pcall(reboot)
+    -- Stopped by the instruction limit, the page's answer is not known: raised on before the run exists, as for the
+    -- payload above, so no save starts without a restart the page asked for, and the next press asks again.
+    if not ok and isCpuLimitError(value) then error(value, 0) end
     reboot = ok and value == true
   else
     reboot = reboot == true
