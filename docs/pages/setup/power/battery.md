@@ -52,8 +52,9 @@ values for every profile.
   the radio before starting the flight-controller save, even if the flight controller then refuses it;
   a failure to save the model preferences is reported with its reason, separately from the
   flight-controller outcome.
-- If the model's own settings have not been read from the SD card, Save refuses to write them and
-  asks you to reconnect the flight controller, then open the page again.
+- If the model's own settings have not been read from the SD card, Save writes nothing, to the flight
+  controller neither, and asks you to reconnect the flight controller, then open the page again. Both parts
+  are saved together after that.
 - The page can be saved right after connecting, also while the suite is still reading the battery
   configuration itself: the save uses the record read before. A value changed before the first
   record has arrived is not saved: Save is refused before anything is written, this model's

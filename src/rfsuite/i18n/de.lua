@@ -2228,7 +2228,8 @@ return {
         saved_message = "SmartFuel Einstellungen gespeichert",
         save_error_title = "Fehler",
         warning_title = "Warnung",
-        model_prefs_failed_message = "Modelleinstellungen nicht gespeichert"
+        model_prefs_failed_message = "Modelleinstellungen nicht gespeichert",
+        save_refused = "Auf dieser Seite wurde nichts gespeichert"
       },
       flight_tuning_pids = {
         title = "PIDs",
@@ -2282,7 +2283,8 @@ return {
         saved_message = "Batterieeinstellungen gespeichert",
         save_error_title = "Fehler",
         warning_title = "Warnung",
-        model_prefs_failed_message = "Modelleinstellungen nicht gespeichert"
+        model_prefs_failed_message = "Modelleinstellungen nicht gespeichert",
+        save_refused = "Auf dieser Seite wurde nichts gespeichert"
       },
       setup_power_sources = {
         section_sources = "Quellen",

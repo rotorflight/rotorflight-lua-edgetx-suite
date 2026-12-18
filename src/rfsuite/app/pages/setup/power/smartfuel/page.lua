@@ -339,6 +339,20 @@ function M.onSave(ctx)
 	if not SavePipeline then SavePipeline = loadModule("tasks/msp/save_pipeline.lua") end
 	if SavePipeline and SavePipeline.isActive() then return false end
 
+	-- Nothing goes out while the model's settings are not read: its part of this Save could not be stored, and the
+	-- pipeline's own notice would then say "saved" over the one that says so. Both parts go together once it is read.
+	local current = getSession()
+	local held = type(current) == "table" and current.modelPreferences or nil
+	if type(current) == "table" and current.mcu_id ~= nil and (type(held) ~= "table" or held.loadError ~= nil) then
+		if ctx and type(ctx.reportSave) == "function" then
+			ctx.reportSave({
+				title = pageText(ctx.i18n, "save_error_title", "Error"),
+				message = pageText(ctx.i18n, "save_refused", "Nothing on this page was saved") .. ": " .. modelSaveReason(ctx.i18n, "unread")
+			})
+		end
+		return false
+	end
+
 	local session = getSession()
 	if type(session) ~= "table" then return false end
 	local batteryPrefs = getBatteryPrefs(session)

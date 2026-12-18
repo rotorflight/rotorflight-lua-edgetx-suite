@@ -329,13 +329,15 @@ local function scenario(spec, case, wait, writes)
     check(after == w.before, label .. " kept the whole file byte for byte")
     check(same(prefs, snapshot) and (prefs ~= nil or session().modelPreferences == nil),
       label .. " left unread session settings alone")
-    local expected = (spec.write and "Model settings not saved: " or "Save failed: ") .. unread
+    local expected = (spec.write and "Nothing on this page was saved: " or "Save failed: ") .. unread
     check(report and report.message == expected and not report.ok, label .. " reports unread", report and report.message)
   end
-  if spec.write then
+  if spec.write and success then
     check(sent and sent[spec.at] == spec.value and writes == 1 and commits == 1,
       label .. " wrote the edit and committed it on the FC",
       (sent and tostring(sent[spec.at]) or "no payload") .. ", writes " .. writes .. ", commits " .. commits)
+  elseif spec.write then
+    check(ok == false and writes == 0 and commits == 0, label .. " refused Save and sent nothing to the FC", writes .. " " .. commits)
   elseif not success then
     check(ok == false, label .. " refused Save")
   end
@@ -361,7 +363,11 @@ local function scenario(spec, case, wait, writes)
     if spec.write then run(300, w.page.canSave) end
     run(20)
     check(idle() or run(900, idle), label .. " nothing is being saved after the reconnect")
-    press(spec)
+    local _, _, again, writes2, commits2 = press(spec)
+    if spec.write then
+      check(again and again[spec.at] == spec.value and writes2 == 1 and commits2 == 1, label .. " and the flight controller gets its part with it",
+        "writes " .. writes2 .. ", commits " .. commits2)
+    end
     local expected = assert(load(w.before))()
     for key, value in pairs(spec.saved) do expected.battery[key] = value end
     check(same(assert(load(bytes(w.path)))(), expected), label .. " and the Save after it stores only the page's values")
@@ -504,6 +510,12 @@ if arg[1] == "--self-test" then
         scenario(spec, "late", 0)
         scenario(spec, "stopped", 0)
       end)
+  end
+  for _, i in ipairs({ 2, 4 }) do
+    local spec = PAGES[i]
+    undo(spec.name .. " sends its part while the model's are not read", { "app/pages/setup/power/" .. spec.name .. "/page.lua" },
+      'if type(current) == "table" and current.mcu_id ~= nil and', 'if false and',
+      function() scenario(spec, "stopped", 0) end)
   end
   undo("the load writes over a stopped read", { "lib/model_preferences.lua" },
     "not info.unread and not stopped and", "not info.unread and", loadChecks)
