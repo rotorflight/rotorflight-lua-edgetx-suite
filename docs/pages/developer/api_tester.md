@@ -21,7 +21,7 @@ Not listed at all until *Developer Tools* is switched on under *System* → *Set
 | Setting | What it does |
 | --- | --- |
 | API | Choose the API to read. The list is built over a few moments when the page opens and stays blank until it is ready. It contains APIs with a read command and a reply parser. Modules that only write, such as reboot or EEPROM write, and the ESC parameter APIs are not offered. The first API in the list is selected automatically. |
-| Test | Press to read the selected API. The suite may use a cached reply or retry the request. Test presses are ignored while the list is being built or a read is pending. |
+| Test | Press to read the selected API. The suite may use a cached reply or retry the request. Test presses are ignored until the finished list has been drawn and while a read is pending. |
 
 Four APIs (`name`, `feature_config`, `advanced_config` and `pid_tuning`) can show a previously
 received reply from the suite's response cache without sending a new request to the flight controller.
@@ -42,8 +42,8 @@ The *Read Result* section can be expanded or collapsed and shows the response ro
 | Error | The reason the read or load failed. |
 | Parsed fields | One row per parsed field, with its name and value, excluding the raw buffer. The fields `status`, `info`, `error` and `value`, when present, appear first in that order, followed by the remaining fields alphabetically. Tables appear as `<table>` and booleans as `true` or `false`. |
 
-The loading wait gives up after eight seconds and can show *Loading failed: Timeout*; the read
-may still complete after that.
+The loading wait gives up after eight seconds and shows *Loading failed: Timeout*. If the read
+completes successfully after that, its result replaces the timeout notice.
 
 When a read fails, the status changes to *Error*, the result shows *Read failed*, and the *Error*
 row and the *Loading failed* notice name the reason, for example `max_retries` (no reply) or

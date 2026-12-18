@@ -36,6 +36,8 @@ local ui = {
   requestSeq = 0,
   -- True starts a listing, a table holds its progress, and false means discovery is idle.
   pendingDiscover = false,
+  -- Test can only use the list once the finished choice has been drawn.
+  choiceShown = false,
   apiNames = {},
   choices = {},
   choiceLabels = {},
@@ -245,8 +247,8 @@ local function enqueueApiRead(apiName)
 
   local isEsc = isEscApi(apiName, command)
 
-  if (not isEsc or not ui.connState or ui.connState == 0) and type(queue.clear) == "function" then
-    queue:clear()
+  if (not isEsc or not ui.connState or ui.connState == 0) and type(queue.clear) == "function" and queue.defaultClient ~= nil then
+    queue:clear(queue.defaultClient, { keepWrites = true })
   end
 
   ui.requestSeq = (tonumber(ui.requestSeq) or 0) + 1
@@ -339,6 +341,8 @@ local function enqueueApiRead(apiName)
     if AsyncLoadUi and type(AsyncLoadUi.stepDone) == "function" then
       AsyncLoadUi.stepDone(ui)
     end
+    ui.errorMessage = nil
+    ui.errorDialogShown = nil
     local parsed = type(api.parse) == "function" and api.parse(buf) or nil
     local rows = {}
 
@@ -346,8 +350,8 @@ local function enqueueApiRead(apiName)
       rows[1] = { label = tr("label_info", "Info"), value = tr("msg_no_parsed_result", "No parsed result") }
       setInfoRows(rows, 0)
       setStatus(tr("status_ok", "OK") .. ": 0 " .. tr("label_fields", "fields"))
-      ui.activeRequest = nil
       requestRebuild()
+      ui.activeRequest = nil
       return
     end
 
@@ -374,8 +378,9 @@ local function enqueueApiRead(apiName)
 
     setInfoRows(rows, fieldCount)
     setStatus(tr("status_ok", "OK") .. ": " .. tostring(fieldCount) .. " " .. tr("label_fields", "fields"))
-    ui.activeRequest = nil
     requestRebuild()
+    -- Last: a stopped handler must still accept the same reply and request its rebuild.
+    ui.activeRequest = nil
   end
 
   local function onError(_, reason)
@@ -389,8 +394,8 @@ local function enqueueApiRead(apiName)
       { label = tr("label_status", "Status"), value = tr("msg_read_failed", "Read failed") },
       { label = tr("label_error", "Error"), value = err },
     }, 0)
-    ui.activeRequest = nil
     requestRebuild()
+    ui.activeRequest = nil
   end
 
   local retryBackoff = 0.20
@@ -410,7 +415,7 @@ end
 local function ensureHandlers()
   if not ui.handlers.test then
     ui.handlers.test = function()
-      if ui.pendingDiscover or ui.activeRequest then
+      if ui.pendingDiscover or ui.activeRequest or not ui.choiceShown then
         return
       end
 
@@ -478,13 +483,25 @@ local function discoverApis()
     -- about 1,150 instructions per module against the 20,000 instruction limit.
     for i = discovery.cursor, math.min(discovery.cursor + 3, #discovery.names) do
       local apiName = discovery.names[i]
-      -- A stop caught while loading a module must not retry that module forever.
-      discovery.cursor = i + 1
+      -- A stopped load gets one fresh budget; advancing on the retry bounds repeated stops.
+      if discovery.retrying == i then
+        discovery.cursor = i + 1
+      else
+        discovery.retrying = i
+      end
       local ok, api = pcall(loadDiscoveryModule, "tasks/msp/api/" .. apiName .. ".lua")
+      if not ok and type(api) == "string" and string.find(api, "CPU limit", 1, true) then
+        if discovery.cursor > i then discovery.retrying = nil end
+        return
+      end
       -- Test sends the command without a payload, so only offer APIs that read and parse a reply.
       if ok and type(api) == "table" and api.command ~= nil and type(api.parse) == "function" and not isEscApi(apiName, api.command) then
-        discovery.filtered[#discovery.filtered + 1] = apiName
+        if discovery.filtered[#discovery.filtered] ~= apiName then
+          discovery.filtered[#discovery.filtered + 1] = apiName
+        end
       end
+      discovery.cursor = i + 1
+      discovery.retrying = nil
     end
     return
   end
@@ -512,6 +529,7 @@ function M.onReload()
     ui.i18n = _G.rfsuite.i18n
   end
   ui.pendingDiscover = true
+  ui.choiceShown = false
   ui.apiNames = {}
   ui.choices = {}
   ui.choiceLabels = {}
@@ -532,6 +550,7 @@ end
 function M.wakeup()
   local now = nowSeconds()
   if ui.loading and AsyncLoadUi and type(AsyncLoadUi.isTimedOut) == "function" and AsyncLoadUi.isTimedOut(ui, now) then
+    requestRebuild()
     abortLoading(ui.i18n, tr("loading_timeout", "Timeout"))
   end
 
@@ -557,6 +576,7 @@ end
 
 function M.onClose()
   ui.pendingDiscover = false
+  ui.choiceShown = false
   ui.requestSeq = (tonumber(ui.requestSeq) or 0) + 1
   ui.activeRequest = nil
   ui.connState = nil
@@ -643,6 +663,7 @@ function M.build(ctx)
     font = SMLSIZE,
   }
 
+  ui.choiceShown = not ui.pendingDiscover
   children[#children + 1] = {
     type = "choice",
     x = comboX,

@@ -17,22 +17,29 @@ assert(pipe:close())
 
 local ticks = 0
 function getTime() return ticks end
+
+-- Keep the debug logger's work in the instruction budget while keeping its console traffic out of the report.
+local loggerEnv = setmetatable({ print = function() end }, { __index = _G })
 local function loadFromDisk(path, mode)
   assert(string.sub(path, 1, #CORE + 1) == CORE .. "/", "unexpected core path: " .. path)
+  if path == CORE .. "/lib/log.lua" then return loadfile(SRC .. "lib/log.lua", mode, loggerEnv) end
   return loadfile(SRC .. string.sub(path, #CORE + 2), mode)
 end
 
-local function newWorld(interruptName)
+local function newWorld(interruptName, interruptCount)
   ticks = 0
   local cache = {}
-  local stats = { uncachedLoads = 0, cache = cache, stopped = nil }
+  local stats = { uncachedLoads = 0, cache = cache, stops = 0 }
   local queue = {
     messages = {},
     clears = 0,
+    defaultClient = "page:developer_api_tester",
+    clearArgs = {},
     add = function(self, message) self.messages[#self.messages + 1] = message end,
-    clear = function(self)
+    clear = function(self, clientId, opts)
       self.messages = {}
       self.clears = self.clears + 1
+      self.clearArgs[self.clears] = { clientId = clientId, opts = opts }
     end,
   }
   stats.queue = queue
@@ -53,8 +60,8 @@ local function newWorld(interruptName)
     if string.sub(path, 1, #API_PREFIX) == API_PREFIX then
       stats.uncachedLoads = stats.uncachedLoads + 1
       assert(mode == (_G.rfsuite.loadMode or "bt"), "wrong discovery load mode")
-      if interruptName and not stats.stopped and path == API_PREFIX .. interruptName .. ".lua" then
-        stats.stopped = interruptName
+      if interruptName and stats.stops < (interruptCount or 1) and path == API_PREFIX .. interruptName .. ".lua" then
+        stats.stops = stats.stops + 1
         -- Exhaust this call's budget inside the load so the discovery pcall catches the stop.
         while true do end
       end
@@ -173,8 +180,9 @@ local function verifyRows(children, parsed)
   if status ~= expectedStatus then return "status is " .. tostring(status) .. ", expected " .. expectedStatus end
 end
 
-local function run(label, twins, source, wakeLimit, interruptName)
-  local stats = newWorld(interruptName)
+local function run(label, twins, source, wakeLimit, interruptName, interruptCount)
+  interruptCount = interruptCount or (interruptName and 1 or 0)
+  local stats = newWorld(interruptName, interruptCount)
   local entries = {}
   -- The card's directory order need not be sorted.
   for i = #files, 1, -1 do
@@ -193,6 +201,7 @@ local function run(label, twins, source, wakeLimit, interruptName)
 
   local page
   local rebuilds, worst, worstWake, passes = 0, 0, 0, 0
+  local reportedStops = 0
   local ctx = {
     x = 0, y = 40, w = 480, h = 240,
     requestRebuild = function() rebuilds = rebuilds + 1 end,
@@ -202,9 +211,9 @@ local function run(label, twins, source, wakeLimit, interruptName)
     worst = math.max(worst, used)
     if name == "wakeup" then worstWake = math.max(worstWake, used) end
     if hit then
-      if interruptName and stats.stopped == interruptName and name == "wakeup" and ok then
-        interruptName = nil
-        print(string.format("%s: instruction limit caught during %s load (%d)", label, stats.stopped, used))
+      if interruptName and stats.stops > reportedStops and name == "wakeup" and ok then
+        reportedStops = stats.stops
+        print(string.format("%s: instruction limit caught during %s load (%d)", label, interruptName, used))
       else
         return string.format("%s hit instruction limit (%d)", name, used)
       end
@@ -223,6 +232,10 @@ local function run(label, twins, source, wakeLimit, interruptName)
     local loadsBefore = stats.uncachedLoads
     local reason = build()
     if reason then return reason end
+    local initialLabels = {}
+    for _, child in ipairs(ctx.children) do
+      if child.type == "label" then initialLabels[#initialLabels + 1] = child.text end
+    end
     if revisit then
       local button = testButtonOf(ctx.children)
       reason = call("pending Test press", button.press)
@@ -234,6 +247,15 @@ local function run(label, twins, source, wakeLimit, interruptName)
       ticks = ticks + 10
       reason = call("wakeup", page.wakeup, wakeLimit)
       if reason then return reason end
+    end
+    if rebuilds > 0 then
+      local queue = stats.queue
+      local clears, messages, requested = queue.clears, #queue.messages, rebuilds
+      reason = call("undrawn Test press", testButtonOf(ctx.children).press)
+      if reason then return reason end
+      if queue.clears ~= clears or #queue.messages ~= messages or rebuilds ~= requested then
+        return "undrawn Test press changed the request state" .. (revisit and " on revisit" or "")
+      end
     end
     -- Render the choice as the host does after the requested rebuild.
     reason = build()
@@ -258,10 +280,10 @@ local function run(label, twins, source, wakeLimit, interruptName)
     end
     if #forbidden > 0 then return "choice contains write-only APIs: " .. table.concat(forbidden, ", ") end
     local wanted = expected
-    if stats.stopped then
+    if interruptCount == 2 then
       wanted = {}
       for _, name in ipairs(expected) do
-        if name ~= stats.stopped or selected[name] then wanted[#wanted + 1] = name end
+        if name ~= interruptName then wanted[#wanted + 1] = name end
       end
     end
     if count ~= #wanted then
@@ -277,20 +299,26 @@ local function run(label, twins, source, wakeLimit, interruptName)
     end
     if rebuilds ~= 1 then return "expected one rebuild, got " .. rebuilds end
     if cachedApis ~= 0 then return "discovery retained " .. cachedApis .. " cached API chunks" end
-    if stats.uncachedLoads - loadsBefore ~= moduleCount then
-      return string.format("discovery loaded %d of %d modules uncached", stats.uncachedLoads - loadsBefore, moduleCount)
+    local wantedLoads = moduleCount + (interruptName and 1 or 0)
+    if stats.uncachedLoads - loadsBefore ~= wantedLoads then
+      return string.format("discovery loaded %d of %d modules uncached", stats.uncachedLoads - loadsBefore, wantedLoads)
     end
-    if revisit then
+    if rebuilds > 0 then
       local idle, prompt = false, false
+      local labels = {}
       for _, child in ipairs(ctx.children) do
+        if child.type == "label" then labels[#labels + 1] = child.text end
         if child.text == "Idle" then idle = true end
         if child.text == "Choose an API and press Test" then prompt = true end
         if child.text == "No API selected" then return "pending Test press left an error row" end
       end
       if not idle or not prompt then return "pending Test press changed the initial result" end
+      if table.concat(labels, "\0") ~= table.concat(initialLabels, "\0") then
+        return "undrawn Test press changed the rows"
+      end
     end
-    if stats.stopped then
-      print(label .. ": dropped " .. (selected[stats.stopped] and "none" or stats.stopped))
+    if interruptName then
+      print(label .. ": dropped " .. (selected[interruptName] and "none" or interruptName))
     end
     if choice.get() ~= 1 then return "initial selection is not 1" end
     choice.set(#wanted)
@@ -319,19 +347,49 @@ local function run(label, twins, source, wakeLimit, interruptName)
       local reason = call(name .. " Test press", testButtonOf(ctx.children).press)
       if reason then return reason end
       assert(queue.clears == clears + 1 and #queue.messages == 1, name .. ": expected one queued read")
+      local clear = queue.clearArgs[queue.clears]
+      if clear.clientId ~= queue.defaultClient or type(clear.opts) ~= "table" or clear.opts.keepWrites ~= true then
+        return name .. ": expected a client-scoped read clear"
+      end
       local message = queue.messages[1]
       assert(message.command == api.command, name .. ": wrong queued command")
       assert(message.payload == nil or (type(message.payload) == "table" and next(message.payload) == nil),
         name .. ": read has a payload")
       assert(not message.isWrite, name .. ": read marked as write")
       assert(message.write ~= true, name .. ": read marked with write flag")
+      local fixture = api.simulatorResponse
+      if (message.simulatorResponse ~= nil) ~= (fixture ~= nil) then
+        return name .. ": wrong simulator fixture presence"
+      end
+      if fixture ~= nil then
+        if type(message.simulatorResponse) ~= "table" or #message.simulatorResponse ~= #fixture then
+          return name .. ": simulator fixture differs"
+        end
+        for j = 1, #fixture do
+          if message.simulatorResponse[j] ~= fixture[j] then return name .. ": simulator fixture differs" end
+        end
+      end
       if not api.simulatorResponse then
         skipped = skipped + 1
         -- Release the pending request as the simulator does when a read has no fixture.
         message.errorHandler(message, "no_simulator_response")
       else
+        if name == "acc_trim" then
+          local beforeTimeout = rebuilds
+          ticks = ticks + 810
+          reason = call("wakeup", page.wakeup)
+          if reason then return reason end
+          if rebuilds ~= beforeTimeout + 1 then return "loading timeout did not request a rebuild" end
+          reason = build()
+          if reason then return reason end
+          local notice = false
+          for _, child in ipairs(ctx.children) do
+            if child.text == "Loading failed: Timeout" then notice = true end
+          end
+          if not notice then return "loading timeout notice was not drawn" end
+        end
         local beforeReply = rebuilds
-        local handlerCost, hit, ok, err = underLimit(LIMIT, message.processReply, message, api.simulatorResponse)
+        local handlerCost, hit, ok, err = underLimit(LIMIT, message.processReply, message, message.simulatorResponse)
         worst = math.max(worst, handlerCost)
         if hit then return string.format("%s reply handler hit instruction limit (%d)", name, handlerCost) end
         assert(ok, name .. " reply handler failed: " .. tostring(err))
@@ -340,10 +398,17 @@ local function run(label, twins, source, wakeLimit, interruptName)
         local buildCost
         reason, buildCost = call(name .. " reply build", page.build)
         if reason then return reason end
+        if name == "acc_trim" then
+          for _, child in ipairs(ctx.children) do
+            if child.text == "Loading failed" or child.text == "Loading failed: Timeout" then
+              return "late reply left the timeout notice"
+            end
+          end
+        end
         local parsed = api.parse(api.simulatorResponse)
         local hasPriority = type(parsed) == "table" and
           (parsed.status ~= nil or parsed.info ~= nil or parsed.error ~= nil or parsed.value ~= nil)
-        if name == "led_strip_modecolor" or hasPriority then
+        if name == "acc_trim" or name == "led_strip_modecolor" or hasPriority then
           assert(type(parsed) == "table", name .. ": missing parsed result")
           reason = verifyRows(ctx.children, parsed)
           if reason then return name .. ": " .. reason end
@@ -390,10 +455,10 @@ local function run(label, twins, source, wakeLimit, interruptName)
   before = heapKb()
   page = (source and assert(load(source, "@" .. PAGE)) or assert(loadfile(PAGE)))()
   local reason = visit()
-  if not reason and stats.stopped == nil then
+  if not reason and interruptName == nil then
     reason = call("close", page.onClose) or visit(true)
   end
-  if not reason and interruptName then reason = "instruction stop was not injected" end
+  if not reason and stats.stops ~= interruptCount then reason = "instruction stop was not injected" end
   if not reason then reason = verifyReplies() end
   if reason then print(string.format("FAIL %s: %s (%d wakeups, worst call %d)", label, reason, passes, worst)) end
   return reason, worstWake
@@ -403,7 +468,8 @@ local plain, worstWake = run(".lua only", false)
 local twins = run(".lua + .luac", true)
 if plain or twins then os.exit(1) end
 local interrupted = run("interrupted discovery", false, nil, nil, expected[1])
-if interrupted then os.exit(1) end
+local twiceInterrupted = run("twice interrupted discovery", false, nil, nil, expected[1], 2)
+if interrupted or twiceInterrupted then os.exit(1) end
 
 if arg[1] == "--self-test" then
   local f = assert(io.open(PAGE, "rb"))
@@ -413,6 +479,7 @@ if arg[1] == "--self-test" then
 function M.wakeup()
   local now = nowSeconds()
   if ui.loading and AsyncLoadUi and type(AsyncLoadUi.isTimedOut) == "function" and AsyncLoadUi.isTimedOut(ui, now) then
+    requestRebuild()
     abortLoading(ui.i18n, tr("loading_timeout", "Timeout"))
   end
 end
@@ -463,7 +530,59 @@ return M
   reason = run("priority ordering removed control", false, alphabetic)
   assert(reason and string.find(reason, "row 1 is ", 1, true) and string.find(reason, ", expected ", 1, true),
     "priority ordering control did not fail as expected")
-  print("Self-test passed: all seven controls detected")
+  local unscoped, restoredClear = string.gsub(source, "queue:clear%(queue%.defaultClient, { keepWrites = true }%)", "queue:clear()")
+  assert(restoredClear == 1, "could not restore the unscoped clear")
+  reason = run("unscoped clear control", false, unscoped)
+  assert(reason == expected[1] .. ": expected a client-scoped read clear", "unscoped clear control did not fail as expected")
+  local missingFixture, removedFixture = string.gsub(source, "simulatorResponse = api%.simulatorResponse,", "simulatorResponse = nil,")
+  assert(removedFixture == 1, "could not remove the simulator fixture")
+  reason = run("missing fixture control", false, missingFixture)
+  assert(reason == expected[1] .. ": wrong simulator fixture presence", "missing fixture control did not fail as expected")
+  local differentFixture, replacedFixture = string.gsub(source, "simulatorResponse = api%.simulatorResponse,", "simulatorResponse = {1, 0, 0, 0},")
+  assert(replacedFixture == 1, "could not replace the simulator fixture")
+  reason = run("different fixture control", false, differentFixture)
+  assert(reason == expected[1] .. ": simulator fixture differs", "different fixture control did not fail as expected")
+  local noRetry, removedRetry = string.gsub(source, "if discovery%.retrying == i then.-discovery%.retrying = i%s+end", "discovery.cursor = i + 1")
+  assert(removedRetry == 1, "could not remove the discovery retry")
+  reason = run("discovery retry removed control", false, noRetry, nil, expected[1])
+  assert(reason == string.format("choice has %d of %d APIs", #expected - 1, #expected), "retry control did not fail as expected")
+  local unlimitedRetry, removedBound = string.gsub(source, "if discovery%.retrying == i then.-discovery%.retrying = i%s+end", "discovery.retrying = i")
+  assert(removedBound == 1, "could not remove the discovery retry bound")
+  reason = run("discovery retry bound removed control", false, unlimitedRetry, nil, expected[1], 2)
+  assert(reason == string.format("choice has %d of %d APIs", #expected, #expected - 1), "retry bound control did not fail as expected")
+  local undrawn, removedGuard = string.gsub(source, " or not ui%.choiceShown", "")
+  assert(removedGuard == 1, "could not remove the drawn choice guard")
+  reason = run("undrawn choice control", false, undrawn)
+  assert(reason == "undrawn Test press changed the request state", "undrawn choice control did not fail as expected")
+  local revisitUndrawn, changedGuard = string.gsub(source, " or not ui%.choiceShown", " or (not ui.choiceShown and ui.requestSeq == 0)")
+  assert(changedGuard == 1, "could not remove the guard on revisit")
+  reason = run("undrawn choice revisit control", false, revisitUndrawn)
+  assert(reason == "undrawn Test press changed the request state on revisit", "undrawn revisit control did not fail as expected")
+  local changedRows, addedRows = string.gsub(source, "if ui%.pendingDiscover or ui%.activeRequest or not ui%.choiceShown then", [[if not ui.pendingDiscover and not ui.choiceShown then
+        ui.rows[#ui.rows + 1] = { label = "Extra", value = "Row" }
+      end
+      if ui.pendingDiscover or ui.activeRequest or not ui.choiceShown then]])
+  assert(addedRows == 1, "could not change undrawn result rows")
+  reason = run("undrawn rows control", false, changedRows)
+  assert(reason == "undrawn Test press changed the rows", "undrawn rows control did not fail as expected")
+  local staleNotice, removedNoticeClear = string.gsub(source, "    ui%.errorMessage = nil%s+ui%.errorDialogShown = nil", "")
+  assert(removedNoticeClear == 1, "could not remove the reply notice clear")
+  reason = run("late reply notice control", false, staleNotice)
+  assert(reason == "late reply left the timeout notice", "late reply notice control did not fail as expected")
+  local noTimeoutRebuild, removedRebuild = string.gsub(source, 'requestRebuild%(%)%s+abortLoading%(ui%.i18n, tr%("loading_timeout", "Timeout"%)%)',
+    'abortLoading(ui.i18n, tr("loading_timeout", "Timeout"))')
+  assert(removedRebuild == 1, "could not remove the timeout rebuild")
+  reason = run("timeout rebuild control", false, noTimeoutRebuild)
+  assert(reason == "loading timeout did not request a rebuild", "timeout rebuild control did not fail as expected")
+  local noTimeoutNotice, removedAbort = string.gsub(source, 'requestRebuild%(%)%s+abortLoading%(ui%.i18n, tr%("loading_timeout", "Timeout"%)%)', "requestRebuild()")
+  assert(removedAbort == 1, "could not remove the timeout notice")
+  reason = run("timeout notice control", false, noTimeoutNotice)
+  assert(reason == "loading timeout notice was not drawn", "timeout notice control did not fail as expected")
+  local noLateRows, removedRows = string.gsub(source, "\n    setInfoRows%(rows, fieldCount%)", "\n    setInfoRows({}, fieldCount)")
+  assert(removedRows == 1, "could not remove the parsed rows")
+  reason = run("late reply rows control", false, noLateRows)
+  assert(reason == "acc_trim: shown 0 rows, expected 2", "late reply rows control did not fail as expected")
+  print("Self-test passed: all nineteen controls detected")
 end
 
 print("API tester list checks passed")
