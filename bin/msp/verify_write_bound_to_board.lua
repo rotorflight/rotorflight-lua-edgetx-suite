@@ -376,6 +376,18 @@ end
 -- Restart: the link goes during the clock read that comes before it
 -- ---------------------------------------------------------------------------------------------
 
+-- Control: undisturbed, the same save restarts its board, and the record below sees that restart.
+do
+  openPage("setup_configuration_page")
+  local from = w.cycle
+  save()
+  run(400, function() return not Pipeline().isActive() or Pipeline().hasOutcome() end)
+  check(string.find(got("A", from, PAGE_WRITES), "68", 1, true) ~= nil, "restart: an undisturbed save restarts its board (control)",
+    got("A", from, PAGE_WRITES))
+  if Pipeline().hasOutcome() then Pipeline().dismiss() end
+  run(20)
+end
+
 for _, board in ipairs({ "B", "A" }) do
   openPage("setup_configuration_page")
   w.mute[186], w.mute[187] = true, true
@@ -390,7 +402,7 @@ for _, board in ipairs({ "B", "A" }) do
   check(got("B", from, PAGE_WRITES) == "", "restart: another board is not restarted", got("B", from, PAGE_WRITES))
   check(got("A", from, PAGE_WRITES) == "", "restart: nor the same one once it is back", got("A", from, PAGE_WRITES))
   check(progress ~= nil and progress.status == "done" and progress.saved == true
-    and progress.result and progress.result.rebootProven == nil,
+    and progress.result and progress.result.reboot == true and progress.result.rebootProven == nil,
     "restart: the save reports stored settings and a restart not confirmed (" .. board .. ")",
     progress and (tostring(progress.status) .. ", saved " .. tostring(progress.saved)))
 end

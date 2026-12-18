@@ -1,1 +1,1 @@
-- **A save that the radio cuts off no longer stays at *Saving* for good: it ends with a notice, and the page can save again (`tasks/msp/save_pipeline`, `ui/home`)** (#1366)
+- **A save that the radio cuts off no longer stays at *Saving* for good: it ends with a notice, and the page can save again (`tasks/msp/save_pipeline`, `ui/home`)** (#1366). Once the settings are stored, a link loss or an arming before the restart no longer restarts the flight controller when the link is back; the notice asks to power it off and on.
