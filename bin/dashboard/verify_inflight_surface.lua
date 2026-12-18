@@ -731,6 +731,8 @@ for _, locale in ipairs({"en", "de"}) do
           prime = {phase = "done", skipped = variant == "empty" and 0 or 3},
           baseline = {timestamp = "2026-10-25 12:34:56"}}
         if variant == "warnings" or variant == "empty" or crowded then d.saveResult, d.announcementsSaveFailed = "unavailable", true end
+        -- The store's refusal of settings that were not read is said in words, not by its token.
+        if variant == "warnings" then d.saveResult = "unread" end
         if variant == "failed" or crowded then
           -- The longest texts the panel shows: a three-part verdict and a refused restore; "crowded" adds
           -- every warning row and the announcements button on top.
@@ -802,6 +804,18 @@ for _, locale in ipairs({"en", "de"}) do
           end
         end
         footer = {y = footerY}
+        if variant == "warnings" then
+          local said, token = false, false
+          for _, label in ipairs(labels) do
+            local text = type(label.text) == "function" and label.text() or label.text
+            if string.find(text, translations.inflight_save_failed, 1, true) then
+              -- Whole: the reason is the row's last word, not cut short to fit.
+              said = string.sub(text, -#translations.inflight_save_unread) == translations.inflight_save_unread
+              token = string.find(text, ": unread", 1, true) ~= nil
+            end
+          end
+          check(said and not token, "a model default refused as not read says so in words, whole")
+        end
         check(#strips == 0 and rule and rule.color == scheme.rule and modelLabel and modelValue
           and modelLabel.y < rule.y and modelValue.x > modelLabel.x,
           "status values stand on the page above a rule, with no box and no footer strip")

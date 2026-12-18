@@ -1255,7 +1255,7 @@ function M.buildGround(children, widget, m, w, h, t, p)
   -- A model-default save that failed says so until the next build that has nothing to report.
   if saveRow then
     local reason = drive.saveResult
-    if reason == "unread" then reason = t("widgets.dashboard.inflight_board_unread", "Not read yet") end
+    if reason == "unread" then reason = t("widgets.dashboard.inflight_save_unread", "not read") end
     appendLabel(children, labelX, y, fullW, fitText(t("widgets.dashboard.inflight_save_failed",
       "Not saved as the model default:") .. " " .. reason, fullW, lineFont), p.warn, lineFont, LEFT)
     y = y + lineH + rowGap

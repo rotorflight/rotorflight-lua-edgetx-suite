@@ -4956,6 +4956,7 @@ return {
       inflight_pick_apply = "Apply",
       inflight_pick_save = "Save default",
       inflight_save_failed = "Not saved as the model default:",
+      inflight_save_unread = "not read",
       inflight_bounds_refused = "Beyond the FC limits: set up the FC again",
       inflight_read_again = "Read again",
       inflight_restore_all = "Restore all",

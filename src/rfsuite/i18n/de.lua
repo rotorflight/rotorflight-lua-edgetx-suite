@@ -4950,6 +4950,7 @@ return {
       inflight_pick_apply = "Übernehmen",
       inflight_pick_save = "Als Standard",
       inflight_save_failed = "Nicht als Modell-Standard gespeichert:",
+      inflight_save_unread = "ungelesen",
       inflight_bounds_refused = "Außerhalb der FC-Grenzen: FC neu einrichten",
       inflight_read_again = "Erneut lesen",
       inflight_restore_all = "Alle zurück",
