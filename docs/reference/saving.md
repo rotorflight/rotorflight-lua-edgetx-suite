@@ -207,7 +207,7 @@ has confirmed the EEPROM write, the notice *Not saved* says which of two cases i
   values until it restarts. The notice says so and offers **Continue** and **Restart FC**. Where the
   EEPROM write itself had gone out and only its answer was lost -- the link went or the model armed
   before it came -- the flight controller may have stored the settings, so that notice is titled
-  *Not confirmed* instead. An EEPROM write the flight controller refuses because the model is armed
+  *Save could not be verified* instead. An EEPROM write the flight controller refuses because the model is armed
   is stored by the flight controller once it is disarmed.
 
 **Continue** keeps the page with its changes, so Save can be tried again. **Restart FC** restarts
