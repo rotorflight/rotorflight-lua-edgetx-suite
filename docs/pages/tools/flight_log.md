@@ -88,7 +88,7 @@ is marked again the next time the craft is connected; the flight's line records 
 first flight of a session counts one cycle against it. Without the dashboard widget there is no
 way to pick a pack: the model's flights are then logged against the pack last chosen for it, or
 with the battery column empty where none ever was. A pack picked while the model's settings could not
-be read from the card is not kept for the model; the flights of that connection are logged against it.
+be read from the card is not kept for the model; the flights until the link is lost are logged against it.
 
 *New battery* opens the editor, which takes the whole screen until *Save* or *Cancel* — the tabs
 are not drawn while it is open, because one press on a tab would discard what has been typed.

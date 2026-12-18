@@ -82,10 +82,10 @@ end
 local function resolveBattery(FlightLog, session, record)
   local ModelPreferences, store
   -- Settings that were not read from the card refuse a pick's write (lib/model_preferences.lua saveByMcuId), so the
-  -- file can still name the pack chosen before. The pick made on this connection stands in the session's table.
+  -- file can still name the pack chosen before. A pick made on this connection (lib/battery_pick.lua select) stands.
   local held = session.modelPreferences
-  if type(held) == "table" and held.loadError ~= nil and type(held.flightlog) == "table" and held.flightlog.battery ~= nil then
-    return FlightLog.storedBatteryId(held), nil, nil
+  if type(held) == "table" and held.loadError ~= nil and record.picked == true then
+    return record.batteryId, nil, nil
   end
   if session.mcu_id ~= nil then
     ModelPreferences = loadModule("lib/model_preferences.lua")

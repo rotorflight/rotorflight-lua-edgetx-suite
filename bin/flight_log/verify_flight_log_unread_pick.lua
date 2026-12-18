@@ -34,7 +34,7 @@ end
 
 -- One model whose file names `stored`; a session with settings `state` ("read" or "marked") and a pick `pick`
 -- ("none" for no battery, nil for no pick made); then one flight is written. Answers the battery it was booked to.
-local function flight(stored, state, pick)
+local function flight(stored, state, pick, flights, heldBattery)
   Stubs.clearCard()
   Stubs.install(".")
   Stubs.installTool()
@@ -50,6 +50,8 @@ local function flight(stored, state, pick)
   if state == "marked" then
     held = MP.loadByMcuId("ffffffffffffffffffffffff", true)
     held.loadError = "the file could not be opened"
+    -- A marked table can carry a pack from a file, not from a pick: an older copy read in place of the current one.
+    if heldBattery then held.flightlog = held.flightlog or {} held.flightlog.battery = heldBattery end
   else
     held = MP.loadByMcuId(ID, true)
   end
@@ -57,9 +59,6 @@ local function flight(stored, state, pick)
   _G.rfsuite.session = session
   _G.rfsuite.preferences = { flightlog = { enabled = true, min_seconds = 0 } }
   if pick ~= nil then Pick.select(session, pick ~= "none" and pick or nil) end
-  session.flightlog = session.flightlog or {}
-  local record = session.flightlog
-  record.open, record.startTicks, record.startDate, record.model = true, 0, { year = 2026, mon = 12, day = 18 }, "goblin"
   _G.getTime = function() return 6000 end
   local core = _G.rfsuite.require("lib/flight_log.lua")
   local booked
@@ -72,11 +71,23 @@ local function flight(stored, state, pick)
     if string.sub(path, -#"/lib/flight_log.lua") == "/lib/flight_log.lua" then return function() return core end end
     return plain(path, mode)
   end
-  local task = taskChunk()()
-  task.reset()
-  task.wakeup()
+  -- Each flight: the arm task opens its record from the one before, the disarm task writes the line.
+  local arm = assert(loadfile("src/rfsuite/tasks/events/onarm/tasks/flight_log.lua"))
+  local lines = {}
+  for _ = 1, flights or 1 do
+    local opener = arm()
+    if opener.reset then opener.reset() end
+    _G.getTime = function() return 0 end
+    opener.wakeup()
+    session.flightlog.startDate = session.flightlog.startDate or { year = 2026, mon = 12, day = 18 }
+    _G.getTime = function() return 6000 end
+    local task = taskChunk()()
+    task.reset()
+    task.wakeup()
+    lines[#lines + 1] = tostring(booked)
+  end
   _G.loadScript = plain
-  return booked
+  return flights and table.concat(lines, ",") or booked
 end
 
 local function run()
@@ -89,10 +100,14 @@ local function run()
   check("settings read, a pick made: the pick is stored and the flight booked to it", flight("packA", "read", "packB") == "packB",
     flight("packA", "read", "packB"))
   check("settings read, no pick: the file's choice", flight("packA", "read", nil) == "packA", flight("packA", "read", nil))
+  check("settings not read, holding an older file's pack, no pick: the file's choice",
+    flight("packA", "marked", nil, nil, "packOld") == "packA", flight("packA", "marked", nil, nil, "packOld"))
+  check("settings not read, one pick, two flights: both booked to it",
+    flight("packA", "marked", "packB", 2) == "packB,packB", flight("packA", "marked", "packB", 2))
 end
 
 if selfTest then
-  mutation = { "if type(held) == \"table\" and held.loadError ~= nil", "if false" }
+  mutation = { "held.loadError ~= nil and record.picked == true then", "false then" }
   run()
   Stubs.releaseCard()
   print(string.format("self-test the session's pick ignored while unread: %d of %d checks fail", failures, checks))
