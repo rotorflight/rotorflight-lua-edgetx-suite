@@ -344,6 +344,7 @@ function M.onSave(ctx)
 	local current = getSession()
 	local held = type(current) == "table" and current.modelPreferences or nil
 	-- The id as the save takes it: the session's, else the MSP runtime's, which a reconnect publishes a moment later.
+	-- resolveMcuId also writes that id into the session, as the save below would.
 	local id = type(current) == "table" and (current.mcu_id or (PowerModelPreferences and PowerModelPreferences.resolveMcuId(current)))
 	if id ~= nil and (type(held) ~= "table" or held.loadError ~= nil) then
 		if ctx and type(ctx.reportSave) == "function" then
