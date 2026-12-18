@@ -304,12 +304,14 @@ local function scenario(spec, case, wait, writes)
     openPage(spec)
   end
   run(wait)
+  -- The session lost the id and the settings, as a reconnect leaves it, and the MSP runtime still holds the id.
+  if case == "runtime id" then session().mcu_id, session().modelPreferences = nil, nil end
   local anew = case == "broken file" or case == "no file"
   local success = case == "control" or anew
   local prefs = session().modelPreferences
   local snapshot = clone(prefs)
-  if case == "late" then
-    check(session().mcu_id == w.id and prefs == nil, label .. " has an ID and no settings")
+  if case == "late" or case == "runtime id" then
+    check((case == "runtime id" or session().mcu_id == w.id) and prefs == nil, label .. " has an ID and no settings")
   elseif not success then
     check((case == "stopped" or w.refusals and w.refusals > 0) and prefs and prefs.loadError ~= nil,
       label .. " settings still marked", prefs and prefs.loadError)
@@ -327,7 +329,8 @@ local function scenario(spec, case, wait, writes)
     end
   else
     check(after == w.before, label .. " kept the whole file byte for byte")
-    check(same(prefs, snapshot) and (prefs ~= nil or session().modelPreferences == nil),
+    -- After a press the runtime publishes the id and its table again, which is no page's doing.
+    check(same(prefs, snapshot) and (prefs ~= nil or case == "runtime id" or session().modelPreferences == nil),
       label .. " left unread session settings alone")
     local expected = (spec.write and "Nothing on this page was saved: " or "Save failed: ") .. unread
     check(report and report.message == expected and not report.ok, label .. " reports unread", report and report.message)
@@ -463,6 +466,8 @@ local function allCases()
       scenario(spec, "stopped", wait)
       scenario(spec, "late", wait)
     end
+    -- Battery and SmartFuel decide by the id themselves; the other two pages refuse by their own key there.
+    if spec.write then scenario(spec, "runtime id", 10) end
     scenario(spec, "no file", 10)
     scenario(spec, "broken file", 10)
     scenario(spec, "refused", 10)
@@ -514,8 +519,11 @@ if arg[1] == "--self-test" then
   for _, i in ipairs({ 2, 4 }) do
     local spec = PAGES[i]
     undo(spec.name .. " sends its part while the model's are not read", { "app/pages/setup/power/" .. spec.name .. "/page.lua" },
-      'if type(current) == "table" and current.mcu_id ~= nil and', 'if false and',
+      'if id ~= nil and', 'if false and',
       function() scenario(spec, "stopped", 0) end)
+    undo(spec.name .. " takes the id from the session alone", { "app/pages/setup/power/" .. spec.name .. "/page.lua" },
+      'current.mcu_id or (PowerModelPreferences and PowerModelPreferences.resolveMcuId(current))', 'current.mcu_id',
+      function() scenario(spec, "runtime id", 10) end)
   end
   undo("the load writes over a stopped read", { "lib/model_preferences.lua" },
     "not info.unread and not stopped and", "not info.unread and", loadChecks)

@@ -343,7 +343,9 @@ function M.onSave(ctx)
 	-- pipeline's own notice would then say "saved" over the one that says so. Both parts go together once it is read.
 	local current = getSession()
 	local held = type(current) == "table" and current.modelPreferences or nil
-	if type(current) == "table" and current.mcu_id ~= nil and (type(held) ~= "table" or held.loadError ~= nil) then
+	-- The id as the save takes it: the session's, else the MSP runtime's, which a reconnect publishes a moment later.
+	local id = type(current) == "table" and (current.mcu_id or (PowerModelPreferences and PowerModelPreferences.resolveMcuId(current)))
+	if id ~= nil and (type(held) ~= "table" or held.loadError ~= nil) then
 		if ctx and type(ctx.reportSave) == "function" then
 			ctx.reportSave({
 				title = pageText(ctx.i18n, "save_error_title", "Error"),
@@ -361,7 +363,7 @@ function M.onSave(ctx)
 		batteryPrefs.charge_drop_rate = ui.config.charge_drop_rate
 		batteryPrefs.sag_gain = ui.config.sag_gain
 	end
-	-- Refused where the model's settings were not read; the flight controller gets its part either way.
+	-- Refused by the store where no board id is known (the guard above has the other cases).
 	local okPrefs, errPrefs = saveModelPreferences(session)
 
 	if session.smartfuel_config == nil then
