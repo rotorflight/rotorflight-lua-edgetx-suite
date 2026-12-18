@@ -1,0 +1,8 @@
+{
+  "id": "flight-log-unread-pick",
+  "name": "Flight log books the pack picked while the model's settings were not read",
+  "commands": [
+    "lua5.3 bin/flight_log/verify_flight_log_unread_pick.lua",
+    "lua5.3 bin/flight_log/verify_flight_log_unread_pick.lua --self-test"
+  ]
+}
