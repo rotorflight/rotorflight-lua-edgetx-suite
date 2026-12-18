@@ -17,11 +17,13 @@ local PATH = (arg and arg[1]) or "src/rfsuite/tasks/msp/save_pipeline.lua"
 local STOP = "CPU limit, put in by this test"
 local newQueue = assert(loadfile("src/rfsuite/tasks/msp/queue.lua"))
 local newPipeline = assert(loadfile(PATH))
-local WRITE1, WRITE2, EEPROM, REBOOT, TX_INFO, STATUS = 78, 91, 250, 68, 187, 101
+local WRITE1, WRITE2, EEPROM, REBOOT, TX_INFO, STATUS, UID = 78, 91, 250, 68, 187, 101, 160
+local uidReply = { 43, 0, 34, 0, 9, 81, 51, 52, 52, 56, 53, 49 }
+local otherUid = { 44, 0, 34, 0, 9, 81, 51, 52, 52, 56, 53, 49 }
 local statusReply = {}
 for i = 1, 21 do statusReply[i] = 0 end
 local apis = {}
-for _, name in ipairs({ "eeprom_write", "reboot", "tx_info", "status" }) do
+for _, name in ipairs({ "eeprom_write", "reboot", "tx_info", "status", "uid" }) do
   local path = "tasks/msp/api/" .. name .. ".lua"
   apis[path] = assert(loadfile("src/rfsuite/" .. path))
 end
@@ -34,6 +36,9 @@ local function newWorld(kind)
     sendRequest = function(cmd, payload)
       w.sends = w.sends + 1
       w.count[cmd] = (w.count[cmd] or 0) + 1
+      if kind.identity and (cmd == WRITE1 or cmd == WRITE2 or cmd == EEPROM) then
+        if not w.uidAnswered or kind.status == "failed" then w.uncheckedWrite = true end
+      end
       if w.time < w.silentUntil then return true end
       if cmd == REBOOT then
         w.reboots = w.reboots + 1
@@ -56,6 +61,10 @@ local function newWorld(kind)
           if kind.silentPreflight and w.shared.run and w.shared.run.phase == "preflight" then return true end
           buf = { 0, w.rtc }
         elseif cmd == STATUS then buf = statusReply
+        elseif cmd == UID then
+          if kind.identity == "silent" then return true end
+          if kind.identity == "other" then buf = otherUid
+          elseif kind.identity ~= "empty" then buf = uidReply end
         else error("unexpected MSP command " .. tostring(cmd)) end
         reply = { cmd, buf }
       end
@@ -66,6 +75,7 @@ local function newWorld(kind)
       local cmd, buf, refused = reply[1], reply[2], reply[3]
       reply = nil
       if cmd == EEPROM and not refused then w.commitAnswered = true end
+      if cmd == UID and not refused then w.uidAnswered = true end
       return cmd, buf, refused
     end,
   }
@@ -76,6 +86,7 @@ local function newWorld(kind)
     end
   end
   local link = {}
+  if kind.identity then link.id = apis["tasks/msp/api/uid.lua"]().parse(uidReply).mcuId end
   w.queue = newQueue().new(transport, { maxRetries = 1, interMessageDelay = 0.1, linkNow = function() return link end,
     logf = function(level, fmt, ...) logf(nil, level, fmt, ...) end })
   local add = w.queue.add
@@ -109,7 +120,8 @@ local function newWorld(kind)
     return false
   end
   local modules = {
-    ["tasks/msp/runtime.lua"] = { getState = function() return msp end },
+    ["tasks/msp/runtime.lua"] = { getState = function() return msp end,
+      pageLink = kind.identity and function() return link end or nil },
     ["tasks/events/runtime.lua"] = {
       -- Each run of the connect steps writes the clock (MSP_SET_RTC) to the flight controller once.
       rerunOnconnect = function()
@@ -183,6 +195,7 @@ end
 
 -- When a kind of save loses its link or its queue.
 local DROPS = {
+  ["identity"] = function(w) return w.count[UID] ~= nil end,
   ["commit, armed"] = function(w) return w.stopped() and w.commitAnswered and not w.count[TX_INFO] end,
   ["commit, link"] = function(w) return w.stopped() and w.commitAnswered and not w.count[TX_INFO] end,
   ["first probe"] = function(w) return w.count[TX_INFO] ~= nil end,
@@ -194,7 +207,7 @@ local function drive(w, kind)
     w.advance()
     if not kind.queueFirst then call(w, w.pipeline.wakeup) end
     if w.drops and DROPS[w.drops](w) then
-      if w.drops ~= "restart" then w.sentBefore = w.sends end
+      if w.drops ~= "restart" and w.drops ~= "identity" then w.sentBefore = w.sends end
       if w.drops == "commit, armed" then
         -- The model arms: the runtime clears the queue twice on that pass and on every one after it.
         w.arm()
@@ -285,7 +298,9 @@ local function untrue(kind, w, result)
   local restarts = kind.reboot or kind.restore
   if result.status == "failed" then
     -- Only the silent write makes a save fail here; any other failure is one that never began.
-    if w.reboots > 0 or result.saved or (not kind.silentWrite and w.sends > 0) then return true end
+    -- The identity read may have been sent without any write reaching the flight controller.
+    local sent = w.sends - (kind.identity and (w.count[UID] or 0) or 0)
+    if w.reboots > 0 or result.saved or (not kind.silentWrite and sent > 0) then return true end
   elseif kind.silentPreflight then
     -- Nobody answered for the board before the restart, so none is sent: stored, not confirmed.
     if w.reboots > 0 or result.status ~= "done" or not result.saved or result.rebootProven ~= nil then return true end
@@ -305,7 +320,7 @@ local function violations(kind, w)
   local c = result and not kind.restore and w.callbacks == 0
   local d = w.wakeErrors > 0
   local e = w.reboots > ((kind.reboot or kind.restore) and 1 or 0)
-  local other = w.overdue or #w.ordinary > w.wakeErrors
+  local other = w.overdue or w.uncheckedWrite or #w.ordinary > w.wakeErrors
     or (result and w.callbacks > 0 and (w.completedCallbacks == 0 or w.callbacks > 2))
     or (w.sends == 0 and w.published
       and ((w.endedAt or w.time) - w.started > 300 or (result and result.status ~= "failed")))
@@ -348,6 +363,7 @@ local function interrupt(exercise, target, label)
   return world, line
 end
 
+local dismissedKind = { name = "dismissed", reboot = true, dismiss = true, status = "done" }
 local kinds = {
   { name = "plain", status = "done" },
   { name = "reboot", reboot = true, status = "done" },
@@ -361,7 +377,12 @@ local kinds = {
   { name = "reboot, link lost with the restart", reboot = true, drops = "restart", queueFirst = true, status = "done" },
   { name = "reboot, the flight controller back after 17 s", reboot = true, slowRestart = true, status = "done" },
   { name = "reboot, the read before the restart not answered", reboot = true, silentPreflight = true, status = "done" },
-  { name = "dismissed", reboot = true, dismiss = true, status = "done" },
+  dismissedKind,
+  { name = "identity matches", identity = "same", status = "done" },
+  { name = "identity differs", identity = "other", status = "failed", reason = "other_board" },
+  { name = "identity reply empty", identity = "empty", status = "failed", reason = "fc_unanswered" },
+  { name = "identity unanswered", identity = "silent", status = "failed", reason = "fc_unanswered" },
+  { name = "identity dropped with the link", identity = "same", drops = "identity", status = "failed" },
 }
 local total, failing = 0, 0
 local totals = { 0, 0, 0, 0, 0, 0 }
@@ -374,6 +395,13 @@ for _, kind in ipairs(kinds) do
   kind.count, kind.clockWrites = clean.count, clean.clockWrites
   local cleanChecks = violations(kind, clean)
   assert(cleanResult and cleanResult.status == kind.status and clean.startedNormally, kind.name .. ": undisturbed verdict")
+  if kind.identity then
+    assert(clean.count[UID] and cleanResult.reason == kind.reason, kind.name .. ": undisturbed identity check")
+    if kind.status == "failed" then
+      assert(not clean.count[WRITE1] and not clean.count[EEPROM] and not cleanResult.sentAny,
+        kind.name .. ": writes before identity confirmed")
+    end
+  end
   local cleanFails = 0
   for _, failed in ipairs(cleanChecks) do if failed then cleanFails = 1 end end
   if cleanFails > 0 then
@@ -410,7 +438,8 @@ end
 -- The same stop in every pass: a radio at its limit stops each pass at the same place. Armed once the run is in a phase,
 -- at each line the pipeline runs there, outside the helpers every way to the end goes through, and outside the lines of
 -- wakeup() that every pass of that phase runs up to its bound (a radio stopped in one of those every time cannot end
--- anything, before this change either). The save ends within its bound, restarts once at most, and Save works again.
+-- anything, before this change either). The identity cases also include the lines of start() before a run exists.
+-- The save ends within its bound, restarts once at most, and Save works again.
 local source = {}
 for l in io.lines(PATH) do source[#source + 1] = l end
 local HELPERS = { changed = true, logf = true, nowSeconds = true, ensureDeps = true, finish = true,
@@ -421,7 +450,9 @@ local function functionAt(line)
 end
 local function phaseOf(w) local active = w and w.shared.run return active and not active.result and active.phase or nil end
 local repeatedSites, repeatedBad = 0, 0
-for _, kind in ipairs({ kinds[2], kinds[4] }) do
+local repeatedKinds = { kinds[2], kinds[4] }
+for _, kind in ipairs(kinds) do if kind.identity then repeatedKinds[#repeatedKinds + 1] = kind end end
+for _, kind in ipairs(repeatedKinds) do
   local sites, seen, every, passes = {}, {}, {}, {}
   do
     local w
@@ -430,9 +461,11 @@ for _, kind in ipairs({ kinds[2], kinds[4] }) do
     if kind.restore then w.started = w.time assert(w.pipeline.start(w.desc)) drive(w, kind) end
     debug.sethook(function(_, line)
       local info = debug.getinfo(2, "S")
-      local phase = info.source == "@" .. PATH and phaseOf(w)
-      if not phase then return end
+      if info.source ~= "@" .. PATH then return end
       local fn = functionAt(info.linedefined)
+      local phase = phaseOf(w)
+      if not phase and kind.identity and fn == "M.start" then phase = "start" end
+      if not phase then return end
       if fn == "M.wakeup" then
         -- Passes of the phase that ran this line, counted once per pass.
         local key = phase .. line
@@ -459,8 +492,13 @@ for _, kind in ipairs({ kinds[2], kinds[4] }) do
     local armed = false
     debug.sethook(function(_, line)
       if line ~= site[2] or w.passStopped then return end
-      if not armed then if phaseOf(w) ~= site[1] then return end armed = true end
       if debug.getinfo(2, "S").source ~= "@" .. PATH then return end
+      if not armed then
+        local phase = phaseOf(w)
+        if not phase and site[1] == "start" then phase = "start" end
+        if phase ~= site[1] then return end
+        armed = true
+      end
       w.passStopped = true
       error(STOP, 0)
     end, "l")
@@ -470,7 +508,7 @@ for _, kind in ipairs({ kinds[2], kinds[4] }) do
     if w.published then drive(w, kind) end
     debug.sethook()
     repeatedSites = repeatedSites + 1
-    local ended = w.shared.run == nil and not w.overdue and w.reboots <= 1
+    local ended = w.shared.run == nil and not w.overdue and not w.uncheckedWrite and w.reboots <= 1
     if ended then
       if w.shared.outcome then w.pipeline.dismiss() end
       w.shared.pending.page = nil
@@ -517,7 +555,7 @@ failing = failing + repeatedBad
 -- Claiming a held result is a separate page action. A stop may leave the handoff still owed,
 -- but the page must be able to find the original result in the entry or in the notice.
 local function claim(hook, count)
-  local w = newWorld(kinds[#kinds])
+  local w = newWorld(dismissedKind)
   w.held = { status = "done", saved = true, reboot = true, rebootProven = true, dismissed = true }
   w.shared.pending.page = { result = w.held }
   debug.sethook(hook, "", count)

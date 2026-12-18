@@ -262,7 +262,8 @@ end
 local expected, wire = disarmed(true)
 local actual, actualWire = disarmed()
 print("disarmed sent=[" .. actual .. "]")
-check(expected == "43:7,8,9 250: 43:7,8,9 250:", "disarmed positive control", expected)
+-- The save asks the board for its id (160) before its first write; the two plain requests do not.
+check(expected == "43:7,8,9 250: 160: 43:7,8,9 250:", "disarmed positive control", expected)
 check(actual == expected and actualWire == wire, "disarmed bytes and order equal the unmodified pump")
 
 for _, flagsOnly in ipairs({ false, true }) do
