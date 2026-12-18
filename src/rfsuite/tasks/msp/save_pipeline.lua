@@ -58,8 +58,8 @@
 -- without this check.
 --
 -- A step may carry `buildPayload = function() return { ... } end` instead of `payload`. It is
--- called when that step is queued -- the first step's inside start(), every later one in the
--- reply handler of the step before -- so a save of many writes builds one payload per call
+-- called inside start() for the first step, and when each later step is queued in the previous
+-- step's reply handler -- so a save of many writes builds one payload per call
 -- instead of all of them in the call that handles Save, where EdgeTX's instruction limit for a
 -- widget call can stop it. The step is queued by then, not when Save was pressed: the page may
 -- have been left or opened again since, so the builder works from a copy the page took at Save,
@@ -918,10 +918,6 @@ local function queueIdentity(queue, run, readId)
       local id = ok and type(parsed) == "table" and parsed.mcuId or nil
       if id == readId then
         logf("trace", "identity matched id=%s", readId)
-        -- Give the first write its full bound from the identity answer, only once.
-        if run.phaseStart == nil or run.phaseStart.key ~= PHASE.WRITE .. ":identified" then
-          run.phaseStart = { key = PHASE.WRITE .. ":identified", at = nowSeconds() }
-        end
         queueStep(1, run.firstPayload)
         run.firstPayload = nil
       elseif id and id ~= "" then
