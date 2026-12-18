@@ -162,8 +162,6 @@ function M.select(session, id)
 
   if type(session.flightlog) ~= "table" then session.flightlog = {} end
   session.flightlog.batteryId = id
-  -- A pick was made on this connection, "no battery" included: the disarm takes it where the store cannot.
-  session.flightlog.picked = true
 
   if type(session.modelPreferences) ~= "table" or session.mcu_id == nil then
     log("select kept for this connection only: no model store yet", "info")

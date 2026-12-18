@@ -61,7 +61,6 @@ function M.wakeup()
     startDate = startDate,
     model = session.modelName,
     batteryId = batteryId,
-    picked = previous and previous.picked or nil,
     countedFor = previous and previous.countedFor or nil,
     batteryAtArm = batteryId or storedPick(session.modelPreferences)
   }
