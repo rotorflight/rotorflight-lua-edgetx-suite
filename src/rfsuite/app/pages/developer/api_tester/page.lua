@@ -403,7 +403,7 @@ end
 local function ensureHandlers()
   if not ui.handlers.test then
     ui.handlers.test = function()
-      if ui.activeRequest then
+      if ui.pendingDiscover or ui.activeRequest then
         return
       end
 
@@ -435,6 +435,15 @@ function M.getHeaderActions()
 end
 
 
+local function loadDiscoveryModule(path)
+  -- The list only needs metadata, so its scan need not retain the API chunks.
+  local utils = _G.rfsuite.utils
+  local loader = utils and utils.loadScriptUncached
+  if type(loader) ~= "function" then loader = loadScript end
+  local chunk = assert(loader(_G.rfsuite.paths.core .. "/" .. path, _G.rfsuite.loadMode or "bt"))
+  return chunk()
+end
+
 local function discoverApis()
   if ui.pendingDiscover == true then
     Log.emit("api_tester", "discoverApis: starting", "debug")
@@ -464,9 +473,9 @@ local function discoverApis()
       local apiName = discovery.names[i]
       -- A stop caught while loading a module must not retry that module forever.
       discovery.cursor = i + 1
-      local ok, api = pcall(loadModule, "tasks/msp/api/" .. apiName .. ".lua")
-      -- This page's ESC path writes to the ESC, so omit those APIs.
-      if ok and type(api) == "table" and api.command ~= nil and not isEscApi(apiName, api.command) then
+      local ok, api = pcall(loadDiscoveryModule, "tasks/msp/api/" .. apiName .. ".lua")
+      -- Test sends the command without a payload, so only offer APIs that read and parse a reply.
+      if ok and type(api) == "table" and api.command ~= nil and type(api.parse) == "function" and not isEscApi(apiName, api.command) then
         discovery.filtered[#discovery.filtered + 1] = apiName
       end
     end
