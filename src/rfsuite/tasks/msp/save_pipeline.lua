@@ -405,8 +405,10 @@ local function timedOut(phase)
   if S.run.phase == PHASE.WRITE and msg and msg.isWrite and msg.__sentAt ~= nil then
     S.run.sentAny = true
   end
-  -- The same for the commit: one that went out may have been stored, and the notice says so (see its errorHandler).
-  local commitSent = (S.run.phase == PHASE.COMMIT and msg and (msg.__sentAt ~= nil or msg.__sendStarted == true)) or nil
+  -- The same for the commit: one that went out may have been stored, and the notice says so (see its errorHandler). Only
+  -- the commit itself: stopped between entering its phase and queueing it, the run still waits for the last write.
+  local commitSent = (S.run.phase == PHASE.COMMIT and msg and EepromApi and msg.command == EepromApi.command
+    and (msg.__sentAt ~= nil or msg.__sendStarted == true)) or nil
   -- A run that ends on a backstop leaves its own messages on the queue. Sent later, they would
   -- still act on the board: a queued EEPROM write would store what the notice calls not saved,
   -- a queued reboot would restart a board long after the pilot moved on. Each carries a sendIf that

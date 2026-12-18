@@ -643,6 +643,34 @@ do
   local result = w.shared.outcome and w.shared.outcome.result
   if not stopped or not result or result.status ~= "failed" or result.commitSent ~= true then sentApart = sentApart + 1 end
 end
+-- And where the run is stopped after it has entered the commit phase and before the commit is queued, and the queue is
+-- held from then on, so the bound ends it: the message the run waits for is still the last write, which went out, and
+-- the commit never does. Not counted as sent.
+do
+  local enterLine
+  for i = 1, #source do
+    if string.find(source[i], "enter(PHASE.COMMIT)", 1, true) then enterLine = i break end
+  end
+  assert(enterLine, "no commit phase entry")
+  local w = newWorld(kinds[1])
+  w.started = w.time
+  assert(w.pipeline.start(w.desc))
+  local stops = 0
+  repeat
+    w.advance()
+    debug.sethook(function(_, line)
+      if line == enterLine + 1 and debug.getinfo(2, "S").source == "@" .. PATH then
+        stops = stops + 1
+        error(STOP, 0)
+      end
+    end, "l")
+    call(w, w.pipeline.wakeup)
+    if stops == 0 then call(w, w.queue.processQueue, w.queue, w.time / 100) end
+    debug.sethook()
+  until not w.shared.run or w.time - w.started > 7000
+  local result = w.shared.outcome and w.shared.outcome.result
+  if stops == 0 or not result or result.status ~= "timeout" or not result or result.commitSent == true or w.count[EEPROM] ~= nil then sentApart = sentApart + 1 end
+end
 print(string.format("a stopped restart decision: %s", decision == 0 and "raised, the next press restarts" or "FAILED"))
 print(string.format("a commit sent and its answer lost: %s", sentApart == 0 and "told apart" or "FAILED"))
 failing = failing + decision + sentApart

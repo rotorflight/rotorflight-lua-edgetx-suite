@@ -171,8 +171,8 @@ cases the notice reads *Settings saved, but the flight controller's restart coul
 Power it off and on before flying.* and stays up until it is closed; the settings are stored either
 way. A board that does not answer again within 20 seconds is reported as *The flight controller has
 not come back yet*, as before. Where the radio cut off the tool before it had taken the
-confirmation in, the tool cannot tell whether the flight controller stored the settings, and the save
-is reported as not saved, as before.
+confirmation in, the tool cannot tell whether the flight controller stored the settings, and the notice
+is titled *Save could not be verified*.
 
 The tool opened from the dashboard closes when full screen is left or the model arms, and it can
 do so while such a save is still under way. The close does what Back does on that notice: the save
