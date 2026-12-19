@@ -35,9 +35,9 @@ local function newPage(name)
     },
     [base .. "model_preferences.lua"] = {
       -- Pretend the radio file write succeeds; capture the preferences supplied by the page.
-      save = function(session)
+      save = function(session, prefs)
         local saved = {}
-        for key, value in pairs(session.modelPreferences.battery) do saved[key] = value end
+        for key, value in pairs((prefs or session.modelPreferences).battery) do saved[key] = value end
         preferences[#preferences + 1] = saved
         return true
       end
@@ -165,6 +165,7 @@ local function prepare(h, spec, eq)
       h.ui.profileDirty = true
       h.ui.config.consumption_warning_percentage = h.ui.config.consumption_warning_percentage + 1
       h.ui.reserveDirty = true
+      h.ui.cardDirty = true
       expected.batteryCapacity = expected.batteryCapacity_1
       expected.consumptionWarningPercentage = h.ui.config.consumption_warning_percentage
       h.steps[#h.steps + 1] = { api = h.profile, label = "MSP_SET_BATTERY_PROFILE",
@@ -178,6 +179,7 @@ local function prepare(h, spec, eq)
   else
     h.ui.config.firmware_mode = 1
     h.ui.config.voltage_drop_rate = h.ui.config.voltage_drop_rate + 1
+    h.ui.cardDirty = true
     expected.smartfuel_mode = h.ui.config.firmware_mode
     expected.voltage_drop_rate = h.ui.config.voltage_drop_rate
   end
@@ -201,13 +203,16 @@ local function prepare(h, spec, eq)
   eq(progress.saved, false, "pending write is not saved")
   expectDirty(h, true, eq)
   eq(#h.reports, 0, "accepted save has no immediate reportSave dialog")
-  eq(#h.preferences, spec.name == "sources" and 0 or 1, "local preference save count")
+  -- The card part is written only where one of its values was edited: not for Sources, and not for a
+  -- Battery save that changed only a capacity.
+  local cardEdited = spec.name == "smartfuel" or (spec.name == "battery" and spec.profile == true)
+  eq(#h.preferences, cardEdited and 1 or 0, "local preference save count")
   if spec.name == "smartfuel" then
     local prefs = assert(h.preferences[1], "local preferences missing")
     eq(prefs.voltage_drop_rate, expected.voltage_drop_rate, "local copy has edited voltage drop rate")
     eq(prefs.charge_drop_rate, expected.charge_drop_rate, "local copy keeps charge drop rate")
     eq(prefs.sag_gain, expected.sag_gain, "local copy keeps sag gain")
-  elseif spec.name == "battery" then
+  elseif spec.name == "battery" and cardEdited then
     local prefs = assert(h.preferences[1], "local preferences missing")
     eq(prefs.consumption_warning_percentage, spec.profile and expected.consumptionWarningPercentage or nil,
       "local reserve stored only when edited")
@@ -308,7 +313,8 @@ local function refuse(h, stepIndex, eq)
   eq(h.ui.runtime.readPending, false, "refusal starts no read")
   -- In particular, a successful local SmartFuel preference save is not FC success.
   eq(#h.reports, 0, "refused FC save has no reportSave success dialog")
-  eq(#h.preferences, h.spec.name == "sources" and 0 or 1, "refusal does not repeat local persistence")
+  eq(#h.preferences, (h.spec.name == "smartfuel" or (h.spec.name == "battery" and h.spec.profile == true)) and 1 or 0,
+    "refusal does not repeat local persistence")
 end
 
 local scenarios = {

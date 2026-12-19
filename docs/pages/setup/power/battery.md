@@ -48,10 +48,21 @@ values for every profile.
 - Saving writes the whole battery configuration to the flight controller and commits it to the
   board's own storage; the shared save reports success only after the writes and EEPROM commit
   succeed, or reports *Not saved* if a write fails. A cell voltage that was not edited goes back
-  exactly as the flight controller reported it. The page still saves this model's preferences on
-  the radio before starting the flight-controller save, even if the flight controller then refuses it;
-  a failure to save the model preferences is reported with its reason, separately from the
-  flight-controller outcome.
+  exactly as the flight controller reported it.
+- The consumption reserve is also kept in this model's settings on the SD card. That part is
+  written only when the reserve was changed on this page, and before anything goes to the flight
+  controller. If the card cannot be written, nothing is sent to the flight controller either, and
+  the notice says the settings file could not be written to the SD card; Save again once the card
+  takes writes. A save that changes only the flight controller's values does not use the card at
+  all.
+- On a flight controller that gives no id, the reserve cannot be kept on the card: the flight
+  controller still gets it, and the notice says the model's settings were not saved. Once the id
+  arrives, the page shows the reserve kept on the card again, as before. The flight controller
+  keeps the reserve it was sent.
+- If the card part was stored and the flight controller's save could not start, the notice says
+  *the model's SD-card settings were saved; the flight controller's were not*. If the flight
+  controller does not confirm a save that has started, the notice reads *Not saved*: that is true
+  for the flight controller, while a changed reserve is already stored on the card.
 - If the flight controller is identified and the model's own settings have not been read from the SD
   card, Save writes nothing, to the flight controller neither, and asks you to reconnect the flight
   controller, then open the page again. The page then shows the stored values again: enter the changes
