@@ -52,9 +52,14 @@
 --     onDone = function(result) ... end,
 --   })
 --
+-- Before the first write (or a commit with no steps), a page read under a known flight controller
+-- id asks for that id again. A matching answer starts the writes; another id or an unanswered read
+-- fails the save before anything is written. A page whose link has never carried an id saves
+-- without this check.
+--
 -- A step may carry `buildPayload = function() return { ... } end` instead of `payload`. It is
--- called when that step is queued -- the first step's inside start(), every later one in the
--- reply handler of the step before -- so a save of many writes builds one payload per call
+-- called inside start() for the first step, and when each later step is queued in the previous
+-- step's reply handler -- so a save of many writes builds one payload per call
 -- instead of all of them in the call that handles Save, where EdgeTX's instruction limit for a
 -- widget call can stop it. The step is queued by then, not when Save was pressed: the page may
 -- have been left or opened again since, so the builder works from a copy the page took at Save,
@@ -143,6 +148,7 @@ local TxInfoApi = nil
 local Log = nil
 local Armed = nil
 local StatusApi = nil
+local UidApi = nil
 
 -- How old the flight controller's own "disarmed" may be when the restart's reboot is sent, counted
 -- from the MSP_STATUS request's send. The reboot is queued from the reply that carries it, so this
@@ -429,10 +435,14 @@ local function enter(phase)
   local before, since = S.run.phase, S.run.phaseStart
   -- The start first, then the phase. Entered again (a handler run once more after a stop), the phase keeps its start,
   -- so its bound still runs out; stopped between the two, the old phase runs on with the new key, and the next entry
-  -- keeps that start. A new phase never runs on the start of the one before. One assignment: a stop cannot fall
-  -- between the start and the key it belongs to.
+  -- keeps that start. A new phase never runs on the start of the one before, but for a commit that is the save's
+  -- first write (nothing to write before it): like a first step, it keeps the save's start, so the id read before it
+  -- counts against that bound. One assignment: a stop cannot fall between the start and the key it belongs to.
   local key = phase .. ":" .. tostring(S.run.stepIndex)
-  if not since or since.key ~= key then S.run.phaseStart = { key = key, at = now } end
+  if not since or since.key ~= key then
+    local first = phase == PHASE.COMMIT and S.run.stepIndex == 0 and since and since.key == PHASE.WRITE .. ":0"
+    S.run.phaseStart = { key = key, at = first and since.at or now }
+  end
   S.run.phase = phase
   -- Also covers the step index, which queueStep sets just before it enters the write phase.
   changed()
@@ -896,6 +906,63 @@ queueStep = function(index, payload)
   queueWrite(run, index, step, payload)
 end
 
+local function queueIdentity(queue, run, readId)
+  queueMessage(queue, run, {
+    command = UidApi.command,
+    payload = {},
+    client = run.client,
+    forLink = run.link,
+    simulatorResponse = UidApi.simulatorResponse,
+    maxRetries = 2,
+    timeout = 1.5,
+    processReply = function(msg, buf)
+      if not isCurrent(run, msg) then return end
+      local ok, parsed = pcall(UidApi.parse, buf)
+      if not ok and isCpuLimitError(parsed) then error(parsed, 0) end
+      local id = ok and type(parsed) == "table" and parsed.mcuId or nil
+      if id == readId then
+        logf("trace", "identity matched id=%s", readId)
+        queueStep(1, run.firstPayload)
+        run.firstPayload = nil
+      elseif id and id ~= "" then
+        logf("warn", "identity changed read=%s answered=%s", readId, id)
+        -- Kept before the runtime is told: that drops the link, and a handler stopped after it ends in the drop below.
+        run.otherBoard = true
+        local now = type(MspRuntime.linkNow) == "function" and MspRuntime.linkNow() or nil
+        -- On retry after a stop, isCurrent rejects a finished run and otherBoardAnswered ignores a replaced link.
+        if type(MspRuntime.otherBoardAnswered) == "function" then
+          local ok, err = pcall(MspRuntime.otherBoardAnswered, now, id)
+          if not ok then
+            if isCpuLimitError(err) then error(err, 0) end
+            logf("warn", "identity change notification failed: %s", tostring(err))
+          end
+        end
+        finish("failed", { reason = "other_board" })
+      else
+        logf("warn", "identity unanswered id=%s", readId)
+        finish("failed", { reason = "fc_unanswered" })
+      end
+    end,
+    errorHandler = function(msg, reason)
+      if not isCurrent(run, msg) then return end
+      if wasDropped(reason) then
+        local step = run.desc.steps[1]
+        if run.otherBoard then
+          logf("debug", "identity drop after another board answered page=%s", tostring(run.desc.pageId))
+          finish("failed", { reason = "other_board" })
+        elseif step then
+          fail(step.label or tostring(step.command))
+        else
+          finish("failed", { step = "identity" })
+        end
+      else
+        logf("warn", "identity unanswered id=%s reason=%s", readId, tostring(reason))
+        finish("failed", { reason = "fc_unanswered" })
+      end
+    end,
+  })
+end
+
 --- Begin a save. Returns false and a reason when the pipeline refuses to start one.
 function M.start(desc)
   -- Every refusal below says so. A save that never started is what a pilot reports as "it did
@@ -959,6 +1026,16 @@ function M.start(desc)
     reboot = reboot == true
   end
 
+  local link = type(MspRuntime.pageLink) == "function" and MspRuntime.pageLink() or nil
+  local readId = link and link.id
+  if readId and readId ~= "" then
+    if not UidApi then UidApi = loadModule("tasks/msp/api/uid.lua") end
+    if type(UidApi) ~= "table" or type(UidApi.parse) ~= "function" or UidApi.command == nil then
+      logf("warn", "refused reason=identity_unavailable page=%s", tostring(desc.pageId))
+      return false, "identity_unavailable"
+    end
+  end
+
   S.run = {
     desc = desc,
     client = desc.client or ("save:" .. tostring(desc.pageId or "page")),
@@ -971,7 +1048,7 @@ function M.start(desc)
     -- The board the writes go to; a restart offered after this save fails reaches only that one.
     mcuId = boardId(),
     -- The link the page was opened on. The queue sends the run's writes to that flight controller only.
-    link = type(MspRuntime.pageLink) == "function" and MspRuntime.pageLink() or nil,
+    link = link,
   }
   S.pending[desc.pageId or ""] = nil
   S.outcome = nil
@@ -979,7 +1056,13 @@ function M.start(desc)
 
   logf("info", "start page=%s steps=%d reboot=%s client=%s",
     tostring(desc.pageId), #desc.steps, tostring(reboot), tostring(S.run.client))
-  queueStep(1, firstPayload)
+  if readId and readId ~= "" then
+    local run = S.run
+    run.firstPayload = firstPayload
+    queueIdentity(queue, run, readId)
+  else
+    queueStep(1, firstPayload)
+  end
   return true
 end
 

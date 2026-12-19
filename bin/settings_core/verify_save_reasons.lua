@@ -340,7 +340,7 @@ group("c", function()
   end
 end)
 
-local genericReasons = { descriptor = true, msp_runtime_unavailable = true, msp_queue_unavailable = true }
+local genericReasons = { descriptor = true, msp_runtime_unavailable = true, msp_queue_unavailable = true, identity_unavailable = true }
 
 local function missingReasons(source, mappings)
   local body = assert(string.match(source, "function M%.start%b()(.-)\nend"), "M.start missing")

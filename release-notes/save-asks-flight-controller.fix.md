@@ -1,0 +1,1 @@
+- **Save checks the flight controller's identity before writing, preventing values read from another controller from being saved (`tasks/msp/save_pipeline.lua`)**

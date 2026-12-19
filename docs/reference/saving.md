@@ -41,6 +41,27 @@ nothing anywhere holds what was there before. Answering *No* writes nothing.
 The re-checks described above are unaffected either way: the page, its read state and the arming
 state are all checked again after the answer and immediately before anything is written.
 
+## Checking the flight controller's identity
+
+Before writing anything through the shared Save action, the suite asks the flight controller for
+its identity. If the answer differs from the identity the suite held for the connection the page
+was opened on, nothing is saved and the notice reports *Not saved*. This includes a flight
+controller swapped before the page was read, if the radio has not noticed a new connection.
+If the flight controller does not answer, nothing is
+saved either. Close the notice and press Save again: it asks again, without the longer wait
+the suite keeps between its own identity reads after a failure. Where the flight controller has
+not identified itself at all since the link came up, Save works as before, without this check.
+
+When another flight controller answers, the suite treats it as a new connection and reads its
+identity again, so pages opened and read again work and save as usual.
+Unsaved changes on an open page are treated just as when the radio reconnects to another flight
+controller, so the page may read again, while settings read at connection, such as battery and
+telemetry settings, are read again only on the next full reconnect.
+
+This check covers saves to the flight controller through the shared Save action. Settings stored
+only on the SD card and changes sent outside Save, such as live adjustments, wizards and profile
+copy, are outside this check.
+
 ## Leaving a page with unsaved changes
 
 A value changed on a page lives only on that page until it is saved; leaving the page discards it.
