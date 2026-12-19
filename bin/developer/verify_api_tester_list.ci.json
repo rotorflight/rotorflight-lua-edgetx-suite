@@ -1,0 +1,10 @@
+{
+  "id": "api-tester-list",
+  "name": "API Tester list",
+  "commands": [
+    "lua5.3 bin/developer/verify_api_tester_list.lua --self-test",
+    "lua5.3 bin/developer/verify_api_tester_list.lua"
+  ],
+  "step": "Check API discovery fits the widget instruction budget",
+  "rationale": "The developer API Tester must list every readable API without stopping a widget call at the CPU limit, including on a card with compiled twins and after closing and reopening the page."
+}
