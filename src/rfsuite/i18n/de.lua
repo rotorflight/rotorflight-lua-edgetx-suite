@@ -81,6 +81,11 @@ return {
       leave_save = "Speichern",
       leave_discard = "Verwerfen"
     },
+    save_reason = {
+      busy = "Ein anderer Speichervorgang wird noch abgeschlossen. Kurz warten, dann erneut speichern.",
+      payload = "Die Werte dieser Seite ließen sich nicht zum Senden aufbereiten; nichts wurde gespeichert. Werte prüfen oder Neu laden.",
+      unknown = "Das Speichern konnte nicht abgeschlossen werden.",
+    },
     closing_rfsuite = "RFSuite wird beendet...",
     model_armed_title = "Modell Armed",
     model_armed_badge = "!",

@@ -1,0 +1,1 @@
+- **A save notice that would show an internal reason word or a script error shows a sentence in the pilot's language instead (`ui/home.lua`)**
