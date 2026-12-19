@@ -33,11 +33,25 @@ when the local source under *Power* → *Preferences* is *VOLTAGE* or *COMBINED*
 ## Notes
 
 - Saving reports success after the flight controller acknowledges the settings and their EEPROM
-  commit, without a restart, and keeps a copy in this model's preferences on the radio. It waits
-  until the page has read the flight controller's settings on this visit: until then what it shows may be an earlier read, or its own defaults with the source
-  *OFF (LOCAL)*. Where that copy cannot be written, the notice says the model's
-  settings were not saved and why — for example *the settings file could not be written to the
-  SD card*.
+  commit, without a restart. It waits until the page has read the flight controller's settings on
+  this visit: until then what it shows may be an earlier read, or its own defaults with the source
+  *OFF (LOCAL)*.
+- When a tuning value (voltage drop rate, charge drop rate, sag gain) was changed, all three are
+  also kept in this model's settings on the SD card, written before anything goes to the flight
+  controller. If the card cannot be written, nothing is sent to the flight controller either, and
+  the notice says the settings file could not be written to the SD card; Save again once the card
+  takes writes. A save that changes only the *Firmware Source* does not use the card, so the
+  card's copy of the tuning values is brought up to date only when one of them is changed here.
+- On a flight controller that gives no id, the tuning values cannot be kept on the card: the
+  flight controller still gets them, and the notice says the model's settings were not saved.
+  The card still owes them until the page is reloaded or closed (the page does not count this as
+  an unsaved change): once the id has arrived, the next Save writes them to the card first, a
+  *Firmware Source* change included, and if the card refuses that write, nothing is sent and the
+  notice says so.
+- If the card part was stored and the flight controller's save could not start, the notice says
+  *the model's SD-card settings were saved; the flight controller's were not*. If the flight
+  controller does not confirm a save that has started, the notice reads *Not saved*: that is true
+  for the flight controller, while changed tuning values are already stored on the card.
 - If the flight controller is identified and the model's own settings have not been read from the SD
   card, Save writes nothing, to the flight controller neither, and asks you to reconnect the flight
   controller, then open the page again. The page then shows the stored values again: enter the changes

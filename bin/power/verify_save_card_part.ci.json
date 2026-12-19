@@ -1,0 +1,8 @@
+{
+  "id": "power-card-part",
+  "name": "Battery and SmartFuel save each part by its own state",
+  "commands": [
+    "lua5.3 bin/power/verify_save_card_part.lua",
+    "lua5.3 bin/power/verify_save_card_part.lua --self-test"
+  ]
+}
