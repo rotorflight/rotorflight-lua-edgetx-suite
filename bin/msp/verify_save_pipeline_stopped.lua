@@ -145,8 +145,12 @@ local function newWorld(kind)
       linkNow = function() return link end,
       otherBoardAnswered = function(answeredLink, id)
         w.otherBoardCalls[#w.otherBoardCalls + 1] = { link = answeredLink, id = id }
-        if answeredLinks[answeredLink] then return false end
+        -- As the runtime: only the current link with its id is replaced, and the next pass drops what was queued on it.
+        if answeredLink ~= link or link.id == nil or id == nil or id == link.id or answeredLinks[answeredLink] then
+          return false
+        end
         answeredLinks[answeredLink] = true
+        w.loseLink()
         return true
       end },
     ["tasks/events/runtime.lua"] = {
@@ -196,7 +200,7 @@ local function newWorld(kind)
     end
   end
   w.desc = { pageId = "page", reboot = kind.reboot, invalidateSessionKeys = { "kept" },
-    steps = { { command = WRITE1, payload = { 11 } }, { command = WRITE2, payload = { 22 } } },
+    steps = kind.noSteps and {} or { { command = WRITE1, payload = { 11 } }, { command = WRITE2, payload = { 22 } } },
     onSaved = function() w.savedCalls = w.savedCalls + 1 end,
     onDone = function(result)
       w.callbacks = w.callbacks + 1
@@ -253,6 +257,7 @@ local function drive(w, kind)
     if not active then
       w.endedAt = w.endedAt or w.time
     elseif active.phaseStart and not active.result then
+      if active.phase == "commit" and not w.commitStart then w.commitStart = active.phaseStart.at end
       local deadline = active.phaseStart.at + (active.phase == "onconnect" and 15 or 30)
       if active.phase == "probe" then deadline = active.probeDeadline end
       if deadline and w.time / 100 > deadline + 0.2 then w.overdue = true end
@@ -351,7 +356,8 @@ local function violations(kind, w)
     or (result and w.callbacks > 0 and (w.completedCallbacks == 0 or w.callbacks > 2))
     or (w.sends == 0 and w.published
       and ((w.endedAt or w.time) - w.started > 300 or (result and result.status ~= "failed")))
-    or (result and result.status == "done" and not kind.restore and (w.stored[1] ~= 11 or w.stored[2] ~= 22))
+    or (result and result.status == "done" and not kind.restore and not kind.noSteps
+      and (w.stored[1] ~= 11 or w.stored[2] ~= 22))
     or (result and w.firstStatus and result.status ~= w.firstStatus)
     or (result and w.callbackResult and result.status ~= w.callbackResult.status)
     or untrue(kind, w, result)
@@ -407,6 +413,8 @@ local kinds = {
   dismissedKind,
   { name = "identity matches", identity = "same", status = "done" },
   { name = "identity matches, simulator", identity = "same", simulator = true, status = "done" },
+  -- Nothing to write (an unchanged page): the commit is the first write, and the id read counts against its bound.
+  { name = "identity matches, nothing to write", identity = "same", noSteps = true, status = "done" },
   { name = "identity differs", identity = "other", status = "failed", reason = "other_board" },
   { name = "identity reply empty", identity = "empty", status = "failed", reason = "fc_unanswered" },
   { name = "identity unanswered", identity = "silent", status = "failed", reason = "fc_unanswered" },
@@ -414,6 +422,7 @@ local kinds = {
 }
 local total, failing = 0, 0
 local totals = { 0, 0, 0, 0, 0, 0 }
+local firstBoundLost, boardReasonLost = 0, 0
 local verbose = os.getenv("SAVE_STOP_DETAILS") ~= nil
 local measuredAt = os.clock()
 for _, kind in ipairs(kinds) do
@@ -433,6 +442,11 @@ for _, kind in ipairs(kinds) do
         kind.name .. ": writes before identity confirmed")
     end
   end
+  if kind.noSteps and not (clean.commitStart and clean.commitStart == clean.started / 100) then
+    print(string.format("%s: commit bound starts at %s, the save at %s", kind.name, tostring(clean.commitStart),
+      tostring(clean.started / 100)))
+    firstBoundLost = firstBoundLost + 1
+  end
   local cleanFails = 0
   for _, failed in ipairs(cleanChecks) do if failed then cleanFails = 1 end end
   if cleanFails > 0 then
@@ -449,6 +463,13 @@ for _, kind in ipairs(kinds) do
   for _, target in ipairs(targets) do
     local world, line = interrupt(exercise, target, kind.name)
     local any = false
+    -- Another board answered and was reported: however the run was stopped, it ends saying so.
+    local ended = world.shared.outcome and world.shared.outcome.result
+    if kind.identity == "other" and world.otherBoardCalls[1] and ended
+      and (ended.status ~= "failed" or ended.reason ~= "other_board") then
+      boardReasonLost = boardReasonLost + 1
+      if verbose then print(kind.name, line, "board change reported, reason", tostring(ended.reason)) end
+    end
     for i, bad in ipairs(violations(kind, world)) do
       if bad then
         counts[i], totals[i], any = counts[i] + 1, totals[i] + 1, true
@@ -740,6 +761,10 @@ do
   local result = w.shared.outcome and w.shared.outcome.result
   if stops == 0 or not result or result.status ~= "timeout" or not result or result.commitSent == true or w.count[EEPROM] ~= nil then sentApart = sentApart + 1 end
 end
+print(string.format("the id read counts against a first commit's bound: %s", firstBoundLost == 0 and "yes" or "FAILED"))
+print(string.format("another board, stopped after the report: %s", boardReasonLost == 0 and "ends as other_board" or
+  string.format("FAILED (%d stops end without the reason)", boardReasonLost)))
+failing = failing + firstBoundLost + boardReasonLost
 print(string.format("a stopped restart decision: %s", decision == 0 and "raised, the next press restarts" or "FAILED"))
 print(string.format("a commit sent and its answer lost: %s", sentApart == 0 and "told apart" or "FAILED"))
 failing = failing + decision + sentApart

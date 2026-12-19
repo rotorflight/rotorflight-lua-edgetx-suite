@@ -435,10 +435,14 @@ local function enter(phase)
   local before, since = S.run.phase, S.run.phaseStart
   -- The start first, then the phase. Entered again (a handler run once more after a stop), the phase keeps its start,
   -- so its bound still runs out; stopped between the two, the old phase runs on with the new key, and the next entry
-  -- keeps that start. A new phase never runs on the start of the one before. One assignment: a stop cannot fall
-  -- between the start and the key it belongs to.
+  -- keeps that start. A new phase never runs on the start of the one before, but for a commit that is the save's
+  -- first write (nothing to write before it): like a first step, it keeps the save's start, so the id read before it
+  -- counts against that bound. One assignment: a stop cannot fall between the start and the key it belongs to.
   local key = phase .. ":" .. tostring(S.run.stepIndex)
-  if not since or since.key ~= key then S.run.phaseStart = { key = key, at = now } end
+  if not since or since.key ~= key then
+    local first = phase == PHASE.COMMIT and S.run.stepIndex == 0 and since and since.key == PHASE.WRITE .. ":0"
+    S.run.phaseStart = { key = key, at = first and since.at or now }
+  end
   S.run.phase = phase
   -- Also covers the step index, which queueStep sets just before it enters the write phase.
   changed()
@@ -922,6 +926,8 @@ local function queueIdentity(queue, run, readId)
         run.firstPayload = nil
       elseif id and id ~= "" then
         logf("warn", "identity changed read=%s answered=%s", readId, id)
+        -- Kept before the runtime is told: that drops the link, and a handler stopped after it ends in the drop below.
+        run.otherBoard = true
         local now = type(MspRuntime.linkNow) == "function" and MspRuntime.linkNow() or nil
         -- On retry after a stop, isCurrent rejects a finished run and otherBoardAnswered ignores a replaced link.
         if type(MspRuntime.otherBoardAnswered) == "function" then
@@ -941,7 +947,10 @@ local function queueIdentity(queue, run, readId)
       if not isCurrent(run, msg) then return end
       if wasDropped(reason) then
         local step = run.desc.steps[1]
-        if step then
+        if run.otherBoard then
+          logf("debug", "identity drop after another board answered page=%s", tostring(run.desc.pageId))
+          finish("failed", { reason = "other_board" })
+        elseif step then
           fail(step.label or tostring(step.command))
         else
           finish("failed", { step = "identity" })
