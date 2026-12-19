@@ -156,9 +156,13 @@ clears it -- and reads it again as soon as the board answers. *Settings saved.* 
 cleared, so the board did restart, and the notice clears itself after two seconds. If the clock is
 still set, the reboot command most likely did not take effect (it can be lost on the link while the
 board keeps answering), and settings that take effect at boot, such as a port's function, are then
-not in effect yet. The same notice comes up where the clock was not set before the restart or could
-not be read -- a board built without a clock answers so, and the connection may have failed to set
-it -- because then nothing can show that the board restarted. A GPS that sends the date can also set
+not in effect yet. The same notice comes up where the clock was not set before the restart -- a board
+built without a clock answers so, and the connection may have failed to set it -- because then nothing
+can show that the board restarted. If that read before the restart gets no answer, or an error, no restart is sent:
+while the receiver keeps its link, the tool does not ask again which flight controller is behind it, so
+one connected there since could take the restart. The settings are stored, and the notice says the
+restart could not be confirmed; power the flight controller off and on before flying. As after a
+restart, a page that kept its values for the next visit reads them from the flight controller again. A GPS that sends the date can also set
 the clock again before the board's first answer; a restart is then reported as unconfirmed although
 it happened. If the link is lost or the model arms after the settings are stored and before the restart
 is asked for, no restart is sent, not even once the link is back; nor is one where the radio cut off the
@@ -166,9 +170,10 @@ tool after it had taken in the flight controller's confirmation and no further o
 cases the notice reads *Settings saved, but the flight controller's restart could not be confirmed.
 Power it off and on before flying.* and stays up until it is closed; the settings are stored either
 way. A board that does not answer again within 20 seconds is reported as *The flight controller has
-not come back yet*, as before. Where the radio cut off the tool before it had taken the
-confirmation in, the tool cannot tell whether the flight controller stored the settings, and the save
-is reported as not saved, as before.
+not come back yet*, as before. Where the radio cut off the tool after the EEPROM write had started
+going out and before it had taken the confirmation in, the tool cannot tell whether the flight controller
+stored the settings, and the notice is titled *Save could not be verified*. A save cut off before its
+EEPROM write started going out is reported as not saved.
 
 The tool opened from the dashboard closes when full screen is left or the model arms, and it can
 do so while such a save is still under way. The close does what Back does on that notice: the save
@@ -201,7 +206,11 @@ has confirmed the EEPROM write, the notice *Not saved* says which of two cases i
 - **A write may have been taken.** At least one write was confirmed, or a write was sent and
   never answered -- a lost answer looks the same as a lost write -- and then a later write or the
   EEPROM write failed or was not answered. The flight controller may then run some of the new
-  values until it restarts. The notice says so and offers **Continue** and **Restart FC**.
+  values until it restarts. The notice says so and offers **Continue** and **Restart FC**. Where the
+  EEPROM write itself had gone out and only its answer was lost -- the link went, the model armed, or
+  no answer came -- the flight controller may have stored the settings, so that notice is titled
+  *Save could not be verified* instead. An EEPROM write the flight controller refuses because the model is armed
+  is stored by the flight controller once it is disarmed.
 
 **Continue** keeps the page with its changes, so Save can be tried again. **Restart FC** restarts
 the flight controller and writes nothing; the notice shows the same waiting steps as a save that

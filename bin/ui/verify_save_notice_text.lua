@@ -225,7 +225,18 @@ check(shows(Stubs, "app.save.failed_message"), "nothing sent: the plain failure 
 check(not showsExactly(Stubs, "@i18n(app.save.restart)@"), "nothing sent: no restart offered")
 check(#buttons() == 1, "nothing sent: one button", #buttons())
 
+-- The commit went out and its answer was lost: the settings may be stored, so the title does not say they are not.
+do
+  local progress = failedAfterWrite(true)
+  progress.result.commitSent = true
+  draw(progress)
+  check(shows(Stubs, "app.save.not_confirmed_title"), "commit sent, answer lost: titled not confirmed")
+  check(not shows(Stubs, "app.save.failed_title"), "commit sent, answer lost: not titled not saved")
+  check(shows(Stubs, "app.save.failed_running"), "commit sent, answer lost: the same text")
+end
+
 draw(failedAfterWrite(true))
+check(shows(Stubs, "app.save.failed_title"), "a write reached the board, the commit did not: titled not saved")
 check(shows(Stubs, "app.save.failed_running"), "a write reached the board: the running text")
 check(not shows(Stubs, "app.save.failed_message"), "a write reached the board: not the plain text")
 local b = buttons()

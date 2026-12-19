@@ -405,6 +405,10 @@ local function timedOut(phase)
   if S.run.phase == PHASE.WRITE and msg and msg.isWrite and msg.__sentAt ~= nil then
     S.run.sentAny = true
   end
+  -- The same for the commit: one that went out may have been stored, and the notice says so (see its errorHandler). Only
+  -- the commit itself: stopped between entering its phase and queueing it, the run still waits for the last write.
+  local commitSent = (S.run.phase == PHASE.COMMIT and msg and EepromApi and msg.command == EepromApi.command
+    and (msg.__sentAt ~= nil or msg.__sendStarted == true)) or nil
   -- A run that ends on a backstop leaves its own messages on the queue. Sent later, they would
   -- still act on the board: a queued EEPROM write would store what the notice calls not saved,
   -- a queued reboot would restart a board long after the pilot moved on. Each carries a sendIf that
@@ -412,7 +416,7 @@ local function timedOut(phase)
   -- find no current run and change nothing. The drop is owed from before the run ends, and the next
   -- wakeup does what an instruction-limit stop left of it (dropOwedMessages).
   S.owedClear = S.run.client
-  finish("timeout", { phase = phase })
+  finish("timeout", { phase = phase, commitSent = commitSent })
   dropOwedMessages()
 end
 
@@ -450,7 +454,7 @@ end
 local reload, probeOnce, queueStep
 
 --- The last phase: drop what the page cached, so the values it shows next are read back from
--- the flight controller rather than from before the reboot.
+-- the flight controller rather than from before the reboot. A stored save that ends without the restart drops it too.
 reload = function()
   enter(PHASE.RELOAD)
   invalidateSessionKeys()
@@ -665,6 +669,17 @@ local function startReboot()
     if wasDropped(reason) and not S.run.restart then
       logf("warn", "settings stored, no restart: the read before it was dropped (%s: link lost, armed or another flight controller) page=%s",
         tostring(reason), tostring(S.run.desc.pageId))
+      invalidateSessionKeys()
+      finish("done")
+      return
+    end
+    -- Not answered, or answered with an error, while the link stays up: the tool does not read the board's id again
+    -- then, so a flight controller that answers behind the same receiver now would take the restart. None is sent; the
+    -- notice says the restart was not confirmed.
+    if value == nil and not S.run.restart then
+      logf("warn", "settings stored, no restart: the read before it was not answered (%s) page=%s",
+        tostring(reason), tostring(S.run.desc.pageId))
+      invalidateSessionKeys()
       finish("done")
       return
     end
@@ -719,6 +734,7 @@ local function afterCommit(givenUp)
 
   if givenUp then
     logf("warn", "settings stored, no restart: the commit was given up after its answer page=%s", tostring(S.run.desc.pageId))
+    invalidateSessionKeys()
     finish("done")
   else
     startReboot()
@@ -748,7 +764,15 @@ local function queueCommit()
       -- With `buf` its answer had come (tasks/msp/queue.lua), and the handling of it was stopped.
       -- Stored then, but no restart from here, whatever the reason: the clean-up behind it can have been stopped too,
       -- and the model been armed in between. A restart follows only from the commit's own reply.
-      if msg.buf then afterCommit(true) else fail("commit") end
+      if msg.buf then
+        afterCommit(true)
+      else
+        -- Sent and its answer lost (cleared with an arming or a link loss, or given up), or refused, which the firmware
+        -- does only while armed and then stores the settings at the disarm: the flight controller may have stored them.
+        -- Told apart from a commit that never went out. Its send counts from its start (`__sendStarted`, tasks/msp/queue.lua):
+        -- a stop after it can leave the bytes to be flushed on a later pass, before the send is noted.
+        finish("failed", { step = "commit", commitSent = msg.__sentAt ~= nil or msg.__sendStarted == true })
+      end
     end,
   })
 end
@@ -927,6 +951,9 @@ function M.start(desc)
   local reboot = desc.reboot
   if type(reboot) == "function" then
     local ok, value = pcall(reboot)
+    -- Stopped by the instruction limit, the page's answer is not known: raised on before the run exists, as for the
+    -- payload above, so no save starts without a restart the page asked for, and the next press asks again.
+    if not ok and isCpuLimitError(value) then error(value, 0) end
     reboot = ok and value == true
   else
     reboot = reboot == true

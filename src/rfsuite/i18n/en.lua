@@ -64,6 +64,7 @@ return {
       restart_unconfirmed = "Settings saved, but the flight controller's restart could not be confirmed. Power it off and on before flying.",
       done_message = "Settings saved.",
       failed_title = "Not saved",
+      not_confirmed_title = "Save could not be verified",
       failed_message = "The flight controller did not confirm the settings.",
       failed_running = "The flight controller did not confirm the settings, but may already use some of the new values. A restart brings back the stored settings.",
       restart = "Restart FC",
