@@ -21,7 +21,9 @@ local pipeline = {
   invalid_payload = "@i18n(app.save_reason.payload)@",
   -- Ended by the identity read before any write (tasks/msp/save_pipeline.lua queueIdentity).
   fc_unanswered = "@i18n(app.save_reason.fc_unanswered)@",
-  other_board = "@i18n(app.save_reason.other_board)@"
+  other_board = "@i18n(app.save_reason.other_board)@",
+  -- Ended before the first write because the active profile is no longer the one the page read.
+  profile_changed = "@i18n(app.save.profile_changed)@"
 }
 
 function M.sentence(reason)

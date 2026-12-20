@@ -213,6 +213,14 @@ local function newWorld(kind)
       w.completedCallbacks = w.completedCallbacks + 1
     end,
   }
+  if kind.profile then
+    w.desc.profileCheck = { expected = 1, read = function()
+      if kind.profile == "changed" or (kind.profile == "queued" and w.lastAdded and w.lastAdded.command == WRITE1) then
+        return 2
+      end
+      return 1
+    end }
+  end
   return w
 end
 
@@ -418,6 +426,9 @@ local kinds = {
   { name = "identity differs", identity = "other", status = "failed", reason = "other_board" },
   { name = "identity reply empty", identity = "empty", status = "failed", reason = "fc_unanswered" },
   { name = "identity unanswered", identity = "silent", status = "failed", reason = "fc_unanswered" },
+  { name = "identity and profile match", identity = "same", profile = "same", status = "done" },
+  { name = "identity matches, profile changed", identity = "same", profile = "changed", status = "failed", reason = "profile_changed" },
+  { name = "identity matches, profile changed before send", identity = "same", profile = "queued", status = "failed", reason = "profile_changed" },
   { name = "identity dropped with the link", identity = "same", drops = "identity", status = "failed", step = "identity" },
 }
 local total, failing = 0, 0

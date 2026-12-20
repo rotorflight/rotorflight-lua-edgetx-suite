@@ -787,6 +787,14 @@ local function queueCommit()
   })
 end
 
+-- The descriptor carries the profile read by the page and the profile module's getter,
+-- independent of the page's lifetime. Keep the same telemetry and fallback rules as its Save check.
+local function profileMatches(profile)
+  if not profile then return true end
+  local current = type(profile.read) == "function" and profile.read(1) or 1
+  return current == profile.expected
+end
+
 local function queueWrite(run, index, step, payload)
   local queue = getQueue()
   if not queue then
@@ -812,6 +820,10 @@ local function queueWrite(run, index, step, payload)
     end,
     errorHandler = function(given, reason)
       if not isCurrent(run, given) then return end
+      if given.profileChanged then
+        finish("failed", { reason = "profile_changed" })
+        return
+      end
       -- "refused" means the board answered this write with an error on some attempt. The
       -- firmware's refusals of a write are a function of its payload, apart from the armed-gated
       -- ones, and an armed craft clears the queue first; so a write refused once was refused on
@@ -825,6 +837,20 @@ local function queueWrite(run, index, step, payload)
       fail(step.label or tostring(step.command))
     end,
   }
+  -- The UID reply can queue this write in a different pass from its first send. Check again
+  -- at that boundary, without changing retry behavior after transmission has begun.
+  local profile = index == 1 and run.desc.profileCheck or nil
+  if profile then
+    local current = whileCurrent(run)
+    msg.sendIf = function(given)
+      if not current(given) or given.profileChanged then return false end
+      if not given.__sendStarted and not profileMatches(profile) then
+        given.profileChanged = true
+        return false
+      end
+      return true
+    end
+  end
   queueMessage(queue, run, msg)
 end
 
@@ -922,6 +948,11 @@ local function queueIdentity(queue, run, readId)
       local id = ok and type(parsed) == "table" and parsed.mcuId or nil
       if id == readId then
         logf("trace", "identity matched id=%s", readId)
+        -- A profile can change during the UID round trip.
+        if not profileMatches(run.desc.profileCheck) then
+          finish("failed", { reason = "profile_changed" })
+          return
+        end
         queueStep(1, run.firstPayload)
         run.firstPayload = nil
       elseif id and id ~= "" then

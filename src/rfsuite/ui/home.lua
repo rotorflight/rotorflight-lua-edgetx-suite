@@ -3129,9 +3129,10 @@ local function buildScene()
           -- A commit that went out and whose answer was lost may have stored the settings: not titled as not saved.
           title = result.commitSent == true and SAVE_TEXT.not_confirmed_title or SAVE_TEXT.failed_title
           message = SAVE_TEXT.failed_message
-          -- A run the identity read ended before any write names why; those reasons have their own sentence.
+          -- A run the identity read or the profile check ended before any write names why; those
+          -- reasons have their own sentence.
           local reason = result.reason
-          if reason == "fc_unanswered" or reason == "other_board" then
+          if reason == "fc_unanswered" or reason == "other_board" or reason == "profile_changed" then
             message = saveReasonMessage({ ok = false, reason = reason }) or message
           end
           -- A write was acknowledged before the failure, so the board may run new values until it

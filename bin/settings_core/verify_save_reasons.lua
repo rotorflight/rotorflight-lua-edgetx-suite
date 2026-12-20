@@ -80,7 +80,7 @@ local expected = {
   read_pending = unknown,
   loaded_data_missing = unknown,
   read_required = unknown,
-  profile_changed = unknown,
+  profile_changed = "@i18n(app.save.profile_changed)@",
   made_up_token = unknown,
   ["MSP write failed"] = unknown
 }
@@ -281,7 +281,7 @@ group("f", function()
     pipeline.getProgress = getProgress
     return all
   end
-  for _, reason in ipairs({ "fc_unanswered", "other_board" }) do
+  for _, reason in ipairs({ "fc_unanswered", "other_board", "profile_changed" }) do
     local all = terminal(reason)
     checkNotice(all, reason, expected[reason], "f pipeline notice " .. reason)
     check(not shows(all, failedMessage), "f pipeline notice " .. reason .. " replaces the generic line")
@@ -406,7 +406,7 @@ group("d", function()
   check(#ended == 0, "d every run-end reason has a sentence", table.concat(ended, ", "))
   if reasons then
     local explicit = { busy = true, armed = true, payload = true, invalid_payload = true, fc_unanswered = true,
-      other_board = true }
+      other_board = true, profile_changed = true }
     for token, marker in pairs(mappings) do
       check(expected[token] == marker, "d explicit sentence for " .. token, marker)
       check(explicit[token] and marker ~= unknown, "d distinct reason for " .. token)

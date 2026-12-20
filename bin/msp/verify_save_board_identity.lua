@@ -419,6 +419,69 @@ do
     "no telemetry frames: A still answers MSP and stores the page", got("A", from, PAGE_WRITES))
 end
 
+-- A profile can change while the UID request is pending, even on the same board.
+-- Hold the first UID reply so the press and the first write cannot happen in one pass.
+local profileCases = {
+  { page = "flight_tuning_pids", field = "pid_0_P", sensor = "pid_profile", getter = "getActivePidProfile", command = 202 },
+  { page = "flight_tuning_rates", field = "rcRates_1", sensor = "rate_profile", getter = "getActiveRateProfile", command = 204 },
+}
+for _, spec in ipairs(profileCases) do
+  for _, switched in ipairs({ "none", "during_uid", "after_uid" }) do
+    openPage(spec.page .. "_page", false)
+    local ui = find(w.page.onSave, "ui")
+    ui.config[spec.field] = ui.config[spec.field] + 1
+    ui.dirty = true
+    local profile = _G.rfsuite.require("lib/profile.lua")
+    local expected = ui.runtime.readProfile
+    assert(expected and profile[spec.getter](1) == expected, "page not read for the active profile")
+    -- The fixture's custom frame carries arming but no profile number. Supply the
+    -- live profile at the sensor boundary while keeping the real profile helper.
+    local sensors = _G.rfsuite.require("lib/sensors.lua")
+    local originalValue = sensors.getValue
+    local liveProfile = expected
+    sensors.getValue = function(source)
+      if source == spec.sensor then return liveProfile end
+      return originalValue(source)
+    end
+    assert(run(400, function() return w.queue:isProcessed() end), "PID page queue did not settle")
+    w.mute[UID] = true
+    local from = w.cycle
+    save()
+    assert(run(100, function()
+      for _, request in ipairs(w.requests) do
+        if request.at > from and request.cmd == UID and request.client == "save:" .. spec.page then return true end
+      end
+    end), "save did not request the UID")
+    local originalAdd = w.queue.add
+    if switched == "during_uid" then
+      liveProfile = expected % 6 + 1
+      assert(profile[spec.getter](1) == liveProfile, "test did not present a different active profile")
+    elseif switched == "after_uid" then
+      -- The pipeline has received the matching UID when it queues the first write.
+      -- Change the live profile at that boundary, before the queue can send it.
+      w.queue.add = function(self, message)
+        if message.command == spec.command and message.isWrite then liveProfile = expected % 6 + 1 end
+        return originalAdd(self, message)
+      end
+    end
+    w.mute[UID] = nil
+    local result = outcome()
+    local writes = got("A", from, { [spec.command] = true, [EEPROM] = true })
+    local label = spec.page .. ": "
+    if switched ~= "none" then
+      check(liveProfile ~= expected, label .. "control: active profile changed " .. switched)
+      check(writes == "", label .. "profile switch while checking identity: no write or EEPROM", writes)
+      check(result and result.status == "failed" and result.reason == "profile_changed" and not result.sentAny,
+        label .. "profile switch while checking identity: reports the profile change", result and result.reason)
+      check(ui.dirty, label .. "profile switch while checking identity: keeps the edit")
+    else
+      check(writes == tostring(spec.command) .. " 250" and result and result.saved, label .. "same profile after UID retry: write and EEPROM succeed", writes)
+    end
+    sensors.getValue = originalValue
+    w.queue.add = originalAdd
+  end
+end
+
 Stubs.releaseCard()
 print(string.format("save board identity: %d checks, %d failed", checks, failures))
 os.exit(failures == 0 and 0 or 1)
