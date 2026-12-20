@@ -62,7 +62,8 @@ once, until the last part has left. If one of these checks shows another profile
 and the notice says that the flight controller changed profile. They are checks at those moments,
 not a record of every switch: a switch made and undone between two of them is not noticed, and the
 values then land in the profile the page was read from. Once the last part of the write has left,
-it is not checked again, and neither is its resend after a lost answer.
+it is not checked again, and neither is its resend after a lost answer: after a switch, that resend
+can store the same values in the newly active profile too.
 
 When another flight controller answers, the suite treats it as a new connection and reads its
 identity again, so pages opened and read again work and save as usual.
