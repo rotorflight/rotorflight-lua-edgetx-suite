@@ -418,7 +418,7 @@ local kinds = {
   { name = "identity differs", identity = "other", status = "failed", reason = "other_board" },
   { name = "identity reply empty", identity = "empty", status = "failed", reason = "fc_unanswered" },
   { name = "identity unanswered", identity = "silent", status = "failed", reason = "fc_unanswered" },
-  { name = "identity dropped with the link", identity = "same", drops = "identity", status = "failed" },
+  { name = "identity dropped with the link", identity = "same", drops = "identity", status = "failed", step = "identity" },
 }
 local total, failing = 0, 0
 local totals = { 0, 0, 0, 0, 0, 0 }
@@ -434,6 +434,8 @@ for _, kind in ipairs(kinds) do
   assert(cleanResult and cleanResult.status == kind.status and clean.startedNormally, kind.name .. ": undisturbed verdict")
   if kind.identity then
     assert(clean.count[UID] and cleanResult.reason == kind.reason, kind.name .. ": undisturbed identity check")
+    assert(kind.step == nil or cleanResult.step == kind.step,
+      kind.name .. ": undisturbed failed step " .. tostring(cleanResult.step))
     if kind.identity == "other" then
       assert(#clean.otherBoardCalls == 1, kind.name .. ": undisturbed board change notification")
     end

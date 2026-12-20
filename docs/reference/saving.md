@@ -45,10 +45,11 @@ state are all checked again after the answer and immediately before anything is 
 
 Before writing anything through the shared Save action, the suite asks the flight controller for
 its identity. If the answer differs from the identity the suite held for the connection the page
-was opened on, nothing is saved and the notice reports *Not saved*. This includes a flight
+was opened on, nothing is saved and the notice reports *Not saved* with the sentence that another
+flight controller answered. This includes a flight
 controller swapped before the page was read, if the radio has not noticed a new connection.
 If the flight controller does not answer, nothing is
-saved either. Close the notice and press Save again: it asks again, without the longer wait
+saved either, and the notice says that the flight controller did not answer. Close the notice and press Save again: it asks again, without the longer wait
 the suite keeps between its own identity reads after a failure. Where the flight controller has
 not identified itself at all since the link came up, Save works as before, without this check.
 

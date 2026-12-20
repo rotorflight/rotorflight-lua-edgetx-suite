@@ -946,13 +946,11 @@ local function queueIdentity(queue, run, readId)
     errorHandler = function(msg, reason)
       if not isCurrent(run, msg) then return end
       if wasDropped(reason) then
-        local step = run.desc.steps[1]
         if run.otherBoard then
           logf("debug", "identity drop after another board answered page=%s", tostring(run.desc.pageId))
           finish("failed", { reason = "other_board" })
-        elseif step then
-          fail(step.label or tostring(step.command))
         else
+          -- No write was sent yet, so the step that did not complete is the identity read itself.
           finish("failed", { step = "identity" })
         end
       else

@@ -18,7 +18,10 @@ local pipeline = {
   busy = "@i18n(app.save_reason.busy)@",
   armed = "@i18n(app.model_armed_save_blocked)@",
   payload = "@i18n(app.save_reason.payload)@",
-  invalid_payload = "@i18n(app.save_reason.payload)@"
+  invalid_payload = "@i18n(app.save_reason.payload)@",
+  -- Ended by the identity read before any write (tasks/msp/save_pipeline.lua queueIdentity).
+  fc_unanswered = "@i18n(app.save_reason.fc_unanswered)@",
+  other_board = "@i18n(app.save_reason.other_board)@"
 }
 
 function M.sentence(reason)

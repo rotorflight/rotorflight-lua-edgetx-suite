@@ -75,7 +75,8 @@ local expected = {
   config_unavailable = unknown,
   pid_config_unavailable = unknown,
   rc_config_unavailable = unknown,
-  other_board = unknown,
+  other_board = "@i18n(app.save_reason.other_board)@",
+  fc_unanswered = "@i18n(app.save_reason.fc_unanswered)@",
   read_pending = unknown,
   loaded_data_missing = unknown,
   read_required = unknown,
@@ -365,8 +366,17 @@ group("d", function()
   local missing, count = missingReasons(source, mappings)
   check(count > 0, "d M.start refusal scan finds tokens", count)
   check(#missing == 0, "d every refusal is accounted for", table.concat(missing, ", "))
+  -- A run that ends before writing names its reason in finish(); each such reason has a sentence.
+  local ended, endedCount = {}, 0
+  for token in string.gmatch(source, 'finish%("failed",%s*{%s*reason%s*=%s*"([^"]*)"') do
+    endedCount = endedCount + 1
+    if not mappings[token] and not genericReasons[token] then ended[#ended + 1] = token end
+  end
+  check(endedCount > 0, "d run-end reason scan finds tokens", endedCount)
+  check(#ended == 0, "d every run-end reason has a sentence", table.concat(ended, ", "))
   if reasons then
-    local explicit = { busy = true, armed = true, payload = true, invalid_payload = true }
+    local explicit = { busy = true, armed = true, payload = true, invalid_payload = true, fc_unanswered = true,
+      other_board = true }
     for token, marker in pairs(mappings) do
       check(expected[token] == marker, "d explicit sentence for " .. token, marker)
       check(explicit[token] and marker ~= unknown, "d distinct reason for " .. token)
