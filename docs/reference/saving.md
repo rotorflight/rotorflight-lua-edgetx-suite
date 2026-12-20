@@ -57,7 +57,7 @@ On pages whose values belong to one PID or rate profile, the active profile is c
 that answer and once more just before the first write is sent, from the same source as the check
 when Save is pressed (see *When the profile changes under an open page*). If it shows a switch in that time, nothing is
 saved and the notice says that the flight controller changed profile. A write that has already
-started going out is not stopped by a later switch.
+started going out is not checked again, and neither is its resend after a lost answer.
 
 When another flight controller answers, the suite treats it as a new connection and reads its
 identity again, so pages opened and read again work and save as usual.

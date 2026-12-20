@@ -1,1 +1,1 @@
-- **Save checks the flight controller's identity before writing, and the active profile again before the first write, preventing values read from another controller or another profile from being saved (`tasks/msp/save_pipeline.lua`)**
+- **Save checks the flight controller's identity before writing, and the active profile again before the first write is sent, preventing values read from another controller, or from a profile switched away from while the id was asked, from being saved (`tasks/msp/save_pipeline.lua`)**
