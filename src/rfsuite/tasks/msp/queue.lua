@@ -624,6 +624,19 @@ function Queue:cancel(clientId, requestId)
   return found
 end
 
+-- Flush the transmit buffer, and mark `msg.__txTaken` once the transport has taken a chunk of
+-- a request this message put there (`__sentAt`): before that, none of its bytes has left the radio.
+-- A transport that cannot say (no `txUnsent`) counts a request as taken once it is buffered.
+local function flushTx(self, msg)
+  local common = self.common
+  if not (common and type(common.processTxQ) == "function") then return end
+  local mine = msg ~= nil and msg.__sentAt ~= nil and not msg.__txTaken
+  local canTell = type(common.txUnsent) == "function"
+  local unsent = mine and canTell and common.txUnsent()
+  common.processTxQ()
+  if mine and (not canTell or (unsent and not common.txUnsent())) then msg.__txTaken = true end
+end
+
 -- A message's `sendIf` (see the send below): true lets it go on, anything else withholds it.
 local function sendAllowed(msg)
   local okIf, allowed = pcall(msg.sendIf, msg)
@@ -860,9 +873,7 @@ function Queue:processQueue(now)
   end
 
   -- Flush any pending TX fragments before checking for replies.
-  if self.common and type(self.common.processTxQ) == "function" then
-    self.common.processTxQ()
-  end
+  flushTx(self, msg)
 
   local pollOk, cmd, buf, err
   if self.common and type(self.common.pollReply) == "function" then
@@ -1059,9 +1070,7 @@ function Queue:processQueue(now)
           self.retryCount, maxRetries + 1, tostring(bufLen(payload)))
       end
 
-      if self.common and type(self.common.processTxQ) == "function" then
-        self.common.processTxQ()
-      end
+      flushTx(self, msg)
     end
   end
 

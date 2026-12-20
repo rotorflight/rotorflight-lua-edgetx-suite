@@ -55,9 +55,13 @@ not identified itself at all since the link came up, Save works as before, witho
 
 On pages whose values belong to one PID or rate profile, the active profile is checked again after
 that answer and once more just before the first write is sent, from the same source as the check
-when Save is pressed (see *When the profile changes under an open page*). If it shows a switch in that time, nothing is
-saved and the notice says that the flight controller changed profile. A write that has already
-started going out is not checked again, and neither is its resend after a lost answer.
+when Save is pressed (see *When the profile changes under an open page*). If the radio is busy and
+does not take the write's first part at once, the check is repeated each time the write is handed
+over again, until a part of it has left the radio. If one of these checks shows another profile,
+nothing is saved and the notice says that the flight controller changed profile. They are checks
+at those moments, not a record of every switch: a switch made and undone between two of them is
+not noticed, and the values then land in the profile the page was read from. A write that has
+already started going out is not checked again, and neither is its resend after a lost answer.
 
 When another flight controller answers, the suite treats it as a new connection and reads its
 identity again, so pages opened and read again work and save as usual.

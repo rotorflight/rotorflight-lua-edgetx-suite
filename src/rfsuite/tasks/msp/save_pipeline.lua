@@ -838,13 +838,15 @@ local function queueWrite(run, index, step, payload)
     end,
   }
   -- The UID reply can queue this write in a different pass from its first send. Check again
-  -- at that boundary, without changing retry behavior after transmission has begun.
+  -- at that boundary, and at every flush until the transport has taken a chunk of it: a refused
+  -- first chunk stays in the transmit buffer and has not left the radio (`__txTaken`,
+  -- tasks/msp/queue.lua). Retry behavior after transmission has begun is unchanged.
   local profile = index == 1 and run.desc.profileCheck or nil
   if profile then
     local current = whileCurrent(run)
     msg.sendIf = function(given)
       if not current(given) or given.profileChanged then return false end
-      if not given.__sendStarted and not profileMatches(profile) then
+      if not given.__txTaken and not profileMatches(profile) then
         logf("warn", "profile changed before the first send page=%s expected=%s", tostring(run.desc.pageId),
           tostring(profile.expected))
         given.profileChanged = true
