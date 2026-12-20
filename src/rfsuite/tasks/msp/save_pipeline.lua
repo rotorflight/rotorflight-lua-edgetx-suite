@@ -840,7 +840,7 @@ local function queueWrite(run, index, step, payload)
   -- The UID reply can queue this write in a different pass from its first send. Check again
   -- at that boundary, and at every flush until its last chunk has left the radio: a chunk the
   -- transport refused stays in the transmit buffer, and the board acts on the request only once
-  -- the last one arrives (`__txDone`, tasks/msp/queue.lua). A resend is not checked again.
+  -- the last one arrives (`__txDone`, tasks/msp/queue.lua markTxDone). A resend is not checked again.
   local profile = index == 1 and run.desc.profileCheck or nil
   if profile then
     local current = whileCurrent(run)

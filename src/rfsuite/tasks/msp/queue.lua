@@ -624,16 +624,13 @@ function Queue:cancel(clientId, requestId)
   return found
 end
 
--- Flush the transmit buffer, and mark `msg.__txDone` once the transport has taken the last chunk
--- of the request this message put there (`__sentAt`). The board acts on a request only when its
--- last chunk arrives, so until then nothing of it has taken effect. A transport that cannot say
--- (no `txPending`) counts a request as done once it is buffered.
-local function flushTx(self, msg)
-  local common = self.common
-  if not (common and type(common.processTxQ) == "function") then return end
-  common.processTxQ()
-  if msg ~= nil and msg.__sentAt ~= nil and not msg.__txDone
-    and (type(common.txPending) ~= "function" or not common.txPending()) then
+-- After a flush: mark `msg.__txDone` once the transport has taken the last chunk of the request
+-- this message put there (`__sentAt`). The board acts on a request only when its last chunk
+-- arrives, so until then nothing of it has taken effect; a `sendIf` may read the mark. A transport
+-- that cannot say (no `txPending`) counts a request as done once it is buffered. Called only for
+-- a message with `sendIf`, so every other message pays one field test.
+local function markTxDone(common, msg)
+  if msg.__sentAt ~= nil and (type(common.txPending) ~= "function" or not common.txPending()) then
     msg.__txDone = true
   end
 end
@@ -874,7 +871,10 @@ function Queue:processQueue(now)
   end
 
   -- Flush any pending TX fragments before checking for replies.
-  flushTx(self, msg)
+  if self.common and type(self.common.processTxQ) == "function" then
+    self.common.processTxQ()
+    if msg.sendIf ~= nil and not msg.__txDone then markTxDone(self.common, msg) end
+  end
 
   local pollOk, cmd, buf, err
   if self.common and type(self.common.pollReply) == "function" then
@@ -1071,7 +1071,10 @@ function Queue:processQueue(now)
           self.retryCount, maxRetries + 1, tostring(bufLen(payload)))
       end
 
-      flushTx(self, msg)
+      if self.common and type(self.common.processTxQ) == "function" then
+        self.common.processTxQ()
+        if msg.sendIf ~= nil and not msg.__txDone then markTxDone(self.common, msg) end
+      end
     end
   end
 
