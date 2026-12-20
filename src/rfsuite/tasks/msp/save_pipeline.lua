@@ -845,6 +845,8 @@ local function queueWrite(run, index, step, payload)
     msg.sendIf = function(given)
       if not current(given) or given.profileChanged then return false end
       if not given.__sendStarted and not profileMatches(profile) then
+        logf("warn", "profile changed before the first send page=%s expected=%s", tostring(run.desc.pageId),
+          tostring(profile.expected))
         given.profileChanged = true
         return false
       end
@@ -950,6 +952,8 @@ local function queueIdentity(queue, run, readId)
         logf("trace", "identity matched id=%s", readId)
         -- A profile can change during the UID round trip.
         if not profileMatches(run.desc.profileCheck) then
+          logf("warn", "profile changed during the identity read page=%s expected=%s", tostring(run.desc.pageId),
+            tostring(run.desc.profileCheck.expected))
           finish("failed", { reason = "profile_changed" })
           return
         end
