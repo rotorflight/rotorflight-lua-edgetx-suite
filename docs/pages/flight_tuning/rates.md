@@ -73,8 +73,8 @@ flight controller limits Roll, Pitch and Yaw to its own per-type range when it s
   controller's active rate profile, so a rate-profile switch reloads the page and redraws its
   heading and rows. With an edit not yet saved the page is not reloaded and Save is refused
   until it is -- see [Saving configuration](../../reference/saving.md).
-- A profile switch between pressing Save and the first write going out stops the save before
-  anything is written.
+- A profile switch the radio sees between pressing Save and the first write going out stops the
+  save before anything is written.
 
 ## Related
 

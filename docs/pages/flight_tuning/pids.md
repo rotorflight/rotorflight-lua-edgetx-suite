@@ -44,8 +44,8 @@ Every gain ranges from 0 to 1000. Values are read from the flight controller.
 - There is no O gain on Yaw. Fly, observe and fine-tune the gains under real conditions.
 - A profile switch keeps unsaved edits on screen and refuses Save until the original profile
   is selected again or Reload reads the new one.
-- A profile switch between pressing Save and the first write going out stops the save before
-  anything is written.
+- A profile switch the radio sees between pressing Save and the first write going out stops the
+  save before anything is written.
 - Save writes the values present when pressed, then commits them to EEPROM without a restart;
   success is reported only after the flight controller confirms storage, and the page reads
   back the values. A refused or failed save keeps the edits unsaved.
