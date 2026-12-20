@@ -426,7 +426,7 @@ local profileCases = {
   { page = "flight_tuning_rates", field = "rcRates_1", sensor = "rate_profile", getter = "getActiveRateProfile", command = 204 },
 }
 for _, spec in ipairs(profileCases) do
-  for _, switched in ipairs({ "none", "during_uid", "after_uid", "refused_first_chunk" }) do
+  for _, switched in ipairs({ "none", "during_uid", "after_uid", "refused_first_chunk", "refused_no_switch", "after_first_chunk" }) do
     openPage(spec.page .. "_page", false)
     local ui = find(w.page.onSave, "ui")
     ui.config[spec.field] = ui.config[spec.field] + 1
@@ -453,7 +453,7 @@ for _, spec in ipairs(profileCases) do
       end
     end), "save did not request the UID")
     local originalAdd = w.queue.add
-    local originalPush, refused = Stubs.onPush, 0
+    local originalPush, refused, chunks = Stubs.onPush, 0, 0
     if switched == "during_uid" then
       liveProfile = expected % 6 + 1
       assert(profile[spec.getter](1) == liveProfile, "test did not present a different active profile")
@@ -464,18 +464,32 @@ for _, spec in ipairs(profileCases) do
         if message.command == spec.command and message.isWrite then liveProfile = expected % 6 + 1 end
         return originalAdd(self, message)
       end
-    elseif switched == "refused_first_chunk" then
-      -- The one-slot uplink is busy when the first write's first chunk is handed over: the frame
-      -- stays in the transmit buffer, nothing has left the radio, and the profile changes before
-      -- the next flush.
+    elseif switched == "refused_first_chunk" or switched == "refused_no_switch" or switched == "after_first_chunk" then
+      -- refused_*: the one-slot uplink is busy when the first write's first chunk is handed over,
+      -- so the frame stays in the transmit buffer and nothing of it has left the radio; the profile
+      -- changes before the next flush (or, for the control, does not).
+      -- after_first_chunk: the first chunk is taken and the profile changes before the rest is;
+      -- the board acts on the request only when its last chunk arrives.
+      local inWrite = false
       Stubs.onPush = function(frameType, p)
-        if refused == 0 and (frameType == 0x7A or frameType == 0x7C) and p[3] and (p[3] & 0x10) ~= 0 then
-          local compact = ((p[3] >> 5) & 3) == 3
-          local cmd = compact and ((p[4] or 0) | ((p[5] or 0) << 8)) or ((p[5] or 0) | ((p[6] or 0) << 8))
-          if cmd == spec.command then
-            refused = refused + 1
-            liveProfile = expected % 6 + 1
-            return false
+        if (frameType == 0x7A or frameType == 0x7C) and p[3] then
+          if (p[3] & 0x10) ~= 0 then
+            local compact = ((p[3] >> 5) & 3) == 3
+            local cmd = compact and ((p[4] or 0) | ((p[5] or 0) << 8)) or ((p[5] or 0) | ((p[6] or 0) << 8))
+            inWrite = cmd == spec.command
+            if inWrite and refused == 0 and switched ~= "after_first_chunk" then
+              refused = refused + 1
+              if switched == "refused_first_chunk" then liveProfile = expected % 6 + 1 end
+              return false
+            end
+          end
+          if inWrite then
+            chunks = chunks + 1
+            if switched == "after_first_chunk" and chunks == 1 then
+              local ok = originalPush(frameType, p)
+              liveProfile = expected % 6 + 1
+              return ok
+            end
           end
         end
         return originalPush(frameType, p)
@@ -485,17 +499,22 @@ for _, spec in ipairs(profileCases) do
     local result = outcome()
     local writes = got("A", from, { [spec.command] = true, [EEPROM] = true })
     local label = spec.page .. ": "
-    if switched == "refused_first_chunk" then
-      check(refused == 1, label .. "control: the transport refused the first chunk once", refused)
+    if switched == "refused_first_chunk" or switched == "refused_no_switch" then
+      check(refused == 1, label .. "control: the transport refused the first chunk once (" .. switched .. ")", refused)
     end
-    if switched ~= "none" then
+    if switched == "refused_no_switch" then
+      check(chunks >= 2, label .. "control: the write takes more than one chunk", chunks)
+    elseif switched == "after_first_chunk" then
+      check(chunks == 1, label .. "after the first chunk: the rest of the write is not handed over", chunks)
+    end
+    if switched ~= "none" and switched ~= "refused_no_switch" then
       check(liveProfile ~= expected, label .. "control: active profile changed " .. switched)
       check(writes == "", label .. "profile switch while checking identity: no write or EEPROM", writes)
       check(result and result.status == "failed" and result.reason == "profile_changed" and not result.sentAny,
         label .. "profile switch while checking identity: reports the profile change", result and result.reason)
       check(ui.dirty, label .. "profile switch while checking identity: keeps the edit")
     else
-      check(writes == tostring(spec.command) .. " 250" and result and result.saved, label .. "same profile after UID retry: write and EEPROM succeed", writes)
+      check(writes == tostring(spec.command) .. " 250" and result and result.saved, label .. "same profile (" .. switched .. "): write and EEPROM succeed", writes)
     end
     sensors.getValue = originalValue
     w.queue.add = originalAdd

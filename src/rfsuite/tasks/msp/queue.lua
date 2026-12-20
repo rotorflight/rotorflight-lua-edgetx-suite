@@ -624,17 +624,18 @@ function Queue:cancel(clientId, requestId)
   return found
 end
 
--- Flush the transmit buffer, and mark `msg.__txTaken` once the transport has taken a chunk of
--- a request this message put there (`__sentAt`): before that, none of its bytes has left the radio.
--- A transport that cannot say (no `txUnsent`) counts a request as taken once it is buffered.
+-- Flush the transmit buffer, and mark `msg.__txDone` once the transport has taken the last chunk
+-- of the request this message put there (`__sentAt`). The board acts on a request only when its
+-- last chunk arrives, so until then nothing of it has taken effect. A transport that cannot say
+-- (no `txPending`) counts a request as done once it is buffered.
 local function flushTx(self, msg)
   local common = self.common
   if not (common and type(common.processTxQ) == "function") then return end
-  local mine = msg ~= nil and msg.__sentAt ~= nil and not msg.__txTaken
-  local canTell = type(common.txUnsent) == "function"
-  local unsent = mine and canTell and common.txUnsent()
   common.processTxQ()
-  if mine and (not canTell or (unsent and not common.txUnsent())) then msg.__txTaken = true end
+  if msg ~= nil and msg.__sentAt ~= nil and not msg.__txDone
+    and (type(common.txPending) ~= "function" or not common.txPending()) then
+    msg.__txDone = true
+  end
 end
 
 -- A message's `sendIf` (see the send below): true lets it go on, anything else withholds it.

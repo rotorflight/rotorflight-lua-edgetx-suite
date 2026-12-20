@@ -357,11 +357,6 @@ local function new(protocol)
     txPending = function()
       return #mspTxBuf > 0
     end,
-    -- A request is buffered and the transport has taken none of its chunks yet: nothing of it
-    -- has left the radio (a refused first chunk restores the index to 1, mspProcessTxQ).
-    txUnsent = function()
-      return #mspTxBuf > 0 and mspTxIdx == 1
-    end,
     -- 3 asks for the compact framing, anything else is MSPv2.
     setProtocolVersion = function(v)
       mspVersion = (tonumber(v) == 3) and 3 or 2
