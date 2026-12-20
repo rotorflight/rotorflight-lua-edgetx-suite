@@ -54,9 +54,10 @@ the suite keeps between its own identity reads after a failure. Where the flight
 not identified itself at all since the link came up, Save works as before, without this check.
 
 On pages whose values belong to one PID or rate profile, the active profile is checked again after
-that answer and once more just before the first write is sent. If the profile was switched in that
-time, nothing is saved and the notice says that the flight controller changed profile. A write that
-has already started going out is not stopped by a later switch.
+that answer and once more just before the first write is sent, from the same source as the check
+when Save is pressed (see *When the profile changes under an open page*). If it shows a switch in that time, nothing is
+saved and the notice says that the flight controller changed profile. A write that has already
+started going out is not stopped by a later switch.
 
 When another flight controller answers, the suite treats it as a new connection and reads its
 identity again, so pages opened and read again work and save as usual.
