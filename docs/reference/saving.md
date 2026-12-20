@@ -59,10 +59,10 @@ when Save is pressed (see *When the profile changes under an open page*). The wr
 in several parts, and the flight controller acts on it only when the last part arrives, so the check
 is repeated each time a part is handed over, including a part the radio was too busy to take at
 once, until the last part has left. If one of these checks shows another profile, nothing is saved
-and the notice says that the flight controller changed profile. They are checks
-at those moments, not a record of every switch: a switch made and undone between two of them is
-not noticed, and the values then land in the profile the page was read from. A write that has
-already started going out is not checked again, and neither is its resend after a lost answer.
+and the notice says that the flight controller changed profile. They are checks at those moments,
+not a record of every switch: a switch made and undone between two of them is not noticed, and the
+values then land in the profile the page was read from. Once the last part of the write has left,
+it is not checked again, and neither is its resend after a lost answer.
 
 When another flight controller answers, the suite treats it as a new connection and reads its
 identity again, so pages opened and read again work and save as usual.
