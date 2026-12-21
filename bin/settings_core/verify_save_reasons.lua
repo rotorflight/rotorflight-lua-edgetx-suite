@@ -75,11 +75,12 @@ local expected = {
   config_unavailable = unknown,
   pid_config_unavailable = unknown,
   rc_config_unavailable = unknown,
-  other_board = unknown,
+  other_board = "@i18n(app.save_reason.other_board)@",
+  fc_unanswered = "@i18n(app.save_reason.fc_unanswered)@",
   read_pending = unknown,
   loaded_data_missing = unknown,
   read_required = unknown,
-  profile_changed = unknown,
+  profile_changed = "@i18n(app.save.profile_changed)@",
   made_up_token = unknown,
   ["MSP write failed"] = unknown
 }
@@ -265,6 +266,33 @@ group("b", function()
   mspState.queue = queue
 end)
 
+-- The pipeline's own notice: a run the identity read ended shows that reason's sentence, any other
+-- failure keeps the notice's own message.
+group("f", function()
+  assert(pipeline and buildUI, "home setup failed")
+  local getProgress = pipeline.getProgress
+  local failedMessage = "@i18n(app.save.failed_message)@"
+  local function terminal(reason)
+    pipeline.getProgress = function()
+      return { phase = "outcome", status = "failed", result = { reason = reason, saved = false }, done = 1, total = 1,
+        fraction = 1, indeterminate = false, saved = false, dismissible = true, terminal = true }
+    end
+    local all = draw()
+    pipeline.getProgress = getProgress
+    return all
+  end
+  for _, reason in ipairs({ "fc_unanswered", "other_board", "profile_changed" }) do
+    local all = terminal(reason)
+    checkNotice(all, reason, expected[reason], "f pipeline notice " .. reason)
+    check(not shows(all, failedMessage), "f pipeline notice " .. reason .. " replaces the generic line")
+    check(not reasonsCached(), "f module released: " .. reason)
+  end
+  local all = terminal(nil)
+  check(shows(all, failedMessage), "f a failure without a reason keeps the notice's line (control)")
+  all = terminal("made_up_token")
+  check(shows(all, failedMessage), "f an unknown reason keeps the notice's line")
+end)
+
 -- Stops in reportSaveOutcome outside the conversion are the same as on master. Count every
 -- instruction from the call to the conversion's protected body through its return, including
 -- instructions in the real loader, mapping, logger and cache release. The wrapper's instructions
@@ -340,7 +368,7 @@ group("c", function()
   end
 end)
 
-local genericReasons = { descriptor = true, msp_runtime_unavailable = true, msp_queue_unavailable = true }
+local genericReasons = { descriptor = true, msp_runtime_unavailable = true, msp_queue_unavailable = true, identity_unavailable = true }
 
 local function missingReasons(source, mappings)
   local body = assert(string.match(source, "function M%.start%b()(.-)\nend"), "M.start missing")
@@ -365,8 +393,20 @@ group("d", function()
   local missing, count = missingReasons(source, mappings)
   check(count > 0, "d M.start refusal scan finds tokens", count)
   check(#missing == 0, "d every refusal is accounted for", table.concat(missing, ", "))
+  -- A run that ends before writing names its reason in finish(); each such reason has a sentence.
+  local ended, endedCount = {}, 0
+  for fields in string.gmatch(source, 'finish%("failed",%s*(%b{})') do
+    local token = string.match(fields, 'reason%s*=%s*"([^"]*)"')
+    if token then
+      endedCount = endedCount + 1
+      if not mappings[token] and not genericReasons[token] then ended[#ended + 1] = token end
+    end
+  end
+  check(endedCount > 0, "d run-end reason scan finds tokens", endedCount)
+  check(#ended == 0, "d every run-end reason has a sentence", table.concat(ended, ", "))
   if reasons then
-    local explicit = { busy = true, armed = true, payload = true, invalid_payload = true }
+    local explicit = { busy = true, armed = true, payload = true, invalid_payload = true, fc_unanswered = true,
+      other_board = true, profile_changed = true }
     for token, marker in pairs(mappings) do
       check(expected[token] == marker, "d explicit sentence for " .. token, marker)
       check(explicit[token] and marker ~= unknown, "d distinct reason for " .. token)
@@ -401,7 +441,7 @@ end)
 group("e", function()
   for _, lang in ipairs({ "en", "de" }) do
     local locale = assert(load(readSource("src/rfsuite/i18n/" .. lang .. ".lua")))()
-    for _, key in ipairs({ "busy", "payload", "unknown" }) do
+    for _, key in ipairs({ "busy", "payload", "unknown", "fc_unanswered", "other_board" }) do
       local value = locale.app.save_reason and locale.app.save_reason[key]
       check(type(value) == "string" and value ~= "", "e " .. lang .. " save_reason." .. key)
     end

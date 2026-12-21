@@ -173,6 +173,7 @@ local function queueRcWrite()
 
   return SavePipeline.start({
     pageId = "flight_tuning_advanced_main_rotor",
+    profileCheck = { expected = ui.runtime.readProfile, read = Profile and Profile.getActivePidProfile },
     steps = {
       {
         label = "MSP_SET_PID_PROFILE",

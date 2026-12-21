@@ -85,6 +85,8 @@ return {
       busy = "Another save is still being finished. Wait a moment, then save again.",
       payload = "The values on this page could not be prepared for sending, so nothing was saved. Check them, or use Reload.",
       unknown = "The save could not be completed.",
+      fc_unanswered = "The flight controller did not answer, so nothing was saved. Press Save again.",
+      other_board = "Another flight controller answered, so nothing was saved. Open the page again to read the settings of that flight controller.",
     },
     closing_rfsuite = "Closing RFSuite...",
     model_armed_title = "Model Armed",

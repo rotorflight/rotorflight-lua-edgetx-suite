@@ -26,7 +26,7 @@ Read-only while the model is armed.
 
 ## Saving
 
-Save writes the whole active PID profile, commits it once to EEPROM, and reports success only once the flight controller has stored the values; a failed write or commit is reported, and a successful save re-reads the profile without a reboot.
+Save writes the whole active PID profile, commits it once to EEPROM, and reports success only once the flight controller has stored the values; a failed write or commit is reported, and a successful save re-reads the profile without a reboot. A profile switch the radio sees between pressing Save and the first write going out stops the save before anything is written.
 
 ## Related
 

@@ -276,6 +276,7 @@ local function queuePidWrite(session)
 
 	return SavePipeline.start({
 		pageId = "flight_tuning_pids",
+		profileCheck = { expected = ui.runtime.readProfile, read = Profile and Profile.getActivePidProfile },
 		steps = {
 			{
 				label = "MSP_SET_PID_TUNING",

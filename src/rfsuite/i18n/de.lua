@@ -85,6 +85,8 @@ return {
       busy = "Ein anderer Speichervorgang wird noch abgeschlossen. Kurz warten, dann erneut speichern.",
       payload = "Die Werte dieser Seite ließen sich nicht zum Senden aufbereiten; nichts wurde gespeichert. Werte prüfen oder Neu laden.",
       unknown = "Das Speichern konnte nicht abgeschlossen werden.",
+      fc_unanswered = "Der Flugcontroller hat nicht geantwortet; nichts wurde gespeichert. Erneut speichern.",
+      other_board = "Ein anderer Flugcontroller hat geantwortet; nichts wurde gespeichert. Seite neu öffnen, um seine Einstellungen zu lesen.",
     },
     closing_rfsuite = "RFSuite wird beendet...",
     model_armed_title = "Modell Armed",
