@@ -42,20 +42,17 @@ local function saveConfig(prefs)   -- where the value goes is decided by the pag
   local modelPrefs = modelStore()
   DashboardLib.setThemeConfig(prefs, THEME_PATH, {colour = ui.choice}, modelPrefs)
 
-  local modelScope = type(DashboardLib.getEditScope) == "function" and DashboardLib.getEditScope() == "model"   -- the model's file is written as soon as an FC is connected; in the default scope the values live in the radio's settings, an error of the model file is then not an error of this save
-  if s and s.mcu_id and modelPrefs then
-    local loadMod = loadScript(_G.rfsuite.paths.core .. "/lib/model_preferences.lua", "t")
-    if type(loadMod) == "function" then
-      local ok, MP = pcall(loadMod)
-      if ok and type(MP) == "table" and type(MP.saveByMcuId) == "function" then
-        local saved, err = MP.saveByMcuId(s.mcu_id, modelPrefs)
-        if modelScope then return saved, err end
-        return true
-      end
+  local modelScope = type(DashboardLib.getEditScope) == "function" and DashboardLib.getEditScope() == "model"
+  if not modelScope then return true end   -- the default scope: the value is in the radio's settings, which the page saves; the model's file holds nothing new and is left alone
+  if modelPrefs == nil then return false, "missing_mcu_id" end   -- the model's scope without its store: the library stored nothing, so nothing is reported as saved
+  local loadMod = loadScript(_G.rfsuite.paths.core .. "/lib/model_preferences.lua", "t")
+  if type(loadMod) == "function" then
+    local ok, MP = pcall(loadMod)
+    if ok and type(MP) == "table" and type(MP.saveByMcuId) == "function" then
+      return MP.saveByMcuId(s.mcu_id, modelPrefs)   -- the model's scope: its file holds the value, the file's answer is the answer of this save
     end
-    if modelScope then return false, "unavailable" end
   end
-  return true
+  return false, "unavailable"
 end
 
 local M = {}
