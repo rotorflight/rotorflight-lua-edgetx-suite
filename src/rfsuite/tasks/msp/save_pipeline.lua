@@ -52,9 +52,14 @@
 --     onDone = function(result) ... end,
 --   })
 --
+-- Before the first write (or a commit with no steps), a page read under a known flight controller
+-- id asks for that id again. A matching answer starts the writes; another id or an unanswered read
+-- fails the save before anything is written. A page whose link has never carried an id saves
+-- without this check.
+--
 -- A step may carry `buildPayload = function() return { ... } end` instead of `payload`. It is
--- called when that step is queued -- the first step's inside start(), every later one in the
--- reply handler of the step before -- so a save of many writes builds one payload per call
+-- called inside start() for the first step, and when each later step is queued in the previous
+-- step's reply handler -- so a save of many writes builds one payload per call
 -- instead of all of them in the call that handles Save, where EdgeTX's instruction limit for a
 -- widget call can stop it. The step is queued by then, not when Save was pressed: the page may
 -- have been left or opened again since, so the builder works from a copy the page took at Save,
@@ -62,7 +67,9 @@
 -- raises or returns no table ends the save as a refused write does: at the first step start()
 -- refuses with "payload" and nothing is queued; at a later step the save fails at that step's
 -- label. EdgeTX's instruction-limit stop is raised on instead, before anything is changed, so
--- the queue keeps the previous write's reply handler current and runs it again on a later pass.
+-- the queue keeps the previous write's reply handler current and runs it again on a later pass,
+-- when the write is sent again and answered again; for a write sent only once (below) the save goes
+-- on when the queue gives it up, since its answer had come.
 --
 -- A step may also carry `check = { command = <read command>, holds = function(buf) }` for a write
 -- that is only right while something on the board stays as it was -- a write that lands on
@@ -143,6 +150,7 @@ local TxInfoApi = nil
 local Log = nil
 local Armed = nil
 local StatusApi = nil
+local UidApi = nil
 
 -- How old the flight controller's own "disarmed" may be when the restart's reboot is sent, counted
 -- from the MSP_STATUS request's send. The reboot is queued from the reply that carries it, so this
@@ -429,10 +437,14 @@ local function enter(phase)
   local before, since = S.run.phase, S.run.phaseStart
   -- The start first, then the phase. Entered again (a handler run once more after a stop), the phase keeps its start,
   -- so its bound still runs out; stopped between the two, the old phase runs on with the new key, and the next entry
-  -- keeps that start. A new phase never runs on the start of the one before. One assignment: a stop cannot fall
-  -- between the start and the key it belongs to.
+  -- keeps that start. A new phase never runs on the start of the one before, but for a commit that is the save's
+  -- first write (nothing to write before it): like a first step, it keeps the save's start, so the id read before it
+  -- counts against that bound. One assignment: a stop cannot fall between the start and the key it belongs to.
   local key = phase .. ":" .. tostring(S.run.stepIndex)
-  if not since or since.key ~= key then S.run.phaseStart = { key = key, at = now } end
+  if not since or since.key ~= key then
+    local first = phase == PHASE.COMMIT and S.run.stepIndex == 0 and since and since.key == PHASE.WRITE .. ":0"
+    S.run.phaseStart = { key = key, at = first and since.at or now }
+  end
   S.run.phase = phase
   -- Also covers the step index, which queueStep sets just before it enters the write phase.
   changed()
@@ -777,21 +789,34 @@ local function queueCommit()
   })
 end
 
+-- The descriptor carries the profile read by the page and the profile module's getter,
+-- independent of the page's lifetime. Keep the same telemetry and fallback rules as its Save check.
+local function profileMatches(profile)
+  if not profile then return true end
+  local current = type(profile.read) == "function" and profile.read(1) or 1
+  return current == profile.expected
+end
+
 local function queueWrite(run, index, step, payload)
   local queue = getQueue()
   if not queue then
     fail(step.label or tostring(step.command))
     return
   end
+  local profile = index == 1 and run.desc.profileCheck or nil
   local msg = {
     command = step.command,
     payload = payload,
     isWrite = true,
     client = run.client,
     forLink = run.link,
-    -- A checked write is not retried after a lost reply: the retry would go out unchecked, possibly
-    -- after what the check was about has changed
-    maxRetries = step.check ~= nil and 0 or nil,
+    -- A checked write, and the first write of a page bound to a profile, is not retried after a lost
+    -- reply: a lost reply does not tell whether the board took it, and a profile switched meanwhile
+    -- would take a second copy. Such a save ends as one whose write may have been taken.
+    maxRetries = (step.check ~= nil or profile ~= nil) and 0 or nil,
+    -- Sent once, so the one reply window has to hold a slow link: it opens at the first part of the
+    -- record, which goes out in up to seven.
+    timeout = profile ~= nil and 5.0 or nil,
     processReply = function(given)
       if not isCurrent(run, given) then return end
       if not S.run.sentAny then
@@ -802,6 +827,19 @@ local function queueWrite(run, index, step, payload)
     end,
     errorHandler = function(given, reason)
       if not isCurrent(run, given) then return end
+      if given.profileChanged then
+        finish("failed", { reason = "profile_changed" })
+        return
+      end
+      -- With `buf` its answer had come (tasks/msp/queue.lua) and the handling of it was stopped; a
+      -- write sent once gets no second answer to go on from. It is taken, so the save goes on here.
+      if reason == "max_retries" and given.buf ~= nil then
+        logf("debug", "write given up after its answer, the save goes on page=%s step=%d",
+          tostring(S.run.desc.pageId), index)
+        S.run.sentAny = true
+        queueStep(index + 1)
+        return
+      end
       -- "refused" means the board answered this write with an error on some attempt. The
       -- firmware's refusals of a write are a function of its payload, apart from the armed-gated
       -- ones, and an armed craft clears the queue first; so a write refused once was refused on
@@ -815,6 +853,23 @@ local function queueWrite(run, index, step, payload)
       fail(step.label or tostring(step.command))
     end,
   }
+  -- The UID reply can queue this write in a different pass from its first send. Check again at
+  -- every send and every flush of it: the queue asks `sendIf` for each while bytes of it are still
+  -- to go, a chunk the transport refused stays in the transmit buffer, and the board acts on the
+  -- request only once its last chunk arrives. It is sent once (maxRetries above).
+  if profile then
+    local current = whileCurrent(run)
+    msg.sendIf = function(given)
+      if not current(given) or given.profileChanged then return false end
+      if not profileMatches(profile) then
+        logf("warn", "profile changed before the first send page=%s expected=%s", tostring(run.desc.pageId),
+          tostring(profile.expected))
+        given.profileChanged = true
+        return false
+      end
+      return true
+    end
+  end
   queueMessage(queue, run, msg)
 end
 
@@ -896,6 +951,68 @@ queueStep = function(index, payload)
   queueWrite(run, index, step, payload)
 end
 
+local function queueIdentity(queue, run, readId)
+  queueMessage(queue, run, {
+    command = UidApi.command,
+    payload = {},
+    client = run.client,
+    forLink = run.link,
+    simulatorResponse = UidApi.simulatorResponse,
+    maxRetries = 2,
+    timeout = 1.5,
+    processReply = function(msg, buf)
+      if not isCurrent(run, msg) then return end
+      local ok, parsed = pcall(UidApi.parse, buf)
+      if not ok and isCpuLimitError(parsed) then error(parsed, 0) end
+      local id = ok and type(parsed) == "table" and parsed.mcuId or nil
+      if id == readId then
+        logf("trace", "identity matched id=%s", readId)
+        -- A profile can change during the UID round trip.
+        if not profileMatches(run.desc.profileCheck) then
+          logf("warn", "profile changed during the identity read page=%s expected=%s", tostring(run.desc.pageId),
+            tostring(run.desc.profileCheck.expected))
+          finish("failed", { reason = "profile_changed" })
+          return
+        end
+        queueStep(1, run.firstPayload)
+        run.firstPayload = nil
+      elseif id and id ~= "" then
+        logf("warn", "identity changed read=%s answered=%s", readId, id)
+        -- Kept before the runtime is told: that drops the link, and a handler stopped after it ends in the drop below.
+        run.otherBoard = true
+        local now = type(MspRuntime.linkNow) == "function" and MspRuntime.linkNow() or nil
+        -- On retry after a stop, isCurrent rejects a finished run and otherBoardAnswered ignores a replaced link.
+        if type(MspRuntime.otherBoardAnswered) == "function" then
+          local ok, err = pcall(MspRuntime.otherBoardAnswered, now, id)
+          if not ok then
+            if isCpuLimitError(err) then error(err, 0) end
+            logf("warn", "identity change notification failed: %s", tostring(err))
+          end
+        end
+        finish("failed", { reason = "other_board" })
+      else
+        logf("warn", "identity unanswered id=%s", readId)
+        finish("failed", { reason = "fc_unanswered" })
+      end
+    end,
+    errorHandler = function(msg, reason)
+      if not isCurrent(run, msg) then return end
+      if wasDropped(reason) then
+        if run.otherBoard then
+          logf("debug", "identity drop after another board answered page=%s", tostring(run.desc.pageId))
+          finish("failed", { reason = "other_board" })
+        else
+          -- No write was sent yet, so the step that did not complete is the identity read itself.
+          finish("failed", { step = "identity" })
+        end
+      else
+        logf("warn", "identity unanswered id=%s reason=%s", readId, tostring(reason))
+        finish("failed", { reason = "fc_unanswered" })
+      end
+    end,
+  })
+end
+
 --- Begin a save. Returns false and a reason when the pipeline refuses to start one.
 function M.start(desc)
   -- Every refusal below says so. A save that never started is what a pilot reports as "it did
@@ -959,6 +1076,16 @@ function M.start(desc)
     reboot = reboot == true
   end
 
+  local link = type(MspRuntime.pageLink) == "function" and MspRuntime.pageLink() or nil
+  local readId = link and link.id
+  if readId and readId ~= "" then
+    if not UidApi then UidApi = loadModule("tasks/msp/api/uid.lua") end
+    if type(UidApi) ~= "table" or type(UidApi.parse) ~= "function" or UidApi.command == nil then
+      logf("warn", "refused reason=identity_unavailable page=%s", tostring(desc.pageId))
+      return false, "identity_unavailable"
+    end
+  end
+
   S.run = {
     desc = desc,
     client = desc.client or ("save:" .. tostring(desc.pageId or "page")),
@@ -971,7 +1098,7 @@ function M.start(desc)
     -- The board the writes go to; a restart offered after this save fails reaches only that one.
     mcuId = boardId(),
     -- The link the page was opened on. The queue sends the run's writes to that flight controller only.
-    link = type(MspRuntime.pageLink) == "function" and MspRuntime.pageLink() or nil,
+    link = link,
   }
   S.pending[desc.pageId or ""] = nil
   S.outcome = nil
@@ -979,7 +1106,13 @@ function M.start(desc)
 
   logf("info", "start page=%s steps=%d reboot=%s client=%s",
     tostring(desc.pageId), #desc.steps, tostring(reboot), tostring(S.run.client))
-  queueStep(1, firstPayload)
+  if readId and readId ~= "" then
+    local run = S.run
+    run.firstPayload = firstPayload
+    queueIdentity(queue, run, readId)
+  else
+    queueStep(1, firstPayload)
+  end
   return true
 end
 

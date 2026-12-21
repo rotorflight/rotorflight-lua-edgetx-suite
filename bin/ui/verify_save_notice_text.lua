@@ -225,6 +225,16 @@ check(shows(Stubs, "app.save.failed_message"), "nothing sent: the plain failure 
 check(not showsExactly(Stubs, "@i18n(app.save.restart)@"), "nothing sent: no restart offered")
 check(#buttons() == 1, "nothing sent: one button", #buttons())
 
+for _, reason in ipairs({ "profile_changed", "other_board", "fc_unanswered" }) do
+  local progress = failedAfterWrite(false)
+  progress.result.reason = reason
+  draw(progress)
+  local key = reason == "profile_changed" and "app.save." or "app.save_reason."
+  check(shows(Stubs, key .. reason), reason .. ": the specific translated notice is drawn")
+  check(not shows(Stubs, "app.save.failed_message"), reason .. ": the generic failure is not drawn")
+  check(#buttons() == 1, reason .. ": no restart is offered")
+end
+
 -- The commit went out and its answer was lost: the settings may be stored, so the title does not say they are not.
 do
   local progress = failedAfterWrite(true)
