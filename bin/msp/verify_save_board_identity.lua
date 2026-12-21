@@ -426,7 +426,8 @@ local profileCases = {
   { page = "flight_tuning_rates", field = "rcRates_1", sensor = "rate_profile", getter = "getActiveRateProfile", command = 204 },
 }
 for _, spec in ipairs(profileCases) do
-  for _, switched in ipairs({ "none", "during_uid", "after_uid", "refused_first_chunk", "refused_no_switch", "after_first_chunk" }) do
+  for _, switched in ipairs({ "none", "during_uid", "after_uid", "refused_first_chunk", "refused_no_switch", "after_first_chunk",
+    "lost_answer_switch", "lost_answer_no_switch", "slow_uplink" }) do
     openPage(spec.page .. "_page", false)
     local ui = find(w.page.onSave, "ui")
     ui.config[spec.field] = ui.config[spec.field] + 1
@@ -454,6 +455,8 @@ for _, spec in ipairs(profileCases) do
     end), "save did not request the UID")
     local originalAdd = w.queue.add
     local originalPush, refused, chunks = Stubs.onPush, 0, 0
+    local originalReply, originalFrame, lost = FC.dynamicReply, Stubs.pushFrame, 0
+    local lostAnswer = switched == "lost_answer_switch" or switched == "lost_answer_no_switch"
     if switched == "during_uid" then
       liveProfile = expected % 6 + 1
       assert(profile[spec.getter](1) == liveProfile, "test did not present a different active profile")
@@ -495,6 +498,48 @@ for _, spec in ipairs(profileCases) do
         return originalPush(frameType, p)
       end
     end
+    local firstAt, lastAt
+    if switched == "slow_uplink" then
+      -- The uplink takes one push in eight while the first write goes out: every part is handed over
+      -- in the end and the answer comes at once, but later than the queue's usual two seconds.
+      local offered, inWrite = 0, false
+      Stubs.onPush = function(frameType, p)
+        if (frameType == 0x7A or frameType == 0x7C) and p[3] then
+          if (p[3] & 0x10) ~= 0 then
+            local compact = ((p[3] >> 5) & 3) == 3
+            local cmd = compact and ((p[4] or 0) | ((p[5] or 0) << 8)) or ((p[5] or 0) | ((p[6] or 0) << 8))
+            inWrite = cmd == spec.command
+          end
+          if inWrite then
+            firstAt = firstAt or w.cycle
+            offered = offered + 1
+            if offered % 8 ~= 0 then return false end
+            lastAt = w.cycle
+          end
+        end
+        return originalPush(frameType, p)
+      end
+    end
+    if lostAnswer then
+      -- The board takes the first write and answers it; the answer never reaches the radio.
+      local dropAnswer = false
+      FC.dynamicReply = function(cmd, data)
+        local reply = originalReply(cmd, data)
+        if cmd == spec.command and lost == 0 then
+          dropAnswer = true
+          if switched == "lost_answer_switch" then liveProfile = expected % 6 + 1 end
+        end
+        return reply
+      end
+      Stubs.pushFrame = function(command, data)
+        if dropAnswer and (command == 0x7B or command == 0x7D) then
+          dropAnswer = false
+          lost = lost + 1
+          return
+        end
+        return originalFrame(command, data)
+      end
+    end
     w.mute[UID] = nil
     local result = outcome()
     local writes = got("A", from, { [spec.command] = true, [EEPROM] = true })
@@ -507,7 +552,38 @@ for _, spec in ipairs(profileCases) do
     elseif switched == "after_first_chunk" then
       check(chunks == 1, label .. "after the first chunk: the rest of the write is not handed over", chunks)
     end
-    if switched ~= "none" and switched ~= "refused_no_switch" then
+    if lostAnswer then
+      -- Sent once: a second copy could reach a profile switched meanwhile, and the lost answer does
+      -- not say whether the first was taken. The edit stays, and Save again asks and writes afresh.
+      check(lost == 1, label .. "control: the answer to the first write was lost (" .. switched .. ")", lost)
+      check((liveProfile ~= expected) == (switched == "lost_answer_switch"),
+        label .. "control: the profile changed only where it should (" .. switched .. ")")
+      check(result and result.reason == nil and Pipeline().offersRestart(result),
+        label .. "lost answer (" .. switched .. "): the notice offers the restart", result and result.reason)
+      check(writes == tostring(spec.command), label .. "lost answer (" .. switched .. "): one write, no EEPROM", writes)
+      check(result and result.status == "failed" and result.sentAny == true and not result.saved,
+        label .. "lost answer (" .. switched .. "): not saved, the write may have been taken",
+        result and tostring(result.status) .. "/" .. tostring(result.sentAny))
+      check(ui.dirty, label .. "lost answer (" .. switched .. "): keeps the edit")
+      if switched == "lost_answer_no_switch" then
+        FC.dynamicReply, Stubs.pushFrame = originalReply, originalFrame
+        Pipeline().dismiss()
+        hidden("scheduleBuildUI")(false)
+        run(1)
+        from = w.cycle
+        save()
+        result = outcome()
+        writes = got("A", from, { [spec.command] = true, [EEPROM] = true })
+        check(writes == tostring(spec.command) .. " 250" and result and result.saved,
+          label .. "Save again after a lost answer: write and EEPROM succeed", writes)
+      end
+    elseif switched == "slow_uplink" then
+      check(firstAt and lastAt and lastAt - firstAt > 2 * PASSES_PER_SECOND,
+        label .. "control: the write took longer than two seconds to hand over",
+        firstAt and lastAt and (lastAt - firstAt) / PASSES_PER_SECOND)
+      check(writes == tostring(spec.command) .. " 250" and result and result.saved,
+        label .. "slow uplink: one write, and EEPROM succeeds", writes)
+    elseif switched ~= "none" and switched ~= "refused_no_switch" then
       check(liveProfile ~= expected, label .. "control: active profile changed " .. switched)
       check(writes == "", label .. "profile switch while checking identity: no write or EEPROM", writes)
       check(result and result.status == "failed" and result.reason == "profile_changed" and not result.sentAny,
@@ -519,6 +595,7 @@ for _, spec in ipairs(profileCases) do
     sensors.getValue = originalValue
     w.queue.add = originalAdd
     Stubs.onPush = originalPush
+    FC.dynamicReply, Stubs.pushFrame = originalReply, originalFrame
   end
 end
 

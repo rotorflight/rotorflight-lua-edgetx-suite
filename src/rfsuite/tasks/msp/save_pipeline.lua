@@ -67,7 +67,9 @@
 -- raises or returns no table ends the save as a refused write does: at the first step start()
 -- refuses with "payload" and nothing is queued; at a later step the save fails at that step's
 -- label. EdgeTX's instruction-limit stop is raised on instead, before anything is changed, so
--- the queue keeps the previous write's reply handler current and runs it again on a later pass.
+-- the queue keeps the previous write's reply handler current and runs it again on a later pass,
+-- when the write is sent again and answered again; for a write sent only once (below) the save goes
+-- on when the queue gives it up, since its answer had come.
 --
 -- A step may also carry `check = { command = <read command>, holds = function(buf) }` for a write
 -- that is only right while something on the board stays as it was -- a write that lands on
@@ -801,15 +803,20 @@ local function queueWrite(run, index, step, payload)
     fail(step.label or tostring(step.command))
     return
   end
+  local profile = index == 1 and run.desc.profileCheck or nil
   local msg = {
     command = step.command,
     payload = payload,
     isWrite = true,
     client = run.client,
     forLink = run.link,
-    -- A checked write is not retried after a lost reply: the retry would go out unchecked, possibly
-    -- after what the check was about has changed
-    maxRetries = step.check ~= nil and 0 or nil,
+    -- A checked write, and the first write of a page bound to a profile, is not retried after a lost
+    -- reply: a lost reply does not tell whether the board took it, and a profile switched meanwhile
+    -- would take a second copy. Such a save ends as one whose write may have been taken.
+    maxRetries = (step.check ~= nil or profile ~= nil) and 0 or nil,
+    -- Sent once, so the one reply window has to hold a slow link: it opens at the first part of the
+    -- record, which goes out in up to seven.
+    timeout = profile ~= nil and 5.0 or nil,
     processReply = function(given)
       if not isCurrent(run, given) then return end
       if not S.run.sentAny then
@@ -822,6 +829,15 @@ local function queueWrite(run, index, step, payload)
       if not isCurrent(run, given) then return end
       if given.profileChanged then
         finish("failed", { reason = "profile_changed" })
+        return
+      end
+      -- With `buf` its answer had come (tasks/msp/queue.lua) and the handling of it was stopped; a
+      -- write sent once gets no second answer to go on from. It is taken, so the save goes on here.
+      if reason == "max_retries" and given.buf ~= nil then
+        logf("debug", "write given up after its answer, the save goes on page=%s step=%d",
+          tostring(S.run.desc.pageId), index)
+        S.run.sentAny = true
+        queueStep(index + 1)
         return
       end
       -- "refused" means the board answered this write with an error on some attempt. The
@@ -837,16 +853,15 @@ local function queueWrite(run, index, step, payload)
       fail(step.label or tostring(step.command))
     end,
   }
-  -- The UID reply can queue this write in a different pass from its first send. Check again
-  -- at that boundary, and at every flush until its last chunk has left the radio: a chunk the
-  -- transport refused stays in the transmit buffer, and the board acts on the request only once
-  -- the last one arrives (`__txDone`, tasks/msp/queue.lua markTxDone). A resend is not checked again.
-  local profile = index == 1 and run.desc.profileCheck or nil
+  -- The UID reply can queue this write in a different pass from its first send. Check again at
+  -- every send and every flush of it: the queue asks `sendIf` for each while bytes of it are still
+  -- to go, a chunk the transport refused stays in the transmit buffer, and the board acts on the
+  -- request only once its last chunk arrives. It is sent once (maxRetries above).
   if profile then
     local current = whileCurrent(run)
     msg.sendIf = function(given)
       if not current(given) or given.profileChanged then return false end
-      if not given.__txDone and not profileMatches(profile) then
+      if not profileMatches(profile) then
         logf("warn", "profile changed before the first send page=%s expected=%s", tostring(run.desc.pageId),
           tostring(profile.expected))
         given.profileChanged = true

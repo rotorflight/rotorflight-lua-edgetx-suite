@@ -624,17 +624,6 @@ function Queue:cancel(clientId, requestId)
   return found
 end
 
--- After a flush: mark `msg.__txDone` once the transport has taken the last chunk of the request
--- this message put there (`__sentAt`). The board acts on a request only when its last chunk
--- arrives, so until then nothing of it has taken effect; a `sendIf` may read the mark. A transport
--- that cannot say (no `txPending`) counts a request as done once it is buffered. Called only for
--- a message with `sendIf`, so every other message pays one field test.
-local function markTxDone(common, msg)
-  if msg.__sentAt ~= nil and (type(common.txPending) ~= "function" or not common.txPending()) then
-    msg.__txDone = true
-  end
-end
-
 -- A message's `sendIf` (see the send below): true lets it go on, anything else withholds it.
 local function sendAllowed(msg)
   local okIf, allowed = pcall(msg.sendIf, msg)
@@ -873,7 +862,6 @@ function Queue:processQueue(now)
   -- Flush any pending TX fragments before checking for replies.
   if self.common and type(self.common.processTxQ) == "function" then
     self.common.processTxQ()
-    if msg.sendIf ~= nil and not msg.__txDone then markTxDone(self.common, msg) end
   end
 
   local pollOk, cmd, buf, err
@@ -1073,7 +1061,6 @@ function Queue:processQueue(now)
 
       if self.common and type(self.common.processTxQ) == "function" then
         self.common.processTxQ()
-        if msg.sendIf ~= nil and not msg.__txDone then markTxDone(self.common, msg) end
       end
     end
   end

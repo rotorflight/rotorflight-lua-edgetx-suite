@@ -53,7 +53,8 @@ and press Save again: it asks again, without the longer wait
 the suite keeps between its own identity reads after a failure. Where the flight controller has
 not identified itself at all since the link came up, Save works as before, without this check.
 
-On pages whose values belong to one PID or rate profile, the active profile is checked again after
+On pages whose values belong to one PID or rate profile (Tail Rotor has a check of its own, see
+*When the profile changes under an open page*), the active profile is checked again after
 that answer and once more just before the first write is sent, from the same source as the check
 when Save is pressed (see *When the profile changes under an open page*). The write leaves the radio
 in several parts, and the flight controller acts on it only when the last part arrives, so the check
@@ -61,9 +62,10 @@ is repeated each time a part is handed over, including a part the radio was too 
 once, until the last part has left. If one of these checks shows another profile, nothing is saved
 and the notice says that the flight controller changed profile. They are checks at those moments,
 not a record of every switch: a switch made and undone between two of them is not noticed, and the
-values then land in the profile the page was read from. Once the last part of the write has left,
-it is not checked again, and neither is its resend after a lost answer: after a switch, that resend
-can store the same values in the newly active profile too.
+values then land in the profile the page was read from. This first write is sent once: when no answer
+to it arrives within five seconds, the save ends as not saved and the notice says that the flight controller may already
+use some of the new values, because a lost answer does not tell whether it took them. Save again
+sends it afresh, after the same checks.
 
 When another flight controller answers, the suite treats it as a new connection and reads its
 identity again, so pages opened and read again work and save as usual.
@@ -238,8 +240,8 @@ has confirmed the EEPROM write, the notice *Not saved* says which of two cases i
   was never sent. The notice reads *The flight controller did not confirm the settings.* and
   offers **Continue**.
 - **A write may have been taken.** At least one write was confirmed, or a write was sent and
-  never answered -- a lost answer looks the same as a lost write -- and then a later write or the
-  EEPROM write failed or was not answered. The flight controller may then run some of the new
+  never answered -- a lost answer looks the same as a lost write -- and the save then ended at that
+  write, at a later one or at the EEPROM write. The flight controller may then run some of the new
   values until it restarts. The notice says so and offers **Continue** and **Restart FC**. Where the
   EEPROM write itself had gone out and only its answer was lost -- the link went, the model armed, or
   no answer came -- the flight controller may have stored the settings, so that notice is titled
