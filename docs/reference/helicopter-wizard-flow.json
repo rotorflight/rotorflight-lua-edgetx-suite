@@ -46,7 +46,7 @@
     "src/rfsuite/app/pages/setup/power/battery/page.lua": "1c296ee1e6ea81f48526a8b506826c9b069437de00db752b3a5fbf3e994b8459",
     "src/rfsuite/app/pages/setup/power/smartfuel/page.lua": "c2a77ed39517f3d50274ddeca9604052970d5810fdcc2ceae5f198f237981826",
     "src/rfsuite/app/pages/setup/power/sources/page.lua": "3f35c2fb3a9913de1c44e835f7a16e1560863f6baa5425fbcea2f268f6f4a565",
-    "src/rfsuite/i18n/en.lua": "c25ce8b6d7b355103009033ac14124bff3ca48ea419a5bd815fe7fea85852678",
+    "src/rfsuite/i18n/en.lua": "7cebc8c4b3ae2f69e92e0cf109f7ffe44f93214a6d584e11e4e0d44464604612",
     "src/rfsuite/lib/esc_params.lua": "2a9f2fb0fd6f762ef396ed20da5a48081a5583687bb2803b870a34ca2635eeaf",
     "src/rfsuite/lib/governor_fields.lua": "2c7407a6d75e7b00de9002dbb4be49696a6a3468b2d76013e1998549a2932a3c",
     "src/rfsuite/lib/power_fields.lua": "2204f3bd87281732a784d9aacd45a432d91cd3ab99a7a649c5976192c345c41e",

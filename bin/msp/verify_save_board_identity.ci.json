@@ -1,0 +1,7 @@
+{
+  "id": "save-board-identity",
+  "name": "Save checks the flight controller's identity",
+  "commands": [
+    "lua5.3 bin/msp/verify_save_board_identity.lua"
+  ]
+}

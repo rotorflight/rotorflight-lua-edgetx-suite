@@ -499,6 +499,7 @@ local function queueRcWrite(session)
 
   return SavePipeline.start({
     pageId = "flight_tuning_rates",
+    profileCheck = { expected = ui.runtime.readProfile, read = Profile and Profile.getActiveRateProfile },
     steps = {
       {
         label = "MSP_SET_RC_TUNING",
