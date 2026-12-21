@@ -71,6 +71,18 @@ local function modelName()
     if ok and type(info) == "table" and type(info.name) == "string" and info.name ~= "" then return info.name end
     return nil
 end
+local function firstChars(text, count)   -- at most count characters of a UTF-8 text, cut between two characters: a byte 0x80 to 0xBF continues the character before it and starts none
+    if #text <= count then return text end
+    local chars = 0
+    for i = 1, #text do
+        local b = string.byte(text, i)
+        if b < 0x80 or b > 0xBF then
+            chars = chars + 1
+            if chars > count then return string.sub(text, 1, i - 1) end
+        end
+    end
+    return text
+end
 
 local COLOUR_NAME = {}                                   -- per value field the name of its colour in disp (as parts.lua valueNodes)
 for _, name in ipairs({"timer", "rpm", "bec", "tx", "amp", "cpu", "mcu", "pack", "pct", "temp", "alt", "rate", "bank"}) do COLOUR_NAME[name] = name .. "F" end
@@ -458,7 +470,7 @@ local function assemble(ck, ctx)                       -- the whole screen from 
     local name = disp.name   -- the model name centred below the arc, at most 16 characters
     if ck.name == nil or ck.name.text ~= name then
         local m = {}
-        if name ~= nil then T.labelCentred(m, U.model.x, U.model.y, #name > 16 and string.sub(name, 1, 16) or name, COLOUR.w, F.l) end
+        if name ~= nil then T.labelCentred(m, U.model.x, U.model.y, firstChars(name, 16), COLOUR.w, F.l) end
         ck.name = {text = name, node = m[1]}
     end
     if ck.name.node then n[#n + 1] = ck.name.node end
