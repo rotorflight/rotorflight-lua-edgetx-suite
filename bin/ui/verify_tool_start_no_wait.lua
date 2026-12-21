@@ -19,8 +19,8 @@ local function caseArg()
   end
 end
 
-local CASES = { "nolink", "link", "pagefirst", "landing", "themesave", "linkdrop", "offlinesave", "savebeforeread", "otherfc",
-  "removedtheme", "registry", "compile", "movefailed", "restart", "both" }
+local CASES = { "nolink", "link", "pagefirst", "landing", "themesave", "savebeforeread", "otherfc",
+  "registry", "compile", "movefailed", "restart", "both" }
 
 local function quote(text)
   return "'" .. string.gsub(text, "'", "'\\''") .. "'"
@@ -233,8 +233,11 @@ Home.init({})
 _G.getTime = realGetTime
 local Precompile = find(Home.run, "Precompile")
 
-local PAGE_CASES = { themesave = true, linkdrop = true, offlinesave = true, savebeforeread = true, otherfc = true,
-  removedtheme = true }
+-- The Theme page edits the radio's values alone: a model's own theme is set on that model's page
+-- under Per-Model Settings (app/pages/settings/dashboard/overrides/page.lua), whose read-for-this-
+-- model rule bin/dashboard/verify_model_page.lua checks. These cases hold that the Theme page, opened
+-- before the flight controller answers, never writes a model's file.
+local PAGE_CASES = { themesave = true, savebeforeread = true, otherfc = true }
 if case == "nolink" or case == "link" or case == "pagefirst" or PAGE_CASES[case] then
   expect(state.initialLoad == false, "the start screen still stands after init with nothing to compile")
   expect(builds >= 1, "init built nothing (control)")
@@ -489,14 +492,6 @@ if PAGE_CASES[case] then
     session.modelPreferences = loaded
     runFor(5)
   end
-  -- The page's own state, as its combos leave it (setOptionalThemeFromId).
-  local function pageState()
-    local PageRegistry = find(Home.run, "PageRegistry") or find(Home.init, "PageRegistry")
-    local page = PageRegistry and PageRegistry.byMenuId and PageRegistry.byMenuId[PAGE]
-    local pageUi = page and type(page.build) == "function" and find(page.build, "ui")
-    expect(type(pageUi) == "table" and type(pageUi.config) == "table", "the page's own state was not found (instrument)")
-    return type(pageUi) == "table" and type(pageUi.config) == "table" and pageUi or nil
-  end
   local function fileOf(mcu)
     local loaded = MP.loadByMcuId(mcu, true) or {}
     return loaded.dashboard or {}
@@ -553,110 +548,26 @@ if PAGE_CASES[case] then
       "the first model's file changed although its flight controller was gone")
   end
 
-  if case == "removedtheme" then
-    -- The model's file names a theme that is no longer installed; the page drops it to "nil" when it
-    -- draws. That is not the pilot's edit: a Save with the link gone must not report the model's
-    -- settings as not saved.
-    local pageUi = pageState()
-    local MCU_C = "00112233aabbccdd"
-    local seededC = MP.loadByMcuId(MCU_C, true) or {}
-    seededC.dashboard = { overrides = true, model_override = true, model_theme_preflight = "system/no_such_theme" }
-    expect(MP.saveByMcuId(MCU_C, seededC) ~= false, "the model's file could not be written (instrument)")
-    -- Another flight controller is identified, so the page reads its model half and draws it.
-    session.mcu_id = nil
-    session.modelPreferences = nil
-    runFor(3)
-    session.mcu_id = MCU_C
-    session.modelPreferences = MP.loadByMcuId(MCU_C, true)
-    runFor(5)
-    expect(pageUi ~= nil and pageUi.config.model_theme_preflight == "nil",
-      "the page did not drop the missing theme (control): " .. tostring(pageUi and pageUi.config.model_theme_preflight))
-    session.mcu_id = nil
-    session.modelPreferences = nil
-    runFor(5)
-    state.saveOutcome = nil
-    if pressSave then pressSave() end
-    runFor(10)
-    local message = state.saveOutcome and tostring(state.saveOutcome.message) or ""
-    expect(string.find(message, "Connect the flight controller", 1, true) == nil,
-      "a theme the page dropped by itself was reported as an unsaved model edit: " .. message)
-    expect(pageUi ~= nil and pageUi.dirty == false, "the page stayed unsaved after a Save with nothing edited")
-  end
-
-  if case == "offlinesave" then
-    -- The pilot picks another theme for the model, the link drops, and Save is pressed with no
-    -- flight controller identified: the model's half cannot be written, so the page must not report
-    -- the save as done and must stay unsaved.
-    local pageUi = pageState()
-    local edited = themes[1] and themes[1].path
-    expect(edited ~= nil and edited ~= own, "no second theme to pick (instrument)")
-    if pageUi then
-      pageUi.config.model_theme_preflight = edited
-      pageUi.dirty = true
-    end
-    session.mcu_id = nil
-    session.modelPreferences = nil
-    runFor(5)
-    expect(type(pressSave) == "function", "the header's Save was not found (instrument)")
-    state.saveOutcome = nil
-    if pressSave then pressSave() end
-    runFor(10)
-    local dash = fileOf(MCU)
-    expect(dash.written_by_save == nil and dash.model_theme_preflight == own,
-      "the model's file changed with no flight controller identified (control)")
-    expect(pageUi ~= nil and pageUi.dirty == true, "the model's unsaved pick no longer counts as unsaved after Save")
-    local outcome = state.saveOutcome
-    local message = outcome and tostring(outcome.message) or ""
-    expect(string.find(message, "Connect the flight controller", 1, true) ~= nil,
-      "Save did not say that the model's settings were not saved: " .. message)
-    -- The same flight controller comes back, and Save now writes the pick.
-    deliverModel()
-    state.saveOutcome = nil
-    if pressSave then pressSave() end
-    runFor(10)
-    dash = fileOf(MCU)
-    expect(dash.model_theme_preflight == edited, "the pick was not written once the flight controller was back: "
-      .. tostring(dash.model_theme_preflight))
-    expect(pageUi ~= nil and pageUi.dirty == false, "the page stayed unsaved after the pick was written")
-  end
-
-  local edited = nil
-  if case == "linkdrop" then
-    -- The pilot picks another theme for the model and has not saved yet: the page's own state, as
-    -- its combo leaves it (setOptionalThemeFromId).
-    local PageRegistry = find(Home.run, "PageRegistry") or find(Home.init, "PageRegistry")
-    local page = PageRegistry and PageRegistry.byMenuId and PageRegistry.byMenuId[PAGE]
-    local pageUi = page and type(page.build) == "function" and find(page.build, "ui")
-    expect(type(pageUi) == "table" and type(pageUi.config) == "table", "the page's own state was not found (instrument)")
-    edited = themes[1] and themes[1].path
-    expect(edited ~= nil and edited ~= own, "no second theme to pick (instrument)")
-    if type(pageUi) == "table" and type(pageUi.config) == "table" then
-      pageUi.config.model_theme_preflight = edited
-      pageUi.dirty = true
-    end
-    -- The link drops for a moment and comes back to the same flight controller: the connection
-    -- clears the id and the model's settings, then delivers them again.
-    local OWN = "Own settings for this model"
-    expect(lastTexts[OWN] == true, "the model's controls were not on screen before the drop (control)")
-    session.mcu_id = nil
-    session.modelPreferences = nil
-    runFor(5)
-    expect(lastTexts[OWN] ~= true, "the model's controls stayed on screen with no flight controller identified")
-    deliverModel()
-    expect(lastTexts[OWN] == true, "the model's controls did not come back with the same flight controller")
-  end
-  if case == "themesave" or case == "linkdrop" then
+  if case == "themesave" then
     expect(state.fblConnected == true and state.activePageMenuId == PAGE, "the page was left when the flight controller answered")
     expect(type(pressSave) == "function", "the header's Save was not found (instrument)")
+    -- A change of the radio's theme on the page, so the queued Save shows in the radio's file.
+    local page = find(Home.run, "getActivePageModule")()
+    local pageUi = page and find(page.onSave, "ui")
+    expect(type(pageUi) == "table" and type(pageUi.config) == "table" and pageUi.config.theme_preflight ~= own,
+      "the Theme page's values were not found, or show the model's theme (instrument)")
+    pageUi.config.theme_preflight = own
     if pressSave then pressSave() end
     runFor(10)
+    local radioFile = io.open(_G.rfsuite.paths.user .. "/preferences.lua", "r")
+    local radioText = radioFile and radioFile:read("a") or ""
+    if radioFile then radioFile:close() end
+    expect(string.find(radioText, 'theme_preflight = "' .. own .. '"', 1, true) ~= nil, "the Theme page's Save did not write the radio's file")
     local after = MP.loadByMcuId(MCU, true) or {}
     local dash = after.dashboard or {}
-    expect(dash.written_by_save == "yes", "Save did not write the model's file at all (the model half was skipped)")
-    expect(dash.overrides == true, "Save switched the model's own settings off: overrides=" .. tostring(dash.overrides))
-    local wanted = edited or own
-    expect(dash.model_theme_preflight == wanted, "the model's theme after Save is " .. tostring(dash.model_theme_preflight)
-      .. ", expected " .. tostring(wanted) .. (edited and " (the pilot's unsaved pick)" or " (the model's own)"))
+    expect(dash.written_by_save == nil, "the Theme page's Save wrote the model's file")
+    expect(dash.overrides == true and dash.model_theme_preflight == own, "the model's own settings changed under the Theme page's Save: overrides="
+      .. tostring(dash.overrides) .. ", theme=" .. tostring(dash.model_theme_preflight))
   end
 end
 
@@ -787,6 +698,31 @@ if case == "registry" then
   expect(setupEnabled() == true, "a setCondition stopped after it wrote the value left the cached root groups stale")
   menu.setCondition("fblConnected", false)
   expect(setupEnabled() == false, "a completed setCondition did not drop the caches (control)")
+end
+
+-- A menu whose header actions carry `hideHelp` (the alerts setup, which explains on its cards) gets no `?`
+-- in the header at all, not even a greyed one. A menu that only switches help off keeps its greyed `?`,
+-- and so does a menu with no actions of its own.
+do
+  local Header = assert(_G.rfsuite.require("ui/header.lua"), "header module missing")
+  local function helpButtons(menuId)
+    local actions = Header.resolveActions({
+      headerActions = { defaults = { menu = { help = false } }, byEntryId = {},
+        byMenuId = { hidden_menu = { hideHelp = true }, off_menu = { help = false } } },
+      menu = { getCurrentMenuId = function() return menuId end, isRoot = function() return false end },
+      PageRegistry = { byMenuId = {} },
+      HelpRegistry = { hasHelp = function() return false end },
+    })
+    local layout, n = {}, 0
+    Header.appendToLayout(layout, { actions = actions, onBack = function() end })
+    for _, node in ipairs(layout) do if node.text == "?" then n = n + 1 end end
+    return n, #layout
+  end
+  local none, left = helpButtons("hidden_menu")
+  local greyed, all = helpButtons("off_menu")
+  expect(none == 0, "a menu with hideHelp draws no ? in the header")
+  expect(greyed == 1 and all == left + 1, "a menu with help off keeps its greyed ?, and the other buttons are the same (control)")
+  expect(helpButtons("plain_menu") == 1, "a menu without header actions keeps its ? (control)")
 end
 
 print("CHECKS " .. checks)

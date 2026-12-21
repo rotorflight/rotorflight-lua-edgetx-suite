@@ -1,0 +1,7 @@
+{
+  "id": "write-bound-to-board",
+  "name": "A write reaches only its own flight controller",
+  "commands": [
+    "lua5.3 bin/msp/verify_write_bound_to_board.lua"
+  ]
+}

@@ -905,6 +905,18 @@ local function adviceBasis(T, axis)
   return a, rates, ctx, blocked, pid, rate
 end
 
+-- Landed on other profiles than flown: the reason that names the ones the last flight is saved on.
+-- Nil when it is on the active ones, or does not name both. Resolved only when shown.
+local function lastFlightElsewhere(T)
+  local pid, rate = ui.newestPid, ui.newestRate
+  if pid == nil or rate == nil or (pid == ui.activePid and rate == ui.activeRate) then return nil end
+  if not T.lastElsewhereFmt then
+    T.lastElsewhereFmt = pageText(ui.i18n, "last_flight_elsewhere_fmt",
+      "The last flight is saved on PID %d, rates %d. Switch to them to see its advice.")
+  end
+  return string.format(T.lastElsewhereFmt, pid, rate)
+end
+
 local function render()
   local T = ui.text
   if not T then return end
@@ -947,6 +959,7 @@ local function render()
       view.profile = string.format(T.profileFmt, ui.activePid, ui.activeRate)
     end
     view.actions = { T.actNoFlight }
+    view.whys = { lastFlightElsewhere(T) }
     local note = captureNote(T)
     if note then table.insert(view.actions, 1, note) end
     pageLog("debug", "no flight saved on PID %s, rates %s; %d on other profiles", tostring(ui.activePid),
@@ -980,7 +993,11 @@ local function render()
       view.actions = { T.applied }
     else
       view.actions, view.whys = actions, whys
-      if entry.others then
+      -- The advice is from earlier flights on the active profiles, not from the last one
+      local elsewhere = lastFlightElsewhere(T)
+      if elsewhere then
+        table.insert(view.whys, 1, elsewhere)
+      elseif entry.others then
         -- First, so no reason for a change can push it out: it says why fewer flights count than
         -- the file holds. Resolved only when shown, not with the texts every opening resolves.
         if not T.whyOtherProfiles then
@@ -1140,6 +1157,8 @@ local function readHistoryStep()
       ui.hasActiveFlight = newest ~= nil
       -- An axis can count no flight because a line of it does not read; the flights still exist
       ui.flightCount = #flights
+      local last = flights[#flights]
+      ui.newestPid, ui.newestRate = last and last.pidProfile, last and last.rateProfile
     end
     local axis = #axes + 1
     local a, used, seconds, others = TuneHistory.aggregate(flights, axis, ui.activePid, ui.activeRate)

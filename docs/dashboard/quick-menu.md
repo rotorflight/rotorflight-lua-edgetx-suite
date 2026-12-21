@@ -62,7 +62,9 @@ it where it is offered.
 the model is armed.** Before the connection is ready — at start, or with the link lost and the
 battery profile page still open — a write would wait for the next connection, which can be a
 different board; the battery profile page then draws its profiles without a press, as while armed
-(see [the battery profile page](#the-battery-profile-page)). While the model is
+(see [the battery profile page](#the-battery-profile-page)). After the landing of a flight with a link
+loss they wait until the flight controller has answered who it is, or until 25 seconds have passed since
+the link came back. While the model is
 armed nothing they send would arrive: the suite sends no configuration messages to
 the flight controller and drops the ones waiting, so an erase or a profile change pressed in the
 air would never reach the board. A menu that was already open when the model armed still shows
@@ -160,6 +162,9 @@ up is not listed at all: a feature switched off, no packs for this model, or fir
 connected. While the firmware's version is not known, without a connection or before the board has
 said it, a row that needs a newer one is grey rather than gone.
 
+**The header is one line**: the heading on the left takes the room the header's message on the right never needs, and a
+smaller face where it would still not fit.
+
 **The header's line says how things stand**, one message by rank: *SENDING...* or *NOT SAVED*, or *Could
 not open* for a page the tool could not open, until the next detent or press; then *Connection error*,
 in the error colour, *Not connected* or *Connecting*, in the warning colour; then *Connected*, in green. A tap on it shows the details the tool's connection
@@ -239,7 +244,11 @@ Two things are different from the tool started from the tool list:
   at once. When **FLIGHT LOG** or a row of the rolling menu opens the tool on a page, that page is
   built one frame after the tool has started up and appears one frame later.
 - **Some memory stays in use after it is closed.** The pages are released, but the parts of the
-  tool the dashboard shares stay loaded until the widget is.
+  tool the dashboard shares stay loaded until the widget is. The radio takes the rest back bit
+  by bit after the close rather than in one go, so the dashboard comes back without holding the
+  closing screen. A page opened again before that is done first clears what the last visit left,
+  so it takes longer to open. With little radio memory free, the closing screen and the next page
+  wait for the clearing as well.
 
 ## The battery profile page
 

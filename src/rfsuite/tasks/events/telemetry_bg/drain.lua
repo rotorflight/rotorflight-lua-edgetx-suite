@@ -123,6 +123,20 @@ local FORCE_REFRESH_INTERVAL = 2.0
 local lastPublishedValue = {}
 local lastPublishedAt = {}
 
+-- A background function script decodes in another Lua state and only publishes radio sensors.
+-- The widget or tool loads MSP before its event runner, so only its local decoder can mark the pass.
+local mspRuntime = _G.__rfsuite_msp_runtime_module
+local mspState = mspRuntime and mspRuntime.getState()
+local SID_ARMING_FLAGS = 0x1202
+local SID_SYSTEM_STATUS = 0x1230
+-- When each single the flight controller sends was last PUBLISHED: a reading held back as stale
+-- says nothing. While it keeps coming it is never derived; it counts as gone once it has been away
+-- for SINGLE_GONE_SECONDS while the words still come -- the singles go out at least every 3 s by
+-- default (rotorflight-firmware telemetry/crsf.c), and a background script that sat through the
+-- save which dropped them sees no lost link to clear this.
+local SINGLE_GONE_SECONDS = 10
+local singleAt = {}
+
 -- The decoder's own two counters, and they need a publisher of their own rather than the one
 -- above. `publishSensorValue` throttles by CHANGE, and the frame count changes in every single
 -- frame by construction -- so through that publisher it would go out at the full frame rate and
@@ -188,11 +202,34 @@ end
 
 local function publishSensorValue(sid, value, sensor, now)
     local stale = (now - (lastPublishedAt[sid] or 0)) >= FORCE_REFRESH_INTERVAL
-    if lastPublishedValue[sid] == value and not stale then return end
-    setTelemetryValue(sid, 0, 0, value, sensor.unit or 0, sensor.prec or 0, sensor.name or "")
-    lastPublishedValue[sid] = value
-    lastPublishedAt[sid] = now
+    if lastPublishedValue[sid] ~= value or stale then
+        setTelemetryValue(sid, 0, 0, value, sensor.unit or 0, sensor.prec or 0, sensor.name or "")
+        lastPublishedValue[sid] = value
+        lastPublishedAt[sid] = now
+    end
 end
+
+local function publishArmingValue(sid, value, sensor, now)
+    local link, armed
+    if mspState and not mspState.lastArmed then
+        -- A live ARM single owns the verdict even when STAT is decoded later.
+        local at = sid == SID_SYSTEM_STATUS and singleAt[SID_ARMING_FLAGS]
+        if not at or now - at >= SINGLE_GONE_SECONDS then link = mspState.link end
+        if link then
+            armed = (value & 1) ~= 0 or nil
+            -- The pump waits for the verdict if publication is interrupted.
+            link.armedInPass = "publishing"
+        end
+    end
+    publishSensorValue(sid, value, sensor, now)
+    -- A reading that needed no radio refresh can still settle this pass's verdict.
+    if link then link.armedInPass = armed end
+end
+
+local armingPublishers = {
+    [SID_ARMING_FLAGS] = publishArmingValue,
+    [SID_SYSTEM_STATUS] = publishArmingValue,
+}
 
 -- A decoder that yields several sensors cannot hand them back through its one return value, so
 -- it publishes them itself -- and asks this first, with the span of bytes it decoded. Equal bytes
@@ -356,10 +393,6 @@ local freshFrames = false
 -- earlier pass emptied the queue.
 local passFresh = false
 
--- The arming flags' and the System Status word's sensor ids (lib/rf2tlm_sensors.lua, "ARM", "STAT").
-local SID_ARMING_FLAGS = 0x1202
-local SID_SYSTEM_STATUS = 0x1230
-
 -- Whether a decoded arming flags or System Status value may be published now: an armed one always,
 -- a disarmed one only from fresh frames (see freshFrames).
 local function armedBit(val)
@@ -369,6 +402,77 @@ end
 local function armedStateTrusted(val)
     if passFresh then return true end
     return armedBit(val)
+end
+
+-- The single sensors the two packed words also carry (rotorflight-firmware
+-- src/main/telemetry/status.h): arming flags, rescue and governor state from System Status, the
+-- three profile numbers from System Config. A flight controller that sends the words without these
+-- singles leaves the radio's own sensors of those names without a value, and with them every logical
+-- switch, special function and script that reads them. So while a single is not arriving, its value
+-- is published from the word under the single's own id and name -- the same radio sensor, never a
+-- second one. The arming flags then carry the ARMED bit only (0 or 1).
+local SID_SYSTEM_CONFIG = 0x1231
+-- Per word: the single's id, its shift and its mask, three entries each; the arming flags first.
+local DERIVED_SINGLES = {
+    [SID_SYSTEM_STATUS] = { SID_ARMING_FLAGS, 0, 0x1, 0x1204, 21, 0x7, 0x1205, 25, 0xF },
+    [SID_SYSTEM_CONFIG] = { 0x1211, 0, 0x7, 0x1212, 3, 0x7, 0x1214, 6, 0x7 },
+}
+
+-- The word each derivation last ran on, and when: unchanged inside the refresh interval, it changes
+-- no single either.
+local derivedWord, derivedAt = {}, {}
+
+-- Publish the singles a word carries and the flight controller does not send. Called only where the
+-- word itself is published, so a derived arming state passes the same freshness rule. `armedOnly`
+-- limits it to the arming flags, for the pass that publishes the armed state alone.
+local function publishDerivedSingles(wordSid, word, now, armedOnly)
+    if armedOnly then
+        derivedWord[wordSid] = nil
+    elseif derivedWord[wordSid] == word and now - derivedAt[wordSid] < FORCE_REFRESH_INTERVAL then
+        return
+    else
+        derivedWord[wordSid], derivedAt[wordSid] = word, now
+    end
+    local rows = DERIVED_SINGLES[wordSid]
+    for i = 1, armedOnly and 3 or #rows, 3 do
+        local sid = rows[i]
+        local at, sensor = singleAt[sid], RFSensors[sid]
+        if sensor and (not at or now - at >= SINGLE_GONE_SECONDS) then
+            local value = (word >> rows[i + 1]) & rows[i + 2]
+            if traceOn and lastPublishedValue[sid] ~= value then
+                logf("trace", "derived %s=%d", tostring(sensor.name), value)
+            end
+            local publish = armingPublishers[sid] or publishSensorValue
+            publish(sid, value, sensor, now)
+        end
+    end
+end
+
+-- The eight decoders concerned are wrapped once the table is loaded, so the frame walk pays nothing
+-- for this on every other sensor. A reading the walk is going to hold back -- a disarm from stale
+-- frames -- and a walk that only looks for the arming flags (walkOnly) count for nothing here.
+local function wrapStatusDecoder(sid, sensor, isWord)
+    local dec = sensor and sensor.dec
+    if not dec then return end
+    local guarded = sid == SID_ARMING_FLAGS or sid == SID_SYSTEM_STATUS
+    sensor.dec = function(data, pos)
+        local val, nextPos = dec(data, pos)
+        if val and not walkOnly and (not guarded or armedStateTrusted(val)) then
+            if isWord then
+                publishDerivedSingles(sid, val, decodeNow, false)
+            else
+                singleAt[sid] = decodeNow
+            end
+        end
+        return val, nextPos
+    end
+end
+
+local function wrapStatusDecoders(sensors)
+    for wordSid, rows in pairs(DERIVED_SINGLES) do
+        wrapStatusDecoder(wordSid, sensors[wordSid], true)
+        for i = 1, #rows, 3 do wrapStatusDecoder(rows[i], sensors[rows[i]], false) end
+    end
 end
 
 -- The expensive half: the byte walk through the per-sensor decoders. The frame id at byte 3
@@ -394,7 +498,8 @@ local function decodeFrame(data, now)
             val,ptr = dec(data, ptr + 2)
             if val and (passFresh or (sid ~= SID_ARMING_FLAGS and sid ~= SID_SYSTEM_STATUS)
                     or armedStateTrusted(val)) then
-                publishSensorValue(sid, val, sensor, now)
+                local publish = armingPublishers[sid] or publishSensorValue
+                publish(sid, val, sensor, now)
             end
         else
             break
@@ -424,7 +529,8 @@ local function decodeFrameTraced(data, now)
                     or armedStateTrusted(val)) then
                 -- Asked first so a change can be named; a refresh of an unchanged value is not one.
                 local changed = lastPublishedValue[sid] ~= val
-                publishSensorValue(sid, val, sensor, now)
+                local publish = armingPublishers[sid] or publishSensorValue
+                publish(sid, val, sensor, now)
                 if changed then
                     traceChanged[#traceChanged + 1] = tostring(sensor.name or sid) .. "=" .. tostring(val)
                 end
@@ -530,6 +636,7 @@ function M.remoteAlive(now)
         if remoteLast and not alive then
             lastPublishedValue = {}
             lastPublishedAt = {}
+            singleAt, derivedWord, derivedAt = {}, {}, {}
         end
         if now >= logCheckAt then refreshLog(now) end
         if debugOn then
@@ -583,6 +690,7 @@ local function modulesReady(now)
         if now < loadRetryAt then return false end
         RFSensors = loadModule("lib/rf2tlm_sensors.lua", nil, groupDue)
         if RFSensors then
+            wrapStatusDecoders(RFSensors)
             loadRecovered("sensor table")
         else
             loadFailed("sensor table", now)
@@ -859,11 +967,14 @@ local function publishArmedSource(data, now, withStatus, newerArmed)
             -- An untrusted disarmed reading is neither published nor the end of the search.
             if not armedStateTrusted(val) then return false, statusFound, statusArmed, false end
             if newerArmed and not armedBit(val) then return true, statusFound, statusArmed, false end
-            if val then publishSensorValue(sid, val, sensor, now) end
+            if val then
+                publishArmingValue(sid, val, sensor, now)
+                singleAt[sid] = now
+            end
             return true, statusFound, statusArmed, true
         elseif sid == SID_SYSTEM_STATUS and withStatus and not statusFound and armedStateTrusted(val) then
             statusFound, statusArmed = true, armedBit(val)
-            if val then publishSensorValue(sid, val, sensor, now) end
+            if val then publishArmingValue(sid, val, sensor, now) end
         end
     end
     walkOnly = false
@@ -875,14 +986,21 @@ end
 -- M.wakeupArmingFlags can call it protected without building a closure on every pass.
 local function walkNewestFirst(kept, now)
     local withStatus, newerArmed, found = true, false, nil
+    local heldBack = false
     for i = #kept, 1, -1 do
         local armFound, statusFound, statusArmed, armPublished =
             publishArmedSource(kept[i], now, withStatus, newerArmed)
         if statusFound then withStatus = false; newerArmed = statusArmed; found = "STAT" end
         if armFound then
-            if armPublished then found = "ARM" end
+            if armPublished then found = "ARM" else heldBack = true end
             break
         end
+    end
+    -- No arming flags published in this pass: where none are coming, they are derived from the newest
+    -- System Status word, the one just published. Flags held back as older than an armed word leave
+    -- the radio as it is, unless what stands there is a value this state published itself.
+    if found == "STAT" and not (heldBack and lastPublishedValue[SID_ARMING_FLAGS] == nil) then
+        publishDerivedSingles(SID_SYSTEM_STATUS, newerArmed and 1 or 0, now, true)
     end
     return found
 end
@@ -1007,6 +1125,7 @@ function M.reset()
     lastPublishedAt = {}
     lastGroupFirst = {}
     lastGroupLength = {}
+    singleAt, derivedWord, derivedAt = {}, {}, {}
     lastCounterAt = 0
     if debugOn then logf("debug", "link lost, decoder state reset") end
 end

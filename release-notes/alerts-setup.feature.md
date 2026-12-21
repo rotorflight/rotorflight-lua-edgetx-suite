@@ -1,0 +1,1 @@
+- **A new Alerts Setup under Wizards walks through the battery and link alarms one topic at a time, and the Wizards tile is always shown (`alerts_setup`)**

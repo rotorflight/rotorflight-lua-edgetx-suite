@@ -181,9 +181,10 @@ function CONDITIONS.modelDisarmed(widget)
 end
 
 -- Fullscreen shortcuts can open the menu before the connection is ready. The rows that write to
--- the flight controller stay hidden until it is, as they do while the model is armed.
+-- the flight controller stay hidden until it is, as they do while the model is armed. `writesHeld`: after a
+-- flight that went on over a link loss the dashboard is open before the flight controller has answered.
 function CONDITIONS.connectionReadyDisarmed(widget)
-  return widget.connectionReady == true and CONDITIONS.modelDisarmed(widget)
+  return widget.connectionReady == true and widget.writesHeld ~= true and CONDITIONS.modelDisarmed(widget)
 end
 
 -- The BATTERY PROFILE row: while the connection is ready and the model is disarmed, like the write
@@ -991,19 +992,20 @@ function M.reporter(widget, id)
   local report
   report = function(value)
     if failed or session.runs ~= runs or runs[id] ~= report then return end
-    if value == "failed" then failed = true end
     local status = session.status
     if status == nil then
       status = {}
       session.status = status
     end
-    if status[id] == value then return end
+    if status[id] == value and value ~= "failed" then return end
     status[id] = value
     -- A theme draws the outcome, so a new one is a new picture.
     if widget._viewStack == session then
       widget.built = false
       widget.renderKey = nil
     end
+    -- Last: a report that is stopped before can be made once more (queue.lua) and is drawn then.
+    if value == "failed" then failed = true end
   end
   runs[id] = report
   return report

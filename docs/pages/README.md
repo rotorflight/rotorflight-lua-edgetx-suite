@@ -29,6 +29,14 @@ than the screen is read on by turning the rotary encoder, one line of the text p
 either direction (the line marker in the focus colour shows where), or by dragging on a touch
 screen.
 
+On a page longer than the screen, some switches and choices redraw the page when they are
+changed, for example to show or hide the rows that depend on them. The page then stays scrolled
+where it was. The rotary focus does not: after such a redraw it is on the page's first control
+again, which may be above the part of the page on screen. The next turn of the wheel moves the view
+back to it, and ENTER pressed before any turn acts on that first control. Another view of the same page
+(the next window of the flight log list, a log's statistics, the view Back returns to), a page
+opened again, or another page starts at its top.
+
 The *Conditions* column names what hides, greys out or locks a page; the sentences to use in
 a page file are in [_template.md](../_template.md), and the mechanics are explained in
 [reference/](../reference/README.md) (`hidden-and-locked-pages.md`, to write).
@@ -77,14 +85,14 @@ a page file are in [_template.md](../_template.md), and the mechanics are explai
 | Controls → Modes | [setup/controls/modes.md](setup/controls/modes.md) | yes | read-only while armed | written |
 | Controls → Adjustments | [setup/controls/adjustments.md](setup/controls/adjustments.md) | yes | read-only while armed | written |
 | Controls → Failsafe | [setup/controls/failsafe.md](setup/controls/failsafe.md) | yes | read-only while armed | written |
-| Controls → Beepers → Configuration | `setup/controls/beepers/configuration.md` | yes | read-only while armed | to write |
-| Controls → Beepers → ESC Beacon | `setup/controls/beepers/dshot.md` | yes | read-only while armed | to write |
+| Controls → Beepers → Configuration | [setup/controls/beepers/configuration.md](setup/controls/beepers/configuration.md) | yes | read-only while armed | written |
+| Controls → Beepers → ESC Beacon | [setup/controls/beepers/dshot.md](setup/controls/beepers/dshot.md) | yes | read-only while armed | written |
 | Controls → Blackbox → Configuration | `setup/controls/blackbox/configuration.md` | yes | read-only while armed | to write |
-| Controls → Blackbox → Logging | `setup/controls/blackbox/logging.md` | yes | read-only while armed | to write |
+| Controls → Blackbox → Logging | [setup/controls/blackbox/logging.md](setup/controls/blackbox/logging.md) | yes | read-only while armed | written |
 | Controls → Blackbox → Status | [setup/controls/blackbox/status.md](setup/controls/blackbox/status.md) | yes | read-only while armed | written |
 | Controls → Stats | `setup/controls/stats.md` | yes | read-only while armed | to write |
 | Power → Battery | [setup/power/battery.md](setup/power/battery.md) | yes | read-only while armed | written |
-| Power → Alerts | `setup/power/alerts.md` | yes | always available | to write |
+| Power → Alerts | [setup/power/alerts.md](setup/power/alerts.md) | yes | always available | written |
 | Power → Sources | [setup/power/sources.md](setup/power/sources.md) | yes | read-only while armed | written |
 | Power → SmartFuel | [setup/power/smartfuel.md](setup/power/smartfuel.md) | yes | read-only while armed, needs MSP API 12.09 | written |
 | Power → Preferences | [setup/power/preferences.md](setup/power/preferences.md) | yes | always available | written |
@@ -117,6 +125,7 @@ a page file are in [_template.md](../_template.md), and the mechanics are explai
 | Page | File | In-app help | Conditions | Status |
 | --- | --- | --- | --- | --- |
 | Helicopter Setup (complete, 19 steps, history) | [helicopter_setup.md](helicopter_setup.md) | yes | preview switch *Setup Assistant*, connected/disarmed, needs MSP API 12.10 (offered from 12.09, then shows *Firmware too old*) | written |
+| Alerts Setup (complete, one per topic) | [alerts_setup.md](alerts_setup.md) | no (explains on its cards) | locked while armed | written |
 
 ## System → Tools
 
@@ -148,7 +157,7 @@ a page file are in [_template.md](../_template.md), and the mechanics are explai
 | General | [settings/general.md](settings/general.md) | yes | always available | written |
 | Dashboard → Theme | [settings/dashboard/theme.md](settings/dashboard/theme.md) | yes | always available | written |
 | Dashboard → Settings (one page per configurable theme) | [settings/dashboard/settings.md](settings/dashboard/settings.md) | yes | always available | written |
-| Dashboard → Settings → Per-Model Settings (and each theme's settings for the model) | [settings/dashboard/overrides.md](settings/dashboard/overrides.md) | yes | shown only while a flight controller is connected and per-model settings are on for its model | written |
+| Dashboard → Settings → Per-Model Settings (and each theme's settings for the model) | [settings/dashboard/overrides.md](settings/dashboard/overrides.md) | yes | always available | written |
 | Dashboard → Quick Settings | [settings/dashboard/quick_menu.md](settings/dashboard/quick_menu.md) | yes | always available | written |
 | Dashboard → Keys | [settings/dashboard/keys.md](settings/dashboard/keys.md) | yes | always available | written |
 | Dashboard → Standby screen | [settings/dashboard/standby.md](settings/dashboard/standby.md) | yes | always available | written |
@@ -171,7 +180,7 @@ a page file are in [_template.md](../_template.md), and the mechanics are explai
 | Page | File | In-app help | Conditions | Status |
 | --- | --- | --- | --- | --- |
 | MSP Speed | [developer/msp_speed.md](developer/msp_speed.md) | yes | hidden until *Developer Tools* is on, needs the flight controller, read-only while armed | written |
-| API Tester | `developer/api_tester.md` | yes | hidden until *Developer Tools* is on, needs the flight controller, read-only while armed | to write |
+| API Tester | [developer/api_tester.md](developer/api_tester.md) | yes | hidden until *Developer Tools* is on, needs the flight controller, read-only while armed | written |
 | MSP Experiments | `developer/msp_experiments.md` | yes | hidden until *Developer Tools* is on, needs the flight controller, read-only while armed | to write |
 | Settings | [developer/developer_settings.md](developer/developer_settings.md) | yes | hidden until *Developer Tools* is on | written |
 

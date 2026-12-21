@@ -25,7 +25,7 @@ code is [DEVELOPMENT.md](../DEVELOPMENT.md), and the conventions the sources fol
 | [dashboard/](dashboard/README.md) | The dashboard widget: the shipped themes, the per-theme settings page, user themes, the quick menu, the model image, the service widget. |
 | [audio/](audio/README.md) | Every announcement, what fires it and its default; the sound pack; the model name file. |
 | [reference/](reference/README.md) | Mechanics that span pages: when a page is hidden or locked, preview features, the save and reboot sequence, the user folder, supported firmware. |
-| [troubleshooting/](troubleshooting/README.md) | No connection, the unsupported-API dialog, a widget that draws nothing, collecting logs for a report. |
+| [troubleshooting/](troubleshooting/README.md) | No connection, the unsupported-API dialog, a widget that draws nothing, a radio running short of memory, collecting logs for a report. |
 | [developer/](developer/README.md) | For contributors: how to add a page, a control, an MSP API module, a theme, an announcement or a preview feature. |
 
 ## How this folder is filled

@@ -61,6 +61,15 @@ local TOOL_PREFIXES = { BASE_PATH .. "app/", BASE_PATH .. "ui/" }
 -- the widget showing nothing.
 local CPU_GIVE_UP = 12
 
+-- Free radio memory in kB below which an open collects before it loads, and a close before the
+-- dashboard is built again: the helicopter setup's warning level
+-- (app/pages/helicopter_setup/controller.lua, MEMORY_WARN_KB).
+local LOW_FREE_KB = 350
+
+-- The last closed tool's own tables, held weakly. Kept here, not on the widget: the heap belongs to
+-- this Lua state, which every dashboard widget shares and which outlives a recreated widget.
+local toolLeft = nil
+
 local requireModule = (_G.rfsuite and _G.rfsuite.require) or function(path)
   local fullPath = string.sub(path, 1, 1) == "/" and path or (BASE_PATH .. path)
   local chunk = loadScript(fullPath, "t")
@@ -101,6 +110,68 @@ local function hostStep(msg)
     end
     pcall(Log.emit, "rfsuite.widget.tool", msg, "debug")
   end
+end
+
+-- Free radio memory in kB, or nil where the platform does not report it: the simulator answers
+-- with a constant 1000 bytes, so a figure under 4 kB is no measurement (lib/log.lua,
+-- MEM_FREE_FLOOR_KB; app/pages/helicopter_setup/controller.lua, MEMORY_FLOOR_KB).
+local function freeMemoryKb()
+  if type(getAvailableMemory) ~= "function" then return nil end
+  local ok, bytes = pcall(getAvailableMemory)
+  local kb = ok and type(bytes) == "number" and math.floor(bytes / 1024 + 0.5) or nil
+  if kb and kb >= 4 then return kb end
+  return nil
+end
+
+local function memoryLow()
+  local free = freeMemoryKb()
+  return free ~= nil and free < LOW_FREE_KB
+end
+
+-- What a close leaves to the radio's collector. The close runs no full collection unless free memory is low (see finish), and
+-- the radio's per-pass step returns the closed tool only when a collector cycle has found it dead --
+-- one or two cycles, since a part the running cycle had already marked survives
+-- that cycle. The tool's own tables, held in a weak table, say when: the collector clears an entry
+-- exactly when it finds that table unreachable, and frees its memory over the sweep that follows.
+-- An open inside that sweep does not wait for it unless free memory is low. No Lua runs inside the
+-- collector for it: a finaliser would run in the radio's per-pass collector step, outside any
+-- widget call, where an error it raises -- a failed allocation, say -- escapes the collector and
+-- ends every widget for the session (luaDoGc). The heap figure cannot say it either: modules that
+-- stay loaded grow it.
+-- Only what the collector can take: a string or a number in a weak table stays for ever.
+local function watched(left, value)
+  local kind = type(value)
+  if left ~= nil and (kind == "table" or kind == "function" or kind == "userdata") then
+    left[#left + 1] = value
+  end
+end
+
+--- Whether the last closed tool is still waiting for the radio's collector.
+function M.garbagePending()
+  return toolLeft ~= nil and next(toolLeft) ~= nil
+end
+
+-- Before a tool loads: a page opened again before the collector has returned the last close's
+-- garbage would be built on top of one or two previous visits' garbage, so that is collected first;
+-- so is anything when free memory is low. The collect holds the screen as the close's used to, but
+-- only on such an open. It runs once per open, before anything is loaded.
+local function collectLeftGarbage()
+  local pending = M.garbagePending()
+  if pending or memoryLow() then
+    local before = collectgarbage("count")
+    collectgarbage("collect")
+    -- A full collection returns every dead object; whatever of the last tool is still held after
+    -- it is not garbage, and no later open waits for it.
+    toolLeft = nil
+    if _G.rfsuite.logSteps then
+      hostStep(string.format("garbage collected before the load (%s): lua %d -> %d kB",
+        pending and "the last close's, not yet returned" or "free memory low", math.floor(before + 0.5),
+        math.floor(collectgarbage("count") + 0.5)))
+    end
+  elseif toolLeft ~= nil and _G.rfsuite.logSteps then
+    hostStep("garbage of the last close already returned by the radio")
+  end
+  toolLeft = nil
 end
 
 local function isCpuLimit(err)
@@ -212,7 +283,8 @@ local function removeLoader(host)
   host.releaseChunksUnder = nil
 end
 
-local function dropToolModules()
+-- `left`, where given, collects what was dropped for the close's weak watch (toolLeft, see finish).
+local function dropToolModules(left)
   local modules = _G.rfsuite and _G.rfsuite.modules
   if type(modules) ~= "table" then return 0 end
   local dropped = 0
@@ -220,6 +292,7 @@ local function dropToolModules()
     for i = 1, #TOOL_PREFIXES do
       local prefix = TOOL_PREFIXES[i]
       if string.sub(path, 1, #prefix) == prefix then
+        watched(left, modules[path])
         modules[path] = nil
         dropped = dropped + 1
         break
@@ -321,17 +394,48 @@ local function finish(widget, reason, outcome)
     root.confirmDialogSlot.pending = {}
   end
 
-  local dropped = dropToolModules()
+  -- What the close leaves to the collector is watched as a whole: the tool's own tables and every
+  -- module it drops from the cache. While the tool was open the cache was a second way to those
+  -- modules, so the running cycle may have marked them through it while it had not yet reached the
+  -- tool's own tables; they then outlive those by a cycle. A load that failed has left a part of
+  -- the tool as well; a close before the load began (no snapshot) leaves nothing to wait for.
+  local left = host.snapshot and { host, host.home } or nil
+  local dropped = dropToolModules(left)
   -- ui/palette.lua publishes itself as rfsuite.palette for the tool's pages; nothing of the
   -- dashboard reads it, so the closed tool's palette and its icon cache go with its modules.
-  if root then root.palette = nil end
+  if root then
+    watched(left, root.palette)
+    root.palette = nil
+  end
   if _G.rfsuite.logSteps then hostStep("tool modules dropped: " .. tostring(dropped)) end
 
   widget._job = nil
   widget.built = false
   widget.renderKey = nil
   widget._cachedFullscreenKey = nil
-  if collectgarbage then collectgarbage("collect") end
+  -- No full collection here, unless free memory is low. This runs inside the one widget call the
+  -- pilot is waiting on, and a full collect of this state is not counted by the instruction hook:
+  -- on a radio it took 0.4 to 4.5 s with the closing screen frozen. The radio steps this state's
+  -- collector on every GUI pass (luaDoGc), so what the tool left is collected over the passes that follow -- within one
+  -- or two collector cycles. A tool opened again before that collects it first
+  -- (collectLeftGarbage). The figures on the closed line below are then taken before that
+  -- collection, not after it. With little free memory the dashboard, built again on the next pass,
+  -- must not come on top of the closed tool, so that close does collect. This call and the ones
+  -- above it still hold the tool's own tables then, and with them a good part of its memory, so the
+  -- watch stays for them and an open right after this close collects once more.
+  if left ~= nil then
+    toolLeft = setmetatable(left, { __mode = "v" })
+    if memoryLow() then
+      local before = collectgarbage("count")
+      collectgarbage("collect")
+      if _G.rfsuite.logSteps then
+        hostStep(string.format("garbage collected at the close (free memory low): lua %d -> %d kB",
+          math.floor(before + 0.5), math.floor(collectgarbage("count") + 0.5)))
+      end
+    elseif _G.rfsuite.logSteps then
+      hostStep("tool garbage left to the radio's collector")
+    end
+  end
   hostLogTransition("tool closed (" .. tostring(reason) .. ")")
 
   if host.visit == true then
@@ -393,6 +497,7 @@ end
 local function loadStep(widget, host)
   local root = _G.rfsuite
   if not host.snapshot then
+    collectLeftGarbage()
     host.preferences = root.preferences
     host.savePreferences = root.savePreferences
     local MspRuntime = requireModule("tasks/msp/runtime.lua")

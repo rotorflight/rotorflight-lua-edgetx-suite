@@ -1,0 +1,8 @@
+{
+  "id": "menu-lost-link",
+  "name": "Menus on a lost link",
+  "commands": [
+    "lua5.3 bin/ui/verify_menu_lost_link.lua"
+  ],
+  "step": "Check which menus stay when the link is lost"
+}

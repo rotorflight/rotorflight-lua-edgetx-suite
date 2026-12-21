@@ -125,19 +125,29 @@ end
 
 local function getBatteryPrefs(session)
 	if type(session) ~= "table" then return nil end
-	if type(session.modelPreferences) ~= "table" then
-		session.modelPreferences = {}
-	end
+	-- Nothing is put in their place: an empty table would be saved as that model's whole file.
+	if type(session.modelPreferences) ~= "table" or session.modelPreferences.loadError ~= nil then return nil end
 	if type(session.modelPreferences.battery) ~= "table" then
 		session.modelPreferences.battery = {}
 	end
 	return session.modelPreferences.battery
 end
 
+-- The session's record, or the last one this visit has seen there while the session has none: the
+-- connect task clears it as its own read starts (tasks/events/common/smartfuel_config.lua), and the
+-- fields are loaded again on every pass, so they would fall back to mode 0 (off) and be saved so.
+local function getSmartfuelConfig(session)
+	local record = type(session) == "table" and session.smartfuel_config or nil
+	local runtime = ui.runtime
+	if not runtime then return record end
+	if record then runtime.record = record end
+	return runtime.record
+end
+
 local function loadFromSession()
 	local session = getSession()
 	local batteryPrefs = getBatteryPrefs(session)
-	local cfg = (type(session) == "table" and type(session.smartfuel_config) == "table") and session.smartfuel_config or nil
+	local cfg = getSmartfuelConfig(session)
 
 	ui.config.local_source = clampInt((batteryPrefs and batteryPrefs.smartfuel_source) or (batteryPrefs and batteryPrefs.calc_local), 0, 2, 0)
 	ui.config.firmware_mode = clampInt(cfg and cfg.smartfuel_mode, 0, 3, 0)
@@ -153,7 +163,7 @@ end
 local function buildSessionSignature()
 	local session = getSession()
 	local batteryPrefs = getBatteryPrefs(session)
-	local cfg = (type(session) == "table" and type(session.smartfuel_config) == "table") and session.smartfuel_config or nil
+	local cfg = getSmartfuelConfig(session)
 	local apiVersion = session and session.apiVersion or ""
 	return table.concat({
 		tostring(apiVersion or ""),
@@ -206,17 +216,18 @@ local function queueSmartfuelRead()
 			if type(session) == "table" then
 				parsed = api.parse and api.parse(buf) or nil
 				if type(parsed) == "table" then
+					ui.runtime.record = parsed
 					session.smartfuel_config = parsed
 					if type(session.battery_config) == "table" then
 						session.battery_config.smartfuelRemoteSource = tonumber(session.smartfuel_config.smartfuel_mode) or 0
 					end
 				end
 			end
-			-- Only a reply the page takes over counts: with an edit pending, what it shows is not it.
-			ui.runtime.readComplete = type(parsed) == "table" and not ui.dirty
 			if not ui.dirty then
 				loadFromSession()
 			end
+			-- Only a reply the page has taken over counts: with an edit pending, what it shows is not it.
+			ui.runtime.readComplete = type(parsed) == "table" and not ui.dirty
 			if type(ui.runtime.requestRebuild) == "function" then
 				ui.runtime.requestRebuild()
 			end
@@ -256,17 +267,17 @@ local function queueSmartfuelWrite()
 	end
 
 	local api = SmartfuelApi
-	local payload = api.buildWritePayload({
+	local saved = {
 		smartfuel_mode = ui.config.firmware_mode,
 		voltage_drop_rate = ui.config.voltage_drop_rate,
 		charge_drop_rate = ui.config.charge_drop_rate,
 		sag_gain = ui.config.sag_gain
-	})
+	}
 	local steps = {
 		{
 			label = "MSP_SET_SMARTFUEL_CONFIG",
 			command = api.writeCommand,
-			payload = payload
+			payload = api.buildWritePayload(saved)
 		}
 	}
 
@@ -275,6 +286,14 @@ local function queueSmartfuelWrite()
 		steps = steps,
 		reboot = false,
 		onSaved = function()
+			-- Only now: the session and the record the page keeps hold what the flight controller has.
+			local session = getSession()
+			if session then
+				session.smartfuel_config = saved
+				if type(session.battery_config) == "table" then
+					session.battery_config.smartfuelRemoteSource = saved.smartfuel_mode
+				end
+			end
 			if not ui.runtime then return end
 			ui.dirty = false
 			ui.runtime.lastSessionSignature = buildSessionSignature()
@@ -320,29 +339,37 @@ function M.onSave(ctx)
 	if not SavePipeline then SavePipeline = loadModule("tasks/msp/save_pipeline.lua") end
 	if SavePipeline and SavePipeline.isActive() then return false end
 
-	local session = getSession()
-	local batteryPrefs = getBatteryPrefs(session)
-	if not batteryPrefs then
-		logWarn("onSave aborted: missing batteryPrefs")
+	-- Nothing goes out while the model's settings are not read: its part of this Save could not be stored, and the
+	-- pipeline's own notice would then say "saved" over the one that says so. Both parts go together once it is read.
+	local current = getSession()
+	local held = type(current) == "table" and current.modelPreferences or nil
+	-- The id as the save takes it: the session's, else the MSP runtime's, which a reconnect publishes a moment later.
+	-- resolveMcuId also writes that id into the session, as the save below would.
+	local id = type(current) == "table" and (current.mcu_id or (PowerModelPreferences and PowerModelPreferences.resolveMcuId(current)))
+	if id ~= nil and (type(held) ~= "table" or held.loadError ~= nil) then
+		if ctx and type(ctx.reportSave) == "function" then
+			ctx.reportSave({
+				title = pageText(ctx.i18n, "save_error_title", "Error"),
+				message = pageText(ctx.i18n, "save_refused", "Nothing on this page was saved") .. ": " .. modelSaveReason(ctx.i18n, "unread")
+			})
+		end
 		return false
 	end
 
-	batteryPrefs.voltage_drop_rate = ui.config.voltage_drop_rate
-	batteryPrefs.charge_drop_rate = ui.config.charge_drop_rate
-	batteryPrefs.sag_gain = ui.config.sag_gain
-
+	local session = getSession()
+	if type(session) ~= "table" then return false end
+	local batteryPrefs = getBatteryPrefs(session)
+	if batteryPrefs then
+		batteryPrefs.voltage_drop_rate = ui.config.voltage_drop_rate
+		batteryPrefs.charge_drop_rate = ui.config.charge_drop_rate
+		batteryPrefs.sag_gain = ui.config.sag_gain
+	end
+	-- Refused by the store where no board id is known (the guard above has the other cases).
 	local okPrefs, errPrefs = saveModelPreferences(session)
 
-	session.smartfuel_config = session.smartfuel_config or {}
-	session.smartfuel_config.smartfuel_mode = ui.config.firmware_mode
-	session.smartfuel_config.voltage_drop_rate = ui.config.voltage_drop_rate
-	session.smartfuel_config.charge_drop_rate = ui.config.charge_drop_rate
-	session.smartfuel_config.sag_gain = ui.config.sag_gain
-
-	if type(session.battery_config) == "table" then
-		session.battery_config.smartfuelRemoteSource = ui.config.firmware_mode
+	if session.smartfuel_config == nil then
+		logDebug("session record cleared by a read under way; saving from the one read before")
 	end
-
 	local ok, err = queueSmartfuelWrite()
 
 	-- Force smart calculator to pick up new config immediately.
@@ -495,7 +522,7 @@ function M.build(ctx)
 			get = function() return ui.config.voltage_drop_rate end,
 			set = getVoltageSetter(),
 			enabled = isTuningEnabled,
-			helpText = pageText(i18n, "help_voltage_drop_rate", "Limits how quickly filtered voltage may fall in voltage mode to reduce brief load-sag spikes affecting SmartFuel."),
+			helpText = pageText(i18n, "help_voltage_drop_rate", "Limits how fast the voltage track may fall, per cell, so a brief sag under load does not pull SmartFuel down; in VOLTAGE and COMBINED. 0 = no limit."),
 			helpTitle = pageText(i18n, "voltage_drop_rate", "Voltage drop rate"),
 			onHelp = getInlineHelpHandler(),
 			display = function(v) return tostring(v) .. " mV/s" end

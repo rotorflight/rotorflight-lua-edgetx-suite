@@ -1,0 +1,1 @@
+- **Dashboard theme labels that were English in every language are now translated: the arc maximum, the short profile titles, the head speed rows and the voltage heading (`widgets/dashboard`)** (#596)

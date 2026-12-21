@@ -767,10 +767,9 @@ local readValue
 local capExemptSource = nil
 
 -- Readings the packed status words also carry (rotorflight-firmware
--- src/main/telemetry/status.h). When the dedicated sensor is not there, the
--- value is taken from System Status / System Config instead, so firmware that
--- only sends the packed words still drives arm state, governor, rescue and profiles.
--- armflags is reduced to its ARMED bit, the only bit its readers use.
+-- src/main/telemetry/status.h). Where System Status / System Config arrive, the value is taken
+-- from them, whatever dedicated sensors the radio has; the dedicated sensor answers where the word
+-- does not. For armflags the word gives its ARMED bit only (armState below).
 local DERIVED = {
   armflags        = { word = "system_status", shift = 0,  mask = 0x1 },
   governor        = { word = "system_status", shift = 25, mask = 0xF },
@@ -780,23 +779,99 @@ local DERIVED = {
   battery_profile = { word = "system_config", shift = 6,  mask = 0x7 },
 }
 
-function Sensors.getValue(source)
-  local value = readValue(source)
-  if value ~= nil then return value end
-  -- The arming state's packed fallback is exempt from the first-search cap like `armflags` itself
-  -- (see the throttle in readValue): a board that sends no ARM row has its armed bit only there.
-  -- Marked only where that read can search: a word already adopted is read without one, and an
-  -- unspent mark would wait for some later search.
-  if source == "armflags" then
+-- Firmware that sends no words must not pay a word's search before every one of these sources: a
+-- word not seen yet is asked for on the first of WORD_TRY_READS reads, and on every read once it
+-- has answered.
+local WORD_TRY_READS = 24
+local wordSeen, wordTries = {}, {}
+
+local function wordField(derived, value)
+  if type(value) ~= "number" then return nil end
+  return (math.floor(value) >> derived.shift) & derived.mask
+end
+
+-- True once the radio has stopped receiving a word it did receive. readValue keeps answering with
+-- the last value of a path already adopted, and a value that old must not stand before a sensor of
+-- its own that still arrives.
+local function wordStopped(word)
+  local names = Sensors.search_paths[word]
+  for i = 1, 2 do
+    local arriving, stopped = telemetryValueIsLive(names[i])
+    if arriving then return false end
+    if stopped then return true end
+  end
+  return false
+end
+
+local function wordFirst(derived)
+  local word = derived.word
+  if not wordSeen[word] then
+    local tries = wordTries[word] or 0
+    wordTries[word] = (tries + 1) % WORD_TRY_READS
+    if tries ~= 0 then return nil end
+  end
+  if wordStopped(word) then return nil, true end
+  local value = wordField(derived, readValue(word))
+  wordSeen[word] = value ~= nil or nil
+  return value
+end
+
+-- The armed bit of the System Status word the radio is receiving now, nil when it is receiving
+-- none. Read off the radio under the word's CRSF and S.Port names rather than through readValue:
+-- this stands beside the flags' own read on every arm read, and it must neither wait for a search
+-- nor answer with a held value.
+local function wordArmed()
+  local getSrcV = _G.getSourceValue
+  if type(getSrcV) ~= "function" then return nil end
+  local names = Sensors.search_paths.system_status
+  for i = 1, 2 do
+    local name = names[i]
+    if duplicateNames ~= false then name = slotName(name) end
+    local ok, value, current = pcall(getSrcV, name)
+    if ok and current ~= false and type(value) == "number" then return math.floor(value) & 1 end
+  end
+  return nil
+end
+
+-- The arm state is armed when the word or the arming flags say so: the two arrive in frames of
+-- their own, so for a moment one still says disarmed while the other already says armed, and only
+-- armed is safe to be wrong about. So the word adds its bit to flags that say disarmed and changes
+-- nothing else: the flags keep their other bits, which a reader that compares the whole value sees.
+local function armState()
+  local own = readValue("armflags")
+  if type(own) ~= "number" then
+    -- The arming state's packed fallback is exempt from the first-search cap like `armflags` itself
+    -- (see the throttle in readValue): a board that sends no ARM row has its armed bit only there.
+    -- Marked only where that read can search, and spent by it either way: an unspent mark would
+    -- wait for some later search.
     local word = DERIVED.armflags.word
     if not (Sensors.active_paths and Sensors.active_paths[word]) then capExemptSource = word end
+    local value = wordField(DERIVED.armflags, readValue(word))
+    capExemptSource = nil
+    return value
   end
+  if math.floor(own) & 1 == 0 and wordArmed() == 1 then return math.floor(own) | 1 end
+  return own
+end
 
+function Sensors.getValue(source)
   local derived = DERIVED[source]
-  if not derived then return nil end
-  local word = readValue(derived.word)
-  if type(word) ~= "number" then return nil end
-  return bit32.band(bit32.rshift(math.floor(word), derived.shift), derived.mask)
+  if not derived then return readValue(source) end
+  if source == "armflags" then return armState() end
+  local value, stopped = wordFirst(derived)
+  if value ~= nil then return value end
+  value = readValue(source)
+  if value ~= nil then
+    if not stopped then return value end
+    local path = Sensors.active_paths and Sensors.active_paths[source]
+    local _, ownStopped = telemetryValueIsLive(path or Sensors.resolveName(source) or source)
+    if not ownStopped then return value end
+  end
+  -- The word's last value, where it ever answered: with both stopped the last reading stays the
+  -- word's, and a row the radio only kept from before says nothing.
+  local held = wordField(derived, readValue(derived.word))
+  if held ~= nil then return held end
+  return value
 end
 
 -- The value the telemetry decoder in this Lua state decoded for a source, when this state is the one
@@ -1115,13 +1190,17 @@ local function liveValue(source)
 end
 
 function Sensors.getLiveValue(source)
-  local value = liveValue(source)
-  if value ~= nil then return value end
   local derived = DERIVED[source]
-  if not derived then return nil end
+  if not derived then return liveValue(source) end
   local word = liveValue(derived.word)
-  if type(word) ~= "number" or word < 0 or word > 0x7fffffff or word % 1 ~= 0 then return nil end
-  return (word >> derived.shift) & derived.mask
+  if type(word) ~= "number" or word < 0 or word > 0x7fffffff or word % 1 ~= 0 then return liveValue(source) end
+  local value = (word >> derived.shift) & derived.mask
+  if value == 0 and source == "armflags" then
+    -- As in armState: armed from either source.
+    local own = liveValue(source)
+    if type(own) == "number" then value = math.floor(own) & 1 end
+  end
+  return value
 end
 
 -- Flush cached sensor paths and miss / probe timers (e.g. on model disconnect/reconnect).
@@ -1139,6 +1218,7 @@ function Sensors.reset(reason)
   -- the next connect rather than at the next start.
   debugEnabled = nil
   capExemptSource = nil
+  wordSeen, wordTries = {}, {}
   -- These lines say once per connection which source was taken or missed, not once per start.
   loggedSources = {}
   if Sensors.active_paths then

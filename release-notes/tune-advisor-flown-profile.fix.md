@@ -1,0 +1,1 @@
+- **Tune Advisor saves a flight under the PID and rate profile it was flown on, when the firmware names it, and says so after landing on others (`flight_tuning/tune_advisor`)**

@@ -25,7 +25,7 @@ so it matches the code it was generated from.
   an entry (`id`, `title`, `menuId`, `icon`, `row`, `col`) are left out. What a condition
   does is not explained here.
 
-**142 entries, 120 of them open a page, 96 of those pages are documented.**
+**149 entries, 126 of them open a page, 107 of those pages are documented.**
 
 ## Diagrams
 
@@ -72,23 +72,25 @@ flowchart LR
   n0 --> n14
   n15["Helicopter Setup"]:::menu
   n14 --> n15
-  n16["System"]:::section
-  n17["Tools"]:::menu
-  n16 --> n17
-  n18["Diagnostics"]:::menu
+  n16["Alerts Setup"]:::menu
+  n14 --> n16
+  n17["System"]:::section
+  n18["Tools"]:::menu
   n17 --> n18
-  n19["Logs"]:::documented
-  n16 --> n19
-  n20["Settings"]:::menu
-  n16 --> n20
-  n21["Dashboard"]:::menu
-  n20 --> n21
-  n22["Audio"]:::undocumented
-  n20 --> n22
-  n23["Events"]:::undocumented
-  n22 --> n23
-  n24["Developer"]:::menu
-  n16 --> n24
+  n19["Diagnostics"]:::menu
+  n18 --> n19
+  n20["Logs"]:::documented
+  n17 --> n20
+  n21["Settings"]:::menu
+  n17 --> n21
+  n22["Dashboard"]:::menu
+  n21 --> n22
+  n23["Audio"]:::undocumented
+  n21 --> n23
+  n24["Events"]:::undocumented
+  n23 --> n24
+  n25["Developer"]:::menu
+  n17 --> n25
   classDef section stroke:#78909c,stroke-width:3px,font-weight:bold
   classDef menu stroke:#1e88e5,stroke-width:2px
   classDef documented stroke:#43a047,stroke-width:2px
@@ -183,15 +185,15 @@ flowchart LR
   n15 --> n18
   n19["Beepers"]:::menu
   n15 --> n19
-  n20["Configuration"]:::undocumented
+  n20["Configuration"]:::documented
   n19 --> n20
-  n21["ESC Beacon"]:::undocumented
+  n21["ESC Beacon"]:::documented
   n19 --> n21
   n22["Blackbox"]:::menu
   n15 --> n22
   n23["Configuration"]:::undocumented
   n22 --> n23
-  n24["Logging"]:::undocumented
+  n24["Logging"]:::documented
   n22 --> n24
   n25["Status"]:::documented
   n22 --> n25
@@ -201,7 +203,7 @@ flowchart LR
   n0 --> n27
   n28["Battery"]:::documented
   n27 --> n28
-  n29["Alerts"]:::undocumented
+  n29["Alerts"]:::documented
   n27 --> n29
   n30["Sources"]:::documented
   n27 --> n30
@@ -315,6 +317,20 @@ flowchart LR
   n1 --> n21
   n22["Setup history"]:::documented
   n1 --> n22
+  n23["Alerts Setup"]:::menu
+  n0 --> n23
+  n24["Complete setup"]:::documented
+  n23 --> n24
+  n25["1. Battery"]:::documented
+  n23 --> n25
+  n26["2. Link"]:::documented
+  n23 --> n26
+  n27["3. ESC #amp; Temps"]:::documented
+  n23 --> n27
+  n28["4. Flight States"]:::documented
+  n23 --> n28
+  n29["5. Connect #amp; Switching"]:::documented
+  n23 --> n29
   classDef section stroke:#78909c,stroke-width:3px,font-weight:bold
   classDef menu stroke:#1e88e5,stroke-width:2px
   classDef documented stroke:#43a047,stroke-width:2px
@@ -425,7 +441,7 @@ flowchart LR
   n0["Developer"]:::menu
   n1["MSP Speed"]:::documented
   n0 --> n1
-  n2["API Tester"]:::undocumented
+  n2["API Tester"]:::documented
   n0 --> n2
   n3["MSP Experiments"]:::undocumented
   n0 --> n3
@@ -481,16 +497,16 @@ Section `configuration`.
 | Setup &rsaquo; Controls &rsaquo; Adjustments | `adjustments` | `setup_controls_adjustments_page` | `setup/controls/adjustments` | [setup/controls/adjustments.md](../pages/setup/controls/adjustments.md) | `lockedWhileArmed = true` |
 | Setup &rsaquo; Controls &rsaquo; Failsafe | `failsafe` | `setup_controls_failsafe_page` | `setup/controls/failsafe` | [setup/controls/failsafe.md](../pages/setup/controls/failsafe.md) | `lockedWhileArmed = true` |
 | Setup &rsaquo; Controls &rsaquo; Beepers | `beepers` | `beepers_menu` | menu, 2 entries | &mdash; | &mdash; |
-| Setup &rsaquo; Controls &rsaquo; Beepers &rsaquo; Configuration | `configuration` | `setup_controls_beepers_configuration_page` | `setup/controls/beepers/configuration` | **none** | `lockedWhileArmed = true` |
-| Setup &rsaquo; Controls &rsaquo; Beepers &rsaquo; ESC Beacon | `dshot` | `setup_controls_beepers_dshot_page` | `setup/controls/beepers/dshot` | **none** | `lockedWhileArmed = true` |
+| Setup &rsaquo; Controls &rsaquo; Beepers &rsaquo; Configuration | `configuration` | `setup_controls_beepers_configuration_page` | `setup/controls/beepers/configuration` | [setup/controls/beepers/configuration.md](../pages/setup/controls/beepers/configuration.md) | `lockedWhileArmed = true` |
+| Setup &rsaquo; Controls &rsaquo; Beepers &rsaquo; ESC Beacon | `dshot` | `setup_controls_beepers_dshot_page` | `setup/controls/beepers/dshot` | [setup/controls/beepers/dshot.md](../pages/setup/controls/beepers/dshot.md) | `lockedWhileArmed = true` |
 | Setup &rsaquo; Controls &rsaquo; Blackbox | `blackbox` | `blackbox_menu` | menu, 3 entries | &mdash; | &mdash; |
 | Setup &rsaquo; Controls &rsaquo; Blackbox &rsaquo; Configuration | `configuration` | `setup_controls_blackbox_configuration_page` | `setup/controls/blackbox/configuration` | **none** | `lockedWhileArmed = true` |
-| Setup &rsaquo; Controls &rsaquo; Blackbox &rsaquo; Logging | `logging` | `setup_controls_blackbox_logging_page` | `setup/controls/blackbox/logging` | **none** | `lockedWhileArmed = true` |
+| Setup &rsaquo; Controls &rsaquo; Blackbox &rsaquo; Logging | `logging` | `setup_controls_blackbox_logging_page` | `setup/controls/blackbox/logging` | [setup/controls/blackbox/logging.md](../pages/setup/controls/blackbox/logging.md) | `lockedWhileArmed = true` |
 | Setup &rsaquo; Controls &rsaquo; Blackbox &rsaquo; Status | `status` | `setup_controls_blackbox_status_page` | `setup/controls/blackbox/status` | [setup/controls/blackbox/status.md](../pages/setup/controls/blackbox/status.md) | `lockedWhileArmed = true` |
 | Setup &rsaquo; Controls &rsaquo; Stats | `stats` | `setup_controls_stats_page` | `setup/controls/stats` | **none** | `lockedWhileArmed = true` |
 | Setup &rsaquo; Power | `power` | `power_menu` | menu, 5 entries | &mdash; | &mdash; |
 | Setup &rsaquo; Power &rsaquo; Battery | `battery` | `setup_power_battery_page` | `setup/power/battery` | [setup/power/battery.md](../pages/setup/power/battery.md) | `lockedWhileArmed = true` |
-| Setup &rsaquo; Power &rsaquo; Alerts | `alerts` | `setup_power_alerts_page` | `setup/power/alerts` | **none** | &mdash; |
+| Setup &rsaquo; Power &rsaquo; Alerts | `alerts` | `setup_power_alerts_page` | `setup/power/alerts` | [setup/power/alerts.md](../pages/setup/power/alerts.md) | &mdash; |
 | Setup &rsaquo; Power &rsaquo; Sources | `sources` | `setup_power_sources_page` | `setup/power/sources` | [setup/power/sources.md](../pages/setup/power/sources.md) | `lockedWhileArmed = true` |
 | Setup &rsaquo; Power &rsaquo; SmartFuel | `smartfuel` | `setup_power_smartfuel_page` | `setup/power/smartfuel` | [setup/power/smartfuel.md](../pages/setup/power/smartfuel.md) | `minApiVersion = { 12, 0, 9 }`, `lockedWhileArmed = true` |
 | Setup &rsaquo; Power &rsaquo; Preferences | `preferences` | `setup_power_preferences_page` | `setup/power/preferences` | [setup/power/preferences.md](../pages/setup/power/preferences.md) | &mdash; |
@@ -519,8 +535,8 @@ Section `configuration`.
 | Setup &rsaquo; Governor &rsaquo; Bypass Curve | `curves` | `setup_governor_curves_page` | `setup/governor/curves` | [setup/governor/curves.md](../pages/setup/governor/curves.md) | `lockedWhileArmed = true` |
 | Setup &rsaquo; Model | `model` | `setup_model_page` | `setup/model` | [setup/model.md](../pages/setup/model.md) | `enabledWhen = "fblConnected"`, `lockedWhileArmed = true` |
 | Setup &rsaquo; GPS | `gps` | `setup_gps_page` | `setup/gps` | **none** | `lockedWhileArmed = true` |
-| Wizards | `wizards` | `wizards_menu` | menu, 1 entry | &mdash; | `enabledWhen = "fblConnected"`, `visibleWhen = "previewSetupWizard"`, `lockedWhileArmed = true` |
-| Wizards &rsaquo; Helicopter Setup | `helicopter_setup` | `helicopter_setup_menu` | menu, 21 entries | &mdash; | `enabledWhen = "fblConnected"`, `lockedWhileArmed = true`, `minApiVersion = { 12, 0, 10 }`, menu: `help = "@i18n(app.modules.helicopter_setup.menuHelp)@"` |
+| Wizards | `wizards` | `wizards_menu` | menu, 2 entries | &mdash; | &mdash; |
+| Wizards &rsaquo; Helicopter Setup | `helicopter_setup` | `helicopter_setup_menu` | menu, 21 entries | &mdash; | `enabledWhen = "fblConnected"`, `visibleWhen = "previewSetupWizard"`, `lockedWhileArmed = true`, `minApiVersion = { 12, 0, 10 }`, menu: `help = "@i18n(app.modules.helicopter_setup.menuHelp)@"` |
 | Wizards &rsaquo; Helicopter Setup &rsaquo; Complete setup | `all` | `helicopter_setup_page` | `helicopter_setup` | [helicopter_setup.md](../pages/helicopter_setup.md) | `enabledWhen = "fblConnected"`, `lockedWhileArmed = true`, `minApiVersion = { 12, 0, 10 }` |
 | Wizards &rsaquo; Helicopter Setup &rsaquo; 1. Board orientation | `step_01` | `helicopter_setup_step_01_page` | `helicopter_setup` | [helicopter_setup.md](../pages/helicopter_setup.md) | `doneWhen = helicopterStepDone ( 1 )`, `enabledWhen = "fblConnected"`, `lockedWhileArmed = true`, `minApiVersion = { 12, 0, 10 }` |
 | Wizards &rsaquo; Helicopter Setup &rsaquo; 2. Receiver | `step_02` | `helicopter_setup_step_02_page` | `helicopter_setup` | [helicopter_setup.md](../pages/helicopter_setup.md) | `doneWhen = helicopterStepDone ( 2 )`, `enabledWhen = "fblConnected"`, `lockedWhileArmed = true`, `minApiVersion = { 12, 0, 10 }` |
@@ -542,6 +558,13 @@ Section `configuration`.
 | Wizards &rsaquo; Helicopter Setup &rsaquo; 18. Gyro check | `step_18` | `helicopter_setup_step_18_page` | `helicopter_setup` | [helicopter_setup.md](../pages/helicopter_setup.md) | `doneWhen = helicopterStepDone ( 18 )`, `enabledWhen = "fblConnected"`, `lockedWhileArmed = true`, `minApiVersion = { 12, 0, 10 }` |
 | Wizards &rsaquo; Helicopter Setup &rsaquo; 19. Finish | `step_19` | `helicopter_setup_step_19_page` | `helicopter_setup` | [helicopter_setup.md](../pages/helicopter_setup.md) | `doneWhen = helicopterStepDone ( 19 )`, `enabledWhen = "fblConnected"`, `lockedWhileArmed = true`, `minApiVersion = { 12, 0, 10 }` |
 | Wizards &rsaquo; Helicopter Setup &rsaquo; Setup history | `history` | `helicopter_setup_history_page` | `helicopter_setup` | [helicopter_setup.md](../pages/helicopter_setup.md) | `enabledWhen = "fblConnected"`, `lockedWhileArmed = true`, `minApiVersion = { 12, 0, 10 }` |
+| Wizards &rsaquo; Alerts Setup | `alerts_setup` | `alerts_setup_menu` | menu, 6 entries | &mdash; | `lockedWhileArmed = true` |
+| Wizards &rsaquo; Alerts Setup &rsaquo; Complete setup | `all` | `alerts_setup_page` | `alerts_setup` | [alerts_setup.md](../pages/alerts_setup.md) | `lockedWhileArmed = true` |
+| Wizards &rsaquo; Alerts Setup &rsaquo; 1. Battery | `step_01` | `alerts_setup_step_01_page` | `alerts_setup` | [alerts_setup.md](../pages/alerts_setup.md) | `lockedWhileArmed = true` |
+| Wizards &rsaquo; Alerts Setup &rsaquo; 2. Link | `step_02` | `alerts_setup_step_02_page` | `alerts_setup` | [alerts_setup.md](../pages/alerts_setup.md) | `lockedWhileArmed = true` |
+| Wizards &rsaquo; Alerts Setup &rsaquo; 3. ESC & Temps | `step_03` | `alerts_setup_step_03_page` | `alerts_setup` | [alerts_setup.md](../pages/alerts_setup.md) | `lockedWhileArmed = true` |
+| Wizards &rsaquo; Alerts Setup &rsaquo; 4. Flight States | `step_04` | `alerts_setup_step_04_page` | `alerts_setup` | [alerts_setup.md](../pages/alerts_setup.md) | `lockedWhileArmed = true` |
+| Wizards &rsaquo; Alerts Setup &rsaquo; 5. Connect & Switching | `step_05` | `alerts_setup_step_05_page` | `alerts_setup` | [alerts_setup.md](../pages/alerts_setup.md) | `lockedWhileArmed = true` |
 
 ## System
 
@@ -590,7 +613,7 @@ Section `system`.
 | Settings &rsaquo; Shortcuts | `shortcuts` | `settings_shortcuts_page` | no page file and no entries | &mdash; | `enabled = false`, `hideWhenDisabled = true` |
 | Developer | `developer` | `developer_menu` | menu, 4 entries | &mdash; | `enabledWhen = "developerTools"`, `hideWhenDisabled = true` |
 | Developer &rsaquo; MSP Speed | `msp_speed` | `developer_msp_speed_page` | `developer/msp_speed` | [developer/msp_speed.md](../pages/developer/msp_speed.md) | `enabledWhen = "fblConnected"`, `lockedWhileArmed = true` |
-| Developer &rsaquo; API Tester | `api_tester` | `developer_api_tester_page` | `developer/api_tester` | **none** | `enabledWhen = "fblConnected"`, `lockedWhileArmed = true` |
+| Developer &rsaquo; API Tester | `api_tester` | `developer_api_tester_page` | `developer/api_tester` | [developer/api_tester.md](../pages/developer/api_tester.md) | `enabledWhen = "fblConnected"`, `lockedWhileArmed = true` |
 | Developer &rsaquo; MSP Experiments | `msp_experiments` | `developer_msp_experiments_page` | `developer/msp_experiments` | **none** | `enabledWhen = "fblConnected"`, `lockedWhileArmed = true` |
 | Developer &rsaquo; Settings | `developer_settings` | `developer_settings_page` | `developer/developer_settings` | [developer/developer_settings.md](../pages/developer/developer_settings.md) | &mdash; |
 

@@ -1,0 +1,7 @@
+{
+  "id": "save-pipeline-stopped",
+  "name": "A save ends after an instruction-limit stop",
+  "commands": [
+    "lua5.3 bin/msp/verify_save_pipeline_stopped.lua"
+  ]
+}

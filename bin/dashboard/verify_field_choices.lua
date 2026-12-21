@@ -322,7 +322,9 @@ local Common = {
   saveFailureReason = function(_, reason) return reason end,
   resetPageState = function() end,
   createFormRuntime = function()
-    return { setRequestRebuild = function() end, markDirty = function() end }
+    return { setRequestRebuild = function() end, markDirty = function() end,
+      getBoolGetter = function() return function() return true end end,
+      getBoolSetter = function() return function() end end }
   end,
 }
 local commonChunk = function() return Common end
@@ -339,6 +341,8 @@ Controls.appendSectionHeader = function() end
 local defaultTheme = { path = "system/default", name = "Default",
   configurePath = CORE .. "widgets/dashboard/themes/default/configure.lua" }
 DashboardLib.listThemes = function() return { defaultTheme } end
+-- The page takes the theme scan in steps; here it is already through.
+DashboardLib.newThemeScan = function() return { themes = { defaultTheme }, step = function() return true end } end
 DashboardLib.getConfigurableThemes = function(themes) return themes end
 local postKey = postRows[1].key
 local modelDashboard = { overrides = true,
@@ -347,6 +351,18 @@ local radio = { dashboard = { model_overrides = true, [PREFIX .. postKey] = post
 _G.rfsuite.preferences = radio
 _G.rfsuite.session = { mcu_id = "0123456789ABCDEF01234567", modelPreferences = { dashboard = modelDashboard } }
 local overrides = assert(loadfile(SRC .. "app/pages/settings/dashboard/overrides/page.lua"))()
+-- The connected model's page, as a tap on its row in the list opens it.
+do
+  local ui
+  for i = 1, 200 do
+    local name, value = debug.getupvalue(overrides.build, i)
+    if not name then break end
+    if name == "ui" then ui = value end
+  end
+  assert(ui, "the page's own state was not found (instrument)")
+  ui.view = "model"
+  ui.record = { mcuId = "0123456789ABCDEF01234567", name = "Test" }
+end
 local children = {}
 overrides.build({ children = children, preferences = radio, x = 0, y = 0, w = 800 })
 local text = {}

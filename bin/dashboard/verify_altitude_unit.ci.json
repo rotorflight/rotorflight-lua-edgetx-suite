@@ -1,0 +1,8 @@
+{
+  "id": "dashboard-altitude-unit",
+  "name": "Dashboard altitude unit",
+  "commands": [
+    "lua5.3 bin/dashboard/verify_altitude_unit.lua"
+  ],
+  "step": "Check the altitude readouts follow the Altitude Unit setting and fit their tiles"
+}

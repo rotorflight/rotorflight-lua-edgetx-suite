@@ -10,9 +10,14 @@ The suite provides spoken voice alerts and tone callouts for flight telemetry, b
 
 *System* → *Settings* → *Audio* → *Events*
 
+Most of these rows can be set by topic with the [Alerts Setup](../pages/alerts_setup.md) under
+*Configuration* → *Wizards*: it draws these pages' rows and saves them with these pages' own save. The
+*Raise Volume* rows are not among them.
+
 The ten category pages share a common configuration table (`preferences.audio_events`), stored with the radio in `/SCRIPTS/RFSUITE/user/preferences.lua` with model-specific overrides (such as the ESC temperature levels) in each flight controller's own file beside it. See [Configuration files](../reference/configuration-files.md).
 
 A save that cannot be stored reports *Save failed* with the reason: *the settings file could not be written to the SD card* where the card refused a file, and *model settings store not available* where the part of the suite that writes the model's own file could not be loaded.
+If the model's settings have not been read from the SD card, a save of its own ESC temperature levels is refused and asks you to reconnect the flight controller, then open the page again.
 
 ---
 
@@ -20,9 +25,11 @@ A save that cannot be stored reports *Save failed* with the reason: *the setting
 
 Every row on these pages has a `?` button beside its control, which opens a short explanation of that row. The `?` in the page header says what the page is for.
 
+A switch that other rows are drawn under (an alert's own switch, which brings its *Raise Volume* row, and the Governor page's switch, which brings the announced states) redraws the page when it is changed, and the rotary focus starts again at the first row. Every other switch and every choice changes only its own row, so the next turn of the wheel goes on from there. A row that depends on a switch without being drawn under it is greyed while that switch is off; on the SmartFuel page *Callout %*, *Finer below*, *Haptic* and, with *Finer below* set, *Finer step* are not greyed, but take no change while *SmartFuel* is off.
+
 ### 1. On Connect
 
-What is said once when a model connects. On a quick connect the model's name and the pack check come on the first pass after the connection (the dashboard starts its announcements once the battery configuration has been read from the flight controller), the battery capacity one pass later, and the SmartFuel level last; on a slow connect the battery capacity can come before the pack check. The rows are listed in the quick-connect order.
+What is said once when a model connects. On a quick connect the model's name and the pack check come on the first pass after the connection (the dashboard starts its announcements once the battery configuration has been read from the flight controller), the battery capacity one pass later, and the SmartFuel level last; on a slow connect the battery capacity can come before the pack check. Where the battery configuration is only read when it is asked again after the connect (see *Voltage alert* below), the pack check and the battery capacity come once it is read -- unless *Setup* → *Power* → *Battery* or *Sources* was opened in the dashboard before that and its own read had not answered by the time the announcements ran: the pack check can then be judged against 4.10 V per cell and the capacity callout name the profile number, and what was judged or said that way is not taken back when the configuration arrives. The rows are listed in the quick-connect order.
 
 | Setting | Switch / Key | Default | Scope | Description |
 | --- | --- | --- | --- | --- |
@@ -30,7 +37,7 @@ What is said once when a model connects. On a quick connect the model's name and
 | Pack Not Full | `pack_not_full` | Off | Radio | Once when the model connects: a warning when the pack's voltage per cell is below the flight controller's *Full cell voltage* (*Setup* → *Power* → *Battery*; on firmware with cell voltages per battery profile, the active profile's) less the margin below. The voltage is spoken as set under *Voltage* → *Announce as*: the pack voltage by default, or the voltage per cell. Judged once per connection and then latched. The verdict is taken whether or not this announcement is on, and a dashboard theme can draw it -- Urban colours its fuel gauge orange instead of green for a pack that was not full. |
 | Margin (mV/cell) | `pack_not_full_margin` | 0 mV | Radio | How far below *Full cell voltage* a cell may be and still count as full (0 to 500 mV per cell). At 0 a pack counts as full from *Full cell voltage* up, which is the flight controller's own rule for its "battery not full" warning. A settings file saved before this default changed keeps the margin it holds (100 mV until then). It applies to the verdict a dashboard theme draws as well; the row can be edited only while *Pack Not Full* is on, and the value set there stays in force when it is switched off. |
 | Battery Capacity | `battery_profile` | On | Radio | Speaks the capacity of the active battery profile in mAh (e.g. "Battery 5000 mAh") when the model connects and whenever the battery profile changes; the profile number when that profile has no capacity set. Needs the Battery Profile sensor (97) or System Config (121); without either, nothing is spoken on connect. |
-| SmartFuel | `initial_fuel` | On | Radio | Speaks the remaining SmartFuel percentage (e.g. "Battery 95%") once after the model connects. Independent of the *SmartFuel* switch on the SmartFuel page, which governs the descending callouts and the empty alarm. |
+| SmartFuel | `initial_fuel` | On | Radio | Speaks the remaining SmartFuel percentage (e.g. "Battery 95%") once after the model connects. Independent of the *SmartFuel* switch on the SmartFuel page, which governs the descending callouts and the empty alarm. With *Main Power Lost* on it waits while a pack falling away holds the battery warnings back (see *Main Power Lost* below). |
 
 #### When the SmartFuel Level Is Spoken
 To prevent spurious "Battery 0%" announcements at startup:
@@ -59,7 +66,7 @@ Monitors the main pack voltage and the model's power supply.
 
 | Setting | Switch / Key | Default | Scope | Description |
 | --- | --- | --- | --- | --- |
-| Voltage alert | `voltage_alert` | On | Radio | Voice alert when the pack voltage drops below the warning threshold, the flight controller's warning cell voltage times the cell count. The voltage the alert fired at is spoken with it, as set under *Announce as*. Without a cell count -- the flight controller set to detect it and no pack detected yet -- there is no threshold and the alert stays silent. A pack voltage below half a cell never sets a count, but a count already held for a pack that was detected is kept, so the alert keeps that pack's threshold when the pack is pulled or collapses. |
+| Voltage alert | `voltage_alert` | On | Radio | Voice alert when the pack voltage drops below the warning threshold, the flight controller's warning cell voltage times the cell count. The voltage the alert fired at is spoken with it, as set under *Announce as*. Without a cell count -- the flight controller set to detect it and no pack detected yet -- there is no threshold and the alert stays silent. The same holds while the flight controller's battery configuration has not been read (opening *Setup* → *Power* → *Battery* or *Sources* meanwhile leaves an empty configuration in its place until the page's own read answers, and the alert then takes 3.50 V per cell): if its read at connect goes unanswered, the suite asks again while the model is connected and disarmed -- 5 seconds after the connect, or without that wait where a configuration from before a disconnect has been taken back; a request not answered within 5 seconds is followed by the next after a pause that doubles each time, up to a minute -- until it is answered or until the model is first armed on that connection. Armed before an answer, that flight has no warning line from the flight controller's configuration, and nothing is asked again until the connection ends (an arm that interrupts the read at connect itself is different: that read is made after the disarm) -- a model whose flight controller stays powered across a pack swap (a backup supply) keeps the connection, and so keeps going without it; the next connection reads the configuration again. Where the cell count is worked out from the pack voltage (the flight controller set to detect it and no *Cel#* sensor on the radio) and the configuration came late, the count was worked out with 4.20 V per cell; for a pack that is charged to another voltage it can be one cell off, and the threshold with it, until the next connection. A pack voltage below half a cell never sets a count, but a count already held for a pack that was detected is kept, so the alert keeps that pack's threshold when the pack is pulled or collapses. |
 | Raise Volume | `voltage_raise` | On | Radio | *Master volume* mode only -- see *Raise Volume* below. The alert's critical level -- the pack held below the flight controller's minimum cell voltage times the cell count for *Hold* -- is spoken at the *Alert Level*, until the alert clears; before it is reached, the warning is spoken at the normal level. |
 | Hold | `voltage_hold` | 2 s | Radio | How long the reading has to stay below the warning threshold before the alert speaks (0 to 10 s). A hold of 0 announces on the first reading below the level, which is the behaviour before this setting existed. |
 | Reset (mV/cell) | `voltage_reset` | 100 mV | Radio | How far above the warning threshold the pack has to come back, in millivolts per cell, before the alert counts as cleared (50 to 500 mV per cell, in steps of 50). Editable while *Voltage alert* is on. |
@@ -68,7 +75,7 @@ Monitors the main pack voltage and the model's power supply.
 | Announce as | `voltage_announce` | Pack | Radio | How a flight pack voltage is spoken: *Pack* says the pack voltage with one decimal, *Cell* the voltage per cell with two. It applies to the voltage alert, to the pack coming back after *Main power lost*, and to *Pack Not Full* on the *On Connect* page. The BEC voltage spoken with *Main power lost*, and the BEC / receiver alerts of *Setup* → *Power* → *Alerts*, are not flight pack readings and are spoken as they are. Where no cell count is known, the pack voltage is spoken. |
 | Repeat | `voltage_repeat` | Until cleared | Radio | How often an alert on this page speaks while its condition holds -- see *Repeat and Haptic* below. |
 | Haptic | `voltage_haptic` | On | Radio | Transmitter vibration alongside the voltage, main power and BEC / receiver alerts. |
-| Raise Volume BEC/RX | `bec_rx_raise` | On | Radio | *Master volume* mode only -- see *Raise Volume* below. The BEC / receiver alert set up under *Setup* → *Power* → *Alerts* is spoken at the *Alert Level*. One switch for both, since only one of them is on at a time. |
+| Raise Volume BEC/RX | `bec_rx_raise` | On | Radio | *Master volume* mode only -- see *Raise Volume* below. The BEC / receiver alert set up under *Setup* → *Power* → *Alerts* ([its page](../pages/setup/power/alerts.md)) is spoken at the *Alert Level*. One switch for both, since only one of them is on at a time. |
 
 #### Sag Under Load, and a Pack That Is Genuinely Gone
 - **Warning threshold:** it is not set on this page. It is the flight controller's own `vbatwarningcellvoltage` times the cell count, so the alert and the flight controller judge the same pack.
@@ -76,7 +83,12 @@ Monitors the main pack voltage and the model's power supply.
 - **Reset (`voltage_reset`):** the alert counts as cleared -- which starts a fresh *Repeat* count, as the step into the critical level below also does -- only once the pack is back above the warning threshold plus this margin per cell. The margin is per cell because the threshold is: 100 mV per cell is 0.3 V on a 3S pack and 1.2 V on 12S. Before this setting the margin was a fixed 0.5 V for any pack, which is 0.17 V per cell on 3S but 0.04 V on 12S, so on a 12S pack the recovery after a sag could end the episode and a *Repeat* of *Once* speak again at every sag. Announcements stay at least 10 seconds apart either way, except the step into the critical level below, which is spoken at once.
 - **Announce as (`voltage_announce`):** the voltage per cell reads the same on every pack, so a pilot who flies several pack sizes hears one number to judge. It is the pack voltage divided by the cell count the warning threshold uses -- the flight controller's configured cell count, or the detected one where the configuration says auto -- not a separate sensor.
 - **The critical level (`vbatmincellvoltage`):** the flight controller's minimum cell voltage times the cell count, the level its own Battery page calls the alarm. Once the pack has also stayed under that line for *Hold*, the alert enters its critical level the way the temperature and link quality alerts do: the same announcement is made at once, even within 10 seconds of the warning's, and the *Repeat* count starts again, so a *Repeat* of *Once* says it a second time. The critical level stays until the alert clears (the pack back above the warning threshold plus *Reset*), so a pack recovering for a moment between two pulls does not announce it anew. Only the critical level raises the master volume (*Raise Volume* above). Where the board sends no minimum, 3.30 V per cell is taken, that page's default; a minimum above the warning threshold is taken as the warning threshold.
-- **Main Power Lost (`main_power_lost`):** for a setup with a backup guard or a separate receiver battery. It needs the pack to have read a real voltage since the connection began, to read as gone rather than merely low, and a BEC voltage beside it -- without one there is nothing left to say anything is still powered. It repeats every 10 seconds while the pack stays away, and announces once more, with the pack voltage as set under *Announce as*, when the pack comes back. Those three tests are also what the dashboard publishes as `state.mainPowerLost` for a theme to draw ([dashboard themes](../developer/dashboard-themes.md)) -- one definition, so a screen and the announcement cannot disagree. The switch on this page governs the announcement alone; a theme drawing the condition does so whether or not anything is spoken.
+- **Main Power Lost (`main_power_lost`):** for a setup with a backup guard or a separate receiver battery. It needs the pack to have read a real voltage since the connection began, to read as gone rather than merely low, and a BEC voltage beside it -- without one there is nothing left to say anything is still powered. An unplugged pack does not read 0 V at once: the speed controller's capacitors discharge slowly and the reading passes every battery threshold on the way down. So the pack counts as gone in any of three ways:
+  - it reads 1.0 V or less in total;
+  - it reads 2.0 V per cell or less, once it has read at least 3.0 V per cell in this connection with the same cell count (6S: 12.0 V). No flight pack gets that low, even under load. A cell count the suite only guesses from the voltage changes as the reading falls, so on a model with the flight controller set to detect the count and no cell count sensor this test rarely applies;
+  - it keeps falling while the current reads 1 A or less -- what an unplugged pack does while the capacitors discharge, where a pack only drops under load and recovers without it. A wobble of one telemetry step is not a fall. Disarmed this is enough on its own. Armed, or on a model that sends no arm state, it also needs a current sensor that has shown a load in this connection, so the sag of a spool-up on a model whose current always reads 0 is not taken for a lost pack; such a model gets the two voltage tests only.
+
+  While the pack is falling away or gone, the *Voltage alert* and the SmartFuel callouts (the steps and the empty alarm) stay quiet, and the one-time fuel callout of a fresh connection waits until they may sound again, so the first thing the pilot hears after unplugging is *Main power lost* rather than a run of low-voltage and *Battery empty* callouts -- when the pack is unplugged disarmed, or armed on a model whose current sensor has shown a load in this connection; otherwise they can sound until the pack reaches the 2.0 V per cell line, or 1.0 V where that test does not apply (no cell count known, or a guessed one that changed on the way down). A Low voltage warning or a fuel step that falls due before the fall is recognised -- two per cent below the resting voltage, at least 0.3 V -- can still be spoken first, as with a pack resting just above the warning line and *Hold* at 0. A fall is given up when a reading finds no new lowest value two seconds or more after the last one, so a pack that takes longer than that to read lower again is usually not recognised as falling. With *Main Power Lost* off nothing is held back and they sound as before. It repeats every 10 seconds while the pack stays away, as often as the voltage alert's *Repeat* allows, and announces once more, with the pack voltage as set under *Announce as*, when the pack comes back: above 2.0 V per cell where that test applied, above 1.0 V otherwise, and -- where the falling pattern found it -- once the voltage is back 1 V above its lowest reading or the current shows a load again. Those tests are also what the dashboard publishes as `state.mainPowerLost` for a theme to draw ([dashboard themes](../developer/dashboard-themes.md)) -- one definition, so a screen and the announcement cannot disagree. The switch on this page governs the announcement alone; a theme drawing the condition does so whether or not anything is spoken.
 
 ### 5. Profiles
 
@@ -84,6 +96,8 @@ Monitors the main pack voltage and the model's power supply.
 | --- | --- | --- | --- | --- |
 | PID profile | `pid_profile` | On | Radio | Announces the PID profile index when switched (e.g. "Profile 1"). |
 | Rate profile | `rate_profile` | On | Radio | Announces the rate profile index when switched (e.g. "Rate 1"). |
+
+Only a switch is spoken. The PID and rate profile the model is on when it connects -- after a reconnect and after a telemetry recovery too -- are taken without an announcement, however long their sensors take to answer.
 
 ### 6. ESC & MCU Temperature
 
@@ -138,14 +152,18 @@ set to Fahrenheit under [Localization](../pages/settings/localization.md) the pa
 °F -- each step is still one degree Celsius, so they move in steps of about 2 °F -- and both
 alerts speak the temperature in °F.
 
-The ESC levels are stored with the model while a flight controller is connected -- the rows then
-read *Warning [Model]* and *Critical [Model]* -- and are otherwise the radio-wide defaults that every
+The ESC levels are stored with the model while a flight controller is connected -- the rows
+read *Warning [Model]* and *Critical [Model]* while the levels shown are a model's -- and are otherwise the radio-wide defaults that every
 model without a value of its own reads. Each level is taken from the model where the model has one
 and from the radio where it has not. The MCU levels are always radio-wide.
 
 When the model's file cannot be written, *Save* reports the failure and the model goes on with the
 levels it had before. The page still shows the number that was entered, so saving again writes
 it once the file can be written.
+
+A level changed while the rows read *[Model]* is saved only for that model, and one changed while they
+do not only as the radio's, with no model there. If that has changed by the time of *Save*, see
+[Settings kept for the model](../reference/saving.md#settings-kept-for-the-model).
 
 #### ESC load
 
@@ -209,9 +227,11 @@ Callouts of the SmartFuel level while the model is connected. The flight control
 | Callout % | `fuel_callout_percent` | Every 10% | Radio | The steps at which the falling level is spoken, each once: *Only at 10%*, or every 5%, 10%, 20%, 25% or 50%. |
 | Finer below | `fuel_finer_below` | Off | Radio | The level from which the steps become finer: *Off*, or 10%, 15%, 20%, 25%, 30%, 40% or 50% -- see *Finer Steps Near the End* below. |
 | Finer step | `fuel_finer_step` | Every 5% | Radio | The step below *Finer below*: every 1%, 2% or 5%. Editable while *Finer below* is not *Off*. |
-| Repeat | `fuel_repeat_below_zero` | Once | Radio | How often the empty battery / fuel alarm speaks while fuel is at 0% -- *Until cleared*, or 1 to 10 announcements ten seconds apart. The descending percentage callouts are not repeated: each step is spoken once as it is passed. |
+| Repeat | `fuel_repeat_below_zero` | Once | Radio | How often the empty battery / fuel alarm speaks while fuel is at 0% -- *Until cleared*, or 1 to 10 announcements ten seconds apart. The descending percentage callouts are not repeated: each step is spoken once as it is passed. Greyed while *SmartFuel* is off. |
 | Haptic | `fuel_haptic_below_zero` | Off | Radio | Transmitter vibration alongside the empty alarm. |
 | Raise Volume | `fuel_empty_raise` | On | Radio | *Master volume* mode only -- see *Raise Volume* below. The empty alarm at 0% is spoken at the *Alert Level*; the percentage callouts above it do not raise it. |
+
+An unplugged pack is not announced as empty: while *Main Power Lost* (section 4) is on and the pack is falling away or gone, the percentage callouts and the empty alarm stay quiet, so the pilot hears *Main power lost* instead of a run of percentages and *Battery empty*. A pack that comes back is compared against the last step announced, as before.
 
 #### Finer Steps Near the End
 With *Finer below* set, the callout speaks the *Callout %* steps above that level, then the level itself, then every multiple of *Finer step* below it down to the step. *Every 20%* with finer steps of 5% below 30% speaks 80, 60, 40, 30, 25, 20, 15, 10 and 5%; with 2% below 25% the finer part is 25, 24, 22 and so on down to 2%. The *Callout %* steps below the level are not spoken on their own. With *Finer below* at *Off* the steps are the *Callout %* steps alone, as before the setting existed.
@@ -246,7 +266,7 @@ this page reloads the dashboard.
 | Critical (%) | `tpwr_critical` | 85% | Radio | The upper TX power level (1 to 100% of the maximum). A critical level entered below the warning level is taken as the warning level. |
 | Hold (s) | `tpwr_hold` | 2 s | Radio | How long the power has to stay at or above a level before it is spoken (0 to 10 s; 0 speaks at once). |
 | Own Maximum | `tpwr_limit` | Off | Radio | Takes *Maximum (mW)* below as 100% instead of the Max Power read from the module. |
-| Maximum (mW) | `tpwr_max` | 100 mW | Radio | The power taken as 100% while *Own Maximum* is on: 25, 50, 100, 250, 500, 1000 or 2000 mW. |
+| Maximum (mW) | `tpwr_max` | 100 mW | Radio | The power taken as 100% while *Own Maximum* is on: 25, 50, 100, 250, 500, 1000 or 2000 mW. Greyed while *Own Maximum* is off. |
 | RSSI | `rssi_alert` | Off | Radio | While the model is armed, speaks "RSSI" and the receiver's signal headroom in percent when it falls to the warning or critical level -- see *RSSI and Downlink Headroom* below. |
 | Raise Volume | `rssi_raise` | On | Radio | *Master volume* mode only -- see *Raise Volume* below. The RSSI alert's critical level is spoken at the *Alert Level*. |
 | Warning (%) | `rssi_warn` | 15% | Radio | The upper level of the RSSI alert (1 to 100%). |
@@ -399,6 +419,8 @@ test *Telemetry Lost* is spoken on (also when that announcement is off):
   since the suite's first audio pass of the current connection: until one has arrived, or with a
   flight controller whose telemetry never records one, nothing is held and *Telemetry Lost* is
   not spoken.
+
+A radio link that is lost in flight is a different case: while it is gone there are no readings at all. Once it is back and the telemetry says the model is still armed, and the first readings are in, the dashboard goes on with the model's own settings within a few seconds ([Connection status](../reference/connection-status.md)). A value that is past its alert level then is spoken, and so is a pack that the flight controller's own SmartFuel gives as empty by then, also one that was announced as empty before the loss. Where the suite estimates the fuel itself, or only the flight controller's raw figure is there, the fuel announcements wait until 25 seconds after the link came back, as on a connect: such an estimate starts anew after the loss, under load, and a pack whose voltage sags could pass for an empty one. With the flight controller's own SmartFuel the same holds for 25 seconds from the arming when the model is armed again right after the landing of such a flight, before the flight controller has answered: until it has, the suite estimates in its place. A pack that runs empty in that time may not be announced in that flight. The suite's tool, when it is open in flight, stays quiet until the landing.
 
 ## Raise Volume
 

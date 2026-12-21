@@ -376,7 +376,7 @@ Every box takes its place from four fields — `col`, `row`, `colspan`, `rowspan
 | `text` | `stats` | One flight statistic, chosen with `stattype`. |
 | `text` | `text` | Nothing — a decorative container. |
 | `gauge` | `arc`, `bar` | The value between `min` and `max`; `arc` is the default. |
-| `time` | `flight`, `count`, `total` | The flight clock, the flight count, the lifetime total. |
+| `time` | `flight`, `count`, `total` | The flight clock (minutes:seconds, hours:minutes from an hour on), the flight count, the lifetime total (always hours:minutes followed by `h`, as `12:34 h`; one font size smaller when the total shown at the build does not fit the box). |
 | `image` | `image`, `model` | A file from the card, or the model picture. |
 | `dial` | — | Container only: no subrenderer ships for this type. |
 
@@ -420,15 +420,23 @@ names the mode is set by. It reads `state.governorMode`, which the widget carrie
 the box behaves as it always did. The earlier branches are unchanged and still come first: an
 arming-disabled reason, and the disarmed label while the model is not armed.
 
+A box's `thresholds` are matched against the internal name of what the box shows first, and
+against the text it shows second: `DISARMED` while the model is not armed, the state's name
+(`OFF`, `IDLE`, `SPOOLUP`, `RECOVERY`, `ACTIVE`, `THROFF`, `LOSTHS`, `AUTOROT`, `BAILOUT`,
+`DISABLED`, `UNKNOWN`), or the mode's. The name is the same in every language and whether or not
+the text was translated, so a theme, shipped or not, writes its thresholds on these names rather
+than as `@i18n(...)@` markers: a marker becomes the build's word, which the text matches only
+where it is translated in that build. The one exception is the list of reasons arming is
+blocked: while the box shows it, that text is tried first and the internal name second
+(`DISARMED` while the model is not armed), so a threshold on a reason's words wins over one on
+the state.
+
 Two things follow for a theme. A box with a `thresholds` list matching governor state names will
-not match in these modes, in any language: the text is no longer a state name, and the
-untranslated key tried after the text is the mode's (`MODE_OFF`, `MODE_LIMIT`), not the state
+not match in these modes: the name is the mode's (`MODE_OFF`, `MODE_LIMIT`), not the state
 sensor's `OFF`. Such a box falls back to its plain text colour. A theme that wants to colour the
-two modes adds a threshold for them: a shipped theme on `@i18n(widgets.governor.MODE_OFF)@` or
-`@i18n(widgets.governor.MODE_LIMIT)@`, which the packager turns into the label as shown, and a
-user theme on the names `MODE_OFF` and `MODE_LIMIT`, the way it names the states. And the mode is
-configuration, not a reading: it changes only when the flight controller is reconfigured, so it
-costs one comparison per value change and nothing per frame.
+two modes adds a threshold on the names `MODE_OFF` and `MODE_LIMIT`, the way it names the states.
+And the mode is configuration, not a reading: it changes only when the flight controller is
+reconfigured, so it costs one comparison per value change and nothing per frame.
 
 The value a box reads is `source`, and the names are resolved in
 `widgets/dashboard/objects/common.lua`, `mapTelemetrySource`: a fixed set that comes straight
@@ -547,8 +555,12 @@ ending at 100 has nowhere to draw that.
 ### `main_power_lost`
 
 Not a sensor. It is `1` while the main pack is gone and the flight controller is still
-answering, and `0` otherwise: the pack reads as gone rather than merely low, it had read a real
-voltage earlier in this connection, and a BEC voltage is there beside it. It is the test
+answering, and `0` otherwise: the pack reads as gone rather than merely low (1.0 V or less; 2.0 V
+per cell or less once the pack has read 3.0 V per cell with the same cell count in this
+connection; or a fall at idle current that has been confirmed -- an unplugged pack whose reading
+follows the speed controller's capacitors down. While such a fall is still being judged -- at
+least the first second or two, longer for a slow fall -- it stays `0`), it had read a real voltage earlier in
+this connection, and a BEC voltage is there beside it. It is the test
 `lib/audio.lua` makes for its *Main power lost* announcement, decided in one place
 (`Audio.mainPowerLost`); it does **not** depend on that announcement being switched on. It is
 refreshed on the telemetry cadence, so like every other reading it stands still on a post-flight
@@ -673,7 +685,7 @@ the first out for itself will not agree with the announcement that speaks it:
 
 | Field | What it says |
 | --- | --- |
-| `state.mainPowerLost` | The main pack is gone while the flight controller is still answering — it reads as gone rather than merely low, it had read a real voltage earlier in this connection, and a BEC voltage is there beside it. It is the test `lib/audio.lua` makes for its *Main power lost* announcement, decided in one place (`Audio.mainPowerLost`) and published here; it does **not** depend on that announcement being switched on. A theme drawing it would show the voltage slot as running on the reserve and the fuel reading as unknown, because neither is being measured any more. It is refreshed on the telemetry cadence, so like every other reading it stands still on a post-flight screen whose link is gone. |
+| `state.mainPowerLost` | The main pack is gone while the flight controller is still answering — it reads as gone rather than merely low (1.0 V or less; 2.0 V per cell or less once the pack has read 3.0 V per cell with the same cell count; or a confirmed fall at idle current, `false` while the fall is still being judged), it had read a real voltage earlier in this connection, and a BEC voltage is there beside it. It is the test `lib/audio.lua` makes for its *Main power lost* announcement, decided in one place (`Audio.mainPowerLost`) and published here; it does **not** depend on that announcement being switched on. A theme drawing it would show the voltage slot as running on the reserve and the fuel reading as unknown, because neither is being measured any more. It is refreshed on the telemetry cadence, so like every other reading it stands still on a post-flight screen whose link is gone. |
 | `state.packNotFull` | The pack plugged in was not full: `true` when its voltage per cell was below the flight controller's *Full cell voltage* less the *Margin* of the *Pack Not Full* announcement, `false` once it was judged full, `nil` until it has been judged -- which waits for the connect chain to finish and for a pack voltage, a cell count and the battery configuration read over MSP, so it arrives after the first fuel reading. Judged once per connection and kept for the rest of it, so a pack running down in flight does not turn it `true`; judged again after a reconnect. It is the verdict `lib/audio.lua` speaks for that announcement, decided in one place (`Audio.packNotFull`) and published here on the telemetry cadence; it does **not** depend on that announcement being switched on. Read it with `== true`: `nil` and `false` both mean "nothing to say". Urban, Grid and Deck draw their fuel gauge orange instead of green while it is `true`. |
 | `state.alerts` | The levels of the announcements under *Settings* → *Audio* → *Events*, one entry per alert, resolved the way the alert itself resolves them — the connected model's own ESC temperature levels where it has them, a pair entered the wrong way round put in order — so a theme colouring the same reading agrees with the voice. `lq`, `rssi`, `trss`, `rsnr`, `tsnr`, `tpwr`, `escTemp`, `mcuTemp` and `escLoad` are each `{ on, warn, critical }`; `skipped` is `{ on, count, window }`, the telemetry dropouts alert. Units are the alert's own: percent for the link entries — the link quality, the headroom over the air rate's sensitivity floor (`rssi`, `trss`), the position between its two SNR thresholds (`rsnr`, `tsnr`) and the share of the TX power maximum (`tpwr`, where higher is worse) — degrees Celsius for the temperatures and percent of the ESC's current limit for `escLoad`. `tpwr` also carries `max`, the maximum in mW its shares are of: the pilot's *Maximum (mW)* where *Own Maximum* is on, otherwise the module's Max Power where the TX power alert (which reads it only while it is on) had read it when the theme was loaded, and *Maximum (mW)* otherwise — a read that finishes later is taken at the next load. `on` is the alert's own switch; whether a theme colours a reading whose alert is off is the theme's choice. Resolved when the theme is loaded — saving the announcement settings reloads it, as saving the theme's own settings does — so a box may read it in a threshold's limit; read-only, a fresh table per load, nothing per frame. An alert the suite does not have is absent rather than a placeholder. Urban's link bars read it, and so does the Default theme's link quality box where its *Colour at alert levels* is on. |
 | `state.eventLog` | What changed on the craft and when: the last thirty transitions, oldest first, each `{ kind, value, text, level, time }`. `kind` is `"armed"`, `"disarmed"`, `"connected"`, `"disconnected"`, `"governor"` or `"esc"`; `value` is the governor state index for `"governor"`; `text` is the speed controller's own verdict for `"esc"`, already in the package's language, and nil otherwise, so the theme names every other kind in its own words; `level` is 1 information, 2 warning, 3 error (the speed controller's levels, which `"esc"` carries and a disconnect takes as 2); `time` is the radio's clock as `HH:MM:SS`, empty on a radio without one. A connection's first governor state is its starting point and is not an entry; its speed controller's first verdict is. An `"esc"` entry exists only while the active theme declares `esc_status_live` — the history reads the verdict the snapshot already resolved and never the sensors. The table is never nil, is kept across connections, and changes only on a transition, so a closure reading the newest entries (`log[#log]`, `log[#log - 1]`, ...) reads a few fields per frame and allocates nothing. |
@@ -812,8 +824,66 @@ settings page sets an edit scope in the library before it runs anything of the m
 In the model scope `setThemeConfig` stores only the values that differ from the standard — the
 radio's value, else the default the module passed to `getThemeConfig` — and removes the others
 from the model, so a module has to read through `getThemeConfig` before it saves. The module
-still hands both tables over and saves the model's with `model_preferences.saveByMcuId` when a
-flight controller is connected; which of the two actually changes is the library's decision.
+still hands both tables over and saves the model's whenever there is a model to edit; which of
+the two actually changes is the library's decision.
+
+**Which model.** The model the page edits is the connected one, or one picked from the models the
+card holds a store for, with or without a connection. A module reaches it through
+`app/pages/settings/dashboard/edit_target.lua`, never through the session's `mcu_id` and
+`modelPreferences`, which are the connected board:
+
+```lua
+-- the suite hands a theme's file no loader: each module brings its own
+local function loadModule(path)
+  return assert(loadScript(_G.rfsuite.paths.core .. "/" .. path, "t"))()
+end
+local EditTarget = loadModule("app/pages/settings/dashboard/edit_target.lua")
+
+-- where the values are read
+local modelReadFor, modelPrefs = EditTarget.current()
+ui.modelReadFor = modelReadFor
+local cfg = DashboardLib.getThemeConfig(prefs, THEME_PATH, THEME_DEFAULTS, modelPrefs)
+
+-- where they are saved: the table only while it is still the model read for
+local modelPrefs = EditTarget.tableFor(ui.modelReadFor)
+DashboardLib.setThemeConfig(prefs, THEME_PATH, values, modelPrefs)
+local modelScope = DashboardLib.getEditScope() == "model"
+local saved, err = EditTarget.save(ui.modelReadFor, not modelScope)
+if saved ~= nil and modelScope then return saved, err end
+return true
+```
+
+`current()` answers the model's id and the table its values live in: the session's table for the
+connected model -- also when the picked model connects while its page is open -- and otherwise the
+picked model's store, read from its file when it was picked and read again where a module writes
+into it, so that what a connection of that model saved in between -- other sections of its store,
+other themes' settings -- is not written over; the module's own values are written as the page
+shows them. Asking it again at the save is
+what keeps a connect in between from writing the wrong table: `tableFor(readFor)` answers the table only while the edited model is still the one the values were read for, and nothing otherwise, so another model's table is never written into. `save(readFor)` writes that table
+and refuses with `missing_mcu_id` when the model is no longer the one the values were read for; it
+answers `false, "unavailable"` where values were read for a model that can no longer be edited, and
+`nil` where nothing was read for a model and there is no model store at all. Which model is picked
+is the business of the page that opens the theme's settings: it picks one with `set` and clears the
+pick with `clear`. The settings page clears a pick left over when the standard values are opened,
+and a Reload reads the file of a picked model that is not connected again (a connected one is the
+session's table); the theme's module itself never changes the pick. A save of the standard values passes `true` as the second argument: it carries nothing of the model's, and the model's file is written again as it stands for whichever model is edited now. For a picked model that is not connected the settings page does not write the radio's preferences either, since its model-scope save changes nothing of them and that write would make the dashboard reload. The connected model is saved as before and the
+dashboard reads it again; another model is written to its own file without telling the dashboard,
+which keeps drawing the connected one. The exception is a picked model that is just connecting, its
+id known and its settings not read yet: its own file is written and the dashboard is told to read it.
+
+A module that works this way says so, so its settings can be edited for a model that is not
+connected:
+
+```lua
+local M = {}
+M.offlineEdit = true
+```
+
+A module without it is opened for the connected model exactly as before; for a picked model that
+is not connected the settings page shows *Only with this model connected* instead, because such a
+module reads the session and would edit the connected model. Every shipped theme declares it;
+`bin/dashboard/verify_model_edit_target.lua` checks that each one reads and saves the picked model,
+keeps every other section of its file, and leaves the connected model and the dashboard alone.
 With no scope set, as in the widget, `getThemeConfig` returns what applies: the model's values
 only while per-model settings are on for that model (`DashboardLib.modelOverridesActive`).
 
@@ -821,31 +891,32 @@ only while per-model settings are on for that model (`DashboardLib.modelOverride
 store that carries the values was written. Which store that is depends on the scope, so read it
 with `DashboardLib.getEditScope()` when the save is made:
 
-- `"model"` — the values are in the model's preferences, and `saveByMcuId` answers whether its
+- `"model"` — the values are in the model's preferences, and `EditTarget.save` answers whether its
   file was written (`ok, err`). That answer decides the save: a failure is reported as *Save
   failed* with its reason, and so is a `lib/model_preferences.lua` that will not load, which
-  `saveConfig` answers as `"unavailable"`, the word `saveByMcuId` uses for a store it cannot load.
+  `EditTarget.save` answers as `"unavailable"`, the word `saveByMcuId` uses for a store it cannot load.
+  For the connected model `ctx.savePreferences()` writes the radio's preferences as well, and a failure
+  there is reported too; for a picked model that is not connected it writes nothing and answers true.
 - `"standard"` — the values are in the radio's preferences, which `ctx.savePreferences()`
-  writes, and its answer decides the save. The model's file is still rewritten while a flight
-  controller is connected, but it carries none of this save's values, so its answer is not
-  reported.
+  writes, and its answer decides the save. The model's file is still rewritten while there is a
+  model to edit, but it carries none of this save's values, so its answer is not reported.
 
 The shipped themes do this in `saveConfig`, which returns `true` or `false, err` by that rule
-(`true` where no flight controller is connected), and in `onSave`, which reports a failure when
+(`true` where there is no model to edit), and in `onSave`, which reports a failure when
 either `saveConfig` or `ctx.savePreferences()` failed.
 
 What a store answers is not for the screen. A refused write comes back as a token of
 `lib/config_store.lua` (`io`, `write`, `delete`, `rename`), or as the error text `io.open` gave,
 which is the file's path followed by `file error`; the model's store adds `unavailable` and
 `missing_mcu_id`. `onSave` therefore shows the sentence `DashboardLib.saveFailureReason(i18n, err,
-modelStore)` maps the answer to, with `modelStore` true for the answer of `saveByMcuId`:
+modelStore)` maps the answer to, with `modelStore` true for the answer of the model's store:
 `unavailable` from the model's store reads as `model_store_unavailable` (*model settings store
 not available*), `missing_mcu_id` as `model_store_missing` (*Connect the flight controller to save
 this model's settings*), and every other answer of either store as `store_write_failed` (*the
 settings file could not be written to the SD card*), all under
 `app.pages.settings_dashboard_settings`. The *Theme* page reports its two stores the same way. The settings page refuses a model-scope
-save without the model's store before `onSave` runs, so a module is not asked to save the model
-scope with no flight controller connected.
+save without a model to edit before `onSave` runs, so a module is not asked to save the model
+scope with neither a connected nor a picked model.
 
 `bin/themes/verify_save_scope.lua` drives every shipped theme's module through this contract
 offline, in both scopes and both shipped locales; see
@@ -1307,6 +1378,9 @@ perform, exactly as a press does.
 3. `configure.lua` as a factory, or no `configure` key at all.
 4. For a theme shipped from this repository, route every string a pilot reads through i18n. Box
    titles take the `@i18n(key)@` form and the packager replaces the marker while building each locale.
+   The short `title_lowres` a box shows on zones up to 480 px wide takes the same form. A gauge arc
+   with `arcmax` labels its maximum with the translated `Max: <value>` when `maxprefix` is not set;
+   a `maxprefix` is drawn as written, in front of the value, so a shipped theme leaves it out.
    An installed archive contains only `i18n/init.lua`, not the locale bundles, so a theme copied
    into `RFSUITE/user` cannot resolve a new marker at runtime. User themes use plain text for box
    and page titles. Governor threshold values use the internal names documented in

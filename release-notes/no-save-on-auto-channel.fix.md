@@ -1,0 +1,1 @@
+- **Modes and Adjustments refuse to save a changed range in use without a channel, and show a missing one as AUTO (`setup/controls`)** (#1340)

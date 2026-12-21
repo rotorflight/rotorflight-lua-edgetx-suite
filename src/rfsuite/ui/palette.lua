@@ -15,7 +15,7 @@ local ROLES = {
   { "text", "text" },
   { "muted", "muted" },
   { "accent", "accent" },
-  { "accentText", "onAccent" },  -- text on an accent fill
+  { "accentText", "onAccent" },  -- text on an accent or a warning fill
   { "warning", "warning" },
   { "error", "error" },
   { "ok", "ok" },

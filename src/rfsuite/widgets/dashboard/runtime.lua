@@ -15,6 +15,8 @@ local SPLASH_READY_HOLD_SECONDS = 1.0
 local LOGIC_TICK_SECONDS = 0.1
 local LOGIC_TICK_STARTING_SECONDS = 0.05
 local SPLASH_SOFT_TIMEOUT_SECONDS = 25.0
+-- How long the gate waits for SmartFuel where a flight went on after a link loss.
+local SPLASH_FLIGHT_FUEL_SECONDS = 4.0
 -- Boxes rendered per JOB pass by the stepped scene build. Provisional -- to be calibrated
 -- by offline instruction accounting; what matters structurally is that it is a constant,
 -- so a pass's build cost no longer scales with the theme's object count.
@@ -725,7 +727,7 @@ tickMspRuntime = function(self, carry)
   -- turn here every request it enqueues waits for the next host tick before it is even looked
   -- at, which on a chain of a dozen serial round trips is a dozen ticks of pure waiting.
   if type(MspRuntime.pump) == "function" then
-    MspRuntime.pump()
+    MspRuntime.pump(true)
   end
 end
 end -- of the block scoping the MSP tick's helpers
@@ -2089,6 +2091,8 @@ local function batteryPickApplyStep(self)
   -- has arrived all the same, so the pack is recorded, and only a picker still up is closed.
   local written = self._batteryPickWritten
   if written ~= nil then
+    -- Taken: an answer that comes again from here on is that of a pick that is over, and records nothing.
+    pick.writing = nil
     self._batteryPickWritten = nil
     pick.boardProfile = written.target
     -- Armed since the answer: a pack recorded now would be written against the flight in progress.
@@ -2166,18 +2170,29 @@ local function batteryPickApplyStep(self)
     return true
   end
 
+  -- After the landing of a flight with a link loss the flight controller has not answered yet who it is: nothing is
+  -- written before, as from the menus (updateConnectionState).
+  if self.writesHeld == true then
+    widgetLog(self, "battery pick refused: the flight controller has not answered yet", "warn")
+    pick.applied = "refused:not ready"
+    if press ~= nil then press.report("failed") end
+    return true
+  end
+
   -- The reply is handled outside the job pass, so the card write waits for the next one, and that
   -- runs while the widget is on screen. A reply that outlives its connection, or one to a write a
   -- later pick has replaced, records nothing: each write is its own table, as the same pack can be
   -- picked twice.
   local write = { press = press }
   pick.writing = write
-  local queued, why = BatteryPick.applyProfile(target, { reason = "battery pick", answer = function(ok)
+  local config = self.state.battery_config
+  local link = type(config) == "table" and config.link or nil
+  local queued, why = BatteryPick.applyProfile(target, { reason = "battery pick", link = link, answer = function(ok)
     if self.state.batteryPick ~= pick or pick.writing ~= write then
       widgetLog(self, "battery pick answer ignored: the pick was replaced", "debug")
       return
     end
-    pick.writing = nil
+    -- Let go of last: where this is stopped in between, it is called once more and has to come through then.
     if ok then
       widgetLog(self, "battery pick: profile " .. tostring(target) .. " written", "debug")
       self._batteryPickWritten = { id = id, target = target, press = press }
@@ -2186,6 +2201,7 @@ local function batteryPickApplyStep(self)
       pick.applied = "failed"
       if press ~= nil then press.report("failed") end
     end
+    pick.writing = nil
   end })
   -- A queued write can still be dropped, so the board's answer from the load no longer says which
   -- profile it is on. Forgotten rather than set to the target: the next pick then always writes.
@@ -2947,8 +2963,37 @@ local function updateConnectionState(self)
     self.readySince = nil
   end
 
+  -- A flight that went on after a link loss (identityRestored, tasks/msp/runtime.lua) does not wait for
+  -- the timeout: the startup reads cannot go out before the landing, and until the gate opens the start
+  -- screen is up and no alert is spoken. Kept past the disarm, until the reads are through or the link
+  -- goes again, so the landing finds the gate as the timeout leaves it.
+  if not connected or rawReady then
+    self._flightWentOn = nil
+    self._flightFuelAt = nil
+  elseif type(runtimeState) == "table" and runtimeState.identityRestored == true and batteryReady and rfReady then
+    -- The guard of the fuel announcements below first: it has to be there when they open early.
+    self._fuelFlightKept = true
+    self._flightWentOn = true
+  end
+  local timeout = SPLASH_SOFT_TIMEOUT_SECONDS
+  if self._flightWentOn then
+    -- SmartFuel needs a moment longer than the link. Opened before, the first callouts would take the
+    -- flight controller's raw figure, without the reserve, for the fuel that is left. An estimate that
+    -- is not back by then is not waited for. Once open it stays open.
+    local smart = session and session.smartfuel
+    if type(smart) ~= "table" or type(smart.fuel) ~= "number" then
+      self._flightFuelAt = nil
+    elseif self._flightFuelAt == nil then
+      self._flightFuelAt = now
+    end
+    -- One telemetry read more, so that the figure has reached `state.fuel`.
+    local fuelBack = self._flightFuelAt ~= nil and (now - self._flightFuelAt) >= SPLASH_READY_HOLD_SECONDS
+    timeout = self.connectionReady == true and 0
+      or fuelBack and SPLASH_READY_HOLD_SECONDS
+      or SPLASH_FLIGHT_FUEL_SECONDS
+  end
   local softTimeoutReady = connected and not refused and not compiling and self.pendingSince ~= nil
-    and (now - self.pendingSince) >= SPLASH_SOFT_TIMEOUT_SECONDS
+    and (now - self.pendingSince) >= timeout
   -- The hold steadies a gate that flickers, and a flicker is a gate that has been open and has
   -- shut again. The FIRST time the conditions come true after the widget starts is not that:
   -- they have been false since boot and are now true. Spending the hold there costs a second of
@@ -3088,7 +3133,10 @@ local function updateConnectionState(self)
     self.renderKey = nil
     if ready then
       widgetLog(self, utils.withResources("FBL connected and telemetry initialized"), "info")
-      if softTimeoutReady then
+      if self._flightWentOn then
+        widgetLog(self, "The flight went on after a link loss; not waiting for the startup reads", "info")
+      end
+      if softTimeoutReady and not self._flightWentOn then
         widgetLog(self, "Splash soft-timeout reached; continuing without full startup prerequisites", "warn")
       end
       -- NOTE: do NOT call reloadPreferencesIfNeeded() here. The FBL
@@ -3142,7 +3190,66 @@ local function updateConnectionState(self)
   -- This is the condition `ready` itself carried before the chain left the gate above, soft
   -- timeout included, so the audio path sees no change at all.
   -- The wait for a cell count above holds the scene only, not the announcement.
-  self.startupComplete = unheldReady and (tasksDone or softTimeoutReady)
+  local startupComplete = unheldReady and (tasksDone or softTimeoutReady)
+  -- The fuel announcements of a flight that went on, sorted out before the announcements start and before
+  -- that is noted, so a pass stopped in between does it again. Any other pass pays the two tests.
+  local flightGoesOn = type(runtimeState) == "table" and runtimeState.identityRestored == true
+  local audioState = self.audioState
+  if (flightGoesOn or self._fuelFlightKept) and audioState then
+    if flightGoesOn then
+      -- Noted before anything is set for it, so a pass stopped here still finds its end to clear up.
+      self._fuelFlightKept = true
+      -- The same flight: its fuel level is not announced as that of a new connection.
+      if startupComplete and self.startupComplete ~= true then audioState.seedInitialFuel = true end
+    else
+      -- Landed, or another loss. A seed no reading has used up must not silence the first level after it.
+      audioState.seedInitialFuel = nil
+    end
+    if not flightGoesOn and not self._flightWentOn then
+      -- Its end: the reads are through, or the link is gone.
+      audioState.fuelEstimate = nil
+      self.writesHeld, self.state.writesHeld = nil, nil
+      self._fuelFromBoard, self._fuelRearmedAt = nil, nil
+      self._fuelFlightKept = nil
+    else
+      -- The announcements open early in such a flight. Of the fuel figures only the flight controller's own SmartFuel can
+      -- be judged that early: it keeps running through a loss. Its zero counts by itself, because with the reserve kept a
+      -- pack that ran empty meanwhile never reads above zero again, which "battery empty" otherwise waits for after a loss.
+      -- Any other figure waits (false) for the timeout the start screen otherwise waits for, also past a disarm: the
+      -- suite's own estimate starts anew under load, and the raw figure can read zero over a pack that is not empty.
+      -- From then on it is judged as after any connect.
+      local waits = self.pendingSince == nil or (now - self.pendingSince) < SPLASH_SOFT_TIMEOUT_SECONDS
+      -- What writes to the flight controller or erases on it from here, the menus' entries and the battery pick, waits for
+      -- the same: the early opening is for what is shown and spoken.
+      self.writesHeld, self.state.writesHeld = waits, waits
+      -- Landed, and armed again before the flight controller has answered: its SmartFuel is not used without an answer, and
+      -- the suite's own estimate starts in its place, under load. So that flight waits as long, from its arming on. Not on
+      -- the ground, and not where the suite has estimated all along.
+      local rearmedWaits = false
+      if self._fuelFromBoard and not flightGoesOn and type(runtimeState) == "table" then
+        if runtimeState.lastArmed ~= true then
+          self._fuelRearmedAt = nil
+        else
+          self._fuelRearmedAt = self._fuelRearmedAt or now
+          rearmedWaits = (now - self._fuelRearmedAt) < SPLASH_SOFT_TIMEOUT_SECONDS
+        end
+      end
+      local smart = flightGoesOn and session and session.smartfuel
+      local board = type(smart) == "table" and smart.board == true
+      -- Also where it has given no figure: what follows a quick arming is the suite's own estimate all the same.
+      if board then self._fuelFromBoard = true end
+      if board and type(smart.fuel) == "number" then
+        audioState.fuelEstimate = smart.fuel
+      elseif waits or rearmedWaits then
+        audioState.fuelEstimate = false
+      elseif audioState.fuelEstimate ~= nil then
+        -- The first judgement comes with this pass, as where the announcements open here, not an interval later.
+        audioState.nextProcessAt = 0
+        audioState.fuelEstimate = nil
+      end
+    end
+  end
+  self.startupComplete = startupComplete
   return ready, statusLine
 end
 
@@ -4221,8 +4328,8 @@ readTelemetry = function(state, audioState)
   -- 2RSS, and those carry an RSSI in dBm rather than a quality in percent, which is a
   -- difference a consumer of `lq` cannot see in the number alone.
   setField("lqSource", Sensors.active_paths and Sensors.active_paths.link)
-  setField("profile", roundInt(getSensor("pid_profile") or state.profile, state.profile or 1))
-  setField("rateProfile", roundInt(getSensor("rate_profile") or state.rateProfile, state.rateProfile or 1))
+  setField("profile", roundInt(getSensor("pid_profile") or state.profile, state.profile))
+  setField("rateProfile", roundInt(getSensor("rate_profile") or state.rateProfile, state.rateProfile))
   setField("batteryProfile", roundInt(getSensor("battery_profile") or state.batteryProfile, state.batteryProfile))
   -- Read once for both fields that carry it -- `armFlags` here, which the announcements speak, and
   -- `armed` further down -- so a reading armFlagsRefused leaves untaken is untaken for both.
@@ -4321,23 +4428,14 @@ readTelemetry = function(state, audioState)
       local f = fuel
       if f < 0 then f = 0 end
       if f > 100 then f = 100 end
-      state.fuelTelemetrySeen = true
+      -- The figure first: a pass stopped in between would leave the old one standing for a reading.
       setField("fuel", f)
+      state.fuelTelemetrySeen = true
     end
   end
 
   if type(voltageValue) == "number" then
     setField("voltage", voltageValue)
-  end
-
-  -- Published rather than computed here, because the announcement in lib/audio.lua decides the
-  -- same question and a second reading of it would drift. The audio state is handed in as the
-  -- memo the test needs, so the one piece of history behind it is cleared on the connection
-  -- edges that already clear it and nowhere else. Plain assignment and not setField: this is
-  -- derived from readings that have just been taken, not a reading of its own, and nothing about
-  -- it should look to the rest of the pass like telemetry that changed.
-  if DashboardAudio and type(DashboardAudio.mainPowerLost) == "function" then
-    state.mainPowerLost = DashboardAudio.mainPowerLost(state, audioState)
   end
 
   -- Where the count in use came from, kept beside it: "sensor", "config" or "voltage". A count
@@ -4401,7 +4499,7 @@ readTelemetry = function(state, audioState)
   -- Whether the pack the model came up with was full: judged once per connection by lib/audio.lua's
   -- *Pack Not Full* check, which takes it whether or not that announcement is switched on, and only
   -- READ here, from the audio state that latches it, to publish it for a theme the way
-  -- `mainPowerLost` is published above. Not judged here: this read runs from the first pass of a
+  -- `mainPowerLost` is published below. Not judged here: this read runs from the first pass of a
   -- connection, while the voltage it has can still be the previous pack's. Nil until judged, so a theme
   -- reading it with `== true` draws exactly what it drew before the verdict existed.
   if DashboardAudio and type(DashboardAudio.packVerdict) == "function" then
@@ -4420,8 +4518,24 @@ readTelemetry = function(state, audioState)
   end
   if type(armTaken) == "number" and bit32 then
     setField("armed", bit32.btest(armTaken, 1))
+    state.armedTaken = true
   elseif type(armTaken) == "number" then
     setField("armed", armTaken ~= 0)
+    state.armedTaken = true
+  elseif type(armState) == "number" then
+    -- Answered but refused: whatever `armed` holds is no longer this moment's arm state.
+    state.armedTaken = false
+  end
+
+  -- Published rather than computed here, because the announcement in lib/audio.lua decides the
+  -- same question and a second reading of it would drift. The audio state is handed in as the
+  -- memo the test needs, so the one piece of history behind it is cleared on the connection
+  -- edges that already clear it and nowhere else. Plain assignment and not setField: this is
+  -- derived from readings that have just been taken, not a reading of its own, and nothing about
+  -- it should look to the rest of the pass like telemetry that changed. After the arm state, which
+  -- the test reads: a pack falling at idle current counts as unplugged on its own only while disarmed.
+  if DashboardAudio and type(DashboardAudio.mainPowerLost) == "function" then
+    state.mainPowerLost = DashboardAudio.mainPowerLost(state, audioState)
   end
 
   local rss1 = readFirstNumber(RSS1_SOURCES, state.rss1)
@@ -4631,6 +4745,9 @@ function Runtime.new(zone, options)
       -- Set the first time the arm sensor answers with a number, and never inferred from `armed`
       -- being false: see readTelemetry.
       armedSeen = false,
+      -- A reading was taken into `armed` (not only answered and refused); lib/audio.lua's main
+      -- power test reads the arm state only from a taken one.
+      armedTaken = false,
       hadArmedFlight = false,
       hadInflightFlight = false,
       prevArmed = false,
@@ -4640,8 +4757,8 @@ function Runtime.new(zone, options)
       -- Fields that take raw readings are seeded with the float 0.0: EdgeTX's Lua floors a float
       -- compared with an integer, so an integer 0 here would make setField drop readings below 1.
       rpm = 0.0,
-      profile = 1,
-      rateProfile = 1,
+      profile = nil,
+      rateProfile = nil,
       batteryProfile = nil,
       armFlags = 0,
       armDisableFlags = 0,
@@ -5304,6 +5421,7 @@ function Runtime.new(zone, options)
       -- Whether the arm sensor has been read at all this session. Cleared with the rest, because
       -- a new flight controller is a new answer to that question.
       self.state.armedSeen = false
+      self.state.armedTaken = false
       self.state.batteryCellCount = 0
       self.state.batteryCellSource = nil
       -- What the link sources derived for the last session. The diversity latch above all:

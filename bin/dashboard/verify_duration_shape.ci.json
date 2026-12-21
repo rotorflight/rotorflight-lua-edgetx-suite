@@ -1,0 +1,8 @@
+{
+  "id": "dashboard-duration-shape",
+  "name": "Dashboard duration shape",
+  "commands": [
+    "lua5.3 bin/dashboard/verify_duration_shape.lua"
+  ],
+  "step": "Check the total box prints hours, minutes and seconds and fits its tile"
+}

@@ -1,0 +1,1 @@
+- **The API Tester lists the APIs to test again; the ESC parameter APIs are not offered there (`developer/api_tester`)** (#618)

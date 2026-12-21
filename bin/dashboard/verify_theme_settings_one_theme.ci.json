@@ -1,0 +1,9 @@
+{
+  "id": "theme-settings-one-theme",
+  "name": "A theme's settings page reads its own theme",
+  "commands": [
+    "lua5.3 bin/dashboard/verify_theme_settings_one_theme.lua",
+    "lua5.3 bin/dashboard/verify_theme_settings_one_theme.lua --self-test"
+  ],
+  "step": "Check a theme's settings page reads its own theme and no other"
+}

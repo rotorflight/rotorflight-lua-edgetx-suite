@@ -46,10 +46,27 @@ local function useFahrenheit()
   return tonumber(localizations and localizations.temperature_unit) == 1
 end
 
+-- Settings > Localization > Altitude Unit, 1 being feet. An altitude is recorded in metres; with
+-- feet chosen the box prints it in whole feet. Read once per render, not per frame: a change of the
+-- setting reloads the preferences and rebuilds the dashboard.
+local FEET_PER_METRE = 3.28084
+
+local function useFeet()
+  local prefs = type(_G) == "table" and _G.rfsuite and _G.rfsuite.preferences or nil
+  local localizations = prefs and prefs.localizations or nil
+  return tonumber(localizations and localizations.altitude_unit) == 1
+end
+
 function Render.render(nodes, rect, box, state, themeCommon, utils)
+  -- Read the first time this render formats an altitude and kept until the next one, so a box that
+  -- never shows an altitude never reads it -- even though the getter below re-reads the source on
+  -- every frame and the source may change between them.
+  local feet = nil
+
   local function formatWithUnit(value, src)
     local adjustedValue = value
     local unit = utils.resolveValue(box.unit, box, state)
+    local wholeFeet = false
 
     if src == "esc_temp" or src == "mcu_temp" or src == "temp_esc" or src == "temp_mcu" then
       if useFahrenheit() and type(adjustedValue) == "number" then
@@ -58,10 +75,18 @@ function Render.render(nodes, rect, box, state, themeCommon, utils)
       else
         unit = "°C"
       end
+    elseif (src == "altitude" or src == "GAlt") and type(adjustedValue) == "number" then
+      if feet == nil then feet = useFeet() end
+      if feet then
+        adjustedValue = adjustedValue * FEET_PER_METRE
+        unit = "ft"
+        wholeFeet = true
+      end
     end
 
     local transformed = utils.applyTransform(adjustedValue, utils.resolveValue(box.transform, box, state))
-    local decimals = utils.resolveValue(box.decimals, box, state)
+    local decimals = nil
+    if not wholeFeet then decimals = utils.resolveValue(box.decimals, box, state) end
     return utils.appendUnit(utils.formatDisplayValue(transformed, decimals), unit)
   end
 
@@ -235,7 +260,9 @@ function Render.render(nodes, rect, box, state, themeCommon, utils)
       if type(source) == "string" and type(stattype) == "string" and stattype ~= "" then
         statValue = utils.statValue(state, source, stattype)
       end
-      local allowsLiveFallback = (themeCommon and themeCommon.allowStatsLiveFallback and themeCommon.allowStatsLiveFallback(source, stattype)) or
+      -- The same stattypes the text getter falls back to the live value for, so that a box is
+      -- graded by the value it prints.
+      local allowsLiveFallback = stattype == "count" or stattype == "time" or
                                  stattype == nil or stattype == ""
       if statValue == nil and allowsLiveFallback and type(source) == "string" then
         statValue = readDerived(state, source)
@@ -245,10 +272,18 @@ function Render.render(nodes, rect, box, state, themeCommon, utils)
       if isTemp and isFahr and type(statValue) == "number" then
         statValue = (statValue * 9 / 5) + 32
       end
+      -- Keyed on the value before the transform, as the text getter's cache is, so the two
+      -- getters are re-evaluated on the same frames.
       if statValue == lastColorInput and cachedColor ~= nil then
         return cachedColor
       end
       lastColorInput = statValue
+      -- The box's transform, applied after the unit conversion as formatWithUnit applies it
+      -- before the text is printed, so the thresholds see the number on the screen.
+      local transform = box and box.transform
+      if transform ~= nil then
+        statValue = utils.applyTransform(statValue, utils.resolveValue(transform, box, state))
+      end
       cachedColor = utils.resolveTextColor(box, state, WHITE, statValue, isFahr, compiledThresholds)
       return cachedColor
     end

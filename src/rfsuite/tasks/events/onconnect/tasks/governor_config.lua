@@ -26,6 +26,11 @@ function M.isComplete()
   return shared and type(shared.isComplete) == "function" and shared.isComplete()
 end
 
+-- Forwarded, or a failed read of the shared module would count as a completed one here.
+function M.hasFailed()
+  return shared and type(shared.hasFailed) == "function" and shared.hasFailed() == true
+end
+
 function M.reset()
   if shared and type(shared.reset) == "function" then
     shared.reset()

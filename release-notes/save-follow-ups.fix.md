@@ -1,0 +1,1 @@
+- **A save whose EEPROM write went out and whose answer was lost is titled *Save could not be verified*, not *Not saved*; no restart is sent after a read before it that got no answer; a page's restart decision cut off by the instruction limit starts no save without its restart (`tasks/msp/save_pipeline`, `ui/home`)**

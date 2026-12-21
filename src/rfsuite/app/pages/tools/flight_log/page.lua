@@ -11,6 +11,8 @@
 -- the totals count every line the file holds.
 
 local M = {}
+-- What Save stores is the radio's, so another flight controller does not stop it (checkPageSaveReady in ui/home.lua).
+M.savesForRadio = true
 
 local function loadModule(path)
   local fullPath = _G.rfsuite.paths.core .. "/" .. path
@@ -96,6 +98,13 @@ end
 
 local function requestRebuild()
   if type(ui.requestRebuild) == "function" then ui.requestRebuild() end
+end
+
+-- A rebuild that shows another view (a flight, a battery, its editor, another window of the list):
+-- it starts at its top, where the host would otherwise keep the previous view's scroll.
+local function requestRebuildAtTop()
+  local fn = ui.requestRebuildAtTop or ui.requestRebuild
+  if type(fn) == "function" then fn() end
 end
 
 -- ---------------------------------------------------------------------------
@@ -316,7 +325,10 @@ function M.wakeup(ctx)
   ui.builtThisPass = false
   ensureDeps()
   if type(ctx) == "table" then
-    if type(ctx.requestRebuild) == "function" then ui.requestRebuild = ctx.requestRebuild end
+    if type(ctx.requestRebuild) == "function" then
+      ui.requestRebuild = ctx.requestRebuild
+      ui.requestRebuildAtTop = ctx.requestRebuildAtTop
+    end
     ensureLoaded(ctx.preferences)
   end
 
@@ -448,6 +460,7 @@ function M.onClose()
   ui.editMode = nil
   ui.editError = nil
   ui.requestRebuild = nil
+  ui.requestRebuildAtTop = nil
   ui.builtThisPass = false
   resetAggregates()
   ui.registry = {}
@@ -550,7 +563,7 @@ local function makeTabPress(view)
     ui.edit = nil
     ui.editMode = nil
     ui.editError = nil
-    requestRebuild()
+    requestRebuildAtTop()
   end
 end
 
@@ -629,7 +642,7 @@ local function buildFlights(children, x, y, w, h, i18n)
     appendButton(children, btnX, cursorY + 3, btnW, 28, ">", function()
       ui.flight = row
       ui.view = "flight"
-      requestRebuild()
+      requestRebuildAtTop()
     end)
     appendDivider(children, x, cursorY + ROW_H - 1, w)
     cursorY = cursorY + ROW_H
@@ -640,7 +653,7 @@ local function buildFlights(children, x, y, w, h, i18n)
     appendButton(children, x + 6, pagerY, 60, 28, pageText(i18n, "prev", "Prev"), function()
       if ui.page > 0 then
         ui.page = ui.page - 1
-        requestRebuild()
+        requestRebuildAtTop()
       end
     end)
     appendLabel(children, x + 74, pagerY + 6, w - 150,
@@ -648,7 +661,7 @@ local function buildFlights(children, x, y, w, h, i18n)
     appendButton(children, x + w - 66, pagerY, 60, 28, pageText(i18n, "next", "Next"), function()
       if ui.page < pages - 1 then
         ui.page = ui.page + 1
-        requestRebuild()
+        requestRebuildAtTop()
       end
     end)
   end
@@ -756,7 +769,7 @@ local function buildModels(children, x, y, w, h, i18n)
       ui.filterModel = name
       ui.view = "flights"
       ui.page = 0
-      requestRebuild()
+      requestRebuildAtTop()
     end)
     appendDivider(children, x, cursorY + ROW_H - 1, w)
     cursorY = cursorY + ROW_H
@@ -886,7 +899,7 @@ local function saveEdit(i18n)
   end
   ui.batteryId = id
   ui.view = "battery"
-  requestRebuild()
+  requestRebuildAtTop()
 end
 
 local function buildBatteryForm(children, x, y, w, h, i18n)
@@ -994,7 +1007,7 @@ local function buildBatteryForm(children, x, y, w, h, i18n)
     ui.edit = nil
     ui.editMode = nil
     ui.editError = nil
-    requestRebuild()
+    requestRebuildAtTop()
   end)
 end
 
@@ -1017,7 +1030,7 @@ local function confirmDelete(entry, i18n)
       ui.batteryId = nil
       ui.view = "batteries"
     end
-    requestRebuild()
+    requestRebuildAtTop()
   end
 
   if ConfirmDialog and type(ConfirmDialog.show) == "function" then
@@ -1074,7 +1087,7 @@ local function buildBattery(children, x, y, w, h, i18n)
   cursorY = cursorY + 8
   appendButton(children, x + 6, cursorY, 100, 30, pageText(i18n, "edit", "Edit"), function()
     startEdit(entry)
-    requestRebuild()
+    requestRebuildAtTop()
   end)
   appendButton(children, x + 116, cursorY, 100, 30, pageText(i18n, "delete", "Delete"), function()
     confirmDelete(entry, i18n)
@@ -1087,7 +1100,7 @@ local function buildBatteries(children, x, y, w, h, i18n)
   cursorY = cursorY + 6
   appendButton(children, x + 6, cursorY, 120, 30, pageText(i18n, "new_battery", "New battery"), function()
     startEdit(nil)
-    requestRebuild()
+    requestRebuildAtTop()
   end)
   cursorY = cursorY + 38
 
@@ -1117,7 +1130,7 @@ local function buildBatteries(children, x, y, w, h, i18n)
       ui.batteryId = entry.id
       ui.editError = nil
       ui.view = "battery"
-      requestRebuild()
+      requestRebuildAtTop()
     end)
     appendDivider(children, x, cursorY + ROW_H - 1, w)
     cursorY = cursorY + ROW_H
@@ -1167,6 +1180,7 @@ function M.build(ctx)
   ui.builtThisPass = true
   ensureDeps()
   ui.requestRebuild = ctx and ctx.requestRebuild or nil
+  ui.requestRebuildAtTop = ctx and ctx.requestRebuildAtTop or nil
   ensureLoaded(ctx and ctx.preferences)
 
   local children = ctx.children

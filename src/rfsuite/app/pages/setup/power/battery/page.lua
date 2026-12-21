@@ -173,26 +173,27 @@ end
 
 local function getBatteryPrefs(session)
 	if type(session) ~= "table" then return nil end
-	if type(session.modelPreferences) ~= "table" then
-		session.modelPreferences = {}
-	end
+	-- Nothing is put in their place: an empty table would be saved as that model's whole file.
+	if type(session.modelPreferences) ~= "table" or session.modelPreferences.loadError ~= nil then return nil end
 	if type(session.modelPreferences.battery) ~= "table" then
 		session.modelPreferences.battery = {}
 	end
 	return session.modelPreferences.battery
 end
 
+-- The session's record, or the last one this visit has seen there while the session has none: the
+-- connect task clears it as its own read starts (tasks/events/common/battery_config.lua). Nil where
+-- none was read yet, never a made-up one, because Save writes back what this returns. The connect
+-- task stores its record under one of the two names only; readers take the other one first.
 local function getBatteryConfig(session)
-	if type(session) ~= "table" then return nil end
-	if type(session.battery_config) ~= "table" then
-		if type(session.batteryConfig) == "table" then
-			session.battery_config = session.batteryConfig
-		else
-			session.battery_config = {}
-		end
+	local record = type(session) == "table" and session.battery_config or nil
+	local runtime = ui.runtime
+	if not runtime then return record end
+	if record then
+		runtime.record = record
+		session.batteryConfig = record
 	end
-	session.batteryConfig = session.battery_config
-	return session.battery_config
+	return runtime.record
 end
 
 local function getActiveProfileFromSensor()
@@ -307,6 +308,7 @@ local function loadFromSession()
 		end
 	end
 	ui.config.consumption_warning_percentage = clampInt(reserve, RESERVE_MIN, RESERVE_MAX, 35)
+	ui.runtime.loadedRecord = batteryConfig
 end
 
 -- The flight controller applies the minimum and full cell voltage to its SmartFuel estimate only
@@ -377,6 +379,7 @@ local function queueBatteryRead()
 				local parsed = BatteryConfigApi.parse and BatteryConfigApi.parse(buf) or nil
 				if type(parsed) ~= "table" then return Common.failPageRead(ui) end
 				if type(parsed) == "table" then
+					ui.runtime.record = parsed
 					session.battery_config = parsed
 					session.batteryConfig = parsed
 				end
@@ -384,7 +387,8 @@ local function queueBatteryRead()
 			if not ui.dirty then
 				loadFromSession()
 			end
-			ui.runtime.readComplete = readValid
+			-- With an edit made before anything was read, the other fields still hold starting values.
+			ui.runtime.readComplete = readValid and (not ui.dirty or ui.runtime.loadedRecord ~= nil)
 			if type(ui.runtime.requestRebuild) == "function" then
 				ui.runtime.requestRebuild()
 			end
@@ -672,10 +676,27 @@ function M.onSave(ctx)
 	ensureDeps()
 	ensureLoaded()
 
+	-- Nothing goes out while the model's settings are not read: its part of this Save could not be stored, and the
+	-- pipeline's own notice would then say "saved" over the one that says so. Both parts go together once it is read.
+	local current = getSession()
+	local held = type(current) == "table" and current.modelPreferences or nil
+	-- The id as the save takes it: the session's, else the MSP runtime's, which a reconnect publishes a moment later.
+	-- resolveMcuId also writes that id into the session, as the save below would.
+	local id = type(current) == "table" and (current.mcu_id or (PowerModelPreferences and PowerModelPreferences.resolveMcuId(current)))
+	if id ~= nil and (type(held) ~= "table" or held.loadError ~= nil) then
+		if ctx and type(ctx.reportSave) == "function" then
+			ctx.reportSave({
+				title = pageText(ctx.i18n, "save_error_title", "Error"),
+				message = pageText(ctx.i18n, "save_refused", "Nothing on this page was saved") .. ": " .. modelSaveReason(ctx.i18n, "unread")
+			})
+		end
+		return false
+	end
+
 	local session = getSession()
 	local batteryPrefs = getBatteryPrefs(session)
 	local batteryConfig = getBatteryConfig(session)
-	if not batteryPrefs or not batteryConfig then
+	if type(session) ~= "table" or not batteryConfig then
 		return false
 	end
 
@@ -732,13 +753,20 @@ function M.onSave(ctx)
 			end
 		end
 	end
-	session.battery_config = batteryConfig
-	session.batteryConfig = batteryConfig
+	-- Where the session has none, it stays so until the read after the save: a record put there now would
+	-- hold values the flight controller may never get, and end the suite's own asking for the real one.
+	if session.battery_config ~= batteryConfig then
+		local Log = _G.rfsuite.require and _G.rfsuite.require("lib/log.lua")
+		if Log and Log.emit then
+			pcall(Log.emit, "rfsuite.power.battery", "session record cleared by a read under way; saving the one read before", "debug")
+		end
+	end
 
 	-- Only persist the reserve preference when the pilot explicitly changed it.
-	if ui.reserveDirty then
+	if ui.reserveDirty and batteryPrefs then
 		batteryPrefs.consumption_warning_percentage = reserve
 	end
+	-- Refused by the store where no board id is known (the guard above has the other cases).
 	local okPrefs, errPrefs = saveModelPreferences(session)
 
 	local ok, err = queueBatteryWrite(batteryConfig, activeProfile)
@@ -783,8 +811,11 @@ function M.wakeup(ctx)
 	end
 	if ui.dirty then return end
 	local signature = buildSessionSignature()
-	if signature ~= ui.runtime.lastSessionSignature then
-		loadFromSession()
+	local changed = signature ~= ui.runtime.lastSessionSignature
+	-- The signature leaves the cells of the profiles that are not active out, so the fields also follow a
+	-- newer record with the same one. They are read live: the page is not drawn again for it.
+	if changed or ui.runtime.record ~= ui.runtime.loadedRecord then loadFromSession() end
+	if changed then
 		ui.runtime.lastSessionSignature = signature
 		if type(ui.runtime.requestRebuild) == "function" then
 			ui.runtime.requestRebuild()

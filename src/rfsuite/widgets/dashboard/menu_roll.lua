@@ -691,6 +691,48 @@ local function pathText(roll, source, font, maxW)
   return text
 end
 
+-- The width of the widest of `words` in `font`; nil where the firmware cannot say.
+local function widest(words, font)
+  if not (lcd and type(lcd.sizeText) == "function") then return nil end
+  local most = 0
+  for i = 1, #words do
+    local ok, w = pcall(lcd.sizeText, words[i], font)
+    if not ok or type(w) ~= "number" then return nil end
+    if w > most then most = w end
+  end
+  return most
+end
+
+-- Where the header's status begins. The heading stands still between two builds while the status changes under
+-- it, so the room kept for the status is the widest thing it can say, measured again only where the words are
+-- others, as after a change of language. A menu that does not say what that is keeps half the header for it.
+local function statusLeft(roll, source, font, W, right, pad)
+  local half = math.floor(W / 2)
+  if type(source.statusWords) ~= "function" then return half end
+  local words = source.statusWords()
+  local key = table.concat(words, "|")
+  if roll.statusKey ~= key then
+    roll.statusKey, roll.statusW = key, widest(words, font)
+    trace("header: the status needs " .. tostring(roll.statusW))
+  end
+  if roll.statusW == nil then return half end
+  return math.max(half, right - roll.statusW - pad)
+end
+
+-- The heading on one line: the largest of `faces` (font, height) in which it fits `maxW`, the path shortened
+-- as far as it goes first. The last face is taken as it is.
+local function headingOf(roll, source, faces, maxW)
+  local text, face
+  for i = 1, #faces do
+    face = faces[i]
+    text = pathText(roll, source, face[1], maxW)
+    local w = widest({ text }, face[1])
+    if w == nil or w <= maxW then break end
+    trace("header: the heading does not fit face " .. tostring(i))
+  end
+  return text, face[1], face[2]
+end
+
 -- One row of a list, as text read when it is drawn: the rows do not move, what they say does.
 local function itemAt(roll, side, offset)
   local level = (side == "left") and leftLevel(roll) or rightLevel(roll)
@@ -1069,8 +1111,8 @@ function M.build(children, widget, make, colors)
   children[#children + 1] = { type = "rectangle", x = pad + colW + math.floor(pad / 2), y = top, w = 1, h = bottom - top,
     color = colors.rule, filled = true }
 
-  local statusX = math.floor(W / 2)
   local closeX, closeY = W - closeSize - pad, math.floor((headH - closeSize) / 2)
+  local statusX = statusLeft(roll, source, farFont, W, closeX - pad, pad)
   roll.geo = { leftX = leftX, rightX = rightX, colW = colW, midH = midH, rowH = rowH, slotY = slotY, top = headH,
     statusX = statusX, statusEnd = W - closeSize - 2 * pad, closeX = closeX, closeY = closeY, closeSize = closeSize }
 
@@ -1103,10 +1145,14 @@ function M.build(children, widget, make, colors)
 
   viewport(widget, roll, windows, "reverse", "forward", children, 0, 0, LADDER_SIZE, LADDER_SIZE, colors.head, 0, shown)
   children[#children + 1] = { type = "rectangle", x = 0, y = 0, w = closeX - pad, h = headH, color = colors.head, filled = true }
-  local headFont = large and MIDSIZE or nearFont
+  -- The heading has the header up to the status, with a gap between the two.
+  local headW = statusX - 2 * pad
+  local faces = { { nearFont, nearH }, { farFont, farH } }
+  if large then table.insert(faces, 1, { midFont, midH_ }) end
+  local heading, headFont, headFontH = headingOf(roll, source, faces, headW)
   children[#children + 1] = {
-    type = "label", x = pad, y = math.floor((headH - (large and midH_ or nearH)) / 2), w = statusX - pad, font = headFont,
-    text = pathText(roll, source, headFont, statusX - 2 * pad), color = colors.headText, align = LEFT,
+    type = "label", x = pad, y = math.floor((headH - headFontH) / 2), w = headW, font = headFont,
+    text = heading, color = colors.headText, align = LEFT,
   }
 
   local markW = 2 * nearH
@@ -1236,7 +1282,7 @@ function M.build(children, widget, make, colors)
   -- In the header: how a write went.
   if source.status ~= nil then
     children[#children + 1] = {
-      type = "label", x = math.floor(W / 2), y = math.floor((headH - farH) / 2), w = closeX - pad - math.floor(W / 2),
+      type = "label", x = statusX, y = math.floor((headH - farH) / 2), w = closeX - pad - statusX,
       font = farFont, align = RIGHT,
       color = function()
         local _, role = source.status(roll)

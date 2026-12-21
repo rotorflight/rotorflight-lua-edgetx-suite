@@ -41,7 +41,7 @@ end
 
 function M.new(runtime, transport, mathModule, labels)
   local w = { runtime = runtime, math = mathModule, L = labels, data = {}, saved = {}, sent = {}, dirty = {},
-    step = 1, card = 1, ready = false, active = true, holds = {}, live = {}, checks = {},
+    step = 1, card = 1, ready = false, active = true, holds = {}, cleanups = {}, live = {}, checks = {},
     progress = 0, message = labels.loading, generation = 0, selectedServo = 0, percent = 10, edits = 0 }
   -- The debug level, which decides what reaches the Session Logs, is read once per visit: it is
   -- chosen on the developer settings page, which is not open while this page is. At a level that
@@ -172,9 +172,9 @@ function M.new(runtime, transport, mathModule, labels)
       local count = servo and self.data.status.servo_count or 42
       if index >= count then return end
       local slot, raw = index, index
-      if servo and count > 8 then
-        local pwm = count - 18
-        if slot >= pwm then raw = slot - pwm + 8 end
+      if servo then
+        local pwm, busOut = self:servoLayout(count)
+        if busOut and slot >= pwm then raw = slot - pwm + 8 end
       end
       index = index + 1
       return { api = api, payload = { raw }, after = function(d)
@@ -260,14 +260,14 @@ function M.new(runtime, transport, mathModule, labels)
   end
   -- The stop screen, once no release is outstanding. A failed release is shown on it, not as Retry.
   function w:memoryStopTick()
-    if self.memoryStop ~= "releasing" or (self.cleanupPending or 0) > 0 or not self.bus:idle() then return end
+    if self.memoryStop ~= "releasing" or self:cleanupLeft() > 0 or not self.bus:idle() then return end
     self.memoryStop, self.error = true, "memory"
     self.confirmExit, self.exitToSteps, self.backTarget, self.jumpTarget, self.stepMenu = nil, nil, nil, nil, nil
     if self.logInfo then self:log("info", "memory stop shown, unsaved changes %s", tostring(next(self.dirty) ~= nil)) end
     self:rebuild()
   end
   function w:usable()
-    return self.ready and self.locked and not self.error and not self.memoryStop and not self.transition and (self.cleanupPending or 0)==0 and self:allowed()
+    return self.ready and self.locked and not self.error and not self.memoryStop and not self.transition and self:cleanupLeft()==0 and self:allowed()
       and now() - (self.statusAt or 0) <= 300
   end
   function w:acceptStatus(d)
@@ -345,7 +345,7 @@ function M.new(runtime, transport, mathModule, labels)
   end
   function w:retry()
     if self.memoryStop then return end
-    if not self.bus:idle() or not self:allowed() or (self.cleanupPending or 0)>0 then return end
+    if not self.bus:idle() or not self:allowed() or self:cleanupLeft()>0 then return end
     if self.logInfo then self:log("info", "retry") end
     if self.cleanupFailed or self.needsRelease then self:release(true) end
     self.error, self.transition, self.locked = nil, true, false
@@ -428,10 +428,14 @@ function M.new(runtime, transport, mathModule, labels)
     -- Generate at most one indexed message per call. A full adjustment table
     -- must not be encoded in a button callback or an MSP reply.
     local cursor = 0
-    local count = api == "servo_configurations" and (d[api].servo_count > 8 and d[api].servo_count-18 or d[api].servo_count) or
-      api == "mixer_input" and 4 or api == "serial_config" and 12 or
+    local count = api == "mixer_input" and 4 or api == "serial_config" and 12 or
       api == "mode_ranges" and #d[api].mode_ranges or
       api == "adjustment_ranges" and #d[api].adjustment_ranges
+    if api == "servo_configurations" then
+      -- The Servos step can change the first four bus servos, so the scan stops after them.
+      local pwm, busOut = self:servoLayout(d[api].servo_count)
+      count = busOut and pwm + 4 or pwm
+    end
     -- Mode and adjustment tables are written row by row, and a full table is dozens of
     -- messages. Only rows that differ from the last answered FC RAM snapshot are sent.
     -- Live edits can return to the saved value while FC RAM still holds an earlier edit.
@@ -493,6 +497,12 @@ function M.new(runtime, transport, mathModule, labels)
       self.sent[api] = copy(d[api]); return d[api]
     end)
   end
+  -- How many OFFs of all releases are still without an answer.
+  function w:cleanupLeft()
+    local left=0
+    for i=1,#self.cleanups do left=left+self.cleanups[i].left end
+    return left
+  end
   function w:release(all)
     if self.stopLink then self:stopLink() end
     local held, motor = self.holds, self.motorHold
@@ -521,6 +531,13 @@ function M.new(runtime, transport, mathModule, labels)
     end
     if full then
       for i=0,7 do send("servo_override",{servo_id=i,action=2001}) end
+      -- Bus servos 1-4 (raw 8-11), which the Servos step can hold, exist only when STATUS counts them.
+      local status=self.data.status
+      local _,busOut=self:servoLayout(status and status.servo_count or 0)
+      if busOut then
+        if self.logTrace then self:log("trace", "release bus servo overrides 8-11") end
+        for i=8,11 do send("servo_override",{servo_id=i,action=2001}) end
+      end
       for i=1,4 do send("mixer_override",{index=i,value=2501}) end
       for i=0,3 do send("motor_override",{index=i,value=0}) end
     else
@@ -531,43 +548,46 @@ function M.new(runtime, transport, mathModule, labels)
       if motor then send("motor_override",{index=motor.index,value=0}) end
     end
     if #jobs==0 then return end
-    local index,failed=1,false
-    self.cleanupPending=(self.cleanupPending or 0)+#jobs
+    -- `left` is all that says how far this release is: which OFF is the next to be answered and how many are owed.
+    local owed,failed={left=#jobs},false
+    if self:cleanupLeft()==0 then self.cleanups={} end
+    self.cleanups[#self.cleanups+1]=owed
     self.canEdit,self.canNext=false,false
     self.needsRelease=nil
     -- One OFF is in flight at a time. Each callback queues at most one next
     -- message, so STATUS can run between them and the owner survives page close.
     local dispatch
-    local function complete(_,reason)
-      self.cleanupPending=self.cleanupPending-1
+    -- `at` is the OFF that is answered. A pass can be stopped at any instruction in here, and the queue then answers
+    -- the same OFF once more (tasks/msp/queue.lua). So `left` is written last and in one go: before that the second
+    -- answer does all of it again, where an OFF queued twice does no harm, and after it nothing is left to do.
+    local function complete(at,reason)
+      if at~=#jobs-owed.left+1 then return end
       if reason then
         failed,self.cleanupFailed,self.needsRelease=true,true,true
         self:log("warn", "override cleanup not confirmed: %s", reason)
       end
-      index=index+1
       local session=self:session()
       local armed=self.runtime.armedReading()
       local connected=session.fblConnected==true and session.mcu_id==self.identity and armed~=true
-      if reason=="cleared" or not connected then
-        self.cleanupPending=self.cleanupPending-(#jobs-index+1)
-        self.cleanupFailed,self.needsRelease=true,true;return
-      end
-      if index<=#jobs then dispatch()
+      local ends=reason=="cleared" or not connected
+      if ends then self.cleanupFailed,self.needsRelease=true,true
+      elseif at<#jobs then dispatch(at+1)
       elseif full then self.cleanupFailed,self.needsRelease=failed,failed or nil end
+      owed.left=ends and 0 or #jobs-at
     end
-    dispatch=function()
-      local job=jobs[index]
+    dispatch=function(at)
+      local job=jobs[at]
       -- MSP replies match only the command (tasks/msp/queue.lua): a late retry ACK could
       -- confirm the next OFF even if it never arrived. One attempt keeps a lost reply a cleanup failure.
-      q:add({command=job.command,payload=job.payload,isWrite=true,client="helicopter-cleanup",
-        maxRetries=0,processReply=function(m) complete(m,nil) end,errorHandler=complete})
+      q:add({command=job.command,payload=job.payload,isWrite=true,client="helicopter-cleanup",ofPage=true,
+        maxRetries=0,processReply=function() complete(at,nil) end,errorHandler=function(_,reason) complete(at,reason) end})
     end
-    dispatch()
+    dispatch(1)
   end
   function w:afterRelease(fn)
     local done=false
     self.bus:add({expand=function()
-      if (self.cleanupPending or 0)>0 then return {run=function() end} end
+      if self:cleanupLeft()>0 then return {run=function() end} end
       if self.cleanupFailed or self.needsRelease then self:fail("cleanup",self.L.cleanupFailed);return end
       if not done then done=true;return {run=fn} end
     end})
@@ -1146,18 +1166,34 @@ function M.new(runtime, transport, mathModule, labels)
       self:field("motor_config", "use_dshot_telemetry", dshot and 1 or 0, true)
     end
   end
-  function w:servos()
-    local d = self.data.servo_configurations
-    if not d then return {} end
+  -- The mixer servos the swash type and the tail need, whatever the board's outputs: none without a
+  -- swashplate, two on the 90 degree types (5 and 6), three otherwise; servo 4 for a servo tail.
+  function w:neededServos()
     local swash = self.data.mixer_config.swash_type
     local cyclic = swash == 0 and 0 or (swash == 5 or swash == 6) and 2 or 3
-    local count = math.min(d.servo_count, self.data.status.servo_count or 0)
-    for i = 1, 12 do
-      local mask = self.data.serial_config["port_" .. i .. "_function_mask"] or 0
-      if (mask & (262144 | 524288)) ~= 0 then count = math.max(0, d.servo_count - 18); break end
+    local list = {}; for i = 0, cyclic - 1 do list[#list + 1] = i end
+    if not self:motorised() then list[#list + 1] = 3 end
+    return list
+  end
+  -- The PWM servo count, and whether bus servo output (FBUS or SBUS) is on. With it on, the flight
+  -- controller counts its PWM servos, 8 at most, and then 18 bus servos. The count decides, not the
+  -- port functions: the servo table is laid out by it, and the port list omits ports that are not
+  -- available.
+  function w:servoLayout(count)
+    if not count then
+      local d = self.data.servo_configurations
+      count = d and d.servo_count or 0
     end
-    local list = {}; for i = 0, math.min(cyclic, count, 8) - 1 do list[#list + 1] = i end
-    if not self:motorised() and count >= 4 then list[#list + 1] = 3 end
+    if count > 8 then return count - 18, true end
+    return count, false
+  end
+  -- The needed servos that have a PWM output.
+  function w:servos()
+    if not self.data.servo_configurations then return {} end
+    local count, busOut = self:servoLayout()
+    if not busOut then count = math.min(count, self.data.status.servo_count or 0) end
+    local list = self:neededServos()
+    for i = #list, 1, -1 do if list[i] >= count then list[i] = nil end end
     return list
   end
   function w:tick()
@@ -1206,7 +1242,7 @@ function M.new(runtime, transport, mathModule, labels)
       if not self.bus:idle() then self.bus:tick() end
       return
     end
-    if self.cleanupFailed and (self.cleanupPending or 0)==0 and not self.error then
+    if self.cleanupFailed and self:cleanupLeft()==0 and not self.error then
       self:fail("cleanup",self.L.cleanupFailed);return
     end
     -- STATUS preempts long indexed writes and wiring trials. Check expiry before

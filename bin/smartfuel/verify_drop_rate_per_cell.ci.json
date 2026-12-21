@@ -1,0 +1,8 @@
+{
+  "id": "smartfuel-drop-rate-per-cell",
+  "name": "SmartFuel voltage drop rate per cell",
+  "commands": [
+    "lua5.3 bin/smartfuel/verify_drop_rate_per_cell.lua"
+  ],
+  "step": "Check the voltage drop rate per cell"
+}

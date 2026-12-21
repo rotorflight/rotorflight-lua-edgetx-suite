@@ -348,13 +348,23 @@ do
         expected = expected + 1
       end
     end
+    -- The close runs no full collection: in a widget call it is not counted by the instruction
+    -- hook and froze the closing screen for seconds on a radio; the radio's per-pass step collects.
+    local realCollect = _G.collectgarbage
+    local fullCollects = 0
+    _G.collectgarbage = function(opt, ...)
+      if opt == nil or opt == "collect" then fullCollects = fullCollects + 1 end
+      return realCollect(opt, ...)
+    end
     ToolHost.step(widget, 0, nil)   -- second run: the pilot closes it
+    _G.collectgarbage = realCollect
     check(not ToolHost.isOpen(widget), "tool " .. level .. ": the tool is closed")
+    check(fullCollects == 0, "tool " .. level .. ": the close runs no full collection", fullCollects)
     _G.loadScript = realLoadScript
 
     local steps = find("rfsuite.widget.tool", nil)
     if level == "debug" then
-      check(#steps == 3, "tool debug: the step lines are present", #steps)
+      check(#steps == 4, "tool debug: the step lines are present", #steps)
       local allKb = #steps > 0
       for i = 1, #steps do
         if steps[i].level ~= "debug" or not lua_kb(steps[i].msg) then allKb = false end
@@ -362,6 +372,8 @@ do
       check(allKb, "tool debug: every step line is a debug line carrying 'lua N kB'")
       check(count("rfsuite.widget.tool", "tool asked for") == 1, "tool debug: the request is a step")
       check(count("rfsuite.widget.tool", "tool loaded") == 1, "tool debug: the load is a step")
+      check(count("rfsuite.widget.tool", "tool garbage left to the radio's collector") == 1,
+        "tool debug: the close says the collection is the radio's")
       local dropped = find("rfsuite.widget.tool", "tool modules dropped: ")
       check(#dropped == 1, "tool debug: one dropped-modules line", #dropped)
       local n = dropped[1] and tonumber(string.match(dropped[1].msg, "tool modules dropped: (%d+)")) or nil
@@ -453,6 +465,295 @@ do
   end
   failingCase(false)
   failingCase(true)
+
+  -- A tool opened again after a close: the close ran no full collection, so what the visit left is
+  -- collected before the next load while the collector has not yet returned it (a marker left with
+  -- it has not been finalised), or when free memory is low -- and not otherwise, even when modules
+  -- the visit loaded stay and the heap has grown. The record is the Lua state's, not the widget's.
+  -- The collector is stopped for each case so that only the calls under test move the heap.
+  local function reopenCase(mode)
+    local name = "tool reopened " .. mode
+    world()
+    begin("debug", true)
+    control(name, "debug")
+    local ToolHost = assert(_G.rfsuite.require("widgets/dashboard/tool_host.lua"))
+    local homePath = _G.rfsuite.paths.core .. "/ui/home.lua"
+    local junk
+    -- A fresh home table per load, held by nothing of this case: the close leaves it to the collector.
+    local function makeHome() return {
+      init = function() end,
+      run = function()
+        junk = {}
+        for i = 1, 20000 do junk[i] = { i } end
+        junk = nil
+        if mode == "with modules kept" then
+          local kept = {}
+          for i = 1, 20000 do kept[i] = { i } end
+          _G.__verify_kept = kept
+        end
+        return 2
+      end,
+      releasePages = function() end,
+    } end
+    local events = {}
+    local realLoadScript = _G.loadScript
+    _G.loadScript = function(path, mode2)
+      if path == homePath then
+        events[#events + 1] = "home"
+        return makeHome
+      end
+      return realLoadScript(path, mode2)
+    end
+    local realCollect = _G.collectgarbage
+    _G.collectgarbage = function(opt, ...)
+      if opt == nil or opt == "collect" then events[#events + 1] = "collect" end
+      return realCollect(opt, ...)
+    end
+    local realFree = _G.getAvailableMemory
+    local lowFirst = mode == "with free memory low and no close before"
+    -- The simulator's figure: a constant 1000 bytes, which is no measurement and must not count as low.
+    local simFigure = mode == "with the simulator's memory figure"
+    _G.getAvailableMemory = function() return simFigure and 1000 or (lowFirst and 300 or 4096) * 1024 end
+    realCollect("collect")
+    realCollect("stop")
+
+    local widget = { state = {}, preferences = {} }
+    local function visit()
+      check(ToolHost.request(widget, nil, true) == true, name .. ": the tool is asked for")
+      ToolHost.step(widget, 0, nil)   -- load
+      ToolHost.step(widget, 0, nil)   -- init
+      ToolHost.step(widget, 0, nil)   -- run: leaves garbage, the pilot closes it
+      check(not ToolHost.isOpen(widget), name .. ": the tool is closed")
+    end
+    visit()
+    if lowFirst then
+      check(table.concat(events, ",") == "collect,home,collect",
+        name .. ": the first open collects once, before the load, and its close once", table.concat(events, ","))
+      check(#find("rfsuite.widget.tool", "garbage collected at the close (free memory low)") == 1
+        and #find("rfsuite.widget.tool", "left to the radio") == 0, name .. ": and the close says so")
+      check(#find("rfsuite.widget.tool", "garbage collected before the load (free memory low)") == 1,
+        name .. ": the line says why")
+    else
+      check(#events == 1 and events[1] == "home", name .. ": the first open and its close collect nothing",
+        table.concat(events, ","))
+      check(#find("rfsuite.widget.tool", "garbage") == 1 and #find("rfsuite.widget.tool", "left to the radio") == 1,
+        name .. ": the first open says nothing about garbage, the close says it is left", #find("rfsuite.widget.tool", "garbage"))
+      if mode == "after its garbage went" or mode == "with modules kept"
+        or mode == "with the simulator's memory figure" then
+        realCollect("collect")
+      elseif mode == "with free memory low" then
+        realCollect("collect")
+        _G.getAvailableMemory = function() return 300 * 1024 end
+      elseif mode == "from a new widget" then
+        widget = { state = {}, preferences = {} }
+      end
+      events = {}
+      begin("debug", true)
+      visit()
+      local collected = mode == "at once" or mode == "with free memory low" or mode == "from a new widget"
+      -- With little free memory the second close collects as well, before the dashboard is built again.
+      local want = (collected and "collect,home" or "home") .. (mode == "with free memory low" and ",collect" or "")
+      check(table.concat(events, ",") == want, name .. ": " ..
+        (collected and "one full collection, before the load" or "no full collection"), table.concat(events, ","))
+      local why = (mode == "with free memory low") and "garbage collected before the load (free memory low)"
+        or collected and "garbage collected before the load (the last close's, not yet returned)"
+        or "garbage of the last close already returned by the radio"
+      check(#find("rfsuite.widget.tool", why) == 1, name .. ": the line says " .. why)
+    end
+
+    realCollect("restart")
+    _G.__verify_kept = nil
+    _G.collectgarbage = realCollect
+    _G.getAvailableMemory = realFree
+    _G.loadScript = realLoadScript
+  end
+  reopenCase("at once")
+  reopenCase("after its garbage went")
+  reopenCase("with modules kept")
+  reopenCase("with free memory low")
+  reopenCase("from a new widget")
+  reopenCase("with free memory low and no close before")
+  reopenCase("with the simulator's memory figure")
+
+  -- A tool that did not come up has loaded a part of itself all the same: what it left is collected by
+  -- the next open. One that was left before its first pass has loaded nothing, and nothing is collected.
+  for _, how in ipairs({ "its load raised", "its load was no tool", "it was left before its load" }) do
+    local name = "tool opened after " .. how
+    world()
+    begin("debug", true)
+    control(name, "debug")
+    local ToolHost = assert(_G.rfsuite.require("widgets/dashboard/tool_host.lua"))
+    local homePath = _G.rfsuite.paths.core .. "/ui/home.lua"
+    local collects, loads = 0, 0
+    local realLoadScript, realCollect, realFree = _G.loadScript, _G.collectgarbage, _G.getAvailableMemory
+    _G.loadScript = function(path, mode2)
+      if path ~= homePath then return realLoadScript(path, mode2) end
+      loads = loads + 1
+      return function()
+        if loads == 1 and how == "its load raised" then error("boom") end
+        if loads == 1 and how == "its load was no tool" then return {} end
+        return { init = function() end, run = function() return 2 end, releasePages = function() end }
+      end
+    end
+    _G.getAvailableMemory = function() return 4096 * 1024 end
+    realCollect("collect")
+    realCollect("stop")
+    _G.collectgarbage = function(opt, ...)
+      if opt == nil or opt == "collect" then collects = collects + 1 end
+      return realCollect(opt, ...)
+    end
+    local widget = { state = {}, preferences = {} }
+    ToolHost.request(widget, nil, true)
+    -- A pass without an event is fullscreen left.
+    local event = 0
+    if how == "it was left before its load" then event = nil end
+    ToolHost.step(widget, event, nil)
+    check(not ToolHost.isOpen(widget) and collects == 0, name .. ": it is closed, nothing collected yet", collects)
+    ToolHost.request(widget, nil, true)
+    ToolHost.step(widget, 0, nil)
+    local want = how == "it was left before its load" and 0 or 1
+    check(ToolHost.isOpen(widget) and collects == want, name .. ": the open collects " .. want .. " times", collects)
+    _G.collectgarbage, _G.getAvailableMemory, _G.loadScript = realCollect, realFree, realLoadScript
+    realCollect("restart")
+  end
+
+  -- A module the close drops from the cache is part of what the open waits for: while anything
+  -- else still holds it -- as the running cycle does when it marked it through the cache before the
+  -- close -- the close's garbage is not called returned, and once it goes, it is.
+  do
+    local name = "tool reopened with a dropped module still held"
+    world()
+    begin("debug", true)
+    control(name, "debug")
+    local ToolHost = assert(_G.rfsuite.require("widgets/dashboard/tool_host.lua"))
+    local core = _G.rfsuite.paths.core
+    local homePath = core .. "/ui/home.lua"
+    local realLoadScript = _G.loadScript
+    _G.loadScript = function(path, mode2)
+      if path == homePath then
+        return function()
+          _G.rfsuite.modules = _G.rfsuite.modules or {}
+          _G.rfsuite.modules[core .. "/app/pages/verify_held.lua"] = { page = true }
+          return { init = function() end, run = function() return 2 end, releasePages = function() end }
+        end
+      end
+      return realLoadScript(path, mode2)
+    end
+    local widget = { state = {}, preferences = {} }
+    ToolHost.request(widget, nil, true)
+    ToolHost.step(widget, 0, nil)   -- load
+    ToolHost.step(widget, 0, nil)   -- init
+    local held = _G.rfsuite.modules[core .. "/app/pages/verify_held.lua"]
+    ToolHost.step(widget, 0, nil)   -- run: the pilot closes it, the module leaves the cache
+    _G.loadScript = realLoadScript
+    check(_G.rfsuite.modules[core .. "/app/pages/verify_held.lua"] == nil, name .. ": the close drops the module")
+    collectgarbage("collect")
+    collectgarbage("collect")
+    check(ToolHost.garbagePending(), name .. ": not returned while the dropped module is still held")
+    held = nil
+    collectgarbage("collect")
+    check(not ToolHost.garbagePending(), name .. ": returned once it is gone", held)
+  end
+
+  -- A close with little free memory collects itself: what left the module cache is gone before the
+  -- dashboard is built again. The tool's own tables are still held by the close then, so an open right
+  -- after it collects once more, with enough memory free by then as well.
+  do
+    local name = "tool closed with free memory low"
+    world()
+    begin("debug", true)
+    control(name, "debug")
+    local ToolHost = assert(_G.rfsuite.require("widgets/dashboard/tool_host.lua"))
+    local core = _G.rfsuite.paths.core
+    local homePath = core .. "/ui/home.lua"
+    local seen = setmetatable({}, { __mode = "v" })
+    local realLoadScript, realCollect, realFree = _G.loadScript, _G.collectgarbage, _G.getAvailableMemory
+    _G.loadScript = function(path, mode2)
+      if path ~= homePath then return realLoadScript(path, mode2) end
+      return function()
+        _G.rfsuite.modules = _G.rfsuite.modules or {}
+        local module = { page = true }
+        _G.rfsuite.modules[core .. "/app/pages/verify_dropped.lua"], seen[1] = module, module
+        return { init = function() end, run = function() return 2 end, releasePages = function() end }
+      end
+    end
+    local freeKb, collects = 4096, 0
+    _G.getAvailableMemory = function() return freeKb * 1024 end
+    _G.collectgarbage = function(opt, ...)
+      if opt == nil or opt == "collect" then collects = collects + 1 end
+      return realCollect(opt, ...)
+    end
+    realCollect("collect")
+    realCollect("stop")
+    local widget = { state = {}, preferences = {} }
+    ToolHost.request(widget, nil, true)
+    ToolHost.step(widget, 0, nil)   -- load
+    ToolHost.step(widget, 0, nil)   -- init
+    check(seen[1] ~= nil and collects == 0, name .. ": the module is there while the tool is open", collects)
+    freeKb = 300
+    ToolHost.step(widget, 0, nil)   -- run: the pilot closes it
+    check(collects == 1 and seen[1] == nil, name .. ": one collection, and the dropped module is gone", collects)
+    freeKb = 4096
+    ToolHost.request(widget, nil, true)
+    ToolHost.step(widget, 0, nil)
+    check(collects == 2, name .. ": an open right after it collects the rest", collects)
+    _G.collectgarbage, _G.getAvailableMemory, _G.loadScript = realCollect, realFree, realLoadScript
+    realCollect("restart")
+  end
+
+  -- The watch against the collector itself, stepped incrementally: the tool's objects are marked
+  -- part-way through a cycle while still held, released by the close, and the close's garbage must
+  -- not be called returned while any of them is still in memory. A weak table sees them go.
+  do
+    local name = "tool garbage watch"
+    local realCollect = _G.collectgarbage
+    local early, runs = 0, 0
+    for _, size in ipairs({ 0, 1, 2, 5, 20 }) do
+      for before = 0, 40, 4 do
+        world()
+        begin("off", true)
+        local ToolHost = assert(_G.rfsuite.require("widgets/dashboard/tool_host.lua"))
+        local homePath = _G.rfsuite.paths.core .. "/ui/home.lua"
+        local seen = setmetatable({}, { __mode = "v" })
+        local realLoadScript = _G.loadScript
+        _G.loadScript = function(path, mode2)
+          if path == homePath then
+            return function()
+              local held = {}
+              for i = 1, 2000 do held[i] = { i } end
+              seen[1] = held
+              return {
+                init = function() end,
+                run = function() local _ = held; return 2 end,
+                releasePages = function() end,
+              }
+            end
+          end
+          return realLoadScript(path, mode2)
+        end
+        realCollect("collect")
+        realCollect("collect")
+        realCollect("stop")
+        local widget = { state = {}, preferences = {} }
+        ToolHost.request(widget, nil, true)
+        ToolHost.step(widget, 0, nil)   -- load
+        ToolHost.step(widget, 0, nil)   -- init
+        for _ = 1, before do realCollect("step", size) end
+        ToolHost.step(widget, 0, nil)   -- run: the pilot closes it
+        _G.loadScript = realLoadScript
+        local guard = 0
+        while ToolHost.garbagePending() and guard < 100000 do
+          realCollect("step", size)
+          guard = guard + 1
+        end
+        runs = runs + 1
+        if seen[1] ~= nil or guard >= 100000 then early = early + 1 end
+        realCollect("restart")
+      end
+    end
+    check(runs > 0 and early == 0, name .. ": never called returned while the tool's objects are still in memory",
+      early .. " of " .. runs)
+  end
 end
 
 -- ---------------------------------------------------------------------------
@@ -583,6 +884,47 @@ do
   runnerCase("off", false)
   runnerCase("debug", false)
   runnerCase("debug", true)
+
+  -- A task that completes without what it asked for (hasFailed true) is counted as failed, with
+  -- a warn line naming it at every level, and no completion line.
+  local function lostCase(level)
+    world()
+    begin(level, true)
+    control("runner lost " .. level, level == "off" and "error" or level)
+    local realLoadScript = _G.loadScript
+    _G.loadScript = function(path, mode)
+      if type(path) == "string" and string.find(path, TASKS_DIR, 1, true) then
+        if string.find(path, "manifest.lua", 1, true) then
+          return function() return { "lost" } end
+        elseif string.find(path, "/lost.lua", 1, true) then
+          return function()
+            return {
+              wakeup = function() end,
+              isComplete = function() return true end,
+              hasFailed = function() return true end,
+            }
+          end
+        end
+        return nil
+      end
+      return realLoadScript(path, mode)
+    end
+    local Runner = assert(loadfile(root .. "/src/rfsuite/tasks/events/common/runner.lua"))()
+    local runner = Runner.new("logrun")
+    runner.findTasks()
+    runner.wakeup({})
+    local progress = runner.getProgress()
+    check(progress.done == 1 and progress.failed == 1,
+      "runner lost " .. level .. ": the task is done and counted as failed", progress.failed)
+    local lines = find("rfsuite.tasks.logrun", "task lost finished without its data")
+    check(#lines == 1 and lines[1].level == "warn",
+      "runner lost " .. level .. ": one warn line names the task", #lines)
+    check(count("rfsuite.tasks.logrun", "completed task ") == 0,
+      "runner lost " .. level .. ": no completion line")
+    _G.loadScript = realLoadScript
+  end
+  lostCase("off")
+  lostCase("debug")
 end
 
 -- ---------------------------------------------------------------------------

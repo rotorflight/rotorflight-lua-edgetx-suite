@@ -1,0 +1,1 @@
+- **@RT-RC Nitro and @SRB-RC show the link quality in % on every page, and @AERC Nitro now shows its in-flight maxima on 480x320 and 480x272 screens too (`widgets/dashboard/themes`)** (#596)

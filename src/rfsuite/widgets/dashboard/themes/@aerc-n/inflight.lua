@@ -14,6 +14,24 @@ local function isCompactDisplay(state)
   return not (w and w >= 760)
 end
 
+-- The max label sits in the arc opening, 300 px into the tile, where the zone is wide and tall
+-- enough for it; elsewhere that spot falls below the screen or onto the title, so the label goes
+-- to the bottom of the tile, above the title, centred.
+local function maxInArcOpening(state)
+  local h = tonumber(state and state.zoneH)
+  return not isCompactDisplay(state) and h ~= nil and h >= 360
+end
+
+local function maxPosition(_, state)
+  if maxInArcOpening(state) then return "top" end
+  return "bottom"
+end
+
+local function maxPaddingSide(_, state)
+  if maxInArcOpening(state) then return nil end
+  return 0
+end
+
 Theme.layout = { cols = 6, rows = 12, padding = 1, bgcolor = WHITE }
 
 Theme.boxes = {
@@ -39,9 +57,12 @@ Theme.boxes = {
     fillbgcolor = COLOR_THEME_SECONDARY2,
     maxtextcolor = YELLOW,
     maxfont = SMLSIZE,
-    maxposition = "top",
+    maxposition = maxPosition,
     maxalign = CENTER,
     maxpaddingtop = 300,
+    maxpaddingbottom = 26,
+    maxpaddingleft = maxPaddingSide,
+    maxpaddingright = maxPaddingSide,
     thresholds = {
       { value = 500, fillcolor = BLUE },
       { value = 2000, fillcolor = GREEN },
@@ -127,9 +148,12 @@ Theme.boxes = {
     fillbgcolor = COLOR_THEME_SECONDARY2,
     maxtextcolor = YELLOW,
     maxfont = SMLSIZE,
-    maxposition = "top",
+    maxposition = maxPosition,
     maxalign = CENTER,
     maxpaddingtop = 300,
+    maxpaddingbottom = 26,
+    maxpaddingleft = maxPaddingSide,
+    maxpaddingright = maxPaddingSide,
     value_offset_y = function(_, state)
       if isCompactDisplay(state) then
         return 6

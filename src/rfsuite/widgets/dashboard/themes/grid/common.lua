@@ -761,10 +761,11 @@ function M.duration(seconds)
   return string.format("%02d:%02d", math.floor(v / 60), v % 60)
 end
 
--- Hours in full on the totals field, where "2:15" would read as minutes.
+-- The model's total as hours:minutes with an "h", the Flight Log page's shape, so it cannot be
+-- read as a flight's minutes:seconds.
 function M.longDuration(seconds)
-  local v = math.max(0, math.floor((num(seconds) or 0) + 0.5))
-  return string.format("%02d:%02d:%02d", math.floor(v / 3600), math.floor((v % 3600) / 60), v % 60)
+  local v = math.max(0, math.floor(num(seconds) or 0))
+  return string.format("%d:%02d h", math.floor(v / 3600), math.floor(v / 60) % 60)
 end
 
 function M.decimals(value, places)

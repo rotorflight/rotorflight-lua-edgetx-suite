@@ -1,0 +1,1 @@
+- **Flight Tuning > Governor names its mode as Setup > Governor does (ELECTRIC), and ELRS Link rows read in the radio's language (`flight_tuning/governor`, `tools/diagnostics/elrs_link`)** (#1003)

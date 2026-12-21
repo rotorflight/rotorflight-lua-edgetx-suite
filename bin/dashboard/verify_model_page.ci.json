@@ -1,0 +1,9 @@
+{
+  "id": "model-page",
+  "name": "Per-Model Settings list and model page",
+  "commands": [
+    "lua5.3 bin/dashboard/verify_model_page.lua",
+    "lua5.3 bin/dashboard/verify_model_page.lua --self-test"
+  ],
+  "step": "Check the list of models and one model's page"
+}

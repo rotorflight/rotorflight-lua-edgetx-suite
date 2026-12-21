@@ -86,6 +86,24 @@ local state = {
   linkUpAt = nil,
   -- The last current reading said armed; polled until lib/armed.lua says the same.
   readingArmed = false,
+  -- What was known about the board when the link was lost while the craft was armed: versions, MCU id
+  -- and model settings. Put aside, not published; see settleIdentity().
+  heldIdentity = nil,
+  -- The values in use were put back for a flight that went on; this link's board has not been asked.
+  identityRestored = false,
+  -- The link as it is now: one table per link, replaced in one assignment when a pass sees the link
+  -- gone (lookAtLink). `up` while it stands; `id` the flight controller's own answer on this link, nil
+  -- until then; `cleaned` once nothing of the link before is left (doDisconnect); `before` the one before
+  -- it. A step that is missed costs a read and never permits a write.
+  link = { up = false, cleaned = true },
+  -- The link the page that is up was opened on, nil without one (setDefaultClient), and the one of a page
+  -- whose close hook runs right now (Runtime.closing).
+  pageLink = nil,
+  closingLink = nil,
+  -- Another flight controller has been on the link since that page was opened (giveUpPage).
+  pageGivenUp = false,
+  -- Something has changed what publish() copies, and publish() has not run to its end since. Set before the change.
+  unpublished = false,
   -- The identity `session.signature` was last built from; see publish().
   signatureApiVersion = nil,
   signatureMcuId = nil
@@ -232,27 +250,32 @@ local function publish()
   session.apiVersion = state.values.apiVersion
   session.fcVersion = state.values.fcVersion
   session.rfVersion = state.values.rfVersion
-  session.mcu_id = state.values.mcuId
-  if state.values.mcuId == nil then
-    session.modelPreferences = nil
-    session.modelPreferencesFile = nil
-  elseif session.modelPreferences == nil then
-    session.modelPreferences = state.values.modelPreferences
-    session.modelPreferencesFile = state.values.modelPreferencesFile
+  -- An id in the session never stands beside settings that are not its own, also where a pass is stopped in
+  -- between: a page saves them under it. So another id goes first and the new one comes last. Without an id
+  -- there are none, and what stands there is an empty table a page has made for itself.
+  local mcuId = state.values.mcuId
+  if session.mcu_id ~= mcuId then session.mcu_id = nil end
+  if session.mcu_id == nil or session.modelPreferences == nil then
+    -- The path first: the table is what this asks for.
+    session.modelPreferencesFile = mcuId and state.values.modelPreferencesFile or nil
+    session.modelPreferences = mcuId and state.values.modelPreferences or nil
   end
+  session.mcu_id = mcuId
   -- Which board the session's values came from. Pages keep what they read for as long as this
   -- stays the same and read again when it changes, so it names the board rather than the link:
   -- it moves when a flight controller identifies itself with another API version or MCU id, and
   -- stays put while none is identified, so a link that drops and comes back to the same board
   -- does not discard edits that have not been saved yet.
   local apiVersion = state.values.apiVersion
-  local mcuId = state.values.mcuId
   if mcuId ~= nil and apiVersion ~= nil and apiVersion ~= "" and apiVersion ~= "0" then
     if mcuId ~= state.signatureMcuId or apiVersion ~= state.signatureApiVersion
       or session.signature == nil then
-      state.signatureMcuId = mcuId
-      state.signatureApiVersion = apiVersion
+      -- What it is compared by is void while it changes, and set last: a pass stopped in between
+      -- leaves a signature that is built again, never one that stands for the wrong flight controller.
+      state.signatureMcuId = nil
       session.signature = tostring(apiVersion) .. ":" .. tostring(mcuId)
+      state.signatureApiVersion = apiVersion
+      state.signatureMcuId = mcuId
     end
   end
   session.apiSupported = not state.unsupportedApi
@@ -273,9 +296,12 @@ local function publish()
   diagnostics.mspLastError = state.mspLastError
   diagnostics.mspLastErrorAt = state.mspLastErrorAt
   diagnostics.mspErrorKind = state.mspErrorKind
+  -- Last: a pass stopped in the lines above publishes again.
+  state.unpublished = false
 end
 
--- Whether the session still holds what the last publish() left there, for the two fields that
+-- Whether the session holds what there is to publish: no change is waiting (`unpublished`), and it
+-- still holds what the last publish() left there, for the two fields that
 -- are written over from outside this file while the link stays up: Events.reset() sets
 -- `session.fblConnected` to false (the tool's close sequence, which goes on ticking this runtime),
 -- and the onconnect `uid` task's reset clears `session.mcu_id` with the model preferences. Neither
@@ -287,7 +313,7 @@ local function publishedStateIntact()
   local session = root and root.session
   local diagnostics = root and root.diagnostics
   if not session or not diagnostics then return false end
-  return session.mcu_id == state.values.mcuId and session.fblConnected == diagnostics.fblConnected
+  return not state.unpublished and session.mcu_id == state.values.mcuId and session.fblConnected == diagnostics.fblConnected
 end
 
 local function setMspError(message, now, kind)
@@ -426,7 +452,7 @@ end
 
 -- STAT / 5140 is the packed System Status word (CRSF / S.Port name), whose
 -- bit 0 is ARMED like the arming flags' bit 0, so the same bit test applies.
-local ARM_SOURCES = { "ARM", "Arm", "ARMF", "ArmF", "STAT", "5140" }
+local ARM_SOURCES = { "STAT", "5140", "ARM", "Arm", "ARMF", "ArmF" }
 
 -- One source's value as the armed state, or nil for a value that says nothing.
 local function armedFromValue(value)
@@ -517,22 +543,30 @@ end
 -- answers or the radio has no getSourceValue().
 -- tick() instead reads armflags through lib/armed.lua and holds its last armed state while
 -- uncertain, until disarm is current or uncertainty lasts FLIGHT_CONFIRM_SECONDS with the link up.
--- The first source with a current reading wins; failing one, the first with any reading, marked
--- old. An old arming flags row from before the link must not hide a current System Status word.
+-- Armed from any source with a current reading is armed: the word and the flags arrive in frames of
+-- their own, and for a moment one can still say disarmed while the other already says armed. Failing
+-- that, the first source with a current reading; failing one, the first with any reading, marked
+-- old. An old row from before the link must not hide a current one.
 local function readArmedSources()
   local getSrcV = _G.getSourceValue
   if type(getSrcV) ~= "function" then return nil end
   local oldArmed = nil
+  local disarmed, disarmedCurrent = nil, nil
   for i = 1, #ARM_SOURCES do
     local ok, value, current = pcall(getSrcV, ARM_SOURCES[i])
     if ok and value ~= nil then
       local armed = armedFromValue(value)
       if armed ~= nil then
-        if current ~= false then return armed, current end
-        if oldArmed == nil then oldArmed = armed end
+        if current ~= false then
+          if armed then return true, current end
+          if disarmed == nil then disarmed, disarmedCurrent = false, current end
+        elseif oldArmed == nil then
+          oldArmed = armed
+        end
       end
     end
   end
+  if disarmed ~= nil then return false, disarmedCurrent end
   if oldArmed ~= nil then return oldArmed, false end
   return nil
 end
@@ -555,6 +589,76 @@ local function isConnected()
     return true
   end
   return rssi > 0
+end
+
+-- A page from an earlier link may have taken in something of the flight controller on `link`: what it would save
+-- cannot be told from that one's any more, so its Save is refused (checkPageSaveReady in ui/home.lua). Its link
+-- stays: a trial value put back and an override released are still for its own flight controller.
+local function giveUpPage(link)
+  if state.pageLink and state.pageLink ~= link then state.pageGivenUp = true end
+end
+
+local function loseLink()
+  local old = state.link
+  -- Never said who it was, so it may have been another one.
+  if old.id == nil then giveUpPage(old) end
+  old.before = nil
+  state.link = { up = false, before = old }
+end
+
+-- Looks at the link, and is the only place that does. A loss is one assignment: the new table knows no
+-- flight controller. A look the instruction limit stopped is made again by the next pass, and takes nothing
+-- for lost: in flight that would cost the model's settings until the landing, with the link up all the time.
+local function lookAtLink()
+  -- A close hook never spans two calls: found set, the pass that ran it was stopped.
+  state.closingLink = nil
+  local connected = isConnected()
+  if connected then
+    state.link.up = true
+  elseif state.link.up then
+    loseLink()
+  end
+  return connected
+end
+
+-- May the queue send or take anything in this call? Asked by the queue itself, whoever drives it. It looks
+-- again although tick() has looked: lib/armed.lua reads the signal in between, and may see it gone.
+local function mayProcess()
+  if not lookAtLink() then return false end
+  return state.link.up and state.link.cleaned == true and state.lastConnected == true
+    and state.armedKnown and state.lastArmed ~= true and not state.unsupportedApi
+end
+
+-- The link that what is asked for now is meant for: while it is down, or what is left of the one before is
+-- not cleared away yet, that is the one before.
+local function currentLink()
+  local link = state.link
+  if link.up and link.cleaned then return link end
+  return link.before or link
+end
+
+-- The link a message is meant for. What a page queues is meant for the flight controller the page was read
+-- from, however much later it is queued: the queue files the page's own requests under its default client
+-- (setDefaultClient), and the few that name another one say `ofPage`. A save says which page it is for (`forLink`).
+local function linkFor(message)
+  if message.forLink then return message.forLink end
+  if message.client == state.queue.defaultClient or message.ofPage then
+    return state.closingLink or state.pageLink or currentLink()
+  end
+  return currentLink()
+end
+
+-- Is the flight controller on the link now the one of `link`? nil: it has not said who it is and still may.
+-- Once its first round of answers is over without an id, or the link is up for 30 s without one, that is a no.
+-- Asking goes on, and an id that comes later counts for what is queued then.
+local ID_WAIT_SECONDS = 30
+local function meantFor(link)
+  if link == state.link then return true end
+  if not link or link.id == nil then return false end
+  if state.link.id ~= nil then return link.id == state.link.id end
+  if state.uidReadSettled or state.consecutiveApiVersionFailures > 0
+    or nowSeconds() - (state.linkUpAt or 0) >= ID_WAIT_SECONDS then return false end
+  return nil
 end
 
 local function applyModelPreferencesForMcu(mcuId)
@@ -610,7 +714,7 @@ local function enqueueVersionReads(now)
   if not state.pendingVersionRead then
     return true
   end
-  if not state.queue or not state.queue:isProcessed() then
+  if not state.queue or not (state.queue:isProcessed() or state.queue:waitsForId()) then
     return true
   end
   if state.requestBackoffUntil and now < state.requestBackoffUntil then
@@ -625,7 +729,6 @@ local function enqueueVersionReads(now)
     state.requestBackoffUntil = now + VERSION_DEPS_RETRY_SECONDS
     return false
   end
-  state.pendingVersionRead = false
   state.queue:add({
     client = HOUSEKEEPING_CLIENT,
     command = ApiVersionApi.command,
@@ -633,6 +736,7 @@ local function enqueueVersionReads(now)
     timeout = 1.5,
     maxRetries = 3,
     processReply = function(_, buf)
+      state.unpublished = true
       local parsed = ApiVersionApi.parse(buf)
       if parsed and parsed.version then
         state.consecutiveApiVersionFailures = 0
@@ -664,7 +768,7 @@ local function enqueueVersionReads(now)
       if reason == "cleared" then
         -- The request was taken off the queue, not refused by the board: nothing was sent, so
         -- there is no failure to count and no error to report. The read itself is still owed.
-        -- enqueueVersionReads() clears this flag before it queues and consults nothing else, so
+        -- enqueueVersionReads() clears this flag once it has queued and consults nothing else, so
         -- without this line the handshake is over for the rest of the Lua state. It belongs
         -- here rather than beside any one caller of Queue:clear, because every caller has the
         -- same effect on this read: the armed gate in tick(), a developer page clearing the
@@ -672,6 +776,7 @@ local function enqueueVersionReads(now)
         state.pendingVersionRead = true
         return
       end
+      state.unpublished = true
       state.consecutiveApiVersionFailures = (state.consecutiveApiVersionFailures or 0) + 1
       local backoff = math.min(30, 2 + state.consecutiveApiVersionFailures * 2)
       state.requestBackoffUntil = nowSeconds() + backoff
@@ -689,6 +794,7 @@ local function enqueueVersionReads(now)
     timeout = 1.5,
     maxRetries = 3,
     processReply = function(_, buf)
+      state.unpublished = true
       local parsed = FcVersionApi.parse(buf)
       if parsed then
         state.values.fcVersion = parsed.fcVersion or state.values.fcVersion
@@ -697,7 +803,9 @@ local function enqueueVersionReads(now)
       publish()
     end
   })
-  
+  -- After the add, here and for the id: a pass stopped in between asks twice rather than never.
+  state.pendingVersionRead = false
+
   return true
 end
 
@@ -742,7 +850,7 @@ local function enqueueUidRead(now)
     return true
   end
 
-  state.pendingUidRead = false
+  local link = state.link
   state.queue:add({
     client = HOUSEKEEPING_CLIENT,
     command = UidApi.command,
@@ -750,10 +858,13 @@ local function enqueueUidRead(now)
     timeout = 1.5,
     maxRetries = 2,
     processReply = function(_, buf)
+      state.unpublished = true
       local parsed = UidApi.parse(buf)
       if parsed and parsed.mcuId and parsed.mcuId ~= "" then
         state.consecutiveUidFailures = 0
         state.values.mcuId = tostring(parsed.mcuId)
+        if state.pageLink and state.pageLink.id ~= state.values.mcuId then giveUpPage(link) end
+        link.id = state.values.mcuId
         applyModelPreferencesForMcu(state.values.mcuId)
       else
         -- An answer that carries no UID identifies nothing, and the queue counts it as done, so
@@ -785,8 +896,120 @@ local function enqueueUidRead(now)
       publish()
     end
   })
-  
+  state.pendingUidRead = false
+
   return true
+end
+
+-- The id last: publish() shows the settings only beside an id, so a pass stopped while these are put back shows none.
+local IDENTITY_FIELDS = { "apiVersion", "fcVersion", "rfVersion", "modelPreferencesFile", "modelPreferences", "mcuId" }
+
+-- Puts the board's identity and the model's settings aside on a link lost while the craft was armed.
+-- A second loss before the first is settled leaves what is there, which is whole: the values in use can
+-- be half put back.
+local function holdIdentity()
+  if state.lastArmed ~= true or state.identityRestored == "ending" then
+    state.heldIdentity = nil
+    return
+  end
+  local values = state.values
+  if state.heldIdentity ~= nil or values.apiVersion == "0" or values.apiVersion == "" then return end
+  local held = {}
+  for i = 1, #IDENTITY_FIELDS do held[IDENTITY_FIELDS[i]] = values[IDENTITY_FIELDS[i]] end
+  -- A page or the dashboard can have put a newer table into the session than the one read here.
+  local session = _G.rfsuite and _G.rfsuite.session
+  if values.mcuId ~= nil and type(session) == "table" and session.mcu_id == values.mcuId
+    and type(session.modelPreferences) == "table" then
+    held.modelPreferences = session.modelPreferences
+    held.modelPreferencesFile = session.modelPreferencesFile
+  end
+  state.heldIdentity = held
+end
+
+-- `identityRestored` is taken back by the caller, after the publish(): a pass stopped before that clears again.
+local function clearIdentity()
+  state.unpublished = true
+  state.values.apiVersion = "0"
+  state.values.fcVersion = "0"
+  state.values.rfVersion = "0"
+  state.values.mcuId = nil
+  state.values.modelPreferences = nil
+  state.values.modelPreferencesFile = nil
+end
+
+-- The settings put aside are older than the model's file: it was written while the link was away
+-- (modelFileChanging). Read again on a pass without a link, else on one of its own before they are put
+-- back: that pass is a dear one already. A stopped pass reads again, and so does the next one where the
+-- card does not give the file. After HELD_READS of them the flight gets the older settings, for its alerts,
+-- marked as unread so that the model's page does not save them over the file.
+local HELD_READS = 20
+local function readHeldSettings(held)
+  if not ModelPreferences then ModelPreferences = loadModule("lib/model_preferences.lua") end
+  local prefs, filePath
+  if ModelPreferences and type(ModelPreferences.loadByMcuId) == "function" then
+    prefs, filePath = ModelPreferences.loadByMcuId(held.mcuId, true)
+  end
+  if type(prefs) == "table" and prefs.loadError == nil then
+    held.modelPreferences, held.modelPreferencesFile = prefs, filePath
+  else
+    held.reads = (held.reads or 0) + 1
+    if held.reads < HELD_READS then return end
+    if type(held.modelPreferences) == "table" then held.modelPreferences.loadError = "older than the file" end
+  end
+  held.fileChanged, held.reads = nil, nil
+end
+
+-- Decides on the identity put aside, once the link is back. Nothing can be asked of an armed craft,
+-- so without this the alerts and the board's SmartFuel would be without their settings until the
+-- landing. A reading received since the link came back that says armed is the same flight: a pack or
+-- a board is not changed under an armed craft. Anything else -- disarmed, or no armed state for as
+-- long as tick() holds the last one -- can be another craft, so the identity is dropped. Until then it
+-- stays unpublished: nothing reads or saves the settings of a model that may be gone.
+-- What was put back serves the flight only. With the disarm it goes as well, and the board is asked
+-- who it is, as after any link loss in flight.
+-- Answers the armed state for the rest of the tick: what put the settings back counts as armed there
+-- too, also while lib/armed.lua has not caught up (readingArmed).
+local function settleIdentity(armed)
+  local reading, current = readArmedSources()
+  -- The disarm ends it by the reading itself as well: tick() can hold the old armed state a little longer.
+  -- "ending" first: a pass stopped below goes on with it, whatever the next reading says.
+  if state.identityRestored == "ending"
+    or state.identityRestored and (not armed or (reading == false and current == true)) then
+    state.identityRestored = "ending"
+    state.heldIdentity = nil
+    clearIdentity()
+    publish()
+    state.identityRestored = false
+    return armed
+  end
+  -- Still there after a pass stopped while putting it back: done again, but never without a current armed reading.
+  local held = state.heldIdentity
+  if held == nil then return armed end
+  local same = reading == true and current == true
+  -- A current disarmed reading ends it at once, also while tick() still holds the old armed state.
+  if not same and ((reading == false and current == true) or (not armed and state.armedKnown)) then
+    state.heldIdentity = nil
+    log("link back, not armed: the board is identified anew", "debug")
+    return armed
+  end
+  if held.fileChanged then
+    readHeldSettings(held)
+    -- Armed for the rest of the tick by the reading too, as below: nothing is sent.
+    return armed or same
+  end
+  if same then
+    state.identityRestored = true
+    for i = 1, #IDENTITY_FIELDS do state.values[IDENTITY_FIELDS[i]] = held[IDENTITY_FIELDS[i]] end
+    -- The session has had no settings since the loss. A table that stands there is an empty one a page has made for itself.
+    local session = _G.rfsuite and _G.rfsuite.session
+    if type(session) == "table" then session.modelPreferences = nil end
+    publish()
+    state.heldIdentity = nil
+    state.readingArmed = true
+    log("link back, still armed: the model's settings apply again", "info")
+    return true
+  end
+  return armed
 end
 
 -- `keepLink` is for a refusal rather than a loss: everything a disconnect does to the runtime's
@@ -800,17 +1023,21 @@ end
 -- repeats at MSP round-trip period with a queue clear and a warning every lap. Backoff cannot
 -- catch it either: the read SUCCEEDS, so `processReply` zeroes the failure counters first.
 local function doDisconnect(now, reason, keepLink)
-  -- Make disconnect idempotent to avoid log spam when called repeatedly.
-  if state._disconnectHandled then
+  -- Once per loss and once per refusal, and to the end: both marks are set last, so one that the
+  -- instruction limit stopped is done again before anything is sent.
+  local link = state.link
+  if state._disconnectHandled and link.cleaned then
     return
   end
-  state._disconnectHandled = true
   -- A refused board keeps its link (keepLink), and no new link edge would start the wait again, so
   -- what is known about this link's armed state stays.
   if not keepLink then
     state.armedKnown = false
     state.linkUpAt = nil
     state.readingArmed = false
+    -- Only continuous uncertainty with the link up spends the hold; a reconnect starts afresh, also where the
+    -- link is back before a tick has seen it gone.
+    armedUncertainSinceTicks = nil
   end
   -- Ensure runtime reflects disconnected state.
   if not keepLink then
@@ -831,7 +1058,9 @@ local function doDisconnect(now, reason, keepLink)
   else
     log("MSP link disconnected", "info")
   end
-  if state.queue and type(state.queue.clear) == "function" then
+  if state.queue and not keepLink and type(state.queue.dropBefore) == "function" then
+    state.queue:dropBefore(link)
+  elseif state.queue and type(state.queue.clear) == "function" then
     state.queue:clear()
   end
   -- Nothing read from the previous link may answer for the next one: a reconnect can be the
@@ -845,6 +1074,13 @@ local function doDisconnect(now, reason, keepLink)
   local root = _G.rfsuite
   if type(root) == "table" and type(root.session) == "table" then
     root.session.hasMasterGain = nil
+    -- And for what would be written back from here without being read again first: the telemetry
+    -- configuration the ELRS sync starts from, and what the setup pages keep between two visits.
+    root.session.telemetryConfigBuffer = nil
+    root.session.crsfTelemetryConfig = nil
+    for field in pairs(root.session) do
+      if type(field) == "string" and string.sub(field, 1, 6) == "setup_" then root.session[field] = nil end
+    end
   end
   setFraming(nil)
   state.pendingVersionRead = true
@@ -859,13 +1095,12 @@ local function doDisconnect(now, reason, keepLink)
   state.consecutiveApiVersionFailures = 0
   state.consecutiveUidFailures = 0
   state.requestBackoffUntil = 0
-  state.values.apiVersion = "0"
-  state.values.fcVersion = "0"
-  state.values.rfVersion = "0"
-  state.values.mcuId = nil
-  state.values.modelPreferences = nil
-  state.values.modelPreferencesFile = nil
+  if keepLink then state.heldIdentity = nil else holdIdentity() end
+  clearIdentity()
   publish()
+  state.identityRestored = false
+  state._disconnectHandled = true
+  link.cleaned = true
 end
 
 local function initIfNeeded()
@@ -914,6 +1149,11 @@ local function initIfNeeded()
     logf = logf,
     wanted = logWanted,
     hex = logHex,
+    linkNow = function() return state.link end,
+    mayProcess = mayProcess,
+    linkFor = linkFor,
+    meantFor = meantFor,
+    askFirst = HOUSEKEEPING_CLIENT,
     isSimulator = state.isSimulator,
     maxRetries = state.protocol == "crsf" and 5 or 3,
     commandInterval = state.protocol == "crsf" and 0.15 or 0.25,
@@ -931,12 +1171,17 @@ end
 --- Name the client that a request is filed under when its caller does not name one.
 --
 -- The pages reach the queue through getState() and queue their reads directly, and not one of
--- them says who it is. Rather than every call site having to be changed, the host names the
+-- them, but for a few, says who it is. Rather than every call site having to be changed, the host names the
 -- caller once when the screen changes: whatever is queued from then on belongs to the page that
 -- is up, and clearing that client is enough to take its work back.
 --
+-- `isPage`: the client is a page that opens now. Its writes are then meant for the flight controller on the
+-- link at this moment, until the next call.
+--
 -- Brings the runtime up, because the queue it writes to does not exist before that.
-function Runtime.setDefaultClient(clientId)
+function Runtime.setDefaultClient(clientId, isPage)
+  state.pageLink = isPage and currentLink() or nil
+  state.pageGivenUp = false
   if not initIfNeeded() then
     return false
   end
@@ -945,6 +1190,30 @@ function Runtime.setDefaultClient(clientId)
   end
   state.queue.defaultClient = tostring(clientId or "default")
   return true
+end
+
+--- The link the page that is up was opened on, for a message that names its own client (`forLink`).
+-- Without a page it is the link now.
+function Runtime.pageLink()
+  return state.pageLink or currentLink()
+end
+
+--- Has another flight controller been there since the page that is up was opened (giveUpPage), or does the one
+-- on the link not say who it is? What the page queues is not sent to that one.
+function Runtime.pageGivenUp()
+  return state.pageGivenUp or (state.pageLink ~= nil and state.link.up and state.link.cleaned == true
+    and meantFor(state.pageLink) == false)
+end
+
+--- The link now, for what is chosen now and queued later (`forLink`).
+function Runtime.linkNow()
+  return currentLink()
+end
+
+--- A page's close hook runs now, and what it queues is for the link of its own visit, whichever page is up;
+-- nil once it has run (app/pages/init.lua).
+function Runtime.closing(link)
+  state.closingLink = link
 end
 
 --- Drop a client's queued reads and leave its writes alone.
@@ -1013,18 +1282,22 @@ function Runtime.cancel(clientId, requestId)
 end
 
 function Runtime.tick()
+  state.link.armedInPass = nil
   if not initIfNeeded() then
     return false
   end
 
   local now = nowSeconds()
-  local connected = isConnected()
-  local linkCameUp = false
+  local connected = lookAtLink()
+
+  -- A loss this pass or another one saw (lookAtLink), also where the link is back by now.
+  if not state.link.cleaned then
+    doDisconnect(now, state.unsupportedApi and "unsupported API" or nil)
+  end
 
   if state.lastConnected ~= connected then
-    state.lastConnected = connected
     if connected then
-      linkCameUp = true
+      state.unpublished = true
       -- Reset disconnect guard when link becomes active again
       state._disconnectHandled = false
       -- Re-negotiate API support on each fresh connect.
@@ -1044,7 +1317,11 @@ function Runtime.tick()
       state.armedKnown = false
       state.linkUpAt = now
       state.readingArmed = false
+      -- Last: a pass stopped in the lines above does them again, and the settings put aside are not
+      -- judged by what was known about the link before.
+      state.lastConnected = true
     else
+      state.lastConnected = false
       -- A real loss of the link. `lastConnected` is already false from the line above, so the
       -- refusal form is not wanted here.
       doDisconnect(now, state.unsupportedApi and "unsupported API" or nil)
@@ -1052,8 +1329,7 @@ function Runtime.tick()
   end
 
   if not connected then
-    -- Only continuous uncertainty with the link up spends the hold; a reconnect starts afresh.
-    armedUncertainSinceTicks = nil
+    if state.heldIdentity and state.heldIdentity.fileChanged then readHeldSettings(state.heldIdentity) end
     return false
   end
 
@@ -1080,10 +1356,15 @@ function Runtime.tick()
         log("armed state not reported within " .. ARMED_STATE_WAIT_SECONDS .. " s; connecting without it", "info")
       end
     end
-  elseif armed and not state.armedKnown then
-    state.armedKnown = true
-    log("armed state known (armed)", "debug")
+  elseif armed then
+    -- Keep the radio-source retry until the regular reader confirms the arm.
+    if armedUncertainSinceTicks == nil then state.readingArmed = false end
+    if not state.armedKnown then
+      state.armedKnown = true
+      log("armed state known (armed)", "debug")
+    end
   end
+  if state.heldIdentity or state.identityRestored then armed = settleIdentity(armed) end
   if armed then
     if state.lastArmed ~= true then
       state.lastArmed = true
@@ -1111,22 +1392,19 @@ function Runtime.tick()
     enqueueUidRead(now)
   end
 
-  -- The publish below has news on the tick the link came up, whose block above changes published
-  -- values without publishing, and on a tick whose queue had work. Everything else in this file
-  -- that changes one publishes itself or writes the session itself, so on an idle tick it would
-  -- copy what the last publish copied -- unless something outside this file has written over it.
+  -- The publish below has news where something in this file has changed a published value since the
+  -- last one (`unpublished`): the block above on the tick the link came up, or a handler that was
+  -- stopped before it published. On any other tick it would copy what the last publish copied --
+  -- unless something outside this file has written over it.
   -- Nothing goes out before this link's armed state is known: not the core reads above, and not a
   -- message another client has put on the queue meanwhile -- it waits there.
   if not state.armedKnown then
-    if linkCameUp or not publishedStateIntact() then publish() end
+    if not publishedStateIntact() then publish() end
     return true
   end
 
-  local queueWasIdle = state.queue:isProcessed()
   state.queue:processQueue(now)
-  if linkCameUp or not queueWasIdle or not publishedStateIntact() then
-    publish()
-  end
+  if not publishedStateIntact() then publish() end
   -- If the version read cleared/marked unsupported during processing, ensure we
   -- treat the runtime as disconnected so callers see a consistent state.
   if state.unsupportedApi then
@@ -1144,9 +1422,9 @@ end
 -- round trips run strictly one after another, so that is a whole host tick lost per reply on
 -- the one path a start waits for.
 --
--- This is the queue half of tick() and nothing else -- no link detection, no arm handling, no
--- version re-negotiation and no enqueueing of its own -- so running it a second time in a pass
--- cannot move any state that tick() owns. It refuses where tick() would not have reached
+-- This is the queue half of tick(). Where something is queued the link is looked at as in tick(): a host
+-- can run passes that only pump. What a loss asks for stays with tick() -- here nothing is sent until that is done.
+-- No version re-negotiation and no enqueueing of its own. It refuses where tick() would not have reached
 -- processQueue either, and while armed, where tick() reaches it only with a queue it has just
 -- cleared. It never initialises the runtime: a host that has not ticked yet has nothing queued
 -- to pump.
@@ -1159,7 +1437,9 @@ end
 -- publish copied: while the link is up, everything in this file that changes them publishes
 -- itself, writes the session itself, or runs before tick()'s own publish. That is not a
 -- refusal -- the turn was there, nothing was on it -- so it returns true.
-function Runtime.pump()
+-- A completed arm also stops a pump-only turn, since work can arrive after an idle pump.
+-- An unfinished publication blocks only the turn immediately after the event wakeup.
+function Runtime.pump(afterEvents)
   if not state.initialized or not state.available then return false end
   if not state.queue or type(state.queue.processQueue) ~= "function" then return false end
   if state.lastConnected ~= true then return false end
@@ -1168,9 +1448,29 @@ function Runtime.pump()
   if state.unsupportedApi then return false end
   if type(state.queue.isProcessed) == "function" and state.queue:isProcessed() then return true end
 
+  local armed = state.link.armedInPass
+  if armed and (afterEvents or armed == true) then
+    if not lookAtLink() or not state.link.cleaned or armed ~= true then return false end
+    -- Let tick settle any held identity with its normal readings. Set the retry before the
+    -- gate so a stop between them still leaves tick looking for the newly reported arm.
+    state.readingArmed = true
+    state.lastArmed = true
+    state.queue:clear()
+    log("MSP paused while ARMED", "info")
+    return false
+  end
+
   state.queue:processQueue(nowSeconds())
-  publish()
+  if not publishedStateIntact() then publish() end
   return true
+end
+
+--- Does the link need tick() now? True after a loss until the flight controller has said who it is, or
+-- will not, and while it is armed or not known to be disarmed: only tick() finds out that it no longer is.
+-- For a host that leaves tick() out while a page drives the queue itself.
+function Runtime.needsTick()
+  return not state.link.cleaned or state.lastConnected ~= true or state.uidReadSettled ~= true
+    or not state.armedKnown or state.lastArmed == true
 end
 
 function Runtime.isFblConnected()
@@ -1184,6 +1484,14 @@ function Runtime.setModelPreferences(prefs, filePath)
     _G.rfsuite.session.modelPreferences = prefs
     _G.rfsuite.session.modelPreferencesFile = filePath
   end
+end
+
+--- Said before a model's file is written past the session, which a page does for a model without its board.
+--- Settings put aside for that model on a link lost in flight are then read from the file again when they
+--- are put back: published as they were, the next save of the session would write them over the file.
+function Runtime.modelFileChanging(mcuId)
+  local held = state.heldIdentity
+  if held ~= nil and held.mcuId == mcuId then held.fileChanged = true end
 end
 
 function Runtime.getState()

@@ -3,6 +3,8 @@ local M = {}
 
 local TelemetryApi = nil
 local done = false
+-- True when the request ended without an answer it could use; see hasFailed().
+local failed = false
 local pending = false
 local MspRuntime = nil
 
@@ -76,6 +78,7 @@ function M.wakeup()
   pending = true
   log("wakeup: adding cmd=" .. tostring(TelemetryApi.command) .. " to queue")
   mspState.queue:add({
+    client = "events",
     command = TelemetryApi.command,
     timeout = 5.0,
     maxRetries = 2,
@@ -94,6 +97,8 @@ function M.wakeup()
         session.telemetryConfigBuffer = parsed.buffer
       else
         log("processReply: failed to parse config", "warn")
+        -- A reply the parser rejects carries none of the data, so it counts as failed, like no reply.
+        failed = true
       end
       done = true
       pending = false
@@ -107,6 +112,7 @@ function M.wakeup()
         return
       end
       log("errorHandler: MSP 73 failed", "warn")
+      failed = true
       done = true
       pending = false
     end
@@ -117,8 +123,15 @@ function M.isComplete()
   return done
 end
 
+--- True when the task finished without what its request was for: the flight controller refused
+--- it or never answered. The runner counts such a task as failed, not complete.
+function M.hasFailed()
+  return failed
+end
+
 function M.reset()
   done = false
+  failed = false
   pending = false
 end
 

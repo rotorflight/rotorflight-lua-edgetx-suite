@@ -1,0 +1,7 @@
+{
+  "id": "armed-banner-contrast",
+  "name": "The armed strip's message reads on its fill in both colour schemes",
+  "commands": [
+    "lua5.3 bin/ui/verify_armed_banner_contrast.lua"
+  ]
+}

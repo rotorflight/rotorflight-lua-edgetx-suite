@@ -120,6 +120,33 @@ local function fileExists(path)
   return true
 end
 
+-- Whether the card lists a file with content under this name, asked of the directory entry and not by
+-- opening it: a file that does not open just now is still there.
+-- nil where it is not listed, or this state cannot ask.
+local function listedSize(path)
+  if type(fstat) ~= "function" then return nil end
+  local ok, entry = pcall(fstat, path)
+  return ok and type(entry) == "table" and tonumber(entry.size) or nil
+end
+
+local function hasContent(path)
+  return (listedSize(path) or 0) > 0
+end
+
+-- Whether the card answers at all: the suite's own folder is always on it. Without fstat nothing can be said,
+-- and it counts as answering.
+local function cardAnswers()
+  local core = _G.rfsuite and _G.rfsuite.paths and _G.rfsuite.paths.core
+  if type(fstat) ~= "function" or type(core) ~= "string" then return true end
+  local ok, entry = pcall(fstat, core)
+  return ok and type(entry) == "table"
+end
+
+-- The last line of every file this module writes: the whole file was written, and the whole file was read.
+local TRAILER = "\n%-%- generation (%d+)[^\n]*\n$"
+
+-- The whole file or nil. A read the card breaks off ends like the end of the file, so text without the
+-- trailer is held against the size in the directory: a part of a file is no answer, as a refused opening.
 local function readWhole(path)
   local f = io.open(path, "r")
   if not f then return nil end
@@ -134,6 +161,7 @@ local function readWhole(path)
 
   local content = table.concat(parts)
   if content == "" then return nil end
+  if not string.match(content, TRAILER) and (listedSize(path) or 0) > #content then return nil end
   return content
 end
 
@@ -386,8 +414,17 @@ function Store:loadLegacy(path, opts, info, state)
 
   local src = readWhole(iniPath)
   if src == nil then
-    self.legacyGone[iniPath] = true
-    return nil
+    if not hasContent(iniPath) then
+      -- A look the card did not answer says nothing about the file: the next load looks again.
+      if cardAnswers() then self.legacyGone[iniPath] = true end
+      return nil
+    end
+    -- One refusal is not the end of it: a caller may save the defaults this would leave it with.
+    src = readWhole(iniPath)
+    if src == nil then
+      info.unread = true
+      return nil
+    end
   end
 
   local parsed = self:parseLegacyIni(src, opts)
@@ -420,6 +457,52 @@ end
 --- first, because that write is under the same limit the migration is.
 function M.migrationAllowed()
   return migrationAllowed
+end
+
+-- The first three answers of whichFile below, for a load and a migration, which open the former file
+-- themselves where none of them holds: opened here as well, it would have one more chance to be refused.
+-- `missed`: the caller has just tried the store itself. A state that may not write runs under an
+-- instruction limit: it tries the unfinished file a second time only where the directory lists one.
+local function currentForm(path, missed)
+  local text = nil
+  if not missed then text = readWhole(path) end
+  if text == nil and hasContent(path) then
+    text = readWhole(path)
+    if text == nil then return "unread" end
+  end
+  if text ~= nil then return "store", text end
+  local tmp = path .. TMP_SUFFIX
+  for n = 1, 2 do
+    text = readWhole(tmp)
+    if text ~= nil and string.match(text, TRAILER) then return "unfinished", text end
+    if n == 1 and text == nil and not migrationAllowed and not hasContent(tmp) then return nil end
+  end
+  if text == nil and hasContent(tmp) then return "unread" end
+  return nil
+end
+
+--- Which file on the card is the store at `path`, for everything that has to know:
+---
+---   "store"       the file under its own name, where it holds anything
+---   "unread"      the same, or the unfinished file, but the card does not give it just now: nothing older
+---                 may take its place
+---   "unfinished"  the file under the temporary name: a save that stopped before its rename. It counts
+---                 only where it was written to its end, which its last line, the generation, says
+---   "former"      the former INI file beside it
+---   nil           none of them
+---
+--- One interruption leaves one of these states and none in which the answer is in doubt. A temporary file
+--- cut off while it was written counts for nothing: what it was to replace is still there.
+---
+--- The unfinished file is asked for twice before it counts as cut off, since one read that comes back short
+--- would otherwise pass an older file for the store. The text read comes back with the first and the third,
+--- for a caller that would otherwise depend on yet another read.
+function M.whichFile(path)
+  local form, text = currentForm(path)
+  if form ~= nil then return form, text end
+  local former = M.legacyPath(path)
+  if former ~= path and (fileExists(former) or hasContent(former)) then return "former" end
+  return nil
 end
 
 --- A store over one schema. `name` names the store in the file's header and in the chunk name
@@ -480,6 +563,8 @@ end
 ---
 --- info.found      the file was there and carried something
 --- info.complete   every declared key was in the file (false also when it was not there)
+--- info.unread     the card holds settings it did not give just now, so what is answered is older or the
+---                 defaults, and must not be written in their place
 --- info.recovered  the file was picked up under its temporary name (see save below)
 --- info.error      the chunk did not compile, did not run, or did not return a table
 ---
@@ -493,6 +578,8 @@ end
 --- yet, instead of reading the former file in its place. It is for a caller that reads on a
 --- cadence and handles that case once itself, since the former file cannot change under it.
 ---
+--- `opts.text` is the file's text where the caller has just read it (whichFile): it is not read again.
+---
 --- `opts.fromIni` and `opts.raw` are the migration's, and apply to the in-memory read for the
 --- same reason: it has to answer what the migration would have written.
 ---
@@ -504,13 +591,18 @@ function Store:load(path, opts)
   local info = { path = path, found = false, complete = false, messages = opts and opts.messages }
   local state = { complete = true }
 
-  local src = readWhole(path)
+  local src = opts and opts.text or readWhole(path)
+  local form, text = nil, nil
   if src == nil and not (opts and opts.recover == false) then
+    form, text = currentForm(path, true)
+    if form == "store" then src = text end
+  end
+  if form == "unfinished" then
     -- A save interrupted between the delete and the rename leaves the new content under the
     -- temporary name and nothing under the real one. Finishing that rename here is what makes
     -- the write indivisible as far as a reader is concerned.
     local tmp = path .. TMP_SUFFIX
-    src = readWhole(tmp)
+    src = text
     if src ~= nil then
       info.recovered = true
       -- The real name can still be TAKEN here even though nothing could be read from it: a
@@ -530,6 +622,9 @@ function Store:load(path, opts)
     -- to the tool and to the background decoder. It ends by itself -- the moment one of them
     -- has run, the store is there and this branch is not reached again.
     local merged = self:loadLegacy(path, opts, info, state)
+    -- "Not there" is an answer only of a card that answers. Asked where this state may write something in
+    -- its place; loadByMcuId asks once itself for all others.
+    if form == "unread" or migrationAllowed and not (merged or cardAnswers()) then info.unread = true end
     if merged then return merged, info end
     return self:defaults(), info
   end
@@ -540,7 +635,7 @@ function Store:load(path, opts)
   -- writes, and an open section's values are strings a pilot may put anything into. One reading
   -- `generation 99` used to be found first and pin the counter at 99 for ever, which leaves two
   -- saves inside one FAT timestamp slot looking to a reader like no save at all.
-  local seen = tonumber(string.match(src, "\n%-%- generation (%d+)[^\n]*\n$"))
+  local seen = tonumber(string.match(src, TRAILER))
   if seen then self.generation = seen end
 
   -- Text mode and an empty environment, both deliberately.
@@ -700,6 +795,17 @@ function Store:save(path, tbl, opts)
     emit("warn", "%s: no rename available, so the store is written in place", tostring(path))
   end
 
+  -- Nothing under the real name, and a save before this one left the store under the temporary name, which is
+  -- opened for writing next: it takes its own name first. Where the card does not let it, or does not give
+  -- it, this save fails and the only copy stays.
+  if atomic and not fileExists(path) and not hasContent(path) then
+    local form = currentForm(path)
+    if form == "unread" or (form == "unfinished" and not renameFile(tmp, path)) then
+      emit("error", "%s: holds the store and could not be renamed to %s", tostring(tmp), tostring(path))
+      return false, "rename"
+    end
+  end
+
   local f, err = io.open(target, "w")
   if not f then
     emit("error", "%s: could not be opened for writing: %s", tostring(target), tostring(err))
@@ -707,6 +813,8 @@ function Store:save(path, tbl, opts)
   end
   local wrote, writeErr = io.write(f, body)
   io.close(f)
+  -- The last part reaches the card only with the close, which does not say whether it did. The directory does.
+  if wrote and type(fstat) == "function" and listedSize(target) ~= #body then wrote, writeErr = nil, "short write" end
 
   if not wrote then
     if atomic and fileExists(tmp) then
@@ -759,7 +867,8 @@ function Store:migrate(luaPath, iniPath, opts)
 
   -- Both files present: the Lua one is what is read, so the INI is a leftover from a migration
   -- whose rename did not get through. Nothing is parsed and nothing is written.
-  if readWhole(luaPath) ~= nil then
+  local form = currentForm(luaPath)
+  if form == "store" then
     if fileExists(backup) then removeFile(backup) end
     if not renameFile(iniPath, backup) then
       emit("warn", "%s: could not be set aside as %s", tostring(iniPath), tostring(backup))
@@ -767,7 +876,13 @@ function Store:migrate(luaPath, iniPath, opts)
     return false
   end
 
+  -- A save that stopped before its rename left the store whole under its temporary name. That is newer
+  -- than the former file, and the save below would write over it: the load after this finishes it.
+  -- And a store the card does not give just now is newer too.
+  if form == "unfinished" or form == "unread" then return false end
+
   local src = readWhole(iniPath)
+  if src == nil and hasContent(iniPath) then return false end
   if src == nil then
     -- An empty INI carries nothing, so there is nothing to bring across.
     if fileExists(backup) then removeFile(backup) end

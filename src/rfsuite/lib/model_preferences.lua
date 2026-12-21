@@ -120,6 +120,11 @@ local MODEL_SCHEMA = {
   craft = { optional = { "name" } },
 }
 
+-- Handed out so that a store of another board can be read and written whole by a store of its own
+-- (app/pages/settings/dashboard/edit_target.lua): a save writes the sections its schema declares
+-- and drops the rest.
+M.MODEL_SCHEMA = MODEL_SCHEMA
+
 local ConfigStore = loadConfigStore()
 local store = ConfigStore and ConfigStore.new({ name = "model preferences", schema = MODEL_SCHEMA })
 
@@ -322,6 +327,9 @@ function M.loadByMcuId(mcuId, force)
   if not store then return nil, nil end
 
   local roots = orderedRoots(safeId)
+  -- What the roots without a store say: whether the card holds one it did not give (Store:load, info.unread),
+  -- and the declared defaults a load answers then.
+  local unread, missing = nil, nil
 
   for i = 1, #roots do
     local userRoot = roots[i]
@@ -336,7 +344,12 @@ function M.loadByMcuId(mcuId, force)
 
     local prefs, info = store:load(path)
     local settled = info.found
-    if ConfigStore.migrationAllowed() and (not info.found or not info.complete) then
+    unread = unread or info.unread
+    if not info.found then missing = prefs end
+    -- The file is there and was not read, because the instruction limit stopped it: these are the declared
+    -- defaults, and nothing may save them over the file, this load included.
+    local stopped = info.error and string.find(info.error, "CPU limit", 1, true)
+    if ConfigStore.migrationAllowed() and not info.unread and not stopped and (not info.found or not info.complete) then
       local ok, err = store:save(path, prefs)
       if ok then
         settled = true
@@ -358,12 +371,20 @@ function M.loadByMcuId(mcuId, force)
       local readFrom = info.legacy and ConfigStore.legacyPath(path) or path
       logD("loadByMcuId: loaded from disk %s (force=%s, override=%s, preflight=%s)",
         readFrom, tostring(force), tostring(d.model_override), tostring(d.model_theme_preflight))
+      -- A stopped read (above) is marked, so that no page saves it either. The mark is no section of the
+      -- schema, so a save does not write it. A file that is broken gets none: it will not read any better
+      -- later, and a save repairs it.
+      if stopped then prefs.loadError = info.error end
+      -- An older copy in the former format, while the current file is there and was not read.
+      if info.legacy and info.unread then prefs.loadError = "the current file could not be read" end
       return prefs, path
     end
   end
 
   -- No root at all to read or write; the declared defaults are still the right answer.
-  local fallback = store:defaults()
+  local fallback = missing or store:defaults()
+  -- Where not even the suite's own folder answers, the card does not, and nothing can be said of the store.
+  if unread or (type(fstat) == "function" and fstat(_G.rfsuite.paths.core) == nil) then fallback.loadError = "the file could not be opened" end
   logD("loadByMcuId: fallback defaults for mcuId=%s", safeId)
   return fallback, nil
 end
@@ -374,6 +395,14 @@ function M.saveByMcuId(mcuId, prefs)
   local safeId = normalizeMcuId(mcuId)
   if not safeId then return false, "missing_mcu_id" end
   if not store then return false, "unavailable" end
+  -- The whole file is written: settings that were not read from it would take the place of those it holds.
+  if type(prefs) ~= "table" or prefs.loadError ~= nil then
+    local L = _G.rfsuite and _G.rfsuite.Log
+    if L and type(L.emitf) == "function" then
+      L.emitf("rfsuite.modelprefs", "warn", "save refused for %s: its settings were not read", safeId)
+    end
+    return false, "unread"
+  end
 
   local roots = orderedRoots(safeId)
   local lastErr = "io"
@@ -454,6 +483,9 @@ function M.recordModelName(mcuId, prefs, name)
     if type(target) ~= "table" then return false, "unavailable" end
   end
 
+  -- The defaults of a file that was not read: saved for the name's sake they would replace it.
+  if target.loadError ~= nil then return false, "unread" end
+
   local section = target[CRAFT_SECTION]
   if type(section) ~= "table" then
     section = {}
@@ -530,11 +562,20 @@ end
 --- WHAT IT COSTS: one directory listing per user root, with each entry matched once. A caller
 --- that must stay inside a widget call lists once, then reads one record per pass with
 --- readKnownModel rather than reading every store in the listing pass.
-function M.listKnownModelIds()
+---
+--- `unsettled` also lists the models whose store is not there under its own name, marked so in the
+--- record: a save that stopped before its rename, or the former format no connect has brought across yet.
+--- `path` is the store's own name in either case; lib/config_store.lua whichFile says what there is.
+--- It is asked for by the list whose stores can be edited, so it takes board ids alone: a copy such as
+--- `preferences_backup.lua`, or `Preferences.lua` on a card that does not tell the two spellings apart,
+--- would be written over as a model's store. A name in capitals is the same file there and the same
+--- board: the id is answered as the flight controller reports it, in small letters.
+function M.listKnownModelIds(unsettled)
   local out = {}
 
   local ids = {}
   local rootOf = {}
+  local otherRoot = {}
   local roots = orderedRoots(nil)
 
   for i = 1, #roots do
@@ -542,7 +583,29 @@ function M.listKnownModelIds()
     local entries = listDirectory(userRoot)
     if type(entries) == "table" then
       for j = 1, #entries do
-        local entry = entryName(entries[j])
+        local entry = entries[j]
+        if unsettled and type(entry) == "string" then
+          -- One match an entry: the whole folder is walked in one call, which opened from the dashboard
+          -- has an instruction limit. The form of the id the flight controller reports: three 32-bit
+          -- words in hex (tasks/msp/api/uid.lua).
+          local id, kind = string.match(string.lower(entry), "^(%x+)(%.[%a%.]+)$")
+          if not id and string.find(entry, "[/\\]") then
+            id, kind = string.match(string.lower(entryName(entry) or ""), "^(%x+)(%.[%a%.]+)$")
+          end
+          if id and #id == 24 then
+            if kind == ".lua" then
+              if not rootOf[id] then
+                rootOf[id] = userRoot
+                ids[#ids + 1] = id
+              end
+            elseif (kind == ".lua.tmp" or kind == ".ini") and not otherRoot[id] then
+              otherRoot[id] = userRoot
+            end
+          end
+          entry = nil
+        else
+          entry = entryName(entry)
+        end
         if entry and not NOT_A_STORE[entry] then
           -- Exactly the shape normalizeMcuId produces, which is what keeps everything else in
           -- the root out without a second list to maintain.
@@ -556,6 +619,15 @@ function M.listKnownModelIds()
     end
   end
 
+  for id, userRoot in pairs(otherRoot) do
+    if rootOf[id] then
+      otherRoot[id] = nil
+    else
+      ids[#ids + 1] = id
+      rootOf[id] = userRoot
+    end
+  end
+
   -- The bare sort, as the store's own serialiser does it: the comparison happens in C, and a
   -- comparator would also make the order depend on the string-hash seed.
   table.sort(ids)
@@ -566,6 +638,7 @@ function M.listKnownModelIds()
       mcuId = id,
       path = buildPathForRoot(rootOf[id], id),
       root = rootOf[id],
+      unsettled = otherRoot[id] ~= nil or nil,
     }
   end
 

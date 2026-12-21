@@ -260,10 +260,12 @@ function M.saveFlightList(stored, steps)
   local session = _G.rfsuite and _G.rfsuite.session
   local mcu = session and session.mcu_id
   if not mcu then return false, "missing_mcu_id" end
+  local prefs = session.modelPreferences
+  if type(prefs) ~= "table" then return false, "unread" end
   local MP = requireModule("lib/model_preferences.lua")
   if type(MP) ~= "table" or type(MP.saveByMcuId) ~= "function" then return false, "store" end
   local model, inflight = {}, {}
-  for key, value in pairs(session.modelPreferences or {}) do model[key] = value end
+  for key, value in pairs(prefs) do model[key] = value end
   for key, value in pairs(model.inflight or {}) do inflight[key] = value end
   if steps then
     inflight.step, inflight.step_headspeed = steps.step, steps.step_headspeed

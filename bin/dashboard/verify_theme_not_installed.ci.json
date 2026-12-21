@@ -1,0 +1,9 @@
+{
+  "id": "theme-not-installed",
+  "name": "A stored theme that is not installed",
+  "commands": [
+    "lua5.3 bin/dashboard/verify_theme_not_installed.lua",
+    "lua5.3 bin/dashboard/verify_theme_not_installed.lua --self-test"
+  ],
+  "step": "Check a stored theme that is not installed is kept and named"
+}

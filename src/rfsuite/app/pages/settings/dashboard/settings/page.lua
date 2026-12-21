@@ -1,6 +1,9 @@
 
 local loadedModules = {}
 local loadedThemeConfigs = {}
+-- The cache entries made while the model edited was a picked one that was not connected. A theme
+-- file that returns its module as a table ran then, and may have read the connected board.
+local madeOffline = {}
 local function loadModule(path)
   if loadedModules[path] then return loadedModules[path] end
   local fullPath = _G.rfsuite.paths.core .. "/" .. path
@@ -58,8 +61,9 @@ end
 -- scope are unchanged, so a failing module is loaded and logged once per open of the page and
 -- once per Reload, which both clear it. A stop at the instruction limit is no failure (see
 -- raiseLimitStop).
-local function loadThemeConfig(configurePath, scope)
-  local cacheKey = configurePath .. "|" .. tostring(scope)
+-- Keyed by the model edited as well: a module keeps the values it read, and those are one model's.
+local function loadThemeConfig(configurePath, scope, edited)
+  local cacheKey = configurePath .. "|" .. tostring(scope) .. "|" .. tostring(edited)
   local cached = loadedThemeConfigs[cacheKey]
   if cached ~= nil then
     return cached
@@ -132,9 +136,6 @@ local DashboardLib = nil
 local M = {}
 
 local ui = {
-  loaded = false,
-  themes = nil,
-  configurableThemes = nil,
   activeThemeConfigPath = nil,
   activePageId = nil,
   activeScope = nil,
@@ -147,6 +148,19 @@ local ui = {
 
 ui.runtime = nil
 local t = nil
+
+-- The module that holds a picked model, loaded where a model's values are edited or a pick is to be
+-- cleared: the standard values with nothing picked never load it.
+local EditTarget = nil
+local function editTarget()
+  if not EditTarget then EditTarget = loadModule("app/pages/settings/dashboard/edit_target.lua") end
+  return EditTarget
+end
+
+local function pickOnSession()
+  local s = type(_G) == "table" and _G.rfsuite and _G.rfsuite.session or nil
+  return type(s) == "table" and s.dashboardEditTarget ~= nil
+end
 
 local function ensureDeps()
   if not Common then
@@ -224,9 +238,36 @@ local function connectedModelName()
   return nil
 end
 
+-- The model the model scope edits (edit_target.lua): the connected one, or the one picked from the
+-- list, with the table its values live in.
 local function modelStoreReady()
-  local session = type(_G) == "table" and _G.rfsuite and _G.rfsuite.session or nil
-  return type(session) == "table" and session.mcu_id ~= nil and type(session.modelPreferences) == "table"
+  local id, prefs = editTarget().current()
+  return id ~= nil and type(prefs) == "table"
+end
+
+-- A picked model that is not the connected one can be edited only by a theme whose module reads and
+-- saves through edit_target.lua; any other module reads the session, which is the connected model.
+local function editRefused(module)
+  if ui.activeScope ~= "model" or type(module) ~= "table" or module.offlineEdit == true then return false end
+  local picked = editTarget().picked()
+  if picked == nil then return false end
+  local id, _, connected = editTarget().current()
+  return not (connected and id == picked)
+end
+
+-- The name the edited model goes by: the connected model's as before, a picked model's from its store.
+local function editedModelName()
+  local _, prefs, connected = editTarget().current()
+  -- The name the model list gave the picked model, told apart from a namesake the same way.
+  local session = _G.rfsuite and _G.rfsuite.session
+  local target = type(session) == "table" and session.dashboardEditTarget or nil
+  if type(target) == "table" and type(target.label) == "string" and target.label ~= "" then return target.label end
+  if connected == false then
+    local craft = type(prefs) == "table" and prefs.craft or nil
+    if type(craft) == "table" and type(craft.name) == "string" and craft.name ~= "" then return craft.name end
+    return nil
+  end
+  return connectedModelName()
 end
 
 -- What the theme declared for the page this menu id names, so the module is told the page by
@@ -253,39 +294,46 @@ local function setContextPage(ctx)
   end
 end
 
--- Asked once per page module, not on every call: the build, a save and a reload all reach the
--- theme through here, and opened from the dashboard the build runs under the widget's per-call
--- instruction limit. The module is loaded afresh when the page opens, so a theme copied onto the
--- card is found at the next open, and Reload clears the list to ask again.
-local function ensureThemes()
-  ensureDeps()
-  if ui.themes ~= nil then return end
-  -- Both lists or neither: a build stopped between the two would otherwise leave the themes
-  -- listed and the configurable ones missing, and every later build would find no theme to load.
-  local themes = DashboardLib.listThemes()
-  ui.configurableThemes = DashboardLib.getConfigurableThemes(themes)
-  ui.themes = themes
-end
-
-local function ensureLoaded(prefs)
-  if ui.loaded then return end
-  ensureThemes()
-
-  ui.loaded = true
+-- The theme this page is for, where it has settings to show. Its own folder is read and no other
+-- theme's: opened from the dashboard the build runs under the widget's per-call instruction limit,
+-- and reading every installed theme took about half of it with the shipped ones alone. The whole
+-- list is asked only where that folder gives no theme, so what it finds another way is still found.
+-- Read when the page opens and after a Reload, not on every call (loadThemeModule keeps it).
+local function findTheme(path)
+  local theme = DashboardLib.readTheme(path)
+  if theme ~= nil then return DashboardLib.getConfigurableThemes({ theme })[1] end
+  return DashboardLib.getThemeByPath(DashboardLib.getConfigurableThemes(DashboardLib.listThemes()), path)
 end
 
 -- Every hook that reaches the theme's module comes through here, so this is where the scope is
 -- set: before anything of the module runs, because the module reads and saves through the
 -- library without being told which half of the configuration it is editing.
 local function loadThemeModule(ctx)
-  ensureThemes()
+  ensureDeps()
 
   local path, pageId, scope = themePathFromMenu(ctx)
   DashboardLib.setEditScope(scope)
+  -- The standard values belong to no model: a model picked earlier is not what this page edits.
+  if scope ~= "model" and pickOnSession() then editTarget().clear() end
+  local edited, connectedNow = nil, nil
+  if scope == "model" then
+    local _
+    edited, _, connectedNow = editTarget().current()
+  end
+  -- The picked model's file cannot be read just now: the module made for it stays as it is. Made anew for
+  -- no model and again for this one, it would lose what was changed on it.
+  if edited == nil and scope == "model" and pickOnSession() and ui.activeModule ~= nil
+    and ui.activeThemeConfigPath == path and ui.activePageId == pageId and ui.activeScope == scope
+    and ui.activeEdited ~= nil and ui.activeEdited == editTarget().picked() then
+    setContextPage(ctx)
+    return ui.activeModule
+  end
   if type(path) ~= "string" or path == "" then
     ui.activeThemeConfigPath = nil
     ui.activePageId = nil
     ui.activeScope = nil
+  ui.activeEdited = nil
+  ui.activeRefused = nil
     ui.activePage = nil
     ui.activeTheme = nil
     ui.activeModule = nil
@@ -297,16 +345,35 @@ local function loadThemeModule(ctx)
   -- load has finished, so a build stopped part-way through it -- at the instruction limit, which
   -- ui/home.lua answers by building again on the next pass -- loads again rather than finding
   -- a module that was never loaded.
+  -- A module this page refused, now allowed (the picked model has connected), is loaded again: it
+  -- may have read the connected model of the moment it was made, and that is not this model.
+  local refusedBefore = ui.activeRefused == true
+  if refusedBefore and type(ui.activeModule) == "table" and not editRefused(ui.activeModule) then
+    -- Only that module: where the model's file could not be read meanwhile, the refused one was made
+    -- for no model, and the one kept for this model still holds what was changed on it.
+    local key = tostring(ui.activeTheme and ui.activeTheme.configurePath) .. "|" .. tostring(scope) .. "|" .. tostring(edited)
+    local kept = loadedThemeConfigs[key]
+    if type(kept) ~= "table" or kept == ui.activeModule or madeOffline[key] then loadedThemeConfigs[key] = nil end
+    ui.activeModule = nil
+    ui.activeRefused = nil
+  end
   if ui.activeThemeConfigPath == path and ui.activePageId == pageId and ui.activeScope == scope
-    and ui.activeModule ~= nil then
+    and ui.activeEdited == edited and ui.activeModule ~= nil then
     setContextPage(ctx)
     return ui.activeModule
   end
 
-  local theme = DashboardLib.getThemeByPath(ui.configurableThemes, path)
+  -- The module goes first: a build stopped at the instruction limit between here and the new
+  -- module leaves no module paired with an identity it was not made for.
+  ui.activeModule = nil
+  -- Kept where only the module is made anew (the picked model connected), so a card that refuses the
+  -- read just then costs the page nothing; a Reload clears it and reads the theme again.
+  local theme = ui.activeTheme
+  if theme == nil or theme.path ~= path then theme = findTheme(path) end
   ui.activeThemeConfigPath = path
   ui.activePageId = pageId
   ui.activeScope = scope
+  ui.activeEdited = edited
   ui.activePage = findThemePage(theme, pageId)
   ui.activeTheme = theme
   ui.activeModule = nil
@@ -318,7 +385,18 @@ local function loadThemeModule(ctx)
     return nil
   end
 
-  local loaded, loadErr = loadThemeConfig(theme.configurePath, scope)
+  -- A module the theme's file returned as a table while the picked model was not connected, and that
+  -- does not edit through the edit target, is made again once that model is connected: it may hold
+  -- the connected board's values of the moment it ran. A module that does keeps what is edited.
+  local cacheKey = theme.configurePath .. "|" .. tostring(scope) .. "|" .. tostring(edited)
+  local cachedNow = loadedThemeConfigs[cacheKey]
+  if connectedNow == true and madeOffline[cacheKey] and type(cachedNow) == "table" and cachedNow.offlineEdit ~= true then
+    loadedThemeConfigs[cacheKey], madeOffline[cacheKey] = nil, nil
+  end
+  -- Marked before the load can put anything in the cache, so a cache entry made offline is never
+  -- without its mark, also where the build stops in between.
+  if loadedThemeConfigs[cacheKey] == nil then madeOffline[cacheKey] = (connectedNow == false) or nil end
+  local loaded, loadErr = loadThemeConfig(theme.configurePath, scope, edited)
   if type(loaded) == "function" then
     local createdOk, created = pcall(loaded, {
       theme = theme,
@@ -343,8 +421,36 @@ local function loadThemeModule(ctx)
     end
     loaded = {}
   end
+  -- Whether it is refused first, the module last: the module is what the next build takes as made.
+  ui.activeRefused = editRefused(loaded) or nil
   ui.activeModule = loaded
   return loaded
+end
+
+-- What the page drew last: the theme, its page, the scope and the model edited. Recorded once the
+-- theme's own build has returned, cleared when a build starts, so a build stopped part way records
+-- nothing.
+local function drawnKey()
+  return tostring(ui.activeThemeConfigPath) .. "|" .. tostring(ui.activePageId) .. "|" .. tostring(ui.activeScope)
+    .. "|" .. tostring(ui.activeEdited)
+end
+
+-- A picked model's page drawn before its board identified, or while it was connected and has
+-- since dropped, is drawn again: its bar follows the connection.
+-- Read from the session directly, without the edit target, so the pass that does it stays cheap.
+function M.wakeup()
+  if ui.builtConnected == nil then return end
+  local session = _G.rfsuite and _G.rfsuite.session
+  local target = type(session) == "table" and session.dashboardEditTarget or nil
+  if type(target) ~= "table" then return end
+  local prefs = session.modelPreferences
+  local now = session.mcu_id ~= nil and session.mcu_id == target.mcuId and type(prefs) == "table" and prefs.loadError == nil
+  -- The build records what it drew; this asks for one, once: the host makes a stopped build again
+  -- itself, and a view over the page would be drawn again on every pass if this went on asking.
+  if now ~= ui.builtConnected and ui.connectedAsked ~= now and ui.runtime and type(ui.runtime.requestRebuild) == "function" then
+    ui.runtime.requestRebuild()
+    ui.connectedAsked = now
+  end
 end
 
 function M.getHeaderActions()
@@ -353,15 +459,23 @@ function M.getHeaderActions()
 end
 
 
--- What a Reload throws away: the theme lists and the theme's module, so both are read afresh and
+-- What a Reload throws away: the theme and the theme's module, so both are read afresh and
 -- the module's factory runs again. Only then is the Reload owed nothing but the theme's own reload.
 local function discardForReload()
-  ui.loaded = false
-  ui.themes = nil
-  ui.configurableThemes = nil
+  -- With a model picked, every module the theme files returned is dropped from the cache too: a
+  -- file that returns its module as a table read its values when it ran, for whichever model was
+  -- edited then, and a Reload reads them again; the picked model's copy is read from its file again,
+  -- since a save that failed left its edit in the copy. With nothing picked a Reload is as before.
+  if pickOnSession() then
+    for key in pairs(loadedThemeConfigs) do loadedThemeConfigs[key] = nil end
+    for key in pairs(madeOffline) do madeOffline[key] = nil end
+    editTarget().forget()
+  end
   ui.activeThemeConfigPath = nil
   ui.activePageId = nil
   ui.activeScope = nil
+  ui.activeEdited = nil
+  ui.activeRefused = nil
   ui.activePage = nil
   ui.activeTheme = nil
   ui.activeModule = nil
@@ -376,9 +490,10 @@ function M.onReload(ctx)
   discardForReload()
   ensureDeps()
 
-  ensureLoaded(ctx.preferences)
   local module = loadThemeModule(ctx)
-  if type(module) == "table" and type(module.onReload) == "function" then
+  -- A refused module is not reloaded either: its reload reads the session, the connected model.
+  if type(module) == "table" and type(module.onReload) == "function" and not editRefused(module)
+    and (ui.activeScope ~= "model" or modelStoreReady()) then
     local result = module.onReload(ctx)
     ui.reloadOwed = nil
     return result
@@ -387,11 +502,27 @@ function M.onReload(ctx)
   return true
 end
 
+-- A read of the picked model that failed before is tried again, by a Save and by the build the host makes
+-- after a Save's message: without it that build would draw no page, and the next Save be refused for it.
+local function retryFailedRead()
+  if pickOnSession() and editTarget().current() == nil then editTarget().forget() end
+end
+
 function M.onSave(ctx)
   ensureDeps()
+  retryFailedRead()
   local module = loadThemeModule(ctx)
   -- Without the model's store the library saves nothing in the model scope, so a model page
   -- that has lost its flight controller says so rather than reporting a save that did not happen.
+  if editRefused(module) then
+    if type(ctx.reportSave) == "function" then
+      ctx.reportSave({
+        title = t(ctx.i18n, "save_error_title", "Error"),
+        message = t(ctx.i18n, "model_needs_connection", "Only with this model connected")
+      })
+    end
+    return true
+  end
   if ui.activeScope == "model" and not modelStoreReady() then
     if type(ctx.reportSave) == "function" then
       ctx.reportSave({
@@ -400,6 +531,44 @@ function M.onSave(ctx)
       })
     end
     return true
+  end
+  -- A theme whose settings could not be loaded has nothing on the page to save.
+  if ui.loadError ~= nil then
+    if type(ctx.reportSave) == "function" then
+      ctx.reportSave({
+        title = t(ctx.i18n, "save_error_title", "Error"),
+        message = t(ctx.i18n, "theme_settings_load_failed", "This theme's settings could not be loaded")
+      })
+    end
+    return true
+  end
+  -- The module the Save reaches is the one the page drew for the model edited now: where the edited
+  -- model changed since -- a board connected or the pick changed between the build and the Save --
+  -- the values on the page were read for another model and are not saved.
+  if type(module) == "table" and ui.builtKey ~= drawnKey() then
+    local L = _G.rfsuite and _G.rfsuite.Log
+    if type(L) == "table" and type(L.emit) == "function" then
+      L.emit("dashboard.settings", "save refused: drawn for " .. tostring(ui.builtKey) .. ", now " .. drawnKey(), "warn")
+    end
+    if type(ctx.reportSave) == "function" then
+      ctx.reportSave({
+        title = t(ctx.i18n, "save_error_title", "Error"),
+        message = ui.builtKey == nil
+          and t(ctx.i18n, "not_drawn", "The settings were not on the page; nothing was saved. Check the values and save again.")
+          or t(ctx.i18n, "model_changed", "The model edited here changed; nothing was saved. Check the values and save again.")
+      })
+    end
+    if type(ctx.requestRebuild) == "function" then ctx.requestRebuild() end
+    return true
+  end
+  -- A picked model that is not connected is saved to its own file alone: its model-scope save
+  -- changes nothing of the radio's, and writing the radio's preferences anyway would tell the
+  -- dashboard drawing the connected model to reload (lib/preferences.lua save).
+  if ui.activeScope == "model" and editTarget().picked() ~= nil then
+    local _, _, connected = editTarget().current()
+    if not connected then
+      ctx = setmetatable({ savePreferences = function() return true end }, { __index = ctx })
+    end
   end
   if type(module) == "table" then
     if type(module.onSave) == "function" then
@@ -425,6 +594,8 @@ end
 
 function M.build(ctx)
   ensureDeps()
+  retryFailedRead()
+  ui.builtKey = nil
   -- A Reload stopped at the instruction limit before it had thrown the theme's module away: the
   -- module still holds what its factory read before, so it is thrown away here, before anything
   -- loads it again.
@@ -432,7 +603,6 @@ function M.build(ctx)
     emitLog("theme settings reload stopped before its module was discarded, discarded by the build", "debug")
     discardForReload()
   end
-  ensureLoaded(ctx.preferences)
   ui.runtime.setRequestRebuild(ctx.requestRebuild)
 
   local module = loadThemeModule(ctx)
@@ -441,34 +611,58 @@ function M.build(ctx)
   -- theme's module as it was: the module is kept between loads, and it still holds the values it
   -- read before, beside whatever its factory has set up afresh since. The build after it runs the
   -- theme's reload first, so the page shows what is stored now.
-  if ui.reloadOwed == "callback" and type(module) == "table" and type(module.onReload) == "function" then
+  if ui.reloadOwed == "callback" and type(module) == "table" and type(module.onReload) == "function"
+    and not editRefused(module) and (ui.activeScope ~= "model" or modelStoreReady()) then
     emitLog("theme settings reload stopped before the theme's own reload, run by the build", "debug")
     module.onReload(ctx)
   end
   ui.reloadOwed = nil
 
+  -- A picked model's page stays open when the link drops, the connected model's too: its edits are
+  -- saved to its file with or without the link.
+  if ui.activeScope == "model" and editTarget().picked() ~= nil then
+    local _, _, connected = editTarget().current()
+    M.handlesDisconnect = true
+    ui.builtConnected = connected == true
+    ui.connectedAsked = nil
+  else
+    M.handlesDisconnect = nil
+    ui.builtConnected = nil
+  end
+
   -- Which values the page edits, above whatever the theme draws: the theme's module is the same
-  -- in both scopes and cannot say it.
+  -- in both scopes and cannot say it. A model's values under a coloured bar naming the model, the
+  -- standard values under a plain line.
   if ui.activeTheme ~= nil then
-    local scopeText
     if ui.activeScope == "model" then
-      scopeText = t(ctx.i18n, "scope_model", "Own settings for this model")
-      local name = connectedModelName()
+      local scopeText = t(ctx.i18n, "scope_model_banner", "Per-model settings")
+      local name = editedModelName()
       if name then scopeText = scopeText .. ": " .. name end
+      local _, _, connected = editTarget().current()
+      if connected then scopeText = scopeText .. " " .. t(ctx.i18n, "scope_connected", "(connected)") end
+      ctx.children[#ctx.children + 1] = {
+        type = "rectangle", x = ctx.x, y = ctx.y, w = ctx.w, h = SCOPE_LABEL_H + 6,
+        color = Palette.accent, filled = true
+      }
+      ctx.children[#ctx.children + 1] = {
+        type = "label", x = ctx.x + 8, y = ctx.y + 3, w = ctx.w - 16,
+        text = fitToRow(scopeText, SMLSIZE, ctx.w - 16), color = Palette.accentText, font = SMLSIZE
+      }
+      ctx.y = ctx.y + SCOPE_LABEL_H + 12
+      if type(ctx.h) == "number" then ctx.h = ctx.h - SCOPE_LABEL_H - 12 end
     else
-      scopeText = t(ctx.i18n, "scope_standard", "Standard values for all models")
+      ctx.children[#ctx.children + 1] = {
+        type = "label",
+        x = ctx.x,
+        y = ctx.y,
+        w = ctx.w,
+        text = t(ctx.i18n, "scope_standard", "Standard values for all models"),
+        color = Palette.text,
+        font = SMLSIZE
+      }
+      ctx.y = ctx.y + SCOPE_LABEL_H
+      if type(ctx.h) == "number" then ctx.h = ctx.h - SCOPE_LABEL_H end
     end
-    ctx.children[#ctx.children + 1] = {
-      type = "label",
-      x = ctx.x,
-      y = ctx.y,
-      w = ctx.w,
-      text = scopeText,
-      color = Palette.text,
-      font = SMLSIZE
-    }
-    ctx.y = ctx.y + SCOPE_LABEL_H
-    if type(ctx.h) == "number" then ctx.h = ctx.h - SCOPE_LABEL_H end
 
     if ui.activeScope == "model" and not modelStoreReady() then
       ctx.children[#ctx.children + 1] = {
@@ -477,6 +671,19 @@ function M.build(ctx)
         y = ctx.y,
         w = ctx.w,
         text = t(ctx.i18n, "model_store_missing", "Connect the flight controller to save this model's settings"),
+        color = Palette.text,
+        font = SMLSIZE
+      }
+      return
+    end
+
+    if editRefused(module) then
+      ctx.children[#ctx.children + 1] = {
+        type = "label",
+        x = ctx.x,
+        y = ctx.y,
+        w = ctx.w,
+        text = t(ctx.i18n, "model_needs_connection", "Only with this model connected"),
         color = Palette.text,
         font = SMLSIZE
       }
@@ -501,13 +708,16 @@ function M.build(ctx)
   if type(module) == "table" then
     if type(module.build) == "function" then
       module.build(ctx)
+      ui.builtKey = drawnKey()
       return
     end
     if type(module.configure) == "function" then
       module.configure(ctx)
+      ui.builtKey = drawnKey()
       return
     end
     if ui.activeTheme ~= nil then
+      ui.builtKey = drawnKey()
       return
     end
   end
@@ -531,15 +741,18 @@ end
 function M.onClose()
   -- Leaving the page ends the edit: the library reads what applies again, as the dashboard does.
   if DashboardLib then DashboardLib.setEditScope(nil) end
+  EditTarget = nil
   Common.resetPageState(ui)
-  ui.themes = nil
-  ui.configurableThemes = nil
   ui.activeThemeConfigPath = nil
   ui.activePageId = nil
   ui.activeScope = nil
+  ui.activeEdited = nil
+  ui.activeRefused = nil
   ui.activePage = nil
   ui.activeTheme = nil
   ui.activeModule = nil
+  ui.builtConnected = nil
+  ui.builtKey = nil
   ui.loadError = nil
   ui.reloadOwed = nil
   Common = nil

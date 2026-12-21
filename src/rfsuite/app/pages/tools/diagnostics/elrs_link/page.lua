@@ -154,6 +154,25 @@ local function requestTelemetryConfig(force)
   })
 end
 
+-- Rate and ratio in the translated formats the setup wizard's ELRS card writes them with, so
+-- both screens say the same in every language. Each part arrives already formatted, because a
+-- part that was not read, or is not positive, is shown as "?" or as it was read instead.
+local function rateText(rate)
+    return string.format(tr("app.modules.helicopter_setup.linkHz", "%d Hz"), math.floor(rate))
+end
+
+local function ratioText(ratio)
+    return string.format(tr("app.modules.helicopter_setup.linkRatioValue", "1:%d"), math.floor(ratio))
+end
+
+local function pairText(rate, ratio)
+    return string.format(tr("app.modules.helicopter_setup.linkModulePair", "%s  %s"), tostring(rate), tostring(ratio))
+end
+
+local function isPositive(value)
+    return type(value) == "number" and value > 0
+end
+
 local function formatRotorflightSummary(i18n)
     local session = getSession()
     local fcConfig = session and session.crsfTelemetryConfig
@@ -169,9 +188,9 @@ local function formatRotorflightSummary(i18n)
     end
 
     local modeLabel = fcConfig.mode == 0 and pageText(i18n, "mode_native", "Native") or pageText(i18n, "mode_custom", "Custom")
-    local rateLabel = (fcConfig.linkRate and fcConfig.linkRate > 0) and (tostring(fcConfig.linkRate) .. "Hz") or tostring(fcConfig.linkRate or "?")
-    local ratioLabel = (fcConfig.linkRatio and fcConfig.linkRatio > 0) and ("1:" .. tostring(fcConfig.linkRatio)) or tostring(fcConfig.linkRatio or "?")
-    return "mode=" .. modeLabel .. ", rate=" .. rateLabel .. ", ratio=" .. ratioLabel
+    local rateLabel = isPositive(fcConfig.linkRate) and rateText(fcConfig.linkRate) or tostring(fcConfig.linkRate or "?")
+    local ratioLabel = isPositive(fcConfig.linkRatio) and ratioText(fcConfig.linkRatio) or tostring(fcConfig.linkRatio or "?")
+    return modeLabel .. ", " .. pairText(rateLabel, ratioLabel)
 end
 
 local function formatElrsSummary(i18n)
@@ -181,25 +200,18 @@ local function formatElrsSummary(i18n)
         return pageText(i18n, "status_not_probed", "Not probed yet")
     end
 
-    local rateText = linkConfig.packetRateLabel
-    if not rateText or rateText == "" then
-        if linkConfig.packetRate and linkConfig.packetRate > 0 then
-            rateText = tostring(linkConfig.packetRate) .. "Hz"
-        else
-            rateText = "?"
-        end
+    -- The module's own labels win; they are what its ExpressLRS menu shows.
+    local rateLabel = linkConfig.packetRateLabel
+    if not rateLabel or rateLabel == "" then
+        rateLabel = isPositive(linkConfig.packetRate) and rateText(linkConfig.packetRate) or "?"
     end
 
-    local ratioText = linkConfig.telemetryRatioLabel
-    if not ratioText or ratioText == "" then
-        if linkConfig.telemetryRatio and linkConfig.telemetryRatio > 0 then
-            ratioText = "1:" .. tostring(linkConfig.telemetryRatio)
-        else
-            ratioText = "?"
-        end
+    local ratioLabel = linkConfig.telemetryRatioLabel
+    if not ratioLabel or ratioLabel == "" then
+        ratioLabel = isPositive(linkConfig.telemetryRatio) and ratioText(linkConfig.telemetryRatio) or "?"
     end
 
-    return "rate=" .. tostring(rateText) .. ", ratio=" .. tostring(ratioText)
+    return pairText(rateLabel, ratioLabel)
 end
 
 -- The module's Max Power and whether dynamic power is on, as the probe read them. Read only: the

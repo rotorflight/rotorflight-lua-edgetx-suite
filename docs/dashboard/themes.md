@@ -44,6 +44,14 @@ A theme's own settings, such as the voltage range its gauges span, are under
   After an install or an update the suite first prepares its files, and nothing connects until that is
   done: this screen then reads *Preparing suite* over a progress bar, and the standby screen shows the
   same bar in its footer. After that it asks for the restart.
+- **The PID and rate profile show no number until the flight controller has sent them.** Their
+  tiles read `--` (`-` on Urban and Grid) after a connect until the profile sensors answer,
+  as the battery profile already does, rather than showing profile 1 meanwhile.
+- **A total time carries an "h".** Wherever a theme shows the model's total flight time, it reads
+  hours and minutes followed by "h": 12:34 h is 12 hours 34 minutes, 0:05 h five minutes. The time
+  tile of Default, @AERC, @AERC Nitro, @Kevd, @RT-RC and @RT-RC Nitro draws a total too wide for it,
+  as in a half-width screen layout, one font size smaller. A flight's own time reads minutes and
+  seconds, 12:34, and hours and minutes only once that flight reaches an hour.
 
 When local SmartFuel cannot determine the cell count because the maximum cell voltage is
 missing or invalid, current fuel and estimated consumption become unavailable. The dashboard
@@ -81,12 +89,13 @@ until the sensor has reported.
 
 The pictures were taken on a TX16S MK3 (800x480) during a short simulated flight of a 6S
 electric helicopter, left to right before, during and after the flight; for the two nitro themes,
-during and after it. Some values in them come
-from the simulation rather than from a model in the air: the head speed reads 0 throughout, and
-*Total time* is the flight controller's own lifetime counter, which is why it differs between the
-pictures. The pictures of @KSE4, @KSE5 and @Kevd come from a later simulated flight that feeds
-head speed, current and throttle as well, so those read values there. The picture of @NF
-shows its three screens on the ground, in the radio simulator of a TX16S MK3.
+during and after it. They come from several simulated flights, so some values in them come from
+the simulation rather than from a model in the air, and *Total time* is the flight controller's
+own lifetime counter. In the pictures of RF Status the head speed reads 0 throughout.
+The pictures of @KSE4 and @KSE5 come from a flight that feeds head speed, current and throttle,
+so those read values there. The picture of @NF shows its three screens on the ground, in the
+radio simulator of a TX16S MK3. The other pictures were taken with the head spun up: wherever
+their theme shows the head speed, it reads 1700 rpm in flight.
 
 ### Default
 
@@ -156,8 +165,8 @@ Built around a battery bar that carries the percentage, the pack voltage, the vo
 the cell count and the capacity used. Before the flight: the model picture, the battery bar, the
 BEC voltage and the ESC temperature as gauges, the rate and PID profile, the flight count, the
 blackbox state and the governor state. In flight: the flight time, the battery bar, and the
-throttle, the head speed and the ESC temperature as gauges, the last with its highest value of
-the flight. After the flight, twelve numbers: flight time, highest power, capacity used, total
+throttle, the head speed and the ESC temperature as gauges, each with its highest value of the
+flight. After the flight, twelve numbers: flight time, highest power, capacity used, total
 time, highest current, fuel left, flight count, highest ESC temperature, voltage, highest head
 speed, highest altitude and lowest link quality.
 
@@ -173,7 +182,8 @@ The @AERC layout for a nitro helicopter: it shows the BEC voltage where @AERC sh
 pack. Before the flight: the throttle, the head
 speed, the blackbox state, the governor state, the model picture, the rate and PID profile, the
 flight count and a vertical BEC voltage bar. In flight: the head speed and the throttle as
-gauges either side of the flight time and the voltage bar. After the flight: flight time, lowest
+gauges, each with its highest value of the flight, either side of the flight time and the voltage
+bar. After the flight: flight time, lowest
 and highest head speed, voltage and lowest voltage, total time, flight count, highest throttle
 and highest altitude.
 

@@ -1,0 +1,8 @@
+{
+  "id": "dashboard-theme-box-values",
+  "name": "Dashboard theme box values",
+  "commands": [
+    "lua5.3 bin/dashboard/verify_theme_box_values.lua"
+  ],
+  "step": "Check the link quality unit and the arc max labels of the shipped themes"
+}

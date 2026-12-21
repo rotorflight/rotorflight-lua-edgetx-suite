@@ -33,7 +33,8 @@ registry are not tabs of their own: they keep the tab they came from marked and 
 naming what they show, the flight's date and time and the pack's name.
 
 Back steps out of whatever was opened before it leaves the page: an open pack editor, then a
-flight or a pack detail, then a filtered flight list, then the page itself.
+flight or a pack detail, then a filtered flight list, then the page itself. Each of these views,
+a tab and the next or previous part of the flight list open at their top.
 
 Every switch and number on the *Settings* tab and in the pack editor has its own `?` beside it
 with what that setting does; *Id* and *Name*, which are typed in, have none. The `?` in the page
@@ -86,7 +87,9 @@ Which pack is on the craft is not chosen on this page but on the dashboard widge
 is marked again the next time the craft is connected; the flight's line records it, and a pack's
 first flight of a session counts one cycle against it. Without the dashboard widget there is no
 way to pick a pack: the model's flights are then logged against the pack last chosen for it, or
-with the battery column empty where none ever was.
+with the battery column empty where none ever was. A pack picked while the model's settings could not
+be read from the card is not kept for the model, and a flight can then be logged against the pack chosen before, until the
+model is connected again with its settings read.
 
 *New battery* opens the editor, which takes the whole screen until *Save* or *Cancel* — the tabs
 are not drawn while it is open, because one press on a tab would discard what has been typed.

@@ -1,0 +1,1 @@
+- **A Save no longer writes a model's settings over its file when they were not read from the SD card. While the flight controller is identified and its settings are unread, Battery and SmartFuel save nothing, to the flight controller neither; where the card only refuses the write, their flight controller part is still saved. (`setup/power`, `lib/model_preferences`)**

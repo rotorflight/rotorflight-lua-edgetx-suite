@@ -84,10 +84,13 @@ for _, case in ipairs(cases) do
         return {
           setRequestRebuild = function() end,
           markDirty = function() dirty = dirty + 1 end,
+          getBoolGetter = function() return function() return true end end,
+          getBoolSetter = function() return function() end end,
         }
       end,
     }
-    local Controls = { SECTION_H = 30, appendSectionHeader = function() end }
+    local Controls = { SECTION_H = 30, appendSectionHeader = function() end,
+      appendRadioSwitch = function() return 41 end, appendComboSelect = function() return 41 end }
     local MP = {
       saveByMcuId = function(id, prefs)
         saves = saves + 1
@@ -100,6 +103,9 @@ for _, case in ipairs(cases) do
     _G.loadScript = function(path)
       local rel = string.sub(path, #CORE + 1)
       if rel == "lib/log.lua" then return nil end
+      if rel == "app/pages/settings/dashboard/edit_target.lua" then
+        return assert(loadfile(ROOT .. "/src/rfsuite/app/pages/settings/dashboard/edit_target.lua"))
+      end
       if rel == "app/pages/settings/common.lua" then return function() return Common end end
       if rel == "ui/controls.lua" then return function() return Controls end end
       if rel == "lib/model_preferences.lua" then return function() return MP end end
@@ -113,11 +119,22 @@ for _, case in ipairs(cases) do
           end }
         end
       end
-      error("unexpected module: " .. tostring(path))
+      if rel == "app/pages/settings/dashboard/theme_load.lua" then
+      return assert(loadfile(ROOT .. "/src/rfsuite/app/pages/settings/dashboard/theme_load.lua"))
+    end
+    error("unexpected module: " .. tostring(path))
     end
     DashboardLib = assert(loadfile(ROOT .. "/src/rfsuite/app/pages/settings/dashboard/lib.lua"))()
     DashboardLib.listThemes = function() return themes end
+    -- The page takes the theme scan in steps; here it is already through.
+    DashboardLib.newThemeScan = function() return { themes = themes, step = function() return true end } end
     local page = assert(loadfile(pagePath))()
+    -- The connected model's page, as a tap on its row in the list opens it.
+    for i = 1, 200 do
+      local upName, upValue = debug.getupvalue(page.build, i)
+      if not upName then break end
+      if upName == "ui" then upValue.view = "model"; upValue.record = { mcuId = _G.rfsuite.session.mcu_id, name = "Test model" } end
+    end
     local function build()
       local children = {}
       page.build({ children = children, preferences = preferences, x = 0, y = 0, w = 800 })
@@ -156,6 +173,12 @@ for _, case in ipairs(cases) do
       expected.dashboard[KEY] = nil
       if case.all then expected.dashboard[OTHER] = nil end
       expected.dashboard.overrides = true
+      -- Reset all removes the model's theme as well: the model then uses the standard throughout.
+      if case.all then
+        expected.dashboard.model_theme_preflight = "nil"
+        expected.dashboard.model_theme_inflight = "nil"
+        expected.dashboard.model_theme_postflight = "nil"
+      end
       check(deepEqual(modelPrefs, expected), name .. "only reset keys removed and switch retained")
       check(dashboard[KEY] == nil and (not case.all or dashboard[OTHER] == nil), name .. "reset keys gone")
       check(#listed == (case.explicit and 1 or 0), name .. "removed rows no longer listed")
@@ -196,10 +219,13 @@ do
   local Common = {
     pageT = function() return function(_, _, fallback) return fallback end end,
     createFormRuntime = function()
-      return { setRequestRebuild = function() end }
+      return { setRequestRebuild = function() end,
+        getBoolGetter = function() return function() return true end end,
+        getBoolSetter = function() return function() end end }
     end,
   }
-  local Controls = { SECTION_H = 30, appendSectionHeader = function() end }
+  local Controls = { SECTION_H = 30, appendSectionHeader = function() end,
+      appendRadioSwitch = function() return 41 end, appendComboSelect = function() return 41 end }
   local DashboardLib
   _G.loadScript = function(path)
     local rel = string.sub(path, #CORE + 1)
@@ -207,11 +233,23 @@ do
     if rel == "app/pages/settings/common.lua" then return function() return Common end end
     if rel == "ui/controls.lua" then return function() return Controls end end
     if rel == "app/pages/settings/dashboard/lib.lua" then return function() return DashboardLib end end
+    if rel == "app/pages/settings/dashboard/edit_target.lua" then
+      return assert(loadfile(ROOT .. "/src/rfsuite/app/pages/settings/dashboard/edit_target.lua"))
+    end
+    if rel == "app/pages/settings/dashboard/theme_load.lua" then
+      return assert(loadfile(ROOT .. "/src/rfsuite/app/pages/settings/dashboard/theme_load.lua"))
+    end
     error("unexpected module: " .. tostring(path))
   end
   DashboardLib = assert(loadfile(ROOT .. "/src/rfsuite/app/pages/settings/dashboard/lib.lua"))()
   DashboardLib.listThemes = function() return themes end
+  DashboardLib.newThemeScan = function() return { themes = themes, step = function() return true end } end
   local page = assert(loadfile(pagePath))()
+  for i = 1, 200 do
+    local upName, upValue = debug.getupvalue(page.build, i)
+    if not upName then break end
+    if upName == "ui" then upValue.view = "model"; upValue.record = { mcuId = "0123456789ABCDEF01234567", name = "Format" } end
+  end
   for _, case in ipairs(formatCases) do
     modelPrefs.dashboard[KEY] = case.value
     formatPreferences.dashboard[KEY] = case.value

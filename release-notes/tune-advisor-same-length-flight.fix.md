@@ -1,0 +1,1 @@
+- **Tune Advisor no longer loses a flight that is as long as the one saved before it when the clear in between was lost (`flight_tuning/tune_advisor`)**

@@ -231,21 +231,58 @@ function M.appendReadFailedNotice(children, x, y, w)
   }
 end
 
+-- The model whose own settings a page can read and write now: the flight controller's id while the
+-- session holds both the id and that model's settings, nil otherwise. A page that shows such
+-- settings notes this key when it reads them, and saves them for that key only.
+function M.modelStoreKey()
+  local session = _G.rfsuite and _G.rfsuite.session
+  if type(session) ~= "table" or type(session.modelPreferences) ~= "table" then return nil end
+  local id = session.mcu_id
+  if type(id) ~= "string" or id == "" then return nil end
+  return id
+end
+
+-- Why values read for the key `readFor` must not be saved now, as a token saveFailureReason has a
+-- sentence for; nil when they were read for the model that is there now. "unread" where the flight
+-- controller is identified and its settings are not there, or were not read from the card.
+function M.modelStoreMismatch(readFor)
+  local key = M.modelStoreKey()
+  local session = _G.rfsuite and _G.rfsuite.session
+  local id = type(session) == "table" and session.mcu_id
+  local unread = key == nil and type(id) == "string" and id ~= ""
+  if key == readFor and not unread then return nil end
+  local Log = _G.rfsuite.Log
+  if type(Log) == "table" and type(Log.emit) == "function" then
+    pcall(Log.emit, "rfsuite.settings", "save refused: values read for model " .. tostring(readFor)
+      .. ", now " .. tostring(key), "warn")
+  end
+  return key and "model_changed" or unread and "unread" or "missing_mcu_id"
+end
+
 -- The reason a pilot reads after "Save failed" when a settings file could not be written. A store
 -- answers a refused write with a token -- config_store's "io", "write", "delete" or "rename" --
 -- or with the error text io.open gave, which carries the file's path, and the module around it
 -- can answer with a Lua error. None of that is for the screen: it all reads as one sentence.
 -- `modelStore` says the answer is about the model's own file (model_preferences.saveByMcuId),
--- whose "unavailable" (the store module will not load) and "missing_mcu_id" (no board id to
--- name the model's file by) have sentences of their own. The raw answer belongs in the log.
+-- whose "unavailable" (the store module will not load), "unread" (its settings are not read) and "missing_mcu_id" (no board id to
+-- name the model's file by) have sentences of their own, as has "model_changed"
+-- (modelStoreMismatch above). The raw answer belongs in the log.
 function M.saveFailureReason(i18n, err, modelStore)
   if modelStore and err == "unavailable" then
     return i18n and i18n.t and i18n.t("app.pages.settings_dashboard_settings.model_store_unavailable")
       or "model settings store not available"
   end
+  if modelStore and err == "unread" then
+    return i18n and i18n.t and i18n.t("app.pages.settings_dashboard_settings.model_store_unread")
+      or "this model's settings have not been read from the SD card. Reconnect the flight controller, then open this page again"
+  end
   if modelStore and err == "missing_mcu_id" then
     return i18n and i18n.t and i18n.t("app.pages.settings_dashboard_settings.model_store_missing")
       or "Connect the flight controller to save this model's settings"
+  end
+  if modelStore and err == "model_changed" then
+    return i18n and i18n.t and i18n.t("app.pages.settings_dashboard_settings.model_store_changed")
+      or "not loaded for the connected model. Open the page again; changes made here can be lost"
   end
   return i18n and i18n.t and i18n.t("app.pages.settings_dashboard_settings.store_write_failed")
     or "the settings file could not be written to the SD card"

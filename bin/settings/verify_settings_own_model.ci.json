@@ -1,0 +1,7 @@
+{
+  "id": "settings-own-model",
+  "name": "Settings pages save only the model they were read for",
+  "commands": [
+    "lua5.3 bin/settings/verify_settings_own_model.lua"
+  ]
+}

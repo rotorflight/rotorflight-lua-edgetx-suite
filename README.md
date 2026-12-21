@@ -37,6 +37,12 @@ page also carries a short explanation in the tool, behind the `?` button in its 
 - A colour transmitter running **EdgeTX 2.11 or later**. RFSuite is built on LVGL, which
   EdgeTX exposes to Lua from 2.11 onwards; on an older firmware the tool reports
   `LVGL support required` and stops.
+  **EdgeTX 2.12.6 or later is recommended** (2.11.9 or later on the 2.11 line): earlier
+  releases lose a little memory each time a script rebuilds a screen, which over a long session
+  can leave the radio slow or short of memory. The fix is listed in the release notes of
+  [EdgeTX 2.12.6](https://github.com/EdgeTX/edgetx/releases/tag/v2.12.6) and
+  [EdgeTX 2.11.9](https://github.com/EdgeTX/edgetx/releases/tag/v2.11.9); what to do until the
+  radio is updated is in [docs/troubleshooting/low-memory.md](docs/troubleshooting/low-memory.md).
 - A **CRSF link** — Crossfire or ELRS. RFSuite carries MSP over CRSF telemetry, and that is
   the only transport it implements. S.Port and F.Port receivers are not supported.
 - Rotorflight firmware speaking **MSP API version 12.09 or 12.10** — Rotorflight 4.6 or

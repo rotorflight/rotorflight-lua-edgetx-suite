@@ -34,6 +34,9 @@ local function compileBoxConfig(box)
     autoSizeFont = box and box.autosize_font or nil,
     autoSizeFontDynamic = type(box and box.autosize_font) == "function"
   }
+  -- Whether the box can show an altitude: a source given as a function may resolve to one, a
+  -- source named outright only if it is one. Only such a box reads the Altitude Unit setting.
+  cfg.altitudeSource = cfg.sourceDynamic or cfg.source == "altitude" or cfg.source == "GAlt"
   boxConfigCache[box] = cfg
   return cfg
 end
@@ -73,8 +76,20 @@ local function useFahrenheit()
   return tonumber(localizations and localizations.temperature_unit) == 1
 end
 
+-- Settings > Localization > Altitude Unit, 1 being feet. An altitude is a reading in metres; with
+-- feet chosen the box prints it in whole feet. Read where the box is rendered, not per frame: a
+-- change of the setting reloads the preferences and rebuilds the dashboard.
+local FEET_PER_METRE = 3.28084
+
+local function useFeet()
+  local prefs = type(_G) == "table" and _G.rfsuite and _G.rfsuite.preferences or nil
+  local localizations = prefs and prefs.localizations or nil
+  return tonumber(localizations and localizations.altitude_unit) == 1
+end
+
 function Render.render(nodes, rect, box, state, themeCommon, utils)
   local cfg = getBoxConfig(box)
+  local feet = cfg.altitudeSource and useFeet()
   local lastRaw = nil
   local lastSource = nil
   local lastUnit = nil
@@ -105,6 +120,11 @@ function Render.render(nodes, rect, box, state, themeCommon, utils)
         unit = "°C"
       end
     end
+    local wholeFeet = feet and (source == "altitude" or source == "GAlt")
+    if wholeFeet then
+      if type(raw) == "number" then raw = raw * FEET_PER_METRE end
+      unit = "ft"
+    end
 
     local transform = cfg.transform
     if cfg.transformDynamic then
@@ -113,7 +133,9 @@ function Render.render(nodes, rect, box, state, themeCommon, utils)
     raw = utils.applyTransform(raw, transform)
 
     local decimals = cfg.decimals
-    if cfg.decimalsDynamic then
+    if wholeFeet then
+      decimals = nil
+    elseif cfg.decimalsDynamic then
       decimals = utils.resolveValue(decimals, box, state)
     end
 

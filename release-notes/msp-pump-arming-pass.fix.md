@@ -1,0 +1,1 @@
+- **What is queued is dropped instead of sent on the pass that decodes the arming, when the widget or the tool detects it in its own Lua state (`tasks/msp/runtime.lua`)** (#1323)

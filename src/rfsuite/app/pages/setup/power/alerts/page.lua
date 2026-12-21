@@ -16,6 +16,10 @@ local t = nil
 
 local ALERT_TYPE_MIN = 0
 local ALERT_TYPE_MAX = 2
+-- 0 is Off. A model file that has no flighttime yet reads as 0 here, because lib/audio.lua
+-- reads a missing flighttime as 0 and announces nothing; showing a time instead would show a
+-- callout the radio does not make, and saving the page untouched would switch one on.
+local ALERT_TIMER_OFF = 0
 local ALERT_TIMER_MIN = 0
 local ALERT_TIMER_MAX = 3600
 local ALERT_VOLT_MIN = 30
@@ -30,7 +34,11 @@ local function newRuntime()
 		requestRebuild = nil,
 		openHelp = nil,
 		inlineHelpHandler = nil,
-		lastSessionSignature = nil
+		lastSessionSignature = nil,
+		-- The rows were read again and the page is not drawn with them yet.
+		rebuildOwed = false,
+		-- The rows changed here and not saved, by their key in ui.config.
+		edited = {}
 	}
 end
 
@@ -39,9 +47,12 @@ local ui = {
 	dirty = false,
 	config = {
 		alert_type = 0,
-		flighttime = 300,
+		flighttime = ALERT_TIMER_OFF,
 		becalertvalue = 65,
-		rxalertvalue = 75
+		rxalertvalue = 75,
+		-- Whether the rows were read from a model's settings, and the flight controller they are for.
+		read = false,
+		board = nil
 	},
 	runtime = newRuntime()
 }
@@ -68,6 +79,32 @@ local function ensureDeps()
 	if not t then t = Common and Common.pageT("setup_power_alerts") or nil end
 end
 
+-- The suite's logger as lib/log.lua publishes it: the page loads no copy of its own.
+local function sharedLog()
+	return _G.rfsuite and _G.rfsuite.Log
+end
+
+local function logDebug(message)
+	local Log = sharedLog()
+	if Log and type(Log.emit) == "function" then
+		pcall(Log.emit, "rfsuite.power.alerts", message, "debug")
+	end
+end
+
+local function logInfo(message)
+	local Log = sharedLog()
+	if Log and type(Log.emit) == "function" then
+		pcall(Log.emit, "rfsuite.power.alerts", message, "info")
+	end
+end
+
+local function logWarn(message)
+	local Log = sharedLog()
+	if Log and type(Log.emit) == "function" then
+		pcall(Log.emit, "rfsuite.power.alerts", message, "warn")
+	end
+end
+
 local function pageText(i18n, key, fallback)
 	if t then
 		return t(i18n, key, fallback)
@@ -87,15 +124,23 @@ local function getSession()
 	return root and root.session or nil
 end
 
+-- nil until settings are there. Nothing is put in their place: it would be saved as that model's whole
+-- file.
 local function getBatteryPrefs(session)
 	if type(session) ~= "table" then return nil end
-	if type(session.modelPreferences) ~= "table" then
-		session.modelPreferences = {}
-	end
+	if type(session.modelPreferences) ~= "table" then return nil end
 	if type(session.modelPreferences.battery) ~= "table" then
+		if session.modelPreferences.loadError ~= nil then return nil end
 		session.modelPreferences.battery = {}
 	end
 	return session.modelPreferences.battery
+end
+
+-- Whether the settings in the session stand for a file that could not be read (lib/model_preferences.lua).
+-- The rows show them, because the announcements go by them; they are not saved over the file.
+local function isUnread(session)
+	local prefs = session and session.modelPreferences
+	return type(prefs) == "table" and prefs.loadError ~= nil
 end
 
 local function buildSessionSignature()
@@ -106,12 +151,14 @@ local function buildSessionSignature()
 		tostring(batteryPrefs.alert_type or ""),
 		tostring(batteryPrefs.flighttime or ""),
 		tostring(batteryPrefs.becalertvalue or ""),
-		tostring(batteryPrefs.rxalertvalue or "")
+		tostring(batteryPrefs.rxalertvalue or ""),
+		isUnread(session) and "unread" or ""
 	}
 	return table.concat(parts, "|")
 end
 
-local function markDirty()
+local function markDirty(key)
+	ui.runtime.edited[key] = true
 	ui.dirty = true
 end
 
@@ -127,23 +174,78 @@ local function getInlineHelpHandler()
 	return ui.runtime.inlineHelpHandler
 end
 
-local function loadFromSession()
+local function connectedBoardId()
 	local session = getSession()
-	local batteryPrefs = getBatteryPrefs(session)
+	local id = session and session.mcu_id
+	if type(id) == "string" and id ~= "" then return id end
+	return nil
+end
 
-	ui.config.alert_type = clampInt(batteryPrefs and batteryPrefs.alert_type, ALERT_TYPE_MIN, ALERT_TYPE_MAX, 0)
-	ui.config.flighttime = clampInt(batteryPrefs and batteryPrefs.flighttime, ALERT_TIMER_MIN, ALERT_TIMER_MAX, 300)
-	ui.config.becalertvalue = clampInt(batteryPrefs and batteryPrefs.becalertvalue, ALERT_VOLT_MIN, ALERT_VOLT_MAX, 65)
-	ui.config.rxalertvalue = clampInt(batteryPrefs and batteryPrefs.rxalertvalue, ALERT_VOLT_MIN, ALERT_VOLT_MAX, 75)
+-- Every row takes what is stored, or the default where nothing is, except one that was changed here and
+-- is not saved yet. Built aside and put in place by one assignment: a call stopped on the way (the
+-- widget's instruction limit) leaves the rows as they were.
+local function loadFromSession()
+	local batteryPrefs = getBatteryPrefs(getSession())
+	local edited = ui.runtime.edited
+	local board = connectedBoardId()
+	-- The board must be identified before the rows can belong to it.
+	local rows = { read = batteryPrefs ~= nil and board ~= nil and not isUnread(getSession()), board = board }
+	local function take(key, minValue, maxValue, fallback)
+		rows[key] = edited[key] and ui.config[key] or clampInt(batteryPrefs and batteryPrefs[key], minValue, maxValue, fallback)
+	end
+
+	take("alert_type", ALERT_TYPE_MIN, ALERT_TYPE_MAX, 0)
+	take("flighttime", ALERT_TIMER_MIN, ALERT_TIMER_MAX, ALERT_TIMER_OFF)
+	take("becalertvalue", ALERT_VOLT_MIN, ALERT_VOLT_MAX, 65)
+	take("rxalertvalue", ALERT_VOLT_MIN, ALERT_VOLT_MAX, 75)
+	ui.config = rows
+	logDebug("rows: timer " .. tostring(ui.config.flighttime) .. " s"
+		.. (edited.flighttime and " (changed, not saved)" or not rows.read and " (stored settings not read)"
+			or batteryPrefs.flighttime == nil and " (none stored)" or "")
+		.. ", alert type " .. tostring(ui.config.alert_type))
 end
 
 local function ensureLoaded()
 	ensureRuntime()
 	if ui.loaded then return end
+	ui.dirty = false
+	ui.runtime.edited = {}
 	loadFromSession()
 	ui.runtime.lastSessionSignature = buildSessionSignature()
 	ui.loaded = true
-	ui.dirty = false
+end
+
+-- Brings the rows in line with what is stored for the connected flight controller. The page opens as
+-- soon as the flight controller answers, and its id, which the stored settings hang on, can come
+-- seconds later: until they were read once the rows show the defaults, and they take the stored values
+-- when those come, except in a row changed meanwhile. Once read, the rows stay as they are while a
+-- change waits to be saved, and while the link is away. Changes made for one flight controller are
+-- dropped when another one answers.
+local function followStored()
+	if not getBatteryPrefs(getSession()) then return end
+	local board = connectedBoardId()
+	local signature = buildSessionSignature()
+	local otherBoard = board ~= nil and ui.config.board ~= nil and board ~= ui.config.board
+	if otherBoard then
+		-- Until the page is drawn again its controls are the ones of the flight controller before. The
+		-- drawing is owed first, so that a call stopped after the mark cannot leave it standing.
+		ui.runtime.editing = nil
+		ui.runtime.rebuildOwed = true
+		ui.runtime.stale = (ui.dirty or ui.runtime.stale == "dropped") and "dropped" or "shown"
+	end
+	if otherBoard and ui.dirty then
+		logWarn("another flight controller answered: the unsaved changes are dropped")
+		-- First: where the rest is stopped and the one before is back, the rows are still read again.
+		ui.runtime.lastSessionSignature = nil
+		ui.runtime.edited = {}
+		ui.dirty = false
+	end
+	if ui.dirty and ui.config.read then return end
+	if (board == nil or board == ui.config.board) and signature == ui.runtime.lastSessionSignature then return end
+	ui.runtime.lastSessionSignature = nil
+	ui.runtime.rebuildOwed = true
+	loadFromSession()
+	ui.runtime.lastSessionSignature = signature
 end
 
 local function saveModelPreferences(session)
@@ -156,21 +258,43 @@ end
 local function getAlertTypeSetter()
 	if ui.runtime.alertTypeSet then return ui.runtime.alertTypeSet end
 	ui.runtime.alertTypeSet = function(value)
+		if ui.runtime.stale then return end
 		local nextValue = clampInt(value, ALERT_TYPE_MIN, ALERT_TYPE_MAX, 0)
 		if ui.config.alert_type == nextValue then return end
 		ui.config.alert_type = nextValue
-		markDirty()
+		markDirty("alert_type")
 	end
 	return ui.runtime.alertTypeSet
+end
+
+-- A number row's `set` runs on every click while its editor is open, `edited` once it is closed. EdgeTX
+-- calls that from 2.11.5 on; before it nothing would end the wait, so none is begun there.
+local tellsEditClosed = nil
+local function editing()
+	if tellsEditClosed == nil then
+		tellsEditClosed = false
+		if type(getVersion) == "function" then
+			local _, _, maj, minor, rev = getVersion()
+			maj, minor, rev = tonumber(maj) or 0, tonumber(minor) or 0, tonumber(rev) or 0
+			tellsEditClosed = maj > 2 or (maj == 2 and (minor > 11 or (minor == 11 and rev >= 5)))
+		end
+	end
+	return tellsEditClosed or nil
+end
+
+local function editClosed()
+	ui.runtime.editing = nil
 end
 
 local function getFlightTimeSetter()
 	if ui.runtime.flightTimeSet then return ui.runtime.flightTimeSet end
 	ui.runtime.flightTimeSet = function(value)
-		local nextValue = clampInt(value, ALERT_TIMER_MIN, ALERT_TIMER_MAX, 300)
+		if ui.runtime.stale then return end
+		local nextValue = clampInt(value, ALERT_TIMER_MIN, ALERT_TIMER_MAX, ALERT_TIMER_OFF)
 		if ui.config.flighttime == nextValue then return end
 		ui.config.flighttime = nextValue
-		markDirty()
+		markDirty("flighttime")
+		ui.runtime.editing = editing()
 	end
 	return ui.runtime.flightTimeSet
 end
@@ -178,10 +302,12 @@ end
 local function getBecAlertSetter()
 	if ui.runtime.becAlertSet then return ui.runtime.becAlertSet end
 	ui.runtime.becAlertSet = function(value)
+		if ui.runtime.stale then return end
 		local nextValue = clampInt(value, ALERT_VOLT_MIN, ALERT_VOLT_MAX, 65)
 		if ui.config.becalertvalue == nextValue then return end
 		ui.config.becalertvalue = nextValue
-		markDirty()
+		markDirty("becalertvalue")
+		ui.runtime.editing = editing()
 	end
 	return ui.runtime.becAlertSet
 end
@@ -189,10 +315,12 @@ end
 local function getRxAlertSetter()
 	if ui.runtime.rxAlertSet then return ui.runtime.rxAlertSet end
 	ui.runtime.rxAlertSet = function(value)
+		if ui.runtime.stale then return end
 		local nextValue = clampInt(value, ALERT_VOLT_MIN, ALERT_VOLT_MAX, 75)
 		if ui.config.rxalertvalue == nextValue then return end
 		ui.config.rxalertvalue = nextValue
-		markDirty()
+		markDirty("rxalertvalue")
+		ui.runtime.editing = editing()
 	end
 	return ui.runtime.rxAlertSet
 end
@@ -223,6 +351,14 @@ local function formatSeconds(totalSeconds)
 	return tostring(mm) .. ":" .. tostring(ss)
 end
 
+-- What the Timer row shows at 0, translated at build; the row's display function is one for the
+-- module rather than a new closure per build.
+local timerOffText = "OFF"
+local function formatTimer(seconds)
+	if (tonumber(seconds) or 0) <= ALERT_TIMER_OFF then return timerOffText end
+	return formatSeconds(seconds)
+end
+
 local function formatDeciVolts(value)
 	local deci = clampInt(value, ALERT_VOLT_MIN, ALERT_VOLT_MAX, ALERT_VOLT_MIN)
 	return string.format("%.1fV", deci / 10)
@@ -246,29 +382,53 @@ function M.onReload()
 	return false
 end
 
+local function reportSaveFailure(ctx, err)
+	logWarn("save failed: " .. tostring(err or "the changes were made for another flight controller"))
+	if ctx and type(ctx.reportSave) == "function" then
+		ctx.reportSave({
+			title = pageText(ctx.i18n, "save_error_title", "Error"),
+			message = pageText(ctx.i18n, "save_error_message", "Save failed")
+				.. (err and ": " .. modelSaveReason(ctx.i18n, err) or "")
+		})
+	end
+end
+
 function M.onSave(ctx)
 	ensureDeps()
 	ensureLoaded()
 
 	local session = getSession()
+	-- The id first, from where the write below takes it, then what is stored under it: either can have
+	-- come in since the last pass of this page.
+	if PowerModelPreferences and type(PowerModelPreferences.resolveMcuId) == "function" then
+		PowerModelPreferences.resolveMcuId(session)
+	end
+	followStored()
 	local batteryPrefs = getBatteryPrefs(session)
-	if not batteryPrefs then
+	if not batteryPrefs or isUnread(session) then
+		reportSaveFailure(ctx, connectedBoardId() and "unread" or "missing_mcu_id")
+		return false
+	end
+	if ui.runtime.stale == "dropped" then
+		-- The changes were made for another flight controller and are gone: nothing of them is saved.
+		reportSaveFailure(ctx)
 		return false
 	end
 
-	batteryPrefs.alert_type = clampInt(ui.config.alert_type, ALERT_TYPE_MIN, ALERT_TYPE_MAX, 0)
-	batteryPrefs.flighttime = clampInt(ui.config.flighttime, ALERT_TIMER_MIN, ALERT_TIMER_MAX, 300)
-	batteryPrefs.becalertvalue = clampInt(ui.config.becalertvalue, ALERT_VOLT_MIN, ALERT_VOLT_MAX, 65)
-	batteryPrefs.rxalertvalue = clampInt(ui.config.rxalertvalue, ALERT_VOLT_MIN, ALERT_VOLT_MAX, 75)
+	-- Built aside and put in place by one assignment: the announcements read these settings, and a call
+	-- stopped on the way must not leave them a type with another one's levels.
+	local settings = {}
+	for key, value in pairs(batteryPrefs) do settings[key] = value end
+	settings.alert_type = ui.config.alert_type
+	settings.flighttime = ui.config.flighttime
+	settings.becalertvalue = ui.config.becalertvalue
+	settings.rxalertvalue = ui.config.rxalertvalue
+	session.modelPreferences.battery = settings
+	ui.runtime.lastSessionSignature = buildSessionSignature()
 
 	local okPrefs, errPrefs = saveModelPreferences(session)
 	if not okPrefs then
-		if ctx and type(ctx.reportSave) == "function" then
-			ctx.reportSave({
-				title = pageText(ctx.i18n, "save_error_title", "Error"),
-				message = pageText(ctx.i18n, "save_error_message", "Save failed") .. ": " .. modelSaveReason(ctx.i18n, errPrefs)
-			})
-		end
+		reportSaveFailure(ctx, errPrefs)
 		return false
 	end
 
@@ -280,8 +440,9 @@ function M.onSave(ctx)
 		})
 	end
 
+	logInfo("saved: timer " .. tostring(settings.flighttime) .. " s, alert type " .. tostring(settings.alert_type))
+	ui.runtime.edited = {}
 	ui.dirty = false
-	ui.runtime.lastSessionSignature = buildSessionSignature()
 	return true
 end
 
@@ -291,15 +452,12 @@ function M.wakeup(ctx)
 	if type(ctx) == "table" and type(ctx.requestRebuild) == "function" then
 		ui.runtime.requestRebuild = ctx.requestRebuild
 	end
-	if ui.dirty then return end
-
-	local signature = buildSessionSignature()
-	if signature ~= ui.runtime.lastSessionSignature then
-		loadFromSession()
-		ui.runtime.lastSessionSignature = signature
-		if type(ui.runtime.requestRebuild) == "function" then
-			ui.runtime.requestRebuild()
-		end
+	followStored()
+	-- Not while a number is being turned: the rebuild would close its editor, and the next clicks would
+	-- move the focus instead.
+	if ui.runtime.rebuildOwed and not ui.runtime.editing and type(ui.runtime.requestRebuild) == "function" then
+		ui.runtime.requestRebuild()
+		ui.runtime.rebuildOwed = false
 	end
 end
 
@@ -308,12 +466,16 @@ function M.build(ctx)
 	ensureLoaded()
 	ui.runtime.requestRebuild = ctx and ctx.requestRebuild or nil
 	ui.runtime.openHelp = ctx and ctx.openHelp or nil
+	ui.runtime.editing = nil
+	ui.runtime.stale = nil
 
 	local children = ctx.children
 	local x = ctx.x
 	local y = ctx.y
 	local w = ctx.w
 	local i18n = ctx.i18n
+
+	timerOffText = pageText(i18n, "value_alert_off", "OFF")
 
 	local cursorY = y
 	Controls.appendStaticSectionHeader(children, x, cursorY, w, pageText(i18n, "section_alerts", "Alerts"))
@@ -326,7 +488,8 @@ function M.build(ctx)
 			max = ALERT_TIMER_MAX,
 			get = function() return ui.config.flighttime end,
 			set = getFlightTimeSetter(),
-			display = formatSeconds,
+			edited = editClosed,
+			display = formatTimer,
 			helpText = pageText(i18n, "help_timer"),
 			helpTitle = pageText(i18n, "timer", "Timer"),
 			onHelp = getInlineHelpHandler()
@@ -354,6 +517,7 @@ function M.build(ctx)
 			enabled = isBecAlertEnabled,
 			get = function() return ui.config.becalertvalue end,
 			set = getBecAlertSetter(),
+			edited = editClosed,
 			display = formatDeciVolts,
 			helpText = pageText(i18n, "help_bec_voltage_alert"),
 			helpTitle = pageText(i18n, "bec_voltage_alert", "BEC Voltage Alert"),
@@ -369,6 +533,7 @@ function M.build(ctx)
 			enabled = isRxAlertEnabled,
 			get = function() return ui.config.rxalertvalue end,
 			set = getRxAlertSetter(),
+			edited = editClosed,
 			display = formatDeciVolts,
 			helpText = pageText(i18n, "help_rx_voltage_alert"),
 			helpTitle = pageText(i18n, "rx_voltage_alert", "RX Voltage Alert"),
@@ -378,6 +543,8 @@ function M.build(ctx)
 end
 
 function M.onClose()
+	-- First: where the rest is stopped, the next visit still reads again and drops what was changed here.
+	ui.loaded = false
 	if Common and Common.resetPageState then
 		Common.resetPageState(ui)
 	else

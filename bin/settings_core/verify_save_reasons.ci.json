@@ -1,0 +1,7 @@
+{
+  "id": "save-reasons",
+  "name": "Save refusal sentences",
+  "commands": [
+    "lua5.3 bin/settings_core/verify_save_reasons.lua"
+  ]
+}

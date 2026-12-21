@@ -412,7 +412,8 @@ local SECTIONS = {
       { kind = "choice", key = "fuel_callout_percent", labelKey = "fuel_callout_percent", labelFallback = "Callout %" },
       -- The step below the level the row above it names; drawn greyed while that row is Off.
       { kind = "choice", key = "fuel_finer_below", labelKey = "fuel_finer_below", labelFallback = "Finer below" },
-      { kind = "choice", key = "fuel_finer_step", labelKey = "fuel_finer_step", labelFallback = "Finer step" },
+      { kind = "choice", key = "fuel_finer_step", labelKey = "fuel_finer_step", labelFallback = "Finer step",
+        freedBy = "fuel_finer_below" },
       -- The same two rows the other categories carry, under the same subheader. The empty
       -- alert is the only one on this page that has a condition to hold, so the pair reads
       -- the same as the "below 0%" wording it replaces and means exactly what it did.
@@ -722,15 +723,23 @@ function M.new(sectionKey)
   }
   ui.runtimeBase = nil
 
-  -- What copyFromPrefs put into ui.config. A save reads it to tell a field the pilot changed
-  -- from one that merely carries the value it was loaded with.
-  local loadedConfig = {}
+  local ownFields = SECTION_FIELDS[sectionKey] or {}
 
-  local function ownsField(field)
-    return field.section == sectionKey
+  -- Whether some setting of this page can belong to the model.
+  local hasModelFields = false
+  for i = 1, #ownFields do
+    if ownFields[i].scope == "model" then hasModelFields = true end
   end
 
-  local ownFields = SECTION_FIELDS[sectionKey] or {}
+  -- The switches some row of this page is drawn under (`requires`). Turning one of them adds or
+  -- removes rows, so it rebuilds the page. Every other switch, and every choice, changes only its
+  -- own value: the number rows grey through their live `enabled` getter and *Finer step* through
+  -- `fuelFinerActive`, so those changes leave the page as it is. A rebuild puts the rotary focus
+  -- back on the page's first control, which is what keeping them out of it avoids.
+  local gatingKeys = {}
+  for _, item in ipairs(section.items) do
+    if item.requires then gatingKeys[item.requires] = true end
+  end
 
   -- Only this page's own keys: every read and write of ui.config here is of a key the page draws
   -- or saves, so another page's defaults would be built for nothing in the pass that opens it.
@@ -840,7 +849,7 @@ function M.new(sectionKey)
       if not FUEL_CALLOUT_VALUES[nextValue] then nextValue = 10 end
       if ui.config.fuel_callout_percent ~= nextValue then
         ui.config.fuel_callout_percent = nextValue
-        ui.runtime.markDirty()
+        ui.runtime.markValueChanged()
       end
     end
     return ui.runtime.fuelCalloutSet
@@ -870,8 +879,8 @@ function M.new(sectionKey)
       if not FUEL_FINER_BELOW_VALUES[nextValue] then nextValue = 0 end
       if ui.config.fuel_finer_below ~= nextValue then
         ui.config.fuel_finer_below = nextValue
-        -- A rebuild, so the *Finer step* row below is drawn greyed or live to match.
-        ui.runtime.markDirty()
+        -- No rebuild: the *Finer step* row below greys or frees itself through fuelFinerActive.
+        ui.runtime.markValueChanged()
       end
     end
     return ui.runtime.fuelFinerBelowSet
@@ -908,7 +917,7 @@ function M.new(sectionKey)
       if not FUEL_FINER_STEP_VALUES[nextValue] then nextValue = 5 end
       if ui.config.fuel_finer_step ~= nextValue then
         ui.config.fuel_finer_step = nextValue
-        ui.runtime.markDirty()
+        ui.runtime.markValueChanged()
       end
     end
     return ui.runtime.fuelFinerStepSet
@@ -952,7 +961,7 @@ function M.new(sectionKey)
       if nextValue > 10 then nextValue = 10 end
       if ui.config[key] ~= nextValue then
         ui.config[key] = nextValue
-        ui.runtime.markDirty()
+        ui.runtime.markValueChanged()
       end
     end
     return cache[key]
@@ -987,7 +996,7 @@ function M.new(sectionKey)
       if not TX_POWER_MAX_VALUES[nextValue] then nextValue = 100 end
       if ui.config.tpwr_max ~= nextValue then
         ui.config.tpwr_max = nextValue
-        ui.runtime.markDirty()
+        ui.runtime.markValueChanged()
       end
     end
     return ui.runtime.txPowerMaxSet
@@ -1017,7 +1026,7 @@ function M.new(sectionKey)
       local nextValue = (tonumber(value) == 1) and 1 or 0
       if ui.config.voltage_announce ~= nextValue then
         ui.config.voltage_announce = nextValue
-        ui.runtime.markDirty()
+        ui.runtime.markValueChanged()
       end
     end
     return ui.runtime.announceSet
@@ -1039,70 +1048,146 @@ function M.new(sectionKey)
       local nextBool = (nextVal == true)
       if ui.config.fuel_haptic_below_zero ~= nextBool then
         ui.config.fuel_haptic_below_zero = nextBool
-        ui.runtime.markDirty()
+        ui.runtime.markValueChanged()
       end
     end
     return ui.runtime.fuelHapticSet
   end
 
-  -- Loads this page's settings from preferences using the schema
-  local function copyFromPrefs(prefs)
+  -- A switch no row is drawn under: its value only, no rebuild (see gatingKeys).
+  local function getPlainBoolSetter(key)
+    local cache = numberCache("plainBoolSetters")
+    if cache[key] then return cache[key] end
+    cache[key] = function(nextVal)
+      local nextBool = (nextVal == true)
+      if ui.config[key] ~= nextBool then
+        ui.config[key] = nextBool
+        ui.runtime.markValueChanged()
+      end
+    end
+    return cache[key]
+  end
+
+  -- Loads this page's settings from preferences using the schema; with `modelOnly` only those that
+  -- can belong to the model, and the radio's keep what the page holds.
+  --
+  -- ui.config holds the values by their key, and beside them `loaded`, the values as they were read,
+  -- which tell a field the pilot changed from one that merely carries what it was loaded with,
+  -- `readFor`, the model the levels were read for (nil without one), `own`, the levels that are that
+  -- model's own and not the radio's, and `radio`, the radio's levels as `prefs` had them when the page was
+  -- opened or reloaded, or as this page has stored them since: a save that failed or was stopped leaves
+  -- its values in `prefs`, also where the radio's file does not have them. All of it is put in place by
+  -- one assignment, so that a pass stopped on the way leaves the page as it was.
+  local function copyFromPrefs(prefs, modelOnly)
     local audio_events = (prefs and prefs.audio_events) or {}
     local modelEvents = modelAudioEvents(false)
+    local held = ui.config
+    local loaded = {}
+    local own = {}
+    local radio = {}
+    local rows = { loaded = loaded, own = own, radio = radio, readFor = hasModelFields and Common.modelStoreKey() or nil }
     -- One walk over the page's own fields, which runs in the pass that builds the page.
     for i = 1, #ownFields do
       local field = ownFields[i]
       local key = field.key
-      local raw = audio_events[key]
-      if field.scope == "model" and modelEvents and modelEvents[key] ~= nil then
-        raw = modelEvents[key]
-      end
-      local value
-      if field.type == "number" then
-        value = tonumber(raw) or field.default
-        -- A stored value outside the schema's range is brought back into it, so that the number
-        -- on screen is one the control could have produced. The bounds are the schema's, which
-        -- is the same pair the control below is built with; a choice out of a list falls back
-        -- to its default.
-        if field.min and value < field.min then value = field.min end
-        if field.max and value > field.max then value = field.max end
-        if key == "fuel_callout_percent" then
-          if not FUEL_CALLOUT_VALUES[value] then value = 10 end
-        elseif key == "fuel_finer_below" then
-          if not FUEL_FINER_BELOW_VALUES[value] then value = 0 end
-        elseif key == "fuel_finer_step" then
-          if not FUEL_FINER_STEP_VALUES[value] then value = 5 end
-        elseif key == "tpwr_max" then
-          if not TX_POWER_MAX_VALUES[value] then value = 100 end
-        end
+      if modelOnly and field.scope ~= "model" then
+        rows[key], loaded[key] = held[key], held.loaded[key]
       else
-        value = prefBool(raw, field.default)
+        local raw = audio_events[key]
+        if field.scope == "model" then
+          if modelOnly then raw = held.radio[key] end
+          radio[key] = raw
+          if modelEvents and modelEvents[key] ~= nil then
+            raw = modelEvents[key]
+            own[key] = true
+          end
+        end
+        local value
+        if field.type == "number" then
+          value = tonumber(raw) or field.default
+          -- A stored value outside the schema's range is brought back into it, so that the number
+          -- on screen is one the control could have produced. The bounds are the schema's, which
+          -- is the same pair the control below is built with; a choice out of a list falls back
+          -- to its default.
+          if field.min and value < field.min then value = field.min end
+          if field.max and value > field.max then value = field.max end
+          if key == "fuel_callout_percent" then
+            if not FUEL_CALLOUT_VALUES[value] then value = 10 end
+          elseif key == "fuel_finer_below" then
+            if not FUEL_FINER_BELOW_VALUES[value] then value = 0 end
+          elseif key == "fuel_finer_step" then
+            if not FUEL_FINER_STEP_VALUES[value] then value = 5 end
+          elseif key == "tpwr_max" then
+            if not TX_POWER_MAX_VALUES[value] then value = 100 end
+          end
+        else
+          value = prefBool(raw, field.default)
+        end
+        rows[key] = value
+        -- After the corrections, so that correcting an out-of-range stored value does not read as
+        -- an edit the pilot made.
+        loaded[key] = value
       end
-      ui.config[key] = value
-      -- After the corrections, so that correcting an out-of-range stored value does not read as
-      -- an edit the pilot made.
-      loadedConfig[key] = value
     end
+    ui.config = rows
+  end
+
+  -- ui.owed is set while a save is not known to be in its file: the key of the model it is for, or ""
+  -- once only the radio's file is left. A save stopped on the way leaves it standing, and then the next
+  -- one for that model writes again, also where the session's table holds the value already. It is one
+  -- note, of the last save, and lives as long as this page's instance; the alerts setup opens a new one
+  -- for each step.
+  local function modelOwed()
+    return ui.config.readFor ~= nil and ui.owed == ui.config.readFor
+  end
+
+  local function modelFieldsEdited()
+    if modelOwed() then return true end
+    for i = 1, #ownFields do
+      local key = ownFields[i].key
+      if ownFields[i].scope == "model" and ui.config[key] ~= ui.config.loaded[key] then return true end
+    end
+    return false
+  end
+
+  -- The settings that can belong to the model are read again when another model is there than the
+  -- one they were read for, or one where there was none; an edit of them not saved yet is kept, and
+  -- answered with false. Edits of the radio's own settings stay either way.
+  local function followModel(prefs)
+    if not hasModelFields or Common.modelStoreKey() == ui.config.readFor then return true end
+    if modelFieldsEdited() then return false end
+    local before = ui.config.readFor
+    -- Asked for before the read, so that a pass stopped behind it still draws the page again.
+    if ui.runtime.requestRebuild then ui.runtime.requestRebuild() end
+    copyFromPrefs(prefs, true)
+    local Log = _G.rfsuite.Log
+    if type(Log) == "table" and type(Log.emit) == "function" then
+      pcall(Log.emit, "rfsuite", "audio events " .. sectionKey .. ": model settings read again, " .. tostring(before)
+        .. " -> " .. tostring(ui.config.readFor), "debug")
+    end
+    return true
   end
 
   local function ensureLoaded(prefs)
     if ui.loaded then return end
     copyFromPrefs(prefs)
+    if ui.owed == "" or modelOwed() then ui.dirty = true end
     ui.loaded = true
   end
 
   -- The ESC's two levels are edited in the model's own store while a flight controller is
   -- connected and in the radio's file otherwise, and nothing on the page says which: a number
   -- entered with a model connected reads as the radio-wide default it no longer is. So the label
-  -- carries a marker exactly while the model's store is the one being written.
+  -- carries a marker exactly while the levels shown were read for a model, whose store is then the
+  -- one a save writes.
   --
   -- The keys are spelled out here rather than taken from the schema entry, because the packager
   -- resolves a translation whose key is a literal and a computed one would reach the radio raw.
   local function modelScopeLabel(i18n, key, plain)
     if key == "esc_threshold" then
-      if modelStore() then return t(i18n, "esc_threshold_model", "Warning [Model]") end
+      if ui.config.readFor then return t(i18n, "esc_threshold_model", "Warning [Model]") end
     elseif key == "esc_critical" then
-      if modelStore() then return t(i18n, "esc_critical_model", "Critical [Model]") end
+      if ui.config.readFor then return t(i18n, "esc_critical_model", "Critical [Model]") end
     end
     return plain
   end
@@ -1129,6 +1214,18 @@ function M.new(sectionKey)
     return { helpText = text, helpTitle = title, onHelp = onHelp }
   end
 
+  local function itemsByKey()
+    local byKey = section.itemByKey
+    if not byKey then
+      byKey = {}
+      for _, it in ipairs(section.items) do
+        if it.key then byKey[it.key] = it end
+      end
+      section.itemByKey = byKey
+    end
+    return byKey
+  end
+
   -- ─── Module API ────────────────────────────────────────────────────────────
 
   function page.getHeaderActions()
@@ -1139,12 +1236,25 @@ function M.new(sectionKey)
   function page.onReload(ctx)
     ensureDeps()
     copyFromPrefs(ctx.preferences)
-    ui.dirty = false
+    ui.dirty = ui.owed == "" or modelOwed()
     return true
   end
 
   function page.onSave(ctx)
     ensureDeps()
+    -- Before anything is written, and not left to the wakeup, which the host skips while armed.
+    if not followModel(ctx.preferences) then
+      local reason = Common.modelStoreMismatch(ui.config.readFor)
+      if type(ctx.reportSave) == "function" then
+        ctx.reportSave({
+          title = t(ctx.i18n, "save_error_title", "Error"),
+          -- The radio's own rows are not stored either, and the pilot is told so.
+          message = t(ctx.i18n, "save_refused", "Nothing on this page was saved") .. ": "
+            .. Common.saveFailureReason(ctx.i18n, reason, true)
+        })
+      end
+      return false
+    end
     if not ctx.preferences.audio_events then ctx.preferences.audio_events = {} end
 
     -- Saves this page's settings using the schema. A `scope = "model"` field goes into the
@@ -1156,6 +1266,7 @@ function M.new(sectionKey)
     -- not be pinned to whichever one is current by a save of the radio-wide settings beside it,
     -- because from then on it would no longer follow a change to the global default.
     local modelEvents = modelAudioEvents(false)
+    local loaded = ui.config.loaded
     local modelDirty = false
     local modelScoped = false
     -- What this save changes in the session's model table, so that a failed write of the model's
@@ -1164,14 +1275,25 @@ function M.new(sectionKey)
     -- writes nothing and answers success, and the value is gone at the next start.
     local modelChanged, modelPrevious = {}, {}
     local modelEventsCreated = false
-    for _, field in ipairs(CONFIG_SCHEMA) do
-      if ownsField(field) then
+    local radioLevels = {}
+    local writeAgain = modelOwed()
+    if not writeAgain then ui.owed = "" end
+    -- The page's own fields, in schema order: the same fields a walk of the whole schema keeps.
+    -- A host that draws only some of the rows (the alerts setup) names the keys it drew in
+    -- `ctx.saveKeys`; the others are left as they are stored, so a row the pilot could not see is
+    -- not written from the value the page loaded.
+    local saveKeys = ctx.saveKeys
+    for _, field in ipairs(ownFields) do
+      if saveKeys == nil or saveKeys[field.key] then
         local toModel = false
         if field.scope == "model" then
           modelScoped = true
           if modelEvents and modelEvents[field.key] ~= nil then
             toModel = true
-          elseif loadedConfig[field.key] ~= nil and ui.config[field.key] ~= loadedConfig[field.key] then
+          elseif ui.config.own[field.key]
+            or (loaded[field.key] ~= nil and ui.config[field.key] ~= loaded[field.key]) then
+            -- Also a level that was the model's own when it was read and is missing there now: it goes
+            -- back to the model and does not become the radio's.
             if not modelEvents then
               modelEvents = modelAudioEvents(true)
               modelEventsCreated = modelEvents ~= nil
@@ -1180,13 +1302,19 @@ function M.new(sectionKey)
           end
         end
         if toModel then
-          if modelEvents[field.key] ~= ui.config[field.key] then
+          if writeAgain or modelEvents[field.key] ~= ui.config[field.key] then
+            -- Before the first change of the model's table: a save of other rows leaves the model nothing.
+            ui.owed = ui.config.readFor
             modelDirty = true
             modelChanged[#modelChanged + 1] = field.key
             modelPrevious[field.key] = modelEvents[field.key]
           end
           modelEvents[field.key] = ui.config[field.key]
+          -- The radio's whole file is written below: its level goes in as the page knows it, not as a save
+          -- that failed has left it.
+          ctx.preferences.audio_events[field.key] = ui.config.radio[field.key]
         else
+          if field.scope == "model" then radioLevels[#radioLevels + 1] = field.key end
           ctx.preferences.audio_events[field.key] = ui.config[field.key]
         end
       end
@@ -1195,7 +1323,13 @@ function M.new(sectionKey)
     local modelOk, modelErr = true, nil
     if modelDirty then
       modelOk, modelErr = saveModelStore()
-      if not modelOk then
+      if modelOk then
+        -- Stored for the model, whatever becomes of the radio's file below: no edit any more.
+        for i = 1, #modelChanged do
+          ui.config.own[modelChanged[i]] = true
+          loaded[modelChanged[i]] = ui.config[modelChanged[i]]
+        end
+      else
         -- The session's table goes back to what it held before this save: a key this save added
         -- is removed again, and so is a table this save created.
         for i = 1, #modelChanged do
@@ -1207,23 +1341,22 @@ function M.new(sectionKey)
         end
       end
     end
+    if modelOk then ui.owed = "" end
 
     -- Diagnostic logging for save flow
     local okLog, Log = pcall(loadModule, "lib/log.lua")
     if okLog and type(Log) == "table" and type(Log.emit) == "function" then
       local parts = {}
-      for _, field in ipairs(CONFIG_SCHEMA) do
-        if ownsField(field) then
-          parts[#parts + 1] = tostring(field.key) .. "=" .. tostring(ui.config[field.key])
-        end
+      for _, field in ipairs(ownFields) do
+        parts[#parts + 1] = tostring(field.key) .. "=" .. tostring(ui.config[field.key])
       end
       pcall(Log.emit, "rfsuite", "onSave[" .. sectionKey .. "]: audio_events " .. table.concat(parts, ","), "debug")
       if modelScoped then
         -- The line above shows the value the page holds, not where it went: a `scope = "model"`
         -- field is not written to the global store while the model holds it.
         local parts2 = {}
-        for _, field in ipairs(CONFIG_SCHEMA) do
-          if ownsField(field) and field.scope == "model" then
+        for _, field in ipairs(ownFields) do
+          if field.scope == "model" then
             local v = modelEvents and modelEvents[field.key]
             parts2[#parts2 + 1] = tostring(field.key) .. "=" .. tostring(v == nil and "<nil>" or v)
           end
@@ -1239,6 +1372,20 @@ function M.new(sectionKey)
     local ok, err = nil, nil
     if type(ctx.savePreferences) == "function" then
       ok, err = ctx.savePreferences()
+      if ok and #radioLevels > 0 then
+        -- What is stored now is no edit any more (modelFieldsEdited), and is the radio's: both by one
+        -- assignment, as in copyFromPrefs.
+        local rows, read, radio = {}, {}, {}
+        for key, value in pairs(ui.config) do rows[key] = value end
+        for key, value in pairs(ui.config.loaded) do read[key] = value end
+        for key, value in pairs(ui.config.radio) do radio[key] = value end
+        for i = 1, #radioLevels do
+          local key = radioLevels[i]
+          read[key], radio[key] = rows[key], rows[key]
+        end
+        rows.loaded, rows.radio = read, radio
+        ui.config = rows
+      end
     else
       if okLog and type(Log) == "table" and type(Log.emit) == "function" then
         pcall(Log.emit, "rfsuite", "onSave: ctx.savePreferences not a function", "warn")
@@ -1253,6 +1400,7 @@ function M.new(sectionKey)
     end
 
     if ok then
+      ui.owed = nil
       ui.dirty = false
       if okLog and type(Log) == "table" and type(Log.emit) == "function" then
         pcall(Log.emit, "rfsuite", "onSave: savePreferences OK", "info")
@@ -1269,6 +1417,17 @@ function M.new(sectionKey)
     end
   end
 
+  if hasModelFields then
+    -- A model that comes while the page is open brings its own levels. While none is there the page
+    -- keeps what it shows, so a short loss changes nothing on screen.
+    function page.wakeup(ctx)
+      if not (ui.loaded and Common) then return end
+      local key = Common.modelStoreKey()
+      if key == nil or key == ui.config.readFor then return end
+      followModel(ctx.preferences)
+    end
+  end
+
   function page.build(ctx)
     ensureDeps()
     ensureLoaded(ctx.preferences)
@@ -1279,7 +1438,9 @@ function M.new(sectionKey)
     ui.runtime.setRequestRebuild(ctx.requestRebuild)
     ui.runtime.openHelp = ctx.openHelp
     local cursorY        = ctx.y
-    local helpTexts      = ROW_HELP[sectionKey](t, i18n)
+    -- A host that explains on the card itself (the alerts setup wizard, `ctx.noHelp`) draws the rows
+    -- without their `?`; the texts are then not built either.
+    local helpTexts      = ctx.noHelp and {} or ROW_HELP[sectionKey](t, i18n)
     local onHelp         = getInlineHelpHandler()
     -- The number rows' closure caches, looked up at the first number row rather than per row.
     local enabledCache, getterCache, setterCache = nil, nil, nil
@@ -1290,13 +1451,34 @@ function M.new(sectionKey)
     -- Per build rather than per page: the language can change while the page is open.
     local labels = {}
 
-    Controls.appendStaticSectionHeader(children, x, cursorY, w, t(i18n, section.titleKey, section.titleFallback))
-    cursorY = cursorY + Controls.STATIC_SECTION_H
+    -- A host that draws this page's rows inside a page of its own (the alerts setup wizard) names
+    -- the rows it wants in `ctx.onlyKeys` and draws its own title (`ctx.embedded`). Every row it
+    -- draws is this page's own: the label, the range, the `?` and the setter are the same, and so
+    -- is the save. Subheaders are left out with a filter, since they head rows that are not drawn.
+    local onlyKeys = ctx.onlyKeys
+    if not ctx.embedded then
+      Controls.appendStaticSectionHeader(children, x, cursorY, w, t(i18n, section.titleKey, section.titleFallback))
+      cursorY = cursorY + Controls.STATIC_SECTION_H
+    end
 
-    for _, item in ipairs(section.items) do
+    -- `ctx.onlyList` names the rows in the host's order: they are drawn in that order, and the
+    -- page's other rows are not walked at all.
+    local items = section.items
+    local onlyList = ctx.onlyList
+    if onlyList then
+      local byKey = itemsByKey()
+      items = {}
+      for i = 1, #onlyList do
+        if byKey[onlyList[i]] then items[#items + 1] = byKey[onlyList[i]] end
+      end
+    end
+
+    for _, item in ipairs(items) do
       local k = item.key
       if item.requires and ui.config[item.requires] ~= true then
         -- drawn only while the switch it qualifies is on
+      elseif onlyKeys and not (k and onlyKeys[k]) then
+        -- not one of the rows the host asked for
       else
         local labelKey = item.labelKey
         local labelText = labels[labelKey]
@@ -1334,13 +1516,22 @@ function M.new(sectionKey)
           else
             options, selected, onSelect = getRepeatOptions(i18n), getRepeatGetter(k)(), getRepeatSetter(k, item.enabledBy)
           end
+          local opts = comboOpts or helpOpts(helpTexts, k, labelText, onHelp)
+          -- A choice under its own enable greys while that switch is off, read on every pass like
+          -- the number rows: its setter refuses then, and a pick it refused would otherwise stay
+          -- shown once the switch, which no longer rebuilds the page, is turned on.
+          if item.enabledBy and not comboOpts then
+            if not enabledCache then enabledCache = numberCache("numberEnabled") end
+            opts = opts or {}
+            opts.active = getNumberEnabled(enabledCache, item.enabledBy)
+          end
           cursorY = cursorY + Controls.appendComboSelect(
             children, x, cursorY, w,
             labelText,
             options,
             selected,
             onSelect,
-            comboOpts or helpOpts(helpTexts, k, labelText, onHelp)
+            opts
           )
         elseif item.kind == "number" then
           if not getterCache then
@@ -1385,12 +1576,13 @@ function M.new(sectionKey)
           cursorY = cursorY + Controls.appendRadioSwitch(children, x, cursorY, w,
             labelText,
             ui.runtime.getBoolGetter(k),
-            ui.runtime.getBoolSetter(k),
+            gatingKeys[k] and ui.runtime.getBoolSetter(k) or getPlainBoolSetter(k),
             helpOpts(helpTexts, k, labelText, onHelp)
           )
         end
       end
     end
+    return cursorY
   end
 
   function page.onClose()
@@ -1411,6 +1603,21 @@ function M.new(sectionKey)
   -- Asked before the page is left (ui/home.lua): true while an edit here is not saved.
   function page.hasUnsavedChanges()
     return ui.dirty == true
+  end
+
+  -- The row that frees this one, as a key: its own switch, or the choice it follows. A host that spreads
+  -- the rows over several cards keeps the two together.
+  function page.freedBy(key)
+    local item = itemsByKey()[key]
+    return item and (item.enabledBy or item.freedBy) or nil
+  end
+
+  -- What a row of this page holds now, edits included, for a host that decides from it what to
+  -- show next (the alerts setup wizard shows an alarm's levels only while the alarm is on).
+  function page.value(preferences, key)
+    ensureDeps()
+    ensureLoaded(preferences)
+    return ui.config[key]
   end
 
   return page

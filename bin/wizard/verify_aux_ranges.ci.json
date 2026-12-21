@@ -1,0 +1,6 @@
+{
+  "id": "wizard-aux-ranges",
+  "name": "Wizard AUX range boundaries",
+  "commands": ["lua5.3 bin/wizard/verify_aux_ranges.lua"],
+  "rationale": "Real wizard steps reject unusable stored channels and send only requested range replacements."
+}

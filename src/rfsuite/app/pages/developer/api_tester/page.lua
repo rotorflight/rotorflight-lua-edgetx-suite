@@ -20,11 +20,9 @@ local MspRuntime = nil
 local LoadingOverlay = nil
 local AsyncLoadUi = nil
 
-local API_DIR_CANDIDATES = {
-  _G.rfsuite.paths.core .. "/tasks/msp/api/",
-}
+local API_DIR = _G.rfsuite.paths.core .. "/tasks/msp/api"
 
-local ROW_ORDER_KEYS = { "status", "info", "error", "value" }
+local ROW_ORDER_RANK = { status = 1, info = 2, error = 3, value = 4 }
 
 local ui = {
   loaded = false,
@@ -36,6 +34,7 @@ local ui = {
   rows = {},
   activeRequest = nil,
   requestSeq = 0,
+  -- True starts a listing, a table holds its progress, and false means discovery is idle.
   pendingDiscover = false,
   apiNames = {},
   choices = {},
@@ -122,19 +121,28 @@ end
 local function sortedKeys(tbl)
   local keys = {}
   for k in pairs(tbl or {}) do
-    keys[#keys + 1] = tostring(k)
+    local key = tostring(k)
+    if key ~= "buffer" then keys[#keys + 1] = key end
   end
-  table.sort(keys, function(a, b)
-    local rankA = #ROW_ORDER_KEYS + 1
-    local rankB = #ROW_ORDER_KEYS + 1
-    for i = 1, #ROW_ORDER_KEYS do
-      if ROW_ORDER_KEYS[i] == a then rankA = i end
-      if ROW_ORDER_KEYS[i] == b then rankB = i end
+  -- Default string comparisons stay in C, leaving the priority ordering to a single pass.
+  table.sort(keys)
+  local priority, count = {}, 0
+  for i = 1, #keys do
+    local key = keys[i]
+    local rank = ROW_ORDER_RANK[key]
+    if rank then
+      priority[rank] = key
+    else
+      count = count + 1
+      keys[count] = key
     end
-    if rankA ~= rankB then return rankA < rankB end
-    return a < b
-  end)
-  return keys
+  end
+  local ordered = {}
+  for rank = 1, 4 do
+    if priority[rank] then ordered[#ordered + 1] = priority[rank] end
+  end
+  table.move(keys, 1, count, #ordered + 1, ordered)
+  return ordered
 end
 
 local function ensureUiDeps()
@@ -203,74 +211,14 @@ local function getLoadingMessage(i18n)
 end
 
 local function selectedApiName()
+  if ui.pendingDiscover then return nil end
   local idx = tonumber(ui.selectedIndex) or 1
   return ui.apiNames[idx]
 end
 
-local function addApiName(name, names, seen)
-  if type(name) ~= "string" or name == "" then
-    return
-  end
-  if name == "api_template" then
-    return
-  end
-  if seen[name] then
-    return
-  end
-  seen[name] = true
-  names[#names + 1] = name
+local function isEscApi(apiName, command)
+  return tonumber(command) == 217 or string.sub(apiName, 1, 15) == "esc_parameters_"
 end
-
-local function listApiDir(path, names, seen)
-  Log.emit("api_tester", "listApiDir: trying path " .. tostring(path), "debug")
-
-  -- Prefer EdgeTX/Ethos native dir() if available
-  if type(dir) == "function" then
-    Log.emit("api_tester", "listApiDir: using dir() for " .. tostring(path), "debug")
-    
-    -- IMPORTANT: guard the dir() call and keep what it returns
-    local okDir, iterator = pcall(dir, path)
-    
-    -- Only enter the loop when an iterator (a function) really came back
-    if okDir and type(iterator) == "function" then
-      for fname in iterator do
-        local ok, err = pcall(function()
-          Log.emit("api_tester", "listApiDir: processing entry: '" .. tostring(fname) .. "' (type=" .. type(fname) .. ")", "debug")
-          
-          local clean = ""
-          if type(fname) == "string" then
-            clean = string.gsub(fname, "^/*", "")
-            clean = string.gsub(clean, "/*$", "")
-            clean = string.gsub(clean, "%s+$", "")
-          end
-          
-          Log.emit("api_tester", "listApiDir: clean='" .. tostring(clean) .. "'", "debug")
-          
-          if type(clean) == "string" and clean ~= "" then
-            local apiName = string.match(clean, "([%w_%-]+)%.lua$")
-            
-            if apiName then
-              Log.emit("api_tester", "listApiDir: calling addApiName with apiName='" .. tostring(apiName) .. "'", "debug")
-              addApiName(apiName, names, seen)
-            end
-          end
-        end)
-        if not ok then
-          Log.emit("api_tester", "listApiDir: error processing '" .. tostring(fname) .. "': " .. tostring(err), "error")
-        end
-      end
-    else
-      -- folder missing or empty
-      Log.emit("api_tester", "listApiDir: folder not found or empty for " .. tostring(path), "warn")
-    end
-
-    local namesStr = (names and #names > 0) and table.concat(names, ", ") or "<empty>"
-    Log.emit("api_tester", "listApiDir: final names for path '" .. tostring(path) .. "': [" .. namesStr .. "]", "debug")
-  else
-    Log.emit("api_tester", "listApiDir: no dir() available for " .. tostring(path), "error")
-  end
-end
-
 
 local function enqueueApiRead(apiName)
   ensureMspDeps()
@@ -295,10 +243,10 @@ local function enqueueApiRead(apiName)
     return false
   end
 
-  local isEsc = (command == 217 or string.sub(apiName, 1, 15) == "esc_parameters_")
+  local isEsc = isEscApi(apiName, command)
 
-  if (not isEsc or not ui.connState or ui.connState == 0) and type(queue.clear) == "function" then
-    queue:clear()
+  if (not isEsc or not ui.connState or ui.connState == 0) and type(queue.clear) == "function" and queue.defaultClient ~= nil then
+    queue:clear(queue.defaultClient, { keepWrites = true })
   end
 
   ui.requestSeq = (tonumber(ui.requestSeq) or 0) + 1
@@ -329,8 +277,8 @@ local function enqueueApiRead(apiName)
           requestRebuild()
         end,
         errorHandler = function(_, err)
+          if not ui.activeRequest or ui.activeRequest.id ~= requestId then return end
           ui.connState = 0
-          ui.activeRequest = nil
           abortLoading(ui.i18n, tostring(err or "Reset failed"))
           setStatus(tr("label_error", "Error"))
           setInfoRows({
@@ -338,6 +286,8 @@ local function enqueueApiRead(apiName)
             { label = tr("label_error", "Error"), value = tostring(err) }
           }, 0)
           requestRebuild()
+          -- Last: stopped before this, it is all done once more when the queue tells it again.
+          ui.activeRequest = nil
         end
       })
       return true
@@ -359,8 +309,8 @@ local function enqueueApiRead(apiName)
           requestRebuild()
         end,
         errorHandler = function(_, err)
+          if not ui.activeRequest or ui.activeRequest.id ~= requestId then return end
           ui.connState = 0
-          ui.activeRequest = nil
           abortLoading(ui.i18n, tostring(err or "Selection failed"))
           setStatus(tr("label_error", "Error"))
           setInfoRows({
@@ -368,6 +318,8 @@ local function enqueueApiRead(apiName)
             { label = tr("label_error", "Error"), value = tostring(err) }
           }, 0)
           requestRebuild()
+          -- Last: stopped before this, it is all done once more when the queue tells it again.
+          ui.activeRequest = nil
         end
       })
       return true
@@ -384,9 +336,11 @@ local function enqueueApiRead(apiName)
     if not ui.activeRequest or ui.activeRequest.id ~= requestId then
       return
     end
-    if AsyncLoadUi and type(AsyncLoadUi.stepDone) == "function" then
+    if ui.loading and AsyncLoadUi and type(AsyncLoadUi.stepDone) == "function" then
       AsyncLoadUi.stepDone(ui)
     end
+    ui.errorMessage = nil
+    ui.errorDialogShown = nil
     local parsed = type(api.parse) == "function" and api.parse(buf) or nil
     local rows = {}
 
@@ -394,15 +348,14 @@ local function enqueueApiRead(apiName)
       rows[1] = { label = tr("label_info", "Info"), value = tr("msg_no_parsed_result", "No parsed result") }
       setInfoRows(rows, 0)
       setStatus(tr("status_ok", "OK") .. ": 0 " .. tr("label_fields", "fields"))
-      ui.activeRequest = nil
       requestRebuild()
+      ui.activeRequest = nil
       return
     end
 
     local keys = sortedKeys(parsed)
     for i = 1, #keys do
       local key = keys[i]
-      if key ~= "buffer" then
       local value = parsed[key]
       if type(value) == "table" then
         value = "<table>"
@@ -414,18 +367,18 @@ local function enqueueApiRead(apiName)
         value = tostring(value)
       end
       rows[#rows + 1] = { label = key, value = value }
-      end
     end
 
-    local displayFieldCount = #rows
+    local fieldCount = #rows
     if #rows == 0 then
       rows[1] = { label = tr("label_info", "Info"), value = tr("msg_read_completed_zero", "Read completed with 0 fields") }
     end
 
-    setInfoRows(rows, displayFieldCount)
-    setStatus(tr("status_ok", "OK") .. ": " .. tostring(displayFieldCount) .. " " .. tr("label_fields", "fields"))
-    ui.activeRequest = nil
+    setInfoRows(rows, fieldCount)
+    setStatus(tr("status_ok", "OK") .. ": " .. tostring(fieldCount) .. " " .. tr("label_fields", "fields"))
     requestRebuild()
+    -- Last: a stopped handler must still accept the same reply and request its rebuild.
+    ui.activeRequest = nil
   end
 
   local function onError(_, reason)
@@ -439,8 +392,8 @@ local function enqueueApiRead(apiName)
       { label = tr("label_status", "Status"), value = tr("msg_read_failed", "Read failed") },
       { label = tr("label_error", "Error"), value = err },
     }, 0)
-    ui.activeRequest = nil
     requestRebuild()
+    ui.activeRequest = nil
   end
 
   local retryBackoff = 0.20
@@ -457,10 +410,13 @@ local function enqueueApiRead(apiName)
   return true
 end
 
+-- A blank choice drawn during discovery must not act on the list that replaces it.
+local function ignoreTestPress() end
+
 local function ensureHandlers()
   if not ui.handlers.test then
     ui.handlers.test = function()
-      if ui.activeRequest then
+      if ui.pendingDiscover or ui.activeRequest then
         return
       end
 
@@ -492,46 +448,80 @@ function M.getHeaderActions()
 end
 
 
+local function loadDiscoveryModule(path)
+  -- The list only needs metadata, so its scan need not retain the API chunks.
+  local utils = _G.rfsuite.utils
+  local loader = utils and utils.loadScriptUncached
+  if type(loader) ~= "function" then loader = loadScript end
+  local chunk = assert(loader(_G.rfsuite.paths.core .. "/" .. path, _G.rfsuite.loadMode or "bt"))
+  return chunk()
+end
+
 local function discoverApis()
-  Log.emit("api_tester", "discoverApis: starting", "debug")
-  
-  local names = {}
-  local seen = {}
-
-  -- Search every configured folder
-  for i = 1, #API_DIR_CANDIDATES do
-    local path = API_DIR_CANDIDATES[i]
-    Log.emit("api_tester", "discoverApis: checking candidate " .. tostring(path), "debug")
-    listApiDir(path, names, seen)
-  end
-
-  table.sort(names)
-
-  -- Filter: list only APIs that define a `command`.
-  local filtered = {}
-  for i = 1, #names do
-    local apiName = names[i]
-    local loaderPath = "tasks/msp/api/" .. tostring(apiName) .. ".lua"
-    local ok, api = pcall(loadModule, loaderPath)
-    if ok and type(api) == "table" and api.command ~= nil then
-      filtered[#filtered + 1] = apiName
-    else
-      Log.emit("api_tester", "discoverApis: skipping '" .. tostring(apiName) .. "' (no command or load failed)", "debug")
+  if ui.pendingDiscover == true then
+    Log.emit("api_tester", "discoverApis: starting", "debug")
+    local names = {}
+    if type(dir) == "function" then
+      local iterator = dir(API_DIR)
+      if type(iterator) == "function" then
+        for fname in iterator do
+          local name = string.match(fname, "^([%w_%-]+)%.lua$")
+          if name and name ~= "api_template" then
+            names[#names + 1] = name
+          end
+        end
+      end
     end
+    table.sort(names)
+    ui.pendingDiscover = { names = names, filtered = {}, cursor = 1 }
+    Log.emit("api_tester", "discoverApis: listed " .. #names .. " names", "debug")
+    return
   end
 
-  -- Prepare the UI data
-  ui.apiNames = filtered
-  ui.choices = {}
-  ui.choiceLabels = {}
+  local discovery = ui.pendingDiscover
+  if discovery.cursor <= #discovery.names then
+    -- Four modules per pass leave room for the rest of the widget call, even at
+    -- about 1,150 instructions per module against the 20,000 instruction limit.
+    for i = discovery.cursor, math.min(discovery.cursor + 3, #discovery.names) do
+      local apiName = discovery.names[i]
+      -- A stopped load gets one fresh budget; advancing on the retry bounds repeated stops.
+      if discovery.retrying == i then
+        discovery.cursor = i + 1
+      else
+        discovery.retrying = i
+      end
+      local ok, api = pcall(loadDiscoveryModule, "tasks/msp/api/" .. apiName .. ".lua")
+      if not ok and type(api) == "string" and string.find(api, "CPU limit", 1, true) then
+        if discovery.cursor > i then discovery.retrying = nil end
+        return
+      end
+      -- Test sends the command without a payload, so only offer APIs that read and parse a reply.
+      if ok and type(api) == "table" and api.command ~= nil and type(api.parse) == "function" and not isEscApi(apiName, api.command) then
+        if discovery.filtered[#discovery.filtered] ~= apiName then
+          discovery.filtered[#discovery.filtered + 1] = apiName
+        end
+      end
+      discovery.cursor = i + 1
+      discovery.retrying = nil
+    end
+    return
+  end
 
+  local filtered = discovery.filtered
+  local choices, labels = {}, {}
   for i = 1, #filtered do
-    ui.choices[i] = i
-    ui.choiceLabels[i] = filtered[i]
+    choices[i] = i
+    labels[i] = filtered[i]
   end
 
+  -- Keep discovery pending until the complete list and its rebuild are ready.
+  ui.apiNames = filtered
+  ui.choices = choices
+  ui.choiceLabels = labels
   ui.selectedIndex = 1
-  Log.emit("api_tester", "discoverApis: finished. Found " .. tostring(#names) .. " APIs.", "debug")
+  Log.emit("api_tester", "discoverApis: finished. Found " .. #filtered .. " APIs.", "debug")
+  requestRebuild()
+  ui.pendingDiscover = false
 end
 
 function M.onReload()
@@ -558,10 +548,15 @@ function M.onReload()
 end
 
 function M.wakeup()
-  if ui.pendingDiscover == true then
-    ui.pendingDiscover = false
-    discoverApis()
+  local now = nowSeconds()
+  if ui.loading and AsyncLoadUi and type(AsyncLoadUi.isTimedOut) == "function" and AsyncLoadUi.isTimedOut(ui, now) then
     requestRebuild()
+    abortLoading(ui.i18n, tr("loading_timeout", "Timeout"))
+  end
+
+  if ui.pendingDiscover then
+    discoverApis()
+    return
   end
 
   if ui.connState == 2 and ui.connTimer then
@@ -580,6 +575,7 @@ function M.wakeup()
 end
 
 function M.onClose()
+  ui.pendingDiscover = false
   ui.requestSeq = (tonumber(ui.requestSeq) or 0) + 1
   ui.activeRequest = nil
   ui.connState = nil
@@ -621,16 +617,16 @@ function M.build(ctx)
   ensureUiDeps()
   ensureHandlers()
 
+  ui.rebuild = ctx.requestRebuild
+
   if not ui.loaded then
-    ui.loaded = true
     ui.pendingDiscover = true
     setStatus(t(ctx.i18n, "status_idle", "Idle"))
     setInfoRows({
       { label = t(ctx.i18n, "label_info", "Info"), value = t(ctx.i18n, "msg_choose_api", "Choose an API and press Test") }
     }, 0)
+    ui.loaded = true
   end
-
-  ui.rebuild = ctx.requestRebuild
 
   local children = ctx.children
   local x, y, w = ctx.x, ctx.y, ctx.w
@@ -672,8 +668,9 @@ function M.build(ctx)
     y = ctrlY,
     w = comboW,
     title = tostring(t(i18n, "label_api", "API")),
-    values = (#ui.choiceLabels > 0) and ui.choiceLabels or { "" },
+    values = (not ui.pendingDiscover and #ui.choiceLabels > 0) and ui.choiceLabels or { "" },
     get = function()
+      if ui.pendingDiscover then return 1 end
       local idx = tonumber(ui.selectedIndex) or 1
       if idx < 1 then idx = 1 end
       if idx > #ui.choices then idx = #ui.choices end
@@ -681,6 +678,7 @@ function M.build(ctx)
       return idx
     end,
     set = function(nextIndex)
+      if ui.pendingDiscover then return end
       local idx = tonumber(nextIndex) or 1
       if idx < 1 then idx = 1 end
       if idx > #ui.choices then idx = #ui.choices end
@@ -695,7 +693,7 @@ function M.build(ctx)
     w = buttonW,
     text = "",
     color = Palette.accent,
-    press = ui.handlers.test,
+    press = ui.pendingDiscover and ignoreTestPress or ui.handlers.test,
   }
 
   children[#children + 1] = {
@@ -745,10 +743,11 @@ function M.build(ctx)
     ensureOverlayDeps()
   end
 
+  if ui.loading and AsyncLoadUi and type(AsyncLoadUi.isTimedOut) == "function" and AsyncLoadUi.isTimedOut(ui, nowSeconds()) then
+    abortLoading(i18n, tr("loading_timeout", "Timeout"))
+  end
+
   if ui.loading and ui.showLoadingOverlay and LoadingOverlay then
-    if AsyncLoadUi and type(AsyncLoadUi.isTimedOut) == "function" and AsyncLoadUi.isTimedOut(ui, nowSeconds()) then
-      abortLoading(i18n, tr("loading_timeout", "Timeout"))
-    end
     local title = t(i18n, "loading_title", "Loading")
     local message = string.format("%s %d/%d", getLoadingMessage(i18n), ui.done or 0, ui.total or 0)
     LoadingOverlay.append(children, {
@@ -769,13 +768,6 @@ function M.build(ctx)
       overlay = LoadingOverlay,
       requestRebuild = ctx and ctx.requestRebuild
     }, ui, i18n, t)
-  end
-end
-
-function M.wakeup()
-  local now = nowSeconds()
-  if ui.loading and AsyncLoadUi and type(AsyncLoadUi.isTimedOut) == "function" and AsyncLoadUi.isTimedOut(ui, now) then
-    abortLoading(ui.i18n, tr("loading_timeout", "Timeout"))
   end
 end
 

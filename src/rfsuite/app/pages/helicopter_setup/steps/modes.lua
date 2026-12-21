@@ -6,12 +6,13 @@ return function(w)
   w.modeListen = w.modeListen or {}
   local s = w.modeListen
   local function assigned(id)
-    for i, r in ipairs(w.data.mode_ranges.mode_ranges) do
-      if r.id == id and r.range.start < r.range["end"] then return i, r end
-    end
+    return H.modeRangeOf(w.data.mode_ranges.mode_ranges, id)
   end
   local function slot(id)
-    local own = assigned(id); if own then return own end
+    -- Reclaim stored ranges without a usable channel as well as assigned ones.
+    for i, r in ipairs(w.data.mode_ranges.mode_ranges) do
+      if r.id == id and r.range.start < r.range["end"] then return i end
+    end
     for i, r in ipairs(w.data.mode_ranges.mode_ranges) do if r.range.start >= r.range["end"] then return i end end
   end
   local function send(i)
@@ -66,7 +67,7 @@ return function(w)
   local function slotText(id, format, none)
     local aux, lo, hi, text = false
     return function()
-      local _, r = assigned(id)
+      local r = assigned(id)
       if not r then return none end
       local channel = w:channelNumber(r.auxChannelIndex)
       if channel ~= aux or r.range.start ~= lo or r.range["end"] ~= hi then
@@ -83,10 +84,11 @@ return function(w)
     local present = false; for _, value in ipairs(w.data.boxids.box_ids) do if value == id then present = true end end
     if present then
       local function state()
-        if not assigned(id) then return nil end
+        local r = assigned(id)
+        if not r then return nil end
         if id ~= 0 then return w:modeActive(id) end
         -- Arming remains inhibited: show the assigned switch, not an armed FC.
-        local _,r=assigned(id);local c=w.data.rc and w.data.rc.channels
+        local c=w.data.rc and w.data.rc.channels
         local v=c and c[r.auxChannelIndex+6]
         if not v then return nil end
         return v>=r.range.start and v<r.range["end"]

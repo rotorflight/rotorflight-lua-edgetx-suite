@@ -31,29 +31,52 @@ local FEATURE_BITS = {
 -- Each label is a key and fallback pair in the form the packager translates in place, so an
 -- installed suite shows it in the pilot's language.
 local FIELD_DEFS = {
-  { labelKey = "log_command", labelFallback = "Command", bit = 0 },
-  { labelKey = "log_setpoint", labelFallback = "Setpoint", bit = 1 },
-  { labelKey = "log_mixer", labelFallback = "Mixer", bit = 2 },
-  { labelKey = "log_pid", labelFallback = "PID", bit = 3 },
-  { labelKey = "log_attitude", labelFallback = "Attitude", bit = 4 },
-  { labelKey = "log_gyro_raw", labelFallback = "Gyro Raw", bit = 5 },
-  { labelKey = "log_gyro", labelFallback = "Gyro", bit = 6 },
-  { labelKey = "log_acc", labelFallback = "Acc", bit = 7 },
-  { labelKey = "log_mag", labelFallback = "Mag", bit = 8 },
-  { labelKey = "log_alt", labelFallback = "Alt", bit = 9 },
-  { labelKey = "log_battery", labelFallback = "Battery", bit = 10 },
-  { labelKey = "log_rssi", labelFallback = "RSSI", bit = 11 },
-  { labelKey = "log_gps", labelFallback = "GPS", bit = 12, featureBit = FEATURE_BITS.gps },
-  { labelKey = "log_rpm", labelFallback = "RPM", bit = 13 },
-  { labelKey = "log_motors", labelFallback = "Motors", bit = 14 },
-  { labelKey = "log_servos", labelFallback = "Servos", bit = 15 },
-  { labelKey = "log_vbec", labelFallback = "VBEC", bit = 16 },
-  { labelKey = "log_vbus", labelFallback = "VBUS", bit = 17 },
-  { labelKey = "log_temps", labelFallback = "Temps", bit = 18 },
-  { labelKey = "log_esc", labelFallback = "ESC", bit = 19, apiversiongte = { 12, 0, 7 }, featureBit = FEATURE_BITS.esc_sensor },
-  { labelKey = "log_bec", labelFallback = "BEC", bit = 20, apiversiongte = { 12, 0, 7 }, featureBit = FEATURE_BITS.esc_sensor },
-  { labelKey = "log_esc2", labelFallback = "ESC2", bit = 21, apiversiongte = { 12, 0, 7 }, featureBit = FEATURE_BITS.esc_sensor },
-  { labelKey = "log_governor", labelFallback = "Governor", bit = 22, apiversiongte = { 12, 0, 9 }, featureBit = FEATURE_BITS.governor }
+  { labelKey = "log_command", labelFallback = "Command", bit = 0,
+    help = { labelKey = "help_log_command", labelFallback = "Logs the stick commands for roll, pitch, yaw and collective, plus the throttle command." } },
+  { labelKey = "log_setpoint", labelFallback = "Setpoint", bit = 1,
+    help = { labelKey = "help_log_setpoint", labelFallback = "Logs the setpoints the flight controller aims for on roll, pitch, yaw and collective." } },
+  { labelKey = "log_mixer", labelFallback = "Mixer", bit = 2,
+    help = { labelKey = "help_log_mixer", labelFallback = "Logs the stabilized roll, pitch, yaw and collective values the flight controller feeds into the mixer." } },
+  { labelKey = "log_pid", labelFallback = "PID", bit = 3,
+    help = { labelKey = "help_log_pid", labelFallback = "Logs the P, I, D and feedforward terms for roll, pitch and yaw, plus boost and offset terms when those gains are set." } },
+  { labelKey = "log_attitude", labelFallback = "Attitude", bit = 4,
+    help = { labelKey = "help_log_attitude", labelFallback = "Logs the attitude angles the flight controller estimates for all three axes." } },
+  { labelKey = "log_gyro_raw", labelFallback = "Gyro Raw", bit = 5,
+    help = { labelKey = "help_log_gyro_raw", labelFallback = "Logs the gyro rates for all three axes before the main gyro filters." } },
+  { labelKey = "log_gyro", labelFallback = "Gyro", bit = 6,
+    help = { labelKey = "help_log_gyro", labelFallback = "Logs the filtered gyro rates for all three axes." } },
+  { labelKey = "log_acc", labelFallback = "Acc", bit = 7,
+    help = { labelKey = "help_log_acc", labelFallback = "Logs the accelerometer readings for all three axes, if the board has an accelerometer." } },
+  { labelKey = "log_mag", labelFallback = "Mag", bit = 8,
+    help = { labelKey = "help_log_mag", labelFallback = "Logs the magnetometer (compass) readings, if a magnetometer is present." } },
+  { labelKey = "log_alt", labelFallback = "Alt", bit = 9,
+    help = { labelKey = "help_log_alt", labelFallback = "Logs the estimated altitude and climb rate, if a barometer is present; the estimate can also use GPS." } },
+  { labelKey = "log_battery", labelFallback = "Battery", bit = 10,
+    help = { labelKey = "help_log_battery", labelFallback = "Logs the battery voltage and current, each only if its sensor is configured." } },
+  { labelKey = "log_rssi", labelFallback = "RSSI", bit = 11,
+    help = { labelKey = "help_log_rssi", labelFallback = "Logs the receiver signal strength (RSSI), if an RSSI source is configured." } },
+  { labelKey = "log_gps", labelFallback = "GPS", bit = 12,
+    help = { labelKey = "help_log_gps", labelFallback = "Logs the GPS satellite count, position, altitude, speed and course, if the GPS feature is enabled." }, featureBit = FEATURE_BITS.gps },
+  { labelKey = "log_rpm", labelFallback = "RPM", bit = 13,
+    help = { labelKey = "help_log_rpm", labelFallback = "Logs the headspeed and, with a second motor output, the tail speed." } },
+  { labelKey = "log_motors", labelFallback = "Motors", bit = 14,
+    help = { labelKey = "help_log_motors", labelFallback = "Logs the output value the flight controller sends to each motor." } },
+  { labelKey = "log_servos", labelFallback = "Servos", bit = 15,
+    help = { labelKey = "help_log_servos", labelFallback = "Logs the output value of each servo, up to eight servos." } },
+  { labelKey = "log_vbec", labelFallback = "VBEC", bit = 16,
+    help = { labelKey = "help_log_vbec", labelFallback = "Logs the BEC voltage measured by the flight controller, if the board can measure it." } },
+  { labelKey = "log_vbus", labelFallback = "VBUS", bit = 17,
+    help = { labelKey = "help_log_vbus", labelFallback = "Logs the +5 V supply voltage measured by the flight controller, if the board can measure it." } },
+  { labelKey = "log_temps", labelFallback = "Temps", bit = 18,
+    help = { labelKey = "help_log_temps", labelFallback = "Logs the flight controller's processor temperature, plus the ESC temperature when ESC telemetry is on." } },
+  { labelKey = "log_esc", labelFallback = "ESC", bit = 19,
+    help = { labelKey = "help_log_esc", labelFallback = "Logs the ESC telemetry: voltage, current, consumption, RPM, throttle, PWM and temperature." }, apiversiongte = { 12, 0, 7 }, featureBit = FEATURE_BITS.esc_sensor },
+  { labelKey = "log_bec", labelFallback = "BEC", bit = 20,
+    help = { labelKey = "help_log_bec", labelFallback = "Logs the BEC voltage and current reported by the ESC telemetry." }, apiversiongte = { 12, 0, 7 }, featureBit = FEATURE_BITS.esc_sensor },
+  { labelKey = "log_esc2", labelFallback = "ESC2", bit = 21,
+    help = { labelKey = "help_log_esc2", labelFallback = "Logs the telemetry of a second ESC: voltage, current, consumption, RPM and temperature." }, apiversiongte = { 12, 0, 7 }, featureBit = FEATURE_BITS.esc_sensor },
+  { labelKey = "log_governor", labelFallback = "Governor", bit = 22,
+    help = { labelKey = "help_log_governor", labelFallback = "Logs the governor's target and requested headspeed and its P, I, D, feedforward and sum terms." }, apiversiongte = { 12, 0, 9 }, featureBit = FEATURE_BITS.governor }
 }
 
 local ui = {
@@ -434,6 +457,9 @@ function M.build(ctx)
   local w = ctx.w
   local h = ctx.h
   local i18n = ctx.i18n
+  -- The suite's own help view for the rows' `?`. Without it the control opens the radio's message box,
+  -- which stops the tool's run() while it is up: a link that goes and comes back behind it is not seen.
+  local openHelp = ctx.openHelp
 
   if ui.loading or ui.saving then
     local titleText = ui.loading and "@i18n(app.loading)@" or "@i18n(app.saving)@"
@@ -475,24 +501,30 @@ function M.build(ctx)
         function(v)
           ui.cfg.fields = setBit(ui.cfg.fields, def.bit, v)
           ui.dirty = true
-          if type(ui.runtime.requestRebuild) == "function" then
-            ui.runtime.requestRebuild()
-          end
         end,
-        function() return canEdit() end
+        function() return canEdit() end,
+        {
+          helpText = pageText(i18n, def.help.labelKey, def.help.labelFallback),
+          helpTitle = label,
+          onHelp = openHelp
+        }
       )
     end
   end
 
-  if ui.dirty then
-    children[#children + 1] = {
-      type = "label",
-      x = x + 16, y = cursorY + 10,
-      text = pageText(i18n, "unsaved_changes", "Unsaved changes"),
-      color = Palette.accent,
-      font = SMLSIZE
-    }
-  end
+  -- Always drawn, empty while nothing is unsaved: a function text follows ui.dirty on every pass,
+  -- so a change does not have to rebuild the page to show it (a rebuild puts the page back at its
+  -- top and the rotary focus on its first control).
+  local unsavedText = pageText(i18n, "unsaved_changes", "Unsaved changes")
+  children[#children + 1] = {
+    type = "label",
+    x = x + 16, y = cursorY + 10,
+    text = function()
+      return ui.dirty and unsavedText or ""
+    end,
+    color = Palette.accent,
+    font = SMLSIZE
+  }
 end
 
 function M.canSave()

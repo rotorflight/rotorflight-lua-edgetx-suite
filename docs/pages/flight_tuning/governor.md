@@ -18,8 +18,9 @@ Read-only while the model is armed.
 Needs MSP API 12.09; hidden on an older flight controller.
 
 With governor mode OFF the page shows a disabled message instead of fields, and Save and
-Reload are disabled. LIMIT and DIRECT show only the two throttle limits. ELECTRO (the page's
-name for ELECTRIC) and NITRO show all fields below.
+Reload are disabled. LIMIT and DIRECT show only the two throttle limits. ELECTRIC and NITRO
+show all fields below. The heading names the mode as *Setup* → *Governor* → *General* lists it,
+in the suite's language (*Settings* → *Localization* → *Language*).
 
 With the flight controller's GOVERNOR feature off, no governor runs regardless of the stored
 mode. The page shows the mode as OFF and hides the governor gains, as *Setup* → *Governor* →
@@ -30,7 +31,7 @@ feature setting could not be read at connect, the page shows the stored mode unt
 ## Settings
 
 Values are read from the flight controller. All fields except the throttle limits are shown
-only in ELECTRO and NITRO modes.
+only in ELECTRIC and NITRO modes.
 
 | Setting | What it does |
 | --- | --- |
