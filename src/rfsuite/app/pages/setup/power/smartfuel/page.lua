@@ -37,6 +37,7 @@ end
 local ui = {
 	loaded = false,
 	dirty = false,
+	cardDirty = false,
 	config = {
 		local_source = 0,
 		firmware_mode = 0,
@@ -93,6 +94,12 @@ local function logWarn(message)
 	end
 end
 
+local function logTrace(message)
+	if Log and type(Log.emit) == "function" then
+		pcall(Log.emit, "rfsuite.smartfuel.page", tostring(message), "trace")
+	end
+end
+
 local function pageText(i18n, key, fallback)
 	if t then
 		return t(i18n, key, fallback)
@@ -127,9 +134,7 @@ local function getBatteryPrefs(session)
 	if type(session) ~= "table" then return nil end
 	-- Nothing is put in their place: an empty table would be saved as that model's whole file.
 	if type(session.modelPreferences) ~= "table" or session.modelPreferences.loadError ~= nil then return nil end
-	if type(session.modelPreferences.battery) ~= "table" then
-		session.modelPreferences.battery = {}
-	end
+	if type(session.modelPreferences.battery) ~= "table" then return nil end
 	return session.modelPreferences.battery
 end
 
@@ -250,14 +255,15 @@ local function ensureLoaded()
 	ui.runtime.lastSessionSignature = buildSessionSignature()
 	ui.loaded = true
 	ui.dirty = false
+	ui.cardDirty = false
 	queueSmartfuelRead()
 end
 
-local function saveModelPreferences(session)
+local function saveModelPreferences(session, prefs)
 	if not PowerModelPreferences or type(PowerModelPreferences.save) ~= "function" then
 		return false, "unavailable"
 	end
-	return PowerModelPreferences.save(session)
+	return PowerModelPreferences.save(session, prefs)
 end
 
 local function queueSmartfuelWrite()
@@ -358,14 +364,47 @@ function M.onSave(ctx)
 
 	local session = getSession()
 	if type(session) ~= "table" then return false end
-	local batteryPrefs = getBatteryPrefs(session)
-	if batteryPrefs then
-		batteryPrefs.voltage_drop_rate = ui.config.voltage_drop_rate
-		batteryPrefs.charge_drop_rate = ui.config.charge_drop_rate
-		batteryPrefs.sag_gain = ui.config.sag_gain
+	local cardSaved = false
+	local cardWarning = nil
+	logTrace("save: card part " .. (ui.cardDirty and "changed" or "unchanged"))
+	if ui.cardDirty then
+		local settings = {}
+		for key, value in pairs(getBatteryPrefs(session) or {}) do settings[key] = value end
+		settings.voltage_drop_rate = ui.config.voltage_drop_rate
+		settings.charge_drop_rate = ui.config.charge_drop_rate
+		settings.sag_gain = ui.config.sag_gain
+		local prefs = nil
+		if type(held) == "table" then
+			prefs = {}
+			for key, value in pairs(held) do prefs[key] = value end
+			prefs.battery = settings
+		end
+		local okPrefs, errPrefs = saveModelPreferences(session, prefs)
+		if okPrefs then
+			session.modelPreferences.battery = settings
+			ui.cardDirty = false
+			cardSaved = true
+			logDebug("card settings saved")
+		else
+			logWarn("card settings save failed: " .. tostring(errPrefs))
+			if errPrefs == "missing_mcu_id" then
+				logDebug("card settings skipped: missing MCU id")
+				cardWarning = pageText(ctx and ctx.i18n, "model_prefs_failed_message", "Model settings not saved")
+					.. ": " .. modelSaveReason(ctx and ctx.i18n, errPrefs)
+			else
+				if ctx and type(ctx.reportSave) == "function" then
+					ctx.reportSave({
+						title = pageText(ctx.i18n, "save_error_title", "Error"),
+						message = pageText(ctx.i18n, "card_save_failed", "Nothing was sent to the flight controller")
+							.. ": " .. modelSaveReason(ctx.i18n, errPrefs)
+					})
+				end
+				return false
+			end
+		end
+	else
+		logDebug("card settings unchanged; skipped")
 	end
-	-- Refused by the store where no board id is known (the guard above has the other cases).
-	local okPrefs, errPrefs = saveModelPreferences(session)
 
 	if session.smartfuel_config == nil then
 		logDebug("session record cleared by a read under way; saving from the one read before")
@@ -380,24 +419,23 @@ function M.onSave(ctx)
 		end
 	end
 
-	if not okPrefs then
-		local message = pageText(ctx and ctx.i18n, "model_prefs_failed_message", "Model settings not saved")
-			.. ": " .. modelSaveReason(ctx and ctx.i18n, errPrefs)
+	if cardWarning then
 		if not ok then
-			err = tostring(err or "MSP write failed") .. "\n" .. message
+			err = tostring(err or "MSP write failed") .. "\n" .. cardWarning
 		elseif ctx and type(ctx.reportSave) == "function" then
 			ctx.reportSave({
 				title = pageText(ctx.i18n, "warning_title", "Warning"),
-				message = message
+				message = cardWarning
 			})
 		end
 	end
-
 	if not ok then
 		if ctx and type(ctx.reportSave) == "function" then
 			ctx.reportSave({
 				title = pageText(ctx and ctx.i18n, "save_error_title", "Error"),
-				message = tostring(err or "MSP write failed")
+				message = cardSaved
+					and pageText(ctx.i18n, "card_saved_fc_not", "The model's SD-card settings were saved; the flight controller's were not")
+					or tostring(err or "MSP write failed")
 			})
 		end
 		return false
@@ -442,6 +480,7 @@ local function getVoltageSetter()
 		local nextValue = clampInt(value, 0, 250, 10)
 		if ui.config.voltage_drop_rate == nextValue then return end
 		ui.config.voltage_drop_rate = nextValue
+		ui.cardDirty = true
 		markDirty()
 	end
 	return ui.runtime.voltageSet
@@ -453,6 +492,7 @@ local function getChargeSetter()
 		local nextValue = clampInt(value, 0, 250, 50)
 		if ui.config.charge_drop_rate == nextValue then return end
 		ui.config.charge_drop_rate = nextValue
+		ui.cardDirty = true
 		markDirty()
 	end
 	return ui.runtime.chargeSet
@@ -464,6 +504,7 @@ local function getSagSetter()
 		local nextValue = clampInt(value, 0, 100, 40)
 		if ui.config.sag_gain == nextValue then return end
 		ui.config.sag_gain = nextValue
+		ui.cardDirty = true
 		markDirty()
 	end
 	return ui.runtime.sagSet
@@ -581,6 +622,7 @@ function M.onClose()
 		ui.loaded = false
 		ui.dirty = false
 	end
+	ui.cardDirty = false
 	ui.loading = false
 	ui.progress = 0
 	Controls = nil

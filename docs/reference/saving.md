@@ -678,6 +678,17 @@ stored the values; a refused or unanswered write is shown as *Not saved*. A Save
 their save is still running is ignored. After a successful save, the page reads its values back
 if it is still open.
 
+Battery and SmartFuel also keep values in the connected model's own settings on the SD card: Battery the
+consumption reserve, SmartFuel its three tuning values. That part is written only when one of those values
+was changed on the page, and before anything goes to the flight controller. If the card refuses the write,
+nothing is sent to the flight controller and the notice says the settings file could not be written to the
+SD card. A save that changes only the flight controller's values does not write the card. A flight
+controller without an id gets its part as before; where a value kept on the card was changed, the notice
+says the model's settings were not saved, and on SmartFuel the card still owes those values until the page
+is reloaded or closed, so the next Save once the id has arrived writes them first. When the card part was
+stored and the save could not start on the flight controller, the notice says the model's SD-card settings
+were saved and the flight controller's were not.
+
 ## ESC Configurator pages
 
 *Setup* > *ESC & Motors* > *ESC Tools* opens one page per ESC firmware. These pages do not use

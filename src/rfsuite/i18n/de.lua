@@ -2237,7 +2237,9 @@ return {
         save_error_title = "Fehler",
         warning_title = "Warnung",
         model_prefs_failed_message = "Modelleinstellungen nicht gespeichert",
-        save_refused = "Auf dieser Seite wurde nichts gespeichert"
+        save_refused = "Auf dieser Seite wurde nichts gespeichert",
+        card_save_failed = "Nichts an den Flugcontroller gesendet",
+        card_saved_fc_not = "Die Modelleinstellungen auf der SD-Karte wurden gespeichert, die des Flugcontrollers nicht"
       },
       flight_tuning_pids = {
         title = "PIDs",
@@ -2292,7 +2294,9 @@ return {
         save_error_title = "Fehler",
         warning_title = "Warnung",
         model_prefs_failed_message = "Modelleinstellungen nicht gespeichert",
-        save_refused = "Auf dieser Seite wurde nichts gespeichert"
+        save_refused = "Auf dieser Seite wurde nichts gespeichert",
+        card_save_failed = "Nichts an den Flugcontroller gesendet",
+        card_saved_fc_not = "Die Modelleinstellungen auf der SD-Karte wurden gespeichert, die des Flugcontrollers nicht"
       },
       setup_power_sources = {
         section_sources = "Quellen",
