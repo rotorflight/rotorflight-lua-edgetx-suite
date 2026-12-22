@@ -64,6 +64,8 @@ Only the themes the model draws are listed under *Edit for this model*: its own 
 phase, or the standard theme where it has none. A setting of any other theme would be stored and
 never shown.
 
+*Different from standard* shows five settings at a time, with *< Back* and *Next >* to move between pages.
+
 A setting from a theme's shared pages reads as those pages show it: the page and the tile's
 caption, or *Key* and the key, then the chosen value by its name — for example
 *Default / Statistics: MAX ESC TEMP = Max altitude* — rather than the name it is stored under.

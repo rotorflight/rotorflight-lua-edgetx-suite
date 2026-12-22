@@ -37,7 +37,12 @@
 --     the model's page; a model page is drawn again when the connection changes; a list read through
 --     without a build asks for one; a namesake keeps its id in the bar and on the pick;
 --   * a user theme whose factory needs its page is not refused; a phase whose theme is missing opens
---     Default's settings.
+--     Default's settings;
+--   * the overrides section is paged, follows its model, clamps after resets and keeps scroll;
+--     captions settle without further rebuilds, including mixed phases while armed;
+--   * model page builds and wakeups stay within the instruction budget at 22, 44, 100, 250 and
+--     407 settings, with three phase themes and an offline model; late resets remove the pressed
+--     row's key, and prefix lookup preserves longest matches, ties and key order.
 --
 -- --self-test changes the page one part at a time and expects each change to fail a check; `at` beside a change
 -- names the case that catches it, which is run first.
@@ -177,7 +182,7 @@ local function newWorld(opts)
   return world
 end
 
-local function build(world, width)
+local function buildRaw(world, width)
   local children = {}
   world.page.build({ children = children, x = 0, y = 0, w = width or 800, h = 400, preferences = world.radio, i18n = nil, armed = world.armed == true,
     requestRebuild = function() world.rebuilds = world.rebuilds + 1 end, menu = world.menu, askUnsavedChanges = world.askHost,
@@ -192,6 +197,21 @@ local function texts(children)
     if type(c) == "table" and type(c.text) == "string" then out[#out + 1] = c.text end
   end
   return table.concat(out, " | ")
+end
+
+-- Ordinary feature cases use the settled model layout. The budget cases below drive each
+-- build and wakeup separately, including the empty section while it is being prepared.
+local function build(world, width)
+  local children = buildRaw(world, width)
+  if string.find(texts(children), "Different from standard", 1, true) then
+    for _ = 1, 12 do
+      if not string.find(texts(children), "Loading", 1, true) then break end
+      local before = world.rebuilds
+      world.page.wakeup()
+      if world.rebuilds ~= before then children = buildRaw(world, width) end
+    end
+  end
+  return children
 end
 
 local function buttonFor(children, label)
@@ -281,8 +301,536 @@ local function save(world)
   return report
 end
 
+local function stagedSettings(theme)
+  local values = {}
+  if theme == "grid" then
+    -- Grid uses a bespoke catalogue and tile1..tile12 rather than shared phase fields.
+    for i = 1, 12 do values["tile" .. i] = "voltage" end
+    values.tap_frames = "off"
+    values.fuel_low = "30"
+    values.fuel_crit = "15"
+    values.left = "gauge"
+    values.left_width = "wide"
+    values.status_bar = "off"
+    values.tpwr = "off"
+    values.size = "4x2"
+    values.extra = "profiles"
+    values.clock = "date_time"
+  elseif theme == "rfstatus" then
+    local core = _G.rfsuite.paths.core
+    local FieldsForm = assert(loadScript(core .. "/app/pages/settings/dashboard/fields_form.lua", "t"))()
+    local folder = core .. "/widgets/dashboard/themes/rfstatus/"
+    local phases = { preflight = "preflight.lua", inflight = "inflight.lua", postflight = "postflight.lua" }
+    local form = FieldsForm.new(folder, phases)
+    -- Choose actual configurable text boxes across all three phases.
+    local amounts = { preflight = 5, inflight = 2, postflight = 5 }
+    for _, phase in ipairs({ "preflight", "inflight", "postflight" }) do
+      local rows = form.rowsFor(phase, {})
+      assert(#rows >= amounts[phase], phase .. " has too few selectable fields")
+      for i = 1, amounts[phase] do
+        local row = rows[i]
+        for _, entry in ipairs(row.list) do
+          if entry.id ~= row.default then values[row.key] = entry.id; break end
+        end
+        assert(values[row.key] ~= nil, "no alternative for " .. row.key)
+      end
+    end
+    -- The RF Status configure module provides voltage, the shared Keys and Info Bar pages.
+    values.v_min, values.v_max = 19, 26
+    values.bar_buttons = "right"
+    values.bar_slot1, values.bar_slot2, values.bar_slot3 = "clock", "link_bars", "battery_volts"
+    values.bar_slot4, values.bar_slot5, values.bar_slot6 = "link_value", "battery_percent", "battery_icon"
+    values.theme_key_page_down = "menu"
+  end
+  local out = {}
+  for k, v in pairs(values) do out["cfg_system_" .. theme .. "_" .. k] = v end
+  local n = 0
+  for _ in pairs(out) do n = n + 1 end
+  assert(n == 22, theme .. " staged key count " .. n)
+  return out
+end
+
+local rfStatusRows = {
+  "RF Status / bar_buttons = right  (theme default)",
+  "RF Status / bar_slot1 = clock  (theme default)",
+  "RF Status / bar_slot2 = link_bars  (theme default)",
+  "RF Status / bar_slot3 = battery_volts  (theme default)",
+  "RF Status / bar_slot4 = link_value  (theme default)",
+  "RF Status / bar_slot5 = battery_percent  (theme default)",
+  "RF Status / bar_slot6 = battery_icon  (theme default)",
+  "RF Status / @i18n(app.pages.settings_dashboard_settings.page_inflight)@: @i18n(widgets.dashboard.rpm):upper()@"
+    .. " = @i18n(widgets.dashboard.fields.voltage)@  (theme default)",
+  "RF Status / @i18n(app.pages.settings_dashboard_settings.page_inflight)@: @i18n(widgets.dashboard.lq):upper()@"
+    .. " = @i18n(widgets.dashboard.fields.voltage)@  (theme default)",
+  "RF Status / @i18n(app.pages.settings_dashboard_settings.page_postflight)@: @i18n(widgets.dashboard.min_voltage):upper()@"
+    .. " = @i18n(widgets.dashboard.fields.max_throttle)@  (theme default)",
+  "RF Status / @i18n(app.pages.settings_dashboard_settings.page_postflight)@: @i18n(widgets.dashboard.min_current):upper()@"
+    .. " = @i18n(widgets.dashboard.fields.max_throttle)@  (theme default)",
+  "RF Status / @i18n(app.pages.settings_dashboard_settings.page_postflight)@: @i18n(widgets.dashboard.max_tmcu):upper()@"
+    .. " = @i18n(widgets.dashboard.fields.max_throttle)@  (theme default)",
+  "RF Status / @i18n(app.pages.settings_dashboard_settings.page_postflight)@: @i18n(widgets.dashboard.max_voltage):upper()@"
+    .. " = @i18n(widgets.dashboard.fields.max_throttle)@  (theme default)",
+  "RF Status / @i18n(app.pages.settings_dashboard_settings.page_postflight)@: @i18n(widgets.dashboard.max_current):upper()@"
+    .. " = @i18n(widgets.dashboard.fields.max_throttle)@  (theme default)",
+  "RF Status / @i18n(app.pages.settings_dashboard_settings.page_preflight)@: @i18n(widgets.dashboard.battery):upper()@"
+    .. " = @i18n(widgets.dashboard.fields.voltage)@  (theme default)",
+  "RF Status / @i18n(app.pages.settings_dashboard_settings.page_preflight)@: @i18n(widgets.dashboard.rpm):upper()@"
+    .. " = @i18n(widgets.dashboard.fields.voltage)@  (theme default)",
+  "RF Status / @i18n(app.pages.settings_dashboard_settings.page_preflight)@: @i18n(widgets.dashboard.lq):upper()@"
+    .. " = @i18n(widgets.dashboard.fields.voltage)@  (theme default)",
+  "RF Status / @i18n(app.pages.settings_dashboard_settings.page_preflight)@: @i18n(widgets.dashboard.voltage):upper()@"
+    .. " = @i18n(widgets.dashboard.fields.current)@  (theme default)",
+  "RF Status / @i18n(app.pages.settings_dashboard_settings.page_preflight)@: @i18n(widgets.dashboard.current):upper()@"
+    .. " = @i18n(widgets.dashboard.fields.voltage)@  (theme default)",
+  "RF Status / @i18n(app.pages.settings_dashboard_settings.theme_key)@ PAGE >"
+    .. " = @i18n(app.pages.settings_dashboard_keys.menu)@  (theme default)",
+  "RF Status / v_max = 26  (theme default)",
+  "RF Status / v_min = 19  (theme default)",
+}
+
+local function sectionWorld(theme, live, width, size)
+  local world = newWorld({ perPhase = true })
+  LCD_W = width
+  local dash = stagedSettings(theme)
+  if size >= 44 then
+    for k, v in pairs(stagedSettings(theme == "grid" and "rfstatus" or "grid")) do dash[k] = v end
+  end
+  -- Fill larger stores with the settings the bundled themes' actual forms save. Capture the
+  -- values at the library boundary so this does not change either the radio or model store.
+  if size > 44 then
+    local core, plain = _G.rfsuite.paths.core, _G.loadScript
+    local extra = {}
+    local prefix
+    _G.loadScript = function(path, mode)
+      local chunk = plain(path, mode)
+      if string.find(path, "/app/pages/settings/dashboard/lib.lua", 1, true) then
+        return function()
+          local lib = chunk()
+          lib.setThemeConfig = function(_, _, values)
+            for k, v in pairs(values) do extra[prefix .. k] = v end
+          end
+          return lib
+        end
+      end
+      if string.find(path, "/app/pages/settings/dashboard/edit_target.lua", 1, true) then
+        return function()
+          return { current = function() return MCU_A, world.session.modelPreferences end,
+            tableFor = function() return world.session.modelPreferences end, save = function() return true end }
+        end
+      end
+      return chunk
+    end
+    local themes = { "@aerc", "@aerc-n", "@kevd", "@kse4", "@kse5", "@rt-rc", "@rt-rc-n", "@srb-rc",
+      "deck", "default", "grid", "rfstatus", "urban" }
+    for _, name in ipairs(themes) do
+      local folder = core .. "/widgets/dashboard/themes/" .. name .. "/"
+      local init = assert(plain(folder .. "init.lua", "t"))()
+      prefix = "cfg_system_" .. string.gsub(name, "[^%w]", "_") .. "_"
+      for _, page in ipairs(init.pages or { { id = "look" } }) do
+        local ctx = { theme = { path = "system/" .. name, configurePath = folder .. "configure.lua" }, page = page,
+          children = {}, x = 0, y = 0, w = width, h = 400, preferences = world.radio, savePreferences = function() return true end }
+        local form = assert(loadScript(folder .. "configure.lua", "t"))()(ctx)
+        form.build(ctx)
+        form.onSave(ctx)
+      end
+    end
+    _G.loadScript = plain
+    local keys = {}
+    for key in pairs(extra) do if dash[key] == nil then keys[#keys + 1] = key end end
+    table.sort(keys)
+    assert(#keys >= size - 44, "too few bundled settings to fill the store")
+    for i = 1, size - 44 do dash[keys[i]] = extra[keys[i]] end
+  end
+  dash.overrides, dash.model_theme_preflight = true, "system/" .. theme
+  dash.model_theme_inflight, dash.model_theme_postflight = "system/grid", "system/urban"
+  for _, id in ipairs({ MCU_A, MCU_B }) do
+    local prefs = world.MP.loadByMcuId(id, true)
+    prefs.dashboard = copy(dash)
+    assert(world.MP.saveByMcuId(id, prefs))
+  end
+  world.session.modelPreferences = world.MP.loadByMcuId(MCU_A, true)
+  local builder = sourceChunk(BUILDER, "@dashboard_builder.lua")()
+  local job = builder.newThemeMenuBuild()
+  for _ = 1, 100 do if job.step() then break end end
+  local menuId = "settings_dashboard_overrides_page"
+  world.menu = { getCurrentMenuId = function() return menuId end, menus = job.menus,
+    openEntry = function(id) world.openedTheme = id; return true end }
+  local _, children = readAll(world)
+  local row = assert(buttonFor(children, live and "Alpha (connected)" or "Bravo"))
+  row.press()
+  return world, dash
+end
+
+local function modelUI(world)
+  for i = 1, 200 do
+    local name, value = debug.getupvalue(world.page.wakeup, i)
+    if name == "ui" then return value end
+    if not name then break end
+  end
+end
+
+local function sectionButton(children, text)
+  for _, child in ipairs(children) do
+    if child.type == "button" and child.text == text then return child end
+  end
+end
+
+local function sectionRows(children)
+  local rows = {}
+  for i, child in ipairs(children) do
+    if child.type == "button" and child.text == "Reset" then rows[#rows + 1] = children[i - 1].text end
+  end
+  return rows
+end
+
+local function countInstructions(fn)
+  local count = 0
+  debug.sethook(function() count = count + 1 end, "", 1)
+  local result = fn()
+  debug.sethook()
+  return count, result
+end
+
 -- The cases. The name is the number of the comment above, where there is one.
 do
+  -- 53. The same worst-case layout throughout: three different phase themes, an offline
+  -- model and real bundled settings. Drive the host's rebuild requests, not a build per step.
+  local growthPeak
+  for _, size in ipairs({ 22, 44, 100, 250, 407 }) do
+    case("53-" .. size, function()
+      local width = 480
+      local world, dashboard = sectionWorld("rfstatus", false, width, size)
+      local allRows, peaks = {}, {}
+      local children
+      local tag = "offline per-phase " .. size
+      local function captionCount()
+        local count = 0
+        for _ in pairs(modelUI(world).captions or {}) do count = count + 1 end
+        return count
+      end
+      local function measure(path, startsWithBuild)
+        local peak = peaks[path] or { build = 0, wake = 0, pass = 0, builds = 0 }
+        peaks[path] = peak
+        local pending = startsWithBuild
+        local settled, built = false, 0
+        for _ = 1, 100 do
+          local buildCost = 0
+          if pending then
+            built = built + 1
+            local before = captionCount()
+            local section = modelUI(world).section
+            local keys = section and section.keys
+            buildCost, children = countInstructions(function() return buildRaw(world, width) end)
+            peak.build, peak.builds = math.max(peak.build, buildCost), peak.builds + 1
+            if not peak.fixed and (path == "open" or string.find(path, "theme return", 1, true))
+              and choice(children, "Theme") then
+              peak.fixed = true
+              check(#sectionRows(children) == 0 and string.find(texts(children), "Loading", 1, true) ~= nil,
+                tag .. " " .. path .. " loading before section ready")
+            end
+            local current = modelUI(world).section
+            check(not current or not current.keys or current.keys == keys, tag .. " " .. path .. " key collection in build")
+            check(captionCount() == before, tag .. " " .. path .. " caption loads in build")
+            check(buildCost < 15000, tag .. " " .. path .. " build " .. buildCost)
+          end
+          local before, captions = world.rebuilds, captionCount()
+          local wake = countInstructions(function() world.page.wakeup() end)
+          peak.wake, peak.pass = math.max(peak.wake, wake), math.max(peak.pass, buildCost + wake)
+          check(wake < 15000, tag .. " " .. path .. " wakeup " .. wake)
+          check(buildCost + wake < 15000, tag .. " " .. path .. " combined pass " .. (buildCost + wake))
+          check(captionCount() - captions <= 1, tag .. " " .. path .. " at most one caption set per wakeup")
+          pending = world.rebuilds ~= before
+          if pending then
+            local requested = world.rebuilds
+            local waiting = countInstructions(function() world.page.wakeup() end)
+            peak.wake, peak.pass = math.max(peak.wake, waiting), math.max(peak.pass, waiting)
+            check(waiting < 15000, tag .. " " .. path .. " waiting wakeup " .. waiting)
+            check(world.rebuilds == requested, tag .. " " .. path .. " rebuild asked once")
+          end
+          local loading = children and string.find(texts(children), "Loading", 1, true)
+          -- A page turn keeps the previous layout until the wakeup asks for the new one.
+          if not pending and not loading and built > 0 then
+            settled = true
+            break
+          end
+        end
+        check(settled, tag .. " " .. path .. " settled")
+        if path == "turn" then check(built == 1, tag .. " one build per turn") end
+        local before = world.rebuilds
+        for _ = 1, 3 do world.page.wakeup() end
+        check(world.rebuilds == before, tag .. " " .. path .. " no rebuild once settled")
+      end
+      local function checkPage(page, count, path)
+        local first, last = (page - 1) * 5 + 1, math.min(count, page * 5)
+        check(#sectionRows(children) == last - first + 1, tag .. " " .. path .. " row count page " .. page)
+        check(string.find(texts(children), string.format("%d-%d / %d", first, last, count), 1, true) ~= nil,
+          tag .. " " .. path .. " range page " .. page)
+        check(sectionButton(children, "Reset all") ~= nil, tag .. " Reset all page " .. page)
+        check((sectionButton(children, "< Back") ~= nil) == (page > 1), tag .. " Back page " .. page)
+        check((sectionButton(children, "Next >") ~= nil) == (last < count), tag .. " Next page " .. page)
+      end
+      local function returnFromTheme(page)
+        local path = "theme return " .. page
+        local before = sectionRows(children)
+        local theme = sectionButton(children, "RF Status")
+        world.openedTheme = nil
+        check(theme ~= nil, tag .. " " .. path .. " theme button")
+        if theme then theme.press() end
+        check(world.openedTheme ~= nil, tag .. " " .. path .. " theme opened")
+        world.page.onClose({ menu = { getCurrentMenuId = function() return "settings_dashboard_model_rfstatus" end } })
+        measure(path, true)
+        checkPage(page, size, path)
+        check(same(sectionRows(children), before), tag .. " " .. path .. " captions unchanged")
+      end
+      measure("open", true)
+      check(shownValue(choice(children, "Theme")) == "RF Status"
+        and shownValue(choice(children, "Inflight Override")) == "Grid"
+        and shownValue(choice(children, "Postflight Override")) == "Urban", tag .. " three phase themes")
+      for page = 1, math.ceil(size / 5) do
+        checkPage(page, size, "navigation")
+        for _, row in ipairs(sectionRows(children)) do allRows[#allRows + 1] = row end
+        if page == 16 or page == math.ceil(size / 5) then returnFromTheme(page) end
+        local nextButton = sectionButton(children, "Next >")
+        if not nextButton then break end
+        local section = modelUI(world).section
+        local keys = section and section.keys
+        local before, tops = world.rebuilds, world.tops
+        nextButton.press()
+        check(world.rebuilds == before and world.tops == tops, tag .. " Next waits for wakeup and keeps scroll")
+        measure("turn", world.rebuilds ~= before)
+        check(keys ~= nil and modelUI(world).section and modelUI(world).section.keys == keys, tag .. " Next reused keys")
+      end
+      check(#allRows == size, tag .. " every row drawn")
+      if size == 22 then growthPeak = peaks.turn and peaks.turn.build end
+      if size == 44 and growthPeak then
+        check(peaks.turn and peaks.turn.build - growthPeak < 500, tag .. " 22->44 build growth")
+      end
+      if size == 22 then
+        check(same(allRows, rfStatusRows), tag .. " RF Status row texts match the unpaged output")
+      end
+      local lastPage = math.ceil(size / 5)
+      local reset = sectionButton(children, "Reset")
+      if reset then
+        local keys = {}
+        for key in pairs(dashboard) do if string.sub(key, 1, 4) == "cfg_" then keys[#keys + 1] = key end end
+        table.sort(keys)
+        local removed = keys[(lastPage - 1) * 5 + 1]
+        reset.press()
+        local stored = world.MP.loadByMcuId(MCU_B, true).dashboard
+        check(stored[removed] == nil, tag .. " Reset removed pressed key " .. removed)
+        for _, key in ipairs(keys) do
+          if key ~= removed then check(stored[key] == dashboard[key], tag .. " Reset kept " .. key) end
+        end
+        measure("reset", true)
+        checkPage(math.ceil((size - 1) / 5), size - 1, "reset")
+      else
+        check(false, tag .. " Reset missing")
+      end
+      world.session.mcu_id, world.session.modelPreferences = nil, nil
+      measure("link", false)
+      checkPage(math.ceil((size - 1) / 5), size - 1, "link")
+      if size == 22 then
+        local _, prefs = world.Target.current()
+        local changed = copy(prefs.dashboard)
+        changed.cfg_system_rfstatus_v_min = nil
+        prefs.dashboard = changed
+        measure("reread", false)
+        checkPage(4, 20, "reread")
+      end
+      for _, path in ipairs({ "open", "turn", "theme return 16", "theme return " .. lastPage, "reset", "link", "reread" }) do
+        local peak = peaks[path]
+        if peak and not selfTest then
+          print(string.format("%s %s: build %d, wakeup %d, combined %d, builds %d",
+            tag, path, peak.build, peak.wake, peak.pass, peak.builds))
+        end
+      end
+    end)
+  end
+
+  case("53-armed", function()
+    local world = sectionWorld("rfstatus", false, 480, 22)
+    world.armed = true
+    local children = build(world, 480)
+    local nextButton = sectionButton(children, "Next >")
+    if not nextButton then check(false, "armed: Next missing"); return end
+    nextButton.press()
+    children = build(world, 480)
+    local rows = sectionRows(children)
+    check(same(rows, { table.unpack(rfStatusRows, 6, 10) }), "armed: mixed phase captions in one build")
+    local before = world.rebuilds
+    world.page.wakeup()
+    check(world.rebuilds == before, "armed: no caption rebuild owed")
+  end)
+
+  -- Drive a bounded number of host passes, including a wakeup that may be stopped by EdgeTX.
+  local function measureSection(world, tag, pending, allowStop)
+    local children, firstBuild = world.children, nil
+    local buildPeak, wakePeak, passPeak, builds = 0, 0, 0, 0
+    local settled = false
+    for _ = 1, 8 do
+      local buildCost = 0
+      if pending then
+        buildCost, children = countInstructions(function() return buildRaw(world, 480) end)
+        firstBuild = firstBuild or children
+        buildPeak, builds = math.max(buildPeak, buildCost), builds + 1
+      end
+      local before = world.rebuilds
+      local ok, err
+      local wake = countInstructions(function() ok, err = pcall(world.page.wakeup) end)
+      if not ok and (not allowStop or err ~= "CPU limit") then error(err, 0) end
+      wakePeak, passPeak = math.max(wakePeak, wake), math.max(passPeak, buildCost + wake)
+      pending = world.rebuilds ~= before
+      if not pending and builds > 0 and not string.find(texts(children), "Loading", 1, true) then
+        settled = true
+        break
+      end
+    end
+    check(settled, tag .. ": section settled within eight wakeups")
+    if settled then
+      local before = world.rebuilds
+      for _ = 1, 3 do
+        local wake = countInstructions(world.page.wakeup)
+        wakePeak, passPeak = math.max(wakePeak, wake), math.max(passPeak, wake)
+      end
+      check(world.rebuilds == before, tag .. ": no further rebuild")
+    end
+    check(passPeak < 15000, tag .. ": combined pass " .. passPeak)
+    if not selfTest then
+      print(string.format("%s: build %d, wakeup %d, combined %d, builds %d", tag, buildPeak, wakePeak, passPeak, builds))
+    end
+    return children, firstBuild
+  end
+
+  case("53-caption-stop", function()
+    local world = sectionWorld("rfstatus", false, 480, 22)
+    local children = build(world, 480)
+    local plain, stops = loadScript, 0
+    _G.loadScript = function(path, mode)
+      if string.find(path, "/themes/rfstatus/inflight.lua", 1, true) then
+        return function() stops = stops + 1; error("CPU limit", 0) end
+      end
+      return plain(path, mode)
+    end
+    assert(sectionButton(children, "Next >")).press()
+    children = measureSection(world, "caption stop", false, true)
+    _G.loadScript = plain
+    check(stops == 1, "caption stop: failed phase loaded once")
+    local expected = { table.unpack(rfStatusRows, 6, 10) }
+    expected[3] = string.gsub(expected[3], "@i18n%(widgets.dashboard.rpm%):upper%(%)@", "field_inflight_11_7")
+    expected[4] = string.gsub(expected[4], "@i18n%(widgets.dashboard.lq%):upper%(%)@", "field_inflight_6_7")
+    check(same(sectionRows(children), expected), "caption stop: setting keys for stopped phase, captions for other rows")
+  end)
+
+  case("53-connected-reset", function()
+    local world, dashboard = sectionWorld("rfstatus", true, 480, 22)
+    local children = build(world, 480)
+    for _ = 1, 4 do
+      assert(sectionButton(children, "Next >")).press()
+      children = build(world, 480)
+    end
+    check(same(sectionRows(children), { rfStatusRows[21], rfStatusRows[22] }), "connected reset: last page before Reset")
+    local prefs = world.session.modelPreferences
+    local settings = prefs.dashboard
+    assert(sectionButton(children, "Reset")).press()
+    check(world.session.modelPreferences == prefs and prefs.dashboard == settings, "connected reset: store changed in place")
+    local stored = world.MP.loadByMcuId(MCU_A, true).dashboard
+    local removed = "cfg_system_rfstatus_v_max"
+    check(settings[removed] == nil and stored[removed] == nil, "connected reset: pressed key removed in session and on card")
+    for key, value in pairs(dashboard) do
+      if key ~= removed and string.sub(key, 1, 4) == "cfg_" then
+        check(settings[key] == value and stored[key] == value, "connected reset: kept " .. key)
+      end
+    end
+    local loading
+    children, loading = measureSection(world, "connected reset", true)
+    check(same(sectionRows(children), { rfStatusRows[22] }), "connected reset: removed key absent from drawn rows")
+    check(string.find(texts(loading), "Loading", 1, true) ~= nil, "connected reset: loading after Reset")
+    check(sectionButton(loading, "Reset all") == nil and #sectionRows(loading) == 0, "connected reset: no Reset buttons while loading")
+    check(string.find(texts(loading), "Saved", 1, true) ~= nil, "connected reset: Saved notice while loading")
+  end)
+
+  -- 51. The section page follows its model, and a reset clamps it to the remaining rows.
+  case("51", function()
+    local world = sectionWorld("grid", false, 480, 22)
+    local children = build(world, 480)
+    for _ = 1, 4 do
+      local nextButton = sectionButton(children, "Next >")
+      if not nextButton then check(false, "section: Next missing"); return end
+      nextButton.press()
+      children = build(world, 480)
+    end
+    sectionButton(children, "Reset").press()
+    children = build(world, 480)
+    -- 21 remains on the last page; remove that row too.
+    sectionButton(children, "Reset").press()
+    children = build(world, 480)
+    check(string.find(texts(children), "16-20 / 20", 1, true) ~= nil, "section: last page clamped")
+    sectionButton(children, "< Back").press()
+    children = build(world, 480)
+    check(string.find(texts(children), "11-15 / 20", 1, true) ~= nil, "section: Back")
+    world.page.onClose({ menu = { getCurrentMenuId = function() return "settings_dashboard_model_grid" end } })
+    children = buildReady(world)
+    check(string.find(texts(children), "11-15 / 20", 1, true) ~= nil, "section: theme return keeps page")
+    world.page.onBack({})
+    check(modelUI(world).sectionPage == nil, "section: Back to list clears page")
+    local _, listed = readAll(world)
+    -- A stale section page must also be cleared by the next row's press.
+    modelUI(world).sectionPage = 3
+    buttonFor(listed, "Alpha (connected)").press()
+    children = build(world, 480)
+    check(string.find(texts(children), "1-5 / 22", 1, true) ~= nil, "section: another model starts on first page")
+    sectionButton(children, "Next >").press()
+    build(world, 480)
+    world.page.onClose({})
+    check(modelUI(world).sectionPage == nil, "section: closing clears page")
+    children = openModel(world, "Alpha (connected)", 480)
+    sectionButton(children, "Next >").press()
+    children = build(world, 480)
+    sectionButton(children, "Reset all").press()
+    world.dialogs[#world.dialogs].onConfirm()
+    local stored = world.MP.loadByMcuId(MCU_A, true).dashboard
+    for key in pairs(stored) do
+      check(string.sub(key, 1, 4) ~= "cfg_", "section: Reset all clears " .. key)
+    end
+    check(stored.model_theme_preflight == "nil", "section: Reset all clears theme")
+  end)
+
+  -- 52. Prefix lookup preserves longest matches, the first match on ties, and key order.
+  case("52", function()
+    newWorld()
+    local lib = sourceChunk(SCAN_LIB, "@dashboard/lib.lua")()
+    local themes = { { path = "system/grid" }, { path = "system/grid/sub" }, { path = "system/grid_sub" } }
+    for i = 4, 80 do themes[i] = { path = "user/theme" .. i } end
+    local dashboard = stagedSettings("grid")
+    local n, list = countInstructions(function() return lib.listModelOverrides({}, { dashboard = dashboard }, themes) end)
+    check(n < 3000, "80 themes lookup (" .. n .. " instructions)")
+    check(#list == 22, "80 themes lookup returns all keys")
+    dashboard.cfg_system_grid_sub_value = 1
+    dashboard.cfg_system_grid_sub_ = 2
+    dashboard.cfg_unknown_value = 3
+    local global = { dashboard = { cfg_system_grid_sub_value = 9 } }
+    local expected = {}
+    for key, value in pairs(dashboard) do
+      local theme, setting, best = nil, string.sub(key, 5), 0
+      for _, entry in ipairs(themes) do
+        local prefix = "cfg_" .. string.gsub(entry.path, "[^%w]", "_") .. "_"
+        if #prefix > best and string.sub(key, 1, #prefix) == prefix then
+          theme, setting, best = entry, string.sub(key, #prefix + 1), #prefix
+        end
+      end
+      expected[#expected + 1] = { key = key, theme = theme, setting = setting, value = value, standard = global.dashboard[key] }
+    end
+    table.sort(expected, function(a, b) return a.key < b.key end)
+    check(same(lib.listModelOverrides(global, { dashboard = dashboard }, themes), expected),
+      "80 themes lookup matches longest-prefix reference")
+    local page, total, keys = lib.listModelOverrides(global, { dashboard = dashboard }, themes, 6, 10)
+    check(total == #expected and same(page, { table.unpack(expected, 6, 10) }), "override range and total")
+    page, total = lib.listModelOverrides(global, { dashboard = dashboard }, themes, 26, 30, keys)
+    check(total == #expected and same(page, { expected[21], expected[22], expected[23], expected[24], expected[25] }),
+      "override range clamps to the last page")
+    if not selfTest then print("80 themes lookup: " .. n) end
+  end)
+
   -- 1. The list.
   case("1", function()
     local world = newWorld({ eName = "Bravo" })
@@ -3075,6 +3623,29 @@ end
 
 if selfTest then
   local MUTATIONS = {
+    { name = "the override section drawn whole", at = "53-22",
+      'local SECTION_ROWS = 5', 'local SECTION_ROWS = 100000' },
+    { name = "every caption loaded in one build", at = "53-22",
+      'if ctx.armed == true or ctx.requestRebuild == nil then\n    while not stepSection(ctx, section) do end',
+      'if true then\n    while not stepSection(ctx, section) do end' },
+    { name = "caption rebuilds never settle", at = "53-22",
+      'elseif stepSection(ctx, section) and section.drawnPage ~= ui.sectionPage then', 'elseif stepSection(ctx, section) then' },
+    { name = "Reset removes the first sorted key", at = "53-22",
+      'function() resetOverrides(i18n, key, false) end', 'function() resetOverrides(i18n, section.keys[1], false) end' },
+    { name = "a stopped caption load is retried", at = "53-caption-stop",
+      '        ui.captions[cacheKey] = pendingCaptions\n', '' },
+    { name = "Reset keeps the connected model section", at = "53-connected-reset",
+      'local function resetOverrides(i18n, key, whole)\n  ui.section = nil\n', 'local function resetOverrides(i18n, key, whole)\n' },
+    { name = "another model keeps the section page", at = "51", '          ui.sectionPage = nil\n', '' },
+    { name = "the themes walked for each override", at = "52", file = SCAN_LIB,
+      '    local prefix = string.match(setting, "^(.+)_")\n    while prefix do\n'
+        .. '      theme = prefixes[prefix]\n      if theme then\n        setting = string.sub(setting, #prefix + 2)\n'
+        .. '        break\n      end\n      prefix = string.match(prefix, "^(.+)_")\n    end',
+      '    local best = 0\n    for prefix, candidate in pairs(prefixes) do\n'
+        .. '      if #prefix > best and string.sub(setting, 1, #prefix + 1) == prefix .. "_" then\n'
+        .. '        best, theme = #prefix, candidate\n      end\n    end\n'
+        .. '    if theme then setting = string.sub(setting, best + 2) end' },
+
     { name = "a file that is no board's store listed", at = "39", file = "src/rfsuite/lib/model_preferences.lua",
       'if id and #id == 24 then', 'if id then' },
     { name = "a name with other letters than hex listed", at = "39", file = "src/rfsuite/lib/model_preferences.lua",
