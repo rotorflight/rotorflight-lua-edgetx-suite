@@ -37,7 +37,8 @@ entry of `catalog.json` in both themes, fits it into the 220 by 160 frame and wr
 its PNG (resvg, Arial). The two switch images freeze the Configurator's animation at its end
 positions. The degree sign in the rate-curve unit is corrected in the exported SVGs; the source
 carries a malformed character. The three `gfx/heli-*.png` are the accepted images under
-`heli/accepted/`, scaled to 220 by 110 and placed 25 pixels from the top of the frame.
+`heli/accepted/`, scaled to 220 by 110 and placed 25 pixels from the top of the frame. They are
+scaled down in steps of two, because one step from 2000 pixels breaks up the outlines.
 The themes in `radioThemes` of `catalog.json` are written as radio PNGs (`gfx/<theme>/`), and the
 page draws the set of the suite's colour scheme.
 Every illustration is also written at the `smallFrame` of `catalog.json` (154 by 112), rendered
