@@ -1990,6 +1990,11 @@ return function(h)
     eq(w.data.rc_config.rc_min_throttle,0,"W12 automatic clears the minimum");eq(w.data.rc_config.rc_max_throttle,0,"W12 automatic clears the maximum")
     c=step(w,"receiver");throttleCard=c[4]
     eq(#throttleCard.rows,2,"W12 automatic shows no range, no fields and no Record travel")
+    w.data.rc_config.rc_min_throttle,w.data.rc_config.rc_max_throttle=1100,1900
+    local typed=step(w,"receiver")[4];w.buildRequested=nil
+    typed.rows[4].set(0);check(not w.buildRequested,"W12 one limit at 0 is still a range of its own")
+    typed.rows[5].set(0);check(w.buildRequested,"W12 both limits typed to 0 bring up the automatic card")
+    c=step(w,"receiver");throttleCard=c[4]
     throttleCard.rows[2].set(1)
     eq(w.data.rc_config.rc_min_throttle,1041,"W12 manual starts from the automatic minimum")
     eq(w.data.rc_config.rc_max_throttle,1959,"W12 manual starts from the automatic maximum")
@@ -2857,8 +2862,8 @@ return function(h)
     w.motorHold={index=0,value=100,mode="spin",due=0,untilAt=getTime()+1500}
     w:navigate(12,2);check(not w.motorHold,"S12 battery handoff never retains a spin-test hold")
     settle(w);w.data.motor_config.motor_pwm_protocol=5;c=step(w,"throttle")
-    cardOrder(c,{L.connectBattery,L.throttle,L.motorDirection},"S12 non-PWM")
-    eq(c[1].detail,L.connectBatteryHint,"S12 non-PWM keeps the battery connected")
+    cardOrder(c,{L.connectMotor,L.throttle,L.motorDirection},"S12 non-PWM")
+    eq(c[1].detail,L.connectBatteryHint,"S12 non-PWM says when the motor goes on")
   end)
   case("S11.card-order-and-save",function()
     local w=world();settle(w);w.step=11;w.data.motor_config.motor_pwm_protocol=5
@@ -3006,7 +3011,12 @@ return function(h)
     servo.rate=250;eq(tail.get(),#tail.values,"S07 a frame rate set by hand reads Custom")
     servo.mid,servo.rate=1520,333;eq(tail.get(),#tail.values,"S07 another centre reads Custom")
     servo.mid,servo.rate=1500,333;w.checks.unplugged=true
+    w.buildRequested=nil
     item.set(4);eq(servo.rate,560,"S07 a type is chosen from the same list");eq(tail.get(),3,"S07 the chosen type is shown")
+    check(w.buildRequested,"S07 the placeholder leaves the list with the choice")
+    servo.mid,servo.rate=1500,333;w.buildRequested=nil
+    tail.set(1);eq(servo.rate,200,"S07 a type of the same band is chosen")
+    check(w.buildRequested,"S07 the placeholder leaves the list there, too")
   end)
   case("S03.detect-learns-the-on-position",function()
     local w=world();settle(w);w.data.boxids.box_ids={0,53,47};w.step=3
@@ -3070,7 +3080,7 @@ return function(h)
     -- Required badge, the status line, a value row.
     local fields={
       {2,460,780,"modelPreparationShort","throttleQuick","throttleAutoText","rescueHelp","trainerHelp","plugServosShort",
-        "telemetryBatteryHint","connectBatteryHint"},
+        "telemetryBatteryHint","connectBatteryHint","fullThrottleShort","stepChanged","receiverDoneHint"},
       {2,354,630,"armHelp"},
       {1,460,780,"switchToOn","armRequired","pendingRestart","throttleSwitchRange"},
       {1,230,270,"rpmSetPoles","rpmNeedsDshot","rpmAfterReboot","rpmFcMissing","rpmFcFast","rpmConfigured","rpmMissing","armRequired"},
@@ -3434,7 +3444,7 @@ return function(h)
     eq(m.use_dshot_telemetry,0,"S08 wire preserves disabled DShot telemetry")
     check(w.rebootPending and w.dirty.feature_config,"S08 wire selection requires save and restart")
     eq(source.get(),1,"S08 wire selection is reflected")
-    eq(status.get(),L.rpmAfterReboot,"S08 without a pole count the chosen source still counts as set up")
+    eq(status.get(),L.rpmConfigured,"S08 without a pole count no restart is promised to bring RPM")
     do
       local pending,dirty=w.rebootPending,w.dirty
       w.rebootPending,w.dirty=nil,{};w.data.status.arming_disable_flags=1<<6

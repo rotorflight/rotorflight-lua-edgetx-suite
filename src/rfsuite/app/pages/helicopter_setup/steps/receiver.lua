@@ -377,6 +377,14 @@ return function(w)
     end)
     rows[#rows+1] = w:n("rc_config", "rc_min_throttle", L.minimum, 0, 2100)
     rows[#rows+1] = w:n("rc_config", "rc_max_throttle", L.maximum, 0, 2100)
+    -- Both typed to 0 is the automatic range: its card has none of these rows.
+    for i = #rows-1, #rows do
+      local set = rows[i].set
+      rows[i].set = function(v)
+        set(v)
+        if automatic() then w.buildRequested = true; w:rebuild() end
+      end
+    end
     return rows
   end
   local cards = {

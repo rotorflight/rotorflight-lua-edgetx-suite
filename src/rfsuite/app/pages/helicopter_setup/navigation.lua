@@ -65,7 +65,7 @@ function M.attach(w, ctx)
     if index == self.step then self:closeStepMenu(); return end
     if index >= 11 and self.rebootPending then
       if self.logDebug then self:log("debug", "jump to step %s waits for the owed restart", index) end
-      self.message = self.L.pendingReboot; self:rebuild(); return
+      self.message = self.step > 10 and self.L.pendingRestart or self.L.pendingReboot; self:rebuild(); return
     end
     if self.logInfo then self:log("info", "jump from step %s to %s", self.step, index) end
     self.stepMenu = nil

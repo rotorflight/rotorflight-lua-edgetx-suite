@@ -96,7 +96,12 @@ return function(w)
         if kind == 0 and uniform(tail) and not untouched(tail) then return custom end
         return kind
       end,
-      set = function(v) if v < custom and values[v] then apply(tail, v) end end }
+      set = function(v)
+        local fresh = untouched(tail)
+        if v < custom and values[v] then apply(tail, v) end
+        -- The placeholder leaves the list with the first choice.
+        if fresh and not untouched(tail) then w.buildRequested = true; w:rebuild() end
+      end }
   end
   -- The frame rate by hand, within the band the group is on. Writes every servo of the group.
   local function rateRow(tail)

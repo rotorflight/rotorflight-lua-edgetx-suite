@@ -14,9 +14,9 @@
     "src/rfsuite/app/pages/helicopter_setup/help.lua": "210bc647674c7bdf88e1ac00cf623c53858bb0721623f089caa1f95465ac2c46",
     "src/rfsuite/app/pages/helicopter_setup/history.lua": "7a5378a01b8bb4ca80a7a367b7e02978fda35c7cf7f54625ae89ebf57eace9e2",
     "src/rfsuite/app/pages/helicopter_setup/history_store.lua": "4fddb757f91ab30116513d2b71938690b9f2af5ba8383aff15cd60f88d1ffbfa",
-    "src/rfsuite/app/pages/helicopter_setup/labels.lua": "1efbfab638f4ba23625becc73ddeab674bc381d225264649bc39142378df9d2c",
+    "src/rfsuite/app/pages/helicopter_setup/labels.lua": "6f109cf50e8029dd024b0fadf255bd9414d1f1ed64289bdeeb24fb60b8d018f5",
     "src/rfsuite/app/pages/helicopter_setup/math.lua": "85b924a487974a01c935334b7a7f780724db2126277697b072f48cab4695a857",
-    "src/rfsuite/app/pages/helicopter_setup/navigation.lua": "15a7f74288d3b01e2e591eac2cf8dd3a2789358f597c15c06358b0ac779611dd",
+    "src/rfsuite/app/pages/helicopter_setup/navigation.lua": "f60258d044c182445d95d0b47be475537e527327f8466f4ebe4a0d787f88b778",
     "src/rfsuite/app/pages/helicopter_setup/page.lua": "8fb3d1883eba913184b840b997ce19cadc938c85c18caa5b9e914b19b90aa5e2",
     "src/rfsuite/app/pages/helicopter_setup/power_cards.lua": "2ba4097e9b25d9f4b4a9c19ab692f9b11165a04d48f4a91b5e067546b615aa05",
     "src/rfsuite/app/pages/helicopter_setup/servo_grid.lua": "ee93a8f97bdf75d503b4be0f84e78b9531a3d3b875f9f76d5fcf7ce5444877f5",
@@ -32,21 +32,21 @@
     "src/rfsuite/app/pages/helicopter_setup/steps/pitch.lua": "0e85a424aaed649eb347aeef420a78c097a1ae0a4566038d365ec3c24f4ce464",
     "src/rfsuite/app/pages/helicopter_setup/steps/profiles.lua": "dad474daa8ed1c78c7846410aeda83003eea9667a578ca2a916b9932b51088a2",
     "src/rfsuite/app/pages/helicopter_setup/steps/rates.lua": "301a240de5b9c9961c1cf040fbac2a4d06a050704a3d0d0dcb45ef8bda6490d4",
-    "src/rfsuite/app/pages/helicopter_setup/steps/receiver.lua": "439bdaa1c882f41fa793e710d55a71ce0c6637b9e59aa75c8f15c329cfb7c21b",
+    "src/rfsuite/app/pages/helicopter_setup/steps/receiver.lua": "3083f98dc18950bd1774be7644fd754922eb412aaf211b3c68bc4f353909807f",
     "src/rfsuite/app/pages/helicopter_setup/steps/sensors.lua": "a6d4e469340696022acfd8ed5008961f6fd953f27164518737741d658c2822d7",
-    "src/rfsuite/app/pages/helicopter_setup/steps/servoType.lua": "ead4626cc35b9e4660162e8a9b70ee4c27b08f8e8b6fd50635e47a9a5e621a4e",
+    "src/rfsuite/app/pages/helicopter_setup/steps/servoType.lua": "9572147076958e2385e5eef0e62715cc259e0d95370ce932500e452de3edec65",
     "src/rfsuite/app/pages/helicopter_setup/steps/servos.lua": "195e92f50d8ac5dc88124f1f7483ee2ca7c86ef91bd02ffbaf303cb303ffc4b2",
     "src/rfsuite/app/pages/helicopter_setup/steps/swash.lua": "fce6fd1478b723edb24e4cd710187b567162b47254e46807a8f1a28c261d22be",
     "src/rfsuite/app/pages/helicopter_setup/steps/tail.lua": "918ff62ce8f30cfdb50a392b9dc2c0c04b299623d972df1dbf8e6a9f4c39678b",
-    "src/rfsuite/app/pages/helicopter_setup/steps/throttle.lua": "bc1745c86d27c2a43d9c063dfd64635c104d81a1d08c76eff7f8c7e09800f774",
+    "src/rfsuite/app/pages/helicopter_setup/steps/throttle.lua": "0b031eaf202c6b7be20a371a9179fa6f96c9b667bdf8c088e8a71837f6fc814f",
     "src/rfsuite/app/pages/helicopter_setup/transport.lua": "6ec632cbac2b34a255b89f4ea85cdccbf4a5e95d7db470e7050ce49c0d530e86",
     "src/rfsuite/app/pages/helicopter_setup/view.lua": "a629b67cd67456d03b7b374ce2d8a69a08dea18b9533ec59ebd9468ea444bdd1",
-    "src/rfsuite/app/pages/helicopter_setup/workflow.lua": "eb5aeec8d880361b178ca1e82665bcdab224caaaa7ff1a45818ed8e21ea4f9a2",
+    "src/rfsuite/app/pages/helicopter_setup/workflow.lua": "3e4cd6bc4f14e276a45c7cb070432e51ec67f63decd1899758b46c4aa62cb401",
     "src/rfsuite/app/pages/setup/esc_motors/throttle/page.lua": "76542a5f84b98f8715c6ed938a463483e76e205912cd70f01555b7cf94fbe5aa",
     "src/rfsuite/app/pages/setup/power/battery/page.lua": "1c296ee1e6ea81f48526a8b506826c9b069437de00db752b3a5fbf3e994b8459",
     "src/rfsuite/app/pages/setup/power/smartfuel/page.lua": "c2a77ed39517f3d50274ddeca9604052970d5810fdcc2ceae5f198f237981826",
     "src/rfsuite/app/pages/setup/power/sources/page.lua": "3f35c2fb3a9913de1c44e835f7a16e1560863f6baa5425fbcea2f268f6f4a565",
-    "src/rfsuite/i18n/en.lua": "e50383d951d43bd4bda5eda97dd54d62b1462b5c985a24e66ae2d80a625c1436",
+    "src/rfsuite/i18n/en.lua": "bd91686d81028c10b768a204093a134a54a0f86fb6c99e6bae60498e9bca001f",
     "src/rfsuite/lib/esc_params.lua": "2a9f2fb0fd6f762ef396ed20da5a48081a5583687bb2803b870a34ca2635eeaf",
     "src/rfsuite/lib/governor_fields.lua": "2c7407a6d75e7b00de9002dbb4be49696a6a3468b2d76013e1998549a2932a3c",
     "src/rfsuite/lib/power_fields.lua": "2204f3bd87281732a784d9aacd45a432d91cd3ab99a7a649c5976192c345c41e",
@@ -4746,7 +4746,7 @@
               ],
               "additions": [],
               "source": "src/rfsuite/app/pages/helicopter_setup/steps/servoType.lua",
-              "expression": "{ kind = \"choice\" , label = L . cyclicServos , enabled = unplugged , values = string . format ( L . servoSpec , first . mid , first . rate ) , allowUnset = true , get = function ( ) local kind = current ( false ) if kind == 0 and uniform ( false ) and not untouched ( false ) then return # string . format ( L . servoSpec , first . mid , first . rate ) end return kind end , set = function ( v ) if v < # string . format ( L . servoSpec , first . mid , first . rate ) and string . format ( L . servoSpec , first . mid , first . rate ) [ v ] then apply ( false , v ) end end }"
+              "expression": "{ kind = \"choice\" , label = L . cyclicServos , enabled = unplugged , values = string . format ( L . servoSpec , first . mid , first . rate ) , allowUnset = true , get = function ( ) local kind = current ( false ) if kind == 0 and uniform ( false ) and not untouched ( false ) then return # string . format ( L . servoSpec , first . mid , first . rate ) end return kind end , set = function ( v ) local fresh = untouched ( false ) if v < # string . format ( L . servoSpec , first . mid , first . rate ) and string . format ( L . servoSpec , first . mid , first . rate ) [ v ] then apply ( false , v ) end if fresh and not untouched ( false ) then w . buildRequested = true ; w : rebuild ( ) end end }"
             },
             {
               "kind": "pilot sets",
@@ -4995,7 +4995,7 @@
               ],
               "additions": [],
               "source": "src/rfsuite/app/pages/helicopter_setup/steps/servoType.lua",
-              "expression": "{ kind = \"choice\" , label = L . tailServo , enabled = unplugged , values = string . format ( L . servoSpec , first . mid , first . rate ) , allowUnset = true , get = function ( ) local kind = current ( true ) if kind == 0 and uniform ( true ) and not untouched ( true ) then return # string . format ( L . servoSpec , first . mid , first . rate ) end return kind end , set = function ( v ) if v < # string . format ( L . servoSpec , first . mid , first . rate ) and string . format ( L . servoSpec , first . mid , first . rate ) [ v ] then apply ( true , v ) end end }"
+              "expression": "{ kind = \"choice\" , label = L . tailServo , enabled = unplugged , values = string . format ( L . servoSpec , first . mid , first . rate ) , allowUnset = true , get = function ( ) local kind = current ( true ) if kind == 0 and uniform ( true ) and not untouched ( true ) then return # string . format ( L . servoSpec , first . mid , first . rate ) end return kind end , set = function ( v ) local fresh = untouched ( true ) if v < # string . format ( L . servoSpec , first . mid , first . rate ) and string . format ( L . servoSpec , first . mid , first . rate ) [ v ] then apply ( true , v ) end if fresh and not untouched ( true ) then w . buildRequested = true ; w : rebuild ( ) end end }"
             },
             {
               "kind": "pilot sets",
@@ -9723,8 +9723,8 @@
           ]
         },
         {
-          "title": "Connect the battery",
-          "title_expression": "L . connectBattery",
+          "title": "Connect the motor",
+          "title_expression": "L . connectMotor",
           "source": "src/rfsuite/app/pages/helicopter_setup/steps/throttle.lua",
           "configurator_reference": [
             "tabs/setup_wizard/EscArt.svelte",

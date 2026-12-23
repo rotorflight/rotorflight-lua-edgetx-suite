@@ -37,10 +37,10 @@ function M.attach(w)
     if not freq and m.use_dshot_telemetry ~= 0 and not dshot then return self.L.rpmNeedsDshot end
     local configured = freq or (dshot and m.use_dshot_telemetry ~= 0)
     local missing = not configured and self.L.rpmMissing
-    if self.rebootPending or self.dirty.feature_config or self.dirty.motor_config then return missing or self.L.rpmAfterReboot end
-    -- Without a pole count the firmware selects no source, so there is no verdict to show. The count is set
-    -- in the Motor step, which says so, as the summary does.
+    -- Without a pole count the firmware selects no source: there is no verdict to show, and a restart brings
+    -- none. The count is set in the Motor step, which says so, as the summary does.
     if m.motor_pole_count_0 == 0 then return missing or self.L.rpmConfigured end
+    if self.rebootPending or self.dirty.feature_config or self.dirty.motor_config then return missing or self.L.rpmAfterReboot end
     -- The source is selected at boot; a configured frequency sensor still needs a FREQ resource.
     local mode = (features & (1 << 26)) ~= 0 and self.data.governor_config.gov_mode or 0
     if mode==3 or mode==4 then

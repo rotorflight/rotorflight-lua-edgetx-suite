@@ -53,7 +53,7 @@ return function(w)
     cards[2].summary=L.connectBatteryShort
     cards[3].summary=L.lowThrottleShort
   else
-    cards[1] = w:cardDef(L.connectBattery, L.connectBatteryHint, {}, nil, "esc")
+    cards[1] = w:cardDef(L.connectMotor, L.connectBatteryHint, {}, nil, "esc")
   end
   cards[#cards + 1] = w:cardDef(L.throttle, L.spinHint, rows, nil, "heliBladesOff")
   cards[#cards].meter=function() return math.max(-1,math.min(1,(output()-1000)/500-1)) end
