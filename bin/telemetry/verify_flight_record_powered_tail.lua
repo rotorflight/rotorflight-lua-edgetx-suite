@@ -6,8 +6,11 @@
 -- become the flight's lowest headspeed or current. Only the clock, the session and the sensors are
 -- stand-ins.
 --
+-- The limit, asserted as well so that it is known: a state that trails the cut by more than a sample
+-- (0.5 s) cannot be told from flight this way.
+--
 -- Checked:
---   * the state trailing the cut by 0 to 0.4 s, over every phase of the 0.5 s sampling: the lowest
+--   * the state trailing the cut by up to 0.5 s, over every phase of the 0.5 s sampling: the lowest
 --     headspeed, the lowest current and the profile's lowest headspeed are those of the flight;
 --   * a dip during the flight is still recorded, also one a single sample long;
 --   * the maxima are not held back: a peak on the last sample before the cut counts;
@@ -26,6 +29,8 @@ local function check(ok, label, detail)
 end
 
 local ACTIVE, THROTTLE_HOLD, SPOOLUP = 4, 5, 2
+-- Compiled once and run afresh for every flight.
+local recordChunk = assert(loadfile("src/rfsuite/tasks/events/telemetry/flight_record.lua"))
 local TICK = 5 -- centiseconds between two wakeups
 
 -- Flies `ticks` wakeups; `at(tick, sensors)` sets what the sensors read on that wakeup.
@@ -37,7 +42,7 @@ local function fly(ticks, phase, at)
     assert(path == "lib/sensors.lua", "unexpected module: " .. tostring(path))
     return { getValue = function(name) return sensors[name] end }
   end }
-  local record = assert(loadfile("src/rfsuite/tasks/events/telemetry/flight_record.lua"))()
+  local record = recordChunk()
   record.open()
   for tick = 0, ticks do
     at(tick, sensors)
@@ -49,7 +54,7 @@ local function fly(ticks, phase, at)
 end
 
 -- The cut, swept over one sampling interval.
-for lagTicks = 0, 8, 2 do
+for lagTicks = 0, 12, 2 do
   local caught = 0
   for onset = 0, 9 do
     for phase = 0, 4 do
@@ -61,8 +66,12 @@ for lagTicks = 0, 8, 2 do
       if last.minRpm ~= 1700 or last.minCurrent ~= 20 or last.minRpmP1 ~= 1700 then caught = caught + 1 end
     end
   end
-  check(caught == 0, string.format("the state trails the cut by %.1f s: no minimum from the cut", lagTicks * TICK / 100),
-    caught .. " of 50 flights")
+  local label = string.format("the state trails the cut by %.1f s: ", lagTicks * TICK / 100)
+  if lagTicks <= 10 then
+    check(caught == 0, label .. "no minimum from the cut", caught .. " of 50 flights")
+  else
+    check(caught > 0, label .. "beyond one sample, some are still taken (the limit)", caught .. " of 50 flights")
+  end
 end
 
 -- A dip under load, one sample long, in the middle of the flight.
