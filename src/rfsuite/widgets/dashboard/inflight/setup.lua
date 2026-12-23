@@ -1360,8 +1360,11 @@ function M.newGvarWalk(radio)
   return {
     radio = radio,
     indexOfGvar = indexOfGvar,
-    -- variable number -> the first line found referring to it, as "CH3" or "IN2".
-    used = {},
+    -- variable number -> the first line found referring to it, as "CH3" or "IN2"; under `again`, the
+    -- same for the second, which is what M.conflictsFromUsed names where the first is the setup's own.
+    -- `plain` says of the first whether it has the form the setup writes.
+    used = { again = {}, plain = {} },
+    mixsrcMax = type(radio.mixsrcMax) == "function" and radio.mixsrcMax() or nil,
     -- How many lines the walk has read, which is the figure a probe bounds.
     lines = 0,
     -- Where the walk stands: the mixer channels first, then the inputs, then nothing. `count` is
@@ -1381,14 +1384,31 @@ end
 -- `where` names the line the reference was found on, and it is the whole point of the walk now
 -- that the two variables are defaulted rather than proposed: a warning that says a variable is
 -- taken and not where would send the pilot through thirty-two channels to find out.
-local function readWalkLine(indexOfGvar, used, line, where)
+local function noteUse(used, index, where, plain)
+  if index == nil then return end
+  if used[index] == nil then
+    used[index], used.plain[index] = where, plain
+  elseif used.again[index] == nil then
+    used.again[index] = where
+  end
+end
+
+local function readWalkLine(indexOfGvar, used, line, where, mixsrcMax)
   if type(line) ~= "table" then return end
   local weight = tonumber(line.weight) or 0
   local offset = tonumber(line.offset) or 0
   local byWeight = indexOfGvar[weight] or indexOfGvar[-weight]
   local byOffset = indexOfGvar[offset] or indexOfGvar[-offset]
-  if byWeight ~= nil and used[byWeight] == nil then used[byWeight] = where end
-  if byOffset ~= nil and used[byOffset] == nil then used[byOffset] = where end
+  -- As the setup writes a line: MAX at the variable's weight, added, with no offset, curve, timing or
+  -- flight mode. A pilot's own line on the same channel, a stick scaled by the variable for one, is not
+  -- that. The switch is left to M.check, which knows which of the two lines it is looking at.
+  noteUse(used, byWeight, where, indexOfGvar[weight] ~= nil and offset == 0
+    and (mixsrcMax == nil or tonumber(line.source) == mixsrcMax)
+    and (tonumber(line.multiplex) or MIX_MULTIPLEX_ADD) == MIX_MULTIPLEX_ADD
+    and (tonumber(line.curveType) or 0) == 0 and (tonumber(line.curveValue) or 0) == 0 and (tonumber(line.flightModes) or 0) == 0
+    and not M.mixHasTiming(line))
+  -- A line that has the variable in both is still one line.
+  if byOffset ~= byWeight then noteUse(used, byOffset, where) end
 end
 
 --- The half after this one, or nil when the walk has none left.
@@ -1419,7 +1439,7 @@ function M.gvarWalkStep(walk, budget)
   if type(walk) ~= "table" then return true end
   if walk.done then return true end
   local radio = walk.radio
-  local indexOfGvar, used = walk.indexOfGvar, walk.used
+  local indexOfGvar, used, mixsrcMax = walk.indexOfGvar, walk.used, walk.mixsrcMax
   local half, at, count, line0, where, lines = walk.half, walk.at, walk.count, walk.line0, walk.where, walk.lines
   -- Reads this slice may still take.
   local left = budget or math.huge
@@ -1446,7 +1466,7 @@ function M.gvarWalkStep(walk, budget)
         local last = count - 1
         if line0 + left - 1 < last then last = line0 + left - 1 end
         for l = line0, last do
-          readWalkLine(indexOfGvar, used, lineOf(at + shift, l), where)
+          readWalkLine(indexOfGvar, used, lineOf(at + shift, l), where, mixsrcMax)
         end
         local read = last - line0 + 1
         lines, left, line0 = lines + read, left - read, last + 1
@@ -1471,6 +1491,9 @@ end
 -- but a variable the model already drives something with is still a variable the overlay must not
 -- pulse, and the pilot has to be told which and where.
 --
+-- The line the setup itself writes is not a conflict: one line of its form, on the channel that is
+-- configured for the variable. Any other line is, a second one on that channel among them.
+--
 -- Answers a list of { index, where } in the order value, bank, and an empty list when the walk
 -- found nothing. nil means the walk could not be made at all.
 function M.gvarConflicts(radio, settings)
@@ -1485,11 +1508,18 @@ function M.conflictsFromUsed(used, settings)
   local out = {}
   local seen = {}
   local wanted = { settings.value_gvar or 0, settings.bank_gvar or 0 }
+  local own = { settings.value_ch, settings.bank_ch }
   for i = 1, #wanted do
     local index = wanted[i]
-    if index > 0 and used[index] ~= nil and not seen[index] then
-      seen[index] = true
-      out[#out + 1] = { index = index, where = used[index] }
+    if index > 0 and not seen[index] then
+      local where = used[index]
+      if where ~= nil and used.plain and used.plain[index] and where == "CH" .. tostring(own[i]) then
+        where = used.again[index]
+      end
+      if where ~= nil then
+        seen[index] = true
+        out[#out + 1] = { index = index, where = where }
+      end
     end
   end
   return out

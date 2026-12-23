@@ -204,9 +204,16 @@ end
 -- when it has, unless a variable's editor may be open (see inWidgetCall, appendGvarNote), so
 -- `ui.gvarWalkDone` still false after this call means "being read".
 local function gvarConflicts()
+  -- Which line is the set-up's own may have changed with the model, so a walk made before the model was
+  -- written does not answer any more. The names are read again with it.
+  if ui.gvarModelChanged then
+    ui.gvarModelChanged = false
+    ui.gvarWalk, ui.gvarUsed, ui.gvarNameOf = nil, nil, nil
+    ui.gvarWalkDone, ui.gvarNamesDone = false, false
+  end
   if ui.gvarWalkDone then
     -- Inside the widget's call the walk's own findings are kept (stepGvarWalk). They name the first
-    -- line of EVERY variable, whichever two are configured, so a changed variable is answered from
+    -- two lines of EVERY variable, whichever two are configured, so a changed variable is answered from
     -- them without reading the model again.
     if ui.gvarUsed ~= nil then return Setup.conflictsFromUsed(ui.gvarUsed, ui.config) end
     return ui.gvarConflicts
@@ -503,6 +510,10 @@ local function markValue(key, value)
       ui.gvarWalkDone = false
       ui.gvarNamesDone = false
     end
+  elseif key == "value_ch" or key == "bank_ch" then
+    -- Which line is the set-up's own depends on the channel. The line drawn while the variables were
+    -- read follows at once; any other warning is brought up to date at the page's next build.
+    if hostedVisit() then refreshGvarNote() else ui.gvarWalkDone = false end
   end
   ui.runtime.markValueChanged()
 end

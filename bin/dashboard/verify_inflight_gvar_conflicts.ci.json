@@ -1,0 +1,8 @@
+{
+  "id": "inflight-gvar-conflicts",
+  "name": "In-flight tuning variables in use",
+  "commands": [
+    "lua5.3 bin/dashboard/verify_inflight_gvar_conflicts.lua"
+  ],
+  "step": "Check that the warning about a variable in use leaves the setup's own lines out"
+}
