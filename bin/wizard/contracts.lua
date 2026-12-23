@@ -5775,6 +5775,205 @@ return function(h)
     for _,m in ipairs(q.sent) do if m.command==68 then reboot=true end end
     check(reboot,"S11 the telemetry restart goes out with the servos connected")
   end)
+  -- Visits opened the way the Suite menu opens them. The cases above build a step's cards themselves; on
+  -- this route the wizard's own tick builds every card, and with it runs every gate in front of them.
+  local function menuSettle(w)
+    for _=1,3000 do
+      h.measure("contract wakeup",function() w:tick() end);h.pump();h.advance(1)
+      if w.error then break end
+      if w.ready and w.cards and not w.buildRequested and not w.transition and not w.rebootPhase
+        and w.bus:idle() and w:cleanupLeft()==0 and w:usable() then return w end
+    end
+    check(false,"MENU the wizard settles on step "..tostring(w.step).." ("..tostring(w.error)..")")
+    return w
+  end
+  local function confirmCard(w)
+    for _,row in ipairs(w.cards[w.card].rows) do
+      if row.kind=="toggle" and row.get()==1 then row.set(2) end
+    end
+    w:next();return menuSettle(w)
+  end
+  local function openMenu(id)
+    q.messages,q.sent={},{}
+    local w=menuSettle(h.beginWorld({menu={getCurrentMenuId=function() return id end}}))
+    check(w.modelPreparationCard,"MENU the visit starts with the radio model")
+    return confirmCard(w)
+  end
+  -- A step on its own from its menu entry, or reached through the step menu of Complete setup.
+  local function openStep(way,step)
+    local w
+    if way=="alone" then w=openMenu(string.format("helicopter_setup_step_%02d_page",step))
+    else
+      w=openMenu("helicopter_setup_page")
+      w:openStepMenu();w:jumpToStep(step);menuSettle(w)
+    end
+    check(w.returnToSuite and (w.singleStep==true)==(way=="alone"),"MENU "..way.." enters as the menu does")
+    eq(w.step,step,"MENU "..way.." opens the step")
+    if w.preparationCard then confirmCard(w) end
+    return w
+  end
+  local function toCard(w,title)
+    for _=1,20 do
+      if w.cards[w.card].title==title or w.card==#w.cards then break end
+      local card=w.card;w:next();menuSettle(w)
+      if w.card==card then break end
+    end
+    eq(w.cards[w.card].title,title,"MENU the walk reaches the card")
+    return w.cards[w.card]
+  end
+  local function rowOf(card,label)
+    for _,row in ipairs(card.rows) do if row.label==label then return row end end
+    error("Missing row: "..tostring(label))
+  end
+  local function restarts()
+    local n=0
+    for _,m in ipairs(q.sent) do if m.command==68 then n=n+1 end end
+    return n
+  end
+  local function telemetryProtocol(w,id)
+    local row=rowOf(toCard(w,L.cardTelemetryProtocol),L.protocol)
+    for n,entry in ipairs(w:telemetryProtocols()) do if entry[1]==id then row.set(n) end end
+    eq(w.data.esc_sensor_config.protocol,id,"MENU the telemetry protocol is chosen")
+    menuSettle(w)
+  end
+  for _,way in ipairs({"alone","jumped"}) do
+    case("S11.own-restart-shows-no-servo-card-"..way,function()
+      local tag="S11 "..way..": "
+      local function onCard(w,title,what)
+        check(not w.entryRebootGate,tag..what.." shows no servo card")
+        eq(w.cards[w.card].title,title,tag..what.." leaves the pilot on the card")
+      end
+      -- The protocol, chosen by hand; it takes a port, so the port card follows.
+      local w=openStep(way,11)
+      telemetryProtocol(w,2)
+      check(w.rebootPending,tag.."the protocol owes a restart")
+      onCard(w,L.cardTelemetryProtocol,"choosing the protocol")
+      w:next();menuSettle(w)
+      onCard(w,L.port,"Continue after the protocol")
+      -- Another port, then Continue.
+      local port=rowOf(w.cards[w.card],L.port)
+      if #port.values>1 then port.set(port.get()==1 and 2 or 1) end
+      w:next();menuSettle(w)
+      onCard(w,L.telemetryCheck,"Continue after the port")
+      -- The restart the step owes goes out from its own button, without a question about the servos.
+      q.sent={};w:reboot();menuSettle(w)
+      eq(restarts(),1,tag.."the step restarts the flight controller")
+      if w.preparationCard then confirmCard(w) end
+      onCard(w,L.telemetryCheck,"the restart")
+      -- The two-way link of an ESC the wizard can program.
+      w=openStep(way,11);telemetryProtocol(w,9)
+      local link=rowOf(toCard(w,L.escLink),L.escUseHalfDuplex)
+      link.set(link.get()==1 and 2 or 1);menuSettle(w)
+      check(w.rebootPending,tag.."the two-way link owes a restart")
+      onCard(w,L.escLink,"switching the two-way link")
+      -- A Power card saves the whole step on its way out; the restart stays owed.
+      w=openStep(way,11);telemetryProtocol(w,2)
+      local source=rowOf(toCard(w,L.powerSources),L.voltageSource)
+      source.set(source.get()==1 and 2 or 1)
+      w:next();menuSettle(w)
+      check(not next(w.dirty) and w.rebootPending,tag.."the Power card saved, the restart is still owed")
+      onCard(w,L.packTable,"a saved Power card")
+      -- Another throttle range route after a range sent to the ESC (the range holds its own exception).
+      w=openStep(way,11)
+      w:touch("motor_config",true);w.escRangeExpected={}
+      w:escRefresh();menuSettle(w)
+      w.escRangeExpected=nil;w:escRefresh();menuSettle(w)
+      check(not w.entryRebootGate,tag.."leaving the ESC range route shows no servo card")
+    end)
+    case("S11.found-wiring-restarts-"..way,function()
+      -- A found wiring is kept and Continue restarts at once: no card in between.
+      local w=openStep(way,11)
+      toCard(w,L.telemetryCheck)
+      w.trial={api="esc_sensor_trial",untilAt=getTime()+6000,due=getTime()+6000,config="esc_sensor_config",
+        keys={"half_duplex","pin_swap"},before={half_duplex=0,pin_swap=0}}
+      w:trialReply({state=2,half_duplex=1,pin_swap=1})
+      check(w.trial and w.trial.success and w.rebootPending,"S11 "..way..": the found wiring owes a restart")
+      w.buildRequested=true;w:rebuild();menuSettle(w)
+      check(not w.entryRebootGate,"S11 "..way..": a found wiring shows no servo card")
+      q.sent={};w:next();menuSettle(w)
+      eq(restarts(),1,"S11 "..way..": Continue restarts with the found wiring")
+    end)
+  end
+  case("S11.earlier-restart-still-asks-for-the-servos",function()
+    -- Owed before the visit: the flight controller reports it when the step is opened from its menu entry.
+    local spec,at=h.api("status").fields,1
+    for _,f in ipairs(spec) do
+      if f[1]=="reboot_required" then break end
+      at=at+(f[2]=="U32" and 4 or f[2]=="U16" and 2 or 1)
+    end
+    for _,step in ipairs({11,13}) do
+      local tag="S"..step.." owed before: "
+      h.setRebootRequired(true)
+      local w=openMenu(string.format("helicopter_setup_step_%02d_page",step))
+      check(w.entryRebootGate and w.cards[1].title==L.pendingReboot,tag.."the restart card comes first")
+      eq(next(w.holds),nil,tag.."nothing is held behind it")
+      w.buildRequested=true;w:rebuild();menuSettle(w)
+      check(w.entryRebootGate,tag.."a rebuild keeps the restart card")
+      q.sent={};w:next();menuSettle(w)
+      check(w.entryRebootGate and restarts()==0,tag.."no restart before both answers")
+      for _,row in ipairs(w.cards[1].rows) do row.set(2) end
+      h.setRebootRequired(false)
+      w:next();menuSettle(w)
+      eq(restarts(),1,tag.."both answers restart the flight controller")
+      check(not w.entryRebootGate,tag.."the restart is done")
+      if w.preparationCard then confirmCard(w) end
+      eq(w.card,1,tag.."the step starts at its first card")
+      if step==11 then
+        telemetryProtocol(w,2)
+        check(not w.entryRebootGate,tag.."a later restart of the step itself asks nothing")
+      end
+    end
+    h.setRebootRequired(false)
+  end)
+  case("S11.jump-whose-save-owes-a-restart-asks",function()
+    -- The Motor step's save switches the ESC telemetry feature on, which owes a restart only then: the
+    -- jump was allowed, and the step behind the connection gate asks for the servos.
+    local w=openStep("jumped",9)
+    w.data.esc_sensor_config.protocol=2
+    w.data.feature_config.enabledFeatures=w.data.feature_config.enabledFeatures & (~(1<<27))
+    w:touch("motor_config")
+    check(not w.rebootPending,"S09 nothing is owed before the save")
+    w:openStepMenu();w:jumpToStep(13)
+    check(w.confirmExit,"S09 the jump offers Save or Discard")
+    w:resolveExit(true);menuSettle(w)
+    eq(w.step,13,"S13 the jump arrives")
+    check(w.rebootPending and w.entryRebootGate,"S13 a restart the save owes asks for the servos")
+  end)
+  case("S11.back-past-connect-asks-again",function()
+    -- The step's own restart, taken back past Connect: there and further on the servos are asked about.
+    for _,target in ipairs({10,9}) do
+      local tag="S11 back to "..target..": "
+      local w=openStep("jumped",11);telemetryProtocol(w,2)
+      w:openStepMenu();w:jumpToStep(target)
+      check(w.confirmExit,tag.."the change offers Save or Discard")
+      w:resolveExit(true);menuSettle(w)
+      if w.preparationCard then confirmCard(w) end
+      eq(w.step,target,tag.."the step before opens")
+      check(w.rebootPending,tag.."the restart is still owed")
+      w:openStepMenu();w:jumpToStep(12)
+      eq(w.step,target,tag.."no jump past Connect before the restart")
+      w:closeStepMenu();menuSettle(w)
+      if target==9 then w.card=#w.cards;w:next();menuSettle(w) end
+      eq(w.step,10,tag.."forward stops at Connect")
+      eq(w.cards[1].title,L.cardRestart,tag.."Connect asks for the restart")
+      check(not w.checks.unplugged,tag.."the servos are asked about anew")
+      q.sent={};w:next();menuSettle(w)
+      check(w.step==10 and restarts()==0,tag.."Connect waits for the answer")
+      -- Put straight into the step behind it, the owed restart is no longer the step's own.
+      w:navigate(11,1);menuSettle(w)
+      check(w.entryRebootGate,tag.."the restart taken along asks for the servos")
+    end
+  end)
+  case("S11.own-restart-survives-a-reload",function()
+    -- A lost link and the reload after it: the restart is still the step's own.
+    local w=openStep("alone",11);telemetryProtocol(w,2)
+    _G.rfsuite.session.fblConnected=false;w:tick()
+    _G.rfsuite.session.fblConnected=true;w:tick()
+    eq(w.error,"link","S11 the lost link asks for a reload")
+    w:retry();menuSettle(w)
+    if w.preparationCard then confirmCard(w) end
+    check(w.rebootPending and not w.entryRebootGate,"S11 the reload shows no servo card")
+  end)
   case("S11.power-card-saves-before-the-next",function()
     local w=world();settle(w);w.step=11;w.rebootPending=nil
     local cards=step(w,"escTelemetry");w.cards=cards

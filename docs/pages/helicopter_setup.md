@@ -207,7 +207,9 @@ type/rate checked before entering their holds. Level and Blade pitch ask for the
 unplugged instead of the blades removed, because measuring may take the blades. Motor tests retain their own gates.
 These confirmations do not validate the mechanics. An existing restart requirement
 is handled before direct entry to ESC telemetry or to a test after the connection gate: remove blades,
-unplug servos, restart, then confirm the test prerequisites.
+unplug servos, restart, then confirm the test prerequisites. A restart that a setting of the open
+step itself asks for, such as the protocol, the port or half-duplex in ESC telemetry, shows no such
+card: the servos were connected in step 10 and stay connected.
 
 | Control | What it does |
 | --- | --- |
@@ -538,7 +540,7 @@ Returning to a physical-check step requires fresh answers.
 
 The connection gate batches the initial restart. Receiver wiring and ESC
 telemetry can need their own restart, as in the Configurator sequence; ESC
-telemetry restarts before the connection gate, while the servos are still unplugged. Unsupported
+telemetry comes after the connection gate and restarts with the servos connected. Unsupported
 automatic wiring/alignment commands do not prevent using the manual settings.
 If automatic board alignment is refused, the status line explicitly asks for the
 angles to be entered manually; that refusal does not change the current angles.

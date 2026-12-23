@@ -78,10 +78,11 @@ local function u16(p,v) p[#p+1],p[#p+2] = v & 255,(v >> 8) & 255 end
 local modules = {}
 local function api(name) if not modules[name] then modules[name] = load("tasks/msp/api/" .. name .. ".lua") end; return modules[name] end
 local lockDisabled, statusServoCount, recordFault = true, 4, nil
+local rebootRequired = false
 local function status()
   local values = { sensor_status = 3, pid_profile_count = 3, control_rate_profile_count = 3,
     motor_count = 2, servo_count = statusServoCount, current_pid_profile_index = 1, current_control_rate_profile_index = 2,
-    arming_disable_flags = lockDisabled and (1 << 16) or 0 }
+    arming_disable_flags = lockDisabled and (1 << 16) or 0, reboot_required = rebootRequired and 1 or 0 }
   local p = {}
   for _, f in ipairs(api("status").fields) do
     local n = f[2] == "U32" and 4 or f[2] == "U16" and 2 or 1
@@ -260,7 +261,8 @@ do
   check(steps[1].doneWhen() == false, "MENU another FC's record never marks a tile")
   session.helicopterSetupHistory = kept
 end
-local function beginWorld()
+-- With a menu, the wizard is opened the way the Suite opens it: a step entry, or Complete setup.
+local function beginWorld(ctx)
   q.messages,q.sent = {},{}
   local w = load(PATH .. "controller.lua").new(runtime,load(PATH .. "transport.lua"),H,L)
   w.i18n=i18n
@@ -268,7 +270,7 @@ local function beginWorld()
   w.scheme=SCHEME;w.palette=load("lib/color_schemes.lua").colors(SCHEME)
   w.newAttitudeView=load(PATH .. "attitude_view.lua").new
   w.newServoCard=load(PATH .. "servo_grid.lua").append
-  load(PATH .. "forms.lua").attach(w,load("lib/port_labels.lua"));load(PATH .. "workflow.lua").attach(w);load(PATH .. "navigation.lua").attach(w)
+  load(PATH .. "forms.lua").attach(w,load("lib/port_labels.lua"));load(PATH .. "workflow.lua").attach(w);load(PATH .. "navigation.lua").attach(w,ctx)
   load(PATH .. "esc_link.lua").attach(w,load("lib/esc_params.lua"),load("lib/esc_status.lua"))
   w.requestRebuild = function() w.rebuilds = (w.rebuilds or 0)+1 end
   -- Controller-only worlds have no telemetry poller: both packed FC state words are live.
@@ -1470,6 +1472,7 @@ local contractCases=assert(loadfile("bin/wizard/contracts.lua"))()({
   fixtures=fixtures,advance=function(value) ticks=ticks+value end,
   beginWorld=beginWorld,mutation=mutation,
   setServoCount=function(count) statusServoCount=count end,
+  setRebootRequired=function(value) rebootRequired=value;fixtures[101]=status() end,
   setLegacyMixer=function(value) legacyMixer=value end,
   setFailCommand=function(value) failCommand=value end,
   setRecordFault=function(value) recordFault=value end,
