@@ -26,7 +26,7 @@
     "src/rfsuite/app/pages/helicopter_setup/steps/finish.lua": "eed712e27728e9e1582b0ab23b4f2b5b6a07a4b709bbf8a62af263cc7c7d0e28",
     "src/rfsuite/app/pages/helicopter_setup/steps/governor.lua": "2fb4f03958217be9d38e7f4fe3c12865331cec3e49c31628027364caa7c6838f",
     "src/rfsuite/app/pages/helicopter_setup/steps/gyro.lua": "934b4990c6eae2c40a352551325e9b866607ade22208427f0ab7e7f5af0a59d8",
-    "src/rfsuite/app/pages/helicopter_setup/steps/level.lua": "6a318a5534dedf1039c3b56e2f85025cc3f145705cafc1a5152fb6c1e1110d74",
+    "src/rfsuite/app/pages/helicopter_setup/steps/level.lua": "dccdaa9a2e4e862e6635d195cd2e85e133a40e5c91630db0f52f3eeebd9e5cbf",
     "src/rfsuite/app/pages/helicopter_setup/steps/modes.lua": "8686fbe9b632f1df53406b2d42c903f66355743f2d7c1e1289867fe2d4ec5b53",
     "src/rfsuite/app/pages/helicopter_setup/steps/motor.lua": "86e24e10ffeb7096f26e5815a889dd503366be64e7f46320dfbb5dcaed3a9ca7",
     "src/rfsuite/app/pages/helicopter_setup/steps/pitch.lua": "0e85a424aaed649eb347aeef420a78c097a1ae0a4566038d365ec3c24f4ce464",

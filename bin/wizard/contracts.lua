@@ -5974,6 +5974,40 @@ return function(h)
     if w.preparationCard then confirmCard(w) end
     check(w.rebootPending and not w.entryRebootGate,"S11 the reload shows no servo card")
   end)
+  case("S15.motor-unplugged-holds-the-step",function()
+    -- Walked into from Control directions, the step's own first card asks for the motor.
+    local w=openStep("jumped",14)
+    for _,key in ipairs({"control1","control2","control4"}) do w.checks[key]=true end
+    w.card=#w.cards;w:next();menuSettle(w)
+    eq(w.step,15,"S15 walked: the step opens")
+    eq(w.cards[w.card].title,L.motorOffTitle,"S15 walked: the motor card comes first")
+    check(not w.preparationCard,"S15 walked: no preparation card")
+    w:next();menuSettle(w)
+    eq(w.cards[w.card].title,L.motorOffTitle,"S15 walked: Continue waits for the answer")
+    eq(w.message,L.confirmCheck,"S15 walked: the status line says what is missing")
+    eq(next(w.holds),nil,"S15 walked: no servo is held before the answer")
+    confirmCard(w)
+    eq(w.cards[w.card].title,L.cardSwashTrims,"S15 walked: the answer opens the trims")
+    check(next(w.holds)~=nil,"S15 walked: the trims hold the swash")
+    -- Back in front of the card and forward again: the answer still stands within the visit.
+    w:back();menuSettle(w);w:next();menuSettle(w)
+    eq(w.cards[w.card].title,L.cardSwashTrims,"S15 walked: the answer is asked once per visit")
+    -- Opened alone or jumped to, the preparation card has asked it.
+    for _,way in ipairs({"alone","jumped"}) do
+      for _,step in ipairs({15,16}) do
+        local tag="S"..step.." "..way..": "
+        local v
+        if way=="alone" then v=openMenu(string.format("helicopter_setup_step_%02d_page",step))
+        else v=openMenu("helicopter_setup_page");v:openStepMenu();v:jumpToStep(step);menuSettle(v) end
+        check(v.preparationCard,tag.."the preparation card comes first")
+        eq(v.cards[1].rows[1].label,L.motorUnplugged,tag.."it asks for the motor")
+        v:next();menuSettle(v)
+        check(v.preparationCard and next(v.holds)==nil,tag.."nothing opens or moves before the answer")
+        confirmCard(v)
+        check(v.checks.motorUnplugged and not v.preparationCard,tag.."the answer opens the step")
+      end
+    end
+  end)
   case("S11.power-card-saves-before-the-next",function()
     local w=world();settle(w);w.step=11;w.rebootPending=nil
     local cards=step(w,"escTelemetry");w.cards=cards
