@@ -332,16 +332,20 @@ function M.new(runtime, transport, mathModule, labels)
   -- has none, or an old one, from a link that has only just come back. A refused block is a
   -- failure the pilot can retry once the model is disarmed; nothing is sent before then.
   function w:blockArming()
+    -- The write below rests on this answer itself: an instruction-limit stop can lose the handling
+    -- of the reply, and the write behind it would go out unasked.
+    local disarmed = false
     self:read("boxids", function(d) self.data.boxids = d end)
     self:read("status", function(d)
       local armed = self:fcArmed(d)
+      disarmed = armed == false
       if self.logDebug then self:log("debug", "arming block check, armed %s", tostring(armed)) end
       if armed ~= false then
         if self.logInfo then self:log("info", "arming block refused, armed %s", tostring(armed)) end
         self:fail("arming_disable", "armed")
       end
     end)
-    self:write("arming_disable", { disabled = true })
+    self:write("arming_disable", function() return disarmed and { disabled = true } end)
   end
   function w:retry()
     if self.memoryStop then return end
