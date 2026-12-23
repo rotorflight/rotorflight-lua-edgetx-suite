@@ -110,7 +110,12 @@ local state = {
   valueChanged = false,
   changedAt = nil,
   forgetAtIdle = false,
+  forgetAt = 0,
 }
+
+-- The flight controller reports an adjustment for 3 s, so this long after a lost link the one that was
+-- standing then is over in any case.
+local REPORT_OVER_SECONDS = 3.0
 
 local function nowSeconds()
   if type(getTime) == "function" then
@@ -332,6 +337,17 @@ function M.wakeup()
   local functionId, value = report[1], report[2]
   if functionId == nil or value == nil then return end
 
+  if state.forgetAtIdle and now >= state.forgetAt then
+    -- What stands here is still the report from before the loss, unless a new one has just come: that one
+    -- differs, or it is the same step made again and says so with its next row.
+    local same = functionId == state.functionId and value == state.value
+    state.functionId, state.value, state.forgetAtIdle, state.idleSeen = nil, nil, false, true
+    if same then
+      suite.adjustmentReport = nil
+      return
+    end
+  end
+
   -- Nothing is being adjusted. Do not announce, and do not remember it as a change either --
   -- the flight controller reports 0 between adjustments, and announcing that would put a
   -- spurious "0" after every one of them.
@@ -396,8 +412,9 @@ end
 --- The link was lost, so the next one may be another flight controller, or the same flight going on.
 --
 -- The last adjustment is forgotten, and the first one on the next link is announced even where it
--- repeats it. One that was still being reported as the link went is kept until a 0 is read: reported
--- unchanged after a dropout it is the same one and says nothing, while a different one is new.
+-- repeats it. One that was still being reported as the link went is kept until a 0 is read or
+-- REPORT_OVER_SECONDS have gone by: reported unchanged after a dropout it is the same one and says
+-- nothing, while a different one is new.
 function M.linkLost()
   local suite = _G.rfsuite
   local report = suite and suite.adjustmentReport
@@ -405,6 +422,7 @@ function M.linkLost()
     selection, selectionOwner = nil, nil
     state.functionChanged, state.valueChanged, state.changedAt = false, false, nil
     state.forgetAtIdle = true
+    state.forgetAt = nowSeconds() + REPORT_OVER_SECONDS
     return
   end
   M.reset()

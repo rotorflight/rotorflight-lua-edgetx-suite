@@ -13,6 +13,7 @@
 --     one of the old pack, and also when the link went while that one was still being reported;
 --   * the frame counters start again with the new pack, with no gap counted for its first frame,
 --     whatever its number;
+--   * the same where the new pack's first report is that very adjustment, with no 0 before it;
 --   * a gap of 1 s changes nothing: no second announcement, the count goes on;
 --   * a gap of 3 s in one flight does not announce an adjustment that is still being reported again,
 --     but one made during the gap is announced;
@@ -177,6 +178,18 @@ do
   check(w:said(42) == 2, "pack changed while the report stood: announced again", w:said(42))
 end
 
+for _, widget in ipairs({ false, true }) do
+  local w = newWorld({ widget = widget })
+  firstPack(w)
+  w:lost(3)
+  if widget then w.linkLost() end
+  w:lost(5)
+  w:newPack()
+  w:fly(3, 5, 42)
+  check(w:said(42) == 2, (widget and "dashboard, " or "")
+    .. "pack changed, the same adjustment is the first report: announced", w:said(42))
+end
+
 do
   local w = newWorld()
   firstPack(w)
@@ -200,7 +213,7 @@ do
   local w = newWorld()
   firstPack(w)
   w:lost(3)
-  w:fly(2, 5, 42)
+  w:fly(1.5, 5, 42) -- longer than the flight controller goes on reporting it (3 s after the step)
   check(w:said(42) == 1, "a gap of 3 s in one flight: a report still standing is not announced again", w:said(42))
   w:fly(3)
   w:fly(3, 5, 43)
