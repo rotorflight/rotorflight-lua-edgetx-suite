@@ -502,11 +502,12 @@ end
 --
 -- The radio does not call this script while a tool is open, so a pack changed meanwhile is a link this
 -- script never saw go. After a pause that long the teller starts afresh as well; the decoder sees such a
--- gap itself (beginPass in telemetry_bg/drain.lua).
+-- gap itself (beginPass in telemetry_bg/drain.lua). The pause is measured from the end of the pass
+-- before, so a pass that the radio itself spread over seconds is none.
 local LINK_LOST_SECONDS = 2
 local linkDownSince = nil
 local linkEnded = true     -- nothing to reset before a link has been up
-local lastPassAt = nil
+local lastPassEndedAt = nil
 
 local function linkIsDown()
   if type(getRSSI) ~= "function" then return false end
@@ -520,9 +521,9 @@ local function resetTeller(why)
 end
 
 local function watchLink(now)
-  local paused = lastPassAt ~= nil and (now - lastPassAt) >= LINK_LOST_SECONDS
-  lastPassAt = now
-  if paused then resetTeller("the script was paused") end
+  if lastPassEndedAt ~= nil and (now - lastPassEndedAt) >= LINK_LOST_SECONDS then
+    resetTeller("the script was paused")
+  end
 
   if not linkIsDown() then
     linkDownSince, linkEnded = nil, false
@@ -599,6 +600,7 @@ local function run()
   -- protected as one, for the same reason as the decode (stepDone above).
   local now = nowSeconds()
   stepDone("pass", pcall(pass, now))
+  lastPassEndedAt = nowSeconds()
 end
 
 return { run = run }

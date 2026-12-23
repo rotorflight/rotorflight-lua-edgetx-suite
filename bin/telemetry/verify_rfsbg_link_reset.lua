@@ -15,6 +15,9 @@
 --   * a gap of 1 s changes nothing: no second announcement, the count goes on;
 --   * a gap of 3 s in one flight does not announce an adjustment that is still being reported again;
 --   * a pack changed while the radio held the script (a tool was open): announced as well;
+--   * a pass that takes 3 s itself is no such pause: a report still standing is not joined anew;
+--   * the dashboard's own pass (tasks/events/telemetry_bg/tasks.lua), which resets the same teller: a
+--     report that stood when the link went does not silence the next pack's first adjustment either;
 --   * a radio that answers no link strength runs as before;
 --   * the start without a link, and a long time without one, reset nothing over and over.
 -- Exit status: 0 green, 1 a FAIL line was printed.
@@ -52,6 +55,7 @@ local function newWorld(opts)
   getShmVar = function(id) return shm[id] or 0 end
   setShmVar = function(id, v) shm[id] = v end
   crossfireTelemetryPop = function()
+    if w.slowPass then w.ticks, w.slowPass = w.ticks + w.slowPass, nil end
     local f = table.remove(w.frames, 1)
     if f then return 0x88, f end
     return nil
@@ -65,6 +69,7 @@ local function newWorld(opts)
     ["lib/preferences.lua"] = { load = function()
       return { audio_events = { adjustment_events = true }, general = { debug_level = "debug" } }, true
     end },
+    ["tasks/events/telemetry_bg/smart.lua"] = { wakeup = function() end, reset = function() end },
     ["lib/log.lua"] = { emit = function() end, recording = function() return false end,
       wanted = function(level) return level == "debug" end,
       emitf = function(_, _, fmt, ...) w.debugLines[#w.debugLines + 1] = string.format(fmt, ...) end },
@@ -79,7 +84,16 @@ local function newWorld(opts)
     end
     return loadfile("src/rfsuite/" .. relative)
   end
-  local script = assert(loadfile("src/functions/rfsbg.lua"))()
+  local script
+  if opts.widget then
+    _G.rfsuite = { session = {}, preferences = { audio_events = { adjustment_events = true }, general = {} } }
+    loadScript(CORE .. "lib/require.lua")()
+    local tasks = loadScript(CORE .. "tasks/events/telemetry_bg/tasks.lua")()
+    script = { run = tasks.wakeup }
+    w.linkLost = tasks.reset
+  else
+    script = assert(loadfile("src/functions/rfsbg.lua"))()
+  end
 
   -- `s` seconds with the link up and the flight controller sending its adjustment row.
   function w:fly(s, fun, val)
@@ -194,6 +208,31 @@ for _, standing in ipairs({ false, true }) do
   w:fly(3)
   w:fly(3, 5, 42)
   check(w:said(42) == 2, "pack changed while a tool was open" .. (standing and ", the report standing" or "")
+    .. ": announced again", w:said(42))
+end
+
+do
+  local w = newWorld()
+  firstPack(w)
+  w:fly(3)
+  w.slowPass = 300
+  w:fly(0.5, 5, 43)
+  w:fly(2.5, 5, 43)
+  check(w:said(43) == 1, "a pass that takes 3 s: the adjustment made then is announced", w:said(43))
+end
+
+for _, standing in ipairs({ false, true }) do
+  local w = newWorld({ widget = true })
+  firstPack(w)
+  check(w:said(42) == 1, "dashboard, control: announced on the first pack", w:said(42))
+  if not standing then w:fly(3) end
+  w:lost(3)
+  w.linkLost() -- tasks/events/runtime.lua resets its runners once the link has been down for 2 s
+  w:lost(2)
+  w:newPack()
+  w:fly(3)
+  w:fly(3, 5, 42)
+  check(w:said(42) == 2, "dashboard, pack changed" .. (standing and " while the report stood" or "")
     .. ": announced again", w:said(42))
 end
 
