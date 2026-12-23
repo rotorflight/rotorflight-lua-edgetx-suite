@@ -15,7 +15,8 @@
 --     a host whose passes come a second or more apart;
 --   * one that never loads does not keep another that failed once from being asked for again;
 --   * a call that asks for a module does nothing else;
---   * the instruction limit stopping one of the first calls at any point: the fuel is right afterwards.
+--   * the instruction limit stopping one of the first calls at any point, with every module there and with
+--     one that never loads, and stopping the call in which a late one loads: the fuel is right afterwards.
 -- Exit status: 0 green, 1 a FAIL line was printed.
 local checks, failures = 0, 0
 local function check(ok, label, detail)
@@ -147,6 +148,27 @@ for _, step in ipairs({ 0.1, 1.5 }) do
   check(w.loads[SENSORS] == 3 and w.loads[RESERVE] == 3, label .. ": both are asked for until they load",
     tostring(w.loads[SENSORS]) .. "/" .. tostring(w.loads[RESERVE]))
   check(w:handed().fuel == expected, label .. ": the fuel is handed over", w:handed().fuel)
+end
+
+-- The call in which a module loads at last is stopped at any point, while another one never loads.
+for _, late in ipairs({ API, RESERVE, SENSORS }) do
+  local cuts, wrong = 0, 0
+  for count = 1, 400 do
+    local w = newWorld({ [late] = 2, [LOG] = math.huge })
+    while (w.loads[late] or 0) < 2 do w:run(w.step) end
+    -- Up to the call before the one that asks for it again: a trial world tells how many that are.
+    local trial = newWorld({ [late] = 2, [LOG] = math.huge })
+    local calls = 0
+    while (trial.loads[late] or 0) < 3 do trial:run(trial.step); calls = calls + 1 end
+    w = newWorld({ [late] = 2, [LOG] = math.huge })
+    for _ = 1, calls - 1 do w:run(w.step) end
+    if not w:cut(count) then break end
+    cuts = cuts + 1
+    w:run(8)
+    if w:handed().fuel ~= expected or w:handed().board ~= true then wrong = wrong + 1 end
+  end
+  check(cuts > 20, late .. " late, stopped by the instruction limit: control, calls were stopped", cuts)
+  check(wrong == 0, late .. " late, stopped by the instruction limit: the fuel is right afterwards", wrong .. " of " .. cuts)
 end
 
 do

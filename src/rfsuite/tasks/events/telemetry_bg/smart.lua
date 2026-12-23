@@ -635,10 +635,13 @@ local function publishTelemetryValue(sid, value, unit, sensorName, cacheValueKey
 end
 
 local function takeLoaded()
-  Sensors, MspRuntime, Log = loaded[1], loaded[2], loaded[3]
-  ApiVersion, Reserve = loaded[4], loaded[5]
-  -- Built from the version check too, which is not among the values it is compared by.
-  smartConfig = nil
+  if ApiVersion ~= loaded[4] then
+    -- Built from the version check too, which is not among the values it is compared by. Dropped first,
+    -- so that a call stopped in between finds the two still different and does both again.
+    smartConfig = nil
+    ApiVersion = loaded[4]
+  end
+  Sensors, MspRuntime, Log, Reserve = loaded[1], loaded[2], loaded[3], loaded[5]
 end
 
 -- Asks for one module that is not loaded yet and returns true, or returns false where none is due.
@@ -652,27 +655,27 @@ end
 -- The missing ones are asked for in turn, so one that is not on the card does not keep the others
 -- from being asked for. Where to go on and the wait are set before the load, which may raise. The
 -- instruction limit can stop the call at any line, so nothing here counts on two lines having run
--- together: whether all are there is read from `loaded`, and they are taken from it once more then.
+-- together: what is there is read from `loaded`, and taken from it again on every step.
 local function loadStep(now)
   if not firstRound and (retriedLastCall or now < loadRetryAt) then
     retriedLastCall = false
     return false
   end
+  takeLoaded()
   local i = nextModule
   for _ = 1, #MODULES do
     if not loaded[i] then break end
     i = i % #MODULES + 1
   end
   if loaded[i] then
-    takeLoaded()
     allLoaded = true
     return false
   end
   local again = not firstRound
   retriedLastCall = again
   loadRetryAt = now + LOAD_RETRY_SECONDS
+  if i == #MODULES then firstRound = false end
   nextModule = i % #MODULES + 1
-  if nextModule == 1 then firstRound = false end
 
   local mod = loadModule(MODULES[i])
   if not mod then return true end
