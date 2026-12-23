@@ -29,9 +29,9 @@
 -- the tool, twice in one session; a first save cut off in its temporary file does not stop the next
 -- one; a card that carries only the former file is read and written; a file that does not compile gives
 -- the defaults and is replaced; a zero-byte settings or former file is read once, not again and again.
--- A card silent at the load cannot be told from a fresh card: a save before the next read writes the
--- defaults over its settings, which is declared, while the dashboard alone reads the file again once the
--- card lists it and its tile then saves the pilot's values. An empty former file is a fresh card and its
+-- A card silent at the load and at the save cannot be told from a fresh card: that save writes the
+-- defaults over its settings, which is declared. One that lists the file again by the save is refused, and
+-- the dashboard reads the file again once the card lists it and its tile then saves the pilot's values. An empty former file is a fresh card and its
 -- first file is written. A persistent fault does not drop and rebuild the theme at each
 -- look. The background
 -- decoder (src/functions/rfsbg.lua) reads again after a load whose data chunk was stopped.
@@ -803,11 +803,9 @@ local function main()
     for _, fault in ipairs({ "unread", "silent" }) do
       for _, kind in ipairs({ "transient", "persistent" }) do
         local id = host .. "-" .. string.upper(fault)
-        -- Silent at the load and at the save: nothing can tell a fresh card from this one.
-        -- Silent at the load: nothing tells this card from a fresh one, and its settings are saved
-        -- as a fresh card's are (declared). Silent at the load and at the save: the same, and more so.
+        -- Silent at the load and at the save: nothing can tell a fresh card from this one (declared).
         local c = run(id, kind, { tool = host == "T", fault = fault,
-          declared = fault == "silent" and (kind == "persistent" and "both" or "load") or nil })
+          declared = fault == "silent" and kind == "persistent" and "both" or nil })
         record(id, kind, { c })
       end
     end
@@ -819,13 +817,13 @@ local function main()
   -- A first save cut off in its temporary file: no settings are on the card, and the next save writes.
   record("G-CUT-TMP-T", "guard", { run("G-CUT-TMP-T", "cut-off first save", { tool = true, cutTmp = true }) })
   -- Silent at the load, answering at the save: the settings are under the temporary name, or in the
-  -- former file. In the dashboard and the tool opened from it nothing tells this card from a fresh one,
-  -- and the save writes the defaults (declared). In the tool started from the Tools menu, which brings
+  -- former file. The former file is seen at the save, which is refused. Under the temporary name they look like a first save
+  -- cut off, in the dashboard and the tool opened from it, and the save writes the defaults (declared). In the tool started from the Tools menu, which brings
   -- a card across (config_store migration), the silent card counts as one that does not answer: the save
   -- is refused, and the tool opened again reads the settings.
   record("S-TMP-T", "transient", { run("S-TMP-T", "transient", { tool = true, fault = "silent", fullTmp = true, declared = "load" }) })
-  record("S-INI-D", "transient", { run("S-INI-D", "transient", { fault = "silent", legacy = true, declared = "load" }) })
-  record("S-INI-T", "transient", { run("S-INI-T", "transient", { tool = true, fault = "silent", legacy = true, declared = "load" }) })
+  record("S-INI-D", "transient", { run("S-INI-D", "transient", { fault = "silent", legacy = true }) })
+  record("S-INI-T", "transient", { run("S-INI-T", "transient", { tool = true, fault = "silent", legacy = true }) })
   record("T-SILENT-ST", "transient", { run("T-SILENT-ST", "transient", { tool = true, fault = "silent", migrate = true }) })
   record("S-TMP-ST", "transient", { run("S-TMP-ST", "transient", { tool = true, fault = "silent", fullTmp = true, migrate = true }) })
   record("S-INI-ST", "transient", { run("S-INI-ST", "transient", { tool = true, fault = "silent", legacy = true, migrate = true }) })

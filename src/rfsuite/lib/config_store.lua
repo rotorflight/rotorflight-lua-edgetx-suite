@@ -483,6 +483,11 @@ end
 
 --- Which file on the card is the store at `path`, for everything that has to know:
 ---
+--- Does the card list this store, or the former file beside it, with content? Asked of the directory alone, nothing is read.
+function M.listed(path)
+  return hasContent(path) or hasContent(M.legacyPath(path))
+end
+
 ---   "store"       the file under its own name, where it holds anything
 ---   "unread"      the same, or the unfinished file, but the card does not give it just now: nothing older
 ---                 may take its place

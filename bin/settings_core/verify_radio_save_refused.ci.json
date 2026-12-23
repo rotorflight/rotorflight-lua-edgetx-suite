@@ -1,0 +1,7 @@
+{
+  "id": "radio-save-refused",
+  "name": "A radio save the card has not taken leaves nothing behind",
+  "commands": [
+    "lua5.3 bin/settings_core/verify_radio_save_refused.lua"
+  ]
+}

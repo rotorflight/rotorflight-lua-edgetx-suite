@@ -6,10 +6,10 @@ return function(M, ctx, ui, section, values, fields, options)
     local prefs = ctx.preferences
     if type(prefs[section]) ~= "table" then prefs[section] = {} end
     local target = prefs[section]
-    if options and options.rollback then previous = {} end
+    previous = {}
     local function set(key, value)
       if value == M.UNSET then value = nil end
-      if previous then previous[key] = { value = target[key] } end
+      if previous[key] == nil then previous[key] = { value = target[key] } end
       target[key] = value
     end
     if fields then
@@ -32,8 +32,11 @@ return function(M, ctx, ui, section, values, fields, options)
   else
     ok, err, disposition = false, "unavailable", "refused"
   end
-  if not ok and previous then
-    for key, entry in pairs(previous) do ctx.preferences[section][key] = entry.value end
+  -- Not on the card: the values leave the table as well, or the next save of any page would write what the pilot has discarded.
+  -- They stay on the page. Where the card's answer is open they may be on it, and stay in the table too.
+  if not ok and (disposition ~= "unconfirmed" or options and options.rollback) then
+    for key, entry in pairs(previous or {}) do ctx.preferences[section][key] = entry.value end
+    if options and options.undo then options.undo() end
   end
   local modelFailure = ok and options and options.modelOk == false
   if modelFailure then ok, err = false, options.modelErr end

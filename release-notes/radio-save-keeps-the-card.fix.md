@@ -1,0 +1,2 @@
+- **A save of the radio's settings no longer replaces them with the defaults where the SD card did not list the settings file when they were read and lists it again: the save is refused, and the tool opened again reads the pilot's settings (`lib/preferences`)**
+- A radio save the card refused leaves its values on the page only, so a value that is then discarded is not written with the next save of another page (`lib/settings_core/radio_write`).

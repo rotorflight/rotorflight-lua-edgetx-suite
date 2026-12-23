@@ -1,0 +1,90 @@
+-- A save of the radio's settings that the card has not taken leaves nothing behind: the values stay on the page and are not
+-- written with the next save of another page, and settings that were read while the card did not list the file never take the
+-- place of the pilot's. The real settings library and the real writer on a stand-in card. Offline, from the repository root:
+--   lua5.3 bin/settings_core/verify_radio_save_refused.lua
+local checks, failures = 0, 0
+local function check(ok, label, got)
+  checks = checks + 1
+  if not ok then failures = failures + 1 print("FAIL " .. label .. ": " .. tostring(got)) end
+end
+local Stubs = assert(loadfile("bin/accounting/stubs/edgetx.lua"))()
+local FILE = "RFSUITE/user/preferences."
+
+local hidden, full = false, false -- the card does not list the file; the card takes no write
+local function session()
+  _G.rfsuite = nil
+  Stubs.install(".")
+  Stubs.reset()
+  local open, stat = io.open, fstat
+  io.open = function(path, mode, ...)
+    if full and mode == "w" then return nil, "full" end
+    if hidden and string.find(path, FILE, 1, true) and mode ~= "w" then return nil, "not there" end
+    return open(path, mode, ...)
+  end
+  _G.fstat = function(path, ...)
+    if hidden or not string.find(path, FILE, 1, true) then return stat(path, ...) end
+    local file = open(path, "rb")
+    if not file then return nil end
+    local size = file:seek("end")
+    file:close()
+    return { size = size }
+  end
+  loadScript("/SCRIPTS/RFSUITE/core/lib/require.lua", "bt")()
+  return _G.rfsuite.require("lib/preferences.lua"), _G.rfsuite.require("app/pages/settings/common.lua")
+end
+
+-- The file is not listed as the tool opens, and there again when a page is saved.
+Stubs.clearCard()
+local radio = session()
+local prefs = radio.load()
+prefs.general.debug_level, prefs.flightlog.min_seconds = "trace", 77
+assert(radio.save(prefs))
+radio = session()
+hidden = true
+prefs = radio.load()
+hidden = false
+check(prefs.general.debug_level ~= "trace", "read while the card did not list the file: the defaults (control)", prefs.general.debug_level)
+prefs.general.color_scheme = "dark"
+local ok, why = radio.save(prefs)
+check(ok == false and why == "unread", "not written over the settings the card lists again", tostring(ok) .. " " .. tostring(why))
+check(radio.save(prefs) == false, "nor at the second press")
+prefs = radio.load()
+check(prefs.general.debug_level == "trace" and prefs.flightlog.min_seconds == 77, "the pilot's settings are still there", prefs.general.debug_level)
+check(radio.save(prefs) == true, "read again they can be saved")
+
+-- A card without the file, new: written, and written again.
+Stubs.clearCard()
+radio = session()
+prefs = radio.load()
+prefs.general.debug_level = "info"
+check(prefs.absentAtLoad == true and radio.save(prefs) == true and radio.save(prefs) == true, "a new card takes the first save and the second")
+Stubs.clearCard()
+radio = session()
+prefs = radio.load()
+full = true
+check(radio.save(prefs) == false, "a new card that takes no write (control)")
+full = false
+check(radio.save(prefs) == true, "and takes it later")
+
+-- A save the card refuses, and the page is left with Discard: the next save of another page does not carry it.
+local Common
+for _, case in ipairs({ { "refused", true }, { "unconfirmed", false } }) do
+  Stubs.clearCard()
+  radio, Common = session()
+  prefs = radio.load()
+  prefs.general.color_scheme, prefs.localizations = "auto", prefs.localizations or {}
+  assert(radio.save(prefs))
+  local ctx = { preferences = prefs, reportSave = function() end }
+  function ctx.savePreferences() if full then return false, "io", case[1] end return radio.save(prefs) end
+  local ui = { config = { color_scheme = "dark" } }
+  full = true
+  Common.saveRadio(ctx, ui, "general", { color_scheme = "dark" })
+  full = false
+  check(ui.dirty == true and ui.config.color_scheme == "dark", case[1] .. ": the page keeps the value", ui.config.color_scheme)
+  Common.saveRadio(ctx, {}, "localizations", { temperature_unit = 1 })
+  local stored = radio.load().general.color_scheme
+  check((stored ~= "dark") == case[2], case[1] .. ": what the next save of another page stores", stored)
+end
+Stubs.releaseCard()
+print(string.format("radio save refused: %d checks, %d failures", checks, failures))
+os.exit(failures == 0 and 0 or 1)
