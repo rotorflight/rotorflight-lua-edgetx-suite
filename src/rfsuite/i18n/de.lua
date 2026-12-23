@@ -4072,7 +4072,7 @@ return {
         place_entry = "Eintrag",
         area_actions = "Schnellaktionen",
         none = "-",
-        help_message = "Welche Einträge das Schnellmenü zeigt und in welcher Reihenfolge. Ein Eintrag bleibt verborgen, wo er nicht passt; Akkuprofil ist immer der letzte.",
+        help_message = "Was das Schnellmenü zeigt und in welcher Reihenfolge: je Stelle erst der Bereich, dann der Eintrag. Seiten öffnen nur unscharf. Ein Eintrag bleibt verborgen, wo er nicht passt; Akkuprofil ist immer der letzte.",
         saved_title = "Gespeichert",
         saved_message = "Schnelleinstellungen gespeichert",
         save_error_title = "Fehler",

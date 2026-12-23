@@ -20,7 +20,18 @@ Always available.
 
 | Setting | What it does |
 | --- | --- |
-| Position 1 … Position 5 | The entry in that place of the quick menu, counted row by row, left to right. Each row offers every entry that can be placed — *ERASE BLACKBOX*, *IN-FLIGHT TUNING*, *BATTERY*, *MAIN MENU*, *FLIGHT LOG* — and a dash, which leaves the place empty. There is one row per entry, so every entry can be placed. Default: *ERASE BLACKBOX*, *IN-FLIGHT TUNING*, *BATTERY*, *MAIN MENU*; *FLIGHT LOG* is not in it until it is chosen here. |
+| Position 1 … Position 6: area | Where the entry in that place of the quick menu comes from; the places are counted row by row, left to right. *Quick actions* are the menu's own entries, *Flight Tuning*, *Setup*, *Tools* and *Settings* are pages of the suite. A dash leaves the place empty, and it then has no second row. |
+| Entry | What the place does or opens, out of the area above it. A place given another area starts on the first entry of it that no other place has. |
+
+| Area | Entries |
+| --- | --- |
+| Quick actions | *ERASE BLACKBOX*, *IN-FLIGHT TUNING*, *BATTERY*, *MAIN MENU* |
+| Flight Tuning | *PIDs*, *Rates*, *Tune Advisor*, *Governor*, and from *Advanced* *Filters* and *Rescue* |
+| Setup | *Telemetry*, *Alignment*, from *Mixer* *Trims*, from *Controls* *Modes*, *Adjustments* and *Failsafe*, from *Power* *Battery* |
+| Tools | *Copy Profiles*, *Select Profile*, *Flight Log*, and from *Diagnostics* *FBL Status*, *ELRS Link* and *System Status* |
+| Settings | *General*, from *Dashboard* *Theme*, from *Audio* *Volume* |
+
+As it comes, the menu holds *ERASE BLACKBOX*, *IN-FLIGHT TUNING*, *BATTERY* and *MAIN MENU*, in that order.
 
 Empty places are skipped, so the menu has no gaps: a dash in *Position 1* and *BATTERY* in
 *Position 2* puts *BATTERY* in the first place.
@@ -34,8 +45,8 @@ Empty places are skipped, so the menu has no gaps: a dash in *Position 1* and *B
 - **A chosen entry still hides where it does not apply.** The menu asks each entry's own
   condition on top of this list: *IN-FLIGHT TUNING* only while its preview is on, *BATTERY* only
   with a pack for this model while disarmed, *ERASE BLACKBOX* only with a ready connection while disarmed,
-  *MAIN MENU* only while disarmed, *FLIGHT LOG*
-  only while the model is disarmed. In the rotary style an entry that is only waiting for the connection
+  *MAIN MENU* and every page of the suite only while disarmed, and a page that needs the flight
+  controller only once it has answered with firmware new enough for the page. In the rotary style an entry that is only waiting for the connection
   or for the model to be disarmed stays, grey, and says why. Taking an entry
   out here hides it always.
 - **BATTERY PROFILE is not a position.** The menu always draws it as its last row or entry, under the
@@ -58,4 +69,4 @@ Empty places are skipped, so the menu has no gaps: a dash in *Position 1* and *B
 
 - [Quick menu](../../../dashboard/quick-menu.md) — what each entry does.
 
-*Documented against RFSuite 0.1.7.*
+*Documented against RFSuite 0.2.1.*

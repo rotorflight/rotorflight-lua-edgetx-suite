@@ -4044,7 +4044,7 @@ return {
         place_entry = "Entry",
         area_actions = "Quick actions",
         none = "-",
-        help_message = "Which entries the quick menu shows and in which order. An entry still hides where it does not apply; Battery profile is always the last one.",
+        help_message = "What the quick menu shows and in which order: per place the area, then the entry. Pages open only while disarmed. An entry still hides where it does not apply; Battery profile is always the last one.",
         saved_title = "Saved",
         saved_message = "Quick Settings saved",
         save_error_title = "Error",

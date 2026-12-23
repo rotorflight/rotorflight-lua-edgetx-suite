@@ -32,10 +32,26 @@ a flight controller connects and when the page records a completion.
 The check is drawn as two line strokes rather than a glyph, because the radio fonts carry no
 check-mark character.
 
+## `quickMenu`
+
+This one draws nothing on the tile. It offers a page to the pilot as an entry of the dashboard's
+[quick menu](../dashboard/quick-menu.md), on *Settings* → *Dashboard* → *Quick Settings*:
+
+```lua
+{ id = "pids", title = "@i18n(...)@", menuId = "flight_tuning_pids_page", quickMenu = true, lockedWhileArmed = true }
+```
+
+`true` stores the choice under the entry's `menuId`. A string is the id of the quick menu's own entry
+that opens the page already, as *Flight Log* has. The area the pilot picks the page from is the entry of
+the suite's top menu it is under, and what an entry above it asks for (`enabledWhen`, `visibleWhen`,
+`minApiVersion`) holds for the page too. The generator below refuses a mark on a menu, on an entry that
+stands in no menu, on a way with two different conditions of one kind, and on a second page of the same
+name in one area.
+
 ## Related
 
 - `app/menu_registry.lua` -- `isEntryLockedByArm`, `isEntryDone`, `makeCard`
 - `ui/tiles.lua` -- `appendCornerBadge`, `appendDoneBadge`
 
-A change to `app/manifest.lua` also owes `lua5.3 bin/dashboard/make_menu_list.lua`: the rotary quick menu reads the list it makes,
-`widgets/dashboard/menu_list.lua`, and CI's `bin/dashboard/verify_menu_list.lua` goes red where it was forgotten.
+A change to `app/manifest.lua` also owes `lua5.3 bin/dashboard/make_menu_list.lua`: the quick menu reads the lists it makes,
+`widgets/dashboard/menu_list.lua` and `widgets/dashboard/menu_targets.lua`, and CI's `bin/dashboard/verify_menu_list.lua` goes red where it was forgotten.
