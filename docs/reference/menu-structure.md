@@ -25,7 +25,7 @@ so it matches the code it was generated from.
   an entry (`id`, `title`, `menuId`, `icon`, `row`, `col`) are left out. What a condition
   does is not explained here.
 
-**149 entries, 126 of them open a page, 107 of those pages are documented.**
+**149 entries, 126 of them open a page, 108 of those pages are documented.**
 
 ## Diagrams
 
@@ -259,7 +259,7 @@ flowchart LR
   n51 --> n55
   n56["Model"]:::documented
   n0 --> n56
-  n57["GPS"]:::undocumented
+  n57["GPS"]:::documented
   n0 --> n57
   classDef section stroke:#78909c,stroke-width:3px,font-weight:bold
   classDef menu stroke:#1e88e5,stroke-width:2px
@@ -534,7 +534,7 @@ Section `configuration`.
 | Setup &rsaquo; Governor &rsaquo; Filters | `filters` | `setup_governor_filters_page` | `setup/governor/filters` | [setup/governor/filters.md](../pages/setup/governor/filters.md) | `lockedWhileArmed = true` |
 | Setup &rsaquo; Governor &rsaquo; Bypass Curve | `curves` | `setup_governor_curves_page` | `setup/governor/curves` | [setup/governor/curves.md](../pages/setup/governor/curves.md) | `lockedWhileArmed = true` |
 | Setup &rsaquo; Model | `model` | `setup_model_page` | `setup/model` | [setup/model.md](../pages/setup/model.md) | `enabledWhen = "fblConnected"`, `lockedWhileArmed = true` |
-| Setup &rsaquo; GPS | `gps` | `setup_gps_page` | `setup/gps` | **none** | `lockedWhileArmed = true` |
+| Setup &rsaquo; GPS | `gps` | `setup_gps_page` | `setup/gps` | [setup/gps.md](../pages/setup/gps.md) | `lockedWhileArmed = true` |
 | Wizards | `wizards` | `wizards_menu` | menu, 2 entries | &mdash; | &mdash; |
 | Wizards &rsaquo; Helicopter Setup | `helicopter_setup` | `helicopter_setup_menu` | menu, 21 entries | &mdash; | `enabledWhen = "fblConnected"`, `visibleWhen = "previewSetupWizard"`, `lockedWhileArmed = true`, `minApiVersion = { 12, 0, 10 }`, menu: `help = "@i18n(app.modules.helicopter_setup.menuHelp)@"` |
 | Wizards &rsaquo; Helicopter Setup &rsaquo; Complete setup | `all` | `helicopter_setup_page` | `helicopter_setup` | [helicopter_setup.md](../pages/helicopter_setup.md) | `enabledWhen = "fblConnected"`, `lockedWhileArmed = true`, `minApiVersion = { 12, 0, 10 }` |
