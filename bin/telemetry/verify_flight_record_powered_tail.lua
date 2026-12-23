@@ -111,6 +111,16 @@ do
     tostring(last.maxRpm) .. "/" .. tostring(last.maxRpmP1))
 end
 
+-- Under power for just the 2 s the state has to hold: its peak still is the profile's maximum.
+do
+  local last = fly(100, 0, function(tick, s)
+    s.governor = tick < 20 and SPOOLUP or tick < 60 and ACTIVE or THROTTLE_HOLD
+    s.rpm = (tick >= 50 and tick < 60) and 1900 or 1700
+  end)
+  check(last.maxRpmP1 == 1900 and last.minRpm == nil, "2 s under power: the maximum of the profile, no minimum",
+    tostring(last.maxRpmP1) .. "/" .. tostring(last.minRpm))
+end
+
 -- The governor state is received only after a few samples; the head was still spooling up before. Up to
 -- seven: from the eighth on the rule without a governor state has taken a reading of its own by then.
 for samples = 1, 7 do

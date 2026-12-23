@@ -238,6 +238,8 @@ local values = {
   govStateSeen = false,
   poweredSamples = 0,
   powered = false,
+  -- The hold alone, without the wait after it: for the reading of this very sample.
+  poweredNow = false,
   -- Not sampled: the pack the sag detector is judging, resolved once per flight.
   cells = 0,
   -- The cell count alone, kept even where the board's minimum cell voltage leaves the sag detector
@@ -262,6 +264,7 @@ local function resetPowered()
   values.govStateSeen = false
   values.poweredSamples = 0
   values.powered = false
+  values.poweredNow = false
 end
 
 --- Whether the rotor is under power, decided once per sample rather than once per statistic.
@@ -285,9 +288,11 @@ local function updatePowered()
     local held = values.poweredSamples + 1
     values.poweredSamples = held
     values.powered = held >= need
+    values.poweredNow = held >= POWERED_HOLD_SAMPLES
   else
     values.poweredSamples = 0
     values.powered = false
+    values.poweredNow = false
   end
 end
 
@@ -382,7 +387,7 @@ local function trackProfiles(src, keys)
     local v = values[src]
     local profile = values.pidProfile
     if values.govStateSeen then
-      local now = values.powered and keys[profile]
+      local now = values.poweredNow and keys[profile]
       if now and type(v) == "number" and v > 0 then
         local b = rec[now[1]]
         if b == nil or v > b then rec[now[1]] = v end

@@ -157,7 +157,7 @@ overall `maxRpm` and `minRpm` like any other reading, and into no per-profile ke
 head was held at under that profile, and a reading taken while the governor was not holding it
 belongs to no profile in particular. The gate is the one above, unchanged — the governor state
 where there is one, and where there is not, the fallback, each with its wait on both sides of a
-reading. A reading is booked to the PID profile it was read on, not to the one the flight controller reports
+reading. With a governor state the maximum does not wait for the next sample. A reading is booked to the PID profile it was read on, not to the one the flight controller reports
 once the wait after it has passed.
 
 ## Who keeps it
