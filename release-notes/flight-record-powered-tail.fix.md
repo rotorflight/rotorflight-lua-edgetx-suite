@@ -1,1 +1,1 @@
-- **The lowest headspeed and current of a flight no longer take a reading from the throttle cut at its end (`tasks/events/telemetry/flight_record`)** (#456)
+- **A flight's lowest headspeed and current take no reading from the throttle cut when the governor state follows within half a second (`tasks/events/telemetry/flight_record`)** (#456)
