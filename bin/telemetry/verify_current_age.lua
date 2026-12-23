@@ -12,7 +12,8 @@
 --   * the radio's sensor is read (another state decodes): it goes by the radio's sensor timeout;
 --   * lib/audio.lua, armed, after a load: a voltage falling at an arriving current near 0 A is an
 --     unplugged pack; the same fall with a current that stopped arriving is not, and the pack is still
---     called lost once the voltage itself says so.
+--     called lost once the voltage itself says so. A verdict made before the current was known to have
+--     stopped is taken back in flight, and stands while disarmed.
 -- Exit status: 0 green, 1 a FAIL line was printed.
 local realPrint = print
 local checks, failures = 0, 0
@@ -170,6 +171,29 @@ check(fall(false, sag) ~= nil, "control: falling at an arriving 0 A is an unplug
 check(fall(true, sag) == nil, "falling at a current that stopped arriving is not", fall(true, sag))
 sag[#sag + 1] = 11.0
 check(fall(true, sag) == 11.0, "the voltage alone still says it", fall(true, sag))
+
+-- The pattern is confirmed while the frozen current still counts, then the current is known to have stopped.
+for _, armed in ipairs({ true, false }) do
+  newSuite()
+  _G.rfsuite.session.batteryConfig = { batteryCellCount = 6, vbatwarningcellvoltage = 350, vbatmincellvoltage = 330,
+    vbatmaxcellvoltage = 420, batteryCapacity = 2200 }
+  local audio, memo = _G.rfsuite.require("lib/audio.lua"), {}
+  local lost
+  local function ask(voltage, current, stopped)
+    ticks = ticks + 50
+    lost = audio.mainPowerLost({ voltage = voltage, bec_voltage = 8.1, current = current, armed = armed,
+      armedSeen = true, currentStopped = stopped }, memo)
+  end
+  for i = 1, 10 do ask(23.0, 30 + i % 2, false) end
+  for i = 0, 14 do ask(23.0 - 0.1 * i, 0, false) end
+  check(lost == true, "control: called lost before the current is known to have stopped", lost)
+  for _ = 1, 4 do ask(21.6, 0, true) end
+  if armed then
+    check(lost == false, "armed: taken back once the current is known to have stopped", lost)
+  else
+    check(lost == true, "disarmed: stands, the fall alone is enough there", lost)
+  end
+end
 
 realPrint(string.format("%d checks, %d failures", checks, failures))
 if failures > 0 then os.exit(1) end
