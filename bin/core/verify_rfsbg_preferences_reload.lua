@@ -27,7 +27,9 @@
 --      taken as its absence: what is still owed is tried again;
 --  10. a settings module that did not load once is loaded again, and the reload request is
 --      watched from then on;
---  11. a look at the reload request that raised is not taken as an unchanged request.
+--  11. a look at the reload request that raised is not taken as an unchanged request;
+--  12. a settings store that did not load at the start: the settings module is not loaded without it, and
+--      the saved settings are there once it loads.
 local checks, failures = 0, 0
 local function check(ok, label)
   checks = checks + 1
@@ -560,6 +562,19 @@ do
   local took = runUntil(script, INTERVAL + 1, function() return adjustmentEvents() == true end)
   check(took ~= nil, "11: with the look at the reload request raising, a write that keeps size and time is"
     .. " read within one interval (took " .. tostring(took) .. ")")
+end
+
+-- ------------------------------------------------------------------------------- 12
+do
+  resetCard()
+  toolSave(function(p) p.audio_events.adjustment_events = true end)
+  failLoad["lib/config_store.lua"] = true
+  local script = boot()
+  runFor(script, 0.5)
+  check(adjustmentEvents() ~= true, "12: without the store the saved setting is not there (control)")
+  failLoad = {}
+  local took = runUntil(script, 3, function() return adjustmentEvents() == true end)
+  check(took ~= nil, "12: the saved setting is there within seconds of the store loading (took " .. tostring(took) .. ")")
 end
 
 print(string.format("%d checks, %d failures", checks, failures))

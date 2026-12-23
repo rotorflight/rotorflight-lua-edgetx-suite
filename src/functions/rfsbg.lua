@@ -169,7 +169,9 @@ local STORE_ATTEMPTS = 3
 local storeAttempts = 0
 
 local function loadPreferences()
-  local ok, store = pcall(loadModule, "lib/config_store.lua")
+  -- Through the suite's own loader where it is there, which keeps the module: the settings module asks it
+  -- for the store again and gets this one.
+  local ok, store = pcall(_G.rfsuite and _G.rfsuite.require or loadModule, "lib/config_store.lua")
   if ok and type(store) == "table" then
     if type(store.allowMigration) == "function" then store.allowMigration() end
   elseif storeAttempts < STORE_ATTEMPTS then
