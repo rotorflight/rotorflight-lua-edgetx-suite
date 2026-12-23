@@ -678,7 +678,7 @@ return {
         connectMotor = "Connect the motor",
         connectBatteryPwmHint = "Plug the battery in. The ESC beeps to show it has taken full throttle; your ESC's manual lists the tones. Then press Low throttle.",
         connectBatteryShort = "Connect battery, wait for ESC tones, then Low throttle.",
-        connectBatteryHint = "Now connect the motor to the ESC; take the flight battery off for a moment to do it. Without USB the flight controller goes off as well. The blades stay off.",
+        connectBatteryHint = "Flight battery off, connect the motor to the ESC, battery on again. Without USB the flight controller goes off meanwhile. The blades stay off.",
         telemetryBatteryHint = "From here on the flight battery must be connected: it powers the ESC. Servos can move as it goes on. Main and tail blades stay off.",
         lowThrottle = "Low throttle",
         lowThrottleHint = "The ESC beeps again to confirm low throttle and stores the range. The motor must not run.",

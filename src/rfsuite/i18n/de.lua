@@ -678,7 +678,7 @@ return {
         connectMotor = "Motor anschließen",
         connectBatteryPwmHint = "Akku anschließen. Der Regler bestätigt Vollgas mit Pieptönen; die Töne stehen in seiner Anleitung. Dann Leerlauf drücken.",
         connectBatteryShort = "Akku anschließen, Pieptöne abwarten, dann Leerlauf.",
-        connectBatteryHint = "Jetzt den Motor am Regler anschließen, dafür den Flugakku kurz abziehen. Ohne USB geht der Flugcontroller dabei aus. Blätter bleiben ab.",
+        connectBatteryHint = "Flugakku ab, Motor am Regler anschließen, Flugakku wieder an. Ohne USB geht der Flugcontroller dabei aus. Blätter bleiben ab.",
         telemetryBatteryHint = "Ab hier muss der Flugakku angeschlossen sein: er versorgt den Regler. Die Servos können dabei loslaufen. Haupt- und Heckblätter bleiben ab.",
         lowThrottle = "Leerlauf",
         lowThrottleHint = "Der Regler bestätigt Leerlauf mit weiteren Pieptönen und speichert den Bereich. Der Motor darf nicht laufen.",
