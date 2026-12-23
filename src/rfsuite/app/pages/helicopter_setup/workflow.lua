@@ -34,17 +34,20 @@ function M.attach(w)
     local freq = (features & (1 << 28)) ~= 0
     -- DShot150 ESCs send no bidirectional DShot RPM.
     local dshot = m.motor_pwm_protocol >= 6 and m.motor_pwm_protocol <= 8
-    if m.motor_pole_count_0 == 0 then return self.L.rpmSetPoles end
     if not freq and m.use_dshot_telemetry ~= 0 and not dshot then return self.L.rpmNeedsDshot end
-    if self.rebootPending or self.dirty.feature_config or self.dirty.motor_config then return self.L.rpmAfterReboot end
+    local configured = freq or (dshot and m.use_dshot_telemetry ~= 0)
+    local missing = not configured and self.L.rpmMissing
+    if self.rebootPending or self.dirty.feature_config or self.dirty.motor_config then return missing or self.L.rpmAfterReboot end
+    -- Without a pole count the firmware selects no source, so there is no verdict to show. The count is set
+    -- in the Motor step, which says so, as the summary does.
+    if m.motor_pole_count_0 == 0 then return missing or self.L.rpmConfigured end
     -- The source is selected at boot; a configured frequency sensor still needs a FREQ resource.
     local mode = (features & (1 << 26)) ~= 0 and self.data.governor_config.gov_mode or 0
     if mode==3 or mode==4 then
-      if (self.data.status.arming_disable_flags & (1 << 6)) ~= 0 then return self.L.rpmFcMissing end
+      if (self.data.status.arming_disable_flags & (1 << 6)) ~= 0 then return missing or self.L.rpmFcMissing end
       return self.L.rpmFcFast, true
     end
-    local configured = freq or (dshot and m.use_dshot_telemetry ~= 0)
-    return configured and self.L.rpmConfigured or self.L.rpmMissing, configured
+    return missing or self.L.rpmConfigured, configured
   end
   function w:fastRpm()
     local _, fast = self:rpmStatus()

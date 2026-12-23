@@ -73,6 +73,16 @@ return function(w)
     end
     return first ~= nil
   end
+  -- The firmware's own values match no tail type. They are no choice of the pilot's, so the list opens on
+  -- its placeholder until a type or a frame rate is set.
+  local function untouched(tail)
+    if not tail then return false end
+    for _, index in ipairs(members[tail]) do
+      local s = w.data.servo_configurations.servos[index]
+      if s.mid ~= 1500 or s.rate ~= 333 then return false end
+    end
+    return true
+  end
   -- Custom is always listed: it is what servos matching no type show, a hand-set frame rate
   -- among them; picking it changes nothing. Servos that differ open on the neutral placeholder.
   local function row(tail, label)
@@ -83,7 +93,7 @@ return function(w)
     return { kind = "choice", label = label, enabled = unplugged, values = values, allowUnset = true,
       get = function()
         local kind = current(tail)
-        if kind == 0 and uniform(tail) then return custom end
+        if kind == 0 and uniform(tail) and not untouched(tail) then return custom end
         return kind
       end,
       set = function(v) if v < custom and values[v] then apply(tail, v) end end }
@@ -110,7 +120,7 @@ return function(w)
   -- The type to picture: the matched one, or for a hand-set rate the nearest type of its band.
   local function shownType(tail)
     local kind = current(tail)
-    if kind > 0 or not uniform(tail) then return TYPES[group(tail)][kind] end
+    if kind > 0 or not uniform(tail) or untouched(tail) then return TYPES[group(tail)][kind] end
     local first = w.data.servo_configurations.servos[members[tail][1]]
     local best, diff
     for _, preset in ipairs(TYPES[group(tail)]) do
@@ -131,7 +141,7 @@ return function(w)
       local key = (kind * 10000 + first.rate) * 10000 + first.mid
       if key ~= shownKey then
         local preset = TYPES[group(tail)][kind]
-        local name = preset and preset.name or uniform(tail) and L.servoCustom or L.servoNoType
+        local name = preset and preset.name or uniform(tail) and not untouched(tail) and L.servoCustom or L.servoNoType
         local values = string.format(L.servoSpec, first.mid, first.rate)
         shownKey, long, short = key, name .. "\n" .. values, name .. "  " .. values
       end

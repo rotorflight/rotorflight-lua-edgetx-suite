@@ -196,7 +196,7 @@ function M.attach(w, ctx)
     })}
     -- Six rows: they share the space above the status line on every screen.
     self.cards[1].fitRows,self.cards[1].dense=true,true
-    self.cards[1].summary=self.L.modelPreparationIntro
+    self.cards[1].summary=self.L.modelPreparationShort
     self.card,self.modelPreparationCard=1,true
     return true
   end

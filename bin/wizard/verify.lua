@@ -1245,8 +1245,8 @@ for _=1,5000 do
       if shown and (key=="servoTestUp" or key=="answerUp" or caption==L.servoTestUp or caption==L.answerUp) then
         measure("page input",item.press)
       end
-      if key=="continue" or key=="nextStep" or key=="finish" or key=="completeSetup" or
-        caption==L.continue or caption==L.nextStep or caption==L.finish or caption==L.completeSetup then
+      if key=="continue" or (key=="nextStep" or key=="saveContinue") or key=="finish" or key=="completeSetup" or
+        caption==L.continue or caption==L.nextStep or caption==L.saveContinue or caption==L.finish or caption==L.completeSetup then
         measure("page input",item.press)
       end
     end
@@ -1299,8 +1299,8 @@ do
         if not paused then ticks=ticks+400;paused=true end
         item.press()
       end
-      if active and item.press and (key=="continue" or key=="nextStep" or key=="completeSetup" or
-        caption==L.continue or caption==L.nextStep or caption==L.completeSetup) then
+      if active and item.press and (key=="continue" or (key=="nextStep" or key=="saveContinue") or key=="completeSetup" or
+        caption==L.continue or caption==L.nextStep or caption==L.saveContinue or caption==L.completeSetup) then
         presses=presses+1;item.press();break
       end
     end
@@ -1345,7 +1345,7 @@ do
         if not gpaused then ticks=ticks+400;gpaused=true end
         item.press()
       end
-      if active and item.press and (key=="continue" or key=="nextStep" or key=="completeSetup") then
+      if active and item.press and (key=="continue" or (key=="nextStep" or key=="saveContinue") or key=="completeSetup") then
         presses=presses+1;item.press();break
       end
     end

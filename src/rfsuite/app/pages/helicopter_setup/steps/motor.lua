@@ -36,7 +36,8 @@ return function(w)
       w:check("blades", L.bladesRemoved)
     }, nil, "heliBladesOff"),
     w:cardDef(L.motorPoles, L.motorPolesHint, {
-      w:n("motor_config", "motor_pole_count_0", L.motorPoles, 2, 255, true)
+      w:n("motor_config", "motor_pole_count_0", L.motorPoles, 2, 255, true),
+      { kind = "notice", get = function() return w.data.motor_config.motor_pole_count_0 == 0 and L.rpmSetPoles or "" end }
     })
   }
   -- Gearing. The flight controller keeps two products per rotor: main = field 1 / field 0

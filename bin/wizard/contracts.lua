@@ -1261,8 +1261,15 @@ return function(h)
     -- Link-affecting receiver settings stay locked; throttle range stays available.
     check(not cards[1].rows[2].enabled() and not cards[1].rows[3].enabled() and not cards[2].rows[1].enabled()
       and not cards[2].rows[2].enabled(),"S02 receiver configuration is locked until Advanced is on")
-    for i=2,5 do check(cards[4].rows[i].enabled==nil,"S02 throttle range row stays usable without Advanced") end
-    eq(cards[4].summary(),L.throttleQuick,"S02 throttle summary does not ask for Advanced")
+    for i=2,#cards[4].rows do check(cards[4].rows[i].enabled==nil,"S02 throttle range row stays usable without Advanced") end
+    local rc=w.data.rc_config
+    local low,high=rc.rc_min_throttle,rc.rc_max_throttle
+    rc.rc_min_throttle,rc.rc_max_throttle=0,0
+    eq(cards[4].summary(),L.throttleAutoText,"S02 the automatic range asks for nothing")
+    rc.rc_min_throttle,rc.rc_max_throttle=1100,1900
+    eq(cards[4].summary(),L.throttleQuick,"S02 a range of its own says how it is measured")
+    rc.rc_min_throttle,rc.rc_max_throttle=low,high
+    check(cards[4].summary()==(low==0 and high==0 and L.throttleAutoText or L.throttleQuick),"S02 throttle summary does not ask for Advanced")
     check(cards[3].rows[1].enabled==nil,"S02 the stick check stays usable")
     cards[1].rows[1].set(2)
     check(cards[1].rows[2].enabled() and cards[1].rows[3].enabled() and cards[2].rows[1].enabled()
@@ -1982,8 +1989,7 @@ return function(h)
     throttleCard.rows[2].set(2)
     eq(w.data.rc_config.rc_min_throttle,0,"W12 automatic clears the minimum");eq(w.data.rc_config.rc_max_throttle,0,"W12 automatic clears the maximum")
     c=step(w,"receiver");throttleCard=c[4]
-    eq(#throttleCard.rows,3,"W12 automatic shows the range instead of the fields")
-    eq(throttleCard.rows[3].get(),string.format(L.throttleAutoValue,1041,1959),"W12 the automatic range is centre -/+ 90 % of the deflection")
+    eq(#throttleCard.rows,2,"W12 automatic shows no range, no fields and no Record travel")
     throttleCard.rows[2].set(1)
     eq(w.data.rc_config.rc_min_throttle,1041,"W12 manual starts from the automatic minimum")
     eq(w.data.rc_config.rc_max_throttle,1959,"W12 manual starts from the automatic maximum")
@@ -2173,6 +2179,16 @@ return function(h)
     w.rescue={loaded=true,value={1,0}}
     check(not card.rescueFlip(),"W12 no flip shows the levelled helicopter")
     w.rescue.value[2]=1;check(card.rescueFlip(),"W12 flip shows the turn")
+    -- A change is shown by the card as it stands: no new build, and so no loading view in between.
+    w.rescue={loaded=true,value={0,0}};w.buildRequested=nil
+    local enable,flip=card.rows[1],card.rows[2]
+    check(not flip.enabled(),"W10 the flip row waits for rescue")
+    enable.set(2);eq(enable.get(),2,"W10 rescue reads on at once")
+    check(flip.enabled(),"W10 the flip row opens at once")
+    flip.set(2);eq(flip.get(),2,"W10 the flip reads yes at once");check(card.rescueFlip(),"W10 the picture turns at once")
+    enable.set(1);check(not flip.enabled(),"W10 the flip row closes at once")
+    check(not w.buildRequested,"W10 no change builds the card again")
+    check(w.dirty.rescue_profile,"W10 the change is staged for the save")
   end)
   case("BENCH.collect-once-per-build",function()
     q.messages,q.sent={},{}
@@ -2976,6 +2992,114 @@ return function(h)
     w:load()
     check(not cyclic.enabled() and not tail.enabled(),"REVIEW a reload after a restart locks the type lists until servos are confirmed unplugged again")
   end)
+  case("S07.untouched-tail-servo-is-not-custom",function()
+    -- The firmware's own values, 1500 us and 333 Hz, match no tail type and are nobody's choice.
+    local w=world();settle(w);w.step=7;w.data.mixer_config.tail_rotor_mode=0
+    local servo=w.data.servo_configurations.servos[3]
+    servo.mid,servo.rate=1500,333
+    local c=step(w,"servoType");local tail=c[2].rows[2]
+    eq(tail.get(),0,"S07 the factory values open on Not set")
+    check(string.find(c[2].caption(),L.servoNoType,1,true)~=nil,"S07 the caption names no type")
+    eq(c[2].servoPicture(),nil,"S07 no type is pictured either")
+    local item=renderedChoice(w,tail)
+    eq(item.values[item.get()],L.notSet,"S07 the list shows Not set")
+    servo.rate=250;eq(tail.get(),#tail.values,"S07 a frame rate set by hand reads Custom")
+    servo.mid,servo.rate=1520,333;eq(tail.get(),#tail.values,"S07 another centre reads Custom")
+    servo.mid,servo.rate=1500,333;w.checks.unplugged=true
+    item.set(4);eq(servo.rate,560,"S07 a type is chosen from the same list");eq(tail.get(),3,"S07 the chosen type is shown")
+  end)
+  case("S03.detect-learns-the-on-position",function()
+    local w=world();settle(w);w.data.boxids.box_ids={0,53,47};w.step=3
+    local c=step(w,"modes")
+    check(string.find(c[1].summary,"CH"..w:channelNumber(0),1,true)~=nil,"S03 the arm card names the channel of step 2")
+    w.data.rc={channels={1500,1500,1500,1500,1000,1000,1000,1000}};w.rcAt=getTime()
+    for i=1,3 do
+      local text=c[i].rows[3].label
+      eq(text(),L.detect,"S03 the button detects, on card "..i)
+      c[i].rows[3].press()
+      eq(w.message,L.switchToOn,"S03 the status line asks for ON, on card "..i)
+      eq(text(),L.cancelDetect,"S03 a running detection can be cancelled, on card "..i)
+      c[i].rows[3].press()
+    end
+  end)
+  case("S11.restart-message-behind-connect",function()
+    local w=world();settle(w);w.step=11;w:touch("esc_sensor_config",true)
+    eq(w.message,L.pendingRestart,"S11 a change names the step's own restart, not the connection gate")
+    w:navigate(11,2);drain(w);eq(w.message,L.pendingRestart,"S11 the reminder stays on the next card")
+    w.step=9;w:touch("motor_config",true);eq(w.message,L.pendingReboot,"S09 in front of Connect the gate is named")
+  end)
+  case("CORE.the-button-that-saves-says-so",function()
+    local w=world();settle(w);w.step=9;w.rebootPending=nil;w.dirty={}
+    w.cards=step(w,"motor")
+    local function caption(card)
+      w.card=card;w.canEdit,w.canNext=true,true
+      local scene=h.view.new(w,{w=480,h=272},h.diagrams)
+      while not scene:step() do end
+      for _,item in ipairs(scene.children) do
+        if item.type=="button" and type(item.text)=="function" then
+          local text=item.text()
+          if text==L.nextStep or text==L.saveContinue or text==L.continue then return text end
+        end
+      end
+    end
+    eq(caption(#w.cards),L.nextStep,"CORE an unchanged step moves on")
+    w.dirty={motor_config=true}
+    eq(caption(#w.cards),L.saveContinue,"CORE a changed step says that it saves")
+    eq(caption(1),L.continue,"CORE a card in the middle saves nothing and says nothing of it")
+    w.dirty={}
+    w.step=11;w.cards=step(w,"escTelemetry")
+    local power;for i,card in ipairs(w.cards) do if card.power and not power then power=i end end
+    eq(caption(power),L.continue,"CORE an unchanged Power card moves on")
+    w.dirty={battery_config=true};w.rebootPending=nil
+    eq(caption(power),L.saveContinue,"CORE a changed Power card saves on its way out")
+  end)
+  case("LAYOUT.card-texts-fit",function()
+    -- With the radio's own font widths, wrapped as the radio wraps: a text that needs one line more than its
+    -- field has loses it.
+    local fonts=assert(loadfile("bin/dashboard/edgetx_font_widths.lua"))()
+    local function lines(text,face,room)
+      local count,x=1,0
+      for word in string.gmatch(text,"[^ ]+") do
+        local width=0
+        for _,code in utf8.codes(word) do width=width+assert(face[code],"glyph "..code.." is measured") end
+        if x>0 and x+face[32]+width>room then count,x=count+1,width else x=x+(x>0 and face[32] or 0)+width end
+      end
+      return count
+    end
+    -- Field widths on the 480 pixel wide screens and on 800x480: the text under the title, beside the
+    -- Required badge, the status line, a value row.
+    local fields={
+      {2,460,780,"modelPreparationShort","throttleQuick","throttleAutoText","rescueHelp","trainerHelp","plugServosShort",
+        "telemetryBatteryHint","connectBatteryHint"},
+      {2,354,630,"armHelp"},
+      {1,460,780,"switchToOn","armRequired","pendingRestart","throttleSwitchRange"},
+      {1,230,270,"rpmSetPoles","rpmNeedsDshot","rpmAfterReboot","rpmFcMissing","rpmFcFast","rpmConfigured","rpmMissing","armRequired"},
+    }
+    for _,locale in ipairs({"en","de"}) do
+      local strings=load("i18n/"..locale..".lua").app.modules.helicopter_setup
+      for _,field in ipairs(fields) do
+        for i=4,#field do
+          local text=string.gsub(strings[field[i]],"%%d","16")
+          check(lines(text,fonts.std.XS,field[2])<=field[1],"LAYOUT "..locale.." "..field[i].." fits on 480 pixels")
+          check(lines(text,fonts.lrg.XS,field[3])<=field[1],"LAYOUT "..locale.." "..field[i].." fits on 800 pixels")
+        end
+      end
+    end
+    check(lines("Scharfschalter Scharfschalter",fonts.std.XS,100)==2,"LAYOUT control: a text wider than its field wraps")
+  end)
+  case("S12.back-after-the-battery-was-off",function()
+    -- Connecting the motor takes the flight battery off: without USB the link goes, and Retry reads the
+    -- flight controller again and opens the same step.
+    local w=world();settle(w);w.step=12;w.buildRequested=true;drain(w)
+    eq(w.cards[1].title~=nil,true,"S12 the step is open")
+    _G.rfsuite.session.fblConnected=false;w:tick()
+    check(w.suspended and not w.ready,"S12 the lost link pauses the wizard")
+    _G.rfsuite.session.fblConnected=true;w:tick()
+    w:retry()
+    for _=1,3000 do w:tick();h.pump();h.advance(1);if w.ready and w.cards and not w.buildRequested then break end end
+    check(w.ready and not w.error,"S12 Retry reads the flight controller again")
+    eq(w.step,12,"S12 the pilot is back on the step");eq(w.card,1,"S12 at its first card")
+  end)
   case("S07.geometry-correction",function()
     -- Geometry correction is a row of each servo type card.
     local w=world();local c=step(w,"servoType")
@@ -3302,16 +3426,29 @@ return function(h)
     local c=step(w,"governor");local source,status=c[2].rows[1],c[2].rows[2]
     local finish=step(w,"finish")[3].rows[2]
     eq(source.get(),0,"S08 no source is selected by default")
-    eq(status.get(),L.rpmSetPoles,"S08 zero poles require the Motor step")
+    eq(status.get(),L.rpmMissing,"S08 the status says that no source is set up")
+    eq(finish.get(),L.rpmSetPoles,"S08 the summary names the missing pole count")
     check(not w:fastRpm(),"S08 zero poles never provide RPM")
     source.set(1)
     eq(w.data.feature_config.enabledFeatures & (1<<28),1<<28,"S08 wire enables frequency sensor")
     eq(m.use_dshot_telemetry,0,"S08 wire preserves disabled DShot telemetry")
     check(w.rebootPending and w.dirty.feature_config,"S08 wire selection requires save and restart")
     eq(source.get(),1,"S08 wire selection is reflected")
+    eq(status.get(),L.rpmAfterReboot,"S08 without a pole count the chosen source still counts as set up")
+    do
+      local pending,dirty=w.rebootPending,w.dirty
+      w.rebootPending,w.dirty=nil,{};w.data.status.arming_disable_flags=1<<6
+      eq(status.get(),L.rpmConfigured,"S08 without a pole count the FC's refusal is not shown as a wiring fault")
+      check(not w:fastRpm(),"S08 without a pole count there is no fast RPM")
+      w.data.status.arming_disable_flags=0;w.rebootPending,w.dirty=pending,dirty
+    end
+    local notice=step(w,"motor")[2].rows[2]
+    eq(notice.get(),L.rpmSetPoles,"S09 the Motor step says what a missing pole count costs")
+    step(w,"governor")
     m.motor_pole_count_0=14
+    eq(notice.get(),"","S09 a pole count clears the notice")
     eq(status.get(),L.rpmAfterReboot,"S08 staged wire does not claim an active source")
-    eq(finish.get(),L.rpmMissing,"S08 Finish does not claim fast RPM before restart")
+    eq(finish.get(),L.rpmAfterReboot,"S08 Finish does not claim fast RPM before restart")
     source.set(2)
     eq(w.data.feature_config.enabledFeatures & (1<<28),0,"S08 DShot clears frequency sensor")
     eq(m.use_dshot_telemetry,1,"S08 DShot enables motor telemetry")
@@ -3339,7 +3476,7 @@ return function(h)
           local fast=(flags & (1<<6))==0
           eq(status.get(),fast and L.rpmFcFast or L.rpmFcMissing,"S08 headspeed mode reports FC RPM_SIGNAL verdict")
           eq(w:fastRpm(),fast,"S08 fast RPM follows FC verdict, independent of GOVERNOR flag")
-          eq(finish.get(),fast and L.available or L.rpmMissing,"S08 Finish follows the same FC verdict")
+          eq(finish.get(),fast and L.available or L.rpmFcMissing,"S08 Finish follows the same FC verdict")
         end
       end
     end
@@ -4871,7 +5008,7 @@ return function(h)
             if active and shown and item.type=="button" and (caption=="@i18n(app.modules.helicopter_setup.servoTestUp)@" or
               caption=="@i18n(app.modules.helicopter_setup.answerUp)@") then item.press() end
             if active and item.type=="button" and (caption=="@i18n(app.modules.helicopter_setup.continue)@" or
-              caption=="@i18n(app.modules.helicopter_setup.nextStep)@" or caption=="@i18n(app.modules.helicopter_setup.finish)@") then item.press() end
+              caption=="@i18n(app.modules.helicopter_setup.nextStep)@" or caption=="@i18n(app.modules.helicopter_setup.saveContinue)@" or caption=="@i18n(app.modules.helicopter_setup.finish)@") then item.press() end
             ::nextItem::
           end
         end

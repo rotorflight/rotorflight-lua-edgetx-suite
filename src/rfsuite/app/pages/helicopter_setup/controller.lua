@@ -369,7 +369,8 @@ function M.new(runtime, transport, mathModule, labels)
     end
     if reboot then self.rebootPending = true end
     if live then self.live[api] = true end
-    self.message = reboot and self.L.pendingReboot or live and self.L.liveApplied or self.L.pendingSave
+    -- Behind Connect servos the step restarts by itself, with its own button.
+    self.message = reboot and (self.step > 10 and self.L.pendingRestart or self.L.pendingReboot) or live and self.L.liveApplied or self.L.pendingSave
   end
   function w:field(api, key, value, reboot, live)
     if not self:usable() then return end
@@ -757,7 +758,7 @@ function M.new(runtime, transport, mathModule, labels)
     -- only the unsaved-change reminder and a pending status check carry over.
     local L = self.L
     if not self.statusWaiting and self.message ~= L.pendingSave and self.message ~= L.liveApplied
-      and self.message ~= L.pendingReboot then
+      and self.message ~= L.pendingReboot and self.message ~= L.pendingRestart then
       self.message = L.ready
     end
     -- A move between cards of one step keeps that step's cards while nothing they were built
