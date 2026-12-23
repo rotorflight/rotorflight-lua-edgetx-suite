@@ -160,7 +160,9 @@ own sensor the model does not have, or that has not arrived, says so instead of 
 `ARM`, only its ARMED bit is compared: the sensor carries all arming flags, the packed sensor only
 that one.
 
-When neither packed sensor is received, the page says so in one line instead of the rows.
+When neither packed sensor has a value, the page shows only the first two rows of each and one line
+below them. Where the model lacks one of the sensors, the line says to run *Discover new sensors* on
+the model's telemetry page; where it has both and nothing arrives, it says that neither is received.
 
 ## Notes
 

@@ -16,7 +16,7 @@
 --
 -- A moving value is not a rebuild. The value column is drawn through closures that return strings
 -- formatted once per read; the page is rebuilt only when its SHAPE changes, which is whether each
--- word is being received.
+-- word is being received and, while neither is, whether the model lacks a sensor for one.
 
 local M = {}
 
@@ -341,7 +341,9 @@ end
 local function shapeOf()
   local status = state.sources.system_status
   local config = state.sources.system_config
-  return ((status and status.value ~= nil) and "1" or "0") .. ((config and config.value ~= nil) and "1" or "0")
+  local shape = ((status and status.value ~= nil) and "1" or "0") .. ((config and config.value ~= nil) and "1" or "0")
+  if shape == "00" and (status.kind == "none" or config.kind == "none") then shape = "00n" end
+  return shape
 end
 
 local function readAll(now)
@@ -475,7 +477,18 @@ function M.build(ctx)
   if not statusPresent and not configPresent then
     local message
     if state.lastReadAt == 0 then
-      message = pageText(i18n, "waiting", "Reading the telemetry sensors")
+      appendNote(children, x, y, w, pageText(i18n, "waiting", "Reading the telemetry sensors"))
+      return
+    end
+    -- The rows say which of the two cases each word is in, the note what helps.
+    y = appendWord(children, x, y, w, i18n, "status", pageText(i18n, "system_status", "System Status"),
+      STATUS_FIELDS, false, state.names.labels)
+    y = appendWord(children, x, y, w, i18n, "config", pageText(i18n, "system_config", "System Config"),
+      CONFIG_FIELDS, false, state.names.labels)
+    if state.shape == "00n" then
+      message = pageText(i18n, "no_sensors",
+        "No sensor: with the flight controller on, run Discover new sensors on the model's telemetry page. "
+        .. "Both sensors need MSP API 12.10 or later.")
     else
       message = pageText(i18n, "no_words",
         "Neither System Status nor System Config is received. Both need MSP API 12.10 or later.")

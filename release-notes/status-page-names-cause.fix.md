@@ -1,0 +1,1 @@
+- **System Status says when the model lacks the sensors and what to press, instead of blaming the firmware version (`tools/diagnostics/system_status`)** (#835)
