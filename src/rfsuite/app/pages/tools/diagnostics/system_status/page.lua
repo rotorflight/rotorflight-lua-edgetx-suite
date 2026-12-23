@@ -453,6 +453,8 @@ function M.onReload()
     entry.nextSearch = 0
   end
   state.lastReadAt = 0
+  -- No case yet, so the read that follows builds the page again even where it finds the same one.
+  state.shape = ""
   return true
 end
 

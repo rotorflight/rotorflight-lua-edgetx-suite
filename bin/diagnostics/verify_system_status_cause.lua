@@ -10,6 +10,7 @@
 --   * the sensors there, nothing arriving: "not received", and no discovery;
 --   * one of the two missing: the discovery is named, and the rows say which one;
 --   * the sensors discovered while the page is open: the note follows;
+--   * Reload with nothing changed: the note is there again, not the line that says it is reading;
 --   * values arriving: no note at all.
 -- Exit status: 0 green, 1 a FAIL line was printed.
 local checks, failures = 0, 0
@@ -46,6 +47,10 @@ local function newPage(present, values)
   -- What the page shows, joined; it is built again whenever it asks for that, as the tool does.
   local children = {}
   local owed = true
+  function w:reload()
+    page.onReload()
+    owed = true
+  end
   function w:show(seconds)
     for _ = 1, seconds * 10 do
       self.now = self.now + 10
@@ -74,13 +79,15 @@ local DISCOVER, NOT_RECEIVED = "Discover new sensors", "is received"
 do
   local text = newPage({}, {}):show(3)
   check(has(text, DISCOVER), "no sensor on the model: the discovery is named", text)
-  check(not has(text, NOT_RECEIVED), "no sensor on the model: not told as nothing received", text)
+  check(not has(text, NOT_RECEIVED) and has(text, "System Status\nNo sensor") and has(text, "System Config\nNo sensor"),
+    "no sensor on the model: not told as nothing received", text)
 end
 
 do
   local text = newPage({ STAT = true, SCFG = true }, {}):show(3)
   check(has(text, NOT_RECEIVED), "sensors there, nothing arriving: said so", text)
-  check(not has(text, DISCOVER), "sensors there, nothing arriving: no discovery", text)
+  check(not has(text, DISCOVER) and has(text, "System Status\nNot received") and has(text, "System Config\nNot received"),
+    "sensors there, nothing arriving: no discovery", text)
 end
 
 do
@@ -88,6 +95,15 @@ do
   check(has(text, DISCOVER), "one of the two missing: the discovery is named", text)
   check(has(text, "System Status\nNot received") and has(text, "System Config\nNo sensor"),
     "one of the two missing: the rows say which one", text)
+end
+
+for _, present in ipairs({ {}, { STAT = true, SCFG = true } }) do
+  local w = newPage(present, {})
+  w:show(3)
+  w:reload()
+  local text = w:show(3)
+  check(has(text, present.STAT and NOT_RECEIVED or DISCOVER) and not has(text, "Reading the telemetry sensors"),
+    "Reload with nothing changed: the note is there again", text)
 end
 
 do
