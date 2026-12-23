@@ -135,15 +135,15 @@ local function scan(text)
   return table.concat(kept), strings
 end
 
--- The names a theme's code gives its own pictures, as patterns: a whole name, or literal parts with
--- something joined between them. `dir .. "fade_" .. colour .. "_l" .. w .. ".png"` is fade_*_l*.png. A name
--- without a literal part of its own would be every picture, so it is none. What stands between the parts is
--- not known here: any word fits there.
+-- The names a theme's code gives its own pictures, as patterns for the end of a path: a whole name, or literal
+-- parts with something joined between them. `dir .. "fade_" .. colour .. "_l" .. w .. ".png"` is fade_*_l*.png.
+-- A name without a literal part of its own would be every picture, so it is none. What stands between the parts
+-- is not known here: any word fits there.
 local function pictureNames(text)
   local patterns = {}
   -- A call that holds no string is one of those words: tostring(w).
   text = string.gsub(text, '%f[%w_][%w_][%w_%.:]*%([^()"]*%)', "x")
-  for run in string.gmatch(text, '[%w_%.%s"/-]+%.png"') do
+  for run in string.gmatch(text, '[%w_%.%s"/@-]+%.png"') do
     local pattern, at = nil, 1
     while true do
       local start, stop, literal = string.find(run, '"([^"\n]*)"', at)
@@ -154,15 +154,13 @@ local function pictureNames(text)
       elseif not string.match(gap, "^%s*%.%.%s*$") then
         pattern = pattern .. "[%w_-]+"
       end
-      -- A folder in front is no part of the name. An absolute path is no picture of the theme, and an icon is
-      -- named by its whole path.
-      local name = string.match(literal, "([^/]*)$")
-      if name ~= literal then pattern = "" end
-      pattern = pattern .. string.gsub(name, "[%-%.]", "%%%0")
-      if string.match(name, "%.png$") then
-        local literals = string.gsub(pattern, "%[%%w_%-%]%+", "")
-        if string.match(literals, "%w.*%%%.png$") and not string.match(literal, "^/") and not string.match(literal, "^icons/") then
-          patterns[#patterns + 1] = "^" .. pattern .. "$"
+      pattern = pattern .. string.gsub(literal, "[%-%.]", "%%%0")
+      if string.match(literal, "%.png$") then
+        -- A folder spelled in the same join is part of the name. A variable in it can be empty, or hold a
+        -- theme's name or a further folder. A name without a folder fits in each folder of the theme.
+        local folder, name = string.match(pattern, "^/?(.-)([^/]*)$")
+        if string.match((string.gsub(name, "%[%%w_%-%]%+", "")), "%w.*%%%.png$") then
+          patterns[#patterns + 1] = "/" .. string.gsub(folder, "%[%%w_%-%]%+", "[%%w_/@-]*") .. name .. "$"
         end
         pattern = nil
       end
@@ -325,7 +323,7 @@ local function collect(sources, assets, extra)
       end
     end
   end)
-  -- What a theme draws itself lies in folders of its own; not every theme has some.
+  -- What a theme draws itself lies in its folder or below it, apart from its icons; not every theme has some.
   rule("a theme's own pictures", {}, function()
     local patterns = {}
     for path, text in pairs(code) do
@@ -336,10 +334,11 @@ local function collect(sources, assets, extra)
       end
     end
     for path in pairs(present) do
-      local theme, folder, file = string.match(path, "^" .. CORE .. "widgets/dashboard/themes/([^/]+)/(.+)/([^/]+)$")
-      local own = folder and not string.match(folder .. "/", "^icons/")
+      local theme, file = string.match(path, "^" .. CORE .. "widgets/dashboard/themes/([^/]+)/(.+)$")
+      local own = theme and not string.match(file, "^icons/")
       for _, pattern in ipairs(own and patterns[theme] or {}) do
-        if string.match(file, pattern) then name(string.sub(path, #CORE + 1)) end
+        -- Against the path from the suite's folder on, slash included: the code may spell all of it.
+        if string.match(path, pattern, #CORE) then name(string.sub(path, #CORE + 1)) end
       end
     end
   end, true)
@@ -477,6 +476,8 @@ if arg and arg[1] == "--self-test" then
     "widgets/dashboard/themes/grid/gfx/planted.png", "widgets/dashboard/themes/grid/gfx/logo.png",
     "widgets/dashboard/themes/grid/gfx/tiles.png", "widgets/dashboard/themes/grid/icons/sub/tiles.png",
     "widgets/dashboard/themes/drawn/gfx/planted.png", "widgets/dashboard/themes/drawn/icons/sub/fade_red_l40.png",
+    "widgets/dashboard/themes/drawn/other/ring.png", "widgets/dashboard/themes/drawn/planted.png",
+    "widgets/dashboard/themes/drawn/other/arc_3.png", "widgets/dashboard/themes/drawn/other/dot.png",
     "widgets/dashboard/theme_icons/dark/grid_planted.png", "widgets/dashboard/roll_icons/dark/planted.png",
     WIZARD .. "light/rescue-up.png", WIZARD .. "dark/planted.png", WIZARD .. "dark/line.png",
     WIZARD .. "dark/swashRoll.png", WIZARD .. "dark/rotorDir.png", WIZARD .. "dark/servoArm.png", WIZARD .. "dark/swash-.png",
@@ -486,13 +487,25 @@ if arg and arg[1] == "--self-test" then
   for i = 1, #planted do list[i] = CORE .. planted[i] end
   local all = { table.unpack(assets) }
   for i = 1, #list do all[#all + 1] = list[i] end
-  -- A theme that joins the names of its drawings: the drawing is named, planted.png beside it is not.
-  local drawing = CORE .. "widgets/dashboard/themes/drawn/gfx/fade_red_l40.png"
-  all[#all + 1] = drawing
+  -- A theme that names its drawings by a join, with their folder, straight in its own folder, by their path in
+  -- the suite, behind a slash and in a folder with an open end: those are named, planted.png beside them and the
+  -- same name in another folder are not.
+  local drawings = { "gfx/fade_red_l40.png", "gfx/ring.png", "head.png", "arts/arc_3.png", "gfx/bar_3.png", "set/dot.png",
+    "set/small/dot.png" }
+  for i = 1, #drawings do
+    drawings[i] = CORE .. "widgets/dashboard/themes/drawn/" .. drawings[i]
+    all[#all + 1] = drawings[i]
+  end
   local named = collect(sources, all, {
-    [CORE .. "widgets/dashboard/themes/drawn/page.lua"] = 'local f = DIR .. "fade_" .. colour .. "_l" .. w .. ".png"',
+    [CORE .. "widgets/dashboard/themes/drawn/page.lua"] = [[
+      local fade = DIR .. GFX .. "fade_" .. colour .. "_l" .. w .. ".png"
+      local ring, head = DIR .. "gfx/ring.png", DIR .. "head.png"
+      local arc = paths.core .. "/widgets/dashboard/themes/drawn/arts/arc_" .. n .. ".png"
+      local bar, dot = DIR .. "/bar_" .. n .. ".png", DIR .. "set" .. size .. "/dot.png"]],
   })
-  if not named[drawing] then fail("self-test: %s, a theme's own drawing, is not named", drawing) end
+  for i = 1, #drawings do
+    if not named[drawings[i]] then fail("self-test: %s, a theme's own drawing, is not named", drawings[i]) end
+  end
   local unnamed = judge(list, named, {})
   local found = {}
   for i = 1, #unnamed do found[unnamed[i]] = true end
@@ -507,13 +520,20 @@ if arg and arg[1] == "--self-test" then
     file = dir .. R.GFX .. "fade_" .. colour .. "_l" .. w .. ".png"  other = dir .. name .. ".png"
     file = dir .. "arc_" .. tostring(n) .. "_x.png"  icon = "icons/tiles.png"
     file = dir.."bar_"..tostring(n).."_y.png"
+    file = dir .. "arcs/" .. "arc_" .. n .. "_z.png"  file = dir .. "arcs/" .. n .. ".png"
+    file = paths.core .. "/widgets/dashboard/themes/@x/dot_" .. n .. ".png"
+    file = paths.core .. "/widgets/dashboard/themes/" .. theme .. "/pin_" .. n .. ".png"
     face(BUTTONS.head, "head.png"), dir .. "gfx/ring.png", "/widgets/dashboard/gfx/logo.png"]])
-  for file, want in pairs({ ["fade_blue_l40.png"] = true, ["head.png"] = true, ["ring.png"] = true,
+  for file, want in pairs({ ["fade_blue_l40.png"] = true, ["head.png"] = true, ["gfx/head.png"] = true,
+    ["gfx/ring.png"] = true, ["ring.png"] = false, ["other/ring.png"] = false, ["other_gfx/ring.png"] = false,
+    ["arcs/arc_3_z.png"] = true, ["arc_3_z.png"] = false, ["arcs/3.png"] = false,
+    ["widgets/dashboard/themes/@x/dot_3.png"] = true, ["gfx/dot_3.png"] = false,
+    ["widgets/dashboard/themes/@x/pin_3.png"] = true, ["gfx/pin_3.png"] = false,
     ["arc_3_x.png"] = true, ["bar_3_y.png"] = true, ["_y.png"] = false,
     ["fade_blue.png"] = false, ["_x.png"] = false, ["tiles.png"] = false,
     ["planted.png"] = false, ["logo.png"] = false, ["ahead.png"] = false }) do
     local is = false
-    for i = 1, #sample do is = is or string.match(file, sample[i]) ~= nil end
+    for i = 1, #sample do is = is or string.match("/" .. file, sample[i]) ~= nil end
     if is ~= want then fail("self-test: a theme's picture %s is %snamed", file, is and "" or "not ") end
   end
   local _, gone = judge({ known }, named, { ["audio/*/gone.wav"] = "x" })
