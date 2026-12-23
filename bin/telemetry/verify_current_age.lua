@@ -116,6 +116,28 @@ do
   check(arriving(sensors) == true, "sent again: arriving", arriving(sensors))
 end
 
+-- The value was stored and the pass stopped before its time was.
+do
+  local tasks, sensors = newSuite()
+  fly(tasks, sensors, 10, 0.1)
+  local decoder = _G.rfsuite.telemetryDecoder
+  local real = decoder.publishedAt
+  if real then decoder.publishedAt = function() return nil end end
+  check(arriving(sensors) == false, "a value without a time is not taken for arriving", arriving(sensors))
+  decoder.publishedAt = real
+end
+
+-- What the dashboard and the tool hand on: the last value kept while a read answers nothing.
+for _, file in ipairs({ "widgets/dashboard/runtime.lua", "ui/home.lua" }) do
+  local source = assert(io.open("src/rfsuite/" .. file, "rb")):read("a")
+  local expression = string.match(source, "%.currentStopped = ([^\n]+)")
+  local rest = string.match(source, "%.currentStopped = [^\n]+\r?\n%s+(or not [^\r\n]+)")
+  local ask = expression and load("local currentValue, Sensors = ... return " .. string.gsub(expression, "\r", "") .. " " .. (rest or ""))
+  local yes, no = { isArriving = function() return true end }, { isArriving = function() return false end }
+  check(ask ~= nil and ask(nil, yes) == true, file .. ": a read that answers nothing leaves a kept current, which counts as stopped")
+  check(ask ~= nil and ask(0, no) == true and ask(0, yes) == false, file .. ": a read current counts by whether it arrives")
+end
+
 do
   local tasks, sensors = newSuite()
   fly(tasks, sensors, 10, nil, true)

@@ -1211,7 +1211,8 @@ local ARRIVING_SECONDS = 10
 --- Whether the reading Sensors.getValue gives for a source is one that still arrives. getValue goes on
 -- answering with the last value of a sensor that stopped, so a reader that takes a value as evidence
 -- asks this as well. For a value from this state's decoder it goes by when it was last published, for
--- one from the radio by the radio's own sensor timeout, which is longer. True where neither can tell.
+-- one from the radio by the radio's own sensor timeout, which is longer. True where neither can tell. Not
+-- for the sources taken from the packed status words (DERIVED), whose value may come from the word.
 function Sensors.isArriving(source)
   if Sensors.isSimulator() then return true end
   local plan = directPlans[source]
@@ -1221,7 +1222,7 @@ function Sensors.isArriving(source)
     for i = 1, #plan, 3 do
       if type(values[plan[i]]) == "number" then
         local at = decoder.publishedAt(plan[i])
-        return at == nil or (nowSeconds() - at) <= ARRIVING_SECONDS
+        return at ~= nil and (nowSeconds() - at) <= ARRIVING_SECONDS
       end
     end
   end
