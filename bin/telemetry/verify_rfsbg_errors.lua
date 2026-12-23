@@ -28,7 +28,9 @@
 --      second while the decoder goes on decoding on every cycle; once it loads, the settings are read
 --      and the adjustment teller they switch on runs. Never there: still one ask a second. Where the
 --      settings store failed with it, the store is still told before the first read that this state may
---      bring an earlier release's card across;
+--      bring an earlier release's card across. The settings module keeps the store it finds when it loads,
+--      so where only the store failed, the module is not loaded without it; a card that has no such store
+--      gets the settings after three attempts;
 --  10. the logger not loading at the start: asked for again in the same way, and its lines come once
 --      it is there.
 local checks, failures = 0, 0
@@ -55,6 +57,7 @@ local CYCLE = 10 -- getTime() ticks (10 ms each) between two run() calls: 0.1 s
 --   noLog                the logger does not load
 --   logLoadFails = n     the first n loads of the logger fail
 --   prefsLoadFails = n   the first n loads of the settings module fail
+--   storeLoadFails = n   the first n loads of the settings store fail
 --   prefsLoadHow         ...as a "missing" file (default), a chunk that "raises", or, from the second
 --                        load on, loadScript itself raising ("loadScript"; at the start that would end
 --                        the start instead, which is case 7)
@@ -114,9 +117,12 @@ local function newScript(o)
       if o.noLog or (o.logLoadFails and h.loads[rel] <= o.logLoadFails) then return nil end
       return function() return Log end
     end
-    if rel == "lib/config_store.lua" and o.storeLoadFails then
-      if h.loads[rel] <= o.storeLoadFails then return nil end
-      return function() return { allowMigration = function() h.migrationAllowed = true end } end
+    if rel == "lib/config_store.lua" then
+      if o.storeLoadFails and h.loads[rel] <= o.storeLoadFails then return nil end
+      return function()
+        h.storeThere = true
+        return { allowMigration = function() h.migrationAllowed = true end }
+      end
     end
     if rel == "lib/preferences.lua" then
       if o.prefsLoadFails and h.loads[rel] <= o.prefsLoadFails then
@@ -125,6 +131,7 @@ local function newScript(o)
         return nil
       end
       return function()
+        h.prefsWithStore = h.storeThere == true
         return { load = function()
           if h.migrationAllowed then h.readsAllowed = (h.readsAllowed or 0) + 1 end
           return prefs, true
@@ -319,9 +326,20 @@ for _, how in ipairs({ "missing", "raises", "loadScript" }) do
 end
 do
   local h = newScript({ prefsLoadFails = 1, storeLoadFails = 1 })
-  runAll(h, 15, "settings and store")
+  runAll(h, 25, "settings and store")        -- the store at 1 s, the settings, not asked for without it, at 2 s
   check(h.readsAllowed == 1, "settings and store failed together: the first read may bring an old card across",
     h.readsAllowed)
+end
+do
+  local h = newScript({ teller = true, storeLoadFails = 1 })
+  runAll(h, 15, "only the store failed")
+  check(h.prefsWithStore == true and h.loads[PREFS] == 1, "only the store failed: the settings module is loaded once, with it",
+    tostring(h.prefsWithStore) .. "/" .. tostring(h.loads[PREFS]))
+  check(h.tells >= 1, "only the store failed: the teller runs", h.tells)
+  h = newScript({ teller = true, storeLoadFails = math.huge })
+  runAll(h, 40, "no store on the card")
+  check(h.loads[PREFS] == 1 and h.tells >= 1, "no store on the card: the settings are read without it, after a few attempts",
+    tostring(h.loads[PREFS]) .. "/" .. h.tells)
 end
 do
   local h = newScript({ teller = true, prefsLoadFails = math.huge })

@@ -157,12 +157,26 @@ end
 -- know that they are switched on. A logger that is missing leaves no line saying so.
 local settingsRetryAt = 0
 
+-- The settings module with its store. It keeps the store it finds when it loads, so without one it would
+-- answer the defaults for the whole session: the store is loaded first, and while it is missing the
+-- module counts as not loaded. Not for ever, because an older core has no such module and this script
+-- must still run against it.
+--
 -- This state is the radio's script state, where a call is yielded rather than cut off at an
 -- instruction count, so it is one of the two allowed to bring a card written by an earlier
--- release across. Said before the first read of the settings, and guarded because an older core has no
--- such module and this script must still run against it.
-local function allowMigration()
-  pcall(function() return loadModule("lib/config_store.lua").allowMigration() end)
+-- release across. Said before the first read of the settings.
+local STORE_ATTEMPTS = 3
+local storeAttempts = 0
+
+local function loadPreferences()
+  local ok, store = pcall(loadModule, "lib/config_store.lua")
+  if ok and type(store) == "table" then
+    if type(store.allowMigration) == "function" then store.allowMigration() end
+  elseif storeAttempts < STORE_ATTEMPTS then
+    storeAttempts = storeAttempts + 1
+    return nil
+  end
+  return loadModule("lib/preferences.lua")
 end
 
 local function loadSettings(now)
@@ -173,10 +187,8 @@ local function loadSettings(now)
     if Log then pcall(Log.emitf, "rfsuite.functions", "info", "background logger loaded after a failed attempt") end
   end
   if not Preferences then
-    local ok, mod = pcall(loadModule, "lib/preferences.lua")
+    local ok, mod = pcall(loadPreferences)
     Preferences = ok and mod or nil
-    -- Again, because the store may have failed to load together with the settings.
-    if Preferences then allowMigration() end
     stepDone("settings load", Preferences ~= nil, ok and "not loaded, asked for again every second" or mod)
   end
 end
@@ -191,11 +203,10 @@ local function init()
   end
 
   Log = loadModule("lib/log.lua")
-  Preferences = loadModule("lib/preferences.lua")
+  Preferences = loadPreferences()
   -- Names this Lua state in the decoder's and the teller's log lines. This state has no session
   -- table, so without it they would take it for the tool.
   if type(_G.rfsuite) == "table" then _G.rfsuite.decoderHost = "bg" end
-  allowMigration()
   local now = nowSeconds()
   settingsRetryAt = now + LOAD_RETRY_SECONDS
   if not Preferences then stepDone("settings load", false, "not loaded, asked for again every second") end
