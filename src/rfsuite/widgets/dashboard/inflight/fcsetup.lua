@@ -99,7 +99,6 @@ local CMD_RX_MAP = 64
 local CMD_ADJ_FUNCTION_IDS = 167
 local CMD_ADJ_RANGE = 156
 local CMD_SET_ADJ_RANGE = 53
-local CMD_EEPROM_WRITE = 250
 
 -- The board's table is 42 slots, the length of the 167 reply.
 local SLOT_COUNT = 42
@@ -167,6 +166,23 @@ local function queueOf()
   local queue = state and state.queue
   if type(queue) ~= "table" or type(queue.add) ~= "function" then return nil end
   return queue
+end
+
+-- This surface requires an identified controller for its plan. Keep the
+-- identity of the reads, rather than looking up the current board at Save.
+local function readBoard()
+  local state = MspRuntime and MspRuntime.getState()
+  local link = state and state.link
+  local id = link and link.id
+  local s = session()
+  if type(id) ~= "string" or id == "" or not link.up or not link.cleaned or not state.lastConnected
+    or not state.values or state.values.mcuId ~= id or not s or s.mcu_id ~= id then return nil end
+  return link, id
+end
+
+local function sameReadBoard(evidence)
+  local link, id = readBoard()
+  return link ~= nil and evidence ~= nil and id == evidence.id and evidence.link.id == evidence.id
 end
 
 --- Whether the flight controller answers the paged reads of the adjustment table.
@@ -250,7 +266,6 @@ function M.newRun(settings)
     map = nil,
     slotList = {},
     slotAt = 1,
-    writeAt = 1,
     written = 0,
     done = 0,
     total = 0,
@@ -314,17 +329,34 @@ function M.cancel(run)
   if type(run) ~= "table" then return false end
   run.cancelled = true
   run.next = nil
+  if run.ticket and run.pipeline then run.pipeline.cancelBackground(run.ticket) end
   local queue = queueOf()
   if queue ~= nil and type(queue.clear) == "function" then queue:clear(M.CLIENT) end
   return true
 end
 
+local pollWrite
+
 -- Deferred replies and continuations share one slot. Each pass consumes at most one operation.
 function M.tick(run, handlers)
+  local identityRefusal = M.identityRefusal(run)
+  if identityRefusal then return fail(run, handlers, identityRefusal) end
   if not stillAllowed(run, handlers) then return false end
+  if run.ticket then return pollWrite(run, handlers) end
+  if run.phase == M.PHASE_WRITING then
+    -- A caller stopped during preparation without retaining its request
+    -- must never leave the surface waiting for a run that did not start.
+    return fail(run, handlers, "no_api")
+  end
+  -- A step an instruction-limit stop cut short left no answer to wait for: say so, never wait on.
+  if run.inStep then return fail(run, handlers, run.phase == M.PHASE_IDLE and M.PHASE_RXMAP or run.phase) end
   local nextStep = run.next
-  run.next = nil
-  if nextStep then nextStep() end
+  if nextStep then
+    run.inStep = true
+    run.next = nil
+    nextStep()
+    run.inStep = nil
+  end
   return true
 end
 
@@ -334,12 +366,24 @@ end
 
 local function enqueue(run, queue, message)
   local reply = message.processReply
+  local failed = message.errorHandler
+  message.forLink = run.readFrom and run.readFrom.link or nil
+  message.sendIf = function()
+    return run.waitsFor == message and not run.cancelled and run.phase ~= M.PHASE_ERROR
+      and sameReadBoard(run.readFrom)
+  end
   message.processReply = function(...)
-    if run.cancelled or run.phase == M.PHASE_ERROR then return end
+    if run.waitsFor ~= message or run.cancelled or run.phase == M.PHASE_ERROR then return end
     local args = {...}
     run.next = function() reply(table.unpack(args)) end
   end
+  message.errorHandler = function(...)
+    if run.waitsFor == message and failed then failed(...) end
+  end
+  run.inStep = true
   queue:add(message)
+  run.waitsFor = message
+  run.inStep = nil
 end
 
 --- Hold the record that has just come in against its cell of the set, and nothing else.
@@ -394,6 +438,8 @@ end
 
 --- The read is over: build the plan and hand it to the pilot.
 local function planned(run, handlers)
+  if not sameReadBoard(run.readFrom) then return fail(run, handlers, "board_changed") end
+  run.readIdentity = run.readFrom
   run.plan = M.buildPlan(run)
   run.phase = M.PHASE_PLANNED
   logSetup("fc setup planned: %s", run.plan.ok and "ok" or tostring(run.plan.refused))
@@ -435,11 +481,15 @@ end
 -- old to answer the paged reads.
 function M.begin(run, handlers)
   if type(run) ~= "table" then return false end
+  run.inStep = true
   if not stillAllowed(run, handlers) then return false end
   if not hasPagedReads() then return fail(run, handlers, "old_api") end
 
   local queue = queueOf()
   if queue == nil then return fail(run, handlers, "no_link") end
+  local link, id = readBoard()
+  if not link then return fail(run, handlers, "no_link") end
+  run.readFrom = { link = link, id = id }
   local api = apiModule("rx_map")
   if api == nil then return fail(run, handlers, "no_api") end
 
@@ -457,6 +507,7 @@ function M.begin(run, handlers)
     client = M.CLIENT,
     processReply = function(_, buf)
       if run.cancelled == true then return end
+      if type(buf) ~= "table" or #buf < 8 then return fail(run, handlers, "rxmap") end
       run.map = api.parse(buf)
       run.done = 1
       callHandler(handlers, "onProgress", run)
@@ -642,63 +693,68 @@ end
 -- The write
 -- ---------------------------------------------------------------------------
 
-local function sendCommit(run, handlers)
-  local queue = queueOf()
-  if queue == nil then return fail(run, handlers, "no_link") end
-  local api = apiModule("eeprom_write")
-
-  run.phase = M.PHASE_COMMIT
-  callHandler(handlers, "onProgress", run)
-
-  enqueue(run, queue, {
-    command = (api and api.writeCommand) or CMD_EEPROM_WRITE,
-    -- An empty payload and still a write. The queue infers `isWrite` from a non-empty payload,
-    -- which is wrong for exactly this message, so it is stated.
-    payload = {},
-    isWrite = true,
-    simulatorResponse = {},
-    client = M.CLIENT,
-    processReply = function()
-      run.done = run.done + 1
-      logSetup("fc setup: %d slot(s) written and committed", run.written)
-      run.next = function() M.startVerify(run, handlers) end
-    end,
-    errorHandler = replyFailed(run, handlers, "commit")
-  })
-  return true
+local function writeGuard(run)
+  return not run.cancelled and run.phase ~= M.PHASE_ERROR
+    and sameReadBoard(run.readIdentity) and M.armRefusal() == nil
+    and (not run.boardOnLink or run.boardOnLink() == run.board)
+    and (not run.groundRefusal or run.groundRefusal() == nil)
 end
 
-local function sendSlotWrite(run, handlers)
-  local entry = run.plan.slots[run.writeAt]
-  if entry == nil then return sendCommit(run, handlers) end
-  if not stillAllowed(run, handlers) then return false end
+-- A confirmed contrary UID has already begun replacing the link; use the
+-- actual identity verdict rather than an interim disconnected reading.
+function M.identityRefusal(run)
+  local result = run and run.ticket and run.ticket.result
+  local reason = result and result.reason
+  if reason == "other_board" or reason == "read_required" then return "board_changed" end
+  if reason == "fc_unanswered" then return reason end
+  return nil
+end
 
-  local queue = queueOf()
-  if queue == nil then return fail(run, handlers, "no_link") end
-  local api = apiModule("set_adjustment_range")
-  local payload = M.encodeSlot(entry.slot0, entry.record)
-  if payload == nil then return fail(run, handlers, "encode") end
+local function sharedRun(ticket)
+  local tasks = _G.rfsuite and _G.rfsuite.tasks
+  local shared = tasks and tasks.savePipeline
+  local active = shared and shared.run
+  return active and active.ticket == ticket and active or nil
+end
 
-  enqueue(run, queue, {
-    command = (api and api.writeCommand) or CMD_SET_ADJ_RANGE,
-    payload = payload,
-    isWrite = true,
-    simulatorResponse = {},
-    client = M.CLIENT,
-    processReply = function()
-      run.written = run.written + 1
-      run.done = run.done + 1
-      run.writeAt = run.writeAt + 1
-      callHandler(handlers, "onProgress", run)
-      run.next = function() sendSlotWrite(run, handlers) end
-    end,
-    -- Named per slot: a chain of thirty-six identical-looking messages that reports only "the
-    -- write failed" leaves nobody able to say what the board is now holding.
-    errorHandler = function(_, reason)
-      if tostring(reason) == "cleared" then return fail(run, handlers, "armed") end
-      return fail(run, handlers, "slot_" .. tostring(entry.slot0))
+-- Use the shared run's progress and its terminal ticket. The result remains
+-- available even if a dashboard pass is stopped while taking it.
+pollWrite = function(run, handlers)
+  local result = run.ticket.result
+  if result then
+    if not result.saved then
+      local refusal = M.armRefusal() or (run.groundRefusal and run.groundRefusal())
+      local reason = refusal or result.reason or result.step or "commit"
+      if reason == "other_board" or reason == "read_required" then reason = "board_changed" end
+      return fail(run, handlers, reason)
     end
-  })
+    -- If a pass stops after the first verification read has been queued, its
+    -- message ownership is the proof that preparation has finished.
+    if run.phase == M.PHASE_VERIFY and run.waitsFor and run.waitsFor.command == CMD_ADJ_RANGE then
+      run.ticket = nil
+      return true
+    end
+    run.written = #run.plan.slots
+    run.done = run.written + 1
+    logSetup("fc setup: %d slot(s) written and committed", run.written)
+    local started = M.startVerify(run, handlers)
+    if started then run.ticket = nil end
+    return started
+  end
+  local active = sharedRun(run.ticket)
+  -- The ticket is published before starting the save; a stopped dispatch
+  -- that never acquired the slot has no run to wait for.
+  if not active then
+    if run.pipeline.isWaiting(run.ticket) then return true end
+    return fail(run, handlers, "no_api")
+  end
+  local written = math.max(0, math.min(#run.plan.slots, active.stepIndex - 1))
+  if active.phase == run.pipeline.PHASE.COMMIT then
+    written = #run.plan.slots
+    run.phase = M.PHASE_COMMIT
+  end
+  run.written, run.done = written, written
+  callHandler(handlers, "onProgress", run)
   return true
 end
 
@@ -708,16 +764,45 @@ function M.apply(run, handlers)
     return fail(run or {}, handlers, "no_plan")
   end
   if not stillAllowed(run, handlers) then return false end
+  if not sameReadBoard(run.readIdentity) then return fail(run, handlers, "board_changed") end
+  local pipeline = requireModule("tasks/msp/save_pipeline.lua")
+  if type(pipeline) ~= "table" or type(pipeline.startBackground) ~= "function"
+    or type(pipeline.cancelBackground) ~= "function" then
+    return fail(run, handlers, "no_api")
+  end
 
   run.phase = M.PHASE_WRITING
-  run.writeAt = 1
   run.written = 0
   run.done = 0
   -- The thirty-six writes, the commit, and the read-back of everything written.
   run.total = #run.plan.slots + 1 + #run.plan.slots
   logSetup("fc setup: writing %d slot(s)", #run.plan.slots)
   callHandler(handlers, "onProgress", run)
-  return sendSlotWrite(run, handlers)
+  local steps = {}
+  for _, entry in ipairs(run.plan.slots) do
+    -- The plan is private to this operation and cannot be changed by a
+    -- later screen. Build one payload per step on the shared driver.
+    -- This is a result token mapped to a translated slot error by fctext.
+    local slotLabel = "slot_" .. tostring(entry.slot0)
+    steps[#steps + 1] = {
+      label = slotLabel,
+      command = CMD_SET_ADJ_RANGE,
+      buildPayload = function() return M.encodeSlot(entry.slot0, entry.record) end
+    }
+  end
+  local ticket = {}
+  run.pipeline, run.ticket = pipeline, ticket
+  local accepted, reason = pipeline.startBackground({
+    client = M.CLIENT,
+    pageId = "inflight_setup",
+    waits = true,
+    ticket = ticket,
+    steps = steps,
+    guard = function() return writeGuard(run) end
+  }, run.readIdentity)
+  if not accepted then return fail(run, handlers, reason) end
+  ticket.accepted = true
+  return true
 end
 
 -- ---------------------------------------------------------------------------

@@ -1,0 +1,7 @@
+{
+  "id": "copied-theme-settings",
+  "name": "A pilot's copied theme keeps its settings page",
+  "commands": [
+    "lua5.3 bin/themes/verify_copied_theme_settings.lua"
+  ]
+}

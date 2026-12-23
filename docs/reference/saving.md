@@ -15,8 +15,6 @@ saved** and explains that the complete configuration must be read first. It queu
 page writes nor the host EEPROM commit. Wait for loading to finish, or use **Reload** to try
 again. A reload invalidates the previous completion until its own reads succeed.
 
-**The pages move to this shared save in groups.** These do not follow all of this page yet: the dashboard's settings, its themes, the in-flight set-up and the battery pick. Until they do, they read and write as before. What this page says about reading again by itself, about asking the flight controller which profile is active or who it is, about reading a written record back, about merging into the model's file and about a write that waits for another does not hold for them.
-
 The check also runs after a save confirmation, immediately before the deferred save executes.
 A page change cancels that pending save and reports **Not saved**, asking you to return to the
 page and save again. Arming continues to prevent FC writes. Both checks of the arming state use
@@ -378,8 +376,7 @@ that answer was lost, the same flight controller has to name itself again and re
 its active one first. A flight controller with a known identity that answers with a different identity or does not
 answer the check is refused. A configuration read on an unidentified controller remains usable on
 the same uninterrupted unidentified link; if its first identity arrives, read the configuration again.
-While the shared save slot is occupied another write is refused; press again when
-the current write finishes. A failed profile write may already have changed the active profile, but
+While another save is running the write waits for it, up to 30 seconds. A failed profile write may already have changed the active profile, but
 the dashboard does not commit it to EEPROM after an unanswered profile command.
 The dashboard reports its battery-profile change on the view that started it, without a Save notice
 in the tool. A page's earlier held result is retained; while the shared slot is occupied, it waits

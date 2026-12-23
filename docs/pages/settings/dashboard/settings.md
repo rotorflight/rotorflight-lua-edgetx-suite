@@ -107,12 +107,14 @@ it for another page.
   under *Per-Model Settings* keeps the values and ignores them.
 - A save says *Saved* only when its values reached the card. A theme opened from *Per-Model
   Settings* stores them in the model's own file, so the save reports that file: where the card
-  refuses it, the page shows *Save failed: the settings file could not be written to the SD card*,
+  refuses it, the page shows *Not saved*: *The settings file could not be written to the SD card*,
   the values on the page have not been stored for the model, and saving again once the card can be
   written stores them. A theme tile stores the radio's values, so the save reports the radio's
-  file, and a card that refuses it shows the same sentence; the model's file, rewritten beside it
-  while a flight controller is connected, holds none of those values and does not decide the
-  answer.
+  file, and a card that refuses it shows the same sentence. The model's file is not touched then.
+- If the radio's own settings could not be read from the SD card, a save that would store them is
+  refused with *Not saved*: *The radio's settings could not be read from the SD card, so nothing
+  was saved*, and the model's file is not written either; close the tool, open it again and make the
+  change again.
 - A card from an earlier version may hold per-model theme settings saved while a flight
   controller was connected. Such a model keeps using them until its own settings are switched off
   on its page under *Per-Model Settings*. They stay stored and listed there after that, and can be

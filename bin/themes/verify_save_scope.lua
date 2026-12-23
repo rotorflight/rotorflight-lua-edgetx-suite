@@ -35,14 +35,14 @@
 -- carry is answered with the key itself -- not with the English text the suite would fall back
 -- to -- so a message missing from one locale is reported rather than shown in English.
 --
--- The self-test runs the same checks against deliberately broken copies of every theme's module,
+-- The self-test runs the same checks against a deliberately broken shared settings I/O module,
 -- made in memory from its source, and fails unless each breakage turns every theme red in the
 -- case it breaks, for the reason it breaks:
 --   * the model scope answering true after its file was refused (the scope rule undone);
 --   * the model's store answering a file name, not its own word, when its module will not load;
 --   * the model's store's answer reaching the screen as it came;
 --   * the radio's store's answer reaching the screen as it came.
--- A breakage whose anchor is not found in a theme's source is a self-test failure too, because a
+-- A breakage whose anchor is not found in the shared source is a self-test failure too, because a
 -- copy that was not actually broken would pass for a check that cannot see the defect.
 --
 -- Exit status: 0 green, 1 red, 2 when the tree cannot be read.
@@ -67,6 +67,7 @@ for i = 1, #arg do
 end
 
 local SRC = ROOT .. "/src/rfsuite/"
+local SaveReasons = assert(loadfile(SRC .. "lib/settings_core/save_reasons.lua"))()
 local CORE = "/SCRIPTS/RFSUITE/core/"
 
 -- The shipped themes that have a settings page. Named rather than listed from the directory, so
@@ -122,22 +123,30 @@ end
 -- "ok", "absent" (the module will not load), or what a refused save answers.
 local mpMode = "ok"
 local mpCalls = 0
-local MP = {}
-function MP.saveByMcuId()
+local mutatedSource, mutatedPath
+local IO_PATH = "app/pages/settings/dashboard/theme_settings_io.lua"
+local COMMON_PATH = "app/pages/settings/common.lua"
+local RADIO_WRITE_PATH = "lib/settings_core/radio_write.lua"
+local Changes = {}
+function Changes.applyChanges(_, baseline, changes, _, path)
   mpCalls = mpCalls + 1
   if mpMode ~= "ok" then return false, mpMode end
-  return true
+  local fresh = {dashboard = {}}
+  for k, v in pairs(baseline.dashboard) do fresh.dashboard[k] = v end
+  for _, change in ipairs(changes) do fresh.dashboard[change.key] = change.value end
+  return true, nil, fresh, path, function() end
 end
 
 _G.loadScript = function(path)
   local rel = string.sub(path, 1, #CORE) == CORE and string.sub(path, #CORE + 1) or nil
   if rel == nil then return nil end
   if rel == "ui/controls.lua" then return function() return Controls end end
-  if rel == "lib/model_preferences.lua" then
+  if rel == "lib/settings_core/model_changes.lua" then
     if mpMode == "absent" then return nil end
-    return function() return MP end
+    return function() return Changes end
   end
   if rel == "lib/log.lua" then return nil end
+  if rel == mutatedPath and mutatedSource then return assert(load(mutatedSource, "@" .. SRC .. rel)) end
   if readFile(SRC .. rel) == nil then return nil end
   return assert(loadfile(SRC .. rel))
 end
@@ -224,7 +233,7 @@ local CASES = {
 -- how often the model's file is written, and whether the values stand in the radio's preferences.
 local function expect(scope, case)
   local e = {
-    mpCalls = (case.connected and case.mp ~= "absent") and 1 or 0,
+    mpCalls = (scope == "model" and case.connected and case.mp ~= "absent") and 1 or 0,
     -- The values are in the radio's file in the standard scope and in the model's file in the
     -- model scope, where none reach the radio's.
     global = scope == "standard",
@@ -232,9 +241,11 @@ local function expect(scope, case)
   if case.global ~= "ok" then
     -- The radio's file is written in both scopes, and its refusal is reported in both.
     e.ok, e.why = false, "store_write_failed"
+  elseif scope == "model" and not case.connected then
+    e.ok, e.why = false, "model_store_missing"
   elseif scope == "model" and case.connected and case.mp ~= "ok" then
-    -- The values are in the model's file, so its write is the answer. In the standard scope the
-    -- model's file is rewritten beside the radio's but carries none of them.
+    -- The values are in the model's file, so its write is the answer. In the standard scope
+    -- only the radio owns the edited values and the model's file must not be written.
     e.ok, e.why = false, case.modelWhy
   else
     -- Disconnected in the model scope: the settings page refuses this save before onSave runs
@@ -253,16 +264,11 @@ local function countCfg(t)
   return n
 end
 
--- One theme's module, from its source text; `mutate`, when given, rewrites that text first.
-local function loadTheme(theme, mutate)
+-- One theme's actual module, using the shared I/O module supplied by loadScript.
+local function loadTheme(theme)
   local path = SRC .. "widgets/dashboard/themes/" .. theme .. "/configure.lua"
   local source = readFile(path)
   if source == nil then return nil, "cannot read " .. path end
-  if mutate then
-    local changed, why = mutate(source)
-    if not changed then return nil, why end
-    source = changed
-  end
   local chunk, err = load(source, "@" .. path)
   if not chunk then return nil, err end
   return chunk
@@ -274,6 +280,7 @@ local function runCase(chunk, theme, scope, case, lang)
   if case.connected then
     _G.rfsuite.session.mcu_id = MCU_ID
     _G.rfsuite.session.modelPreferences = { dashboard = {} }
+    _G.rfsuite.session.modelPreferencesFile = "model.lua"
   end
 
   local reports, globalSaves = {}, 0
@@ -330,16 +337,23 @@ local function check(reports, globalSaves, globalCfg, e, case, lang)
   if #reports ~= 1 then bad[#bad + 1] = "reported " .. #reports .. " times" end
   if globalSaves ~= 1 then bad[#bad + 1] = "radio's file written " .. globalSaves .. " times" end
   if (r.ok == true) ~= e.ok then bad[#bad + 1] = e.ok and "reported a failure" or "reported a success" end
+  if r.preferences ~= true then bad[#bad + 1] = "did not report a shared preference outcome" end
+  local translate = i18nFor(lang).t
+  local function resolve(marker)
+    return type(marker) == "string" and (string.gsub(marker, "@i18n%(([^)]+)%)@", translate)) or marker
+  end
+  local shownTitle = r.preferences and translate(r.ok and "app.save.saved_title" or "app.save.failed_title") or r.title
+  local shownMessage = r.preferences and resolve(r.ok and "@i18n(app.save.done_message)@" or SaveReasons.message(r)) or r.message
   local title, message
   if e.ok then
-    title, message = text(lang, "saved_title"), text(lang, "saved_message")
+    title, message = translate("app.save.saved_title"), translate("app.save.done_message")
   else
-    title = text(lang, "save_error_title")
-    message = text(lang, "save_error_message") .. ": " .. text(lang, e.why)
+    title = translate("app.save.failed_title")
+    message = text(lang, e.why)
   end
-  if r.title ~= title then bad[#bad + 1] = string.format("title %q, expected %q", tostring(r.title), title) end
-  if r.message ~= message then bad[#bad + 1] = string.format("message %q, expected %q", tostring(r.message), message) end
-  local shown = tostring(r.title) .. " " .. tostring(r.message)
+  if shownTitle ~= title then bad[#bad + 1] = string.format("title %q, expected %q", tostring(shownTitle), title) end
+  if shownMessage ~= message then bad[#bad + 1] = string.format("message %q, expected %q", tostring(shownMessage), message) end
+  local shown = tostring(shownTitle) .. " " .. tostring(shownMessage)
   if string.find(shown, "model_preferences", 1, true) then bad[#bad + 1] = "names a module file" end
   if string.find(shown, "app.pages.", 1, true) then bad[#bad + 1] = "shows an untranslated key" end
   local leaked = leak(shown, case)
@@ -348,15 +362,25 @@ local function check(reports, globalSaves, globalCfg, e, case, lang)
   if (globalCfg > 0) ~= e.global then
     bad[#bad + 1] = e.global and "values missing from the radio's preferences" or "values written into the radio's preferences"
   end
-  return bad, message, r.message
+  return bad, message, shownMessage
 end
 
 -- Runs every case; answers the failures as { theme, scope, case, lang, detail } records.
-local function runMatrix(mutate, quiet)
+local function runMatrix(mutate, quiet, path)
   local failures, passes = {}, 0
+  if mutate then
+    mutatedPath = path or IO_PATH
+    local source = assert(readFile(SRC .. mutatedPath))
+    local why
+    mutatedSource, why = mutate(source)
+    if not mutatedSource then
+      for _, theme in ipairs(THEMES) do failures[#failures + 1] = { theme = theme, detail = why } end
+      return failures, passes
+    end
+  end
   for _, theme in ipairs(THEMES) do
     local themeFailures = 0
-    local chunk, loadErr = loadTheme(theme, mutate)
+    local chunk, loadErr = loadTheme(theme)
     if not chunk then
       failures[#failures + 1] = { theme = theme, detail = loadErr }
       themeFailures = 1
@@ -391,6 +415,7 @@ local function runMatrix(mutate, quiet)
       print(string.format("  %-9s %s", theme, themeFailures == 0 and "ok" or (themeFailures .. " case(s) failed")))
     end
   end
+  mutatedSource, mutatedPath = nil, nil
   return failures, passes
 end
 
@@ -418,10 +443,9 @@ if selfTest then
   -- only through the message comparison would not show that the guard it is about can fire.
   local breakages = {
     {
-      name = "the model scope answers true after its file was refused",
+      name = "the model scope answers true after its file was refused", path = RADIO_WRITE_PATH,
       mutate = function(source)
-        return replaceOnce(source, "if saved ~= nil and modelScope then return saved, err end",
-          "if false then return saved, err end", "model scope's answer")
+        return replaceOnce(source, "local modelFailure = ok and options and options%.modelOk == false", "local modelFailure = false", "model scope's answer")
       end,
       case = "connected, model write: rename", scope = "model",
     },
@@ -430,32 +454,32 @@ if selfTest then
       mutate = function(source)
         -- The answer for a store module that will not load comes from edit_target.lua; the theme
         -- passes it on, and this copy puts a file name in its place.
-        return replaceOnce(source, "if saved ~= nil and modelScope then return saved, err end",
-          'if saved ~= nil and modelScope then return saved, (err == "unavailable" and "model_preferences" or err) end',
+        return replaceOnce(source, "modelErr = modelErr",
+          'modelErr = modelErr == "unavailable" and "model_preferences" or modelErr',
           "module-absent answer")
       end,
       case = "connected, model module absent", scope = "model",
     },
     {
-      name = "the model's store's answer reaches the screen as it came",
+      name = "the model's store's answer reaches the screen as it came", path = COMMON_PATH,
       mutate = function(source)
-        return replaceOnce(source, "DashboardLib%.saveFailureReason%(ctx%.i18n, modelErr, true%)", "modelErr",
-          "model answer's mapping")
+        return replaceOnce(source, "preferences = true, reason = reason", "preferences = false, message = reason",
+          "model answer's shared outcome")
       end,
       case = "connected, model write: card's error text", scope = "model", detail = LEAK,
     },
     {
-      name = "the radio's store's answer reaches the screen as it came",
+      name = "the radio's store's answer reaches the screen as it came", path = COMMON_PATH,
       mutate = function(source)
-        return replaceOnce(source, "err = DashboardLib%.saveFailureReason%(ctx%.i18n, err%)", "err = tostring(err)",
-          "radio answer's mapping")
+        return replaceOnce(source, "preferences = true, reason = reason", "preferences = false, message = reason",
+          "radio answer's shared outcome")
       end,
       case = "connected, radio write: rename", scope = "standard", detail = LEAK,
     },
   }
   local allFired = true
   for _, b in ipairs(breakages) do
-    local failures = runMatrix(b.mutate, true)
+    local failures = runMatrix(b.mutate, true, b.path)
     local missed = {}
     for _, theme in ipairs(THEMES) do
       local fired, notBroken = false, nil

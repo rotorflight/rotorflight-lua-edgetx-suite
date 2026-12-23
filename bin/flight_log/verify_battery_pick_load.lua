@@ -281,5 +281,15 @@ for _, n in ipairs({ 0, 1, 12, 36, 100, 500 }) do
     #packs == n and worst <= STEP_LIMIT, string.format("%d packs, worst step %d", #packs, worst))
 end
 
+-- Retired markers at the end must also hide earlier externally restored lines.
+local retired = {bigRegistry(500)}
+for i = 1, 200 do retired[#retired + 1] = "# retired-id=" .. i .. "\n" end
+files[REG] = table.concat(retired)
+local packs, nSteps, worst = runLoad(SESSION, CFG)
+print(string.format("  with retirements: %d packs, %d steps, worst step %d", #packs, nSteps, worst))
+check("500 lines with 200 retirements: only active packs offered within step budget",
+  #packs == 300 and packs[1].id == "201" and worst <= STEP_LIMIT,
+  string.format("%d packs, %d steps, worst step %d", #packs, nSteps, worst))
+
 print(string.format("%d checks, %d failures", checks, failures))
 os.exit(failures == 0 and 0 or 1)

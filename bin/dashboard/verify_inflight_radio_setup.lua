@@ -640,16 +640,17 @@ do
   local Page = assert(loadfile(sourceRoot .. "/rfsuite/app/pages/settings/dashboard/inflight/page.lua"))()
   Page.getHeaderActions()
 
-  local prefs, saveFails
+  local prefs, saveFails, saveAnswer
   local ctx
   local function fresh()
     world = freshWorld()
     for i = 1, 3 do world.mixes[10][i] = fullLine(i) end
     for i = 1, 4 do world.mixes[11][i] = fullLine(i + 3) end
     prefs, saveFails, armedNow, linkNow, armCount, saves = { general = {}, inflight = {} }, false, false, false, 0, 0
+    saveAnswer = nil
     ctx = { preferences = prefs, children = {}, x = 0, y = 62, w = 800, h = 418, i18n = nil,
       requestRebuild = function() end,
-      savePreferences = function() saves = saves + 1; return not saveFails end }
+      savePreferences = function() saves = saves + 1; if saveFails then return false, saveAnswer end return true end }
     Backup.remove(world.file)
   end
   local function build()
@@ -832,6 +833,23 @@ do
   confirm("Set up")
   check(until_button("Close"), "done")
   check(string.find(labels(), "could not be saved", 1, true) ~= nil, "a failed save of the switch is said")
+  Page.onClose()
+  Backup.remove(world.file)
+  Page.getHeaderActions()
+
+  -- Settings the card did not give are refused with their own reason; saving the page would be
+  -- refused the same way, so the result says what to do instead of "save the page".
+  fresh()
+  saveFails, saveAnswer = true, "unread"
+  open()
+  press("Set up radio")
+  check(until_button("Set up"), "asks (settings not read)")
+  confirm("Set up")
+  check(until_button("Close"), "done (settings not read)")
+  check(string.find(labels(), "could not be read from the SD card", 1, true) ~= nil,
+    "a set-up whose save is refused as not read says the radio's settings were not read")
+  check(string.find(labels(), "could not be saved", 1, true) == nil,
+    "a set-up whose save is refused as not read does not give the general failure (save the page)")
   Page.onClose()
   Backup.remove(world.file)
   Page.getHeaderActions()

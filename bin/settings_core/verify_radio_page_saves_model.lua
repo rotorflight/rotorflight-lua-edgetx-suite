@@ -1,11 +1,11 @@
--- The radio settings of the audio and Model pages: one write for each Save, and the notice the pilot reads.
+-- The radio settings of the audio, flight log and Model pages: one write for each Save, and the notice the pilot reads.
 --   lua5.3 bin/settings_core/verify_radio_page_saves_model.lua [--source-root <checkout>]
 local _ENV = assert(loadfile("bin/settings_core/save_notice_world.lua"))()
 
 boot()
 
 group("radio preferences", function()
-  radioPages({ "settings/audio/volume", "settings/audio/events/connect" })
+  radioPages({ "settings/audio/volume", "settings/audio/events/connect", "tools/flight_log" })
   -- The Model page only names what happened; the host tells it and settles the radio edit (verify_page_states.lua).
   local model = assert(loadfile("bin/settings_core/page_host.lua"))()(assert(loadfile(root .. "/src/rfsuite/app/pages/setup/model/page.lua"))())
   local draft = assert(find(model.onSave, "prefs"))

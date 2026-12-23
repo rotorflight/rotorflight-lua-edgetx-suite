@@ -60,7 +60,7 @@ settings for, with or without its flight controller connected.
   values off for every model on this radio, without deleting them.
 - Saving writes the radio's file only; a model's file is written from its page under
   *Per-Model Settings*. The page reports *Saved* when the file was written, and otherwise *Save
-  failed* with the reason: *the settings file could not be written to the SD card* where the card
+  failed* with the reason: *The settings file could not be written to the SD card* where the card
   refused it.
 - **The post-flight screen keeps the model's theme after the battery is unplugged.** A model with
   a theme of its own shows that theme on its post-flight screen also once the flight controller

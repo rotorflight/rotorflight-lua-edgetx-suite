@@ -1,0 +1,229 @@
+-- A pilot's own theme under RFSUITE/user/dashboard is usually a copy of a shipped one, taken from an earlier version: its
+-- configure.lua loads and saves by itself, through the settings library, the edit target and the field form of the suite.
+-- It has to go on working. Two editors as they were shipped before the shared settings core (bin/themes/fixtures/) run here
+-- unchanged as user themes, through the real settings page, on real settings files: Default, whose pages come from the field
+-- form, and Deck, one long page of its own. Run from the repository root:
+--
+--   lua5.3 bin/themes/verify_copied_theme_settings.lua [--verbose]
+
+local verbose = arg[1] == "--verbose"
+local Stubs = assert(loadfile("bin/accounting/stubs/edgetx.lua"))()
+local checks, failures = 0, 0
+local function check(ok, label, detail)
+  checks = checks + 1
+  if not ok then
+    failures = failures + 1
+    print("FAIL " .. label .. (detail ~= nil and (": " .. tostring(detail)) or ""))
+  elseif verbose then print("ok   " .. label) end
+end
+local function bytes(path)
+  local f = io.open(path, "rb")
+  if not f then return nil end
+  local text = f:read("a")
+  f:close()
+  return text
+end
+
+local MCU, OTHER = "0123456789ABCDEF01234567", "FEDCBA9876543210FEDCBA98"
+local THEMES = { default = { pages = { "look", "preflight" } }, deck = { pages = { "look" } } }
+local w
+
+local function newWorld(theme)
+  Stubs.install(".")
+  Stubs.installTool()
+  Stubs.reset()
+  Stubs.clearCard()
+  _G.fstat = function(path)
+    local text = bytes(path)
+    return text and { size = #text } or nil
+  end
+  local user, core = _G.rfsuite.paths.user, _G.rfsuite.paths.core
+  local folder = user .. "/dashboard/mine"
+  _G.mkdir(user)
+  _G.mkdir(user .. "/dashboard")
+  _G.mkdir(folder)
+  -- The copy: every file of the shipped theme, and the editor of the earlier version.
+  local shipped = "src/rfsuite/widgets/dashboard/themes/" .. theme .. "/"
+  local list = io.popen("ls -1 " .. shipped)
+  for name in list:lines() do
+    if string.sub(name, -4) == ".lua" then
+      local out = assert(io.open(folder .. "/" .. name, "wb"))
+      out:write(assert(bytes(name == "configure.lua" and "bin/themes/fixtures/copied_" .. theme .. "_configure.lua" or shipped .. name)))
+      out:close()
+    end
+  end
+  list:close()
+  w = { folder = folder }
+  w.Prefs = _G.rfsuite.require("lib/preferences.lua")
+  w.MP = _G.rfsuite.require("lib/model_preferences.lua")
+  for _, id in ipairs({ MCU, OTHER }) do
+    assert(w.MP.saveByMcuId(id, { dashboard = { overrides = true, model_theme_preflight = "user/mine" }, craft = { name = id },
+      battery = { pack1_capacity = 5000 }, setup_wizard = { done = true } }))
+  end
+  local session = _G.rfsuite.session
+  session.mcu_id = MCU
+  session.modelPreferences, session.modelPreferencesFile = w.MP.loadByMcuId(MCU, true)
+  w.radio = w.Prefs.load()
+  w.radio.dashboard = w.radio.dashboard or {}
+  w.radio.general.save_confirm = true
+  assert(w.Prefs.save(w.radio))
+  _G.rfsuite.preferences = w.radio
+  w.modelPath, w.otherPath, w.radioPath = w.MP.buildPath(MCU), w.MP.buildPath(OTHER), w.Prefs.getPath()
+  local init = assert(loadScript(folder .. "/init.lua"))()
+  w.theme = { id = 1, path = "user/mine", name = "Mine", source = "user", folder = "mine", configurePath = folder .. "/configure.lua",
+    pages = init.pages }
+  -- The stub card lists no folder; the list of themes is this one.
+  local realLoad = _G.loadScript
+  _G.loadScript = function(path, ...)
+    local chunk = realLoad(path, ...)
+    if chunk and path == core .. "/app/pages/settings/dashboard/lib.lua" then
+      return function(...)
+        local lib = chunk(...)
+        lib.listThemes = function() return { w.theme } end
+        return lib
+      end
+    end
+    return chunk
+  end
+  w.i18n = { t = function(key)
+    local node = w.english
+    for part in string.gmatch(key, "[^.]+") do node = type(node) == "table" and node[part] or nil end
+    return type(node) == "string" and node or key
+  end }
+  w.english = dofile("src/rfsuite/i18n/en.lua")
+end
+
+local function hex(s) return (string.gsub(s, ".", function(c) return string.format("%02x", string.byte(c)) end)) end
+local function open(scope, page)
+  w.menuId = "settings_dashboard_" .. (scope == "model" and "model_" or "settings_") .. hex("user/mine") .. "_" .. page .. "_page"
+  w.page = assert(loadfile("bin/settings_core/page_host.lua"))()(assert(loadfile("src/rfsuite/app/pages/settings/dashboard/settings/page.lua"))())
+  w.reports = {}
+end
+local function context(more)
+  local ctx = { x = 0, y = 0, w = 800, h = 400, children = {}, preferences = w.radio, i18n = w.i18n, requestRebuild = function() end,
+    menu = { getCurrentMenuId = function() return w.menuId end },
+    savePreferences = function()
+      if w.refuse then return false, "write" end
+      return w.Prefs.save(w.radio)
+    end,
+    reportSave = function(outcome) w.reports[#w.reports + 1] = outcome end }
+  for k, v in pairs(more or {}) do ctx[k] = v end
+  return ctx
+end
+local function build()
+  local ctx = context()
+  w.page.build(ctx)
+  return ctx.children
+end
+-- The last control of the page that can take another value, moved one step as the pilot does.
+local function edit(children)
+  for i = #children, 1, -1 do
+    local c = children[i]
+    if type(c.set) == "function" and type(c.get) == "function" then
+      local at = c.get()
+      if c.type == "numberEdit" then
+        local to = at < c.max and at + 1 or at - 1
+        c.set(to)
+        return i, to
+      elseif c.type == "choice" and type(c.values) == "table" and #c.values > 1 then
+        local to = at % #c.values + 1
+        c.set(to)
+        return i, to
+      end
+    end
+  end
+  error("the page has no control to edit")
+end
+local function save()
+  w.reports = {}
+  w.page.onSave(context())
+end
+local function own(dashboard)
+  local n, out = 0, {}
+  for k, v in pairs(dashboard or {}) do if string.sub(k, 1, 14) == "cfg_user_mine_" then n = n + 1; out[k] = v end end
+  return n, out
+end
+local function stored(id) return (w.MP.loadByMcuId(id, true)) end
+
+for theme, spec in pairs(THEMES) do
+  for _, page in ipairs(spec.pages) do
+    for _, scope in ipairs({ "standard", "model" }) do
+      local label = "copied " .. theme .. ", page " .. page .. ", " .. scope .. " values: "
+      newWorld(theme)
+      open(scope, page)
+      local ok, children = pcall(build)
+      check(ok, label .. "the page opens", children)
+      if ok then
+        local other, model = bytes(w.otherPath), bytes(w.modelPath)
+        check(w.page.savesModelFile() == (scope == "model"), label .. "the host knows whether the model's file is written")
+        local at, to = edit(children)
+        children = build()
+        check(children[at] and children[at].get and children[at].get() == to, label .. "the edit stands on the page")
+        save()
+        check(#w.reports == 1 and w.reports[1].ok == true, label .. "one notice, saved", #w.reports .. " notice(s), " .. tostring(w.reports[1] and w.reports[1].message))
+        check(w.reports[1] and not string.find(tostring(w.reports[1].title) .. tostring(w.reports[1].message), "app.pages", 1, true),
+          label .. "the notice is a text, not its key", w.reports[1] and w.reports[1].title)
+        local radio, kept = w.Prefs.load(), stored(MCU)
+        check(own(scope == "model" and kept.dashboard or radio.dashboard) > 0, label .. "the values are in their file")
+        check(own(scope == "model" and radio.dashboard or kept.dashboard) == 0, label .. "and not in the other one")
+        check(radio.general.save_confirm == true, label .. "the radio's other settings stay")
+        check(kept.battery.pack1_capacity == 5000 and kept.setup_wizard.done == true and kept.craft.name == MCU, label .. "the model's other settings stay")
+        check(bytes(w.otherPath) == other, label .. "another model's file is not touched")
+        if scope == "standard" then check(bytes(w.modelPath) == model, label .. "nor is the connected one's") end
+
+        -- Reload, and the page opened again after a restart of the radio: the saved value is there.
+        w.page.onReload(context())
+        children = build()
+        check(children[at] and children[at].get and children[at].get() == to, label .. "the value after a reload")
+        _G.rfsuite.session.modelPreferences, _G.rfsuite.session.modelPreferencesFile = w.MP.loadByMcuId(MCU, true)
+        w.radio = w.Prefs.load()
+        _G.rfsuite.preferences = w.radio
+        open(scope, page)
+        children = build()
+        check(children[at] and children[at].get and children[at].get() == to, label .. "the value after a restart")
+
+        -- A card that refuses the radio's file: one notice that says so, and the next Save stores the edit.
+        at, to = edit(children)
+        w.refuse = true
+        save()
+        check(#w.reports == 1 and w.reports[1].ok ~= true, label .. "a refused write: one notice, not saved", #w.reports)
+        w.refuse = nil
+        save()
+        check(#w.reports == 1 and w.reports[1].ok == true, label .. "the next Save goes through", #w.reports)
+        open(scope, page)
+        children = build()
+        check(children[at] and children[at].get and children[at].get() == to, label .. "and has stored the edit")
+
+        -- Another board connects between the reading and the Save: its file gets nothing of this one.
+        if scope == "model" then
+          edit(children)
+          _G.rfsuite.session.mcu_id = OTHER
+          _G.rfsuite.session.modelPreferences, _G.rfsuite.session.modelPreferencesFile = w.MP.loadByMcuId(OTHER, true)
+          local first = bytes(w.modelPath)
+          save()
+          check(own(stored(OTHER).dashboard) == 0 and bytes(w.modelPath) == first, label .. "another board connected: no file gets the values")
+          check(#w.reports == 1 and w.reports[1].ok ~= true, label .. "another board connected: one notice, not saved", #w.reports)
+        end
+      end
+    end
+  end
+end
+
+-- Every text the two editors name is still there, in both languages.
+for _, lang in ipairs({ "en", "de" }) do
+  local texts = dofile("src/rfsuite/i18n/" .. lang .. ".lua")
+  local named = 0
+  for theme in pairs(THEMES) do
+    for key in string.gmatch(bytes("bin/themes/fixtures/copied_" .. theme .. "_configure.lua"), 'i18n%.t%("([%w_%.]+)"%)') do
+      named = named + 1
+      local node = texts
+      for part in string.gmatch(key, "[^.]+") do node = type(node) == "table" and node[part] or nil end
+      check(type(node) == "string", lang .. ": the text " .. key .. " of a copied theme is there")
+    end
+  end
+  check(named > 8, lang .. ": the texts the editors name were read", named)
+end
+
+Stubs.releaseCard()
+print(string.format("copied theme settings: %d checks, %d failures", checks, failures))
+os.exit(failures == 0 and 0 or 1)

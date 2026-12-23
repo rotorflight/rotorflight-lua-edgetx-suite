@@ -96,23 +96,9 @@ function M.onSave(ctx)
   if not valid then
     local message = reason == "empty" and t(ctx.i18n, "fit_empty", "Add at least one row before saving.")
       or t(ctx.i18n, "invalid_message", "Every field must fit readably in its row.")
-    ctx.reportSave({ title = t(ctx.i18n, "invalid_title", "Layout not saved"), message = message })
-    return
+    return false, message
   end
-  ctx.preferences.dashboard = ctx.preferences.dashboard or {}
-  local previousLayout = ctx.preferences.dashboard[Standby.KEY_LAYOUT]
-  ctx.preferences.dashboard[Standby.KEY_LAYOUT] = Standby.encode(items)
-  local ok, err = ctx.savePreferences()
-  if ok then
-    ui.dirty = false
-    ctx.reportSave({ ok = true, title = t(ctx.i18n, "saved_title", "Saved"),
-      message = t(ctx.i18n, "saved_message", "Standby screen saved") })
-  else
-    ctx.preferences.dashboard[Standby.KEY_LAYOUT] = previousLayout
-    ctx.reportSave({ title = t(ctx.i18n, "save_error_title", "Error"),
-      message = t(ctx.i18n, "save_error_message", "Save failed") .. ": "
-        .. Common.saveFailureReason(ctx.i18n, err) })
-  end
+  Common.saveRadio(ctx, ui, "dashboard", { [Standby.KEY_LAYOUT] = Standby.encode(items) }, nil, { rollback = true })
 end
 
 function M.build(ctx)

@@ -65,6 +65,7 @@ local function loadPair(source)
     require = function(path)
       if path == "widgets/dashboard/keys.lua" then return Keys end
       if path == "lib/log.lua" then return { emit = function() end } end
+      if path == "lib/settings_core/radio_write.lua" then return assert(loadfile(SRC .. path))() end
       return nil
     end,
   }
@@ -816,8 +817,8 @@ if selfTest then
     end
     print("(self-test) ignore-stored mutant went red for " .. theme .. ": " .. themeBad)
   end
-  local oldSave, saveCount = mutate(pageSource, "if value == entry.default then value = nil end",
-    'if value == "theme" then value = nil end')
+  local oldSave, saveCount = mutate(pageSource, "value == entry.default and Common.UNSET or value",
+    'value == "theme" and Common.UNSET or value')
   if saveCount ~= 1 then
     print("SELF-TEST FAILED: the page's default check was found " .. saveCount .. " times, expected once")
     os.exit(1)

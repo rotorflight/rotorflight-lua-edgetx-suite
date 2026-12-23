@@ -215,7 +215,7 @@ do
     check(string.find(released, '"' .. name .. '"', 1, true) ~= nil, name .. " is released with its page")
   end
   list:close()
-  check(found >= 1, "the pages that load a shared record were read", found)
+  check(found >= 30, "the pages that load a shared record were read", found)
 end
 
 -- ─── No page hands a callee's further values to the host ─────────────────────────────────────────
@@ -254,7 +254,7 @@ for path in list:lines() do
   file:close()
   saves = saves + count
   -- flight_log compares the answer in the last line of the call, which this reading does not see.
-  if not string.find(path, "tools/flight_log/page.lua", 1, true) and not string.find(path, "settings/dashboard/settings/page.lua", 1, true) then
+  if not string.find(path, "tools/flight_log/page.lua", 1, true) then
     check(#found == 0, path .. ": onSave passes on every value of a call", table.concat(found, ", "))
   end
 end

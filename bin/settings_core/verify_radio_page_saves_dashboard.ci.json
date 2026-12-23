@@ -1,0 +1,7 @@
+{
+  "id": "radio-page-saves-dashboard",
+  "name": "Radio settings of the dashboard pages",
+  "commands": [
+    "lua5.3 bin/settings_core/verify_radio_page_saves_dashboard.lua"
+  ]
+}

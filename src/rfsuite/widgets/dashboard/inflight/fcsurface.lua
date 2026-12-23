@@ -37,7 +37,12 @@ end
 
 local function failed(widget, drive, reason)
   local state = drive.fcSetup
-  if state.run then FcSetup.cancel(state.run) end
+  if state.run then
+    FcSetup.cancel(state.run)
+    -- Slots the board took and has not stored. Another board on the link is not the one they went to.
+    local result = state.run.ticket and state.run.ticket.result
+    state.running = result ~= nil and result.sentAny == true and result.saved ~= true and reason ~= "board_changed"
+  end
   if drive.pendingSave and drive.pendingSave.steps then drive.pendingSave = nil end
   state.phase, state.error, state.request = "error", reason, nil
   refresh(widget, drive)
@@ -63,7 +68,7 @@ function M.tick(widget, drive, Prime)
     state.loadedOnlyHere = {}
     local modules = root.modules or {}
     for _, path in ipairs({"tasks/msp/api/rx_map.lua", "tasks/msp/api/get_adjustment_function_ids.lua",
-      "tasks/msp/api/get_adjustment_range.lua", "tasks/msp/api/set_adjustment_range.lua", "tasks/msp/api/eeprom_write.lua"}) do
+      "tasks/msp/api/get_adjustment_range.lua"}) do
       if modules[_G.rfsuite.paths.core .. "/" .. path] == nil then
         state.loadedOnlyHere[#state.loadedOnlyHere + 1] = path
       end
@@ -77,6 +82,8 @@ function M.tick(widget, drive, Prime)
     if state.phase ~= "error" then failed(widget, drive, "armed") end
     return
   end
+  local identityRefusal = FcSetup.identityRefusal(state.run)
+  if identityRefusal and state.phase ~= "error" then failed(widget, drive, identityRefusal); return end
   local refusal = Prime.setupRefusal and Prime.setupRefusal(widget)
   if refusal and state.phase ~= "error" then failed(widget, drive, refusal); return end
   if state.phase == "reread" then
@@ -120,7 +127,8 @@ function M.tick(widget, drive, Prime)
     end
   }
   if state.request == "read" then
-    state.request, state.phase = nil, "busy"
+    -- Kept until the read has begun: a pass stopped before that starts it anew.
+    state.phase = "busy"
     local settings = {bank_ch = drive.settings.bank_ch, value_ch = drive.settings.value_ch,
       step = state.step, step_headspeed = state.step_headspeed}
     run = FcSetup.newRun(settings)
@@ -128,13 +136,26 @@ function M.tick(widget, drive, Prime)
     local session = _G.rfsuite.session
     run.mcu = session and session.mcu_id
     run.board, run.boardOnLink = Prime.boardOnLink(), Prime.boardOnLink
-    if not run.board then failed(widget, drive, "no_link"); return end
+    run.groundRefusal = function()
+      if drive.fcSetup ~= state or state.run ~= run then return "cancelled" end
+      return Prime.setupRefusal and Prime.setupRefusal(widget)
+    end
+    if not run.board then state.request = nil; failed(widget, drive, "no_link"); return end
     FcSetup.begin(run, handlers)
+    state.request = nil
     refresh(widget, drive)
   elseif state.request == "write" then
-    state.request, state.phase = nil, "busy"
+    -- Keep the request until dispatch either acquires a ticket or refuses.
+    -- Preparation may be stopped before the shared slot is even reached.
+    state.phase = "busy"
     state.applied = true
-    FcSetup.apply(run, handlers)
+    if run.ticket then
+      state.request = nil
+      FcSetup.tick(run, handlers)
+    else
+      FcSetup.apply(run, handlers)
+      state.request = nil
+    end
     refresh(widget, drive)
   elseif state.phase == "busy" then
     FcSetup.tick(run, handlers)
@@ -162,7 +183,9 @@ function M.build(children, widget, m, w, h, t, p, label, action, wrap)
       children[#children - 1].color, children[#children].color = p.accent, p.onAccent
     end
   end
-  local function cancel() M.close(widget, drive) end
+  local function cancel()
+    if drive.fcSetup == state then M.close(widget, drive) end
+  end
   local cancelText = t("widgets.dashboard.inflight_pick_cancel", "Cancel")
   text(t("widgets.dashboard.inflight_fc_setup_action", "Set up suggested functions"), p.accentInk)
   if not state then text(t("widgets.dashboard.inflight_fc_preparing", "Preparing setup")); return end
@@ -228,6 +251,10 @@ function M.build(children, widget, m, w, h, t, p, label, action, wrap)
     end
   elseif state.phase == "error" then
     for _, line in ipairs(wrap(Text.refusalText(state.error, t), width, m.small)) do text(line, p.warn) end
+    if state.running then
+      local running = "@i18n(app.save.partial_running)@"
+      for _, line in ipairs(wrap(running, width, m.small)) do text(line, p.warn) end
+    end
     button(m.pad, bottom, width, t("widgets.dashboard.inflight_back", "Back"), cancel)
   else
     local run = state.run or {}

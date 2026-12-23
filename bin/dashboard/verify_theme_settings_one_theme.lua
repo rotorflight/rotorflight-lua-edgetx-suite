@@ -111,9 +111,10 @@ local function newWorld(opts)
   local session = _G.rfsuite.session
   session.mcu_id, session.modelPreferences = MCU, MP.loadByMcuId(MCU, true)
   world.modelFile = MP.buildPath(MCU)
+  session.modelPreferencesFile = world.modelFile
   world.Preferences = _G.rfsuite.require("lib/preferences.lua")
   world.prefs = world.Preferences.load()
-  world.Page = mutated(PAGE, opts.listOnly)()
+  world.Page = assert(loadfile("bin/settings_core/page_host.lua"))()(mutated(PAGE, opts.listOnly)())
   return world
 end
 
@@ -170,6 +171,7 @@ end
 local NO_SETTINGS = "No settings available for this dashboard theme"
 local function has(text, part) return string.find(text, part, 1, true) ~= nil end
 
+local pilotReads = dofile("bin/settings_core/pilot_reads.lua")
 local function run()
   local default = "settings_dashboard_settings_" .. hex("system/default") .. "_look_page"
   local function standard(path) return "settings_dashboard_settings_" .. hex(path) .. "_page" end
@@ -256,6 +258,33 @@ local function run()
       check(not has(other or "", key), scope .. " save: the other file does not carry it")
     end
     check(files[1].radio == files[2].radio and files[1].model == files[2].model, scope .. " save: the same bytes both ways")
+  end
+
+  -- The radio's settings marked as not read (lib/preferences.lua): the host refuses the save before the
+  -- theme writes either file, and says why.
+  do
+    local menuId = "settings_dashboard_model_" .. hex("system/default") .. "_look_page"
+    local world = newWorld({})
+    world.prefs.loadError = "the file could not be read"
+    local radioBefore, modelBefore = readFile(world.Preferences.getPath()), readFile(world.modelFile)
+    local ok, text, ctx = build(world, menuId)
+    local moved = false
+    walk(ctx.children, function(node)
+      if moved or type(node.get) ~= "function" or type(node.set) ~= "function" then return end
+      local value = node.get()
+      if type(value) == "number" then
+        node.set(value + 1)
+        moved = node.get() ~= value
+      end
+    end)
+    world.report = nil
+    local saved, err = pcall(world.Page.onSave, newCtx(world, menuId))
+    local message = pilotReads(world.report) or ""
+    check(ok and moved and saved and world.report and world.report.ok ~= true
+      and has(message, "could not be read from the SD card"),
+      "radio settings not read: the save is refused with the reason (" .. tostring(err or text) .. ": " .. message .. ")")
+    check(readFile(world.Preferences.getPath()) == radioBefore and readFile(world.modelFile) == modelBefore,
+      "radio settings not read: neither file is written")
   end
 
   -- Stopped at the instruction limit while the theme is read: raised to the host, and the next

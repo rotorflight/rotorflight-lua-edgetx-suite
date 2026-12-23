@@ -349,6 +349,35 @@ do
   check("and the registry is left as it was", files[REG] == REGISTRY and files[BAK] == nil, files[REG])
 end
 
+print("7. retirement is written atomically with the registry edit")
+do
+  cutOff()
+  failRename = function(from, to) return from == REG .. ".new" and to == REG end
+  local result = call(FlightLog.deleteBattery, "3")
+  failRename = nil
+  check("a refused delete preserves the former active pack and does not commit its retirement",
+    result ~= true and files[REG] == nil and files[BAK] == REGISTRY and ids(FlightLog.loadRegistry()) == "1,2,3")
+  check("the completed delete writes the active list and retirement together",
+    FlightLog.deleteBattery("3") == true and ids(FlightLog.loadRegistry()) == "1,2"
+    and string.find(files[REG], "# retired-id=3\n", 1, true) ~= nil)
+  files[BAK], files[REG] = files[REG], nil
+  local before = files[BAK]
+  local registry = FlightLog.loadRegistry()
+  check("a retirement in the only backup is still reserved", FlightLog.freeId(registry) == "4")
+  check("a create over that retired ID is refused without replacing the backup",
+    FlightLog.createBattery({id = "3", name = "New"}) == "retired" and files[REG] == nil and files[BAK] == before)
+  check("an unrelated creation preserves the retirement marker",
+    FlightLog.createBattery({id = "4", name = "New"}) == true and FlightLog.freeId(FlightLog.loadRegistry()) == "5")
+
+  reset()
+  files[REG] = "# initial\r\nid=1;name=One\r\nid=2;name=Two"
+  check("deleting leaves unrelated CRLF and unterminated lines byte-identical",
+    FlightLog.deleteBattery("1") == true and files[REG] == "# initial\r\n# retired-id=1\r\nid=2;name=Two")
+  check("renaming an unterminated line adds a separate retirement record",
+    FlightLog.updateBattery("2", {id = "3"}) == true and files[REG] == "# initial\r\n# retired-id=1\r\nid=3;name=Two\n# retired-id=2\n"
+    and FlightLog.freeId(FlightLog.loadRegistry()) == "4")
+end
+
 check("every file opened was closed again", opened == closed, opened .. " opened, " .. closed .. " closed")
 
 print(string.format("Flight log registry after a cut-off replace: %d checks, %d failures", checks, failures))

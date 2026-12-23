@@ -497,6 +497,26 @@ local function allCases()
   driveChecks()
   -- The model-target module may fail to load for one pass. The flight-list writer must
   -- refuse without changing the model's file, and try loading the module on the next save.
+  do
+    newWorld()
+    seed()
+    local s = session()
+    s.mcu_id, s.modelPreferences, s.modelPreferencesFile = w.id, modelStore().loadByMcuId(w.id, true), w.path
+    local load = _G.rfsuite.require
+    local unavailable = true
+    _G.rfsuite.require = function(path)
+      if path == "lib/settings_core/model_target.lua" and unavailable then return nil end
+      return load(path)
+    end
+    local drive = _G.rfsuite.require("widgets/dashboard/inflight/drive.lua")
+    local called, saved, reason = pcall(drive.saveFlightList, "test-list")
+    check(called and saved == false and reason == "unavailable", "flight-list writer refuses failed resolver load", reason)
+    check(bytes(w.path) == w.before, "failed resolver leaves the flight-list file unchanged")
+    unavailable = false
+    check(drive.saveFlightList("test-list") == true, "flight-list writer retries the resolver load")
+    check(bytes(w.path) ~= w.before, "retried flight-list save reaches the file")
+    _G.rfsuite.require = load
+  end
   otherWriters()
   loadChecks()
 end
@@ -549,8 +569,8 @@ if arg[1] == "--self-test" then
   undo("the load writes over a stopped read", { "lib/model_preferences.lua" },
     "not info.unread and not stopped and", "not info.unread and", loadChecks)
   undo("flight list invents missing settings", { "widgets/dashboard/inflight/drive.lua" },
-    'if type(prefs) ~= "table" then return false, "unread" end',
-    'prefs = prefs or {}', driveChecks)
+    'if reason then return false, reason end',
+    'if reason == "missing_mcu_id" then return false, reason end; if not prefs then prefs = {} session.modelPreferences = prefs end', driveChecks)
   Stubs.releaseCard()
   os.exit(0)
 end

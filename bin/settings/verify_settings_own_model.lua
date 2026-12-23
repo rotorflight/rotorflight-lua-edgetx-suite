@@ -955,15 +955,34 @@ equal(reason, "unread", "the marked table still cannot be saved")
 begin("model-target dependency unavailable then recovered", POWER, A)
 local session = _G.rfsuite.session
 local beforeA = dump(files[A])
+local Edit = assert(loadfile("src/rfsuite/app/pages/settings/dashboard/edit_target.lua"))()
 local Common = assert(loadfile("src/rfsuite/app/pages/settings/common.lua"))()
 targetUnavailable = true
-local called, id
+-- The battery pick controls run in verify_battery_choice.lua with an accepted
+-- link, a real model store and an actual selection event; this fake store has
+-- no accepted read or file ownership for the picker to use.
+local called, id = pcall(Edit.current)
+equal(called, true, "dashboard current does not raise")
+equal(id, nil, "dashboard cannot address a file without the resolver")
+local answer
+called, answer, reason = pcall(Edit.save, A)
+equal(called, true, "dashboard save does not raise")
+equal(answer, false, "dashboard save refuses")
+equal(reason, "unavailable", "dashboard explains missing resolver")
+called, answer, reason = pcall(Edit.set, A)
+equal(called, true, "dashboard pick does not raise")
+equal(answer, false, "dashboard pick refuses")
+equal(reason, "unavailable", "dashboard pick explains missing resolver")
 called, id, prefs, reason = pcall(Common.modelTarget, session)
 equal(called, true, "common page target lookup does not raise")
 equal(id, nil, "common lookup does not address the file")
 equal(reason, "unavailable", "common lookup explains missing resolver")
 equal(dump(files[A]), beforeA, "all refused writes leave file unchanged")
 targetUnavailable = false
+equal(Edit.set(A), true, "dashboard pick retries the module load")
+id, prefs = Edit.current()
+equal(id, A, "dashboard retry uses connected A")
+equal(prefs, session.modelPreferences, "dashboard retry uses A's table")
 id, prefs, reason = Common.modelTarget(session)
 equal(id, A, "common page retries the module load")
 equal(reason, nil, "common retry succeeds")

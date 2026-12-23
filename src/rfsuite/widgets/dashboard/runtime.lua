@@ -2026,7 +2026,11 @@ local function batteryPickLoadStep(self)
   -- The reply writes into THIS table rather than into whatever `state.batteryPick` is by the
   -- time it arrives: a reply that outlives its connection then lands in a table nothing reads,
   -- instead of reporting the previous board's profile as the new one's.
-  BatteryPick.readProfile(function(index0) pick.boardProfile = index0 end)
+  BatteryPick.readProfile(function(index0, evidence)
+    pick.boardProfileIdentity = nil
+    pick.boardProfile = index0
+    pick.boardProfileIdentity = evidence
+  end)
 
   -- The registry is read whole off the card; GEMINI.md asks for an explicit collect after that.
   collectgarbage("collect")
@@ -2051,173 +2055,47 @@ end
 --- record the pack. The board comes first and the card after its answer, so a pick whose write fails
 --- records nothing. A lost answer does not say what the board did: it may have taken the profile while
 --- the pack before stands, until the next connection reads the board again or a pick moves it.
-local function batteryPickApplyStep(self)
-  if self._traceOn then Log.emitf("rfsuite.widget.view", "trace", "battery pick: applying") end
+local function releaseBatteryPickChoice(self)
+  local session = _G.rfsuite.session
+  local record = session and session.flightlog
   local pick = self.state.batteryPick
-  local BatteryPick = requireModule("lib/battery_pick.lua")
-  if type(BatteryPick) ~= "table" then
-    self._batteryPickRequest, self._batteryPickWritten = nil, nil
+  if type(record) == "table" and (record.pendingSelection == self._batteryPickChoice
+      or record.pendingSelection == pick.selectionRequest) then record.pendingSelection = nil end
+  self._batteryPickChoice = nil
+  pick.selectionRequest = nil
+end
+
+local function batteryPickApplyStep(self)
+  local pick = self.state.batteryPick
+  local outstanding = self._batteryPickWritten or pick.writing
+  local step = outstanding and outstanding.apply
+  if not step then
+    local Apply = requireModule("widgets/dashboard/battery_pick_apply.lua")
+    if type(_G.rfsuite.clearModule) == "function" then _G.rfsuite.clearModule("widgets/dashboard/battery_pick_apply.lua") end
+    step = Apply and Apply.step
+  end
+  if type(step) ~= "function" then
+    local press = self._batteryPickPress
+    self._batteryPickRequest, self._batteryPickWritten, self._batteryPickPress = nil, nil, nil
+    pick.applied = "refused:unavailable"
+    releaseBatteryPickChoice(self)
+    if press then press.report("failed") end
     return true
   end
-  local session = type(_G) == "table" and _G.rfsuite and _G.rfsuite.session or nil
-
-  local function armed()
-    return self.state.armed == true or (type(BatteryPick.armedOnLink) == "function" and BatteryPick.armedOnLink())
+  local done = step(self, requireModule, widgetLog, batteryPickEntry, viewsModule, Log)
+  if done and not self._batteryPickRequest and not self._batteryPickWritten and not pick.writing then
+    releaseBatteryPickChoice(self)
   end
+  return done
+end
 
-  -- Answers whether the store refused the pack. With no model store yet it is kept for this connection,
-  -- as it always was, and that is no refusal.
-  local function record(id)
-    local stored, why = BatteryPick.select(session, id)
-    self._batteryPickPicked = true
-    pick.pending = false
-    pick.selectedId = id
-    pick.applied = nil
-    local entry = batteryPickEntry(pick, id)
-    pick.selectedName = entry and entry.name or nil
-    return stored == false and why ~= "nostore"
-  end
-
-  -- A press that stayed up for an answer it now has: say so, and close what it left up.
-  local function settled(press)
-    if press == nil then return end
-    press.report("ok")
-    local Views = viewsModule()
-    if Views then Views.finish(self, press.visit, press.top) end
-  end
-  -- A write still out that a later answer replaces: its reply records nothing, so its press is told now.
-  local function supersede()
-    local out = pick.writing
-    pick.writing = nil
-    if out ~= nil and out.press ~= nil then out.press.report("failed") end
-  end
-
-  -- The board has answered a pick's write. The pilot may have closed the picker since: the profile
-  -- has arrived all the same, so the pack is recorded, and only a picker still up is closed.
-  local written = self._batteryPickWritten
-  if written ~= nil then
-    -- Taken: an answer that comes again from here on is that of a pick that is over, and records nothing.
-    pick.writing = nil
-    self._batteryPickWritten = nil
-    pick.boardProfile = written.target
-    -- Armed since the answer: a pack recorded now would be written against the flight in progress.
-    if armed() then
-      widgetLog(self, "battery pick not recorded: the model armed before the answer was taken", "warn")
-      pick.applied = "refused:armed"
-      if written.press ~= nil then written.press.report("failed") end
-      return true
+local function batteryProfileReplyStep(self)
+  local ticket = self._batteryProfileWrite
+  if ticket then
+    local BatteryPick = requireModule("lib/battery_pick.lua")
+    if BatteryPick and BatteryPick.profileResultReady(ticket) then
+      ticket.answer(ticket.result and ticket.result.saved == true or false)
     end
-    if record(written.id) then
-      -- In the session for this connection, not on the card: said, as the board has moved.
-      widgetLog(self, "battery pick not stored on the card", "warn")
-      pick.applied = "written:not stored"
-      if written.press ~= nil then written.press.report("failed") end
-      return true
-    end
-    pick.applied = "written"
-    settled(written.press)
-    return true
-  end
-
-  local request = self._batteryPickRequest
-  self._batteryPickRequest = nil
-  -- `false` is the "no battery" answer; nil would be indistinguishable from no request at all.
-  if request == nil then return true end
-  local press = self._batteryPickPress
-  self._batteryPickPress = nil
-  -- The pilot's latest answer stands: the answer to a write still out for an earlier one records nothing.
-  supersede()
-
-  -- Refused while armed, here as well as by hiding BATTERY: a picker that was already open when
-  -- the model armed, or a caller of rfsuite.batteryPick, still arrives at this step, and a pack
-  -- recorded now would be written against the flight in progress.
-  if armed() then
-    widgetLog(self, "battery pick refused: the model is armed", "warn")
-    pick.applied = "refused:armed"
-    if press ~= nil then press.report("failed") end
-    return true
-  end
-  -- Normalised here, before the candidate lookup below, and not only inside select(): an id
-  -- handed in as a number would otherwise be recorded and still match no candidate, so the
-  -- pack's profile would never be written. `false` and "" both come back as nil.
-  local id = BatteryPick.normalizeId(request)
-  local entry = batteryPickEntry(pick, id)
-
-  local _, setsProfile = BatteryPick.settings(self.preferences)
-  -- A press left up that needed no write after all: told as the card answered, as a written one is.
-  local function recorded()
-    if record(id) then
-      widgetLog(self, "battery pick not stored on the card", "warn")
-      pick.applied = "not stored"
-      if press ~= nil then press.report("failed") end
-      return false
-    end
-    return true
-  end
-  if entry == nil or setsProfile ~= true then
-    if recorded() then settled(press) end
-    return true
-  end
-
-  -- Resolved again here rather than reused from the load: the board's battery configuration
-  -- may have arrived in between, and that is what turns a `cap=` into a profile.
-  local target = BatteryPick.targetProfile(entry, self.state.battery_config)
-  entry.targetProfile = target
-  -- Where the board has answered and is already on that profile, nothing is sent. Where it has
-  -- NOT answered, the write goes out all the same: it is idempotent, and refusing it would lose
-  -- the feature entirely on a board whose profile read never came back. The picker offers no pack
-  -- without a profile; the other route here, rfsuite.batteryPick, records it and sends nothing.
-  if target == nil or (pick.boardProfile ~= nil and target == pick.boardProfile) then
-    if recorded() then
-      pick.applied = "skipped"
-      settled(press)
-    end
-    return true
-  end
-
-  -- After the landing of a flight with a link loss the flight controller has not answered yet who it is: nothing is
-  -- written before, as from the menus (updateConnectionState).
-  if self.writesHeld == true then
-    widgetLog(self, "battery pick refused: the flight controller has not answered yet", "warn")
-    pick.applied = "refused:not ready"
-    if press ~= nil then press.report("failed") end
-    return true
-  end
-
-  -- The reply is handled outside the job pass, so the card write waits for the next one, and that
-  -- runs while the widget is on screen. A reply that outlives its connection, or one to a write a
-  -- later pick has replaced, records nothing: each write is its own table, as the same pack can be
-  -- picked twice.
-  local write = { press = press }
-  pick.writing = write
-  local config = self.state.battery_config
-  local link = type(config) == "table" and config.link or nil
-  local queued, why = BatteryPick.applyProfile(target, { reason = "battery pick", link = link, answer = function(ok)
-    if self.state.batteryPick ~= pick or pick.writing ~= write then
-      widgetLog(self, "battery pick answer ignored: the pick was replaced", "debug")
-      return
-    end
-    -- Let go of last: where this is stopped in between, it is called once more and has to come through then.
-    if ok then
-      widgetLog(self, "battery pick: profile " .. tostring(target) .. " written", "debug")
-      self._batteryPickWritten = { id = id, target = target, press = press }
-    else
-      widgetLog(self, "battery pick not recorded: the profile write was given up", "warn")
-      pick.applied = "failed"
-      if press ~= nil then press.report("failed") end
-    end
-    pick.writing = nil
-  end })
-  -- A queued write can still be dropped, so the board's answer from the load no longer says which
-  -- profile it is on. Forgotten rather than set to the target: the next pick then always writes.
-  if queued then
-    pick.applied = "queued"
-    pick.boardProfile = nil
-  else
-    pick.writing = nil
-    widgetLog(self, "battery pick: the profile write was refused: " .. tostring(why), "warn")
-    pick.applied = "refused:" .. tostring(why)
-    if press ~= nil then press.report("failed") end
   end
   return true
 end
@@ -5537,6 +5415,7 @@ function Runtime.new(zone, options)
       -- for it, what the board answered, and whether the pilot has already been asked. A link
       -- that comes back is a fresh pack as far as anything here can tell, which is the same
       -- reading the event runtime takes when it drops the flight log's pending entry.
+      releaseBatteryPickChoice(self)
       self.state.batteryPick = newBatteryPickState()
       self._batteryPickRequest = nil
       self._batteryPickWritten = nil
@@ -6533,7 +6412,14 @@ function Runtime.new(zone, options)
     if self._job == nil then
       local pick = self.state.batteryPick
       if pick.load ~= nil and pick.loaded == true then pick.load = nil end
-      if (self._batteryPickRequest ~= nil or self._batteryPickWritten ~= nil) and pick.loaded == true then
+      local menuWrite = self._batteryProfileWrite
+      local pickWrite = pick.writing
+      -- Ready terminal tickets only, so a received answer never waits for a new MSP driver.
+      local BatteryPick = (menuWrite or pickWrite) and requireModule("lib/battery_pick.lua") or nil
+      if menuWrite and BatteryPick and BatteryPick.profileResultReady(menuWrite) then
+        self._job = { kind = "battery_profile_reply", oneShot = true, step = batteryProfileReplyStep }
+      elseif (self._batteryPickRequest ~= nil or self._batteryPickWritten ~= nil
+          or (pickWrite and BatteryPick and BatteryPick.profileResultReady(pickWrite))) and pick.loaded == true then
         -- The pick saves the model's store, and the save moves the reload request so that the
         -- tool and every other widget read the store again. This dashboard already holds what
         -- the pick writes -- the session's table, which it reads from -- so where the files stand
@@ -6636,6 +6522,8 @@ function Runtime.new(zone, options)
     _G.rfsuite = _G.rfsuite or {}
     _G.rfsuite.batteryPick = {
       select = function(id)
+        local BP = requireModule("lib/battery_pick.lua")
+        widget._batteryPickChoice = BP and BP.captureSelection(_G.rfsuite.session, id) or false
         -- `false` is "no battery" and nil is "no request"; see battery_pick_menu.lua for why
         -- this cannot be written as an `and`/`or` pair.
         if id == nil then

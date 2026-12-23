@@ -30,15 +30,23 @@ local disarmChunk = assert(loadfile("src/rfsuite/tasks/events/ondisarm/tasks/fli
 --- One connection: a record, a session, sensors that count their reads, and a data core that keeps
 --- what the disarm task appends.
 local function newWorld(config, sensors)
+  _G.__rfsuite_msp_runtime_module = nil
   local world = { now = 0, reads = {}, appended = nil, sensors = sensors, logs = {} }
   local core = {
-    storedBatteryId = function() return nil end,
-    appendFlight = function(_, _, _, _, stats)
+    storedBatteryId = function(prefs)
+      local value = prefs and prefs.flightlog and prefs.flightlog.battery
+      if type(value) == "string" and value ~= "" then return value end
+    end,
+    readRegistry = function() return {} end,
+    hasBattery = function(_, id) return world.knownBattery == id end,
+    appendFlight = function(_, _, batteryId, _, stats)
+      world.appendedBattery = batteryId
       world.appended = stats or {}
       return true
     end,
   }
   local modules = {
+    ["lib/settings_core/model_target.lua"] = dofile("src/rfsuite/lib/settings_core/model_target.lua"),
     ["lib/sensors.lua"] = { getValue = function(name)
       world.reads[name] = (world.reads[name] or 0) + 1
       return world.sensors[name]
@@ -50,6 +58,7 @@ local function newWorld(config, sensors)
   _G.getTime = function() return world.now * 100 end
   _G.loadScript = function(path)
     if path == PATHS.core .. "/lib/flight_log.lua" then return function() return core end end
+    if path == PATHS.core .. "/lib/model_preferences.lua" then return function() return world.modelStore end end
     return nil
   end
   _G.rfsuite = {
@@ -184,6 +193,48 @@ do
   local stats = world:fly()
   check("the next flight without a count leaves the per-cell columns empty", stats.vcel_min == nil,
     tostring(stats.vcel_min))
+end
+
+-- Disarm reads the connected model's file afresh, even if its session table is marked unread.
+-- The file may contain a newer choice written by the standalone tool.
+do
+  local world = newWorld({ batteryCellCount = 6 }, sensors(nil))
+  local card = { modelStoreRead = true, flightlog = { battery = "deleted-pack" }, craft = { name = "Current" } }
+  local picked = { flightlog = { battery = "other-pack" } }
+  local readId, writeId, written
+  world.session.mcu_id = "connected"
+  world.session.modelPreferences = { loadError = "older than the file", flightlog = { battery = "old-pack" } }
+  world.session.dashboardEditTarget = { mcuId = "picked", prefs = picked }
+  world.modelStore = {
+    loadByMcuId = function(id) readId = id; return card end,
+    saveByMcuId = function(id, prefs) writeId, written = id, prefs; return true end
+  }
+  world:fly()
+  check("disarm reads the connected id while the session's settings are marked", readId == "connected")
+  check("disarm clears the stale pack in the freshly read file",
+    writeId == "connected" and written == card and card.flightlog.battery == "")
+  check("disarm keeps the other settings in the freshly read file", card.craft.name == "Current")
+  check("disarm leaves the offline edit target alone", picked.flightlog.battery == "other-pack")
+end
+
+-- Synthetic intermediate publication: B's settings are in the session, A is still the
+-- last published ID. Neither file may be addressed until publication is complete.
+do
+  local world = newWorld({ batteryCellCount = 6 }, sensors(nil))
+  local readId, writeId
+  world.session.mcu_id = "A"
+  world.session.modelPreferences = { flightlog = { battery = "pack-B" } }
+  world.knownBattery = "pack-B"
+  _G.__rfsuite_msp_runtime_module = { getState = function() return { values = { mcuId = "B" } } end }
+  world.modelStore = {
+    loadByMcuId = function(id) readId = id; return { flightlog = { battery = "pack-A" } } end,
+    saveByMcuId = function(id) writeId = id; return true end
+  }
+  world:fly()
+  check("disarm does not address either model's file during mismatched publication", readId == nil and writeId == nil)
+  check("disarm leaves the unpaired session preferences untouched", world.session.modelPreferences.flightlog.battery == "pack-B")
+  check("the flight is still logged without attributing B's pack to it",
+    world.appended and world.appended.curr_max == 10 and world.appendedBattery == "")
 end
 
 print(string.format("%d checks, %d failures", checks, failures))

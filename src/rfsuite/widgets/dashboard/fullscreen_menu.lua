@@ -139,6 +139,8 @@ end
 -- widget must not do. A pick that moves the board onto another profile says so at once, and the
 -- job hands the same reporter the board's answer.
 local function requestPick(widget, id, writes)
+  local BP = requireModule("lib/battery_pick.lua")
+  widget._batteryPickChoice = BP and BP.captureSelection(_G.rfsuite.session, id) or false
   -- `false` rather than nil for "no battery": nil is what the runtime reads as "no request at
   -- all", so the answer that clears the pack would never reach the job. Written out rather than
   -- as `(id == nil) and false or id`, which cannot produce `false` at all -- the `or` arm takes
@@ -516,6 +518,7 @@ function BUILD.battery_profile(widget, t)
       local state = w and w.state or {}
       local config = state.battery_config
       if config then
+        local evidence = config.readIdentity
         for i=0,5 do
           local cap = config["batteryCapacity_"..i] or 0
           if cap > 0 then
@@ -534,46 +537,29 @@ function BUILD.battery_profile(widget, t)
                 -- The page can stay up when the link drops, and a key can open it on the
                 -- connection screen: queue nothing until the connection is ready, as while armed.
                 if w.connectionReady ~= true or w.writesHeld == true or (w.state and w.state.armed == true) then return end
-                local mspModule = requireModule("tasks/msp/runtime.lua")
-                if mspModule and mspModule.getState then
-                  local mState = mspModule.getState()
-                  if mState and mState.queue then
-                     local chain = {}
-                     -- 1. Set Battery Profile
-                     local api = requireModule("tasks/msp/api/battery_profile.lua")
-                     if api and type(api.buildWritePayload) == "function" then
-                       chain[#chain+1] = {
-                          command = api.writeCommand,
-                          forLink = config.link, -- for the one whose capacities are listed
-                          payload = api.buildWritePayload({ batteryProfile = i }),
-                          simulatorResponse = {}
-                       }
-                       -- The battery prompt keeps the profile the board reported on connecting
-                       -- and skips a pick that matches it. After this write that report is
-                       -- stale, so it is dropped and the next pick writes.
-                       local batteryPick = w.state and w.state.batteryPick or nil
-                       if type(batteryPick) == "table" then batteryPick.boardProfile = nil end
-                     end
-                     -- 2. Save to EEPROM so the FC applies and broadcasts the change
-                     local eepromApi = requireModule("tasks/msp/api/eeprom_write.lua")
-                     if eepromApi and type(eepromApi.buildWritePayload) == "function" then
-                       chain[#chain+1] = {
-                          command = eepromApi.writeCommand,
-                          forLink = config.link,
-                          payload = eepromApi.buildWritePayload({}),
-                          simulatorResponse = {},
-                          isWrite = true,
-                       }
-                     end
-                     if Log and type(Log.emit) == "function" then
-                       if api and type(api.buildWritePayload) == "function" then
-                         Log.emit("rfsuite.widget.menu", "battery profile " .. tostring(i) .. " write queued", "info")
-                       else
-                         Log.emit("rfsuite.widget.menu", "battery profile " .. tostring(i) .. " not queued: its API did not load", "warn")
-                       end
-                     end
-                     queueChain(mState.queue, chain, report)
-                  end
+                local ticket = {}
+                ticket.answer = function(ok)
+                  if w._batteryProfileWrite ~= ticket then return end
+                  if report then report(ok and "ok" or "failed") end
+                  w._batteryProfileWrite = nil
+                end
+                -- Publish the callable ticket before anything that might be stopped in dispatch.
+                w._batteryProfileWrite = ticket
+                -- A later pack pick must not use the report from before this dispatch,
+                -- even if the call accepting the new write is stopped before returning.
+                local batteryPick = w.state and w.state.batteryPick or nil
+                if type(batteryPick) == "table" then batteryPick.boardProfile, batteryPick.boardProfileIdentity = nil, nil end
+                local BatteryPick = requireModule("lib/battery_pick.lua")
+                local queued = type(BatteryPick) == "table" and type(BatteryPick.applyProfile) == "function"
+                  and BatteryPick.applyProfile(i, {
+                    reason = "battery profile menu", evidence = evidence,
+                    ticket = ticket, answer = ticket.answer,
+                  })
+                if queued then
+                  if report then report("busy") end
+                else
+                  ticket.result = { saved = false }
+                  ticket.answer(false)
                 end
               end,
               -- The page stays up, so the pilot sees how the write went.

@@ -99,6 +99,8 @@ but it runs nothing itself. The service widget is then not needed and can be rem
 If the dashboard is taken off the model, or stops running, the service widget notices within about
 half a second and takes the work over, the log to the card included. A flight that stays armed
 across the change keeps its full flight time.
+An unfinished save in the shared widget state, such as a save left behind when the configuration
+tool was closed, also keeps progressing while the service widget drives the background work.
 
 ## What not to do
 

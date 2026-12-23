@@ -56,28 +56,17 @@
     },
     "src/rfsuite/app/pages/settings/dashboard/edit_target.lua": {
       "model-store-call": 1,
+      "model-store-wrapper-call": 3,
       "save-method-review": 1
     },
     "src/rfsuite/app/pages/settings/dashboard/inflight/page.lua": {
       "store-reference-review": 6
     },
-    "src/rfsuite/app/pages/settings/dashboard/keys/page.lua": {
-      "radio-settings-call": 1
-    },
     "src/rfsuite/app/pages/settings/dashboard/overrides/page.lua": {
-      "save-method-review": 2
+      "save-method-review": 1
     },
-    "src/rfsuite/app/pages/settings/dashboard/quick_menu/page.lua": {
-      "radio-settings-call": 1
-    },
-    "src/rfsuite/app/pages/settings/dashboard/settings/page.lua": {
-      "radio-settings-call": 1
-    },
-    "src/rfsuite/app/pages/settings/dashboard/standby/page.lua": {
-      "radio-settings-call": 1
-    },
-    "src/rfsuite/app/pages/settings/dashboard/theme/page.lua": {
-      "radio-settings-call": 1
+    "src/rfsuite/app/pages/settings/dashboard/theme_settings_io.lua": {
+      "save-method-review": 1
     },
     "src/rfsuite/app/pages/setup/accelerometer/calibration.lua": {
       "msp-command-review": 1,
@@ -197,10 +186,6 @@
     "src/rfsuite/app/pages/tools/diagnostics/smartfuel/page.lua": {
       "msp-command-review": 2
     },
-    "src/rfsuite/app/pages/tools/flight_log/page.lua": {
-      "radio-settings-call": 1,
-      "store-reference-review": 1
-    },
     "src/rfsuite/app/pages/tools/select_profile/page.lua": {
       "msp-pipeline-write": 2,
       "save-pipeline-call": 1
@@ -212,9 +197,8 @@
       "file-write-mode": 1
     },
     "src/rfsuite/lib/battery_pick.lua": {
-      "model-store-call": 1,
-      "msp-queue-write": 2,
-      "store-reference-review": 1
+      "msp-pipeline-write": 1,
+      "save-pipeline-call": 1
     },
     "src/rfsuite/lib/change_journal.lua": {
       "file-write-mode": 2
@@ -245,6 +229,10 @@
     "src/rfsuite/lib/preferences.lua": {
       "file-write-mode": 1,
       "save-method-review": 1
+    },
+    "src/rfsuite/lib/settings_core/battery_choice.lua": {
+      "model-store-wrapper-call": 2,
+      "store-reference-review": 1
     },
     "src/rfsuite/lib/settings_core/esc_current_limit_changes.lua": {
       "model-store-wrapper-call": 2,
@@ -321,22 +309,21 @@
       "save-method-review": 1
     },
     "src/rfsuite/widgets/dashboard/fullscreen_menu.lua": {
-      "msp-queue-argument-review": 2,
-      "msp-queue-write": 1,
-      "msp-write-descriptor": 2
+      "msp-queue-argument-review": 1,
+      "msp-queue-write": 1
     },
     "src/rfsuite/widgets/dashboard/inflight/baseline.lua": {
       "file-write-mode": 1
     },
     "src/rfsuite/widgets/dashboard/inflight/drive.lua": {
-      "model-store-call": 1,
+      "model-store-wrapper-call": 2,
       "radio-settings-call": 1,
       "store-reference-review": 1
     },
     "src/rfsuite/widgets/dashboard/inflight/fcsetup.lua": {
       "msp-command-review": 3,
       "msp-queue-argument-review": 1,
-      "msp-queue-write": 2
+      "save-pipeline-call": 1
     },
     "src/rfsuite/widgets/dashboard/inflight/prime.lua": {
       "msp-command-review": 6
@@ -355,55 +342,42 @@
       "radio-settings-call": 1
     },
     "src/rfsuite/widgets/dashboard/themes/@aerc-n/configure.lua": {
-      "radio-settings-call": 1,
-      "save-method-review": 2
+      "save-method-review": 3
     },
     "src/rfsuite/widgets/dashboard/themes/@aerc/configure.lua": {
-      "radio-settings-call": 1,
-      "save-method-review": 2
+      "save-method-review": 3
     },
     "src/rfsuite/widgets/dashboard/themes/@kevd/configure.lua": {
-      "radio-settings-call": 1,
-      "save-method-review": 2
+      "save-method-review": 3
     },
     "src/rfsuite/widgets/dashboard/themes/@kse4/configure.lua": {
-      "radio-settings-call": 1,
-      "save-method-review": 2
+      "save-method-review": 3
     },
     "src/rfsuite/widgets/dashboard/themes/@kse5/configure.lua": {
-      "radio-settings-call": 1,
-      "save-method-review": 2
+      "save-method-review": 3
     },
     "src/rfsuite/widgets/dashboard/themes/@rt-rc-n/configure.lua": {
-      "radio-settings-call": 1,
-      "save-method-review": 2
+      "save-method-review": 3
     },
     "src/rfsuite/widgets/dashboard/themes/@rt-rc/configure.lua": {
-      "radio-settings-call": 1,
-      "save-method-review": 2
+      "save-method-review": 3
     },
     "src/rfsuite/widgets/dashboard/themes/@srb-rc/configure.lua": {
-      "radio-settings-call": 1,
-      "save-method-review": 2
+      "save-method-review": 3
     },
     "src/rfsuite/widgets/dashboard/themes/deck/configure.lua": {
-      "radio-settings-call": 1,
       "save-method-review": 1
     },
     "src/rfsuite/widgets/dashboard/themes/default/configure.lua": {
-      "radio-settings-call": 1,
-      "save-method-review": 2
+      "save-method-review": 3
     },
     "src/rfsuite/widgets/dashboard/themes/grid/configure.lua": {
-      "radio-settings-call": 1,
       "save-method-review": 1
     },
     "src/rfsuite/widgets/dashboard/themes/rfstatus/configure.lua": {
-      "radio-settings-call": 1,
-      "save-method-review": 2
+      "save-method-review": 3
     },
     "src/rfsuite/widgets/dashboard/themes/urban/configure.lua": {
-      "radio-settings-call": 1,
       "save-method-review": 1
     },
     "src/rfsuite/widgets/dashboard/tool_host.lua": {

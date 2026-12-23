@@ -125,8 +125,13 @@ end
 --- The pack of this connection, else the one the model was last flown on.
 function M.selectedId(session)
   local record = (type(session) == "table") and session.flightlog or nil
-  if type(record) == "table" and type(record.batteryId) == "string" and record.batteryId ~= "" then
-    return record.batteryId
+  if type(record) == "table" then
+    local choice = record.selection
+    if choice then
+      if choice.current(session, choice) then return choice.id end
+    elseif type(record.batteryId) == "string" and record.batteryId ~= "" then
+      return record.batteryId
+    end
   end
   local FlightLog = requireModule("lib/flight_log.lua")
   if type(FlightLog) ~= "table" or type(FlightLog.storedBatteryId) ~= "function" then return nil end
@@ -146,43 +151,39 @@ function M.normalizeId(id)
   return id
 end
 
---- Record the pick, in both places that read it.
---
--- The session is where the arm edge looks, and the model's store is what survives the
--- disconnect. The session table is created when it is missing: the event runtime drops it on
--- every link loss, so a pick made before the next arm has nothing to write into otherwise.
---
--- `id` nil clears the choice, which is the "no battery" answer rather than a failure.
-function M.select(session, id)
-  id = M.normalizeId(id)
-  if type(session) ~= "table" then
-    log("select refused: no session", "warn")
-    return false
-  end
+-- The selection writer owns no global state. Its small event carries the functions
+-- needed to validate a later ACK; the rest of the module can be released at once.
+local function choiceModule()
+  local Choice = requireModule("lib/settings_core/battery_choice.lua")
+  if type(_G.rfsuite.clearModule) == "function" then _G.rfsuite.clearModule("lib/settings_core/battery_choice.lua") end
+  return Choice
+end
 
-  if type(session.flightlog) ~= "table" then session.flightlog = {} end
-  session.flightlog.batteryId = id
+--- Capture the deliberate press without reading or writing model data.
+function M.captureSelection(session, id)
+  local Choice = choiceModule()
+  return Choice and Choice.capture(session, M.normalizeId(id)) or false
+end
 
-  if type(session.modelPreferences) ~= "table" or session.mcu_id == nil then
-    log("select kept for this connection only: no model store yet", "info")
-    return false, "nostore"
-  end
-  if type(session.modelPreferences.flightlog) ~= "table" then
-    session.modelPreferences.flightlog = {}
-  end
-  session.modelPreferences.flightlog.battery = id or ""
+function M.selectionCurrent(session, id, choice)
+  return type(choice) == "table" and type(choice.pending) == "function" and choice.pending(session, M.normalizeId(id), choice)
+end
 
-  local ModelPreferences = requireModule("lib/model_preferences.lua")
-  if type(ModelPreferences) ~= "table" or type(ModelPreferences.saveByMcuId) ~= "function" then
-    log("select not stored: model preferences unavailable", "warn")
-    return false
-  end
-  local ok, saved = pcall(ModelPreferences.saveByMcuId, session.mcu_id, session.modelPreferences)
-  if not ok or saved == false then
-    log("select not stored: the card refused the write", "warn")
-    return false
-  end
-  return true
+--- Record the selection after its profile ACK, or immediately for a card-only pick.
+function M.select(session, id, choice)
+  if choice == nil then choice = M.captureSelection(session, id) end
+  if not M.selectionCurrent(session, id, choice) then return false, "stale_selection" end
+  if type(choice.record) ~= "function" then return false, "unavailable" end
+  local stored, why = choice.record(session, choice)
+  if not stored then log("select not stored: " .. tostring(why), why == "nostore" and "info" or "warn") end
+  return stored, why
+end
+
+--- Registry maintenance can repoint a stored ID without becoming a pilot's flight selection.
+function M.repoint(session, id)
+  local choice = M.captureSelection(session, id)
+  if not choice then return false, "stale_selection" end
+  return choice.record(session, choice, true)
 end
 
 --- The two flight-log switches a pick reads: whether the prompt is offered (the log's own enabled
@@ -293,7 +294,8 @@ function M.targetProfile(entry, cfg)
   return nil, "tie"
 end
 
---- Ask the board which battery profile it is on. `callback(index0)` on the reply.
+--- Ask the board which battery profile it is on. The callback also receives the immutable
+--- identity from this accepted read, so a later first UID cannot renew its answer.
 function M.readProfile(callback)
   local state = mspState()
   if state == nil or type(state.queue) ~= "table" or type(state.queue.add) ~= "function" then
@@ -312,7 +314,9 @@ function M.readProfile(callback)
     processReply = function(_, buf)
       local parsed = api.parse(buf)
       local index0 = parsed and tonumber(parsed.batteryProfile) or nil
-      if type(callback) == "function" then callback(index0) end
+      local link = state.link
+      local evidence = link and { link = link, id = link.id } or nil
+      if type(callback) == "function" then callback(index0, evidence) end
     end
   })
   return true
@@ -339,12 +343,36 @@ end
 --- Move the board onto a battery profile: MSP_SET_BATTERY_PROFILE, then the EEPROM write that
 --- makes the board apply and broadcast it.
 --
--- The armed guard is here and nowhere else. `opts.reason` only reaches the log line, so that a
--- write in the log can be told from the quick menu's. `opts.answer(ok)`, where given, is called
--- once, and once more where the instruction limit stopped it: true when the EEPROM write has been
--- answered, false when either message is given up -- out of retries, timed out or dropped by a clear
--- of the queue. `opts.link`: the link the battery configuration was read on; the profile is written to
--- that flight controller only.
+-- The two callers use the shared save slot with the immutable identity of their accepted
+-- battery configuration read. The run's ticket also records its terminal result before the
+-- callback: the existing dashboard job can settle a press whose callback was stopped.
+function M.profileResultReady(ticket)
+  if type(ticket) ~= "table" then return false end
+  if ticket.result ~= nil then return true end
+  if ticket.accepted then return false end
+  local tasks = _G.rfsuite and _G.rfsuite.tasks
+  local shared = tasks and tasks.savePipeline
+  local run = shared and shared.run
+  for _, entry in ipairs(shared and shared.waiting or {}) do
+    if entry.desc.ticket == ticket then return false end
+  end
+  -- The press existed before the dispatch that created its run. An instruction-limit stop
+  -- before that point leaves no work to wait for.
+  return not (run and run.ticket == ticket)
+end
+
+function M.sameReadBoard(evidence)
+  local state = mspState()
+  local link = state and state.link
+  local values = state and state.values
+  local session = _G.rfsuite and _G.rfsuite.session
+  if type(evidence) ~= "table" or type(evidence.link) ~= "table" or not link or not link.up
+    or not state.lastConnected or not link.cleaned or not values or not session
+    or values.mcuId ~= evidence.id or session.mcu_id ~= evidence.id then return false end
+  if evidence.id ~= nil then return link.id == evidence.id and evidence.link.id == evidence.id end
+  return link == evidence.link and link.id == nil
+end
+
 function M.applyProfile(index0, opts)
   local reason = (type(opts) == "table" and type(opts.reason) == "string") and opts.reason or "battery pick"
 
@@ -374,49 +402,41 @@ function M.applyProfile(index0, opts)
   end
 
   local api = requireModule("tasks/msp/api/battery_profile.lua")
-  local eeprom = requireModule("tasks/msp/api/eeprom_write.lua")
-  if type(api) ~= "table" or type(api.buildWritePayload) ~= "function"
-    or type(eeprom) ~= "table" or type(eeprom.buildWritePayload) ~= "function" then
+  if type(api) ~= "table" or type(api.buildWritePayload) ~= "function" then
     log("profile write refused (" .. reason .. "): an MSP API is missing", "warn")
     return false, "noapi"
   end
-
-  local answer = (type(opts) == "table" and type(opts.answer) == "function") and opts.answer or nil
-  -- The first outcome stands. Noted as told only once `answer` is through: a call stopped in it comes again (queue.lua).
-  local answered, outcome = false, nil
-  local function settle(ok)
-    if answered then return end
-    if outcome == nil then outcome = ok end
-    ok = outcome
-    log(string.format("profile write %s (%s): profile %d", ok and "answered" or "given up", reason, index + 1),
-      ok and "info" or "warn")
-    if answer then answer(ok) end
-    answered = true
+  local evidence = type(opts) == "table" and opts.evidence or nil
+  if type(evidence) ~= "table" or type(evidence.link) ~= "table" then
+    log("profile write refused (" .. reason .. "): the battery configuration was not read", "warn")
+    return false, "read_required"
   end
-  local function givenUp() settle(false) end
-
-  local link = type(opts) == "table" and opts.link or nil
-  -- Named, so that the writes are not taken for ones of the page that is open (tasks/msp/runtime.lua).
-  state.queue:add({
-    client = "battery-pick",
-    command = api.writeCommand,
-    payload = api.buildWritePayload({ batteryProfile = index }),
-    simulatorResponse = {},
-    forLink = link,
-    errorHandler = givenUp
-  })
-  state.queue:add({
-    client = "battery-pick",
-    command = eeprom.writeCommand,
-    payload = eeprom.buildWritePayload({}),
-    simulatorResponse = {},
-    isWrite = true,
-    forLink = link,
-    processReply = function() settle(true) end,
-    errorHandler = givenUp
-  })
+  local SavePipeline = requireModule("tasks/msp/save_pipeline.lua")
+  if type(SavePipeline) ~= "table" or type(SavePipeline.startBackground) ~= "function" then
+    return false, "unavailable"
+  end
+  local answer = (type(opts) == "table" and type(opts.answer) == "function") and opts.answer or nil
+  local ticket = type(opts.ticket) == "table" and opts.ticket or {}
+  local accepted, why = SavePipeline.startBackground({
+    client = "battery-profile-write",
+    pageId = "battery_profile",
+    waits = true,
+    ticket = ticket,
+    steps = {{ command = api.writeCommand, readCommand = api.command, payload = api.buildWritePayload({ batteryProfile = index }) }},
+    onDone = function(result)
+      local ok = result.saved == true
+      log(string.format("profile write %s (%s): profile %d", ok and "answered" or "given up", reason, index + 1),
+        ok and "info" or "warn")
+      if answer then answer(ok) end
+    end,
+  }, evidence)
+  if not accepted then
+    log("profile write refused (" .. reason .. "): " .. tostring(why), "warn")
+    return false, why
+  end
+  ticket.accepted = true
   log(string.format("profile write queued (%s): profile %d", reason, index + 1), "info")
-  return true, "queued"
+  return true, "queued", ticket
 end
 
 return M

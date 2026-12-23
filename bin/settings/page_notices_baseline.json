@@ -12,75 +12,9 @@
     "save-notice": 1
   },
   "src/rfsuite/app/pages/settings/dashboard/inflight/page.lua": {
-    "loading-view": 5,
-    "save-notice": 2
-  },
-  "src/rfsuite/app/pages/settings/dashboard/keys/page.lua": {
-    "save-notice": 2
-  },
-  "src/rfsuite/app/pages/settings/dashboard/overrides/page.lua": {
-    "loading-view": 1,
-    "save-notice": 2
-  },
-  "src/rfsuite/app/pages/settings/dashboard/quick_menu/page.lua": {
-    "save-notice": 2
-  },
-  "src/rfsuite/app/pages/settings/dashboard/settings/page.lua": {
-    "save-notice": 5
-  },
-  "src/rfsuite/app/pages/settings/dashboard/standby/page.lua": {
-    "save-notice": 3
-  },
-  "src/rfsuite/app/pages/settings/dashboard/theme/page.lua": {
-    "save-notice": 2
-  },
-  "src/rfsuite/app/pages/settings/dashboard/theme_load.lua": {
-    "loading-view": 1
-  },
-  "src/rfsuite/app/pages/tools/flight_log/page.lua": {
-    "loading-view": 1,
-    "save-notice": 1
+    "loading-view": 5
   },
   "src/rfsuite/app/pages/tools/select_profile/page.lua": {
     "save-notice": 1
-  },
-  "src/rfsuite/widgets/dashboard/themes/@aerc-n/configure.lua": {
-    "save-notice": 2
-  },
-  "src/rfsuite/widgets/dashboard/themes/@aerc/configure.lua": {
-    "save-notice": 2
-  },
-  "src/rfsuite/widgets/dashboard/themes/@kevd/configure.lua": {
-    "save-notice": 2
-  },
-  "src/rfsuite/widgets/dashboard/themes/@kse4/configure.lua": {
-    "save-notice": 2
-  },
-  "src/rfsuite/widgets/dashboard/themes/@kse5/configure.lua": {
-    "save-notice": 2
-  },
-  "src/rfsuite/widgets/dashboard/themes/@rt-rc-n/configure.lua": {
-    "save-notice": 2
-  },
-  "src/rfsuite/widgets/dashboard/themes/@rt-rc/configure.lua": {
-    "save-notice": 2
-  },
-  "src/rfsuite/widgets/dashboard/themes/@srb-rc/configure.lua": {
-    "save-notice": 2
-  },
-  "src/rfsuite/widgets/dashboard/themes/deck/configure.lua": {
-    "save-notice": 2
-  },
-  "src/rfsuite/widgets/dashboard/themes/default/configure.lua": {
-    "save-notice": 2
-  },
-  "src/rfsuite/widgets/dashboard/themes/grid/configure.lua": {
-    "save-notice": 2
-  },
-  "src/rfsuite/widgets/dashboard/themes/rfstatus/configure.lua": {
-    "save-notice": 2
-  },
-  "src/rfsuite/widgets/dashboard/themes/urban/configure.lua": {
-    "save-notice": 2
   }
 }

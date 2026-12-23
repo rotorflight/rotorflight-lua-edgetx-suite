@@ -867,7 +867,7 @@ answers `false, "unavailable"` where values were read for a model that can no lo
 is the business of the page that opens the theme's settings: it picks one with `set` and clears the
 pick with `clear`. The settings page clears a pick left over when the standard values are opened,
 and a Reload reads the file of a picked model that is not connected again (a connected one is the
-session's table); the theme's module itself never changes the pick. A save of the standard values passes `true` as the second argument: it carries nothing of the model's, and the model's file is written again as it stands for whichever model is edited now. For a picked model that is not connected the settings page does not write the radio's preferences either, since its model-scope save changes nothing of them and that write would make the dashboard reload. The connected model is saved as before and the
+session's table); the theme's module itself never changes the pick. A save of the standard values passes `true` as the second argument: it carries nothing of the model's, so the model's file is not written. For a picked model that is not connected the settings page does not write the radio's preferences either, since its model-scope save changes nothing of them and that write would make the dashboard reload. The connected model is saved as before and the
 dashboard reads it again; another model is written to its own file without telling the dashboard,
 which keeps drawing the connected one. The exception is a picked model that is just connecting, its
 id known and its settings not read yet: its own file is written and the dashboard is told to read it.
@@ -899,12 +899,13 @@ with `DashboardLib.getEditScope()` when the save is made:
   For the connected model `ctx.savePreferences()` writes the radio's preferences as well, and a failure
   there is reported too; for a picked model that is not connected it writes nothing and answers true.
 - `"standard"` — the values are in the radio's preferences, which `ctx.savePreferences()`
-  writes, and its answer decides the save. The model's file is still rewritten while there is a
-  model to edit, but it carries none of this save's values, so its answer is not reported.
+  writes, and its answer decides the save. The model's file is left untouched.
 
-The shipped themes do this in `saveConfig`, which returns `true` or `false, err` by that rule
-(`true` where there is no model to edit), and in `onSave`, which reports a failure when
-either `saveConfig` or `ctx.savePreferences()` failed.
+The shipped themes use `theme_settings_io.lua` for the model binding and form defaults,
+routing page values to the appropriate store, the radio save and the combined outcome.
+The shared module delegates model targeting to `edit_target.lua`. Theme modules supply
+their own defaults, edited values and any voltage edit options. The common save reports a
+failure if either applicable store refuses the write.
 
 What a store answers is not for the screen. A refused write comes back as a token of
 `lib/config_store.lua` (`io`, `write`, `delete`, `rename`), or as the error text `io.open` gave,
@@ -1064,8 +1065,9 @@ markers for shipped themes as in `themes/default/init.lua`. The manifest selects
   Registering those defaults lets a model save discard values equal to the standard.
 - Delegate rendering to `form.build(page, children, x, cursorY, w, config, dashboard)`,
   passing the radio's dashboard preferences for global key ownership, and save
-  `form.save()` through `DashboardLib.setThemeConfig` in the current edit scope. The theme's
-  own pages keep their own controls and save values.
+  `form.save()` through `theme_settings_io.lua` in the current edit scope. The shared editor
+  captures raw model values and submits changed scalars through the model changes store.
+  The theme's own pages keep their controls and save values.
 
 The shared form reads only the phase module needed for the open page. A boxes function is
 called with a nil zone and a state containing `themeConfig`, so it must be able to enumerate

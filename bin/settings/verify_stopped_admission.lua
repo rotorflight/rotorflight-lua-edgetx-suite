@@ -2,7 +2,7 @@
 -- keeps a mark that it is under way; a mark set before its request is on the queue would wait for good.
 -- Offline, from the repository root:
 --   lua5.3 bin/settings/verify_stopped_admission.lua
--- The real record modules and live override; each start is stopped at every instruction in turn.
+-- The real record modules, live override and in-flight setup; each start is stopped at every instruction in turn.
 local ROOT = "src/rfsuite/"
 local PATHS = dofile(ROOT .. "lib/paths.lua")
 function getTime() return 100 end
@@ -117,6 +117,64 @@ do
   check(half == 0, "override answer: " .. half .. " of " .. stops .. " stops show on without its writes, or write without on")
   check(stuck == 0, "override answer: " .. stuck .. " of " .. stops .. " stops keep it off for good")
   check(again == 0, "override answer: " .. again .. " of " .. stops .. " stops send it once more though it was on")
+end
+
+-- ─── The in-flight setup's read: a stopped start or step ends as a failure, never as waiting ─────
+do
+  local function newSetup()
+    newSuite()
+    local s = { queue = {}, message = nil }
+    function s.queue:add(message) s.message = message end
+    function s.queue:holds() return true end
+    function s.queue:clear() s.message = nil end
+    local link = { up = true, cleaned = true, id = "board-a" }
+    local state = { queue = s.queue, link = link, values = { mcuId = link.id }, lastConnected = true, lastArmed = false }
+    local Runtime = { getState = function() return state end }
+    _G.__rfsuite_msp_runtime_module = Runtime
+    _G.rfsuite.modules["tasks/msp/runtime.lua"] = Runtime
+    _G.rfsuite.modules["lib/sensors.lua"] = { getValue = function() return 0 end }
+    _G.rfsuite.session = { mcu_id = link.id, apiVersion = { 12, 0, 9 } }
+    s.setup = _G.rfsuite.require("widgets/dashboard/inflight/fcsetup.lua")
+    s.run = s.setup.newRun({})
+    function s.begin() return s.setup.begin(s.run, {}) end
+    function s.tick() return s.setup.tick(s.run, {}) end
+    -- What the queue does with a waiting message: held back it is handed to its error handler.
+    function s.waiting()
+      if s.run.phase == s.setup.PHASE_ERROR then return true end
+      return s.run.next ~= nil or (s.message ~= nil and s.message.sendIf() == true)
+    end
+    return s
+  end
+  local s = newSetup()
+  check(s.begin() == true and s.waiting() and s.message ~= nil, "in-flight setup: a start that is not stopped waits for its answer")
+  local bad, stops, at = 0, 0, 1
+  while true do
+    s = newSetup()
+    if not stopAt(s.begin, at) then break end
+    stops = stops + 1
+    local begun = s.run.inStep ~= nil or s.run.phase ~= s.setup.PHASE_IDLE
+    s.tick()
+    -- Before its first mark nothing has begun, and the surface still holds the request.
+    if (begun or at > 12) and not s.waiting() then bad = bad + 1 end
+    at = at + 1
+  end
+  check(stops > 20, "in-flight setup: the start was stopped")
+  check(bad == 0, "in-flight setup: " .. bad .. " of " .. stops .. " stops of the start wait for nothing")
+  bad, stops, at = 0, 0, 1
+  while true do
+    s = newSetup()
+    s.begin()
+    s.message.processReply(s.message, { 0, 1, 2, 3, 4, 5, 6, 7 })
+    s.message = nil
+    s.tick()
+    if not stopAt(s.tick, at) then break end
+    stops = stops + 1
+    s.tick()
+    if not s.waiting() then bad = bad + 1 end
+    at = at + 1
+  end
+  check(stops > 20, "in-flight setup: the next request was stopped")
+  check(bad == 0, "in-flight setup: " .. bad .. " of " .. stops .. " stops of the next request wait for nothing")
 end
 
 print(string.format("stopped admissions: %d checks, %d failures", checks, failures))

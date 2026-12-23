@@ -238,8 +238,11 @@ and slot entries; **Confirm** follows the last plan entry.
 Only the function of each slot was read. Which channel it watches is checked after the write.
 The values only come back to the radio with telemetry sensor 99 selected and CRSF custom telemetry on.
 
-**Confirm** writes each suggested slot, saves once on the FC, then reads back and compares every
-written record. One progress screen shows **Step x of y**, a bar and the current operation.
+**Confirm** first checks that the controller still answers with the identity of the board read
+for the plan. A different or unanswered identity refuses the write. It then writes each
+suggested slot, saves once on the FC after every slot is acknowledged, then reads back and
+compares every written record. The shared save slot refuses another save while this write and
+EEPROM commit are in progress. One progress screen shows **Step x of y**, a bar and the current operation.
 
 ![Writing the suggested functions](../images/inflight/fc-setup-writing.png)
 
@@ -248,7 +251,11 @@ It then drops the old board set and starts a fresh ground read continuing the se
 An error is shown in words with **Back**. **Cancel** is available until the write is verified;
 the success result then closes itself into the fresh read. Cancelling after
 some writes requires another ground read; it does not undo slots already written. Arming, link
-loss or a different board cancel the job without another request. Setup is ground-only and
+loss or a different board cancel the job without another request. A slot whose answer is lost
+may already have changed, but the incomplete plan is not committed to EEPROM by this job.
+When slots were already taken, the error also says that the FC may already use new values and that
+a restart brings back the stored ones; with a different board on the link it does not.
+Setup is ground-only and
 never sends MSP while armed.
 
 #### The suggested functions
