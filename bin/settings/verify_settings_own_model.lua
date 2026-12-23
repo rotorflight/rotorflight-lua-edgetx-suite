@@ -57,6 +57,7 @@ local page, ctx
 local radioFile -- what the last save of the radio's settings has stored
 local radioFails -- the radio's file cannot be written
 local runtimeId -- the id tasks/msp/runtime.lua has and has not put into the session yet
+local targetUnavailable
 
 local Controls = { STATIC_SECTION_H = 30 }
 function Controls.appendStaticSectionHeader() return 30 end
@@ -83,19 +84,98 @@ function Store.saveByMcuId(id, prefs)
   if type(prefs) ~= "table" or prefs.loadError ~= nil then return false, "unread" end
   stopPoint()
   files[id] = copy(prefs)
+  files[id].modelStoreRead = nil
+  if files[id].battery and next(files[id].battery) == nil then files[id].battery = nil end
+  if files[id].audio_events and next(files[id].audio_events) == nil then files[id].audio_events = nil end
   stopPoint()
   return true
 end
 function Store.buildPath(id) return id .. ".lua" end
 
+-- The real conditional file merge is exercised with ConfigStore by verify_save_card_part.lua.
+-- Here the file boundary uses tables and the same expected-value and publication contract.
+local ModelChanges = {}
+local function normalizedFile(id)
+  local fresh = copy(assert(files[id]))
+  fresh.battery = fresh.battery or {}
+  fresh.audio_events = fresh.audio_events or {}
+  return fresh
+end
+function ModelChanges.applyChanges(id, baseline, changes, _, path, _, attempt)
+  local fresh = normalizedFile(id)
+  local changed = false
+  for _, change in ipairs(changes) do
+    local section = fresh[change.section]
+    local desired = change.value
+    if change.op == "delete" then desired = nil end
+    if section[change.key] ~= desired then
+      if change.expected and section[change.key] ~= change.expected.value then
+        baseline.loadError = "older than the file"
+        return false, "conflict"
+      end
+      section[change.key] = desired
+      changed = true
+    end
+  end
+  fresh.modelStoreRead = true
+  if not changed then return false, "unchanged", fresh, path, function() end end
+  local before = dump(files[id])
+  if attempt then
+    baseline.modelStorePending = attempt
+    baseline.loadError = "model settings write pending"
+  end
+  local ok, err = Store.saveByMcuId(id, fresh)
+  if not ok then
+    if attempt and before == dump(files[id]) then baseline.loadError, baseline.modelStorePending = nil, nil end
+    return false, err
+  end
+  return true, nil, fresh, path, function() end
+end
+
+-- A page's edit goes through the real function, which hands its changes to the boundary above.
+do
+  local real = assert(loadfile("src/rfsuite/lib/settings_core/model_changes.lua"))()
+  ModelChanges.saveEdit = real.saveEdit
+  real.applyChanges = function(...) return ModelChanges.applyChanges(...) end
+end
+
+function ModelChanges.observedAttempt(fresh, attempt)
+  for _, change in ipairs(attempt.changes) do
+    local current = fresh[change.section] and fresh[change.section][change.key]
+    local expected = change.expected and change.expected.value
+    local desired = change.value
+    if change.op == "delete" then desired = nil end
+    if current ~= expected and current ~= desired then return false end
+  end
+  return true
+end
+
+function ModelChanges.recoverPending(id, baseline, path, attempt)
+  if baseline.modelStorePending ~= attempt or path ~= Store.buildPath(id) then return false, "unread" end
+  local fresh = normalizedFile(id)
+  if not ModelChanges.observedAttempt(fresh, attempt) then return false, "conflict" end
+  fresh.modelStoreRead = true
+  return true, nil, fresh, path, function() end
+end
+
+local Runtime = {}
+function Runtime.getState()
+  local id = runtimeId or _G.rfsuite.session.mcu_id
+  return { link = { up = id ~= nil, cleaned = true, id = id }, lastConnected = id ~= nil, values = { mcuId = id } }
+end
+function Runtime.setModelPreferences(prefs, path)
+  _G.rfsuite.session.modelPreferences = prefs
+  _G.rfsuite.session.modelPreferencesFile = path
+end
+
 function _G.getTime() return 0 end
 function _G.loadScript(path)
   local relative = assert(string.match(path, "^/SCRIPTS/RFSUITE/core/(.+)$"), path)
+  if relative == "lib/settings_core/model_target.lua" and targetUnavailable then return nil end
   if relative == "ui/controls.lua" then return function() return Controls end end
   if relative == "lib/model_preferences.lua" then return function() return Store end end
-  if relative == "tasks/msp/runtime.lua" then
-    return function() return { getState = function() return { values = { mcuId = runtimeId or _G.rfsuite.session.mcu_id } } end } end
-  end
+  if relative == "tasks/msp/runtime.lua" then return function() return Runtime end end
+  if relative == "lib/settings_core/model_changes.lua" then return function() return ModelChanges end end
   return loadfile("src/rfsuite/" .. relative)
 end
 
@@ -111,7 +191,8 @@ local function newWorld()
   }
   radio = { audio_events = { esc_threshold = 90, esc_critical = 110, mcu_temperature = false, esc_temperature = true } }
   radioFile = copy(radio)
-  reports, rebuilds, runtimeId, radioFails = {}, 0, nil, false
+  reports, rebuilds, runtimeId, radioFails, targetUnavailable = {}, 0, nil, false, false
+  _G.__rfsuite_msp_runtime_module = nil
   _G.rfsuite = { palette = {}, session = {}, paths = dofile("src/rfsuite/lib/paths.lua") }
 end
 
@@ -119,6 +200,13 @@ end
 local function connect(id)
   _G.rfsuite.session.mcu_id = id
   _G.rfsuite.session.modelPreferences = id and copy(files[id]) or nil
+  _G.rfsuite.session.modelPreferencesFile = id and Store.buildPath(id) or nil
+  if id then
+    local prefs = _G.rfsuite.session.modelPreferences
+    prefs.modelStoreRead = true
+    prefs.battery = prefs.battery or {}
+    prefs.audio_events = prefs.audio_events or {}
+  end
 end
 
 local function build()
@@ -128,7 +216,7 @@ local function build()
 end
 
 local function open(path)
-  page = page or assert(loadfile("src/rfsuite/app/pages/" .. path .. "/page.lua"))()
+  page = page or assert(loadfile("bin/settings_core/page_host.lua"))()(assert(loadfile("src/rfsuite/app/pages/" .. path .. "/page.lua"))())
   ctx = {
     preferences = radio,
     savePreferences = function() if radioFails == "stopped" then error("CPU limit", 0) end if radioFails then return false, "io" end
@@ -162,7 +250,7 @@ local function refused(words)
   equal(last ~= nil and last.ok ~= true and string.find(last.message, words, 1, true) ~= nil, true, "the pilot is told: " .. words)
 end
 local CHANGED, GONE = "not loaded for the connected model", "Connect the flight controller"
-local UNREAD = "this model's settings have not been read from the SD card"
+local UNREAD = "This model's settings have not been read from the SD card"
 
 -- --- the pages --------------------------------------------------------------------------------------
 
@@ -190,7 +278,7 @@ local function begin(name, P, id)
   open(P.path)
 end
 
-for _, P in ipairs({ ESC, POWER }) do
+for _, P in ipairs({ POWER }) do
   local function untouched(first)
     for _, id in ipairs({ A, B, NEW }) do equal(dump(files[id]), first[id], "file of " .. id .. " untouched") end
   end
@@ -319,7 +407,7 @@ local function stoppedWakeup(n)
   return out
 end
 
-for _, P in ipairs({ ESC, POWER }) do
+for _, P in ipairs({ POWER }) do
   for _, way in ipairs({ { "it comes, then goes", nil, A, nil }, { "another and back", A, B, A }, { "it stays", nil, A, A }, { "it goes and is back", A, nil, A } }) do
     local label, first, second, last = way[1], way[2], way[3], way[4]
     local stops, radioOff, fileOff, shownOff, n = 0, 0, 0, 0, 0
@@ -354,7 +442,7 @@ for _, P in ipairs({ ESC, POWER }) do
 end
 
 -- An edit made after a stopped read is the one thing a save changes, and it is never lost.
-for _, P in ipairs({ ESC, POWER }) do
+for _, P in ipairs({ POWER }) do
   local wrong, n, stopped = 0, 0, nil
   repeat
     n = n + 1
@@ -399,322 +487,6 @@ do
   equal(wrong, 0, "stops after which a change is taken away again")
 end
 
--- --- a save stopped on the way --------------------------------------------------------------------------
--- The ESC page's save stopped on its way, and before and after each of the two files is written.
--- Once: the pass goes on where the stop is caught; on: every further line of it raises too. After it the
--- pilot saves again, opens the page again, or another model comes first. Then each value on the page is in
--- the file that owns it, or the page says that it is not saved.
-
--- Answers whether it was stopped, the steps it counted, and which of them were at a file write.
-local function stoppedSave(n, on)
-  local count, out, writes = 0, false, {}
-  local function step()
-    count = count + 1
-    if count == n or (on and count > n) then out = true error("CPU limit", 0) end
-  end
-  stopHere = function() writes[#writes + 1] = count + 1 step() end
-  pcall(function()
-    debug.sethook(function()
-      if not string.find(debug.getinfo(2, "S").source, "verify_settings_own_model", 1, true) then step() end
-    end, every and "" or "l", every and 1 or 0)
-    page.onSave(ctx)
-  end)
-  debug.sethook()
-  stopHere = nil
-  return out, count, writes
-end
-
-local function inItsFile()
-  local id = _G.rfsuite.session.mcu_id
-  local own = id and files[id].audio_events
-  local warning = own and own.esc_threshold or radioFile.audio_events.esc_threshold
-  return row("Warning").get() == warning and row("MCU").get() == radioFile.audio_events.mcu_temperature
-end
-
-local AFTER = {
-  { "saved again", function() return page.onSave(ctx) == true and inItsFile() and not page.hasUnsavedChanges() end },
-  { "set back and saved", function(first)
-    row("Warning").set(first)
-    return page.onSave(ctx) == true and inItsFile() and not page.hasUnsavedChanges()
-  end },
-  { "opened again", function()
-    page.onClose()
-    build()
-    if not (inItsFile() or page.hasUnsavedChanges()) then return false end
-    return page.onSave(ctx) == true and inItsFile()
-  end },
-  { "another model in between", function(first, id)
-    connect(nil)
-    pass()
-    connect(B)
-    pass()
-    page.onSave(ctx)
-    if files[B].audio_events.esc_threshold ~= 75 or files[B].audio_events.esc_critical ~= 85 then return false end
-    if id and radioFile.audio_events.esc_threshold ~= 90 then return false end
-    connect(nil)
-    pass()
-    connect(id)
-    pass()
-    return page.onSave(ctx) == true and inItsFile()
-  end },
-  { "set back, another model in between", function(first, id)
-    row("Warning").set(first)
-    connect(nil)
-    pass()
-    connect(B)
-    pass()
-    -- The whole radio file is written by a save that the other model is there for.
-    if page.onSave(ctx) and radioFile.audio_events.esc_threshold ~= 90 then return false end
-    if files[B].audio_events.esc_threshold ~= 75 or (id and radioFile.audio_events.esc_threshold ~= 90) then return false end
-    connect(nil)
-    pass()
-    connect(id)
-    pass()
-    -- Without a model the page goes on showing the last one's until it is saved.
-    if id and row("Warning").get() ~= first then return false end
-    return page.onSave(ctx) == true and inItsFile() and row("Warning").get() == first
-  end }
-}
-
-local series = 0
-for _, id in ipairs({ A, NEW, "none" }) do
-  for _, on in ipairs({ false, true }) do
-    for _, after in ipairs(AFTER) do
-      local wrong, firstWrong, stops = 0, nil, 0
-      local model = id ~= "none" and id or nil
-      local function try(n)
-        begin("a save stopped on the way, model " .. id .. (on and ", on" or ", once") .. ", " .. after[1], ESC, model)
-        local first = row("Warning").get()
-        row("Warning").set(99)
-        row("MCU").set(true)
-        local stopped, steps, writes = stoppedSave(n, on)
-        local ran, good = pcall(after[2], first, model)
-        if not (ran and good) then wrong, firstWrong = wrong + 1, firstWrong or n end
-        if stopped then stops = stops + 1 end
-        return steps, writes
-      end
-      -- Not stopped at first: how many steps there are, and where the files are written.
-      local steps, writes = try(math.huge)
-      equal(wrong, 0, "a save that is not stopped")
-      equal(#writes, model and 4 or 2, "each file is written once")
-      series = series + 1
-      local stride = every and 1 or 10
-      local at = {}
-      for n = every and 1 or series % stride + 1, steps, stride do at[n] = true end
-      for i = 1, #writes do
-        for n = writes[i], writes[i] + (i % 2 == 0 and 15 or 0) do at[n] = true end
-      end
-      for n = 1, steps do if at[n] then try(n) end end
-      equal(stops > 20, true, "the save was stopped on its way")
-      equal(wrong, 0, "stops of " .. stops .. " after which a value is neither stored nor said to be unsaved, first " .. tostring(firstWrong))
-    end
-  end
-end
-
--- Only a row of the radio's changed: a save of it stopped on its way leaves nothing of the model waiting,
--- and the next save does not need the model back.
-for _, on in ipairs({ false, true }) do
-  local wrong, firstWrong, stops = 0, nil, 0
-  local function try(n)
-    begin("a save of a radio-wide row stopped on the way" .. (on and ", on" or ", once"), ESC, A)
-    local own = dump(files[A])
-    row("MCU").set(true)
-    local stopped, steps = stoppedSave(n, on)
-    if stopped then stops = stops + 1 end
-    connect(nil)
-    pass()
-    connect(B)
-    pass()
-    local good = row("Warning").get() == 75 and page.onSave(ctx) == true
-    if not (good and radioFile.audio_events.mcu_temperature == true and radioFile.audio_events.esc_threshold == 90
-        and files[B].audio_events.esc_threshold == 75 and dump(files[A]) == own) then
-      wrong, firstWrong = wrong + 1, firstWrong or n
-    end
-    return steps
-  end
-  local steps = try(math.huge)
-  for n = 1, steps, every and 1 or 5 do try(n) end
-  equal(stops > 20, true, "the save was stopped on its way")
-  equal(wrong, 0, "stops of " .. stops .. " after which it is refused or stores a wrong value, first " .. tostring(firstWrong))
-end
-
--- --- ESC: the radio's own settings on the same page ---------------------------------------------------
-
--- Settings that were not read from the card are the declared defaults, marked: the store refuses to save them
--- (lib/model_preferences.lua saveByMcuId), and the page says why.
-begin("a level changed while the model's settings are marked", ESC, A)
-_G.rfsuite.session.modelPreferences = { loadError = "CPU limit" }
-page.onReload(ctx)
-build()
-row(ESC.row).set(99)
-equal(page.onSave(ctx), false, "the level is refused")
-refused(UNREAD)
-equal(radioFile.audio_events.esc_threshold, 90, "the radio keeps its level")
-equal(ESC.own(A), "70/80", "the model's file is unchanged")
--- What the notice asks: the flight controller connected again, the page opened again.
-connect(A)
-page.onReload(ctx)
-build()
-equal(row(ESC.row).get(), 70, "opened again, the page shows the model's own level")
-row(ESC.row).set(99)
-equal(page.onSave(ctx), true, "and stores what is changed after that")
-equal(ESC.own(A), "99/80", "the model has that level and keeps its other one")
-
-begin("a level changed while the model's settings are marked, the board gone by the Save", ESC, A)
-_G.rfsuite.session.modelPreferences = { loadError = "CPU limit" }
-page.onReload(ctx)
-build()
-row(ESC.row).set(99)
-connect(nil)
-pass()
-equal(page.onSave(ctx), false, "the level is refused")
-refused(GONE)
-equal(radioFile.audio_events.esc_threshold, 90, "the radio keeps its level")
-equal(ESC.own(A), "70/80", "the model's file is unchanged")
-
-begin("a radio-wide change before the model comes", ESC, nil)
-row("MCU").set(true)
-connect(A)
-pass()
-equal(row(ESC.row).label(), "Warning [Model]", "the level is marked as the model's")
-equal(row(ESC.row).get(), 70, "and is the model's")
-equal(page.hasUnsavedChanges(), true, "the change still waits")
-equal(page.onSave(ctx), true, "saved")
-equal(radio.audio_events.mcu_temperature, true, "the radio-wide change is stored")
-equal(radio.audio_events.esc_threshold, 90, "the radio's level stays")
-equal(ESC.own(A), "70/80", "the model's levels stay")
-
-begin("nothing of the model changed, saved during a loss", ESC, A)
-row("MCU").set(true)
-connect(nil)
-pass()
-equal(page.onSave(ctx), true, "saved")
-equal(radio.audio_events.mcu_temperature, true, "the radio-wide change is stored")
-equal(radio.audio_events.esc_threshold .. "/" .. radio.audio_events.esc_critical, "90/110", "the model's levels do not become the radio's")
-
-begin("the model's file takes the levels, the radio's file fails", ESC, A)
-row(ESC.row).set(99)
-row("MCU").set(true)
-radioFails = true
-equal(page.onSave(ctx), false, "reported")
-equal(ESC.own(A), "99/80", "the model has its level")
-radioFails = false
-connect(nil)
-pass()
-equal(page.onSave(ctx), true, "the radio's part is saved without the model")
-equal(radio.audio_events.mcu_temperature, true, "and stored")
-equal(radio.audio_events.esc_threshold, 90, "without the model's level")
-begin("the same, then the level is set back", ESC, A)
-row(ESC.row).set(99)
-radioFails = true
-page.onSave(ctx)
-radioFails = false
-row(ESC.row).set(70)
-connect(B)
-pass()
-equal(row(ESC.row).get(), 70, "that is an edit and stays")
-equal(page.onSave(ctx), false, "and is not saved for another model")
-refused(CHANGED)
-
-for _, there in ipairs({ B, "none" }) do
-  begin("a level and a radio-wide row changed, then " .. there, ESC, A)
-  row(ESC.row).set(99)
-  row("MCU").set(true)
-  connect(there ~= "none" and there or nil)
-  pass()
-  equal(page.onSave(ctx), false, "refused")
-  equal(radio.audio_events.mcu_temperature, false, "the radio-wide change is not stored either")
-  refused("Nothing on this page was saved")
-end
-
-for _, how in ipairs({ true, "stopped" }) do
-begin("the radio's file fails (" .. tostring(how) .. "), the level is set back, a model without levels comes", ESC, nil)
-row(ESC.row).set(99)
-radioFails = how
-local ran, answer = pcall(page.onSave, ctx)
-equal(ran and answer, false, "not saved")
-radioFails = false
-equal(row(ESC.row).get(), 99, "the change stays on the page")
-row(ESC.row).set(90)
-connect(NEW)
-pass()
-equal(row(ESC.row).get(), 90, "the radio's level is shown")
-equal(page.onSave(ctx), true, "saved")
-equal(radioFile.audio_events.esc_threshold, 90, "and stays the radio's")
-end
-
-begin("a radio level out of range, a model without levels", ESC, nil)
-radio.audio_events.esc_threshold = 50
-connect(NEW)
-page.onReload(ctx)
-equal(row(ESC.row).get(), 60, "shown within the range")
-equal(page.onSave(ctx), true, "saved")
-equal(radioFile.audio_events.esc_threshold, 60, "and the radio has the level shown")
-equal(files[NEW].audio_events, nil, "the model none")
-
-begin("a model loses its own level on the card", ESC, NEW)
-row(ESC.row).set(99)
-equal(page.onSave(ctx), true, "saved")
-files[NEW].audio_events = nil
-connect(nil)
-connect(NEW)
-page.onSave(ctx)
-equal(radioFile.audio_events.esc_threshold, 90, "it does not become the radio's")
-equal(files[NEW].audio_events and files[NEW].audio_events.esc_threshold, 99, "the model has it again, as the page shows")
-
-begin("a save stopped before the model's file is written, then the model anew", ESC, NEW)
-row(ESC.row).set(99)
-local write = Store.saveByMcuId
-Store.saveByMcuId = function() error("CPU limit", 0) end
-equal(pcall(page.onSave, ctx), false, "stopped")
-Store.saveByMcuId = write
-equal(page.hasUnsavedChanges(), true, "still not saved")
-equal(page.onSave(ctx), true, "saved again")
-equal(files[NEW].audio_events and files[NEW].audio_events.esc_threshold, 99, "and written by that save")
-connect(nil)
-connect(NEW)
-equal(page.onSave(ctx), true, "saved once more")
-equal(radioFile.audio_events.esc_threshold, 90, "the radio's level stays")
-equal(files[NEW].audio_events and files[NEW].audio_events.esc_threshold, 99, "the model has its level")
-
-begin("changed and saved without a model", ESC, nil)
-equal(row(ESC.row).label(), "Warning", "no mark")
-row(ESC.row).set(95)
-equal(page.onSave(ctx), true, "saved")
-equal(radio.audio_events.esc_threshold, 95, "to the radio")
--- The rows drawn before the save are the ones the pilot goes on using.
-row(ESC.row).set(97)
-row("MCU").set(true)
-equal(row(ESC.row).get(), 97, "a change right after it is shown")
-equal(page.hasUnsavedChanges(), true, "and waits")
-equal(page.onSave(ctx), true, "and is saved")
-equal(radio.audio_events.esc_threshold, 97, "to the radio")
-equal(radio.audio_events.mcu_temperature, true, "with the row beside it")
-page.onClose()
-build()
-equal(page.hasUnsavedChanges(), false, "opened again nothing waits")
-row(ESC.row).set(96)
-equal(page.onSave(ctx), true, "saved again")
-connect(NEW)
-pass()
-equal(row(ESC.row).get(), 96, "a model without levels shows what the radio has now")
-connect(A)
-pass()
-equal(row(ESC.row).get(), 70, "a model that comes then is shown")
-equal(page.onSave(ctx), true, "and saved")
-equal(ESC.own(A), "70/80", "with its own levels")
-
-begin("a model without levels of its own", ESC, nil)
-connect(NEW)
-pass()
-equal(page.onSave(ctx), true, "saved")
-equal(files[NEW].audio_events, nil, "gets none by a save")
-row(ESC.row).set(95)
-equal(page.onSave(ctx), true, "saved after a change")
-equal(files[NEW].audio_events and files[NEW].audio_events.esc_threshold, 95, "gets the level changed")
-equal(files[NEW].audio_events and files[NEW].audio_events.esc_critical, nil, "and only that")
-equal(radio.audio_events.esc_threshold, 90, "the radio's level stays")
-
 -- --- Power > Preferences: a model that stores nothing yet ----------------------------------------------
 
 begin("a model without stored values", POWER, nil)
@@ -733,6 +505,15 @@ local stored = dump(files[A])
 runtimeId = A
 equal(page.onSave(ctx), false, "refused while only the runtime has the id")
 refused(GONE)
+local Power = assert(loadfile("src/rfsuite/lib/settings_core/model_page_changes.lua"))()
+local session = _G.rfsuite.session
+session.modelPreferences = copy(files[B])
+local ok, reason = Power.save(session, nil, {})
+equal(ok, false, "an unpublished id cannot address an existing table")
+equal(reason, "unread", "the runtime has not published the model settings")
+equal(session.mcu_id, nil, "the resolver never publishes an id")
+equal(dump(files[A]), stored, "the other model's values do not reach the file")
+session.modelPreferences = nil
 _G.rfsuite.session.mcu_id = A
 pass()
 equal(page.onSave(ctx), false, "refused while the session has the id alone")
@@ -748,6 +529,81 @@ row(POWER.row).set(99)
 equal(page.onSave(ctx), false, "refuses while unread")
 refused(UNREAD)
 equal(files[A].battery.esc_current_limit, 120, "the model's file is unchanged")
+
+begin("the connected writer ignores an offline edit target", POWER, A)
+local Target = assert(loadfile("src/rfsuite/lib/settings_core/model_target.lua"))()
+local session = _G.rfsuite.session
+session.dashboardEditTarget = { mcuId = B, prefs = copy(files[B]) }
+local id, prefs, reason, kind = Target.resolve(session, "edit")
+equal(id, B, "edit scope names the picked model")
+equal(prefs, session.dashboardEditTarget.prefs, "edit scope uses its separately read table")
+equal(reason, nil, "picked table is readable")
+equal(kind, "offline", "picked model is offline")
+local before = dump(files[B])
+row(POWER.row).set(123)
+equal(page.onSave(ctx), true, "connected writer saves while another model is picked")
+equal(files[A].battery.esc_current_limit, 123, "connected model's value stored")
+equal(dump(files[B]), before, "picked model's whole file untouched")
+session.modelPreferences.loadError = "older than the file"
+id, prefs, reason = Target.resolve(session, "connected")
+equal(id, A, "the id remains available for a fresh read at disarm")
+equal(reason, "unread", "the session's old settings cannot be saved")
+
+-- A synthetic intermediate publication: the runtime has identified B and put B's table
+-- in the session, while the session's last published ID is A. No board file can be safely
+-- addressed by that pair. An explicitly picked, independently read copy still names its own file.
+begin("runtime ID differs from the published session ID", POWER, A)
+local Target = assert(loadfile("src/rfsuite/lib/settings_core/model_target.lua"))()
+local Power = assert(loadfile("src/rfsuite/lib/settings_core/model_page_changes.lua"))()
+local session = _G.rfsuite.session
+runtimeId = B
+session.modelPreferences = copy(files[B])
+local beforeA, beforeB = dump(files[A]), dump(files[B])
+local runtime = assert(loadScript(_G.rfsuite.paths.core .. "/tasks/msp/runtime.lua", "t"))()
+local id, prefs, reason = Target.resolve(session, "connected", runtime)
+equal(id, nil, "a mismatched published ID cannot address a file")
+equal(prefs, nil, "the mismatched settings table is not returned to a writer")
+equal(reason, "unread", "publication is incomplete")
+local saved, saveReason = Power.save(session, nil, {})
+equal(saved, false, "the Power writer refuses a mismatched runtime/session pair")
+equal(saveReason, "unread", "Power explains the refusal")
+equal(dump(files[A]), beforeA, "A's file remains unchanged")
+equal(dump(files[B]), beforeB, "B's file remains unchanged")
+session.dashboardEditTarget = { mcuId = A, prefs = copy(files[A]) }
+local kind
+id, prefs, reason, kind = Target.resolve(session, "edit", runtime)
+equal(id, A, "edit still names the explicitly picked file")
+equal(prefs, session.dashboardEditTarget.prefs, "edit still uses the independent copy")
+equal(reason, nil, "picked copy is readable")
+equal(kind, "offline", "the mismatched session is not the selected file")
+connect(B)
+runtimeId = B
+page.onReload(ctx)
+build()
+row(POWER.row).set(123)
+equal(page.onSave(ctx), true, "matching published pair saves on retry")
+-- A known matching ID remains available for the disarm task's fresh card read even when the
+-- table the session holds is marked unread.
+session.modelPreferences.loadError = "older than file"
+id, prefs, reason = Target.resolve(session, "connected", runtime)
+equal(id, B, "matching ID remains available for fresh disarm read")
+equal(reason, "unread", "the marked table still cannot be saved")
+
+begin("model-target dependency unavailable then recovered", POWER, A)
+local session = _G.rfsuite.session
+local beforeA = dump(files[A])
+local Common = assert(loadfile("src/rfsuite/app/pages/settings/common.lua"))()
+targetUnavailable = true
+local called, id
+called, id, prefs, reason = pcall(Common.modelTarget, session)
+equal(called, true, "common page target lookup does not raise")
+equal(id, nil, "common lookup does not address the file")
+equal(reason, "unavailable", "common lookup explains missing resolver")
+equal(dump(files[A]), beforeA, "all refused writes leave file unchanged")
+targetUnavailable = false
+id, prefs, reason = Common.modelTarget(session)
+equal(id, A, "common page retries the module load")
+equal(reason, nil, "common retry succeeds")
 
 if failures > 0 then
   print(string.format("%d of %d checks failed", failures, checks))

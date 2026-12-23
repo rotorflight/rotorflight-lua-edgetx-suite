@@ -1,0 +1,7 @@
+{
+  "id": "settings-own-model-audio",
+  "name": "Settings of the connected model: audio events",
+  "commands": [
+    "lua5.3 bin/settings/verify_settings_own_model_audio.lua"
+  ]
+}
