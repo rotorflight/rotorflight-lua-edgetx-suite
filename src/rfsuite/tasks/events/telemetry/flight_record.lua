@@ -802,8 +802,13 @@ end
 --- Close a record: the flight that just ended becomes `last`, and a fresh one takes its place.
 --- The disarm edge of the event runtime, through the ondisarm manifest, first in the list, so a
 --- task behind it reads the finished flight rather than a record still open.
+---
+--- Only an open record is closed. Where the link is held to be down while the disarm's tasks are still
+--- running, the event runtime starts them again from the first, and a second close would put the empty
+--- record in place of the flight.
 function Record.close()
   local flight = ensureFlight()
+  if flight.armed ~= true then return end
   flight.last = flight.current
   flight.lastSeconds = flight.seconds
   flight.lastCells = values.packCells

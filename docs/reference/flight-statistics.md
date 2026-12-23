@@ -254,6 +254,16 @@ the flight time and the flight count stay as they were for as long as the link i
 is dropped when the next session begins — when a link comes up again, which is, as far as anything
 here can tell, a fresh pack — and the next arm edge opens a fresh `current` as it always has.
 
+The dashboard reads the arm state with its telemetry, twice a second, and stops reading when the link
+goes after a flight. So that a link lost soon after the disarm still leaves the summary on screen, a
+disarm the MSP runtime has read — it reads the arm state on every logic tick — is taken ahead of the
+next telemetry read, if an arm sensor reports it with a current value and no current one reports the
+craft as armed. Nothing is taken once the link is down: EdgeTX answers 0 for every telemetry source then, and
+a craft still in the air would look disarmed.
+
+The values of the flight are closed once, at the disarm. A link that is away for two seconds while the
+disarm's tasks are still running starts them again, which leaves the closed flight as it is.
+
 **A link lost while the craft is armed is not a new session when it comes back with the craft
 still armed.** A pack is not swapped under a flying model, so the record, its clock and the flight
 count are kept through the gap and the flight goes on: one flight, with its statistics from both
