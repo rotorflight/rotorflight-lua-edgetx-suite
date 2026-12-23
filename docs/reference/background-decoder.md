@@ -78,7 +78,8 @@ just added.
 - **A lost link starts it afresh.** Once the link has been down for two seconds, the same time the
   dashboard waits, it forgets the last adjustment and its frame counts, so the first adjustment on the
   next pack is announced even where it repeats the last one. The exception is another pack connected
-  within about seven seconds whose very first report is that same adjustment. A shorter gap changes nothing, and
+  within about seven seconds whose very first report is that same adjustment, where it was still being
+  reported when the link went. A gap of less than two seconds changes nothing, and
   after a longer one an adjustment that the flight controller is still reporting from before it (it does
   so for three seconds) is not announced again. After a tool was open for that long the announcements start afresh too, since the pack may have been changed meanwhile.
 - **It cannot be seen from the suite if it is configured as a global function** rather than on
