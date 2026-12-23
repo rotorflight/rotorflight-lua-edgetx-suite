@@ -70,7 +70,7 @@ local function forgetView(widget, id)
     stack.rolls[id] = nil
     if _G.rfsuite.logSteps then viewStep("%s left the stack, its rolling menu starts over", tostring(id)) end
   end
-  if id == M.DEFAULT_VIEW then stack.tree = nil end
+  if id == M.DEFAULT_VIEW then stack.tree, stack.targets = nil, nil end
 end
 
 -- How deep the stack may grow. A push beyond it is refused rather than dropping the bottom
@@ -661,7 +661,7 @@ local function landingOffered(widget, page)
   local Tree = requireModule("widgets/dashboard/menu_tree.lua")
   if type(Tree) ~= "table" then return false end
   local row = Tree.target(widget, M.session(widget), page)
-  return row ~= nil and Tree.why(widget, row) == nil
+  return row ~= nil and row.menuId == page and Tree.why(widget, row) == nil
 end
 
 --- The one place an action is read: its verb, and the view id for `openView` or the page for
@@ -919,7 +919,10 @@ function M.navigate(widget, after)
       return
     end
     local ToolHost = requireModule("widgets/dashboard/tool_host.lua")
-    if type(ToolHost) == "table" and type(ToolHost.request) == "function" and ToolHost.request(widget, id) then
+    if type(ToolHost) == "table" and type(ToolHost.request) == "function"
+      -- A page of the quick menu is a visit, as from the rolling menu: where the link goes or the tool
+      -- refuses the page, the tool closes instead of showing its own menu, which nobody asked for.
+      and ToolHost.request(widget, id, id ~= nil and TOOL_LANDINGS[id] == nil) then
       newSession(widget)
       M.invalidate(widget)
     end

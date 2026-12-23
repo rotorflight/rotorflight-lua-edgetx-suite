@@ -20,7 +20,7 @@ return {
     { id = "setup_controls_modes_page", title = "@i18n(app.modules.controls.modes)@", menuId = "setup_controls_modes_page", icon = "setup_controls_modes_icon", area = "setup", enabledWhen = "fblConnected" },
     { id = "setup_controls_adjustments_page", title = "@i18n(app.modules.controls.adjustments)@", menuId = "setup_controls_adjustments_page", icon = "setup_controls_adjustments_icon", area = "setup", group = "@i18n(app.modules.controls.name)@", enabledWhen = "fblConnected" },
     { id = "setup_controls_failsafe_page", title = "@i18n(app.modules.controls.failsafe)@", menuId = "setup_controls_failsafe_page", icon = "setup_controls_failsafe_icon", area = "setup", enabledWhen = "fblConnected" },
-    { id = "setup_power_battery_page", title = "@i18n(app.modules.battery.name)@", menuId = "setup_power_battery_page", icon = "setup_power_battery_icon", area = "setup", enabledWhen = "fblConnected" },
+    { id = "setup_power_battery_page", title = "@i18n(app.modules.battery.name)@", menuId = "setup_power_battery_page", icon = "setup_power_battery_icon", area = "setup", group = "@i18n(app.modules.power.name)@", enabledWhen = "fblConnected" },
     { id = "tools_copy_profiles_page", title = "@i18n(app.modules.copyprofiles.name)@", menuId = "tools_copy_profiles_page", icon = "tools_copy", area = "tools", enabledWhen = "fblConnected" },
     { id = "tools_select_profile_page", title = "@i18n(app.modules.profile_select.name)@", menuId = "tools_select_profile_page", icon = "tools_select_profile", area = "tools", enabledWhen = "fblConnected" },
     { id = "flight_log", title = "@i18n(app.modules.flight_log.name)@", menuId = "tools_flight_log_page", icon = "tools_flight_log_icon", area = "tools" },

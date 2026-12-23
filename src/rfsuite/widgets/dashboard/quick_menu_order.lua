@@ -53,9 +53,12 @@ M.TITLES = {
 local OFFERED_SET = {}
 for i = 1, #M.OFFERED do OFFERED_SET[M.OFFERED[i]] = true end
 
--- Whether `id` may stand in the menu: one of its own entries, or a page `known(id)` answers for.
+-- Whether `id` may stand in the menu: one of its own entries, or a page `known(id)` answers for. Every
+-- page is stored under a menu id, which ends in `_page` (bin/dashboard/make_menu_list.lua sees to it), so an
+-- entry of an earlier build, such as `battery_profile`, is dropped without the list of pages being read.
 local function offered(id, known)
-  return OFFERED_SET[id] == true or (known ~= nil and known(id) == true)
+  if OFFERED_SET[id] == true then return true end
+  return known ~= nil and string.sub(id, -5) == "_page" and known(id) == true
 end
 
 -- The last value read and the list it gave. The widget asks on every build of the menu, and the
@@ -63,25 +66,22 @@ end
 local lastValue, lastIds = nil, nil
 
 --- The ids a stored value stands for, in order (see the head of this file). `known(id)` says whether
---- an id that is not one of OFFERED is a page that may stand here; it is asked for those only, so a
---- menu without pages costs its caller nothing. The list answered is shared between calls and must not
+--- an id that is not one of OFFERED is a page that may stand here; it is asked for ids of a page's form
+--- only, so a menu without pages costs its caller nothing. The list answered is shared between calls and must not
 --- be changed by the caller.
 function M.ids(value, known)
   if type(value) ~= "string" then return M.DEFAULT end
   if value == lastValue and lastIds ~= nil then return lastIds end
-  local ids, seen, named, dropped = {}, {}, false, false
+  local ids, seen, named = {}, {}, false
   for token in string.gmatch(value, "[^,%s]+") do
     named = true
-    if not offered(token, known) then
-      dropped = true
-    elseif not seen[token] then
+    if not seen[token] and offered(token, known) then
       seen[token] = true
       ids[#ids + 1] = token
     end
   end
   if named and #ids == 0 then ids = M.DEFAULT end
-  -- Only a value read whole is kept: an id dropped because the list of pages did not load is asked for again.
-  if not dropped then lastValue, lastIds = value, ids end
+  lastValue, lastIds = value, ids
   return ids
 end
 

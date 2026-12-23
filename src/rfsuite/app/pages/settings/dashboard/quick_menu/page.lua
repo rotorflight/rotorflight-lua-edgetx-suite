@@ -26,6 +26,9 @@ local Controls = nil
 local Common = nil
 local Order = nil
 local Targets = nil
+-- The pages by id, and the ids of each area, laid out once when the page opens.
+local targetById = nil
+local idsByArea = nil
 
 -- The value of a place left empty.
 local NONE = ""
@@ -59,6 +62,23 @@ local function ensureDeps()
   end
   if not Targets then
     Targets = loadModule("widgets/dashboard/menu_targets.lua")
+    targetById, idsByArea = {}, { [ACTIONS] = {} }
+    for i = 1, #Targets.pages do
+      local page = Targets.pages[i]
+      targetById[page.id] = page
+      local ids = idsByArea[page.area]
+      if ids == nil then
+        ids = {}
+        idsByArea[page.area] = ids
+      end
+      ids[#ids + 1] = page.id
+    end
+    -- FLIGHT LOG is one of the menu's own and a page of the suite: it stands with the pages, in the
+    -- area its page is in.
+    for i = 1, #Order.OFFERED do
+      local id = Order.OFFERED[i]
+      if targetById[id] == nil then idsByArea[ACTIONS][#idsByArea[ACTIONS] + 1] = id end
+    end
   end
   if not ui.runtime then
     ui.runtime = Common.createFormRuntime(ui)
@@ -68,35 +88,11 @@ local function ensureDeps()
   end
 end
 
--- The page of the suite stored as `id`, or nil.
-local function targetById(id)
-  for i = 1, #Targets.pages do
-    if Targets.pages[i].id == id then return Targets.pages[i] end
-  end
-  return nil
-end
-
-local function isTarget(id) return targetById(id) ~= nil end
-
--- The entries of an area, as ids. FLIGHT LOG is one of the menu's own and a page of the suite: it
--- stands with the pages, in the area its page is in.
-local function idsOf(area)
-  local ids = {}
-  if area == ACTIONS then
-    for i = 1, #Order.OFFERED do
-      if not isTarget(Order.OFFERED[i]) then ids[#ids + 1] = Order.OFFERED[i] end
-    end
-  else
-    for i = 1, #Targets.pages do
-      if Targets.pages[i].area == area then ids[#ids + 1] = Targets.pages[i].id end
-    end
-  end
-  return ids
-end
+local function isTarget(id) return targetById[id] ~= nil end
 
 local function areaOf(id)
   if id == nil or id == NONE then return NONE end
-  local target = targetById(id)
+  local target = targetById[id]
   return target ~= nil and target.area or ACTIONS
 end
 
@@ -140,9 +136,9 @@ end
 -- page by its own name.
 local function entryOptions(i18n, area)
   local options = {}
-  local ids = idsOf(area)
+  local ids = idsByArea[area] or {}
   for i = 1, #ids do
-    local target = targetById(ids[i])
+    local target = targetById[ids[i]]
     options[i] = { value = ids[i], label = resolveTitle(i18n, target ~= nil and target.title or Order.TITLES[ids[i]]) }
   end
   return options
@@ -159,7 +155,7 @@ local function setArea(place, area)
     for i = 1, Order.PLACES do
       if i ~= place then used[ui.config[i]] = true end
     end
-    local ids = idsOf(area)
+    local ids = idsByArea[area] or {}
     pick = ids[1] or NONE
     for i = 1, #ids do
       if not used[ids[i]] then
@@ -228,6 +224,8 @@ function M.build(ctx)
   ui.runtime.setRequestRebuild(ctx.requestRebuild)
 
   local areas = areaOptions(i18n)
+  -- Places that share an area share its list: the choice control reads it and keeps nothing of it.
+  local entries = {}
   local areaFmt = t(i18n, "place_area", "Position %d: area")
   local entryLabel = t(i18n, "place_entry", "Entry")
   local areaHelp = t(i18n, "help_area", "Where the entry in this place comes from; the dash leaves the place empty.")
@@ -243,10 +241,11 @@ function M.build(ctx)
       { helpText = areaHelp }
     )
     if area ~= NONE then
+      if entries[area] == nil then entries[area] = entryOptions(i18n, area) end
       cursorY = cursorY + Controls.appendComboSelect(
         children, x, cursorY, w,
         entryLabel,
-        entryOptions(i18n, area),
+        entries[area],
         ui.config[i],
         ui.runtime.getValueSetter(i),
         { helpText = entryHelp }
@@ -261,6 +260,7 @@ function M.onClose()
   Common = nil
   Order = nil
   Targets = nil
+  targetById, idsByArea = nil, nil
   t = nil
 end
 

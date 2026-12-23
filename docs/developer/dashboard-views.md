@@ -305,7 +305,7 @@ string:
 | `done` | The interaction is finished: the stack is emptied. With no base layer that leaves full screen; with one, the base layer — the theme — shows again. From a view that rose by itself over a rolling menu, the battery prompt, it closes that view only, and the menu's place shows again. |
 | `exitFullscreen` | Empty the stack and leave full screen, base layer or not. |
 | `openTool` | Open the suite's tool inside the widget, where the model is disarmed. The tool takes full screen until it is closed; see [The tool](#the-tool). The stack is emptied as for `done`, keeping what the theme's views' conditions last answered, so once the tool is closed the base layer shows, or with none the quick menu, and a theme's view whose condition still holds is not opened again. |
-| `openTool:<menuId>` | The same, with the tool opened on that page instead of on its menu; the back key there closes the tool again, because the pilot came from the widget. Only for a page `views.lua` lists in `TOOL_LANDINGS` — `tools_flight_log_page`, while `flightLogOffered` holds — and nothing at all otherwise, so a key bound to it does nothing while the page is not offered. |
+| `openTool:<menuId>` | The same, with the tool opened on that page instead of on its menu; the back key there closes the tool again, because the pilot came from the widget. Only for a page `views.lua` lists in `TOOL_LANDINGS` — `tools_flight_log_page`, while `flightLogOffered` holds — or one the pilot may put in the quick menu (`menu_targets.lua`), while the model is disarmed and, for a page that needs it, the flight controller has answered with firmware new enough. Nothing at all otherwise, so a key bound to it does nothing while the page is not offered. A page of the second kind closes the tool when the link is lost, as a page opened from the rolling menu does; the Flight Log goes back to the tool's menu. |
 | `none` | Nothing. The press did whatever needed doing itself. |
 
 A missing `after`, and anything that is not one of these, is `none`. `views.parseAction()` is
@@ -321,6 +321,7 @@ built, so the next pass builds the view now on top. The shipped buttons:
 | Quick menu | BATTERY | `openView:battery_pick` |
 | Quick menu | MAIN MENU | `openTool` in the card style; in the rotary style it leads on through the menu, and a page opens with `Views.visit` |
 | Quick menu | FLIGHT LOG, where the pilot has put it in the menu | `openTool:tools_flight_log_page` |
+| Quick menu | a page of the suite, where the pilot has put it in the menu | `openTool:<menuId>` of that page |
 | Quick menu | BATTERY PROFILE | `openView:battery_profile` |
 | Quick menu | the header's X | `done` |
 | Battery profile page | each profile | `none` — the page stays open and its foot line shows the outcome |

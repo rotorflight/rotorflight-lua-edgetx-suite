@@ -732,11 +732,9 @@ end
 function M.coreList(widget, list)
   local out = {}
   if type(list) ~= "table" then return out end
-  local t = translator(widget)
   for i = 1, #list do
     local item = list[i]
-    local build = type(item) == "table" and BUILD[item.id] or nil
-    if build ~= nil then out[#out+1] = build(widget, t) end
+    if type(item) == "table" then out[#out+1] = M.entry(widget, item.id) end
   end
   return out
 end

@@ -10,6 +10,7 @@
 local MANIFEST = "src/rfsuite/app/manifest.lua"
 local LIST = "src/rfsuite/widgets/dashboard/menu_list.lua"
 local TARGETS = "src/rfsuite/widgets/dashboard/menu_targets.lua"
+local ORDER = "src/rfsuite/widgets/dashboard/quick_menu_order.lua"
 local LANGUAGES = { en = "src/rfsuite/i18n/en.lua", de = "src/rfsuite/i18n/de.lua" }
 
 -- Menus that open in the tool with their tiles. ESC & Motors: its entries depend on the ESC protocol, which
@@ -125,13 +126,13 @@ end
 local languages = {}
 for name, path in pairs(LANGUAGES) do languages[name] = assert(loadfile(path))() end
 
--- A title's text in a language, or nil.
+-- A title's text in a language, or nil. Compared in capitals: the quick menu writes its own entries so.
 local function textOf(language, title)
   local at = languages[language]
   for part in string.gmatch(string.match(title or "", "^@i18n%((.-)%)@$") or "", "[^.]+") do
     at = type(at) == "table" and at[part] or nil
   end
-  return type(at) == "string" and at or nil
+  return type(at) == "string" and string.upper(at) or nil
 end
 
 -- Every entry of the menu with the entries above it, `visit(entry, above)`, in the menu's order.
@@ -169,6 +170,9 @@ local function targetOf(entry, above)
       end
     end
   end
+  if entry.quickMenu == true and string.sub(target.id, -5) ~= "_page" then
+    refuse(entry, "its menuId does not end in _page, which is how quick_menu_order.lua knows a page")
+  end
   if target.enabledWhen ~= nil and target.enabledWhen ~= "fblConnected" then refuse(entry, "enabledWhen " .. tostring(target.enabledWhen)) end
   if type(target.visibleWhen) == "function" then refuse(entry, "visibleWhen is a function") end
   return target
@@ -178,14 +182,23 @@ local TARGET_FIELDS = { "id", "title", "menuId", "icon", "area", "group", "visib
 
 --- The quick menu pages' text for a manifest.
 local function renderTargets(manifest)
-  -- How often a name stands in the whole menu, pages and menus alike, per language.
-  local names = {}
-  walk(manifest, function(entry)
+  -- How often a name stands in the whole menu, pages and menus alike, and among the quick menu's own
+  -- entries, per language.
+  local names, ownPages = {}, {}
+  local function countName(title)
     for name in pairs(LANGUAGES) do
-      local text = textOf(name, entry.title)
+      local text = textOf(name, title)
       if text ~= nil then names[name .. " " .. text] = (names[name .. " " .. text] or 0) + 1 end
     end
+  end
+  walk(manifest, function(entry)
+    countName(entry.title)
+    if type(entry.quickMenu) == "string" then ownPages[entry.quickMenu] = true end
   end)
+  local own = assert(loadfile(ORDER))()
+  for _, id in ipairs(own.OFFERED) do
+    if not ownPages[id] then countName(own.TITLES[id]) end
+  end
   local areas, areaSeen, targets, taken = {}, {}, {}, {}
   walk(manifest, function(entry, above)
     if entry.quickMenu == nil then return end

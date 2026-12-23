@@ -202,27 +202,33 @@ end
 
 -- The pages the pilot may put in the quick menu (menu_targets.lua), by id. Read on the first question of a
 -- visit and held on its session, as the tree is; a visit whose menu holds no page never reads it.
+-- nil where the file did not load: that is not kept, so the next question reads it again.
 local function targetsOf(session)
   local byId = session.targets
   if byId ~= nil then return byId end
-  byId = {}
   local list = loadGenerated("menu_targets.lua")
-  for i = 1, #(list and list.pages or {}) do byId[list.pages[i].id] = list.pages[i] end
-  session.targets = byId
   trace("quick menu pages loaded " .. tostring(list ~= nil))
+  if list == nil then return nil end
+  byId = {}
+  for i = 1, #list.pages do byId[list.pages[i].id] = list.pages[i] end
+  session.targets = byId
   return byId
 end
 
---- Whether `id` is a page the pilot may put in the quick menu, whatever the state of things now.
+--- Whether `id` is a page the pilot may put in the quick menu, whatever the state of things now. While the
+--- list cannot be read the answer is yes: the pilot's menu then lacks the page, and does not turn into the
+--- default one, where another entry would stand in its place.
 function M.isTarget(session, id)
-  return targetsOf(session)[id] ~= nil
+  local targets = targetsOf(session)
+  return targets == nil or targets[id] ~= nil
 end
 
 --- The row of the page `id`, or nil where it is not one of them or not there on this radio and board: a
 --- feature switched off, or firmware too old while connected. `group` is the menu it stands in, where its
 --- name alone could mean another page too. Whether it can be opened now is M.why.
 function M.target(widget, session, id)
-  local entry = targetsOf(session)[id]
+  local targets = targetsOf(session)
+  local entry = targets ~= nil and targets[id] or nil
   if entry == nil or not exists(widget, entry) then return nil end
   local row = rowOf(widget, entry, false)
   if entry.group ~= nil then row.group = resolveTitle(widget, entry.group) end

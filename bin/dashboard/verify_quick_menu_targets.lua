@@ -50,7 +50,9 @@ local function source(path)
 end
 
 local loaded, asked = {}, {}
+local failing = nil
 _G.loadScript = function(path)
+  if failing ~= nil and string.find(path, failing, 1, true) then return nil end
   loaded[string.gsub(path, "^" .. SRC, "")] = true
   return load(source(path), "@" .. path)
 end
@@ -98,13 +100,16 @@ local function idsOf(entries)
 end
 
 local function buttons(Menu, widget)
-  local nodes, press, texts = {}, {}, {}
+  local nodes, press, texts, at = {}, {}, {}, {}
   Menu.build(nodes, widget)
   for i = 1, #nodes do
-    if nodes[i].type == "button" and nodes[i].y > 60 then press[#press + 1] = nodes[i].press end
+    if nodes[i].type == "button" and nodes[i].y > 60 then
+      press[#press + 1] = nodes[i].press
+      at[#at + 1] = nodes[i].x .. "," .. nodes[i].y
+    end
     if nodes[i].type == "label" then texts[nodes[i].text] = true end
   end
-  return press, texts
+  return press, texts, table.concat(at, " ")
 end
 
 local PIDS, GOVERNOR, GENERAL, ADVISOR =
@@ -118,17 +123,37 @@ local function menuCases()
   check(loaded["widgets/dashboard/menu_targets.lua"] == nil and loaded["widgets/dashboard/menu_tree.lua"] == nil,
     "a menu without a page loads neither the pages nor the suite's menu")
 
+  -- An entry of an earlier build is no reason to read the list of pages either.
+  widget, Menu, Views = world("card", "tool,battery_profile")
+  connect("12.0.10")
+  same(idsOf(Menu.entries(widget)), "tool", "a list saved by an earlier version")
+  check(loaded["widgets/dashboard/menu_targets.lua"] == nil, "and it does not load the pages")
+
+  -- The list of pages cannot be read: the pilot's menu without the page, never the default one; read again.
+  widget, Menu, Views = world("card", PIDS)
+  connect("12.0.10")
+  failing = "menu_targets.lua"
+  same(idsOf(Menu.entries(widget)), "", "the pages do not load")
+  failing = nil
+  same(idsOf(Menu.entries(widget)), PIDS, "and are there with the next build")
+
+  -- A theme that hands the menu's own entries back keeps the pages.
+  same(idsOf(Menu.coreList(widget, Menu.entries(widget))), PIDS, "a theme's list keeps a page")
+
   -- The pilot's order, a page among the menu's own entries; an unknown id leaves no gap.
   widget, Menu, Views = world("card", "tool," .. PIDS .. ",no_such_page," .. GOVERNOR .. ",flight_log")
   connect("12.0.10")
   same(idsOf(Menu.entries(widget)), "tool " .. PIDS .. " " .. GOVERNOR .. " flight_log", "the pilot's order")
   same(Menu.entry(widget, GOVERNOR).detail, "@i18n(app.modules.flight_tuning.name)@", "GOVERNOR says where it stands")
   same(Menu.entry(widget, PIDS).detail, nil, "PIDs needs no more than its name")
-  local press, texts = buttons(Menu, widget)
+  local press, texts, at = buttons(Menu, widget)
   same(#press, 4, "all four are drawn")
+  same(at, "15,80 407,80 15,180 407,180", "row by row, without a gap")
   check(texts["@i18n(app.modules.flight_tuning.name)@"] == true, "the card shows the area under the name")
   press[2]()
-  same(asked[1], PIDS, "the card opens the page itself")
+  same(asked[1], PIDS .. " visit", "the card opens the page itself, as a visit")
+  Views.navigate(widget, "openTool:flight_log")
+  same(#asked, 1, "an action names a page by its menu id, nothing else")
 
   -- Firmware too old while connected: the page is not there, and leaves no gap.
   widget, Menu = world("card", ADVISOR .. ",tool")
@@ -144,7 +169,7 @@ local function menuCases()
   Views.navigate(widget, "openTool:" .. PIDS)
   same(#asked, 0, "not connected, a page that needs the flight controller does not open")
   Views.navigate(widget, "openTool:" .. GENERAL)
-  same(asked[1], GENERAL, "not connected, a page that needs none opens")
+  same(asked[1], GENERAL .. " visit", "not connected, a page that needs none opens")
 
   -- Armed: nothing is drawn, a press on what still stands does nothing, no page opens.
   widget, Menu, Views = world("card", PIDS .. "," .. GENERAL)
@@ -241,6 +266,13 @@ local function pageCases()
   same(prefs.dashboard.quick_menu, "flight_log," .. GOVERNOR .. "," .. PIDS .. ",flight_tuning_rates_page", "the stored value")
   same(page.hasUnsavedChanges(), false, "nothing left to save")
   same(build()[1].value, "tools", "and the places have moved up")
+
+  -- Left and opened again: what was not saved is gone, what was saved is there.
+  combos[1].set("setup")
+  page.onClose()
+  c = build()
+  same(c[1].value .. " " .. c[2].value, "tools flight_log", "opened again, the saved places")
+  same(page.hasUnsavedChanges(), false, "opened again, nothing to save")
   _G.loadScript = realLoad
 end
 
@@ -252,8 +284,10 @@ local function orderCases()
   same(#Order.ids("", known), 0, "an emptied menu stays empty")
   same(Order.encode({ "tool", PIDS, "gone_page" }, known), "tool," .. PIDS, "stored without what is not known")
   same(Order.encode({ "erase_blackbox", "inflight_tuning", "battery_pick", "tool" }, known), nil, "the default stores nothing")
-  same(#Order.ids("tool," .. PIDS, function() return false end), 1, "a page that is not answered for is left out")
-  same(#Order.ids("tool," .. PIDS, known), 2, "and asked for again the next time")
+  local askedFor = 0
+  local ids = Order.ids("tool,battery_profile," .. PIDS, function(id) askedFor = askedFor + 1 return known(id) end)
+  same(#ids .. " " .. askedFor, "2 1", "only an id of a page's form is asked for")
+  same(Order.ids("tool,battery_profile," .. PIDS, known), ids, "and a value is read once")
 end
 
 local function targetCases()
@@ -289,14 +323,18 @@ local MUTANTS = {
   { file = "widgets/dashboard/menu_tree.lua", from = 'if widget.state and widget.state.armed == true then return "armed" end', to = "" },
   { file = "widgets/dashboard/menu_tree.lua", from = "if row.needsFc == true and not M.connected()", to = "if false" },
   { file = "widgets/dashboard/menu_tree.lua", from = "if entry == nil or not exists(widget, entry)", to = "if entry == nil" },
-  { file = "widgets/dashboard/views.lua", from = "return row ~= nil and Tree.why(widget, row) == nil", to = "return row ~= nil" },
+  { file = "widgets/dashboard/views.lua", from = "and Tree.why(widget, row) == nil", to = "" },
   { file = "widgets/dashboard/views.lua", from = "if id ~= nil and not landingOffered(widget, id) then", to = "if false then" },
   { file = "widgets/dashboard/fullscreen_menu.lua", from = "local sub = entry.detail", to = "local sub = nil" },
   { file = "widgets/dashboard/fullscreen_menu.lua", from = "if entry.page ~= nil then return Tree.why(widget, entry.page) == nil end", to = "" },
   { file = "widgets/dashboard/menu_roll_sources.lua", from = "if entry.page ~= nil then return Tree.why(widget, entry.page) end", to = "" },
-  { file = "widgets/dashboard/quick_menu_order.lua", from = "if not dropped then lastValue, lastIds = value, ids end", to = "lastValue, lastIds = value, ids" },
+  { file = "widgets/dashboard/quick_menu_order.lua", from = 'string.sub(id, -5) == "_page" and ', to = "" },
+  { file = "widgets/dashboard/menu_tree.lua", from = "return targets == nil or targets[id] ~= nil", to = "return targets ~= nil and targets[id] ~= nil" },
+  { file = "widgets/dashboard/views.lua", from = "row.menuId == page and ", to = "" },
+  { file = "widgets/dashboard/views.lua", from = "id ~= nil and TOOL_LANDINGS[id] == nil", to = "nil" },
+  { file = "widgets/dashboard/fullscreen_menu.lua", from = "out[#out+1] = M.entry(widget, item.id)", to = "out[#out+1] = BUILD[item.id] and M.entry(widget, item.id) or nil" },
   { file = "app/pages/settings/dashboard/quick_menu/page.lua", from = "if not used[ids[i]] then", to = "if true then" },
-  { file = "app/pages/settings/dashboard/quick_menu/page.lua", from = "if not isTarget(Order.OFFERED[i]) then", to = "if true then" },
+  { file = "app/pages/settings/dashboard/quick_menu/page.lua", from = "if targetById[id] == nil then", to = "if true then" },
 }
 local missed = 0
 quiet = true

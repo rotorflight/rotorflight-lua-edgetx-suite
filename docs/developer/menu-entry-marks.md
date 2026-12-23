@@ -45,8 +45,9 @@ This one draws nothing on the tile. It offers a page to the pilot as an entry of
 that opens the page already, as *Flight Log* has. The area the pilot picks the page from is the entry of
 the suite's top menu it is under, and what an entry above it asks for (`enabledWhen`, `visibleWhen`,
 `minApiVersion`) holds for the page too. The generator below refuses a mark on a menu, on an entry that
-stands in no menu, on a way with two different conditions of one kind, and on a second page of the same
-name in one area.
+stands in no menu, on a `menuId` that does not end in `_page`, on a way with two different conditions of
+one kind, with an `enabledWhen` other than `fblConnected` or a `visibleWhen` that is a function, on a
+title without a text in English or German, and on a second page of the same name in one area.
 
 ## Related
 
