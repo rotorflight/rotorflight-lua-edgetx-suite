@@ -27,7 +27,7 @@ function M.attach(w, ctx)
     self:rebuild()
   end
   function w:requestSteps()
-    if not self.ready or self.transition or self.memoryStop then return end
+    if not self.ready or self.transition or self.memoryStop or self:aligning() then return end
     self:release()
     if next(self.dirty) then
       self.confirmExit, self.exitToSteps = true, not self.returnToSuite; self:rebuild()
@@ -45,6 +45,7 @@ function M.attach(w, ctx)
       if self.logDebug then self:log("debug", "step menu waits for the ESC operation") end
       return
     end
+    if self:aligning() then return end
     if self.logTrace then self:log("trace", "step menu opened on %s card %s", self.step, self.card) end
     self:release()
     self.stepMenu = true; self:rebuild()

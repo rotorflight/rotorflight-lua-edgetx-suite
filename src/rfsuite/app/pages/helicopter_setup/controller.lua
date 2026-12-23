@@ -812,6 +812,7 @@ function M.new(runtime, transport, mathModule, labels)
       if self.trial.success then self:reboot() else self.message=self.L.detecting end
       return
     end
+    if self:aligning() then return end
     if self.step == 1 and (not self:ack("unplugged") or not self:ack("blades")) then return end
     -- A Power card is saved before the next card, as each answers one question on its own.
     local card = self.cards[self.card]
@@ -849,7 +850,7 @@ function M.new(runtime, transport, mathModule, labels)
       end
       self:release();self.disconnectExit=true;self:rebuild();return
     end
-    if self.escBusy then return end
+    if self.escBusy or self:aligning() then return end
     -- On the memory stop Back starts nothing: without unsaved changes it closes, otherwise the
     -- stop screen's own buttons decide.
     if self.memoryStop then

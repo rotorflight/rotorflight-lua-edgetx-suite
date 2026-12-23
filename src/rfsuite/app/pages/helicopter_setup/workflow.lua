@@ -85,6 +85,15 @@ function M.attach(w)
     local result = {}; for _, i in ipairs(self:servos()) do result[#result + 1] = self.L.servo .. " " .. (i + 1) end
     return result
   end
+  -- The flight controller looks for the mounting for up to 15 s after the start, takes no cancel, and writes the angles
+  -- it finds by itself. So the card is not left before its answer: any other movement would be taken for the lifted tail.
+  local ALIGN_TIME = 2000
+  function w:aligning()
+    if not self.alignAt or not self.ready or self.error or getTime()-self.alignAt >= ALIGN_TIME then return false end
+    if self.logDebug then self:log("debug", "waits for the mounting detection to end") end
+    self.message = self.L.detecting
+    return true
+  end
   function w:trialRequest(api,action,after)
     self.bus:add({api=api,write=action~=0,optional=true,decode=action~=0,after=after,
       payload=function() return self.bus.apis[api].buildPayload(action) end})
@@ -99,6 +108,7 @@ function M.attach(w)
     end
     self.trial = { api = api, untilAt = getTime() + 6000, due = 0,
       rebootBefore=self.rebootPending }
+    if api == "board_auto_align" then self.alignAt = getTime(); self.trial.untilAt = self.alignAt + ALIGN_TIME end
     if api ~= "board_auto_align" then
       local name=api=="rx_serial_trial" and "rx_config" or "esc_sensor_config"
       local keys=api=="rx_serial_trial" and {"serialrx_inverted","halfDuplex","pinSwap"} or {"half_duplex","pin_swap"}
@@ -107,14 +117,46 @@ function M.attach(w)
     end
     self:trialRequest(api,1,function(d,error)
       if error then
+        -- Without a reply the start may have arrived all the same: the flight controller is asked.
+        if api == "board_auto_align" and error == "max_retries" then
+          if self.trial then self.trial.unsure = true end
+          return
+        end
+        if api == "board_auto_align" then self.alignAt = nil end
         self:stopTrial()
         self.message = api == "board_auto_align" and self.L.manualAlign or self.L.unsupported
       else self:trialReply(d) end
     end)
   end
+  function w:takeAngles(d)
+    local a = self.data.board_alignment_config
+    a.roll_degrees, a.pitch_degrees, a.yaw_degrees = d.roll_degrees, d.pitch_degrees, d.yaw_degrees
+    self.checks.orientation = nil
+    self:touch("board_alignment_config", false, true)
+  end
+  function w:readAngles()
+    self.bus:add({ api = "board_alignment_config", optional = true, after = function(d)
+      if not d then return end
+      local a, own = self.data.board_alignment_config, {}
+      for _, key in ipairs({ "roll_degrees", "pitch_degrees", "yaw_degrees" }) do own[key] = self.math.signed(d[key]) end
+      if own.roll_degrees ~= a.roll_degrees or own.pitch_degrees ~= a.pitch_degrees or own.yaw_degrees ~= a.yaw_degrees then
+        self:takeAngles(own)
+      end
+    end })
+  end
   function w:trialReply(d)
     local trial = self.trial; if not trial then return end
+    if trial.api == "board_auto_align" and (not d or d.state ~= 1) then self.alignAt = nil end
     if not d then self.message = self.L.unsupported; self:stopTrial(); return end
+    -- The start went unanswered, and what comes back is no running detection: that is the end of an earlier one. The
+    -- angles the flight controller has are read, in case this one was quicker than the question.
+    if trial.unsure and d.state ~= 1 then
+      self:log("warn", "mounting detection did not start, state %s", d.state)
+      self.message = self.L.trialRejected; self:stopTrial(); self:readAngles(); return
+    end
+    trial.unsure = nil
+    -- Asked about again behind a restart or a lost link: nothing runs any more, and nobody waits for a message.
+    if trial.resumed and d.state ~= 1 and d.state ~= 2 then self.trial = nil; return end
     self.trialDetails=d.elapsedMs and string.format("%d ms",d.elapsedMs) or nil
     if d.frameDelta then
       self.trialDetails=(self.trialDetails or "")..string.format(" / %d frames",d.frameDelta)
@@ -136,11 +178,7 @@ function M.attach(w)
         trial.api~="board_auto_align" and d.state==3 and self.L.wiringNotFound or self.L.trialRejected
       self:stopTrial(); return
     end
-    if trial.api == "board_auto_align" then
-      local a = self.data.board_alignment_config
-      a.roll_degrees, a.pitch_degrees, a.yaw_degrees = d.roll_degrees, d.pitch_degrees, d.yaw_degrees
-      self.checks.orientation = nil
-      self:touch("board_alignment_config", false, true)
+    if trial.api == "board_auto_align" then self:takeAngles(d)
     elseif trial.api == "rx_serial_trial" then
       local a = self.data.rx_config
       a.serialrx_inverted, a.halfDuplex, a.pinSwap = d.inverted, d.half_duplex, d.pin_swap
@@ -175,6 +213,13 @@ function M.attach(w)
     end
   end
   function w:trialTick()
+    -- A release (a late status, a lost link) ends the trial here and not in the flight controller: it is asked on.
+    -- Its time over meanwhile, it is asked once more for how it ended.
+    if not self.trial and self.alignAt then
+      local over = getTime() - self.alignAt >= ALIGN_TIME
+      self.trial = { api = "board_auto_align", untilAt = over and getTime() + 600 or self.alignAt + ALIGN_TIME, due = 0, resumed = true }
+      if over then self.alignAt = nil end
+    end
     if not self.trial or self.trial.success then return false end
     if getTime() > self.trial.untilAt then
       self:log("warn", "trial %s timed out", self.trial.api)
@@ -183,7 +228,10 @@ function M.attach(w)
     if getTime() < self.trial.due then return true end
     local api = self.trial.api
     self:trialRequest(api,0,function(d,err)
-      if err then self.message = self.L.unsupported; self:stopTrial() else self:trialReply(d) end
+      if err and api == "board_auto_align" then
+        -- One lost answer says nothing about the detection, which goes on.
+        if self.trial then self.trial.due = getTime() + 50 end
+      elseif err then self.message = self.L.unsupported; self:stopTrial() else self:trialReply(d) end
     end)
     return true
   end

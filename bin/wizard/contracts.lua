@@ -5852,6 +5852,53 @@ return function(h)
     local sent=false;for _,m in ipairs(q.sent) do if m.command==68 then sent=true end end
     check(sent,"S00 and sends it")
   end)
+  -- The mounting detection as the flight controller runs it: it goes on for up to 15 s, whatever the wizard does.
+  local function detecting()
+    local w=world();settle(w);w:navigate(1,3);runTo(w)
+    eq(w.cards[w.card].title,L.cardMounting,"ALIGN the mounting card is open")
+    h.fixtures[0x5F13]={1,0,0,0,0,0,0,0}
+    w:startTrial("board_auto_align")
+    for _=1,40 do w:tick();h.pump();h.advance(1) end
+    check(w.trial and w.trial.api=="board_auto_align","ALIGN the detection runs")
+    return w
+  end
+  local function run(w,n) for _=1,n do w:tick();h.pump();h.advance(1) end end
+  case("S01.detection-is-not-left-while-it-runs",function()
+    local w=detecting()
+    for name,leave in pairs({Back=function() w:back() end,Exit=function() w:requestSteps() end,
+      menu=function() w:openStepMenu() end,Continue=function() w:next() end}) do
+      leave();run(w,30)
+      check(w.card==3 and w.step==1 and not w.stepMenu and not w.confirmExit and not w.overview and w.trial,"ALIGN "..name.." waits for it")
+      check(w.message==L.liftTail or w.message==L.detecting,"ALIGN "..name..": the status line says why")
+    end
+    -- A release ends nothing in the flight controller: the angles it writes then are still read.
+    w:release();run(w,60)
+    check(w.trial and w.trial.api=="board_auto_align","ALIGN the wizard asks on behind a release")
+    h.fixtures[0x5F13]={2,0,0,0,0,90,0,12};run(w,60)
+    eq(w.data.board_alignment_config.yaw_degrees,90,"ALIGN and takes the angles over")
+    w:back();runTo(w)
+    eq(w.card,2,"ALIGN then the card can be left")
+    -- Without any end the wait has one of its own.
+    w=detecting();run(w,2100);w:back();runTo(w)
+    eq(w.card,2,"ALIGN the card can be left after the flight controller's time is up")
+    -- Its end falls into a pause of the wizard: asked once more, and the angles are taken over.
+    w=detecting();w:release();h.advance(2100);w.statusAt=getTime()
+    h.fixtures[0x5F13]={2,0,0,0,0,90,0,12};run(w,60)
+    eq(w.data.board_alignment_config.yaw_degrees,90,"ALIGN an end behind its time is still read")
+    h.fixtures[0x5F13]=nil
+  end)
+  case("S01.a-lost-start-does-not-bring-back-old-angles",function()
+    -- The start is lost, and the flight controller still answers with the end of the detection before.
+    local w=world();settle(w);w:navigate(1,3);runTo(w)
+    local a=w.data.board_alignment_config;a.yaw_degrees=45
+    h.fixtures[0x5F13]={2,0,0,0,0,90,0,12}
+    w:startTrial("board_auto_align");w.bus:cancel()
+    w.trial.unsure=true;run(w,60)
+    check(a.yaw_degrees~=90,"ALIGN the angles of an earlier detection are not taken for new ones")
+    check(not w.trial and w.message~=L.detected,"ALIGN and the wizard does not say Detected")
+    w:back();runTo(w);eq(w.card,2,"ALIGN the card can be left")
+    h.fixtures[0x5F13]=nil
+  end)
   case("S11.power-card-saves-before-the-next",function()
     local w=world();settle(w);w.step=11;w.rebootPending=nil
     local cards=step(w,"escTelemetry");w.cards=cards
