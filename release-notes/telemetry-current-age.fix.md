@@ -1,0 +1,1 @@
+- **A current that stops arriving in flight is no longer taken for an unplugged pack by *Main power lost* (`lib/audio`)** (#1297)
