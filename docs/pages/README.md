@@ -64,6 +64,7 @@ a page file are in [_template.md](../_template.md), and the mechanics are explai
 | Advanced → Rescue | `flight_tuning/advanced/rescue.md` | yes | read-only while armed | to write |
 | Advanced → Rates (Advanced) → Advanced | [flight_tuning/advanced/rates_advanced/advanced.md](flight_tuning/advanced/rates_advanced/advanced.md) | yes | read-only while armed | written |
 | Advanced → Rates (Advanced) → Cyclic Behaviour | [flight_tuning/advanced/rates_advanced/cyclic_behaviour.md](flight_tuning/advanced/rates_advanced/cyclic_behaviour.md) | yes | read-only while armed | written |
+| Advanced → Rates (Advanced) → Collective Curve | [flight_tuning/advanced/rates_advanced/collective_curve.md](flight_tuning/advanced/rates_advanced/collective_curve.md) | yes | read-only while armed, needs MSP API 12.10 | written |
 | Advanced → Rates (Advanced) → Rate Table | [flight_tuning/advanced/rates_advanced/table.md](flight_tuning/advanced/rates_advanced/table.md) | yes | read-only while armed | written |
 
 ## Configuration → Setup

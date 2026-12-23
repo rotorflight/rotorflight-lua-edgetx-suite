@@ -113,6 +113,8 @@ local manifest = {
       pages = {
         { id = "advanced", title = "@i18n(app.modules.rates_advanced.advanced)@", menuId = "flight_tuning_advanced_rates_advanced_advanced_page", icon = "@pages/flight_tuning/advanced/rates_advanced/advanced/icon.png", lockedWhileArmed = true },
         { id = "cyclic_behaviour", title = "@i18n(app.modules.rates_advanced.cyclic_behaviour)@", menuId = "flight_tuning_advanced_rates_advanced_cyclic_behaviour_page", icon = "@pages/flight_tuning/advanced/rates_advanced/cyclic_behaviour/icon.png", lockedWhileArmed = true },
+        -- MSP2_GET_COLLECTIVE_CURVE answers from MSP API 12.10.
+        { id = "collective_curve", title = "@i18n(app.modules.rates_advanced.collective_curve)@", menuId = "flight_tuning_advanced_rates_advanced_collective_curve_page", icon = "@pages/flight_tuning/advanced/rates_advanced/collective_curve/icon.png", lockedWhileArmed = true, minApiVersion = { 12, 0, 10 } },
         { id = "table", title = "@i18n(app.modules.rates_advanced.table)@", menuId = "flight_tuning_advanced_rates_advanced_table_page", icon = "@pages/flight_tuning/advanced/rates_advanced/table/icon.png", lockedWhileArmed = true }
       }
     },
@@ -122,6 +124,10 @@ local manifest = {
     },
     flight_tuning_advanced_rates_advanced_cyclic_behaviour_page = {
       title = "@i18n(app.modules.rates_advanced.cyclic_behaviour)@",
+      pages = {}
+    },
+    flight_tuning_advanced_rates_advanced_collective_curve_page = {
+      title = "@i18n(app.modules.rates_advanced.collective_curve)@",
       pages = {}
     },
     flight_tuning_advanced_rates_advanced_table_page = {

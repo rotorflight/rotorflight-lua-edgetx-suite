@@ -1083,6 +1083,7 @@ return {
         name = "Rates (Erweitert)",
         advanced = "Erweitert",
         cyclic_behaviour = "Zyklisches Verhalten",
+        collective_curve = "Kollektivkurve",
         table = "Rate-Tabelle"
       },
       audio_events = { name = "Ereignisse" },
@@ -1605,6 +1606,16 @@ return {
         help_p1 = "Wendet zyklische Raten auf die gemeinsame Richtung und Stärke statt auf jede Achse einzeln an.",
         help_p2 = "Begrenzt kombinierte Roll- und Nick-Eingaben auf einen Kreisbereich, um überhöhte diagonale Raten zu verhindern.",
         help_p3 = "Bei 100% ist die Grenze kreisförmig; höhere Werte erlauben mehr diagonalen Ausschlag."
+      },
+      flight_tuning_rates_advanced_collective_curve = {
+        save_error_title = "Fehler",
+        title = "Kollektivkurve",
+        refresh_graph = "Graph aktualisieren",
+        straighten = "Geraden ziehen",
+        loading_title = "Laden",
+        loading_message = "Lese Kollektivkurve",
+        help_title = "Kollektivkurve",
+        help_intro = "Kollektiv an neun Knüppelpositionen von voll negativ (links) bis voll positiv (rechts), in Prozent, für das aktive Ratenprofil.\n100% ist das maximale Kollektiv der Seite Raten.\nNur die Endpunkte einstellen: ersten oder letzten Wert ändern, dann Geraden ziehen drücken.\nDer mittlere Wert ist das Kollektiv in Knüppelmitte."
       },
       flight_tuning_rates_advanced_advanced = {
         save_error_title = "Fehler",

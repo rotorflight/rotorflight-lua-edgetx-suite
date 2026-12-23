@@ -1288,6 +1288,8 @@ local function openToolPage(theme, menuId, pagePath, pad, counted, fault)
   local safetyNotice = true
   if pagePath == TUNE_ADVISOR_PAGE then
     return openTuneAdvisorPage(theme, menuId, pagePath, pad, counted, fault)
+  elseif pagePath == "flight_tuning/advanced/rates_advanced/collective_curve/page.lua" then
+    return openApi1210Page(theme, menuId, pagePath, pad, counted, fault, "collective-curve-page")
   elseif string.sub(pagePath, 1, 17) == "helicopter_setup/" then
     return openApi1210Page(theme, menuId, pagePath, pad, counted, fault, "helicopter-setup-page")
   elseif pagePath == "setup/esc_motors/esc_tools/escmfg/flrtr/page.lua" then

@@ -81,6 +81,7 @@ local entries = {
   flight_tuning_advanced_autolevel_page = definePage("flight_tuning/advanced/autolevel"),
   flight_tuning_advanced_rates_advanced_advanced_page = definePage("flight_tuning/advanced/rates_advanced/advanced"),
   flight_tuning_advanced_rates_advanced_cyclic_behaviour_page = definePage("flight_tuning/advanced/rates_advanced/cyclic_behaviour"),
+  flight_tuning_advanced_rates_advanced_collective_curve_page = definePage("flight_tuning/advanced/rates_advanced/collective_curve"),
   flight_tuning_advanced_rates_advanced_table_page = definePage("flight_tuning/advanced/rates_advanced/table"),
   flight_tuning_governor_page = definePage("flight_tuning/governor"),
   setup_telemetry_page = definePage("setup/telemetry"),

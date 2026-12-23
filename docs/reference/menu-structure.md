@@ -25,7 +25,7 @@ so it matches the code it was generated from.
   an entry (`id`, `title`, `menuId`, `icon`, `row`, `col`) are left out. What a condition
   does is not explained here.
 
-**149 entries, 126 of them open a page, 108 of those pages are documented.**
+**150 entries, 127 of them open a page, 109 of those pages are documented.**
 
 ## Diagrams
 
@@ -133,8 +133,10 @@ flowchart LR
   n13 --> n14
   n15["Cyclic Behaviour"]:::documented
   n13 --> n15
-  n16["Rate Table"]:::documented
+  n16["Collective Curve"]:::documented
   n13 --> n16
+  n17["Rate Table"]:::documented
+  n13 --> n17
   classDef section stroke:#78909c,stroke-width:3px,font-weight:bold
   classDef menu stroke:#1e88e5,stroke-width:2px
   classDef documented stroke:#43a047,stroke-width:2px
@@ -473,9 +475,10 @@ Section `configuration`.
 | Flight Tuning &rsaquo; Advanced &rsaquo; Main Rotor | `main_rotor` | `flight_tuning_advanced_main_rotor_page` | `flight_tuning/advanced/main_rotor` | [flight_tuning/advanced/main_rotor.md](../pages/flight_tuning/advanced/main_rotor.md) | `lockedWhileArmed = true` |
 | Flight Tuning &rsaquo; Advanced &rsaquo; Tail Rotor | `tail_rotor` | `flight_tuning_advanced_tail_rotor_page` | `flight_tuning/advanced/tail_rotor` | [flight_tuning/advanced/tail_rotor.md](../pages/flight_tuning/advanced/tail_rotor.md) | `lockedWhileArmed = true` |
 | Flight Tuning &rsaquo; Advanced &rsaquo; Rescue | `rescue` | `flight_tuning_advanced_rescue_page` | `flight_tuning/advanced/rescue` | [flight_tuning/advanced/rescue.md](../pages/flight_tuning/advanced/rescue.md) | `lockedWhileArmed = true` |
-| Flight Tuning &rsaquo; Advanced &rsaquo; Rates (Advanced) | `rates_advanced` | `flight_tuning_advanced_rates_advanced_menu` | menu, 3 entries | &mdash; | &mdash; |
+| Flight Tuning &rsaquo; Advanced &rsaquo; Rates (Advanced) | `rates_advanced` | `flight_tuning_advanced_rates_advanced_menu` | menu, 4 entries | &mdash; | &mdash; |
 | Flight Tuning &rsaquo; Advanced &rsaquo; Rates (Advanced) &rsaquo; Advanced | `advanced` | `flight_tuning_advanced_rates_advanced_advanced_page` | `flight_tuning/advanced/rates_advanced/advanced` | [flight_tuning/advanced/rates_advanced/advanced.md](../pages/flight_tuning/advanced/rates_advanced/advanced.md) | `lockedWhileArmed = true` |
 | Flight Tuning &rsaquo; Advanced &rsaquo; Rates (Advanced) &rsaquo; Cyclic Behaviour | `cyclic_behaviour` | `flight_tuning_advanced_rates_advanced_cyclic_behaviour_page` | `flight_tuning/advanced/rates_advanced/cyclic_behaviour` | [flight_tuning/advanced/rates_advanced/cyclic_behaviour.md](../pages/flight_tuning/advanced/rates_advanced/cyclic_behaviour.md) | `lockedWhileArmed = true` |
+| Flight Tuning &rsaquo; Advanced &rsaquo; Rates (Advanced) &rsaquo; Collective Curve | `collective_curve` | `flight_tuning_advanced_rates_advanced_collective_curve_page` | `flight_tuning/advanced/rates_advanced/collective_curve` | [flight_tuning/advanced/rates_advanced/collective_curve.md](../pages/flight_tuning/advanced/rates_advanced/collective_curve.md) | `lockedWhileArmed = true`, `minApiVersion = { 12, 0, 10 }` |
 | Flight Tuning &rsaquo; Advanced &rsaquo; Rates (Advanced) &rsaquo; Rate Table | `table` | `flight_tuning_advanced_rates_advanced_table_page` | `flight_tuning/advanced/rates_advanced/table` | [flight_tuning/advanced/rates_advanced/table.md](../pages/flight_tuning/advanced/rates_advanced/table.md) | `lockedWhileArmed = true` |
 | Setup | `setup` | `setup_menu` | menu, 14 entries | &mdash; | `enabledWhen = "fblConnected"`, `lockedWhileArmed = true` |
 | Setup &rsaquo; Configuration | `configuration` | `setup_configuration_page` | `setup/configuration` | [setup/configuration.md](../pages/setup/configuration.md) | `lockedWhileArmed = true` |

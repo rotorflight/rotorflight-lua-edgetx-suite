@@ -123,6 +123,7 @@ return {
     flight_tuning_advanced_rates_advanced_menu = {
       { id = "advanced", title = "@i18n(app.modules.rates_advanced.advanced)@", menuId = "flight_tuning_advanced_rates_advanced_advanced_page", icon = "flight_tuning_advanced_rates_advanced_advanced_icon" },
       { id = "cyclic_behaviour", title = "@i18n(app.modules.rates_advanced.cyclic_behaviour)@", menuId = "flight_tuning_advanced_rates_advanced_cyclic_behaviour_page", icon = "flight_tuning_advanced_rates_advanced_cyclic_behaviour_icon" },
+      { id = "collective_curve", title = "@i18n(app.modules.rates_advanced.collective_curve)@", menuId = "flight_tuning_advanced_rates_advanced_collective_curve_page", icon = "flight_tuning_advanced_rates_advanced_collective_curve_icon", minApiVersion = { 12, 0, 10 } },
       { id = "table", title = "@i18n(app.modules.rates_advanced.table)@", menuId = "flight_tuning_advanced_rates_advanced_table_page", icon = "flight_tuning_advanced_rates_advanced_table_icon" },
     },
     beepers_menu = {

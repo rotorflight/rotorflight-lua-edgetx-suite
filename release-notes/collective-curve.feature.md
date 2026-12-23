@@ -1,0 +1,1 @@
+- **Rates (Advanced) gains Collective Curve: nine points from full negative to full positive stick, with separate end points for positive and negative pitch (`flight_tuning/advanced/rates_advanced/collective_curve`)**
