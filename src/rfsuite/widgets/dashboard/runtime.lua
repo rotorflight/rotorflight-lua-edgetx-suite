@@ -6680,7 +6680,12 @@ function Runtime.new(zone, options)
   -- A user of the themes it shows, for releaseUnusedThemes, from its first load on.
   local registry = liveWidgetRegistry()
   if registry then registry[widget] = true end
-  reloadActiveTheme(widget)
+  -- Staged, as a change of theme is: the module now, its field choices, readings and first snapshot on
+  -- a later logic tick. The radio stops create() at the same instruction limit as a refresh and does
+  -- not call it again, so what can wait does. The mark keeps the second half off the first tick, which
+  -- reads the telemetry (closeTicks in performBackgroundWork).
+  widget._builtSinceTick = true
+  reloadActiveTheme(widget, true)
 
   -- The heartbeat mark for widget.background, claimed by the instance built last. A dashboard
   -- built again in place -- its screen's layout changed, or the widget set again in its zone --
