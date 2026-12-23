@@ -408,6 +408,8 @@ function M.linkLost()
     return
   end
   M.reset()
+  -- Read before the first report of the next link can take its place: nothing was being adjusted.
+  if type(report) == "table" and report[1] == 0 then state.idleSeen = true end
 end
 
 if root then root.adjustmentAnnouncer = M end

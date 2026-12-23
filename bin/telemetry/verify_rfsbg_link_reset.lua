@@ -59,6 +59,10 @@ local function newWorld(opts)
   setShmVar = function(id, v) shm[id] = v end
   crossfireTelemetryPop = function()
     if w.slowPass then w.ticks, w.slowPass = w.ticks + w.slowPass, nil end
+    if w.backInPass and w:resets() > 0 then
+      w.backInPass = nil
+      return 0x88, { 0xC8, 12, 50, 0x12, 0x20, 0, 5, 0, 0, 0, 43 }
+    end
     local f = table.remove(w.frames, 1)
     if f then return 0x88, f end
     return nil
@@ -213,6 +217,19 @@ for _, widget in ipairs({ false, true }) do
   w:fly(3)
   w:fly(3, 5, 43)
   check(w:said(43) == 2, (widget and "dashboard, " or "") .. "... and is new again after the link was lost once", w:said(43))
+end
+
+-- The link is back within the pass that ends the old session, and brings a new adjustment with it.
+do
+  local w = newWorld()
+  firstPack(w)
+  w:fly(3)
+  w:lost(1.95)
+  w.adj, w.nextRow, w.backInPass = { 5, 43 }, 0, true
+  w:lost(0.1)
+  check(w.backInPass == nil, "control: the adjustment came with the resetting pass")
+  w:fly(2, 5, 43)
+  check(w:said(43) == 1, "an adjustment that comes with the resetting pass is announced", w:said(43))
 end
 
 do
