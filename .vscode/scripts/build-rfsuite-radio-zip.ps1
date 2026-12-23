@@ -48,6 +48,11 @@ if ([string]::IsNullOrWhiteSpace($ZipName)) {
         $patch = [regex]::Match($content, 'M\.PATCH\s*=\s*(\d+)').Groups[1].Value
         if ($major -ne "" -and $minor -ne "" -and $patch -ne "") {
             $version = "$major.$minor.$patch"
+            # Optional parts: a missing line or a 0 is not shown.
+            $suitePatch = [regex]::Match($content, 'M\.SUITE_PATCH\s*=\s*(\d+)').Groups[1].Value
+            $rc = [regex]::Match($content, 'M\.RC\s*=\s*(\d+)').Groups[1].Value
+            if ($suitePatch -ne "" -and [int]$suitePatch -gt 0) { $version += ".$suitePatch" }
+            if ($rc -ne "" -and [int]$rc -gt 0) { $version += "-RC$rc" }
         }
     }
     $baseName = "rfsuite-radio-install-v$version"

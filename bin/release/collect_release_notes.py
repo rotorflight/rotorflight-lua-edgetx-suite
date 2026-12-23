@@ -66,14 +66,22 @@ def write_text(path, text, newline):
 
 
 def read_version(root):
+    """The version string lib/version.lua builds, read off its lines. SUITE_PATCH and RC are
+    optional: a missing line counts as 0, and 0 is not shown."""
     text, _ = read_text(os.path.join(root, VERSION_LUA))
-    parts = []
-    for name in ("MAJOR", "MINOR", "PATCH"):
+
+    def number(name, optional=False):
         m = re.search(r"^M\.%s\s*=\s*(\d+)" % name, text, re.MULTILINE)
-        if not m:
+        if not m and not optional:
             raise SystemExit("%s: no M.%s = <number>" % (VERSION_LUA, name))
-        parts.append(m.group(1))
-    return ".".join(parts)
+        return int(m.group(1)) if m else 0
+
+    version = "%d.%d.%d" % (number("MAJOR"), number("MINOR"), number("PATCH"))
+    if number("SUITE_PATCH", optional=True):
+        version += ".%d" % number("SUITE_PATCH")
+    if number("RC", optional=True):
+        version += "-RC%d" % number("RC")
+    return version
 
 
 def pending(root):
@@ -304,6 +312,14 @@ def self_test():
         expect("a commit that names no pull request gives no number",
                pr_number(root, NOTES_DIR + "/direct.build.md") is None)
         expect("the version is read from version.lua", read_version(root) == "0.2.1")
+        base = "local M = {}\nM.MAJOR = 2\nM.MINOR = 4\nM.PATCH = 0\n"
+        for lines, want in (("M.SUITE_PATCH = 0\nM.RC = 0\n", "2.4.0"),
+                            ("M.SUITE_PATCH = 0\nM.RC = 1\n", "2.4.0-RC1"),
+                            ("M.SUITE_PATCH = 1\nM.RC = 0\n", "2.4.0.1"),
+                            ("M.SUITE_PATCH = 12\nM.RC = 2\n", "2.4.0.12-RC2")):
+            with tempfile.TemporaryDirectory() as other:
+                _write(other, VERSION_LUA, base + lines + "return M\n")
+                expect("version.lua reads as %s" % want, read_version(other) == want)
 
         with open(os.devnull, "w") as null:
             expect("--require-empty fails while files are pending", require_empty(root, null) == 1)

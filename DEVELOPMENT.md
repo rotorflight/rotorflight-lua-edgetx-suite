@@ -332,9 +332,15 @@ Release notes wait under `release-notes/`, one file per pull request, until the 
 `src/rfsuite/lib/version.lua`, and the result is committed before the tag. The format is in
 [release-notes/README.md](release-notes/README.md).
 
-A release tag of the form `release/<x>.<y>.<z>-<suffix>` is published as a Release Candidate;
-without the suffix it is published as a Release. The version baked into the package itself
-comes from `src/rfsuite/lib/version.lua`.
+The version is stated in `src/rfsuite/lib/version.lua`, one number per line. `SUITE_PATCH` is the optional fourth
+number, for a release of the suite alone (`2.4.0.1`); `RC` is the number of a release candidate (`2.4.0-RC1`). Either
+one at 0 is not shown.
+
+The release tag names the same version: `release/2.4.0-RC1`, `release/2.4.0`, `release/2.4.0.1`. A tag with a suffix is
+published as a Release Candidate, without one as a Release. The tag gives the archives, the title and the notes their
+version, `version.lua` gives it to the installed suite. The notes are the section of `Releases.md` headed exactly like
+the version, so each candidate has a section of its own; a `release/*` tag whose section is missing or empty stops
+before anything is built.
 
 
 The in-flight trim-routing check compares 12,288 switch masks against the original lookup
