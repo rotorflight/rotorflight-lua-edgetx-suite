@@ -113,9 +113,9 @@ local state = {
   forgetAt = 0,
 }
 
--- The flight controller reports an adjustment for 3 s, so this long after a lost link the one that was
--- standing then is over in any case.
-local REPORT_OVER_SECONDS = 3.0
+-- The flight controller reports an adjustment for 3 s, so this long after a lost link, with a margin, the
+-- one that was standing then is over in any case.
+local REPORT_OVER_SECONDS = 5.0
 
 local function nowSeconds()
   if type(getTime) == "function" then
