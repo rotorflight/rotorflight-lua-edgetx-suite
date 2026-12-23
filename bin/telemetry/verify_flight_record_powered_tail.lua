@@ -13,7 +13,11 @@
 --   * the state trailing the cut by up to 0.5 s, over every phase of the 0.5 s sampling: the lowest
 --     headspeed, the lowest current and the profile's lowest headspeed are those of the flight;
 --   * a dip during the flight is still recorded, also one a single sample long;
---   * the maxima are not held back: a peak on the last sample before the cut counts;
+--   * the maxima are not held back: a peak on the last sample before the cut counts, also in the
+--     profile's own headspeed maximum;
+--   * a governor state that is received only during the flight: no reading from before the change is
+--     taken for the one of the sample before;
+--   * a second session whose headspeed sensor answers late gets nothing from the first one;
 --   * after a headspeed change by a profile switch, each reading is booked to the profile it was
 --     taken on;
 --   * a headspeed sensor that answers late does no harm;
@@ -34,7 +38,8 @@ local recordChunk = assert(loadfile("src/rfsuite/tasks/events/telemetry/flight_r
 local TICK = 5 -- centiseconds between two wakeups
 
 -- Flies `ticks` wakeups; `at(tick, sensors)` sets what the sensors read on that wakeup.
-local function fly(ticks, phase, at)
+-- `earlier` flies another flight first, in a session of its own, with the same record.
+local function fly(ticks, phase, at, earlier)
   local now = 1000 + phase
   local sensors = { rpm = 1700, current = 20, governor = ACTIVE, pid_profile = 1, throttle_percent = 60, voltage = 24 }
   _G.getTime = function() return now end
@@ -43,6 +48,16 @@ local function fly(ticks, phase, at)
     return { getValue = function(name) return sensors[name] end }
   end }
   local record = recordChunk()
+  if earlier then
+    record.open()
+    for tick = 0, ticks do
+      earlier(tick, sensors)
+      record.wakeup(true, true)
+      now = now + TICK
+    end
+    record.close()
+    record.reset()
+  end
   record.open()
   for tick = 0, ticks do
     at(tick, sensors)
@@ -87,10 +102,34 @@ end
 -- A peak on the last sample before the state changes.
 do
   local last = fly(300, 0, function(tick, s)
-    s.current = (tick >= 200 and tick < 210) and 90 or 20
+    local peak = tick >= 200 and tick < 210
+    s.current, s.rpm = peak and 90 or 20, peak and 1900 or 1700
     if tick >= 210 then s.governor = THROTTLE_HOLD end
   end)
   check(last.maxCurrent == 90, "a peak on the last sample counts", last.maxCurrent)
+  check(last.maxRpm == 1900 and last.maxRpmP1 == 1900, "a headspeed peak on the last sample counts, in the profile too",
+    tostring(last.maxRpm) .. "/" .. tostring(last.maxRpmP1))
+end
+
+-- The governor state is received only after a few samples; the head was still spooling up before. Up to
+-- seven: from the eighth on the rule without a governor state has taken a reading of its own by then.
+for samples = 1, 7 do
+  local last = fly(300, 0, function(tick, s)
+    local known = tick >= samples * 10
+    s.governor = known and ACTIVE or nil
+    s.rpm = known and 1700 or 900 + 80 * math.floor(tick / 10)
+  end)
+  local floor = 900 + 80 * (samples - 1)
+  check(last.minRpm == 1700 or last.minRpm == floor,
+    "the state comes after " .. samples .. " samples: nothing older than the sample before is taken", last.minRpm)
+end
+
+-- A first session at a low headspeed, then one whose headspeed sensor answers only after 5 s.
+do
+  local last = fly(300, 0, function(tick, s) s.rpm = tick >= 100 and 1700 or nil end,
+    function(_, s) s.rpm = 300 end)
+  check(last.minRpm == 1700 and last.minRpmP1 == 1700, "nothing of the session before is taken",
+    tostring(last.minRpm) .. "/" .. tostring(last.minRpmP1))
 end
 
 -- A switch to a slower profile in flight.

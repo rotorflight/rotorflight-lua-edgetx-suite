@@ -320,8 +320,9 @@ end
 --- reading of the sample before (POWERED_STATE_TAIL_SAMPLES), without a governor state the one of
 --- POWERED_TAIL_SAMPLES samples ago, and the gate only opens once that reading has the hold window
 --- behind it and the tail window after it.
---- They shift on every sample, including absent readings. They are not cleared at a flight edge:
---- the hold flushes them before a minimum can be taken.
+--- p1..p4 shift on every sample, including absent readings; p4 is the newest, so with a governor state
+--- it alone is used, also where the state is received only during the flight. They are not cleared at a
+--- flight edge: the hold flushes them before a minimum can be taken.
 local function trackMaxMinPowered(src, maxKey, minKey)
   local p1, p2, p3, p4
   return function(rec)
@@ -331,7 +332,7 @@ local function trackMaxMinPowered(src, maxKey, minKey)
       if b == nil or v > b then rec[maxKey] = v end
     end
     if values.govStateSeen then
-      v, p1 = p1, v
+      v, p4 = p4, v
     else
       v, p1, p2, p3, p4 = p1, p2, p3, p4, v
     end
@@ -351,15 +352,15 @@ local function trackMaxMinPoweredPositive(src, maxKey, minKey)
     if type(v) == "number" then
       local b = rec[maxKey]
       if b == nil or v > b then rec[maxKey] = v end
-      if values.govStateSeen then
-        v, p1 = p1, v
-      else
-        v, p1, p2, p3, p4 = p1, p2, p3, p4, v
-      end
-      if values.powered and type(v) == "number" and v > 0 then
-        b = rec[minKey]
-        if b == nil or v < b then rec[minKey] = v end
-      end
+    end
+    if values.govStateSeen then
+      v, p4 = p4, v
+    else
+      v, p1, p2, p3, p4 = p1, p2, p3, p4, v
+    end
+    if values.powered and type(v) == "number" and v > 0 then
+      local b = rec[minKey]
+      if b == nil or v < b then rec[minKey] = v end
     end
   end
 end
@@ -371,7 +372,8 @@ end
 ---
 --- The reading is held back exactly as the powered minima hold theirs, and the profile it was read
 --- on is held back beside it (q1..q4), so a reading is booked to the profile it was taken on rather
---- than to the one reported by the time it counts.
+--- than to the one reported by the time it counts. With a governor state the maximum also takes the
+--- reading at once, since a cut only lowers it.
 --- Neither register is cleared at a flight edge, for the reason the powered minima give.
 local function trackProfiles(src, keys)
   local p1, p2, p3, p4
@@ -380,8 +382,12 @@ local function trackProfiles(src, keys)
     local v = values[src]
     local profile = values.pidProfile
     if values.govStateSeen then
-      v, p1 = p1, v
-      profile, q1 = q1, profile
+      local now = values.powered and keys[profile]
+      if now and type(v) == "number" and v > 0 then
+        local b = rec[now[1]]
+        if b == nil or v > b then rec[now[1]] = v end
+      end
+      v, profile, p4, q4 = p4, q4, v, profile
     else
       v, p1, p2, p3, p4 = p1, p2, p3, p4, v
       profile, q1, q2, q3, q4 = q1, q2, q3, q4, profile
