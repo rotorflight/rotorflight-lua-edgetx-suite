@@ -1,0 +1,7 @@
+{
+  "id": "draft-kept-model",
+  "name": "Unsaved changes survive a short link loss, model and power",
+  "commands": [
+    "lua5.3 bin/msp/verify_draft_kept_model.lua"
+  ]
+}

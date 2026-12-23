@@ -1232,8 +1232,6 @@ return {
         choose_topic = "Choose a topic; changes are saved or discarded first.",
         unsaved = "Unsaved changes",
         armed_locked = "Disarm the model to change these settings.",
-        save_error_title = "Error",
-        save_error_message = "Save failed"
       },
       alerts_setup = {
         title = "Alerts Setup",
@@ -1845,9 +1843,11 @@ return {
         sync_params = "Synchronize Model Parameters",
         radio_wide = "Stored on this radio, for every model",
         flag_set_name = "Set Model Name on the Radio",
-        loading_title = "Model Configuration",
         loading_message = "Reading from the flight controller",
-        save_error_title = "Error",
+        help_param_type = "What this slot sets on the radio when the flight controller connects: None, one of the radio's three timers, or a global variable GV1 to GV9.",
+        help_param_value = "For a timer, its start value; for a global variable, its value in flight mode 0. -32000 to 32000. Greyed out while the slot's type is None.",
+        help_sync_params = "Whether this radio applies the three parameters when a flight controller connects. Stored on this radio, for every model.",
+        help_set_name = "Whether the radio's model is renamed after the craft name the flight controller reports.",
         help_message = "Model settings stored on the flight controller and applied to the radio on connect.\nParameter 1 Type: None, a timer or a global variable; slots 2 and 3 work the same.\nParameter 1 Value: Value for the timer or global variable; slots 2 and 3 work the same.\nSynchronize Model Parameters: Apply parameters on connect, for every model on this radio.\nSet Model Name on the Radio: Rename the radio's model after the craft; from RF 2.3 the craft stores this choice, on older firmware this radio does, for every model."
       },
       settings_general = {
@@ -1953,10 +1953,6 @@ return {
         master_alert = "Alert Level (%)",
         gvar_popup_warning = "Note: This GV has 'Popup' enabled in EdgeTX model settings.",
         gvar_min_error = "Error: GV minimum is above -1024. The sentinel value cannot be stored.",
-        saved_title = "Saved",
-        saved_message = "Volume settings saved",
-        save_error_title = "Error",
-        save_error_message = "Save failed",
         help_message = "One mode at a time, because a callout level under the master volume can only make the announcements quieter.\nOff (radio default): the radio's own volumes; the suite writes nothing.\nCallout level: every announcement at the level set here; the master volume stays with the pot.\nMaster volume: the suite sets the radio's whole volume through a global variable; the model setup is on the docs page.",
         help_mode = "Mode: Off leaves the volume to the radio; Callout level sets how loud the announcements play; Master volume sets the radio's whole volume through a global variable.",
         help_connected_only = "Connected only: off (how a new setup starts), the mode acts from the start and in Master volume the pot stays overridden; on, only while the link is up.",
@@ -2184,9 +2180,6 @@ return {
         help_message = "Use this section to configure which system events and telemetry values will trigger voice announcements or alerts.",
         saved_title = "Saved",
         saved_message = "Audio events saved",
-        save_error_title = "Error",
-        save_refused = "Nothing on this page was saved",
-        save_error_message = "Save failed"
       },
       settings_audio_events_connect = {
         help_message = "What is said once when a model connects."
@@ -2234,16 +2227,9 @@ return {
         help_charge_drop_rate = "Limits how quickly the reported SmartFuel value may drop in voltage mode once the model has been armed.",
         help_sag_gain = "Strength of load-sag compensation in voltage mode. Higher values compensate more aggressively.",
         help_message = "How the remaining fuel of the pack is estimated, by the flight controller or by the radio, from voltage, current or both; each setting's ? explains it.",
-        loading_title = "Loading",
         loading_message = "Reading SmartFuel config",
         saved_title = "Saved",
         saved_message = "SmartFuel settings saved",
-        save_error_title = "Error",
-        warning_title = "Warning",
-        model_prefs_failed_message = "Model settings not saved",
-        save_refused = "Nothing on this page was saved",
-        card_save_failed = "Nothing was sent to the flight controller",
-        card_saved_fc_not = "The model's SD-card settings were saved; the flight controller's were not"
       },
       flight_tuning_pids = {
         title = "PIDs",
@@ -2289,16 +2275,9 @@ return {
         help_edit_battery = "The battery profile whose cell count and cell voltages are shown below. Saving does not make it the active profile; each voltage stops at its neighbours.",
         help_consumption_warning_percentage = "Share of the capacity held back: the fuel reading reaches 0 % with this much of the pack left, where the SmartFuel empty warning (Settings > Audio > Events) speaks. 0 means no reserve.",
         help_message = "The flight controller's battery profiles, the pack's cell voltages and cell count, and the consumption reserve; each row's ? explains its setting.",
-        loading_title = "Loading",
         loading_message = "Reading battery config",
         saved_title = "Saved",
         saved_message = "Battery settings saved",
-        save_error_title = "Error",
-        warning_title = "Warning",
-        model_prefs_failed_message = "Model settings not saved",
-        save_refused = "Nothing on this page was saved",
-        card_save_failed = "Nothing was sent to the flight controller",
-        card_saved_fc_not = "The model's SD-card settings were saved; the flight controller's were not"
       },
       setup_power_sources = {
         section_sources = "Sources",
@@ -2313,11 +2292,9 @@ return {
         help_voltage_meter_source = "Select which source the flight controller uses to measure battery voltage.",
         help_current_meter_source = "Select which source the flight controller uses to measure battery current.",
         help_message = "Select which sources the flight controller uses for battery voltage and current measurements.\nVoltage Source: where the pack voltage is read from; CRSF needs a serial port set to CRSF Sensors on the Ports page.\nCurrent Source: where the pack current is read from; CRSF reads it from the same sensor.",
-        loading_title = "Loading",
         loading_message = "Reading battery config",
         saved_title = "Saved",
         saved_message = "Power sources saved",
-        save_error_title = "Error",
         warning_title = "Warning"
       },
       setup_power_alerts = {
@@ -2334,10 +2311,6 @@ return {
         help_bec_voltage_alert = "Threshold for BEC voltage alerts when alert type is set to BEC.",
         help_rx_voltage_alert = "Threshold for RX battery voltage alerts when alert type is set to RX BATT.",
         help_message = "A flight timer callout and a BEC or receiver voltage alert, kept on the radio for each flight controller.",
-        saved_title = "Saved",
-        saved_message = "Power alerts saved",
-        save_error_title = "Error",
-        save_error_message = "Save failed"
       },
       setup_power_preferences = {
         section_preferences = "Preferences",

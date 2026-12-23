@@ -1232,8 +1232,6 @@ return {
         choose_topic = "Thema wählen; Änderungen werden vorher gespeichert oder verworfen.",
         unsaved = "Ungespeicherte Änderungen",
         armed_locked = "Modell entschärfen, um diese Einstellungen zu ändern.",
-        save_error_title = "Fehler",
-        save_error_message = "Speichern fehlgeschlagen"
       },
       alerts_setup = {
         title = "Alarme einrichten",
@@ -1845,10 +1843,12 @@ return {
         sync_params = "Modellparameter synchronisieren",
         radio_wide = "Am Sender gespeichert, für alle Modelle",
         flag_set_name = "Modellnamen am Sender setzen",
-        loading_title = "Modellkonfiguration",
-        loading_message = "Wird vom Flight Controller gelesen",
-        save_error_title = "Fehler",
-        help_message = "Modelleinstellungen im Flight Controller, die beim Verbinden am Sender angewendet werden.\nParameter 1 Typ: Keiner, ein Timer oder eine globale Variable; für 2 und 3 gilt dasselbe.\nParameter 1 Wert: Wert für Timer oder globale Variable; für 2 und 3 gilt dasselbe.\nModellparameter synchronisieren: Parameter beim Verbinden anwenden, für alle Modelle dieses Senders.\nModellnamen am Sender setzen: Das Sendermodell nach dem Heli benennen; ab RF 2.3 speichert der Heli diese Wahl, bei älterer Firmware der Sender, für alle seine Modelle."
+        loading_message = "Wird vom Flugcontroller gelesen",
+        help_param_type = "Was dieser Platz beim Verbinden des Flugcontrollers am Sender setzt: Keiner, einen der drei Timer des Senders oder eine globale Variable GV1 bis GV9.",
+        help_param_value = "Bei einem Timer sein Startwert, bei einer globalen Variable ihr Wert in Flugphase 0. -32000 bis 32000. Ausgegraut, solange der Typ des Platzes Keiner ist.",
+        help_sync_params = "Ob dieser Sender die drei Parameter übernimmt, wenn ein Flugcontroller verbunden wird. Am Sender gespeichert, für alle Modelle.",
+        help_set_name = "Ob das Modell am Sender nach dem Namen benannt wird, den der Flugcontroller für den Heli meldet.",
+        help_message = "Modelleinstellungen im Flugcontroller, die beim Verbinden am Sender angewendet werden.\nParameter 1 Typ: Keiner, ein Timer oder eine globale Variable; für 2 und 3 gilt dasselbe.\nParameter 1 Wert: Wert für Timer oder globale Variable; für 2 und 3 gilt dasselbe.\nModellparameter synchronisieren: Parameter beim Verbinden anwenden, für alle Modelle dieses Senders.\nModellnamen am Sender setzen: Das Sendermodell nach dem Heli benennen; ab RF 2.3 speichert der Heli diese Wahl, bei älterer Firmware der Sender, für alle seine Modelle."
       },
       settings_general = {
         menu_style = "Menüstil",
@@ -1953,10 +1953,6 @@ return {
         master_alert = "Alarm-Stufe (%)",
         gvar_popup_warning = "Hinweis: Diese GV hat 'Popup' in den EdgeTX-Modelleinstellungen aktiviert.",
         gvar_min_error = "Fehler: GV-Minimum liegt über -1024. Der Sentinel-Wert kann nicht gespeichert werden.",
-        saved_title = "Gespeichert",
-        saved_message = "Lautstärke-Einstellungen gespeichert",
-        save_error_title = "Fehler",
-        save_error_message = "Speichern fehlgeschlagen",
         help_message = "Immer nur ein Modus, weil eine Ansage-Stufe unter der Master-Lautstärke die Ansagen nur leiser machen kann.\nAus (Sender-Standard): die Lautstärken des Senders; die Suite schreibt nichts.\nAnsage-Stufe: jede Ansage in der hier gewählten Stufe; die Master-Lautstärke bleibt beim Poti.\nMaster-Lautstärke: die Suite setzt die gesamte Lautstärke des Senders über eine globale Variable; die Modell-Einrichtung steht in der Doku.",
         help_mode = "Modus: Aus überlässt die Lautstärke dem Sender; Ansage-Stufe legt fest, wie laut die Ansagen sind; Master-Lautstärke setzt die gesamte Lautstärke des Senders über eine globale Variable.",
         help_connected_only = "Nur wenn verbunden: aus (so startet eine neue Einrichtung), wirkt der Modus ab Start, bei Master-Lautstärke bleibt das Poti übersteuert; an, nur bei Verbindung.",
@@ -2184,9 +2180,6 @@ return {
         help_message = "In diesem Bereich legst du fest, welche Systemereignisse und Telemetriewerte Sprachausgaben oder Warnungen auslösen.",
         saved_title = "Gespeichert",
         saved_message = "Audio-Ereignisse gespeichert",
-        save_error_title = "Fehler",
-        save_refused = "Auf dieser Seite wurde nichts gespeichert",
-        save_error_message = "Speichern fehlgeschlagen"
       },
       settings_audio_events_connect = {
         help_message = "Was beim Verbinden eines Modells einmal gesagt wird."
@@ -2234,16 +2227,9 @@ return {
         help_charge_drop_rate = "Begrenzt, wie schnell der gemeldete SmartFuel-Wert im Spannungsmodus sinken darf, sobald das Modell scharf geschaltet wurde.",
         help_sag_gain = "Staerke der Lastsack-Kompensation im Spannungsmodus. Hoehere Werte kompensieren aggressiver.",
         help_message = "Wie die Restkapazität des Akkus geschätzt wird, vom Flugcontroller oder vom Sender, aus Spannung, Strom oder beidem; das ? jeder Einstellung erklärt sie.",
-        loading_title = "Laden",
         loading_message = "Lese SmartFuel-Konfiguration",
         saved_title = "Gespeichert",
         saved_message = "SmartFuel Einstellungen gespeichert",
-        save_error_title = "Fehler",
-        warning_title = "Warnung",
-        model_prefs_failed_message = "Modelleinstellungen nicht gespeichert",
-        save_refused = "Auf dieser Seite wurde nichts gespeichert",
-        card_save_failed = "Nichts an den Flugcontroller gesendet",
-        card_saved_fc_not = "Die Modelleinstellungen auf der SD-Karte wurden gespeichert, die des Flugcontrollers nicht"
       },
       flight_tuning_pids = {
         title = "PIDs",
@@ -2289,16 +2275,9 @@ return {
         help_edit_battery = "Das Akku-Profil, dessen Zellenzahl und Zellspannungen unten gezeigt werden. Speichern macht es nicht zum aktiven Profil; jede Spannung stoppt an ihren Nachbarn.",
         help_consumption_warning_percentage = "Zurueckgehaltener Anteil der Kapazitaet: Bei so viel Rest im Akku zeigt die Tankanzeige 0 % und die SmartFuel-Leerwarnung (Einstellungen > Audio > Ereignisse) spricht. 0 = keine Reserve.",
         help_message = "Die Akku-Profile des Flugcontrollers, Zellspannungen und Zellenzahl des Akkus und die Verbrauchsreserve; das ? jeder Zeile erklaert die Einstellung.",
-        loading_title = "Laden",
         loading_message = "Lese Batteriekonfiguration",
         saved_title = "Gespeichert",
         saved_message = "Batterieeinstellungen gespeichert",
-        save_error_title = "Fehler",
-        warning_title = "Warnung",
-        model_prefs_failed_message = "Modelleinstellungen nicht gespeichert",
-        save_refused = "Auf dieser Seite wurde nichts gespeichert",
-        card_save_failed = "Nichts an den Flugcontroller gesendet",
-        card_saved_fc_not = "Die Modelleinstellungen auf der SD-Karte wurden gespeichert, die des Flugcontrollers nicht"
       },
       setup_power_sources = {
         section_sources = "Quellen",
@@ -2313,11 +2292,9 @@ return {
         help_voltage_meter_source = "Waehle, welche Quelle der Flugcontroller fuer die Spannungsmessung verwendet.",
         help_current_meter_source = "Waehle, welche Quelle der Flugcontroller fuer die Strommessung verwendet.",
         help_message = "Waehle, welche Quellen der Flugcontroller fuer Batterie-Spannungs- und Strommessungen verwendet.\nSpannungsquelle: woher die Akkuspannung kommt; CRSF braucht einen seriellen Port mit der Funktion CRSF Sensors auf der Seite Ports.\nStromquelle: woher der Akkustrom kommt; CRSF liest ihn vom selben Sensor.",
-        loading_title = "Laden",
         loading_message = "Lese Batteriekonfiguration",
         saved_title = "Gespeichert",
         saved_message = "Quellen gespeichert",
-        save_error_title = "Fehler",
         warning_title = "Warnung"
       },
       setup_power_alerts = {
@@ -2334,10 +2311,6 @@ return {
         help_bec_voltage_alert = "Schwellwert fuer BEC-Spannungsalarme, wenn Alarmtyp auf BEC steht.",
         help_rx_voltage_alert = "Schwellwert fuer RX-Spannungsalarme, wenn Alarmtyp auf RX AKKU steht.",
         help_message = "Eine Flug-Timer-Ansage und ein BEC- oder RX-Spannungsalarm, auf dem Radio je Flugcontroller gespeichert.",
-        saved_title = "Gespeichert",
-        saved_message = "Power-Alarme gespeichert",
-        save_error_title = "Fehler",
-        save_error_message = "Speichern fehlgeschlagen"
       },
       setup_power_preferences = {
         section_preferences = "Einstellungen",

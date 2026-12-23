@@ -47,12 +47,9 @@
       "msp-write-descriptor": 1
     },
     "src/rfsuite/app/pages/settings/audio/events/category_page.lua": {
-      "model-store-call": 1,
       "radio-settings-call": 1,
+      "save-method-review": 1,
       "store-reference-review": 2
-    },
-    "src/rfsuite/app/pages/settings/audio/volume/page.lua": {
-      "radio-settings-call": 1
     },
     "src/rfsuite/app/pages/settings/common.lua": {
       "radio-settings-call": 1
@@ -155,7 +152,6 @@
     "src/rfsuite/app/pages/setup/model/page.lua": {
       "msp-pipeline-write": 1,
       "msp-queue-argument-review": 1,
-      "radio-settings-call": 1,
       "save-pipeline-call": 1,
       "store-reference-review": 1
     },
@@ -163,29 +159,16 @@
       "save-method-review": 1
     },
     "src/rfsuite/app/pages/setup/power/alerts/page.lua": {
-      "model-store-wrapper-call": 1
+      "save-method-review": 1
     },
     "src/rfsuite/app/pages/setup/power/battery/page.lua": {
-      "model-store-wrapper-call": 1,
-      "msp-write-descriptor": 3,
-      "save-pipeline-call": 1
-    },
-    "src/rfsuite/app/pages/setup/power/model_preferences.lua": {
-      "model-store-call": 1,
-      "store-reference-review": 1
+      "save-method-review": 1
     },
     "src/rfsuite/app/pages/setup/power/preferences/page.lua": {
       "save-method-review": 1
     },
     "src/rfsuite/app/pages/setup/power/smartfuel/page.lua": {
-      "model-store-wrapper-call": 1,
-      "msp-command-review": 1,
-      "msp-write-descriptor": 1,
-      "save-pipeline-call": 1
-    },
-    "src/rfsuite/app/pages/setup/power/sources/page.lua": {
-      "msp-pipeline-write": 1,
-      "save-pipeline-call": 1
+      "save-method-review": 1
     },
     "src/rfsuite/app/pages/setup/servos/bus/page.lua": {
       "save-method-review": 1

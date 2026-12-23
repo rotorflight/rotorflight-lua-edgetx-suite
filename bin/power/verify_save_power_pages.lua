@@ -8,6 +8,7 @@ local function equal(actual, expected, label)
   end
 end
 
+local readerWorld = dofile("bin/settings_core/reader_world.lua")
 local base = "app/pages/setup/power/"
 local pipelinePath = "tasks/msp/save_pipeline.lua"
 local function newPage(name)
@@ -26,19 +27,30 @@ local function newPage(name)
   local eeprom = apiModule("eeprom_write")
   local reboot = apiModule("reboot")
   local queue = { entries = {} }
-  function queue:add(entry) self.entries[#self.entries + 1] = entry end
-  local mspState = { queue = queue, lastArmed = false }
+  local link = { up = true, cleaned = true, id = "model" }
+  function queue:add(entry)
+    entry.__queuedOn = link
+    self.entries[#self.entries + 1] = entry
+  end
+  local mspState = { queue = queue, lastArmed = false, lastConnected = true, link = link, values = { mcuId = "model" } }
   local preferences = {}
   local modules = {
     ["app/pages/settings/common.lua"] = {
       pageT = function() return function(_, _, fallback) return fallback end end
     },
-    [base .. "model_preferences.lua"] = {
-      -- Pretend the radio file write succeeds; capture the preferences supplied by the page.
-      save = function(session, prefs)
+    [base .. "card_part.lua"] = {
+      resolve = function(session)
+        return assert(loadfile("src/rfsuite/lib/settings_core/model_target.lua"))().resolve(session, "connected")
+      end,
+      editorAllowed = function() return true end,
+      captureCardEdit = function() return {} end,
+      -- Pretend the scalar card merge succeeds; capture and publish the resulting preferences.
+      saveCardChanges = function(session, _, values)
         local saved = {}
-        for key, value in pairs((prefs or session.modelPreferences).battery) do saved[key] = value end
+        for key, value in pairs(session.modelPreferences.battery) do saved[key] = value end
+        for key, value in pairs(values) do saved[key] = value end
         preferences[#preferences + 1] = saved
+        session.modelPreferences.battery = saved
         return true
       end
     },
@@ -50,7 +62,7 @@ local function newPage(name)
     ["lib/smartfuel_reserve.lua"] = assert(loadfile("src/rfsuite/lib/smartfuel_reserve.lua"))(),
     ["lib/api_version.lua"] = assert(loadfile("src/rfsuite/lib/api_version.lua"))(),
     ["lib/log.lua"] = {},
-    ["tasks/msp/runtime.lua"] = { getState = function() return mspState end },
+    ["tasks/msp/runtime.lua"] = readerWorld({ getState = function() return mspState end }),
     ["tasks/events/runtime.lua"] = {},
     ["tasks/msp/api/battery_config.lua"] = battery,
     ["tasks/msp/api/battery_profile.lua"] = profile,
@@ -61,7 +73,7 @@ local function newPage(name)
   }
   function loadScript(path)
     local relative = string.match(path, "^/SCRIPTS/RFSUITE/core/(.+)$")
-    if relative == pipelinePath then
+    if relative == pipelinePath or string.match(relative, "^lib/settings_core/") then
       return assert(loadfile("src/rfsuite/" .. relative))
     end
     assert(modules[relative], "unexpected module: " .. tostring(path))
@@ -69,7 +81,7 @@ local function newPage(name)
   end
   -- The host and page load separate instances; their public views must share the run.
   local pipeline = assert(loadfile("src/rfsuite/" .. pipelinePath))()
-  local page = assert(loadfile("src/rfsuite/" .. base .. name .. "/page.lua"))()
+  local page = assert(loadfile("bin/settings_core/page_host.lua"))()(assert(loadfile("src/rfsuite/" .. base .. name .. "/page.lua"))())
   local ui
   for i = 1, 20 do
     local key, value = debug.getupvalue(page.hasUnsavedChanges, i)
@@ -115,7 +127,8 @@ end
 
 local function expectWrite(h, index, eq)
   local step = h.steps[index]
-  local entry = assert(h.queue.entries[index + 1], step.label .. " missing")
+  local offset = h.spec.profile and index > 1 and 1 or 0
+  local entry = assert(h.queue.entries[index + 1 + offset], step.label .. " missing")
   eq(entry.command, step.api.writeCommand, "write order: " .. step.label)
   eq(entry.isWrite, true, step.label .. " classified as write")
   local parsed = assert(step.api.parse(entry.payload), step.label .. " payload invalid")
@@ -123,6 +136,20 @@ local function expectWrite(h, index, eq)
     eq(parsed[key], value, step.label .. " payload " .. key)
   end
   return entry
+end
+
+-- The SmartFuel read at this place of the queue, answered as the scenario has it, and taken off the list the writes are counted in.
+local function answerSmartfuel(h, index, eq)
+  local sf = h.queue.entries[index]
+  eq(sf and sf.command, h.smartfuel.command, "SmartFuel read follows the battery read")
+  table.remove(h.queue.entries, index)
+  if h.spec.smartfuel == "refused" then
+    sf.__errorReply = true
+    sf.processReply(sf, {})
+  else
+    sf.processReply(sf, h.smartfuel.simulatorResponse)
+  end
+  h.wakeup()
 end
 
 local function prepare(h, spec, eq)
@@ -135,23 +162,20 @@ local function prepare(h, spec, eq)
   local initial = assert(h.queue.entries[1], "initial read missing")
   eq(initial.command, h.api.command, "initial configuration read command")
   answer(h, initial, h.api.simulatorResponse)
-  eq(h.page.canSave(), true, "initial reply permits save")
-  eq(h.ui.runtime.readPending, false, "initial read completes")
-  eq(h.page.hasUnsavedChanges(), false, "initial read is clean")
   if spec.name == "battery" then
-    -- After its own load Battery reads the SmartFuel configuration, to send it back with the save.
+    -- Battery reads the SmartFuel configuration as well, to send it back with the save.
     local sf = h.queue.entries[2]
     if spec.smartfuel == "unsupported" then
       eq(sf, nil, "no SmartFuel read below MSP API 12.09")
     else
-      eq(sf and sf.command, h.smartfuel.command, "SmartFuel read follows the battery load")
-      table.remove(h.queue.entries, 2)
-      if spec.smartfuel == "refused" then sf.errorHandler(sf, "refused") else
-        sf.processReply(sf, h.smartfuel.simulatorResponse) end
-      h.wakeup()
+      eq(h.page.canSave(), false, "save waits for the SmartFuel reply")
+      answerSmartfuel(h, 2, eq)
     end
-    eq(#h.queue.entries, 1, "the SmartFuel read is the only follow-up of the load")
+    eq(#h.queue.entries, 1, "the SmartFuel read is the only one beside the battery's")
   end
+  eq(h.page.canSave(), true, "initial reply permits save")
+  eq(h.ui.runtime.readPending, false, "initial read completes")
+  eq(h.page.hasUnsavedChanges(), false, "initial read is clean")
 
   -- Mirror the setters' raw config changes and dirty flags without building an LVGL tree.
   -- Parse a separate expected record so onSave's session mutations cannot change the oracle.
@@ -187,7 +211,7 @@ local function prepare(h, spec, eq)
     label = spec.name == "smartfuel" and "MSP_SET_SMARTFUEL_CONFIG" or "MSP_SET_BATTERY_CONFIG" }
   if spec.name == "battery" and spec.smartfuel == nil then
     -- Sent back unchanged so the flight controller re-initialises SmartFuel with the new cells.
-    h.steps[#h.steps + 1] = { api = h.smartfuel, label = "MSP2_SET_SMARTFUEL_CONFIG",
+    h.steps[#h.steps + 1] = { api = h.smartfuel, label = "MSP_SET_SMARTFUEL_CONFIG",
       values = assert(h.smartfuel.parse(h.smartfuel.simulatorResponse)) }
   end
   h.ui.dirty = true
@@ -235,8 +259,15 @@ local function expectOutcome(h, status, saved, eq)
 end
 
 local function acceptWrite(h, index, eq)
-  answer(h, expectWrite(h, index, eq), {})
-  eq(#h.queue.entries, index + 2, "write reply queues exactly one next command")
+  local write = expectWrite(h, index, eq)
+  answer(h, write, {})
+  if h.spec.profile and index == 1 then
+    local read = assert(h.queue.entries[3], "battery profile verification missing")
+    eq(read.command, h.profile.command, "battery profile is read back before the next write")
+    eq(countCommand(h, h.eeprom.command), 0, "no EEPROM before profile verification")
+    answer(h, read, write.payload)
+  end
+  eq(#h.queue.entries, index + 2 + (h.spec.profile and 1 or 0), "write reply queues exactly one next command")
   expectDirty(h, true, eq)
   eq(h.pipeline.hasOutcome(), false, "write reply alone has no outcome")
   eq(countCommand(h, h.api.command), 1, "no read-back before EEPROM reply")
@@ -246,7 +277,7 @@ local function acceptWrite(h, index, eq)
 end
 
 local function expectCommit(h, eq)
-  local commit = assert(h.queue.entries[#h.steps + 2], "EEPROM write missing")
+  local commit = assert(h.queue.entries[#h.steps + 2 + (h.spec.profile and 1 or 0)], "EEPROM write missing")
   eq(commit.command, h.eeprom.command, "EEPROM follows every write step")
   eq(commit.isWrite, true, "EEPROM classified as write")
   return commit
@@ -256,28 +287,28 @@ local function accept(h, eq)
   for index = 1, #h.steps do acceptWrite(h, index, eq) end
   answer(h, expectCommit(h, eq), {})
   expectOutcome(h, "done", true, eq)
-  expectDirty(h, false, eq)
+  h.page.wakeup(h.ctx)
+  eq(h.page.hasUnsavedChanges(), false, "page dirty state") -- its other marks go with the read-back, before which nothing is saved
   for _, step in ipairs(h.steps) do
     eq(countCommand(h, step.api.writeCommand), 1, "exactly one " .. step.label)
   end
   eq(countCommand(h, h.profile.writeCommand), h.spec.profile and 1 or 0,
     "profile written only after an explicit selection")
   eq(countCommand(h, h.eeprom.command), 1, "exactly one EEPROM write")
-  eq(#h.queue.entries, #h.steps + 3, "successful save queues one read-back")
+  local refreshIndex = #h.steps + 3 + (h.spec.profile and 1 or 0)
+  eq(#h.queue.entries, refreshIndex, "successful save queues one page refresh")
   eq(countCommand(h, h.api.command), 2, "initial read plus read-back")
-  local readback = assert(h.queue.entries[#h.steps + 3], "read-back missing")
+  local readback = assert(h.queue.entries[refreshIndex], "read-back missing")
   eq(readback.command, h.api.command, "read-back reads page configuration")
-  eq(h.ui.runtime.readPending, true, "read-back pending")
+  local pending = h.ui.runtime.readPending
+  eq(type(pending) == "table" and pending.step.message, readback, "read-back owns the pending request")
   eq(h.page.canSave(), false, "save waits for read-back")
   answer(h, readback, h.api.simulatorResponse)
+  if h.spec.name == "battery" and h.spec.smartfuel ~= "unsupported" then answerSmartfuel(h, refreshIndex + 1, eq) end
   eq(h.ui.runtime.readPending, false, "read-back completes")
   eq(h.page.canSave(), true, "read-back permits save")
   expectDirty(h, false, eq)
-  local followUp = (h.spec.name == "battery" and h.spec.smartfuel ~= "unsupported") and 1 or 0
-  eq(#h.queue.entries, #h.steps + 3 + followUp, "read-back queues no further work but the SmartFuel read")
-  if followUp == 1 then
-    eq(h.queue.entries[#h.steps + 4].command, h.smartfuel.command, "read-back reads SmartFuel again")
-  end
+  eq(#h.queue.entries, refreshIndex, "read-back queues no further work")
   eq(countCommand(h, h.smartfuel.writeCommand), (h.spec.name == "smartfuel" or
     (h.spec.name == "battery" and h.spec.smartfuel == nil)) and 1 or 0, "SmartFuel written only with a read")
   eq(#h.reports, 0, "success is reported through the pipeline")
@@ -290,7 +321,7 @@ local function refuse(h, stepIndex, eq)
   local step = committing and { api = h.eeprom, label = "commit" } or h.steps[stepIndex]
   if committing then expectCommit(h, eq) else expectWrite(h, stepIndex, eq) end
   -- errorHandler is the queue's final refusal callback. Bound any newly queued retries.
-  local index, refused = stepIndex + 1, 0
+  local index, refused = stepIndex + 1 + (h.spec.profile and stepIndex > 1 and 1 or 0), 0
   while h.queue.entries[index] and refused < 16 do
     local entry = h.queue.entries[index]
     eq(entry.command, step.api.writeCommand, "refusal path queues only the refused command")
@@ -312,6 +343,9 @@ local function refuse(h, stepIndex, eq)
   expectDirty(h, true, eq)
   eq(h.ui.runtime.readPending, false, "refusal starts no read")
   -- In particular, a successful local SmartFuel preference save is not FC success.
+  eq(result.modelSettingsSaved == true,
+    h.spec.name == "smartfuel" or (h.spec.name == "battery" and h.spec.profile == true),
+    "FC failure retains the independently stored card outcome")
   eq(#h.reports, 0, "refused FC save has no reportSave success dialog")
   eq(#h.preferences, (h.spec.name == "smartfuel" or (h.spec.name == "battery" and h.spec.profile == true)) and 1 or 0,
     "refusal does not repeat local persistence")

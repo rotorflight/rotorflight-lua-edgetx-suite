@@ -15,6 +15,7 @@ do
   table.sort(API_FILES)
 end
 
+local control = dofile("bin/settings_core/power_control.lua")
 local checks, failures = 0, 0
 local function check(ok, label, detail)
   checks = checks + 1
@@ -28,10 +29,10 @@ local BATTERY, SMARTFUEL, UID, EEPROM = 32, 0x4000, 160, 250
 
 local PAGES = {
   { name = "alerts", setter = "getFlightTimeSetter", value = 480, saved = { flighttime = 480 } },
-  { name = "battery", setter = "getReserveSetter", value = 42, write = 33, at = 15,
+  { name = "battery", setter = "reserve", value = 42, write = 33, at = 15,
     saved = { consumption_warning_percentage = 42 } },
   { name = "preferences", setter = "getPublishSetter", value = false, saved = { smartfuel_publish = false } },
-  { name = "smartfuel", setter = "getSagSetter", value = 77, write = 0x4001, at = 4,
+  { name = "smartfuel", setter = "sag", value = 77, write = 0x4001, at = 4,
     saved = { voltage_drop_rate = 20, charge_drop_rate = 60, sag_gain = 77 } }
 }
 local SMARTFUEL_RECORD = { 1, 20, 60, 30 }
@@ -238,7 +239,7 @@ local function openPage(spec)
 end
 
 local function press(spec)
-  local edit = assert(find(w.page.build, spec.setter), spec.setter)
+  local edit = find(w.page.build, spec.setter) or function() return control(w.page.build, spec.setter) end
   edit()(spec.value)
   local report
   local started = w.cycle
@@ -305,6 +306,8 @@ local function scenario(spec, case, wait, writes)
     openPage(spec)
   end
   run(wait)
+  -- The page reads the flight controller once more by itself behind a late id; Save waits for that.
+  if case == "stopped" and spec.write and not w.page.canSave() then assert(run(60, w.page.canSave), "the page did not read again") end
   -- The session lost the id and the settings, as a reconnect leaves it, and the MSP runtime still holds the id.
   if case == "runtime id" then session().mcu_id, session().modelPreferences = nil, nil end
   local anew = case == "broken file" or case == "no file"
@@ -336,7 +339,8 @@ local function scenario(spec, case, wait, writes)
     -- After a press the runtime publishes the id and its table again, which is no page's doing.
     check(same(prefs, snapshot) and (prefs ~= nil or case == "runtime id" or session().modelPreferences == nil),
       label .. " left unread session settings alone")
-    local expected = (spec.name == "preferences" and "" or spec.write and "Nothing on this page was saved: " or "Save failed: ") .. unread
+    -- The page names its reason; the host's title says that nothing was saved.
+    local expected = unread
     check(report and report.message == expected and not report.ok, label .. " reports unread", report and report.message)
   end
   if spec.write and success then
@@ -354,6 +358,10 @@ local function scenario(spec, case, wait, writes)
     local pipeline = _G.rfsuite.require("tasks/msp/save_pipeline.lua")
     local function idle() return not pipeline.isActive() end
     check(idle() or run(900, idle), label .. " the first Save has ended")
+    -- In the mutation that admits an unpublished ID, the erroneous save leaves its terminal
+    -- warning awaiting acknowledgement. Record the failed checks above, then clear the notice
+    -- as a pilot would so the reconnect assertions still run in that mutation.
+    if pipeline.hasOutcome() then pipeline.dismiss() end
     w.refuse, w.mute = nil, {}
     w.linkDown = true
     run(60)
@@ -413,6 +421,12 @@ local function otherWriters()
     seed()
     local label = marked and "marked settings: " or "no settings: "
     local s = session()
+    -- This is a genuine pick on the identified board, not a synthetic session ID
+    -- with no link yet. The other writers still see the same missing/marked settings.
+    assert(run(900, function()
+      local state = _G.rfsuite.require("tasks/msp/runtime.lua").getState()
+      return s.mcu_id == w.id and state.link and state.link.id == w.id and state.link.cleaned and state.lastConnected
+    end), "connection did not identify the model")
     s.mcu_id, s.modelPreferences = w.id, nil
     if marked then s.modelPreferences = modelStore().loadByMcuId("ffffffffffffffffffffffff", true) s.modelPreferences.loadError = "CPU limit" end
     local load = _G.rfsuite.require
@@ -481,6 +495,8 @@ local function allCases()
   end
   writerChecks()
   driveChecks()
+  -- The model-target module may fail to load for one pass. The flight-list writer must
+  -- refuse without changing the model's file, and try loading the module on the next save.
   otherWriters()
   loadChecks()
 end
@@ -523,10 +539,11 @@ if arg[1] == "--self-test" then
   for _, i in ipairs({ 2, 4 }) do
     local spec = PAGES[i]
     undo(spec.name .. " sends its part while the model's are not read", { "app/pages/setup/power/" .. spec.name .. "/page.lua" },
-      'if id ~= nil and', 'if false and',
+      -- The write of the card part resolves the model itself and refuses: past it the flight controller's part goes out.
+      'return false, errPrefs, "model"', 'logDebug("unread")',
       function() scenario(spec, "stopped", 0) end)
-    undo(spec.name .. " takes the id from the session alone", { "app/pages/setup/power/" .. spec.name .. "/page.lua" },
-      'current.mcu_id or (PowerModelPreferences and PowerModelPreferences.resolveMcuId(current))', 'current.mcu_id',
+    undo(spec.name .. " ignores an unpublished id", { "lib/settings_core/model_target.lua" },
+      'if type(pending) == "string" and pending ~= "" then reason = "unread" end', 'if false then reason = "unread" end',
       function() scenario(spec, "runtime id", 10) end)
   end
   undo("the load writes over a stopped read", { "lib/model_preferences.lua" },

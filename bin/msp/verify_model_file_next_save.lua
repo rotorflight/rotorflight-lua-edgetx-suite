@@ -14,9 +14,20 @@ local control = dofile("bin/settings_core/power_control.lua")
 
 -- The page, the key it writes, and how its own control changes it: Battery and SmartFuel take the card's value then.
 local PAGES = {
+  { "alerts", "setup_power_alerts_page", "flighttime", function(ui, v)
+    ui.config.flighttime = v
+    ui.runtime.edited.flighttime = true
+    ui.dirty = true
+  end },
   { "preferences", "setup_power_preferences_page", "esc_current_limit", function(ui, v)
     ui.config.esc_current_limit = v
     ui.dirty = true
+  end },
+  { "battery", "setup_power_battery_page", "consumption_warning_percentage", function(_, v)
+    control(w.page.build, "reserve")(v)
+  end },
+  { "smartfuel", "setup_power_smartfuel_page", "voltage_drop_rate", function(_, v)
+    control(w.page.build, "voltage_drop")(v)
   end },
 }
 

@@ -1,7 +1,4 @@
 {
-  "src/rfsuite/app/pages/alerts_setup/page.lua": {
-    "save-notice": 1
-  },
   "src/rfsuite/app/pages/flight_tuning/advanced/rates_advanced/table/page.lua": {
     "save-notice": 2
   },
@@ -11,14 +8,7 @@
   "src/rfsuite/app/pages/logs/page.lua": {
     "loading-view": 4
   },
-  "src/rfsuite/app/pages/settings/audio/events/category_page.lua": {
-    "save-notice": 2
-  },
-  "src/rfsuite/app/pages/settings/audio/volume/page.lua": {
-    "save-notice": 2
-  },
   "src/rfsuite/app/pages/settings/common.lua": {
-    "read-failed": 1,
     "save-notice": 1
   },
   "src/rfsuite/app/pages/settings/dashboard/inflight/page.lua": {
@@ -47,34 +37,11 @@
   "src/rfsuite/app/pages/settings/dashboard/theme_load.lua": {
     "loading-view": 1
   },
-  "src/rfsuite/app/pages/setup/model/page.lua": {
-    "loading-view": 1,
-    "read-failed": 1,
-    "save-notice": 1
-  },
-  "src/rfsuite/app/pages/setup/power/alerts/page.lua": {
-    "save-notice": 2
-  },
-  "src/rfsuite/app/pages/setup/power/battery/page.lua": {
-    "loading-view": 1,
-    "save-notice": 4
-  },
-  "src/rfsuite/app/pages/setup/power/smartfuel/page.lua": {
-    "loading-view": 1,
-    "save-notice": 4
-  },
-  "src/rfsuite/app/pages/setup/power/sources/page.lua": {
-    "loading-view": 1,
-    "save-notice": 1
-  },
   "src/rfsuite/app/pages/tools/flight_log/page.lua": {
     "loading-view": 1,
     "save-notice": 1
   },
   "src/rfsuite/app/pages/tools/select_profile/page.lua": {
-    "save-notice": 1
-  },
-  "src/rfsuite/app/pages/wizards/card_flow.lua": {
     "save-notice": 1
   },
   "src/rfsuite/widgets/dashboard/themes/@aerc-n/configure.lua": {

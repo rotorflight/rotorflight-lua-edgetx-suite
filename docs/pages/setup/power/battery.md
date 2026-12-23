@@ -43,8 +43,9 @@ values for every profile.
   profile field, and the `BatP` telemetry sensor that would answer is part of the custom CRSF
   sensor set, so it does not exist on a native CRSF link. Where there is no answer the combo
   shows the first profile, because it has to show something — and a save made in that state
-  leaves the board's profile alone rather than switching it to the one on screen. Selecting a
-  profile on this page always sends it.
+  leaves the board's profile alone rather than switching it to the one on screen. Selecting another
+  profile than the one shown sends it with the next save; to get the first profile in that state,
+  select another one first and then the first.
 - Saving writes the whole battery configuration to the flight controller and commits it to the
   board's own storage; the shared save reports success only after the writes and EEPROM commit
   succeed, or reports *Not saved* if a write fails. A cell voltage that was not edited goes back
@@ -55,22 +56,25 @@ values for every profile.
   the notice says the settings file could not be written to the SD card; Save again once the card
   takes writes. A save that changes only the flight controller's values does not use the card at
   all.
+  The reserve is merged into a fresh read of the model's file, preserving other settings. If the
+  stored reserve changed elsewhere since the edit, Save refuses the conflict; reopen the page and
+  enter the intended value again.
 - On a flight controller that gives no id, the reserve cannot be kept on the card: the flight
   controller still gets it, and the notice says the model's settings were not saved. Once the id
-  arrives, the page shows the reserve kept on the card again, as before. The flight controller
+  arrives, a new complete identified flight-controller read is required before either part can
+  be saved again. The page shows the reserve kept on the card again, as before. The flight controller
   keeps the reserve it was sent.
-- If the card part was stored and the flight controller's save could not start, the notice says
-  *the model's SD-card settings were saved; the flight controller's were not*. If the flight
-  controller does not confirm a save that has started, the notice reads *Not saved*: that is true
-  for the flight controller, while a changed reserve is already stored on the card.
-- If the flight controller is identified and the model's own settings have not been read from the SD
-  card, Save writes nothing, to the flight controller neither, and asks you to reconnect the flight
+- If the card part was stored and the flight controller's save fails, the notice reports both outcomes.
+  If the FC EEPROM write was sent but its acknowledgement was lost, the notice says the FC save
+  could not be verified. The missing-id warning also stays in the final notice until acknowledged.
+- If the reserve was changed and the identified flight controller's model settings have not been read
+  from the SD card, Save writes nothing, to the flight controller neither, and asks you to reconnect the flight
   controller, then open the page again. The page then shows the stored values again: enter the changes
   once more and save, and both parts are saved together.
 - The page can be saved right after connecting, also while the suite is still reading the battery
-  configuration itself: the save uses the record read before. A value changed before the first
-  record has arrived is not saved: Save is refused before anything is written, this model's
-  preferences included, and **Reload** reads the flight controller's values in place of the change.
+  configuration itself: the save uses the record read before. The values are shown once the page has
+  read them, so none can be changed earlier. If that read fails, the page says so, and **Reload**
+  tries again.
 - **When the flight controller uses a saved value.** Capacity, maximum cell voltage and the
   profile apply at once. The cell count and the warning and minimum cell voltage are taken when
   the flight controller detects a pack, so with a pack connected they apply at the next plug-in

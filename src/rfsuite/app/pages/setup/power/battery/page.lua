@@ -11,14 +11,11 @@ end
 
 local Controls = nil
 local Common = nil
-local PowerModelPreferences = nil
+local PowerCardPart = nil
 local MspRuntime = nil
-local BatteryConfigApi = nil
-local BatteryProfileApi = nil
-local SavePipeline = nil
+local Reader = nil
 local Sensors = nil
 local SmartFuelReserve = nil
-local SmartfuelApi = nil
 local ApiVersion = nil
 local t = nil
 local PowerFields = nil
@@ -47,27 +44,7 @@ local CELL_LIMITS = {
 	vbatwarningcellvoltage = { CELL_VOLTAGE_MIN, CELL_VOLTAGE_MAX, 350 }
 }
 
-local function newRuntime()
-	return {
-		capacitySets = {},
-		profileSet = nil,
-		editProfileSet = nil,
-		maxCellSet = nil,
-		fullCellSet = nil,
-		warnCellSet = nil,
-		minCellSet = nil,
-		cellCountSet = nil,
-		reserveSet = nil,
-		inlineHelpHandler = nil,
-		openHelp = nil,
-		readPending = false,
-		requestRebuild = nil,
-		lastSessionSignature = nil
-	}
-end
-
 local ui = {
-	loaded = false,
 	dirty = false,
 	cardDirty = false,
 	-- Tracks whether the pilot has actively changed the Consumption reserve field
@@ -95,7 +72,7 @@ local ui = {
 		editBatteryProfile = nil,
 		consumption_warning_percentage = 35
 	},
-	runtime = newRuntime(),
+	runtime = {},
 	loading = false,
 	progress = 0
 }
@@ -113,12 +90,6 @@ local function clampCellVoltage(value, fallback)
 	return clampInt(value, CELL_VOLTAGE_MIN, CELL_VOLTAGE_MAX, fallback)
 end
 
-local function ensureRuntime()
-	if type(ui.runtime) ~= "table" then
-		ui.runtime = newRuntime()
-	end
-end
-
 local function ensureDeps()
 	if not PowerFields then
 		PowerFields = loadModule("lib/power_fields.lua")
@@ -128,13 +99,13 @@ local function ensureDeps()
 	end
 	if not Common then Common = loadModule("app/pages/settings/common.lua") end
 	if not Controls then Controls = loadModule("ui/controls.lua") end
-	if not PowerModelPreferences then PowerModelPreferences = loadModule("app/pages/setup/power/model_preferences.lua") end
-	if not MspRuntime then MspRuntime = loadModule("tasks/msp/runtime.lua") end
-	if not BatteryConfigApi then BatteryConfigApi = loadModule("tasks/msp/api/battery_config.lua") end
-	if not BatteryProfileApi then BatteryProfileApi = loadModule("tasks/msp/api/battery_profile.lua") end
-	if not Sensors then Sensors = loadModule("lib/sensors.lua") end
-	if not SmartFuelReserve then SmartFuelReserve = loadModule("lib/smartfuel_reserve.lua") end
+	if not PowerCardPart then PowerCardPart = loadModule("app/pages/setup/power/card_part.lua") end
+	if not MspRuntime then MspRuntime = (_G.rfsuite.require or loadModule)("tasks/msp/runtime.lua") end
+	if not Reader then Reader = (_G.rfsuite.require or loadModule)("lib/settings_core/record_reader.lua") end
+	if not Sensors then Sensors = (_G.rfsuite.require or loadModule)("lib/sensors.lua") end
+	if not SmartFuelReserve then SmartFuelReserve = (_G.rfsuite.require or loadModule)("lib/smartfuel_reserve.lua") end
 	if not t then t = Common and Common.pageT("setup_power_battery") or nil end
+	if type(ui.runtime) ~= "table" then ui.runtime = {} end
 end
 
 -- The shared logger, looked up when a line is written: the page logs only while saving, so opening it
@@ -157,13 +128,6 @@ local function pageText(i18n, key, fallback)
 		return t(i18n, key, fallback)
 	end
 	return fallback
-end
-
--- The reason after a failed write of the model's file, in words (settings/common.lua). The page
--- also runs without common.lua when that does not load, and the store's own answer stands in then.
-local function modelSaveReason(i18n, err)
-	if Common and Common.saveFailureReason then return Common.saveFailureReason(i18n, err, true) end
-	return tostring(err or "io")
 end
 
 local function getInlineHelpHandler()
@@ -193,21 +157,6 @@ local function getBatteryPrefs(session)
 	if type(session.modelPreferences) ~= "table" or session.modelPreferences.loadError ~= nil then return nil end
 	if type(session.modelPreferences.battery) ~= "table" then return nil end
 	return session.modelPreferences.battery
-end
-
--- The session's record, or the last one this visit has seen there while the session has none: the
--- connect task clears it as its own read starts (tasks/events/common/battery_config.lua). Nil where
--- none was read yet, never a made-up one, because Save writes back what this returns. The connect
--- task stores its record under one of the two names only; readers take the other one first.
-local function getBatteryConfig(session)
-	local record = type(session) == "table" and session.battery_config or nil
-	local runtime = ui.runtime
-	if not runtime then return record end
-	if record then
-		runtime.record = record
-		session.batteryConfig = record
-	end
-	return runtime.record
 end
 
 local function getActiveProfileFromSensor()
@@ -243,53 +192,38 @@ local function resolveProfile(session, batteryConfig)
 	return nil
 end
 
-local function buildSessionSignature()
+-- What the page shows beside the record: the profile that is active, and the reserve of the model's own file.
+local function shownWith(batteryConfig)
 	local session = getSession()
-	local batteryPrefs = getBatteryPrefs(session)
-	local batteryConfig = getBatteryConfig(session)
-	if not batteryConfig then return "nil" end
-
-	local parts = {
-		tostring(resolveProfile(session, batteryConfig)),
-		tostring(batteryConfig.vbatmaxcellvoltage or ""),
-		tostring(batteryConfig.vbatfullcellvoltage or ""),
-		tostring(batteryConfig.vbatwarningcellvoltage or ""),
-		tostring(batteryConfig.vbatmincellvoltage or ""),
-		tostring(batteryConfig.batteryCellCount or ""),
-		tostring((batteryPrefs and batteryPrefs.consumption_warning_percentage) or batteryConfig.consumptionWarningPercentage or "")
-	}
-	for i = 0, 5 do
-		parts[#parts + 1] = tostring(batteryConfig["batteryCapacity_" .. tostring(i)] or "")
-	end
-	return table.concat(parts, "|")
+	local prefs = getBatteryPrefs(session)
+	return tostring(resolveProfile(session, batteryConfig)) .. "|" .. tostring(prefs and prefs.consumption_warning_percentage)
 end
 
-local function loadFromSession()
+local function show(ui, batteryConfig)
 	local session = getSession()
 	local batteryPrefs = getBatteryPrefs(session)
-	local batteryConfig = getBatteryConfig(session)
 	-- With no source the combo still shows the first profile, as it always has; what changed
 	-- is that nothing is written to the board on the strength of that display.
 	ui.config.selectedBatteryProfile = resolveProfile(session, batteryConfig) or PROFILE_MIN
 
 	for i = 0, 5 do
-		ui.config.capacities[i + 1] = clampInt(batteryConfig and batteryConfig["batteryCapacity_" .. tostring(i)], CAPACITY_MIN, CAPACITY_MAX, 0)
+		ui.config.capacities[i + 1] = clampInt(batteryConfig["batteryCapacity_" .. i], CAPACITY_MIN, CAPACITY_MAX, 0)
 	end
 
 	-- The board's own values, unclamped: Save sends them back as they were read unless the pilot
 	-- edits one, and an edit is held to the board's range by its setter.
-	ui.config.vbatmaxcellvoltage = tonumber(batteryConfig and batteryConfig.vbatmaxcellvoltage) or 430
-	ui.config.vbatfullcellvoltage = tonumber(batteryConfig and batteryConfig.vbatfullcellvoltage) or 410
-	ui.config.vbatwarningcellvoltage = tonumber(batteryConfig and batteryConfig.vbatwarningcellvoltage) or 350
-	ui.config.vbatmincellvoltage = tonumber(batteryConfig and batteryConfig.vbatmincellvoltage) or 330
-	ui.config.batteryCellCount = clampInt(batteryConfig and batteryConfig.batteryCellCount, CELL_COUNT_MIN, CELL_COUNT_MAX, 0)
+	ui.config.vbatmaxcellvoltage = tonumber(batteryConfig.vbatmaxcellvoltage) or 430
+	ui.config.vbatfullcellvoltage = tonumber(batteryConfig.vbatfullcellvoltage) or 410
+	ui.config.vbatwarningcellvoltage = tonumber(batteryConfig.vbatwarningcellvoltage) or 350
+	ui.config.vbatmincellvoltage = tonumber(batteryConfig.vbatmincellvoltage) or 330
+	ui.config.batteryCellCount = clampInt(batteryConfig.batteryCellCount, CELL_COUNT_MIN, CELL_COUNT_MAX, 0)
 
 	-- Where the board keeps cell count and cell voltages per battery profile, the five fields show
 	-- and edit the profile chosen in Edit Battery, which opens on the active profile.
 	if ui.config.editBatteryProfile == nil then
 		ui.config.editBatteryProfile = ui.config.selectedBatteryProfile
 	end
-	if batteryConfig and batteryConfig.hasProfileCells == true then
+	if batteryConfig.hasProfileCells == true then
 		local cells = {}
 		for f = 1, #CELL_FIELDS do
 			-- Thirty values on the pass that builds the page, so the range check is inline: the
@@ -316,13 +250,18 @@ local function loadFromSession()
 	-- Since defaultModelPreferences() no longer seeds 35, unedited models will pick the board value.
 	local reserve = SmartFuelReserve and SmartFuelReserve.pick(session, batteryConfig)
 	if reserve == nil then
-		reserve = batteryConfig and batteryConfig.consumptionWarningPercentage
+		reserve = batteryConfig.consumptionWarningPercentage
 		if reserve == nil then
 			reserve = batteryPrefs and batteryPrefs.consumption_warning_percentage
 		end
 	end
 	ui.config.consumption_warning_percentage = clampInt(reserve, RESERVE_MIN, RESERVE_MAX, 35)
-	ui.runtime.loadedRecord = batteryConfig
+	ui.runtime.shownWith = shownWith(batteryConfig)
+end
+
+-- What of the page's changes goes further than the battery's record.
+local function forgetChanges()
+	ui.reserveDirty, ui.profileDirty, ui.cardDirty, ui.cardEdit = false, false, false, nil
 end
 
 -- The flight controller applies the minimum and full cell voltage to its SmartFuel estimate only
@@ -336,131 +275,62 @@ local function smartfuelSupported()
 	if not rawApiVersion or rawApiVersion == "" or tostring(rawApiVersion) == "0" then
 		return true
 	end
-	if not ApiVersion then ApiVersion = loadModule("lib/api_version.lua") end
+	if not ApiVersion then ApiVersion = (_G.rfsuite.require or loadModule)("lib/api_version.lua") end
 	return ApiVersion ~= nil and ApiVersion.isAtLeast ~= nil and ApiVersion.isAtLeast(rawApiVersion, { 12, 0, 9 }) == true
 end
 
-local function queueSmartfuelRead()
-	local runtime = ui.runtime
-	runtime.smartfuel = nil
-	if not smartfuelSupported() or not MspRuntime or type(MspRuntime.getState) ~= "function" then return end
-	if not SmartfuelApi then SmartfuelApi = loadModule("tasks/msp/api/smartfuel_config.lua") end
-	if not SmartfuelApi then return end
-	local mspState = MspRuntime.getState()
-	local queue = mspState and mspState.queue
-	if not queue or type(queue.add) ~= "function" then return end
-	queue:add({
-		command = SmartfuelApi.command,
-		simulatorResponse = SmartfuelApi.simulatorResponse,
-		processReply = function(_, buf)
-			if ui.runtime ~= runtime or not SmartfuelApi then return end
-			runtime.smartfuel = SmartfuelApi.parse(buf)
-		end,
-		errorHandler = function() end
-	})
+-- The rest of the suite reads this record under both names, in flight as well.
+local function keep(session, record)
+	session.battery_config, session.batteryConfig = record, record
 end
 
-local function queueBatteryRead()
-	ensureRuntime()
-	if ui.runtime.readPending then
-		return false
-	end
-	ui.runtime.readComplete = false
-	if not MspRuntime or not BatteryConfigApi or type(MspRuntime.getState) ~= "function" then
-		return false
-	end
-
-	local session = getSession()
-	local mspState = MspRuntime.getState()
-	local queue = mspState and mspState.queue
-	if not queue or type(queue.add) ~= "function" then
-		return false
-	end
-
-	local readValid = type(getSession()) == "table"
-	ui.runtime.readPending = true
-	ui.loading = true
-	ui.progress = 0
-	queue:add({
-		command = BatteryConfigApi.command,
-		simulatorResponse = BatteryConfigApi.simulatorResponse,
-		timeout = 5.0,
-		processReply = function(_, buf)
-			ui.runtime.readPending = false
-			ui.loading = false
-			ui.progress = 1
-			if type(session) == "table" then
-				local parsed = BatteryConfigApi.parse and BatteryConfigApi.parse(buf) or nil
-				if type(parsed) ~= "table" then return Common.failPageRead(ui) end
-				if type(parsed) == "table" then
-					ui.runtime.record = parsed
-					session.battery_config = parsed
-					session.batteryConfig = parsed
-				end
-			end
-			if not ui.dirty then
-				loadFromSession()
-			end
-			-- With an edit made before anything was read, the other fields still hold starting values.
-			ui.runtime.readComplete = readValid and (not ui.dirty or ui.runtime.loadedRecord ~= nil)
-			if type(ui.runtime.requestRebuild) == "function" then
-				ui.runtime.requestRebuild()
-			end
-			if readValid then queueSmartfuelRead() end
-		end,
-		errorHandler = function()
-			readValid = false
-			ui.runtime.readPending = false
-			ui.loading = false
-			ui.progress = 1
+local RECORD = {
+	key = "battery_config",
+	pageId = "setup_power_battery",
+	connectReads = true,
+	shared = { "battery_config", "batteryConfig" },
+	record = "battery_config",
+	reads = {
+		{ api = "battery_config", timeout = 5.0 },
+		{ api = "smartfuel_config", optional = true, refused = "none", when = smartfuelSupported }
+	},
+	apply = function(ui, records, session)
+		if ui.runtime.smartfuel ~= records.smartfuel_config then
+			ui.runtime.smartfuel, ui.runtime.smartfuelBeside = records.smartfuel_config, session.smartfuel_config
 		end
-	})
-
-	return true
-end
-
-local function ensureLoaded()
-	ensureRuntime()
-	if ui.loaded then return end
-	loadFromSession()
-	ui.runtime.lastSessionSignature = buildSessionSignature()
-	ui.loaded = true
-	ui.dirty = false
-	queueBatteryRead()
-end
-local function getCapacitySetter(index)
-	local setter = ui.runtime.capacitySets[index]
-	if setter then return setter end
-	setter = function(value)
-		local nextValue = clampInt(value, CAPACITY_MIN, CAPACITY_MAX, 0)
-		if ui.config.capacities[index] == nextValue then return end
-		ui.config.capacities[index] = nextValue
-		markDirty()
+		keep(session, records.battery_config)
+		return records.battery_config
+	end,
+	show = function(ui, record)
+		show(ui, record)
+		forgetChanges()
 	end
-	ui.runtime.capacitySets[index] = setter
-	return setter
+}
+
+local function canEdit(visit, token)
+	return Reader ~= nil and Reader.canEdit(ui, RECORD, visit, token) and PowerCardPart and PowerCardPart.editorAllowed(MspRuntime)
 end
 
-local function getProfileSetter()
-	if ui.runtime.profileSet then return ui.runtime.profileSet end
-	ui.runtime.profileSet = function(value)
-		local nextValue = clampInt(value, PROFILE_MIN, PROFILE_MAX, PROFILE_MIN)
-		if ui.config.selectedBatteryProfile == nextValue then return end
-		ui.config.selectedBatteryProfile = nextValue
-		ui.profileDirty = true
-		markDirty()
+-- What a control changes, for the read it was drawn from: LVGL keeps controls beyond it.
+local function setter(change)
+	local visit, token = ui.runtime, ui.runtime.readToken
+	return function(value)
+		if canEdit(visit, token) then change(value) end
 	end
-	return ui.runtime.profileSet
+end
+
+local function setProfile(value)
+	local nextValue = clampInt(value, PROFILE_MIN, PROFILE_MAX, PROFILE_MIN)
+	if ui.config.selectedBatteryProfile == nextValue then return end
+	ui.config.selectedBatteryProfile = nextValue
+	ui.profileDirty = true
+	markDirty()
 end
 
 -- Choosing which profile to look at changes nothing on the board, so it does not mark the page
 -- dirty and is not saved.
-local function getEditProfileSetter()
-	if ui.runtime.editProfileSet then return ui.runtime.editProfileSet end
-	ui.runtime.editProfileSet = function(value)
-		ui.config.editBatteryProfile = clampInt(value, PROFILE_MIN, PROFILE_MAX, PROFILE_MIN)
-	end
-	return ui.runtime.editProfileSet
+local function setEditProfile(value)
+	ui.config.editBatteryProfile = clampInt(value, PROFILE_MIN, PROFILE_MAX, PROFILE_MIN)
 end
 
 -- Both are clamped where they are set, and the five rows ask on every refresh.
@@ -515,148 +385,30 @@ local function setCellValue(field, value)
 	markDirty()
 end
 
-local function getMaxCellSetter()
-	if ui.runtime.maxCellSet then return ui.runtime.maxCellSet end
-	ui.runtime.maxCellSet = function(value)
-		setCellValue("vbatmaxcellvoltage", boundCellVoltage("vbatmaxcellvoltage", clampCellVoltage(value, 430)))
-	end
-	return ui.runtime.maxCellSet
+local function cellVoltageSetter(field, default)
+	return setter(function(value) setCellValue(field, boundCellVoltage(field, clampCellVoltage(value, default))) end)
 end
 
-local function getFullCellSetter()
-	if ui.runtime.fullCellSet then return ui.runtime.fullCellSet end
-	ui.runtime.fullCellSet = function(value)
-		setCellValue("vbatfullcellvoltage", boundCellVoltage("vbatfullcellvoltage", clampCellVoltage(value, 410)))
+local function setReserve(value)
+	local nextValue = clampInt(value, RESERVE_MIN, RESERVE_MAX, 35)
+	if ui.config.consumption_warning_percentage == nextValue then return end
+	if not ui.cardDirty or not ui.cardEdit then
+		ui.cardEdit = PowerCardPart.captureCardEdit(getSession(), { "consumption_warning_percentage" })
+		ui.cardUnread = ui.cardEdit == nil
 	end
-	return ui.runtime.fullCellSet
+	ui.config.consumption_warning_percentage = nextValue
+	ui.reserveDirty = true
+	ui.cardDirty = true
+	markDirty()
 end
 
-local function getWarnCellSetter()
-	if ui.runtime.warnCellSet then return ui.runtime.warnCellSet end
-	ui.runtime.warnCellSet = function(value)
-		setCellValue("vbatwarningcellvoltage", boundCellVoltage("vbatwarningcellvoltage", clampCellVoltage(value, 350)))
-	end
-	return ui.runtime.warnCellSet
-end
-
-local function getMinCellSetter()
-	if ui.runtime.minCellSet then return ui.runtime.minCellSet end
-	ui.runtime.minCellSet = function(value)
-		setCellValue("vbatmincellvoltage", boundCellVoltage("vbatmincellvoltage", clampCellVoltage(value, 330)))
-	end
-	return ui.runtime.minCellSet
-end
-
-local function getCellCountSetter()
-	if ui.runtime.cellCountSet then return ui.runtime.cellCountSet end
-	ui.runtime.cellCountSet = function(value)
-		setCellValue("batteryCellCount", clampInt(value, CELL_COUNT_MIN, CELL_COUNT_MAX, 0))
-	end
-	return ui.runtime.cellCountSet
-end
-
-local function getReserveSetter()
-	if ui.runtime.reserveSet then return ui.runtime.reserveSet end
-	ui.runtime.reserveSet = function(value)
-		local nextValue = clampInt(value, RESERVE_MIN, RESERVE_MAX, 35)
-		if ui.config.consumption_warning_percentage == nextValue then return end
-		ui.config.consumption_warning_percentage = nextValue
-		ui.reserveDirty = true
-		ui.cardDirty = true
-		markDirty()
-	end
-	return ui.runtime.reserveSet
-end
-
-local function saveModelPreferences(session, prefs)
-	if not PowerModelPreferences or type(PowerModelPreferences.save) ~= "function" then
+local function saveModelPreferences(session, values)
+	if not PowerCardPart or type(PowerCardPart.saveCardChanges) ~= "function" then
 		return false, "unavailable"
 	end
-	return PowerModelPreferences.save(session, prefs)
-end
-
-local function buildBatteryPayload(batteryConfig)
-	local caps = {}
-	for i = 0, 5 do
-		caps[i + 1] = tonumber(batteryConfig["batteryCapacity_" .. tostring(i)]) or 0
-	end
-	local data = {
-		batteryCapacity = tonumber(batteryConfig.batteryCapacity) or 0,
-		batteryCellCount = tonumber(batteryConfig.batteryCellCount) or 0,
-		voltageMeterSource = tonumber(batteryConfig.voltageMeterSource) or 0,
-		currentMeterSource = tonumber(batteryConfig.currentMeterSource) or 0,
-		vbatmincellvoltage = tonumber(batteryConfig.vbatmincellvoltage) or 330,
-		vbatmaxcellvoltage = tonumber(batteryConfig.vbatmaxcellvoltage) or 430,
-		vbatfullcellvoltage = tonumber(batteryConfig.vbatfullcellvoltage) or 410,
-		vbatwarningcellvoltage = tonumber(batteryConfig.vbatwarningcellvoltage) or 350,
-		lvcPercentage = tonumber(batteryConfig.lvcPercentage) or 100,
-		consumptionWarningPercentage = tonumber(batteryConfig.consumptionWarningPercentage) or 35,
-		batteryCapacities = caps
-	}
-	-- The board stores the single fields into its active profile and then every profile from the
-	-- per-profile blocks, so the blocks are what decides each profile's values.
-	if batteryConfig.hasProfileCells == true then
-		data.hasProfileCells = true
-		for f = 1, #CELL_FIELDS do
-			for i = 0, 5 do
-				local key = CELL_FIELDS[f] .. "_" .. tostring(i)
-				data[key] = batteryConfig[key]
-			end
-		end
-	end
-	return BatteryConfigApi.buildWritePayload(data)
-end
-
-local function queueBatteryWrite(batteryConfig, activeProfile)
-	if not SavePipeline then SavePipeline = loadModule("tasks/msp/save_pipeline.lua") end
-	if not SavePipeline or not BatteryConfigApi then
-		return false, "msp_runtime_unavailable"
-	end
-
-	local steps = {}
-	-- Only send the profile where the pilot selected one on this page. The combo's fallback
-	-- must not switch the board's active profile on a setup with no BATTERY_PROFILE sensor.
-	if ui.profileDirty and BatteryProfileApi and type(BatteryProfileApi.buildWritePayload) == "function" then
-		steps[#steps + 1] = {
-			label = "MSP_SET_BATTERY_PROFILE",
-			command = BatteryProfileApi.writeCommand,
-			payload = BatteryProfileApi.buildWritePayload({ batteryProfile = activeProfile })
-		}
-	end
-	steps[#steps + 1] = {
-		label = "MSP_SET_BATTERY_CONFIG",
-		command = BatteryConfigApi.writeCommand,
-		payload = buildBatteryPayload(batteryConfig)
-	}
-	local smartfuel = ui.runtime and ui.runtime.smartfuel
-	if type(smartfuel) == "table" and SmartfuelApi then
-		steps[#steps + 1] = {
-			label = "MSP2_SET_SMARTFUEL_CONFIG",
-			command = SmartfuelApi.writeCommand,
-			payload = SmartfuelApi.buildWritePayload(smartfuel)
-		}
-	end
-
-	return SavePipeline.start({
-		pageId = "setup_power_battery",
-		steps = steps,
-		reboot = false,
-		onSaved = function()
-			if not ui.runtime then return end
-			ui.dirty = false
-			ui.cardDirty = false
-			ui.reserveDirty = false
-			ui.profileDirty = false
-			ui.runtime.lastSessionSignature = buildSessionSignature()
-		end,
-		onDone = function(result)
-			if not ui.runtime then return end
-			if result.saved then queueBatteryRead() end
-			if type(ui.runtime.requestRebuild) == "function" then
-				ui.runtime.requestRebuild()
-			end
-		end
-	})
+	-- The model's file could not be read as the value was changed, and can be now.
+	if ui.cardUnread and not ui.cardEdit then ui.cardEdit = PowerCardPart.captureCardEdit(session, { "consumption_warning_percentage" }) end
+	return PowerCardPart.saveCardChanges(session, ui.cardEdit, values)
 end
 
 function M.getHeaderActions()
@@ -672,85 +424,47 @@ end
 
 function M.onReload()
 	ensureDeps()
-	ui.loaded = false
-	ui.dirty = false
-	ui.reserveDirty = false
-	ui.cardDirty = false
-	ui.profileDirty = false
-	ui.config.editBatteryProfile = nil
-	ensureLoaded()
-	return false
+	if Reader.reload(ui, RECORD) then ui.config.editBatteryProfile = nil end
+	return true
 end
 
 function M.canSave()
-	return ui.runtime ~= nil and ui.runtime.readComplete == true and not ui.runtime.readPending
+	if not Reader then return false end
+	return Reader.canSave(ui, RECORD)
+end
+
+-- Asked by the host before a Save: would it write the connected model's own file?
+function M.savesModelFile()
+	return ui.cardDirty == true
 end
 
 function M.onSave(ctx)
-	if not M.canSave() then return false, "loaded_data_missing" end
-	if not SavePipeline then SavePipeline = loadModule("tasks/msp/save_pipeline.lua") end
-	if SavePipeline and SavePipeline.isActive() then return false end
-	ensureDeps()
-	ensureLoaded()
+	local ready, why = M.canSave()
+	if not ready then return false, why or "loaded_data_missing" end
+	-- Asked before the model's file is written: the flight controller's half could not follow.
+	if (_G.rfsuite.require or loadModule)("tasks/msp/save_pipeline.lua").isActive() then return false, "busy" end
 
-	-- Nothing goes out while the model's settings are not read: its part of this Save could not be stored, and the
-	-- pipeline's own notice would then say "saved" over the one that says so. Both parts go together once it is read.
-	local current = getSession()
-	local held = type(current) == "table" and current.modelPreferences or nil
-	-- The id as the save takes it: the session's, else the MSP runtime's, which a reconnect publishes a moment later.
-	-- resolveMcuId also writes that id into the session, as the save below would.
-	local id = type(current) == "table" and (current.mcu_id or (PowerModelPreferences and PowerModelPreferences.resolveMcuId(current)))
-	if id ~= nil and (type(held) ~= "table" or held.loadError ~= nil) then
-		if ctx and type(ctx.reportSave) == "function" then
-			ctx.reportSave({
-				title = pageText(ctx.i18n, "save_error_title", "Error"),
-				message = pageText(ctx.i18n, "save_refused", "Nothing on this page was saved") .. ": " .. modelSaveReason(ctx.i18n, "unread")
-			})
-		end
-		return false
-	end
-
-	local session = getSession()
-	local batteryConfig = getBatteryConfig(session)
-	if type(session) ~= "table" or not batteryConfig then
-		return false
-	end
+	local session, batteryConfig = getSession(), {}
+	for key, value in pairs(ui.runtime.record) do batteryConfig[key] = value end
 
 	local reserve = clampInt(ui.config.consumption_warning_percentage, RESERVE_MIN, RESERVE_MAX, 35)
 	local cardSaved = false
-	local cardWarning = nil
+	local cardSkipped = false
 	logTrace("save: card part " .. (ui.cardDirty and "changed" or "unchanged") .. ", reserve to FC " .. tostring(ui.reserveDirty == true))
 	if ui.cardDirty then
-		local settings = {}
-		for key, value in pairs(getBatteryPrefs(session) or {}) do settings[key] = value end
-		settings.consumption_warning_percentage = reserve
-		local prefs = nil
-		if type(held) == "table" then
-			prefs = {}
-			for key, value in pairs(held) do prefs[key] = value end
-			prefs.battery = settings
-		end
-		local okPrefs, errPrefs = saveModelPreferences(session, prefs)
+		local okPrefs, errPrefs = saveModelPreferences(session, { consumption_warning_percentage = reserve })
 		if okPrefs then
-			session.modelPreferences.battery = settings
 			ui.cardDirty = false
+			ui.cardEdit = nil
 			cardSaved = true
 			logDebug("card settings saved")
 		else
 			logWarn("card settings save failed: " .. tostring(errPrefs))
 			if errPrefs == "missing_mcu_id" then
 				logDebug("card settings skipped: missing MCU id")
-				cardWarning = pageText(ctx and ctx.i18n, "model_prefs_failed_message", "Model settings not saved")
-					.. ": " .. modelSaveReason(ctx and ctx.i18n, errPrefs)
+				cardSkipped = true
 			else
-				if ctx and type(ctx.reportSave) == "function" then
-					ctx.reportSave({
-						title = pageText(ctx.i18n, "save_error_title", "Error"),
-						message = pageText(ctx.i18n, "card_save_failed", "Nothing was sent to the flight controller")
-							.. ": " .. modelSaveReason(ctx.i18n, errPrefs)
-					})
-				end
-				return false
+				return false, errPrefs, "model"
 			end
 		end
 	else
@@ -781,13 +495,8 @@ function M.onSave(ctx)
 	end
 	-- Fix for issue #52: only overwrite consumptionWarningPercentage in batteryConfig
 	-- when the pilot explicitly edited the Consumption reserve spinner.
-	-- If unedited, preserve the existing FC value; if batteryConfig has no value yet,
-	-- populate from ui.config so we never write 0 to the FC.
-	if ui.reserveDirty then
-		batteryConfig.consumptionWarningPercentage = reserve
-	elseif batteryConfig.consumptionWarningPercentage == nil then
-		batteryConfig.consumptionWarningPercentage = reserve
-	end
+	-- If unedited, preserve the existing FC value.
+	if ui.reserveDirty then batteryConfig.consumptionWarningPercentage = reserve end
 	for i = 0, 5 do
 		batteryConfig["batteryCapacity_" .. tostring(i)] = clampInt(ui.config.capacities[i + 1], CAPACITY_MIN, CAPACITY_MAX, 0)
 	end
@@ -800,7 +509,6 @@ function M.onSave(ctx)
 	if profileKnown then
 		batteryConfig.batteryProfile = activeProfile
 		batteryConfig.batteryCapacity = activeCapacity
-		session.activeBatteryType = activeProfile
 		-- The single fields describe the active profile, as the board reports them.
 		if profileCells then
 			for f = 1, #CELL_FIELDS do
@@ -809,13 +517,22 @@ function M.onSave(ctx)
 			end
 		end
 	end
-	-- Where the session has none, it stays so until the read after the save: a record put there now would
-	-- hold values the flight controller may never get, and end the suite's own asking for the real one.
-	if session.battery_config ~= batteryConfig then
-		logDebug("session record cleared by a read under way; saving the one read before")
-	end
-
-	local ok, err = queueBatteryWrite(batteryConfig, activeProfile)
+	local steps = {}
+	-- Only send the profile where the pilot selected one on this page. The combo's fallback
+	-- must not switch the board's active profile on a setup with no BATTERY_PROFILE sensor.
+	if ui.profileDirty then steps[1] = Reader.step(ui, RECORD, "battery_profile", { batteryProfile = activeProfile }) end
+	-- The board stores the single fields into its active profile and then every profile from the
+	-- per-profile blocks, so the blocks are what decides each profile's values.
+	steps[#steps + 1] = Reader.step(ui, RECORD, "battery_config", batteryConfig)
+	-- Not shown here, but written: one that the connect tasks have read since is newer than the page's own.
+	local smartfuel, newer = ui.runtime.smartfuel, getSession().smartfuel_config
+	if type(newer) == "table" and newer ~= ui.runtime.smartfuelBeside then smartfuel = newer end
+	if type(smartfuel) == "table" then steps[#steps + 1] = Reader.step(ui, RECORD, "smartfuel_config", smartfuel) end
+	local ok, err = Reader.save(ui, RECORD, { steps = steps, modelSettingsSaved = cardSaved or nil, modelSettingsMissingId = cardSkipped or nil,
+		publish = function(session)
+			if profileKnown then session.activeBatteryType = activeProfile end
+			keep(session, batteryConfig)
+		end })
 
 	if _G and _G.rfsuite and _G.rfsuite.tasks and _G.rfsuite.tasks.events then
 		local bg = _G.rfsuite.tasks.events.telemetry_bg
@@ -824,56 +541,32 @@ function M.onSave(ctx)
 		end
 	end
 
-	if cardWarning then
-		if not ok then
-			err = tostring(err or "MSP write failed") .. "\n" .. cardWarning
-		elseif ctx and type(ctx.reportSave) == "function" then
-			ctx.reportSave({
-				title = pageText(ctx.i18n, "warning_title", "Warning"),
-				message = cardWarning
-			})
-		end
-	end
 	if not ok then
-		if ctx and type(ctx.reportSave) == "function" then
-			ctx.reportSave({
-				title = pageText(ctx and ctx.i18n, "save_error_title", "Error"),
-				message = cardSaved
-					and pageText(ctx.i18n, "card_saved_fc_not", "The model's SD-card settings were saved; the flight controller's were not")
-					or tostring(err or "MSP write failed")
-			})
-		end
-		return false
+		return false, err or "write_failed", nil, cardSaved and "model" or cardSkipped and "model_skipped" or nil
 	end
 	return true
 end
 
 function M.wakeup(ctx)
 	ensureDeps()
-	ensureLoaded()
-	if type(ctx) == "table" and type(ctx.requestRebuild) == "function" then
-		ui.runtime.requestRebuild = ctx.requestRebuild
-	end
-	if ui.dirty then return end
-	local signature = buildSessionSignature()
-	local changed = signature ~= ui.runtime.lastSessionSignature
-	-- The signature leaves the cells of the profiles that are not active out, so the fields also follow a
-	-- newer record with the same one. They are read live: the page is not drawn again for it.
-	if changed or ui.runtime.record ~= ui.runtime.loadedRecord then loadFromSession() end
-	if changed then
-		ui.runtime.lastSessionSignature = signature
-		if type(ui.runtime.requestRebuild) == "function" then
-			ui.runtime.requestRebuild()
-		end
+	if not Reader then return end
+	Reader.wakeup(ui, RECORD, ctx and ctx.requestRebuild)
+	local visit = ui.runtime
+	if ui.dirty or visit.readPending or not visit.readComplete then return end
+	if visit.shownWith ~= shownWith(visit.record) then
+		show(ui, visit.record)
+		if visit.requestRebuild then visit.requestRebuild() end
 	end
 end
 
-function M.build(ctx)
+function M.getViewState(requestRebuild, i18n)
 	ensureDeps()
-	ensureLoaded()
-	ui.runtime.requestRebuild = ctx and ctx.requestRebuild or nil
-	ui.runtime.openHelp = ctx and ctx.openHelp or nil
+	if not Reader then return "loading", 0 end
+	return Reader.view(ui, RECORD, requestRebuild, pageText(i18n, "loading_message", "Reading battery config"), pageText(i18n, "section_battery", "Battery"))
+end
 
+function M.build(ctx)
+	ui.runtime.openHelp = ctx and ctx.openHelp or nil
 	local children = ctx.children
 	local x = ctx.x
 	local y = ctx.y
@@ -897,7 +590,7 @@ function M.build(ctx)
 		pageText(i18n, "selected", "Selected") .. " " .. pageText(i18n, "battery_slot", "Battery"),
 		profileOptions,
 		ui.config.selectedBatteryProfile,
-		getProfileSetter(), {
+		setter(setProfile), {
 			helpText = pageText(i18n, "help_selected_battery"),
 			helpTitle = pageText(i18n, "selected", "Selected") .. " " .. pageText(i18n, "battery_slot", "Battery"),
 			onHelp = getInlineHelpHandler()
@@ -910,7 +603,12 @@ function M.build(ctx)
 				min = CAPACITY_MIN,
 				max = CAPACITY_MAX,
 				get = function() return ui.config.capacities[i] end,
-				set = getCapacitySetter(i),
+				set = setter(function(value)
+					local nextValue = clampInt(value, CAPACITY_MIN, CAPACITY_MAX, 0)
+					if ui.config.capacities[i] == nextValue then return end
+					ui.config.capacities[i] = nextValue
+					markDirty()
+				end),
 				helpText = pageText(i18n, "help_capacity"),
 				helpTitle = label,
 				onHelp = getInlineHelpHandler(),
@@ -929,7 +627,7 @@ function M.build(ctx)
 			pageText(i18n, "edit_battery", "Edit Battery"),
 			profileOptions,
 			editSlot() - 1,
-			getEditProfileSetter(), {
+			setter(setEditProfile), {
 				helpText = pageText(i18n, "help_edit_battery"),
 				helpTitle = pageText(i18n, "edit_battery", "Edit Battery"),
 				onHelp = getInlineHelpHandler()
@@ -941,7 +639,7 @@ function M.build(ctx)
 			min = CELL_VOLTAGE_MIN,
 			max = CELL_VOLTAGE_MAX,
 			get = function() return cellValue("vbatmaxcellvoltage") end,
-			set = getMaxCellSetter(),
+			set = cellVoltageSetter("vbatmaxcellvoltage", 430),
 			helpText = pageText(i18n, "help_max_cell_voltage"),
 			helpTitle = pageText(i18n, "max_cell_voltage", "Max cell voltage"),
 			onHelp = getInlineHelpHandler(),
@@ -953,7 +651,7 @@ function M.build(ctx)
 			min = CELL_VOLTAGE_MIN,
 			max = CELL_VOLTAGE_MAX,
 			get = function() return cellValue("vbatfullcellvoltage") end,
-			set = getFullCellSetter(),
+			set = cellVoltageSetter("vbatfullcellvoltage", 410),
 			helpText = pageText(i18n, "help_full_cell_voltage"),
 			helpTitle = pageText(i18n, "full_cell_voltage", "Full cell voltage"),
 			onHelp = getInlineHelpHandler(),
@@ -965,7 +663,7 @@ function M.build(ctx)
 			min = CELL_VOLTAGE_MIN,
 			max = CELL_VOLTAGE_MAX,
 			get = function() return cellValue("vbatwarningcellvoltage") end,
-			set = getWarnCellSetter(),
+			set = cellVoltageSetter("vbatwarningcellvoltage", 350),
 			helpText = pageText(i18n, "help_warn_cell_voltage"),
 			helpTitle = pageText(i18n, "warn_cell_voltage", "Warn cell voltage"),
 			onHelp = getInlineHelpHandler(),
@@ -977,7 +675,7 @@ function M.build(ctx)
 			min = CELL_VOLTAGE_MIN,
 			max = CELL_VOLTAGE_MAX,
 			get = function() return cellValue("vbatmincellvoltage") end,
-			set = getMinCellSetter(),
+			set = cellVoltageSetter("vbatmincellvoltage", 330),
 			helpText = pageText(i18n, "help_min_cell_voltage"),
 			helpTitle = pageText(i18n, "min_cell_voltage", "Min cell voltage"),
 			onHelp = getInlineHelpHandler(),
@@ -989,7 +687,7 @@ function M.build(ctx)
 			min = CELL_COUNT_MIN,
 			max = CELL_COUNT_MAX,
 			get = function() return cellValue("batteryCellCount") end,
-			set = getCellCountSetter(),
+			set = setter(function(value) setCellValue("batteryCellCount", clampInt(value, CELL_COUNT_MIN, CELL_COUNT_MAX, 0)) end),
 			helpText = pageText(i18n, "help_cell_count"),
 			helpTitle = pageText(i18n, "cell_count", "Cell count"),
 			onHelp = getInlineHelpHandler(),
@@ -1001,54 +699,32 @@ function M.build(ctx)
 			min = RESERVE_MIN,
 			max = RESERVE_MAX,
 			get = function() return ui.config.consumption_warning_percentage end,
-			set = getReserveSetter(),
+			set = setter(setReserve),
 			helpText = pageText(i18n, "help_consumption_warning_percentage"),
 			helpTitle = pageText(i18n, "consumption_warning_percentage", "Consumption reserve"),
 			onHelp = getInlineHelpHandler(),
 			display = function(v) return tostring(v) .. "%" end
 		})
 
-	if ui.loading then
-		local title = pageText(i18n, "loading_title", "Loading")
-		local message = pageText(i18n, "loading_message", "Reading battery config")
-		local LoadingOverlay = loadModule("ui/loading_overlay.lua")
-		if LoadingOverlay then
-			LoadingOverlay.append(children, {
-				x = x,
-				y = y,
-				w = w,
-				h = h,
-				title = title,
-				message = message,
-				progress = ui.progress
-			})
-		end
-	end
 end
 
 function M.onClose()
 	if Common and Common.resetPageState then
 		Common.resetPageState(ui)
 	else
-		ui.loaded = false
 		ui.dirty = false
 	end
-	ui.reserveDirty = false
-	ui.cardDirty = false
-	ui.profileDirty = false
+	forgetChanges()
 	ui.config.editBatteryProfile = nil
 	ui.loading = false
 	ui.progress = 0
 	Controls = nil
 	Common = nil
-	PowerModelPreferences = nil
+	PowerCardPart = nil
 	MspRuntime = nil
-	BatteryConfigApi = nil
-	BatteryProfileApi = nil
-	SavePipeline = nil
+	Reader = nil
 	Sensors = nil
 	SmartFuelReserve = nil
-	SmartfuelApi = nil
 	ApiVersion = nil
 	PowerFields = nil
 	t = nil

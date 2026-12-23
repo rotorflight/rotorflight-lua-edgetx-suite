@@ -278,7 +278,21 @@ local function begin(name, P, id)
   open(P.path)
 end
 
-for _, P in ipairs({ POWER }) do
+begin("retained ESC editor after another model is accepted", ESC, A)
+local formerWarning = row("Warning").set
+connect(B)
+pass()
+formerWarning(99)
+equal(row("Warning").get(), 75, "retired editor cannot change the new model draft")
+equal(page.onSave(ctx), true, "new model save succeeds")
+equal(files[B].audio_events.esc_threshold, 75, "new model keeps its own level")
+local closedWarning = row("Warning").set
+page.onClose()
+build()
+closedWarning(98)
+equal(row("Warning").get(), 75, "closed editor cannot change the reopened view")
+
+for _, P in ipairs({ ESC, POWER }) do
   local function untouched(first)
     for _, id in ipairs({ A, B, NEW }) do equal(dump(files[id]), first[id], "file of " .. id .. " untouched") end
   end
@@ -407,7 +421,7 @@ local function stoppedWakeup(n)
   return out
 end
 
-for _, P in ipairs({ POWER }) do
+for _, P in ipairs({ ESC, POWER }) do
   for _, way in ipairs({ { "it comes, then goes", nil, A, nil }, { "another and back", A, B, A }, { "it stays", nil, A, A }, { "it goes and is back", A, nil, A } }) do
     local label, first, second, last = way[1], way[2], way[3], way[4]
     local stops, radioOff, fileOff, shownOff, n = 0, 0, 0, 0, 0
@@ -442,7 +456,7 @@ for _, P in ipairs({ POWER }) do
 end
 
 -- An edit made after a stopped read is the one thing a save changes, and it is never lost.
-for _, P in ipairs({ POWER }) do
+for _, P in ipairs({ ESC, POWER }) do
   local wrong, n, stopped = 0, 0, nil
   repeat
     n = n + 1
@@ -486,6 +500,355 @@ do
   until not stopped or n > 200
   equal(wrong, 0, "stops after which a change is taken away again")
 end
+
+-- --- a save stopped on the way --------------------------------------------------------------------------
+-- The ESC page's save stopped on its way, and before and after each of the two files is written.
+-- Once: the pass goes on where the stop is caught; on: every further line of it raises too. After it the
+-- pilot saves again, opens the page again, or another model comes first. Then each value on the page is in
+-- the file that owns it, or the page says that it is not saved.
+
+-- Answers whether it was stopped, the steps it counted, and which of them were at a file write.
+local function stoppedSave(n, on)
+  local count, out, writes = 0, false, {}
+  local function step()
+    count = count + 1
+    if count == n or (on and count > n) then out = true error("CPU limit", 0) end
+  end
+  stopHere = function() writes[#writes + 1] = count + 1 step() end
+  pcall(function()
+    debug.sethook(function()
+      if not string.find(debug.getinfo(2, "S").source, "verify_settings_own_model", 1, true) then step() end
+    end, every and "" or "l", every and 1 or 0)
+    page.onSave(ctx)
+  end)
+  debug.sethook()
+  stopHere = nil
+  return out, count, writes
+end
+
+local function inItsFile()
+  local id = _G.rfsuite.session.mcu_id
+  local own = id and files[id].audio_events
+  local warning = own and own.esc_threshold or radioFile.audio_events.esc_threshold
+  return row("Warning").get() == warning and row("MCU").get() == radioFile.audio_events.mcu_temperature
+end
+
+local AFTER = {
+  { "saved again", function() return page.onSave(ctx) == true and inItsFile() and not page.hasUnsavedChanges() end },
+  { "set back and saved", function(first)
+    row("Warning").set(first)
+    return page.onSave(ctx) == true and inItsFile() and not page.hasUnsavedChanges()
+  end },
+  { "opened again", function()
+    page.onClose()
+    build()
+    if not (inItsFile() or page.hasUnsavedChanges()) then return false end
+    return page.onSave(ctx) == true and inItsFile()
+  end },
+  { "another model in between", function(first, id)
+    connect(nil)
+    pass()
+    connect(B)
+    pass()
+    page.onSave(ctx)
+    if files[B].audio_events.esc_threshold ~= 75 or files[B].audio_events.esc_critical ~= 85 then return false end
+    if id and radioFile.audio_events.esc_threshold ~= 90 then return false end
+    connect(nil)
+    pass()
+    connect(id)
+    pass()
+    return page.onSave(ctx) == true and inItsFile()
+  end },
+  { "set back, another model in between", function(first, id)
+    row("Warning").set(first)
+    connect(nil)
+    pass()
+    connect(B)
+    pass()
+    -- The whole radio file is written by a save that the other model is there for.
+    if page.onSave(ctx) and radioFile.audio_events.esc_threshold ~= 90 then return false end
+    if files[B].audio_events.esc_threshold ~= 75 or (id and radioFile.audio_events.esc_threshold ~= 90) then return false end
+    connect(nil)
+    pass()
+    connect(id)
+    pass()
+    -- Without a model the page goes on showing the last one's until it is saved.
+    if id and row("Warning").get() ~= first then return false end
+    return page.onSave(ctx) == true and inItsFile() and row("Warning").get() == first
+  end }
+}
+
+local series = 0
+for _, id in ipairs({ A, NEW, "none" }) do
+  for _, on in ipairs({ false, true }) do
+    for _, after in ipairs(AFTER) do
+      local wrong, firstWrong, stops = 0, nil, 0
+      local model = id ~= "none" and id or nil
+      local function try(n)
+        begin("a save stopped on the way, model " .. id .. (on and ", on" or ", once") .. ", " .. after[1], ESC, model)
+        local first = row("Warning").get()
+        row("Warning").set(99)
+        row("MCU").set(true)
+        local stopped, steps, writes = stoppedSave(n, on)
+        local ran, good = pcall(after[2], first, model)
+        if not (ran and good) then wrong, firstWrong = wrong + 1, firstWrong or n end
+        if stopped then stops = stops + 1 end
+        return steps, writes
+      end
+      -- Not stopped at first: how many steps there are, and where the files are written.
+      local steps, writes = try(math.huge)
+      equal(wrong, 0, "a save that is not stopped")
+      equal(#writes, model and 4 or 2, "each file is written once")
+      series = series + 1
+      local stride = every and 1 or 10
+      local at = {}
+      for n = every and 1 or series % stride + 1, steps, stride do at[n] = true end
+      for i = 1, #writes do
+        for n = writes[i], writes[i] + (i % 2 == 0 and 15 or 0) do at[n] = true end
+      end
+      for n = 1, steps do if at[n] then try(n) end end
+      equal(stops > 20, true, "the save was stopped on its way")
+      equal(wrong, 0, "stops of " .. stops .. " after which a value is neither stored nor said to be unsaved, first " .. tostring(firstWrong))
+    end
+  end
+end
+
+-- Only a row of the radio's changed: a save of it stopped on its way leaves nothing of the model waiting,
+-- and the next save does not need the model back.
+for _, on in ipairs({ false, true }) do
+  local wrong, firstWrong, stops = 0, nil, 0
+  local function try(n)
+    begin("a save of a radio-wide row stopped on the way" .. (on and ", on" or ", once"), ESC, A)
+    local own = dump(files[A])
+    row("MCU").set(true)
+    local stopped, steps = stoppedSave(n, on)
+    if stopped then stops = stops + 1 end
+    connect(nil)
+    pass()
+    connect(B)
+    pass()
+    local good = row("Warning").get() == 75 and page.onSave(ctx) == true
+    if not (good and radioFile.audio_events.mcu_temperature == true and radioFile.audio_events.esc_threshold == 90
+        and files[B].audio_events.esc_threshold == 75 and dump(files[A]) == own) then
+      wrong, firstWrong = wrong + 1, firstWrong or n
+    end
+    return steps
+  end
+  local steps = try(math.huge)
+  for n = 1, steps, every and 1 or 5 do try(n) end
+  equal(stops > 20, true, "the save was stopped on its way")
+  equal(wrong, 0, "stops of " .. stops .. " after which it is refused or stores a wrong value, first " .. tostring(firstWrong))
+end
+
+-- --- ESC: the radio's own settings on the same page ---------------------------------------------------
+
+-- Settings that were not read from the card are the declared defaults, marked: the store refuses to save them
+-- (lib/model_preferences.lua saveByMcuId), and the page says why.
+begin("a level changed while the identified model has no settings", ESC, A)
+_G.rfsuite.session.modelPreferences = nil
+page.onReload(ctx)
+build()
+local beforeRadio, beforeModel = dump(radioFile), dump(files[A])
+row(ESC.row).set(99)
+row("MCU").set(true)
+equal(page.onSave(ctx), false, "refuses before either store is written")
+refused(UNREAD)
+equal(dump(radioFile), beforeRadio, "whole radio file unchanged")
+equal(dump(files[A]), beforeModel, "whole model file unchanged")
+
+begin("only a radio setting is edited while the model has no settings", ESC, A)
+_G.rfsuite.session.modelPreferences = nil
+page.onReload(ctx)
+build()
+beforeModel = dump(files[A])
+row("MCU").set(true)
+equal(page.onSave(ctx), true, "radio-only save goes through")
+equal(radioFile.audio_events.mcu_temperature, true, "radio edit stored")
+equal(radioFile.audio_events.esc_threshold, 90, "radio ESC default unchanged")
+equal(dump(files[A]), beforeModel, "model file unchanged")
+
+begin("an ESC level changed while the runtime has an unpublished id", ESC, nil)
+_G.__rfsuite_msp_runtime_module = { getState = function() return { values = { mcuId = A } } end }
+local beforeRadio, beforeModel = dump(radioFile), dump(files[A])
+row(ESC.row).set(99)
+equal(page.onSave(ctx), false, "the unpublished id is a read still owed")
+refused(UNREAD)
+equal(dump(radioFile), beforeRadio, "the radio's whole file unchanged")
+equal(dump(files[A]), beforeModel, "the model's whole file unchanged")
+_G.__rfsuite_msp_runtime_module = nil
+
+begin("a level changed while the model's settings are marked", ESC, A)
+_G.rfsuite.session.modelPreferences = { loadError = "CPU limit" }
+page.onReload(ctx)
+build()
+row(ESC.row).set(99)
+equal(page.onSave(ctx), false, "the level is refused")
+refused(UNREAD)
+equal(radioFile.audio_events.esc_threshold, 90, "the radio keeps its level")
+equal(ESC.own(A), "70/80", "the model's file is unchanged")
+-- What the notice asks: the flight controller connected again, the page opened again.
+connect(A)
+page.onReload(ctx)
+build()
+equal(row(ESC.row).get(), 70, "opened again, the page shows the model's own level")
+row(ESC.row).set(99)
+equal(page.onSave(ctx), true, "and stores what is changed after that")
+equal(ESC.own(A), "99/80", "the model has that level and keeps its other one")
+
+begin("a level changed while the model's settings are marked, the board gone by the Save", ESC, A)
+_G.rfsuite.session.modelPreferences = { loadError = "CPU limit" }
+page.onReload(ctx)
+build()
+row(ESC.row).set(99)
+connect(nil)
+pass()
+equal(page.onSave(ctx), false, "the level is refused")
+refused(GONE)
+equal(radioFile.audio_events.esc_threshold, 90, "the radio keeps its level")
+equal(ESC.own(A), "70/80", "the model's file is unchanged")
+
+begin("a radio-wide change before the model comes", ESC, nil)
+row("MCU").set(true)
+connect(A)
+pass()
+equal(row(ESC.row).label(), "Warning [Model]", "the level is marked as the model's")
+equal(row(ESC.row).get(), 70, "and is the model's")
+equal(page.hasUnsavedChanges(), true, "the change still waits")
+equal(page.onSave(ctx), true, "saved")
+equal(radio.audio_events.mcu_temperature, true, "the radio-wide change is stored")
+equal(radio.audio_events.esc_threshold, 90, "the radio's level stays")
+equal(ESC.own(A), "70/80", "the model's levels stay")
+
+begin("nothing of the model changed, saved during a loss", ESC, A)
+row("MCU").set(true)
+connect(nil)
+pass()
+equal(page.onSave(ctx), true, "saved")
+equal(radio.audio_events.mcu_temperature, true, "the radio-wide change is stored")
+equal(radio.audio_events.esc_threshold .. "/" .. radio.audio_events.esc_critical, "90/110", "the model's levels do not become the radio's")
+
+begin("the model's file takes the levels, the radio's file fails", ESC, A)
+row(ESC.row).set(99)
+row("MCU").set(true)
+radioFails = true
+equal(page.onSave(ctx), false, "reported")
+equal(ESC.own(A), "99/80", "the model has its level")
+radioFails = false
+connect(nil)
+pass()
+equal(page.onSave(ctx), true, "the radio's part is saved without the model")
+equal(radio.audio_events.mcu_temperature, true, "and stored")
+equal(radio.audio_events.esc_threshold, 90, "without the model's level")
+begin("the same, then the level is set back", ESC, A)
+row(ESC.row).set(99)
+radioFails = true
+page.onSave(ctx)
+radioFails = false
+row(ESC.row).set(70)
+connect(B)
+pass()
+equal(row(ESC.row).get(), 70, "that is an edit and stays")
+equal(page.onSave(ctx), false, "and is not saved for another model")
+refused(CHANGED)
+
+for _, there in ipairs({ B, "none" }) do
+  begin("a level and a radio-wide row changed, then " .. there, ESC, A)
+  row(ESC.row).set(99)
+  row("MCU").set(true)
+  connect(there ~= "none" and there or nil)
+  pass()
+  equal(page.onSave(ctx), false, "refused")
+  equal(radio.audio_events.mcu_temperature, false, "the radio-wide change is not stored either")
+  refused(there == "none" and GONE or CHANGED)
+end
+
+for _, how in ipairs({ true, "stopped" }) do
+begin("the radio's file fails (" .. tostring(how) .. "), the level is set back, a model without levels comes", ESC, nil)
+row(ESC.row).set(99)
+radioFails = how
+local ran, answer = pcall(page.onSave, ctx)
+equal(ran and answer, false, "not saved")
+radioFails = false
+equal(row(ESC.row).get(), 99, "the change stays on the page")
+row(ESC.row).set(90)
+connect(NEW)
+pass()
+equal(row(ESC.row).get(), 90, "the radio's level is shown")
+equal(page.onSave(ctx), true, "saved")
+equal(radioFile.audio_events.esc_threshold, 90, "and stays the radio's")
+end
+
+begin("a radio level out of range, a model without levels", ESC, nil)
+radio.audio_events.esc_threshold = 50
+connect(NEW)
+page.onReload(ctx)
+equal(row(ESC.row).get(), 60, "shown within the range")
+equal(page.onSave(ctx), true, "saved")
+equal(radioFile.audio_events.esc_threshold, 60, "and the radio has the level shown")
+equal(files[NEW].audio_events, nil, "the model none")
+
+begin("a model loses its own level on the card", ESC, NEW)
+row(ESC.row).set(99)
+equal(page.onSave(ctx), true, "saved")
+files[NEW].audio_events = nil
+connect(nil)
+connect(NEW)
+page.onSave(ctx)
+equal(radioFile.audio_events.esc_threshold, 90, "it does not become the radio's")
+equal(files[NEW].audio_events and files[NEW].audio_events.esc_threshold, 99, "the model has it again, as the page shows")
+
+begin("a save stopped before the model's file is written, then the model anew", ESC, NEW)
+row(ESC.row).set(99)
+local write = Store.saveByMcuId
+Store.saveByMcuId = function() error("CPU limit", 0) end
+equal(pcall(page.onSave, ctx), false, "stopped")
+Store.saveByMcuId = write
+equal(page.hasUnsavedChanges(), true, "still not saved")
+equal(page.onSave(ctx), true, "saved again")
+equal(files[NEW].audio_events and files[NEW].audio_events.esc_threshold, 99, "and written by that save")
+connect(nil)
+connect(NEW)
+equal(page.onSave(ctx), true, "saved once more")
+equal(radioFile.audio_events.esc_threshold, 90, "the radio's level stays")
+equal(files[NEW].audio_events and files[NEW].audio_events.esc_threshold, 99, "the model has its level")
+
+begin("changed and saved without a model", ESC, nil)
+equal(row(ESC.row).label(), "Warning", "no mark")
+row(ESC.row).set(95)
+equal(page.onSave(ctx), true, "saved")
+equal(radio.audio_events.esc_threshold, 95, "to the radio")
+-- The rows drawn before the save are the ones the pilot goes on using.
+row(ESC.row).set(97)
+row("MCU").set(true)
+equal(row(ESC.row).get(), 97, "a change right after it is shown")
+equal(page.hasUnsavedChanges(), true, "and waits")
+equal(page.onSave(ctx), true, "and is saved")
+equal(radio.audio_events.esc_threshold, 97, "to the radio")
+equal(radio.audio_events.mcu_temperature, true, "with the row beside it")
+page.onClose()
+build()
+equal(page.hasUnsavedChanges(), false, "opened again nothing waits")
+row(ESC.row).set(96)
+equal(page.onSave(ctx), true, "saved again")
+connect(NEW)
+pass()
+equal(row(ESC.row).get(), 96, "a model without levels shows what the radio has now")
+connect(A)
+pass()
+equal(row(ESC.row).get(), 70, "a model that comes then is shown")
+equal(page.onSave(ctx), true, "and saved")
+equal(ESC.own(A), "70/80", "with its own levels")
+
+begin("a model without levels of its own", ESC, nil)
+connect(NEW)
+pass()
+equal(page.onSave(ctx), true, "saved")
+equal(files[NEW].audio_events, nil, "gets none by a save")
+row(ESC.row).set(95)
+equal(page.onSave(ctx), true, "saved after a change")
+equal(files[NEW].audio_events and files[NEW].audio_events.esc_threshold, 95, "gets the level changed")
+equal(files[NEW].audio_events and files[NEW].audio_events.esc_critical, nil, "and only that")
+equal(radio.audio_events.esc_threshold, 90, "the radio's level stays")
 
 -- --- Power > Preferences: a model that stores nothing yet ----------------------------------------------
 
@@ -604,6 +967,31 @@ targetUnavailable = false
 id, prefs, reason = Common.modelTarget(session)
 equal(id, A, "common page retries the module load")
 equal(reason, nil, "common retry succeeds")
+
+-- On initial opening of the ESC page the resolver can also be unavailable. A changed model
+-- level cannot be silently saved as the radio's default just because the resolver failed.
+if page then page.onClose() end
+page = nil
+newWorld()
+scenario = "ESC page resolver unavailable then recovered"
+connect(A)
+targetUnavailable = true
+local beforeA, beforeRadio = dump(files[A]), dump(radioFile)
+local opened = pcall(open, ESC.path)
+equal(opened, true, "initial page read handles missing resolver")
+if opened then
+  row(ESC.row).set(99)
+  row("MCU").set(true)
+  equal(page.onSave(ctx), false, "a model-level save is refused")
+  equal(dump(files[A]), beforeA, "model file unchanged")
+  equal(dump(radioFile), beforeRadio, "radio file unchanged")
+end
+targetUnavailable = false
+if not opened then page = nil; open(ESC.path) else page.onReload(ctx); build() end
+row(ESC.row).set(99)
+equal(page.onSave(ctx), true, "ESC save retries after resolver recovers and reload reads A")
+equal(files[A].audio_events.esc_threshold, 99, "retry saves to A's file")
+equal(radioFile.audio_events.esc_threshold, 90, "retry does not store the model level as a radio default")
 
 if failures > 0 then
   print(string.format("%d of %d checks failed", failures, checks))

@@ -1,0 +1,7 @@
+{
+  "id": "long-page-passes",
+  "name": "A long page is built on a pass of its own",
+  "commands": [
+    "lua5.3 bin/ui/verify_long_page_passes.lua"
+  ]
+}

@@ -278,20 +278,6 @@ function M.failPageRead(ui)
   ui.runtime.readPending = false
 end
 
--- What a read-backed page draws instead of its fields once its read has failed: one sentence,
--- the same on every page. The page's Reload reads again.
-function M.appendReadFailedNotice(children, x, y, w)
-  children[#children + 1] = {
-    type = "label",
-    x = x + 10,
-    y = y,
-    w = w - 20,
-    text = "@i18n(app.read_failed)@",
-    color = Palette.text,
-    font = SMLSIZE
-  }
-end
-
 -- The model whose own settings a page can read and write now: the flight controller's id while the
 -- session holds both the id and that model's settings, nil otherwise. A page that shows such
 -- settings notes this key when it reads them, and saves them for that key only.
