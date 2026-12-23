@@ -15,20 +15,33 @@ return function(w)
     w:value(L.voltage, function() local m = motor(); return m and w.powerFields.reading(m.voltage, 1000, "V") or "--" end),
     w:value(L.temperature, function() local m = motor(); return m and string.format("%.1f°C", m.temperature / 10) or "--" end),
   }
-  local hint=castle and L.castleTelemetryHint or w.data.esc_sensor_config.protocol==0 and L.telemetryNone or L.telemetryCheckShort
+  local function arrives() local m=motor(); return m and (m.voltage>0 or m.temperature>0) end
+  local chosen=w.data.esc_sensor_config.protocol>0
+  local telemetry=castle or chosen and (w:hasPort(1024) or not w:escUsesPort())
+  local hint=castle and L.castleTelemetryHint or not chosen and L.telemetryNone or L.telemetryCheckShort
   if not castle and w:escUsesPort() then
     hint=w:hasPort(1024) and L.telemetryCheckHint or L.telemetryNoPort
     if w:hasPort(1024) then
       rows[3]=w:button(function() return w.trial and L.cancelDetect or L.detectWiring end,
         function() if w.trial then w:stopTrial(true) else w:startTrial("esc_sensor_trial") end end,
         function() return w.trial ~= nil or w:canDetect(1024) end)
-      rows[4]=w:button(L.saveReboot, function() w:reboot() end,
-        function() return not w.escBusy and not (w.escParams and w.escParams.changes) end)
-      rows[4].visible=function() return w.rebootPending==true end
     end
   end
   cards[2]=w:cardDef(L.telemetryCheck,hint,rows)
   cards[2].fitRows=true
+  if telemetry then
+    -- Offered while one is owed, and while nothing arrives: a restart left out in an earlier visit is known to nobody, and
+    -- its save also puts the ESC telemetry feature right.
+    -- Not while the detection runs: the flight controller holds a wiring under test then.
+    local function testing() return w.trial and not w.trial.success end
+    local restart=w:button(L.saveReboot, function() w:reboot() end,
+      function() return not testing() and not w.escBusy and not (w.escParams and w.escParams.changes) end)
+    restart.visible=function() return w.rebootPending==true or not arrives() end
+    rows[#rows+1]=restart
+    cards[2].summary=function()
+      return not arrives() and hint or (w.rebootPending or w.trial and w.trial.success) and L.telemetryArrivesSave or L.telemetryArrives
+    end
+  end
   -- A restart from this step comes back on the check, where its result shows.
   if w.escResume then
     w.escResume, w.card = nil, #cards

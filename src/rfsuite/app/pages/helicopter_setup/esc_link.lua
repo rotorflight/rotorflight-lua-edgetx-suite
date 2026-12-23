@@ -56,7 +56,7 @@ function M.attach(w, params, status)
     self:field("esc_sensor_config", "half_duplex", saved.half_duplex, true)
     self:field("esc_sensor_config", "pin_swap", saved.pin_swap, true)
   end
-  -- FBUS (13) and SRXL2 (14) telemetry comes over the receiver link; the firmware opens no ESC port for them.
+  -- FBUS (13) and SRXL2 (14) telemetry uses a port function of its own; the firmware opens no ESC port for them.
   function w:escUsesPort()
     local p = self.data.esc_sensor_config.protocol
     return p > 0 and p ~= 13 and p ~= 14
@@ -84,6 +84,13 @@ function M.attach(w, params, status)
   function w:escRefresh()
     self.buildRequested = true; self:rebuild()
   end
+  -- What a read or a write of the ESC ends with replaces its own "reading" or "saving", also where a late status keeps
+  -- that aside to show it again. A message that came meanwhile stands. The card has the reason of a failure.
+  function w:escSaid(text)
+    local L = self.L
+    if self.message == L.loading or self.message == L.saving then self.message = text end
+    if self.beforeStatusWait == L.loading or self.beforeStatusWait == L.saving then self.beforeStatusWait = text end
+  end
   function w:escResult(block, err)
     self.escBusy = nil
     if err then self:log("warn", "ESC %s not confirmed: %s", tostring(self.escOperation), err)
@@ -103,6 +110,8 @@ function M.attach(w, params, status)
         self.rangeSource = "esc_link"
       end
     end
+    local key = self.escResultKey
+    self:escSaid((key == "escLinkFailure" or key == "escRangeFcOnly") and self.L.escNotDone or self.L[key])
     self:escRefresh()
   end
   function w:readEsc()
@@ -127,7 +136,10 @@ function M.attach(w, params, status)
         self.escParams.changes = self.escRangeChanges
         self.escParams:verify(function(d, failure) self:escResult(d, failure) end)
         self.escBusy = true
-      else self:escRefresh() end
+      else
+        self:escSaid(err and self.L.escNotDone or self.L.escReadDone)
+        self:escRefresh()
+      end
     end)
   end
   -- Runs after load/scene construction, never from the page's build path.
@@ -164,6 +176,7 @@ function M.attach(w, params, status)
         for key, value in pairs(expected) do self.data.motor_config[key] = value end
         self:touch("motor_config", true)
         self:save(function()
+          self.message = self.L.saving
           self:read("motor_config",function(actual)
             self.data.motor_config = actual
             if not params.matches(actual,expected) then self:escResult(nil,"fc_mismatch"); return end
@@ -191,6 +204,7 @@ function M.attach(w, params, status)
     if self.escBusy or not self:usable() or not self.escParams or not self.checks.escBatteryCycle then return end
     self.checks.escBatteryCycle = nil
     self.escBusy = true
+    self.message = self.L.loading
     self.escParams:verify(function(d, err) self:escResult(d, err) end, true)
   end
   function w:escModeName(value)
@@ -270,7 +284,8 @@ function M.attach(w, params, status)
         rows[#rows+1] = self:button(L.escSetMode,function() self:setEscMode(expected[selected]) end,
           function() return self:escCanWrite() end)
       end
-      add(L.escMode,L.escModeHelp,rows,matching and L.escModeShort or L.escModeWarning)
+      add(L.escMode,L.escModeHelp,rows,not matching and L.escModeWarning
+        or expected and string.format(L.escModeFits,currentMode) or L.escModeShort)
     else
       -- HW1128/HW1132 have no mode field: report that on the link card, without a mode card.
       add(L.escLink,L.escLinkHelp,{self:value(L.escCurrentMode,function() return L.escModeUnavailable end)},L.escModeUnavailable)

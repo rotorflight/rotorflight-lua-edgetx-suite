@@ -8,14 +8,14 @@
     "src/rfsuite/app/pages/helicopter_setup/controller.lua": "43ef0c8d3e89cbeb7c7453cea1efdc29a47dbc6d9a38f1effcb22745d0e198d2",
     "src/rfsuite/app/pages/helicopter_setup/diagrams.lua": "632a4b83778b59aff2d452005be884114472e6f16ff0f8bb832743e093203a1e",
     "src/rfsuite/app/pages/helicopter_setup/elrs_link.lua": "4accd43d44b95d3a8f5a853d85149fdb07bc26f8ae2d69f39b9f789f3fb7cd6d",
-    "src/rfsuite/app/pages/helicopter_setup/esc_link.lua": "fa99834b1cba4817eac6cf0188fe1afa20d9e4f4689898701b10c3af2b7d7129",
-    "src/rfsuite/app/pages/helicopter_setup/esc_telemetry.lua": "065f927e5803eb77c8d6570b398ad62245bb9f07c25dc7344feb010ab16983c0",
+    "src/rfsuite/app/pages/helicopter_setup/esc_link.lua": "4d37d436dd77ce30144b0469af0a87fb124274d4d5107815633c9f47a9e5380d",
+    "src/rfsuite/app/pages/helicopter_setup/esc_telemetry.lua": "665e944a6c9089bb7d99fff8054e1caab942736d41c28e3d6af11c06a1c39f05",
     "src/rfsuite/app/pages/helicopter_setup/feedback.lua": "7ea6b28ed6ea3a70eef26eb27313caa7c319b05dbfde388af8d19dc4eda9f1ab",
     "src/rfsuite/app/pages/helicopter_setup/forms.lua": "22830b0484f787a3379c3cb8f61caa85d0c905da109b9636fc8ad9d9844830f4",
     "src/rfsuite/app/pages/helicopter_setup/help.lua": "210bc647674c7bdf88e1ac00cf623c53858bb0721623f089caa1f95465ac2c46",
     "src/rfsuite/app/pages/helicopter_setup/history.lua": "7a5378a01b8bb4ca80a7a367b7e02978fda35c7cf7f54625ae89ebf57eace9e2",
     "src/rfsuite/app/pages/helicopter_setup/history_store.lua": "4fddb757f91ab30116513d2b71938690b9f2af5ba8383aff15cd60f88d1ffbfa",
-    "src/rfsuite/app/pages/helicopter_setup/labels.lua": "69c02bb4225b8e27170d1e5ed830d5b0d3b8b0d88c5891f9639d866abac8876e",
+    "src/rfsuite/app/pages/helicopter_setup/labels.lua": "903f8357e3f2a57d30e2dc6af99a08db75ea2e0a9af08ee0c342227f7e04dba9",
     "src/rfsuite/app/pages/helicopter_setup/math.lua": "85b924a487974a01c935334b7a7f780724db2126277697b072f48cab4695a857",
     "src/rfsuite/app/pages/helicopter_setup/navigation.lua": "1f1b0e82aa66fdfccbc42dd7780571f3e03d877331790b6d56e9c8f64bfd0086",
     "src/rfsuite/app/pages/helicopter_setup/page.lua": "8fb3d1883eba913184b840b997ce19cadc938c85c18caa5b9e914b19b90aa5e2",
@@ -23,7 +23,7 @@
     "src/rfsuite/app/pages/helicopter_setup/servo_grid.lua": "ee93a8f97bdf75d503b4be0f84e78b9531a3d3b875f9f76d5fcf7ce5444877f5",
     "src/rfsuite/app/pages/helicopter_setup/steps/connect.lua": "427eea242e8615b45a7e20e9fc394a4859bbc0bfb5135ba45b81481c3763b6da",
     "src/rfsuite/app/pages/helicopter_setup/steps/direction.lua": "a423aa3c4712965c5d12a0a265d0476c82c8a6beda2b714284b80c3ba83548b2",
-    "src/rfsuite/app/pages/helicopter_setup/steps/escTelemetry.lua": "09336df1f2d1e88f03d84a4e1017dfa2dd7786102a1f6037cdfad7ba68ef9356",
+    "src/rfsuite/app/pages/helicopter_setup/steps/escTelemetry.lua": "0f566563dd5d32f2bd81022a16bb7fe4cd3b6887a79854f7142b1ef7de802776",
     "src/rfsuite/app/pages/helicopter_setup/steps/finish.lua": "c4bb12e59b79e2c43b5ff63adc60d1619c2613c6b0d34af720101dc3ad178191",
     "src/rfsuite/app/pages/helicopter_setup/steps/governor.lua": "2fb4f03958217be9d38e7f4fe3c12865331cec3e49c31628027364caa7c6838f",
     "src/rfsuite/app/pages/helicopter_setup/steps/gyro.lua": "934b4990c6eae2c40a352551325e9b866607ade22208427f0ab7e7f5af0a59d8",
@@ -47,7 +47,7 @@
     "src/rfsuite/app/pages/setup/power/battery/page.lua": "1c296ee1e6ea81f48526a8b506826c9b069437de00db752b3a5fbf3e994b8459",
     "src/rfsuite/app/pages/setup/power/smartfuel/page.lua": "c2a77ed39517f3d50274ddeca9604052970d5810fdcc2ceae5f198f237981826",
     "src/rfsuite/app/pages/setup/power/sources/page.lua": "3f35c2fb3a9913de1c44e835f7a16e1560863f6baa5425fbcea2f268f6f4a565",
-    "src/rfsuite/i18n/en.lua": "817c256eaddfdd7157f6ba54e79af81bfc97d4e4c2c580f5f8cfe152c2a2cd3c",
+    "src/rfsuite/i18n/en.lua": "e574df8e95c8096e4e2f591b76dd3a32ac59717b5339069579ce5432fc2f07fe",
     "src/rfsuite/lib/esc_params.lua": "2a9f2fb0fd6f762ef396ed20da5a48081a5583687bb2803b870a34ca2635eeaf",
     "src/rfsuite/lib/governor_fields.lua": "2c7407a6d75e7b00de9002dbb4be49696a6a3468b2d76013e1998549a2932a3c",
     "src/rfsuite/lib/power_fields.lua": "2204f3bd87281732a784d9aacd45a432d91cd3ab99a7a649c5976192c345c41e",
@@ -7916,23 +7916,6 @@
               "additions": [],
               "source": "src/rfsuite/app/pages/helicopter_setup/steps/escTelemetry.lua",
               "expression": "w : startTrial ( \"esc_sensor_trial\" )"
-            },
-            {
-              "kind": "gate",
-              "label": "reboot pending",
-              "api": null,
-              "field": null,
-              "deviation": true,
-              "configurator_status": [
-                "differs from the Configurator"
-              ],
-              "configurator_reference": [
-                "tabs/setup_wizard/EscArt.svelte",
-                "tabs/setup_wizard/StepEscTelemetry.svelte"
-              ],
-              "additions": [],
-              "source": "src/rfsuite/app/pages/helicopter_setup/steps/escTelemetry.lua",
-              "expression": "rebootPending"
             }
           ]
         },
@@ -8033,6 +8016,23 @@
               "additions": [],
               "source": "src/rfsuite/app/pages/helicopter_setup/steps/escTelemetry.lua",
               "expression": "validate = function ( ) w : escFamily ( ) if w . escParams and ( w . escParams . changes or w . escParams . restart ) then w . message = L . escRestart ; return false end return not w . escBusy end"
+            },
+            {
+              "kind": "gate",
+              "label": "reboot pending",
+              "api": null,
+              "field": null,
+              "deviation": true,
+              "configurator_status": [
+                "differs from the Configurator"
+              ],
+              "configurator_reference": [
+                "tabs/setup_wizard/EscArt.svelte",
+                "tabs/setup_wizard/StepEscTelemetry.svelte"
+              ],
+              "additions": [],
+              "source": "src/rfsuite/app/pages/helicopter_setup/steps/escTelemetry.lua",
+              "expression": "rebootPending"
             }
           ]
         },
