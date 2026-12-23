@@ -382,7 +382,7 @@ return function(w)
       local set = rows[i].set
       rows[i].set = function(v)
         set(v)
-        if automatic() then w.buildRequested = true; w:rebuild() end
+        if automatic() then r.record = nil; w.buildRequested = true; w:rebuild() end
       end
     end
     return rows

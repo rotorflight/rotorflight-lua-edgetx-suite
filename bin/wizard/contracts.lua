@@ -1993,7 +1993,9 @@ return function(h)
     w.data.rc_config.rc_min_throttle,w.data.rc_config.rc_max_throttle=1100,1900
     local typed=step(w,"receiver")[4];w.buildRequested=nil
     typed.rows[4].set(0);check(not w.buildRequested,"W12 one limit at 0 is still a range of its own")
+    w.rx.record=true
     typed.rows[5].set(0);check(w.buildRequested,"W12 both limits typed to 0 bring up the automatic card")
+    check(not w.rx.record,"W12 and end a recording")
     c=step(w,"receiver");throttleCard=c[4]
     throttleCard.rows[2].set(1)
     eq(w.data.rc_config.rc_min_throttle,1041,"W12 manual starts from the automatic minimum")
@@ -3017,6 +3019,9 @@ return function(h)
     servo.mid,servo.rate=1500,333;w.buildRequested=nil
     tail.set(1);eq(servo.rate,200,"S07 a type of the same band is chosen")
     check(w.buildRequested,"S07 the placeholder leaves the list there, too")
+    servo.mid,servo.rate=1500,333;w.buildRequested=nil
+    c[2].rows[3].set(300);check(w.buildRequested,"S07 a rate set by hand takes the placeholder away")
+    w.buildRequested=nil;c[2].rows[3].set(280);check(not w.buildRequested,"S07 the next rate builds nothing")
   end)
   case("S03.detect-learns-the-on-position",function()
     local w=world();settle(w);w.data.boxids.box_ids={0,53,47};w.step=3
@@ -3079,7 +3084,7 @@ return function(h)
     -- Field widths on the 480 pixel wide screens and on 800x480: the text under the title, beside the
     -- Required badge, the status line, a value row.
     local fields={
-      {2,460,780,"modelPreparationShort","throttleQuick","throttleAutoText","rescueHelp","trainerHelp","plugServosShort",
+      {2,460,780,"modelPreparationShort","modelPreparationAlone","finishSafetyShort","throttleQuick","throttleAutoText","rescueHelp","trainerHelp","plugServosShort",
         "telemetryBatteryHint","connectBatteryHint","fullThrottleShort","stepChanged","receiverDoneHint"},
       {2,354,630,"armHelp"},
       {1,460,780,"switchToOn","armRequired","pendingRestart","throttleSwitchRange"},
@@ -6205,6 +6210,14 @@ return function(h)
     w:retry();menuSettle(w)
     if w.preparationCard then confirmCard(w) end
     check(w.rebootPending and not w.entryRebootGate,"S11 the reload shows no servo card")
+  end)
+  case("MODEL.card-names-the-servos-only-where-they-are-asked-for",function()
+    for step,summary in pairs({[2]=L.modelPreparationShort,[10]=L.modelPreparationShort,[13]=L.modelPreparationAlone}) do
+      local w=menuSettle(h.beginWorld({menu={getCurrentMenuId=function() return string.format("helicopter_setup_step_%02d_page",step) end}}))
+      eq(w.cards[1].summary,summary,"MODEL step "..step.." opened alone")
+    end
+    local w=menuSettle(h.beginWorld({menu={getCurrentMenuId=function() return "helicopter_setup_page" end}}))
+    eq(w.cards[1].summary,L.modelPreparationShort,"MODEL Complete setup")
   end)
   case("S15.motor-unplugged-holds-the-step",function()
     -- Walked into from Control directions, the step's own first card asks for the motor.

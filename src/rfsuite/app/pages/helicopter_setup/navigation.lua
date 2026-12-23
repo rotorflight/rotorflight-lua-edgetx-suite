@@ -177,7 +177,9 @@ function M.attach(w, ctx)
     -- Prepared before for this FC: a single step passes the card by itself once both state
     -- sensors are live. Complete setup always shows it.
     self.modelPreparationAuto = self.singleStep and self.history ~= nil and self.history.prepared == true
-    self.cards={self:cardDef(self.L.modelPreparationTitle,self.L.modelPreparationIntro.."\n"..self.L.modelPreparationHint.."\n"..
+    -- A step behind Connect servos opened on its own never asks for the servos to go in: its card leaves them out.
+    local behind = self.singleStep and self.step > 10
+    self.cards={self:cardDef(self.L.modelPreparationTitle,(behind and self.L.modelPreparationAlone or self.L.modelPreparationIntro).."\n"..self.L.modelPreparationHint.."\n"..
       self.L.activeModel..": "..self.activeModelName.."\n"..self.L.craftNameHint.."\n\n"..self.L.sensorsHint,{
       -- The flight controller's own name, set here once so every later screen can show it.
       { kind = "text", label = self.L.craftName, length = 16,
@@ -196,7 +198,7 @@ function M.attach(w, ctx)
     })}
     -- Six rows: they share the space above the status line on every screen.
     self.cards[1].fitRows,self.cards[1].dense=true,true
-    self.cards[1].summary=self.L.modelPreparationShort
+    self.cards[1].summary=behind and self.L.modelPreparationAlone or self.L.modelPreparationShort
     self.card,self.modelPreparationCard=1,true
     return true
   end

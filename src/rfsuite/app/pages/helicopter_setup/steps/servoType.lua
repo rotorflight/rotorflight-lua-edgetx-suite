@@ -114,12 +114,15 @@ return function(w)
         if not w.checks.unplugged then w.message = L.confirmCheck; return end
         local r = BAND_HZ[band(first())]
         if v < r.min or v > r.max then return end
+        local fresh = untouched(tail)
         for _, index in ipairs(members[tail]) do
           local servo = w.data.servo_configurations.servos[index]
           if servo.rate ~= v then servo.rate = v; w.rebootPending = true end
         end
         w:touch("servo_configurations", false, true)
         if w.refreshPulse then w.refreshPulse() end
+        -- The type list shows its placeholder for the firmware's own values alone.
+        if fresh ~= untouched(tail) then w.buildRequested = true; w:rebuild() end
       end }
   end
   -- The type to picture: the matched one, or for a hand-set rate the nearest type of its band.

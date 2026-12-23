@@ -34,6 +34,7 @@ return function(w)
       w:check("finish",L.finalCheck)
     })
   }
+  cards[#cards].summary = L.finishSafetyShort
   -- The two pages worth a look before the first flight. Going there leaves the setup the clean way.
   if type(w.openPage) == "function" then
     local before = w:cardDef(L.finishBeforeTitle, L.finishBeforeHint, {
