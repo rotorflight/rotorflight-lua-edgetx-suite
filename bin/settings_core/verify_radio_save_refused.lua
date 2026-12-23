@@ -52,6 +52,23 @@ prefs = radio.load()
 check(prefs.general.debug_level == "trace" and prefs.flightlog.min_seconds == 77, "the pilot's settings are still there", prefs.general.debug_level)
 check(radio.save(prefs) == true, "read again they can be saved")
 
+-- Still not listed at the first press, and there at the second.
+Stubs.clearCard()
+radio = session()
+prefs = radio.load()
+prefs.general.debug_level = "trace"
+assert(radio.save(prefs))
+radio = session()
+hidden = true
+prefs = radio.load()
+prefs.general.color_scheme = "dark"
+ok, why = radio.save(prefs)
+check(ok == false, "pressed while the card still does not list it: not stored", tostring(ok))
+hidden = false
+ok, why = radio.save(prefs)
+check(ok == false and why == "unread", "pressed again: not written over the settings that are there", tostring(ok) .. " " .. tostring(why))
+check(radio.load().general.debug_level == "trace", "the pilot's settings are still there", radio.load().general.debug_level)
+
 -- A card without the file, new: written, and written again.
 Stubs.clearCard()
 radio = session()
@@ -68,7 +85,8 @@ check(radio.save(prefs) == true, "and takes it later")
 
 -- A save the card refuses, and the page is left with Discard: the next save of another page does not carry it.
 local Common
-for _, case in ipairs({ { "refused", true }, { "unconfirmed", false } }) do
+for _, case in ipairs({ { "refused", true }, { "unconfirmed", false }, { nil, false, "unanswered" } }) do
+  case[3] = case[3] or case[1]
   Stubs.clearCard()
   radio, Common = session()
   prefs = radio.load()
@@ -80,10 +98,10 @@ for _, case in ipairs({ { "refused", true }, { "unconfirmed", false } }) do
   full = true
   Common.saveRadio(ctx, ui, "general", { color_scheme = "dark" })
   full = false
-  check(ui.dirty == true and ui.config.color_scheme == "dark", case[1] .. ": the page keeps the value", ui.config.color_scheme)
+  check(ui.dirty == true and ui.config.color_scheme == "dark", case[3] .. ": the page keeps the value", ui.config.color_scheme)
   Common.saveRadio(ctx, {}, "localizations", { temperature_unit = 1 })
   local stored = radio.load().general.color_scheme
-  check((stored ~= "dark") == case[2], case[1] .. ": what the next save of another page stores", stored)
+  check((stored ~= "dark") == case[2], case[3] .. ": what the next save of another page stores", stored)
 end
 Stubs.releaseCard()
 print(string.format("radio save refused: %d checks, %d failures", checks, failures))

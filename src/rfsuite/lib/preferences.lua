@@ -480,12 +480,11 @@ function M.save(prefs)
   if why then return false, why, "refused" end
   ensureUserDir(path)
 
-  -- From here on a file that is listed can be the one written here, also where the write is not confirmed.
-  local absent = prefs.absentAtLoad
-  prefs.absentAtLoad = nil
   local ok, err, disposition = store:save(path, prefs)
+  -- From here on a file that is listed can be the one written here, also where the write is not confirmed; not where the card
+  -- has taken nothing.
+  if ok or disposition ~= "refused" then prefs.absentAtLoad = nil end
   if not ok then
-    if disposition == "refused" then prefs.absentAtLoad = absent end
     logD("Preferences.save: FAILED to write %s: %s", path, tostring(err))
     return false, err, disposition
   end

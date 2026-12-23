@@ -483,11 +483,6 @@ end
 
 --- Which file on the card is the store at `path`, for everything that has to know:
 ---
---- Does the card list this store, or the former file beside it, with content? Asked of the directory alone, nothing is read.
-function M.listed(path)
-  return hasContent(path) or hasContent(M.legacyPath(path))
-end
-
 ---   "store"       the file under its own name, where it holds anything
 ---   "unread"      the same, or the unfinished file, but the card does not give it just now: nothing older
 ---                 may take its place
@@ -508,6 +503,11 @@ function M.whichFile(path)
   local former = M.legacyPath(path)
   if former ~= path and (fileExists(former) or hasContent(former)) then return "former" end
   return nil
+end
+
+--- Does the card list this store, or the former file beside it, with content? Asked of the directory alone, nothing is read.
+function M.listed(path)
+  return hasContent(path) or hasContent(M.legacyPath(path))
 end
 
 --- A store over one schema. `name` names the store in the file's header and in the chunk name
@@ -812,15 +812,15 @@ function Store:save(path, tbl, opts)
     local form = currentForm(path)
     if form == "unread" or (form == "unfinished" and not renameFile(tmp, path)) then
       emit("error", "%s: holds the store and could not be renamed to %s", tostring(tmp), tostring(path))
-      return false, "rename"
+      return false, "rename", "refused"
     end
   end
 
   local f, err = io.open(target, "w")
   if not f then
     emit("error", "%s: could not be opened for writing: %s", tostring(target), tostring(err))
-    -- This attempt never opened a file for writing. Callers that temporarily applied an edit
-    -- can undo it; the later failure exits cannot all establish that the edit is absent.
+    -- "refused": nothing of this save is on the card, so callers that temporarily applied an edit can undo it. The exits
+    -- behind the write that do not say so cannot tell: the new file may stand complete under its temporary name.
     return false, err or "io", "refused"
   end
   local wrote, writeErr = io.write(f, body)
@@ -833,7 +833,7 @@ function Store:save(path, tbl, opts)
       removeFile(tmp)
     end
     emit("error", "%s: could not be written: %s", tostring(target), tostring(writeErr or "short write"))
-    return false, writeErr or "write"
+    return false, writeErr or "write", atomic and not fileExists(tmp) and "refused" or nil
   end
 
   if atomic then

@@ -34,7 +34,7 @@ return function(M, ctx, ui, section, values, fields, options)
   end
   -- Not on the card: the values leave the table as well, or the next save of any page would write what the pilot has discarded.
   -- They stay on the page. Where the card's answer is open they may be on it, and stay in the table too.
-  if not ok and (disposition ~= "unconfirmed" or options and options.rollback) then
+  if not ok and (disposition == "refused" or options and options.rollback) then
     for key, entry in pairs(previous or {}) do ctx.preferences[section][key] = entry.value end
     if options and options.undo then options.undo() end
   end

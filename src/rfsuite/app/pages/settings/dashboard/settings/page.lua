@@ -569,11 +569,12 @@ function M.onSave(ctx)
       return (module.onSave(ctx)) -- one value: a second one would be a reason for the host
     end
     if type(module.write) == "function" then
+      local undo = Common.radioUndo(ctx.preferences)
       local okWrite = pcall(module.write, ctx)
       if not okWrite then
         return true
       end
-      Common.saveRadio(ctx)
+      Common.saveRadio(ctx, nil, nil, nil, nil, { undo = undo })
       return true
     end
   end
