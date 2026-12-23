@@ -10,7 +10,11 @@ end
 local Stubs = assert(loadfile("bin/accounting/stubs/edgetx.lua"))()
 local FILE = "RFSUITE/user/preferences."
 
-local hidden, full = false, false -- the card does not list the file; the card takes no write
+-- The card does not list the file (true: nor the temporary one beside it; "name": only the file itself); it takes no write.
+local hidden, full = false, false
+local function hides(path)
+  return hidden and string.find(path, FILE, 1, true) ~= nil and (hidden == true or string.find(path, "%.lua$") ~= nil)
+end
 local function session()
   _G.rfsuite = nil
   Stubs.install(".")
@@ -18,16 +22,24 @@ local function session()
   local open, stat = io.open, fstat
   io.open = function(path, mode, ...)
     if full and mode == "w" then return nil, "full" end
-    if hidden and string.find(path, FILE, 1, true) and mode ~= "w" then return nil, "not there" end
+    if mode ~= "w" and hides(path) then return nil, "not there" end
     return open(path, mode, ...)
   end
   _G.fstat = function(path, ...)
-    if hidden or not string.find(path, FILE, 1, true) then return stat(path, ...) end
+    if hides(path) then return nil end
+    if not string.find(path, FILE, 1, true) then return stat(path, ...) end
     local file = open(path, "rb")
     if not file then return nil end
     local size = file:seek("end")
     file:close()
     return { size = size }
+  end
+  -- As the radio's file system: no rename onto a name that exists, listed or not.
+  local move = rename
+  _G.rename = function(from, to, ...)
+    local there = open(to, "rb")
+    if there then there:close() return 8 end
+    return move(from, to, ...)
   end
   loadScript("/SCRIPTS/RFSUITE/core/lib/require.lua", "bt")()
   return _G.rfsuite.require("lib/preferences.lua"), _G.rfsuite.require("app/pages/settings/common.lua")
@@ -52,22 +64,26 @@ prefs = radio.load()
 check(prefs.general.debug_level == "trace" and prefs.flightlog.min_seconds == 77, "the pilot's settings are still there", prefs.general.debug_level)
 check(radio.save(prefs) == true, "read again they can be saved")
 
--- Still not listed at the first press, and there at the second.
+-- Still not listed at the first press, and there at the second. Also with the tool opened again in between.
+for _, case in ipairs({ { true }, { "name" }, { "name", true } }) do
+local label = (case[1] == true and "the file and the temporary one hidden" or "only the file hidden") .. (case[2] and ", opened again" or "")
 Stubs.clearCard()
 radio = session()
 prefs = radio.load()
 prefs.general.debug_level = "trace"
 assert(radio.save(prefs))
 radio = session()
-hidden = true
+hidden = case[1]
 prefs = radio.load()
 prefs.general.color_scheme = "dark"
 ok, why = radio.save(prefs)
-check(ok == false, "pressed while the card still does not list it: not stored", tostring(ok))
+check(ok == false, label .. ": pressed while the card still does not list it: not stored", tostring(ok))
+if case[2] then prefs = radio.load() end
 hidden = false
 ok, why = radio.save(prefs)
-check(ok == false and why == "unread", "pressed again: not written over the settings that are there", tostring(ok) .. " " .. tostring(why))
-check(radio.load().general.debug_level == "trace", "the pilot's settings are still there", radio.load().general.debug_level)
+check(ok == false and why == "unread", label .. ": pressed again: not written over the settings that are there", tostring(ok) .. " " .. tostring(why))
+check(radio.load().general.debug_level == "trace", label .. ": the pilot's settings are still there", radio.load().general.debug_level)
+end
 
 -- A card without the file, new: written, and written again.
 Stubs.clearCard()

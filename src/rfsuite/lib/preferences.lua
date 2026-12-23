@@ -412,13 +412,14 @@ function M.load()
   --                 and no save writes them over the file (M.save below). A file that is there and
   --                 broken gets none: it will not read any better later, and a save repairs it.
   --   absentAtLoad  no file was found: a fresh card, or one that did not list the file just now. Such
-  --                 a table is saved as long as the card still lists none; the dashboard reads the file
+  --                 a table, and one from a temporary file that could not take the real name, is saved as
+  --                 long as the card still lists none; the dashboard reads the file
   --                 again once the card lists it with content (widgets/dashboard/runtime.lua).
   if info.unread then
     prefs.loadError = "the file could not be read"
   elseif info.error and string.find(info.error, "CPU limit", 1, true) then
     prefs.loadError = info.error
-  elseif not info.found and not info.legacy then
+  elseif info.unsettled or not info.found and not info.legacy then
     prefs.absentAtLoad = true
   end
   M.settleInflight(prefs)
@@ -481,9 +482,9 @@ function M.save(prefs)
   ensureUserDir(path)
 
   local ok, err, disposition = store:save(path, prefs)
-  -- From here on a file that is listed can be the one written here, also where the write is not confirmed; not where the card
-  -- has taken nothing.
-  if ok or disposition ~= "refused" then prefs.absentAtLoad = nil end
+  -- Only a write that went through makes the file under the real name ours. After any other the new one stands under its
+  -- temporary name at most, and what the card lists later is the pilot's.
+  if ok then prefs.absentAtLoad = nil end
   if not ok then
     logD("Preferences.save: FAILED to write %s: %s", path, tostring(err))
     return false, err, disposition

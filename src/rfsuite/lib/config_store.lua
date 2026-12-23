@@ -568,6 +568,7 @@ end
 ---
 --- info.found      the file was there and carried something
 --- info.complete   every declared key was in the file (false also when it was not there)
+--- info.unsettled  read from the temporary file of a save, which could not take the real name
 --- info.unread     the card holds settings it did not give just now, so what is answered is older or the
 ---                 defaults, and must not be written in their place
 --- info.recovered  the file was picked up under its temporary name (see save below)
@@ -616,6 +617,7 @@ function Store:load(path, opts)
       -- name that exists, so the empty file goes first, as save does before its own rename.
       if fileExists(path) then removeFile(path) end
       if not renameFile(tmp, path) then
+        info.unsettled = true -- the real name may be taken by a file the card does not list just now
         emit("warn", "%s: could not finish the interrupted save", tostring(path))
       end
     end
