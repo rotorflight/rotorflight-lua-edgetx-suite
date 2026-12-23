@@ -494,10 +494,53 @@ local function watchWidget(now, sink)
   end
 end
 
+-- What a lost link ends, by the widget's own rule (tasks/events/runtime.lua): a link that has been
+-- down for LINK_LOST_SECONDS is a pack taken off, as far as anything here can tell, so the decoder and
+-- the teller start afresh for the next one. A shorter gap is a dropout in flight and changes nothing.
+-- Without this the teller keeps the last adjustment of the old pack and says nothing when the first one
+-- on the new pack repeats it, and the frame counters go on from the old flight controller's.
+--
+-- The radio does not call this script while a tool is open, so a pack changed meanwhile is a link this
+-- script never saw go. After a pause that long the teller starts afresh as well; the decoder sees such a
+-- gap itself (beginPass in telemetry_bg/drain.lua).
+local LINK_LOST_SECONDS = 2
+local linkDownSince = nil
+local linkEnded = true     -- nothing to reset before a link has been up
+local lastPassAt = nil
+
+local function linkIsDown()
+  if type(getRSSI) ~= "function" then return false end
+  local ok, rssi = pcall(getRSSI)
+  return ok and type(rssi) == "number" and rssi <= 0
+end
+
+local function resetTeller(why)
+  if Adjustments and type(Adjustments.reset) == "function" then Adjustments.reset() end
+  if Log then pcall(Log.emitf, "rfsuite.functions", "debug", "background: adjustment announcements start afresh, %s", why) end
+end
+
+local function watchLink(now)
+  local paused = lastPassAt ~= nil and (now - lastPassAt) >= LINK_LOST_SECONDS
+  lastPassAt = now
+  if paused then resetTeller("the script was paused") end
+
+  if not linkIsDown() then
+    linkDownSince, linkEnded = nil, false
+    return
+  end
+  if linkEnded then return end
+  linkDownSince = linkDownSince or now
+  if (now - linkDownSince) < LINK_LOST_SECONDS then return end
+  linkEnded = true
+  if Drain and type(Drain.reset) == "function" then Drain.reset() end
+  resetTeller("the link is down")
+end
+
 -- One pass after the start, with the decode and the teller each protected on their own
 -- (stepDone above).
 local function pass(now)
   refreshPreferences(now)
+  watchLink(now)
 
   if Drain then
     -- After the work, and only for a pass that took frames. What the other decoders need to

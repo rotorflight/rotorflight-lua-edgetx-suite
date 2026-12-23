@@ -386,6 +386,12 @@ function M.reset()
   state.functionChanged = false
   state.valueChanged = false
   state.changedAt = nil
+  -- An adjustment still being reported goes as well: the next flight controller's reports have to be
+  -- measured against its own, and one that is still standing then is joined when its row comes again. A
+  -- 0 is kept, since it says that nothing is being adjusted and the next report is the pilot's.
+  local suite = _G.rfsuite
+  local report = suite and suite.adjustmentReport
+  if type(report) == "table" and report[1] ~= 0 then suite.adjustmentReport = nil end
 end
 
 if root then root.adjustmentAnnouncer = M end

@@ -1,0 +1,222 @@
+-- Run from the repository root: lua5.3 bin/telemetry/verify_rfsbg_link_reset.lua
+--
+-- Drives the background function script (src/functions/rfsbg.lua) with the real drain, decoder table
+-- and adjustment teller through a lost link. Frames go in through crossfireTelemetryPop(); what comes
+-- out is what the teller hands to the audio module and the two frame counters on the radio.
+-- Stand-ins: the EdgeTX calls, the audio module, the preferences module.
+--
+-- The rule is the widget's (tasks/events/runtime.lua): a link that stays down for 2 s has ended the
+-- session, a shorter gap has not.
+--
+-- Checked:
+--   * a pack changed: the first adjustment on the new pack is announced, also when it repeats the last
+--     one of the old pack, and also when the link went while that one was still being reported;
+--   * the frame counters start again with the new pack, with no gap counted for its first frame;
+--   * a gap of 1 s changes nothing: no second announcement, the count goes on;
+--   * a gap of 3 s in one flight does not announce an adjustment that is still being reported again;
+--   * a pack changed while the radio held the script (a tool was open): announced as well;
+--   * a radio that answers no link strength runs as before;
+--   * the start without a link, and a long time without one, reset nothing over and over.
+-- Exit status: 0 green, 1 a FAIL line was printed.
+local checks, failures = 0, 0
+local function check(ok, label, detail)
+  checks = checks + 1
+  if not ok then
+    failures = failures + 1
+    print("FAIL " .. label .. (detail ~= nil and (": " .. tostring(detail)) or ""))
+  end
+end
+
+bit32 = {
+  band = function(a, b) return a & b end,
+  bor = function(a, b) return a | b end,
+  bxor = function(a, b) return a ~ b end,
+  lshift = function(a, n) return (a << n) & 0xFFFFFFFF end,
+  rshift = function(a, n) return (a & 0xFFFFFFFF) >> n end,
+  extract = function(a, f, w) return (a >> f) & ((1 << w) - 1) end,
+  btest = function(a, b) return (a & b) ~= 0 end,
+}
+
+local CORE = "/SCRIPTS/RFSUITE/core/"
+local PASS_TICKS = 5     -- 50 ms a cycle
+local ROW_TICKS = 20     -- the flight controller's adjustment row, every 200 ms here
+
+local function newWorld(opts)
+  opts = opts or {}
+  local w = { ticks = 1000, frames = {}, frameId = 0, nextRow = 0, adj = { 0, 0 }, rssi = 80,
+    rows = {}, spoken = {}, debugLines = {} }
+  _G.rfsuite = nil
+  getTime = function() return w.ticks end
+  getRSSI = not opts.noRssi and function() return w.rssi end or nil
+  local shm = {}
+  getShmVar = function(id) return shm[id] or 0 end
+  setShmVar = function(id, v) shm[id] = v end
+  crossfireTelemetryPop = function()
+    local f = table.remove(w.frames, 1)
+    if f then return 0x88, f end
+    return nil
+  end
+  setTelemetryValue = function(_, _, _, value, _, _, name) if name and name ~= "" then w.rows[name] = value end end
+  getValue = function(name) return w.rows[name] end
+  local standIns = {
+    ["lib/audio_playback.lua"] = { adjustmentAllowed = function() return true end,
+      playEventFile = function() end, playRawFile = function() end,
+      playNumber = function(n) w.spoken[#w.spoken + 1] = n end },
+    ["lib/preferences.lua"] = { load = function()
+      return { audio_events = { adjustment_events = true }, general = { debug_level = "debug" } }, true
+    end },
+    ["lib/log.lua"] = { emit = function() end, recording = function() return false end,
+      wanted = function(level) return level == "debug" end,
+      emitf = function(_, _, fmt, ...) w.debugLines[#w.debugLines + 1] = string.format(fmt, ...) end },
+  }
+  loadScript = function(path)
+    local relative = assert(string.match(path, "^" .. CORE .. "(.+)$"), "unexpected path: " .. tostring(path))
+    if standIns[relative] then
+      return function()
+        if relative == "lib/log.lua" then _G.rfsuite.Log = standIns[relative] end
+        return standIns[relative]
+      end
+    end
+    return loadfile("src/rfsuite/" .. relative)
+  end
+  local script = assert(loadfile("src/functions/rfsbg.lua"))()
+
+  -- `s` seconds with the link up and the flight controller sending its adjustment row.
+  function w:fly(s, fun, val)
+    self.rssi = 80
+    self.adj = { fun or 0, val or 0 }
+    for _ = 1, math.floor(s * 100 / PASS_TICKS + 0.5) do
+      self.ticks = self.ticks + PASS_TICKS
+      if self.ticks >= self.nextRow then
+        self.nextRow = self.ticks + ROW_TICKS
+        self.frameId = (self.frameId + 1) % 256
+        local f, v = self.adj[1], self.adj[2]
+        self.frames[#self.frames + 1] = { 0xC8, 12, self.frameId, 0x12, 0x20, f >> 8, f & 0xFF,
+          (v >> 24) & 0xFF, (v >> 16) & 0xFF, (v >> 8) & 0xFF, v & 0xFF }
+      end
+      script.run()
+    end
+  end
+  -- `s` seconds without a link, the script still running.
+  function w:lost(s)
+    self.rssi = 0
+    for _ = 1, math.floor(s * 100 / PASS_TICKS + 0.5) do
+      self.ticks = self.ticks + PASS_TICKS
+      script.run()
+    end
+  end
+  -- `s` seconds in which the radio does not call the script.
+  function w:paused(s) self.ticks = self.ticks + math.floor(s * 100 + 0.5) end
+  -- A fresh flight controller counts its frames from the start again.
+  function w:newPack() self.frameId = 0 end
+  function w:said(n)
+    local count = 0
+    for i = 1, #self.spoken do if self.spoken[i] == n then count = count + 1 end end
+    return count
+  end
+  function w:resets()
+    local count = 0
+    for i = 1, #self.debugLines do
+      if string.find(self.debugLines[i], "decoder state reset", 1, true) then count = count + 1 end
+    end
+    return count
+  end
+  return w
+end
+
+-- An adjustment made on the first pack: 0, then the function and its value for 3 s.
+local function firstPack(w)
+  w:fly(4)
+  w:fly(3, 5, 42)
+end
+
+do
+  local w = newWorld()
+  firstPack(w)
+  check(w:said(42) == 1, "control: the adjustment is announced on the first pack", w:said(42))
+  w:fly(3)
+  local count = w.rows["*Cnt"]
+  w:lost(5)
+  w:newPack()
+  w:fly(3)
+  check(w.rows["*Cnt"] < count, "pack changed: the frame count starts again", tostring(count) .. " -> " .. tostring(w.rows["*Cnt"]))
+  check(w.rows["*Skp"] == 0, "pack changed: no gap counted for the new pack's first frame", w.rows["*Skp"])
+  w:fly(3, 5, 42)
+  check(w:said(42) == 2, "pack changed: the same adjustment is announced again", w:said(42))
+end
+
+do
+  local w = newWorld()
+  firstPack(w)
+  w:lost(5)
+  w:newPack()
+  w:fly(3)
+  w:fly(3, 5, 42)
+  check(w:said(42) == 2, "pack changed while the report stood: announced again", w:said(42))
+end
+
+do
+  local w = newWorld()
+  firstPack(w)
+  w:fly(3)
+  local count = w.rows["*Cnt"]
+  w:lost(1)
+  w:fly(3)
+  check(w.rows["*Cnt"] > count, "a gap of 1 s: the frame count goes on", tostring(count) .. " -> " .. tostring(w.rows["*Cnt"]))
+  check(w:resets() == 0, "a gap of 1 s: nothing is reset", w:resets())
+end
+
+do
+  local w = newWorld()
+  firstPack(w)
+  w:lost(1)
+  w:fly(2, 5, 42)
+  check(w:said(42) == 1, "a gap of 1 s: a report still standing is not announced again", w:said(42))
+end
+
+do
+  local w = newWorld()
+  firstPack(w)
+  w:lost(3)
+  w:fly(2, 5, 42)
+  check(w:said(42) == 1, "a gap of 3 s in one flight: a report still standing is not announced again", w:said(42))
+  w:fly(3)
+  w:fly(3, 5, 43)
+  check(w:said(43) == 1, "a gap of 3 s in one flight: the next adjustment is announced", w:said(43))
+end
+
+for _, standing in ipairs({ false, true }) do
+  local w = newWorld()
+  firstPack(w)
+  if not standing then w:fly(3) end
+  w:paused(20)
+  w:newPack()
+  w:fly(3)
+  w:fly(3, 5, 42)
+  check(w:said(42) == 2, "pack changed while a tool was open" .. (standing and ", the report standing" or "")
+    .. ": announced again", w:said(42))
+end
+
+do
+  local w = newWorld({ noRssi = true })
+  firstPack(w)
+  w:lost(5)
+  w:fly(3)
+  w:fly(3, 5, 43)
+  check(w:said(42) == 1 and w:said(43) == 1, "no link strength to ask for: runs as before",
+    w:said(42) .. "/" .. w:said(43))
+end
+
+do
+  local w = newWorld()
+  w:lost(30)
+  check(w:resets() == 0, "a start without a link: nothing to reset", w:resets())
+  firstPack(w)
+  check(w:said(42) == 1, "a start without a link: the first adjustment is announced", w:said(42))
+  w:fly(3)
+  w:lost(60)
+  check(w:resets() == 1, "a minute without a link: reset once", w:resets())
+end
+
+print(string.format("%d checks, %d failures", checks, failures))
+if failures > 0 then os.exit(1) end
