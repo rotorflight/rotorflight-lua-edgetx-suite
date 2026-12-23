@@ -337,8 +337,8 @@ number, for a release of the suite alone (`2.4.0.1`); `RC` is the number of a re
 one at 0 is not shown.
 
 Give the release tag the same version: `release/2.4.0-RC1`, `release/2.4.0`, `release/2.4.0.1`. The tag names the
-archives, the title and the notes; the installed suite shows the version in `version.lua`. Nothing compares the two. A
-tag with a suffix is published as a Release Candidate, without one as a Release. The notes are the section of
+archives, the title and the notes; the installed suite shows the version in `version.lua`. Nothing compares the two. The
+title says Release Candidate for a tag with a suffix, and Release for one without. The notes are the section of
 `Releases.md` headed exactly like the version in the tag, so each candidate has a section of its own; a `release/*` tag
 whose section is missing or empty stops before anything is built.
 
