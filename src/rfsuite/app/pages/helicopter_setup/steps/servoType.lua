@@ -29,21 +29,22 @@ return function(w)
   -- waits for that: a rate the servo is not made for can destroy it. A pilot who wants exactly these values says
   -- so with Custom. Any other stored setting counts as chosen.
   local KEPT = { [true] = "tailServoKept", [false] = "swashServosKept" }
-  local function untouched(tail)
-    if w.checks[KEPT[tail]] or #members[tail] == 0 then return false end
+  local function factory(tail)
+    if #members[tail] == 0 then return false end
     for _, index in ipairs(members[tail]) do
       local s = w.data.servo_configurations.servos[index]
       if s.mid ~= 1500 or s.rate ~= 333 then return false end
     end
     return true
   end
+  local function untouched(tail) return not w.checks[KEPT[tail]] and factory(tail) end
   local function apply(tail, kind)
     if not w.checks.unplugged then w.message = L.confirmCheck; return end
     local preset = TYPES[group(tail)][kind]
     if not preset then w.message=L.servoHzQuick;return end
     if w.logDebug then w:log("debug", "servo type %s on %s", preset.key, group(tail)) end
     local bandChanged
-    local fresh = untouched(tail)
+    local fresh = factory(tail)
     for _, index in ipairs(members[tail]) do
       do
         local servo = w.data.servo_configurations.servos[index]
@@ -106,13 +107,13 @@ return function(w)
         return kind
       end,
       set = function(v)
-        local fresh = untouched(tail)
+        local fresh, kept = untouched(tail), w.checks[KEPT[tail]]
         if v < custom and values[v] then apply(tail, v) end
         if v == custom then
           if fresh then w.checks[KEPT[tail]] = "values" end
         elseif values[v] and unplugged() then w.checks[KEPT[tail]] = true end
-        -- The placeholder leaves the list with the first choice.
-        if fresh and not untouched(tail) then w.buildRequested = true; w:rebuild() end
+        -- The placeholder leaves the list with the first choice, and the caption follows a Custom taken back.
+        if kept ~= w.checks[KEPT[tail]] then w.buildRequested = true; w:rebuild() end
       end }
   end
   -- The frame rate by hand, within the band the group is on. Writes every servo of the group.

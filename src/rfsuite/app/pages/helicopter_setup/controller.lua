@@ -710,7 +710,7 @@ function M.new(runtime, transport, mathModule, labels)
   -- "blades removed" answer or a finished calibration never carries into a new visit.
   function w:resetVisit(step)
     if self.logTrace then self:log("trace", "visit %s reset", STEPS[step]) end
-    local owned = ({ [1] = {"orientation", "unplugged", "blades"}, [10] = {"connected"}, [12] = {"motorDirection", "escBlades"},
+    local owned = ({ [1] = {"orientation", "unplugged", "blades"}, [7] = {"swashServosKept", "tailServoKept"}, [10] = {"connected"}, [12] = {"motorDirection", "escBlades"},
       [13] = {"servoUp0", "servoUp1", "servoUp2", "servoCentre0", "servoCentre1", "servoCentre2", "servoCentre3"},
       [14] = {"control1", "control2", "control4"}, [15] = {"motorUnplugged", "level", "bladeZero"}, [16] = {"pitch", "bladesBoom"},
       [17] = {"tailCentre", "tailDirection"}, [18] = {"gyro1", "gyro2", "gyro3"}, [19] = {"finish"} })[step]

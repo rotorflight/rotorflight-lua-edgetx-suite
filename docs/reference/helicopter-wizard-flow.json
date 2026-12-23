@@ -5,7 +5,7 @@
   "inputs": {
     "bin/wizard/source-map.json": "c4cc0185cbf9644c6750654e77d21a0f01759db0ad0a1ab9dad4c1ba490fedbe",
     "src/rfsuite/app/pages/helicopter_setup/attitude_view.lua": "1750296f3f160c4c328b331cf34673bb803e936266f19712698dac996c6ea56a",
-    "src/rfsuite/app/pages/helicopter_setup/controller.lua": "e3e14c016ecbf5b7761466d79ca5ab4e6288779e4dca1d0c36d793e252e78966",
+    "src/rfsuite/app/pages/helicopter_setup/controller.lua": "43ef0c8d3e89cbeb7c7453cea1efdc29a47dbc6d9a38f1effcb22745d0e198d2",
     "src/rfsuite/app/pages/helicopter_setup/diagrams.lua": "632a4b83778b59aff2d452005be884114472e6f16ff0f8bb832743e093203a1e",
     "src/rfsuite/app/pages/helicopter_setup/elrs_link.lua": "4accd43d44b95d3a8f5a853d85149fdb07bc26f8ae2d69f39b9f789f3fb7cd6d",
     "src/rfsuite/app/pages/helicopter_setup/esc_link.lua": "532fdca33b26f78b2120756d80870ada8d318bf718592948564fa6e4e6099d36",
@@ -14,9 +14,9 @@
     "src/rfsuite/app/pages/helicopter_setup/help.lua": "210bc647674c7bdf88e1ac00cf623c53858bb0721623f089caa1f95465ac2c46",
     "src/rfsuite/app/pages/helicopter_setup/history.lua": "7a5378a01b8bb4ca80a7a367b7e02978fda35c7cf7f54625ae89ebf57eace9e2",
     "src/rfsuite/app/pages/helicopter_setup/history_store.lua": "4fddb757f91ab30116513d2b71938690b9f2af5ba8383aff15cd60f88d1ffbfa",
-    "src/rfsuite/app/pages/helicopter_setup/labels.lua": "e778f53365a59d410df49986496746287e1d8712ccb2bbcf975e848012506706",
+    "src/rfsuite/app/pages/helicopter_setup/labels.lua": "cc422dffb3065d7b77b92df70c6cca0d7c44f68c8a196f12e262e1aa0bf02360",
     "src/rfsuite/app/pages/helicopter_setup/math.lua": "85b924a487974a01c935334b7a7f780724db2126277697b072f48cab4695a857",
-    "src/rfsuite/app/pages/helicopter_setup/navigation.lua": "887875924177b92a65759f0518043209ba6a64e4c6935f54f68b8e02f30f4924",
+    "src/rfsuite/app/pages/helicopter_setup/navigation.lua": "1f1b0e82aa66fdfccbc42dd7780571f3e03d877331790b6d56e9c8f64bfd0086",
     "src/rfsuite/app/pages/helicopter_setup/page.lua": "8fb3d1883eba913184b840b997ce19cadc938c85c18caa5b9e914b19b90aa5e2",
     "src/rfsuite/app/pages/helicopter_setup/power_cards.lua": "2ba4097e9b25d9f4b4a9c19ab692f9b11165a04d48f4a91b5e067546b615aa05",
     "src/rfsuite/app/pages/helicopter_setup/servo_grid.lua": "ee93a8f97bdf75d503b4be0f84e78b9531a3d3b875f9f76d5fcf7ce5444877f5",
@@ -34,7 +34,7 @@
     "src/rfsuite/app/pages/helicopter_setup/steps/rates.lua": "301a240de5b9c9961c1cf040fbac2a4d06a050704a3d0d0dcb45ef8bda6490d4",
     "src/rfsuite/app/pages/helicopter_setup/steps/receiver.lua": "086362dbb8a9157fa8d6a5116e6c48e6edbca514c835074c38e95367d91b6809",
     "src/rfsuite/app/pages/helicopter_setup/steps/sensors.lua": "a6d4e469340696022acfd8ed5008961f6fd953f27164518737741d658c2822d7",
-    "src/rfsuite/app/pages/helicopter_setup/steps/servoType.lua": "4dc04c657509f2827673612d72faa8bfe2cb9988822efad586cbfa9098ac2386",
+    "src/rfsuite/app/pages/helicopter_setup/steps/servoType.lua": "4ece7f3365f591323f035c792155b5a2d612aae89a358c98c3d5d47efdd4f60d",
     "src/rfsuite/app/pages/helicopter_setup/steps/servos.lua": "195e92f50d8ac5dc88124f1f7483ee2ca7c86ef91bd02ffbaf303cb303ffc4b2",
     "src/rfsuite/app/pages/helicopter_setup/steps/swash.lua": "fce6fd1478b723edb24e4cd710187b567162b47254e46807a8f1a28c261d22be",
     "src/rfsuite/app/pages/helicopter_setup/steps/tail.lua": "918ff62ce8f30cfdb50a392b9dc2c0c04b299623d972df1dbf8e6a9f4c39678b",
@@ -46,7 +46,7 @@
     "src/rfsuite/app/pages/setup/power/battery/page.lua": "1c296ee1e6ea81f48526a8b506826c9b069437de00db752b3a5fbf3e994b8459",
     "src/rfsuite/app/pages/setup/power/smartfuel/page.lua": "c2a77ed39517f3d50274ddeca9604052970d5810fdcc2ceae5f198f237981826",
     "src/rfsuite/app/pages/setup/power/sources/page.lua": "3f35c2fb3a9913de1c44e835f7a16e1560863f6baa5425fbcea2f268f6f4a565",
-    "src/rfsuite/i18n/en.lua": "8b4b32374322419720efc5c479511cdb5da67a3e06aac898de8c160d22da8daf",
+    "src/rfsuite/i18n/en.lua": "c221bae890fa0f07df075c16bc35c7b4c9565d667580268e15fe65b8deac32a0",
     "src/rfsuite/lib/esc_params.lua": "2a9f2fb0fd6f762ef396ed20da5a48081a5583687bb2803b870a34ca2635eeaf",
     "src/rfsuite/lib/governor_fields.lua": "2c7407a6d75e7b00de9002dbb4be49696a6a3468b2d76013e1998549a2932a3c",
     "src/rfsuite/lib/power_fields.lua": "2204f3bd87281732a784d9aacd45a432d91cd3ab99a7a649c5976192c345c41e",
@@ -4746,7 +4746,7 @@
               ],
               "additions": [],
               "source": "src/rfsuite/app/pages/helicopter_setup/steps/servoType.lua",
-              "expression": "{ kind = \"choice\" , label = L . cyclicServos , enabled = unplugged , values = string . format ( L . servoSpec , first . mid , first . rate ) , allowUnset = true , get = function ( ) if untouched ( false ) then return 0 end local kind = current ( false ) if kind == 0 and uniform ( false ) then return # string . format ( L . servoSpec , first . mid , first . rate ) end if w . checks [ KEPT [ false ] ] == \"values\" then return # string . format ( L . servoSpec , first . mid , first . rate ) end return kind end , set = function ( v ) local fresh = untouched ( false ) if v < # string . format ( L . servoSpec , first . mid , first . rate ) and string . format ( L . servoSpec , first . mid , first . rate ) [ v ] then apply ( false , v ) end if v == # string . format ( L . servoSpec , first . mid , first . rate ) then if fresh then w . checks [ KEPT [ false ] ] = \"values\" end elseif string . format ( L . servoSpec , first . mid , first . rate ) [ v ] and unplugged ( ) then w . checks [ KEPT [ false ] ] = true end if fresh and not untouched ( false ) then w . buildRequested = true ; w : rebuild ( ) end end }"
+              "expression": "{ kind = \"choice\" , label = L . cyclicServos , enabled = unplugged , values = string . format ( L . servoSpec , first . mid , first . rate ) , allowUnset = true , get = function ( ) if untouched ( false ) then return 0 end local kind = current ( false ) if kind == 0 and uniform ( false ) then return # string . format ( L . servoSpec , first . mid , first . rate ) end if w . checks [ KEPT [ false ] ] == \"values\" then return # string . format ( L . servoSpec , first . mid , first . rate ) end return kind end , set = function ( v ) local fresh , kept = untouched ( false ) , w . checks [ KEPT [ false ] ] if v < # string . format ( L . servoSpec , first . mid , first . rate ) and string . format ( L . servoSpec , first . mid , first . rate ) [ v ] then apply ( false , v ) end if v == # string . format ( L . servoSpec , first . mid , first . rate ) then if fresh then w . checks [ KEPT [ false ] ] = \"values\" end elseif string . format ( L . servoSpec , first . mid , first . rate ) [ v ] and unplugged ( ) then w . checks [ KEPT [ false ] ] = true end if kept ~= w . checks [ KEPT [ false ] ] then w . buildRequested = true ; w : rebuild ( ) end end }"
             },
             {
               "kind": "pilot sets",
@@ -5029,7 +5029,7 @@
               ],
               "additions": [],
               "source": "src/rfsuite/app/pages/helicopter_setup/steps/servoType.lua",
-              "expression": "{ kind = \"choice\" , label = L . tailServo , enabled = unplugged , values = string . format ( L . servoSpec , first . mid , first . rate ) , allowUnset = true , get = function ( ) if untouched ( true ) then return 0 end local kind = current ( true ) if kind == 0 and uniform ( true ) then return # string . format ( L . servoSpec , first . mid , first . rate ) end if w . checks [ KEPT [ true ] ] == \"values\" then return # string . format ( L . servoSpec , first . mid , first . rate ) end return kind end , set = function ( v ) local fresh = untouched ( true ) if v < # string . format ( L . servoSpec , first . mid , first . rate ) and string . format ( L . servoSpec , first . mid , first . rate ) [ v ] then apply ( true , v ) end if v == # string . format ( L . servoSpec , first . mid , first . rate ) then if fresh then w . checks [ KEPT [ true ] ] = \"values\" end elseif string . format ( L . servoSpec , first . mid , first . rate ) [ v ] and unplugged ( ) then w . checks [ KEPT [ true ] ] = true end if fresh and not untouched ( true ) then w . buildRequested = true ; w : rebuild ( ) end end }"
+              "expression": "{ kind = \"choice\" , label = L . tailServo , enabled = unplugged , values = string . format ( L . servoSpec , first . mid , first . rate ) , allowUnset = true , get = function ( ) if untouched ( true ) then return 0 end local kind = current ( true ) if kind == 0 and uniform ( true ) then return # string . format ( L . servoSpec , first . mid , first . rate ) end if w . checks [ KEPT [ true ] ] == \"values\" then return # string . format ( L . servoSpec , first . mid , first . rate ) end return kind end , set = function ( v ) local fresh , kept = untouched ( true ) , w . checks [ KEPT [ true ] ] if v < # string . format ( L . servoSpec , first . mid , first . rate ) and string . format ( L . servoSpec , first . mid , first . rate ) [ v ] then apply ( true , v ) end if v == # string . format ( L . servoSpec , first . mid , first . rate ) then if fresh then w . checks [ KEPT [ true ] ] = \"values\" end elseif string . format ( L . servoSpec , first . mid , first . rate ) [ v ] and unplugged ( ) then w . checks [ KEPT [ true ] ] = true end if kept ~= w . checks [ KEPT [ true ] ] then w . buildRequested = true ; w : rebuild ( ) end end }"
             },
             {
               "kind": "pilot sets",

@@ -126,6 +126,7 @@ return {
         motorOffTitle = "Motor abgesteckt",
         motorOffHint = "Hauptmotor abstecken: er bleibt bis zum Abschluss ab. Zum Messen dienen die Blätter, eine Markierung am Rotorkopf oder ein Messgerät direkt am Blatthalter.",
         motorUnplugged = "Motor abgesteckt",
+        mainMotorUnplugged = "Hauptmotor abgesteckt",
         bladeZeroTitle = "Blätter auf null",
         bladeZeroHint = "Bei ebener Taumelscheibe die Blattanlenkungen stellen, bis jedes Blatt 0 Grad zeigt.",
         bladeZero = "Blattwinkel ist 0 Grad",

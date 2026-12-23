@@ -110,7 +110,7 @@ function M.attach(w, ctx)
   function w:standalonePreparation()
     if not self.singleStep and self.preparationStep ~= self.step then return false end
     return (self.step > 1 and self.step < 10) or self.step == 11 or (self.step >= 13 and self.step <= 16) or
-      (self.step == 17 and not self:motorised()) or self.step == 18
+      self.step == 17 or self.step == 18
   end
   -- A prerequisite row: the packed sensor is live, missing after four reads, or still being checked.
   function w:sensorState(value)
@@ -215,7 +215,11 @@ function M.attach(w, ctx)
   function w:buildPreparation()
     if self:standalonePreparation() and not self.preparationDone then
       local rows = {}
-      for i, key in ipairs(self:preparationKeys()) do rows[i] = self:check(key, self.L[QUESTIONS[key]]) end
+      -- With a motorised tail there are two motors, and the tail's is the one step 17 tests.
+      local two = (self.step == 17 or self.step == 18) and self:motorised()
+      for i, key in ipairs(self:preparationKeys()) do
+        rows[i] = self:check(key, two and key == "motorUnplugged" and self.L.mainMotorUnplugged or self.L[QUESTIONS[key]])
+      end
       if self.logTrace then self:log("trace", "preparation card, step %s", self.step) end
       self.cards = {self:cardDef(self.L.prepareStep, self.L.prepareStepHint, rows)}
       self.card, self.preparationCard = 1, true

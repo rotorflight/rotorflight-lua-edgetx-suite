@@ -126,6 +126,7 @@ return {
         motorOffTitle = "Motor unplugged",
         motorOffHint = "Unplug the main motor: it stays off until Finish. Measuring takes the blades, a marking on the rotor head, or a gauge directly on the blade grip.",
         motorUnplugged = "Motor unplugged",
+        mainMotorUnplugged = "Main motor unplugged",
         bladeZeroTitle = "Blades at zero",
         bladeZeroHint = "With the swash level, set the blade links until each blade reads 0 degrees.",
         bladeZero = "Blade pitch is 0 degrees",

@@ -6260,6 +6260,8 @@ return function(h)
     eq(w.message,L.tailServoTypeMissing,"S07 the status line says what is missing")
     rows[2].set(2);menuSettle(w);w.card=#w.cards;w:next();menuSettle(w)
     eq(w.step,8,"S07 a type moves on");eq(servo.rate,333,"S07 the chosen type is kept")
+    w,servo,rows=visit(1500,333);rows[2].set(1);menuSettle(w)
+    check(servo.mid==1520 and servo.rate==200,"S07 a type of the same band sets the tail's centre, too")
     w,servo,rows=visit(1500,333);rows[3].set(300);rows[3].set(333);menuSettle(w);w.card=#w.cards;w:next();menuSettle(w)
     eq(w.step,8,"S07 a frame rate set by hand moves on, also back at 333 Hz")
     -- A pilot who sets up a helicopter again is not held: whatever he set before counts.
@@ -6279,6 +6281,39 @@ return function(h)
     w=visit(1500,333);w.data.mixer_config.tail_rotor_mode=1
     w.buildRequested=true;w:rebuild();menuSettle(w);w.card=#w.cards;w:next();menuSettle(w)
     eq(w.step,8,"S07 a motorised tail has nothing to choose")
+  end)
+  case("S17-S18.motorised-tail-names-the-main-motor",function()
+    for _,step in ipairs({17,18}) do
+      local w=openMenu("helicopter_setup_page")
+      w.data.mixer_config.tail_rotor_mode=1
+      w:openStepMenu();w:jumpToStep(step);menuSettle(w)
+      check(w.preparationCard,"S"..step.." with a motorised tail asks first")
+      eq(w.cards[1].rows[1].label,L.mainMotorUnplugged,"S"..step.." it names the main motor")
+      eq(#w.cards[1].rows,3,"S"..step.." and asks for blades and servo settings")
+      w:next();menuSettle(w);check(w.preparationCard,"S"..step.." nothing opens before the answers")
+      confirmCard(w);check(not w.preparationCard and not w.bladesOff,"S"..step.." the motor test keeps its own blades switch")
+    end
+  end)
+  case("S07.a-choice-ends-with-discard-and-visit",function()
+    local w=openStep("jumped",7);local servos=w.data.servo_configurations.servos
+    for i=0,3 do servos[i].mid,servos[i].rate=1500,333 end
+    for i=0,3 do w.saved.servo_configurations.servos[i].mid,w.saved.servo_configurations.servos[i].rate=1500,333 end
+    w.buildRequested=true;w:rebuild();menuSettle(w)
+    w.cards[1].rows[2].set(2);menuSettle(w);eq(w.cards[1].rows[2].get(),2,"S07 a type is chosen")
+    w:back();check(w.confirmExit,"S07 Back offers Save or Discard")
+    w:resolveExit(false);menuSettle(w);eq(w.step,6,"S07 discarded, one step back")
+    if w.preparationCard then confirmCard(w) end
+    w:openStepMenu();w:jumpToStep(7);menuSettle(w);confirmCard(w)
+    eq(w.data.servo_configurations.servos[0].rate,333,"S07 the discarded rate is gone")
+    eq(w.cards[1].rows[2].get(),0,"S07 and the choice with it")
+    w:next();menuSettle(w);eq(w.card,1,"S07 the card waits again")
+    -- Custom first, then a type after all: the type's own centre, and a caption that says so.
+    local rows=w.cards[1].rows
+    rows[2].set(#rows[2].values);menuSettle(w)
+    check(string.find(w.cards[1].caption(),L.servoCustom,1,true)~=nil,"S07 Custom is the caption")
+    w.cards[1].rows[2].set(3);menuSettle(w)
+    eq(w.data.servo_configurations.servos[0].mid,1520,"S07 a type after Custom sets its centre")
+    check(string.find(w.cards[1].caption(),L.servoHiendDigital,1,true)~=nil,"S07 and the caption names it")
   end)
   case("S07.waits-for-a-swash-servo-choice",function()
     local function visit(mid,rate,w)
@@ -6304,6 +6339,15 @@ return function(h)
       w=visit(own[1],own[2]);w:next();menuSettle(w)
       eq(w.card,2,"S07 a swash stored with "..own[1].." us at "..own[2].." Hz counts as chosen")
     end
+    -- A centre the pilot trimmed survives a new type of the same band, on all servos of the group, also where only
+    -- one of them was trimmed; and so does the one trimmed after the type was chosen.
+    w,servos,rows=visit(1512,333);rows[2].set(2);menuSettle(w)
+    for i=0,2 do eq(servos[i].mid,1512,"S07 a new type keeps the trimmed centre of servo "..(i+1));eq(servos[i].rate,165,"S07 and sets its rate") end
+    w,servos,rows=visit(1500,333);servos[2].mid=1493;rows[2].set(2);menuSettle(w)
+    eq(servos[2].mid,1493,"S07 one trimmed servo keeps its centre")
+    eq(servos[0].mid,1500,"S07 and the servos beside it theirs")
+    w,servos,rows=visit(1500,333);rows[2].set(2);menuSettle(w);servos[0].mid=1531;w.cards[1].rows[2].set(1);menuSettle(w)
+    eq(servos[0].mid,1531,"S07 a centre trimmed after the first choice survives the next one")
     w,servos,rows=visit(1500,333);servos[1].rate=165;w:next();menuSettle(w)
     eq(w.card,2,"S07 swash servos that differ hold nothing")
     w,servos,rows=visit(1500,333);rows[2].set(#rows[2].values);menuSettle(w)

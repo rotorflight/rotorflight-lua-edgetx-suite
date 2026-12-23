@@ -26,6 +26,7 @@ local L = {
   motorOffTitle = "@i18n(app.modules.helicopter_setup.motorOffTitle)@",
   motorOffHint = "@i18n(app.modules.helicopter_setup.motorOffHint)@",
   motorUnplugged = "@i18n(app.modules.helicopter_setup.motorUnplugged)@",
+  mainMotorUnplugged = "@i18n(app.modules.helicopter_setup.mainMotorUnplugged)@",
   bladeZeroTitle = "@i18n(app.modules.helicopter_setup.bladeZeroTitle)@",
   bladeZeroHint = "@i18n(app.modules.helicopter_setup.bladeZeroHint)@",
   bladeZero = "@i18n(app.modules.helicopter_setup.bladeZero)@",
