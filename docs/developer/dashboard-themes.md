@@ -177,7 +177,8 @@ nothing at runtime except what they both read off the state table.
 A reload that moves to another theme is spread over two logic ticks of the widget's background
 work: the module is loaded on the first — with the shared modules of the new theme — and the
 readings its boxes and `sources` name are collected, with the first snapshot of them, on the next;
-where that tick reads the telemetry and the one after it will not, one tick later, and where every
+where that tick reads the telemetry while ticks come closer together than the read interval, or
+reads as the first tick after a scene build (never two ticks in a row), on a later tick, and where every
 tick reads (ticks half a second or more apart) beside the read rather than wait without end. No
 scene is queued in between. A phase change within one theme loads in one tick. A reload that
 falls due in the tick that reads the telemetry, or in the one that brought the model's preferences
@@ -910,9 +911,9 @@ What a store answers is not for the screen. A refused write comes back as a toke
 which is the file's path followed by `file error`; the model's store adds `unavailable` and
 `missing_mcu_id`. `onSave` therefore shows the sentence `DashboardLib.saveFailureReason(i18n, err,
 modelStore)` maps the answer to, with `modelStore` true for the answer of the model's store:
-`unavailable` from the model's store reads as `model_store_unavailable` (*model settings store
-not available*), `missing_mcu_id` as `model_store_missing` (*Connect the flight controller to save
-this model's settings*), and every other answer of either store as `store_write_failed` (*the
+`unavailable` from the model's store reads as `model_store_unavailable` (*This model's settings could
+not be opened for saving*), `missing_mcu_id` as `model_store_missing` (*Connect the flight controller to save
+this model's settings*), and every other answer of either store as `store_write_failed` (*The
 settings file could not be written to the SD card*), all under
 `app.pages.settings_dashboard_settings`. The *Theme* page reports its two stores the same way. The settings page refuses a model-scope
 save without a model to edit before `onSave` runs, so a module is not asked to save the model

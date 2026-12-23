@@ -31,8 +31,10 @@ decoder](background-decoder.md) running:
 ```
 
 That is the name set in the flight controller — the one the *Synchronize Model Name* setting
-puts on the radio's model — and not the name of the radio model. It is written again whenever
-it changes, and not otherwise.
+puts on the radio's model — and not the name of the radio model. When the reported name changes,
+the suite reads the model's file again and stores the name beside the other settings it holds.
+If the file cannot be read, or another writer has changed the stored name since the connection
+read it, the suite leaves the file alone. The next connection reads the current settings first.
 
 **A flight controller that has no name set gets no such line.** The suite does not invent one,
 because a placeholder in the file could not be told apart from a helicopter actually called

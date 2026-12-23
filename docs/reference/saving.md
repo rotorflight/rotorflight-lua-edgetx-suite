@@ -15,11 +15,18 @@ saved** and explains that the complete configuration must be read first. It queu
 page writes nor the host EEPROM commit. Wait for loading to finish, or use **Reload** to try
 again. A reload invalidates the previous completion until its own reads succeed.
 
+**The pages move to this shared save in groups.** These do not follow all of this page yet: *Flight Tuning* (but Auto Level), *Copy Profiles* and *Select Profile*; *Setup* > *Configuration*, *Radio Config*, *Accelerometer*, *Alignment*, *GPS*, *Telemetry*, *Ports* and *Controls*; *Setup* > *Mixer*, *Servos*, *Governor* and *ESC & Motors* with the ESC tools; *Model*, *Power* (but Preferences), *Alerts* and the audio events; the dashboard's settings, its themes, the in-flight set-up and the battery pick. Until they do, they read and write as before. What this page says about reading again by itself, about asking the flight controller which profile is active or who it is, about reading a written record back, about merging into the model's file and about a write that waits for another does not hold for them.
+
 The check also runs after a save confirmation, immediately before the deferred save executes.
 A page change cancels that pending save and reports **Not saved**, asking you to return to the
 page and save again. Arming continues to prevent FC writes. Both checks of the arming state use
 the configured warning style: the notice, or the transient banner when the armed warning is
 disabled. Local radio settings do not need an FC read and keep their existing save behaviour.
+
+Radio settings pages use the same save notice. **Saved** confirms that the settings were
+written and closes automatically. **Not saved** explains the refusal and stays open until
+acknowledged. An unconfirmed write is identified as such. Every Save writes the file, also where no value
+was changed.
 
 ## Confirming a save
 
@@ -53,29 +60,64 @@ and press Save again: it asks again, without the longer wait
 the suite keeps between its own identity reads after a failure. Where the flight controller has
 not identified itself at all since the link came up, Save works as before, without this check.
 
-On pages whose values belong to one PID or rate profile (Tail Rotor has a check of its own, see
-*When the profile changes under an open page*), the active profile is checked again after
-that answer and once more just before the first write is sent, from the same source as the check
-when Save is pressed (see *When the profile changes under an open page*). The write leaves the radio
-in several parts, and the flight controller acts on it only when the last part arrives, so the check
-is repeated each time a part is handed over, including a part the radio was too busy to take at
+On pages whose values belong to one PID or rate profile, the flight controller is asked for its
+active profile before the write, even on a radio without live profile sensors. The write leaves the radio
+in several parts, and the flight controller acts on it only when the last part arrives, so any live
+profile sensor is checked each time a part is handed over, including a part the radio was too busy to take at
 once, until the last part has left. If one of these checks shows another profile, nothing is saved
 and the notice says that the flight controller changed profile. They are checks at those moments,
 not a record of every switch: a switch made and undone between two of them is not noticed, and the
-values then land in the profile the page was read from. This first write is sent once: when no answer
-to it arrives within five seconds, the save ends as not saved and the notice says that the flight controller may already
-use some of the new values, because a lost answer does not tell whether it took them. Save again
-sends it afresh, after the same checks.
+values then land in the profile the page was read from. This first write is sent once, with a five-second
+reply window. For PID tuning, RC tuning, and Rescue, the suite asks the flight controller for its active
+profile again and reads the written record before committing to EEPROM. The other profile records --
+Governor, and the advanced pages that change the PID profile's settings -- are not read back; there the
+suite asks for the active profile once more behind the last write, so a switch right before the write
+arrived is not stored either. A missing write reply can still
+lead to a successful save if the controller confirms the profile and all the values. A changed profile,
+different values or an unanswered verification stops the save without an EEPROM commit. The notice
+offers Continue or Restart FC when values may already be in use. Other records retain the normal write
+confirmation requirement unless their read reply has the same layout as the write and the firmware stores
+the values unchanged. The shared save also verifies the accelerometer trim, beeper configuration,
+flight statistics, board alignment, GPS configuration, feature flags, pilot configuration, mixer
+configuration, battery profile selection and Blackbox configuration before EEPROM. While it logs, for the
+grace period after a flight and while its flash is erased, the flight controller confirms a new Blackbox
+configuration and keeps the one it has; the save then ends as failed. Each verified record is read even
+if the page has been closed.
+
+If the first identity arrives after a page has received a read from an unidentified controller, the
+page reads its settings once more by itself, because the earlier read could not be tied to a
+controller, not even where it turns out to be the same one. Where a value on the page has been
+changed by then, nothing is read under it: Save asks for the page to be read again, and Reload does
+that.
+A save begun before the first identity arrives also withholds its remaining requests once that
+identity is known, even if the tool has already been closed. A write already sent may have been
+applied.
 
 When another flight controller answers, the suite treats it as a new connection and reads its
 identity again, so pages opened and read again work and save as usual.
 Unsaved changes on an open page are treated just as when the radio reconnects to another flight
-controller, so the page may read again, while settings read at connection, such as battery and
-telemetry settings, are read again only on the next full reconnect.
+controller, so the page may read again. Settings read at connection, such as battery and telemetry
+settings, are cleared and read again by the new connect sequence.
 
-This check covers saves to the flight controller through the shared Save action. Settings stored
-only on the SD card and changes sent outside Save, such as live adjustments, wizards and profile
-copy, are outside this check.
+This check covers saves to the flight controller through the shared Save action, including Copy
+Profiles, the volatile profile changes of Tools > Select Profile, the dashboard's battery
+profile changes, and Set up suggested functions in the in-flight tuning ground view.
+Selecting PID and rate profiles sends no EEPROM write or restart. Changes sent outside Save, such as
+live adjustments and wizards, are outside this check.
+
+A Save that writes the connected model's own settings file asks the same question first, also where the
+page sends nothing to the flight controller: Power Preferences, Alerts, Battery, SmartFuel, the ESC levels of the
+audio events, and the dashboard settings of the connected model. If another flight controller answers, or
+none, the file is not written. Without a connection, or where the flight controller has given no identity,
+there is nobody to ask, and the page says itself why its model's settings cannot be saved. The radio's own settings and the settings of a model
+picked from the list that is not connected belong to no flight controller on the link, so nothing is asked for them.
+
+Between saves the suite asks once more when a repeated request got no answer to any of its tries, since
+the flight controller may have been swapped while the receiver stayed on. A request that is sent only once does
+not count. The same one changes nothing.
+Another one is treated as a new connection, without a save having been pressed. Nothing is asked
+while armed, and a swap is not noticed this way when no request was waiting for an answer, or when
+the new flight controller answers one of the repeated tries. The check before each save still applies.
 
 ## Leaving a page with unsaved changes
 
@@ -120,6 +162,23 @@ Pages that ask:
   Blackbox Configuration and Logging.
 - System > Settings: General and Localization; Audio: Volume and all nine Audio Events pages;
   Dashboard: Theme and Quick Settings.
+
+### While a save runs
+
+The header's **Save** cannot be pressed from the press until the whole save is over: the writes, a restart of
+the flight controller, and the read of what was stored. The same holds while a pick from the dashboard, such as
+a battery, is being written. It can be pressed again as soon as that has ended, however it ended: stored,
+refused, not answered, or with the link lost. If the page cannot read back what was stored, Save comes back when
+that read is given up. Leaving a page with a change made meanwhile still asks about it, and the **Save** of that
+question waits for the running one.
+
+### A change made behind a stored save
+
+Once the settings are stored, the page can be changed again: behind **Continue** while the flight controller
+restarts, and while the page reads back what was stored. Such a change is a new one. It stays on the page when
+the restart and the read are over, counts as not saved, and goes out with the next Save. Save itself is
+offered again once the page has been read back. Where another flight controller answers behind the restart, nothing of the page is
+written to it.
 
 ### Picking another servo with an unsaved change
 
@@ -195,8 +254,8 @@ board keeps answering), and settings that take effect at boot, such as a port's 
 not in effect yet. The same notice comes up where the clock was not set before the restart -- a board
 built without a clock answers so, and the connection may have failed to set it -- because then nothing
 can show that the board restarted. If that read before the restart gets no answer, or an error, no restart is sent:
-while the receiver keeps its link, the tool does not ask again which flight controller is behind it, so
-one connected there since could take the restart. The settings are stored, and the notice says the
+the tool does not ask before a restart which flight controller is behind the receiver, so
+one connected there since could take it. The settings are stored, and the notice says the
 restart could not be confirmed; power the flight controller off and on before flying. As after a
 restart, a page that kept its values for the next visit reads them from the flight controller again. A GPS that sends the date can also set
 the clock again before the board's first answer; a restart is then reported as unconfirmed although
@@ -208,7 +267,7 @@ Power it off and on before flying.* and stays up until it is closed; the setting
 way. A board that does not answer again within 20 seconds is reported as *The flight controller has
 not come back yet*, as before. Where the radio cut off the tool after the EEPROM write had started
 going out and before it had taken the confirmation in, the tool cannot tell whether the flight controller
-stored the settings, and the notice is titled *Save could not be verified*. A save cut off before its
+stored the settings, and the notice is titled *Save not confirmed*. A save cut off before its
 EEPROM write started going out is reported as not saved.
 
 The tool opened from the dashboard closes when full screen is left or the model arms, and it can
@@ -245,7 +304,7 @@ has confirmed the EEPROM write, the notice *Not saved* says which of two cases i
   values until it restarts. The notice says so and offers **Continue** and **Restart FC**. Where the
   EEPROM write itself had gone out and only its answer was lost -- the link went, the model armed, or
   no answer came -- the flight controller may have stored the settings, so that notice is titled
-  *Save could not be verified* instead. An EEPROM write the flight controller refuses because the model is armed
+  *Save not confirmed* instead. An EEPROM write the flight controller refuses because the model is armed
   is stored by the flight controller once it is disarmed.
 
 **Continue** keeps the page with its changes, so Save can be tried again. **Restart FC** restarts
@@ -294,7 +353,7 @@ override. After a lost link none of it goes to another flight controller:
   On a flight controller that does not give its id the Save is refused as well, until the first one is back.
   A page that saves settings of the radio only, such as *Alerts Setup*, is not refused. A save that had
   stored its settings and was about to restart the flight controller reports that it has not come back yet,
-  or **Not saved** where the restart was already on its way when the link went.
+  also where the restart was already on its way when the link went.
 
 The wait for the id ends when the flight controller has not answered the first few requests for its
 version or its id, or when the link has been up for 30 seconds without one. A save that waits longer than
@@ -313,12 +372,36 @@ press; a pack with a profile of its own in the battery list as well. After a sho
 gives its id, have its capacities read again, by opening Setup > Power > Battery, and press the profile or
 pick the pack again.
 
+The identity check goes before the profile write. The EEPROM write follows its acknowledged answer; where
+that answer was lost, the same flight controller has to name itself again and report the pressed profile as
+its active one first. A flight controller with a known identity that answers with a different identity or does not
+answer the check is refused. A configuration read on an unidentified controller remains usable on
+the same uninterrupted unidentified link; if its first identity arrives, read the configuration again.
+While the shared save slot is occupied another write is refused; press again when
+the current write finishes. A failed profile write may already have changed the active profile, but
+the dashboard does not commit it to EEPROM after an unanswered profile command.
+The dashboard reports its battery-profile change on the view that started it, without a Save notice
+in the tool. A page's earlier held result is retained; while the shared slot is occupied, it waits
+until the slot is free and the page is entered again.
+
+The pack's file edit also belongs to the deliberate press. Its accepted battery key is compared
+against the file after the profile's answer, preserving other settings changed in the meantime.
+A newer conflicting pack choice is kept. If the connection or flight has changed before the
+answer is recorded, pick again. A refusal by the card can still name the next flight on the
+original connection, as described in [Flight Log](../pages/tools/flight_log.md).
+If the model-settings target cannot be loaded, the card write reports that dependency as
+unavailable. The provisional choice can be picked again once the target is available.
+
 After a gap of less than two seconds the suite keeps what it has read at connect and what the radio has
 received as telemetry, also when another helicopter has taken the place of the first. Until the next longer
 gap, or until the new one has sent its own, these are still the values of the first one: the battery warnings,
 the pilot configuration, the battery capacities, the active profiles. A page opened then can show some of
 them and save them to the second one, for example **Tools > Select Profile** or a page under **Setup >
 Power**.
+If the identity check before a save confirms a different flight controller, the suite clears the old
+controller's connect data and reads the new controller's configuration, including its name and battery
+capacities, as soon as the connection is ready and the model is disarmed. Telemetry received by the radio
+can still show values from the previous helicopter until new telemetry arrives.
 Leave a helicopter off for a few seconds before connecting the next.
 
 **An override that could not be released** can keep its flight controller from arming: the Governor
@@ -370,6 +453,43 @@ with the page.
 If the flight controller is identified but its settings have not been read from the SD card,
 saving those settings is refused with a request to reconnect the flight controller and open the page again.
 
+The ESC page merges its edited model levels into the current model file. An edited level that was
+changed or removed independently since it was read makes the Save refuse both stores before writing.
+Unedited levels and other model settings are preserved. An owned, unchanged level is restored only
+after a freshly accepted same-model read actually shows that level absent. After an interrupted
+model write, retrying requires the same model and an independently readable, exact file in the
+expected or attempted state. This includes a first model file committed before the page could
+publish its selected path. An unread file or an intervening different level still refuses the retry.
+The old model table remains marked unreadable for saving until its file is read again. After the
+ESC editor is rebuilt for another model, its previous number controls cannot modify the new model.
+An adjacent model save preserves newer radio defaults; only an interrupted radio edit made by
+that page may be rolled back.
+
+A Save that writes the file of the connected model asks the flight controller who it is first, also where
+nothing is written to the flight controller itself: *Power* → *Alerts*, *Preferences*, *Battery* and *SmartFuel*,
+the ESC levels under *Audio* → *Events* and in the *Alerts Setup*, and the dashboard settings of the connected
+model. Another flight controller, or no answer, refuses the Save with the same sentence as any other Save, and no
+file is written. A model that is edited without being connected, and a flight controller without an id, are not
+asked.
+
+The radio's own settings file is not written from settings that were not read from it. Where the SD
+card lists the file but does not give it, or reading it was stopped by the radio's instruction limit, a
+Save that would write it is refused with *The radio's settings could not be read from the SD card, so
+nothing was saved*. On *Settings* → *Audio* → *Events*, the dashboard theme settings, the *Alerts Setup*
+and *Setup* → *Model*, the model's file and the flight controller of that Save are not written either.
+A card that answers neither the read of the file nor the look at its folder when the settings are read
+looks like a card without settings to the dashboard widget and to the tool opened from it: a Save made
+before they are read again writes the declared defaults over the file, as before. The tool started from
+the radio's Tools menu takes such a card for one that does not answer, and refuses the Save as above.
+
+The dashboard widget reads the radio's file again when it changes -- a Save of the radio's settings in
+the tool does that; a Save of a model's own settings usually reads only that model's file -- or when it starts
+again. Settings it could not read at its start refuse its own saves until then. Settings it had read
+before and keeps after a read the card did not answer are not refused: they are what the file held.
+Where it found no settings file at all, it reads the file once as soon as the card lists one. The
+service widget reads the file again with its next change. The tool reads it when it is closed and opened
+again, and a change refused there has to be made again.
+
 ## When the profile changes under an open page
 
 PIDs, Rates and Governor, and the advanced tuning pages except Filters, each show one PID or rate
@@ -377,6 +497,12 @@ profile, and their Save writes the whole record of that profile. The flight cont
 to be told which profile a record is for: it stores it in whichever profile is active when the
 write arrives. So a profile switch from the transmitter -- a profile switch or an adjustment --
 while such a page is open matters:
+
+Which profile the values on the page belong to is what the flight controller itself says: the page asks
+it before it reads the settings and once more behind them, and reads again where the two answers differ.
+A pilot who goes on switching meanwhile gets the notice that the settings could not be read. What
+the telemetry says never names the profile, as it can be a moment behind; it only tells the page that
+something has changed.
 
 - **Nothing edited:** the page reads the new profile, and the heading shows its number.
 - **An edit not yet saved:** the page keeps the edit and does not read over it, and its heading
@@ -387,12 +513,16 @@ while such a page is open matters:
   after the usual question if *Confirm on Reload* is on. Leaving the page asks about the unsaved
   change as on any other page.
 
+For pages using the shared identity check, the flight controller is asked which profile is active
+after the identity reply, before the first profile write. Available live profile sensors are also
+checked at each flush until the first write's last chunk has left the radio. A profile switch seen
+during those checks leaves the edit unsaved and shows the profile-change notice.
+
 A page learns of a switch from the `pid_profile` and `rate_profile` telemetry sensors, or from the
 packed *System Config* sensor on MSP API 12.10 when those are not selected. Without any of them it
-cannot see a switch at all and keeps the profile the connection reported. The suite's MSP response
-cache keeps a PID profile's reply only while one of these sensors reports the profile, so such a
-model reads the PID profile from the flight controller on every visit instead of being served the
-profile of an earlier one.
+cannot see a switch while the page is open, and keeps showing the profile it was read from. Save
+asks the flight controller directly and refuses; **Reload** shows the profile that is active now. These
+pages always read their settings from the flight controller itself, never from a reply kept earlier.
 
 A save that has already started can be overtaken by a switch, too: a save of several writes sends
 them one after another, and each lands in the profile active when it arrives. The Tune Advisor's
@@ -400,8 +530,9 @@ Save therefore asks the flight controller for the active PID and rate profile ri
 its writes, and stops at the first write for which the flight controller, or the radio's profile
 sensors, report other profiles than the advice's: that write and every later one are not sent and
 no EEPROM commit is queued. A switch in the moment between that answer and the write is not seen
-before the write. A checked write whose answer is lost is not sent again unchecked; the save then
-stops as a failed write. The shared save offers this check before a write to any page.
+before the write. The shared pipeline asks again after the PID tuning and RC tuning writes and
+verifies their records before committing. A checked write is sent once even when its reply is lost.
+The PID profile record still requires an acknowledged write.
 
 Tail Rotor saves its PID profile and then its governor profile in two writes, and the governor
 profile write carries the whole governor profile, not only Tail Torque Assist. Its Save asks the
@@ -465,20 +596,21 @@ count has arrived, Save is held and the lists offer six. Reload asks the flight 
 
 ## A read that fails
 
-On **Setup > GPS**, **Setup > Model**, **Setup > Controls > Modes**, **Flight Tuning > Advanced >
-Autolevel** and **Setup > ESC/Motors > Motor Override**, a read that fails -- no answer after the
-retries, a reply that cannot be read, or a request taken off the queue -- leaves the page showing
+On the pages under **Setup** and **Flight Tuning** that show settings of the flight controller, a read
+that fails -- no answer after the retries, or a reply that cannot be read -- leaves the page showing
 *Could not read the settings from the flight controller. Use Reload to try again.* in place of
 its fields, so nothing on screen stands for a value the flight controller did not send. The page
 does not ask again by itself; **Reload** does.
 
-- A read the suite abandons because the model was armed or the link dropped while it was out
-  counts as failed too; Reload reads again once the model is disarmed and connected.
+- A read interrupted because the model was armed or the link dropped begins again by itself once the
+  model is disarmed and connected; one interrupted again and again counts as failed.
 - GPS says the firmware was built without GPS support only where the flight controller answered
   the GPS read with an error, which is how such a firmware answers it. Save is refused in both
   cases, and while the read is still out.
 - Motor Override offers no motor until it has read how many motors the flight controller has and
   what it is driving now. Its Reload ends a running override first, as leaving the page does.
+  A confirmation, control or read response retained from an earlier visit cannot enable or
+  alter the new visit's override. The selected motor cannot change while the override is active.
 
 On Tail, the yaw limits and the centre trim are kept as the flight controller stores them, and
 changing Tail Mode changes only the unit they are shown in -- percent for a motorised tail, degrees
@@ -593,7 +725,7 @@ simulator without a flight controller these two saves behave as on the other pag
 shared save.
 
 Stats, both Beepers pages and Blackbox Logging send a single write, built when Save is pressed, then
-one EEPROM write. They ignore Save and Reload while that runs as well, so every page under Setup >
+one EEPROM write. Stats and both Beepers pages verify the record before the EEPROM write. They ignore Save and Reload while that runs as well, so every page under Setup >
 Controls that saves to the flight controller does: a second Save there used to send the same write
 again with a second EEPROM write.
 
@@ -618,24 +750,24 @@ not answer is shown as *Not saved*. Save pressed while their save is still runni
 After a save that worked, the page reads the values back from the flight controller if it is still
 open; if it was closed, its next visit reads.
 
-PIDs and Governor under Flight Tuning send their save through the tool's shared save: each writes
-its profile settings, built when Save is pressed, then one EEPROM write. The page is marked clean
-only once the flight controller confirms that the values are stored; a refused write or a lost
-reply is shown as a failed save and leaves the edits unsaved. A Save pressed while their save is
+PIDs and Governor under Flight Tuning send their save through the tool's shared save. PIDs verifies
+the active profile and written values before EEPROM, and can succeed after a lost write reply.
+Governor requires its write reply. The page is marked clean after the flight controller confirms
+storage. A refused write or failed verification leaves the edits unsaved. A Save pressed while their save is
 still running is ignored. After a successful save, each page reads the values back if it is still
 open; if it was closed, its next visit reads.
 
 Rescue and Filters under Flight Tuning > Advanced save through the tool's shared save: Rescue
-writes the rescue profile, Filters the filter configuration, then one EEPROM commit. The page is
-marked clean only once the flight controller has stored the values; a refused write or one that
-gets no reply is reported. Save pressed while their save is still running is ignored. After a
+writes and verifies the rescue profile, Filters writes the filter configuration, then one EEPROM commit.
+The page is marked clean only once the flight controller has stored the values. Rescue can succeed
+after a lost write reply if its profile and values match. Save pressed while their save is still running is ignored. After a
 successful save, each page reads its values back from the flight controller if it is still open;
 otherwise its next visit reads them.
 
 Rates and the Table, Dynamics and Cyclic Behaviour pages under Rates (Advanced) send their save
-through the tool's shared save: each writes the active rate profile, then one EEPROM write. The
-page is marked clean only once the flight controller has stored the values; a refused write or
-one that receives no reply is shown as a failed save. A Save pressed while the save is still
+through the tool's shared save: each writes and verifies the active rate profile, then one EEPROM write.
+The page is marked clean only once the flight controller has stored the verified values. A lost write
+reply can still succeed if the profile and all values match. A Save pressed while the save is still
 running is ignored. After a successful save, each page reads the values back if it is still open.
 
 Tail Rotor under Flight Tuning > Advanced sends its save through the tool's shared save: the PID
@@ -656,11 +788,12 @@ as a failed save. Save pressed while the save is still running is ignored.
 
 General, Ramp Time, Filters and Bypass Curve under Setup > Governor send their save through the
 tool's shared save: the governor configuration write (on General also the feature configuration,
-when the governor feature changes), then one EEPROM write, then a restart when the written governor
+when the governor feature changes, with verification of the feature record), then one EEPROM write, then a restart when the written governor
 settings differ from what the page read or, on General, when the governor feature changes, because
 the flight controller hands both to the running governor only at start-up. A save that changes
 nothing does not restart. The page is marked clean only once the flight controller has stored the
-values; a refused or unanswered write is shown as a failed save and leaves the edits unsaved. A Save
+values; a refused write, an unanswered governor configuration write or a failed feature verification
+is shown as a failed save and leaves the edits unsaved. A Save
 pressed while the save is still running is ignored, and a save is refused while the model is armed.
 The outcome of a save whose notice was put away with Back is shown as soon as the save ends while
 the page is open, also when the page was left and opened again in between. A save that ends after
@@ -668,13 +801,14 @@ another flight controller was connected does not change what the tool holds of t
 governor settings.
 
 Battery, Sources and SmartFuel under Setup > Power send their save through the tool's shared save.
-Battery writes the battery profile when it was selected on the page, then the battery
+Battery writes and verifies the battery profile when it was selected on the page, then the battery
 configuration, and then, on firmware with SmartFuel and when the page could read it on this
 visit, the SmartFuel configuration, unchanged: the flight controller applies the minimum and full
 cell voltage to its own SmartFuel estimate only when that configuration is written. Sources writes the battery
 configuration and SmartFuel its own configuration. One EEPROM write follows; none of the three
 restarts the flight controller. The page is marked clean only once the flight controller has
-stored the values; a refused or unanswered write is shown as *Not saved*. A Save pressed while
+stored the values; a refused write, failed profile verification or unanswered configuration write is
+shown as *Not saved*. A Save pressed while
 their save is still running is ignored. After a successful save, the page reads its values back
 if it is still open.
 
@@ -682,35 +816,77 @@ Battery and SmartFuel also keep values in the connected model's own settings on 
 consumption reserve, SmartFuel its three tuning values. That part is written only when one of those values
 was changed on the page, and before anything goes to the flight controller. If the card refuses the write,
 nothing is sent to the flight controller and the notice says the settings file could not be written to the
-SD card. A save that changes only the flight controller's values does not write the card. A flight
+SD card. The changed card keys are merged into a fresh read of the selected model's file from the
+accepted edit baseline. Unrelated settings are preserved, and a conflicting newer value refuses the
+card part, including any of SmartFuel's three tuning keys when that group is edited. A save that
+changes only the flight controller's values does not write the card, even when its model settings
+are unread. A flight
 controller without an id gets its part as before; where a value kept on the card was changed, the notice
 says the model's settings were not saved, and on SmartFuel the card still owes those values until the page
-is reloaded or closed, so the next Save once the id has arrived writes them first. When the card part was
-stored and the save could not start on the flight controller, the notice says the model's SD-card settings
-were saved and the flight controller's were not.
+is reloaded or closed, so the next Save after a complete identified page read writes the tuning values
+it still shows first. A read without an identity cannot be used to write an identified board or its card
+settings. The board's on-wire identity is verified by the shared save after the separate card part;
+if a silently exchanged controller is then detected, the flight-controller write is refused. The
+durable card change remains for the previously read model. The save notice reports both parts if the
+card was stored and the flight controller's save failed, including a refusal before the first write.
+If the EEPROM write was sent but its acknowledgement was lost, it says that the FC did not confirm the save.
+When a changed model setting could not be stored because the flight controller gave no id, the warning
+stays in the final save notice until acknowledged, even after a successful FC save.
+
+Both *Power* > *Preferences* and *Power* > *Alerts* merge explicit edited rows into the accepted
+model file. A fresh read preserves unrelated changes from another page or Lua state. A newer value
+of the same edited row refuses the save. An unchanged page makes no card write. On a refused write
+the running suite continues with the last accepted settings, and a stopped publication leaves the
+older settings marked unread until an accepted reload. These pages use the model identity already
+accepted by the connection, and send no flight-controller settings or EEPROM commands.
+
+## ESC temperature announcements
+
+The model-specific warning and critical levels are saved as two independent scalar settings.
+The save rereads the selected file and preserves other changes. A conflicting newer level or
+an unread store must be resolved before saving. When only model levels change, the radio's
+settings file is untouched. The hosted tool writes mixed model and radio changes in successive
+passes and keeps the save pending until both parts finish.
 
 ## ESC Configurator pages
 
-*Setup* > *ESC & Motors* > *ESC Tools* opens one page per ESC firmware. These pages do not use
-the shared Save action above; each writes the ESC's whole parameter block over MSP, not the
-settings that were changed. Two rules follow from that.
+*Setup* > *ESC & Motors* > *ESC Tools* opens one page per ESC firmware. What the pages do alike is in one file,
+`app/pages/setup/esc_motors/esc_tools/esc_page.lua`: the safety notice, choosing the ESC, the read, the save and the
+top of the page. A maker's page names its ESC and draws its settings; *OMP*, *XDFly* and *ZTW* have the same block and share
+one page. The block is read as any page's settings are, and the change of a setting stands over a short loss of the link.
+
+These pages do not use the shared Save action above; each writes the ESC's whole parameter block over MSP, not the
+settings that were changed. Before the primary parameter write, the shared page identity
+admission checks a fresh FC UID against the accepted read. The manufacturer-specific write,
+readback and forwarding sequence keeps its existing protocol. Two rules follow from that.
+
+AM32, Scorpion and YGE also keep the reported current limit and its origin in the selected model's
+SD-card settings. The parameter request captures the identified link and the accepted card pair;
+its reply must still belong to that link and current page read. The pair is merged into a fresh
+read of the same model file, preserving unrelated keys and refusing a conflicting newer pair.
+An absent field, a partial no-limit reply or a retired observation does not update the model file. These card changes use their
+own model-settings store; they neither add to nor repeat the manufacturer parameter writes.
 
 A page reads the block only if it is that ESC's. The flight controller names the ESC family it
 detected in the first byte of the block, and the *AM32*, *BLHeli_S*, *Bluejay*, *Flyrotor*,
 *Hobbywing V5*, *OMP*, *Scorpion*, *XDFly*, *YGE* and *ZTW* pages -- all ten -- refuse a reply
 from another family rather than decoding it with their own field list. BLHeli_S and Bluejay
-report the same family, so those two decide on the ESC's main revision instead. A refused
-read leaves the page on its own initial values; use *Reload* after selecting the page for
+report the same family, so those two decide on the ESC's main revision instead. After a refused
+read the page says that the settings could not be read and shows none; use the page for
 the ESC that is actually fitted.
 
 On every ESC Configurator page, Save is refused until the read of the current visit has
-succeeded, and reports the reason. A block that was never read cannot be written back: every
+succeeded, and reports the reason. Without a link it says that the values could not be sent, and the change stands. A block that was never read cannot be written back: every
 setting the page does not itself show would go to the ESC as zero. The page is kept between
 visits, so a block read on an earlier one does not authorise a save on a later one: a read that
 fails -- a different ESC, another *ESC Target*, an ESC that did not answer -- cannot be saved
-from what the previous one sent. The settings on screen, the ESC's name and its firmware go back
-to the page's own initial ones when the page is left as well, so a visit whose read fails does not
-show the previous ESC's either.
+from what the previous one sent. The settings on screen, the ESC's name and its firmware go
+when the page is left as well, so a visit whose read fails does not show the previous ESC's either.
+A YGE block that ends before the length it names is shown as far as it goes and cannot be saved: what is missing would go to
+the ESC as zero.
+
+An answer does not say which of two ESCs it came from. On AM32, BLHeli_S and Bluejay the read therefore begins only once the
+flight controller has acknowledged the selection of the ESC, and choosing the other one drops what was asked before.
 
 The ESC Tools grid lights AM32, Goosky, BLHeli_S and Bluejay together on *BLHELI32*, because what
 lights them is the ESC telemetry protocol, which they share; *GOOSKY* lights AM32 and Goosky alone.
@@ -718,8 +894,9 @@ The Goosky tile opens the AM32 page, so all of this holds for it as it does for 
 pages fits is still the pilot's choice; on the BLHeli_S and Bluejay pages these checks make a wrong choice visible
 instead of writing it to the ESC.
 
-A save the page is left during still reaches the ESC: its write is already queued and is sent.
-The answer then changes nothing on the page that was left. On AM32, BLHeli_S and Bluejay it no
+A save that was pressed is carried out also when the page is left before the flight controller has said who it is, as long as
+the same one stays on the link; if it comes to nothing, the tool says so when it is opened again.
+The answer to a parameter write changes nothing on the page that was left. On AM32, BLHeli_S and Bluejay it no
 longer starts the reset that follows a save on a page that stays open, so the next visit runs the
 full connection sequence; on FlyRotor, Hobbywing V5, Scorpion and YGE it does not send the read that follows a
 save. Before, the answer ran against the closed page and stopped with an error in the log, and on
@@ -727,10 +904,17 @@ AM32, BLHeli_S and Bluejay the next visit ran that post-save reset in place of i
 sequence. The same holds when the page is left while that post-save reset is still out: its answer,
 or its refusal, no longer sets the connection state of the page that was left.
 
+## Live overrides
+
+The mixer, servo and motor override controls share the fresh UID admission at entry.
+A changed link or identity retires the admitted live session. Live values are withheld from
+an unrelated connection. The original release and rollback operations keep their board-bound
+cleanup policy.
+
 ## Scope
 
-The shared check protects the Save action from absent page data. It does not change wire
-encodings, validate every field inside an accepted parser result, or alter the transport policy
-for writes already queued. ESC encoding and telemetry-catalog issues have separate fixes.
+The shared check protects the Save action from absent page data. The page identity admission
+also checks the ownership of a queued ESC parameter write before dispatch. ESC encoding,
+validation of individual parser fields and telemetry-catalog issues have separate fixes.
 
 Checked against RFSuite 0.1.7. Related: [issue 273](https://github.com/rotorflight/rotorflight-lua-edgetx-suite/issues/273).

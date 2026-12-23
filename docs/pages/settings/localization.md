@@ -25,7 +25,7 @@ Always available.
 
 ## Notes
 
-- A save the card refuses shows *Save failed: the settings file could not be written to the SD
+- A save the card refuses shows *Not saved*: *The settings file could not be written to the SD
   card*, and nothing on the page has been stored.
 - Only an explicit choice is written. *Automatic* is the **absence** of the `language` key in
   `preferences.lua`, which is what the resolution reads; choosing *Automatic* again removes the

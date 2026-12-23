@@ -386,7 +386,8 @@ local function refreshPreferences(now)
   if ok and type(prefs) == "table" then
     _G.rfsuite = _G.rfsuite or {}
     _G.rfsuite.preferences = prefs
-    if stamp ~= nil and readSettled(stamp, path, found) then
+    -- Settings marked as not read (lib/preferences.lua) do not count as read, even where the file was found.
+    if stamp ~= nil and prefs.loadError == nil and readSettled(stamp, path, found) then
       lastPreferencesStamp, lastReloadSeqs = stamp, seqs
     else
       lastPreferencesStamp, lastReloadSeqs = nil, nil
