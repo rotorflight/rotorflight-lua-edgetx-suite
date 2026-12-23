@@ -4879,8 +4879,7 @@ function M.run(event, touchState)
             wattsValue = vbat * currentValue
           end
           ts.current = currentValue or ts.current
-          ts.currentStopped = currentValue == nil
-            or not Sensors.isArriving("current")
+          if currentValue ~= nil then ts.currentStopped = not Sensors.isArriving("current") end
           ts.watts = wattsValue or ts.watts
           -- ESC load, as the dashboard widget derives it (widgets/dashboard/runtime.lua): this
           -- tick's current as a share of the limit in the per-model store, and nil -- not the last

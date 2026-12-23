@@ -1741,17 +1741,9 @@ function Audio.mainPowerLost(state, memo)
   -- A current that no longer arrives says nothing about the load now. Without this a reading frozen
   -- near 0 A while the voltage still arrives made a sag in flight look like a pack taken off.
   local current = tonumber(state.current)
-  local armed = mainPowerArmState(state)
-  if state.currentStopped == true then
-    current = nil
-    -- Nor did it while its last value still counted: a loss it helped to confirm in flight is taken back,
-    -- and the two voltage tests below decide. Disarmed the fall alone was enough.
-    if mp.unplugged and armed ~= false then
-      mp.unplugged = false
-      mainPowerStretch(mp, voltage, now)
-    end
-  end
-  mainPowerFall(mp, voltage, current, now, armed)
+  -- A loss already confirmed stands: a pack that is really gone takes the ESC's telemetry with it.
+  if state.currentStopped == true then current = nil end
+  mainPowerFall(mp, voltage, current, now, mainPowerArmState(state))
 
   local lost, falling, reason = false, false, nil
   local bec = tonumber(state.bec_voltage or state.becVoltage)

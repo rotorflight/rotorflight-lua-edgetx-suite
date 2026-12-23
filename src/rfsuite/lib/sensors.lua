@@ -1204,7 +1204,8 @@ function Sensors.getLiveValue(source)
 end
 
 -- How old a value of this state's own decoder may be and still count as arriving. The flight controller
--- sends an unchanged value at least every 3 s by default (rotorflight-firmware telemetry/crsf.c); the
+-- sends an unchanged value at least every 3 s by default (slow_interval in rotorflight-firmware's
+-- telemetry/crsf.c, the current among them); the
 -- same bound as the drain's for a sensor that is gone (SINGLE_GONE_SECONDS).
 local ARRIVING_SECONDS = 10
 

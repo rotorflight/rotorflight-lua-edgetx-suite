@@ -12,8 +12,9 @@
 --   * the radio's sensor is read (another state decodes): it goes by the radio's sensor timeout;
 --   * lib/audio.lua, armed, after a load: a voltage falling at an arriving current near 0 A is an
 --     unplugged pack; the same fall with a current that stopped arriving is not, and the pack is still
---     called lost once the voltage itself says so. A verdict made before the current was known to have
---     stopped is taken back in flight, and stands while disarmed.
+--     called lost once the voltage itself says so. A verdict made while the current still counted
+--     stands: a pack that is really gone takes the ESC's telemetry with it;
+--   * a read that answers nothing for a pass changes nothing about what is known of the current.
 -- Exit status: 0 green, 1 a FAIL line was printed.
 local realPrint = print
 local checks, failures = 0, 0
@@ -128,15 +129,15 @@ do
   decoder.publishedAt = real
 end
 
--- What the dashboard and the tool hand on: the last value kept while a read answers nothing.
+-- What the dashboard and the tool hand on, the statement itself taken from each file.
 for _, file in ipairs({ "widgets/dashboard/runtime.lua", "ui/home.lua" }) do
   local source = assert(io.open("src/rfsuite/" .. file, "rb")):read("a")
-  local expression = string.match(source, "%.currentStopped = ([^\n]+)")
-  local rest = string.match(source, "%.currentStopped = [^\n]+\r?\n%s+(or not [^\r\n]+)")
-  local ask = expression and load("local currentValue, Sensors = ... return " .. string.gsub(expression, "\r", "") .. " " .. (rest or ""))
+  local statement = string.match(source, "if currentValue ~= nil then (%w+%.currentStopped = [^\r\n]-) end")
+  local ask = statement and load("local currentValue, Sensors, before = ... local state = { currentStopped = before } "
+    .. "local ts = state if currentValue ~= nil then " .. statement .. " end return state.currentStopped")
   local yes, no = { isArriving = function() return true end }, { isArriving = function() return false end }
-  check(ask ~= nil and ask(nil, yes) == true, file .. ": a read that answers nothing leaves a kept current, which counts as stopped")
-  check(ask ~= nil and ask(0, no) == true and ask(0, yes) == false, file .. ": a read current counts by whether it arrives")
+  check(ask ~= nil and ask(0, no, false) == true and ask(0, yes, true) == false, file .. ": a value counts by whether it arrives")
+  check(ask ~= nil and ask(nil, yes, true) == true and ask(nil, no, false) == false, file .. ": an empty read changes nothing")
 end
 
 do
@@ -188,11 +189,7 @@ for _, armed in ipairs({ true, false }) do
   for i = 0, 14 do ask(23.0 - 0.1 * i, 0, false) end
   check(lost == true, "control: called lost before the current is known to have stopped", lost)
   for _ = 1, 4 do ask(21.6, 0, true) end
-  if armed then
-    check(lost == false, "armed: taken back once the current is known to have stopped", lost)
-  else
-    check(lost == true, "disarmed: stands, the fall alone is enough there", lost)
-  end
+  check(lost == true, (armed and "armed" or "disarmed") .. ": stands when the current stops afterwards", lost)
 end
 
 realPrint(string.format("%d checks, %d failures", checks, failures))

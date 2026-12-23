@@ -4388,10 +4388,9 @@ readTelemetry = function(state, audioState)
   end
 
   setField("current", currentValue or state.current)
-  -- For the unplug pattern in lib/audio.lua, which takes the current as evidence: a value only kept from
-  -- an earlier read is none, and neither is one whose sensor stopped.
-  state.currentStopped = currentValue == nil
-    or not Sensors.isArriving("current")
+  -- For the unplug pattern in lib/audio.lua, which takes the current as evidence. A read that answers
+  -- nothing, as one held back by the search limits does, leaves what is known.
+  if currentValue ~= nil then state.currentStopped = not Sensors.isArriving("current") end
   setField("watts", wattsValue or state.watts)
 
   -- ESC load: the current as a share of the limit the speed controller is set to allow. Derived
