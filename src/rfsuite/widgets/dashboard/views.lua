@@ -648,9 +648,21 @@ local SIMPLE_ACTIONS = {
 -- it: the page has to be in the tool's menu and reachable now. A target that is not here is
 -- refused, so a key bound to a page that is not offered does nothing rather than opening the tool
 -- somewhere else.
+--
+-- Beside these, every page the pilot may put in the quick menu (menu_targets.lua), under the rule the
+-- suite's own menu has for it.
 local TOOL_LANDINGS = {
   tools_flight_log_page = "flightLogOffered",
 }
+
+local function landingOffered(widget, page)
+  local condition = TOOL_LANDINGS[page]
+  if condition ~= nil then return M.condition(condition, widget) end
+  local Tree = requireModule("widgets/dashboard/menu_tree.lua")
+  if type(Tree) ~= "table" then return false end
+  local row = Tree.target(widget, M.session(widget), page)
+  return row ~= nil and Tree.why(widget, row) == nil
+end
 
 --- The one place an action is read: its verb, and the view id for `openView` or the page for
 --- `openTool:<menuId>`.
@@ -848,8 +860,9 @@ end
 --                   view, and a theme's view whose condition still holds is not opened again
 --   openTool:<menuId>
 --                   the same, with the tool opened on that page rather than on its menu, and
---                   closed again by the back key there; only for a page in TOOL_LANDINGS whose
---                   condition holds, and nothing at all otherwise
+--                   closed again by the back key there; only for a page in TOOL_LANDINGS or one
+--                   the quick menu may hold, while it can be opened, and nothing at all
+--                   otherwise
 --   none            nothing at all; the press did whatever needed doing itself
 --
 -- An `openView` that is refused -- a view this widget does not have, a theme's view that did not
@@ -901,7 +914,7 @@ function M.navigate(widget, after)
     widget.inflightFullscreen = true
     M.invalidate(widget)
   elseif verb == "openTool" then
-    if id ~= nil and not M.condition(TOOL_LANDINGS[id], widget) then
+    if id ~= nil and not landingOffered(widget, id) then
       viewLog("tool not opened on '" .. id .. "': that page is not offered now")
       return
     end

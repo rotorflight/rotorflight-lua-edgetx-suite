@@ -4066,8 +4066,11 @@ return {
         help_tele = "TELE: standardmäßig Schnellmenü. Das Flugbuch erfordert ein nicht scharfgeschaltetes Modell.",
       },
       settings_dashboard_quick_menu = {
-        help_place = "Der Eintrag an dieser Stelle; der Strich lässt sie frei, ein doppelt gewählter Eintrag zählt an der ersten Stelle.",
-        place = "Position %d",
+        help_area = "Woher der Eintrag an dieser Stelle kommt; der Strich lässt die Stelle frei.",
+        help_entry = "Was diese Stelle öffnet oder tut; ein doppelt gewählter Eintrag zählt an der ersten Stelle.",
+        place_area = "Position %d: Bereich",
+        place_entry = "Eintrag",
+        area_actions = "Schnellaktionen",
         none = "-",
         help_message = "Welche Einträge das Schnellmenü zeigt und in welcher Reihenfolge. Ein Eintrag bleibt verborgen, wo er nicht passt; Akkuprofil ist immer der letzte.",
         saved_title = "Gespeichert",

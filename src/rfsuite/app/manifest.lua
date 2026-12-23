@@ -32,6 +32,11 @@ local function helicopterStepDone(step)
 end
 
 -- Static manifest definition - themes are loaded dynamically at runtime
+--
+-- `quickMenu` on a page's entry offers the page to the pilot as an entry of the dashboard's quick
+-- menu (Settings > Dashboard > Quick Settings). `true` stores it under its `menuId`; a string is the
+-- id of the quick menu's own entry that opens the page already. bin/dashboard/make_menu_list.lua
+-- reads it: run that script after a change here.
 local manifest = {
   sections = {
     {
@@ -60,9 +65,9 @@ local manifest = {
     tools_menu = {
       title = "@i18n(app.modules.tools.name)@",
       pages = {
-        { id = "copy_profiles", title = "@i18n(app.modules.copyprofiles.name)@", menuId = "tools_copy_profiles_page", icon = "@pages/tools/copy.png", enabledWhen = "fblConnected", lockedWhileArmed = true },
-        { id = "select_profile", title = "@i18n(app.modules.profile_select.name)@", menuId = "tools_select_profile_page", icon = "@pages/tools/select_profile.png", enabledWhen = "fblConnected", lockedWhileArmed = true },
-        { id = "flight_log", title = "@i18n(app.modules.flight_log.name)@", menuId = "tools_flight_log_page", icon = "@pages/tools/flight_log/icon.png", lockedWhileArmed = true },
+        { id = "copy_profiles", title = "@i18n(app.modules.copyprofiles.name)@", menuId = "tools_copy_profiles_page", quickMenu = true, icon = "@pages/tools/copy.png", enabledWhen = "fblConnected", lockedWhileArmed = true },
+        { id = "select_profile", title = "@i18n(app.modules.profile_select.name)@", menuId = "tools_select_profile_page", quickMenu = true, icon = "@pages/tools/select_profile.png", enabledWhen = "fblConnected", lockedWhileArmed = true },
+        { id = "flight_log", title = "@i18n(app.modules.flight_log.name)@", menuId = "tools_flight_log_page", quickMenu = "flight_log", icon = "@pages/tools/flight_log/icon.png", lockedWhileArmed = true },
         { id = "diagnostics", title = "@i18n(app.modules.diagnostics.name)@", menuId = "diagnostics_menu", icon = "@pages/tools/diagnostics.png" }
       }
     },
@@ -71,16 +76,16 @@ local manifest = {
       pages = {
         -- Disabled, did not know if we need this realy and the page is not fully implemented yet. Can be re-enabled later if needed.
         -- { id = "fblsensors", title = "@i18n(app.modules.fblsensors.name)@", menuId = "diagnostics_fblsensors_page", enabledWhen = "fblConnected" },
-        { id = "fblstatus", title = "@i18n(app.modules.fblstatus.name)@", menuId = "diagnostics_fblstatus_page", enabledWhen = "fblConnected", lockedWhileArmed = true },
+        { id = "fblstatus", title = "@i18n(app.modules.fblstatus.name)@", menuId = "diagnostics_fblstatus_page", quickMenu = true, enabledWhen = "fblConnected", lockedWhileArmed = true },
         { id = "rfstatus", title = "@i18n(app.modules.rfstatus.name)@", menuId = "diagnostics_rfstatus_page", enabledWhen = "fblConnected", lockedWhileArmed = true },
-        { id = "elrs_link", title = "@i18n(app.modules.elrs_link.name)@", menuId = "diagnostics_elrs_link_page", lockedWhileArmed = true },
+        { id = "elrs_link", title = "@i18n(app.modules.elrs_link.name)@", menuId = "diagnostics_elrs_link_page", quickMenu = true, lockedWhileArmed = true },
         { id = "validate_sensors", title = "@i18n(app.modules.validate_sensors.name)@", menuId = "diagnostics_validate_sensors_page", enabledWhen = "fblConnected", lockedWhileArmed = true },
         { id = "smartfuel", title = "@i18n(app.modules.smartfuel.name)@", menuId = "diagnostics_smartfuel_page", enabledWhen = "fblConnected", minApiVersion = { 12, 0, 9 }, lockedWhileArmed = true },
         { id = "crsf_sensors", title = "@i18n(app.modules.crsf_sensors.name)@", menuId = "diagnostics_crsf_sensors_page", enabledWhen = "fblConnected", minApiVersion = { 12, 0, 10 }, lockedWhileArmed = true },
         -- Reads the radio's telemetry sensors and sends no MSP, so it needs no connection; it says
         -- itself when neither packed word is received. Locked while armed like its neighbours: the
         -- tool runs no page's wakeup while armed, so the page could not read there.
-        { id = "system_status", title = "@i18n(app.modules.system_status.name)@", menuId = "diagnostics_system_status_page", lockedWhileArmed = true },
+        { id = "system_status", title = "@i18n(app.modules.system_status.name)@", menuId = "diagnostics_system_status_page", quickMenu = true, lockedWhileArmed = true },
         { id = "session_logs", title = "@i18n(app.modules.session_logs.name)@", menuId = "diagnostics_session_logs_page" },
         { id = "info", title = "@i18n(app.modules.info.name)@", menuId = "diagnostics_info_page", lockedWhileArmed = true }
       }
@@ -88,23 +93,23 @@ local manifest = {
     flight_tuning_menu = {
       title = "@i18n(app.modules.flight_tuning.name)@",
       pages = {
-        { id = "pids", title = "@i18n(app.modules.pids.name)@", menuId = "flight_tuning_pids_page", icon = "@pages/flight_tuning/pids/icon.png", lockedWhileArmed = true },
-        { id = "rates", title = "@i18n(app.modules.rates.name)@", menuId = "flight_tuning_rates_page", icon = "@pages/flight_tuning/rates/icon.png", lockedWhileArmed = true },
-        { id = "tune_advisor", title = "@i18n(app.modules.tune_advisor.name)@", menuId = "flight_tuning_tune_advisor_page", icon = "@pages/flight_tuning/tune_advisor/icon.png", minApiVersion = { 12, 0, 10 }, lockedWhileArmed = true },
-        { id = "governor", title = "@i18n(app.modules.governor.name)@", menuId = "flight_tuning_governor_page", icon = "@pages/flight_tuning/governor/icon.png", minApiVersion = { 12, 0, 9 }, lockedWhileArmed = true },
+        { id = "pids", title = "@i18n(app.modules.pids.name)@", menuId = "flight_tuning_pids_page", quickMenu = true, icon = "@pages/flight_tuning/pids/icon.png", lockedWhileArmed = true },
+        { id = "rates", title = "@i18n(app.modules.rates.name)@", menuId = "flight_tuning_rates_page", quickMenu = true, icon = "@pages/flight_tuning/rates/icon.png", lockedWhileArmed = true },
+        { id = "tune_advisor", title = "@i18n(app.modules.tune_advisor.name)@", menuId = "flight_tuning_tune_advisor_page", quickMenu = true, icon = "@pages/flight_tuning/tune_advisor/icon.png", minApiVersion = { 12, 0, 10 }, lockedWhileArmed = true },
+        { id = "governor", title = "@i18n(app.modules.governor.name)@", menuId = "flight_tuning_governor_page", quickMenu = true, icon = "@pages/flight_tuning/governor/icon.png", minApiVersion = { 12, 0, 9 }, lockedWhileArmed = true },
         { id = "advanced", title = "@i18n(app.modules.advanced.name)@", menuId = "flight_tuning_advanced_menu", icon = "@pages/flight_tuning/advanced/icon.png", enabled = true }
       }
     },
     flight_tuning_advanced_menu = {
       title = "@i18n(app.modules.advanced.name)@",
       pages = {
-        { id = "filters", title = "@i18n(app.modules.filters.name)@", menuId = "flight_tuning_advanced_filters_page", icon = "@pages/flight_tuning/advanced/filters/icon.png", lockedWhileArmed = true },
+        { id = "filters", title = "@i18n(app.modules.filters.name)@", menuId = "flight_tuning_advanced_filters_page", quickMenu = true, icon = "@pages/flight_tuning/advanced/filters/icon.png", lockedWhileArmed = true },
         { id = "pid_controller", title = "@i18n(app.modules.pid_controller.name)@", menuId = "flight_tuning_advanced_pid_controller_page", icon = "@pages/flight_tuning/advanced/pid_controller/icon.png", lockedWhileArmed = true },
         { id = "pid_bandwidth", title = "@i18n(app.modules.pid_bandwidth.name)@", menuId = "flight_tuning_advanced_pid_bandwidth_page", icon = "@pages/flight_tuning/advanced/pid_bandwidth/icon.png", lockedWhileArmed = true },
         { id = "autolevel", title = "@i18n(app.modules.autolevel.name)@", menuId = "flight_tuning_advanced_autolevel_page", icon = "@pages/flight_tuning/advanced/autolevel/icon.png", lockedWhileArmed = true },
         { id = "main_rotor", title = "@i18n(app.modules.main_rotor.name)@", menuId = "flight_tuning_advanced_main_rotor_page", icon = "@pages/flight_tuning/advanced/main_rotor/icon.png", lockedWhileArmed = true },
         { id = "tail_rotor", title = "@i18n(app.modules.tail_rotor.name)@", menuId = "flight_tuning_advanced_tail_rotor_page", icon = "@pages/flight_tuning/advanced/tail_rotor/icon.png", lockedWhileArmed = true },
-        { id = "rescue", title = "@i18n(app.modules.rescue.name)@", menuId = "flight_tuning_advanced_rescue_page", icon = "@pages/flight_tuning/advanced/rescue/icon.png", lockedWhileArmed = true },
+        { id = "rescue", title = "@i18n(app.modules.rescue.name)@", menuId = "flight_tuning_advanced_rescue_page", quickMenu = true, icon = "@pages/flight_tuning/advanced/rescue/icon.png", lockedWhileArmed = true },
         { id = "rates_advanced", title = "@i18n(app.modules.rates_advanced.name)@", menuId = "flight_tuning_advanced_rates_advanced_menu", icon = "@pages/flight_tuning/advanced/rates_advanced/icon.png" }
       }
     },
@@ -165,9 +170,9 @@ local manifest = {
       pages = {
         { id = "configuration", title = "@i18n(app.modules.configuration.name)@", menuId = "setup_configuration_page", icon = "@pages/setup/configuration/icon.png", row = 1, col = 1, lockedWhileArmed = true },
         { id = "radio_config", title = "@i18n(app.modules.radio_config.name)@", menuId = "setup_radio_config_page", icon = "@pages/setup/radio_config/icon.png", row = 1, col = 2, lockedWhileArmed = true },
-        { id = "telemetry", title = "@i18n(app.modules.telemetry.name)@", menuId = "setup_telemetry_page", icon = "@pages/setup/telemetry/icon.png", row = 1, col = 3, lockedWhileArmed = true },
+        { id = "telemetry", title = "@i18n(app.modules.telemetry.name)@", menuId = "setup_telemetry_page", quickMenu = true, icon = "@pages/setup/telemetry/icon.png", row = 1, col = 3, lockedWhileArmed = true },
         { id = "accelerometer", title = "@i18n(app.modules.accelerometer.name)@", menuId = "setup_accelerometer_page", icon = "@pages/setup/accelerometer/icon.png", row = 1, col = 4, lockedWhileArmed = true },
-        { id = "alignment", title = "@i18n(app.modules.alignment.name)@", menuId = "setup_alignment_page", icon = "@pages/setup/alignment/icon.png", row = 1, col = 5, lockedWhileArmed = true },
+        { id = "alignment", title = "@i18n(app.modules.alignment.name)@", menuId = "setup_alignment_page", quickMenu = true, icon = "@pages/setup/alignment/icon.png", row = 1, col = 5, lockedWhileArmed = true },
         { id = "ports", title = "@i18n(app.modules.ports.name)@", menuId = "setup_ports_page", icon = "@pages/setup/ports/icon.png", row = 1, col = 6, lockedWhileArmed = true },
         { id = "mixer", title = "@i18n(app.modules.mixer.name)@", menuId = "mixer_menu", icon = "@pages/setup/mixer/icon.png", row = 2, col = 1 },
         { id = "servos", title = "@i18n(app.modules.servos.name)@", menuId = "servos_menu", icon = "@pages/setup/servos/icon.png", row = 2, col = 2 },
@@ -185,13 +190,13 @@ local manifest = {
         { id = "swash", title = "@i18n(app.modules.mixer.swash)@", menuId = "setup_mixer_swash_page", icon = "@pages/setup/mixer/swash/icon.png", row = 1, col = 1, lockedWhileArmed = true },
         { id = "swashgeometry", title = "@i18n(app.modules.mixer.geometry)@", menuId = "setup_mixer_swashgeometry_page", icon = "@pages/setup/mixer/swashgeometry/icon.png", row = 1, col = 2, lockedWhileArmed = true },
         { id = "tail", title = "@i18n(app.modules.mixer.tail)@", menuId = "setup_mixer_tail_page", icon = "@pages/setup/mixer/tail/icon.png", row = 1, col = 3, lockedWhileArmed = true },
-        { id = "trims", title = "@i18n(app.modules.mixer.trims)@", menuId = "setup_mixer_trims_page", icon = "@pages/setup/mixer/trims/icon.png", row = 1, col = 4, lockedWhileArmed = true }
+        { id = "trims", title = "@i18n(app.modules.mixer.trims)@", menuId = "setup_mixer_trims_page", quickMenu = true, icon = "@pages/setup/mixer/trims/icon.png", row = 1, col = 4, lockedWhileArmed = true }
       }
     },
     power_menu = {
       title = "@i18n(app.modules.power.name)@",
       pages = {
-        { id = "battery", title = "@i18n(app.modules.battery.name)@", menuId = "setup_power_battery_page", icon = "@pages/setup/power/battery/icon.png", row = 1, col = 1, lockedWhileArmed = true },
+        { id = "battery", title = "@i18n(app.modules.battery.name)@", menuId = "setup_power_battery_page", quickMenu = true, icon = "@pages/setup/power/battery/icon.png", row = 1, col = 1, lockedWhileArmed = true },
         { id = "alerts", title = "@i18n(app.modules.alerts.name)@", menuId = "setup_power_alerts_page", icon = "@pages/setup/power/alerts/icon.png", row = 1, col = 2 },
         { id = "sources", title = "@i18n(app.modules.sources.name)@", menuId = "setup_power_sources_page", icon = "@pages/setup/power/sources/icon.png", row = 1, col = 3, lockedWhileArmed = true },
         { id = "smartfuel", title = "@i18n(app.modules.smartfuel.name)@", menuId = "setup_power_smartfuel_page", icon = "@pages/setup/power/smartfuel/icon.png", row = 1, col = 4, minApiVersion = { 12, 0, 9 }, lockedWhileArmed = true },
@@ -208,9 +213,9 @@ local manifest = {
     controls_menu = {
       title = "@i18n(app.modules.controls.name)@",
       pages = {
-        { id = "modes", title = "@i18n(app.modules.controls.modes)@", menuId = "setup_controls_modes_page", icon = "@pages/setup/controls/modes/icon.png", row = 1, col = 1, lockedWhileArmed = true },
-        { id = "adjustments", title = "@i18n(app.modules.controls.adjustments)@", menuId = "setup_controls_adjustments_page", icon = "@pages/setup/controls/adjustments/icon.png", row = 1, col = 2, lockedWhileArmed = true },
-        { id = "failsafe", title = "@i18n(app.modules.controls.failsafe)@", menuId = "setup_controls_failsafe_page", icon = "@pages/setup/controls/failsafe/icon.png", row = 1, col = 3, lockedWhileArmed = true },
+        { id = "modes", title = "@i18n(app.modules.controls.modes)@", menuId = "setup_controls_modes_page", quickMenu = true, icon = "@pages/setup/controls/modes/icon.png", row = 1, col = 1, lockedWhileArmed = true },
+        { id = "adjustments", title = "@i18n(app.modules.controls.adjustments)@", menuId = "setup_controls_adjustments_page", quickMenu = true, icon = "@pages/setup/controls/adjustments/icon.png", row = 1, col = 2, lockedWhileArmed = true },
+        { id = "failsafe", title = "@i18n(app.modules.controls.failsafe)@", menuId = "setup_controls_failsafe_page", quickMenu = true, icon = "@pages/setup/controls/failsafe/icon.png", row = 1, col = 3, lockedWhileArmed = true },
         { id = "beepers", title = "@i18n(app.modules.controls.beepers)@", menuId = "beepers_menu", icon = "@pages/setup/controls/beepers/icon.png", row = 1, col = 4 },
         { id = "blackbox", title = "@i18n(app.modules.controls.blackbox)@", menuId = "blackbox_menu", icon = "@pages/setup/controls/blackbox/icon.png", row = 1, col = 5 },
         { id = "stats", title = "@i18n(app.modules.controls.stats)@", menuId = "setup_controls_stats_page", icon = "@pages/setup/controls/stats/icon.png", row = 1, col = 6, lockedWhileArmed = true },
@@ -446,7 +451,7 @@ local manifest = {
     settings_admin = {
       title = "@i18n(app.modules.settings.name)@",
       pages = {
-        { id = "general", title = "@i18n(app.modules.general.name)@", menuId = "settings_general_page" },
+        { id = "general", title = "@i18n(app.modules.general.name)@", menuId = "settings_general_page", quickMenu = true },
         { id = "dashboard", title = "@i18n(app.modules.dashboard.name)@", menuId = "settings_dashboard_menu", icon = "@pages/settings/dashboard/icon.png" },
         { id = "localization", title = "@i18n(app.modules.localization.name)@", menuId = "settings_localization_page" },
         { id = "audio", title = "@i18n(app.modules.audio.name)@", menuId = "settings_audio_page" },
@@ -457,7 +462,7 @@ local manifest = {
     settings_dashboard_menu = {
       title = "@i18n(app.modules.dashboard.name)@",
       pages = {
-        { id = "dashboard_theme", title = "@i18n(app.modules.dashboard_theme.name)@", menuId = "settings_dashboard_theme_page" },
+        { id = "dashboard_theme", title = "@i18n(app.modules.dashboard_theme.name)@", menuId = "settings_dashboard_theme_page", quickMenu = true },
         { id = "dashboard_settings", title = "@i18n(app.modules.dashboard_settings.name)@", menuId = "settings_dashboard_settings_menu", icon = "@pages/settings/dashboard/settings/icon.png" },
         { id = "dashboard_quick_menu", title = "@i18n(app.modules.dashboard_quick_menu.name)@",
           menuId = "settings_dashboard_quick_menu_page", icon = "@pages/settings/shortcuts/icon.png" },
@@ -520,7 +525,7 @@ local manifest = {
     settings_audio_page = {
       title = "@i18n(app.modules.audio.name)@",
       pages = {
-        { id = "audio_volume", title = "@i18n(app.modules.audio_volume.name)@", menuId = "settings_audio_volume_page" },
+        { id = "audio_volume", title = "@i18n(app.modules.audio_volume.name)@", menuId = "settings_audio_volume_page", quickMenu = true },
         { id = "audio_events", title = "@i18n(app.modules.audio_events.name)@", menuId = "settings_audio_events_page" }
       }
     },

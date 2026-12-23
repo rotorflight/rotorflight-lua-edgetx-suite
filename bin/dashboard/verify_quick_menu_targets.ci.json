@@ -1,0 +1,9 @@
+{
+  "id": "quick-menu-targets",
+  "name": "Quick menu pages of the suite",
+  "commands": [
+    "lua5.3 bin/dashboard/verify_quick_menu_targets.lua --self-test"
+  ],
+  "step": "Check the suite's pages in the quick menu",
+  "rationale": "A page the pilot puts in the quick menu must open while disarmed and only then, wait for the flight controller where it needs one, and leave the rest of the menu alone in both styles. The settings page has to store what the menu reads."
+}

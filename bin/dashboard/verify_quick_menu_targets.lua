@@ -1,0 +1,311 @@
+-- Checks the pages of the suite in the dashboard's quick menu, offline, with desktop Lua 5.3, from the
+-- repository root:
+--
+--   lua5.3 bin/dashboard/verify_quick_menu_targets.lua
+--   lua5.3 bin/dashboard/verify_quick_menu_targets.lua --self-test
+--
+-- What is REAL, loaded from the tree: widgets/dashboard/quick_menu_order.lua, menu_targets.lua,
+-- menu_tree.lua, fullscreen_menu.lua, views.lua, menu_roll_sources.lua, menu_look.lua, and the
+-- settings page with app/pages/settings/common.lua. What is STUBBED: the firmware's drawing, the hosted
+-- tool (it records which page it was asked for), the rolling menu's drawing, and the choice control
+-- (recorded instead of drawn).
+--
+-- --self-test plants one fault at a time in the sources and wants the checks to see each.
+
+local SRC = "src/rfsuite/"
+local selfTest = arg[1] == "--self-test"
+if arg[1] ~= nil and not selfTest then
+  io.stderr:write("usage: lua5.3 bin/dashboard/verify_quick_menu_targets.lua [--self-test]\n")
+  os.exit(2)
+end
+
+local mutant = nil          -- { file, from, to }
+local quiet = false
+local failures, checks = 0, 0
+local function check(ok, label, got)
+  checks = checks + 1
+  if ok then return end
+  failures = failures + 1
+  if not quiet then print("FAIL " .. label .. (got ~= nil and (": got " .. tostring(got)) or "")) end
+end
+local function same(got, want, label)
+  check(got == want, label, tostring(got) .. ", wanted " .. tostring(want))
+end
+
+local texts = {}
+local function source(path)
+  local text = texts[path]
+  if text == nil then
+    local handle = assert(io.open(path, "rb"))
+    text = string.gsub(handle:read("a"), "\r\n", "\n")
+    handle:close()
+    texts[path] = text
+  end
+  if mutant ~= nil and path == SRC .. mutant.file then
+    local at, last = string.find(text, mutant.from, 1, true)
+    assert(at ~= nil, "the fault's place is gone from " .. mutant.file .. ": " .. mutant.from)
+    text = string.sub(text, 1, at - 1) .. mutant.to .. string.sub(text, last + 1)
+  end
+  return text
+end
+
+local loaded, asked = {}, {}
+_G.loadScript = function(path)
+  loaded[string.gsub(path, "^" .. SRC, "")] = true
+  return load(source(path), "@" .. path)
+end
+_G.getTime = function() return 0 end
+_G.LCD_W, _G.LCD_H = 800, 480
+_G.lcd = { sizeText = function(s) return #s * 10, 20 end, RGB = function(r) return r end, exitFullScreen = function() end }
+for i, name in ipairs({ "CENTER", "LEFT", "RIGHT", "SMLSIZE", "MIDSIZE", "DBLSIZE", "WHITE", "BLACK" }) do _G[name] = i end
+
+local function world(style, quickMenu)
+  loaded, asked = {}, {}
+  local modules = {}
+  _G.rfsuite = { paths = { core = string.sub(SRC, 1, -2), user = "/nowhere" }, session = {}, modules = modules }
+  modules["widgets/dashboard/tool_host.lua"] = { request = function(_, page, visit)
+    asked[#asked + 1] = tostring(page) .. (visit and " visit" or "")
+    return true
+  end }
+  local requireReal = function(path)
+    if modules[path] == nil then
+      local chunk, err = _G.loadScript(SRC .. path)
+      modules[path] = assert(chunk, err)()
+    end
+    return modules[path]
+  end
+  modules["widgets/dashboard/menu_roll.lua"] = {
+    place = function() return {} end, openNext = function(_, _, open) open() end, renderKey = function() return "" end,
+    build = function() end,
+  }
+  _G.rfsuite.require = requireReal
+  local widget = {
+    zone = { x = 0, y = 0, w = 800, h = 480 }, connectionReady = true, state = { armed = false },
+    preferences = { general = { menu_style = style }, dashboard = { quick_menu = quickMenu } },
+  }
+  return widget, requireReal("widgets/dashboard/fullscreen_menu.lua"), requireReal("widgets/dashboard/views.lua"), requireReal
+end
+
+local function connect(version)
+  _G.rfsuite.session.fblConnected = version ~= nil
+  _G.rfsuite.session.apiVersion = version
+end
+
+local function idsOf(entries)
+  local ids = {}
+  for i = 1, #entries do ids[i] = entries[i].id end
+  return table.concat(ids, " ")
+end
+
+local function buttons(Menu, widget)
+  local nodes, press, texts = {}, {}, {}
+  Menu.build(nodes, widget)
+  for i = 1, #nodes do
+    if nodes[i].type == "button" and nodes[i].y > 60 then press[#press + 1] = nodes[i].press end
+    if nodes[i].type == "label" then texts[nodes[i].text] = true end
+  end
+  return press, texts
+end
+
+local PIDS, GOVERNOR, GENERAL, ADVISOR =
+  "flight_tuning_pids_page", "flight_tuning_governor_page", "settings_general_page", "flight_tuning_tune_advisor_page"
+
+local function menuCases()
+  -- A menu without a page reads nothing of the suite's menu.
+  local widget, Menu, Views = world("card", "tool,erase_blackbox")
+  connect("12.0.10")
+  same(idsOf(Menu.entries(widget)), "tool erase_blackbox", "a menu without a page")
+  check(loaded["widgets/dashboard/menu_targets.lua"] == nil and loaded["widgets/dashboard/menu_tree.lua"] == nil,
+    "a menu without a page loads neither the pages nor the suite's menu")
+
+  -- The pilot's order, a page among the menu's own entries; an unknown id leaves no gap.
+  widget, Menu, Views = world("card", "tool," .. PIDS .. ",no_such_page," .. GOVERNOR .. ",flight_log")
+  connect("12.0.10")
+  same(idsOf(Menu.entries(widget)), "tool " .. PIDS .. " " .. GOVERNOR .. " flight_log", "the pilot's order")
+  same(Menu.entry(widget, GOVERNOR).detail, "@i18n(app.modules.flight_tuning.name)@", "GOVERNOR says where it stands")
+  same(Menu.entry(widget, PIDS).detail, nil, "PIDs needs no more than its name")
+  local press, texts = buttons(Menu, widget)
+  same(#press, 4, "all four are drawn")
+  check(texts["@i18n(app.modules.flight_tuning.name)@"] == true, "the card shows the area under the name")
+  press[2]()
+  same(asked[1], PIDS, "the card opens the page itself")
+
+  -- Firmware too old while connected: the page is not there, and leaves no gap.
+  widget, Menu = world("card", ADVISOR .. ",tool")
+  connect("12.0.9")
+  same(idsOf(Menu.entries(widget)), "tool", "a page the firmware is too old for")
+
+  -- Only pages, and no flight controller: the pilot's menu still, never the default one.
+  widget, Menu, Views = world("card", PIDS .. "," .. GENERAL)
+  connect(nil)
+  same(idsOf(Menu.entries(widget)), PIDS .. " " .. GENERAL, "only pages, not connected")
+  press = buttons(Menu, widget)
+  same(#press, 1, "not connected, the card shows the page that needs no flight controller")
+  Views.navigate(widget, "openTool:" .. PIDS)
+  same(#asked, 0, "not connected, a page that needs the flight controller does not open")
+  Views.navigate(widget, "openTool:" .. GENERAL)
+  same(asked[1], GENERAL, "not connected, a page that needs none opens")
+
+  -- Armed: nothing is drawn, a press on what still stands does nothing, no page opens.
+  widget, Menu, Views = world("card", PIDS .. "," .. GENERAL)
+  connect("12.0.10")
+  press = buttons(Menu, widget)
+  widget.state.armed = true
+  for i = 1, #press do press[i]() end
+  Views.navigate(widget, "openTool:" .. GENERAL)
+  same(#asked, 0, "armed, no page opens")
+  same(#(buttons(Menu, widget)), 0, "armed, no page is drawn")
+
+  -- A page that carries no mark is refused, whoever asks.
+  widget, Menu, Views = world("card", nil)
+  connect("12.0.10")
+  Views.navigate(widget, "openTool:setup_ports_page")
+  same(#asked, 0, "a page without the mark does not open")
+  Views.navigate(widget, "openTool:tools_flight_log_page")
+  same(asked[1], "tools_flight_log_page", "the Flight Log opens as before")
+end
+
+local function rollCases()
+  local widget, Menu, Views, requireReal = world("rotary", PIDS .. "," .. GOVERNOR .. "," .. GENERAL)
+  local Sources = requireReal("widgets/dashboard/menu_roll_sources.lua")
+  local t = function(_, fallback) return fallback end
+  local function describe() return Sources.quick(widget, Menu.entries(widget), t) end
+  connect("12.0.10")
+  local quick = describe()
+  local rows = quick.rows()
+  same(rows[1].id .. " " .. rows[2].id .. " " .. rows[3].id, PIDS .. " " .. GOVERNOR .. " " .. GENERAL, "the roll's rows")
+  same(quick.off(rows[1]), false, "connected, the page can be pressed")
+  same(quick.sub(rows[2]), "@i18n(app.modules.flight_tuning.name)@", "the roll shows the area under the name")
+  check(string.find(quick.icon(rows[1]), "flight_tuning_pids_icon.png", 1, true) ~= nil, "the page's own picture", quick.icon(rows[1]))
+  quick.act({ rows[1] }, {})
+  same(asked[1], PIDS .. " visit", "the roll opens the page as a visit that returns")
+  connect(nil)
+  rows = describe().rows()
+  same(#rows, 3, "not connected, the rows stay")
+  same(quick.off(rows[1]), true, "not connected, a page that needs the flight controller is grey")
+  same(quick.reason(rows[1]), "Needs the flight controller", "and says why")
+  same(quick.off(rows[3]), false, "a page that needs none is not")
+  widget.state.armed = true
+  same(quick.reason(rows[3]), "Not while armed", "armed, every row is grey")
+end
+
+local function pageCases()
+  local _, _, _, _ = world("card", nil)
+  local combos = {}
+  _G.rfsuite.modules = {}
+  local realLoad = _G.loadScript
+  _G.loadScript = function(path, mode)
+    if string.sub(path, -15) == "ui/controls.lua" then
+      return function()
+        return { appendComboSelect = function(_, _, _, _, label, options, value, onSelect, opts)
+          combos[#combos + 1] = { label = label, options = options, value = value, set = onSelect, help = opts and opts.helpText }
+          return 40
+        end }
+      end
+    end
+    return realLoad(path, mode)
+  end
+  local page = assert(_G.loadScript(SRC .. "app/pages/settings/dashboard/quick_menu/page.lua"))()
+  local prefs = { dashboard = { quick_menu = "erase_blackbox,flight_log," .. GOVERNOR } }
+  local saved = 0
+  local ctx = { children = {}, x = 0, y = 0, w = 480, preferences = prefs, requestRebuild = function() end,
+    savePreferences = function() saved = saved + 1 return true end, reportSave = function() end }
+  local function build() combos = {} page.build(ctx) return combos end
+  local function has(options, value)
+    for i = 1, #options do if options[i].value == value then return true end end
+    return false
+  end
+
+  local c = build()
+  same(#c, 9, "three places in use have two rows, three empty ones have one")
+  same(c[1].value .. " " .. c[2].value, "actions erase_blackbox", "place 1")
+  same(c[3].value .. " " .. c[4].value, "tools flight_log", "FLIGHT LOG stands with the tools")
+  same(c[5].value .. " " .. c[6].value, "flight_tuning " .. GOVERNOR, "place 3")
+  same(c[7].value, "", "place 4 is empty")
+  same(has(c[2].options, "flight_log"), false, "and not a second time among the actions")
+  same(has(c[6].options, PIDS), true, "the area's other pages are offered")
+  same(has(c[6].options, GENERAL), false, "another area's are not")
+  for i = 1, #c do check(type(c[i].help) == "string" and c[i].help ~= "", "row " .. i .. " explains itself") end
+
+  c[7].set("flight_tuning")
+  c = build()
+  same(c[8].value, PIDS, "a new area starts on its first entry")
+  same(page.hasUnsavedChanges(), true, "which is an edit")
+  c[9].set("flight_tuning")
+  c = build()
+  same(c[10].value, "flight_tuning_rates_page", "the next place takes one that is still free")
+  c[1].set("")
+  build()
+  page.onSave(ctx)
+  same(saved, 1, "saved")
+  same(prefs.dashboard.quick_menu, "flight_log," .. GOVERNOR .. "," .. PIDS .. ",flight_tuning_rates_page", "the stored value")
+  same(page.hasUnsavedChanges(), false, "nothing left to save")
+  same(build()[1].value, "tools", "and the places have moved up")
+  _G.loadScript = realLoad
+end
+
+local function orderCases()
+  local Order = assert(load(source(SRC .. "widgets/dashboard/quick_menu_order.lua")))()
+  local known = function(id) return id == PIDS end
+  same(table.concat(Order.ids(PIDS .. ",tool," .. PIDS, known), " "), PIDS .. " tool", "a page counts once")
+  same(Order.ids("gone_page", known), Order.DEFAULT, "a value that names nothing of this build is the default")
+  same(#Order.ids("", known), 0, "an emptied menu stays empty")
+  same(Order.encode({ "tool", PIDS, "gone_page" }, known), "tool," .. PIDS, "stored without what is not known")
+  same(Order.encode({ "erase_blackbox", "inflight_tuning", "battery_pick", "tool" }, known), nil, "the default stores nothing")
+  same(#Order.ids("tool," .. PIDS, function() return false end), 1, "a page that is not answered for is left out")
+  same(#Order.ids("tool," .. PIDS, known), 2, "and asked for again the next time")
+end
+
+local function targetCases()
+  local Targets = assert(load(source(SRC .. "widgets/dashboard/menu_targets.lua")))()
+  check(#Targets.pages >= 20, "the pages are there", #Targets.pages)
+  local pages = source(SRC .. "app/pages/init.lua")
+  for _, target in ipairs(Targets.pages) do
+    check(string.find(pages, target.menuId, 1, true) ~= nil, target.menuId .. " is a page")
+    local area = false
+    for _, a in ipairs(Targets.areas) do area = area or a.id == target.area end
+    check(area, target.id .. " has an area of the list")
+    check(string.find(target.id, "[,%s]") == nil, target.id .. " can be stored")
+  end
+end
+
+local function all()
+  failures, checks = 0, 0
+  for _, case in ipairs({ targetCases, orderCases, menuCases, rollCases, pageCases }) do
+    local ok, err = pcall(case)
+    if not ok then check(false, "a case broke off", err) end
+  end
+  return failures
+end
+
+if all() > 0 then
+  print(checks .. " checks, " .. failures .. " failures")
+  os.exit(1)
+end
+print(checks .. " checks, 0 failures")
+if not selfTest then os.exit(0) end
+
+local MUTANTS = {
+  { file = "widgets/dashboard/menu_tree.lua", from = 'if widget.state and widget.state.armed == true then return "armed" end', to = "" },
+  { file = "widgets/dashboard/menu_tree.lua", from = "if row.needsFc == true and not M.connected()", to = "if false" },
+  { file = "widgets/dashboard/menu_tree.lua", from = "if entry == nil or not exists(widget, entry)", to = "if entry == nil" },
+  { file = "widgets/dashboard/views.lua", from = "return row ~= nil and Tree.why(widget, row) == nil", to = "return row ~= nil" },
+  { file = "widgets/dashboard/views.lua", from = "if id ~= nil and not landingOffered(widget, id) then", to = "if false then" },
+  { file = "widgets/dashboard/fullscreen_menu.lua", from = "local sub = entry.detail", to = "local sub = nil" },
+  { file = "widgets/dashboard/fullscreen_menu.lua", from = "if entry.page ~= nil then return Tree.why(widget, entry.page) == nil end", to = "" },
+  { file = "widgets/dashboard/menu_roll_sources.lua", from = "if entry.page ~= nil then return Tree.why(widget, entry.page) end", to = "" },
+  { file = "widgets/dashboard/quick_menu_order.lua", from = "if not dropped then lastValue, lastIds = value, ids end", to = "lastValue, lastIds = value, ids" },
+  { file = "app/pages/settings/dashboard/quick_menu/page.lua", from = "if not used[ids[i]] then", to = "if true then" },
+  { file = "app/pages/settings/dashboard/quick_menu/page.lua", from = "if not isTarget(Order.OFFERED[i]) then", to = "if true then" },
+}
+local missed = 0
+quiet = true
+for i, m in ipairs(MUTANTS) do
+  mutant = m
+  if all() == 0 then
+    missed = missed + 1
+    print("MISSED fault " .. i .. " in " .. m.file .. ": " .. m.from)
+  end
+end
+print(#MUTANTS .. " planted faults, " .. missed .. " missed")
+os.exit(missed == 0 and 0 or 1)

@@ -1,10 +1,12 @@
 -- Settings > Dashboard > Quick Settings: which entries the dashboard widget's quick menu shows, and
 -- in which order.
 --
--- One row per place in the menu, from the top, each offering every entry the menu has and a dash
--- for nothing. The entries, their default order and the stored form are not written down here:
--- they are in widgets/dashboard/quick_menu_order.lua, which the widget draws the menu from, so
--- the page cannot offer an entry the menu does not have or forget one it has.
+-- Two rows per place in the menu, from the top: the area an entry comes from, or a dash for nothing,
+-- and then the entry. The areas are the menu's own actions and the main areas of the suite's menu;
+-- an empty place has no second row. Neither the entries nor their order nor the stored form is
+-- written down here: the actions are in widgets/dashboard/quick_menu_order.lua and the pages of the
+-- suite in widgets/dashboard/menu_targets.lua, which the widget draws the menu from, so the page
+-- cannot offer an entry the menu does not have or forget one it has.
 --
 -- The choice belongs to the radio and is saved in its preferences like every other Settings
 -- page; no flight controller has to be connected. The widget picks it up with its reload of the
@@ -23,17 +25,22 @@ end
 local Controls = nil
 local Common = nil
 local Order = nil
+local Targets = nil
 
 -- The value of a place left empty.
 local NONE = ""
 
+-- The area of the menu's own actions; every other area is an id of menu_targets.lua.
+local ACTIONS = "actions"
+
 -- ─── State ────────────────────────────────────────────────────────────────────
 
--- `config[i]` is the id at place i, or NONE.
+-- `config[i]` is the id at place i, or NONE, and `area[i]` the area it is chosen from.
 local ui = {
   loaded = false,
   dirty  = false,
   config = {},
+  area   = {},
 }
 
 ui.runtime = nil
@@ -50,6 +57,9 @@ local function ensureDeps()
   if not Order then
     Order = loadModule("widgets/dashboard/quick_menu_order.lua")
   end
+  if not Targets then
+    Targets = loadModule("widgets/dashboard/menu_targets.lua")
+  end
   if not ui.runtime then
     ui.runtime = Common.createFormRuntime(ui)
   end
@@ -58,13 +68,46 @@ local function ensureDeps()
   end
 end
 
+-- The page of the suite stored as `id`, or nil.
+local function targetById(id)
+  for i = 1, #Targets.pages do
+    if Targets.pages[i].id == id then return Targets.pages[i] end
+  end
+  return nil
+end
+
+local function isTarget(id) return targetById(id) ~= nil end
+
+-- The entries of an area, as ids. FLIGHT LOG is one of the menu's own and a page of the suite: it
+-- stands with the pages, in the area its page is in.
+local function idsOf(area)
+  local ids = {}
+  if area == ACTIONS then
+    for i = 1, #Order.OFFERED do
+      if not isTarget(Order.OFFERED[i]) then ids[#ids + 1] = Order.OFFERED[i] end
+    end
+  else
+    for i = 1, #Targets.pages do
+      if Targets.pages[i].area == area then ids[#ids + 1] = Targets.pages[i].id end
+    end
+  end
+  return ids
+end
+
+local function areaOf(id)
+  if id == nil or id == NONE then return NONE end
+  local target = targetById(id)
+  return target ~= nil and target.area or ACTIONS
+end
+
 -- The places as the stored value has them: the menu's entries in its order, then empty places.
 -- Read through the same function the widget reads it with, so the page shows what the menu draws.
 local function copyFromPrefs(prefs)
   local dashboard = (type(prefs) == "table" and type(prefs.dashboard) == "table") and prefs.dashboard or {}
-  local ids = Order.ids(dashboard[Order.KEY])
-  for i = 1, #Order.OFFERED do
+  local ids = Order.ids(dashboard[Order.KEY], isTarget)
+  for i = 1, Order.PLACES do
     ui.config[i] = ids[i] or NONE
+    ui.area[i] = areaOf(ids[i])
   end
 end
 
@@ -81,14 +124,52 @@ local function resolveTitle(i18n, text)
   return text
 end
 
--- What every place offers: nothing, then each entry, by the title the menu draws it with.
-local function placeOptions(i18n)
-  local options = { { value = NONE, label = t(i18n, "none", "-") } }
-  for i = 1, #Order.OFFERED do
-    local id = Order.OFFERED[i]
-    options[#options + 1] = { value = id, label = resolveTitle(i18n, Order.TITLES[id]) }
+-- What the first row of every place offers: nothing, the menu's own actions, then the areas.
+local function areaOptions(i18n)
+  local options = {
+    { value = NONE, label = t(i18n, "none", "-") },
+    { value = ACTIONS, label = t(i18n, "area_actions", "Quick actions") },
+  }
+  for i = 1, #Targets.areas do
+    options[#options + 1] = { value = Targets.areas[i].id, label = resolveTitle(i18n, Targets.areas[i].title) }
   end
   return options
+end
+
+-- What the second row offers: the area's entries, an action by the title the menu draws it with and a
+-- page by its own name.
+local function entryOptions(i18n, area)
+  local options = {}
+  local ids = idsOf(area)
+  for i = 1, #ids do
+    local target = targetById(ids[i])
+    options[i] = { value = ids[i], label = resolveTitle(i18n, target ~= nil and target.title or Order.TITLES[ids[i]]) }
+  end
+  return options
+end
+
+-- A place given another area holds an entry of that area at once, the first one no other place has, so
+-- that no place is ever half chosen.
+local function setArea(place, area)
+  if area == ui.area[place] then return end
+  ui.area[place] = area
+  local pick = NONE
+  if area ~= NONE then
+    local used = {}
+    for i = 1, Order.PLACES do
+      if i ~= place then used[ui.config[i]] = true end
+    end
+    local ids = idsOf(area)
+    pick = ids[1] or NONE
+    for i = 1, #ids do
+      if not used[ids[i]] then
+        pick = ids[i]
+        break
+      end
+    end
+  end
+  ui.config[place] = pick
+  ui.runtime.markDirty()
 end
 
 -- ─── Module API ──────────────────────────────────────────────────────────────
@@ -111,11 +192,11 @@ function M.onSave(ctx)
   if not ctx.preferences.dashboard then ctx.preferences.dashboard = {} end
 
   local ids = {}
-  for i = 1, #Order.OFFERED do
+  for i = 1, Order.PLACES do
     local id = ui.config[i]
     if id ~= nil and id ~= NONE then ids[#ids + 1] = id end
   end
-  ctx.preferences.dashboard[Order.KEY] = Order.encode(ids)
+  ctx.preferences.dashboard[Order.KEY] = Order.encode(ids, isTarget)
 
   local ok, err = ctx.savePreferences()
   if ok then
@@ -146,18 +227,31 @@ function M.build(ctx)
 
   ui.runtime.setRequestRebuild(ctx.requestRebuild)
 
-  local options = placeOptions(i18n)
-  local placeFmt = t(i18n, "place", "Position %d")
-  local placeHelp = t(i18n, "help_place", "The entry in this place; the dash leaves it empty, and an entry chosen twice counts at its first place.")
-  for i = 1, #Order.OFFERED do
+  local areas = areaOptions(i18n)
+  local areaFmt = t(i18n, "place_area", "Position %d: area")
+  local entryLabel = t(i18n, "place_entry", "Entry")
+  local areaHelp = t(i18n, "help_area", "Where the entry in this place comes from; the dash leaves the place empty.")
+  local entryHelp = t(i18n, "help_entry", "What this place opens or does; an entry chosen twice counts at its first place.")
+  for i = 1, Order.PLACES do
+    local area = ui.area[i]
     cursorY = cursorY + Controls.appendComboSelect(
       children, x, cursorY, w,
-      string.format(placeFmt, i),
-      options,
-      ui.config[i],
-      ui.runtime.getValueSetter(i),
-      { helpText = placeHelp }
+      string.format(areaFmt, i),
+      areas,
+      area,
+      function(value) setArea(i, value) end,
+      { helpText = areaHelp }
     )
+    if area ~= NONE then
+      cursorY = cursorY + Controls.appendComboSelect(
+        children, x, cursorY, w,
+        entryLabel,
+        entryOptions(i18n, area),
+        ui.config[i],
+        ui.runtime.getValueSetter(i),
+        { helpText = entryHelp }
+      )
+    end
   end
 end
 
@@ -166,6 +260,7 @@ function M.onClose()
   Controls = nil
   Common = nil
   Order = nil
+  Targets = nil
   t = nil
 end
 
