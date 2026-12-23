@@ -15,11 +15,12 @@ local hidden, full = false, false
 local function hides(path)
   return hidden and string.find(path, FILE, 1, true) ~= nil and (hidden == true or string.find(path, "%.lua$") ~= nil)
 end
+local cardOpen = io.open -- the card's own, not the one that a session before has put in its place
 local function session()
   _G.rfsuite = nil
   Stubs.install(".")
   Stubs.reset()
-  local open, stat = io.open, fstat
+  local open, stat = cardOpen, fstat
   io.open = function(path, mode, ...)
     if full and mode == "w" then return nil, "full" end
     if mode ~= "w" and hides(path) then return nil, "not there" end
