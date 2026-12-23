@@ -487,8 +487,7 @@ function M.build(ctx)
       CONFIG_FIELDS, false, state.names.labels)
     if state.shape == "00n" then
       message = pageText(i18n, "no_sensors",
-        "No sensor: with the flight controller on, run Discover new sensors on the model's telemetry page. "
-        .. "Both sensors need MSP API 12.10 or later.")
+        "No sensor: run Discover new sensors on the model's telemetry page. Both need MSP API 12.10 or later.")
     else
       message = pageText(i18n, "no_words",
         "Neither System Status nor System Config is received. Both need MSP API 12.10 or later.")
