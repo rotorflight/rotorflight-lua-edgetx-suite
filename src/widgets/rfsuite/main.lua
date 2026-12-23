@@ -21,36 +21,69 @@ local function logCreateFailure(err)
   if type(fault) == "function" then pcall(fault, "widget.create", err) end
 end
 
+-- EdgeTX calls create() once and does not ask again until the model is loaded or the widget is added
+-- anew, so what a failed create() leaves is what the pilot looks at. It leaves this: a widget with the
+-- reason, which refresh() below draws in a call of its own, with that call's own instruction limit.
+local function createFailed(zone, reason)
+  logCreateFailure(reason)
+  return { createError = tostring(reason), createZone = zone }
+end
+
 local function create(zone, options)
   local mode = (_G.rfsuite and _G.rfsuite.loadMode) or "bt"
-  local requireChunk = loadScript("/SCRIPTS/RFSUITE/core/lib/require.lua", mode)
+  -- Without the module loader nothing after it can work, so its error is the reason then.
+  local reason = nil
+  local requireChunk, err = loadScript("/SCRIPTS/RFSUITE/core/lib/require.lua", mode)
   if requireChunk then
-    pcall(requireChunk)
+    local okRequire, errRequire = pcall(requireChunk)
+    if not okRequire then reason = errRequire end
+  else
+    reason = err
   end
-  local appChunk = loadScript("/WIDGETS/rfsuite/app.lua", mode)
+  local appChunk, errApp = loadScript("/WIDGETS/rfsuite/app.lua", mode)
   if not appChunk then
     appChunk = loadScript("/SCRIPTS/RFSUITE/core/widgets/dashboard/runtime.lua", mode)
   end
-  if not appChunk then return nil end
+  if not appChunk then return createFailed(zone, errApp or reason or "app.lua did not load") end
 
   local ok, res = pcall(appChunk, zone, options)
-  if not ok then logCreateFailure(res) end
-  if ok and res ~= nil then
-    if type(res) == "function" then
-      local okFn, widget = pcall(res, zone, options)
-      if okFn then return widget end
-      logCreateFailure(widget)
-    elseif type(res) == "table" then
-      if type(res.new) == "function" then
-        local okNew, widget = pcall(res.new, zone, options)
-        if okNew then return widget end
-        logCreateFailure(widget)
-      else
-        return res
-      end
-    end
+  if ok and type(res) == "table" and type(res.new) == "function" then
+    ok, res = pcall(res.new, zone, options)
+  elseif ok and type(res) == "function" then
+    ok, res = pcall(res, zone, options)
   end
-  return nil
+  if ok and type(res) == "table" and type(res.refresh) == "function" then return res end
+  if _G.rfsuite and type(_G.rfsuite.require) == "function" then reason = nil end
+  return createFailed(zone, reason or (not ok and res) or "no widget")
+end
+
+-- The package builder writes the build's language in place of these calls; from a source tree the
+-- English text stands. No file is read for them: what failed may be the reading of files.
+local function tr(_, fallback) return fallback end
+
+-- What stands where the dashboard could not be created. The radio's own colours on a ground of its
+-- own, since the zone is transparent, and nothing of the suite's that could fail a second time. Not
+-- under a pcall: should this fail as well, EdgeTX shows its own error text in the zone.
+local function showCreateFailure(widget, event)
+  local fullscreen = event ~= nil
+  local zone = widget.createZone
+  local w, h = fullscreen and LCD_W or zone.w, fullscreen and LCD_H or zone.h
+  if widget.createShown == fullscreen and widget.createW == w and widget.createH == h then return end
+  widget.createShown, widget.createW, widget.createH = fullscreen, w, h
+  local font = fullscreen and 0 or SMLSIZE
+  -- The file's name without its folders, which is what a zone has room for.
+  local reason = string.gsub(widget.createError, "[%w_%-%.@/]*/(%w)", "%1")
+  lvgl.clear()
+  lvgl.build({
+    { type = "rectangle", x = 0, y = 0, w = w, h = h, color = COLOR_THEME_SECONDARY3, filled = true },
+    { type = "box", x = 6, y = 4, w = w - 12, h = h - 8, flexFlow = lvgl.FLOW_COLUMN, flexPad = 4, children = {
+      { type = "label", w = w - 12, font = font, color = COLOR_THEME_WARNING,
+        text = tr("widgets.dashboard.create_failed", "RFSuite could not start the dashboard") },
+      { type = "label", w = w - 12, font = font, color = COLOR_THEME_PRIMARY1, text = reason },
+      { type = "label", w = w - 12, font = font, color = COLOR_THEME_PRIMARY1,
+        text = tr("widgets.dashboard.create_failed_hint", "Restart the radio. If it stays, report it with a photo of this text.") },
+    } },
+  })
 end
 
 local function nowSeconds()
@@ -252,6 +285,8 @@ local function refresh(widget, event, touchState)
         end
       end
     end
+  elseif widget and widget.createError then
+    showCreateFailure(widget, event)
   end
 end
 

@@ -4751,6 +4751,8 @@ return {
       connected_starting = "Verbunden, Dashboard wird gestartet...",
       connected_partial_telemetry = "Verbunden mit teilweiser Telemetrie",
       build_failed = "Dashboard-Fehler",
+      create_failed = "RFSuite konnte das Dashboard nicht starten",
+      create_failed_hint = "Sender neu starten. Bleibt es dabei, bitte mit einem Foto dieses Textes melden.",
       build_failed_hint = "Diese Ansicht konnte nicht gezeichnet werden",
       loading_tasks = "Lade Daten...",
       select_battery = "AKKU AUSWÄHLEN",

@@ -4757,6 +4757,8 @@ return {
       connected_starting = "Connected, starting dashboard...",
       connected_partial_telemetry = "Connected with partial telemetry",
       build_failed = "Dashboard error",
+      create_failed = "RFSuite could not start the dashboard",
+      create_failed_hint = "Restart the radio. If it stays, report it with a photo of this text.",
       build_failed_hint = "This screen could not be drawn",
       loading_tasks = "Loading data...",
       select_battery = "SELECT BATTERY",
