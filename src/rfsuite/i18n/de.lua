@@ -381,6 +381,7 @@ return {
         continue = "Weiter",
         reboot = "Neustart",
         rebooting = "Warte auf den Neustart des Flugreglers...",
+        restartMissed = "Kein Neustart erkannt. Configurator schließen, nochmal neu starten.",
         finish = "Abschließen",
         saveReboot = "Speichern & Neustart",
         retry = "Erneut versuchen",

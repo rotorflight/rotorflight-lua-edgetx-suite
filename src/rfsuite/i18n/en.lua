@@ -381,6 +381,7 @@ return {
         continue = "Continue",
         reboot = "Reboot",
         rebooting = "Waiting for the flight controller to restart...",
+        restartMissed = "No restart seen. Close the Configurator, then restart again.",
         finish = "Finish",
         saveReboot = "Save & reboot",
         retry = "Retry",

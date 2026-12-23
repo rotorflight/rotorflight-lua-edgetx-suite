@@ -336,6 +336,16 @@ function M.new(runtime, transport, mathModule, labels)
     self:read("status", function(d)
       local armed = self:fcArmed(d)
       if self.logDebug then self:log("debug", "arming block check, armed %s", tostring(armed)) end
+      -- The arming block is held in RAM alone. Still set behind a restart the wizard has sent, the flight controller
+      -- never started anew: what was changed is not live yet, and the restart stays owed.
+      local blocked = (d.arming_disable_flags & (1 << 16)) ~= 0
+      -- The Configurator on USB sets the same block, and then no restart can be told either: the message names it.
+      self.restartMissed = self.restartSent and blocked or nil
+      if self.restartMissed then
+        self:log("warn", "the arming block is still set, no restart seen")
+        self.rebootPending = true
+      end
+      self.restartSent = nil
       if armed ~= false then
         if self.logInfo then self:log("info", "arming block refused, armed %s", tostring(armed)) end
         self:fail("arming_disable", "armed")
@@ -966,6 +976,7 @@ function M.new(runtime, transport, mathModule, labels)
     self:save(function()
       if self.logInfo then self:log("info", "reboot") end
       self.transition = true; self.message = self.L.rebooting; self.rebootAt = now(); self.rebootPhase = "sent"
+      self.restartSent = true
       self:write("reboot", {}, function() self.rebootPhase = "wait" end, true)
     end)
   end
@@ -1092,7 +1103,8 @@ function M.new(runtime, transport, mathModule, labels)
       self.ready, self.transition, self.buildRequested = true, nil, true
       if self.logInfo then self:log("info", "load ready") end
       self.loadActive = nil
-      self.message = self.L.ready
+      self.message = self.restartMissed and self.L.restartMissed or self.L.ready
+      self.restartMissed = nil
       self:rebuild()
     end)
   end
@@ -1230,12 +1242,12 @@ function M.new(runtime, transport, mathModule, labels)
       return
     end
     if self.rebootPhase and self.rebootPhase ~= "sent" then
-      if now() - self.rebootAt > 3000 then self.rebootPhase = nil; self:fail("reboot", "timeout") end
+      if now() - self.rebootAt > 3000 then self.rebootPhase = nil; self:fail("reboot", "timeout"); return end
       if now() - self.rebootAt >= 200 and self.bus:idle() then
         self:read("status", function(d, err)
           if err or not d or d.reboot_required ~= 0 then return end
           self.rebootPhase, self.rebootPending = nil, nil
-          if self.logInfo then self:log("info", "reboot done") end
+          if self.logInfo then self:log("info", "answer behind the restart") end
           self:load()
         end, true)
       end
