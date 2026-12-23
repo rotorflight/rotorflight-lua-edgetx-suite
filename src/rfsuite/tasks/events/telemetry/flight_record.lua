@@ -270,7 +270,12 @@ end
 --- Whether the rotor is under power, decided once per sample rather than once per statistic.
 local function updatePowered()
   local gov = values.govState
-  if gov >= 1 and gov <= 9 then values.govStateSeen = true end
+  if gov >= 1 and gov <= 9 and not values.govStateSeen then
+    values.govStateSeen = true
+    -- The samples before were judged without the state. They count for the hold, but the reading of the
+    -- last of them may be from the spool-up, so the first one a minimum can take is this sample's.
+    values.poweredSamples = math.min(values.poweredSamples, POWERED_HOLD_SAMPLES - 1)
+  end
 
   local gate, need
   if values.govStateSeen then

@@ -15,8 +15,7 @@
 --   * a dip during the flight is still recorded, also one a single sample long;
 --   * the maxima are not held back: a peak on the last sample before the cut counts, also in the
 --     profile's own headspeed maximum;
---   * a governor state that is received only during the flight: no reading from before the change is
---     taken for the one of the sample before;
+--   * a governor state that is first received during the spool-up: no reading from before it is taken;
 --   * a second session whose headspeed sensor answers late gets nothing from the first one;
 --   * after a headspeed change by a profile switch, each reading is booked to the profile it was
 --     taken on;
@@ -129,9 +128,8 @@ for samples = 1, 7 do
     s.governor = known and ACTIVE or nil
     s.rpm = known and 1700 or 900 + 80 * math.floor(tick / 10)
   end)
-  local floor = 900 + 80 * (samples - 1)
-  check(last.minRpm == 1700 or last.minRpm == floor,
-    "the state comes after " .. samples .. " samples: nothing older than the sample before is taken", last.minRpm)
+  check(last.minRpm == 1700,
+    "the state comes after " .. samples .. " samples: nothing from before it is taken", last.minRpm)
 end
 
 -- A first session at a low headspeed, then one whose headspeed sensor answers only after 5 s.
