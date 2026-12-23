@@ -342,7 +342,13 @@ local function queueRcWrite()
     end
   end
   local check = buildProfileCheck(StatusApi, Profile, ui.runtime.readProfile)
-  for _, step in ipairs(steps) do step.check = check end
+  -- The check is answered before a write is queued; this one is asked again at every send of it.
+  local expected, getLive = ui.runtime.readProfile, Profile and Profile.getLive
+  local profile = type(getLive) == "function" and { expected = expected, read = function() return getLive("pid") or expected end } or nil
+  for _, step in ipairs(steps) do
+    step.check = check
+    step.profileCheck = profile
+  end
 
   return SavePipeline.start({
     pageId = "flight_tuning_advanced_tail_rotor",

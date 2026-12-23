@@ -803,7 +803,8 @@ local function queueWrite(run, index, step, payload)
     fail(step.label or tostring(step.command))
     return
   end
-  local profile = index == 1 and run.desc.profileCheck or nil
+  -- A step can name its own; otherwise only the first write is bound to the profile.
+  local profile = step.profileCheck or (index == 1 and run.desc.profileCheck or nil)
   local msg = {
     command = step.command,
     payload = payload,

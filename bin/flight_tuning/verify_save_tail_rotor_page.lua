@@ -359,6 +359,21 @@ local scenarios = {
   { "RADIO SWITCH BEFORE GOVERNOR", function(h, eq)
     switchBeforeGovernor(h, eq, function() h.profiles.live = 2 end, "refused")
   end, governorOnly = true, liveOnly = true },
+  -- A switch after the check was answered, while the write waits to be sent or is being sent.
+  { "SWITCH WHILE A WRITE IS QUEUED", function(h, eq)
+    for i = 1, #h.steps do
+      local write = expectWrite(h, i, eq)
+      eq(write.sendIf(write), true, h.steps[i].label .. " goes out on its own profile")
+      h.profiles.live = 2
+      eq(write.sendIf(write), false, h.steps[i].label .. " is held back on another profile")
+      h.profiles.live = h.readProfile
+      if i < #h.steps then answer(h, write, {}) else h.profiles.live = 2; write.sendIf(write)
+        write.errorHandler(write, "withheld"); h.wakeup() end
+    end
+    local result = expectOutcome(h, "failed", false, eq)
+    eq(result.reason, "profile_changed", "the outcome names the changed profile")
+    eq(countCommand(h, h.eeprom.command), 0, "a held back write commits nothing")
+  end, liveOnly = true },
   { "CHECK UNANSWERED BEFORE GOVERNOR", function(h, eq)
     switchBeforeGovernor(h, eq, function() end, "unanswered")
   end, governorOnly = true },
