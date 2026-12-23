@@ -1292,20 +1292,20 @@ function M.new(runtime, transport, mathModule, labels)
         self:rebuild();return
       end
       if self:buildModelPreparation() then self:rebuild();return end
-      -- A step built with no restart owed causes the one that comes up while it stays open: it restarts with
-      -- the servos connected and is not asked about. One brought along from before the step is.
-      if not self.rebootPending then self.restartFree = self.step
-      elseif self.restartFree ~= self.step then self.restartFree = nil end
       -- A range transaction owns its motor reboot; first keep ESC restart/readback reachable.
-      self.entryRebootGate = self.returnToSuite and self.step >= 11 and self.rebootPending and not self.restartFree
+      self.entryRebootGate = self.returnToSuite and self.step >= 11 and self.rebootPending and self.restartFree ~= self.step
         and not (self.step == 11 and self.escRangeExpected) or nil
       if self.entryRebootGate then self:showRebootGate();return end
       local key = STEPS[self.step]
+      self.validate, self.onLive, self.commit = nil, nil, nil
+      if self.buildPreparation and self:buildPreparation() then self:rebuild();return end
+      -- A step whose cards were built with no restart owed causes the one that comes up while it stays open: it
+      -- restarts with the servos connected and is not asked about. One brought along from before is.
+      if not self.rebootPending then self.restartFree = self.step
+      elseif self.restartFree ~= self.step then self.restartFree = nil end
       if self.logDebug and self.rebootPending and self.step >= 11 then
         self:log("debug", "restart owed by %s itself, no restart card", key)
       end
-      self.validate, self.onLive, self.commit = nil, nil, nil
-      if self.buildPreparation and self:buildPreparation() then self:rebuild();return end
       local model = kept and kept.model
       -- A step may name a check for state its cards captured that no edit reports.
       if model and model.step == self.step and model.edits == self.edits and model.rebootPending == self.rebootPending
