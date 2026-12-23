@@ -25,6 +25,7 @@ the number is added to the entry unless the entry already names it.
     python bin/release/collect_release_notes.py --dry-run    # print what would be filed
     python bin/release/collect_release_notes.py --check      # validate the pending files
     python bin/release/collect_release_notes.py --require-empty   # fail while any is pending
+    python bin/release/collect_release_notes.py --require-version 2.4.0   # fail unless version.lua says so
     python bin/release/collect_release_notes.py --self-test
 """
 
@@ -234,6 +235,16 @@ def require_empty(root, out=sys.stdout):
     return 1
 
 
+def require_version(root, version, out=sys.stdout):
+    found = read_version(root)
+    if found == version:
+        print("version.lua names %s" % version, file=out)
+        return 0
+    print("The tag names %s, %s names %s: the installed suite would show another version than its "
+          "release." % (version, VERSION_LUA.replace(os.sep, "/"), found), file=out)
+    return 1
+
+
 # --- self-test ---------------------------------------------------------------------------
 
 def _git(cwd, *args):
@@ -320,6 +331,10 @@ def self_test():
             with tempfile.TemporaryDirectory() as other:
                 _write(other, VERSION_LUA, base + lines + "return M\n")
                 expect("version.lua reads as %s" % want, read_version(other) == want)
+                with open(os.devnull, "w") as null:
+                    expect("--require-version accepts %s" % want, require_version(other, want, null) == 0)
+                    expect("--require-version refuses %s-RC9 and an empty version" % want,
+                           require_version(other, want + "-RC9", null) == 1 and require_version(other, "", null) == 1)
 
         with open(os.devnull, "w") as null:
             expect("--require-empty fails while files are pending", require_empty(root, null) == 1)
@@ -376,6 +391,8 @@ def main(argv=None):
     mode.add_argument("--check", action="store_true", help="validate the pending files")
     mode.add_argument("--require-empty", action="store_true",
                       help="fail while any release note is pending (used on a release tag)")
+    mode.add_argument("--require-version", metavar="VERSION",
+                      help="fail unless version.lua names VERSION (used on a release tag)")
     mode.add_argument("--self-test", action="store_true", help="run the control and exit")
     ap.add_argument("--version", help="the release to file under (default: version.lua)")
     args = ap.parse_args(argv)
@@ -388,6 +405,8 @@ def main(argv=None):
         return check(ROOT)
     if args.require_empty:
         return require_empty(ROOT)
+    if args.require_version is not None:
+        return require_version(ROOT, args.require_version)
     return collect(ROOT, args.version or read_version(ROOT), dry_run=args.dry_run)
 
 

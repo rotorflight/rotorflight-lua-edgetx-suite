@@ -32,6 +32,10 @@ jobs:
       - name: No release note may still be pending
         run: python bin/release/collect_release_notes.py --require-empty
 
+      - name: The tag and version.lua must name the same version
+        shell: bash
+        run: python bin/release/collect_release_notes.py --require-version "${GITHUB_REF_NAME#release/}"
+
       - name: Releases.md must have notes for this version
         shell: bash
         run: |
@@ -140,4 +144,6 @@ jobs:
         shell: bash
         run: |
           cd dist
-          gh release create "${{ env.GIT_TAG }}" --notes-file ../Notes.md -t "Rotorflight Lua EdgeTX Suite - ${{ env.GH_TYPE }} ${{ env.GIT_VER }}" *.zip
+          FLAGS=()
+          if [[ "${{ env.GH_TYPE }}" == 'Release Candidate' ]]; then FLAGS+=(--prerelease); fi
+          gh release create "${{ env.GIT_TAG }}" "${FLAGS[@]}" --notes-file ../Notes.md -t "Rotorflight Lua EdgeTX Suite - ${{ env.GH_TYPE }} ${{ env.GIT_VER }}" *.zip
