@@ -3499,14 +3499,16 @@ do
       if string.find(p, MCU_B, 1, true) and not string.find(mode or "r", "w", 1, true) then return nil, "io" end
       return open(p, mode)
     end
-    local prefs = world.MP.loadByMcuId(MCU_B, true)
+    local prefs, path = world.MP.loadByMcuId(MCU_B, true)
     io.open, _G.fstat = open, stat
     check(prefs.loadError ~= nil, "name after a refused read: marked (instrument)")
-    local wrote = world.MP.recordModelName(MCU_B, prefs, "Renamed")
+    local Changes = _G.rfsuite.require("lib/settings_core/model_changes.lua")
+    local wrote = Changes.recordModelName(MCU_B, prefs, "Renamed", path)
     check(not wrote and readFile(world.paths.B) == before and prefs.craft.name == nil,
       "name after a refused read: the file is left alone, and the name is not put into the settings that were not read")
-    prefs = world.MP.loadByMcuId(MCU_B, true)
-    wrote = world.MP.recordModelName(MCU_B, prefs, "Renamed")
+    prefs, path = world.MP.loadByMcuId(MCU_B, true)
+    world.session.mcu_id, world.session.modelPreferences, world.session.modelPreferencesFile = MCU_B, prefs, path
+    wrote = Changes.recordModelName(MCU_B, prefs, "Renamed", path)
     local after = world.MP.loadByMcuId(MCU_B, true)
     check(wrote == true and after.craft.name == "Renamed" and after.dashboard.cfg_system_default_v_min == 19 and after.battery.pack1_capacity == 5000,
       "name after a read that worked: stored beside the rest")
@@ -3666,8 +3668,6 @@ if selfTest then
       'wrote[key] = unsaved[key] or true', 'wrote[key] = true' },
     { name = "the file's missing theme named over the chosen one", at = "20-2",
       'if value == "nil" or DashboardLib.getThemeByPath(ui.themes, value) then value = stored[key] end', 'value = stored[key]' },
-    { name = "a name written with the defaults of a file not read", at = "50", file = "src/rfsuite/lib/model_preferences.lua",
-      'if target.loadError ~= nil then return false, "unread" end', '' },
     { name = "a row's marks changed in the wrong order", at = "33-11", file = "src/rfsuite/app/pages/settings/dashboard/model_list.lua",
       '      record.error = not read and tostring(err or "not found") or nil\n      record.connectFirst = nil\n', '      record.connectFirst = nil\n      record.error = not read and tostring(err or "not found") or nil\n' },
     { name = "a former file refused once not listed as one", at = "33-9", file = "src/rfsuite/lib/config_store.lua",

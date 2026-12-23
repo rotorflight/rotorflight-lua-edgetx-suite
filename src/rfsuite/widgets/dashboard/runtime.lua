@@ -578,6 +578,9 @@ do
 -- A second dashboard on another screen page still does, from its background pass, and that is
 -- harmless: every phase of wakeup() advances on a reply, a deadline or a one-time transition, so a
 -- call from a second instance soon after the tool's own finds nothing new to do.
+--
+-- The module is let go when the last of it is done (SavePipeline.release), so it does not stay in memory
+-- for the flight.
 local SavePipeline = nil
 
 local function driveLeftSave()
@@ -586,7 +589,8 @@ local function driveLeftSave()
   if type(shared) ~= "table" then return end
   -- A successful outcome that clears itself is driven too: left standing, it would be drawn by the
   -- tool's first build at its next open, before the tool's own wakeup could clear it.
-  if shared.run == nil and not (type(shared.outcome) == "table" and shared.outcome.clearAt) then
+  if shared.run == nil and shared.waiting == nil and shared.owedClear == nil
+      and not (type(shared.outcome) == "table" and shared.outcome.clearAt) then
     return
   end
   if not SavePipeline then
@@ -598,6 +602,7 @@ local function driveLeftSave()
       utils.lastSaveError = saveErr
       widgetLog(nil, "save pipeline raised: " .. tostring(saveErr), "warn")
     end
+    if saveOk and SavePipeline.release() then SavePipeline = nil end
   end
 end
 
@@ -2611,6 +2616,33 @@ reloadPreferencesIfNeeded = function(self, force, isBackground)
     else
       logGv("reloadPreferencesIfNeeded: fstat unavailable")
     end
+
+    -- Settings read where no file was found are read again once, when the card starts listing the
+    -- radio's file (or the former one) with content; a file listed empty is the card's answer.
+    -- Settings marked as not read (lib/preferences.lua) are not read again on their own: that would be
+    -- a reload and a theme rebuild at every look for as long as the card does not give the file. They
+    -- are read again when the radio's file changes -- a save of the radio's settings in the tool; a save
+    -- of a model's settings alone usually reads only that model's file -- or when the widget starts again; until
+    -- then their save is refused.
+    local held = self.preferences
+    if not signalReload and PreferencesModule and type(held) == "table" then
+      if held.absentAtLoad then
+        local path = preferencesFile()
+        local okStat, info = pcall(fstat, path)
+        local size = okStat and type(info) == "table" and tonumber(info.size) or 0
+        if size <= 0 then
+          local former = string.gsub(path, "%.lua$", ".ini")
+          okStat, info = pcall(fstat, former)
+          size = okStat and type(info) == "table" and tonumber(info.size) or 0
+        end
+        local listed = size > 0
+        if listed and not self._radioListed then
+          signalReload = true
+          logGv("reloadPreferencesIfNeeded: the card lists the radio's file now, reading it")
+        end
+        self._radioListed = listed
+      end
+    end
   end
 
   -- A signal that names no file (the sequence file alone, a stamp that cannot say which half
@@ -2713,7 +2745,7 @@ reloadPreferencesIfNeeded = function(self, force, isBackground)
   self._cachedRenderKey = nil
   self._renderKeyCached = nil
   self.lastModelPreferences = nil
-  self.lastModelPrefsSignature = nil
+  self.lastModelDashboard = nil
   -- Clear self.modelPreferences NOW, before the disk reads below. reloadActiveTheme
   -- reads self.modelPreferences with priority over session.modelPreferences. If a
   -- CPU-limit fault fires between here and the assignment on line ~690, this nil
@@ -2753,6 +2785,14 @@ reloadPreferencesIfNeeded = function(self, force, isBackground)
   local loaded = false
 
   local prefs = doGlobal and loadPreferences() or nil
+  -- A radio file asked for and not read -- the load raised, or answered settings marked as not read
+  -- (lib/preferences.lua): the settings in hand stay, read or marked themselves, rather than give way
+  -- to such an answer; only a table without its sections takes the declared defaults it carries. The
+  -- looks below are adopted as for any reload, so the same signal does not reload again at the next look.
+  local unread = doGlobal and (type(prefs) ~= "table" or prefs.loadError ~= nil)
+  if unread and type(prefs) == "table" and type(self.preferences) == "table" and type(self.preferences.general) == "table" then
+    prefs = nil
+  end
   if type(prefs) == "table" then
     loaded = true
     self.preferences = prefs
@@ -2810,6 +2850,7 @@ reloadPreferencesIfNeeded = function(self, force, isBackground)
   end
 
   -- Adopt both the stamp and sequences together when reloading succeeds so their baselines advance synchronously.
+  if unread then logGv("reloadPreferencesIfNeeded: the radio's file was not read, the settings in hand stay") end
   if currentStamp then
     self._lastPrefsStamp = currentStamp
   else
@@ -4174,26 +4215,30 @@ end
 
 -- Everything reloadActiveTheme reads out of the per-model preferences sits under `dashboard`:
 -- resolveThemePathForState above takes `model_override` and the `model_theme_*` keys, and
--- app/pages/settings/dashboard/lib.lua's getThemeConfig takes the `cfg_<theme>_*` keys. A
--- signature over that one flat table therefore decides whether anything a rebuild would read
--- has actually changed.
-local function modelPreferencesSignature(modelPrefs)
-  if type(modelPrefs) ~= "table" then return nil end
-  local dashboard = modelPrefs.dashboard
-  if type(dashboard) ~= "table" then return "" end
-
-  local keys = {}
-  for k in pairs(dashboard) do
-    keys[#keys + 1] = k
+-- app/pages/settings/dashboard/lib.lua's getThemeConfig takes the `cfg_<theme>_*` keys. Comparing
+-- that one flat table with a copy of it therefore decides whether anything a rebuild would read
+-- has actually changed. Value by value and not as one sorted text: with three large themes on a
+-- model the sorting alone took more than half of what a pass may cost.
+local function modelDashboardMoved(self, modelPrefs)
+  local now = type(modelPrefs) == "table" and (type(modelPrefs.dashboard) == "table" and modelPrefs.dashboard or EMPTY_DASHBOARD) or nil
+  local was = self.lastModelDashboard
+  local same = (now == nil) == (was == nil)
+  if same and now then
+    local extra = 0
+    for key, value in pairs(now) do
+      if was[key] ~= value then same = false break end
+      extra = extra - 1
+    end
+    if same then
+      for _ in pairs(was) do extra = extra + 1 end
+      same = extra == 0
+    end
   end
-  table.sort(keys, function(a, b) return tostring(a) < tostring(b) end)
-
-  local parts = {}
-  for i = 1, #keys do
-    local k = keys[i]
-    parts[i] = tostring(k) .. "=" .. tostring(dashboard[k])
-  end
-  return table.concat(parts, "\n")
+  if same then return false end
+  local copy = now and {} or nil
+  if now then for key, value in pairs(now) do copy[key] = value end end
+  self.lastModelDashboard = copy
+  return true
 end
 
 -- The helpers of the telemetry read are local to this block, for the reason given at the MSP tick's
@@ -4702,7 +4747,16 @@ local stateCompatMeta = {
 function Runtime.new(zone, options)
   local dashboardLib = loadDashboardLib()
   local dashboardEngine = loadDashboardEngine()
-  local prefs = loadPreferences() or {}
+  local prefs = loadPreferences()
+  if prefs == nil then
+    -- Not read: the declared defaults, marked so that no save writes them over the file. They are
+    -- read again with the next change of the files (reloadPreferencesIfNeeded) or the next start.
+    local okDefaults, marked = false, nil
+    if PreferencesModule and type(PreferencesModule.unreadDefaults) == "function" then
+      okDefaults, marked = pcall(PreferencesModule.unreadDefaults, "not read")
+    end
+    prefs = (okDefaults and type(marked) == "table") and marked or { loadError = "not read" }
+  end
   publishPreferencesToGlobal(prefs)
   local dashboard = (prefs and prefs.dashboard) or {}
 
@@ -5323,6 +5377,24 @@ function Runtime.new(zone, options)
     -- the read is decided below, so its flag is the same test on the state the previous pass left.
     -- At a link transition that can be one tick off in either direction, which moves the wake by a
     -- tick. The announcements run after the read and use the decision itself (see there).
+    --
+    -- For the announcements, and the second half of a staged theme switch, the first tick after a
+    -- scene build counts as close as well: no tick runs while a build's passes are drawn, so this
+    -- one finds a gap of seconds, but the next one follows a tick later again. Without it that call
+    -- would read and run the announcements together -- after a connect the dashboard took only once
+    -- a hosted tool was closed, with the first sensor searches on top. What that tick puts off is
+    -- owed: where another build follows it, the first tick after that one runs it beside whatever it
+    -- reads, as every tick did before, rather than putting it off a second time. The flag below
+    -- stays as it was: SmartFuel's wake and the Tune Advisor capture keep their own rule.
+    local owed = self._carryOwed == true
+    local afterBuild = self._builtSinceTick == true and not owed and sinceLastTick >= TELEMETRY_READ_SECONDS
+    local closeTicks = sinceLastTick < TELEMETRY_READ_SECONDS or afterBuild
+    if afterBuild and self._traceOn then
+      Log.emitf("rfsuite.widget", "trace", "first tick after a build, %.1f s since the last: announcements wait a tick",
+        sinceLastTick)
+    end
+    self._builtSinceTick = nil
+    self._carryOwed = afterBuild or nil
     local carry = sinceLastTick < TELEMETRY_READ_SECONDS
       and (self.state.hadInflightFlight ~= true or self.state.rfConnected == true)
       and (now - (self._lastTelemetryReadAt or 0)) >= TELEMETRY_READ_SECONDS
@@ -5487,7 +5559,7 @@ function Runtime.new(zone, options)
       -- same settings) is correctly identified as "no change" and only a
       -- genuine model or settings change triggers a theme rebuild.
       self.lastModelPreferences = nil
-      -- self.lastModelPrefsSignature is intentionally NOT cleared here.
+      -- self.lastModelDashboard is intentionally NOT cleared here.
       self.flightMode = "preflight"
       self.theme = nil
       self.built = false
@@ -5549,12 +5621,13 @@ function Runtime.new(zone, options)
     end
 
     -- The read has been decided by now, so this is exact rather than predicted: a pass that read
-    -- while logic ticks come closer together than the read interval leaves the announcements to
-    -- the next tick. That tick either does not read (the read stamp is this pass) or comes a read
-    -- interval later, and runs them either way, so they are never put off twice in a row.
-    if self.startupComplete and not (readThisPass and sinceLastTick < TELEMETRY_READ_SECONDS) then
+    -- while logic ticks come closer together than the read interval, or as the first tick after a
+    -- build (never two ticks in a row), leaves the announcements to a later tick; a close tick, a
+    -- build, then that case puts them off one tick longer than the close tick alone would.
+    local audioCarried = readThisPass and closeTicks
+    if self.startupComplete and not audioCarried then
       processAudioEvents(self)
-    elseif not self.startupComplete and not (readThisPass and sinceLastTick < TELEMETRY_READ_SECONDS)
+    elseif not self.startupComplete and not audioCarried
       and now - (self._volumeRefreshAt or 0) >= VOLUME_REFRESH_SECONDS then
       -- Not ready, so nothing above drives the master volume, and the connection edges alone
       -- would leave it where the last of them put it. The tool may have written it since -- a
@@ -5581,12 +5654,10 @@ function Runtime.new(zone, options)
     -- page down and builds it again -- and a build shares the widget's instruction budget
     -- with the reactive-reference sweep the firmware runs after it. Compare the content the
     -- rebuild would read instead, and keep the identity test as the cheap path so the
-    -- signature is only built when the table really was replaced.
+    -- two are only compared when the table really was replaced.
     local modelPrefsChanged = false
     if modelPrefs ~= self.lastModelPreferences then
-      local signature = modelPreferencesSignature(modelPrefs)
-      modelPrefsChanged = (signature ~= self.lastModelPrefsSignature)
-      self.lastModelPrefsSignature = signature
+      modelPrefsChanged = modelDashboardMoved(self, modelPrefs)
     end
     self.lastModelPreferences = modelPrefs
 
@@ -5696,7 +5767,7 @@ function Runtime.new(zone, options)
       -- read rather than wait without end.
       if wantReload then
         reloadActiveTheme(self, true)
-      elseif self._themeSourcesPending and not (readThisPass and sinceLastTick < TELEMETRY_READ_SECONDS) then
+      elseif self._themeSourcesPending and not (readThisPass and closeTicks) then
         local config = self._themeSourcesPending
         self._themeSourcesPending = nil
         finishThemeLoad(self, config)
@@ -6006,6 +6077,9 @@ function Runtime.new(zone, options)
         if self.built then
           self._jobFaults[jobKind] = nil
           if counted then self._treeKind, self._treeKey = jobKind, self.renderKey end
+          -- No logic tick ran while it was built; the next one is told so (performBackgroundWork).
+          -- Only for a surface the state pass arms: a one-shot job draws nothing of its own.
+          if counted then self._builtSinceTick = true end
         end
         self._job = nil
       end

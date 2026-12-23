@@ -83,18 +83,17 @@ function M.wakeup()
     timeout = 5.0,
     maxRetries = 2,
     simulatorResponse = TelemetryApi.simulatorResponse,
-    processReply = function(_, buf)
+    processReply = function(message, buf)
       log("processReply: received bytes=" .. tostring(buf and #buf or 0))
       local parsed = TelemetryApi.parse(buf)
       if parsed then
-        log("processReply: parsed config successfully")
-        session.telemetry_config = parsed
-        session.crsfTelemetryConfig = {
-          mode = parsed.crsf_telemetry_mode,
-          linkRate = parsed.crsf_telemetry_link_rate,
-          linkRatio = parsed.crsf_telemetry_link_ratio
-        }
-        session.telemetryConfigBuffer = parsed.buffer
+        local _, accepted = TelemetryApi.publishRecord(session, parsed, TelemetryApi.captureReadIdentity(message, msp), msp)
+        if accepted then
+          log("processReply: parsed config successfully")
+        else
+          log("processReply: config delivery no longer belongs to the current link", "warn")
+          failed = true
+        end
       else
         log("processReply: failed to parse config", "warn")
         -- A reply the parser rejects carries none of the data, so it counts as failed, like no reply.

@@ -1,0 +1,5 @@
+{
+  "id": "model-settings-compare",
+  "name": "The pass behind a save of many model settings stays inside the limit",
+  "commands": ["lua5.3 bin/dashboard/verify_model_settings_compare.lua"]
+}
