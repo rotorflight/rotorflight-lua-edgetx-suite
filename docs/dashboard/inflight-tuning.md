@@ -328,6 +328,12 @@ session, its stored start values are checked on the SD card before the first pro
 
 ![A read on the ground: its progress runs under the status rows, the actions stay in place](../images/inflight/overlay-reading.png)
 
+When a restore has ended, its result page lists the profiles with what became of each, those not
+attempted among them; **Close** leaves the page and changes nothing. The log (tag `rfsuite.inflight`)
+has the start of the restore, the result of each profile and the end, and a restore that was refused.
+A restore whose link is lost is not taken up again: it ends when a flight controller answers, and is
+logged then, with the profiles it did not come to. Until one answers, the log has only the start.
+
 A read or restore started from the post-flight screen takes its own progress screen with a
 **Reading** or **Restoring** title, so the change list it was started from is still there when it
 ends.

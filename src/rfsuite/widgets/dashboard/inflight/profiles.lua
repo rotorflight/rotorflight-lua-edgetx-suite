@@ -5,6 +5,7 @@ local requireModule = _G.rfsuite.require
 local Functions = requireModule("widgets/dashboard/inflight/functions.lua")
 local Store = requireModule("widgets/dashboard/inflight/baseline.lua")
 if type(Functions) ~= "table" or type(Store) ~= "table" then error("inflight/profiles.lua: dependency missing", 0) end
+local Log = requireModule("lib/log.lua")
 local CLIENT = "inflight-profiles"
 local COMMANDS = { pid = {112, 94, 148, 146}, rate = {111}, global = {142, 240} }
 M.COMMANDS = COMMANDS
@@ -52,6 +53,33 @@ M.section = section
 
 local function bump(drive)
   drive.valueEpoch = (drive.valueEpoch or 0) + 1
+end
+
+-- What became of a restore, for whoever reads the log afterwards: the result page is gone by then.
+-- A line for each profile, because the log file cuts a longer one off. Written after the job itself
+-- has been put away, so that a call stopped at the instruction limit in here leaves no half-ended job.
+local function logRestore(level, ...)
+  if type(Log) == "table" and type(Log.emitf) == "function" then Log.emitf("rfsuite.inflight", level, ...) end
+end
+
+local function reasonText(reason)
+  if type(reason) ~= "table" then return tostring(reason) end
+  return string.format("%s %s %s", tostring(reason.kind), tostring(reason.name), tostring(reason.value))
+end
+
+local function logRestoreResults(job, brokenOff)
+  for _, kind in ipairs({"pid", "rate", "global"}) do
+    for index = 1, kind == "global" and 1 or 6 do
+      local name = section(kind, index)
+      local result = job.results[name]
+      -- Broken off in the middle of a profile: what reached the flight controller is not known.
+      if result ~= nil and brokenOff and name == job.currentTarget and result ~= "ok" then result = "unknown" end
+      if result ~= nil then logRestore(result == "ok" and "info" or "warn", "restore: %s %s", name, reasonText(result)) end
+    end
+  end
+  if brokenOff then logRestore("warn", "restore broken off, another flight controller answered")
+  elseif job.error then logRestore("warn", "restore ended: %s", reasonText(job.error))
+  else logRestore("info", "restore finished: every value written and read back") end
 end
 
 local function statusPair(parsed)
@@ -196,6 +224,9 @@ function M.begin(widget, drive, env, mode, target)
   drive:cleanup(false)
   drive.reportFence = true
   bump(drive)
+  if mode == "restore" then
+    logRestore("info", "restore started: %s", target and section(target.kind, target.index) or "every profile")
+  end
   return true
 end
 
@@ -560,6 +591,7 @@ local function finish(drive, job)
   if job.returned then drive.profile, drive.rateProfile = job.original.pid, job.original.rate end
   if _G.rfsuite.inflightProfileJob == job then _G.rfsuite.inflightProfileJob = nil end
   bump(drive)
+  if job.mode == "restore" then logRestoreResults(job) end
 end
 
 function M.retryReturn(drive)
@@ -575,6 +607,12 @@ function M.drop(drive)
   cancelRequest(job)
   if _G.rfsuite.inflightProfileJob == job then _G.rfsuite.inflightProfileJob = nil end
   drive.profileJob, drive.profileBusy, drive.restorePending = nil, nil, nil
+  if job.mode == "restore" then logRestoreResults(job, true) end
+end
+
+-- A restore that was asked for and never began.
+function M.logRefused(reason)
+  logRestore("warn", "restore refused: %s", reasonText(reason))
 end
 
 function M.tick(widget, drive, hasRoom)
