@@ -6,6 +6,7 @@
 
 local Api = {
   command = 156, -- MSP_GET_ADJUSTMENT_RANGE
+  minimum = 14,
   simulatorResponse = { 1, 255, 0, 0, 1, 236, 246, 10, 20, 1, 0, 6, 0, 0 },
 }
 

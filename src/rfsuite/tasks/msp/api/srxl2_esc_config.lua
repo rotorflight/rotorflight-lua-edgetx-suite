@@ -9,6 +9,7 @@
 -- other length.
 local Api = {
   command = 0x5F16,
+  minimum = 5,
   writeCommand = 0x5F17,
   PAYLOAD_VERSION = 1,
   -- Firmware defaults (pg/srxl2_esc.c): 250 Hz, telemetry every 7 frames, motor 2 off.

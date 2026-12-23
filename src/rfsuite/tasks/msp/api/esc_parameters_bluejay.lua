@@ -191,6 +191,7 @@ end
 
 Api.fields = FIELD_SPEC
 Api.simulatorResponse = SIM_RESPONSE
+Api.minimum = expected_bytes(FIELD_SPEC)
 
 function Api.parse(buf)
     if type(buf) ~= "table" then return nil end

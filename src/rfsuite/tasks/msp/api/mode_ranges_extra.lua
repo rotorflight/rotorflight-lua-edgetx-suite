@@ -2,6 +2,7 @@
 
 local Api = {
   command = 238,
+  minimum = 61,
   simulatorResponse = (function()
     local response = {20, 1, 0, 0}
     for _ = 1, 19 do

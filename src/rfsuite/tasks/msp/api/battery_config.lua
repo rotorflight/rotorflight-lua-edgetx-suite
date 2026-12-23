@@ -3,6 +3,7 @@
 
 local Api = {
   command = 32, -- MSP_BATTERY_CONFIG
+  minimum = 15,
   writeCommand = 33, -- MSP_SET_BATTERY_CONFIG
   simulatorResponse = {
     136, 19, -- batteryCapacity
@@ -114,6 +115,9 @@ function Api.parse(buf)
   local requireModule = _G.rfsuite and _G.rfsuite.require
   local MspRuntime = requireModule and requireModule("tasks/msp/runtime.lua")
   out.link = MspRuntime and MspRuntime.linkNow and MspRuntime.linkNow() or nil
+  if out.link then
+    out.readIdentity = { link = out.link, id = out.link.id }
+  end
   return out
 end
 

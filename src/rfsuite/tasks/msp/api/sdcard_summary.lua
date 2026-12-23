@@ -3,6 +3,7 @@
 
 local Api = {
   command = 79, -- MSP_SDCARD_SUMMARY
+  minimum = 11,
   simulatorResponse = {
     0,            -- flags
     0,            -- state

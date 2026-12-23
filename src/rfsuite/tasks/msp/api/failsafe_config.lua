@@ -5,6 +5,7 @@
 
 local Api = {
   command = 75, -- MSP_API_CMD_READ
+  minimum = 8,
   writeCommand = 76, -- MSP_API_CMD_WRITE
   simulatorResponse = {
     10,      -- failsafe_delay

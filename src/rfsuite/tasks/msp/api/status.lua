@@ -1,6 +1,7 @@
 -- EdgeTX MSP API: STATUS (ported)
 
 local Api = {
+  minimum = 30,
   command = 101
 }
 

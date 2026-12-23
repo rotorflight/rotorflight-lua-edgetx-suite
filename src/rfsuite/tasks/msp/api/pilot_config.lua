@@ -2,6 +2,8 @@
 
 local Api = {
   command = 12,
+  minimum = 14,
+  readsBack = true,
   writeCommand = 13,
   -- Fourteen bytes: model_id, three (type, int16 value) parameters, and the model_flags word --
   -- exactly what buildWritePayload emits for the same struct when there are flags to send.

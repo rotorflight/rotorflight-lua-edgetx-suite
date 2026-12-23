@@ -1,6 +1,9 @@
 -- Ported RC_TUNING -> rc_tuning.lua
 local Api = {
     command = 111,
+    minimum = 38, -- the parser takes no shorter one; a snapshot of 2025-11 sends 36
+    profile = true,
+    readsBack = true,
     writeCommand = 204
 }
 

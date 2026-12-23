@@ -3,6 +3,7 @@
 
 local Api = {
   command = 116, -- MSP_BOXNAMES
+  minimum = 0, -- only the labels: a mode without a name is shown by its number
   simulatorResponse = {},
 }
 

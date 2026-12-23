@@ -3,6 +3,8 @@
 
 local Api = {
   command = 240, -- MSP_ACC_TRIM
+  minimum = 4,
+  readsBack = true,
   writeCommand = 239, -- MSP_SET_ACC_TRIM
   simulatorResponse = { 0, 0, 0, 0 }, -- pitch (2 bytes), roll (2 bytes)
 }

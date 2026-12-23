@@ -3,6 +3,8 @@
 
 local Api = {
   command = 175, -- MSP_BATTERY_PROFILE
+  minimum = 1,
+  readsBack = true,
   writeCommand = 176, -- MSP_SET_BATTERY_PROFILE
   simulatorResponse = { 1 }, -- batteryProfile
 }

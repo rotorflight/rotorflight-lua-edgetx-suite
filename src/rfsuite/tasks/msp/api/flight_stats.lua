@@ -3,6 +3,8 @@
 
 local Api = {
   command = 14, -- MSP_API_CMD_READ
+  minimum = 13,
+  readsBack = true,
   writeCommand = 15, -- MSP_API_CMD_WRITE
   simulatorResponse = {
     123, 1, 0, 0, -- flightcount (U32)

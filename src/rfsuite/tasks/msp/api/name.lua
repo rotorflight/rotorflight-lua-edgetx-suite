@@ -2,6 +2,7 @@
 
 local Api = {
   command = 10,
+  minimum = 0,
   writeCommand = 11,
   simulatorResponse = {80, 105, 108, 111, 116}
 }

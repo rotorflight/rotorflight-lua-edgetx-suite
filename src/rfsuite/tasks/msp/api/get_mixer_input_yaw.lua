@@ -3,6 +3,7 @@
 
 local Api = {
   command = 174, -- MSP_API_CMD_READ
+  minimum = 6,
   writeCommand = 171, -- MSP_API_CMD_WRITE
   simulatorResponse = {
     250, 0, -- rate_stabilized_yaw (U16)

@@ -3,6 +3,8 @@
 
 local Api = {
   command = 38, -- MSP_BOARD_ALIGNMENT_CONFIG
+  minimum = 6,
+  readsBack = true,
   writeCommand = 39, -- MSP_SET_BOARD_ALIGNMENT_CONFIG
   simulatorResponse = {
     0, 0, -- roll_degrees
