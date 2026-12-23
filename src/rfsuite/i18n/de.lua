@@ -4719,6 +4719,7 @@ return {
         info_controller_missing = "Flight Controller nicht erkannt",
         info_api_unsupported = "Kompatibilitätsprüfung fehlgeschlagen",
         info_suite_loading = "Suite bereitet dieses Modell vor",
+        info_competing_decoder = "rf2bg aus Spezialfunktionen entfernen",
         info_receiver_telemetry_missing = "Empfängertelemetrie fehlt",
         info_battery_telemetry_missing = "Akkutelemetrie fehlt",
         info_starting = "Dashboard-Start steht noch aus",

@@ -1375,6 +1375,8 @@ local function standbyTexts(self, items, infoKind)
   end
   if infoKind == "controller_missing" then
     self._standbyTexts.info_text = t("widgets.dashboard.standby.info_controller_missing", "Flight controller not detected")
+  elseif infoKind == "competing_decoder" then
+    self._standbyTexts.info_text = t("widgets.dashboard.standby.info_competing_decoder", "Remove rf2bg from Special Functions")
   elseif infoKind == "api_unsupported" then
     self._standbyTexts.info_text = t("widgets.dashboard.standby.info_api_unsupported", "Compatibility check failed")
   elseif infoKind == "suite_loading" then
@@ -1587,7 +1589,7 @@ local function standbyJobStep(self)
   self._compileBar = self._compileBar or function()
     return self._compileHolding and self._compileFill or nil
   end
-  local info = { text = texts.info_text or "", level = infoKind == "api_unsupported" and "warning" or "info",
+  local info = { text = texts.info_text or "", level = (infoKind == "api_unsupported" or infoKind == "competing_decoder") and "warning" or "info",
     progress = self._compileBar }
   job.previousElrsWidths = self._standbyCache.elrsActiveWidths or self._standbyCache.elrsWidths
   local preparingWidths = {}
@@ -3065,7 +3067,10 @@ local function updateConnectionState(self)
     standbyInfoKind = "suite_loading"
     statusLine = compileStatusLine(self, t)
   elseif not connected then
-    standbyInfoKind = "controller_missing"
+    -- What the waiting screen found in the model's special functions (Standby.lookForDecoder) takes
+    -- the strip here and nowhere else: the line below it still says what the dashboard waits for.
+    standbyInfoKind = self._standbyModule and self._standbyModule.showsDecoder(self._standbyCache, self.zone.h)
+      and "competing_decoder" or "controller_missing"
     if _G.rfsuite.paths.moveFailed then
       statusLine = (t and t("app.restart_radio.move_failed_short")) or "Settings not moved: card full?"
     else
@@ -6156,6 +6161,12 @@ function Runtime.new(zone, options)
         -- A new table is a new read of the radio, about once a second; the same table is the cache.
         if valuesNow ~= valuesBefore and Log and type(Log.wanted) == "function" and Log.wanted("trace") then
           Log.emitf("rfsuite.widget.standby", "trace", "read: %s", Standby.valuesLine(valuesNow, self._standbyCache))
+        end
+        -- Once the screen stands and the suite is compiled, and only while nothing of a flight
+        -- controller is there. The state pass after a hit names it as the reason, which builds the
+        -- screen again with the line.
+        if standbyProbeActive and self._treeKind == "standby" and not self._compileHolding then
+          Standby.lookForDecoder(self._standbyCache, self.zone.h)
         end
       end
     elseif self._standbyModule then

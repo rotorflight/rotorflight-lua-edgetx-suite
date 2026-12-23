@@ -15,6 +15,7 @@ function M.release(owner)
     -- its own reference loses nothing.
     _G.rfsuite.clearModule("lib/radio_status.lua")
     _G.rfsuite.clearModule("lib/color_schemes.lua")
+    _G.rfsuite.clearModule("lib/competing_decoder.lua")
   end
 end
 
@@ -222,9 +223,11 @@ local function fitLine(text, width, font)
   if best > 0 then return string.sub(text, 1, positions[best] - 1) .. "..." end
   return "..."
 end
+-- Below this height the screen has one line for text at its bottom, and no logo.
+local ONE_LINE_HEIGHT = 160
 local function frameGeometry(height)
   local compact = height < 400
-  if height < 160 then return true, 0, 24, nil, true, true end
+  if height < ONE_LINE_HEIGHT then return true, 0, 24, nil, true, true end
   local short = height < 300
   return compact, short and 34 or compact and 49 or 68,
     short and 52 or 64, short and 28 or compact and 43 or 60, short, false
@@ -724,6 +727,30 @@ function M.valuesLine(values, cache)
     if value ~= nil then parts[#parts + 1] = kind .. " " .. tostring(value) end
   end
   return table.concat(parts, "; ")
+end
+
+--- One pass of the look for a competing background decoder in the model's special functions. What it
+--- knows stands in the cache, so it goes with the screen; the caller asks only while no flight
+--- controller is there.
+function M.lookForDecoder(cache, height)
+  if height < ONE_LINE_HEIGHT then return end
+  local look, now = cache.decoderLook, type(getTime) == "function" and getTime() or 0
+  if look == nil then look = {}; cache.decoderLook = look end
+  if look.module == nil then
+    -- A load that failed, or that the radio's instruction limit stopped, is asked for again after a
+    -- pause: rfsuite.require answers nil for both.
+    if look.retry ~= nil and now < look.retry then return end
+    look.retry = now + READ_TICKS
+    look.module = _G.rfsuite.require("lib/competing_decoder.lua")
+    return
+  end
+  cache.competingDecoder = look.module.look(look, now)
+end
+
+--- Whether the information strip names the decoder that was found. The lowest zones have one line for
+--- text, and it keeps saying what the dashboard waits for.
+function M.showsDecoder(cache, height)
+  return cache ~= nil and cache.competingDecoder ~= nil and height >= ONE_LINE_HEIGHT
 end
 
 function M.build(zone, statusLine, i18n, items, values, cache, info, scheme)
