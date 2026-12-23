@@ -80,18 +80,24 @@ local awayRow = rowsByLabel(away)["Protocol"]
 if #awayRow.values == 5 then awayRow.set(1) end
 equal(listed(away), BASE .. " CRSF", "a stored CRSF stays listed while another protocol is selected")
 
--- Leaving the page ends the visit: opened again on a board that stores NMEA, the list is short.
+-- Leaving the page ends the visit: opened again on a board that stores UBLOX, the list is short
+-- and shows that board's protocol.
 away.onClose()
 queue.entries = {}
 rowsByLabel(away)
 queue.entries[1].processReply(nil, { 0x80, 0, 0, 0 })
-queue.entries[2].processReply(nil, { 0, 0, 1, 1, 0, 0 })
+queue.entries[2].processReply(nil, { 1, 0, 1, 1, 0, 0 })
 equal(listed(away), BASE, "the page opened again on another protocol does not offer CRSF")
+equal(rowsByLabel(away)["Protocol"].get(), 2, "the page opened again shows the protocol it has read")
 
--- A stored CRSF is saved with the two hidden settings as the flight controller stores them.
-local kept = open("12.10", 4)
+-- A stored CRSF is saved with every setting as the flight controller stores it, the hidden ones
+-- too: Auto-config off and Auto-baud on, so neither the page's starting values nor zeros pass.
+local kept = open("12.09", 4)
+kept.onReload()
+queue.entries[3].processReply(nil, { 0x80, 0, 0, 0 })
+queue.entries[4].processReply(nil, { 4, 2, 0, 1, 1, 1 })
 equal(kept.onSave({}), true, "save starts on an unchanged CRSF")
-equal(table.concat(saved[1].steps[1].payload, " "), "4 0 1 1 0 0", "a save keeps the stored values of hidden settings")
+equal(table.concat(saved[1].steps[1].payload, " "), "4 2 0 1 1 1", "a save keeps the stored values of hidden settings")
 saved[1] = nil
 
 -- A board on CRSF shows it as the selection, without the serial port settings.
