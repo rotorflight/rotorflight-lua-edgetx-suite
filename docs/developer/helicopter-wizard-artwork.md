@@ -20,7 +20,9 @@ bench tests) is unchanged.
   EdgeTX decodes and caches a picture at the size of its file, so a small picture needs about a
   quarter of the memory of a large one.
 - Sources: `artwork/helicopter_setup/` -- the SVGs, the helicopter master and its layers, and
-  the Configurator PR 491 snapshot they are drawn from. Its `README.md` describes the export
+  the Configurator PR 491 snapshot they are drawn from. The four swashplate drawings in `drawn/` are
+  made after two of the Configurator's; the page (`diagrams.lua`) writes the words
+  at the ends of all but the raised one. Its `README.md` describes the export
   (`node bin/wizard/export_artwork.mjs`, `--check` to verify) and the helicopter layer check
   (`python bin/wizard/build_helicopter_artwork.py`). Neither is needed to build the package.
 

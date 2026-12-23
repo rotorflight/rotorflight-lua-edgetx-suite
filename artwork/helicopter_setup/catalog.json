@@ -47,24 +47,6 @@
       "index": 0
     },
     {
-      "name": "gyro-roll",
-      "component": "GyroArt",
-      "props": {
-        "axis": "roll"
-      },
-      "index": 0,
-      "viewPadding": 10
-    },
-    {
-      "name": "gyro-pitch",
-      "component": "GyroArt",
-      "props": {
-        "axis": "pitch"
-      },
-      "index": 0,
-      "viewPadding": 10
-    },
-    {
       "name": "gyro-yaw",
       "component": "GyroArt",
       "props": {
@@ -205,38 +187,6 @@
       "props": {
         "x": 0,
         "y": 1
-      },
-      "index": 0
-    },
-    {
-      "name": "swash-motion-level",
-      "component": "SwashArt",
-      "props": {
-        "scene": "level"
-      },
-      "index": 0
-    },
-    {
-      "name": "swash-motion-roll",
-      "component": "SwashArt",
-      "props": {
-        "scene": "roll"
-      },
-      "index": 0
-    },
-    {
-      "name": "swash-motion-pitch",
-      "component": "SwashArt",
-      "props": {
-        "scene": "pitch"
-      },
-      "index": 0
-    },
-    {
-      "name": "swash-motion-collective",
-      "component": "SwashArt",
-      "props": {
-        "scene": "collective"
       },
       "index": 0
     },
@@ -689,5 +639,11 @@
         }
       ]
     }
+  ],
+  "drawn": [
+    "swash-motion-tilt",
+    "swash-motion-collective",
+    "swash-motion-level",
+    "gyro-tilt"
   ]
 }

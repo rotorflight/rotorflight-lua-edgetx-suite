@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="220" height="160" viewBox="0 0 220 160">
+  <!-- the swashplate tilted to the right of the picture: roll from behind, pitch from the side -->
+  <path d="M60 64H164" stroke="#acb3b9" stroke-width="1.6" stroke-dasharray="5 4"/>
+  <path d="M72.9 59.7V92L58.9 95" stroke="#acb3b9" stroke-width="2.6" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+  <circle cx="58.9" cy="95" r="3.3" fill="#acb3b9"/>
+  <path d="M151.1 76.3V92L165.1 95" stroke="#acb3b9" stroke-width="2.6" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+  <circle cx="165.1" cy="95" r="3.3" fill="#acb3b9"/>
+  <rect x="52" y="105" width="120" height="16" rx="4" fill="#1a1c1f" stroke="#acb3b9" stroke-width="2.4"/>
+  <path d="M112 35V105" stroke="#acb3b9" stroke-width="4.4"/>
+  <g transform="rotate(12 112 64)">
+  <rect x="91" y="53" width="42" height="7" rx="2.5" fill="rgba(60,168,236,.16)" stroke="#3ca8ec" stroke-width="1.6"/>
+  <rect x="70" y="60" width="84" height="8" rx="3" fill="#3ca8ec"/>
+  </g>
+  <rect x="91" y="24" width="42" height="11" rx="5.5" fill="#1a1c1f" stroke="#acb3b9" stroke-width="2.4"/>
+  <path d="M185 46Q195 60.0 192 74" stroke="#3ca8ec" stroke-width="3" fill="none" stroke-linecap="round"/>
+  <path d="M191 85L184.5 72L199.5 74Z" fill="#3ca8ec"/>
+</svg>

@@ -52,7 +52,7 @@ for (const entry of provenance.files.filter(entry => entry.file)) {
   corrupt[0] ^= 1;
   assert(!validSource(corrupt, entry.sha256), "Source corruption control failed");
 }
-assert.equal(imported.length, 15);
+assert.equal(imported.length, 14);
 assert(!imported.some(entry => entry.path.endsWith("/HeliSide.svelte")));
 assert.equal(new Set(catalog.exports.map(entry => entry.name)).size, catalog.exports.length);
 const components = new Set([...catalog.exports, ...(catalog.composites || []).flatMap(item => item.parts)]
@@ -216,6 +216,23 @@ for (const item of catalog.composites || []) {
     records.push({name:item.name,theme,parts:item.parts,svg:svgInfo,png:pngInfo,small});
   }
 }
+// The drawings made here, one SVG each in the names of the Configurator's palette.
+assert.deepEqual((await fs.readdir(path.join(ART,"drawn"))).sort(),catalog.drawn.map(name=>name+".svg").sort(),"drawn/ and the catalog differ");
+for (const name of catalog.drawn) {
+  assert(/^[a-z0-9-]+$/.test(name));
+  assert(!records.some(record=>record.name===name),"Drawing name taken: "+name);
+  const source=await fs.readFile(path.join(ART,"drawn",name+".svg"),"utf8");
+  for (const theme of ["light","dark"]) {
+    const colors=palette(theme==="dark");
+    const svg=source.replaceAll("\r\n","\n").replace(/var\((--[\w-]+)\)/g,(_,key)=>{assert(key in colors,"Missing palette color: "+key);return colors[key];});
+    assert(!/\b(?:NaN|Infinity)\b|\bvar\(/.test(svg),"Unresolved SVG values");
+    const options={font:{loadSystemFonts:false}};
+    const svgInfo=await emit(path.join(ART,"svg",theme,name+".svg"),svg);
+    const pngInfo=RADIO_THEMES.includes(theme) ? await emitLarge(svg,name,options,theme) : undefined;
+    const small=await emitSmall(svg,name,options,theme==="dark"?"small":"small_light");
+    records.push({name,theme,drawn:true,svg:svgInfo,png:pngInfo,small});
+  }
+}
 for (const theme of ["light","dark"]) {
   const left=rasterHashes.get(theme+"/switch-left");
   const right=rasterHashes.get(theme+"/switch-right");
@@ -253,6 +270,6 @@ for (const name of catalog.custom) {
   const small=await emit(path.join(GFX,"small",name+".png"),sideView(data,SW,SH));
   records.push({name,sourceSha256:hash(data),png:pngInfo,small});
 }
-const manifest={schema:1,sourceCommit:provenance.commit,frame:catalog.frame,largeFrame:catalog.largeFrame,smallFrame:catalog.smallFrame,radioThemes:RADIO_THEMES,font:"Arial (system font)",svgComponents:imported.length,variants:catalog.exports.length,svgExports:catalog.exports.length*2,customHelicopters:catalog.custom.length,composites:(catalog.composites||[]).length,exports:records};
+const manifest={schema:1,sourceCommit:provenance.commit,frame:catalog.frame,largeFrame:catalog.largeFrame,smallFrame:catalog.smallFrame,radioThemes:RADIO_THEMES,font:"Arial (system font)",svgComponents:imported.length,variants:catalog.exports.length,svgExports:catalog.exports.length*2,customHelicopters:catalog.custom.length,composites:(catalog.composites||[]).length,drawn:catalog.drawn.length,exports:records};
 await emit(path.join(ART,"exports.json"),JSON.stringify(manifest,null,2)+"\n");
 console.log(JSON.stringify({mode:CHECK?"checked":"exported",components:imported.length,variants:catalog.exports.length,svg:catalog.exports.length*2,png:records.filter(item=>item.png).length,small:records.filter(item=>item.small).length,files:writes,frame:catalog.frame,largeFrame:catalog.largeFrame,smallFrame:catalog.smallFrame,sourceCorruptionControls:provenance.files.filter(entry=>entry.file).length}));

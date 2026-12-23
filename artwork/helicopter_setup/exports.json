@@ -18,11 +18,12 @@
     "light"
   ],
   "font": "Arial (system font)",
-  "svgComponents": 15,
-  "variants": 53,
-  "svgExports": 106,
+  "svgComponents": 14,
+  "variants": 47,
+  "svgExports": 94,
   "customHelicopters": 3,
   "composites": 7,
+  "drawn": 4,
   "exports": [
     {
       "name": "esc",
@@ -212,94 +213,6 @@
       "small": {
         "sha256": "d2855b240de1a7959c024bab38b2ef5ef01cbbd08d13b0674eca614a50a322ca",
         "bytes": 3317
-      }
-    },
-    {
-      "name": "gyro-roll",
-      "theme": "light",
-      "component": "GyroArt",
-      "props": {
-        "axis": "roll"
-      },
-      "index": 0,
-      "viewPadding": 10,
-      "svg": {
-        "sha256": "f73048425f8614da2dea920e34426594b854a392b9c80c8a06086b8b8e462326",
-        "bytes": 1808
-      },
-      "png": {
-        "sha256": "4a2b3a26ddb91a5085c753eb738083aaa184a441b239e024560d5d0b5e08c1d5",
-        "bytes": 6330
-      },
-      "small": {
-        "sha256": "e28e486eb45cbb9e69581ec1ba6067dbc41e46a9377bdd4f737e3082cc331221",
-        "bytes": 3285
-      }
-    },
-    {
-      "name": "gyro-roll",
-      "theme": "dark",
-      "component": "GyroArt",
-      "props": {
-        "axis": "roll"
-      },
-      "index": 0,
-      "viewPadding": 10,
-      "svg": {
-        "sha256": "d4b5f8f8df83ecb656d8db17446ac314b288c60bc9e2db978a1911c49439cd8a",
-        "bytes": 1808
-      },
-      "png": {
-        "sha256": "489feb3180df42b24faaf2b72856cc9e1364ab4c29192236edadbd4dab965f49",
-        "bytes": 6428
-      },
-      "small": {
-        "sha256": "41174c8038a203effeeeec74ae28763578896ee56d1d34a0ce93a35d1044cd56",
-        "bytes": 3364
-      }
-    },
-    {
-      "name": "gyro-pitch",
-      "theme": "light",
-      "component": "GyroArt",
-      "props": {
-        "axis": "pitch"
-      },
-      "index": 0,
-      "viewPadding": 10,
-      "svg": {
-        "sha256": "a59a3f5a65b77badb9eae4f6173bbd04291c7a10f2dd9d93f743bd05c91f842c",
-        "bytes": 1812
-      },
-      "png": {
-        "sha256": "1952fa93a26245499ae52f18c936aebbe1ff379f73b537bb49e87f070cc2e475",
-        "bytes": 6471
-      },
-      "small": {
-        "sha256": "4909a0ff785e355452129959f59be1c7816d901eb6e7ab145433e4f4252df595",
-        "bytes": 3401
-      }
-    },
-    {
-      "name": "gyro-pitch",
-      "theme": "dark",
-      "component": "GyroArt",
-      "props": {
-        "axis": "pitch"
-      },
-      "index": 0,
-      "viewPadding": 10,
-      "svg": {
-        "sha256": "a0a7fd525f1bf3f5811758a7c369cab1d6fe3905357e3ea7933ce03d27c22200",
-        "bytes": 1812
-      },
-      "png": {
-        "sha256": "040b7c3808cb64176e53038750503b4e4302fdde5252fc2a0ffb96fa1fd7efcc",
-        "bytes": 6578
-      },
-      "small": {
-        "sha256": "a06c0c2d11645fa049a6ba812da4fe9d99e5f1c76fdaa654f6ddd9f05a1e9f3c",
-        "bytes": 3475
       }
     },
     {
@@ -952,174 +865,6 @@
       "small": {
         "sha256": "02629ebc8785210db90a58a93e797edd3ef5b7f23428dc47cfd4bfff571b678f",
         "bytes": 2498
-      }
-    },
-    {
-      "name": "swash-motion-level",
-      "theme": "light",
-      "component": "SwashArt",
-      "props": {
-        "scene": "level"
-      },
-      "index": 0,
-      "svg": {
-        "sha256": "1f4424bd8d60c136ad1de9a4cba13002f553865e1587ee62aad89e56422329eb",
-        "bytes": 2696
-      },
-      "png": {
-        "sha256": "a58d7b1fe758a29576fdf57558c4f61f2a225f149a6e48d97d8c73adf50799c9",
-        "bytes": 6039
-      },
-      "small": {
-        "sha256": "d3f044ef3e02c1e118076752632d415fd94defd229f5045028fe74e2ae8a93bc",
-        "bytes": 2807
-      }
-    },
-    {
-      "name": "swash-motion-level",
-      "theme": "dark",
-      "component": "SwashArt",
-      "props": {
-        "scene": "level"
-      },
-      "index": 0,
-      "svg": {
-        "sha256": "70921e184b8d138d9415a2cc668d852d696ea70141cff6b963d4eb97c287e364",
-        "bytes": 2700
-      },
-      "png": {
-        "sha256": "55ef462525573a7fc0cb94b804523e88fc62d2e170bf25a3695d2f6546a9da2e",
-        "bytes": 6300
-      },
-      "small": {
-        "sha256": "4caf915603c50c0575a8f42e9dabb329f5601089a3372619a1dc69c969f9f44a",
-        "bytes": 2619
-      }
-    },
-    {
-      "name": "swash-motion-roll",
-      "theme": "light",
-      "component": "SwashArt",
-      "props": {
-        "scene": "roll"
-      },
-      "index": 0,
-      "svg": {
-        "sha256": "4d0b124ab63ce30c074ee77ea0f8c7a278ebf6750935eaab4957ee69513b4708",
-        "bytes": 2769
-      },
-      "png": {
-        "sha256": "340196e60a300796f4c405f9847d4d75c4c16963efd1ad56da7813dadb3ed46d",
-        "bytes": 6841
-      },
-      "small": {
-        "sha256": "d5416cf1d2b9ff3818a54a469af015ea1c0774aa4e6021227f15c9460e1a3ce8",
-        "bytes": 3319
-      }
-    },
-    {
-      "name": "swash-motion-roll",
-      "theme": "dark",
-      "component": "SwashArt",
-      "props": {
-        "scene": "roll"
-      },
-      "index": 0,
-      "svg": {
-        "sha256": "7b17dd49139d569c22def4f41443c416ad935a9bc47d5206b8bca20a05d392c4",
-        "bytes": 2773
-      },
-      "png": {
-        "sha256": "ee58305580e335360d47e2bd559d31ec823a5f3930bc11c193d41f96c54b9bca",
-        "bytes": 6925
-      },
-      "small": {
-        "sha256": "ed2cb0f618d76c3eab0085619b40f1548a7b34b6b65972be9409272ab927bb3b",
-        "bytes": 3533
-      }
-    },
-    {
-      "name": "swash-motion-pitch",
-      "theme": "light",
-      "component": "SwashArt",
-      "props": {
-        "scene": "pitch"
-      },
-      "index": 0,
-      "svg": {
-        "sha256": "accd6dfcb26ad00176c9d2ab508bd5b9cbccf725da6b6c7aee6433e39eb00f0b",
-        "bytes": 2687
-      },
-      "png": {
-        "sha256": "204b09c821e07a57a885fd076ecab153d8c9c0a81419d1e62832a985c9ada889",
-        "bytes": 6318
-      },
-      "small": {
-        "sha256": "b38f5686ea26e9ac114225a4d6c8ee3eec3835a09b6de77527edf826cf80528e",
-        "bytes": 3111
-      }
-    },
-    {
-      "name": "swash-motion-pitch",
-      "theme": "dark",
-      "component": "SwashArt",
-      "props": {
-        "scene": "pitch"
-      },
-      "index": 0,
-      "svg": {
-        "sha256": "98b14ef92cf062ac23875ce82f4400679ab5ac99c26913a5c7e5ea8244129ab7",
-        "bytes": 2691
-      },
-      "png": {
-        "sha256": "9e4f17de26a617b6de7fb3094b30874182dd24894659df89cfe1e70058f7e828",
-        "bytes": 6377
-      },
-      "small": {
-        "sha256": "8b730907f6f80285d811d17db833c8de0d69573fb610f62dbc15926df67cb460",
-        "bytes": 3329
-      }
-    },
-    {
-      "name": "swash-motion-collective",
-      "theme": "light",
-      "component": "SwashArt",
-      "props": {
-        "scene": "collective"
-      },
-      "index": 0,
-      "svg": {
-        "sha256": "8cd2bc33cb7d1907b29c4beee8da9bf814de35c3f25c37bc17d2166e3b22a13c",
-        "bytes": 2565
-      },
-      "png": {
-        "sha256": "1b2a5caf6efed2cfb78c12dc624a1140a4fb061efa454a18b0947d22b7cfd74f",
-        "bytes": 5497
-      },
-      "small": {
-        "sha256": "c07e6ee958a35da75c145cf463c264da655b765424e0cd7bee11e2f43009886e",
-        "bytes": 2747
-      }
-    },
-    {
-      "name": "swash-motion-collective",
-      "theme": "dark",
-      "component": "SwashArt",
-      "props": {
-        "scene": "collective"
-      },
-      "index": 0,
-      "svg": {
-        "sha256": "3410bb6deec07c43ce9994c6601b1e315b718928ded01ee0c9620a9d85678cae",
-        "bytes": 2569
-      },
-      "png": {
-        "sha256": "25bdc89e304c7634df9dd378c1e8118b2b4e1e3e9c9dd72de9d33fdd58f0c89c",
-        "bytes": 5981
-      },
-      "small": {
-        "sha256": "f78a778734268793c766df911e7fcc9c6ebfd2e9bb3fa5c64f1a3cb1e47b420e",
-        "bytes": 2479
       }
     },
     {
@@ -2914,6 +2659,142 @@
       "small": {
         "sha256": "718da6ab3907b0a0a9ffe56580b0aa2447377d9a4cfca7c90c68179c7624accb",
         "bytes": 4498
+      }
+    },
+    {
+      "name": "swash-motion-tilt",
+      "theme": "light",
+      "drawn": true,
+      "svg": {
+        "sha256": "e68b8154fe9af7f9c4902df2b47b2fbcdf772cef06bcd3541fec6fcba30d59c1",
+        "bytes": 1317
+      },
+      "png": {
+        "sha256": "69567f0ec19c33f168ff1e5f8b56fe5805c514dd28cf4abd2644a721d62dfc2c",
+        "bytes": 6063
+      },
+      "small": {
+        "sha256": "f598254ab4c6f3a8cd43c11ee40b00e9602d17509673df1867396b40fa6b6224",
+        "bytes": 2991
+      }
+    },
+    {
+      "name": "swash-motion-tilt",
+      "theme": "dark",
+      "drawn": true,
+      "svg": {
+        "sha256": "cd266bfe2c4d9fffc9768e53e6f373fe55afe9f8d9575688ca63b23e49552d05",
+        "bytes": 1319
+      },
+      "png": {
+        "sha256": "8385874ea142df3ae34e5073d1d140ceb3c0d39e4300b2f676e6b764e57327da",
+        "bytes": 6065
+      },
+      "small": {
+        "sha256": "c84ba0dad73e00d0da097562d4ff0916bc805148b2175565fad0c79464b4553e",
+        "bytes": 2977
+      }
+    },
+    {
+      "name": "swash-motion-collective",
+      "theme": "light",
+      "drawn": true,
+      "svg": {
+        "sha256": "2de240011c8d53e8b265ee2499fd0a86216929bab353a071ca92e6c6fd9d93ba",
+        "bytes": 1221
+      },
+      "png": {
+        "sha256": "9cf1d30fc1646bec1b29fba1e5a1e5f75dab722ba8c78b82c38dc6abacf93f0b",
+        "bytes": 5242
+      },
+      "small": {
+        "sha256": "47cadc92ced3e5d8543916fae9031f165c6da134cda2ca1c0583690138c289a7",
+        "bytes": 2288
+      }
+    },
+    {
+      "name": "swash-motion-collective",
+      "theme": "dark",
+      "drawn": true,
+      "svg": {
+        "sha256": "99b76f263d9f75fb741c0d08e14cdea0ebee64c65763c9e6b62b4d4db0ac1f33",
+        "bytes": 1223
+      },
+      "png": {
+        "sha256": "01a757d0639ca3cb9a55db4369af1caafb0b836d678ab9d18c38f3e5b5d1419d",
+        "bytes": 4570
+      },
+      "small": {
+        "sha256": "bfbc98b72650dd4cc983455fe304ee2abf6bac9ef2479e0846c24198d011239c",
+        "bytes": 2239
+      }
+    },
+    {
+      "name": "swash-motion-level",
+      "theme": "light",
+      "drawn": true,
+      "svg": {
+        "sha256": "03a7907977ae7f33093dfe2dad8ba281f70c8ec29b72736b95c59f2d2a47588c",
+        "bytes": 1262
+      },
+      "png": {
+        "sha256": "97274b387ba1d7b86aa968968de43496ea8ed1237cbe140a2e33127717eae227",
+        "bytes": 5900
+      },
+      "small": {
+        "sha256": "9adafba28857883fc00baad715353694fbd6aa5703699ef91f6252ffc3d34332",
+        "bytes": 2674
+      }
+    },
+    {
+      "name": "swash-motion-level",
+      "theme": "dark",
+      "drawn": true,
+      "svg": {
+        "sha256": "65854a56abe3b50f063b4c2920c3128fa57e68f28190073440261d1042c014a3",
+        "bytes": 1266
+      },
+      "png": {
+        "sha256": "cd755ea97c55756955dbf86173d4fba4ca62512c3aa1c96f2cdb551befcd357c",
+        "bytes": 5407
+      },
+      "small": {
+        "sha256": "ca7d65fcf96cf67277c69ee9a597ef26bffb3588da26727f73cf7021195613bb",
+        "bytes": 2605
+      }
+    },
+    {
+      "name": "gyro-tilt",
+      "theme": "light",
+      "drawn": true,
+      "svg": {
+        "sha256": "f089e33c1c138584015e8effcba6bb35f1cf77ae9a7a4819045f67d3e0fd1224",
+        "bytes": 1075
+      },
+      "png": {
+        "sha256": "43643304f078d0091a0a7a06e424fe6a6a7fad1c4f18582c429ee23bf80a1dc1",
+        "bytes": 6064
+      },
+      "small": {
+        "sha256": "e9f8442cd790af5ce3b1255879a2c0f377a73ec6196e983dc8528d91c601af80",
+        "bytes": 3044
+      }
+    },
+    {
+      "name": "gyro-tilt",
+      "theme": "dark",
+      "drawn": true,
+      "svg": {
+        "sha256": "06497fe3dc121226f52e717f92b44d08533bfd585b7dfa759ff45e0324f717d1",
+        "bytes": 1075
+      },
+      "png": {
+        "sha256": "90713efdc439289c0267af6bb5e58f9097662e577dde06f81802a707145ecc6c",
+        "bytes": 6080
+      },
+      "small": {
+        "sha256": "09082ec5bdaf68d1792dbe86941c9434d75a54bb242bc9ad5030a4fd7619b282",
+        "bytes": 3088
       }
     },
     {

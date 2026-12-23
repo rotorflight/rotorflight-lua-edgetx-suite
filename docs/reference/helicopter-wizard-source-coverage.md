@@ -108,8 +108,8 @@ translated help, all governor modes and all three CUSTOM notch axes.
   the U8 protocol ceiling, rather than offering a value that wraps on the wire.
 - Mechanical, servo-arm, tail and gyro drawings are labelled references. Blade
   pitch uses a blade cross-section, gauge and horizontal datum; the swash uses a
-  closed rim, linkages and a neutral plane. Nick and roll gyro checks have distinct
-  side/rear views. Board verification follows fresh cached MSP roll/pitch; stale
+  closed rim, linkages and a neutral plane. The pitch and roll gyro checks share
+  one drawing, named by its title (side or rear view) and a word at each end. Board verification follows fresh cached MSP roll/pitch; stale
   data hides the model. Stick/output markers and assigned mode cues follow cached
   MSP values; layout, rotation arrow, rate curve and pulse train follow settings.
   No scene is rebuilt on an MSP reply. No canvas or image rotation is used.

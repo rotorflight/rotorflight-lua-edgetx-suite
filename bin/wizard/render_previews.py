@@ -76,7 +76,9 @@ def render(scene):
             if h:
                 lines = lines[:max(1, int(h / line_h))]
             for n,line in enumerate(lines):
-                draw.text((x,y+n*line_h),line,font=face,fill=ink)
+                # The only alignment a wizard label is given is to the right.
+                left = x+w-draw.textlength(line, font=face) if item.get('align') else x
+                draw.text((left,y+n*line_h),line,font=face,fill=ink)
         elif kind == 'toggle':
             # A switch: the track in the accent colour when on, the knob at that end.
             on = bool(item.get('get'))
