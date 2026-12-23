@@ -5855,7 +5855,8 @@ return function(h)
       -- Another port, then Continue.
       local port=rowOf(w.cards[w.card],L.port)
       check(#port.values>1,tag.."the fixture offers a second port")
-      port.set(port.get()==1 and 2 or 1)
+      local other=port.get()==1 and 2 or 1
+      port.set(other);eq(port.get(),other,tag.."the other port is taken")
       w:next();menuSettle(w)
       onCard(w,L.telemetryCheck,"Continue after the port")
       -- The restart the step owes goes out from its own button, without a question about the servos.
@@ -5921,7 +5922,14 @@ return function(h)
       check(w.entryRebootGate,tag.."a rebuild keeps the restart card")
       q.sent={};w:next();menuSettle(w)
       check(w.entryRebootGate and restarts()==0,tag.."no restart before both answers")
+      for _,row in ipairs(w.cards[1].rows) do
+        row.set(2);w:next();menuSettle(w)
+        check(restarts()==0,tag.."one answer alone restarts nothing")
+        row.set(1)
+      end
       for _,row in ipairs(w.cards[1].rows) do row.set(2) end
+      -- A restart of the step's own that failed on its way out must not decide where this one comes back.
+      if step==11 then w.escResume=true end
       h.setRebootRequired(false)
       w:next();menuSettle(w)
       eq(restarts(),1,tag.."both answers restart the flight controller")
@@ -5948,6 +5956,36 @@ return function(h)
     w:resolveExit(true);menuSettle(w)
     eq(w.step,13,"S13 the jump arrives")
     check(w.rebootPending and w.entryRebootGate,"S13 a restart the save owes asks for the servos")
+  end)
+  case("S11.left-through-another-restart-card-asks",function()
+    -- A save on the way out of ESC telemetry switches its feature on and owes a restart. Step 12 asks for it;
+    -- Back from there is a new visit of step 11, which has to ask as well.
+    local w=openStep("jumped",11)
+    w.data.esc_sensor_config.protocol=2
+    w.data.feature_config.enabledFeatures=w.data.feature_config.enabledFeatures & (~(1<<27))
+    w.buildRequested=true;w:rebuild();menuSettle(w)
+    local source=rowOf(toCard(w,L.powerSources),L.voltageSource)
+    source.set(source.get()==1 and 2 or 1)
+    check(not w.rebootPending,"S11 the source itself owes no restart")
+    w:openStepMenu();w:jumpToStep(12);w:resolveExit(true);menuSettle(w)
+    check(w.step==12 and w.entryRebootGate,"S12 the restart the save owes is asked about")
+    w:back();menuSettle(w)
+    eq(w.step,11,"S12 Back opens the step before")
+    check(w.rebootPending and w.entryRebootGate,"S11 the new visit asks for the servos, too")
+  end)
+  case("S11.range-read-back-ends-its-exception",function()
+    -- The range sent to the ESC keeps its own restart off the card only until it is read back.
+    local w=openStep("jumped",9)
+    w.data.esc_sensor_config.protocol=9
+    w.escRangeExpected={}
+    w.escParams=load("lib/esc_params.lua").new(w.bus,w:escFamily(),load("lib/esc_status.lua"))
+    w.escParams.changes={}
+    w.rebootPending=true;w.step=11;w.preparationDone=true;w:resetVisit(11)
+    w.buildRequested=true;w:rebuild();menuSettle(w)
+    check(not w.entryRebootGate,"S11 a range not read back keeps its check reachable")
+    w.escParams.changes=nil;w:resetVisit(11)
+    w.buildRequested=true;w:rebuild();menuSettle(w)
+    check(w.entryRebootGate,"S11 afterwards a restart from another step is asked about")
   end)
   case("S11.back-past-connect-asks-again",function()
     -- The step's own restart, taken back past Connect: there and further on the servos are asked about.

@@ -714,6 +714,8 @@ function M.new(runtime, transport, mathModule, labels)
       [14] = {"control1", "control2", "control4"}, [15] = {"motorUnplugged", "level", "bladeZero"}, [16] = {"pitch", "bladesBoom"},
       [17] = {"tailCentre", "tailDirection"}, [18] = {"gyro1", "gyro2", "gyro3"}, [19] = {"finish"} })[step]
     for _, name in ipairs(owned or {}) do self.checks[name] = nil end
+    -- However the step was left: a restart owed now is no longer the one it caused while it was open.
+    self.restartFree = nil
     if step == 12 or step == 17 then self.bladesOff, self.percent = false, 10 end
     if step == 12 then
       self.calibratedEsc, self.escStage = nil, nil
@@ -962,8 +964,9 @@ function M.new(runtime, transport, mathModule, labels)
     self.card=1;self:rebuild()
   end
   function w:reboot()
-    -- The restart card came before the step's cards: the step then starts at its first one.
-    if self.step == 11 and not self.entryRebootGate then self.escResume = true end
+    -- The step's own restart comes back on its check. After the restart card in front of the step it starts
+    -- at its first card, also when an earlier restart failed on the way out.
+    self.escResume = self.step == 11 and not self.entryRebootGate or nil
     self:save(function()
       if self.logInfo then self:log("info", "reboot") end
       self.transition = true; self.message = self.L.rebooting; self.rebootAt = now(); self.rebootPhase = "sent"
@@ -1292,17 +1295,16 @@ function M.new(runtime, transport, mathModule, labels)
         self:rebuild();return
       end
       if self:buildModelPreparation() then self:rebuild();return end
-      -- A range transaction owns its motor reboot; first keep ESC restart/readback reachable.
+      -- A range transaction owns its motor reboot; first keep ESC restart/readback reachable, until it is read back.
       self.entryRebootGate = self.returnToSuite and self.step >= 11 and self.rebootPending and self.restartFree ~= self.step
-        and not (self.step == 11 and self.escRangeExpected) or nil
+        and not (self.step == 11 and self.escRangeExpected and self.escParams and self.escParams.changes) or nil
       if self.entryRebootGate then self:showRebootGate();return end
       local key = STEPS[self.step]
       self.validate, self.onLive, self.commit = nil, nil, nil
       if self.buildPreparation and self:buildPreparation() then self:rebuild();return end
       -- A step whose cards were built with no restart owed causes the one that comes up while it stays open: it
       -- restarts with the servos connected and is not asked about. One brought along from before is.
-      if not self.rebootPending then self.restartFree = self.step
-      elseif self.restartFree ~= self.step then self.restartFree = nil end
+      if not self.rebootPending then self.restartFree = self.step end
       if self.logDebug and self.rebootPending and self.step >= 11 then
         self:log("debug", "restart owed by %s itself, no restart card", key)
       end
