@@ -71,8 +71,8 @@ just added.
   the Lua error and does not run it again until the scripts are reloaded. So the decoding, the
   adjustment announcements and the rest of its work each catch their own error and are tried again
   on the next cycle, and a start that failed, or a decoder, a logger or a settings module that did
-  not load, is tried again at most once a second. A settings store that is still missing after three
-  attempts is given up, and the settings stay at their defaults for that session. While the decoding
+  not load, is tried again at most once a second. A settings store that is still missing at the
+  fourth attempt is given up, and the settings stay at their defaults for that session. While the decoding
   fails, the dashboard takes it over within a second, as it does when the script is not there. With the
   log level at *WARN* or above the log carries one line when
   a part starts failing, and from *INFO* up one more when it works again -- except for a start that
