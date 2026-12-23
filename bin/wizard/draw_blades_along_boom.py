@@ -3,7 +3,7 @@ along the tail boom.
 
 The grey dashed blades stand where the blades may be now, the blue ones where they go, and a curved
 arrow joins them. One set per colour scheme and a small set for the 480-pixel-wide screens, in the
-sizes the other wizard pictures have (220x160 and 154x112), with the colours of
+sizes the other wizard pictures have (326x237 and 154x112), with the colours of
 src/rfsuite/lib/color_schemes.lua. Drawn four times larger and scaled down for smooth edges.
 
   python bin/wizard/draw_blades_along_boom.py          # writes the four PNG files
@@ -90,7 +90,7 @@ def draw(width, height, colors):
 
 
 def outputs():
-    for folder, scheme, size in (('light', 'light', (220, 160)), ('dark', 'dark', (220, 160)),
+    for folder, scheme, size in (('light', 'light', (326, 237)), ('dark', 'dark', (326, 237)),
                                  ('small_light', 'light', (154, 112)), ('small', 'dark', (154, 112))):
         yield GFX / folder / NAME, draw(size[0], size[1], SCHEMES[scheme])
 

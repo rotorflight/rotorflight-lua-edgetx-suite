@@ -19,7 +19,10 @@ const readJson = async name => JSON.parse(await fs.readFile(path.join(ART, name)
 const provenance = await readJson("provenance.json");
 const catalog = await readJson("catalog.json");
 const [W,H] = catalog.frame;
-// The small sets are the same drawings at a reduced size of the same aspect, one per theme.
+// The radio images are the same drawings at two sizes of that aspect, a set per theme each: the
+// large ones as wide as an 800x480 card draws them, the small ones for the 480 pixel wide screens.
+const [LW,LH] = catalog.largeFrame;
+assert.equal(LH,Math.round(LW*H/W),"The large frame keeps the aspect");
 const [SW,SH] = catalog.smallFrame;
 assert.equal(SW*H,SH*W,"The small frame keeps the aspect");
 // Both themes keep their SVG; only the themes listed here are written as radio images.
@@ -131,6 +134,11 @@ function svgDocument(markup, css, colors, padding = 0) {
     +'<g transform="translate('+tx+' '+ty+') scale('+scale+')"><g class="'+rootClass+'">'+body+'</g></g>\n</svg>\n';
 }
 const records=[];
+async function emitLarge(svg,name,options,folder) {
+  const raster=new Resvg(svg,{...options,fitTo:{mode:"width",value:LW}}).render();
+  assert.equal(raster.width,LW);assert.equal(raster.height,LH);
+  return emit(path.join(GFX,folder,name+".png"),raster.asPng());
+}
 async function emitSmall(svg,name,options,folder="small") {
   const raster=new Resvg(svg,{...options,fitTo:{mode:"width",value:SW}}).render();
   assert.equal(raster.width,SW);assert.equal(raster.height,SH);
@@ -162,7 +170,7 @@ for (const item of catalog.exports) {
     const raster=new Resvg(svg,{font:{loadSystemFonts:true,defaultFontFamily:"Arial"}}).render();
     assert.equal(raster.width,W);assert.equal(raster.height,H);
     rasterHashes.set(theme+"/"+item.name,hash(raster.asPng()));
-    const pngInfo=RADIO_THEMES.includes(theme) ? await emit(path.join(GFX,theme,item.name+".png"),raster.asPng()) : undefined;
+    const pngInfo=RADIO_THEMES.includes(theme) ? await emitLarge(svg,item.name,{font:{loadSystemFonts:true,defaultFontFamily:"Arial"}},theme) : undefined;
     const small=await emitSmall(svg,item.name,{font:{loadSystemFonts:true,defaultFontFamily:"Arial"}},theme==="dark"?"small":"small_light");
     records.push({name:item.name,theme,component:item.component,props:item.props,index:item.index,leverAngle:item.leverAngle,viewPadding:item.viewPadding,svg:svgInfo,png:pngInfo,small});
   }
@@ -203,7 +211,7 @@ for (const item of catalog.composites || []) {
     const svgInfo=await emit(path.join(ART,"svg",theme,item.name+".svg"),svg);
     const raster=new Resvg(svg,{font:{loadSystemFonts:true,defaultFontFamily:"Arial"}}).render();
     assert.equal(raster.width,W);assert.equal(raster.height,H);
-    const pngInfo=RADIO_THEMES.includes(theme) ? await emit(path.join(GFX,theme,item.name+".png"),raster.asPng()) : undefined;
+    const pngInfo=RADIO_THEMES.includes(theme) ? await emitLarge(svg,item.name,{font:{loadSystemFonts:true,defaultFontFamily:"Arial"}},theme) : undefined;
     const small=await emitSmall(svg,item.name,{font:{loadSystemFonts:true,defaultFontFamily:"Arial"}},theme==="dark"?"small":"small_light");
     records.push({name:item.name,theme,parts:item.parts,svg:svgInfo,png:pngInfo,small});
   }
@@ -241,10 +249,10 @@ for (const name of catalog.custom) {
   const data=await fs.readFile(path.join(ART,"heli/accepted",name+".png"));
   const expected=acceptedChecks.outputs.find(entry=>entry.name===sourceNames[name]);
   assert(expected && validSource(data,expected.sha256),"Accepted helicopter source changed: "+name);
-  const pngInfo=await emit(path.join(GFX,name+".png"),sideView(data,W,H));
+  const pngInfo=await emit(path.join(GFX,name+".png"),sideView(data,LW,LH));
   const small=await emit(path.join(GFX,"small",name+".png"),sideView(data,SW,SH));
   records.push({name,sourceSha256:hash(data),png:pngInfo,small});
 }
-const manifest={schema:1,sourceCommit:provenance.commit,frame:catalog.frame,smallFrame:catalog.smallFrame,radioThemes:RADIO_THEMES,font:"Arial (system font)",svgComponents:imported.length,variants:catalog.exports.length,svgExports:catalog.exports.length*2,customHelicopters:catalog.custom.length,composites:(catalog.composites||[]).length,exports:records};
+const manifest={schema:1,sourceCommit:provenance.commit,frame:catalog.frame,largeFrame:catalog.largeFrame,smallFrame:catalog.smallFrame,radioThemes:RADIO_THEMES,font:"Arial (system font)",svgComponents:imported.length,variants:catalog.exports.length,svgExports:catalog.exports.length*2,customHelicopters:catalog.custom.length,composites:(catalog.composites||[]).length,exports:records};
 await emit(path.join(ART,"exports.json"),JSON.stringify(manifest,null,2)+"\n");
-console.log(JSON.stringify({mode:CHECK?"checked":"exported",components:imported.length,variants:catalog.exports.length,svg:catalog.exports.length*2,png:records.filter(item=>item.png).length,small:records.filter(item=>item.small).length,files:writes,frame:catalog.frame,smallFrame:catalog.smallFrame,sourceCorruptionControls:provenance.files.filter(entry=>entry.file).length}));
+console.log(JSON.stringify({mode:CHECK?"checked":"exported",components:imported.length,variants:catalog.exports.length,svg:catalog.exports.length*2,png:records.filter(item=>item.png).length,small:records.filter(item=>item.small).length,files:writes,frame:catalog.frame,largeFrame:catalog.largeFrame,smallFrame:catalog.smallFrame,sourceCorruptionControls:provenance.files.filter(entry=>entry.file).length}));

@@ -34,15 +34,15 @@ node bin/wizard/export_artwork.mjs --check   # fails if any checked-in file diff
 
 The exporter compiles the Svelte snapshots with their own logic and styles, instantiates every
 entry of `catalog.json` in both themes, fits it into the 220 by 160 frame and writes the SVG and
-its PNG (resvg, Arial). The two switch images freeze the Configurator's animation at its end
+its PNG at the `largeFrame` of `catalog.json` (326 by 237; resvg, Arial). The two switch images freeze the Configurator's animation at its end
 positions. The degree sign in the rate-curve unit is corrected in the exported SVGs; the source
 carries a malformed character. The three `gfx/heli-*.png` are the accepted images under
-`heli/accepted/`, scaled to 220 by 110 and placed 25 pixels from the top of the frame. They are
+`heli/accepted/`, fitted to the frame's width and placed 25 of its 160 units from the top. They are
 scaled down in steps of two, because one step from 2000 pixels breaks up the outlines.
 The themes in `radioThemes` of `catalog.json` are written as radio PNGs (`gfx/<theme>/`), and the
 page draws the set of the suite's colour scheme.
 Every illustration is also written at the `smallFrame` of `catalog.json` (154 by 112), rendered
-from the same SVG: the dark ones and the three side views to `gfx/small/`, the light ones to
+from the same source: the dark ones and the three side views to `gfx/small/`, the light ones to
 `gfx/small_light/`.
 `--check` also fails when a file under `upstream/` no longer matches `provenance.json`.
 
