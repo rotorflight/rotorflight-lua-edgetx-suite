@@ -37,7 +37,8 @@ jobs:
         run: |
           GIT_VER="${GITHUB_REF_NAME#release/}"
           python .github/scripts/extract-release-notes.py "$GIT_VER" Releases.md > Notes.md
-          if ! grep -q '[^[:space:]]' Notes.md; then
+          # a section of nothing but headers has no notes either
+          if ! grep -qE '^[[:space:]]*[^#[:space:]]' Notes.md; then
             echo "::error::Releases.md has no notes under '# $GIT_VER'"
             exit 1
           fi

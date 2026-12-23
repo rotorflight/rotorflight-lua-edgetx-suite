@@ -41,6 +41,7 @@ for _, case in ipairs({
   { { 2, 4, 0, 0, 1 }, "2.4.0-RC1" },
   { { 2, 4, 0, 1, 0 }, "2.4.0.1" },
   { { 2, 4, 0, 12, 2 }, "2.4.0.12-RC2" },
+  { { 5, 6, 7, 8, 9 }, "5.6.7.8-RC9" },
 }) do
   local version = versionWith(case[1])
   check("VERSION " .. case[2], version.VERSION, case[2])

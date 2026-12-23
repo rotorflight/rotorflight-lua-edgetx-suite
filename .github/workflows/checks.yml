@@ -248,6 +248,7 @@ jobs:
         run: |
           python bin/release/collect_release_notes.py --self-test
           python bin/release/verify_release_notes_rule.py --self-test
+          python .github/scripts/extract-release-notes.py --self-test
 
       - name: Check the pending release notes
         run: python bin/release/collect_release_notes.py --check
