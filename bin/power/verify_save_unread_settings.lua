@@ -243,6 +243,7 @@ local function press(spec)
   local report
   local started = w.cycle
   w.saving = true
+  assert(loadfile("bin/settings_core/page_host.lua"))()(w.page)
   local ok = w.page.onSave({ reportSave = function(outcome) report = outcome end })
   w.saving = nil
   local sent, writes, commits = nil, 0, 0
@@ -264,7 +265,7 @@ local function press(spec)
   return ok, report, sent, writes, commits
 end
 
-local unread = "this model's settings have not been read from the SD card. Reconnect the flight controller, then open this page again"
+local unread = "This model's settings have not been read from the SD card, so they were not saved. Reconnect the flight controller, then open this page again."
 
 -- `writes`: the state may write the card as the tool opened on its own does (lib/config_store.lua
 -- allowMigration); the hosted tool's state may not.
@@ -335,7 +336,7 @@ local function scenario(spec, case, wait, writes)
     -- After a press the runtime publishes the id and its table again, which is no page's doing.
     check(same(prefs, snapshot) and (prefs ~= nil or case == "runtime id" or session().modelPreferences == nil),
       label .. " left unread session settings alone")
-    local expected = (spec.write and "Nothing on this page was saved: " or "Save failed: ") .. unread
+    local expected = (spec.name == "preferences" and "" or spec.write and "Nothing on this page was saved: " or "Save failed: ") .. unread
     check(report and report.message == expected and not report.ok, label .. " reports unread", report and report.message)
   end
   if spec.write and success then

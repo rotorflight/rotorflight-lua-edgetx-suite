@@ -1,0 +1,7 @@
+{
+  "id": "auto-level-saves",
+  "name": "Auto Level read and save",
+  "commands": [
+    "lua5.3 bin/flight_tuning/verify_save_autolevel_page.lua"
+  ]
+}

@@ -338,7 +338,9 @@ for _, spec in ipairs(DISMISS) do
     reboot.errorHandler(reboot, "refused")
     page.wakeup(ctx)
     local progress = Pipeline.getProgress()
-    eq(progress and progress.status, "failed", "the failed restart is shown on the page entered again")
+    -- Stored, and the restart not seen: that is what is said, and not "Not saved".
+    eq(progress and progress.status, "timeout", "the failed restart is shown on the page entered again")
+    eq(progress and progress.saved, true, "and with it that the settings are stored")
   end)
 end
 

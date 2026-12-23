@@ -167,9 +167,10 @@ function M.attach(w)
     end
     if trial and trial.api ~= "board_auto_align" and self:allowed() then
       self.bus:dropApi(trial.api)
-      local api,q=self.bus.apis[trial.api],self.bus:queue()
-      if api and q then
-        q:add({command=api.command,payload=api.buildPayload(2),isWrite=true,
+      local api,identity=self.bus.apis[trial.api],self.runtime.pageIdentity()
+      if api and identity then
+        local evidence={link=self.runtime.linkNow(),id=self.identity}
+        identity.queueSessionWrite(evidence,{command=api.command,payload=api.buildPayload(2),isWrite=true,
           client="helicopter-cleanup",ofPage=true,maxRetries=0})
       end
     end

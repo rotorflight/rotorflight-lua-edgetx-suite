@@ -162,6 +162,7 @@ function M.attach(w, ctx)
     end
     d.buffer = payload
     if self.logInfo then self:log("info", "FC telemetry sensors queued, restart next") end
+    self:session().telemetryConfigRecord = nil
     self:action("telemetry_config", payload)
     self:reboot()
   end

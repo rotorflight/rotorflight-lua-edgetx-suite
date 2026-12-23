@@ -197,7 +197,6 @@ local scenarios = {
 }
 
 for _, spec in ipairs({
-  { "autolevel", "trainer_gain" },
   { "main_rotor", "pitch_collective_ff_gain" },
   { "pid_bandwidth", "gyro_cutoff_0" },
   { "pid_controller", "error_decay_time_ground" }

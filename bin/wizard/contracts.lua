@@ -5560,6 +5560,8 @@ return function(h)
     local originalLoadScript=loadScript
     local pending,editors={},{}
     local motor=h.api("motor_config")
+    local state={queue={add=function(_,message) pending[#pending+1]=message end}}
+    local msp=dofile("bin/settings_core/reader_world.lua")({getState=function() return state end})
     local controls={
       appendComboSelect=function() return 30 end,
       appendRadioSwitch=function() return 30 end,
@@ -5568,8 +5570,7 @@ return function(h)
     function loadScript(path)
       local relative=string.sub(path,#_G.rfsuite.paths.core+2)
       if relative=="ui/controls.lua" then return function() return controls end end
-      if relative=="tasks/msp/runtime.lua" then return function() return {getState=function()
-        return {queue={add=function(_,message) pending[#pending+1]=message end}} end} end end
+      if relative=="tasks/msp/runtime.lua" then return function() return msp end end
       if relative=="tasks/msp/api/motor_config.lua" then return function() return motor end end
       if relative=="tasks/msp/save_pipeline.lua" then return function() return {} end end
       if relative=="ui/loading_overlay.lua" then return function() return {append=function() end} end end
@@ -5579,7 +5580,7 @@ return function(h)
     end
     local session=_G.rfsuite.session
     local cached=session.setup_esc_motors_throttle;session.setup_esc_motors_throttle=nil
-    local page=load("app/pages/setup/esc_motors/throttle/page.lua")
+    local page=assert(loadfile("bin/settings_core/page_host.lua"))()(load("app/pages/setup/esc_motors/throttle/page.lua"))
     local ctx={children={},x=0,y=0,w=480,h=480}
     page.build(ctx)
     eq(#pending,1,"S11 throttle page reads its own motor configuration")

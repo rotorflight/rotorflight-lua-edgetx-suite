@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The CI test jobs, read from one metadata file per test script.
 
-A plain Lua test script that runs as a job of its own has a `<stem>.ci.json` file next to it:
+A plain Lua or Python test script that runs as a job of its own has a `<stem>.ci.json` file next to it:
 
     bin/telemetry/verify_system_state.ci.json
     bin/telemetry/verify_system_state.lua
@@ -15,8 +15,9 @@ The file holds:
     id         unique, lower-case, used in the job's identity
     name       the job's display name in the Actions UI, unique
     commands   what the job runs, in order, stopping at the first failure. Each is
-               `lua5.3 <directory>/<stem>.lua` for the `<stem>.ci.json` it sits
-               in, optionally followed by ` --self-test`
+               `lua5.3 <directory>/<stem>.lua` or `python3 <directory>/<stem>.py`
+               for the sole script beside `<stem>.ci.json`, optionally followed
+               by ` --self-test`
     step       optional, the text of the step that runs them
     rationale  optional, why the test script exists
 
@@ -106,11 +107,16 @@ def load_one(path, root):
     step = _text(rel, data, "step") if "step" in data else DEFAULT_STEP
     rationale = _text(rel, data, "rationale") if "rationale" in data else ""
 
-    script = rel[: -len(".ci.json")] + ".lua"
-    if not os.path.isfile(os.path.join(root, script)):
-        raise RegisterError("%s: script %s does not exist" % (rel, script))
+    stem = rel[: -len(".ci.json")]
+    candidates = (("lua5.3", stem + ".lua"), ("python3", stem + ".py"))
+    present = [(interpreter, script) for interpreter, script in candidates
+               if os.path.isfile(os.path.join(root, script))]
+    if len(present) != 1:
+        raise RegisterError("%s: must have exactly one same-stem Lua or Python script" % rel)
+    interpreter, script = present[0]
     commands = data["commands"]
-    allowed = ("lua5.3 " + script, "lua5.3 " + script + " --self-test")
+    command_prefix = interpreter + " " + script
+    allowed = (command_prefix, command_prefix + " --self-test")
     if not isinstance(commands, list) or not commands:
         raise RegisterError("%s: 'commands' must be a list of at least one" % rel)
     for command in commands:
@@ -268,6 +274,18 @@ def self_test():
     check("a repeated command is refused", False,
           dict(_VALID, commands=["lua5.3 " + SAMPLE_SCRIPT, "lua5.3 " + SAMPLE_SCRIPT]))
     check("a script that does not exist is refused", False, script=False)
+
+    python_script = SAMPLE_SCRIPT[:-4] + ".py"
+    python_files = {python_script: "# sample\n"}
+    python_metadata = dict(_VALID, commands=["python3 " + python_script + " --self-test", "python3 " + python_script])
+    check("a same-stem Python test script is accepted", True, python_metadata, script=False, extra=python_files)
+    check("a Python script with the Lua interpreter is refused", False,
+          dict(_VALID, commands=["lua5.3 " + python_script]), script=False, extra=python_files)
+    check("a Python command for another script is refused", False,
+          dict(_VALID, commands=["python3 bin/sample/other.py"]), script=False, extra=python_files)
+    check("a Python script with shell syntax is refused", False,
+          dict(_VALID, commands=["python3 " + python_script + " || true"]), script=False, extra=python_files)
+    check("both same-stem script languages are refused", False, python_metadata, extra=python_files)
 
     two = {
         "bin/a/verify_a.lua": "-- a\n",

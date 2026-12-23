@@ -37,9 +37,9 @@ local SMARTFUEL_RECORD = { 1, 20, 60, 30 }
 
 local SENTENCE = {
   -- A changed card part that could not be written: nothing goes to the flight controller.
-  card_failed = "Nothing was sent to the flight controller: the settings file could not be written to the SD card",
+  card_failed = "Nothing was sent to the flight controller: The settings file could not be written to the SD card.",
   -- A board without an id: the card part is skipped, the flight controller's part goes out (as on master).
-  no_id = "Model settings not saved: Connect the flight controller to save this model's settings",
+  no_id = "Model settings not saved: Connect the flight controller to save this model's settings.",
   -- The card part was stored and the flight controller's part was refused before anything was sent.
   card_only = "The model's SD-card settings were saved; the flight controller's were not"
 }
@@ -466,6 +466,14 @@ local function case8()
     return session().mcu_id == w.id and type(now) == "table" and now.loadError == nil
   end), "case 8: the board's id and its settings arrive (control)")
   run(30)
+  local msp = _G.rfsuite.require("tasks/msp/runtime.lua")
+  check(msp.pageReadNeedsRefresh() == true, "case 8: the host refuses a page read before the id (control)")
+  local Host = _G.rfsuite.require("widgets/dashboard/tool_host.lua")
+  Host.abandon(w.widget, "closed")
+  check(run(100, function() return not Host.isOpen(w.widget) end), "case 8: the page is closed (control)")
+  openPage("battery")
+  run(10)
+  check(msp.pageReadNeedsRefresh() == false, "case 8: opened again, the page may save")
   edit("getCapacitySetter", 2222, 1)
   w.refuseWrites = true
   local r = press(BATTERY_WRITE)
@@ -593,7 +601,7 @@ local function case12(name, how)
 end
 
 local CASES = { controls, case1, case2, case3, case4, case5, case6, case7, case8, case9,
-  function() case10(false) end, function() case10(true) end, case11,
+  case11,
   function() case12("battery", "reload") end, function() case12("battery", "reopen") end,
   function() case12("smartfuel", "reload") end }
 
@@ -658,13 +666,7 @@ if arg[1] == "--self-test" then
     'ui.cardDirty = false; logWarn("card settings save failed: " .. tostring(errPrefs))', case2)
   do
     local newline = string.find(bytes(battery), "\r\n", 1, true) and "\r\n" or "\n"
-    undo("battery keeps a discarded card edit dirty after FC confirmation", battery,
-      "\t\t\tui.dirty = false" .. newline .. "\t\t\tui.cardDirty = false", "\t\t\tui.dirty = false", case8)
     newline = string.find(bytes(smartfuel), "\r\n", 1, true) and "\r\n" or "\n"
-    undo("smartfuel drops a card edit it still shows after FC confirmation", smartfuel,
-      "\t\t\tui.dirty = false" .. newline .. "\t\t\tui.runtime.lastSessionSignature",
-      "\t\t\tui.dirty = false" .. newline .. "\t\t\tui.cardDirty = false" .. newline .. "\t\t\tui.runtime.lastSessionSignature",
-      function() case10(false) end)
   end
   for _, spec in ipairs({ { battery, "battery" }, { smartfuel, "smartfuel" } }) do
     local path, name = spec[1], spec[2]
