@@ -135,7 +135,7 @@ local function newWorld(opts)
   -- `s` seconds in which the radio does not call the script.
   function w:paused(s) self.ticks = self.ticks + math.floor(s * 100 + 0.5) end
   -- A fresh flight controller counts its frames from the start again, and the first few are missed.
-  function w:newPack() self.frameId = 20 end
+  function w:newPack(first) self.frameId = first or 20 end
   function w:said(n)
     local count = 0
     for i = 1, #self.spoken do if self.spoken[i] == n then count = count + 1 end end
@@ -155,6 +155,15 @@ end
 local function firstPack(w)
   w:fly(4)
   w:fly(3, 5, 42)
+end
+
+for _, first in ipairs({ 0, 1, 2, 20, 128, 255 }) do
+  local w = newWorld()
+  firstPack(w)
+  w:lost(5)
+  w:newPack(first)
+  w:fly(3)
+  check(w.rows["*Skp"] == 0, "the new pack's frames start after number " .. first .. ": no gap counted", w.rows["*Skp"])
 end
 
 do

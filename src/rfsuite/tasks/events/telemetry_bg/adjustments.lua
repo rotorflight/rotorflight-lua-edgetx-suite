@@ -404,6 +404,7 @@ function M.reset()
   state.valueChanged = false
   state.changedAt = nil
   state.forgetAtIdle = false
+  state.forgetAt = 0
 end
 
 --- The link was lost, so the next one may be another flight controller, or the same flight going on.
@@ -419,10 +420,11 @@ function M.linkLost()
   if type(report) == "table" and report[1] ~= nil and report[1] ~= 0 and state.functionId ~= nil then
     selection, selectionOwner = nil, nil
     state.functionChanged, state.valueChanged, state.changedAt = false, false, nil
-    state.forgetAtIdle = true
     state.forgetAt = nowSeconds() + REPORT_OVER_SECONDS
-    -- Put away, so that what stands there next was decoded after the loss.
+    -- Put away, so that what stands there next was decoded after the loss. Before the mark is set: a call
+    -- stopped in between must not leave the old report to be taken for a new one.
     suite.adjustmentReport = nil
+    state.forgetAtIdle = true
     return
   end
   M.reset()

@@ -535,8 +535,8 @@ local function watchLink(now)
   linkDownSince = linkDownSince or at
   if (at - linkDownSince) < LINK_LOST_SECONDS then return end
   linkEnded = true
-  if Drain and type(Drain.reset) == "function" then Drain.reset() end
   resetTeller("the link is down")
+  if Drain and type(Drain.reset) == "function" then Drain.reset() end
 end
 
 -- One pass after the start, with the decode and the teller each protected on their own
