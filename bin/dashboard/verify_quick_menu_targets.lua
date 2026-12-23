@@ -322,7 +322,7 @@ if not selfTest then os.exit(0) end
 local MUTANTS = {
   { file = "widgets/dashboard/menu_tree.lua", from = 'if widget.state and widget.state.armed == true then return "armed" end', to = "" },
   { file = "widgets/dashboard/menu_tree.lua", from = "if row.needsFc == true and not M.connected()", to = "if false" },
-  { file = "widgets/dashboard/menu_tree.lua", from = "if entry == nil or not exists(widget, entry)", to = "if entry == nil" },
+  { file = "widgets/dashboard/menu_tree.lua", from = "if not exists(widget, entry) then", to = "if false then" },
   { file = "widgets/dashboard/views.lua", from = "and Tree.why(widget, row) == nil", to = "" },
   { file = "widgets/dashboard/views.lua", from = "if id ~= nil and not landingOffered(widget, id) then", to = "if false then" },
   { file = "widgets/dashboard/fullscreen_menu.lua", from = "local sub = entry.detail", to = "local sub = nil" },

@@ -795,7 +795,7 @@ if selfTest then
     { "every close returns to the roll", function(t)
         return (string.gsub(t, "if place == nil or %(outcome ~= \"back\" and outcome ~= \"failed\"%) then return end", "if place == nil then return end", 1)) end },
     { "a grey row is not grey", function(t)
-        return (string.gsub(t, "if row.needsFc == true and not Tree.connected%(%) then return REASON_FC end", "", 1)) end },
+        return (string.gsub(t, "if row.needsFc == true and not M.connected%(%) then return \"fc\" end", "", 1)) end },
     { "an ancestor's condition stays with the ancestor", function(t)
         return (string.gsub(t, "tree.list.menus%[row.menuId%] or {}, row.below%)", "tree.list.menus[row.menuId] or {}, false)", 1)) end },
     { "an unknown version counts as enough", function(t)
@@ -831,7 +831,7 @@ if selfTest then
     { "the list starts where the pilot cannot press", function(t)
         return (string.gsub(t, "return none or open or 1", "return none or 1", 1)) end },
     { "an unknown version passes a gated row while connected", function(t)
-        return (string.gsub(t, "  if not Tree.versionPassed%(row%) then return REASON_FC end\n", "", 1)) end },
+        return (string.gsub(t, "  if not M.versionPassed%(row%) then return \"fc\" end\n", "", 1)) end },
   }
   quiet = true
   local red = 0

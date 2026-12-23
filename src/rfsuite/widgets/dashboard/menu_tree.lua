@@ -229,7 +229,13 @@ end
 function M.target(widget, session, id)
   local targets = targetsOf(session)
   local entry = targets ~= nil and targets[id] or nil
-  if entry == nil or not exists(widget, entry) then return nil end
+  if entry == nil then return nil end
+  if not exists(widget, entry) then
+    if Log and type(Log.emitf) == "function" then
+      Log.emitf(TAG, "trace", "page %s left out: its feature is off, or the firmware is too old for it", tostring(id))
+    end
+    return nil
+  end
   local row = rowOf(widget, entry, false)
   if entry.group ~= nil then row.group = resolveTitle(widget, entry.group) end
   return row
