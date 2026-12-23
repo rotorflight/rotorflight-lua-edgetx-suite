@@ -107,10 +107,15 @@ local POWERED_HOLD_SAMPLES = math.floor(POWERED_HOLD_SECONDS / UPDATE_INTERVAL)
 -- once the gate has also held for this many samples after it. The head can slow before the
 -- current falls -- a spool-down, a head bogging -- and while the current is still drawn the
 -- fallback cannot tell such a reading from flight, so the last 2 s of a driven stretch never
--- count. This is the depth of the four readings each powered tracker holds back (p1..p4). The
--- governor state needs none of it: the flight controller leaves ACTIVE and BYPASS on the
--- throttle input itself, before the head has had time to slow.
+-- count. This is the depth of the four readings each powered tracker holds back (p1..p4).
+--
+-- The governor state needs one sample of it. The flight controller leaves ACTIVE and BYPASS on the
+-- throttle input itself, before the head has had time to slow -- but the radio receives the state, the
+-- current and the headspeed one by one, and an electric motor's current falls at once. A sample taken
+-- while the new state is still on its way would book the cut as the flight's lowest reading, so a
+-- reading counts only once the next sample still finds the rotor under power.
 local POWERED_TAIL_SAMPLES = 4
+local POWERED_STATE_TAIL_SAMPLES = 1
 
 -- The voltage sag detector.
 --
@@ -267,7 +272,7 @@ local function updatePowered()
   local gate, need
   if values.govStateSeen then
     gate = POWERED_GOVERNOR_STATE[gov] == true
-    need = POWERED_HOLD_SAMPLES
+    need = POWERED_HOLD_SAMPLES + POWERED_STATE_TAIL_SAMPLES
   else
     local rpm, throttle, current = values.rpm, values.throttlePercent, values.current
     gate = type(rpm) == "number" and rpm >= SPINNING_RPM
@@ -311,11 +316,12 @@ local function trackMaxMin(src, maxKey, minKey)
 end
 
 --- A maximum across the whole armed window beside a minimum taken only while the rotor is under
---- power: the floor of a flight rather than the floor of its spool-up. Without a governor state
---- the minimum is offered the reading of POWERED_TAIL_SAMPLES samples ago, and the gate only
---- opens once that reading has the hold window behind it and the tail window after it.
---- p1..p4 shift on every sample without a governor state, including absent readings. They are not
---- cleared at a flight edge: the eight-sample hold flushes them before a minimum can be taken.
+--- power: the floor of a flight rather than the floor of its spool-up. The minimum is offered the
+--- reading of the sample before (POWERED_STATE_TAIL_SAMPLES), without a governor state the one of
+--- POWERED_TAIL_SAMPLES samples ago, and the gate only opens once that reading has the hold window
+--- behind it and the tail window after it.
+--- They shift on every sample, including absent readings. They are not cleared at a flight edge:
+--- the hold flushes them before a minimum can be taken.
 local function trackMaxMinPowered(src, maxKey, minKey)
   local p1, p2, p3, p4
   return function(rec)
@@ -324,7 +330,9 @@ local function trackMaxMinPowered(src, maxKey, minKey)
       local b = rec[maxKey]
       if b == nil or v > b then rec[maxKey] = v end
     end
-    if not values.govStateSeen then
+    if values.govStateSeen then
+      v, p1 = p1, v
+    else
       v, p1, p2, p3, p4 = p1, p2, p3, p4, v
     end
     if values.powered and type(v) == "number" then
@@ -343,10 +351,12 @@ local function trackMaxMinPoweredPositive(src, maxKey, minKey)
     if type(v) == "number" then
       local b = rec[maxKey]
       if b == nil or v > b then rec[maxKey] = v end
-      if not values.govStateSeen then
+      if values.govStateSeen then
+        v, p1 = p1, v
+      else
         v, p1, p2, p3, p4 = p1, p2, p3, p4, v
       end
-      if values.powered and v > 0 then
+      if values.powered and type(v) == "number" and v > 0 then
         b = rec[minKey]
         if b == nil or v < b then rec[minKey] = v end
       end
@@ -359,9 +369,9 @@ end
 --- and picks the pair rather than testing each profile in turn; a profile the table does not
 --- cover falls out at that lookup.
 ---
---- Without a governor state the reading is held back exactly as the powered minima hold theirs,
---- and the profile it was read on is held back beside it (q1..q4), so a reading is booked to the
---- profile it was taken on rather than to the one reported POWERED_TAIL_SAMPLES samples later.
+--- The reading is held back exactly as the powered minima hold theirs, and the profile it was read
+--- on is held back beside it (q1..q4), so a reading is booked to the profile it was taken on rather
+--- than to the one reported by the time it counts.
 --- Neither register is cleared at a flight edge, for the reason the powered minima give.
 local function trackProfiles(src, keys)
   local p1, p2, p3, p4
@@ -369,7 +379,10 @@ local function trackProfiles(src, keys)
   return function(rec)
     local v = values[src]
     local profile = values.pidProfile
-    if not values.govStateSeen then
+    if values.govStateSeen then
+      v, p1 = p1, v
+      profile, q1 = q1, profile
+    else
       v, p1, p2, p3, p4 = p1, p2, p3, p4, v
       profile, q1, q2, q3, q4 = q1, q2, q3, q4, profile
     end
