@@ -1,7 +1,9 @@
 -- Ported ELRS link task for EdgeTX
 local M = {}
-local ownerClient, ownerAllowed, ownerQueue
+local ownerClient, ownerAllowed
 local generation = 0
+local rfRead, rfWrite, forceRfCommit
+local completion
 
 -- Optional visit ownership for callers that must cancel in-flight FC writes on leave.
 function M.setOwner(client, allowed)
@@ -114,6 +116,7 @@ local walkArmCount = nil
 -- Defined with the armed backstop below; the MSP write's handlers further up call them.
 local failWrite
 local writeRefusal
+local pollRfWrite
 local statusI18nKey = "status_idle"
 local statusDetail = nil
 
@@ -498,16 +501,31 @@ local function findRatioTarget(field, targetRatio)
 end
 
 local function completeTask()
-    local dirty = state == "ping" or state == "read" or state == "write"
-    local wrote = state == "write" or state == "write_rf"
+    -- Keep the cleanup owed until both effects have run. In particular a
+    -- stopped callback after invalidation must not invalidate another reader
+    -- that acquired the provider after our lease was released.
+    if not completion then
+        completion = {
+            dirty = state == "ping" or state == "read" or state == "write",
+            invalidate = state == "write" or state == "write_rf",
+            provider = _G.rfsuite and _G.rfsuite.elrs_config,
+            release = true
+        }
+    end
+    local pending = completion
+    if pending.provider then
+        if pending.invalidate then
+            pending.provider.invalidate(nil)
+            pending.invalidate = false
+        end
+        if pending.release then
+            pending.provider.release("diagnostics", pending.dirty)
+            pending.release = false
+        end
+    end
     state = "done"
     taskComplete = true
-    local rf = _G.rfsuite
-    local provider = rf and rf.elrs_config
-    if provider then
-        if wrote then provider.invalidate(nil) end
-        provider.release("diagnostics", dirty)
-    end
+    completion = nil
 end
 
 local function syncRotorflightToElrs(fcConfig)
@@ -536,95 +554,77 @@ end
 
 local function syncElrsToRotorflight(fcConfig, moduleRate, moduleRatioLabel, ratioKind, effectiveRatio)
     local session = getSession()
-    if not effectiveRatio or not moduleRate or not session or not session.telemetryConfigBuffer then
+    local requireModule = _G.rfsuite.require or loadModule
+    local msp = requireModule("tasks/msp/runtime.lua")
+    local api = requireModule("tasks/msp/api/telemetry_config.lua")
+    local pipeline = requireModule("tasks/msp/save_pipeline.lua")
+    local record = rfRead and rfRead.done and rfRead.record
+    if not effectiveRatio or effectiveRatio < 1 or effectiveRatio > 65535 or not moduleRate or moduleRate < 1 or moduleRate > 65535
+        or not session or not record or not api or not pipeline
+        or api.currentRecord(session, msp) ~= record then
         logMsg("syncElrsToRotorflight: missing parameters - rate=" .. tostring(moduleRate) .. " ratio=" .. tostring(effectiveRatio), "warn")
         setStatus("status_rotorflight_write_failed")
         completeTask()
         return
     end
 
-    if fcConfig and fcConfig.linkRate == moduleRate and fcConfig.linkRatio == effectiveRatio and fcConfig.mode == 1 then
+    local config = record.config
+    local matched = config.linkRate == moduleRate and config.linkRatio == effectiveRatio and config.mode == 1
+    if matched and not forceRfCommit then
         setStatus("status_rf_matches_elrs")
         completeTask()
         return
     end
 
-    local writeBuffer = {}
-    for i=1, #session.telemetryConfigBuffer do writeBuffer[i] = session.telemetryConfigBuffer[i] end
-    
-    -- Set mode to CUSTOM (1), rate (U16 LE at offset 9) and ratio (U16 LE at offset 11)
-    writeBuffer[8] = 1
-    writeBuffer[9] = moduleRate % 256
-    writeBuffer[10] = math_floor(moduleRate / 256)
-    writeBuffer[11] = effectiveRatio % 256
-    writeBuffer[12] = math_floor(effectiveRatio / 256)
-
-    logMsg("syncElrsToRotorflight: writing to RF mode=1 rate=" .. tostring(moduleRate) .. " ratio=" .. tostring(effectiveRatio))
-    setStatus("status_writing_rotorflight")
-    state = "write_rf"
-    
-    local msp = loadModule("tasks/msp/runtime.lua")
-    local mspState = msp and type(msp.getState) == "function" and msp.getState()
-    if not mspState or not mspState.queue then
-        setStatus("status_rotorflight_write_failed")
-        completeTask()
-        return
+    local steps, stored = {}, record
+    if not matched then
+        local writeBuffer = {}
+        for i = 1, #record.buffer do writeBuffer[i] = record.buffer[i] end
+        -- Only these link fields change; preserve every sensor and other raw byte.
+        writeBuffer[8] = 1
+        writeBuffer[9] = moduleRate % 256
+        writeBuffer[10] = math_floor(moduleRate / 256)
+        writeBuffer[11] = effectiveRatio % 256
+        writeBuffer[12] = math_floor(effectiveRatio / 256)
+        steps[1] = {command = api.writeCommand, label = "MSP_SET_TELEMETRY_CONFIG", payload = writeBuffer}
+        local parsed = {}
+        for k, v in pairs(record.parsed) do parsed[k] = v end
+        parsed.buffer = writeBuffer
+        parsed.crsf_telemetry_mode, parsed.crsf_telemetry_link_rate, parsed.crsf_telemetry_link_ratio = 1, moduleRate, effectiveRatio
+        stored = api.prepareRecord(parsed, record.readIdentity)
     end
 
-    local api = loadModule("tasks/msp/api/telemetry_config.lua")
-    ownerQueue = mspState.queue
-    local epoch = generation
-    mspState.queue:add({
+    local ticket = {}
+    local write = {ticket = ticket, pipeline = pipeline, api = api, msp = msp, session = session,
+        record = record, stored = stored, epoch = generation}
+    -- Publish the exact caller ticket before acquiring the shared transmit slot.
+    rfWrite = write
+    state = "write_rf"
+    setStatus(matched and "status_saving_rotorflight" or "status_writing_rotorflight")
+    session.telemetryConfigRecord = nil
+    local accepted = pipeline.startBackground({
         client = ownerClient,
-        ofPage = true,
-        command = api.writeCommand,
-        payload = writeBuffer,
-        isWrite = true,
-        processReply = function()
-            if ownerClient and epoch ~= generation then return end
-            if ownerAllowed and not ownerAllowed() then M.reset(); return end
-            -- The commit is a second write and is asked for only now, so it is held to the same
-            -- rule: an arming between the write and its answer ends the sync here.
-            if writeRefusal() then
-                logMsg("syncElrsToRotorflight: no EEPROM commit, the sync was stopped", "warn")
-                failWrite("status_rotorflight_save_failed")
-                return
-            end
-            setStatus("status_saving_rotorflight")
-            local eepromApi = loadModule("tasks/msp/api/eeprom_write.lua")
-            mspState.queue:add({
-                client = ownerClient,
-                ofPage = true,
-                command = eepromApi.writeCommand,
-                payload = {},
-                isWrite = true,
-                processReply = function()
-                    if ownerClient and epoch ~= generation then return end
-                    if ownerAllowed and not ownerAllowed() then M.reset(); return end
-                    if session then
-                        session.crsfTelemetryConfig = session.crsfTelemetryConfig or {}
-                        session.crsfTelemetryConfig.mode = 1
-                        session.crsfTelemetryConfig.linkRate = moduleRate
-                        session.crsfTelemetryConfig.linkRatio = effectiveRatio
-                        session.telemetryConfigBuffer = writeBuffer
-                    end
-                    logMsg("syncElrsToRotorflight: successfully saved to RF")
-                    setStatus("status_rotorflight_updated")
-                    completeTask()
-                end,
-                errorHandler = function()
-                    if ownerClient and epoch ~= generation then return end
-                    logMsg("syncElrsToRotorflight: eeprom save failed", "warn")
-                    failWrite("status_rotorflight_save_failed")
-                end
-            })
+        pageId = "elrs_fc_sync",
+        waits = true,
+        steps = steps,
+        ticket = ticket,
+        commitOnly = matched and true or nil,
+        guard = function()
+            return rfWrite == write and write.epoch == generation and (not ownerAllowed or ownerAllowed())
+                and writeRefusal() == nil and session.telemetryConfigRecord == nil
+                and session.telemetry_config == record.parsed and session.telemetryConfigBuffer == record.buffer
+                and session.crsfTelemetryConfig == record.config and api.readIdentityCurrent(session, record.readIdentity, msp)
         end,
-        errorHandler = function()
-            if ownerClient and epoch ~= generation then return end
-            logMsg("syncElrsToRotorflight: MSP write failed", "warn")
-            failWrite("status_rotorflight_write_failed")
+        onDone = function()
+            if rfWrite == write and write.epoch == generation and (not ownerAllowed or ownerAllowed()) then pollRfWrite() end
         end
-    })
+    }, record.readIdentity)
+    if not accepted then
+        failWrite("status_rotorflight_write_failed")
+        rfWrite = nil
+        return
+    end
+    ticket.accepted = true
 end
 
 local function finalize()
@@ -676,21 +676,20 @@ local function finalize()
 end
 
 function M.reset()
-    -- Only an owner (a caller that set one) retires replies and clears its messages on reset; for
-    -- every other caller nothing changes. ownerQueue is set exactly when a sync write was queued,
-    -- so without it there is no reply left to retire.
-    local queue = ownerQueue
-    if queue then
-        ownerQueue = nil
-        -- Invalidate reply handlers before clearing: clear can synchronously call errorHandler.
-        generation = generation + 1
-        if ownerClient then queue:clear(ownerClient) end
+    -- Retire the exact ticket before releasing ownership. Its guard also
+    -- refuses any queued send left behind by a stopped reset.
+    generation = generation + 1
+    if rfWrite then
+        rfWrite.pipeline.cancelBackground(rfWrite.ticket)
+        rfWrite = nil
     end
+    rfRead, forceRfCommit = nil, nil
     -- A page build resets an unstarted task. Do not load the provider just to release a lease this
     -- task cannot yet own; start/wakeup loads it when a parameter conversation can actually run.
     local rf = _G.rfsuite
     local provider = rf and rf.elrs_config
-    if provider then provider.release("diagnostics", state == "ping" or state == "read" or state == "write") end
+    if completion then completeTask()
+    elseif provider then provider.release("diagnostics", state == "ping" or state == "read" or state == "write") end
     taskComplete = false
     configWaitStartedAt = 0
     probeStartedAt = 0
@@ -908,8 +907,67 @@ failWrite = function(key)
     completeTask()
 end
 
+pollRfWrite = function()
+    if completion or taskComplete then
+        if completion then completeTask() end
+        rfWrite = nil
+        return
+    end
+    local write = rfWrite
+    local result = write.ticket.result
+    if result then
+        if result.saved == true then
+            local session, original, stored = write.session, write.record, write.stored
+            -- A stopped publication can resume using exactly these two records.
+            -- A newer accepted read or a different board cannot be replaced.
+            if write.epoch == generation and write.api.readIdentityCurrent(session, original.readIdentity, write.msp)
+                and (session.telemetryConfigRecord == nil or session.telemetryConfigRecord == stored)
+                and (session.telemetry_config == original.parsed or session.telemetry_config == stored.parsed)
+                and (session.telemetryConfigBuffer == original.buffer or session.telemetryConfigBuffer == stored.buffer)
+                and (session.crsfTelemetryConfig == original.config or session.crsfTelemetryConfig == stored.config) then
+                write.api.publishPrepared(session, stored, write.msp)
+                setStatus("status_rotorflight_updated")
+            else
+                setStatus("status_rotorflight_write_failed")
+            end
+            completeTask()
+        else
+            local commit = result.commitSent or result.step == "commit" or result.phase == "commit"
+            failWrite(commit and "status_rotorflight_save_failed" or "status_rotorflight_write_failed")
+        end
+        rfWrite = nil
+        return
+    end
+
+    local refusal = writeRefusal()
+    if refusal then
+        write.pipeline.cancelBackground(write.ticket)
+        -- Cancellation may have reconciled an already observed EEPROM reply
+        -- through onDone. Do not overwrite that stored result with a refusal.
+        if rfWrite ~= write then return end
+        if write.ticket.result then return pollRfWrite() end
+        setStatus(refusal)
+        completeTask()
+        rfWrite = nil
+        return
+    end
+    local tasks = _G.rfsuite and _G.rfsuite.tasks
+    local shared = tasks and tasks.savePipeline
+    local active = shared and shared.run
+    if write.pipeline.isWaiting(write.ticket) then return end
+    if not active or active.ticket ~= write.ticket then
+        -- Dispatch stopped before acquiring the slot, so there is no run to wait for.
+        failWrite("status_rotorflight_write_failed")
+        rfWrite = nil
+    elseif active.phase == write.pipeline.PHASE.COMMIT then
+        setStatus("status_saving_rotorflight")
+    end
+end
+
 function M.wakeup()
     if ownerAllowed and not ownerAllowed() then M.reset(); taskComplete = true; return end
+    if rfWrite then pollRfWrite(); return end
+    if completion then completeTask(); return end
     if taskComplete then return end
     local now = nowSeconds()
     local session = getSession()
@@ -945,7 +1003,12 @@ function M.wakeup()
         end
     end
 
-    if not session.crsfTelemetryConfig then
+    if manualSyncMode == SYNC_MODE_ELRS_TO_ROTORFLIGHT and rfRead and rfRead.done and not rfRead.record then
+        setStatus("status_rotorflight_config_not_ready")
+        completeTask()
+        return
+    end
+    if not session.crsfTelemetryConfig or (manualSyncMode == SYNC_MODE_ELRS_TO_ROTORFLIGHT and (not rfRead or not rfRead.done)) then
         if configWaitStartedAt == 0 then
             configWaitStartedAt = now
             setStatus("status_waiting_rotorflight_config")
@@ -1066,9 +1129,14 @@ function M.wakeup()
     end
 end
 
-function M.start(mode)
+function M.start(mode, readTicket, commitOnlyWhenMatching)
     manualSyncMode = mode or SYNC_MODE_OFF
     M.reset()
+    if manualSyncMode == SYNC_MODE_ELRS_TO_ROTORFLIGHT then
+        local session = getSession()
+        rfRead = readTicket or {record = session and session.telemetryConfigRecord, done = true}
+        forceRfCommit = commitOnlyWhenMatching == true
+    end
     local provider = configProvider()
     -- The hosted tool pauses the dashboard audio loop. Preempt any audio or standby parameter
     -- read before waiting for this task's lease; invalidate supplies the bounded late-frame drain.
@@ -1138,7 +1206,7 @@ function M.getStatusText(i18n)
     return text .. (statusDetail or "")
 end
 
-function M.isRunning() return not taskComplete end
+function M.isRunning() return not taskComplete or completion ~= nil or rfWrite ~= nil end
 function M.getMode() return manualSyncMode end
 
 M.MODE_PROBE = SYNC_MODE_OFF

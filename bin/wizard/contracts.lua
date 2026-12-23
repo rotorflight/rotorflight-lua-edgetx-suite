@@ -350,19 +350,27 @@ return function(h)
     -- Exercise the Ports page's actual BOARD_INFO read, session cache and failed-read fallback.
     local originalLoadScript=loadScript
     local pending={}
-    local queue={add=function(self,request) pending[#pending+1]=request end}
+    local session=w:session();local saved=session.setup_ports;session.setup_ports=nil
+    local id=session.mcu_id
+    local link={up=true,cleaned=true,id=id}
+    local queue={}
+    local runtimeState={queue=queue,link=link,values={mcuId=id},lastConnected=true,pageVisit={link=link}}
+    function queue:add(request)
+      request.__queuedOn,request.__for=link,link
+      request.__pageVisit,request.__pageReadId=runtimeState.pageVisit,runtimeState.values.mcuId
+      pending[#pending+1]=request
+    end
     local base=_G.rfsuite.paths.core.."/"
     function loadScript(path)
       local relative=string.sub(path,#base+1)
-      if relative=="tasks/msp/runtime.lua" then return function() return {getState=function() return {queue=queue} end} end end
+      if relative=="tasks/msp/runtime.lua" then return function() return dofile("bin/settings_core/page_record_rule.lua")({getState=function() return runtimeState end,completePageRead=function() end}) end end
       if relative=="ui/controls.lua" or relative=="tasks/msp/save_pipeline.lua" then return function() return {} end end
       if relative=="ui/loading_overlay.lua" then return function() return {append=function() end} end end
       if relative=="app/pages/settings/common.lua" then return function() return {
         pageT=function() return function(_,_,fallback) return fallback end end} end end
       return originalLoadScript(path)
     end
-    local page=load("app/pages/setup/ports/page.lua")
-    local session=w:session();local saved=session.setup_ports;session.setup_ports=nil
+    local page=assert(loadfile("bin/settings_core/page_host.lua"))()(load("app/pages/setup/ports/page.lua"))
     local ctx={children={},x=0,y=0,w=480,h=480}
     page.build(ctx)
     local request=table.remove(pending,1)
@@ -374,6 +382,7 @@ return function(h)
     for _,text in ipairs({"STM32F7X2","flydragon_v2_2_rev_a","RTFL","TEST"}) do
       board[#board+1]=#text;for i=1,#text do board[#board+1]=string.byte(text,i) end
     end
+    for _=1,42 do board[#board+1]=0 end -- the signature and what follows it
     request.processReply(request,board)
     eq(session.setup_ports.boardName,"flydragon_v2_2_rev_a","PORTS page caches board name from MSP")
     local function rendered()
@@ -390,12 +399,40 @@ return function(h)
     eq(names[5],"GPS [UART5]","PORTS page passes board name for UART5")
     page.onReload();request=table.remove(pending,1)
     request.processReply(request,h.api("serial_config").simulatorResponse)
-    request=table.remove(pending,1);request.errorHandler()
+    request=table.remove(pending,1);request.errorHandler(request,"refused")
     names=rendered()
     eq(names[1],"UART1","PORTS failed board info clears cached name and falls back")
     eq(names[5],"UART5","PORTS failed board info keeps the loaded port rows")
     check(session.setup_ports.boardName==nil and session.setup_ports.boardDesign==nil,
       "PORTS failed board info clears both session identifiers")
+    check(type(page.canSave)=="function" and page.canSave(),"PORTS accepted serial record remains saveable after optional label failure")
+    local accepted=session.setup_ports
+    page.onReload();request=table.remove(pending,1)
+    request.processReply(request,{0,0,0,0,0,1,2,3})
+    check(type(page.canSave)=="function" and not page.canSave(),"PORTS truncated serial record refuses Save")
+    check(session.setup_ports==accepted and #pending==0,"PORTS truncated record does not publish or queue labels")
+    while #pending>0 do local old=table.remove(pending,1);old.errorHandler(old,"refused") end
+    page.onReload();request=table.remove(pending,1)
+    request.processReply(request,h.api("serial_config").simulatorResponse)
+    request=table.remove(pending,1)
+    runtimeState.values.mcuId="new-board";link.id="new-board";session.mcu_id="new-board"
+    request.processReply(request,board)
+    check(type(page.canSave)=="function" and not page.canSave(),"PORTS mixed controller read remains unsaveable")
+    check(session.setup_ports==accepted and accepted.boardName==nil and accepted.boardDesign==nil,
+      "PORTS mixed read does not publish labels or ports")
+    page.wakeup(ctx)
+    check(#pending==1 and pending[1].command==54,"PORTS mixed read begins again with the ports")
+    request=table.remove(pending,1);request.errorHandler(request,"refused")
+    runtimeState.values.mcuId=id;link.id=id;session.mcu_id=id
+    for _,malformed in ipairs({"interior terminator","too many records"}) do
+      page.onReload();request=table.remove(pending,1)
+      local raw={}
+      for i,value in ipairs(h.api("serial_config").simulatorResponse) do raw[i]=value end
+      if malformed=="interior terminator" then raw[10]=255
+      else for i=1,9 do raw[#raw+1]=0 end end
+      request.processReply(request,raw)
+      check(not page.canSave() and session.setup_ports==accepted and #pending==0,"PORTS refuses "..malformed)
+    end
     page.onClose();session.setup_ports=saved;loadScript=originalLoadScript
   end)
   case("CORE.paged-startup",function()
@@ -1373,6 +1410,36 @@ return function(h)
     local fcAfter=false
     for i=before+1,#starts do if starts[i]==fake.MODE_ELRS_TO_ROTORFLIGHT then fcAfter=true end end
     check(not fcAfter,"S02 a value the module did not take leaves the FC alone")
+    -- Set on both must not begin its module-side writes when the FC read is
+    -- already known to be incomplete or retired before confirmation.
+    local full=h.api("telemetry_config").simulatorResponse
+    local partial={};for i=1,12 do partial[i]=full[i] end
+    for _,fixture in ipairs({{raw=partial,label="partial FC read"},{raw=full,label="retired FC read",retire=true},
+      {raw=full,label="busy shared save",busy=true},{raw=full,label="FC read retired after confirmation",afterRetire=true},
+      {raw=full,label="shared slot acquired after confirmation",afterBusy=true}}) do
+      h.fixtures[73]=fixture.raw
+      cards[index].enter();w:tick();drain(w);w:tick();drain(w)
+      picker.set(1);question=nil
+      local oldChoices,oldStarts=#choices,#starts
+      setBoth.press()
+      local tasks,previous
+      if question then
+        if fixture.retire then session.telemetryConfigRecord=nil end
+        tasks=_G.rfsuite.tasks or {};_G.rfsuite.tasks=tasks
+        previous=tasks.savePipeline
+        if fixture.busy then tasks.savePipeline={run={}} end
+        question.onConfirm()
+        if fixture.afterRetire then session.telemetryConfigRecord=nil end
+        if fixture.afterBusy then tasks.savePipeline={run={}} end
+        if not fixture.afterBusy then tasks.savePipeline=previous end
+      end
+      for _=1,24 do w.statusAt=getTime();w:tick();drain(w) end
+      if tasks then tasks.savePipeline=previous end
+      eq(#choices,oldChoices,"S02 Set on both sends no module value for "..fixture.label)
+      local fcAttempt=false
+      for i=oldStarts+1,#starts do if starts[i]==fake.MODE_ELRS_TO_ROTORFLIGHT then fcAttempt=true end end
+      check(not fcAttempt,"S02 Set on both sends no FC request for "..fixture.label)
+    end
     h.fixtures[73]=nil;session.telemetryType=oldType
   end)
   case("CORE.fc-sensor-list-complete",function()
@@ -1515,6 +1582,13 @@ return function(h)
       check(question==nil and #choices==picked,"S02 a list entry asks and writes nothing by itself")
       eq(pick.row.get(),pick.value,"S02 the list shows the drafted entry")
       local function askSet()
+        -- Earlier summary-only checks intentionally replace the display
+        -- table, and Release retires the card's read. A new accepted 73
+        -- is required before exercising a valid Set on both confirmation.
+        if not controller.rfRecord or h.api("telemetry_config").currentRecord(session,w.runtime)~=controller.rfRecord then
+          w.statusAt=getTime();drain(w);controller:probe();drain(w);w:tick();drain(w)
+          running=false
+        end
         question=nil;setBothBtn.press()
         check(question~=nil,"S02 Set on both asks for confirmation")
         eq(#choices,picked,"S02 Set on both writes nothing before confirmation")
@@ -1609,11 +1683,18 @@ return function(h)
     local w=world();settle(w)
     local session=w:session()
     local oldType,oldConnected,oldRequire=session.telemetryType,session.isConnected,_G.rfsuite.require
+    local oldId=session.mcu_id
+    local oldUidReply=h.fixtures[h.api("uid").command]
     local oldVersion,oldLoader=getVersion,loadScript
     session.telemetryType,session.isConnected="crsf",true
+    session.mcu_id=h.api("uid").parse(h.api("uid").simulatorResponse).mcuId
+    h.fixtures[h.api("uid").command]=h.api("uid").simulatorResponse
+    w.identity=session.mcu_id
+    local taskModules={ ["tasks/msp/runtime.lua"]=w.runtime }
     _G.rfsuite.require=function(path)
       if path=="lib/armed.lua" then return {isArmed=function() return false end,changeCount=function() return 0 end} end
-      return oldRequire and oldRequire(path)
+      if not taskModules[path] then taskModules[path]=oldRequire and oldRequire(path) or load(path) end
+      return taskModules[path]
     end
     getVersion=function() return "2.12","simu" end
     loadScript=function(path,...)
@@ -1625,17 +1706,29 @@ return function(h)
     local task=load("app/pages/tools/diagnostics/elrs_link/elrslink_task.lua")
     check(type(task.setOwner)=="function","S02 shared task supports visit-owned MSP cancellation")
     if not task.setOwner then
-      session.telemetryType,session.isConnected,_G.rfsuite.require=oldType,oldConnected,oldRequire
+      session.telemetryType,session.isConnected,session.mcu_id,_G.rfsuite.require=oldType,oldConnected,oldId,oldRequire
+      h.fixtures[h.api("uid").command]=oldUidReply
       getVersion,loadScript=oldVersion,oldLoader;return
     end
     local current=true
     task.setOwner("helicopter-elrs",function() return current and w:usable() end)
-    local function start()
+    local function start(matching,force)
       w.statusAt=getTime()
-      session.crsfTelemetryConfig={mode=1,linkRate=333,linkRatio=8}
-      session.telemetryConfigBuffer=h.api("telemetry_config").simulatorResponse
-      task.start(task.MODE_ELRS_TO_ROTORFLIGHT)
-      for _=1,3 do h.measure("ELRS task",task.wakeup);h.advance(60) end
+      local api=h.api("telemetry_config")
+      local raw={table.unpack(api.simulatorResponse)}
+      if matching then raw[8],raw[9],raw[10],raw[11],raw[12]=1,244,1,4,0
+      else raw[8],raw[9],raw[10],raw[11],raw[12]=1,77,1,8,0 end
+      api.publishRecord(session,api.parse(raw),{link=w.runtime.linkNow(),id=session.mcu_id},w.runtime)
+      task.start(task.MODE_ELRS_TO_ROTORFLIGHT,nil,force)
+      for _=1,16 do
+        w.statusAt=getTime()
+        h.measure("ELRS task",task.wakeup);h.advance(60)
+        if #q.messages>0 or not task.isRunning() then break end
+      end
+      if not matching or force then
+        eq(q.messages[1] and q.messages[1].command,h.api("uid").command,"S02 FC sync verifies UID first, status "..task.getStatus())
+        h.pump()
+      end
       return q.messages[#q.messages]
     end
     q.messages={};local write=start()
@@ -1646,39 +1739,47 @@ return function(h)
     check(next(w.dirty)==nil,"S02 task FC writes never become wizard draft state")
     q:add({command=1,client="unrelated"})
     task.reset()
-    eq(#q.messages,1,"S02 reset removes the task's queued FC write")
+    eq(write.sendIf(write),false,"S02 reset withholds the task's queued FC write")
+    h.pump()
     eq(q.messages[1].client,"unrelated","S02 reset preserves other queue clients")
-    write.processReply();eq(#q.messages,1,"S02 late write reply cannot enqueue EEPROM after reset")
+    write.processReply(write,{});eq(#q.messages,1,"S02 late write reply cannot enqueue EEPROM after reset")
     eq(session.crsfTelemetryConfig.linkRate,333,"S02 cancelled FC write never claims a saved session value")
-    q.messages={};write=start();q.messages={};write.processReply()
+    q.messages={};write=start();q.messages={};write.processReply(write,{})
     local save=q.messages[1]
     eq(save.command,h.api("eeprom_write").writeCommand,"S02 acknowledged FC write queues EEPROM")
     eq(save.client,"helicopter-elrs","S02 EEPROM uses the same task queue owner")
-    task.reset();eq(#q.messages,0,"S02 reset also removes the pending EEPROM write")
-    save.processReply();eq(session.crsfTelemetryConfig.linkRate,333,"S02 late EEPROM reply cannot update the session after reset")
+    task.reset();eq(save.sendIf(save),false,"S02 reset also withholds the pending EEPROM write");h.pump()
+    eq(#q.messages,0,"S02 dispatcher drops the cancelled EEPROM write")
+    save.processReply(save,{});eq(session.crsfTelemetryConfig.linkRate,333,"S02 late EEPROM reply cannot update the session after reset")
     q.messages={};write=start();h.advance(301);task.wakeup()
+    h.pump()
     eq(#q.messages,0,"S02 expired STATUS cancels the task's pending FC write")
-    write.processReply();eq(#q.messages,0,"S02 expired STATUS cannot be followed by EEPROM")
-    q.messages={};write=start();q.messages={};current=false;write.processReply()
+    write.processReply(write,{});eq(#q.messages,0,"S02 expired STATUS cannot be followed by EEPROM")
+    q.messages={};write=start();q.messages={};current=false;write.processReply(write,{})
+    h.pump();task.wakeup()
     eq(#q.messages,0,"S02 leaving before the FC reply prevents EEPROM")
     current=true
     -- Complete a fresh transaction through both acknowledgements.
-    task.reset();write=start();q.messages={};write.processReply();save=q.messages[1];q.messages={};save.processReply()
+    task.reset();write=start();q.messages={};write.processReply(write,{});save=q.messages[1];q.messages={};save.processReply(save,{})
     eq(session.crsfTelemetryConfig.linkRate,500,"S02 FC rate is published only after EEPROM acknowledgement")
     eq(session.crsfTelemetryConfig.linkRatio,4,"S02 FC ratio is published only after EEPROM acknowledgement")
     check(not task.isRunning(),"S02 acknowledged FC save completes the task")
     -- An FC whose RAM already holds the module values ends the sync without a write and without an
     -- EEPROM save, also when a save of those values failed before (Set on both saves them itself).
     task.reset();w.statusAt=getTime();q.messages={}
-    session.crsfTelemetryConfig={mode=1,linkRate=500,linkRatio=4}
-    session.telemetryConfigBuffer=h.api("telemetry_config").simulatorResponse
-    task.start(task.MODE_ELRS_TO_ROTORFLIGHT)
-    for _=1,3 do h.measure("ELRS task",task.wakeup);h.advance(60) end
+    start(true)
     eq(task.getStatus(),"status_rf_matches_elrs","S02 an FC already holding the module values ends the sync as matching")
     eq(#q.messages,0,"S02 an FC already holding the module values gets no write and no EEPROM save from the task")
+    task.reset();q.messages={};save=start(true,true)
+    eq(save.command,h.api("eeprom_write").writeCommand,"S02 Set on both commits matching FC values without rewriting telemetry")
+    task.reset();eq(save.sendIf(save),false,"S02 leaving cancels the exact matching commit");h.pump()
+    eq(#q.messages,0,"S02 cancelled matching commit never goes out")
+    q.messages={};save=start(true,true);q.messages={};save.processReply(save,{})
+    eq(task.getStatus(),"status_rotorflight_updated","S02 acknowledged matching commit completes Set on both")
     task.reset()
-    session.telemetryType,session.isConnected,_G.rfsuite.require=oldType,oldConnected,oldRequire
-    session.crsfTelemetryConfig,session.telemetryConfigBuffer,session.elrsLinkConfig=nil,nil,nil
+    session.telemetryType,session.isConnected,session.mcu_id,_G.rfsuite.require=oldType,oldConnected,oldId,oldRequire
+    h.fixtures[h.api("uid").command]=oldUidReply
+    session.crsfTelemetryConfig,session.telemetryConfigBuffer,session.elrsLinkConfig,session.telemetryConfigRecord=nil,nil,nil,nil
     getVersion,loadScript=oldVersion,oldLoader
   end)
   case("S02.protocol-ids-presets-feature-group",function()
@@ -6152,10 +6253,11 @@ return function(h)
   case("S02.elrs-set-on-both-reads-the-fc-outcome",function()
     local w=world();settle(w);w.step=2;w.rx={}
     local status="status_idle"
+    local requestedMode,requestedRead,requestedCommit
     local task={getRateField=function() return nil end,getRatioField=function() return nil end,
       isRunning=function() return false end,reset=function() end,setOwner=function() end,
       getStatus=function() return status end,getStatusText=function() return "" end,
-      wakeup=function() end,start=function() end,MODE_ELRS_TO_ROTORFLIGHT=2}
+      wakeup=function() end,start=function(mode,read,commit) requestedMode,requestedRead,requestedCommit=mode,read,commit end,MODE_ELRS_TO_ROTORFLIGHT=2}
     local realLoad=w.loadModule
     w.loadModule=function(self,path)
       if string.find(path,"elrslink_task",1,true) then return task end
@@ -6181,27 +6283,28 @@ return function(h)
     finishFcStep("status_rotorflight_updated")
     check(controller.plan==nil,"S02 an FC step that saved finishes Set on both")
     check(w.linkNotice~=L.linkSetBothFcFailed,"S02 an FC step that saved is not reported as failed")
-    -- An FC whose RAM already holds the module values is saved by the wizard: the task saves
-    -- nothing then, which is also the state after a save of those values failed.
+    -- Set on both must request the explicit commit even when the running values already match.
+    -- The real shared task, not the wizard's transport, owns the EEPROM acknowledgement.
     local eepromCommand=h.api("eeprom_write").writeCommand
     local function eepromSent()
       for _,m in ipairs(q.sent) do if m.command==eepromCommand then return true end end
       return false
     end
-    q.sent={};finishFcStep("status_rf_matches_elrs")
-    check(controller.plan~=nil,"S02 an FC already holding the module values is not done before it is saved")
-    drain(w);controller:runPlan();controller:runPlan()
-    check(eepromSent(),"S02 an FC already holding the module values is saved by Set on both")
-    check(controller.plan==nil,"S02 Set on both finishes once that save is answered")
-    check(w.linkNotice~=L.linkSetBothFcFailed,"S02 an answered save is not reported as failed")
-    q.sent={};h.setFailCommand(eepromCommand);finishFcStep("status_rf_matches_elrs")
-    drain(w);controller:runPlan();h.setFailCommand(nil)
-    check(eepromSent(),"S02 the save is tried when the FC already holds the module values")
-    check(controller.plan==nil and w.error==nil,"S02 a refused save ends Set on both and leaves the visit open")
-    eq(w.linkNotice,L.linkSetBothFcFailed,"S02 a refused save says the FC did not save")
-    -- Leaving the card (a stop) before the save went out drops it unsent.
-    q.sent={};finishFcStep("status_rf_matches_elrs");controller:stop();drain(w)
-    check(not eepromSent(),"S02 a save Set on both queued is not sent after the card was left")
+    local telemetry=h.api("telemetry_config")
+    local session=w:session()
+    local record=telemetry.publishRecord(session,telemetry.parse(telemetry.simulatorResponse),
+      {link=w.runtime.linkNow(),id=session.mcu_id},w.runtime)
+    controller.rfRecord=record
+    w.bus.apis.telemetry_config=telemetry
+    q.sent={};controller.plan={steps={{kind="fc"}},at=1,initialRead=record};controller.asked=true;controller:runPlan()
+    eq(requestedMode,task.MODE_ELRS_TO_ROTORFLIGHT,"S02 Set on both asks the shared FC writer")
+    check(requestedRead and requestedRead.done and requestedCommit==true,"S02 Set on both explicitly asks to commit matching running values")
+    check(controller.plan~=nil,"S02 Set on both waits for the task's acknowledgement")
+    finishFcStep("status_rf_matches_elrs")
+    check(controller.plan==nil and w.error==nil,"S02 a matching report without the requested commit cannot complete the plan")
+    eq(w.linkNotice,L.linkSetBothFcFailed,"S02 the wizard requires the requested EEPROM acknowledgement")
+    drain(w)
+    check(not eepromSent(),"S02 the wizard transport does not duplicate the task's EEPROM command")
     -- A stop (released tests, stale STATUS) ends an unfinished plan, so Set on both can be pressed again.
     controller.plan={steps={{kind="fc"}},at=1}
     controller:stop()
@@ -6248,7 +6351,13 @@ return function(h)
     controller.plan={steps={{kind="rate",index=0},{kind="fc"}},at=1}
     controller.rewalk=nil;controller:stop()
     check(controller.plan==nil,"S02 the stop ended the plan")
-    controller:bind();controller.plan={steps={{kind="rate",index=0},{kind="fc"}},at=1}
+    controller:bind()
+    for _=1,40 do
+      w:tick();h.pump();h.advance(1)
+      if controller.rfRecord and fields and not controller:busy() then break end
+    end
+    check(controller.rfRecord~=nil and fields~=nil and #selected==0,"S02 a stopped card reads both sides before a new Set on both")
+    controller.plan={steps={{kind="rate",index=0},{kind="fc"}},at=1,initialRead=controller.rfRecord}
     for _=1,40 do
       w:tick();h.pump();h.advance(1)
       if #selected>0 then break end

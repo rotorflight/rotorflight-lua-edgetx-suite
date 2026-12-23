@@ -47,24 +47,25 @@ local function nowSeconds()
   return 0
 end
 
-local LoadingOverlay = nil
 
 local function ensureDeps()
   if not Common then Common = loadModule("app/pages/settings/common.lua") end
   if not ElrsTask then 
     ElrsTask = loadModule("app/pages/tools/diagnostics/elrs_link/elrslink_task.lua") 
+    local visit = state.visit
+    if ElrsTask then
+      ElrsTask.setOwner("diagnostics-elrs", function() return state.visit == visit and state.loaded end)
+    end
     if not ElrsTask and _G and _G.rfsuite and _G.rfsuite.Log then
       _G.rfsuite.Log.emit("rfsuite.elrs", "Failed to load elrslink_task.lua", "error")
     end
   end
   if not t then t = Common and Common.pageT("diagnostics_elrs_link") or nil end
-  if not LoadingOverlay then LoadingOverlay = loadModule("ui/loading_overlay.lua") end
-  if not ConfirmDialog then ConfirmDialog = loadModule("ui/confirm_dialog.lua") end
+  if not ConfirmDialog then ConfirmDialog = (_G.rfsuite.require or loadModule)("ui/confirm_dialog.lua") end
   -- Through the suite's own module cache where there is one, rather than through this file's
   -- loadModule: lib/armed.lua is a shared library and this page is dropped and rebuilt on every
-  -- close, so the local loader would read and compile it off the card again each time. The other
-  -- four above keep the local loader on purpose -- elrslink_task.lua carries module-level state
-  -- that the setup assistant drives separately, and sharing that is not this change's business.
+  -- close, so the local loader would read and compile it off the card again each time. The ELRS
+  -- task keeps the local loader because the wizard drives its own visit state separately.
   if not Armed then
     if _G.rfsuite and _G.rfsuite.require then
       Armed = _G.rfsuite.require("lib/armed.lua")
@@ -113,43 +114,49 @@ local function log(msg, level)
   end
 end
 
-local function requestTelemetryConfig(force)
+local function requestTelemetryConfig(force, ticket)
   if state.fetchingConfig and not force then return end
   local session = getSession()
-  if not session or not session.isConnected then return end
+  if not session or not session.isConnected then
+    if ticket then ticket.done = true end
+    return
+  end
   
   local TelemetryApi = loadModule("tasks/msp/api/telemetry_config.lua")
-  local msp = loadModule("tasks/msp/runtime.lua")
+  local msp = (_G.rfsuite.require or loadModule)("tasks/msp/runtime.lua")
   local mspState = msp and type(msp.getState) == "function" and msp.getState()
   if not TelemetryApi or not mspState or not mspState.queue then 
     log("requestTelemetryConfig: missing dependencies", "warn")
+    if ticket then ticket.done = true end
     return 
   end
   
   log("requestTelemetryConfig: requesting MSP 73 (force=" .. tostring(force) .. ")")
   state.fetchingConfig = true
+  local visit, read = state.visit, {}
+  state.read = read
   mspState.queue:add({
     command = TelemetryApi.command,
     simulatorResponse = TelemetryApi.simulatorResponse,
-    processReply = function(_, buf)
+    processReply = function(message, buf)
+      if state.visit ~= visit or state.read ~= read then return end
       log("requestTelemetryConfig: received reply bytes=" .. tostring(buf and #buf or 0))
       local parsed = TelemetryApi.parse(buf)
+      local record
       if parsed then
-        session.crsfTelemetryConfig = {
-          mode = parsed.crsf_telemetry_mode,
-          linkRate = parsed.crsf_telemetry_link_rate,
-          linkRatio = parsed.crsf_telemetry_link_ratio
-        }
-        session.telemetryConfigBuffer = parsed.buffer
+        record = TelemetryApi.publishRecord(session, parsed, TelemetryApi.captureReadIdentity(message, msp), msp)
         log("requestTelemetryConfig: successfully populated session config")
       end
+      if ticket then ticket.record, ticket.done = record, true end
       state.fetchingConfig = false
       state.answered = true
       if type(state.requestRebuild) == "function" then state.requestRebuild() end
     end,
     errorHandler = function()
+      if state.visit ~= visit or state.read ~= read then return end
       log("requestTelemetryConfig: MSP 73 failed", "warn")
       state.fetchingConfig = false
+      if ticket then ticket.done = true end
     end
   })
 end
@@ -296,6 +303,7 @@ end
 -- neither is started from a bare press.
 local function startSync(i18n, mode)
   if not ElrsTask then return end
+  local visit, task = state.visit, ElrsTask
 
   local function rebuild()
     if type(state.requestRebuild) == "function" then state.requestRebuild() end
@@ -318,7 +326,7 @@ local function startSync(i18n, mode)
       message = syncQuestion(i18n, mode),
       onConfirm = function()
         -- The answer can arrive after the page has gone, and the task handle goes with it.
-        if not ElrsTask then return end
+        if state.visit ~= visit or ElrsTask ~= task then return end
         -- The question stands over an arbitrary number of ticks and the craft can be armed
         -- under it, so the state is read again here rather than inherited from the press.
         if armedRefusesTheWrite() then
@@ -326,8 +334,14 @@ local function startSync(i18n, mode)
           return
         end
         state.notice = nil
-        requestTelemetryConfig(true)
-        ElrsTask.start(mode)
+        if mode == task.MODE_ELRS_TO_ROTORFLIGHT then
+          local ticket = {}
+          task.start(mode, ticket)
+          requestTelemetryConfig(true, ticket)
+        else
+          requestTelemetryConfig(true)
+          task.start(mode)
+        end
         rebuild()
       end,
       onCancel = function()
@@ -421,18 +435,24 @@ function M.onReload()
   return true
 end
 
-function M.build(ctx)
+-- Until the first reply lands there is nothing to draw but zeroes. Only the first read is covered: the page
+-- re-reads on demand, and a loading view on every re-read would flash.
+function M.getViewState(requestRebuild, i18n)
+  if not state.visit then state.visit = {} end
   ensureDeps()
-  state.requestRebuild = ctx.requestRebuild
-  state.i18n = ctx.i18n
-
-  local i18n = ctx.i18n
-  
+  state.requestRebuild = requestRebuild
+  state.i18n = i18n
   if not state.loaded then
     state.loaded = true
     requestTelemetryConfig(true)
   end
-  
+  if not state.answered and state.fetchingConfig then
+    return "loading", 0.3, pageText(i18n, "loading_message", "Reading link configuration...")
+  end
+end
+
+function M.build(ctx)
+  local i18n = ctx.i18n
   rebuildRows(i18n)
 
   local children = ctx.children
@@ -440,20 +460,6 @@ function M.build(ctx)
   local y = ctx.y
   local w = ctx.w
 
-  -- Until the first reply lands there is nothing to draw but zeroes, and the host paints no
-  -- frame in front of a page -- so without this the page simply appears empty and the pilot
-  -- cannot tell a slow read from a page that has no data. Only the FIRST read is covered:
-  -- the page re-reads on demand, and an overlay on every re-read would flash.
-  if not state.answered and state.fetchingConfig and LoadingOverlay
-     and type(LoadingOverlay.append) == "function" then
-    LoadingOverlay.append(children, {
-      x = x, y = y, w = w, h = ctx.h,
-      title = pageText(i18n, "loading_title", "Loading"),
-      message = pageText(i18n, "loading_message", "Reading link configuration..."),
-      progress = 0.3
-    })
-    return
-  end
   local rowY = y + 6
   -- The rows share the body with the buttons below them (15 above, 40 tall), and a row takes 44
   -- where there is room for it. Five rows of 44 would push the buttons past the bottom of a
@@ -588,6 +594,7 @@ function M.handleEvent(eventData)
 end
 
 function M.closePage()
+  state.visit, state.read = nil, nil
   if ElrsTask then ElrsTask.reset() end
   state.loaded = false
   state.rows = {}
@@ -599,7 +606,6 @@ function M.closePage()
   state.answered = false
   state.notice = nil
   state.taskRunning = false
-  LoadingOverlay = nil
   Common = nil
   ElrsTask = nil
   ConfirmDialog = nil

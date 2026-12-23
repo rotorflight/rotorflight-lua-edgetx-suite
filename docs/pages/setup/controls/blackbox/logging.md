@@ -50,9 +50,12 @@ Every row has a `?` beside its switch with the same explanation.
 
 ## Notes
 
+- While the controller logs, during the grace period after a flight and while it erases its flash, it does not take a new Blackbox configuration. Save reads the configuration back and says that it was not saved; try again when logging has ended.
 - *Save* writes the selection to the flight controller; it does not restart it. *Unsaved changes*
   shows under the last row as soon as a switch is changed. A change leaves the page where it is:
   the next turn of the wheel goes to that row's `?`, the turn after it to the next row.
+- Save requires a complete feature and Blackbox configuration read from the current controller. A missing or incomplete reply requires another read. If the controller identifies itself after an initial unidentified read, reload before saving.
+- Changing the logging groups preserves the remaining Blackbox configuration and any flags the page does not display.
 - What is logged is decided by the flight controller; the page only selects the groups.
 
 ## Related

@@ -1,0 +1,5 @@
+{
+  "id": "gps-page-read-ownership",
+  "name": "GPS settings complete read and ownership",
+  "commands": ["lua5.3 bin/settings/verify_gps_page.lua"]
+}

@@ -13,13 +13,8 @@ local Palette = _G.rfsuite and _G.rfsuite.palette or (_G.rfsuite and _G.rfsuite.
 
 local Controls = nil
 local Common = nil
-local MspRuntime = nil
-local BlackboxConfigApi = nil
-local FeatureConfigApi = nil
-local LoadingOverlay = nil
-local ConfirmDialog = nil
 local ApiVersion = nil
-local SavePipeline = nil
+local Reader = nil
 local t = nil
 
 local FEATURE_BITS = {
@@ -79,46 +74,33 @@ local FIELD_DEFS = {
     help = { labelKey = "help_log_governor", labelFallback = "Logs the governor's target and requested headspeed and its P, I, D, feedforward and sum terms." }, apiversiongte = { 12, 0, 9 }, featureBit = FEATURE_BITS.governor }
 }
 
-local ui = {
-  loaded = false,
-  dirty = false,
-  featureBitmap = 0,
-  cfg = {
-    blackbox_supported = 0,
-    device = 0,
-    mode = 0,
-    denom = 8,
-    fields = 0,
-    initialEraseFreeSpaceKiB = 0,
-    rollingErase = 0,
-    gracePeriod = 5
-  },
-  runtime = {
-    readPending = false,
-    requestRebuild = nil,
-    lastSessionSignature = nil,
-    syncHeaderTitle = nil
-  },
-  loading = false,
-  progress = 0,
-  baseTitle = nil
+local RECORD = {
+  key = "blackbox",
+  pageId = "setup_controls_blackbox_logging",
+  reads = { { api = "feature_config" }, { api = "blackbox_config" } },
+  apply = function(_, records) return records end,
+  show = function(ui, records)
+    for key, value in pairs(records.blackbox_config) do ui.cfg[key] = value end
+    ui.featureBitmap = records.feature_config.enabledFeatures
+  end,
 }
 
-local function getSession()
-  local root = _G and _G.rfsuite
-  return root and root.session or nil
-end
+local ui = {
+  dirty = false,
+  featureBitmap = 0,
+  cfg = {},
+  runtime = {},
+  loading = false,
+  progress = 0
+}
 
 local function ensureDeps()
   if not Common then Common = loadModule("app/pages/settings/common.lua") end
   if not Controls then Controls = loadModule("ui/controls.lua") end
-  if not MspRuntime then MspRuntime = loadModule("tasks/msp/runtime.lua") end
-  if not BlackboxConfigApi then BlackboxConfigApi = loadModule("tasks/msp/api/blackbox_config.lua") end
-  if not FeatureConfigApi then FeatureConfigApi = loadModule("tasks/msp/api/feature_config.lua") end
-  if not LoadingOverlay then LoadingOverlay = loadModule("ui/loading_overlay.lua") end
-  if not ConfirmDialog then ConfirmDialog = loadModule("ui/confirm_dialog.lua") end
-  if not ApiVersion then ApiVersion = loadModule("lib/api_version.lua") end
+  if not Reader then Reader = (_G.rfsuite.require or loadModule)("lib/settings_core/record_reader.lua") end
+  if not ApiVersion then ApiVersion = (_G.rfsuite.require or loadModule)("lib/api_version.lua") end
   if not t then t = Common and Common.pageT("setup_blackbox") or nil end
+  if type(ui.runtime) ~= "table" then ui.runtime = {} end
 end
 
 local function pageText(i18n, key, fallback)
@@ -129,11 +111,6 @@ local function pageText(i18n, key, fallback)
     end
   end
   return fallback
-end
-
-local function buildSessionSignature()
-  local session = getSession()
-  return session and session.signature or "1"
 end
 
 local function hasBit(mask, bit)
@@ -167,273 +144,13 @@ local function canEdit()
   local supported = tonumber(ui.cfg.blackbox_supported or 0) == 1
   local device = tonumber(ui.cfg.device or 0) or 0
   local mode = tonumber(ui.cfg.mode or 0) or 0
-  return ui.loaded and supported and device ~= 0 and mode ~= 0
-end
-
-local function loadFromSession()
-  local session = getSession()
-  if not session or type(session.blackbox) ~= "table" or type(session.blackbox.config) ~= "table" then return false end
-  ui.featureBitmap = tonumber(session.blackbox.feature and session.blackbox.feature.enabledFeatures or 0) or 0
-  local parsed = session.blackbox.config
-  ui.cfg.blackbox_supported = tonumber(parsed.blackbox_supported or 0) or 0
-  ui.cfg.device = tonumber(parsed.device or 0) or 0
-  ui.cfg.mode = tonumber(parsed.mode or 0) or 0
-  ui.cfg.denom = tonumber(parsed.denom or 1) or 1
-  ui.cfg.fields = tonumber(parsed.fields or 0) or 0
-  ui.cfg.initialEraseFreeSpaceKiB = tonumber(parsed.initialEraseFreeSpaceKiB or 0) or 0
-  ui.cfg.rollingErase = tonumber(parsed.rollingErase or 0) or 0
-  ui.cfg.gracePeriod = tonumber(parsed.gracePeriod or 0) or 0
-  return true
-end
-
-local function queueBlackboxRead(isAutoReload)
-  if ui.runtime.readPending then return false, "read_pending" end
-  ui.runtime.readComplete = false
-  if not MspRuntime or not BlackboxConfigApi or not FeatureConfigApi or type(MspRuntime.getState) ~= "function" then
-    return false, "msp_runtime_unavailable"
-  end
-
-  local mspState = MspRuntime.getState()
-  local queue = mspState and mspState.queue
-  if not queue or type(queue.add) ~= "function" then
-    return false, "msp_queue_unavailable"
-  end
-
-  local readValid = true
-  ui.runtime.readPending = true
-  if not isAutoReload then
-    ui.loading = true
-    ui.progress = 0
-    if type(ui.runtime.requestRebuild) == "function" then
-      ui.runtime.requestRebuild()
-    end
-  end
-
-  -- Queue FEATURE_CONFIG read first
-  queue:add({
-    command = FeatureConfigApi.command,
-    simulatorResponse = FeatureConfigApi.simulatorResponse,
-    processReply = function(self, buf)
-      local reply = FeatureConfigApi.parse(buf)
-      if type(reply) ~= "table" then return Common.failPageRead(ui) end
-      ui.featureBitmap = (reply and reply.enabledFeatures) or 0
-
-      -- Now queue BLACKBOX_CONFIG read
-      queue:add({
-        command = BlackboxConfigApi.command,
-        simulatorResponse = BlackboxConfigApi.simulatorResponse,
-        processReply = function(self2, buf2)
-          local parsed = BlackboxConfigApi.parse(buf2)
-          if type(parsed) ~= "table" then return Common.failPageRead(ui) end
-          if parsed then
-            ui.cfg.blackbox_supported = parsed.blackbox_supported or 0
-            ui.cfg.device = parsed.device or 0
-            ui.cfg.mode = parsed.mode or 0
-            ui.cfg.denom = parsed.denom or 1
-            ui.cfg.fields = parsed.fields or 0
-            ui.cfg.initialEraseFreeSpaceKiB = parsed.initialEraseFreeSpaceKiB or 0
-            ui.cfg.rollingErase = parsed.rollingErase or 0
-            ui.cfg.gracePeriod = parsed.gracePeriod or 0
-
-            -- Sync to session
-            local session = getSession()
-            if session then
-              if type(session.blackbox) ~= "table" then
-                session.blackbox = {}
-              end
-              session.blackbox.feature = { enabledFeatures = ui.featureBitmap }
-              session.blackbox.config = {
-                blackbox_supported = ui.cfg.blackbox_supported,
-                device = ui.cfg.device,
-                mode = ui.cfg.mode,
-                denom = ui.cfg.denom,
-                fields = ui.cfg.fields,
-                initialEraseFreeSpaceKiB = ui.cfg.initialEraseFreeSpaceKiB,
-                rollingErase = ui.cfg.rollingErase,
-                gracePeriod = ui.cfg.gracePeriod
-              }
-            end
-          end
-
-          ui.runtime.readPending = false
-          ui.loading = false
-          ui.dirty = false
-          ui.progress = 100
-          ui.runtime.readComplete = readValid
-          if type(ui.runtime.requestRebuild) == "function" then
-            ui.runtime.requestRebuild()
-          end
-        end,
-        errorHandler = function()
-          readValid = false
-          ui.runtime.readPending = false
-          ui.loading = false
-          if type(ui.runtime.requestRebuild) == "function" then
-            ui.runtime.requestRebuild()
-          end
-        end
-      })
-    end,
-    errorHandler = function(_, reason)
-      readValid = false
-      -- The queue drops this read (reason "cleared") when the page is left or the link goes, and
-      -- the read ends there. Queuing the next one from here would file it under whatever owns the
-      -- queue then, and its reply would run against a page that has been closed.
-      if reason == "cleared" then
-        ui.runtime.readPending = false
-        ui.loading = false
-        if type(ui.runtime.requestRebuild) == "function" then
-          ui.runtime.requestRebuild()
-        end
-        return
-      end
-      -- If feature config fails, still try to read blackbox config
-      queue:add({
-        command = BlackboxConfigApi.command,
-        simulatorResponse = BlackboxConfigApi.simulatorResponse,
-        processReply = function(self2, buf2)
-          local parsed = BlackboxConfigApi.parse(buf2)
-          if type(parsed) ~= "table" then return Common.failPageRead(ui) end
-          if parsed then
-            ui.cfg.blackbox_supported = parsed.blackbox_supported or 0
-            ui.cfg.device = parsed.device or 0
-            ui.cfg.mode = parsed.mode or 0
-            ui.cfg.denom = parsed.denom or 1
-            ui.cfg.fields = parsed.fields or 0
-            ui.cfg.initialEraseFreeSpaceKiB = parsed.initialEraseFreeSpaceKiB or 0
-            ui.cfg.rollingErase = parsed.rollingErase or 0
-            ui.cfg.gracePeriod = parsed.gracePeriod or 0
-          end
-          ui.runtime.readPending = false
-          ui.loading = false
-          ui.dirty = false
-          ui.progress = 100
-          ui.runtime.readComplete = readValid
-          if type(ui.runtime.requestRebuild) == "function" then
-            ui.runtime.requestRebuild()
-          end
-        end,
-        errorHandler = function()
-          readValid = false
-          ui.runtime.readPending = false
-          ui.loading = false
-          if type(ui.runtime.requestRebuild) == "function" then
-            ui.runtime.requestRebuild()
-          end
-        end
-      })
-    end
-  })
-
-  return true, nil
-end
-
-local function queueBlackboxWrite(requestRebuild)
-  if not SavePipeline then SavePipeline = loadModule("tasks/msp/save_pipeline.lua") end
-  if not SavePipeline or not BlackboxConfigApi then
-    return false, "msp_runtime_unavailable"
-  end
-
-  -- What is saved, taken now: the page can be left while the write is on the wire, and a page
-  -- opened again starts from other values. The payload and the session copy come from here.
-  local cfg = {
-    blackbox_supported = ui.cfg.blackbox_supported,
-    device = ui.cfg.device,
-    mode = ui.cfg.mode,
-    denom = ui.cfg.denom,
-    fields = ui.cfg.fields,
-    initialEraseFreeSpaceKiB = ui.cfg.initialEraseFreeSpaceKiB,
-    rollingErase = ui.cfg.rollingErase,
-    gracePeriod = ui.cfg.gracePeriod
-  }
-
-  -- The write and the EEPROM commit belong to the pipeline, not to this page: the page can be
-  -- left while they are on the wire, and its close releases ui.runtime and the module handles
-  -- above. So nothing below may assume the page is still open.
-  local ok, err = SavePipeline.start({
-    pageId = "setup_controls_blackbox_logging",
-    steps = {
-      {
-        label = "MSP_SET_BLACKBOX_CONFIG",
-        command = BlackboxConfigApi.writeCommand,
-        payload = BlackboxConfigApi.buildWritePayload(cfg)
-      }
-    },
-    reboot = false,
-    onSaved = function()
-      local session = getSession()
-      if session then
-        if type(session.blackbox) ~= "table" then
-          session.blackbox = {}
-        end
-        session.blackbox.config = cfg
-      end
-      ui.dirty = false
-    end,
-    onDone = function(result)
-      ui.saving = false
-      if not ui.runtime then return end
-      if result.saved then queueBlackboxRead(true) end
-      if type(ui.runtime.requestRebuild) == "function" then
-        ui.runtime.requestRebuild()
-      end
-    end
-  })
-  if not ok then return false, err end
-
-  ui.saving = true
-  ui.progress = 0
-  if type(requestRebuild) == "function" then
-    requestRebuild()
-  end
-  return true, nil
-end
-
-local function ensureLoaded()
-  if ui.loaded then return end
-
-  if not ui.runtime then
-    ui.runtime = {
-      readPending = false,
-      requestRebuild = nil,
-      lastSessionSignature = nil,
-      syncHeaderTitle = nil
-    }
-  end
-  ui.loading = false
-  ui.saving = false
-  ui.runtime.readPending = false
-
-  ui.cfg = {
-    blackbox_supported = 0,
-    device = 0,
-    mode = 0,
-    denom = 8,
-    fields = 0,
-    initialEraseFreeSpaceKiB = 0,
-    rollingErase = 0,
-    gracePeriod = 5
-  }
-
-  loadFromSession()
-  ui.loaded = true
-  ui.dirty = false
-  ui.runtime.lastSessionSignature = buildSessionSignature()
-  queueBlackboxRead(false)
+  return supported and device ~= 0 and mode ~= 0
 end
 
 function M.wakeup(ctx)
   ensureDeps()
-  ensureLoaded()
-
-  ui.runtime.requestRebuild = ctx and ctx.requestRebuild or nil
-
-  local signature = buildSessionSignature()
-  if signature ~= ui.runtime.lastSessionSignature then
-    ui.runtime.lastSessionSignature = signature
-    ui.loaded = false
-    ensureLoaded()
-  end
+  if not Reader then return end
+  Reader.wakeup(ui, RECORD, ctx and ctx.requestRebuild)
 end
 
 function M.getHeaderActions()
@@ -445,12 +162,13 @@ function M.getHeaderActions()
   }
 end
 
-function M.build(ctx)
+function M.getViewState(requestRebuild, i18n)
   ensureDeps()
-  ensureLoaded()
+  if not Reader then return "loading", 0 end
+  return Reader.view(ui, RECORD, requestRebuild, pageText(i18n, "loading_logging", "Loading blackbox logging..."), pageText(i18n, "title_logging", "Logging"))
+end
 
-  ui.runtime.requestRebuild = ctx and ctx.requestRebuild or nil
-
+function M.build(ctx)
   local children = ctx.children
   local x = ctx.x
   local y = ctx.y
@@ -461,16 +179,9 @@ function M.build(ctx)
   -- which stops the tool's run() while it is up: a link that goes and comes back behind it is not seen.
   local openHelp = ctx.openHelp
 
-  if ui.loading or ui.saving then
-    local titleText = ui.loading and "@i18n(app.loading)@" or "@i18n(app.saving)@"
-    local msgText = ui.loading and pageText(i18n, "loading_logging", "Loading blackbox logging...") or pageText(i18n, "saving_logging", "Saving blackbox logging...")
-    LoadingOverlay.append(children, {
-      x = x, y = y, w = w, h = h,
-      title = titleText,
-      message = msgText,
-      progress = ui.progress / 100
-    })
-    return
+  local visit, token = ui.runtime, ui.runtime.readToken
+  local function editorAllowed()
+    return canEdit() and Reader ~= nil and Reader.canEdit(ui, RECORD, visit, token)
   end
 
   local displayTitle = ui.baseTitle or "Logging"
@@ -485,7 +196,7 @@ function M.build(ctx)
     cursorY = cursorY + (Controls.STATIC_SECTION_H or 50)
   end
 
-  local session = getSession()
+  local session = _G.rfsuite.session
   local rawApiVersion = session and session.apiVersion
 
   for i = 1, #FIELD_DEFS do
@@ -499,6 +210,7 @@ function M.build(ctx)
           return hasBit(ui.cfg.fields, def.bit)
         end,
         function(v)
+          if not editorAllowed() then return end
           ui.cfg.fields = setBit(ui.cfg.fields, def.bit, v)
           ui.dirty = true
         end,
@@ -528,36 +240,18 @@ function M.build(ctx)
 end
 
 function M.canSave()
-  return ui.runtime ~= nil and ui.runtime.readComplete == true and not ui.runtime.readPending
+  if not Reader then return false end
+  return Reader.canSave(ui, RECORD)
 end
 
-function M.onSave(ctx)
-  if not M.canSave() then return false, "loaded_data_missing" end
-  -- The header's Save stays reachable over the overlay. A second save beside the running one
-  -- would send the same write again, with a second EEPROM write.
-  if ui.saving then return false end
-  local ok, err = queueBlackboxWrite(ctx and ctx.requestRebuild)
-  if not ok then
-    if ctx and type(ctx.reportSave) == "function" then
-      ctx.reportSave({
-        title = pageText(ctx and ctx.i18n, "save_error_title", "Error"),
-        message = tostring(err or "MSP write failed")
-      })
-    end
-    return false
-  end
-  return true
+function M.onSave()
+  local ready, why = M.canSave()
+  if not ready then return false, why or "loaded_data_missing" end
+  return Reader.save(ui, RECORD, { steps = { Reader.step(ui, RECORD, "blackbox_config", ui.cfg) } })
 end
 
-function M.onReload(ctx)
-  -- Nothing is read under a running save; Reload works again once the save has finished.
-  if ui.saving then return true end
-  local session = getSession()
-  if session then
-    ui.dirty = false
-    loadFromSession()
-    queueBlackboxRead(false)
-  end
+function M.onReload()
+  Reader.reload(ui, RECORD)
   return true
 end
 
@@ -576,16 +270,14 @@ function M.onClose()
       resetLoaded = true,
       resetDirty = true
     })
+  else
+    ui.dirty = false
+    ui.runtime = nil
   end
   Controls = nil
   Common = nil
-  MspRuntime = nil
-  BlackboxConfigApi = nil
-  FeatureConfigApi = nil
-  LoadingOverlay = nil
-  ConfirmDialog = nil
   ApiVersion = nil
-  SavePipeline = nil
+  Reader = nil
   t = nil
 end
 

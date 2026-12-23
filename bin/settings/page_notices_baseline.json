@@ -2,23 +2,11 @@
   "src/rfsuite/app/pages/alerts_setup/page.lua": {
     "save-notice": 1
   },
-  "src/rfsuite/app/pages/developer/api_tester/page.lua": {
-    "loading-view": 1
-  },
-  "src/rfsuite/app/pages/developer/developer_settings/page.lua": {
-    "save-notice": 2
-  },
-  "src/rfsuite/app/pages/developer/msp_experiments/page.lua": {
-    "loading-view": 1
-  },
   "src/rfsuite/app/pages/flight_tuning/advanced/rates_advanced/table/page.lua": {
     "save-notice": 2
   },
   "src/rfsuite/app/pages/flight_tuning/tune_advisor/page.lua": {
     "save-notice": 1
-  },
-  "src/rfsuite/app/pages/lib/async_load_ui.lua": {
-    "loading-view": 1
   },
   "src/rfsuite/app/pages/logs/page.lua": {
     "loading-view": 4
@@ -58,54 +46,6 @@
   },
   "src/rfsuite/app/pages/settings/dashboard/theme_load.lua": {
     "loading-view": 1
-  },
-  "src/rfsuite/app/pages/setup/accelerometer/page.lua": {
-    "loading-view": 3,
-    "save-notice": 1
-  },
-  "src/rfsuite/app/pages/setup/alignment/page.lua": {
-    "loading-view": 1,
-    "save-notice": 1
-  },
-  "src/rfsuite/app/pages/setup/configuration/page.lua": {
-    "loading-view": 1,
-    "save-notice": 1
-  },
-  "src/rfsuite/app/pages/setup/controls/adjustments/page.lua": {
-    "loading-view": 2,
-    "save-notice": 1
-  },
-  "src/rfsuite/app/pages/setup/controls/beepers/configuration/page.lua": {
-    "loading-view": 1,
-    "save-notice": 1
-  },
-  "src/rfsuite/app/pages/setup/controls/beepers/dshot/page.lua": {
-    "loading-view": 1,
-    "save-notice": 1
-  },
-  "src/rfsuite/app/pages/setup/controls/blackbox/configuration/page.lua": {
-    "loading-view": 1,
-    "save-notice": 1
-  },
-  "src/rfsuite/app/pages/setup/controls/blackbox/logging/page.lua": {
-    "loading-view": 1,
-    "save-notice": 1
-  },
-  "src/rfsuite/app/pages/setup/controls/blackbox/status/page.lua": {
-    "loading-view": 1
-  },
-  "src/rfsuite/app/pages/setup/controls/failsafe/page.lua": {
-    "loading-view": 1,
-    "save-notice": 1
-  },
-  "src/rfsuite/app/pages/setup/controls/modes/page.lua": {
-    "loading-view": 2,
-    "read-failed": 1,
-    "save-notice": 1
-  },
-  "src/rfsuite/app/pages/setup/controls/stats/page.lua": {
-    "loading-view": 1,
-    "save-notice": 1
   },
   "src/rfsuite/app/pages/setup/esc_motors/esc_tools/escmfg/am32/page.lua": {
     "loading-view": 2,
@@ -185,11 +125,6 @@
     "loading-view": 1,
     "save-notice": 1
   },
-  "src/rfsuite/app/pages/setup/gps/page.lua": {
-    "loading-view": 1,
-    "read-failed": 1,
-    "save-notice": 2
-  },
   "src/rfsuite/app/pages/setup/mixer/swash/page.lua": {
     "loading-view": 1,
     "save-notice": 1
@@ -211,10 +146,6 @@
     "read-failed": 1,
     "save-notice": 1
   },
-  "src/rfsuite/app/pages/setup/ports/page.lua": {
-    "loading-view": 1,
-    "save-notice": 1
-  },
   "src/rfsuite/app/pages/setup/power/alerts/page.lua": {
     "save-notice": 2
   },
@@ -230,10 +161,6 @@
     "loading-view": 1,
     "save-notice": 1
   },
-  "src/rfsuite/app/pages/setup/radio_config/page.lua": {
-    "loading-view": 1,
-    "save-notice": 1
-  },
   "src/rfsuite/app/pages/setup/servos/bus/page.lua": {
     "loading-view": 1,
     "save-notice": 1
@@ -241,28 +168,6 @@
   "src/rfsuite/app/pages/setup/servos/pwm/page.lua": {
     "loading-view": 1,
     "save-notice": 1
-  },
-  "src/rfsuite/app/pages/setup/telemetry/page.lua": {
-    "loading-view": 1,
-    "save-notice": 2
-  },
-  "src/rfsuite/app/pages/tools/diagnostics/elrs_link/page.lua": {
-    "loading-view": 1
-  },
-  "src/rfsuite/app/pages/tools/diagnostics/fblsensors/page.lua": {
-    "loading-view": 1
-  },
-  "src/rfsuite/app/pages/tools/diagnostics/fblstatus/page.lua": {
-    "loading-view": 1
-  },
-  "src/rfsuite/app/pages/tools/diagnostics/info/page.lua": {
-    "loading-view": 1
-  },
-  "src/rfsuite/app/pages/tools/diagnostics/smartfuel/page.lua": {
-    "loading-view": 1
-  },
-  "src/rfsuite/app/pages/tools/diagnostics/validate_sensors/page.lua": {
-    "loading-view": 1
   },
   "src/rfsuite/app/pages/tools/flight_log/page.lua": {
     "loading-view": 1,

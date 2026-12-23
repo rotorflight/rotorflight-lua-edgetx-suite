@@ -706,8 +706,8 @@ for _, how in ipairs({ "the tool opened again", "the tool left open" }) do
   local from = w.cycle
   save()
   run(120)
-  -- The EEPROM write and the restart of a save asked for here are this board's own.
-  check(got("B", from, { [55] = true }) == "", "left behind: and saves none of them, " .. how, bytes("B", from, 55))
+  -- No accepted read means no write, commit or restart.
+  check(got("B", from, { [55] = true, [EEPROM] = true, [REBOOT] = true }) == "", "left behind: and saves none of them, " .. how, bytes("B", from, 55))
 end
 
 do

@@ -111,7 +111,7 @@ _G.loadScript = function(path)
 end
 
 local function loadPage()
-  return assert(loadfile(pagePath))()
+  return assert(loadfile("bin/settings_core/page_host.lua"))()(assert(loadfile(pagePath))())
 end
 
 local ctx = {

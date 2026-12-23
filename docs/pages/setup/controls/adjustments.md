@@ -42,6 +42,9 @@ settings below move down to make room.
 - On a flight controller with MSP API 12.09 or later the page reads the function of every
   slot in one reply and the selected slot's own settings, and reads another slot when it is
   selected. An older firmware is read in one read of the whole table.
+- A slot whose settings could not be read says so in the line at the top. The page stays usable:
+  another slot can be selected and the changes in the others saved, and the slot is asked for again
+  when it is selected again.
 - *Cyclic Master Gain* (83) and *Yaw Master Gain* (84) are listed only on firmware that has
   them (rotorflight-firmware#538), which added them without changing the MSP API version; a
   firmware without them would skip a slot set to either one without a word. On MSP API 12.10,

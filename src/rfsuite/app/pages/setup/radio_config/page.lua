@@ -12,38 +12,27 @@ end
 local Palette = _G.rfsuite and _G.rfsuite.palette or (_G.rfsuite and _G.rfsuite.require or loadModule)("ui/palette.lua")
 
 local Controls = nil
-local SavePipeline = nil
 local Common = nil
-local MspRuntime = nil
-local RcConfigApi = nil
 local ApiVersion = nil
-local LoadingOverlay = nil
+local Reader = nil
 local t = nil
-
-local function newRuntime()
-  return {
-    readPending = false,
-    requestRebuild = nil,
-    lastSessionSignature = nil
-  }
-end
+local validateThrottle
+local RECORD = {
+  key = "setup_radio_config",
+  pageId = "setup_radio_config",
+  reads = { { api = "rc_config" } },
+  show = function(ui, record)
+    for key, value in pairs(record) do ui.config[key] = value end
+    validateThrottle()
+  end,
+}
 
 local ui = {
-  loaded = false,
   dirty = false,
-  config = {
-    rc_center = 1500,
-    rc_deflection = 510,
-    rc_arm_throttle = 1000,
-    rc_min_throttle = 1100,
-    rc_max_throttle = 1900,
-    rc_deadband = 4,
-    rc_yaw_deadband = 4
-  },
-  runtime = newRuntime(),
+  config = {},
+  runtime = {},
   loading = false,
-  progress = 0,
-  baseTitle = nil
+  progress = 0
 }
 
 local function getSession()
@@ -54,15 +43,11 @@ end
 local function ensureDeps()
   if not Common then Common = loadModule("app/pages/settings/common.lua") end
   if not Controls then Controls = loadModule("ui/controls.lua") end
-  if not MspRuntime then MspRuntime = loadModule("tasks/msp/runtime.lua") end
-  if not RcConfigApi then RcConfigApi = loadModule("tasks/msp/api/rc_config.lua") end
-  if not ApiVersion then ApiVersion = loadModule("lib/api_version.lua") end
-  if not LoadingOverlay then LoadingOverlay = loadModule("ui/loading_overlay.lua") end
+  if not ApiVersion then ApiVersion = (_G.rfsuite.require or loadModule)("lib/api_version.lua") end
+  if not Reader then Reader = (_G.rfsuite.require or loadModule)("lib/settings_core/record_reader.lua") end
   if not t then t = Common and Common.pageT("setup_radio_config") or nil end
 
-  if type(ui.runtime) ~= "table" then
-    ui.runtime = newRuntime()
-  end
+  if type(ui.runtime) ~= "table" then ui.runtime = {} end
 end
 
 local function pageText(i18n, key, fallback)
@@ -75,28 +60,7 @@ local function pageText(i18n, key, fallback)
   return fallback
 end
 
-local function getRcConfig(session)
-  if type(session) ~= "table" then return nil end
-  if type(session.setup_radio_config) ~= "table" then
-    session.setup_radio_config = {}
-  end
-  return session.setup_radio_config
-end
-
-local function loadFromSession()
-  local session = getSession()
-  local rcConfig = getRcConfig(session)
-  if not rcConfig then return end
-  ui.config.rc_center = tonumber(rcConfig.rc_center) or 1500
-  ui.config.rc_deflection = tonumber(rcConfig.rc_deflection) or 510
-  ui.config.rc_arm_throttle = tonumber(rcConfig.rc_arm_throttle) or 1000
-  ui.config.rc_min_throttle = tonumber(rcConfig.rc_min_throttle) or 1100
-  ui.config.rc_max_throttle = tonumber(rcConfig.rc_max_throttle) or 1900
-  ui.config.rc_deadband = tonumber(rcConfig.rc_deadband) or 4
-  ui.config.rc_yaw_deadband = tonumber(rcConfig.rc_yaw_deadband) or 4
-end
-
-local function validateThrottle()
+function validateThrottle()
   local session = getSession()
   local rawApiVersion = session and session.apiVersion
   local isAtLeast = rawApiVersion and ApiVersion and ApiVersion.isAtLeast and ApiVersion.isAtLeast(rawApiVersion, { 12, 0, 9 })
@@ -113,153 +77,15 @@ local function validateThrottle()
   end
 end
 
-local function queueRcRead(isAutoReload)
-  if ui.runtime.readPending then return false, "read_pending" end
-  ui.runtime.readComplete = false
-  if not MspRuntime or not RcConfigApi or type(MspRuntime.getState) ~= "function" then
-    return false, "msp_runtime_unavailable"
-  end
-
-  local mspState = MspRuntime.getState()
-  local queue = mspState and mspState.queue
-  if not queue or type(queue.add) ~= "function" then
-    return false, "msp_queue_unavailable"
-  end
-
-  local readValid = true
-  ui.runtime.readPending = true
-  if not isAutoReload then
-    ui.loading = true
-    ui.progress = 0
-    if type(ui.runtime.requestRebuild) == "function" then
-      ui.runtime.requestRebuild()
-    end
-  end
-
-  queue:add({
-    command = RcConfigApi.command,
-    simulatorResponse = RcConfigApi.simulatorResponse,
-    processReply = function(self, buf)
-      local parsed = RcConfigApi.parse(buf)
-      if type(parsed) ~= "table" then return Common.failPageRead(ui) end
-      if parsed then
-        ui.config.rc_center = parsed.rc_center
-        ui.config.rc_deflection = parsed.rc_deflection
-        ui.config.rc_arm_throttle = parsed.rc_arm_throttle
-        ui.config.rc_min_throttle = parsed.rc_min_throttle
-        ui.config.rc_max_throttle = parsed.rc_max_throttle
-        ui.config.rc_deadband = parsed.rc_deadband
-        ui.config.rc_yaw_deadband = parsed.rc_yaw_deadband
-        
-        -- Sync to session
-        local session = getSession()
-        if session then
-          local rcConfig = getRcConfig(session)
-          if rcConfig then
-            rcConfig.rc_center = ui.config.rc_center
-            rcConfig.rc_deflection = ui.config.rc_deflection
-            rcConfig.rc_arm_throttle = ui.config.rc_arm_throttle
-            rcConfig.rc_min_throttle = ui.config.rc_min_throttle
-            rcConfig.rc_max_throttle = ui.config.rc_max_throttle
-            rcConfig.rc_deadband = ui.config.rc_deadband
-            rcConfig.rc_yaw_deadband = ui.config.rc_yaw_deadband
-          end
-        end
-        validateThrottle()
-      end
-
-      ui.runtime.readPending = false
-      ui.loading = false
-      ui.dirty = false
-      ui.progress = 100
-      ui.runtime.readComplete = readValid
-      if type(ui.runtime.requestRebuild) == "function" then
-        ui.runtime.requestRebuild()
-      end
-    end,
-    errorHandler = function()
-      readValid = false
-      ui.runtime.readPending = false
-      ui.loading = false
-      if type(ui.runtime.requestRebuild) == "function" then
-        ui.runtime.requestRebuild()
-      end
-    end
-  })
-
-  return true, nil
-end
-
-local function queueRcWrite()
-  if not SavePipeline then SavePipeline = loadModule("tasks/msp/save_pipeline.lua") end
-  if not SavePipeline or not RcConfigApi then
-    return false, "msp_runtime_unavailable"
-  end
-
-  validateThrottle()
-
-  -- The three nested queue:add calls that stood here wrote the configuration, committed it and
-  -- sent the reboot, and the reboot's processReply was empty: nothing waited for the flight
-  -- controller to come back, and every errorHandler in the chain was empty too, so a failed
-  -- write was silent. The pipeline owns the process and reports its outcome.
-  return SavePipeline.start({
-    pageId = "setup_radio_config",
-    steps = {
-      {
-        label = "MSP_SET_RC_CONFIG",
-        command = RcConfigApi.writeCommand,
-        payload = RcConfigApi.buildWritePayload({
-          rc_center = ui.config.rc_center,
-          rc_deflection = ui.config.rc_deflection,
-          rc_arm_throttle = ui.config.rc_arm_throttle,
-          rc_min_throttle = ui.config.rc_min_throttle,
-          rc_max_throttle = ui.config.rc_max_throttle,
-          rc_deadband = ui.config.rc_deadband,
-          rc_yaw_deadband = ui.config.rc_yaw_deadband
-        })
-      }
-    },
-    reboot = true,
-    invalidateSessionKeys = { "setup_radio_config" },
-    onSaved = function()
-      ui.dirty = false
-    end,
-    onDone = function(result)
-      if result.status ~= "done" then
-        ui.dirty = true
-      end
-      if type(ui.runtime.requestRebuild) == "function" then
-        ui.runtime.requestRebuild()
-      end
-    end
-  })
-end
-
-local function buildSessionSignature()
-  return "1" -- static, global page
-end
-
 local function getBaseTitle()
   return pageText(nil, "title", "Radio Config")
 end
 
-local function ensureLoaded()
-  if ui.loaded then return end
-  -- A save whose overlay was dismissed finished without a screen. Its outcome was held back
-  -- rather than raised over whatever page the user went to; claim it now that this one is open.
-  if not SavePipeline then SavePipeline = loadModule("tasks/msp/save_pipeline.lua") end
-  if SavePipeline and type(SavePipeline.takeResult) == "function" then
-    SavePipeline.takeResult("setup_radio_config")
-  end
-  loadFromSession()
-  ui.loaded = true
-  ui.dirty = false
-  ui.runtime.lastSessionSignature = buildSessionSignature()
-  ui.baseTitle = getBaseTitle()
-  queueRcRead(false)
-end
-
 local function appendDoubleFieldRow(children, x, y, w, rowLabelText, field1, field2)
+  local visit, token = ui.runtime, ui.runtime.readToken
+  local function canEdit()
+    return Reader ~= nil and Reader.canEdit(ui, RECORD, visit, token)
+  end
   local rowH = (Controls and Controls.ROW_H) or 40
   local labelY = (Controls and Controls.labelY and Controls.labelY(y, rowH)) or (y + math.floor((rowH - 21) / 2))
   local cellTop = (Controls and Controls.controlY and Controls.controlY(y, rowH)) or (y + math.floor((rowH - 32) / 2))
@@ -307,7 +133,7 @@ local function appendDoubleFieldRow(children, x, y, w, rowLabelText, field1, fie
       max = field1.max,
       active = function() return field1.active ~= false end,
       get = field1.get,
-      set = field1.set,
+      set = function(val) if canEdit() then field1.set(val) end end,
       display = function(val)
         return tostring(val) .. "us"
       end
@@ -340,7 +166,7 @@ local function appendDoubleFieldRow(children, x, y, w, rowLabelText, field1, fie
       max = field2.max,
       active = function() return field2.active ~= false end,
       get = field2.get,
-      set = field2.set,
+      set = function(val) if canEdit() then field2.set(val) end end,
       display = function(val)
         return tostring(val) .. "us"
       end
@@ -360,16 +186,8 @@ end
 
 function M.wakeup(ctx)
   ensureDeps()
-  ensureLoaded()
-  if type(ctx) == "table" and type(ctx.requestRebuild) == "function" then
-    ui.runtime.requestRebuild = ctx.requestRebuild
-  end
-
-  local signature = buildSessionSignature()
-  if signature ~= ui.runtime.lastSessionSignature then
-    ui.runtime.lastSessionSignature = signature
-    queueRcRead(false)
-  end
+  if not Reader then return end
+  Reader.wakeup(ui, RECORD, ctx and ctx.requestRebuild)
 end
 
 function M.getHeaderActions()
@@ -381,12 +199,13 @@ function M.getHeaderActions()
   }
 end
 
-function M.build(ctx)
+function M.getViewState(requestRebuild, i18n)
   ensureDeps()
-  ensureLoaded()
+  if not Reader then return "loading", 0 end
+  return Reader.view(ui, RECORD, requestRebuild, pageText(i18n, "loading_message", "Reading radio configuration"), getBaseTitle())
+end
 
-  ui.runtime.requestRebuild = ctx and ctx.requestRebuild or nil
-
+function M.build(ctx)
   local children = ctx.children
   local x = ctx.x
   local y = ctx.y
@@ -394,17 +213,8 @@ function M.build(ctx)
   local h = ctx.h
   local i18n = ctx.i18n
   
-  if ui.loading then
-    LoadingOverlay.append(children, {
-      x = x, y = y, w = w, h = h,
-      title = pageText(i18n, "loading_title", "Loading"),
-      message = pageText(i18n, "loading_message", "Reading radio configuration"),
-      progress = ui.progress / 100
-    })
-    return
-  end
 
-  local displayTitle = ui.baseTitle or getBaseTitle()
+  local displayTitle = getBaseTitle()
 
   if type(ui.runtime) == "table" and type(ui.runtime.syncHeaderTitle) == "function" then
     ui.runtime.syncHeaderTitle(displayTitle, M.getHeaderActions())
@@ -563,38 +373,19 @@ function M.build(ctx)
 end
 
 function M.canSave()
-  return ui.runtime ~= nil and ui.runtime.readComplete == true and not ui.runtime.readPending
+  if not Reader then return false end
+  return Reader.canSave(ui, RECORD)
 end
 
-function M.onSave(ctx)
-  if not M.canSave() then return false, "loaded_data_missing" end
-  local ok, err = queueRcWrite()
-  if not ok then
-    if ctx and type(ctx.reportSave) == "function" then
-      ctx.reportSave({
-        title = pageText(ctx and ctx.i18n, "save_error_title", "Error"),
-        message = tostring(err or "MSP write failed")
-      })
-    end
-    return false
-  end
-
-  -- Nothing is announced here. This function has only QUEUED the save: the writes, the commit
-  -- and -- on this page -- the restart are all still ahead of it, and a dialog saying the
-  -- settings are saved would be a claim it cannot make. It was also drawn on TOP of the
-  -- overlay that reports the save, from a place where that overlay could not be repainted away
-  -- first, and while a native dialog stands the tool's run() does not run at all. The pipeline
-  -- reports the outcome in the overlay, once, when it knows it.
-  return true
+function M.onSave()
+  local ready, why = M.canSave()
+  if not ready then return false, why or "loaded_data_missing" end
+  validateThrottle()
+  return Reader.saveRecord(ui, RECORD, nil, true)
 end
 
-function M.onReload(ctx)
-  local session = getSession()
-  if session then
-    loadFromSession()
-    ui.dirty = false
-    queueRcRead(false)
-  end
+function M.onReload()
+  Reader.reload(ui, RECORD)
   return true
 end
 
@@ -616,10 +407,8 @@ function M.onClose()
   end
   Controls = nil
   Common = nil
-  MspRuntime = nil
-  RcConfigApi = nil
   ApiVersion = nil
-  LoadingOverlay = nil
+  Reader = nil
   t = nil
 end
 

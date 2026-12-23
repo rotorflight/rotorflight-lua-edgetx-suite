@@ -1,0 +1,7 @@
+{
+  "id": "page-record-stands",
+  "name": "Values on a page belong to the record they were read from",
+  "commands": [
+    "lua5.3 bin/msp/verify_page_record_stands.lua"
+  ]
+}

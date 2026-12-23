@@ -1211,8 +1211,8 @@ return {
       supported_label = "Unterstuetzt: ",
       minimum_firmware = "Diese Suite braucht Rotorflight 4.6 oder neuer.",
       init_progress = "MSP Initialisierung",
-      no_reply_message_1 = "Keine MSP-Antwort vom Flight Controller empfangen.",
       no_reply_title = "Flugcontroller antwortet nicht",
+      no_reply_message_1 = "Keine MSP-Antwort vom Flugcontroller empfangen.",
       no_reply_message_2 = "Bitte pruefen, ob FEATURE_TELEMETRY aktiviert und der MSP-Port konfiguriert ist.",
       no_reply_message_3 = "Bei ELRS: Pruefen, ob Packet Rate und Packet Ratio uebereinstimmen."
     },
@@ -2368,11 +2368,9 @@ return {
         feature_gps = "GPS",
         feature_led_strip = "LED_STRIP",
         feature_cms = "CMS",
-        loading_title = "Laden",
         loading_message = "Lese Konfiguration",
         saved_title = "Gespeichert",
         saved_message = "Konfiguration gespeichert",
-        save_error_title = "Fehler",
         help_title = "Konfiguration-Hilfe",
         help_p1 = "Hier Modellname mit bis zu 16 Zeichen, PID-Loop-Geschwindigkeit und Funktionen einstellen; Speichern schreibt sie ins EEPROM und startet den Flugcontroller neu.",
         help_pid_loop_speed = "Legt fest, wie oft die PID-Regelschleife läuft; empfohlen sind 1 bis 2 kHz, und die Echtzeitlast sollte höchstens 70% betragen.",
@@ -2886,11 +2884,9 @@ return {
         min_throttle = "Min",
         max_throttle = "Max",
         arming = "Scharf",
-        loading_title = "Laden",
         loading_message = "Lese Fernsteuerungskonfiguration",
         saved_title = "Gespeichert",
         saved_message = "Fernsteuerungskonfiguration gespeichert",
-        save_error_title = "Fehler",
         help_title = "Fernsteuerung-Hilfe",
         help_p1 = "Diese Knueppel- und Gaseinstellungen werden im Flugcontroller gespeichert; Speichern startet ihn neu.\nMitte: Kanalwert bei zentrierten Roll-, Nick- und Gierknueppeln (0%).\nAusschlag: Maximaler Weg von der Mitte bis 100% Knueppelausschlag.\nZyklisch: Ignoriert Roll- und Nickeingaben innerhalb der Totzone um die Mitte.\nGier: Ignoriert Giereingaben innerhalb der Totzone um die Mitte.\nMin: Kanalwert fuer 0% Gas; Gas muss zum Scharfschalten mindestens 10 us darunter liegen.\nMax: Kanalwert fuer 100% Gas."
       },
@@ -3016,9 +3012,7 @@ return {
         sensor_107 = "Debug 7",
         sensor_120 = "Systemstatus",
         sensor_121 = "Systemkonfiguration",
-        loading_title = "Laden",
         loading_message = "Lese Telemetrie-Konfiguration",
-        save_error_title = "Fehler",
         saved_title = "Gespeichert",
         saved_message = "Telemetrie-Sensoren gespeichert",
         mode_native = "CRSF-Telemetrie: Nativ",
@@ -3041,9 +3035,7 @@ return {
         set_home_point_once = "Startpunkt einmalig setzen",
         feature_off = "Die GPS-Funktion ist ausgeschaltet. Schalten Sie sie unter Konfiguration ein.",
         unsupported = "Diese Flugcontroller-Firmware wurde ohne GPS-Unterstuetzung erstellt.",
-        loading_title = "Laden",
         loading_message = "Lese GPS-Konfiguration",
-        save_error_title = "Fehler",
         help_message = "Woher der Flugregler seine GPS-Daten nimmt und wie er den Empfänger einrichtet; das ? jeder Einstellung erklärt sie.",
         help_protocol = "NMEA und UBLOX lesen einen Empfänger am GPS-Port, MSP nimmt Daten über MSP, FBUS einen Sensor am Port FBus Out oder S.PORT Master, CRSF einen am Port CRSF Sensors.",
         help_auto_baud = "Probiert andere Baudraten, solange der Empfänger nicht antwortet; so verbindet auch eine falsche Baudrate unter Ports.",
@@ -3070,12 +3062,10 @@ return {
         calibration_busy = "Der Flugregler kalibriert bereits. Das Modell ruhig halten und vor einem neuen Versuch warten.",
         calibration_unconfirmed_title = "Kalibrierung nicht bestätigt",
         calibration_not_started_title = "Kalibrierung nicht gestartet",
-        save_error_title = "Fehler",
         help_pitch = "Wert in Zehntelgrad, ohne Einheit angezeigt; erhöhen gegen eine Drift nach hinten, senken gegen eine Drift nach vorne.",
         title = "Beschleunigungssensor",
         roll = "Roll",
         pitch = "Nick",
-        loading_title = "Laden",
         loading_message = "Lese Beschleunigungssensor-Trimmungen",
         saved_title = "Gespeichert",
         saved_message = "Beschleunigungssensor-Trimmungen gespeichert",
@@ -3112,10 +3102,7 @@ return {
         unsaved_changes = "Ungespeicherte Aenderungen",
         loading_config = "Moduskonfiguration laden",
         saving_config = "Moduskonfiguration speichern",
-        saved_title = "Gespeichert",
-        saved_message = "Moduskonfiguration gespeichert",
         save_error_title = "Fehler",
-        save_error_message = "Speichern fehlgeschlagen",
         help_title = "Modi Hilfe",
         help_p1 = "Bereiche aktivieren Flugmodi, solange AUX-Kanäle im Fenster liegen. Speichern schreibt alle geänderten Bereiche, oder keinen, solange einem geänderten, benutzten der Kanal fehlt.",
         help_p2 = "Modus: Zeigt Bereiche des Modus aus der Liste des Flugcontrollers.\nAkt. Bereiche: Zeigt, wie viele Flugcontroller-Slots dieser Modus belegt.\nBereich: Pro Zeile AUX (AUTO: wählen, Schalter bewegen, dann speichern), OR/AND mit anderen Bereichen und Start/End in us wählen; + Add fügt einen Bereich hinzu, X löscht ihn.\nSet: Setzt nach Bestätigung das Fenster auf die aktuelle Kanalposition mit je 50 us beiderseits."
@@ -3160,7 +3147,6 @@ return {
         unsaved_changes = "Ungespeicherte Aenderungen",
         saved_title = "Gespeichert",
         saved_message = "Anpassungskonfiguration gespeichert",
-        save_error_message = "Speichern fehlgeschlagen",
         read_failed = "Einstellbereiche konnten nicht vom Flugregler gelesen werden",
         fn_none = "Keine",
         fn_rate_profile = "Rate-Profil",
@@ -3279,7 +3265,6 @@ return {
         mode_set = "Set",
         loading = "Failsafe-Konfiguration wird gelesen...",
         saving = "Failsafe-Konfiguration wird gespeichert...",
-        save_error_title = "Fehler",
         unsaved_changes = "Ungespeicherte Änderungen"
       },
       setup_beepers = {
@@ -3291,7 +3276,6 @@ return {
         help_p1 = "Lege fest, wann der Summer des Flugcontrollers ertönt; ESC-Beacon lässt die ESCs bei Signalverlust oder per Beeper-Schalter über die Motoren piepen.",
         loading = "Lade Beeper-Konfiguration...",
         saving = "Beeper-Konfiguration speichern...",
-        save_error_title = "Fehler",
         unsaved_changes = "Ungespeicherte Änderungen",
         
         field_gyro_calibrated = "Gyro kalibriert",
@@ -3339,7 +3323,6 @@ return {
         help_p2 = "Die Nachlaufzeit nach dem Entschärfen (Disarm) gibt an, wie lange die Aufzeichnung fortgesetzt wird. Für Onboard-Flash-Speicher können Optionen für Erstlöschung und Ringlöschung eingestellt werden.",
         loading = "Lade Blackbox-Konfiguration...",
         saving = "Speichere Blackbox-Konfiguration...",
-        save_error_title = "Fehler",
         unsaved_changes = "Ungespeicherte Änderungen",
         device = "Logging-Gerät",
         device_disabled = "Ausgeschaltet",
@@ -3436,7 +3419,6 @@ return {
         help_p1 = "Verwenden Sie dieses Modul, um die aufgezeichneten Flugstatistiken am Flugcontroller zu aktualisieren.",
         loading = "Flugstatistiken laden...",
         saving = "Flugstatistiken speichern...",
-        save_error_title = "Fehler",
         unsaved_changes = "Ungespeicherte Änderungen",
         flightcount = "Fluganzahl",
         totalflighttime = "Gesamtflugzeit"
@@ -3467,8 +3449,6 @@ return {
         function_telem_ltm = "Telemetrie LTM",
         load_error_prefix = "Ladefehler:",
         loading = "Lade serielle Ports...",
-        loading_title = "Laden",
-        save_error_title = "Fehler",
         no_ports_reported = "Keine seriellen Ports vom FC gemeldet.",
         port_prefix = "Port",
         progress_loading = "Lade serielle Ports",
@@ -3485,9 +3465,7 @@ return {
       setup_alignment = {
         title = "Ausrichtung",
         help_title = "Ausrichtungs-Hilfe",
-        loading_title = "Laden",
         loading = "Lese Sensor-Konfiguration...",
-        save_error_title = "Fehler",
         leaning_left = "Nach links geneigt",
         leaning_right = "Nach rechts geneigt",
         live_fmt = "Live R:%0.1f P:%0.1f Y:%0.1f",
@@ -3550,7 +3528,6 @@ return {
         supported_versions = "Unterstuetzte MSP-API",
         simulation = "Simulation",
         help_message = "Zeigt Firmware-, Board-, Transport- und Link-Informationen aus Flugcontroller und Laufzeit an.\nRF-Modus: fuer die ExpressLRS-Generation des Moduls dekodiert, sobald es sich identifiziert hat; bis dahin und bei einem Modul, das nicht ExpressLRS 3.x oder 4.x ist, -.\nRF-Band: fuer ExpressLRS-4.x-Module angezeigt, deren RF-Modus-Wert das Band traegt; bei 3.x -.",
-        loading_title = "Laden",
         loading_message = "Live-Daten werden gelesen",
         loading_failed = "Laden fehlgeschlagen",
         loading_timeout = "Zeitueberschreitung beim Lesen vom FBL",
@@ -3586,8 +3563,7 @@ return {
         mag_y = "Mag Y",
         mag_z = "Mag Z",
         stream = "Echtzeit-Stream",
-        help_message = "Zeigt Live-Sensordaten des Flight Controllers in einem Graphen an.",
-        loading_title = "Laden",
+        help_message = "Zeigt Live-Sensordaten des Flugcontrollers in einem Graphen an.",
         loading_message = "Lese Sensoren..."
       },
       diagnostics_crsf_sensors = {
@@ -3622,8 +3598,8 @@ return {
         cell_fmt = "Zelle %d",
         rpm = "Drehzahl",
         rpm_fmt = "Quelle %d",
-        waiting = "Warte auf den Flight Controller",
-        no_reply = "Keine Antwort vom Flight Controller",
+        waiting = "Warte auf den Flugcontroller",
+        no_reply = "Keine Antwort vom Flugcontroller",
         bad_reply = "Die Antwort konnte nicht gelesen werden",
         unsupported = "Diese Firmware unterstützt die CRSF-Sensors-Diagnose nicht.",
         help_message = "Zähler und Werte eines CRSF-Sensors am seriellen Port mit der Funktion CRSF Sensors, etwa einmal pro Sekunde gelesen.\nVerbindung: Port aktiv, sobald ein serieller Port die Funktion CRSF Sensors hat.\nRX-Bytes: steigt, solange Bytes ankommen; bleibt der Wert stehen, erreicht nichts den Port.\nCRC-Fehler: beschädigt angekommene Frames; steigt der Wert, liegt ein Verdrahtungs- oder Signalproblem vor.\nGPS, Akku, Barometer, Zellspannungen, Drehzahl: Keine Daten, bis dieser Frame-Typ ankommt."
@@ -3696,7 +3672,7 @@ return {
         differs_fmt = "%s (abweichend)",
         waiting = "Lese die Telemetriesensoren",
         no_words = "Weder System Status noch System Config wird empfangen. Beide brauchen MSP API 12.10 oder neuer.",
-        help_message = "Die gepackten Statussensoren des Flight Controllers, entschlüsselt; zweimal pro Sekunde vom Sender gelesen.\nSystem Status: Empfang, Nicht aktuell, Nicht empfangen oder Kein Sensor im Modell.\nSystem Config: dasselbe für den Konfigurationssensor.\nSensor: der gelesene Sensor. Rohwert: das Wort, wie es ankam.\nGemeinsame Felder: jeder Wert gepackt und vom eigenen Sensor (ARM, Gov, PID#, RTE#, BAT#); Abweichung zeigt (abweichend)."
+        help_message = "Die gepackten Statussensoren des Flugcontrollers, entschlüsselt; zweimal pro Sekunde vom Sender gelesen.\nSystem Status: Empfang, Nicht aktuell, Nicht empfangen oder Kein Sensor im Modell.\nSystem Config: dasselbe für den Konfigurationssensor.\nSensor: der gelesene Sensor. Rohwert: das Wort, wie es ankam.\nGemeinsame Felder: jeder Wert gepackt und vom eigenen Sensor (ARM, Gov, PID#, RTE#, BAT#); Abweichung zeigt (abweichend)."
       },
       diagnostics_fblstatus = {
         date = "Datum",
@@ -3706,7 +3682,6 @@ return {
         real_time_load = "Echtzeit-Last",
         cpu_load = "CPU-Last",
         ok = "OK",
-        loading_title = "Laden",
         loading_message = "Lese FBL-Status...",
         loading_failed = "Laden fehlgeschlagen",
         loading_timeout = "Zeitueberschreitung beim Lesen vom FBL"
@@ -3761,7 +3736,6 @@ return {
         capacity = "Akkukapazität",
         reserve_alert = "Reservealarm",
         reserve_target = "Reserveziel",
-        loading_title = "Laden",
         loading_message = "Lese SmartFuel-Konfiguration",
         help_message = "Schreibgeschützte Momentaufnahme; Reload liest die Konfiguration erneut.\nSmartFuel: Restkapazität nach Reserve; - bei fehlender lokaler Schätzung. Ausfall und Wiederkehr erscheinen ohne Reload.\nSmart-mAh: Geschätzter Verbrauch; - bei fehlender Schätzung. Andere Zeilen bleiben bis Reload unverändert."
       },
@@ -3811,7 +3785,6 @@ return {
         status_sync_requested = "Abgleich angefordert: ",
         mode_native = "Nativ",
         mode_custom = "Benutzerdefiniert",
-        loading_title = "Laden",
         loading_message = "Lese Link-Konfiguration...",
         confirm_title = "Bestätigen",
         confirm_rf_to_elrs = "Paketrate und Telemetrie-Verhältnis des ELRS-Moduls an Rotorflight angleichen?",
@@ -3821,14 +3794,13 @@ return {
         tx_power = "Sendeleistung",
         power_dynamic = "dynamisch",
         power_fixed = "fest",
-        help_message = "Vergleicht die Link-Einstellungen des ExpressLRS-Moduls mit denen des Flight Controllers.\nRotorflight: Telemetrie-Modus, Link-Rate und -Verhältnis auf dem Board.\nELRS-Modul: Paketrate und Telemetrie-Verhältnis.\nSendeleistung: Max Power und dynamische Leistung; nur lesend.\nPrüfen: liest beide Seiten neu, schreibt nicht; bei scharfem Modell gesperrt, Scharfschalten stoppt jede laufende Prüfung.\nRF -> ELRS: gleicht Modulrate und -verhältnis ans Board an; fragt vorher; nur entschärft.\nELRS -> RF: gleicht das Board ans Modul an und speichert; fragt vorher; nur entschärft."
+        help_message = "Vergleicht die Link-Einstellungen des ExpressLRS-Moduls mit denen des Flugcontrollers.\nRotorflight: Telemetrie-Modus, Link-Rate und -Verhältnis auf dem Board.\nELRS-Modul: Paketrate und Telemetrie-Verhältnis.\nSendeleistung: Max Power und dynamische Leistung; nur lesend.\nPrüfen: liest beide Seiten neu, schreibt nicht; bei scharfem Modell gesperrt, Scharfschalten stoppt jede laufende Prüfung.\nRF -> ELRS: gleicht Modulrate und -verhältnis ans Board an; fragt vorher; nur entschärft.\nELRS -> RF: gleicht das Board ans Modul an und speichert; fragt vorher; nur entschärft."
       },
       diagnostics_validate_sensors = {
         status_ok = "OK",
         status_novalue = "KEINE DATEN",
         status_invalid = "UNGUELTIG",
         no_sensors = "Keine Telemetrie-Sensoren konfiguriert.",
-        loading_title = "Laden",
         loading_message = "Lese Telemetrie-Konfiguration",
         help_message = "Prueft jeden Sensor. OK: wird empfangen. KEINE DATEN: bekannt, nichts kommt an. UNGUELTIG: nicht vorhanden."
       },
@@ -3856,7 +3828,6 @@ return {
       },
       developer_api_tester = {
         section_test = "API Tester",
-        loading_title = "Wird geladen",
         loading_message_read = "Live-Daten werden gelesen",
         loading_message_write = "Live-Daten werden geschrieben",
         loading_message_save = "Daten werden gespeichert",
@@ -3909,7 +3880,6 @@ return {
         field_15 = "Experiment 15",
         field_16 = "Experiment 16",
         help_message = "Diese Seite dient zum Anzeigen und Bearbeiten experimenteller MSP-Bytes fuer Tests.",
-        loading_title = "Laden",
         loading_message = "Live-Daten werden gelesen",
         loading_failed = "Laden fehlgeschlagen",
         loading_timeout = "Zeitüberschreitung",
@@ -3934,10 +3904,6 @@ return {
         log_runs_suffix = " Läufen",
         log_runs_help = "Wie viele Einschaltvorgänge des Senders ihre Log-Dateien auf der Karte behalten; beim nächsten werden die ältesten gelöscht.",
         help_message = "Wie viel die Suite protokolliert und ob sie das Log für eine Fehlermeldung auf die SD-Karte schreibt.",
-        saved_title = "Gespeichert",
-        saved_message = "Entwickler-Einstellungen gespeichert",
-        save_error_title = "Fehler",
-        save_error_message = "Speichern fehlgeschlagen"
       },
       settings_dashboard_inflight = {
         standard = "Standard",

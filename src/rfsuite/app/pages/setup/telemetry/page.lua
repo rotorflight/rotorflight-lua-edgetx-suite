@@ -13,13 +13,9 @@ local Palette = _G.rfsuite and _G.rfsuite.palette or (_G.rfsuite and _G.rfsuite.
 
 local Controls = nil
 local Common = nil
-local MspRuntime = nil
-local TelemetryApi = nil
-local SavePipeline = nil
-local RxConfigApi = nil
 local ConfirmDialog = nil
-local LoadingOverlay = nil
 local ApiVersion = nil
+local Reader = nil
 local t = nil
 
 -- The page opens on this list of groups; a group's sensors are built only when the group is
@@ -196,9 +192,6 @@ end
 
 local function newRuntime()
   return {
-    readPending = false,
-    readComplete = false,
-    requestRebuild = nil,
     boolGetters = {},
     boolSetters = {},
     activeGetters = {},
@@ -207,7 +200,6 @@ local function newRuntime()
 end
 
 local ui = {
-  loaded = false,
   dirty = false,
   -- nil shows the list of groups; a group key shows that group's sensors.
   group = nil,
@@ -243,13 +235,11 @@ end
 local function ensureDeps()
   if not Common then Common = loadModule("app/pages/settings/common.lua") end
   if not Controls then Controls = loadModule("ui/controls.lua") end
-  if not MspRuntime then MspRuntime = loadModule("tasks/msp/runtime.lua") end
-  if not TelemetryApi then TelemetryApi = loadModule("tasks/msp/api/telemetry_config.lua") end
-  if not RxConfigApi then RxConfigApi = loadModule("tasks/msp/api/rx_config.lua") end
-  if not ConfirmDialog then ConfirmDialog = loadModule("ui/confirm_dialog.lua") end
-  if not LoadingOverlay then LoadingOverlay = loadModule("ui/loading_overlay.lua") end
-  if not ApiVersion then ApiVersion = loadModule("lib/api_version.lua") end
-  if not ui.runtimeBase then
+  if not ConfirmDialog then ConfirmDialog = (_G.rfsuite.require or loadModule)("ui/confirm_dialog.lua") end
+  if not ApiVersion then ApiVersion = (_G.rfsuite.require or loadModule)("lib/api_version.lua") end
+  if not Reader then Reader = (_G.rfsuite.require or loadModule)("lib/settings_core/record_reader.lua") end
+  ensureRuntime()
+  if Common and not ui.runtimeBase then
     ui.runtimeBase = Common.createFormRuntime(ui)
     -- onClose leaves ui.runtime nil while the module stays in the page cache, so a re-entry
     -- arrives here without one. It has to be the page's own runtime: activeGetters exists only
@@ -298,25 +288,14 @@ local function isNativeLocked(sensorId)
   return ui.serialrxProvider == SERIALRX_CRSF and ui.crsfTelemetryMode == 0 and ui.nativeLockedIds and ui.nativeLockedIds[sensorId] == true
 end
 
-local function extractNativeLockedIds(cfg, buffer)
+local function extractNativeLockedIds(cfg)
   local locked = {}
   if ui.serialrxProvider ~= SERIALRX_CRSF or ui.crsfTelemetryMode ~= 0 then
     return locked
   end
-  if cfg then
-    for i = 1, 40 do
-      local sensorId = tonumber(cfg["telem_sensor_slot_" .. tostring(i)])
-      if sensorId and CRSF_NATIVE_CATALOG_IDS[sensorId] then
-        locked[sensorId] = true
-      end
-    end
-  elseif buffer and #buffer >= 52 then
-    for pos = 13, 52 do
-      local sensorId = tonumber(buffer[pos])
-      if sensorId and CRSF_NATIVE_CATALOG_IDS[sensorId] then
-        locked[sensorId] = true
-      end
-    end
+  for i = 1, 40 do
+    local sensorId = tonumber(cfg["telem_sensor_slot_" .. tostring(i)])
+    if sensorId and CRSF_NATIVE_CATALOG_IDS[sensorId] then locked[sensorId] = true end
   end
   return locked
 end
@@ -423,40 +402,26 @@ local function applyDefaults()
   markDirty()
 end
 
-local function loadFromSession()
-  local session = getSession()
-  local cfg = (type(session) == "table" and type(session.telemetry_config) == "table") and session.telemetry_config or nil
-  local rxConfig = type(session) == "table" and session.rx_config or nil
-  ui.serialrxProvider = type(rxConfig) == "table" and tonumber(rxConfig.serialrx_provider) or nil
+local function show(ui, cfg)
+  ui.serialrxProvider = tonumber(ui.runtime.rxConfig.serialrx_provider)
+  ui.telemetryBuffer = copyBuffer(cfg.buffer)
 
-  if cfg and type(cfg.buffer) == "table" then
-    ui.telemetryBuffer = copyBuffer(cfg.buffer)
-  else
-    ui.telemetryBuffer = nil
-  end
-
-  if cfg and cfg.crsf_telemetry_mode ~= nil then
+  if cfg.crsf_telemetry_mode ~= nil then
     ui.crsfTelemetryMode = tonumber(cfg.crsf_telemetry_mode)
-  elseif ui.telemetryBuffer and #ui.telemetryBuffer >= 8 then
-    ui.crsfTelemetryMode = tonumber(ui.telemetryBuffer[8])
   else
-    ui.crsfTelemetryMode = nil
+    ui.crsfTelemetryMode = tonumber(ui.telemetryBuffer[8])
   end
 
-  ui.nativeLockedIds = extractNativeLockedIds(cfg, ui.telemetryBuffer)
+  ui.nativeLockedIds = extractNativeLockedIds(cfg)
 
   clearConfig()
 
   local hasSlots = false
-  if cfg then
-    for i = 1, 40 do
-      local sensorId = tonumber(cfg["telem_sensor_slot_" .. tostring(i)])
-      if sensorId and sensorId ~= 0 then
-        hasSlots = true
-        if SENSOR_BY_ID[sensorId] then
-          ui.config[sensorId] = true
-        end
-      end
+  for i = 1, 40 do
+    local sensorId = tonumber(cfg["telem_sensor_slot_" .. tostring(i)])
+    if sensorId and sensorId ~= 0 then
+      hasSlots = true
+      if SENSOR_BY_ID[sensorId] then ui.config[sensorId] = true end
     end
   end
 
@@ -477,121 +442,28 @@ local function loadFromSession()
   rememberLoadedCovered()
 end
 
-local function queueTelemetryRead()
-  ensureRuntime()
-  if ui.runtime.readPending then
-    return false, "read_pending"
-  end
-  ui.runtime.readComplete = false
-  if not TelemetryApi or not RxConfigApi or not MspRuntime or type(MspRuntime.getState) ~= "function" then
-    return false, "msp_runtime_unavailable"
-  end
+local RECORD = {
+  key = "telemetry_config",
+  pageId = "setup_telemetry",
+  shared = { "telemetry_config", "telemetryConfigBuffer", "telemetryConfigRecord", "crsfTelemetryConfig" },
+  reads = { { api = "telemetry_config", timeout = 5.0 }, { api = "rx_config", timeout = 5.0 } },
+  apply = function(ui, records, session, owner)
+    Reader.api(ui, "telemetry_config").publishRecord(session, records.telemetry_config, { link = owner.link, id = owner.id }, Reader.runtime())
+    session.rx_config = records.rx_config
+    ui.runtime.rxConfig = records.rx_config
+    return records.telemetry_config
+  end,
+  show = show,
+}
 
-  local session = getSession()
-  local mspState = MspRuntime.getState()
-  local queue = mspState and mspState.queue
-  local telemetryApi = TelemetryApi
-  local rxConfigApi = RxConfigApi
-  if not queue or type(queue.add) ~= "function" then
-    return false, "msp_queue_unavailable"
-  end
-
-  local readValid = type(session) == "table"
-  local readFailed = false
-  local repliesPending = 2
-  local telemetryConfig = nil
-  local rxConfig = nil
-  ui.runtime.readPending = true
-  ui.runtime.readFailed = false
-  ui.loading = true
-  ui.progress = 0
-
-  local function failRead()
-    if readFailed then return end
-    readFailed = true
-    ui.runtime.readComplete = false
-    ui.runtime.readPending = false
-    ui.loading = false
-    ui.progress = 1
-    if Common and Common.failPageRead then
-      Common.failPageRead(ui)
-    end
-  end
-
-  -- Both reads are queued together; only their combined result rebuilds the page.
-  local function finishRead()
-    if readFailed then return end
-    repliesPending = repliesPending - 1
-    ui.progress = (2 - repliesPending) / 2
-    if repliesPending > 0 then return end
-    ui.runtime.readPending = false
-    ui.loading = false
-    if type(session) == "table" then
-      session.telemetry_config = telemetryConfig
-      session.rx_config = rxConfig
-    end
-    ui.serialrxProvider = tonumber(rxConfig.serialrx_provider)
-    if telemetryConfig.crsf_telemetry_mode ~= nil then
-      ui.crsfTelemetryMode = tonumber(telemetryConfig.crsf_telemetry_mode)
-    end
-    if not ui.dirty then
-      loadFromSession()
-    elseif telemetryConfig.buffer then
-      ui.telemetryBuffer = copyBuffer(telemetryConfig.buffer)
-      ui.nativeLockedIds = extractNativeLockedIds(telemetryConfig, ui.telemetryBuffer)
-      if ui.crsfTelemetryMode == 0 and ui.nativeLockedIds then
-        for id in pairs(ui.nativeLockedIds) do
-          ui.config[id] = true
-        end
-      end
-    end
-    ui.runtime.readComplete = readValid
-    if type(ui.runtime.requestRebuild) == "function" then
-      ui.runtime.requestRebuild()
-    end
-  end
-
-  queue:add({
-    command = telemetryApi.command,
-    simulatorResponse = telemetryApi.simulatorResponse,
-    timeout = 5.0,
-    processReply = function(_, buf)
-      if readFailed then return end
-      telemetryConfig = telemetryApi.parse and telemetryApi.parse(buf) or nil
-      if type(telemetryConfig) ~= "table" then return failRead() end
-      finishRead()
-    end,
-    errorHandler = failRead
-  })
-  queue:add({
-    command = rxConfigApi.command,
-    simulatorResponse = rxConfigApi.simulatorResponse,
-    timeout = 5.0,
-    processReply = function(_, buf)
-      if readFailed then return end
-      rxConfig = type(buf) == "table" and #buf >= 1 and rxConfigApi.parse and rxConfigApi.parse(buf) or nil
-      if type(rxConfig) ~= "table" then return failRead() end
-      finishRead()
-    end,
-    errorHandler = failRead
-  })
-
-  return true, nil
+local function canEdit(visit, token)
+  return Reader ~= nil and Reader.canEdit(ui, RECORD, visit, token)
 end
 
-local function ensureLoaded()
-  ensureRuntime()
-  if ui.loaded then return end
-  -- A save whose overlay was dismissed finished without a screen (the restart can outlast the
-  -- page). Its outcome was held back rather than raised over another page; claim it now.
-  if not SavePipeline then SavePipeline = loadModule("tasks/msp/save_pipeline.lua") end
-  if SavePipeline and type(SavePipeline.takeResult) == "function" then
-    SavePipeline.takeResult("setup_telemetry")
-  end
-  loadFromSession()
-  ui.loaded = true
-  ui.dirty = false
-  queueTelemetryRead()
+function M.wakeup(ctx)
+  ensureDeps()
+  if not Reader then return end
+  Reader.wakeup(ui, RECORD, ctx and ctx.requestRebuild)
 end
 
 -- Whether a catalog sensor is written on save. A native-locked sensor always is; a child
@@ -698,49 +570,6 @@ local function buildWritePayload(selected)
   return payload
 end
 
-local function queueTelemetryWrite(payload)
-  if not SavePipeline then SavePipeline = loadModule("tasks/msp/save_pipeline.lua") end
-  if not SavePipeline or not TelemetryApi then
-    return false, "msp_runtime_unavailable"
-  end
-
-  local session = getSession()
-  local telemetryApi = TelemetryApi
-
-  return SavePipeline.start({
-    pageId = "setup_telemetry",
-    steps = {
-      {
-        label = "MSP_SET_TELEMETRY_CONFIG",
-        command = telemetryApi.writeCommand,
-        payload = payload
-      }
-    },
-    -- The flight controller builds its telemetry sensor schedule (CRSF custom and native,
-    -- S.Port, legacy sensors) and picks the CRSF telemetry mode only at start-up, so a
-    -- telemetry write takes effect after a restart, as Rotorflight Configurator's Receiver
-    -- tab does it.
-    reboot = true,
-    onSaved = function()
-      -- The pipeline can finish after the page closes, so update the session first.
-      if type(session) == "table" and type(telemetryApi.parse) == "function" then
-        session.telemetry_config = telemetryApi.parse(payload)
-        session.telemetryConfigBuffer = copyBuffer(payload)
-      end
-      if not ui.runtime then return end
-      ui.telemetryBuffer = copyBuffer(payload)
-      rememberLoadedCovered()
-      ui.dirty = false
-    end,
-    onDone = function(result)
-      if not ui.runtime then return end
-      if type(ui.runtime.requestRebuild) == "function" then
-        ui.runtime.requestRebuild()
-      end
-    end
-  })
-end
-
 local function getBoolGetter(sensorId)
   local getter = ui.runtime.boolGetters[sensorId]
   if getter then return getter end
@@ -760,10 +589,14 @@ local function getBoolGetter(sensorId)
 end
 
 local function getBoolSetter(sensorId)
-  local setter = ui.runtime.boolSetters[sensorId]
+  local visit, token = ui.runtime, ui.runtime.readToken
+  -- They belong to the read they were made for.
+  if visit.settersFor ~= token then visit.boolSetters, visit.settersFor = {}, token end
+  local setter = visit.boolSetters[sensorId]
   if setter then return setter end
 
   setter = function(value)
+    if not canEdit(visit, token) then return end
     if isNativeLocked(sensorId) then
       return
     end
@@ -938,17 +771,17 @@ end
 
 
 function M.onReload()
-  ensureDeps()
-  ui.loaded = false
-  ensureLoaded()
-  return false
+  Reader.reload(ui, RECORD)
+  return true
 end
 
 function M.onStar(ctx)
   ensureDeps()
-  ensureLoaded()
+  local visit, token = ui.runtime, ui.runtime.readToken
+  if not canEdit(visit, token) then return false end
 
   local function applyAndRefresh()
+    if not canEdit(visit, token) then return end
     applyDefaults()
     if type(ui.runtime.requestRebuild) == "function" then
       ui.runtime.requestRebuild()
@@ -973,11 +806,8 @@ function M.onStar(ctx)
 end
 
 function M.canSave()
-  return ui.runtime ~= nil
-    and ui.runtime.readComplete == true
-    and not ui.runtime.readPending
-    and type(ui.telemetryBuffer) == "table"
-    and #ui.telemetryBuffer >= 52
+  if not Reader then return false end
+  return Reader.canSave(ui, RECORD)
 end
 
 -- A save that drops singles the status channels carry says so in place of the generic question,
@@ -1021,41 +851,33 @@ function M.getSaveConfirm(ctx)
 end
 
 function M.onSave(ctx)
-  if not M.canSave() then return false, "loaded_data_missing" end
-  if not SavePipeline then SavePipeline = loadModule("tasks/msp/save_pipeline.lua") end
-  if SavePipeline and SavePipeline.isActive() then return false end
-  ensureDeps()
-  ensureLoaded()
-
+  local ready, why = M.canSave()
+  if not ready then return false, why or "loaded_data_missing" end
   local selected = collectSelectedSensors()
   if countSlotsInUse(selected) > MAX_SLOTS then
-    if ctx and type(ctx.reportSave) == "function" then
-      ctx.reportSave({
-        title = pageText(ctx and ctx.i18n, "save_error_title", "Error"),
-        message = pageText(ctx and ctx.i18n, "too_many_sensors", "No more than 40 telemetry sensors can be enabled.")
-      })
-    end
-    return false
+    return false, pageText(ctx and ctx.i18n, "too_many_sensors", "No more than 40 telemetry sensors can be enabled.")
   end
+  local api = Reader.api(ui, "telemetry_config")
+  -- Once a write might reach RAM the earlier accepted buffer is no longer an ELRS write source.
+  _G.rfsuite.session.telemetryConfigRecord = nil
+  return Reader.save(ui, RECORD, {
+    steps = { { label = "MSP_SET_TELEMETRY_CONFIG", command = api.writeCommand, payload = buildWritePayload(selected) } },
+    -- The flight controller builds its telemetry sensor schedule (CRSF custom and native, S.Port, legacy sensors) and picks
+    -- the CRSF telemetry mode only at start-up, so a telemetry write takes effect after a restart, as Rotorflight
+    -- Configurator's Receiver tab does it.
+    reboot = true
+  })
+end
 
-  local payload = buildWritePayload(selected)
-  local ok, err = queueTelemetryWrite(payload)
-  if not ok then
-    if ctx and type(ctx.reportSave) == "function" then
-      ctx.reportSave({
-        title = pageText(ctx and ctx.i18n, "save_error_title", "Error"),
-        message = tostring(err or "MSP write failed")
-      })
-    end
-    return false
-  end
-
-  return true
+function M.getViewState(requestRebuild, i18n)
+  ensureDeps()
+  if not Reader then return "loading", 0 end
+  return Reader.view(ui, RECORD, requestRebuild, pageText(i18n, "loading_message", "Reading telemetry config"))
 end
 
 function M.build(ctx)
-  ensureDeps()
-  ensureLoaded()
+  if not Common or not Controls then return end
+  local visit, token = ui.runtime, ui.runtime.readToken
   if ui.runtime and ui.runtime.setRequestRebuild then
     ui.runtime.setRequestRebuild(ctx and ctx.requestRebuild or nil)
   else
@@ -1063,7 +885,6 @@ function M.build(ctx)
   end
   -- For a view change (a sensor group opened from the list), which starts at its top.
   ui.runtime.requestRebuildAtTop = ctx and ctx.requestRebuildAtTop or nil
-
   local children = ctx.children
   local x = ctx.x
   local y = ctx.y
@@ -1160,7 +981,7 @@ function M.build(ctx)
       w,
       pageText(i18n, "status_channels", "Status channels"),
       statusSwitchGetter,
-      statusSwitchSetter,
+      function(value) if canEdit(visit, token) then statusSwitchSetter(value) end end,
       nil,
       {
         helpText = pageText(i18n, "status_channels_help", "System Status and System Config; they also carry arming, rescue, governor and the three profiles."),
@@ -1200,7 +1021,7 @@ function M.build(ctx)
         y = cursorY,
         w = buttonW,
         text = pageText(i18n, "replace_button", "Replace"),
-        press = acceptReplacement
+        press = function() if canEdit(visit, token) then acceptReplacement() end end
       }
       cursorY = cursorY + (Controls.LABEL_H or 20) + 16
     end
@@ -1233,21 +1054,7 @@ function M.build(ctx)
     end
   end
 
-  if ui.loading then
-    local title = pageText(i18n, "loading_title", "Loading")
-    local message = pageText(i18n, "loading_message", "Reading telemetry config")
-    if LoadingOverlay then
-      LoadingOverlay.append(children, {
-        x = x,
-        y = y,
-        w = w,
-        h = h,
-        title = title,
-        message = message,
-        progress = ui.progress
-      })
-    end
-  end
+
 end
 
 function M.onClose()
@@ -1259,7 +1066,6 @@ function M.onClose()
       tablesToWipe = { "runtime" }
     })
   else
-    ui.loaded = false
     ui.dirty = false
   end
   ui.runtimeBase = nil
@@ -1276,12 +1082,8 @@ function M.onClose()
   ui.nativeLockedIds = {}
   Controls = nil
   Common = nil
-  MspRuntime = nil
-  TelemetryApi = nil
-  SavePipeline = nil
-  RxConfigApi = nil
   ConfirmDialog = nil
-  LoadingOverlay = nil
+  Reader = nil
   t = nil
 end
 

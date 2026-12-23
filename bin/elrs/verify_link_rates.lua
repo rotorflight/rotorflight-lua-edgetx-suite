@@ -3,18 +3,22 @@
 -- Like verify_offline_theme_settings.lua, reach production locals through debug upvalues.
 -- Only module loading, logging and the MSP queue are stubbed; no hardware/timing claim.
 local queued = {}
-_G.rfsuite = { session = {}, Log = { emit = function() end } }
+local link = {up = true, cleaned = true}
+local queue = {add = function(_, item) queued[#queued + 1] = item end, clear = function() end}
+local runtime = {getState = function() return {queue = queue, values = {}, link = link, lastConnected = true} end,
+    linkNow = function() return link end}
+local modules = { ["tasks/msp/runtime.lua"] = runtime, ["tasks/events/runtime.lua"] = {},
+    ["lib/armed.lua"] = {isArmed = function() return false end, changeCount = function() return 0 end},
+    ["lib/log.lua"] = {}, ["lib/elrs_config.lua"] = {invalidate = function() end, release = function() end} }
+local function requireModule(path)
+    if not modules[path] then modules[path] = assert(loadfile("src/rfsuite/" .. path))() end
+    return modules[path]
+end
+_G.rfsuite = { session = {}, Log = { emit = function() end, wanted = function() return false end }, require = requireModule }
 _G.rfsuite.paths = dofile("src/rfsuite/lib/paths.lua")
 _G.loadScript = function(path)
-    return function()
-        if string.match(path, "tasks/msp/runtime.lua$") then
-            return { getState = function()
-                return { queue = { add = function(_, item) queued[#queued + 1] = item end } }
-            end }
-        elseif string.match(path, "tasks/msp/api/telemetry_config.lua$") then
-            return { writeCommand = 0x1234 }
-        end
-    end
+    local relative = assert(string.match(path, "^/SCRIPTS/RFSUITE/core/(.+)$"))
+    return function() return requireModule(relative) end
 end
 local task = assert(loadfile(arg[1] or "src/rfsuite/app/pages/tools/diagnostics/elrs_link/elrslink_task.lua"))()
 local function upvalue(fn, name, ...)
@@ -85,14 +89,14 @@ equal(label, "F1000(-104dBm)", "500Hz -> F1000 label")
 for _, item in ipairs({ { "D500(-104dBm)", 1000, 128 }, { "D50Hz(-112dBm)", 200, 64 } }) do
     task.reset()
     queued = {}
+    local api = requireModule("tasks/msp/api/telemetry_config.lua")
     local buffer = { 11, 22, 33, 44, 55, 66, 77, 0, 0, 0, 0, 0, 99 }
-    rfsuite.session = {
-        crsfTelemetryConfig = { mode = 1, linkRate = 500, linkRatio = 128 },
-        telemetryConfigBuffer = buffer,
-    }
+    for i = 14, 52 do buffer[i] = i end
+    rfsuite.session = {}
+    api.publishRecord(rfsuite.session, api.parse(buffer), {link = link}, runtime)
+    task.start(task.MODE_ELRS_TO_ROTORFLIGHT)
     upvalue(finalize, "moduleRateLabel", item[1])
     upvalue(finalize, "moduleRatioLabel", "Std")
-    upvalue(finalize, "manualSyncMode", task.MODE_ELRS_TO_ROTORFLIGHT)
     finalize()
     equal(rfsuite.session.elrsLinkConfig.packetRate, item[2], item[1] .. " session air rate")
     equal(rfsuite.session.elrsLinkConfig.packetRateLabel, item[1], "session preserves module label")

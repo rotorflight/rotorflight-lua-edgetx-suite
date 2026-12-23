@@ -30,7 +30,10 @@ All values are in microseconds (us). Settings are listed from left to right with
 
 ## Notes
 
-These stick and throttle settings are stored on the flight controller; Save restarts it. See
+These stick and throttle settings require a complete read from the flight controller on this visit.
+If the controller was identified only after the first read, Reload before saving. Save stores
+the complete record and restarts the controller. After the settings are stored, the page must
+read them again before another Save, including when the restart could not be confirmed. See
 [Saving configuration](../../reference/saving.md) for the shared Save action and restart notice.
 
 ## Related

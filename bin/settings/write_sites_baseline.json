@@ -7,9 +7,6 @@
       "msp-command-review": 1,
       "msp-queue-write": 2
     },
-    "src/rfsuite/app/pages/developer/developer_settings/page.lua": {
-      "radio-settings-call": 1
-    },
     "src/rfsuite/app/pages/developer/msp_speed/page.lua": {
       "msp-queue-argument-review": 1
     },
@@ -90,51 +87,37 @@
       "msp-queue-write": 1
     },
     "src/rfsuite/app/pages/setup/accelerometer/page.lua": {
-      "msp-pipeline-write": 1,
-      "save-pipeline-call": 1
+      "save-method-review": 1
     },
     "src/rfsuite/app/pages/setup/alignment/page.lua": {
-      "msp-command-review": 2,
-      "msp-pipeline-write": 2,
-      "save-pipeline-call": 1
+      "msp-command-review": 1,
+      "msp-queue-argument-review": 1,
+      "save-method-review": 1
     },
     "src/rfsuite/app/pages/setup/configuration/page.lua": {
-      "msp-pipeline-write": 3,
-      "save-pipeline-call": 1
+      "msp-command-review": 1,
+      "save-method-review": 1
     },
     "src/rfsuite/app/pages/setup/controls/adjustments/page.lua": {
-      "save-pipeline-call": 1
-    },
-    "src/rfsuite/app/pages/setup/controls/beepers/configuration/page.lua": {
-      "msp-pipeline-write": 1,
-      "save-pipeline-call": 1
-    },
-    "src/rfsuite/app/pages/setup/controls/beepers/dshot/page.lua": {
-      "msp-pipeline-write": 1,
-      "save-pipeline-call": 1
+      "msp-write-descriptor": 1,
+      "save-method-review": 1
     },
     "src/rfsuite/app/pages/setup/controls/blackbox/configuration/page.lua": {
-      "msp-write-descriptor": 2,
-      "save-pipeline-call": 1
+      "save-method-review": 1
     },
     "src/rfsuite/app/pages/setup/controls/blackbox/logging/page.lua": {
-      "msp-pipeline-write": 1,
-      "save-pipeline-call": 1
+      "save-method-review": 1
     },
     "src/rfsuite/app/pages/setup/controls/blackbox/status/page.lua": {
       "msp-command-review": 2,
       "msp-queue-write": 1
     },
     "src/rfsuite/app/pages/setup/controls/failsafe/page.lua": {
-      "msp-write-descriptor": 1,
-      "save-pipeline-call": 1
+      "save-method-review": 1
     },
     "src/rfsuite/app/pages/setup/controls/modes/page.lua": {
-      "msp-queue-write": 1
-    },
-    "src/rfsuite/app/pages/setup/controls/stats/page.lua": {
-      "msp-pipeline-write": 1,
-      "save-pipeline-call": 1
+      "msp-write-descriptor": 1,
+      "save-method-review": 1
     },
     "src/rfsuite/app/pages/setup/esc_motors/esc_tools/esc_current_limit.lua": {
       "model-store-wrapper-call": 2
@@ -206,10 +189,6 @@
       "msp-pipeline-write": 1,
       "save-pipeline-call": 1
     },
-    "src/rfsuite/app/pages/setup/gps/page.lua": {
-      "msp-pipeline-write": 1,
-      "save-pipeline-call": 1
-    },
     "src/rfsuite/app/pages/setup/mixer/swash/page.lua": {
       "msp-pipeline-write": 4,
       "save-pipeline-call": 1
@@ -237,8 +216,7 @@
       "store-reference-review": 1
     },
     "src/rfsuite/app/pages/setup/ports/page.lua": {
-      "msp-write-descriptor": 1,
-      "save-pipeline-call": 1
+      "save-method-review": 1
     },
     "src/rfsuite/app/pages/setup/power/alerts/page.lua": {
       "model-store-wrapper-call": 1
@@ -265,10 +243,6 @@
       "msp-pipeline-write": 1,
       "save-pipeline-call": 1
     },
-    "src/rfsuite/app/pages/setup/radio_config/page.lua": {
-      "msp-pipeline-write": 1,
-      "save-pipeline-call": 1
-    },
     "src/rfsuite/app/pages/setup/servos/bus/page.lua": {
       "msp-pipeline-write": 1,
       "msp-queue-write": 1,
@@ -280,16 +254,16 @@
       "save-pipeline-call": 1
     },
     "src/rfsuite/app/pages/setup/telemetry/page.lua": {
-      "msp-command-review": 2,
-      "msp-pipeline-write": 1,
-      "save-pipeline-call": 1
+      "msp-write-descriptor": 1,
+      "save-method-review": 1
     },
     "src/rfsuite/app/pages/tools/copy_profiles/page.lua": {
       "msp-command-review": 1,
       "save-pipeline-call": 1
     },
     "src/rfsuite/app/pages/tools/diagnostics/elrs_link/elrslink_task.lua": {
-      "msp-queue-write": 2,
+      "msp-write-descriptor": 1,
+      "save-pipeline-call": 1,
       "transport-parameter-write": 1,
       "transport-send-review": 2
     },

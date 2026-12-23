@@ -38,6 +38,9 @@ is greyed out, and a save keeps that port as it was.
   controller.** Once the flight controller answers again, the page reads the ports from it, so the
   rows show what the board holds -- including a configuration the flight controller rejected and
   reset to its defaults when it stored it. See [Saving configuration](../../reference/saving.md).
+- Save requires the complete serial port record from the current connected controller and page
+  visit. A failed board-name lookup keeps that accepted record and uses the plain UART labels.
+  A short or mixed-controller serial read requires Reload before Save can write or restart anything.
 - *Reload* reads the ports from the flight controller again and discards unsaved changes.
 - **A port set to *SRXL2 ESC* changes two other pages when it is saved.** The flight controller
   then drives the motor over that port and reads the ESC telemetry from it, so it sets the

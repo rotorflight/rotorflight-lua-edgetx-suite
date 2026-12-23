@@ -1,0 +1,7 @@
+{
+  "id": "save-board-identity-setup",
+  "name": "Save board identity, setup pages and the ELRS sync",
+  "commands": [
+    "lua5.3 bin/msp/verify_save_board_identity_setup.lua"
+  ]
+}

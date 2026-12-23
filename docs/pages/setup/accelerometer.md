@@ -32,10 +32,13 @@ shows the raw trim values without a unit, as in the Rotorflight Configurator.
 
 ## Saving the trims
 
-Save sends the trims and then asks the flight controller to store them in its EEPROM, with the
+Save requires a complete trim read on this visit. If the controller was identified only after
+the first read, Reload before saving. Save sends the trims, verifies their read-back and then asks
+the flight controller to store them in its EEPROM, with the
 same *Saving...* notice as the other configuration pages. The trims are reported as saved only
-once the flight controller has answered both, and the page keeps showing the values it saved. If
-the trim write is refused, the EEPROM write fails, or either gets no answer, the notice says
+once the flight controller confirms the verified values were stored, and the page keeps showing the
+values it saved. A matching read-back can confirm a trim write whose reply was lost. If the trim write
+is refused, verification fails or the EEPROM write fails, the notice says
 *Not saved*; the edit stays on the page, still unsaved, so Save can be tried again. A lost
 connection closes the page as it does any page, and the edit with it; a page opened from the
 dashboard's menu first stays until the save's notice has been read. See

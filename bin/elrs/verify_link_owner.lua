@@ -1,9 +1,6 @@
--- A page that owns the ELRS link sync can stop it: leaving retires the replies still under way and
--- clears its messages, so a late answer commits nothing. Without an owner nothing is cleared and a
--- reply goes on to the commit, as before.
--- Only module loading and the MSP queue are stubbed; nothing about timing is claimed.
---   lua5.3 bin/elrs/verify_link_owner.lua
-local NAME = "ELRS link owner"
+-- The ELRS task uses the actual shared save pipeline. A scripted queue exercises
+-- exact caller cancellation, the send boundary and late reply callbacks.
+-- No real receiver or flight controller is used here.
 local checks, failures = 0, 0
 local function equal(actual, expected, label)
   checks = checks + 1
@@ -14,90 +11,124 @@ local function equal(actual, expected, label)
 end
 
 local queued, cleared = {}, {}
+local link = {up = true, cleaned = true}
 local queue = {}
 function queue:add(item) queued[#queued + 1] = item end
 function queue:clear(client) cleared[#cleared + 1] = client end
-_G.rfsuite = { session = {}, Log = { emit = function() end } }
+local armCount = 0
+local runtime = {getState = function() return {queue = queue, values = {}, link = link, lastConnected = true} end,
+  linkNow = function() return link end}
+local modules = { ["tasks/msp/runtime.lua"] = runtime, ["tasks/events/runtime.lua"] = {},
+  ["lib/armed.lua"] = {isArmed = function() return false end, changeCount = function() return armCount end},
+  ["lib/log.lua"] = {}, ["lib/elrs_config.lua"] = {invalidate = function() end, release = function() end} }
+local function requireModule(path)
+  if not modules[path] then modules[path] = assert(loadfile("src/rfsuite/" .. path))() end
+  return modules[path]
+end
+_G.rfsuite = {session = {}, require = requireModule, Log = {emit = function() end, wanted = function() return false end}}
 _G.rfsuite.paths = dofile("src/rfsuite/lib/paths.lua")
 _G.getTime = function() return 0 end
 _G.loadScript = function(path)
-  return function()
-    if string.match(path, "tasks/msp/runtime.lua$") then
-      return { getState = function() return { queue = queue } end }
-    elseif string.match(path, "tasks/msp/api/telemetry_config.lua$") then
-      return { writeCommand = 0x1234 }
-    elseif string.match(path, "tasks/msp/api/eeprom_write.lua$") then
-      return { writeCommand = 250 }
-    elseif string.match(path, "lib/armed.lua$") then
-      return { isArmed = function() return false end, changeCount = function() return 0 end }
-    end
-  end
+  local relative = assert(string.match(path, "^/SCRIPTS/RFSUITE/core/(.+)$"))
+  return function() return requireModule(relative) end
 end
-local task = assert(loadfile("src/rfsuite/app/pages/tools/diagnostics/elrs_link/elrslink_task.lua"))()
-local function upvalue(fn, name)
+local task = requireModule("app/pages/tools/diagnostics/elrs_link/elrslink_task.lua")
+local pipeline = requireModule("tasks/msp/save_pipeline.lua")
+local api = requireModule("tasks/msp/api/telemetry_config.lua")
+local function upvalue(fn, name, set)
   for i = 1, 100 do
     local key, value = debug.getupvalue(fn, i)
     if not key then break end
-    if key == name then return value end
+    if key == name then
+      if set ~= nil then debug.setupvalue(fn, i, set) end
+      return value
+    end
   end
   error("missing production upvalue: " .. name)
 end
-local sync = upvalue(upvalue(task.wakeup, "finalize"), "syncElrsToRotorflight")
--- The commit is held to the pilot's Yes having been given on this arming count.
-local refusal = upvalue(sync, "writeRefusal")
-local function pilotSaidYes()
-  for i = 1, 100 do
-    local key = debug.getupvalue(refusal, i)
-    if not key then break end
-    if key == "yesArmCount" then debug.setupvalue(refusal, i, 0) end
-  end
-  local usable = upvalue(refusal, "armedUsable")
-  for i = 1, 100 do
-    local key = debug.getupvalue(usable, i)
-    if not key then break end
-    if key == "armedShared" then debug.setupvalue(usable, i, true) end
-  end
+local finalize = upvalue(task.wakeup, "finalize")
+
+local function start(matching, force)
+  task.reset()
+  queued, cleared = {}, {}
+  local raw = {table.unpack(api.simulatorResponse)}
+  if matching then raw[8], raw[9], raw[10], raw[11], raw[12] = 1, 244, 1, 4, 0 end
+  api.publishRecord(rfsuite.session, api.parse(raw), {link = link}, runtime)
+  task.start(task.MODE_ELRS_TO_ROTORFLIGHT, nil, force)
+  upvalue(finalize, "moduleRateLabel", "500Hz")
+  upvalue(finalize, "moduleRatioLabel", "1:4")
+  finalize()
 end
 
-local function start()
-  queued, cleared = {}, {}
-  _G.rfsuite.session.telemetryConfigBuffer = { 1, 2, 3, 4, 5, 6, 7, 0, 0, 0, 0, 0 }
-  sync({ linkRate = 333, linkRatio = 8, mode = 0 }, 500, "1:4", "std", 4)
+local function dispatch(message)
+  if not message.sendIf(message) then
+    message.errorHandler(message, "withheld")
+    return false
+  end
+  message.processReply(message, {})
+  return true
 end
 
 task.setOwner("wizard", function() return true end)
-start()
+start(false)
 equal(#queued, 1, "owned: the FC write is queued")
 equal(queued[1].client, "wizard", "owned: the write carries the owner's client")
 equal(queued[1].payload[9], 244, "owned: the rate's low byte is on the wire")
 equal(queued[1].payload[11], 4, "owned: the ratio is on the wire")
 local write = queued[1]
 task.reset()
-equal(cleared[1], "wizard", "leaving clears the owner's messages")
-write.processReply()
+equal(pipeline.isActive(), false, "leaving releases the exact shared run")
+equal(write.sendIf(write), false, "leaving withholds the owner's queued write")
+write.processReply(write, {})
 equal(#queued, 1, "a late reply after leaving commits nothing")
+equal(#cleared, 0, "leaving does not clear unrelated queue clients")
 
--- The owner's rule is asked again when the reply lands.
 local allowed = true
 task.setOwner("wizard", function() return allowed end)
-start()
+start(false)
 write = queued[1]
 allowed = false
-write.processReply()
-equal(#queued, 1, "an owner that no longer allows it stops the commit")
+write.processReply(write, {})
+local commit = queued[2]
+equal(commit and dispatch(commit), false, "an owner that no longer allows it withholds the commit")
+task.wakeup()
+equal(pipeline.isActive(), false, "a stopped owner releases the slot")
 
--- No owner: the same sync runs to its end.
 allowed = true
-task.setOwner(nil, nil)
-start()
-equal(queued[1].client, nil, "no owner: the write has no client")
+start(false)
 write = queued[1]
-pilotSaidYes()
-write.processReply()
-equal(#queued, 2, "no owner: the EEPROM commit follows the reply")
-equal(queued[2] and queued[2].command, 250, "no owner: the second message is the commit")
-task.reset()
-equal(#cleared, 0, "no owner: reset clears nothing")
+armCount = armCount + 2 -- an intervening arm and disarm
+write.processReply(write, {})
+commit = queued[2]
+equal(commit and dispatch(commit), false, "a changed arming count withholds EEPROM even after disarm")
+task.wakeup()
+equal(pipeline.isActive(), false, "a changed arming count releases the shared run")
 
-print(string.format("%s: %d checks, %d failures", NAME, checks, failures))
+-- No external owner is still a valid caller. Its task owns the exact ticket.
+task.setOwner(nil, nil)
+start(false)
+write = queued[1]
+equal(dispatch(write), true, "no owner: the first write goes out")
+equal(#queued, 2, "no owner: the EEPROM commit follows the reply")
+equal(queued[2].command, 250, "no owner: the second message is the commit")
+equal(dispatch(queued[2]), true, "no owner: EEPROM answered")
+equal(task.getStatus(), "status_rotorflight_updated", "no owner: acknowledged save completes")
+task.reset()
+equal(#cleared, 0, "no owner: reset clears no unrelated clients")
+
+start(true)
+equal(#queued, 0, "standalone matching parameters send no write or EEPROM")
+start(true, true)
+equal(#queued, 1, "Set on both explicitly commits matching running values")
+equal(queued[1].command, 250, "matching commit has no telemetry rewrite")
+equal(dispatch(queued[1]), true, "matching commit is acknowledged")
+equal(task.getStatus(), "status_rotorflight_updated", "matching commit completes")
+start(true, true)
+commit = queued[1]
+task.reset()
+equal(commit.sendIf(commit), false, "cancelled matching commit is withheld")
+commit.processReply(commit, {})
+equal(#queued, 1, "cancelled matching commit's late reply sends nothing else")
+
+print(string.format("ELRS link owner: %d checks, %d failures", checks, failures))
 if failures > 0 then os.exit(1) end

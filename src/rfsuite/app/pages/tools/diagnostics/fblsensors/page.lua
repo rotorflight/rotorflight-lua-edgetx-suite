@@ -13,7 +13,6 @@ local Palette = _G.rfsuite and _G.rfsuite.palette or (_G.rfsuite and _G.rfsuite.
 
 local Common = nil
 local MspRuntime = nil
-local LoadingOverlay = nil
 local Controls = nil
 local RawImuApi = nil
 local t = nil
@@ -66,7 +65,6 @@ local function ensureDeps()
   if not MspRuntime then MspRuntime = loadModule("tasks/msp/runtime.lua") end
   if not Controls then Controls = loadModule("ui/controls.lua") end
   if not RawImuApi then RawImuApi = loadModule("tasks/msp/api/raw_imu.lua") end
-  if not LoadingOverlay then LoadingOverlay = loadModule("ui/loading_overlay.lua") end
   if not t then t = Common and Common.pageT("diagnostics_fblsensors") or nil end
 end
 
@@ -139,35 +137,25 @@ function M.onReload()
   return true
 end
 
-function M.build(ctx)
+-- Until the first reply lands there is nothing to draw but zeroes. Only the first read is covered: this page
+-- polls, and a loading view on every poll would flash.
+function M.getViewState(requestRebuild, i18n)
   ensureDeps()
-  state.requestRebuild = ctx.requestRebuild
-  state.i18n = ctx.i18n
+  state.requestRebuild = requestRebuild
+  state.i18n = i18n
+  state.loaded = true
+  if not state.answered then
+    return "loading", 0.3, pageText(i18n, "loading_message", "Reading sensors...")
+  end
+end
 
+function M.build(ctx)
   local i18n = ctx.i18n
   local children = ctx.children
   local x = ctx.x
   local y = ctx.y
   local w = ctx.w
   local h = ctx.h
-  
-  if not state.loaded then
-    state.loaded = true
-  end
-
-  -- Until the first reply lands there is nothing to draw but zeroes, and the host paints no
-  -- frame in front of a page -- so without this the page simply appears empty and the pilot
-  -- cannot tell a slow read from a page that has no data. Only the FIRST read is covered:
-  -- this page polls, and an overlay on every poll would flash.
-  if not state.answered and LoadingOverlay and type(LoadingOverlay.append) == "function" then
-    LoadingOverlay.append(children, {
-      x = x, y = y, w = w, h = h,
-      title = pageText(i18n, "loading_title", "Loading"),
-      message = pageText(i18n, "loading_message", "Reading sensors..."),
-      progress = 0.3
-    })
-    return
-  end
 
   local rowY = y + 5
   local rowH = 40
@@ -339,7 +327,6 @@ function M.closePage()
   state.i18n = nil
   Common = nil
   MspRuntime = nil
-  LoadingOverlay = nil
   state.answered = false
   Controls = nil
   RawImuApi = nil

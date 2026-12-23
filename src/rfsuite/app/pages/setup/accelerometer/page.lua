@@ -12,40 +12,24 @@ end
 local Controls = nil
 local Common = nil
 local MspRuntime = nil
-local AccTrimApi = nil
 local StatusApi = nil
 local Calibration = nil
-local LoadingOverlay = nil
 local ConfirmDialog = nil
-local SavePipeline = nil
 local Log = nil
+local Reader = nil
 local t = nil
+local RECORD = { key = "setup_accelerometer", pageId = "setup_accelerometer", reads = { { api = "acc_trim" } } }
 
-local PAGE_ID = "setup_accelerometer"
 local LOG_TAG = "accelerometer"
 
-local function newRuntime()
-  return {
-    readPending = false,
-    requestRebuild = nil,
-    lastSessionSignature = nil
-  }
-end
-
 local ui = {
-  loaded = false,
   dirty = false,
-  config = {
-    roll = 0,
-    pitch = 0
-  },
-  runtime = newRuntime(),
+  config = {},
+  runtime = {},
   loading = false,
   progress = 0,
-  baseTitle = nil,
   calibrating = false,
   calibration = nil,
-  saving = false,
   notice = nil
 }
 
@@ -57,16 +41,15 @@ end
 local function ensureDeps()
   if not Common then Common = loadModule("app/pages/settings/common.lua") end
   if not Controls then Controls = loadModule("ui/controls.lua") end
-  if not MspRuntime then MspRuntime = loadModule("tasks/msp/runtime.lua") end
-  if not AccTrimApi then AccTrimApi = loadModule("tasks/msp/api/acc_trim.lua") end
+  if not MspRuntime then MspRuntime = (_G.rfsuite.require or loadModule)("tasks/msp/runtime.lua") end
+  if not Reader then Reader = (_G.rfsuite.require or loadModule)("lib/settings_core/record_reader.lua") end
   if not StatusApi then StatusApi = loadModule("tasks/msp/api/status.lua") end
   if not Calibration then Calibration = loadModule("app/pages/setup/accelerometer/calibration.lua") end
-  if not LoadingOverlay then LoadingOverlay = loadModule("ui/loading_overlay.lua") end
-  if not ConfirmDialog then ConfirmDialog = loadModule("ui/confirm_dialog.lua") end
+  if not ConfirmDialog then ConfirmDialog = (_G.rfsuite.require or loadModule)("ui/confirm_dialog.lua") end
   if not t then t = Common and Common.pageT("setup_accelerometer") or nil end
 
   if type(ui.runtime) ~= "table" then
-    ui.runtime = newRuntime()
+    ui.runtime = {}
   end
 end
 
@@ -88,182 +71,14 @@ local function pageText(i18n, key, fallback)
   return fallback
 end
 
-local function getAccConfig(session)
-  if type(session) ~= "table" then return nil end
-  if type(session.setup_accelerometer) ~= "table" then
-    session.setup_accelerometer = {}
-  end
-  return session.setup_accelerometer
-end
-
-local function loadFromSession()
-  local session = getSession()
-  local accConfig = getAccConfig(session)
-  if not accConfig then return end
-  ui.config.roll = tonumber(accConfig.roll) or 0
-  ui.config.pitch = tonumber(accConfig.pitch) or 0
-end
-
-local function queueAccRead(isAutoReload)
-  if ui.runtime.readPending then return false, "read_pending" end
-  ui.runtime.readComplete = false
-  if not MspRuntime or not AccTrimApi or type(MspRuntime.getState) ~= "function" then
-    return false, "msp_runtime_unavailable"
-  end
-
-  local mspState = MspRuntime.getState()
-  local queue = mspState and mspState.queue
-  if not queue or type(queue.add) ~= "function" then
-    return false, "msp_queue_unavailable"
-  end
-
-  local runtime = ui.runtime
-  local readValid = true
-  ui.runtime.readPending = true
-  if not isAutoReload then
-    ui.loading = true
-    ui.progress = 0
-    if type(ui.runtime.requestRebuild) == "function" then
-      ui.runtime.requestRebuild()
-    end
-  end
-
-  queue:add({
-    command = AccTrimApi.command,
-    simulatorResponse = AccTrimApi.simulatorResponse,
-    processReply = function(self, buf)
-      if ui.runtime ~= runtime then return end
-      local parsed = AccTrimApi.parse(buf)
-      if type(parsed) ~= "table" then return Common.failPageRead(ui) end
-      if parsed then
-        ui.config.roll = parsed.roll
-        ui.config.pitch = parsed.pitch
-        
-        -- Sync to session
-        local session = getSession()
-        if session then
-          local accConfig = getAccConfig(session)
-          if accConfig then
-            accConfig.roll = ui.config.roll
-            accConfig.pitch = ui.config.pitch
-          end
-        end
-      end
-
-      ui.runtime.readPending = false
-      ui.loading = false
-      ui.dirty = false
-      ui.progress = 100
-      ui.runtime.readComplete = readValid
-      if type(ui.runtime.requestRebuild) == "function" then
-        ui.runtime.requestRebuild()
-      end
-    end,
-    errorHandler = function()
-      if ui.runtime ~= runtime then return end
-      readValid = false
-      ui.runtime.readPending = false
-      ui.loading = false
-      if type(ui.runtime.requestRebuild) == "function" then
-        ui.runtime.requestRebuild()
-      end
-    end
-  })
-
-  return true, nil
-end
-
--- The trim write and the EEPROM write belong to the save pipeline, not to this page: the trims
--- count as saved only once the flight controller has answered both, and a refused or unanswered
--- write ends the save as failed, with the edit still on the page. The page can be left while the
--- writes are on the wire, and its close releases ui.runtime and the module handles above, so the
--- callbacks below act only on the visit that pressed Save.
-local function queueAccWrite(requestRebuild)
-  if not SavePipeline then SavePipeline = loadModule("tasks/msp/save_pipeline.lua") end
-  if not SavePipeline or not AccTrimApi then
-    return false, "msp_runtime_unavailable"
-  end
-
-  local runtime = ui.runtime
-  local roll, pitch = ui.config.roll, ui.config.pitch
-  local ok, err = SavePipeline.start({
-    pageId = PAGE_ID,
-    steps = {
-      {
-        label = "MSP_SET_ACC_TRIM",
-        command = AccTrimApi.writeCommand,
-        payload = AccTrimApi.buildWritePayload({ roll = roll, pitch = pitch })
-      }
-    },
-    reboot = false,
-    -- The board has answered the EEPROM write, so it stores what was sent: the session copy takes
-    -- those values, and the page keeps showing them. Nothing is read back, so no reply can land
-    -- on an edit made after the outcome notice was closed.
-    onSaved = function()
-      logf("debug", "trims stored roll=%s pitch=%s", tostring(roll), tostring(pitch))
-      local accConfig = getAccConfig(getSession())
-      if accConfig then
-        accConfig.roll = roll
-        accConfig.pitch = pitch
-      end
-      if ui.runtime == runtime then ui.dirty = false end
-    end,
-    onDone = function(result)
-      ui.saving = false
-      local saved = type(result) == "table" and result.saved == true
-      logf(saved and "info" or "warn", "save %s saved=%s step=%s",
-        tostring(type(result) == "table" and result.status), tostring(saved),
-        tostring(type(result) == "table" and result.step))
-      if ui.runtime ~= runtime then
-        logf("trace", "save ended after the page was left")
-        return
-      end
-      if type(runtime.requestRebuild) == "function" then runtime.requestRebuild() end
-    end
-  })
-  if not ok then
-    logf("warn", "save refused reason=%s", tostring(err))
-    return false, err
-  end
-
-  logf("trace", "save started roll=%s pitch=%s", tostring(roll), tostring(pitch))
-  ui.saving = true
-  if type(requestRebuild) == "function" then requestRebuild() end
-  return true, nil
-end
-
-local function buildSessionSignature()
-  return "1" -- static page
-end
-
 local function getBaseTitle()
   return pageText(nil, "title", "Accelerometer")
 end
 
-local function ensureLoaded()
-  if ui.loaded then return end
-  loadFromSession()
-  ui.loaded = true
-  ui.dirty = false
-  ui.runtime.lastSessionSignature = buildSessionSignature()
-  ui.baseTitle = getBaseTitle()
-  queueAccRead(false)
-end
-
 function M.wakeup(ctx)
   ensureDeps()
-  ensureLoaded()
-  if type(ctx) == "table" and type(ctx.requestRebuild) == "function" then
-    ui.runtime.requestRebuild = ctx.requestRebuild
-  end
-
+  if Reader then Reader.wakeup(ui, RECORD, ctx and ctx.requestRebuild) end
   if ui.calibration then ui.calibration.wakeup() end
-
-  local signature = buildSessionSignature()
-  if signature ~= ui.runtime.lastSessionSignature then
-    ui.runtime.lastSessionSignature = signature
-    queueAccRead(false)
-  end
 end
 
 function M.getHeaderActions()
@@ -276,42 +91,17 @@ function M.getHeaderActions()
   }
 end
 
-function M.build(ctx)
+function M.getViewState(requestRebuild, i18n)
   ensureDeps()
-  ensureLoaded()
-
-  ui.runtime.requestRebuild = ctx and ctx.requestRebuild or nil
-
-  local children = ctx.children
-  local x = ctx.x
-  local y = ctx.y
-  local w = ctx.w
-  local h = ctx.h
-  local i18n = ctx.i18n
-  
+  if not Reader then return "loading", 0 end
+  local view, progress, text = Reader.view(ui, RECORD, requestRebuild, pageText(i18n, "loading_message", "Reading accelerometer trims"), getBaseTitle())
   if ui.notice then
-    LoadingOverlay.appendNotice(children, {
-      x = x, y = y, w = w, h = h,
-      title = ui.notice.title,
-      message = ui.notice.message,
-      press = function()
-        ui.notice = nil
-        if type(ui.runtime.requestRebuild) == "function" then ui.runtime.requestRebuild() end
-      end
-    })
-    return
+    return "notice", ui.notice.title, ui.notice.message, function()
+      ui.notice = nil
+      if ui.runtime and ui.runtime.requestRebuild then ui.runtime.requestRebuild() end
+    end
   end
-
-  if ui.loading then
-    LoadingOverlay.append(children, {
-      x = x, y = y, w = w, h = h,
-      title = pageText(i18n, "loading_title", "Loading"),
-      message = pageText(i18n, "loading_message", "Reading accelerometer trims"),
-      progress = ui.progress / 100
-    })
-    return
-  end
-
+  if view == "loading" then return view, progress, text end
   if ui.calibrating then
     local phase = ui.calibration and ui.calibration.phase or "check"
     local title, message
@@ -325,16 +115,25 @@ function M.build(ctx)
       title = pageText(i18n, "calibrating_title", "Calibrating")
       message = pageText(i18n, "calibrating_message", "Calibrating accelerometer. Please keep the model level and still.")
     end
-    LoadingOverlay.append(children, {
-      x = x, y = y, w = w, h = h,
-      title = title,
-      message = message,
-      bar = false
-    })
-    return
+    return "working", nil, message, title
   end
+  return view, progress, text
+end
 
-  local displayTitle = ui.baseTitle or getBaseTitle()
+function M.build(ctx)
+
+  local children = ctx.children
+  local x = ctx.x
+  local y = ctx.y
+  local w = ctx.w
+  local h = ctx.h
+  local i18n = ctx.i18n
+  
+  local visit, token = ui.runtime, ui.runtime.readToken
+  local function canEdit()
+    return not ui.calibrating and Reader ~= nil and Reader.canEdit(ui, RECORD, visit, token)
+  end
+  local displayTitle = getBaseTitle()
 
   if type(ui.runtime) == "table" and type(ui.runtime.syncHeaderTitle) == "function" then
     ui.runtime.syncHeaderTitle(displayTitle, M.getHeaderActions())
@@ -356,7 +155,7 @@ function M.build(ctx)
       max = 300,
       get = function() return ui.config.roll or 0 end,
       set = function(val)
-        if ui.config.roll ~= val then
+        if canEdit() and ui.config.roll ~= val then
           ui.config.roll = val
           ui.dirty = true
         end
@@ -375,7 +174,7 @@ function M.build(ctx)
       max = 300,
       get = function() return ui.config.pitch or 0 end,
       set = function(val)
-        if ui.config.pitch ~= val then
+        if canEdit() and ui.config.pitch ~= val then
           ui.config.pitch = val
           ui.dirty = true
         end
@@ -388,41 +187,29 @@ function M.build(ctx)
 end
 
 function M.canSave()
-  return ui.runtime ~= nil and ui.runtime.readComplete == true and not ui.runtime.readPending
+  if not Reader then return false end
+  return Reader.canSave(ui, RECORD)
 end
 
-function M.onSave(ctx)
+function M.onSave()
   if ui.calibrating then return false end
-  if not M.canSave() then return false, "loaded_data_missing" end
-  -- The header's Save stays reachable over the save notice. A second save beside the running one
-  -- would send the same write again, with a second EEPROM write.
-  if ui.saving then return false end
-  local ok, err = queueAccWrite(ctx and ctx.requestRebuild)
-  if not ok then
-    if ctx and type(ctx.reportSave) == "function" then
-      ctx.reportSave({
-        title = pageText(ctx and ctx.i18n, "save_error_title", "Error"),
-        message = tostring(err or "MSP write failed")
-      })
-    end
-    return false
-  end
-  -- Saved is reported by the save notice once the flight controller has answered the EEPROM
-  -- write; until then the page stays dirty.
-  return true
+  local ready, why = M.canSave()
+  if not ready then return false, why or "loaded_data_missing" end
+  local roll, pitch = ui.config.roll, ui.config.pitch
+  local ok, err = Reader.save(ui, RECORD, { steps = { Reader.step(ui, RECORD, "acc_trim", ui.config) }, onDone = function(result)
+    local saved = result.saved == true
+    if saved then logf("debug", "trims stored roll=%s pitch=%s", tostring(roll), tostring(pitch)) end
+    logf(saved and "info" or "warn", "save %s saved=%s step=%s", tostring(result.status), tostring(saved), tostring(result.step))
+  end })
+  if ok then logf("trace", "save started roll=%s pitch=%s", tostring(roll), tostring(pitch))
+  else logf("warn", "save refused reason=%s", tostring(err)) end
+  -- Saved is reported by the save notice once the flight controller has answered the EEPROM write.
+  return ok, err
 end
 
-function M.onReload(ctx)
+function M.onReload()
   if ui.calibrating then return false end
-  -- Nothing is read under a running save: the read's reply would replace the edit being saved
-  -- and clear the page's unsaved state before the save's outcome is known.
-  if ui.saving then return true end
-  local session = getSession()
-  if session then
-    loadFromSession()
-    ui.dirty = false
-    queueAccRead(false)
-  end
+  Reader.reload(ui, RECORD)
   return true
 end
 
@@ -463,7 +250,7 @@ local function calibrationResult(i18n, result, phase)
   if result == "complete" then
     message = pageText(i18n, "calibrated_message", "Accelerometer calibrated successfully and saved to EEPROM.")
     beep()
-    queueAccRead(true)
+    Reader.read(ui, RECORD, true)
   elseif result == "armed" then
     message = pageText(i18n, "calibration_armed", "Disarm the model before calibrating.")
   elseif result == "no_acc" then
@@ -506,7 +293,7 @@ local function calibrationResult(i18n, result, phase)
 end
 
 function M.onStar(ctx)
-  if ui.calibrating or ui.saving or ui.loading or ui.runtime.readPending or not ConfirmDialog then return false end
+  if ui.calibrating or Reader.isSaving(RECORD) or ui.loading or ui.runtime.readPending or not ConfirmDialog then return false end
   local i18n = ctx and ctx.i18n
   local runtime = ui.runtime
   local session = getSession()
@@ -515,7 +302,7 @@ function M.onStar(ctx)
     message = pageText(i18n, "calibration_confirm",
       "Disarm and hold the model level and still before confirming. Keep it still until completion; saving is automatic."),
     onConfirm = function()
-      if ui.runtime ~= runtime or ui.calibrating then return end
+      if ui.runtime ~= runtime or ui.calibrating or Reader.isSaving(RECORD) then return end
       if getSession() ~= session or not session or session.isConnected ~= true then
         calibrationResult(i18n, "disconnected", "check")
         return
@@ -546,9 +333,7 @@ function M.onClose()
   ui.calibrating = false
   ui.notice = nil
   ui.loading = false
-  -- A save still running carries on without the page (see queueAccWrite); the next visit starts
-  -- unblocked, and the pipeline itself refuses a second save while the first one runs.
-  ui.saving = false
+  -- A save still running carries on without the page.
   if Common and type(Common.resetPageState) == "function" then
     Common.resetPageState(ui, {
       resetLoaded = true,
@@ -558,13 +343,11 @@ function M.onClose()
   Controls = nil
   Common = nil
   MspRuntime = nil
-  AccTrimApi = nil
   StatusApi = nil
   Calibration = nil
-  LoadingOverlay = nil
   ConfirmDialog = nil
-  SavePipeline = nil
   Log = nil
+  Reader = nil
   t = nil
 end
 

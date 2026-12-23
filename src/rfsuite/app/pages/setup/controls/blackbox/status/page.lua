@@ -17,7 +17,6 @@ local MspRuntime = nil
 local DataflashSummaryApi = nil
 local SdcardSummaryApi = nil
 local DataflashEraseApi = nil
-local LoadingOverlay = nil
 local ConfirmDialog = nil
 local t = nil
 
@@ -72,7 +71,6 @@ local function ensureDeps()
   if not DataflashSummaryApi then DataflashSummaryApi = loadModule("tasks/msp/api/dataflash_summary.lua") end
   if not SdcardSummaryApi then SdcardSummaryApi = loadModule("tasks/msp/api/sdcard_summary.lua") end
   if not DataflashEraseApi then DataflashEraseApi = loadModule("tasks/msp/api/dataflash_erase.lua") end
-  if not LoadingOverlay then LoadingOverlay = loadModule("ui/loading_overlay.lua") end
   if not ConfirmDialog then ConfirmDialog = loadModule("ui/confirm_dialog.lua") end
   if not t then t = Common and Common.pageT("setup_blackbox") or nil end
 end
@@ -426,30 +424,23 @@ local function appendStatusRow(children, x, y, w, label, value)
   return rowH + 1
 end
 
-function M.build(ctx)
+function M.getViewState(requestRebuild, i18n)
   ensureDeps()
   ensureLoaded()
+  ui.runtime.requestRebuild = requestRebuild
+  if ui.loading then return "loading", ui.progress / 100, pageText(i18n, "loading_status", "Loading blackbox status...") end
+  if ui.saving then
+    return "working", ui.progress / 100, pageText(i18n, "erasing_dataflash", "Erasing dataflash..."), "@i18n(app.erasing)@"
+  end
+end
 
-  ui.runtime.requestRebuild = ctx and ctx.requestRebuild or nil
-
+function M.build(ctx)
   local children = ctx.children
   local x = ctx.x
   local y = ctx.y
   local w = ctx.w
   local h = ctx.h
   local i18n = ctx.i18n
-
-  if ui.loading or ui.saving then
-    local titleText = ui.loading and "@i18n(app.loading)@" or "@i18n(app.erasing)@"
-    local msgText = ui.loading and pageText(i18n, "loading_status", "Loading blackbox status...") or pageText(i18n, "erasing_dataflash", "Erasing dataflash...")
-    LoadingOverlay.append(children, {
-      x = x, y = y, w = w, h = h,
-      title = titleText,
-      message = msgText,
-      progress = ui.progress / 100
-    })
-    return
-  end
 
   local displayTitle = ui.baseTitle or "Status"
   local title = pageText(i18n, "title_status", displayTitle)
@@ -524,7 +515,6 @@ function M.onClose()
   DataflashSummaryApi = nil
   SdcardSummaryApi = nil
   DataflashEraseApi = nil
-  LoadingOverlay = nil
   ConfirmDialog = nil
   t = nil
 end

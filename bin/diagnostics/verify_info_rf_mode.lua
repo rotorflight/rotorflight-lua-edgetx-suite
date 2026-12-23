@@ -57,7 +57,7 @@ local crsf = {
 local modules = {
   ["lib/version.lua"] = {},
   ["tasks/msp/runtime.lua"] = { getState = function() return {} end },
-  ["app/pages/lib/async_load_ui.lua"] = {},
+  ["app/pages/lib/async_load_ui.lua"] = assert(loadfile("src/rfsuite/app/pages/lib/async_load_ui.lua"))(),
   ["lib/link_rates.lua"] = rates,
   ["lib/crsf.lua"] = crsf
 }
@@ -86,7 +86,7 @@ _G.loadScript = function(path)
 end
 
 local function loadPage()
-  return assert(loadfile(pagePath))()
+  return assert(loadfile("bin/settings_core/page_host.lua"))()(assert(loadfile(pagePath))())
 end
 
 local function readRows(page)

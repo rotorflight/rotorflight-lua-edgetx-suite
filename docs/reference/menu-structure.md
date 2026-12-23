@@ -25,7 +25,7 @@ so it matches the code it was generated from.
   an entry (`id`, `title`, `menuId`, `icon`, `row`, `col`) are left out. What a condition
   does is not explained here.
 
-**149 entries, 126 of them open a page, 108 of those pages are documented.**
+**149 entries, 126 of them open a page, 110 of those pages are documented.**
 
 ## Diagrams
 
@@ -191,13 +191,13 @@ flowchart LR
   n19 --> n21
   n22["Blackbox"]:::menu
   n15 --> n22
-  n23["Configuration"]:::undocumented
+  n23["Configuration"]:::documented
   n22 --> n23
   n24["Logging"]:::documented
   n22 --> n24
   n25["Status"]:::documented
   n22 --> n25
-  n26["Stats"]:::undocumented
+  n26["Stats"]:::documented
   n15 --> n26
   n27["Power"]:::menu
   n0 --> n27
@@ -500,10 +500,10 @@ Section `configuration`.
 | Setup &rsaquo; Controls &rsaquo; Beepers &rsaquo; Configuration | `configuration` | `setup_controls_beepers_configuration_page` | `setup/controls/beepers/configuration` | [setup/controls/beepers/configuration.md](../pages/setup/controls/beepers/configuration.md) | `lockedWhileArmed = true` |
 | Setup &rsaquo; Controls &rsaquo; Beepers &rsaquo; ESC Beacon | `dshot` | `setup_controls_beepers_dshot_page` | `setup/controls/beepers/dshot` | [setup/controls/beepers/dshot.md](../pages/setup/controls/beepers/dshot.md) | `lockedWhileArmed = true` |
 | Setup &rsaquo; Controls &rsaquo; Blackbox | `blackbox` | `blackbox_menu` | menu, 3 entries | &mdash; | &mdash; |
-| Setup &rsaquo; Controls &rsaquo; Blackbox &rsaquo; Configuration | `configuration` | `setup_controls_blackbox_configuration_page` | `setup/controls/blackbox/configuration` | **none** | `lockedWhileArmed = true` |
+| Setup &rsaquo; Controls &rsaquo; Blackbox &rsaquo; Configuration | `configuration` | `setup_controls_blackbox_configuration_page` | `setup/controls/blackbox/configuration` | [setup/controls/blackbox/configuration.md](../pages/setup/controls/blackbox/configuration.md) | `lockedWhileArmed = true` |
 | Setup &rsaquo; Controls &rsaquo; Blackbox &rsaquo; Logging | `logging` | `setup_controls_blackbox_logging_page` | `setup/controls/blackbox/logging` | [setup/controls/blackbox/logging.md](../pages/setup/controls/blackbox/logging.md) | `lockedWhileArmed = true` |
 | Setup &rsaquo; Controls &rsaquo; Blackbox &rsaquo; Status | `status` | `setup_controls_blackbox_status_page` | `setup/controls/blackbox/status` | [setup/controls/blackbox/status.md](../pages/setup/controls/blackbox/status.md) | `lockedWhileArmed = true` |
-| Setup &rsaquo; Controls &rsaquo; Stats | `stats` | `setup_controls_stats_page` | `setup/controls/stats` | **none** | `lockedWhileArmed = true` |
+| Setup &rsaquo; Controls &rsaquo; Stats | `stats` | `setup_controls_stats_page` | `setup/controls/stats` | [setup/controls/stats.md](../pages/setup/controls/stats.md) | `lockedWhileArmed = true` |
 | Setup &rsaquo; Power | `power` | `power_menu` | menu, 5 entries | &mdash; | &mdash; |
 | Setup &rsaquo; Power &rsaquo; Battery | `battery` | `setup_power_battery_page` | `setup/power/battery` | [setup/power/battery.md](../pages/setup/power/battery.md) | `lockedWhileArmed = true` |
 | Setup &rsaquo; Power &rsaquo; Alerts | `alerts` | `setup_power_alerts_page` | `setup/power/alerts` | [setup/power/alerts.md](../pages/setup/power/alerts.md) | &mdash; |

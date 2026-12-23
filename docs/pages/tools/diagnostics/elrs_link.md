@@ -81,10 +81,13 @@ including the opening probe and one started by Reload, instead of leaving the bu
 until disarm. Reload is refused while armed, as on every flight-controller page. After disarm the refusal clears
 and the buttons are available; press *Probe* to start a fresh read.
 
-If another flight controller has given its id since the page was opened, or the one that is there
-does not give one, a sync stops as well, and the Status row reads *Write failed*: the settings read
-before can be the first one's. Open the page again and sync then. Until that is known, for a moment
-after the link is back, a sync goes on.
+The ELRS-to-RF sync reads the full flight-controller telemetry configuration again, changes only
+its link fields and uses the shared save to check identity before writing and storing them. A
+configuration read before the first identity was known needs a fresh read when that identity
+arrives. Another save that is running is waited for, up to 30 seconds. One that takes longer, an
+unanswered identity check or another flight controller stops the sync;
+the Status row reports the failure. Leaving the page stops its remaining FC writes. Run a fresh
+sync after opening the page on the intended flight controller.
 
 The Status row reads *Unavailable while armed* for as long as the model is armed, and shows what
 the page last did again once it is disarmed.

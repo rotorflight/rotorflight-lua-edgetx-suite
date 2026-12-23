@@ -14,7 +14,6 @@ local Palette = _G.rfsuite and _G.rfsuite.palette or (_G.rfsuite and _G.rfsuite.
 local Common = nil
 local MspRuntime = nil
 local TelemetryApi = nil
-local LoadingOverlay = nil
 local t = nil
 
 local SENSOR_CATALOG = {
@@ -131,7 +130,6 @@ local function ensureDeps()
   if not Common then Common = loadModule("app/pages/settings/common.lua") end
   if not MspRuntime then MspRuntime = loadModule("tasks/msp/runtime.lua") end
   if not TelemetryApi then TelemetryApi = loadModule("tasks/msp/api/telemetry_config.lua") end
-  if not LoadingOverlay then LoadingOverlay = loadModule("ui/loading_overlay.lua") end
   if not t then t = Common and Common.pageT("diagnostics_validate_sensors") or nil end
 end
 
@@ -376,10 +374,16 @@ function M.isPageOpen()
   return true
 end
 
-function M.build(ctx)
+function M.getViewState(requestRebuild, i18n)
   ensureDeps()
-  state.rebuild = ctx.requestRebuild
+  state.rebuild = requestRebuild
   ensureLoaded()
+  if state.loading then
+    return "loading", state.progress, pageText(i18n, "loading_message", "Reading telemetry config")
+  end
+end
+
+function M.build(ctx)
   refreshRows()
 
   local children = ctx.children
@@ -440,18 +444,6 @@ function M.build(ctx)
         filled = true
       }
     end
-  end
-
-  if state.loading and LoadingOverlay then
-    LoadingOverlay.append(children, {
-      x = x,
-      y = y,
-      w = w,
-      h = h,
-      title = pageText(ctx.i18n, "loading_title", "Loading"),
-      message = pageText(ctx.i18n, "loading_message", "Reading telemetry config"),
-      progress = state.progress
-    })
   end
 end
 
@@ -514,7 +506,6 @@ function M.closePage()
   Common = nil
   MspRuntime = nil
   TelemetryApi = nil
-  LoadingOverlay = nil
   t = nil
 end
 
