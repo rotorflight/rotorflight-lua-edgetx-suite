@@ -47,6 +47,7 @@ bit32 = {
 local CORE = "/SCRIPTS/RFSUITE/core/"
 local PASS_TICKS = 5     -- 50 ms a cycle
 local ROW_TICKS = 20     -- the flight controller's adjustment row, every 200 ms here
+local SLOW_TICKS = 300   -- ... or as it really comes with opts.slow: at once when changed, else every 3 s
 
 local function newWorld(opts)
   opts = opts or {}
@@ -99,7 +100,8 @@ local function newWorld(opts)
     loadScript(CORE .. "lib/require.lua")()
     local tasks = loadScript(CORE .. "tasks/events/telemetry_bg/tasks.lua")()
     script = { run = tasks.wakeup }
-    w.linkLost = tasks.reset
+    -- From here on tasks/events/runtime.lua does not wake the pass until the link is back.
+    w.linkLost = function() tasks.reset(); w.asleep = true end
   else
     script = assert(loadfile("src/functions/rfsbg.lua"))()
   end
@@ -107,11 +109,13 @@ local function newWorld(opts)
   -- `s` seconds with the link up and the flight controller sending its adjustment row.
   function w:fly(s, fun, val)
     self.rssi = 80
+    self.asleep = nil
+    if opts.slow and ((fun or 0) ~= self.adj[1] or (val or 0) ~= self.adj[2]) then self.nextRow = 0 end
     self.adj = { fun or 0, val or 0 }
     for _ = 1, math.floor(s * 100 / PASS_TICKS + 0.5) do
       self.ticks = self.ticks + PASS_TICKS
       if self.ticks >= self.nextRow then
-        self.nextRow = self.ticks + ROW_TICKS
+        self.nextRow = self.ticks + (opts.slow and SLOW_TICKS or ROW_TICKS)
         self.frameId = (self.frameId + 1) % 256
         local f, v = self.adj[1], self.adj[2]
         self.frames[#self.frames + 1] = { 0xC8, 12, self.frameId, 0x12, 0x20, f >> 8, f & 0xFF,
@@ -125,7 +129,7 @@ local function newWorld(opts)
     self.rssi = 0
     for _ = 1, math.floor(s * 100 / PASS_TICKS + 0.5) do
       self.ticks = self.ticks + PASS_TICKS
-      script.run()
+      if not self.asleep then script.run() end
     end
   end
   -- `s` seconds in which the radio does not call the script.
@@ -178,16 +182,41 @@ do
   check(w:said(42) == 2, "pack changed while the report stood: announced again", w:said(42))
 end
 
-for _, widget in ipairs({ false, true }) do
-  local w = newWorld({ widget = widget })
+for _, case in ipairs({ { false, false }, { true, false }, { false, true }, { true, true } }) do
+  local widget, slow = case[1], case[2]
+  local label = (widget and "dashboard, " or "") .. (slow and "a row every 3 s, " or "")
+  local w = newWorld({ widget = widget, slow = slow })
+  firstPack(w)
+  w:lost(2.1)
+  if widget then w.linkLost() end
+  w:lost(6)
+  w:newPack()
+  w.nextRow = 0
+  w:fly(3, 5, 42)
+  check(w:said(42) == 2, label .. "pack changed, the same adjustment is the first report: announced", w:said(42))
+
+  -- A different one in the gap, then a third: each is said once.
+  w = newWorld({ widget = widget, slow = slow })
+  firstPack(w)
+  w:lost(2.1)
+  if widget then w.linkLost() end
+  w:lost(0.9)
+  w:fly(2.6, 5, 43)
+  w:fly(3, 5, 44)
+  w:fly(3)
+  check(w:said(43) == 1 and w:said(44) == 1, label .. "two adjustments after a dropout are said once each",
+    w:said(43) .. "/" .. w:said(44))
+end
+
+-- The link goes a second time before anything was reported.
+do
+  local w = newWorld()
   firstPack(w)
   w:lost(3)
-  if widget then w.linkLost() end
-  w:lost(5)
-  w:newPack()
-  w:fly(3, 5, 42)
-  check(w:said(42) == 2, (widget and "dashboard, " or "")
-    .. "pack changed, the same adjustment is the first report: announced", w:said(42))
+  w:fly(0.05, 5, 42)
+  w:lost(3)
+  w:fly(1.5, 5, 43)
+  check(w:said(42) == 1 and w:said(43) == 1, "the link goes twice: a new adjustment is announced", w:said(42) .. "/" .. w:said(43))
 end
 
 do
@@ -229,7 +258,8 @@ for _, widget in ipairs({ false, true }) do
   check(w:said(43) == 1, (widget and "dashboard, " or "") .. "an adjustment made during a gap of 3 s is announced", w:said(43))
   w:fly(3)
   w:fly(3, 5, 43)
-  check(w:said(43) == 2, (widget and "dashboard, " or "") .. "... and is new again after the link was lost once", w:said(43))
+  -- The rule inside one connection, which this leaves alone: a repeat with only a 0 in between is no change.
+  check(w:said(43) == 1, (widget and "dashboard, " or "") .. "... and repeated on the same link it is not said again", w:said(43))
 end
 
 -- The link is back within the pass that ends the old session, and brings a new adjustment with it.

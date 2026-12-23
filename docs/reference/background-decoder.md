@@ -77,9 +77,9 @@ just added.
   failed before the log was open, which leaves no line.
 - **A lost link starts it afresh.** Once the link has been down for two seconds, the same time the
   dashboard waits, it forgets the last adjustment and its frame counts, so the first adjustment on the
-  next pack is announced even where it repeats the last one. A shorter gap changes nothing, and an
-  adjustment that is still being reported after a longer one is not announced again. After a tool was
-  open for that long the announcements start afresh too, since the pack may have been changed meanwhile.
+  next pack is announced even where it repeats the last one. A shorter gap changes nothing, and
+  after a longer one an adjustment that the flight controller is still reporting from before it (it does
+  so for three seconds) is not announced again. After a tool was open for that long the announcements start afresh too, since the pack may have been changed meanwhile.
 - **It cannot be seen from the suite if it is configured as a global function** rather than on
   the model. The radio offers no way for a script to read the global special functions, so a
   background decoder installed there is invisible to the check above.

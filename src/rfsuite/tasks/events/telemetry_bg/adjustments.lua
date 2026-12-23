@@ -337,15 +337,15 @@ function M.wakeup()
   local functionId, value = report[1], report[2]
   if functionId == nil or value == nil then return end
 
-  if state.forgetAtIdle and now >= state.forgetAt then
-    -- What stands here is still the report from before the loss, unless a new one has just come: that one
-    -- differs, or it is the same step made again and says so with its next row.
+  -- The first report decoded after a lost link (M.linkLost): the one that stood when it went, a 0 or
+  -- another flight controller's, or a new one.
+  if state.forgetAtIdle then
     local same = functionId == state.functionId and value == state.value
-    state.functionId, state.value, state.forgetAtIdle, state.idleSeen = nil, nil, false, true
-    if same then
-      suite.adjustmentReport = nil
-      return
+    if same and now < state.forgetAt then return end
+    if same or functionId == 0 then
+      state.functionId, state.value, state.idleSeen = nil, nil, true
     end
+    state.forgetAtIdle = false
   end
 
   -- Nothing is being adjusted. Do not announce, and do not remember it as a change either --
@@ -353,9 +353,6 @@ function M.wakeup()
   -- spurious "0" after every one of them.
   if functionId == 0 then
     state.idleSeen = true
-    if state.forgetAtIdle then
-      state.functionId, state.value, state.forgetAtIdle = nil, nil, false
-    end
     return
   end
 
@@ -416,6 +413,7 @@ end
 -- REPORT_OVER_SECONDS have gone by: reported unchanged after a dropout it is the same one and says
 -- nothing, while a different one is new.
 function M.linkLost()
+  if state.forgetAtIdle then return end -- gone again before anything was reported
   local suite = _G.rfsuite
   local report = suite and suite.adjustmentReport
   if type(report) == "table" and report[1] ~= nil and report[1] ~= 0 and state.functionId ~= nil then
@@ -423,6 +421,8 @@ function M.linkLost()
     state.functionChanged, state.valueChanged, state.changedAt = false, false, nil
     state.forgetAtIdle = true
     state.forgetAt = nowSeconds() + REPORT_OVER_SECONDS
+    -- Put away, so that what stands there next was decoded after the loss.
+    suite.adjustmentReport = nil
     return
   end
   M.reset()
