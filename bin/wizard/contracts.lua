@@ -3003,7 +3003,7 @@ return function(h)
     -- The firmware's own values, 1500 us and 333 Hz, match no tail type and are nobody's choice.
     local w=world();settle(w);w.step=7;w.data.mixer_config.tail_rotor_mode=0
     local servo=w.data.servo_configurations.servos[3]
-    servo.mid,servo.rate=1500,333
+    w.checks.tailServoKept=nil;servo.mid,servo.rate=1500,333
     local c=step(w,"servoType");local tail=c[2].rows[2]
     eq(tail.get(),0,"S07 the factory values open on Not set")
     check(string.find(c[2].caption(),L.servoNoType,1,true)~=nil,"S07 the caption names no type")
@@ -3012,14 +3012,14 @@ return function(h)
     eq(item.values[item.get()],L.notSet,"S07 the list shows Not set")
     servo.rate=250;eq(tail.get(),#tail.values,"S07 a frame rate set by hand reads Custom")
     servo.mid,servo.rate=1520,333;eq(tail.get(),#tail.values,"S07 another centre reads Custom")
-    servo.mid,servo.rate=1500,333;w.checks.unplugged=true
+    w.checks.tailServoKept=nil;servo.mid,servo.rate=1500,333;w.checks.unplugged=true
     w.buildRequested=nil
     item.set(4);eq(servo.rate,560,"S07 a type is chosen from the same list");eq(tail.get(),3,"S07 the chosen type is shown")
     check(w.buildRequested,"S07 the placeholder leaves the list with the choice")
-    servo.mid,servo.rate=1500,333;w.buildRequested=nil
+    w.checks.tailServoKept=nil;servo.mid,servo.rate=1500,333;w.buildRequested=nil
     tail.set(1);eq(servo.rate,200,"S07 a type of the same band is chosen")
     check(w.buildRequested,"S07 the placeholder leaves the list there, too")
-    servo.mid,servo.rate=1500,333;w.buildRequested=nil
+    w.checks.tailServoKept=nil;servo.mid,servo.rate=1500,333;w.buildRequested=nil
     c[2].rows[3].set(300);check(w.buildRequested,"S07 a rate set by hand takes the placeholder away")
     w.buildRequested=nil;c[2].rows[3].set(280);check(not w.buildRequested,"S07 the next rate builds nothing")
   end)
@@ -3087,7 +3087,7 @@ return function(h)
       {2,460,780,"modelPreparationShort","modelPreparationAlone","finishSafetyShort","throttleQuick","throttleAutoText","rescueHelp","trainerHelp","plugServosShort",
         "telemetryBatteryHint","connectBatteryHint","fullThrottleShort","stepChanged","receiverDoneHint"},
       {2,354,630,"armHelp"},
-      {1,460,780,"switchToOn","armRequired","pendingRestart","throttleSwitchRange"},
+      {1,460,780,"tailServoTypeMissing","swashServoTypeMissing","switchToOn","armRequired","pendingRestart","throttleSwitchRange"},
       {1,230,270,"rpmSetPoles","rpmNeedsDshot","rpmAfterReboot","rpmFcMissing","rpmFcFast","rpmConfigured","rpmMissing","armRequired"},
     }
     for _,locale in ipairs({"en","de"}) do
@@ -5018,6 +5018,7 @@ return function(h)
             if active and item.type=="button" and type(item.text)=="function" and
               item.text()=="@i18n(app.modules.helicopter_setup.no)@" then item.press() end
             if active and item.type=="toggle" and item.get and not item.get() and not settingSwitch(ctx.children,item) then item.set(true) end
+            if active then h.chooseServo(item) end
             local caption=type(item.text)=="function" and item.text() or item.text
             local shown=type(item.visible)~="function" or item.visible()
             if active and shown and item.type=="button" and (caption=="@i18n(app.modules.helicopter_setup.servoTestUp)@" or
@@ -6218,6 +6219,99 @@ return function(h)
     end
     local w=menuSettle(h.beginWorld({menu={getCurrentMenuId=function() return "helicopter_setup_page" end}}))
     eq(w.cards[1].summary,L.modelPreparationShort,"MODEL Complete setup")
+  end)
+  case("S17-S18.alone-ask-for-the-motor-too",function()
+    for _,way in ipairs({"alone","jumped"}) do
+      for _,step in ipairs({17,18}) do
+        local tag="S"..step.." "..way..": "
+        local w
+        if way=="alone" then w=openMenu(string.format("helicopter_setup_step_%02d_page",step))
+        else w=openMenu("helicopter_setup_page");w:openStepMenu();w:jumpToStep(step);menuSettle(w) end
+        check(w.preparationCard,tag.."the preparation card comes first")
+        local rows=w.cards[1].rows
+        eq(rows[1].label,L.motorUnplugged,tag.."it asks for the motor")
+        eq(rows[2] and rows[2].label,L.bladesRemoved,tag.."and for the blades")
+        eq(rows[3] and rows[3].label,L.servoSettingsChecked,tag.."and for the servo settings")
+        for missing=1,#rows do
+          for i,row in ipairs(rows) do row.set(i==missing and 1 or 2) end
+          w:next();menuSettle(w)
+          check(w.preparationCard and next(w.holds)==nil,tag.."answer "..missing.." missing: nothing opens or moves")
+        end
+        confirmCard(w)
+        check(not w.preparationCard,tag.."all answers open the step")
+      end
+    end
+  end)
+  case("S07.waits-for-a-tail-servo-choice",function()
+    local function visit(mid,rate,other)
+      local w=openStep("alone",7)
+      w.data.mixer_config.tail_rotor_mode=0
+      local servo=w.data.servo_configurations.servos[3]
+      servo.mid,servo.rate=mid,rate
+      if other then w.data.servo_configurations.servos[0].rate=other end
+      w.buildRequested=true;w:rebuild();menuSettle(w)
+      w.card=#w.cards
+      return w,servo,w.cards[#w.cards].rows
+    end
+    local w,servo,rows=visit(1500,333)
+    eq(rows[2].label,L.tailServo,"S07 the tail card closes the step")
+    w:next();menuSettle(w)
+    eq(w.step,7,"S07 the firmware's own values hold the step")
+    eq(w.message,L.tailServoTypeMissing,"S07 the status line says what is missing")
+    rows[2].set(2);menuSettle(w);w.card=#w.cards;w:next();menuSettle(w)
+    eq(w.step,8,"S07 a type moves on");eq(servo.rate,333,"S07 the chosen type is kept")
+    w,servo,rows=visit(1500,333);rows[3].set(300);rows[3].set(333);menuSettle(w);w.card=#w.cards;w:next();menuSettle(w)
+    eq(w.step,8,"S07 a frame rate set by hand moves on, also back at 333 Hz")
+    -- A pilot who sets up a helicopter again is not held: whatever he set before counts.
+    for _,own in ipairs({{1500,250},{1520,333},{1520,200},{760,560},{1500,334}}) do
+      w=visit(own[1],own[2]);w:next();menuSettle(w)
+      eq(w.step,8,"S07 stored "..own[1].." us at "..own[2].." Hz counts as chosen")
+    end
+    w=visit(1520,200,50);w:next();menuSettle(w)
+    eq(w.step,8,"S07 cyclic servos that differ hold nothing")
+    -- Exactly the firmware's values on purpose: Custom keeps them.
+    w,servo,rows=visit(1500,333);local list=rows[2]
+    list.set(#list.values);menuSettle(w)
+    eq(w.cards[#w.cards].rows[2].get(),#list.values,"S07 Custom is shown once it was chosen")
+    check(servo.mid==1500 and servo.rate==333 and not w.dirty.servo_configurations,"S07 Custom changes nothing")
+    w.card=#w.cards;w:next();menuSettle(w)
+    eq(w.step,8,"S07 Custom moves on")
+    w=visit(1500,333);w.data.mixer_config.tail_rotor_mode=1
+    w.buildRequested=true;w:rebuild();menuSettle(w);w.card=#w.cards;w:next();menuSettle(w)
+    eq(w.step,8,"S07 a motorised tail has nothing to choose")
+  end)
+  case("S07.waits-for-a-swash-servo-choice",function()
+    local function visit(mid,rate,w)
+      w=w or openStep("alone",7)
+      for i=0,2 do local servo=w.data.servo_configurations.servos[i];servo.mid,servo.rate=mid,rate end
+      w.card,w.buildRequested=1,true;w:rebuild();menuSettle(w)
+      return w,w.data.servo_configurations.servos,w.cards[1].rows
+    end
+    local w,servos,rows=visit(1500,333)
+    eq(rows[2].label,L.cyclicServos,"S07 the swash card opens the step")
+    eq(rows[2].get(),0,"S07 an untouched swash reads Not set, although Hi-end digital fits it")
+    check(string.find(w.cards[1].caption(),L.servoNoType,1,true)~=nil and w.cards[1].servoPicture()==nil,"S07 and no type is named or pictured")
+    w:next();menuSettle(w)
+    check(w.card==1 and w.message==L.swashServoTypeMissing,"S07 Continue waits and says for what")
+    rows[2].set(3);menuSettle(w)
+    for i=0,2 do eq(servos[i].mid,1520,"S07 the type sets its centre on servo "..(i+1));eq(servos[i].rate,333,"S07 and its rate") end
+    eq(w.cards[1].rows[2].get(),3,"S07 the chosen type is shown")
+    w:next();menuSettle(w);eq(w.card,2,"S07 the type opens the next card")
+    -- What the type wrote is told from the firmware's values on every later visit.
+    w=visit(1520,333);eq(w.cards[1].rows[2].get(),3,"S07 a stored Hi-end digital is a choice")
+    w:next();menuSettle(w);eq(w.card,2,"S07 and holds nothing")
+    for _,own in ipairs({{1500,50},{1500,165},{1512,333},{760,560},{1500,250}}) do
+      w=visit(own[1],own[2]);w:next();menuSettle(w)
+      eq(w.card,2,"S07 a swash stored with "..own[1].." us at "..own[2].." Hz counts as chosen")
+    end
+    w,servos,rows=visit(1500,333);servos[1].rate=165;w:next();menuSettle(w)
+    eq(w.card,2,"S07 swash servos that differ hold nothing")
+    w,servos,rows=visit(1500,333);rows[2].set(#rows[2].values);menuSettle(w)
+    eq(w.cards[1].rows[2].get(),#rows[2].values,"S07 Custom is shown once it was chosen")
+    check(servos[0].mid==1500 and servos[0].rate==333 and not w.dirty.servo_configurations and not w.rebootPending,"S07 Custom changes nothing")
+    w:next();menuSettle(w);eq(w.card,2,"S07 Custom moves on")
+    w,servos,rows=visit(1500,333);rows[3].set(120);menuSettle(w);w:next();menuSettle(w)
+    eq(w.card,2,"S07 a rate set by hand moves on")
   end)
   case("S15.motor-unplugged-holds-the-step",function()
     -- Walked into from Control directions, the step's own first card asks for the motor.

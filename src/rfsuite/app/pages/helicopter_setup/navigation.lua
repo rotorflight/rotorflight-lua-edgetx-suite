@@ -202,13 +202,20 @@ function M.attach(w, ctx)
     self.card,self.modelPreparationCard=1,true
     return true
   end
-  function w:measuringStep() return self.step == 15 or self.step == 16 end
+  -- What a step opened on its own asks before it starts, in the order of its rows. Level and Blade pitch may take
+  -- the blades to measure, so they ask for the motor instead; Tail and Gyro ask for both.
+  local QUESTIONS = { blades = "bladesRemoved", unplugged = "servosUnplugged", motorUnplugged = "motorUnplugged",
+    servoSettings = "servoSettingsChecked" }
+  function w:preparationKeys()
+    if self.step < 10 then return { "blades", "unplugged" } end
+    if self.step == 15 or self.step == 16 then return { "motorUnplugged", "servoSettings" } end
+    if self.step == 17 or self.step == 18 then return { "motorUnplugged", "blades", "servoSettings" } end
+    return { "blades", "servoSettings" }
+  end
   function w:buildPreparation()
     if self:standalonePreparation() and not self.preparationDone then
-      -- Measuring blade pitch may take the blades, so these two ask for the motor to be off instead.
-      local rows = { self:measuringStep() and self:check("motorUnplugged", self.L.motorUnplugged) or self:check("blades", self.L.bladesRemoved) }
-      rows[2] = self.step < 10 and self:check("unplugged", self.L.servosUnplugged) or
-        self:check("servoSettings", self.L.servoSettingsChecked)
+      local rows = {}
+      for i, key in ipairs(self:preparationKeys()) do rows[i] = self:check(key, self.L[QUESTIONS[key]]) end
       if self.logTrace then self:log("trace", "preparation card, step %s", self.step) end
       self.cards = {self:cardDef(self.L.prepareStep, self.L.prepareStepHint, rows)}
       self.card, self.preparationCard = 1, true
@@ -218,7 +225,7 @@ function M.attach(w, ctx)
   end
   function w:preparationComplete()
     if self.preparationCard then
-      return self:ack(self:measuringStep() and "motorUnplugged" or "blades") and self:ack(self.step < 10 and "unplugged" or "servoSettings")
+      for _, key in ipairs(self:preparationKeys()) do if not self:ack(key) then return false end end
     end
     return true
   end

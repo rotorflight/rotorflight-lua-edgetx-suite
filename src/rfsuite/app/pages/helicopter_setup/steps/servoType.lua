@@ -24,12 +24,26 @@ return function(w)
   -- w:servos() builds a new list, too costly for a getter the screen calls on every refresh.
   local members = { [false] = {}, [true] = {} }
   for _, index in ipairs(w:servos()) do local list = members[index == 3]; list[#list + 1] = index end
+  -- The firmware's own values, 1500 us at 333 Hz, are no choice of the pilot's, on the swash as on the tail, although they
+  -- fit a type of the swash. The list opens on its placeholder until a type or a frame rate is set, and the card
+  -- waits for that: a rate the servo is not made for can destroy it. A pilot who wants exactly these values says
+  -- so with Custom. Any other stored setting counts as chosen.
+  local KEPT = { [true] = "tailServoKept", [false] = "swashServosKept" }
+  local function untouched(tail)
+    if w.checks[KEPT[tail]] or #members[tail] == 0 then return false end
+    for _, index in ipairs(members[tail]) do
+      local s = w.data.servo_configurations.servos[index]
+      if s.mid ~= 1500 or s.rate ~= 333 then return false end
+    end
+    return true
+  end
   local function apply(tail, kind)
     if not w.checks.unplugged then w.message = L.confirmCheck; return end
     local preset = TYPES[group(tail)][kind]
     if not preset then w.message=L.servoHzQuick;return end
     if w.logDebug then w:log("debug", "servo type %s on %s", preset.key, group(tail)) end
     local bandChanged
+    local fresh = untouched(tail)
     for _, index in ipairs(members[tail]) do
       do
         local servo = w.data.servo_configurations.servos[index]
@@ -39,6 +53,8 @@ return function(w)
           servo.mid, servo.min, servo.max = narrow and 760 or 1520, narrow and -250 or -700, narrow and 250 or 700
           servo.rneg, servo.rpos = narrow and 250 or 500, narrow and 250 or 500
         end
+        -- On an untouched servo the type sets its centre as well; a centre trimmed since stays.
+        if fresh then servo.mid = preset.mid end
         if servo.rate ~= preset.rate then w.rebootPending = true end
         servo.rate = preset.rate
       end
@@ -73,16 +89,6 @@ return function(w)
     end
     return first ~= nil
   end
-  -- The firmware's own values match no tail type. They are no choice of the pilot's, so the list opens on
-  -- its placeholder until a type or a frame rate is set.
-  local function untouched(tail)
-    if not tail then return false end
-    for _, index in ipairs(members[tail]) do
-      local s = w.data.servo_configurations.servos[index]
-      if s.mid ~= 1500 or s.rate ~= 333 then return false end
-    end
-    return true
-  end
   -- Custom is always listed: it is what servos matching no type show, a hand-set frame rate
   -- among them; picking it changes nothing. Servos that differ open on the neutral placeholder.
   local function row(tail, label)
@@ -92,13 +98,19 @@ return function(w)
     local custom = #values
     return { kind = "choice", label = label, enabled = unplugged, values = values, allowUnset = true,
       get = function()
+        if untouched(tail) then return 0 end
         local kind = current(tail)
-        if kind == 0 and uniform(tail) and not untouched(tail) then return custom end
+        if kind == 0 and uniform(tail) then return custom end
+        -- Kept on purpose, the firmware's values read Custom, not the type they happen to fit.
+        if w.checks[KEPT[tail]] == "values" then return custom end
         return kind
       end,
       set = function(v)
         local fresh = untouched(tail)
         if v < custom and values[v] then apply(tail, v) end
+        if v == custom then
+          if fresh then w.checks[KEPT[tail]] = "values" end
+        elseif values[v] and unplugged() then w.checks[KEPT[tail]] = true end
         -- The placeholder leaves the list with the first choice.
         if fresh and not untouched(tail) then w.buildRequested = true; w:rebuild() end
       end }
@@ -119,6 +131,7 @@ return function(w)
           local servo = w.data.servo_configurations.servos[index]
           if servo.rate ~= v then servo.rate = v; w.rebootPending = true end
         end
+        w.checks[KEPT[tail]] = true
         w:touch("servo_configurations", false, true)
         if w.refreshPulse then w.refreshPulse() end
         -- The type list shows its placeholder for the firmware's own values alone.
@@ -128,7 +141,8 @@ return function(w)
   -- The type to picture: the matched one, or for a hand-set rate the nearest type of its band.
   local function shownType(tail)
     local kind = current(tail)
-    if kind > 0 or not uniform(tail) or untouched(tail) then return TYPES[group(tail)][kind] end
+    if untouched(tail) then return nil end
+    if kind > 0 or not uniform(tail) then return TYPES[group(tail)][kind] end
     local first = w.data.servo_configurations.servos[members[tail][1]]
     local best, diff
     for _, preset in ipairs(TYPES[group(tail)]) do
@@ -149,7 +163,7 @@ return function(w)
       local key = (kind * 10000 + first.rate) * 10000 + first.mid
       if key ~= shownKey then
         local preset = TYPES[group(tail)][kind]
-        local name = preset and preset.name or uniform(tail) and not untouched(tail) and L.servoCustom or L.servoNoType
+        local name = untouched(tail) and L.servoNoType or w.checks[KEPT[tail]] == "values" and L.servoCustom or preset and preset.name or uniform(tail) and L.servoCustom or L.servoNoType
         local values = string.format(L.servoSpec, first.mid, first.rate)
         shownKey, long, short = key, name .. "\n" .. values, name .. "  " .. values
       end
@@ -187,6 +201,7 @@ return function(w)
       local rows={w:check("unplugged",L.servosUnplugged),row(tail,tail and L.tailServo or L.cyclicServos),rateRow(tail),geometryRow(indices)}
       local card=w:cardDef(tail and L.tailServo or L.cyclicServos,L.servoHzHint.."\n"..L.geometryHint,rows,nil,"pulses")
       card.summary=function() return unplugged() and L.servoCardQuick or L.servoUnpluggedRequired end
+      card.missing=function() return untouched(tail) and (tail and L.tailServoTypeMissing or L.swashServoTypeMissing) or nil end
       card.servoIndex,card.servoIndices=indices[1],indices
       local text = captions(tail, indices)
       card.caption, card.captionShort = function() return text(false) end, function() return text(true) end

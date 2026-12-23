@@ -814,6 +814,12 @@ function M.new(runtime, transport, mathModule, labels)
     end
     -- A card may name a confirmation the cards after it depend on.
     if card and card.requires and not self:ack(card.requires) then return end
+    -- Or say itself what is still missing on it.
+    local missing = card and card.missing and card.missing()
+    if missing then
+      if self.logInfo then self:log("info", "%s card %s waits: %s", STEPS[self.step], self.card, missing) end
+      self.message = missing; return
+    end
     if self.card < #self.cards then self:navigate(self.step, self.card + 1); return end
     if self.validate and not self.validate() then
       if self.logDebug then self:log("debug", "next refused on %s", STEPS[self.step]) end

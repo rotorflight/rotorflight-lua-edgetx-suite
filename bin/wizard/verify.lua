@@ -202,6 +202,16 @@ L.steps = { L.sensors,L.receiver,L.modeSwitches,L.profiles,L.rates,L.swash,L.ser
 local rawLabels = load(PATH .. "labels.lua")
 -- Settings drawn as switches; the label drawn just before a switch names it.
 local SETTING_SWITCHES = { geometryCorrection=true, bidirectionalDshot=true, rescueEnable=true, rescueFlip=true }
+-- The simulated board has the firmware's own servo values, and Servo type asks about them. A walk keeps them
+-- with Custom, the last entry.
+local function chooseServo(item)
+  if item.type ~= "choice" or type(item.set) ~= "function" or type(item.values) ~= "table" then return end
+  local first = item.values[1]
+  local swash = item.title == "@i18n(app.modules.helicopter_setup.cyclicServos)@" or item.title == L.cyclicServos
+  local tail = item.title == "@i18n(app.modules.helicopter_setup.tailServo)@" or item.title == L.tailServo
+  if type(first) ~= "string" or not (swash or tail) then return end
+  if first == "@i18n(app.modules.helicopter_setup.notSet)@" or first == L.notSet then item.set(#item.values) end
+end
 local function settingSwitch(children, item)
   for j, it in ipairs(children) do
     if it == item then
@@ -1228,6 +1238,7 @@ for _=1,5000 do
       if not pausedModelChoice then ticks=ticks+400;pausedModelChoice=true end
       measure("page input",function() item.set(true) end)
     end
+    if active then measure("page input",function() chooseServo(item) end) end
     if active and item.type=="choice" and item.set and
       (item.title==L.modelChecked or item.title=="@i18n(app.modules.helicopter_setup.modelChecked)@") and
       not pausedModelChoice then
@@ -1468,7 +1479,7 @@ local function contractWorld()
 end
 local contractCases=assert(loadfile("bin/wizard/contracts.lua"))()({
   world=contractWorld,load=load,H=H,L=L,q=q,check=check,eq=eq,pump=pump,measure=measure,api=api,stepNames=steps,
-  settingSwitch=settingSwitch,
+  settingSwitch=settingSwitch,chooseServo=chooseServo,
   fixtures=fixtures,advance=function(value) ticks=ticks+value end,
   beginWorld=beginWorld,mutation=mutation,
   setServoCount=function(count) statusServoCount=count end,
