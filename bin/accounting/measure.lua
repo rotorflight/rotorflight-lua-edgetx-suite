@@ -967,8 +967,22 @@ local function openToolPageActual(theme, menuId, pagePath, pad, counted, fault, 
   -- wrapper hooks the build alone, and both read the same instructions.
   local builds = { worst = 0, count = 0, declared = nil }
   local pageBuild
+  -- The host asks a page for its state before each build (docs/reference/page-states.md). An answer is drawn by
+  -- the host and is then all the page had to do for that build; without one its cost is the build's.
+  local asked = 0
+  local function answered(hooked, before, view, ...)
+    asked = tally - before
+    if not hooked then debug.sethook() end
+    if view then
+      builds.count = builds.count + 1
+      if asked > builds.worst then builds.worst = asked end
+      asked = 0
+    end
+    return view, ...
+  end
   local function measured(hooked, before, ...)
-    local spent = tally - before
+    local spent = asked + tally - before
+    asked = 0
     if not hooked then debug.sethook() end
     builds.count = builds.count + 1
     if spent > builds.worst then builds.worst = spent end
@@ -989,6 +1003,14 @@ local function openToolPageActual(theme, menuId, pagePath, pad, counted, fault, 
           local hooked = debug.gethook() ~= nil
           if not hooked then debug.sethook(bill, "", 1) end
           return measured(hooked, tally, build(...))
+        end
+        local viewState = module.getViewState
+        if type(viewState) == "function" then
+          module.getViewState = function(...)
+            local hooked = debug.gethook() ~= nil
+            if not hooked then debug.sethook(bill, "", 1) end
+            return answered(hooked, tally, viewState(...))
+          end
         end
       end
       return module
@@ -1996,7 +2018,9 @@ do
 
   -- The per-model store, as the widget reads it.
   --
-  -- Written after the settle, and written where the MSP runtime keeps it rather than only on the
+  -- Read after writing an actual file on the isolated card, by the same model store used at
+  -- connection. The idle suggested-functions save needs the accepted file and its path.
+  -- Published where the MSP runtime keeps it rather than only on the
   -- session: that runtime republishes its own copy onto the session on every publish, so a store
   -- put only on the session is overwritten by the next one and the overlay measures as switched
   -- off -- which is what a first run of this driver did, silently, with a zero in the row.
@@ -2008,14 +2032,13 @@ do
       step = 5, step_headspeed = 50
     }
   }
-  _G.rfsuite.session.modelPreferences = store
-  do
-    local Msp = World.require("tasks/msp/runtime.lua")
-    local mspState = (type(Msp) == "table" and type(Msp.getState) == "function") and Msp.getState() or nil
-    if type(mspState) == "table" and type(mspState.values) == "table" then
-      mspState.values.modelPreferences = store
-    end
-  end
+  local ModelPreferences = World.require("lib/model_preferences.lua")
+  local mcuId = assert(_G.rfsuite.session.mcu_id, "accounting: tuning model is unidentified")
+  assert(ModelPreferences.saveByMcuId(mcuId, store), "accounting: tuning model file could not be written")
+  local accepted, path = ModelPreferences.loadByMcuId(mcuId, true)
+  assert(path and accepted.modelStoreRead == true, "accounting: tuning model file could not be read")
+  local Msp = World.require("tasks/msp/runtime.lua")
+  Msp.setModelPreferences(accepted, path)
 
   -- From here on the flight controller answers between passes rather than inside the push, and
   -- the link is held at one pass's worth of telemetry. Both are properties of this check rather

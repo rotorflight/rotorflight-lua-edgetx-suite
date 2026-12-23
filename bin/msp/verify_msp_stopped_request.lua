@@ -47,18 +47,18 @@ local function flush(common)
   end
 end
 
-local requests = {
+local whole = {
   { name = "one byte", command = 210, payload = { 130 } },
   { name = "several frames", command = 202, payload = { 11, 12, 13, 14, 15, 16, 17, 18, 19, 20 } },
 }
 for _, version in ipairs({ 2, 3 }) do
-  for _, request in ipairs(requests) do
+  for _, request in ipairs(whole) do
     local label = "version " .. version .. ", " .. request.name
-    local whole = new("crsf")
-    whole.setProtocolVersion(version)
+    local first = new("crsf")
+    first.setProtocolVersion(version)
     sent = {}
-    whole.sendRequest(request.command, request.payload, { write = true })
-    flush(whole)
+    first.sendRequest(request.command, request.payload, { write = true })
+    flush(first)
     local expected = table.concat(sent, " | ")
     check(#sent > 0, label .. ": the control goes out")
 
@@ -89,6 +89,39 @@ for _, version in ipairs({ 2, 3 }) do
     end
   end
 end
+-- The real queue in front of it: a pass stopped anywhere while a request goes out leaves at most one of it on its way until its
+-- reply window has passed. Two would bring two answers, and the second is taken for that of the next request of the command,
+-- which can be the next servo or the next axis.
+local Queue = assert(loadfile("src/rfsuite/tasks/msp/queue.lua"))()
+local none, once, twice = 0, 0, 0
+-- The request itself. Stopped behind the last part of it, the sender adds an empty part without a start mark, which the flight
+-- controller drops.
+local function requests()
+  local n = 0
+  for _, frame in ipairs(sent) do if string.find(frame, "[1-9]") then n = n + 1 end end
+  return n
+end
+for at = 1, 4000 do
+  local common = new("crsf")
+  common.setProtocolVersion(2)
+  local queue = Queue.new(common, { commandInterval = 0, interMessageDelay = 0, timeout = 2, maxRetries = 2 })
+  sent = {}
+  queue:add({ command = 174, payload = { 2 }, isWrite = false, maxRetries = 0, processReply = function() end })
+  local stopped = false
+  pcall(function()
+    debug.sethook(function() stopped = true debug.sethook() error("CPU limit", 0) end, "", at)
+    for pass = 1, 3 do queue:processQueue(pass / 10) end
+    debug.sethook()
+  end)
+  debug.sethook()
+  if not stopped then break end
+  stops = stops + 1
+  for pass = 4, 12 do queue:processQueue(pass / 10) end
+  if requests() == 0 then none = none + 1 elseif requests() == 1 then once = once + 1 else twice = twice + 1 end
+end
+check(once > 100, "a stopped request went out once from most places (control)")
+check(twice == 0, "a request is sent twice within its reply window, from " .. twice .. " of " .. none + once + twice .. " places")
+
 check(stops > 100, "the stops were reached")
 
 if failures > 0 then

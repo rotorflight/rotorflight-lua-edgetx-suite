@@ -1,0 +1,5 @@
+{
+  "id": "write-refused-or-unconfirmed",
+  "name": "ESC write refused or without an answer",
+  "commands": ["lua5.3 bin/msp/verify_write_refused.lua"]
+}

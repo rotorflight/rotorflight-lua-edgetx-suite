@@ -1,0 +1,7 @@
+{
+  "id": "model-file-save-asks",
+  "name": "Every save of the model's file asks the flight controller first",
+  "commands": [
+    "lua5.3 bin/msp/verify_model_file_save_asks.lua"
+  ]
+}
