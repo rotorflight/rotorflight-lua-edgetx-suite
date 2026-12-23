@@ -26,7 +26,9 @@
 --   9. the settings module not loading at the start, as a file that is not there, as a chunk that
 --      raises and as the radio's loadScript raising later on: it is asked for again at most once a
 --      second while the decoder goes on decoding on every cycle; once it loads, the settings are read
---      and the adjustment teller they switch on runs. Never there: still one ask a second;
+--      and the adjustment teller they switch on runs. Never there: still one ask a second. Where the
+--      settings store failed with it, the store is still told before the first read that this state may
+--      bring an earlier release's card across;
 --  10. the logger not loading at the start: asked for again in the same way, and its lines come once
 --      it is there.
 local checks, failures = 0, 0
@@ -112,13 +114,22 @@ local function newScript(o)
       if o.noLog or (o.logLoadFails and h.loads[rel] <= o.logLoadFails) then return nil end
       return function() return Log end
     end
+    if rel == "lib/config_store.lua" and o.storeLoadFails then
+      if h.loads[rel] <= o.storeLoadFails then return nil end
+      return function() return { allowMigration = function() h.migrationAllowed = true end } end
+    end
     if rel == "lib/preferences.lua" then
       if o.prefsLoadFails and h.loads[rel] <= o.prefsLoadFails then
         if o.prefsLoadHow == "raises" then return function() error("simulated: chunk raised") end end
         if o.prefsLoadHow == "loadScript" and h.loads[rel] > 1 then error("simulated: not enough memory") end
         return nil
       end
-      return function() return { load = function() return prefs, true end } end
+      return function()
+        return { load = function()
+          if h.migrationAllowed then h.readsAllowed = (h.readsAllowed or 0) + 1 end
+          return prefs, true
+        end }
+      end
     end
     if rel == DRAIN then
       if o.loadScriptRaises and h.loads[rel] <= o.loadScriptRaises then error("simulated: not enough memory") end
@@ -305,6 +316,12 @@ for _, how in ipairs({ "missing", "raises", "loadScript" }) do
   check(h.tells >= 1, label .. ": the teller the settings switch on runs", h.tells)
   check(h.count("info", "background settings load recovered after 3 failure(s)") == 1, label .. ": one recovery line")
   check(h.count("warn", "background settings load failed") == 1, label .. ": still one warn line")
+end
+do
+  local h = newScript({ prefsLoadFails = 1, storeLoadFails = 1 })
+  runAll(h, 15, "settings and store")
+  check(h.readsAllowed == 1, "settings and store failed together: the first read may bring an old card across",
+    h.readsAllowed)
 end
 do
   local h = newScript({ teller = true, prefsLoadFails = math.huge })

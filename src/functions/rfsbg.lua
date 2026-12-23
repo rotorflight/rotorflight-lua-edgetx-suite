@@ -157,6 +157,14 @@ end
 -- know that they are switched on. A logger that is missing leaves no line saying so.
 local settingsRetryAt = 0
 
+-- This state is the radio's script state, where a call is yielded rather than cut off at an
+-- instruction count, so it is one of the two allowed to bring a card written by an earlier
+-- release across. Said before the first read of the settings, and guarded because an older core has no
+-- such module and this script must still run against it.
+local function allowMigration()
+  pcall(function() return loadModule("lib/config_store.lua").allowMigration() end)
+end
+
 local function loadSettings(now)
   settingsRetryAt = now + LOAD_RETRY_SECONDS
   if not Log then
@@ -167,6 +175,8 @@ local function loadSettings(now)
   if not Preferences then
     local ok, mod = pcall(loadModule, "lib/preferences.lua")
     Preferences = ok and mod or nil
+    -- Again, because the store may have failed to load together with the settings.
+    if Preferences then allowMigration() end
     stepDone("settings load", Preferences ~= nil, ok and "not loaded, asked for again every second" or mod)
   end
 end
@@ -185,11 +195,7 @@ local function init()
   -- Names this Lua state in the decoder's and the teller's log lines. This state has no session
   -- table, so without it they would take it for the tool.
   if type(_G.rfsuite) == "table" then _G.rfsuite.decoderHost = "bg" end
-  -- This state is the radio's script state, where a call is yielded rather than cut off at an
-  -- instruction count, so it is one of the two allowed to bring a card written by an earlier
-  -- release across. Said before the first read below, and guarded because an older core has no
-  -- such module and this script must still run against it.
-  pcall(function() return loadModule("lib/config_store.lua").allowMigration() end)
+  allowMigration()
   local now = nowSeconds()
   settingsRetryAt = now + LOAD_RETRY_SECONDS
   if not Preferences then stepDone("settings load", false, "not loaded, asked for again every second") end

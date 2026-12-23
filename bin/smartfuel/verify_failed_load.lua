@@ -30,6 +30,9 @@ local SENSORS, MSP, LOG = "lib/sensors.lua", "tasks/msp/runtime.lua", "lib/log.l
 local API, RESERVE = "lib/api_version.lua", "lib/smartfuel_reserve.lua"
 local ALL = { SENSORS, MSP, LOG, API, RESERVE }
 local BOARD_FUEL = 57
+-- Compiled once and run afresh for every case.
+local smartChunk = assert(loadfile("src/rfsuite/tasks/events/telemetry_bg/smart.lua"))
+local apiChunk, reserveChunk = assert(loadfile("src/rfsuite/" .. API)), assert(loadfile("src/rfsuite/" .. RESERVE))
 
 -- `fails` maps a module to how many of its first loads fail; `step` is the time between two calls.
 local function newWorld(fails, step)
@@ -51,8 +54,8 @@ local function newWorld(fails, step)
     end },
     [MSP] = { getState = function() return { lastArmed = false } end },
     [LOG] = { emit = function(tag, msg, level) w.lines[#w.lines + 1] = { tag = tag, msg = msg, level = level } end },
-    [API] = assert(loadfile("src/rfsuite/" .. API))(),
-    [RESERVE] = assert(loadfile("src/rfsuite/" .. RESERVE))(),
+    [API] = apiChunk(),
+    [RESERVE] = reserveChunk(),
   }
   _G.getTime = function() return math.floor(w.now * 100 + 0.5) end
   _G.setTelemetryValue = function() end
@@ -64,7 +67,7 @@ local function newWorld(fails, step)
     if w.loads[path] <= (fails[path] or 0) then return nil end
     return modules[path]
   end }
-  local smart = assert(loadfile("src/rfsuite/tasks/events/telemetry_bg/smart.lua"))()
+  local smart = smartChunk()
   w.mostLoadsInCall = 0
   function w:run(seconds)
     for _ = 1, math.floor(seconds / self.step + 0.5) do
