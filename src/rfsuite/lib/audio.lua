@@ -358,8 +358,6 @@ local MAIN_POWER_OK_SOUNDS = { "stat/alerts/mainpowerok.wav", "evt/battery.wav" 
 
 -- Rescue, spoken on its two edges only: out of RESCUE_STATE_OFF (0 in rotorflight-firmware
 -- flight/rescue.h) into any of its phases, and back to it. The phases in between are not spoken.
--- Files of their own rather than adj/rescue.wav, which is the first word of the rescue
--- adjustment announcements.
 local RESCUE_ACTIVE_SOUND = "stat/alerts/rescue_on.wav"
 local RESCUE_OFF_SOUND = "stat/alerts/rescue_off.wav"
 

@@ -361,7 +361,7 @@ function Copy-LanguageAudioPack {
     }
     New-Item -ItemType Directory -Path $TargetAudioDir -Force | Out-Null
 
-    foreach ($sub in @('adj', 'app', 'evt', 'stat', 'gov', 'inflight')) {
+    foreach ($sub in @('adj', 'evt', 'stat', 'gov', 'inflight')) {
         $srcSub = Join-Path $sourcePack $sub
         if (Test-Path $srcSub) {
             Copy-Item -Path $srcSub -Destination (Join-Path $TargetAudioDir $sub) -Recurse -Force
@@ -399,7 +399,7 @@ New-Item -ItemType Directory -Path $targetSoundsRoot -Force | Out-Null
 Copy-LanguageAudioPack -Language 'en' -SourceAudioDir $sourceAudioRoot -TargetAudioDir (Join-Path $targetSoundsRoot 'en')
 Copy-LanguageAudioPack -Language 'de' -SourceAudioDir $sourceAudioRoot -TargetAudioDir (Join-Path $targetSoundsRoot 'de')
 
-foreach ($wav in @('beep.wav', 'multibeep.wav', 'warn.wav', 'alarm.wav')) {
+foreach ($wav in @('beep.wav')) {
     $src = Join-Path $sourceAudioRoot $wav
     if (Test-Path $src) {
         Copy-Item -Path $src -Destination $targetSoundsRoot -Force

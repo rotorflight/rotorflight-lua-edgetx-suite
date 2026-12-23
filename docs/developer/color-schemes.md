@@ -101,6 +101,9 @@ ground: the darkness becomes transparency in the scheme's colour. It reads the c
 `text` in light, as dark as the pictures are today; `accentInk` in dark, the role for a glyph. Run it after changing either
 value; `--check` says where a picture is missing, stale or left over. A page whose scheme picture is missing is drawn with its own picture (`palette.iconPath`, one `fstat` per picture and scheme, logged at warn), so a forgotten run shows the old icon rather than a blank tile.
 
+A picture that nothing draws any more goes together with its scheme pictures: `bin/package/verify_assets_named.lua`
+goes red on a packaged picture that no code names and that is not on its list of exceptions.
+
 The page header's icon is the exception: the firmware tints it itself, with the header's title colour,
 and reads only the picture's darkness as its shape. So it is the Rotorflight "RF" in black on white,
 one file per header height and none per scheme: `assets/icon.png` (30 px, 480-wide screens, also the

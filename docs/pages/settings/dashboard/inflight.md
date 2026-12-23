@@ -179,7 +179,7 @@ Selection plays `inflight/selected.wav` before name and value. Profile changes p
 to a read profile plays `inflight/resumed.wav` without closing and reopening tuning. A held report still
 waits for AdjF idle. Each session stores the start values of every reachable PID/rate profile on SD;
 a session is one power cycle of the flight controller. See the dashboard guide.
-Rates, Rescue & Level, Acc Trim and Other use the new group clips; the other groups use `adj/`.
+Every group speaks its own clip, `inflight/group/<group>.wav`.
 The Adjustments audio setting and critical-alarm suppression apply throughout.
 
 The flying overlay shows the selected function as a filled, outlined row with neighbouring

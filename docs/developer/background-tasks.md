@@ -253,7 +253,7 @@ single pass loads all three. After that, each pass runs them in this order:
 | --- | --- |
 | `drain.lua` | Takes the flight controller's custom telemetry frames off the CRSF link and publishes the sensors they carry. Per pass it takes at most 15 frames and fully decodes the newest 4. |
 | `smart.lua` | Updates the SmartFuel values in the session at most once a second, from the flight controller's own fuel value or from a local estimate, with the reserve applied. It skips the dashboard's `carry` passes. |
-| `adjustments.lua` | Announces an in-flight adjustment (the function and its new value) once the value has settled, when the adjustment announcements are switched on. It reads what the drain has just published. `adjustment_words.lua` beside it supplies the spoken names. |
+| `adjustments.lua` | Announces an in-flight adjustment (the function and its new value) once the value has settled, when the adjustment announcements are switched on. It reads what the drain has just published. `adjustment_words.lua` beside it supplies the words for the two function ids without a recording of their name. |
 
 `tasks.lua` also sets `session.telemetryFrameAt` whenever frames arrived on this pass or the
 background function script is decoding them.

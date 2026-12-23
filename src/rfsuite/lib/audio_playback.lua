@@ -295,7 +295,7 @@ function M.playNumber(value, unit)
 end
 
 --- Play a sound file by its full path (`/SOUNDS/rf/beep.wav`), at the level the announcements play
---- at. For a page that sounds a tone of its own: the tones at the root of the pack sit in no
+--- at. For a page that sounds a tone of its own: the tone at the root of the pack sits in no
 --- locale folder, so playEventFile cannot resolve them.
 ---
 --- Returns true when the file was handed to playFile without an error.
