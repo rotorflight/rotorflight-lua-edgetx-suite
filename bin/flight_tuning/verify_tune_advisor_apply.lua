@@ -116,6 +116,14 @@ mspState.queue = queue
 _G.rfsuite = { palette = { text = 0, border = 0 }, session = { mcu_id = MCU } }
 _G.rfsuite.paths = dofile(ROOT .. "lib/paths.lua")
 
+local clearLink = { up = true, cleaned = true }
+local clearRuntime = { getState = function()
+  clearLink.id = _G.rfsuite.session.mcu_id
+  return { queue = queue, link = clearLink, values = {mcuId = clearLink.id},
+    lastConnected = mspState.lastConnected, lastArmed = mspState.lastArmed }
+end }
+local clearIdentity = assert(loadfile(ROOT .. "tasks/msp/page_identity.lua"))().new(clearRuntime, clearRuntime.getState())
+
 local profiles = { pid = 1, rate = 1 }
 local boardPid = nil              -- the board's PID profile when it differs from the radio's sensor
 local boardRate = nil             -- the same for its rate profile
@@ -145,7 +153,8 @@ local stubs = {
     getActivePidProfile = function(default) return profiles.pid or default end,
     getActiveRateProfile = function(default) return profiles.rate or default end
   },
-  ["tasks/msp/runtime.lua"] = { getState = function() return mspState end },
+  ["tasks/msp/runtime.lua"] = { getState = function() return mspState end,
+    pageIdentity = function() return clearIdentity end, linkNow = function() return clearLink end },
   ["tasks/msp/cache.lua"] = { clear = function() end },
   ["lib/armed.lua"] = { isArmed = function() return mspState.lastArmed == true end },
   ["lib/log.lua"] = { emit = function() end, emitf = function() end },
@@ -461,7 +470,8 @@ do
   check("no other field changes", changedFields(before) == "pid_0_F,rates_1,rcRates_1", changedFields(before))
   check("only the messages holding a change are written", has(sent, codecs.tuning.writeCommand)
     and has(sent, codecs.rates.writeCommand) and not has(sent, codecs.profile.writeCommand), table.concat(sent, ","))
-  check("the write is committed, then read back", has(sent, EEPROM) and sent[#sent] == codecs.rates.command,
+  check("the write is committed, then read back", has(sent, EEPROM) and sent[#sent - 1] == codecs.rates.command
+    and sent[#sent] == codecs.status.command,
     table.concat(sent, ","))
   check("each stage is shown", seen.statuses[T().reading] and seen.phases.write and seen.phases.commit
     and seen.statuses[T().checking])
@@ -512,8 +522,10 @@ do
     and not has(sent, codecs.rates.writeCommand), table.concat(sent, ","))
   check("nothing is committed after the switch", not has(sent, EEPROM), table.concat(sent, ","))
   check("only the first write's field reached the board", changedFields(before) == "pid_0_F", changedFields(before))
-  check("the pilot is told the save stopped and how to undo the part sent", lastReport().ok == false
-    and lastReport().message == T().profileStopped, lastReport().message)
+  local result = Pipeline.getProgress().result
+  check("the shared notice offers a restart to undo the part sent",
+    result.verification and not result.saved and Pipeline.offersRestart(result))
+  Pipeline.dismiss()
   check("nothing is journalled", #(Journal.read(MCU) or {}) == logged)
   check("the save ends: Save is offered again for the same flights", not ui.applying and not Pipeline.isActive())
 end
@@ -535,6 +547,22 @@ do
     lastReport().message)
 end
 
+print("The profile is switched while the records are read, and back before the first write")
+do
+  resetFc()
+  openPage()
+  local before = snapshot()
+  local sent = applyNow(function(m)
+    if m.command == codecs.tuning.command then boardPid = 2 end
+    if Pipeline.isActive() then boardPid = nil end
+  end)
+  boardPid = nil
+  check("records read behind the first question are not taken for the profile it named", not has(sent, codecs.tuning.writeCommand)
+    and not has(sent, codecs.rates.writeCommand) and not has(sent, EEPROM), table.concat(sent, ","))
+  check("nothing changed on the board", changedFields(before) == "", changedFields(before))
+  check("reported as nothing changed", lastReport().ok == false and lastReport().message == T().changed, lastReport().message)
+end
+
 print("A check before a write that gets no answer stops the save")
 do
   resetFc()
@@ -543,13 +571,15 @@ do
   local sent = applyNow(function(m)
     if m.command == codecs.status.command then
       statusReads = statusReads + 1
-      -- the first status read belongs to the settings read; the third is the check before the second write
-      if statusReads == 3 then return "error" end
+      -- Two around the records, one before the first write, and the one that verifies the profile after it.
+      if statusReads == 4 then return "error" end
     end
   end)
   check("the second write is not sent and nothing is committed", has(sent, codecs.tuning.writeCommand)
     and not has(sent, codecs.rates.writeCommand) and not has(sent, EEPROM), table.concat(sent, ","))
-  check("reported as a failed write", lastReport().message == T().writeFailed, lastReport().message)
+  local result = Pipeline.getProgress().result
+  check("unanswered verification offers the restart", result.verification and Pipeline.offersRestart(result))
+  Pipeline.dismiss()
 end
 
 print("A checked write is sent once: the queue does not send it again after a lost reply")
@@ -577,7 +607,7 @@ do
   local sent = applyNow(function(m)
     if m.command == codecs.status.command then
       statusReads = statusReads + 1
-      if statusReads == 2 then return { 1, 2, 3 } end
+      if statusReads == 3 then return { 1, 2, 3 } end
     end
   end)
   check("no write is sent", not has(sent, codecs.tuning.writeCommand) and not has(sent, EEPROM),
@@ -669,14 +699,16 @@ print("Ethos suite: A read-back that differs is reported")
 do
   resetFc()
   openPage()
-  applyNow(function(m)
+  local sent = applyNow(function(m)
     if m.command == codecs.tuning.writeCommand then
       m.processReply(m, {})       -- the FC acks but keeps its value
       return "handled"
     end
   end)
-  check("reported as unconfirmed", lastReport().ok == false
-    and lastReport().message == string.format(T().differs, "pid_0_F"), lastReport().message)
+  local result = Pipeline.getProgress().result
+  check("different read-back fails before EEPROM", not has(sent, EEPROM) and result.verification
+    and not result.saved and Pipeline.offersRestart(result))
+  Pipeline.dismiss()
   journal({})
 end
 
@@ -1799,6 +1831,12 @@ do
 
   Page.onStar(ctx)
   assert(dialogs[#dialogs], "clear confirmation missing").onConfirm()
+  local reset
+  for _, message in ipairs(queue.entries) do if message.command == Api.writeCommand then reset = message end end
+  check("Clear queues a session-bound reset", reset and reset.sendIf and reset.sendIf(reset))
+  _G.rfsuite.session.mcu_id = MCU .. "-other"
+  check("Clear cannot reset another board", reset and reset.sendIf and not reset.sendIf(reset))
+  _G.rfsuite.session.mcu_id = MCU
   local sent = pump()
   check("Clear erases the saved flights", files[TuneHistory.path(MCU)] == nil)
   check("Clear resets the flight controller's statistics", has(sent, Api.writeCommand), table.concat(sent, ","))

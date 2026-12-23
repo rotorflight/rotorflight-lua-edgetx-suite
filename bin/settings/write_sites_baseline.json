@@ -13,58 +13,12 @@
     "src/rfsuite/app/pages/developer/msp_speed/page.lua": {
       "msp-queue-argument-review": 1
     },
-    "src/rfsuite/app/pages/flight_tuning/advanced/filters/page.lua": {
-      "msp-pipeline-write": 1,
-      "save-pipeline-call": 1
-    },
-    "src/rfsuite/app/pages/flight_tuning/advanced/main_rotor/page.lua": {
-      "msp-pipeline-write": 1,
-      "save-pipeline-call": 1
-    },
-    "src/rfsuite/app/pages/flight_tuning/advanced/pid_bandwidth/page.lua": {
-      "msp-pipeline-write": 1,
-      "save-pipeline-call": 1
-    },
-    "src/rfsuite/app/pages/flight_tuning/advanced/pid_controller/page.lua": {
-      "msp-pipeline-write": 1,
-      "save-pipeline-call": 1
-    },
-    "src/rfsuite/app/pages/flight_tuning/advanced/rates_advanced/advanced/page.lua": {
-      "msp-pipeline-write": 1,
-      "save-pipeline-call": 1
-    },
-    "src/rfsuite/app/pages/flight_tuning/advanced/rates_advanced/cyclic_behaviour/page.lua": {
-      "msp-pipeline-write": 1,
-      "save-pipeline-call": 1
-    },
-    "src/rfsuite/app/pages/flight_tuning/advanced/rates_advanced/table/page.lua": {
-      "msp-pipeline-write": 1,
-      "save-pipeline-call": 1
-    },
-    "src/rfsuite/app/pages/flight_tuning/advanced/rescue/page.lua": {
-      "msp-pipeline-write": 1,
-      "save-pipeline-call": 1
-    },
     "src/rfsuite/app/pages/flight_tuning/advanced/tail_rotor/page.lua": {
-      "msp-write-descriptor": 2,
-      "save-pipeline-call": 1
-    },
-    "src/rfsuite/app/pages/flight_tuning/governor/page.lua": {
-      "msp-pipeline-write": 1,
-      "save-pipeline-call": 1
-    },
-    "src/rfsuite/app/pages/flight_tuning/pids/page.lua": {
-      "msp-pipeline-write": 1,
-      "save-pipeline-call": 1
-    },
-    "src/rfsuite/app/pages/flight_tuning/rates/page.lua": {
-      "msp-pipeline-write": 1,
-      "save-pipeline-call": 1
+      "save-method-review": 1
     },
     "src/rfsuite/app/pages/flight_tuning/tune_advisor/page.lua": {
       "msp-command-review": 1,
-      "msp-queue-write": 1,
-      "msp-write-descriptor": 1,
+      "msp-write-descriptor": 2,
       "save-pipeline-call": 1
     },
     "src/rfsuite/app/pages/helicopter_setup/controller.lua": {
@@ -331,7 +285,8 @@
       "save-pipeline-call": 1
     },
     "src/rfsuite/app/pages/tools/copy_profiles/page.lua": {
-      "msp-queue-write": 2
+      "msp-command-review": 1,
+      "save-pipeline-call": 1
     },
     "src/rfsuite/app/pages/tools/diagnostics/elrs_link/elrslink_task.lua": {
       "msp-queue-write": 2,
@@ -346,7 +301,8 @@
       "store-reference-review": 1
     },
     "src/rfsuite/app/pages/tools/select_profile/page.lua": {
-      "msp-queue-write": 2
+      "msp-pipeline-write": 2,
+      "save-pipeline-call": 1
     },
     "src/rfsuite/app/pages/wizards/card_flow.lua": {
       "save-method-review": 1

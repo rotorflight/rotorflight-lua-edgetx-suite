@@ -15,7 +15,7 @@ saved** and explains that the complete configuration must be read first. It queu
 page writes nor the host EEPROM commit. Wait for loading to finish, or use **Reload** to try
 again. A reload invalidates the previous completion until its own reads succeed.
 
-**The pages move to this shared save in groups.** These do not follow all of this page yet: *Flight Tuning* (but Auto Level), *Copy Profiles* and *Select Profile*; *Setup* > *Configuration*, *Radio Config*, *Accelerometer*, *Alignment*, *GPS*, *Telemetry*, *Ports* and *Controls*; *Setup* > *Mixer*, *Servos*, *Governor* and *ESC & Motors* with the ESC tools; *Model*, *Power* (but Preferences), *Alerts* and the audio events; the dashboard's settings, its themes, the in-flight set-up and the battery pick. Until they do, they read and write as before. What this page says about reading again by itself, about asking the flight controller which profile is active or who it is, about reading a written record back, about merging into the model's file and about a write that waits for another does not hold for them.
+**The pages move to this shared save in groups.** These do not follow all of this page yet: *Setup* > *Configuration*, *Radio Config*, *Accelerometer*, *Alignment*, *GPS*, *Telemetry*, *Ports* and *Controls*; *Setup* > *Mixer*, *Servos*, *Governor* and *ESC & Motors* with the ESC tools; *Model*, *Power* (but Preferences), *Alerts* and the audio events; the dashboard's settings, its themes, the in-flight set-up and the battery pick. Until they do, they read and write as before. What this page says about reading again by itself, about asking the flight controller which profile is active or who it is, about reading a written record back, about merging into the model's file and about a write that waits for another does not hold for them.
 
 The check also runs after a save confirmation, immediately before the deferred save executes.
 A page change cancels that pending save and reports **Not saved**, asking you to return to the
@@ -66,8 +66,9 @@ in several parts, and the flight controller acts on it only when the last part a
 profile sensor is checked each time a part is handed over, including a part the radio was too busy to take at
 once, until the last part has left. If one of these checks shows another profile, nothing is saved
 and the notice says that the flight controller changed profile. They are checks at those moments,
-not a record of every switch: a switch made and undone between two of them is not noticed, and the
-values then land in the profile the page was read from. This first write is sent once, with a five-second
+not a record of every switch: a switch made and undone between two of them is not noticed. Mostly the
+values land in the profile the page was read from all the same; where the write arrives in between, they
+land in the other one, and only the pages that read their record back notice it. This first write is sent once, with a five-second
 reply window. For PID tuning, RC tuning, and Rescue, the suite asks the flight controller for its active
 profile again and reads the written record before committing to EEPROM. The other profile records --
 Governor, and the advanced pages that change the PID profile's settings -- are not read back; there the
@@ -538,9 +539,8 @@ Tail Rotor saves its PID profile and then its governor profile in two writes, an
 profile write carries the whole governor profile, not only Tail Torque Assist. Its Save asks the
 flight controller for the active PID profile the same way right before each write, and stops at the
 first write for which the flight controller, or the radio's PID profile sensor, reports another PID
-profile than the one the values were read from. Without that sensor the radio cannot tell which
-profile was read, so the profile the flight controller reports before the first write is taken, and
-the second write must find it unchanged. The save notice then reports a failed save; when the first
+profile than the one the values were read from. Without that sensor, the status reply must still
+confirm the profile recorded when the page loaded. The save notice then reports a failed save; when the first
 write had already been sent, it says that a restart brings back the stored settings. That holds
 only while nothing stores the settings first: until the restart, what already reached the flight
 controller can stay active, and a later save on any page that goes through stores it too. The other

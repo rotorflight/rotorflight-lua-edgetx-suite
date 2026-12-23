@@ -1,0 +1,7 @@
+{
+  "id": "tail-rotor-profile-said",
+  "name": "Tail Rotor names a switched profile",
+  "commands": [
+    "lua5.3 bin/flight_tuning/verify_tail_rotor_profile_said.lua"
+  ]
+}

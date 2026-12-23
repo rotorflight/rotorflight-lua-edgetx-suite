@@ -1,0 +1,5 @@
+{
+  "id": "global-record-ownership",
+  "name": "Complete global record and save ownership",
+  "commands": ["lua5.3 bin/settings/verify_global_record.lua"]
+}

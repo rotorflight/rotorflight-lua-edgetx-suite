@@ -13,32 +13,28 @@ local Palette = _G.rfsuite and _G.rfsuite.palette or (_G.rfsuite and _G.rfsuite.
 
 local Controls = nil
 local Common = nil
-local MspRuntime = nil
-local RcTuningApi = nil
-local SavePipeline = nil
-local LoadingOverlay = nil
-local Sensors = nil
-local Profile = nil
 local ApiVersion = nil
 local t = nil
+local Reader = nil
+local RECORD = {
+  key = "rc_tuning",
+  pageId = "flight_tuning_advanced_rates_advanced_advanced",
+  profile = "rate",
+  reads = { { api = "rc_tuning" } },
+}
 
 local function newRuntime()
   return {
-    readPending = false,
-    requestRebuild = nil,
     fieldSetters = {},
-    lastSessionSignature = nil
   }
 end
 
 local ui = {
-  loaded = false,
   dirty = false,
   config = {},
   runtime = newRuntime(),
   loading = false,
-  progress = 0,
-  baseTitle = nil
+  progress = 0
 }
 
 local function getSession()
@@ -49,12 +45,8 @@ end
 local function ensureDeps()
   if not Common then Common = loadModule("app/pages/settings/common.lua") end
   if not Controls then Controls = loadModule("ui/controls.lua") end
-  if not MspRuntime then MspRuntime = loadModule("tasks/msp/runtime.lua") end
-  if not RcTuningApi then RcTuningApi = loadModule("tasks/msp/api/rc_tuning.lua") end
-  if not LoadingOverlay then LoadingOverlay = loadModule("ui/loading_overlay.lua") end
-  if not Sensors then Sensors = loadModule("lib/sensors.lua") end
-  if not Profile then Profile = loadModule("lib/profile.lua") end
   if not ApiVersion then ApiVersion = loadModule("lib/api_version.lua") end
+  if not Reader then Reader = (_G.rfsuite.require or loadModule)("lib/settings_core/record_reader.lua") end
   if not t then t = Common and Common.pageT("flight_tuning_rates_advanced_advanced") or nil end
   
   if Common then
@@ -80,146 +72,8 @@ local function pageText(i18n, key, fallback)
   return fallback or key
 end
 
-local function getRcConfig(session)
-  if type(session) ~= "table" then return nil end
-  if type(session.rc_tuning) ~= "table" then
-    session.rc_tuning = session.rcTuning or {}
-  end
-  session.rcTuning = session.rc_tuning
-  return session.rc_tuning
-end
-
-local function loadFromSession()
-  local session = getSession()
-  local rcConfig = getRcConfig(session)
-  if not rcConfig then return end
-  for k, v in pairs(rcConfig) do
-    ui.config[k] = v
-  end
-end
-
-local function queueRcRead(isAutoReload)
-  if ui.runtime.readPending then return false, "read_pending" end
-  ui.runtime.readComplete = false
-  if not RcTuningApi or not MspRuntime or type(MspRuntime.getState) ~= "function" then
-    return false, "msp_runtime_unavailable"
-  end
-
-  local mspState = MspRuntime.getState()
-  local queue = mspState and mspState.queue
-  if not queue or type(queue.add) ~= "function" then
-    return false, "msp_queue_unavailable"
-  end
-
-  local readValid = type(getSession()) == "table"
-  ui.runtime.readPending = true
-  if not isAutoReload then
-    ui.loading = true
-    ui.progress = 0
-    if type(ui.runtime.requestRebuild) == "function" then
-      ui.runtime.requestRebuild()
-    end
-  end
-
-  queue:add({
-    command = RcTuningApi.command,
-    simulatorResponse = RcTuningApi.simulatorResponse,
-    processReply = function(self, buf)
-      local parsed = RcTuningApi.parse(buf)
-      if type(parsed) ~= "table" then return Common.failPageRead(ui) end
-      if parsed then
-        local session = getSession()
-        if session then
-          local rcConfig = getRcConfig(session)
-          for k, v in pairs(parsed) do
-            rcConfig[k] = v
-          end
-          -- A pending edit is not read over: M.canSave refuses until it is resolved.
-          if not ui.dirty then
-            loadFromSession()
-            ui.runtime.readProfile = tonumber(ui.runtime.lastSessionSignature)
-          end
-          ui.runtime.readPending = false
-          ui.loading = false
-          ui.progress = 100
-          ui.runtime.readComplete = readValid
-          if type(ui.runtime.requestRebuild) == "function" then
-            ui.runtime.requestRebuild()
-          end
-        end
-      end
-    end,
-    errorHandler = function()
-      readValid = false
-      ui.runtime.readPending = false
-      ui.loading = false
-      if type(ui.runtime.requestRebuild) == "function" then
-        ui.runtime.requestRebuild()
-      end
-    end
-  })
-
-  return true, nil
-end
-
-local function queueRcWrite()
-  if not SavePipeline then SavePipeline = loadModule("tasks/msp/save_pipeline.lua") end
-  if not SavePipeline or not RcTuningApi then
-    return false, "msp_runtime_unavailable"
-  end
-
-  local session = getSession()
-  local rcConfig = getRcConfig(session)
-  
-  -- Update config values in session
-  for k, v in pairs(ui.config) do
-    rcConfig[k] = v
-  end
-
-  return SavePipeline.start({
-    pageId = "flight_tuning_advanced_rates_advanced_advanced",
-    profileCheck = { expected = ui.runtime.readProfile, read = Profile and Profile.getActiveRateProfile },
-    steps = {
-      {
-        label = "MSP_SET_RC_TUNING",
-        command = RcTuningApi.writeCommand,
-        payload = RcTuningApi.buildWritePayload(rcConfig)
-      }
-    },
-    reboot = false,
-    onSaved = function()
-      ui.dirty = false
-    end,
-    onDone = function(result)
-      if not ui.runtime then return end
-      if result.saved then queueRcRead(true) end
-      if type(ui.runtime.requestRebuild) == "function" then
-        ui.runtime.requestRebuild()
-      end
-    end
-  })
-end
-
-local function getLiveProfile()
-  return Profile and Profile.getActiveRateProfile(1) or 1
-end
-
 local function getBaseTitle()
   return pageText(nil, "title", "Dynamics")
-end
-
-local function buildSessionSignature()
-  return tostring(getLiveProfile() or "1")
-end
-
-local function ensureLoaded()
-  if ui.loaded then return end
-  loadFromSession()
-  ui.loaded = true
-  ui.dirty = false
-  ui.runtime.lastSessionSignature = buildSessionSignature()
-  ui.baseTitle = getBaseTitle()
-  queueRcRead(false)
 end
 
 local function isAtLeastVersion(req)
@@ -485,17 +339,8 @@ end
 
 function M.wakeup(ctx)
   ensureDeps()
-  ensureLoaded()
-  if type(ctx) == "table" and type(ctx.requestRebuild) == "function" then
-    ui.runtime.requestRebuild = ctx.requestRebuild
-  end
-
-  -- A switch is not read over a pending edit; M.canSave refuses until Reload reads the new profile.
-  -- The signature is taken over only with a read sent under it.
-  local signature = buildSessionSignature()
-  if signature ~= ui.runtime.lastSessionSignature and not ui.dirty and queueRcRead(false) then
-    ui.runtime.lastSessionSignature = signature
-  end
+  if not Reader then return end
+  Reader.wakeup(ui, RECORD, ctx and ctx.requestRebuild)
 end
 
 function M.getHeaderActions()
@@ -507,11 +352,13 @@ function M.getHeaderActions()
   }
 end
 
-function M.build(ctx)
+function M.getViewState(requestRebuild, i18n)
   ensureDeps()
-  ensureLoaded()
-  ui.runtime.requestRebuild = ctx and ctx.requestRebuild or nil
+  if not Reader then return "loading", 0 end
+  return Reader.view(ui, RECORD, requestRebuild, pageText(i18n, "loading_message"), getBaseTitle())
+end
 
+function M.build(ctx)
   local children = ctx.children
   local x = ctx.x
   local y = ctx.y
@@ -519,19 +366,9 @@ function M.build(ctx)
   local h = ctx.h
   local i18n = ctx.i18n
   
-  if ui.loading then
-    LoadingOverlay.append(children, {
-      x = x, y = y, w = w, h = h,
-      title = pageText(i18n, "loading_title"),
-      message = pageText(i18n, "loading_message"),
-      progress = ui.progress / 100
-    })
-    return
-  end
-
-  local title = ui.baseTitle or getBaseTitle()
+  local title = getBaseTitle()
   -- The profile the values on screen were read from; a pending edit keeps it after a switch.
-  local profile = ui.runtime.readProfile or getLiveProfile()
+  local profile = Reader.profile(ui, RECORD)
   local displayTitle = string.format("%s #%d", title, profile)
 
   if type(ui.runtime) == "table" and type(ui.runtime.syncHeaderTitle) == "function" then
@@ -568,38 +405,18 @@ end
 -- when it arrives. A profile switch after the read therefore refuses Save until the page has read
 -- the active profile; the second value is the reason the host shows.
 function M.canSave()
-  if ui.runtime == nil or ui.runtime.readComplete ~= true or ui.runtime.readPending then return false end
-  if ui.runtime.readProfile == nil then return false end
-  if getLiveProfile() ~= ui.runtime.readProfile then return false, "profile_changed" end
-  return true
+  if not Reader then return false end
+  return Reader.canSave(ui, RECORD)
 end
 
 function M.onSave(ctx)
-  if not M.canSave() then return false, "loaded_data_missing" end
-  if not SavePipeline then SavePipeline = loadModule("tasks/msp/save_pipeline.lua") end
-  if SavePipeline and SavePipeline.isActive() then return false end
-  local ok, err = queueRcWrite()
-  if not ok then
-    if ctx and type(ctx.reportSave) == "function" then
-      ctx.reportSave({
-        title = pageText(ctx and ctx.i18n, "save_error_title", "Error"),
-        message = tostring(err or "MSP write failed")
-      })
-    end
-    return false
-  end
-  return true
+  local ready, why = M.canSave()
+  if not ready then return false, why or "loaded_data_missing" end
+  return Reader.saveRecord(ui, RECORD)
 end
 
-function M.onReload(ctx)
-  if SavePipeline and SavePipeline.isActive() then return end
-  local session = getSession()
-  if session then
-    loadFromSession()
-    ui.dirty = false
-    local signature = buildSessionSignature()
-    if queueRcRead(false) then ui.runtime.lastSessionSignature = signature end
-  end
+function M.onReload()
+  Reader.reload(ui, RECORD)
   return true
 end
 
@@ -613,11 +430,7 @@ function M.onClose()
   end
   Controls = nil
   Common = nil
-  MspRuntime = nil
-  RcTuningApi = nil
-  SavePipeline = nil
-  LoadingOverlay = nil
-  Sensors = nil
+  Reader = nil
   ApiVersion = nil
   t = nil
 end

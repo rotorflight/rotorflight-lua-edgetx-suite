@@ -180,7 +180,11 @@ local function lookup(fullKey)
   return type(node) == "string" and node or nil
 end
 
-local function newPage(path, mode, feature)
+-- The page as it stands behind its read. `profileRead` false: the flight controller refuses the governor's profile record.
+local readerWorld = dofile("bin/settings_core/reader_world.lua")
+local function newPage(path, mode, feature, profileRead)
+  local entries = {}
+  local state = { queue = { add = function(_, message) entries[#entries + 1] = message end }, values = {} }
   _G.rfsuite = {
     palette = {},
     session = {
@@ -189,10 +193,9 @@ local function newPage(path, mode, feature)
     }
   }
   _G.rfsuite.paths = dofile(sourceRoot .. "lib/paths.lua")
-  -- Suppress unrelated page-load reads. The real pages still load their APIs and
-  -- helper; only the queue runtime, profile selection and UI services are stubbed.
+  -- The real pages still load their APIs and helper; only the queue runtime, profile selection and UI services are stubbed.
   installLoader({
-    ["tasks/msp/runtime.lua"] = { getState = function() return nil end },
+    ["tasks/msp/runtime.lua"] = readerWorld({ getState = function() return state end }),
     ["app/pages/settings/common.lua"] = {
       createProfileAwareRuntime = function() return {} end,
       -- As settings/common.lua M.t: the key under app.pages.<page>, else the call's fallback.
@@ -216,7 +219,8 @@ local function newPage(path, mode, feature)
         children[#children + 1] = { type = "section", text = title }
       end
     },
-    ["lib/profile.lua"] = { getActivePidProfile = function() return 1 end },
+    ["lib/profile.lua"] = { getActivePidProfile = function() return 1 end, getLive = function() return 1 end,
+      setSessionPidProfile = function() end, setSessionRateProfile = function() end },
     ["lib/sensors.lua"] = {},
     ["ui/loading_overlay.lua"] = {}
   })
@@ -225,6 +229,20 @@ local function newPage(path, mode, feature)
     children = {}, x = 0, y = 0, w = 480, h = 272,
     navButtons = { save = { enabled = true }, reload = { enabled = true } }
   }
+  page = assert(loadfile("bin/settings_core/page_host.lua"))()(page)
+  page.wakeup(ctx)
+  local index = 1
+  while entries[index] do
+    local message = entries[index]
+    if message.command == 148 and profileRead == false then message.errorHandler(message, "refused")
+    else
+      local bytes = { table.unpack(message.simulatorResponse) }
+      if message.command == 142 then bytes[1] = mode end
+      if message.command == 101 then bytes[24] = 0 end
+      message.processReply(message, bytes)
+    end
+    index = index + 1
+  end
   return page, ctx
 end
 
@@ -262,10 +280,7 @@ for mode = 0, 4 do
 
     for _, readComplete in ipairs({ false, true }) do
       scenario("Tail Rotor " .. label .. " profile read " .. tostring(readComplete), function(eq)
-        local page, ctx = newPage("app/pages/flight_tuning/advanced/tail_rotor/page.lua", mode, feature)
-        -- Use the page's existing public UI state to isolate its TTA gates from
-        -- profile transport. No export or implementation is added to the page.
-        page.ui.runtime.governorReadComplete = readComplete
+        local page, ctx = newPage("app/pages/flight_tuning/advanced/tail_rotor/page.lua", mode, feature, readComplete)
         page.build(ctx)
         eq(ctx.children[1].text, "Tail Rotor #1", "real page built")
         local ttaRows, ttaFields = 0, {}
@@ -335,6 +350,15 @@ for _, spec in ipairs({
     local page, ctx = newPage(spec.path, 3, nil)
     local rebuilds = 0
     ctx.requestRebuild = function() rebuilds = rebuilds + 1 end
+    page.build(ctx)
+    -- The profile was read, so the page follows what changes after it.
+    local ui
+    for i = 1, 200 do
+      local name, value = debug.getupvalue(page.getViewState, i)
+      if not name then break end
+      if name == "ui" then ui = value end
+    end
+    eq(ui.runtime.readComplete, true, "the page has its values (control)")
     page.build(ctx)
     page.wakeup(ctx)
     eq(rebuilds, 0, "no rebuild while the feature is unchanged")

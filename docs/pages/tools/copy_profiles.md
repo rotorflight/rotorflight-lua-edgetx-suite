@@ -42,6 +42,11 @@ there is nothing to put back. SAVE therefore asks first, naming the profile that
 overwritten and the one it is taken from, and it asks whether or not *Confirm on Save* is on under
 *System* → *Settings* → *General*.
 
+After confirmation, if the flight controller has identified itself, the shared save checks that
+identity again before copying the profile. Another flight controller or an unanswered identity
+request leaves the destination unchanged. The save notice reports whether the copy and EEPROM
+write were confirmed.
+
 **A copy is not a profile change.** The flight controller keeps flying the profile it was already
 on; to fly the one that has just been written, switch to it under *Tools* → *Select Profile*. The
 exception is copying **onto the PID profile that is currently active** while the model is

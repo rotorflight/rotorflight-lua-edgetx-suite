@@ -1476,8 +1476,6 @@ return {
         help_p11 = "COL: Collective weight in the feedforward, usually 20..100.",
         help_p12 = "MASTER GAIN: Tail Torque Assist gain; raises headspeed for negative tail control, usually 50..150.",
         help_p13 = "LIMIT: Max Tail Torque Assist increase over Full headspeed, usually 20..50%.",
-        save_error_title = "Error",
-        loading_title = "Loading",
         loading_message = "Reading Governor",
         save_aborted = "Save Aborted",
         profile_mismatch = "Bank changed via switch. Please reload.",
@@ -1485,7 +1483,6 @@ return {
         profile_reloading = "Switch detected. Reloading profile...",
       },
       flight_tuning_rates = {
-        save_error_title = "Error",
         title = "Rates",
         rates_type = "Rates Type",
         rate_table = "Rate Table",
@@ -1514,7 +1511,6 @@ return {
         actual = "Actual",
         quick = "Quick",
         rotorflight = "Rotorflight",
-        loading_title = "Loading",
         loading_message = "Reading Rates",
         help_title = "Rates",
         help_message = "Configure the rotation rates and stick feel.",
@@ -1624,12 +1620,10 @@ return {
         help_message = "Fly in acro mode; the dashboard or service widget saves each flight at disarm.\nAxis: Roll, Pitch or Yaw; all lines are for this axis.\nFlight data: acro time combined, and how many of the last 5 flights.\nProfiles: the active ones; only their flights count.\nResponse: heli turn rate compared with the stick.\nStops: bounce-back after centring the stick, or shaking.\nSuggested changes: what to change, by page and setting.\nWhy: reason for each change.\n*: erases saved flights and the flight controller's statistics after asking.\nSave (header): writes suggested changes for this axis after you confirm."
       },
       flight_tuning_rates_advanced_cyclic_behaviour = {
-        save_error_title = "Error",
         title = "Cyclic Behaviour",
         cyclic_polarity = "Polar coordinates",
         cyclic_ring = "Cyclic ring",
         cyclic_ring_value = "Cyclic ring %",
-        loading_title = "Loading",
         loading_message = "Reading Cyclic Behaviour",
         help_title = "Cyclic Behaviour",
         help_intro = "Set how combined roll and pitch stick inputs are processed in the active rate profile.",
@@ -1638,7 +1632,6 @@ return {
         help_p3 = "At 100% the limit is circular; higher values allow more diagonal input."
       },
       flight_tuning_rates_advanced_advanced = {
-        save_error_title = "Error",
         title = "Dynamics",
         response_time = "Response Time",
         acc_limit = "Accelerometer Limit",
@@ -1651,7 +1644,6 @@ return {
         pitch = "Pitch",
         yaw = "Yaw",
         col = "Col",
-        loading_title = "Loading",
         loading_message = "Reading Dynamics",
         help_title = "Dynamics Help",
         help_p1 = "Response Time: Larger values smooth stick inputs more strongly.",
@@ -1664,7 +1656,6 @@ return {
       },
       flight_tuning_advanced_rescue = {
         title = "Rescue",
-        save_error_title = "Error",
         mode_enable = "Rescue mode enable",
         alt_hold = "Altitude hold",
         flip_upright = "Flip to upright",
@@ -1681,7 +1672,6 @@ return {
         fail_time = "Fail time",
         exit_time = "Exit time",
         level_gain = "Level",
-        loading_title = "Loading",
         loading_message = "Reading Rescue Settings",
         help_title = "Rescue Help",
         help_intro = "Configures rescue for the active PID profile.",
@@ -1712,9 +1702,7 @@ return {
         tta_gain = "Gain",
         tta_limit = "Limit",
         tta_unavailable = "Tail Torque Assist unavailable — governor profile could not be read. PID settings can still be saved.",
-        loading_title = "Loading",
         loading_message = "Reading Tail Rotor settings",
-        save_error_title = "Error",
         help_title = "Tail Rotor Help",
         help_p1 = "Yaw stop gain: Stop gain (PD) for CW and CCW rotation, typically 50-200; higher stops more crisply, too high may oscillate.",
         help_p2 = "Precomp Cutoff: Frequency limit for all yaw precompensation actions.",
@@ -1725,7 +1713,6 @@ return {
         help_p7 = "Inertia Precomp: Gain increases yaw precompensation for main-rotor inertia; a higher derivative Cutoff applies it more sharply."
       },
       flight_tuning_advanced_main_rotor = {
-        save_error_title = "Error",
         title = "Main Rotor",
         collective_pitch_comp = "Col. Pitch Compensation",
         collective_pitch_comp_short = "Col. Pitch Comp",
@@ -1733,7 +1720,6 @@ return {
         gain = "Gain",
         ratio = "Ratio",
         cutoff = "Cutoff",
-        loading_title = "Loading",
         loading_message = "Reading Main Rotor Settings",
         help_title = "Main Rotor Help",
         help_p1 = "Col. Pitch Comp: Compensates the nose-up tendency during collective pitch pumps.",
@@ -1757,7 +1743,6 @@ return {
         help_p3 = "Horizon mode: Gain sets how strongly the heli returns to level."
       },
       flight_tuning_advanced_pid_bandwidth = {
-        save_error_title = "Error",
         title = "PID Bandwidth",
         roll = "Roll",
         pitch = "Pitch",
@@ -1765,7 +1750,6 @@ return {
         gyro_cutoff = "PID Bandwidth",
         dterm_cutoff = "D-term cut-off",
         bterm_cutoff = "B-term cut-off",
-        loading_title = "Loading",
         loading_message = "Reading PID Bandwidth settings",
         saved_title = "Saved",
         saved_message = "PID Bandwidth settings saved",
@@ -1776,7 +1760,6 @@ return {
       },
       flight_tuning_advanced_filters = {
         title = "Filters",
-        save_error_title = "Error",
         lowpass_1 = "Lowpass 1",
         lowpass_1_dyn = "Lowpass 1 dyn.",
         lowpass_2 = "Lowpass 2",
@@ -1795,7 +1778,6 @@ return {
         rpm_filter = "RPM filter",
         rpm_preset = "Type",
         rpm_min_hz = "Min. Frequency",
-        loading_title = "Loading",
         loading_message = "Reading Filter settings",
         saved_title = "Saved",
         saved_message = "Filter settings saved",
@@ -1817,7 +1799,6 @@ return {
         tbl_high = "HIGH"
       },
       flight_tuning_advanced_pid_controller = {
-        save_error_title = "Error",
         title = "PID Controller",
         roll = "Roll",
         pitch = "Pitch",
@@ -1834,7 +1815,6 @@ return {
         error_rotation = "Error rotation",
         iterm_relax = "I-term relax",
         cutoff_point = "Cut-off point",
-        loading_title = "Loading",
         loading_message = "Reading PID Controller settings",
         saved_title = "Saved",
         saved_message = "PID Controller settings saved",
@@ -2282,8 +2262,6 @@ return {
         help_p4 = "FF: Adds response from stick commands without reacting to model motion, with higher gain sharpening response but risking overshoot or strikeback.",
         help_p5 = "O: Sets the High Speed Integral Offset gain, active at large collective angles to stabilize high-speed flight and large collective pitch changes.",
         help_p6 = "B: Boosts feedforward using the rate of change of the setpoint to sharpen response without the drawbacks of high P or FF gains.",
-        save_error_title = "Error",
-        loading_title = "Loading",
         loading_message = "Reading PID tuning",
       },
       setup_power_battery = {
@@ -3757,7 +3735,9 @@ return {
         help_title = "Select Profile",
         help_p1 = "Switch the active PID and Rate profiles of your flight controller.",
         help_p2 = "The display updates automatically if profiles are changed via transmitter switches.",
+        help_p3 = "Save: Applies the chosen profiles but does not store them permanently.",
         msp_unavailable = "No connection to the flight controller.",
+        read_required = "Read the flight controller's profiles first, then save.",
         save_in_progress = "The previous profile change is still being sent.",
         selection_out_of_range = "The flight controller has fewer profiles than were offered. Check the selection and save again."
       },

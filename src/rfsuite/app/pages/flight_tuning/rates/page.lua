@@ -13,12 +13,13 @@ local Palette = _G.rfsuite and _G.rfsuite.palette or (_G.rfsuite and _G.rfsuite.
 
 local Controls = nil
 local Common = nil
-local MspRuntime = nil
-local RcTuningApi = nil
-local SavePipeline = nil
-local LoadingOverlay = nil
-local Sensors = nil
-local Profile = nil
+local Reader = nil
+local RECORD = {
+  key = "rc_tuning",
+  pageId = "flight_tuning_rates",
+  profile = "rate",
+  reads = { { api = "rc_tuning", timeout = 5.0 } }
+}
 local t = nil
 
 -- Every cell carries the limits of its own rate type, in the RAW units the MSP field uses.
@@ -36,7 +37,7 @@ local t = nil
 -- included -- instead of drawing it at a lower ceiling that an edit could then only go below.
 -- The collective takes the Configurator's.
 -- Both are converted out of display units with this cell's own scale and mult -- raw = display
--- * scale / mult, the arithmetic parseValue below performs. Stating them here is what keeps a
+-- * scale / mult, the arithmetic used to display the raw values below. Stating them here is what keeps a
 -- cell inside the single byte the field occupies on the wire (tasks/msp/api/rc_tuning.lua,
 -- FIELD_SPEC); without them the cell falls back to 0..1000. Rate type 0 drives nothing and its
 -- cells are read-only, so they carry the byte's own range rather than a limit taken from a
@@ -233,25 +234,16 @@ local ROWS_STANDARD = {
   { key = "collective", idx = 4 }
 }
 local ROWS_POLAR = {
-  { key = "cyclic", idx = 2, linkedIdx = 1 },
+  -- Polar cyclic uses the pitch curve; keep the unedited roll bytes intact.
+  { key = "cyclic", idx = 2 },
   { key = "yaw", idx = 3 },
   { key = "collective", idx = 4 }
 }
 
-local function newRuntime()
-  return {
-    readPending = false,
-    requestRebuild = nil,
-    fieldSetters = {},
-    lastSessionSignature = nil
-  }
-end
-
 local ui = {
-  loaded = false,
   dirty = false,
   config = {},
-  runtime = newRuntime(),
+  runtime = {},
   loading = false,
   progress = 0,
   baseTitle = nil
@@ -259,30 +251,22 @@ local ui = {
 
 local function ensureRuntime()
   if type(ui.runtime) ~= "table" then
-    ui.runtime = newRuntime()
+    ui.runtime = {}
   end
 end
 
-local function getSession()
-  local root = _G and _G.rfsuite
-  return root and root.session or nil
-end
-
 local function ensureDeps()
+  ensureRuntime()
   if not Common then Common = loadModule("app/pages/settings/common.lua") end
   if not Controls then Controls = loadModule("ui/controls.lua") end
-  if not MspRuntime then MspRuntime = loadModule("tasks/msp/runtime.lua") end
-  if not RcTuningApi then RcTuningApi = loadModule("tasks/msp/api/rc_tuning.lua") end
-  if not LoadingOverlay then LoadingOverlay = loadModule("ui/loading_overlay.lua") end
-  if not Sensors then Sensors = loadModule("lib/sensors.lua") end
-  if not Profile then Profile = loadModule("lib/profile.lua") end
+  if not Reader then Reader = (_G.rfsuite.require or loadModule)("lib/settings_core/record_reader.lua") end
   if not t then t = Common and Common.pageT("flight_tuning_rates") or nil end
   if Common then
     if not ui.runtimeBase then
       ui.runtimeBase = Common.createProfileAwareRuntime({ profileType = "rate" })
     end
     if type(ui.runtime) ~= "table" then
-      ui.runtime = newRuntime()
+      ui.runtime = {}
     end
     if getmetatable(ui.runtime) == nil then
       setmetatable(ui.runtime, { __index = ui.runtimeBase })
@@ -298,23 +282,6 @@ local function pageText(i18n, key, fallback)
     end
   end
   return fallback or key
-end
-
-local function getRcConfig(session)
-  if type(session) ~= "table" then return nil end
-  if type(session.rc_tuning) ~= "table" then
-    if type(session.rcTuning) == "table" then
-      session.rc_tuning = session.rcTuning
-    else
-      session.rc_tuning = {}
-    end
-  end
-  session.rcTuning = session.rc_tuning
-  return session.rc_tuning
-end
-
-local function markDirty()
-  ui.dirty = true
 end
 
 -- Formats a raw value into a display string based on scale and mult
@@ -338,58 +305,6 @@ local function formatValue(val, scale, mult)
   end
 end
 
--- Parses a string input back into a raw value
-local function parseValue(str, scale, mult)
-  local num = tonumber(str)
-  if not num then return 0 end
-  scale = tonumber(scale) or 1
-  mult = tonumber(mult) or 1
-  return math.floor((num * scale) / mult + 0.5)
-end
-
-local function getFieldSetter(fieldName, spec)
-  local setter = ui.runtime.fieldSetters[fieldName]
-  if setter then return setter end
-  setter = function(value)
-    local rawVal
-    if type(value) == "number" then
-      -- Raw number from scroll wheel (increment/decrement)
-      rawVal = math.floor(value + 0.5)
-    elseif type(value) == "string" then
-      -- Manual text entry
-      rawVal = parseValue(value, spec.scale, spec.mult)
-    else
-      rawVal = tonumber(value) or 0
-    end
-    
-    if ui.config[fieldName] == rawVal then return end
-    ui.config[fieldName] = rawVal
-    markDirty()
-  end
-  ui.runtime.fieldSetters[fieldName] = setter
-  return setter
-end
-
-local function getLiveProfile()
-  return Profile and Profile.getActiveRateProfile(1) or 1
-end
-
-local function buildSessionSignature()
-  return tostring(getLiveProfile())
-end
-
-local function loadFromSession()
-  local session = getSession()
-  local rcConfig = getRcConfig(session)
-  if not rcConfig then return end
-  
-  -- We don't have a specific FIELD_KEYS array since it's dynamic, 
-  -- but we can just copy the whole dict.
-  for k, v in pairs(rcConfig) do
-    ui.config[k] = v
-  end
-end
-
 local function getBaseTitle()
   local root = _G and _G.rfsuite
   local app = root and root.app or nil
@@ -400,137 +315,10 @@ local function getBaseTitle()
   return title or "Rates"
 end
 
-local function queueRcRead(isAutoReload)
-  if ui.runtime.readPending then return false, "read_pending" end
-  ui.runtime.readComplete = false
-  if not RcTuningApi or not MspRuntime or type(MspRuntime.getState) ~= "function" then
-    return false, "msp_runtime_unavailable"
-  end
-
-  local mspState = MspRuntime.getState()
-  if mspState.lastConnected == false then
-    return false, "disconnected"
-  end
-
-  local queue = mspState and mspState.queue
-  if not queue or type(queue.add) ~= "function" then
-    return false, "msp_queue_unavailable"
-  end
-
-  local readValid = type(getSession()) == "table"
-  -- The profile this read is for; M.canSave holds the values on screen to it.
-  local readProfile = getLiveProfile()
-  ui.runtime.readPending = true
-  if not isAutoReload then
-    ui.loading = true
-    ui.progress = 0
-    if type(ui.runtime.requestRebuild) == "function" then
-      ui.runtime.requestRebuild()
-    end
-  end
-
-  queue:add({
-    command = RcTuningApi.command,
-    simulatorResponse = RcTuningApi.simulatorResponse,
-    timeout = 5.0,
-    processReply = function(self, buf)
-      local parsed = RcTuningApi.parse(buf)
-      if type(parsed) ~= "table" then return Common.failPageRead(ui) end
-      if parsed then
-        local session = getSession()
-        if session then
-          local rcConfig = getRcConfig(session)
-          for k, v in pairs(parsed) do
-            rcConfig[k] = v
-          end
-          -- A pending edit is not read over: M.canSave refuses until it is resolved.
-          if not ui.dirty then
-            loadFromSession()
-            ui.runtime.readProfile = readProfile
-          end
-          ui.runtime.readPending = false
-          ui.loading = false
-          ui.progress = 100
-          ui.runtime.readComplete = readValid
-          
-          -- Rebuilt after every read: the heading's profile number, the rates type and the
-          -- polar/standard rows are all decided in build.
-          if type(ui.runtime.requestRebuild) == "function" then
-            ui.runtime.requestRebuild()
-          end
-        end
-      end
-    end,
-    errorHandler = function()
-      readValid = false
-      ui.runtime.readPending = false
-      ui.loading = false
-      ui.progress = 1
-      if not isAutoReload and type(ui.runtime.requestRebuild) == "function" then
-        ui.runtime.requestRebuild()
-      end
-    end
-  })
-
-  return true, nil
-end
-
-local function ensureLoaded()
-  ensureRuntime()
-  if ui.loaded then return end
-  loadFromSession()
-  ui.loaded = true
-  ui.dirty = false
-  ui.runtime.lastSessionSignature = buildSessionSignature()
-  ui.baseTitle = getBaseTitle()
-  queueRcRead(false)
-end
-
-local function queueRcWrite(session)
-  if not SavePipeline then SavePipeline = loadModule("tasks/msp/save_pipeline.lua") end
-  if not SavePipeline or not RcTuningApi then
-    return false, "msp_runtime_unavailable"
-  end
-
-  local rcConfig = getRcConfig(session)
-  if not rcConfig then
-    return false, "rc_config_unavailable"
-  end
-
-  return SavePipeline.start({
-    pageId = "flight_tuning_rates",
-    profileCheck = { expected = ui.runtime.readProfile, read = Profile and Profile.getActiveRateProfile },
-    steps = {
-      {
-        label = "MSP_SET_RC_TUNING",
-        command = RcTuningApi.writeCommand,
-        payload = RcTuningApi.buildWritePayload(rcConfig)
-      }
-    },
-    reboot = false,
-    onSaved = function()
-      -- Cleared only here: the pipeline calls onSaved once the flight controller has acknowledged the write and the EEPROM commit.
-      ui.dirty = false
-    end,
-    onDone = function(result)
-      if not ui.runtime then return end
-      if result.saved then queueRcRead(true) end
-      if type(ui.runtime.requestRebuild) == "function" then
-        ui.runtime.requestRebuild()
-      end
-    end
-  })
-end
-
-local function applyConfigToSession(session)
-  local rcConfig = getRcConfig(session)
-  if not rcConfig then return nil end
-  for k, v in pairs(ui.config) do
-    rcConfig[k] = v
-  end
-  session.rc_tuning = rcConfig
-  session.rcTuning = rcConfig
-  return rcConfig
+local function prepare()
+  ensureDeps()
+  ui.baseTitle = ui.baseTitle or getBaseTitle()
+  return Reader ~= nil
 end
 
 local function getGridMetrics(w, numCols)
@@ -669,7 +457,7 @@ local function drawColumnHeader(children, x, y, w, i18n, layout, cols)
   return headerH
 end
 
-local function drawGrid(children, x, y, w, i18n, layoutParams, tableDef, rowsConfig)
+local function drawGrid(children, x, y, w, i18n, layoutParams, tableDef, rowsConfig, canEdit)
   local labelW, gap, cellW = getGridMetrics(w, #tableDef.cols)
   local cursorY = y
   local rowH = (layoutParams and layoutParams.rowH) or 44
@@ -680,7 +468,6 @@ local function drawGrid(children, x, y, w, i18n, layoutParams, tableDef, rowsCon
     local rowDef = rowsConfig[i]
     local rowKey = rowDef.key
     local fieldIdx = rowDef.idx
-    local linkedIdx = rowDef.linkedIdx
     local labelText = getRowTitle(i18n, rowKey)
 
     children[#children + 1] = {
@@ -696,13 +483,9 @@ local function drawGrid(children, x, y, w, i18n, layoutParams, tableDef, rowsCon
     local rowFields = tableDef.fields[fieldIdx]
     for j = 1, #rowFields do
       local spec = rowFields[j]
-      local linkedSpec = linkedIdx and tableDef.fields[linkedIdx] and tableDef.fields[linkedIdx][j]
       local cellX = x + labelW + ((j - 1) * (cellW + gap))
       
       if spec and not spec.disable then
-        local rawVal = ui.config[spec.apikey] or 0
-        local displayVal = formatValue(rawVal, spec.scale, spec.mult)
-
         local stepSize = spec.step or 1
         local rawMin = spec.min or 0
         local rawMax = spec.max or 1000
@@ -724,12 +507,13 @@ local function drawGrid(children, x, y, w, i18n, layoutParams, tableDef, rowsCon
             return math.floor(rVal / stepSize)
           end,
           set = function(val)
-            if isReadonly then return end
+            if isReadonly or not canEdit() then return end
             local rVal = math.floor((tonumber(val) or math.floor(rawMin / stepSize)) * stepSize)
             if rVal < rawMin then rVal = rawMin end
             if rVal > rawMax then rVal = rawMax end
-            local setter = getFieldSetter(spec.apikey, spec, linkedSpec and linkedSpec.apikey)
-            setter(rVal)
+            if ui.config[spec.apikey] == rVal then return end
+            ui.config[spec.apikey] = rVal
+            ui.dirty = true
           end,
           display = function(val)
             if isReadonly then return "0" end
@@ -753,15 +537,8 @@ function M.getHeaderActions()
   return { reload = true, save = true, help = true }
 end
 
-function M.onReload(ctx)
-  if SavePipeline and SavePipeline.isActive() then return end
-  local session = getSession()
-  if session then
-    loadFromSession()
-    ui.dirty = false
-    local signature = buildSessionSignature()
-    if queueRcRead() then ui.runtime.lastSessionSignature = signature end
-  end
+function M.onReload()
+  Reader.reload(ui, RECORD)
   return true
 end
 
@@ -769,31 +546,14 @@ end
 -- is active when it arrives. A profile switch after the read therefore refuses Save until the page
 -- has read the active profile; the second value is the reason the host shows.
 function M.canSave()
-  if ui.runtime == nil or ui.runtime.readComplete ~= true or ui.runtime.readPending then return false end
-  if ui.runtime.readProfile == nil then return false end
-  if getLiveProfile() ~= ui.runtime.readProfile then return false, "profile_changed" end
-  return true
+  if not Reader then return false end
+  return Reader.canSave(ui, RECORD)
 end
 
-function M.onSave(ctx)
-  if not M.canSave() then return false, "loaded_data_missing" end
-  if not SavePipeline then SavePipeline = loadModule("tasks/msp/save_pipeline.lua") end
-  if SavePipeline and SavePipeline.isActive() then return false end
-  local session = getSession()
-  if session then
-    applyConfigToSession(session)
-  end
-  local ok, err = queueRcWrite(session)
-  if not ok then
-    if ctx and type(ctx.reportSave) == "function" then
-      ctx.reportSave({
-        title = pageText(ctx and ctx.i18n, "save_error_title", "Error"),
-        message = tostring(err or "MSP write failed")
-      })
-    end
-    return false
-  end
-  return true
+function M.onSave()
+  local ready, why = M.canSave()
+  if not ready then return false, why or "loaded_data_missing" end
+  return Reader.saveRecord(ui, RECORD)
 end
 
 function M.onHelp(ctx)
@@ -805,36 +565,18 @@ function M.onHelp(ctx)
   return { title = "Help", message = "No help available" }
 end
 
+function M.getViewState(requestRebuild, i18n)
+  if not prepare() then return "loading", 0 end
+  return Reader.view(ui, RECORD, requestRebuild, pageText(i18n, "loading_message"), ui.baseTitle)
+end
+
 function M.build(ctx)
-  ensureDeps()
-  ui.runtime.requestRebuild = ctx.requestRebuild
   local children = ctx.children
   local x = ctx.x
   local y = ctx.y
   local w = ctx.w
   local h = ctx.h
   local i18n = ctx.i18n
-
-  ensureLoaded()
-
-  if ui.runtime.readPending and ui.loading then
-    if LoadingOverlay then
-      LoadingOverlay.append(children, {
-        x = x, y = y, w = w, h = h,
-        title = pageText(i18n, "loading_title"),
-        message = pageText(i18n, "loading_message"),
-        progress = ui.progress
-      })
-    end
-    return
-  end
-
-  -- Never taken over while an edit is pending: the signature is what M.canSave holds the edit to.
-  local sig = buildSessionSignature()
-  if sig ~= ui.runtime.lastSessionSignature and not ui.dirty then
-    loadFromSession()
-    if queueRcRead() then ui.runtime.lastSessionSignature = sig end
-  end
 
   local ratesType = ui.config.rates_type or 6 -- Default Rotorflight
   local tableDef = RATE_TABLES[ratesType]
@@ -862,7 +604,7 @@ function M.build(ctx)
   end
 
   -- The profile the values on screen were read from; a pending edit keeps it after a switch.
-  local profileDisplay = ui.runtime.readProfile or getLiveProfile()
+  local profileDisplay = Reader.profile(ui, RECORD)
   local sectionHeaderH = (Controls and Controls.STATIC_SECTION_H) or 38
   local cursorY = y
   if Controls and type(Controls.appendStaticSectionHeader) == "function" then
@@ -875,27 +617,18 @@ function M.build(ctx)
   local headerH = drawColumnHeader(children, x, cursorY, w, i18n, layoutProfile, tableDef.cols)
   cursorY = cursorY + headerH + (layoutProfile.afterHeaderGap or 6)
 
-  cursorY = drawGrid(children, x, cursorY, w, i18n, layoutProfile, tableDef, rowsConfig)
+  local visit, token = ui.runtime, ui.runtime.readToken
+  local function canEdit()
+    return Reader ~= nil and Reader.canEdit(ui, RECORD, visit, token)
+  end
+  cursorY = drawGrid(children, x, cursorY, w, i18n, layoutProfile, tableDef, rowsConfig, canEdit)
 end
 
 function M.wakeup(ctx)
-  ensureDeps()
-  ensureLoaded()
-  if type(ctx) == "table" and type(ctx.requestRebuild) == "function" then
-    ui.runtime.requestRebuild = ctx.requestRebuild
-  end
-
-  -- A switch is not read over a pending edit; M.canSave refuses until Reload reads the new profile.
-  if ui.dirty then return end
-
-  local signature = buildSessionSignature()
-  -- Taken over only with a read sent under it: a read already out belongs to the old profile.
-  if signature ~= ui.runtime.lastSessionSignature and queueRcRead(true) then -- Silent auto-reload
-    ui.runtime.lastSessionSignature = signature
-  end
-
-  if type(ui.runtime) == "table" and type(ui.runtime.syncHeaderTitle) == "function" then
-    ui.runtime.syncHeaderTitle(ui.baseTitle or getBaseTitle(), ctx and ctx.navButtons or nil)
+  if not prepare() then return end
+  Reader.wakeup(ui, RECORD, ctx and ctx.requestRebuild)
+  if type(ui.runtime.syncHeaderTitle) == "function" then
+    ui.runtime.syncHeaderTitle(ui.baseTitle, ctx and ctx.navButtons or nil)
   end
 end
 
@@ -910,7 +643,6 @@ function M.closePage()
   if ui.dirty then
     -- We could implement auto-save here, but Ethos typically uses confirmation dialogs.
   end
-  ui.loaded = false
 end
 
 function M.onClose()
@@ -919,15 +651,17 @@ function M.onClose()
       resetLoaded = true,
       resetDirty = true
     })
+  else
+    ui.dirty = false
+    ui.runtime = nil
   end
+  ui.runtimeBase = nil
+  ui.baseTitle = nil
+  ui.loading = false
+  ui.progress = 0
   Controls = nil
   Common = nil
-  MspRuntime = nil
-  RcTuningApi = nil
-  SavePipeline = nil
-  LoadingOverlay = nil
-  Sensors = nil
-  Profile = nil
+  Reader = nil
   t = nil
 end
 

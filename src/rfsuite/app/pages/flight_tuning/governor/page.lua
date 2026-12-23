@@ -13,16 +13,11 @@ local Palette = _G.rfsuite and _G.rfsuite.palette or (_G.rfsuite and _G.rfsuite.
 
 local Controls = nil
 local Common = nil
-local MspRuntime = nil
-local GovernorApi = nil
-local SavePipeline = nil
 local GovernorFields = nil
-local GovernorConfigApi = nil
 local Governor = nil
-local LoadingOverlay = nil
-local Sensors = nil
-local Profile = nil
 local t = nil
+local Reader = nil
+local RECORD
 
 local GROUPS = {
 	{
@@ -64,16 +59,10 @@ local GROUPS = {
 }
 
 local function newRuntime()
-	return {
-		readPending = false,
-		requestRebuild = nil,
-		fieldSetters = {},
-		lastSessionSignature = nil
-	}
+	return { fieldSetters = {} }
 end
 
 local ui = {
-	loaded = false,
 	dirty = false,
 	config = {},
 	runtime = newRuntime(),
@@ -114,15 +103,11 @@ local function getSession()
 end
 
 local function ensureDeps()
+	ensureRuntime()
 	if not Common then Common = loadModule("app/pages/settings/common.lua") end
 	if not Controls then Controls = loadModule("ui/controls.lua") end
-	if not MspRuntime then MspRuntime = loadModule("tasks/msp/runtime.lua") end
-	if not GovernorApi then GovernorApi = loadModule("tasks/msp/api/governor_profile.lua") end
-	if not GovernorConfigApi then GovernorConfigApi = loadModule("tasks/msp/api/governor_config.lua") end
 	if not Governor then Governor = loadModule("lib/governor.lua") end
-	if not LoadingOverlay then LoadingOverlay = loadModule("ui/loading_overlay.lua") end
-	if not Sensors then Sensors = loadModule("lib/sensors.lua") end
-	if not Profile then Profile = loadModule("lib/profile.lua") end
+	if not Reader then Reader = (_G.rfsuite.require or loadModule)("lib/settings_core/record_reader.lua") end
 	if not GovernorFields then GovernorFields = loadModule("lib/governor_fields.lua") end
 	if not t then t = Common and Common.pageT("flight_tuning_governor") or nil end
 	if Common and not ui.runtimeBase then
@@ -166,12 +151,6 @@ local function govModeName(i18n, mode)
 	return Common.t(i18n, "setup_governor", "mode_off", "OFF")
 end
 
-local function getGovConfig(session)
-	if type(session) ~= "table" then return nil end
-	session.governor_profile = session.governor_profile or {}
-	return session.governor_profile
-end
-
 local function markDirty()
 	ui.dirty = true
 end
@@ -180,7 +159,9 @@ local function getFieldSetter(fieldName, altFieldName)
 	local setter = ui.runtime.fieldSetters[fieldName]
 	if setter then return setter end
 	local limits = getFieldLimit(fieldName)
+	local visit, token = ui.runtime, ui.runtime.readToken
 	setter = function(value)
+		if not Reader or not Reader.canEdit(ui, RECORD, visit, token) then return end
 		local nextValue = clampInt(value, limits.min, limits.max, 0)
 		-- Check step size rounding
 		if limits.step and limits.step > 1 then
@@ -195,55 +176,40 @@ local function getFieldSetter(fieldName, altFieldName)
 	return setter
 end
 
-local function getLiveProfile()
-	return Profile and Profile.getActivePidProfile(1) or 1
-end
-
-local function buildSessionSignature()
-	local session = getSession()
-	return tostring(getLiveProfile()) .. "_" .. tostring(session and session.governorMode or 0)
-end
-
 local function decodeGovernorFlags(flags)
-	local governor_flags_bitmap = {
-		"fc_throttle_curve",
-		"tx_precomp_curve",
-		"fallback_precomp",
-		"voltage_comp",
-		"pid_spoolup",
-		"hs_adjustment",
-		"dyn_min_throttle",
-		"autorotation",
-		"suspend",
-		"bypass"
-	}
-	local decoded = {}
-	flags = tonumber(flags) or 0
-	for i, name in ipairs(governor_flags_bitmap) do
-		local mask = 2 ^ (i - 1)
-		decoded[name] = (flags & mask) ~= 0
-	end
-	return decoded
+	-- The displayed rows depend only on the transmitter precomp curve flag (bit 1).
+	return { tx_precomp_curve = ((tonumber(flags) or 0) & 2) ~= 0 }
 end
 
-local function loadFromSession()
-	local session = getSession()
-	local govConfig = getGovConfig(session)
-	if not govConfig then return end
-	ui.flags = decodeGovernorFlags(govConfig.governor_flags or 0)
-	for i = 1, #GROUPS do
-		local rows = GROUPS[i].rows
-		for j = 1, #rows do
-			local field = rows[j].field
-			local alt = rows[j].altField
-			local val = govConfig[field]
-			if val == nil and alt then val = govConfig[alt] end
-			local limits = getFieldLimit(field)
-			ui.config[field] = clampInt(val, limits.min, limits.max, 0)
-			if alt then ui.config[alt] = ui.config[field] end
+-- The configuration comes with it for the governor's mode, which decides what the page shows.
+RECORD = {
+	key = "governor_profile",
+	pageId = "flight_tuning_governor",
+	record = "governor_profile",
+	profile = "pid",
+	reads = { { api = "governor_config", timeout = 5.0 }, { api = "governor_profile", timeout = 5.0 } },
+	apply = function(_, records, session)
+		session.governor_config = records.governor_config
+		session.governorMode = records.governor_config.gov_mode
+		return records.governor_profile
+	end,
+	show = function(ui, record)
+		ui.flags = decodeGovernorFlags(record.governor_flags or 0)
+		ui.runtime.fieldSetters = {}
+		for i = 1, #GROUPS do
+			local rows = GROUPS[i].rows
+			for j = 1, #rows do
+				local field = rows[j].field
+				local alt = rows[j].altField
+				local val = record[field]
+				if val == nil and alt then val = record[alt] end
+				local limits = getFieldLimit(field)
+				ui.config[field] = clampInt(val, limits.min, limits.max, 0)
+				if alt then ui.config[alt] = ui.config[field] end
+			end
 		end
 	end
-end
+}
 
 local function getBaseTitle()
 	local root = _G and _G.rfsuite
@@ -259,163 +225,22 @@ local function getBaseTitle()
 	return title
 end
 
-local function queueGovRead(isAutoReload)
-	ensureRuntime()
-	if ui.runtime.readPending then
-		return false, "read_pending"
-	end
-	ui.runtime.readComplete = false
-	if not GovernorApi or not GovernorConfigApi or not MspRuntime or type(MspRuntime.getState) ~= "function" then
-		return false, "msp_runtime_unavailable"
-	end
-
-	local session = getSession()
-	local mspState = MspRuntime.getState()
-	local queue = mspState and mspState.queue
-	if not queue or type(queue.add) ~= "function" then
-		return false, "msp_queue_unavailable"
-	end
-
-	local readValid = type(getSession()) == "table"
-	-- The profile this read is for; M.canSave holds the values on screen to it.
-	local readProfile = getLiveProfile()
-	ui.runtime.readPending = true
-	if not isAutoReload then
-		ui.loading = true
-		ui.progress = 0
-		if type(ui.runtime.requestRebuild) == "function" then
-			ui.runtime.requestRebuild()
-		end
-	end
-
-	queue:add({
-		command = GovernorConfigApi.command,
-		simulatorResponse = GovernorConfigApi.simulatorResponse,
-		timeout = 5.0,
-		processReply = function(_, buf)
-			local parsedConfig = GovernorConfigApi.parse and GovernorConfigApi.parse(buf) or nil
-			if type(parsedConfig) ~= "table" then return Common.failPageRead(ui) end
-			if type(session) == "table" and type(parsedConfig) == "table" then
-				session.governor_config = parsedConfig
-				session.governorMode = parsedConfig.gov_mode
-			end
-
-			queue:add({
-				command = GovernorApi.command,
-				simulatorResponse = GovernorApi.simulatorResponse,
-				timeout = 5.0,
-				processReply = function(_, buf)
-					ui.runtime.readPending = false
-					ui.loading = false
-					ui.progress = 1
-					local parsed = GovernorApi.parse and GovernorApi.parse(buf) or nil
-					if type(parsed) ~= "table" then return Common.failPageRead(ui) end
-					if type(session) == "table" and type(parsed) == "table" then
-						session.governor_profile = parsed
-					end
-					if not ui.dirty then
-						loadFromSession()
-						ui.runtime.readProfile = readProfile
-					end
-					ui.runtime.readComplete = readValid
-					if type(ui.runtime.requestRebuild) == "function" then
-						ui.runtime.requestRebuild()
-					end
-				end,
-				errorHandler = function()
-					readValid = false
-					ui.runtime.readPending = false
-					ui.loading = false
-					ui.progress = 1
-					if type(ui.runtime.requestRebuild) == "function" then
-						ui.runtime.requestRebuild()
-					end
-				end
-			})
-		end,
-		errorHandler = function()
-			readValid = false
-			ui.runtime.readPending = false
-			ui.loading = false
-			ui.progress = 1
-			if type(ui.runtime.requestRebuild) == "function" then
-				ui.runtime.requestRebuild()
-			end
-		end
-	})
-
-	return true, nil
+local function prepare()
+	ensureDeps()
+	ui.baseTitle = ui.baseTitle or getBaseTitle()
+	return Reader ~= nil
 end
 
-local function ensureLoaded()
-	ensureRuntime()
-	if ui.loaded then return end
-	loadFromSession()
-	ui.loaded = true
-	ui.dirty = false
-	ui.baseTitle = getBaseTitle()
-	-- Taken over only with a read sent under it: a Reload while a read is out keeps the old one.
-	local signature = buildSessionSignature()
-	if queueGovRead(false) then ui.runtime.lastSessionSignature = signature end
-end
-
-local function queueGovWrite(session)
-	if not SavePipeline then SavePipeline = loadModule("tasks/msp/save_pipeline.lua") end
-	if not SavePipeline or not GovernorApi then
-		return false, "msp_runtime_unavailable"
-	end
-
-	local govConfig = getGovConfig(session)
-	if not govConfig then
-		return false, "config_unavailable"
-	end
-
-	local payload = GovernorApi.buildWritePayload(govConfig)
-	if not payload then
-		return false, "invalid_payload"
-	end
-
-	return SavePipeline.start({
-		pageId = "flight_tuning_governor",
-		profileCheck = { expected = ui.runtime.readProfile, read = Profile and Profile.getActivePidProfile },
-		steps = {
-			{
-				label = "MSP_SET_GOVERNOR_PROFILE",
-				command = GovernorApi.writeCommand,
-				payload = payload
-			}
-		},
-		reboot = false,
-		onSaved = function()
-			if not ui.runtime then return end
-			ui.dirty = false
-			ui.runtime.lastSessionSignature = buildSessionSignature()
-		end,
-		onDone = function(result)
-			if not ui.runtime then return end
-			if result.saved then queueGovRead(true) end
-			if type(ui.runtime.requestRebuild) == "function" then
-				ui.runtime.requestRebuild()
-			end
-		end
-	})
-end
-
-local function applyConfigToSession(session)
-	local govConfig = getGovConfig(session)
-	if not govConfig then return nil end
-	for i = 1, #GROUPS do
-		local rows = GROUPS[i].rows
-		for j = 1, #rows do
-			local field = rows[j].field
-			local alt = rows[j].altField
+-- The fields of the page over the complete record read for this profile.
+local function mergeFields(data)
+	for _, group in ipairs(GROUPS) do
+		for _, row in ipairs(group.rows) do
+			local field, alt = row.field, row.altField
 			local limits = getFieldLimit(field)
-			govConfig[field] = clampInt(ui.config[field], limits.min, limits.max, 0)
-			if alt then govConfig[alt] = govConfig[field] end
+			data[field] = clampInt(ui.config[field], limits.min, limits.max, 0)
+			if alt then data[alt] = data[field] end
 		end
 	end
-	session.governor_profile = govConfig
-	return govConfig
 end
 
 local function appendCompactNumberField(children, x, y, w, labelText, opts)
@@ -532,6 +357,7 @@ local function appendHorizontalFields(children, x, y, w, labelText, rows, i18n)
 		local row = rows[i]
 		local cellX = x + labelW + ((i - 1) * (cellW + gap))
 		local limits = getFieldLimit(row.field)
+		local setter = getFieldSetter(row.field, row.altField)
 		local isActive = true
 		if row.flagKey and ui.flags then
 			local val = ui.flags[row.flagKey]
@@ -564,7 +390,7 @@ local function appendHorizontalFields(children, x, y, w, labelText, rows, i18n)
 				return math.floor(val / (limits.step or 1))
 			end,
 			set = function(val)
-				getFieldSetter(row.field, row.altField)(val * (limits.step or 1))
+				setter(val * (limits.step or 1))
 			end,
 			display = function(val)
 				local shown = val * (limits.step or 1)
@@ -599,10 +425,7 @@ end
 
 
 function M.onReload()
-	if SavePipeline and SavePipeline.isActive() then return end
-	ensureDeps()
-	ui.loaded = false
-	ensureLoaded()
+	Reader.reload(ui, RECORD)
 	return false
 end
 
@@ -610,36 +433,14 @@ end
 -- profile is active when it arrives. A profile switch after the read therefore refuses Save until the
 -- page has read the active profile; the second value is the reason the host shows.
 function M.canSave()
-	if ui.runtime == nil or ui.runtime.readComplete ~= true or ui.runtime.readPending then return false end
-	if ui.runtime.readProfile == nil then return false end
-	if getLiveProfile() ~= ui.runtime.readProfile then return false, "profile_changed" end
-	return true
+	if not Reader then return false end
+	return Reader.canSave(ui, RECORD)
 end
 
-function M.onSave(ctx)
-	if not M.canSave() then return false, "loaded_data_missing" end
-	if not SavePipeline then SavePipeline = loadModule("tasks/msp/save_pipeline.lua") end
-	if SavePipeline and SavePipeline.isActive() then return false end
-	ensureDeps()
-	ensureLoaded()
-
-	local session = getSession()
-	if not session then
-		return false
-	end
-
-	applyConfigToSession(session)
-	local ok, err = queueGovWrite(session)
-	if not ok then
-		if ctx and type(ctx.reportSave) == "function" then
-			ctx.reportSave({
-				title = pageText(ctx and ctx.i18n, "save_error_title", "Error"),
-				message = tostring(err or "MSP write failed")
-			})
-		end
-		return false
-	end
-	return true
+function M.onSave()
+	local ready, why = M.canSave()
+	if not ready then return false, why or "loaded_data_missing" end
+	return Reader.saveRecord(ui, RECORD, mergeFields)
 end
 
 function M.onHelp(ctx)
@@ -651,30 +452,18 @@ function M.onHelp(ctx)
 end
 
 function M.wakeup(ctx)
-	ensureDeps()
-	ensureLoaded()
-	if type(ctx) == "table" and type(ctx.requestRebuild) == "function" then
-		ui.runtime.requestRebuild = ctx.requestRebuild
+	if not prepare() then return end
+	Reader.wakeup(ui, RECORD, ctx and ctx.requestRebuild)
+	if not ui.runtime.readComplete then return end
+	if type(ui.runtime.syncHeaderTitle) == "function" then
+		ui.runtime.syncHeaderTitle(ui.baseTitle, ctx and ctx.navButtons or nil)
 	end
-	if type(ui.runtime) == "table" and type(ui.runtime.syncHeaderTitle) == "function" then
-		ui.runtime.syncHeaderTitle(ui.baseTitle or getBaseTitle(), ctx and ctx.navButtons or nil)
-	end
-	-- The GOVERNOR feature bit is read after the governor configuration and may land after this
-	-- page was built; a change of it changes the effective mode, so it is a rebuild, not a re-read.
-	local session = getSession()
-	local feature = session and session.governorFeature
-	if feature ~= ui.runtime.builtFeature and type(ui.runtime.requestRebuild) == "function" then
-		ui.runtime.builtFeature = feature
+	-- The mode can be changed elsewhere, and the GOVERNOR feature bit is read after the governor configuration and may land
+	-- after this page was built; a change of the effective mode is a rebuild, not a re-read.
+	local mode = Governor.getEffectiveMode(getSession())
+	if mode ~= ui.runtime.builtMode and type(ui.runtime.requestRebuild) == "function" then
+		ui.runtime.builtMode = mode
 		ui.runtime.requestRebuild()
-	end
-
-	-- A switch is not read over a pending edit; M.canSave refuses until Reload reads the new profile.
-	if ui.dirty then return end
-
-	local signature = buildSessionSignature()
-	-- Taken over only with a read sent under it: a read already out belongs to the old profile.
-	if signature ~= ui.runtime.lastSessionSignature and queueGovRead(true) then
-		ui.runtime.lastSessionSignature = signature
 	end
 end
 
@@ -682,11 +471,12 @@ function M.handleEvent(eventData)
 	return eventData
 end
 
-function M.build(ctx)
-	ensureDeps()
-	ensureLoaded()
-	ui.runtime.requestRebuild = ctx and ctx.requestRebuild or nil
+function M.getViewState(requestRebuild, i18n)
+	if not prepare() then return "loading", 0 end
+	return Reader.view(ui, RECORD, requestRebuild, pageText(i18n, "loading_message"), ui.baseTitle)
+end
 
+function M.build(ctx)
 	local children = ctx.children
 	local x = ctx.x
 	local y = ctx.y
@@ -694,15 +484,15 @@ function M.build(ctx)
 	local h = ctx.h or 200
 	local i18n = ctx.i18n
 	-- The profile the values on screen were read from; a pending edit keeps it after a switch.
-	local profileDisplay = ui.runtime.readProfile or getLiveProfile()
+	local profileDisplay = Reader.profile(ui, RECORD)
 
 	if type(ui.runtime) == "table" and type(ui.runtime.syncHeaderTitle) == "function" then
-		ui.runtime.syncHeaderTitle(ui.baseTitle or getBaseTitle(), ctx and ctx.navButtons or nil)
+		ui.runtime.syncHeaderTitle(ui.baseTitle, ctx and ctx.navButtons or nil)
 	end
 
 	local session = getSession()
-	ui.runtime.builtFeature = session and session.governorFeature
-	local govMode = tonumber(Governor.getEffectiveMode(session)) or 0
+	ui.runtime.builtMode = Governor.getEffectiveMode(session)
+	local govMode = tonumber(ui.runtime.builtMode) or 0
 
 	local sectionHeaderH = (Controls and Controls.STATIC_SECTION_H) or 38
 	local cursorY = y
@@ -790,17 +580,6 @@ function M.build(ctx)
 		end
 	end
 
-	if ui.loading and LoadingOverlay then
-		LoadingOverlay.append(children, {
-			x = ctx.x,
-			y = ctx.y,
-			w = ctx.w,
-			h = ctx.h,
-			title = pageText(i18n, "loading_title"),
-			message = pageText(i18n, "loading_message"),
-			progress = ui.progress
-		})
-	end
 end
 
 function M.onClose()
@@ -809,8 +588,7 @@ function M.onClose()
 			tablesToWipe = { "runtime" }
 		})
 	else
-		ui.loaded = false
-		ui.dirty = false
+		ui.runtime, ui.dirty = nil, false
 	end
 	ui.loading = false
 	ui.progress = 0
@@ -818,13 +596,9 @@ function M.onClose()
 	ui.baseTitle = nil
 	Controls = nil
 	Common = nil
-	MspRuntime = nil
-	GovernorApi = nil
-	SavePipeline = nil
+	Reader = nil
 	GovernorFields = nil
 	Governor = nil
-	LoadingOverlay = nil
-	Sensors = nil
 	t = nil
 end
 

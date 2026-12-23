@@ -1476,8 +1476,6 @@ return {
         help_p11 = "KOLLEKTIV: Kollektiv-Anteil in der Vorsteuerung, üblich 20..100.",
         help_p12 = "MASTER-GAIN: Heck-Drehmoment-Assistent; hebt die Drehzahl für negative Hecksteuerung, üblich 50..150.",
         help_p13 = "LIMIT: Max. Erhöhung durch den Heck-Drehmoment-Assistenten über Max. Kopfdrehzahl, üblich 20..50 %.",
-        save_error_title = "Fehler",
-        loading_title = "Laden",
         loading_message = "Lese Governor",
         save_aborted = "Speichern abgebrochen",
         profile_mismatch = "Bank über Schalter geändert. Bitte neu laden.",
@@ -1485,7 +1483,6 @@ return {
         profile_reloading = "Schalter erkannt. Lade Profil neu...",
       },
       flight_tuning_rates = {
-        save_error_title = "Fehler",
         title = "Drehraten",
         rates_type = "Drehraten-Type",
         rate_table = "Rate-Tabelle",
@@ -1514,7 +1511,6 @@ return {
         actual = "Actual",
         quick = "Quick",
         rotorflight = "Rotorflight",
-        loading_title = "Laden",
         loading_message = "Lese Drehraten",
         help_title = "Drehraten",
         help_message = "Konfiguriert die Drehraten und das Steuergefühl.",
@@ -1624,12 +1620,10 @@ return {
         help_message = "Acro fliegen; Dashboard- oder Service-Widget speichert Flüge beim Entschärfen.\nAchse: Roll, Nick oder Gier; alle Zeilen gelten für diese Achse.\nFlugdaten: Acro-Zeit zusammen und wie viele der letzten 5 Flüge.\nProfile: die aktiven; nur deren Flüge zählen.\nAnsprechen: Drehrate im Vergleich zum Knüppel.\nStopps: Rückprall nach Knüppelzentrieren oder Zittern.\nVorgeschlagene Änderungen: nach Seite und Einstellung.\nWarum: Grund jeder Änderung.\n*: löscht nach Rückfrage gespeicherte Flüge und Statistik des Flugcontrollers.\nSpeichern (Kopfzeile): schreibt Vorschläge dieser Achse nach Bestätigung."
       },
       flight_tuning_rates_advanced_cyclic_behaviour = {
-        save_error_title = "Fehler",
         title = "Zyklisches Verhalten",
         cyclic_polarity = "Polarkoordinaten",
         cyclic_ring = "Zyklik-Ring",
         cyclic_ring_value = "Zyklik-Ring %",
-        loading_title = "Laden",
         loading_message = "Lese zyklisches Verhalten",
         help_title = "Zyklisches Verhalten",
         help_intro = "Legt fest, wie kombinierte Roll- und Nick-Eingaben im aktiven Ratenprofil verarbeitet werden.",
@@ -1638,7 +1632,6 @@ return {
         help_p3 = "Bei 100% ist die Grenze kreisförmig; höhere Werte erlauben mehr diagonalen Ausschlag."
       },
       flight_tuning_rates_advanced_advanced = {
-        save_error_title = "Fehler",
         title = "Dynamik",
         response_time = "Ansprechzeit",
         acc_limit = "Beschl. Limit",
@@ -1651,7 +1644,6 @@ return {
         pitch = "Nick",
         yaw = "Gier",
         col = "Kol",
-        loading_title = "Laden",
         loading_message = "Lese Dynamik",
         help_title = "Dynamik-Hilfe",
         help_p1 = "Ansprechzeit: Größere Werte glätten Knüppeleingaben stärker.",
@@ -1664,7 +1656,6 @@ return {
       },
       flight_tuning_advanced_rescue = {
         title = "Rettung",
-        save_error_title = "Fehler",
         mode_enable = "Rettungsmodus aktivieren",
         alt_hold = "Höhe halten",
         flip_upright = "Aufrichten",
@@ -1681,7 +1672,6 @@ return {
         fail_time = "Fehlerzeit",
         exit_time = "Ausleitzeit",
         level_gain = "Nivellierung",
-        loading_title = "Laden",
         loading_message = "Lese Rettungseinstellungen",
         help_title = "Rettungs-Hilfe",
         help_intro = "Stellt die Rettung im aktiven PID-Profil ein.",
@@ -1712,9 +1702,7 @@ return {
         tta_gain = "Verst.",
         tta_limit = "Limit",
         tta_unavailable = "Heck-Drehmoment-Unterstützung nicht verfügbar — Governorprofil konnte nicht gelesen werden. PID-Einstellungen können weiterhin gespeichert werden.",
-        loading_title = "Laden",
         loading_message = "Lese Heckrotoreinstellungen",
-        save_error_title = "Fehler",
         help_title = "Heckrotor-Hilfe",
         help_p1 = "Gier-Stopp-Verst.: Stopp-Verstärkung (PD) für CW- und CCW-Drehung, typisch 50-200; höher stoppt knackiger, zu hoch kann schwingen.",
         help_p2 = "Vorkomp. Grenzwert: Frequenzgrenze für alle Gier-Vorkompensationsaktionen.",
@@ -1725,7 +1713,6 @@ return {
         help_p7 = "Trägheits-Vorkomp.: Verst. erhöht die Gier-Vorkompensation für die Hauptrotorträgheit; ein höherer Ableitungs-Grenzw. wendet sie schärfer an."
       },
       flight_tuning_advanced_main_rotor = {
-        save_error_title = "Fehler",
         title = "Hauptrotor",
         collective_pitch_comp = "Kol. Pitch-Kompensation",
         collective_pitch_comp_short = "Kol. Pitch-Komp.",
@@ -1733,7 +1720,6 @@ return {
         gain = "Verst.",
         ratio = "Verhältnis",
         cutoff = "Grenzwert",
-        loading_title = "Laden",
         loading_message = "Lese Hauptrotoreinstellungen",
         help_title = "Hauptrotor-Hilfe",
         help_p1 = "Kol. Pitch-Komp.: Gleicht das Aufnicken bei kollektiven Pitchstößen aus.",
@@ -1757,7 +1743,6 @@ return {
         help_p3 = "Horizontmodus: Verst. bestimmt, wie stark sich der Heli waagerecht ausrichtet."
       },
       flight_tuning_advanced_pid_bandwidth = {
-        save_error_title = "Fehler",
         title = "PID-Bandbreite",
         roll = "Roll",
         pitch = "Pitch",
@@ -1765,7 +1750,6 @@ return {
         gyro_cutoff = "PID-Bandbreite",
         dterm_cutoff = "D-Term Grenzfrequenz",
         bterm_cutoff = "B-Term Grenzfrequenz",
-        loading_title = "Laden",
         loading_message = "Lese PID-Bandbreiteneinstellungen",
         saved_title = "Gespeichert",
         saved_message = "PID-Bandbreiteneinstellungen gespeichert",
@@ -1776,7 +1760,6 @@ return {
       },
       flight_tuning_advanced_filters = {
         title = "Filter",
-        save_error_title = "Fehler",
         lowpass_1 = "Lowpass 1",
         lowpass_1_dyn = "Lowpass 1 dyn.",
         lowpass_2 = "Lowpass 2",
@@ -1795,7 +1778,6 @@ return {
         rpm_filter = "Drehzahl-Filter",
         rpm_preset = "Typ",
         rpm_min_hz = "Min. Freq.",
-        loading_title = "Laden",
         loading_message = "Lese Filtereinstellungen",
         saved_title = "Gespeichert",
         saved_message = "Filtereinstellungen gespeichert",
@@ -1817,7 +1799,6 @@ return {
         tbl_high = "Hoch"
       },
       flight_tuning_advanced_pid_controller = {
-        save_error_title = "Fehler",
         title = "PID-Regler",
         roll = "Roll",
         pitch = "Pitch",
@@ -1834,7 +1815,6 @@ return {
         error_rotation = "Fehlerrotation",
         iterm_relax = "I-Term-Entspannung",
         cutoff_point = "Grenzpunkt",
-        loading_title = "Laden",
         loading_message = "Lese PID-Reglereinstellungen",
         saved_title = "Gespeichert",
         saved_message = "PID-Reglereinstellungen gespeichert",
@@ -2282,8 +2262,6 @@ return {
         help_p4 = "FF: Reagiert auf Knüppelbefehle statt Modellbewegungen, wobei mehr Gain die Reaktion schärft, aber Überschwingen oder Rückschlagen verursachen kann.",
         help_p5 = "O: Bestimmt den High Speed Integral Offset-Gain, der bei großen Kollektivwinkeln schnellen Flug und große Kollektivänderungen stabilisiert.",
         help_p6 = "B: Verstärkt die Vorsteuerung anhand der Änderungsrate des Sollwerts für eine schärfere Reaktion ohne die Nachteile hoher P- oder FF-Gains.",
-        save_error_title = "Fehler",
-        loading_title = "Laden",
         loading_message = "Lese PID-Tuning",
       },
       setup_power_battery = {
@@ -3743,23 +3721,25 @@ return {
         help_title = "Profile kopieren",
         help_p1 = "Hier kannst du Einstellungen zwischen den Profilen kopieren.",
         help_p2 = "Wähle den Typ (PID oder Rate) sowie Quell- und Zielprofil aus.",
-        help_p3 = "SAVE fragt nach, welches Profil überschrieben wird: das Zielprofil behält danach nichts von seinen eigenen Einstellungen, und rückgängig machen lässt sich das nicht. Angeboten werden nur die Profile, die der Flight Controller meldet.",
-        help_p4 = "Bis der Flight Controller seine Profile gemeldet hat, wartet SAVE; RELOAD fragt erneut.",
+        help_p3 = "Speichern: Fragt nach, welches Profil überschrieben wird; dessen Einstellungen gehen verloren, rückgängig machen lässt sich das nicht.\nZiel: Angeboten werden nur die Profile, die der Flugcontroller meldet.",
+        help_p4 = "Neu laden: Fragt die Profile erneut ab; bis der Flugcontroller sie gemeldet hat, wartet Speichern.",
         msgbox_save = "Profil kopieren",
         msgbox_msg = "%s-Profil %d mit Profil %d überschreiben? Das lässt sich nicht rückgängig machen.",
-        msp_unavailable = "Keine Verbindung zum Flight Controller.",
+        msp_unavailable = "Keine Verbindung zum Flugcontroller.",
         warn_same_profile = "Quell- und Zielprofil sind identisch.",
-        selection_out_of_range = "Der Flight Controller hat weniger Profile als angeboten. Auswahl prüfen und erneut speichern."
+        selection_out_of_range = "Der Flugcontroller hat weniger Profile als angeboten. Auswahl prüfen und erneut speichern."
       },
       diagnostics_profile_select = {
         pid_profile = "PID-Profil",
         rate_profile = "Raten-Profil",
         help_title = "Profil auswählen",
-        help_p1 = "Hier kannst du die aktiven PID- und Raten-Profile deines Flight Controllers umschalten.",
+        help_p1 = "Hier kannst du die aktiven PID- und Raten-Profile deines Flugcontrollers umschalten.",
         help_p2 = "Die Anzeige aktualisiert sich automatisch, wenn das Profil am Sender (z.B. per Schalter) gewechselt wird.",
-        msp_unavailable = "Keine Verbindung zum Flight Controller.",
+        help_p3 = "Speichern: Wendet die gewählten Profile an, legt sie aber nicht dauerhaft ab.",
+        msp_unavailable = "Keine Verbindung zum Flugcontroller.",
+        read_required = "Erst die Profile des Flugcontrollers einlesen, dann speichern.",
         save_in_progress = "Der vorige Profilwechsel wird noch gesendet.",
-        selection_out_of_range = "Der Flight Controller hat weniger Profile als angeboten. Auswahl prüfen und erneut speichern."
+        selection_out_of_range = "Der Flugcontroller hat weniger Profile als angeboten. Auswahl prüfen und erneut speichern."
       },
       diagnostics_session_logs = {
         no_logs = "Keine Protokolle verfügbar",

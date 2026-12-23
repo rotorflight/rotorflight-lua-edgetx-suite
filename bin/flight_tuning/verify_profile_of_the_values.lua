@@ -13,7 +13,18 @@ local STATUS = 101
 -- The record's read, its write, the byte that differs between the two profiles.
 local RECORDS = { pid = { 112, 202, 1 }, rate = { 111, 204, 3 }, governor = { 148, 149, 3 }, rescue = { 146, 147, 4 }, settings = { 94, 95, 3 } }
 local PAGES = {
+  { "flight_tuning_pids_page", "pid" },
+  { "flight_tuning_rates_page", "rate" },
+  { "flight_tuning_governor_page", "governor" },
+  { "flight_tuning_advanced_rescue_page", "rescue" },
   { "flight_tuning_advanced_autolevel_page", "settings" },
+  { "flight_tuning_advanced_main_rotor_page", "settings" },
+  { "flight_tuning_advanced_tail_rotor_page", "settings" },
+  { "flight_tuning_advanced_pid_controller_page", "settings" },
+  { "flight_tuning_advanced_pid_bandwidth_page", "settings" },
+  { "flight_tuning_advanced_rates_advanced_advanced_page", "rate" },
+  { "flight_tuning_advanced_rates_advanced_cyclic_behaviour_page", "rate" },
+  { "flight_tuning_advanced_rates_advanced_table_page", "rate" },
 }
 local LATE = 40 -- passes the late telemetry is behind
 

@@ -1,4 +1,6 @@
 -- Run the real Tail Rotor page and save pipeline against scripted MSP replies.
+local readerWorld = dofile("bin/settings_core/reader_world.lua")
+local answersProfile = dofile("bin/settings_core/profile_question.lua")
 local checks, failures = 0, 0
 local function equal(actual, expected, label)
   checks = checks + 1
@@ -22,8 +24,11 @@ local function newPage(spec)
   local status = assert(loadfile("src/rfsuite/tasks/msp/api/status.lua"))()
   local apiVersion = assert(loadfile("src/rfsuite/lib/api_version.lua"))()
   local queue = { entries = {} }
-  function queue:add(entry) self.entries[#self.entries + 1] = entry end
-  local mspState = { queue = queue, lastArmed = false }
+  local mspState = { queue = queue, lastArmed = false, lastConnected = true, link = { up = true, cleaned = true }, values = {} }
+  function queue:add(entry)
+    entry.__queuedOn = mspState.link
+    self.entries[#self.entries + 1] = entry
+  end
   -- The profile the board is on (what its status reply says) and the one the radio's PID profile
   -- sensor reports (nil: no sensor, the radio falls back to the profile the connection reported).
   local profiles = { board = 1, live = spec.live }
@@ -45,7 +50,7 @@ local function newPage(spec)
     },
     ["lib/api_version.lua"] = apiVersion,
     ["lib/log.lua"] = {},
-    ["tasks/msp/runtime.lua"] = { getState = function() return mspState end },
+    ["tasks/msp/runtime.lua"] = readerWorld({ getState = function() return mspState end }),
     ["tasks/events/runtime.lua"] = {},
     ["tasks/msp/api/pid_profile.lua"] = api,
     ["tasks/msp/api/governor_profile.lua"] = governor,
@@ -57,15 +62,15 @@ local function newPage(spec)
   }
   function loadScript(path)
     local relative = string.match(path, "^/SCRIPTS/RFSUITE/core/(.+)$")
-    if relative == pipelinePath or relative == "lib/governor.lua" then
-      return assert(loadfile("src/rfsuite/" .. relative))
+    if relative == pipelinePath or relative == "lib/governor.lua" or relative == "lib/settings_core/record_reader.lua" then
+      return answersProfile(relative, assert(loadfile("src/rfsuite/" .. relative)))
     end
     assert(modules[relative], "unexpected module: " .. tostring(path))
     return function() return modules[relative] end
   end
   -- The host and page load separate instances; their public views must share the run.
   local pipeline = assert(loadfile("src/rfsuite/" .. pipelinePath))()
-  local page = assert(loadfile("src/rfsuite/app/pages/flight_tuning/advanced/tail_rotor/page.lua"))()
+  local page = assert(loadfile("bin/settings_core/page_host.lua"))()(assert(loadfile("src/rfsuite/app/pages/flight_tuning/advanced/tail_rotor/page.lua"))())
   local ui
   for i = 1, 20 do
     local key, value = debug.getupvalue(page.hasUnsavedChanges, i)
@@ -98,7 +103,7 @@ end
 local function reopen(h, eq)
   local before = #h.queue.entries
   eq((pcall(h.page.wakeup, h.ctx)), true, "page wakes again after the close")
-  eq(type(h.ui.runtime) == "table" and h.ui.runtime.readPending, true, "the re-opened page reads again")
+  eq(type(h.ui.runtime) == "table" and not not h.ui.runtime.readPending, true, "the re-opened page reads again")
   eq(#h.queue.entries, before + 1, "the re-opened page queues its first read")
 end
 
@@ -134,7 +139,7 @@ local function finishRead(h, first, eq)
     eq(#h.queue.entries, index, "read queues only the next request")
     local entry = assert(h.queue.entries[index], "read entry missing")
     eq(entry.command, api.command, "read command " .. i)
-    eq(h.ui.runtime.readPending, true, "read remains pending until final reply")
+    eq(not not h.ui.runtime.readPending, true, "read remains pending until final reply")
     if api == h.governor and h.spec.refuseGovernorRead then
       entry.errorHandler(entry, "refused")
       h.wakeup()
@@ -144,7 +149,7 @@ local function finishRead(h, first, eq)
   end
   eq(#h.queue.entries, first + #h.reads - 1, "read chain queues no further work")
   eq(h.ui.runtime.readPending, false, "read completes")
-  eq(h.ui.runtime.governorReadComplete, h.spec.writeGovernor, "governor read availability")
+  eq(h.ui.governorRecord ~= nil, h.spec.writeGovernor, "governor read availability")
   eq(h.page.canSave(), true, "read permits save, including PID-only partial load")
   eq(h.page.hasUnsavedChanges(), false, "read is clean")
 end
@@ -156,7 +161,7 @@ local function expectCheck(h, stepIndex, eq)
   eq(entry.command, h.status.command, step.label .. " is preceded by a status read")
   eq(entry.isWrite, nil, step.label .. " check is a read")
   local sim = entry.simulatorResponse
-  eq(type(sim) == "table" and #sim == #h.status.simulatorResponse, true, step.label .. " check answers in the simulator")
+  eq(type(sim) == "table" and #sim >= 24, true, step.label .. " check answers in the simulator")
   eq(type(sim) == "table" and sim[24], h.readProfile - 1, step.label .. " simulator reply names the profile read")
   eq(countCommand(h, step.api.writeCommand), 0, step.label .. " not sent before its check is answered")
   eq(h.pipeline.isActive(), true, "host sees active page save")
@@ -231,12 +236,16 @@ local function acceptWrites(h, eq, between)
   for i = 1, #h.steps do
     local entry = expectWrite(h, i, eq)
     answer(h, entry, {})
-    eq(#h.queue.entries, #h.reads + 2 * i + 1, "profile reply queues only the next check or the commit")
+    eq(#h.queue.entries, #h.reads + 2 * i + 1, "profile reply queues only the next check")
     eq(h.page.hasUnsavedChanges(), not h.closed, "profile reply alone does not clear dirty")
     eq(h.pipeline.hasOutcome(), false, "profile reply alone has no outcome")
     expectReadCounts(h, 1, eq)
     if between and i < #h.steps then between(i) end
   end
+  local status = assert(lastEntry(h))
+  eq(status.command, h.status.command, "the last write is followed by a profile check")
+  eq(countCommand(h, h.eeprom.command), 0, "no EEPROM before its answer")
+  answer(h, status, status.simulatorResponse)
   local commit = assert(lastEntry(h), "EEPROM write missing")
   eq(commit.command, h.eeprom.command, "EEPROM follows every profile write")
   eq(commit.isWrite, true, "EEPROM classified as write")
@@ -245,7 +254,7 @@ local function acceptWrites(h, eq, between)
   eq(progress.saved, false, "pending EEPROM is not saved")
   eq(countCommand(h, h.api.writeCommand), 1, "exactly one PID write")
   eq(countCommand(h, h.governor.writeCommand), h.spec.writeGovernor and 1 or 0, "conditional governor write count")
-  eq(countCommand(h, h.status.command), #h.steps, "one status check per profile write")
+  eq(countCommand(h, h.status.command), #h.steps + 1, "one status check per profile write, and one behind the last")
   eq(countCommand(h, h.eeprom.command), 1, "exactly one EEPROM write")
   return commit
 end
@@ -256,8 +265,9 @@ local function accept(h, eq, between)
   answer(h, commit, {})
   expectOutcome(h, "done", true, eq)
   eq(h.page.hasUnsavedChanges(), false, "EEPROM reply clears dirty")
+  h.page.wakeup(h.ctx) -- the page reads again in its own pass, not in the pipeline's
   eq(#h.queue.entries, before + 1, "successful save starts one read-back chain")
-  eq(h.ui.runtime.readPending, true, "read-back pending")
+  eq(not not h.ui.runtime.readPending, true, "read-back pending")
   finishRead(h, before + 1, eq)
   expectReadCounts(h, 2, eq)
   eq(#h.reports, 0, "success opens no reportSave dialog")
@@ -387,10 +397,11 @@ local scenarios = {
     answer(h, expectCheck(h, 1, eq), statusReply(h))
     stopped(h, 1, "refused", false, eq)
   end, liveOnly = true },
-  -- Without one the radio cannot tell which profile was read; the board's first answer is taken.
+  -- A switch since connect must also stop a sensorless save before its first write.
   { "SENSORLESS BOARD ON PROFILE 2", function(h, eq)
     h.profiles.board = 2
-    accept(h, eq)
+    answer(h, expectCheck(h, 1, eq), statusReply(h))
+    stopped(h, 1, "refused", false, eq)
   end, sensorlessOnly = true },
   -- The save outlives the page: closing it between the writes changes nothing, and it opens again.
   { "CLOSE BETWEEN WRITES", function(h, eq)
@@ -414,6 +425,9 @@ local scenarios = {
       eq(write.command, h.steps[i].api.writeCommand, h.steps[i].label .. " sent after a simulator reply")
       answer(h, write, {})
     end
+    local behind = assert(lastEntry(h))
+    eq(behind.command, h.status.command, "profile check behind the last write")
+    answer(h, behind, behind.simulatorResponse)
     local commit = assert(lastEntry(h), "EEPROM write missing")
     eq(commit.command, h.eeprom.command, "EEPROM after simulator replies")
     answer(h, commit, {})

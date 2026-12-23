@@ -47,12 +47,17 @@ The collective row has its own range wherever the table names one. The flight co
 limits Roll, Pitch and Yaw per rate type when it stores the settings and leaves Collective
 alone, so Collective keeps the wider range the Configurator offers.
 
-Save reports success only once the flight controller has stored the rates; a failed or
-refused save is shown. After a successful save, the page reads the values back because the
+Save asks the flight controller for its active rate profile before and after the write, verifies
+the rates and then commits them to EEPROM. Matching values can confirm a write whose reply was lost.
+An unsuccessful verification leaves the edits unsaved. After a successful save, the page reads the values back because the
 flight controller limits Roll, Pitch and Yaw to its own per-type range when it stores them.
 
 ## Notes
 
+- Save requires a complete read of the active profile on the current controller. If the
+  controller is identified after the page reads its values, a fresh complete read renews
+  that association. A delayed reply from an earlier visit or read cannot replace the
+  current values. Controls from an earlier read cannot edit the current record.
 - Changing the rate type changes what the three columns mean and what they may hold. The
   values are not converted: read the new type's values off the board before flying it.
 - For Roll, Pitch and Yaw the range above is the flight controller's own, so every value it
@@ -73,8 +78,8 @@ flight controller limits Roll, Pitch and Yaw to its own per-type range when it s
   controller's active rate profile, so a rate-profile switch reloads the page and redraws its
   heading and rows. With an edit not yet saved the page is not reloaded and Save is refused
   until it is -- see [Saving configuration](../../reference/saving.md).
-- A profile switch the radio sees between pressing Save and the first write going out stops the
-  save before anything is written.
+- The flight controller confirms the active profile before the write, even on a radio without a
+  live profile sensor. A different profile stops the save.
 
 ## Related
 

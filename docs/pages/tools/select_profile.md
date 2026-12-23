@@ -41,7 +41,14 @@ the page reads the board's status again, so the lists show what the board actual
 previous change is still being sent, or when the board turns out to have fewer profiles than the
 lists offered when the choice was made, nothing is written and the save notice says why. In the
 last case the lists are redrawn to the board's size, so the choice can be checked and saved again.
-A change that is queued and then lost on the way is not reported.
+
+The suite checks the controller's identity before sending the selected rate and PID profiles.
+If the identity differs or does not answer, neither profile change is sent. A controller that
+has never given its identity keeps the same behavior as before. If it identifies itself after
+the page was read, open the page again and select the profiles again. This applies the chosen profiles
+without storing them permanently or restarting the controller. If an answer to a profile change
+is lost, the notice says the controller may already use some of the new values and the page
+reads the active profiles again.
 
 ## Related
 

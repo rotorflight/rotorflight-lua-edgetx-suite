@@ -13,14 +13,8 @@ local Palette = _G.rfsuite and _G.rfsuite.palette or (_G.rfsuite and _G.rfsuite.
 
 local Controls = nil
 local Common = nil
-local MspRuntime = nil
-local PidTuningApi = nil
-local SavePipeline = nil
-local LoadingOverlay = nil
-local Sensors = nil
-local Profile = nil
+local Reader = nil
 local t = nil
-local getSession = nil
 
 local FIELD_KEYS = {
 	"pid_0_P", "pid_0_I", "pid_0_D", "pid_0_F", "pid_0_O", "pid_0_B",
@@ -59,20 +53,10 @@ local ROWS = {
 
 local COLUMNS = { "p", "i", "d", "f", "o", "b" }
 
-local function newRuntime()
-	return {
-		readPending = false,
-		requestRebuild = nil,
-		fieldSetters = {},
-		lastSessionSignature = nil
-	}
-end
-
 local ui = {
-	loaded = false,
 	dirty = false,
 	config = {},
-	runtime = newRuntime(),
+	runtime = {},
 	loading = false,
 	progress = 0,
 	baseTitle = nil
@@ -89,23 +73,20 @@ end
 
 local function ensureRuntime()
 	if type(ui.runtime) ~= "table" then
-		ui.runtime = newRuntime()
+		ui.runtime = {}
 	end
 end
 
 local function ensureDeps()
+	ensureRuntime()
 	if not Common then Common = loadModule("app/pages/settings/common.lua") end
 	if not Controls then Controls = loadModule("ui/controls.lua") end
-	if not MspRuntime then MspRuntime = loadModule("tasks/msp/runtime.lua") end
-	if not PidTuningApi then PidTuningApi = loadModule("tasks/msp/api/pid_tuning.lua") end
-	if not LoadingOverlay then LoadingOverlay = loadModule("ui/loading_overlay.lua") end
-	if not Sensors then Sensors = loadModule("lib/sensors.lua") end
-	if not Profile then Profile = loadModule("lib/profile.lua") end
+	if not Reader then Reader = (_G.rfsuite.require or loadModule)("lib/settings_core/record_reader.lua") end
 	if not t then t = Common and Common.pageT("flight_tuning_pids") or nil end
 	if Common and not ui.runtimeBase then
 		ui.runtimeBase = Common.createProfileAwareRuntime({ profileType = "pid" })
 		if type(ui.runtime) ~= "table" then
-			ui.runtime = newRuntime()
+			ui.runtime = {}
 		end
 		setmetatable(ui.runtime, { __index = ui.runtimeBase })
 	end
@@ -125,55 +106,23 @@ local function pageHelpText(i18n, key, fallback)
 	return pageText(i18n, key, fallback)
 end
 
-function getSession()
-	local root = _G and _G.rfsuite
-	return root and root.session or nil
-end
-
-local function getPidConfig(session)
-	if type(session) ~= "table" then return nil end
-	if type(session.pid_tuning) ~= "table" then
-		if type(session.pidTuning) == "table" then
-			session.pid_tuning = session.pidTuning
-		else
-			session.pid_tuning = {}
+local RECORD = {
+	key = "pid_tuning",
+	pageId = "flight_tuning_pids",
+	profile = "pid",
+	reads = { { api = "pid_tuning", timeout = 5.0 } },
+	show = function(_, record)
+		for i = 1, #FIELD_KEYS do
+			local key = FIELD_KEYS[i]
+			ui.config[key] = clampInt(record[key], FIELD_LIMITS.min, FIELD_LIMITS.max, 0)
 		end
 	end
-	session.pidTuning = session.pid_tuning
-	return session.pid_tuning
-end
+}
 
-local function markDirty()
-	ui.dirty = true
-end
-
-local function getFieldSetter(fieldName)
-	local setter = ui.runtime.fieldSetters[fieldName]
-	if setter then return setter end
-	setter = function(value)
-		local nextValue = clampInt(value, FIELD_LIMITS.min, FIELD_LIMITS.max, 0)
-		if ui.config[fieldName] == nextValue then return end
-		ui.config[fieldName] = nextValue
-		markDirty()
-	end
-	ui.runtime.fieldSetters[fieldName] = setter
-	return setter
-end
-
-local function getLiveProfile()
-	return Profile and Profile.getActivePidProfile(1) or 1
-end
-
-local function buildSessionSignature()
-	return tostring(getLiveProfile())
-end
-
-local function loadFromSession()
-	local session = getSession()
-	local pidConfig = getPidConfig(session)
+local function mergePids(record)
 	for i = 1, #FIELD_KEYS do
 		local key = FIELD_KEYS[i]
-		ui.config[key] = clampInt(pidConfig and pidConfig[key], FIELD_LIMITS.min, FIELD_LIMITS.max, 0)
+		record[key] = clampInt(ui.config[key], FIELD_LIMITS.min, FIELD_LIMITS.max, 0)
 	end
 end
 
@@ -191,127 +140,11 @@ local function getBaseTitle()
 	return title
 end
 
-local function queuePidRead()
-	ensureRuntime()
-	if ui.runtime.readPending then
-		return false, "read_pending"
-	end
-	ui.runtime.readComplete = false
-	if not PidTuningApi or not MspRuntime or type(MspRuntime.getState) ~= "function" then
-		return false, "msp_runtime_unavailable"
-	end
-
-	local session = getSession()
-	local mspState = MspRuntime.getState()
-	local queue = mspState and mspState.queue
-	if not queue or type(queue.add) ~= "function" then
-		return false, "msp_queue_unavailable"
-	end
-
-	local readValid = type(getSession()) == "table"
-	-- The profile this read is for; M.canSave holds the values on screen to it.
-	local readProfile = getLiveProfile()
-	ui.runtime.readPending = true
-	ui.loading = true
-	ui.progress = 0
-	queue:add({
-		command = PidTuningApi.command,
-		simulatorResponse = PidTuningApi.simulatorResponse,
-		timeout = 5.0,
-		processReply = function(_, buf)
-			ui.runtime.readPending = false
-			ui.loading = false
-			ui.progress = 1
-			local parsed = PidTuningApi.parse and PidTuningApi.parse(buf) or nil
-			if type(parsed) ~= "table" then return Common.failPageRead(ui) end
-			if type(session) == "table" and type(parsed) == "table" then
-				session.pid_tuning = parsed
-				session.pidTuning = parsed
-			end
-			if not ui.dirty then
-				loadFromSession()
-				ui.runtime.readProfile = readProfile
-			end
-			ui.runtime.readComplete = readValid
-			if type(ui.runtime.requestRebuild) == "function" then
-				ui.runtime.requestRebuild()
-			end
-		end,
-		errorHandler = function()
-			readValid = false
-			ui.runtime.readPending = false
-			ui.loading = false
-			ui.progress = 1
-			if type(ui.runtime.requestRebuild) == "function" then
-				ui.runtime.requestRebuild()
-			end
-		end
-	})
-
-	return true, nil
+local function prepare()
+	ensureDeps()
+	ui.baseTitle = ui.baseTitle or getBaseTitle()
+	return Reader ~= nil
 end
-
-local function ensureLoaded()
-	ensureRuntime()
-	if ui.loaded then return end
-	loadFromSession()
-	ui.loaded = true
-	ui.dirty = false
-	ui.baseTitle = getBaseTitle()
-	-- Taken over only with a read sent under it: a Reload while a read is out keeps the old one.
-	local signature = buildSessionSignature()
-	if queuePidRead() then ui.runtime.lastSessionSignature = signature end
-end
-
-local function queuePidWrite(session)
-	if not SavePipeline then SavePipeline = loadModule("tasks/msp/save_pipeline.lua") end
-	if not SavePipeline or not PidTuningApi then
-		return false, "msp_runtime_unavailable"
-	end
-
-	local pidConfig = getPidConfig(session)
-	if not pidConfig then
-		return false, "pid_config_unavailable"
-	end
-
-	return SavePipeline.start({
-		pageId = "flight_tuning_pids",
-		profileCheck = { expected = ui.runtime.readProfile, read = Profile and Profile.getActivePidProfile },
-		steps = {
-			{
-				label = "MSP_SET_PID_TUNING",
-				command = PidTuningApi.writeCommand,
-				payload = PidTuningApi.buildWritePayload(pidConfig)
-			}
-		},
-		reboot = false,
-		onSaved = function()
-			if not ui.runtime then return end
-			ui.dirty = false
-			ui.runtime.lastSessionSignature = buildSessionSignature()
-		end,
-		onDone = function(result)
-			if not ui.runtime then return end
-			if result.saved then queuePidRead() end
-			if type(ui.runtime.requestRebuild) == "function" then
-				ui.runtime.requestRebuild()
-			end
-		end
-	})
-end
-
-local function applyConfigToSession(session)
-	local pidConfig = getPidConfig(session)
-	if not pidConfig then return nil end
-	for i = 1, #FIELD_KEYS do
-		local key = FIELD_KEYS[i]
-		pidConfig[key] = clampInt(ui.config[key], FIELD_LIMITS.min, FIELD_LIMITS.max, 0)
-	end
-	session.pid_tuning = pidConfig
-	session.pidTuning = pidConfig
-	return pidConfig
-end
-
 
 local function getGridMetrics(w)
 	local labelMin = 84
@@ -434,7 +267,7 @@ local function drawColumnHeader(children, x, y, w, i18n, layout)
 	return headerH
 end
 
-local function addGroup(children, x, y, w, i18n, group, layout)
+local function addGroup(children, x, y, w, i18n, group, layout, canEdit)
 	local labelW, gap, cellW = getGridMetrics(w)
 	local rowH = (layout and layout.rowH) or 42
 	local rowLabelFont = (layout and layout.rowFont) or MIDSIZE
@@ -470,7 +303,11 @@ local function addGroup(children, x, y, w, i18n, group, layout)
 					return clampInt(ui.config[fieldKey], FIELD_LIMITS.min, FIELD_LIMITS.max, 0)
 				end,
 				set = function(val)
-					getFieldSetter(fieldKey)(val)
+					if not canEdit() then return end
+					local nextValue = clampInt(val, FIELD_LIMITS.min, FIELD_LIMITS.max, 0)
+					if ui.config[fieldKey] == nextValue then return end
+					ui.config[fieldKey] = nextValue
+					ui.dirty = true
 				end,
 				display = function(val)
 					return tostring(tonumber(val) or 0)
@@ -494,10 +331,7 @@ end
 
 
 function M.onReload()
-	if SavePipeline and SavePipeline.isActive() then return end
-	ensureDeps()
-	ui.loaded = false
-	ensureLoaded()
+	Reader.reload(ui, RECORD)
 	return false
 end
 
@@ -505,65 +339,30 @@ end
 -- active when it arrives. A profile switch after the read therefore refuses Save until the page has
 -- read the active profile; the second value is the reason the host shows.
 function M.canSave()
-	if ui.runtime == nil or ui.runtime.readComplete ~= true or ui.runtime.readPending then return false end
-	if ui.runtime.readProfile == nil then return false end
-	if getLiveProfile() ~= ui.runtime.readProfile then return false, "profile_changed" end
-	return true
+	if not Reader then return false end
+	return Reader.canSave(ui, RECORD)
 end
 
-function M.onSave(ctx)
-	if not M.canSave() then return false, "loaded_data_missing" end
-	if not SavePipeline then SavePipeline = loadModule("tasks/msp/save_pipeline.lua") end
-	if SavePipeline and SavePipeline.isActive() then return false end
-	ensureDeps()
-	ensureLoaded()
-
-	local session = getSession()
-	if not session then
-		return false
-	end
-
-	applyConfigToSession(session)
-	local ok, err = queuePidWrite(session)
-	if not ok then
-		if ctx and type(ctx.reportSave) == "function" then
-			ctx.reportSave({
-				title = pageText(ctx and ctx.i18n, "save_error_title", "Error"),
-				message = tostring(err or "MSP write failed")
-			})
-		end
-		return false
-	end
-	return true
+function M.onSave()
+	local ready, why = M.canSave()
+	if not ready then return false, why or "loaded_data_missing" end
+	return Reader.saveRecord(ui, RECORD, mergePids)
 end
 
 function M.wakeup(ctx)
-	ensureDeps()
-	ensureLoaded()
-	if type(ctx) == "table" and type(ctx.requestRebuild) == "function" then
-		ui.runtime.requestRebuild = ctx.requestRebuild
+	if not prepare() then return end
+	if type(ui.runtime.syncHeaderTitle) == "function" then
+		ui.runtime.syncHeaderTitle(ui.baseTitle, ctx and ctx.navButtons or nil)
 	end
-	if type(ui.runtime) == "table" and type(ui.runtime.syncHeaderTitle) == "function" then
-		ui.runtime.syncHeaderTitle(ui.baseTitle or getBaseTitle(), ctx and ctx.navButtons or nil)
-	end
-	-- A switch is not read over a pending edit; M.canSave refuses until Reload reads the new profile.
-	if ui.dirty then return end
+	Reader.wakeup(ui, RECORD, ctx and ctx.requestRebuild)
+end
 
-	local signature = buildSessionSignature()
-	-- Taken over only with a read sent under it: a read already out belongs to the old profile.
-	if signature ~= ui.runtime.lastSessionSignature and queuePidRead() then
-		ui.runtime.lastSessionSignature = signature
-		if type(ui.runtime.requestRebuild) == "function" then
-			ui.runtime.requestRebuild()
-		end
-	end
+function M.getViewState(requestRebuild, i18n)
+	if not prepare() then return "loading", 0 end
+	return Reader.view(ui, RECORD, requestRebuild, pageText(i18n, "loading_message"), ui.baseTitle)
 end
 
 function M.build(ctx)
-	ensureDeps()
-	ensureLoaded()
-	ui.runtime.requestRebuild = ctx and ctx.requestRebuild or nil
-
 	local children = ctx.children
 	local x = ctx.x
 	local y = ctx.y
@@ -571,37 +370,30 @@ function M.build(ctx)
 	local h = ctx.h or 200
 	local i18n = ctx.i18n
 	-- The profile the values on screen were read from; a pending edit keeps it after a switch.
-	local profileDisplay = ui.runtime.readProfile or getLiveProfile()
+	local profileDisplay = Reader.profile(ui, RECORD)
 	local layout = getLayoutProfile(w, h)
 
 	if type(ui.runtime) == "table" and type(ui.runtime.syncHeaderTitle) == "function" then
-		ui.runtime.syncHeaderTitle(ui.baseTitle or getBaseTitle(), ctx and ctx.navButtons or nil)
+		ui.runtime.syncHeaderTitle(ui.baseTitle, ctx and ctx.navButtons or nil)
 	end
 
 	local sectionHeaderH = (Controls and Controls.STATIC_SECTION_H) or 38
 	local cursorY = y
 	if Controls and type(Controls.appendStaticSectionHeader) == "function" then
-		local headingTitle = string.format("%s #%d", ui.baseTitle or getBaseTitle(), profileDisplay)
+		local headingTitle = string.format("%s #%d", ui.baseTitle, profileDisplay)
 		Controls.appendStaticSectionHeader(children, x, cursorY, w, headingTitle)
 		cursorY = cursorY + sectionHeaderH
 	end
 	cursorY = cursorY + drawColumnHeader(children, x, cursorY, w, i18n, layout)
 	cursorY = cursorY + layout.afterHeaderGap
+	local visit, token = ui.runtime, ui.runtime.readToken
+	local function canEdit()
+		return Reader ~= nil and Reader.canEdit(ui, RECORD, visit, token)
+	end
 	for i = 1, #ROWS do
-		cursorY = cursorY + addGroup(children, x, cursorY, w, i18n, ROWS[i], layout)
+		cursorY = cursorY + addGroup(children, x, cursorY, w, i18n, ROWS[i], layout, canEdit)
 	end
 
-	if ui.loading and LoadingOverlay then
-		LoadingOverlay.append(children, {
-			x = x,
-			y = y,
-			w = w,
-			h = h,
-			title = pageText(i18n, "loading_title"),
-			message = pageText(i18n, "loading_message"),
-			progress = ui.progress
-		})
-	end
 end
 
 function M.onClose()
@@ -610,8 +402,8 @@ function M.onClose()
 			tablesToWipe = { "runtime" }
 		})
 	else
-		ui.loaded = false
 		ui.dirty = false
+		ui.runtime = nil
 	end
 	ui.loading = false
 	ui.progress = 0
@@ -619,11 +411,7 @@ function M.onClose()
 	ui.baseTitle = nil
 	Controls = nil
 	Common = nil
-	MspRuntime = nil
-	PidTuningApi = nil
-	SavePipeline = nil
-	LoadingOverlay = nil
-	Sensors = nil
+	Reader = nil
 	t = nil
 end
 
