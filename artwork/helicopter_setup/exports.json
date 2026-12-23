@@ -958,17 +958,18 @@
       "props": {},
       "index": 0,
       "leverAngle": -28,
+      "viewPadding": 5,
       "svg": {
-        "sha256": "1407863326f31e5a0a8eb85a5112cf54421e62ddd47493463597935849c3d29d",
-        "bytes": 1157
+        "sha256": "0478ddf1aef15eb3be3632918f7727d4d5e12b57d7727ee46216fb609462fb64",
+        "bytes": 1174
       },
       "png": {
-        "sha256": "b12857f803e98570a4300623f46a275ffa91c8128bb5338683bb71839460d66d",
-        "bytes": 4401
+        "sha256": "a4b50fe406f5cd20b3ff3c93526fc7135784bc864adbb2cff12cdb98e60eec82",
+        "bytes": 3790
       },
       "small": {
-        "sha256": "344ac05258eeb808e41bfdd232598f6f29b0ffd93769d9b635309b2f7cafbb82",
-        "bytes": 2124
+        "sha256": "69951f557f133dcaf438e4bd6210458b86813799dfc2e28b47559b56afe05254",
+        "bytes": 1858
       }
     },
     {
@@ -978,17 +979,18 @@
       "props": {},
       "index": 0,
       "leverAngle": -28,
+      "viewPadding": 5,
       "svg": {
-        "sha256": "23e12ae608338bd9b5aaf09be3183ae4e720629c684cd2e81674c822c1cef955",
-        "bytes": 1157
+        "sha256": "dc41d491c976003e8132e715dea75626ad123ea862339b2caf343b2f1e96ea20",
+        "bytes": 1174
       },
       "png": {
-        "sha256": "7f73a409da89fa35d3918ab6e994da76919e135058bc092926af2adf74c025ca",
-        "bytes": 4476
+        "sha256": "65004b0605db8fe7e66ec8d66e8b765087947408b97e03447f26eefbf4a474b9",
+        "bytes": 3911
       },
       "small": {
-        "sha256": "239f38f9b0292618ea2ed2862b14504228be22ddb3e7a453002afbf9f65a1307",
-        "bytes": 2170
+        "sha256": "6529c867bf19c88981617bffebdd69b80c154918cef7e30c466368ac0841de0a",
+        "bytes": 1888
       }
     },
     {
@@ -998,17 +1000,18 @@
       "props": {},
       "index": 0,
       "leverAngle": 28,
+      "viewPadding": 5,
       "svg": {
-        "sha256": "158038fc1adadc077a2001c29dcc259cce99efa2fcc0ac91119d125a677be402",
-        "bytes": 1156
+        "sha256": "436392d40168b712967d5beee92ee9cd69e92e1252e11d45549be0309f7caf0e",
+        "bytes": 1173
       },
       "png": {
-        "sha256": "40d1a1cdba493aed0645d16b9fce18b5e78a90eefe980a1d3c624485d6cccafb",
-        "bytes": 4393
+        "sha256": "c053f4cbf2f60498e1460f0ac6a9d914af16d4e144c410d47650b226e55dee1b",
+        "bytes": 3822
       },
       "small": {
-        "sha256": "3b9e2d3094ea7fd815909dd1a93799055231f3dfc6660495a80b1a136f4a62f6",
-        "bytes": 2154
+        "sha256": "bad3b07d96310e2658b827f15259e98b91a70b67d54b7f5c859e88795999e143",
+        "bytes": 1876
       }
     },
     {
@@ -1018,17 +1021,18 @@
       "props": {},
       "index": 0,
       "leverAngle": 28,
+      "viewPadding": 5,
       "svg": {
-        "sha256": "230e5bb6c88964f3dc7c9ff1b70df763cb143e16c2c80aafab56909f0ac02122",
-        "bytes": 1156
+        "sha256": "a4b2827a33b5c1fd9e70b255bd89033aa64d89b4b01815b5afb57ffb97a04f28",
+        "bytes": 1173
       },
       "png": {
-        "sha256": "f35c3e6a7be44d1a0d4973c9bbd90ae703a771e1d9e1a4553f631c327fc994a8",
-        "bytes": 4410
+        "sha256": "dee292ae914f59b42b10f8c224115e177af87b83578d7960cef0392ed3efb31b",
+        "bytes": 3852
       },
       "small": {
-        "sha256": "c6d5aa9e2fe1934f27f415f470ee969536e868c8a33fd9689dc29f1a459d3d6f",
-        "bytes": 2148
+        "sha256": "954ab70676d2a53d042bbf55e7512db51ad350c0ee350ffd5c4e0d767a34819d",
+        "bytes": 1906
       }
     },
     {

@@ -211,14 +211,16 @@
       "component": "SwitchFlick",
       "props": {},
       "index": 0,
-      "leverAngle": -28
+      "leverAngle": -28,
+      "viewPadding": 5
     },
     {
       "name": "switch-right",
       "component": "SwitchFlick",
       "props": {},
       "index": 0,
-      "leverAngle": 28
+      "leverAngle": 28,
+      "viewPadding": 5
     },
     {
       "name": "tail-servo",
