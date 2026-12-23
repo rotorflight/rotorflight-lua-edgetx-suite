@@ -7,60 +7,28 @@ return function(w)
   end
   local function motor() return w.data.motor_telemetry and w.data.motor_telemetry.motors[1] end
   w.commit = function() w:fixMotor() end
-  -- FBUS (13) and SRXL2 (14) telemetry comes over the receiver link; the firmware opens no ESC port for them.
-  local function usesPort()
-    local p = w.data.esc_sensor_config.protocol
-    return p > 0 and p ~= 13 and p ~= 14
-  end
   local protocols = w:telemetryProtocols()
-  local protocol = w:enum("esc_sensor_config", "protocol", L.protocol, protocols, true)
-  local port=w:port(L.port,1024)
-  local set = protocol.set
-  protocol.set = function(v)
-    local previous = w.data.esc_sensor_config.protocol
-    set(v)
-    if w.data.esc_sensor_config.protocol == previous then return end
-    w.escParams,w.escAttempted,w.escResultKey,w.escBusy=nil,nil,nil,nil
-    w.rangeChoice,w.rangeSource,w.escRangeExpected=nil,nil,nil
-    w:escRestoreWiring(previous)
-    w:escUseHalfDuplex()
-    -- Turned on without a telemetry port: the first free port is taken, as the pilot would.
-    if usesPort() and port.get() == 0 and port.values[1] ~= L.noPort then port.set(1) end
-    if not usesPort() then
-      for i=1,12 do
-        local key="port_"..i.."_function_mask"
-        local mask=w.data.serial_config[key]
-        if mask and (mask & 1024) ~= 0 then w.data.serial_config[key]=mask & (~1024); w:touch("serial_config",true) end
-      end
-    end
-    w.buildRequested=true;w:rebuild()
-  end
   local castle=w.data.motor_config.motor_pwm_protocol==9
-  protocol.enabled=function() return not castle and not w.trial and not w.escBusy end
-  port.enabled=function() return not castle and not w.trial and not w.escBusy and usesPort() end
-  local cards={
-    w:cardDef(L.connectBattery, L.telemetryBatteryHint, {}, nil, "esc"),
-    w:cardDef(L.cardTelemetryProtocol, castle and L.castleTelemetryHint or L.telemetryHint, {
-      protocol,
-      w:button(L.saveReboot, function() w:reboot() end,
-        function() return not w.escBusy and not (w.escParams and w.escParams.changes) end)
-    })
-  }
-  if castle then cards[2].summary=L.castleTelemetryShort end
-  if not castle and usesPort() then
-    cards[#cards+1]=w:cardDef(L.port,L.telemetryPortHint,{port,
-      w:button(L.saveReboot, function() w:reboot() end,
-        function() return not w.escBusy and not (w.escParams and w.escParams.changes) end)
-    })
-  end
-  cards[#cards+1]=w:cardDef(L.telemetryCheck,L.telemetryCheckHint,{
-    w:button(function() return w.trial and L.cancelDetect or L.detectWiring end,
-      function() if w.trial then w:stopTrial(true) else w:startTrial("esc_sensor_trial") end end,
-      function() return w.trial ~= nil or w:canDetect(1024) end),
+  local cards={ w:cardDef(L.connectBattery, L.telemetryBatteryHint, {}, nil, "esc") }
+  -- Protocol, port and two-way link are set in the Motor step; here is only what arrives over them.
+  local rows={
     w:value(L.voltage, function() local m = motor(); return m and w.powerFields.reading(m.voltage, 1000, "V") or "--" end),
     w:value(L.temperature, function() local m = motor(); return m and string.format("%.1f°C", m.temperature / 10) or "--" end),
-  })
-  cards[#cards].summary=L.telemetryCheckShort
+  }
+  local hint=castle and L.castleTelemetryHint or w.data.esc_sensor_config.protocol==0 and L.telemetryNone or L.telemetryCheckShort
+  if not castle and w:escUsesPort() then
+    hint=w:hasPort(1024) and L.telemetryCheckHint or L.telemetryNoPort
+    if w:hasPort(1024) then
+      rows[3]=w:button(function() return w.trial and L.cancelDetect or L.detectWiring end,
+        function() if w.trial then w:stopTrial(true) else w:startTrial("esc_sensor_trial") end end,
+        function() return w.trial ~= nil or w:canDetect(1024) end)
+      rows[4]=w:button(L.saveReboot, function() w:reboot() end,
+        function() return not w.escBusy and not (w.escParams and w.escParams.changes) end)
+      rows[4].visible=function() return w.rebootPending==true end
+    end
+  end
+  cards[2]=w:cardDef(L.telemetryCheck,hint,rows)
+  cards[2].fitRows=true
   -- A restart from this step comes back on the check, where its result shows.
   if w.escResume then
     w.escResume, w.card = nil, #cards

@@ -15,6 +15,12 @@ return function(h)
     w.cards=cards
     return cards
   end
+  -- The Motor step without its ESC telemetry card, which has cases of its own.
+  local function gearCards(w)
+    local rest={}
+    for _,card in ipairs(step(w,"motor")) do if card.title~=L.escTelemetry then rest[#rest+1]=card end end
+    return rest
+  end
   local function drain(w)
     for _=1,1500 do
       h.measure("contract wakeup",function() w:tick() end);h.pump();h.advance(1)
@@ -147,8 +153,9 @@ return function(h)
     local w=world();settle(w);w.step=spec[3]
     w.data[spec[4]][spec[5]]=254
     if spec[2]=="receiver" then w.data.feature_config.enabledFeatures=1<<3 end
-    if spec[2]=="escTelemetry" then w.data.motor_config.motor_pwm_protocol=6 end
+    if spec[2]=="escTelemetry" or spec[4]=="esc_sensor_config" then w.data.motor_config.motor_pwm_protocol=6 end
     step(w,spec[2])
+    if spec[4]=="esc_sensor_config" then w.cards={w.cards[2]} end
     if w.rx then w.rx.advanced=true end
     local row=findChoice(w,spec[6] and L.protocol or L.firmwareSource)
     local item, ignore=unsetChoice(w,row,spec[1])
@@ -171,7 +178,7 @@ return function(h)
     enumChoice({"motor-protocol","motor",9,"motor_config","motor_pwm_protocol","motorProtocols"})
   end)
   case("CHOICE.esc-telemetry-protocol", function()
-    enumChoice({"esc-telemetry-protocol","escTelemetry",10,"esc_sensor_config","protocol","telemetryProtocols"})
+    enumChoice({"esc-telemetry-protocol","motor",9,"esc_sensor_config","protocol","telemetryProtocols"})
   end)
   case("CHOICE.smartfuel-mode", function()
     enumChoice({"smartfuel-mode","escTelemetry",10,"smartfuel_config","smartfuel_mode"})
@@ -299,7 +306,7 @@ return function(h)
       w.data.serial_config["port_"..i.."_function_mask"]=0
     end
     local function choices()
-      return {step(w,"escTelemetry")[3].rows[1],w:port(L.port,64)}
+      return {step(w,"motor")[2].rows[2],w:port(L.port,64)}
     end
     for _,row in ipairs(choices()) do
       eq(row.values[1],"S.BUS [UART1]","PORTS known board names UART1")
@@ -343,7 +350,7 @@ return function(h)
       w.data.serial_config["port_"..i.."_identifier"]=id
       w.data.serial_config["port_"..i.."_function_mask"]=0
     end
-    for _,row in ipairs({w:port(L.port,64),step(w,"escTelemetry")[3].rows[1]}) do
+    for _,row in ipairs({w:port(L.port,64),step(w,"motor")[2].rows[2]}) do
       eq(table.concat(row.values,","),"Int.Rx [UART1],SBUS / F.Port [UART2],UART3,GPS [UART5]",
         "PORTS wizard receiver and ESC choices pass board name")
     end
@@ -1906,7 +1913,7 @@ return function(h)
     local m=w.data.motor_config
     m.main_rotor_gear_ratio_0,m.main_rotor_gear_ratio_1=10,110
     m.tail_rotor_gear_ratio_0,m.tail_rotor_gear_ratio_1=21,100
-    local c=step(w,"motor")
+    local c=gearCards(w)
     local tail=c[4].rows[1]
     tail.set(2)
     eq(m.tail_rotor_gear_ratio_1/m.tail_rotor_gear_ratio_0,100/21,"D5 the ratio stays until the mesh is entered")
@@ -1937,24 +1944,13 @@ return function(h)
     for i=1,12 do if serial["port_"..i.."_function_mask"] then serial["port_"..i.."_function_mask"]=0 end end
     w.data.esc_sensor_config.protocol=9;serial.port_1_function_mask=1024
     local c=step(w,"escTelemetry")
-    local portCard
-    for _,card in ipairs(c) do if card.title==L.port then portCard=card end end
-    eq(portCard.rows[2].label,L.saveReboot,"D9 the port card has the restart its hint names")
-    -- FBUS and SRXL2 telemetry opens no ESC port.
-    w.data.esc_sensor_config.protocol=0;w.buildRequested=nil
-    c=step(w,"escTelemetry")
-    local protocol=c[2].rows[1]
-    for _,id in ipairs({13,14}) do
-      for n,entry in ipairs(w:telemetryProtocols()) do if entry[1]==id then protocol.set(n) end end
-      eq(w.data.esc_sensor_config.protocol,id,"D9 protocol set "..id)
-      eq(serial.port_1_function_mask & 1024,0,"D9 protocol "..id.." takes no ESC port")
-      local cards=step(w,"escTelemetry")
-      for _,card in ipairs(cards) do check(card.title~=L.port,"D9 protocol "..id.." has no port card") end
-    end
+    eq(c[2].rows[#c[2].rows].label,L.saveReboot,"D9 the check has the restart a found port owes")
+    check(not c[2].rows[#c[2].rows].visible(),"D9 shown only while one is owed")
+    w.rebootPending=true;check(c[2].rows[#c[2].rows].visible(),"D9 and shown then");w.rebootPending=nil
     -- A restart comes back on the check card.
     w.data.esc_sensor_config.protocol=9;serial.port_1_function_mask=1024
     w.escResume,w.card=true,1
-    c=step(w,"escTelemetry")
+    w.data.esc_sensor_config.protocol=9;c=step(w,"escTelemetry")
     eq(c[w.card].title,L.telemetryCheck,"D9 a restart reopens on the check")
     check(not w.escResume,"D9 only once")
   end)
@@ -2663,7 +2659,8 @@ return function(h)
     for _,tail in ipairs({0,1}) do
       local w=world();settle(w);w.step=9;w.data.mixer_config.tail_rotor_mode=tail
       local c=step(w,"motor")
-      cardOrder(c,{L.throttleProtocol,L.motorPoles,L.mainGearRatio,L.tailGearRatio,L.motorDone},"S09 tail "..tail)
+      cardOrder(c,{L.throttleProtocol,L.escTelemetry,L.motorPoles,L.mainGearRatio,L.tailGearRatio,L.motorDone},"S09 tail "..tail)
+      table.remove(c,2)
       c[1].rows[1].set(3);c[1].rows[2].set(2)
       c[2].rows[1].set(14);c[3].rows[2].left.set(12);c[3].rows[2].right.set(120)
       eq(c[3].rows[3].get(),"10.00:1","S09 ratio still follows tooth counts")
@@ -2684,46 +2681,74 @@ return function(h)
       savedPayload(w,"motor_config","S09");savedPayload(w,"feature_config","S09")
     end
   end)
-  case("S11.telemetry-on-takes-first-free-port",function()
-    local w=world();settle(w);w.step=11;w.data.motor_config.motor_pwm_protocol=0
+  case("S09.telemetry-on-takes-no-port",function()
+    -- Which port the ESC is plugged into is found or chosen, never assumed.
+    local w=world();settle(w);w.step=9;w.data.motor_config.motor_pwm_protocol=0
     local sc=w.data.serial_config
     w.data.esc_sensor_config.protocol=0
-    local free
-    for i=1,12 do
-      local id,key=sc["port_"..i.."_identifier"],"port_"..i.."_function_mask"
-      if sc[key] then sc[key]=sc[key]&(~1024) end
-      if not free and id and id~=20 and sc[key]==0 then free=i end
+    for i=1,12 do local key="port_"..i.."_function_mask";if sc[key] then sc[key]=sc[key]&(~1024) end end
+    local card=step(w,"motor")[2]
+    eq(card.title,L.escTelemetry,"S09 the ESC telemetry has one card, behind the throttle protocol")
+    eq(#card.rows,1,"S09 without telemetry the card asks for the protocol alone")
+    card.rows[1].set(2);card=step(w,"motor")[2]
+    check(not w:hasPort(1024),"S09 turning ESC telemetry on takes no port")
+    check(not w.dirty.serial_config,"S09 the port table is not touched")
+    eq(card.rows[2].label,L.port,"S09 the port can be chosen by hand")
+    eq(card.rows[2].get(),0,"S09 no port reads as none")
+    card.rows[2].set(1)
+    check(w:hasPort(1024) and w.dirty.serial_config~=nil,"S09 a port chosen by hand is an edit of the step")
+    card.rows[1].set(3)
+    check(w:hasPort(1024),"S09 another protocol keeps the port")
+    -- FBUS and SRXL2 telemetry comes over the receiver link: no port, no search.
+    for i,e in ipairs(w:telemetryProtocols()) do if e[1]==13 then card.rows[1].set(i) end end
+    check(not w:hasPort(1024),"S09 a protocol without a port gives it back")
+    eq(#step(w,"motor")[2].rows,1,"S09 and shows no port")
+    w.data.motor_config.motor_pwm_protocol=9;card=step(w,"motor")[2]
+    eq(card.detail,L.castleTelemetryHint,"S09 Castle explains its throttle wire")
+    check(#card.rows==1 and card.rows[1].kind=="value","S09 Castle has nothing to set")
+  end)
+  case("S09.free-ports-are-named",function()
+    -- Naming the port is the pilot's: the card lists the free ones as the board prints them, its telemetry port as such.
+    local w=world();settle(w);w.step=9;w.data.motor_config.motor_pwm_protocol=0;w.data.esc_sensor_config.protocol=9
+    local serial={}
+    for i,mask in ipairs({64,0,0,1,0}) do
+      serial["port_"..i.."_identifier"],serial["port_"..i.."_function_mask"]=i-1,mask
+      for _,k in ipairs({"msp_baud_index","gps_baud_index","telem_baud_index","blackbox_baud_index"}) do serial["port_"..i.."_"..k]=0 end
     end
-    check(free~=nil,"S11 the fixture has a free port")
-    local c=step(w,"escTelemetry")
-    c[2].rows[1].set(2)
-    eq(sc["port_"..free.."_function_mask"],1024,"S11 turning ESC telemetry on takes the first free port")
-    check(w.dirty.serial_config,"S11 the chosen port is saved with the step")
-    local other
-    for i=1,12 do if i~=free and sc["port_"..i.."_identifier"] and sc["port_"..i.."_identifier"]~=20 and sc["port_"..i.."_function_mask"]==0 then other=i;break end end
-    if other then
-      c[2].rows[1].set(1);c=step(w,"escTelemetry")
-      sc["port_"..other.."_function_mask"]=1024;c[2].rows[1].set(3)
-      eq(sc["port_"..other.."_function_mask"],1024,"S11 a port already chosen is kept")
-    end
+    w.data.serial_config=serial
+    w.data.board_info={board_design="F7B1"}
+    local card=step(w,"motor")[2];local text=card.summary()
+    check(string.find(text,string.format(L.escPortFree,string.format(L.escPortMeant,"TELEM")..", Port C, DSM D"),1,true)~=nil,"S09 the free ports by their printed names, the used ones not")
+    eq(card.rows[2].get(),0,"S09 and still nothing is chosen")
+    card.rows[2].set(1);eq(card.summary(),L.escTelemetryHint,"S09 with a port chosen the list is gone")
+    eq(serial.port_2_function_mask,1024,"S09 the first of the list is TELEM")
+    serial.port_2_function_mask=0;w.data.board_info={board_design="F7A1"};text=step(w,"motor")[2].summary()
+    check(not string.find(text,"TELEM",1,true) and not string.find(text,string.match(L.escPortMeant,"%s(.*)$") or "@",1,true),"S09 a board without such a print claims none")
+    w.data.board_info=nil;text=step(w,"motor")[2].summary()
+    check(string.find(text,string.format(L.escPortFree,"UART2, UART3, UART5"),1,true)~=nil,"S09 a board without printed names: the UARTs")
+    for i=1,5 do serial["port_"..i.."_function_mask"]=1 end
+    eq(step(w,"motor")[2].summary,L.escTelemetryHint,"S09 no free port, no list")
+    -- Without a port step 11 says where it is set, and offers no detection on nothing.
+    w.step=11;local check11=step(w,"escTelemetry")[2]
+    eq(check11.detail,L.telemetryNoPort,"S11 without a port the check names the step that sets it");eq(#check11.rows,2,"S11 and there is nothing to detect on")
   end)
   case("S09.gear-stages-and-tail-drive",function()
     local w=world();settle(w);w.step=9;w.data.mixer_config.tail_rotor_mode=0;w.gear=nil
     local m=w.data.motor_config
     m.main_rotor_gear_ratio_0,m.main_rotor_gear_ratio_1,m.tail_rotor_gear_ratio_0,m.tail_rotor_gear_ratio_1=12,120,20,90
-    local c=step(w,"motor")
+    local c=gearCards(w)
     eq(c[3].rows[1].get(),1,"S09 FC products open as one stage")
     eq(c[3].rows[2].kind,"pair","S09 one stage is one tooth pair")
     eq(c[4].rows[1].get(),1,"S09 tail opens as driven from the main shaft")
     eq(c[4].rows[2].left.get(),90,"S09 tail pair shows the drive gear first")
     eq(c[4].rows[2].right.get(),20,"S09 tail pair shows the tail rotor gear second")
-    c[3].rows[1].set(2);c=step(w,"motor")
+    c[3].rows[1].set(2);c=gearCards(w)
     eq(m.main_rotor_gear_ratio_0*10,m.main_rotor_gear_ratio_1,"S09 two stages keep the ratio at a 1:1 intermediate")
     c[3].rows[2].left.set(13);c[3].rows[2].right.set(60);c[3].rows[3].left.set(20);c[3].rows[3].right.set(100)
     eq(m.main_rotor_gear_ratio_0,13*20,"S09 two stages store pinion x intermediate pinion")
     eq(m.main_rotor_gear_ratio_1,60*100,"S09 two stages store intermediate gear x main gear")
     eq(c[3].rows[4].get(),string.format("%.2f:1",6000/260),"S09 two-stage ratio shown")
-    c[4].rows[1].set(2);c=step(w,"motor")
+    c[4].rows[1].set(2);c=gearCards(w)
     eq(c[4].rows[2].left.get(),20,"S09 intermediate tail shares the intermediate pinion")
     c[4].rows[3].left.set(50);c[4].rows[3].right.set(21)
     eq(m.tail_rotor_gear_ratio_0,20*21,"S09 intermediate tail stores intermediate pinion x tail pulley")
@@ -2731,14 +2756,14 @@ return function(h)
     c[3].rows[3].right.set(30000)
     eq(m.main_rotor_gear_ratio_1,60*100,"S09 a product above the FC limit is refused")
     eq(w.message,L.gearTooLarge,"S09 the refusal is said")
-    c[3].rows[1].set(1);c=step(w,"motor")
+    c[3].rows[1].set(1);c=gearCards(w)
     eq(m.main_rotor_gear_ratio_1/m.main_rotor_gear_ratio_0,6000/260,"S09 back to one stage keeps the ratio")
     eq(c[4].rows[1].get(),1,"S09 one stage turns an intermediate tail drive into its main-shaft pair")
     eq(m.tail_rotor_gear_ratio_1/m.tail_rotor_gear_ratio_0,(100*50)/(20*21),"S09 one stage keeps the tail ratio")
     eq(c[4].rows[2].left.get()/c[4].rows[2].right.get(),(100*50)/(20*21),"S09 the tail pair shows the same ratio")
-    c[3].rows[1].set(3);c=step(w,"motor")
+    c[3].rows[1].set(3);c=gearCards(w)
     eq(c[4].rows[1].get(),1,"S09 ratio only keeps a main-shaft tail drive")
-    c[4].rows[1].set(3);c=step(w,"motor")
+    c[4].rows[1].set(3);c=gearCards(w)
     c[3].rows[2].set(970)
     eq(m.main_rotor_gear_ratio_0,10,"S09 ratio only stores the smallest whole pair")
     eq(m.main_rotor_gear_ratio_1,97,"S09 ratio only 9.70 is 10:97")
@@ -2750,7 +2775,7 @@ return function(h)
     eq(c[5].rows[3].get(),L.ratioOnly,"S09 summary names the gear train")
     local v=world();settle(v);v.step=9;v.data.mixer_config.tail_rotor_mode=1;v.gear=nil
     local t0=v.data.motor_config.tail_rotor_gear_ratio_0
-    local d=step(v,"motor");d[3].rows[1].set(2)
+    local d=gearCards(v);d[3].rows[1].set(2)
     eq(v.data.motor_config.tail_rotor_gear_ratio_0,t0,"S09 a motorised tail keeps its tail gear fields")
     eq(d[4].rows[1].label,L.tailMotorPoles,"S09 a motorised tail asks only for its poles")
     eq(d[5].rows[5].label,L.tailMotorPoles,"S09 summary shows the tail motor poles")
@@ -2807,7 +2832,7 @@ return function(h)
     w.checks.connected,w.checks.blades=true,true;w.card=#w.cards;w:next();drain(w)
     eq(w.step,11,"CORE connect advances to ESC telemetry")
     eq(w.cards[1].detail,L.telemetryBatteryHint,"CORE ESC telemetry begins with battery connection")
-    eq(w.cards[2].title,L.cardTelemetryProtocol,"CORE controller loads telemetry at step 11")
+    eq(w.cards[2].title,L.telemetryCheck,"CORE controller loads telemetry at step 11")
     local function polls(command,name)
       q.sent={};w.pollIndex=2;w.lastPoll=nil;w:poll();drain(w)
       local found=false
@@ -2870,10 +2895,12 @@ return function(h)
   case("S11.card-order-and-save",function()
     local w=world();settle(w);w.step=11;w.data.motor_config.motor_pwm_protocol=5
     w.data.esc_sensor_config.protocol=1
+    local order={L.connectBattery,L.telemetryCheck,L.telemetryStatus,L.powerSources,L.packTable,L.smartFuel}
     local c=step(w,"escTelemetry")
-    cardOrder(c,{L.connectBattery,L.cardTelemetryProtocol,L.port,L.telemetryCheck,L.telemetryStatus,L.powerSources,L.packTable,L.smartFuel},"S11 serial")
-    eq(c[1].detail,L.telemetryBatteryHint,"S11 powers the ESC before configuration and live readings")
-    c[2].rows[1].set(3);c[3].rows[1].set(1)
+    cardOrder(c,order,"S11 serial")
+    eq(c[1].detail,L.telemetryBatteryHint,"S11 powers the ESC before the live readings")
+    local set=step(w,"motor")[2].rows
+    set[1].set(3);set[2].set(1);step(w,"escTelemetry")
     eq(w.data.esc_sensor_config.protocol,2,"S11 protocol field")
     check(w:hasPort(1024),"S11 port assignment still selects telemetry")
     q.sent={};w:save();settle(w)
@@ -2895,13 +2922,15 @@ return function(h)
     end
     eq(serialWrites,#expected,"S11 saves every configured serial port")
     check(serialWrites>0,"S11 port assignment is saved")
-    c=step(w,"escTelemetry");c[2].rows[1].set(1);c=step(w,"escTelemetry")
-    cardOrder(c,{L.connectBattery,L.cardTelemetryProtocol,L.telemetryCheck,L.telemetryStatus,L.powerSources,L.packTable,L.smartFuel},"S11 Off")
+    step(w,"motor")[2].rows[1].set(1);c=step(w,"escTelemetry")
+    cardOrder(c,order,"S11 Off")
+    eq(c[2].detail,L.telemetryNone,"S11 without telemetry the check names the step that sets it")
+    eq(#c[2].rows,2,"S11 without telemetry there is nothing to detect")
     w.data.motor_config.motor_pwm_protocol=9;c=step(w,"escTelemetry")
-    cardOrder(c,{L.connectBattery,L.cardTelemetryProtocol,L.telemetryCheck,L.telemetryStatus,L.powerSources,L.packTable,L.smartFuel},"S11 Castle")
+    cardOrder(c,order,"S11 Castle")
     eq(c[1].detail,L.telemetryBatteryHint,"S11 Castle also starts with battery connection")
     eq(c[2].detail,L.castleTelemetryHint,"S11 Castle explains its throttle wire")
-    check(not c[2].rows[1].enabled(),"S11 Castle protocol stays read-only")
+    eq(#c[2].rows,2,"S11 Castle has nothing to detect")
   end)
   case("S05.scoped-rates-and-readback",function()
     local w=world();w.step=5
@@ -3457,7 +3486,7 @@ return function(h)
       check(not w:fastRpm(),"S08 without a pole count there is no fast RPM")
       w.data.status.arming_disable_flags=0;w.rebootPending,w.dirty=pending,dirty
     end
-    local notice=step(w,"motor")[2].rows[2]
+    local notice=gearCards(w)[2].rows[2]
     eq(notice.get(),L.rpmSetPoles,"S09 the Motor step says what a missing pole count costs")
     step(w,"governor")
     m.motor_pole_count_0=14
@@ -3562,59 +3591,17 @@ return function(h)
     local rx=step(w,"receiver")
     eq(#rx[1].rows,3,"HOST receiver card keeps the unlock, protocol and reboot without a diagnostics pointer")
     w.step=9
-    local motor=step(w,"motor")
-    local esc
-    for _,row in ipairs(motor[1].rows) do if row.label==L.openEscTools then esc=row end end
-    check(esc~=nil,"HOST a host that opens pages gets an ESC Tools button")
-    esc.press();drain(w);eq(opened,"esc_tools_menu","HOST the button opens ESC Tools once the setup has left")
-    w.closing,w.active,w.transition=nil,true,nil
-    w.openPage=nil
-    local plain=step(w,"motor")
-    for _,row in ipairs(plain[1].rows) do check(row.label~=L.openEscTools,"HOST without openPage there is no button") end
+    eq(#step(w,"motor")[1].rows,3,"HOST the throttle card sends nobody out of the wizard")
+    w:openSuitePage("setup_governor_general_page");drain(w)
+    eq(opened,"setup_governor_general_page","HOST a page is opened once the setup has left")
   end)
-  case("S09.new-esc-guidance",function()
+  case("S09.throttle-card-text",function()
     local w=world();settle(w);local card=step(w,"motor")[1]
     w.data.motor_config.motor_pwm_protocol=0
-    check(type(card.summary)=="function" and card.summary()==L.motorQuick,
-      "S09 motor card shows a short new ESC instruction beside full help")
+    eq(card.summary(),L.motorHint,"S09 the throttle card says what to choose")
     w.data.motor_config.motor_pwm_protocol=5
     eq(card.summary(),L.dshot150NoRpm,"S09 DShot150 says it gives no motor RPM")
-    w.data.motor_config.motor_pwm_protocol=0
     eq(#card.rows,3,"S09 protocol card keeps protocol, DShot and blades confirmation")
-    local manifest=load("app/manifest.lua")
-    for _,locale in ipairs({"en","de"}) do
-      local b=load("i18n/"..locale..".lua");local s=b.app.modules.helicopter_setup
-      local path=table.concat({b.app.header_configuration,b.app.modules.setup.name,b.app.modules.esc_motors.name,
-        b.app.modules.esc_motors.esc_tools}," > ")
-      check(string.find(s.motorHint,path,1,true)~=nil,"S09 "..locale.." help uses the Suite ESC Tools menu path")
-      check(utf8.len(s.motorHint)<600,"S09 "..locale.." motor help stays below 600 characters")
-      for _,entry in ipairs(manifest.menus.esc_tools_menu.pages) do
-        check(string.find(s.motorHint,entry.title,1,true)~=nil,"S09 "..locale.." ESC help includes "..entry.title)
-      end
-      for _,key in ipairs({"motorQuick","dshot150NoRpm"}) do
-        check(type(s[key])=="string","S09 "..locale.." "..key.." is translated")
-        eq(load("app/pages/helicopter_setup/labels.lua")[key],"@i18n(app.modules.helicopter_setup."..key..")@",
-          "S09 "..key.." is bound through labels")
-      end
-      if locale=="en" then
-        for _,text in ipairs({"new ESC first","BEC voltage","motor timing","ESC governor off when using the FC governor",
-          "direction","FC's ESC telemetry protocol matches"}) do
-          check(string.find(s.motorHint,text,1,true)~=nil,"S09 ESC help explains "..text)
-        end
-      end
-    end
-    w.card,w.step=1,9;local help
-    w.openHelp=function(text) help=text end
-    local scene=h.view.new(w,{w=480,h=272},h.diagrams)
-    while not scene:step() do end
-    local shown=false
-    for _,item in ipairs(scene.children) do
-      local text=type(item.text)=="function" and item.text() or item.text
-      if item.type=="label" and text==L.motorQuick then shown=true end
-      if item.type=="button" and item.text=="?" then item.press() end
-    end
-    check(shown,"S09 new ESC instruction is rendered on the motor card")
-    check(help and string.find(help,card.detail,1,true)~=nil,"S09 question mark opens the full ESC guidance")
   end)
   case("S09.bidirectional-dshot-switch",function()
     local w=world();settle(w);local c=step(w,"motor");local row=c[1].rows[2]
@@ -3652,16 +3639,16 @@ return function(h)
     end
     rfsuite.session.apiVersion=oldVersion
     w.data.serial_config.port_1_function_mask=1024|1
-    local c=step(w,"escTelemetry");c[2].rows[1].set(1)
+    step(w,"motor")[2].rows[1].set(1);local c=step(w,"escTelemetry")
     eq(w.data.serial_config.port_1_function_mask,1,"S11 telemetry off frees only its function")
     w.data.motor_config.motor_pwm_protocol=9;w:fixMotor()
     eq(w.data.esc_sensor_config.protocol,0,"S09 Castle protocol fix")
     check((w.data.feature_config.enabledFeatures & (1<<27))~=0,"S09 Castle feature remains enabled")
     check(not w:canDetect(1024),"S11 Castle has no wiring trial")
     w.data.motor_telemetry={motors={{voltage=0,temperature=0,current=0,rpm=0}}}
-    eq(c[5].rows[3].get(),L.noTelemetry,"S11 zero data is missing telemetry")
+    eq(c[3].rows[3].get(),L.noTelemetry,"S11 zero data is missing telemetry")
     w.data.motor_telemetry.motors[1].voltage=24000
-    eq(c[5].rows[3].get(),L.receiving,"S11 voltage proves reception")
+    eq(c[3].rows[3].get(),L.receiving,"S11 voltage proves reception")
   end)
   case("S10.connection-gate",function()
     local w=world();w.rebootPending=true
@@ -4632,7 +4619,7 @@ return function(h)
     w.rateStyles[profile]=1;expect(picture,"rate-trainer-cyclic")
     w.rateStyles={};w.rateMatched={}
     check(not picture.visible(),"VISUAL removing the match restores the rates sketch")
-    job,picture=scene("motor",3);expect(picture,"motor-gears")
+    job,picture=scene("motor",4);expect(picture,"motor-gears")
     w.rebootPending=true;job,picture=scene("connect");expect(picture,"servo");w.rebootPending=nil
     w.data.mixer_config.tail_rotor_mode=1
     job,picture=scene("tail");local count=#job.children
@@ -5266,16 +5253,17 @@ return function(h)
     w.motorTelemetryAt=getTime()
     return step(w,"escTelemetry")
   end
-  case("S11.half-duplex-switch",function()
-    -- The ESC link card shows the port's half-duplex state as a switch: on sets half-duplex with
+  case("S09.two-way-link-switch",function()
+    -- The ESC telemetry card shows the port's half-duplex state as a switch: on sets half-duplex with
     -- the board's pin swap, off goes back to receive-only and takes the pin swap back.
     local w=escWorld(9)
     local config=w.data.esc_sensor_config
     config.half_duplex,config.pin_swap=0,0
     w.saved.esc_sensor_config={half_duplex=0,pin_swap=0,protocol=9}
-    local card=findCard(step(w,"escTelemetry"),L.escLink)
+    check(#findCard(step(w,"escTelemetry"),L.escLink).rows==1,"S11 the two-way link is not set a second time")
+    local card=findCard(step(w,"motor"),L.escTelemetry)
     local row
-    for _,r in ipairs(card and card.rows or {}) do if r.label==L.escUseHalfDuplex then row=r end end
+    for _,r in ipairs(card and card.rows or {}) do if r.label==L.escTwoWay then row=r end end
     check(row~=nil and row.kind=="toggle" and row.values[1]==L.no and row.values[2]==L.yes,"S11 half-duplex is a yes/no switch")
     if not row then return end
     eq(row.get(),1,"S11 the switch reads the port: off")
@@ -5379,7 +5367,7 @@ return function(h)
       else w:readEsc();settle(w) end
       check(not s.changes and not s.restart and w.validate(),"S11 verified re-read clears unresolved expectation")
       s.changes,s.restart={governor=2},true
-      local protocol=findCard(step(w,"escTelemetry"),L.cardTelemetryProtocol).rows[1]
+      local protocol=findCard(step(w,"motor"),L.escTelemetry).rows[1]
       protocol.set(protocol.get())
       check(w.escParams==s and s.changes,"S11 unchanged protocol retains expectation")
       w.data.esc_sensor_config.protocol=3;step(w,"escTelemetry")
@@ -5617,7 +5605,7 @@ return function(h)
     for _,locale in ipairs({"en","de"}) do
       local strings=load("i18n/"..locale..".lua").app.modules.helicopter_setup
       local helps={rangeChoiceHelp={"rangeQuestion"},rangeManualHelp={"rangeConfirm"},rangeSummaryHelp={"throttleRange"},
-        escLinkHelp={"escRead","escUseHalfDuplex"},escRestartHelp={"escBatteryCycle","escVerify"},
+        escLinkHelp={"escRead"},escTelemetryHelp={"protocol","port","escTwoWay"},escRestartHelp={"escBatteryCycle","escVerify"},
         escModeHelp={"escCurrentMode","escExpectedMode","escSetMode"},
         escCurrentHelp={"escModel","escFirmware","escZero","escFull"},
         escRangeHelp={"rangeStop","rangeMin","rangeMax","rangeUse"}}
@@ -5910,7 +5898,7 @@ return function(h)
     local w=world();settle(w);w.step=9;w.data.mixer_config.tail_rotor_mode=0;w.gear=nil
     local m=w.data.motor_config
     m.main_rotor_gear_ratio_0,m.main_rotor_gear_ratio_1,m.tail_rotor_gear_ratio_0,m.tail_rotor_gear_ratio_1=12,120,20,90
-    local c=step(w,"motor");c[4].rows[1].set(2);c=step(w,"motor")
+    local c=gearCards(w);c[4].rows[1].set(2);c=gearCards(w)
     c[4].rows[2].left.set(30);c[4].rows[3].left.set(20);c[4].rows[3].right.set(25)
     local ratio=m.tail_rotor_gear_ratio_1/m.tail_rotor_gear_ratio_0
     local main=m.main_rotor_gear_ratio_1/m.main_rotor_gear_ratio_0
@@ -5985,11 +5973,12 @@ return function(h)
     for _,m in ipairs(q.sent) do if m.command==68 then n=n+1 end end
     return n
   end
-  local function telemetryProtocol(w,id)
-    local row=rowOf(toCard(w,L.cardTelemetryProtocol),L.protocol)
-    for n,entry in ipairs(w:telemetryProtocols()) do if entry[1]==id then row.set(n) end end
-    eq(w.data.esc_sensor_config.protocol,id,"MENU the telemetry protocol is chosen")
-    menuSettle(w)
+  -- A port changed while step 11 is open: an edit that owes the step's own restart.
+  local function foundPort(w)
+    w.data.esc_sensor_config.protocol=2
+    for i=1,12 do local key="port_"..i.."_function_mask";if w.data.serial_config[key]==1024 then w.data.serial_config[key]=0 end end
+    w:port(L.port,1024).set(1)
+    w.buildRequested=true;w:rebuild();menuSettle(w)
   end
   for _,way in ipairs({"alone","jumped"}) do
     case("S11.own-restart-shows-no-servo-card-"..way,function()
@@ -5998,40 +5987,21 @@ return function(h)
         check(not w.entryRebootGate,tag..what.." shows no servo card")
         eq(w.cards[w.card].title,title,tag..what.." leaves the pilot on the card")
       end
-      -- The protocol, chosen by hand; it takes a port, so the port card follows.
       local w=openStep(way,11)
-      telemetryProtocol(w,2)
-      check(w.rebootPending,tag.."the protocol owes a restart")
-      onCard(w,L.cardTelemetryProtocol,"choosing the protocol")
+      toCard(w,L.telemetryCheck);foundPort(w)
+      check(w.rebootPending,tag.."the found port owes a restart")
+      onCard(w,L.telemetryCheck,"finding the port")
       w:next();menuSettle(w)
-      onCard(w,L.port,"Continue after the protocol")
-      -- Another port, then Continue.
-      local port=rowOf(w.cards[w.card],L.port)
-      check(#port.values>1,tag.."the fixture offers a second port")
-      local other=port.get()==1 and 2 or 1
-      port.set(other);eq(port.get(),other,tag.."the other port is taken")
-      w:next();menuSettle(w)
-      onCard(w,L.telemetryCheck,"Continue after the port")
+      onCard(w,L.telemetryStatus,"Continue after the check")
       -- The restart the step owes goes out from its own button, without a question about the servos.
       w:back();menuSettle(w)
-      onCard(w,L.port,"Back to the port")
+      onCard(w,L.telemetryCheck,"Back to the check")
       q.sent={};rowOf(w.cards[w.card],L.saveReboot).press();menuSettle(w)
       eq(restarts(),1,tag.."the step restarts the flight controller")
       if w.preparationCard then confirmCard(w) end
       onCard(w,L.telemetryCheck,"the restart")
-      -- The two-way link of an ESC the wizard can program.
-      -- It is stored on the flight controller, so nothing is owed before the switch.
-      w=openStep(way,11)
-      w.data.esc_sensor_config.protocol,w.data.esc_sensor_config.half_duplex=9,0
-      w.data.serial_config.port_2_function_mask=1024
-      w.buildRequested=true;w:rebuild();menuSettle(w)
-      local link=rowOf(toCard(w,L.escLink),L.escUseHalfDuplex)
-      check(not w.rebootPending,tag.."nothing is owed before the two-way link is switched")
-      link.set(2);menuSettle(w)
-      check(w.rebootPending,tag.."the two-way link owes a restart")
-      onCard(w,L.escLink,"switching the two-way link")
       -- A Power card saves the whole step on its way out; the restart stays owed.
-      w=openStep(way,11);telemetryProtocol(w,2)
+      w=openStep(way,11);foundPort(w)
       local source=rowOf(toCard(w,L.powerSources),L.voltageSource)
       source.set(source.get()==1 and 2 or 1)
       w:next();menuSettle(w)
@@ -6090,7 +6060,7 @@ return function(h)
       if w.preparationCard then confirmCard(w) end
       eq(w.card,1,tag.."the step starts at its first card")
       if step==11 then
-        telemetryProtocol(w,2)
+        foundPort(w)
         check(not w.entryRebootGate,tag.."a later restart of the step itself asks nothing")
       end
     end
@@ -6144,7 +6114,7 @@ return function(h)
     -- The step's own restart, taken back past Connect: there and further on the servos are asked about.
     for _,target in ipairs({10,9}) do
       local tag="S11 back to "..target..": "
-      local w=openStep("jumped",11);telemetryProtocol(w,2)
+      local w=openStep("jumped",11);foundPort(w)
       w:openStepMenu();w:jumpToStep(target)
       check(w.confirmExit,tag.."the change offers Save or Discard")
       w:resolveExit(true);menuSettle(w)
@@ -6181,7 +6151,7 @@ return function(h)
     check(w.checks.connected and not w.checks.unplugged,"S10 servos that are in are not out")
     w:next();menuSettle(w)
     eq(w.step,11,"S11 the walk goes on")
-    telemetryProtocol(w,2)
+    foundPort(w)
     while w.card>1 do w:back();menuSettle(w) end
     w:back();check(w.confirmExit,"S11 Back offers Save or Discard")
     w:resolveExit(true);menuSettle(w)
@@ -6204,7 +6174,7 @@ return function(h)
   end)
   case("S11.own-restart-survives-a-reload",function()
     -- A lost link and the reload after it: the restart is still the step's own.
-    local w=openStep("alone",11);telemetryProtocol(w,2)
+    local w=openStep("alone",11);foundPort(w)
     _G.rfsuite.session.fblConnected=false;w:tick()
     _G.rfsuite.session.fblConnected=true;w:tick()
     eq(w.error,"link","S11 the lost link asks for a reload")

@@ -904,13 +904,17 @@
         "onclick"
       ],
       "targets": [
-        "src/rfsuite/app/pages/helicopter_setup/steps/escTelemetry.lua"
+        "src/rfsuite/app/pages/helicopter_setup/steps/escTelemetry.lua",
+        "src/rfsuite/app/pages/helicopter_setup/esc_telemetry.lua"
       ],
       "contracts": [
         "S09-S12.versioned-esc-and-ports",
+        "S09.telemetry-on-takes-no-port",
+        "S09.free-ports-are-named",
+        "S09.two-way-link-switch",
         "S11.card-order-and-save"
       ],
-      "adaptation": "Behavior follows the source; resumable Lua jobs and compact task cards replace web component lifecycle and promises. Deliberate deviation: moved before the spin test to step 11, behind the connection gate, so the ESC link exists before the motor first spins, starting with a flight-battery connection card while main and tail blades remain removed."
+      "adaptation": "Behavior follows the source; resumable Lua jobs and compact task cards replace web component lifecycle and promises. Deliberate deviation: moved before the spin test to step 11, behind the connection gate, so the ESC link exists before the motor first spins, starting with a flight-battery connection card while main and tail blades remain removed. Protocol, port and two-way link moved on to step 9, where the pilot names the port instead of the first free one being taken."
     },
     {
       "source": "tabs/setup_wizard/StepFinish.svelte",

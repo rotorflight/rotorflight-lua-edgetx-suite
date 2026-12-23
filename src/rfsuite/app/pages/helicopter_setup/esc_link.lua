@@ -56,6 +56,27 @@ function M.attach(w, params, status)
     self:field("esc_sensor_config", "half_duplex", saved.half_duplex, true)
     self:field("esc_sensor_config", "pin_swap", saved.pin_swap, true)
   end
+  -- FBUS (13) and SRXL2 (14) telemetry comes over the receiver link; the firmware opens no ESC port for them.
+  function w:escUsesPort()
+    local p = self.data.esc_sensor_config.protocol
+    return p > 0 and p ~= 13 and p ~= 14
+  end
+  -- Another telemetry protocol was chosen: what belonged to the one before goes. No port is taken here.
+  function w:escProtocolChosen(previous)
+    self.escParams, self.escAttempted, self.escResultKey, self.escBusy = nil, nil, nil, nil
+    self.rangeChoice, self.rangeSource, self.escRangeExpected = nil, nil, nil
+    self:escRestoreWiring(previous)
+    self:escUseHalfDuplex()
+    if not self:escUsesPort() then
+      for i = 1, 12 do
+        local key = "port_" .. i .. "_function_mask"
+        local mask = self.data.serial_config[key]
+        if mask and (mask & 1024) ~= 0 then self.data.serial_config[key] = mask & (~1024); self:touch("serial_config", true) end
+      end
+    end
+    if self.logDebug then self:log("debug", "ESC telemetry protocol %s, was %s", self.data.esc_sensor_config.protocol, previous) end
+    self:escRefresh()
+  end
   function w:escTelemetryOnly()
     local config = self.data.esc_sensor_config
     return params.families[config.protocol] ~= nil and config.half_duplex ~= 1
@@ -227,15 +248,7 @@ function M.attach(w, params, status)
     -- or a mode was picked but not written; both start from the current state then.
     cards.stale = function() return linkState() ~= stateText or selected ~= 1 end
     add(L.escLink,L.escLinkHelp,{
-      self:button(L.escRead,function() self:readEsc() end,function() return not self.escBusy and self:escLinkReady() end),
-      -- A switch showing the port's half-duplex state; the edit asks for the restart either way.
-      { kind = "toggle", label = L.escUseHalfDuplex, values = { L.no, L.yes },
-        get = function() return self.data.esc_sensor_config.half_duplex == 1 and 2 or 1 end,
-        set = function(v)
-          if v == 2 then self:escUseHalfDuplex() else self:escHalfDuplexOff() end
-          self:escRefresh()
-        end,
-        enabled = function() return not self.escBusy end }
+      self:button(L.escRead,function() self:readEsc() end,function() return not self.escBusy and self:escLinkReady() end)
     }, stateText)
     if s and s.changes then
       add(L.escRestartTitle,L.escRestartHelp,{

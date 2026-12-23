@@ -129,14 +129,20 @@ flowchart LR
     subgraph S9["9. Motor #amp; ESC"]
       direction TB
       S9c0["<b>Throttle Protocol</b><br/>sets: Bidirectional DShot, Protocol<br/>confirms: All blades removed<br/>writes: motor_config, esc_sensor_config, feat..."]:::k3
-      S9c1["<b>Main motor poles</b><br/>sets: Main motor poles<br/>writes: motor_config.motor_pole_count_0"]:::k3
+      S9c1["<b>ESC telemetry</b><br/>reads: Protocol"]:::k1
+      class S9c1 deviation
       S9c0 --> S9c1
-      S9c2["<b>Main gear ratio</b><br/>sets: Gear train, Gear ratio, Pinion : inte...<br/>reads: Main ratio<br/>writes: motor_config"]:::k3
+      S9c2["<b>ESC telemetry</b><br/>sets: Protocol, Port, Two-way link<br/>writes: esc_sensor_config.protocol, serial_co..."]:::k3
+      class S9c2 deviation
       S9c1 --> S9c2
-      S9c3["<b>Tail gear ratio</b><br/>sets: Tail motor poles, Tail drive from, Ge...<br/>reads: Tail ratio<br/>writes: motor_config.motor_pole_count_1"]:::k3
+      S9c3["<b>Main motor poles</b><br/>sets: Main motor poles<br/>writes: motor_config.motor_pole_count_0"]:::k3
       S9c2 --> S9c3
-      S9c4["<b>Motor #amp; ESC set</b><br/>reads: Protocol, Main motor poles, Gear trai..."]:::k1
+      S9c4["<b>Main gear ratio</b><br/>sets: Gear train, Gear ratio, Pinion : inte...<br/>reads: Main ratio<br/>writes: motor_config"]:::k3
       S9c3 --> S9c4
+      S9c5["<b>Tail gear ratio</b><br/>sets: Tail motor poles, Tail drive from, Ge...<br/>reads: Tail ratio<br/>writes: motor_config.motor_pole_count_1"]:::k3
+      S9c4 --> S9c5
+      S9c6["<b>Motor #amp; ESC set</b><br/>reads: Protocol, Main motor poles, Gear trai..."]:::k1
+      S9c5 --> S9c6
     end
     S8 --> S9
     subgraph S10["10. Connect the servos"]
@@ -154,56 +160,50 @@ flowchart LR
     direction TB
     subgraph S11["11. ESC telemetry"]
       direction TB
-      S11c0["<b>Connect the battery</b><br/>reads: MSP motor_config, esc_parameters_yge....<br/>writes: serial_config, esc_sensor_config, fea..."]:::k3
+      S11c0["<b>Connect the battery</b><br/>reads: MSP motor_config, esc_parameters_yge....<br/>writes: esc_sensor_config, feature_config, mo..."]:::k3
       class S11c0 deviation
-      S11c1["<b>Telemetry protocol</b><br/>sets: Protocol<br/>reads: esc_sensor_config.protocol<br/>writes: esc_sensor_config.protocol"]:::k3
+      S11c1["<b>Check</b><br/>reads: Voltage, Temperature, MSP esc_sensor_...<br/>writes: esc_sensor_trial"]:::k3
       class S11c1 deviation
       S11c0 --> S11c1
-      S11c2["<b>Port</b><br/>sets: Port<br/>writes: serial_config.port_{n}_function_mask"]:::k3
+      S11c2["<b>Telemetry readings</b><br/>reads: Current, RPM, Active, Protocol"]:::k1
       class S11c2 deviation
       S11c1 --> S11c2
-      S11c3["<b>Check</b><br/>reads: Voltage, Temperature, MSP esc_sensor_...<br/>writes: esc_sensor_trial"]:::k3
+      S11c3["<b>Voltage and current</b><br/>sets: {label}<br/>reads: battery_config.voltageMeterSource, ba...<br/>writes: battery_config"]:::k3
       class S11c3 deviation
       S11c2 --> S11c3
-      S11c4["<b>Telemetry readings</b><br/>reads: Current, RPM, Active, Protocol"]:::k1
+      S11c4["<b>Batteries</b><br/>sets: Cell count, Capacity, Different packs...<br/>reads: Voltage / Current, battery_config.bat...<br/>writes: battery_config"]:::k3
       class S11c4 deviation
       S11c3 --> S11c4
-      S11c5["<b>Voltage and current</b><br/>sets: {label}<br/>reads: battery_config.voltageMeterSource, ba...<br/>writes: battery_config"]:::k3
+      S11c5["<b>SmartFuel Mode</b><br/>sets: Firmware Source<br/>reads: smartfuel_config.smartfuel_mode<br/>writes: smartfuel_config.smartfuel_mode"]:::k3
       class S11c5 deviation
       S11c4 --> S11c5
-      S11c6["<b>Batteries</b><br/>sets: Cell count, Capacity, Different packs...<br/>reads: Voltage / Current, battery_config.bat...<br/>writes: battery_config"]:::k3
+      S11c6["<b>Throttle range</b><br/>sets: How is the ESC&#35;x27;s throttle range set?<br/>reads: MSP motor_config, esc_sensor_config.h...<br/>writes: esc_sensor_config, serial_config, mot..."]:::k3
       class S11c6 deviation
       S11c5 --> S11c6
-      S11c7["<b>SmartFuel Mode</b><br/>sets: Firmware Source<br/>reads: smartfuel_config.smartfuel_mode<br/>writes: smartfuel_config.smartfuel_mode"]:::k3
+      S11c7["<b>Throttle range</b><br/>confirms: I confirm the ESC range is set"]:::k2
       class S11c7 deviation
       S11c6 --> S11c7
-      S11c8["<b>Throttle range</b><br/>sets: How is the ESC&#35;x27;s throttle range set?<br/>reads: MSP motor_config<br/>writes: esc_sensor_config.half_duplex, esc_se..."]:::k3
+      S11c8["<b>ESC parameter link</b>"]:::k4
       class S11c8 deviation
       S11c7 --> S11c8
-      S11c9["<b>Throttle range</b><br/>confirms: I confirm the ESC range is set"]:::k2
+      S11c9["<b>Restart the ESC</b><br/>confirms: Battery unplugged and reconnected"]:::k2
       class S11c9 deviation
       S11c8 --> S11c9
-      S11c10["<b>ESC parameter link</b><br/>sets: Use half-duplex"]:::k0
+      S11c10["<b>ESC operating mode</b><br/>sets: Expected ESC mode<br/>reads: Current ESC mode"]:::k0
       class S11c10 deviation
       S11c9 --> S11c10
-      S11c11["<b>Restart the ESC</b><br/>confirms: Battery unplugged and reconnected"]:::k2
+      S11c11["<b>ESC parameter link</b><br/>reads: Current ESC mode"]:::k1
       class S11c11 deviation
       S11c10 --> S11c11
-      S11c12["<b>ESC operating mode</b><br/>sets: Expected ESC mode<br/>reads: Current ESC mode"]:::k0
+      S11c12["<b>Current ESC values</b><br/>reads: ESC model, ESC firmware, Stick zero (..."]:::k1
       class S11c12 deviation
       S11c11 --> S11c12
-      S11c13["<b>ESC parameter link</b><br/>reads: Current ESC mode"]:::k1
+      S11c13["<b>Throttle range</b><br/>sets: Minimum pulse (us), Maximum pulse (us)<br/>reads: Stop pulse (us)"]:::k0
       class S11c13 deviation
       S11c12 --> S11c13
-      S11c14["<b>Current ESC values</b><br/>reads: ESC model, ESC firmware, Stick zero (..."]:::k1
-      class S11c14 deviation
-      S11c13 --> S11c14
-      S11c15["<b>Throttle range</b><br/>sets: Minimum pulse (us), Maximum pulse (us)<br/>reads: Stop pulse (us)"]:::k0
-      class S11c15 deviation
-      S11c14 --> S11c15
       S11gate{"Advance?<br/>validation passes"}:::k4
       class S11gate deviation
-      S11c15 --> S11gate
+      S11c13 --> S11gate
       S11gate -->|blocked| S11gate
     end
     subgraph S12["12. ESC #amp; spin test"]
@@ -344,9 +344,9 @@ MSP writes include deferred dirty records and immediate commands. The inventory 
 | 6. Swashplate | Swash type<br/>Rotor direction<br/>Tail type<br/>Swashplate set | Swash type<br/>Servo 1<br/>Rotor direction<br/>Tail type | — | governor_profile<br/>status<br/>servo | tail_motor_output.action<br/>mixer_input<br/>mixer_config.swash_type<br/>mixer_input.rate<br/>set_pid_profile<br/>governor_profile<br/>governor_profile.governor_tta_gain<br/>mixer_config.main_rotor_dir<br/>mixer_config.tail_rotor_mode | same |
 | 7. Servo type | Swash servos<br/>Tail servo<br/>No servos | Swash servos<br/>Frame rate (Hz)<br/>Geometry correction<br/>Tail servo | Servos unplugged<br/>Swash servos | status<br/>servo | servo_configurations<br/>servo_configurations.mid<br/>servo_configurations.min<br/>servo_configurations.max<br/>servo_configurations.rneg<br/>servo_configurations.rpos<br/>servo_configurations.rate<br/>servo_configurations.flags | same |
 | 8. Governor | Governor Mode<br/>RPM source<br/>RPM filter<br/>Throttle Type<br/>Full headspeed (rpm) | Mode<br/>RPM source<br/>Throttle Type<br/>PID profile {n} | — | filter_config<br/>rpm_filter_v2<br/>governor_profile<br/>status<br/>governor_profile.governor_headspeed<br/>filter_config.rpm_preset<br/>rpm_filter_v2.notch_source_1..16 (axes 0..2, CUSTOM only)<br/>servo | governor_config.gov_mode<br/>feature_config.enabledFeatures<br/>governor_config.gov_throttle_type<br/>set_pid_profile<br/>governor_profile<br/>governor_profile.governor_headspeed<br/>motor_config.use_dshot_telemetry | beyond the Configurator |
-| 9. Motor & ESC | Throttle Protocol<br/>Main motor poles<br/>Main gear ratio<br/>Tail gear ratio<br/>Motor & ESC set | Bidirectional DShot<br/>Protocol<br/>Main motor poles<br/>Gear train<br/>Gear ratio<br/>Pinion : intermediate<br/>Intermediate : main gear<br/>Pinion : main gear<br/>Tail motor poles<br/>Tail drive from<br/>Pulley : tail rotor pulley<br/>Drive : tail rotor gear | All blades removed | status<br/>servo | motor_config.use_dshot_telemetry<br/>motor_config.motor_pwm_protocol<br/>esc_sensor_config<br/>feature_config.enabledFeatures<br/>motor_config.motor_pole_count_0<br/>motor_config.main_rotor_gear_ratio_0<br/>motor_config.main_rotor_gear_ratio_1<br/>motor_config.tail_rotor_gear_ratio_0<br/>motor_config.tail_rotor_gear_ratio_1<br/>motor_config.motor_pole_count_1 | same |
+| 9. Motor & ESC | Throttle Protocol<br/>ESC telemetry<br/>Main motor poles<br/>Main gear ratio<br/>Tail gear ratio<br/>Motor & ESC set | Bidirectional DShot<br/>Protocol<br/>Port<br/>Two-way link<br/>Main motor poles<br/>Gear train<br/>Gear ratio<br/>Pinion : intermediate<br/>Intermediate : main gear<br/>Pinion : main gear<br/>Tail motor poles<br/>Tail drive from<br/>Pulley : tail rotor pulley<br/>Drive : tail rotor gear | All blades removed | status<br/>servo | motor_config.use_dshot_telemetry<br/>motor_config.motor_pwm_protocol<br/>esc_sensor_config<br/>feature_config.enabledFeatures<br/>esc_sensor_config.protocol<br/>serial_config.port_{n}_function_mask<br/>motor_config.motor_pole_count_0<br/>motor_config.main_rotor_gear_ratio_0<br/>motor_config.main_rotor_gear_ratio_1<br/>motor_config.tail_rotor_gear_ratio_0<br/>motor_config.tail_rotor_gear_ratio_1<br/>motor_config.motor_pole_count_1 | differs from the Configurator |
 | 10. Connect the servos | Restart first<br/>Plug the servos in | — | Servos unplugged<br/>Servos plugged in<br/>All blades removed | status<br/>servo<br/>motor | — | same |
-| 11. ESC telemetry | Connect the battery<br/>Telemetry protocol<br/>Port<br/>Check<br/>Telemetry readings<br/>Voltage and current<br/>Batteries<br/>SmartFuel Mode<br/>Throttle range<br/>ESC parameter link<br/>Restart the ESC<br/>ESC operating mode<br/>Current ESC values | Protocol<br/>Port<br/>{label}<br/>Cell count<br/>Capacity<br/>Different packs<br/>{cells . label}<br/>Battery<br/>Firmware Source<br/>How is the ESC's throttle range set?<br/>Use half-duplex<br/>Expected ESC mode<br/>Minimum pulse (us)<br/>Maximum pulse (us) | I confirm the ESC range is set<br/>Battery unplugged and reconnected | motor_config<br/>esc_parameters_yge.governor<br/>esc_parameters_yge.stick_zero_us<br/>esc_parameters_yge.stick_range_us<br/>esc_parameters_yge.esc_model<br/>esc_parameters_yge.esc_type<br/>esc_parameters_yge.firmware_version<br/>esc_parameters_hw5.flight_mode<br/>esc_parameters_hw5.model_name<br/>esc_parameters_hw5.firmware_version<br/>esc_parameters_hw5._supported<br/>motor_config.mincommand<br/>motor_config.minthrottle<br/>motor_config.maxthrottle<br/>esc_sensor_config.half_duplex<br/>motor_telemetry.voltage<br/>motor_telemetry.temperature<br/>status<br/>servo<br/>motor_telemetry<br/>analog<br/>esc_sensor_config.protocol<br/>esc_sensor_trial<br/>battery_config.voltageMeterSource<br/>battery_config.currentMeterSource<br/>battery_config.vbatmincellvoltage<br/>battery_config.vbatmaxcellvoltage<br/>battery_config.vbatfullcellvoltage<br/>battery_config.vbatwarningcellvoltage<br/>battery_config.lvcPercentage<br/>battery_config.consumptionWarningPercentage<br/>battery_config.batteryCapacity_0..5<br/>battery_config.batteryCellCount_0..5<br/>battery_config.vbatmincellvoltage_0..5<br/>battery_config.vbatmaxcellvoltage_0..5<br/>battery_config.vbatfullcellvoltage_0..5<br/>battery_config.vbatwarningcellvoltage_0..5<br/>battery_config.hasProfileCells<br/>battery_profile.batteryProfile<br/>smartfuel_config.voltage_drop_rate<br/>smartfuel_config.charge_drop_rate<br/>smartfuel_config.sag_gain<br/>motor_telemetry.current<br/>analog.voltage<br/>analog.current<br/>battery_config.batteryCapacity<br/>battery_config.batteryCellCount<br/>smartfuel_config.smartfuel_mode | serial_config<br/>esc_sensor_config<br/>feature_config.enabledFeatures<br/>motor_config.use_dshot_telemetry<br/>esc_sensor_config.half_duplex<br/>esc_sensor_config.pin_swap<br/>motor_config<br/>esc_parameters_yge.governor<br/>esc_parameters_yge.stick_zero_us<br/>esc_parameters_yge.stick_range_us<br/>esc_parameters_hw5.flight_mode<br/>motor_config.mincommand<br/>motor_config.minthrottle<br/>motor_config.maxthrottle<br/>esc_sensor_config.protocol<br/>serial_config.port_{n}_function_mask<br/>esc_sensor_trial<br/>battery_config.{key}<br/>battery_config<br/>battery_config.voltageMeterSource<br/>battery_config.currentMeterSource<br/>battery_config.batteryCapacity_0..5<br/>battery_config.batteryCellCount_0..5<br/>battery_config.{cellKey}<br/>battery_config.batteryCellCount<br/>battery_config.{capKey}<br/>battery_config.batteryCapacity<br/>smartfuel_config.smartfuel_mode | differs from the Configurator<br/>beyond the Configurator |
+| 11. ESC telemetry | Connect the battery<br/>Check<br/>Telemetry readings<br/>Voltage and current<br/>Batteries<br/>SmartFuel Mode<br/>Throttle range<br/>ESC parameter link<br/>Restart the ESC<br/>ESC operating mode<br/>Current ESC values | {label}<br/>Cell count<br/>Capacity<br/>Different packs<br/>{cells . label}<br/>Battery<br/>Firmware Source<br/>How is the ESC's throttle range set?<br/>Expected ESC mode<br/>Minimum pulse (us)<br/>Maximum pulse (us) | I confirm the ESC range is set<br/>Battery unplugged and reconnected | motor_config<br/>esc_parameters_yge.governor<br/>esc_parameters_yge.stick_zero_us<br/>esc_parameters_yge.stick_range_us<br/>esc_parameters_yge.esc_model<br/>esc_parameters_yge.esc_type<br/>esc_parameters_yge.firmware_version<br/>esc_parameters_hw5.flight_mode<br/>esc_parameters_hw5.model_name<br/>esc_parameters_hw5.firmware_version<br/>esc_parameters_hw5._supported<br/>motor_config.mincommand<br/>motor_config.minthrottle<br/>motor_config.maxthrottle<br/>esc_sensor_config.protocol<br/>motor_telemetry.voltage<br/>motor_telemetry.temperature<br/>status<br/>servo<br/>motor_telemetry<br/>analog<br/>esc_sensor_trial<br/>battery_config.voltageMeterSource<br/>battery_config.currentMeterSource<br/>battery_config.vbatmincellvoltage<br/>battery_config.vbatmaxcellvoltage<br/>battery_config.vbatfullcellvoltage<br/>battery_config.vbatwarningcellvoltage<br/>battery_config.lvcPercentage<br/>battery_config.consumptionWarningPercentage<br/>battery_config.batteryCapacity_0..5<br/>battery_config.batteryCellCount_0..5<br/>battery_config.vbatmincellvoltage_0..5<br/>battery_config.vbatmaxcellvoltage_0..5<br/>battery_config.vbatfullcellvoltage_0..5<br/>battery_config.vbatwarningcellvoltage_0..5<br/>battery_config.hasProfileCells<br/>battery_profile.batteryProfile<br/>smartfuel_config.voltage_drop_rate<br/>smartfuel_config.charge_drop_rate<br/>smartfuel_config.sag_gain<br/>motor_telemetry.current<br/>analog.voltage<br/>analog.current<br/>battery_config.batteryCapacity<br/>battery_config.batteryCellCount<br/>smartfuel_config.smartfuel_mode<br/>esc_sensor_config.half_duplex | esc_sensor_config<br/>feature_config.enabledFeatures<br/>motor_config.use_dshot_telemetry<br/>motor_config<br/>esc_parameters_yge.governor<br/>esc_parameters_yge.stick_zero_us<br/>esc_parameters_yge.stick_range_us<br/>esc_parameters_hw5.flight_mode<br/>motor_config.mincommand<br/>motor_config.minthrottle<br/>motor_config.maxthrottle<br/>esc_sensor_trial<br/>battery_config.{key}<br/>battery_config<br/>battery_config.voltageMeterSource<br/>battery_config.currentMeterSource<br/>battery_config.batteryCapacity_0..5<br/>battery_config.batteryCellCount_0..5<br/>battery_config.{cellKey}<br/>battery_config.batteryCellCount<br/>battery_config.{capKey}<br/>battery_config.batteryCapacity<br/>smartfuel_config.smartfuel_mode<br/>esc_sensor_config.half_duplex<br/>esc_sensor_config.pin_swap<br/>serial_config | differs from the Configurator<br/>beyond the Configurator |
 | 12. ESC & spin test | Full throttle<br/>Connect the battery<br/>Low throttle<br/>Connect the motor<br/>Throttle<br/>Main rotor direction | Power (%) | All blades removed<br/>Direction is correct | status<br/>servo<br/>motor | motor_override.index<br/>motor_override.value | differs from the Configurator |
 | 13. Servo direction & centre | Servo arms<br/>Servo outputs<br/>{c . title .. " " .. c . role}<br/>{nil . title .. " " .. nil . role} | Servos on | Servo arms | status<br/>servo | servo_configurations<br/>servo_configurations.flags<br/>servo_configurations.mid<br/>servo_override | same |
 | 14. Control directions | Roll right<br/>Pitch forward<br/>Collective up | — | Direction is correct | status<br/>servo<br/>rc_command | mixer_input<br/>mixer_input.rate<br/>mixer_override | same |

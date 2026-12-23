@@ -1735,7 +1735,7 @@ do
     return lw, c
   end
   local function protocolRow(lw)
-    local cards = load(PATH .. "steps/escTelemetry.lua")(lw)
+    local cards = { load(PATH .. "steps/motor.lua")(lw)[2] }
     for _, card in ipairs(cards) do
       for _, row in ipairs(card.rows or {}) do
         if row.label == L.protocol and row.set then return row end
