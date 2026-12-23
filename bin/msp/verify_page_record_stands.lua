@@ -15,7 +15,10 @@ local PAGES = {
   { "setup_ports_page", "setup_ports", "portsWorking", 1, "msp_baud_index" }, { "setup_gps_page", "setup_gps", "config", "auto_baud" },
   { "setup_configuration_page", "setup_configuration", "config", "pid_process_denom" },
   { "setup_alignment_page", "setup_alignment", "display", "roll_degrees" },
+  { "setup_mixer_swash_page", "setup_mixer_swash", "config", "ail_direction" },
   { "setup_radio_config_page", "setup_radio_config", "config", "rc_arm_throttle" },
+  { "setup_esc_motors_throttle_page", "setup_esc_motors_throttle", "config", "maxthrottle" },
+  { "setup_esc_motors_rpm_page", "setup_esc_motors_rpm", "config", "motor_pole_count_0" },
   { "setup_telemetry_page", "telemetry_config", "config", 4 },
 }
 

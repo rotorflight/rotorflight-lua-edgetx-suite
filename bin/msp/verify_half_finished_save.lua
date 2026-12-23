@@ -11,9 +11,10 @@ local _ENV = assert(loadfile("bin/msp/board_world.lua"))("half-finished save")
 
 -- The pages that write or restart only for what differs from what they read, each with such a value, and three that do not.
 local PAGES = {
-  { "setup_ports_page", "portsWorking", 1, "msp_baud_index" }, 
-  { "flight_tuning_advanced_filters_page", "config", "dyn_notch_count" },
-  { "setup_configuration_page", "config", "pid_process_denom" },
+  { "setup_ports_page", "portsWorking", 1, "msp_baud_index" }, { "setup_mixer_swash_page", "config", "swash_type" },
+  { "setup_mixer_tail_page", "config", "tail_rotor_mode" }, { "flight_tuning_advanced_filters_page", "config", "dyn_notch_count" },
+  { "setup_governor_general_page", "config", "gov_handover_throttle" }, { "setup_governor_time_page", "config", "gov_recovery_time" },
+  { "setup_governor_filters_page", "config", "gov_d_filter" }, { "setup_configuration_page", "config", "pid_process_denom" },
   { "flight_tuning_pids_page", "config", "pid_0_P" },
 }
 local STORE = { [EEPROM] = true, [REBOOT] = true }

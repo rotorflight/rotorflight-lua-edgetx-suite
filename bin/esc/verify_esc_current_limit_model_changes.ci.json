@@ -1,0 +1,7 @@
+{
+  "id": "esc-current-limit-model-changes",
+  "name": "ESC current-limit model changes",
+  "commands": ["lua5.3 bin/esc/verify_esc_current_limit_model_changes.lua"],
+  "step": "Check model-file merging and ownership using actual hosted manufacturer reads",
+  "rationale": "An automatic observation must preserve newer unrelated and conflicting settings, leave stopped writes safe, and refuse a retired read or replaced link."
+}

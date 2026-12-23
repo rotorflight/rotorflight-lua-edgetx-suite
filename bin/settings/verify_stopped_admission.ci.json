@@ -1,0 +1,7 @@
+{
+  "id": "stopped-admission",
+  "name": "Reads and overrides started again after a stop",
+  "commands": [
+    "lua5.3 bin/settings/verify_stopped_admission.lua"
+  ]
+}

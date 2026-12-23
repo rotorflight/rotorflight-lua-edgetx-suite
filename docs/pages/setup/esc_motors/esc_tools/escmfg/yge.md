@@ -17,6 +17,10 @@ serial number (shown as S/N with plain digits), and offers its settings in three
 Lit only while the flight controller reports the OpenYGE ESC telemetry protocol. Read-only
 while the model is armed.
 
+Save requests a fresh flight-controller UID before sending the ESC parameter block. A changed
+or unanswered known UID refuses the write. A controller that has never identified itself may
+continue only on its original uninterrupted connection. Reload or reopen the page to try again.
+
 ## Settings
 
 Each setting has its own `?` for a short explanation.

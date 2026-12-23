@@ -24,7 +24,7 @@ do
 
   local actual = pageWriteBytes("A", from)
   check(actual == ORIGINAL_WRITES, "wire bytes: all page-write payloads equal the original save", actual)
-  check(ordered == "160 43 250" and bytes("A", from, UID) == "", "wire bytes: UID and fresh mixer verification precede EEPROM", ordered)
+  check(ordered == "160 43 42 250" and bytes("A", from, UID) == "", "wire bytes: UID and fresh mixer verification precede EEPROM", ordered)
   check(Msp().getState().link == link, "same id: the runtime keeps its link")
   check(type(battery) == "table" and session.battery_config == battery and session.modelName == name,
     "same id: the connect chain keeps its configuration and name")
@@ -127,7 +127,7 @@ do
   save()
   local result = outcome()
   check(got("A", from, PAGE_WRITES) == "43 250" and result and result.saved, "no id: A receives the writes and stores the page")
-  check(saveCommands("A", from) == "43 250", "no id: Save sends no UID request", saveCommands("A", from))
+  check(saveCommands("A", from) == "43 42 250", "no id: Save verifies the record without a UID request", saveCommands("A", from))
   check(pageWriteBytes("A", from) == ORIGINAL_WRITES, "no id: the original page-write bytes are preserved", pageWriteBytes("A", from))
 end
 

@@ -1,0 +1,7 @@
+{
+  "id": "esc-save-once-select",
+  "name": "ESC save: another ESC chosen",
+  "commands": [
+    "lua5.3 bin/esc/verify_esc_save_once_select.lua"
+  ]
+}

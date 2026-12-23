@@ -10,12 +10,8 @@ local function loadModule(path)
 end
 
 local Controls = nil
-local SavePipeline = nil
+local Reader = nil
 local Common = nil
-local MspRuntime = nil
-local MixerConfigApi = nil
-local MixerInputYawApi = nil
-local LoadingOverlay = nil
 local LiveOverride = nil
 local t = nil
 
@@ -56,11 +52,9 @@ local function dirSign(d)
 end
 
 local ui = {
-  loaded = false,
   dirty = false,
   loading = false,
   progress = 0,
-  baseTitle = nil,
   config = {
     tail_rotor_mode = 0,
     tail_motor_idle = 0,
@@ -72,37 +66,20 @@ local ui = {
     yaw_cw_limit = 1250,
     yaw_ccw_limit = 1250
   },
-  apiData = {},
   -- The override, from app/pages/lib/live_override.lua, created the first time * is pressed in a
   -- visit: it holds what the board has as far as this page knows (the read, or the last save that
   -- reached EEPROM) and what went out live. A visit that never presses * never loads it.
   override = nil,
-  runtime = {
-    readPending = false,
-    requestRebuild = nil
-  }
+  runtime = {}
 }
-
-local function getSession()
-  local root = _G and _G.rfsuite
-  return root and root.session or nil
-end
 
 local function ensureDeps()
   if not Common then Common = loadModule("app/pages/settings/common.lua") end
   if not Controls then Controls = loadModule("ui/controls.lua") end
-  if not MspRuntime then MspRuntime = loadModule("tasks/msp/runtime.lua") end
-  if not MixerConfigApi then MixerConfigApi = loadModule("tasks/msp/api/mixer_config.lua") end
-  if not MixerInputYawApi then MixerInputYawApi = loadModule("tasks/msp/api/get_mixer_input_yaw.lua") end
-  if not LoadingOverlay then LoadingOverlay = loadModule("ui/loading_overlay.lua") end
+  if not Reader then Reader = (_G.rfsuite.require or loadModule)("lib/settings_core/record_reader.lua") end
   if not t then t = Common and Common.pageT("setup_mixer") or nil end
 
-  if type(ui.runtime) ~= "table" then
-    ui.runtime = {
-      readPending = false,
-      requestRebuild = nil
-    }
-  end
+  if type(ui.runtime) ~= "table" then ui.runtime = {} end
 end
 
 local function pageText(i18n, key, fallback)
@@ -113,45 +90,6 @@ local function pageText(i18n, key, fallback)
     end
   end
   return fallback
-end
-
-local function getRcConfig(session)
-  if type(session) ~= "table" then return nil end
-  if type(session.setup_mixer_tail) ~= "table" then
-    session.setup_mixer_tail = {}
-  end
-  return session.setup_mixer_tail
-end
-
-local function loadFromSession()
-  local session = getSession()
-  local rcConfig = getRcConfig(session)
-  if not rcConfig then return end
-  ui.config.tail_rotor_mode = rcConfig.tail_rotor_mode or 0
-  ui.config.tail_motor_idle = rcConfig.tail_motor_idle or 0
-  ui.config.tail_center_trim = rcConfig.tail_center_trim or 0
-  ui.config.yaw_direction = rcConfig.yaw_direction or 1
-  ui.config.yaw_calibration = rcConfig.yaw_calibration or 400
-  ui.config.yaw_cw_limit = rcConfig.yaw_cw_limit or 1250
-  ui.config.yaw_ccw_limit = rcConfig.yaw_ccw_limit or 1250
-
-  if type(rcConfig.apiData) == "table" then
-    ui.apiData = rcConfig.apiData
-  end
-end
-
-local function saveToSession()
-  local session = getSession()
-  local rcConfig = getRcConfig(session)
-  if not rcConfig then return end
-  rcConfig.tail_rotor_mode = ui.config.tail_rotor_mode
-  rcConfig.tail_motor_idle = ui.config.tail_motor_idle
-  rcConfig.tail_center_trim = ui.config.tail_center_trim
-  rcConfig.yaw_direction = ui.config.yaw_direction
-  rcConfig.yaw_calibration = ui.config.yaw_calibration
-  rcConfig.yaw_cw_limit = ui.config.yaw_cw_limit
-  rcConfig.yaw_ccw_limit = ui.config.yaw_ccw_limit
-  rcConfig.apiData = ui.apiData
 end
 
 local function isTailMotorizedMode()
@@ -184,54 +122,48 @@ local function copyRecord(record)
   return copy
 end
 
-local function getQueue()
-  if not MspRuntime or type(MspRuntime.getState) ~= "function" then return nil end
-  local mspState = MspRuntime.getState()
-  local queue = mspState and mspState.queue
-  if not queue or type(queue.add) ~= "function" then return nil end
-  return queue
+local function getBaseTitle()
+  return pageText(nil, "tail", "Tail Setup")
 end
 
 -- The one value the live loop sends.
-local function trimValues()
-  return { tail_center_trim = ui.config.tail_center_trim or 0 }
+local function trimValues(from)
+  return { tail_center_trim = from.tail_center_trim }
+end
+
+local RECORD = {
+  key = "setup_mixer_tail",
+  pageId = "setup_mixer_tail",
+  shared = { "setup_mixer_tail", "setup_mixer_trims" }, -- the Trims page shows the same centre trim
+  live = true,
+  reads = { { api = "mixer_config" }, { api = "get_mixer_input_yaw", payload = { 3 } } },
+  apply = function(ui, records)
+    if ui.override then ui.override:snapshot(records.mixer_config, trimValues(records.mixer_config)) end
+    return records
+  end,
+  show = function(ui, records)
+    local mixer, yaw = records.mixer_config, records.get_mixer_input_yaw
+    ui.config.tail_rotor_mode = mixer.tail_rotor_mode
+    ui.config.tail_motor_idle = mixer.tail_motor_idle
+    ui.config.tail_center_trim = mixer.tail_center_trim
+    ui.config.yaw_direction = rateToDir(yaw.rate_stabilized_yaw)
+    ui.config.yaw_calibration = math.abs(u16_to_s16(yaw.rate_stabilized_yaw))
+    ui.config.yaw_cw_limit = math.abs(u16_to_s16(yaw.min_stabilized_yaw))
+    ui.config.yaw_ccw_limit = math.abs(u16_to_s16(yaw.max_stabilized_yaw))
+  end
+}
+
+local function canEdit(visit, token)
+  return Reader ~= nil and Reader.canEdit(ui, RECORD, visit, token)
 end
 
 local function overrideActive()
-  return ui.override ~= nil and ui.override.active == true
+  return ui.override ~= nil and ui.override:isOn()
 end
 
--- A save is still writing: a step or the EEPROM commit is ahead. The pipeline queues each step from
--- the previous reply, so a rollback queued now would land between them and EEPROM could keep the
--- old value while the save reports the new one. A save that needs no restart lets the page be left
--- meanwhile (SavePipeline.blocksNavigation()). Asked of the pipeline rather than kept in a flag:
--- a dismissed save's outcome is delivered late, and a flag cleared there could stay set.
-local function saveWriting()
-  if not SavePipeline then SavePipeline = loadModule("tasks/msp/save_pipeline.lua") end
-  if not SavePipeline or type(SavePipeline.getProgress) ~= "function" then return false end
-  local progress = SavePipeline.getProgress()
-  local phases = SavePipeline.PHASE or {}
-  return type(progress) == "table"
-    and (progress.phase == (phases.WRITE or "write") or progress.phase == (phases.COMMIT or "commit"))
-end
-
-local function ensureOverride()
-  if ui.override then return ui.override end
-  local read = ui.apiData.MIXER_CONFIG
-  if type(read) ~= "table" then return nil end
-  if not LiveOverride then LiveOverride = loadModule("app/pages/lib/live_override.lua") end
-  if not LiveOverride then return nil end
-  ui.override = LiveOverride.new({
-    command = MSP_SET_MIXER_OVERRIDE,
-    inputs = OVERRIDE_INPUTS,
-    on = MIXER_OVERRIDE_ON,
-    off = MIXER_OVERRIDE_OFF,
-    cadence = "settle",
-    interval = LIVE_SETTLE
-  })
-  -- The record read stays as read (writes go out as copies), so it is what the board holds.
-  ui.override:snapshot(read, { tail_center_trim = read.tail_center_trim or 0 })
-  return ui.override
+function M.canSave()
+  if not Reader then return false end
+  return Reader.canSave(ui, RECORD)
 end
 
 -- The override is offered for a variable-pitch tail only, as the board has it and as the page shows
@@ -240,271 +172,41 @@ end
 -- MIXER_CONFIG record, so an unsaved Tail Mode would reach the board's RAM without the restart a
 -- mode change needs.
 local function canStartOverride()
-  local read = ui.apiData.MIXER_CONFIG
-  return M.canSave() and type(read) == "table" and read.tail_rotor_mode == 0
+  return M.canSave() and ui.runtime.record.mixer_config.tail_rotor_mode == 0
     and ui.config.tail_rotor_mode == 0 and not ui.dirty
 end
 
--- One live write: the record read, with the trim on screen. The board applies it at once
--- (mixerInitConfig() ends the firmware's MSP_SET_MIXER_CONFIG handler) and keeps it in RAM only
--- until Save writes it to EEPROM.
-local function sendLive(values)
-  local queue = getQueue()
-  if not queue or not MixerConfigApi then return false end
-  if type(queue.isProcessed) == "function" and not queue:isProcessed() then return false end
-  local read = ui.apiData.MIXER_CONFIG
-  if not M.canSave() or type(read) ~= "table" then return false end
-  local record = copyRecord(read)
-  record.tail_center_trim = values.tail_center_trim
-  local override = ui.override
-  queue:add({
-    command = MixerConfigApi.writeCommand,
-    payload = MixerConfigApi.buildWritePayload(record),
-    isWrite = true,
-    processReply = function() end,
-    errorHandler = function(_, reason) if override then override:writeFailed(reason) end end
-  })
-  return true
-end
-
---- Leaving without Save, or Reload: a trim sent live goes back to the board's record, on screen and
---- in the session copy. The payload is built here, not in a reply, because onClose drops this
---- page's modules right after.
-local function rollbackLiveChanges()
-  if not ui.override or not MixerConfigApi then return false end
-  local queue = getQueue()
-  if not queue then return false end
-  local orig = ui.override:rollback(function(record)
-    queue:add({
-      command = MixerConfigApi.writeCommand,
-      payload = MixerConfigApi.buildWritePayload(record),
-      isWrite = true,
-      processReply = function() end
-    })
-    return true
-  end)
-  if not orig then return false end
-  ui.apiData.MIXER_CONFIG = copyRecord(orig.record)
-  ui.config.tail_center_trim = orig.values.tail_center_trim
-  saveToSession()
-  return true
-end
-
-local function queueTailRead(isAutoReload)
-  if ui.runtime.readPending then return false, "read_pending" end
-  ui.runtime.readComplete = false
-  if not MspRuntime or not MixerConfigApi or not MixerInputYawApi or type(MspRuntime.getState) ~= "function" then
-    return false, "msp_runtime_unavailable"
+-- The board applies a live write at once (mixerInitConfig() ends the firmware's MSP_SET_MIXER_CONFIG
+-- handler) and keeps it in RAM only until Save writes it to EEPROM.
+local LIVE = {
+  command = MSP_SET_MIXER_OVERRIDE,
+  inputs = OVERRIDE_INPUTS,
+  on = MIXER_OVERRIDE_ON,
+  off = MIXER_OVERRIDE_OFF,
+  cadence = "settle",
+  interval = LIVE_SETTLE,
+  canStart = canStartOverride,
+  canSend = M.canSave,
+  record = function() return ui.runtime.record.mixer_config end,
+  values = trimValues,
+  shown = function() return trimValues(ui.config) end,
+  with = function(values)
+    local record = copyRecord(ui.runtime.record.mixer_config)
+    record.tail_center_trim = values.tail_center_trim
+    return record
+  end,
+  send = function(queue, record, guard, failed)
+    local api = Reader.api(ui, "mixer_config")
+    queue:add({ command = api.writeCommand, payload = api.buildWritePayload(record), isWrite = true, sendIf = guard,
+      processReply = function() end, errorHandler = failed })
   end
-
-  local mspState = MspRuntime.getState()
-  local queue = mspState and mspState.queue
-  if not queue or type(queue.add) ~= "function" then
-    return false, "msp_queue_unavailable"
-  end
-
-  ui.runtime.readPending = true
-  if not isAutoReload then
-    ui.loading = true
-    ui.progress = 0
-    if type(ui.runtime.requestRebuild) == "function" then
-      ui.runtime.requestRebuild()
-    end
-  end
-
-  -- Step 1: Read MIXER_CONFIG
-  queue:add({
-    command = MixerConfigApi.command,
-    simulatorResponse = MixerConfigApi.simulatorResponse,
-    processReply = function(self, buf)
-      local parsed = MixerConfigApi.parse(buf)
-      if type(parsed) ~= "table" then return Common.failPageRead(ui) end
-      if parsed then
-        ui.apiData.MIXER_CONFIG = parsed
-        ui.config.tail_rotor_mode = parsed.tail_rotor_mode or 0
-        ui.config.tail_motor_idle = parsed.tail_motor_idle or 0
-        ui.config.tail_center_trim = parsed.tail_center_trim or 0
-      end
-
-      ui.progress = 50
-      if type(ui.runtime.requestRebuild) == "function" then
-        ui.runtime.requestRebuild()
-      end
-
-      -- Step 2: Read GET_MIXER_INPUT_YAW
-      queue:add({
-        command = MixerInputYawApi.command,
-        payload = { 3 },
-        simulatorResponse = MixerInputYawApi.simulatorResponse,
-        processReply = function(self, buf)
-          local parsed = MixerInputYawApi.parse(buf)
-          if type(parsed) ~= "table" then return Common.failPageRead(ui) end
-          if parsed then
-            ui.apiData.GET_MIXER_INPUT_YAW = parsed
-            ui.config.yaw_direction = rateToDir(parsed.rate_stabilized_yaw or 0)
-            local y_cal = u16_to_s16(parsed.rate_stabilized_yaw or 0)
-            ui.config.yaw_calibration = math.abs(y_cal)
-
-            ui.config.yaw_cw_limit = math.abs(u16_to_s16(parsed.min_stabilized_yaw or 0))
-            ui.config.yaw_ccw_limit = math.abs(u16_to_s16(parsed.max_stabilized_yaw or 0))
-          end
-
-          saveToSession()
-
-          -- What the board holds as of this read: leaving without Save puts it back.
-          if ui.override then ui.override:snapshot(ui.apiData.MIXER_CONFIG, trimValues()) end
-
-          ui.runtime.readPending = false
-          ui.runtime.readComplete = true
-          ui.loading = false
-          ui.dirty = false
-          ui.progress = 100
-          if type(ui.runtime.requestRebuild) == "function" then
-            ui.runtime.requestRebuild()
-          end
-        end,
-        errorHandler = function()
-          ui.runtime.readPending = false
-          ui.loading = false
-          if type(ui.runtime.requestRebuild) == "function" then
-            ui.runtime.requestRebuild()
-          end
-        end
-      })
-    end,
-    errorHandler = function()
-      ui.runtime.readPending = false
-      ui.loading = false
-      if type(ui.runtime.requestRebuild) == "function" then
-        ui.runtime.requestRebuild()
-      end
-    end
-  })
-
-  return true, nil
-end
-
-local function queueTailWrite()
-  if not SavePipeline then SavePipeline = loadModule("tasks/msp/save_pipeline.lua") end
-  if not SavePipeline or not MixerConfigApi or not MixerInputYawApi then
-    return false, "msp_runtime_unavailable"
-  end
-
-  local pConfig = ui.apiData.MIXER_CONFIG
-  local pYaw = ui.apiData.GET_MIXER_INPUT_YAW
-
-  if not M.canSave() or not pConfig or not pYaw then
-    return false, "loaded_data_missing"
-  end
-
-  -- Whether this save has to restart the flight controller is decided here, from the difference
-  -- between what was read and what is about to be written. A module-level flag set when the
-  -- control changed stood here instead, and it was only ever cleared on the success path: a chain
-  -- that died earlier left it set, so the next save on this page restarted the board although the
-  -- tail mode had not been touched.
-  local tailModeChanged = pConfig.tail_rotor_mode ~= ui.config.tail_rotor_mode
-
-  -- The save is built on copies, and the records read stay as read until it is done. Written into
-  -- in place, a save that was refused or failed after MSP_SET_MIXER_CONFIG left the new tail mode
-  -- in the read record, so the next Save compared the new mode with itself and did not restart
-  -- the board, although only a restart applies it.
-  local writeConfig = copyRecord(pConfig)
-  local writeYaw = copyRecord(pYaw)
-
-  writeConfig.tail_rotor_mode = ui.config.tail_rotor_mode
-  writeConfig.tail_center_trim = ui.config.tail_center_trim or 0
-  if ui.config.tail_rotor_mode >= 1 then
-    writeConfig.tail_motor_idle = ui.config.tail_motor_idle
-  end
-
-  local yawRate = ui.config.yaw_calibration or 400
-  writeYaw.rate_stabilized_yaw = s16_to_u16(yawRate * dirSign(ui.config.yaw_direction))
-  writeYaw.min_stabilized_yaw = s16_to_u16(-math.abs(ui.config.yaw_cw_limit or 0))
-  writeYaw.max_stabilized_yaw = s16_to_u16(math.abs(ui.config.yaw_ccw_limit or 0))
-
-  local values = trimValues()
-  local override = ui.override
-
-  local ok, reason = SavePipeline.start({
-    pageId = "setup_mixer_tail",
-    steps = {
-      {
-        label = "MSP_SET_MIXER_CONFIG",
-        command = MixerConfigApi.writeCommand,
-        payload = MixerConfigApi.buildWritePayload(writeConfig)
-      },
-      {
-        label = "MSP_SET_MIXER_INPUT_YAW",
-        command = MixerInputYawApi.writeCommand,
-        payload = MixerInputYawApi.buildWritePayload(writeYaw)
-      }
-    },
-    reboot = tailModeChanged,
-    -- The Trims page shows the same centre trim from its own copy.
-    invalidateSessionKeys = { "setup_mixer_tail", "setup_mixer_trims" },
-    onSaved = function()
-      ui.dirty = false
-      -- Stored: from now on this is what leaving without Save puts back.
-      if override then override:stored(writeConfig, values) end
-    end,
-    onDone = function(result)
-      if result.status == "done" then
-        -- The board holds what was written, and the next save is compared with that.
-        ui.apiData.MIXER_CONFIG = writeConfig
-        ui.apiData.GET_MIXER_INPUT_YAW = writeYaw
-      else
-        ui.dirty = true
-      end
-      if ui.runtime and type(ui.runtime.requestRebuild) == "function" then
-        ui.runtime.requestRebuild()
-      end
-    end
-  })
-  -- The save sends what is on screen, so the live loop has nothing to send until it changes.
-  if ok and override then override:markSent(values) end
-  return ok, reason
-end
-
-local function buildSessionSignature()
-  return "1"
-end
-
-local function getBaseTitle()
-  return pageText(nil, "tail", "Tail Setup")
-end
-
-local function ensureLoaded()
-  if ui.loaded then return end
-  -- A save whose overlay was dismissed finished without a screen. Its outcome was held back
-  -- rather than raised over whatever page the user went to; claim it now that this one is open.
-  if not SavePipeline then SavePipeline = loadModule("tasks/msp/save_pipeline.lua") end
-  if SavePipeline and type(SavePipeline.takeResult) == "function" then
-    SavePipeline.takeResult("setup_mixer_tail")
-  end
-  loadFromSession()
-  ui.loaded = true
-  ui.dirty = false
-  ui.runtime.lastSessionSignature = buildSessionSignature()
-  ui.baseTitle = getBaseTitle()
-  queueTailRead(false)
-end
+}
 
 function M.wakeup(ctx)
   ensureDeps()
-  ensureLoaded()
-  if type(ctx) == "table" and type(ctx.requestRebuild) == "function" then
-    ui.runtime.requestRebuild = ctx.requestRebuild
-  end
-
-  local signature = buildSessionSignature()
-  if signature ~= ui.runtime.lastSessionSignature then
-    ui.runtime.lastSessionSignature = signature
-    queueTailRead(false)
-  end
-
-  if overrideActive() and ui.dirty then
-    ui.override:tick(trimValues(), sendLive)
-  end
+  if not Reader then return end
+  Reader.wakeup(ui, RECORD, ctx and ctx.requestRebuild)
+  if ui.override then ui.override:live() end
 end
 
 function M.getHeaderActions()
@@ -519,20 +221,15 @@ function M.getHeaderActions()
   }
 end
 
--- The page is kept between visits and loadFromSession() puts the last records read back into
--- ui.apiData before this visit's read is even queued, so "the records are there" says nothing
--- about this visit. ui.runtime is dropped by resetPageState() on close, which makes this flag
--- the visit's own: set only when every read of the chain parsed, cleared when a read starts.
-function M.canSave()
-  return ui.runtime ~= nil and ui.runtime.readComplete == true and not ui.runtime.readPending
+function M.getViewState(requestRebuild, i18n)
+  ensureDeps()
+  if not Reader then return "loading", 0 end
+  if ui.override and ui.override.ended then return ui.override:notice() end
+  return Reader.view(ui, RECORD, requestRebuild, pageText(i18n, "loading_tail", "Reading tail configuration..."), getBaseTitle())
 end
 
 function M.build(ctx)
-  ensureDeps()
-  ensureLoaded()
-
-  ui.runtime.requestRebuild = ctx and ctx.requestRebuild or nil
-
+  local visit, token = ui.runtime, ui.runtime.readToken
   local children = ctx.children
   local x = ctx.x
   local y = ctx.y
@@ -540,17 +237,7 @@ function M.build(ctx)
   local h = ctx.h
   local i18n = ctx.i18n
 
-  if ui.loading then
-    LoadingOverlay.append(children, {
-      x = x, y = y, w = w, h = h,
-      title = pageText(i18n, "loading_title", "Loading"),
-      message = pageText(i18n, "loading_tail", "Reading tail configuration..."),
-      progress = ui.progress / 100
-    })
-    return
-  end
-
-  local displayTitle = ui.baseTitle or getBaseTitle()
+  local displayTitle = getBaseTitle()
   -- While the override holds the tail, only the trim can be edited: the rest stays as read, so the
   -- live write -- the whole record -- changes nothing but the trim. The other settings are drawn as
   -- text, not as disabled controls: a disabled control still takes the focus (the first control
@@ -626,6 +313,7 @@ function M.build(ctx)
         tailModeChoices,
         ui.config.tail_rotor_mode,
         function(newVal)
+          if not canEdit(visit, token) then return end
           if ui.config.tail_rotor_mode ~= newVal then
             ui.config.tail_rotor_mode = newVal
             -- A tail mode change starts Yaw Calibration from the value that mode is set up with, as
@@ -657,6 +345,7 @@ function M.build(ctx)
         dirChoices,
         ui.config.yaw_direction,
         function(newVal)
+          if not canEdit(visit, token) then return end
           if ui.config.yaw_direction ~= newVal then
             ui.config.yaw_direction = newVal
             ui.dirty = true
@@ -689,6 +378,7 @@ function M.build(ctx)
       step = 1,
       get = function() return rawToField(ui.config.tail_center_trim) end,
       set = function(val)
+        if not canEdit(visit, token) then return end
         if rawToField(ui.config.tail_center_trim) ~= val then
           ui.config.tail_center_trim = fieldToRaw(val)
           ui.dirty = true
@@ -714,6 +404,7 @@ function M.build(ctx)
         step = 1,
         get = function() return ui.config.yaw_calibration or 400 end,
         set = function(val)
+          if not canEdit(visit, token) then return end
           if ui.config.yaw_calibration ~= val then
             ui.config.yaw_calibration = val
             ui.dirty = true
@@ -743,6 +434,7 @@ function M.build(ctx)
         step = 1,
         get = function() return rawToField(ui.config.yaw_cw_limit) end,
         set = function(val)
+          if not canEdit(visit, token) then return end
           if rawToField(ui.config.yaw_cw_limit) ~= val then
             ui.config.yaw_cw_limit = fieldToRaw(val)
             ui.dirty = true
@@ -770,6 +462,7 @@ function M.build(ctx)
         step = 1,
         get = function() return rawToField(ui.config.yaw_ccw_limit) end,
         set = function(val)
+          if not canEdit(visit, token) then return end
           if rawToField(ui.config.yaw_ccw_limit) ~= val then
             ui.config.yaw_ccw_limit = fieldToRaw(val)
             ui.dirty = true
@@ -798,6 +491,7 @@ function M.build(ctx)
           step = 1,
           get = function() return ui.config.tail_motor_idle or 0 end,
           set = function(val)
+            if not canEdit(visit, token) then return end
             if ui.config.tail_motor_idle ~= val then
               ui.config.tail_motor_idle = val
               ui.dirty = true
@@ -814,89 +508,54 @@ function M.build(ctx)
   end
 end
 
-function M.onSave(ctx)
-  local ok, err = queueTailWrite()
-  if not ok then
-    if ctx and type(ctx.reportSave) == "function" then
-      ctx.reportSave({
-        title = pageText(ctx and ctx.i18n, "save_error_title", "Error"),
-        message = tostring(err or "MSP write failed")
-      })
-    end
-    return false
+function M.onSave()
+  local ready, why = M.canSave()
+  if not ready then return false, why or "loaded_data_missing" end
+  local read = ui.runtime.record.mixer_config
+  local mixer, yaw = copyRecord(read), copyRecord(ui.runtime.record.get_mixer_input_yaw)
+  mixer.tail_rotor_mode = ui.config.tail_rotor_mode
+  mixer.tail_center_trim = ui.config.tail_center_trim
+  if ui.config.tail_rotor_mode >= 1 then mixer.tail_motor_idle = ui.config.tail_motor_idle end
+  yaw.rate_stabilized_yaw = s16_to_u16(ui.config.yaw_calibration * dirSign(ui.config.yaw_direction))
+  yaw.min_stabilized_yaw = s16_to_u16(-math.abs(ui.config.yaw_cw_limit))
+  yaw.max_stabilized_yaw = s16_to_u16(math.abs(ui.config.yaw_ccw_limit))
+  -- Only a restart applies another tail mode, so it is one where the mode differs from what was read.
+  local desc = {
+    reboot = read.tail_rotor_mode ~= mixer.tail_rotor_mode or Reader.unstored(ui, "mixer_config"),
+    steps = { Reader.step(ui, RECORD, "mixer_config", mixer), Reader.step(ui, RECORD, "get_mixer_input_yaw", yaw) }
+  }
+  if ui.override then
+    return ui.override:save(function(desc) return Reader.save(ui, RECORD, desc) end, desc, mixer, trimValues(mixer))
   end
-
-  -- Nothing is announced here. This function has only QUEUED the save: the writes, the commit
-  -- and -- on this page -- the restart are all still ahead of it, and a dialog saying the
-  -- settings are saved would be a claim it cannot make. It was also drawn on TOP of the
-  -- overlay that reports the save, from a place where that overlay could not be repainted away
-  -- first, and while a native dialog stands the tool's run() does not run at all. The pipeline
-  -- reports the outcome in the overlay, once, when it knows it.
-  return true
+  return Reader.save(ui, RECORD, desc)
 end
 
-function M.onReload(ctx)
-  local session = getSession()
-  if session then
-    -- Before the read, so the read is queued behind the rollback and shows the board's value.
-    if ui.dirty and not saveWriting() then rollbackLiveChanges() end
-    loadFromSession()
-    ui.dirty = false
-    queueTailRead(false)
-  end
+function M.onReload()
+  if ui.runtime.readPending then return false end
+  -- First, so that the read is queued behind it and shows what the flight controller holds.
+  if ui.override then ui.override:leave() end
+  Reader.reload(ui, RECORD)
   return true
 end
 
 function M.onStar(ctx)
-  local switchingOn = not overrideActive()
-  if switchingOn and not canStartOverride() then return false end
-  if not ensureOverride() then return false end
-
+  if not LiveOverride then LiveOverride = loadModule("app/pages/lib/live_override.lua") end
+  if not LiveOverride or not Reader then return false end
   local i18n = ctx and ctx.i18n
-  local title
-  local message
-  if switchingOn then
-    title = pageText(i18n, "enable_tail_override", "Enable tail override")
-    message = pageText(i18n, "enable_tail_override_message",
-      "The flight controller holds the yaw input at centre while the trim is set. Changes are sent live; Save stores them.\n\nThe other settings are locked while it is on.")
-  else
-    title = pageText(i18n, "disable_tail_override", "Disable tail override")
-    message = pageText(i18n, "disable_tail_override_message", "Return the yaw input to the flight controller.")
-  end
-
-  ui.override:confirm({
-    title = title,
-    message = message,
-    uncertainText = pageText(i18n, "override_armed_unknown",
-      "The flight controller does not report whether it is armed. Make sure the rotors cannot spin."),
-    onConfirm = function()
-      local override = ui.override
-      if not override then return end
-      if not override.active then
-        -- Checked again: Yes comes later than the press, and the page may have changed since.
-        if not canStartOverride() then return end
-        override:enable(getQueue())
-      else
-        override:disable(getQueue())
-      end
-      if ui.runtime and type(ui.runtime.requestRebuild) == "function" then
-        ui.runtime.requestRebuild()
-      end
+  return LiveOverride.press(ui, LIVE, function(on)
+    if on then
+      return pageText(i18n, "enable_tail_override", "Enable tail override"),
+        pageText(i18n, "enable_tail_override_message",
+          "The flight controller holds the yaw input at centre while the trim is set. Changes are sent live; Save stores them.\n\nThe other settings are locked while it is on.")
     end
-  })
-  return true
+    return pageText(i18n, "disable_tail_override", "Disable tail override"),
+      pageText(i18n, "disable_tail_override_message", "Return the yaw input to the flight controller.")
+  end, pageText(i18n, "override_armed_unknown",
+    "The flight controller does not report whether it is armed. Make sure the rotors cannot spin."))
 end
 
 function M.onClose()
-  -- An unsaved trim sent live is taken back first, while the override still holds the tail.
-  -- Queued ahead of the override write on purpose: should the close end before every write is
-  -- out, a lost override write leaves a board that refuses to arm, a lost rollback a trial trim
-  -- the model would fly with. A save still writing is not undone here (saveWriting above).
-  if ui.dirty and not saveWriting() then rollbackLiveChanges() end
-  if overrideActive() then
-    ui.override:disable(getQueue())
-  end
-  ui.override = nil
+  if ui.override then ui.override:leave(true) end
   if Common and type(Common.resetPageState) == "function" then
     Common.resetPageState(ui, {
       resetLoaded = true,
@@ -905,11 +564,8 @@ function M.onClose()
   end
   Controls = nil
   Common = nil
-  MspRuntime = nil
-  MixerConfigApi = nil
-  MixerInputYawApi = nil
-  LoadingOverlay = nil
   LiveOverride = nil
+  Reader = nil
   t = nil
 end
 

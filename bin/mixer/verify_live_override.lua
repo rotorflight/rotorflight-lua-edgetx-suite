@@ -67,7 +67,7 @@ local ConfirmDialog = {
 -- the real one reports through getProgress() while a step or the EEPROM commit is ahead.
 local saveRequest = nil
 local savePhase = nil
-local SavePipeline = {
+local SavePipeline = { unstored = function() return false end,
   PHASE = { WRITE = "write", COMMIT = "commit" },
   takeResult = function() end,
   start = function(request) saveRequest = request; savePhase = "write"; return true end,
@@ -105,10 +105,19 @@ local function loggedLine(pattern)
   return nil
 end
 
+-- The card roots, as lib/require.lua publishes them before any page is loaded.
+_G.rfsuite = {
+  session = { apiVersion = "12.10", fblConnected = true },
+  paths = dofile("src/rfsuite/lib/paths.lua"),
+  Log = Log
+}
+
+local state = { queue = queue }
 local stubs = {
   ["app/pages/settings/common.lua"] = Common,
   ["ui/controls.lua"] = Controls,
-  ["tasks/msp/runtime.lua"] = { getState = function() return { queue = queue } end },
+  ["tasks/msp/runtime.lua"] = dofile("bin/settings_core/reader_world.lua")(
+    assert(loadfile("bin/accounting/stubs/page_identity.lua"))()({ getState = function() return state end })),
   ["ui/loading_overlay.lua"] = { append = function() end },
   ["ui/confirm_dialog.lua"] = ConfirmDialog,
   ["tasks/msp/save_pipeline.lua"] = SavePipeline,
@@ -121,7 +130,8 @@ local real = {
   ["tasks/msp/api/get_mixer_input_pitch.lua"] = true,
   ["tasks/msp/api/get_mixer_input_roll.lua"] = true,
   ["tasks/msp/api/get_mixer_input_collective.lua"] = true,
-  ["app/pages/lib/live_override.lua"] = true
+  ["app/pages/lib/live_override.lua"] = true,
+  ["lib/settings_core/record_reader.lua"] = true
 }
 -- How often each module was asked for, so a check can tell whether a page loaded one at all.
 local loads = {}
@@ -132,13 +142,6 @@ function loadScript(path)
   if real[relative] then return assert(loadfile("src/rfsuite/" .. relative)) end
   error("unexpected loadScript path: " .. tostring(path))
 end
-
--- The card roots, as lib/require.lua publishes them before any page is loaded.
-_G.rfsuite = {
-  session = { apiVersion = "12.10", fblConnected = true },
-  paths = dofile("src/rfsuite/lib/paths.lua"),
-  Log = Log
-}
 
 -- MIXER_CONFIG: main_rotor_dir, tail_rotor_mode, tail_motor_idle, tail_center_trim (S16), ...
 local function mixerConfig(tailMode, trimRaw)
@@ -157,7 +160,7 @@ local function payloadTrim(message)
 end
 
 local function freshPage(name)
-  local page = assert(loadfile("src/rfsuite/app/pages/setup/mixer/" .. name .. "/page.lua"))()
+  local page = assert(loadfile("bin/settings_core/page_host.lua"))()(assert(loadfile("src/rfsuite/app/pages/setup/mixer/" .. name .. "/page.lua"))())
   return page
 end
 
@@ -695,7 +698,47 @@ do
   equal(payloads(queue.messages, 1, 4), offGridWrite, "geometry: a value set back sends the records read")
   clearQueue()
   page.onClose()
-  equal(commands(), "191,191,191,191", "geometry: after setting it back, leaving only releases")
+  -- The write of the value set back is held back as the override ends, so whether it was sent is not known.
+  equal(commands(), "43,171,171,171,191,191,191,191", "geometry: after setting it back, leaving puts the records read back, then releases")
+
+  -- Changed behind a stored save, while the page reads the four records back: the change stays, and Save sends it.
+  page = openGeometry(pitch)
+  build(page)
+  local first = fields["Collective Calibration"].opts.get()
+  fields["Collective Calibration"].opts.set(first + 30)
+  page.onSave({})
+  finishSave("done")
+  clearQueue()
+  page.wakeup(ctx)
+  check(#queue.messages == 1 and not page.canSave(), "geometry: behind a stored save the records are read back (control)")
+  fields["Collective Calibration"].opts.set(first + 60)
+  equal(fields["Collective Calibration"].opts.get(), first + 60, "geometry: a value can be changed meanwhile")
+  while queue.messages[1] do reply(queue.messages[1].simulatorResponse) page.wakeup(ctx) end
+  build(page)
+  check(page.canSave(), "geometry: read back (control)")
+  equal(fields["Collective Calibration"].opts.get(), first + 60, "geometry: and it stays behind that read")
+  page.onClose()
+
+  -- Stopped between two of the four writes that put the records back: the close, called once more, sends all of them.
+  page = openGeometry(pitch)
+  page.onStar({})
+  clearQueue()
+  build(page)
+  fields["Collective Calibration"].opts.set(fields["Collective Calibration"].opts.get() + 30)
+  advance(0.25)
+  page.wakeup(ctx)
+  clearQueue()
+  local add, left = queue.add, 2
+  queue.add = function(self, message)
+    if left == 0 then left = nil error("CPU limit", 0) end
+    if left then left = left - 1 end
+    return add(self, message)
+  end
+  check(not pcall(page.onClose) and commands() == "43,171", "geometry: the close is stopped behind the second write (control)")
+  clearQueue()
+  page.onClose()
+  queue.add = add
+  equal(commands(), "43,171,171,171,191,191,191,191", "geometry: the close called again puts all four records back")
   equal(cal, 250, "geometry: the pitch rate reads as its calibration")
 end
 

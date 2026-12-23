@@ -13,26 +13,49 @@ end
 local base = "app/pages/setup/esc_motors/esc_tools/"
 local limitPath = base .. "esc_current_limit.lua"
 local writes, saveAnswer = 0, true
-local power = {
-  save = function()
+local changes = {
+  applyChanges = function(id, prefs, edits, scope, path)
     writes = writes + 1
-    if saveAnswer then return true end
-    return false, "io"
+    if not saveAnswer then return false, "io" end
+    local fresh, battery = {}, {}
+    for key, value in pairs(prefs) do fresh[key] = value end
+    for key, value in pairs(prefs.battery) do battery[key] = value end
+    fresh.battery = battery
+    for _, edit in ipairs(edits) do
+      assert(edit.section == "battery" and battery[edit.key] == edit.expected.value, "captured pair differs")
+      battery[edit.key] = edit.value
+    end
+    return true, nil, fresh, path, function() end
   end
 }
 
 _G.rfsuite = { palette = {}, session = {} }
 _G.rfsuite.paths = dofile("src/rfsuite/lib/paths.lua")
+local state, queue, ticks
+_G.getTime = function() return ticks or 0 end
+local runtime = {
+  getState = function() return state end,
+  pageGivenUp = function() return false end,
+  setModelPreferences = function(prefs, path)
+    _G.rfsuite.session.modelPreferences, _G.rfsuite.session.modelPreferencesFile = prefs, path
+  end
+}
+_G.__rfsuite_msp_runtime_module = runtime
 
 local function newSession(figure, origin)
   writes = 0
+  ticks = 0
   local session = {
     mcu_id = "test",
     -- Known already, so the AM32 page asks for no motor count.
     esc4WayMotorCount = 1,
-    modelPreferences = { battery = { esc_current_limit = figure, esc_current_limit_origin = origin, kept = 7 } }
+    modelPreferencesFile = "test.lua",
+    modelPreferences = { modelStoreRead = true, battery = { esc_current_limit = figure, esc_current_limit_origin = origin, kept = 7 } }
   }
   _G.rfsuite.session = session
+  local link = { id = session.mcu_id, up = true, cleaned = true }
+  state = { link = link, pageVisit = { link = link }, values = { mcuId = session.mcu_id },
+    queue = queue, lastConnected = true, armedKnown = true, lastArmed = false }
   return session
 end
 
@@ -41,7 +64,16 @@ local function stored(session)
   return tostring(battery.esc_current_limit) .. "/" .. tostring(battery.esc_current_limit_origin)
 end
 
-local function modulesFor(queue, extra)
+local function modulesFor(messages, extra)
+  queue = messages
+  if messages.add then
+    local add = messages.add
+    function messages:add(message)
+      message.__pageVisit, message.__for, message.__pageReadId = state.pageVisit, state.link, state.link.id
+      message.__queuedOn = state.link
+      return add(self, message)
+    end
+  end
   local modules = {
     ["app/pages/settings/common.lua"] = {
       pageT = function() return function(_, _, fallback) return fallback end end,
@@ -50,8 +82,9 @@ local function modulesFor(queue, extra)
     ["ui/controls.lua"] = {},
     ["ui/loading_overlay.lua"] = {},
     ["ui/confirm_dialog.lua"] = {},
-    ["tasks/msp/runtime.lua"] = { getState = function() return { queue = queue } end },
-    ["app/pages/setup/power/model_preferences.lua"] = power,
+    ["tasks/msp/runtime.lua"] = runtime,
+    ["tasks/msp/api/4wif_esc_fwd_prog.lua"] = assert(loadfile("src/rfsuite/tasks/msp/api/4wif_esc_fwd_prog.lua"))(),
+    ["lib/settings_core/model_changes.lua"] = changes,
     ["lib/log.lua"] = {},
   }
   for k, v in pairs(extra) do modules[k] = v end
@@ -61,10 +94,8 @@ end
 local function useModules(modules)
   function loadScript(path)
     local relative = string.match(path, "/SCRIPTS/RFSUITE/core/(.+)$")
-    -- The real module. The four-way connect is a sequence with its own timers, and without its API
-    -- module the AM32 page reads the block straight away.
-    if relative == limitPath then return loadfile("src/rfsuite/" .. relative) end
-    if relative == "tasks/msp/api/4wif_esc_fwd_prog.lua" then return nil end
+    -- The real module, and the actual four-way selection ACKs below for AM32.
+    if relative == limitPath or relative == "lib/settings_core/esc_current_limit_changes.lua" then return loadfile("src/rfsuite/" .. relative) end
     assert(modules[relative], "unexpected module: " .. tostring(path))
     return function() return modules[relative] end
   end
@@ -127,27 +158,47 @@ local families = {
   yge = { dir = "yge", api = "yge", origin = "yge", field = "current_limit" },
 }
 
--- Opens the family's page on a session holding the figure, and answers its read with `reply`.
-local function read(family, figure, origin, change)
-  local spec = families[family]
-  local apiPath = "tasks/msp/api/esc_parameters_" .. spec.api .. ".lua"
-  local api = assert(loadfile("src/rfsuite/" .. apiPath))()
-  local queue = { entries = {} }
-  function queue:add(entry) self.entries[#self.entries + 1] = entry end
-  useModules(modulesFor(queue, {
-    [apiPath] = api,
-    [base .. "escmfg/" .. spec.dir .. "/init.lua"] = {},
-  }))
-  local s = newSession(figure, origin)
-  local page = assert(loadfile("src/rfsuite/" .. base .. "escmfg/" .. spec.dir .. "/page.lua"))()
+local function blockRead(page, queue, family)
   page.wakeup({ requestRebuild = function() end })
-  local entry = queue.entries[#queue.entries]
+  if family == "am32" then
+    local reset = queue.entries[#queue.entries]
+    assert(reset.command == 244 and reset.payload[1] == 100, "AM32 reset was not queued")
+    reset:processReply({})
+    ticks = ticks + 300
+    page.wakeup({ requestRebuild = function() end })
+    local target = queue.entries[#queue.entries]
+    assert(target.command == 244 and target.payload[1] == 0, "AM32 target was not queued")
+    target:processReply({})
+    ticks = ticks + 600
+    page.wakeup({ requestRebuild = function() end })
+  end
+  return queue.entries[#queue.entries]
+end
+
+-- Opens the family's page on a session holding the figure. `reply` answers its read; without one the read fails.
+local newWorld = dofile("bin/esc/esc_page_world.lua")
+local function open(family, figure, origin, reply)
+  local spec = families[family]
+  local api = assert(loadfile("src/rfsuite/tasks/msp/api/esc_parameters_" .. spec.api .. ".lua"))()
+  local s = newSession(figure, origin)
+  local own = { ["lib/settings_core/model_changes.lua"] = changes }
+  own[limitPath] = assert(loadfile("src/rfsuite/" .. limitPath))()
+  local h = newWorld(spec.dir, { clock = false, modules = own, session = s, state = state, runtime = { setModelPreferences = runtime.setModelPreferences } })
+  local entry = blockRead(h.page, h.queue, family)
   equal(entry and entry.command, api.command, family .. ": the page asks for the block")
-  local reply = {}
-  for i, value in ipairs(api.simulatorResponse) do reply[i] = value end
-  change(reply, api)
-  entry:processReply(reply)
+  if reply then entry:processReply(reply(api)) else entry:errorHandler("max_retries") end
+  -- The file is written in the pass behind the answer.
+  h.pass()
   return s, entry
+end
+
+local function read(family, figure, origin, change)
+  return open(family, figure, origin, function(api)
+    local bytes = {}
+    for i, value in ipairs(api.simulatorResponse) do bytes[i] = value end
+    change(bytes, api)
+    return bytes
+  end)
 end
 
 local function am32Byte(value)
@@ -246,16 +297,7 @@ equal(writes, 0, "yge: a field past the declared count writes nothing")
 
 -- A read that fails.
 for family, spec in pairs(families) do
-  local apiPath = "tasks/msp/api/esc_parameters_" .. spec.api .. ".lua"
-  local api = assert(loadfile("src/rfsuite/" .. apiPath))()
-  local queue = { entries = {} }
-  function queue:add(entry) self.entries[#self.entries + 1] = entry end
-  useModules(modulesFor(queue, { [apiPath] = api, [base .. "escmfg/" .. spec.dir .. "/init.lua"] = {} }))
-  session = newSession(60, spec.origin)
-  local page = assert(loadfile("src/rfsuite/" .. base .. "escmfg/" .. spec.dir .. "/page.lua"))()
-  page.wakeup({ requestRebuild = function() end })
-  local entry = queue.entries[#queue.entries]
-  if entry.errorHandler then entry:errorHandler() end
+  session = open(family, 60, spec.origin)
   equal(stored(session), "60/" .. spec.origin, family .. ": a failed read clears nothing")
   equal(writes, 0, family .. ": a failed read writes nothing")
 end

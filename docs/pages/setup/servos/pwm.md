@@ -17,6 +17,11 @@ arm.
 Read-only while the model is armed. Save and `*` are offered once the selected servo has been
 read; a flight controller with no PWM servo offers neither.
 
+Starting live adjustments first requests a fresh flight-controller UID for the current page
+read. A controller without a UID can continue only on its original uninterrupted connection.
+A changed connection ends the live adjustment, and the page says so. With the same flight controller back
+it can be started again; values changed meanwhile stay on the page.
+
 ## Settings
 
 | Setting | What it does |

@@ -81,7 +81,7 @@ local ConfirmDialog = {
 
 local saveRequest = nil
 local savePhase = nil
-local SavePipeline = {
+local SavePipeline = { unstored = function() return false end,
   PHASE = { WRITE = "write", COMMIT = "commit" },
   takeResult = function() end,
   start = function(request) saveRequest = request; savePhase = "write"; return true end,
@@ -116,10 +116,18 @@ local function loggedLine(pattern)
   return nil
 end
 
+_G.rfsuite = {
+  session = { apiVersion = "12.10", fblConnected = true, signature = "s" },
+  paths = dofile("src/rfsuite/lib/paths.lua"),
+  Log = Log
+}
+
+local state = { queue = queue }
 local stubs = {
   ["app/pages/settings/common.lua"] = Common,
   ["ui/controls.lua"] = Controls,
-  ["tasks/msp/runtime.lua"] = { getState = function() return { queue = queue } end },
+  ["tasks/msp/runtime.lua"] = dofile("bin/settings_core/reader_world.lua")(
+    assert(loadfile("bin/accounting/stubs/page_identity.lua"))()({ getState = function() return state end })),
   ["ui/loading_overlay.lua"] = { append = function() end },
   ["ui/confirm_dialog.lua"] = ConfirmDialog,
   ["tasks/msp/save_pipeline.lua"] = SavePipeline,
@@ -132,17 +140,12 @@ function loadScript(path)
   if relative then loads[relative] = (loads[relative] or 0) + 1 end
   if stubs[relative] then return function() return stubs[relative] end end
   if relative and (string.sub(relative, 1, 14) == "tasks/msp/api/" or relative == "lib/api_version.lua"
-      or relative == "app/pages/lib/live_override.lua") then
+      or relative == "app/pages/lib/live_override.lua" or relative == "app/pages/setup/servos/servo_records.lua"
+      or relative == "lib/settings_core/record_reader.lua") then
     return assert(loadfile("src/rfsuite/" .. relative))
   end
   error("unexpected loadScript path: " .. tostring(path))
 end
-
-_G.rfsuite = {
-  session = { apiVersion = "12.10", fblConnected = true, signature = "s" },
-  paths = dofile("src/rfsuite/lib/paths.lua"),
-  Log = Log
-}
 
 local asked = nil
 local ctx = {
@@ -180,7 +183,7 @@ local function open(name)
   saveRequest = nil
   savePhase = nil
   asked = nil
-  local page = assert(loadfile("src/rfsuite/app/pages/setup/servos/" .. name .. "/page.lua"))()
+  local page = assert(loadfile("bin/settings_core/page_host.lua"))()(assert(loadfile("src/rfsuite/app/pages/setup/servos/" .. name .. "/page.lua"))())
   page.wakeup(ctx)
   answerReads()
   clearQueue()
@@ -309,6 +312,45 @@ for _, name in ipairs({ "pwm", "bus" }) do
     equal(u16(queue.messages[1], 2), orig, name .. ": that rollback carries the centre read")
     check(loggedLine("info rfsuite.servos." .. name .. ": save not stored") ~= nil, name .. ": the failed save is logged")
     check(loggedLine("info rfsuite.override: rollback: the board's record queued") ~= nil, name .. ": the rollback is logged")
+  end
+
+  -- A second Save after one that failed, and Back while it is still writing: the old centre sent now would come between that
+  -- write and its EEPROM commit, and be stored in place of the new one.
+  for _, star in ipairs({ true, false }) do
+    local page = open(name)
+    local orig = fields["Center"].opts.get()
+    if star then page.onStar({}) end
+    clearQueue()
+    build(page)
+    fields["Center"].opts.set(orig + 15)
+    page.onSave({})
+    finishSave("failed")
+    page.onSave({})
+    _G.rfsuite.tasks = { savePipeline = { run = { desc = saveRequest }, pending = {} } }
+    clearQueue()
+    page.onClose()
+    _G.rfsuite.tasks = nil
+    equal(commands(), star and "196" or "", name .. ": leaving during a second save sends no old centre" .. (star and ", with *" or ""))
+  end
+
+  -- Changed live, and back to the value read before leaving: whether that last write is still sent is not known, as the end of
+  -- the override holds it back.
+  do
+    local page = open(name)
+    local orig = fields["Center"].opts.get()
+    page.onStar({})
+    clearQueue()
+    build(page)
+    for _, value in ipairs({ orig + 15, orig }) do
+      advance(1)
+      fields["Center"].opts.set(value)
+      page.wakeup(ctx)
+    end
+    equal(commands(), "213,213", name .. ": changed live and set back (control)")
+    clearQueue()
+    page.onClose()
+    equal(commands(), "213,196", name .. ": set back and left at once, the centre read goes out once more")
+    equal(u16(queue.messages[1], 2), orig, name .. ": and it is the one read")
   end
 
   -- The same without *: no override record exists, and PWM sends the stored centre back as it did

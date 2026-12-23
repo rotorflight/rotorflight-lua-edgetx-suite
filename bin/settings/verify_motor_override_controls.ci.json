@@ -1,0 +1,5 @@
+{
+  "id": "motor-override-controls",
+  "name": "Motor Override retained controls and read callbacks",
+  "commands": ["lua5.3 bin/settings/verify_motor_override_controls.lua"]
+}

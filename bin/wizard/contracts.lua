@@ -5711,14 +5711,18 @@ return function(h)
       {"flight_tuning/governor", "governor_fields"},
       {"setup/governor/time", "governor_fields", true}
     }) do
-      local calls,shared=0,0
+      local calls,shared,readerLoads=0,0,0
       loadScript=function(path)
         calls=calls+1
         if path==_G.rfsuite.paths.core.."/lib/"..entry[2]..".lua" then
           shared=shared+1;return function() return load("lib/"..entry[2]..".lua") end
         end
+        if path==_G.rfsuite.paths.core.."/lib/settings_core/record_reader.lua" then
+          readerLoads=readerLoads+1;return function() return {wakeup=function() end} end
+        end
         return function() return {
           pageT=function() return function(_,key) return key end end,
+          failPageRead=function() end,
           createProfileAwareRuntime=function() return {} end,
           getState=function() return {queue={add=function() end}} end
         } end
@@ -5733,9 +5737,12 @@ return function(h)
       end
       local function ensure() if entry[3] then page.wakeup({}) else page.getHeaderActions() end end
       ensure();eq(shared,1,"POWER existing lazy path loads shared fields once: "..entry[1])
+      if entry[3] then eq(readerLoads,1,"POWER Governor Time lazily loads the record core") end
       ensure();eq(shared,1,"POWER repeated lazy path reuses shared fields: "..entry[1])
+      if entry[3] then eq(readerLoads,1,"POWER Governor Time reuses record core") end
       page.onClose();ensure()
       eq(shared,2,"POWER close releases shared fields: "..entry[1])
+      if entry[3] then eq(readerLoads,2,"POWER Governor Time close releases page record reference") end
       page.onClose()
     end
     loadScript=originalLoadScript

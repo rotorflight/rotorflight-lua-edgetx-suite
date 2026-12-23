@@ -44,7 +44,7 @@
       "msp-write-descriptor": 1
     },
     "src/rfsuite/app/pages/lib/live_override.lua": {
-      "msp-queue-write": 2
+      "msp-write-descriptor": 1
     },
     "src/rfsuite/app/pages/settings/audio/events/category_page.lua": {
       "model-store-call": 1,
@@ -119,94 +119,38 @@
       "msp-write-descriptor": 1,
       "save-method-review": 1
     },
-    "src/rfsuite/app/pages/setup/esc_motors/esc_tools/esc_current_limit.lua": {
-      "model-store-wrapper-call": 2
-    },
-    "src/rfsuite/app/pages/setup/esc_motors/esc_tools/escmfg/am32/page.lua": {
-      "msp-queue-write": 5
-    },
-    "src/rfsuite/app/pages/setup/esc_motors/esc_tools/escmfg/blheli_s/page.lua": {
-      "msp-queue-write": 5
-    },
-    "src/rfsuite/app/pages/setup/esc_motors/esc_tools/escmfg/bluejay/page.lua": {
-      "msp-queue-write": 5
-    },
-    "src/rfsuite/app/pages/setup/esc_motors/esc_tools/escmfg/flrtr/page.lua": {
-      "msp-queue-write": 1
-    },
-    "src/rfsuite/app/pages/setup/esc_motors/esc_tools/escmfg/hw5/page.lua": {
-      "msp-queue-write": 1
-    },
-    "src/rfsuite/app/pages/setup/esc_motors/esc_tools/escmfg/omp/page.lua": {
-      "msp-queue-write": 1
-    },
-    "src/rfsuite/app/pages/setup/esc_motors/esc_tools/escmfg/scorp/page.lua": {
-      "msp-queue-write": 1
-    },
-    "src/rfsuite/app/pages/setup/esc_motors/esc_tools/escmfg/xdfly/page.lua": {
-      "msp-queue-write": 1
-    },
-    "src/rfsuite/app/pages/setup/esc_motors/esc_tools/escmfg/yge/page.lua": {
-      "msp-queue-write": 1
-    },
-    "src/rfsuite/app/pages/setup/esc_motors/esc_tools/escmfg/ztw/page.lua": {
-      "msp-queue-write": 1
+    "src/rfsuite/app/pages/setup/esc_motors/esc_tools/esc_page.lua": {
+      "msp-command-review": 1,
+      "msp-identity-argument-review": 1,
+      "msp-queue-write": 1,
+      "msp-write-descriptor": 1
     },
     "src/rfsuite/app/pages/setup/esc_motors/motor_override/page.lua": {
-      "msp-queue-write": 1
+      "msp-write-descriptor": 1
     },
     "src/rfsuite/app/pages/setup/esc_motors/rpm/page.lua": {
-      "msp-pipeline-write": 2,
-      "save-pipeline-call": 1
-    },
-    "src/rfsuite/app/pages/setup/esc_motors/srxl2/page.lua": {
-      "msp-pipeline-write": 1,
-      "msp-queue-argument-review": 1,
-      "save-pipeline-call": 1
+      "save-method-review": 1
     },
     "src/rfsuite/app/pages/setup/esc_motors/telemetry/page.lua": {
-      "msp-pipeline-write": 1,
-      "msp-queue-argument-review": 1,
-      "save-pipeline-call": 1
-    },
-    "src/rfsuite/app/pages/setup/esc_motors/throttle/page.lua": {
-      "msp-pipeline-write": 1,
-      "save-pipeline-call": 1
-    },
-    "src/rfsuite/app/pages/setup/governor/curves/page.lua": {
-      "msp-pipeline-write": 1,
-      "save-pipeline-call": 1
-    },
-    "src/rfsuite/app/pages/setup/governor/filters/page.lua": {
-      "msp-pipeline-write": 1,
-      "save-pipeline-call": 1
+      "msp-queue-argument-review": 1
     },
     "src/rfsuite/app/pages/setup/governor/general/page.lua": {
-      "msp-write-descriptor": 2,
-      "save-pipeline-call": 1
-    },
-    "src/rfsuite/app/pages/setup/governor/time/page.lua": {
-      "msp-pipeline-write": 1,
-      "save-pipeline-call": 1
+      "save-method-review": 1
     },
     "src/rfsuite/app/pages/setup/mixer/swash/page.lua": {
-      "msp-pipeline-write": 4,
-      "save-pipeline-call": 1
+      "save-method-review": 1
     },
     "src/rfsuite/app/pages/setup/mixer/swashgeometry/page.lua": {
-      "msp-pipeline-write": 4,
       "msp-queue-write": 1,
-      "save-pipeline-call": 1
+      "save-method-review": 3
     },
     "src/rfsuite/app/pages/setup/mixer/tail/page.lua": {
-      "msp-pipeline-write": 2,
-      "msp-queue-write": 2,
-      "save-pipeline-call": 1
+      "msp-queue-write": 1,
+      "save-method-review": 3
     },
     "src/rfsuite/app/pages/setup/mixer/trims/page.lua": {
-      "msp-pipeline-write": 1,
-      "msp-queue-write": 2,
-      "save-pipeline-call": 1
+      "msp-queue-write": 1,
+      "save-method-review": 3
     },
     "src/rfsuite/app/pages/setup/model/page.lua": {
       "msp-pipeline-write": 1,
@@ -244,14 +188,14 @@
       "save-pipeline-call": 1
     },
     "src/rfsuite/app/pages/setup/servos/bus/page.lua": {
-      "msp-pipeline-write": 1,
-      "msp-queue-write": 1,
-      "save-pipeline-call": 1
+      "save-method-review": 1
     },
     "src/rfsuite/app/pages/setup/servos/pwm/page.lua": {
-      "msp-pipeline-write": 1,
+      "save-method-review": 1
+    },
+    "src/rfsuite/app/pages/setup/servos/servo_records.lua": {
       "msp-queue-write": 1,
-      "save-pipeline-call": 1
+      "save-method-review": 2
     },
     "src/rfsuite/app/pages/setup/telemetry/page.lua": {
       "msp-write-descriptor": 1,
@@ -318,6 +262,10 @@
     "src/rfsuite/lib/preferences.lua": {
       "file-write-mode": 1,
       "save-method-review": 1
+    },
+    "src/rfsuite/lib/settings_core/esc_current_limit_changes.lua": {
+      "model-store-wrapper-call": 2,
+      "store-reference-review": 2
     },
     "src/rfsuite/lib/settings_core/model_changes.lua": {
       "model-store-wrapper-call": 4,

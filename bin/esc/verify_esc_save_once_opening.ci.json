@@ -1,0 +1,7 @@
+{
+  "id": "esc-save-once-opening",
+  "name": "ESC save: the way to the first read",
+  "commands": [
+    "lua5.3 bin/esc/verify_esc_save_once_opening.lua"
+  ]
+}

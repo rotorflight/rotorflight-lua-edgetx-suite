@@ -1,0 +1,7 @@
+{
+  "id": "change-behind-save",
+  "name": "A change behind a stored save stays",
+  "commands": [
+    "lua5.3 bin/msp/verify_change_behind_save.lua"
+  ]
+}

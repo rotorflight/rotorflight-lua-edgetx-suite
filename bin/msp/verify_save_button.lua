@@ -2,7 +2,7 @@
 -- what was stored included. It comes back in every ending, and with it the change that was made meanwhile can be saved.
 -- The button as it is drawn, on the real dashboard with the real tool, its pages, the pipeline and the queue, with two scripted
 -- boards. Offline, from the repository root:
---   lua5.3 bin/msp/verify_save_button.lua [flight_tuning_advanced_autolevel_page | elsewhere] [--verbose]
+--   lua5.3 bin/msp/verify_save_button.lua [setup_ports_page | ... | elsewhere] [--verbose]
 local only = arg[1] and string.match(arg[1], "^[%a_]+$") and table.remove(arg, 1)
 local _ENV = assert(loadfile("bin/msp/board_world.lua"))("the header's Save")
 
@@ -60,7 +60,9 @@ end
 -- A page, the command it writes, and how a value of it is changed.
 local function field(path, key) return function(ui) ui[path][key] = ui[path][key] + 1 end end
 local PAGES = {
-  { "flight_tuning_advanced_autolevel_page", 95, field("config", "trainer_gain") },
+  { "setup_ports_page", 55, function(ui) ui.portsWorking[1].msp_baud_index = ui.portsWorking[1].msp_baud_index + 1 end },
+  { "setup_mixer_swashgeometry_page", 43, field("config", "swash_phase") },
+  { "flight_tuning_pids_page", 202, field("config", "pid_0_P") },
 }
 local function opened(page)
   openPage(page[1], true)
@@ -240,7 +242,7 @@ end
 
 -- A save from elsewhere holds the slot as well.
 if not only or only == "elsewhere" then
-  opened(PAGES[1])
+  opened(PAGES[3])
   w.mute[210] = true
   local link = Msp().getState().link
   assert(Pipeline().startBackground({ client = "elsewhere", pageId = "elsewhere", waits = true, ticket = {},

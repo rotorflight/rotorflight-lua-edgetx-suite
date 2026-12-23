@@ -1,33 +1,23 @@
-local M = {}
+local Esc = loadScript(_G.rfsuite.paths.core .. "/app/pages/setup/esc_motors/esc_tools/esc_page.lua", "t")()
+local pageText = Esc.pageT("setup_esc_motors")
 
-local function loadModule(path)
-  local fullPath = _G.rfsuite.paths.core .. "/" .. path
-  local chunk = loadScript(fullPath, "t")
-  if type(chunk) ~= "function" then return nil end
-  local ok, mod = pcall(chunk)
-  if not ok then return nil end
-  return mod
-end
-
-local Palette = _G.rfsuite and _G.rfsuite.palette or (_G.rfsuite and _G.rfsuite.require or loadModule)("ui/palette.lua")
-
-local Common = nil
-local Controls = nil
-local MspRuntime = nil
-local EscParametersAm32Api = nil
-local LoadingOverlay = nil
-local ConfirmDialog = nil
-local Am32Init = nil
-local EscCurrentLimit = nil
 -- The firmware enables a current limit only for bytes 1..100 (Src/main.c:730-731), and the API
 -- module doubles the byte, so the highest working limit is 200 A. Byte 0 and every byte above 100
 -- mean the ESC applies none, and reach this page as 0 or as 202 to 510.
 local HIGHEST_LIMIT_AMPS = 200
-local t = nil
 
-local ui = {
-  loaded = false,
-  dirty = false,
+-- The Goosky tile opens this page under a menu id of its own (app/pages/init.lua). The ESC reports
+-- no brand, so the name comes from the tile and everything the ESC did report stays as it is.
+local function shownName(menu)
+  local goosky = menu and type(menu.getCurrentMenuId) == "function"
+    and menu.getCurrentMenuId() == "setup_esc_motors_esc_tools_goosky_page"
+  return goosky and "Goosky" or "AM32", goosky
+end
+
+local M, ui = Esc.new({
+  id = "am32",
+  name = shownName,
+  api = "esc_parameters_am32",
   config = {
     -- Basic
     motor_direction = 0,
@@ -66,697 +56,29 @@ local ui = {
     current_limit = 100,
     esc_protocol = 1
   },
-  currentSection = 1,
-  parsedCache = nil,
-  escModel = nil,
-  escVersion = nil,
-  escFirmware = nil,
-  runtime = {
-    readPending = false,
-    requestRebuild = nil,
-    lastSessionSignature = nil
-  },
-  loading = false,
-  saving = false,
-  progress = 0
-}
-
--- The page's own initial values, kept so that leaving the page can put them back.
--- `ui` is module state and the module outlives the page, so without this a second
--- visit whose read does not arrive would show what the previous ESC answered.
-local CONFIG_DEFAULTS = {}
-for k, v in pairs(ui.config) do CONFIG_DEFAULTS[k] = v end
-
-local function getSession()
-  local root = _G and _G.rfsuite
-  return root and root.session or nil
-end
-
-local function ensureDeps()
-  if not Common then Common = loadModule("app/pages/settings/common.lua") end
-  if not Controls then Controls = loadModule("ui/controls.lua") end
-  if not MspRuntime then MspRuntime = loadModule("tasks/msp/runtime.lua") end
-  if not EscParametersAm32Api then EscParametersAm32Api = loadModule("tasks/msp/api/esc_parameters_am32.lua") end
-  if not LoadingOverlay then LoadingOverlay = loadModule("ui/loading_overlay.lua") end
-  if not ConfirmDialog then ConfirmDialog = loadModule("ui/confirm_dialog.lua") end
-  if not Am32Init then Am32Init = loadModule("app/pages/setup/esc_motors/esc_tools/escmfg/am32/init.lua") end
-  if not EscCurrentLimit then EscCurrentLimit = loadModule("app/pages/setup/esc_motors/esc_tools/esc_current_limit.lua") end
-  if not t then t = Common and Common.pageT("setup_esc_motors") or nil end
-
-  if type(ui.runtime) ~= "table" then
-    ui.runtime = {
-      readPending = false,
-      requestRebuild = nil,
-      lastSessionSignature = nil
-    }
-  end
-end
-
-local function pageText(i18n, key, fallback)
-  if t then
-    local translated = t(i18n, key, fallback)
-    if translated ~= nil and translated ~= "" and translated ~= key then
-      return translated
-    end
-  end
-  return fallback
-end
-
-local function nowSeconds()
-  if type(getTime) == "function" then
-    local ok, ticks = pcall(getTime)
-    if ok and type(ticks) == "number" then
-      return ticks / 100
-    end
-  end
-  return 0
-end
-
-local function queueAm32ReadActual(queue)
-  queue:add({
-    command = EscParametersAm32Api.command,
-    timeout = 15,
-    simulatorResponse = EscParametersAm32Api.simulatorResponse,
-    processReply = function(self, buf)
-      local parsed = EscParametersAm32Api.parse(buf)
-      if parsed then
-        for k, v in pairs(ui.config) do
-          if parsed[k] ~= nil then
-            ui.config[k] = parsed[k]
-          end
-        end
-
-        ui.parsedCache = parsed
-
-        local escModel = Am32Init and type(Am32Init.getEscModel) == "function" and Am32Init.getEscModel(buf) or nil
-        local escVersion = Am32Init and type(Am32Init.getEscVersion) == "function" and Am32Init.getEscVersion(buf) or nil
-        local escFirmware = Am32Init and type(Am32Init.getEscFirmware) == "function" and Am32Init.getEscFirmware(buf) or nil
-
-        ui.escModel = escModel
-        ui.escVersion = escVersion
-        ui.escFirmware = escFirmware
-
-        local session = getSession()
-        -- Amps as they stand: the block carries the limit in whole amps (the API module doubles
-        -- the byte the ESC sends), so nothing is converted here.
-        local amps = tonumber(parsed.current_limit)
-        if session and EscCurrentLimit and amps then
-          if amps <= 0 or amps > HIGHEST_LIMIT_AMPS then
-            EscCurrentLimit.forget(session, "am32")
-          else
-            EscCurrentLimit.remember(session, amps, "am32")
-          end
-        end
-        if session then
-          session.setup_esc_motors_esc_tools_am32 = {
-            config = {},
-            parsedCache = ui.parsedCache,
-            escModel = escModel,
-            escVersion = escVersion,
-            escFirmware = escFirmware
-          }
-          for k, v in pairs(ui.config) do
-            session.setup_esc_motors_esc_tools_am32.config[k] = v
-          end
-        end
-      end
-
-      ui.runtime.readPending = false
-      ui.loading = false
-      ui.dirty = false
-      ui.progress = 100
-      if type(ui.runtime.requestRebuild) == "function" then
-        ui.runtime.requestRebuild()
-      end
-    end,
-    errorHandler = function()
-      ui.runtime.readPending = false
-      ui.loading = false
-      if type(ui.runtime.requestRebuild) == "function" then
-        ui.runtime.requestRebuild()
-      end
-    end
-  })
-end
-
-local function queueAm32Read(isAutoReload)
-  if not MspRuntime or not EscParametersAm32Api or type(MspRuntime.getState) ~= "function" then
-    return false, "msp_runtime_unavailable"
-  end
-
-  local mspState = MspRuntime.getState()
-  local queue = mspState and mspState.queue
-  if not queue or type(queue.add) ~= "function" then
-    return false, "msp_queue_unavailable"
-  end
-
-  if ui.runtime.readPending then return true, nil end
-
-  -- The block held from an earlier read belongs to whatever answered then. Drop it
-  -- as the next read starts, so a reply that is refused, or that never arrives,
-  -- cannot leave a save to be built from the previous ESC's block. The four-way
-  -- connect sequence re-enters this function once per step and the block is only
-  -- assigned at the end of it, so clearing here also covers the seconds between an
-  -- ESC Target change and the read that follows it.
-  ui.parsedCache = nil
-  ui.runtime.readPending = true
-  if not isAutoReload then
-    ui.loading = true
-    ui.progress = 0
-    if type(ui.runtime.requestRebuild) == "function" then
-      ui.runtime.requestRebuild()
-    end
-  end
-
-  local FwdProgApi = loadModule("tasks/msp/api/4wif_esc_fwd_prog.lua")
-  if FwdProgApi then
-    if not ui.connState or ui.connState == 0 then
-      ui.connState = 1
-      -- Step 1: Write target reset (100)
-      queue:add({
-        command = FwdProgApi.writeCommand,
-        payload = FwdProgApi.buildWritePayload({ target = 100 }),
-        isWrite = true,
-        simulatorResponse = {},
-        processReply = function()
-          if not ui.runtime then return end
-          ui.connState = 2
-          ui.connTimer = nowSeconds()
-          ui.runtime.readPending = false -- Allow next wakeup to queue step 2
-          if type(ui.runtime.requestRebuild) == "function" then
-            ui.runtime.requestRebuild()
-          end
-        end,
-        errorHandler = function()
-          if not ui.runtime then return end
-          ui.connState = 0
-          ui.loading = false
-          ui.runtime.readPending = false
-          if type(ui.runtime.requestRebuild) == "function" then
-            ui.runtime.requestRebuild()
-          end
-        end
-      })
-    elseif ui.connState == 3 then
-      -- Step 2: Write actual target
-      queue:add({
-        command = FwdProgApi.writeCommand,
-        payload = FwdProgApi.buildWritePayload({ target = ui.escTarget or 0 }),
-        isWrite = true,
-        simulatorResponse = {},
-        processReply = function()
-          if not ui.runtime then return end
-          ui.connState = 4
-          ui.connTimer = nowSeconds()
-          ui.runtime.readPending = false -- Allow next wakeup to queue read
-          if type(ui.runtime.requestRebuild) == "function" then
-            ui.runtime.requestRebuild()
-          end
-        end,
-        errorHandler = function()
-          if not ui.runtime then return end
-          ui.connState = 0
-          ui.loading = false
-          ui.runtime.readPending = false
-          if type(ui.runtime.requestRebuild) == "function" then
-            ui.runtime.requestRebuild()
-          end
-        end
-      })
-    elseif ui.connState == 5 then
-      queueAm32ReadActual(queue)
-    else
-      -- Waiting for timer in wakeup
-      ui.runtime.readPending = false
-    end
-  else
-    queueAm32ReadActual(queue)
-  end
-
-  return true, nil
-end
-
-local function queuePostSaveReset(target, nextState)
-  local FwdProgApi = loadModule("tasks/msp/api/4wif_esc_fwd_prog.lua")
-  if not FwdProgApi or not MspRuntime or type(MspRuntime.getState) ~= "function" then
-    return
-  end
-  local mspState = MspRuntime.getState()
-  local queue = mspState and mspState.queue
-  if not queue then return end
-
-  queue:add({
-    command = FwdProgApi.writeCommand,
-    timeout = 5,
-    maxRetries = 1,
-    payload = FwdProgApi.buildWritePayload({ target = target }),
-    isWrite = true,
-    simulatorResponse = {},
-    processReply = function()
-      if not ui.runtime then return end
-      ui.connState = nextState
-      ui.connTimer = nowSeconds()
-      if ui.runtime and type(ui.runtime.requestRebuild) == "function" then
-        ui.runtime.requestRebuild()
-      end
-    end,
-    errorHandler = function()
-      if not ui.runtime then return end
-      ui.connState = 5
-      ui.saving = false
-      ui.notice = {
-        title = pageText(ui.i18n, "save_failed_title", "Save Failed"),
-        message = pageText(ui.i18n, "save_failed_message", "ESC did not respond / write timed out.")
-      }
-      if ui.runtime and type(ui.runtime.requestRebuild) == "function" then
-        ui.runtime.requestRebuild()
-      end
-    end
-  })
-end
-
--- `M.onSave` passes the reason string straight into the report dialog, so a reason that is an
--- ordinary situation has to be a translated key, not a code token. An AM32 save without a
--- read is exactly that: an ESC that did not answer, or a page saved before the read came back.
---
--- Each entry is a labelKey/labelFallback pair because the packager translates that pair in
--- place: the fallback an installed suite carries is then already in the pilot's language. A
--- key that only reaches the lookup at the call is never translated, and the notice would ship
--- in English in every language.
-local MESSAGE_KEYS = {
-  esc_not_read = { labelKey = "save_error_not_read", labelFallback = "Read the ESC before saving." }
-}
-
-local function queueAm32Write(requestRebuild)
-  if not MspRuntime or not EscParametersAm32Api or type(MspRuntime.getState) ~= "function" then
-    return false, "msp_runtime_unavailable"
-  end
-
-  local mspState = MspRuntime.getState()
-  local queue = mspState and mspState.queue
-  if not queue or type(queue.add) ~= "function" then
-    return false, "msp_queue_unavailable"
-  end
-
-  -- The AM32 write is the whole fifty-byte block, not the changed fields, so it can only be
-  -- built from a block that was read. Without one, every field the page does not itself
-  -- carry would be packed as zero and written to the ESC.
-  if not ui.parsedCache then
-    return false, "esc_not_read"
-  end
-
-  local writeData = {}
-  if ui.parsedCache then
-    for k, v in pairs(ui.parsedCache) do
-      writeData[k] = v
-    end
-  end
-
-  for k, v in pairs(ui.config) do
-    writeData[k] = v
-  end
-
-  ui.saving = true
-  if requestRebuild and type(ui.runtime.requestRebuild) == "function" then
-    ui.runtime.requestRebuild()
-  end
-
-  queue:add({
-    command = EscParametersAm32Api.writeCommand,
-    timeout = 5,
-    maxRetries = 1,
-    payload = EscParametersAm32Api.buildWritePayload(writeData),
-    isWrite = true,
-    processReply = function(self, buf)
-      if not ui.runtime then return end
-      ui.dirty = false
-      ui.connState = 6
-      ui.connTimer = nowSeconds()
-      if requestRebuild and type(ui.runtime.requestRebuild) == "function" then
-        ui.runtime.requestRebuild()
-      end
-    end,
-    errorHandler = function()
-      if not ui.runtime then return end
-      ui.saving = false
-      ui.notice = {
-        title = pageText(ui.i18n, "save_failed_title", "Save Failed"),
-        message = pageText(ui.i18n, "save_failed_message", "ESC did not respond / write timed out.")
-      }
-      if requestRebuild and type(ui.runtime.requestRebuild) == "function" then
-        ui.runtime.requestRebuild()
-      end
-    end
-  })
-
-  return true, nil
-end
-
-local function buildSessionSignature()
-  return tostring(ui.currentSection)
-end
-
-local function loadFromSession()
-  local session = getSession()
-  local cached = session and session.setup_esc_motors_esc_tools_am32 or nil
-  if type(cached) == "table" and type(cached.config) == "table" then
-    for k, v in pairs(ui.config) do
-      if cached.config[k] ~= nil then
-        ui.config[k] = cached.config[k]
-      end
-    end
-    ui.parsedCache = cached.parsedCache
-    ui.escModel = cached.escModel
-    ui.escVersion = cached.escVersion
-    ui.escFirmware = cached.escFirmware
-    return true
-  end
-  return false
-end
-
-local function log(msg, level)
-  local Log = loadModule("lib/log.lua")
-  if Log and type(Log.emit) == "function" then
-    Log.emit("rfsuite.am32", msg, level or "debug")
-  end
-end
-
-local motorConfigRetryCount = 0
-
-local function queueMotorConfigRead()
-  ensureDeps()
-  local MotorConfigApi = loadModule("tasks/msp/api/motor_config.lua")
-  if not MotorConfigApi then
-    log("queueMotorConfigRead: MotorConfigApi module missing", "warn")
-    return
-  end
-
-  local mspState = MspRuntime and type(MspRuntime.getState) == "function" and MspRuntime.getState()
-  local queue = mspState and mspState.queue
-  if not queue then
-    log("queueMotorConfigRead: msp queue missing", "warn")
-    return
-  end
-
-  log("queueMotorConfigRead: queueing motor config read (cmd 131)")
-  queue:add({
-    command = MotorConfigApi.command,
-    isWrite = false,
-    simulatorResponse = { 10, 10, 10, 5, 0, 2, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0 },
-    processReply = function(self, buf)
-      log("queueMotorConfigRead processReply: buf_len=" .. tostring(buf and #buf or 0))
-      local parsed = MotorConfigApi.parse(buf)
-      if parsed and parsed.motor_count_blheli and parsed.motor_count_blheli > 0 then
-        log("queueMotorConfigRead parsed: motor_count_blheli=" .. tostring(parsed.motor_count_blheli) .. ", use_dshot_telemetry=" .. tostring(parsed.use_dshot_telemetry))
-        local count = tonumber(parsed.motor_count_blheli) or 1
-        ui.motorCount = count
-        local session = getSession()
-        if session then session.esc4WayMotorCount = count end
-        if ui.runtime and type(ui.runtime.requestRebuild) == "function" then
-          ui.runtime.requestRebuild()
-        end
-      else
-        log("queueMotorConfigRead: empty buffer or parse failure", "warn")
-        if (buf == nil or #buf == 0) and motorConfigRetryCount < 3 then
-          motorConfigRetryCount = motorConfigRetryCount + 1
-          log("queueMotorConfigRead: scheduling retry " .. tostring(motorConfigRetryCount) .. "/3 on next wakeup", "info")
-          ui.motorConfigRetryPending = true
-          ui.motorConfigRetryTimer = nowSeconds()
-        end
-      end
-    end,
-    errorHandler = function()
-      log("queueMotorConfigRead: MSP read command 131 failed", "warn")
-    end
-  })
-end
-
-local function ensureLoaded()
-  if ui.loaded then return end
-
-  if not ui.runtime then
-    ui.runtime = {
-      readPending = false,
-      requestRebuild = nil,
-      lastSessionSignature = nil
-    }
-  end
-  ui.loading = false
-  ui.saving = false
-  ui.runtime.readPending = false
-  if ui.escTarget == nil then
-    ui.escTarget = 0
-  end
-
-  local session = getSession()
-  if session and session.esc4WayMotorCount then
-    ui.motorCount = session.esc4WayMotorCount
-  else
-    ui.motorCount = nil
-    queueMotorConfigRead()
-  end
-
-  -- For ESC tools, always show safety warning and read configuration from flight controller on page entry.
-  ui.loaded = true
-  ui.dirty = false
-  ui.runtime.lastSessionSignature = buildSessionSignature()
-  
-  -- The safety warning is raised from HERE, which is inside the page build. A native
-  -- lvgl.message raised there cannot be closed by a hardware key: Layer::push gives the
-  -- dialog an empty LVGL group, but the same build goes on creating this page's objects
-  -- afterwards and they land in it, so EXIT is delivered to a widget behind the modal. It
-  -- is now the tool's own notice box, drawn into the page's own child list and dismissed
-  -- by its own button -- which also keeps the tool's run loop reachable while it stands.
-  ui.notice = {
-    title = pageText(nil, "safety_warning_title", "Safety Warning"),
-    message = pageText(nil, "remove_blades_warning", "Please remove main and tail blades before configuring the ESC!")
-  }
-  queueAm32Read(false)
-end
-
-function M.wakeup(ctx)
-  ensureDeps()
-  ensureLoaded()
-  
-  ui.runtime.requestRebuild = ctx and ctx.requestRebuild or nil
-
-  local signature = buildSessionSignature()
-  if signature ~= ui.runtime.lastSessionSignature then
-    ui.runtime.lastSessionSignature = signature
-    if type(ui.runtime.requestRebuild) == "function" then
-      ui.runtime.requestRebuild()
-    end
-  end
-
-  -- 4way target switch delay timing and post-save cycle
-  if ui.connState == 2 and ui.connTimer then
-    if nowSeconds() - ui.connTimer >= 2.5 then
-      ui.connState = 3
-      queueAm32Read(false)
-    end
-  elseif ui.connState == 4 and ui.connTimer then
-    if nowSeconds() - ui.connTimer >= 5.0 then
-      ui.connState = 5
-      queueAm32Read(false)
-    end
-  elseif ui.connState == 6 and ui.connTimer then
-    if nowSeconds() - ui.connTimer >= 1.0 then
-      ui.connState = 7
-      queuePostSaveReset(100, 8)
-    end
-  elseif ui.connState == 8 and ui.connTimer then
-    if nowSeconds() - ui.connTimer >= 1.0 then
-      ui.connState = 9
-      queuePostSaveReset(ui.escTarget or 0, 10)
-    end
-  elseif ui.connState == 10 and ui.connTimer then
-    if nowSeconds() - ui.connTimer >= 0.5 then
-      ui.connState = 5
-      ui.saving = false
-      queueAm32Read(true) -- Re-read settings from ESC
-    end
-  end
-
-  if ui.motorConfigRetryPending and ui.motorConfigRetryTimer then
-    if nowSeconds() - ui.motorConfigRetryTimer >= 0.5 then
-      ui.motorConfigRetryPending = false
-      ui.motorConfigRetryTimer = nil
-      queueMotorConfigRead()
-    end
-  end
-end
-
-function M.getHeaderActions()
-  return {
-    help = true,
-    save = true,
-    reload = true,
-    menu = true
-  }
-end
-
-function M.onSave(ctx)
-  local ok, err = queueAm32Write(ctx and ctx.requestRebuild)
-  if not ok then
-    if ctx and type(ctx.reportSave) == "function" then
-      local i18n = ctx.i18n
-      local mapped = MESSAGE_KEYS[err]
-      local message = tostring(err or "MSP write failed")
-      if mapped then
-        message = pageText(i18n, mapped.labelKey, mapped.labelFallback)
-      end
-      ctx.reportSave({
-        title = pageText(i18n, "save_error_title", "Error"),
-        message = message
-      })
-    end
-    return false
-  end
-  return true
-end
-
-function M.onReload(ctx)
-  ui.dirty = false
-  ui.connState = 0
-  ui.connTimer = nil
-  queueAm32Read(false)
-  return true
-end
+  fourWay = true,
+  -- Whole amps in the block (the API module doubles the byte the ESC sends).
+  limit = { origin = "am32", amps = function(record)
+    return record.current_limit <= HIGHEST_LIMIT_AMPS and record.current_limit or 0
+  end }
+})
 
 function M.build(ctx)
-  ensureDeps()
-  ensureLoaded()
-
-  ui.runtime.requestRebuild = ctx and ctx.requestRebuild or nil
-  ui.i18n = ctx and ctx.i18n or nil
-
-  local children = ctx.children
-  local x = ctx.x
-  local y = ctx.y
-  local w = ctx.w
-  local h = ctx.h
-  local i18n = ctx.i18n
-
-  -- The Goosky tile opens this page under a menu id of its own (app/pages/init.lua). The ESC reports
-  -- no brand, so the name comes from the tile and everything the ESC did report stays as it is.
-  local menu = ctx.menu
-  local goosky = menu and type(menu.getCurrentMenuId) == "function"
-    and menu.getCurrentMenuId() == "setup_esc_motors_esc_tools_goosky_page"
-  local title = string.format(pageText(i18n, "configurator_title", "%s Configurator"), goosky and "Goosky" or "AM32")
-  if type(ui.runtime.syncHeaderTitle) == "function" then
-    ui.runtime.syncHeaderTitle(title, M.getHeaderActions())
-  end
-
-  if ui.notice and LoadingOverlay and type(LoadingOverlay.appendNotice) == "function" then
-    LoadingOverlay.appendNotice(children, {
-      x = x, y = y, w = w, h = h,
-      title = ui.notice.title,
-      message = ui.notice.message,
-      press = function()
-        ui.notice = nil
-        if type(ui.runtime.requestRebuild) == "function" then
-          ui.runtime.requestRebuild()
-        end
-      end
-    })
-    return
-  end
-
-  if ui.loading or ui.saving then
-    local titleText = ui.loading and pageText(i18n, "loading_title", "Loading") or pageText(i18n, "saving_title", "Saving")
-    local msgText = ui.loading and pageText(i18n, "loading_data", "Loading ESC parameters...") or pageText(i18n, "saving_data", "Saving ESC parameters...")
-    if LoadingOverlay and type(LoadingOverlay.append) == "function" then
-      LoadingOverlay.append(children, {
-        x = x, y = y, w = w, h = h,
-        title = titleText,
-        message = msgText,
-        progress = ui.progress / 100
-      })
-    end
-    return
-  end
-
-  local cursorY = y
-  if Controls and type(Controls.appendStaticSectionHeader) == "function" then
-    local headerTitle = title
-    if not goosky and ui.escModel and ui.escModel ~= "" and ui.escModel ~= title then
-      if string.find(string.lower(ui.escModel), string.lower(title), 1, true) then
-        headerTitle = ui.escModel
-      else
-        headerTitle = title .. " - " .. ui.escModel
-      end
-    end
-    Controls.appendStaticSectionHeader(children, x, cursorY, w, headerTitle)
-    cursorY = cursorY + (Controls.STATIC_SECTION_H or 50)
-  end
-
-  local parsed = ui.parsedCache
-  if goosky then
-    if parsed then
-      children[#children + 1] = {
-        type = "label",
-        x = x, y = cursorY,
-        text = string.format(pageText(i18n, "esc_goosky_summary", "Goosky AM32 / EEPROM %s / v%s"),
-          tostring(parsed.eeprom_version), tostring(parsed.version_major) .. "." .. tostring(parsed.version_minor)),
-        color = Palette.text,
-        font = SMLSIZE
-      }
-      cursorY = cursorY + 18
-    end
-  elseif Controls and type(Controls.appendEscSubheader) == "function" then
-    cursorY = cursorY + Controls.appendEscSubheader(children, x, cursorY, w, ui.escFirmware, ui.escVersion)
-  end
+  local children, x, w, i18n = ctx.children, ctx.x, ctx.w, ctx.i18n
+  local _, goosky = shownName(ctx.menu)
+  local record = ui.parsedCache
+  local Controls, cursorY = M.head(ctx, {
+    pageText(i18n, "section_basic", "Basic"),
+    pageText(i18n, "section_advanced", "Advanced"),
+    pageText(i18n, "section_limits", "Limits")
+  }, {
+    summary = goosky and string.format(pageText(i18n, "esc_goosky_summary", "Goosky AM32 / EEPROM %s / v%s"),
+      tostring(record.eeprom_version), tostring(record.version_major) .. "." .. tostring(record.version_minor)) or nil,
+    targetHelp = pageText(i18n, "help_am32_target",
+      "Which ESC this page reads and writes. Changing it connects again and reads that ESC.")
+  })
   local rowH
   local label
-  local openHelp = ctx.openHelp
-  local function onRowHelp(text, helpTitle)
-    if type(openHelp) == "function" and type(text) == "string" and text ~= "" then openHelp(text, helpTitle) end
-  end
-  local hasMultipleEscs = (ui.motorCount == nil) or (ui.motorCount >= 2)
-  if hasMultipleEscs then
-    local escOptions = {
-      { value = 0, label = "ESC 1" },
-      { value = 1, label = "ESC 2" }
-    }
-    local escTargetVal = ui.escTarget or 0
-    local targetLabel = pageText(i18n, "esc_target", "ESC Target")
-    rowH = Controls.appendComboSelect(children, x, cursorY, w, targetLabel, escOptions, escTargetVal, function(val)
-      local targetVal = tonumber(val) or 0
-      if ui.escTarget ~= targetVal then
-        ui.escTarget = targetVal
-        ui.connState = 0
-        ui.connTimer = nil
-        ui.loaded = false
-        ui.dirty = false
-        queueAm32Read(false)
-      end
-    end, {
-      helpText = pageText(i18n, "help_am32_target",
-        "Which ESC this page reads and writes. Changing it connects again and reads that ESC."),
-      helpTitle = targetLabel,
-      onHelp = onRowHelp
-    })
-    cursorY = cursorY + rowH
-  end
-
-  local sectionOptions = {
-    { value = 1, label = pageText(i18n, "section_basic", "Basic") },
-    { value = 2, label = pageText(i18n, "section_advanced", "Advanced") },
-    { value = 3, label = pageText(i18n, "section_limits", "Limits") }
-  }
-  local sectionLabel = pageText(i18n, "esc_section", "Section")
-  rowH = Controls.appendComboSelect(children, x, cursorY, w, sectionLabel, sectionOptions, ui.currentSection, function(val)
-    ui.currentSection = val
-    -- The section is the whole of the session signature, and `M.wakeup` compares that signature
-    -- on the next tick. Recording it here means the rebuild requested below is the only one:
-    -- without it the wakeup sees a change nobody else made and asks for a second, identical build.
-    ui.runtime.lastSessionSignature = tostring(ui.currentSection)
-    if type(ui.runtime.requestRebuild) == "function" then
-      ui.runtime.requestRebuild()
-    end
-  end)
-  cursorY = cursorY + rowH
-
   local function markDirty()
     ui.dirty = true
   end
@@ -775,7 +97,7 @@ function M.build(ctx)
       helpText = pageText(i18n, "help_am32_motor_direction",
         "The direction the motor turns. Reversed swaps it without rewiring."),
       helpTitle = motorDirectionLabel,
-      onHelp = onRowHelp
+      onHelp = M.showHelp
     })
     cursorY = cursorY + rowH
 
@@ -784,7 +106,7 @@ function M.build(ctx)
       helpText = pageText(i18n, "help_am32_motor_kv",
         "The motor's KV, 20 to 10220 in steps of 40. The ESC derives its low-speed throttle limit and RPM levels from it."),
       helpTitle = label,
-      onHelp = onRowHelp,
+      onHelp = M.showHelp,
       min = 20, max = 10220, step = 40, suffix = "KV",
       get = function() return ui.config.motor_kv end,
       set = function(val)
@@ -799,7 +121,7 @@ function M.build(ctx)
       helpText = pageText(i18n, "help_am32_motor_poles",
         "The motor's pole count, 2 to 36. The ESC derives its RPM levels and start-up timing from it."),
       helpTitle = label,
-      onHelp = onRowHelp,
+      onHelp = M.showHelp,
       min = 2, max = 36, step = 1,
       get = function() return ui.config.motor_poles end,
       set = function(val)
@@ -814,7 +136,7 @@ function M.build(ctx)
       helpText = pageText(i18n, "help_am32_startup_power",
         "The extra drive when the motor starts, 50 to 150 %, on top of the minimum duty."),
       helpTitle = label,
-      onHelp = onRowHelp,
+      onHelp = M.showHelp,
       min = 50, max = 150, step = 1, suffix = "%",
       get = function() return ui.config.startup_power end,
       set = function(val)
@@ -837,7 +159,7 @@ function M.build(ctx)
       helpText = pageText(i18n, "help_am32_brake_on_stop",
         "What the ESC does at zero throttle: Off coasts, Brake drags by Brake Strength, Active brakes while armed."),
       helpTitle = brakeOnStopLabel,
-      onHelp = onRowHelp
+      onHelp = M.showHelp
     })
     cursorY = cursorY + rowH
 
@@ -846,7 +168,7 @@ function M.build(ctx)
       helpText = pageText(i18n, "help_am32_brake_strength",
         "How hard the Brake setting of Brake on Stop drags the stopped motor, 0 to 10."),
       helpTitle = label,
-      onHelp = onRowHelp,
+      onHelp = M.showHelp,
       min = 0, max = 10, step = 1,
       get = function() return ui.config.brake_strength end,
       set = function(val)
@@ -861,7 +183,7 @@ function M.build(ctx)
       helpText = pageText(i18n, "help_am32_running_brake_level",
         "Drag while the motor runs, set through the ESC's dead time, 0 to 10. 10 leaves the dead time as built."),
       helpTitle = label,
-      onHelp = onRowHelp,
+      onHelp = M.showHelp,
       min = 0, max = 10, step = 1,
       get = function() return ui.config.running_brake_level end,
       set = function(val)
@@ -876,7 +198,7 @@ function M.build(ctx)
       helpText = pageText(i18n, "help_am32_beep_volume",
         "Volume of the ESC's own beeps, 0 to 11."),
       helpTitle = label,
-      onHelp = onRowHelp,
+      onHelp = M.showHelp,
       min = 0, max = 11, step = 1,
       get = function() return ui.config.beep_volume end,
       set = function(val)
@@ -901,7 +223,7 @@ function M.build(ctx)
       helpText = pageText(i18n, "help_am32_bidirectional_mode",
         "On, the throttle range runs through a centre point into reverse as well as forward."),
       helpTitle = bidirectionalMode,
-      onHelp = onRowHelp
+      onHelp = M.showHelp
     })
     cursorY = cursorY + rowH
 
@@ -913,7 +235,7 @@ function M.build(ctx)
       helpText = pageText(i18n, "help_am32_sinusoidal_startup",
         "Starts the motor with a sine drive before normal commutation takes over. Needs Complementary PWM."),
       helpTitle = sinusoidalStartup,
-      onHelp = onRowHelp
+      onHelp = M.showHelp
     })
     cursorY = cursorY + rowH
 
@@ -925,7 +247,7 @@ function M.build(ctx)
       helpText = pageText(i18n, "help_am32_complementary_pwm",
         "Complementary switching of the output stage. Off, zero throttle switches the outputs off or brakes, and Sinusoidal Startup stops working."),
       helpTitle = complementaryPwmLabel,
-      onHelp = onRowHelp
+      onHelp = M.showHelp
     })
     cursorY = cursorY + rowH
 
@@ -942,7 +264,7 @@ function M.build(ctx)
       helpText = pageText(i18n, "help_am32_variable_pwm_frequency",
         "How the PWM frequency moves: Fixed stays at PWM Frequency, Variable maps motor speed onto a range, RPM derives it from the averaged speed."),
       helpTitle = label,
-      onHelp = onRowHelp
+      onHelp = M.showHelp
     })
     cursorY = cursorY + rowH
 
@@ -954,7 +276,7 @@ function M.build(ctx)
       helpText = pageText(i18n, "help_am32_stuck_rotor_protection",
         "Turns the outputs off and zeroes the input when the ESC keeps losing the motor's back EMF, as a stuck rotor does."),
       helpTitle = label,
-      onHelp = onRowHelp
+      onHelp = M.showHelp
     })
     cursorY = cursorY + rowH
 
@@ -972,7 +294,7 @@ function M.build(ctx)
       helpText = pageText(i18n, "help_am32_timing_advance",
         "Commutation timing advance. Ignored while Auto Advance is on."),
       helpTitle = timingAdvanceLabel,
-      onHelp = onRowHelp
+      onHelp = M.showHelp
     })
     cursorY = cursorY + rowH
 
@@ -981,7 +303,7 @@ function M.build(ctx)
       helpText = pageText(i18n, "help_am32_pwm_frequency",
         "Switching frequency of the outputs, 8 to 144 kHz. Used as set while Variable PWM Frequency is Fixed."),
       helpTitle = label,
-      onHelp = onRowHelp,
+      onHelp = M.showHelp,
       min = 8, max = 144, step = 1, suffix = "kHz",
       get = function() return ui.config.pwm_frequency end,
       set = function(val)
@@ -999,7 +321,7 @@ function M.build(ctx)
       helpText = pageText(i18n, "help_am32_stall_protection",
         "On, the ESC raises its drive at low speed to keep the motor from stalling, up to a fixed cap."),
       helpTitle = stallProtectionLabel,
-      onHelp = onRowHelp
+      onHelp = M.showHelp
     })
     cursorY = cursorY + rowH
 
@@ -1011,7 +333,7 @@ function M.build(ctx)
       helpText = pageText(i18n, "help_am32_interval_telemetry",
         "On, the ESC sends serial telemetry at a fixed interval rather than on each request."),
       helpTitle = intervalTelemetry,
-      onHelp = onRowHelp
+      onHelp = M.showHelp
     })
     cursorY = cursorY + rowH
 
@@ -1023,7 +345,7 @@ function M.build(ctx)
       helpText = pageText(i18n, "help_am32_rc_car_reversing",
         "Car-style proportional reverse. It overrides Bidirectional, Sinusoidal Startup, Variable PWM, Complementary PWM and Stuck Rotor Protection."),
       helpTitle = rcCarReversingLabel,
-      onHelp = onRowHelp
+      onHelp = M.showHelp
     })
     cursorY = cursorY + rowH
 
@@ -1035,7 +357,7 @@ function M.build(ctx)
       helpText = pageText(i18n, "help_am32_use_hall_sensors",
         "Uses the motor's hall sensors. Only an ESC built with hall inputs honours it."),
       helpTitle = useHallSensorsLabel,
-      onHelp = onRowHelp
+      onHelp = M.showHelp
     })
     cursorY = cursorY + rowH
 
@@ -1044,7 +366,7 @@ function M.build(ctx)
       helpText = pageText(i18n, "help_am32_sine_mode_range",
         "The throttle point where the input mapping leaves the sine range, 5 to 25."),
       helpTitle = label,
-      onHelp = onRowHelp,
+      onHelp = M.showHelp,
       min = 5, max = 25, step = 1,
       get = function() return ui.config.sine_mode_range end,
       set = function(val)
@@ -1059,7 +381,7 @@ function M.build(ctx)
       helpText = pageText(i18n, "help_am32_sine_mode_power",
         "Scales the drive during sine start-up, 1 to 10."),
       helpTitle = label,
-      onHelp = onRowHelp,
+      onHelp = M.showHelp,
       min = 1, max = 10, step = 1,
       get = function() return ui.config.sine_mode_power end,
       set = function(val)
@@ -1077,7 +399,7 @@ function M.build(ctx)
       helpText = pageText(i18n, "help_am32_auto_advance",
         "On, the ESC sets the advance from the duty cycle itself and ignores Timing Advance."),
       helpTitle = autoAdvanceLabel,
-      onHelp = onRowHelp
+      onHelp = M.showHelp
     })
     cursorY = cursorY + rowH
 
@@ -1088,7 +410,7 @@ function M.build(ctx)
       helpText = pageText(i18n, "help_am32_servo_low_threshold",
         "Servo pulse read as the bottom of the throttle range, 750 to 1250 us. For a PWM input, not for DShot."),
       helpTitle = label,
-      onHelp = onRowHelp,
+      onHelp = M.showHelp,
       min = 750, max = 1250, step = 2, suffix = "us",
       get = function() return ui.config.servo_low_threshold end,
       set = function(val)
@@ -1103,7 +425,7 @@ function M.build(ctx)
       helpText = pageText(i18n, "help_am32_servo_high_threshold",
         "Servo pulse read as the top of the throttle range, 1750 to 2250 us. For a PWM input, not for DShot."),
       helpTitle = label,
-      onHelp = onRowHelp,
+      onHelp = M.showHelp,
       min = 1750, max = 2250, step = 2, suffix = "us",
       get = function() return ui.config.servo_high_threshold end,
       set = function(val)
@@ -1118,7 +440,7 @@ function M.build(ctx)
       helpText = pageText(i18n, "help_am32_servo_neutral",
         "Centre pulse of a bidirectional PWM input, 1374 to 1630 us. Not for DShot."),
       helpTitle = label,
-      onHelp = onRowHelp,
+      onHelp = M.showHelp,
       min = 1374, max = 1630, step = 1, suffix = "us",
       get = function() return ui.config.servo_neutral end,
       set = function(val)
@@ -1133,7 +455,7 @@ function M.build(ctx)
       helpText = pageText(i18n, "help_am32_servo_dead_band",
         "Width around the centre pulse that counts as neutral on a bidirectional input, 0 to 100."),
       helpTitle = label,
-      onHelp = onRowHelp,
+      onHelp = M.showHelp,
       min = 0, max = 100, step = 1,
       get = function() return ui.config.servo_dead_band end,
       set = function(val)
@@ -1156,7 +478,7 @@ function M.build(ctx)
       helpText = pageText(i18n, "help_am32_low_voltage_cutoff",
         "Stops the motor on a low battery until the next power cycle: Cell uses the threshold per cell, Absolute a fixed voltage."),
       helpTitle = lowVoltageCutoffLabel,
-      onHelp = onRowHelp
+      onHelp = M.showHelp
     })
     cursorY = cursorY + rowH
 
@@ -1165,7 +487,7 @@ function M.build(ctx)
       helpText = pageText(i18n, "help_am32_low_voltage_threshold",
         "Voltage per cell that trips the Cell cutoff, 250 to 350 cV, that is 2.50 to 3.50 V."),
       helpTitle = label,
-      onHelp = onRowHelp,
+      onHelp = M.showHelp,
       min = 250, max = 350, step = 1, suffix = "cV",
       get = function() return ui.config.low_voltage_threshold end,
       set = function(val)
@@ -1180,7 +502,7 @@ function M.build(ctx)
       helpText = pageText(i18n, "help_am32_temperature_limit",
         "ESC temperature around which it ramps its drive down, from 10 below to 10 above. 141 turns the limit off."),
       helpTitle = label,
-      onHelp = onRowHelp,
+      onHelp = M.showHelp,
       min = 70, max = 141, step = 1, suffix = "C",
       get = function() return ui.config.temperature_limit end,
       set = function(val)
@@ -1195,7 +517,7 @@ function M.build(ctx)
       helpText = pageText(i18n, "help_am32_current_limit",
         "Current the ESC holds its drive to, in amps. 0 and 202 turn it off, which clears a figure the radio took from AM32 for ESC load."),
       helpTitle = label,
-      onHelp = onRowHelp,
+      onHelp = M.showHelp,
       min = 0, max = 202, step = 2,
       get = function() return ui.config.current_limit end,
       set = function(val)
@@ -1220,80 +542,12 @@ function M.build(ctx)
       helpText = pageText(i18n, "help_am32_protocol",
         "The input signal the ESC accepts. Auto detects it; the others fix it to one."),
       helpTitle = protocolLabel,
-      onHelp = onRowHelp
+      onHelp = M.showHelp
     })
     cursorY = cursorY + rowH
   end
 
-  -- The label is built once and reads the flag itself, so a change that sets the flag
-  -- does not have to replace the scene to show it. The text is resolved here rather
-  -- than inside the closure: the closure runs on every refresh, the lookup need not.
-  local unsavedText = pageText(i18n, "unsaved_changes", "Unsaved changes")
-  children[#children + 1] = {
-    type = "label",
-    x = x + 16, y = cursorY + 10,
-    text = function() return ui.dirty and unsavedText or "" end,
-    color = Palette.accent,
-    font = SMLSIZE
-  }
-end
-
-function M.onClose()
-  -- Release ESC (target 100) on page close to restore normal receiver-to-ESC signals
-  local FwdProgApi = loadModule("tasks/msp/api/4wif_esc_fwd_prog.lua")
-  if FwdProgApi and MspRuntime and type(MspRuntime.getState) == "function" then
-    local mspState = MspRuntime.getState()
-    local queue = mspState and mspState.queue
-    if queue then
-      queue:add({
-        command = FwdProgApi.writeCommand,
-        payload = FwdProgApi.buildWritePayload({ target = 100 }),
-        isWrite = true,
-        simulatorResponse = {},
-        processReply = function() end,
-        errorHandler = function() end
-      })
-    end
-  end
-
-  ui.connState = nil
-  ui.connTimer = nil
-  ui.escTarget = nil
-  ui.motorCount = nil
-  ui.motorConfigRetryPending = nil
-  ui.motorConfigRetryTimer = nil
-  -- Everything the last reply left behind. The page module outlives its own close,
-  -- so without this the next visit would show that ESC's values, firmware and name --
-  -- and could save them -- even when its own read does not arrive. `escTarget` above
-  -- is already cleared and starts again at 0, so the block left here need not even
-  -- belong to the ESC the next visit addresses.
-  ui.parsedCache = nil
-  ui.escModel = nil
-  ui.escVersion = nil
-  ui.escFirmware = nil
-  for k, v in pairs(CONFIG_DEFAULTS) do ui.config[k] = v end
-  local closingSession = getSession()
-  if closingSession then closingSession.setup_esc_motors_esc_tools_am32 = nil end
-  if Common and type(Common.resetPageState) == "function" then
-    Common.resetPageState(ui, {
-      resetLoaded = true,
-      resetDirty = true
-    })
-  end
-  Common = nil
-  Controls = nil
-  MspRuntime = nil
-  EscParametersAm32Api = nil
-  LoadingOverlay = nil
-  ConfirmDialog = nil
-  Am32Init = nil
-  EscCurrentLimit = nil
-  t = nil
-end
-
--- Asked before the page is left (ui/home.lua): true while an edit here is not saved.
-function M.hasUnsavedChanges()
-  return ui.dirty == true
+  M.foot(ctx, cursorY)
 end
 
 return M

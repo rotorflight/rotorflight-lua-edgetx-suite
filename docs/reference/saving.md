@@ -15,7 +15,7 @@ saved** and explains that the complete configuration must be read first. It queu
 page writes nor the host EEPROM commit. Wait for loading to finish, or use **Reload** to try
 again. A reload invalidates the previous completion until its own reads succeed.
 
-**The pages move to this shared save in groups.** These do not follow all of this page yet: *Setup* > *Mixer*, *Servos*, *Governor* and *ESC & Motors* with the ESC tools; *Model*, *Power* (but Preferences), *Alerts* and the audio events; the dashboard's settings, its themes, the in-flight set-up and the battery pick. Until they do, they read and write as before. What this page says about reading again by itself, about asking the flight controller which profile is active or who it is, about reading a written record back, about merging into the model's file and about a write that waits for another does not hold for them.
+**The pages move to this shared save in groups.** These do not follow all of this page yet: *Model*, *Power* (but Preferences), *Alerts* and the audio events; the dashboard's settings, its themes, the in-flight set-up and the battery pick. Until they do, they read and write as before. What this page says about reading again by itself, about asking the flight controller which profile is active or who it is, about reading a written record back, about merging into the model's file and about a write that waits for another does not hold for them.
 
 The check also runs after a save confirmation, immediately before the deferred save executes.
 A page change cancels that pending save and reports **Not saved**, asking you to return to the

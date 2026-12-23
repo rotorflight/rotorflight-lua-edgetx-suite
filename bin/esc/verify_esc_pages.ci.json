@@ -1,0 +1,9 @@
+{
+  "id": "esc-pages",
+  "name": "ESC pages",
+  "commands": [
+    "lua5.3 bin/esc/verify_esc_pages.lua"
+  ],
+  "step": "Check that a Save of every ESC page sends the block back as it was read, but for what was changed",
+  "rationale": "The parameter block of an ESC is written whole. Each maker's page is opened by its tile with the block of its API module and with random ones, every control is set to its limits, and each byte that goes out is compared with what came in."
+}

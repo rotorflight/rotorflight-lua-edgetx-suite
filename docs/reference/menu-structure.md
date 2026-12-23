@@ -25,7 +25,7 @@ so it matches the code it was generated from.
   an entry (`id`, `title`, `menuId`, `icon`, `row`, `col`) are left out. What a condition
   does is not explained here.
 
-**149 entries, 126 of them open a page, 110 of those pages are documented.**
+**149 entries, 126 of them open a page, 113 of those pages are documented.**
 
 ## Diagrams
 
@@ -161,7 +161,7 @@ flowchart LR
   n0 --> n6
   n7["Mixer"]:::menu
   n0 --> n7
-  n8["Swash"]:::undocumented
+  n8["Swash"]:::documented
   n7 --> n8
   n9["Geometry"]:::documented
   n7 --> n9
@@ -217,7 +217,7 @@ flowchart LR
   n33 --> n34
   n35["Telemetry"]:::documented
   n33 --> n35
-  n36["RPM"]:::undocumented
+  n36["RPM"]:::documented
   n33 --> n36
   n37["ESC Tools"]:::menu
   n33 --> n37
@@ -243,7 +243,7 @@ flowchart LR
   n37 --> n47
   n48["ZTW"]:::documented
   n37 --> n48
-  n49["Motor Override"]:::undocumented
+  n49["Motor Override"]:::documented
   n33 --> n49
   n50["SRXL2 ESC"]:::documented
   n33 --> n50
@@ -485,7 +485,7 @@ Section `configuration`.
 | Setup &rsaquo; Alignment | `alignment` | `setup_alignment_page` | `setup/alignment` | [setup/alignment.md](../pages/setup/alignment.md) | `lockedWhileArmed = true` |
 | Setup &rsaquo; Ports | `ports` | `setup_ports_page` | `setup/ports` | [setup/ports.md](../pages/setup/ports.md) | `lockedWhileArmed = true` |
 | Setup &rsaquo; Mixer | `mixer` | `mixer_menu` | menu, 4 entries | &mdash; | &mdash; |
-| Setup &rsaquo; Mixer &rsaquo; Swash | `swash` | `setup_mixer_swash_page` | `setup/mixer/swash` | **none** | `lockedWhileArmed = true` |
+| Setup &rsaquo; Mixer &rsaquo; Swash | `swash` | `setup_mixer_swash_page` | `setup/mixer/swash` | [setup/mixer/swash.md](../pages/setup/mixer/swash.md) | `lockedWhileArmed = true` |
 | Setup &rsaquo; Mixer &rsaquo; Geometry | `swashgeometry` | `setup_mixer_swashgeometry_page` | `setup/mixer/swashgeometry` | [setup/mixer/swashgeometry.md](../pages/setup/mixer/swashgeometry.md) | `lockedWhileArmed = true` |
 | Setup &rsaquo; Mixer &rsaquo; Tail | `tail` | `setup_mixer_tail_page` | `setup/mixer/tail` | [setup/mixer/tail.md](../pages/setup/mixer/tail.md) | `lockedWhileArmed = true` |
 | Setup &rsaquo; Mixer &rsaquo; Trims | `trims` | `setup_mixer_trims_page` | `setup/mixer/trims` | [setup/mixer/trims.md](../pages/setup/mixer/trims.md) | `lockedWhileArmed = true` |
@@ -513,7 +513,7 @@ Section `configuration`.
 | Setup &rsaquo; ESC & Motors | `esc_motors` | `esc_motors_menu` | menu, 6 entries | &mdash; | &mdash; |
 | Setup &rsaquo; ESC & Motors &rsaquo; Throttle | `throttle` | `setup_esc_motors_throttle_page` | `setup/esc_motors/throttle` | [setup/esc_motors/throttle.md](../pages/setup/esc_motors/throttle.md) | `lockedWhileArmed = true` |
 | Setup &rsaquo; ESC & Motors &rsaquo; Telemetry | `telemetry` | `setup_esc_motors_telemetry_page` | `setup/esc_motors/telemetry` | [setup/esc_motors/telemetry.md](../pages/setup/esc_motors/telemetry.md) | `lockedWhileArmed = true` |
-| Setup &rsaquo; ESC & Motors &rsaquo; RPM | `rpm` | `setup_esc_motors_rpm_page` | `setup/esc_motors/rpm` | **none** | `lockedWhileArmed = true` |
+| Setup &rsaquo; ESC & Motors &rsaquo; RPM | `rpm` | `setup_esc_motors_rpm_page` | `setup/esc_motors/rpm` | [setup/esc_motors/rpm.md](../pages/setup/esc_motors/rpm.md) | `lockedWhileArmed = true` |
 | Setup &rsaquo; ESC & Motors &rsaquo; ESC Tools | `esc_tools` | `esc_tools_menu` | menu, 11 entries | &mdash; | `lockedWhileArmed = true` |
 | Setup &rsaquo; ESC & Motors &rsaquo; ESC Tools &rsaquo; AM32 | `am32` | `setup_esc_motors_esc_tools_am32_page` | `setup/esc_motors/esc_tools/escmfg/am32` | [setup/esc_motors/esc_tools/escmfg/am32.md](../pages/setup/esc_motors/esc_tools/escmfg/am32.md) | `enabledWhen = "escProtoAm32"`, `lockedWhileArmed = true` |
 | Setup &rsaquo; ESC & Motors &rsaquo; ESC Tools &rsaquo; BLHeli_S | `blheli_s` | `setup_esc_motors_esc_tools_blheli_s_page` | `setup/esc_motors/esc_tools/escmfg/blheli_s` | [setup/esc_motors/esc_tools/escmfg/blheli_s.md](../pages/setup/esc_motors/esc_tools/escmfg/blheli_s.md) | `enabledWhen = "escProto1"`, `lockedWhileArmed = true` |
@@ -526,7 +526,7 @@ Section `configuration`.
 | Setup &rsaquo; ESC & Motors &rsaquo; ESC Tools &rsaquo; XDFly | `xdfly` | `setup_esc_motors_esc_tools_xdfly_page` | `setup/esc_motors/esc_tools/escmfg/xdfly` | [setup/esc_motors/esc_tools/escmfg/xdfly.md](../pages/setup/esc_motors/esc_tools/escmfg/xdfly.md) | `enabledWhen = "escProto12"`, `lockedWhileArmed = true` |
 | Setup &rsaquo; ESC & Motors &rsaquo; ESC Tools &rsaquo; YGE | `yge` | `setup_esc_motors_esc_tools_yge_page` | `setup/esc_motors/esc_tools/escmfg/yge` | [setup/esc_motors/esc_tools/escmfg/yge.md](../pages/setup/esc_motors/esc_tools/escmfg/yge.md) | `enabledWhen = "escProto9"`, `lockedWhileArmed = true` |
 | Setup &rsaquo; ESC & Motors &rsaquo; ESC Tools &rsaquo; ZTW | `ztw` | `setup_esc_motors_esc_tools_ztw_page` | `setup/esc_motors/esc_tools/escmfg/ztw` | [setup/esc_motors/esc_tools/escmfg/ztw.md](../pages/setup/esc_motors/esc_tools/escmfg/ztw.md) | `enabledWhen = "escProto7"`, `lockedWhileArmed = true` |
-| Setup &rsaquo; ESC & Motors &rsaquo; Motor Override | `motor_override` | `setup_esc_motors_motor_override_page` | `setup/esc_motors/motor_override` | **none** | `minApiVersion = { 12, 0, 9 }`, `lockedWhileArmed = true` |
+| Setup &rsaquo; ESC & Motors &rsaquo; Motor Override | `motor_override` | `setup_esc_motors_motor_override_page` | `setup/esc_motors/motor_override` | [setup/esc_motors/motor_override.md](../pages/setup/esc_motors/motor_override.md) | `minApiVersion = { 12, 0, 9 }`, `lockedWhileArmed = true` |
 | Setup &rsaquo; ESC & Motors &rsaquo; SRXL2 ESC | `srxl2` | `setup_esc_motors_srxl2_page` | `setup/esc_motors/srxl2` | [setup/esc_motors/srxl2.md](../pages/setup/esc_motors/srxl2.md) | `minApiVersion = { 12, 0, 10 }`, `enabledWhen = "escProto14"`, `lockedWhileArmed = true` |
 | Setup &rsaquo; Governor | `governor` | `governor_menu` | menu, 4 entries | &mdash; | &mdash; |
 | Setup &rsaquo; Governor &rsaquo; General | `general` | `setup_governor_general_page` | `setup/governor/general` | [setup/governor/general.md](../pages/setup/governor/general.md) | `lockedWhileArmed = true` |

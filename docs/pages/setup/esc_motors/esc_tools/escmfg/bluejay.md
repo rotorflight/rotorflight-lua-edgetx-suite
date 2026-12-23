@@ -18,6 +18,10 @@ firmware does not have is not shown.
 Lit only while the flight controller reports this ESC telemetry protocol. Read-only while
 the model is armed.
 
+Save requests a fresh flight-controller UID before sending the ESC parameter block. A changed
+or unanswered known UID refuses the write. A controller that has never identified itself may
+continue only on its original uninterrupted connection. Reload or reopen the page to try again.
+
 ## Settings
 
 Option names are shown in the radio's language; maker abbreviations such as CW/CCW and BEC remain in English as in the maker's software.
@@ -100,9 +104,8 @@ is read and written.
 - Leaving the page drops what the ESC answered -- the block, its firmware and version, and
   the values in the list -- so the next visit shows nothing until its own read lands.
 - The ESC is read when the page opens. Switching *ESC Target* reads the newly chosen ESC;
-  switching *Section* does not. Replies for another target are ignored. Until a read succeeds
-  for the selected target, its initial values and no model name are shown, unless switching
-  back to a target whose read is still cached within the same page visit.
+  switching *Section* does not. Replies for another target are ignored. A target whose
+  read does not succeed shows no settings, but that they could not be read.
 
 ## Related
 

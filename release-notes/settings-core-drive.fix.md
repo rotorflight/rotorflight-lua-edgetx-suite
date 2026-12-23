@@ -1,0 +1,9 @@
+- **Governor setup, Mixer, Servos, Throttle, RPM, ESC telemetry and the ESC Tools use the shared core for their settings**:
+  - ESC settings and live overrides of the mixer, the servos and the motors ask which flight controller is connected before they write, and end when the connection changes.
+  - An ESC that does not answer, or is another maker's, is said to be unread; before, the page showed its starting values.
+  - A YGE block that arrived cut short is not written back; the missing settings would have gone to the ESC as zero.
+  - OMP, XDFly and ZTW, whose ESCs have the same settings, share one page.
+  - On AM32, BLHeli_S and Bluejay, *Reload* during a save no longer leaves the page on *Saving*.
+  - A live override that the radio's instruction limit stopped at its start can be switched on again.
+  - Remembering or clearing an ESC current limit keeps newer settings in the model's file.
+  - The Servos pages read one servo at a time only (`setup/servos`). The branch for older firmware, which the suite does not connect to, is gone; its reply would be too long for Rotorflight 4.6 with bus servos.

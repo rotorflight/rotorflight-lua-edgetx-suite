@@ -47,100 +47,6 @@
   "src/rfsuite/app/pages/settings/dashboard/theme_load.lua": {
     "loading-view": 1
   },
-  "src/rfsuite/app/pages/setup/esc_motors/esc_tools/escmfg/am32/page.lua": {
-    "loading-view": 2,
-    "save-notice": 1
-  },
-  "src/rfsuite/app/pages/setup/esc_motors/esc_tools/escmfg/blheli_s/page.lua": {
-    "loading-view": 2,
-    "save-notice": 1
-  },
-  "src/rfsuite/app/pages/setup/esc_motors/esc_tools/escmfg/bluejay/page.lua": {
-    "loading-view": 2,
-    "save-notice": 1
-  },
-  "src/rfsuite/app/pages/setup/esc_motors/esc_tools/escmfg/flrtr/page.lua": {
-    "loading-view": 2,
-    "save-notice": 1
-  },
-  "src/rfsuite/app/pages/setup/esc_motors/esc_tools/escmfg/hw5/page.lua": {
-    "loading-view": 2,
-    "save-notice": 1
-  },
-  "src/rfsuite/app/pages/setup/esc_motors/esc_tools/escmfg/omp/page.lua": {
-    "loading-view": 2,
-    "save-notice": 1
-  },
-  "src/rfsuite/app/pages/setup/esc_motors/esc_tools/escmfg/scorp/page.lua": {
-    "loading-view": 2,
-    "save-notice": 1
-  },
-  "src/rfsuite/app/pages/setup/esc_motors/esc_tools/escmfg/xdfly/page.lua": {
-    "loading-view": 2,
-    "save-notice": 1
-  },
-  "src/rfsuite/app/pages/setup/esc_motors/esc_tools/escmfg/yge/page.lua": {
-    "loading-view": 2,
-    "save-notice": 1
-  },
-  "src/rfsuite/app/pages/setup/esc_motors/esc_tools/escmfg/ztw/page.lua": {
-    "loading-view": 2,
-    "save-notice": 1
-  },
-  "src/rfsuite/app/pages/setup/esc_motors/motor_override/page.lua": {
-    "loading-view": 1,
-    "read-failed": 1
-  },
-  "src/rfsuite/app/pages/setup/esc_motors/rpm/page.lua": {
-    "loading-view": 1,
-    "save-notice": 1
-  },
-  "src/rfsuite/app/pages/setup/esc_motors/srxl2/page.lua": {
-    "loading-view": 1,
-    "read-failed": 1,
-    "save-notice": 2
-  },
-  "src/rfsuite/app/pages/setup/esc_motors/telemetry/page.lua": {
-    "loading-view": 1,
-    "save-notice": 1
-  },
-  "src/rfsuite/app/pages/setup/esc_motors/throttle/page.lua": {
-    "loading-view": 1,
-    "save-notice": 1
-  },
-  "src/rfsuite/app/pages/setup/governor/curves/page.lua": {
-    "loading-view": 1,
-    "save-notice": 1
-  },
-  "src/rfsuite/app/pages/setup/governor/filters/page.lua": {
-    "loading-view": 1,
-    "save-notice": 1
-  },
-  "src/rfsuite/app/pages/setup/governor/general/page.lua": {
-    "loading-view": 1,
-    "read-failed": 1,
-    "save-notice": 1
-  },
-  "src/rfsuite/app/pages/setup/governor/time/page.lua": {
-    "loading-view": 1,
-    "save-notice": 1
-  },
-  "src/rfsuite/app/pages/setup/mixer/swash/page.lua": {
-    "loading-view": 1,
-    "save-notice": 1
-  },
-  "src/rfsuite/app/pages/setup/mixer/swashgeometry/page.lua": {
-    "loading-view": 1,
-    "save-notice": 1
-  },
-  "src/rfsuite/app/pages/setup/mixer/tail/page.lua": {
-    "loading-view": 1,
-    "save-notice": 1
-  },
-  "src/rfsuite/app/pages/setup/mixer/trims/page.lua": {
-    "loading-view": 1,
-    "save-notice": 1
-  },
   "src/rfsuite/app/pages/setup/model/page.lua": {
     "loading-view": 1,
     "read-failed": 1,
@@ -158,14 +64,6 @@
     "save-notice": 4
   },
   "src/rfsuite/app/pages/setup/power/sources/page.lua": {
-    "loading-view": 1,
-    "save-notice": 1
-  },
-  "src/rfsuite/app/pages/setup/servos/bus/page.lua": {
-    "loading-view": 1,
-    "save-notice": 1
-  },
-  "src/rfsuite/app/pages/setup/servos/pwm/page.lua": {
     "loading-view": 1,
     "save-notice": 1
   },
