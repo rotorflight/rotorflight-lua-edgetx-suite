@@ -22,7 +22,13 @@
 --      decodes;
 --   8. the suite's real module loader (lib/require.lua) in front of the decoder, as on the radio: a
 --      decoder that does not load on the first attempt is asked for again one second later, then
---      decodes; with nothing failing it is loaded once.
+--      decodes; with nothing failing it is loaded once;
+--   9. the settings module not loading at the start, as a file that is not there, as a chunk that
+--      raises and as the radio's loadScript raising later on: it is asked for again at most once a
+--      second while the decoder goes on decoding on every cycle; once it loads, the settings are read
+--      and the adjustment teller they switch on runs. Never there: still one ask a second;
+--  10. the logger not loading at the start: asked for again in the same way, and its lines come once
+--      it is there.
 local checks, failures = 0, 0
 local function check(ok, label, detail)
   checks = checks + 1
@@ -45,6 +51,11 @@ local CYCLE = 10 -- getTime() ticks (10 ms each) between two run() calls: 0.1 s
 --                        call itself, unguarded, so the error leaves init())
 --   realRequire          the module loader is the suite's own lib/require.lua (and lib/paths.lua)
 --   noLog                the logger does not load
+--   logLoadFails = n     the first n loads of the logger fail
+--   prefsLoadFails = n   the first n loads of the settings module fail
+--   prefsLoadHow         ...as a "missing" file (default), a chunk that "raises", or, from the second
+--                        load on, loadScript itself raising ("loadScript"; at the start that would end
+--                        the start instead, which is case 7)
 --   teller               adjustment announcements are on, so the teller is loaded
 local function newScript(o)
   o = o or {}
@@ -98,10 +109,15 @@ local function newScript(o)
       return assert(loadfile("src/rfsuite/lib/paths.lua", "t", env))
     end
     if rel == "lib/log.lua" then
-      if o.noLog then return nil end
+      if o.noLog or (o.logLoadFails and h.loads[rel] <= o.logLoadFails) then return nil end
       return function() return Log end
     end
     if rel == "lib/preferences.lua" then
+      if o.prefsLoadFails and h.loads[rel] <= o.prefsLoadFails then
+        if o.prefsLoadHow == "raises" then return function() error("simulated: chunk raised") end end
+        if o.prefsLoadHow == "loadScript" and h.loads[rel] > 1 then error("simulated: not enough memory") end
+        return nil
+      end
       return function() return { load = function() return prefs, true end } end
     end
     if rel == DRAIN then
@@ -270,6 +286,51 @@ do
     tostring(h.loads[DRAIN]) .. "/" .. h.wakeups)
   check(h.count("info", "background decoder load recovered after 1 failure(s)") == 1,
     "real loader, failed load: one recovery line")
+end
+
+-- 9. the settings module not loading at the start
+local PREFS, LOGGER = "lib/preferences.lua", "lib/log.lua"
+for _, how in ipairs({ "missing", "raises", "loadScript" }) do
+  local label = "settings load " .. how
+  local h = newScript({ teller = true, prefsLoadFails = 3, prefsLoadHow = how })
+  runAll(h, 20, label)                       -- init at 0 s, then up to 1.9 s: one more ask
+  check(h.loads[PREFS] == 2, label .. ": asked for at most once a second", h.loads[PREFS])
+  check(h.wakeups == 19 and h.liveness == 19, label .. ": the decoder decodes on every cycle meanwhile",
+    h.wakeups .. "/" .. h.liveness)
+  check(h.tells == 0, label .. ": no teller while the settings are not there", h.tells)
+  check(h.count("warn", "background settings load failed") == 1, label .. ": one warn line")
+  runAll(h, 15, label)                       -- up to 3.4 s: the fourth load succeeds at 3 s
+  check(h.loads[PREFS] == 4, label .. ": loaded once it can be, then not asked for again", h.loads[PREFS])
+  check(h.env.rfsuite and h.env.rfsuite.preferences ~= nil, label .. ": the settings are read")
+  check(h.tells >= 1, label .. ": the teller the settings switch on runs", h.tells)
+  check(h.count("info", "background settings load recovered after 3 failure(s)") == 1, label .. ": one recovery line")
+  check(h.count("warn", "background settings load failed") == 1, label .. ": still one warn line")
+end
+do
+  local h = newScript({ teller = true, prefsLoadFails = math.huge })
+  runAll(h, 101, "settings never there")     -- 10 s
+  check((h.loads[PREFS] or 0) >= 10 and h.loads[PREFS] <= 11, "settings never there: one ask a second", h.loads[PREFS])
+  check(h.wakeups == 100, "settings never there: decoded on every cycle", h.wakeups)
+end
+
+-- 10. the logger not loading at the start
+do
+  local h = newScript({ teller = true, logLoadFails = 2 })
+  runAll(h, 15, "logger load")               -- the start and the ask at 1 s fail
+  check(h.loads[LOGGER] == 2, "logger load: asked for at most once a second", h.loads[LOGGER])
+  check(h.wakeups == 14 and h.tells >= 1, "logger load: decoder and teller run meanwhile", h.wakeups .. "/" .. h.tells)
+  runAll(h, 10, "logger load")               -- loaded at 2 s
+  check(h.loads[LOGGER] == 3, "logger load: loaded, then not asked for again", h.loads[LOGGER])
+  h.drainRaise = true
+  runAll(h, 2, "logger load")
+  check(h.count("warn", "background decoder failed") == 1, "logger load: a failure after that is logged",
+    h.count("warn", "background decoder failed"))
+end
+do
+  local h = newScript({ teller = true })
+  runAll(h, 31, "clean, settings and logger")
+  check(h.loads[PREFS] == 1 and h.loads[LOGGER] == 1, "clean: settings and logger loaded once each",
+    tostring(h.loads[PREFS]) .. "/" .. tostring(h.loads[LOGGER]))
 end
 
 print(string.format("%d checks, %d failures", checks, failures))

@@ -109,8 +109,10 @@ end
 -- formatter as an argument rather than joined into the message here, so building the line cannot
 -- raise outside the pcall, and a line is marked as said only once it went out: with no logger yet,
 -- the next failure tries again.
-local stepFailing = { start = false, decoder = false, teller = false, pass = false, ["decoder load"] = false }
-local stepFailures = { start = 0, decoder = 0, teller = 0, pass = 0, ["decoder load"] = 0 }
+local stepFailing = { start = false, decoder = false, teller = false, pass = false, ["decoder load"] = false,
+  ["settings load"] = false }
+local stepFailures = { start = 0, decoder = 0, teller = 0, pass = 0, ["decoder load"] = 0,
+  ["settings load"] = 0 }
 
 local function stepDone(name, ok, err)
   local failures = stepFailures[name]
@@ -149,6 +151,26 @@ local function loadDrain(now)
   stepDone("decoder load", Drain ~= nil, ok and "not loaded, asked for again every second" or mod)
 end
 
+-- The logger and the settings module, loaded by init() below and asked for again in the same way when
+-- one of them did not load. Kept as missing, the settings would never be read in this state while the
+-- decoder went on: the dashboard then leaves the adjustment announcements to this script, which does not
+-- know that they are switched on. A logger that is missing leaves no line saying so.
+local settingsRetryAt = 0
+
+local function loadSettings(now)
+  settingsRetryAt = now + LOAD_RETRY_SECONDS
+  if not Log then
+    local ok, mod = pcall(loadModule, "lib/log.lua")
+    Log = ok and mod or nil
+    if Log then pcall(Log.emitf, "rfsuite.functions", "info", "background logger loaded after a failed attempt") end
+  end
+  if not Preferences then
+    local ok, mod = pcall(loadModule, "lib/preferences.lua")
+    Preferences = ok and mod or nil
+    stepDone("settings load", Preferences ~= nil, ok and "not loaded, asked for again every second" or mod)
+  end
+end
+
 -- One pass of its own, and no work in it. Every module below pulls in a subtree -- the decoder
 -- table, the CRSF multiplexer, the logger, the audio pack resolver -- and the first turn of a
 -- freshly loaded script is not the turn to drain a backlog on as well.
@@ -168,7 +190,10 @@ local function init()
   -- release across. Said before the first read below, and guarded because an older core has no
   -- such module and this script must still run against it.
   pcall(function() return loadModule("lib/config_store.lua").allowMigration() end)
-  loadDrain(nowSeconds())
+  local now = nowSeconds()
+  settingsRetryAt = now + LOAD_RETRY_SECONDS
+  if not Preferences then stepDone("settings load", false, "not loaded, asked for again every second") end
+  loadDrain(now)
   initialized = true
 end
 
@@ -497,6 +522,7 @@ end
 -- One pass after the start, with the decode and the teller each protected on their own
 -- (stepDone above).
 local function pass(now)
+  if not (Log and Preferences) and now >= settingsRetryAt then loadSettings(now) end
   refreshPreferences(now)
 
   if Drain then
