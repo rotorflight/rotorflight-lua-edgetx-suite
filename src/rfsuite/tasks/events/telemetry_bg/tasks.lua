@@ -238,8 +238,8 @@ function M.reset()
     if Smart and type(Smart.reset) == "function" then
         Smart.reset()
     end
-    if Adjustments and type(Adjustments.reset) == "function" then
-        Adjustments.reset()
+    if Adjustments and type(Adjustments.linkLost) == "function" then
+        Adjustments.linkLost()
     end
 end
 

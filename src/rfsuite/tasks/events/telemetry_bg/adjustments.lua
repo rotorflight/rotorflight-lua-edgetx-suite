@@ -109,6 +109,7 @@ local state = {
   functionChanged = false,
   valueChanged = false,
   changedAt = nil,
+  forgetAtIdle = false,
 }
 
 local function nowSeconds()
@@ -336,6 +337,9 @@ function M.wakeup()
   -- spurious "0" after every one of them.
   if functionId == 0 then
     state.idleSeen = true
+    if state.forgetAtIdle then
+      state.functionId, state.value, state.forgetAtIdle = nil, nil, false
+    end
     return
   end
 
@@ -386,12 +390,24 @@ function M.reset()
   state.functionChanged = false
   state.valueChanged = false
   state.changedAt = nil
-  -- An adjustment still being reported goes as well: the next flight controller's reports have to be
-  -- measured against its own, and one that is still standing then is joined when its row comes again. A
-  -- 0 is kept, since it says that nothing is being adjusted and the next report is the pilot's.
+  state.forgetAtIdle = false
+end
+
+--- The link was lost, so the next one may be another flight controller, or the same flight going on.
+--
+-- The last adjustment is forgotten, and the first one on the next link is announced even where it
+-- repeats it. One that was still being reported as the link went is kept until a 0 is read: reported
+-- unchanged after a dropout it is the same one and says nothing, while a different one is new.
+function M.linkLost()
   local suite = _G.rfsuite
   local report = suite and suite.adjustmentReport
-  if type(report) == "table" and report[1] ~= 0 then suite.adjustmentReport = nil end
+  if type(report) == "table" and report[1] ~= nil and report[1] ~= 0 and state.functionId ~= nil then
+    selection, selectionOwner = nil, nil
+    state.functionChanged, state.valueChanged, state.changedAt = false, false, nil
+    state.forgetAtIdle = true
+    return
+  end
+  M.reset()
 end
 
 if root then root.adjustmentAnnouncer = M end

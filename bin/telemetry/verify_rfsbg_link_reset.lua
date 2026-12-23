@@ -11,9 +11,12 @@
 -- Checked:
 --   * a pack changed: the first adjustment on the new pack is announced, also when it repeats the last
 --     one of the old pack, and also when the link went while that one was still being reported;
---   * the frame counters start again with the new pack, with no gap counted for its first frame;
+--   * the frame counters start again with the new pack, with no gap counted for its first frame,
+--     whatever its number;
 --   * a gap of 1 s changes nothing: no second announcement, the count goes on;
---   * a gap of 3 s in one flight does not announce an adjustment that is still being reported again;
+--   * a gap of 3 s in one flight does not announce an adjustment that is still being reported again,
+--     but one made during the gap is announced;
+--   * a link that goes at the end of a pass that took 3 s is down since then, not since the pass began;
 --   * a pack changed while the radio held the script (a tool was open): announced as well;
 --   * a pass that takes 3 s itself is no such pause: a report still standing is not joined anew;
 --   * the dashboard's own pass (tasks/events/telemetry_bg/tasks.lua), which resets the same teller: a
@@ -67,6 +70,7 @@ local function newWorld(opts)
       playEventFile = function() end, playRawFile = function() end,
       playNumber = function(n) w.spoken[#w.spoken + 1] = n end },
     ["lib/preferences.lua"] = { load = function()
+      if w.slowPreferences then w.ticks, w.slowPreferences, w.rssi = w.ticks + w.slowPreferences, nil, 0 end
       return { audio_events = { adjustment_events = true }, general = { debug_level = "debug" } }, true
     end },
     ["tasks/events/telemetry_bg/smart.lua"] = { wakeup = function() end, reset = function() end },
@@ -121,8 +125,8 @@ local function newWorld(opts)
   end
   -- `s` seconds in which the radio does not call the script.
   function w:paused(s) self.ticks = self.ticks + math.floor(s * 100 + 0.5) end
-  -- A fresh flight controller counts its frames from the start again.
-  function w:newPack() self.frameId = 0 end
+  -- A fresh flight controller counts its frames from the start again, and the first few are missed.
+  function w:newPack() self.frameId = 20 end
   function w:said(n)
     local count = 0
     for i = 1, #self.spoken do if self.spoken[i] == n then count = count + 1 end end
@@ -197,6 +201,33 @@ do
   w:fly(3)
   w:fly(3, 5, 43)
   check(w:said(43) == 1, "a gap of 3 s in one flight: the next adjustment is announced", w:said(43))
+end
+
+for _, widget in ipairs({ false, true }) do
+  local w = newWorld({ widget = widget })
+  firstPack(w)
+  w:lost(3)
+  if widget then w.linkLost() end
+  w:fly(3, 5, 43)
+  check(w:said(43) == 1, (widget and "dashboard, " or "") .. "an adjustment made during a gap of 3 s is announced", w:said(43))
+  w:fly(3)
+  w:fly(3, 5, 43)
+  check(w:said(43) == 2, (widget and "dashboard, " or "") .. "... and is new again after the link was lost once", w:said(43))
+end
+
+do
+  local w = newWorld()
+  firstPack(w)
+  w:fly(3)
+  -- One pass at a time, up to the one whose settings read takes 3 s and ends with the link gone.
+  w.slowPreferences = 300
+  for _ = 1, 700 do
+    if not w.slowPreferences then break end
+    w:fly(PASS_TICKS / 100)
+  end
+  check(w.slowPreferences == nil, "control: a settings read took 3 s")
+  w:lost(1)
+  check(w:resets() == 0, "a link lost during a pass of 3 s: not yet down for 2 s", w:resets())
 end
 
 for _, standing in ipairs({ false, true }) do

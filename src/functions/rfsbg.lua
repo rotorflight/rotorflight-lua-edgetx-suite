@@ -516,7 +516,7 @@ local function linkIsDown()
 end
 
 local function resetTeller(why)
-  if Adjustments and type(Adjustments.reset) == "function" then Adjustments.reset() end
+  if Adjustments and type(Adjustments.linkLost) == "function" then Adjustments.linkLost() end
   if Log then pcall(Log.emitf, "rfsuite.functions", "debug", "background: adjustment announcements start afresh, %s", why) end
 end
 
@@ -530,8 +530,10 @@ local function watchLink(now)
     return
   end
   if linkEnded then return end
-  linkDownSince = linkDownSince or now
-  if (now - linkDownSince) < LINK_LOST_SECONDS then return end
+  -- Read here rather than taken from the start of the pass: the settings read before this can take long.
+  local at = nowSeconds()
+  linkDownSince = linkDownSince or at
+  if (at - linkDownSince) < LINK_LOST_SECONDS then return end
   linkEnded = true
   if Drain and type(Drain.reset) == "function" then Drain.reset() end
   resetTeller("the link is down")
