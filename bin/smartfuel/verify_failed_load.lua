@@ -14,6 +14,8 @@
 --   * a module that never loads: at most one ask a second, and what does not need it goes on, also on
 --     a host whose passes come a second or more apart;
 --   * one that never loads does not keep another that failed once from being asked for again;
+--   * lib/api_version.lua loading late on a model that uses the suite's own estimate: the estimate made
+--     so far goes on, it does not start again from the voltage under load;
 --   * a call that asks for a module does nothing else;
 --   * the instruction limit stopping one of the first calls at any point, with every module there and with
 --     one that never loads, and stopping the call in which a late one loads: the fuel is right afterwards.
@@ -36,13 +38,13 @@ local smartChunk = assert(loadfile("src/rfsuite/tasks/events/telemetry_bg/smart.
 local apiChunk, reserveChunk = assert(loadfile("src/rfsuite/" .. API)), assert(loadfile("src/rfsuite/" .. RESERVE))
 
 -- `fails` maps a module to how many of its first loads fail; `step` is the time between two calls.
-local function newWorld(fails, step)
-  local w = { now = 100, step = step or 0.1, loads = {}, readsInLoadCall = 0, lines = {} }
+local function newWorld(fails, step, mode)
+  local w = { voltage = 25.8, now = 100, step = step or 0.1, loads = {}, readsInLoadCall = 0, lines = {} }
   local session = {
     isConnected = true, apiVersion = { 12, 0, 9 },
     battery_config = { batteryCapacity = 5000, batteryCellCount = 6,
       vbatmincellvoltage = 330, vbatmaxcellvoltage = 430, vbatfullcellvoltage = 410 },
-    smartfuel_config = { smartfuel_mode = 1 },
+    smartfuel_config = { smartfuel_mode = mode or 1 },
     modelPreferences = { battery = { smartfuel_source = 1, smartfuel_publish = false, stabilize_delay = 0 } },
   }
   local reads = 0
@@ -50,7 +52,7 @@ local function newWorld(fails, step)
     [SENSORS] = { getValue = function(name)
       reads = reads + 1
       if name == "fuel" then return BOARD_FUEL end
-      if name == "voltage" then return 25.8 end
+      if name == "voltage" then return w.voltage end
       return nil
     end },
     [MSP] = { getState = function() return { lastArmed = false } end },
@@ -128,6 +130,24 @@ do
   local w = newWorld({ [API] = math.huge }):run(20)
   check(w:handed().board ~= true, "control: without the API version the board's own SmartFuel is not used",
     tostring(w:handed().fuel))
+end
+
+do
+  local w = newWorld({ [API] = 20 }, 0.1, 0):run(15)
+  local before = w:handed().fuel
+  check(type(before) == "number" and w.loads[API] < 20, "own estimate, control: made without the API version", before)
+  w.voltage = 21.0
+  local lowest = before
+  for _ = 1, 200 do
+    w:run(0.1)
+    lowest = math.min(lowest, w:handed().fuel or 0)
+  end
+  check(w.loads[API] == 21, "own estimate: the API version came late", w.loads[API])
+  local always = newWorld({}, 0.1, 0):run(15)
+  always.voltage = 21.0
+  always:run(20)
+  check(w:handed().fuel == always:handed().fuel, "own estimate: goes on as if it had been there",
+    tostring(w:handed().fuel) .. " against " .. tostring(always:handed().fuel))
 end
 
 for _, step in ipairs({ 0.1, 1.0, 1.5 }) do

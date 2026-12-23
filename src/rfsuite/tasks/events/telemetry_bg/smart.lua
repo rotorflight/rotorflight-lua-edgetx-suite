@@ -714,8 +714,10 @@ function Smart.wakeup()
   local cfg = getSmartConfig(known)
   if publishes == nil then publishes = cfg.publishSensors end
   local sourceMode = tonumber(cfg.source) or 0
-  local firmwareSource = tonumber(cfg.firmwareSource)
-  local firmwareActive = type(firmwareSource) == "number" and firmwareSource > 0
+  -- No source and a source of 0 are both the suite's own estimate, so one that turns out to be 0 only
+  -- later, with a version that comes late, does not start the estimate again.
+  local firmwareSource = tonumber(cfg.firmwareSource) or 0
+  local firmwareActive = firmwareSource > 0
   local packCapacity = getActivePackCapacity(session, batteryConfig)
   -- A configured count of 0 is the board's auto-detect, and the count it then detects when the pack
   -- is plugged in is its Cel# sensor. That sensor reads nil while the radio is still searching for
