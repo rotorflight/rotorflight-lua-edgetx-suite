@@ -161,14 +161,14 @@ own sensor the model does not have, or that has not arrived, says so instead of 
 that one.
 
 When neither packed sensor has a value, the page shows only the first two rows of each and one line
-below them. Where the model lacks one of the sensors, the line says to run *Discover new sensors* on
+below them. Where the model lacks one of the sensors, the line says to press *Discover new* on
 the model's telemetry page; where it has both and nothing arrives, it says that neither is received.
 
 ## Notes
 
 - **A sensor the model does not have is not read.** The radio creates a telemetry sensor when the
   first value arrives while sensor discovery is on. If the flight controller sends both sensors and
-  the page still says *No sensor*, run *Discover new sensors* on the model's telemetry page.
+  the page still says *No sensor*, press *Discover new* on the model's telemetry page.
 - **Which sensors the flight controller sends is set on the flight controller.** This suite's
   *Telemetry* page (*Configuration* → *Setup* → *Telemetry*) offers *System Status* and *System
   Config* on MSP API 12.10 and later.

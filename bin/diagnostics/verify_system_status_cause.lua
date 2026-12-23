@@ -74,7 +74,7 @@ local function newPage(present, values)
 end
 
 local function has(text, part) return string.find(text, part, 1, true) ~= nil end
-local DISCOVER, NOT_RECEIVED = "Discover new sensors", "is received"
+local DISCOVER, NOT_RECEIVED = "Discover new", "is received"
 
 do
   local text = newPage({}, {}):show(3)
