@@ -1,0 +1,5 @@
+{
+  "id": "settings-store-asked-again",
+  "name": "Settings store loaded at a later try",
+  "commands": ["lua5.3 bin/settings_core/verify_store_asked_again.lua"]
+}

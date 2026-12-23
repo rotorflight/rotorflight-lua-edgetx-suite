@@ -1,12 +1,70 @@
 local M = {}
 
-local function loadModule(path)
+local function loadModule(path, optional)
   if _G.rfsuite and _G.rfsuite.require then
     return _G.rfsuite.require(path)
   end
   local fullPath = _G.rfsuite.paths.core .. "/" .. path
-  local chunk = assert(loadScript(fullPath, "t"))
-  return chunk()
+  local chunk = loadScript(fullPath, "t")
+  if optional and type(chunk) ~= "function" then return nil end
+  return assert(chunk)()
+end
+
+local ModelTarget = nil
+
+-- Read settings from the host's radio preferences or an accepted model-file
+-- snapshot. The caller retains the model target and its read/identity evidence.
+-- A schema supplies the editor's defaults and any field-specific coercion.
+function M.readSettings(prefs, section, fields, config)
+  local source = type(prefs) == "table" and prefs[section]
+  if type(source) ~= "table" then source = {} end
+  if not fields then return source end
+  for _, field in ipairs(fields) do
+    local raw = source[field.key]
+    local value = field.default
+    if field.type == "number" then
+      value = tonumber(raw) or field.default
+    elseif field.type == "string" then
+      local text = tostring(raw or "")
+      value = text ~= "" and text or field.default
+      if field.lower then value = string.lower(value) end
+    elseif raw ~= nil then
+      if field.type == "raw" then value = raw
+      else value = raw == true or raw == "true" or raw == 1 or raw == "1" end
+    end
+    config[field.key] = value
+  end
+  return source
+end
+
+-- A nil preference is an intentional deletion, not an omitted field.
+M.UNSET = {}
+
+function M.reportRadioSave(ctx, ok, reason, modelStore, unconfirmed, other)
+  if ctx and type(ctx.reportSave) == "function" then
+    ctx.reportSave({ ok = ok, preferences = true, reason = reason, modelStore = modelStore,
+      unconfirmed = unconfirmed, other = other })
+  end
+end
+
+-- The editor supplies its own keys and values. Every Save writes the file; a
+-- failed write leaves the editor dirty for another Save.
+-- A caller that already mapped a compound edit can omit the section.
+function M.saveRadio(ctx, ui, section, values, fields, options)
+  -- Compound saves own interrupted-write recovery and the combined outcome.
+  -- Return the writer's answer directly so the owner's recovery can record it.
+  if not section and not ui and options and options.report == false then
+    return ctx.savePreferences(options.radioChanges, options.fcPending)
+  end
+  local path = "lib/settings_core/radio_write.lua"
+  local writer = loadModule(path, true)
+  local root = _G.rfsuite
+  if root.clearModule then root.clearModule(path) end
+  if type(writer) ~= "function" then
+    if not options or options.report ~= false then M.reportRadioSave(ctx, false, "unavailable") end
+    return false, "unavailable", "refused"
+  end
+  return writer(M, ctx, ui, section, values, fields, options)
 end
 
 local Palette = _G.rfsuite and _G.rfsuite.palette or loadModule("ui/palette.lua")
@@ -204,17 +262,20 @@ end
 
 -- A received reply can still be rejected by its parser. Leave the page reloadable, but
 -- never let the defaults left on screen become a write to the flight controller.
--- `readFailed` stays set until the page starts its next read, so a page can draw
--- appendReadFailedNotice in place of values the flight controller never sent.
+-- `readFailed` stays set until the page starts its next read; the host says so in place of values
+-- the flight controller never sent (docs/reference/page-states.md).
 function M.failPageRead(ui)
   if type(ui.runtime) ~= "table" then return end
   ui.runtime.readComplete = false
   ui.runtime.readFailed = true
-  ui.runtime.readPending = false
+  local runtime = _G.__rfsuite_msp_runtime_module
+  if runtime and runtime.notePageFailure then runtime.notePageFailure() end
   ui.loading = false
   if type(ui.runtime.requestRebuild) == "function" then
     ui.runtime.requestRebuild()
   end
+  -- Last: a reply stopped before this is handled again only while its read is pending.
+  ui.runtime.readPending = false
 end
 
 -- What a read-backed page draws instead of its fields once its read has failed: one sentence,
@@ -234,29 +295,46 @@ end
 -- The model whose own settings a page can read and write now: the flight controller's id while the
 -- session holds both the id and that model's settings, nil otherwise. A page that shows such
 -- settings notes this key when it reads them, and saves them for that key only.
+function M.modelTarget(session)
+  if not ModelTarget then ModelTarget = loadModule("lib/settings_core/model_target.lua", true) end
+  if type(ModelTarget) ~= "table" or type(ModelTarget.resolve) ~= "function" then
+    ModelTarget = nil
+    return nil, nil, "unavailable"
+  end
+  return ModelTarget.resolve(session, "connected")
+end
+
 function M.modelStoreKey()
   local session = _G.rfsuite and _G.rfsuite.session
-  if type(session) ~= "table" or type(session.modelPreferences) ~= "table" then return nil end
-  local id = session.mcu_id
-  if type(id) ~= "string" or id == "" then return nil end
-  return id
+  local id, prefs = M.modelTarget(session)
+  if type(prefs) == "table" then return id end
+  return nil
 end
 
 -- Why values read for the key `readFor` must not be saved now, as a token saveFailureReason has a
 -- sentence for; nil when they were read for the model that is there now. "unread" where the flight
 -- controller is identified and its settings are not there, or were not read from the card.
 function M.modelStoreMismatch(readFor)
-  local key = M.modelStoreKey()
   local session = _G.rfsuite and _G.rfsuite.session
-  local id = type(session) == "table" and session.mcu_id
-  local unread = key == nil and type(id) == "string" and id ~= ""
+  local id, prefs, reason = M.modelTarget(session)
+  if reason == "unavailable" then return reason end
+  local key = type(prefs) == "table" and id or nil
+  local unread = reason == "unread"
   if key == readFor and not unread then return nil end
   local Log = _G.rfsuite.Log
   if type(Log) == "table" and type(Log.emit) == "function" then
     pcall(Log.emit, "rfsuite.settings", "save refused: values read for model " .. tostring(readFor)
       .. ", now " .. tostring(key), "warn")
   end
-  return key and "model_changed" or unread and "unread" or "missing_mcu_id"
+  return unread and "unread" or key and "model_changed" or "missing_mcu_id"
+end
+
+-- Whether the radio's settings `prefs` may be written now: true, or false and "unread" where they were
+-- not read from the card (lib/preferences.lua marks them with `loadError`, and its save refuses them).
+-- For a page that writes the radio's file and another store, before the first of the two writes.
+function M.radioSaveReady(prefs)
+  if type(prefs) ~= "table" or prefs.loadError ~= nil then return false, "unread" end
+  return true
 end
 
 -- The reason a pilot reads after "Save failed" when a settings file could not be written. A store
@@ -266,26 +344,32 @@ end
 -- `modelStore` says the answer is about the model's own file (model_preferences.saveByMcuId),
 -- whose "unavailable" (the store module will not load), "unread" (its settings are not read) and "missing_mcu_id" (no board id to
 -- name the model's file by) have sentences of their own, as has "model_changed"
--- (modelStoreMismatch above). The raw answer belongs in the log.
+-- (modelStoreMismatch above). Without it the answer is about the radio's file (lib/preferences.lua
+-- save), whose "unread" (the radio's settings were not read from the card, so nothing was written)
+-- has one too. The raw answer belongs in the log.
 function M.saveFailureReason(i18n, err, modelStore)
   if modelStore and err == "unavailable" then
     return i18n and i18n.t and i18n.t("app.pages.settings_dashboard_settings.model_store_unavailable")
-      or "model settings store not available"
+      or "This model's settings could not be opened for saving, so they were not saved. Close the tool and open it again."
   end
   if modelStore and err == "unread" then
     return i18n and i18n.t and i18n.t("app.pages.settings_dashboard_settings.model_store_unread")
-      or "this model's settings have not been read from the SD card. Reconnect the flight controller, then open this page again"
+      or "This model's settings have not been read from the SD card, so they were not saved. Reconnect the flight controller, then open this page again."
   end
   if modelStore and err == "missing_mcu_id" then
     return i18n and i18n.t and i18n.t("app.pages.settings_dashboard_settings.model_store_missing")
-      or "Connect the flight controller to save this model's settings"
+      or "Connect the flight controller to save this model's settings."
   end
   if modelStore and err == "model_changed" then
     return i18n and i18n.t and i18n.t("app.pages.settings_dashboard_settings.model_store_changed")
-      or "not loaded for the connected model. Open the page again; changes made here can be lost"
+      or "These settings were not loaded for the connected model, so they were not saved. Open the page again; changes made here can be lost."
+  end
+  if not modelStore and err == "unread" then
+    return i18n and i18n.t and i18n.t("app.pages.settings_dashboard_settings.radio_store_unread")
+      or "The radio's settings could not be read from the SD card, so nothing was saved. Close the tool and open it again."
   end
   return i18n and i18n.t and i18n.t("app.pages.settings_dashboard_settings.store_write_failed")
-    or "the settings file could not be written to the SD card"
+    or "The settings file could not be written to the SD card."
 end
 
 -- Shared teardown helper for page modules.

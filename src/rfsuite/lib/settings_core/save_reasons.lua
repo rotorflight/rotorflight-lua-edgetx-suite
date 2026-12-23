@@ -10,6 +10,7 @@
 -- sentence(reason): the standalone sentence for the reason.
 -- message(o): the replacement sentence for a refused reportSave outcome with a bare token,
 --   "MSP write failed", or a named `o.reason`. Returns nil to keep the page's message.
+--   `o.fallback` stands in for the generic sentence where the reason has none of its own.
 --   The caller's outcome is never modified.
 local M = {}
 
@@ -22,6 +23,15 @@ local pipeline = {
   -- Ended by the identity read before any write (tasks/msp/save_pipeline.lua queueIdentity).
   fc_unanswered = "@i18n(app.save_reason.fc_unanswered)@",
   other_board = "@i18n(app.save_reason.other_board)@",
+  read_required = "@i18n(app.save.read_required)@",
+  cancelled = "@i18n(app.save_reason.cancelled)@",
+  page_changed = "@i18n(app.save.page_changed)@",
+  loaded_data_missing = "@i18n(app.save.read_required)@",
+  read_failed = "@i18n(app.read_failed)@",
+  -- A write outside the pipeline (tasks/msp/page_identity.lua queueVerifiedPageWrite).
+  write_unconfirmed = "@i18n(app.save_reason.write_unconfirmed)@",
+  write_refused = "@i18n(app.save_reason.write_refused)@",
+  write_not_sent = "@i18n(app.save_reason.write_not_sent)@",
   -- Ended before the first write because the active profile is no longer the one the page read.
   profile_changed = "@i18n(app.save.profile_changed)@"
 }
@@ -32,6 +42,18 @@ end
 
 function M.message(o)
   if o.ok == true then return nil end
+  if o.preferences then
+    if o.unconfirmed then return "@i18n(app.save.radio_unconfirmed)@" end
+    if o.modelStore then
+      if o.reason == "unavailable" then return "@i18n(app.pages.settings_dashboard_settings.model_store_unavailable)@" end
+      if o.reason == "unread" then return "@i18n(app.pages.settings_dashboard_settings.model_store_unread)@" end
+      if o.reason == "missing_mcu_id" then return "@i18n(app.pages.settings_dashboard_settings.model_store_missing)@" end
+      if o.reason == "model_changed" then return "@i18n(app.pages.settings_dashboard_settings.model_store_changed)@" end
+    elseif o.reason == "unread" then
+      return "@i18n(app.pages.settings_dashboard_settings.radio_store_unread)@"
+    end
+    return "@i18n(app.pages.settings_dashboard_settings.store_write_failed)@"
+  end
   local reason = o.reason
   if type(reason) ~= "string" then
     local message = o.message
@@ -46,7 +68,7 @@ function M.message(o)
   if message == UNKNOWN and type(Log) == "table" and type(Log.emit) == "function" then
     Log.emit("rfsuite.save", "save notice: no sentence for " .. reason, "warn")
   end
-  return message
+  return message == UNKNOWN and o.fallback or message
 end
 
 return M

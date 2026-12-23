@@ -40,6 +40,11 @@ local FC = assert(loadfile("bin/accounting/stubs/fc.lua"))()
 Stubs.clearCard()
 Stubs.install("."); FC.install(Stubs); Stubs.reset(); FC.reset()
 Stubs.installTool()
+-- The Telemetry page draws its groups from an accepted record.
+for _, name in ipairs({ "telemetry_config", "rx_config" }) do
+  local api = assert(loadfile("src/rfsuite/tasks/msp/api/" .. name .. ".lua"))()
+  FC.replies[api.command] = api.simulatorResponse
+end
 
 local Home = assert(loadfile("src/rfsuite/ui/home.lua"))()
 Home.init({})

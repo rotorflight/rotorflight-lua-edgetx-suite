@@ -1,0 +1,364 @@
+{
+  "src/rfsuite/app/pages/alerts_setup/page.lua": {
+    "save-notice": 1
+  },
+  "src/rfsuite/app/pages/developer/api_tester/page.lua": {
+    "loading-view": 1
+  },
+  "src/rfsuite/app/pages/developer/developer_settings/page.lua": {
+    "save-notice": 2
+  },
+  "src/rfsuite/app/pages/developer/msp_experiments/page.lua": {
+    "loading-view": 1
+  },
+  "src/rfsuite/app/pages/flight_tuning/advanced/filters/page.lua": {
+    "loading-view": 1,
+    "save-notice": 1
+  },
+  "src/rfsuite/app/pages/flight_tuning/advanced/main_rotor/page.lua": {
+    "loading-view": 1,
+    "save-notice": 1
+  },
+  "src/rfsuite/app/pages/flight_tuning/advanced/pid_bandwidth/page.lua": {
+    "loading-view": 1,
+    "save-notice": 1
+  },
+  "src/rfsuite/app/pages/flight_tuning/advanced/pid_controller/page.lua": {
+    "loading-view": 1,
+    "save-notice": 1
+  },
+  "src/rfsuite/app/pages/flight_tuning/advanced/rates_advanced/advanced/page.lua": {
+    "loading-view": 1,
+    "save-notice": 1
+  },
+  "src/rfsuite/app/pages/flight_tuning/advanced/rates_advanced/cyclic_behaviour/page.lua": {
+    "loading-view": 1,
+    "save-notice": 1
+  },
+  "src/rfsuite/app/pages/flight_tuning/advanced/rates_advanced/table/page.lua": {
+    "loading-view": 1,
+    "save-notice": 3
+  },
+  "src/rfsuite/app/pages/flight_tuning/advanced/rescue/page.lua": {
+    "loading-view": 1,
+    "save-notice": 1
+  },
+  "src/rfsuite/app/pages/flight_tuning/advanced/tail_rotor/page.lua": {
+    "loading-view": 1,
+    "save-notice": 1
+  },
+  "src/rfsuite/app/pages/flight_tuning/governor/page.lua": {
+    "loading-view": 1,
+    "save-notice": 1
+  },
+  "src/rfsuite/app/pages/flight_tuning/pids/page.lua": {
+    "loading-view": 1,
+    "save-notice": 1
+  },
+  "src/rfsuite/app/pages/flight_tuning/rates/page.lua": {
+    "loading-view": 1,
+    "save-notice": 1
+  },
+  "src/rfsuite/app/pages/flight_tuning/tune_advisor/page.lua": {
+    "save-notice": 1
+  },
+  "src/rfsuite/app/pages/lib/async_load_ui.lua": {
+    "loading-view": 1
+  },
+  "src/rfsuite/app/pages/logs/page.lua": {
+    "loading-view": 4
+  },
+  "src/rfsuite/app/pages/settings/audio/events/category_page.lua": {
+    "save-notice": 2
+  },
+  "src/rfsuite/app/pages/settings/audio/volume/page.lua": {
+    "save-notice": 2
+  },
+  "src/rfsuite/app/pages/settings/common.lua": {
+    "read-failed": 1,
+    "save-notice": 1
+  },
+  "src/rfsuite/app/pages/settings/dashboard/inflight/page.lua": {
+    "loading-view": 5,
+    "save-notice": 2
+  },
+  "src/rfsuite/app/pages/settings/dashboard/keys/page.lua": {
+    "save-notice": 2
+  },
+  "src/rfsuite/app/pages/settings/dashboard/overrides/page.lua": {
+    "loading-view": 1,
+    "save-notice": 2
+  },
+  "src/rfsuite/app/pages/settings/dashboard/quick_menu/page.lua": {
+    "save-notice": 2
+  },
+  "src/rfsuite/app/pages/settings/dashboard/settings/page.lua": {
+    "save-notice": 5
+  },
+  "src/rfsuite/app/pages/settings/dashboard/standby/page.lua": {
+    "save-notice": 3
+  },
+  "src/rfsuite/app/pages/settings/dashboard/theme/page.lua": {
+    "save-notice": 2
+  },
+  "src/rfsuite/app/pages/settings/dashboard/theme_load.lua": {
+    "loading-view": 1
+  },
+  "src/rfsuite/app/pages/setup/accelerometer/page.lua": {
+    "loading-view": 3,
+    "save-notice": 1
+  },
+  "src/rfsuite/app/pages/setup/alignment/page.lua": {
+    "loading-view": 1,
+    "save-notice": 1
+  },
+  "src/rfsuite/app/pages/setup/configuration/page.lua": {
+    "loading-view": 1,
+    "save-notice": 1
+  },
+  "src/rfsuite/app/pages/setup/controls/adjustments/page.lua": {
+    "loading-view": 2,
+    "save-notice": 1
+  },
+  "src/rfsuite/app/pages/setup/controls/beepers/configuration/page.lua": {
+    "loading-view": 1,
+    "save-notice": 1
+  },
+  "src/rfsuite/app/pages/setup/controls/beepers/dshot/page.lua": {
+    "loading-view": 1,
+    "save-notice": 1
+  },
+  "src/rfsuite/app/pages/setup/controls/blackbox/configuration/page.lua": {
+    "loading-view": 1,
+    "save-notice": 1
+  },
+  "src/rfsuite/app/pages/setup/controls/blackbox/logging/page.lua": {
+    "loading-view": 1,
+    "save-notice": 1
+  },
+  "src/rfsuite/app/pages/setup/controls/blackbox/status/page.lua": {
+    "loading-view": 1
+  },
+  "src/rfsuite/app/pages/setup/controls/failsafe/page.lua": {
+    "loading-view": 1,
+    "save-notice": 1
+  },
+  "src/rfsuite/app/pages/setup/controls/modes/page.lua": {
+    "loading-view": 2,
+    "read-failed": 1,
+    "save-notice": 1
+  },
+  "src/rfsuite/app/pages/setup/controls/stats/page.lua": {
+    "loading-view": 1,
+    "save-notice": 1
+  },
+  "src/rfsuite/app/pages/setup/esc_motors/esc_tools/escmfg/am32/page.lua": {
+    "loading-view": 2,
+    "save-notice": 1
+  },
+  "src/rfsuite/app/pages/setup/esc_motors/esc_tools/escmfg/blheli_s/page.lua": {
+    "loading-view": 2,
+    "save-notice": 1
+  },
+  "src/rfsuite/app/pages/setup/esc_motors/esc_tools/escmfg/bluejay/page.lua": {
+    "loading-view": 2,
+    "save-notice": 1
+  },
+  "src/rfsuite/app/pages/setup/esc_motors/esc_tools/escmfg/flrtr/page.lua": {
+    "loading-view": 2,
+    "save-notice": 1
+  },
+  "src/rfsuite/app/pages/setup/esc_motors/esc_tools/escmfg/hw5/page.lua": {
+    "loading-view": 2,
+    "save-notice": 1
+  },
+  "src/rfsuite/app/pages/setup/esc_motors/esc_tools/escmfg/omp/page.lua": {
+    "loading-view": 2,
+    "save-notice": 1
+  },
+  "src/rfsuite/app/pages/setup/esc_motors/esc_tools/escmfg/scorp/page.lua": {
+    "loading-view": 2,
+    "save-notice": 1
+  },
+  "src/rfsuite/app/pages/setup/esc_motors/esc_tools/escmfg/xdfly/page.lua": {
+    "loading-view": 2,
+    "save-notice": 1
+  },
+  "src/rfsuite/app/pages/setup/esc_motors/esc_tools/escmfg/yge/page.lua": {
+    "loading-view": 2,
+    "save-notice": 1
+  },
+  "src/rfsuite/app/pages/setup/esc_motors/esc_tools/escmfg/ztw/page.lua": {
+    "loading-view": 2,
+    "save-notice": 1
+  },
+  "src/rfsuite/app/pages/setup/esc_motors/motor_override/page.lua": {
+    "loading-view": 1,
+    "read-failed": 1
+  },
+  "src/rfsuite/app/pages/setup/esc_motors/rpm/page.lua": {
+    "loading-view": 1,
+    "save-notice": 1
+  },
+  "src/rfsuite/app/pages/setup/esc_motors/srxl2/page.lua": {
+    "loading-view": 1,
+    "read-failed": 1,
+    "save-notice": 2
+  },
+  "src/rfsuite/app/pages/setup/esc_motors/telemetry/page.lua": {
+    "loading-view": 1,
+    "save-notice": 1
+  },
+  "src/rfsuite/app/pages/setup/esc_motors/throttle/page.lua": {
+    "loading-view": 1,
+    "save-notice": 1
+  },
+  "src/rfsuite/app/pages/setup/governor/curves/page.lua": {
+    "loading-view": 1,
+    "save-notice": 1
+  },
+  "src/rfsuite/app/pages/setup/governor/filters/page.lua": {
+    "loading-view": 1,
+    "save-notice": 1
+  },
+  "src/rfsuite/app/pages/setup/governor/general/page.lua": {
+    "loading-view": 1,
+    "read-failed": 1,
+    "save-notice": 1
+  },
+  "src/rfsuite/app/pages/setup/governor/time/page.lua": {
+    "loading-view": 1,
+    "save-notice": 1
+  },
+  "src/rfsuite/app/pages/setup/gps/page.lua": {
+    "loading-view": 1,
+    "read-failed": 1,
+    "save-notice": 2
+  },
+  "src/rfsuite/app/pages/setup/mixer/swash/page.lua": {
+    "loading-view": 1,
+    "save-notice": 1
+  },
+  "src/rfsuite/app/pages/setup/mixer/swashgeometry/page.lua": {
+    "loading-view": 1,
+    "save-notice": 1
+  },
+  "src/rfsuite/app/pages/setup/mixer/tail/page.lua": {
+    "loading-view": 1,
+    "save-notice": 1
+  },
+  "src/rfsuite/app/pages/setup/mixer/trims/page.lua": {
+    "loading-view": 1,
+    "save-notice": 1
+  },
+  "src/rfsuite/app/pages/setup/model/page.lua": {
+    "loading-view": 1,
+    "read-failed": 1,
+    "save-notice": 1
+  },
+  "src/rfsuite/app/pages/setup/ports/page.lua": {
+    "loading-view": 1,
+    "save-notice": 1
+  },
+  "src/rfsuite/app/pages/setup/power/alerts/page.lua": {
+    "save-notice": 2
+  },
+  "src/rfsuite/app/pages/setup/power/battery/page.lua": {
+    "loading-view": 1,
+    "save-notice": 4
+  },
+  "src/rfsuite/app/pages/setup/power/smartfuel/page.lua": {
+    "loading-view": 1,
+    "save-notice": 4
+  },
+  "src/rfsuite/app/pages/setup/power/sources/page.lua": {
+    "loading-view": 1,
+    "save-notice": 1
+  },
+  "src/rfsuite/app/pages/setup/radio_config/page.lua": {
+    "loading-view": 1,
+    "save-notice": 1
+  },
+  "src/rfsuite/app/pages/setup/servos/bus/page.lua": {
+    "loading-view": 1,
+    "save-notice": 1
+  },
+  "src/rfsuite/app/pages/setup/servos/pwm/page.lua": {
+    "loading-view": 1,
+    "save-notice": 1
+  },
+  "src/rfsuite/app/pages/setup/telemetry/page.lua": {
+    "loading-view": 1,
+    "save-notice": 2
+  },
+  "src/rfsuite/app/pages/tools/copy_profiles/page.lua": {
+    "save-notice": 1
+  },
+  "src/rfsuite/app/pages/tools/diagnostics/elrs_link/page.lua": {
+    "loading-view": 1
+  },
+  "src/rfsuite/app/pages/tools/diagnostics/fblsensors/page.lua": {
+    "loading-view": 1
+  },
+  "src/rfsuite/app/pages/tools/diagnostics/fblstatus/page.lua": {
+    "loading-view": 1
+  },
+  "src/rfsuite/app/pages/tools/diagnostics/info/page.lua": {
+    "loading-view": 1
+  },
+  "src/rfsuite/app/pages/tools/diagnostics/smartfuel/page.lua": {
+    "loading-view": 1
+  },
+  "src/rfsuite/app/pages/tools/diagnostics/validate_sensors/page.lua": {
+    "loading-view": 1
+  },
+  "src/rfsuite/app/pages/tools/flight_log/page.lua": {
+    "loading-view": 1,
+    "save-notice": 1
+  },
+  "src/rfsuite/app/pages/tools/select_profile/page.lua": {
+    "save-notice": 1
+  },
+  "src/rfsuite/app/pages/wizards/card_flow.lua": {
+    "save-notice": 1
+  },
+  "src/rfsuite/widgets/dashboard/themes/@aerc-n/configure.lua": {
+    "save-notice": 2
+  },
+  "src/rfsuite/widgets/dashboard/themes/@aerc/configure.lua": {
+    "save-notice": 2
+  },
+  "src/rfsuite/widgets/dashboard/themes/@kevd/configure.lua": {
+    "save-notice": 2
+  },
+  "src/rfsuite/widgets/dashboard/themes/@kse4/configure.lua": {
+    "save-notice": 2
+  },
+  "src/rfsuite/widgets/dashboard/themes/@kse5/configure.lua": {
+    "save-notice": 2
+  },
+  "src/rfsuite/widgets/dashboard/themes/@rt-rc-n/configure.lua": {
+    "save-notice": 2
+  },
+  "src/rfsuite/widgets/dashboard/themes/@rt-rc/configure.lua": {
+    "save-notice": 2
+  },
+  "src/rfsuite/widgets/dashboard/themes/@srb-rc/configure.lua": {
+    "save-notice": 2
+  },
+  "src/rfsuite/widgets/dashboard/themes/deck/configure.lua": {
+    "save-notice": 2
+  },
+  "src/rfsuite/widgets/dashboard/themes/default/configure.lua": {
+    "save-notice": 2
+  },
+  "src/rfsuite/widgets/dashboard/themes/grid/configure.lua": {
+    "save-notice": 2
+  },
+  "src/rfsuite/widgets/dashboard/themes/rfstatus/configure.lua": {
+    "save-notice": 2
+  },
+  "src/rfsuite/widgets/dashboard/themes/urban/configure.lua": {
+    "save-notice": 2
+  }
+}

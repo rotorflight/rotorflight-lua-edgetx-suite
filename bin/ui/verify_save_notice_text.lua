@@ -225,17 +225,53 @@ check(shows(Stubs, "app.save.failed_message"), "nothing sent: the plain failure 
 check(not showsExactly(Stubs, "@i18n(app.save.restart)@"), "nothing sent: no restart offered")
 check(#buttons() == 1, "nothing sent: one button", #buttons())
 
-for _, reason in ipairs({ "profile_changed", "other_board", "fc_unanswered" }) do
+for reason, key in pairs({ profile_changed = "app.save.profile_changed", other_board = "app.save_reason.other_board",
+  fc_unanswered = "app.save_reason.fc_unanswered" }) do
   local progress = failedAfterWrite(false)
   progress.result.reason = reason
   draw(progress)
-  local key = reason == "profile_changed" and "app.save." or "app.save_reason."
-  check(shows(Stubs, key .. reason), reason .. ": the specific translated notice is drawn")
+  check(shows(Stubs, key), reason .. ": the specific translated notice is drawn")
   check(not shows(Stubs, "app.save.failed_message"), reason .. ": the generic failure is not drawn")
   check(#buttons() == 1, reason .. ": no restart is offered")
 end
 
+do
+  local progress = failedAfterWrite(false)
+  progress.result.reason = "read_required"
+  draw(progress)
+  check(shows(Stubs, "app.save.identity_read_required"), "late UID, nothing sent: read the identified controller again")
+  check(not showsExactly(Stubs, "@i18n(app.save.restart)@"), "late UID, nothing sent: no restart offered")
+  progress.result.sentAny = true
+  draw(progress)
+  check(shows(Stubs, "app.save.failed_running"), "late UID after a write: possible running values reported")
+  check(not shows(Stubs, "app.save.identity_read_required"), "late UID after a write: the no-write notice is not shown")
+end
+
 -- The commit went out and its answer was lost: the settings may be stored, so the title does not say they are not.
+do
+  local applied = failedAfterWrite(true)
+  applied.status = "done"
+  applied.result.status = "done"
+  applied.result.applyOnly, applied.result.applied = true, true
+  draw(applied)
+  check(shows(Stubs, "app.save.applied_title") and shows(Stubs, "app.save.applied_message"),
+    "volatile apply: confirmed changes have an Applied notice")
+  check(not shows(Stubs, "app.save.saved_title") and not shows(Stubs, "app.save.done_message"),
+    "volatile apply: no claim that settings were stored")
+  applied.status, applied.result.status = "failed", "failed"
+  applied.result.applied = nil
+  draw(applied)
+  check(shows(Stubs, "app.save.apply_failed_running"), "volatile partial apply: possible running values reported")
+  check(#buttons() == 1 and not showsExactly(Stubs, "@i18n(app.save.restart)@"),
+    "volatile partial apply: no restart offered")
+  applied.result.sentAny, applied.result.reason = false, "other_board"
+  draw(applied)
+  check(shows(Stubs, "app.save.apply_other_board"), "volatile apply: different controller notice")
+  applied.result.reason = "fc_unanswered"
+  draw(applied)
+  check(shows(Stubs, "app.save.apply_fc_unanswered"), "volatile apply: unanswered controller notice")
+end
+
 do
   local progress = failedAfterWrite(true)
   progress.result.commitSent = true
@@ -346,6 +382,117 @@ check(state.restartOfferGate == "uncertain", "no arming module: the gate reads u
 replaceUpvalue(buildUI, "armedState", realArmedState)
 draw(failedAfterWrite(true))
 check(showsExactly(Stubs, "@i18n(app.save.restart)@"), "arming module back: the restart is offered again (control)")
+
+-- Mixed SD-card and FC outcomes must fit without shortening the message to an ellipsis. Use the
+-- checked-in EdgeTX colour font advances, not the accounting stub's fixed character widths.
+-- The same real home and loading overlay used above draw every translated notice.
+local fontWidths = assert(loadfile(root .. "/bin/dashboard/edgetx_font_widths.lua"))()
+local saveText = assert(find(buildUI, "SAVE_TEXT"), "save translations missing")
+local oldSizeText, oldW, oldH = lcd.sizeText, LCD_W, LCD_H
+local oldPossible = pipeline.restartPossible
+pipeline.restartPossible = function() return true end
+for _, language in ipairs({ "en", "de" }) do
+  local bundle = assert(loadfile(root .. "/src/rfsuite/i18n/" .. language .. ".lua"))()
+  local translated = bundle.app.save
+  -- Two of the notice's sentences are those of a save that could not start.
+  translated.other_board, translated.fc_unanswered = bundle.app.save_reason.other_board, bundle.app.save_reason.fc_unanswered
+  check(replaceUpvalue(buildUI, "SAVE_TEXT", translated) > 0, language .. ": translated notice found")
+  for _, screen in ipairs({ {480, 272, "std"}, {480, 320, "std"}, {800, 480, "lrg"} }) do
+    LCD_W, LCD_H = screen[1], screen[2]
+    local fonts = fontWidths[screen[3]]
+    lcd.sizeText = function(text, font)
+      local glyphs = font == SMLSIZE and fonts.XS or font == MIDSIZE and fonts.L or fonts.STD
+      local width = 0
+      for _, code in utf8.codes(text) do width = width + (glyphs[code] or glyphs[63]) end
+      return width, glyphs.line
+    end
+    local label = string.format("%s %dx%d", language, LCD_W, LCD_H)
+    local function verify(result, title, text, count)
+      draw({ phase = "outcome", terminal = true, status = result.status, saved = result.saved,
+        done = 1, total = 1, fraction = 1, dismissible = true, result = result })
+      check(showsExactly(Stubs, title), label .. ": full title", title)
+      check(showsExactly(Stubs, text), label .. ": full message", text)
+      local drawn = buttons()
+      check(#drawn == count, label .. ": action count", #drawn)
+      for _, button in ipairs(drawn) do
+        check(button.x >= 0 and button.y >= 0 and button.x + button.w <= LCD_W and button.y + button.h <= LCD_H,
+          label .. ": action fits", button.text)
+      end
+    end
+    for reason, key in pairs({ other_board = "partial_other_board", fc_unanswered = "partial_fc_unanswered",
+      profile_changed = "partial_profile_changed", read_required = "partial_read_required" }) do
+      verify({ status = "failed", modelSettingsSaved = true, reason = reason }, translated.partial_title,
+        translated.model_saved_fc_not .. " " .. translated[key], 1)
+    end
+    verify({ status = "failed", modelSettingsSaved = true, sentAny = true }, translated.partial_title,
+      translated.model_saved_fc_not .. " " .. translated.partial_running, 2)
+    verify({ status = "failed", modelSettingsSaved = true, sentAny = true, commitSent = true }, translated.not_confirmed_title,
+      translated.model_saved_fc_unconfirmed .. " " .. translated.partial_running, 2)
+    verify({ status = "done", saved = true, modelSettingsMissingId = true }, translated.partial_title,
+      translated.fc_saved_message .. " " .. translated.model_skipped_id, 1)
+    verify({ status = "failed", modelSettingsMissingId = true, sentAny = true }, translated.failed_title,
+      translated.model_skipped_id .. " " .. translated.partial_running, 2)
+    -- Setup > Model: the radio's part and the flight controller's.
+    verify({ status = "failed", radioSettingsResult = "saved", sentAny = true }, translated.partial_title,
+      translated.radio_saved_fc_not .. " " .. translated.partial_running, 2)
+    verify({ status = "failed", radioSettingsResult = "saved", reason = "profile_changed" }, translated.partial_title,
+      translated.radio_saved_fc_not .. " " .. translated.partial_profile_changed, 1)
+    verify({ status = "failed", radioSettingsResult = "saved", sentAny = true, commitSent = true }, translated.not_confirmed_title,
+      translated.radio_saved_fc_unconfirmed .. " " .. translated.partial_running, 2)
+    verify({ status = "failed", radioSettingsResult = "unconfirmed", sentAny = true }, translated.not_confirmed_title,
+      translated.radio_unconfirmed .. " " .. translated.partial_running, 2)
+    verify({ status = "done", saved = true, radioSettingsResult = "unconfirmed" }, translated.partial_title,
+      translated.fc_saved_message .. " " .. translated.radio_unconfirmed, 1)
+    local report = assert(find(buildUI, "reportSaveOutcome"))
+    local messages = bundle.app.pages.settings_dashboard_settings
+    for _, case in ipairs({
+      {{ok = true, preferences = true}, translated.done_message},
+      {{ok = false, preferences = true, reason = "io"}, messages.store_write_failed},
+      {{ok = false, preferences = true, unconfirmed = true}, translated.radio_unconfirmed},
+      {{ok = false, preferences = true, modelStore = true, reason = "unavailable"}, messages.model_store_unavailable},
+      {{ok = false, preferences = true, modelStore = true, reason = "missing_mcu_id"}, messages.model_store_missing},
+      {{ok = false, preferences = true, modelStore = true, reason = "unread"}, messages.model_store_unread},
+      {{ok = false, preferences = true, modelStore = true, reason = "model_changed"}, messages.model_store_changed},
+    }) do
+      report(case[1])
+      -- The package resolves these markers at build time; exercise its actual translated text.
+      state.saveOutcome.message = string.gsub(state.saveOutcome.message, "@i18n%(([^)]+)%)@", function(key)
+        local value = bundle
+        for part in string.gmatch(key, "[^.]+") do value = value[part] end
+        return value
+      end)
+      draw(nil)
+      check(showsExactly(Stubs, case[2]), label .. ": preference save message fits", case[2])
+      state.saveOutcome = nil
+    end
+  end
+end
+replaceUpvalue(buildUI, "SAVE_TEXT", saveText)
+pipeline.restartPossible = oldPossible
+lcd.sizeText, LCD_W, LCD_H = oldSizeText, oldW, oldH
+
+-- The page's save is the only owner of its writes. An obsolete page flag cannot append an
+-- unverified EEPROM request after the page returns.
+do
+  local onSave = assert(find(buildUI, "onSave"))
+  local runtime = assert(find(Home.run, "MspRuntime"))
+  local queue = assert(runtime.getState().queue)
+  local originalAdd = queue.add
+  local saves, commits = 0, 0
+  queue.add = function(_, message)
+    if message.command == 250 then commits = commits + 1 end
+  end
+  armed, uncertain = false, false
+  local page = { savesLocally = true, eepromWrite = true, onSave = function() saves = saves + 1 end }
+  check(replaceUpvalue(onSave, "getActivePageModule", function() return page end) > 0, "host save page test installed")
+  onSave(true)
+  local pending = state.pendingSaveAction
+  check(type(pending) == "function", "host deferred the page save")
+  if pending then pending() end
+  check(saves == 1, "host executes the page save once")
+  check(commits == 0, "host appends no EEPROM command after the page save")
+  queue.add = originalAdd
+end
 
 print(string.format("%d checks, %d failures", checks, failures))
 os.exit(failures == 0 and 0 or 1)

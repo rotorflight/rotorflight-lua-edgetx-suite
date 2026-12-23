@@ -1,0 +1,7 @@
+{
+  "id": "page-states",
+  "name": "Page states drawn by the host",
+  "commands": [
+    "lua5.3 bin/settings_core/verify_page_states.lua"
+  ]
+}

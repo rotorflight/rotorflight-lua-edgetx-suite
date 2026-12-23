@@ -48,7 +48,6 @@ local HelpView = nil
 local PreferencesSafe = nil
 local Version = nil
 local MspRuntime = nil
-local EepromWriteApi = nil
 local Log = nil
 local Events = nil
 local Audio = nil
@@ -130,45 +129,6 @@ local function mspClientForMenu(menuId)
     return TOOL_MSP_CLIENT
   end
   return "page:" .. tostring(menuId)
-end
-
-local function ensureEepromWriteApi()
-  if not EepromWriteApi then
-    EepromWriteApi = loadModule("tasks/msp/api/eeprom_write.lua")
-  end
-end
-
-local function queueEepromWriteIfNeeded(page)
-  if type(page) ~= "table" or page.eepromWrite ~= true then
-    return true
-  end
-
-  ensureMspRuntime()
-  ensureEepromWriteApi()
-
-  if not MspRuntime or type(MspRuntime.getState) ~= "function" then
-    return false, "msp_runtime_unavailable"
-  end
-  if not EepromWriteApi or type(EepromWriteApi.buildWritePayload) ~= "function" then
-    return false, "eeprom_api_unavailable"
-  end
-
-  local mspState = MspRuntime.getState()
-  local queue = mspState and mspState.queue
-  if not queue or type(queue.add) ~= "function" then
-    return false, "msp_queue_unavailable"
-  end
-
-  queue:add({
-    command = EepromWriteApi.writeCommand,
-    payload = EepromWriteApi.buildWritePayload({}),
-    timeout = 5.0,
-    isWrite = true,
-    processReply = function() end,
-    errorHandler = function() end
-  })
-
-  return true, nil
 end
 
 local function ensureEvents()
@@ -359,22 +319,51 @@ local SAVE_TEXT = {
   saved_title  = "@i18n(app.save.saved_title)@",
   dismiss      = "@i18n(app.save.dismiss)@",
   done_message = "@i18n(app.save.done_message)@",
+  applied_title = "@i18n(app.save.applied_title)@",
+  applied_message = "@i18n(app.save.applied_message)@",
+  apply_failed_title = "@i18n(app.save.apply_failed_title)@",
+  apply_failed_message = "@i18n(app.save.apply_failed_message)@",
+  apply_failed_running = "@i18n(app.save.apply_failed_running)@",
+  apply_other_board = "@i18n(app.save.apply_other_board)@",
+  apply_fc_unanswered = "@i18n(app.save.apply_fc_unanswered)@",
   timeout_title   = "@i18n(app.save.timeout_title)@",
   timeout_message = "@i18n(app.save.timeout_message)@",
   restart_unconfirmed = "@i18n(app.save.restart_unconfirmed)@",
   failed_title    = "@i18n(app.save.failed_title)@",
   not_confirmed_title = "@i18n(app.save.not_confirmed_title)@",
+  partial_title = "@i18n(app.save.partial_title)@",
+  fc_saved_message = "@i18n(app.save.fc_saved_message)@",
+  model_saved_fc_not = "@i18n(app.save.model_saved_fc_not)@",
+  model_saved_fc_unconfirmed = "@i18n(app.save.model_saved_fc_unconfirmed)@",
+  model_skipped_id = "@i18n(app.save.model_skipped_id)@",
+  partial_profile_changed = "@i18n(app.save.partial_profile_changed)@",
+  partial_running = "@i18n(app.save.partial_running)@",
+  partial_other_board = "@i18n(app.save.partial_other_board)@",
+  partial_fc_unanswered = "@i18n(app.save.partial_fc_unanswered)@",
+  partial_read_required = "@i18n(app.save.partial_read_required)@",
+  partial_failed = "@i18n(app.save.partial_failed)@",
+  radio_not_saved = "@i18n(app.save.radio_not_saved)@",
+  radio_saved_message = "@i18n(app.save.radio_saved_message)@",
+  model_saved_message = "@i18n(app.save.model_saved_message)@",
+  radio_unconfirmed = "@i18n(app.save.radio_unconfirmed)@",
+  radio_saved_fc_not = "@i18n(app.save.radio_saved_fc_not)@",
+  radio_saved_fc_unconfirmed = "@i18n(app.save.radio_saved_fc_unconfirmed)@",
+  radio_fc_not_started = "@i18n(app.save.radio_fc_not_started)@",
   failed_message  = "@i18n(app.save.failed_message)@",
   failed_running  = "@i18n(app.save.failed_running)@",
   restart         = "@i18n(app.save.restart)@",
   restarted_message = "@i18n(app.save.restarted_message)@",
   restart_unconfirmed_failed = "@i18n(app.save.restart_unconfirmed_failed)@",
-  eeprom_pending  = "@i18n(app.save.eeprom_pending)@",
   read_required   = "@i18n(app.save.read_required)@",
+  identity_read_required = "@i18n(app.save.identity_read_required)@",
   page_changed    = "@i18n(app.save.page_changed)@",
   profile_changed = "@i18n(app.save.profile_changed)@",
   confirm_required = "@i18n(app.save.confirm_required)@",
 }
+
+-- The short sentence for a reason that stands behind the part that was stored.
+local PARTIAL_REASON = { other_board = "partial_other_board", fc_unanswered = "partial_fc_unanswered",
+  profile_changed = "partial_profile_changed", read_required = "partial_read_required" }
 
 -- getTime() ticks, at 10 ms each. How long a notice reporting a SUCCESSFUL save stays up
 -- before it clears itself; the button it already draws stays as the earlier way out. A page
@@ -382,6 +371,10 @@ local SAVE_TEXT = {
 -- which is what a failure, a warning and a refusal all need. Kept level with the pipeline's
 -- own OUTCOME_LINGER_SECONDS so a save reports for the same length of time either way.
 local SAVE_OUTCOME_LINGER_TICKS = 200
+-- How long a pressed Save waits for another write to end; that one has bounds of its own, which are shorter.
+local SAVE_WAIT_TICKS = 6000
+-- How long the tool stays behind its closing screen for a pressed Save that has not reached its first write.
+local CLOSE_HOLD_TICKS = 600
 
 local SAVE_PHASE_TEXT = {
   preflight = "rebooting",
@@ -873,11 +866,74 @@ local function writeOwedThemeSlots()
   end
 end
 
-local function performSave()
+-- Model's radio edit takes place on the preferences this host already publishes. Retain the
+-- original scalars before touching them so a stopped pass can undo an edit that did not reach
+-- the writer. Once a write might have reached the card, keep the desired live values instead.
+local function settleRadioSaveEdit()
+  local edit = state.radioSaveEdit
+  if not edit then return end
+  if edit.phase == "prepared" or edit.phase == "refused" then
+    for key in pairs(edit.desired) do edit.general[key] = edit.before[key] end
+    edit.preferences.general = edit.previousGeneral
+  end
+  return edit
+end
+
+local reportSaveOutcome
+
+local function recoverRadioSaveEdit(report)
+  local edit = settleRadioSaveEdit()
+  if not edit then return end
+  local shared = _G.rfsuite and _G.rfsuite.tasks and _G.rfsuite.tasks.savePipeline
+  local desc = shared and shared.run and shared.run.desc
+  local result = shared and shared.outcome and shared.outcome.result
+  local pipelineOwns = (desc and desc.pageId == "setup_model" and desc.radioSettingsResult ~= nil)
+    or (result and result.pageId == "setup_model" and result.radioSettingsResult ~= nil)
+  if report and not state.isClosing and not pipelineOwns then
+    local saved = edit.phase == "saved"
+    local refused = edit.phase == "prepared" or edit.phase == "refused"
+    local title = saved and (edit.fcPending and SAVE_TEXT.partial_title or SAVE_TEXT.saved_title)
+      or refused and SAVE_TEXT.failed_title or SAVE_TEXT.not_confirmed_title
+    local message = saved and SAVE_TEXT.radio_saved_message
+      or refused and SAVE_TEXT.radio_not_saved or SAVE_TEXT.radio_unconfirmed
+    if edit.fcPending then message = message .. " " .. SAVE_TEXT.radio_fc_not_started end
+    reportSaveOutcome({ ok = saved and not edit.fcPending, title = title, message = message })
+  end
+  if state.radioSaveEdit == edit then state.radioSaveEdit = nil end
+end
+
+local function performSave(radioChanges, fcPending)
+  recoverRadioSaveEdit(true)
+  local edit
+  if type(radioChanges) == "table" and next(radioChanges) ~= nil then
+    local prefs = state.preferences
+    local previous = prefs.general
+    local general = type(previous) == "table" and previous or {}
+    local before, desired = {}, {}
+    for key, value in pairs(radioChanges) do
+      before[key], desired[key] = general[key], value
+    end
+    edit = { preferences = prefs, previousGeneral = previous, general = general, before = before,
+      desired = desired, phase = "prepared", fcPending = fcPending == true }
+    state.radioSaveEdit = edit
+    prefs.general = general
+    for key, value in pairs(desired) do general[key] = value end
+  end
   _G.rfsuite.preferences = state.preferences
-  local ok, err = savePreferencesSafe(state.preferences)
+  if edit then edit.phase = "attempted" end
+  local ok, err, disposition = savePreferencesSafe(state.preferences)
+  if edit then
+    edit.phase = ok == true and "saved" or disposition == "refused" and "refused" or "unconfirmed"
+    settleRadioSaveEdit()
+  end
   if ok then applySavedScheme() end
-  return ok, err
+  local acknowledge
+  if edit then
+    acknowledge = function()
+      if state.radioSaveEdit == edit then state.radioSaveEdit = nil end
+    end
+  end
+  return ok, err, disposition, acknowledge
 end
 
 local function isSerialMemoryLogEnabled()
@@ -987,6 +1043,7 @@ end
 -- on the queue under the page's client. Safe to run more than once and in any phase: once the
 -- closing sequence has let go of the registry there is nothing left to release.
 local function releasePages()
+  recoverRadioSaveEdit(false)
   if state.activePageMenuId ~= nil and MspRuntime and type(MspRuntime.dropClientReads) == "function" then
     pcall(MspRuntime.dropClientReads, mspClientForMenu(state.activePageMenuId))
   end
@@ -1071,6 +1128,37 @@ local function openPageScroll()
   end
 end
 
+-- Has Save been pressed on the page that is up, and nothing of it is written yet?
+local function unsentSave()
+  local shared = _G.rfsuite.tasks and _G.rfsuite.tasks.savePipeline
+  return SavePipeline ~= nil and MspRuntime ~= nil and shared ~= nil
+    and (state.pendingSaveAction ~= nil or (shared.run ~= nil and shared.run.confirm == true and shared.run.result == nil))
+end
+
+-- Is a save going on? The header's Save cannot be pressed then. The radio asks its button again and again, and the answer is worked
+-- out each time from what is really under way, so there is nothing to give back in any ending: a press that is not carried out
+-- yet, a save of the pipeline with its restart or a write from elsewhere, an ESC's write and what its page does behind it, and the
+-- page reading back what was stored (lib/settings_core/record_reader.lua, stored).
+local function saveHeld()
+  if state.pendingSaveAction then return true end
+  local shared = _G.rfsuite.tasks and _G.rfsuite.tasks.savePipeline
+  if shared and (shared.run or shared.waiting and shared.waiting[1]) then return true end
+  if not MspRuntime or type(MspRuntime.pageWrite) ~= "function" then return false end
+  if MspRuntime.pageWrite() then return true end
+  local visit = MspRuntime.getState().pageVisit
+  if visit == nil then return false end
+  return visit.saves ~= nil and visit.saves() or visit.readsBack ~= nil and visit.readsBack() or false
+end
+
+-- The connected model's settings are marked as not to be saved: read from the card again, before the page that shows them
+-- opens and before they are saved (lib/model_preferences.lua, readAgain).
+local function askCardAgain()
+  local prefs = _G.rfsuite.session and _G.rfsuite.session.modelPreferences
+  if type(prefs) ~= "table" or prefs.loadError == nil then return end
+  local store = loadModule("lib/model_preferences.lua")
+  if type(store) == "table" and type(store.readAgain) == "function" then store.readAgain() end
+end
+
 local function syncActivePageModule()
   local currentMenuId = state.menu and state.menu.getCurrentMenuId and state.menu.getCurrentMenuId() or nil
   if state.activePageMenuId == currentMenuId then
@@ -1128,6 +1216,7 @@ local function syncActivePageModule()
   if MspRuntime and type(MspRuntime.setDefaultClient) == "function" then
     MspRuntime.setDefaultClient(mspClientForMenu(currentMenuId), not state.menu.isRoot())
     if not state.menu.isRoot() then
+      askCardAgain()
       ensurePageRegistry()
       if PageRegistry and PageRegistry.open then
         PageRegistry.open(currentMenuId, MspRuntime.pageLink(), buildPageContext())
@@ -1270,6 +1359,18 @@ local function onBack(source, ev)
     return
   end
 
+  -- A save that waits for another one to end has sent nothing: Back takes the press back, and the page keeps its values.
+  if state.saveWaitsSince then
+    state.pendingSaveAction, state.saveWaitsSince = nil, nil
+    state.saveOverlayVisible = false
+    scheduleBuildUI(false)
+    return
+  end
+  -- Pressed Save, and nothing of it is out yet: the page stays until it is (its values are what will be sent).
+  if state.pendingSaveAction or MspRuntime and type(MspRuntime.pageWrite) == "function" and MspRuntime.pageWrite() == "asking" then
+    return
+  end
+
   if SavePipeline and type(SavePipeline.blocksNavigation) == "function"
     and SavePipeline.blocksNavigation() then
     if SavePipeline.isDismissible() then
@@ -1325,7 +1426,7 @@ local function onBack(source, ev)
     -- Nor while a save of this page is still on its way: its notice is what is on screen, and
     -- the page's flag only clears once the write has answered. Back then behaves as before.
     local saving = state.pendingSaveAction ~= nil
-      or (SavePipeline and type(SavePipeline.isActive) == "function" and SavePipeline.isActive())
+      or (SavePipeline and type(SavePipeline.isForegroundActive) == "function" and SavePipeline.isForegroundActive())
     if pageModule and type(pageModule.hasUnsavedChanges) == "function" and state.headerSaveOffered
       and not saving and not isModelArmed() then
       local ok, unsaved = pcall(pageModule.hasUnsavedChanges)
@@ -2179,11 +2280,29 @@ local function saveReasonMessage(outcome)
   if type(replacement) == "string" then return replacement end
 end
 
-local function reportSaveOutcome(outcome)
+reportSaveOutcome = function(outcome)
   if type(outcome) ~= "table" then return end
   local replacement = outcome.ok ~= true and saveReasonMessage(outcome)
-  local title = outcome.title
+  -- A page that has to report late (behind a question of its own) names the reason only.
+  local title = outcome.title or (outcome.ok ~= true and outcome.reason and SAVE_TEXT.failed_title or nil)
   local message = replacement or outcome.message
+  if outcome.preferences then
+    title = outcome.ok == true and SAVE_TEXT.saved_title
+      or outcome.unconfirmed and SAVE_TEXT.not_confirmed_title or SAVE_TEXT.failed_title
+    message = outcome.ok == true and SAVE_TEXT.done_message or replacement or SAVE_TEXT.radio_not_saved
+  end
+  -- One part of the save was over before the other one failed: both are said, the finished part first.
+  local part = outcome.other
+  if part then
+    title = part == "radio_unconfirmed" and SAVE_TEXT.not_confirmed_title
+      or (part == "radio_refused" or part == "model_skipped") and SAVE_TEXT.failed_title or SAVE_TEXT.partial_title
+    part = part == "model" and SAVE_TEXT.model_saved_message
+      or part == "model_skipped" and SAVE_TEXT.model_skipped_id
+      or part == "radio" and SAVE_TEXT.radio_saved_message
+      or part == "radio_refused" and SAVE_TEXT.radio_not_saved or SAVE_TEXT.radio_unconfirmed
+    if not outcome.preferences then part = part .. " " .. SAVE_TEXT.radio_fc_not_started end
+    message = part .. " " .. string.gsub(tostring(message), "^%l", string.upper)
+  end
   if type(title) ~= "string" and type(message) ~= "string" then return end
   state.saveOutcome = { title = title, message = message }
   -- A save that worked has nothing to be acknowledged, so its notice gets a moment to be read
@@ -2228,7 +2347,13 @@ local function onReload()
     end
     closeHelpDialogIfOpen()
 
-    local function doPageReload()
+    local doPageReload
+    doPageReload = function()
+      -- Reload behind a Save that has not been answered yet: it reads what that one leaves, so it comes after it.
+      if MspRuntime and type(MspRuntime.pageWrite) == "function" and MspRuntime.pageWrite() then
+        state.heldReload = { page = page, run = doPageReload }
+        return
+      end
       -- Before the page re-reads, not after: every route into a reload ends here, and the
       -- page issues its requests inside onReload below.
       dropMspResponseCache()
@@ -2323,6 +2448,12 @@ local function checkPageSaveReady(page)
     reportSaveOutcome({ ok = false, title = SAVE_TEXT.failed_title, message = SAVE_TEXT.page_changed })
     return false
   end
+  if MspRuntime and type(MspRuntime.pageReadNeedsRefresh) == "function" and MspRuntime.pageReadNeedsRefresh()
+    and not isLocalSettingsPage() and page.savesForRadio ~= true then
+    logf("info", "save refused: %s was read before the flight controller identified itself", tostring(state.activePageMenuId))
+    reportSaveOutcome({ ok = false, title = SAVE_TEXT.failed_title, message = SAVE_TEXT.identity_read_required })
+    return false
+  end
   if type(page.canSave) ~= "function" then return true end
   local ok, ready, reason = pcall(page.canSave)
   if not ok then
@@ -2381,15 +2512,44 @@ local function onSave(fromLeavePrompt, onSaved)
 
   local page = getActivePageModule()
   if page and page.onSave then
+    -- In the pass of the press; the save itself is dispatched in a later one. A save stopped between opening and closing
+    -- the file has left it open, which can keep this one from taking its place; it is closed as it is collected.
+    if type(page.savesModelFile) == "function" then
+      collectgarbage("collect")
+      askCardAgain()
+    end
     if not checkPageSaveReady(page) then return end
     closeHelpDialogIfOpen()
 
     -- Runs save in the next tick so the save overlay can render first.
     local function queuePageSave()
       state.saveOutcome = nil
-      state.pendingSaveAction = function()
+      local runPageSave
+      -- A save of the connected model's own file reaches no flight controller by itself. The one on the link is
+      -- asked who it is first, and the save is dispatched again once it has answered.
+      local function askBoardFirst()
+        if type(page.savesModelFile) ~= "function" or not SavePipeline or not SavePipeline.confirmBoard then return false end
+        local ok, wanted = pcall(page.savesModelFile)
+        -- A page that cannot answer is asked for its board all the same: the question costs one request, a save
+        -- without it can go into another model's file.
+        if not ok then reportHookCrash("activePage.savesModelFile", state.activePageMenuId, wanted) end
+        if ok and wanted ~= true then return false end
+        local started, reason = SavePipeline.confirmBoard({
+          pageId = "board:" .. tostring(state.activePageMenuId),
+          onConfirmed = function()
+            state.pendingSaveAction = function() runPageSave(page.onSave, true) end
+            state.saveOverlayVisible = true
+          end
+        })
+        if not started and reason then
+          reportSaveOutcome({ ok = false, reason = reason })
+          return true
+        end
+        return started == true
+      end
+      runPageSave = function(save, confirmed)
         -- A confirmation and the overlay both yield to later ticks. Recheck the page and
-        -- its read state at dispatch, before either its writes or the host EEPROM commit.
+        -- its read state at dispatch, before its writes.
         if page ~= getActivePageModule() then
           reportSaveOutcome({
             ok = false,
@@ -2400,7 +2560,13 @@ local function onSave(fromLeavePrompt, onSaved)
         end
         if not checkPageSaveReady(page) then return end
         if blockSaveWhileArmed() then return end
-        local ok, shouldRebuild = pcall(page.onSave, {
+        if not confirmed and askBoardFirst() then return end
+        local nextSave
+        -- A page says how its save went and the notice is made here: false and a reason, a token of
+        -- lib/settings_core/save_reasons.lua or a sentence of its own; true and "saved" where nothing is
+        -- left to wait for. `store` is "model" or "radio" where the reason is about that settings file, and
+        -- `other` what became of the part of the save that came before the one that failed.
+        local ok, shouldRebuild, reason, store, other = pcall(save, {
           i18n = state.i18n,
           preferences = state.preferences,
           menu = state.menu,
@@ -2408,7 +2574,8 @@ local function onSave(fromLeavePrompt, onSaved)
           refresh = M.buildUI,
           requestRebuild = requestRebuild,
           reportSave = reportSaveOutcome,
-          onSaved = onSaved
+          onSaved = onSaved,
+          deferSave = function(continuation) nextSave = continuation end
         })
 
         if not ok then
@@ -2423,23 +2590,34 @@ local function onSave(fromLeavePrompt, onSaved)
           return
         end
 
+        -- A refusal under the notice of a save that still runs would only be seen once that one is done.
+        if reason ~= nil and SavePipeline and SavePipeline.coversScreen and SavePipeline.coversScreen() then reason = nil end
+        if reason ~= nil and not state.saveOutcome then
+          local saved = shouldRebuild ~= false
+          reportSaveOutcome({ ok = saved, preferences = saved or store ~= nil, modelStore = store == "model",
+            title = SAVE_TEXT.failed_title, message = reason, reason = store and reason or nil,
+            unconfirmed = store ~= nil and reason == "unconfirmed", other = not saved and other or nil })
+          -- Told with the rest, so performSave has nothing left to report.
+          state.radioSaveEdit = nil
+        end
+
+        -- Card pages can persist two independent stores on successive passes.
+        -- Keep the same page/overlay and repeat the dispatch checks before the
+        -- continuation; the normal final outcome belongs to its last pass.
+        if type(nextSave) == "function" then
+          state.pendingSaveAction = function() runPageSave(nextSave, true) end
+          state.saveOverlayVisible = true
+          return
+        end
+
         -- Apply possibly updated language setting immediately after save.
         applyLocaleFromPreferences()
-
-        local okEeprom, errEeprom = queueEepromWriteIfNeeded(page)
-        if not okEeprom then
-          pcall(Log.emit, "rfsuite", "EEPROM write queue failed: " .. tostring(errEeprom), "warn")
-          reportSaveOutcome({
-            ok = false,
-            title = SAVE_TEXT.saved_title,
-            message = SAVE_TEXT.eeprom_pending .. " " .. tostring(errEeprom)
-          })
-        end
 
         if shouldRebuild ~= false then
           scheduleBuildUI(false)
         end
       end
+      state.pendingSaveAction = function() runPageSave(page.onSave) end
       state.saveOverlayVisible = true
       scheduleBuildUI(false)
     end
@@ -2591,7 +2769,7 @@ end
 local function askUnsavedChanges(page, answers)
   if type(answers) ~= "table" or page == nil or page ~= getActivePageModule() then return false end
   local saving = state.pendingSaveAction ~= nil
-    or (SavePipeline and type(SavePipeline.isActive) == "function" and SavePipeline.isActive())
+    or (SavePipeline and type(SavePipeline.isForegroundActive) == "function" and SavePipeline.isForegroundActive())
   if not state.headerSaveOffered or saving or isModelArmed() then return false end
   state.leavePromptAnswers = {
     page = page,
@@ -2775,6 +2953,50 @@ end
 -- does not exist. The caller drops that and puts this in its place: what failed, which menu it
 -- was, and the message itself -- inside the normal page frame, so the header and the back key
 -- keep working and the pilot is not stuck on it.
+-- What stands in a page's place while it has nothing to show, for every page the same. The page only names its
+-- state (`getViewState`, see docs/reference/page-states.md):
+--   "loading", progress, text   the loading view; `progress` 0 to 1 or a function, `text` what is being read
+--   "saving", progress, text    the same for a save the pipeline does not carry
+--   "waiting", nil, text        without a bar
+--   "working", progress, text, title   a task of the page's own, such as a calibration; without a bar for no progress
+--   "failed", nil, title        the page's settings could not be read
+--   "notice", title, text, press   a message the pilot reads away; `press` is told
+--   "notSaved", reason, nil, press   a save that ended without the pipeline: title and sentence are the host's
+local function appendPageState(children, x, y, w, h, view, progress, text, press)
+  if view == "notSaved" then
+    text = saveReasonMessage({ ok = false, reason = progress }) or progress
+    -- Sent and not answered is not "Not saved": the values may have been taken.
+    progress = progress == "write_unconfirmed" and SAVE_TEXT.not_confirmed_title or SAVE_TEXT.failed_title
+    view = "notice"
+  end
+  if view == "notice" then
+    LoadingOverlay.appendNotice(children, { x = x, y = y, w = w, h = h, title = progress, message = text, press = press })
+    return
+  end
+  if view == "failed" then
+    if text then
+      local Controls = loadModule("ui/controls.lua")
+      Controls.appendStaticSectionHeader(children, x, y, w, text)
+      y = y + (Controls.STATIC_SECTION_H or 38)
+    end
+    children[#children + 1] = {
+      type = "label",
+      x = x + 10, y = y + 10, w = w - 20,
+      text = "@i18n(app.read_failed)@",
+      color = Palette.text,
+      font = SMLSIZE
+    }
+    return
+  end
+  LoadingOverlay.append(children, {
+    x = x, y = y, w = w, h = h,
+    title = view == "working" and press or view == "saving" and "@i18n(app.saving)@" or "@i18n(app.loading)@",
+    message = text,
+    progress = progress,
+    bar = view ~= "waiting" and progress ~= nil
+  })
+end
+
 local function appendPageBuildError(children, x, y, w, h, i18n, menuId, err)
   local title = i18n and i18n.t and i18n.t("app.page_error.title") or "This page could not be drawn"
   local menuText = string.format(
@@ -3122,6 +3344,18 @@ local function buildScene()
           else
             message = SAVE_TEXT.restart_unconfirmed_failed
           end
+        elseif result.applyOnly then
+          if saveProgress.status == "done" and result.applied then
+            title = SAVE_TEXT.applied_title
+            message = SAVE_TEXT.applied_message
+          else
+            title = SAVE_TEXT.apply_failed_title
+            message = result.sentAny and SAVE_TEXT.apply_failed_running
+              or result.reason == "other_board" and SAVE_TEXT.apply_other_board
+              or result.reason == "fc_unanswered" and SAVE_TEXT.apply_fc_unanswered
+              or result.reason == "read_required" and SAVE_TEXT.identity_read_required
+              or SAVE_TEXT.apply_failed_message
+          end
         elseif saveProgress.status == "timeout" and result.saved then
           title = SAVE_TEXT.timeout_title
           message = SAVE_TEXT.timeout_message
@@ -3129,11 +3363,10 @@ local function buildScene()
           -- A commit that went out and whose answer was lost may have stored the settings: not titled as not saved.
           title = result.commitSent == true and SAVE_TEXT.not_confirmed_title or SAVE_TEXT.failed_title
           message = SAVE_TEXT.failed_message
-          -- A run the identity read or the profile check ended before any write names why; those
-          -- reasons have their own sentence.
-          local reason = result.reason
-          if reason == "fc_unanswered" or reason == "other_board" or reason == "profile_changed" then
-            message = saveReasonMessage({ ok = false, reason = reason }) or message
+          if result.reason == "read_required" then
+            if not result.sentAny and not result.commitSent then message = SAVE_TEXT.identity_read_required end
+          elseif result.reason then
+            message = saveReasonMessage({ ok = false, reason = result.reason, fallback = message }) or message
           end
           -- A write was acknowledged before the failure, so the board may run new values until it
           -- restarts. Continue comes first, so Enter straight after the notice changes nothing; the
@@ -3175,6 +3408,39 @@ local function buildScene()
         else
           title = SAVE_TEXT.saved_title
           message = SAVE_TEXT.done_message
+        end
+        -- Battery and SmartFuel can have a durable SD-card change before the FC write starts.
+        -- Report both parts here, including when the page has been closed and claims its result later.
+        if (result.modelSettingsSaved or result.modelSettingsMissingId or result.radioSettingsResult) and not result.saved then
+          if message == SAVE_TEXT.failed_running then message = SAVE_TEXT.partial_running
+          elseif message == SAVE_TEXT.failed_message then message = SAVE_TEXT.partial_failed
+          else message = SAVE_TEXT[PARTIAL_REASON[result.reason]] or message end
+        end
+        if result.modelSettingsSaved and not result.saved then
+          title = result.commitSent == true and SAVE_TEXT.not_confirmed_title or SAVE_TEXT.partial_title
+          local card = result.commitSent == true and SAVE_TEXT.model_saved_fc_unconfirmed or SAVE_TEXT.model_saved_fc_not
+          message = message == SAVE_TEXT.partial_failed and card or card .. " " .. message
+        elseif result.modelSettingsMissingId then
+          if result.saved and result.status == "done" then
+            title = SAVE_TEXT.partial_title
+            message = SAVE_TEXT.fc_saved_message .. " " .. SAVE_TEXT.model_skipped_id
+          else
+            message = SAVE_TEXT.model_skipped_id .. " " .. message
+          end
+        elseif result.radioSettingsResult == "saved" and not result.saved then
+          title = result.commitSent == true and SAVE_TEXT.not_confirmed_title or SAVE_TEXT.partial_title
+          local radio = result.commitSent == true and SAVE_TEXT.radio_saved_fc_unconfirmed or SAVE_TEXT.radio_saved_fc_not
+          message = message == SAVE_TEXT.partial_failed and radio or radio .. " " .. message
+        elseif result.radioSettingsResult == "refused" or result.radioSettingsResult == "unconfirmed" then
+          local uncertain = result.radioSettingsResult == "unconfirmed"
+          local radio = uncertain and SAVE_TEXT.radio_unconfirmed or SAVE_TEXT.radio_not_saved
+          if result.saved and result.status == "done" then
+            title = SAVE_TEXT.partial_title
+            message = SAVE_TEXT.fc_saved_message .. " " .. radio
+          else
+            if uncertain then title = SAVE_TEXT.not_confirmed_title end
+            message = radio .. " " .. message
+          end
         end
       end
       if not actions and saveProgress.dismissible then
@@ -3571,7 +3837,28 @@ local function buildScene()
       state.focusIndex = 0
       local pageBodyH = pageBodyHeight() - bannerH
       if ownsFrame then pageBodyH = LCD_H - bannerH end
-      local ok, err = pcall(pageModule.build, {
+      local ok, err, progress, stateText, press = true, nil, nil, nil, nil
+      if type(pageModule.getViewState) == "function" then
+        ok, err, progress, stateText, press = pcall(pageModule.getViewState, requestRebuild, state.i18n, state.menu,
+          state.preferences, isArmed == true)
+      end
+      -- A page that names no state after a read of this visit failed has its starting values to show, if it cannot be
+      -- saved either. One that can has its values; what failed then was not them.
+      local visit = ok and not err and MspRuntime and MspRuntime.getState and MspRuntime.getState().pageVisit
+      if visit and visit.readFailed and type(pageModule.canSave) == "function" then
+        local asked, ready = pcall(pageModule.canSave)
+        if asked and ready == false then err = "failed" else visit.readFailed = nil end
+      end
+      if ok and err and ownsFrame then
+        -- A page with a frame of its own has none to show under a state the host draws: without the host's there would be no
+        -- way back and no Reload on the screen.
+        ownsFrame = false
+        contentX, contentY, contentW = contentPad, tileGap + bannerH, LCD_W - contentPad * 2
+        pageBodyH = pageBodyHeight() - bannerH
+      end
+      if ok and err then
+        ok, err = pcall(appendPageState, children, contentX, contentY, contentW, pageBodyH, err, progress, stateText, press)
+      elseif ok then ok, err = pcall(pageModule.build, {
         children = children,
         x = contentX,
         y = contentY,
@@ -3606,7 +3893,7 @@ local function buildScene()
         end,
         requestRebuild = requestRebuild,
         requestRebuildAtTop = requestRebuildAtTop
-      })
+      }) end
 
       if ok then
         state.pageBuildFailed = nil
@@ -3749,6 +4036,7 @@ local function buildScene()
     onStar   = onStar,
     onReload = onReload,
     onSave   = onSave,
+    saveHeld = saveHeld,
     onBack   = onBack,
     connectionGlyph = currentConnectionGlyph,
     onConnectionStatus = showConnectionStatusNotice
@@ -3948,7 +4236,7 @@ function M.init(opts)
   state.pendingBuildUI = false
   state.pendingGcAfterBuild = false
   state.backgroundDeferred = false
-  state.pendingSaveAction = nil
+  state.pendingSaveAction, state.saveWaitsSince, state.heldReload, state.closeHeldSince = nil, nil, nil, nil
   state.saveOutcome = nil
   state.saveOverlayVisible = false
   state.armedNoticeVisible = false
@@ -4180,6 +4468,7 @@ function M.run(event, touchState)
   end
 
   if state.menu then
+    if state.radioSaveEdit then recoverRadioSaveEdit(true) end
     local now = getTime and getTime() or 0
     local transitionedMenuThisTick = false
     local deferBackground = false
@@ -4299,6 +4588,24 @@ function M.run(event, touchState)
         return 0 -- Yield to OS immediately
       end
       
+      -- Closed from outside right behind the press of Save: the page is still there, so the save is brought on its way first.
+      -- Its question has bounds of its own; past this one, or armed, it ends and the notice says so at the next opening.
+      if state.closeTicks == 0 and unsentSave() then
+        state.closeHeldSince = state.closeHeldSince or (getTime and getTime() or 0)
+        if not isModelArmed() and (getTime and getTime() or 0) - state.closeHeldSince <= CLOSE_HOLD_TICKS then
+          MspRuntime.tick()
+          SavePipeline.wakeup()
+          local action, shared = state.pendingSaveAction, _G.rfsuite.tasks.savePipeline
+          if action and not (shared.run or shared.waiting) then
+            state.pendingSaveAction = nil
+            local ok, err = pcall(action)
+            if not ok then pcall(Log.emit, "rfsuite", "pendingSaveAction failed: " .. tostring(err), "error") end
+          end
+          return 0
+        end
+        SavePipeline.endUnsent(state.pendingSaveAction ~= nil)
+      end
+
       if state.closeTicks == 0 then
         -- Tick 1: Do page releases and event resets (this queues any override resets)
         logToFile("Closing sequence Tick 1. Starting cleanup.")
@@ -4368,7 +4675,6 @@ function M.run(event, touchState)
         PreferencesSafe = nil
         Version = nil
         MspRuntime = nil
-        EepromWriteApi = nil
         Log = nil
         Events = nil
         Audio = nil
@@ -4462,7 +4768,36 @@ function M.run(event, touchState)
       end
     end
 
-    if state.pendingSaveAction and state.saveOverlayVisible and not state.isClosing then
+    if state.heldReload and not MspRuntime.pageWrite() then
+      local held = state.heldReload
+      state.heldReload = nil
+      if held.page == getActivePageModule() and not isModelArmed() then held.run() end
+    end
+
+    -- Another write holds the save pipeline: this one waits for it with the notice up, and is given up with a sentence
+    -- where that never ends.
+    if state.pendingSaveAction and not state.isClosing then
+      local shared = _G.rfsuite.tasks and _G.rfsuite.tasks.savePipeline
+      local now = getTime and getTime() or 0
+      if not (shared and (shared.run or shared.waiting)) then
+        state.saveWaitsSince = nil
+      else
+        state.saveWaitsSince = state.saveWaitsSince or now
+        if now - state.saveWaitsSince > SAVE_WAIT_TICKS then
+          state.pendingSaveAction, state.saveWaitsSince = nil, nil
+          reportSaveOutcome({ ok = false, reason = "busy" })
+        end
+      end
+    end
+
+    -- The pass of the press was stopped before the notice was put up: without it the save would never be carried out, and Save
+    -- and Back would wait for it for good.
+    if state.pendingSaveAction and not state.saveOverlayVisible and not state.isClosing then
+      state.saveOverlayVisible = true
+      scheduleBuildUI(false)
+    end
+
+    if state.pendingSaveAction and state.saveOverlayVisible and not state.saveWaitsSince and not state.isClosing then
       local action = state.pendingSaveAction
       -- Owed before the save is taken off, like a build above: a pass stopped in between would leave the
       -- Saving notice standing with nothing behind it.
@@ -4475,7 +4810,7 @@ function M.run(event, touchState)
       end
       -- A page that only queues its writes is finished here and the notice goes; a page that
       -- started the pipeline is not, and the notice stays up for the phases that follow.
-      if SavePipeline and type(SavePipeline.isActive) == "function" and SavePipeline.isActive() then
+      if SavePipeline and type(SavePipeline.isForegroundActive) == "function" and SavePipeline.isForegroundActive() then
         state.saveOverlayVisible = true
       end
       -- A page that reported an outcome is finished, but the notice is not: it is now the box
@@ -5122,6 +5457,7 @@ end
 -- override switched on or an edit scope set behind it. The writes it queues are the host's MSP
 -- runtime's to send.
 local function requestClose()
+  recoverRadioSaveEdit(false)
   if state.menu and not state.isClosing then
     state.isClosing = true
   end
