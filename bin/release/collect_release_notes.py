@@ -333,8 +333,17 @@ def self_test():
                 expect("version.lua reads as %s" % want, read_version(other) == want)
                 with open(os.devnull, "w") as null:
                     expect("--require-version accepts %s" % want, require_version(other, want, null) == 0)
-                    expect("--require-version refuses %s-RC9 and an empty version" % want,
-                           require_version(other, want + "-RC9", null) == 1 and require_version(other, "", null) == 1)
+                    expect("--require-version refuses anything longer or shorter than %s" % want,
+                           all(require_version(other, tag, null) == 1 for tag in (want + "-RC9", want[:-1], "2.4", "")))
+
+        # Through the command line, on a copy: a mode that is not reached would file the notes instead.
+        with tempfile.TemporaryDirectory() as other:
+            _write(other, VERSION_LUA, base + "M.SUITE_PATCH = 0\nM.RC = 1\nreturn M\n")
+            script = os.path.join(other, "bin", "release", "collect.py")
+            _write(other, "bin/release/collect.py", read_text(os.path.abspath(__file__))[0])
+            codes = [subprocess.run([sys.executable, script, "--require-version", tag], capture_output=True).returncode
+                     for tag in ("2.4.0-RC1", "2.4.0", "")]
+        expect("the command line passes the verdict of --require-version on", codes == [0, 1, 1])
 
         with open(os.devnull, "w") as null:
             expect("--require-empty fails while files are pending", require_empty(root, null) == 1)
