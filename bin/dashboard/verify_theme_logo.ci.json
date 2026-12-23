@@ -1,0 +1,8 @@
+{
+  "id": "dashboard-theme-logo",
+  "name": "Dashboard theme logo in the colour scheme",
+  "commands": [
+    "lua5.3 bin/dashboard/verify_theme_logo.lua"
+  ],
+  "step": "Check Urban, Grid and Deck draw the logo of their colour scheme"
+}

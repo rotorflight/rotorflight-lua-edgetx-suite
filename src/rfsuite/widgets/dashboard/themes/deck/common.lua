@@ -1319,11 +1319,23 @@ function M.imageSize(path)
   return nil, nil
 end
 
+-- The logo for the scheme the view is drawn in. The host and the lookup above name logo.png, whose
+-- FLIGHT is white and cannot be read on the light panel; which file a scheme draws is said in
+-- lib/color_schemes.lua alone, and that is asked for only where a model has no picture. Not kept
+-- with the lookup, whose key does not name the scheme.
+local function schemeLogo()
+  local root = _G.rfsuite
+  local Schemes = type(root.require) == "function" and root.require("lib/color_schemes.lua") or nil
+  if type(Schemes) == "table" and type(Schemes.logo) == "function" then return Schemes.logo(appliedScheme) end
+  return LOGO
+end
+
 function M.modelImage(state)
   local derived = state.derived
-  local hostPath = derived and derived.model_image
-  if type(hostPath) == "string" and hostPath ~= "" then return hostPath end
-  return ownLookup(state, derived)
+  local path = derived and derived.model_image
+  if type(path) ~= "string" or path == "" then path = ownLookup(state, derived) end
+  if path == LOGO then return schemeLogo() end
+  return path
 end
 
 if type(_G) == "table" then _G.__rfsuiteThemeDeckCommonModule = M end
