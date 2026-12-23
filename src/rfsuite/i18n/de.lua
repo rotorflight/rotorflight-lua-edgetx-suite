@@ -862,7 +862,7 @@ return {
         controlDirections = "Steuerrichtungen",
         bladePitch = "Blattpitch",
         gyroCheck = "Kreiselprüfung",
-        help = "Kopfzeile: einen anderen Schritt öffnen.\nZurück: vorherige Karte oder dorthin, wo der Assistent geöffnet wurde; bei Änderungen Speichern/Verwerfen wählen.\nBeenden: den Schritt verlassen; bei Änderungen Speichern/Verwerfen wählen.\nWeiter: nächste Karte; alle Blätter abnehmen und die Hinweise der Karte beachten.\nNächster Schritt, Speichern & weiter: bestätigte Änderungen speichern und den nächsten Schritt öffnen.",
+        help = "Kopfzeile: einen anderen Schritt öffnen.\nZurück: vorherige Karte oder dorthin, wo der Assistent geöffnet wurde; bei Änderungen Speichern/Verwerfen wählen.\nBeenden: den Schritt verlassen; bei Änderungen Speichern/Verwerfen wählen.\nWeiter: nächste Karte; alle Blätter abnehmen und die Hinweise der Karte beachten.\nNächster Schritt: bestätigte Änderungen speichern (er heißt dann Speichern & weiter) und den nächsten Schritt öffnen.",
         help_title = "Helikopter einrichten",
         exit = "Beenden",
         cardBladesBoom = "Blätter längs zum Heckrohr",

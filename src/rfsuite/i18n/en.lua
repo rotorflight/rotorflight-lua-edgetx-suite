@@ -862,7 +862,7 @@ return {
         controlDirections = "Control directions",
         bladePitch = "Blade pitch",
         gyroCheck = "Gyro check",
-        help = "Header: open another step.\nBack: previous card, or back to where the wizard was opened; pending changes offer Save/Discard.\nExit: leave the step; pending changes offer Save/Discard.\nContinue: next card; remove all blades and follow the card's instructions.\nNext step, Save & continue: store acknowledged changes and open the next step.",
+        help = "Header: open another step.\nBack: previous card, or back to where the wizard was opened; pending changes offer Save/Discard.\nExit: leave the step; pending changes offer Save/Discard.\nContinue: next card; remove all blades and follow the card's instructions.\nNext step: store acknowledged changes (it then reads Save & continue) and open the next step.",
         help_title = "Helicopter Setup",
         exit = "Exit",
         cardBladesBoom = "Blades along the boom",
