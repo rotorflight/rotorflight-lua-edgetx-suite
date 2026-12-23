@@ -85,6 +85,8 @@ return {
       busy = "Another save is still being finished. Wait a moment, then save again.",
       payload = "The values on this page could not be prepared for sending, so nothing was saved. Check them, or use Reload.",
       unknown = "The save could not be completed.",
+      fc_unanswered = "The flight controller did not answer, so nothing was saved. Press Save again.",
+      other_board = "Another flight controller answered, so nothing was saved. Open the page again to read the settings of that flight controller.",
     },
     closing_rfsuite = "Closing RFSuite...",
     model_armed_title = "Model Armed",
@@ -2235,7 +2237,9 @@ return {
         save_error_title = "Error",
         warning_title = "Warning",
         model_prefs_failed_message = "Model settings not saved",
-        save_refused = "Nothing on this page was saved"
+        save_refused = "Nothing on this page was saved",
+        card_save_failed = "Nothing was sent to the flight controller",
+        card_saved_fc_not = "The model's SD-card settings were saved; the flight controller's were not"
       },
       flight_tuning_pids = {
         title = "PIDs",
@@ -2290,7 +2294,9 @@ return {
         save_error_title = "Error",
         warning_title = "Warning",
         model_prefs_failed_message = "Model settings not saved",
-        save_refused = "Nothing on this page was saved"
+        save_refused = "Nothing on this page was saved",
+        card_save_failed = "Nothing was sent to the flight controller",
+        card_saved_fc_not = "The model's SD-card settings were saved; the flight controller's were not"
       },
       setup_power_sources = {
         section_sources = "Sources",

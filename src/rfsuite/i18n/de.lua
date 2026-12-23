@@ -85,6 +85,8 @@ return {
       busy = "Ein anderer Speichervorgang wird noch abgeschlossen. Kurz warten, dann erneut speichern.",
       payload = "Die Werte dieser Seite ließen sich nicht zum Senden aufbereiten; nichts wurde gespeichert. Werte prüfen oder Neu laden.",
       unknown = "Das Speichern konnte nicht abgeschlossen werden.",
+      fc_unanswered = "Der Flugcontroller hat nicht geantwortet; nichts wurde gespeichert. Erneut speichern.",
+      other_board = "Ein anderer Flugcontroller hat geantwortet; nichts wurde gespeichert. Seite neu öffnen, um seine Einstellungen zu lesen.",
     },
     closing_rfsuite = "RFSuite wird beendet...",
     model_armed_title = "Modell Armed",
@@ -2235,7 +2237,9 @@ return {
         save_error_title = "Fehler",
         warning_title = "Warnung",
         model_prefs_failed_message = "Modelleinstellungen nicht gespeichert",
-        save_refused = "Auf dieser Seite wurde nichts gespeichert"
+        save_refused = "Auf dieser Seite wurde nichts gespeichert",
+        card_save_failed = "Nichts an den Flugcontroller gesendet",
+        card_saved_fc_not = "Die Modelleinstellungen auf der SD-Karte wurden gespeichert, die des Flugcontrollers nicht"
       },
       flight_tuning_pids = {
         title = "PIDs",
@@ -2290,7 +2294,9 @@ return {
         save_error_title = "Fehler",
         warning_title = "Warnung",
         model_prefs_failed_message = "Modelleinstellungen nicht gespeichert",
-        save_refused = "Auf dieser Seite wurde nichts gespeichert"
+        save_refused = "Auf dieser Seite wurde nichts gespeichert",
+        card_save_failed = "Nichts an den Flugcontroller gesendet",
+        card_saved_fc_not = "Die Modelleinstellungen auf der SD-Karte wurden gespeichert, die des Flugcontrollers nicht"
       },
       setup_power_sources = {
         section_sources = "Quellen",

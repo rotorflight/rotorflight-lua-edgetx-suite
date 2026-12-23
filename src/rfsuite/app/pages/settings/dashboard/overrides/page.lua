@@ -63,6 +63,7 @@ local NOTE_LINE_H = 24
 -- Models drawn at once. Each row costs a fixed share of the build, so the list is shown a page at a
 -- time and its build stays the same however many models the card holds.
 local ROWS_PER_PAGE = 25
+local SECTION_ROWS = 5
 local RESET_BTN_W = 96
 local THEME_BTN_W = 240
 local BANNER_H = 30
@@ -237,7 +238,11 @@ local function appendNote(children, x, y, w, text)
   local lines = 1
   if type(Controls.estimateWrappedTextHeight) == "function" then
     local total = Controls.estimateWrappedTextHeight(text, w, SMLSIZE)
-    local one = Controls.estimateWrappedTextHeight("Ag", w, SMLSIZE)
+    -- A single word always occupies one line, independent of the label width.
+    if ui.noteLineHeight == nil then
+      ui.noteLineHeight = Controls.estimateWrappedTextHeight("Ag", w, SMLSIZE)
+    end
+    local one = ui.noteLineHeight
     if type(total) == "number" and type(one) == "number" and one > 0 then
       lines = math.floor((total / one) + 0.5)
       if lines < 1 then lines = 1 end
@@ -270,21 +275,60 @@ local PHASE_TITLES = {
 local KEY_NAMES = { pageDown = "PAGE >", pageUp = "PAGE <", mdl = "MDL", sys = "SYS", tele = "TELE" }
 local Fields, FieldsForm, Keys = nil, nil, nil
 
-local function tileCaption(theme, phase, setting)
-  local folder = type(theme) == "table" and type(theme.configurePath) == "string"
+local function captionFolder(theme)
+  return type(theme) == "table" and type(theme.configurePath) == "string"
     and string.match(theme.configurePath, "^(.*/)[^/]*$") or nil
-  if folder == nil then return nil end
-  ui.captions = ui.captions or {}
-  local cacheKey = folder .. phase
-  local captions = ui.captions[cacheKey]
-  if captions == nil then
-    if FieldsForm == nil then FieldsForm = loadModule("app/pages/settings/dashboard/fields_form.lua") end
-    captions = {}
-    local rows = FieldsForm.new(folder, { [phase] = phase .. ".lua" }).rowsFor(phase, {})
-    for i = 1, #rows do captions[rows[i].key] = rows[i].title or rows[i].defaultLabel end
-    ui.captions[cacheKey] = captions
+end
+
+local function tileCaption(theme, phase, setting)
+  local folder = captionFolder(theme)
+  local captions = folder and ui.captions and ui.captions[folder .. phase]
+  return captions and captions[setting]
+end
+
+local function sectionRows(ctx, section)
+  local page = math.min(math.max(ui.sectionPage or 1, 1), math.max(1, math.ceil(#section.keys / SECTION_ROWS)))
+  ui.sectionPage = page
+  return DashboardLib.listModelOverrides(getPreferences(ctx), section.prefs, ui.themes,
+    (page - 1) * SECTION_ROWS + 1, page * SECTION_ROWS, section.keys)
+end
+
+-- Collect the keys first, then prepare at most one theme's phase captions per pass. The layout
+-- only uses captions once all the rows it will draw have theirs, including an empty caption set.
+local pendingCaptions = {}
+local function stepSection(ctx, section)
+  if section.keys == nil then
+    section.keys = DashboardLib.collectModelOverrideKeys(section.prefs)
+    log("debug", "model page: collected %d override keys", #section.keys)
+    return false
   end
-  return captions[setting]
+  if section.readyPage == ui.sectionPage then return true end
+  local rows = sectionRows(ctx, section)
+  ui.captions = ui.captions or {}
+  for i = 1, #rows do
+    local entry = rows[i]
+    local phase = string.match(entry.setting, "^field_(%a+)_")
+    local folder = phase and PHASE_TITLES[phase] and captionFolder(entry.theme)
+    if folder then
+      local cacheKey = folder .. phase
+      if ui.captions[cacheKey] == nil then
+        -- A stopped load leaves an empty caption set so later passes can use the setting keys.
+        ui.captions[cacheKey] = pendingCaptions
+        log("trace", "model page: loading captions for %s", cacheKey)
+        if FieldsForm == nil then FieldsForm = loadModule("app/pages/settings/dashboard/fields_form.lua") end
+        local captions = {}
+        local tiles = FieldsForm.new(folder, { [phase] = phase .. ".lua" }).rowsFor(phase, {})
+        for j = 1, #tiles do captions[tiles[j].key] = tiles[j].title or tiles[j].defaultLabel end
+        ui.captions[cacheKey] = captions
+        return false
+      elseif ui.captions[cacheKey] == pendingCaptions then
+        ui.captions[cacheKey] = {}
+        log("warn", "model page: caption load did not complete for %s", cacheKey)
+      end
+    end
+  end
+  section.readyPage = ui.sectionPage
+  return true
 end
 
 -- The setting's name and a formatter for its values, for a shared-page setting; nil otherwise.
@@ -633,6 +677,8 @@ local function buildList(ctx, children, x, y, w, h, i18n, btnH)
         label, statusText(i18n, record),
         function()
           ui.record = record
+          ui.sectionPage = nil
+          ui.section = nil
           ui.recordName, ui.recordId = rowName, rowSuffix
           ui.readFor = nil
           ui.notice = nil
@@ -855,6 +901,7 @@ end
 local function settleOwedWrite()
   local owed = ui.writeOwed
   if not owed then return end
+  ui.section = nil
   local stored = EditTarget.readStored()
   putBack(owed.dashboard, stored and type(stored.dashboard) == "table" and stored.dashboard or owed.base)
   -- The page takes the same for stored; what is changed on it beside that stays open.
@@ -884,6 +931,7 @@ end
 -- with the last one, so the switch is written down first: removing overrides is not turning them
 -- off.
 local function resetOverrides(i18n, key, whole)
+  ui.section = nil
   settleOwedWrite()
   local modelPrefs = modelTable()
   if type(modelPrefs) ~= "table" then
@@ -1028,6 +1076,7 @@ local function buildModel(ctx, children, x, y, w, h, i18n, btnH)
   if type(target) == "table" and target.mcuId == record.mcuId then target.label = name end
   settleOwedWrite()
   local id, prefs, connected = EditTarget.current()
+  if ui.builtLive ~= live then ui.section = nil end
   ui.builtLive = live
 
   bannerText = bannerText .. name
@@ -1035,6 +1084,7 @@ local function buildModel(ctx, children, x, y, w, h, i18n, btnH)
   cursorY = cursorY + appendBanner(children, x, cursorY, w, bannerText)
 
   if id ~= record.mcuId or type(prefs) ~= "table" then
+    ui.section = nil
     if ui.notice then cursorY = cursorY + appendNote(children, x, cursorY, w, ui.notice) end
     appendNote(children, x, cursorY, w, t(i18n, "unreadable_model", "This model's settings cannot be read."))
     return
@@ -1140,15 +1190,34 @@ local function buildModel(ctx, children, x, y, w, h, i18n, btnH)
     cursorY = cursorY + 6
   end
 
-  local list = DashboardLib.listModelOverrides(getPreferences(ctx), prefs, ui.themes)
+  if not ui.section or ui.section.prefs ~= prefs or ui.section.dashboard ~= prefs.dashboard then
+    ui.section = { prefs = prefs, dashboard = prefs.dashboard }
+  end
+  local section = ui.section
+  section.drawnPage = nil
+  ui.sectionPage = ui.sectionPage or 1
   Controls.appendSectionHeader(children, x, cursorY, w,
     t(i18n, "section_different", "Different from standard"), true, function() end)
   cursorY = cursorY + Controls.SECTION_H
+  -- Armed or built directly without a host callback, the section cannot request its final layout.
+  if ctx.armed == true or ctx.requestRebuild == nil then
+    while not stepSection(ctx, section) do end
+  end
+  if section.readyPage ~= ui.sectionPage then
+    cursorY = cursorY + appendNote(children, x, cursorY, w, t(i18n, "loading_title", "Loading"))
+    if ui.notice then appendNote(children, x, cursorY, w, ui.notice) end
+    return
+  end
+  local list, count = sectionRows(ctx, section)
+  local pages = math.max(1, math.ceil(count / SECTION_ROWS))
+  local page = ui.sectionPage
+  local first = (page - 1) * SECTION_ROWS + 1
+  local last = math.min(count, page * SECTION_ROWS)
   local hasTheme = false
   for i = 1, #THEME_KEYS do
     if ui.held[THEME_KEYS[i]] ~= "nil" then hasTheme = true end
   end
-  if #list == 0 and not hasTheme then
+  if count == 0 and not hasTheme then
     cursorY = cursorY + appendNote(children, x, cursorY, w,
       t(i18n, "no_overrides", "This model uses the standard values."))
   else
@@ -1163,6 +1232,29 @@ local function buildModel(ctx, children, x, y, w, h, i18n, btnH)
         function() resetOverrides(i18n, key, false) end)
       cursorY = cursorY + rowH
     end
+    if pages > 1 then
+      local navW = math.min(160, math.floor((w - 20) / 2))
+      cursorY = cursorY + 4
+      children[#children + 1] = {
+        type = "label", x = x, y = Controls.labelY(cursorY, btnH + 8), w = w - 2 * navW - 20,
+        text = string.format("%d-%d / %d", first, last, count), color = Palette.text, font = SMLSIZE
+      }
+      local function turn(step)
+        return function()
+          ui.sectionPage = page + step
+          section.drawnPage = nil
+          log("debug", "model page: override page %d of %d", ui.sectionPage, pages)
+          if ctx.armed == true and type(ctx.requestRebuild) == "function" then ctx.requestRebuild() end
+        end
+      end
+      if page > 1 then
+        appendButton(children, x + w - 2 * navW - 10, cursorY, navW, btnH, t(i18n, "page_back", "< Back"), turn(-1))
+      end
+      if page < pages then
+        appendButton(children, x + w - navW, cursorY, navW, btnH, t(i18n, "page_next", "Next >"), turn(1))
+      end
+      cursorY = cursorY + btnH + 8
+    end
     local allW = math.min(240, w)
     appendButton(children, x + math.floor((w - allW) / 2), cursorY + 4, allW, btnH,
       t(i18n, "reset_all", "Reset all"),
@@ -1173,6 +1265,7 @@ local function buildModel(ctx, children, x, y, w, h, i18n, btnH)
   if ui.notice then
     cursorY = cursorY + appendNote(children, x, cursorY, w, ui.notice)
   end
+  section.drawnPage = page
 end
 
 -- â”€â”€ Hooks â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -1203,7 +1296,25 @@ function M.wakeup(ctx)
     -- A model page drawn before its model's board identified, or before another one dropped: drawn
     -- again, so its bar and its rows follow the connection.
     if ui.view == "model" and ui.record and connectedId() ~= ui.builtLive then
+      ui.section = nil
       askOnce("model|" .. tostring(connectedId()))
+    elseif ui.sectionBuilt then
+      -- The host also wakes a page on the pass that builds it. Leave the section's work
+      -- to subsequent passes so a cold read or layout never shares its instruction budget.
+      ui.sectionBuilt = nil
+    elseif not ui.writeOwed and ui.section then
+      local section = ui.section
+      -- A replacement of the session's store or the edit target's copy needs a fresh build
+      -- before any more work on the old keys. Checking the references does not read the card.
+      local session = getSession()
+      local target = session and session.dashboardEditTarget
+      local prefs = session and ui.builtLive == ui.readFor and session.modelPreferences or (target and target.prefs)
+      if prefs ~= section.prefs or section.dashboard ~= section.prefs.dashboard then
+        ui.section = nil
+        askOnce("store")
+      elseif stepSection(ctx, section) and section.drawnPage ~= ui.sectionPage then
+        askOnce("section")
+      end
     end
     return
   end
@@ -1224,6 +1335,7 @@ function M.wakeup(ctx)
 end
 
 function M.onSave(ctx)
+  ui.section = nil
   ensureDeps()
   local i18n = ctx and ctx.i18n
   -- Without the theme list there is no model page drawn yet, so nothing to save.
@@ -1290,6 +1402,8 @@ function M.onBack(ctx)
   local function toList()
     settleOwedWrite()
     ui.view = "list"
+    ui.sectionPage = nil
+    ui.section, ui.captions = nil, nil
     ui.record, ui.recordName, ui.recordId, ui.readFor, ui.notice, ui.held = nil, nil, nil, nil, nil, nil
     -- The next model has no values here until its own are read.
     ui.config, ui.writeOwed, ui.unsaved = {}, nil, nil
@@ -1331,6 +1445,7 @@ function M.build(ctx)
   ensureDeps()
   ui.runtime.setRequestRebuild(ctx.requestRebuild)
   ui.askedFor = nil
+  ui.noteLineHeight = nil
   ui.askHost = ctx.askUnsavedChanges
   ui.rebuildAtTop = ctx.requestRebuildAtTop
   local children = ctx.children
@@ -1348,6 +1463,7 @@ function M.build(ctx)
   local btnH = (lvgl and lvgl.UI_ELEMENT_HEIGHT) or Controls.CTRL_H or 32
 
   if ui.view == "model" then
+    ui.sectionBuilt = true
     buildModel(ctx, children, x, y, w, h, i18n, btnH)
     ui.bar = nil
   else
@@ -1360,6 +1476,7 @@ function M.hasUnsavedChanges()
 end
 
 function M.onClose(ctx)
+  ui.section, ui.sectionBuilt = nil, nil
   -- The module is kept by the page registry after this, so everything a visit built is dropped
   -- here and made again by the next build. The registry closes this page also when a theme row
   -- opens that theme's settings for the picked model: then the model's page and its pick stay, so
@@ -1371,6 +1488,7 @@ function M.onClose(ctx)
   if not intoTheme then
     if ui.view == "model" then log("debug", "model page left for %s: the next visit starts at the list", tostring(nextId)) end
     ui.view = "list"
+    ui.sectionPage = nil
     ui.record, ui.recordName, ui.recordId, ui.readFor, ui.held, ui.notInstalled, ui.builtLive = nil, nil, nil, nil, nil, nil, nil
     ui.rowsLiveName = nil
     ui.listPage = nil

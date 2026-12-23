@@ -69,6 +69,7 @@ end
 local ui = {
 	loaded = false,
 	dirty = false,
+	cardDirty = false,
 	-- Tracks whether the pilot has actively changed the Consumption reserve field
 	-- in this session. Only when true will onSave write consumptionWarningPercentage
 	-- back to the flight controller, preventing silent overwrites of cbat_alert_percent.
@@ -136,6 +137,21 @@ local function ensureDeps()
 	if not t then t = Common and Common.pageT("setup_power_battery") or nil end
 end
 
+-- The shared logger, looked up when a line is written: the page logs only while saving, so opening it
+-- loads nothing for this.
+local function logLine(message, level)
+	local Log = _G.rfsuite.require and _G.rfsuite.require("lib/log.lua")
+	if Log and type(Log.emit) == "function" then
+		pcall(Log.emit, "rfsuite.power.battery", tostring(message), level)
+	end
+end
+
+local function logDebug(message) logLine(message, "debug") end
+
+local function logWarn(message) logLine(message, "warn") end
+
+local function logTrace(message) logLine(message, "trace") end
+
 local function pageText(i18n, key, fallback)
 	if t then
 		return t(i18n, key, fallback)
@@ -175,9 +191,7 @@ local function getBatteryPrefs(session)
 	if type(session) ~= "table" then return nil end
 	-- Nothing is put in their place: an empty table would be saved as that model's whole file.
 	if type(session.modelPreferences) ~= "table" or session.modelPreferences.loadError ~= nil then return nil end
-	if type(session.modelPreferences.battery) ~= "table" then
-		session.modelPreferences.battery = {}
-	end
+	if type(session.modelPreferences.battery) ~= "table" then return nil end
 	return session.modelPreferences.battery
 end
 
@@ -548,16 +562,17 @@ local function getReserveSetter()
 		if ui.config.consumption_warning_percentage == nextValue then return end
 		ui.config.consumption_warning_percentage = nextValue
 		ui.reserveDirty = true
+		ui.cardDirty = true
 		markDirty()
 	end
 	return ui.runtime.reserveSet
 end
 
-local function saveModelPreferences(session)
+local function saveModelPreferences(session, prefs)
 	if not PowerModelPreferences or type(PowerModelPreferences.save) ~= "function" then
 		return false, "unavailable"
 	end
-	return PowerModelPreferences.save(session)
+	return PowerModelPreferences.save(session, prefs)
 end
 
 local function buildBatteryPayload(batteryConfig)
@@ -629,6 +644,7 @@ local function queueBatteryWrite(batteryConfig, activeProfile)
 		onSaved = function()
 			if not ui.runtime then return end
 			ui.dirty = false
+			ui.cardDirty = false
 			ui.reserveDirty = false
 			ui.profileDirty = false
 			ui.runtime.lastSessionSignature = buildSessionSignature()
@@ -659,6 +675,7 @@ function M.onReload()
 	ui.loaded = false
 	ui.dirty = false
 	ui.reserveDirty = false
+	ui.cardDirty = false
 	ui.profileDirty = false
 	ui.config.editBatteryProfile = nil
 	ensureLoaded()
@@ -694,13 +711,52 @@ function M.onSave(ctx)
 	end
 
 	local session = getSession()
-	local batteryPrefs = getBatteryPrefs(session)
 	local batteryConfig = getBatteryConfig(session)
 	if type(session) ~= "table" or not batteryConfig then
 		return false
 	end
 
 	local reserve = clampInt(ui.config.consumption_warning_percentage, RESERVE_MIN, RESERVE_MAX, 35)
+	local cardSaved = false
+	local cardWarning = nil
+	logTrace("save: card part " .. (ui.cardDirty and "changed" or "unchanged") .. ", reserve to FC " .. tostring(ui.reserveDirty == true))
+	if ui.cardDirty then
+		local settings = {}
+		for key, value in pairs(getBatteryPrefs(session) or {}) do settings[key] = value end
+		settings.consumption_warning_percentage = reserve
+		local prefs = nil
+		if type(held) == "table" then
+			prefs = {}
+			for key, value in pairs(held) do prefs[key] = value end
+			prefs.battery = settings
+		end
+		local okPrefs, errPrefs = saveModelPreferences(session, prefs)
+		if okPrefs then
+			session.modelPreferences.battery = settings
+			ui.cardDirty = false
+			cardSaved = true
+			logDebug("card settings saved")
+		else
+			logWarn("card settings save failed: " .. tostring(errPrefs))
+			if errPrefs == "missing_mcu_id" then
+				logDebug("card settings skipped: missing MCU id")
+				cardWarning = pageText(ctx and ctx.i18n, "model_prefs_failed_message", "Model settings not saved")
+					.. ": " .. modelSaveReason(ctx and ctx.i18n, errPrefs)
+			else
+				if ctx and type(ctx.reportSave) == "function" then
+					ctx.reportSave({
+						title = pageText(ctx.i18n, "save_error_title", "Error"),
+						message = pageText(ctx.i18n, "card_save_failed", "Nothing was sent to the flight controller")
+							.. ": " .. modelSaveReason(ctx.i18n, errPrefs)
+					})
+				end
+				return false
+			end
+		end
+	else
+		logDebug("card settings unchanged; skipped")
+	end
+
 	local activeProfile = clampInt(ui.config.selectedBatteryProfile, PROFILE_MIN, PROFILE_MAX, PROFILE_MIN)
 	-- True where the profile shown is one the page can stand behind: either the pilot picked it
 	-- on this page, or a source answered for it. Otherwise it is the combo's fallback and says
@@ -756,18 +812,8 @@ function M.onSave(ctx)
 	-- Where the session has none, it stays so until the read after the save: a record put there now would
 	-- hold values the flight controller may never get, and end the suite's own asking for the real one.
 	if session.battery_config ~= batteryConfig then
-		local Log = _G.rfsuite.require and _G.rfsuite.require("lib/log.lua")
-		if Log and Log.emit then
-			pcall(Log.emit, "rfsuite.power.battery", "session record cleared by a read under way; saving the one read before", "debug")
-		end
+		logDebug("session record cleared by a read under way; saving the one read before")
 	end
-
-	-- Only persist the reserve preference when the pilot explicitly changed it.
-	if ui.reserveDirty and batteryPrefs then
-		batteryPrefs.consumption_warning_percentage = reserve
-	end
-	-- Refused by the store where no board id is known (the guard above has the other cases).
-	local okPrefs, errPrefs = saveModelPreferences(session)
 
 	local ok, err = queueBatteryWrite(batteryConfig, activeProfile)
 
@@ -778,24 +824,23 @@ function M.onSave(ctx)
 		end
 	end
 
-	if not okPrefs then
-		local message = pageText(ctx and ctx.i18n, "model_prefs_failed_message", "Model settings not saved")
-			.. ": " .. modelSaveReason(ctx and ctx.i18n, errPrefs)
+	if cardWarning then
 		if not ok then
-			err = tostring(err or "MSP write failed") .. "\n" .. message
+			err = tostring(err or "MSP write failed") .. "\n" .. cardWarning
 		elseif ctx and type(ctx.reportSave) == "function" then
 			ctx.reportSave({
 				title = pageText(ctx.i18n, "warning_title", "Warning"),
-				message = message
+				message = cardWarning
 			})
 		end
 	end
-
 	if not ok then
 		if ctx and type(ctx.reportSave) == "function" then
 			ctx.reportSave({
 				title = pageText(ctx and ctx.i18n, "save_error_title", "Error"),
-				message = tostring(err or "MSP write failed")
+				message = cardSaved
+					and pageText(ctx.i18n, "card_saved_fc_not", "The model's SD-card settings were saved; the flight controller's were not")
+					or tostring(err or "MSP write failed")
 			})
 		end
 		return false
@@ -989,6 +1034,7 @@ function M.onClose()
 		ui.dirty = false
 	end
 	ui.reserveDirty = false
+	ui.cardDirty = false
 	ui.profileDirty = false
 	ui.config.editBatteryProfile = nil
 	ui.loading = false

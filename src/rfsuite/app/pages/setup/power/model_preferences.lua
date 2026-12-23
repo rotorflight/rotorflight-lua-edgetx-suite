@@ -49,7 +49,7 @@ function M.resolveMcuId(session)
 	return resolveMcuId(session)
 end
 
-function M.save(session)
+function M.save(session, prefs)
 	ensureDeps()
 	if not session or not ModelPreferences or type(ModelPreferences.saveByMcuId) ~= "function" then
 		logWarn("save skipped: model_preferences_unavailable")
@@ -63,7 +63,7 @@ function M.save(session)
 		return false, "missing_mcu_id"
 	end
 
-	local ok, err = ModelPreferences.saveByMcuId(mcuId, session.modelPreferences)
+	local ok, err = ModelPreferences.saveByMcuId(mcuId, prefs or session.modelPreferences)
 	if ok and type(ModelPreferences.buildPath) == "function" then
 		session.modelPreferencesFile = ModelPreferences.buildPath(mcuId)
 	else
