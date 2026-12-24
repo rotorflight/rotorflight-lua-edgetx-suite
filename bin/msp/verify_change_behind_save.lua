@@ -1,14 +1,15 @@
 -- A change made behind a Save that is stored, but not over yet: behind "Continue" while the flight controller restarts, and
 -- while the page reads back what was stored. Either the control refuses it at once, or it is a change like any other: it is
 -- still on the page when all of that is over, counts as not saved, so Back asks about it, and the next Save stores it.
--- Every page whose Save restarts the flight controller and two that only read back, on the real dashboard with the real tool,
+-- Every page whose Save restarts the flight controller and three that only read back, on the real dashboard with the real tool,
 -- its pages, the pipeline and the queue, with a scripted board. Offline, from the repository root:
 --   lua5.3 bin/msp/verify_change_behind_save.lua [--verbose]
 local _ENV = assert(loadfile("bin/msp/board_world.lua"))("change behind a stored save")
 
 local PAGES = { "setup_ports_page", "setup_configuration_page", "setup_gps_page", "setup_radio_config_page",
   "setup_esc_motors_throttle_page", "setup_esc_motors_rpm_page", "setup_alignment_page",
-  "setup_mixer_swashgeometry_page", "setup_controls_failsafe_page" }
+  "setup_mixer_swashgeometry_page", "setup_controls_failsafe_page", "flight_tuning_governor_page" }
+local ONLY_READ_BACK = { setup_mixer_swashgeometry_page = true, setup_controls_failsafe_page = true, flight_tuning_governor_page = true }
 
 local function controls()
   local ctx = { children = {}, x = 0, y = 0, w = 760, h = 380, i18n = w.state.i18n, menu = w.state.menu, requestRebuild = function() end }
@@ -57,7 +58,8 @@ end
 for _, id in ipairs(PAGES) do
   local reboots = 0
   for _, gap in ipairs({ 1, 12 }) do
-    openPage(id, true)
+    newWorld(false, function(replies) replies[142][1], replies[36] = 2, { 0, 0, 0, 4 } end) -- with a governor, for its own page
+    reopenPage(id, true)
     run(60)
     local first, firstTo = move(1)
     assert(first, id .. ": no control to change")
@@ -85,12 +87,84 @@ for _, id in ipairs(PAGES) do
       check(node and node.get() == to, label .. ": the change is still there", node and node.get())
       check(w.page.hasUnsavedChanges == nil or w.page.hasUnsavedChanges() == true, label .. ": it counts as not saved")
       check(not open or first == i or controls()[first].get() == firstTo, label .. ": what was saved is there as well")
+      check(move(1) ~= nil, label .. ": and the page takes the next one")
       from = w.cycle
       save()
       local result = outcome()
       check(result and result.saved and sent(from) ~= "", label .. ": the next Save stores it", result and result.status)
     end
   end
-  check(id == "setup_mixer_swashgeometry_page" or id == "setup_controls_failsafe_page" or reboots > 0, id .. ": changed during the restart (control)")
+  check(ONLY_READ_BACK[id] or reboots > 0, id .. ": changed during the restart (control)")
+end
+
+-- Alignment shows how the helicopter stands: a reading of the flight controller, with the angles taken out that were in it and those
+-- on the page put in. The board sits 10 degrees askew in a helicopter that stands level. That is set right and stored, and another
+-- angle is changed meanwhile. The picture is level from then on: with the reading from before the save, with one taken while the
+-- flight controller had restarted and the page did not know yet, and with a new one.
+for _, case in ipairs({ { 1 }, { 12 }, { 400 }, { 1, "a reading behind the restart" }, { 1, "none before the save", none = true } }) do
+  local id, gap = "setup_alignment_page", case[1]
+  local label = "Alignment, a second angle changed " .. gap .. " passes behind Continue" .. (case[2] and ", " .. case[2] or "")
+  newWorld()
+  local reply, restarted, readings = FC.dynamicReply, false, 0
+  FC.dynamicReply = function(cmd, data)
+    if cmd == REBOOT then restarted = true end
+    if cmd == 108 then readings = readings + 1 return { restarted and 0 or 100, 0, 0, 0, 0, 0 } end
+    return reply(cmd, data)
+  end
+  reopenPage(id, true)
+  run(60)
+  local ui, scene, read = find(w.page.onSave, "ui"), find(w.page.build, "scene"), find(w.page.build, "requestAttitude")
+  local function stands() controls() return scene.noseCombined, scene.noseLevel end
+  local _, level = stands()
+  local function reading() read(w.queue, getTime() / 100) run(20) return (stands()) end
+  if not case.none then check(reading() ~= level, label .. ": the board is askew (control)") end
+  controls()[1].set(-10)
+  -- Without a reading the page shows the change alone.
+  check(ui.display.roll_degrees == -10 and (stands() == level) == not case.none, label .. ": set right on the page (control)", stands())
+  local before = readings
+  save()
+  assert(run(600, function() return Pipeline().isDismissible() or Pipeline().hasOutcome() end), id .. ": the save was not stored")
+  Pipeline().dismiss()
+  w.state.saveOutcome = nil
+  run(gap)
+  if case[2] and not case.none then
+    assert(run(400, function() return restarted end), "never restarted")
+    read(w.queue, getTime() / 100)
+  end
+  controls()[3].set(ui.display.yaw_degrees + 5)
+  if not case[2] then w.mute[108] = true end -- the new reading does not come yet: the one from before the save has to do
+  assert(run(1500, function() return not _G.rfsuite.tasks.savePipeline.run and w.page.canSave() == true end), id .. ": never read back")
+  run(5)
+  local old = gap < 400 -- behind the read back the new one is there already
+  check(case[2] ~= nil or (readings == before) == old and stands() == level, label .. ": level with the " .. (old and "reading from before the save" or "new reading"), stands())
+  w.mute[108] = nil
+  run(120)
+  check(ui.display.roll_degrees == -10 and ui.display.yaw_degrees == 5, label .. ": both angles are on the page (control)", ui.display.yaw_degrees)
+  check(stands() == level, label .. ": and behind that", stands())
+  check(readings - before == (case.none and 0 or case[2] and 2 or 1), label .. ": another reading is asked for only where there was one", readings - before)
+  check(reading() == level, label .. ": and with a new one", stands())
+end
+
+-- The pass that asks for the new reading is stopped before the question is on the queue: it is asked again.
+do
+  newWorld()
+  reopenPage("setup_alignment_page", true)
+  run(60)
+  local ui, readings, reply = find(w.page.onSave, "ui"), 0, FC.dynamicReply
+  FC.dynamicReply = function(cmd, data) if cmd == 108 then readings = readings + 1 end return reply(cmd, data) end
+  local add, read = w.queue.add, find(w.page.build, "requestAttitude")
+  w.queue.add = function() error("CPU limit", 0) end
+  ui.live.due = true
+  check(pcall(read, w.queue, getTime() / 100) == false and ui.live.due and readings == 0, "Alignment, a question stopped on its way (control)", readings)
+  w.queue.add = add
+  run(40)
+  check(readings == 1 and not ui.live.due, "it is asked once more", readings)
+  -- Nor do questions pile up where the flight controller does not answer and Refresh is pressed on and on.
+  w.mute[108] = true
+  local queued = 0
+  w.queue.add = function(self, message, ...) if message.command == 108 then queued = queued + 1 end return add(self, message, ...) end
+  for _ = 1, 30 do read(w.queue, getTime() / 100) run(1) end
+  check(queued == 1, "Refresh pressed on and on without an answer asks once", queued)
+  w.queue.add, w.mute[108] = add, nil
 end
 finish()

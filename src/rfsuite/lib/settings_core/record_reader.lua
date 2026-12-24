@@ -21,11 +21,14 @@
 --         payload = function(records, n) ... end },           -- a list: asked for n = 1, 2, ..., its record is the array
 --     },
 --     apply = function(ui, records, session, owner, message) ... return record end,   -- `message`: the last reply taken
+--     base = function(ui, record) ... end,
 --     show = function(ui, record) ... end,
 --   }
 --
 -- `apply` makes the record of what was read, which the session keeps under `key`; false and a reason where there is nothing
--- to save. `show` puts its values on the page. A pass can be stopped in either, and it runs again then: they only assign.
+-- to save. `show` puts its values on the page. A change made behind a stored save stays there while the page is read back, and
+-- `show` does not run then. `base` does, with every record that is taken: what the next save is built on, or what is shown beside the values.
+-- A pass can be stopped in each of them, and it runs again then: they only assign.
 -- Without them the record is the page's own reply, and every value of it goes to `ui.config`.
 -- What belongs to a record and not to a page stands in its API module, tasks/msp/api/: `minimum`, the shortest reply, held
 -- against the firmware's msp.c, and `complete(buf)` where the length has a rule of its own; `profile`, where it belongs to the active one; `readsBack`, where a read answers byte for byte
@@ -159,6 +162,7 @@ local function takeOver(ui, spec)
   for key, value in pairs(newer) do same = same and (type(value) == "table" or visit.record[key] == value) end
   visit.records[ownRecord(spec)] = newer
   if spec.apply then spec.apply(ui, visit.records, session) end
+  if spec.base then spec.base(ui, newer) end
   if spec.show then spec.show(ui, newer) else copy(newer, ui.config) end
   visit.record = newer
   if not same then redraw(visit) end
@@ -179,6 +183,7 @@ local function finish(ui, visit, pending)
     if spec.apply then record, why = spec.apply(ui, pending.records, pending.session, pending.owner, pending.accepted)
     else record = pending.records[ownRecord(spec)] end
     if record and spec.key then pending.session[spec.key] = record end
+    if record and spec.base then spec.base(ui, record) end
     if record and pending.keep ~= "values" then
       if spec.show then spec.show(ui, record) else copy(record, ui.config) end
       ui.dirty = false

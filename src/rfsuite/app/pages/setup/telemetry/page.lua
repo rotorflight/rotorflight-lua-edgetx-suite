@@ -376,13 +376,12 @@ local function lostOnSave()
   return ids
 end
 
-local function rememberLoadedCovered()
-  ui.loadedWords = { [120] = ui.config[120] == true, [121] = ui.config[121] == true }
-  ui.replacedByOffer = nil
+local function rememberLoadedCovered(sent)
+  ui.loadedWords = { [120] = sent[120] == true, [121] = sent[121] == true }
   ui.loadedCovered = {}
   for i = 1, #COVERED_BY_STATUS do
     local id = COVERED_BY_STATUS[i]
-    ui.loadedCovered[id] = ui.config[id] == true
+    ui.loadedCovered[id] = sent[id] == true
   end
 end
 
@@ -402,7 +401,8 @@ local function applyDefaults()
   markDirty()
 end
 
-local function show(ui, cfg)
+-- What the flight controller holds: the next save and the question in front of it go by it.
+local function base(ui, cfg)
   ui.serialrxProvider = tonumber(ui.runtime.rxConfig.serialrx_provider)
   ui.telemetryBuffer = copyBuffer(cfg.buffer)
 
@@ -414,14 +414,13 @@ local function show(ui, cfg)
 
   ui.nativeLockedIds = extractNativeLockedIds(cfg)
 
-  clearConfig()
-
+  local sent = {}
   local hasSlots = false
   for i = 1, 40 do
     local sensorId = tonumber(cfg["telem_sensor_slot_" .. tostring(i)])
     if sensorId and sensorId ~= 0 then
       hasSlots = true
-      if SENSOR_BY_ID[sensorId] then ui.config[sensorId] = true end
+      if SENSOR_BY_ID[sensorId] then sent[sensorId] = true end
     end
   end
 
@@ -429,17 +428,24 @@ local function show(ui, cfg)
     for i = 1, #DEFAULT_SENSORS do
       local id = DEFAULT_SENSORS[i]
       if isOffered(id) then
-        ui.config[id] = true
+        sent[id] = true
       end
     end
   end
 
   if ui.crsfTelemetryMode == 0 and ui.nativeLockedIds then
     for id in pairs(ui.nativeLockedIds) do
-      ui.config[id] = true
+      sent[id] = true
     end
   end
-  rememberLoadedCovered()
+  rememberLoadedCovered(sent)
+  ui.runtime.sent = sent
+end
+
+local function show(ui)
+  clearConfig()
+  for id in pairs(ui.runtime.sent) do ui.config[id] = true end
+  ui.replacedByOffer = nil
 end
 
 local RECORD = {
@@ -453,6 +459,7 @@ local RECORD = {
     ui.runtime.rxConfig = records.rx_config
     return records.telemetry_config
   end,
+  base = base,
   show = show,
 }
 
