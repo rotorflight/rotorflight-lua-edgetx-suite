@@ -267,8 +267,9 @@ sensor of that name and a declared name that is absent is still searched for.
   the flight record keeps no transmitter power.
 - **The arming-disable names follow Rotorflight 4.6 (MSP API 12.09 and later), covering bits 0 to
   26**: bit 25 is *Override* (an active servo or mixer override), and bit 26 is *Arm Switch*.
-- **Only the menu and tool buttons, the profile row, the link bars and the value rows take a press.**
-  The gauge and the status line open nothing.
+- **Only the places named under *Full screen* above take a press**: the menu and tool buttons, the
+  profile row, the link bars, the value rows, the battery gauge, and the governor row with the status
+  line. The rest of the screen opens nothing.
 - **The *Telemetry* page shows the flight record's extremes for the readings the record keeps**,
   covering the armed time only, and the radio's own since its last telemetry reset for a raw
   sensor -- two different spans on one page.
