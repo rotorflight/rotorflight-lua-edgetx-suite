@@ -135,39 +135,137 @@ local function scan(text)
   return table.concat(kept), strings
 end
 
--- The names a theme's code gives its own pictures, as patterns for the end of a path: a whole name, or literal
--- parts with something joined between them. `dir .. "fade_" .. colour .. "_l" .. w .. ".png"` is fade_*_l*.png.
--- A name without a literal part of its own would be every picture, so it is none. What stands between the parts
--- is not known here: any word fits there.
+-- The code with every string in double quotes, whatever quotes it has. What no file name of ours holds stands
+-- as `*` in it, and so does a number string.format puts in.
+local function doubleQuoted(text)
+  local function quoted(_, inner)
+    inner = string.gsub(inner, "%%(%.%a+)$", "*%1")
+    inner = string.gsub(inner, "%%[%d%.]*%a", "*")
+    return "\1" .. string.gsub(inner, "[^%w_%./@%-]+", "*") .. "\1"
+  end
+  text = string.gsub(text, "\\.", "*")
+  text = string.gsub(text, "%[(=*)%[([^\n]-)%]%1%]", quoted)
+  text = string.gsub(text, "([\"'])([^\n]-)%1", quoted)
+  -- A quote left over stands in a text of several lines.
+  return (string.gsub(string.gsub(text, '"', "*"), "\1", '"'))
+end
+
+local function isPicture(literal)
+  local extension = string.lower(string.match(literal, "%.(%w+)$") or "")
+  return EXTENSIONS[extension] and extension ~= "wav"
+end
+
+local KEYWORDS = {}
+for word in string.gmatch([[and break do else elseif end for function goto if in local not or repeat return then
+  until while]], "%a+") do KEYWORDS[word] = true end
+
+-- Whether the code between two strings joins them: `.. colour ..`, but not the end of one statement and the
+-- start of the next.
+local function isJoin(gap)
+  if not string.match(gap, "^%s*%.%.") or not string.match(gap, "%.%.%s*$") then return false end
+  if string.find(gap, "[,;={}()%[%]]") then return false end
+  for word in string.gmatch(gap, "[%a_]+") do
+    if KEYWORDS[word] then return false end
+  end
+  return true
+end
+
+-- Each call, index and parenthesis that names no picture as one word: tostring(w), SET[1]. A parenthesis or a
+-- string.format with text in it is one string, "?1?", and its texts stand in the list: (dark and "a_" or "b_").
+local function flattened(text)
+  local texts = {}
+  local function group(before, bracket)
+    local found = {}
+    for literal in string.gmatch(bracket, '"([^"]*)"') do
+      if isPicture(literal) then return nil end
+      -- The texts of a bracket inside this one are texts of this one.
+      for _, spelled in ipairs(texts[tonumber(string.match(literal, "^%?(%d+)%?$") or 0)] or { literal }) do
+        if string.find(spelled, "%w") then found[#found + 1] = spelled end
+      end
+    end
+    -- What is called or indexed goes with it.
+    local kept, called = string.match(before, "^(.*%.%.)(.*)$")
+    kept, called = kept or "", called or before
+    if KEYWORDS[called] then kept, called = kept .. called .. " ", "" end
+    local spelled = string.sub(bracket, 1, 1) == "(" and (called == "" or called == "string.format")
+    if #found == 0 or not spelled then return kept .. "x" end
+    texts[#texts + 1] = found
+    return kept .. '"?' .. #texts .. '?"'
+  end
+  repeat
+    local last = text
+    for _, bracket in ipairs({ "(%([^%[%]()]*%))", "(%[[^%[%]()]*%])" }) do
+      text = string.gsub(text, "%f[%w_%.:]([%w_%.:]+)" .. bracket, group)
+      text = string.gsub(text, "([%w_%.:]?)" .. bracket, function(called, alone)
+        if called == "" then return group("", alone) end
+      end)
+    end
+    text = string.gsub(text, '("%?%d+%?")x%f[^%w_]', "%1")
+  until text == last
+  return text, texts
+end
+
+-- The names a theme's code gives its own pictures: a whole name, or literal parts with something joined between
+-- them. `dir .. "fade_" .. colour .. "_l" .. w .. ".png"` is fade_*_l*.png. What stands between the parts is not
+-- known here: anything fits there, a folder and nothing at all included. So the check would rather miss a picture
+-- nobody uses than report one that is drawn. A name without any part of its own is none, since it would be every
+-- picture. Each name is the list of its parts, for the end of a path; `joined` where something stands in front.
 local function pictureNames(text)
-  local patterns = {}
-  -- A call that holds no string is one of those words: tostring(w).
-  text = string.gsub(text, '%f[%w_][%w_][%w_%.:]*%([^()"]*%)', "x")
-  for run in string.gmatch(text, '[%w_%.%s"/@-]+%.png"') do
-    local pattern, at = nil, 1
-    while true do
-      local start, stop, literal = string.find(run, '"([^"\n]*)"', at)
-      if start == nil then break end
-      local gap = string.sub(run, at, start - 1)
-      if pattern == nil or not (string.match(gap, "^%s*%.%.") and string.match(gap, "%.%.%s*$")) then
-        pattern = ""
-      elseif not string.match(gap, "^%s*%.%.%s*$") then
-        pattern = pattern .. "[%w_-]+"
-      end
-      pattern = pattern .. string.gsub(literal, "[%-%.]", "%%%0")
-      if string.match(literal, "%.png$") then
-        -- A folder spelled in the same join is part of the name. A variable in it can be empty, or hold a
-        -- theme's name or a further folder. A name without a folder fits in each folder of the theme.
-        local folder, name = string.match(pattern, "^/?(.-)([^/]*)$")
-        if string.match((string.gsub(name, "%[%%w_%-%]%+", "")), "%w.*%%%.png$") then
-          patterns[#patterns + 1] = "/" .. string.gsub(folder, "%[%%w_%-%]%+", "[%%w_/@-]*") .. name .. "$"
+  local names, texts, joined = {}, nil, false
+  local function add(name, extension)
+    local own = string.gsub(name, "%?%d+%?", "*")
+    if string.find(string.sub(own, 1, #own - #extension), "%w") then
+      local parts = { joined = joined }
+      for part in string.gmatch(string.gsub(own, "%*+", "*") .. "*", "([^*]*)%*") do parts[#parts + 1] = part end
+      names[#names + 1] = parts
+    else
+      -- The only spelled part of the name is in a bracket: one name for each text of each bracket.
+      for first, index, last in string.gmatch(name, "()%?(%d+)%?()") do
+        for _, literal in ipairs(texts[tonumber(index)]) do
+          add(string.sub(name, 1, first - 1) .. "*" .. literal .. "*" .. string.sub(name, last), extension)
         end
-        pattern = nil
       end
-      at = stop + 1
     end
   end
-  return patterns
+  text, texts = flattened(doubleQuoted(text))
+  local name, at = nil, 1
+  while true do
+    local start, stop, literal = string.find(text, '"([^"]*)"', at)
+    if start == nil then break end
+    local gap = string.sub(text, at, start - 1)
+    if name and isJoin(gap) then
+      if not string.match(gap, "^%s*%.%.%s*$") then name = name .. "*" end
+    else
+      -- The name goes on in a bracket that holds the rest of it: "ring" .. (on and "_on.png" or ".png").
+      local head = string.gsub(string.match(gap, "^([^({%[]*)[({%[]") or "", "%f[%w_][%w_][%w_%.:]*$", "")
+      local goesOn = name and string.find(name, "%w") and isJoin(head)
+      if goesOn then add(name .. "*", "") end
+      -- What stands in front of a bracket stands in front of each text in it.
+      local inBracket = string.find(string.gsub(gap, "[=~<>]=", ""), "[)%]}=;]") == nil
+      joined = string.match(gap, "%.%.%s*$") ~= nil
+        or not goesOn and (string.match(head, "%.%.%s*$") ~= nil or joined and inBracket)
+      name = "/"
+    end
+    name = string.gsub(name .. literal, "^//", "/")
+    if isPicture(literal) then
+      add(name, string.match(literal, "%.%w+$"))
+      name = nil
+    end
+    at = stop + 1
+  end
+  return names
+end
+
+-- Part after part from the left, the last one at the end.
+local function fits(path, parts)
+  local at = 1
+  for i = 1, #parts - 1 do
+    local _, stop = string.find(path, parts[i], at, true)
+    if stop == nil then return false end
+    at = stop + 1
+  end
+  local last = parts[#parts]
+  return #path - #last + 1 >= at and string.sub(path, #path - #last + 1) == last
 end
 
 -- ---------------------------------------------------------------------------------------------------
@@ -278,6 +376,7 @@ local function collect(sources, assets, extra)
       if path and EXTENSIONS[extension] and extension ~= "wav" then name(path) end
     end
     for _, text in pairs(code) do
+      text = doubleQuoted(text)
       for literal in string.gmatch(text, 'paths%.core %.%. "([^"]+)"') do take(literal) end
       for choice in string.gmatch(text, "paths%.core %.%. (%b())") do
         local _, list = scan(choice)
@@ -325,20 +424,43 @@ local function collect(sources, assets, extra)
   end)
   -- What a theme draws itself lies in its folder or below it, apart from its icons; not every theme has some.
   rule("a theme's own pictures", {}, function()
-    local patterns = {}
+    local names = {}
     for path, text in pairs(code) do
       local theme = string.match(path, "^" .. CORE .. "widgets/dashboard/themes/([^/]+)/.+%.lua$")
       if theme then
-        patterns[theme] = patterns[theme] or {}
-        for _, pattern in ipairs(pictureNames(text)) do table.insert(patterns[theme], pattern) end
+        names[theme] = names[theme] or {}
+        for _, parts in ipairs(pictureNames(text)) do table.insert(names[theme], parts) end
       end
     end
+    local pictures = {}
     for path in pairs(present) do
       local theme, file = string.match(path, "^" .. CORE .. "widgets/dashboard/themes/([^/]+)/(.+)$")
-      local own = theme and not string.match(file, "^icons/")
-      for _, pattern in ipairs(own and patterns[theme] or {}) do
-        -- Against the path from the suite's folder on, slash included: the code may spell all of it.
-        if string.match(path, pattern, #CORE) then name(string.sub(path, #CORE + 1)) end
+      if names[theme] and not string.match(file, "^icons/") then
+        local list = pictures[theme] or { path = {}, file = {} }
+        pictures[theme] = list
+        list.path[#list.path + 1] = string.sub(path, #CORE)
+        list.file[#list.file + 1] = string.match(path, "[^/]*$")
+      end
+    end
+    for theme, list in pairs(pictures) do
+      for _, parts in ipairs(names[theme]) do
+        local found = false
+        local function look(at)
+          for i = 1, #at do
+            if fits(at[i], parts) then
+              found = true
+              name(string.sub(list.path[i], 2))
+            end
+          end
+        end
+        -- Against the path from the suite's folder on, since the code may spell all of it.
+        look(list.path)
+        -- A name that fits no picture there does not begin at a folder: colour .. "_ring.png", w .. "x" .. h .. ".png".
+        if not found and parts.joined then
+          parts[1] = string.gsub(parts[1], "^/", "")
+          look(list.file)
+          if not found then look(list.path) end
+        end
       end
     end
   end, true)
@@ -478,6 +600,10 @@ if arg and arg[1] == "--self-test" then
     "widgets/dashboard/themes/drawn/gfx/planted.png", "widgets/dashboard/themes/drawn/icons/sub/fade_red_l40.png",
     "widgets/dashboard/themes/drawn/other/ring.png", "widgets/dashboard/themes/drawn/planted.png",
     "widgets/dashboard/themes/drawn/other/arc_3.png", "widgets/dashboard/themes/drawn/other/dot.png",
+    "widgets/dashboard/themes/drawn/other/index.png", "widgets/dashboard/themes/drawn/other/either.png",
+    "widgets/dashboard/themes/drawn/other/single.png", "widgets/dashboard/themes/drawn/other/photo.jpg",
+    "widgets/dashboard/themes/drawn/other/lamp_on.png", "widgets/dashboard/themes/drawn/other/text.png",
+    "widgets/dashboard/themes/drawn/standby/lone.png",
     "widgets/dashboard/theme_icons/dark/grid_planted.png", "widgets/dashboard/roll_icons/dark/planted.png",
     WIZARD .. "light/rescue-up.png", WIZARD .. "dark/planted.png", WIZARD .. "dark/line.png",
     WIZARD .. "dark/swashRoll.png", WIZARD .. "dark/rotorDir.png", WIZARD .. "dark/servoArm.png", WIZARD .. "dark/swash-.png",
@@ -490,8 +616,14 @@ if arg and arg[1] == "--self-test" then
   -- A theme that names its drawings by a join, with their folder, straight in its own folder, by their path in
   -- the suite, behind a slash and in a folder with an open end: those are named, planted.png beside them and the
   -- same name in another folder are not.
-  local drawings = { "gfx/fade_red_l40.png", "gfx/ring.png", "head.png", "arts/arc_3.png", "gfx/bar_3.png", "set/dot.png",
-    "set/small/dot.png" }
+  local drawings = { "gfx/fade_red_l40.png", "gfx/ring.png", "head.png", "arts/arc_3.png", "gfx/bar_3.png",
+    "set/dot.png", "set/small/dot.png", "gfx/a_index.png", "gfx/a/index.png", "gfx/index.png", "gfx/b_either.png",
+    "gfx/single.png", "gfx/face.png", "gfx/photo.jpg", "gfx/red_tint.png", "gfx/num_07.png", "gfx/step_3.png",
+    "gfx/last.png", "all/any.png", "gfx/lamp_on.png", "gfx/lamp.png", "gfx/no_07.png",
+    "gfx/40by20.png", "gfx/lit_red_on.png", "gfx/red_up.png", "gfx/red_down.png", "gfx/7_big.png",
+    "gfx/logo_dark.png", "gfx/dark_dial.png", "800px/dark/pin.png", "gfx/half_50%.png", "gfx/text.png",
+    "gfx/red_low.png", "gfx/red_mid.png", "gfx/red_high.png", "gfx/red_b.png", "gfx/night.png", "gfx/small/day.png",
+    "480x320/dark/bg.png", "gfx/bat_full.png" }
   for i = 1, #drawings do
     drawings[i] = CORE .. "widgets/dashboard/themes/drawn/" .. drawings[i]
     all[#all + 1] = drawings[i]
@@ -501,7 +633,33 @@ if arg and arg[1] == "--self-test" then
       local fade = DIR .. GFX .. "fade_" .. colour .. "_l" .. w .. ".png"
       local ring, head = DIR .. "gfx/ring.png", DIR .. "head.png"
       local arc = paths.core .. "/widgets/dashboard/themes/drawn/arts/arc_" .. n .. ".png"
-      local bar, dot = DIR .. "/bar_" .. n .. ".png", DIR .. "set" .. size .. "/dot.png"]],
+      local bar, dot = DIR .. "/bar_" .. n .. ".png", DIR .. "set" .. size .. "/dot.png"
+      local index = DIR .. "gfx/" .. SET[mode][1] .. "index.png"
+      local either = DIR .. "gfx/" .. (dark and "a_" or pick("b_", 1)) .. "either.png"
+      local single, photo = DIR .. 'gfx/single.png', DIR .. "gfx/photo.jpg"
+      face(BUTTONS.head, 'face.png')
+      local tint, num = DIR .. GFX .. colour .. "_tint.png", DIR .. string.format("gfx/num_%02d.png", n)
+      local step, all = DIR .. "gfx/step_" .. n + 1 .. ".png", DIR .. "all/" .. name .. ".png"
+      local lamp = DIR .. "gfx/lamp" .. (on and "_on.png" or ".png")
+      local no = DIR .. GFX .. ("no_%02d")]] .. ":format" .. [[(n) .. ".png"
+      local logo = DIR .. GFX .. (dark and "logo_dark" or "logo_light") .. ".png"
+      local dial = DIR .. GFX .. ({ "dark_", "light_" })[mode] .. "dial.png"
+      local size = DIR .. GFX .. w .. "by" .. h .. ".png"
+      local lit = DIR .. "gfx/lit_" .. colour .. (on and "_on.png" or ".png")
+      local way = DIR .. GFX .. colour .. (up and "_up.png" or "_down.png")
+      local big = DIR .. GFX .. "/" .. n .. (large and "_big.png" or ".png")
+      local pin, half = DIR .. LCD_W .. "px/" .. SET[mode] .. "/pin.png", DIR .. 'gfx/half_50%.png'
+      print("=================================== no gfx/ring.png")
+      local level = DIR .. GFX .. colour .. (n == 1 and "_low.png" or n == 2 and "_mid.png" or "_high.png")
+      local pair = DIR .. GFX .. colour .. ({ "_a.png", "_b.png" })[i]
+      local time = DIR .. GFX .. (small and "small/" or "") .. (dark and "night" or "day") .. ".png"
+      local back = DIR .. LCD_W .. "x" .. LCD_H .. SUB[i] .. "bg.png"
+      local bat = DIR .. "gfx/bat_" .. pick(getValue(id), "low") .. ".png"
+      local sign = DIR .. GFX .. (dark and "-" or "/") .. ".png"
+      local text = "a" .. n
+      if n then return DIR .. "last.png" end
+      log("]] .. string.rep("\195\188", 40) .. [[ " .. DIR .. "gfx/text.png")
+      deep = DIR]] .. string.rep([=[ .. ((dark and "deep_a" or "deep_b"))]=], 12) .. [[ .. ".png"]],
   })
   for i = 1, #drawings do
     if not named[drawings[i]] then fail("self-test: %s, a theme's own drawing, is not named", drawings[i]) end
@@ -526,14 +684,14 @@ if arg and arg[1] == "--self-test" then
     face(BUTTONS.head, "head.png"), dir .. "gfx/ring.png", "/widgets/dashboard/gfx/logo.png"]])
   for file, want in pairs({ ["fade_blue_l40.png"] = true, ["head.png"] = true, ["gfx/head.png"] = true,
     ["gfx/ring.png"] = true, ["ring.png"] = false, ["other/ring.png"] = false, ["other_gfx/ring.png"] = false,
-    ["arcs/arc_3_z.png"] = true, ["arc_3_z.png"] = false, ["arcs/3.png"] = false,
+    ["arcs/arc_3_z.png"] = true, ["arc_3_z.png"] = false, ["arcs/3.png"] = true, ["other/3.png"] = false,
     ["widgets/dashboard/themes/@x/dot_3.png"] = true, ["gfx/dot_3.png"] = false,
     ["widgets/dashboard/themes/@x/pin_3.png"] = true, ["gfx/pin_3.png"] = false,
     ["arc_3_x.png"] = true, ["bar_3_y.png"] = true, ["_y.png"] = false,
     ["fade_blue.png"] = false, ["_x.png"] = false, ["tiles.png"] = false,
     ["planted.png"] = false, ["logo.png"] = false, ["ahead.png"] = false }) do
     local is = false
-    for i = 1, #sample do is = is or string.match("/" .. file, sample[i]) ~= nil end
+    for i = 1, #sample do is = is or fits("/" .. file, sample[i]) end
     if is ~= want then fail("self-test: a theme's picture %s is %snamed", file, is and "" or "not ") end
   end
   local _, gone = judge({ known }, named, { ["audio/*/gone.wav"] = "x" })
@@ -546,7 +704,8 @@ end
 
 local unnamed, stale, keptFiles = judge(assets, collect(sources, assets), KEPT)
 for i = 1, #unnamed do
-  fail("%s is packaged and no code names it: use it, delete it, or keep it on the list with a reason", unnamed[i])
+  fail("%s is packaged and no code names it: use it, teach this check how the code names it, "
+    .. "delete it, or keep it on the list with a reason", unnamed[i])
 end
 for i = 1, #stale do fail("%s", stale[i]) end
 if failures > 0 then os.exit(1) end
