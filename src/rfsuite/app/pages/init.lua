@@ -286,9 +286,9 @@ local function loadPageModule(menuId)
   return module
 end
 
--- The reader the pages share stays for the page that uses it. One still open holds its own reference;
+-- What the pages share stays for the page that uses it. One still open, or a save under way, holds its own reference;
 -- the next page loads it again from the chunk the tool keeps.
-local SHARED_RECORDS = { "record_reader" }
+local SHARED_RECORDS = { "record_reader", "arming_block" }
 local function releaseSharedRecords()
   local modules = _G.rfsuite and _G.rfsuite.modules
   if type(modules) ~= "table" then return end

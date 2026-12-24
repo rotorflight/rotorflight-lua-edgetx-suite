@@ -13,18 +13,21 @@ local BLOCKED = 1 << 16 -- ARMING_DISABLED_MSP, fc/runtime_config.h
 -- "Disarmed" counts for so many seconds, and so many answered releases end a save before which a block stood already.
 local FRESH, LOOKS = 2, 3
 
+-- Not from the shared cache, where it would stay for good: it goes with this module.
+local Status
 local function statusApi()
-  local root = _G.rfsuite
-  if root.require then return root.require("tasks/msp/api/status.lua") end
-  local chunk = loadScript(root.paths.core .. "/tasks/msp/api/status.lua", "t")
-  return type(chunk) == "function" and chunk() or nil
+  if not Status then
+    local chunk = loadScript(_G.rfsuite.paths.core .. "/tasks/msp/api/status.lua", "t")
+    Status = type(chunk) == "function" and chunk() or nil
+  end
+  return Status
 end
 
 -- nil: an answer that says nothing of it.
 local function read(buf)
-  local Status = statusApi()
-  if not Status or type(buf) ~= "table" or #buf < 21 or buf[16] ~= 0 then return nil end
-  return Status.parse(buf)
+  local api = statusApi()
+  if not api or type(buf) ~= "table" or #buf < 21 or buf[16] ~= 0 then return nil end
+  return api.parse(buf)
 end
 
 local function blocked(buf)

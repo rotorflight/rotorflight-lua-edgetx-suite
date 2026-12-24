@@ -329,6 +329,22 @@ for _, way in ipairs({ "Back", "the tool closed", "the notice dismissed" }) do
   end
 end
 do
+  -- The block's module goes with the page, also from under a save that is still out, and keeps nothing else in the shared cache.
+  ready()
+  local root = _G.rfsuite
+  local function kept(name) return root.modules[root.paths.core .. "/" .. name] ~= nil end
+  local before = kept("tasks/msp/api/status.lua")
+  save()
+  run(4)
+  check(kept("lib/settings_core/arming_block.lua"), "the module is there while its page saves (control)")
+  hidden("leaveCurrentPage")(false)
+  local gone = run(40, function() return not kept("lib/settings_core/arming_block.lua") end)
+  check(gone and shared().run ~= nil, "left during the save: the module is let go while it is still out")
+  assert(run(900, ended), "left during the save: it did not end")
+  check(board.armings == 0 and not board.blocked, "left during the save: not armed, not blocked")
+  check(not kept("lib/settings_core/arming_block.lua") and kept("tasks/msp/api/status.lua") == before, "left during the save: nothing of it stays")
+end
+do
   -- A second save while the first still owes its release has to wait: the block has one owner.
   local from = ready()
   save()
