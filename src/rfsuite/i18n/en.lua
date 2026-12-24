@@ -1083,6 +1083,7 @@ return {
         name = "Rates (Advanced)",
         advanced = "Advanced",
         cyclic_behaviour = "Cyclic Behaviour",
+        collective_curve = "Collective Curve",
         table = "Rate Table"
       },
       audio_events = { name = "Events" },
@@ -1605,6 +1606,16 @@ return {
         help_p1 = "Applies cyclic rates to the combined direction and magnitude instead of each axis separately.",
         help_p2 = "Limits combined roll and pitch input to a circular range to prevent excessive diagonal rates.",
         help_p3 = "At 100% the limit is circular; higher values allow more diagonal input."
+      },
+      flight_tuning_rates_advanced_collective_curve = {
+        save_error_title = "Error",
+        title = "Collective Curve",
+        refresh_graph = "Refresh Graph",
+        straighten = "Straight Lines",
+        loading_title = "Loading",
+        loading_message = "Reading Collective Curve",
+        help_title = "Collective Curve",
+        help_intro = "Collective at nine stick positions from full negative (left) to full positive (right), in percent, for the active rate profile.\n100% is the maximum collective set on the Rates page.\nTo set only the end points: change the first or last value, then press Straight Lines.\nThe middle value is the collective at mid stick."
       },
       flight_tuning_rates_advanced_advanced = {
         save_error_title = "Error",

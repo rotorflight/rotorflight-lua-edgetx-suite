@@ -404,6 +404,7 @@ return {
     ["page.flight_tuning_advanced_pid_bandwidth_page.build"] = { target = 5250, measured = 4169 },
     ["page.flight_tuning_advanced_pid_controller_page.build"] = { target = 5400, measured = 4287 },
     ["page.flight_tuning_advanced_rates_advanced_advanced_page.build"] = { target = 5150, measured = 4095 },
+    ["page.flight_tuning_advanced_rates_advanced_collective_curve_page.build"] = { target = 4400, measured = 3513 },
     ["page.flight_tuning_advanced_rates_advanced_cyclic_behaviour_page.build"] = { target = 5050, measured = 4039 },
     ["page.flight_tuning_advanced_rates_advanced_table_page.build"] = { target = 5000, measured = 3977 },
     ["page.flight_tuning_advanced_rescue_page.build"] = { target = 5500, measured = 4390 },

@@ -1,0 +1,7 @@
+{
+  "id": "flight-tuning-collective-curve",
+  "name": "Collective Curve page",
+  "commands": [
+    "lua5.3 bin/flight_tuning/verify_collective_curve_page.lua"
+  ]
+}
