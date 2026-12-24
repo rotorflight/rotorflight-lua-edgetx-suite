@@ -9,7 +9,7 @@
     "src/rfsuite/app/pages/helicopter_setup/diagrams.lua": "632a4b83778b59aff2d452005be884114472e6f16ff0f8bb832743e093203a1e",
     "src/rfsuite/app/pages/helicopter_setup/elrs_link.lua": "4accd43d44b95d3a8f5a853d85149fdb07bc26f8ae2d69f39b9f789f3fb7cd6d",
     "src/rfsuite/app/pages/helicopter_setup/esc_link.lua": "950c9bf68dcfa5c179c5851ff514414a0e7fb7e3d035e46a5d2b3c217421fe3d",
-    "src/rfsuite/app/pages/helicopter_setup/esc_step.lua": "7a4ab40aeeb8e5f076f0632116d1df4e8e0a8f26ea6419b63537fb18c5407563",
+    "src/rfsuite/app/pages/helicopter_setup/esc_step.lua": "14ede30b83138135d0eb12d92651f08a1e73c447faf393d6f941e3872966f736",
     "src/rfsuite/app/pages/helicopter_setup/esc_telemetry.lua": "adf9139b9162709d6bb04a7e33e55e5e72c0838b48c23d08200505098fc17e97",
     "src/rfsuite/app/pages/helicopter_setup/esc_values.lua": "18dde3ac2a8f8541c841116af7885ff643c1f1ef4531bc5c59dd7b0815b2fd06",
     "src/rfsuite/app/pages/helicopter_setup/feedback.lua": "7ea6b28ed6ea3a70eef26eb27313caa7c319b05dbfde388af8d19dc4eda9f1ab",
@@ -17,7 +17,7 @@
     "src/rfsuite/app/pages/helicopter_setup/help.lua": "210bc647674c7bdf88e1ac00cf623c53858bb0721623f089caa1f95465ac2c46",
     "src/rfsuite/app/pages/helicopter_setup/history.lua": "7a5378a01b8bb4ca80a7a367b7e02978fda35c7cf7f54625ae89ebf57eace9e2",
     "src/rfsuite/app/pages/helicopter_setup/history_store.lua": "4fddb757f91ab30116513d2b71938690b9f2af5ba8383aff15cd60f88d1ffbfa",
-    "src/rfsuite/app/pages/helicopter_setup/labels.lua": "14e58fb0cbe7ac2717e63ac33431a8a4f7caafae56c8fc3d0d3e2203f7ca10e7",
+    "src/rfsuite/app/pages/helicopter_setup/labels.lua": "e19c66764821c354f427b1a8438520d0fde26ca19a6a29db59280f40781c4ce8",
     "src/rfsuite/app/pages/helicopter_setup/math.lua": "85b924a487974a01c935334b7a7f780724db2126277697b072f48cab4695a857",
     "src/rfsuite/app/pages/helicopter_setup/navigation.lua": "1f1b0e82aa66fdfccbc42dd7780571f3e03d877331790b6d56e9c8f64bfd0086",
     "src/rfsuite/app/pages/helicopter_setup/page.lua": "994b23519f0fd62c1f59cfb533e5cf556fcc85be3397f0cd3da089d860d9b0bc",
@@ -49,7 +49,7 @@
     "src/rfsuite/app/pages/setup/power/battery/page.lua": "1c296ee1e6ea81f48526a8b506826c9b069437de00db752b3a5fbf3e994b8459",
     "src/rfsuite/app/pages/setup/power/smartfuel/page.lua": "c2a77ed39517f3d50274ddeca9604052970d5810fdcc2ceae5f198f237981826",
     "src/rfsuite/app/pages/setup/power/sources/page.lua": "3f35c2fb3a9913de1c44e835f7a16e1560863f6baa5425fbcea2f268f6f4a565",
-    "src/rfsuite/i18n/en.lua": "a0ff7b083fd345518a67fbda4a30c51a4c2665066be7d1c65ea14125831f9499",
+    "src/rfsuite/i18n/en.lua": "278732d283ceb0798ae82db4261092d0ad41cf26defc67316e2c66876d90a7b9",
     "src/rfsuite/lib/esc_params.lua": "2a9f2fb0fd6f762ef396ed20da5a48081a5583687bb2803b870a34ca2635eeaf",
     "src/rfsuite/lib/governor_fields.lua": "2c7407a6d75e7b00de9002dbb4be49696a6a3468b2d76013e1998549a2932a3c",
     "src/rfsuite/lib/power_fields.lua": "2204f3bd87281732a784d9aacd45a432d91cd3ab99a7a649c5976192c345c41e",
@@ -9182,6 +9182,19 @@
           ]
         },
         {
+          "title": "ESC operating mode",
+          "title_expression": "L . escMode",
+          "source": "src/rfsuite/app/pages/helicopter_setup/esc_step.lua",
+          "configurator_reference": [],
+          "configurator_status": [
+            "beyond the Configurator"
+          ],
+          "additions": [
+            "esc-range-and-operating-mode"
+          ],
+          "rows": []
+        },
+        {
           "title": "Read from the ESC",
           "title_expression": "L . escLink",
           "source": "src/rfsuite/app/pages/helicopter_setup/esc_step.lua",
@@ -9272,6 +9285,19 @@
               "expression": "w : check ( \"escBatteryCycle\" , L . escBatteryCycle )"
             }
           ]
+        },
+        {
+          "title": "ESC operating mode",
+          "title_expression": "L . escMode",
+          "source": "src/rfsuite/app/pages/helicopter_setup/esc_step.lua",
+          "configurator_reference": [],
+          "configurator_status": [
+            "beyond the Configurator"
+          ],
+          "additions": [
+            "esc-range-and-operating-mode"
+          ],
+          "rows": []
         },
         {
           "title": "ESC operating mode",

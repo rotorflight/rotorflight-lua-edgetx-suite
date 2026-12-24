@@ -264,7 +264,14 @@ return function(params, status)
         add(L.throttleRange,L.rangeManualHelp,{confirm},L.rangeConfirm)
       end
     end
-    if not family then return end
+    -- Electric wants the ESC's own governor off, Direct wants it on. Where its mode cannot be read, only the pilot can look:
+    -- the card says it and holds nothing.
+    local governing = w:escGovernorMode()
+    local wanted = governing == 3 and L.escGovernorOff or governing == 2 and L.escGovernorOn or nil
+    local function governorCard()
+      if wanted then add(L.escMode, L.escGovernorHelp, {}, L.escCannotRead .. " " .. wanted) end
+    end
+    if not family then governorCard(); return end
     local s = w.escParams
     local block = s and s.block
     local function linkState()
@@ -292,7 +299,11 @@ return function(params, status)
         w:button(L.escVerify,function() w:verifyEscRestart() end,function() return not w.escBusy end)
       },L.escRestart)
     end
-    if not block then return end
+    if not block then
+      -- Not while the read is still to come: then nobody knows yet whether it can be read.
+      if w.data.esc_sensor_config.half_duplex ~= 1 or w.escShown == "pick" or w.escAttempted and not w.escBusy then governorCard() end
+      return
+    end
     if params.hasMode(family, block) then
       local expected = params.expected(family,w:escGovernorMode())
       local matching = not expected
@@ -310,7 +321,8 @@ return function(params, status)
         or expected and string.format(L.escModeFits,currentMode) or L.escModeShort)
     else
       -- HW1128/HW1132 have no mode field: report that on the link card, without a mode card.
-      add(L.escLink,L.escLinkHelp,{w:value(L.escCurrentMode,function() return L.escModeUnavailable end)},L.escModeUnavailable)
+      add(L.escLink,L.escLinkHelp,{w:value(L.escCurrentMode,function() return L.escModeUnavailable end)},
+        wanted and L.escModeUnavailable .. ". " .. wanted or L.escModeUnavailable)
     end
     if w:analogThrottle() and w.rangeChoice == "from_esc" and params.hasRange(family, block) then
       local take, m = w:escTakeDraft(family, block), w.data.motor_config

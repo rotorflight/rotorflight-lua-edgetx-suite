@@ -5294,6 +5294,22 @@ return function(h)
     eq(config.half_duplex,0,"S11 off from a saved half-duplex port")
     eq(config.pin_swap,0,"S11 off from a saved half-duplex port clears the pin swap")
   end)
+  case("S11.the-esc-governor-where-it-cannot-be-read",function()
+    local function said(w) for i,card in ipairs(step(w,"escTelemetry")) do if card.title==L.escMode and #card.rows==0 then return card.summary,card end end end
+    local off,on=L.escCannotRead.." "..L.escGovernorOff,L.escCannotRead.." "..L.escGovernorOn
+    -- Every ESC the wizard cannot program, and telemetry off, by the governor choice of step 8.
+    for _,protocol in ipairs({0,1,2,4,10}) do for mode,text in pairs({[0]=false,[1]=false,[2]=on,[3]=off,[4]=false}) do
+      local w=escWorld(protocol,6,mode);local summary,card=said(w)
+      eq(summary or false,text,"S11 ESC governor, protocol "..protocol..", governor "..mode)
+      if card then check(card.missing==nil and w.validate(),"S11 it holds nothing") end
+    end end
+    local w=escWorld(2,6,3);w.data.feature_config.enabledFeatures=w.data.feature_config.enabledFeatures & ~(1<<26);eq(said(w),nil,"S11 nor with the governor off")
+    -- One it can read: silent while the read is to come and once its mode is known, said when there is no answer or no wish to read.
+    w=escWorld(9,6,3);eq(said(w),nil,"S11 the read is still to come");escRead(w,h.api("esc_parameters_yge").simulatorResponse);eq(said(w),nil,"S11 read: its own card has the mode");check(findCard(step(w,"escTelemetry"),L.escMode)~=nil,"S11 control: which is there")
+    w=escWorld(9,6,3);h.fixtures[217]={1,2,3};w:readEsc();settle(w);eq(said(w),off,"S11 no answer: said")
+    w=escWorld(9,6,3);w.data.esc_sensor_config.half_duplex=0;eq(said(w),off,"S11 setting it up switched off: said")
+    w=escWorld(9,6,2);w.data.motor_telemetry=nil;eq(said(w),on,"S11 nothing arrives: said");h.fixtures[217]=nil
+  end)
   case("S11.the-next-esc-has-no-switch",function()
     -- Leaving an ESC this page can program for one it cannot, also when the wiring was saved for the first already.
     for _,saved in ipairs({0,1}) do
@@ -6088,7 +6104,7 @@ return function(h)
       check(w.escParams.block._supported.flight_mode==false,"S11 API marks missing mode field")
       check(not findCard(cards,L.escMode),"S11 HW1128/HW1132 layouts skip mode card")
       local found=false
-      for _,card in ipairs(cards) do if card.summary==L.escModeUnavailable then found=true end end
+      for _,card in ipairs(cards) do if card.summary==L.escModeUnavailable or card.summary==L.escModeUnavailable..". "..L.escGovernorOff then found=true end end
       check(found,"S11 absent mode has explicit unavailable message")
       q.sent={};w:setEscMode(1);settle(w)
       for _,m in ipairs(q.sent) do check(m.command~=218,"S11 unavailable mode never writes") end
