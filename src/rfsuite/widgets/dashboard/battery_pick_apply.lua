@@ -161,10 +161,13 @@ function M.step(self, requireModule, widgetLog, batteryPickEntry, viewsModule, L
   -- may have arrived in between, and that is what turns a `cap=` into a profile.
   local config = self.state.battery_config
   local target, from = BatteryPick.targetProfile(entry, config)
-  -- A profile the pilot wrote into the entry needs nothing from that configuration: where it was not read, the write is
-  -- bound to the flight controller and the link of the press.
-  local evidence = type(config) == "table" and config.readIdentity
-    or from == "profile" and { link = choice.link, id = choice.mcuId } or nil
+  -- A profile the pilot wrote into the entry needs nothing from that configuration. Where it is missing, or was read on this
+  -- link before the flight controller said who it is, the write is bound to the flight controller and the link of the press.
+  -- A configuration read from a known one keeps its word: another one that has come since does not get the profile.
+  local evidence = type(config) == "table" and config.readIdentity or nil
+  if from == "profile" and (evidence == nil or evidence.id == nil and evidence.link == choice.link) then
+    evidence = { link = choice.link, id = choice.mcuId }
+  end
   entry.targetProfile = target
   -- Where the board has answered and is already on that profile, nothing is sent. Where it has
   -- NOT answered, the write of an entry's own profile goes out all the same: it is idempotent, and refusing

@@ -178,6 +178,35 @@ do
     world.wire() .. ", card " .. tostring(storedPack(world)))
 end
 
+-- The same where the configuration was read before the flight controller had said who it is.
+do
+  local world = start()
+  local w, link = world.w, _G.__rfsuite_msp_runtime_module.getState().link
+  local config = assert(w.state.battery_config, "no battery configuration")
+  config.readIdentity = { link = link, id = nil }
+  world.pick("p1000", "matched")
+  passes(world, 80)
+  expect(world.wire() == "" and world.reports.matched == "failed", "control: a profile matched in such a configuration is refused", world.wire())
+  for _, pack in ipairs(w.state.batteryPick.candidates) do if pack.id == "p1300" then pack.profile = 2 end end
+  world.pick("p1300", "own")
+  passes(world, 80)
+  expect(world.wire() == "profile 2, stored" and storedPack(world) == "p1300" and world.reports.own == "ok",
+    "an entry's own profile is written all the same", world.wire() .. ", " .. applied(world))
+end
+
+-- Read from another flight controller, or on an earlier link without an id: the one that is there now does not get the profile.
+for _, from in ipairs({ "another one", "an earlier link" }) do
+  local world = start()
+  local w = world.w
+  local config = assert(w.state.battery_config, "no battery configuration")
+  config.readIdentity = from == "another one" and { link = { id = "other" }, id = "other" } or { link = {}, id = nil }
+  for _, pack in ipairs(w.state.batteryPick.candidates) do if pack.id == "p1300" then pack.profile = 2 end end
+  world.pick("p1300", "own")
+  passes(world, 80)
+  expect(world.wire() == "" and world.reports.own == "failed" and storedPack(world) ~= "p1300",
+    "a configuration read from " .. from .. ": nothing is written", world.wire() .. ", " .. applied(world))
+end
+
 -- The flight log renames or deletes the chosen pack: its old ID is not booked any more, also where the model's file was not
 -- read and the new one cannot be stored.
 local function choose(world, id)
@@ -195,7 +224,7 @@ for _, read in ipairs({ true, false }) do
     expect(stored == read, "control: the new ID " .. (read and "is stored" or "cannot be stored"), tostring(stored))
     local arm = assert(loadfile("src/rfsuite/tasks/events/onarm/tasks/flight_log.lua"))()
     arm.wakeup()
-    expect(session.flightlog.batteryAtArm == (to or nil), "the next flight is booked on " .. tostring(to) .. ", not on the ID that is gone",
+    expect(session.flightlog.batteryAtArm == (to or nil), "the next arm takes " .. tostring(to) .. ", not the ID that is gone",
       tostring(session.flightlog.batteryAtArm))
   end
 end
