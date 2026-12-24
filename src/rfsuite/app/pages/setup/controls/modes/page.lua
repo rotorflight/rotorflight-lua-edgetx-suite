@@ -336,6 +336,10 @@ local function addRangeToSelectedMode(i18n)
   end
 end
 
+-- What stands on the page for a slot.
+local lastLiveValues = {}
+local lastInRangeStates = {}
+
 local function appendRangeRow(children, x, y, w, rangeIndex, modeRange, i18n, aux)
   local slot = modeRange.slot
   local rawRange = slot and ui.modeRanges[slot] or nil
@@ -379,6 +383,7 @@ local function appendRangeRow(children, x, y, w, rangeIndex, modeRange, i18n, au
       liveText = tostring(us) .. "us"
       if Channels.inRange(us, rawRange.range) then liveText = liveText .. " *" end
     end
+    lastLiveValues[slot], lastInRangeStates[slot] = us, Channels.inRange(us, rawRange.range)
   end
 
   children[#children + 1] = {
@@ -614,9 +619,6 @@ local function saveModes(i18n)
 
   return Reader.save(ui, RECORD, { steps = steps, reboot = false, strictStepDeadline = true })
 end
-
-local lastLiveValues = {}
-local lastInRangeStates = {}
 
 local function checkLiveUpdates()
   local selectedMode = ui.modes[ui.selectedModeIndex]

@@ -931,6 +931,7 @@ function M.build(ctx)
   if preview.active then
     previewText = previewText .. "*"
   end
+  lastEnaUs, lastValUs, lastPreviewText = enaUs, valUs, previewText -- what stands on the page now
   local outputStr = pageText(i18n, "current_output", "Output") .. ": " .. previewText
 
   -- Status line row

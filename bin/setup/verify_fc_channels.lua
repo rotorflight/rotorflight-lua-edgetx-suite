@@ -137,6 +137,10 @@ for page, openPage in pairs(PAGES) do
     equal(h.asked, asked, page .. ", armed: nothing asked")
     h.state.lastArmed = false; h.run()
     equal(string.match(tostring(live(h)), "^%d+us"), "2012us", page .. ", disarmed: shown again")
+    -- Armed for a moment only: the page is built once armed and once more before the runtime knows of the disarm.
+    h.state.lastArmed = true; h.build(); h.build(); h.state.lastArmed = false
+    h.run()
+    equal(string.match(tostring(live(h)), "^%d+us"), "2012us", page .. ", armed for a moment: shown again")
   end
   -- While a save runs: nothing is asked between its writes, and no old value stands there.
   do
