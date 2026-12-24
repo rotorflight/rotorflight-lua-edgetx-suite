@@ -1,1 +1,1 @@
-- **Setup wizard: ESC telemetry is set in one place in the Motor step, and the pilot names its port instead of the first free one being taken (`helicopter_setup`)**
+- **Setup wizard: ESC telemetry is set in one place in the Motor step, and the pilot names its port instead of the first free one being taken (`helicopter_setup`)** (#1417)
