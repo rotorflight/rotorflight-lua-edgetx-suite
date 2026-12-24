@@ -1,0 +1,7 @@
+{
+  "id": "rare-endings",
+  "name": "Endings that come rarely end once and leave nothing behind",
+  "commands": [
+    "lua5.3 bin/msp/verify_rare_endings.lua"
+  ]
+}

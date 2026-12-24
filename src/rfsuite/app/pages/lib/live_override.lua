@@ -188,14 +188,20 @@ end
 
 --- Is the override on? Asked by the page in every pass and as it draws. A link that was lost takes the override with it:
 --- nothing goes live any more (liveGuard), so the page must not go on claiming otherwise. Once the flight controller is back
---- it gets its release, which the queue keeps from any other one, and the pilot may switch the override on again.
+--- it gets its release, which the queue keeps from any other one that has an id, and the pilot may switch the override on again.
 function Override:isOn()
   if not self.active then return false end
   if self.liveGuard and self.liveGuard() then return true end
   local runtime = _G.__rfsuite_msp_runtime_module
   local state = runtime and runtime.getState and runtime.getState()
   local link = state and state.link
-  if not link or not link.up or not link.cleaned or link.id == nil then return true end
+  if not link or not link.up or not link.cleaned then return true end
+  local identity = self.overrideIdentity
+  if identity.id == nil and identity.link ~= link then
+    -- Switched on without an id, so nobody can say whether this is the same flight controller. An OFF harms none: it goes to
+    -- the one that is there. Noted for a pass that is stopped behind this.
+    self.overrideIdentity = { link = link, off = true }
+  elseif link.id == nil and not identity.off then return true end
   log("info", "ended by a lost link")
   self.ended = true
   local refresh = self.refresh
