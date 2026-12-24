@@ -519,6 +519,15 @@ function M.canEdit(ui, spec, visit, token)
   return run == nil or run.desc.pageId ~= spec.pageId or run.saved == true and run.dismissed == true
 end
 
+--- A control's `set` that takes a change only where canEdit says so, for the read it is drawn for. `false`: not taken.
+function M.setter(ui, spec, set)
+  local visit, token = ui.runtime, ui.runtime.readToken
+  return function(...)
+    if not M.canEdit(ui, spec, visit, token) then return false end
+    set(...)
+  end
+end
+
 -- What the pipeline asks the flight controller and the telemetry around a write that lands on the active profile.
 local function profileCheck(ui, spec)
   local visit = ui.runtime

@@ -150,13 +150,13 @@ local function appendBandwidthRow(children, x, y, w, i18n, labelText, key0, key1
         if rVal > rawMax then rVal = rawMax end
         return math.floor(rVal / stepSize)
       end,
-      set = function(val)
+      set = Reader.setter(ui, RECORD, function(val)
         local rVal = math.floor((tonumber(val) or math.floor(rawMin / stepSize)) * stepSize)
         if rVal < rawMin then rVal = rawMin end
         if rVal > rawMax then rVal = rawMax end
         ui.config[key] = rVal
         ui.dirty = true
-      end,
+      end),
       display = function(val)
         local rVal = math.floor((tonumber(val) or math.floor(rawMin / stepSize)) * stepSize)
         return formatValue(rVal, spec) .. spec.suffix
@@ -260,6 +260,7 @@ function M.onSave(ctx)
 end
 
 function M.onReload()
+  if not Reader then return false end
   Reader.reload(ui, RECORD)
   return true
 end
@@ -279,7 +280,7 @@ function M.onClose()
       resetLoaded = true,
       resetDirty = true
     })
-  end
+  else ui.runtime = nil end
   Controls = nil
   Common = nil
   Reader = nil

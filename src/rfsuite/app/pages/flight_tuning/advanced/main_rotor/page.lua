@@ -136,13 +136,13 @@ local function appendDualFieldRow(children, x, y, w, rowLabel, label1, key1, spe
       if rVal > rawMax then rVal = rawMax end
       return math.floor(rVal / stepSize)
     end,
-    set = function(val)
+    set = Reader.setter(ui, RECORD, function(val)
       local rVal = math.floor((tonumber(val) or math.floor(rawMin / stepSize)) * stepSize)
       if rVal < rawMin then rVal = rawMin end
       if rVal > rawMax then rVal = rawMax end
       ui.config[key1] = rVal
       ui.dirty = true
-    end,
+    end),
     display = function(val)
       local rVal = math.floor((tonumber(val) or math.floor(rawMin / stepSize)) * stepSize)
       return formatValue(rVal, spec) .. spec.suffix
@@ -184,13 +184,13 @@ local function appendDualFieldRow(children, x, y, w, rowLabel, label1, key1, spe
         if rVal > rawMaxB then rVal = rawMaxB end
         return math.floor(rVal / stepSizeB)
       end,
-      set = function(val)
+      set = Reader.setter(ui, RECORD, function(val)
         local rVal = math.floor((tonumber(val) or math.floor(rawMinB / stepSizeB)) * stepSizeB)
         if rVal < rawMinB then rVal = rawMinB end
         if rVal > rawMaxB then rVal = rawMaxB end
         ui.config[key2] = rVal
         ui.dirty = true
-      end,
+      end),
       display = function(val)
         local rVal = math.floor((tonumber(val) or math.floor(rawMinB / stepSizeB)) * stepSizeB)
         return formatValue(rVal, specB) .. specB.suffix
@@ -304,6 +304,7 @@ function M.onSave(ctx)
 end
 
 function M.onReload()
+  if not Reader then return false end
   Reader.reload(ui, RECORD)
   return true
 end
@@ -323,7 +324,7 @@ function M.onClose()
       resetLoaded = true,
       resetDirty = true
     })
-  end
+  else ui.runtime = nil end
   Controls = nil
   Common = nil
   Reader = nil

@@ -97,6 +97,57 @@ for _, id in ipairs(PAGES) do
   check(ONLY_READ_BACK[id] or reboots > 0, id .. ": changed during the restart (control)")
 end
 
+-- While a save is under way nothing is taken: it would be on the page, count as not saved, and go with the read back. The same
+-- while the helicopter is armed, and from a control that was drawn before a Reload. Every page of Flight Tuning with a Save.
+for _, id in ipairs({ "flight_tuning_pids_page", "flight_tuning_rates_page", "flight_tuning_governor_page",
+  "flight_tuning_advanced_autolevel_page", "flight_tuning_advanced_filters_page", "flight_tuning_advanced_main_rotor_page",
+  "flight_tuning_advanced_pid_bandwidth_page", "flight_tuning_advanced_pid_controller_page",
+  "flight_tuning_advanced_rates_advanced_advanced_page", "flight_tuning_advanced_rates_advanced_cyclic_behaviour_page",
+  "flight_tuning_advanced_rates_advanced_table_page", "flight_tuning_advanced_rescue_page", "flight_tuning_advanced_tail_rotor_page" }) do
+  newWorld(false, function(replies) replies[142][1], replies[36] = 2, { 0, 0, 0, 4 } end)
+  reopenPage(id, true)
+  run(60)
+  assert(move(1), id .. ": no control to change")
+  -- How many of the controls, drawn before or drawn now, take a value; what they took is put back.
+  local function taken(list)
+    local n = 0
+    for i = 1, #list do
+      local node = list[i]
+      local to, was = other(node), node.get()
+      if to ~= nil then
+        node.set(to)
+        if node.get() ~= was then
+          n = n + 1
+          node.set(was)
+        end
+      end
+    end
+    return n
+  end
+  local before = controls()
+  local all = taken(controls())
+  check(all > 0, id .. ": the controls take a value (control)", all)
+  Msp().getState().lastArmed = true
+  local n = taken(before)
+  Msp().getState().lastArmed = false
+  check(n == 0, id .. ": none while armed", n)
+  w.mute[EEPROM], w.confirm = true, nil
+  save()
+  run(2)
+  if w.confirm then (w.confirm.confirm or w.confirm.onConfirm)() end -- the rate table asks before it sets the defaults
+  assert(run(400, function() return w.requests[#w.requests] and w.requests[#w.requests].cmd == EEPROM end), id .. ": never came to the store")
+  check(taken(before) == 0, id .. ": none while the save is under way", taken(before))
+  check(taken(controls()) == 0, id .. ": nor one drawn meanwhile", taken(controls()))
+  w.mute[EEPROM] = nil
+  local result = outcome()
+  check(result and result.saved == true, id .. ": the save is stored (control)", result and result.status)
+  Pipeline().dismiss()
+  w.state.saveOutcome = nil
+  assert(run(1500, function() return not _G.rfsuite.tasks.savePipeline.run and w.page.canSave() == true and w.queue:isProcessed() end), id .. ": never read back")
+  check(taken(controls()) > 0, id .. ": behind it they take a value again (control)")
+  check(taken(before) == 0, id .. ": and those drawn before it take none", taken(before))
+end
+
 -- Alignment shows how the helicopter stands: a reading of the flight controller, with the angles taken out that were in it and those
 -- on the page put in. The board sits 10 degrees askew in a helicopter that stands level. That is set right and stored, and another
 -- angle is changed meanwhile. The picture is level from then on: with the reading from before the save, with one taken while the
