@@ -524,7 +524,7 @@
       "contracts": [
         "VISUAL.configurator-pictures"
       ],
-      "adaptation": "Packaged Configurator roll, pitch and yaw correction pictures replace the mechanical sketches; physical response is confirmed by the pilot."
+      "adaptation": "The packaged Configurator yaw correction picture, and for roll and pitch one drawing after the Configurator's with a word at each end, replace the mechanical sketches; physical response is confirmed by the pilot."
     },
     {
       "source": "tabs/setup_wizard/HeliSide.svelte",
@@ -1345,7 +1345,7 @@
       "contracts": [
         "VISUAL.configurator-pictures"
       ],
-      "adaptation": "Packaged Configurator roll, pitch, collective and level swash-motion pictures replace the mechanical sketches; live input meters remain."
+      "adaptation": "Drawings after the Configurator's of the tilted, raised and level swashplate, the same from the side and from behind, with a word at each end of the tilted and the level one; live input meters remain."
     },
     {
       "source": "tabs/setup_wizard/SwitchFlick.svelte",

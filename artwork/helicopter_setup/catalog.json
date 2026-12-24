@@ -3,6 +3,10 @@
     220,
     160
   ],
+  "largeFrame": [
+    326,
+    237
+  ],
   "smallFrame": [
     154,
     112
@@ -41,24 +45,6 @@
       "component": "ServoArmArt",
       "props": {},
       "index": 0
-    },
-    {
-      "name": "gyro-roll",
-      "component": "GyroArt",
-      "props": {
-        "axis": "roll"
-      },
-      "index": 0,
-      "viewPadding": 10
-    },
-    {
-      "name": "gyro-pitch",
-      "component": "GyroArt",
-      "props": {
-        "axis": "pitch"
-      },
-      "index": 0,
-      "viewPadding": 10
     },
     {
       "name": "gyro-yaw",
@@ -205,38 +191,6 @@
       "index": 0
     },
     {
-      "name": "swash-motion-level",
-      "component": "SwashArt",
-      "props": {
-        "scene": "level"
-      },
-      "index": 0
-    },
-    {
-      "name": "swash-motion-roll",
-      "component": "SwashArt",
-      "props": {
-        "scene": "roll"
-      },
-      "index": 0
-    },
-    {
-      "name": "swash-motion-pitch",
-      "component": "SwashArt",
-      "props": {
-        "scene": "pitch"
-      },
-      "index": 0
-    },
-    {
-      "name": "swash-motion-collective",
-      "component": "SwashArt",
-      "props": {
-        "scene": "collective"
-      },
-      "index": 0
-    },
-    {
       "name": "rotor-cw",
       "component": "RotorDirArt",
       "props": {
@@ -257,14 +211,16 @@
       "component": "SwitchFlick",
       "props": {},
       "index": 0,
-      "leverAngle": -28
+      "leverAngle": -28,
+      "viewPadding": 5
     },
     {
       "name": "switch-right",
       "component": "SwitchFlick",
       "props": {},
       "index": 0,
-      "leverAngle": 28
+      "leverAngle": 28,
+      "viewPadding": 5
     },
     {
       "name": "tail-servo",
@@ -685,5 +641,11 @@
         }
       ]
     }
+  ],
+  "drawn": [
+    "swash-motion-tilt",
+    "swash-motion-collective",
+    "swash-motion-level",
+    "gyro-tilt"
   ]
 }

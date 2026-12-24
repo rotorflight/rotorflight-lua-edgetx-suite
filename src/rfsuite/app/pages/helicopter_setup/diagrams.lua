@@ -17,8 +17,8 @@ function M.append(children, w, card, x, y, width, height)
   x, y = x + math.floor((width - 220*scale)/2), y + math.floor((height - 160*scale)/2)
   local function px(v) return math.floor(x + v*scale + 0.5) end
   local function py(v) return math.floor(y + v*scale + 0.5) end
-  -- A frame no wider than the small pictures (154x112) draws those, at their own size on the
-  -- 480 pixel wide screens; a larger frame draws the 220x160 set. The decoded size follows
+  -- A frame no wider than the small pictures (154x112) draws those, as all frames of the 480
+  -- pixel wide screens do; a larger frame draws the 326x237 set. The decoded size follows
   -- the file, not the frame.
   local small = px(220)-px(0) <= 154
   local function points(p)
@@ -252,13 +252,23 @@ function M.append(children, w, card, x, y, width, height)
     or kind == "gyroRoll" or kind == "gyroPitch" or kind == "gyroYaw"
     or kind == "tail" or kind == "tailMove" or kind == "pitch" or kind == "level"
     or kind == "levelCheck" or kind == "servo" then
-    local pictures = { swashRoll="swash-motion-roll", swashPitch="swash-motion-pitch",
-      swashLift="swash-motion-collective", gyroRoll="gyro-roll", gyroPitch="gyro-pitch",
+    local pictures = { swashRoll="swash-motion-tilt", swashPitch="swash-motion-tilt",
+      swashLift="swash-motion-collective", gyroRoll="gyro-tilt", gyroPitch="gyro-tilt",
       gyroYaw="gyro-yaw", tail="tail-servo", tailMove="tail-servo-move", pitch="pitch-9",
       level="swash-motion-level", levelCheck="pitch-0", servo="servo" }
     image(function() return pictures[kind] end)
     text(5,0,210,(kind=="swashRoll" or kind=="swashLift" or kind=="gyroRoll" or kind=="level") and L.artRear
       or kind=="gyroYaw" and L.artTop or kind=="servo" and L.servo or L.artSide)
+    -- The swashplate drawings look the same from the side and from behind. A word at each lower
+    -- corner, below the stick meter's line, says which end is which; the nose is on the right. The
+    -- collective card has none: the whole plate rises there, and its meter means down and up.
+    local side = kind=="swashPitch" or kind=="gyroPitch"
+    if side or kind=="swashRoll" or kind=="gyroRoll" or kind=="level" then
+      local y = py(160) - (small and 17 or 23) -- one line of the small font on that screen
+      text(5,0,100,side and L.artEndRear or L.artEndLeft).y = y
+      local right = text(115,0,100,side and L.artEndFront or L.artEndRight)
+      right.y, right.align = y, RIGHT
+    end
   else
     -- The side view, nose left, in the Configurator's three poses: blades crossed out where
     -- they must come off, level for the accelerometer, tail lifted 20 degrees for the board

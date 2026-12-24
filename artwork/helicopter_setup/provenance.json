@@ -83,8 +83,7 @@
     },
     {
       "path": "src/tabs/setup_wizard/SwashArt.svelte",
-      "file": "upstream/SwashArt.svelte",
-      "status": "imported",
+      "status": "replaced-by-drawn-artwork",
       "sha256": "a0c026b87048c46fb5d771e6b9997221549b40577fb029655ef6ed012cec4db4"
     },
     {

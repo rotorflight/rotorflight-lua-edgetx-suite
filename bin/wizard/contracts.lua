@@ -4441,8 +4441,8 @@ return function(h)
       eq(picture and picture.file(),prefix..name..".png","VISUAL exact picture "..name)
     end
     for _,spec in ipairs({
-      {"direction",{"swash-motion-roll","swash-motion-pitch","swash-motion-collective"}},
-      {"gyro",{"gyro-roll","gyro-pitch","gyro-yaw"}},
+      {"direction",{"swash-motion-tilt","swash-motion-tilt","swash-motion-collective"}},
+      {"gyro",{"gyro-tilt","gyro-tilt","gyro-yaw"}},
       {"tail",{"tail-servo","tail-servo-move"}},
       {"pitch",{"heli-top-blades-boom","pitch-9","pitch-9"}},
       {"level",{"swash-motion-level","swash-motion-level","swash-motion-level","pitch-0"}},
@@ -4451,6 +4451,41 @@ return function(h)
       w.data.mixer_config.tail_rotor_mode=0
       for index,name in ipairs(spec[2]) do
         local job,picture=scene(spec[1],index);expect(picture,name)
+        -- The drawings do not say which end is which: two words do, each at its own lower corner of
+        -- the picture and below the stick meter's line, on both picture sizes. The collective card has
+        -- none, since its plate only rises.
+        local ends={w.L.artEndRear,w.L.artEndFront,w.L.artEndLeft,w.L.artEndRight}
+        -- By the words themselves, so that an exchange in the label table or a language file shows.
+        local spoken=table.concat(ends,"/")
+        check(spoken=="rear/front/left/right" or spoken=="hinten/vorn/links/rechts","VISUAL the four words mean what their names say: "..spoken)
+        local named=(spec[1]=="direction" or spec[1]=="gyro") and index<3 or spec[1]=="level" and index<4
+        local side=named and spec[1]~="level" and index==2
+        local words=named and {ends[side and 1 or 3],ends[side and 2 or 4]} or {}
+        for _,size in ipairs({{480,272,17},{800,480,23}}) do
+          local job=h.view.new(w,{w=size[1],h=size[2]},h.diagrams)
+          while not job:step() do end
+          local found,frame={}
+          for _,item in ipairs(job.children) do
+            if item.type=="image" then frame=item end
+            for _,word in ipairs(ends) do
+              if item.type=="label" and item.text==word then found[#found+1]=item end
+            end
+          end
+          local name="VISUAL "..spec[1].." card "..index.." at "..size[1]
+          eq(#found,#words,name.." names both ends of the drawing, or none")
+          if #words==2 and #found==2 then
+            table.sort(found,function(a,b) return a.x<b.x end)
+            local first,last=found[1],found[2]
+            local centre,bottom=frame.x+frame.w/2,frame.y+frame.h
+            eq(first.text,words[1],name.." word at the left end");eq(last.text,words[2],name.." word at the right end")
+            check(first.x>=frame.x and first.x+first.w<=centre and first.align==nil,name.." left word stands at the left corner")
+            check(last.x>=centre and last.x+last.w<=frame.x+frame.w and last.x+last.w>=frame.x+frame.w*.95 and last.align==RIGHT,
+              name.." right word ends at the right corner")
+            for _,item in ipairs(found) do
+              check(item.y+size[3]<=bottom and item.y>frame.y+math.floor(132*frame.h/160),name.." word stays in the picture, below the meter's line")
+            end
+          end
+        end
         if spec[1]=="direction" or (spec[1]=="tail" and index==2) then
           local marker
           for _,item in ipairs(job.children) do
