@@ -3735,7 +3735,22 @@ takeFullscreenMode = function(self)
   self._cachedFullscreenKey = nil
   local Views = viewsModule()
   if Views then
+    -- The screen that waits for the link stays queued. The pass that lost the link queued it, and
+    -- this one takes the mode again for that same loss. Dropped here, it would leave the pass to go
+    -- on as a state pass under the dashboard still standing: with the link back by then, the
+    -- reconnect's work and the getters of the whole dashboard share one call's instruction limit,
+    -- and EdgeTX switches a widget off for good when a getter is stopped there. Known by its step,
+    -- since a theme's view may carry the same name, and only with its key: one that was cleared since
+    -- asks for a build under a key worked out afresh.
+    local job, jobKey = self._job, self.renderKey
     Views.invalidate(self)
+    if not ready and self._job == nil and job ~= nil and jobKey ~= nil
+        and (job.step == splashJobStep or job.step == standbyJobStep) then
+      self._job, self.renderKey = job, jobKey
+      if self._traceOn then
+        Log.emitf("rfsuite.widget.job", "trace", "%s kept: the full-screen mode was taken again while it was queued", job.kind)
+      end
+    end
     local themeViews = nil
     if ready and type(self.theme) == "table" and type(self.theme.build) == "function" then
       themeViews = themeViewList(initTable, base, folder, "fullscreen")
