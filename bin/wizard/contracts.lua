@@ -5307,8 +5307,10 @@ return function(h)
     -- One it can read: silent while the read is to come and once its mode is known, said when there is no answer or no wish to read.
     w=escWorld(9,6,3);eq(said(w),nil,"S11 the read is still to come");escRead(w,h.api("esc_parameters_yge").simulatorResponse);eq(said(w),nil,"S11 read: its own card has the mode");check(findCard(step(w,"escTelemetry"),L.escMode)~=nil,"S11 control: which is there")
     w=escWorld(9,6,3);h.fixtures[217]={1,2,3};w:readEsc();settle(w);eq(said(w),off,"S11 no answer: said")
-    w=escWorld(9,6,3);w.data.esc_sensor_config.half_duplex=0;eq(said(w),off,"S11 setting it up switched off: said")
-    w=escWorld(9,6,2);w.data.motor_telemetry=nil;eq(said(w),on,"S11 nothing arrives: said");h.fixtures[217]=nil
+    w=escWorld(9,6,3);w.data.esc_sensor_config.half_duplex=0;eq(said(w),L.escGovernorOff,"S11 setting it up switched off: said, but not that it cannot be read")
+    w=escWorld(9,6,2);w.data.motor_telemetry=nil;eq(said(w),nil,"S11 nothing yet: not said in the first seconds");w.cards=step(w,"escTelemetry");w.escWaitAt=getTime();check(not w.cards.stale(),"S11 control: nothing changed")
+    h.advance(1100);check(w.cards.stale(),"S11 after ten seconds the next move between cards builds them again");eq(said(w),on,"S11 nothing arrives: said")
+    w=escWorld(9,6,2);w.data.motor_telemetry=nil;w.data.serial_config.port_1_function_mask=0;eq(said(w),on,"S11 no port: said at once");h.fixtures[217]=nil
   end)
   case("S11.the-next-esc-has-no-switch",function()
     -- Leaving an ESC this page can program for one it cannot, also when the wiring was saved for the first already.
@@ -5684,7 +5686,18 @@ return function(h)
     w,card=start(FIVE);w.data.esc_sensor_config.pin_swap=1;h.fixtures[0x5F0C]={1,0,0,0,232,3,0,0,4,1};w:startTrial("esc_sensor_trial");settle(w)
     h.fixtures[0x5F0C]={2,1,1,0,208,7,5,0,4,1};w.trial.due=0;w:trialTick();settle(w);eq(w.data.esc_sensor_config.pin_swap,0,"S11 control: a wiring was found")
     w:release();settle(w);check(w.trial==nil and w.data.esc_sensor_config.pin_swap==0,"S11 control: it waits unsaved");card=step(w,"escTelemetry")[2]
+    rowNamed(card,L.port).set(1);eq(w.data.esc_sensor_config.pin_swap,0,"S11 the same port chosen again forgets nothing")
     rowNamed(card,L.port).set(2);eq(w.data.esc_sensor_config.pin_swap,1,"S11 another port does not take it along")
+    -- A new protocol sets its own wiring on top of what is taken back.
+    local function found(protocol,hd,swap,savedHd,savedSwap)
+      local v=start(FIVE,protocol);local e=v.data.esc_sensor_config;e.half_duplex,e.pin_swap=savedHd,savedSwap;v.saved.esc_sensor_config={protocol=protocol,half_duplex=savedHd,pin_swap=savedSwap}
+      h.fixtures[0x5F0C]={1,0,0,0,232,3,0,0,4,1};v:startTrial("esc_sensor_trial");settle(v);h.fixtures[0x5F0C]={2,1,hd,swap,208,7,5,0,4,1};v.trial.due=0;v:trialTick();settle(v)
+      eq(e.half_duplex.."/"..e.pin_swap,hd.."/"..swap,"S11 control: found");v:release();settle(v);return v,rowNamed(step(v,"escTelemetry")[2],L.protocol),e
+    end
+    local v,row,e=found(4,0,1,0,0);row.set(10);eq(e.protocol.."/"..e.half_duplex.."/"..e.pin_swap,"9/1/"..v:escPinSwap(),"S11 a YGE after another ESC's find: its own wiring")
+    v,row,e=found(9,1,0,1,1);row.set(2);eq(e.protocol.."/"..e.half_duplex.."/"..e.pin_swap,"1/0/0","S11 a BLHeli32 after a YGE's find: receive-only")
+    -- Saved in between: the old wiring goes out again with the other port.
+    v,row,e=found(9,1,0,1,1);v.dirty,v.rebootPending={},true;rowNamed(step(v,"escTelemetry")[2],L.port).set(2);check(e.pin_swap==1 and v.dirty.esc_sensor_config and v.dirty.serial_config,"S11 a find that was saved is taken back as an edit")
     -- Choosing what is there already is no change, and a protocol without a wire asks for no battery.
     w,card=start(FIVE);rowNamed(card,L.port).set(1);check(not w.escPickEdited,"S11 the present port chosen again: no change")
     w.escResume=true;step(w,"escTelemetry");eq(w.escPortNew,nil,"S11 so no battery is asked for")

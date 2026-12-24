@@ -109,7 +109,11 @@ function M.attach(w, params, status)
   function w:escForgetFound()
     local before, config = self.escFoundBefore, self.data.esc_sensor_config
     self.escFoundBefore = nil
-    if before then config.half_duplex, config.pin_swap = before.half_duplex, before.pin_swap end
+    if not before then return end
+    -- As edits: the found wiring may have been saved in between, then the flight controller has to get the old one back.
+    for _, key in ipairs({ "half_duplex", "pin_swap" }) do
+      if config[key] ~= before[key] then self:field("esc_sensor_config", key, before[key], true) end
+    end
   end
   -- Save & reboot after a detection that found telemetry only: now the pilot has chosen it.
   function w:escKeepWiring()

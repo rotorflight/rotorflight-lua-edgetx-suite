@@ -8,8 +8,8 @@
     "src/rfsuite/app/pages/helicopter_setup/controller.lua": "f1eb83c9713f04745a813315afbf1f94afbf3fdb1136376111289f54f4d2ed4b",
     "src/rfsuite/app/pages/helicopter_setup/diagrams.lua": "632a4b83778b59aff2d452005be884114472e6f16ff0f8bb832743e093203a1e",
     "src/rfsuite/app/pages/helicopter_setup/elrs_link.lua": "4accd43d44b95d3a8f5a853d85149fdb07bc26f8ae2d69f39b9f789f3fb7cd6d",
-    "src/rfsuite/app/pages/helicopter_setup/esc_link.lua": "950c9bf68dcfa5c179c5851ff514414a0e7fb7e3d035e46a5d2b3c217421fe3d",
-    "src/rfsuite/app/pages/helicopter_setup/esc_step.lua": "14ede30b83138135d0eb12d92651f08a1e73c447faf393d6f941e3872966f736",
+    "src/rfsuite/app/pages/helicopter_setup/esc_link.lua": "c515ef01bf438a31e24cd5affc5f03d2cce1eafcd9d6f3dc1dc3b41d1e0a40f8",
+    "src/rfsuite/app/pages/helicopter_setup/esc_step.lua": "aac92956bac325539a998afe4766e8b8e8825b0a18cb135af83656bd8dba9cc8",
     "src/rfsuite/app/pages/helicopter_setup/esc_telemetry.lua": "adf9139b9162709d6bb04a7e33e55e5e72c0838b48c23d08200505098fc17e97",
     "src/rfsuite/app/pages/helicopter_setup/esc_values.lua": "18dde3ac2a8f8541c841116af7885ff643c1f1ef4531bc5c59dd7b0815b2fd06",
     "src/rfsuite/app/pages/helicopter_setup/feedback.lua": "7ea6b28ed6ea3a70eef26eb27313caa7c319b05dbfde388af8d19dc4eda9f1ab",
@@ -25,7 +25,7 @@
     "src/rfsuite/app/pages/helicopter_setup/servo_grid.lua": "ee93a8f97bdf75d503b4be0f84e78b9531a3d3b875f9f76d5fcf7ce5444877f5",
     "src/rfsuite/app/pages/helicopter_setup/steps/connect.lua": "427eea242e8615b45a7e20e9fc394a4859bbc0bfb5135ba45b81481c3763b6da",
     "src/rfsuite/app/pages/helicopter_setup/steps/direction.lua": "a423aa3c4712965c5d12a0a265d0476c82c8a6beda2b714284b80c3ba83548b2",
-    "src/rfsuite/app/pages/helicopter_setup/steps/escTelemetry.lua": "d3788d5f149af686fce4ffebfeed49252e86bf28824a7a4b1ab94dc8247eab79",
+    "src/rfsuite/app/pages/helicopter_setup/steps/escTelemetry.lua": "23dbcc40268c10410d7417bee06fca6a552b67f39a825c523c56c35e88dca842",
     "src/rfsuite/app/pages/helicopter_setup/steps/finish.lua": "6f5726c0a0cac8e252756a41fcc061fb33d5ae6afb510efea4b088229e812793",
     "src/rfsuite/app/pages/helicopter_setup/steps/governor.lua": "2fb4f03958217be9d38e7f4fe3c12865331cec3e49c31628027364caa7c6838f",
     "src/rfsuite/app/pages/helicopter_setup/steps/gyro.lua": "934b4990c6eae2c40a352551325e9b866607ade22208427f0ab7e7f5af0a59d8",
@@ -7263,6 +7263,36 @@
             },
             {
               "kind": "MSP write",
+              "label": "esc_sensor_config.half_duplex",
+              "api": "esc_sensor_config",
+              "field": "half_duplex",
+              "deviation": true,
+              "configurator_status": [
+                "beyond the Configurator"
+              ],
+              "configurator_reference": [],
+              "additions": [
+                "esc-range-and-operating-mode"
+              ],
+              "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
+              "expression": "self : field ( \"esc_sensor_config\" , \"half_duplex\" , before [ \"half_duplex\" ] , true )"
+            },
+            {
+              "kind": "MSP write",
+              "label": "esc_sensor_config.pin_swap",
+              "api": "esc_sensor_config",
+              "field": "pin_swap",
+              "deviation": false,
+              "configurator_status": [
+                "same"
+              ],
+              "configurator_reference": [],
+              "additions": [],
+              "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
+              "expression": "self : field ( \"esc_sensor_config\" , \"pin_swap\" , before [ \"pin_swap\" ] , true )"
+            },
+            {
+              "kind": "MSP write",
               "label": "esc_sensor_config.protocol",
               "api": "esc_sensor_config",
               "field": "protocol",
@@ -9602,10 +9632,10 @@
         "esc_sensor_config",
         "feature_config.enabledFeatures",
         "motor_config.use_dshot_telemetry",
-        "esc_sensor_config.protocol",
-        "serial_config",
         "esc_sensor_config.half_duplex",
         "esc_sensor_config.pin_swap",
+        "esc_sensor_config.protocol",
+        "serial_config",
         "esc_parameters_yge.governor",
         "esc_parameters_yge.stick_zero_us",
         "esc_parameters_yge.stick_range_us",

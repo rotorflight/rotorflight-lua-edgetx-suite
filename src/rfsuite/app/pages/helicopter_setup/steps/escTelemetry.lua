@@ -40,8 +40,10 @@ return function(w)
     row.set=function(v)
       if w.trial then return end
       local before=row.get()
+      -- First, so that the wiring a new protocol sets for itself stands on top.
+      if v~=before then w:escForgetFound() end
       set(v)
-      if row.get()~=before then w.escPickEdited=true; w:escForgetFound() end
+      if row.get()~=before then w.escPickEdited=true end
     end
     rows[#rows+1]=row
   end

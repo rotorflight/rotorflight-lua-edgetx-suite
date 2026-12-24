@@ -269,7 +269,9 @@ return function(params, status)
     local governing = w:escGovernorMode()
     local wanted = governing == 3 and L.escGovernorOff or governing == 2 and L.escGovernorOn or nil
     local function governorCard()
-      if wanted then add(L.escMode, L.escGovernorHelp, {}, L.escCannotRead .. " " .. wanted) end
+      -- One that is only switched off in step 9 could be read: then the reminder stands alone.
+      local switchedOff = family and w.data.esc_sensor_config.half_duplex ~= 1
+      if wanted then add(L.escMode, L.escGovernorHelp, {}, switchedOff and wanted or L.escCannotRead .. " " .. wanted) end
     end
     if not family then governorCard(); return end
     local s = w.escParams
@@ -283,7 +285,10 @@ return function(params, status)
     local selected = 1
     -- A move between cards builds them again when the link card would now read differently
     -- or a mode was picked but not written; both start from the current state then.
-    cards.stale = function() return linkState() ~= stateText or selected ~= 1 end
+    -- Silent: no port, or ten seconds on the check without a value.
+    local function silent() return w.escShown == "pick" and (not w:escPort() or w.escWaitAt ~= nil and getTime() - w.escWaitAt >= 1000) end
+    local wasSilent = silent()
+    cards.stale = function() return linkState() ~= stateText or selected ~= 1 or silent() ~= wasSilent end
     -- Shows what was read. The reading itself, and reading again, stand on the check card.
     local read = {}
     if block then
@@ -301,7 +306,7 @@ return function(params, status)
     end
     if not block then
       -- Not while the read is still to come: then nobody knows yet whether it can be read.
-      if w.data.esc_sensor_config.half_duplex ~= 1 or w.escShown == "pick" or w.escAttempted and not w.escBusy then governorCard() end
+      if w.data.esc_sensor_config.half_duplex ~= 1 or wasSilent or w.escAttempted and not w.escBusy then governorCard() end
       return
     end
     if params.hasMode(family, block) then
