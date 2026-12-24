@@ -338,6 +338,8 @@ local function liveAux()
   return live and M.canSave() and Channels.aux(live) or nil
 end
 
+local function lastAnswer() return ui.runtime.channels and ui.runtime.channels.at end
+
 local function auxUs(aux, index)
   return aux and isAuxIndex(index) and aux[index + 1] or nil
 end
@@ -731,7 +733,8 @@ local function checkLiveUpdates()
   if enaAutoState then
     -- Compared only within one run of answers: behind a gap the channels can stand elsewhere without a switch moved.
     if not aux then enaAutoState.baseline = nil end
-    for auxIdx = 0, aux and #aux - 1 or -1 do
+    -- The answer that was there as AUTO was picked can be from before the switch stood still.
+    for auxIdx = 0, aux and lastAnswer() ~= enaAutoState.picked and #aux - 1 or -1 do
       local us = aux[auxIdx + 1]
       if us then
         if not enaAutoState.baseline then enaAutoState.baseline = {} end
@@ -758,7 +761,8 @@ local function checkLiveUpdates()
   if adjAutoState then
     -- Compared only within one run of answers: behind a gap the channels can stand elsewhere without a switch moved.
     if not aux then adjAutoState.baseline = nil end
-    for auxIdx = 0, aux and #aux - 1 or -1 do
+    -- The answer that was there as AUTO was picked can be from before the switch stood still.
+    for auxIdx = 0, aux and lastAnswer() ~= adjAutoState.picked and #aux - 1 or -1 do
       local us = aux[auxIdx + 1]
       if us then
         if not adjAutoState.baseline then adjAutoState.baseline = {} end
@@ -833,7 +837,7 @@ function M.wakeup(ctx)
   ensureDeps()
   -- The API version decides which commands can answer the table, so nothing is asked for before it is
   -- known. An unanswered connect sequence is not an old flight controller.
-  if not Reader or not currentApiVersion() then return end
+  if not Reader or not Channels or not currentApiVersion() then return end
   Reader.wakeup(ui, RECORD, ctx and ctx.requestRebuild)
   readSlot()
   ui.runtime.channels = ui.runtime.channels or Channels.new()
@@ -858,7 +862,7 @@ end
 function M.getViewState(requestRebuild, i18n)
   ensureDeps()
   local loading, title = pageText(i18n, "loading", "Loading adjustment ranges..."), pageText(i18n, "title", "Adjustments")
-  if not Reader or not currentApiVersion() then
+  if not Reader or not Channels or not currentApiVersion() then
     ui.runtime.requestRebuild = requestRebuild
     return "loading", 0, loading
   end
@@ -910,7 +914,8 @@ function M.build(ctx)
   end
 
   local enaUs = nil
-  local aux = liveAux()
+  -- With the model armed the page is drawn once and not asked again: nothing would take the value off it.
+  local aux = not ctx.armed and liveAux() or nil
   local adjRange = ui.adjustmentRanges[ui.selectedRangeIndex]
   if adjRange then
     if adjRange.enaChannel == 255 then
@@ -1091,7 +1096,7 @@ function M.build(ctx)
       local val = tonumber(value) or 2
       if val == 1 then
         adjRange.enaChannel = NO_CHANNEL
-        ui.autoDetectEnaSlots[ui.selectedRangeIndex] = { baseline = nil }
+        ui.autoDetectEnaSlots[ui.selectedRangeIndex] = { baseline = nil, picked = lastAnswer() }
       elseif val == 2 then
         ui.autoDetectEnaSlots[ui.selectedRangeIndex] = nil
         adjRange.enaChannel = 255
@@ -1266,7 +1271,7 @@ function M.build(ctx)
         local val = tonumber(value) or 2
         if val == 1 then
           adjRange.adjChannel = NO_CHANNEL
-          ui.autoDetectAdjSlots[ui.selectedRangeIndex] = { baseline = nil }
+          ui.autoDetectAdjSlots[ui.selectedRangeIndex] = { baseline = nil, picked = lastAnswer() }
         else
           ui.autoDetectAdjSlots[ui.selectedRangeIndex] = nil
           adjRange.adjChannel = clamp(val - 2, 0, AUX_CHANNEL_COUNT - 1)

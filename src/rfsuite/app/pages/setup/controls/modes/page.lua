@@ -109,6 +109,8 @@ local function liveAux()
   return live and M.canSave() and Channels.aux(live) or nil
 end
 
+local function lastAnswer() return ui.runtime.channels and ui.runtime.channels.at end
+
 local function auxUs(aux, index)
   return aux and isAuxIndex(index) and aux[index + 1] or nil
 end
@@ -437,7 +439,7 @@ local function appendRangeRow(children, x, y, w, rangeIndex, modeRange, i18n, au
       local val = tonumber(value) or 2
       if val == 1 then
         rawRange.auxChannelIndex = NO_CHANNEL
-        ui.autoDetectSlots[slot] = { baseline = nil }
+        ui.autoDetectSlots[slot] = { baseline = nil, picked = lastAnswer() }
       else
         ui.autoDetectSlots[slot] = nil
         rawRange.auxChannelIndex = clamp(val - 2, 0, AUX_CHANNEL_COUNT - 1)
@@ -631,7 +633,8 @@ local function checkLiveUpdates()
       if autoState then
         -- Compared only within one run of answers: behind a gap the channels can stand elsewhere without a switch moved.
         if not aux then autoState.baseline = nil end
-        for auxIdx = 0, aux and #aux - 1 or -1 do
+        -- The answer that was there as AUTO was picked can be from before the switch stood still.
+        for auxIdx = 0, aux and lastAnswer() ~= autoState.picked and #aux - 1 or -1 do
           local us = aux[auxIdx + 1]
           if not autoState.baseline then autoState.baseline = {} end
           if autoState.baseline[auxIdx] == nil then
@@ -668,7 +671,7 @@ end
 local lastCheckTime = 0
 function M.wakeup(ctx)
   ensureDeps()
-  if not Reader then return end
+  if not Reader or not Channels then return end
   Reader.wakeup(ui, RECORD, ctx and ctx.requestRebuild)
   ui.runtime.channels = ui.runtime.channels or Channels.new()
   Channels.poll(ui.runtime.channels, M.canSave())
@@ -691,7 +694,7 @@ end
 
 function M.getViewState(requestRebuild, i18n)
   ensureDeps()
-  if not Reader then return "loading", 0 end
+  if not Reader or not Channels then return "loading", 0 end
   if ui.notice then
     return "notice", ui.notice.title, ui.notice.message, function()
       ui.notice = nil
@@ -810,7 +813,8 @@ function M.build(ctx)
     return
   end
 
-  local aux = liveAux()
+  -- With the model armed the page is drawn once and not asked again: nothing would take the value off it.
+  local aux = not ctx.armed and liveAux() or nil
   for i = 1, #ranges do
     cursorY = cursorY + appendRangeRow(children, x, cursorY, w, i, ranges[i], i18n, aux)
   end

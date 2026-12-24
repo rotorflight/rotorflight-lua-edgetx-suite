@@ -1,6 +1,6 @@
 -- What the flight controller gets on its channels, asked with MSP_RC while a page shows it. The radio cannot tell: its
--- outputs turn a channel round or shorten it, and the radio link can change it once more (ExpressLRS sends CH5 as 1000 or
--- 2000 only). MSP_RC answers the values the flight controller holds its mode and adjustment ranges against.
+-- outputs turn a channel round or shorten it, and the radio link can change it once more (ExpressLRS can send CH5 as
+-- 1000 or 2000 only). MSP_RC answers the values the flight controller holds its mode and adjustment ranges against.
 --
 --   local live = Channels.new()                 -- one for each visit of a page
 --   Channels.poll(live, allowed)                -- once a pass, from the page's wakeup; `allowed`: the page has its values,
@@ -16,10 +16,8 @@ local CLIENT = "fc-channels"
 -- Roll, pitch, yaw, collective and throttle come first.
 local CONTROL_CHANNELS = 5
 local MAX_CHANNELS = 18
--- In ticks of 10 ms. The pause runs from the answer, so that a slow link has room for everything else. Without an answer the
--- queue holds the command back for two seconds, and whatever is queued behind it waits as well: so nothing is asked then.
-local PAUSE, PAUSE_UNANSWERED = 25, 200
-local FRESH = 200
+-- In ticks of 10 ms. The pause runs from the answer, so that a slow link has room for everything else.
+local PAUSE, FRESH = 25, 200
 -- MSP_RC as EdgeTX's simulator gets it, where no flight controller answers: all channels centred, throttle and AUX 1 low.
 local SAMPLE = {}
 for i = 1, 16 do
@@ -53,7 +51,9 @@ local function take(live, message, buf)
   if live.message ~= message then return end
   local state = mspState()
   local count = type(buf) == "table" and math.min(#buf // 2, MAX_CHANNELS) - CONTROL_CHANNELS or 0
-  live.at = nil -- no value while they are exchanged: a pass can be stopped in between, and this runs again then
+  -- No value while they are exchanged: a pass can be stopped in between. The queue does not call this again then, as the
+  -- answer is taken, and gives the question up when its time is over.
+  live.at = nil
   if count > 0 and state and message.__queuedOn == state.link then
     local values = live.values
     for i = 1, count do
@@ -70,7 +70,7 @@ end
 local function missed(live, message, reason)
   if message == nil or live.message ~= message then return end
   logf("debug", "channels not answered: %s", tostring(reason))
-  live.nextAt, live.message = getTime() + PAUSE_UNANSWERED, nil
+  live.nextAt, live.message = getTime() + PAUSE, nil
 end
 
 --- Ask again where it is time. Only into an idle queue, so that everything else goes first.
@@ -82,9 +82,13 @@ function M.poll(live, allowed)
   if not queue or not queue:isProcessed() then return end
   -- With an idle queue a message still noted was stopped on its way there, or in its handler each time.
   local wait = live.nextAt and live.nextAt - getTime() or 0
-  if wait > 0 and wait <= PAUSE_UNANSWERED then return end -- more than that: the clock went back
+  if wait > 0 and wait <= PAUSE then return end -- more than that: the clock went back
+  -- While an earlier answer can still come, also to a page that has been left, the queue would hold the question back, and
+  -- everything behind it (tasks/msp/queue.lua, keepCommandQuiet).
+  local quiet = queue.quietUntil and queue.quietUntil[MSP_RC]
+  if quiet and getTime() / 100 < quiet then return end
   local message = {
-    command = MSP_RC, client = CLIENT, requestId = CLIENT, isWrite = false, fresh = true, maxRetries = 0, simulatorResponse = SAMPLE,
+    command = MSP_RC, client = CLIENT, isWrite = false, fresh = true, maxRetries = 0, simulatorResponse = SAMPLE,
     sendIf = function(message) return live.message == message and live.allowed end,
     processReply = function(message, buf) take(live, message, buf) end,
     errorHandler = function(message, reason) missed(live, message, reason) end
@@ -109,9 +113,11 @@ function M.inRange(us, range)
 end
 
 function M.stop(live)
-  local message, state = live.message, mspState()
-  live.allowed, live.message = false, nil
-  if message and state and state.queue and state.queue.cancel then state.queue:cancel(CLIENT, CLIENT) end
+  local state = mspState()
+  -- The name last: stopped before it, this is done again.
+  live.allowed = false
+  if live.message and state and state.queue then state.queue:clear(CLIENT) end
+  live.message = nil
 end
 
 return M

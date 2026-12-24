@@ -36,9 +36,9 @@ controller's slots (*Active ranges*), and whether there are unsaved changes.
 
 - The live position comes from the flight controller, which is asked again a quarter of a second after each answer,
   so it is the channel behind the direction, end points, subtrim and curve of the radio's outputs and
-  behind what the radio link makes of it. ExpressLRS, for one, sends CH5 as 1000 or 2000 µs only.
+  behind what the radio link makes of it. ExpressLRS, for one, can send CH5 as 1000 or 2000 µs only.
 - `--` stands there, and *Set* is off, while the flight controller has not given a value: before its first
-  answer, without a link, for two seconds and more without an answer, while the page is read or saved,
+  answer, without a link, with the model armed, for two seconds and more without an answer, while the page is read or saved,
   and for an AUX channel the receiver does not deliver.
 - Put the arm switch to OFF before saving a change to an ARM range. A range that holds the switch where it stands
   arms the flight controller as soon as it is written, if nothing else keeps it from arming.

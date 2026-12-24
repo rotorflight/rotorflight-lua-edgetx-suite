@@ -78,6 +78,16 @@ for _, edge in ipairs({ { 1700, "1700us *" }, { 1999, "1999us *" }, { 2000, "200
   equal(live(h), edge[2], "Modes, a range from 1700 to 2000 at " .. edge[1])
 end
 
+for _, edge in ipairs({ { 1700, true }, { 1995, true }, { 2000, false }, { 1699, false } }) do
+  -- The enable range of the slot from 1700 to 2000; a slot that is switched on names its output, else "-".
+  local h = openAdjustments({ { 14, 0, 1, 0 } })
+  local fields = h.find(function(c) return c.type == "numberEdit" end)
+  fields[2].set(400); fields[1].set(340)
+  h.stands(6, 0, edge[1]); h.run()
+  local on = #h.find(function(c) return c.type == "label" and string.find(tostring(c.text), "%d%*$") end) > 0
+  equal(on, edge[2], "Adjustments, an enable range from 1700 to 2000 at " .. edge[1])
+end
+
 for page, openPage in pairs(PAGES) do
   -- Before the first answer, without answers, and with too few channels.
   do
@@ -109,17 +119,24 @@ for page, openPage in pairs(PAGES) do
     equal(live(h), "--", page .. ", without a link: nothing shown")
     equal(h.commandsWaiting(RC), 0, page .. ", without a link: nothing asked")
   end
-  -- Armed: nothing is asked, and nothing shown that could be old.
+  -- Armed, as the host does it (ui/home.lua): the page is built once more, with the last value a moment old and the
+  -- runtime not knowing yet, and is not woken again until the model is disarmed.
   do
     local h = openPage()
-    h.state.lastArmed = true
-    h.drop() -- as the runtime does it (tasks/msp/runtime.lua)
+    h.stands(6, 1024, 2012); h.run()
+    local children = {}
+    h.page.build({ children = children, x = 0, y = 0, w = 780, h = 400, armed = true, requestRebuild = function() end })
+    h.scene = children
+    equal(live(h), "--", page .. ", armed: nothing shown")
+    local set
+    for _, node in ipairs(children) do if node.type == "button" and node.text == "Set" then set = set or node end end
+    equal(mayPress(set), false, page .. ", armed: Set is off")
+    h.state.lastArmed = true; h.drop()
     local asked = h.asked
     h.wait(3)
     equal(h.asked, asked, page .. ", armed: nothing asked")
-    equal(live(h), "--", page .. ", armed: nothing shown")
     h.state.lastArmed = false; h.run()
-    equal(string.match(tostring(live(h)), "^%d+us"), "1500us", page .. ", disarmed: shown again")
+    equal(string.match(tostring(live(h)), "^%d+us"), "2012us", page .. ", disarmed: shown again")
   end
   -- While a save runs: nothing is asked between its writes, and no old value stands there.
   do
@@ -167,6 +184,59 @@ for page, openPage in pairs(PAGES) do
     h.stands(6, -1024, 988); h.run()
     equal(string.match(tostring(live(h)), "^%d+us"), "988us", page .. ", opened again: the new value")
   end
+  -- Left with a question on its way, and opened again: the queue keeps the command back, and nothing may wait behind it.
+  do
+    local h = openPage()
+    local tries = 0
+    while h.commandsWaiting(RC) == 0 and tries < 20 do
+      tries = tries + 1
+      World.setTicks(getTime() + 30); h.page.wakeup({ requestRebuild = function() end })
+    end
+    h.queue.entries[h.queue.at].sent = true
+    h.close()
+    equal(h.commandsWaiting(RC), 0, page .. ", left with a question on its way: it is taken back")
+    local early = false
+    for _ = 1, 100 do
+      h.answer()
+      World.setTicks(getTime() + 5)
+      h.page.wakeup({ requestRebuild = function() end })
+      if h.commandsWaiting(RC) > 0 and getTime() / 100 < h.queue.quietUntil[RC] then early = true end
+    end
+    equal(early, false, page .. ", opened again: nothing asked while the command is kept back")
+    h.run()
+    equal(string.match(tostring(live(h)), "^%d+us"), "1500us", page .. ", opened again: then it is")
+  end
+  -- A pass stopped by the instruction limit at any place of the shared piece: the page goes on, one question at a time, and
+  -- what it shows afterwards is the value of the flight controller.
+  do
+    local stops, wrong, most = 0, 0, 0
+    for at = 1, 900, 7 do
+      local h = openPage()
+      h.stands(6, 1024, 2012)
+      local hit = false
+      local function stop()
+        if not string.find(debug.getinfo(2, "S").source, "lib/fc_channels.lua", 1, true) then return debug.sethook(stop, "", 1) end
+        debug.sethook()
+        hit = true
+        error(World.STOP, 0)
+      end
+      debug.sethook(stop, "", at * 40)
+      for n = 1, 12 do
+        if n == 9 then h.close() end
+        h.pass(); most = math.max(most, h.commandsWaiting(RC))
+        if hit then break end
+      end
+      debug.sethook()
+      if hit then
+        stops = stops + 1
+        h.wait(5); h.wait(1)
+        if string.match(tostring(live(h)), "^%d+us") ~= "2012us" then wrong = wrong + 1 end
+      end
+    end
+    equal(stops > 40, true, page .. ", stopped passes: " .. stops)
+    equal(wrong, 0, page .. ", stopped passes: the value is there afterwards")
+    equal(most <= 1, true, page .. ", stopped passes: one question at a time")
+  end
   -- How often it is asked, whatever the time between two passes. Never two at once, and the pause runs from the answer.
   for _, step in ipairs({ 2, 10, 20, 35, 60, 100 }) do
     local h = openPage()
@@ -190,6 +260,16 @@ do
   h.press("+ Add"); h.pick("AUTO"); h.run()
   h.stands(6, 1024, 2000); h.received[15] = 2000; h.run()
   equal(h.shown(), "AUX 1", "AUTO: the switch and not the flag behind it")
+end
+do
+  -- The switch was moved just before AUTO was picked, and the page still has the answer from before.
+  local h = openModes({})
+  h.press("+ Add"); h.run()
+  h.stands(9, 1024, 2000)
+  h.pick("AUTO"); h.run()
+  equal(h.shown(), "AUTO", "AUTO: a switch moved before it was picked is not taken")
+  h.stands(9, -1024, 1000); h.run()
+  equal(h.shown(), "AUX 4", "AUTO: moved after it, it is")
 end
 do
   -- The answers stay out, and behind the gap every channel stands elsewhere: no switch was moved.

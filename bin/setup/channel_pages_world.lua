@@ -29,12 +29,16 @@ local function open(pagePath, apiVersion, replies)
   _G.rfsuite.paths = dofile("src/rfsuite/lib/paths.lua")
   local queue = { entries = {}, at = 1 }
   function queue:add(entry) self.entries[#self.entries + 1] = entry end
-  function queue:clear() end
   function queue:isProcessed() return self.entries[self.at] == nil end
-  function queue:cancel(client, id)
+  -- By client only, and what is dropped is told. A command that was sent stays quiet: `sent` is how a test says so.
+  function queue:clear(client)
     for i = #self.entries, self.at, -1 do
       local entry = self.entries[i]
-      if entry.client == client and entry.requestId == id then table.remove(self.entries, i) end
+      if client ~= nil and entry.client == client then
+        table.remove(self.entries, i)
+        if entry.sent then self.quietUntil = { [entry.command] = ticks / 100 + 2 } end
+        if entry.errorHandler then entry.errorHandler(entry, "cleared") end
+      end
     end
   end
   local link = {}
@@ -74,14 +78,14 @@ local function open(pagePath, apiVersion, replies)
   -- A module that keeps its state in the global table, so the page's own copy shares this one's.
   local pipeline = assert(loadfile("src/rfsuite/tasks/msp/save_pipeline.lua"))()
   pipeline.reset()
-  local h = { page = page, reports = {}, writes = {}, order = {}, eeprom = 0, replies = replies, state = mspState }
+  local h = { page = page, queue = queue, reports = {}, writes = {}, order = {}, eeprom = 0, replies = replies, state = mspState }
   -- In the order of the flight controller: AUX 1 is the sixth. Radio channel n is number n here.
   h.received = {}
   for i = 1, 18 do h.received[i] = 1500 end
   local lastResult
 
   local function ctx()
-    return { children = {}, x = 0, y = 0, w = 780, h = 400, requestRebuild = function() h.wanted = true end,
+    return { children = {}, x = 0, y = 0, w = 780, h = 400, armed = mspState.lastArmed, requestRebuild = function() h.wanted = true end,
       reportSave = function(report) h.reports[#h.reports + 1] = report end }
   end
   -- The instruction limit stops a pass anywhere; the host goes on with the next one.
@@ -120,6 +124,7 @@ local function open(pagePath, apiVersion, replies)
     -- An answer that never comes: the queue gives a message without repeats up after two seconds.
     if entry.command == RC and h.silent then
       ticks = ticks + 200
+      queue.quietUntil = { [RC] = ticks / 100 + 2 }
       if not stoppable(entry.errorHandler, entry, "max_retries") then return false end
       queue.at = queue.at + 1
       return true
@@ -141,7 +146,13 @@ local function open(pagePath, apiVersion, replies)
         bytes = bytes(entry.payload)
       end
     end
-    if not stoppable(entry.processReply, entry, bytes) then return false end
+    if not stoppable(entry.processReply, entry, bytes) then
+      -- A question that is asked once has had its answer: it is given up when its time is over.
+      if entry.command ~= RC then return false end
+      ticks = ticks + 200
+      queue.quietUntil = { [RC] = ticks / 100 + 2 }
+      stoppable(entry.errorHandler, entry, "max_retries")
+    end
     queue.at = queue.at + 1
     dispatch()
     return true
