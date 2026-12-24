@@ -168,6 +168,8 @@ function M.attach(w, ctx)
     if self.logInfo then self:log("info", "FC telemetry sensors queued, restart next") end
     self:action("telemetry_config", payload)
     self.sensorRestart = true
+    -- The card is built anew: its button now stands for the restart alone.
+    if self.modelPreparationCard then self:buildModelPreparation(); self:rebuild() end
     self:reboot()
   end
   function w:buildModelPreparation()
