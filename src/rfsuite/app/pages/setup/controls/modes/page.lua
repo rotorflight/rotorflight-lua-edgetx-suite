@@ -617,7 +617,9 @@ local function saveModes(i18n)
     return true
   end
 
-  return Reader.save(ui, RECORD, { steps = steps, reboot = false, strictStepDeadline = true })
+  local Block = (_G.rfsuite.require or loadModule)("lib/settings_core/arming_block.lua")
+  if not Block then return false, "msp_runtime_unavailable" end
+  return Reader.save(ui, RECORD, { steps = Block.around(steps), reboot = false, strictStepDeadline = true })
 end
 
 local function checkLiveUpdates()

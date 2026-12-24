@@ -199,7 +199,7 @@ do
   local h = saveUnderWay(255)
   h.close()
   h.held = false
-  for _ = 1, 10 do h.answer() end
+  for _ = 1, 30 do h.answer(); World.setTicks(getTime() + 10) end
   whole(h, at)
   equal(h.reports[1] and h.reports[1].result and h.reports[1].result.status, "done", at .. ": the host's saved notice")
 end
@@ -251,8 +251,8 @@ for _, stopped in ipairs({ "late", "withheld" }) do
     World.setTicks(math.floor(active.phaseStart.at * 100 + 0.5) + delay * 100)
     if stopped == "late" then h.lateAnswer() else h.answer(true) end
     equal(#h.writes, 1, at .. ": nothing more is sent")
+    h.held = false; h.run() -- the block against arming is taken back first
     equal(h.reports[1] and h.reports[1].ok, false, at .. ": the notice says not saved")
-    h.held = false; h.run()
     usable(h, at, "AUX 5")
   end
 end

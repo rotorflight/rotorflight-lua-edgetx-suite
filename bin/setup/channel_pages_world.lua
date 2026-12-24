@@ -130,8 +130,15 @@ local function open(pagePath, apiVersion, replies)
       return true
     end
     local bytes = {}
-    h.order[#h.order + 1] = entry.command
-    if entry.command == RC then
+    -- The block around a save and the looks at it are bin/msp/verify_arming_block.lua's; the order here is of the values.
+    if entry.command ~= 99 and entry.command ~= 101 then h.order[#h.order + 1] = entry.command end
+    if entry.command == 99 then h.blocked = entry.payload[1] == 1 end -- the block against arming, told by MSP_STATUS
+    if entry.command == 101 then
+      for i = 1, 30 do bytes[i] = 0 end
+      bytes[20] = h.blocked and 1 or 0
+    elseif entry.command == 99 then
+      bytes = {}
+    elseif entry.command == RC then
       h.asked = (h.asked or 0) + 1
       for i = 1, #h.received do bytes[i * 2 - 1], bytes[i * 2] = h.received[i] & 255, h.received[i] >> 8 end
     elseif entry.command == EEPROM then
@@ -182,7 +189,7 @@ local function open(pagePath, apiVersion, replies)
   end
   function h.run()
     for _ = 1, 6 do
-      while queue.entries[queue.at] and not (h.held and queue.entries[queue.at].isWrite) do
+      while queue.entries[queue.at] and not (h.held and queue.entries[queue.at].isWrite and queue.entries[queue.at].command ~= 99) do
         if not h.answer() then break end
       end
       ticks = ticks + 20

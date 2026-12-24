@@ -81,6 +81,7 @@ return {
       model_saved_message = "Model settings saved on the SD card.",
       model_saved_fc_not = "Model settings saved on the SD card. Nothing was stored on the FC.",
       model_saved_fc_unconfirmed = "Model settings saved on the SD card. The FC did not confirm the save.",
+      still_blocked = "The model may stay blocked against arming. Reconnect the battery, or save on Modes again.",
       model_skipped_id = "Model settings not saved: the FC's ID is missing. Connect the FC.",
       partial_profile_changed = "The FC changed profile. Switch back or reload (discards edits).",
       partial_running = "The FC may already use new values. A restart brings back the stored ones.",
@@ -112,6 +113,7 @@ return {
       leave_discard = "Discard"
     },
     save_reason = {
+      arming_block = "The flight controller did not take the block against arming. Not saved.",
       busy = "Another save is still being finished. Wait a moment, then save again.",
       payload = "The values on this page could not be prepared for sending, so nothing was saved. Check them, or use Reload.",
       unknown = "The save could not be completed.",

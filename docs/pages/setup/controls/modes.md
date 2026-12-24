@@ -40,11 +40,13 @@ controller's slots (*Active ranges*), and whether there are unsaved changes.
 - `--` stands there, and *Set* is off, while the flight controller has not given a value: before its first
   answer, without a link, with the model armed, for two seconds and more without an answer, while the page is read or saved,
   and for an AUX channel the receiver does not deliver.
-- The flight controller takes a range as it is written, and arms there and then where the switch stands in a range of ARM and
-  nothing else keeps it from arming. Disconnect the motor before changing ARM ranges, and save only while the switch
-  stands outside both the stored and the new ARM range. OFF is not always such a place: with a channel reversed in the
-  radio's outputs a range set earlier can hold it. Where the switch has no such place, change the range in the
-  Rotorflight Configurator, with arming left disabled on its *Status* tab.
+- The flight controller takes a range as it is written, and would arm there and then where the switch stands in a range of
+  ARM. So Save blocks arming while it writes: it asks the flight controller whether it is disarmed, sets the block, writes
+  each range only while the block stands, stores them and takes the block back. Where the switch stands at ARM then, it has
+  to go to OFF once before the model can arm. Disconnect the motor all the same before changing ARM ranges.
+- The block is taken back also behind a save that failed, and behind a link that came back within 20 seconds. Where that
+  was not possible, the notice says that the model may stay blocked against arming: reconnect its battery, or save on
+  *Modes* again. The same holds where the radio was switched off in the middle of the save, without a notice.
 - Ranges set with an earlier version while an output was reversed, or its end points were changed, can hold the wrong
   place of the switch: disconnect the motor, move each switch through and check where the `*` stands.
 - Save writes each range that was changed, then one EEPROM write. A Save with nothing changed

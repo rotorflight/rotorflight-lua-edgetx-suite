@@ -1,0 +1,261 @@
+-- A save on Modes holds the flight controller's block against arming around its writes, and takes it back however it ends.
+-- Offline, from the repository root:
+--   lua5.3 bin/msp/verify_arming_block.lua [--verbose]
+local _ENV = assert(loadfile("bin/msp/board_world.lua"))("arming block of a Modes save")
+
+local STATUS, RANGE, BLOCK = 101, 35, 99
+local PAGE = "setup_controls_modes_page"
+local WRITES = { [BLOCK] = true, [RANGE] = true, [EEPROM] = true }
+
+-- The flight controller as it was measured: it arms where the switch stands in a range of ARM, unless it is blocked, or was
+-- blocked while ARM was on. It works that out in its own pass, behind the messages, and not as a range comes in.
+local board
+local function on()
+  for _, r in pairs(board.ranges) do
+    if r.id == 0 and r.start < r.stop and board.switch >= r.start and board.switch < r.stop then return true end
+  end
+  return false
+end
+local function boardPass()
+  if not on() then board.latch, board.armed = false, false
+  elseif board.blocked then board.latch = true
+  elseif not board.latch and not board.armed then board.armed, board.armings = true, board.armings + 1 end
+end
+local function us(byte) return 1500 + 5 * (byte < 128 and byte or byte - 256) end
+
+-- Modes up, slot 1 a range of ARM without the switch, slot 2 one of another mode; the switch at 2012.
+local function ready()
+  board = { ranges = {}, switch = 2012, blocked = false, latch = false, armed = false, armings = 0, disarms = 0, lost = {}, deaf = {} }
+  newWorld(false, function(replies)
+    local ranges, extra = {}, { 20 }
+    for slot = 1, 20 do
+      local id, a, b = 0, 136, 136
+      if slot == 1 then a, b = 216, 236 elseif slot == 2 then id, a, b = 1, 216, 236 end
+      for _, v in ipairs({ id, 0, a, b }) do ranges[#ranges + 1] = v end
+      for _, v in ipairs({ id, 0, 0 }) do extra[#extra + 1] = v end
+      board.ranges[slot] = { id = id, start = us(a), stop = us(b) }
+    end
+    replies[34], replies[238] = ranges, extra
+  end)
+  local reply, push, drop = FC.dynamicReply, Stubs.pushFrame, false
+  FC.dynamicReply = function(cmd, data)
+    local out = reply(cmd, data)
+    if cmd == BLOCK and not board.deaf[cmd] then
+      board.blocked = data[1] == 1
+      if data[1] == 1 and board.armed then board.disarms = board.disarms + 1 end
+    elseif cmd == RANGE and not board.deaf[cmd] then
+      board.ranges[data[1] + 1] = { id = data[2], start = us(data[4]), stop = us(data[5]) }
+    elseif cmd == STATUS then
+      out = { table.unpack(FC.replies[STATUS]) }
+      out[7] = board.armed and 1 or 0
+      out[20], out[21] = board.blocked and 1 or 0, board.latch and 4 or 0
+    end
+    -- Taken, and the answer to it is lost.
+    drop = (board.lost[cmd] or 0) > 0
+    if drop then board.lost[cmd] = board.lost[cmd] - 1 end
+    return out
+  end
+  Stubs.pushFrame = function(frameType, data)
+    if frameType == 0x7B and drop then return end
+    return push(frameType, data)
+  end
+  w.watchLink = boardPass
+  reopenPage(PAGE, true)
+  assert(run(400, function() return w.page.canSave() and w.queue:isProcessed() end), "Modes read did not finish")
+  local ui = assert(find(w.page.onSave, "ui"))
+  for i = 1, 2 do
+    ui.modeRanges[i].range = { start = 1950, ["end"] = 2050 }
+    ui.dirtySlots[i] = true
+  end
+  ui.dirty = true
+  return w.cycle
+end
+local function shared() return _G.rfsuite.tasks.savePipeline end
+local function ended() return shared().run == nil end
+-- Never armed by the save, not blocked behind it, and able to arm once the switch has been at OFF.
+local function free(label)
+  check(board.armings == 0, label .. ": the save did not arm")
+  check(board.blocked == false, label .. ": the block is taken back")
+  board.switch = 988; run(3); check(not board.armed, label .. ": OFF"); board.switch = 2012; run(3)
+  local stored = board.ranges[1].start == 1950
+  check(board.armed == stored, label .. ": the switch arms as the ranges have it")
+end
+local function told(result) return result and result.stillBlocked end
+
+do
+  local from = ready()
+  save()
+  local result = outcome()
+  check(result and result.saved and result.status == "done" and not told(result), "stored: said so")
+  check(got("A", from, WRITES) == "99 35 35 250 99", "stored: the order on the wire", got("A", from, WRITES))
+  local seen, last = nil, nil
+  for _, e in ipairs(w.log) do
+    if e.at > from and WRITES[e.cmd] then
+      if e.cmd == RANGE then check(last == STATUS, "stored: a range goes out right behind a look at the block") end
+      if e.cmd == BLOCK then seen = (seen or "") .. e.bytes[1] end
+    end
+    if e.at > from then last = e.cmd end
+  end
+  check(seen == "10", "stored: blocked, then released", seen)
+  check(board.latch and not board.armed, "stored: the switch at ON is held")
+  free("stored")
+end
+do
+  -- The flight controller is armed, and the radio does not know yet: 99 would disarm it.
+  local from = ready()
+  board.ranges[1] = { id = 0, start = 1950, stop = 2050 }; boardPass(); board.armings = 0
+  save()
+  local result = outcome()
+  check(result and result.reason == "armed" and not result.sentAny, "armed: refused", result and result.reason)
+  check(got("A", from, WRITES) == "" and board.disarms == 0 and board.armed, "armed: nothing is sent, and it stays armed", got("A", from, WRITES))
+end
+do
+  -- The block is acknowledged and does not stand.
+  local from = ready()
+  board.deaf[BLOCK] = true
+  save()
+  local result = outcome()
+  check(result and result.reason == "arming_block" and not result.sentAny, "no block: refused", result and result.reason)
+  check(not string.find(got("A", from, WRITES), "35", 1, true), "no block: no range is written", got("A", from, WRITES))
+  check(not Pipeline().offersRestart(result), "no block: no restart is offered for values that were not changed")
+end
+for _, case in ipairs({ { "the answer to the block", BLOCK, 1 }, { "the answer to a range", RANGE, 1 }, { "the answer to the commit", EEPROM, 9 } }) do
+  local from = ready()
+  board.lost[case[2]] = case[3]
+  save()
+  local result = outcome()
+  check(result and not result.saved and not told(result), case[1] .. " lost: not saved, and nothing left to say of the block")
+  check(string.find(got("A", from, WRITES), " 99$") ~= nil, case[1] .. " lost: released at the end", got("A", from, WRITES))
+  free(case[1] .. " lost")
+end
+do
+  -- The first release does not arrive, the answer to the second is lost.
+  local from = ready()
+  local toBoard, n = Stubs.onPush, 0
+  Stubs.onPush = function(frameType, p)
+    if frameType == 0x7A or frameType == 0x7C then
+      local current = w.queue.currentMessage
+      if current and current.command == BLOCK and current.payload[1] == 0 then
+        n = n + 1
+        if n == 1 then return true end
+        if n == 2 then board.lost[BLOCK] = 1 end
+      end
+    end
+    return toBoard(frameType, p)
+  end
+  save()
+  local result = outcome()
+  check(result and result.saved and not told(result), "a release lost once: saved, nothing to say")
+  check(n >= 2, "a release lost once: sent again", n)
+  free("a release lost once")
+end
+do
+  -- It never arrives: the save ends in time, says so, and the notice stands.
+  local from = ready()
+  local toBoard = Stubs.onPush
+  Stubs.onPush = function(frameType, p)
+    local current = w.queue.currentMessage
+    if (frameType == 0x7A or frameType == 0x7C) and current and current.command == BLOCK and current.payload[1] == 0 then return true end
+    return toBoard(frameType, p)
+  end
+  save()
+  local result = outcome()
+  check(result and result.saved and told(result), "never released: saved, and said to be blocked")
+  check(shared().outcome and shared().outcome.clearAt == nil, "never released: the notice stands until it is read")
+  Stubs.onPush = toBoard
+  Pipeline().dismiss()
+  assert(run(400, function() return w.page.canSave() and w.queue:isProcessed() end), "Modes was not read back")
+  local ui = assert(find(w.page.onSave, "ui"))
+  ui.dirtySlots[2], ui.dirty = true, true
+  save()
+  result = outcome()
+  check(result and result.saved and not told(result), "never released: the next save on Modes takes it back")
+  free("never released, saved again")
+end
+for _, seconds in ipairs({ 4, 40 }) do
+  -- The link goes behind the first range and comes back.
+  local label = "link lost for " .. seconds .. " s"
+  local from = ready()
+  save()
+  assert(run(200, function() return string.find(got("A", from, WRITES), "99 35", 1, true) ~= nil end), "no range went out")
+  lose(seconds * PASSES_PER_SECOND)
+  check(board.blocked and board.armings == 0, label .. ": blocked meanwhile")
+  back("A")
+  assert(run(600, ended), "the save did not end")
+  local result = shared().outcome and shared().outcome.result or (shared().pending[ "setup_controls_modes" ] or {}).result
+  check(result and not result.saved, label .. ": not saved")
+  if seconds == 4 then check(not told(result), label .. ": nothing left to say"); free(label)
+  else check(told(result) and board.blocked and board.armings == 0, label .. ": said to be blocked, and it did not arm") end
+end
+do
+  -- The flight controller restarts in the middle: the block has gone, and no range is written without it.
+  local from = ready()
+  save()
+  assert(run(200, function() return string.find(got("A", from, WRITES), "99 35", 1, true) ~= nil end), "no range went out")
+  local ranges = got("A", from, { [RANGE] = true })
+  board.blocked, board.ranges[1] = false, { id = 0, start = 1700, stop = 1800 }
+  local result = outcome()
+  check(result and not result.saved and result.reason == "arming_block", "restarted: refused", result and result.reason)
+  check(got("A", from, { [RANGE] = true }) == ranges, "restarted: no further range")
+  free("restarted")
+end
+for _, way in ipairs({ "Back", "the tool closed", "the notice dismissed" }) do
+  -- At every step of the save: the run goes on without its page.
+  for at = 1, 40, 3 do
+    local from = ready()
+    save()
+    run(at)
+    if way == "Back" then hidden("leaveCurrentPage")(false)
+    elseif way == "the tool closed" then w.full = false
+    else Pipeline().dismiss() end
+    assert(run(900, ended), way .. ": the save did not end")
+    check(board.armings == 0 and not board.blocked, way .. " after " .. at .. " passes: not armed, not blocked", got("A", from, WRITES))
+  end
+end
+do
+  -- A second save while the first still owes its release has to wait: the block has one owner.
+  local from = ready()
+  save()
+  assert(run(200, function() return string.find(got("A", from, WRITES), "250", 1, true) ~= nil end), "no commit went out")
+  check(Pipeline().start({ pageId = "other", steps = { { command = 43, payload = {} } } }) == false, "a second save is refused until the release")
+  outcome()
+  free("a second save refused")
+end
+do
+  -- A pass stopped by the instruction limit anywhere in the pipeline or the block.
+  local stops, wrong = 0, ""
+  for at = 1, 60000, 1777 do
+    local from = ready()
+    local hit = false
+    local function stop()
+      local source = debug.getinfo(2, "S").source
+      if not string.find(source, "msp/save_pipeline.lua", 1, true) and not string.find(source, "settings_core/arming_block.lua", 1, true) then
+        return debug.sethook(stop, "", 1)
+      end
+      debug.sethook()
+      hit = true
+      error("CPU limit", 0)
+    end
+    save()
+    debug.sethook(stop, "", at)
+    pcall(run, 60)
+    debug.sethook()
+    if hit then
+      stops = stops + 1
+      run(900, ended)
+      if not ended() or board.armings > 0 or board.blocked then wrong = wrong .. " " .. at end
+    end
+  end
+  check(stops > 15, "stopped passes", stops)
+  check(wrong == "", "stopped passes: ended, not armed, not blocked", wrong)
+end
+do
+  -- A save without a release is what it was.
+  readyTrims()
+  local from = w.cycle
+  save()
+  local result = outcome()
+  check(result and result.saved and pageWriteBytes("A", from) == ORIGINAL_WRITES, "another page's save: the same bytes", pageWriteBytes("A", from))
+  check(got("A", from, { [BLOCK] = true }) == "", "another page's save: no block")
+end
+finish()

@@ -1,0 +1,7 @@
+{
+  "id": "arming-block",
+  "name": "A Modes save blocks arming, and lets go however it ends",
+  "commands": [
+    "lua5.3 bin/msp/verify_arming_block.lua"
+  ]
+}

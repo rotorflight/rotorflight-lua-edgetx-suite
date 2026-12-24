@@ -318,6 +318,7 @@ local SAVE_TEXT = {
   reading_back = "@i18n(app.save.reading_back)@",
   saved_title  = "@i18n(app.save.saved_title)@",
   dismiss      = "@i18n(app.save.dismiss)@",
+  still_blocked = "@i18n(app.save.still_blocked)@",
   done_message = "@i18n(app.save.done_message)@",
   applied_title = "@i18n(app.save.applied_title)@",
   applied_message = "@i18n(app.save.applied_message)@",
@@ -3442,6 +3443,7 @@ local function buildScene()
             message = radio .. " " .. message
           end
         end
+        if result.stillBlocked then message = message .. "\n" .. SAVE_TEXT.still_blocked end
       end
       if not actions and saveProgress.dismissible then
         action = {

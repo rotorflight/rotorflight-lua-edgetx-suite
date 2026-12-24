@@ -46,6 +46,13 @@ nothing anywhere holds what was there before. Answering *No* writes nothing.
 The re-checks described above are unaffected either way: the page, its read state and the arming
 state are all checked again after the answer and immediately before anything is written.
 
+## Blocking arming during a save
+
+Setup > Controls > Modes blocks arming on the flight controller while its ranges are written, because the flight
+controller arms as soon as a range of ARM is written that holds the switch. The save ends only when the flight controller
+has said that the block is gone, whether the save worked or not, so it takes about a second longer than others. If the block
+could not be taken back, the notice says so and stays until it is read.
+
 ## Checking the flight controller's identity
 
 Before writing anything through the shared Save action, the suite asks the flight controller for
