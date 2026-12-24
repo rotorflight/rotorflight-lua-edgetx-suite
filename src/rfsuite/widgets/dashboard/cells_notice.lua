@@ -2,7 +2,7 @@
 -- is on. Themes do nothing for it.
 --
 -- `state.cellsUnclear` says whether it is due (lib/pack_cells.lua, `unclearNow`). `widget._cellsTile` is the
--- line made for the zone's size: made once in a job of its own, because fitting the text is most of its cost,
+-- line made for the zone, the language and the color scheme: made once in a job of its own, because fitting the text is most of its cost,
 -- and laid again over every scene built after that. It goes with a new build of the scene. In full screen
 -- there is none: the lower edge carries controls there.
 local M = {}
@@ -18,17 +18,24 @@ local function log(level, fmt, ...)
   if Log and type(Log.emitf) == "function" then Log.emitf("rfsuite.widget", level, fmt, ...) end
 end
 
-local function fits(tile, zone) return tile.w == zone.w and tile.h == zone.h end
+local function scheme(widget)
+  local general = widget.preferences and widget.preferences.general
+  return general and general.color_scheme
+end
+
+-- Made for this zone, language and colors.
+local function fits(tile, widget)
+  return tile.w == widget.zone.w and tile.h == widget.zone.h and tile.i18n == widget.i18n and tile.scheme == scheme(widget)
+end
 
 --- Makes the line and puts it over the scene that is up. A zone too small for the text gets none.
 function M.make(widget)
   local zone = widget.zone
-  -- Noted first, so that a step that raises is not run again for this size.
-  local tile = { w = zone.w, h = zone.h }
+  -- Noted first, so that a step that raises is not run again for the same.
+  local tile = { w = zone.w, h = zone.h, i18n = widget.i18n, scheme = scheme(widget) }
   widget._cellsTile = tile
   local Notice = assert(loadScript(_G.rfsuite.paths.core .. "/widgets/dashboard/notice.lua", _G.rfsuite.loadMode or "t"))()
-  local general = widget.preferences and widget.preferences.general
-  local colors = _G.rfsuite.require("lib/color_schemes.lua").colors(general and general.color_scheme)
+  local colors = _G.rfsuite.require("lib/color_schemes.lua").colors(tile.scheme)
   local t = widget.i18n and widget.i18n.t
   local text = (t and t("widgets.dashboard.cells_unclear")) or "Cell count unclear, please check the battery settings"
   local w = math.min(MAX_W, zone.w - 2 * MARGIN)
@@ -54,7 +61,7 @@ end
 --- Over a scene that has just been built, in the same pass. Always true: the scene's job is done.
 function M.lay(widget)
   local tile = widget._cellsTile
-  if not widget.state.cellsUnclear or not fits(tile, widget.zone) then
+  if not widget.state.cellsUnclear or not fits(tile, widget) then
     log("debug", "cell count notice gone")
     widget._cellsTile = nil
   elseif tile.nodes then
@@ -74,7 +81,7 @@ function M.step(widget)
   local tile = widget._cellsTile
   if widget.state.cellsUnclear and tile == nil then
     widget._job = { kind = "cells_notice", step = makeStep, oneShot = true }
-  elseif tile ~= nil and not (widget.state.cellsUnclear and fits(tile, widget.zone)) then
+  elseif tile ~= nil and not (widget.state.cellsUnclear and fits(tile, widget)) then
     -- The build of the scene drops it (`lay`); one that was never drawn needs none.
     if tile.nodes then widget.built = false else widget._cellsTile = nil end
   end

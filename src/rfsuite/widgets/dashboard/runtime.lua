@@ -5959,7 +5959,8 @@ function Runtime.new(zone, options)
       local stepOk, stepDone = pcall(job.step, self)
       -- The scene has just been built, by whatever theme: the notice goes over it in the same pass.
       if stepOk and stepDone and jobKind == "scene" and self._cellsTile ~= nil then
-        stepOk, stepDone = pcall(requireModule("widgets/dashboard/cells_notice.lua").lay, self)
+        local CellsNotice = requireModule("widgets/dashboard/cells_notice.lua")
+        if CellsNotice then stepOk, stepDone = pcall(CellsNotice.lay, self) end
       end
       if stepOk and stepDone and job.luaAtStart and counted and self.built then
         Log.emitf("rfsuite.widget.job", "debug", "%s built: %d pass(es), %d objects, lua %d -> %d kB",
@@ -6444,7 +6445,10 @@ function Runtime.new(zone, options)
 
     -- The notice that the cell count is unclear, over the scene once that is up.
     if (self.state.cellsUnclear or self._cellsTile ~= nil) and self._job == nil and self.built and jobKind == "scene" then
-      requireModule("widgets/dashboard/cells_notice.lua").step(self)
+      local CellsNotice = requireModule("widgets/dashboard/cells_notice.lua")
+      if CellsNotice then CellsNotice.step(self)
+      -- Its file did not load: not asked for on every pass, but over for this connection.
+      elseif self.audioState then self.audioState.cellsUnclear = false end
     end
 
     -- The battery prompt's own work, last and only into a free slot: the registry read and the

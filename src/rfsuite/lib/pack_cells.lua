@@ -18,11 +18,15 @@ local M = {}
 local NO_PACK_VOLTS = 3.0
 -- Outside these a count belongs to another pack: no cell has such a voltage.
 local CELL_MIN_VOLTS, CELL_MAX_VOLTS = 2.5, 4.5
--- The counts the flight controller detects, and the voltage a cell charged above the highest cell voltage
+-- The counts the flight controller detects, but for one cell, which it takes for no pack above the highest
+-- cell voltage. And the voltage a cell charged above the highest cell voltage
 -- may still have: at most so far above it, and never above what a high-voltage cell (4.35 V) reads on a
--- meter that is a little off. `M.unclear` goes by these two alone.
-local DETECTED_COUNTS = { 1, 2, 3, 4, 5, 6, 7, 8, 10, 12 }
+-- meter that is a little off. These two alone bound what `M.unclear` takes for a charged pack.
+local DETECTED_COUNTS = { 2, 3, 4, 5, 6, 7, 8, 10, 12 }
 local OVERCHARGE_VOLTS, OVERCHARGED_CELL_VOLTS = 0.20, 4.40
+-- How far the flight controller lets the voltage move while it takes it for steady (its
+-- VBAT_STABLE_MAX_DELTA), and what a pack at rest does not gain: one that has is another pack.
+local SETTLED_CENTIVOLTS, OTHER_PACK_VOLTS = 20, 0.5
 
 -- Volts from any encoding the battery configuration is kept in: volts (4.2), decivolts (42),
 -- centivolts (420), millivolts (4200).
@@ -58,54 +62,56 @@ end
 
 local function centivolts(volts) return math.floor(volts * 100 + 0.5) end
 
---- Whether the count the flight controller took for this voltage is in doubt: the voltage is a little above
---- the range of a lower count, so the pack can be a part-used one of `cells` cells or a full one of fewer,
---- charged above the highest cell voltage. 26.1 V is 7S at 3.73 V per cell and 6S at 4.35 V.
+--- Whether the count the flight controller took is in doubt: the voltage is a little above the range of
+--- another count. Mostly that is a lower one, and the pack is a part-used one of `cells` cells or a full one
+--- of fewer, charged above the highest cell voltage: 26.1 V is 7S at 3.73 V per cell and 6S at 4.35 V. Where
+--- no range held the voltage (12S at 4.35 V) it is the count of 1 that is wrong.
 ---
 --- Not whether two of the flight controller's ranges hold the voltage: with the default 3.30 to 4.30 V they
 --- do for every charged 6S (25.2 V is 7S at 3.60 V too). For the same reason a count too low for a nearly
 --- empty pack stays unnoticed: it reads as a full pack with fewer cells.
 function M.unclear(cells, voltage, config)
   local max = cellVolts(config and config.vbatmaxcellvoltage, nil)
-  if not max or voltage <= 2 * NO_PACK_VOLTS then return false end
+  if not max then return false end
   local pack, top = centivolts(voltage), centivolts(max)
   local over = centivolts(math.min(max + OVERCHARGE_VOLTS, OVERCHARGED_CELL_VOLTS))
   for i = 1, #DETECTED_COUNTS do
     local n = DETECTED_COUNTS[i]
-    if n ~= cells and pack > n * top and pack <= n * over then return true end
+    -- The pack may have settled into the lower count's range since it was counted.
+    local above = n < cells and n * top - SETTLED_CENTIVOLTS or n * top
+    if n ~= cells and pack > above and pack <= n * over then return true end
   end
   return false
 end
-
--- A pack at rest does not gain this much. One that has is another pack.
-local OTHER_PACK_VOLTS = 0.5
 
 --- Whether the pilot is to be told now that the count is unclear (widgets/dashboard/cells_notice.lua).
 --
 -- The doubt is taken once per connection, on the reading and count *Pack Not Full* was judged on
 -- (`memo.packVoltage`, `memo.packCells` of lib/audio.lua): never a guessed count, and nothing where the
--- craft was armed first. It stands until the craft is armed, while no count is configured and that pack is on.
+-- craft was armed first. A count read without doubt before is believed (`memo.cellsClear`): a flown 8S reads
+-- like a full 7S when the link comes back after the landing. It is over for the connection once the craft is
+-- armed, a count is configured, or the pack is another one. Without an arm state nothing is said, since
+-- nothing would end it in the air.
 function M.unclearNow(state, memo)
   local judged = memo and memo.packVoltage
   if judged == nil or memo.cellsUnclear == false then return false end
-  if state.armed == true then
-    -- Over for this connection: a flown pack reads as low as one in doubt.
-    memo.cellsUnclear = false
-    return false
-  end
   local session = _G.rfsuite and _G.rfsuite.session or nil
   local config = session and (session.batteryConfig or session.battery_config) or nil
+  local volts, cells = tonumber(state.voltage) or 0, memo.packCells
   local automatic = (tonumber(config and config.batteryCellCount) or 0) <= 0
   if memo.cellsUnclear == nil then
-    memo.cellsUnclear = automatic and M.unclear(memo.packCells, judged, config)
+    memo.cellsUnclear = automatic and cells ~= memo.cellsClear and M.unclear(cells, judged, config)
+    if automatic and not memo.cellsUnclear then memo.cellsClear = cells end
     local Log = memo.cellsUnclear and _G.rfsuite.Log
     if Log and Log.emitf then
-      Log.emitf("rfsuite.tasks.battery", "info", "cell count unclear: %d cells detected at %.2f V", memo.packCells, judged)
+      Log.emitf("rfsuite.tasks.battery", "info", "cell count unclear: %d cells detected at %.2f V", cells, judged)
     end
   end
-  local volts = tonumber(state.voltage) or 0
-  return memo.cellsUnclear and automatic and state.mainPowerLost ~= true and state.batteryCellCount == memo.packCells
-    and volts > 2 * NO_PACK_VOLTS and volts < judged + OTHER_PACK_VOLTS
+  if state.armed == true or not automatic or state.batteryCellCount ~= cells
+      or volts <= 2 * NO_PACK_VOLTS or volts >= judged + OTHER_PACK_VOLTS then
+    memo.cellsUnclear = false
+  end
+  return memo.cellsUnclear and state.armedSeen == true and state.mainPowerLost ~= true
 end
 
 --- The count to use now, and its source.

@@ -95,20 +95,25 @@ Where the count is in doubt, the dashboard says so before the flight: *Cell coun
 the battery settings*, a line at the lower edge of the widget, over any theme. It comes when *Cell count*
 is 0 and the voltage at the connect is a little above what a pack with fewer cells may have by *Max cell
 voltage*, up to 0.2 V per cell above it and never above 4.40 V. Such a pack is a part-used one with the
-detected count or a full one with fewer cells. At the default 4.30 V these are:
+detected count or a full one with fewer cells; or no count fits it and one cell is reported, as for 12S at
+4.35 V. At the default 4.30 V these are:
 
 | Pack | Voltage per cell at the connect |
 | --- | --- |
-| Full pack charged above 4.30 V, 2S to 8S, 10S; 12S with the cell count sensor only | 4.31 to 4.40 V |
+| Pack charged above 4.30 V: 4S to 8S and 10S; 2S, 3S and 12S on a model with the cell count sensor | 4.31 to 4.40 V |
 | 5S and 10S | 3.45 to 3.52 V |
 | 6S and 12S | 3.59 to 3.66 V |
 | 7S | 3.69 to 3.77 V |
 | 8S | 3.77 to 3.85 V, so at storage voltage |
+| 9S (read as 10S) | 3.83 to 3.91 V |
+| 11S (read as 12S) | 3.91 to 4.00 V |
 
-A charged 6S at 4.20 V per cell does not get it. The line goes when the model is armed, and does not come
-back on that connection; it also goes with the pack, and once *Cell count* is set. A count set in the tool
-opened outside the dashboard reaches the dashboard with the next connect. It is not shown in full screen
-or in a zone too small for the text.
+A charged 6S at 4.20 V per cell does not get it, and a count that has been read without doubt since the
+widget was loaded is not doubted on a later connect: an 8S at storage voltage gets the line only until a
+full 8S has been connected. The line goes when the model is armed, and does not come back on that
+connection; it also goes with the pack, and once *Cell count* is set. A count set in the tool opened outside
+the dashboard reaches the dashboard with the next connect. It is not shown in full screen, in a zone too
+small for the text, or on a model that sends no arm state.
 
 **A count that is too low gets no such line.** A 6S plugged in below about 3.6 V per cell reads exactly
 like a full 5S, a 7S below about 3.7 V like a full 6S, and the alert comes too late. 9S and 11S

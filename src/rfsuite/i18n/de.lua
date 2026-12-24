@@ -2283,7 +2283,7 @@ return {
         help_full_cell_voltage = "Die Nennspannung einer voll geladenen Zelle.",
         help_warn_cell_voltage = "Die Spannung pro Zelle, bei der die Niederspannungswarnung beginnt.",
         help_min_cell_voltage = "Die minimale Spannung pro Zelle, bevor die Niederspannungswarnung ausgeloest wird.",
-        help_cell_count = "Die Anzahl der Zellen im Akku; 0 = der Flugcontroller erkennt sie selbst. Eintragen bei 9S, 11S und Akkus, die angebrochen oder über Max Zellspannung geladen angesteckt werden.",
+        help_cell_count = "Die Anzahl der Zellen im Akku; 0 = der Flugcontroller erkennt sie selbst. Selbst eintragen bei 9S, 11S und bei Akkus, die teilentladen oder über Max Zellspannung geladen angesteckt werden.",
         help_edit_battery = "Das Akku-Profil, dessen Zellenzahl und Zellspannungen unten gezeigt werden. Speichern macht es nicht zum aktiven Profil; jede Spannung stoppt an ihren Nachbarn.",
         help_consumption_warning_percentage = "Zurueckgehaltener Anteil der Kapazitaet: Bei so viel Rest im Akku zeigt die Tankanzeige 0 % und die SmartFuel-Leerwarnung (Einstellungen > Audio > Ereignisse) spricht. 0 = keine Reserve.",
         help_message = "Die Akku-Profile des Flugcontrollers, Zellspannungen und Zellenzahl des Akkus und die Verbrauchsreserve; das ? jeder Zeile erklaert die Einstellung.",

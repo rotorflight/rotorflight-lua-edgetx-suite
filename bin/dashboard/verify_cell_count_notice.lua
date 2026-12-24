@@ -130,6 +130,14 @@ local function shown()
   return n
 end
 local function up() return shown() > 0 end
+-- How often the screen is cleared, which every build of the scene does once.
+local function clears(n, world)
+  local real, count = _G.lvgl.clear, 0
+  _G.lvgl.clear = function(...) count = count + 1 return real(...) end
+  run(world, n)
+  _G.lvgl.clear = real
+  return count
+end
 local PASSES = 500
 
 local function scenario(name, body)
@@ -156,6 +164,8 @@ for _, theme in ipairs({ "system/default", "system/urban", "system/grid", "syste
         is(shown() == 1, "it stands once, reading " .. i, shown())
       end
       is(#Stubs.lvgl.trees >= 2, "the theme is still under it", #Stubs.lvgl.trees)
+      local built = clears(100, world)
+      is(built == 0, "the scene is not built again for it", built)
       Stubs.sensors["ARM"] = 1
       run(world, 40)
       is(not up(), "arming takes it away")
@@ -259,6 +269,58 @@ scenario("armed at once", function(is)
   is(not seen, "neither in the air nor after the landing")
 end)
 
+-- The link gone for a while after the landing: the flown pack reads like a full one with fewer cells.
+scenario("8S landed, link back", function(is)
+  local world = newWorld({ cv = 8 * 418 })
+  run(world, PASSES)
+  is(world.w.state.packNotFull == false and not up(), "full at first (control)", world.w.state.packNotFull)
+  Stubs.sensors["ARM"] = 1
+  run(world, 60)
+  world.cv = 8 * 380
+  Stubs.sensors["ARM"] = 0
+  run(world, 60)
+  world.linkUp = false
+  run(world, 80)
+  world.linkUp = true
+  is(run(world, PASSES, nil, up) == nil and world.w.state.batteryCellCount == 8, "a count read without doubt before is believed",
+    world.w.state.batteryCellCount)
+  world.linkUp = false
+  run(world, 80)
+  world.linkUp, world.cv, world.count = true, LIHV, 0
+  is(run(world, PASSES, nil, up) ~= nil, "another count is not")
+end)
+
+scenario("settled after the count", function(is)
+  local world = newWorld({ cv = 2586 })
+  world.cv = 2577
+  is(run(world, PASSES, nil, up) ~= nil and world.w.state.batteryCellCount == 7, "still raised", world.w.state.batteryCellCount)
+end)
+
+scenario("no arm state", function(is)
+  local world = newWorld({ cv = LIHV })
+  Stubs.sensors["ARM"] = nil
+  local board = world.board
+  world.board = function() Stubs.sensors["ARM"] = 0 board() Stubs.sensors["ARM"] = nil end
+  run(world, PASSES)
+  is(world.w.state.armedSeen ~= true, "none was read (control)", world.w.state.armedSeen)
+  is(not up(), "nothing is said, since nothing would end it in the air")
+end)
+
+scenario("the voltage jumps about the limit", function(is)
+  local world = newWorld({ cv = 7 * 373 })
+  is(run(world, PASSES, nil, up) ~= nil, "it stands (control)")
+  world.cv = 7 * 373 + 40
+  run(world, 20)
+  is(up(), "a rise of 0.4 V leaves it")
+  local flips, before = 0, up()
+  for i = 1, 10 do
+    world.cv = 7 * 373 + (i % 2 == 0 and 40 or 60)
+    run(world, 20)
+    if up() ~= before then flips, before = flips + 1, up() end
+  end
+  is(flips == 1, "it goes once and stays away", flips)
+end)
+
 scenario("main pack lost", function(is)
   local world = newWorld({ cv = LIHV })
   is(run(world, PASSES, nil, up) ~= nil, "it stands (control)")
@@ -281,6 +343,42 @@ scenario("full screen", function(is)
   is(shown() == 1, "it stands again back in the zone", shown())
 end)
 
+scenario("due in full screen", function(is)
+  local world = newWorld({ cv = LIHV })
+  is(run(world, PASSES, 0, function() return world.w.state.cellsUnclear end) ~= nil, "it falls due there (control)")
+  run(world, 40, 0)
+  is(not up() and world.w._cellsTile == nil, "and is not made there")
+  is(run(world, 60, nil, up) ~= nil, "but back in the zone")
+end)
+
+scenario("another language", function(is)
+  local world = newWorld({ cv = LIHV })
+  is(run(world, PASSES, nil, up) ~= nil, "it stands (control)")
+  world.w.i18n = { t = function(key) return key == "widgets.dashboard.cells_unclear" and "Zellenzahl unklar" or nil end }
+  run(world, 40)
+  local other = 0
+  for _, text in ipairs(texts(Stubs.lvgl.trees, {}, {})) do if string.find(text, "Zellenzahl", 1, true) then other = other + 1 end end
+  is(not up() and other == 1, "made anew in it", other)
+end)
+
+scenario("its file does not load", function(is)
+  local world = newWorld({ cv = LIHV })
+  local real = _G.loadScript
+  local asked = 0
+  local print = _G.print
+  _G.print = function() end
+  _G.loadScript = function(path, ...)
+    if string.find(path, "cells_notice", 1, true) then asked = asked + 1 return nil, "no file" end
+    return real(path, ...)
+  end
+  run(world, PASSES)
+  local again = clears(60, world)
+  _G.loadScript, _G.print = real, print
+  is(world.w.state.packNotFull ~= nil and not up(), "nothing is said, and nothing raises", world.w.state.packNotFull)
+  is(asked >= 1 and asked <= 8, "it is not looked for on every pass", asked)
+  is(again == 0, "nor is the scene built again and again", again)
+end)
+
 scenario("another zone size", function(is)
   local world = newWorld({ cv = LIHV })
   is(run(world, PASSES, nil, up) ~= nil, "it stands (control)")
@@ -301,6 +399,31 @@ end)
 
 FC.dynamicReply = nil
 Stubs.releaseCard()
+
+-- The rule over every pack at the default 3.30 to 4.30 V, in hundredths of a volt per cell, against the
+-- count the flight controller takes. This is the table of docs/dashboard/themes.md.
+do
+  local PackCells = assert(loadfile(root .. "/src/rfsuite/lib/pack_cells.lua"))()
+  local config = { vbatmaxcellvoltage = 430 }
+  local OVER = "431-440"
+  for cells, want in ipairs({ "", OVER, OVER, "330-330 " .. OVER, "345-352 " .. OVER, "359-366 " .. OVER, "369-377 " .. OVER,
+      "330-330 377-385 " .. OVER, "335-342 383-391", "345-352 " .. OVER, "391-400", "359-366 " .. OVER }) do
+    local spans, from, last = {}, nil, nil
+    for cell = 330, 446 do
+      local cv = cells * cell
+      -- Without the settling the test above has: this is the reading the count was taken on.
+      if type(PackCells.unclear) == "function" and PackCells.unclear(boardCount(cv, 330, 430), cv / 100, config) then
+        from, last = from or cell, cell
+      elseif from then
+        spans[#spans + 1], from = from .. "-" .. last, nil
+      end
+    end
+    local got = table.concat(spans, " ")
+    expect(got == want, "sweep " .. cells .. "S", got)
+  end
+  expect(type(PackCells.unclear) == "function" and not PackCells.unclear(6, 25.81, config),
+    "a count is not doubted for its own range, where the reading has risen a little since")
+end
 
 -- Does the text fit, in English and in German? ------------------------------------------
 
@@ -361,6 +484,7 @@ scenario("fit", function(is)
         end
         is(inside, label .. " stays inside", rows .. " rows")
         is(rows <= zone[4], label .. " rows", rows .. ", font " .. tostring(NAMES[nodes[2].font]))
+        is(zone[3] - card.y - card.h <= 8, label .. " at the lower edge", card.y + card.h)
         is(card.h <= zone[3] * 0.45, label .. " covers no more than it has to", card.h .. " of " .. zone[3])
       end
     end
