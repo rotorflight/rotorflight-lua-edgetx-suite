@@ -159,11 +159,12 @@ return function(ui, page)
       if unstored then ui.override:saveFailed() end
       sent = ui.override:leave(closing, unstored ~= nil)
     end
-    if unstored and not sent then
+    if not unstored then return end
+    if not sent then
       sendCentre(Reader.runtime().getState().queue, unstored)
-      visit.unstoredCentre = nil
       logf("info", "servo %d: the stored centre %d sent back after a save that was not stored", unstored.raw, unstored.mid)
     end
+    visit.unstoredCentre = nil -- last: once is enough, with the next servo it would be another one's
   end
 
   --- Another servo is picked. Its values are read before it is shown.

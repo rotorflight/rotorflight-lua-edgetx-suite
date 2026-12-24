@@ -17,6 +17,93 @@ local function switch(passes)
   if yes then yes() end
   run(passes or 40)
 end
+local function failedSave()
+  w.mute[EEPROM] = true
+  save()
+  local result = outcome()
+  w.mute[EEPROM] = nil
+  Pipeline().dismiss()
+  w.state.saveOutcome, w.state.saveOverlayVisible = nil, false
+  run(10)
+  return result
+end
+
+-- An ESC's write is out, another ESC is chosen, and only then the answer comes: Save must not stay dark.
+do
+  newWorld()
+  FC.replies[244], FC.replies[218] = FC.replies[244] or {}, FC.replies[218] or {}
+  reopenPage("esc_tools_menu", true, true)
+  run(10)
+  local menu = w.state.menu
+  menu.setCondition("fblConnected", true)
+  menu.setCondition("escProtoAm32", true)
+  assert(menu.openEntry("am32"), "the tile did not open")
+  w.state.pendingBuildUI = true
+  run(4)
+  w.page = assert(hidden("getActivePageModule")())
+  local ui = find(w.page.onSave, "ui")
+  assert(run(1500, function() return ui.parsedCache ~= nil and not ui.loading end), "the ESC was never read")
+  ui.notice, ui.dirty = nil, true
+  run(20)
+  w.mute[218] = true
+  save()
+  run(200, function() local write = Msp().getState().pageWrite return write and write.message and write.message.__sentAt end)
+  run(12)
+  local message = Msp().getState().pageWrite.message
+  check(hidden("saveHeld")() == true, "an ESC's write is out and Save is dark (control)")
+  find(w.page.head, "restart")({ warn = true, target = 1 })
+  w.queue.currentMessage = nil
+  message.processReply(message, {})
+  run(100)
+  ui.notice = nil
+  assert(run(1500, function() return ui.parsedCache ~= nil and not ui.loading end), "the other ESC was never read")
+  run(20)
+  check(hidden("saveHeld")() == false, "its answer behind the choice of another ESC: Save is offered again")
+end
+
+-- A write that waited for its turn is started, and the pass is stopped before it is taken off the list; it is through before
+-- the pipeline has its next turn. Whoever asked for it is told once, and told the truth.
+do
+  newWorld()
+  run(60)
+  local link, told, tickets, pipeline = Msp().linkNow(), {}, { {}, {} }, Pipeline()
+  for i, ticket in ipairs(tickets) do
+    assert(pipeline.startBackground({ pageId = "write " .. i, ticket = ticket, waits = true, steps = { { command = 176, payload = { 1 } } },
+      onDone = function(result) if i == 2 then told[#told + 1] = result.status end end }, { link = link, id = link.id }))
+  end
+  local drive, stopped = find(pipeline.wakeup, "driveWaiting"), false
+  for i = 1, 40 do
+    local name, take = debug.getupvalue(drive, i)
+    if name == "takeWaiting" then
+      debug.setupvalue(drive, i, function(...)
+        if not stopped then stopped = true error("CPU limit", 0) end
+        return take(...)
+      end)
+    end
+  end
+  check(run(400, function() return stopped end), "a pass stopped behind the start of a waiting write (control)")
+  local wakeup = pipeline.wakeup
+  pipeline.wakeup = function() end
+  run(100)
+  pipeline.wakeup = wakeup
+  run(100)
+  check(#told == 1 and told[1] == "done", "it is told once, as done", table.concat(told, ", "))
+  check(tickets[2].result and tickets[2].result.saved == true, "and its result stays", tickets[2].result and tickets[2].result.reason)
+end
+
+-- The model's file is to be read again, and the module that reads such files does not load any more.
+do
+  newWorld()
+  run(60)
+  local Preferences = _G.rfsuite.require("lib/model_preferences.lua")
+  local load = Preferences.loadByMcuId
+  _G.rfsuite.session.modelPreferences.loadError = "not read"
+  Preferences.loadByMcuId = function() return nil, nil end
+  local ok, answer = pcall(Preferences.readAgain)
+  Preferences.loadByMcuId = load
+  check(ok and answer == false, "settings that cannot be read again stay marked, and nothing raises", answer)
+end
+
 -- A flight controller that does not say who it is, an override on it, and the link lost for a moment. An OFF does no harm to
 -- any flight controller, so the one that is there gets it.
 for _, page in ipairs({ { "setup_mixer_trims_page", OVERRIDE }, { "setup_servos_pwm_page", 196 } }) do
@@ -67,4 +154,26 @@ do
   check(reached ~= nil and reached > 10, "an override is ended wherever the pass is stopped", reached)
 end
 
+-- The centre of a servo whose save has failed goes back once, and not again with the next servo that is left.
+do
+  newWorld()
+  reopenPage("setup_servos_pwm_page", true)
+  run(60)
+  local ui, servos = find(w.page.onSave, "ui"), find(w.page.onSave, "Servos")
+  switch()
+  local read = ui.config.mid
+  ui.config.mid, ui.dirty = read + 7, true
+  run(30)
+  check(failedSave().saved ~= true, "a servo's save that fails (control)")
+  local from = w.cycle
+  servos.discard()
+  servos.select(1)
+  run(100)
+  local sent, bytes = commands(from, 213)
+  check(sent == 1 and bytes == table.concat({ 0, read & 255, read >> 8 }, ","), "its centre goes back", bytes)
+  from = w.cycle
+  servos.discard()
+  run(60)
+  check(commands(from, 213) == 0, "and nothing goes out for the next servo, where nothing was changed", select(2, commands(from, 213)))
+end
 finish()

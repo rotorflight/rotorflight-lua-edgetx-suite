@@ -1501,8 +1501,8 @@ local function driveWaiting()
     if (mspState and mspState.lastArmed == true) or armedChanges() ~= entry.armed then reason = "armed"
     elseif MspRuntime.linkNow() ~= entry.link then reason = "no_link"
     elseif now - entry.at > WAIT_SECONDS then reason = "expired" end
-    -- Started in a pass that was stopped before it was taken off the list.
-    local started = S.run ~= nil and S.run.ticket == entry.desc.ticket
+    -- Started in a pass that was stopped before it was taken off the list, and perhaps through by now.
+    local started = S.run ~= nil and S.run.ticket == entry.desc.ticket or entry.desc.ticket.result ~= nil
     if started or reason then
       takeWaiting(entry.desc.ticket)
       if not started then endWaiting(entry, reason) end
