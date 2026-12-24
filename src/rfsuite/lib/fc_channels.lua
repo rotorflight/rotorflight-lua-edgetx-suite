@@ -1,0 +1,117 @@
+-- What the flight controller gets on its channels, asked with MSP_RC while a page shows it. The radio cannot tell: its
+-- outputs turn a channel round or shorten it, and the radio link can change it once more (ExpressLRS sends CH5 as 1000 or
+-- 2000 only). MSP_RC answers the values the flight controller holds its mode and adjustment ranges against.
+--
+--   local live = Channels.new()                 -- one for each visit of a page
+--   Channels.poll(live, allowed)                -- once a pass, from the page's wakeup; `allowed`: the page has its values,
+--                                               -- and neither a read nor a save of it is under way
+--   local aux = Channels.aux(live)              -- aux[1] is AUX 1, in microseconds; nil while there is no value to go by
+--   Channels.inRange(us, range)
+--   Channels.stop(live)                         -- the page is left
+local M = {}
+
+local MSP_RC = 105
+-- Not the page's own name: a page whose read stays without an answer is a page that failed, and this is only looked at.
+local CLIENT = "fc-channels"
+-- Roll, pitch, yaw, collective and throttle come first.
+local CONTROL_CHANNELS = 5
+local MAX_CHANNELS = 18
+-- In ticks of 10 ms. The pause runs from the answer, so that a slow link has room for everything else. Without an answer the
+-- queue holds the command back for two seconds, and whatever is queued behind it waits as well: so nothing is asked then.
+local PAUSE, PAUSE_UNANSWERED = 25, 200
+local FRESH = 200
+-- MSP_RC as EdgeTX's simulator gets it, where no flight controller answers: all channels centred, throttle and AUX 1 low.
+local SAMPLE = {}
+for i = 1, 16 do
+  local us = (i == 5 or i == 6) and 1000 or 1500
+  SAMPLE[i * 2 - 1], SAMPLE[i * 2] = us & 255, us >> 8
+end
+
+local function mspState()
+  local root = _G.rfsuite
+  local runtime = _G.__rfsuite_msp_runtime_module or root.require and root.require("tasks/msp/runtime.lua")
+  if not runtime then
+    local chunk = loadScript(root.paths.core .. "/tasks/msp/runtime.lua", "t")
+    runtime = type(chunk) == "function" and chunk() or nil
+  end
+  return runtime and runtime.getState() or nil
+end
+
+local function logf(level, fmt, ...)
+  local Log = _G.rfsuite.Log
+  if type(Log) == "table" and type(Log.emitf) == "function" then Log.emitf("rfsuite.channels", level, fmt, ...) end
+end
+
+function M.new() return { values = {} } end
+
+local function linked(state)
+  local link = state and state.link
+  return link ~= nil and state.lastConnected == true and state.lastArmed ~= true and link.up == true and link.cleaned == true
+end
+
+local function take(live, message, buf)
+  if live.message ~= message then return end
+  local state = mspState()
+  local count = type(buf) == "table" and math.min(#buf // 2, MAX_CHANNELS) - CONTROL_CHANNELS or 0
+  live.at = nil -- no value while they are exchanged: a pass can be stopped in between, and this runs again then
+  if count > 0 and state and message.__queuedOn == state.link then
+    local values = live.values
+    for i = 1, count do
+      local at = (CONTROL_CHANNELS + i) * 2
+      values[i] = buf[at - 1] + buf[at] * 256
+    end
+    for i = #values, count + 1, -1 do values[i] = nil end
+    if live.count ~= count then logf("debug", "the flight controller answers %s AUX channels", count) end
+    live.count, live.link, live.at = count, state.link, getTime()
+  end
+  live.nextAt, live.message = getTime() + PAUSE, nil
+end
+
+local function missed(live, message, reason)
+  if message == nil or live.message ~= message then return end
+  logf("debug", "channels not answered: %s", tostring(reason))
+  live.nextAt, live.message = getTime() + PAUSE_UNANSWERED, nil
+end
+
+--- Ask again where it is time. Only into an idle queue, so that everything else goes first.
+function M.poll(live, allowed)
+  live.allowed = allowed
+  if not allowed then return end
+  local state = mspState()
+  local queue = linked(state) and state.queue
+  if not queue or not queue:isProcessed() then return end
+  -- With an idle queue a message still noted was stopped on its way there, or in its handler each time.
+  local wait = live.nextAt and live.nextAt - getTime() or 0
+  if wait > 0 and wait <= PAUSE_UNANSWERED then return end -- more than that: the clock went back
+  local message = {
+    command = MSP_RC, client = CLIENT, requestId = CLIENT, isWrite = false, fresh = true, maxRetries = 0, simulatorResponse = SAMPLE,
+    sendIf = function(message) return live.message == message and live.allowed end,
+    processReply = function(message, buf) take(live, message, buf) end,
+    errorHandler = function(message, reason) missed(live, message, reason) end
+  }
+  live.message = message
+  queue:add(message)
+end
+
+--- The AUX channels as they are now, or nil. Never an old value: it is of this link, and at most two seconds old.
+function M.aux(live)
+  if not live.allowed or not live.at then return nil end
+  local age = getTime() - live.at
+  if age < 0 or age > FRESH then return nil end
+  local state = mspState()
+  if not linked(state) or live.link ~= state.link then return nil end
+  return live.values
+end
+
+--- As the flight controller has it: the start belongs to the range, the end does not.
+function M.inRange(us, range)
+  return us ~= nil and us >= range.start and us < range["end"]
+end
+
+function M.stop(live)
+  local message, state = live.message, mspState()
+  live.allowed, live.message = false, nil
+  if message and state and state.queue and state.queue.cancel then state.queue:cancel(CLIENT, CLIENT) end
+end
+
+return M

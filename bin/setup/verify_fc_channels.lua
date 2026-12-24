@@ -1,0 +1,217 @@
+-- What the Modes and Adjustments pages take for a channel's value: the one the flight controller gets, asked with
+-- MSP_RC, and never an old one. Run from the repository root under lua5.3.
+local checks, failures = 0, 0
+local function equal(actual, expected, label)
+  checks = checks + 1
+  if actual ~= expected then
+    failures = failures + 1
+    print("FAIL " .. label .. ": expected " .. tostring(expected) .. ", got " .. tostring(actual))
+  end
+end
+local World = dofile("bin/setup/channel_pages_world.lua")
+local openModes, openAdjustments, RC = World.openModes, World.openAdjustments, World.RC
+
+local function button(h, text) return h.find(function(c) return c.type == "button" and c.text == text end)[1] end
+local function mayPress(node) return node.active == nil or node.active() == true end
+-- The live values on the page as it stands, without building it anew: what is still drawn is what the pilot reads.
+local function live(h)
+  for _, node in ipairs(h.scene or {}) do
+    local text = node.type == "label" and tostring(node.text)
+    if text and (text == "--" or string.find(text, "^%d+us")) then return text end
+  end
+  return "no live value on the page"
+end
+local function window(payload, at)
+  local function us(byte) return 1500 + 5 * (byte < 128 and byte or byte - 256) end
+  return us(payload[at]), us(payload[at + 1])
+end
+local PAGES = {
+  Modes = function(received)
+    local h = openModes({ { 0, 0, 40, 80 } })
+    if received then h.received = received end
+    return h
+  end,
+  Adjustments = function(received)
+    local h = openAdjustments({ { 14, 0, 1, 0 } })
+    if received then h.received = received end
+    return h
+  end
+}
+
+-- The mixer's value at ON, then what the flight controller gets at ON and at OFF. "plain" is the control: there the
+-- mixer's value does as well. The others are outputs and links that change it.
+local CASES = {
+  { "plain", 1024, 2012, 988 },
+  { "turned round in the outputs", 1024, 988, 2012 },
+  { "turned round, over ExpressLRS", 1024, 1000, 2000 },
+  { "end points at 60 %, CH5 over ExpressLRS", 614, 2000, 1000 },
+  { "end points at 60 %, turned round, CH5 over ExpressLRS", 614, 1000, 2000 },
+  { "end points at 60 % behind the mixer", 1024, 1807, 1193 },
+  { "a mix of 120 %", 1229, 2012, 988 },
+  { "a module that sends 1850 at full travel", 1024, 1850, 1150 }
+}
+for page, openPage in pairs(PAGES) do
+  for _, case in ipairs(CASES) do
+    local name, mixed, on, off = page .. ", " .. case[1], case[2], case[3], case[4]
+    local h = openPage()
+    h.stands(6, mixed, on); h.run()
+    equal(string.match(tostring(live(h)), "^%d+"), tostring(on), name .. ": shown at ON")
+    button(h, "Set").press()
+    h.save()
+    local payload = h.writes[1] and h.writes[1].payload
+    equal(payload ~= nil, true, name .. ": Set is written")
+    if payload then
+      local low, high = window(payload, 4)
+      equal(on >= low and on < high, true, name .. ": the window holds ON")
+      equal(off >= low and off < high, false, name .. ": and not OFF")
+    end
+    h.stands(6, -mixed, off); h.run()
+    equal(live(h), off .. "us", name .. ": shown at OFF, without the mark")
+  end
+end
+
+-- The start of a range belongs to it, its end does not (rotorflight-firmware fc/rc_modes.h). ExpressLRS sends 2000.
+for _, edge in ipairs({ { 1700, "1700us *" }, { 1999, "1999us *" }, { 2000, "2000us" }, { 1699, "1699us" } }) do
+  local h = openModes({ { 0, 0, 40, 100 } })
+  h.stands(6, 0, edge[1]); h.run()
+  h.build()
+  equal(live(h), edge[2], "Modes, a range from 1700 to 2000 at " .. edge[1])
+end
+
+for page, openPage in pairs(PAGES) do
+  -- Before the first answer, without answers, and with too few channels.
+  do
+    local h = openPage()
+    h.received = { 1500, 1500, 1500, 1500, 1000 }; h.wait(3)
+    equal(live(h), "--", page .. ", no AUX channel in the answer: nothing shown")
+    equal(mayPress(button(h, "Set")), false, page .. ", no AUX channel in the answer: Set is off")
+    h.received = { 1500, 1500, 1500, 1500, 1000, 1700 }; h.run()
+    equal(string.match(tostring(live(h)), "^%d+us"), "1700us", page .. ", it comes with the channel")
+    equal(mayPress(button(h, "Set")), true, page .. ", and so does Set")
+    h.silent = true; h.wait(3)
+    equal(live(h), "--", page .. ", answers stay out: nothing shown")
+    equal(mayPress(button(h, "Set")), false, page .. ", answers stay out: Set is off")
+    button(h, "Set").press()
+    equal(h.page.hasUnsavedChanges(), false, page .. ", answers stay out: a press on Set changes nothing")
+    local _, _, _, dismiss = h.page.getViewState(function() end)
+    if dismiss then dismiss() end
+    equal(h.page.getViewState(function() end), nil, page .. ", answers stay out: the page has not failed")
+    h.silent = false; h.wait(3)
+    equal(string.match(tostring(live(h)), "^%d+us"), "1700us", page .. ", and it comes back")
+  end
+  -- A link that was lost takes the value with it, at once.
+  do
+    local h = openPage()
+    h.stands(6, 1024, 2012); h.run()
+    h.state.lastConnected = false
+    h.pass()
+    h.build()
+    equal(live(h), "--", page .. ", without a link: nothing shown")
+    equal(h.commandsWaiting(RC), 0, page .. ", without a link: nothing asked")
+  end
+  -- Armed: nothing is asked, and nothing shown that could be old.
+  do
+    local h = openPage()
+    h.state.lastArmed = true
+    h.drop() -- as the runtime does it (tasks/msp/runtime.lua)
+    local asked = h.asked
+    h.wait(3)
+    equal(h.asked, asked, page .. ", armed: nothing asked")
+    equal(live(h), "--", page .. ", armed: nothing shown")
+    h.state.lastArmed = false; h.run()
+    equal(string.match(tostring(live(h)), "^%d+us"), "1500us", page .. ", disarmed: shown again")
+  end
+  -- While a save runs: nothing is asked between its writes, and no old value stands there.
+  do
+    local h = openPage()
+    h.stands(6, 1024, 2012); h.run()
+    button(h, "Set").press()
+    equal(h.startSave(), true, page .. ", the save starts")
+    h.wait(3)
+    equal(live(h), "--", page .. ", during a save: nothing shown")
+    equal(mayPress(button(h, "Set")), false, page .. ", during a save: Set is off")
+    h.finishSave()
+    local between, first, last = 0, nil, nil
+    for i, command in ipairs(h.order) do
+      if command == World.SET_MODE or command == World.SET_ADJUSTMENT then first = first or i end
+      if command == World.EEPROM then last = i end
+    end
+    for i = first or 1, last or 0 do if h.order[i] == RC then between = between + 1 end end
+    equal(between, 0, page .. ", during a save: nothing asked between its writes")
+    equal(h.eeprom, 1, page .. ", the save is stored")
+    h.run()
+    equal(string.match(tostring(live(h)), "^%d+us"), "2012us", page .. ", behind the save: shown again")
+  end
+  -- Save pressed while a question is out: it goes through behind the answer, and also where that never comes.
+  for _, silent in ipairs({ false, true }) do
+    local h = openPage()
+    h.stands(6, 1024, 2012); h.run()
+    button(h, "Set").press()
+    local tries = 0
+    while h.commandsWaiting(RC) == 0 and tries < 20 do
+      tries = tries + 1
+      World.setTicks(getTime() + 30); h.page.wakeup({ requestRebuild = function() end })
+    end
+    equal(h.commandsWaiting(RC), 1, page .. ", a question is out")
+    h.silent = silent
+    equal(h.save(), true, page .. ", Save starts behind it")
+    h.silent = false; h.wait(3)
+    equal(#h.writes, 1, page .. ", Save behind a question, answered " .. tostring(not silent) .. ": written")
+    equal(h.eeprom, 1, page .. ", Save behind a question, answered " .. tostring(not silent) .. ": stored")
+  end
+  -- The page is left and opened again.
+  do
+    local h = openPage()
+    h.close()
+    equal(h.commandsWaiting(RC), 0, page .. ", left: no question stays")
+    h.stands(6, -1024, 988); h.run()
+    equal(string.match(tostring(live(h)), "^%d+us"), "988us", page .. ", opened again: the new value")
+  end
+  -- How often it is asked, whatever the time between two passes. Never two at once, and the pause runs from the answer.
+  for _, step in ipairs({ 2, 10, 20, 35, 60, 100 }) do
+    local h = openPage()
+    local before, start, most = h.asked or 0, getTime(), 0
+    while getTime() - start < 1000 do
+      h.answer()
+      World.setTicks(getTime() + step)
+      h.page.wakeup({ requestRebuild = function() end })
+      most = math.max(most, h.commandsWaiting(RC))
+    end
+    local n = (h.asked or 0) - before
+    equal(most <= 1, true, page .. ", passes of " .. step .. ": one question at a time")
+    equal(n >= 9 and n <= 40, true, page .. ", passes of " .. step .. ": asked " .. n .. " times in ten seconds")
+  end
+end
+
+-- AUTO --------------------------------------------------------------------------------------------
+do
+  -- The arm switch over ExpressLRS 4 moves CH5 and the arm flag on CH14 together: CH5 is the switch.
+  local h = openModes({})
+  h.press("+ Add"); h.pick("AUTO"); h.run()
+  h.stands(6, 1024, 2000); h.received[15] = 2000; h.run()
+  equal(h.shown(), "AUX 1", "AUTO: the switch and not the flag behind it")
+end
+do
+  -- The answers stay out, and behind the gap every channel stands elsewhere: no switch was moved.
+  local h = openModes({})
+  h.press("+ Add"); h.pick("AUTO"); h.run()
+  h.silent = true; h.wait(3)
+  for i = 6, 18 do h.received[i] = 1000 end
+  h.silent = false; h.wait(3)
+  equal(h.shown(), "AUTO", "AUTO: a gap in the answers is no switch")
+  h.stands(9, 1024, 2000); h.run()
+  equal(h.shown(), "AUX 4", "AUTO: behind the gap the moved switch is taken")
+end
+do
+  -- 16 channels: AUX 12 and 13 are there to be picked and have no value.
+  local received = {}
+  for i = 1, 16 do received[i] = 1500 end
+  local h = PAGES.Modes(received)
+  h.run(); h.pick("AUX 11"); h.run()
+  equal(live(h), "1500us", "16 channels: AUX 11 has a value")
+  h.pick("AUX 12"); h.run()
+  equal(live(h), "--", "16 channels: AUX 12 has none")
+end
+
+print(string.format("%d checks, %d failures", checks, failures))
+if failures > 0 then os.exit(1) end
