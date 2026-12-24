@@ -77,7 +77,8 @@ function M.unclear(cells, voltage, config)
   if not max then return false end
   local pack, top = centivolts(voltage), centivolts(max)
   local over = centivolts(math.min(max + OVERCHARGE_VOLTS, OVERCHARGED_CELL_VOLTS))
-  if pack > cells * over then return true end
+  -- A highest cell voltage above that bound is the pilot's own, and charged packs are expected up to it.
+  if pack > cells * math.max(top, over) then return true end
   for i = 1, #DETECTED_COUNTS do
     local n = DETECTED_COUNTS[i]
     -- The pack may have settled into the lower count's range since it was counted.

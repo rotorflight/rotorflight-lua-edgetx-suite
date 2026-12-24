@@ -186,7 +186,7 @@ for _, case in ipairs({
   { 12, 420, 430, false }, { 12, 385, 430, false }, { 12, 435, 430, true }, { 4, 420, 430, false }, { 3, 435, 430, true },
   -- Counted as one cell.
   { 12, 441, 430, true }, { 2, 445, 430, true },
-  { 6, 421, 420, true }, { 6, 420, 420, false }, { 6, 435, 440, false }, { 1, 420, 430, false },
+  { 6, 421, 420, true }, { 6, 420, 420, false }, { 6, 435, 440, false }, { 6, 442, 445, false }, { 1, 420, 430, false },
   -- A pack counted too few reads as a full smaller one.
   { 6, 350, 430, false },
   -- 9 and 11 cells are not known to the flight controller.
@@ -290,6 +290,28 @@ scenario("8S landed, link back", function(is)
   run(world, 80)
   world.linkUp, world.cv, world.count = true, LIHV, 0
   is(run(world, PASSES, nil, up) ~= nil, "another count is not")
+end)
+
+-- The same without the sensor, the count read over MSP.
+scenario("read: 9S after a full one", function(is)
+  local world = newWorld({ cv = 9 * 415, sensor = false })
+  run(world, PASSES)
+  is(world.w.state.batteryCellSource == "board" and not up(), "a full 9S is 10 (control)", world.w.state.batteryCellCount)
+  world.linkUp = false
+  run(world, 80)
+  world.linkUp, world.cv, world.count = true, 9 * 387, 0
+  is(run(world, PASSES, nil, up) ~= nil and world.w.state.batteryCellCount == 10, "the next one is doubted", world.w.state.batteryCellCount)
+end)
+
+scenario("read: the voltage reads 0 for a moment", function(is)
+  local world = newWorld({ cv = LIHV, sensor = false })
+  is(run(world, PASSES, nil, up) ~= nil, "it stands (control)")
+  local board = world.board
+  world.board = function() board() Stubs.sensors["Vbat"] = 0 end
+  run(world, 10)
+  world.board = board
+  run(world, 150)
+  is(shown() == 1 and world.w.state.batteryCellCount == 7, "it stands again with the count", shown() .. ", " .. tostring(world.w.state.batteryCellCount))
 end)
 
 -- What is read without doubt can still be wrong, and the next pack must not suffer from it.
