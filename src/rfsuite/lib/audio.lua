@@ -1409,6 +1409,14 @@ function Audio.packNotFull(state, memo, events)
   if memo.packJudged == true then
     return memo.packNotFull
   end
+  -- Closed once the craft is armed or has been on this link (tasks/events/runtime.lua): a pack under load,
+  -- or flown for a while, says nothing about the one that was plugged in. This check first runs when the
+  -- caller's start-up is through, and a craft can have flown by then.
+  local session = _G.rfsuite and _G.rfsuite.session
+  if state and state.armed == true or session and session.armedOnLink then
+    memo.packJudged = true
+    return nil
+  end
 
   local voltage = tonumber(state and state.voltage)
   if type(voltage) ~= "number" or voltage <= 0 then
@@ -1423,13 +1431,6 @@ function Audio.packNotFull(state, memo, events)
   -- A configured cell count of 0 means auto-detect, so telemetry answers instead.
   local cells = flightPackCells(state, bc)
   if not cells then
-    return nil
-  end
-
-  -- Once the craft is armed the question is closed for this connection, also where the link came back in
-  -- flight: a pack under load, or flown for a while, says nothing about the one that was plugged in.
-  if state.armed == true then
-    memo.packJudged = true
     return nil
   end
 

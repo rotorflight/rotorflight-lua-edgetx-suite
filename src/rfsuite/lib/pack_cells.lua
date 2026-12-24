@@ -42,11 +42,13 @@ end
 
 --- Whether the flight controller's count can be used for this voltage. It counts 1 where no count's
 --- range holds the voltage (a 12S pack charged above its highest cell voltage), and a line for one cell
---- would never be reached. So a count under the guess for the same voltage is refused. One far too
+--- would never be reached. So a count under the guess for the same voltage is refused, and one no cell
+--- has the voltage for: an empty 2S pack is 1 for both. One far too
 --- high is the last pack's: of the few volts a backup supply leaves on the meter, or of a pack changed
 --- while nothing here ran.
 function M.plausible(cells, voltage, config)
-  return cells > 0 and cells >= M.guess(voltage, config) and voltage >= cells * CELL_MIN_VOLTS
+  return cells > 0 and cells >= M.guess(voltage, config)
+    and voltage >= cells * CELL_MIN_VOLTS and voltage <= cells * CELL_MAX_VOLTS
 end
 
 --- The count to use now, and its source.

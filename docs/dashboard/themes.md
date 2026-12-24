@@ -79,15 +79,17 @@ A count estimated from the pack voltage can be one cell short: a part-charged 6S
 4.3 V maximum cell voltage reads as 5 cells. So an estimate only stands until the flight
 controller's own count has been read, right after the connect: the gauges, the low-voltage alert
 and *Pack Not Full* then go by that. A count that comes after the dashboard has opened can draw it
-once more. A model that is armed before the count is there flies on the estimate, and *Pack Not
-Full* says nothing on that connection.
+once more. A model that is armed before the count is there flies on the estimate, and its pack is not
+judged by *Pack Not Full* on that connection.
 
 The flight controller takes the lowest count that fits the voltage, by the *Min* and *Max cell voltage*
 of the [Battery page](../pages/setup/power/battery.md). A pack that is nearly empty when it is plugged
-in still counts too few: 6S and 12S below about 3.6 V per cell, 8S below about 3.8 V. A pack charged above *Max cell voltage* counts one or two cells too many, with the alert too early: 6S
-at 4.35 V per cell reads as 7S with the default 4.30 V. It knows no 9S and no 11S and takes them for
-10S and 12S. Where no count fits it reports one cell, and then the estimate stays. For such packs set
-*Cell count* on the Battery page.
+in still counts too few: 6S and 12S below about 3.6 V per cell, 8S below about 3.8 V. A pack charged above *Max cell voltage* counts one or two cells too many: 6S at 4.35 V per cell reads
+as 7S with the default 4.30 V. The alert then comes far too early, at 4.05 V per cell in this example,
+and *Pack Not Full* warns of a full pack. It knows no 9S and no 11S: a full one reads as 10S or 12S,
+with the same two effects, and one at about 3.8 V (9S) or 3.9 V (11S) per cell and below as 8S or 10S,
+with the alert too late. Where no count fits it reports one cell, and then the estimate stays. For
+such packs set *Cell count* on the Battery page.
 
 On a model whose cell count sensor has already
 reported a count since the widget was loaded, an estimate that differs from that count is

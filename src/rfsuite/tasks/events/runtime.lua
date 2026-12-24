@@ -382,6 +382,8 @@ local function publishConnected(val)
     end
   end
   if val == true then
+    -- Whether the craft has been armed since this link came up (noteArmedOnLink).
+    session.armedOnLink = nil
     if state.flightKept then
       -- The record, its clock and the flight count are left as they are until
       -- settleFlightAfterGap knows whether the craft is still flying.
@@ -584,6 +586,19 @@ local function stopBatteryReask(why, t)
     if Log and type(Log.emitf) == "function" then
       pcall(Log.emitf, "rfsuite.events", "trace", "first arm on this link (%s): battery configuration re-ask released", tostring(why))
     end
+  end
+end
+
+-- Notes on the session that the craft has been armed since the link came up, for the pack check of
+-- lib/audio.lua. Only on a reading received since then: the armed state itself can be the last flight's
+-- for a few seconds, and the next pack would then never be judged. Asked for until it is noted.
+local function noteArmedOnLink()
+  local session = _G.rfsuite.session
+  if session.armedOnLink or not (MspRuntime and type(MspRuntime.armedReading) == "function") then return end
+  local ok, armed, current = pcall(MspRuntime.armedReading)
+  if ok and armed == true and current == true then
+    session.armedOnLink = true
+    if Log then pcall(Log.emitf, "rfsuite.events", "trace", "armed on this link: its pack is not judged any more") end
   end
 end
 
@@ -896,6 +911,7 @@ function Events.wakeup(carry)
       end
     elseif armed then
       stopBatteryReask("armed", t)
+      if state.linkStableUp then noteArmedOnLink() end
     end
 
     -- Defer telemetry_bg until onconnect tasks are done to avoid blocking the Lua VM during startup

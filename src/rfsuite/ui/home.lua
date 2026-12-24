@@ -4985,6 +4985,7 @@ function M.run(event, touchState)
         state.telemetryState.lqSource = nil
         state.telemetryState.armFlags = nil
         state.telemetryState.armDisableFlags = nil
+        local wasArmed = state.telemetryState.armed == true
         state.telemetryState.armed = nil
         state.telemetryState.governor = nil
         state.telemetryState.rescue = nil
@@ -4999,9 +5000,10 @@ function M.run(event, touchState)
         state.telemetryState.batteryCellCount = nil
         state.telemetryState.batteryCellSource = nil
         -- The flight controller's count goes with it: this is also a pack taken off with the link up, and
-        -- no reading of its voltage is taken from here on.
+        -- no reading of its voltage is taken from here on. Not in flight, where a short dropout ends here
+        -- and the count could not be asked for again.
         local session = _G.rfsuite and _G.rfsuite.session
-        if session then session.boardCells, session.boardCellsWanted = nil, nil end
+        if session and not wasArmed then session.boardCells, session.boardCellsWanted = nil, nil end
         state.telemetryState.rss1 = nil
         state.telemetryState.rss2 = nil
         state.telemetryState.tpwr = nil

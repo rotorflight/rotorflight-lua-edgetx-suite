@@ -248,6 +248,16 @@ flight("too high, sensor", 6, 4.35, { sensor = true }, { count = 7, notFull = tr
 flight("too high", 9, 4.10, {}, { count = 10, notFull = true, asked = 1 })
 -- A pack nearly empty lands in the count below, as by the guess.
 flight("nearly empty", 6, 3.55, {}, { count = 5, notFull = false, asked = 1 })
+do
+  newWorld({})
+  local widget, ears = newWidget(), newEars()
+  w.cv = 630
+  local verdict
+  for _ = 1, 400 do pass(widget, false) verdict = hear(ears, widget, false) end
+  check(widget.state.batteryCellSource == "voltage" and verdict == nil, "empty 2S, reported as one cell: not taken for a count, no verdict",
+    tostring(widget.state.batteryCellCount) .. " " .. tostring(widget.state.batteryCellSource) .. " " .. tostring(verdict))
+end
+flight("too low", 9, 3.80, {}, { count = 8, notFull = false, asked = 1 })
 
 -- The requests that are never answered grow apart, one at a time.
 do
@@ -406,6 +416,54 @@ for _, case in ipairs({ {}, { sensor = true }, { configured = 6 } }) do
   check(verdict == nil, "verdict: none in the air, " .. (case.sensor and "sensor" or case.configured and "configured" or "read"), verdict)
 end
 
+-- And none of the flown pack after the landing, as the dashboard itself says it: armed before the battery
+-- configuration was read, before the connect tasks were through, on a later link, and a link lost and back
+-- in flight just ahead of the landing.
+for _, sensor in ipairs({ true, false }) do
+  for _, case in ipairs({ { "armed at once", 0 }, { "armed at 1.5 s", 15 }, { "armed while the tasks run", 30 }, { "second link", 20, true },
+      { "link back in flight", 400, false, true } }) do
+    newWorld({ sensor = sensor })
+    local widget = newWidget()
+    local name = case[1] .. (sensor and ", sensor" or ", read")
+    w.cv = 6 * 418
+    if case[3] then
+      passes(400, widget, false)
+      check(widget.state.packNotFull == false, "after the landing, " .. name .. ": the first pack is full (control)", widget.state.packNotFull)
+      passes(60, widget, nil)
+      w.forget()
+    end
+    passes(case[2], widget, false)
+    if case[4] then
+      passes(100, widget, true)
+      passes(40, widget, nil)
+      w.forget()
+    end
+    for _ = 1, case[4] and 10 or 200 do
+      w.cv = math.max(6 * 370, w.cv - 5)
+      pass(widget, true)
+    end
+    w.cv = 6 * 370
+    passes(600, widget, false)
+    check(widget.state.packNotFull == nil or (case[4] and widget.state.packNotFull == false),
+      "after the landing, " .. name .. ": no verdict on the flown pack", widget.state.packNotFull)
+  end
+end
+
+-- A flight that ended with the link, and the next pack on the next link: that one is judged, although the
+-- radio still holds the arm state of the flight when the link comes back.
+do
+  newWorld({ sensor = true })
+  local widget = newWidget()
+  w.cv = 6 * 418
+  passes(400, widget, false)
+  passes(100, widget, true)
+  passes(60, widget, nil)
+  w.forget()
+  w.cv, w.count = 6 * 380, 0
+  passes(600, widget, false)
+  check(widget.state.packNotFull == true, "next pack after a flight that ended with the link: judged", widget.state.packNotFull)
+end
+
 -- The helper by itself: over every pack, voltage and range, a count it takes from the flight controller is
 -- never under the guess, so the alert never comes later for it.
 do
@@ -457,6 +515,7 @@ do
   local Home = assert(loadfile(ROOT .. "/src/rfsuite/ui/home.lua"))()
   Home.init({})
   local toolState
+  local armed = false
   local function run(cycles)
     for n = 1, cycles do
       w.cycle = w.cycle + 1
@@ -466,9 +525,9 @@ do
         toolState.initialLoad = false
       end
       Stubs.tick()
-      boardPass(false)
+      boardPass(armed)
       Stubs.sensors.Vbat = w.cv / 100
-      pushFrame(false)
+      pushFrame(armed)
       Home.run(0)
     end
   end
@@ -493,6 +552,17 @@ do
   w.cv = 6 * 410
   run(300)
   check(counted(6), "tool: 8S to 6S with the link up", said())
+  -- A link quality of 0 for 0.6 s in flight: the count is not asked for in the air, so it must stay.
+  w.cv = 6 * 390
+  armed = true
+  Stubs.sensors["ARM"] = 1
+  run(50)
+  check(toolState.telemetryState.armed == true, "tool: armed (control)", toolState.telemetryState.armed)
+  Stubs.sensors.RQly = 0
+  run(6)
+  Stubs.sensors.RQly = 100
+  run(100)
+  check(counted(6), "tool: a short dropout in flight keeps the count", said())
 end
 
 FC.dynamicReply = nil
