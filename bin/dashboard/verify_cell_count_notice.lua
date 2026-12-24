@@ -342,10 +342,10 @@ scenario("the voltage reads 0 for a moment", function(is)
   is(run(world, PASSES, nil, up) ~= nil, "it stands (control)")
   local board = world.board
   world.board = function() board() Stubs.sensors["Vbat"] = 0 end
-  run(world, 10)
+  local built = clears(10, world)
   world.board = board
-  run(world, 40)
-  is(shown() == 1, "it stands again", shown())
+  built = built + clears(40, world)
+  is(shown() == 1 and built == 0, "it stands through it, and the scene is not built again", shown() .. ", " .. built)
 end)
 
 scenario("settled after the count", function(is)
@@ -363,6 +363,31 @@ scenario("no arm state", function(is)
   is(world.w.state.armedSeen ~= true, "none was read (control)", world.w.state.armedSeen)
   is(not up(), "nothing is said, since nothing would end it in the air")
 end)
+
+-- A pack changed with the link up: not a moment of it for the next one, also where that has the same count or
+-- is counted late.
+for _, sensor in ipairs({ true, false }) do
+  for _, case in ipairs({ { "LiHV 6S to 6S", LIHV, 6 * 418, 0 }, { "LiHV 6S to 6S, counted late", LIHV, 6 * 418, 40 },
+      { "8S to a fuller 8S", 8 * 380, 8 * 384, 0 } }) do
+    scenario("swap " .. case[1] .. (sensor and ", sensor" or ", read"), function(is)
+      local world = newWorld({ cv = case[2], sensor = sensor })
+      is(run(world, PASSES, nil, up) ~= nil, "it stands (control)")
+      world.cv = 0
+      run(world, 40)
+      local board, late = world.board, case[4]
+      world.board = function()
+        local before = world.count
+        board()
+        if late > 0 and before == 0 then
+          late, world.count = late - 1, 0
+          if sensor then Stubs.sensors["Cel#"] = 0 end
+        end
+      end
+      world.cv = case[3]
+      is(run(world, 200, nil, up) == nil, "never for the next pack")
+    end)
+  end
+end
 
 scenario("the voltage jumps about the limit", function(is)
   local world = newWorld({ cv = 7 * 373 })
@@ -480,6 +505,8 @@ do
     local got = table.concat(spans, " ")
     expect(got == want, "sweep " .. cells .. "S", got)
   end
+  expect(type(PackCells.unclear) == "function" and not PackCells.unclear(4, 17.65, { vbatmaxcellvoltage = 440 }),
+    "a full pack at a highest cell voltage of 4.40 V that reads a little more is not doubted")
   expect(type(PackCells.unclear) == "function" and not PackCells.unclear(6, 25.81, config),
     "a count is not doubted for its own range, where the reading has risen a little since")
 end

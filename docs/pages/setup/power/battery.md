@@ -39,11 +39,15 @@ values for every profile.
 ## Notes
 
 - **When to set *Cell count*.** With 0 the flight controller takes the lowest count that fits the voltage of
-  the pack as it is plugged in. A pack charged above *Max cell voltage* counts too many cells, and the
-  low-voltage alert comes too early; a 2S, 3S or 12S counts as one cell then. The flight controller's own
-  low-voltage warning does not come for one cell, nor does the suite's alert on a model with the cell count sensor. A pack plugged in part empty can count too few, a 6S below about 3.6 V
-  per cell as 5S, a 7S below about 3.7 V as 6S, and the alert comes too late, mostly without any notice. 9S and 11S
-  are always taken for another count. The dashboard shows *Cell count unclear* where it can tell
+  the pack as it is plugged in. That can be wrong:
+  - A pack charged above *Max cell voltage* counts too many cells, and the low-voltage alert comes too early.
+    A 2S, 3S or 12S counts as one cell then, and the flight controller's own low-voltage warning does not
+    come, nor does the suite's alert on a model with the cell count sensor.
+  - A pack plugged in part empty can count too few, a 6S below about 3.6 V per cell as 5S, a 7S below about
+    3.7 V as 6S, and the alert comes too late, mostly without any notice.
+  - 9S and 11S are always taken for another count.
+
+  The dashboard shows *Cell count unclear* where it can tell
   ([when it does](../../../dashboard/themes.md#automatic-voltage-bounds)).
 - **The selected profile is sent only when it is changed here.** The page has no way to ask
   the flight controller which battery profile is active: `MSP_BATTERY_CONFIG` carries no

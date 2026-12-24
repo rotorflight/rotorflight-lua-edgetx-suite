@@ -27,6 +27,9 @@ local OVERCHARGE_VOLTS, OVERCHARGED_CELL_VOLTS = 0.20, 4.40
 -- How far the flight controller lets the voltage move while it takes it for steady (its
 -- VBAT_STABLE_MAX_DELTA), and what a pack at rest does not gain: one that has is another pack.
 local SETTLED_CENTIVOLTS, OTHER_PACK_VOLTS = 20, 0.5
+-- No pack for this long is a pack taken off, in hundredths of a second: the voltage reads nothing for a moment
+-- at times.
+local PACK_OFF_TICKS = 200
 -- The highest count that a pack with a count the flight controller does not know is never taken for when full.
 local BELIEVED_CELLS_MAX = 8
 
@@ -78,7 +81,7 @@ function M.unclear(cells, voltage, config)
   local pack, top = centivolts(voltage), centivolts(max)
   local over = centivolts(math.min(max + OVERCHARGE_VOLTS, OVERCHARGED_CELL_VOLTS))
   -- A highest cell voltage above that bound is the pilot's own, and charged packs are expected up to it.
-  if pack > cells * math.max(top, over) then return true end
+  if pack > cells * math.max(top, over) + SETTLED_CENTIVOLTS then return true end
   for i = 1, #DETECTED_COUNTS do
     local n = DETECTED_COUNTS[i]
     -- The pack may have settled into the lower count's range since it was counted.
@@ -114,11 +117,12 @@ function M.unclearNow(state, memo)
       Log.emitf("rfsuite.tasks.battery", "info", "cell count unclear: %d cells detected at %.2f V", cells, judged)
     end
   end
-  if state.armed == true or not automatic or state.batteryCellCount ~= cells or volts >= judged + OTHER_PACK_VOLTS then
+  memo.packOffAt = volts <= 2 * NO_PACK_VOLTS and (memo.packOffAt or getTime()) or nil
+  if state.armed == true or not automatic or state.batteryCellCount ~= cells or volts >= judged + OTHER_PACK_VOLTS
+      or memo.packOffAt and getTime() - memo.packOffAt >= PACK_OFF_TICKS then
     memo.cellsUnclear = false
   end
-  -- Hidden without a pack rather than over: the voltage reads nothing for a moment at times.
-  return memo.cellsUnclear and state.armedSeen == true and state.mainPowerLost ~= true and volts > 2 * NO_PACK_VOLTS
+  return memo.cellsUnclear and state.armedSeen == true and state.mainPowerLost ~= true
 end
 
 --- The count to use now, and its source.

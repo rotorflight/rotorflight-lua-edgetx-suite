@@ -99,12 +99,13 @@ the battery settings*, a line at the lower edge of the widget, over any theme. I
 is 0 and the voltage at the connect is a little above what a pack with fewer cells may have by *Max cell
 voltage*, up to 0.2 V per cell above it and never above 4.40 V. Such a pack is a part-used one with the
 detected count or a full one with fewer cells. It also comes wherever the cell count sensor reports one cell
-for more than one, as for 12S at 4.35 V. At the default 4.30 V these are:
+for more than one, as for 12S at 4.35 V. At the default 4.30 V these are, but for packs near *Min cell
+voltage*:
 
 | Pack | Voltage per cell at the connect |
 | --- | --- |
 | 4S to 8S and 10S charged above 4.30 V | 4.31 to 4.40 V |
-| 2S, 3S and 12S charged above 4.30 V, on a model with the cell count sensor | from 4.31 V |
+| 2S, 3S and 12S charged above 4.30 V, on a model with the cell count sensor | from 4.31 V, 3S to 4.40 V |
 | 5S and 10S | 3.45 to 3.52 V |
 | 6S and 12S | 3.59 to 3.66 V |
 | 7S | 3.69 to 3.77 V |
@@ -112,9 +113,9 @@ for more than one, as for 12S at 4.35 V. At the default 4.30 V these are:
 | 9S (read as 10S) | 3.83 to 3.91 V |
 | 11S (read as 12S) | 3.91 to 4.00 V |
 
-A charged 6S at 4.20 V per cell does not get it. A count of up to 8 that was read without doubt on an
-earlier connect is not doubted on the next one with the same flight controller: an 8S at storage voltage
-gets no line after a full 8S. That also hides the line for a 6S at 4.35 V flown after a full 7S.
+A charged 6S at 4.20 V per cell does not get it. The last count read without doubt, if it was not above 8, is
+not doubted on a later connect with the same flight controller and *Max cell voltage*: an 8S at storage
+voltage gets no line after a full 8S. That also hides the line for a 6S at 4.35 V flown after a full 7S.
 
 The line goes when the model is armed, and does not come back on that connection; it also goes with the
 pack, and once *Cell count* is set. A count set in the tool opened outside the dashboard reaches the
