@@ -163,10 +163,55 @@ do
   passes(world, 80)
   expect(world.wire() == "profile 2, stored", "an entry's own profile is written without it", world.wire() .. ", " .. applied(world))
   expect(storedPack(world) == "p1300" and world.reports.own == "ok", "and the pack is booked and said", tostring(storedPack(world)))
+  -- The board has said which profile it is on, and it is that one: nothing to write, and the pack is booked all the same.
+  local link = _G.__rfsuite_msp_runtime_module.getState().link
+  world.sent = {}
+  assert(_G.rfsuite.require("lib/battery_pick.lua").repoint(session, nil), "the choice was not taken back")
+  world.pick("p1300", "there")
+  w.state.batteryPick.boardProfile, w.state.batteryPick.boardProfileIdentity = 1, { link = link, id = link.id }
+  passes(world, 80)
+  expect(world.wire() == "" and storedPack(world) == "p1300" and world.reports.there == "ok", "a board on that profile already: booked, and nothing sent",
+    world.wire() .. ", card " .. tostring(storedPack(world)) .. ", " .. applied(world))
   world.pick("p1000", "matched")
   passes(world, 80)
-  expect(world.wire() == "profile 2, stored" and storedPack(world) == "p1000", "a pack without one is recorded and nothing is sent",
+  expect(world.wire() == "" and storedPack(world) == "p1000", "a pack without one is recorded and nothing is sent",
     world.wire() .. ", card " .. tostring(storedPack(world)))
+end
+
+-- The flight log renames or deletes the chosen pack: its old ID is not booked any more, also where the model's file was not
+-- read and the new one cannot be stored.
+local function choose(world, id)
+  world.pick(id, "chosen")
+  passes(world, 80)
+  expect(storedPack(world) == id and world.reports.chosen == "ok", "control: the pack is chosen", tostring(storedPack(world)))
+  return _G.rfsuite.require("lib/battery_pick.lua"), _G.rfsuite.session
+end
+for _, read in ipairs({ true, false }) do
+  for _, to in ipairs({ "p7", false }) do
+    local world = start()
+    local BatteryPick, session = choose(world, "p1000")
+    if not read then session.modelPreferences.modelStoreRead, session.modelPreferences.loadError = nil, "read" end
+    local stored = BatteryPick.repoint(session, to or nil)
+    expect(stored == read, "control: the new ID " .. (read and "is stored" or "cannot be stored"), tostring(stored))
+    local arm = assert(loadfile("src/rfsuite/tasks/events/onarm/tasks/flight_log.lua"))()
+    arm.wakeup()
+    expect(session.flightlog.batteryAtArm == (to or nil), "the next flight is booked on " .. tostring(to) .. ", not on the ID that is gone",
+      tostring(session.flightlog.batteryAtArm))
+  end
+end
+
+-- The same while a pick waits for the answer to its profile write: the pick is the later choice, and it is booked.
+do
+  local world = start()
+  local BatteryPick, session = choose(world, "p1000")
+  world.hold, world.sent = true, {}
+  world.pick("p1300", "waiting")
+  expect(world.untilOut(), "control: the pick's write is out", world.wire())
+  expect(BatteryPick.repoint(session, "p7") == true, "control: the chosen pack is renamed meanwhile")
+  world.hold = false
+  passes(world, 120)
+  expect(storedPack(world) == "p1300" and world.reports.waiting == "ok", "a pick that waits for its answer is booked behind it",
+    "card " .. tostring(storedPack(world)) .. ", said " .. tostring(world.reports.waiting) .. ", " .. applied(world))
 end
 
 local checks, failures = W.counts()

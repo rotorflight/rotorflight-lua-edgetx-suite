@@ -180,10 +180,20 @@ function M.select(session, id, choice)
 end
 
 --- Registry maintenance can repoint a stored ID without becoming a pilot's flight selection.
+-- A pick whose profile write is still out goes on: it is the later choice, and builds on the ID that is stored now. Not
+-- where it names the pack whose ID has just gone.
 function M.repoint(session, id)
+  local log = type(session) == "table" and session.flightlog
+  local waiting = type(log) == "table" and log.pendingSelection or nil
+  if waiting and waiting.id == M.selectedId(session) then waiting = nil end
   local choice = M.captureSelection(session, id)
-  if not choice then return false, "stale_selection" end
-  return choice.record(session, choice, true)
+  local stored, why = false, "stale_selection"
+  if choice then stored, why = choice.record(session, choice) end
+  if waiting then
+    if stored and waiting.expected then waiting.expected = { value = choice.id or "" } end
+    log.pendingSelection = waiting
+  end
+  return stored, why
 end
 
 --- The two flight-log switches a pick reads: whether the prompt is offered (the log's own enabled

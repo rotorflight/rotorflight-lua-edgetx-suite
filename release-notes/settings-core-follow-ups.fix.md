@@ -8,4 +8,7 @@
 - *Flight Tuning*: every page takes a change only when it will be kept, and none while a save is under way (`app/pages/flight_tuning`, `ui/controls`)
 - *Tune Advisor*: a save that fails at a later write keeps the notice with *Restart FC* (`app/pages/flight_tuning/tune_advisor`)
 - *ELRS Link*: neither Reload nor a button ends a running sync between its write and its save (`app/pages/tools/diagnostics/elrs_link`)
+- *Battery* pick: a pack with its own profile is taken also where the flight controller did not answer for its battery settings (`widgets/dashboard`)
+- *Flight Log*: a renamed or deleted pack is not logged under its old number when the model's file was not read (`lib/battery_pick`)
+- *Battery* and *SmartFuel*: a value changed right behind a short loss of the link can be saved, and a refused save says why (`lib/settings_core`)
 - The setup assistant logs when the end of a wiring trial could not be sent (`app/pages/helicopter_setup/workflow`)

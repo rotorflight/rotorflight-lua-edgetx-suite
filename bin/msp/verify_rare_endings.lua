@@ -272,6 +272,31 @@ for _, id in ipairs({ "setup_power_battery_page", "setup_power_smartfuel_page" }
   end
 end
 
+-- The link goes for a moment, and a value of the model's file is changed before the flight controller has said again who it is.
+-- It is stored with the next Save. Where another flight controller has come, it is not.
+for _, id in ipairs({ "setup_power_battery_page", "setup_power_smartfuel_page" }) do
+  for _, comes in ipairs({ "A", "B" }) do
+    newWorld()
+    reopenPage(id, true)
+    run(60)
+    local ui, state = find(w.page.onSave, "ui"), Msp().getState()
+    local Changes = _G.rfsuite.require("lib/settings_core/power_card_changes.lua")
+    local values = { consumption_warning_percentage = 37 }
+    lose(12)
+    w.mute[160] = true
+    back(comes)
+    assert(run(300, function() return state.link.up and state.link.cleaned and state.lastConnected == true end), "the link never came back")
+    check(state.link.id == nil and _G.rfsuite.session.mcu_id == nil, id .. ", " .. comes .. ": not known who it is (control)")
+    local edit = Changes.captureCardEdit(_G.rfsuite.session, { "consumption_warning_percentage" })
+    w.mute[160] = nil
+    run(400, function() return state.link.id ~= nil and state.armedKnown == true and w.queue:isProcessed() end)
+    local ok, why = Changes.saveCardChanges(_G.rfsuite.session, edit, values)
+    if comes == "A" then
+      check(ok == true and _G.rfsuite.session.modelPreferences.battery.consumption_warning_percentage == 37, id .. ": the change is stored", why)
+    else check(ok == false, id .. ": nothing of it goes to another flight controller", why) end
+  end
+end
+
 -- The telemetry page's save is refused, as another one is under way: nothing was written, and what the ELRS page builds on stays.
 do
   newWorld()
