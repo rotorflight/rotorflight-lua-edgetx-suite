@@ -107,6 +107,15 @@ local function newWorld(fails, step, mode)
   return w
 end
 
+-- Counts the calls spent waiting for a module to be asked for again, and gives up where that never happens.
+local function waited(calls)
+  if calls >= 1000 then
+    print("FAIL a module that did not load is not asked for again in 1000 calls, the rest is not run")
+    os.exit(1)
+  end
+  return calls + 1
+end
+
 -- What the flight controller's own SmartFuel comes out as with this reserve, from a clean run.
 local expected
 do
@@ -157,7 +166,7 @@ do
   end
   local calls, trial = 0, underLoad(9)
   check(type(trial:handed().fuel) == "number" and trial.loads[API] < 9, "own estimate, stopped: control, made without the API version")
-  while trial.loads[API] < 10 do trial:run(0.1); calls = calls + 1 end
+  while trial.loads[API] < 10 do trial:run(0.1); calls = waited(calls) end
   local always = underLoad(0):run(12):handed().fuel
   local cuts, wrong = 0, 0
   for after = 0, 2 do
@@ -199,11 +208,12 @@ for _, late in ipairs({ API, RESERVE, SENSORS }) do
   local cuts, wrong = 0, 0
   for count = 1, 400 do
     local w = newWorld({ [late] = 2, [LOG] = math.huge })
-    while (w.loads[late] or 0) < 2 do w:run(w.step) end
+    local before = 0
+    while (w.loads[late] or 0) < 2 do w:run(w.step); before = waited(before) end
     -- Up to the call before the one that asks for it again: a trial world tells how many that are.
     local trial = newWorld({ [late] = 2, [LOG] = math.huge })
     local calls = 0
-    while (trial.loads[late] or 0) < 3 do trial:run(trial.step); calls = calls + 1 end
+    while (trial.loads[late] or 0) < 3 do trial:run(trial.step); calls = waited(calls) end
     w = newWorld({ [late] = 2, [LOG] = math.huge })
     for _ = 1, calls - 1 do w:run(w.step) end
     if not w:cut(count) then break end
