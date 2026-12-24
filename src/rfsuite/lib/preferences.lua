@@ -415,7 +415,7 @@ function M.load()
   --                 a table is saved as long as the card still has none; the dashboard reads the file again
   --                 once the card lists it with content (widgets/dashboard/runtime.lua). A text instead of
   --                 true: the unfinished file this table was read from, or that a save of it began
-  --                 (M.save below). A file that holds just that is no pilot's and is written over.
+  --                 to write (M.save below). A file that holds just that is no pilot's and is written over.
   if info.unread then
     prefs.loadError = "the file could not be read"
   elseif info.error and string.find(info.error, "CPU limit", 1, true) then
