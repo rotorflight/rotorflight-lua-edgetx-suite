@@ -261,6 +261,19 @@ for _, widget in ipairs({ false, true }) do
   check(w:said(42) == 1, label .. "the 0 after a dropout is never received: the old report is not announced", w:said(42))
 end
 
+-- The same with the old report not read before the link goes again: a selection holds the teller until the
+-- old report's time is over.
+do
+  local w = newWorld()
+  firstPack(w)
+  w:lost(3)
+  _G.rfsuite.adjustmentAnnouncer.select("test", "function", 6, nil, w.ticks + 600)
+  w:fly(0.5, 5, 42)
+  check(type(_G.rfsuite.adjustmentReport) == "table", "control: the old report stands unread as the link goes again")
+  w:lost(9)
+  check(w:said(42) == 1, "the link goes twice, the old report unread: it is not announced", w:said(42))
+end
+
 for _, wait in ipairs({ 0, 3, 60 }) do
   local w = newWorld()
   w:lost(wait)
