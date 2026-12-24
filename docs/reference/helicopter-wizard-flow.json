@@ -6,7 +6,7 @@
     "bin/wizard/source-map.json": "c4cc0185cbf9644c6750654e77d21a0f01759db0ad0a1ab9dad4c1ba490fedbe",
     "src/rfsuite/app/pages/helicopter_setup/attitude_view.lua": "1750296f3f160c4c328b331cf34673bb803e936266f19712698dac996c6ea56a",
     "src/rfsuite/app/pages/helicopter_setup/controller.lua": "023205e3f3c347e885047663f982e9b56cb22892b4b3252fe36b9eccbcd7b714",
-    "src/rfsuite/app/pages/helicopter_setup/diagrams.lua": "632a4b83778b59aff2d452005be884114472e6f16ff0f8bb832743e093203a1e",
+    "src/rfsuite/app/pages/helicopter_setup/diagrams.lua": "545aee77983b587676b2311ccd919c373616cca55128a0312e30d488b5fa0b84",
     "src/rfsuite/app/pages/helicopter_setup/elrs_link.lua": "4accd43d44b95d3a8f5a853d85149fdb07bc26f8ae2d69f39b9f789f3fb7cd6d",
     "src/rfsuite/app/pages/helicopter_setup/esc_link.lua": "532fdca33b26f78b2120756d80870ada8d318bf718592948564fa6e4e6099d36",
     "src/rfsuite/app/pages/helicopter_setup/feedback.lua": "7ea6b28ed6ea3a70eef26eb27313caa7c319b05dbfde388af8d19dc4eda9f1ab",

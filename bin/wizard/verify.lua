@@ -403,6 +403,30 @@ for t,keys in pairs({label="color,font,h,pos,text,type,visible,w,x,y,align",
   image="file,h,type,visible,w,x,y",toggle="active,get,h,set,type,w,x,y"}) do
   RADIO_PROPS[t]={};for k in string.gmatch(keys,"[^,]+") do RADIO_PROPS[t][k]=true end
 end
+-- A picture's size from the head of its PNG file, 0x0 where the file is none.
+local function pngSize(path)
+  local f=io.open(path,"rb")
+  local head=f and f:read(24) or ""
+  if f then f:close() end
+  if #head<24 or string.sub(head,1,8)~="\137PNG\r\n\26\n" or string.sub(head,13,16)~="IHDR" then return 0,0 end
+  return string.unpack(">I4I4",head,17)
+end
+-- Every picture of a set has the set's size, the ones no card below happens to show included.
+for folder, want in pairs({ [""]="326x237", ["dark/"]="326x237", ["light/"]="326x237", ["small/"]="154x112", ["small_light/"]="154x112" }) do
+  local dir="src/rfsuite/app/pages/helicopter_setup/gfx/"..folder
+  local list=assert(io.popen("ls -1 "..dir))
+  local count=0
+  for file in list:lines() do
+    if string.find(file,"%.png$") then
+      count=count+1
+      local fileW,fileH=pngSize(dir..file)
+      local expected=folder=="dark/" and string.find(file,"^rescue%-") and "220x160" or want
+      check(fileW.."x"..fileH==expected,"gfx/"..folder..file.." is "..fileW.."x"..fileH..", expected "..expected)
+    end
+  end
+  list:close()
+  check(count>=3,"gfx/"..folder.." holds pictures")
+end
 for _, size in ipairs({ {480,272},{480,320},{800,480} }) do
   for n,name in ipairs(steps) do
     w.step, w.stepKey, w.rebootPending, w.transition = n,name,nil,nil
@@ -468,6 +492,13 @@ for _, size in ipairs({ {480,272},{480,320},{800,480} }) do
             local f=rel and io.open("src/rfsuite/"..rel,"rb")
             check(f~=nil,name.." picture "..tostring(file).." exists in the package")
             if f then f:close() end
+            -- The file is at least as large as its frame, so the radio never enlarges it. The two
+            -- rescue pictures of the large set exist at 220x160 only.
+            if rel and not string.find(rel,"/dark/rescue-",1,true) then
+              local fileW,fileH=pngSize("src/rfsuite/"..rel)
+              check(fileW>=item.w and fileH>=item.h,name.." picture "..rel.." of "..fileW.."x"..fileH..
+                " is not enlarged to "..item.w.."x"..item.h.." on "..size[1].."x"..size[2])
+            end
             check(item.w>0 and item.h>0 and math.abs(item.w*160-item.h*220)<=220,name.." picture frame keeps its aspect on "..size[1].."x"..size[2])
             -- The 154x112 small pictures are drawn at their own size or reduced, never enlarged.
             check((string.find(file or "","/gfx/small",1,true)~=nil)==(item.w<=154 and item.h<=112),name.." picture set fits its frame on "..size[1].."x"..size[2])

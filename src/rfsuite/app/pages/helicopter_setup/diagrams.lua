@@ -17,8 +17,8 @@ function M.append(children, w, card, x, y, width, height)
   x, y = x + math.floor((width - 220*scale)/2), y + math.floor((height - 160*scale)/2)
   local function px(v) return math.floor(x + v*scale + 0.5) end
   local function py(v) return math.floor(y + v*scale + 0.5) end
-  -- A frame no wider than the small pictures (154x112) draws those, at their own size on the
-  -- 480 pixel wide screens; a larger frame draws the 220x160 set. The decoded size follows
+  -- A frame no wider than the small pictures (154x112) draws those, as all frames of the 480
+  -- pixel wide screens do; a larger frame draws the 326x237 set. The decoded size follows
   -- the file, not the frame.
   local small = px(220)-px(0) <= 154
   local function points(p)
