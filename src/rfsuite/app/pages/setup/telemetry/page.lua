@@ -865,12 +865,13 @@ function M.onSave(ctx)
     return false, pageText(ctx and ctx.i18n, "too_many_sensors", "No more than 40 telemetry sensors can be enabled.")
   end
   local api = Reader.api(ui, "telemetry_config")
+  local payload = buildWritePayload(selected)
   -- Once a write might reach RAM the earlier accepted buffer is no longer an ELRS write source.
   local session = _G.rfsuite.session
   local accepted = session.telemetryConfigRecord
   session.telemetryConfigRecord = nil
   local ok, reason = Reader.save(ui, RECORD, {
-    steps = { { label = "MSP_SET_TELEMETRY_CONFIG", command = api.writeCommand, payload = buildWritePayload(selected) } },
+    steps = { { label = "MSP_SET_TELEMETRY_CONFIG", command = api.writeCommand, payload = payload } },
     -- The flight controller builds its telemetry sensor schedule (CRSF custom and native, S.Port, legacy sensors) and picks
     -- the CRSF telemetry mode only at start-up, so a telemetry write takes effect after a restart, as Rotorflight
     -- Configurator's Receiver tab does it.

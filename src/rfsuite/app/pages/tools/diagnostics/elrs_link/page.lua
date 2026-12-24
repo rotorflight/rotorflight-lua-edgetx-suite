@@ -295,6 +295,11 @@ local function syncQuestion(i18n, mode)
   return table.concat(lines, "\n")
 end
 
+-- A sync writes: anything started or read anew would end it between its write and its store. A probe only reads.
+local function syncing()
+  return ElrsTask ~= nil and ElrsTask.isRunning() and ElrsTask.getMode() ~= ElrsTask.MODE_PROBE
+end
+
 -- Ask before either sync writes, and write nothing at all if the answer does not arrive.
 --
 -- Both directions reach a live device: one changes the transmitter module's packet rate and
@@ -328,8 +333,9 @@ local function startSync(i18n, mode)
         -- The answer can arrive after the page has gone, and the task handle goes with it.
         if state.visit ~= visit or ElrsTask ~= task then return end
         -- The question stands over an arbitrary number of ticks and the craft can be armed
-        -- under it, so the state is read again here rather than inherited from the press.
-        if armedRefusesTheWrite() then
+        -- under it, so the state is read again here rather than inherited from the press. The buttons
+        -- are greyed out with the next build only, so a sync can run already.
+        if armedRefusesTheWrite() or syncing() then
           rebuild()
           return
         end
@@ -412,11 +418,6 @@ local function rebuildRows(i18n)
   state.rows = rows
   state.rowSignature = signature
   return true
-end
-
--- A sync writes: read anew, it would end between its write and its store. A probe only reads.
-local function syncing()
-  return ElrsTask ~= nil and ElrsTask.isRunning() and ElrsTask.getMode() ~= ElrsTask.MODE_PROBE
 end
 
 function M.getHeaderActions()
@@ -538,7 +539,7 @@ function M.build(ctx)
       press = function()
         -- A probe only reads, but started while armed it would stand still until the disarm
         -- (the host does not wake the page) and grey out all three buttons meanwhile.
-        if armedRefusesTheWrite() then
+        if armedRefusesTheWrite() or syncing() then
           if type(state.requestRebuild) == "function" then state.requestRebuild() end
           return
         end

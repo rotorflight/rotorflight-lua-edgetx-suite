@@ -9,6 +9,7 @@ local function commands(from, cmd)
   for _, e in ipairs(w.log) do if e.at > from and e.cmd == cmd then n, last = n + 1, table.concat(e.bytes, ",") end end
   return n, last
 end
+local function ui_of(page) return find(page.onSave, "ui") end
 local function switch(passes)
   w.confirm = nil
   w.page.onStar({ requestRebuild = function() end })
@@ -173,6 +174,7 @@ for _, page in ipairs({ { "setup_mixer_trims_page", OVERRIDE }, { "setup_mixer_t
   run(150)
   check(not isOn(), page[1] .. ": the lost link has ended it (control)")
   local from = w.cycle
+  check(w.page.canSave() == true, page[1] .. ": and it could be switched on again (control)")
   yes()
   run(60)
   check(not isOn() and commands(from, page[2]) == 0, page[1] .. ": Yes to switching it off does not switch it on", commands(from, page[2]))
@@ -191,14 +193,21 @@ for _, id in ipairs({ "setup_mixer_trims_page", "setup_mixer_tail_page", "setup_
   ui.config[key], ui.dirty = ui.config[key] + 7, true
   run(40)
   local shared, add, queued = _G.rfsuite.tasks.savePipeline, w.queue.add, 0
-  w.queue.add = function(self, message, ...) if message.isWrite then queued = queued + 1 end return add(self, message, ...) end
+  local released = 0
+  w.queue.add = function(self, message, ...)
+    if message.isWrite then
+      queued = queued + 1
+      if message.command == OVERRIDE or message.command == 196 then released = released + 1 end
+    end
+    return add(self, message, ...)
+  end
   shared.outcome = { result = { saved = false }, desc = { pageId = "another page" } }
   local on = isOn()
   w.page.onReload({})
   shared.outcome = nil
   check(on and isOn() and queued == 0 and ui.dirty, id .. ": a refused Reload leaves override and value alone", queued)
   w.page.onReload({})
-  check(queued > 0, id .. ": one that reads takes the value back (control)", queued)
+  check(queued - released > 0, id .. ": one that reads takes the value back, and does not only end the override (control)", queued - released)
   w.queue.add = add
 end
 
@@ -218,16 +227,16 @@ do
   assert(run(400, function() return shown end), "the page was never read anew")
   local message = w.queue.currentMessage
   check(message and message.command == 156 and slotUi.slot == nil, "a slot's answer is out behind the page's new read (control)", message and message.command)
+  local before = ui_of(w.page).adjustmentRanges
   if message then
-    local answer = message.processReply
-    message.processReply = function(...)
-      local ok, why = pcall(answer, ...)
-      if not ok then raised = why end
-    end
+    local ok, why = pcall(message.processReply, message, assert(FC.replies[156], "no answer to give"))
+    if not ok then raised = why end
   end
+  check(raised == nil and next(ui_of(w.page).slotLoaded) == nil and ui_of(w.page).adjustmentRanges == before,
+    "given to the page now it counts for nobody, and nothing raises", raised)
   w.mute[156] = nil
   run(100)
-  check(raised == nil and w.queue:isProcessed(), "it is dropped, and nothing raises", raised)
+  check(w.queue:isProcessed(), "and nothing of it stays in the queue")
   w.page.wakeup = wakeup
   run(200)
   local ui = find(w.page.onSave, "ui")
@@ -242,8 +251,9 @@ do
   local record = _G.rfsuite.session.telemetryConfigRecord
   w.mute[176] = true
   assert(Pipeline().start({ pageId = "another page", steps = { { command = 176, payload = { 1 } } } }))
-  local ok = w.page.onSave({})
-  check(record ~= nil and ok == false and _G.rfsuite.session.telemetryConfigRecord == record, "a refused telemetry save keeps the record read before", ok)
+  local ok, reason = w.page.onSave({})
+  check(ok == false and reason == "busy", "the telemetry save is refused by the shared one (control)", reason)
+  check(record ~= nil and _G.rfsuite.session.telemetryConfigRecord == record, "a refused telemetry save keeps the record read before", ok)
 end
 
 -- Reload while the ELRS page writes the module's values to the flight controller: refused until they are stored.
@@ -269,6 +279,23 @@ do
   check(w.page.getHeaderActions().reload == false, "ELRS: no Reload while it is written")
   w.page.onReload({}) -- a Yes to Reload that was asked before
   check(ticket.result == nil and task.isRunning(), "ELRS: nor does one asked before end it", ticket.result and ticket.result.reason)
+  -- The buttons are greyed out with the next build only: one pressed before it, and a Yes to the other sync.
+  local buttons = {}
+  local function collect(list) for _, node in ipairs(list or {}) do if node.type == "button" then buttons[#buttons + 1] = node end collect(node.children) end end
+  local ctx = { children = {}, x = 0, y = 0, w = 480, h = 260 }
+  w.page.build(ctx)
+  collect(ctx.children)
+  assert(#buttons == 3, "ELRS: not three buttons")
+  for i, name in ipairs({ "Probe", "RF to ELRS", "ELRS to RF" }) do
+    w.confirm = nil
+    buttons[i].press()
+    run(1)
+    local yes = w.confirm and (w.confirm.confirm or w.confirm.onConfirm)
+    if i > 1 then check(yes ~= nil, "ELRS: " .. name .. " asks (control)") end
+    if yes then yes() end
+    check(ticket.result == nil and task.isRunning() and task.getMode() == task.MODE_ELRS_TO_ROTORFLIGHT,
+      "ELRS: " .. name .. " does not end the running sync", ticket.result and ticket.result.reason)
+  end
   w.mute[EEPROM] = nil
   run(600, function() return ticket.result ~= nil and not task.isRunning() end)
   check(ticket.result and ticket.result.saved == true, "ELRS: the values are stored", ticket.result and ticket.result.reason)

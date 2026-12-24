@@ -89,9 +89,9 @@ unanswered identity check or another flight controller stops the sync;
 the Status row reports the failure. Leaving the page stops its remaining FC writes. Run a fresh
 sync after opening the page on the intended flight controller.
 
-Reload is greyed out while a sync runs in either direction, and a Reload confirmed meanwhile does
-nothing: it would end the sync, and the flight controller could be left with values it uses but has
-not stored.
+Reload and the three buttons are greyed out while a sync runs in either direction, and one pressed or
+confirmed meanwhile does nothing: it would end the sync, and the flight controller could be left with
+values it uses but has not stored.
 
 The Status row reads *Unavailable while armed* for as long as the model is armed, and shows what
 the page last did again once it is disarmed.

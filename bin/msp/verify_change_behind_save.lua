@@ -98,7 +98,7 @@ for _, id in ipairs(PAGES) do
 end
 
 -- While a save is under way nothing is taken: it would be on the page, count as not saved, and go with the read back. The same
--- while the helicopter is armed, and from a control that was drawn before a Reload. Every page of Flight Tuning with a Save.
+-- while the helicopter is armed, and from a control that was drawn before the read back. Every page of Flight Tuning whose controls change a setting.
 for _, id in ipairs({ "flight_tuning_pids_page", "flight_tuning_rates_page", "flight_tuning_governor_page",
   "flight_tuning_advanced_autolevel_page", "flight_tuning_advanced_filters_page", "flight_tuning_advanced_main_rotor_page",
   "flight_tuning_advanced_pid_bandwidth_page", "flight_tuning_advanced_pid_controller_page",

@@ -131,13 +131,17 @@ commit.processReply(commit, {})
 equal(#queued, 1, "cancelled matching commit's late reply sends nothing else")
 
 -- The shared save refuses to begin: nothing was written, so the record read before stays.
-local begin, held = pipeline.startBackground, nil
-pipeline.startBackground = function() held = rfsuite.session.telemetryConfigRecord return false end
+local begin, asked, held, readBefore = pipeline.startBackground, 0, nil, nil
+pipeline.startBackground = function() asked, held = asked + 1, rfsuite.session.telemetryConfigRecord return false end
+local go = task.start
+task.start = function(...) readBefore = rfsuite.session.telemetryConfigRecord return go(...) end
 start(false)
+task.start = go
 pipeline.startBackground = begin
 equal(#queued, 0, "refused: nothing goes out")
-equal(held, nil, "refused: the record is held back while it is asked (control)")
-equal(rfsuite.session.telemetryConfigRecord ~= nil, true, "refused: the record read before stays")
+equal(asked, 1, "refused: the shared save was asked (control)")
+equal(readBefore ~= nil and held == nil, true, "refused: the record is held back while it is asked (control)")
+equal(rfsuite.session.telemetryConfigRecord == readBefore, true, "refused: the record read before stays")
 task.reset()
 
 print(string.format("ELRS link owner: %d checks, %d failures", checks, failures))

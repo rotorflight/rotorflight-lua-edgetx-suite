@@ -421,7 +421,7 @@ function M.read(ui, spec, auto)
   return true
 end
 
---- May the pilot reload? Not while a save is under way or its notice stands. For a page that does something before it reads.
+--- May the pilot reload? Not while a read or a save is under way or its notice stands. For a page that does something before it reads.
 function M.canReload(ui, spec)
   local shared = saves()
   return not (ui.runtime.readPending or M.isSaving(spec) or shared and (shared.outcome or shared.run and not shared.run.background))
