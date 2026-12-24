@@ -333,6 +333,7 @@ local L = {
   continue = "@i18n(app.modules.helicopter_setup.continue)@",
   reboot = "@i18n(app.modules.helicopter_setup.reboot)@",
   rebooting = "@i18n(app.modules.helicopter_setup.rebooting)@",
+  restartMissed = "@i18n(app.modules.helicopter_setup.restartMissed)@",
   finish = "@i18n(app.modules.helicopter_setup.finish)@",
   saveReboot = "@i18n(app.modules.helicopter_setup.saveReboot)@",
   pendingRestart = "@i18n(app.modules.helicopter_setup.pendingRestart)@",

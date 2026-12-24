@@ -122,6 +122,10 @@ menu**, which is what full screen has always shown on entry.
 
 Over a base layer, an action that changes the stack also drops a fullscreen build still queued
 for the surface that was on top, so the old surface is not put up once more before the new one.
+Such an action also drops a queued screen that waits for the link. Taking the full-screen mode
+again does not: when the link goes, that happens on the very next pass, and the splash or standby
+queued for the loss is kept as long as its render key stands. Its build starts on that pass (the standby takes a few), and no state
+work runs beside it under the dashboard still standing.
 
 ## Views that open themselves
 

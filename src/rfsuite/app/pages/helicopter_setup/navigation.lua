@@ -27,7 +27,7 @@ function M.attach(w, ctx)
     self:rebuild()
   end
   function w:requestSteps()
-    if not self.ready or self.transition or self.memoryStop then return end
+    if not self.ready or self.transition or self.memoryStop or self:aligning() then return end
     self:release()
     if next(self.dirty) then
       self.confirmExit, self.exitToSteps = true, not self.returnToSuite; self:rebuild()
@@ -45,6 +45,7 @@ function M.attach(w, ctx)
       if self.logDebug then self:log("debug", "step menu waits for the ESC operation") end
       return
     end
+    if self:aligning() then return end
     if self.logTrace then self:log("trace", "step menu opened on %s card %s", self.step, self.card) end
     self:release()
     self.stepMenu = true; self:rebuild()
@@ -139,6 +140,9 @@ function M.attach(w, ctx)
     end
     return true
   end
+  function w:sensorButton()
+    return self:fcSensorsListed() == false or self.sensorRestart == true and self.rebootPending == true
+  end
   -- Puts the missing sensors into free slots of the FC's raw telemetry buffer (the API's write
   -- builder knows no slots, so the FC's own bytes are written back), then saves and restarts.
   function w:addFcSensors()
@@ -163,7 +167,10 @@ function M.attach(w, ctx)
     d.buffer = payload
     if self.logInfo then self:log("info", "FC telemetry sensors queued, restart next") end
     self:action("telemetry_config", payload)
+    self.sensorRestart = true
     self:reboot()
+    -- The card is built anew: its button now stands for the restart alone.
+    if self.modelPreparationCard then self:buildModelPreparation(); self:rebuild() end
   end
   function w:buildModelPreparation()
     if self.recoveryRequired then
@@ -191,10 +198,10 @@ function M.attach(w, ctx)
       self:sensorRow(self.L.fcStatusSensor, function() return self.systemStatus end),
       self:sensorRow(self.L.fcConfigSensor, function() return self.systemConfig end),
       -- Offered only when the FC's own telemetry list lacks a sensor; a sensor that is listed but
-      -- not live has nothing a button could add.
-      { kind = "button", label = self.L.addFcSensors, press = function() self:addFcSensors() end,
-        enabled = function() return self:fcSensorsListed() == false end,
-        visible = function() return self:fcSensorsListed() == false end }
+      -- not live has nothing a button could add. Listed by this card and its restart not seen, the restart is offered.
+      { kind = "button", label = self:fcSensorsListed() == false and self.L.addFcSensors or self.L.saveReboot,
+        press = function() if self:fcSensorsListed() == false then self:addFcSensors() else self:reboot() end end,
+        enabled = function() return self:sensorButton() end, visible = function() return self:sensorButton() end }
     })}
     -- Six rows: they share the space above the status line on every screen.
     self.cards[1].fitRows,self.cards[1].dense=true,true

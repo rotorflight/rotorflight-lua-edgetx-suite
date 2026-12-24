@@ -37,6 +37,13 @@ shows on the radio's own screens, its alarms and its SD log, and, for a value th
 from its decoder, in the dashboard only while the background decoder runs. A value read from the
 radio's sensors, as below, carries it as before.
 
+**A value stays on the display when its sensor stops arriving**, from the decoder as from the radio's
+sensor. A part of the suite that takes a value as evidence asks whether it still arrives: a value from
+the decoder counts as arriving for ten seconds after it was last taken over, since the flight
+controller repeats an unchanged value only every few seconds; one from the radio's sensor until the
+radio's own sensor timeout. Today that is *Main power lost*, for the current (see
+[audio events](../audio/events.md)).
+
 Not from the decoder, and searched for as described below: a value the flight controller does not
 send (the next name on the list answers, as before), a value whose list starts with a sensor that
 is not part of the custom telemetry -- smart fuel, which the suite computes itself, or the link

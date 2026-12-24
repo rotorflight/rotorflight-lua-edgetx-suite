@@ -77,7 +77,7 @@ end
 local function u16(p,v) p[#p+1],p[#p+2] = v & 255,(v >> 8) & 255 end
 local modules = {}
 local function api(name) if not modules[name] then modules[name] = load("tasks/msp/api/" .. name .. ".lua") end; return modules[name] end
-local lockDisabled, statusServoCount, recordFault = true, 4, nil
+local lockDisabled, statusServoCount, recordFault, ignoreReboot = true, 4, nil, false
 local rebootRequired = false
 local function status()
   local values = { sensor_status = 3, pid_profile_count = 3, control_rate_profile_count = 3,
@@ -114,6 +114,8 @@ local function pump()
   local m = table.remove(q.messages,1); if not m then return end
   q.sent[#q.sent+1] = m
   if m.command==99 then lockDisabled=m.payload[1]==1;fixtures[101]=status() end
+  -- The arming block is held in the flight controller's RAM, so a restart ends it.
+  if m.command==68 and not ignoreReboot then lockDisabled=false;fixtures[101]=status() end
   if m.command == failCommand or (legacy and m.command == 196 and #m.payload == 4) then
     if m.errorHandler then m.errorHandler(m,"error") end; return
   end
@@ -1475,6 +1477,8 @@ local contractCases=assert(loadfile("bin/wizard/contracts.lua"))()({
   setRebootRequired=function(value) rebootRequired=value;fixtures[101]=status() end,
   setLegacyMixer=function(value) legacyMixer=value end,
   setFailCommand=function(value) failCommand=value end,
+  ignoreReboot=function(value) ignoreReboot=value end,
+  lock=function(value) lockDisabled=value;fixtures[101]=status() end,
   setRecordFault=function(value) recordFault=value end,
   view=view,diagrams=diagrams,resolve=resolve
 })
