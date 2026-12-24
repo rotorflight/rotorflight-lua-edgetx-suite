@@ -148,6 +148,27 @@ do
 end
 
 W.Stubs.releaseCard()
+-- The registry names the pack's profile itself, and the flight controller has never answered for its battery configuration: the
+-- profile is written all the same, to the flight controller of the press. A pack that would need its capacity matched is
+-- only recorded.
+do
+  local world = start()
+  local w, session = world.w, _G.rfsuite.session
+  W.FC.replies[32] = nil
+  session.battery_config, session.batteryConfig, w.state.battery_config = nil, nil, nil
+  for _, pack in ipairs(w.state.batteryPick.candidates) do if pack.id == "p1300" then pack.profile = 2 end end
+  passes(world, 5)
+  expect(w.state.battery_config == nil and session.battery_config == nil, "control: no battery configuration was read")
+  world.pick("p1300", "own")
+  passes(world, 80)
+  expect(world.wire() == "profile 2, stored", "an entry's own profile is written without it", world.wire() .. ", " .. applied(world))
+  expect(storedPack(world) == "p1300" and world.reports.own == "ok", "and the pack is booked and said", tostring(storedPack(world)))
+  world.pick("p1000", "matched")
+  passes(world, 80)
+  expect(world.wire() == "profile 2, stored" and storedPack(world) == "p1000", "a pack without one is recorded and nothing is sent",
+    world.wire() .. ", card " .. tostring(storedPack(world)))
+end
+
 local checks, failures = W.counts()
 print(string.format("battery pick, last press: %d checks, %d failed", checks, failures))
 os.exit(failures == 0 and 0 or 1)

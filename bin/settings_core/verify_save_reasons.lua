@@ -110,6 +110,14 @@ group("radio preferences", function()
     check(shows(draw(), "@i18n(app.save.done_message)@"), "radio success drawn on " .. LCD_H)
     reportSave({ ok = false, preferences = true, reason = "card/path" })
     checkNotice(draw(), "card/path", "@i18n(app.pages.settings_dashboard_settings.store_write_failed)@", "radio refusal on " .. LCD_H)
+    -- Refused before the file was touched: the notice says why, and not that the card is at fault.
+    for reason, marker in pairs({ busy = expected.busy, armed = "@i18n(app.model_armed_save_blocked)@",
+      armed_unknown = expected.armed_unknown, page_changed = "@i18n(app.save.page_changed)@" }) do
+      for _, model in ipairs({ true, false }) do
+        reportSave({ ok = false, preferences = true, modelStore = model, reason = reason })
+        check(shows(draw(), marker), "the card is not blamed for " .. reason .. " on " .. LCD_H .. (model and ", model" or ", radio"))
+      end
+    end
   end
   LCD_W, LCD_H = 800, 480
 end)
@@ -256,7 +264,7 @@ group("d", function()
   check(#ended == 0, "d every run-end reason has a sentence", table.concat(ended, ", "))
   if reasons then
     local explicit = { busy = true, armed = true, payload = true, invalid_payload = true, fc_unanswered = true,
-      other_board = true, profile_changed = true, read_required = true, cancelled = true, page_changed = true, loaded_data_missing = true, read_failed = true,
+      other_board = true, profile_changed = true, read_required = true, cancelled = true, page_changed = true, armed_unknown = true, loaded_data_missing = true, read_failed = true,
       write_unconfirmed = true, write_refused = true, write_not_sent = true }
     for token, marker in pairs(mappings) do
       check(expected[token] == marker, "d explicit sentence for " .. token, marker)

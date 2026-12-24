@@ -87,6 +87,7 @@ local expected = {
   read_required = "@i18n(app.save.read_required)@",
   cancelled = "@i18n(app.save_reason.cancelled)@",
   page_changed = "@i18n(app.save.page_changed)@",
+  armed_unknown = "@i18n(widgets.dashboard.inflight_fc_arm_unknown)@",
   profile_changed = "@i18n(app.save.profile_changed)@",
   made_up_token = unknown,
   ["MSP write failed"] = unknown

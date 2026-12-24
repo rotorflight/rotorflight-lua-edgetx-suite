@@ -247,6 +247,31 @@ do
   check(ui.slotLoaded[ui.selectedRangeIndex] == true, "and the slot shown is read")
 end
 
+-- Battery and SmartFuel write the model's file first. Right after the connect it is not known yet whether the model is armed, or
+-- another save runs: the file is not touched, and the notice says that and not that the card has failed.
+for _, id in ipairs({ "setup_power_battery_page", "setup_power_smartfuel_page" }) do
+  for _, why in ipairs({ "armed_unknown", "busy" }) do
+    newWorld()
+    reopenPage(id, true)
+    run(60)
+    local ui, state = find(w.page.onSave, "ui"), Msp().getState()
+    local Changes = _G.rfsuite.require("lib/settings_core/power_card_changes.lua")
+    local known = state.armedKnown
+    ui.cardDirty, ui.dirty = true, true
+    ui.cardEdit = Changes.captureCardEdit(_G.rfsuite.session, { "consumption_warning_percentage" })
+    check(ui.cardEdit ~= nil, id .. ": the card's values are there to change (control)")
+    if why == "busy" then
+      w.mute[176] = true
+      assert(Pipeline().start({ pageId = "another page", steps = { { command = 176, payload = { 1 } } } }))
+    else state.armedKnown = false end
+    local ok, reason, store = w.page.onSave({})
+    state.armedKnown = known
+    check(ok == false and reason == why and (store == "model" or why == "busy"), id .. ": refused as " .. why, reason)
+    local said = _G.rfsuite.require("lib/settings_core/save_reasons.lua").message({ ok = false, preferences = true, modelStore = true, reason = reason })
+    check(string.find(said, "store_write_failed", 1, true) == nil, id .. ": and the card is not blamed", said)
+  end
+end
+
 -- The telemetry page's save is refused, as another one is under way: nothing was written, and what the ELRS page builds on stays.
 do
   newWorld()

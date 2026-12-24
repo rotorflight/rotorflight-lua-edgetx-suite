@@ -1399,7 +1399,7 @@ function M.new(sectionKey)
     end
     local radioDraft = ui.config
     local function saveRadio()
-      if ui.config ~= radioDraft then return false, "model_changed", "model", modelDirty and modelOk and "model" or nil end
+      if ui.config ~= radioDraft then return false, "page_changed", "radio", modelDirty and modelOk and "model" or nil end
       if not ctx.preferences.audio_events then ctx.preferences.audio_events = {} end
 
       local modelScoped = false
@@ -1537,7 +1537,9 @@ function M.new(sectionKey)
   -- the page is drawn at once.
   local drawIn = nil
   if #section.items > LONG_PAGE then
+    local follow = page.wakeup
     function page.wakeup(ctx)
+      if follow then follow(ctx) end
       if drawIn == nil then return end
       drawIn = drawIn - 1
       if drawIn > 0 then return end
