@@ -86,7 +86,7 @@
 -- board (`sentAny`). The check may carry `simulatorResponse` as any read does; without one the
 -- simulator cannot answer the read, and every checked step there ends as unanswered.
 -- `reason` is what the notice says where the answer is a "no" (lib/settings_core/save_reasons.lua).
--- A step with `readCommand` names a record whose read reply is byte-for-byte its write payload.
+-- A step with `readCommand` names a record whose read reply begins byte-for-byte with its write payload.
 -- Verify it before moving on, even if the answer to the write was lost. A profile-bound record
 -- checks MSP_STATUS both before sending the write and before reading it back.
 --
@@ -988,7 +988,8 @@ local function verifyWrite(run, index, step, payload, profile, lost)
     local expected = payload
     if skip > 0 then expected = table.move(payload, 1, #payload, skip + 1, {}) for i = 1, skip do expected[i] = 0 end end
     verifyRead(run, step.readCommand, expected, function(buf)
-      if type(buf) ~= "table" or #buf ~= #expected then return false end
+      -- A later firmware can answer fields behind these, which a shorter write leaves as they are. A shorter reply is no answer.
+      if type(buf) ~= "table" or #buf < #expected then return false end
       for i = 1, #payload do
         if buf[i + skip] ~= bit32.band(payload[i], 0xFF) then return false end
       end

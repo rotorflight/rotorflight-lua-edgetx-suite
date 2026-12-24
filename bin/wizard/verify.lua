@@ -765,6 +765,15 @@ do
   pump()
   eq(#q.sent,before+1,"trial cancellation is withheld from another controller")
   _G.rfsuite.session.mcu_id = id
+  -- The link is back and has not been read yet: the end is refused, and the log says so.
+  local link, log, warned = linkNow(), trial.log, nil
+  link.cleaned = false
+  trial.log = function(_, level, fmt, ...) if level=="warn" then warned = string.format(fmt, ...) end end
+  trial.trial = {api="esc_sensor_trial"}
+  trial:stopTrial()
+  link.cleaned, trial.log = true, log
+  check(warned and warned:find("esc_sensor_trial",1,true) and warned:find("read_required",1,true),"a refused trial cancellation is logged")
+  check(not trial.needsRelease and trial.trial==nil,"and nothing is owed for it")
 end
 -- An API version of 12.10 without #541 must use persistent three-byte writes.
 legacy=true

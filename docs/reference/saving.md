@@ -81,7 +81,8 @@ flight statistics, board alignment, GPS configuration, feature flags, pilot conf
 configuration, battery profile selection and Blackbox configuration before EEPROM. While it logs, for the
 grace period after a flight and while its flash is erased, the flight controller confirms a new Blackbox
 configuration and keeps the one it has; the save then ends as failed. Each verified record is read even
-if the page has been closed.
+if the page has been closed. The reply may be longer than the write: a later firmware can add fields behind
+the ones the suite knows, which the write leaves as they are. A shorter reply counts as not stored.
 
 If the first identity arrives after a page has received a read from an unidentified controller, the
 page reads its settings once more by itself, because the earlier read could not be tied to a

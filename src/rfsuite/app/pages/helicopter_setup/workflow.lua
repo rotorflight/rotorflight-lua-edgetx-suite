@@ -170,8 +170,10 @@ function M.attach(w)
       local api,identity=self.bus.apis[trial.api],self.runtime.pageIdentity()
       if api and identity then
         local evidence={link=self.runtime.linkNow(),id=self.identity}
-        identity.queueSessionWrite(evidence,{command=api.command,payload=api.buildPayload(2),isWrite=true,
+        local ok,reason=identity.queueSessionWrite(evidence,{command=api.command,payload=api.buildPayload(2),isWrite=true,
           client="helicopter-cleanup",ofPage=true,maxRetries=0})
+        -- Nothing is owed: the flight controller puts the wiring back by itself once nobody asks for the trial any more.
+        if not ok then self:log("warn","trial %s: its end was not sent: %s",trial.api,tostring(reason)) end
       end
     end
   end
