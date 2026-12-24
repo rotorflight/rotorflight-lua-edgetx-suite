@@ -12,6 +12,7 @@ local FILE = "RFSUITE/user/preferences."
 
 -- The card does not list the file (true: nor the temporary one beside it; "name": only the file itself); it takes no write.
 local hidden, full = false, false
+local radio, Common, prefs, ok, why
 local function hides(path)
   return hidden and string.find(path, FILE, 1, true) ~= nil and (hidden == true or string.find(path, "%.lua$") ~= nil)
 end
@@ -46,10 +47,11 @@ local function session()
   return _G.rfsuite.require("lib/preferences.lua"), _G.rfsuite.require("app/pages/settings/common.lua")
 end
 
--- The file is not listed as the tool opens, and there again when a page is saved.
+-- The file is not listed as the tool opens, and there again when a page is saved: the save alone, and a page that asks first.
+for _, asks in ipairs({ false, true }) do
 Stubs.clearCard()
-local radio = session()
-local prefs = radio.load()
+radio = session()
+prefs = radio.load()
 prefs.general.debug_level, prefs.flightlog.min_seconds = "trace", 77
 assert(radio.save(prefs))
 radio = session()
@@ -58,15 +60,18 @@ prefs = radio.load()
 hidden = false
 check(prefs.general.debug_level ~= "trace", "read while the card did not list the file: the defaults (control)", prefs.general.debug_level)
 prefs.general.color_scheme = "dark"
-local Common = _G.rfsuite.require("app/pages/settings/common.lua")
-local ready, reason = Common.radioSaveReady(prefs)
-check(ready == false and reason == "unread", "a page that writes the model's file first is told before it does", tostring(ready) .. " " .. tostring(reason))
-local ok, why = radio.save(prefs)
+if asks then
+  Common = _G.rfsuite.require("app/pages/settings/common.lua")
+  ok, why = Common.radioSaveReady(prefs)
+  check(ok == false and why == "unread", "a page that writes the model's file first is told before it does", tostring(ok) .. " " .. tostring(why))
+end
+ok, why = radio.save(prefs)
 check(ok == false and why == "unread", "not written over the settings the card lists again", tostring(ok) .. " " .. tostring(why))
 check(radio.save(prefs) == false, "nor at the second press")
 prefs = radio.load()
 check(prefs.general.debug_level == "trace" and prefs.flightlog.min_seconds == 77, "the pilot's settings are still there", prefs.general.debug_level)
 check(radio.save(prefs) == true, "read again they can be saved")
+end
 
 -- Still not listed at the first press, and there at the second. Also with the tool opened again in between.
 for _, case in ipairs({ { true }, { "name" }, { "name", true } }) do
@@ -130,6 +135,85 @@ radio = session()
 prefs = radio.load()
 put(CARD .. "lua.tmp", "return {\n  general = {\n")
 check(radio.save(prefs) == true, "a temporary file cut off does not count as settings")
+
+-- A new card, and a first save that writes its temporary file and gets no further: the rename fails, or the pass is stopped
+-- there. That file is the suite's own, and the next press stores. A settings file the card lists by then is the pilot's.
+local STOP = "stopped"
+for _, case in ipairs({ { "a rename that fails" }, { "a pass stopped" }, { "a rename that fails, the pilot's file there", true } }) do
+  Stubs.clearCard()
+  radio, Common = session()
+  prefs = radio.load()
+  prefs.general.color_scheme = "dark"
+  local move, open, close, writes = rename, io.open, io.close, false
+  _G.rename = function() return 8 end
+  if case[1] == "a pass stopped" then -- as the temporary file is closed
+    io.open = function(path, mode, ...) writes = mode == "w" return open(path, mode, ...) end
+    io.close = function(file) close(file) if writes then error(STOP, 0) end end
+  end
+  local went, stored = pcall(radio.save, prefs)
+  _G.rename, io.open, io.close = move, open, close
+  if case[1] == "a pass stopped" then ok = not went and stored == STOP else ok = went and stored == false end
+  check(ok, case[1] .. " (control)", tostring(stored))
+  check(text(CARD .. "lua") == nil and text(CARD .. "lua.tmp") ~= nil, case[1] .. ": only the temporary file is there (control)")
+  if case[2] then put(CARD .. "lua", (string.gsub(text(CARD .. "lua.tmp"), '"dark"', '"light"'))) end
+  prefs.general.debug_level = "info"
+  ok, why = Common.radioSaveReady(prefs)
+  check(ok == not case[2], case[1] .. ": ready for the next press", tostring(why))
+  ok, why = radio.save(prefs)
+  local after = radio.load().general
+  if case[2] then
+    check(ok == false and why == "unread" and after.color_scheme == "light", case[1] .. ": is not written over", after.color_scheme)
+  else
+    check(ok == true, case[1] .. ": the next press stores", tostring(why))
+    check(after.color_scheme == "dark" and after.debug_level == "info", case[1] .. ": both values are on the card", after.debug_level)
+  end
+end
+
+-- The settings were read from the temporary file, which could not take its name. A save goes through, also with an older
+-- former file beside it. And where that file takes its name during a save whose own write then fails, the next press stores.
+for _, case in ipairs({ { "read from the temporary file" }, { "with the former file beside it", former = true },
+  { "and a save that fails once", fails = true } }) do
+  Stubs.clearCard()
+  radio = session()
+  prefs = radio.load()
+  prefs.general.debug_level = "trace"
+  assert(radio.save(prefs))
+  local stored = text(CARD .. "lua")
+  _G.del(CARD .. "lua")
+  put(CARD .. "lua.tmp", stored)
+  if case.former then put(CARD .. "ini", "[general]\ndebug_level=info\n") end
+  radio = session()
+  local move = rename
+  _G.rename = function() return 8 end
+  prefs = radio.load()
+  _G.rename = move
+  check(prefs.general.debug_level == "trace" and prefs.absentAtLoad == "temporary", case[1] .. " (control)", tostring(prefs.absentAtLoad))
+  prefs.general.color_scheme = "dark"
+  if case.fails then
+    full = true
+    ok, why = radio.save(prefs)
+    full = false
+    check(ok == false and text(CARD .. "lua") == stored, case[1] .. ": the file has its name by then (control)", tostring(why))
+  end
+  ok, why = radio.save(prefs)
+  check(ok == true, case[1] .. ": stored", tostring(why))
+  local after = radio.load().general
+  check(after.debug_level == "trace" and after.color_scheme == "dark", case[1] .. ": all values are on the card", after.color_scheme)
+end
+
+-- A write that comes back short and is taken off the card again: nothing of it is there, and what appears later is the pilot's.
+Stubs.clearCard()
+radio = session()
+prefs = radio.load()
+local size = fstat
+_G.fstat = function(path, ...) local info = size(path, ...) if info and string.find(path, "%.tmp$") then info.size = info.size - 1 end return info end
+local disposition
+ok, why, disposition = radio.save(prefs)
+_G.fstat = size
+check(ok == false and disposition == "refused" and text(CARD .. "lua.tmp") == nil, "a short write is taken off the card and answers refused", tostring(disposition))
+put(CARD .. "ini", "[general]\ndebug_level=trace\n")
+ok, why = radio.save(prefs)
+check(ok == false and why == "unread", "and a former file that appears then is not written over", tostring(why))
 
 -- A card without the file, new: written, and written again.
 Stubs.clearCard()

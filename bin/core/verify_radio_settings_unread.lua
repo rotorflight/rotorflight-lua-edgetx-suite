@@ -500,7 +500,7 @@ local function problems(c)
   local mayRefuse = c.faultKind ~= nil or c.stop ~= nil
   for i, a in ipairs(c.answers) do
     local tag = string.format("save %d (%s, %.1f s)", i, a.by, a.at / 100)
-    local inFault = c.declaredFault and (c.declaredFault == "load" or a.at < 1000)
+    local inFault = c.declaredFault and a.at < 1000
     if a.ok then
       if c.pilot and not a.kept then add(tag .. " wrote over the pilot's values", true, inFault) end
     else

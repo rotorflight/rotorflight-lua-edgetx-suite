@@ -788,24 +788,30 @@ function Store:serialize(tbl)
 end
 
 --- Is there a store on the card by now, for a caller that found none when it loaded? The file, the former one beside it, or a
---- save that stopped before its rename; one cut off while it was written is none. `ownTemporary`: what the caller holds came
---- from that temporary file, so only the other two count.
+--- save that stopped before its rename; one cut off while it was written is none. `ownTemporary`: the temporary file and what
+--- the caller holds are the same store, so only the real name counts: a load takes the temporary file before the former one.
 function Store:appeared(path, ownTemporary)
+  if hasContent(path) then return true end
+  if ownTemporary then return false end
   local former = M.legacyPath(path)
   if former ~= path and hasContent(former) then
     self.legacyGone[former] = nil -- the next load reads it
     return true
   end
-  return hasContent(path) or not ownTemporary and currentForm(path) ~= nil
+  return currentForm(path) ~= nil
 end
 
 --- Writes the store. The new content goes to a temporary name and then takes the real one, so
 --- a reader never sees a half-written file and a card that fills up loses the temporary rather
 --- than the store. Errors are returned and logged, never swallowed.
 --- `opts.body` is the file's text where the caller has made it already.
+--- `opts.placed(name)` is told at once what this save changes on the card, for a caller that keeps in mind where its values
+--- stand: "file" where the store under the temporary name has taken its own, "temporary" from the moment that name is
+--- written, nil where it is off the card again.
 function Store:save(path, tbl, opts)
   local emit = sinkFor(opts)
   local body = opts and opts.body or self:serialize(tbl)
+  local placed = opts and opts.placed
 
   local tmp = path .. TMP_SUFFIX
   local atomic = canRename()
@@ -823,6 +829,7 @@ function Store:save(path, tbl, opts)
       emit("error", "%s: holds the store and could not be renamed to %s", tostring(tmp), tostring(path))
       return false, "rename", "refused"
     end
+    if form and placed then placed("file") end
   end
 
   local f, err = io.open(target, "w")
@@ -832,15 +839,14 @@ function Store:save(path, tbl, opts)
     -- behind the write that do not say so cannot tell: the new file may stand complete under its temporary name.
     return false, err or "io", "refused"
   end
+  if atomic and placed then placed("temporary") end
   local wrote, writeErr = io.write(f, body)
   io.close(f)
   -- The last part reaches the card only with the close, which does not say whether it did. The directory does.
   if wrote and type(fstat) == "function" and listedSize(target) ~= #body then wrote, writeErr = nil, "short write" end
 
   if not wrote then
-    if atomic and fileExists(tmp) then
-      removeFile(tmp)
-    end
+    if atomic and fileExists(tmp) and removeFile(tmp) and placed then placed(nil) end
     emit("error", "%s: could not be written: %s", tostring(target), tostring(writeErr or "short write"))
     return false, writeErr or "write", atomic and not fileExists(tmp) and cardAnswers() and "refused" or nil
   end

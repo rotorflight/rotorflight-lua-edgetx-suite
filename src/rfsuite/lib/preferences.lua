@@ -413,8 +413,9 @@ function M.load()
   --                 broken gets none: it will not read any better later, and a save repairs it.
   --   absentAtLoad  no file was found: a fresh card, or one that did not list the file just now. Such
   --                 a table is saved as long as the card still has none; the dashboard reads the file again
-  --                 once the card lists it with content (widgets/dashboard/runtime.lua). "temporary": read
-  --                 from the temporary file of a save, which could not take the real name.
+  --                 once the card lists it with content (widgets/dashboard/runtime.lua). "temporary": what
+  --                 stands under the temporary name is this table's, read from there or put there by a save
+  --                 of it that did not get further (M.save below).
   if info.unread then
     prefs.loadError = "the file could not be read"
   elseif info.error and string.find(info.error, "CPU limit", 1, true) then
@@ -488,9 +489,14 @@ function M.save(prefs)
   if why then return false, why, "refused" end
   ensureUserDir(path)
 
-  local ok, err, disposition = store:save(path, prefs)
-  -- Only a write that went through makes the file under the real name ours. After any other the new one stands under its
-  -- temporary name at most, and what the card lists later is the pilot's.
+  -- The mark follows the card as the save goes, not behind it, since a pass can be stopped in between. The settings read from
+  -- the temporary file are read from the file once that has taken its name, and a temporary file this save writes is no
+  -- pilot's. What the card lists under the real name later still is.
+  local mark = prefs.absentAtLoad
+  local ok, err, disposition = store:save(path, prefs, mark and { placed = function(name)
+    if name == "file" and mark == "temporary" then mark = nil end
+    prefs.absentAtLoad = mark and (name == "temporary" and name or mark)
+  end })
   if ok then prefs.absentAtLoad = nil end
   if not ok then
     logD("Preferences.save: FAILED to write %s: %s", path, tostring(err))
