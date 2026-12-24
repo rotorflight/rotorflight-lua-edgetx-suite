@@ -56,6 +56,8 @@ return {
       ended_title = "Live adjustment ended",
       ended_message = "The link was lost for a moment.",
       lapsed_message = "The radio and the flight controller were out of touch for a few seconds. The flight controller moves the servos itself again.",
+      unconfirmed_title = "Live adjustment not started",
+      unconfirmed_message = "The flight controller did not confirm it. Check the connection and press * again.",
     },
     save = {
       rebooting = "Restarting the flight controller...",

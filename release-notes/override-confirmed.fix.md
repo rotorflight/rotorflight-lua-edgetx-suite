@@ -1,0 +1,1 @@
+- **`*` on a setup page is shown as on once the flight controller has confirmed it (`app/pages/lib/live_override`)**

@@ -302,13 +302,18 @@ for _, page in ipairs({ PAGES[1], PAGES[4] }) do
   for line = 1, 400 do
     if not switchOn(page) then bad = "not on again behind line " .. line break end
     step(7)
+    local offBefore = board.off
     local override = find(w.page.onSave, "ui").override
-    local reached = stoppedAt(line, function() override:disable(w.queue) end)
+    -- Yes to "switch it off?", as the pilot gives it.
+    w.confirm = nil
+    w.page.onStar({ requestRebuild = function() end })
+    step(2)
+    local reached = stoppedAt(line, assert(w.confirm and (w.confirm.confirm or w.confirm.onConfirm), "not asked"))
     local drawn = Stubs.lvgl.trees
     step(3)
     local on = board.on
     step(25)
-    if reached and line < 4 and isOn() then -- stopped before it had begun: nothing has gone out
+    if reached and isOn() and board.off == offBefore then -- stopped before it had begun: nothing has gone out
       override:disable(w.queue)
       step(12)
     elseif isOn() or anyHeld() or board.on ~= on or override.ended or Stubs.lvgl.trees == drawn then bad = line break end
@@ -345,6 +350,142 @@ for _, page in ipairs({ PAGES[1], PAGES[4] }) do
   end
   check(switchOn(page), page.id .. ": it goes on behind a lost first answer")
   check(step(secondsOf(12), function() return not held(page) or not isOn() end) == nil, page.id .. ": and stays on")
+  done()
+end
+
+-- The page shows the override as on once the flight controller has acknowledged it for every input, and not before.
+local function shown()
+  local found = false
+  local function look(node)
+    if type(node) ~= "table" or found then return end
+    if type(node.text) == "string" and string.sub(node.text, -2) == " *" then found = true return end
+    for _, child in pairs(node) do look(child) end
+  end
+  look(Stubs.lvgl.trees[#Stubs.lvgl.trees])
+  return found
+end
+for _, page in ipairs(PAGES) do
+  for _, firmware in ipairs({ "master", "4.6.0" }) do
+    local name = page.id .. ", " .. firmware
+    world(page, firmware, 40)
+    local ui = find(w.page.onSave, "ui")
+    press()
+    local early, live
+    local seen = step(100, function()
+      if shown() and not held(page) then early = true end
+      -- Changed while it is being switched on: that value waits, too.
+      if isOn() and not live then page.change(ui) ui.dirty = true live = board.live end
+      if live and board.live > live and not shown() then early = true end
+      return shown()
+    end)
+    check(seen and not early, name .. ": shown as on once it is, and nothing goes live before", seen)
+    check(live and step(60, function() return board.live > live end), name .. ": then the change goes out")
+    done()
+
+    -- The question whether the firmware lets it end is answered, the override itself is not.
+    world(page, firmware)
+    local answer = FC.dynamicReply
+    FC.dynamicReply = function(cmd, data)
+      local reply = answer(cmd, data)
+      if board.on > 0 and (cmd == OVERRIDE or cmd == SERVOS) then board.loseNext = true end
+      return reply
+    end
+    press()
+    early = nil
+    local told = step(150, function()
+      if shown() then early = true end
+      return view() == "notice"
+    end)
+    check(told and not early and not isOn(), name .. ": not acknowledged, it is never shown as on, and that is said", told)
+    step(100)
+    check(not anyHeld(), name .. ": and it is released, as it may have been taken")
+    done()
+
+    -- Nor is the question.
+    world(page, firmware)
+    w.mute[OVERRIDE], w.mute[SERVOS] = true, true
+    press()
+    told = step(150, function() return view() == "notice" end)
+    check(told and not isOn() and board.on == 0, name .. ": the question not answered, it is not switched on, and that is said", told)
+    w.mute = {}
+    step(40)
+    check(switchOn(page) and step(30, shown) and view() ~= "notice", name .. ": and it can be switched on again, which the page shows")
+    done()
+  end
+end
+
+-- The answer that confirms it is handled, and the pass is stopped at each line of that in turn: the queue hands it in again, and
+-- the page shows the override as on.
+do
+  local page, lines, bad = PAGES[4], 0, nil
+  world(page, "master")
+  for line = 1, 200 do
+    if isOn() then press() step(20) end
+    press()
+    local function current()
+      local message = w.queue.currentMessage
+      return message and message.command == SERVOS and #message.payload == 4 and message.payload[1] == 0 and message.__sentAt and message
+    end
+    board.rtt = 60
+    if not step(80, function() return current() end) then bad = "no answer to stop at line " .. line break end
+    step(3) -- the layout the start asked for is drawn, so nothing but the answer asks for the next one
+    local message = current()
+    if not message then bad = "answered before it could be stopped at line " .. line break end
+    local reached = stoppedAt(line, function() message.processReply(message, {}) end)
+    step(2)
+    board.rtt = 0
+    if not step(30, shown) then bad = line break end
+    if not reached then break end
+    lines = line
+  end
+  check(lines > 5 and bad == nil, page.id .. ": shown as on where the answer is stopped at any of its lines", bad or lines)
+  done()
+end
+
+-- Something comes between the write and its answer: the queue is emptied, twice in one pass as the runtime does it for an armed
+-- model, or the link is away for a moment. On firmware that holds for good, nothing may stay held behind a page that says "off".
+for _, page in ipairs({ PAGES[1], PAGES[4] }) do
+  for _, between in ipairs({ "queue", "link" }) do
+    for _, passes in ipairs(between == "queue" and { 1 } or { 1, 4, 12 }) do
+      world(page, "4.6.0")
+      board.rtt = 80
+      press()
+      local taken = step(120, function() return board.on > 0 end)
+      if between == "queue" then
+        w.queue:clear()
+        w.queue:clear()
+      else
+        w.linkDown = true
+        w.forget()
+        step(passes)
+        w.linkDown = false
+      end
+      board.rtt = 0
+      step(250)
+      local open = pageOpen() and samePage()
+      local on = open and isOn()
+      check(taken and (on and shown() and held(page) or not on and not anyHeld()),
+        page.id .. ": " .. between .. " for " .. passes .. " passes before the answer: held and shown, or neither",
+        "taken " .. tostring(taken) .. ", page " .. tostring(open) .. ", on " .. tostring(on) .. ", held " .. tostring(anyHeld()))
+      done()
+    end
+  end
+end
+
+-- While the model is armed nothing that is queued goes out. An override is not given up then: its release would be lost.
+do
+  local page = PAGES[4]
+  world(page, "4.6.0")
+  switchOn(page)
+  local state, off = Msp().getState(), board.off
+  state.lastArmed = true
+  check(isOn() and w.queue:isProcessed(), page.id .. ": armed, it is not taken for ended, and no release is put in")
+  state.lastArmed = false
+  step(10)
+  check(isOn() and board.off == off, page.id .. ": and it goes on behind that")
+  press()
+  step(20)
+  check(not isOn() and not anyHeld(), page.id .. ": where * lets go")
   done()
 end
 

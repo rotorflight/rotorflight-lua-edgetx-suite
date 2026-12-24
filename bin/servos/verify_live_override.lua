@@ -23,8 +23,8 @@ system = { getVersion = function() return { simulation = false } end }
 
 local queue = { messages = {}, busy = false }
 function queue:isProcessed() return not self.busy end
--- Writes stay unanswered here, but for the question whether the firmware lets an override end by itself: no, as 4.6.0 says.
--- Firmware that does is driven by bin/msp/verify_override_lapses.lua.
+-- Writes stay unanswered here, but for those that switch the override on, and the question whether the firmware lets an
+-- override end by itself: no, as 4.6.0 says. Firmware that does is driven by bin/msp/verify_override_lapses.lua.
 function queue:add(message)
   if message.completeOnErrorReplyAttempt then
     message.__errorReply = message.command == 196
@@ -32,6 +32,7 @@ function queue:add(message)
     return true
   end
   self.messages[#self.messages + 1] = message
+  if message.command == 196 and message.sendIf then message.processReply(message, {}) end
   return true
 end
 local function clearQueue() queue.messages = {}; queue.busy = false end

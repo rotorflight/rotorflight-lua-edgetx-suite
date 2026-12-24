@@ -243,7 +243,7 @@ function M.build(ctx)
   -- does after every rebuild, and the rotary reaches the others), and one holding the focus keeps
   -- EXIT from the tool, so the page could not be left until the rotary was turned.
   local locked = overrideActive()
-  if locked then
+  if locked and ui.override:confirmed() then
     displayTitle = displayTitle .. " *"
   end
   -- The header reads its actions when the page is built. The first edit takes the * away, so the

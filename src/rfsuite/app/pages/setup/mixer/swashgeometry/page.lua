@@ -287,7 +287,7 @@ function M.build(ctx)
   local i18n = ctx.i18n
 
   local displayTitle = getBaseTitle()
-  if overrideActive() then
+  if ui.override and ui.override:confirmed() then
     displayTitle = displayTitle .. " *"
   end
 

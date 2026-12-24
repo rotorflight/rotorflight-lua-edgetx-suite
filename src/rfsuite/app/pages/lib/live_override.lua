@@ -115,6 +115,14 @@ function M.new(opts)
   }, Override)
 end
 
+-- The page is drawn anew once the override is off. Given up last, so that a pass stopped before it leaves it to the next one.
+local function redraw(self)
+  local refresh = self.refresh
+  if not refresh then return end
+  refresh()
+  self.refresh = nil
+end
+
 -- What lets go has to arrive: a release, and the values that are taken back. Where the link falls before they are out, the queue
 -- drops them with everything else of that link (Queue:dropBefore) and tells it here, and they are put in once more. They then
 -- wait for the same flight controller; another one does not get them. Not where the queue is emptied for an armed model.
@@ -151,11 +159,23 @@ local function queueInput(self, at, value, sendIf, inFront)
     sendIf = sendIf,
     timeout = timed and self.hold * REPLY_PART or nil,
     processReply = function(message)
-      if not timed then return end
+      if not sendIf or self.held ~= held then return end
       -- Counted from when it was sent: the flight controller has taken it no earlier.
       local now = M.now()
       held[at] = message.__sentAt or now
       self.resumeAt = now + (now - held[at])
+      if not self.shown and self:confirmed() then
+        log("info", "confirmed by the flight controller")
+        if self.refresh then self.refresh() end
+        self.shown = true -- last: an answer that is stopped before this is handled once more
+      end
+    end,
+    errorHandler = function(_, reason)
+      -- A renewal that fails is made up for by the next one, or the time runs out.
+      if not sendIf or reason == "withheld" or self.held ~= held or held[at] then return end
+      -- Only noted here: the queue may be about to be emptied, and a release that is put in now would go with the rest (isOn).
+      log("warn", "input %d not confirmed by the flight controller (%s)", self.inputs[at], tostring(reason))
+      self.unanswered = at
     end
   }
   if not sendIf then return gate.queueSessionRelease(identity, throughLoss(message)) end
@@ -180,6 +200,16 @@ local function oldest(self)
     if from == nil or since < from then at, from = i, since end
   end
   return at, M.now() - from
+end
+
+--- Has the flight controller acknowledged the override for every input? Until then the page does not show it as on, and
+--- nothing is sent live: the outputs may still follow the sticks.
+function Override:confirmed()
+  if not self.active then return false end
+  for i = 1, #self.inputs do
+    if not self.held[i] then return false end
+  end
+  return true
 end
 
 --- Has the time run out? The flight controller has let go then, or does so at any moment, and a write that went out now would
@@ -211,8 +241,10 @@ function Override:enable(queue, readyCheck, refresh)
   if not identity or not self.time then return false end
   local admission = {}
   self.admission = admission
-  local function refuse()
+  local function refuse(reason)
     if self.admission ~= admission then return end
+    -- Not answered is said; that the page has to be read again shows on the page itself.
+    if reason == "fc_unanswered" or reason == "max_retries" then self.ended = "unconfirmed" end
     self.admission = nil
     if refresh then refresh() end
   end
@@ -226,7 +258,7 @@ function Override:enable(queue, readyCheck, refresh)
     if self.admission ~= admission or not readyCheck() then refuse(); return end
     self.retired, self.releasing = nil, nil
     self.identityGate, self.overrideIdentity, self.refresh = gate, identity, refresh
-    self.timed, self.held, self.since, self.out = timed, {}, M.now(), nil
+    self.timed, self.held, self.since, self.out, self.shown, self.unanswered = timed, {}, M.now(), nil, nil, nil
     -- One that does not say who it is is asked again and again, and each time the queue waits some seconds for nothing.
     self.hold = (identity.id == nil and self.time.MOST_MS or self.time.holdFor(answerTook)) / 1000
     self.liveGuard = function()
@@ -263,7 +295,7 @@ function Override:enable(queue, readyCheck, refresh)
       end,
       errorHandler = function(_, reason)
         if self.admission == admission then log("warn", "on: not answered (%s), override not sent", tostring(reason)) end
-        refuse()
+        refuse(reason)
       end
     })
     if not asked then refuse() end
@@ -271,14 +303,6 @@ function Override:enable(queue, readyCheck, refresh)
   admission.asked = true
   if not accepted then refuse() end
   return accepted == true
-end
-
--- The page is drawn anew once the override is off. Given up last, so that a pass stopped before it leaves it to the next one.
-local function redraw(self)
-  local refresh = self.refresh
-  if not refresh then return end
-  refresh()
-  self.refresh = nil
 end
 
 function Override:disable(queue)
@@ -305,13 +329,22 @@ function Override:isOn()
   end
   local runtime = _G.__rfsuite_msp_runtime_module
   local state = runtime and runtime.getState and runtime.getState()
+  -- Nothing goes out while the model is armed, a release neither.
+  if state and state.lastArmed == true then return true end
   if self.releasing then
     self:disable(state and state.queue)
     redraw(self)
     return false
   end
   local lapsed = self:lapsed()
-  if not lapsed and self.liveGuard and self.liveGuard() then return true end
+  if not lapsed and self.liveGuard and self.liveGuard() then
+    if not self.unanswered or self.held[self.unanswered] then return true end
+    -- Switched on, and the flight controller did not say yes. It may have taken the write all the same, so it is released.
+    self.ended = "unconfirmed"
+    self:disable(state and state.queue)
+    redraw(self)
+    return false
+  end
   local link = state and state.link
   local up = link and link.up and link.cleaned
   if not lapsed and not up then return true end
@@ -331,8 +364,12 @@ end
 --- For the page's getViewState while `ended` stands: an override that has ended by itself is said once, until the pilot has
 -- read it. What was changed on the page is still there behind it.
 function Override:notice()
-  local message = self.ended == "lapsed" and "@i18n(app.live_override.lapsed_message)@" or "@i18n(app.live_override.ended_message)@"
-  return "notice", "@i18n(app.live_override.ended_title)@", message, function()
+  local title, message = "@i18n(app.live_override.ended_title)@", "@i18n(app.live_override.ended_message)@"
+  if self.ended == "lapsed" then message = "@i18n(app.live_override.lapsed_message)@" end
+  if self.ended == "unconfirmed" then
+    title, message = "@i18n(app.live_override.unconfirmed_title)@", "@i18n(app.live_override.unconfirmed_message)@"
+  end
+  return "notice", title, message, function()
     self.ended = nil
     if self.page then self.page.refresh() end
   end
@@ -498,7 +535,10 @@ function M.press(ui, page, text, uncertainText)
     if not current() then return end
     -- Yes answers what was asked: the override can have ended while the question stood, and is not switched on for that.
     if on then
-      if self.active then self:disable(queueNow()) end
+      if self.active then
+        self:disable(queueNow())
+        return redraw(self)
+      end
     -- Asked again: Yes comes later than the press, and the page may have changed since.
     elseif not self.active and page.canStart() then
       self:enable(queueNow(), function() return current() and page.canStart() end, self.page.refresh)
@@ -513,7 +553,7 @@ function Override:live()
   if not self:isOn() then return end
   local queue = queueNow()
   if not queue then return end
-  if page.ui.dirty then
+  if page.ui.dirty and self:confirmed() then
     self:tick(page.spec.shown(), function(values, guard)
       if not queue:isProcessed() or not page.spec.canSend() then return false end
       -- A lost answer must not hold the queue for longer than the override lasts.
