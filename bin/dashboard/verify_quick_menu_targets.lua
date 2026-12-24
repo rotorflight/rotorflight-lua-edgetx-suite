@@ -58,7 +58,7 @@ _G.loadScript = function(path)
 end
 _G.getTime = function() return 0 end
 _G.LCD_W, _G.LCD_H = 800, 480
-_G.lcd = { sizeText = function(s) return #s * 10, 20 end, RGB = function(r) return r end, exitFullScreen = function() end }
+_G.lcd = { sizeText = function(s, font) return #s * 10, font == _G.MIDSIZE and 36 or 20 end, RGB = function(r) return r end, exitFullScreen = function() end }
 for i, name in ipairs({ "CENTER", "LEFT", "RIGHT", "SMLSIZE", "MIDSIZE", "DBLSIZE", "WHITE", "BLACK" }) do _G[name] = i end
 
 local function world(style, quickMenu)
@@ -150,6 +150,14 @@ local function menuCases()
   same(#press, 4, "all four are drawn")
   same(at, "15,80 407,80 15,180 407,180", "row by row, without a gap")
   check(texts["@i18n(app.modules.flight_tuning.name)@"] == true, "the card shows the area under the name")
+  local nodes, name, below = {}, nil, nil
+  Menu.build(nodes, widget)
+  for i = 1, #nodes do
+    if nodes[i].text == "@i18n(app.modules.governor.name)@" then name = nodes[i] end
+    if nodes[i].text == "@i18n(app.modules.flight_tuning.name)@" then below = nodes[i] end
+  end
+  local lineH = select(2, _G.lcd.sizeText("Ag", name.font))
+  check(below.y >= name.y + lineH, "and clear of it", below.y .. " under " .. name.y .. " + " .. lineH)
   press[2]()
   same(asked[1], PIDS .. " visit", "the card opens the page itself, as a visit")
   Views.navigate(widget, "openTool:flight_log")
@@ -327,6 +335,7 @@ local MUTANTS = {
   { file = "widgets/dashboard/views.lua", from = "if id ~= nil and not landingOffered(widget, id) then", to = "if false then" },
   { file = "widgets/dashboard/fullscreen_menu.lua", from = "local sub = entry.detail", to = "local sub = nil" },
   { file = "widgets/dashboard/fullscreen_menu.lua", from = "if entry.page ~= nil then return Tree.why(widget, entry.page) == nil end", to = "" },
+  { file = "widgets/dashboard/fullscreen_menu.lua", from = "subY = top + lineH", to = "" },
   { file = "widgets/dashboard/menu_roll_sources.lua", from = "if entry.page ~= nil then return Tree.why(widget, entry.page) end", to = "" },
   { file = "widgets/dashboard/quick_menu_order.lua", from = 'string.sub(id, -5) == "_page" and ', to = "" },
   { file = "widgets/dashboard/menu_tree.lua", from = "return targets == nil or targets[id] ~= nil", to = "return targets ~= nil and targets[id] ~= nil" },

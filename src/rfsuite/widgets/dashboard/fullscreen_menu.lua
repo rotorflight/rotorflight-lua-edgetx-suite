@@ -918,11 +918,19 @@ local function cardStyle(widget, t)
       }
       if type(sub) == "string" and sub ~= "" then
         local top = y + math.floor((h - fontH - smallH)/2) + btnTextOffY
+        local subY = top + fontH + (isLarge and 8 or 2)
+        if isLarge then
+          -- By the height the firmware lays the lines out in: a name with a descender reaches below `fontH`
+          -- there, into the line under it.
+          local lineH = Look.lineHeight(titleFont, fontH)
+          top = y + math.max(0, math.floor((h - lineH - Look.lineHeight(SMLSIZE, smallH)) / 2))
+          subY = top + lineH
+        end
         children[#children+1] = {
           type = "label", x=x, y=top, w=w, text=name, color=colors.text, align=CENTER, font=titleFont
         }
         children[#children+1] = {
-          type = "label", x=x, y=top + fontH + (isLarge and 8 or 2), w=w, text=sub, color=colors.muted, align=CENTER, font=SMLSIZE
+          type = "label", x=x, y=subY, w=w, text=sub, color=colors.muted, align=CENTER, font=SMLSIZE
         }
       else
         children[#children+1] = {
