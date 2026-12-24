@@ -16,11 +16,16 @@ local Api = {
 }
 
 function Api.parse(buf)
-  if type(buf) ~= "table" or #buf < 8 then return nil end
+  if type(buf) ~= "table" or #buf < 11 then return nil end
   return {
     state = buf[1],
     cellCount = buf[2],
+    capacity = buf[3] | (buf[4] << 8),
+    capacityUsed = buf[5] | (buf[6] << 8),
     voltage = (buf[7] | (buf[8] << 8)) / 100,
+    current = (buf[9] | (buf[10] << 8)) / 100,
+    chargeLevel = buf[11],
+    batteryProfile = buf[12], -- nil before MSP API 12.09
   }
 end
 
