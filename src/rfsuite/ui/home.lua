@@ -4879,8 +4879,11 @@ function M.run(event, touchState)
 
           -- The dashboard widget's rule, from the same file: the sensor, the count set on the flight
           -- controller, the one it detected, and a guess from the pack voltage last.
-          ts.batteryCellCount, ts.batteryCellSource = loadModule("lib/pack_cells.lua").resolve(
-            Sensors.getValue("battery_cell_count"), vbatReading, ts.batteryCellCount, ts.batteryCellSource, ts.armed == true)
+          local packCells = loadModule("lib/pack_cells.lua")
+          if packCells then
+            ts.batteryCellCount, ts.batteryCellSource = packCells.resolve(Sensors.getValue("battery_cell_count"),
+              vbatReading, ts.batteryCellCount, ts.batteryCellSource, ts.armed == true)
+          end
 
           if type(armFlagsValue) == "number" then
             if type(bit32) == "table" and type(bit32.btest) == "function" then
@@ -4995,6 +4998,10 @@ function M.run(event, touchState)
         state.telemetryState.consumedMah = nil
         state.telemetryState.batteryCellCount = nil
         state.telemetryState.batteryCellSource = nil
+        -- The flight controller's count goes with it: this is also a pack taken off with the link up, and
+        -- no reading of its voltage is taken from here on.
+        local session = _G.rfsuite and _G.rfsuite.session
+        if session then session.boardCells, session.boardCellsWanted = nil, nil end
         state.telemetryState.rss1 = nil
         state.telemetryState.rss2 = nil
         state.telemetryState.tpwr = nil

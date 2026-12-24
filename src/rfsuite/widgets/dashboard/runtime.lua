@@ -4465,8 +4465,11 @@ readTelemetry = function(state, audioState)
   -- differs from it holds the gate's first opening for the sensor's answer (updateVoltageThemeConfig).
   -- Logged when the count or its source changes, never per pass.
   local cellsBefore, cellSourceBefore = state.batteryCellCount, state.batteryCellSource
-  local cells, cellSource = PackCells.resolve(getSensor("battery_cell_count"), voltageValue, cellsBefore,
-    cellSourceBefore, state.armed == true)
+  local cells, cellSource = cellsBefore, cellSourceBefore
+  if PackCells then
+    cells, cellSource = PackCells.resolve(getSensor("battery_cell_count"), voltageValue, cellsBefore,
+      cellSourceBefore, state.armed == true)
+  end
   setField("batteryCellCount", cells)
   state.batteryCellSource = cellSource
   if cellSource == "sensor" then state.cellSensorCount = cells end
@@ -4857,7 +4860,8 @@ function Runtime.new(zone, options)
 
     local voltage = tonumber(state and state.voltage)
     if type(voltage) == "number" and voltage > 0 then
-      local implied = requireModule("lib/pack_cells.lua").guess(voltage, batteryConfig)
+      local packCells = requireModule("lib/pack_cells.lua")
+      local implied = packCells and packCells.guess(voltage, batteryConfig) or 0
       if implied > 0 then return implied, true end
     end
 

@@ -100,8 +100,10 @@ service widget and a tool hosted by the dashboard all use the same event runtime
    answered. One request at a time with a single 2 s attempt. An answer without a usable count -- the
    flight controller has not detected the pack yet, or its count is too low for the voltage -- is asked
    again like no answer, after 1 s and then after a pause that doubles, up to 60 s. An arm does not end
-   it: it goes on after the disarm. The count, `session.boardCells`, goes with the pack (a voltage under
-   3 V while disarmed) and as a new session begins, and stays through a link loss in flight.
+   it: it goes on after the disarm. The count, `session.boardCells`, stays through a link loss in flight.
+   It is dropped while disarmed when the voltage is none of a pack or does not fit the count, as a new
+   session begins, when the connect tasks are run again after a restart, and when another battery profile
+   is active.
 4. **`telemetry_bg`.** This runs while the link is held up. In the widget context the full pass
    waits until `onconnect` has finished, and until the armed state is known, unless the craft is
    armed. The wait exists because of the

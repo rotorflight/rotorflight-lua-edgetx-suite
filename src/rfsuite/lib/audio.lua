@@ -1388,8 +1388,7 @@ end
 -- true  the pack is not full: its voltage per cell is below the flight controller's full-cell
 --       voltage less `events.pack_not_full_margin` millivolts
 -- false the pack was judged full
--- nil   not judged yet, or not to be judged on this connection: the craft armed while the cell count
---       was still a guess
+-- nil   not judged yet, or not to be judged on this connection: the craft was armed first
 --
 -- Nothing is judged until everything it needs is there -- a pack voltage, a cell count and a
 -- battery configuration to take the full-cell voltage from -- so a missing piece costs a pass
@@ -1427,13 +1426,16 @@ function Audio.packNotFull(state, memo, events)
     return nil
   end
 
-  -- A count guessed from the pack voltage (lib/pack_cells.lua) takes the pack for a full one, so it
-  -- cannot say whether it is. The flight controller's own count is on its way then. Once the craft is
-  -- armed the question is closed for this connection: a pack under load answers another one.
-  if state.batteryCellSource == "voltage" and (tonumber(bc.batteryCellCount) or 0) <= 0 then
-    memo.packJudged = state.armed == true
+  -- Once the craft is armed the question is closed for this connection, also where the link came back in
+  -- flight: a pack under load, or flown for a while, says nothing about the one that was plugged in.
+  if state.armed == true then
+    memo.packJudged = true
     return nil
   end
+
+  -- A count guessed from the pack voltage (lib/pack_cells.lua) takes the pack for a full one, so it
+  -- cannot say whether it is. The flight controller's own count is on its way then.
+  if state.batteryCellSource == "voltage" and (tonumber(bc.batteryCellCount) or 0) <= 0 then return nil end
 
   -- Full cell voltage, not Max: Max is the top of a cell's range, which the flight controller
   -- uses to detect the cell count (4.30 V by default, above what a charged pack reads). Full is

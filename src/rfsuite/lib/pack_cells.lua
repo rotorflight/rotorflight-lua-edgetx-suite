@@ -13,9 +13,11 @@
 --              comes at 2.92 V. So it is a stopgap, and `session.boardCellsWanted` asks for the read.
 local M = {}
 
--- Below this no pack is there: the flight controller drops its count under the same voltage
--- (`vbatnotpresentcellvoltage`, 3.00 V by default).
+-- The flight controller's `vbatnotpresentcellvoltage` at its default. It takes a voltage for a pack from
+-- here up to its highest cell voltage and again above twice this; the 5 V of USB in between are none.
 local NO_PACK_VOLTS = 3.0
+-- Outside these a count belongs to another pack: no cell has such a voltage.
+local CELL_MIN_VOLTS, CELL_MAX_VOLTS = 2.5, 4.5
 
 -- Volts from any encoding the battery configuration is kept in: volts (4.2), decivolts (42),
 -- centivolts (420), millivolts (4200).
@@ -33,11 +35,18 @@ function M.guess(voltage, config)
   return math.floor(voltage / cellVolts(config and config.vbatmaxcellvoltage, 4.2) + 0.5)
 end
 
+local function packThere(voltage, config)
+  return voltage > 2 * NO_PACK_VOLTS
+    or voltage >= NO_PACK_VOLTS and voltage <= cellVolts(config and config.vbatmaxcellvoltage, 4.2)
+end
+
 --- Whether the flight controller's count can be used for this voltage. It counts 1 where no count's
 --- range holds the voltage (a 12S pack charged above its highest cell voltage), and a line for one cell
---- would never be reached. So a count under the guess for the same voltage is refused.
+--- would never be reached. So a count under the guess for the same voltage is refused. One far too
+--- high is the last pack's: of the few volts a backup supply leaves on the meter, or of a pack changed
+--- while nothing here ran.
 function M.plausible(cells, voltage, config)
-  return cells > 0 and cells >= M.guess(voltage, config)
+  return cells > 0 and cells >= M.guess(voltage, config) and voltage >= cells * CELL_MIN_VOLTS
 end
 
 --- The count to use now, and its source.
@@ -53,14 +62,15 @@ function M.resolve(sensed, voltage, held, source, armed)
   end
   if type(voltage) ~= "number" then return held, source end
 
-  if voltage < NO_PACK_VOLTS and not armed and session then
+  local config = session and (session.batteryConfig or session.battery_config) or nil
+  local there = packThere(voltage, config)
+  if not there and not armed and session then
     -- The pack is off, and the next one may have another count.
     session.boardCells = nil
     session.boardCellsWanted = nil
   end
   if voltage <= 0 then return held, source end
 
-  local config = session and (session.batteryConfig or session.battery_config) or nil
   local configured = tonumber(config and config.batteryCellCount)
   if configured and configured > 0 then
     session.boardCellsWanted = nil
@@ -77,12 +87,12 @@ function M.resolve(sensed, voltage, held, source, armed)
   if guess <= 0 then return held, source end
   -- Only where the flight controller is known to detect the cells itself: without its configuration
   -- there is no line to alert at either, and that read is asked again by itself.
-  if configured and session and voltage >= NO_PACK_VOLTS then session.boardCellsWanted = true end
+  if configured and session and there then session.boardCellsWanted = true end
   held = tonumber(held)
   if held and held > 0 then
     local perCell = voltage / held
     -- A count of another pack shows as a cell voltage no cell has.
-    if perCell >= 2.5 and perCell <= 4.5 then
+    if perCell >= CELL_MIN_VOLTS and perCell <= CELL_MAX_VOLTS then
       -- The sensor reads nothing for a moment at times; the count it gave stays the sensor's.
       return held, source == "sensor" and source or "voltage"
     end

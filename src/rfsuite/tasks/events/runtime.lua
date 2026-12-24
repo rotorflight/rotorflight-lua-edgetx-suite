@@ -174,6 +174,12 @@ local function modelNameStore()
   return ModelNameStore
 end
 
+-- The flight controller's cell count and the read that is out for it (drivePackCellsRead).
+local function dropBoardCells(session)
+  if PackCellsRead then PackCellsRead.stop() end
+  PackCellsRead, session.boardCells, session.boardCellsWanted = nil, nil, nil
+end
+
 -- A link coming up is, as far as anything here can tell, a fresh pack and a fresh session, and
 -- that is what ends the record of the one before it: the statistics and the flight clock go, and
 -- the board's flight count is zeroed until the connect chain has read this board's. A record
@@ -195,8 +201,7 @@ local function endSession(session)
     pcall(FlightRecord.reset)
   end
   -- The cell count belongs to the pack, and a new link may be a new pack.
-  if PackCellsRead then PackCellsRead.stop() end
-  PackCellsRead, session.boardCells, session.boardCellsWanted = nil, nil, nil
+  dropBoardCells(session)
 end
 
 -- A flight kept across a link loss that did not go on: what the disconnect and the connect edge
@@ -698,6 +703,9 @@ function Events.rerunOnconnect()
   local onconnect = ensureEventRunner("onconnect")
   if onconnect and type(onconnect.reset) == "function" then
     pcall(onconnect.reset)
+    -- A flight controller that restarted has counted the pack again, by the settings it has now.
+    ensureSession()
+    dropBoardCells(_G.rfsuite.session)
     return true
   end
   return false
