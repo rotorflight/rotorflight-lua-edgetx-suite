@@ -35,7 +35,7 @@ controller's slots (*Active ranges*), and whether there are unsaved changes.
 ## Notes
 
 - The live position comes from the flight controller, which is asked again a quarter of a second after each answer
-  (once the page is open, the first time after a second and a half),
+  (once the page is open, the first time after 1.3 seconds, or as soon as *AUTO* is picked),
   so it is the channel behind the direction, end points, subtrim and curve of the radio's outputs and
   behind what the radio link makes of it. ExpressLRS, for one, can send CH5 as 1000 or 2000 µs only.
 - `--` stands there, and *Set* is off, while the flight controller has not given a value: before its first

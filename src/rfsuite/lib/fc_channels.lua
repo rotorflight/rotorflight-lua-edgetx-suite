@@ -19,7 +19,7 @@ local CONTROL_CHANNELS = 5
 local MAX_CHANNELS = 18
 -- In ticks of 10 ms. The pause runs from the answer, so that a slow link has room for everything else. The first answer of a
 -- visit belongs to the page's opening; the steady questions begin once the page has stood for a moment behind it.
-local PAUSE, OPENING, FRESH = 25, 150, 200
+local PAUSE, OPENING, FRESH = 25, 130, 200
 -- MSP_RC as EdgeTX's simulator gets it, where no flight controller answers: all channels centred, throttle and AUX 1 low.
 local SAMPLE = {}
 for i = 1, 16 do
@@ -101,9 +101,9 @@ function M.poll(live, allowed)
   queue:add(message)
 end
 
---- Somebody waits for a switch to move: not held up by a pause.
+--- Somebody waits for a switch to move: not held up by a pause, also not by the one behind an answer that is still out.
 function M.hurry(live)
-  if live then live.nextAt = nil end
+  if live then live.opened, live.nextAt = true, nil end
 end
 
 --- The AUX channels as they are now, or nil. Never an old value: it is of this link, and at most two seconds old.
