@@ -1203,6 +1203,36 @@ function Sensors.getLiveValue(source)
   return value
 end
 
+-- How old a value of this state's own decoder may be and still count as arriving. The flight controller
+-- sends an unchanged value at least every 3 s by default (slow_interval in rotorflight-firmware's
+-- telemetry/crsf.c, the current among them); the
+-- same bound as the drain's for a sensor that is gone (SINGLE_GONE_SECONDS).
+local ARRIVING_SECONDS = 10
+
+--- Whether the reading Sensors.getValue gives for a source is one that still arrives. getValue goes on
+-- answering with the last value of a sensor that stopped, so a reader that takes a value as evidence
+-- asks this as well. For a value from this state's decoder it goes by when it was last published, for
+-- one from the radio by the radio's own sensor timeout, which is longer. True where neither can tell. Not
+-- for the sources taken from the packed status words (DERIVED), whose value may come from the word.
+function Sensors.isArriving(source)
+  if Sensors.isSimulator() then return true end
+  local plan = directPlans[source]
+  local decoder = plan and _G.rfsuite and _G.rfsuite.telemetryDecoder
+  local values = decoder and decoder.directValues()
+  if values and type(decoder.publishedAt) == "function" then
+    for i = 1, #plan, 3 do
+      if type(values[plan[i]]) == "number" then
+        local at = decoder.publishedAt(plan[i])
+        return at ~= nil and (nowSeconds() - at) <= ARRIVING_SECONDS
+      end
+    end
+  end
+  local path = Sensors.active_paths and Sensors.active_paths[source]
+  if not path then return true end
+  local arriving = telemetryValueIsLive(path)
+  return arriving
+end
+
 -- Flush cached sensor paths and miss / probe timers (e.g. on model disconnect/reconnect).
 --
 -- `reason` "link_lost" keeps the slot walk (duplicateNames, firstEmptySlot): a link that drops
