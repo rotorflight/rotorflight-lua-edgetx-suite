@@ -1547,9 +1547,9 @@ end
 local function buildSteps(snapshot, records, buffers)
   local steps = {}
   local specs = {
-    { key = "tuning", api = PidTuningApi, label = "MSP_SET_PID_TUNING", readCommand = 112 },
+    { key = "tuning", api = PidTuningApi, label = "MSP_SET_PID_TUNING" },
     { key = "profile", api = PidProfileApi, label = "MSP_SET_PID_PROFILE" },
-    { key = "rates", api = RcTuningApi, label = "MSP_SET_RC_TUNING", readCommand = 111 }
+    { key = "rates", api = RcTuningApi, label = "MSP_SET_RC_TUNING" }
   }
   for _, spec in ipairs(specs) do
     local payload, baseline
@@ -1573,7 +1573,7 @@ local function buildSteps(snapshot, records, buffers)
       end
     end
     if payload then steps[#steps + 1] = { label = spec.label, command = spec.api.writeCommand, payload = payload,
-      readCommand = spec.readCommand } end
+      readCommand = spec.api.readsBack and spec.api.command or nil, readSkip = spec.api.readSkip } end
   end
   local tune, Status, P = snapshot.tune, StatusApi, Profile
   local check = {
