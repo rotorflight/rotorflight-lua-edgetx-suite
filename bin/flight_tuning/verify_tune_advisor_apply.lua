@@ -580,6 +580,23 @@ do
   local result = Pipeline.getProgress().result
   check("unanswered verification offers the restart", result.verification and Pipeline.offersRestart(result))
   Pipeline.dismiss()
+
+  -- One question later: the first write is verified and active, and the check before the second one gets no answer.
+  resetFc()
+  openPage()
+  statusReads = 0
+  local before = #reports
+  sent = applyNow(function(m)
+    if m.command == codecs.status.command then
+      statusReads = statusReads + 1
+      if statusReads == 5 then return "error" end
+    end
+  end)
+  result = (Pipeline.getProgress() or {}).result or {}
+  check("an unanswered check before the second write offers the restart as well", has(sent, codecs.tuning.writeCommand)
+    and not has(sent, codecs.rates.writeCommand) and not result.verification and result.check == "unanswered"
+    and Pipeline.hasOutcome() and Pipeline.offersRestart(result) and #reports == before, #reports > before and lastReport().message)
+  Pipeline.dismiss()
 end
 
 print("A checked write is sent once: the queue does not send it again after a lost reply")
@@ -652,11 +669,26 @@ print("Ethos suite: A failed write is never committed")
 do
   resetFc()
   openPage()
-  local sent = applyNow(function(m) if m.command == codecs.rates.writeCommand then return "error" end end)
+  local before = #reports
+  local sent = applyNow(function(m)
+    if m.command == codecs.rates.writeCommand then m.errorHandler(m, "refused"); return "handled" end
+  end)
   check("no EEPROM commit after a failed write", not has(sent, EEPROM), table.concat(sent, ","))
-  check("the failed write is reported", lastReport().message == T().writeFailed, lastReport().message)
+  -- The first write is active and not stored: the save's own notice stays, with the restart that ends it.
+  local result = (Pipeline.getProgress() or {}).result or {}
+  check("the failed write keeps the notice that offers the restart", Pipeline.hasOutcome() and Pipeline.offersRestart(result)
+    and not result.verification and #reports == before, #reports > before and lastReport().message)
+  Pipeline.dismiss()
   check("after a failed write the advice is still shown, not marked as saved", ui.view.actions[1] ~= T().applied
     and #ui.view.changes == 3 and canSave(), ui.view.actions[1])
+  -- Refused at the first write: nothing is active, so there is nothing to restart for, and the page says it.
+  resetFc()
+  openPage()
+  sent = applyNow(function(m)
+    if m.command == codecs.tuning.writeCommand then m.errorHandler(m, "refused"); return "handled" end
+  end)
+  check("a refused first write is reported by the page", not has(sent, EEPROM) and not Pipeline.hasOutcome()
+    and lastReport().message == T().writeFailed, lastReport().message)
   journal({})
 end
 

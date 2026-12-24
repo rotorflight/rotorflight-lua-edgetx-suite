@@ -295,7 +295,8 @@ If saving fails, the page says what may still be active until a restart:
 - "Writing failed. Nothing was saved: restart the flight controller to undo any part already sent." means a write
   failed or timed out before the save. Some values may already be active; restart the flight controller to
   restore the stored settings. It is also shown when the flight controller's answer to the profile check before a
-  write was missing or too short to read.
+  write was missing or too short to read. Where an earlier write of the same save had already arrived, the notice
+  that every other page shows after a failed save stands there instead, with *Restart FC* on it.
 - "The profile changed during the save, so it stopped. Nothing was saved: restart the flight controller to undo
   any part already sent." means a PID or rate profile switch was seen between two writes. The writes before it
   were checked against the profile of the advice and are active until a restart; the ones after it were not sent.

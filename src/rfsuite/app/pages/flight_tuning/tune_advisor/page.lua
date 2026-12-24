@@ -1682,7 +1682,9 @@ function M.onSave(ctx)
       onDone = function(result)
         if applyGeneration ~= ui.applyGeneration or not ui.applying then return end
         if result.status ~= "done" then
-          if result.verification then
+          local commit = result.step == "commit" or result.phase == "commit"
+          if result.verification or not commit and result.check ~= "refused" and result.reason ~= "profile_changed"
+            and SavePipeline.offersRestart(result) then
             -- The shared failure notice offers the restart that discards the uncommitted values.
             ui.reportSave = nil
             finishApply(false)
@@ -1691,7 +1693,6 @@ function M.onSave(ctx)
           if type(SavePipeline.hasOutcome) == "function" and SavePipeline.hasOutcome() then SavePipeline.dismiss() end
           -- Past the writes, an EEPROM write that failed can still have been stored: its answer may
           -- be what was lost, and the firmware refuses it only while armed, storing on the disarm.
-          local commit = result.step == "commit" or result.phase == "commit"
           local message = commit and ui.text.commitUnconfirmed or ui.text.writeFailed
           if commit then
             pageLog("warn", "save not confirmed at the EEPROM write: %s", tostring(result.status))
