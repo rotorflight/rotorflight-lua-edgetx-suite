@@ -1038,6 +1038,53 @@ do
     readyWidget(false, false))
   infoChangeDoesNotBuild("flight-excluded prerequisite change does not rebuild ready dashboard",
     readyWidget(true, true))
+  -- A pilot's theme whose header or ground colour is stopped at the radio's instruction limit in every build: its tiles stand,
+  -- without the header or on black, and no "Dashboard error" takes their place.
+  do
+    local load = _G.loadScript
+    local USER = "/SCRIPTS/RFSUITE/user/dashboard/mine/"
+    local STOPPED = "function() stoppedCalls = (stoppedCalls or 0) + 1; error('CPU limit', 0) end"
+    local function scene(ground, header)
+      local files = { [USER .. "init.lua"] = 'return { name = "Mine", preflight = "ground.lua" }',
+        [USER .. "ground.lua"] = "return { layout = { cols = 1, rows = 1, bgcolor = " .. ground .. " }, header_layout = { cols = 1, rows = 1 },"
+          .. " boxes = { { type = 'text', subtype = 'telemetry', source = 'voltage', title = 'MAIN', col = 1, row = 1 } },"
+          .. " header_boxes = " .. header .. " }" }
+      _G.loadScript = function(path, mode)
+        if files[path] then return assert(_G.load(files[path], "@" .. path)) end
+        return load(path, mode)
+      end
+      local widget = readyWidget(false, false)
+      widget.preferences.dashboard = { theme_preflight = "user/mine", standby_intro_seen = true }
+      _G.stoppedCalls = nil
+      local session = _G.rfsuite.session
+      local savedBatteryConfig = session and session.batteryConfig
+      if session then session.batteryConfig = { batteryCellCount = 6 } end
+      local raised = 0
+      for i = 1, 66 do
+        Stubs.tick()
+        -- Asked for again and again, as a scene that changes in flight is.
+        if i % 10 == 0 then widget.built, widget.renderKey = false, nil end
+        if not pcall(widget.refresh, widget, nil, nil) then raised = raised + 1 end
+      end
+      if session then session.batteryConfig = savedBatteryConfig end
+      _G.loadScript = load
+      local faults, tree = 0, Stubs.lvgl.trees[#Stubs.lvgl.trees]
+      for kind, count in pairs(widget._jobFaults) do if kind ~= "standby" then faults = math.max(faults, count) end end
+      return { shown = widget._themeShown, built = widget.built, nodes = type(tree) == "table" and #tree or 0, raised = raised,
+        ground = type(tree) == "table" and tree[1] and tree[1].color,
+        faults = faults, calls = _G.stoppedCalls or 0 }
+    end
+    local HEADER = "{ { type = 'text', subtype = 'telemetry', source = 'voltage', title = 'HEAD', col = 1, row = 1 } }"
+    local whole, none = scene("5", HEADER), scene("5", "nil")
+    check("a pilot's theme stands with its header (control): " .. whole.nodes .. " and " .. none.nodes .. " nodes, " .. tostring(whole.shown),
+      whole.shown == "user/mine" and whole.built and whole.nodes > none.nodes and none.nodes > 1 and none.ground == 5)
+    for label, got in pairs({ header = scene("5", STOPPED), ground = scene(STOPPED, "nil") }) do
+      check(string.format("a pilot's theme, its %s stopped in every build: the tiles stand (%d calls, built %s, %d of %d nodes, ground %s, "
+        .. "%d raised, %d faults)", label, got.calls, tostring(got.built), got.nodes, none.nodes, tostring(got.ground), got.raised, got.faults),
+        got.calls > 3 and got.built and got.nodes == none.nodes and got.raised == 0 and got.faults == 0
+          and (got.ground == 5) == (label == "header"))
+    end
+  end
   MspRuntime.isFblConnected = originalIsFblConnected
   EventsRuntime.isOnconnectActive = originalEventActive
   EventsRuntime.getOnconnectProgress = originalEventProgress

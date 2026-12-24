@@ -55,6 +55,14 @@ requireModule = requireModule or function(path)
 end
 
 local Log = requireModule("lib/log.lua")
+--- pcall for code of the suite. EdgeTX raises its instruction limit once in a widget call and lets the rest of the call run
+--- on, so what it stopped is run again at once and goes through (lib/require.lua does the same for a module). Never for
+--- code of a pilot's theme, which may not end.
+local function runWhole(fn, ...)
+  local ok, result = pcall(fn, ...)
+  if not ok and type(result) == "string" and string.find(result, "CPU limit", 1, true) then return pcall(fn, ...) end
+  return ok, result
+end
 local PreferencesModule = requireModule("lib/preferences.lua")
 local ModelPreferences = requireModule("lib/model_preferences.lua")
 local DashboardAudio = requireModule("lib/audio.lua")
@@ -761,7 +769,11 @@ local function loadPreferences()
   if not PreferencesModule or type(PreferencesModule.load) ~= "function" then
     return nil
   end
-  local loadedOk, prefs = pcall(PreferencesModule.load)
+  local loadedOk, prefs = runWhole(PreferencesModule.load)
+  -- Stopped inside the store, which answers its defaults then: read again as well.
+  if loadedOk and type(prefs) == "table" and type(prefs.loadError) == "string" and string.find(prefs.loadError, "CPU limit", 1, true) then
+    loadedOk, prefs = pcall(PreferencesModule.load)
+  end
   if not loadedOk or type(prefs) ~= "table" then
     widgetLog(nil, "preferences did not load: " .. tostring(prefs), "warn")
     return nil
@@ -846,7 +858,8 @@ end
 -- Loading at feature enablement used to put them on a pass the connect chain and the theme
 -- reload were already filling, particularly on a radio that came up without a flight controller.
 -- lib/require.lua runs a chunk under pcall, and a pcall catches the firmware's instruction-limit
--- error like any other -- so that pass could lose the load through no fault of the file.
+-- error like any other. It runs a stopped chunk again, but a stop in the loader's own lines still
+-- loses that pass the load through no fault of the file.
 -- Latching the answer to `false` there turned one busy pass into an overlay that stayed off for
 -- the rest of the session. Staged loads still keep this failure gate for missing files.
 --
@@ -2501,7 +2514,7 @@ local function invalidateLocale(prefs)
   if mod and type(mod.invalidateLanguage) == "function" then
     local resolved = nil
     if type(prefs) == "table" and type(mod.resolveFromPreferences) == "function" then
-      local ok, lang = pcall(mod.resolveFromPreferences, prefs, "en")
+      local ok, lang = runWhole(mod.resolveFromPreferences, prefs, "en")
       if ok then resolved = lang end
     end
     pcall(mod.invalidateLanguage, resolved, "en")
@@ -2514,12 +2527,12 @@ buildI18nContext = function()
   local mod = localeModule()
   local locale = nil
   if mod and type(mod.resolveSystemLanguage) == "function" then
-    local okResolve, resolved = pcall(mod.resolveSystemLanguage, "en")
+    local okResolve, resolved = runWhole(mod.resolveSystemLanguage, "en")
     if okResolve and type(resolved) == "string" and resolved ~= "" then
       locale = resolved
     end
   end
-  local ok, ctx = pcall(I18nModule.new, locale)
+  local ok, ctx = runWhole(I18nModule.new, locale)
   if ok and type(ctx) == "table" then return ctx end
   return nil
 end
@@ -3471,7 +3484,7 @@ local function loadDashboardLib()
   local mode = (_G.rfsuite and _G.rfsuite.loadMode) or "bt"
   local chunk, err = loadScript(_G.rfsuite.paths.core .. "/app/pages/settings/dashboard/lib.lua", mode)
   local ok, lib = false, nil
-  if chunk then ok, lib = pcall(chunk) end
+  if chunk then ok, lib = runWhole(chunk) end
   if not ok or type(lib) ~= "table" then
     widgetLog(nil, "dashboard settings library did not load: " .. tostring(chunk and lib or err), "error")
     return nil
@@ -3483,7 +3496,7 @@ local function loadDashboardEngine()
   local mode = (_G.rfsuite and _G.rfsuite.loadMode) or "bt"
   local chunk, err = loadScript(_G.rfsuite.paths.core .. "/widgets/dashboard/engine.lua", mode)
   local ok, engine = false, nil
-  if chunk then ok, engine = pcall(chunk) end
+  if chunk then ok, engine = runWhole(chunk) end
   if not ok or type(engine) ~= "table" then
     widgetLog(nil, "dashboard engine did not load, a declarative theme draws nothing: "
       .. tostring(chunk and engine or err), "error")
@@ -3529,7 +3542,7 @@ local function loadThemeInit(themePath)
     end
     return nil, base, folder
   end
-  local ok, initTable = pcall(initChunk)
+  local ok, initTable = (base == SYSTEM_THEME_BASE and runWhole or pcall)(initChunk)
   if not ok or type(initTable) ~= "table" then
     if Log and type(Log.emitf) == "function" then
       Log.emitf("rfsuite.widget.theme", utils.themeFailRepeat and "debug" or "warn", "%s/init.lua did not load: %s",
@@ -3630,7 +3643,7 @@ local function loadThemeModuleForState(themePath, flightMode)
 
   local chunk, loadError = loadScript(scriptPath, themeLoadMode(base))
   if chunk then
-    local ok, theme = pcall(chunk)
+    local ok, theme = (base == SYSTEM_THEME_BASE and runWhole or pcall)(chunk)
     if ok and type(theme) == "table" and (
       type(theme.build) == "function" or
       type(theme.layout) == "table" or
@@ -3662,7 +3675,7 @@ local function loadThemeModuleForState(themePath, flightMode)
     end
     return nil, stateKey, initTable
   end
-  local ok, theme = pcall(fallbackChunk)
+  local ok, theme = runWhole(fallbackChunk)
   if ok and type(theme) == "table" and (
     type(theme.build) == "function" or
     type(theme.layout) == "table" or
@@ -3732,7 +3745,7 @@ local function themeViewList(initTable, base, folder, place)
         load = function()
           local chunk = loadScript(path, themeLoadMode(base))
           if not chunk then return nil end
-          local ok, module = pcall(chunk)
+          local ok, module = (base == SYSTEM_THEME_BASE and runWhole or pcall)(chunk)
           if ok and type(module) == "table" then return module end
           return nil
         end,
@@ -5131,10 +5144,12 @@ function Runtime.new(zone, options)
     local sources = {}
     if self.theme then
       local seen = {}
+      -- A stopped list would leave the readings it names out until the next phase.
+      local run = string.sub(tostring(self._themeShown), 1, 7) == "system/" and runWhole or pcall
       local function collect(boxes)
         local parsedBoxes = nil
         if type(boxes) == "function" then
-          local ok, b = pcall(boxes, nil, self.state)
+          local ok, b = run(boxes, nil, self.state)
           if ok and type(b) == "table" then parsedBoxes = b end
         elseif type(boxes) == "table" then
           parsedBoxes = boxes
@@ -5161,7 +5176,7 @@ function Runtime.new(zone, options)
       -- drawn, so a source declared for the ground is not read in the air.
       local function collectDeclared(declared)
         if type(declared) == "function" then
-          local ok, list = pcall(declared, nil, self.state)
+          local ok, list = run(declared, nil, self.state)
           declared = (ok and type(list) == "table") and list or nil
         end
         if type(declared) ~= "table" then return end

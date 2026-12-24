@@ -1,0 +1,5 @@
+{
+  "id": "create-stopped",
+  "name": "A creation the instruction limit stops leaves a whole dashboard or the message",
+  "commands": ["lua5.3 bin/dashboard/verify_create_stopped.lua"]
+}
