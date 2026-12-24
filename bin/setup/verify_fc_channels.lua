@@ -266,7 +266,9 @@ do
   local h = openModes({})
   h.press("+ Add"); h.run()
   h.stands(9, 1024, 2000)
-  h.pick("AUTO"); h.run()
+  h.pick("AUTO")
+  World.setTicks(getTime() + 16); h.page.wakeup({ requestRebuild = function() end }) -- a pass before the next answer
+  h.run()
   equal(h.shown(), "AUTO", "AUTO: a switch moved before it was picked is not taken")
   h.stands(9, -1024, 1000); h.run()
   equal(h.shown(), "AUX 4", "AUTO: moved after it, it is")
