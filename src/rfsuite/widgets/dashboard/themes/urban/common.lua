@@ -1225,7 +1225,7 @@ function M.statusLine(state, capChars)
     local esc = derived and derived.esc_status_live or nil
     if type(esc) == "string" and esc ~= "" and level ~= nil then
       if level >= 3 then return fit(esc), M.C.bar_crit end
-      if level == 2 then return fit(esc), M.C.bar_low end
+      if level == 2 then return fit(esc), M.C.warn end
       return fit(esc), M.C.text
     end
     if state.armed == true then return M.T.armed_ok, M.C.disabled end

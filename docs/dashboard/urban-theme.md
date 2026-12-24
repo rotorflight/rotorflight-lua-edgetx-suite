@@ -117,7 +117,7 @@ allows. Six places on the screen open a page over it, and a seventh opens the su
   status, air rate, rate floor) has no line at all.
 - **The battery gauge** opens the *Battery* page. At the top, the cell voltage as a bar with the
   figure beside it, on a scale marked at the flight controller's own minimum, warning and full
-  cell voltage, which are written out under it; the bar turns yellow at the warning voltage and red
+  cell voltage, which are written out under it; the bar turns amber at the warning voltage and red
   at the minimum. Below it the pack as a battery laid on its side, filling towards the terminal in
   the same steps and colours as the gauge on the flight screen, with the fuel figure in the middle,
   the cell count at the left end and the used capacity at the right. At the foot, the pack voltage,
