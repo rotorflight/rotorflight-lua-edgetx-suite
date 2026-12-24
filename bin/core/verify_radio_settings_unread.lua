@@ -817,11 +817,10 @@ local function main()
   -- A first save cut off in its temporary file: no settings are on the card, and the next save writes.
   record("G-CUT-TMP-T", "guard", { run("G-CUT-TMP-T", "cut-off first save", { tool = true, cutTmp = true }) })
   -- Silent at the load, answering at the save: the settings are under the temporary name, or in the
-  -- former file. The former file is seen at the save, which is refused. Under the temporary name they look like a first save
-  -- cut off, in the dashboard and the tool opened from it, and the save writes the defaults (declared). In the tool started from the Tools menu, which brings
+  -- former file. Either is seen at the save, which is refused. In the tool started from the Tools menu, which brings
   -- a card across (config_store migration), the silent card counts as one that does not answer: the save
   -- is refused, and the tool opened again reads the settings.
-  record("S-TMP-T", "transient", { run("S-TMP-T", "transient", { tool = true, fault = "silent", fullTmp = true, declared = "load" }) })
+  record("S-TMP-T", "transient", { run("S-TMP-T", "transient", { tool = true, fault = "silent", fullTmp = true }) })
   record("S-INI-D", "transient", { run("S-INI-D", "transient", { fault = "silent", legacy = true }) })
   record("S-INI-T", "transient", { run("S-INI-T", "transient", { tool = true, fault = "silent", legacy = true }) })
   record("T-SILENT-ST", "transient", { run("T-SILENT-ST", "transient", { tool = true, fault = "silent", migrate = true }) })

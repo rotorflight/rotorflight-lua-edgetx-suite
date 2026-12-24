@@ -412,14 +412,16 @@ function M.load()
   --                 and no save writes them over the file (M.save below). A file that is there and
   --                 broken gets none: it will not read any better later, and a save repairs it.
   --   absentAtLoad  no file was found: a fresh card, or one that did not list the file just now. Such
-  --                 a table, and one from a temporary file that could not take the real name, is saved as
-  --                 long as the card still lists none; the dashboard reads the file
-  --                 again once the card lists it with content (widgets/dashboard/runtime.lua).
+  --                 a table is saved as long as the card still has none; the dashboard reads the file again
+  --                 once the card lists it with content (widgets/dashboard/runtime.lua). "temporary": read
+  --                 from the temporary file of a save, which could not take the real name.
   if info.unread then
     prefs.loadError = "the file could not be read"
   elseif info.error and string.find(info.error, "CPU limit", 1, true) then
     prefs.loadError = info.error
-  elseif info.unsettled or not info.found and not info.legacy then
+  elseif info.unsettled then
+    prefs.absentAtLoad = "temporary"
+  elseif not info.found and not info.legacy then
     prefs.absentAtLoad = true
   end
   M.settleInflight(prefs)
@@ -458,7 +460,7 @@ end
 -- written as it always was.
 local function refusal(prefs, path)
   if type(prefs) == "table" and prefs.loadError == nil then
-    if not prefs.absentAtLoad or not ConfigStore.listed(path) then return nil end
+    if not prefs.absentAtLoad or not store:appeared(path, prefs.absentAtLoad == "temporary") then return nil end
     prefs.loadError = "listed by the card only after the settings were read"
   end
   local L = _G.rfsuite and _G.rfsuite.Log
@@ -466,6 +468,11 @@ local function refusal(prefs, path)
     L.emitf("rfsuite.preferences", "warn", "save refused for %s: its settings were not read", tostring(path))
   end
   return "unread"
+end
+
+--- Whether a save of `prefs` would be refused as "unread", for a caller that writes another file first.
+function M.unread(prefs)
+  return getStore() ~= nil and refusal(prefs, M.getPath()) ~= nil
 end
 
 --- Writes the radio-wide settings and tells the widgets that they changed. What is written is

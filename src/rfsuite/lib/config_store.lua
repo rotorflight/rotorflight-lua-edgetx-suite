@@ -505,11 +505,6 @@ function M.whichFile(path)
   return nil
 end
 
---- Does the card list this store, or the former file beside it, with content? Asked of the directory alone, nothing is read.
-function M.listed(path)
-  return hasContent(path) or hasContent(M.legacyPath(path))
-end
-
 --- A store over one schema. `name` names the store in the file's header and in the chunk name
 --- the compiler puts in front of a syntax error.
 function M.new(opts)
@@ -792,6 +787,18 @@ function Store:serialize(tbl)
   return table.concat(out)
 end
 
+--- Is there a store on the card by now, for a caller that found none when it loaded? The file, the former one beside it, or a
+--- save that stopped before its rename; one cut off while it was written is none. `ownTemporary`: what the caller holds came
+--- from that temporary file, so only the other two count.
+function Store:appeared(path, ownTemporary)
+  local former = M.legacyPath(path)
+  if former ~= path and hasContent(former) then
+    self.legacyGone[former] = nil -- the next load reads it
+    return true
+  end
+  return hasContent(path) or not ownTemporary and currentForm(path) ~= nil
+end
+
 --- Writes the store. The new content goes to a temporary name and then takes the real one, so
 --- a reader never sees a half-written file and a card that fills up loses the temporary rather
 --- than the store. Errors are returned and logged, never swallowed.
@@ -835,7 +842,7 @@ function Store:save(path, tbl, opts)
       removeFile(tmp)
     end
     emit("error", "%s: could not be written: %s", tostring(target), tostring(writeErr or "short write"))
-    return false, writeErr or "write", atomic and not fileExists(tmp) and "refused" or nil
+    return false, writeErr or "write", atomic and not fileExists(tmp) and cardAnswers() and "refused" or nil
   end
 
   if atomic then

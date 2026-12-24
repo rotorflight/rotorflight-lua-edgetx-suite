@@ -58,6 +58,9 @@ prefs = radio.load()
 hidden = false
 check(prefs.general.debug_level ~= "trace", "read while the card did not list the file: the defaults (control)", prefs.general.debug_level)
 prefs.general.color_scheme = "dark"
+local Common = _G.rfsuite.require("app/pages/settings/common.lua")
+local ready, reason = Common.radioSaveReady(prefs)
+check(ready == false and reason == "unread", "a page that writes the model's file first is told before it does", tostring(ready) .. " " .. tostring(reason))
 local ok, why = radio.save(prefs)
 check(ok == false and why == "unread", "not written over the settings the card lists again", tostring(ok) .. " " .. tostring(why))
 check(radio.save(prefs) == false, "nor at the second press")
@@ -86,11 +89,54 @@ check(ok == false and why == "unread", label .. ": pressed again: not written ov
 check(radio.load().general.debug_level == "trace", label .. ": the pilot's settings are still there", radio.load().general.debug_level)
 end
 
+-- The settings stand under the temporary name, where an interrupted save has left them, or in the former file. The card lists
+-- neither at the load, though it answers for the suite's own folder, and gives them again at the save.
+local CARD = "/SCRIPTS/" .. FILE
+local function put(name, text)
+  local file = assert(cardOpen(name, "wb"))
+  file:write(text)
+  file:close()
+end
+local function text(name)
+  local file = cardOpen(name, "rb")
+  local all = file and file:read("a")
+  if file then file:close() end
+  return all
+end
+for _, kind in ipairs({ "temporary", "former" }) do
+  Stubs.clearCard()
+  radio = session()
+  prefs = radio.load()
+  prefs.general.debug_level = "trace"
+  assert(radio.save(prefs))
+  local stored = assert(text(CARD .. "lua"), "the settings file is not where the check looks for it")
+  _G.del(CARD .. "lua")
+  if kind == "temporary" then put(CARD .. "lua.tmp", stored) else put(CARD .. "ini", "[general]\ndebug_level=trace\n") end
+  radio = session()
+  hidden = true
+  prefs = radio.load()
+  check(prefs.general.debug_level ~= "trace" and prefs.absentAtLoad == true, kind .. " file hidden: the defaults (control)", prefs.general.debug_level)
+  hidden = false
+  prefs.general.color_scheme = "dark"
+  ok, why = radio.save(prefs)
+  check(ok == false and why == "unread", kind .. " file there again: not written over it", tostring(ok) .. " " .. tostring(why))
+  prefs = radio.load() -- the tool opened again, in the same Lua state
+  check(prefs.general.debug_level == "trace", kind .. " file: opened again, the pilot's settings are read", prefs.general.debug_level)
+  check(radio.save(prefs) == true, kind .. " file: and can be saved")
+end
+-- A first save cut off while it was written holds no settings and keeps nobody from saving.
+Stubs.clearCard()
+radio = session()
+prefs = radio.load()
+put(CARD .. "lua.tmp", "return {\n  general = {\n")
+check(radio.save(prefs) == true, "a temporary file cut off does not count as settings")
+
 -- A card without the file, new: written, and written again.
 Stubs.clearCard()
 radio = session()
 prefs = radio.load()
 prefs.general.debug_level = "info"
+check(_G.rfsuite.require("app/pages/settings/common.lua").radioSaveReady(prefs) == true, "a new card is ready for its first save")
 check(prefs.absentAtLoad == true and radio.save(prefs) == true and radio.save(prefs) == true, "a new card takes the first save and the second")
 Stubs.clearCard()
 radio = session()
@@ -101,7 +147,6 @@ full = false
 check(radio.save(prefs) == true, "and takes it later")
 
 -- A save the card refuses, and the page is left with Discard: the next save of another page does not carry it.
-local Common
 for _, case in ipairs({ { "refused", true }, { "unconfirmed", false }, { nil, false, "unanswered" } }) do
   case[3] = case[3] or case[1]
   Stubs.clearCard()
@@ -119,6 +164,15 @@ for _, case in ipairs({ { "refused", true }, { "unconfirmed", false }, { nil, fa
   Common.saveRadio(ctx, {}, "localizations", { temperature_unit = 1 })
   local stored = radio.load().general.color_scheme
   check((stored ~= "dark") == case[2], case[3] .. ": what the next save of another page stores", stored)
+  -- A page that puts its values into the settings itself: changed, removed and new ones.
+  prefs.dashboard = { kept = 1, gone = 2 }
+  local undo = Common.radioUndo(prefs, "dashboard")
+  prefs.dashboard.kept, prefs.dashboard.gone, prefs.dashboard.new = 9, nil, 3
+  full = true
+  Common.saveRadio(ctx, nil, nil, nil, nil, { undo = undo })
+  full = false
+  local d = prefs.dashboard
+  check((d.kept == 1 and d.gone == 2 and d.new == nil) == case[2], case[3] .. ": and what such a page leaves", d.kept)
 end
 Stubs.releaseCard()
 print(string.format("radio save refused: %d checks, %d failures", checks, failures))

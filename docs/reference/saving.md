@@ -477,8 +477,8 @@ nothing was saved*. On *Settings* → *Audio* → *Events*, the dashboard theme 
 and *Setup* → *Model*, the model's file and the flight controller of that Save are not written either.
 A card that answers neither the read of the file nor the look at its folder when the settings are read
 looks like a card without settings to the dashboard widget and to the tool opened from it. A Save looks
-once more: where the card lists the file by then, it is refused in the same way; where it still does not,
-the Save writes the settings as on a new card. The tool started from
+once more, before anything is written: where the card lists the file by then, or the temporary file of an
+interrupted save, it is refused in the same way; where it still does not, the Save writes the settings as on a new card. The tool started from
 the radio's Tools menu takes such a card for one that does not answer, and refuses the Save as above.
 
 The dashboard widget reads the radio's file again when it changes -- a Save of the radio's settings in

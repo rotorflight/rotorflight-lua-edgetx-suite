@@ -337,9 +337,14 @@ end
 
 -- Whether the radio's settings `prefs` may be written now: true, or false and "unread" where they were
 -- not read from the card (lib/preferences.lua marks them with `loadError`, and its save refuses them).
+-- Where no file was there then, the card is asked again: the save would be refused once it lists one.
 -- For a page that writes the radio's file and another store, before the first of the two writes.
 function M.radioSaveReady(prefs)
   if type(prefs) ~= "table" or prefs.loadError ~= nil then return false, "unread" end
+  if prefs.absentAtLoad then
+    local Preferences = _G.rfsuite.require and _G.rfsuite.require("lib/preferences.lua")
+    if Preferences and Preferences.unread(prefs) then return false, "unread" end
+  end
   return true
 end
 
