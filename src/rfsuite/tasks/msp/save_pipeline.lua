@@ -85,6 +85,7 @@
 -- before it was counted, a pass later.) A write acknowledged before such a stop has reached the
 -- board (`sentAny`). The check may carry `simulatorResponse` as any read does; without one the
 -- simulator cannot answer the read, and every checked step there ends as unanswered.
+-- With `within` the write goes out only that many seconds behind the question, with `repeats` it is sent again as any other.
 -- `reason` is what the notice says where the answer is a "no" (lib/settings_core/save_reasons.lua).
 -- A step with `readCommand` names a record whose read reply begins byte-for-byte with its write payload.
 -- Verify it before moving on, even if the answer to the write was lost. A profile-bound record
@@ -287,7 +288,7 @@ end
 -- run must not drive the later one: it would advance its steps, mark it saved, or send its EEPROM
 -- write -- after a failed save, the restart's run would store the very values it is meant to drop.
 local function isCurrent(run, msg)
-  if S.run ~= run or run.result ~= nil or msg == nil or run.waitsFor ~= msg or run.phase == PHASE.RELOAD then return false end
+  if S.run ~= run or run.result ~= nil or run.verdict ~= nil or msg == nil or run.waitsFor ~= msg or run.phase == PHASE.RELOAD then return false end
   -- The dashboard's first MSP turn can run before wakeup() after a long pause.
   -- Modes already had a hard silence bound at the send and reply boundaries.
   if run.desc.strictStepDeadline and (run.phase == PHASE.WRITE or run.phase == PHASE.COMMIT)
@@ -1105,6 +1106,20 @@ local function askMarker(run, step, onward, try)
   })
 end
 
+-- A further answer to an earlier write of this command can still come: cleared up first, then `onward`. True where it is.
+local function clearsUp(run, index, step, onward)
+  local link = MspRuntime.getState().link
+  local repeated = link and link.repeatedWrites
+  -- A write that is read back proves itself.
+  if not repeated or not repeated[step.command] or step.readCommand then return false end
+  logf("debug", "write waits for an earlier answer page=%s step=%d", tostring(run.desc.pageId), index)
+  askMarker(run, step, function()
+    repeated[step.command] = nil
+    onward()
+  end, 1)
+  return true
+end
+
 local queueWrite
 queueWrite = function(run, index, step, payload)
   local queue = getQueue()
@@ -1112,16 +1127,7 @@ queueWrite = function(run, index, step, payload)
     fail(step.label or tostring(step.command))
     return
   end
-  local link = MspRuntime.getState().link
-  local repeated = link and link.repeatedWrites
-  -- A write that is read back proves itself.
-  if repeated and repeated[step.command] and not step.readCommand then
-    logf("debug", "write waits for an earlier answer page=%s step=%d", tostring(run.desc.pageId), index)
-    return askMarker(run, step, function()
-      repeated[step.command] = nil
-      queueWrite(run, index, step, payload)
-    end, 1)
-  end
+  if clearsUp(run, index, step, function() queueWrite(run, index, step, payload) end) then return end
   local profile = step.profileCheck or (index == 1 and run.desc.profileCheck or nil)
   local msg = {
     command = step.command,
@@ -1133,7 +1139,7 @@ queueWrite = function(run, index, step, payload)
     -- Checked and verified writes are sent once. A lost reply says nothing about whether the board
     -- took the values, and a retry could write into another profile. Verified records can establish
     -- that the values were taken by reading them back.
-    maxRetries = (step.check ~= nil or profile ~= nil or step.readCommand ~= nil) and 0 or nil,
+    maxRetries = (step.check ~= nil and not step.check.repeats or profile ~= nil or step.readCommand ~= nil) and 0 or nil,
     -- Sent once, so the one reply window has to hold a slow link: it opens at the first part of the
     -- record, which goes out in up to seven.
     timeout = profile ~= nil and 5.0 or nil,
@@ -1196,15 +1202,24 @@ queueWrite = function(run, index, step, payload)
       return true
     end
   end
+  if step.check and step.check.within then
+    local current, askedAt = whileCurrent(run), run.checkedAt
+    msg.sendIf = function(given)
+      return current(given) and askedAt ~= nil and nowSeconds() - askedAt <= step.check.within
+    end
+  end
   -- Before it is handed over: from here on it may be out.
   if step.release then run.release = step.release end
   queueMessage(queue, run, msg)
 end
 
 --- The read a step's `check` asks for, and its write only when the answer holds.
-local function queueCheck(run, index, step, payload, queue)
+local queueCheck
+queueCheck = function(run, index, step, payload, queue)
   local check = step.check
   local label = step.label or tostring(step.command)
+  -- Before the question and not behind it: the write has to follow the answer at once.
+  if clearsUp(run, index, step, function() queueCheck(run, index, step, payload, queue) end) then return end
   -- A check that cannot be asked fails closed: the write it guards is not sent unchecked.
   if type(check) ~= "table" or check.command == nil or type(check.holds) ~= "function" then
     logf("warn", "check malformed page=%s step=%d", tostring(run.desc.pageId), index)
@@ -1225,6 +1240,7 @@ local function queueCheck(run, index, step, payload, queue)
       if not ok and isCpuLimitError(holds) then error(holds, 0) end
       if ok and holds == true then
         logf("trace", "check held page=%s step=%d", tostring(run.desc.pageId), index)
+        run.checkedAt = msg.__sentAt
         queueWrite(run, index, step, payload)
         return
       end
@@ -1880,7 +1896,8 @@ function M.blocksNavigation()
 end
 
 function M.isDismissible()
-  return S.run ~= nil and not S.run.background and not S.run.result and S.run.saved == true and S.run.dismissed ~= true
+  -- Not while something is still to be taken back: what that comes to has to be told.
+  return S.run ~= nil and not S.run.background and not S.run.result and not S.run.release and S.run.saved == true and S.run.dismissed ~= true
 end
 
 function M.dismiss()
@@ -1889,7 +1906,7 @@ function M.dismiss()
     changed()
     return true
   end
-  if not S.run or S.run.background or S.run.result or S.run.saved ~= true then return false end
+  if not S.run or S.run.background or S.run.result or S.run.release or S.run.saved ~= true then return false end
   S.run.dismissed = true
   changed()
   return true

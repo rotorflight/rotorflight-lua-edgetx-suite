@@ -41,7 +41,7 @@ local function ready()
   FC.dynamicReply = function(cmd, data)
     local out = reply(cmd, data)
     if cmd == BLOCK and not board.deaf[cmd] then
-      board.blocked = data[1] == 1
+      board.blocked = data[1] == 1 or board.cable == true -- another connection holds a block of its own
       if data[1] == 1 and board.armed then board.disarms = board.disarms + 1 end
     elseif cmd == RANGE and not board.deaf[cmd] then
       board.ranges[data[1] + 1] = { id = data[2], start = us(data[4]), stop = us(data[5]) }
@@ -119,7 +119,7 @@ do
   check(not string.find(got("A", from, WRITES), "35", 1, true), "no block: no range is written", got("A", from, WRITES))
   check(not Pipeline().offersRestart(result), "no block: no restart is offered for values that were not changed")
 end
-for _, case in ipairs({ { "the answer to the block", BLOCK, 1 }, { "the answer to a range", RANGE, 1 }, { "the answer to the commit", EEPROM, 9 } }) do
+for _, case in ipairs({ { "the answer to the block", BLOCK, 1 }, { "the answer to the commit", EEPROM, 9 } }) do
   local from = ready()
   board.lost[case[2]] = case[3]
   save()
@@ -127,6 +127,83 @@ for _, case in ipairs({ { "the answer to the block", BLOCK, 1 }, { "the answer t
   check(result and not result.saved and not told(result), case[1] .. " lost: not saved, and nothing left to say of the block")
   check(string.find(got("A", from, WRITES), " 99$") ~= nil, case[1] .. " lost: released at the end", got("A", from, WRITES))
   free(case[1] .. " lost")
+end
+do
+  -- One lost answer to a range is asked for again, as on every page.
+  local from = ready()
+  board.lost[RANGE] = 1
+  save()
+  local result = outcome()
+  check(result and result.saved and got("A", from, WRITES) == "99 35 35 35 250 99", "the answer to a range lost once: sent again and saved", got("A", from, WRITES))
+  free("the answer to a range lost once")
+end
+do
+  -- Behind a block whose answer was lost, the next save clears up what may still answer first, then asks whether the flight
+  -- controller is disarmed, and sets the block right behind that: here the pilot arms while it clears up.
+  local from = ready()
+  board.lost[BLOCK] = 1
+  save()
+  local result = outcome()
+  check(result and not result.saved, "the block's answer lost: not saved (control)")
+  Pipeline().dismiss()
+  local add, asked = w.queue.add, false
+  w.queue.add = function(self, msg)
+    if msg.client == "save:setup_controls_modes" and msg.command ~= UID and not asked then
+      asked = true
+      check(msg.command ~= STATUS and msg.command ~= BLOCK, "the next save: cleared up first", msg.command)
+      board.ranges[1] = { id = 0, start = 1950, stop = 2050 }; board.latch, board.armed, board.armings = false, true, 0
+    end
+    return add(self, msg)
+  end
+  from = w.cycle
+  save()
+  result = outcome()
+  w.queue.add = add
+  check(asked and result and result.reason == "armed" and board.disarms == 0 and got("A", from, WRITES) == "", "armed meanwhile: the block is not sent",
+    result and result.reason)
+end
+do
+  -- "Disarmed" is two seconds old when the block could go out: it does not.
+  local from = ready()
+  local holding = true
+  local add = w.queue.add
+  w.queue.add = function(self, msg)
+    if msg.command == BLOCK and msg.payload[1] == 1 then
+      local ask = msg.sendIf
+      msg.sendIf = function(given)
+        if holding then holding = false; for _ = 1, 25 do Stubs.tick() end end
+        return ask(given)
+      end
+    end
+    return add(self, msg)
+  end
+  save()
+  local result = outcome()
+  check(result and not result.saved and not result.sentAny and not string.find(got("A", from, { [RANGE] = true }), "35", 1, true)
+    and got("A", from, { [BLOCK] = true }) ~= "99 99", "an old answer: the block is not sent on it", got("A", from, WRITES))
+end
+do
+  -- A computer on another connection blocks as well, before the save and behind it.
+  local from = ready()
+  board.cable, board.blocked = true, true
+  save()
+  local started = w.cycle
+  local result = outcome()
+  check(result and result.saved and not told(result), "another connection blocks: saved, and nothing said of ours")
+  check(w.cycle - started < 80, "another connection blocks: it does not wait the whole time", w.cycle - started)
+  check(board.armings == 0 and got("A", from, WRITES):find(" 99$") ~= nil, "another connection blocks: ours is taken back")
+end
+do
+  -- No Continue while the release is owed: what it comes to would be told to nobody.
+  local from = ready()
+  save()
+  assert(run(200, function() return string.find(got("A", from, WRITES), "250", 1, true) ~= nil end), "no commit went out")
+  local offered = false
+  for _ = 1, 40 do
+    if shared().run and shared().run.release and (Pipeline().isDismissible() or Pipeline().dismiss()) then offered = true end
+    pass()
+  end
+  check(not offered, "the release owed: no Continue")
 end
 do
   -- The first release does not arrive, the answer to the second is lost.
@@ -163,14 +240,8 @@ do
   check(result and result.saved and told(result), "never released: saved, and said to be blocked")
   check(shared().outcome and shared().outcome.clearAt == nil, "never released: the notice stands until it is read")
   Stubs.onPush = toBoard
-  Pipeline().dismiss()
-  assert(run(400, function() return w.page.canSave() and w.queue:isProcessed() end), "Modes was not read back")
-  local ui = assert(find(w.page.onSave, "ui"))
-  ui.dirtySlots[2], ui.dirty = true, true
-  save()
-  result = outcome()
-  check(result and result.saved and not told(result), "never released: the next save on Modes takes it back")
-  free("never released, saved again")
+  board.blocked = false -- the battery is reconnected
+  free("never released, restarted")
 end
 for _, seconds in ipairs({ 4, 40 }) do
   -- The link goes behind the first range and comes back.

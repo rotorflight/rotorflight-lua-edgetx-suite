@@ -45,8 +45,9 @@ controller's slots (*Active ranges*), and whether there are unsaved changes.
   each range only while the block stands, stores them and takes the block back. Where the switch stands at ARM then, it has
   to go to OFF once before the model can arm. Disconnect the motor all the same before changing ARM ranges.
 - The block is taken back also behind a save that failed, and behind a link that came back within 20 seconds. Where that
-  was not possible, the notice says that the model may stay blocked against arming: reconnect its battery, or save on
-  *Modes* again. The same holds where the radio was switched off in the middle of the save, without a notice.
+  was not possible, the notice says that the model may stay blocked against arming: reconnect its battery. The same holds
+  where the radio was switched off in the middle of the save, without a notice. A Configurator connected by cable blocks
+  arming by itself, and a save on this page does not change that.
 - Ranges set with an earlier version while an output was reversed, or its end points were changed, can hold the wrong
   place of the switch: disconnect the motor, move each switch through and check where the `*` stands.
 - Save writes each range that was changed, then one EEPROM write. A Save with nothing changed

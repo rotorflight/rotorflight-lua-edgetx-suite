@@ -10,6 +10,8 @@ local M = {}
 
 local SET_ARMING_DISABLED, STATUS = 99, 101
 local BLOCKED = 1 << 16 -- ARMING_DISABLED_MSP, fc/runtime_config.h
+-- "Disarmed" counts for so many seconds, and so often is looked for the end of a block that stood before the save.
+local FRESH, LOOKS = 2, 3
 
 local function statusApi()
   local root = _G.rfsuite
@@ -25,19 +27,11 @@ local function read(buf)
   return Status.parse(buf)
 end
 
-local function disarmed(buf)
-  local status = read(buf)
-  if not status then return nil end
-  return status.flight_mode_flags & 1 == 0
-end
-
 local function blocked(buf)
   local status = read(buf)
   if not status then return nil end
   return status.arming_disable_flags & BLOCKED ~= 0
 end
-
-local function released(buf) return blocked(buf) == false end
 
 -- What EdgeTX's simulator hears, where no flight controller answers.
 local function sample(flag)
@@ -49,13 +43,26 @@ end
 
 function M.around(steps)
   local free, held = sample(0), sample(1)
+  -- A computer on a cable holds a block of its own, and the flag goes only with the last of them.
+  local before, looks = false, 0
+  local function disarmed(buf)
+    local status = read(buf)
+    if not status then return nil end
+    before = status.arming_disable_flags & BLOCKED ~= 0
+    return status.flight_mode_flags & 1 == 0
+  end
+  local function released(buf)
+    local stands = blocked(buf)
+    if stands then looks = looks + 1 end
+    return stands == false or stands == true and before and looks >= LOOKS
+  end
   local out = { { command = SET_ARMING_DISABLED, label = "MSP_SET_ARMING_DISABLED", payload = { 1 },
-    check = { command = STATUS, holds = disarmed, reason = "armed", simulatorResponse = free },
+    check = { command = STATUS, holds = disarmed, within = FRESH, reason = "armed", simulatorResponse = free },
     release = { command = SET_ARMING_DISABLED, payload = { 0 },
       check = { command = STATUS, holds = released, simulatorResponse = free } } } }
   for i = 1, #steps do
     local step = steps[i]
-    step.check = { command = STATUS, holds = blocked, reason = "arming_block", simulatorResponse = held }
+    step.check = { command = STATUS, holds = blocked, repeats = true, reason = "arming_block", simulatorResponse = held }
     out[i + 1] = step
   end
   return out

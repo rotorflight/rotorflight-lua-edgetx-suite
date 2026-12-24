@@ -129,6 +129,7 @@ local function open(pagePath, apiVersion, replies)
       queue.at = queue.at + 1
       return true
     end
+    entry.__sentAt = ticks / 100 -- as the queue notes it
     local bytes = {}
     -- The block around a save and the looks at it are bin/msp/verify_arming_block.lua's; the order here is of the values.
     if entry.command ~= 99 and entry.command ~= 101 then h.order[#h.order + 1] = entry.command end
