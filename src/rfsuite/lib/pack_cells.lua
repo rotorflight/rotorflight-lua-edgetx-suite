@@ -18,6 +18,11 @@ local M = {}
 local NO_PACK_VOLTS = 3.0
 -- Outside these a count belongs to another pack: no cell has such a voltage.
 local CELL_MIN_VOLTS, CELL_MAX_VOLTS = 2.5, 4.5
+-- The counts the flight controller detects, and the voltage a cell charged above the highest cell voltage
+-- may still have: at most so far above it, and never above what a high-voltage cell (4.35 V) reads on a
+-- meter that is a little off. `M.unclear` goes by these two alone.
+local DETECTED_COUNTS = { 1, 2, 3, 4, 5, 6, 7, 8, 10, 12 }
+local OVERCHARGE_VOLTS, OVERCHARGED_CELL_VOLTS = 0.20, 4.40
 
 -- Volts from any encoding the battery configuration is kept in: volts (4.2), decivolts (42),
 -- centivolts (420), millivolts (4200).
@@ -49,6 +54,58 @@ end
 function M.plausible(cells, voltage, config)
   return cells > 0 and cells >= M.guess(voltage, config)
     and voltage >= cells * CELL_MIN_VOLTS and voltage <= cells * CELL_MAX_VOLTS
+end
+
+local function centivolts(volts) return math.floor(volts * 100 + 0.5) end
+
+--- Whether the count the flight controller took for this voltage is in doubt: the voltage is a little above
+--- the range of a lower count, so the pack can be a part-used one of `cells` cells or a full one of fewer,
+--- charged above the highest cell voltage. 26.1 V is 7S at 3.73 V per cell and 6S at 4.35 V.
+---
+--- Not whether two of the flight controller's ranges hold the voltage: with the default 3.30 to 4.30 V they
+--- do for every charged 6S (25.2 V is 7S at 3.60 V too). For the same reason a count too low for a nearly
+--- empty pack stays unnoticed: it reads as a full pack with fewer cells.
+function M.unclear(cells, voltage, config)
+  local max = cellVolts(config and config.vbatmaxcellvoltage, nil)
+  if not max or voltage <= 2 * NO_PACK_VOLTS then return false end
+  local pack, top = centivolts(voltage), centivolts(max)
+  local over = centivolts(math.min(max + OVERCHARGE_VOLTS, OVERCHARGED_CELL_VOLTS))
+  for i = 1, #DETECTED_COUNTS do
+    local n = DETECTED_COUNTS[i]
+    if n ~= cells and pack > n * top and pack <= n * over then return true end
+  end
+  return false
+end
+
+-- A pack at rest does not gain this much. One that has is another pack.
+local OTHER_PACK_VOLTS = 0.5
+
+--- Whether the pilot is to be told now that the count is unclear (widgets/dashboard/cells_notice.lua).
+--
+-- The doubt is taken once per connection, on the reading and count *Pack Not Full* was judged on
+-- (`memo.packVoltage`, `memo.packCells` of lib/audio.lua): never a guessed count, and nothing where the
+-- craft was armed first. It stands until the craft is armed, while no count is configured and that pack is on.
+function M.unclearNow(state, memo)
+  local judged = memo and memo.packVoltage
+  if judged == nil or memo.cellsUnclear == false then return false end
+  if state.armed == true then
+    -- Over for this connection: a flown pack reads as low as one in doubt.
+    memo.cellsUnclear = false
+    return false
+  end
+  local session = _G.rfsuite and _G.rfsuite.session or nil
+  local config = session and (session.batteryConfig or session.battery_config) or nil
+  local automatic = (tonumber(config and config.batteryCellCount) or 0) <= 0
+  if memo.cellsUnclear == nil then
+    memo.cellsUnclear = automatic and M.unclear(memo.packCells, judged, config)
+    local Log = memo.cellsUnclear and _G.rfsuite.Log
+    if Log and Log.emitf then
+      Log.emitf("rfsuite.tasks.battery", "info", "cell count unclear: %d cells detected at %.2f V", memo.packCells, judged)
+    end
+  end
+  local volts = tonumber(state.voltage) or 0
+  return memo.cellsUnclear and automatic and state.mainPowerLost ~= true and state.batteryCellCount == memo.packCells
+    and volts > 2 * NO_PACK_VOLTS and volts < judged + OTHER_PACK_VOLTS
 end
 
 --- The count to use now, and its source.

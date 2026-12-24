@@ -91,6 +91,29 @@ with the same two effects, and one at about 3.8 V (9S) or 3.9 V (11S) per cell a
 with the alert too late. Where no count fits it reports one cell, and then the estimate stays. For
 such packs set *Cell count* on the Battery page.
 
+Where the count is in doubt, the dashboard says so before the flight: *Cell count unclear, please check
+the battery settings*, a line at the lower edge of the widget, over any theme. It comes when *Cell count*
+is 0 and the voltage at the connect is a little above what a pack with fewer cells may have by *Max cell
+voltage*, up to 0.2 V per cell above it and never above 4.40 V. Such a pack is a part-used one with the
+detected count or a full one with fewer cells. At the default 4.30 V these are:
+
+| Pack | Voltage per cell at the connect |
+| --- | --- |
+| Full pack charged above 4.30 V, 2S to 8S, 10S; 12S with the cell count sensor only | 4.31 to 4.40 V |
+| 5S and 10S | 3.45 to 3.52 V |
+| 6S and 12S | 3.59 to 3.66 V |
+| 7S | 3.69 to 3.77 V |
+| 8S | 3.77 to 3.85 V, so at storage voltage |
+
+A charged 6S at 4.20 V per cell does not get it. The line goes when the model is armed, and does not come
+back on that connection; it also goes with the pack, and once *Cell count* is set. A count set in the tool
+opened outside the dashboard reaches the dashboard with the next connect. It is not shown in full screen
+or in a zone too small for the text.
+
+**A count that is too low gets no such line.** A 6S plugged in below about 3.6 V per cell reads exactly
+like a full 5S, a 7S below about 3.7 V like a full 6S, and the alert comes too late. 9S and 11S
+get none for a full pack either. Setting *Cell count* is the only remedy for these.
+
 On a model whose cell count sensor has already
 reported a count since the widget was loaded, an estimate that differs from that count is
 treated like a missing one after a connect: the dashboard waits for the sensor, for the same

@@ -1,1 +1,1 @@
-- **The low-voltage alert counts the cells of a pack that is not full by the flight controller's count, not from its voltage (`lib/pack_cells`)** (#1442)
+- **Without a Cel# sensor and with Cell count 0, the low-voltage alert and Pack Not Full use the cell count the flight controller detected (`lib/pack_cells`)** (#1442)

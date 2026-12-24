@@ -2595,6 +2595,7 @@ function Audio.resetConnectionState(audioState)
   audioState.packNotFull = nil
   audioState.packVoltage = nil
   audioState.packCells = nil
+  audioState.cellsUnclear = nil
   audioState.packFullCell = nil
   audioState.packMargin = nil
   audioState.fuelDeferUntil = nil

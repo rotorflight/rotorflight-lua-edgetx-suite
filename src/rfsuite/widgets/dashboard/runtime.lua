@@ -4526,6 +4526,8 @@ readTelemetry = function(state, audioState)
   if DashboardAudio and type(DashboardAudio.mainPowerLost) == "function" then
     state.mainPowerLost = DashboardAudio.mainPowerLost(state, audioState)
   end
+  -- After the two verdicts it goes by.
+  state.cellsUnclear = PackCells ~= nil and PackCells.unclearNow(state, audioState)
 
   local rss1 = readFirstNumber(RSS1_SOURCES, state.rss1)
   setField("rss1", rss1)
@@ -5512,6 +5514,7 @@ function Runtime.new(zone, options)
       self.state.rfTelemetrySeen = false
       self.state.fuelTelemetrySeen = false
       self.state.packNotFull = nil
+      self.state.cellsUnclear = nil
       self.state.previousSessionFuel = self.state.fuel
       self.state.fuel = 0.0
       -- "link_lost" keeps the model's slot walk: the sensor table has not changed, and a walk two
@@ -5954,6 +5957,10 @@ function Runtime.new(zone, options)
         end
       end
       local stepOk, stepDone = pcall(job.step, self)
+      -- The scene has just been built, by whatever theme: the notice goes over it in the same pass.
+      if stepOk and stepDone and jobKind == "scene" and self._cellsTile ~= nil then
+        stepOk, stepDone = pcall(requireModule("widgets/dashboard/cells_notice.lua").lay, self)
+      end
       if stepOk and stepDone and job.luaAtStart and counted and self.built then
         Log.emitf("rfsuite.widget.job", "debug", "%s built: %d pass(es), %d objects, lua %d -> %d kB",
           tostring(jobKind), job.passes, self._lastChildCount or 0, job.luaAtStart, utils.luaKb(self))
@@ -6433,6 +6440,11 @@ function Runtime.new(zone, options)
       -- Any build but the full-screen theme's replaces the info bar, a view over the theme
       -- included; the theme's own build sets it again when it draws one.
       if jobKind ~= "fs_theme" then self._fullscreenBarControls = nil end
+    end
+
+    -- The notice that the cell count is unclear, over the scene once that is up.
+    if (self.state.cellsUnclear or self._cellsTile ~= nil) and self._job == nil and self.built and jobKind == "scene" then
+      requireModule("widgets/dashboard/cells_notice.lua").step(self)
     end
 
     -- The battery prompt's own work, last and only into a free slot: the registry read and the
