@@ -3057,7 +3057,7 @@ return {
         msg_auto_detect_lock_first = "Auto-Detect aktiv. AUX-Kanal zuerst zum Sperren umschalten.",
         help_mode = "Der Flugmodus, dessen Bereiche unten stehen. Ein Bereich zählt, solange sein AUX-Kanal im Fenster liegt.",
         msg_channel_not_set = "noch kein Kanal. Kanal wählen, oder AUTO und dann den Schalter bewegen.",
-        msg_live_channel_unavailable = "Live-Kanalwert nicht verfuegbar.",
+        msg_live_channel_unavailable = "Noch kein Wert vom Flugcontroller. Set braucht einen.",
         msg_no_free_slots = "Kein freier Slot. Bestehenden Bereich zuerst loeschen.",
         msg_use_current = "Akt. Wert nutzen",
         no_modes = "FC meldet keine Modi.",
@@ -3072,12 +3072,13 @@ return {
         save_error_title = "Fehler",
         help_title = "Modi Hilfe",
         help_p1 = "Bereiche aktivieren Flugmodi, solange AUX-Kanäle im Fenster liegen. Speichern schreibt alle geänderten Bereiche, oder keinen, solange einem geänderten, benutzten der Kanal fehlt.",
-        help_p2 = "Modus: Zeigt Bereiche des Modus aus der Liste des Flugcontrollers.\nAkt. Bereiche: Zeigt, wie viele Flugcontroller-Slots dieser Modus belegt.\nBereich: Pro Zeile AUX (AUTO: wählen, Schalter bewegen, dann speichern), OR/AND mit anderen Bereichen und Start/End in us wählen; + Add fügt einen Bereich hinzu, X löscht ihn.\nSet: Setzt nach Bestätigung das Fenster auf die aktuelle Kanalposition mit je 50 us beiderseits."
+        help_p2 = "Modus: Zeigt Bereiche des Modus aus der Liste des Flugcontrollers.\nAkt. Bereiche: Zeigt, wie viele Flugcontroller-Slots dieser Modus belegt.\nBereich: Pro Zeile AUX (AUTO: wählen, Schalter bewegen, dann speichern), OR/AND mit anderen Bereichen und Start/End in us wählen; + Add fügt einen Bereich hinzu, X löscht ihn.\nSet: Nimmt nach Rückfrage den Kanal, wie er beim Flugcontroller ankommt, mit je 50 us beiderseits als Fenster. Steht dort --, fehlt der Wert, und Set ist aus."
       },
       setup_adjustments = {
         title = "Anpassungen",
         help_title = "Anpassungen Hilfe",
         help_p1 = "Bereiche und Kanäle der Anpassungsfunktionen konfigurieren; Speichern schreibt jeden geänderten Bereich, oder keinen, solange einem geänderten, benutzten der Kanal fehlt.",
+        help_p2 = "Set: nimmt nach Rückfrage den Kanal, wie er beim Flugcontroller ankommt, mit je 50 us beiderseits als Bereich. Steht dort --, fehlt der Wert, und Set ist aus.",
         active_ranges = "Akt. Bereiche",
         current_output = "Aktueller Wert",
         range = "Bereich",
@@ -3108,7 +3109,7 @@ return {
         help_step_size = "Wie weit ein Schritt den Wert ändert, 0 bis 255. Bei 0 wird der Slot zu MAPPING.",
         help_function = "Der Parameter, den dieser Slot ändert. Gelistet sind nur Funktionen, die der verbundene Flugcontroller kennt.",
         msg_channel_not_set = "noch kein Kanal. Kanal wählen, oder AUTO und dann den Schalter bewegen.",
-        msg_live_channel_unavailable = "Live-Kanalwert nicht verfuegbar.",
+        msg_live_channel_unavailable = "Noch kein Wert vom Flugcontroller. Set braucht einen.",
         loading = "Einstellbereiche laden...",
         saving = "Einstellbereiche speichern...",
         unsaved_changes = "Ungespeicherte Aenderungen",

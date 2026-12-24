@@ -28,7 +28,7 @@ settings below move down to make room.
 | --- | --- |
 | Range | The slot being edited, 1 to 42. A slot that has a function shows its name beside the number. |
 | Type | *OFF*: the slot does nothing. *MAPPED*: the value channel's position sets the value directly. *STEPPED*: two windows of the value channel step the value down and up. |
-| Enable Channel | The AUX channel that switches the slot on, *Always* for a slot that is always on, or *AUTO*: move the switch you want and the page takes the AUX channel that moved. The live position of the channel is shown beside it: AUX 1 to AUX 3 are the radio channels the flight controller's channel map gives them, AUX 4 and above are radio channels 9 and up. *Set* takes the channel's current position, 50 µs either side, as the enable range, after asking. |
+| Enable Channel | The AUX channel that switches the slot on, *Always* for a slot that is always on, or *AUTO*: move the switch you want and the page takes the AUX channel that moved. The live position of the channel, as the flight controller gets it, is shown beside it: AUX 1 to AUX 3 are the radio channels the flight controller's channel map gives them, AUX 4 and above are radio channels 9 and up. *Set* takes the channel's current position, 50 µs either side, as the enable range, after asking. |
 | Enable Range | The window, in µs, inside which the enable channel switches the slot on. 875 to 2125 µs, in steps of 5 µs. |
 | Value Channel | *MAPPED* and *STEPPED* only. The AUX channel that carries the value, or *AUTO* as above, with its live position. A slot the flight controller holds with a channel outside AUX 1 to AUX 13 is shown as *AUTO* too. |
 | Step Size | *STEPPED* only. How far one step moves the value, 0 to 255. |
@@ -39,6 +39,14 @@ settings below move down to make room.
 
 ## Notes
 
+- The live positions come from the flight controller, which is asked again a quarter of a second after each answer,
+  so it is the channel behind the direction, end points, subtrim and curve of the radio's outputs and
+  behind what the radio link makes of it. ExpressLRS, for one, sends CH5 as 1000 or 2000 µs only.
+- `--` stands there, and *Set* is off, while the flight controller has not given a value: before its first
+  answer, without a link, for two seconds and more without an answer, while the page is read or saved,
+  and for an AUX channel the receiver does not deliver.
+- Ranges set with an earlier version while an output was reversed, or its end points were changed, can hold the wrong
+  place of the switch: move each switch through and check them. The start of a range belongs to it, its end does not.
 - On a flight controller with MSP API 12.09 or later the page reads the function of every
   slot in one reply and the selected slot's own settings, and reads another slot when it is
   selected. An older firmware is read in one read of the whole table.

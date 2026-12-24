@@ -26,7 +26,7 @@ controller's slots (*Active ranges*), and whether there are unsaved changes.
 | --- | --- |
 | Mode | The flight mode whose ranges are shown, from the list the flight controller reports. |
 | + Add | Adds a range to the selected mode in the first free slot: AUX 1, 1300 to 1700 µs. |
-| Range | One row per range. The channel's live position is shown beside it, with a `*` while it is inside the window. *Set* takes the channel's current position, 50 µs either side, as the window, after asking. |
+| Range | One row per range. The channel's live position, as the flight controller gets it, is shown beside it, with a `*` while it is inside the window (the start belongs to the window, the end does not). *Set* takes that position, 50 µs either side, as the window, after asking. |
 | AUX channel | The AUX channel the range watches, AUX 1 to AUX 13, or *AUTO*: move the switch you want and the page takes the AUX channel that moved. A range the flight controller holds with a channel outside AUX 1 to AUX 13 is shown as *AUTO* too. |
 | Logic | *OR* or *AND*: how this range combines with the mode's other ranges. |
 | Start / End | The window, 875 to 2125 µs in steps of 5 µs. |
@@ -34,6 +34,16 @@ controller's slots (*Active ranges*), and whether there are unsaved changes.
 
 ## Notes
 
+- The live position comes from the flight controller, which is asked again a quarter of a second after each answer,
+  so it is the channel behind the direction, end points, subtrim and curve of the radio's outputs and
+  behind what the radio link makes of it. ExpressLRS, for one, sends CH5 as 1000 or 2000 µs only.
+- `--` stands there, and *Set* is off, while the flight controller has not given a value: before its first
+  answer, without a link, for two seconds and more without an answer, while the page is read or saved,
+  and for an AUX channel the receiver does not deliver.
+- Put the arm switch to OFF before saving a change to an ARM range. A range that holds the switch where it stands
+  arms the flight controller as soon as it is written, if nothing else keeps it from arming.
+- Ranges set with an earlier version while an output was reversed, or its end points were changed, can hold the wrong
+  place of the switch: move each switch through and check where the `*` stands.
 - Save writes each range that was changed, then one EEPROM write. A Save with nothing changed
   writes nothing. The shared save checks an identified flight controller before the first write
   and confirms success only when every changed range and the EEPROM write have been acknowledged.

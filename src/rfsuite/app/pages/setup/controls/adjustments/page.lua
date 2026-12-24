@@ -425,7 +425,7 @@ local function getChannelUsForRangeSet(channelIndex, autoTable, slot, i18n)
   if not us then
     ui.notice = {
       title = pageText(i18n, "title", "Adjustments"),
-      message = pageText(i18n, "msg_live_channel_unavailable", "Live channel value unavailable.")
+      message = pageText(i18n, "msg_live_channel_unavailable", "No value from the flight controller yet. Set needs one.")
     }
     if type(ui.runtime.requestRebuild) == "function" then
       ui.runtime.requestRebuild()
