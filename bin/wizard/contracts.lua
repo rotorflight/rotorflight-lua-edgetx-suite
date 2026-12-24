@@ -3981,6 +3981,9 @@ return function(h)
     check(written and written[13]==3 and written[14]==4 and written[15]==120 and written[16]==121,
       "CORE adding writes the FC's own buffer with 120/121 in the first free slots")
     check(w:fcSensorsListed()==true and not add.visible() and not add.enabled(),"CORE after adding, the button is gone")
+    w.rebootPending=true;local again=w.cards[1].rows[6]
+    check(again.visible(),"CORE a missed restart brings it back")
+    eq(again.label,L.saveReboot,"CORE named for the restart that is left")
   end)
   case("S14-S15.axis-direction-and-trims",function()
     local w=world();local c=step(w,"direction");c[1].enter()
@@ -6003,6 +6006,164 @@ return function(h)
     local reboot=false
     for _,m in ipairs(q.sent) do if m.command==68 then reboot=true end end
     check(reboot,"S11 the telemetry restart goes out with the servos connected")
+  end)
+  -- As on the radio: the visit runs until it rests, in steps of one tick, and stops where a test wants to look.
+  local function runTo(w,stop)
+    for _=1,4000 do
+      w:tick();h.pump();h.advance(1)
+      if stop and stop() then return true end
+      if w.error then return false end
+      if not stop and w.ready and w.cards and not w.buildRequested and not w.transition and not w.rebootPhase
+        and w.bus:idle() and w:cleanupLeft()==0 and w:usable() then return true end
+    end
+    return false
+  end
+  case("CORE.a-restart-counts-only-when-it-happened",function()
+    -- The command goes out once. Lost on the way, the flight controller answers the next STATUS as before, with the
+    -- old frame rate at its servo outputs and the wizard's arming block, which lives in RAM, still set.
+    for _,at in ipairs({10,11,13}) do
+      for _,way in ipairs({"the command lost","its reply lost","the link lost"}) do
+        local tag="CORE step "..at..", "..way..": "
+        local w=world();settle(w);w.returnToSuite=true;w:navigate(at,1);check(runTo(w),tag.."the step opens")
+        w:touch("servo_configurations",true);w.buildRequested=true;w:rebuild();runTo(w)
+        w.checks.connected,w.checks.blades=true,true
+        h.ignoreReboot(way~="its reply lost")
+        if way~="the link lost" then h.setFailCommand(68) end
+        w:reboot()
+        if way=="its reply lost" then
+          runTo(w,function() return w.rebootPhase=="wait" end);h.lock(false)
+        elseif way=="the link lost" then
+          check(runTo(w,function() return w.rebootPhase=="wait" end),tag.."the restart is on its way")
+          _G.rfsuite.session.fblConnected=false;w:tick()
+          _G.rfsuite.session.fblConnected=true;w:tick()
+        end
+        check(runTo(w),tag.."the wizard comes to rest")
+        h.ignoreReboot(false);h.setFailCommand(nil)
+        eq(w.step,at,tag.."in the same step")
+        if way=="its reply lost" then
+          check(not w.rebootPending,tag.."the flight controller did restart, nothing is owed")
+        else
+          check(w.rebootPending==true,tag.."the restart is still owed")
+          eq(w.message,L.restartMissed,tag.."the status line says that it did not happen")
+          if at==10 then
+            eq(w.cards[1].title,L.cardRestart,tag.."the servos stay out: the restart card stands")
+            check(not w.checks.connected,tag.."nobody is asked to plug them in")
+          end
+          w:reboot();check(runTo(w),tag.."the next restart goes through")
+          check(not w.rebootPending,tag.."and settles it")
+        end
+      end
+    end
+  end)
+  case("CORE.an-answer-behind-the-timeout-proves-nothing",function()
+    local w=world();settle(w);w:navigate(13,1);runTo(w);w.checks.blades=true
+    w:touch("servo_configurations",true);w:reboot()
+    runTo(w,function() return w.rebootPhase=="wait" end)
+    h.advance(3001);w:tick()
+    check(w.error~=nil and not w.rebootPhase,"CORE a restart nobody answered fails")
+    for _=1,50 do h.pump();w:tick();h.advance(1) end
+    check(w.error~=nil,"CORE a status that arrives then does not take the failure back")
+    h.lock(true);w:retry();runTo(w)
+    check(w.ready and w.rebootPending==true,"CORE and behind Retry the restart is still owed")
+    eq(w.message,L.restartMissed,"CORE the status line says so, and not that it still checks")
+    w:fail("test","of Retry");w:retry();runTo(w)
+    eq(w.message,L.ready,"CORE said once: the next Retry ends as ready")
+    w:fail("test","while calibrating");w.calibrationAt=getTime()-250;w:retry();runTo(w)
+    eq(w.message,L.calibrated,"CORE the end of a calibration is not talked over")
+    -- The next one happens, and nothing of the missed one is left in the status line.
+    w:reboot();runTo(w)
+    check(not w.rebootPending and w.message==L.ready,"CORE the next restart settles it, without the old message")
+  end)
+  case("CORE.a-missed-restart-is-said-behind-a-failed-load",function()
+    -- The load behind the restart fails after it has seen the arming block, once or twice; every try sets the block anew.
+    for tries=1,2 do
+      local tag="CORE "..tries.." failed: "
+      local w=world();settle(w);w:navigate(13,1);runTo(w);w.checks.blades=true
+      w:touch("servo_configurations",true);h.ignoreReboot(true);w:reboot()
+      runTo(w,function() return w.rebootPhase=="wait" end)
+      h.setFailCommand(99)
+      for try=1,tries do
+        if try>1 then w:retry();check(w.error==nil,tag.."Retry starts") end
+        check(not runTo(w) and w.error~=nil and not w.ready,tag.."the load does not come through")
+        for _=1,50 do h.pump();w:tick();h.advance(1) end
+      end
+      h.setFailCommand(nil);h.ignoreReboot(false)
+      w:retry();check(runTo(w),tag.."Retry loads")
+      check(w.rebootPending==true,tag.."the restart is still owed")
+      eq(w.message,L.restartMissed,tag.."and the status line says that it did not happen")
+      w:reboot();check(runTo(w),tag.."the next one goes through")
+      check(not w.rebootPending and w.message==L.ready,tag.."and nothing is left of the message")
+    end
+  end)
+  case("CORE.a-missed-sensor-restart-can-be-sent-again",function()
+    -- The card in front of the steps adds the FC's telemetry sensors and restarts. They are live only behind it.
+    local w=world();settle(w);w:navigate(1,1);runTo(w)
+    w.fcSensorsListed=function() return true end
+    w.activeModelName="TEST"
+    w.modelPreparationRequired,w.modelPreparationDone=true,nil;w:buildModelPreparation()
+    local button=w.cards[1].rows[#w.cards[1].rows]
+    check(not button.visible(),"S00 listed and nothing owed, the card offers no button")
+    w.sensorRestart,w.rebootPending=true,true
+    check(button.visible() and button.enabled(),"S00 listed and its restart owed, the card offers it")
+    eq(button.label,L.saveReboot,"S00 under its own name")
+    q.sent={};button.press();runTo(w,function() return w.rebootPhase=="wait" end)
+    local sent=false;for _,m in ipairs(q.sent) do if m.command==68 then sent=true end end
+    check(sent,"S00 and sends it")
+    -- Not seen, it stays the card's own; seen, a restart owed later for something else is none of its business.
+    h.ignoreReboot(true);runTo(w,function() return w.rebootPhase=="wait" end);h.lock(true);check(runTo(w),"S00 the wizard comes to rest")
+    check(w.rebootPending==true and w:sensorButton()==true,"S00 not seen, the card still offers it")
+    h.ignoreReboot(false);w:reboot();check(runTo(w) and not w.rebootPending,"S00 the next one goes through")
+    w.rebootPending=true;check(not w:sensorButton(),"S00 a later restart is not the sensor card's")
+  end)
+  -- The mounting detection as the flight controller runs it: it goes on for up to 15 s, whatever the wizard does.
+  local function detecting()
+    local w=world();settle(w);w:navigate(1,3);runTo(w)
+    eq(w.cards[w.card].title,L.cardMounting,"ALIGN the mounting card is open")
+    h.fixtures[0x5F13]={1,0,0,0,0,0,0,0}
+    w:startTrial("board_auto_align")
+    for _=1,40 do w:tick();h.pump();h.advance(1) end
+    check(w.trial and w.trial.api=="board_auto_align","ALIGN the detection runs")
+    return w
+  end
+  local function run(w,n) for _=1,n do w:tick();h.pump();h.advance(1) end end
+  case("S01.detection-is-not-left-while-it-runs",function()
+    local w=detecting()
+    for name,leave in pairs({Back=function() w:back() end,Exit=function() w:requestSteps() end,
+      menu=function() w:openStepMenu() end,Continue=function() w:next() end}) do
+      leave();run(w,30)
+      check(w.card==3 and w.step==1 and not w.stepMenu and not w.confirmExit and not w.overview and w.trial,"ALIGN "..name.." waits for it")
+      check(w.message==L.liftTail or w.message==L.detecting,"ALIGN "..name..": the status line says why")
+    end
+    -- A release ends nothing in the flight controller: the angles it writes then are still read.
+    w:release();run(w,60)
+    check(w.trial and w.trial.api=="board_auto_align","ALIGN the wizard asks on behind a release")
+    h.fixtures[0x5F13]={2,0,0,0,0,90,0,12};run(w,60)
+    eq(w.data.board_alignment_config.yaw_degrees,90,"ALIGN and takes the angles over")
+    w:back();runTo(w)
+    eq(w.card,2,"ALIGN then the card can be left")
+    -- Without any end the wait has one of its own.
+    w=detecting();run(w,2100)
+    check(w.trial==nil and w.message==L.detectTimeout,"ALIGN the end of the time is the end of the detection")
+    run(w,60);check(w.trial==nil,"ALIGN and no other one starts behind it")
+    w:back();runTo(w)
+    eq(w.card,2,"ALIGN the card can be left after the flight controller's time is up")
+    -- Its end falls into a pause of the wizard: asked once more, and the angles are taken over.
+    w=detecting();w:release();h.advance(2100);w.statusAt=getTime()
+    h.fixtures[0x5F13]={2,0,0,0,0,90,0,12};run(w,60)
+    eq(w.data.board_alignment_config.yaw_degrees,90,"ALIGN an end behind its time is still read")
+    h.fixtures[0x5F13]=nil
+  end)
+  case("S01.a-lost-start-does-not-bring-back-old-angles",function()
+    -- The start is lost, and the flight controller still answers with the end of the detection before.
+    local w=world();settle(w);w:navigate(1,3);runTo(w)
+    local a=w.data.board_alignment_config;a.yaw_degrees=45
+    h.fixtures[0x5F13]={2,0,0,0,0,90,0,12}
+    w:startTrial("board_auto_align");w.bus:cancel()
+    w.trial.unsure=true;run(w,60)
+    check(a.yaw_degrees~=90,"ALIGN the angles of an earlier detection are not taken for new ones")
+    check(not w.trial and w.message~=L.detected,"ALIGN and the wizard does not say Detected")
+    w:back();runTo(w);eq(w.card,2,"ALIGN the card can be left")
+    h.fixtures[0x5F13]=nil
   end)
   -- Visits opened the way the Suite menu opens them. The cases above build a step's cards themselves; on
   -- this route the wizard's own tick builds every card, and with it runs every gate in front of them.
