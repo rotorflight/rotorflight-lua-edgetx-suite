@@ -39,7 +39,8 @@ return function(w)
     restart.visible=function() return w.rebootPending==true or not arrives() end
     rows[#rows+1]=restart
     cards[2].summary=function()
-      return not arrives() and hint or (w.rebootPending or w.trial and w.trial.success) and L.telemetryArrivesSave or L.telemetryArrives
+      -- While a restart is owed there is no detection: the restart comes first.
+      return not arrives() and (w.rebootPending and L.pendingRestart or hint) or (w.rebootPending or w.trial and w.trial.success) and L.telemetryArrivesSave or L.telemetryArrives
     end
   end
   -- A restart from this step comes back on the check, where its result shows.

@@ -8,7 +8,7 @@
     "src/rfsuite/app/pages/helicopter_setup/controller.lua": "84de15eb36e58956d735197a2558bc833083db43149562c2c31f8130d9449e7a",
     "src/rfsuite/app/pages/helicopter_setup/diagrams.lua": "632a4b83778b59aff2d452005be884114472e6f16ff0f8bb832743e093203a1e",
     "src/rfsuite/app/pages/helicopter_setup/elrs_link.lua": "4accd43d44b95d3a8f5a853d85149fdb07bc26f8ae2d69f39b9f789f3fb7cd6d",
-    "src/rfsuite/app/pages/helicopter_setup/esc_link.lua": "4d37d436dd77ce30144b0469af0a87fb124274d4d5107815633c9f47a9e5380d",
+    "src/rfsuite/app/pages/helicopter_setup/esc_link.lua": "571b51f6ea9dd1eaf1c6e4d17968fafa08c802c880f096e959159b8a94e80a95",
     "src/rfsuite/app/pages/helicopter_setup/esc_telemetry.lua": "cb15ed6e3ffa27ae9935cf30701de5dbdac2382809da56819a19a4d94a3346f2",
     "src/rfsuite/app/pages/helicopter_setup/feedback.lua": "7ea6b28ed6ea3a70eef26eb27313caa7c319b05dbfde388af8d19dc4eda9f1ab",
     "src/rfsuite/app/pages/helicopter_setup/forms.lua": "22830b0484f787a3379c3cb8f61caa85d0c905da109b9636fc8ad9d9844830f4",
@@ -23,7 +23,7 @@
     "src/rfsuite/app/pages/helicopter_setup/servo_grid.lua": "ee93a8f97bdf75d503b4be0f84e78b9531a3d3b875f9f76d5fcf7ce5444877f5",
     "src/rfsuite/app/pages/helicopter_setup/steps/connect.lua": "427eea242e8615b45a7e20e9fc394a4859bbc0bfb5135ba45b81481c3763b6da",
     "src/rfsuite/app/pages/helicopter_setup/steps/direction.lua": "a423aa3c4712965c5d12a0a265d0476c82c8a6beda2b714284b80c3ba83548b2",
-    "src/rfsuite/app/pages/helicopter_setup/steps/escTelemetry.lua": "0f566563dd5d32f2bd81022a16bb7fe4cd3b6887a79854f7142b1ef7de802776",
+    "src/rfsuite/app/pages/helicopter_setup/steps/escTelemetry.lua": "69e480621817c38818ec69349042a95da3973c07c5e289ca07f8be5bbcbe63b6",
     "src/rfsuite/app/pages/helicopter_setup/steps/finish.lua": "c4bb12e59b79e2c43b5ff63adc60d1619c2613c6b0d34af720101dc3ad178191",
     "src/rfsuite/app/pages/helicopter_setup/steps/governor.lua": "2fb4f03958217be9d38e7f4fe3c12865331cec3e49c31628027364caa7c6838f",
     "src/rfsuite/app/pages/helicopter_setup/steps/gyro.lua": "934b4990c6eae2c40a352551325e9b866607ade22208427f0ab7e7f5af0a59d8",
@@ -9130,7 +9130,24 @@
           "additions": [
             "esc-range-and-operating-mode"
           ],
-          "rows": []
+          "rows": [
+            {
+              "kind": "gate",
+              "label": "reboot pending",
+              "api": null,
+              "field": null,
+              "deviation": true,
+              "configurator_status": [
+                "beyond the Configurator"
+              ],
+              "configurator_reference": [],
+              "additions": [
+                "esc-range-and-operating-mode"
+              ],
+              "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
+              "expression": "rebootPending"
+            }
+          ]
         },
         {
           "title": "Restart the ESC",

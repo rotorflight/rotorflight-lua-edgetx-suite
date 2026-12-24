@@ -253,7 +253,7 @@ function M.attach(w, params, status)
     local block = s and s.block
     local function linkState()
       return self.escBusy and L.loading or self.escResultKey and L[self.escResultKey] or
-        not self:escLinkReady() and L.escLinkPrerequisite or self.escParams and self.escParams.block and L.ready
+        not self:escLinkReady() and (self.rebootPending and L.pendingRestart or L.escLinkPrerequisite) or self.escParams and self.escParams.block and L.ready
         or L.escLinkFailure
     end
     local stateText = linkState()
