@@ -1,0 +1,1 @@
+- **Setup wizard: a YGE's throttle range can be taken over from the ESC into the flight controller, and the ESC parameter link shows the ESC's model and the BEC voltage set in it (`helicopter_setup`)**

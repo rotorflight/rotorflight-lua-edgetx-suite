@@ -608,8 +608,7 @@ function M.new(runtime, transport, mathModule, labels)
   function w:spin(index, direction)
     if not self:usable() or not self.bladesOff or self.rebootPending then return end
     if index >= (self.data.status.motor_count or 0) then return end
-    if index == 0 and self.data.motor_config.motor_pwm_protocol == 0 and not self.calibratedEsc
-      and self.rangeSource ~= "asserted" and self.rangeSource ~= "esc_link" then
+    if index == 0 and self.data.motor_config.motor_pwm_protocol == 0 and not self:rangeConfirmed() then
       self.message = self.L.calibrateEscFirst; return
     end
     self.message = self.L.holding

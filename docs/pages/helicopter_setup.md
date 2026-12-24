@@ -350,10 +350,13 @@ cards. The choice lasts for this wizard visit and is not stored on the radio.
 
 | Setting | Behaviour |
 | --- | --- |
-| How is the ESC's throttle range set? | Calibrate the ESC is offered only for PWM and uses the existing step 12 procedure. Set in the ESC by hand / already set requires explicit pilot confirmation. Set through the ESC link is offered only for OpenYGE (telemetry protocol 9). |
+| How is the ESC's throttle range set? | Calibrate the ESC is offered only for PWM and uses the existing step 12 procedure. Set in the ESC by hand / already set requires explicit pilot confirmation. Take over from the ESC and Write into the ESC are offered only for OpenYGE (telemetry protocol 9). Taking over comes first and is preselected once the range was read; the preselection saves nothing and does not let the motor turn, and until it was done step 12 keeps the calibration on offer. |
+| Take over from the ESC | The card starts with the ESC's own range: minimum = its zero, maximum = zero + range, beside the present values of the flight controller. Both can be changed inside the ESC's range. **Use these values** reads the ESC once more, saves them with a stop pulse of 1000 in the flight controller and reads them back; nothing is written to the ESC. If the ESC reports another range by then, nothing is saved and the card shows the new one. Save & reboot applies it; after the restart it counts again when the ESC and the flight controller still hold the same values. An ESC that starts at 1000 or below, or ends above the motor API's limit, is named and gets no button. That the two ESC fields mean the start and the width has not been checked against a YGE document or device: check the throttle start in the spin test. |
+| Write into the ESC | The other way round: the values below go into the flight controller and into the ESC. |
 | I confirm the ESC range is set | Confirms that the manually set ESC range agrees with the FC outputs; sends no configuration writes. |
 | Read ESC parameters | Requires a powered ESC, live voltage or temperature, the matching saved telemetry protocol, an assigned ESC UART and *Set up the ESC from the radio* in step 9. Save and reboot after wiring changes. Timeout or a family-signature mismatch reports battery, wire, *Set up the ESC from the radio* and protocol checks; calibration/manual routes remain available. |
-| ESC model / ESC firmware | Shows the model identifier and firmware exposed by the API. |
+| ESC model / ESC firmware | On the ESC parameter link card after a successful read. A YGE is shown by its name, an unknown one by its number. |
+| BEC voltage set | Read only, for information: the voltage set in the ESC, not what the board measures. Shown for a YGE with a BEC and for a Hobbywing V5 whose hardware the ESC tool knows; left out for a YGE Opto and wherever the value is not known for certain. |
 | Stick zero (us) / Zero + range (us) | Shows the current YGE zero and the sum of its zero and range fields. |
 | Stop pulse (us) | Proposed FC firmware default: 1000. |
 | Minimum pulse (us) | Starts at 1070; editable within the motor API's pulse limits. It must exceed the stop pulse. |
@@ -364,7 +367,7 @@ cards. The choice lasts for this wizard visit and is not stored on the radio.
 | Set ESC mode | A mode that fits the governor choice is named as fitting, with nothing to do. This button appears with a mismatch warning. Only this button reads again, overlays the selected mode on the complete block, writes it and verifies by reading. Range and mode share the same transaction owner; neither can overwrite the other's earlier change. |
 | Battery unplugged and reconnected | Explicit acknowledgement after the FC requests an ESC restart or acknowledged values do not yet match. Remove all blades, unplug and reconnect the flight battery. |
 | Re-read after battery restart | Verifies the requested values; acknowledgement alone never confirms them. |
-| Throttle range (Finish) | Distinguishes set via ESC link, confirmed by pilot and calibrated. PWM spinning accepts pilot confirmation or verified link range as alternatives to calibration. |
+| Throttle range (Finish) | Distinguishes set via ESC link, taken over from the ESC, confirmed by pilot and calibrated. PWM spinning accepts pilot confirmation, a range taken over from the ESC or a verified link range as alternatives to calibration. |
 
 Parameter reads run after the step has loaded and live telemetry is present;
 they are not in startup READS or page construction. Reads retry FC cache error

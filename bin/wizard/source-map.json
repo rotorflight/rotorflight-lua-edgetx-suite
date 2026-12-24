@@ -45,6 +45,7 @@
       "targets": [
         "src/rfsuite/lib/esc_params.lua",
         "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
+        "src/rfsuite/app/pages/helicopter_setup/esc_values.lua",
         "src/rfsuite/app/pages/helicopter_setup/steps/escTelemetry.lua",
         "src/rfsuite/app/pages/helicopter_setup/transport.lua",
         "src/rfsuite/app/pages/setup/esc_motors/throttle/page.lua"
@@ -71,12 +72,14 @@
           "stick_range_us",
           "esc_model",
           "esc_type",
-          "firmware_version"
+          "firmware_version",
+          "lv_bec_voltage"
         ],
         "esc_parameters_hw5": [
           "flight_mode",
           "model_name",
           "firmware_version",
+          "bec_voltage",
           "_supported"
         ],
         "motor_config": [
@@ -97,12 +100,14 @@
         "S11.esc-read-before-write-and-signature",
         "S11.range-routes-and-spin-gate",
         "S11.yge-range-transaction",
+        "S11.what-was-read-is-said",
+        "S11.take-the-range-over-from-the-esc",
         "S11.mode-expectations-and-layouts",
         "S11.hw-mode-transaction",
         "S11.cache-retry-and-card-layout",
         "S11.shared-mode-labels-and-pulse-limits"
       ],
-      "adaptation": "Suite additions beyond the pinned Configurator: protocol descriptor capabilities; YGE analog throttle range and YGE/Hobbywing V5 operating mode with explicit button writes. Existing API modules exclusively own codecs. Shared esc_params owns bounded cache retries, fresh complete-block transactions, status-based restart detection and changed-field readback. Parameter reads run after load, never during page construction; pilot assertions and calibration remain distinct. Mode option value-to-i18n-key mappings live only in the family descriptor. The Suite throttle page and wizard share API pulse limits without changing the 50..2250 us bounds."
+      "adaptation": "Suite additions beyond the pinned Configurator: protocol descriptor capabilities; YGE analog throttle range, taken over into the flight controller or written into the ESC, and YGE/Hobbywing V5 operating mode with explicit button writes; model and BEC voltage read only, named from the ESC tool's own tables. Existing API modules exclusively own codecs. Shared esc_params owns bounded cache retries, fresh complete-block transactions, status-based restart detection and changed-field readback. Parameter reads run after load, never during page construction; pilot assertions and calibration remain distinct. Mode option value-to-i18n-key mappings live only in the family descriptor. The Suite throttle page and wizard share API pulse limits without changing the 50..2250 us bounds."
     },
     {
       "id": "esc-telemetry-power-and-battery",

@@ -3,19 +3,20 @@
   "configurator_revision": "b8f0eca5a73e8ea00a21a8122a8f7029ad705ee7",
   "semantics": "Static source templates; conditional branches and runtime repetitions are alternatives, not a session trace.",
   "inputs": {
-    "bin/wizard/source-map.json": "2ce4e9371067edd3073bbd0a4b7cd69ca6cd400f11d847d7fd2a6982f9f77ac0",
+    "bin/wizard/source-map.json": "45c0c33c4e906922b8b2d534eb5114a22876e5d986eba76d8a755b0b3bd4f7d4",
     "src/rfsuite/app/pages/helicopter_setup/attitude_view.lua": "1750296f3f160c4c328b331cf34673bb803e936266f19712698dac996c6ea56a",
-    "src/rfsuite/app/pages/helicopter_setup/controller.lua": "43ef0c8d3e89cbeb7c7453cea1efdc29a47dbc6d9a38f1effcb22745d0e198d2",
+    "src/rfsuite/app/pages/helicopter_setup/controller.lua": "764e01cbbfe09df68603b8057f3513653e30e5681f6bcc4d48d22dcb9bee5e93",
     "src/rfsuite/app/pages/helicopter_setup/diagrams.lua": "632a4b83778b59aff2d452005be884114472e6f16ff0f8bb832743e093203a1e",
     "src/rfsuite/app/pages/helicopter_setup/elrs_link.lua": "4accd43d44b95d3a8f5a853d85149fdb07bc26f8ae2d69f39b9f789f3fb7cd6d",
-    "src/rfsuite/app/pages/helicopter_setup/esc_link.lua": "4d37d436dd77ce30144b0469af0a87fb124274d4d5107815633c9f47a9e5380d",
-    "src/rfsuite/app/pages/helicopter_setup/esc_telemetry.lua": "534bef98f9efb90213910c4aa7e4538aa819e591891143a3892f049253643b0f",
+    "src/rfsuite/app/pages/helicopter_setup/esc_link.lua": "a81e290a4f0f5f71f9624b525468551d4ed09af4069c8dd043eb51214b82e48f",
+    "src/rfsuite/app/pages/helicopter_setup/esc_telemetry.lua": "cb15ed6e3ffa27ae9935cf30701de5dbdac2382809da56819a19a4d94a3346f2",
+    "src/rfsuite/app/pages/helicopter_setup/esc_values.lua": "18dde3ac2a8f8541c841116af7885ff643c1f1ef4531bc5c59dd7b0815b2fd06",
     "src/rfsuite/app/pages/helicopter_setup/feedback.lua": "7ea6b28ed6ea3a70eef26eb27313caa7c319b05dbfde388af8d19dc4eda9f1ab",
     "src/rfsuite/app/pages/helicopter_setup/forms.lua": "22830b0484f787a3379c3cb8f61caa85d0c905da109b9636fc8ad9d9844830f4",
     "src/rfsuite/app/pages/helicopter_setup/help.lua": "210bc647674c7bdf88e1ac00cf623c53858bb0721623f089caa1f95465ac2c46",
     "src/rfsuite/app/pages/helicopter_setup/history.lua": "7a5378a01b8bb4ca80a7a367b7e02978fda35c7cf7f54625ae89ebf57eace9e2",
     "src/rfsuite/app/pages/helicopter_setup/history_store.lua": "4fddb757f91ab30116513d2b71938690b9f2af5ba8383aff15cd60f88d1ffbfa",
-    "src/rfsuite/app/pages/helicopter_setup/labels.lua": "11f53e11ba3da2568bf869bff79b92b0d73989ba4845860743e476eadcd91a85",
+    "src/rfsuite/app/pages/helicopter_setup/labels.lua": "aee93abbf5e172c4f82ea54781e2f2a0ca567bc6453f88ae852e0bfc24a9e412",
     "src/rfsuite/app/pages/helicopter_setup/math.lua": "85b924a487974a01c935334b7a7f780724db2126277697b072f48cab4695a857",
     "src/rfsuite/app/pages/helicopter_setup/navigation.lua": "1f1b0e82aa66fdfccbc42dd7780571f3e03d877331790b6d56e9c8f64bfd0086",
     "src/rfsuite/app/pages/helicopter_setup/page.lua": "8fb3d1883eba913184b840b997ce19cadc938c85c18caa5b9e914b19b90aa5e2",
@@ -24,7 +25,7 @@
     "src/rfsuite/app/pages/helicopter_setup/steps/connect.lua": "427eea242e8615b45a7e20e9fc394a4859bbc0bfb5135ba45b81481c3763b6da",
     "src/rfsuite/app/pages/helicopter_setup/steps/direction.lua": "a423aa3c4712965c5d12a0a265d0476c82c8a6beda2b714284b80c3ba83548b2",
     "src/rfsuite/app/pages/helicopter_setup/steps/escTelemetry.lua": "0f566563dd5d32f2bd81022a16bb7fe4cd3b6887a79854f7142b1ef7de802776",
-    "src/rfsuite/app/pages/helicopter_setup/steps/finish.lua": "c4bb12e59b79e2c43b5ff63adc60d1619c2613c6b0d34af720101dc3ad178191",
+    "src/rfsuite/app/pages/helicopter_setup/steps/finish.lua": "6f5726c0a0cac8e252756a41fcc061fb33d5ae6afb510efea4b088229e812793",
     "src/rfsuite/app/pages/helicopter_setup/steps/governor.lua": "2fb4f03958217be9d38e7f4fe3c12865331cec3e49c31628027364caa7c6838f",
     "src/rfsuite/app/pages/helicopter_setup/steps/gyro.lua": "934b4990c6eae2c40a352551325e9b866607ade22208427f0ab7e7f5af0a59d8",
     "src/rfsuite/app/pages/helicopter_setup/steps/level.lua": "dccdaa9a2e4e862e6635d195cd2e85e133a40e5c91630db0f52f3eeebd9e5cbf",
@@ -39,15 +40,15 @@
     "src/rfsuite/app/pages/helicopter_setup/steps/servos.lua": "195e92f50d8ac5dc88124f1f7483ee2ca7c86ef91bd02ffbaf303cb303ffc4b2",
     "src/rfsuite/app/pages/helicopter_setup/steps/swash.lua": "fce6fd1478b723edb24e4cd710187b567162b47254e46807a8f1a28c261d22be",
     "src/rfsuite/app/pages/helicopter_setup/steps/tail.lua": "918ff62ce8f30cfdb50a392b9dc2c0c04b299623d972df1dbf8e6a9f4c39678b",
-    "src/rfsuite/app/pages/helicopter_setup/steps/throttle.lua": "0b031eaf202c6b7be20a371a9179fa6f96c9b667bdf8c088e8a71837f6fc814f",
+    "src/rfsuite/app/pages/helicopter_setup/steps/throttle.lua": "8e9466ffae712fd002109050b802719e88691322691d48b82ec5820ffc4489b6",
     "src/rfsuite/app/pages/helicopter_setup/transport.lua": "6ec632cbac2b34a255b89f4ea85cdccbf4a5e95d7db470e7050ce49c0d530e86",
     "src/rfsuite/app/pages/helicopter_setup/view.lua": "a629b67cd67456d03b7b374ce2d8a69a08dea18b9533ec59ebd9468ea444bdd1",
-    "src/rfsuite/app/pages/helicopter_setup/workflow.lua": "3e4cd6bc4f14e276a45c7cb070432e51ec67f63decd1899758b46c4aa62cb401",
+    "src/rfsuite/app/pages/helicopter_setup/workflow.lua": "e86be9a99ac14eb7214c20dbfdb7f33c1414a3eb7c16d18419e25bd4f944b520",
     "src/rfsuite/app/pages/setup/esc_motors/throttle/page.lua": "76542a5f84b98f8715c6ed938a463483e76e205912cd70f01555b7cf94fbe5aa",
     "src/rfsuite/app/pages/setup/power/battery/page.lua": "1c296ee1e6ea81f48526a8b506826c9b069437de00db752b3a5fbf3e994b8459",
     "src/rfsuite/app/pages/setup/power/smartfuel/page.lua": "c2a77ed39517f3d50274ddeca9604052970d5810fdcc2ceae5f198f237981826",
     "src/rfsuite/app/pages/setup/power/sources/page.lua": "3f35c2fb3a9913de1c44e835f7a16e1560863f6baa5425fbcea2f268f6f4a565",
-    "src/rfsuite/i18n/en.lua": "cb049d37f6bdfed4e150cddd00a5b89b35f311f378c29d1a1bb69ba716c06460",
+    "src/rfsuite/i18n/en.lua": "5ef8e111f7792f5d937706c3780cbd1eebc37463422d16097d9a86b2426bbd31",
     "src/rfsuite/lib/esc_params.lua": "2a9f2fb0fd6f762ef396ed20da5a48081a5583687bb2803b870a34ca2635eeaf",
     "src/rfsuite/lib/governor_fields.lua": "2c7407a6d75e7b00de9002dbb4be49696a6a3468b2d76013e1998549a2932a3c",
     "src/rfsuite/lib/power_fields.lua": "2204f3bd87281732a784d9aacd45a432d91cd3ab99a7a649c5976192c345c41e",
@@ -140,6 +141,7 @@
         "targets": [
           "src/rfsuite/lib/esc_params.lua",
           "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
+          "src/rfsuite/app/pages/helicopter_setup/esc_values.lua",
           "src/rfsuite/app/pages/helicopter_setup/steps/escTelemetry.lua",
           "src/rfsuite/app/pages/helicopter_setup/transport.lua",
           "src/rfsuite/app/pages/setup/esc_motors/throttle/page.lua"
@@ -166,12 +168,14 @@
             "stick_range_us",
             "esc_model",
             "esc_type",
-            "firmware_version"
+            "firmware_version",
+            "lv_bec_voltage"
           ],
           "esc_parameters_hw5": [
             "flight_mode",
             "model_name",
             "firmware_version",
+            "bec_voltage",
             "_supported"
           ],
           "motor_config": [
@@ -192,12 +196,14 @@
           "S11.esc-read-before-write-and-signature",
           "S11.range-routes-and-spin-gate",
           "S11.yge-range-transaction",
+          "S11.what-was-read-is-said",
+          "S11.take-the-range-over-from-the-esc",
           "S11.mode-expectations-and-layouts",
           "S11.hw-mode-transaction",
           "S11.cache-retry-and-card-layout",
           "S11.shared-mode-labels-and-pulse-limits"
         ],
-        "adaptation": "Suite additions beyond the pinned Configurator: protocol descriptor capabilities; YGE analog throttle range and YGE/Hobbywing V5 operating mode with explicit button writes. Existing API modules exclusively own codecs. Shared esc_params owns bounded cache retries, fresh complete-block transactions, status-based restart detection and changed-field readback. Parameter reads run after load, never during page construction; pilot assertions and calibration remain distinct. Mode option value-to-i18n-key mappings live only in the family descriptor. The Suite throttle page and wizard share API pulse limits without changing the 50..2250 us bounds."
+        "adaptation": "Suite additions beyond the pinned Configurator: protocol descriptor capabilities; YGE analog throttle range, taken over into the flight controller or written into the ESC, and YGE/Hobbywing V5 operating mode with explicit button writes; model and BEC voltage read only, named from the ESC tool's own tables. Existing API modules exclusively own codecs. Shared esc_params owns bounded cache retries, fresh complete-block transactions, status-based restart detection and changed-field readback. Parameter reads run after load, never during page construction; pilot assertions and calibration remain distinct. Mode option value-to-i18n-key mappings live only in the family descriptor. The Suite throttle page and wizard share API pulse limits without changing the 50..2250 us bounds."
       },
       {
         "id": "esc-telemetry-power-and-battery",
@@ -7312,6 +7318,34 @@
               "configurator_reference": [],
               "additions": [],
               "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
+              "expression": "self : read ( \"motor_config\" , function ( actual ) self . data . motor_config = actual self : escResult ( block , not params . matches ( actual , expected ) and \"fc_mismatch\" or nil ) end )"
+            },
+            {
+              "kind": "MSP write",
+              "label": "motor_config (record/payload)",
+              "api": "motor_config",
+              "field": null,
+              "deviation": false,
+              "configurator_status": [
+                "same"
+              ],
+              "configurator_reference": [],
+              "additions": [],
+              "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
+              "expression": "self : touch ( \"motor_config\" , true )"
+            },
+            {
+              "kind": "read",
+              "label": "MSP motor_config",
+              "api": "motor_config",
+              "field": null,
+              "deviation": false,
+              "configurator_status": [
+                "same"
+              ],
+              "configurator_reference": [],
+              "additions": [],
+              "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
               "expression": "self : read ( \"motor_config\" , function ( actual ) self . data . motor_config = actual if not params . matches ( actual , expected ) then self : escResult ( nil , \"fc_mismatch\" ) ; return end self . escFcWritten = true send ( ) end )"
             },
             {
@@ -7436,6 +7470,26 @@
             },
             {
               "kind": "read",
+              "label": "esc_parameters_yge.lv_bec_voltage",
+              "api": "esc_parameters_yge",
+              "field": "lv_bec_voltage",
+              "deviation": true,
+              "configurator_status": [
+                "beyond the Configurator"
+              ],
+              "configurator_reference": [
+                "tabs/setup_wizard/EscArt.svelte",
+                "tabs/setup_wizard/StepEscTelemetry.svelte"
+              ],
+              "additions": [
+                "esc-range-and-operating-mode"
+              ],
+              "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
+              "expression": "source-map additions: esc-range-and-operating-mode",
+              "scope": "mapped dependency"
+            },
+            {
+              "kind": "read",
               "label": "esc_parameters_hw5.flight_mode",
               "api": "esc_parameters_hw5",
               "field": "flight_mode",
@@ -7479,6 +7533,26 @@
               "label": "esc_parameters_hw5.firmware_version",
               "api": "esc_parameters_hw5",
               "field": "firmware_version",
+              "deviation": true,
+              "configurator_status": [
+                "beyond the Configurator"
+              ],
+              "configurator_reference": [
+                "tabs/setup_wizard/EscArt.svelte",
+                "tabs/setup_wizard/StepEscTelemetry.svelte"
+              ],
+              "additions": [
+                "esc-range-and-operating-mode"
+              ],
+              "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
+              "expression": "source-map additions: esc-range-and-operating-mode",
+              "scope": "mapped dependency"
+            },
+            {
+              "kind": "read",
+              "label": "esc_parameters_hw5.bec_voltage",
+              "api": "esc_parameters_hw5",
+              "field": "bec_voltage",
               "deviation": true,
               "configurator_status": [
                 "beyond the Configurator"
@@ -9017,6 +9091,22 @@
                 "esc-range-and-operating-mode"
               ],
               "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
+              "expression": "self : read ( \"motor_config\" , function ( actual ) self . data . motor_config = actual self : escResult ( block , not params . matches ( actual , expected ) and \"fc_mismatch\" or nil ) end )"
+            },
+            {
+              "kind": "read",
+              "label": "MSP motor_config",
+              "api": "motor_config",
+              "field": null,
+              "deviation": true,
+              "configurator_status": [
+                "beyond the Configurator"
+              ],
+              "configurator_reference": [],
+              "additions": [
+                "esc-range-and-operating-mode"
+              ],
+              "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
               "expression": "self : read ( \"motor_config\" , function ( actual ) self . data . motor_config = actual if not params . matches ( actual , expected ) then self : escResult ( nil , \"fc_mismatch\" ) ; return end self . escFcWritten = true send ( ) end )"
             },
             {
@@ -9114,7 +9204,56 @@
           "additions": [
             "esc-range-and-operating-mode"
           ],
-          "rows": []
+          "rows": [
+            {
+              "kind": "read",
+              "label": "ESC model",
+              "api": null,
+              "field": null,
+              "deviation": true,
+              "configurator_status": [
+                "beyond the Configurator"
+              ],
+              "configurator_reference": [],
+              "additions": [
+                "esc-range-and-operating-mode"
+              ],
+              "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
+              "expression": "self : value ( L . escModel , function ( ) return values . model or L . unknown end )"
+            },
+            {
+              "kind": "read",
+              "label": "ESC firmware",
+              "api": null,
+              "field": null,
+              "deviation": true,
+              "configurator_status": [
+                "beyond the Configurator"
+              ],
+              "configurator_reference": [],
+              "additions": [
+                "esc-range-and-operating-mode"
+              ],
+              "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
+              "expression": "self : value ( L . escFirmware , function ( ) return values . firmware or L . unknown end )"
+            },
+            {
+              "kind": "read",
+              "label": "BEC voltage set",
+              "api": null,
+              "field": null,
+              "deviation": true,
+              "configurator_status": [
+                "beyond the Configurator"
+              ],
+              "configurator_reference": [],
+              "additions": [
+                "esc-range-and-operating-mode"
+              ],
+              "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
+              "expression": "self : value ( L . escBec , function ( ) return values . bec end )"
+            }
+          ]
         },
         {
           "title": "Restart the ESC",
@@ -9223,8 +9362,8 @@
           ]
         },
         {
-          "title": "Current ESC values",
-          "title_expression": "L . escCurrentRange",
+          "title": "Throttle range",
+          "title_expression": "L . throttleRange",
           "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
           "configurator_reference": [],
           "configurator_status": [
@@ -9236,7 +9375,7 @@
           "rows": [
             {
               "kind": "read",
-              "label": "ESC model",
+              "label": "Flight controller now",
               "api": null,
               "field": null,
               "deviation": true,
@@ -9248,11 +9387,11 @@
                 "esc-range-and-operating-mode"
               ],
               "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
-              "expression": "self : value ( L . escModel , function ( ) return block . model_name or block . esc_type or block . esc_model or L . unknown end )"
+              "expression": "self : value ( L . rangeNow , function ( ) return m . minthrottle .. \" / \" .. m . maxthrottle end )"
             },
             {
-              "kind": "read",
-              "label": "ESC firmware",
+              "kind": "pilot sets",
+              "label": "Minimum pulse (us)",
               "api": null,
               "field": null,
               "deviation": true,
@@ -9264,8 +9403,38 @@
                 "esc-range-and-operating-mode"
               ],
               "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
-              "expression": "self : value ( L . escFirmware , function ( ) return block . firmware_version or L . unknown end )"
+              "expression": "{ kind = \"number\" , label = L . rangeMin , min = take . zero , max = take . zero + take . span , get = function ( ) return take [ \"min\" ] end , set = function ( v ) if not self . escBusy then take [ \"min\" ] = v end end }"
             },
+            {
+              "kind": "pilot sets",
+              "label": "Maximum pulse (us)",
+              "api": null,
+              "field": null,
+              "deviation": true,
+              "configurator_status": [
+                "beyond the Configurator"
+              ],
+              "configurator_reference": [],
+              "additions": [
+                "esc-range-and-operating-mode"
+              ],
+              "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
+              "expression": "{ kind = \"number\" , label = L . rangeMax , min = take . zero , max = take . zero + take . span , get = function ( ) return take [ \"max\" ] end , set = function ( v ) if not self . escBusy then take [ \"max\" ] = v end end }"
+            }
+          ]
+        },
+        {
+          "title": "Current ESC values",
+          "title_expression": "L . escCurrentRange",
+          "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
+          "configurator_reference": [],
+          "configurator_status": [
+            "beyond the Configurator"
+          ],
+          "additions": [
+            "esc-range-and-operating-mode"
+          ],
+          "rows": [
             {
               "kind": "read",
               "label": "Stick zero (us)",
@@ -9371,9 +9540,11 @@
         "esc_parameters_yge.esc_model",
         "esc_parameters_yge.esc_type",
         "esc_parameters_yge.firmware_version",
+        "esc_parameters_yge.lv_bec_voltage",
         "esc_parameters_hw5.flight_mode",
         "esc_parameters_hw5.model_name",
         "esc_parameters_hw5.firmware_version",
+        "esc_parameters_hw5.bec_voltage",
         "esc_parameters_hw5._supported",
         "motor_config.mincommand",
         "motor_config.minthrottle",
@@ -13272,7 +13443,7 @@
               ],
               "additions": [],
               "source": "src/rfsuite/app/pages/helicopter_setup/steps/finish.lua",
-              "expression": "w : value ( L . throttleRange , function ( ) return w . rangeSource == \"esc_link\" and L . rangeViaLink or w . rangeSource == \"asserted\" and L . rangeByPilot or w . rangeSource == \"calibrated\" and L . rangeCalibrated or L . unknown end )"
+              "expression": "w : value ( L . throttleRange , function ( ) return w . rangeSource == \"esc_link\" and L . rangeViaLink or w . rangeSource == \"from_esc\" and L . rangeFromEsc or w . rangeSource == \"asserted\" and L . rangeByPilot or w . rangeSource == \"calibrated\" and L . rangeCalibrated or L . unknown end )"
             }
           ]
         }

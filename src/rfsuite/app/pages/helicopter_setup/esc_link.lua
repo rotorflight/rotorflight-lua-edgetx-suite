@@ -64,7 +64,7 @@ function M.attach(w, params, status)
   -- Another telemetry protocol was chosen: what belonged to the one before goes. No port is taken here.
   function w:escProtocolChosen(previous)
     self.escParams, self.escAttempted, self.escResultKey, self.escBusy = nil, nil, nil, nil
-    self.rangeChoice, self.rangeSource, self.escRangeExpected = nil, nil, nil
+    self.rangeChoice, self.rangeSource, self.escRangeExpected, self.escTake = nil, nil, nil, nil
     self:escRestoreWiring(previous)
     self:escUseHalfDuplex()
     if not self:escUsesPort() then
@@ -97,6 +97,7 @@ function M.attach(w, params, status)
     elseif self.logInfo then self:log("info", "ESC %s confirmed", tostring(self.escOperation)) end
     self.escResultKey = err and "escLinkFailure" or "escVerified"
     if err == "cancelled" then self.escResultKey = "escNotWritten" end
+    if err == "changed" then self.escResultKey = "rangeChanged" end
     -- A readback mismatch after an acknowledged write may need a battery restart.
     if err == "restart" or err == "mismatch" then self.escResultKey = "escRestart" end
     if err and self.escOperation == "range" then
@@ -104,6 +105,10 @@ function M.attach(w, params, status)
       -- The flight controller is saved before the ESC is written; say so when only it took the values.
       if self.escFcWritten and err ~= "restart" and err ~= "mismatch" then self.escResultKey = "escRangeFcOnly" end
     end
+    if not err and self.escOperation == "take" then
+      self.rangeSource, self.escResultKey = "from_esc", "rangeTaken"
+      self.escTake.saved = true
+    elseif err == "fc_mismatch" and self.escOperation == "take" then self.escResultKey = "rangeNotTaken" end
     if not err and self.escOperation == "range" and self.escRangeExpected then
       local m, e = self.data.motor_config, self.escRangeExpected
       if m.mincommand == e.mincommand and m.minthrottle == e.minthrottle and m.maxthrottle == e.maxthrottle then
@@ -113,6 +118,67 @@ function M.attach(w, params, status)
     local key = self.escResultKey
     self:escSaid((key == "escLinkFailure" or key == "escRangeFcOnly") and self.L.escNotDone or self.L[key])
     self:escRefresh()
+  end
+  -- Whether the pilot or a read-back vouches for the ESC's throttle range. A calibration counts for its own visit.
+  function w:rangeConfirmed()
+    local source = self.rangeSource
+    return self.calibratedEsc or source == "asserted" or source == "esc_link" or source == "from_esc"
+  end
+  -- The range the ESC reports, as a proposal for the flight controller: start = its zero, full = zero + span.
+  -- Other values in the ESC make a new proposal; what the pilot changed on the card stays while the ESC says the same.
+  function w:escTakeDraft(family, block)
+    local zero, span = block[family.range.zero], block[family.range.span]
+    local take = self.escTake
+    if not take or take.zero ~= zero or take.span ~= span then
+      take = { zero = zero, span = span, min = zero, max = zero + span }
+      self.escTake = take
+    end
+    return take
+  end
+  -- The stop pulse is 1000 as on every route here, so an ESC that starts at or below it cannot be followed.
+  function w:escTakeAllowed(take)
+    local limits = self.bus.apis.motor_config.limits
+    return take.zero > 1000 and take.span > 0 and take.zero + take.span <= limits.maxthrottle.max
+  end
+  -- Takes the ESC's range into the flight controller. Nothing is written to the ESC.
+  function w:takeEscRange()
+    local family, take = self:escFamily(), self.escTake
+    if self.rangeChoice ~= "from_esc" or not take or not self:analogThrottle() or not self:escCanWrite()
+      or not params.hasRange(family, self.escParams.block) or not self:escTakeAllowed(take) then return end
+    if take.min < take.zero or take.max > take.zero + take.span or take.max <= take.min then
+      self.message = self.L.escRangeInvalid; return
+    end
+    local expected = { mincommand = 1000, minthrottle = take.min, maxthrottle = take.max }
+    if self.logInfo then self:log("info", "ESC range taken over %s..%s", take.min, take.max) end
+    self.escBusy, self.escOperation, self.rangeSource, take.saved = true, "take", nil, nil
+    self.message = self.L.saving
+    -- The ESC is asked once more: a value changed since the card was read is shown first, never saved unseen.
+    self.escParams:read(function(block, err)
+      if err then self:escResult(nil, err); return end
+      if block[family.range.zero] ~= take.zero or block[family.range.span] ~= take.span then
+        self:escResult(nil, "changed"); return
+      end
+      self:applyEdit(function()
+        for key, value in pairs(expected) do self.data.motor_config[key] = value end
+        self:touch("motor_config", true)
+        self:save(function()
+          self.message = self.L.saving
+          self:read("motor_config", function(actual)
+            self.data.motor_config = actual
+            self:escResult(block, not params.matches(actual, expected) and "fc_mismatch" or nil)
+          end)
+        end)
+      end, function() self:escResult(nil, "cancelled") end)
+    end)
+  end
+  -- After a restart the range counts again only when the ESC and the flight controller still hold what was taken over.
+  function w:escTakenHolds(block)
+    local take, family, m = self.escTake, self:escFamily(), self.data.motor_config
+    if self.rangeChoice ~= "from_esc" or not take or not take.saved then return end
+    local holds = params.hasRange(family, block) and block[family.range.zero] == take.zero and block[family.range.span] == take.span
+      and m.mincommand == 1000 and m.minthrottle == take.min and m.maxthrottle == take.max
+    self.rangeSource = holds and "from_esc" or nil
+    if not holds then take.saved = nil end
   end
   function w:readEsc()
     if self.escBusy or not self:escLinkReady() then return end
@@ -128,6 +194,7 @@ function M.attach(w, params, status)
       self.escBusy = nil
       if err then self:log("warn", "ESC read failed: %s", err) end
       self.escResultKey = err and "escLinkFailure" or nil
+      if block then self:escTakenHolds(block) elseif self.rangeSource == "from_esc" then self.rangeSource = nil end
       if err and self.rangeSource == "esc_link" then
         self.rangeSource, self.rangeNeedsVerification = nil, self.escRangeExpected ~= nil
       end
@@ -221,9 +288,16 @@ function M.attach(w, params, status)
     end
     if self:analogThrottle() then
       local routes, labels = {}, {}
+      local block = self.escParams and self.escParams.block
+      local linked = family and family.range and (not block or params.hasRange(family, block))
+      if linked then
+        routes[1], labels[1] = "from_esc", L.rangeTake
+        -- The gentler way comes first and preselected; only its button saves, and only that lets the motor turn.
+        if block and not self.rangeChoice then self.rangeChoice = "from_esc" end
+      end
       if self.data.motor_config.motor_pwm_protocol == 0 then routes[#routes+1], labels[#labels+1] = "calibrate", L.rangeCalibrate end
       routes[#routes+1], labels[#labels+1] = "asserted", L.rangeManual
-      if family and family.range and (not self.escParams or not self.escParams.block or params.hasRange(family, self.escParams.block)) then
+      if linked then
         routes[#routes+1], labels[#labels+1] = "esc_link", L.rangeLink
       end
       add(L.throttleRange,L.rangeChoiceHelp,{{kind="choice", label=L.rangeQuestion, values=labels, fullWidth=true, allowUnset=true,
@@ -261,9 +335,15 @@ function M.attach(w, params, status)
     -- A move between cards builds them again when the link card would now read differently
     -- or a mode was picked but not written; both start from the current state then.
     cards.stale = function() return linkState() ~= stateText or selected ~= 1 end
-    add(L.escLink,L.escLinkHelp,{
-      self:button(L.escRead,function() self:readEsc() end,function() return not self.escBusy and self:escLinkReady() end)
-    }, stateText)
+    local read = {self:button(L.escRead,function() self:readEsc() end,function() return not self.escBusy and self:escLinkReady() end)}
+    if block then
+      if s.valuesOf ~= block then s.values, s.valuesOf = self:loadModule("app/pages/helicopter_setup/esc_values.lua")(self, family, block), block end
+      local values = s.values
+      read[2] = self:value(L.escModel, function() return values.model or L.unknown end)
+      read[3] = self:value(L.escFirmware, function() return values.firmware or L.unknown end)
+      if values.bec then read[4] = self:value(L.escBec, function() return values.bec end) end
+    end
+    add(L.escLink,L.escLinkHelp,read, stateText)
     if s and s.changes then
       add(L.escRestartTitle,L.escRestartHelp,{
         self:check("escBatteryCycle",L.escBatteryCycle),
@@ -290,10 +370,24 @@ function M.attach(w, params, status)
       -- HW1128/HW1132 have no mode field: report that on the link card, without a mode card.
       add(L.escLink,L.escLinkHelp,{self:value(L.escCurrentMode,function() return L.escModeUnavailable end)},L.escModeUnavailable)
     end
+    if self:analogThrottle() and self.rangeChoice == "from_esc" and params.hasRange(family, block) then
+      local take, m = self:escTakeDraft(family, block), self.data.motor_config
+      local allowed, rows = self:escTakeAllowed(take), {}
+      if allowed then
+        for _, item in ipairs({{"min", L.rangeMin}, {"max", L.rangeMax}}) do
+          local key, label = item[1], item[2]
+          rows[#rows+1] = {kind="number",label=label,min=take.zero,max=take.zero+take.span,
+            get=function() return take[key] end,
+            set=function(v) if not self.escBusy then take[key] = v end end}
+        end
+      end
+      rows[#rows+1] = self:value(L.rangeNow, function() return m.minthrottle .. " / " .. m.maxthrottle end)
+      if allowed then rows[#rows+1] = self:button(L.rangeUse,function() self:takeEscRange() end,function() return self:escCanWrite() end) end
+      add(L.throttleRange, L.rangeTakeHelp, rows,
+        string.format(allowed and L.rangeTakeShort or L.rangeTakeLow, take.zero, take.zero + take.span))
+    end
     if self:analogThrottle() and self.rangeChoice == "esc_link" and params.hasRange(family, block) then
       add(L.escCurrentRange,L.escCurrentHelp,{
-        self:value(L.escModel,function() return block.model_name or block.esc_type or block.esc_model or L.unknown end),
-        self:value(L.escFirmware,function() return block.firmware_version or L.unknown end),
         self:value(L.escZero,function() return block[family.range.zero] end),
         self:value(L.escFull,function() return block[family.range.zero] + block[family.range.span] end)
       },L.escCurrentShort)

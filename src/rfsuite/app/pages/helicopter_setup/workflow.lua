@@ -70,8 +70,7 @@ function M.attach(w)
     return self.bladesOff and not self.rebootPending and output>0 and
       not (self.escParams and self.escParams.changes) and
       index<(self.data.status.motor_count or 0) and
-      (index~=0 or self.data.motor_config.motor_pwm_protocol~=0 or self.calibratedEsc
-        or self.rangeSource=="asserted" or self.rangeSource=="esc_link")
+      (index~=0 or self.data.motor_config.motor_pwm_protocol~=0 or self:rangeConfirmed())
   end
   function w:motorOutputsOk()
     -- With the motor protocol off the firmware drives no motor output, so there is nothing to find.

@@ -97,7 +97,7 @@ return function(h)
       check(w.rangeChoice==nil and w.rangeSource==nil and not w.trial,
         "Throttle range placeholder neither chooses nor starts calibration")
       local routes=config[1]==0 and {"calibrate","asserted"} or {"asserted"}
-      if config[2]==9 then routes[#routes+1]="esc_link" end
+      if config[2]==9 then table.insert(routes,1,"from_esc");routes[#routes+1]="esc_link" end
       eq(#row.values,#routes,"Throttle range keeps protocol-specific routes")
       for i, route in ipairs(routes) do
         item.set(i+1)
@@ -5252,6 +5252,12 @@ return function(h)
   local function findCard(cards,title)
     for _,card in ipairs(cards) do if card.title==title then return card end end
   end
+  -- Picks a way to set the throttle range by its name; the list differs with protocol and ESC.
+  local function rangeRoute(w,label)
+    local row=findCard(step(w,"escTelemetry"),L.throttleRange).rows[1]
+    for i,value in ipairs(row.values) do if value==label then row.set(i);return row end end
+    check(false,"S11 the range question offers "..tostring(label))
+  end
   local function escRead(w,block)
     h.fixtures[217]=block
     w:readEsc();settle(w)
@@ -5479,8 +5485,7 @@ return function(h)
     h.setFailCommand(217);w:readEsc();settle(w);h.setFailCommand(nil)
     check(not w.error and not w.escParams.block and w.escResultKey=="escLinkFailure","S11 read timeout offers fallback without failing wizard")
     local cards=step(w,"escTelemetry")
-    local route=findCard(cards,L.throttleRange).rows[1]
-    route.set(2);cards=step(w,"escTelemetry")
+    rangeRoute(w,L.rangeManual);cards=step(w,"escTelemetry")
     local assertion=cards[#cards-1]
     for _,card in ipairs(cards) do for _,row in ipairs(card.rows) do
       if row.label==L.rangeConfirm then row.set(2) end
@@ -5510,8 +5515,7 @@ return function(h)
     end
     w.data.motor_config.motor_pwm_protocol=0;w.data.esc_sensor_config.protocol=9
     w.data.motor={motor_1=1000};w.bladesOff=true
-    local route=findCard(step(w,"escTelemetry"),L.throttleRange).rows[1]
-    route.set(2)
+    rangeRoute(w,L.rangeManual)
     check(not w.rangeSource and not w:canSpin(0),"S11 manual route alone cannot authorize spin")
     local c=step(w,"escTelemetry")
     for _,card in ipairs(c) do for _,row in ipairs(card.rows) do if row.label==L.rangeConfirm then row.set(2) end end end
@@ -5523,6 +5527,114 @@ return function(h)
     eq(summary[#summary].rows[1].get(),L.rangeByPilot,"S11 Finish distinguishes pilot assertion")
     w.rangeSource="esc_link";eq(summary[#summary].rows[1].get(),L.rangeViaLink,"S11 Finish distinguishes ESC link")
     w.rangeSource="calibrated";eq(summary[#summary].rows[1].get(),L.rangeCalibrated,"S11 Finish distinguishes calibration")
+  end)
+  case("S11.what-was-read-is-said",function()
+    -- The link card names the model and the BEC voltage set in the ESC. What is not known for certain is left out.
+    local function rows(protocol,block)
+      local w=escWorld(protocol);escRead(w,block)
+      local out={}
+      for _,row in ipairs(findCard(step(w,"escTelemetry"),L.escLink).rows) do if row.label and row.get then out[row.label]=tostring(row.get()) end end
+      return out
+    end
+    local yge,hw=h.api("esc_parameters_yge"),h.api("esc_parameters_hw5")
+    local function ygeBlock(changes)
+      local data=yge.parse(yge.simulatorResponse);for key,value in pairs(changes) do data[key]=value end
+      return yge.buildWritePayload(data)
+    end
+    local said=rows(9,yge.simulatorResponse)
+    eq(said[L.escModel],"YGE 35 LVT BEC","S11 a YGE by its name");eq(said[L.escFirmware],"1.03555","S11 its firmware as YGE writes it");eq(said[L.escBec],"5.5 V","S11 its BEC voltage")
+    said=rows(9,ygeBlock({esc_type=5712,lv_bec_voltage=120}));eq(said[L.escModel]..said[L.escBec],"YGE 165 HVT12.0 V","S11 a 12 V BEC")
+    said=rows(9,ygeBlock({esc_type=2304}));eq(said[L.escModel],"YGE 90 HVT Opto","S11 control: the Opto is read");eq(said[L.escBec],nil,"S11 an Opto has no BEC to name")
+    said=rows(9,ygeBlock({esc_type=999}));eq(said[L.escModel]..said[L.escBec],"9995.5 V","S11 an unknown YGE keeps its number and its voltage")
+    said=rows(9,ygeBlock({lv_bec_voltage=0}));eq(said[L.escBec],nil,"S11 no voltage, no row")
+    local function hwBlock(version,index)
+      local block={};for i,v in ipairs(hw.simulatorResponse) do block[i]=v end
+      if version then for i=1,16 do block[18+i]=string.byte(version,i) or 32 end end
+      local layout=hw.parse(block)._layout
+      if index and layout.bec_voltage then block[65+layout.bec_voltage]=index end
+      return block
+    end
+    eq(rows(3,hwBlock(nil,0))[L.escBec],"5.4 V","S11 Hobbywing: the first entry of this hardware's list")
+    eq(rows(3,hwBlock("HW1104_V100456NB",0))[L.escBec],"5.0 V","S11 another hardware, another list")
+    eq(rows(3,hwBlock("HW1104_V100456NB",24))[L.escBec],"7.4 V","S11 an entry further down")
+    eq(rows(3,hwBlock("HW1132_V100456NB",2))[L.escBec],"8.4 V","S11 a list of three")
+    eq(rows(3,hwBlock("HW1132_V100456NB",3))[L.escBec],nil,"S11 behind the end of the list nothing is said")
+    eq(rows(3,hwBlock("HW9999_V1",0))[L.escBec],nil,"S11 for hardware the tool does not know nothing is said")
+    eq(rows(3,hwBlock("HW1128_V1",0))[L.escBec],nil,"S11 nor where the block has no such field")
+  end)
+  case("S11.take-the-range-over-from-the-esc",function()
+    local yge=h.api("esc_parameters_yge")
+    local function count(command) local n=0;for _,m in ipairs(q.sent) do if m.command==command then n=n+1 end end;return n end
+    local old131,old222=h.fixtures[131],h.fixtures[222]
+    local fc,keeps
+    -- A flight controller that stores what it is sent, and an ESC that starts at zero and spans span.
+    local function start(zero,span)
+      fc={};for i,v in ipairs(h.api("motor_config").simulatorResponse) do fc[i]=v end
+      keeps=true;h.fixtures[131]=fc
+      h.fixtures[222]=function(m)
+        if keeps then for i=1,6 do fc[i]=m.payload[i] end;for i=7,#m.payload do fc[i+1]=m.payload[i] end end
+        return {}
+      end
+      local data=yge.parse(yge.simulatorResponse);data.stick_zero_us,data.stick_range_us=zero,span
+      local w=escWorld(9,0);w.data.motor={motor_1=1000};w.bladesOff=true
+      escRead(w,yge.buildWritePayload(data));w.message=L.ready;q.sent={}
+      return w,step(w,"escTelemetry")
+    end
+    local function rangeCard(cards) for i=#cards,1,-1 do if cards[i].title==L.throttleRange and cards[i].detail==L.rangeTakeHelp then return cards[i] end end end
+    local w,cards=start(1110,790)
+    -- Preselected, filled from the ESC, and nothing more: no write, no motor, and the calibration is still there.
+    eq(w.rangeChoice,"from_esc","S11 taking over is preselected once the range was read")
+    local question=findCard(cards,L.throttleRange).rows[1];eq(question.values[question.get()],L.rangeTake,"S11 the question shows it")
+    local card=rangeCard(cards)
+    eq(card.rows[1].get()..".."..card.rows[2].get(),"1110..1900","S11 start and full pulse of the ESC")
+    local now=w.data.motor_config.minthrottle.." / "..w.data.motor_config.maxthrottle
+    eq(card.rows[3].get(),now,"S11 beside those of the flight controller");check(now~="1110 / 1900","S11 control: they differ")
+    settle(w);eq(count(222)+count(218)+count(250),0,"S11 the preselection saves nothing")
+    check(not w:canSpin(0),"S11 nor does it let the motor turn")
+    w.step=12;check(findCard(step(w,"throttle"),L.fullThrottleTitle)~=nil,"S12 until it was taken over the calibration stays on offer");w.step=11
+    -- The button: the flight controller has it, the ESC is asked but never written.
+    card=rangeCard(step(w,"escTelemetry"));card.rows[4].press();settle(w)
+    eq(count(222),1,"S11 one write to the flight controller");eq(count(218),0,"S11 none to the ESC");eq(count(250),1,"S11 stored")
+    local m=w.data.motor_config;eq(m.mincommand.."/"..m.minthrottle.."/"..m.maxthrottle,"1000/1110/1900","S11 the values of the ESC, stop pulse below")
+    eq(w.rangeSource,"from_esc","S11 confirmed by the read-back");eq(w.message,L.rangeTaken,"S11 and said")
+    check(w.rebootPending and not w:canSpin(0),"S11 the restart is still owed")
+    check(w.escParams.changes==nil and findCard(step(w,"escTelemetry"),L.escRestartTitle)==nil,"S11 no battery cycle is asked for: nothing went to the ESC")
+    check(w.validate(),"S11 the step can be left")
+    -- After the restart it counts only when both sides still hold it.
+    local function restarted() w.rebootPending,w.rangeSource,w.escAttempted=nil,nil,nil;w.escParams.block=nil;w.motorTelemetryAt=getTime();w:readEsc();settle(w) end
+    restarted();check(w.rangeSource=="from_esc" and w:canSpin(0),"S11 the motor is free after the restart")
+    w.step=12;check(findCard(step(w,"throttle"),L.fullThrottleTitle)==nil,"S12 taken over, no calibration")
+    local summary=step(w,"finish");eq(summary[#summary].rows[1].get(),L.rangeFromEsc,"S19 Finish names it");w.step=11
+    w.data.motor_config.minthrottle=1070;restarted();check(w.rangeSource==nil and not w:canSpin(0),"S11 another value in the flight controller takes it back")
+    w=start(1110,790);step(w,"escTelemetry");w:takeEscRange();settle(w);eq(w.rangeSource,"from_esc","S11 control: taken again")
+    local data=yge.parse(h.fixtures[217]);data.stick_range_us=800;h.fixtures[217]=yge.buildWritePayload(data)
+    restarted();check(w.rangeSource==nil,"S11 another range in the ESC takes it back, too")
+    -- The ESC says something else than the card: shown first, not saved.
+    w,cards=start(1110,790);data=yge.parse(h.fixtures[217]);data.stick_zero_us=1200;h.fixtures[217]=yge.buildWritePayload(data)
+    rangeCard(cards).rows[4].press();settle(w)
+    eq(count(222)+count(250),0,"S11 a range that changed in the ESC is not saved unseen");eq(w.message,L.rangeChanged,"S11 but said")
+    eq(rangeCard(step(w,"escTelemetry")).rows[1].get(),1200,"S11 and shown")
+    -- The flight controller does not keep it.
+    w,cards=start(1110,790);keeps=false;rangeCard(cards).rows[4].press();settle(w)
+    check(w.rangeSource==nil,"S11 a range that was not kept frees nothing");eq(w.escResultKey,"rangeNotTaken","S11 and is named")
+    -- The pilot may change the values, inside what the ESC understands.
+    w,cards=start(1110,790);card=rangeCard(cards);eq(card.rows[1].min.."/"..card.rows[2].max,"1110/1900","S11 the fields stay inside the ESC's range")
+    card.rows[1].set(1130);card=rangeCard(step(w,"escTelemetry"));eq(card.rows[1].get(),1130,"S11 a change outlives the next build")
+    card.rows[4].press();settle(w);eq(w.data.motor_config.minthrottle,1130,"S11 and is what is saved");restarted();eq(w.rangeSource,"from_esc","S11 it counts after the restart as well")
+    w.escTake.min,w.escTake.max=1900,1110;q.sent={};w:takeEscRange();settle(w);eq(count(222),0,"S11 a start above the full pulse is refused")
+    -- A start at the stop pulse: said, no button; the other ways stay.
+    for _,zero in ipairs({900,1000}) do
+      w,cards=start(zero,900);card=rangeCard(cards)
+      eq(#card.rows,1,"S11 no button for a start of "..zero);eq(card.summary,string.format(L.rangeTakeLow,zero,zero+900),"S11 and why")
+      w:takeEscRange();settle(w);eq(count(222),0,"S11 nor another way to it")
+    end
+    w,cards=start(1001,900);eq(#rangeCard(cards).rows,4,"S11 control: 1001 lies above the stop pulse")
+    -- Another choice is the pilot's and stays.
+    w=start(1110,790);rangeRoute(w,L.rangeManual);step(w,"escTelemetry");eq(w.rangeChoice,"asserted","S11 the preselection does not come back over a choice")
+    w:takeEscRange();settle(w);eq(count(222),0,"S11 and its button does nothing on another way")
+    -- DShot has no range to set.
+    w=escWorld(9,6);escRead(w,yge.simulatorResponse);step(w,"escTelemetry");eq(w.rangeChoice,nil,"S11 no preselection without an analog throttle")
+    h.fixtures[131],h.fixtures[222],h.fixtures[217]=old131,old222,nil
   end)
   case("S11.range-not-kept-by-the-flight-controller",function()
     -- The flight controller answers the write but reads back its old values: the ESC is left alone, and the line says it.
@@ -5540,7 +5652,7 @@ return function(h)
     local yge=h.api("esc_parameters_yge")
     local original=yge.parse(yge.simulatorResponse)
     local cards=escRead(w,yge.simulatorResponse)
-    findCard(cards,L.throttleRange).rows[1].set(3)
+    rangeRoute(w,L.rangeLink)
     cards=step(w,"escTelemetry")
     local editor=cards[#cards]
     eq(editor.rows[1].get(),1000,"S11 proposed mincommand is firmware default")
@@ -5693,9 +5805,9 @@ return function(h)
     for _,locale in ipairs({"en","de"}) do
       local strings=load("i18n/"..locale..".lua").app.modules.helicopter_setup
       local helps={rangeChoiceHelp={"rangeQuestion"},rangeManualHelp={"rangeConfirm"},rangeSummaryHelp={"throttleRange"},
-        escLinkHelp={"escRead"},escTelemetryHelp={"protocol","port","escTwoWay"},escRestartHelp={"escBatteryCycle","escVerify"},
+        escLinkHelp={"escRead","escModel","escFirmware","escBec"},escTelemetryHelp={"protocol","port","escTwoWay"},escRestartHelp={"escBatteryCycle","escVerify"},
         escModeHelp={"escCurrentMode","escExpectedMode","escSetMode"},
-        escCurrentHelp={"escModel","escFirmware","escZero","escFull"},
+        escCurrentHelp={"escZero","escFull"},rangeTakeHelp={"rangeMin","rangeMax","rangeNow","rangeUse"},
         escRangeHelp={"rangeStop","rangeMin","rangeMax","rangeUse"}}
       for key,labels in pairs(helps) do
         check(utf8.len(strings[key])<=600,"S11 help key stays within 600 characters")
