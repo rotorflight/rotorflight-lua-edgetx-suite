@@ -40,10 +40,13 @@ controller's slots (*Active ranges*), and whether there are unsaved changes.
 - `--` stands there, and *Set* is off, while the flight controller has not given a value: before its first
   answer, without a link, with the model armed, for two seconds and more without an answer, while the page is read or saved,
   and for an AUX channel the receiver does not deliver.
-- Put the arm switch to OFF before saving a change to an ARM range. A range that holds the switch where it stands
-  arms the flight controller as soon as it is written, if nothing else keeps it from arming.
+- The flight controller takes a range as it is written, and arms there and then where the switch stands in a range of ARM and
+  nothing else keeps it from arming. Disconnect the motor before changing ARM ranges, and save only while the switch
+  stands outside both the stored and the new ARM range. OFF is not always such a place: with a channel reversed in the
+  radio's outputs a range set earlier can hold it. Where the switch has no such place, change the range in the
+  Rotorflight Configurator, with arming left disabled on its *Status* tab.
 - Ranges set with an earlier version while an output was reversed, or its end points were changed, can hold the wrong
-  place of the switch: move each switch through and check where the `*` stands.
+  place of the switch: disconnect the motor, move each switch through and check where the `*` stands.
 - Save writes each range that was changed, then one EEPROM write. A Save with nothing changed
   writes nothing. The shared save checks an identified flight controller before the first write
   and confirms success only when every changed range and the EEPROM write have been acknowledged.
