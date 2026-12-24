@@ -1314,9 +1314,12 @@ end
 
 function M.modelImage(state)
   local derived = state.derived
-  local hostPath = derived and derived.model_image
-  if type(hostPath) == "string" and hostPath ~= "" then return hostPath end
-  return ownLookup(state, derived)
+  local path = derived and derived.model_image
+  if type(path) ~= "string" or path == "" then path = ownLookup(state, derived) end
+  -- logo.png is the logo for a dark panel, so where the model has no picture, lib/color_schemes.lua
+  -- names the one for the scheme the view is drawn in. It is loaded for that case only.
+  local Schemes = path == LOGO and _G.rfsuite.require("lib/color_schemes.lua")
+  return Schemes and Schemes.logo(appliedScheme) or path
 end
 
 -- ---------------------------------------------------------------------------

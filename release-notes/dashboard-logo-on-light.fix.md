@@ -1,0 +1,1 @@
+- **Urban, Grid and Deck show the whole Rotorflight logo in the light scheme when a model has no picture (`widgets/dashboard/themes`)**
