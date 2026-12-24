@@ -1,0 +1,1 @@
+- **A sag in flight is no longer called a lost main pack where the background decoder takes over and the radio has no sensor for the current (`lib/sensors.lua`)** (#1441)

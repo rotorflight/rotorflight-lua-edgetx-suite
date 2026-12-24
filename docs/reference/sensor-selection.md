@@ -41,7 +41,9 @@ radio's sensors, as below, carries it as before.
 sensor. A part of the suite that takes a value as evidence asks whether it still arrives: a value from
 the decoder counts as arriving for ten seconds after it was last taken over, since the flight
 controller repeats an unchanged value only every few seconds; one from the radio's sensor until the
-radio's own sensor timeout. Today that is *Main power lost*, for the current (see
+radio's own sensor timeout. Where neither can be asked, it counts as arriving. A value that is read
+again and again without an answer for ten seconds has stopped as well: the radio may have no sensor for
+it when the background decoder takes the decoding over from the dashboard. Today that is *Main power lost*, for the current (see
 [audio events](../audio/events.md)).
 
 Not from the decoder, and searched for as described below: a value the flight controller does not

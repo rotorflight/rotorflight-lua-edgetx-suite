@@ -1233,6 +1233,17 @@ function Sensors.isArriving(source)
   return arriving
 end
 
+--- For a reader that keeps the last value of a source: whether that value has stopped arriving, and when
+-- a read last answered. It hands back in what it keeps of both. `value` is what Sensors.getValue has just
+-- answered. A read that answers nothing changes nothing at first, since the sensor search holds reads back;
+-- after ARRIVING_SECONDS of them the value has stopped. Without that it would count for ever once the
+-- decoding moves to another Lua state and the radio has no sensor for the source.
+function Sensors.readingStopped(source, value, stopped, answeredAt)
+  if value ~= nil then return not Sensors.isArriving(source), nowSeconds() end
+  if answeredAt and nowSeconds() - answeredAt >= ARRIVING_SECONDS then stopped = true end
+  return stopped, answeredAt
+end
+
 -- Flush cached sensor paths and miss / probe timers (e.g. on model disconnect/reconnect).
 --
 -- `reason` "link_lost" keeps the slot walk (duplicateNames, firstEmptySlot): a link that drops
