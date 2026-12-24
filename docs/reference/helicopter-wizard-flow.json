@@ -9,7 +9,7 @@
     "src/rfsuite/app/pages/helicopter_setup/diagrams.lua": "632a4b83778b59aff2d452005be884114472e6f16ff0f8bb832743e093203a1e",
     "src/rfsuite/app/pages/helicopter_setup/elrs_link.lua": "4accd43d44b95d3a8f5a853d85149fdb07bc26f8ae2d69f39b9f789f3fb7cd6d",
     "src/rfsuite/app/pages/helicopter_setup/esc_link.lua": "4d37d436dd77ce30144b0469af0a87fb124274d4d5107815633c9f47a9e5380d",
-    "src/rfsuite/app/pages/helicopter_setup/esc_telemetry.lua": "534bef98f9efb90213910c4aa7e4538aa819e591891143a3892f049253643b0f",
+    "src/rfsuite/app/pages/helicopter_setup/esc_telemetry.lua": "cb15ed6e3ffa27ae9935cf30701de5dbdac2382809da56819a19a4d94a3346f2",
     "src/rfsuite/app/pages/helicopter_setup/feedback.lua": "7ea6b28ed6ea3a70eef26eb27313caa7c319b05dbfde388af8d19dc4eda9f1ab",
     "src/rfsuite/app/pages/helicopter_setup/forms.lua": "22830b0484f787a3379c3cb8f61caa85d0c905da109b9636fc8ad9d9844830f4",
     "src/rfsuite/app/pages/helicopter_setup/help.lua": "210bc647674c7bdf88e1ac00cf623c53858bb0721623f089caa1f95465ac2c46",
