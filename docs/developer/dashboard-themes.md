@@ -187,11 +187,11 @@ most twice, so where ticks come further apart than the telemetry read it still r
 Together these keep the largest pieces of a theme switch in widget calls of their own wherever
 ticks come closer together than the telemetry read.
 
-The first load, when the radio creates the widget, is spread the same way: `create()` loads the
-module, and the readings follow on a later tick. The radio stops `create()` at the same instruction
-limit as every other call and does not repeat it, so what a phase module and the files it requires
-do while they load counts there; `bin/dashboard/verify_create_budget.lua` holds it for the shipped
-themes.
+The first load, when the radio creates the widget, depends on whose theme it is. The radio stops `create()` at the same
+instruction limit as every other call and does not repeat it. A shipped theme is therefore not loaded there: the widget asks for it
+on its first logic ticks, in the two halves of a change of theme, behind the waiting screen. A user theme is loaded in `create()`,
+and its readings follow on a later tick, so what its phase module and the files it requires do while they load counts there.
+`bin/dashboard/verify_create_budget.lua` holds both `create()` and the first refreshes for the shipped themes.
 
 A phase change that resolves to the *same* module does not reload anything, and does not rebuild
 the scene either. That is what keeps the two optional phases free for a theme that does not

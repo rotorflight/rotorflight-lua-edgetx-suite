@@ -1,12 +1,13 @@
--- EdgeTX stops create() once at its instruction limit, wherever that falls, and does not call it again. Stopped at any point, it
--- leaves the dashboard an undisturbed creation leaves, or the message that it could not start, and never a dashboard that lives on
--- with a part missing: without its engine, its settings, its texts, its theme or a module it reads through.
+-- EdgeTX stops create() once at its instruction limit, wherever that falls, and does not call it again. Stopped at any point, there
+-- is the dashboard an undisturbed creation leaves, at once or from one of the widget's own tries behind it; not the message that it
+-- could not start, and never a dashboard that lives on with a part missing: without its engine, its settings, its texts, its theme or a module it reads through.
 --   lua5.3 bin/dashboard/verify_create_stopped.lua [<instructions between two stops> [<theme> ...]]
 -- The limit is raised once in a call, the innermost pcall takes it, and the rest of the call runs on; the stops here do the same.
 local STRIDE = tonumber(arg and arg[1]) or 211
 local THEMES = { "deck", "@kse5" }
 if arg and arg[2] then THEMES = {}; for i = 2, #arg do THEMES[#THEMES + 1] = arg[i] end end
-local PASSES = 30
+-- Six seconds: a sensor whose search was stopped is searched again, and its reading comes up a few seconds late.
+local PASSES = 60
 -- The entry point's own first and last instructions, outside its pcall. A radio does not stop there: 20 000 in front of the
 -- limit, or with the work done.
 local EDGE = 40
@@ -88,6 +89,8 @@ local function values(t, depth)
 end
 
 local function picture(w)
+  -- A creation that was stopped is tried again from the next calls (WIDGETS/rfsuite/main.lua).
+  w = type(w) == "table" and w.createdLater or w
   if type(w) ~= "table" or w.createError then return "message" end
   local readings = {}
   for name in pairs(w.state.derived or {}) do readings[#readings + 1] = tostring(name) end
@@ -154,14 +157,14 @@ for _, theme in ipairs(THEMES) do
   -- One stop is answered by one second try, and that is no longer than what the call had done, plus the file's own rest.
   local control = string.find(whole, "theme system/" .. theme .. " true", 1, true) and tried > math.min(40, cost // STRIDE - 2)
   local bounded = most <= 1 and total < 2 * cost
-  if not control or bad > 0 or not bounded then failures = failures + 1 end
+  if not control or bad > 0 or message > 0 or not bounded then failures = failures + 1 end
   say(string.format("%s %-6s %d stops in %d instructions: %d the whole dashboard, %d the message, %d with a part missing%s",
-    (control and bad == 0 and bounded) and "ok  " or "FAIL", theme, tried, cost, tried - message - bad, message, bad, first and ("; first " .. first) or ""))
+    (control and bad == 0 and message == 0 and bounded) and "ok  " or "FAIL", theme, tried, cost, tried - message - bad, message, bad, first and ("; first " .. first) or ""))
   say(string.format("     second tries for one stop: %d at most, the longest %d instructions; the longest creation %d", most, longest, total))
   -- A limit that comes back, or stays: the creation ends all the same. EdgeTX 2.11 and 2.12 raise it once in a call. Should a
   -- later one keep it up, create() itself does not come to its end, and EdgeTX's own text stands, never half a dashboard.
   local ends, half = 0, 0
-  for _, stopAt in ipairs({ 500, 3000, 6000, 9000 }) do
+  for _, stopAt in ipairs({ 500, 3000, 5500, 8000 }) do
     for _, again in ipairs({ 700, 1 }) do
       local got, spent = start(theme, stopAt, again)
       ends = math.max(ends, spent)

@@ -8,7 +8,7 @@ sidebar_label: No dashboard
 ## *RFSuite could not start the dashboard*
 
 The dashboard could not be created when the model was loaded or the radio started. The second line
-is the reason, as the radio gave it. EdgeTX does not try again by itself. In a small zone the text can be
+is the reason, as the radio gave it. The suite has tried again by then, up to three times. In a small zone the text can be
 cut off below; in full screen all of it is there.
 
 1. Restart the radio.

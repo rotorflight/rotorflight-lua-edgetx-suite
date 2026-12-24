@@ -5243,6 +5243,8 @@ function Runtime.new(zone, options)
         return
       end
     end
+    -- The first load of a dashboard created without its theme: what stands or is being built is the waiting screen.
+    local starting = self._startLoad ~= nil
     local modelPrefs = self.modelPreferences or (type(_G) == "table" and _G.rfsuite and type(_G.rfsuite.session) == "table" and _G.rfsuite.session.modelPreferences) or nil
     local dashboardPrefs = (self.preferences and self.preferences.dashboard) or EMPTY_DASHBOARD
     local selectedTheme = themePathFor(self, dashboardPrefs, modelPrefs, self.flightMode)
@@ -5294,6 +5296,7 @@ function Runtime.new(zone, options)
     local failKey = tostring(selectedTheme) .. "|" .. tostring(self.flightMode)
     utils.themeFailRepeat = self._themeFailedFor == failKey
     self.theme, self.themeStateKey, declares = loadThemeModuleForState(selectedTheme, self.flightMode)
+    if self.theme ~= nil then self._startLoad = nil end
     self.themeStateKeys = themeStateKeys(declares)
     self._themeShown = utils.themeFellBack and "system/default" or selectedTheme
     local failedBefore = utils.themeFailRepeat
@@ -5325,8 +5328,7 @@ function Runtime.new(zone, options)
       setmetatable(self.state, stateCompatMeta)
     end
 
-    self.built = false
-    self.renderKey = nil
+    if not starting then self.built, self.renderKey = false, nil end
     -- The scene is to be keyed on the module this call has just loaded. refresh() copies the phase
     -- onto the state only at the top of a pass, and the 2 Hz throttle may hand back the key of the
     -- previous module; a scene queued under that key is built again once the throttle computes
@@ -5338,9 +5340,9 @@ function Runtime.new(zone, options)
     self._lastUIRefresh = 0
     -- A pending job may belong to the theme just torn down; drop it. The next STATE
     -- pass re-detects and enqueues a build against the new theme, in a pass of its own.
-    self._job = nil
     -- And every job gets its tries back: what raised may have been the theme just replaced.
-    self._jobFaults = {}
+    -- Neither where none was: the waiting screen goes on, with the tries it has left.
+    if not starting then self._job, self._jobFaults = nil, {} end
 
     logGv("reloadActiveTheme: flightMode=%s, selectedTheme=%s, loadedTheme=%s, v_min=%.1f, v_max=%.1f, customV=%s",
       tostring(self.flightMode), tostring(selectedTheme), tostring(self.theme ~= nil),
@@ -5433,6 +5435,10 @@ function Runtime.new(zone, options)
       end
     end
     
+    -- The first load of a shipped theme has been carried off a read: the next one waits for it, once. Where the calls are so far
+    -- apart that every tick reads, the two would share a call otherwise.
+    if self._startLoad == true and self._themeReloadPending == true then readDue = false end
+
     local reloaded = (reloadPreferencesIfNeeded(self, false, isBackground) == true)
     self.state.zoneW = self.zone and self.zone.w or 0
     self.state.zoneH = self.zone and self.zone.h or 0
@@ -5447,9 +5453,12 @@ function Runtime.new(zone, options)
     -- when sensors go offline, while hadInflightFlight stays true until next session.
     local isPostflightOffline = (self.state.hadInflightFlight == true) and (self.state.rfConnected ~= true)
     local readThisPass = false
+    -- Whether this tick reads, and whether the one before did: the setup of in-flight tuning keeps its dearest step off both.
+    self._readTickBefore, self._readLastTick = self._readLastTick, nil
     if not isPostflightOffline then
       if readDue then
         self._lastTelemetryReadAt = now
+        self._readLastTick = true
         readThisPass = true
         if self._traceOn then
           Log.emitf("rfsuite.widget", "trace", "telemetry read, phase %s", tostring(self.flightMode))
@@ -5756,12 +5765,16 @@ function Runtime.new(zone, options)
       self._edgeHoldSince = nil
     end
     self._edgeHoldBusy = edgeBusy or nil
-    if wantReload and (edgeBusy or (readThisPass and self._themeReloadPending ~= true)
+    -- Nor does the first load share the first tick, which loads the modules behind the link, whether that one reads or not.
+    local firstCall = self._startLoad == "first"
+    if firstCall then self._startLoad = true end
+    if wantReload and (firstCall or edgeBusy or (readThisPass and self._themeReloadPending ~= true)
         or (modelPrefsChanged and self._themeReloadPending == nil)) then
       if edgeBusy then
         if modelPrefsChanged and self._themeReloadPending == nil then self._themeReloadPending = "preferences" end
       else
-        self._themeReloadPending = (readThisPass and self._themeReloadPending ~= true) or "preferences"
+        -- `true` says that it has been carried off a read, which happens once. The first tick does not count as that.
+        self._themeReloadPending = (readThisPass and not firstCall and self._themeReloadPending ~= true) or "preferences"
       end
       -- As the reload itself would: a job already queued belongs to the theme being replaced. In
       -- a foreground pass none is (a job pass never reaches this function), but widget.background
@@ -6695,12 +6708,19 @@ function Runtime.new(zone, options)
   -- A user of the themes it shows, for releaseUnusedThemes, from its first load on.
   local registry = liveWidgetRegistry()
   if registry then registry[widget] = true end
-  -- Staged, as a change of theme is: the module now, its field choices, readings and first snapshot on
-  -- a later logic tick. The radio stops create() at the same instruction limit as a refresh and does
-  -- not call it again, so what can wait does. The mark keeps the second half off the first tick, which
-  -- reads the telemetry (closeTicks in performBackgroundWork).
+  -- The radio stops create() at the same instruction limit as a refresh and does not call it again, so what can wait does. A
+  -- shipped theme waits whole: a dashboard without a theme asks for it on its logic ticks, carried off a telemetry read once
+  -- as every reload is, in the two halves of a change of theme. `false`: no folder yet, so this is one.
+  -- A theme of the pilot's own is loaded here as before, its field choices, readings and first snapshot on a later tick. The
+  -- mark keeps that second half off the first tick, which reads the telemetry (closeTicks in performBackgroundWork).
   widget._builtSinceTick = true
-  reloadActiveTheme(widget, true)
+  local startTheme = themePathFor(widget, (widget.preferences and widget.preferences.dashboard) or EMPTY_DASHBOARD,
+    widget.modelPreferences or (_G.rfsuite.session and _G.rfsuite.session.modelPreferences) or nil, widget.flightMode)
+  if parseThemePath(startTheme) == "system" then
+    widget._themeFolder, widget._startLoad = false, "first"
+  else
+    reloadActiveTheme(widget, true)
+  end
 
   -- The heartbeat mark for widget.background, claimed by the instance built last. A dashboard
   -- built again in place -- its screen's layout changed, or the widget set again in its zone --

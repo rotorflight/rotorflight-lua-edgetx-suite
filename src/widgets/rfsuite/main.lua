@@ -21,15 +21,14 @@ local function logCreateFailure(err)
   if type(fault) == "function" then pcall(fault, "widget.create", err) end
 end
 
--- EdgeTX calls create() once and does not ask again until the model is loaded or the widget is added
--- anew, so what a failed create() leaves is what the pilot looks at. It leaves this: a widget with the
--- reason, which refresh() below draws in a call of its own, with that call's own instruction limit.
-local function createFailed(zone, reason)
-  logCreateFailure(reason)
-  return { createError = tostring(reason), createZone = zone }
+local function isCpuLimitError(err)
+  local fn = type(_G) == "table" and _G.rfsuite and _G.rfsuite.isCpuLimitError
+  if type(fn) == "function" then return fn(err) end
+  return type(err) == "string" and string.find(err, "CPU limit", 1, true) ~= nil
 end
 
-local function create(zone, options)
+-- One attempt at the dashboard: the widget, or nil and the reason.
+local function build(zone, options)
   local mode = (_G.rfsuite and _G.rfsuite.loadMode) or "bt"
   -- Without the module loader nothing after it can work, so its error is the reason then.
   local reason = nil
@@ -44,7 +43,7 @@ local function create(zone, options)
   if not appChunk then
     appChunk = loadScript("/SCRIPTS/RFSUITE/core/widgets/dashboard/runtime.lua", mode)
   end
-  if not appChunk then return createFailed(zone, errApp or reason or "app.lua did not load") end
+  if not appChunk then return nil, errApp or reason or "app.lua did not load" end
 
   local ok, res = pcall(appChunk, zone, options)
   if ok and type(res) == "table" and type(res.new) == "function" then
@@ -52,9 +51,56 @@ local function create(zone, options)
   elseif ok and type(res) == "function" then
     ok, res = pcall(res, zone, options)
   end
+  if not ok and isCpuLimitError(res) then return nil, res end
+  if isCpuLimitError(reason) then return nil, reason end
   if ok and type(res) == "table" and type(res.refresh) == "function" then return res end
   if _G.rfsuite and type(_G.rfsuite.require) == "function" then reason = nil end
-  return createFailed(zone, reason or (not ok and res) or "no widget")
+  return nil, reason or (not ok and res) or "no widget"
+end
+
+-- How often a dashboard that did not come up is tried again: a stopped one three times, since what the stopped call has
+-- loaded stays loaded and the next one costs less, and one that raised another error once.
+local RETRIES_STOPPED, RETRIES_FAILED = 3, 1
+
+-- EdgeTX calls create() once and does not ask again until the model is loaded or the widget is added anew, so what a
+-- failed create() leaves is what the pilot looks at. It leaves this: a widget that tries again from its next calls, one
+-- attempt in each, and shows the reason once its tries are used up (refresh below).
+local function create(zone, options)
+  local ran, widget, reason = pcall(build, zone, options)
+  if ran and widget then return widget end
+  if not ran then reason = widget end
+  logCreateFailure(reason)
+  return { createError = tostring(reason), createZone = zone, createOptions = options,
+    createRetries = isCpuLimitError(reason) and RETRIES_STOPPED or RETRIES_FAILED }
+end
+
+--- The next attempt of a widget create() has left. The count goes down before the work and never up, so a radio on which
+--- the dashboard cannot come up stops trying.
+local function createAgain(holder)
+  local left = holder.createRetries - 1
+  holder.createRetries = left
+  local widget, reason = build(holder.createZone, holder.createOptions)
+  if widget then
+    holder.createdLater = widget
+    return
+  end
+  holder.createError = tostring(reason)
+  if left > RETRIES_FAILED and not isCpuLimitError(reason) then holder.createRetries = RETRIES_FAILED end
+  logCreateFailure(reason)
+end
+
+-- What a call is for: the dashboard, which for a widget create() had to leave is the one that came up later. Nil where
+-- the call has gone into an attempt.
+local function dashboardOf(widget)
+  if widget == nil or widget.createError == nil then return widget end
+  if widget.createdLater then return widget.createdLater end
+  if widget.createRetries <= 0 then return widget end
+  local ok, err = pcall(createAgain, widget)
+  if not ok then
+    widget.createError = tostring(err)
+    logCreateFailure(err)
+  end
+  return nil
 end
 
 -- The package builder writes the build's language in place of these calls; from a source tree the
@@ -96,12 +142,6 @@ local function nowSeconds()
   return 0
 end
 
-local function isCpuLimitError(err)
-  local fn = type(_G) == "table" and _G.rfsuite and _G.rfsuite.isCpuLimitError
-  if type(fn) == "function" then return fn(err) end
-  return type(err) == "string" and string.find(err, "CPU limit", 1, true) ~= nil
-end
-
 -- A caught error, on its way to the card, so the reason a pass failed outlives the pass. The
 -- module is loaded here rather than at the top of the file because this one is read for every
 -- widget at boot and a fault is not the common case; lib/log_sink.lua then makes the same check
@@ -140,6 +180,10 @@ local function logFault(context, err, work)
 end
 
 local function update(widget, options)
+  if widget and widget.createError then
+    widget.createOptions = options
+    widget = widget.createdLater
+  end
   if widget and widget.update then
     local ok, err = pcall(widget.update, widget, options)
     if not ok then
@@ -219,6 +263,7 @@ local function finishThemeRestore(widget)
 end
 
 local function refresh(widget, event, touchState)
+  widget = dashboardOf(widget)
   if widget and widget.refresh then
     local now = nowSeconds()
     if widget._themeRestoreOwed and widget._toolHost == nil then
@@ -297,6 +342,8 @@ end
 -- release is for the same reason it is in refresh(): a back-off is not a pause, and whatever
 -- the widget was holding when it failed must not be left standing for the duration.
 local function background(widget)
+  -- Tried from here too: a dashboard on a screen page nobody looks at still makes the announcements.
+  widget = dashboardOf(widget)
   if widget and widget.background then
     local now = nowSeconds()
     if widget._themeRestoreOwed and widget._toolHost == nil then

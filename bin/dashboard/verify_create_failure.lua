@@ -106,10 +106,17 @@ local function failing(label, broken, reason, loggerThere)
   if not ok then return end
 
   builds, clears = 0, 0
+  -- It is tried again first, one attempt in each call: three times after the instruction limit, once after anything else.
+  local retries = string.find(reason, "CPU limit", 1, true) and 3 or 1
+  for i = 1, retries do
+    -- From the background as well, which is all a dashboard on another screen page gets.
+    local okAgain, errAgain = pcall(i == 1 and Entry.background or Entry.refresh, widget, nil, nil)
+    check(okAgain and builds == 0, label .. ": tried again before anything is said", tostring(errAgain) .. " | " .. builds .. " builds")
+  end
   local okRefresh, err = pcall(Entry.refresh, widget, nil, nil)
   local text, ground = screen()
   check(okRefresh and builds == 1 and string.find(text, TITLE, 1, true) ~= nil and string.find(text, HINT, 1, true) ~= nil,
-    label .. ": said -- the first refresh draws the message", tostring(err) .. " | " .. text)
+    label .. ": said -- the refresh behind the last try draws the message", tostring(err) .. " | " .. text)
   check(string.find(text, reason, 1, true) ~= nil, label .. ": reason", text)
   check(string.find(text, "/SCRIPTS/", 1, true) == nil and string.find(text, "/WIDGETS/", 1, true) == nil,
     label .. ": reason -- without folders", text)
@@ -133,7 +140,7 @@ local function failing(label, broken, reason, loggerThere)
       local short = string.gsub(line, "[%w_%-%.@/]*/", "")
       if string.find(short, "error dashboard not created: ", 1, true) == 1 and string.find(short, reason, 1, true) then n = n + 1 end
     end
-    check(n == 1, label .. ": logged", table.concat(logged, " | "))
+    check(n == 1 + retries, label .. ": logged, each attempt once and none after the last", table.concat(logged, " | "))
   end
 end
 
@@ -150,6 +157,28 @@ failing("the constructor answers nothing", { [RUNTIME] = function() return { new
 failing("the runtime alone, without a constructor", { [APP] = false, [RUNTIME] = function() return {} end }, "no widget", true)
 failing("neither file of the dashboard loads", { [APP] = false, [RUNTIME] = false }, "cannot open", true)
 failing("the module loader stops", { [REQUIRE] = raising("lib/paths.lua is damaged") }, "paths.lua is damaged", false)
+
+-- Stopped twice and then through: the next try makes the dashboard, with the options it was given meanwhile.
+do
+  local tries = 0
+  local real = assert(loadfile("src/rfsuite/widgets/dashboard/runtime.lua"))
+  local Entry = newWorld({ [RUNTIME] = function(...)
+    tries = tries + 1
+    if tries <= 2 then error(CPU, 0) end
+    return real(...)
+  end })
+  builds = 0
+  local widget = Entry.create({ x = 0, y = 0, w = 800, h = 458 }, { first = true })
+  check(widget.createError ~= nil and tries == 1, "stopped, then through: the creation was stopped (control)", tries)
+  local options = { second = true }
+  Entry.update(widget, options)
+  for _ = 1, 60 do Stubs.tick(); Entry.refresh(widget, nil, nil) end
+  local later = widget.createdLater
+  check(tries == 3 and type(later) == "table" and type(later.refresh) == "function", "stopped, then through: the third try is the dashboard", tries)
+  check(later ~= nil and later.options == options, "stopped, then through: with the options given meanwhile")
+  local text = screen()
+  check(builds > 0 and string.find(text, TITLE, 1, true) == nil, "stopped, then through: its own screen, not the message", text)
+end
 
 do
   local Entry = newWorld({})
