@@ -223,6 +223,8 @@ function M.attach(w)
     if not self.trial or self.trial.success then return false end
     if getTime() > self.trial.untilAt then
       self:log("warn", "trial %s timed out", self.trial.api)
+      -- The flight controller's own time is over as well, so there is nothing left to ask it for.
+      if self.trial.api == "board_auto_align" then self.alignAt = nil end
       self.message = self.L.detectTimeout; self:stopTrial(); return true
     end
     if getTime() < self.trial.due then return true end

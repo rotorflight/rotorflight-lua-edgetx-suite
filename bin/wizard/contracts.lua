@@ -5913,7 +5913,10 @@ return function(h)
     w:back();runTo(w)
     eq(w.card,2,"ALIGN then the card can be left")
     -- Without any end the wait has one of its own.
-    w=detecting();run(w,2100);w:back();runTo(w)
+    w=detecting();run(w,2100)
+    check(w.trial==nil and w.message==L.detectTimeout,"ALIGN the end of the time is the end of the detection")
+    run(w,60);check(w.trial==nil,"ALIGN and no other one starts behind it")
+    w:back();runTo(w)
     eq(w.card,2,"ALIGN the card can be left after the flight controller's time is up")
     -- Its end falls into a pause of the wizard: asked once more, and the angles are taken over.
     w=detecting();w:release();h.advance(2100);w.statusAt=getTime()
