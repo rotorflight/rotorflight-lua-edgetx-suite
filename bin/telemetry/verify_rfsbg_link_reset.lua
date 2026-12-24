@@ -22,6 +22,11 @@
 --   * a pass that takes 3 s itself is no such pause: a report still standing is not joined anew;
 --   * the dashboard's own pass (tasks/events/telemetry_bg/tasks.lua), which resets the same teller: a
 --     report that stood when the link went does not silence the next pack's first adjustment either;
+--   * the link is back for a moment with that adjustment still reported and goes again, or the 0 after it is
+--     never received: it is not announced a second time, also not while no pack is connected;
+--   * the first pack connected some time after the radio's start: no gap counted for its first frame;
+--   * after a lost link the gaps are counted from 0 again;
+--   * with the announcements off no line says that they start afresh;
 --   * a radio that answers no link strength runs as before;
 --   * the start without a link, and a long time without one, reset nothing over and over.
 -- Exit status: 0 green, 1 a FAIL line was printed.
@@ -77,7 +82,7 @@ local function newWorld(opts)
       playNumber = function(n) w.spoken[#w.spoken + 1] = n end },
     ["lib/preferences.lua"] = { load = function()
       if w.slowPreferences then w.ticks, w.slowPreferences, w.rssi = w.ticks + w.slowPreferences, nil, 0 end
-      return { audio_events = { adjustment_events = true }, general = { debug_level = "debug" } }, true
+      return { audio_events = { adjustment_events = not opts.off }, general = { debug_level = "debug" } }, true
     end },
     ["tasks/events/telemetry_bg/smart.lua"] = { wakeup = function() end, reset = function() end },
     ["lib/log.lua"] = { emit = function() end, recording = function() return false end,
@@ -226,6 +231,64 @@ do
   w:lost(3)
   w:fly(1.5, 5, 43)
   check(w:said(42) == 1 and w:said(43) == 1, "the link goes twice: a new adjustment is announced", w:said(42) .. "/" .. w:said(43))
+end
+
+-- ... and with the old report back in between, which must not stand until its time is over.
+for _, widget in ipairs({ false, true }) do
+  local label = widget and "dashboard, " or ""
+  local w = newWorld({ widget = widget })
+  firstPack(w)
+  w:lost(3)
+  if widget then w.linkLost() end
+  w:fly(0.5, 5, 42)
+  w:lost(2.1)
+  if widget then w.linkLost() end
+  w:lost(5)
+  check(w:said(42) == 1, label .. "the link goes twice, no pack connected: the old report is not announced", w:said(42))
+  w:newPack()
+  w:fly(3)
+  check(w:said(42) == 1, label .. "... nor with the next pack, which reports nothing", w:said(42))
+  w:fly(3, 5, 42)
+  check(w:said(42) == 2, label .. "... whose first adjustment is announced", w:said(42))
+
+  w = newWorld({ widget = widget })
+  firstPack(w)
+  w:lost(3)
+  if widget then w.linkLost() end
+  w:fly(0.5, 5, 42)
+  w.nextRow = w.ticks + 1000 -- the 0 that ends the report is lost, and so are the rows after it
+  w:fly(8)
+  check(w:said(42) == 1, label .. "the 0 after a dropout is never received: the old report is not announced", w:said(42))
+end
+
+for _, wait in ipairs({ 0, 3, 60 }) do
+  local w = newWorld()
+  w:lost(wait)
+  w:newPack(20)
+  w:fly(3)
+  check(w.rows["*Skp"] == 0, "the first pack, " .. wait .. " s after the start: no gap counted", w.rows["*Skp"])
+end
+
+do
+  local w = newWorld()
+  w:fly(4)
+  w:newPack(100) -- frames missing on the same link
+  w:fly(3)
+  check(w.rows["*Skp"] == 1, "control: a gap on the link is counted", w.rows["*Skp"])
+  w:lost(5)
+  w:fly(3)
+  check(w.rows["*Skp"] == 0, "after a lost link the gaps are counted from 0", w.rows["*Skp"])
+end
+
+for _, off in ipairs({ false, true }) do
+  local w = newWorld({ off = off })
+  firstPack(w)
+  w:lost(5)
+  local lines = 0
+  for i = 1, #w.debugLines do
+    if string.find(w.debugLines[i], "announcements start afresh", 1, true) then lines = lines + 1 end
+  end
+  check(lines == (off and 0 or 1), "announcements " .. (off and "off" or "on") .. ": lines that say they start afresh", lines)
 end
 
 do

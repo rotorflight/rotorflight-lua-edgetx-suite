@@ -81,7 +81,9 @@ just added.
   within about seven seconds whose very first report is that same adjustment, where it was still being
   reported when the link went. A gap of less than two seconds changes nothing, and
   after a longer one an adjustment that the flight controller is still reporting from before it (it does
-  so for three seconds) is not announced again. After a tool was open for that long the announcements start afresh too, since the pack may have been changed meanwhile.
+  so for three seconds) is not announced again. After a tool was open for that long the announcements
+  start afresh too, since the pack may have been changed meanwhile; there the exception is a pack whose
+  first report within five seconds of closing the tool is that same adjustment.
 - **It cannot be seen from the suite if it is configured as a global function** rather than on
   the model. The radio offers no way for a script to read the global special functions, so a
   background decoder installed there is invisible to the check above.

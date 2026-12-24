@@ -341,7 +341,12 @@ function M.wakeup()
   -- another flight controller's, or a new one.
   if state.forgetAtIdle then
     local same = functionId == state.functionId and value == state.value
-    if same and now < state.forgetAt then return end
+    if same and now < state.forgetAt then
+      -- Put away again: left standing it would be taken for a new one once the time is over, where the
+      -- link goes again or the 0 that ends it is never received.
+      suite.adjustmentReport = nil
+      return
+    end
     if same or functionId == 0 then
       state.functionId, state.value, state.idleSeen = nil, nil, true
     end
@@ -414,10 +419,11 @@ end
 -- REPORT_OVER_SECONDS have gone by: reported unchanged after a dropout it is the same one and says
 -- nothing, while a different one is new.
 function M.linkLost()
-  if state.forgetAtIdle then return end -- gone again before anything was reported
   local suite = _G.rfsuite
   local report = suite and suite.adjustmentReport
-  if type(report) == "table" and report[1] ~= nil and report[1] ~= 0 and state.functionId ~= nil then
+  if type(report) ~= "table" then report = nil end
+  if state.forgetAtIdle and report == nil then return end -- gone again before anything was reported
+  if report and report[1] ~= nil and report[1] ~= 0 and state.functionId ~= nil then
     selection, selectionOwner = nil, nil
     state.functionChanged, state.valueChanged, state.changedAt = false, false, nil
     state.forgetAt = nowSeconds() + REPORT_OVER_SECONDS
@@ -429,7 +435,7 @@ function M.linkLost()
   end
   M.reset()
   -- Read before the first report of the next link can take its place: nothing was being adjusted.
-  if type(report) == "table" and report[1] == 0 then state.idleSeen = true end
+  if report and report[1] == 0 then state.idleSeen = true end
 end
 
 if root then root.adjustmentAnnouncer = M end

@@ -29,7 +29,7 @@ local function loadModule(path, ...)
   return mod
 end
 
-local telemetryFrameId = 0
+local telemetryFrameId = nil -- none yet, or none since a lost link (M.reset)
 local telemetryFrameSkip = 0
 local telemetryFrameCount = 0
 -- What the counters stood at when the last state-line summary was taken (M.summary). A reset
@@ -361,8 +361,8 @@ local function popAndAccount()
     local fid, ptr
     ptr = 3
     fid, ptr = decU8(data, ptr)
-    -- No id to compare with after a lost link (M.reset): the next flight controller counts from its own
-    -- start, and its first frame says nothing about frames lost.
+    -- No id to compare with at the start and after a lost link (M.reset): a flight controller counts from its
+    -- own start, and the first frame received from it says nothing about frames lost.
     if telemetryFrameId and passNow >= resyncUntil then
         local delta = bit32.band(fid - telemetryFrameId, 0xFF)
         if delta > 1 then

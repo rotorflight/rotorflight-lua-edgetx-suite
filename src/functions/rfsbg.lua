@@ -516,7 +516,8 @@ local function linkIsDown()
 end
 
 local function resetTeller(why)
-  if Adjustments and type(Adjustments.linkLost) == "function" then Adjustments.linkLost() end
+  if not Adjustments or type(Adjustments.linkLost) ~= "function" then return end
+  Adjustments.linkLost()
   if Log then pcall(Log.emitf, "rfsuite.functions", "debug", "background: adjustment announcements start afresh, %s", why) end
 end
 
