@@ -297,6 +297,33 @@ for _, id in ipairs({ "setup_power_battery_page", "setup_power_smartfuel_page" }
   end
 end
 
+-- Battery: a profile is picked and saved, and a capacity is changed while the page reads back. The next save does not send that
+-- profile once more, as the pilot may have switched with the transmitter since. One picked in the same moment is sent.
+for _, picked in ipairs({ false, true }) do
+  newWorld()
+  reopenPage("setup_power_battery_page", true)
+  run(60)
+  local ui, name = find(w.page.onSave, "ui"), picked and "Battery, a second pick" or "Battery, a capacity"
+  local from = w.cycle
+  ui.config.selectedBatteryProfile, ui.profileDirty, ui.dirty = 2, true, true
+  save()
+  assert(run(600, function() return ui.runtime.needsRead or ui.runtime.readPending and ui.runtime.readPending.afterSave end), "never stored")
+  check(commands(from, 176) == 1, name .. ": the profile goes out with its save (control)", commands(from, 176))
+  ui.config.capacities[1], ui.dirty = ui.config.capacities[1] + 100, true
+  if picked then ui.config.selectedBatteryProfile, ui.profileDirty = 4, true end
+  assert(run(1500, function() return not ui.runtime.needsRead and not ui.runtime.readPending and w.queue:isProcessed() end), "never read back")
+  check(ui.dirty == true, name .. ": what was changed meanwhile stays (control)")
+  Pipeline().dismiss()
+  w.state.saveOutcome = nil
+  run(20)
+  from = w.cycle
+  save()
+  run(600, function() return not Pipeline().isActive() and ui.runtime.readComplete end)
+  local n, last = commands(from, 176)
+  check(commands(from, 33) == 1, name .. ": the next save goes out (control)", commands(from, 33))
+  check(n == (picked and 1 or 0) and (not picked or last == "4"), name .. ": with the profile only where it was picked since", tostring(n) .. ", " .. tostring(last))
+end
+
 -- The telemetry page's save is refused, as another one is under way: nothing was written, and what the ELRS page builds on stays.
 do
   newWorld()
