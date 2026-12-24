@@ -5880,6 +5880,11 @@ return function(h)
     q.sent={};button.press();runTo(w,function() return w.rebootPhase=="wait" end)
     local sent=false;for _,m in ipairs(q.sent) do if m.command==68 then sent=true end end
     check(sent,"S00 and sends it")
+    -- Not seen, it stays the card's own; seen, a restart owed later for something else is none of its business.
+    h.ignoreReboot(true);runTo(w,function() return w.rebootPhase=="wait" end);h.lock(true);check(runTo(w),"S00 the wizard comes to rest")
+    check(w.rebootPending==true and w:sensorButton()==true,"S00 not seen, the card still offers it")
+    h.ignoreReboot(false);w:reboot();check(runTo(w) and not w.rebootPending,"S00 the next one goes through")
+    w.rebootPending=true;check(not w:sensorButton(),"S00 a later restart is not the sensor card's")
   end)
   -- The mounting detection as the flight controller runs it: it goes on for up to 15 s, whatever the wizard does.
   local function detecting()

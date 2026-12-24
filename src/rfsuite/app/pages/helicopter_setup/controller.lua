@@ -341,7 +341,8 @@ function M.new(runtime, transport, mathModule, labels)
       local blocked = (d.arming_disable_flags & (1 << 16)) ~= 0
       -- The Configurator on USB sets the same block, and then no restart can be told either: the message names it.
       -- It stays to be said until sayReady() has said it: a load or a Retry that fails in between does not lose it.
-      if not blocked then self.restartMissed = nil
+      -- With the block gone the flight controller has restarted, and the sensor card's own restart is done as well.
+      if not blocked then self.restartMissed, self.sensorRestart = nil, nil
       elseif self.restartSent then
         self:log("warn", "the arming block is still set, no restart seen")
         self.restartMissed, self.rebootPending = true, true
