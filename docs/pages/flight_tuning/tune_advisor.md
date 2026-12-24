@@ -293,8 +293,8 @@ If saving fails, you see what may still be active until a restart:
   was armed stores them when it is disarmed. After the restart the pages show what the flight controller has
   stored, the new values or the old ones. Nothing is added to the change journal in this case.
 - "Writing failed. Nothing was changed on the flight controller." means the save ended before the flight
-  controller took any of its writes. It is also shown when the flight controller's answer to the profile check before the first
-  write was missing or too short to read.
+  controller took any of its writes. It is also shown when the flight controller's answer to the profile
+  check before the first write was missing or too short to read.
 - The notice **Not saved**, as on every other page: here it means that a write may have arrived and nothing was
   stored, so some values may already be active. It offers *Restart FC*, as soon as the flight controller answers and is
   disarmed, to restore the stored settings.

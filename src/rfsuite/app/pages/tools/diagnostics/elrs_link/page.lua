@@ -353,7 +353,7 @@ local function startSync(i18n, mode)
       end,
       onCancel = function()
         -- A declined sync changes nothing, and saying so is what keeps that apart from a button
-        -- that did not react. Not over the result of a sync that runs already.
+        -- that did not react. Not while a sync runs, which does write.
         if syncing() then return end
         state.notice = pageText(i18n, "confirm_cancelled", "Nothing was written")
         rebuild()
