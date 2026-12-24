@@ -136,7 +136,9 @@ end
 -- answered, `state` what the host keeps.
 local function hostLine(file)
   local source = assert(io.open("src/rfsuite/" .. file, "rb")):read("a")
-  local line = assert(string.match(source, "([^\r\n]*%w+%.currentStopped[^\r\n]* = [^\r\n]*)"), file .. " sets no currentStopped")
+  local line, found = nil, 0
+  for match in string.gmatch(source, "([^\r\n]*%w+%.currentStopped[^\r\n]* = [^\r\n]*)") do line, found = match, found + 1 end
+  assert(found == 1, file .. " sets currentStopped " .. found .. " times")
   return assert(load("local currentValue, Sensors, state = ... local ts = state " .. line))
 end
 local HOSTS = { "widgets/dashboard/runtime.lua", "ui/home.lua" }
@@ -156,9 +158,12 @@ for _, file in ipairs(HOSTS) do
   end
   check(not read(nil, true, 30), file .. ": a current never read is not called stopped", state.currentStopped)
   check(read(0, false) == true and read(0, true) == false, file .. ": a value counts by whether it arrives")
+  read(0, true, 20)
   check(read(nil, false, 8) == false, file .. ": no answer for 8 s changes nothing")
   check(read(nil, true, 4) == true, file .. ": no answer for 12 s: stopped", state.currentStopped)
   check(read(0, true) == false, file .. ": answered again: arriving", state.currentStopped)
+  ticks = ticks + 6000 -- the host stood still for a minute
+  check(read(nil, true) == true and read(0, true) == false, file .. ": no answer after a pause: stopped, until one comes")
   check(read(0, false) == true and read(nil, true, 3) == true, file .. ": an empty read does not make a stopped one arrive")
 end
 
