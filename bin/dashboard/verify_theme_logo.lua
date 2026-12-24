@@ -11,6 +11,8 @@
 --   without a picture it is the logo of the scheme the view is drawn in, whatever the scheme of the
 --   build before it was, and whether the host names the picture or the theme looks for it itself;
 --   with a picture it is that picture, in both schemes;
+--   the module that names the logo is loaded for a model without a picture only, and where it cannot
+--   be loaded the view keeps gfx/logo.png;
 --   the host goes on naming gfx/logo.png, which a theme of the pilot's own may compare with;
 --   the model picture box, which the other shipped themes draw on a dark tile, keeps gfx/logo.png.
 --
@@ -133,6 +135,50 @@ for _, theme in ipairs({ "urban", "grid", "deck" }) do
         end
       end
     end
+  end
+end
+
+-- The schemes' module is loaded for a model without a picture only, and where it cannot be loaded the
+-- view keeps the picture the host named.
+do
+  local SCHEMES = "lib/color_schemes.lua"
+  local zone = { x = 0, y = 0, w = 800, h = 480 }
+  _G.LCD_W, _G.LCD_H = 800, 480
+  local realRequire = _G.rfsuite.require
+  local function loaded()
+    for path in pairs(_G.rfsuite.modules) do
+      if string.find(path, SCHEMES, 1, true) then return true end
+    end
+    return false
+  end
+  for _, theme in ipairs({ "urban", "grid", "deck" }) do
+    -- A state that has loaded nothing yet: the themes keep themselves in globals beside the cache.
+    _G.rfsuite.clearAllModules()
+    for name in pairs(_G) do
+      if type(name) == "string" and string.sub(name, 1, 14) == "__rfsuiteTheme" then _G[name] = nil end
+    end
+    local Layout = realRequire("widgets/dashboard/themes/" .. theme .. "/layout.lua")
+    local function build(derived, missing)
+      local asked = 0
+      _G.rfsuite.require = function(path, ...)
+        if path == SCHEMES then
+          asked = asked + 1
+          if missing then return nil, "not enough memory" end
+        end
+        return realRequire(path, ...)
+      end
+      local state = { batteryCellCount = 6, derived = derived, themeConfig = { scheme = "light" } }
+      local ok, nodes = pcall(Layout.buildFlight, zone, state)
+      _G.rfsuite.require = realRequire
+      return asked, ok and images(nodes)[1] or nodes
+    end
+    local asked, file = build(pictured)
+    check(asked == 0 and file == PICTURE, theme .. ": a picture does not ask for the schemes", tostring(asked) .. ", " .. tostring(file))
+    check(not loaded(), theme .. ": the theme and a build with a picture leave the schemes unloaded")
+    asked, file = build(bare)
+    check(asked > 0 and file == LOGO.light and loaded(), theme .. ": no picture loads the schemes", tostring(asked) .. ", " .. tostring(file))
+    asked, file = build(bare, true)
+    check(asked > 0 and file == bare.model_image, theme .. ": the schemes cannot be loaded", file)
   end
 end
 
