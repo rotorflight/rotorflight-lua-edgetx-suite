@@ -169,6 +169,56 @@ for _, case in ipairs({ { "a rename that fails" }, { "a pass stopped" }, { "a re
   end
 end
 
+-- Cut off while it was written, such a file holds nothing, and a load would take the former file, which the card lists again.
+Stubs.clearCard()
+radio = session()
+put(CARD .. "ini", "[general]\ndebug_level=trace\n")
+hidden = true
+prefs = radio.load()
+local write = io.write
+io.write = function(file, body) write(file, string.sub(body, 1, 200)) file:close() error(STOP, 0) end
+ok, why = pcall(radio.save, prefs)
+io.write, hidden = write, false
+check(not ok and why == STOP and #(text(CARD .. "lua.tmp") or "") == 200, "a save cut off, the former file hidden (control)", tostring(why))
+ok, why = radio.save(prefs)
+check(ok == false and why == "unread", "the former file there again: not written over", tostring(why))
+check(radio.load().general.debug_level == "trace", "and the tool opened again reads it")
+
+-- Stopped behind the last rename: the file is on the card, and it is this table's own.
+Stubs.clearCard()
+radio = session()
+prefs = radio.load()
+prefs.general.color_scheme = "dark"
+local collect = collectgarbage
+collectgarbage = function(what, ...) if what == "collect" then error(STOP, 0) end return collect(what, ...) end
+ok, why = pcall(radio.save, prefs)
+collectgarbage = collect
+check(not ok and why == STOP and text(CARD .. "lua") ~= nil, "a pass stopped behind the last rename (control)", tostring(why))
+prefs.general.debug_level = "info"
+ok, why = radio.save(prefs)
+check(ok == true and radio.load().general.debug_level == "info", "its own file is no pilot's: the next press stores", tostring(why))
+
+-- Two Lua states, the dashboard and the tool. The dashboard's save stops before its rename; the tool reads that file, changes a
+-- value, and its own save stops there as well. What stands under the temporary name now is newer than what the dashboard holds.
+Stubs.clearCard()
+radio = session()
+prefs = radio.load()
+prefs.general.color_scheme = "dark"
+local turn, refuse = rename, function() return 8 end
+_G.rename = refuse
+check(radio.save(prefs) == false, "the dashboard's save stops before its rename (control)")
+_G.rename = turn
+local tool = session()
+local theirs = tool.load()
+check(theirs.general.color_scheme == "dark", "the tool reads what it left (control)", theirs.general.color_scheme)
+theirs.general.debug_level = "trace"
+turn, _G.rename = rename, refuse
+check(tool.save(theirs) == false and text(CARD .. "lua") == nil, "and its own save stops there too (control)")
+_G.rename = turn
+ok, why = radio.save(prefs)
+check(ok == false and why == "unread", "the dashboard does not write its older values over the tool's", tostring(why))
+check(tool.load().general.debug_level == "trace", "which are read at the next opening")
+
 -- The settings were read from the temporary file, which could not take its name. A save goes through, also with an older
 -- former file beside it. And where that file takes its name during a save whose own write then fails, the next press stores.
 for _, case in ipairs({ { "read from the temporary file" }, { "with the former file beside it", former = true },
@@ -187,7 +237,7 @@ for _, case in ipairs({ { "read from the temporary file" }, { "with the former f
   _G.rename = function() return 8 end
   prefs = radio.load()
   _G.rename = move
-  check(prefs.general.debug_level == "trace" and prefs.absentAtLoad == "temporary", case[1] .. " (control)", tostring(prefs.absentAtLoad))
+  check(prefs.general.debug_level == "trace" and prefs.absentAtLoad ~= nil, case[1] .. " (control)", tostring(prefs.absentAtLoad))
   prefs.general.color_scheme = "dark"
   if case.fails then
     full = true

@@ -563,7 +563,7 @@ end
 ---
 --- info.found      the file was there and carried something
 --- info.complete   every declared key was in the file (false also when it was not there)
---- info.unsettled  read from the temporary file of a save, which could not take the real name
+--- info.unsettled  the text, where it was read from the temporary file of a save, which could not take the real name
 --- info.unread     the card holds settings it did not give just now, so what is answered is older or the
 ---                 defaults, and must not be written in their place
 --- info.recovered  the file was picked up under its temporary name (see save below)
@@ -612,7 +612,7 @@ function Store:load(path, opts)
       -- name that exists, so the empty file goes first, as save does before its own rename.
       if fileExists(path) then removeFile(path) end
       if not renameFile(tmp, path) then
-        info.unsettled = true -- the real name may be taken by a file the card does not list just now
+        info.unsettled = src -- the real name may be taken by a file the card does not list just now
         emit("warn", "%s: could not finish the interrupted save", tostring(path))
       end
     end
@@ -788,26 +788,25 @@ function Store:serialize(tbl)
 end
 
 --- Is there a store on the card by now, for a caller that found none when it loaded? The file, the former one beside it, or a
---- save that stopped before its rename; one cut off while it was written is none. `ownTemporary`: the temporary file and what
---- the caller holds are the same store, so only the real name counts: a load takes the temporary file before the former one.
-function Store:appeared(path, ownTemporary)
-  if hasContent(path) then return true end
-  if ownTemporary then return false end
+--- save that stopped before its rename; one cut off while it was written is none. `own`: the text of a file that the caller has
+--- read or written itself, whichever of the two names it stands under by now. The store that a load would take counts, no other.
+function Store:appeared(path, own)
+  local form, text = currentForm(path)
+  if form ~= nil then return form == "unread" or text ~= own end
   local former = M.legacyPath(path)
   if former ~= path and hasContent(former) then
     self.legacyGone[former] = nil -- the next load reads it
     return true
   end
-  return currentForm(path) ~= nil
+  return false
 end
 
 --- Writes the store. The new content goes to a temporary name and then takes the real one, so
 --- a reader never sees a half-written file and a card that fills up loses the temporary rather
 --- than the store. Errors are returned and logged, never swallowed.
 --- `opts.body` is the file's text where the caller has made it already.
---- `opts.placed(name)` is told at once what this save changes on the card, for a caller that keeps in mind where its values
---- stand: "file" where the store under the temporary name has taken its own, "temporary" from the moment that name is
---- written, nil where it is off the card again.
+--- `opts.placed(name)` is told at once, for a caller that keeps in mind what it has put on the card: "file" where an unfinished
+--- save's store has taken its own name, "temporary" when the temporary name is opened for this one.
 function Store:save(path, tbl, opts)
   local emit = sinkFor(opts)
   local body = opts and opts.body or self:serialize(tbl)
@@ -829,7 +828,7 @@ function Store:save(path, tbl, opts)
       emit("error", "%s: holds the store and could not be renamed to %s", tostring(tmp), tostring(path))
       return false, "rename", "refused"
     end
-    if form and placed then placed("file") end
+    if form == "unfinished" and placed then placed("file") end
   end
 
   local f, err = io.open(target, "w")
@@ -846,7 +845,9 @@ function Store:save(path, tbl, opts)
   if wrote and type(fstat) == "function" and listedSize(target) ~= #body then wrote, writeErr = nil, "short write" end
 
   if not wrote then
-    if atomic and fileExists(tmp) and removeFile(tmp) and placed then placed(nil) end
+    if atomic and fileExists(tmp) then
+      removeFile(tmp)
+    end
     emit("error", "%s: could not be written: %s", tostring(target), tostring(writeErr or "short write"))
     return false, writeErr or "write", atomic and not fileExists(tmp) and cardAnswers() and "refused" or nil
   end
