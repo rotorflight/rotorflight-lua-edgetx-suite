@@ -311,20 +311,51 @@ for page, openPage in pairs(PAGES) do
   end
   equal(first ~= nil and first - start <= 100, true, page .. ", opened: asked within a second")
   equal(shown ~= nil and shown - start <= 100, true, page .. ", opened: a value within a second")
-  equal(second ~= nil and second - first >= 130 and second - first <= 200, true, page .. ", opened: then it stands for a moment")
+  equal(second ~= nil and second - first >= 120 and second - first <= 180, true, page .. ", opened: then it stands for a moment")
   equal(third ~= nil and third - second <= 60, true, page .. ", opened: and is asked steadily behind it")
 end
-do
-  -- AUTO picked in that moment does not wait for its end: the switch moved next is taken.
-  local h = openModes({ { 0, 0, 40, 80 } })
+-- On a link that takes 0.4 s for an answer the value stays on the page through that moment.
+for page, openPage in pairs(PAGES) do
+  local h = openPage()
   h.close()
-  while (h.asked or 0) < 2 do h.pass() end
-  h.pick("AUTO")
-  local start, asked = getTime(), h.asked
-  while h.asked == asked and getTime() - start < 1000 do h.pass() end
-  equal(getTime() - start <= 60, true, "AUTO as the page opens: asked at once")
-  h.run(); h.stands(9, 1024, 2000); h.run()
-  equal(h.shown(), "AUX 4", "AUTO as the page opens: the switch is taken")
+  h.stands(6, 1024, 2012)
+  local due, seen, gone = nil, false, 0
+  local start = getTime()
+  while getTime() - start < 800 do
+    local out = h.commandsWaiting(RC) > 0
+    if out and not due then due = getTime() + 40 end
+    if not out or getTime() >= due then h.answer(); due = nil end
+    World.setTicks(getTime() + 5)
+    h.page.wakeup({ requestRebuild = function() h.wanted = true end })
+    if h.wanted then h.build() end
+    if string.match(tostring(live(h)), "^%d+us") == "2012us" then seen = true elseif seen then gone = gone + 1 end
+  end
+  equal(seen, true, page .. ", opened on a slow link: the value comes")
+  equal(gone, 0, page .. ", opened on a slow link: and stays")
+end
+-- AUTO picked in that moment does not wait for its end, and the switch moved next is taken: behind the first answer, and with
+-- the first question still out. On both channels of Adjustments too.
+for _, case in ipairs({ { "Modes", 1 }, { "Adjustments, enable channel", 1 }, { "Adjustments, value channel", 2 } }) do
+  for _, out in ipairs({ false, true }) do
+    local label = "AUTO as the page opens, " .. case[1] .. (out and ", first question out" or "")
+    local h = case[1] == "Modes" and openModes({ { 0, 0, 40, 80 } }) or openAdjustments({ { 14, 0, 1, 0 } })
+    h.close()
+    local before, tries = h.asked or 0, 0
+    while tries < 50 and (out and h.commandsWaiting(RC) == 0 or not out and h.asked == before) do
+      tries = tries + 1
+      if out then
+        if h.commandsWaiting(RC) == 0 then h.answer() end
+        World.setTicks(getTime() + 10); h.page.wakeup({ requestRebuild = function() h.wanted = true end })
+      else h.pass() end
+    end
+    h.pick("AUTO", case[2])
+    local asked, start = h.asked or 0, getTime()
+    if out then h.answer(); asked = h.asked end
+    while h.asked == asked and getTime() - start < 1000 do h.pass() end
+    equal(getTime() - start <= 60, true, label .. ": asked at once")
+    h.run(); h.stands(9, 1024, 2000); h.run()
+    equal(h.shown(case[2]), "AUX 4", label .. ": the switch is taken")
+  end
 end
 
 -- AUTO --------------------------------------------------------------------------------------------
