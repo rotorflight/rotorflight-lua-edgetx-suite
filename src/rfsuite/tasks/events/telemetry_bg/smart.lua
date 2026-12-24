@@ -32,7 +32,7 @@ local loadRetryAt = 0
 -- Whether the last call was spent on asking again: the next one then does the work, so on a host whose
 -- calls come a second or more apart a module that stays missing does not take every call.
 local retriedLastCall = false
--- Set when lib/api_version.lua has just been taken over, until the next estimate.
+-- Set at the first call and when lib/api_version.lua has just been taken over, until the next estimate.
 local versionCameLate = false
 
 local state = {

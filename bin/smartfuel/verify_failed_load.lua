@@ -15,7 +15,8 @@
 --     a host whose passes come a second or more apart;
 --   * one that never loads does not keep another that failed once from being asked for again;
 --   * lib/api_version.lua loading late on a model that uses the suite's own estimate: the estimate made
---     so far goes on, it does not start again from the voltage under load;
+--     so far goes on, it does not start again from the voltage under load -- also when the instruction
+--     limit stops the call that loads it or one of the two after it, at any point;
 --   * a call that asks for a module does nothing else;
 --   * the instruction limit stopping one of the first calls at any point, with every module there and with
 --     one that never loads, and stopping the call in which a late one loads: the fuel is right afterwards.
@@ -137,17 +138,40 @@ do
   local before = w:handed().fuel
   check(type(before) == "number" and w.loads[API] < 20, "own estimate, control: made without the API version", before)
   w.voltage = 21.0
-  local lowest = before
-  for _ = 1, 200 do
-    w:run(0.1)
-    lowest = math.min(lowest, w:handed().fuel or 0)
-  end
+  w:run(20)
   check(w.loads[API] == 21, "own estimate: the API version came late", w.loads[API])
   local always = newWorld({}, 0.1, 0):run(15)
   always.voltage = 21.0
   always:run(20)
   check(w:handed().fuel == always:handed().fuel, "own estimate: goes on as if it had been there",
     tostring(w:handed().fuel) .. " against " .. tostring(always:handed().fuel))
+end
+
+-- The same with the call that loads it, or one of the two after it, stopped at any point.
+do
+  -- Under load since before the module came; `calls` counts the calls up to the one that loads it.
+  local function underLoad(fails)
+    local w = newWorld({ [API] = fails }, 0.1, 0):run(6)
+    w.voltage = 21.0
+    return w
+  end
+  local calls, trial = 0, underLoad(9)
+  check(type(trial:handed().fuel) == "number" and trial.loads[API] < 9, "own estimate, stopped: control, made without the API version")
+  while trial.loads[API] < 10 do trial:run(0.1); calls = calls + 1 end
+  local always = underLoad(0):run(12):handed().fuel
+  local cuts, wrong = 0, 0
+  for after = 0, 2 do
+    for count = 1, 2000 do
+      local w = underLoad(9)
+      for _ = 1, calls - 1 + after do w:run(0.1) end
+      if not w:cut(count) then break end
+      cuts = cuts + 1
+      w:run(8)
+      if w:handed().fuel ~= always then wrong = wrong + 1 end
+    end
+  end
+  check(cuts > 100, "own estimate, stopped by the instruction limit: control, calls were stopped", cuts)
+  check(wrong == 0, "own estimate, stopped by the instruction limit: goes on", wrong .. " of " .. cuts)
 end
 
 for _, step in ipairs({ 0.1, 1.0, 1.5 }) do
