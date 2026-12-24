@@ -184,6 +184,8 @@ for _, case in ipairs({
   { 6, 420, 430, false }, { 6, 415, 430, false }, { 6, 390, 430, false }, { 6, 380, 430, false }, { 6, 368, 430, false },
   { 6, 435, 430, true }, { 7, 373, 430, true }, { 7, 420, 430, false }, { 8, 380, 430, true }, { 8, 420, 430, false },
   { 12, 420, 430, false }, { 12, 385, 430, false }, { 12, 435, 430, true }, { 4, 420, 430, false }, { 3, 435, 430, true },
+  -- Counted as one cell.
+  { 12, 441, 430, true }, { 2, 445, 430, true },
   { 6, 421, 420, true }, { 6, 420, 420, false }, { 6, 435, 440, false }, { 1, 420, 430, false },
   -- A pack counted too few reads as a full smaller one.
   { 6, 350, 430, false },
@@ -288,6 +290,40 @@ scenario("8S landed, link back", function(is)
   run(world, 80)
   world.linkUp, world.cv, world.count = true, LIHV, 0
   is(run(world, PASSES, nil, up) ~= nil, "another count is not")
+end)
+
+-- What is read without doubt can still be wrong, and the next pack must not suffer from it.
+for _, case in ipairs({ { "9S", 9 * 415, 9 * 387, 10 }, { "11S", 11 * 418, 11 * 395, 12 }, { "12S as one cell", 12 * 441, 12 * 435, 1 } }) do
+  scenario("believed: " .. case[1], function(is)
+    local world = newWorld({ cv = case[2] })
+    run(world, PASSES)
+    world.linkUp = false
+    run(world, 80)
+    world.linkUp, world.cv, world.count = true, case[3], 0
+    is(run(world, PASSES, nil, up) ~= nil and world.w.state.batteryCellCount == case[4], "the next pack is still doubted",
+      world.w.state.batteryCellCount)
+  end)
+end
+scenario("believed: another flight controller", function(is)
+  local world = newWorld({ cv = 8 * 418 })
+  run(world, PASSES)
+  is(world.w.audioState.cellsClear ~= nil, "a count was believed (control)", world.w.audioState.cellsClear)
+  world.w.audioState.cellsClear = string.gsub(world.w.audioState.cellsClear or "", "[^/]*$", "another")
+  world.linkUp = false
+  run(world, 80)
+  world.linkUp, world.cv, world.count = true, 8 * 380, 0
+  is(run(world, PASSES, nil, up) ~= nil, "not on this one")
+end)
+
+scenario("the voltage reads 0 for a moment", function(is)
+  local world = newWorld({ cv = LIHV })
+  is(run(world, PASSES, nil, up) ~= nil, "it stands (control)")
+  local board = world.board
+  world.board = function() board() Stubs.sensors["Vbat"] = 0 end
+  run(world, 10)
+  world.board = board
+  run(world, 40)
+  is(shown() == 1, "it stands again", shown())
 end)
 
 scenario("settled after the count", function(is)
@@ -406,18 +442,19 @@ do
   local PackCells = assert(loadfile(root .. "/src/rfsuite/lib/pack_cells.lua"))()
   local config = { vbatmaxcellvoltage = 430 }
   local OVER = "431-440"
-  for cells, want in ipairs({ "", OVER, OVER, "330-330 " .. OVER, "345-352 " .. OVER, "359-366 " .. OVER, "369-377 " .. OVER,
-      "330-330 377-385 " .. OVER, "335-342 383-391", "345-352 " .. OVER, "391-400", "359-366 " .. OVER }) do
+  for cells, want in ipairs({ "", "431-446", OVER, "330-330 " .. OVER, "345-352 " .. OVER, "359-366 " .. OVER, "369-377 " .. OVER,
+      "330-330 377-385 " .. OVER, "335-342 383-391", "345-352 " .. OVER, "391-400", "359-366 431-446" }) do
     local spans, from, last = {}, nil, nil
     for cell = 330, 446 do
       local cv = cells * cell
       -- Without the settling the test above has: this is the reading the count was taken on.
-      if type(PackCells.unclear) == "function" and PackCells.unclear(boardCount(cv, 330, 430), cv / 100, config) then
+      if type(PackCells.unclear) == "function" and cv > 600 and PackCells.unclear(boardCount(cv, 330, 430), cv / 100, config) then
         from, last = from or cell, cell
       elseif from then
         spans[#spans + 1], from = from .. "-" .. last, nil
       end
     end
+    if from then spans[#spans + 1] = from .. "-" .. last end
     local got = table.concat(spans, " ")
     expect(got == want, "sweep " .. cells .. "S", got)
   end

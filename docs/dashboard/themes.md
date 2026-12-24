@@ -84,23 +84,27 @@ judged by *Pack Not Full* on that connection.
 
 The flight controller takes the lowest count that fits the voltage, by the *Min* and *Max cell voltage*
 of the [Battery page](../pages/setup/power/battery.md). A pack that is nearly empty when it is plugged
-in still counts too few: 6S and 12S below about 3.6 V per cell, 8S below about 3.8 V. A 4S to 8S or 10S charged above *Max cell voltage* counts one or two cells too many: 6S at 4.35 V per
+in still counts too few: 6S and 12S below about 3.6 V per cell, 8S below about 3.8 V.
+
+A 4S to 8S or 10S charged above *Max cell voltage* counts one or two cells too many: 6S at 4.35 V per
 cell reads as 7S with the default 4.30 V. The alert then comes far too early, at about 4.1 V per cell in
-this example, and *Pack Not Full* warns of a full pack. It knows no 9S and no 11S: a full one reads as 10S or 12S,
-with the same two effects, and one at about 3.8 V (9S) or 3.9 V (11S) per cell and below as 8S or 10S,
-with the alert too late. Where no count fits it reports one cell, and then the estimate stays. For
-such packs set *Cell count* on the Battery page.
+this example, and *Pack Not Full* warns of a full pack. It knows no 9S and no 11S: a full one reads as
+10S or 12S, with the same two effects, and one at about 3.8 V (9S) or 3.9 V (11S) per cell and below as
+8S or 10S, with the alert too late. Where no count fits, as for 12S at 4.35 V, it reports one cell. Then
+the estimate stays; but on a model with the cell count sensor that one cell is used, and the low-voltage
+alert does not come. For all such packs set *Cell count* on the Battery page.
 
 Where the count is in doubt, the dashboard says so before the flight: *Cell count unclear, please check
 the battery settings*, a line at the lower edge of the widget, over any theme. It comes when *Cell count*
 is 0 and the voltage at the connect is a little above what a pack with fewer cells may have by *Max cell
 voltage*, up to 0.2 V per cell above it and never above 4.40 V. Such a pack is a part-used one with the
-detected count or a full one with fewer cells; or no count fits it and one cell is reported, as for 12S at
-4.35 V. At the default 4.30 V these are:
+detected count or a full one with fewer cells. It also comes wherever the cell count sensor reports one cell
+for more than one, as for 12S at 4.35 V. At the default 4.30 V these are:
 
 | Pack | Voltage per cell at the connect |
 | --- | --- |
-| Pack charged above 4.30 V: 4S to 8S and 10S; 2S, 3S and 12S on a model with the cell count sensor | 4.31 to 4.40 V |
+| 4S to 8S and 10S charged above 4.30 V | 4.31 to 4.40 V |
+| 2S, 3S and 12S charged above 4.30 V, on a model with the cell count sensor | from 4.31 V |
 | 5S and 10S | 3.45 to 3.52 V |
 | 6S and 12S | 3.59 to 3.66 V |
 | 7S | 3.69 to 3.77 V |
@@ -108,16 +112,18 @@ detected count or a full one with fewer cells; or no count fits it and one cell 
 | 9S (read as 10S) | 3.83 to 3.91 V |
 | 11S (read as 12S) | 3.91 to 4.00 V |
 
-A charged 6S at 4.20 V per cell does not get it, and a count that has been read without doubt since the
-widget was loaded is not doubted on a later connect: an 8S at storage voltage gets the line only until a
-full 8S has been connected. The line goes when the model is armed, and does not come back on that
-connection; it also goes with the pack, and once *Cell count* is set. A count set in the tool opened outside
-the dashboard reaches the dashboard with the next connect. It is not shown in full screen, in a zone too
-small for the text, or on a model that sends no arm state.
+A charged 6S at 4.20 V per cell does not get it. A count of up to 8 that was read without doubt on an
+earlier connect is not doubted on the next one with the same flight controller: an 8S at storage voltage
+gets no line after a full 8S. That also hides the line for a 6S at 4.35 V flown after a full 7S.
 
-**A count that is too low gets no such line.** A 6S plugged in below about 3.6 V per cell reads exactly
-like a full 5S, a 7S below about 3.7 V like a full 6S, and the alert comes too late. 9S and 11S
-get none for a full pack either. Setting *Cell count* is the only remedy for these.
+The line goes when the model is armed, and does not come back on that connection; it also goes with the
+pack, and once *Cell count* is set. A count set in the tool opened outside the dashboard reaches the
+dashboard with the next connect. It is not shown in full screen, in a zone too small for the text, or on a
+model that sends no arm state.
+
+**A count that is too low mostly gets no such line.** A 6S plugged in below about 3.6 V per cell reads
+exactly like a full 5S, a 7S below about 3.7 V like a full 6S, and the alert comes too late. 9S and 11S get
+none for a full pack either. Setting *Cell count* is the only remedy for these.
 
 On a model whose cell count sensor has already
 reported a count since the widget was loaded, an estimate that differs from that count is
