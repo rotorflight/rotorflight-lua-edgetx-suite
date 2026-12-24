@@ -147,13 +147,13 @@ do
   check(result and not result.saved, "the block's answer lost: not saved (control)")
   Pipeline().dismiss()
   local add, asked = w.queue.add, false
-  w.queue.add = function(self, msg)
+  w.queue.add = function(self, msg, inFront)
     if msg.client == "save:setup_controls_modes" and msg.command ~= UID and not asked then
       asked = true
       check(msg.command ~= STATUS and msg.command ~= BLOCK, "the next save: cleared up first", msg.command)
       board.ranges[1] = { id = 0, start = 1950, stop = 2050 }; board.latch, board.armed, board.armings = false, true, 0
     end
-    return add(self, msg)
+    return add(self, msg, inFront)
   end
   from = w.cycle
   save()
@@ -167,7 +167,7 @@ do
   local from = ready()
   local holding = true
   local add = w.queue.add
-  w.queue.add = function(self, msg)
+  w.queue.add = function(self, msg, inFront)
     if msg.command == BLOCK and msg.payload[1] == 1 then
       local ask = msg.sendIf
       msg.sendIf = function(given)
@@ -175,12 +175,57 @@ do
         return ask(given)
       end
     end
-    return add(self, msg)
+    return add(self, msg, inFront)
   end
   save()
   local result = outcome()
   check(result and not result.saved and not result.sentAny and not string.find(got("A", from, { [RANGE] = true }), "35", 1, true)
     and got("A", from, { [BLOCK] = true }) ~= "99 99", "an old answer: the block is not sent on it", got("A", from, WRITES))
+end
+do
+  -- The first answer to "disarmed?" is lost: asked anew, as the one to a question sent again would be too old.
+  local from = ready()
+  board.lost[STATUS] = 1
+  save()
+  local result = outcome()
+  check(result and result.saved and not told(result) and got("A", from, WRITES) == "99 35 35 250 99", "the first look lost: saved", got("A", from, WRITES))
+  free("the first look lost")
+end
+do
+  -- The block never went out, as it was withheld at its send: nothing is owed, and nothing said of a block.
+  local from = ready()
+  local add, cleared = w.queue.add, false
+  w.queue.add = function(self, msg, inFront)
+    if msg.command == BLOCK and not cleared then
+      cleared = true
+      msg.sendIf = function() return false end
+    end
+    return add(self, msg, inFront)
+  end
+  save()
+  local started = w.cycle
+  local result = outcome()
+  check(cleared and result and not result.saved and not told(result), "the block never sent: not saved, nothing said of a block")
+  check(w.cycle - started < 60 and got("A", from, WRITES) == "", "the block never sent: ended at once", got("A", from, WRITES))
+end
+do
+  -- What is queued meanwhile does not come between the answer and the block.
+  local from = ready()
+  local add = w.queue.add
+  w.queue.add = function(self, msg, inFront)
+    if msg.client == "save:setup_controls_modes" and msg.command == STATUS then
+      add(self, msg, inFront)
+      return add(self, { command = 1, payload = {}, client = "other", fresh = true })
+    end
+    return add(self, msg, inFront)
+  end
+  save()
+  outcome()
+  local before
+  for i, e in ipairs(w.log) do
+    if e.at > from and e.cmd == BLOCK then before = before or w.log[i - 1].cmd end
+  end
+  check(before == STATUS, "the block goes out right behind the look", before)
 end
 do
   -- A computer on another connection blocks as well, before the save and behind it.
@@ -191,7 +236,7 @@ do
   local result = outcome()
   check(result and result.saved and not told(result), "another connection blocks: saved, and nothing said of ours")
   check(w.cycle - started < 80, "another connection blocks: it does not wait the whole time", w.cycle - started)
-  check(board.armings == 0 and got("A", from, WRITES):find(" 99$") ~= nil, "another connection blocks: ours is taken back")
+  check(board.armings == 0 and string.find(got("A", from, WRITES), " 99$") ~= nil, "another connection blocks: ours is taken back")
 end
 do
   -- No Continue while the release is owed: what it comes to would be told to nobody.

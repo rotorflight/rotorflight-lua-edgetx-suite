@@ -10,7 +10,7 @@ local M = {}
 
 local SET_ARMING_DISABLED, STATUS = 99, 101
 local BLOCKED = 1 << 16 -- ARMING_DISABLED_MSP, fc/runtime_config.h
--- "Disarmed" counts for so many seconds, and so often is looked for the end of a block that stood before the save.
+-- "Disarmed" counts for so many seconds, and so many answered releases end a save before which a block stood already.
 local FRESH, LOOKS = 2, 3
 
 local function statusApi()
@@ -51,9 +51,9 @@ function M.around(steps)
     before = status.arming_disable_flags & BLOCKED ~= 0
     return status.flight_mode_flags & 1 == 0
   end
-  local function released(buf)
+  local function released(buf, answered)
     local stands = blocked(buf)
-    if stands then looks = looks + 1 end
+    if stands and answered then looks = looks + 1 end
     return stands == false or stands == true and before and looks >= LOOKS
   end
   local out = { { command = SET_ARMING_DISABLED, label = "MSP_SET_ARMING_DISABLED", payload = { 1 },

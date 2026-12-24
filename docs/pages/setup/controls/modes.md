@@ -53,8 +53,8 @@ controller's slots (*Active ranges*), and whether there are unsaved changes.
 - Save writes each range that was changed, then one EEPROM write. A Save with nothing changed
   writes nothing. The shared save checks an identified flight controller before the first write
   and confirms success only when every changed range and the EEPROM write have been acknowledged.
-- After 30 seconds without an answer, the save stops. If the EEPROM write was sent but its answer
-  was not confirmed, reload to check the settings.
+- After 30 seconds without an answer, the save stops, and up to 20 seconds more go into taking the block back. If the
+  EEPROM write was sent but its answer was not confirmed, reload to check the settings.
 - A changed range on *AUTO* whose switch has not moved yet has no channel, so Save writes nothing
   at all, not even the other changed ranges. The notice names the mode and the range, at most the
   first three. Show that mode and move the switch, or pick a channel, and save again. A range with

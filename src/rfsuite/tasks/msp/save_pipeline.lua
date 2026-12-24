@@ -94,7 +94,8 @@
 -- A step may carry `release = { command, payload, check = { command, holds } }` for a write that has to be taken back
 -- however the save ends, stored or not (the block against arming, lib/settings_core/arming_block.lua). From the moment that
 -- step's write is handed to the queue, the run ends only once the release has gone out and `check` holds: the answer to a
--- write does not say which of two writes of one command it belongs to. Where that does not come about in time the run ends
+-- write does not say which of two writes of one command it belongs to (`holds` is told as its second value whether there was
+-- one). Where that does not come about in time the run ends
 -- with `stillBlocked`. Such a write counts as no value left on the board (`sentAny`).
 --
 -- Progress is exposed through getProgress() and drawn by whoever is on screen, which is the
@@ -332,9 +333,9 @@ end
 -- The message is noted after it is queued: stopped in between, the handler before it is still the one the run
 -- waits for and queues it again, and this one is not sent (whileCurrent). The first step has no handler before it:
 -- the run then waits for nothing and ends as not saved.
-local function queueMessage(queue, run, msg)
+local function queueMessage(queue, run, msg, inFront)
   msg.sendIf = msg.sendIf or whileCurrent(run)
-  queue:add(msg)
+  queue:add(msg, inFront)
   run.waitsFor = msg
 end
 
@@ -520,14 +521,14 @@ local function driveRelease(now)
     run.releaseAt = nowSeconds() + RELEASE_PACE_SECONDS
     run.waitsFor = nil
   end
-  local function look(msg)
+  local function look(msg, answered)
     if not mine(msg) then return end
     local check = release.check
     local question = { command = check.command, payload = {}, client = RELEASE_CLIENT, forLink = run.link, maxRetries = 0,
       simulatorResponse = check.simulatorResponse, sendIf = mine, errorHandler = again,
       processReply = function(given, buf)
         if not mine(given) then return end
-        if check.holds(buf) ~= true then return again(given) end
+        if check.holds(buf, answered) ~= true then return again(given) end
         logf("debug", "released page=%s", tostring(run.desc.pageId))
         run.release = nil -- from here on the next pass ends the run
       end }
@@ -536,7 +537,8 @@ local function driveRelease(now)
   end
   logf("trace", "release page=%s command=%s", tostring(run.desc.pageId), tostring(release.command))
   local message = { command = release.command, payload = release.payload, isWrite = true, client = RELEASE_CLIENT, forLink = run.link,
-    maxRetries = 0, sendIf = mine, processReply = look, errorHandler = look }
+    maxRetries = 0, sendIf = mine,
+    processReply = function(given) look(given, true) end, errorHandler = function(given) look(given, false) end }
   queue:add(message)
   run.waitsFor = message
 end
@@ -570,6 +572,7 @@ local function timedOut(phase)
   if S.run.phase == PHASE.WRITE and msg and msg.isWrite and not msg.releases and wentOut(msg) then
     S.run.sentAny = true
   end
+  if msg and msg.releases and not wentOut(msg) then S.run.release = nil end
   -- The same for the commit: one that went out may have been stored, and the notice says so (see its errorHandler). Only
   -- the commit itself: stopped between entering its phase and queueing it, the run still waits for the last write.
   local commitSent = (S.run.phase == PHASE.COMMIT and msg and EepromApi and msg.command == EepromApi.command
@@ -1155,6 +1158,7 @@ queueWrite = function(run, index, step, payload)
     errorHandler = function(given, reason)
       if wentOut(given) then noteRepeated(step.command) end
       if not isCurrent(run, given) then return end
+      if not wentOut(given) and step.release then run.release = nil end -- never sent, so there is nothing to take back
       if given.profileChanged then
         finish("failed", { reason = "profile_changed" })
         return
@@ -1210,7 +1214,8 @@ queueWrite = function(run, index, step, payload)
   end
   -- Before it is handed over: from here on it may be out.
   if step.release then run.release = step.release end
-  queueMessage(queue, run, msg)
+  -- One that has to follow its check at once goes before what was queued meanwhile.
+  queueMessage(queue, run, msg, step.check ~= nil and step.check.within ~= nil)
 end
 
 --- The read a step's `check` asks for, and its write only when the answer holds.
@@ -1238,6 +1243,12 @@ queueCheck = function(run, index, step, payload, queue)
       if not isCurrent(run, msg) then return end
       local ok, holds = pcall(check.holds, buf)
       if not ok and isCpuLimitError(holds) then error(holds, 0) end
+      -- Sent again, the question is older than its answer: asked anew, twice at most.
+      if ok and holds == true and check.within and (run.staleAnswers or 0) < 2
+        and nowSeconds() - (msg.__sentAt or nowSeconds()) > check.within then
+        run.staleAnswers = (run.staleAnswers or 0) + 1
+        return queueCheck(run, index, step, payload, queue)
+      end
       if ok and holds == true then
         logf("trace", "check held page=%s step=%d", tostring(run.desc.pageId), index)
         run.checkedAt = msg.__sentAt

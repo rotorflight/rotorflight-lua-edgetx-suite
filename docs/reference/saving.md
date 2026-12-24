@@ -49,9 +49,10 @@ state are all checked again after the answer and immediately before anything is 
 ## Blocking arming during a save
 
 Setup > Controls > Modes blocks arming on the flight controller while its ranges are written, because the flight
-controller arms as soon as a range of ARM is written that holds the switch. The save ends only when the flight controller
-has said that the block is gone, whether the save worked or not, so it takes about a second longer than others. If the block
-could not be taken back, the notice says so and stays until it is read.
+controller arms as soon as a range of ARM is written that holds the switch. The save ends when the flight controller has
+said that the block is gone, whether the save worked or not, so it takes about a second longer than others. If that does
+not come about within 20 seconds, the notice says so and stays until it is read. A block that stood before the save, as a
+Configurator on a cable holds one, does not keep the save waiting.
 
 ## Checking the flight controller's identity
 
