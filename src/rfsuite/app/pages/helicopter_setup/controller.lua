@@ -353,6 +353,11 @@ function M.new(runtime, transport, mathModule, labels)
     end)
     self:write("arming_disable", { disabled = true })
   end
+  -- Behind a load or a Retry: the visit is ready, and a restart that was not seen is said once.
+  function w:sayReady()
+    self.message = self.restartMissed and self.L.restartMissed or self.L.ready
+    self.restartMissed = nil
+  end
   function w:retry()
     if self.memoryStop then return end
     if not self.bus:idle() or not self:allowed() or self:cleanupLeft()>0 then return end
@@ -365,7 +370,7 @@ function M.new(runtime, transport, mathModule, labels)
     self:read("status", function(d)
       if (d.arming_disable_flags & (1 << 16)) == 0 then self:fail("arming_disable", "not active"); return end
       self.locked = true; self:acceptStatus(d)
-      if not self.ready then self:load() else self.transition = nil; self:rebuild() end
+      if not self.ready then self:load() else self.transition = nil; self:sayReady(); self:rebuild() end
     end)
   end
   function w:touch(api, reboot, live)
@@ -1103,8 +1108,7 @@ function M.new(runtime, transport, mathModule, labels)
       self.ready, self.transition, self.buildRequested = true, nil, true
       if self.logInfo then self:log("info", "load ready") end
       self.loadActive = nil
-      self.message = self.restartMissed and self.L.restartMissed or self.L.ready
-      self.restartMissed = nil
+      self:sayReady()
       self:rebuild()
     end)
   end
