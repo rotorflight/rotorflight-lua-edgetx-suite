@@ -8,6 +8,7 @@ local requestSent = false
 local batteryConfigApi = nil
 local Log = nil
 local MspRuntime = nil
+local Origin = nil
 
 local function loadModule(path)
   local fullPath = _G.rfsuite.paths.core .. "/" .. path
@@ -42,28 +43,36 @@ function M.wakeup(args)
 
   if requestSent then return end
 
-  -- The configuration in the session is the previous board's until this read answers, and nothing
-  -- else clears it between two boards: the runner drops this module without its reset() once the
-  -- task is complete. It goes as this board's read starts, so a read that fails leaves no stale
-  -- battery configuration behind.
-  session.battery_config = nil
-  -- Battery and Sources keep the same table under this second name, and readers take it first.
+  if MspRuntime == nil then
+    MspRuntime = loadShared("tasks/msp/runtime.lua") or false
+  end
+  if Origin == nil then
+    Origin = loadShared("lib/read_origin.lua") or false
+  end
+  local msp = MspRuntime or nil
+  local mspState = msp and type(msp.getState) == "function" and msp.getState() or nil
+  local link = mspState and mspState.link or nil
+  -- What the session holds can be another flight controller's. It goes as this read starts, unless it is
+  -- proven to be this one's own (lib/read_origin.lua): then it stays until the answer, so that a model armed
+  -- before that flies on it.
+  if Origin and Origin.own(session, "battery_config", link) then
+    Origin.unconfirm(session, "battery_config")
+  else
+    session.battery_config = nil
+  end
+  -- The pages keep the same table under this second name, and readers take it first.
   session.batteryConfig = nil
+  local stood = session.battery_config
 
   -- Load the MSP battery_config API
   if not batteryConfigApi then
     batteryConfigApi = loadModule("tasks/msp/api/battery_config.lua")
   end
-  if MspRuntime == nil then
-    MspRuntime = loadShared("tasks/msp/runtime.lua") or false
-  end
-  local msp = MspRuntime or nil
   if not msp or not batteryConfigApi then
     done = true
     return
   end
 
-  local mspState = type(msp.getState) == "function" and msp.getState()
   if not mspState or not mspState.queue then
     done = true
     return
@@ -86,10 +95,13 @@ function M.wakeup(args)
     processReply = function(self, buf)
       local data = batteryConfigApi.parse(buf)
       if data then
+        if Origin then Origin.note(session, "battery_config", data, self and self.__for or link) end
+        session.batteryConfig = nil
         session.battery_config = data
       else
         -- A reply the parser rejects carries none of the data, so it counts as failed, like no reply.
         failed = true
+        if session.battery_config == stood then session.battery_config = nil end
       end
       done = true
       if type(Log) == "table" and type(Log.emit) == "function" then
@@ -104,6 +116,9 @@ function M.wakeup(args)
         requestSent = false
         return
       end
+      -- Answered, but not with this: nothing of the old one counts. No answer says nothing about it, and it is
+      -- asked for again (driveBatteryReask, tasks/events/runtime.lua).
+      if reason == "refused" and session.battery_config == stood then session.battery_config = nil end
       failed = true
       done = true
       if type(Log) == "table" and type(Log.emit) == "function" then pcall(Log.emit, "rfsuite.tasks.battery", "battery_config read failed", "warn") end
@@ -125,11 +140,6 @@ function M.reset()
   done = false
   failed = false
   requestSent = false
-  local session = type(_G) == "table" and _G.rfsuite and _G.rfsuite.session or nil
-  if type(session) == "table" then
-    session.battery_config = nil
-    session.batteryConfig = nil
-  end
 end
 
 return M

@@ -125,8 +125,9 @@ local function connected()
   return active
 end
 
--- Board A on the link and the connect chain through. `w.mute[cmd]`: the board does not get that command.
-local function newWorld(withoutId, configure)
+-- Board A on the link and the connect chain through. `w.mute[cmd]`: the board does not get that command, or, with
+-- a number, not its next so many requests. `prepare(w)` runs before the first pass.
+local function newWorld(withoutId, configure, prepare)
   Stubs.clearCard()
   Stubs.install(".")
   FC.install(Stubs)
@@ -139,6 +140,7 @@ local function newWorld(withoutId, configure)
   for k in pairs(w) do w[k] = nil end
   w.cycle, w.log, w.requests, w.armed, w.board, w.mute = 0, {}, {}, false, "A", {}
   if withoutId then w.mute[UID] = true end
+  if prepare then prepare(w) end
   _G.getRtcTime = function() return 1767268800 end
   _G.playFile, _G.playNumber, _G.playHaptic = function() end, function() end, function() end
   _G.lvgl.confirm = function(t) w.confirm = t end
@@ -186,7 +188,9 @@ local function newWorld(withoutId, configure)
       local current = w.queue and w.queue.currentMessage
       w.requests[#w.requests + 1] = { at = w.cycle, board = w.board, cmd = cmd,
         client = current and current.client }
-      muted = w.mute[cmd] == true
+      local mute = w.mute[cmd]
+      muted = mute == true or (type(mute) == "number" and mute > 0)
+      if muted and mute ~= true then w.mute[cmd] = mute - 1 end
     end
     if muted then return true end
     return toBoard(frameType, p)
