@@ -4,4 +4,7 @@
 - *Telemetry*: a sensor changed while the flight controller restarts behind a Save no longer moves the others into different slots (`app/pages/setup/telemetry`)
 - *Governor*: the page takes further changes behind one that was made while it read back (`app/pages/flight_tuning/governor`)
 - *Mixer* and *Servos*: an override ends behind a lost link also on a flight controller that does not say who it is (`app/pages/lib/live_override`)
+- *Mixer* and *Servos*: Yes to switching an override off no longer switches it on where a lost link has ended it meanwhile (`app/pages/lib/live_override`)
+- *Flight Tuning*: every page takes a change only when it will be kept, and none while a save is under way (`app/pages/flight_tuning`, `ui/controls`)
+- *ELRS Link*: Reload no longer ends a running sync between its write and its save (`app/pages/tools/diagnostics/elrs_link`)
 - The setup assistant logs when the end of a wiring trial could not be sent (`app/pages/helicopter_setup/workflow`)
