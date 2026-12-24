@@ -154,6 +154,54 @@ do
   check(reached ~= nil and reached > 10, "an override is ended wherever the pass is stopped", reached)
 end
 
+-- "Switch it off?" stands on the screen, and the link is lost for a moment: the override has ended by itself. A Yes to the question
+-- does not switch it on.
+for _, page in ipairs({ { "setup_mixer_trims_page", OVERRIDE }, { "setup_mixer_tail_page", OVERRIDE },
+  { "setup_mixer_swashgeometry_page", OVERRIDE }, { "setup_servos_pwm_page", 196 }, { "setup_servos_bus_page", 196 } }) do
+  newWorld()
+  reopenPage(page[1], true)
+  run(60)
+  local isOn = find(w.page.getHeaderActions, "overrideActive")
+  switch(60)
+  check(isOn(), page[1] .. ": on (control)")
+  w.confirm = nil
+  w.page.onStar({ requestRebuild = function() end })
+  run(2)
+  local yes = assert(w.confirm and (w.confirm.confirm or w.confirm.onConfirm), page[1] .. ": no question")
+  lose(10)
+  back("A")
+  run(150)
+  check(not isOn(), page[1] .. ": the lost link has ended it (control)")
+  local from = w.cycle
+  yes()
+  run(60)
+  check(not isOn() and commands(from, page[2]) == 0, page[1] .. ": Yes to switching it off does not switch it on", commands(from, page[2]))
+  switch(60)
+  check(isOn(), page[1] .. ": and * switches it on as before (control)")
+end
+
+-- A Reload that is refused, as a save's notice stands, leaves the override alone: nothing that was tried live is taken back.
+for _, id in ipairs({ "setup_mixer_trims_page", "setup_mixer_tail_page", "setup_mixer_swashgeometry_page", "setup_servos_pwm_page", "setup_servos_bus_page" }) do
+  newWorld()
+  reopenPage(id, true)
+  run(60)
+  local isOn, ui = find(w.page.getHeaderActions, "overrideActive"), find(w.page.onSave, "ui")
+  switch(60)
+  local key = ui.config.mid and "mid" or ui.config.swash_trim_0 and "swash_trim_0" or ui.config.tail_center_trim and "tail_center_trim" or "ail_direction"
+  ui.config[key], ui.dirty = ui.config[key] + 7, true
+  run(40)
+  local shared, add, queued = _G.rfsuite.tasks.savePipeline, w.queue.add, 0
+  w.queue.add = function(self, message, ...) if message.isWrite then queued = queued + 1 end return add(self, message, ...) end
+  shared.outcome = { result = { saved = false }, desc = { pageId = "another page" } }
+  local on = isOn()
+  w.page.onReload({})
+  shared.outcome = nil
+  check(on and isOn() and queued == 0 and ui.dirty, id .. ": a refused Reload leaves override and value alone", queued)
+  w.page.onReload({})
+  check(queued > 0, id .. ": one that reads takes the value back (control)", queued)
+  w.queue.add = add
+end
+
 -- The centre of a servo whose save has failed goes back once, and not again with the next servo that is left.
 do
   newWorld()

@@ -183,7 +183,7 @@ return function(ui, page)
 
   --- `off`: the override ends with it.
   function M.reload(off)
-    if ui.runtime.readPending then return end
+    if not Reader.canReload(ui, RECORD) then return end
     takeBack()
     if off and ui.override then ui.override:off() end
     ui.runtime.outputs = nil

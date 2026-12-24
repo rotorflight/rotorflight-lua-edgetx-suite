@@ -421,10 +421,15 @@ function M.read(ui, spec, auto)
   return true
 end
 
---- The pilot's Reload. Not while a save is under way or its notice stands.
-function M.reload(ui, spec)
+--- May the pilot reload? Not while a save is under way or its notice stands. For a page that does something before it reads.
+function M.canReload(ui, spec)
   local shared = saves()
-  if shared and (shared.outcome or (shared.run and not shared.run.background)) then return false, "busy" end
+  return not (ui.runtime.readPending or M.isSaving(spec) or shared and (shared.outcome or shared.run and not shared.run.background))
+end
+
+--- The pilot's Reload.
+function M.reload(ui, spec)
+  if not M.canReload(ui, spec) then return false, "busy" end
   return M.read(ui, spec, false)
 end
 

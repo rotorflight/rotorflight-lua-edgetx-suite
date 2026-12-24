@@ -377,10 +377,11 @@ function M.press(ui, page, text, uncertainText)
   local title, message = text(not on)
   return self:confirm({ title = title, message = message, uncertainText = uncertainText, onConfirm = function()
     if not current() then return end
-    if self.active then
-      self:disable(queueNow())
+    -- Yes answers what was asked: the override can have ended while the question stood, and is not switched on for that.
+    if on then
+      if self.active then self:disable(queueNow()) end
     -- Asked again: Yes comes later than the press, and the page may have changed since.
-    elseif page.canStart() then
+    elseif not self.active and page.canStart() then
       self:enable(queueNow(), function() return current() and page.canStart() end, self.page.refresh)
     end
     self.page.refresh()
