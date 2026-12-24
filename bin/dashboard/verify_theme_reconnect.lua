@@ -42,6 +42,7 @@ local FC = assert(loadfile("bin/accounting/stubs/fc.lua"))()
 local API_DIR = "src/rfsuite/tasks/msp/api"
 local MODEL_THEME = "/themes/urban/"
 local UID_COMMAND = 160
+local BATTERY_STATE_COMMAND = 130
 
 local function listLuaFiles(path)
   local pipe = assert(io.popen("ls -1 " .. path .. " 2>/dev/null"))
@@ -903,7 +904,10 @@ end
 -- it -- and the scene is built once, on the pack's bounds, rather than on 5 cells and again on 6.
 -- "late": the count comes after the wait's limit, and the dashboard is not held past it.
 -- "nosensor": a model with no cell count sensor at all gets its dashboard as soon as before, on
--- the count the voltage gives, because there is nothing to wait for.
+-- the count the voltage gives, because there is nothing to wait for. Its flight controller does not
+-- answer the read of its own count (tasks/events/pack_cells_read.lua) either, nor does it in any case
+-- but the next.
+-- "board": the same model with that read answered: as soon, and on the pack's bounds.
 -- "full": a full pack (24.6 V reads 6) whose guess matches the sensor's last count is not held,
 -- though the sensor answers late.
 -- "stale": the pack voltage has not answered either; the guess comes from the voltage the last
@@ -922,13 +926,15 @@ local function guessReconnect(case, k)
   if trace then print("scenario: guessed cell count " .. label) end
   local world = newWorld()
   FC.replies[32][3] = 0
+  if case ~= "board" then FC.replies[BATTERY_STATE_COMMAND] = {} end
+  local noSensor = case == "nosensor" or case == "board"
   local volts = (case == "full") and 24.6 or 22.0
   Stubs.sensors["Vbat"] = volts
-  if case == "nosensor" then Stubs.sensors["Cel#"] = nil end
+  if noSensor then Stubs.sensors["Cel#"] = nil end
   connectAndSettle(world)
   world.linkUp = false
   passes(world, 30, "down")
-  if case ~= "nosensor" then Stubs.sensors["Cel#"] = 0 end
+  if not noSensor then Stubs.sensors["Cel#"] = 0 end
   if case == "stale" then Stubs.sensors["Vbat"] = nil end
   world.linkUp = true
   local start = #world.trees
@@ -976,7 +982,7 @@ local function guessReconnect(case, k)
     expect(first.pass ~= nil and first.pass - readyPass <= 14,
       label .. ": the scene does not wait for a count it already has",
       tostring(first.pass and (first.pass - readyPass)) .. " pass(es) after ready")
-    local wantMin = (case == "full") and 19.8 or 16.5
+    local wantMin = (case == "full" or case == "board") and 19.8 or 16.5
     expect(type(first.vMin) == "number" and math.abs(first.vMin - wantMin) < 0.001,
       label .. ": the scene is built on the guessed count's bounds", tostring(first.vMin))
   end
@@ -989,11 +995,14 @@ end
 -- "gone stale": the same, while the pack voltage has not answered either, so the guess comes from
 -- the voltage the last connection left behind and no count is in use; the count is forgotten all
 -- the same.
-local function sensorGone(stale)
+-- The flight controller does not answer the read of its own count here; where it does (`answered`),
+-- the first reconnect does not wait the limit out.
+local function sensorGone(stale, answered)
   local label = stale and "gone stale" or "gone"
   if trace then print("scenario: guessed cell count " .. label) end
   local world = newWorld()
   FC.replies[32][3] = 0
+  if not answered then FC.replies[BATTERY_STATE_COMMAND] = {} end
   Stubs.sensors["Vbat"] = 22.0
   connectAndSettle(world)
   expect(world.w.state.cellSensorCount == 6, label .. ": control: the sensor's count is kept from the first connection",
@@ -1014,6 +1023,11 @@ local function sensorGone(stale)
     return first.pass and readyPass and (first.pass - readyPass) or nil
   end
   local wait1 = reconnect()
+  if answered then
+    expect(wait1 ~= nil and wait1 <= 14 and world.w.state.batteryCellCount == 6,
+      "gone, count read: the reconnect does not wait for the sensor", tostring(wait1) .. " pass(es) after ready")
+    return
+  end
   if stale then
     expect(world.w.state.batteryCellCount == 0 and world.w.state.batteryCellSource == nil,
       label .. ": control: no count is in use, the guess is the left-behind voltage's",
@@ -1029,10 +1043,12 @@ local function sensorGone(stale)
 end
 sensorGone(false)
 sensorGone(true)
+sensorGone(false, true)
 
 for _, k in ipairs({ 0, 5, 9, 10, 11, 20, 40 }) do guessReconnect("guess", k) end
 guessReconnect("late", 70)
 guessReconnect("nosensor", nil)
+guessReconnect("board", nil)
 guessReconnect("full", 40)
 guessReconnect("stale", 20)
 

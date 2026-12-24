@@ -5,7 +5,7 @@
 -- only guess from the pack voltage, and says so with `session.boardCellsWanted`. tasks/events/runtime.lua
 -- then loads this module and calls `wakeup` while the connect tasks are through, the link is held up and
 -- the craft is disarmed; once `session.boardCells` is there, or nobody wants it any more, it lets the
--- module go. A model with the sensor or a configured count never loads it.
+-- module go. A model with a configured count never loads it, nor does one whose sensor has answered by then.
 --
 -- The flight controller answers 0 until it has seen a steady pack voltage, so an answer without a usable
 -- count is asked again after a pause that doubles, like no answer at all. One request at a time, one
