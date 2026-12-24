@@ -64,7 +64,8 @@ return function(params, status)
     end
     if not err and take then
       w.rangeSource, w.escResultKey = "from_esc", "rangeTaken"
-      w.escTake.saved = true
+      -- What the flight controller holds, not the card's numbers: those can be turned on.
+      w.escTake.saved = { min = w.data.motor_config.minthrottle, max = w.data.motor_config.maxthrottle }
     elseif err == "fc_mismatch" and take then w.escResultKey = "rangeNotTaken" end
     if not err and w.escOperation == "range" and w.escRangeExpected then
       local m, e = w.data.motor_config, w.escRangeExpected
@@ -129,7 +130,7 @@ return function(params, status)
     local take, family, m = w.escTake, w:escFamily(), w.data.motor_config
     if w.rangeChoice ~= "from_esc" or not take or not take.saved then return end
     local holds = params.hasRange(family, block) and block[family.range.zero] == take.zero and block[family.range.span] == take.span
-      and m.mincommand == 1000 and m.minthrottle == take.min and m.maxthrottle == take.max
+      and m.mincommand == 1000 and m.minthrottle == take.saved.min and m.maxthrottle == take.saved.max
     w.rangeSource = holds and "from_esc" or nil
     if not holds then take.saved = nil end
   end

@@ -1132,7 +1132,7 @@ function M.new(runtime, transport, mathModule, labels)
       attitudeCheck and (self.pollIndex%2==1 and "attitude" or self.pollIndex==2 and "status" or "servo") or
       self.pollIndex == 1 and "status" or self.pollIndex == 2 and "servo" or
       ({ [1] = "attitude", [2] = "rx_channels", [3] = "rc", [4] = "rc", [10] = "motor", [11] = "motor_telemetry",
-        [12] = "motor", [14] = "rc_command", [17] = self:motorised() and "motor" or "rc_command" })[self.step]
+        [12] = self:escRangeOwed() and "motor_telemetry" or "motor", [14] = "rc_command", [17] = self:motorised() and "motor" or "rc_command" })[self.step]
     -- On Power cards, replace the unused servo poll with one nine-byte selected-source reading.
     local card = self.cards and self.cards[self.card]
     if self.step == 11 and card and card.power and self.pollIndex == 2 then api = "analog" end

@@ -133,6 +133,13 @@ function M.attach(w, params, status)
     local source = self.rangeSource
     return self.calibratedEsc or source == "asserted" or source == "esc_link" or source == "from_esc"
   end
+  -- Step 12 has the battery taken off to connect the motor, and all is read anew behind it: a range that was taken over
+  -- from the ESC or written into it is then confirmed there, by reading the ESC again.
+  function w:escRangeOwed()
+    if self.step ~= 12 or self.data.motor_config.motor_pwm_protocol ~= 0 or self:rangeConfirmed() then return false end
+    return self.rangeChoice == "from_esc" and self.escTake and self.escTake.saved and true
+      or self.rangeChoice == "esc_link" and self.rangeNeedsVerification or false
+  end
   -- What only the ESC telemetry step needs is loaded with its first use there, not with every visit.
   local step
   for _, name in ipairs({ "escCheckWatch", "escValues", "escAnswer", "escSaid", "escResult", "escTakeDraft", "escTakeAllowed", "takeEscRange", "escTakenHolds", "readEsc", "escCanWrite", "useEscRange", "setEscMode", "verifyEscRestart", "escCards" }) do
@@ -145,8 +152,8 @@ function M.attach(w, params, status)
   function w:escReleaseStep() step = nil end
   -- Runs after load/scene construction, never from the page's build path.
   function w:escTick()
-    if self.step ~= 11 or self.overview then return end
-    self:escCheckWatch()
+    if self.overview or self.step ~= 11 and not self:escRangeOwed() then return end
+    if self.step == 11 then self:escCheckWatch() end
     if not self:escLinkReady() then return end
     if not self.escAttempted then self:readEsc(); return true end
   end

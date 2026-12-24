@@ -5847,6 +5847,20 @@ return function(h)
     restarted();check(w.rangeSource=="from_esc" and w:canSpin(0),"S11 the motor is free after the restart")
     w.step=12;check(findCard(step(w,"throttle"),L.fullThrottleTitle)==nil,"S12 taken over, no calibration")
     local summary=step(w,"finish");eq(summary[#summary].rows[1].get(),L.rangeFromEsc,"S19 Finish names it");w.step=11
+    -- What was taken counts, not a number turned on the card afterwards.
+    w.escTake.min=1130;restarted();check(w.rangeSource=="from_esc","S11 a number changed afterwards takes nothing back");w.escTake.min=1110
+    -- Step 12 has the battery taken off to connect the motor, and all is read anew: the ESC is read again there, by itself.
+    local function reloaded() w.rangeSource,w.escAttempted=nil,nil;w.escParams.block=nil;w.motorTelemetryAt=nil;w.data.motor_telemetry=nil;w.message=L.ready;w.step=12;q.sent={} end
+    reloaded();check(findCard(step(w,"throttle"),L.fullThrottleTitle)==nil,"S12 the battery was off: no calibration of an ESC whose range was taken over")
+    check(not w:canSpin(0),"S12 and no motor before it is confirmed again")
+    w.pollIndex=2;w.lastPoll=nil;w:poll();settle(w);check(count(h.api("motor_telemetry").command)>0,"S12 it looks whether the ESC is back")
+    w.data.motor_telemetry={motors={{voltage=24000,temperature=400,rpm=0}}};w.motorTelemetryAt=getTime();w:escTick();settle(w)
+    check(w.rangeSource=="from_esc" and w:canSpin(0),"S12 read again by itself, the motor is free");eq(count(218),0,"S12 nothing is written to the ESC")
+    -- The ESC holds another range now: then the calibration is on offer again.
+    reloaded();local kept=w.escTake.zero;w.escTake.zero=kept+10
+    w.data.motor_telemetry={motors={{voltage=24000,temperature=400,rpm=0}}};w.motorTelemetryAt=getTime();w:escTick();settle(w)
+    check(w.rangeSource==nil and findCard(step(w,"throttle"),L.fullThrottleTitle)~=nil,"S12 another range in the ESC: the calibration is offered")
+    w.escTake.zero=kept;w.escTake.saved={min=1110,max=1900};w.step=11;w.data.motor_telemetry={motors={{voltage=24000,temperature=400,rpm=0}}}
     w.data.motor_config.minthrottle=1070;restarted();check(w.rangeSource==nil and not w:canSpin(0),"S11 another value in the flight controller takes it back")
     w=start(1110,790);step(w,"escTelemetry");w:takeEscRange();settle(w);eq(w.rangeSource,"from_esc","S11 control: taken again")
     local data=yge.parse(h.fixtures[217]);data.stick_range_us=800;h.fixtures[217]=yge.buildWritePayload(data)

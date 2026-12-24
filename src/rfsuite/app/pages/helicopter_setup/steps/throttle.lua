@@ -22,7 +22,7 @@ return function(w)
   local cards = {}
   -- Taking the range over from the ESC is preselected: until it was done, the calibration stays on offer.
   if w.data.motor_config.motor_pwm_protocol == 0 and w.rangeChoice ~= "asserted" and w.rangeChoice ~= "esc_link"
-    and w.rangeSource ~= "from_esc" then
+    and w.rangeSource ~= "from_esc" and not w:escRangeOwed() then
     cards[1] = w:cardDef(L.fullThrottleTitle, L.fullThrottleHint, {
       w:check("escBlades", L.bladesRemoved),
       w:button(function() return w.escStage=="full" and L.cancelTest or L.fullThrottle end, function()
