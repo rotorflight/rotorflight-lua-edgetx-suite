@@ -41,7 +41,7 @@
     "src/rfsuite/app/pages/helicopter_setup/steps/throttle.lua": "bc1745c86d27c2a43d9c063dfd64635c104d81a1d08c76eff7f8c7e09800f774",
     "src/rfsuite/app/pages/helicopter_setup/transport.lua": "6ec632cbac2b34a255b89f4ea85cdccbf4a5e95d7db470e7050ce49c0d530e86",
     "src/rfsuite/app/pages/helicopter_setup/view.lua": "a5b5f020941690d99dfbce52ff0453b55c26635843e8caed4aeccf8430417ead",
-    "src/rfsuite/app/pages/helicopter_setup/workflow.lua": "fd8e2b022d3b9650e2353c895144ae4344afbed644c5a543b6397857ab33bac3",
+    "src/rfsuite/app/pages/helicopter_setup/workflow.lua": "7a395a81a8a5ff2d9a9e56720ac097c024645d8d62f9047e2b3e7f10b5252514",
     "src/rfsuite/app/pages/setup/esc_motors/throttle/page.lua": "76542a5f84b98f8715c6ed938a463483e76e205912cd70f01555b7cf94fbe5aa",
     "src/rfsuite/app/pages/setup/power/battery/page.lua": "1c296ee1e6ea81f48526a8b506826c9b069437de00db752b3a5fbf3e994b8459",
     "src/rfsuite/app/pages/setup/power/smartfuel/page.lua": "c2a77ed39517f3d50274ddeca9604052970d5810fdcc2ceae5f198f237981826",
