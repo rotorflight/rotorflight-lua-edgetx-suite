@@ -375,7 +375,7 @@ successful read in the current visit and an explicit button press.
 
 Taken on the EdgeTX simulator (TX16S MK3, 800x480, English, the default light scheme) against a
 Rotorflight SITL flight controller, each step opened from its own menu entry and shown on its first
-card (after *Before this step* where the step has one).
+card (after *Before this step* where the step has one), or on the card its line names.
 Smaller screens use the compact layouts described above.
 
 **1. Board orientation** (first card)
@@ -435,7 +435,7 @@ Smaller screens use the compact layouts described above.
 
 ![14. Control directions](../images/helicopter_setup/radio/step-14.png)
 
-**15. Level the swash** (first card)
+**15. Level the swash** (second card)
 
 ![15. Level the swash](../images/helicopter_setup/radio/step-15.png)
 
