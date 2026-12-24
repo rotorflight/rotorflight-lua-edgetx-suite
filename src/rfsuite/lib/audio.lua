@@ -1738,7 +1738,12 @@ function Audio.mainPowerLost(state, memo)
   if voltage > MAIN_POWER_LOST_VOLTS then memo.packVoltageSeen = true end
   if cells and voltage >= cells * MAIN_POWER.CELL_SEEN_VOLTS then mp.cellPackSeen = true end
 
-  mainPowerFall(mp, voltage, tonumber(state.current), now, mainPowerArmState(state))
+  -- A current that no longer arrives says nothing about the load now. Without this a reading frozen
+  -- near 0 A while the voltage still arrives made a sag in flight look like a pack taken off.
+  local current = tonumber(state.current)
+  -- A loss already confirmed stands: a pack that is really gone takes the ESC's telemetry with it.
+  if state.currentStopped == true then current = nil end
+  mainPowerFall(mp, voltage, current, now, mainPowerArmState(state))
 
   local lost, falling, reason = false, false, nil
   local bec = tonumber(state.bec_voltage or state.becVoltage)
