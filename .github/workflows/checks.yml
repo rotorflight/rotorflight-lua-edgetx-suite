@@ -16,14 +16,17 @@ on:
 
 jobs:
   # The test jobs are not written out here. The first job reads every
-  # bin/**/*.ci.json, checks it, and passes the list on as a matrix, so a new
+  # bin/**/*.ci.json, checks it, and passes the list on as matrices, so a new
   # test adds its own .ci.json and script and leaves this file alone. A bad file,
   # too few jobs or a test script nothing runs turn it red, and no registered test then runs.
+  # Two matrices because GitHub makes at most 256 jobs from one, and none at all from a
+  # larger one. The reader turns red when they no longer fit (PARTS in bin/ci/test_jobs.py).
   test-discover:
     name: Find the test jobs
     runs-on: ubuntu-latest
     outputs:
-      matrix: ${{ steps.discover.outputs.matrix }}
+      matrix_1: ${{ steps.discover.outputs.matrix_1 }}
+      matrix_2: ${{ steps.discover.outputs.matrix_2 }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -46,7 +49,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
-      matrix: ${{ fromJson(needs.test-discover.outputs.matrix) }}
+      matrix: ${{ fromJson(needs.test-discover.outputs.matrix_1) }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -56,6 +59,34 @@ jobs:
 
       - name: ${{ matrix.step }}
         run: ${{ matrix.run }}
+
+  tests-2:
+    name: ${{ matrix.name }}
+    needs: test-discover
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.test-discover.outputs.matrix_2) }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install Lua 5.3
+        run: sudo apt-get update && sudo apt-get install -y lua5.3
+
+      - name: ${{ matrix.step }}
+        run: ${{ matrix.run }}
+
+  # A matrix GitHub refuses leaves no check behind, so a pull request can look green without a
+  # test having run. This job is the check that is missing then.
+  tests-ran:
+    name: All test jobs ran
+    needs: [test-discover, tests, tests-2]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every test job ran and passed
+        run: for r in ${{ join(needs.*.result, ' ') }}; do test "$r" = success; done
 
   helicopter-wizard:
     name: Helicopter wizard source checks

@@ -14,7 +14,7 @@
 -- `smart.lua` beside it does: what it reads is what the drain has just decoded, so any other
 -- placement would be reading one pass behind. Its hosts load it only while the switch is on.
 --
--- The word files are already in the tree -- `SOUNDS/rf/<locale>/adj/` -- and are resolved
+-- The recordings are in the sound pack -- `SOUNDS/rf/<locale>/inflight/` -- and are resolved
 -- through `lib/audio_playback.lua`, which owns the locale folders and the level, and which
 -- `lib/audio.lua` plays through as well. Only that module: a Lua state that runs the teller and
 -- no dashboard -- the background function script -- does not load the rest of the announcements.
@@ -58,9 +58,9 @@ M.SELECTION_SETTLE_MS = 700
 -- sibling project's table -- which stops at 75 and therefore never announced the seven
 -- governor and battery adjustments the firmware has carried since.
 --
--- Each entry is the sequence of word files to play from `adj/`. Only words that exist in the
--- tree are used: an adjustment whose name cannot be spoken with them has NO entry, and the
--- teller then announces its value alone rather than announcing something else.
+-- Each entry is the sequence of word files to play from `adj/`, for an id that has no recording of
+-- its whole name (`nameFile` below). An id with neither is announced by its value alone rather than
+-- by something else.
 --
 -- Ids 1-4 are the profile switches and 82 is the battery profile. They have no entry here and
 -- are not announced at all, value included (SPOKEN_ELSEWHERE below): the suite already announces
@@ -84,8 +84,8 @@ local SPOKEN_ELSEWHERE = { [1] = true, [2] = true, [3] = true, [4] = true, [82] 
 
 -- Every adjustment the firmware reports by a name also has the whole name as one recording, in the
 -- Configurator's wording for the language (`inflight/fn/<id>.wav`), so what is spoken is what the
--- screen shows. Ids 5-29, 32-81, 83 and 84: the firmware has no 30 and 31 any more, and the
--- selectors are spoken elsewhere. The word table stays the fallback for an id outside that set.
+-- screen shows. Ids 5-29, 32-81, 83 and 84: the firmware keeps 30 and 31 as numbers without
+-- a function, and the selectors are spoken elsewhere. The word table is the fallback for those two.
 local function nameFile(id)
   id = tonumber(id)
   if id == nil or id ~= math.floor(id) or id < 5 or id > 84 or id == 30 or id == 31 or id == 82 then return nil end

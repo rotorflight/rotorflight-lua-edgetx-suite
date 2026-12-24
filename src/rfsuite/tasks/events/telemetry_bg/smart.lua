@@ -16,6 +16,25 @@ local Reserve = nil
 local lastWake = 0
 local wakeInterval = 1.0
 
+-- The five modules above, in the order they are loaded, and how far that has come. One that failed is
+-- asked for again after LOAD_RETRY_SECONDS, as tasks.lua beside this file does for its own: the loader
+-- also catches the radio's instruction limit stopping the pass while the module's chunk runs, so a
+-- failure says little about the card. `false` in `loaded` is a module still missing.
+local MODULES = {
+  "lib/sensors.lua", "tasks/msp/runtime.lua", "lib/log.lua", "lib/api_version.lua", "lib/smartfuel_reserve.lua"
+}
+local LOAD_RETRY_SECONDS = 1.0
+local loaded = { false, false, false, false, false }
+local allLoaded = false
+local nextModule = 1
+local firstRound = true
+local loadRetryAt = 0
+-- Whether the last call was spent on asking again: the next one then does the work, so on a host whose
+-- calls come a second or more apart a module that stays missing does not take every call.
+local retriedLastCall = false
+-- Set at the first call and when lib/api_version.lua has just been taken over, until the next estimate.
+local versionCameLate = false
+
 local state = {
   batterySignature = {},
   signatureValid = false,
@@ -619,34 +638,61 @@ local function publishTelemetryValue(sid, value, unit, sensorName, cacheValueKey
   end
 end
 
+local function takeLoaded()
+  if ApiVersion ~= loaded[4] then
+    -- Built from the version check too, which is not among the values it is compared by. Dropped first,
+    -- so that a call stopped in between finds the two still different and does both again.
+    smartConfig = nil
+    versionCameLate = true
+    ApiVersion = loaded[4]
+  end
+  Sensors, MspRuntime, Log, Reserve = loaded[1], loaded[2], loaded[3], loaded[5]
+end
+
+-- Asks for one module that is not loaded yet and returns true, or returns false where none is due.
+--
+-- One module per wakeup. In the widget the dashboard loads three of the five at its top level
+-- and the MSP runtime's version read loads lib/api_version.lua, so those slots are normally
+-- memoizer lookups. What still compiles here is lib/smartfuel_reserve.lua, which otherwise
+-- only the tool's pages load, and without the memoizer every slot would. One per call keeps
+-- that compile in a call of its own, as tasks.lua does with its modules.
+--
+-- The missing ones are asked for in turn, so one that is not on the card does not keep the others
+-- from being asked for. Where to go on and the wait are set before the load, which may raise. The
+-- instruction limit can stop the call at any line, so nothing here counts on two lines having run
+-- together: what is there is read from `loaded`, and taken from it again on every step.
+local function loadStep(now)
+  if not firstRound and (retriedLastCall or now < loadRetryAt) then
+    retriedLastCall = false
+    return false
+  end
+  takeLoaded()
+  local i = nextModule
+  for _ = 1, #MODULES do
+    if not loaded[i] then break end
+    i = i % #MODULES + 1
+  end
+  if loaded[i] then
+    allLoaded = true
+    return false
+  end
+  local again = not firstRound
+  retriedLastCall = again
+  loadRetryAt = now + LOAD_RETRY_SECONDS
+  if i == #MODULES then firstRound = false end
+  nextModule = i % #MODULES + 1
+
+  local mod = loadModule(MODULES[i])
+  if not mod then return true end
+  loaded[i] = mod
+  takeLoaded()
+  if again then logSmart("smart: " .. MODULES[i] .. " loaded after a failed attempt", "info") end
+  return true
+end
+
 function Smart.wakeup()
-  -- One module per wakeup. In the widget the dashboard loads three of the five at its top level
-  -- and the MSP runtime's version read loads lib/api_version.lua, so those slots are normally
-  -- memoizer lookups. What still compiles here is lib/smartfuel_reserve.lua, which otherwise
-  -- only the tool's pages load, and without the memoizer every slot would. One per call keeps
-  -- that compile in a call of its own, as tasks.lua does with its modules. A slot that cannot be
-  -- filled is recorded as `false` rather than left nil, so an absent module is not asked for
-  -- again on every wakeup; the two guards below already read `false` as absent.
-  if Sensors == nil then
-    Sensors = loadModule("lib/sensors.lua") or false
-    return
-  end
-  if MspRuntime == nil then
-    MspRuntime = loadModule("tasks/msp/runtime.lua") or false
-    return
-  end
-  if Log == nil then
-    Log = loadModule("lib/log.lua") or false
-    return
-  end
-  if ApiVersion == nil then
-    ApiVersion = loadModule("lib/api_version.lua") or false
-    return
-  end
-  if Reserve == nil then
-    Reserve = loadModule("lib/smartfuel_reserve.lua") or false
-    return
-  end
+  if not allLoaded and loadStep(nowSeconds()) then return end
+  -- The other three are done without while they are missing.
   if not Sensors then return end
   if not Reserve then return end
 
@@ -718,6 +764,12 @@ function Smart.wakeup()
   local minCellVoltage = tonumber(batteryConfig.vbatmincellvoltage) or 0
   local fullCellVoltage = tonumber(batteryConfig.vbatfullcellvoltage) or 0
   local signature = state.batterySignature
+  if versionCameLate then
+    -- Without the module there was no source, and one of 0 now is the suite's own estimate as well: it goes
+    -- on. Only here: after a link lost in flight the same change has to start it again.
+    if signature.firmwareSource == nil and firmwareSource == 0 then signature.firmwareSource = 0 end
+    versionCameLate = false
+  end
   if not state.signatureValid
     or signature.firmwareSource ~= firmwareSource
     or signature.sourceMode ~= sourceMode

@@ -257,7 +257,7 @@ def copy_audio_pack(lang, src_audio, dst_audio):
         src_pack = os.path.join(src_audio, lang)
     if not os.path.isdir(src_pack):
         return
-    for sub in ["adj", "app", "evt", "stat", "gov", "inflight"]:
+    for sub in ["adj", "evt", "stat", "gov", "inflight"]:
         src_sub = os.path.join(src_pack, sub)
         if os.path.isdir(src_sub):
             dst_sub = os.path.join(dst_audio, sub)
@@ -288,13 +288,12 @@ def runtime_languages():
 
 
 def stage_sounds(lang, src_audio, staging_sounds):
-    """Stage SOUNDS/rf for a locale's archive: its one pack and the tones beside the packs."""
+    """Stage SOUNDS/rf for a locale's archive: its one pack and the tone beside the packs."""
     pack_lang = audio_pack_language(lang, src_audio)
     copy_audio_pack(pack_lang, src_audio, os.path.join(staging_sounds, pack_lang))
-    for wav in ["beep.wav", "multibeep.wav", "warn.wav", "alarm.wav"]:
-        w_path = os.path.join(src_audio, wav)
-        if os.path.isfile(w_path):
-            shutil.copy2(w_path, staging_sounds)
+    tone = os.path.join(src_audio, "beep.wav")
+    if os.path.isfile(tone):
+        shutil.copy2(tone, staging_sounds)
     return pack_lang
 
 
@@ -539,7 +538,7 @@ def self_test():
             want = lang if lang in announced else "en"
             check(f"the {lang} archive carries the pack of the language it announces in", pack_lang, want)
             check(f"the {lang} archive carries that pack and no other", sound_pack_problems(staged, pack_lang), [])
-            check(f"the {lang} archive carries the tones", os.path.isfile(os.path.join(staged, "beep.wav")), True)
+            check(f"the {lang} archive carries the tone", os.path.isfile(os.path.join(staged, "beep.wav")), True)
 
     # The controls: the same checks against a parser that answers wrongly have to go red, or a
     # green above says nothing about whether anything was read at all.

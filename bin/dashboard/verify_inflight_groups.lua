@@ -247,8 +247,8 @@ for _, group in ipairs(Functions.GROUPS) do
     check(io.open("src/rfsuite/audio/" .. lang .. "/" .. file, "rb") ~= nil, "group recording exists: " .. lang .. " " .. file)
   end
 end
--- Every named function speaks its whole name from one recording that exists in both languages;
--- an id outside that set keeps the word composition.
+-- Every named function but the selectors speaks its whole name from one recording that exists in both languages;
+-- 30 and 31, which have none, keep the word composition.
 for _, fn in ipairs(Functions.FUNCTIONS) do
   if not Functions.SELECTORS[fn.id] then
     local n = #sounds
@@ -266,10 +266,19 @@ do
   check(Announcer.selectionTick(1450) and sounds[n + 1] == "inflight/fn/14.wav", "a float id still names its integer recording")
 end
 do
-  local n = #sounds
-  Announcer.select(owner, "function", 30, nil, 1400)
-  check(Announcer.selectionTick(1470) and #sounds > n + 1 and string.sub(sounds[n + 1], 1, 4) == "adj/",
-    "control: an id without a recording still uses the word composition")
+  -- The two ids without a recording: a slot table can still hold them.
+  for id, words in pairs({ [30] = { "yaw", "collective", "dyn" }, [31] = { "yaw", "collective", "decay" } }) do
+    local n = #sounds
+    Announcer.select(owner, "function", id, nil, 1400)
+    check(Announcer.selectionTick(1470) and #sounds == n + #words, "an id without a recording uses the word composition: " .. id)
+    for i, word in ipairs(words) do
+      local file = "adj/" .. word .. ".wav"
+      check(sounds[n + i] == file, "word " .. i .. " of " .. id .. ": " .. file)
+      for _, lang in ipairs({ "en", "de" }) do
+        check(io.open("src/rfsuite/audio/" .. lang .. "/" .. file, "rb") ~= nil, "word recording exists: " .. lang .. " " .. file)
+      end
+    end
+  end
 end
 for name, file in pairs({ pause = "paused", resumed = "resumed" }) do
   local n, countNumbers = #sounds, #numbers
