@@ -1,2 +1,0 @@
-- A Save that reads its record back is stored also where the flight controller answers more fields than the suite writes, as a later firmware can (`tasks/msp/save_pipeline`)
-- The setup assistant logs when the end of a wiring trial could not be sent (`app/pages/helicopter_setup/workflow`)

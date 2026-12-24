@@ -1,0 +1,7 @@
+- A Save that reads its record back is stored also where the flight controller answers more fields than the suite writes, as a later firmware can (`tasks/msp/save_pipeline`)
+- *Ports*: a value put back behind two failed saves and a restart is written, and not only reported as saved (`tasks/msp/save_pipeline`)
+- *Alignment*: behind a Save the picture shows a level helicopter as level, with a reading from before it as well, and not as leaning (`app/pages/setup/alignment`)
+- *Telemetry*: a sensor changed while the flight controller restarts behind a Save no longer moves the others into different slots (`app/pages/setup/telemetry`)
+- *Governor*: the page takes further changes behind one that was made while it read back (`app/pages/flight_tuning/governor`)
+- *Mixer* and *Servos*: an override ends behind a lost link also on a flight controller that does not say who it is (`app/pages/lib/live_override`)
+- The setup assistant logs when the end of a wiring trial could not be sent (`app/pages/helicopter_setup/workflow`)
