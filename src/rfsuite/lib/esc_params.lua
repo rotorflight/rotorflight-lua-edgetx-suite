@@ -72,7 +72,11 @@ function M.new(bus, family, status)
       if self.restart and not restarted then after(block, "restart")
       elseif err then after(block, err)
       elseif not M.matches(block, self.changes or {}) then after(block, "mismatch")
-      else self.changes, self.restart = nil, nil; after(block) end
+      else
+        -- A confirmed battery cycle ends the write: a later signal of the ESC is not about it any more.
+        if restarted then self.lastChanges = nil end
+        self.changes, self.restart = nil, nil; after(block)
+      end
     end)
   end
   -- A successful read in this visit is required even to begin a transaction.

@@ -722,6 +722,7 @@ function M.new(runtime, transport, mathModule, labels)
       if self.rangeSource == "calibrated" then self.rangeSource = nil end
     end
     if step == 11 then
+      self.escPickEdited, self.escPortNew, self.escShown, self.escWaitAt = nil, nil, nil, nil
       if self.escParams then self.escParams.block = nil end
       self.escAttempted,self.escBusy,self.escResultKey=nil,nil,nil
     end
@@ -970,6 +971,7 @@ function M.new(runtime, transport, mathModule, labels)
     self.card=1;self:rebuild()
   end
   function w:reboot()
+    self:escKeepWiring()
     -- The step's own restart comes back on its check. After the restart card in front of the step it starts
     -- at its first card, also when an earlier restart failed on the way out.
     self.escResume = self.step == 11 and not self.entryRebootGate or nil
@@ -986,6 +988,7 @@ function M.new(runtime, transport, mathModule, labels)
     self.checks,self.card,self.bladesOff,self.calibratedEsc={},1,false,nil
     if self.escParams then self.escParams.block = nil end
     self.escAttempted,self.escBusy,self.rangeSource=nil,nil,nil
+    self.data.motor_telemetry, self.motorTelemetryAt, self.escShown, self.escWaitAt, self.escSeen, self.escLostAt = nil, nil, nil, nil, nil, nil
     self.rangeNeedsVerification = self.rangeChoice == "esc_link" and self.escRangeExpected ~= nil
     self.preparationDone,self.preparationCard=nil,nil
     self.tailPinRefused,self.tailPinNotice,self.stayNotice=nil,nil,nil
@@ -1236,7 +1239,15 @@ function M.new(runtime, transport, mathModule, labels)
       if self.rebootPhase then self.rebootPhase = nil; self.rebootPending = nil; self:load()
       -- The link was not usable when the page opened and nothing was written: read it now.
       elseif not self.bus.wrote then self:load()
-      else self.error = "link"; self.message = self.L.reload end
+      else
+        self.error = "link"; self.message = self.L.reload
+        -- The pilot was asked to unplug the battery: read again by itself and come back on the check card.
+        if self:escAwaitsPower() then
+          self.escPortNew, self.escResume = "cycled", true
+          if self.logInfo then self:log("info", "ESC telemetry goes on after the battery") end
+          self:retry()
+        end
+      end
       return
     end
     if self.rebootPhase and self.rebootPhase ~= "sent" then

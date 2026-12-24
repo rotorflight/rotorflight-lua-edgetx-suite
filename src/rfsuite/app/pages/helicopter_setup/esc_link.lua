@@ -77,9 +77,75 @@ function M.attach(w, params, status)
     if self.logDebug then self:log("debug", "ESC telemetry protocol %s, was %s", self.data.esc_sensor_config.protocol, previous) end
     self:escRefresh()
   end
+  -- The port of the ESC telemetry as the flight controller's entry number, nil without one.
+  function w:escPort()
+    for i = 1, 12 do
+      if ((self.data.serial_config["port_" .. i .. "_function_mask"] or 0) & 1024) ~= 0 then return i end
+    end
+  end
+  -- The protocol row of the Motor step and of the check card: one value, one behaviour.
+  function w:escProtocolRow()
+    local config, row = self.data.esc_sensor_config, self:enum("esc_sensor_config", "protocol", self.L.protocol, self:telemetryProtocols(), true)
+    local choose = row.set
+    row.set = function(v)
+      local previous = config.protocol
+      choose(v)
+      if config.protocol ~= previous then self:escProtocolChosen(previous) end
+    end
+    return row
+  end
+  -- The check card opens with protocol and port and turns to the values once, when they arrive twice in a row. A single
+  -- reading without values moves nothing: the flight controller sends 0 as soon as one frame is late. It turns back after
+  -- ten seconds without any, and never while something is unsaved or a wiring is under test.
+  function w:escCheckWatch()
+    if not self.escShown then return end
+    if self.card == 2 and not self.escWaitAt then self.escWaitAt = getTime() end
+    local at, motor = self.motorTelemetryAt, self.data.motor_telemetry and self.data.motor_telemetry.motors[1]
+    if not at or at == self.escSeenAt then return end
+    self.escSeenAt = at
+    if motor and (motor.voltage > 0 or motor.temperature > 0) then
+      self.escSeen, self.escLostAt, self.escPortNew = (self.escSeen or 0) + 1, nil, nil
+    else self.escSeen, self.escLostAt = 0, self.escLostAt or getTime() end
+    local shown = self.escSeen >= 2 and "values" or self.escLostAt and getTime() - self.escLostAt > 1000 and "pick" or self.escShown
+    if shown == self.escShown or self.escPickEdited and next(self.dirty) or self.trial and not self.trial.success then return end
+    if self.logDebug then self:log("debug", "ESC telemetry check shows %s", shown) end
+    self.escShown, self.escWaitAt = shown, nil
+    self:escRefresh()
+  end
+  -- Another port or protocol was chosen on the check card and restarted. Many ESCs start their telemetry only at power-up, so the
+  -- pilot is asked to unplug the battery, and a link that goes then is no fault: the wizard reads again and goes on here.
+  function w:escAwaitsPower()
+    return self.step == 11 and not self.overview and self.escPortNew == "new" and not next(self.dirty)
+  end
   function w:escTelemetryOnly()
     local config = self.data.esc_sensor_config
     return params.families[config.protocol] ~= nil and config.half_duplex ~= 1
+  end
+  -- Save & reboot after a detection that found telemetry only: now the pilot has chosen it.
+  function w:escKeepWiring()
+    local found = self.trial and self.trial.success and self.trial.telemetryOnly
+    if not found then return end
+    self:field("esc_sensor_config", "half_duplex", found.half_duplex, true)
+    self:field("esc_sensor_config", "pin_swap", found.pin_swap, true)
+    self.trial.telemetryOnly = nil
+  end
+  -- What the block says, named once per read.
+  function w:escValues()
+    local s = self.escParams
+    if s.valuesOf ~= s.block then
+      s.values, s.valuesOf = self:loadModule("app/pages/helicopter_setup/esc_values.lua")(self, self:escFamily(), s.block), s.block
+    end
+    return s.values
+  end
+  -- Whether the ESC answers, for the check card; nil where the wizard does not ask it.
+  function w:escAnswer()
+    local L, s = self.L, self.escParams
+    if not self:escFamily() or self:escGovernorMode() == 4 or self.data.esc_sensor_config.half_duplex ~= 1 then return end
+    if self.escBusy then return L.escAnswerReading end
+    if s and s.changes then return L.escRestartTitle end
+    if s and s.block then return string.format(L.escAnswerRead, tostring(self:escValues().model or L.unknown)) end
+    if self.escAttempted then return L.escAnswerNone end
+    return (self.rebootPending or self.trial) and "--" or L.escAnswerReading
   end
   function w:escRefresh()
     self.buildRequested = true; self:rebuild()
@@ -212,6 +278,7 @@ function M.attach(w, params, status)
   -- Runs after load/scene construction, never from the page's build path.
   function w:escTick()
     if self.step ~= 11 or self.overview then return end
+    self:escCheckWatch()
     if not self:escLinkReady() then return end
     if not self.escAttempted then self:readEsc(); return true end
   end
@@ -335,13 +402,13 @@ function M.attach(w, params, status)
     -- A move between cards builds them again when the link card would now read differently
     -- or a mode was picked but not written; both start from the current state then.
     cards.stale = function() return linkState() ~= stateText or selected ~= 1 end
-    local read = {self:button(L.escRead,function() self:readEsc() end,function() return not self.escBusy and self:escLinkReady() end)}
+    -- Shows what was read. The reading itself, and reading again, stand on the check card.
+    local read = {}
     if block then
-      if s.valuesOf ~= block then s.values, s.valuesOf = self:loadModule("app/pages/helicopter_setup/esc_values.lua")(self, family, block), block end
-      local values = s.values
-      read[2] = self:value(L.escModel, function() return values.model or L.unknown end)
-      read[3] = self:value(L.escFirmware, function() return values.firmware or L.unknown end)
-      if values.bec then read[4] = self:value(L.escBec, function() return values.bec end) end
+      local values = self:escValues()
+      read[1] = self:value(L.escModel, function() return values.model or L.unknown end)
+      read[2] = self:value(L.escFirmware, function() return values.firmware or L.unknown end)
+      if values.bec then read[3] = self:value(L.escBec, function() return values.bec end) end
     end
     add(L.escLink,L.escLinkHelp,read, stateText)
     if s and s.changes then

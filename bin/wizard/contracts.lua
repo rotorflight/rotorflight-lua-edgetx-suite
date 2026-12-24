@@ -1944,7 +1944,7 @@ return function(h)
     for i=1,12 do if serial["port_"..i.."_function_mask"] then serial["port_"..i.."_function_mask"]=0 end end
     w.data.esc_sensor_config.protocol=9;serial.port_1_function_mask=1024
     local c=step(w,"escTelemetry")
-    eq(c[2].rows[#c[2].rows].label,L.saveReboot,"D9 the check has the restart a found port owes")
+    eq(c[2].rows[#c[2].rows].label(),L.saveReboot,"D9 the check has the restart a found port owes")
     w.data.motor_telemetry={motors={{voltage=24000,temperature=200}}}
     check(not c[2].rows[#c[2].rows].visible(),"D9 not shown while values arrive and none is owed")
     w.rebootPending=true;check(c[2].rows[#c[2].rows].visible(),"D9 and shown then");w.rebootPending=nil
@@ -2733,9 +2733,10 @@ return function(h)
     eq((listed(nil)),L.noPort,"S09 no free port: said in the choice")
     w.data.esc_sensor_config.protocol=0;eq(step(w,"motor")[2].summary,L.escTelemetryHintOff,"S09 without telemetry no port is asked for")
     w.data.esc_sensor_config.protocol=9
-    -- Without a port step 11 says where it is set, and offers no detection on nothing.
-    w.step=11;local check11=step(w,"escTelemetry")[2]
-    eq(check11.detail,L.telemetryNoPort,"S11 without a port the check names the step that sets it");eq(#check11.rows,2,"S11 and there is nothing to detect on")
+    -- Without a port step 11 lets the pilot choose it there, and offers no detection on nothing.
+    w.step,w.dirty,w.rebootPending=11,{},nil;local check11=step(w,"escTelemetry")[2]
+    eq(check11.summary(),L.escCheckNoPort,"S11 without a port the check asks for it")
+    for _,row in ipairs(check11.rows) do if row.kind=="button" then check(not row.enabled(),"S11 and there is nothing to detect on or to save") end end
   end)
   case("S09.gear-stages-and-tail-drive",function()
     local w=world();settle(w);w.step=9;w.data.mixer_config.tail_rotor_mode=0;w.gear=nil
@@ -2929,13 +2930,13 @@ return function(h)
     check(serialWrites>0,"S11 port assignment is saved")
     step(w,"motor")[2].rows[1].set(1);c=step(w,"escTelemetry")
     cardOrder(c,order,"S11 Off")
-    eq(c[2].detail,L.telemetryNone,"S11 without telemetry the check names the step that sets it")
-    eq(#c[2].rows,2,"S11 without telemetry there is nothing to detect")
+    w.dirty,w.rebootPending={},nil;eq(c[2].summary(),L.escCheckOff,"S11 without telemetry the check says so")
+    check(#c[2].rows==2 and c[2].rows[1].label==L.protocol and c[2].rows[1].set~=nil,"S11 the protocol stays, or there was no way back; nothing to detect")
     w.data.motor_config.motor_pwm_protocol=9;c=step(w,"escTelemetry")
     cardOrder(c,order,"S11 Castle")
     eq(c[1].detail,L.telemetryBatteryHint,"S11 Castle also starts with battery connection")
     eq(c[2].detail,L.castleTelemetryHint,"S11 Castle explains its throttle wire")
-    eq(#c[2].rows,3,"S11 Castle has nothing to detect, but its restart")
+    eq(#c[2].rows,2,"S11 Castle has nothing to detect, but its restart")
   end)
   case("S05.scoped-rates-and-readback",function()
     local w=world();w.step=5
@@ -5271,7 +5272,7 @@ return function(h)
     local config=w.data.esc_sensor_config
     config.half_duplex,config.pin_swap=0,0
     w.saved.esc_sensor_config={half_duplex=0,pin_swap=0,protocol=9}
-    check(#findCard(step(w,"escTelemetry"),L.escLink).rows==1,"S11 the two-way link is not set a second time")
+    check(#findCard(step(w,"escTelemetry"),L.escLink).rows==0,"S11 the link card sets nothing and reads nothing, it shows what was read")
     local card=findCard(step(w,"motor"),L.escTelemetry)
     local row
     for _,r in ipairs(card and card.rows or {}) do if r.label==L.escTwoWay then row=r end end
@@ -5297,9 +5298,9 @@ return function(h)
     -- Values that arrive already: the check says so, and the detection stands below them for when nothing comes.
     local w=escWorld(9);local card=step(w,"escTelemetry")[2]
     eq(type(card.summary)=="function" and card.summary(),L.telemetryArrives,"S11 voltage and temperature arrive: said on the check")
-    check(card.rows[1].label==L.voltage and card.rows[2].label==L.temperature and card.rows[3].kind=="button","S11 the values stand above the detection")
+    check(card.rows[1].label==L.escTelemetry and card.rows[2].label==L.escSettings and card.rows[3].kind=="button","S11 the values and the answer stand above the detection")
     w.data.motor_telemetry={motors={{voltage=0,temperature=0}}}
-    eq(type(card.summary)=="function" and card.summary(),L.telemetryCheckHint,"S11 nothing arrives: what to check, on the same card")
+    eq(type(card.summary)=="function" and card.summary(),L.telemetryArrives,"S11 one reading without values changes nothing")
     -- A read ends with a word, whether it worked or not.
     w=escWorld(9);h.fixtures[217]=h.api("esc_parameters_yge").simulatorResponse
     w:readEsc();eq(w.message,L.loading,"S11 a read says that it runs");settle(w)
@@ -5344,7 +5345,7 @@ return function(h)
     for _,castle in ipairs({false,true}) do
       w=escWorld(castle and 0 or 9,castle and 9 or 0);w.data.motor_telemetry={motors={{voltage=0,temperature=0}}};w.rebootPending=nil
       local rows=step(w,"escTelemetry")[2].rows;local last=rows[#rows]
-      check(last.label==L.saveReboot and last.visible(),"S11 nothing arrives, castle "..tostring(castle)..": the restart is offered")
+      check(last.label()==L.saveReboot and last.visible(),"S11 nothing arrives, castle "..tostring(castle)..": the restart is offered")
       w.data.motor_telemetry.motors[1].voltage=24000
       check(not last.visible(),"S11 values arrive, castle "..tostring(castle)..": it is not")
     end
@@ -5527,6 +5528,167 @@ return function(h)
     eq(summary[#summary].rows[1].get(),L.rangeByPilot,"S11 Finish distinguishes pilot assertion")
     w.rangeSource="esc_link";eq(summary[#summary].rows[1].get(),L.rangeViaLink,"S11 Finish distinguishes ESC link")
     w.rangeSource="calibrated";eq(summary[#summary].rows[1].get(),L.rangeCalibrated,"S11 Finish distinguishes calibration")
+  end)
+  case("S11.protocol-and-port-where-nothing-arrives",function()
+    local old={h.fixtures[54],h.fixtures[55],h.fixtures[0x5F0C],h.fixtures[123],h.fixtures[216]}
+    local function label(row) return type(row.label)=="function" and row.label() or row.label end
+    local function rowNamed(card,name) for _,row in ipairs(card.rows) do if label(row)==name then return row end end end
+    local function names(card) local out={};for i,row in ipairs(card.rows) do out[i]=label(row) end;return table.concat(out,"|") end
+    local PICK=table.concat({L.protocol,L.port,L.detectWiring,L.saveReboot},"|")
+    local VALUES=table.concat({L.escTelemetry,L.escSettings,L.detectWiring,L.saveReboot},"|")
+    local serial,sent
+    -- Port 1 is USB with MSP, 2 has the ESC, 3 the receiver, 4 and 5 are free.
+    local function bytes(masks) local out={};for i=1,12 do local m=masks[i] or 0;for _,v in ipairs({i==1 and 20 or i-2,m&255,(m>>8)&255,0,0,0,0,0,0}) do out[#out+1]=v end end;return out end
+    local function start(masks,protocol)
+      serial,sent=bytes(masks),{}
+      h.fixtures[54]=function() return serial end
+      -- One message per port, known by its identifier.
+      h.fixtures[55]=function(m)
+        sent[#sent+1]=m.payload
+        for i=0,11 do if serial[i*9+1]==m.payload[1] then for k,v in ipairs(m.payload) do serial[i*9+k]=v end end end
+        return {}
+      end
+      local w=world();settle(w);w.step,w.overview,w.card=11,nil,2
+      w.data.motor_config.motor_pwm_protocol=6;w.data.esc_sensor_config.protocol,w.data.esc_sensor_config.half_duplex=protocol or 9,1
+      w.saved.esc_sensor_config.protocol,w.saved.esc_sensor_config.half_duplex=protocol or 9,1
+      w.data.serial_config=h.api("serial_config").parse(serial);w.saved.serial_config=h.api("serial_config").parse(serial)
+      w.data.motor_telemetry,w.motorTelemetryAt,w.data.board_info=nil,nil,nil;w.dirty,w.rebootPending={},nil
+      return w,step(w,"escTelemetry")[2]
+    end
+    local function escPorts(payload) local n,at=0,nil;for i=0,11 do if (payload[i*9+3] or 0)==4 then n=n+1;at=i+1 end end;return n,at end
+    local FIVE={1,1024,64,0,0,1,1,1,1,1,1,1}
+    -- A poll of the ESC's values, and what the card makes of it.
+    local function reading(w,volts,after)
+      h.advance(after or 50);w.motorTelemetryAt=getTime();w.data.motor_telemetry={motors={{voltage=volts,temperature=0}}}
+      w.buildRequested=nil;w:escCheckWatch();if w.buildRequested then w.buildRequested=nil;return step(w,"escTelemetry")[2],true end
+      return step(w,"escTelemetry")[2],false
+    end
+    -- Opens with both choices, says that it waits, and after ten seconds that nothing arrives.
+    local w,card=start(FIVE)
+    eq(names(card),PICK,"S11 protocol and port stand on the check at once");eq(#card.rows,4,"S11 four rows, as many as the small screens hold")
+    eq(card.summary(),L.escCheckWait,"S11 it waits first");reading(w,0);h.advance(900);eq(card.summary(),L.escCheckWait,"S11 for nine seconds")
+    h.advance(200);eq(card.summary(),L.escCheckNone,"S11 then it says that nothing arrives")
+    local port=rowNamed(card,L.port)
+    eq(table.concat(port.values,","),"UART1,UART3,UART4","S11 the present and the free ports; the receiver's and the MSP port never")
+    eq(port.get(),1,"S11 the present one is marked")
+    local motorStep=step(w,"motor")[2];eq(table.concat(motorStep.rows[2].values,","),table.concat(port.values,","),"S11 the list of the Motor step")
+    eq(table.concat(motorStep.rows[1].values,","),table.concat(rowNamed(card,L.protocol).values,","),"S11 and its protocols")
+    -- Values: the rows turn once, after two readings in a row, and one bad reading moves nothing.
+    card=reading(w,24000);eq(names(card),PICK,"S11 one reading does not turn the card yet")
+    local turned;card,turned=reading(w,24000);check(turned,"S11 the second does");eq(names(card),VALUES,"S11 to the values");eq(card.summary(),L.telemetryArrives,"S11 and says that all is well")
+    for _=1,5 do card,turned=reading(w,0,150);check(not turned and names(card)==VALUES,"S11 a dropout moves no row") end
+    card,turned=reading(w,24000);check(not turned,"S11 nor does its end")
+    reading(w,0);for _=1,3 do card=reading(w,0,300) end;eq(names(card),VALUES,"S11 nine seconds without values, still")
+    card,turned=reading(w,0,300);check(turned and names(card)==PICK,"S11 after ten the choices are back");eq(card.summary(),L.escCheckWait,"S11 and it waits again")
+    -- Values that arrive already when the card opens: no detour.
+    w=start(FIVE);w.escShown=nil;w.data.motor_telemetry={motors={{voltage=24000,temperature=0}}};eq(names(step(w,"escTelemetry")[2]),VALUES,"S11 values at the opening: shown at once")
+    -- Another port: an edit like any other. Nothing goes out, no detection runs on it, and arriving values turn nothing.
+    w,card=start(FIVE);q.sent={};rowNamed(card,L.port).set(2);settle(w);w.motorTelemetryAt=nil;card=step(w,"escTelemetry")[2]
+    eq(#sent,0,"S11 choosing sends nothing");eq(card.summary(),L.escCheckSave,"S11 and says what comes next")
+    check(not rowNamed(card,L.detectWiring).enabled(),"S11 no detection on a port the flight controller does not have yet")
+    reading(w,24000);card=reading(w,24000);eq(names(card),PICK,"S11 nothing turns under an unsaved change")
+    w.data.motor_telemetry=nil
+    -- Back and forth: the last one alone is stored.
+    port=rowNamed(card,L.port);port.set(3);port.set(1);port.set(3);port.set(2)
+    rowNamed(card,L.saveReboot).press();for _=1,600 do w:tick();h.pump();h.advance(1) end
+    check(#sent>0,"S11 control: the port table was written");local count,at=escPorts(serial);eq(count.."@"..tostring(at),"1@4","S11 one port has the ESC, the last chosen")
+    for _,p in ipairs(sent) do check((p[3] or 0)~=4 or p[1]==2,"S11 no other port was given the ESC on the way") end
+    eq(serial[2*9+2],64,"S11 the receiver keeps its port")
+    -- After the restart: back on this card, the battery before the next port, and no detection without a press.
+    check(w.ready and w.step==11 and w.card==2,"S11 the restart comes back on the check")
+    w.escShown=nil;w.data.motor_telemetry,w.motorTelemetryAt=nil,nil;w.escWaitAt=getTime();card=step(w,"escTelemetry")[2]
+    eq(names(card),PICK,"S11 the choices again");eq(card.summary(),L.escCheckWait,"S11 it waits first");h.advance(1100)
+    eq(card.summary(),L.escCheckAgain,"S11 nothing arrives: the battery comes before the next port")
+    check(w.trial==nil,"S11 no detection starts by itself");for _,m in ipairs(q.sent) do check(not (m.command==0x5F0C and m.payload[1]==1),"S11 none was sent either") end
+    -- The battery supplies the flight controller, too: the wizard waits, reads again by itself and is back here.
+    local session=w:session();session.fblConnected=false;w:tick();check(w.suspended and w:escAwaitsPower(),"S11 the link goes with the battery")
+    session.fblConnected=true;w:tick();check(w.error==nil,"S11 no reload is asked for")
+    for _=1,600 do w:tick();h.pump();h.advance(1) end
+    check(w.ready and w.step==11 and w.card==2 and not w.error,"S11 back on the check by itself")
+    count,at=escPorts(serial);eq(count.."@"..tostring(at),"1@4","S11 the port was kept");eq(w:escPort(),4,"S11 here as well")
+    -- Only that one time: another loss is a loss.
+    session.fblConnected=false;w:tick();session.fblConnected=true;w:tick();eq(w.error,"link","S11 any other lost link asks for the reload as before")
+    -- A changed protocol is on trial like a changed port, and goes through the Motor step's own function.
+    w,card=start(FIVE,3);w.escParams,w.rangeChoice={family={}},"asserted";rowNamed(card,L.protocol).set(10);card=step(w,"escTelemetry")[2]
+    check(w.data.esc_sensor_config.protocol==9 and w.escParams==nil and w.rangeChoice==nil,"S11 what belonged to the ESC before goes")
+    eq(card.summary(),L.escCheckSave,"S11 a protocol is saved, too");w.escResume,w.dirty,w.rebootPending=true,{},nil;step(w,"escTelemetry")
+    eq(w.escPortNew,"new","S11 and the battery is asked for after it, too")
+    -- Off gives the port back and leaves the way back; a protocol without a wire has no port row.
+    w,card=start(FIVE);rowNamed(card,L.protocol).set(1);card=step(w,"escTelemetry")[2]
+    eq(names(card),L.protocol.."|"..L.saveReboot,"S11 off: the protocol stays");check(w:escPort()==nil,"S11 the port is free");eq(card.summary(),L.escCheckSave,"S11 which is saved like the rest")
+    rowNamed(card,L.protocol).set(10);card=step(w,"escTelemetry")[2];eq(names(card),PICK,"S11 and back");eq(rowNamed(card,L.port).get(),0,"S11 no port is taken by itself")
+    check(not rowNamed(card,L.saveReboot).enabled(),"S11 a protocol with a wire is not saved without its port")
+    for i,e in ipairs(w:telemetryProtocols()) do if e[1]==13 then rowNamed(card,L.protocol).set(i) end end
+    eq(names(step(w,"escTelemetry")[2]),table.concat({L.escTelemetry,L.protocol,L.saveReboot},"|"),"S11 FBUS: values and protocol, no port and no detection")
+    -- The detection does not move the rows while it runs; what it found is to be saved.
+    w,card=start(FIVE);w.trial={api="esc_sensor_trial"};reading(w,24000);card=reading(w,24000);check(rowNamed(card,L.port) and rowNamed(card,L.cancelDetect),"S11 a running detection moves no row")
+    w.trial.success=true;card=reading(w,24000);eq(names(card),VALUES,"S11 found: the values");eq(card.summary(),L.telemetryArrivesSave,"S11 which are to be kept")
+    -- Nothing found: said in the status line, and the choices are there already.
+    w,card=start(FIVE);h.fixtures[0x5F0C]={1,0,0,0,232,3,0,0,4,1};w:startTrial("esc_sensor_trial");settle(w);check(w.trial~=nil,"S11 control: the detection runs")
+    h.fixtures[0x5F0C]={3,3,0,0,232,3,0,0,4,1};w.trial.due=0;w:trialTick();settle(w);eq(w.message,L.wiringNotFound,"S11 nothing found is said");eq(names(step(w,"escTelemetry")[2]),PICK,"S11 beside the choices")
+    -- A new visit starts afresh; an unsaved change is not read over after a lost link.
+    w.escPortNew="new";w.dirty.serial_config=true;check(not w:escAwaitsPower(),"S11 an unsaved change is not read over")
+    w:resetVisit(11);check(w.escShown==nil and w.escPortNew==nil and w.escPickEdited==nil,"S11 a new visit starts without it")
+    h.fixtures[54],h.fixtures[55],h.fixtures[0x5F0C]=old[1],old[2],old[3]
+  end)
+  case("S11.a-confirmed-battery-cycle-is-over",function()
+    -- The ESC asks for its restart once more after the re-read that confirmed the values: nothing is owed any more.
+    local w=escWorld(9);local yge=h.api("esc_parameters_yge");local old=h.fixtures[218]
+    h.fixtures[218]=function(m) h.fixtures[217]=m.payload;return {} end
+    escRead(w,yge.simulatorResponse);w.motorTelemetryAt=getTime();w:setEscMode(1);settle(w)
+    eq(w.escResultKey,"escVerified","S11 control: the write was confirmed")
+    w.escSignature=255;w:tick();check(w.escParams.restart and w.escParams.changes~=nil,"S11 control: the ESC asks for its restart")
+    w.escSignature=nil;w.motorTelemetryAt=getTime();w.checks.escBatteryCycle=true;w:verifyEscRestart();settle(w)
+    check(not w.escParams.restart and w.escParams.changes==nil,"S11 control: the battery cycle is confirmed")
+    w.escSignature=255;w:tick()
+    check(not w.escParams.restart and w.escParams.changes==nil,"S11 a late signal does not bring the card back");step(w,"escTelemetry");check(w.validate(),"S11 nor hold the step")
+    -- A new write is watched again.
+    w.escSignature=nil;w.motorTelemetryAt=getTime();w:setEscMode(2);settle(w);w:setEscMode(3);settle(w)
+    h.fixtures[218],h.fixtures[217]=old,nil
+  end)
+  case("S11.the-check-says-whether-the-esc-answers",function()
+    local function label(row) return type(row.label)=="function" and row.label() or row.label end
+    local function rowNamed(card,name) for _,row in ipairs(card.rows) do if label(row)==name then return row end end end
+    local function answer(w) local row=rowNamed(step(w,"escTelemetry")[2],L.escSettings);return row and row.get() end
+    local function writes() local n=0;for _,m in ipairs(q.sent) do if m.command==218 or m.command==222 or m.command==250 then n=n+1 end end;return n end
+    local yge=h.api("esc_parameters_yge")
+    -- Read by itself, once, and said with the ESC's name; nothing is written.
+    local w=escWorld(9);h.fixtures[217]=yge.simulatorResponse;eq(answer(w),L.escAnswerReading,"S11 before the read: it is on its way");q.sent={}
+    w:escTick();eq(answer(w),L.escAnswerReading,"S11 while it runs");settle(w);w.motorTelemetryAt=getTime()
+    eq(answer(w),string.format(L.escAnswerRead,"YGE 35 LVT BEC"),"S11 the ESC answers, by its name");eq(writes(),0,"S11 and nothing is written")
+    local card=step(w,"escTelemetry")[2];eq(card.summary(),L.telemetryArrives,"S11 all is well")
+    eq(rowNamed(card,L.escTelemetry).get(),"24.00 V, 20.0°C","S11 both values in one row")
+    w.data.motor_telemetry.motors[1].voltage=0;eq(rowNamed(card,L.escTelemetry).get(),"20.0°C","S11 a voltage the ESC does not send is no 0.00 V");w.data.motor_telemetry.motors[1].voltage=24000;check(not card.rows[4].visible(),"S11 nothing to restart, nothing to read again")
+    -- No answer: said, with a button; it does not try for ever.
+    w=escWorld(9);h.fixtures[217]={1,2,3};w:escTick();settle(w);w.motorTelemetryAt=getTime();card=step(w,"escTelemetry")[2]
+    eq(answer(w),L.escAnswerNone,"S11 no answer is said");eq(card.summary(),L.escCheckNoAnswer,"S11 beside the telemetry that does arrive")
+    q.sent={};for _=1,20 do w.motorTelemetryAt=getTime();w:escTick();h.pump();h.advance(1) end
+    for _,m in ipairs(q.sent) do check(m.command~=217,"S11 not asked again by itself") end
+    check(card.rows[4].visible() and label(card.rows[4])==L.escReadAgain and card.rows[4].enabled(),"S11 reading again is the pilot's")
+    h.fixtures[217]=yge.simulatorResponse;card.rows[4].press();settle(w);eq(answer(w),string.format(L.escAnswerRead,"YGE 35 LVT BEC"),"S11 and works")
+    -- A restart that is owed comes before another read.
+    w=escWorld(9);w.escAttempted=true;card=step(w,"escTelemetry")[2];eq(label(card.rows[4]),L.escReadAgain,"S11 control: read again");w.rebootPending=true
+    eq(label(card.rows[4]),L.saveReboot,"S11 the restart takes the place");eq(card.summary(),L.telemetryArrivesSave,"S11 and is what the card asks for")
+    -- No row where the wizard does not ask the ESC.
+    w=escWorld(9);w.data.esc_sensor_config.half_duplex=0;eq(answer(w),nil,"S11 switched off: no row");check(rowNamed(step(w,"escTelemetry")[2],L.escTelemetry)~=nil,"S11 control: the values are there")
+    w=escWorld(2);eq(answer(w),nil,"S11 an ESC the wizard cannot read: no row")
+    w=escWorld(9);w.data.governor_config.gov_mode=4;eq(answer(w),nil,"S11 Nitro reads no ESC: no row")
+    -- A detection that finds telemetry only: the wish stays until the pilot saves.
+    local function found(hd,swap) local v=escWorld(9);v.data.esc_sensor_config.pin_swap=1;h.fixtures[0x5F0C]={1,0,0,0,232,3,0,0,4,1};v:startTrial("esc_sensor_trial");settle(v)
+      check(v.trial~=nil,"S11 control: the detection runs");h.fixtures[0x5F0C]={2,2,hd,swap,208,7,5,0,4,1};v.trial.due=0;v:trialTick();settle(v);return v,step(v,"escTelemetry")[2] end
+    w,card=found(0,1);local config=w.data.esc_sensor_config
+    eq(config.half_duplex.."/"..config.pin_swap,"1/1","S11 the wish is not overwritten");check(w.dirty.esc_sensor_config==nil,"S11 nothing is changed yet")
+    eq(card.summary(),L.escCheckTelemetryOnly,"S11 but put to the pilot");eq(w.message,L.detectedTelemetryOnly,"S11 and said")
+    check(label(card.rows[3])==L.detectWiring and card.rows[3].enabled(),"S11 detecting again is offered");check(card.rows[4].visible() and card.rows[4].enabled() and label(card.rows[4])==L.saveReboot,"S11 and saving it like this")
+    q.sent={};card.rows[4].press();settle(w);local stored
+    for _,m in ipairs(q.sent) do if m.command==w.bus.apis.esc_sensor_config.writeCommand then stored=true end end
+    check(stored and config.half_duplex==0,"S11 saved: now the wiring is taken")
+    w,card=found(0,0);h.fixtures[0x5F0C]={1,0,0,0,232,3,0,0,4,1};card.rows[3].press();settle(w);check(w.trial and not w.trial.success and w.data.esc_sensor_config.half_duplex==1,"S11 again: a new detection, the wish untouched")
+    w,card=found(1,0);eq(w.data.esc_sensor_config.half_duplex.."/"..w.data.esc_sensor_config.pin_swap,"1/0","S11 a two-way wiring is taken as before");eq(card.summary(),L.telemetryArrivesSave,"S11 and is to be saved")
+    -- Switched off by the pilot: a one-way wiring is no contradiction.
+    w=escWorld(9);w.data.esc_sensor_config.half_duplex=0;w.data.esc_sensor_config.pin_swap=0;h.fixtures[0x5F0C]={1,0,0,0,232,3,0,0,4,1};w:startTrial("esc_sensor_trial");settle(w)
+    h.fixtures[0x5F0C]={2,1,0,1,208,7,5,0,4,1};w.trial.due=0;w:trialTick();settle(w);check(w.trial.telemetryOnly==nil and w.data.esc_sensor_config.pin_swap==1,"S11 without the wish the wiring is taken")
+    h.fixtures[0x5F0C],h.fixtures[217]=nil,nil
   end)
   case("S11.what-was-read-is-said",function()
     -- The link card names the model and the BEC voltage set in the ESC. What is not known for certain is left out.
@@ -5805,10 +5967,10 @@ return function(h)
     for _,locale in ipairs({"en","de"}) do
       local strings=load("i18n/"..locale..".lua").app.modules.helicopter_setup
       local helps={rangeChoiceHelp={"rangeQuestion"},rangeManualHelp={"rangeConfirm"},rangeSummaryHelp={"throttleRange"},
-        escLinkHelp={"escRead","escModel","escFirmware","escBec"},escTelemetryHelp={"protocol","port","escTwoWay"},escRestartHelp={"escBatteryCycle","escVerify"},
+        escLinkHelp={"escModel","escFirmware","escBec"},escTelemetryHelp={"protocol","port","escTwoWay"},escRestartHelp={"escBatteryCycle","escVerify"},
         escModeHelp={"escCurrentMode","escExpectedMode","escSetMode"},
         escCurrentHelp={"escZero","escFull"},rangeTakeHelp={"rangeMin","rangeMax","rangeNow","rangeUse"},
-        escRangeHelp={"rangeStop","rangeMin","rangeMax","rangeUse"}}
+        escRangeHelp={"rangeStop","rangeMin","rangeMax","rangeUse"},escCheckHelp={"protocol","port","detectWiring","saveReboot","escSettings"}}
       for key,labels in pairs(helps) do
         check(utf8.len(strings[key])<=600,"S11 help key stays within 600 characters")
         local i=0
@@ -6163,7 +6325,7 @@ return function(h)
     return w.cards[w.card]
   end
   local function rowOf(card,label)
-    for _,row in ipairs(card.rows) do if row.label==label then return row end end
+    for _,row in ipairs(card.rows) do if row.label==label or type(row.label)=="function" and row.label()==label then return row end end
     -- A stand-in keeps the cases behind a missing row running, so each one reports for itself.
     check(false,"MENU step "..tostring(card.title).." has the row "..tostring(label))
     return {values={},get=function() return 0 end,set=function() end,press=function() end}

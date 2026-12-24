@@ -9,14 +9,7 @@ return function(w, cards)
     })
     return
   end
-  local protocol = w:enum("esc_sensor_config", "protocol", L.protocol, w:telemetryProtocols(), true)
-  local choose = protocol.set
-  protocol.set = function(v)
-    local previous = config.protocol
-    choose(v)
-    if config.protocol ~= previous then w:escProtocolChosen(previous) end
-  end
-  local rows, summary = { protocol }, L.escTelemetryHintOff
+  local rows, summary = { w:escProtocolRow() }, L.escTelemetryHintOff
   if w:escUsesPort() then
     -- No port is taken by itself: where the wire is plugged in, only the pilot can see. The row lists the free ones.
     rows[2], summary = w:port(L.port, 1024), L.escTelemetryHint

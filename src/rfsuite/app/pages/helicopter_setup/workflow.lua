@@ -149,12 +149,18 @@ function M.attach(w)
       self:touch("rx_config", true)
     else
       local a = self.data.esc_sensor_config
-      a.half_duplex, a.pin_swap = d.half_duplex, d.pin_swap
-      self:touch("esc_sensor_config", true)
+      -- A wiring that brings telemetry but cannot set up the ESC is not taken against the pilot's wish: it is kept beside
+      -- it until Save & reboot, and another detection forgets it.
+      if self:escFamily() and trial.before.half_duplex == 1 and d.half_duplex ~= 1 then
+        trial.telemetryOnly = { half_duplex = d.half_duplex, pin_swap = d.pin_swap }
+      else
+        a.half_duplex, a.pin_swap = d.half_duplex, d.pin_swap
+        self:touch("esc_sensor_config", true)
+      end
     end
     if self.logInfo then self:log("info", "trial %s found", trial.api) end
     self.message = trial.api == "board_auto_align" and self.L.detected or
-      trial.api == "esc_sensor_trial" and self:escTelemetryOnly() and self.L.detectedTelemetryOnly or self.L.detectedSave
+      trial.api == "esc_sensor_trial" and (trial.telemetryOnly or self:escTelemetryOnly()) and self.L.detectedTelemetryOnly or self.L.detectedSave
     if trial.api == "board_auto_align" then self.trial = nil
     else trial.success = true end
   end

@@ -10,37 +10,77 @@ return function(w)
   local protocols = w:telemetryProtocols()
   local castle=w.data.motor_config.motor_pwm_protocol==9
   local cards={ w:cardDef(L.connectBattery, L.telemetryBatteryHint, {}, nil, "esc") }
-  -- Protocol, port and two-way link are set in the Motor step; here is only what arrives over them.
-  local rows={
-    w:value(L.voltage, function() local m = motor(); return m and w.powerFields.reading(m.voltage, 1000, "V") or "--" end),
-    w:value(L.temperature, function() local m = motor(); return m and string.format("%.1f°C", m.temperature / 10) or "--" end),
-  }
+  -- The check: what arrives over the protocol and the port. While nothing does, both can be changed right here, the same
+  -- settings as in the Motor step. The pilot chooses; no port is tried by itself.
+  local config=w.data.esc_sensor_config
+  local wire=not castle and w:escUsesPort()
   local function arrives() local m=motor(); return m and (m.voltage>0 or m.temperature>0) end
-  local chosen=w.data.esc_sensor_config.protocol>0
-  local telemetry=castle or chosen and (w:hasPort(1024) or not w:escUsesPort())
-  local hint=castle and L.castleTelemetryHint or not chosen and L.telemetryNone or L.telemetryCheckShort
-  if not castle and w:escUsesPort() then
-    hint=w:hasPort(1024) and L.telemetryCheckHint or L.telemetryNoPort
-    if w:hasPort(1024) then
-      rows[3]=w:button(function() return w.trial and L.cancelDetect or L.detectWiring end,
-        function() if w.trial then w:stopTrial(true) else w:startTrial("esc_sensor_trial") end end,
-        function() return w.trial ~= nil or w:canDetect(1024) end)
-    end
+  if w.escResume then
+    -- After the restart from this card a changed port or protocol is on trial.
+    if w.escPickEdited then w.escPortNew="new" end
+    w.escPickEdited=nil
   end
-  cards[2]=w:cardDef(L.telemetryCheck,hint,rows)
+  if not wire then w.escShown=nil elseif not w.escShown then w.escShown=arrives() and "values" or "pick" end
+  local function testing() return w.trial and not w.trial.success end
+  local rows={}
+  if castle or config.protocol>0 and w.escShown~="pick" then
+    rows[1]=w:value(L.escTelemetry, function()
+      local m = motor()
+      if not arrives() then return "--" end
+      -- Some ESCs send no voltage, or it comes later than the rest: left out, not shown as 0.
+      local volts, degrees = m.voltage > 0 and w.powerFields.reading(m.voltage, 1000, "V"), m.temperature > 0 and string.format("%.1f°C", m.temperature / 10)
+      return volts and degrees and volts .. ", " .. degrees or volts or degrees
+    end)
+    if wire and w:escAnswer() then rows[2]=w:value(L.escSettings, function() return w:escAnswer() or "--" end) end
+  end
+  local function edited(row)
+    local set=row.set
+    row.set=function(v) w.escPickEdited=true; set(v) end
+    rows[#rows+1]=row
+  end
+  if not castle and w.escShown~="values" then
+    edited(w:escProtocolRow())
+    if wire then edited(w:port(L.port,1024)) end
+  end
+  if wire then
+    -- After a find the button detects again: what was found goes, the settings from before come back first.
+    rows[#rows+1]=w:button(function() return testing() and L.cancelDetect or L.detectWiring end,
+      function()
+        local again=not testing()
+        if w.trial then w:stopTrial(true) end
+        if again then w:startTrial("esc_sensor_trial") end
+      end,
+      function() return w.trial ~= nil or w:canDetect(1024) end)
+  end
+  -- Offered while one is owed, and while nothing arrives: a restart left out in an earlier visit is known to nobody, and
+  -- its save also puts the ESC telemetry feature right. Not while the detection runs: the flight controller holds a wiring
+  -- under test then.
+  -- The same place reads the ESC again after it did not answer; a restart that is owed comes first.
+  local function owed() return w.rebootPending or w.trial and w.trial.success end
+  local function again() return w.escShown=="values" and not owed() and arrives() and w:escAnswer()==L.escAnswerNone end
+  local last=w:button(function() return again() and L.escReadAgain or L.saveReboot end,
+    function() if again() then w:readEsc() else w:reboot() end end,
+    function()
+      if again() then return w:escLinkReady() and true or false end
+      return not testing() and not w.escBusy and not (w.escParams and w.escParams.changes) and (not wire or w:escPort()~=nil)
+    end)
+  last.visible=function() return owed() and true or not arrives() or again() end
+  rows[#rows+1]=last
+  cards[2]=w:cardDef(L.telemetryCheck,castle and L.castleTelemetryHint or L.escCheckHelp,rows)
   cards[2].fitRows=true
-  if telemetry then
-    -- Offered while one is owed, and while nothing arrives: a restart left out in an earlier visit is known to nobody, and
-    -- its save also puts the ESC telemetry feature right.
-    -- Not while the detection runs: the flight controller holds a wiring under test then.
-    local function testing() return w.trial and not w.trial.success end
-    local restart=w:button(L.saveReboot, function() w:reboot() end,
-      function() return not testing() and not w.escBusy and not (w.escParams and w.escParams.changes) end)
-    restart.visible=function() return w.rebootPending==true or not arrives() end
-    rows[#rows+1]=restart
-    cards[2].summary=function()
-      return not arrives() and hint or (w.rebootPending or w.trial and w.trial.success) and L.telemetryArrivesSave or L.telemetryArrives
+  cards[2].summary=function()
+    if w.trial and w.trial.telemetryOnly then return L.escCheckTelemetryOnly end
+    if w.escShown=="values" or arrives() then
+      return owed() and L.telemetryArrivesSave or wire and w:escAnswer()==L.escAnswerNone and L.escCheckNoAnswer or L.telemetryArrives
     end
+    if castle then return L.castleTelemetryHint end
+    if owed() then return L.escCheckSave end
+    if config.protocol==0 then return L.escCheckOff end
+    if not wire then return L.telemetryCheckShort end
+    if not w:escPort() then return L.escCheckNoPort end
+    -- The flight controller itself asks most ESCs only five seconds after its start.
+    if not w.escWaitAt or getTime()-w.escWaitAt<1000 then return L.escCheckWait end
+    return w.escPortNew=="new" and L.escCheckAgain or L.escCheckNone
   end
   -- A restart from this step comes back on the check, where its result shows.
   if w.escResume then
