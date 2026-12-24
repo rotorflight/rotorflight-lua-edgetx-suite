@@ -20,6 +20,11 @@ read. A controller without a UID can continue only on its original uninterrupted
 A changed connection ends the live adjustment, and the page says so. With the same flight controller back
 it can be started again; values changed meanwhile stay on the page.
 
+The flight controller also lets go by itself, about three seconds after the radio falls silent: switched
+off, out of range, or the tool closed by the radio. On a slow link it takes up to nine seconds. Older firmware
+cannot do this and holds until `*` is switched off or the flight controller restarts. On the radio's own
+*Tools* page a question that stays open for longer than that, such as *Save?*, ends it too. The page says so.
+
 ## Settings
 
 | Setting | What it does |

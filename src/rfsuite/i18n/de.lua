@@ -55,6 +55,7 @@ return {
     live_override = {
       ended_title = "Live-Verstellung beendet",
       ended_message = "Die Verbindung war kurz weg.",
+      lapsed_message = "Sender und Flugcontroller waren einige Sekunden ohne Kontakt. Der Flugcontroller bewegt die Servos wieder selbst.",
     },
     save = {
       rebooting = "Flugcontroller startet neu...",

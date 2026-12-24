@@ -15,7 +15,6 @@ local Common = nil
 local LiveOverride = nil
 local t = nil
 
-local MSP_SET_MIXER_OVERRIDE = 191
 local MIXER_OVERRIDE_OFF = 2501
 local MIXER_OVERRIDE_ON = 0
 -- Roll, pitch, yaw and collective: the stabilized inputs the four trims act on.
@@ -117,7 +116,7 @@ function M.canSave()
 end
 
 local LIVE = {
-  command = MSP_SET_MIXER_OVERRIDE,
+  api = "mixer_override",
   inputs = OVERRIDE_INPUTS,
   on = MIXER_OVERRIDE_ON,
   off = MIXER_OVERRIDE_OFF,

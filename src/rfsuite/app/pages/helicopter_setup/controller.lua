@@ -40,6 +40,7 @@ local function same(a, b)
 end
 
 function M.new(runtime, transport, mathModule, labels)
+  local OverrideTime = assert(loadScript(BASE .. "lib/override_timeout.lua", "t"))()
   local w = { runtime = runtime, math = mathModule, L = labels, data = {}, saved = {}, sent = {}, dirty = {},
     step = 1, card = 1, ready = false, active = true, holds = {}, cleanups = {}, live = {}, checks = {},
     progress = 0, message = labels.loading, generation = 0, selectedServo = 0, percent = 10, edits = 0 }
@@ -1040,9 +1041,9 @@ function M.new(runtime, transport, mathModule, labels)
     -- The two four-byte writes are refused on purpose; the queue logs each refusal as a warning.
     if self.logDebug then self:log("debug", "override probe: two four-byte OFF writes, a refusal is the expected answer") end
     self:write("servo_override",{servo_id=0,action=2001,timeout=500},function(_,err) servoCandidate=err==nil end,true)
-    self:action("servo_override",{0,209,7,0},function(_,err) self.timedServo=servoCandidate and err=="refused" end,true)
+    self:action("servo_override",OverrideTime.PROBES.servo_override.payload,function(_,err) self.timedServo=servoCandidate and err=="refused" end,true)
     self:write("mixer_override",{index=0,value=2501,timeout=500},function(_,err) mixerCandidate=err==nil end,true)
-    self:action("mixer_override",{0,197,9,0},function(_,err)
+    self:action("mixer_override",OverrideTime.PROBES.mixer_override.payload,function(_,err)
       self.timedMixer=mixerCandidate and err=="refused"
       self.timed=self.timedServo and self.timedMixer
       if self.logDebug then self:log("debug", "timed overrides servo=%s mixer=%s", tostring(self.timedServo), tostring(self.timedMixer)) end

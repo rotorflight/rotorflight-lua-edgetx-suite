@@ -55,6 +55,7 @@ return {
     live_override = {
       ended_title = "Live adjustment ended",
       ended_message = "The link was lost for a moment.",
+      lapsed_message = "The radio and the flight controller were out of touch for a few seconds. The flight controller moves the servos itself again.",
     },
     save = {
       rebooting = "Restarting the flight controller...",

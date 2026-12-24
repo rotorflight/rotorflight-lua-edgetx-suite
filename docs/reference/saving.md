@@ -406,10 +406,11 @@ capacities, as soon as the connection is ready and the model is disarmed. Teleme
 can still show values from the previous helicopter until new telemetry arrives.
 Leave a helicopter off for a few seconds before connecting the next.
 
-**An override that could not be released** can keep its flight controller from arming: the Governor
-tile shows *Override* as the reason. This happens when the link is lost while a servo or mixer override
-is active and that flight controller does not come back, or gave its id before and does not give it
-any more. Switch it off and on again, and do so before saving anything else on it: until then it may
+**An override that could not be released** ends by itself after a few seconds, where the firmware knows a
+time for it (see *Live overrides* below). With older firmware, 4.6.0 among it, it can keep its flight controller
+from arming: the Governor tile shows *Override* as the reason. This happens when the link is lost while a servo
+or mixer override is active and that flight controller does not come back, or gave its id before and does not
+give it any more. Switch it off and on again, and do so before saving anything else on it: until then it may
 still run a trial value, and the next save from any page would store that too.
 
 All this holds for a lost link that the suite's connection to the flight controller has seen. The radio
@@ -911,6 +912,16 @@ The mixer, servo and motor override controls share the fresh UID admission at en
 A changed link or identity retires the admitted live session. Live values are withheld from
 an unrelated connection. The original release and rollback operations keep their board-bound
 cleanup policy.
+
+A servo or mixer override of a setup page holds for three seconds and is renewed after one, so it ends by
+itself once nobody renews it. The time is longer, up to nine seconds, where the link takes more than about 0.2
+seconds for an answer, or loses the first one, and nine for a flight controller that does not give its id. A request
+of the page whose answer is lost, in a Save for example, can take longer than that: the override then ends, and what was saved is
+not affected. The time counts from the last write the flight controller has acknowledged. When it has run out,
+the page releases the override and says that it has ended; it is never switched on again unasked. Whether the
+firmware knows such a time is asked each time an override is switched on, as the setup assistant does
+(`lib/override_timeout.lua`), because the API version does not tell. Firmware without it gets one write per
+input, as before, and holds until it is released or restarted. The motor override has always ended by itself.
 
 ## Scope
 

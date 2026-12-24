@@ -21,7 +21,17 @@ local function advance(seconds) ticks = ticks + math.floor(seconds * 100 + 0.5) 
 
 local queue = { messages = {}, busy = false }
 function queue:isProcessed() return not self.busy end
-function queue:add(message) self.messages[#self.messages + 1] = message; return true end
+-- Writes stay unanswered here, but for the question whether the firmware lets an override end by itself: no, as 4.6.0 says.
+-- Firmware that does is driven by bin/msp/verify_override_lapses.lua.
+function queue:add(message)
+  if message.completeOnErrorReplyAttempt then
+    message.__errorReply = message.command == 196
+    message.processReply(message, {})
+    return true
+  end
+  self.messages[#self.messages + 1] = message
+  return true
+end
 local function clearQueue() queue.messages = {}; queue.busy = false end
 local function commands()
   local out = {}
@@ -131,6 +141,8 @@ local real = {
   ["tasks/msp/api/get_mixer_input_roll.lua"] = true,
   ["tasks/msp/api/get_mixer_input_collective.lua"] = true,
   ["app/pages/lib/live_override.lua"] = true,
+  ["lib/override_timeout.lua"] = true,
+  ["tasks/msp/api/mixer_override.lua"] = true,
   ["lib/settings_core/record_reader.lua"] = true
 }
 -- How often each module was asked for, so a check can tell whether a page loaded one at all.
