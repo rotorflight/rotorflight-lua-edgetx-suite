@@ -1088,6 +1088,14 @@ function M.directValues()
     return lastPublishedValue
 end
 
+--- When a value of M.directValues was last published, in the clock M.wakeup is called with; nil for one
+-- never published. An unchanged value is published again only when a frame carries it at least
+-- FORCE_REFRESH_INTERVAL later, and the flight controller repeats an unchanged value only every few
+-- seconds, so a sensor that still arrives can read several seconds old here.
+function M.publishedAt(sid)
+    return lastPublishedAt[sid]
+end
+
 --- One fragment for a host's state line: who decoded since the last call, and what it saw.
 --
 -- `decoder <host>, N frames, G gaps` when this state took frames, `decoder elsewhere` when it
