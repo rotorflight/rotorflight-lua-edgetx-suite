@@ -313,6 +313,6 @@ local function openAdjustments(slots, apiVersion)
   return h
 end
 
-return { openModes = openModes, openAdjustments = openAdjustments, STOP = STOP,
+return { MODES = MODES, openModes = openModes, openAdjustments = openAdjustments, STOP = STOP,
   SET_MODE = SET_MODE, SET_ADJUSTMENT = SET_ADJUSTMENT, EEPROM = EEPROM, BOXIDS = BOXIDS, RC = RC,
   setTicks = function(value) ticks = value end }

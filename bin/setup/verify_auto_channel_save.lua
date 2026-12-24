@@ -181,6 +181,8 @@ for _, stored in ipairs({ 255, 4 }) do
     equal(busy(h, "@i18n(app.loading)@"), true, at .. ": the page has nothing to show before it can read")
     equal(h.page.onSave({}), false, at .. ": a second Save does not start")
     h.page.onReload({}); h.run()
+    -- What the channels are was asked before Save was pressed, and its answer may still come.
+    if h.order[1] == World.RC then table.remove(h.order, 1) end
     equal(#h.order, 0, at .. ": nothing is read or written meanwhile")
     equal(h.readsWaiting(), 0, at .. ": and no read waits behind the writes")
     h.finishSave()
@@ -267,7 +269,7 @@ local COURSES = {
   ["no answer"] = function(h) h.startSave(); h.wait(31); h.held = false; h.run() end,
   ["no answer, opened again"] = function(h) h.startSave(); h.close(); h.run(); h.wait(31); h.held = false; h.run() end,
 }
-local PAGE_SOURCE = "@src/rfsuite/app/pages/" .. MODES
+local PAGE_SOURCE = "@src/rfsuite/app/pages/" .. World.MODES
 for course, run in pairs(COURSES) do
   local step = tonumber(os.getenv("STOP_EVERY")) or 23
   local at, stops = 1, 0
