@@ -1,0 +1,1 @@
+- **Deck, Grid and Urban show temperatures in Fahrenheit when Temperature Unit is set to it (`widgets/dashboard/themes`)** (#1443)
