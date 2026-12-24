@@ -1,0 +1,9 @@
+{
+  "id": "assets-named",
+  "name": "Every packaged sound and picture is named",
+  "commands": [
+    "lua5.3 bin/package/verify_assets_named.lua --self-test",
+    "lua5.3 bin/package/verify_assets_named.lua"
+  ],
+  "rationale": "The packager copies the suite's folders as they are, so a sound or a picture that lost its last caller stays on the card unnoticed."
+}

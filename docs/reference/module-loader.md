@@ -41,7 +41,7 @@ A desktop test that loads a suite module without `lib/require.lua` provides the 
 from the same file, for example `_G.rfsuite.paths = dofile("src/rfsuite/lib/paths.lua")` when it
 runs from the repository root.
 
-The sound packs are outside both roots, at `/SOUNDS/rf/<language>/`, with the tones directly in
+The sound packs are outside both roots, at `/SOUNDS/rf/<language>/`, with the tone `beep.wav` directly in
 `/SOUNDS/rf/`. A release archive carries the pack of its own language only, or the English pack
 for a translation the suite does not recognise as an announcement language
 (`bin/package/build_package.py`, `stage_sounds`). `lib/audio_playback.lua` (`resolveEventPath`)
