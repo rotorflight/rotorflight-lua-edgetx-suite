@@ -132,7 +132,11 @@ return function(params, status)
     local holds = params.hasRange(family, block) and block[family.range.zero] == take.zero and block[family.range.span] == take.span
       and m.mincommand == 1000 and m.minthrottle == take.saved.min and m.maxthrottle == take.saved.max
     w.rangeSource = holds and "from_esc" or nil
-    if not holds then take.saved = nil end
+    if not holds then
+      take.saved = nil
+      -- In step 12 the calibration comes back on offer: from its first card, and with the reason.
+      if w.step == 12 then w.card, w.message = 1, w.L.rangeChanged end
+    end
   end
   function S.readEsc(w)
     if w.escBusy or not w:escLinkReady() then return end

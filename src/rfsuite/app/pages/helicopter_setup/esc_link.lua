@@ -134,11 +134,12 @@ function M.attach(w, params, status)
     return self.calibratedEsc or source == "asserted" or source == "esc_link" or source == "from_esc"
   end
   -- Step 12 has the battery taken off to connect the motor, and all is read anew behind it: a range that was taken over
-  -- from the ESC or written into it is then confirmed there, by reading the ESC again.
+  -- from the ESC is then confirmed there, by reading the ESC again. Only where it can still be asked.
   function w:escRangeOwed()
-    if self.step ~= 12 or self.data.motor_config.motor_pwm_protocol ~= 0 or self:rangeConfirmed() then return false end
-    return self.rangeChoice == "from_esc" and self.escTake and self.escTake.saved and true
-      or self.rangeChoice == "esc_link" and self.rangeNeedsVerification or false
+    local motor, take = self.data.motor_config, self.escTake
+    return self.step == 12 and motor ~= nil and motor.motor_pwm_protocol == 0 and self.rangeChoice == "from_esc" and take ~= nil
+      and take.saved ~= nil and not self:rangeConfirmed() and self:escFamily() ~= nil and self:escGovernorMode() ~= 4
+      and self.data.esc_sensor_config.half_duplex == 1 and self:hasPort(1024)
   end
   -- What only the ESC telemetry step needs is loaded with its first use there, not with every visit.
   local step
@@ -152,8 +153,15 @@ function M.attach(w, params, status)
   function w:escReleaseStep() step = nil end
   -- Runs after load/scene construction, never from the page's build path.
   function w:escTick()
-    if self.overview or self.step ~= 11 and not self:escRangeOwed() then return end
-    if self.step == 11 then self:escCheckWatch() end
+    if self.overview then return end
+    if self:escRangeOwed() then
+      -- Until it answers, with a pause behind each try: Next and Back wait for a read.
+      if self.escBusy then self.escOwedAt = getTime(); return end
+      if not self:escLinkReady() or self.escOwedAt and getTime() - self.escOwedAt < 500 then return end
+      self.escOwedAt = getTime(); self:readEsc(); return true
+    end
+    if self.step ~= 11 then return end
+    self:escCheckWatch()
     if not self:escLinkReady() then return end
     if not self.escAttempted then self:readEsc(); return true end
   end

@@ -59,6 +59,8 @@ return function(w)
   end
   cards[#cards + 1] = w:cardDef(L.throttle, L.spinHint, rows, nil, "heliBladesOff")
   cards[#cards].meter=function() return math.max(-1,math.min(1,(output()-1000)/500-1)) end
+  -- The motor stays off until then, and the card says why. The read builds the cards anew when it succeeds.
+  if w:escRangeOwed() then cards[#cards].summary=L.spinReadEsc end
   w.validate = function() return w:ack("motorDirection") end
   cards[#cards + 1] = w:cardDef(L.motorDirection, L.motorDirectionHint, { w:check("motorDirection", L.directionCorrect) })
   return cards

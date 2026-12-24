@@ -5850,16 +5850,27 @@ return function(h)
     -- What was taken counts, not a number turned on the card afterwards.
     w.escTake.min=1130;restarted();check(w.rangeSource=="from_esc","S11 a number changed afterwards takes nothing back");w.escTake.min=1110
     -- Step 12 has the battery taken off to connect the motor, and all is read anew: the ESC is read again there, by itself.
-    local function reloaded() w.rangeSource,w.escAttempted=nil,nil;w.escParams.block=nil;w.motorTelemetryAt=nil;w.data.motor_telemetry=nil;w.message=L.ready;w.step=12;q.sent={} end
+    local function reloaded() w.rangeSource,w.escAttempted=nil,true;w.escParams.block=nil;w.motorTelemetryAt=nil;w.data.motor_telemetry=nil;w.message=L.ready;w.step=12;q.sent={};h.advance(600) end
+    local function awake() w.data.motor_telemetry={motors={{voltage=24000,temperature=400,rpm=0}}};w.motorTelemetryAt=getTime();w:escTick();settle(w) end
+    local function spinCard() local cards=step(w,"throttle");return cards[#cards-1] end
+    local function line(card) return type(card.summary)=="function" and card.summary() or card.summary end
     reloaded();check(findCard(step(w,"throttle"),L.fullThrottleTitle)==nil,"S12 the battery was off: no calibration of an ESC whose range was taken over")
     check(not w:canSpin(0),"S12 and no motor before it is confirmed again")
     w.pollIndex=2;w.lastPoll=nil;w:poll();settle(w);check(count(h.api("motor_telemetry").command)>0,"S12 it looks whether the ESC is back")
-    w.data.motor_telemetry={motors={{voltage=24000,temperature=400,rpm=0}}};w.motorTelemetryAt=getTime();w:escTick();settle(w)
-    check(w.rangeSource=="from_esc" and w:canSpin(0),"S12 read again by itself, the motor is free");eq(count(218),0,"S12 nothing is written to the ESC")
+    eq(line(spinCard()),L.spinReadEsc,"S12 and says what it waits for")
+    -- The ESC does not answer at first: it is asked again, after a pause.
+    h.setFailCommand(217);awake();h.setFailCommand(nil);check(w.rangeSource==nil and not w:canSpin(0),"S12 no answer: the motor stays locked")
+    check(findCard(step(w,"throttle"),L.fullThrottleTitle)==nil,"S12 no answer: still no calibration")
+    q.sent={};awake();eq(count(217),0,"S12 not asked again at once");h.advance(600);awake()
+    check(w.rangeSource=="from_esc" and w:canSpin(0),"S12 read again by itself, the motor is free");check(line(spinCard())~=L.spinReadEsc,"S12 and the line goes");eq(count(218),0,"S12 nothing is written to the ESC")
     -- The ESC holds another range now: then the calibration is on offer again.
     reloaded();local kept=w.escTake.zero;w.escTake.zero=kept+10
-    w.data.motor_telemetry={motors={{voltage=24000,temperature=400,rpm=0}}};w.motorTelemetryAt=getTime();w:escTick();settle(w)
+    w.card=2;awake()
     check(w.rangeSource==nil and findCard(step(w,"throttle"),L.fullThrottleTitle)~=nil,"S12 another range in the ESC: the calibration is offered")
+    check(w.card==1 and w.message==L.rangeChanged,"S12 from its first card, and said")
+    -- Where the ESC cannot be asked any more nothing waits for it.
+    w.escTake.zero=kept;w.escTake.saved={min=1110,max=1900};w.data.esc_sensor_config.half_duplex=0
+    check(findCard(step(w,"throttle"),L.fullThrottleTitle)~=nil,"S12 an ESC that cannot be asked: the calibration is offered");w.data.esc_sensor_config.half_duplex=1
     w.escTake.zero=kept;w.escTake.saved={min=1110,max=1900};w.step=11;w.data.motor_telemetry={motors={{voltage=24000,temperature=400,rpm=0}}}
     w.data.motor_config.minthrottle=1070;restarted();check(w.rangeSource==nil and not w:canSpin(0),"S11 another value in the flight controller takes it back")
     w=start(1110,790);step(w,"escTelemetry");w:takeEscRange();settle(w);eq(w.rangeSource,"from_esc","S11 control: taken again")

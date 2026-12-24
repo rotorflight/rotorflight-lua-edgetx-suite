@@ -85,6 +85,7 @@ local L = {
   escCheckOff = "@i18n(app.modules.helicopter_setup.escCheckOff)@",
   escCheckNoPort = "@i18n(app.modules.helicopter_setup.escCheckNoPort)@",
   escCheckWait = "@i18n(app.modules.helicopter_setup.escCheckWait)@",
+  spinReadEsc = "@i18n(app.modules.helicopter_setup.spinReadEsc)@",
   escCheckNone = "@i18n(app.modules.helicopter_setup.escCheckNone)@",
   escCheckSave = "@i18n(app.modules.helicopter_setup.escCheckSave)@",
   escCheckAgain = "@i18n(app.modules.helicopter_setup.escCheckAgain)@",
