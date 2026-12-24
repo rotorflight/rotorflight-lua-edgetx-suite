@@ -5935,6 +5935,7 @@ return function(h)
     check(not w.trial and w.message~=L.detected,"ALIGN and the wizard does not say Detected")
     w:back();runTo(w);eq(w.card,2,"ALIGN the card can be left")
     h.fixtures[0x5F13]=nil
+  end)
   -- Visits opened the way the Suite menu opens them. The cases above build a step's cards themselves; on
   -- this route the wizard's own tick builds every card, and with it runs every gate in front of them.
   local function menuSettle(w)
