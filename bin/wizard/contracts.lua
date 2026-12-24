@@ -5388,6 +5388,13 @@ return function(h)
       w.data.motor_telemetry.motors[1].voltage=24000
       check(not last.visible(),"S11 values arrive, castle "..tostring(castle)..": it is not")
     end
+    -- A restart is owed, as behind one that was not seen: no detection, no reading of the ESC. Both cards name the restart.
+    w=escWorld(9);w.data.motor_telemetry={motors={{voltage=0,temperature=0}}};w.rebootPending=true
+    local owing=step(w,"escTelemetry");local check11=owing[2]
+    eq(check11.summary(),L.escCheckSave,"S11 a restart is owed: the check names it, not the detection")
+    check(check11.rows[#check11.rows].visible() and check11.rows[#check11.rows].enabled(),"S11 and offers it")
+    eq(findCard(owing,L.escLink).summary,L.pendingRestart,"S11 so does the card of the ESC")
+    w.rebootPending=nil;check(step(w,"escTelemetry")[2].summary()~=L.escCheckSave,"S11 without one it does not")
     w=escWorld(9);h.fixtures[217]=h.api("esc_parameters_yge").simulatorResponse
     w:readEsc();w.message="other";settle(w);eq(w.message,"other","S11 a newer message stands");h.fixtures[217]=nil
     -- The mode that fits the governor needs no action, and says so; Off and Limit have no expectation.

@@ -287,7 +287,7 @@ return function(params, status)
     local block = s and s.block
     local function linkState()
       return w.escBusy and L.loading or w.escResultKey and L[w.escResultKey] or
-        not w:escLinkReady() and L.escLinkPrerequisite or w.escParams and w.escParams.block and L.ready
+        not w:escLinkReady() and (w.rebootPending and L.pendingRestart or L.escLinkPrerequisite) or w.escParams and w.escParams.block and L.ready
         or L.escLinkFailure
     end
     local stateText = linkState()
