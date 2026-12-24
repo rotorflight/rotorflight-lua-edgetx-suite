@@ -185,6 +185,7 @@ return function(params, status)
       [family.range.span] = expected.maxthrottle - expected.minthrottle}
     w.escBusy, w.escOperation, w.rangeSource, w.escFcWritten = true, "range", nil, nil
     w.escRangeExpected, w.escRangeChanges = expected, changes
+    w.message = w.L.saving
     w.escParams:write(changes, function(d, err) w:escResult(d, err) end, function(send)
       w:applyEdit(function()
         for key, value in pairs(expected) do w.data.motor_config[key] = value end

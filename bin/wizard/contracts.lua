@@ -5898,6 +5898,12 @@ return function(h)
     for _,m in ipairs(q.sent) do if m.command==222 then fc=fc+1 elseif m.command==218 then esc=esc+1 end end
     eq(fc,1,"S11 control: the range went to the flight controller");eq(esc,0,"S11 a range it did not keep is not sent to the ESC")
     eq(w.message,L.escNotDone,"S11 a range that was not kept is not called saved")
+    -- The ESC stops answering before the write: the line says so, and what stood there before does not stay.
+    w=escWorld(9);escRead(w,h.api("esc_parameters_yge").simulatorResponse)
+    w.rangeChoice,w.escRangeDraft="esc_link",{minthrottle=1100,maxthrottle=1950};q.sent={};w.message=L.escReadDone
+    h.setFailCommand(217);w:useEscRange();eq(w.message,L.saving,"S11 the range write says that it works");settle(w);h.setFailCommand(nil)
+    for _,m in ipairs(q.sent) do check(m.command~=222 and m.command~=218,"S11 an ESC that does not answer: nothing is written") end
+    eq(w.message,L.escNotDone,"S11 the old line does not stay after a range write that failed")
     h.fixtures[217]=nil
   end)
   case("S11.yge-range-transaction",function()
@@ -5965,7 +5971,12 @@ return function(h)
     eq(w.escResultKey,"escVerified","S11 acknowledged battery cycle verifies mode")
     w.escRangeDraft={minthrottle=1110,maxthrottle=1940}
     h.fixtures[218]=function() return {} end
+    q.sent={}
     w:useEscRange();settle(w)
+    -- Stored in the flight controller first, then written to the ESC: a power cut in between leaves the ESC as it was.
+    local order={}
+    for _,m in ipairs(q.sent) do if m.command==222 or m.command==250 or m.command==131 or m.command==218 then order[#order+1]=m.command end end
+    eq(table.concat(order," "),"222 250 131 218","S11 the range is stored and read back before the ESC gets it")
     check(w.rangeSource==nil and w.escParams.changes~=nil,"S11 unmatched range readback cannot authorize spin")
     eq(w.escResultKey,"escRestart","S11 unmatched range requests battery restart")
     eq(w.message,L.escRestart,"S11 and asks for it in the status line")
