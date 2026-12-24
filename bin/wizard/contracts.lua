@@ -5863,7 +5863,11 @@ return function(h)
     check(w.escOwedAt==getTime() or getTime()-w.escOwedAt<100,"S12 the pause starts when the try has ended");check(w.cards==shown,"S12 a try that failed builds nothing anew")
     check(w.message~=L.escNotDone and w.message~=L.loading,"S12 and points to no card this step does not have")
     check(findCard(step(w,"throttle"),L.fullThrottleTitle)==nil,"S12 no answer: still no calibration")
-    q.sent={};awake();eq(count(217),0,"S12 not asked again at once");h.advance(600);awake()
+    q.sent={};awake();eq(count(217),0,"S12 not asked again at once")
+    -- The same pause where a write to the ESC is still to be confirmed.
+    local changes=w.escParams.changes;w.escParams.changes={governor=99};h.advance(600);awake();q.sent={};awake()
+    eq(count(217),0,"S12 nor behind a write that is not confirmed yet");w.escParams.changes,w.escParams.restart,w.escResultKey=changes,nil,nil
+    h.advance(600);awake()
     check(w.rangeSource=="from_esc" and w:canSpin(0),"S12 read again by itself, the motor is free");check(line(spinCard())~=L.spinReadEsc,"S12 and the line goes");eq(count(218),0,"S12 nothing is written to the ESC")
     -- The ESC holds another range now: then the calibration is on offer again.
     reloaded();local kept=w.escTake.zero;w.escTake.zero=kept+10

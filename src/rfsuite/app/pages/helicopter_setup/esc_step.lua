@@ -46,7 +46,7 @@ return function(params, status)
     if w.beforeStatusWait == L.loading or w.beforeStatusWait == L.saving then w.beforeStatusWait = text end
   end
   function S.escResult(w, block, err)
-    w.escBusy = nil
+    w.escBusy, w.escOwedAt = nil, getTime()
     if err then w:log("warn", "ESC %s not confirmed: %s", tostring(w.escOperation), err)
     elseif w.logInfo then w:log("info", "ESC %s confirmed", tostring(w.escOperation)) end
     w.escResultKey = err and "escLinkFailure" or "escVerified"
