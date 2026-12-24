@@ -66,7 +66,7 @@ function M.wakeup(args)
     session.governorFeature = nil
   end
   session.governor_config = kept
-  if kept then Origin.unconfirm(session, "governor_config") end
+  if kept then Origin.unconfirm(session, "governor_config", link, Log) end
   local function dropStood()
     if session.governor_config ~= kept then return end
     session.governor_config, session.governorMode, session.governorFeature = nil, nil, nil

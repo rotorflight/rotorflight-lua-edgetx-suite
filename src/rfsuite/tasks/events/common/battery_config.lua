@@ -56,7 +56,7 @@ function M.wakeup(args)
   -- proven to be this one's own (lib/read_origin.lua): then it stays until the answer, so that a model armed
   -- before that flies on it.
   if Origin and Origin.own(session, "battery_config", link) then
-    Origin.unconfirm(session, "battery_config")
+    Origin.unconfirm(session, "battery_config", link, Log)
   else
     session.battery_config = nil
   end

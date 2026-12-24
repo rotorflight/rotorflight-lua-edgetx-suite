@@ -63,7 +63,7 @@ function M.wakeup()
   -- proven to be this one's own (lib/read_origin.lua): then it stays until the answer, so that a model armed
   -- before that flies on it.
   if Origin and Origin.own(session, "smartfuel_config", link) then
-    Origin.unconfirm(session, "smartfuel_config")
+    Origin.unconfirm(session, "smartfuel_config", link, Log)
   else
     session.smartfuel_config = nil
   end

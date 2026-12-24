@@ -16,6 +16,7 @@
 --   lost      no answer for the same one: the old settings stay, and the battery's are asked for again;
 --   refused   answered, but not with the settings: the old ones go;
 --   again     the connect tasks run again on the same link: the fresh battery table is the one that is read;
+--   log       a debug line per value kept and one for what the session's end drops, none on the passes between;
 --   page      what a page has read stays, and a governor page sees that the board was read again.
 -- A pass stopped by the instruction limit: bin/msp/verify_settings_origin_stops.lua.
 --
@@ -258,6 +259,35 @@ for _, gap in ipairs({ 3, 10, 18 }) do
       check(missing() == "", "short gap: " .. gap / 10 .. " s, then a flight, a loss, armed again: the settings are there", missing())
     end
   end
+end
+
+-- Counted where the lines are handed to the logger, whatever its level lets through.
+do
+  connect()
+  local Log = _G.rfsuite.require("lib/log.lua")
+  local emitf, lines = Log.emitf, {}
+  Log.emitf = function(tag, level, fmt, ...)
+    if tag == "rfsuite.tasks.origin" then lines[#lines + 1] = level .. " " .. string.format(fmt, ...) end
+    return emitf(tag, level, fmt, ...)
+  end
+  run(300)
+  check(#lines == 0, "log: nothing while the link stands", table.concat(lines, "; "))
+  lose(60)
+  back("A")
+  for _, cmd in ipairs({ BATTERY, FUEL, GOVERNOR }) do w.mute[cmd] = true end
+  run(20)
+  run(1400, through)
+  run(300)
+  local kept = {}
+  for _, line in ipairs(lines) do kept[#kept + 1] = string.match(line, "^debug (%S+) kept while it is read again: read on an earlier link, same id$") end
+  table.sort(kept)
+  check(#lines == 3 and table.concat(kept, " ") == "battery_config governor_config smartfuel_config", "log: one line per value kept", table.concat(lines, "; "))
+  lose(60)
+  back("B")
+  run(60)
+  check(lines[4] == "debug session ends, kept without an answer and dropped: battery_config smartfuel_config governor_config" and lines[5] == nil,
+    "log: one line for what the end of the session drops", table.concat(lines, "; ", 4))
+  Log.emitf = emitf
 end
 
 finish()

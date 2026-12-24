@@ -10,6 +10,12 @@
 
 local M = {}
 
+-- Written behind what it reports, so that a call stopped here has done its work. Only where a read starts on a
+-- kept value and where a session ends with one: nothing on an ordinary pass.
+local function say(log, fmt, ...)
+  if type(log) == "table" and type(log.emitf) == "function" then pcall(log.emitf, "rfsuite.tasks.origin", "debug", fmt, ...) end
+end
+
 function M.note(session, key, value, link)
   local from = session.readFrom
   if type(from) ~= "table" then
@@ -34,9 +40,11 @@ end
 
 --- A read has started and `own` kept the value: until the answer replaces it, nothing on this link has
 --- confirmed it.
-function M.unconfirm(session, key)
+function M.unconfirm(session, key, link, log)
   local from = stamp(session, key)
-  if from then from.unconfirmed = true end
+  if not from then return end
+  from.unconfirmed = true
+  say(log, "%s kept while it is read again: %s", key, from.link == link and "read on this link" or "read on an earlier link, same id")
 end
 
 --- Whether the value is one that was kept and whose read has brought no answer.
@@ -47,12 +55,20 @@ end
 
 --- The session ends: what was kept without an answer goes with it. The next flight controller can be another one,
 --- and may be armed before its own read starts.
-function M.endSession(session)
-  if M.isUnconfirmed(session, "battery_config") then session.battery_config = nil end
-  if M.isUnconfirmed(session, "smartfuel_config") then session.smartfuel_config = nil end
-  if M.isUnconfirmed(session, "governor_config") then
+function M.endSession(session, log)
+  -- Each goes right behind its own check: a call stopped on the way is not made again.
+  local battery = M.isUnconfirmed(session, "battery_config")
+  if battery then session.battery_config = nil end
+  local fuel = M.isUnconfirmed(session, "smartfuel_config")
+  if fuel then session.smartfuel_config = nil end
+  local governor = M.isUnconfirmed(session, "governor_config")
+  if governor then
     session.governorMode, session.governorFeature = nil, nil
     session.governor_config = nil
+  end
+  if battery or fuel or governor then
+    say(log, "session ends, kept without an answer and dropped:%s%s%s", battery and " battery_config" or "",
+      fuel and " smartfuel_config" or "", governor and " governor_config" or "")
   end
 end
 

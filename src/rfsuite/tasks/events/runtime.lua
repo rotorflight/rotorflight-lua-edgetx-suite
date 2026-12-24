@@ -179,7 +179,7 @@ end
 -- still open has no honest end to it and goes with them.
 local function endSession(session, strict)
   session.flightcount = 0
-  if Origin then Origin.endSession(session) end
+  if Origin then Origin.endSession(session, Log) end
   -- A flight controller that answered the Tune Advisor with "no such command" is asked again on
   -- the next connection: it may have been flashed in between.
   -- And a flight it saved is no longer taken to be held by the board's next reading: a fresh pack
