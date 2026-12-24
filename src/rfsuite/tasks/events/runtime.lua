@@ -33,6 +33,9 @@ local TuneCapture = nil
 -- The battery configuration re-ask (tasks/events/battery_config_reask.lua), loaded only once a
 -- connect has finished without that configuration. See driveBatteryReask.
 local BatteryReask = nil
+-- The read of the cell count the flight controller detected (tasks/events/pack_cells_read.lua), loaded
+-- only while a count is a guess. See drivePackCellsRead.
+local PackCellsRead = nil
 
 -- Per-category task runners cache will be stored at `_G.rfsuite.tasks.events`
 local function ensureEventRunner(name)
@@ -191,6 +194,9 @@ local function endSession(session)
   if FlightRecord and type(FlightRecord.reset) == "function" then
     pcall(FlightRecord.reset)
   end
+  -- The cell count belongs to the pack, and a new link may be a new pack.
+  if PackCellsRead then PackCellsRead.stop() end
+  PackCellsRead, session.boardCells, session.boardCellsWanted = nil, nil, nil
 end
 
 -- A flight kept across a link loss that did not go on: what the disconnect and the connect edge
@@ -505,6 +511,34 @@ local function driveBatteryReask(t, mspState)
       pcall(Log.emit, "rfsuite.events", "battery_config_reask.wakeup error: " .. tostring(err), "error")
     end
   end
+end
+
+-- Reads the flight controller's own cell count while lib/pack_cells.lua had to guess one. Called where the
+-- battery configuration's re-ask is, so never while armed and never beside the connect tasks, but not
+-- ended by the first arm: a craft armed before the answer flies on the guess, and its next flight need
+-- not. A model whose count is known costs two table lookups.
+local function drivePackCellsRead(t, mspState)
+  local session = _G.rfsuite and _G.rfsuite.session
+  if type(session) ~= "table" then return end
+  if not session.boardCellsWanted or session.boardCells then
+    if PackCellsRead then
+      PackCellsRead.stop()
+      PackCellsRead = nil
+      if Log then pcall(Log.emitf, "rfsuite.events", "trace", "cell count %s; its read released", tostring(session.boardCells)) end
+    end
+    return
+  end
+  if not (mspState and mspState.queue) then return end
+  if not PackCellsRead then
+    PackCellsRead = loadPlain("tasks/events/pack_cells_read.lua") or nil
+    if Log then
+      pcall(Log.emitf, "rfsuite.events", PackCellsRead and "trace" or "warn", "cell count is a guess; its read %s",
+        PackCellsRead and "loaded" or "failed to load")
+    end
+    return
+  end
+  local ok, err = pcall(PackCellsRead.wakeup, t, mspState.queue, loadPlain)
+  if not ok and Log then pcall(Log.emit, "rfsuite.events", "pack_cells_read.wakeup error: " .. tostring(err), "error") end
 end
 
 -- The craft armed: the re-ask ends for the rest of this link, whether or not it had started. A
@@ -849,6 +883,7 @@ function Events.wakeup(carry)
         elseif not onconnectActive then
           -- Not on the pass the chain finished: that pass has just run the GC above.
           driveBatteryReask(t, mspState)
+          drivePackCellsRead(t, mspState)
         end
       end
     elseif armed then

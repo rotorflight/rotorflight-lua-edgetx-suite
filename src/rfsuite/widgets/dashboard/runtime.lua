@@ -4321,6 +4321,9 @@ local function armFlagsRefused(value)
   return true
 end
 
+-- Inside this block, not at the top of the file: the chunk is close to Lua's limit of 200 locals.
+local PackCells = requireModule("lib/pack_cells.lua")
+
 readTelemetry = function(state, audioState)
   if not (Sensors and type(Sensors.getValue) == "function") then return end
   telemetryTarget = state
@@ -4456,60 +4459,25 @@ readTelemetry = function(state, audioState)
     setField("voltage", voltageValue)
   end
 
-  -- Where the count in use came from, kept beside it: "sensor", "config" or "voltage". A count
-  -- from the voltage is a guess; the last count the sensor gave is kept across connections
-  -- (`cellSensorCount`, forgotten when a wait for it runs out), and a guess that differs from it
-  -- holds the gate's first opening for the sensor's answer (updateVoltageThemeConfig). Logged when the count or its source changes,
-  -- never per pass.
+  -- Where the count in use came from is kept beside it: "sensor", "config", "board" or "voltage"
+  -- (lib/pack_cells.lua). A count from the voltage is a guess; the last count the sensor gave is kept
+  -- across connections (`cellSensorCount`, forgotten when a wait for it runs out), and a guess that
+  -- differs from it holds the gate's first opening for the sensor's answer (updateVoltageThemeConfig).
+  -- Logged when the count or its source changes, never per pass.
   local cellsBefore, cellSourceBefore = state.batteryCellCount, state.batteryCellSource
-  local batteryCellCountValue = getSensor("battery_cell_count")
-  if type(batteryCellCountValue) == "number" and batteryCellCountValue > 0 then
-    setField("batteryCellCount", roundInt(batteryCellCountValue, state.batteryCellCount or 0))
-    state.batteryCellSource = "sensor"
-    state.cellSensorCount = state.batteryCellCount
-  elseif type(voltageValue) == "number" and voltageValue > 0 then
-    local session = type(_G) == "table" and _G.rfsuite and _G.rfsuite.session or nil
-    local batteryConfig = session and (session.batteryConfig or session.battery_config) or nil
-    -- A cell count configured on the flight controller is the count it latches when it detects
-    -- the pack (rotorflight-firmware `batteryUpdatePresence`), so it is taken as it is rather than
-    -- guessed from the voltage: while the cell count sensor still reads 0 after a pack is plugged
-    -- in, and on a model that carries no such sensor. lib/audio.lua and the flight record read the
-    -- same field first for the same question. A count of 0 is the board detecting it itself.
-    local configuredCells = tonumber(batteryConfig and batteryConfig.batteryCellCount)
-    if configuredCells and configuredCells > 0 then
-      setField("batteryCellCount", roundInt(configuredCells, state.batteryCellCount or 0))
-      state.batteryCellSource = "config"
-    else
-      -- Otherwise infer it from the battery config's max cell voltage. A voltage below half a
-      -- cell is not a 1S pack but no pack at all -- a meter with nothing on it, or a pack that is
-      -- gone -- so it never sets a count. A count already held is kept then: it is the count of
-      -- the pack that was there, which is still the best fact about the pack that is gone.
-      local maxCellVoltage = normalizeCellVoltage(batteryConfig and batteryConfig.vbatmaxcellvoltage, 4.2)
-
-      local inferredCells = math.floor((voltageValue / maxCellVoltage) + 0.5)
-      if inferredCells > 0 then
-        local existingCells = tonumber(state.batteryCellCount)
-        if not existingCells or existingCells <= 0 then
-          setField("batteryCellCount", inferredCells)
-          state.batteryCellSource = "voltage"
-        else
-          local perCell = voltageValue / existingCells
-          -- Reconnect-safe: replace stale cell count if implied per-cell voltage is implausible.
-          if perCell < 2.5 or perCell > 4.5 then
-            setField("batteryCellCount", inferredCells)
-            state.batteryCellSource = "voltage"
-          end
-        end
-      end
-    end
-  end
+  local cells, cellSource = PackCells.resolve(getSensor("battery_cell_count"), voltageValue, cellsBefore,
+    cellSourceBefore, state.armed == true)
+  setField("batteryCellCount", cells)
+  state.batteryCellSource = cellSource
+  if cellSource == "sensor" then state.cellSensorCount = cells end
   if (state.batteryCellCount ~= cellsBefore or state.batteryCellSource ~= cellSourceBefore) and Log then
     if state.batteryCellSource == "voltage" then
       Log.emitf("rfsuite.widget", "debug", "cell count guessed from the pack voltage: %s (%s V, %s before)",
         tostring(state.batteryCellCount), tostring(voltageValue), tostring(cellsBefore))
     else
       Log.emitf("rfsuite.widget", "debug", "cell count from the %s: %s (%s before)",
-        state.batteryCellSource == "sensor" and "cell count sensor" or "flight controller's battery config",
+        state.batteryCellSource == "sensor" and "cell count sensor"
+          or state.batteryCellSource == "board" and "flight controller" or "flight controller's battery config",
         tostring(state.batteryCellCount), tostring(cellsBefore))
     end
   end
@@ -4888,10 +4856,8 @@ function Runtime.new(zone, options)
     end
 
     local voltage = tonumber(state and state.voltage)
-    local maxCellVoltage = normalizeCellVoltage(batteryConfig and batteryConfig.vbatmaxcellvoltage, 4.2)
-    -- The same rule as readTelemetry's: a voltage below half a cell gives no count.
-    if type(voltage) == "number" and voltage > 0 and maxCellVoltage > 0 then
-      local implied = math.floor((voltage / maxCellVoltage) + 0.5)
+    if type(voltage) == "number" and voltage > 0 then
+      local implied = requireModule("lib/pack_cells.lua").guess(voltage, batteryConfig)
       if implied > 0 then return implied, true end
     end
 

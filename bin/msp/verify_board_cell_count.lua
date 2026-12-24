@@ -1,0 +1,387 @@
+-- Whether a pack that is not full gets the right cell count, and the low-voltage alert the right line.
+-- Offline, from the repository root:
+--
+--   lua5.3 bin/msp/verify_board_cell_count.lua [--verbose]
+--
+-- The real dashboard runtime (and once the real tool) is driven against the flight controller stub, which
+-- here is set to detect the cells itself and does so by the firmware's rule (rotorflight-firmware
+-- src/main/sensors/battery.c, batteryUpdatePresence): the first count whose range between lowest and
+-- highest cell voltage holds the pack voltage, 1 where none does, 0 without a pack, and never while armed.
+-- It reports that count in MSP_BATTERY_STATE (command 130). The model has no cell count sensor unless a
+-- case says so. The alert is the one of lib/audio.lua, on the count the dashboard found.
+--
+-- Exit status: 0 green, 1 failed expectations.
+
+local verbose = arg[1] == "--verbose"
+local ROOT = "."
+local Stubs = assert(loadfile(ROOT .. "/bin/accounting/stubs/edgetx.lua"))()
+local FC = assert(loadfile(ROOT .. "/bin/accounting/stubs/fc.lua"))()
+local API_DIR = ROOT .. "/src/rfsuite/tasks/msp/api"
+local CMD_CONFIG, CMD_STATE = 32, 130
+
+local failures, checks = 0, 0
+local function check(ok, label, detail)
+  checks = checks + 1
+  if not ok then failures = failures + 1 end
+  if not ok or verbose then print((ok and "ok   " or "FAIL ") .. label .. "  (" .. tostring(detail) .. ")") end
+end
+
+local API_FILES = {}
+do
+  local p = io.popen('ls -1 "' .. API_DIR .. '"')
+  for line in p:lines() do
+    if string.sub(line, -4) == ".lua" then API_FILES[#API_FILES + 1] = line end
+  end
+  p:close()
+  table.sort(API_FILES)
+end
+
+-- The flight controller: `cv` the pack in hundredths of a volt, `count` what it has latched.
+local w = nil
+local AUTO = { 1, 2, 3, 4, 5, 6, 7, 8, 10, 12 }
+local function boardCount(cv, min, max)
+  for _, n in ipairs(AUTO) do
+    if cv >= n * min and cv <= n * max then return n end
+  end
+  return 1
+end
+local function boardPass(armed)
+  if armed then return end
+  if w.cv < 300 then
+    w.count = 0
+  elseif w.count == 0 and w.cycle >= w.detectFrom then
+    w.count = w.configured > 0 and w.configured or boardCount(w.cv, 330, w.max)
+  end
+end
+
+local frameId = 0
+local function pushFrame(armed)
+  frameId = (frameId + 1) & 0xFF
+  Stubs.pushFrame(0x88, { 0xEA, 0xC8, frameId, 0x10, 0x11, (w.cv >> 8) & 0xFF, w.cv & 0xFF, 0x12, 0x02, armed and 1 or 0 })
+end
+
+local function requestCommand(payload)
+  local status = payload[3]
+  if status == nil or (status & 0x10) == 0 then return nil end
+  if ((status >> 5) & 0x03) == 3 then return (payload[4] or 0) | ((payload[5] or 0) << 8) end
+  return (payload[5] or 0) | ((payload[6] or 0) << 8)
+end
+
+-- opts: max (highest cell voltage, hundredths), configured, sensor (a cell count sensor), silent (130 is
+-- never answered), detectFrom (the cycle from which the board counts), byte (answer this count instead).
+local function newWorld(opts)
+  Stubs.clearCard()
+  Stubs.install(ROOT)
+  FC.install(Stubs)
+  Stubs.reset()
+  FC.reset()
+  if opts.tool then Stubs.installTool() end
+  FC.loadReplies(API_DIR, API_FILES)
+  frameId = 0
+  w = { cycle = 0, cv = 0, count = 0, asked = {}, max = opts.max or 430, configured = opts.configured or 0,
+    detectFrom = opts.detectFrom or 0, sensor = opts.sensor, silent = opts.silent, byte = opts.byte }
+
+  local config = { table.unpack(FC.replies[CMD_CONFIG]) }
+  config[3] = w.configured
+  for i = 28, 33 do config[i] = w.configured end
+  for i = 1, #config - 1 do
+    -- 420 stands for the highest cell voltage only.
+    if config[i] == 164 and config[i + 1] == 1 then config[i], config[i + 1] = w.max & 0xFF, w.max >> 8 end
+  end
+  FC.dynamicReply = function(cmd)
+    if cmd == CMD_CONFIG then return config end
+    if cmd == CMD_STATE then
+      local n = w.byte or w.count
+      return { n == 0 and 3 or 0, n, 136, 19, 0, 0, w.cv & 0xFF, w.cv >> 8, 0, 0, 100, 0 }
+    end
+  end
+
+  local publish = _G.setTelemetryValue
+  local written = {}
+  _G.setTelemetryValue = function(id, sub, instance, value, unit, prec, name)
+    if type(name) == "string" and name ~= "" then
+      Stubs.sensors[name] = value
+      written[name] = true
+    end
+    return publish(id, sub, instance, value, unit, prec, name)
+  end
+  _G.getSourceValue = function(name)
+    local v = Stubs.sensors[name]
+    if v == nil then return nil end
+    return v, written[name] == true
+  end
+  w.forget = function() for k in pairs(written) do written[k] = nil end end
+  w.current = function(name) written[name] = true end
+
+  local fcPush = Stubs.onPush
+  Stubs.onPush = function(frameType, payload)
+    if (frameType == 0x7A or frameType == 0x7C) and requestCommand(payload) == CMD_STATE then
+      w.asked[#w.asked + 1] = { cycle = w.cycle, armed = w.armed }
+      if w.silent then return true end
+    end
+    return fcPush(frameType, payload)
+  end
+end
+
+local function newWidget()
+  local runtime = assert(loadfile(ROOT .. "/src/rfsuite/widgets/dashboard/runtime.lua"))()
+  return runtime.new({ x = 0, y = 0, w = 800, h = 458 }, {})
+end
+
+-- One host pass, 0.1 s. `armed` nil is the link down.
+local function pass(widget, armed)
+  w.cycle = w.cycle + 1
+  w.armed = armed == true
+  Stubs.tick()
+  boardPass(armed)
+  if w.sensor then
+    Stubs.sensors["Cel#"] = w.count
+    w.current("Cel#")
+  end
+  local rssi = _G.getRSSI
+  if armed ~= nil then pushFrame(armed) else _G.getRSSI = function() return 0, 45, 42 end end
+  widget.background(widget)
+  _G.getRSSI = rssi
+end
+local function passes(n, widget, armed)
+  for _ = 1, n do pass(widget, armed) end
+end
+
+-- lib/audio.lua on the dashboard's voltage, count and source, with everything off but the alert; the
+-- *Pack Not Full* verdict is taken either way.
+local function newEars()
+  return {
+    preferences = { audio_events = {
+      voltage_alert = true, governor_state = false, arming_flags = false, model_announcement = false,
+      pid_profile = false, rate_profile = false, battery_profile = false, pack_not_full = false,
+      main_power = false, smartfuel = false, initial_fuel = false,
+    } },
+    state = { armedSeen = true }, audioState = {},
+  }
+end
+local OPTS = { log = function() end }
+local function hear(ears, widget, armed)
+  local Audio = _G.rfsuite.require("lib/audio.lua")
+  ears.state.voltage, ears.state.armed = w.cv / 100, armed
+  ears.state.batteryCellCount, ears.state.batteryCellSource = widget.state.batteryCellCount, widget.state.batteryCellSource
+  Audio.process(ears, OPTS)
+  return Audio.packVerdict(ears.audioState)
+end
+
+-- Arms and lets the pack fall by 0.1 V a second until the alert is made: the pack voltage then, in volts.
+local function alertAt(widget, ears)
+  _G.__rfsuiteLastLowVoltageAt = nil
+  for _ = 1, 40 do pass(widget, true) hear(ears, widget, true) end
+  while w.cv > 900 do
+    w.cv = w.cv - 1
+    pass(widget, true)
+    hear(ears, widget, true)
+    if (tonumber(_G.__rfsuiteLastLowVoltageAt) or 0) > 0 then return w.cv / 100 end
+  end
+  return 0
+end
+
+local function guessOf(cv, max) return math.floor(cv / max + 0.5) end
+
+-- A pack plugged in, connected for 40 s, flown until the alert.
+local function flight(label, cells, perCell, opts, expect)
+  opts = opts or {}
+  newWorld(opts)
+  local widget, ears = newWidget(), newEars()
+  local plug = math.floor(cells * perCell * 100 + 0.5)
+  w.cv = plug
+  passes(380, widget, false)
+  local verdict
+  for _ = 1, 20 do
+    pass(widget, false)
+    verdict = hear(ears, widget, false)
+  end
+  local count, asked = widget.state.batteryCellCount, #w.asked
+  local at = alertAt(widget, ears)
+  label = string.format("%s: %dS at %.2f V", label, cells, perCell)
+  local said = string.format("count %s from %s, verdict %s, alert at %.2f V = %.2f V per cell, %d asked",
+    tostring(count), tostring(widget.state.batteryCellSource), tostring(verdict), at, at / cells, asked)
+  check(count == expect.count, label .. ": count " .. expect.count, said)
+  check(verdict == expect.notFull, label .. ": not-full verdict " .. tostring(expect.notFull), said)
+  -- The line of that count, less the two seconds the alert waits under it.
+  local line = expect.count * 3.5
+  check(at <= line and at >= line - 0.25, label .. ": alert at the line of that count", said)
+  -- Never later than the guess would have made it.
+  check(at >= guessOf(plug, w.max) * 3.5 - 0.25, label .. ": alert not later than by the guess", said)
+  if expect.asked then check(asked == expect.asked, label .. ": requests " .. expect.asked, said) end
+  for _, a in ipairs(w.asked) do
+    if a.armed then check(false, label .. ": asked while armed", said) break end
+  end
+  return widget, ears
+end
+
+-- What the issue is about, and full packs beside it.
+flight("detected", 6, 3.90, {}, { count = 6, notFull = true, asked = 1 })
+flight("detected", 12, 4.10, {}, { count = 12, notFull = false, asked = 1 })
+flight("detected", 12, 3.80, {}, { count = 12, notFull = true, asked = 1 })
+flight("detected", 6, 4.18, {}, { count = 6, notFull = false, asked = 1 })
+flight("detected, 4.20 V highest", 6, 3.80, { max = 420 }, { count = 6, notFull = true, asked = 1 })
+-- Known counts ask nothing.
+flight("sensor", 6, 3.90, { sensor = true }, { count = 6, notFull = true, asked = 0 })
+flight("configured", 6, 3.90, { configured = 6 }, { count = 6, notFull = true, asked = 0 })
+-- The board counts a pack late: asked again until it has.
+do
+  local widget = flight("counted late", 6, 3.90, { detectFrom = 250 }, { count = 6, notFull = true })
+  check(#w.asked >= 2 and #w.asked <= 8, "counted late: asked again, with growing pauses", #w.asked)
+  check(widget.state.batteryCellSource == "board", "counted late: the source is the board", widget.state.batteryCellSource)
+end
+-- No answer, or 1 because the pack is above every range: as before, by the guess, and no verdict on it.
+flight("not answered", 6, 3.90, { silent = true }, { count = 5 })
+flight("above every range", 12, 4.35, {}, { count = 12 })
+flight("a count of 1", 6, 3.90, { byte = 1 }, { count = 5 })
+
+-- The requests that are never answered grow apart, one at a time.
+do
+  newWorld({ silent = true })
+  local widget = newWidget()
+  w.cv = 2340
+  passes(3000, widget, false)
+  local grows, last = #w.asked >= 4, 0
+  for i = 2, #w.asked do
+    local gap = w.asked[i].cycle - w.asked[i - 1].cycle
+    if gap + 2 < last then grows = false end
+    last = gap
+  end
+  check(grows and #w.asked <= 12, "not answered: five minutes of growing pauses", #w.asked)
+end
+
+-- Armed before the answer: the guess stands, no verdict in the air, and the landing brings the count.
+do
+  newWorld({ silent = true })
+  local widget, ears = newWidget(), newEars()
+  w.cv = 2340
+  for _ = 1, 400 do pass(widget, false) hear(ears, widget, false) end
+  w.silent = false
+  local before, verdict = #w.asked, nil
+  for _ = 1, 700 do pass(widget, true) verdict = hear(ears, widget, true) end
+  check(#w.asked == before and verdict == nil, "armed first: nothing asked in the air, no verdict", #w.asked - before)
+  for _ = 1, 700 do pass(widget, false) verdict = hear(ears, widget, false) end
+  check(widget.state.batteryCellCount == 6, "armed first: the landing brings the count", widget.state.batteryCellCount)
+  check(verdict == nil, "armed first: no verdict on the flown pack", verdict)
+end
+
+-- The flight controller stays on through a pack change (a backup supply): each pack gets its own count.
+do
+  newWorld({})
+  local widget = newWidget()
+  for _, pack in ipairs({ { 6, 390 }, { 12, 395 }, { 8, 410 }, { 6, 410 }, { 5, 395 }, { 6, 380 } }) do
+    w.cv = 0
+    passes(50, widget, false)
+    w.cv = pack[1] * pack[2]
+    passes(w.cycle < 100 and 400 or 100, widget, false)
+    check(widget.state.batteryCellCount == pack[1] and widget.state.batteryCellSource == "board",
+      "pack change: " .. pack[1] .. "S", tostring(widget.state.batteryCellCount) .. " " .. tostring(widget.state.batteryCellSource))
+  end
+end
+
+-- The link goes with the pack: the next pack is counted anew. Lost and back in flight, the count stays,
+-- also under a sag that would make the guess another one.
+do
+  newWorld({})
+  local widget = newWidget()
+  w.cv = 12 * 395
+  passes(400, widget, false)
+  check(widget.state.batteryCellCount == 12, "next link: first pack 12S", widget.state.batteryCellCount)
+  passes(60, widget, nil)
+  w.forget()
+  w.cv, w.count = 6 * 390, 0
+  passes(400, widget, false)
+  check(widget.state.batteryCellCount == 6, "next link: second pack 6S", widget.state.batteryCellCount)
+  passes(100, widget, true)
+  passes(40, widget, nil)
+  w.forget()
+  w.cv = 6 * 340
+  local held = true
+  for _ = 1, 200 do
+    pass(widget, true)
+    if _G.rfsuite.session.boardCells ~= 6 then held = false end
+  end
+  check(held and widget.state.batteryCellCount == 6, "link back in flight: the count stays", widget.state.batteryCellCount)
+  -- Back armed on a link that is a new session: no count in the air, the guess, and no request.
+  local before = #w.asked
+  passes(60, widget, false)
+  passes(60, widget, nil)
+  w.forget()
+  w.cv = 6 * 370
+  passes(200, widget, true)
+  check(widget.state.batteryCellCount == guessOf(w.cv, w.max) and #w.asked == before,
+    "new link while armed: the guess, nothing asked", widget.state.batteryCellCount)
+end
+
+-- The helper by itself: over every pack, voltage and range, a count it takes from the flight controller is
+-- never under the guess, so the alert never comes later for it.
+do
+  local chunk = loadfile(ROOT .. "/src/rfsuite/lib/pack_cells.lua")
+  local ok, seen, refused, lower = chunk ~= nil, 0, 0, 0
+  if chunk then
+    local PackCells = chunk()
+    for _, max in ipairs({ 410, 420, 430, 435, 440 }) do
+      for cells = 1, 14 do
+        for cell = 330, 440, 5 do
+          local cv = cells * cell
+          _G.rfsuite = { session = { battery_config = { batteryCellCount = 0, vbatmaxcellvoltage = max } } }
+          local master = PackCells.guess(cv / 100, _G.rfsuite.session.battery_config)
+          _G.rfsuite.session.boardCells = boardCount(cv, 330, max)
+          local count, source = PackCells.resolve(nil, cv / 100, 0, nil, false)
+          seen = seen + 1
+          if source ~= "board" then refused = refused + 1 end
+          if count < master then lower = lower + 1 end
+        end
+      end
+    end
+    ok = lower == 0 and refused > 0 and refused < seen
+  end
+  check(ok, "sweep: never under the guess", string.format("%d cases, %d refused, %d lower", seen, refused, lower))
+end
+
+-- The tool: the same count and source from the same file.
+do
+  newWorld({ tool = true })
+  local function find(fn, wanted, seen)
+    seen = seen or {}
+    if seen[fn] then return nil end
+    seen[fn] = true
+    for i = 1, 200 do
+      local name, value = debug.getupvalue(fn, i)
+      if not name then break end
+      if name == wanted then return value end
+      if type(value) == "function" then
+        local found = find(value, wanted, seen)
+        if found ~= nil then return found end
+      end
+    end
+  end
+  w.cv = 2340
+  -- The tool reads its telemetry once a link quality and a pack voltage are there.
+  Stubs.sensors.RQly, Stubs.sensors.Vbat = 100, w.cv / 100
+  w.current("RQly")
+  w.current("Vbat")
+  local Home = assert(loadfile(ROOT .. "/src/rfsuite/ui/home.lua"))()
+  Home.init({})
+  local ts
+  for n = 1, 700 do
+    w.cycle = w.cycle + 1
+    -- The tool holds its background work back until its first screens are up, which nobody presses here.
+    if n == 40 then assert(find(Home.run, "state"), "the tool's state is missing").initialLoad = false end
+    Stubs.tick()
+    boardPass(false)
+    pushFrame(false)
+    Home.run(0)
+  end
+  ts = assert(find(Home.run, "state"), "the tool's state is missing").telemetryState
+  check(ts.batteryCellCount == 6 and ts.batteryCellSource == "board", "tool: 6S at 3.90 V",
+    tostring(ts.batteryCellCount) .. " from " .. tostring(ts.batteryCellSource) .. ", " .. #w.asked .. " asked")
+end
+
+FC.dynamicReply = nil
+Stubs.releaseCard()
+if failures > 0 then
+  print(string.format("%d of %d checks failed", failures, checks))
+  os.exit(1)
+end
+print(string.format("ok: %d checks", checks))

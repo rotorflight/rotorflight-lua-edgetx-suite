@@ -1,0 +1,7 @@
+{
+  "id": "board-cell-count",
+  "name": "A pack that is not full gets the flight controller's cell count",
+  "commands": [
+    "lua5.3 bin/msp/verify_board_cell_count.lua"
+  ]
+}
