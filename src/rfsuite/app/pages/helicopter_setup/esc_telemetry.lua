@@ -1,4 +1,4 @@
--- The one card that sets the ESC telemetry: the protocol, the port and the two-way link.
+-- The one card that sets the ESC telemetry: the protocol, the port and whether the ESC can be set up over it.
 -- It belongs to the Motor step; the ESC telemetry step only checks what arrives.
 return function(w, cards)
   local L = w.L
