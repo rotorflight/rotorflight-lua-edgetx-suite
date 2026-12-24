@@ -11,6 +11,10 @@ role follows.
 
 **The widget's menu pages read it, through `widgets/dashboard/menu_look.lua`, and so do its loading and standby screens and the tool's start screen, directly, which also take their logo from `logo()`.** The widget's own colours stay as they are until they are moved onto it.
 
+**Urban, Grid and Deck keep colours and a scheme setting of their own** and take only the logo from
+here: where a model has no picture, `modelImage()` in the theme's `common.lua` draws `logo()` for the
+theme's scheme.
+
 **The tool reads it through `ui/palette.lua`**, which holds no value of its own: it names the
 scheme role each tool role takes, and `palette.apply(name)` rewrites the roles in place, so every
 module holding the table sees a change. `ui/home.lua` applies the stored scheme before its first
