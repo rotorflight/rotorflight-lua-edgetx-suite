@@ -5859,7 +5859,9 @@ return function(h)
     w.pollIndex=2;w.lastPoll=nil;w:poll();settle(w);check(count(h.api("motor_telemetry").command)>0,"S12 it looks whether the ESC is back")
     eq(line(spinCard()),L.spinReadEsc,"S12 and says what it waits for")
     -- The ESC does not answer at first: it is asked again, after a pause.
-    h.setFailCommand(217);awake();h.setFailCommand(nil);check(w.rangeSource==nil and not w:canSpin(0),"S12 no answer: the motor stays locked")
+    h.setFailCommand(217);local shown=w.cards;awake();h.setFailCommand(nil);check(w.rangeSource==nil and not w:canSpin(0),"S12 no answer: the motor stays locked")
+    check(w.escOwedAt==getTime() or getTime()-w.escOwedAt<100,"S12 the pause starts when the try has ended");check(w.cards==shown,"S12 a try that failed builds nothing anew")
+    check(w.message~=L.escNotDone and w.message~=L.loading,"S12 and points to no card this step does not have")
     check(findCard(step(w,"throttle"),L.fullThrottleTitle)==nil,"S12 no answer: still no calibration")
     q.sent={};awake();eq(count(217),0,"S12 not asked again at once");h.advance(600);awake()
     check(w.rangeSource=="from_esc" and w:canSpin(0),"S12 read again by itself, the motor is free");check(line(spinCard())~=L.spinReadEsc,"S12 and the line goes");eq(count(218),0,"S12 nothing is written to the ESC")
@@ -5867,7 +5869,7 @@ return function(h)
     reloaded();local kept=w.escTake.zero;w.escTake.zero=kept+10
     w.card=2;awake()
     check(w.rangeSource==nil and findCard(step(w,"throttle"),L.fullThrottleTitle)~=nil,"S12 another range in the ESC: the calibration is offered")
-    check(w.card==1 and w.message==L.rangeChanged,"S12 from its first card, and said")
+    check(w.card==1 and w.message==L.calibrateEscFirst,"S12 from its first card, and said")
     -- Where the ESC cannot be asked any more nothing waits for it.
     w.escTake.zero=kept;w.escTake.saved={min=1110,max=1900};w.data.esc_sensor_config.half_duplex=0
     check(findCard(step(w,"throttle"),L.fullThrottleTitle)~=nil,"S12 an ESC that cannot be asked: the calibration is offered");w.data.esc_sensor_config.half_duplex=1

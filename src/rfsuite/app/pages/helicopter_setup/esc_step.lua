@@ -135,7 +135,7 @@ return function(params, status)
     if not holds then
       take.saved = nil
       -- In step 12 the calibration comes back on offer: from its first card, and with the reason.
-      if w.step == 12 then w.card, w.message = 1, w.L.rangeChanged end
+      if w.step == 12 then w.card = 1; w:escSaid(w.L.calibrateEscFirst) end
     end
   end
   function S.readEsc(w)
@@ -151,6 +151,9 @@ return function(params, status)
     w.escParams:read(function(block, err)
       w.escBusy = nil
       if err then w:log("warn", "ESC read failed: %s", err) end
+      w.escOwedAt = getTime()
+      -- Step 12 asks again by itself, and its card says so: nothing there is built anew under the pilot's hands.
+      if err and w:escRangeOwed() then w:escSaid(w.L.ready); return end
       w.escResultKey = err and "escLinkFailure" or nil
       if block then w:escTakenHolds(block) elseif w.rangeSource == "from_esc" then w.rangeSource = nil end
       if err and w.rangeSource == "esc_link" then

@@ -179,7 +179,7 @@ return {
         escCheckOff = "Telemetry is off. Choose the ESC's protocol if it sends any.",
         escCheckNoPort = "No port chosen for the ESC telemetry. Choose it here.",
         escCheckWait = "Waiting for values from the ESC ...",
-        spinReadEsc = "The ESC is being read again. If that fails, go back to step 11.",
+        spinReadEsc = "Waiting for the ESC, to read it again. If it does not answer, go back to step 11.",
         escCheckNone = "No values arrive. Detect the wiring here, or change protocol and port.",
         escCheckSave = "Now press Save & reboot. It goes on on this card afterwards.",
         escCheckAgain = "No values yet. Unplug the battery and plug it in again, the wizard waits. Otherwise try another port.",

@@ -179,7 +179,7 @@ return {
         escCheckOff = "Telemetrie ist aus. Protokoll des ESC wählen, wenn er welche sendet.",
         escCheckNoPort = "Kein Anschluss für die ESC-Telemetrie gewählt. Hier wählen.",
         escCheckWait = "Warte auf Werte vom ESC ...",
-        spinReadEsc = "Der ESC wird noch einmal gelesen. Klappt das nicht, zurück zu Schritt 11.",
+        spinReadEsc = "Warte auf den ESC, um ihn noch einmal zu lesen. Antwortet er nicht, zurück zu Schritt 11.",
         escCheckNone = "Es kommen keine Werte an. Hier Verdrahtung erkennen lassen oder Protokoll und Anschluss ändern.",
         escCheckSave = "Jetzt Speichern & Neustart drücken. Danach geht es auf dieser Karte weiter.",
         escCheckAgain = "Noch keine Werte. Akku kurz ab- und wieder anstecken, der Assistent wartet. Sonst einen anderen Anschluss probieren.",

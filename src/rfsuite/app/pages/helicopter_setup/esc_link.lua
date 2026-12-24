@@ -155,10 +155,9 @@ function M.attach(w, params, status)
   function w:escTick()
     if self.overview then return end
     if self:escRangeOwed() then
-      -- Until it answers, with a pause behind each try: Next and Back wait for a read.
-      if self.escBusy then self.escOwedAt = getTime(); return end
-      if not self:escLinkReady() or self.escOwedAt and getTime() - self.escOwedAt < 500 then return end
-      self.escOwedAt = getTime(); self:readEsc(); return true
+      -- Until it answers, with a pause behind the end of each try: Next and Back wait for a read.
+      if self.escBusy or not self:escLinkReady() or self.escOwedAt and getTime() - self.escOwedAt < 500 then return end
+      self:readEsc(); return true
     end
     if self.step ~= 11 then return end
     self:escCheckWatch()
