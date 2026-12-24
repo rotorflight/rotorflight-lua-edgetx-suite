@@ -92,6 +92,16 @@ time -- from the card, unless the tool already holds its compiled chunk (see bel
   again for the drain, which it loads when it starts, and for the adjustment teller, which it
   loads only while *Adjustment events* is on.
 
+## A load the instruction limit stops
+
+EdgeTX stops a widget call at its instruction limit by raising an error once, and the innermost `pcall` takes it: the
+loader's own, where a module's chunk is running. The rest of that call runs on without a limit. So the loader runs the chunk
+again at once, and the caller gets the module whole. Before, it answered nil, the module that had asked went on without the
+other one, and was kept like that until the radio restarted.
+
+Only a file under the suite's code root is run again. One that a pilot wrote may not end, and nothing would stop it the second
+time; it is answered with nil and the error, as any file that raises.
+
 ## Reloading and releasing
 
 - `rfsuite.require(path, true)` runs the file again even when it is cached. If it now returns
