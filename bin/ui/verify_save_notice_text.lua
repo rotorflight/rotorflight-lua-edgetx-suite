@@ -281,6 +281,19 @@ do
   check(shows(Stubs, "app.save.failed_running"), "commit sent, answer lost: the same text")
 end
 
+do
+  -- The block against arming that a save could not take back (tasks/msp/save_pipeline.lua).
+  local progress = failedAfterWrite(true)
+  draw(progress)
+  check(not shows(Stubs, "app.save.still_blocked"), "block taken back: nothing said of it")
+  progress.result.stillBlocked = true
+  draw(progress)
+  check(shows(Stubs, "app.save.still_blocked") and shows(Stubs, "app.save.failed_running"), "block not taken back, not saved: both are said")
+  progress.status, progress.result.status, progress.result.saved = "done", "done", true
+  draw(progress)
+  check(shows(Stubs, "app.save.still_blocked") and shows(Stubs, "app.save.saved_title"), "block not taken back, saved: both are said")
+end
+
 draw(failedAfterWrite(true))
 check(shows(Stubs, "app.save.failed_title"), "a write reached the board, the commit did not: titled not saved")
 check(shows(Stubs, "app.save.failed_running"), "a write reached the board: the running text")
