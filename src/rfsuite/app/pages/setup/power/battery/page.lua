@@ -304,7 +304,9 @@ local RECORD = {
 	show = function(ui, record)
 		show(ui, record)
 		forgetChanges()
-	end
+	end,
+	-- The profile picked here is on the flight controller now. Sent with the next save as well, it would undo a switch made since.
+	stored = forgetChanges
 }
 
 local function canEdit(visit, token)
