@@ -773,7 +773,7 @@ end
 -- Settings > Localization, *Altitude Unit* and *Temperature Unit*, 1 being feet and Fahrenheit. The
 -- altitude readings (`altitude = true` below) come in metres and the temperatures (unit "C") in
 -- Celsius; with the other unit chosen their figure, their range and their unit are drawn in it, the
--- figures whole. A row's colour goes on judging the reading itself. Read when the page is built: a
+-- figures whole but for the statistics, which keep their decimal. A row's colour goes on judging the reading itself. Read when the page is built: a
 -- change of the setting reloads the preferences and rebuilds the page.
 --
 -- The factor, the offset and the unit to draw a reading in, or nil to draw it as it comes.

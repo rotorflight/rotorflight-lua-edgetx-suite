@@ -90,6 +90,13 @@ for _, theme in ipairs({ "deck", "grid", "urban" }) do
   local View = _G.rfsuite.require(prefix .. "/telemview.lua")
   assert(type(L) == "table" and type(L.buildFlight) == "function" and type(L.buildStats) == "function"
     and type(View) == "table", theme .. ": the theme did not load")
+  -- Short names, so that a caption and its unit fit together: nothing is translated here, and the
+  -- untranslated marker is cut before its unit.
+  for _, def in ipairs(L.SOURCES) do
+    for i, id in ipairs(IDS) do
+      if def.id == id then def.label = "T" .. string.char(64 + i) end
+    end
+  end
   for _, fahrenheit in ipairs({ false, true }) do
     setUnits(fahrenheit, false)
     local own, other = fahrenheit and 2 or 1, fahrenheit and 1 or 2
@@ -125,12 +132,22 @@ for _, theme in ipairs({ "deck", "grid", "urban" }) do
       -- The table prints the ESC temperature with one decimal.
       local highest = fahrenheit and "195.8" or "91.0"
       check(exact(stats, highest), where .. ": the statistics show the highest ESC temperature " .. highest)
+      local bar = MOST[2][own] .. "\u{B0}" .. unit
+      local barText = figure(stats, MOST[2][own])
+      check(barText and string.find(barText, bar, 1, true), where .. ": the statistics' status bar reads " .. bar .. " (" .. tostring(barText) .. ")")
       check(figure(stats, MOST[2][own]) ~= nil, where .. ": the statistics show the highest MCU temperature " .. MOST[2][own])
       for name, list in pairs({ flight = flight, view = texts(view), statistics = stats }) do
         for _, set in ipairs({ LIVE, MOST, LEAST }) do
           for i = 1, #IDS do
             local left = set[i] and figure(list, set[i][other])
             check(not left, where .. ", " .. name .. ": no " .. (set[i] and set[i][other] or "") .. " (" .. tostring(left) .. ")")
+          end
+        end
+        -- The unit written into a text: "(C)" in Deck's captions, "52°C" in the statistics' status bar.
+        for _, form in ipairs({ "(%s)", "\u{B0}%s" }) do
+          local text = string.format(form, fahrenheit and "C" or "F")
+          for _, t in ipairs(list) do
+            check(not string.find(t, text, 1, true), where .. ", " .. name .. ": no " .. text .. " (" .. t .. ")")
           end
         end
         check(not exact(list, fahrenheit and "C" or "F"), where .. ", " .. name .. ": no unit " .. (fahrenheit and "C" or "F"))
