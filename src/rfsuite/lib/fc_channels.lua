@@ -114,7 +114,6 @@ end
 
 function M.stop(live)
   local state = mspState()
-  -- The name last: stopped before it, this is done again.
   live.allowed = false
   if live.message and state and state.queue then state.queue:clear(CLIENT) end
   live.message = nil

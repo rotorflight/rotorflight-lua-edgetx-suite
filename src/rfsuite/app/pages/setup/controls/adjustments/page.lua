@@ -805,10 +805,11 @@ local function checkLiveUpdates()
     local diffEna = (enaUs and lastEnaUs) and math.abs(enaUs - lastEnaUs) or 100
     local diffVal = (valUs and lastValUs) and math.abs(valUs - lastValUs) or 100
     if diffEna >= 15 or diffVal >= 15 or previewText ~= lastPreviewText then
+      -- Asked for before it is noted: a pass stopped in between compares again, and nothing old stays drawn.
+      if type(ui.runtime.requestRebuild) == "function" then ui.runtime.requestRebuild() end
       lastEnaUs = enaUs
       lastValUs = valUs
       lastPreviewText = previewText
-      needsRebuild = true
     end
   end
 
@@ -1604,7 +1605,7 @@ end
 
 
 function M.onClose()
-  if ui.runtime.channels then Channels.stop(ui.runtime.channels) end
+  if ui.runtime and ui.runtime.channels then Channels.stop(ui.runtime.channels) end
   if Common and type(Common.resetPageState) == "function" then
     Common.resetPageState(ui, {
       resetLoaded = true,

@@ -237,6 +237,39 @@ for page, openPage in pairs(PAGES) do
     equal(wrong, 0, page .. ", stopped passes: the value is there afterwards")
     equal(most <= 1, true, page .. ", stopped passes: one question at a time")
   end
+  -- The answers stay out, and the pass that takes the value off the page is stopped anywhere in the page's own code.
+  do
+    local stops, old = 0, 0
+    for at = 1, 1500, 3 do
+      local h = openPage()
+      h.stands(6, 1024, 2012); h.run(); h.build()
+      World.setTicks(getTime() + 250) -- the last answer is too old from here on
+      local hit = false
+      local function stop()
+        if not string.find(debug.getinfo(2, "S").source, "@src/rfsuite/app/pages/", 1, true) then return debug.sethook(stop, "", 1) end
+        debug.sethook()
+        hit = true
+        error(World.STOP, 0)
+      end
+      h.silent = true
+      debug.sethook(stop, "", at)
+      pcall(h.page.wakeup, { requestRebuild = function() h.wanted = true end })
+      debug.sethook()
+      if hit then
+        stops = stops + 1
+        h.wait(3)
+        if live(h) ~= "--" then old = old + 1 end
+      end
+    end
+    equal(stops > 40, true, page .. ", stopped while the value goes: " .. stops)
+    equal(old, 0, page .. ", stopped while the value goes: nothing old stays drawn")
+  end
+  -- Closed twice, as the host does with a page it has closed already.
+  do
+    local h = openPage()
+    h.page.onClose()
+    equal(pcall(h.page.onClose), true, page .. ", closed twice")
+  end
   -- How often it is asked, whatever the time between two passes. Never two at once, and the pause runs from the answer.
   for _, step in ipairs({ 2, 10, 20, 35, 60, 100 }) do
     local h = openPage()

@@ -654,8 +654,9 @@ local function checkLiveUpdates()
         local us, lastUs = auxUs(aux, rawRange.auxChannelIndex), lastLiveValues[slot]
         local inRange = Channels.inRange(us, rawRange.range)
         if (us == nil) ~= (lastUs == nil) or us and math.abs(us - lastUs) >= 15 or inRange ~= lastInRangeStates[slot] then
+          -- Asked for before it is noted: a pass stopped in between compares again, and nothing old stays drawn.
+          if type(ui.runtime.requestRebuild) == "function" then ui.runtime.requestRebuild() end
           lastLiveValues[slot], lastInRangeStates[slot] = us, inRange
-          needsRebuild = true
         end
       end
     end
@@ -846,7 +847,7 @@ end
 
 
 function M.onClose()
-  if ui.runtime.channels then Channels.stop(ui.runtime.channels) end
+  if ui.runtime and ui.runtime.channels then Channels.stop(ui.runtime.channels) end
   if Common and type(Common.resetPageState) == "function" then
     Common.resetPageState(ui, {
       resetLoaded = true,
