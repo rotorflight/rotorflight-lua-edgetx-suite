@@ -340,8 +340,17 @@ Give the release tag the same version: `release/2.4.0-RC1`, `release/2.4.0`, `re
 archives, the title and the notes; the installed suite shows the version in `version.lua`. A `release/*` tag that names
 another version than `version.lua` stops before anything is built. A candidate is titled Release Candidate and published
 as a pre-release on GitHub, a version without `-RC<number>` as a Release. The notes are the section of
-`Releases.md` headed exactly like the version in the tag, so each candidate has a section of its own; a `release/*` tag
-whose section is missing or empty stops before anything is built.
+`Releases.md` headed exactly like the version in the tag; a `release/*` tag whose section is missing or empty stops
+before anything is built.
+
+From candidate to final:
+
+1. Each candidate gets a section of its own with what is new in it: set `RC`, run the collector, commit, tag. A candidate
+   without any new note stops at the tag, so give it one under `release-notes/`.
+2. For the final release set `RC` to 0 and run the collector again, even if no note is pending. It moves the sections of all
+   its candidates, and what is still pending, into one section for the final version. Read the result, commit, tag; until
+   that is committed, the final's tag stops. If the final gets another number than its candidates, change the number in
+   their headers first: the collector only takes over candidates of the same version.
 
 
 The in-flight trim-routing check compares 12,288 switch masks against the original lookup
