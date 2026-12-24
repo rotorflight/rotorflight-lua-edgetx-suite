@@ -340,10 +340,11 @@ function M.new(runtime, transport, mathModule, labels)
       -- never started anew: what was changed is not live yet, and the restart stays owed.
       local blocked = (d.arming_disable_flags & (1 << 16)) ~= 0
       -- The Configurator on USB sets the same block, and then no restart can be told either: the message names it.
-      self.restartMissed = self.restartSent and blocked or nil
-      if self.restartMissed then
+      -- It stays to be said until sayReady() has said it: a load or a Retry that fails in between does not lose it.
+      if not blocked then self.restartMissed = nil
+      elseif self.restartSent then
         self:log("warn", "the arming block is still set, no restart seen")
-        self.rebootPending = true
+        self.restartMissed, self.rebootPending = true, true
       end
       self.restartSent = nil
       if armed ~= false then
@@ -369,8 +370,11 @@ function M.new(runtime, transport, mathModule, labels)
     self:blockArming()
     self:read("status", function(d)
       if (d.arming_disable_flags & (1 << 16)) == 0 then self:fail("arming_disable", "not active"); return end
-      self.locked = true; self:acceptStatus(d)
-      if not self.ready then self:load() else self.transition = nil; self:sayReady(); self:rebuild() end
+      self.locked = true
+      -- First, because the status may have its own to say, as the end of a calibration.
+      if self.ready then self:sayReady() end
+      self:acceptStatus(d)
+      if not self.ready then self:load() else self.transition = nil; self:rebuild() end
     end)
   end
   function w:touch(api, reboot, live)

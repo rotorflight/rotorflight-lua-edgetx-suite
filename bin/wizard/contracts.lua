@@ -3837,7 +3837,9 @@ return function(h)
     check(written and written[13]==3 and written[14]==4 and written[15]==120 and written[16]==121,
       "CORE adding writes the FC's own buffer with 120/121 in the first free slots")
     check(w:fcSensorsListed()==true and not add.visible() and not add.enabled(),"CORE after adding, the button is gone")
-    eq(w.cards[1].rows[6].label,L.saveReboot,"CORE and where it comes back for a missed restart, it is named for what it does")
+    w.rebootPending=true;local again=w.cards[1].rows[6]
+    check(again.visible(),"CORE a missed restart brings it back")
+    eq(again.label,L.saveReboot,"CORE named for the restart that is left")
   end)
   case("S14-S15.axis-direction-and-trims",function()
     local w=world();local c=step(w,"direction");c[1].enter()
@@ -5836,10 +5838,33 @@ return function(h)
     check(w.ready and w.rebootPending==true,"CORE and behind Retry the restart is still owed")
     eq(w.message,L.restartMissed,"CORE the status line says so, and not that it still checks")
     w:fail("test","of Retry");w:retry();runTo(w)
-    eq(w.message,L.ready,"CORE a Retry with no restart behind it ends as ready")
+    eq(w.message,L.ready,"CORE said once: the next Retry ends as ready")
+    w:fail("test","while calibrating");w.calibrationAt=getTime()-250;w:retry();runTo(w)
+    eq(w.message,L.calibrated,"CORE the end of a calibration is not talked over")
     -- The next one happens, and nothing of the missed one is left in the status line.
     w:reboot();runTo(w)
     check(not w.rebootPending and w.message==L.ready,"CORE the next restart settles it, without the old message")
+  end)
+  case("CORE.a-missed-restart-is-said-behind-a-failed-load",function()
+    -- The load behind the restart fails after it has seen the arming block, once or twice; every try sets the block anew.
+    for tries=1,2 do
+      local tag="CORE "..tries.." failed: "
+      local w=world();settle(w);w:navigate(13,1);runTo(w);w.checks.blades=true
+      w:touch("servo_configurations",true);h.ignoreReboot(true);w:reboot()
+      runTo(w,function() return w.rebootPhase=="wait" end)
+      h.setFailCommand(99)
+      for try=1,tries do
+        if try>1 then w:retry();check(w.error==nil,tag.."Retry starts") end
+        check(not runTo(w) and w.error~=nil and not w.ready,tag.."the load does not come through")
+        for _=1,50 do h.pump();w:tick();h.advance(1) end
+      end
+      h.setFailCommand(nil);h.ignoreReboot(false)
+      w:retry();check(runTo(w),tag.."Retry loads")
+      check(w.rebootPending==true,tag.."the restart is still owed")
+      eq(w.message,L.restartMissed,tag.."and the status line says that it did not happen")
+      w:reboot();check(runTo(w),tag.."the next one goes through")
+      check(not w.rebootPending and w.message==L.ready,tag.."and nothing is left of the message")
+    end
   end)
   case("CORE.a-missed-sensor-restart-can-be-sent-again",function()
     -- The card in front of the steps adds the FC's telemetry sensors and restarts. They are live only behind it.
