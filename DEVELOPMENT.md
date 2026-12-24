@@ -256,9 +256,12 @@ failure; each is the script's own path, optionally with ` --self-test`. `step` a
 with steps of another kind is written out in `checks.yml`, or in `pr.yml` if it needs the pull request itself.
 
 The first job, *Find the test jobs*, runs `python bin/ci/test_jobs.py --self-test`, then reads the files and passes
-the jobs on as a matrix. It goes red, and no registered test runs, on a bad file, on fewer jobs than its fixed floor, or on a
-`bin/**/verify_*.lua`, `verify_*.py` or `*_test.lua` that no job runs on any path. A script that is deliberately not a CI job goes
-in `NOT_CI_JOBS` in that file, with the reason.
+the jobs on as two matrices, since GitHub makes at most 256 jobs from one and none at all from a larger one. It goes red,
+and no registered test runs, on a bad file, on fewer jobs than its fixed floor, on more than the matrices hold, on a `checks.yml` that does
+not run every matrix, or on a `bin/**/verify_*.lua`, `verify_*.py` or `*_test.lua` that no job runs on any path. A script that is deliberately not a CI job goes
+in `NOT_CI_JOBS` in that file, with the reason; `PARTS` there says how to add a matrix. The job
+*All test jobs ran* is there for a matrix that made no jobs, which otherwise leaves no trace on the pull request; it is red
+when a test failed as well.
 
 The dashboard voltage-bounds regression check:
 
