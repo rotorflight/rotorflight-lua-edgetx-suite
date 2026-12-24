@@ -264,8 +264,8 @@ return function(params, status)
         add(L.throttleRange,L.rangeManualHelp,{confirm},L.rangeConfirm)
       end
     end
-    -- Electric wants the ESC's own governor off, Direct wants it on. Where its mode cannot be read, only the pilot can look:
-    -- the card says it and holds nothing.
+    -- Electric wants the ESC's own governor off, Direct leaves the headspeed to it or to a throttle curve in the radio.
+    -- Where the mode cannot be read, only the pilot can look: the card says it and holds nothing.
     local governing = w:escGovernorMode()
     local wanted = governing == 3 and L.escGovernorOff or governing == 2 and L.escGovernorOn or nil
     local function governorCard()
@@ -313,6 +313,9 @@ return function(params, status)
       local expected = params.expected(family,w:escGovernorMode())
       local matching = not expected
       for _,mode in ipairs(expected or {}) do if block[family.modeField] == mode then matching = true end end
+      -- Direct also goes with a throttle curve in the radio: then the ESC governor is off on purpose.
+      local governorOff = false
+      if governing == 2 then for _,mode in ipairs(family.linear) do governorOff = governorOff or block[family.modeField] == mode end end
       local currentMode = w:escModeName(block[family.modeField])
       local rows = {w:value(L.escCurrentMode,function() return currentMode end)}
       if not matching then
@@ -322,7 +325,7 @@ return function(params, status)
         rows[#rows+1] = w:button(L.escSetMode,function() w:setEscMode(expected[selected]) end,
           function() return w:escCanWrite() end)
       end
-      add(L.escMode,L.escModeHelp,rows,not matching and L.escModeWarning
+      add(L.escMode,L.escModeHelp,rows,not matching and (governorOff and L.escGovernorIsOff or L.escModeWarning)
         or expected and string.format(L.escModeFits,currentMode) or L.escModeShort)
     else
       -- HW1128/HW1132 have no mode field: report that on the link card, without a mode card.

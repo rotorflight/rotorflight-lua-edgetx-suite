@@ -5388,7 +5388,7 @@ return function(h)
     w=escWorld(9);h.fixtures[217]=h.api("esc_parameters_yge").simulatorResponse
     w:readEsc();w.message="other";settle(w);eq(w.message,"other","S11 a newer message stands");h.fixtures[217]=nil
     -- The mode that fits the governor needs no action, and says so; Off and Limit have no expectation.
-    for _,row in ipairs({{3,3,true},{3,1,false},{1,3,nil}}) do
+    for _,row in ipairs({{3,3,true},{3,1,false},{1,3,nil},{2,2,true},{2,6,false}}) do
       w=escWorld(9,0,row[1]);local block={}
       for i,v in ipairs(h.api("esc_parameters_yge").simulatorResponse) do block[i]=v end
       local family=load("lib/esc_params.lua").families[9]
@@ -5398,6 +5398,11 @@ return function(h)
       local mode=findCard(step(w,"escTelemetry"),L.escMode)
       local wanted=row[3] and string.format(L.escModeFits,w:escModeName(expected[1])) or row[3]==false and L.escModeWarning or L.escModeShort
       eq(mode and mode.summary,wanted,"S11 governor "..row[1].." and ESC mode: "..tostring(row[3]));h.fixtures[217]=nil
+    end
+    -- Direct is also for a throttle curve in the radio: then the ESC governor is off, and that is no mistake.
+    for _,name in ipairs({"escGovernorOn","escGovernorIsOff"}) do
+      local text=L[name] or ""
+      check(string.find(text,"throttle curve",1,true) or string.find(text,"Gaskurve",1,true),"S11 Direct names the throttle curve, too: "..name)
     end
   end)
   case("S11.incomplete-and-smaller-blocks",function()
@@ -6092,7 +6097,8 @@ return function(h)
               governor==2 and ((protocol==9 and (mode==2 or mode==3)) or (protocol==3 and (mode==2 or mode==3)))
             eq(#card.rows,valid and 1 or 3,"S11 expected ESC modes per governor mode")
             if not valid then
-              eq(card.summary,L.escModeWarning,"S11 mismatched mode has explicit warning")
+              local off=governor==2 and ((protocol==9 and mode==1) or (protocol==3 and mode<=1))
+              eq(card.summary,L[off and "escGovernorIsOff" or "escModeWarning"],"S11 mismatched mode has explicit warning")
               eq(card.rows[2].get(),1,"S11 expected mode preselection is first descriptor value")
               local expected=shared.expected(family,governor)
               eq(expected[1],governor==3 and 1 or 2,"S11 preferred external or internal governor mode")

@@ -152,6 +152,7 @@ local L = {
   escCannotRead = "@i18n(app.modules.helicopter_setup.escCannotRead)@",
   escGovernorOff = "@i18n(app.modules.helicopter_setup.escGovernorOff)@",
   escGovernorOn = "@i18n(app.modules.helicopter_setup.escGovernorOn)@",
+  escGovernorIsOff = "@i18n(app.modules.helicopter_setup.escGovernorIsOff)@",
   escGovernorHelp = "@i18n(app.modules.helicopter_setup.escGovernorHelp)@",
   escModeShort = "@i18n(app.modules.helicopter_setup.escModeShort)@",
   escModeWarning = "@i18n(app.modules.helicopter_setup.escModeWarning)@",
