@@ -6,6 +6,7 @@
 --   Channels.poll(live, allowed)                -- once a pass, from the page's wakeup; `allowed`: the page has its values,
 --                                               -- and neither a read nor a save of it is under way
 --   local aux = Channels.aux(live)              -- aux[1] is AUX 1, in microseconds; nil while there is no value to go by
+--   Channels.hurry(live)                        -- the next question goes out at once
 --   Channels.inRange(us, range)
 --   Channels.stop(live)                         -- the page is left
 local M = {}
@@ -16,8 +17,9 @@ local CLIENT = "fc-channels"
 -- Roll, pitch, yaw, collective and throttle come first.
 local CONTROL_CHANNELS = 5
 local MAX_CHANNELS = 18
--- In ticks of 10 ms. The pause runs from the answer, so that a slow link has room for everything else.
-local PAUSE, FRESH = 25, 200
+-- In ticks of 10 ms. The pause runs from the answer, so that a slow link has room for everything else. The first answer of a
+-- visit belongs to the page's opening; the steady questions begin once the page has stood for a moment behind it.
+local PAUSE, OPENING, FRESH = 25, 150, 200
 -- MSP_RC as EdgeTX's simulator gets it, where no flight controller answers: all channels centred, throttle and AUX 1 low.
 local SAMPLE = {}
 for i = 1, 16 do
@@ -64,7 +66,9 @@ local function take(live, message, buf)
     if live.count ~= count then logf("debug", "the flight controller answers %s AUX channels", count) end
     live.count, live.link, live.at = count, state.link, getTime()
   end
-  live.nextAt, live.message = getTime() + PAUSE, nil
+  local pause = live.opened and PAUSE or OPENING
+  live.opened = live.opened or live.at ~= nil
+  live.nextAt, live.message = getTime() + pause, nil
 end
 
 local function missed(live, message, reason)
@@ -82,7 +86,7 @@ function M.poll(live, allowed)
   if not queue or not queue:isProcessed() then return end
   -- With an idle queue a message still noted was stopped on its way there, or in its handler each time.
   local wait = live.nextAt and live.nextAt - getTime() or 0
-  if wait > 0 and wait <= PAUSE then return end -- more than that: the clock went back
+  if wait > 0 and wait <= OPENING then return end -- more than that: the clock went back
   -- While an earlier answer can still come, also to a page that has been left, the queue would hold the question back, and
   -- everything behind it (tasks/msp/queue.lua, keepCommandQuiet).
   local quiet = queue.quietUntil and queue.quietUntil[MSP_RC]
@@ -95,6 +99,11 @@ function M.poll(live, allowed)
   }
   live.message = message
   queue:add(message)
+end
+
+--- Somebody waits for a switch to move: not held up by a pause.
+function M.hurry(live)
+  if live then live.nextAt = nil end
 end
 
 --- The AUX channels as they are now, or nil. Never an old value: it is of this link, and at most two seconds old.

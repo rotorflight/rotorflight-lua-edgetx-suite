@@ -445,6 +445,7 @@ local function appendRangeRow(children, x, y, w, rangeIndex, modeRange, i18n, au
       if val == 1 then
         rawRange.auxChannelIndex = NO_CHANNEL
         ui.autoDetectSlots[slot] = { baseline = nil, picked = lastAnswer() }
+        Channels.hurry(ui.runtime.channels)
       else
         ui.autoDetectSlots[slot] = nil
         rawRange.auxChannelIndex = clamp(val - 2, 0, AUX_CHANNEL_COUNT - 1)

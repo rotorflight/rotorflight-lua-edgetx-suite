@@ -290,6 +290,43 @@ for page, openPage in pairs(PAGES) do
   end
 end
 
+-- The opening: the first answer comes with the page, and the steady questions begin once the page has stood for a moment. A page
+-- that is measured or waited for as it opens is over then, and the pilot reads a value from the start.
+for page, openPage in pairs(PAGES) do
+  local h = openPage()
+  h.close()
+  h.stands(6, 1024, 2012)
+  local asked, first, second, third, shown = h.asked or 0, nil, nil, nil, nil
+  local start = getTime()
+  while not third and getTime() - start < 1000 do
+    h.answer()
+    World.setTicks(getTime() + 10)
+    h.page.wakeup({ requestRebuild = function() h.wanted = true end })
+    if h.wanted then h.build() end
+    local n = (h.asked or 0) - asked
+    if n >= 1 then first = first or getTime() end
+    if n >= 2 then second = second or getTime() end
+    if n >= 3 then third = third or getTime() end
+    if string.match(tostring(live(h)), "^%d+us") == "2012us" then shown = shown or getTime() end
+  end
+  equal(first ~= nil and first - start <= 100, true, page .. ", opened: asked within a second")
+  equal(shown ~= nil and shown - start <= 100, true, page .. ", opened: a value within a second")
+  equal(second ~= nil and second - first >= 130 and second - first <= 200, true, page .. ", opened: then it stands for a moment")
+  equal(third ~= nil and third - second <= 60, true, page .. ", opened: and is asked steadily behind it")
+end
+do
+  -- AUTO picked in that moment does not wait for its end: the switch moved next is taken.
+  local h = openModes({ { 0, 0, 40, 80 } })
+  h.close()
+  while (h.asked or 0) < 2 do h.pass() end
+  h.pick("AUTO")
+  local start, asked = getTime(), h.asked
+  while h.asked == asked and getTime() - start < 1000 do h.pass() end
+  equal(getTime() - start <= 60, true, "AUTO as the page opens: asked at once")
+  h.run(); h.stands(9, 1024, 2000); h.run()
+  equal(h.shown(), "AUX 4", "AUTO as the page opens: the switch is taken")
+end
+
 -- AUTO --------------------------------------------------------------------------------------------
 do
   -- The arm switch over ExpressLRS 4 moves CH5 and the arm flag on CH14 together: CH5 is the switch.

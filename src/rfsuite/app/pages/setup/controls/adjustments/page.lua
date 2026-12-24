@@ -1099,6 +1099,7 @@ function M.build(ctx)
       if val == 1 then
         adjRange.enaChannel = NO_CHANNEL
         ui.autoDetectEnaSlots[ui.selectedRangeIndex] = { baseline = nil, picked = lastAnswer() }
+        Channels.hurry(ui.runtime.channels)
       elseif val == 2 then
         ui.autoDetectEnaSlots[ui.selectedRangeIndex] = nil
         adjRange.enaChannel = 255
@@ -1274,6 +1275,7 @@ function M.build(ctx)
         if val == 1 then
           adjRange.adjChannel = NO_CHANNEL
           ui.autoDetectAdjSlots[ui.selectedRangeIndex] = { baseline = nil, picked = lastAnswer() }
+          Channels.hurry(ui.runtime.channels)
         else
           ui.autoDetectAdjSlots[ui.selectedRangeIndex] = nil
           adjRange.adjChannel = clamp(val - 2, 0, AUX_CHANNEL_COUNT - 1)
