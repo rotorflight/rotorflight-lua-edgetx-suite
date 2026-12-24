@@ -365,7 +365,7 @@ local function noteUnstored(run, result)
   elseif (result.sentAny or result.commitSent) and not run.applyOnly then
     for i = 1, math.min(run.stepIndex or 0, #steps) do
       local command = steps[i].command
-      marks[command] = marks[command] or result.commitSent and "stored" or "sent"
+      if marks[command] ~= "stored" then marks[command] = result.commitSent and "stored" or "sent" end
     end
   end
   all[id] = next(marks) and marks or nil

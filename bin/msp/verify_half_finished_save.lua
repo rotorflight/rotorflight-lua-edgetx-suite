@@ -122,6 +122,50 @@ for index, page in ipairs(PAGES) do
         tostring(again) .. " instead of " .. whole)
     end
 
+    -- Two saves in a row that fail: the first one before the EEPROM write, the second one with its answer lost. What the second one
+    -- sent may be stored, so a restart does not take it back.
+    if id == "setup_ports_page" then
+      value = open()
+      local reply, clock = FC.dynamicReply, true
+      FC.dynamicReply = function(cmd, data)
+        local answer = reply(cmd, data)
+        if cmd == REBOOT then clock = false elseif cmd == 246 then clock = true elseif cmd == 187 then return { 0, clock and 1 or 0 } end
+        return answer
+      end
+      local ports = find(w.page.onSave, "ui").portsWorking
+      local wasSecond = ports[2].msp_baud_index
+      value(was + 1)
+      ports[2].msp_baud_index = wasSecond + 1
+      local add, writes = w.queue.add, 0
+      w.queue.add = function(self, message, ...)
+        if message.isWrite and message.command == 55 then
+          writes = writes + 1
+          if writes == 2 then w.mute[55] = true end
+        end
+        return add(self, message, ...)
+      end
+      local sentFirst
+      sentFirst, result = saveOnce()
+      w.queue.add, w.mute[55] = add, nil
+      check(result and result.sentAny and not result.commitSent, id .. ": a save that fails before the EEPROM write (control)", sentFirst)
+      w.mute[EEPROM] = true
+      save()
+      result = outcome()
+      w.mute[EEPROM] = nil
+      check(result and not result.saved and result.commitSent, id .. ": and one whose EEPROM write is not answered (control)")
+      check(Pipeline().restartAfterFailure() == true, id .. ": the restart that is offered is taken (control)")
+      result = outcome()
+      check(result and result.rebootProven == true, id .. ": and proven (control)")
+      Pipeline().dismiss()
+      w.state.saveOutcome, w.state.saveOverlayVisible = nil, false
+      run(60)
+      ports = find(w.page.onSave, "ui").portsWorking
+      value(was)
+      ports[2].msp_baud_index = wasSecond
+      again, result = saveOnce()
+      check(result and result.saved == true and string.find(again, "55", 1, true) ~= nil, id .. ": the values put back are written behind that restart", again)
+    end
+
     -- Stored now, so the next one compares with what is read again: a control for the note being taken back.
     if id == "setup_ports_page" then
       run(100)
