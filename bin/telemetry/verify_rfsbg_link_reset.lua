@@ -24,6 +24,9 @@
 --     report that stood when the link went does not silence the next pack's first adjustment either;
 --   * the link is back for a moment with that adjustment still reported and goes again, or the 0 after it is
 --     never received: it is not announced a second time, also not while no pack is connected;
+--   * the in-flight tuning overlay speaks its selections through the same teller, which reads no report while
+--     one waits: an old report is put away all the same, the one held over a lost link is the one that stood
+--     then, read or not, and the selection is spoken on its own time;
 --   * the first pack connected some time after the radio's start: no gap counted for its first frame;
 --   * after a lost link the gaps are counted from 0 again;
 --   * with the announcements off no line says that they start afresh;
@@ -57,7 +60,7 @@ local SLOW_TICKS = 300   -- ... or as it really comes with opts.slow: at once wh
 local function newWorld(opts)
   opts = opts or {}
   local w = { ticks = 1000, frames = {}, frameId = 0, nextRow = 0, adj = { 0, 0 }, rssi = 80,
-    rows = {}, spoken = {}, debugLines = {} }
+    rows = {}, spoken = {}, files = {}, debugLines = {} }
   _G.rfsuite = nil
   getTime = function() return w.ticks end
   getRSSI = not opts.noRssi and function() return w.rssi end or nil
@@ -78,7 +81,7 @@ local function newWorld(opts)
   getValue = function(name) return w.rows[name] end
   local standIns = {
     ["lib/audio_playback.lua"] = { adjustmentAllowed = function() return true end,
-      playEventFile = function() end, playRawFile = function() end,
+      playEventFile = function(file) w.files[#w.files + 1] = file end, playRawFile = function() end,
       playNumber = function(n) w.spoken[#w.spoken + 1] = n end },
     ["lib/preferences.lua"] = { load = function()
       if w.slowPreferences then w.ticks, w.slowPreferences, w.rssi = w.ticks + w.slowPreferences, nil, 0 end
@@ -144,6 +147,11 @@ local function newWorld(opts)
   function w:said(n)
     local count = 0
     for i = 1, #self.spoken do if self.spoken[i] == n then count = count + 1 end end
+    return count
+  end
+  function w:played(file)
+    local count = 0
+    for i = 1, #self.files do if self.files[i] == file then count = count + 1 end end
     return count
   end
   function w:resets()
@@ -261,17 +269,232 @@ for _, widget in ipairs({ false, true }) do
   check(w:said(42) == 1, label .. "the 0 after a dropout is never received: the old report is not announced", w:said(42))
 end
 
--- The same with the old report not read before the link goes again: a selection holds the teller until the
--- old report's time is over.
+-- The same with the old report decoded and the pass stopped before the teller read it, as the link goes again.
+do
+  local w = newWorld({ widget = true })
+  firstPack(w)
+  w:lost(3)
+  w.linkLost()
+  _G.rfsuite.adjustmentReport = { 5, 42 }
+  w.linkLost()
+  w:lost(9)
+  w.nextRow = w.ticks + 1000
+  w:fly(8)
+  check(w:said(42) == 1, "the link goes twice, the old report unread: it is not announced", w:said(42))
+end
+
+-- The in-flight tuning overlay, which only the dashboard has: while one of its selections waits to be spoken,
+-- the teller reads no report.
+local function select(w, waitTicks)
+  _G.rfsuite.adjustmentAnnouncer.select("overlay", "function", 9, nil, w.ticks + (waitTicks or 0))
+end
+local function lose(w)
+  w:lost(3)
+  w.linkLost()
+end
+-- A report that stands unread as the link goes: function `fun`, value `val`.
+local function unread(w, fun, val)
+  select(w, 1000)
+  w:fly(0.5, fun, val)
+  local report = _G.rfsuite.adjustmentReport
+  check(report ~= nil and report[1] == fun and report[2] == val and w:said(val) == 0,
+    "overlay, control: " .. fun .. "/" .. val .. " stands unread")
+  lose(w)
+end
+
+do
+  local w = newWorld({ widget = true })
+  firstPack(w)
+  lose(w)
+  -- One selection after the other for 6.5 s, each before the one before it is spoken; the 0 is never received.
+  for i = 1, 13 do
+    select(w)
+    if i == 2 then w.nextRow = w.ticks + 100000 end
+    w:fly(0.5, 5, 42)
+  end
+  check(w:played("inflight/fn/9.wav") == 0, "overlay, control: every selection was replaced in time")
+  w:fly(3, 5, 42)
+  check(w:said(42) == 1, "overlay, selections until the old report's time is over: it is not announced", w:said(42))
+  check(w:played("inflight/fn/9.wav") == 1, "overlay, ... and the last selection is spoken", w:played("inflight/fn/9.wav"))
+end
+
+do
+  local w = newWorld({ widget = true })
+  firstPack(w)
+  lose(w)
+  select(w)
+  for _ = 1, 16 do
+    w.nextRow = 0 -- a row on every pass
+    w:fly(0.05, 5, 42)
+  end
+  check(w:played("inflight/fn/9.wav") == 1, "overlay, the old report is put away on the passes of a selection: spoken on time",
+    w:played("inflight/fn/9.wav"))
+end
+
+for _, read in ipairs({ true, false }) do
+  local label = "overlay, 6/77 unread as the link goes, " .. (read and "5/42 read before it" or "none read before it")
+  local function start()
+    local w = newWorld({ widget = true })
+    if read then firstPack(w) end
+    w:fly(4)
+    unread(w, 6, 77)
+    return w
+  end
+
+  local w = start()
+  w:fly(2.5, 6, 77)
+  w:fly(2)
+  check(w:said(77) == 0, label .. ": still reported after a dropout, dropped like any that waited", w:said(77))
+
+  w = start()
+  w:newPack()
+  w:fly(3, 5, 42)
+  check(w:said(42) == (read and 2 or 1), label .. ": 5/42 is the next pack's first report, announced", w:said(42))
+
+  w = start()
+  w:newPack()
+  w:fly(3)
+  w:fly(3, 6, 77)
+  check(w:said(77) == 1, label .. ": the next pack's first adjustment repeats it, announced", w:said(77))
+
+  w = start()
+  w:lost(6)
+  w:newPack()
+  w.nextRow = 0
+  w:fly(3, 6, 77)
+  check(w:said(77) == 1, label .. ": ... also as its very first report", w:said(77))
+
+  w = start()
+  w:fly(2.5, 6, 78)
+  check(w:said(78) == 1 and w:played("inflight/fn/6.wav") == 1, label .. ": its next value is announced, with the name never said",
+    w:said(78) .. "/" .. w:played("inflight/fn/6.wav"))
+
+  if read then
+    w = start()
+    w:fly(2.5, 5, 43)
+    check(w:said(43) == 1 and w:played("inflight/fn/5.wav") == 2, label .. ": 5/43 after the loss is announced with its name",
+      w:said(43) .. "/" .. w:played("inflight/fn/5.wav"))
+  end
+end
+
+-- Not even a 0 was read before it: the teller has only just been loaded.
+do
+  local w = newWorld({ widget = true })
+  w.nextRow = w.ticks + 1000
+  w:fly(2)
+  check(_G.rfsuite.adjustmentReport == nil and _G.rfsuite.adjustmentAnnouncer ~= nil, "overlay, control: loaded, nothing reported yet")
+  w.nextRow = 0
+  unread(w, 6, 77)
+  w:newPack()
+  w:fly(3, 5, 42)
+  check(w:said(42) == 1, "overlay, 6/77 unread, nothing read before it: 5/42 is the next pack's first report, announced", w:said(42))
+end
+
+do
+  local w = newWorld({ widget = true })
+  firstPack(w)
+  unread(w, 5, 50)
+  w:newPack()
+  w:fly(3, 5, 42)
+  check(w:said(42) == 2, "overlay, 5/50 unread after 5/42: 5/42 on the next pack is announced", w:said(42))
+
+  -- The report that ends the wait stands unread itself as the link goes a second time.
+  w = newWorld({ widget = true })
+  firstPack(w)
+  lose(w)
+  unread(w, 6, 77)
+  w:fly(2.5, 6, 77)
+  w:fly(2)
+  w:fly(3, 5, 42)
+  check(w:said(77) == 0 and w:said(42) == 2, "overlay, the link goes twice, another report unread: that one is held",
+    w:said(77) .. "/" .. w:said(42))
+end
+
+-- A different report under the selections, never read, then a 0: the name is due again.
+do
+  local w = newWorld({ widget = true })
+  firstPack(w)
+  lose(w)
+  for _ = 1, 6 do
+    select(w)
+    w:fly(0.5, 5, 43)
+  end
+  check(w:said(43) == 0, "overlay, control: 5/43 is not read under the selections", w:said(43))
+  select(w, -1000) -- due at once, so the 0 that follows is read
+  w:fly(2)
+  w:fly(3, 5, 44)
+  check(w:said(44) == 1 and w:played("inflight/fn/5.wav") == 2, "overlay, after an unread report and a 0 the name is said again",
+    w:said(44) .. "/" .. w:played("inflight/fn/5.wav"))
+end
+
+-- The 0 passes unread under a selection: the wait for the old report is over all the same.
+do
+  local w = newWorld({ widget = true })
+  firstPack(w)
+  lose(w)
+  select(w, 20)
+  w:fly(0.5)
+  check(w:played("inflight/fn/9.wav") == 0, "overlay, control: the 0 passes under the selection")
+  w.nextRow = 0
+  w:fly(3, 5, 42)
+  check(w:said(42) == 2 and w:played("inflight/fn/5.wav") == 2, "overlay, after an unread 0 the same adjustment is announced with its name",
+    w:said(42) .. "/" .. w:played("inflight/fn/5.wav"))
+end
+
+-- The link goes again before a selection was spoken: it is dropped, also where no report stands.
+do
+  local w = newWorld({ widget = true })
+  firstPack(w)
+  lose(w)
+  w:fly(0.5, 5, 42)
+  select(w)
+  check(_G.rfsuite.adjustmentReport == nil, "overlay, control: no report stands as the link goes again")
+  w.linkLost()
+  w:lost(20)
+  w:fly(3)
+  check(w:played("inflight/fn/9.wav") == 0, "overlay, the link goes twice: a selection still waiting is dropped", w:played("inflight/fn/9.wav"))
+end
+
+-- The radio's instruction limit stops the call that ends the session, after any count: the report that was
+-- announced before is not announced again.
+if type(_G.rfsuite.adjustmentAnnouncer.linkLost) ~= "function" then
+  check(false, "the teller has no call that ends the session")
+else
+  local stops, wrong = 0, 0
+  for count = 1, 400 do
+    local w = newWorld({ widget = true })
+    firstPack(w)
+    w:lost(3)
+    local stopped = false
+    -- A thread of its own: the error is raised again on every instruction from there on, so that no pcall
+    -- inside goes on, and that ends with the thread.
+    local call = coroutine.create(_G.rfsuite.adjustmentAnnouncer.linkLost)
+    debug.sethook(call, function()
+      stopped = true
+      debug.sethook(call, function() error("CPU limit", 0) end, "", 1)
+      error("CPU limit", 0)
+    end, "", count)
+    local ok, err = coroutine.resume(call)
+    if not ok and err ~= "CPU limit" then check(false, "a stopped call raises nothing else", err) break end
+    if not stopped then break end
+    stops = stops + 1
+    w.nextRow = 0
+    w:fly(1.5, 5, 42)
+    if w:said(42) ~= 1 then wrong = wrong + 1 end
+  end
+  check(stops > 40, "control: the call that ends the session was stopped", stops)
+  check(wrong == 0, "stopped at any point it does not make the old report a new one", wrong .. " of " .. stops)
+end
+
+-- After the time is over the same report is a new one, and says its name.
 do
   local w = newWorld()
   firstPack(w)
-  w:lost(3)
-  _G.rfsuite.adjustmentAnnouncer.select("test", "function", 6, nil, w.ticks + 600)
-  w:fly(0.5, 5, 42)
-  check(type(_G.rfsuite.adjustmentReport) == "table", "control: the old report stands unread as the link goes again")
   w:lost(9)
-  check(w:said(42) == 1, "the link goes twice, the old report unread: it is not announced", w:said(42))
+  w.nextRow = 0
+  w:fly(3, 5, 42)
+  check(w:said(42) == 2 and w:played("inflight/fn/5.wav") == 2, "the same report after the time is over: announced with its name",
+    w:said(42) .. "/" .. w:played("inflight/fn/5.wav"))
 end
 
 for _, wait in ipairs({ 0, 3, 60 }) do
@@ -332,6 +555,7 @@ do
   w:fly(3)
   w:fly(3, 5, 43)
   check(w:said(43) == 1, "a gap of 3 s in one flight: the next adjustment is announced", w:said(43))
+  check(w:played("inflight/fn/5.wav") == 2, "... with the name again, a 0 was reported in between", w:played("inflight/fn/5.wav"))
 end
 
 for _, widget in ipairs({ false, true }) do
@@ -341,6 +565,8 @@ for _, widget in ipairs({ false, true }) do
   if widget then w.linkLost() end
   w:fly(3, 5, 43)
   check(w:said(43) == 1, (widget and "dashboard, " or "") .. "an adjustment made during a gap of 3 s is announced", w:said(43))
+  check(w:played("inflight/fn/5.wav") == 1, (widget and "dashboard, " or "") .. "... without the name, which was said before the gap",
+    w:played("inflight/fn/5.wav"))
   w:fly(3)
   w:fly(3, 5, 43)
   -- The rule inside one connection, which this leaves alone: a repeat with only a 0 in between is no change.

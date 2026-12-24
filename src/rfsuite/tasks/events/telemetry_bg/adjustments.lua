@@ -109,7 +109,8 @@ local state = {
   functionChanged = false,
   valueChanged = false,
   changedAt = nil,
-  forgetAtIdle = false,
+  heldId = nil,
+  heldValue = nil,
   forgetAt = 0,
 }
 
@@ -327,6 +328,22 @@ function M.wakeup()
     logf("debug", "report: function %s value %s%s", tostring(report[1]), tostring(report[2]),
       selection ~= nil and report[1] ~= 0 and ", waits: a selection is being spoken" or "")
   end
+  -- The first report decoded after a lost link (M.linkLost): the one that stood when it went, a 0 or
+  -- another flight controller's, or a new one. Looked at before the selection can hold the teller back:
+  -- one that waited until its time was over would be taken for a new one.
+  if state.heldId ~= nil and type(report) == "table" and report[1] ~= nil and report[2] ~= nil then
+    local same = report[1] == state.heldId and report[2] == state.heldValue
+    if same and now < state.forgetAt then
+      -- Put away again: left standing it would be taken for a new one once the time is over, where the
+      -- link goes again or the 0 that ends it is never received.
+      suite.adjustmentReport, report = nil, nil
+      if traceOn then logf("trace", "function %s value %s put away: it stood when the announcements started afresh",
+        tostring(state.heldId), tostring(state.heldValue)) end
+    else
+      if same or report[1] == 0 then state.functionId = nil end
+      state.heldId = nil
+    end
+  end
   if M.selectionTick(now * 100) then return end
   if selection ~= nil then
     if traceOn then logf("trace", "waiting: a selection is pending") end
@@ -337,27 +354,13 @@ function M.wakeup()
   local functionId, value = report[1], report[2]
   if functionId == nil or value == nil then return end
 
-  -- The first report decoded after a lost link (M.linkLost): the one that stood when it went, a 0 or
-  -- another flight controller's, or a new one.
-  if state.forgetAtIdle then
-    local same = functionId == state.functionId and value == state.value
-    if same and now < state.forgetAt then
-      -- Put away again: left standing it would be taken for a new one once the time is over, where the
-      -- link goes again or the 0 that ends it is never received.
-      suite.adjustmentReport = nil
-      return
-    end
-    if same or functionId == 0 then
-      state.functionId, state.value, state.idleSeen = nil, nil, true
-    end
-    state.forgetAtIdle = false
-  end
-
   -- Nothing is being adjusted. Do not announce, and do not remember it as a change either --
   -- the flight controller reports 0 between adjustments, and announcing that would put a
   -- spurious "0" after every one of them.
   if functionId == 0 then
     state.idleSeen = true
+    -- Nothing read since a lost link but this: the name is due again.
+    if state.value == nil then state.functionId = nil end
     return
   end
 
@@ -408,29 +411,36 @@ function M.reset()
   state.functionChanged = false
   state.valueChanged = false
   state.changedAt = nil
-  state.forgetAtIdle = false
+  state.heldId, state.heldValue = nil, nil
   state.forgetAt = 0
 end
 
 --- The link was lost, so the next one may be another flight controller, or the same flight going on.
 --
 -- The last adjustment is forgotten, and the first one on the next link is announced even where it
--- repeats it. One that was still being reported as the link went is kept until a 0 is read or
+-- repeats it. One that was still being reported as the link went is held until a 0 is read or
 -- REPORT_OVER_SECONDS have gone by: reported unchanged after a dropout it is the same one and says
--- nothing, while a different one is new.
+-- nothing, while a different one is new. What is held is the report itself, not what the teller read
+-- last: a selection being spoken can have kept the teller from reading it.
 function M.linkLost()
   local suite = _G.rfsuite
   local report = suite and suite.adjustmentReport
   if type(report) ~= "table" then report = nil end
-  if state.forgetAtIdle and report == nil then return end -- gone again before anything was reported
-  if report and report[1] ~= nil and report[1] ~= 0 and state.functionId ~= nil then
-    selection, selectionOwner = nil, nil
-    state.functionChanged, state.valueChanged, state.changedAt = false, false, nil
+  selection, selectionOwner = nil, nil
+  if state.heldId ~= nil and report == nil then return end -- gone again before anything was reported
+  if report and report[1] ~= nil and report[1] ~= 0 and (state.functionId ~= nil or enabled()) then
     state.forgetAt = nowSeconds() + REPORT_OVER_SECONDS
-    -- Put away, so that what stands there next was decoded after the loss. Before the mark is set: a call
-    -- stopped in between must not leave the old report to be taken for a new one.
+    -- Put away, so that what stands there next was decoded after the loss. What the teller read last goes only
+    -- once the report is held: until then that is what keeps a report it had read from being taken for a new
+    -- one where the call is stopped in between.
     suite.adjustmentReport = nil
-    state.forgetAtIdle = true
+    state.heldId, state.heldValue = report[1], report[2]
+    state.functionChanged, state.valueChanged, state.changedAt = false, false, nil
+    -- The function is kept only where the teller had read it: the name of another one is still to be said.
+    if state.functionId ~= report[1] then state.functionId = nil end
+    state.value, state.idleSeen = nil, true
+    if debugOn then logf("debug", "function %s value %s held: it stood when the announcements started afresh",
+      tostring(report[1]), tostring(report[2])) end
     return
   end
   M.reset()
