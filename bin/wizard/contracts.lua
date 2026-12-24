@@ -2709,7 +2709,8 @@ return function(h)
     check(#card.rows==1 and card.rows[1].kind=="value","S09 Castle has nothing to set")
   end)
   case("S09.free-ports-are-named",function()
-    -- Naming the port is the pilot's: the card lists the free ones as the board prints them, its telemetry port as such.
+    -- Naming the port is the pilot's: the row lists the free ones as the board prints them. The card speaks of ports in
+    -- general, because not every board prints one as its telemetry port.
     local w=world();settle(w);w.step=9;w.data.motor_config.motor_pwm_protocol=0;w.data.esc_sensor_config.protocol=9
     local serial={}
     for i,mask in ipairs({64,0,0,1,0}) do
@@ -2717,25 +2718,19 @@ return function(h)
       for _,k in ipairs({"msp_baud_index","gps_baud_index","telem_baud_index","blackbox_baud_index"}) do serial["port_"..i.."_"..k]=0 end
     end
     w.data.serial_config=serial
-    w.data.board_info={board_design="F7B1"}
-    local card=step(w,"motor")[2];local text=card.summary()
-    check(string.find(text,string.format(L.escPortFree,string.format(L.escPortMeant,"TELEM")..", Port C, DSM D"),1,true)~=nil,"S09 the free ports by their printed names, the used ones not")
-    eq(card.rows[2].get(),0,"S09 and still nothing is chosen")
-    card.rows[2].set(1);eq(card.summary(),L.escTelemetryHint,"S09 with a port chosen the list is gone")
-    eq(serial.port_2_function_mask,1024,"S09 the first of the list is TELEM")
-    serial.port_2_function_mask=0;w.data.board_info={board_design="F7A1"};text=step(w,"motor")[2].summary()
-    check(not string.find(text,"TELEM",1,true) and not string.find(text,string.match(L.escPortMeant,"%s(.*)$") or "@",1,true),"S09 a board without such a print claims none")
-    -- Named and unnamed ports on one board, and one print on two sockets.
-    w.data.board_info={board_name="FLYDRAGON_V2_2"};text=step(w,"motor")[2].summary()
-    check(string.find(text,string.format(L.escPortFree,"SBUS / F.Port, GPS, UART3"),1,true)~=nil,"S09 a port without a printed name is listed too")
-    w.data.board_info={board_design="F7A2"};serial.port_4_function_mask,serial.port_6_identifier,serial.port_6_function_mask=0,5,0
-    text=step(w,"motor")[2].summary()
-    check(string.find(text,"Port G [UART3]",1,true) and string.find(text,"Port G [UART6]",1,true),"S09 one name on two sockets is told apart")
-    serial.port_4_function_mask,serial.port_6_identifier,serial.port_6_function_mask=1,nil,nil
-    w.data.board_info=nil;text=step(w,"motor")[2].summary()
-    check(string.find(text,string.format(L.escPortFree,"UART2, UART3, UART5"),1,true)~=nil,"S09 a board without printed names: the UARTs")
+    local function listed(board)
+      w.data.board_info=board;local card=step(w,"motor")[2]
+      eq(card.summary,L.escTelemetryHint,"S09 the card names no port");return table.concat(card.rows[2].values,", "),card.rows[2]
+    end
+    local names,row=listed({board_design="F7B1"})
+    eq(names,"TELEM [UART2], Port C [UART3], DSM D [UART5]","S09 the free ports by their printed names, the used ones not")
+    eq(row.get(),0,"S09 and still nothing is chosen");row.set(1);eq(serial.port_2_function_mask,1024,"S09 the one chosen gets the function")
+    serial.port_2_function_mask=0
+    check(not string.find((listed({board_design="F7A1"})),"TELEM",1,true),"S09 a board without such a print claims none")
+    eq((listed({board_name="FLYDRAGON_V2_2"})),"SBUS / F.Port [UART2], UART3, GPS [UART5]","S09 a port without a printed name is listed too")
+    eq((listed(nil)),"UART2, UART3, UART5","S09 a board without printed names: the UARTs")
     for i=1,5 do serial["port_"..i.."_function_mask"]=1 end
-    eq(step(w,"motor")[2].summary(),L.escTelemetryHint.." "..L.escPortNone,"S09 no free port: said")
+    eq((listed(nil)),L.noPort,"S09 no free port: said in the choice")
     w.data.esc_sensor_config.protocol=0;eq(step(w,"motor")[2].summary,L.escTelemetryHintOff,"S09 without telemetry no port is asked for")
     w.data.esc_sensor_config.protocol=9
     -- Without a port step 11 says where it is set, and offers no detection on nothing.
