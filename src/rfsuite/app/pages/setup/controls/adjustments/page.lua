@@ -612,7 +612,7 @@ local RECORD = {
     ui.adjustmentRanges, ui.showFunctionNames = record.ranges, record.paged
     ui.slotLoaded, ui.dirtySlots, ui.autoDetectEnaSlots, ui.autoDetectAdjSlots = {}, {}, {}, {}
     if not record.paged then for i = 1, 42 do slotRead(i) end end
-    slotUi.slot = nil
+    slotUi.slot, slotUi.runtime = nil, {} -- with it a read of a slot that is still out: its answer counts for nobody
   end
 }
 

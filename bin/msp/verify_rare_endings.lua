@@ -202,6 +202,79 @@ for _, id in ipairs({ "setup_mixer_trims_page", "setup_mixer_tail_page", "setup_
   w.queue.add = add
 end
 
+-- Reload while a slot's answer is out: it comes when the whole page has been read anew and the page has not had its next turn.
+-- It belongs to no slot any more.
+do
+  newWorld()
+  w.mute[156] = true
+  reopenPage("setup_controls_adjustments_page", true, true)
+  local record = find(w.page.onSave, "RECORD")
+  local slotUi, show, shown = find(record.show, "slotUi"), record.show, false
+  assert(run(600, function() return w.queue.currentMessage and w.queue.currentMessage.command == 156 end), "no slot was asked for")
+  record.show = function(...) show(...) shown = true end
+  w.page.onReload({})
+  local wakeup, raised = w.page.wakeup, nil
+  w.page.wakeup = function(...) if not shown then return wakeup(...) end end
+  assert(run(400, function() return shown end), "the page was never read anew")
+  local message = w.queue.currentMessage
+  check(message and message.command == 156 and slotUi.slot == nil, "a slot's answer is out behind the page's new read (control)", message and message.command)
+  if message then
+    local answer = message.processReply
+    message.processReply = function(...)
+      local ok, why = pcall(answer, ...)
+      if not ok then raised = why end
+    end
+  end
+  w.mute[156] = nil
+  run(100)
+  check(raised == nil and w.queue:isProcessed(), "it is dropped, and nothing raises", raised)
+  w.page.wakeup = wakeup
+  run(200)
+  local ui = find(w.page.onSave, "ui")
+  check(ui.slotLoaded[ui.selectedRangeIndex] == true, "and the slot shown is read")
+end
+
+-- The telemetry page's save is refused, as another one is under way: nothing was written, and what the ELRS page builds on stays.
+do
+  newWorld()
+  reopenPage("setup_telemetry_page", true)
+  run(60)
+  local record = _G.rfsuite.session.telemetryConfigRecord
+  w.mute[176] = true
+  assert(Pipeline().start({ pageId = "another page", steps = { { command = 176, payload = { 1 } } } }))
+  local ok = w.page.onSave({})
+  check(record ~= nil and ok == false and _G.rfsuite.session.telemetryConfigRecord == record, "a refused telemetry save keeps the record read before", ok)
+end
+
+-- Reload while the ELRS page writes the module's values to the flight controller: refused until they are stored.
+do
+  newWorld()
+  reopenPage("diagnostics_elrs_link_page", true)
+  run(20)
+  local task, session = find(w.page.wakeup, "ElrsTask"), _G.rfsuite.session
+  assert(run(400, function() return session.telemetryConfigRecord ~= nil and w.queue:isProcessed() end), "the telemetry record was never read")
+  check(w.page.getHeaderActions().reload == true, "ELRS: Reload is offered (control)")
+  task.start(task.MODE_ELRS_TO_ROTORFLIGHT)
+  local finalize = find(task.wakeup, "finalize")
+  for i = 1, 60 do
+    local name = debug.getupvalue(finalize, i)
+    if name == "moduleRateLabel" then debug.setupvalue(finalize, i, "500Hz") elseif name == "moduleRatioLabel" then debug.setupvalue(finalize, i, "1:4") end
+  end
+  w.mute[EEPROM] = true
+  local from = w.cycle
+  finalize()
+  local ticket = assert(find(task.isRunning, "rfWrite"), "no write was begun").ticket
+  assert(run(400, function() return w.requests[#w.requests].cmd == EEPROM end), "never came to the store")
+  check(commands(from, 74) == 1, "ELRS: the write has gone out (control)", commands(from, 74))
+  check(w.page.getHeaderActions().reload == false, "ELRS: no Reload while it is written")
+  w.page.onReload({}) -- a Yes to Reload that was asked before
+  check(ticket.result == nil and task.isRunning(), "ELRS: nor does one asked before end it", ticket.result and ticket.result.reason)
+  w.mute[EEPROM] = nil
+  run(600, function() return ticket.result ~= nil and not task.isRunning() end)
+  check(ticket.result and ticket.result.saved == true, "ELRS: the values are stored", ticket.result and ticket.result.reason)
+  check(w.page.getHeaderActions().reload == true, "ELRS: behind that Reload is offered again")
+end
+
 -- The centre of a servo whose save has failed goes back once, and not again with the next servo that is left.
 do
   newWorld()

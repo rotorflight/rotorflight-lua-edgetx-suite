@@ -866,14 +866,18 @@ function M.onSave(ctx)
   end
   local api = Reader.api(ui, "telemetry_config")
   -- Once a write might reach RAM the earlier accepted buffer is no longer an ELRS write source.
-  _G.rfsuite.session.telemetryConfigRecord = nil
-  return Reader.save(ui, RECORD, {
+  local session = _G.rfsuite.session
+  local accepted = session.telemetryConfigRecord
+  session.telemetryConfigRecord = nil
+  local ok, reason = Reader.save(ui, RECORD, {
     steps = { { label = "MSP_SET_TELEMETRY_CONFIG", command = api.writeCommand, payload = buildWritePayload(selected) } },
     -- The flight controller builds its telemetry sensor schedule (CRSF custom and native, S.Port, legacy sensors) and picks
     -- the CRSF telemetry mode only at start-up, so a telemetry write takes effect after a restart, as Rotorflight
     -- Configurator's Receiver tab does it.
     reboot = true
   })
+  if not ok then session.telemetryConfigRecord = accepted end -- refused, and nothing has gone out
+  return ok, reason
 end
 
 function M.getViewState(requestRebuild, i18n)

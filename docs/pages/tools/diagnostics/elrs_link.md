@@ -89,6 +89,10 @@ unanswered identity check or another flight controller stops the sync;
 the Status row reports the failure. Leaving the page stops its remaining FC writes. Run a fresh
 sync after opening the page on the intended flight controller.
 
+Reload is greyed out while a sync runs in either direction, and a Reload confirmed meanwhile does
+nothing: it would end the sync, and the flight controller could be left with values it uses but has
+not stored.
+
 The Status row reads *Unavailable while armed* for as long as the model is armed, and shows what
 the page last did again once it is disarmed.
 
@@ -120,9 +124,8 @@ it with the model on the bench rather than in the air.
 same as a save on any other page.
 
 The same link task also drives the ExpressLRS cards in the receiver step of the Helicopter
-Setup wizard. The wizard runs it under an owner of its own, so a flight controller write still in
-flight is dropped when the wizard leaves the card; this page runs it without an owner, and a sync
-it has started runs to its end, the permanent save included, as before.
+Setup wizard. Each runs it under an owner of its own, so what a sync still has to write to the
+flight controller is dropped when the wizard leaves the card, or this page is left.
 
 ## Related
 

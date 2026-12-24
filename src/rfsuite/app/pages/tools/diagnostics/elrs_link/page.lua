@@ -414,8 +414,13 @@ local function rebuildRows(i18n)
   return true
 end
 
+-- A sync writes: read anew, it would end between its write and its store. A probe only reads.
+local function syncing()
+  return ElrsTask ~= nil and ElrsTask.isRunning() and ElrsTask.getMode() ~= ElrsTask.MODE_PROBE
+end
+
 function M.getHeaderActions()
-  return { reload = true, save = false, help = true }
+  return { reload = not syncing(), save = false, help = true }
 end
 
 function M.isPageOpen()
@@ -427,6 +432,7 @@ function M.onReload()
   -- answered after the arming still lands here. Nothing is read then and the row keeps what it
   -- has; the rebuild shows the armed text.
   if armedRefusesTheWrite() then return true end
+  if syncing() then return false end
   state.notice = nil
   requestTelemetryConfig(true)
   if ElrsTask then
