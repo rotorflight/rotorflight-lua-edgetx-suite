@@ -211,9 +211,10 @@ for _, kind in ipairs({ "menu", "pick" }) do
   end
 end
 
--- A menu option drawn and a pick resolved against the unidentified configuration may not
--- acquire the first later identity. Use the actual accepted configuration table retained
--- across the delayed identity (rather than fabricating one).
+-- A menu option drawn against the unidentified configuration may not acquire the first later
+-- identity. A pick whose entry names its profile takes nothing from that configuration: it is
+-- pressed with the flight controller known by then, and goes to that one. Use the actual accepted
+-- configuration table retained across the delayed identity (rather than fabricating one).
 for _, kind in ipairs({ "menu", "pick" }) do
   local config = readyBattery(true)
   local Menu = _G.rfsuite.require("widgets/dashboard/fullscreen_menu.lua")
@@ -227,8 +228,13 @@ for _, kind in ipairs({ "menu", "pick" }) do
   local from = w.cycle
   batteryPress(kind, reports, first)
   run(100)
-  check(got("B", from, BATTERY_WRITES) == "" and reports[#reports] == "failed",
-    "battery " .. kind .. " late first UID: refused old configuration", got("B", from, BATTERY_WRITES))
+  if kind == "menu" then
+    check(got("B", from, BATTERY_WRITES) == "" and reports[#reports] == "failed",
+      "battery menu late first UID: refused old configuration", got("B", from, BATTERY_WRITES))
+  else
+    check(got("B", from, BATTERY_WRITES) == "176 250" and reports[#reports] == "ok",
+      "battery pick late first UID: the entry's own profile goes to the one that was there at the press", got("B", from, BATTERY_WRITES))
+  end
 end
 
 -- The first UID can arrive while a choice read without one is waiting in the same queue.
@@ -246,8 +252,8 @@ for _, kind in ipairs({ "menu", "pick" }) do
     "battery " .. kind .. " late UID during run: remaining writes withheld", got("B", from, BATTERY_WRITES))
 end
 
--- A registry index does not need capacities to match, but does need a read that binds
--- it to a flight controller. Distinguish an absent record from one with no capacities.
+-- A registry index needs no capacities to match, and no configuration at all: without one the
+-- press binds it to the flight controller. The same with a record that has no capacities.
 do
   local config = readyBattery()
   w.widget.state.battery_config = nil
@@ -255,9 +261,8 @@ do
   batteryPress("pick", reports)
   run(50)
   local flight = _G.rfsuite.session.flightlog
-  check(reports[#reports] == "failed" and got("A", from, BATTERY_WRITES) == ""
-      and (not flight or flight.batteryId ~= "A1"),
-    "battery explicit index: absent accepted configuration refuses profile and pack")
+  check(reports[#reports] == "ok" and got("A", from, BATTERY_WRITES) == "176 250" and flight and flight.batteryId == "A1",
+    "battery explicit index: written and booked without an accepted configuration", got("A", from, BATTERY_WRITES))
   local noCaps = {}
   for k, v in pairs(config) do noCaps[k] = v end
   for i = 0, 5 do noCaps["batteryCapacity_" .. i] = nil end
@@ -269,8 +274,8 @@ do
     "battery explicit index: an accepted record with no matchable capacity still writes")
 end
 
--- A cached in-force answer cannot bypass an absent, unidentified or half-published
--- configuration when the requested index happens to match it.
+-- A cached in-force answer saves the write only while it is this flight controller's, and it
+-- cannot bypass an identity that is only half published.
 for _, mode in ipairs({ "absent", "late_uid", "pending_uid" }) do
   local config = readyBattery(mode == "late_uid")
   local state = Msp().getState()
@@ -288,9 +293,16 @@ for _, mode in ipairs({ "absent", "late_uid", "pending_uid" }) do
   if mode == "pending_uid" then state.values.mcuId = original end
   run(80)
   local flight = _G.rfsuite.session.flightlog
-  check(reports[#reports] == "failed" and got(w.board, from, BATTERY_WRITES) == ""
-      and (not flight or flight.batteryId ~= "A1"),
-    "battery pick " .. mode .. ": cached matching profile cannot book an obsolete pack")
+  if mode == "pending_uid" then
+    check(reports[#reports] == "failed" and got(w.board, from, BATTERY_WRITES) == ""
+        and (not flight or flight.batteryId ~= "A1"),
+      "battery pick " .. mode .. ": cached matching profile cannot book an obsolete pack")
+  else
+    -- "absent": the answer is A's own. "late_uid": it was given before B had said who it is, so B is written.
+    check(reports[#reports] == "ok" and got(w.board, from, BATTERY_WRITES) == (mode == "absent" and "" or "176 250")
+        and flight and flight.batteryId == "A1",
+      "battery pick " .. mode .. ": booked, and written unless this flight controller is on that profile", got(w.board, from, BATTERY_WRITES))
+  end
 end
 
 -- The cache is invalidated before dispatch, not after the run is accepted. A stop
