@@ -4472,7 +4472,12 @@ readTelemetry = function(state, audioState)
   end
   setField("batteryCellCount", cells)
   state.batteryCellSource = cellSource
-  if cellSource == "sensor" then state.cellSensorCount = cells end
+  if cellSource == "sensor" then
+    state.cellSensorCount = cells
+  elseif cellSource == "voltage" and getSensor("battery_cell_count") == 1 then
+    -- It has answered, with the one cell that is no count here: nothing to wait for.
+    state.cellSensorCount = nil
+  end
   if (state.batteryCellCount ~= cellsBefore or state.batteryCellSource ~= cellSourceBefore) and Log then
     if state.batteryCellSource == "voltage" then
       Log.emitf("rfsuite.widget", "debug", "cell count guessed from the pack voltage: %s (%s V, %s before)",

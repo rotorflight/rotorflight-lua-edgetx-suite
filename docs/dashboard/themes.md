@@ -63,7 +63,8 @@ and the distinction between local and flight-controller estimates.
 
 Unless the theme has saved voltage bounds, the dashboard scales its voltage range to the
 battery cell count and the flight controller's minimum and maximum cell voltages. A cell
-count from telemetry takes priority, followed by the configured cell count. If neither is
+count from telemetry takes priority, except a count of one at the voltage of a larger pack (see
+below). The configured cell count comes next. If neither is
 available, the dashboard asks the flight controller for the count it detected, and until that is
 there estimates it from the pack voltage and maximum cell voltage, including when the controller
 supplies its cell limits in centivolts. Saved voltage bounds keep their configured range.
@@ -90,22 +91,22 @@ A 4S to 8S or 10S charged above *Max cell voltage* counts one or two cells too m
 cell reads as 7S with the default 4.30 V. The alert then comes far too early, at about 4.1 V per cell in
 this example, and *Pack Not Full* warns of a full pack. It knows no 9S and no 11S: a full one reads as
 10S or 12S, with the same two effects, and one at about 3.8 V (9S) or 3.9 V (11S) per cell and below as
-8S or 10S, with the alert too late. Where no count fits, as for 12S at 4.35 V, it reports one cell. Then
-the estimate stays; but on a model with the cell count sensor that one cell is used, and the low-voltage
-alert does not come. For all such packs set *Cell count* on the Battery page.
+8S or 10S, with the alert too late. Where no count fits, it reports one cell: at the default voltages for
+every pack above 51.6 V, so a charged 13S or 14S and a 12S at 4.35 V per cell, and for a 2S or 3S charged
+above 4.30 V. No cell can have that voltage, so the dashboard does not take it, from the cell count sensor
+either, and estimates the count. That is right for a charged pack; a part-used 14S comes out as 13S or
+12S. For all such packs set *Cell count* on the Battery page.
 
 Where the count is in doubt, the dashboard says so before the flight: *Cell count unclear, please check
 the battery settings*, a line at the lower edge of the widget, over any theme. It comes when *Cell count*
 is 0 and the voltage at the connect is a little above what a pack with fewer cells may have by *Max cell
 voltage*, up to 0.2 V per cell above it and never above 4.40 V. Such a pack is a part-used one with the
-detected count or a full one with fewer cells. It also comes wherever the cell count sensor reports one cell
-for more than one, as for 12S at 4.35 V. At the default 4.30 V these are, but for packs near *Min cell
-voltage*:
+detected count or a full one with fewer cells. At the default 4.30 V these are, but for packs near *Min
+cell voltage*:
 
 | Pack | Voltage per cell at the connect |
 | --- | --- |
 | 4S to 8S and 10S charged above 4.30 V | 4.31 to 4.40 V |
-| 2S, 3S and 12S charged above 4.30 V, on a model with the cell count sensor | from 4.31 V, 3S to 4.40 V |
 | 5S and 10S | 3.45 to 3.52 V |
 | 6S and 12S | 3.59 to 3.66 V |
 | 7S | 3.69 to 3.77 V |
@@ -124,12 +125,12 @@ model that sends no arm state.
 
 **A count that is too low mostly gets no such line.** A 6S plugged in below about 3.6 V per cell reads
 exactly like a full 5S, a 7S below about 3.7 V like a full 6S, and the alert comes too late. 9S and 11S get
-none for a full pack either. Setting *Cell count* is the only remedy for these.
+none for a full pack either, nor do 13S and 14S. Setting *Cell count* is the only remedy for these.
 
 On a model whose cell count sensor has already
 reported a count since the widget was loaded, an estimate that differs from that count is
 treated like a missing one after a connect: the dashboard waits for the sensor, for the same
-five seconds at most. An estimate that matches the sensor's last count is used at once, and a
+five seconds at most, or until the sensor has reported one cell for a pack of more. An estimate that matches the sensor's last count is used at once, and a
 model without a cell count sensor gets no wait for an estimate.
 If the sensor stays silent through such a wait -- another flight controller on the model, or one
 that no longer sends it -- its last count is forgotten, and the next connect is not held again

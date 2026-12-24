@@ -178,7 +178,7 @@ end
 local function alertAt(widget, ears)
   _G.__rfsuiteLastLowVoltageAt = nil
   for _ = 1, 40 do pass(widget, true) hear(ears, widget, true) end
-  while w.cv > 900 do
+  while w.cv > 300 do
     w.cv = w.cv - 1
     pass(widget, true)
     hear(ears, widget, true)
@@ -240,6 +240,20 @@ end
 flight("not answered", 6, 3.90, { silent = true }, { count = 5 })
 flight("above every range", 12, 4.35, {}, { count = 12 })
 flight("a count of 1", 6, 3.90, { byte = 1 }, { count = 5 })
+
+-- The same with the sensor, which reports that one cell: no cell has the voltage, so it is not taken. No request
+-- for the count goes out either, since it is known what the flight controller would say.
+flight("above every range, sensor", 12, 4.35, { sensor = true }, { count = 12, asked = 0 })
+flight("above every range, sensor", 12, 4.31, { sensor = true }, { count = 12, asked = 0 })
+flight("above every range, sensor", 2, 4.35, { sensor = true }, { count = 2, asked = 0 })
+flight("above every range, sensor", 3, 4.35, { sensor = true }, { count = 3, asked = 0 })
+-- Above 12S there is no count at all: an ordinary charged 13S and 14S.
+flight("no such count, sensor", 14, 4.20, { sensor = true }, { count = 14, asked = 0 })
+flight("no such count, sensor", 13, 4.20, { sensor = true }, { count = 13, asked = 0 })
+flight("no such count, read", 14, 4.20, {}, { count = 14 })
+-- One real cell is taken, and so is every count a pack can have.
+flight("one cell, sensor", 1, 4.18, { sensor = true }, { count = 1, notFull = false, asked = 0 })
+flight("one cell, sensor", 1, 4.35, { sensor = true, max = 440 }, { count = 1, notFull = false, asked = 0 })
 
 -- Above its own range a pack lands in the next count's for the flight controller, and with a sensor just
 -- the same: too many cells, so an early alert and no late one. 9 and 11 cells it does not know at all.
@@ -488,6 +502,113 @@ do
     ok = lower == 0 and refused > 0 and refused < seen
   end
   check(ok, "sweep: never under the guess", string.format("%d cases, %d refused, %d lower", seen, refused, lower))
+end
+
+-- The one cell of a sensor that means "no count fits" stays aside while the voltage reads nothing, or what a
+-- backup supply leaves, for a moment in flight: the count held stands, and the alert comes at its line.
+for _, volts in ipairs({ 0, 250, 400, 520 }) do
+  newWorld({ sensor = true })
+  local widget, ears = newWidget(), newEars()
+  w.cv = 12 * 435
+  for _ = 1, 400 do pass(widget, false) hear(ears, widget, false) end
+  for _ = 1, 40 do pass(widget, true) hear(ears, widget, true) end
+  local moved
+  for _, level in ipairs({ 370, 390 }) do
+    w.cv = volts
+    for _ = 1, 10 do pass(widget, true) if widget.state.batteryCellCount ~= 12 then moved = widget.state.batteryCellCount end end
+    w.cv = 12 * level
+    for _ = 1, 20 do pass(widget, true) if widget.state.batteryCellCount ~= 12 then moved = widget.state.batteryCellCount end end
+  end
+  check(moved == nil, string.format("a moment at %.2f V in flight: the count stands", volts / 100), moved)
+  local at = alertAt(widget, ears)
+  check(at <= 42 and at >= 41.7, string.format("a moment at %.2f V in flight: the alert at its line", volts / 100), at)
+end
+-- One real cell keeps its count through the same.
+do
+  newWorld({ sensor = true })
+  local widget = newWidget()
+  w.cv = 410
+  passes(400, widget, false)
+  passes(40, widget, true)
+  w.cv = 0
+  passes(10, widget, true)
+  w.cv = 380
+  passes(20, widget, true)
+  check(widget.state.batteryCellCount == 1 and widget.state.batteryCellSource == "sensor", "one cell, a moment without a voltage",
+    tostring(widget.state.batteryCellCount) .. " " .. tostring(widget.state.batteryCellSource))
+end
+-- A pack changed with the link up, the next one reported as one cell: the last one's count does not stand for it.
+for _, case in ipairs({ { 3, 410, 2, 435, 2 }, { 5, 410, 3, 435, 3 }, { 6, 410, 12, 435, 12 }, { 12, 410, 1, 410, 1 }, { 1, 410, 12, 435, 12 },
+    { 12, 435, 6, 410, 6 }, { 12, 435, 14, 420, 14 } }) do
+  newWorld({ sensor = true })
+  local widget = newWidget()
+  w.cv = case[1] * case[2]
+  passes(400, widget, false)
+  w.cv = 0
+  passes(50, widget, false)
+  w.cv = case[3] * case[4]
+  passes(60, widget, false)
+  check(widget.state.batteryCellCount == case[5], string.format("sensor, link up: %dS to %dS at %.2f V", case[1], case[3], case[4] / 100),
+    widget.state.batteryCellCount)
+end
+-- The dashboard does not wait after the connect for a sensor that has answered: not where the one cell was read
+-- before a voltage was, and not after another pack.
+do
+  local function ready(before, late)
+    newWorld({ sensor = true })
+    local widget = newWidget()
+    if before then
+      w.cv = before
+      passes(400, widget, false)
+      passes(60, widget, nil)
+      w.forget()
+      w.count = 0
+    end
+    w.cv = 12 * 435
+    local first = w.cycle
+    if late then w.count, w.cv = 1, 0 passes(late, widget, false) w.count, w.cv = 1, 12 * 435 end
+    while not widget.connectionReady and w.cycle - first < 600 do pass(widget, false) end
+    local readyAt = w.cycle
+    while (widget._voltageBoundsPending or widget.state.batteryCellCount ~= 12) and w.cycle - readyAt < 200 do pass(widget, false) end
+    return w.cycle - readyAt, widget
+  end
+  for _, case in ipairs({ { "at first" }, { "after a 6S", 6 * 410 }, { "after a 12S told as one cell", 12 * 435 }, { "voltage late", nil, 30 } }) do
+    local waited, widget = ready(case[2], case[3])
+    check(waited <= 5 and widget.state.cellSensorCount == nil, "one cell from the sensor, " .. case[1] .. ": no wait for the sensor",
+      waited .. " passes, last from the sensor " .. tostring(widget.state.cellSensorCount))
+  end
+end
+
+-- The sensor's count is thrown away only where no cell can have the voltage it leaves.
+do
+  local chunk = loadfile(ROOT .. "/src/rfsuite/lib/pack_cells.lua")
+  local kept, thrown, wrong = 0, 0, {}
+  if chunk then
+    local PackCells = chunk()
+    for _, max in ipairs({ 365, 420, 430, 440, 500 }) do
+      _G.rfsuite = { session = { battery_config = { batteryCellCount = 0, vbatmaxcellvoltage = max } } }
+      for cells = 1, 14 do
+        for cell = 200, 520, 5 do
+          local volts = cells * cell / 100
+          for sensed = 1, 14 do
+            local count, source = PackCells.resolve(sensed, volts, 0, nil, false)
+            local possible = volts <= sensed * math.max(4.5, max / 100) + 1e-9
+            -- One cell also needs the voltage of a pack: without one it is no count yet.
+            if sensed == 1 then possible = volts >= 3 and volts <= max / 100 + 1e-9 end
+            if source == "sensor" then kept = kept + 1 else thrown = thrown + 1 end
+            if (source == "sensor") ~= possible or source == "sensor" and count ~= sensed then
+              wrong[#wrong + 1] = sensed .. " at " .. volts .. " V, highest " .. max
+            end
+          end
+        end
+      end
+    end
+    -- Without a voltage there is nothing to hold a count against, and one cell is not known yet.
+    if select(2, PackCells.resolve(6, nil, 0, nil, false)) ~= "sensor" then wrong[#wrong + 1] = "no voltage" end
+    if PackCells.resolve(1, nil, 0, nil, false) ~= 0 then wrong[#wrong + 1] = "no voltage, one cell" end
+  end
+  check(kept > 0 and thrown > 0 and #wrong == 0, "sensor sweep: only an impossible count is thrown away",
+    string.format("%d kept, %d thrown away, %d wrong, first: %s", kept, thrown, #wrong, tostring(wrong[1])))
 end
 
 -- The tool: the same count and source from the same file.

@@ -183,9 +183,7 @@ for _, case in ipairs({
   -- cells, hundredths of a volt per cell, highest cell voltage, raised
   { 6, 420, 430, false }, { 6, 415, 430, false }, { 6, 390, 430, false }, { 6, 380, 430, false }, { 6, 368, 430, false },
   { 6, 435, 430, true }, { 7, 373, 430, true }, { 7, 420, 430, false }, { 8, 380, 430, true }, { 8, 420, 430, false },
-  { 12, 420, 430, false }, { 12, 385, 430, false }, { 12, 435, 430, true }, { 4, 420, 430, false }, { 3, 435, 430, true },
-  -- Counted as one cell.
-  { 12, 441, 430, true }, { 2, 445, 430, true },
+  { 12, 420, 430, false }, { 12, 385, 430, false }, { 4, 420, 430, false },
   { 6, 421, 420, true }, { 6, 420, 420, false }, { 6, 435, 440, false }, { 6, 442, 445, false }, { 1, 420, 430, false },
   -- A pack counted too few reads as a full smaller one.
   { 6, 350, 430, false },
@@ -202,12 +200,17 @@ for _, case in ipairs({
   end)
 end
 
-scenario("12S above every range, read", function(is)
-  local world = newWorld({ cv = 12 * 435, sensor = false })
-  run(world, PASSES)
-  is(world.w.state.batteryCellCount == 12 and not up(), "the refused count of 1 is not used, and nothing is said",
-    world.w.state.batteryCellCount)
-end)
+-- Reported as one cell, by the sensor or in the reply. That is not taken, and the estimate is right here.
+for _, sensor in ipairs({ true, false }) do
+  for _, case in ipairs({ { 12, 435 }, { 12, 441 }, { 3, 435 }, { 2, 445 } }) do
+    scenario(string.format("%dS at %.2f V, one cell reported, %s", case[1], case[2] / 100, sensor and "sensor" or "read"), function(is)
+      local world = newWorld({ cv = case[1] * case[2], sensor = sensor })
+      run(world, PASSES)
+      is(world.count == 1 and world.w.state.batteryCellCount == case[1] and not up(), "not used, and nothing is said",
+        world.count .. " reported, " .. tostring(world.w.state.batteryCellCount) .. " used")
+    end)
+  end
+end
 
 scenario("count entered", function(is)
   for _, sensor in ipairs({ true, false }) do
@@ -315,7 +318,7 @@ scenario("read: the voltage reads 0 for a moment", function(is)
 end)
 
 -- What is read without doubt can still be wrong, and the next pack must not suffer from it.
-for _, case in ipairs({ { "9S", 9 * 415, 9 * 387, 10 }, { "11S", 11 * 418, 11 * 395, 12 }, { "12S as one cell", 12 * 441, 12 * 435, 1 } }) do
+for _, case in ipairs({ { "9S", 9 * 415, 9 * 387, 10 }, { "11S", 11 * 418, 11 * 395, 12 } }) do
   scenario("believed: " .. case[1], function(is)
     local world = newWorld({ cv = case[2] })
     run(world, PASSES)
@@ -489,8 +492,8 @@ do
   local PackCells = assert(loadfile(root .. "/src/rfsuite/lib/pack_cells.lua"))()
   local config = { vbatmaxcellvoltage = 430 }
   local OVER = "431-440"
-  for cells, want in ipairs({ "", "431-446", OVER, "330-330 " .. OVER, "345-352 " .. OVER, "359-366 " .. OVER, "369-377 " .. OVER,
-      "330-330 377-385 " .. OVER, "335-342 383-391", "345-352 " .. OVER, "391-400", "359-366 431-446" }) do
+  for cells, want in ipairs({ "", "", "440-440", "330-330 " .. OVER, "345-352 " .. OVER, "359-366 " .. OVER, "369-377 " .. OVER,
+      "330-330 377-385 " .. OVER, "335-342 383-391", "345-352 " .. OVER, "391-400", "359-366" }) do
     local spans, from, last = {}, nil, nil
     for cell = 330, 446 do
       local cv = cells * cell

@@ -4,7 +4,8 @@
 --
 -- Four sources, the best first:
 --
---   "sensor"   the cell count sensor, which is the flight controller's own count;
+--   "sensor"   the cell count sensor, which is the flight controller's own count, unless no cell can have
+--              the voltage it leaves (`possible`, and `resolve` for a count of one);
 --   "config"   the count configured on the flight controller, which it uses for any pack;
 --   "board"    the same count as the sensor's, read over MSP (tasks/events/pack_cells_read.lua) where
 --              the flight controller detects the cells itself and the model has no such sensor;
@@ -67,10 +68,9 @@ end
 
 local function centivolts(volts) return math.floor(volts * 100 + 0.5) end
 
---- Whether the count the flight controller took is in doubt: the voltage is a little above the range of
---- another count. Mostly that is a lower one, and the pack is a part-used one of `cells` cells or a full one
---- of fewer, charged above the highest cell voltage: 26.1 V is 7S at 3.73 V per cell and 6S at 4.35 V. Where
---- no range held the voltage (12S at 4.35 V) the count is 1, and no cell has the voltage that leaves for it.
+--- Whether the count the flight controller took is in doubt: the voltage is a little above the range of a
+--- lower count, and the pack is a part-used one of `cells` cells or a full one of fewer, charged above the
+--- highest cell voltage: 26.1 V is 7S at 3.73 V per cell and 6S at 4.35 V.
 ---
 --- Not whether two of the flight controller's ranges hold the voltage: with the default 3.30 to 4.30 V they
 --- do for every charged 6S (25.2 V is 7S at 3.60 V too). For the same reason a count too low for a nearly
@@ -80,13 +80,11 @@ function M.unclear(cells, voltage, config)
   if not max then return false end
   local pack, top = centivolts(voltage), centivolts(max)
   local over = centivolts(math.min(max + OVERCHARGE_VOLTS, OVERCHARGED_CELL_VOLTS))
-  -- A highest cell voltage above that bound is the pilot's own, and charged packs are expected up to it.
-  if pack > cells * math.max(top, over) + SETTLED_CENTIVOLTS then return true end
   for i = 1, #DETECTED_COUNTS do
     local n = DETECTED_COUNTS[i]
+    if n >= cells then break end
     -- The pack may have settled into the lower count's range since it was counted.
-    local above = n < cells and n * top - SETTLED_CENTIVOLTS or n * top
-    if n ~= cells and pack > above and pack <= n * over then return true end
+    if pack > n * top - SETTLED_CENTIVOLTS and pack <= n * over then return true end
   end
   return false
 end
@@ -125,25 +123,46 @@ function M.unclearNow(state, memo)
   return memo.cellsUnclear and state.armedSeen == true and state.mainPowerLost ~= true
 end
 
+--- Whether a pack of `cells` cells can have this voltage at all. A count that fails here is another pack's: the
+--- count and the voltage do not arrive in one moment.
+local function possible(cells, voltage, config)
+  return voltage <= cells * math.max(CELL_MAX_VOLTS, cellVolts(config and config.vbatmaxcellvoltage, 0)) + 0.001
+end
+
 --- The count to use now, and its source.
 --
 -- `sensed` and `voltage` are this pass's readings or nil, `held` and `source` what the last call gave.
 -- A count held already is kept while the voltage still fits it. In flight the flight controller's count
 -- is kept whatever the voltage does: it does not count again before the disarm either.
+--
+-- One cell from the sensor is a count only at the voltage of one cell. The flight controller reports it as well
+-- where no count's range holds the voltage: a 14S, or a 12S at 4.35 V, which would be a cell of 52.2 V, and an
+-- alert for one cell never comes. There the count is estimated. Without a pack voltage it says nothing, and in
+-- flight it does not replace a higher count while the voltage reads that of one cell or none for a moment.
 function M.resolve(sensed, voltage, held, source, armed)
   local session = _G.rfsuite and _G.rfsuite.session or nil
-  if type(sensed) == "number" and sensed > 0 then
+  local config = session and (session.batteryConfig or session.battery_config) or nil
+  sensed = type(sensed) == "number" and sensed > 0 and math.floor(sensed + 0.5) or nil
+  if sensed and sensed ~= 1 and (type(voltage) ~= "number" or possible(sensed, voltage, config)) then
     if session then session.boardCellsWanted = nil end
-    return math.floor(sensed + 0.5), "sensor"
+    return sensed, "sensor"
   end
   if type(voltage) ~= "number" then return held, source end
 
-  local config = session and (session.batteryConfig or session.battery_config) or nil
   local there = packThere(voltage, config)
   if not there and not armed and session then
     -- The pack is off, and the next one may have another count.
     session.boardCells = nil
     session.boardCellsWanted = nil
+  end
+  if sensed == 1 then
+    if voltage <= 2 * NO_PACK_VOLTS then
+      if not there or armed and (tonumber(held) or 0) > 1 then return held, source end
+      if session then session.boardCellsWanted = nil end
+      return 1, "sensor"
+    end
+    -- Counted anew since the sensor gave the count held, so that one is the last pack's.
+    if source == "sensor" then held = nil end
   end
   if voltage <= 0 then return held, source end
 
@@ -162,8 +181,12 @@ function M.resolve(sensed, voltage, held, source, armed)
   local guess = M.guess(voltage, config)
   if guess <= 0 then return held, source end
   -- Only where the flight controller is known to detect the cells itself: without its configuration
-  -- there is no line to alert at either, and that read is asked again by itself.
-  if configured and session and there then session.boardCellsWanted = true end
+  -- there is no line to alert at either, and that read is asked again by itself. Nor where the sensor has said
+  -- what the flight controller counts.
+  if session then
+    if sensed then session.boardCellsWanted = nil
+    elseif configured and there then session.boardCellsWanted = true end
+  end
   held = tonumber(held)
   if held and held > 0 then
     local perCell = voltage / held

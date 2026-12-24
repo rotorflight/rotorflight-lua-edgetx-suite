@@ -41,11 +41,13 @@ values for every profile.
 - **When to set *Cell count*.** With 0 the flight controller takes the lowest count that fits the voltage of
   the pack as it is plugged in. That can be wrong:
   - A pack charged above *Max cell voltage* counts too many cells, and the low-voltage alert comes too early.
-    A 2S, 3S or 12S counts as one cell then, and the flight controller's own low-voltage warning does not
-    come, nor does the suite's alert on a model with the cell count sensor.
   - A pack plugged in part empty can count too few, a 6S below about 3.6 V per cell as 5S, a 7S below about
     3.7 V as 6S, and the alert comes too late, mostly without any notice.
   - 9S and 11S are always taken for another count.
+  - Above 12S there is no count: at the default voltages every pack above 51.6 V counts as one cell, so a
+    charged 13S or 14S and a 12S above 4.30 V per cell, and so does a 2S or 3S above 4.30 V. The flight
+    controller's own low-voltage warning does not come then. The suite estimates the count from the voltage
+    instead, which is right for a charged pack only.
 
   The dashboard shows *Cell count unclear* where it can tell
   ([when it does](../../../dashboard/themes.md#automatic-voltage-bounds)).
