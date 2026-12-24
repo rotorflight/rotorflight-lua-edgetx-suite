@@ -64,9 +64,9 @@ and the distinction between local and flight-controller estimates.
 Unless the theme has saved voltage bounds, the dashboard scales its voltage range to the
 battery cell count and the flight controller's minimum and maximum cell voltages. A cell
 count from telemetry takes priority, followed by the configured cell count. If neither is
-available, the dashboard estimates the count from the pack voltage and maximum cell voltage,
-including when the controller supplies its cell limits in centivolts. Saved voltage bounds
-keep their configured range.
+available, the dashboard asks the flight controller for the count it detected, and until that is
+there estimates it from the pack voltage and maximum cell voltage, including when the controller
+supplies its cell limits in centivolts. Saved voltage bounds keep their configured range.
 
 After a connect the battery can be reported before the pack voltage or the cell count is. While
 no cell count is known yet and no voltage bounds are saved, the dashboard waits for one, for up to
@@ -76,11 +76,18 @@ A model that has reported no cell count and no pack voltage since the widget was
 dashboard on the default range once those five seconds are over.
 
 A count estimated from the pack voltage can be one cell short: a part-charged 6S pack at a
-4.3 V maximum cell voltage reads as 5 cells. On a model whose cell count sensor has already
+4.3 V maximum cell voltage reads as 5 cells. So an estimate only stands until the flight
+controller's own count has been read, right after the connect: the gauges, the low-voltage alert
+and *Pack Not Full* then go by that. A count that comes after the dashboard has opened can draw it
+once more. A model that is armed before the count is there flies on the estimate, and *Pack Not
+Full* says nothing on that connection. The estimate also stays where the flight controller's count
+is too low for the voltage: it counts one cell where the pack is above its highest cell voltage.
+
+On a model whose cell count sensor has already
 reported a count since the widget was loaded, an estimate that differs from that count is
 treated like a missing one after a connect: the dashboard waits for the sensor, for the same
 five seconds at most. An estimate that matches the sensor's last count is used at once, and a
-model without a cell count sensor gets no wait for an estimate, because nothing would replace it.
+model without a cell count sensor gets no wait for an estimate.
 If the sensor stays silent through such a wait -- another flight controller on the model, or one
 that no longer sends it -- its last count is forgotten, and the next connect is not held again
 until the sensor has reported.

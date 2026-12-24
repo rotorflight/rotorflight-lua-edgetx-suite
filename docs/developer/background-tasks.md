@@ -93,6 +93,15 @@ service widget and a tool hosted by the dashboard all use the same event runtime
    with the craft disarmed that meets the conditions of this step. The re-ask is open again from then until the next arm, in case the connect read
    that follows is lost too, and its first request goes without the first pause. A pause in which the event runtime is
    not called ends no link: the configuration stays, as one the connect read does.
+
+   In the same place, and under the same conditions, `pack_cells_read.lua` reads the cell count the
+   flight controller detected (`MSP_BATTERY_STATE`), but only while `lib/pack_cells.lua` had to guess
+   one from the pack voltage (`session.boardCellsWanted`): *Cell count* is 0 and no cell count sensor has
+   answered. One request at a time with a single 2 s attempt. An answer without a usable count -- the
+   flight controller has not detected the pack yet, or its count is too low for the voltage -- is asked
+   again like no answer, after 1 s and then after a pause that doubles, up to 60 s. An arm does not end
+   it: it goes on after the disarm. The count, `session.boardCells`, goes with the pack (a voltage under
+   3 V while disarmed) and as a new session begins, and stays through a link loss in flight.
 4. **`telemetry_bg`.** This runs while the link is held up. In the widget context the full pass
    waits until `onconnect` has finished, and until the armed state is known, unless the craft is
    armed. The wait exists because of the

@@ -1,0 +1,1 @@
+- **A pack that is not full is no longer counted one cell short, so the low-voltage alert comes in time (`lib/pack_cells`)** (#1442)
