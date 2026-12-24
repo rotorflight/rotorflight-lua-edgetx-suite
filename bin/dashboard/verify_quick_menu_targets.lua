@@ -231,7 +231,8 @@ local function pageCases()
     if string.sub(path, -15) == "ui/controls.lua" then
       return function()
         return { appendComboSelect = function(_, _, _, _, label, options, value, onSelect, opts)
-          combos[#combos + 1] = { label = label, options = options, value = value, set = onSelect, help = opts and opts.helpText }
+          combos[#combos + 1] = { label = label, options = options, value = value, set = onSelect, help = opts and opts.helpText,
+            width = opts and opts.comboW }
           return 40
         end }
       end
@@ -259,6 +260,11 @@ local function pageCases()
   same(has(c[6].options, PIDS), true, "the area's other pages are offered")
   same(has(c[6].options, GENERAL), false, "another area's are not")
   for i = 1, #c do check(type(c[i].help) == "string" and c[i].help ~= "", "row " .. i .. " explains itself") end
+  for i = 1, #c do same(c[i].width, 216, "row " .. i .. " has a field of 45 % of the row") end
+  ctx.w = 300
+  same(build()[1].width, 172, "never narrower than the control's own")
+  ctx.w = 480
+  c = build()
 
   c[7].set("flight_tuning")
   c = build()
@@ -344,6 +350,7 @@ local MUTANTS = {
   { file = "widgets/dashboard/fullscreen_menu.lua", from = "out[#out+1] = M.entry(widget, item.id)", to = "out[#out+1] = BUILD[item.id] and M.entry(widget, item.id) or nil" },
   { file = "app/pages/settings/dashboard/quick_menu/page.lua", from = "if not used[ids[i]] then", to = "if true then" },
   { file = "app/pages/settings/dashboard/quick_menu/page.lua", from = "if targetById[id] == nil then", to = "if true then" },
+  { file = "app/pages/settings/dashboard/quick_menu/page.lua", from = "{ helpText = entryHelp, comboW = comboW }", to = "{ helpText = entryHelp }" },
 }
 local missed = 0
 quiet = true

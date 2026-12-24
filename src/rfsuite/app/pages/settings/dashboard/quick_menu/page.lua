@@ -230,6 +230,8 @@ function M.build(ctx)
   local entryLabel = t(i18n, "place_entry", "Entry")
   local areaHelp = t(i18n, "help_area", "Where the entry in this place comes from; the dash leaves the place empty.")
   local entryHelp = t(i18n, "help_entry", "What this place opens or does; an entry chosen twice counts at its first place.")
+  -- An entry's name is longer than the control's own width holds in the font of a large screen.
+  local comboW = math.max(172, math.floor(w * 0.45))
   for i = 1, Order.PLACES do
     local area = ui.area[i]
     cursorY = cursorY + Controls.appendComboSelect(
@@ -238,7 +240,7 @@ function M.build(ctx)
       areas,
       area,
       function(value) setArea(i, value) end,
-      { helpText = areaHelp }
+      { helpText = areaHelp, comboW = comboW }
     )
     if area ~= NONE then
       if entries[area] == nil then entries[area] = entryOptions(i18n, area) end
@@ -248,7 +250,7 @@ function M.build(ctx)
         entries[area],
         ui.config[i],
         ui.runtime.getValueSetter(i),
-        { helpText = entryHelp }
+        { helpText = entryHelp, comboW = comboW }
       )
     end
   end
