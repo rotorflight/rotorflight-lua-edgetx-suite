@@ -32,6 +32,8 @@ local loadRetryAt = 0
 -- Whether the last call was spent on asking again: the next one then does the work, so on a host whose
 -- calls come a second or more apart a module that stays missing does not take every call.
 local retriedLastCall = false
+-- Set when lib/api_version.lua has just been taken over, until the next estimate.
+local versionCameLate = false
 
 local state = {
   batterySignature = {},
@@ -639,6 +641,7 @@ local function takeLoaded()
     -- Built from the version check too, which is not among the values it is compared by. Dropped first,
     -- so that a call stopped in between finds the two still different and does both again.
     smartConfig = nil
+    versionCameLate = true
     ApiVersion = loaded[4]
   end
   Sensors, MspRuntime, Log, Reserve = loaded[1], loaded[2], loaded[3], loaded[5]
@@ -714,10 +717,8 @@ function Smart.wakeup()
   local cfg = getSmartConfig(known)
   if publishes == nil then publishes = cfg.publishSensors end
   local sourceMode = tonumber(cfg.source) or 0
-  -- No source and a source of 0 are both the suite's own estimate, so one that turns out to be 0 only
-  -- later, with a version that comes late, does not start the estimate again.
-  local firmwareSource = tonumber(cfg.firmwareSource) or 0
-  local firmwareActive = firmwareSource > 0
+  local firmwareSource = tonumber(cfg.firmwareSource)
+  local firmwareActive = type(firmwareSource) == "number" and firmwareSource > 0
   local packCapacity = getActivePackCapacity(session, batteryConfig)
   -- A configured count of 0 is the board's auto-detect, and the count it then detects when the pack
   -- is plugged in is its Cel# sensor. That sensor reads nil while the radio is still searching for
@@ -761,6 +762,12 @@ function Smart.wakeup()
   local minCellVoltage = tonumber(batteryConfig.vbatmincellvoltage) or 0
   local fullCellVoltage = tonumber(batteryConfig.vbatfullcellvoltage) or 0
   local signature = state.batterySignature
+  if versionCameLate then
+    -- Without the module there was no source, and one of 0 now is the suite's own estimate as well: it goes
+    -- on. Only here: after a link lost in flight the same change has to start it again.
+    if signature.firmwareSource == nil and firmwareSource == 0 then signature.firmwareSource = 0 end
+    versionCameLate = false
+  end
   if not state.signatureValid
     or signature.firmwareSource ~= firmwareSource
     or signature.sourceMode ~= sourceMode
