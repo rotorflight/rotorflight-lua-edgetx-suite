@@ -319,7 +319,8 @@ local function startSync(i18n, mode)
   -- press has to ask the question the menu asked earlier. The header's Save refuses on the same
   -- predicate; this is the same refusal, one button over. The Status row says why for as long as
   -- the craft is armed (rebuildRows), so nothing is left standing once it is disarmed.
-  if armedRefusesTheWrite() then
+  -- Nor while a sync runs: the buttons are greyed out with the next build only.
+  if armedRefusesTheWrite() or syncing() then
     rebuild()
     return
   end
@@ -333,8 +334,8 @@ local function startSync(i18n, mode)
         -- The answer can arrive after the page has gone, and the task handle goes with it.
         if state.visit ~= visit or ElrsTask ~= task then return end
         -- The question stands over an arbitrary number of ticks and the craft can be armed
-        -- under it, so the state is read again here rather than inherited from the press. The buttons
-        -- are greyed out with the next build only, so a sync can run already.
+        -- under it, so the state is read again here rather than inherited from the press. The
+        -- same for a sync that was begun by a question asked before this one.
         if armedRefusesTheWrite() or syncing() then
           rebuild()
           return
@@ -352,7 +353,8 @@ local function startSync(i18n, mode)
       end,
       onCancel = function()
         -- A declined sync changes nothing, and saying so is what keeps that apart from a button
-        -- that did not react.
+        -- that did not react. Not over the result of a sync that runs already.
+        if syncing() then return end
         state.notice = pageText(i18n, "confirm_cancelled", "Nothing was written")
         rebuild()
       end

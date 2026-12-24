@@ -6,6 +6,6 @@
 - *Mixer* and *Servos*: an override ends behind a lost link also on a flight controller that does not say who it is (`app/pages/lib/live_override`)
 - *Mixer* and *Servos*: Yes to switching an override off no longer switches it on where a lost link has ended it meanwhile (`app/pages/lib/live_override`)
 - *Flight Tuning*: every page takes a change only when it will be kept, and none while a save is under way (`app/pages/flight_tuning`, `ui/controls`)
-- *Tune Advisor*: a save that fails behind its first write keeps the notice with *Restart FC* (`app/pages/flight_tuning/tune_advisor`)
+- *Tune Advisor*: a save that fails at a later write keeps the notice with *Restart FC* (`app/pages/flight_tuning/tune_advisor`)
 - *ELRS Link*: neither Reload nor a button ends a running sync between its write and its save (`app/pages/tools/diagnostics/elrs_link`)
 - The setup assistant logs when the end of a wiring trial could not be sent (`app/pages/helicopter_setup/workflow`)

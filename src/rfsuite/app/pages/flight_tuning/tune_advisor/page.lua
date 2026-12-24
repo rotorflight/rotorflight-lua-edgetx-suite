@@ -487,7 +487,7 @@ local function addSaveTexts(T, i18n)
   T.commitUnconfirmed = pageText(i18n, "save_commit_unconfirmed",
     "Saving was not confirmed. The changes are active and may already be stored: restart the flight controller, then check PIDs, Rates and PID Controller.") -- luacheck: ignore 631
   T.writeFailed = pageText(i18n, "save_write_failed",
-    "Writing failed. Nothing was saved: restart the flight controller to undo any part already sent.")
+    "Writing failed. Nothing was changed on the flight controller.")
   T.profileMoved = pageText(i18n, "save_profile_moved", "The profile changed during the save. Check both profiles.")
   T.profileStopped = pageText(i18n, "save_profile_stopped",
     "The profile changed during the save, so it stopped. Nothing was saved: restart the flight controller to undo any part already sent.") -- luacheck: ignore 631
@@ -1682,7 +1682,8 @@ function M.onSave(ctx)
       onDone = function(result)
         if applyGeneration ~= ui.applyGeneration or not ui.applying then return end
         if result.status ~= "done" then
-          local commit = result.step == "commit" or result.phase == "commit"
+          -- An EEPROM write that never went out has stored nothing: that is a failed write like the ones before it.
+          local commit = result.commitSent == true
           if result.verification or not commit and result.check ~= "refused" and result.reason ~= "profile_changed"
             and SavePipeline.offersRestart(result) then
             -- The shared failure notice offers the restart that discards the uncommitted values.

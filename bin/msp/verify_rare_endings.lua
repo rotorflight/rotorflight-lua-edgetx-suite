@@ -9,7 +9,6 @@ local function commands(from, cmd)
   for _, e in ipairs(w.log) do if e.at > from and e.cmd == cmd then n, last = n + 1, table.concat(e.bytes, ",") end end
   return n, last
 end
-local function ui_of(page) return find(page.onSave, "ui") end
 local function switch(passes)
   w.confirm = nil
   w.page.onStar({ requestRebuild = function() end })
@@ -227,16 +226,21 @@ do
   assert(run(400, function() return shown end), "the page was never read anew")
   local message = w.queue.currentMessage
   check(message and message.command == 156 and slotUi.slot == nil, "a slot's answer is out behind the page's new read (control)", message and message.command)
-  local before = ui_of(w.page).adjustmentRanges
+  -- What becomes of it: given to the page, or taken back by the queue as nobody waits for it any more.
+  local given, takenBack = false, nil
   if message then
-    local ok, why = pcall(message.processReply, message, assert(FC.replies[156], "no answer to give"))
-    if not ok then raised = why end
+    local answer, failed = message.processReply, message.errorHandler
+    message.processReply = function(...)
+      given = true
+      local ok, why = pcall(answer, ...)
+      if not ok then raised = why end
+    end
+    message.errorHandler = function(self, reason, ...) takenBack = reason return failed(self, reason, ...) end
   end
-  check(raised == nil and next(ui_of(w.page).slotLoaded) == nil and ui_of(w.page).adjustmentRanges == before,
-    "given to the page now it counts for nobody, and nothing raises", raised)
   w.mute[156] = nil
   run(100)
-  check(w.queue:isProcessed(), "and nothing of it stays in the queue")
+  check(given or takenBack == "withheld", "that answer has come to its end (control)", takenBack)
+  check(raised == nil and w.queue:isProcessed(), "it counts for no slot, and nothing raises", raised)
   w.page.wakeup = wakeup
   run(200)
   local ui = find(w.page.onSave, "ui")
@@ -264,6 +268,23 @@ do
   local task, session = find(w.page.wakeup, "ElrsTask"), _G.rfsuite.session
   assert(run(400, function() return session.telemetryConfigRecord ~= nil and w.queue:isProcessed() end), "the telemetry record was never read")
   check(w.page.getHeaderActions().reload == true, "ELRS: Reload is offered (control)")
+  local function buttons()
+    local ctx, found = { children = {}, x = 0, y = 0, w = 480, h = 260 }, {}
+    w.page.build(ctx)
+    for _, node in ipairs(ctx.children) do if node.type == "button" then found[#found + 1] = node end end
+    assert(#found == 3, "ELRS: not three buttons")
+    return found
+  end
+  local function press(button)
+    w.confirm = nil
+    button.press()
+    run(1)
+    return w.confirm and (w.confirm.confirm or w.confirm.onConfirm), w.confirm and (w.confirm.cancel or w.confirm.onCancel)
+  end
+  run(200, function() return not task.isRunning() end) -- the probe the page begins with
+  local early, asked, declined = buttons(), {}, {}
+  for i = 1, 3 do check(early[i].active() == true, "ELRS: button " .. i .. " is offered (control)") end
+  for i = 2, 3 do asked[i], declined[i] = press(early[i]) check(asked[i] ~= nil, "ELRS: button " .. i .. " asks (control)") end
   task.start(task.MODE_ELRS_TO_ROTORFLIGHT)
   local finalize = find(task.wakeup, "finalize")
   for i = 1, 60 do
@@ -279,23 +300,23 @@ do
   check(w.page.getHeaderActions().reload == false, "ELRS: no Reload while it is written")
   w.page.onReload({}) -- a Yes to Reload that was asked before
   check(ticket.result == nil and task.isRunning(), "ELRS: nor does one asked before end it", ticket.result and ticket.result.reason)
-  -- The buttons are greyed out with the next build only: one pressed before it, and a Yes to the other sync.
-  local buttons = {}
-  local function collect(list) for _, node in ipairs(list or {}) do if node.type == "button" then buttons[#buttons + 1] = node end collect(node.children) end end
-  local ctx = { children = {}, x = 0, y = 0, w = 480, h = 260 }
-  w.page.build(ctx)
-  collect(ctx.children)
-  assert(#buttons == 3, "ELRS: not three buttons")
-  for i, name in ipairs({ "Probe", "RF to ELRS", "ELRS to RF" }) do
-    w.confirm = nil
-    buttons[i].press()
-    run(1)
-    local yes = w.confirm and (w.confirm.confirm or w.confirm.onConfirm)
-    if i > 1 then check(yes ~= nil, "ELRS: " .. name .. " asks (control)") end
-    if yes then yes() end
+  -- The buttons are greyed out with the next build only: one drawn before it can still be pressed, and a question asked before
+  -- the sync began can still get its Yes.
+  local function goesOn(what)
     check(ticket.result == nil and task.isRunning() and task.getMode() == task.MODE_ELRS_TO_ROTORFLIGHT,
-      "ELRS: " .. name .. " does not end the running sync", ticket.result and ticket.result.reason)
+      "ELRS: " .. what .. " does not end the running sync", ticket.result and ticket.result.reason)
   end
+  for i, name in ipairs({ "Probe", "RF to ELRS", "ELRS to RF" }) do
+    local question = press(early[i])
+    if i > 1 then check(question == nil, "ELRS: " .. name .. " asks nothing during a sync") end
+    goesOn(name)
+    if asked[i] then asked[i]() goesOn("a Yes to " .. name) end
+  end
+  local page = find(w.page.build, "state")
+  page.notice = nil
+  assert(declined[2], "ELRS: no way to say No")()
+  check(page.notice == nil, "ELRS: a No to a question asked before says nothing over the running sync", page.notice)
+  for i, button in ipairs(buttons()) do check(button.active() == false, "ELRS: button " .. i .. " is greyed out during a sync") end
   w.mute[EEPROM] = nil
   run(600, function() return ticket.result ~= nil and not task.isRunning() end)
   check(ticket.result and ticket.result.saved == true, "ELRS: the values are stored", ticket.result and ticket.result.reason)

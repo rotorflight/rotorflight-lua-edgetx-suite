@@ -772,7 +772,7 @@ do
   trial.trial = {api="esc_sensor_trial"}
   trial:stopTrial()
   link.cleaned, trial.log = true, log
-  check(warned and warned:find("esc_sensor_trial",1,true) and warned:find("read_required",1,true),"a refused trial cancellation is logged")
+  check(warned and string.find(warned,"esc_sensor_trial",1,true) and string.find(warned,"read_required",1,true),"a refused trial cancellation is logged")
   check(not trial.needsRelease and trial.trial==nil,"and nothing is owed for it")
 end
 -- An API version of 12.10 without #541 must use persistent three-byte writes.

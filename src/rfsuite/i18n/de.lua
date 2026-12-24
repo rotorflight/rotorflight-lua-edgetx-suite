@@ -1609,7 +1609,7 @@ return {
         save_done = "Gespeichert: %d Änderung(en) geschrieben und zurückgelesen.",
         save_differs = "Gespeichert, aber Rücklesen weicht ab: %s",
         save_commit_unconfirmed = "Speichern nicht bestätigt. Die Änderungen sind aktiv und vielleicht schon gespeichert: Flugcontroller neu starten, dann PIDs, Raten und PID-Regler prüfen.",
-        save_write_failed = "Schreiben fehlgeschlagen. Nichts gespeichert: Flugcontroller neu starten, um Gesendetes zurückzunehmen.",
+        save_write_failed = "Schreiben fehlgeschlagen. Am Flugcontroller wurde nichts geändert.",
         save_profile_moved = "Das Profil wechselte während des Speicherns. Beide Profile prüfen.",
         save_profile_stopped = "Das Profil wechselte während des Speicherns, daher wurde abgebrochen. Nichts gespeichert: Flugcontroller neu starten, um Gesendetes zurückzunehmen.",
         save_unverified = "Gespeichert, aber das Zurücklesen hat es nicht bestätigt. Die Einstellungen unter PIDs, Raten und PID-Regler prüfen.",
