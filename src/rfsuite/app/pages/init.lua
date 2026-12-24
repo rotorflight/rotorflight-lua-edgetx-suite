@@ -286,7 +286,7 @@ local function loadPageModule(menuId)
   return module
 end
 
--- What the pages share stays for the page that uses it. One still open, or a save under way, holds its own reference;
+-- What the pages share stays until a page module is let go. One still open, or a save under way, holds its own reference;
 -- the next page loads it again from the chunk the tool keeps.
 local SHARED_RECORDS = { "record_reader", "arming_block" }
 local function releaseSharedRecords()

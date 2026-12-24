@@ -13,11 +13,13 @@ local BLOCKED = 1 << 16 -- ARMING_DISABLED_MSP, fc/runtime_config.h
 -- "Disarmed" counts for so many seconds, and so many answered releases end a save before which a block stood already.
 local FRESH, LOOKS = 2, 3
 
--- Not from the shared cache, where it would stay for good: it goes with this module.
+-- Not from the shared cache, where it would stay for good: it goes with this module. A save can outlive the tool, and the
+-- dashboard's state has to name the load mode itself (lib/require.lua).
 local Status
 local function statusApi()
   if not Status then
-    local chunk = loadScript(_G.rfsuite.paths.core .. "/tasks/msp/api/status.lua", "t")
+    local root = _G.rfsuite
+    local chunk = loadScript(root.paths.core .. "/tasks/msp/api/status.lua", root.loadMode or "t")
     Status = type(chunk) == "function" and chunk() or nil
   end
   return Status

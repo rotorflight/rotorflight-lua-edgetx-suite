@@ -329,7 +329,8 @@ for _, way in ipairs({ "Back", "the tool closed", "the notice dismissed" }) do
   end
 end
 do
-  -- The block's module goes with the page, also from under a save that is still out, and keeps nothing else in the shared cache.
+  -- The page is left for the dashboard, which lets go of it: the block's module goes too, also from under a save that is still
+  -- out, and keeps nothing else in the shared cache.
   ready()
   local root = _G.rfsuite
   local function kept(name) return root.modules[root.paths.core .. "/" .. name] ~= nil end
