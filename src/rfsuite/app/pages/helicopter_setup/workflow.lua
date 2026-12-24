@@ -154,6 +154,7 @@ function M.attach(w)
       if self:escFamily() and trial.before.half_duplex == 1 and d.half_duplex ~= 1 then
         trial.telemetryOnly = { half_duplex = d.half_duplex, pin_swap = d.pin_swap }
       else
+        self.escFoundBefore = self.escFoundBefore or trial.before
         a.half_duplex, a.pin_swap = d.half_duplex, d.pin_swap
         self:touch("esc_sensor_config", true)
       end
@@ -169,6 +170,7 @@ function M.attach(w)
     if self.logTrace and trial then self:log("trace", "trial %s stop", trial.api) end
     if trial and trial.success and discard and trial.before then
       for _,key in ipairs(trial.keys) do self.data[trial.config][key]=trial.before[key] end
+      self.escFoundBefore = nil
       self.dirty[trial.config]=trial.dirtyBefore
       self.rebootPending=trial.rebootBefore
       self.message=self.L.ready

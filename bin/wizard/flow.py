@@ -622,7 +622,8 @@ def build_model(root):
     card_methods = {}
     for name, text in dict(controller=controller, **shared).items():
         for _, _, method, params, body in Lua(text).functions():
-            if method.startswith('w:'):
+            # 'S.' names a method of w that its module hands over with its first use (esc_step.lua).
+            if method.startswith(('w:', 'S.')):
                 functions[method[2:]] = ((BASE/f'{name}.lua').as_posix(), params, body)
                 if name != 'controller' and any(t.value == 'cardDef' for t in body):
                     card_methods[method[2:]] = name

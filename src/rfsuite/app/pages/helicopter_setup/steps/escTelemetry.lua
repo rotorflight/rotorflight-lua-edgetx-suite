@@ -17,7 +17,7 @@ return function(w)
   local function arrives() local m=motor(); return m and (m.voltage>0 or m.temperature>0) end
   if w.escResume then
     -- After the restart from this card a changed port or protocol is on trial.
-    if w.escPickEdited then w.escPortNew="new" end
+    if w.escPickEdited and wire then w.escPortNew="new" end
     w.escPickEdited=nil
   end
   if not wire then w.escShown=nil elseif not w.escShown then w.escShown=arrives() and "values" or "pick" end
@@ -35,7 +35,14 @@ return function(w)
   end
   local function edited(row)
     local set=row.set
-    row.set=function(v) w.escPickEdited=true; set(v) end
+    -- Not while a wiring is under test or one that was found waits to be saved: it belongs to the port and protocol it ran on.
+    row.enabled=function() return w.trial==nil end
+    row.set=function(v)
+      if w.trial then return end
+      local before=row.get()
+      set(v)
+      if row.get()~=before then w.escPickEdited=true; w:escForgetFound() end
+    end
     rows[#rows+1]=row
   end
   if not castle and w.escShown~="values" then
@@ -57,19 +64,26 @@ return function(w)
   -- under test then.
   -- The same place reads the ESC again after it did not answer; a restart that is owed comes first.
   local function owed() return w.rebootPending or w.trial and w.trial.success end
-  local function again() return w.escShown=="values" and not owed() and arrives() and w:escAnswer()==L.escAnswerNone end
+  local function again() return w.escShown=="values" and not owed() and w:escAnswer()==L.escAnswerNone end
   local last=w:button(function() return again() and L.escReadAgain or L.saveReboot end,
     function() if again() then w:readEsc() else w:reboot() end end,
     function()
       if again() then return w:escLinkReady() and true or false end
       return not testing() and not w.escBusy and not (w.escParams and w.escParams.changes) and (not wire or w:escPort()~=nil)
     end)
-  last.visible=function() return owed() and true or not arrives() or again() end
+  last.visible=function() return owed() and true or again() or w.escShown~="values" and not arrives() end
   rows[#rows+1]=last
   cards[2]=w:cardDef(L.telemetryCheck,castle and L.castleTelemetryHint or L.escCheckHelp,rows)
   cards[2].fitRows=true
+  -- A protocol chosen here without its port stays on this card: the cards behind it save as well.
+  cards[2].missing=function() return w.escPickEdited and w:escUsesPort() and not w:escPort() and L.escCheckNoPort or nil end
   cards[2].summary=function()
     if w.trial and w.trial.telemetryOnly then return L.escCheckTelemetryOnly end
+    if w.escParams and w.escParams.changes then return L.escRestart end
+    -- What was changed here comes first: values that arrive now still come over the setting from before.
+    if wire and not w:escPort() then return L.escCheckNoPort end
+    if w.escPickEdited and (next(w.dirty) or w.rebootPending) and not w.trial then return L.escCheckSave end
+    if w.escShown=="values" and w.escLostAt and getTime()-w.escLostAt>300 then return L.escCheckWait end
     if w.escShown=="values" or arrives() then
       return owed() and L.telemetryArrivesSave or wire and w:escAnswer()==L.escAnswerNone and L.escCheckNoAnswer or L.telemetryArrives
     end
@@ -77,7 +91,6 @@ return function(w)
     if owed() then return L.escCheckSave end
     if config.protocol==0 then return L.escCheckOff end
     if not wire then return L.telemetryCheckShort end
-    if not w:escPort() then return L.escCheckNoPort end
     -- The flight controller itself asks most ESCs only five seconds after its start.
     if not w.escWaitAt or getTime()-w.escWaitAt<1000 then return L.escCheckWait end
     return w.escPortNew=="new" and L.escCheckAgain or L.escCheckNone

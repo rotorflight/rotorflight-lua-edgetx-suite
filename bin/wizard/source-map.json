@@ -45,6 +45,7 @@
       "targets": [
         "src/rfsuite/lib/esc_params.lua",
         "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
+        "src/rfsuite/app/pages/helicopter_setup/esc_step.lua",
         "src/rfsuite/app/pages/helicopter_setup/esc_values.lua",
         "src/rfsuite/app/pages/helicopter_setup/steps/escTelemetry.lua",
         "src/rfsuite/app/pages/helicopter_setup/transport.lua",

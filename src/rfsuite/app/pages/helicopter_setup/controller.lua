@@ -129,6 +129,7 @@ function M.new(runtime, transport, mathModule, labels)
   end
   function w:fail(api, reason)
     self.escBusy = nil
+    if self.escOperation == "take" then self.escOperation = nil end
     self.bus:cancel()
     local dropped = self.pendingEditDropped
     self.statusQueued, self.pendingEdit, self.pendingEditDropped, self.switchEdit = nil, nil, nil, nil
@@ -721,8 +722,10 @@ function M.new(runtime, transport, mathModule, labels)
       self.calibratedEsc, self.escStage = nil, nil
       if self.rangeSource == "calibrated" then self.rangeSource = nil end
     end
+    if step ~= 11 and self.escReleaseStep then self:escReleaseStep() end
     if step == 11 then
-      self.escPickEdited, self.escPortNew, self.escShown, self.escWaitAt = nil, nil, nil, nil
+      self.escPickEdited, self.escPortNew, self.escShown, self.escWaitAt, self.escSeen, self.escLostAt = nil, nil, nil, nil, nil, nil
+      self.data.motor_telemetry, self.motorTelemetryAt = nil, nil
       if self.escParams then self.escParams.block = nil end
       self.escAttempted,self.escBusy,self.escResultKey=nil,nil,nil
     end
@@ -988,6 +991,9 @@ function M.new(runtime, transport, mathModule, labels)
     self.checks,self.card,self.bladesOff,self.calibratedEsc={},1,false,nil
     if self.escParams then self.escParams.block = nil end
     self.escAttempted,self.escBusy,self.rangeSource=nil,nil,nil
+    self.escFoundBefore = nil
+    -- A take-over that was cut off never came to its end.
+    if self.escOperation == "take" then self.escOperation = nil end
     self.data.motor_telemetry, self.motorTelemetryAt, self.escShown, self.escWaitAt, self.escSeen, self.escLostAt = nil, nil, nil, nil, nil, nil
     self.rangeNeedsVerification = self.rangeChoice == "esc_link" and self.escRangeExpected ~= nil
     self.preparationDone,self.preparationCard=nil,nil
@@ -1242,7 +1248,7 @@ function M.new(runtime, transport, mathModule, labels)
       else
         self.error = "link"; self.message = self.L.reload
         -- The pilot was asked to unplug the battery: read again by itself and come back on the check card.
-        if self:escAwaitsPower() then
+        if self.escAwaitsPower and self:escAwaitsPower() then
           self.escPortNew, self.escResume = "cycled", true
           if self.logInfo then self:log("info", "ESC telemetry goes on after the battery") end
           self:retry()

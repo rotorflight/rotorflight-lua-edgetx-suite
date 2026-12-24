@@ -104,7 +104,7 @@ local function buildLoading(ctx)
   children[#children+1]={type="label",x=24,y=y,w=ctx.w-48,h=28,
       text=function()
         if w and w.suspended then
-          return w:escAwaitsPower() and "@i18n(app.modules.helicopter_setup.escPowerWait)@" or "@i18n(app.modules.helicopter_setup.fcNoAnswer)@"
+          return w.escAwaitsPower and w:escAwaitsPower() and "@i18n(app.modules.helicopter_setup.escPowerWait)@" or "@i18n(app.modules.helicopter_setup.fcNoAnswer)@"
         end
         return w and w.ready and "@i18n(app.modules.helicopter_setup.preparingView)@" or w and w.loadingText or "@i18n(app.modules.helicopter_setup.loading)@"
       end,font=SMLSIZE,color=palette.text}

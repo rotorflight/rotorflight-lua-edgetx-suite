@@ -5294,6 +5294,24 @@ return function(h)
     eq(config.half_duplex,0,"S11 off from a saved half-duplex port")
     eq(config.pin_swap,0,"S11 off from a saved half-duplex port clears the pin swap")
   end)
+  case("S11.the-next-esc-has-no-switch",function()
+    -- Leaving an ESC this page can program for one it cannot, also when the wiring was saved for the first already.
+    for _,saved in ipairs({0,1}) do
+      local w=escWorld(9);local config=w.data.esc_sensor_config;config.half_duplex,config.pin_swap=1,w:escPinSwap()
+      w.saved.esc_sensor_config={protocol=saved==1 and 9 or 0,half_duplex=saved,pin_swap=saved==1 and w:escPinSwap() or 0}
+      w:escProtocolRow().set(2);eq(config.half_duplex.."/"..config.pin_swap,"0/0","S11 receive-only again, saved before "..saved)
+    end
+    -- A wiring the detection found stays.
+    local w=escWorld(9);local config=w.data.esc_sensor_config;config.half_duplex,config.pin_swap=1,1-w:escPinSwap();w.saved.esc_sensor_config={protocol=9,half_duplex=1,pin_swap=config.pin_swap}
+    w:escProtocolRow().set(2);eq(config.half_duplex,1,"S11 a wiring that was found is not the page's to take back")
+  end)
+  case("S11.loaded-where-it-is-needed",function()
+    local w=world();settle(w);local real,loaded=w.loadModule,0
+    w.loadModule=function(self,path) if string.find(path,"esc_step",1,true) then loaded=loaded+1 end;return real(self,path) end
+    w.step=9;step(w,"motor");w:escTick();w:rangeConfirmed();w:canSpin(0);eq(loaded,0,"S11 the other steps do without the step's own half")
+    w.step=11;step(w,"escTelemetry");w:escTick();step(w,"escTelemetry");eq(loaded,1,"S11 which is loaded once")
+    w:navigate(12);settle(w);w:navigate(11);settle(w);step(w,"escTelemetry");w:escTick();eq(loaded,2,"S11 let go with the step and loaded again with it")
+  end)
   case("S11.what-is-fine-is-said",function()
     -- Values that arrive already: the check says so, and the detection stands below them for when nothing comes.
     local w=escWorld(9);local card=step(w,"escTelemetry")[2]
@@ -5435,6 +5453,7 @@ return function(h)
       local s=w.escParams
       s.changes,s.restart={governor=1},restart or nil
       w:navigate(12);settle(w);w:navigate(11);settle(w)
+      w.data.motor_telemetry={motors={{voltage=24000,temperature=200}}}
       local cards=step(w,"escTelemetry")
       check(w.escParams==s and s.changes and s.restart==(restart or nil),"S11 navigation retains unresolved expectation and restart latch")
       check(not w.validate(),"S11 re-entering cannot complete unresolved ESC verification")
@@ -5626,25 +5645,50 @@ return function(h)
     -- Nothing found: said in the status line, and the choices are there already.
     w,card=start(FIVE);h.fixtures[0x5F0C]={1,0,0,0,232,3,0,0,4,1};w:startTrial("esc_sensor_trial");settle(w);check(w.trial~=nil,"S11 control: the detection runs")
     h.fixtures[0x5F0C]={3,3,0,0,232,3,0,0,4,1};w.trial.due=0;w:trialTick();settle(w);eq(w.message,L.wiringNotFound,"S11 nothing found is said");eq(names(step(w,"escTelemetry")[2]),PICK,"S11 beside the choices")
+    -- While a detection runs, and while its find waits to be saved, protocol and port stand still: the find belongs to them.
+    w,card=start(FIVE);h.fixtures[0x5F0C]={1,0,0,0,232,3,0,0,4,1};w:startTrial("esc_sensor_trial");settle(w);card=step(w,"escTelemetry")[2]
+    for _,name in ipairs({L.protocol,L.port}) do
+      local row=rowNamed(card,name);local before=row.get();check(not row.enabled(),"S11 locked during a detection: "..name)
+      row.set(before==2 and 3 or 2);eq(row.get(),before,"S11 and a late press changes nothing: "..name)
+    end
+    check(w.dirty.serial_config==nil and w.dirty.esc_sensor_config==nil,"S11 so nothing is edited under it");w.trial.success=true;check(not rowNamed(card,L.port).enabled(),"S11 nor beside a find that waits")
+    w:stopTrial(true);settle(w);check(rowNamed(card,L.port).enabled(),"S11 control: free again afterwards")
+    -- A protocol without its port: said before anything else, and no button saves it.
+    w,card=start(FIVE);rowNamed(card,L.protocol).set(1);card=step(w,"escTelemetry")[2];rowNamed(card,L.protocol).set(10);card=step(w,"escTelemetry")[2]
+    check(w.rebootPending,"S11 control: a restart is owed");eq(card.summary(),L.escCheckNoPort,"S11 the missing port is named, not the greyed button")
+    -- Continue does not leave the card with it, as a Power card behind it would save it.
+    w.cards,w.card,w.bladesOff=step(w,"escTelemetry"),2,true;settle(w);q.sent={};w:next();settle(w)
+    check(w.card==2 and w.message==L.escCheckNoPort,"S11 Continue stays on the card and says why");for _,m in ipairs(q.sent) do check(m.command~=55 and m.command~=250,"S11 and nothing is saved") end
+    rowNamed(card,L.port).set(1);eq(w.cards[2].missing(),nil,"S11 control: with a port it goes on")
+    -- Values that start to arrive over the port from before do not speak for the change.
+    w,card=start(FIVE);rowNamed(card,L.port).set(2);reading(w,24000);card=reading(w,24000);eq(card.summary(),L.escCheckSave,"S11 values over the old port do not say that all is well")
+    -- Also after it was saved, until the restart.
+    w.dirty,w.rebootPending={},true;eq(step(w,"escTelemetry")[2].summary(),L.escCheckSave,"S11 nor after the save, before the restart");card=reading(w,24000);eq(names(card),PICK,"S11 and the rows wait for it")
+    -- A wiring that was found stays with its port, also when the pilot left the card in between.
+    w,card=start(FIVE);w.data.esc_sensor_config.pin_swap=1;h.fixtures[0x5F0C]={1,0,0,0,232,3,0,0,4,1};w:startTrial("esc_sensor_trial");settle(w)
+    h.fixtures[0x5F0C]={2,1,1,0,208,7,5,0,4,1};w.trial.due=0;w:trialTick();settle(w);eq(w.data.esc_sensor_config.pin_swap,0,"S11 control: a wiring was found")
+    w:release();settle(w);check(w.trial==nil and w.data.esc_sensor_config.pin_swap==0,"S11 control: it waits unsaved");card=step(w,"escTelemetry")[2]
+    rowNamed(card,L.port).set(2);eq(w.data.esc_sensor_config.pin_swap,1,"S11 another port does not take it along")
+    -- Choosing what is there already is no change, and a protocol without a wire asks for no battery.
+    w,card=start(FIVE);rowNamed(card,L.port).set(1);check(not w.escPickEdited,"S11 the present port chosen again: no change")
+    w.escResume=true;step(w,"escTelemetry");eq(w.escPortNew,nil,"S11 so no battery is asked for")
+    w,card=start(FIVE);rowNamed(card,L.protocol).set(1);w.escResume,w.dirty,w.rebootPending=true,{},nil;step(w,"escTelemetry");eq(w.escPortNew,nil,"S11 nor after switching telemetry off")
+    -- Two ports with the ESC: the choice says which.
+    w,card=start({1,1024,64,1024,0,1,1,1,1,1,1,1});port=rowNamed(card,L.port);port.set(2);count=0
+    for i=1,12 do if ((w.data.serial_config["port_"..i.."_function_mask"] or 0)&1024)~=0 then count=count+1;at=i end end;eq(count.."@"..at,"1@4","S11 of two ports the chosen one stays")
+    -- Three seconds without values: the card no longer says that nothing is to do.
+    w=start(FIVE);reading(w,24000);card=reading(w,24000);reading(w,0);card=reading(w,0,200);eq(card.summary(),L.telemetryArrives,"S11 two seconds change no word")
+    card=reading(w,0,150);eq(card.summary(),L.escCheckWait,"S11 after three it waits, with the rows in place");eq(names(card),VALUES,"S11 control: the values' rows")
+    w:resetVisit(11);check(w.data.motor_telemetry==nil and w.escSeen==nil,"S11 a new visit does not take the last reading of the old one")
+    -- The wizard's own tick turns the card.
+    w=start(FIVE);w.statusAt=getTime();w.escAttempted=true
+    for _=1,2 do h.advance(5);w.motorTelemetryAt,w.statusAt=getTime(),getTime();w.data.motor_telemetry={motors={{voltage=24000,temperature=0}}};w:escTick() end;eq(w.escShown,"values","S11 the tick turns it")
+    -- A page without the ESC module, as the history: a lost link is a lost link.
+    w=start(FIVE);w.escAwaitsPower=nil;w.bus.wrote=true;session=w:session();session.fblConnected=false;w:tick();session.fblConnected=true;w:tick();eq(w.error,"link","S11 without the ESC half the link is reported as before")
     -- A new visit starts afresh; an unsaved change is not read over after a lost link.
-    w.escPortNew="new";w.dirty.serial_config=true;check(not w:escAwaitsPower(),"S11 an unsaved change is not read over")
+    w=start(FIVE);w.escPortNew="new";check(w:escAwaitsPower(),"S11 control: a stored change waits for the battery");w.dirty.serial_config=true;check(not w:escAwaitsPower(),"S11 an unsaved change is not read over")
     w:resetVisit(11);check(w.escShown==nil and w.escPortNew==nil and w.escPickEdited==nil,"S11 a new visit starts without it")
     h.fixtures[54],h.fixtures[55],h.fixtures[0x5F0C]=old[1],old[2],old[3]
-  end)
-  case("S11.a-confirmed-battery-cycle-is-over",function()
-    -- The ESC asks for its restart once more after the re-read that confirmed the values: nothing is owed any more.
-    local w=escWorld(9);local yge=h.api("esc_parameters_yge");local old=h.fixtures[218]
-    h.fixtures[218]=function(m) h.fixtures[217]=m.payload;return {} end
-    escRead(w,yge.simulatorResponse);w.motorTelemetryAt=getTime();w:setEscMode(1);settle(w)
-    eq(w.escResultKey,"escVerified","S11 control: the write was confirmed")
-    w.escSignature=255;w:tick();check(w.escParams.restart and w.escParams.changes~=nil,"S11 control: the ESC asks for its restart")
-    w.escSignature=nil;w.motorTelemetryAt=getTime();w.checks.escBatteryCycle=true;w:verifyEscRestart();settle(w)
-    check(not w.escParams.restart and w.escParams.changes==nil,"S11 control: the battery cycle is confirmed")
-    w.escSignature=255;w:tick()
-    check(not w.escParams.restart and w.escParams.changes==nil,"S11 a late signal does not bring the card back");step(w,"escTelemetry");check(w.validate(),"S11 nor hold the step")
-    -- A new write is watched again.
-    w.escSignature=nil;w.motorTelemetryAt=getTime();w:setEscMode(2);settle(w);w:setEscMode(3);settle(w)
-    h.fixtures[218],h.fixtures[217]=old,nil
   end)
   case("S11.the-check-says-whether-the-esc-answers",function()
     local function label(row) return type(row.label)=="function" and row.label() or row.label end
@@ -5732,6 +5776,8 @@ return function(h)
     -- A flight controller that stores what it is sent, and an ESC that starts at zero and spans span.
     local function start(zero,span)
       fc={};for i,v in ipairs(h.api("motor_config").simulatorResponse) do fc[i]=v end
+      -- PWM on the flight controller as well: with another protocol the motor needs no range, and nothing here would be proven.
+      fc[10]=0;eq(h.api("motor_config").parse(fc).motor_pwm_protocol,0,"S11 control: the flight controller runs PWM")
       keeps=true;h.fixtures[131]=fc
       h.fixtures[222]=function(m)
         if keeps then for i=1,6 do fc[i]=m.payload[i] end;for i=7,#m.payload do fc[i+1]=m.payload[i] end end
@@ -5784,6 +5830,17 @@ return function(h)
     card.rows[1].set(1130);card=rangeCard(step(w,"escTelemetry"));eq(card.rows[1].get(),1130,"S11 a change outlives the next build")
     card.rows[4].press();settle(w);eq(w.data.motor_config.minthrottle,1130,"S11 and is what is saved");restarted();eq(w.rangeSource,"from_esc","S11 it counts after the restart as well")
     w.escTake.min,w.escTake.max=1900,1110;q.sent={};w:takeEscRange();settle(w);eq(count(222),0,"S11 a start above the full pulse is refused")
+    -- A take-over that failed is over: the battery cycle of another write does not count for it.
+    w,cards=start(1110,790);h.fixtures[218]=function(m) h.fixtures[217]=m.payload;return {} end;keeps=false;rangeCard(cards).rows[4].press();settle(w);check(w.rangeSource==nil,"S11 control: not kept")
+    w.motorTelemetryAt=getTime();if not w.escParams.block then w:readEsc();settle(w);w.motorTelemetryAt=getTime() end;w.rebootPending=nil
+    w.escParams.changes,w.escParams.restart={governor=w.escParams.block.governor},true;w.checks.escBatteryCycle=true;w:verifyEscRestart();settle(w)
+    eq(w.escResultKey,"escVerified","S11 control: the other write is confirmed");check(w.data.motor_config.motor_pwm_protocol==0 and w.rangeSource==nil and not w:canSpin(0),"S11 the range is not");h.fixtures[218]=nil
+    w,cards=start(1110,790);w.escOperation="take";w:load();eq(w.escOperation,nil,"S11 a take-over that was cut off ends with the next load")
+    w,cards=start(1110,790);w.escOperation="take";w:fail("motor_config","timeout");eq(w.escOperation,nil,"S11 or with the failure itself")
+    -- Too narrow, and more than the flight controller stores.
+    w,cards=start(1110,790);w.escTake.min=1301;q.sent={};w:takeEscRange();settle(w);eq(count(222),0,"S11 599 us between start and full are refused");eq(w.message,L.rangeTooNarrow,"S11 with the reason")
+    w.escTake.min=1300;w:takeEscRange();settle(w);eq(count(222),1,"S11 control: 600 are taken")
+    w,cards=start(1200,1100);card=rangeCard(cards);eq(card.summary,string.format(L.rangeTakeHigh,1200,2300),"S11 an end above the limit is named as such");eq(#card.rows,1,"S11 without a button")
     -- A start at the stop pulse: said, no button; the other ways stay.
     for _,zero in ipairs({900,1000}) do
       w,cards=start(zero,900);card=rangeCard(cards)
