@@ -1415,6 +1415,7 @@ function Audio.packNotFull(state, memo, events)
   local session = _G.rfsuite and _G.rfsuite.session
   if state and state.armed == true or session and session.armedOnLink then
     memo.packJudged = true
+    memo.seedPackCheck = nil
     return nil
   end
 

@@ -84,9 +84,9 @@ judged by *Pack Not Full* on that connection.
 
 The flight controller takes the lowest count that fits the voltage, by the *Min* and *Max cell voltage*
 of the [Battery page](../pages/setup/power/battery.md). A pack that is nearly empty when it is plugged
-in still counts too few: 6S and 12S below about 3.6 V per cell, 8S below about 3.8 V. A pack charged above *Max cell voltage* counts one or two cells too many: 6S at 4.35 V per cell reads
-as 7S with the default 4.30 V. The alert then comes far too early, at 4.05 V per cell in this example,
-and *Pack Not Full* warns of a full pack. It knows no 9S and no 11S: a full one reads as 10S or 12S,
+in still counts too few: 6S and 12S below about 3.6 V per cell, 8S below about 3.8 V. A 4S to 8S or 10S charged above *Max cell voltage* counts one or two cells too many: 6S at 4.35 V per
+cell reads as 7S with the default 4.30 V. The alert then comes far too early, at about 4.1 V per cell in
+this example, and *Pack Not Full* warns of a full pack. It knows no 9S and no 11S: a full one reads as 10S or 12S,
 with the same two effects, and one at about 3.8 V (9S) or 3.9 V (11S) per cell and below as 8S or 10S,
 with the alert too late. Where no count fits it reports one cell, and then the estimate stays. For
 such packs set *Cell count* on the Battery page.

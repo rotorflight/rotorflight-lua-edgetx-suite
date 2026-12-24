@@ -334,6 +334,8 @@ local function publishConnected(val)
   session.rfConnected = val
   if val == false then
     session.fblConnected = false
+    -- Here as well as at the next link's up edge below: the tool looks at its pack before that edge.
+    session.armedOnLink = nil
     -- A link lost while the craft is armed is a craft still in the air as far as anything here
     -- can tell -- the pack cannot have been swapped under a flying model -- so its flight is kept
     -- rather than ended here: the flight log's entry, the arm-edge detector and, on the connect

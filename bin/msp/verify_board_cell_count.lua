@@ -515,7 +515,12 @@ do
   local Home = assert(loadfile(ROOT .. "/src/rfsuite/ui/home.lua"))()
   Home.init({})
   local toolState
-  local armed = false
+  local armed, linkUp = false, true
+  local rssi = _G.getRSSI
+  _G.getRSSI = function()
+    if linkUp then return rssi() end
+    return 0, 45, 42
+  end
   local function run(cycles)
     for n = 1, cycles do
       w.cycle = w.cycle + 1
@@ -527,7 +532,7 @@ do
       Stubs.tick()
       boardPass(armed)
       Stubs.sensors.Vbat = w.cv / 100
-      pushFrame(armed)
+      if linkUp then pushFrame(armed) end
       Home.run(0)
     end
   end
@@ -563,6 +568,28 @@ do
   Stubs.sensors.RQly = 100
   run(100)
   check(counted(6), "tool: a short dropout in flight keeps the count", said())
+  -- The next link after that flight, with the arm state from a sensor the radio decodes by itself: the tool
+  -- is ready before the event runtime takes the link for up, and its pack is judged all the same.
+  armed = false
+  Stubs.sensors["ARM"] = 0
+  run(50)
+  linkUp, w.cv, w.count = false, 6 * 380, 0
+  Stubs.sensors.RQly = 0
+  w.forget()
+  run(60)
+  linkUp = true
+  Stubs.sensors.RQly = 100
+  w.current("ARM") w.current("RQly") w.current("Vbat")
+  run(600)
+  local Audio = _G.rfsuite.require("lib/audio.lua")
+  check(Audio.packVerdict(toolState.audioState) == true, "tool: the pack after a flight is judged",
+    tostring(Audio.packVerdict(toolState.audioState)) .. ", " .. said())
+  _G.getRSSI = rssi
+  -- A tool opened on a connected model keeps quiet about the pack it finds. Armed before a verdict, that is
+  -- done with, and the next connection's pack is announced.
+  local memo = { seedPackCheck = true }
+  Audio.packNotFull({ armed = true, voltage = 23, batteryCellCount = 6 }, memo, {})
+  check(memo.packJudged == true and memo.seedPackCheck == nil, "tool: armed first ends the quiet of a fresh tool", memo.seedPackCheck)
 end
 
 FC.dynamicReply = nil
