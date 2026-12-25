@@ -96,6 +96,8 @@ function M.attach(w, params, status)
     local choose = row.set
     row.set = function(v)
       local previous = config.protocol
+      -- First: a pass can be stopped behind any line, and then nobody comes back for the rest.
+      if v ~= row.get() and self:usable() then self.rangeSource = nil end
       choose(v)
       if config.protocol ~= previous then self:escProtocolChosen(previous) end
     end

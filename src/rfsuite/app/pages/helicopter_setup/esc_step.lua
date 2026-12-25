@@ -109,8 +109,9 @@ return function(params, status)
     if not take or take.zero ~= zero or take.span ~= span then
       -- The flight controller still holds what was taken before: unproven until this one is taken, or another way is chosen.
       take = { zero = zero, span = span, min = zero, max = zero + span, lost = take and (take.lost or take.saved ~= nil) or nil }
-      w.escTake = take
+      -- The proof goes first: with the new range noted, a build behind a stopped pass finds nothing to do here.
       if w.rangeSource == "from_esc" then w.rangeSource = nil end
+      w.escTake = take
     end
     return take
   end
@@ -179,8 +180,11 @@ return function(params, status)
       w.escParams:verify(function(d, failure) w:escResult(d, failure) end)
       return
     end
+    local asked = w.escParams
     w.escParams:read(function(block, err)
       w.escBusy = nil
+      -- Another telemetry protocol was chosen meanwhile: this answer is about the ESC of the one before.
+      if w.escParams ~= asked then return end
       if err then w:log("warn", "ESC read failed: %s", err) end
       w.escOwedAt = getTime()
       -- Step 12 asks again by itself, and its card says so: nothing there is built anew under the pilot's hands.

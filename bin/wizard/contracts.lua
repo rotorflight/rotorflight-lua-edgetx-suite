@@ -6829,6 +6829,49 @@ return function(h)
       check(w.escParams.block and w.escParams.block.stick_zero_us==1200 and not w.escParams.changes,tag.."control: read and not written")
       open(w,12);check(not turns(w),tag.."the motor stays locked")
     end
+    -- A pass can be stopped by the instruction limit at any place, and nobody repeats a callback that was: stopped at every
+    -- instruction, the proof of the range goes before what replaces it is stored.
+    local function stopped(at,fn)
+      local n,hit,inside=0,false,false
+      debug.sethook(function() if inside then n=n+1;if n>=at then debug.sethook();hit,inside=true,false;error("CPU limit",0) end end end,"",1)
+      local fine,why=pcall(function() inside=true;fn();inside=false end);debug.sethook()
+      check(fine or hit,"STOP control: only the limit stops it: "..tostring(why));return hit
+    end
+    do
+      local w=taken(1,"taken");open(w,9)
+      local row=findCard(w.cards,L.escTelemetry).rows[1];local off;for i,e in ipairs(w:telemetryProtocols()) do if e[1]==0 then off=i end end
+      local take,saved,at,bad=w.escTake,w.escTake.saved,0,{}
+      repeat
+        at=at+1;w.data.esc_sensor_config.protocol=9;w.dirty,w.rebootPending={},nil
+        w.escTake,take.saved,take.lost,w.rangeChoice,w.rangeSource=take,saved,nil,"from_esc","from_esc"
+        local hit=stopped(at,function() row.set(off) end)
+        if w.data.esc_sensor_config.protocol~=9 and w.rangeSource~=nil or w.escTake~=take or take.saved==nil then bad[#bad+1]=at end
+      until not hit or at>3000
+      check(at>50 and at<3000,"STOP control: the protocol row was stopped at "..(at-1).." places")
+      eq(#bad,0,"STOP another protocol never stands beside a range that counts as proven (first "..tostring(bad[1])..")")
+    end
+    do
+      local w=taken(1,"taken");open(w,11)
+      local family,take,at,bad=w:escFamily(),w.escTake,0,{}
+      local data=yge.parse(block);data.stick_zero_us=1200;data=yge.parse(yge.buildWritePayload(data))
+      repeat
+        at=at+1;w.escTake,w.rangeSource=take,"from_esc"
+        local hit=stopped(at,function() w:escTakeDraft(family,data) end)
+        w:escTakeDraft(family,data);if w.rangeSource~=nil or w.escTake.lost~=true then bad[#bad+1]=at end
+      until not hit or at>3000
+      check(at>20 and at<3000,"STOP control: the proposal was stopped at "..(at-1).." places")
+      eq(#bad,0,"STOP another range of the ESC leaves none that counts as proven (first "..tostring(bad[1])..")")
+    end
+    -- A Hobbywing V5 answers when the YGE has been chosen again already: its block says nothing about the YGE's range.
+    for _,throttle in ipairs({0,1}) do
+      local w,tag=taken(throttle,"taken");tag=tag.."a late answer of a Hobbywing V5: "
+      check(open(w,9) and telemetry(w,3),tag.."control: chosen");w:save(function() w:navigate(10,1) end);runTo(w);restart(w);open(w,11);w.checks.blades=true;w:reboot()
+      check(runTo(w,function() return w.escBusy and w.cards and w.cards[2] and not w.transition end),tag.."control: the V5 is being read")
+      for i,e in ipairs(w:telemetryProtocols()) do if e[1]==9 then w.cards[2].rows[1].set(i) end end
+      run(w,300);check(w.escTake~=nil and w.escTake.saved~=nil and w.escTake.lost==nil and not w.escBusy,tag.."the range is not taken for another one")
+      if not w:escPort() then rowOf(w,L.port).set(2);runTo(w) end
+      check(restart(w) and open(w,12) and w.rangeSource=="from_esc" and turns(w),tag.."the YGE proves it: free")
+    end
     for command,value in pairs(old) do h.fixtures[command]=value or nil end
   end)
   case("CORE.a-block-the-wizard-did-not-lose-by-its-restart-settles-nothing",function()
