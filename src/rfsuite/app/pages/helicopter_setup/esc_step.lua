@@ -55,35 +55,27 @@ return function(params, status)
     local e = w.escRangeExpected
     return e and rangeHeld(w, block, e.minthrottle, e.maxthrottle - e.minthrottle, e.minthrottle, e.maxthrottle)
   end
-  -- What was written into the ESC does not stand there: that range is not confirmed any more.
-  local function writtenGone(w, block)
-    local e, m = w.escRangeExpected, w.data.motor_config
-    if w.rangeChoice ~= "esc_link" or not e or writtenHeld(w, block) then return false end
-    w.rangeSource = nil
-    -- Seen to be out of step, also where it had been verified before.
-    if m.minthrottle == e.minthrottle and m.maxthrottle == e.maxthrottle then w.rangeWriteOpen = w.rangeWriteOpen or "gone" end
-    return true
-  end
   -- A pass can be stopped behind any line, and nobody repeats an answer. So the proof of a range is set aside before the
-  -- wizard is free again, and comes back only where the block that was read still holds that range.
+  -- wizard is free again, and comes back only where the block that was read holds that range.
   local function setAside(w)
     local before = w.rangeSource
-    if before == "esc_link" then w.rangeNeedsVerification = w.escRangeExpected ~= nil or nil
-    elseif before ~= "from_esc" then return end
+    if before ~= "esc_link" and before ~= "from_esc" then return end
     w.rangeSource = nil
     return before
   end
   -- What to say then: a range the ESC was never seen to hold has not changed, it never arrived.
-  local function goneKey(w) return w.rangeChoice == "esc_link" and w.rangeWriteOpen == "sent" and "escRangeFcOnly" or "rangeChanged" end
-  -- True where the block shows that the range is not there any more.
-  local function giveBack(w, before, block)
-    local gone = writtenGone(w, block)
+  local function goneKey(w) return w.rangeChoice == "esc_link" and w.rangeSent and "escRangeFcOnly" or "rangeChanged" end
+  -- True where the block shows that the range does not stand there. fresh: this block was read just now.
+  local function giveBack(w, before, block, fresh)
     if before == "from_esc" then w:escTakenHolds(block); return not w.rangeSource end
-    if before == "esc_link" then
-      if not gone then w.rangeSource = before end
-      w.rangeNeedsVerification = nil
+    if w.rangeChoice ~= "esc_link" or not w.escRangeExpected then return false end
+    if writtenHeld(w, block) and not w.dirty.motor_config then
+      if before or fresh then w.rangeSource, w.rangeSent = "esc_link", nil end
+      return false
     end
-    return gone
+    -- Not asked for again and again: it has to be written once more. rangeOther: it had been there, and is another one now.
+    w.escRangeExpected, w.rangeOther = nil, not w.rangeSent or nil
+    return true
   end
   function S.escResult(w, block, err)
     local last, before = block or w.escParams and w.escParams.block
@@ -110,20 +102,18 @@ return function(params, status)
       w.rangeSource = nil
       -- The flight controller is saved before the ESC is written; say so when only it took the values.
       if w.escFcWritten and err ~= "restart" and err ~= "mismatch" then w.escResultKey = "escRangeFcOnly" end
-      -- An ESC that asks for its restart, or shows the old values behind it, takes a verified write back.
-      if w.escFcWritten then w.rangeWriteOpen = w.rangeWriteOpen or "gone" end
       -- Dropped before the flight controller was touched: nothing is expected of the ESC.
-      if not w.rangeWriteOpen then w.escRangeExpected = nil end
+      if not w.rangeSent and not w.escFcWritten then w.escRangeExpected = nil end
     end
     if not err and take then
       w.rangeSource, w.escResultKey = "from_esc", "rangeTaken"
       -- What the flight controller holds, not the card's numbers: those can be turned on.
       w.escTake.saved, w.escTake.lost, w.escTake.other = { min = w.data.motor_config.minthrottle, max = w.data.motor_config.maxthrottle }, nil, nil
-      w.rangeWriteOpen = nil
+      w.rangeSent = nil
     elseif err == "not_held" or err == "fc_mismatch" and take then w.escResultKey = "rangeNotTaken" end
-    if not err and op == "range" then w.rangeSource, w.rangeWriteOpen = "esc_link", nil end
+    if not err and op == "range" then w.rangeSource, w.rangeSent = "esc_link", nil end
     -- However another operation ended: the block read last says as well whether the confirmed range still stands.
-    if not take and op ~= "range" and last and giveBack(w, before, last) and not err then w.escResultKey = goneKey(w) end
+    if not take and op ~= "range" and last and giveBack(w, before, last, block and not err) and not err then w.escResultKey = goneKey(w) end
     local key = w.escResultKey
     w:escSaid((key == "escLinkFailure" or key == "escRangeFcOnly") and w.L.escNotDone or w.L[key])
     w:escRefresh()
@@ -172,7 +162,7 @@ return function(params, status)
         w:escResult(nil, "changed"); return
       end
       w:applyEdit(function()
-        take.lost = true
+        take.lost, w.rangeSet = true, true
         for key, value in pairs(expected) do w.data.motor_config[key] = value end
         w:touch("motor_config", true)
         w:save(function()
@@ -223,19 +213,11 @@ return function(params, status)
       w.escResultKey = err and "escLinkFailure" or nil
       -- Written into another ESC, or one that was changed since: unproven again. So is every range behind a read that failed.
       if block then
-        -- Known to be gone: asking for a battery cycle to bring it back would never end.
-        if giveBack(w, before, block) and before ~= "from_esc" then w.escResultKey, w.rangeNeedsVerification = goneKey(w), nil end
+        if giveBack(w, before, block, true) and before ~= "from_esc" then w.escResultKey = goneKey(w) end
         if before ~= "from_esc" then w:escTakenHolds(block) end
       end
-      if block and w.rangeChoice == "esc_link" and w.escRangeExpected and w.rangeNeedsVerification then
-        w.escOperation, w.rangeNeedsVerification = "range", nil
-        w.escParams.changes = w.escRangeChanges
-        w.escParams:verify(function(d, failure) w:escResult(d, failure) end)
-        w.escBusy = true
-      else
-        w:escSaid(err and w.L.escNotDone or w.L.escReadDone)
-        w:escRefresh()
-      end
+      w:escSaid(err and w.L.escNotDone or w.L.escReadDone)
+      w:escRefresh()
     end)
   end
   function S.escCanWrite(w)
@@ -260,12 +242,12 @@ return function(params, status)
     local changes = {[family.range.zero] = expected.minthrottle,
       [family.range.span] = expected.maxthrottle - expected.minthrottle}
     w.escBusy, w.escOperation, w.rangeSource, w.escFcWritten = true, "range", nil, nil
-    w.escRangeExpected, w.escRangeChanges = expected, changes
+    w.escRangeExpected, w.rangeOther = expected, nil
     w.message = w.L.saving
     w.escParams:write(changes, function(d, err) w:escResult(d, err) end, function(send)
       w:applyEdit(function()
-        -- From here the wizard itself puts the two out of step, until the ESC is seen to hold it, however the write ends.
-        w.rangeWriteOpen = "sent"
+        -- From here the flight controller runs with a range of the wizard's. rangeSent: not seen in the ESC yet.
+        w.rangeSet, w.rangeSent = true, true
         for key, value in pairs(expected) do w.data.motor_config[key] = value end
         w:touch("motor_config", true)
         w:save(function()
@@ -330,8 +312,7 @@ return function(params, status)
           if not routes[value] or w.escBusy then return end
           w.rangeChoice, w.rangeSource, w.calibratedEsc = routes[value], nil, nil
           if w.logDebug then w:log("debug", "throttle range route %s", routes[value]) end
-          w.escRangeExpected,w.escRangeChanges,w.escOperation=nil,nil,nil
-          w.rangeNeedsVerification = nil
+          w.escRangeExpected,w.escOperation,w.rangeOther=nil,nil,nil
           w.checks.rangeAsserted = nil; w:escRefresh()
         end}},L.rangeQuestion)
       if w.rangeChoice == "asserted" then

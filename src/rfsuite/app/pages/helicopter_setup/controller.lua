@@ -1029,7 +1029,6 @@ function M.new(runtime, transport, mathModule, labels)
     -- A take-over that was cut off never came to its end.
     if self.escOperation == "take" then self.escOperation = nil end
     self.data.motor_telemetry, self.motorTelemetryAt, self.escShown, self.escWaitAt, self.escSeen, self.escLostAt = nil, nil, nil, nil, nil, nil
-    self.rangeNeedsVerification = self.rangeChoice == "esc_link" and self.escRangeExpected ~= nil
     self.preparationDone,self.preparationCard=nil,nil
     self.tailPinRefused,self.tailPinNotice,self.stayNotice=nil,nil,nil
     self.governorLoaded,self.governorSpeeds,self.governorChanged,self.governorFilterLoaded=nil,nil,nil,nil

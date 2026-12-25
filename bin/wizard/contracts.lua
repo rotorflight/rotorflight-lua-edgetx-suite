@@ -7059,7 +7059,16 @@ return function(h)
         choose(L.rangeManual);rowOf(w,L.rangeConfirm).set(2);check(open(w,12) and turns(w),name(then_..": his word frees it"))
       end
       w=begin(throttle);open(w,11);choose(L.rangeLink);w.escRangeDraft={minthrottle=1200,maxthrottle=1900};w:useEscRange();run(w,540);restart(w);run(w,540);way("nothing taken over, written and verified",true)
-      sleep(true);open(w,11);restart(w);way("and a restart without the ESC, as ever",not pwm);sleep(false)
+      sleep(true);open(w,11);restart(w);way("and a restart without the ESC",false,L.spinReadEsc);sleep(false);way("which answers then: read again in step 12",true)
+      -- A range that was written and verified, and then another way is chosen or a second write dropped, and the ESC falls back.
+      for _,then_ in ipairs({"by hand chosen","taking over chosen","a second write dropped"}) do
+        w=begin(throttle);local shown=block;open(w,11);choose(L.rangeLink);w.escRangeDraft={minthrottle=1200,maxthrottle=1900};w:useEscRange();run(w,540);restart(w);run(w,540);open(w,11)
+        if then_=="a second write dropped" then h.setFailCommand(217);w.escRangeDraft={minthrottle=1300,maxthrottle=1900};w:useEscRange();run(w,540);h.setFailCommand(nil)
+        else choose(then_=="by hand chosen" and L.rangeManual or L.rangeTake) end
+        w.escSignature=255;w:tick();w.escSignature=nil;run(w,300);block=shown;open(w,11)
+        if w.escParams.changes then rowOf(w,L.escBatteryCycle).set(2);rowOf(w,L.escVerify).press();run(w,540) end
+        way("nothing taken over, verified, then "..then_..", the ESC falls back",false)
+      end
       -- Verified, and then the ESC gives it up again: whatever shows it, the motor is locked.
       for _,later in ipairs({"asks for its restart and holds the old one","asks for its restart, telemetry switched off","another range is read","asks for its restart and keeps it"}) do
         w=begin(throttle);local shown=block;open(w,11);choose(L.rangeLink);w.escRangeDraft={minthrottle=1200,maxthrottle=1900};w:useEscRange();run(w,540);restart(w);run(w,540)

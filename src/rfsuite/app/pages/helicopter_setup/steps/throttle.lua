@@ -67,7 +67,7 @@ return function(w)
     local family,way,take=w:escFamily(),w.rangeChoice,w.escTake
     if way=="asserted" then cards[#cards].summary=L.rangeManualShort
     -- Values to check are only there where an ESC with such a range was read.
-    elseif (take and take.other or way=="esc_link" and w.escResultKey=="rangeChanged") and family and family.range
+    elseif (take and take.other or way=="esc_link" and w.rangeOther) and family and family.range
       and w.escParams and w.escParams.block then cards[#cards].summary=L.rangeChanged
     elseif way=="from_esc" or way=="esc_link" and w.escRangeExpected then cards[#cards].summary=L.spinReadEsc
     else cards[#cards].summary=L.rangeChoiceShort end

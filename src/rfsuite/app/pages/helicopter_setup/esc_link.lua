@@ -145,21 +145,22 @@ function M.attach(w, params, status)
       or source == "esc_link" or source == "from_esc"
   end
   -- Step 12 has the battery taken off to connect the motor, and all is read anew behind it: a range that was taken over
-  -- from the ESC is then confirmed there, by reading the ESC again. Only where it can still be asked.
+  -- from the ESC, or written into it, is then confirmed there, by reading the ESC again. Only where it can still be asked.
   function w:escRangeOwed()
-    local motor, take = self.data.motor_config, self.escTake
-    return self.step == 12 and motor ~= nil and self:analogThrottle() and self.rangeChoice == "from_esc" and take ~= nil
-      and take.saved ~= nil and not self:rangeConfirmed() and self:escFamily() ~= nil and self:escFamily().range ~= nil
+    local motor, take, way = self.data.motor_config, self.escTake, self.rangeChoice
+    return self.step == 12 and motor ~= nil and self:analogThrottle()
+      and (way == "from_esc" and take ~= nil and take.saved ~= nil
+        or way == "esc_link" and self.rangeSet and self.escRangeExpected ~= nil and not (self.escParams and self.escParams.changes))
+      and not self:rangeConfirmed() and self:escFamily() ~= nil and self:escFamily().range ~= nil
       and self:escGovernorMode() ~= 4
       and self.data.esc_sensor_config.half_duplex == 1 and self:hasPort(1024)
   end
-  -- The flight controller runs with a range that was taken over in this visit, or with one that was to go into the ESC as
-  -- well and was not seen there. With every analog protocol it has to be proven,
-  -- also where the others ask for no confirmation: by the ESC read again, a write that was verified, or the pilot's own word.
+  -- The wizard itself has put a range into the flight controller in this visit, taken over from the ESC or to be written into
+  -- it. From then on, until the visit ends, the motor turns only with a proof, with every analog protocol, also where the
+  -- others ask for no confirmation: by the ESC read again, a write that was verified, or the pilot's own word.
   -- Another way chosen in step 11, or another telemetry protocol, proves nothing.
   function w:escTakeOpen()
-    local take = self.escTake
-    return (self.rangeWriteOpen or take ~= nil and (take.saved ~= nil or take.lost == true))
+    return self.rangeSet == true
       and self:analogThrottle() and self:escGovernorMode() ~= 4 and not self:rangeConfirmed()
   end
   -- What only the ESC telemetry step needs is loaded with its first use there, not with every visit.
