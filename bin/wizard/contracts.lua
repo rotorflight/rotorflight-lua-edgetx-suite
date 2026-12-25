@@ -5975,6 +5975,22 @@ return function(h)
       w:takeEscRange();settle(w);eq(count(222),0,"S11 nor another way to it")
     end
     w,cards=start(1001,900);eq(#rangeCard(cards).rows,4,"S11 control: 1001 lies above the stop pulse")
+    -- An ESC whose own range is too narrow: every press would be refused.
+    for _,span in ipairs({0,599}) do
+      w,cards=start(1200,span);card=rangeCard(cards)
+      eq(card.summary,L.rangeTooNarrow,"S11 a range of "..span.." is named as too narrow")
+      eq(card.rows[1].get().."/"..card.rows[2].get(),"1200/"..1200+span,"S11 with what the ESC holds")
+      for _,row in ipairs(card.rows) do eq(row.kind,"value","S11 nothing to set or press for a range of "..span) end
+      q.sent={};w:takeEscRange();settle(w);eq(count(222),0,"S11 nor another way to it")
+    end
+    w,cards=start(1200,600);card=rangeCard(cards);eq(#card.rows,4,"S11 control: 600 are enough");eq(card.summary,string.format(L.rangeTakeShort,1200,1800),"S11 control: and nothing is wrong with them")
+    q.sent={};card.rows[4].press();settle(w);eq(count(222),1,"S11 control: they are taken")
+    -- The restart behind a take-over that comes too late: Retry reads all anew, and the motor waits for the ESC again.
+    w,cards=start(1110,790);rangeCard(cards).rows[4].press();settle(w);eq(w.rangeSource,"from_esc","S11 control: taken over")
+    w.checks.blades=true;w:reboot();for _=1,400 do w:tick();h.pump();h.advance(1);if w.rebootPhase=="wait" then break end end
+    h.advance(3001);w:tick();check(w.error~=nil,"S11 the wizard gave up waiting");w:retry();settle(w)
+    w.bladesOff=true;w.data.motor={motor_1=1000};eq(w.data.motor_config.motor_pwm_protocol,0,"S11 control: it still runs PWM")
+    check(not w.rebootPending and w.rangeSource==nil and not w:canSpin(0),"S11 no motor before the ESC was read again")
     -- Another choice is the pilot's and stays.
     w=start(1110,790);rangeRoute(w,L.rangeManual);step(w,"escTelemetry");eq(w.rangeChoice,"asserted","S11 the preselection does not come back over a choice")
     w:takeEscRange();settle(w);eq(count(222),0,"S11 and its button does nothing on another way")

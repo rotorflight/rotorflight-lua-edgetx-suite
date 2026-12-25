@@ -88,18 +88,19 @@ return function(params, status)
     end
     return take
   end
-  -- The stop pulse is 1000 as on every route here, so an ESC that starts at or below it cannot be followed.
+  -- The stop pulse is 1000 as on every route here, so an ESC that starts at or below it cannot be followed. As little as the
+  -- ESC tools of all suites let a YGE span; less, and a small throttle would be nearly full power.
+  local MIN_SPAN = 600
   function S.escTakeAllowed(w, take)
     local limits = w.bus.apis.motor_config.limits
-    return take.zero > 1000 and take.span > 0 and take.zero + take.span <= limits.maxthrottle.max
+    return take.zero > 1000 and take.span >= MIN_SPAN and take.zero + take.span <= limits.maxthrottle.max
   end
   -- Takes the ESC's range into the flight controller. Nothing is written to the ESC.
   function S.takeEscRange(w)
     local family, take = w:escFamily(), w.escTake
     if w.rangeChoice ~= "from_esc" or not take or not w:analogThrottle() or not w:escCanWrite()
       or not params.hasRange(family, w.escParams.block) or not w:escTakeAllowed(take) then return end
-    -- As little as the ESC tools of all suites let a YGE span; less, and a small throttle would be nearly full power.
-    if take.min < take.zero or take.max > take.zero + take.span or take.max - take.min < 600 then
+    if take.min < take.zero or take.max > take.zero + take.span or take.max - take.min < MIN_SPAN then
       w.message = w.L.rangeTooNarrow; return
     end
     local expected = { mincommand = 1000, minthrottle = take.min, maxthrottle = take.max }
@@ -344,18 +345,21 @@ return function(params, status)
     if w:analogThrottle() and w.rangeChoice == "from_esc" and params.hasRange(family, block) then
       local take, m = w:escTakeDraft(family, block), w.data.motor_config
       local allowed, rows = w:escTakeAllowed(take), {}
-      if allowed then
+      local narrow = take.zero > 1000 and take.span < MIN_SPAN
+      if allowed or narrow then
         for _, item in ipairs({{"min", L.rangeMin}, {"max", L.rangeMax}}) do
           local key, label = item[1], item[2]
-          rows[#rows+1] = {kind="number",label=label,min=take.zero,max=take.zero+take.span,
-            get=function() return take[key] end,
-            set=function(v) if not w.escBusy then take[key] = v end end}
+          local function get() return take[key] end
+          -- A range of the ESC's that is too narrow can only be looked at.
+          rows[#rows+1] = narrow and w:value(label, get) or {kind="number",label=label,min=take.zero,max=take.zero+take.span,
+            get=get, set=function(v) if not w.escBusy then take[key] = v end end}
         end
       end
       rows[#rows+1] = w:value(L.rangeNow, function() return m.minthrottle .. " / " .. m.maxthrottle end)
       if allowed then rows[#rows+1] = w:button(L.rangeUse,function() w:takeEscRange() end,function() return w:escCanWrite() end) end
       add(L.throttleRange, L.rangeTakeHelp, rows,
-        string.format(allowed and L.rangeTakeShort or take.zero <= 1000 and L.rangeTakeLow or L.rangeTakeHigh, take.zero, take.zero + take.span))
+        narrow and L.rangeTooNarrow
+          or string.format(allowed and L.rangeTakeShort or take.zero <= 1000 and L.rangeTakeLow or L.rangeTakeHigh, take.zero, take.zero + take.span))
     end
     if w:analogThrottle() and w.rangeChoice == "esc_link" and params.hasRange(family, block) then
       add(L.escCurrentRange,L.escCurrentHelp,{
