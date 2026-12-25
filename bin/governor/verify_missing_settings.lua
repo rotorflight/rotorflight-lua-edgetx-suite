@@ -109,6 +109,24 @@ local function shown(name)
   local row = rows()[name]
   if row then return row.control.get() end
 end
+-- Armed, with the page still up: the control takes nothing. A few passes on the tool is closed, and a control of the closed page
+-- does nothing and raises nothing.
+local function refusesArmed(label, name, value)
+  local row = rows()[name]
+  if not row then return end
+  local was = row.control.get()
+  Msp().getState().lastArmed = true
+  row.control.set(value)
+  check(row.control.get() == was and w.page.hasUnsavedChanges() ~= true, label .. ": armed, nothing is changed", row.control.get())
+  Msp().getState().lastArmed = false
+  w.armed = true
+  run(20)
+  check(not pageOpen(), label .. ": arming closes the tool (control)")
+  local ok, err = pcall(row.control.set, value)
+  check(ok and find(w.page.onSave, "ui").dirty ~= true, label .. ": and a control of the closed page does nothing", err)
+  w.armed = false
+  run(20)
+end
 local function dirty() return w.page.hasUnsavedChanges() == true end
 
 local function dismiss()
@@ -153,7 +171,7 @@ do
   open(GENERAL, ELECTRIC)
   local label = "General"
   local found, order = rows()
-  check(order[#order] == text.timeout, label .. ": the timeout is the last row, behind the throttle hold timeout", order[#order])
+  check(order[#order] == text.timeout and order[#order - 1] == "Throttle hold timeout", label .. ": the timeout is the last row, behind the throttle hold timeout", order[#order])
   local row = found[text.timeout]
   if row then
     local control = row.control
@@ -201,13 +219,11 @@ do
   run(3)
   check(shown(text.timeout) == 41 and dirty(), label .. ": and staying keeps the change", shown(text.timeout))
 
-  local row41 = rows()[text.timeout]
-  w.armed = true
-  run(20)
-  if row41 then row41.control.set(77) end
-  check(find(w.page.onSave, "ui").config.gov_autorotation_timeout ~= 77, label .. ": armed, nothing is changed")
-  w.armed = false
-  run(20)
+  hidden("onReload")(true)
+  run(3)
+  if w.confirm then w.confirm.confirm() w.confirm = nil end
+  quiet()
+  refusesArmed(label, text.timeout, 77)
   leave()
 end
 
@@ -342,13 +358,7 @@ for _, case in ipairs({ { "drop", 10, 21 }, { "precomp", false, true }, { "spool
   quiet()
 
   local before = shown(name)
-  local armed = rows()[name]
-  w.armed = true
-  run(20)
-  if armed then armed.control.set(was) end
-  check(find(w.page.onSave, "ui").dirty ~= true, label .. ": armed, nothing is changed")
-  w.armed = false
-  run(20)
+  refusesArmed(label, name, was)
   if not pageOpen() then reopenPage(TUNING, true) end
   quiet()
   check(shown(name) == before, label .. ": and it stands as before", shown(name))

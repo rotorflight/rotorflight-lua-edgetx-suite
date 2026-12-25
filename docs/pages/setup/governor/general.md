@@ -35,7 +35,8 @@ before that read, not firmware reset defaults, unless a row names the firmware's
 - **Autorotation, Auto throttle and the two timeouts.** With NORMAL or SWITCH an autorotation begins when, with the governor
   active, the throttle input falls below *Handover throttle%* and stays at or above *Auto throttle*, without being off. With
   FUNCTION it is the middle third of the throttle input, and the lower third as well while *Auto throttle* is not above
-  *Idle throttle*. Raising the throttle above handover within *Autorotation timeout* is a bailout. If the throttle goes on
+  *Idle throttle*. Raising the throttle above handover (with FUNCTION into the upper third) within *Autorotation timeout* is
+  a bailout; in ELECTRIC and NITRO it also needs an RPM signal by then, else a normal spoolup follows. If the throttle goes on
   below *Auto throttle* or to off during the autorotation, the next start is a normal spoolup.
   A throttle that goes straight from above handover to below *Auto throttle* or to off is throttle hold, and *Throttle hold
   timeout* decides how long a fast spoolup is possible. With *Autorotation timeout* at *Off* every drop below handover is
