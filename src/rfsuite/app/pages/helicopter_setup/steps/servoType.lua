@@ -54,7 +54,8 @@ return function(w)
           servo.mid, servo.min, servo.max = narrow and 760 or 1520, narrow and -250 or -700, narrow and 250 or 700
           servo.rneg, servo.rpos = narrow and 250 or 500, narrow and 250 or 500
         end
-        -- On an untouched servo the type sets its centre as well; a centre trimmed since stays.
+        -- Where the firmware's own values still stand, Custom chosen before or not, the type sets the centre as well; a
+        -- centre trimmed since stays.
         if fresh then servo.mid = preset.mid end
         if servo.rate ~= preset.rate then w.rebootPending = true end
         servo.rate = preset.rate
