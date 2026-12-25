@@ -408,7 +408,9 @@ return {
     ["page.flight_tuning_advanced_rates_advanced_table_page.build"] = { target = 5000, measured = 3977 },
     ["page.flight_tuning_advanced_rescue_page.build"] = { target = 5500, measured = 4390 },
     ["page.flight_tuning_advanced_tail_rotor_page.build"] = { target = 5750, measured = 4600 },
-    ["page.flight_tuning_governor_page.build"] = { target = 8650, measured = 6907 },
+    -- Opened with the governor on, in ELECTRIC (measure.lua, openGovernorPage). The simulator replies report it off, and
+    -- there the page has a short message instead of its rows.
+    ["page.flight_tuning_governor_page.build"] = { target = 8650, measured = 7887 },
     ["page.flight_tuning_pids_page.build"] = { target = 6300, measured = 5013 },
     ["page.flight_tuning_rates_page.build"] = { target = 5000, measured = 3998 },
     -- Opened in a world of its own at MSP API 12.10, on five saved flights (measure.lua, openTuneAdvisorPage).

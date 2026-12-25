@@ -105,6 +105,9 @@ How a page is opened:
   isolating that write keeps later pages on the same settings as before. The original replies
   and card are restored even if the page fails to open. Their safety notice is acknowledged
   through its button so the row includes the settings build.
+- **The governor's tuning page** gets the GOVERNOR feature switched on and the mode ELECTRIC: the
+  simulator replies report the feature as off, and the page then shows one short message instead
+  of its rows. ELECTRIC draws the most rows. The run fails if the page is priced in another mode.
 - **The presses** are the tool's own: the tool is opened through the host the way a press on
   the dashboard opens it, and every step after that parks the target in the tool's
   `pendingMenuOpen`, which is all a tile press does. The path is read off the manifest. The
