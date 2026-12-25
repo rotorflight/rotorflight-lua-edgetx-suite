@@ -110,7 +110,8 @@ function M.attach(w)
     end
     self.trial = { api = api, untilAt = getTime() + 6000, due = 0,
       rebootBefore=self.rebootPending }
-    if api == "board_auto_align" then self.alignAt = getTime(); self.trial.untilAt = self.alignAt + ALIGN_TIME end
+    -- Until the flight controller has answered nobody knows whether the start arrived, also when a release ends the trial.
+    if api == "board_auto_align" then self.alignAt, self.alignOpen = getTime(), true; self.trial.untilAt = self.alignAt + ALIGN_TIME end
     if api ~= "board_auto_align" then
       local name=api=="rx_serial_trial" and "rx_config" or "esc_sensor_config"
       local keys=api=="rx_serial_trial" and {"serialrx_inverted","halfDuplex","pinSwap"} or {"half_duplex","pin_swap"}
@@ -120,14 +121,20 @@ function M.attach(w)
     self:trialRequest(api,1,function(d,error)
       if error then
         -- Without a reply the start may have arrived all the same: the flight controller is asked.
-        if api == "board_auto_align" and error == "max_retries" then
-          if self.trial then self.trial.unsure = true end
-          return
-        end
+        if api == "board_auto_align" and error == "max_retries" then return end
         if api == "board_auto_align" then self.alignAt = nil end
         self:stopTrial()
         self.message = api == "board_auto_align" and self.L.manualAlign or self.L.unsupported
-      else self:trialReply(d) end
+      else
+        if api == "board_auto_align" then
+          -- Running, or refused as armed, without samples or uncalibrated: with nothing else does the flight controller
+          -- answer a start. An end found or timed out is a late answer about the detection before: it is asked on.
+          if d.state == 0 or d.state == 2 or d.state == 4 then return end
+          self.alignOpen = nil
+        end
+        if self.trial then self:trialReply(d)
+        elseif d.state ~= 1 then self.alignAt = nil; self:alignEnded(d) end
+      end
     end)
   end
   function w:takeAngles(d)
@@ -138,13 +145,20 @@ function M.attach(w)
   end
   function w:readAngles()
     self.bus:add({ api = "board_alignment_config", optional = true, after = function(d)
-      if not d then return end
+      -- An angle the pilot has changed and that is still to be written is newer than what the flight controller has.
+      if not d or self.live.board_alignment_config then return end
       local a, own = self.data.board_alignment_config, {}
       for _, key in ipairs({ "roll_degrees", "pitch_degrees", "yaw_degrees" }) do own[key] = self.math.signed(d[key]) end
       if own.roll_degrees ~= a.roll_degrees or own.pitch_degrees ~= a.pitch_degrees or own.yaw_degrees ~= a.yaw_degrees then
-        self:takeAngles(own)
+        -- Angles the wizard does not know are what a detection has found and stored there.
+        self:takeAngles(own); self.message = self.L.detected
       end
     end })
+  end
+  function w:alignEnded(d)
+    self:log("warn", "mounting detection ended in state %s", d.state)
+    self.message = d.state == 6 and self.L.calibrateFirst or d.state == 4 and self.L.detectTimeout or
+      d.state == 5 and self.L.orientationUnknown or self.L.trialRejected
   end
   function w:trialReply(d)
     local trial = self.trial; if not trial then return end
@@ -152,13 +166,15 @@ function M.attach(w)
     if not d then self.message = self.L.unsupported; self:stopTrial(); return end
     -- The start went unanswered, and what comes back is no running detection: that is the end of an earlier one. The
     -- angles the flight controller has are read, in case this one was quicker than the question.
-    if trial.unsure and d.state ~= 1 then
+    if trial.api == "board_auto_align" and self.alignOpen and d.state ~= 1 then
       self:log("warn", "mounting detection did not start, state %s", d.state)
-      self.message = self.L.trialRejected; self:stopTrial(); self:readAngles(); return
+      self.message = d.state == 6 and self.L.calibrateFirst or self.L.trialRejected; self:stopTrial(); self:readAngles(); return
     end
-    trial.unsure = nil
-    -- Asked about again behind a restart or a lost link: nothing runs any more, and nobody waits for a message.
-    if trial.resumed and d.state ~= 1 and d.state ~= 2 then self.trial = nil; return end
+    if trial.api == "board_auto_align" then self.alignOpen = nil end
+    -- Asked about again behind a restart or a lost link: nothing runs any more. Said only where the line still asks for the tail.
+    if trial.resumed and d.state ~= 1 and d.state ~= 2 and self.message ~= self.L.liftTail and self.message ~= self.L.detecting then
+      self.trial = nil; return
+    end
     self.trialDetails=d.elapsedMs and string.format("%d ms",d.elapsedMs) or nil
     if d.frameDelta then
       self.trialDetails=(self.trialDetails or "")..string.format(" / %d frames",d.frameDelta)
@@ -173,11 +189,11 @@ function M.attach(w)
       return
     end
     if d.state ~= 2 then
-      self:log("warn", "trial %s ended in state %s", trial.api, d.state)
-      self.message = trial.api == "board_auto_align" and d.state == 6 and self.L.calibrateFirst or
-        trial.api=="board_auto_align" and d.state==4 and self.L.detectTimeout or
-        trial.api=="board_auto_align" and d.state==5 and self.L.orientationUnknown or
-        trial.api~="board_auto_align" and d.state==3 and self.L.wiringNotFound or self.L.trialRejected
+      if trial.api == "board_auto_align" then self:alignEnded(d)
+      else
+        self:log("warn", "trial %s ended in state %s", trial.api, d.state)
+        self.message = d.state == 3 and self.L.wiringNotFound or self.L.trialRejected
+      end
       self:stopTrial(); return
     end
     if trial.api == "board_auto_align" then self:takeAngles(d)
@@ -234,7 +250,8 @@ function M.attach(w)
     if getTime() > self.trial.untilAt then
       self:log("warn", "trial %s timed out", self.trial.api)
       -- The flight controller's own time is over as well, so there is nothing left to ask it for.
-      if self.trial.api == "board_auto_align" then self.alignAt = nil end
+      -- What it may have found meanwhile is read from the flight controller itself.
+      if self.trial.api == "board_auto_align" then self.alignAt = nil; self:readAngles() end
       self.message = self.L.detectTimeout; self:stopTrial(); return true
     end
     if getTime() < self.trial.due then return true end

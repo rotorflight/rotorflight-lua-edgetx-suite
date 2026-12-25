@@ -6753,15 +6753,81 @@ return function(h)
   end)
   case("S01.a-lost-start-does-not-bring-back-old-angles",function()
     -- The start is lost, and the flight controller still answers with the end of the detection before.
+    local own=h.fixtures[38];h.fixtures[38]={0,0,0,0,45,0}
     local w=world();settle(w);w:navigate(1,3);runTo(w)
-    local a=w.data.board_alignment_config;a.yaw_degrees=45
+    local a=w.data.board_alignment_config
     h.fixtures[0x5F13]={2,0,0,0,0,90,0,12}
-    w:startTrial("board_auto_align");w.bus:cancel()
-    w.trial.unsure=true;run(w,60)
+    w:startTrial("board_auto_align");w.bus:cancel();run(w,60)
     check(a.yaw_degrees~=90,"ALIGN the angles of an earlier detection are not taken for new ones")
     check(not w.trial and w.message~=L.detected,"ALIGN and the wizard does not say Detected")
     w:back();runTo(w);eq(w.card,2,"ALIGN the card can be left")
-    h.fixtures[0x5F13]=nil
+    -- The same with a release before anybody knows whether the start arrived: a late status, or the link lost. What the
+    -- flight controller holds counts, 45 here, not the 90 of the detection before.
+    for _,way in ipairs({"a release","a release, then no answer","the link lost"}) do
+      w=world();settle(w);w:navigate(1,3);runTo(w);a=w.data.board_alignment_config
+      eq(a.yaw_degrees,45,"ALIGN control: the mounting stands at 45")
+      h.fixtures[0x5F13]={2,0,0,0,0,90,0,12};h.setRecordFault({command=0x5F13,index=1})
+      w:startTrial("board_auto_align")
+      if way=="a release, then no answer" then w:tick() end
+      w:release();if way~="a release, then no answer" then w.bus:cancel() end
+      if way=="the link lost" then _G.rfsuite.session.fblConnected=false;w:tick();_G.rfsuite.session.fblConnected=true;w:tick();w:retry();runTo(w) end
+      run(w,300);h.setRecordFault(nil)
+      eq(w.data.board_alignment_config.yaw_degrees,45,"ALIGN "..way..": the old angles are not taken")
+      check(not w.dirty.board_alignment_config and not w.trial and w.message~=L.detected,"ALIGN "..way..": nor written, nor called detected")
+      -- It did arrive: running is seen, and its end is taken over.
+      if way=="a release" then
+        w:startTrial("board_auto_align");w:release();w.bus:cancel();h.fixtures[0x5F13]={1,0,0,0,0,0,0,0};run(w,60)
+        h.fixtures[0x5F13]={2,0,0,0,0,90,0,12};run(w,60);eq(w.data.board_alignment_config.yaw_degrees,90,"ALIGN control: seen running, its angles count")
+      end
+    end
+    -- An angle typed while the start is still unanswered is the pilot's, and it is what the flight controller gets.
+    local function writes() local last;for _,m in ipairs(q.sent) do if m.command==39 then last=m.payload end end;return last end
+    w=world();settle(w);w:navigate(1,3);runTo(w);h.fixtures[0x5F13]={2,0,0,0,0,90,0,12};h.setRecordFault({command=0x5F13,index=1});q.sent={}
+    w:startTrial("board_auto_align");w:field("board_alignment_config","yaw_degrees",10,false,true);run(w,300);h.setRecordFault(nil)
+    eq(w.data.board_alignment_config.yaw_degrees,10,"ALIGN a typed angle stays");check(writes() and writes()[5]==10,"ALIGN and is what is written")
+    -- The start did arrive, only its answer was lost, and the detection was quicker than the question: the flight controller's angles count.
+    w=world();settle(w);w:navigate(1,3);runTo(w);h.fixtures[38]={0,0,0,0,90,0};h.setRecordFault({command=0x5F13,index=1})
+    w:startTrial("board_auto_align");run(w,300);h.setRecordFault(nil);h.fixtures[38]={0,0,0,0,45,0}
+    eq(w.data.board_alignment_config.yaw_degrees,90,"ALIGN a detection whose start was not answered: what the flight controller holds is taken over")
+    eq(w.message,L.detected,"ALIGN and it is not called refused");check(not w.checks.orientation,"ALIGN the check of the mounting is asked again")
+    -- Typed while the flight controller's angles are being read: the typed one stays here, too.
+    w=world();settle(w);w:navigate(1,3);runTo(w);h.setRecordFault({command=0x5F13,index=1});q.sent={};w:startTrial("board_auto_align")
+    local typed;for _=1,400 do w:tick();if not typed and q.messages[1] and q.messages[1].command==38 then w:field("board_alignment_config","yaw_degrees",10,false,true);typed=true end;h.pump();h.advance(1) end;h.setRecordFault(nil)
+    check(typed and w.data.board_alignment_config.yaw_degrees==10 and writes()[5]==10,"ALIGN typed during that read, it stays and is written")
+    -- An end is no answer to a start: a late one of the detection before. The wizard asks on.
+    w=world();settle(w);w:navigate(1,3);runTo(w);q.sent={};w:startTrial("board_auto_align")
+    for _=1,50 do w:tick();h.pump();h.advance(1);local m=q.sent[#q.sent];if m and m.command==0x5F13 then break end end
+    h.fixtures[0x5F13]={1,0,0,0,0,0,0,0};run(w,30);check(w.trial and w.data.board_alignment_config.yaw_degrees==45,"ALIGN an earlier end in place of the start's answer is not taken, and the detection is waited for")
+    h.fixtures[0x5F13]={2,0,0,0,0,180,0,12};run(w,60);eq(w.data.board_alignment_config.yaw_degrees,180,"ALIGN its own end is")
+    -- Refused by the flight controller: said as such, also when a release came in between.
+    for _,released in ipairs({false,true}) do
+      w=world();settle(w);w:navigate(1,3);runTo(w);h.fixtures[0x5F13]={6,0,0,0,0,0,0,0};w:startTrial("board_auto_align");if released then w:release() end;run(w,60)
+      eq(w.message,L.calibrateFirst,"ALIGN not calibrated is said"..(released and " behind a release" or ""))
+    end
+    -- The link lost behind the start, so that its answer is gone: the poll says the same.
+    w=world();settle(w);w:navigate(1,3);runTo(w);h.fixtures[0x5F13]={6,0,0,0,0,0,0,0};w:startTrial("board_auto_align")
+    _G.rfsuite.session.fblConnected=false;w:tick();_G.rfsuite.session.fblConnected=true;w:tick();w:retry();runTo(w);run(w,60)
+    eq(w.message,L.calibrateFirst,"ALIGN not calibrated is said behind a lost link")
+    -- Seen running, then no answer any more: at the end of the time the flight controller's own angles are read.
+    w=world();settle(w);w:navigate(1,3);runTo(w);h.fixtures[0x5F13]={1,0,0,0,0,0,0,0};w:startTrial("board_auto_align");run(w,40)
+    h.setFailCommand(0x5F13);h.fixtures[38]={0,0,0,0,90,0};run(w,2100);h.setFailCommand(nil);h.fixtures[38]={0,0,0,0,45,0}
+    check(not w.trial and w.data.board_alignment_config.yaw_degrees==90 and w.message==L.detected,"ALIGN found while nobody answered: taken over at the end of the time")
+    -- Another flight controller behind the lost link is asked nothing, whatever it has found before.
+    w=world();settle(w);w:navigate(1,3);runTo(w);h.fixtures[0x5F13]={2,0,0,0,0,90,0,12};w:startTrial("board_auto_align")
+    local session=_G.rfsuite.session;local id=session.mcu_id;session.fblConnected=false;w:tick();session.fblConnected,session.mcu_id=true,"other";q.sent={}
+    w:retry();for _=1,100 do w:tick();h.pump();h.advance(1) end
+    eq(#q.sent,0,"ALIGN another flight controller: nothing is sent");eq(w.data.board_alignment_config.yaw_degrees,45,"ALIGN another flight controller: nothing is taken")
+    session.mcu_id=id
+    h.fixtures[38],h.fixtures[0x5F13]=own,nil
+  end)
+  case("S01.a-detection-asked-on-behind-a-release-says-how-it-ended",function()
+    for _,again in ipairs({false,true}) do for state,text in pairs({[4]=L.detectTimeout,[5]=L.orientationUnknown}) do
+      local w=detecting();w:release();run(w,60);eq(w.message,L.liftTail,"ALIGN control: still asked for the tail")
+      if again then w:release() end
+      h.fixtures[0x5F13]={state,0,0,0,0,0,0,0};run(w,60)
+      check(not w.trial and w.message==text,"ALIGN state "..state..(again and ", released twice" or "")..": the line says that it is over")
+      h.fixtures[0x5F13]=nil
+    end end
   end)
   -- Visits opened the way the Suite menu opens them. The cases above build a step's cards themselves; on
   -- this route the wizard's own tick builds every card, and with it runs every gate in front of them.
