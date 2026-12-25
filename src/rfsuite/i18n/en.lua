@@ -123,6 +123,7 @@ return {
       write_not_sent = "The values could not be sent, so nothing was saved. Check the connection, then save again.",
     },
     closing_rfsuite = "Closing RFSuite...",
+    closing_not_sent = "Not everything reached the flight controller.\nSwitch it off and on before you fly.",
     model_armed_title = "Model Armed",
     model_armed_badge = "!",
     model_armed_banner = "Model is ARMED - settings locked",

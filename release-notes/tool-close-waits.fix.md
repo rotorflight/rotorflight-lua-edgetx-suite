@@ -1,0 +1,1 @@
+- **Closing the tool from the Tools page waits up to five seconds for a running save, a tried value and an override's release, and says so if they did not arrive (`ui/home`)**

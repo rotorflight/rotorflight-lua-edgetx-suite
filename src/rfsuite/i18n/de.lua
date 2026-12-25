@@ -123,6 +123,7 @@ return {
       write_not_sent = "Die Werte konnten nicht gesendet werden; nichts wurde gespeichert. Verbindung prüfen, dann erneut speichern.",
     },
     closing_rfsuite = "RFSuite wird beendet...",
+    closing_not_sent = "Der Flugcontroller hat nicht alles erhalten.\nIhn vor dem Flug aus- und einschalten.",
     model_armed_title = "Modell Armed",
     model_armed_badge = "!",
     model_armed_banner = "Modell ist ARMED - Einstellungen gesperrt",

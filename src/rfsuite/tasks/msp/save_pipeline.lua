@@ -1067,6 +1067,7 @@ queueWrite = function(run, index, step, payload)
     -- Sent once, so the one reply window has to hold a slow link: it opens at the first part of the
     -- record, which goes out in up to seven.
     timeout = profile ~= nil and 5.0 or nil,
+    readBack = step.readCommand ~= nil, -- a lost answer is made up for by the read, see writesLost in the queue
     processReply = function(given)
       if (given.__retryCount or 0) > 1 then noteRepeated(step.command) end
       if not isCurrent(run, given) then return end
@@ -1769,6 +1770,23 @@ function M.wakeup()
       fail(S.run.phase)
     end
   end
+end
+
+--- The run that still has something to send, or nil. Behind the restart's command a save only waits for the flight controller.
+-- The run keeps its result as it ends, see leftUndone.
+function M.stillSending()
+  local run = S.run
+  if run and not run.result and run.phase ~= PHASE.PROBE and run.phase ~= PHASE.ONCONNECT and run.phase ~= PHASE.VERIFY then
+    return run
+  end
+end
+
+--- Whether an ended run did less than was asked for: nothing taken or stored, or stored without the restart it needs. Told
+-- by the closing tool, as no page is left to show the outcome.
+function M.leftUndone(run)
+  local result = run and run.result
+  return result ~= nil and (not (result.saved or result.applied)
+    or result.status == "done" and result.reboot and result.rebootProven == nil)
 end
 
 function M.isActive()

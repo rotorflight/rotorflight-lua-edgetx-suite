@@ -406,6 +406,16 @@ capacities, as soon as the connection is ready and the model is disarmed. Teleme
 can still show values from the previous helicopter until new telemetry arrives.
 Leave a helicopter off for a few seconds before connecting the next.
 
+**Closing the tool that was opened from the radio's Tools page** ends its connection to the flight controller too. It
+therefore stays behind *Closing RFSuite...* until what its pages took back as they were left has been sent, the values tried
+live and the release of an override, and until a save that is still running has sent everything, the restart of the flight
+controller included where the page asks for one. That takes as long as before, or up to five seconds more on a slow link.
+
+If something is still waiting then, or was given up while the tool closed because the link was lost or no answer came, or if the
+save failed or its restart was not sent, the tool says so for three seconds and closes; after the first second any key ends it.
+Then switch the flight controller off and on before you fly. When the model is armed meanwhile, it closes at once and says
+nothing. Opened from the dashboard, the tool closes at once and the dashboard sends the rest.
+
 **An override that could not be released** can keep its flight controller from arming: the Governor
 tile shows *Override* as the reason. This happens when the link is lost while a servo or mixer override
 is active and that flight controller does not come back, or gave its id before and does not give it

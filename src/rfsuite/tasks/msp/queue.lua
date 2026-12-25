@@ -284,6 +284,9 @@ function Queue.new(common, opts)
   self.currentMessageStartTime = nil
   self.lastTimeCommandSent = nil
 
+  -- Writes dropped or given up so far: they are out of the queue and did not arrive, as far as it knows.
+  self.writesLost = 0
+
   self.retryCount = 0
   self.errorReplySeen = false
   self.maxRetries = tonumber(opts.maxRetries) or 3
@@ -426,9 +429,15 @@ local function drop(self, keep, reason, whole)
     local msg = self.queue.data[i]
     if msg and keep(msg) then qpush(kept, msg) elseif msg then dropped[#dropped + 1] = msg end
   end
-  for i = 1, #dropped do owed[#owed + 1] = { msg = dropped[i], reason = reason } end
+  local lost = 0
+  for i = 1, #dropped do
+    owed[#owed + 1] = { msg = dropped[i], reason = reason }
+    if isWriteMessage(dropped[i]) then lost = lost + 1 end
+  end
   -- One assignment, with the old queue untouched until then.
   self.queue = kept
+  -- One meant for another flight controller than the one that answers now is nothing its pilot has to mend.
+  if reason ~= "withheld" then self.writesLost = self.writesLost + lost end
   finishDrop(self)
   if whole then self._nextMessageAt = 0 end
   -- The chunks of an abandoned message go with it, or the next message would send what is left of them.
@@ -521,6 +530,16 @@ function Queue:holds(msg)
   end
   for _, entry in ipairs(q.owed or EMPTY_PAYLOAD) do
     if entry.msg == msg then return true end
+  end
+  return false
+end
+
+--- Is there a write that is still to be sent or answered?
+function Queue:holdsWrite()
+  if isWriteMessage(self.currentMessage) then return true end
+  local q = self.queue
+  for i = q.first, q.last do
+    if isWriteMessage(q.data[i]) then return true end
   end
   return false
 end
@@ -1097,6 +1116,8 @@ function Queue:processQueue(now)
     -- has just been called above -- so a single unanswered command took down work belonging to
     -- callers that had nothing to do with it. The transmit buffer is still cleared, because the
     -- chunks of a message being abandoned must not be left for the next.
+    -- Not where its answer had come and only the handling was stopped, nor where its owner reads the value back.
+    if isWriteMessage(msg) and msg.buf == nil and not msg.readBack then self.writesLost = self.writesLost + 1 end
     self.currentMessage = nil
     self.currentMessageStartTime = nil
     self.lastTimeCommandSent = nil
