@@ -11,6 +11,10 @@ role follows.
 
 **The widget's menu pages read it, through `widgets/dashboard/menu_look.lua`, and so do its loading and standby screens and the tool's start screen, directly, which also take their logo from `logo()`.** The widget's own colours stay as they are until they are moved onto it.
 
+**Urban, Grid and Deck keep colours and a scheme setting of their own** and take only the logo from
+here: where a model has no picture, `modelImage()` in the theme's `common.lua` draws `logo()` for the
+theme's scheme.
+
 **The tool reads it through `ui/palette.lua`**, which holds no value of its own: it names the
 scheme role each tool role takes, and `palette.apply(name)` rewrites the roles in place, so every
 module holding the table sees a change. `ui/home.lua` applies the stored scheme before its first
@@ -100,6 +104,9 @@ The firmware cannot tint a picture, so a picture that follows the scheme exists 
 ground: the darkness becomes transparency in the scheme's colour. It reads the colour from `lib/color_schemes.lua`:
 `text` in light, as dark as the pictures are today; `accentInk` in dark, the role for a glyph. Run it after changing either
 value; `--check` says where a picture is missing, stale or left over. A page whose scheme picture is missing is drawn with its own picture (`palette.iconPath`, one `fstat` per picture and scheme, logged at warn), so a forgotten run shows the old icon rather than a blank tile.
+
+A picture that nothing draws any more goes together with its scheme pictures: `bin/package/verify_assets_named.lua`
+goes red on a packaged picture that no code names and that is not on its list of exceptions.
 
 The page header's icon is the exception: the firmware tints it itself, with the header's title colour,
 and reads only the picture's darkness as its shape. So it is the Rotorflight "RF" in black on white,
