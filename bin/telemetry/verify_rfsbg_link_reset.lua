@@ -23,7 +23,8 @@
 --   * the dashboard's own pass (tasks/events/telemetry_bg/tasks.lua), which resets the same teller: a
 --     report that stood when the link went does not silence the next pack's first adjustment either;
 --   * the link is back for a moment with that adjustment still reported and goes again, or the 0 after it is
---     never received: it is not announced a second time, also not while no pack is connected;
+--     never received: it is not announced a second time, also not while no pack is connected; the time it is
+--     held for runs from the first loss;
 --   * the in-flight tuning overlay speaks its selections through the same teller, which reads no report while
 --     one waits: an old report is put away all the same, the one held over a lost link is the one that stood
 --     then, read or not, and the selection is spoken on its own time;
@@ -281,6 +282,49 @@ do
   w.nextRow = w.ticks + 1000
   w:fly(8)
   check(w:said(42) == 1, "the link goes twice, the old report unread: it is not announced", w:said(42))
+end
+
+-- The announcements are switched off as the link comes back, so the old report stands unread as it goes again.
+-- `wait` s after the first loss the link is up again for half a second; then they are on.
+for _, widget in ipairs({ false, true }) do
+  local label = (widget and "dashboard, " or "") .. "the link goes twice, the announcements off in between: "
+  local function twice(wait)
+    local w = newWorld({ widget = widget })
+    firstPack(w)
+    w:lost(2.1)
+    if widget then w.linkLost() end
+    local first = w.ticks
+    local events = _G.rfsuite.preferences.audio_events
+    events.adjustment_events = false
+    w:lost(wait)
+    w.nextRow = 0
+    w:fly(0.5, 5, 42)
+    w:lost(2.1)
+    local report = _G.rfsuite.adjustmentReport
+    if widget then
+      check(report ~= nil and report[1] == 5 and report[2] == 42, label .. "control, the old report stands unread")
+      w.linkLost()
+    end
+    events.adjustment_events = true
+    return w, first
+  end
+
+  local w, first = twice(0)
+  w:lost((first + 510 - w.ticks) / 100)
+  w:newPack()
+  w.nextRow = 0
+  w:fly(2.5, 5, 42)
+  check(w:said(42) == 2, label .. "the time runs from the first loss, the same adjustment after it is announced", w:said(42))
+
+  w = twice(0)
+  w.nextRow = 0
+  w:fly(1.5, 5, 42)
+  check(w:said(42) == 1, label .. "within that time the old report is not announced", w:said(42))
+
+  w = twice(6)
+  w.nextRow = 0
+  w:fly(1.5, 5, 42)
+  check(w:said(42) == 1, label .. "one that came after that time is held anew", w:said(42))
 end
 
 -- The in-flight tuning overlay, which only the dashboard has: while one of its selections waits to be spoken,

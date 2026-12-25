@@ -429,7 +429,12 @@ function M.linkLost()
   selection, selectionOwner = nil, nil
   if state.heldId ~= nil and report == nil then return end -- gone again before anything was reported
   if report and report[1] ~= nil and report[1] ~= 0 and (state.functionId ~= nil or enabled()) then
-    state.forgetAt = nowSeconds() + REPORT_OVER_SECONDS
+    -- The same report, held already and its time not over: the link went again before the teller had read it. The
+    -- time runs on from the first loss.
+    local now = nowSeconds()
+    if report[1] ~= state.heldId or report[2] ~= state.heldValue or now >= state.forgetAt then
+      state.forgetAt = now + REPORT_OVER_SECONDS
+    end
     -- Put away, so that what stands there next was decoded after the loss. What the teller read last goes only
     -- once the report is held: until then that is what keeps a report it had read from being taken for a new
     -- one where the call is stopped in between.
