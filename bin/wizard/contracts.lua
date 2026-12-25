@@ -5724,6 +5724,10 @@ return function(h)
     check(not rowNamed(card,L.saveReboot).enabled(),"S11 a protocol with a wire is not saved without its port")
     for i,e in ipairs(w:telemetryProtocols()) do if e[1]==13 then rowNamed(card,L.protocol).set(i) end end
     eq(names(step(w,"escTelemetry")[2]),table.concat({L.escTelemetry,L.protocol,L.saveReboot},"|"),"S11 FBUS: values and protocol, no port and no detection")
+    -- A protocol saved in step 9 without its port: said here, and settled here, without going back.
+    w,card=start({1,0,64,0,0,1,1,1,1,1,1,1});eq(names(card),PICK,"S11 no port from step 9: both choices stand here");eq(card.summary(),L.escCheckNoPort,"S11 no port from step 9: and the line asks for one")
+    check(not rowNamed(card,L.saveReboot).enabled(),"S11 no port from step 9: nothing to save yet");rowNamed(card,L.port).set(1);card=step(w,"escTelemetry")[2]
+    check(w:escPort()~=nil and rowNamed(card,L.saveReboot).enabled() and card.summary()==L.escCheckSave,"S11 no port from step 9: chosen, it can be saved")
     -- The detection does not move the rows while it runs; what it found is to be saved.
     w,card=start(FIVE);w.trial={api="esc_sensor_trial"};reading(w,24000);card=reading(w,24000);check(rowNamed(card,L.port) and rowNamed(card,L.cancelDetect),"S11 a running detection moves no row")
     w.trial.success=true;card=reading(w,24000);eq(names(card),VALUES,"S11 found: the values");eq(card.summary(),L.telemetryArrivesSave,"S11 which are to be kept")
