@@ -84,6 +84,11 @@ return function(params, status)
       w.escTake.saved, w.escTake.lost = { min = w.data.motor_config.minthrottle, max = w.data.motor_config.maxthrottle }, nil
     elseif err == "not_held" or err == "fc_mismatch" and take then w.escResultKey = "rangeNotTaken" end
     if not err and op == "range" then w.rangeSource = "esc_link" end
+    -- Another operation ended well: the block just read says as well whether the confirmed range still stands.
+    if not err and not take and op ~= "range" and block and (w.rangeSource == "esc_link" or w.rangeSource == "from_esc") then
+      if w.rangeSource == "from_esc" then w:escTakenHolds(block) elseif not writtenHeld(w, block) then w.rangeSource = nil end
+      if not w.rangeSource then w.escResultKey = "rangeChanged" end
+    end
     local key = w.escResultKey
     w:escSaid((key == "escLinkFailure" or key == "escRangeFcOnly") and w.L.escNotDone or w.L[key])
     w:escRefresh()

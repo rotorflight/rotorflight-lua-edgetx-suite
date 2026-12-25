@@ -65,6 +65,9 @@ return function(w)
     -- Values to check are only there with an ESC whose range can be read.
     local family=w:escFamily()
     cards[#cards].summary=w.escTake.lost and family and family.range and L.rangeChanged or L.spinReadEsc
+  -- The range written into the ESC is not there any more, and the calibration is not on offer on this way.
+  elseif w.data.motor_config.motor_pwm_protocol==0 and w.rangeChoice=="esc_link" and w.escResultKey=="rangeChanged"
+    and not w:rangeConfirmed() then cards[#cards].summary=L.rangeChanged
   end
   w.validate = function() return w:ack("motorDirection") end
   cards[#cards + 1] = w:cardDef(L.motorDirection, L.motorDirectionHint, { w:check("motorDirection", L.directionCorrect) })

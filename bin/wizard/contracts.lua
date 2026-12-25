@@ -6764,6 +6764,22 @@ return function(h)
       check(open(w,9) and telemetry(w,0),tag.."control: chosen");eq(w.rangeChoice,nil,tag.."the preselection goes with the protocol")
       w:save(function() w:navigate(10,1) end);runTo(w);restart(w);open(w,12);eq(turns(w),throttle>0,tag.."as before")
     end
+    -- The mode is written into the ESC and needs its battery cycle, with the flight controller on USB: the block read behind
+    -- it also tells whether the range that was confirmed before is still the one in the ESC, which may be another one now.
+    for _,throttle in ipairs({0,1}) do for _,way in ipairs({"taken","written"}) do for _,zero in ipairs({1110,1200}) do
+      local w,tag=taken(throttle,way);tag=tag.."mode written, then the ESC starts at "..zero..": "
+      local late;h.fixtures[218]=function(m) late=m.payload;return {} end
+      open(w,11);rowOf(w,L.escSetMode).press();run(w,900);check(late~=nil and w.escParams.changes~=nil,tag.."control: written, the battery cycle is asked for")
+      local data=yge.parse(late);data.stick_zero_us=zero;block=yge.buildWritePayload(data)
+      runTo(w);rowOf(w,L.escBatteryCycle).set(2);rowOf(w,L.escVerify).press();run(w,900);check(w.escParams.changes==nil,tag.."control: the mode is confirmed")
+      open(w,12);local on=turns(w)
+      if zero==1110 then check(on,tag.."free as before")
+      elseif way=="taken" or throttle==0 then
+        check(not on and w.escResultKey=="rangeChanged",tag.."the motor stays locked, and step 11 says why")
+        if way=="taken" and throttle==0 then check(findCard(w.cards,L.fullThrottleTitle)~=nil,tag.."the calibration is on offer")
+        else eq(spinLine(w),L.rangeChanged,tag.."the card says so") end
+      end
+    end end end
     for command,value in pairs(old) do h.fixtures[command]=value or nil end
   end)
   case("CORE.a-block-the-wizard-did-not-lose-by-its-restart-settles-nothing",function()
