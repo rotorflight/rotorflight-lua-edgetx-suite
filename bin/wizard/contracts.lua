@@ -3981,10 +3981,62 @@ return function(h)
     for _,m in ipairs(q.sent) do if m.command==74 then written=m.payload end end
     check(written and written[13]==3 and written[14]==4 and written[15]==120 and written[16]==121,
       "CORE adding writes the FC's own buffer with 120/121 in the first free slots")
-    check(w:fcSensorsListed()==true and not add.visible() and not add.enabled(),"CORE after adding, the button is gone")
-    w.rebootPending=true;local again=w.cards[1].rows[6]
-    check(again.visible(),"CORE a missed restart brings it back")
+    check(w:fcSensorsListed()==true,"CORE after adding, the list holds both")
+    local again=w.cards[1].rows[6]
+    check(again.visible() and not w:usable(),"CORE until the restart is seen the button stands, and waits")
     eq(again.label,L.saveReboot,"CORE named for the restart that is left")
+  end)
+  case("CORE.sensors-the-fc-did-not-store-can-be-added-again",function()
+    local old=h.fixtures[73]
+    -- A flight controller that holds what it is sent. free: how many of its slots are empty.
+    local forget
+    local function start(free)
+      local ram={};forget=function() for i=1,52 do ram[i]=i>12 and i<=52-free and 3 or 0 end end;forget();q.sent={}
+      h.fixtures[73]=function() local copy={};for i,v in ipairs(ram) do copy[i]=v end;return copy end
+      h.fixtures[74]=function(m) for i,v in ipairs(m.payload) do ram[i]=v end;return {} end
+      local w=world();settle(w);w.activeModelName="TEST"
+      w.modelPreparationRequired,w.modelPreparationDone=true,nil;w:buildModelPreparation()
+      return w,function() local rows=w.cards[1].rows;return rows[#rows] end
+    end
+    local function run(w) for _=1,4000 do w:tick();h.pump();h.advance(1);if w.error or w.ready and not w.transition and not w.rebootPhase and not w.buildRequested and w.bus:idle() and w:cleanupLeft()==0 and w:usable() then return not w.error end end end
+    local function count(command) local n=0;for _,m in ipairs(q.sent) do if m.command==command then n=n+1 end end;return n end
+    local function runUntil(w,stop) for _=1,4000 do w:tick();h.pump();if stop() then return true end;h.advance(1) end end
+    for _,refused in ipairs({74,250}) do
+      local tag="S00 "..(refused==74 and "the list refused: " or "not stored: ")
+      local w,button=start(20)
+      eq(button().label,L.addFcSensors,tag.."the card offers to add them")
+      h.setFailCommand(refused);button().press();check(not run(w) and w.error~=nil,tag.."it fails");h.setFailCommand(nil)
+      w:retry();check(run(w),tag.."Retry goes through")
+      check(button().visible() and button().enabled(),tag.."the card still has its button")
+      eq(button().label,refused==74 and L.addFcSensors or L.saveReboot,tag.."named for what is left to do")
+      if refused==74 then
+        eq(w:fcSensorsListed(),false,tag.."the list stands as the flight controller has it")
+        w.rebootPending=true;eq(button().label,L.addFcSensors,tag.."a restart owed for something else offers none for them");w.rebootPending=nil
+      end
+      q.sent={};button().press();check(run(w),tag.."the second try goes through")
+      check(count(250)==1 and count(68)==1,tag.."stored, and restarted")
+      check(w:fcSensorsListed()==true and not button().visible() and not w.rebootPending,tag.."then there is nothing left to offer")
+    end
+    -- The list arrives, its answer is lost with the link: read anew it holds both, and its save and restart are still to come.
+    do
+      local w,button=start(20);button().press()
+      check(runUntil(w,function() return count(74)>0 end),"S00 answer lost: the list is out")
+      _G.rfsuite.session.fblConnected=false;w:tick();_G.rfsuite.session.fblConnected=true;w:tick();w:retry();check(run(w),"S00 answer lost: Retry loads")
+      check(w:fcSensorsListed()==true and button().visible() and button().label==L.saveReboot,"S00 answer lost: the card offers what is left")
+      w,button=start(20);button().press();check(runUntil(w,function() return count(250)>0 end),"S00 saved: the save is out")
+      _G.rfsuite.session.fblConnected=false;w:tick();_G.rfsuite.session.fblConnected=true;w:tick();q.sent={};w:retry();check(run(w),"S00 saved: Retry loads")
+      check(count(68)==0 and button().visible() and button().label==L.saveReboot,"S00 saved, the restart never sent: the card offers it")
+      button().press();check(run(w) and not button().visible(),"S00 saved: and settles it")
+      -- And when the flight controller starts anew before that, it has forgotten the list: added again, no restart owed for it.
+      w,button=start(20);h.setFailCommand(250);button().press();check(not run(w),"S00 supply lost: not stored");h.setFailCommand(nil)
+      forget();h.lock(false);_G.rfsuite.session.fblConnected=false;w:tick();_G.rfsuite.session.fblConnected=true;w:tick();w:retry();check(run(w),"S00 supply lost: Retry loads")
+      check(not w.rebootPending and button().visible() and button().label==L.addFcSensors,"S00 supply lost: they can be added again, and nothing else is owed")
+    end
+    -- One free slot for two sensors: said, and nothing is noted as added.
+    local w,button=start(1);q.sent={};button().press();run(w)
+    eq(w.message,L.noSensorSlot,"S00 one free slot is too few");eq(count(74),0,"S00 nothing is written")
+    eq(w.data.telemetry_config.telem_sensor_slot_40,0,"S00 nor noted")
+    h.fixtures[73],h.fixtures[74]=old,nil
   end)
   case("S14-S15.axis-direction-and-trims",function()
     local w=world();local c=step(w,"direction");c[1].enter()

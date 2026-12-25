@@ -158,7 +158,9 @@ one is usually on the radio side: the Rotorflight model template has both, or th
 discover new sensors. The card also reads the flight controller's own telemetry list over MSP;
 only when a sensor is missing from it does **Add missing sensors to FC** appear, which writes
 them into free slots of the flight controller's own buffer, saves and restarts it. A sensor that
-is listed but not live has nothing a button could add.
+is listed but not live has nothing a button could add. Once the flight controller has taken the
+list, the button reads **Save & reboot** until the restart is seen, also when the save or the
+restart failed; a list it did not take can be added again.
 
 Channel detection starts stick-travel measurement again, even when it learns the
 same channel map. The guided **Check sticks** card therefore needs fresh travel to

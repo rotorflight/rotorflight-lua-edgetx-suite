@@ -141,14 +141,14 @@ function M.attach(w, ctx)
     return true
   end
   function w:sensorButton()
-    return self:fcSensorsListed() == false or self.sensorRestart == true and self.rebootPending == true
+    return self:fcSensorsListed() == false or self.sensorRestart == true
   end
   -- Puts the missing sensors into free slots of the FC's raw telemetry buffer (the API's write
   -- builder knows no slots, so the FC's own bytes are written back), then saves and restarts.
   function w:addFcSensors()
     local d = self.data.telemetry_config
     if not self:usable() or self:fcSensorsListed() ~= false or type(d.buffer) ~= "table" then return end
-    local payload = {}
+    local payload, added = {}, {}
     for i, v in ipairs(d.buffer) do payload[i] = v end
     for _, id in ipairs(FC_SENSORS) do
       local present = false
@@ -160,17 +160,21 @@ function M.attach(w, ctx)
           self:log("warn", "no free telemetry slot for sensor %s", id)
           self.message = self.L.noSensorSlot; return
         end
-        payload[free] = id
-        d["telem_sensor_slot_" .. (free - 12)] = id
+        payload[free], added["telem_sensor_slot_" .. (free - 12)] = id, id
       end
     end
-    d.buffer = payload
     if self.logInfo then self:log("info", "FC telemetry sensors queued, restart next") end
-    self:action("telemetry_config", payload)
+    -- Until a restart is seen: a list that holds them, now or read anew, still has to be saved and started.
     self.sensorRestart = true
+    self:action("telemetry_config", payload, function()
+      -- Only what the flight controller has taken stands in the list. The card is built anew: its button now stands for
+      -- the save and the restart alone, also when these fail.
+      for key, id in pairs(added) do d[key] = id end
+      d.buffer = payload
+      if self.logDebug then self:log("debug", "FC telemetry sensors taken") end
+      if self.modelPreparationCard then self:buildModelPreparation(); self:rebuild() end
+    end)
     self:reboot()
-    -- The card is built anew: its button now stands for the restart alone.
-    if self.modelPreparationCard then self:buildModelPreparation(); self:rebuild() end
   end
   function w:buildModelPreparation()
     if self.recoveryRequired then
