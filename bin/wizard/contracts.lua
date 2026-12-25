@@ -6666,6 +6666,106 @@ return function(h)
       check(w.rangeSource=="asserted" and w.dirty.servo_configurations==true,tag.."the next Retry is an ordinary one")
     end
   end)
+  case("S12.a-range-confirmed-before-has-to-be-proven-again",function()
+    -- A flight controller that stores what it is sent, and a YGE behind it, driven by the wizard's own passes: a range is
+    -- taken over from the ESC and confirmed; then only the ESC telemetry protocol is changed, saved and restarted.
+    local yge,old=h.api("esc_parameters_yge"),{}
+    local function stored(name,put)
+      local api=h.api(name);local bytes={};for i,v in ipairs(api.simulatorResponse) do bytes[i]=v end
+      old[api.command],old[api.writeCommand]=h.fixtures[api.command] or false,h.fixtures[api.writeCommand] or false
+      h.fixtures[api.command]=bytes
+      h.fixtures[api.writeCommand]=function(m) put(bytes,m.payload);return {} end
+      return bytes
+    end
+    local function whole(bytes,p) for i,v in ipairs(p) do bytes[i]=v end end
+    for _,command in ipairs({139,217,218}) do old[command]=h.fixtures[command] or false end
+    local motor,sensor,block
+    local function begin(throttle)
+      motor=stored("motor_config",function(bytes,p) for i=1,6 do bytes[i]=p[i] end;for i=7,#p do bytes[i+1]=p[i] end end)
+      sensor=stored("esc_sensor_config",whole);stored("feature_config",whole)[4]=1<<2;stored("governor_config",whole)
+      stored("serial_config",function(bytes,p) for i,v in ipairs(p) do bytes[p[1]*9+i]=v end end)[3]=4
+      motor[9],motor[10],sensor[1],sensor[2]=0,throttle,9,1
+      local data=yge.parse(yge.simulatorResponse);data.stick_zero_us,data.stick_range_us,data.governor=1110,790,2;block=yge.buildWritePayload(data)
+      -- Values and settings come only over the protocol that is stored: the YGE answers no other.
+      h.fixtures[139]=function() local p={1};for i=2,17 do p[i]=0 end;if sensor[1]==9 or sensor[1]==3 then p[8],p[9]=0x5D,0xC0 end;return p end
+      h.fixtures[217]=function() return sensor[1]==3 and h.api("esc_parameters_hw5").simulatorResponse or block end
+      h.fixtures[218]=function(m) block=m.payload;return {} end
+      local w=world();settle(w);w.returnToSuite=true;return w
+    end
+    local function run(w,n) for _=1,n do w:tick();h.pump();h.advance(1) end end
+    local function open(w,at) w.preparationStep=nil;w:navigate(at,1);local there=runTo(w);w.bladesOff=true;run(w,900);return there and w.step==at end
+    local function restart(w) w.checks.blades,w.checks.unplugged=true,true;w:reboot();local done=runTo(w);w.bladesOff=true;return done and not w.rebootPending end
+    local function rowOf(w,label) for _,card in ipairs(w.cards) do for _,row in ipairs(card.rows) do if row.label==label then return row end end end end
+    local function route(w,label) local row=rowOf(w,L.rangeQuestion);for i,v in ipairs(row and row.values or {}) do if v==label then row.set(i);runTo(w);return true end end end
+    local function telemetry(w,id)
+      local card=findCard(w.cards,L.escTelemetry);for i,e in ipairs(w:telemetryProtocols()) do if e[1]==id then card.rows[1].set(i) end end
+      runTo(w);return w.data.esc_sensor_config.protocol==id
+    end
+    local function spinLine(w) local card=w.cards[#w.cards-1];return type(card.summary)=="function" and card.summary() or card.summary end
+    -- What the pilot gets: the button itself, not only the question whether it is enabled.
+    local function turns(w) w.motorHold=nil;w:spin(0,1);local on=w.motorHold~=nil or w:canSpin(0);w:stopMotor();run(w,20);return on end
+    local function taken(throttle,way)
+      local w=begin(throttle);local tag="S12 protocol "..throttle..", "..way..": "
+      check(open(w,11) and w.escParams and w.escParams.block~=nil,tag.."control: the ESC was read")
+      if way=="written" then
+        check(route(w,L.rangeLink),tag.."control: the way is offered");w.escRangeDraft={minthrottle=1110,maxthrottle=1900};w:useEscRange()
+      else rowOf(w,L.rangeUse).press() end
+      runTo(w);check(restart(w),tag.."control: saved and restarted");run(w,900)
+      eq(w.rangeSource,way=="written" and "esc_link" or "from_esc",tag.."control: confirmed behind the restart")
+      check(open(w,12) and turns(w),tag.."control: the motor turns");return w,tag
+    end
+    for _,throttle in ipairs({0,1,2,3}) do
+      for _,way in ipairs({"taken","written"}) do
+        for _,new in ipairs({0,1,3,13}) do if new==0 or throttle<2 then
+          local w,tag=taken(throttle,way);tag=tag.."telemetry "..new..": "
+          check(open(w,9) and telemetry(w,new),tag.."control: chosen");w:save(function() w:navigate(10,1) end);runTo(w)
+          check(restart(w) and w.data.esc_sensor_config.protocol==new,tag.."control: saved and restarted")
+          eq(w.data.motor_config.minthrottle.."/"..w.data.motor_config.maxthrottle,"1110/1900",tag.."control: the flight controller still runs with that range")
+          check(open(w,12),tag.."control: step 12");local on=turns(w)
+          -- Written into the ESC, the three others were never held; only PWM asks for a confirmation there.
+          if way=="taken" or throttle==0 then check(not on,tag.."the motor stays locked") end
+          if way=="taken" then
+            if throttle==0 then check(findCard(w.cards,L.fullThrottleTitle)~=nil,tag.."the calibration is on offer at once")
+            else
+              eq(spinLine(w),L.spinReadEsc,tag.."and the card sends back to step 11")
+              check(open(w,11) and rowOf(w,L.rangeQuestion).get()==0,tag.."there the question stands open again")
+              check(open(w,12) and not turns(w) and spinLine(w)==L.spinReadEsc,tag.."looking alone proves nothing")
+              check(open(w,11) and route(w,L.rangeManual) and open(w,12) and turns(w),tag.."another way chosen: as before")
+            end
+          end
+        end end
+        -- Changed and discarded: the same ESC, not read again yet.
+        local w,tag=taken(throttle,way);tag=tag.."discarded: "
+        check(open(w,9) and telemetry(w,0),tag.."control: chosen");w.confirmExit,w.backTarget=true,8;w:resolveExit(false);runTo(w)
+        check(w.step==8 and w.data.esc_sensor_config.protocol==9,tag.."control: taken back")
+        w.preparationStep=nil;w:navigate(12,1);runTo(w,function() return w.step==12 and w.cards and w.ready and not w.buildRequested end);w.bladesOff=true
+        local on=w:canSpin(0)
+        if way=="taken" or throttle==0 then check(not on,tag.."no motor before the range was proven again") end
+        if way=="taken" then run(w,900);check(w.rangeSource=="from_esc" and turns(w),tag.."step 12 reads the same ESC by itself: free") end
+      end
+      -- Changed, stored, and changed back: the ESC tells whether it is still that range.
+      for _,zero in ipairs({1110,1200}) do
+        local w,tag=taken(throttle,"taken");tag=tag.."there and back, the ESC starts at "..zero..": "
+        for _,id in ipairs({0,9}) do
+          check(open(w,9) and telemetry(w,id),tag.."control: chosen");if id==9 then rowOf(w,L.port).set(2);runTo(w) end
+          w:save(function() w:navigate(10,1) end);runTo(w);check(restart(w),tag.."control: restarted")
+        end
+        local data=yge.parse(block);data.stick_zero_us=zero;block=yge.buildWritePayload(data)
+        check(open(w,12) and w.escParams~=nil and w.escParams.block~=nil,tag.."control: the ESC was read");eq(turns(w),zero==1110,tag.."the motor")
+        if zero~=1110 and throttle>0 then eq(spinLine(w),L.rangeChanged,tag.."and the card says it") end
+      end
+      -- Pressed again and that press failed, then another protocol: no values are left to look at, so the card sends to step 11.
+      local w,tag=taken(throttle,"taken");tag=tag.."a second press failed: ";open(w,11)
+      h.setFailCommand(217);rowOf(w,L.rangeUse).press();run(w,900);h.setFailCommand(nil);check(w.escTake.lost==true,tag.."control: unproven")
+      check(open(w,9) and telemetry(w,0),tag.."control: chosen");w:save(function() w:navigate(10,1) end);runTo(w);restart(w);open(w,12)
+      check(not turns(w),tag.."locked");if throttle>0 then eq(spinLine(w),L.spinReadEsc,tag.."and what to do") end
+      -- Nothing taken over: nothing is held.
+      w=begin(throttle);tag="S12 protocol "..throttle..", nothing taken: ";check(open(w,11) and w.rangeChoice=="from_esc",tag.."control: preselected")
+      check(open(w,9) and telemetry(w,0),tag.."control: chosen");eq(w.rangeChoice,nil,tag.."the preselection goes with the protocol")
+      w:save(function() w:navigate(10,1) end);runTo(w);restart(w);open(w,12);eq(turns(w),throttle>0,tag.."as before")
+    end
+    for command,value in pairs(old) do h.fixtures[command]=value or nil end
+  end)
   case("CORE.a-block-the-wizard-did-not-lose-by-its-restart-settles-nothing",function()
     -- The command is lost and nobody answers. Closing takes the block back, that answer is lost as well, and Retry
     -- finds it gone: not by a restart, but by the wizard's own hand.

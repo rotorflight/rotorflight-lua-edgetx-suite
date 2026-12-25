@@ -66,7 +66,12 @@ function M.attach(w, params, status)
   -- Another telemetry protocol was chosen: what belonged to the one before goes. No port is taken here.
   function w:escProtocolChosen(previous)
     self.escParams, self.escAttempted, self.escResultKey, self.escBusy = nil, nil, nil, nil
-    self.rangeChoice, self.rangeSource, self.escRangeExpected, self.escTake = nil, nil, nil, nil
+    self.rangeSource, self.escRangeExpected = nil, nil
+    -- The flight controller still runs with a range that was taken over: the motor waits until it is proven again or another
+    -- way is chosen, whatever the new protocol can read.
+    local take = self.rangeChoice == "from_esc" and self.escTake
+    if take and (take.saved or take.lost) then self:log("info", "ESC range taken over, to be proven again")
+    else self.rangeChoice, self.escTake = nil, nil end
     self:escRestoreWiring(previous)
     self:escUseHalfDuplex()
     if not self:escUsesPort() then
@@ -138,7 +143,8 @@ function M.attach(w, params, status)
   function w:escRangeOwed()
     local motor, take = self.data.motor_config, self.escTake
     return self.step == 12 and motor ~= nil and self:analogThrottle() and self.rangeChoice == "from_esc" and take ~= nil
-      and take.saved ~= nil and not self:rangeConfirmed() and self:escFamily() ~= nil and self:escGovernorMode() ~= 4
+      and take.saved ~= nil and not self:rangeConfirmed() and self:escFamily() ~= nil and self:escFamily().range ~= nil
+      and self:escGovernorMode() ~= 4
       and self.data.esc_sensor_config.half_duplex == 1 and self:hasPort(1024)
   end
   -- A range that was taken over has to be proven with every analog protocol, also where the others ask for no confirmation.

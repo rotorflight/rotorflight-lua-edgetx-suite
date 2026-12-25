@@ -144,7 +144,8 @@ return function(params, status)
   -- After a restart the range counts again only when the ESC and the flight controller still hold what was taken over.
   function S.escTakenHolds(w, block)
     local take, family, m = w.escTake, w:escFamily(), w.data.motor_config
-    if w.rangeChoice ~= "from_esc" or not take or not take.saved then return end
+    -- An ESC that has no such fields says nothing about the range.
+    if w.rangeChoice ~= "from_esc" or not take or not take.saved or not family.range then return end
     local holds = params.hasRange(family, block) and block[family.range.zero] == take.zero and block[family.range.span] == take.span
       and m.mincommand == 1000 and m.minthrottle == take.saved.min and m.maxthrottle == take.saved.max
     w.rangeSource = holds and "from_esc" or nil

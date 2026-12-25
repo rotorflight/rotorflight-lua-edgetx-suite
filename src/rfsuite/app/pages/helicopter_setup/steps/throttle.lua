@@ -61,7 +61,11 @@ return function(w)
   cards[#cards].meter=function() return math.max(-1,math.min(1,(output()-1000)/500-1)) end
   -- The motor stays off until then, and the card says why. The read builds the cards anew when it succeeds.
   if w:escRangeOwed() then cards[#cards].summary=L.spinReadEsc
-  elseif w:escTakeOpen() and w.data.motor_config.motor_pwm_protocol~=0 then cards[#cards].summary=w.escTake.lost and L.rangeChanged or L.spinReadEsc end
+  elseif w:escTakeOpen() and w.data.motor_config.motor_pwm_protocol~=0 then
+    -- Values to check are only there with an ESC whose range can be read.
+    local family=w:escFamily()
+    cards[#cards].summary=w.escTake.lost and family and family.range and L.rangeChanged or L.spinReadEsc
+  end
   w.validate = function() return w:ack("motorDirection") end
   cards[#cards + 1] = w:cardDef(L.motorDirection, L.motorDirectionHint, { w:check("motorDirection", L.directionCorrect) })
   return cards
