@@ -10,7 +10,7 @@
 -- No sign, and everything stays as it was: a model removed on a computer, and a card or a radio that does not answer.
 --
 -- A model COPIED back out of that folder, and one whose deletion failed halfway, look like a deleted one. So whoever goes
--- by the sign destroys nothing.
+-- by the sign keeps a way back.
 local M = {}
 
 local MODELS, DELETED = "/MODELS/", "/MODELS/DELETED/"

@@ -1231,7 +1231,7 @@ do
     check(on() == false, "off for a new model with its file name and its name")
     check(prefs.inflight[key] == nil and prefs.inflight["gone_model7.yml"] == nil, "nothing of it stays")
     card[GONE] = nil
-    check(on() == false, "and off it stays once the folder is emptied on a computer")
+    check(on() == false, "and off it stays with these settings once the folder is emptied on a computer")
     deleteOnRadio()
     put(MODEL, 5000)
     switchOn()

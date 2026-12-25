@@ -75,7 +75,7 @@ its file name. If it was copied, so that it stands in both folders, the model co
 set-up, delete the copy in `/MODELS/DELETED` and take `.deleted` off the restore file's name.
 
 Not covered, and as before: a model removed on a computer, set-ups and switches from before this version, and a
-`/MODELS/DELETED` that is emptied before the later model has been set up here. The restore, not the switch, is also offered to
+`/MODELS/DELETED` that is emptied before the later model has been set up here; that holds for the switch as well. The restore, not the switch, is also offered to
 the later model where a copy of the same length already stood in the folder at the set-up.
 
 **The value line is switched by a logical switch**, `|GVx| > 0` on the value variable with a
