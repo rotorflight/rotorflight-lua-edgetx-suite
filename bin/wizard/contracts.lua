@@ -7031,8 +7031,17 @@ return function(h)
       if w.escParams.changes then rowOf(w,L.escBatteryCycle).set(2);rowOf(w,L.escVerify).press();run(w,540) end
       eq(w.escResultKey,"escNotWritten",name("a mode the ESC did not take"));h.fixtures[218]=function(p) block=p.payload;return {} end
       way("a mode write lost, the range still holds",true)
-      -- Nothing taken over, but the wizard itself has written the flight controller and not the ESC.
       if throttle<2 then
+      -- A range taken over is not forgotten by a write that was verified, whatever stood between the two.
+      for _,between in ipairs({"a lost write and taking over chosen","a lost write and another ESC","a lost write and a take-over cut at the save"}) do
+        w=taken(throttle,"taken");open(w,11);choose(L.rangeLink);w.escRangeDraft={minthrottle=1200,maxthrottle=1900};h.setFailCommand(218);w:useEscRange();run(w,540);h.setFailCommand(nil);restart(w);open(w,11)
+        rowOf(w,L.escBatteryCycle).set(2);rowOf(w,L.escVerify).press();run(w,540);runTo(w);choose(L.rangeTake)
+        if between=="a lost write and another ESC" then local d=yge.parse(block);d.stick_zero_us=1150;block=yge.buildWritePayload(d);restart(w);open(w,11)
+        elseif between=="a lost write and a take-over cut at the save" then h.setFailCommand(250);rowOf(w,L.rangeUse).press();run(w,540);h.setFailCommand(nil);w:retry();runTo(w);restart(w) end
+        way("taken, "..between,false);choose(L.rangeLink);w.escRangeDraft={minthrottle=1200,maxthrottle=1900};w:useEscRange();run(w,540);restart(w);run(w,540);way("taken, "..between..", then written and verified",true)
+        open(w,11);sleep(true);restart(w);way("taken, "..between..", written, a restart without the ESC",false,L.spinReadEsc);sleep(false)
+      end
+      -- Nothing taken over, but the wizard itself has written the flight controller and not the ESC.
       w=begin(throttle);open(w,11);choose(L.rangeLink);w.escRangeDraft={minthrottle=1200,maxthrottle=1900};h.setFailCommand(218);w:useEscRange();run(w,540);h.setFailCommand(nil);restart(w);open(w,11)
       rowOf(w,L.escBatteryCycle).set(2);rowOf(w,L.escVerify).press();run(w,540);way("nothing taken over, the write lost, battery cycle done",false)
       choose(L.rangeManual);rowOf(w,L.rangeConfirm).set(2);way("then by hand confirmed",true)

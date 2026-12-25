@@ -153,12 +153,13 @@ function M.attach(w, params, status)
       and self:escGovernorMode() ~= 4
       and self.data.esc_sensor_config.half_duplex == 1 and self:hasPort(1024)
   end
-  -- The flight controller runs with a range that was taken over in this visit. With every analog protocol it has to be proven,
+  -- The flight controller runs with a range that was taken over in this visit, or with one that was to go into the ESC as
+  -- well and was not seen there. With every analog protocol it has to be proven,
   -- also where the others ask for no confirmation: by the ESC read again, a write that was verified, or the pilot's own word.
   -- Another way chosen in step 11, or another telemetry protocol, proves nothing.
   function w:escTakeOpen()
     local take = self.escTake
-    return take ~= nil and (take.saved ~= nil or take.lost == true)
+    return (self.rangeWriteOpen or take ~= nil and (take.saved ~= nil or take.lost == true))
       and self:analogThrottle() and self:escGovernorMode() ~= 4 and not self:rangeConfirmed()
   end
   -- What only the ESC telemetry step needs is loaded with its first use there, not with every visit.
