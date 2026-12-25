@@ -20,6 +20,7 @@
 --             font widths: the whole text is drawn, no line is wider than its label or broken inside
 --             a word, and it covers neither the caption nor the edge of the box;
 --   readable  no state is drawn in the smallest font on a flight page;
+--   largest   in a box of any size, the font is the largest in which the text fits in width and height;
 --   still     a text that fits as it is keeps the box's font and place, also after a longer one was
 --             shown, and nothing is measured while the text stands.
 -- Exit status: 0 green, 1 failed expectations, 2 invalid arguments.
@@ -286,6 +287,29 @@ do
     local moved = case[3] or case[2]
     local ok = case[1] == "bottom" and foot <= 70 - 24 + moved or case[1] == "top" and y >= 4 + moved + 17 and foot <= 70
     check(ok, string.format("a caption at the %s moved by %d stays clear", case[1], moved), string.format("%d to %d", y, foot))
+  end
+
+  -- A theme's own box may be any size. Each case stands beside the same text in a box a little
+  -- larger or narrower, where the other font is the right one: { text, state, font, title, w, h,
+  -- the font it is drawn in }.
+  LCD_W, LCD_H, set = 800, 480, "lrg"
+  for _, case in ipairs({
+    { "ACTIVE", armedIn(4), DBLSIZE, "G", 128, 60, STDSIZE },
+    { "ACTIVE", armedIn(4), DBLSIZE, "G", 128, 72, MIDSIZE },
+    { "Gov.\nLimit", armedIn(0, 1), MIDSIZE, nil, 82, 84, MIDSIZE },
+    { "Gov.\nLimit", armedIn(0, 1), MIDSIZE, nil, 81, 84, STDSIZE },
+  }) do
+    local want, state, own, title, w, h, font = table.unpack(case, 1, 7)
+    state.zoneW, state.zoneH, state.i18n = LCD_W, LCD_H, context("en-size", BUNDLES.en)
+    local nodes = {}
+    _G.rfsuite.require("widgets/dashboard/objects/text/governor.lua").render(nodes, { x = 0, y = 0, w = w, h = h },
+      { type = "text", subtype = "governor", title = title, titlepos = title and "top", font = own }, state, {}, Utils)
+    local node = nodes[#nodes]
+    local y, text, drawnIn = select(2, node.pos()), node.text(), now(node.font)
+    local _, breaks = string.gsub(text, "\n", "")
+    local foot = y + (breaks + 1) * select(2, size("", drawnIn))
+    check(text == want and drawnIn == font and foot <= h, string.format("%s takes the largest font that fits %dx%d",
+      string.gsub(want, "\n", " "), w, h), string.format("%s in font %s down to %d", text, drawnIn, foot))
   end
   LCD_W, LCD_H, lcd.sizeText = savedW, savedH, savedSize
 end

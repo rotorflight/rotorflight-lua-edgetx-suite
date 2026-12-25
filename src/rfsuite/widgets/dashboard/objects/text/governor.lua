@@ -278,9 +278,10 @@ local function fitted(text, w, h, own)
     if font ~= nil or FONTS[i] == own then
       font = FONTS[i]
       local textW, lineH = lcd.sizeText(text, font)
-      if textW <= w then return text, font, lineH end
+      if textW <= w and lineH <= h then return text, font, lineH end
       local most = math.floor(h / lineH)
-      if textW <= most * w then
+      -- The blank at a break is not drawn: a text that fits can be that much wider than its lines.
+      if textW <= most * (w + lcd.sizeText(" ", font)) then
         local broken, count = brokenInto(text, w, font)
         if broken and count <= most then return broken, font, count * lineH end
       end
