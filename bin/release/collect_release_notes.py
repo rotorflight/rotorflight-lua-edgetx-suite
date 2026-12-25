@@ -54,6 +54,9 @@ KINDS = dict(SECTIONS)
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]*\.(%s)\.md$" % "|".join(KINDS))
 SQUASH_RE = re.compile(r"\(#(\d+)\)\s*$")
 MERGE_RE = re.compile(r"^Merge pull request #(\d+)\b")
+#: The line that opens a fenced code block, and what stands before it: blanks and list markers.
+#: Behind backticks no more of them may follow.
+FENCE_RE = re.compile(r"^((?:[ \t]|[-*+][ \t]|\d+[.)][ \t])*)(`{3,}(?=[^`]*$)|~{3,})")
 
 
 def read_text(path):
@@ -199,13 +202,35 @@ def take_section(releases_text, version):
     return "\n".join(lines[:start] + lines[end:]), "\n".join(lines[start + 1:end])
 
 
+def split_sections(body):
+    """`body` cut in front of each `### ` line. Not inside a fenced code block at the left edge,
+    where such a line is text: the fence ends with its own character, at least as many of them and
+    nothing behind, or with the body. An indented fence holds no header back, as a line at the left
+    edge ends the list item it belongs to; it is followed so that its end is not taken for a start."""
+    parts, fence, indented = [[]], None, False
+    for line in body.split("\n"):
+        if line.startswith("### ") and (not fence or indented):
+            parts.append([])
+            fence = None
+        elif fence:
+            # At most three blanks before the end, but in a list item they count from its own edge.
+            if re.match(r"^%s%s{%d,}[ \t]*$" % (r"[ \t]*" if indented else " {0,3}", fence[0], len(fence)), line):
+                fence = None
+        else:
+            opened = FENCE_RE.match(line)
+            if opened:
+                indented, fence = opened.group(1) != "", opened.group(2)
+        parts[-1].append(line)
+    return ["\n".join(lines) for lines in parts]
+
+
 def merge(bodies):
     """One body out of several, each `###` header once: the sections in the order above,
     after anything a maintainer wrote under a header of its own or under none."""
     order = [header for _, header in SECTIONS]
     groups = {}
     for body in bodies:
-        for part in re.split(r"^(?=### )", body, flags=re.MULTILINE):
+        for part in split_sections(body):
             header, text = None, part
             if part.startswith("### "):
                 header, _, text = part[4:].partition("\n")
@@ -485,6 +510,42 @@ def self_test():
         expect("candidates are read in the order of their numbers, and a maintainer's own words stay on top",
                release(0, 0)[0] == "# 2.4.0\n\nHello.\n\n### Please test\n\nThis.\n\n"
                                    "### Bug Fixes & Improvements\n\n- nine\n- ten\n\n# 0.2.2\n\n- old\n")
+        # A header line in a fenced example is text. Both candidates have fixes, so a header that is taken for text,
+        # or text that is taken for a header, puts them in another place.
+        fixes = "### Bug Fixes & Improvements\n\n"
+        for what, text, ends in (
+                ("in backticks", "```\n### Example\nprint(1)\n```", True),
+                ("in tildes, with backticks inside", "~~~\n### Example\n```\n### More\n~~~", True),
+                ("in a longer fence, with a shorter one inside", "````md\n### Example\n```\n### More\n````", True),
+                ("in a fence with a longer end", "```\n### Example\n`````  ", True),
+                ("behind a line that only looks like the end", "```\n### Example\n``` no\n### More\n```", True),
+                ("behind a fence in a list item",
+                 "1. so\n    ```lua\n    x = 1\n    ```\n\n```\n### Example\n```", True),
+                ("behind one left open there and a header",
+                 "- so\n  ```lua\n  x = 1\n\n### Known issues\n\n```\n### Example\n```", True),
+                ("in a fence that shows a list item with one",
+                 "```md\n1. so\n    ```lua\n    x = 1\n    ```\n### Example\n```", True),
+                ("in a fence left open", "```\n### Example\nprint(1)", False)):
+            reset("# 2.4.0-RC2\n\n### Please test\n\n%s\n\n%s- two\n\n# 2.4.0-RC1\n\n%s- one\n\n" % (text, fixes, fixes))
+            tail = "%s- one\n- two\n\n" % fixes if ends else "%s- two\n\n%s- one\n\n" % (fixes, fixes)
+            expect("a header line %s stays text" % what,
+                   release(0, 0)[0] == "# 2.4.0\n\n### Please test\n\n%s\n\n%s# 0.2.2\n\n- old\n" % (text, tail))
+        # And what is no fence, or one that ends with its list item, holds no header back.
+        for what, text in (("backticks in a line", "- ```inline``` words"),
+                           ("a line of backticks around words", "```inline``` words"),
+                           ("a fence as a list item", "- ```lua\n  x = 1\n  ```"),
+                           ("a fence in a list item", "- so\n  ```lua\n  x = 1\n  ```"),
+                           ("one left open there", "- so\n  ```lua\n  x = 1"),
+                           ("one with its end further in", "- so\n  ```lua\n  x = 1\n    ```"),
+                           ("one with its end at the left edge", "- so\n  ```lua\n  x = 1\n```"),
+                           ("a fence as a list item, its end at the left edge", "- ```lua\n  x = 1\n```"),
+                           ("the same with tildes in a numbered list", "- so\n  1. ~~~\n     x = 1\n~~~")):
+            features = "### Features & Enhancements\n\n"
+            reset("# 2.4.0-RC2\n\n%s- more\n\n%s- two\n\n# 2.4.0-RC1\n\n%s%s\n\n%s- one\n\n" % (
+                features, fixes, features, text, fixes))
+            expect("%s: the sections behind it stay sections" % what,
+                   release(0, 0)[0] == "# 2.4.0\n\n%s%s\n- more\n\n%s- one\n- two\n\n# 0.2.2\n\n- old\n" % (
+                       features, text, fixes))
         reset("# 2.4.0-RC2\n\n### Please test\n\n```\n  # 2.4.0-RC1\n```\n\n"
               "# 2.4.0-RC1\n\n### Bug Fixes & Improvements\n\n- one\n\n")
         text, _, after = release(0, 0)
