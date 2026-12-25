@@ -291,6 +291,7 @@ for mode = LIMIT, NITRO do
   local record = withFlags(0xFFFF)
   record[DROP_BYTE] = 80
   open(TUNING, mode, record)
+  if mode >= ELECTRIC then check(shown(text.drop) == 50, label .. ": a drop of 80 is shown at the end of the range", shown(text.drop)) end
   set(label, 90, "Max throttle (%)")
   local expected = copy(record)
   expected[13] = 90

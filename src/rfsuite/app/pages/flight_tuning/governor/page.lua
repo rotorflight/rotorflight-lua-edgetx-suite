@@ -60,13 +60,8 @@ local GROUPS = {
 }
 
 -- The flags of the profile this page switches (firmware pg/governor.h, govFlags_e). The other bits go back as they were read.
-local SWITCHES = {
-	{ key = "fallback_precomp", bit = 1 << 2 },
-	{ key = "governed_spoolup", bit = 1 << 4 },
-	{ key = "voltage_comp", bit = 1 << 3, electric = true },
-	{ key = "dyn_min_throttle", bit = 1 << 6, electric = true }
-}
-local SWITCH_BITS = 1 << 2 | 1 << 3 | 1 << 4 | 1 << 6
+local FLAG_FALLBACK_PRECOMP, FLAG_VOLTAGE_COMP, FLAG_PID_SPOOLUP, FLAG_DYN_MIN_THROTTLE = 1 << 2, 1 << 3, 1 << 4, 1 << 6
+local SWITCH_BITS = FLAG_FALLBACK_PRECOMP | FLAG_VOLTAGE_COMP | FLAG_PID_SPOOLUP | FLAG_DYN_MIN_THROTTLE
 local MODE_ELECTRIC = 3
 local VOLTAGE_SOURCE_ADC = 1
 
@@ -249,15 +244,16 @@ local function prepare()
 	return Reader ~= nil
 end
 
--- The fields of the page over the complete record read for this profile. A value beyond the page's range is shown at its end,
--- and goes back as it was read as long as the pilot has not changed it.
+-- The fields of the page over the complete record read for this profile.
 local function mergeFields(data)
 	for _, group in ipairs(GROUPS) do
 		for _, row in ipairs(group.rows) do
 			local field, alt = row.field, row.altField
 			local limits = getFieldLimit(field)
-			local value, read = ui.config[field], data[field] or data[alt]
-			if value and value ~= (read and clampInt(read, limits.min, limits.max, 0)) then
+			local value = ui.config[field]
+			-- A fallback drop beyond the page's range is shown at its end, and goes back as it was read while it is not changed.
+			local asRead = field == "governor_fallback_drop" and value and value == clampInt(data[field], limits.min, limits.max, 0)
+			if value and not asRead then
 				data[field] = clampInt(value, limits.min, limits.max, 0)
 				if alt then data[alt] = data[field] end
 			end
@@ -439,17 +435,14 @@ local function appendHorizontalFields(children, x, y, w, labelText, rows, i18n)
 	return rowH + 1
 end
 
--- The label and the help of a switch, one complete key per call as above.
-local function getGovSwitchText(i18n, key)
-	if key == "fallback_precomp" then return pageText(i18n, "fallback_precomp"), pageText(i18n, "help_fallback_precomp") end
-	if key == "governed_spoolup" then return pageText(i18n, "governed_spoolup"), pageText(i18n, "help_governed_spoolup") end
-	if key == "dyn_min_throttle" then return pageText(i18n, "dyn_min_throttle"), pageText(i18n, "help_dyn_min_throttle") end
-	-- The firmware compensates only with the ADC as voltage source. The source is known from the connect; unknown, nothing is said.
+-- The firmware compensates the voltage only with the ADC as its source. The source is known from the connect; unknown, nothing
+-- is said about it.
+local function voltageCompLabel(i18n)
 	local session = getSession()
 	local battery = session and session.battery_config
 	local source = battery and battery.voltageMeterSource
-	local label = (source == nil or source == VOLTAGE_SOURCE_ADC) and pageText(i18n, "voltage_comp") or pageText(i18n, "voltage_comp_adc")
-	return label, pageText(i18n, "help_voltage_comp")
+	if source == nil or source == VOLTAGE_SOURCE_ADC then return pageText(i18n, "voltage_comp") end
+	return pageText(i18n, "voltage_comp_adc")
 end
 
 local function appendSwitches(children, x, y, w, govMode, ctx)
@@ -464,19 +457,21 @@ local function appendSwitches(children, x, y, w, govMode, ctx)
 		font = SMLSIZE
 	}
 	cursorY = cursorY + 28
-	for i = 1, #SWITCHES do
-		local key, bit = SWITCHES[i].key, SWITCHES[i].bit
-		if govMode == MODE_ELECTRIC or not SWITCHES[i].electric then
-			local label, help = getGovSwitchText(i18n, key)
-			cursorY = cursorY + Controls.appendRadioSwitch(children, x, cursorY, w, label,
-				function() return (ui.config.governor_flags or 0) & bit ~= 0 end,
-				Reader.setter(ui, RECORD, function(on)
-					-- Marked first: a stop between the two must not leave a change on screen that counts as saved.
-					markDirty()
-					ui.config.governor_flags = on and ui.config.governor_flags | bit or ui.config.governor_flags & ~bit
-					log("switch " .. key .. (on and " on" or " off"), "trace")
-				end), { helpText = help, helpTitle = label, onHelp = ctx.openHelp })
-		end
+	local function append(bit, label, opts)
+		cursorY = cursorY + Controls.appendRadioSwitch(children, x, cursorY, w, label,
+			function() return (ui.config.governor_flags or 0) & bit ~= 0 end,
+			Reader.setter(ui, RECORD, function(on)
+				-- Marked first: a stop between the two must not leave a change on screen that counts as saved.
+				markDirty()
+				ui.config.governor_flags = on and ui.config.governor_flags | bit or ui.config.governor_flags & ~bit
+				log("governor flag mask " .. bit .. (on and " on" or " off"), "trace")
+			end), { helpText = opts.helpText, helpTitle = label, onHelp = ctx.openHelp })
+	end
+	append(FLAG_FALLBACK_PRECOMP, pageText(i18n, "fallback_precomp"), { helpText = pageText(i18n, "help_fallback_precomp") })
+	append(FLAG_PID_SPOOLUP, pageText(i18n, "governed_spoolup"), { helpText = pageText(i18n, "help_governed_spoolup") })
+	if govMode == MODE_ELECTRIC then
+		append(FLAG_VOLTAGE_COMP, voltageCompLabel(i18n), { helpText = pageText(i18n, "help_voltage_comp") })
+		append(FLAG_DYN_MIN_THROTTLE, pageText(i18n, "dyn_min_throttle"), { helpText = pageText(i18n, "help_dyn_min_throttle") })
 	end
 	return cursorY - y
 end
