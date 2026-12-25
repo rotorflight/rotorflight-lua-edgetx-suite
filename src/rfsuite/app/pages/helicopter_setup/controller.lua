@@ -1022,6 +1022,8 @@ function M.new(runtime, transport, mathModule, labels)
     self.checks,self.card,self.bladesOff,self.calibratedEsc={},1,false,nil
     if self.escParams then self.escParams.block = nil end
     self.escAttempted,self.escBusy,self.rangeSource=nil,nil,nil
+    -- A choice made on the check card ends once it is stored and live. Behind the step's own restart it is on trial there.
+    if not (self.escResume or self.rebootPending or next(self.dirty)) then self.escPickEdited = nil end
     self.escFoundBefore = nil
     -- A take-over that was cut off never came to its end.
     if self.escOperation == "take" then self.escOperation = nil end

@@ -5964,6 +5964,35 @@ return function(h)
     eq(w.escResultKey,"escVerified","S11 control: the other write is confirmed");check(w.data.motor_config.motor_pwm_protocol==0 and w.rangeSource==nil and not w:canSpin(0),"S11 the range is not");h.fixtures[218]=nil
     w,cards=start(1110,790);w.escOperation="take";w:load();eq(w.escOperation,nil,"S11 a take-over that was cut off ends with the next load")
     w,cards=start(1110,790);w.escOperation="take";w:fail("motor_config","timeout");eq(w.escOperation,nil,"S11 or with the failure itself")
+    -- The operation still standing when an answer about something else comes: the range counts only where the ESC, as it
+    -- was just read, and the flight controller hold it, with nothing unsaved.
+    for _,way in ipairs({"take","range"}) do
+      for _,other in ipairs({"none","the ESC","the ESC's zero","the flight controller","its start","its stop pulse","unsaved"}) do
+        w=start(1110,790);local block=w.escParams.block;local m=w.data.motor_config
+        w.rangeChoice=way=="take" and "from_esc" or "esc_link";w.escTakeDraft(w,w:escFamily(),block)
+        w.escRangeExpected={mincommand=1000,minthrottle=1110,maxthrottle=1900}
+        m.mincommand,m.minthrottle,m.maxthrottle,w.rangeSource=1000,1110,1900,nil
+        if other=="the ESC" then block.stick_range_us=700 elseif other=="the flight controller" then m.maxthrottle=2000
+        elseif other=="the ESC's zero" then block.stick_zero_us=1200 elseif other=="its start" then m.minthrottle=1070
+        elseif other=="its stop pulse" then m.mincommand=900 elseif other=="unsaved" then w.dirty.motor_config=true end
+        w.escOperation=way;w:escResult(block,nil)
+        eq(w.escResultKey,other=="none" and (way=="take" and "rangeTaken" or "escVerified") or "rangeNotTaken","S11 "..way.." is said, differs: "..other)
+        eq(w.rangeSource,other=="none" and (way=="take" and "from_esc" or "esc_link") or nil,"S11 "..way..", differs: "..other)
+        if way=="take" then eq(w.escTake.saved~=nil,other=="none","S11 "..way.." is noted as taken, differs: "..other) end
+      end
+    end
+    -- A choice made on the check card is stored or gone once the flight controller is read anew; behind the step's own
+    -- restart it is on trial, and the cards still need to know of it.
+    w=start(1110,790);w.escPickEdited=true;w:load();eq(w.escPickEdited,nil,"S11 a flight controller read anew holds no choice of before")
+    w=start(1110,790);w.escPickEdited,w.escResume=true,true;w:load();eq(w.escPickEdited,true,"S11 the step's own restart keeps it for the check")
+    w=start(1110,790);w.escPickEdited,w.dirty.serial_config=true,true;w:load();eq(w.escPickEdited,true,"S11 so does an edit that is still open")
+    w=start(1110,790);w.escPickEdited,w.rebootPending=true,true;w:load();eq(w.escPickEdited,true,"S11 and a restart that is still owed")
+    -- A range written into the ESC counts for that ESC: read again with another one, it is unproven.
+    for _,span in ipairs({790,800}) do
+      w=start(1110,span);w.rangeChoice,w.rangeSource="esc_link","esc_link";w.escRangeExpected={mincommand=1000,minthrottle=1110,maxthrottle=1900}
+      local m=w.data.motor_config;m.mincommand,m.minthrottle,m.maxthrottle=1000,1110,1900
+      w:readEsc();settle(w);eq(w.rangeSource,span==790 and "esc_link" or nil,"S11 written into the ESC, now spans "..span)
+    end
     -- Too narrow, and more than the flight controller stores.
     w,cards=start(1110,790);w.escTake.min=1301;q.sent={};w:takeEscRange();settle(w);eq(count(222),0,"S11 599 us between start and full are refused");eq(w.message,L.rangeTooNarrow,"S11 with the reason")
     w.escTake.min=1300;w:takeEscRange();settle(w);eq(count(222),1,"S11 control: 600 are taken")
@@ -5994,6 +6023,41 @@ return function(h)
     -- Another choice is the pilot's and stays.
     w=start(1110,790);rangeRoute(w,L.rangeManual);step(w,"escTelemetry");eq(w.rangeChoice,"asserted","S11 the preselection does not come back over a choice")
     w:takeEscRange();settle(w);eq(count(222),0,"S11 and its button does nothing on another way")
+    -- The other analog protocols have no calibration here and need no confirmation. A range that was taken over does.
+    for _,protocol in ipairs({1,2,3}) do
+      local tag="S12 protocol "..protocol..": "
+      local function begin() local v,c=start(1110,790);fc[10]=protocol;v.data.motor_config.motor_pwm_protocol=protocol;return v,step(v,"escTelemetry") end
+      w,cards=begin();eq(w.rangeChoice,"from_esc",tag.."control: preselected");check(w:canSpin(0),tag.."nothing taken over: free as before")
+      rangeCard(cards).rows[4].press();settle(w);restarted();check(w.rangeSource=="from_esc" and w:canSpin(0),tag.."taken over and read again: free")
+      reloaded();check(not w:canSpin(0),tag.."read anew: locked until the ESC was asked");eq(line(spinCard()),L.spinReadEsc,tag.."and the card says so")
+      w:spin(0,1);check(w.motorHold==nil,tag.."the button starts nothing")
+      awake();check(w:canSpin(0),tag.."it holds: free again")
+      reloaded();local held=w.escTake.zero;w.escTake.zero=held+10;awake()
+      check(not w:canSpin(0) and w.message==L.rangeChanged,tag.."another range in the ESC: locked, and said");eq(line(spinCard()),L.rangeChanged,tag.."on the card as well")
+      w.step=11;w.data.motor_telemetry={motors={{voltage=24000,temperature=400,rpm=0}}};w.motorTelemetryAt=getTime();cards=step(w,"escTelemetry")
+      eq(w.escTake.zero,held,tag.."control: step 11 proposes what the ESC says now");check(not w:canSpin(0),tag.."a new proposal proves nothing")
+      rangeCard(cards).rows[4].press();settle(w);restarted();check(w:canSpin(0),tag.."taken over anew: free")
+      reloaded();w.escTake.zero=held+10;awake();w.step=11;w.data.motor_telemetry={motors={{voltage=24000,temperature=400,rpm=0}}};w.motorTelemetryAt=getTime();rangeRoute(w,L.rangeManual);check(w:canSpin(0),tag.."another way chosen: as before")
+      w=begin();w:takeEscRange();settle(w);restarted();reloaded();w.data.esc_sensor_config.half_duplex=0
+      check(not w:canSpin(0),tag.."an ESC that cannot be asked any more proves nothing");eq(line(spinCard()),L.spinReadEsc,tag.."and the card sends back to step 11");w.data.esc_sensor_config.half_duplex=1
+      -- Pressed again: what the flight controller holds stays unproven, however that press ends.
+      for _,way in ipairs({"no answer","another range"}) do
+        w=begin();w:takeEscRange();settle(w);restarted();check(w:canSpin(0),tag..way..": control: proven");w.motorTelemetryAt=getTime();q.sent={}
+        local kept=h.fixtures[217]
+        if way=="no answer" then h.setFailCommand(217) else local d=yge.parse(kept);d.stick_zero_us=1300;d.stick_range_us=700;h.fixtures[217]=yge.buildWritePayload(d) end
+        w:takeEscRange();settle(w);h.setFailCommand(nil);eq(count(222),0,tag..way..": nothing is written");check(not w:canSpin(0),tag..way..": locked");w:spin(0,1);check(w.motorHold==nil,tag..way..": nothing starts")
+        step(w,"escTelemetry");check(not w:canSpin(0),tag..way..": also with the cards built anew");h.fixtures[217]=kept
+      end
+      -- The first time: stored, and the reading back is lost. Behind the restart the flight controller runs with it.
+      w=begin();w:takeEscRange();for _=1,2000 do w:tick();h.pump();h.advance(1);if count(250)>0 then break end end
+      h.setFailCommand(131);for _=1,400 do w:tick();h.pump();h.advance(1) end;h.setFailCommand(nil);w.error=nil;w.transition=nil;w.statusAt=getTime();w.dirty={};w.rebootPending,w.escBusy=nil,nil
+      check(w.rangeSource==nil and not w:canSpin(0),tag.."stored but not read back: locked")
+      -- The first time, and nothing written: as free as before.
+      w=begin();h.setFailCommand(217);w:takeEscRange();settle(w);h.setFailCommand(nil);check(w:canSpin(0),tag.."never written: free")
+      -- Neither a DShot motor nor a governor without a range question is held by it; both locks come back with the way back.
+      w=begin();w:takeEscRange();settle(w);restarted();reloaded();w.data.motor_config.motor_pwm_protocol=6;check(w:canSpin(0),tag.."DShot has no range");w.data.motor_config.motor_pwm_protocol=protocol
+      w.data.governor_config.gov_mode=4;check(w:canSpin(0),tag.."Nitro has no range card to go back to");w.data.governor_config.gov_mode=3;check(not w:canSpin(0),tag.."control: locked with Electric")
+    end
     -- DShot has no range to set.
     w=escWorld(9,6);escRead(w,yge.simulatorResponse);step(w,"escTelemetry");eq(w.rangeChoice,nil,"S11 no preselection without an analog throttle")
     h.fixtures[131],h.fixtures[222],h.fixtures[217]=old131,old222,nil

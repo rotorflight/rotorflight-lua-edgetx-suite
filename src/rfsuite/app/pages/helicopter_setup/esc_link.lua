@@ -137,9 +137,15 @@ function M.attach(w, params, status)
   -- from the ESC is then confirmed there, by reading the ESC again. Only where it can still be asked.
   function w:escRangeOwed()
     local motor, take = self.data.motor_config, self.escTake
-    return self.step == 12 and motor ~= nil and motor.motor_pwm_protocol == 0 and self.rangeChoice == "from_esc" and take ~= nil
+    return self.step == 12 and motor ~= nil and self:analogThrottle() and self.rangeChoice == "from_esc" and take ~= nil
       and take.saved ~= nil and not self:rangeConfirmed() and self:escFamily() ~= nil and self:escGovernorMode() ~= 4
       and self.data.esc_sensor_config.half_duplex == 1 and self:hasPort(1024)
+  end
+  -- A range that was taken over has to be proven with every analog protocol, also where the others ask for no confirmation.
+  function w:escTakeOpen()
+    local take = self.escTake
+    return self.rangeChoice == "from_esc" and take ~= nil and (take.saved ~= nil or take.lost == true)
+      and self:analogThrottle() and self:escGovernorMode() ~= 4 and not self:rangeConfirmed()
   end
   -- What only the ESC telemetry step needs is loaded with its first use there, not with every visit.
   local step

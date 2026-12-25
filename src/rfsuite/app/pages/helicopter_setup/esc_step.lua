@@ -45,12 +45,28 @@ return function(params, status)
     if w.message == L.loading or w.message == L.saving then w.message = text end
     if w.beforeStatusWait == L.loading or w.beforeStatusWait == L.saving then w.beforeStatusWait = text end
   end
+  -- Do the ESC, as it was just read, and the flight controller hold this range? Only that lets the motor turn.
+  local function rangeHeld(w, block, zero, span, min, max)
+    local family, m = w:escFamily(), w.data.motor_config
+    return family and params.hasRange(family, block) and block[family.range.zero] == zero and block[family.range.span] == span
+      and m.mincommand == 1000 and m.minthrottle == min and m.maxthrottle == max
+  end
+  local function writtenHeld(w, block)
+    local e = w.escRangeExpected
+    return e and rangeHeld(w, block, e.minthrottle, e.maxthrottle - e.minthrottle, e.minthrottle, e.maxthrottle)
+  end
   function S.escResult(w, block, err)
     w.escBusy, w.escOwedAt = nil, getTime()
+    -- A save that was cut off leaves the operation standing, and another answer of the ESC must not end it as done.
+    local op, taken = w.escOperation, w.escTake
+    if not err and (op == "take" or op == "range") and (w.dirty.motor_config
+      or not (op == "range" and writtenHeld(w, block) or op == "take" and taken and rangeHeld(w, block, taken.zero, taken.span, taken.min, taken.max))) then
+      err = "not_held"
+    end
     if err then w:log("warn", "ESC %s not confirmed: %s", tostring(w.escOperation), err)
     elseif w.logInfo then w:log("info", "ESC %s confirmed", tostring(w.escOperation)) end
     w.escResultKey = err and "escLinkFailure" or "escVerified"
-    local take = w.escOperation == "take"
+    local take = op == "take"
     -- Over with its first end, good or bad: a later confirmation of another write is not about the range.
     if take then w.escOperation = nil end
     if err == "cancelled" then w.escResultKey = "escNotWritten" end
@@ -65,14 +81,9 @@ return function(params, status)
     if not err and take then
       w.rangeSource, w.escResultKey = "from_esc", "rangeTaken"
       -- What the flight controller holds, not the card's numbers: those can be turned on.
-      w.escTake.saved = { min = w.data.motor_config.minthrottle, max = w.data.motor_config.maxthrottle }
-    elseif err == "fc_mismatch" and take then w.escResultKey = "rangeNotTaken" end
-    if not err and w.escOperation == "range" and w.escRangeExpected then
-      local m, e = w.data.motor_config, w.escRangeExpected
-      if m.mincommand == e.mincommand and m.minthrottle == e.minthrottle and m.maxthrottle == e.maxthrottle then
-        w.rangeSource = "esc_link"
-      end
-    end
+      w.escTake.saved, w.escTake.lost = { min = w.data.motor_config.minthrottle, max = w.data.motor_config.maxthrottle }, nil
+    elseif err == "not_held" or err == "fc_mismatch" and take then w.escResultKey = "rangeNotTaken" end
+    if not err and op == "range" then w.rangeSource = "esc_link" end
     local key = w.escResultKey
     w:escSaid((key == "escLinkFailure" or key == "escRangeFcOnly") and w.L.escNotDone or w.L[key])
     w:escRefresh()
@@ -83,7 +94,8 @@ return function(params, status)
     local zero, span = block[family.range.zero], block[family.range.span]
     local take = w.escTake
     if not take or take.zero ~= zero or take.span ~= span then
-      take = { zero = zero, span = span, min = zero, max = zero + span }
+      -- The flight controller still holds what was taken before: unproven until this one is taken, or another way is chosen.
+      take = { zero = zero, span = span, min = zero, max = zero + span, lost = take and (take.lost or take.saved ~= nil) or nil }
       w.escTake = take
     end
     return take
@@ -105,6 +117,8 @@ return function(params, status)
     end
     local expected = { mincommand = 1000, minthrottle = take.min, maxthrottle = take.max }
     if w.logInfo then w:log("info", "ESC range taken over %s..%s", take.min, take.max) end
+    -- What was taken before is unproven from here on, however this ends.
+    take.lost = take.lost or take.saved ~= nil or nil
     w.escBusy, w.escOperation, w.rangeSource, take.saved = true, "take", nil, nil
     w.message = w.L.saving
     -- The ESC is asked once more: a value changed since the card was read is shown first, never saved unseen.
@@ -114,6 +128,7 @@ return function(params, status)
         w:escResult(nil, "changed"); return
       end
       w:applyEdit(function()
+        take.lost = true
         for key, value in pairs(expected) do w.data.motor_config[key] = value end
         w:touch("motor_config", true)
         w:save(function()
@@ -134,9 +149,9 @@ return function(params, status)
       and m.mincommand == 1000 and m.minthrottle == take.saved.min and m.maxthrottle == take.saved.max
     w.rangeSource = holds and "from_esc" or nil
     if not holds then
-      take.saved = nil
-      -- In step 12 the calibration comes back on offer: from its first card, and with the reason.
-      if w.step == 12 then w.card = 1; w:escSaid(w.L.calibrateEscFirst) end
+      take.saved, take.lost = nil, true
+      -- In step 12 the calibration comes back on offer with PWM: from its first card, and with the reason.
+      if w.step == 12 then w.card = 1; w:escSaid(w.data.motor_config.motor_pwm_protocol == 0 and w.L.calibrateEscFirst or w.L.rangeChanged) end
     end
   end
   function S.readEsc(w)
@@ -156,6 +171,8 @@ return function(params, status)
       -- Step 12 asks again by itself, and its card says so: nothing there is built anew under the pilot's hands.
       if err and w:escRangeOwed() then w:escSaid(w.L.ready); return end
       w.escResultKey = err and "escLinkFailure" or nil
+      -- Written into another ESC, or one that was changed since: unproven again.
+      if block and w.rangeSource == "esc_link" and not writtenHeld(w, block) then w.rangeSource = nil end
       if block then w:escTakenHolds(block) elseif w.rangeSource == "from_esc" then w.rangeSource = nil end
       if err and w.rangeSource == "esc_link" then
         w.rangeSource, w.rangeNeedsVerification = nil, w.escRangeExpected ~= nil
