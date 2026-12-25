@@ -5856,7 +5856,8 @@ return function(h)
       if index and layout.bec_voltage then block[65+layout.bec_voltage]=index end
       return block
     end
-    eq(rows(3,hwBlock(nil,0))[L.escBec],"5.4 V","S11 Hobbywing: the first entry of this hardware's list")
+    said=rows(3,hwBlock(nil,0));eq(said[L.escBec],"5.4 V","S11 Hobbywing: the first entry of this hardware's list")
+    eq(said[L.escFirmware],"PL-04.1.02","S11 its firmware without the spaces around it")
     eq(rows(3,hwBlock("HW1104_V100456NB",0))[L.escBec],"5.0 V","S11 another hardware, another list")
     eq(rows(3,hwBlock("HW1104_V100456NB",24))[L.escBec],"7.4 V","S11 an entry further down")
     eq(rows(3,hwBlock("HW1132_V100456NB",2))[L.escBec],"8.4 V","S11 a list of three")

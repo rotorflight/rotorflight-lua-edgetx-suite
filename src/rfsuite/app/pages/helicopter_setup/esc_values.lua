@@ -25,5 +25,7 @@ return function(w, family, block)
       end
     end
   end
+  -- A Hobbywing fills its field up with spaces, in front as well.
+  if type(values.firmware) == "string" then values.firmware = string.match(values.firmware, "^%s*(.-)%s*$") end
   return values
 end
