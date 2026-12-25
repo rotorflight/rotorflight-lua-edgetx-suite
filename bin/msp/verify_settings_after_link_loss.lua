@@ -1841,14 +1841,19 @@ do
 end
 -- The file saved while the link is away, the card refusing it, and another board comes back disarmed: what was
 -- put aside ends with that reading, although the file is still owed, and does not come over that craft when it arms.
-do
+-- The dashboard leaves a pass out that comes less than its LOGIC_TICK_SECONDS after the last one, and on this clock of 0.1 s
+-- steps the rounding decides. So what is counted is the passes on which the runtime ran: the first of them still has the
+-- radio's old reading, the second drops it. Of the three lengths one or two
+-- have their return on a pass that is left out; all three would mean that the dashboard leaves out more than its tick asks for.
+local returnLeftOut = 0
+for _, away in ipairs({ 10, 11, 12 }) do
   local widget, mcu = connected("dashboard", true)
   local reply = otherBoard(mcu)
   w.armed = true
   run(widget, 50)
   w.linkDown = true
   w.forget()
-  run(widget, 10)
+  run(widget, away)
   local Target = _G.rfsuite.require("app/pages/settings/dashboard/edit_target.lua")
   local Store, Msp = _G.rfsuite.require("lib/model_preferences.lua"), _G.rfsuite.require("tasks/msp/runtime.lua")
   Target.set(mcu)
@@ -1867,15 +1872,25 @@ do
   local function watch()
     if _G.rfsuite.session.mcu_id == mcu then first = first + 1 end
   end
-  run(widget, 3, function() watch() if Msp.getState().heldIdentity ~= nil then kept = kept + 1 end end)
+  local tick, ran, passes = Msp.tick, false, 0
+  Msp.tick = function(...) ran, passes = true, passes + 1 return tick(...) end
+  run(widget, 3, function()
+    watch()
+    if passes == 0 then returnLeftOut = returnLeftOut + 1 end
+    if ran and Msp.getState().heldIdentity ~= nil then kept = kept + 1 end
+    ran = false
+  end)
+  Msp.tick = tick
   local atArming = Msp.getState().heldIdentity
   w.armed = true
   run(widget, 60, watch)
   Store.loadByMcuId = load
-  check(atArming == nil and kept <= 1, "saved while away, another board disarmed: what was put aside is gone at once", tostring(kept))
-  check(first == 0, "saved while away, another board: the first board's id and settings do not come over it", tostring(first))
+  check(atArming == nil and passes >= 2 and kept <= 1, string.format("saved while away, another board disarmed, link away %d passes: what was put aside is gone at once", away),
+    string.format("%d of %d", kept, passes))
+  check(first == 0, string.format("saved while away, another board, link away %d passes: the first board's id and settings do not come over it", away), tostring(first))
   Target.clear()
 end
+check(returnLeftOut == 1 or returnLeftOut == 2, "saved while away, another board disarmed: one or two of the three returns were on a pass that is left out", tostring(returnLeftOut))
 for _, loss in ipairs({ 2, 10, 60 }) do
   local widget, mcu = connected("service", true)
   w.armed = true
