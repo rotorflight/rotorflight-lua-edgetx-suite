@@ -1269,9 +1269,9 @@ function Drive:pollTrims()
     self.rowTrims = rowTrims
   end
 
-  -- The row with the largest magnitude wins when two trims are held at once. It is a choice
-  -- rather than a reading: the shipped template SUMS its trims onto the value channel, and a sum
-  -- of two lands outside every window, so two trims there produce no step at all.
+  -- The lowest row number wins when two trims are held at once: the value variable carries one
+  -- row's code at a time, so one of the two has to be chosen. In the documented layout that is the
+  -- row with the largest magnitude; a board's own slots need not be laid out that way.
   for row = 1, Functions.ROW_COUNT do
     local trim = rowTrims[row]
     if trim then

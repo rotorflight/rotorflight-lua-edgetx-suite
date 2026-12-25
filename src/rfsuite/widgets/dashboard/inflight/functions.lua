@@ -483,7 +483,7 @@ function M.nameOf(id)
 end
 
 -- The six enable windows of the documented radio setup, in slot order, on the bank channel.
--- Source: the project's own generic radio setup and the model template shipped beside it.
+-- Source: the project's own generic radio setup.
 M.REFERENCE_BANDS = {
   { min = 900, max = 1100 },
   { min = 1100, max = 1300 },
@@ -558,8 +558,8 @@ end
 --- The value-channel magnitude that lands inside row `row`'s increment or decrement window.
 -- Custom layouts supply a bank/row map compiled from both windows of the board's own slots.
 -- A missing custom entry is not a request to fall back to the standard ladder.
--- The rows are 15 percent apart and row 1 is the outermost, which is exactly what the shipped
--- template's summed trims produce: 90, 75, 60, 45, 30, 15.
+-- The rows are 15 percent apart and row 1 is the outermost: 90, 75, 60, 45, 30, 15, each inside its
+-- window of M.REFERENCE_ROW_WINDOWS.
 function M.rowCode(row, up, rowValues, bank)
   if rowValues ~= nil then
     local rows = rowValues[bank]

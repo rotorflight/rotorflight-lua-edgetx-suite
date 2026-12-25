@@ -4488,7 +4488,7 @@ return {
   templates = {
     rotorflight = {
       about = "Starting point for a Rotorflight helicopter: prepared function switches, switch warnings, the reference channels and the RFSuite dashboard. Your switches and the CRSF module slot are asked right after creation; the flight controller is set up afterwards in RFSuite.",
-      info = "Creates a Rotorflight helicopter model: all six function switches arm-ready (ungrouped, off, red while on), switch warnings, the radio's telemetry alarms off, blackbox, backup, pot and trim channels, a CRSF module and the RFSuite dashboard. A short dialog then asks for your switches and the module slot and lays the channels out like the reference models. Link warnings: switch them on under Settings > Audio > Events > Link.",
+      info = "Creates a Rotorflight helicopter model: all six function switches arm-ready (ungrouped, off, red while on), switch warnings, the radio's telemetry alarms off, blackbox, backup and in-flight tuning channels, a CRSF module and the RFSuite dashboard. A short dialog then asks for your switches and the module slot and lays the channels out like the reference models. Link warnings: switch them on under Settings > Audio > Events > Link.",
       title_form = "Pick your switches",
       row_arm = "Arming switch",
       row_hold = "Hold: motor LOCKED at",
