@@ -6754,11 +6754,32 @@ return function(h)
         check(open(w,12) and w.escParams~=nil and w.escParams.block~=nil,tag.."control: the ESC was read");eq(turns(w),zero==1110,tag.."the motor")
         if zero~=1110 and throttle>0 then eq(spinLine(w),L.rangeChanged,tag.."and the card says it") end
       end
+      -- Chosen on the check card behind the step's own restart, while the ESC is being read: the late answer is about nothing any more.
+      for _,id in ipairs({0,1,3}) do
+        local w,tag=taken(throttle,"taken");tag=tag.."telemetry "..id.." chosen during the read: ";open(w,11);w.checks.blades=true;w:reboot()
+        check(runTo(w,function() return w.escBusy and w.cards and w.cards[2] and not w.transition end),tag.."control: the ESC is being read")
+        local row=w.cards[2].rows[1];check(row.kind=="choice" and row.label==L.protocol and row.enabled(),tag.."control: the row can be turned")
+        for i,e in ipairs(w:telemetryProtocols()) do if e[1]==id then row.set(i) end end
+        local fine,why=pcall(run,w,300);check(fine,tag.."no script error: "..tostring(why))
+        eq(w.rangeSource,nil,tag.."nothing is proven by it");check(w.escTake~=nil and w.escTake.saved~=nil,tag.."and the range is not forgotten")
+      end
+      -- A Hobbywing V5 in between says nothing about the range: the YGE proves it by being read again.
+      do
+        local w,tag=taken(throttle,"taken");tag=tag.."a Hobbywing V5 in between: "
+        for _,id in ipairs({3,9}) do
+          check(open(w,9) and telemetry(w,id),tag.."control: chosen");if not w:escPort() then rowOf(w,L.port).set(2);runTo(w) end
+          w:save(function() w:navigate(10,1) end);runTo(w);check(restart(w) and open(w,11) and w.escParams and w.escParams.block~=nil,tag.."control: read")
+        end
+        check(open(w,12) and turns(w) and w.rangeSource=="from_esc",tag.."free")
+      end
       -- Pressed again and that press failed, then another protocol: no values are left to look at, so the card sends to step 11.
       local w,tag=taken(throttle,"taken");tag=tag.."a second press failed: ";open(w,11)
       h.setFailCommand(217);rowOf(w,L.rangeUse).press();run(w,900);h.setFailCommand(nil);check(w.escTake.lost==true,tag.."control: unproven")
       check(open(w,9) and telemetry(w,0),tag.."control: chosen");w:save(function() w:navigate(10,1) end);runTo(w);restart(w);open(w,12)
       check(not turns(w),tag.."locked");if throttle>0 then eq(spinLine(w),L.spinReadEsc,tag.."and what to do") end
+      check(open(w,9) and telemetry(w,9),tag.."control: back");rowOf(w,L.port).set(2);runTo(w);w:save(function() w:navigate(10,1) end);runTo(w);restart(w)
+      h.setFailCommand(217);open(w,12);check(not turns(w),tag.."back, the ESC does not answer: locked")
+      if throttle>0 then eq(spinLine(w),L.spinReadEsc,tag.."no other range is claimed") end;h.setFailCommand(nil)
       -- Nothing taken over: nothing is held.
       w=begin(throttle);tag="S12 protocol "..throttle..", nothing taken: ";check(open(w,11) and w.rangeChoice=="from_esc",tag.."control: preselected")
       check(open(w,9) and telemetry(w,0),tag.."control: chosen");eq(w.rangeChoice,nil,tag.."the preselection goes with the protocol")
@@ -6766,20 +6787,34 @@ return function(h)
     end
     -- The mode is written into the ESC and needs its battery cycle, with the flight controller on USB: the block read behind
     -- it also tells whether the range that was confirmed before is still the one in the ESC, which may be another one now.
-    for _,throttle in ipairs({0,1}) do for _,way in ipairs({"taken","written"}) do for _,zero in ipairs({1110,1200}) do
-      local w,tag=taken(throttle,way);tag=tag.."mode written, then the ESC starts at "..zero..": "
+    for _,when in ipairs({"before","behind"}) do for _,throttle in ipairs({0,1}) do for _,way in ipairs({"taken","written"}) do for _,zero in ipairs({1110,1200}) do
+      local w,tag=taken(throttle,way);tag=tag.."mode written, "..when.." it the ESC starts at "..zero..": "
       local late;h.fixtures[218]=function(m) late=m.payload;return {} end
-      open(w,11);rowOf(w,L.escSetMode).press();run(w,900);check(late~=nil and w.escParams.changes~=nil,tag.."control: written, the battery cycle is asked for")
+      open(w,11)
+      -- Step 11 is open and has read the ESC already.
+      if when=="before" then local data=yge.parse(block);data.stick_zero_us=zero;block=yge.buildWritePayload(data) end
+      rowOf(w,L.escSetMode).press();run(w,900);check(late~=nil and w.escParams.changes~=nil,tag.."control: written, the battery cycle is asked for")
       local data=yge.parse(late);data.stick_zero_us=zero;block=yge.buildWritePayload(data)
       runTo(w);rowOf(w,L.escBatteryCycle).set(2);rowOf(w,L.escVerify).press();run(w,900);check(w.escParams.changes==nil,tag.."control: the mode is confirmed")
-      open(w,12);local on=turns(w)
-      if zero==1110 then check(on,tag.."free as before")
-      elseif way=="taken" or throttle==0 then
-        check(not on and w.escResultKey=="rangeChanged",tag.."the motor stays locked, and step 11 says why")
-        if way=="taken" and throttle==0 then check(findCard(w.cards,L.fullThrottleTitle)~=nil,tag.."the calibration is on offer")
-        else eq(spinLine(w),L.rangeChanged,tag.."the card says so") end
+      for _,look in ipairs({"at once","looked at step 11 again"}) do
+        if look~="at once" then w:enterNewVisit(11);w.preparationStep,w.preparationCard=nil,nil;open(w,11) end
+        open(w,12);local on=turns(w);local text=tag..look..": "
+        if zero==1110 then check(on,text.."free as before")
+        elseif way=="taken" or throttle==0 then
+          check(not on,text.."the motor stays locked")
+          if way=="taken" and throttle==0 then check(findCard(w.cards,L.fullThrottleTitle)~=nil,text.."the calibration is on offer")
+          else eq(spinLine(w),L.rangeChanged,text.."the card says why") end
+        end
       end
-    end end end
+    end end end end
+    -- The range in the ESC changed and the mode write was dropped behind its first read: that read counts, too.
+    for _,way in ipairs({"taken","written"}) do
+      local w,tag=taken(0,way);tag=tag.."mode write dropped: ";open(w,11)
+      local data=yge.parse(block);data.stick_zero_us=1200;block=yge.buildWritePayload(data)
+      local apply=w.applyEdit;w.applyEdit=function(_,_,dropped) dropped() end;rowOf(w,L.escSetMode).press();run(w,900);w.applyEdit=apply
+      check(w.escParams.block and w.escParams.block.stick_zero_us==1200 and not w.escParams.changes,tag.."control: read and not written")
+      open(w,12);check(not turns(w),tag.."the motor stays locked")
+    end
     for command,value in pairs(old) do h.fixtures[command]=value or nil end
   end)
   case("CORE.a-block-the-wizard-did-not-lose-by-its-restart-settles-nothing",function()

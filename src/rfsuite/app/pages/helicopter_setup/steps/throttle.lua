@@ -62,9 +62,9 @@ return function(w)
   -- The motor stays off until then, and the card says why. The read builds the cards anew when it succeeds.
   if w:escRangeOwed() then cards[#cards].summary=L.spinReadEsc
   elseif w:escTakeOpen() and w.data.motor_config.motor_pwm_protocol~=0 then
-    -- Values to check are only there with an ESC whose range can be read.
+    -- Values to check are only there where an ESC with such a range was read.
     local family=w:escFamily()
-    cards[#cards].summary=w.escTake.lost and family and family.range and L.rangeChanged or L.spinReadEsc
+    cards[#cards].summary=w.escTake.lost and family and family.range and w.escParams and w.escParams.block and L.rangeChanged or L.spinReadEsc
   -- The range written into the ESC is not there any more, and the calibration is not on offer on this way.
   elseif w.data.motor_config.motor_pwm_protocol==0 and w.rangeChoice=="esc_link" and w.escResultKey=="rangeChanged"
     and not w:rangeConfirmed() then cards[#cards].summary=L.rangeChanged

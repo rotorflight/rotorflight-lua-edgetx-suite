@@ -55,6 +55,12 @@ return function(params, status)
     local e = w.escRangeExpected
     return e and rangeHeld(w, block, e.minthrottle, e.maxthrottle - e.minthrottle, e.minthrottle, e.maxthrottle)
   end
+  -- What was written into the ESC does not stand there: that range is not confirmed any more.
+  local function writtenGone(w, block)
+    if w.rangeChoice ~= "esc_link" or not w.escRangeExpected or writtenHeld(w, block) then return false end
+    w.rangeSource = nil
+    return true
+  end
   function S.escResult(w, block, err)
     w.escBusy, w.escOwedAt = nil, getTime()
     -- A save that was cut off leaves the operation standing, and another answer of the ESC must not end it as done.
@@ -84,10 +90,12 @@ return function(params, status)
       w.escTake.saved, w.escTake.lost = { min = w.data.motor_config.minthrottle, max = w.data.motor_config.maxthrottle }, nil
     elseif err == "not_held" or err == "fc_mismatch" and take then w.escResultKey = "rangeNotTaken" end
     if not err and op == "range" then w.rangeSource = "esc_link" end
-    -- Another operation ended well: the block just read says as well whether the confirmed range still stands.
-    if not err and not take and op ~= "range" and block and (w.rangeSource == "esc_link" or w.rangeSource == "from_esc") then
-      if w.rangeSource == "from_esc" then w:escTakenHolds(block) elseif not writtenHeld(w, block) then w.rangeSource = nil end
-      if not w.rangeSource then w.escResultKey = "rangeChanged" end
+    -- However another operation ended: the block read last says as well whether the confirmed range still stands.
+    local last = block or w.escParams and w.escParams.block
+    if not take and op ~= "range" and last then
+      local before, gone = w.rangeSource, writtenGone(w, last)
+      if before == "from_esc" then w:escTakenHolds(last); gone = not w.rangeSource end
+      if gone and not err then w.escResultKey = "rangeChanged" end
     end
     local key = w.escResultKey
     w:escSaid((key == "escLinkFailure" or key == "escRangeFcOnly") and w.L.escNotDone or w.L[key])
@@ -102,6 +110,7 @@ return function(params, status)
       -- The flight controller still holds what was taken before: unproven until this one is taken, or another way is chosen.
       take = { zero = zero, span = span, min = zero, max = zero + span, lost = take and (take.lost or take.saved ~= nil) or nil }
       w.escTake = take
+      if w.rangeSource == "from_esc" then w.rangeSource = nil end
     end
     return take
   end
@@ -149,8 +158,8 @@ return function(params, status)
   -- After a restart the range counts again only when the ESC and the flight controller still hold what was taken over.
   function S.escTakenHolds(w, block)
     local take, family, m = w.escTake, w:escFamily(), w.data.motor_config
-    -- An ESC that has no such fields says nothing about the range.
-    if w.rangeChoice ~= "from_esc" or not take or not take.saved or not family.range then return end
+    -- An ESC that has no such fields says nothing about the range, nor does an answer behind another telemetry protocol.
+    if w.rangeChoice ~= "from_esc" or not take or not take.saved or not family or not family.range then return end
     local holds = params.hasRange(family, block) and block[family.range.zero] == take.zero and block[family.range.span] == take.span
       and m.mincommand == 1000 and m.minthrottle == take.saved.min and m.maxthrottle == take.saved.max
     w.rangeSource = holds and "from_esc" or nil
@@ -178,7 +187,7 @@ return function(params, status)
       if err and w:escRangeOwed() then w:escSaid(w.L.ready); return end
       w.escResultKey = err and "escLinkFailure" or nil
       -- Written into another ESC, or one that was changed since: unproven again.
-      if block and w.rangeSource == "esc_link" and not writtenHeld(w, block) then w.rangeSource = nil end
+      if block and writtenGone(w, block) then w.escResultKey = "rangeChanged" end
       if block then w:escTakenHolds(block) elseif w.rangeSource == "from_esc" then w.rangeSource = nil end
       if err and w.rangeSource == "esc_link" then
         w.rangeSource, w.rangeNeedsVerification = nil, w.escRangeExpected ~= nil
