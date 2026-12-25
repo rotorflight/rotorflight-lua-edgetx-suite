@@ -441,7 +441,7 @@ def extract(source, path, labels, mapping, bindings=None, effects_only=False):
             end = p.pairs[i+3]
             if end+2 < len(ts) and ts[end+1].value == '=' and ts[end+2].value == 'true':
                 key = expression(ts[i+4:end])
-                add('pilot confirms', cards[0]['title'], i, end+3, None, key)
+                add('pilot confirms', cards[owner(i, end+3)]['title'], i, end+3, None, key)
     for card in cards:
         # Preserve distinct labels/fields while collapsing repeated references.
         card['rows'] = list({json.dumps(r, sort_keys=True): r for r in card['rows']}.values())
