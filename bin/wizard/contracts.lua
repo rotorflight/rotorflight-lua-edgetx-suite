@@ -7060,6 +7060,21 @@ return function(h)
       end
       w=begin(throttle);open(w,11);choose(L.rangeLink);w.escRangeDraft={minthrottle=1200,maxthrottle=1900};w:useEscRange();run(w,540);restart(w);run(w,540);way("nothing taken over, written and verified",true)
       sleep(true);open(w,11);restart(w);way("and a restart without the ESC, as ever",not pwm);sleep(false)
+      -- Verified, and then the ESC gives it up again: whatever shows it, the motor is locked.
+      for _,later in ipairs({"asks for its restart and holds the old one","asks for its restart, telemetry switched off","another range is read","asks for its restart and keeps it"}) do
+        w=begin(throttle);local shown=block;open(w,11);choose(L.rangeLink);w.escRangeDraft={minthrottle=1200,maxthrottle=1900};w:useEscRange();run(w,540);restart(w);run(w,540)
+        check(w.rangeSource=="esc_link",name("control: verified"));open(w,11)
+        if later=="another range is read" then block=shown;restart(w);run(w,540)
+        else
+          w.escSignature=255;w:tick();w.escSignature=nil;run(w,300);check(w.escParams.changes~=nil and not w:canSpin(0),name("control: the restart is asked for"))
+          if later=="asks for its restart, telemetry switched off" then open(w,9);telemetry(w,0);save(10)
+          else if later~="asks for its restart and keeps it" then block=shown end;open(w,11);rowOf(w,L.escBatteryCycle).set(2);rowOf(w,L.escVerify).press();run(w,540) end
+        end
+        way("nothing taken over, verified, then the ESC "..later,later=="asks for its restart and keeps it")
+      end
+      -- A write that was dropped before it reached the flight controller changes nothing.
+      w=begin(throttle);open(w,11);choose(L.rangeLink);w.escRangeDraft={minthrottle=1200,maxthrottle=1900};h.setFailCommand(217);w:useEscRange();run(w,540);h.setFailCommand(nil);restart(w);open(w,11);run(w,540)
+      eq(w.data.motor_config.minthrottle~=1200,true,name("control: the flight controller was not written"));way("nothing taken over, a write that never began, as ever",not pwm)
       end
       w=begin(throttle);way("the wizard opened anew",not pwm)
       choose(L.rangeManual);way("nothing taken over, by hand chosen, not confirmed",not pwm,L.rangeManualShort)

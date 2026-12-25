@@ -57,8 +57,11 @@ return function(params, status)
   end
   -- What was written into the ESC does not stand there: that range is not confirmed any more.
   local function writtenGone(w, block)
-    if w.rangeChoice ~= "esc_link" or not w.escRangeExpected or writtenHeld(w, block) then return false end
+    local e, m = w.escRangeExpected, w.data.motor_config
+    if w.rangeChoice ~= "esc_link" or not e or writtenHeld(w, block) then return false end
     w.rangeSource = nil
+    -- Seen to be out of step, also where it had been verified before.
+    if m.minthrottle == e.minthrottle and m.maxthrottle == e.maxthrottle then w.rangeWriteOpen = w.rangeWriteOpen or "gone" end
     return true
   end
   -- A pass can be stopped behind any line, and nobody repeats an answer. So the proof of a range is set aside before the
@@ -71,7 +74,7 @@ return function(params, status)
     return before
   end
   -- What to say then: a range the ESC was never seen to hold has not changed, it never arrived.
-  local function goneKey(w) return w.rangeChoice == "esc_link" and w.rangeWriteOpen and "escRangeFcOnly" or "rangeChanged" end
+  local function goneKey(w) return w.rangeChoice == "esc_link" and w.rangeWriteOpen == "sent" and "escRangeFcOnly" or "rangeChanged" end
   -- True where the block shows that the range is not there any more.
   local function giveBack(w, before, block)
     local gone = writtenGone(w, block)
@@ -107,6 +110,10 @@ return function(params, status)
       w.rangeSource = nil
       -- The flight controller is saved before the ESC is written; say so when only it took the values.
       if w.escFcWritten and err ~= "restart" and err ~= "mismatch" then w.escResultKey = "escRangeFcOnly" end
+      -- An ESC that asks for its restart, or shows the old values behind it, takes a verified write back.
+      if w.escFcWritten then w.rangeWriteOpen = w.rangeWriteOpen or "gone" end
+      -- Dropped before the flight controller was touched: nothing is expected of the ESC.
+      if not w.rangeWriteOpen then w.escRangeExpected = nil end
     end
     if not err and take then
       w.rangeSource, w.escResultKey = "from_esc", "rangeTaken"
@@ -258,7 +265,7 @@ return function(params, status)
     w.escParams:write(changes, function(d, err) w:escResult(d, err) end, function(send)
       w:applyEdit(function()
         -- From here the wizard itself puts the two out of step, until the ESC is seen to hold it, however the write ends.
-        w.rangeWriteOpen = true
+        w.rangeWriteOpen = "sent"
         for key, value in pairs(expected) do w.data.motor_config[key] = value end
         w:touch("motor_config", true)
         w:save(function()
