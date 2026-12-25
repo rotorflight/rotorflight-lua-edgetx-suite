@@ -23,6 +23,8 @@
 --   landed    the disarm is taken whole: its time, the landing voltage last read, the flight's length;
 --   values    the summary still has the flight's highest and lowest values once the link is held to be
 --             down, also where that came while the disarm's tasks were running;
+--   taken     and as a reading: the announcements ask whether `armed` is one, and after an arm value the
+--             dashboard had refused it is one again;
 --   history   the event history holds one disarm for the flight;
 --   flight    a link lost in flight keeps the screen that waits for it, however long it is away;
 --   gap       so does one where the runtime read the arm sensor as 0 in the moment the link went,
@@ -155,6 +157,7 @@ local function landing(theme, surface, after)
   Stubs.sensors["Gov"] = 0
   Stubs.sensors["Thr%"] = 0
   local voltage = widget.state.voltage
+  widget.state.armedTaken = false -- as an arm value the dashboard refuses leaves it
   if after == 0 then
     local events = _G.rfsuite.require("tasks/events/runtime.lua")
     local wakeup, inside = events.wakeup, false
@@ -173,6 +176,7 @@ local function landing(theme, surface, after)
   check(not runtimeArmed(), tag .. ": window -- the runtime knows of the disarm")
   if after > 0 then voltage = widget.state.voltage end
   linkUp = false
+  check(widget.state.armedTaken == true, tag .. ": taken -- the disarm counts as a reading")
   for _ = 1, 40 do pass() end
   check(widget.flightMode == "offline" and widget.built == true and widget._treeKind == inflightTree,
     tag .. ": summary", tostring(widget.flightMode) .. ", " .. tostring(widget._treeKind))

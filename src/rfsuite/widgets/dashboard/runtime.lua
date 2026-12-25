@@ -4641,7 +4641,7 @@ end
 -- Takes such a disarm between two telemetry reads.
 function utils.takeDisarm(state, flags)
   state.armFlags = flags
-  state.armed, state.armedTaken = false, true
+  state.armedTaken, state.armed = true, false
   updateDerivedFlightState(state)
   readFlightRecord(state)
 end
