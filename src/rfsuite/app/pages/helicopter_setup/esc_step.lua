@@ -61,7 +61,28 @@ return function(params, status)
     w.rangeSource = nil
     return true
   end
+  -- A pass can be stopped behind any line, and nobody repeats an answer. So the proof of a range is set aside before the
+  -- wizard is free again, and comes back only where the block that was read still holds that range.
+  local function setAside(w)
+    local before = w.rangeSource
+    if before == "esc_link" then w.rangeNeedsVerification = w.escRangeExpected ~= nil or nil
+    elseif before ~= "from_esc" then return end
+    w.rangeSource = nil
+    return before
+  end
+  -- True where the block shows that the range is not there any more.
+  local function giveBack(w, before, block)
+    local gone = writtenGone(w, block)
+    if before == "from_esc" then w:escTakenHolds(block); return not w.rangeSource end
+    if before == "esc_link" then
+      if not gone then w.rangeSource = before end
+      w.rangeNeedsVerification = nil
+    end
+    return gone
+  end
   function S.escResult(w, block, err)
+    local last, before = block or w.escParams and w.escParams.block
+    if last and w.escOperation ~= "take" and w.escOperation ~= "range" then before = setAside(w) end
     w.escBusy, w.escOwedAt = nil, getTime()
     -- A save that was cut off leaves the operation standing, and another answer of the ESC must not end it as done.
     local op, taken = w.escOperation, w.escTake
@@ -91,12 +112,7 @@ return function(params, status)
     elseif err == "not_held" or err == "fc_mismatch" and take then w.escResultKey = "rangeNotTaken" end
     if not err and op == "range" then w.rangeSource = "esc_link" end
     -- However another operation ended: the block read last says as well whether the confirmed range still stands.
-    local last = block or w.escParams and w.escParams.block
-    if not take and op ~= "range" and last then
-      local before, gone = w.rangeSource, writtenGone(w, last)
-      if before == "from_esc" then w:escTakenHolds(last); gone = not w.rangeSource end
-      if gone and not err then w.escResultKey = "rangeChanged" end
-    end
+    if not take and op ~= "range" and last and giveBack(w, before, last) and not err then w.escResultKey = "rangeChanged" end
     local key = w.escResultKey
     w:escSaid((key == "escLinkFailure" or key == "escRangeFcOnly") and w.L.escNotDone or w.L[key])
     w:escRefresh()
@@ -182,19 +198,19 @@ return function(params, status)
     end
     local asked = w.escParams
     w.escParams:read(function(block, err)
-      w.escBusy = nil
       -- Another telemetry protocol was chosen meanwhile: this answer is about the ESC of the one before.
-      if w.escParams ~= asked then return end
+      if w:escFamily() ~= asked.family or w.escParams ~= asked then w.escBusy = nil; return end
+      local before = setAside(w)
+      w.escBusy = nil
       if err then w:log("warn", "ESC read failed: %s", err) end
       w.escOwedAt = getTime()
       -- Step 12 asks again by itself, and its card says so: nothing there is built anew under the pilot's hands.
       if err and w:escRangeOwed() then w:escSaid(w.L.ready); return end
       w.escResultKey = err and "escLinkFailure" or nil
-      -- Written into another ESC, or one that was changed since: unproven again.
-      if block and writtenGone(w, block) then w.escResultKey = "rangeChanged" end
-      if block then w:escTakenHolds(block) elseif w.rangeSource == "from_esc" then w.rangeSource = nil end
-      if err and w.rangeSource == "esc_link" then
-        w.rangeSource, w.rangeNeedsVerification = nil, w.escRangeExpected ~= nil
+      -- Written into another ESC, or one that was changed since: unproven again. So is every range behind a read that failed.
+      if block then
+        if giveBack(w, before, block) and before ~= "from_esc" then w.escResultKey = "rangeChanged" end
+        if before ~= "from_esc" then w:escTakenHolds(block) end
       end
       if block and w.rangeChoice == "esc_link" and w.escRangeExpected and w.rangeNeedsVerification then
         w.escOperation, w.rangeNeedsVerification = "range", nil

@@ -6847,6 +6847,10 @@ return function(h)
         local hit=stopped(at,function() row.set(off) end)
         if w.data.esc_sensor_config.protocol~=9 and w.rangeSource~=nil or w.escTake~=take or take.saved==nil then bad[#bad+1]=at end
       until not hit or at>3000
+      -- Nothing is dropped where nothing changes: the same protocol again, or a time when no edit is taken.
+      w.data.esc_sensor_config.protocol=9;w.dirty,w.rebootPending={},nil;w.escTake,w.rangeChoice,w.rangeSource=take,"from_esc","from_esc"
+      row.set(row.get());eq(w.rangeSource,"from_esc","S09 the same protocol chosen again keeps the proof")
+      w.transition=true;row.set(off);w.transition=nil;eq(w.rangeSource,"from_esc","S09 nor does an edit that is not taken")
       check(at>50 and at<3000,"STOP control: the protocol row was stopped at "..(at-1).." places")
       eq(#bad,0,"STOP another protocol never stands beside a range that counts as proven (first "..tostring(bad[1])..")")
     end
@@ -6862,6 +6866,38 @@ return function(h)
       check(at>20 and at<3000,"STOP control: the proposal was stopped at "..(at-1).." places")
       eq(#bad,0,"STOP another range of the ESC leaves none that counts as proven (first "..tostring(bad[1])..")")
     end
+    -- The answer of a read, and the end of a mode write: while the block is judged, nothing counts as proven that it may contradict.
+    for _,way in ipairs({"taken","written"}) do for _,from in ipairs({"a read","a mode write"}) do
+      local w,tag=taken(0,way);open(w,11);tag="STOP "..way..", "..from..": "
+      local source,take=w.rangeSource,w.escTake;local expected=w.escRangeExpected
+      local held,other=yge.parse(block),yge.parse(block);other.stick_zero_us=1200
+      held,other=yge.parse(yge.buildWritePayload(held)),yge.parse(yge.buildWritePayload(other))
+      local saved=take and take.saved
+      -- What the wizard does with an answer, called as the transport calls it.
+      local function answer(data)
+        w.escTake,w.escRangeExpected,w.rangeSource,w.rangeNeedsVerification,w.escOperation=take,expected,source,nil,nil
+        if take then take.saved,take.lost=saved,nil end
+        local s=w.escParams;s.changes,s.restart=nil,nil
+        if from=="a read" then
+          local after;local read=s.read;s.read=function(_,fn) after=fn end;w.escBusy=nil;w.data.motor_telemetry={motors={{voltage=24000,temperature=400,rpm=0}}};w.motorTelemetryAt=getTime();w:readEsc();s.read=read
+          return function() s.block=data;after(data) end
+        end
+        w.escBusy,w.escOperation=true,"mode";return function() s.block=data;w:escResult(data,nil) end
+      end
+      answer(held)();eq(w.rangeSource,source,tag.."control: the same range stays proven");check(not w.escBusy and not w.rangeNeedsVerification,tag.."control: and nothing is owed")
+      local at,bad,stuck=0,{},{}
+      repeat
+        at=at+1;local fn=answer(other);local hit=stopped(at,fn)
+        -- Still busy: the step cannot be left. Otherwise the motor must not count on that range.
+        if not w.escBusy and w.rangeSource~=nil then bad[#bad+1]=at end
+        -- The same range behind a stopped answer: the next read proves it again. Every seventh place, each is a whole read.
+        if at%7==1 then fn=answer(held);stopped(at,fn);w.escBusy=nil;w.motorTelemetryAt=getTime();w.statusAt=getTime();w.data.motor_telemetry={motors={{voltage=24000,temperature=400,rpm=0}}}
+        w.bus:cancel();w.escParams.changes=nil;w:readEsc();run(w,120);if w.rangeSource~=source then stuck[#stuck+1]=at end end
+      until not hit or at>3000
+      check(at>50 and at<3000,"STOP control: "..tag.."stopped at "..(at-1).." places")
+      eq(#bad,0,tag.."another range never counts as proven (first "..tostring(bad[1])..")")
+      eq(#stuck,0,tag.."the same range is proven by the next read (first "..tostring(stuck[1])..")")
+    end end
     -- A Hobbywing V5 answers when the YGE has been chosen again already: its block says nothing about the YGE's range.
     for _,throttle in ipairs({0,1}) do
       local w,tag=taken(throttle,"taken");tag=tag.."a late answer of a Hobbywing V5: "
