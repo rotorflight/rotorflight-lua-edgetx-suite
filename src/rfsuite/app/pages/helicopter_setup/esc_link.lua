@@ -159,6 +159,7 @@ function M.attach(w, params, status)
   -- it. From then on, until the visit ends, the motor turns only with a proof, with every analog protocol, also where the
   -- others ask for no confirmation: by the ESC read again, a write that was verified, or the pilot's own word.
   -- Another way chosen in step 11, or another telemetry protocol, proves nothing.
+  -- A governor set to Nitro has no range card to prove it on and is not part of this lock.
   function w:escTakeOpen()
     return self.rangeSet == true
       and self:analogThrottle() and self:escGovernorMode() ~= 4 and not self:rangeConfirmed()

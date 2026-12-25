@@ -87,7 +87,8 @@ return function(params, status)
   end
   function S.escResult(w, block, err)
     local last, before = block or w.escParams and w.escParams.block
-    askAgain(w, block)
+    -- Also where a write was dropped behind its own reading: what that one showed counts.
+    askAgain(w, last)
     -- Also where no block came: an ESC that does not answer proves nothing.
     if w.escOperation ~= "take" and w.escOperation ~= "range" then before = setAside(w) end
     w.escBusy, w.escOwedAt = nil, getTime()

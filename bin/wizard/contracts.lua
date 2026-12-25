@@ -6838,6 +6838,22 @@ return function(h)
       check(w.escParams.block and w.escParams.block.stick_zero_us==1200 and not w.escParams.changes,tag.."control: read and not written")
       open(w,12);check(not turns(w),tag.."the motor stays locked")
     end
+    -- The pilot's word as well: dropped by the wizard, or by a status request that fails behind the reading, and then Retry.
+    -- An ESC that still shows the same range leaves it standing.
+    for _,throttle in ipairs({0,1}) do for _,how in ipairs({"dropped","the status fails"}) do for _,zero in ipairs({1110,1200}) do
+      local w,tag=taken(throttle,"taken");tag=tag.."by hand, mode write, "..how..", the ESC starts at "..zero..": ";open(w,11)
+      route(w,L.rangeManual);rowOf(w,L.rangeConfirm).set(2);check(open(w,12) and turns(w),tag.."control: confirmed, the motor turns");open(w,11)
+      local data=yge.parse(block);data.stick_zero_us=zero;block=yge.buildWritePayload(data)
+      local apply,answer,written,wrote=w.applyEdit,h.fixtures[217],h.fixtures[218],false
+      h.fixtures[218]=function(m) wrote=true;return written(m) end
+      if how=="dropped" then w.applyEdit=function(_,_,dropped) dropped() end
+      else h.fixtures[217]=function(m) w.statusAt=getTime()-301;h.setFailCommand(101);return answer(m) end end
+      rowOf(w,L.escSetMode).press();run(w,200);w.applyEdit,h.fixtures[217],h.fixtures[218]=apply,answer,written;h.setFailCommand(nil)
+      check(w.escParams.block and w.escParams.block.stick_zero_us==zero and not w.escParams.changes and not wrote,tag.."control: read and not written")
+      eq(w.error~=nil,how~="dropped",tag.."control: the error");if w.error then w:retry();check(runTo(w) and w.step==11,tag.."control: Retry goes on in step 11") end
+      check(open(w,12),tag.."control: step 12");eq(turns(w),zero==1110,tag.."the motor")
+      if zero~=1110 then eq(spinLine(w),L.rangeManualShort,tag.."the card asks for his word again") end
+    end end end
     -- A pass can be stopped by the instruction limit at any place, and nobody repeats a callback that was: stopped at every
     -- instruction, the proof of the range goes before what replaces it is stored.
     local function stopped(at,fn)
