@@ -136,9 +136,12 @@ function M.attach(w, params, status)
     self.buildRequested = true; self:rebuild()
   end
   -- Whether the pilot or a read-back vouches for the ESC's throttle range. A calibration counts for its own visit.
+  -- The pilot's word is for the values the flight controller held when it was given, not for others that come later.
   function w:rangeConfirmed()
-    local source = self.rangeSource
-    return self.calibratedEsc or source == "asserted" or source == "esc_link" or source == "from_esc"
+    local source, motor, word = self.rangeSource, self.data.motor_config, self.rangeWord
+    return self.calibratedEsc
+      or source == "asserted" and word ~= nil and word.min == motor.minthrottle and word.max == motor.maxthrottle
+      or source == "esc_link" or source == "from_esc"
   end
   -- Step 12 has the battery taken off to connect the motor, and all is read anew behind it: a range that was taken over
   -- from the ESC is then confirmed there, by reading the ESC again. Only where it can still be asked.

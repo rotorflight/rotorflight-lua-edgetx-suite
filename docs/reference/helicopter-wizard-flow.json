@@ -8,8 +8,8 @@
     "src/rfsuite/app/pages/helicopter_setup/controller.lua": "38e37ea863a76b814f2b941a8aa73d8898cfade5a9fd0b9020cd22d6fb33cf28",
     "src/rfsuite/app/pages/helicopter_setup/diagrams.lua": "632a4b83778b59aff2d452005be884114472e6f16ff0f8bb832743e093203a1e",
     "src/rfsuite/app/pages/helicopter_setup/elrs_link.lua": "4accd43d44b95d3a8f5a853d85149fdb07bc26f8ae2d69f39b9f789f3fb7cd6d",
-    "src/rfsuite/app/pages/helicopter_setup/esc_link.lua": "d0f7eff27411b5f356237dd5f730bdceba0c301c845b6578fc4170d657c29372",
-    "src/rfsuite/app/pages/helicopter_setup/esc_step.lua": "c5845d3de1f326c163184080b4bdc37c61f8ae4c834eca2ad58b92206157ae9b",
+    "src/rfsuite/app/pages/helicopter_setup/esc_link.lua": "5a0047fdea3e3ba0ae8ac7a13fdf6e7c36e221208f6585c06b876edf6f94c3bf",
+    "src/rfsuite/app/pages/helicopter_setup/esc_step.lua": "71268cc32d0163355d3c8a78730b5401d10a66d60e095f95ea9e6d831ad73123",
     "src/rfsuite/app/pages/helicopter_setup/esc_telemetry.lua": "adf9139b9162709d6bb04a7e33e55e5e72c0838b48c23d08200505098fc17e97",
     "src/rfsuite/app/pages/helicopter_setup/esc_values.lua": "2498a791adea66d9de33a983d2b1ec99378fa1ff400804bc0284617675273f2c",
     "src/rfsuite/app/pages/helicopter_setup/feedback.lua": "7ea6b28ed6ea3a70eef26eb27313caa7c319b05dbfde388af8d19dc4eda9f1ab",
@@ -26,7 +26,7 @@
     "src/rfsuite/app/pages/helicopter_setup/steps/connect.lua": "427eea242e8615b45a7e20e9fc394a4859bbc0bfb5135ba45b81481c3763b6da",
     "src/rfsuite/app/pages/helicopter_setup/steps/direction.lua": "a423aa3c4712965c5d12a0a265d0476c82c8a6beda2b714284b80c3ba83548b2",
     "src/rfsuite/app/pages/helicopter_setup/steps/escTelemetry.lua": "23dbcc40268c10410d7417bee06fca6a552b67f39a825c523c56c35e88dca842",
-    "src/rfsuite/app/pages/helicopter_setup/steps/finish.lua": "6f5726c0a0cac8e252756a41fcc061fb33d5ae6afb510efea4b088229e812793",
+    "src/rfsuite/app/pages/helicopter_setup/steps/finish.lua": "3ea31fd15eab88954a41e4369e621e2843c9e3bb9c4a1f0fb0999bd4e4d3337c",
     "src/rfsuite/app/pages/helicopter_setup/steps/governor.lua": "2fb4f03958217be9d38e7f4fe3c12865331cec3e49c31628027364caa7c6838f",
     "src/rfsuite/app/pages/helicopter_setup/steps/gyro.lua": "934b4990c6eae2c40a352551325e9b866607ade22208427f0ab7e7f5af0a59d8",
     "src/rfsuite/app/pages/helicopter_setup/steps/level.lua": "dccdaa9a2e4e862e6635d195cd2e85e133a40e5c91630db0f52f3eeebd9e5cbf",
@@ -41,7 +41,7 @@
     "src/rfsuite/app/pages/helicopter_setup/steps/servos.lua": "195e92f50d8ac5dc88124f1f7483ee2ca7c86ef91bd02ffbaf303cb303ffc4b2",
     "src/rfsuite/app/pages/helicopter_setup/steps/swash.lua": "fce6fd1478b723edb24e4cd710187b567162b47254e46807a8f1a28c261d22be",
     "src/rfsuite/app/pages/helicopter_setup/steps/tail.lua": "918ff62ce8f30cfdb50a392b9dc2c0c04b299623d972df1dbf8e6a9f4c39678b",
-    "src/rfsuite/app/pages/helicopter_setup/steps/throttle.lua": "4bf963b3f444e49f5b20dd4cee0d30b749fbb6e1bc690223fb10e3921e84ac12",
+    "src/rfsuite/app/pages/helicopter_setup/steps/throttle.lua": "bddd360b6de21227cf5465da282812b745499be0e525ada31342b2390d1dc7c9",
     "src/rfsuite/app/pages/helicopter_setup/transport.lua": "6ec632cbac2b34a255b89f4ea85cdccbf4a5e95d7db470e7050ce49c0d530e86",
     "src/rfsuite/app/pages/helicopter_setup/view.lua": "a629b67cd67456d03b7b374ce2d8a69a08dea18b9533ec59ebd9468ea444bdd1",
     "src/rfsuite/app/pages/helicopter_setup/workflow.lua": "8dc5fa359a729738adaaca13f1c6083b3b5effb493deaf6f8debd84a380a650d",
@@ -50,7 +50,7 @@
     "src/rfsuite/app/pages/setup/power/smartfuel/page.lua": "c2a77ed39517f3d50274ddeca9604052970d5810fdcc2ceae5f198f237981826",
     "src/rfsuite/app/pages/setup/power/sources/page.lua": "3f35c2fb3a9913de1c44e835f7a16e1560863f6baa5425fbcea2f268f6f4a565",
     "src/rfsuite/i18n/en.lua": "7f0e4c8dadc6e040b87c05f7e6eb31b91efe04f2890a5c9baea829508d43e249",
-    "src/rfsuite/lib/esc_params.lua": "2a9f2fb0fd6f762ef396ed20da5a48081a5583687bb2803b870a34ca2635eeaf",
+    "src/rfsuite/lib/esc_params.lua": "1cea89d39bcd9a483634c9ffb7dcf1a7af81e1381379376f78df398bce0e4f14",
     "src/rfsuite/lib/governor_fields.lua": "2c7407a6d75e7b00de9002dbb4be49696a6a3468b2d76013e1998549a2932a3c",
     "src/rfsuite/lib/power_fields.lua": "2204f3bd87281732a784d9aacd45a432d91cd3ab99a7a649c5976192c345c41e",
     "src/rfsuite/tasks/msp/api/battery_config.lua": "bee2138b7542349649705feafc161c42f5f9d94936e59c4f29122d66dd7a9b43",
@@ -13569,7 +13569,7 @@
               ],
               "additions": [],
               "source": "src/rfsuite/app/pages/helicopter_setup/steps/finish.lua",
-              "expression": "w : value ( L . throttleRange , function ( ) return w . rangeSource == \"esc_link\" and L . rangeViaLink or w . rangeSource == \"from_esc\" and L . rangeFromEsc or w . rangeSource == \"asserted\" and L . rangeByPilot or w . rangeSource == \"calibrated\" and L . rangeCalibrated or L . unknown end )"
+              "expression": "w : value ( L . throttleRange , function ( ) return w . rangeSource == \"esc_link\" and L . rangeViaLink or w . rangeSource == \"from_esc\" and L . rangeFromEsc or w . rangeSource == \"asserted\" and w : rangeConfirmed ( ) and L . rangeByPilot or w . rangeSource == \"calibrated\" and L . rangeCalibrated or L . unknown end )"
             }
           ]
         }

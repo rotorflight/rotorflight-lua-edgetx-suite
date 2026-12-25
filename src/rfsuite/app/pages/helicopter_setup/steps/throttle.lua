@@ -62,16 +62,14 @@ return function(w)
   cards[#cards].meter=function() return math.max(-1,math.min(1,(output()-1000)/500-1)) end
   -- The motor stays off until then, and the card says why. The read builds the cards anew when it succeeds.
   if w:escRangeOwed() then cards[#cards].summary=L.spinReadEsc
-  elseif w:escTakeOpen() and not calibrating then
-    local family,way=w:escFamily(),w.rangeChoice
+  elseif not calibrating and (w:escTakeOpen() or w.data.motor_config.motor_pwm_protocol==0 and not w:rangeConfirmed()) then
+    local family,way,take=w:escFamily(),w.rangeChoice,w.escTake
     if way=="asserted" then cards[#cards].summary=L.rangeManualShort
     -- Values to check are only there where an ESC with such a range was read.
-    elseif w.escTake.lost and family and family.range and w.escParams and w.escParams.block then cards[#cards].summary=L.rangeChanged
+    elseif (take and take.other or way=="esc_link" and w.escResultKey=="rangeChanged") and family and family.range
+      and w.escParams and w.escParams.block then cards[#cards].summary=L.rangeChanged
     elseif way=="from_esc" or way=="esc_link" and w.escRangeExpected then cards[#cards].summary=L.spinReadEsc
     else cards[#cards].summary=L.rangeChoiceShort end
-  -- The range written into the ESC is not there any more, and the calibration is not on offer on this way.
-  elseif w.data.motor_config.motor_pwm_protocol==0 and w.rangeChoice=="esc_link" and w.escResultKey=="rangeChanged"
-    and not w:rangeConfirmed() then cards[#cards].summary=L.rangeChanged
   end
   w.validate = function() return w:ack("motorDirection") end
   cards[#cards + 1] = w:cardDef(L.motorDirection, L.motorDirectionHint, { w:check("motorDirection", L.directionCorrect) })

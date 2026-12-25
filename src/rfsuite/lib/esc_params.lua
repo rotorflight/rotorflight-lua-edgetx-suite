@@ -71,7 +71,10 @@ function M.new(bus, family, status)
     self:read(function(block, err)
       if self.restart and not restarted then after(block, "restart")
       elseif err then after(block, err)
-      elseif not M.matches(block, self.changes or {}) then after(block, "mismatch")
+      elseif not M.matches(block, self.changes or {}) then
+        -- Behind the battery cycle the ESC would hold it: the write never arrived. Waiting on would never end.
+        if restarted then self.changes, self.lastChanges, self.restart = nil, nil, nil end
+        after(block, restarted and "not_written" or "mismatch")
       else self.changes, self.restart = nil, nil; after(block) end
     end)
   end

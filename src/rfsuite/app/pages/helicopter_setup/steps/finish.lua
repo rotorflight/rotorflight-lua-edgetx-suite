@@ -46,7 +46,7 @@ return function(w)
   if w:analogThrottle() then
     cards[#cards+1] = w:cardDef(L.cardFinishRanges,L.rangeSummaryHelp,{
       w:value(L.throttleRange,function()
-        return w.rangeSource == "esc_link" and L.rangeViaLink or w.rangeSource == "from_esc" and L.rangeFromEsc or w.rangeSource == "asserted" and L.rangeByPilot
+        return w.rangeSource == "esc_link" and L.rangeViaLink or w.rangeSource == "from_esc" and L.rangeFromEsc or w.rangeSource == "asserted" and w:rangeConfirmed() and L.rangeByPilot
           or w.rangeSource == "calibrated" and L.rangeCalibrated or L.unknown
       end)
     })

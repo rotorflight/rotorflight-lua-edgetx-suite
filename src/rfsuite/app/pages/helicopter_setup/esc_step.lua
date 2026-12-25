@@ -82,7 +82,8 @@ return function(params, status)
   end
   function S.escResult(w, block, err)
     local last, before = block or w.escParams and w.escParams.block
-    if last and w.escOperation ~= "take" and w.escOperation ~= "range" then before = setAside(w) end
+    -- Also where no block came: an ESC that does not answer proves nothing.
+    if w.escOperation ~= "take" and w.escOperation ~= "range" then before = setAside(w) end
     w.escBusy, w.escOwedAt = nil, getTime()
     -- A save that was cut off leaves the operation standing, and another answer of the ESC must not end it as done.
     local op, taken = w.escOperation, w.escTake
@@ -96,7 +97,7 @@ return function(params, status)
     local take = op == "take"
     -- Over with its first end, good or bad: a later confirmation of another write is not about the range.
     if take then w.escOperation = nil end
-    if err == "cancelled" then w.escResultKey = "escNotWritten" end
+    if err == "cancelled" or err == "not_written" then w.escResultKey = "escNotWritten" end
     if err == "changed" then w.escResultKey = "rangeChanged" end
     -- A readback mismatch after an acknowledged write may need a battery restart.
     if err == "restart" or err == "mismatch" then w.escResultKey = "escRestart" end
@@ -108,7 +109,7 @@ return function(params, status)
     if not err and take then
       w.rangeSource, w.escResultKey = "from_esc", "rangeTaken"
       -- What the flight controller holds, not the card's numbers: those can be turned on.
-      w.escTake.saved, w.escTake.lost = { min = w.data.motor_config.minthrottle, max = w.data.motor_config.maxthrottle }, nil
+      w.escTake.saved, w.escTake.lost, w.escTake.other = { min = w.data.motor_config.minthrottle, max = w.data.motor_config.maxthrottle }, nil, nil
     elseif err == "not_held" or err == "fc_mismatch" and take then w.escResultKey = "rangeNotTaken" end
     if not err and op == "range" then w.rangeSource = "esc_link" end
     -- However another operation ended: the block read last says as well whether the confirmed range still stands.
@@ -125,6 +126,8 @@ return function(params, status)
     if not take or take.zero ~= zero or take.span ~= span then
       -- The flight controller still holds what was taken before: unproven until this one is taken, or another way is chosen.
       take = { zero = zero, span = span, min = zero, max = zero + span, lost = take and (take.lost or take.saved ~= nil) or nil }
+      -- The ESC itself has reported another range than the one that was taken.
+      take.other = take.lost
       -- The proof goes first: with the new range noted, a build behind a stopped pass finds nothing to do here.
       if w.rangeSource == "from_esc" then w.rangeSource = nil end
       w.escTake = take
@@ -181,6 +184,7 @@ return function(params, status)
       and m.mincommand == 1000 and m.minthrottle == take.saved.min and m.maxthrottle == take.saved.max
     w.rangeSource = holds and "from_esc" or nil
     if not holds then
+      take.other = block[family.range.zero] ~= take.zero or block[family.range.span] ~= take.span
       take.saved, take.lost = nil, true
       -- In step 12 the calibration comes back on offer with PWM: from its first card, and with the reason.
       if w.step == 12 then w.card = 1; w:escSaid(w.data.motor_config.motor_pwm_protocol == 0 and w.L.calibrateEscFirst or w.L.rangeChanged) end
@@ -322,8 +326,13 @@ return function(params, status)
         local confirm = w:check("rangeAsserted", L.rangeConfirm)
         confirm.fullWidth = true
         local set = confirm.set
-        confirm.get = function() return w.rangeSource == "asserted" and 2 or 1 end
-        confirm.set = function(value) set(value); w.rangeSource = value == 2 and "asserted" or nil end
+        confirm.get = function() return w.rangeSource == "asserted" and w:rangeConfirmed() and 2 or 1 end
+        confirm.set = function(value)
+          set(value)
+          local motor = w.data.motor_config
+          w.rangeWord = value == 2 and { min = motor.minthrottle, max = motor.maxthrottle } or nil
+          w.rangeSource = value == 2 and "asserted" or nil
+        end
         add(L.throttleRange,L.rangeManualHelp,{confirm},L.rangeConfirm)
       end
     end
