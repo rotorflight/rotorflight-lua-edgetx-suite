@@ -484,8 +484,9 @@ return {
     -- Filters, Ramp Time and Bypass Curve load the shared save pipeline as General does, +174 each
     -- (Filters 3048 -> 3222, Ramp Time 3233 -> 3407 measured); targets at measured +25 %, rounded up to 50.
     ["page.setup_governor_filters_page.build"] = { target = 4050, measured = 3222, proposed = 3550 },
-    -- Six rows gained an inline ? (help text and title per row): 3522 -> 4231 measured; target as --emit gives.
-    ["page.setup_governor_general_page.build"] = { target = 5300, measured = 4231, proposed = 4000 },
+    -- Six rows gained an inline ? (help text and title per row): 3522 -> 4231 measured. A seventh row, the autorotation
+    -- timeout: 4515 -> 5129; target as --emit gives.
+    ["page.setup_governor_general_page.build"] = { target = 6450, measured = 5129, proposed = 4000 },
     ["page.setup_governor_time_page.build"] = { target = 4300, measured = 3407, proposed = 3550 },
     ["page.setup_gps_page.build"] = { target = 3950, measured = 3158 },
     ["page.setup_mixer_swash_page.build"] = { target = 4500, measured = 3565 },
