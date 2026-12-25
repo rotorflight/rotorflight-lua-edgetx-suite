@@ -93,6 +93,22 @@ service widget and a tool hosted by the dashboard all use the same event runtime
    with the craft disarmed that meets the conditions of this step. The re-ask is open again from then until the next arm, in case the connect read
    that follows is lost too, and its first request goes without the first pause. A pause in which the event runtime is
    not called ends no link: the configuration stays, as one the connect read does.
+
+   In the same place, and under the same conditions, `pack_cells_read.lua` reads the cell count the
+   flight controller detected (`MSP_BATTERY_STATE`), but only while `lib/pack_cells.lua` had to guess
+   one from the pack voltage (`session.boardCellsWanted`): *Cell count* is 0 and no cell count sensor has
+   answered. One request at a time with a single 2 s attempt. An answer without a usable count -- the
+   flight controller has not detected the pack yet, or its count is too low for the voltage -- is asked
+   again like no answer, after 1 s and then after a pause that doubles, up to 60 s. An arm does not end
+   it: it goes on after the disarm. Where the answer is one cell for a pack of more,
+   `session.boardCellsWanted` holds the pack voltage of that answer: the estimate stays until a usable
+   count comes, the read goes on, and the dashboard may show the estimate. The count, `session.boardCells`, stays through a link loss in flight.
+   It is dropped while disarmed when the voltage is none of a pack or does not fit the count, as a new
+   session begins, when the connect tasks are run again after a restart, when another battery profile is
+   active, and by the tool where its telemetry stops being ready on the ground.
+
+   The event runtime also notes on the session that the craft has been armed since the link came up
+   (`session.armedOnLink`), on a reading received since then. *Pack Not Full* judges no pack after that.
 4. **`telemetry_bg`.** This runs while the link is held up. In the widget context the full pass
    waits until `onconnect` has finished, and until the armed state is known, unless the craft is
    armed. The wait exists because of the

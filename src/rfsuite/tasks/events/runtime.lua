@@ -33,6 +33,9 @@ local TuneCapture = nil
 -- The battery configuration re-ask (tasks/events/battery_config_reask.lua), loaded only once a
 -- connect has finished without that configuration. See driveBatteryReask.
 local BatteryReask = nil
+-- The read of the cell count the flight controller detected (tasks/events/pack_cells_read.lua), loaded
+-- only while a count is a guess. See drivePackCellsRead.
+local PackCellsRead = nil
 
 -- Per-category task runners cache will be stored at `_G.rfsuite.tasks.events`
 local function ensureEventRunner(name)
@@ -171,6 +174,12 @@ local function modelNameStore()
   return ModelNameStore
 end
 
+-- The flight controller's cell count and the read that is out for it (drivePackCellsRead).
+local function dropBoardCells(session)
+  if PackCellsRead then PackCellsRead.stop() end
+  PackCellsRead, session.boardCells, session.boardCellsWanted = nil, nil, nil
+end
+
 -- A link coming up is, as far as anything here can tell, a fresh pack and a fresh session, and
 -- that is what ends the record of the one before it: the statistics and the flight clock go, and
 -- the board's flight count is zeroed until the connect chain has read this board's. A record
@@ -191,6 +200,8 @@ local function endSession(session)
   if FlightRecord and type(FlightRecord.reset) == "function" then
     pcall(FlightRecord.reset)
   end
+  -- The cell count belongs to the pack, and a new link may be a new pack.
+  dropBoardCells(session)
 end
 
 -- A flight kept across a link loss that did not go on: what the disconnect and the connect edge
@@ -323,6 +334,8 @@ local function publishConnected(val)
   session.rfConnected = val
   if val == false then
     session.fblConnected = false
+    -- Here as well as at the next link's up edge below: the tool looks at its pack before that edge.
+    session.armedOnLink = nil
     -- A link lost while the craft is armed is a craft still in the air as far as anything here
     -- can tell -- the pack cannot have been swapped under a flying model -- so its flight is kept
     -- rather than ended here: the flight log's entry, the arm-edge detector and, on the connect
@@ -371,6 +384,8 @@ local function publishConnected(val)
     end
   end
   if val == true then
+    -- Whether the craft has been armed since this link came up (noteArmedOnLink).
+    session.armedOnLink = nil
     if state.flightKept then
       -- The record, its clock and the flight count are left as they are until
       -- settleFlightAfterGap knows whether the craft is still flying.
@@ -507,6 +522,34 @@ local function driveBatteryReask(t, mspState)
   end
 end
 
+-- Reads the flight controller's own cell count while lib/pack_cells.lua had to guess one. Called where the
+-- battery configuration's re-ask is, so never while armed and never beside the connect tasks, but not
+-- ended by the first arm: a craft armed before the answer flies on the guess, and its next flight need
+-- not. A model whose count is known costs two table lookups.
+local function drivePackCellsRead(t, mspState)
+  local session = _G.rfsuite and _G.rfsuite.session
+  if type(session) ~= "table" then return end
+  if not session.boardCellsWanted or session.boardCells then
+    if PackCellsRead then
+      PackCellsRead.stop()
+      PackCellsRead = nil
+      if Log then pcall(Log.emitf, "rfsuite.events", "trace", "cell count %s; its read released", tostring(session.boardCells)) end
+    end
+    return
+  end
+  if not (mspState and mspState.queue) then return end
+  if not PackCellsRead then
+    PackCellsRead = loadPlain("tasks/events/pack_cells_read.lua") or nil
+    if Log then
+      pcall(Log.emitf, "rfsuite.events", PackCellsRead and "trace" or "warn", "cell count is a guess; its read %s",
+        PackCellsRead and "loaded" or "failed to load")
+    end
+    return
+  end
+  local ok, err = pcall(PackCellsRead.wakeup, t, mspState.queue, loadPlain)
+  if not ok and Log then pcall(Log.emit, "rfsuite.events", "pack_cells_read.wakeup error: " .. tostring(err), "error") end
+end
+
 -- The craft armed: the re-ask ends for the rest of this link, whether or not it had started. A
 -- configuration first read after a flight would have the pack-not-full check judge the pack just
 -- flown and the capacity callout speak after the landing. Where a pack swap power-cycles the
@@ -545,6 +588,19 @@ local function stopBatteryReask(why, t)
     if Log and type(Log.emitf) == "function" then
       pcall(Log.emitf, "rfsuite.events", "trace", "first arm on this link (%s): battery configuration re-ask released", tostring(why))
     end
+  end
+end
+
+-- Notes on the session that the craft has been armed since the link came up, for the pack check of
+-- lib/audio.lua. Only on a reading received since then: the armed state itself can be the last flight's
+-- for a few seconds, and the next pack would then never be judged. Asked for until it is noted.
+local function noteArmedOnLink()
+  local session = _G.rfsuite.session
+  if session.armedOnLink or not (MspRuntime and type(MspRuntime.armedReading) == "function") then return end
+  local ok, armed, current = pcall(MspRuntime.armedReading)
+  if ok and armed == true and current == true then
+    session.armedOnLink = true
+    if Log then pcall(Log.emitf, "rfsuite.events", "trace", "armed on this link: its pack is not judged any more") end
   end
 end
 
@@ -664,6 +720,9 @@ function Events.rerunOnconnect()
   local onconnect = ensureEventRunner("onconnect")
   if onconnect and type(onconnect.reset) == "function" then
     pcall(onconnect.reset)
+    -- A flight controller that restarted has counted the pack again, by the settings it has now.
+    ensureSession()
+    dropBoardCells(_G.rfsuite.session)
     return true
   end
   return false
@@ -849,10 +908,12 @@ function Events.wakeup(carry)
         elseif not onconnectActive then
           -- Not on the pass the chain finished: that pass has just run the GC above.
           driveBatteryReask(t, mspState)
+          drivePackCellsRead(t, mspState)
         end
       end
     elseif armed then
       stopBatteryReask("armed", t)
+      if state.linkStableUp then noteArmedOnLink() end
     end
 
     -- Defer telemetry_bg until onconnect tasks are done to avoid blocking the Lua VM during startup

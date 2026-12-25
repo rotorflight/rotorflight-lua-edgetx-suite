@@ -746,6 +746,8 @@ do
   local previous = FC.dynamicReply
   FC.dynamicReply = function(cmd, data)
     if cmd == CMD_READ then return reply end
+    -- MSP_BATTERY_STATE: the count this flight controller detected, at 20.90 V.
+    if cmd == 130 then return { 0, 5, 136, 19, 0, 0, 2090 & 0xFF, 2090 >> 8, 0, 0, 100, 0 } end
     if previous then return previous(cmd, data) end
   end
   -- The connect tasks hold back every telemetry value but the armed state, so the voltage is put on the

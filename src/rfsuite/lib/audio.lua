@@ -1386,7 +1386,7 @@ end
 -- true  the pack is not full: its voltage per cell is below the flight controller's full-cell
 --       voltage less `events.pack_not_full_margin` millivolts
 -- false the pack was judged full
--- nil   not judged yet
+-- nil   not judged yet, or not to be judged on this connection: the craft was armed first
 --
 -- Nothing is judged until everything it needs is there -- a pack voltage, a cell count and a
 -- battery configuration to take the full-cell voltage from -- so a missing piece costs a pass
@@ -1407,6 +1407,15 @@ function Audio.packNotFull(state, memo, events)
   if memo.packJudged == true then
     return memo.packNotFull
   end
+  -- Closed once the craft is armed or has been on this link (tasks/events/runtime.lua): a pack under load,
+  -- or flown for a while, says nothing about the one that was plugged in. This check first runs when the
+  -- caller's start-up is through, and a craft can have flown by then.
+  local session = _G.rfsuite and _G.rfsuite.session
+  if state and state.armed == true or session and session.armedOnLink then
+    memo.packJudged = true
+    memo.seedPackCheck = nil
+    return nil
+  end
 
   local voltage = tonumber(state and state.voltage)
   if type(voltage) ~= "number" or voltage <= 0 then
@@ -1421,6 +1430,14 @@ function Audio.packNotFull(state, memo, events)
   -- A configured cell count of 0 means auto-detect, so telemetry answers instead.
   local cells = flightPackCells(state, bc)
   if not cells then
+    return nil
+  end
+
+  -- A count guessed from the pack voltage (lib/pack_cells.lua) takes the pack for a full one, so it
+  -- cannot say whether it is. The flight controller's own count is on its way then. `packGuessed` says that
+  -- everything else for a verdict was there (lib/pack_cells.lua, `countNow`).
+  if state.batteryCellSource == "voltage" and (tonumber(bc.batteryCellCount) or 0) <= 0 then
+    memo.packGuessed = true
     return nil
   end
 
@@ -2582,6 +2599,12 @@ function Audio.resetConnectionState(audioState)
   audioState.packNotFull = nil
   audioState.packVoltage = nil
   audioState.packCells = nil
+  audioState.cellsUnclear = nil
+  audioState.packOffAt = nil
+  audioState.packGuessed = nil
+  audioState.countLine = nil
+  audioState.countOffAt = nil
+  audioState.countOtherPack = nil
   audioState.packFullCell = nil
   audioState.packMargin = nil
   audioState.fuelDeferUntil = nil

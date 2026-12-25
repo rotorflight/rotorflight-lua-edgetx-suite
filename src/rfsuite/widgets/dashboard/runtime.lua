@@ -4321,6 +4321,9 @@ local function armFlagsRefused(value)
   return true
 end
 
+-- Inside this block, not at the top of the file: the chunk is close to Lua's limit of 200 locals.
+local PackCells = requireModule("lib/pack_cells.lua")
+
 readTelemetry = function(state, audioState)
   if not (Sensors and type(Sensors.getValue) == "function") then return end
   telemetryTarget = state
@@ -4456,52 +4459,25 @@ readTelemetry = function(state, audioState)
     setField("voltage", voltageValue)
   end
 
-  -- Where the count in use came from, kept beside it: "sensor", "config" or "voltage". A count
-  -- from the voltage is a guess; the last count the sensor gave is kept across connections
-  -- (`cellSensorCount`, forgotten when a wait for it runs out), and a guess that differs from it
-  -- holds the gate's first opening for the sensor's answer (updateVoltageThemeConfig). Logged when the count or its source changes,
-  -- never per pass.
+  -- Where the count in use came from is kept beside it: "sensor", "config", "board" or "voltage"
+  -- (lib/pack_cells.lua). A count from the voltage is a guess; the last count the sensor gave is kept
+  -- across connections (`cellSensorCount`, forgotten when a wait for it runs out), and a guess that
+  -- differs from it holds the gate's first opening for the sensor's answer (updateVoltageThemeConfig).
+  -- Logged when the count or its source changes, never per pass.
   local cellsBefore, cellSourceBefore = state.batteryCellCount, state.batteryCellSource
-  local batteryCellCountValue = getSensor("battery_cell_count")
-  if type(batteryCellCountValue) == "number" and batteryCellCountValue > 0 then
-    setField("batteryCellCount", roundInt(batteryCellCountValue, state.batteryCellCount or 0))
-    state.batteryCellSource = "sensor"
-    state.cellSensorCount = state.batteryCellCount
-  elseif type(voltageValue) == "number" and voltageValue > 0 then
-    local session = type(_G) == "table" and _G.rfsuite and _G.rfsuite.session or nil
-    local batteryConfig = session and (session.batteryConfig or session.battery_config) or nil
-    -- A cell count configured on the flight controller is the count it latches when it detects
-    -- the pack (rotorflight-firmware `batteryUpdatePresence`), so it is taken as it is rather than
-    -- guessed from the voltage: while the cell count sensor still reads 0 after a pack is plugged
-    -- in, and on a model that carries no such sensor. lib/audio.lua and the flight record read the
-    -- same field first for the same question. A count of 0 is the board detecting it itself.
-    local configuredCells = tonumber(batteryConfig and batteryConfig.batteryCellCount)
-    if configuredCells and configuredCells > 0 then
-      setField("batteryCellCount", roundInt(configuredCells, state.batteryCellCount or 0))
-      state.batteryCellSource = "config"
-    else
-      -- Otherwise infer it from the battery config's max cell voltage. A voltage below half a
-      -- cell is not a 1S pack but no pack at all -- a meter with nothing on it, or a pack that is
-      -- gone -- so it never sets a count. A count already held is kept then: it is the count of
-      -- the pack that was there, which is still the best fact about the pack that is gone.
-      local maxCellVoltage = normalizeCellVoltage(batteryConfig and batteryConfig.vbatmaxcellvoltage, 4.2)
-
-      local inferredCells = math.floor((voltageValue / maxCellVoltage) + 0.5)
-      if inferredCells > 0 then
-        local existingCells = tonumber(state.batteryCellCount)
-        if not existingCells or existingCells <= 0 then
-          setField("batteryCellCount", inferredCells)
-          state.batteryCellSource = "voltage"
-        else
-          local perCell = voltageValue / existingCells
-          -- Reconnect-safe: replace stale cell count if implied per-cell voltage is implausible.
-          if perCell < 2.5 or perCell > 4.5 then
-            setField("batteryCellCount", inferredCells)
-            state.batteryCellSource = "voltage"
-          end
-        end
-      end
-    end
+  local cells, cellSource = cellsBefore, cellSourceBefore
+  local cellsSensed = getSensor("battery_cell_count")
+  if PackCells then
+    cells, cellSource = PackCells.resolve(cellsSensed, voltageValue, cellsBefore,
+      cellSourceBefore, state.armed == true)
+  end
+  setField("batteryCellCount", cells)
+  state.batteryCellSource = cellSource
+  if cellSource == "sensor" then
+    state.cellSensorCount = cells
+  elseif cellSource == "voltage" and cellsSensed == 1 then
+    -- It has answered, with the one cell that is no count here: nothing to wait for.
+    state.cellSensorCount = nil
   end
   if (state.batteryCellCount ~= cellsBefore or state.batteryCellSource ~= cellSourceBefore) and Log then
     if state.batteryCellSource == "voltage" then
@@ -4509,7 +4485,8 @@ readTelemetry = function(state, audioState)
         tostring(state.batteryCellCount), tostring(voltageValue), tostring(cellsBefore))
     else
       Log.emitf("rfsuite.widget", "debug", "cell count from the %s: %s (%s before)",
-        state.batteryCellSource == "sensor" and "cell count sensor" or "flight controller's battery config",
+        state.batteryCellSource == "sensor" and "cell count sensor"
+          or state.batteryCellSource == "board" and "flight controller" or "flight controller's battery config",
         tostring(state.batteryCellCount), tostring(cellsBefore))
     end
   end
@@ -4555,6 +4532,9 @@ readTelemetry = function(state, audioState)
   if DashboardAudio and type(DashboardAudio.mainPowerLost) == "function" then
     state.mainPowerLost = DashboardAudio.mainPowerLost(state, audioState)
   end
+  -- After the two verdicts it goes by.
+  state.cellsUnclear = PackCells ~= nil and PackCells.unclearNow(state, audioState)
+  state.cellsCounted = PackCells and PackCells.countNow(state, audioState, cellsSensed) or nil
 
   local rss1 = readFirstNumber(RSS1_SOURCES, state.rss1)
   setField("rss1", rss1)
@@ -4888,10 +4868,9 @@ function Runtime.new(zone, options)
     end
 
     local voltage = tonumber(state and state.voltage)
-    local maxCellVoltage = normalizeCellVoltage(batteryConfig and batteryConfig.vbatmaxcellvoltage, 4.2)
-    -- The same rule as readTelemetry's: a voltage below half a cell gives no count.
-    if type(voltage) == "number" and voltage > 0 and maxCellVoltage > 0 then
-      local implied = math.floor((voltage / maxCellVoltage) + 0.5)
+    if type(voltage) == "number" and voltage > 0 then
+      local packCells = requireModule("lib/pack_cells.lua")
+      local implied = packCells and packCells.guess(voltage, batteryConfig) or 0
       if implied > 0 then return implied, true end
     end
 
@@ -5542,6 +5521,8 @@ function Runtime.new(zone, options)
       self.state.rfTelemetrySeen = false
       self.state.fuelTelemetrySeen = false
       self.state.packNotFull = nil
+      self.state.cellsUnclear = nil
+      self.state.cellsCounted = nil
       self.state.previousSessionFuel = self.state.fuel
       self.state.fuel = 0.0
       -- "link_lost" keeps the model's slot walk: the sensor table has not changed, and a walk two
@@ -5984,6 +5965,11 @@ function Runtime.new(zone, options)
         end
       end
       local stepOk, stepDone = pcall(job.step, self)
+      -- The scene has just been built, by whatever theme: the notice goes over it in the same pass.
+      if stepOk and stepDone and jobKind == "scene" and self._cellsTile ~= nil then
+        local CellsNotice = requireModule("widgets/dashboard/cells_notice.lua")
+        if CellsNotice then stepOk, stepDone = pcall(CellsNotice.lay, self) end
+      end
       if stepOk and stepDone and job.luaAtStart and counted and self.built then
         Log.emitf("rfsuite.widget.job", "debug", "%s built: %d pass(es), %d objects, lua %d -> %d kB",
           tostring(jobKind), job.passes, self._lastChildCount or 0, job.luaAtStart, utils.luaKb(self))
@@ -6463,6 +6449,15 @@ function Runtime.new(zone, options)
       -- Any build but the full-screen theme's replaces the info bar, a view over the theme
       -- included; the theme's own build sets it again when it draws one.
       if jobKind ~= "fs_theme" then self._fullscreenBarControls = nil end
+    end
+
+    -- The cell count in use, or the notice that it is unclear, over the scene once that is up.
+    if (self.state.cellsUnclear or self.state.cellsCounted or self._cellsTile ~= nil)
+        and self._job == nil and self.built and jobKind == "scene" then
+      local CellsNotice = requireModule("widgets/dashboard/cells_notice.lua")
+      if CellsNotice then CellsNotice.step(self)
+      -- Its file did not load: not asked for on every pass, but over for this connection.
+      elseif self.audioState then self.audioState.cellsUnclear, self.audioState.countLine = false, false end
     end
 
     -- The battery prompt's own work, last and only into a free slot: the registry read and the

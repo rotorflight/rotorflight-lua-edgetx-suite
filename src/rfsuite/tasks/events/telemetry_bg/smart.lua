@@ -430,6 +430,8 @@ local function applyProfileCells(config, profile)
     local value = config[keys[profile]]
     if value ~= nil then config[field] = value end
   end
+  -- The flight controller counts the pack again for another profile, by that one's cell voltages.
+  if config.cellsProfile ~= nil then _G.rfsuite.session.boardCells = nil end
   config.cellsProfile = profile
 end
 

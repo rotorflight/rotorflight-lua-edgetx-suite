@@ -1,0 +1,1 @@
+- **With Cell count 0 the dashboard shows the cell count it works with for ten seconds after a pack is plugged in (`widgets/dashboard/cells_notice`)** (#1442)

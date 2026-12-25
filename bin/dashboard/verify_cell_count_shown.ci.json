@@ -1,0 +1,7 @@
+{
+  "id": "cell-count-shown",
+  "name": "The dashboard tells the detected cell count for a moment",
+  "commands": [
+    "lua5.3 bin/dashboard/verify_cell_count_shown.lua"
+  ]
+}
