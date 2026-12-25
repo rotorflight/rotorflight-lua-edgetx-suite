@@ -7032,9 +7032,26 @@ return function(h)
       eq(w.escResultKey,"escNotWritten",name("a mode the ESC did not take"));h.fixtures[218]=function(p) block=p.payload;return {} end
       way("a mode write lost, the range still holds",true)
       -- Nothing taken over, but the wizard itself has written the flight controller and not the ESC.
+      if throttle<2 then
       w=begin(throttle);open(w,11);choose(L.rangeLink);w.escRangeDraft={minthrottle=1200,maxthrottle=1900};h.setFailCommand(218);w:useEscRange();run(w,540);h.setFailCommand(nil);restart(w);open(w,11)
       rowOf(w,L.escBatteryCycle).set(2);rowOf(w,L.escVerify).press();run(w,540);way("nothing taken over, the write lost, battery cycle done",false)
       choose(L.rangeManual);rowOf(w,L.rangeConfirm).set(2);way("then by hand confirmed",true)
+      -- The same, whatever comes behind the write: from the moment the flight controller has it until the ESC was seen to.
+      for _,then_ in ipairs({"by hand chosen before the battery cycle","taking over chosen before the battery cycle","telemetry switched off","cut at the save","cut at the reading back"}) do
+        w=begin(throttle);open(w,11);choose(L.rangeLink);w.escRangeDraft={minthrottle=1200,maxthrottle=1900}
+        h.setFailCommand(then_=="cut at the save" and 250 or then_=="cut at the reading back" and 131 or 218);w:useEscRange();run(w,540);h.setFailCommand(nil)
+        if w.error then w:retry();runTo(w) end
+        if then_=="telemetry switched off" then open(w,9);telemetry(w,0);save(10)
+        else
+          if string.find(then_,"chosen",1,true) then choose(then_=="by hand chosen before the battery cycle" and L.rangeManual or L.rangeTake) end
+          restart(w);open(w,11);if w.escParams and w.escParams.changes then rowOf(w,L.escBatteryCycle).set(2);rowOf(w,L.escVerify).press();run(w,540) end
+        end
+        way("nothing taken over, a write, "..then_,false);check(spinLine(w)~=L.rangeChanged,name(then_..": the ESC is not said to have changed"))
+        choose(L.rangeManual);rowOf(w,L.rangeConfirm).set(2);check(open(w,12) and turns(w),name(then_..": his word frees it"))
+      end
+      w=begin(throttle);open(w,11);choose(L.rangeLink);w.escRangeDraft={minthrottle=1200,maxthrottle=1900};w:useEscRange();run(w,540);restart(w);run(w,540);way("nothing taken over, written and verified",true)
+      sleep(true);open(w,11);restart(w);way("and a restart without the ESC, as ever",not pwm);sleep(false)
+      end
       w=begin(throttle);way("the wizard opened anew",not pwm)
       choose(L.rangeManual);way("nothing taken over, by hand chosen, not confirmed",not pwm,L.rangeManualShort)
     end

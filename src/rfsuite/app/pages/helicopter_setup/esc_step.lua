@@ -70,6 +70,8 @@ return function(params, status)
     w.rangeSource = nil
     return before
   end
+  -- What to say then: a range the ESC was never seen to hold has not changed, it never arrived.
+  local function goneKey(w) return w.rangeChoice == "esc_link" and w.escTake and w.escTake.before ~= nil and "escRangeFcOnly" or "rangeChanged" end
   -- True where the block shows that the range is not there any more.
   local function giveBack(w, before, block)
     local gone = writtenGone(w, block)
@@ -105,17 +107,19 @@ return function(params, status)
       w.rangeSource = nil
       -- The flight controller is saved before the ESC is written; say so when only it took the values.
       if w.escFcWritten and err ~= "restart" and err ~= "mismatch" then w.escResultKey = "escRangeFcOnly" end
-      -- The wizard itself has put them out of step: as open as a range that was taken over and does not hold.
-      if w.escFcWritten and err == "not_written" then w.escTake = w.escTake or {}; w.escTake.lost = true end
     end
     if not err and take then
       w.rangeSource, w.escResultKey = "from_esc", "rangeTaken"
       -- What the flight controller holds, not the card's numbers: those can be turned on.
       w.escTake.saved, w.escTake.lost, w.escTake.other = { min = w.data.motor_config.minthrottle, max = w.data.motor_config.maxthrottle }, nil, nil
     elseif err == "not_held" or err == "fc_mismatch" and take then w.escResultKey = "rangeNotTaken" end
-    if not err and op == "range" then w.rangeSource = "esc_link" end
+    if not err and op == "range" then
+      w.rangeSource = "esc_link"
+      -- Both hold it: what was open before the write is open again, and nothing where nothing was.
+      if taken and taken.before ~= nil then taken.lost, taken.before = taken.before or nil, nil end
+    end
     -- However another operation ended: the block read last says as well whether the confirmed range still stands.
-    if not take and op ~= "range" and last and giveBack(w, before, last) and not err then w.escResultKey = "rangeChanged" end
+    if not take and op ~= "range" and last and giveBack(w, before, last) and not err then w.escResultKey = goneKey(w) end
     local key = w.escResultKey
     w:escSaid((key == "escLinkFailure" or key == "escRangeFcOnly") and w.L.escNotDone or w.L[key])
     w:escRefresh()
@@ -125,11 +129,12 @@ return function(params, status)
   function S.escTakeDraft(w, family, block)
     local zero, span = block[family.range.zero], block[family.range.span]
     local take = w.escTake
+    local before = take
     if not take or take.zero ~= zero or take.span ~= span then
       -- The flight controller still holds what was taken before: unproven until this one is taken, or another way is chosen.
       take = { zero = zero, span = span, min = zero, max = zero + span, lost = take and (take.lost or take.saved ~= nil) or nil }
       -- The ESC itself has reported another range than the one that was taken.
-      take.other = take.lost
+      if before then take.other, take.before = before.zero and take.lost or nil, before.before end
       -- The proof goes first: with the new range noted, a build behind a stopped pass finds nothing to do here.
       if w.rangeSource == "from_esc" then w.rangeSource = nil end
       w.escTake = take
@@ -216,7 +221,7 @@ return function(params, status)
       -- Written into another ESC, or one that was changed since: unproven again. So is every range behind a read that failed.
       if block then
         -- Known to be gone: asking for a battery cycle to bring it back would never end.
-        if giveBack(w, before, block) and before ~= "from_esc" then w.escResultKey, w.rangeNeedsVerification = "rangeChanged", nil end
+        if giveBack(w, before, block) and before ~= "from_esc" then w.escResultKey, w.rangeNeedsVerification = goneKey(w), nil end
         if before ~= "from_esc" then w:escTakenHolds(block) end
       end
       if block and w.rangeChoice == "esc_link" and w.escRangeExpected and w.rangeNeedsVerification then
@@ -256,6 +261,12 @@ return function(params, status)
     w.message = w.L.saving
     w.escParams:write(changes, function(d, err) w:escResult(d, err) end, function(send)
       w:applyEdit(function()
+        -- From here the wizard itself puts the two out of step, until the ESC is seen to hold it: open like a range that
+        -- was taken over, however the write ends.
+        local take = w.escTake or {}
+        if take.before == nil then take.before = take.lost or false end
+        take.lost = true
+        w.escTake = take
         for key, value in pairs(expected) do w.data.motor_config[key] = value end
         w:touch("motor_config", true)
         w:save(function()
