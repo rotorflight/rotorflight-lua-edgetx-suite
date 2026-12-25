@@ -91,9 +91,13 @@ function M.wakeup(now, queue, loadApi)
         emit("debug", "the flight controller has not counted the pack yet (state %d)", data.state)
       elseif not PackCells.plausible(data.cellCount, data.voltage, session.batteryConfig or session.battery_config) then
         emit("info", "cell count %d of the flight controller refused at %.2f V", data.cellCount, data.voltage)
+        -- One cell for a pack of more: it knows no count for this voltage, so the estimate stays, and the wish
+        -- notes the voltage. Still asked again, since it counts anew when the pack is changed.
+        if data.cellCount == 1 and session.boardCellsWanted then session.boardCellsWanted = data.voltage end
       else
         emit("info", "cell count from the flight controller: %d at %.2f V", data.cellCount, data.voltage)
         session.boardCells = data.cellCount
+        if session.boardCellsWanted then session.boardCellsWanted = true end
         pending = nil
         return
       end

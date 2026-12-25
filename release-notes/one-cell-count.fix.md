@@ -1,1 +1,1 @@
-- **Packs above 12S, and a 2S, 3S or 12S charged above Max cell voltage, get their low-voltage alert with a Cel# sensor too (`lib/pack_cells`)**
+- **With Cell count 0 and a Cel# sensor, packs above 51.6 V and a 2S or 3S charged above Max cell voltage get their low-voltage alert (`lib/pack_cells`)** (#1455)

@@ -4466,15 +4466,16 @@ readTelemetry = function(state, audioState)
   -- Logged when the count or its source changes, never per pass.
   local cellsBefore, cellSourceBefore = state.batteryCellCount, state.batteryCellSource
   local cells, cellSource = cellsBefore, cellSourceBefore
+  local cellsSensed = getSensor("battery_cell_count")
   if PackCells then
-    cells, cellSource = PackCells.resolve(getSensor("battery_cell_count"), voltageValue, cellsBefore,
+    cells, cellSource = PackCells.resolve(cellsSensed, voltageValue, cellsBefore,
       cellSourceBefore, state.armed == true)
   end
   setField("batteryCellCount", cells)
   state.batteryCellSource = cellSource
   if cellSource == "sensor" then
     state.cellSensorCount = cells
-  elseif cellSource == "voltage" and getSensor("battery_cell_count") == 1 then
+  elseif cellSource == "voltage" and cellsSensed == 1 then
     -- It has answered, with the one cell that is no count here: nothing to wait for.
     state.cellSensorCount = nil
   end
@@ -4533,6 +4534,7 @@ readTelemetry = function(state, audioState)
   end
   -- After the two verdicts it goes by.
   state.cellsUnclear = PackCells ~= nil and PackCells.unclearNow(state, audioState)
+  state.cellsCounted = PackCells and PackCells.countNow(state, audioState, cellsSensed) or nil
 
   local rss1 = readFirstNumber(RSS1_SOURCES, state.rss1)
   setField("rss1", rss1)
@@ -5520,6 +5522,7 @@ function Runtime.new(zone, options)
       self.state.fuelTelemetrySeen = false
       self.state.packNotFull = nil
       self.state.cellsUnclear = nil
+      self.state.cellsCounted = nil
       self.state.previousSessionFuel = self.state.fuel
       self.state.fuel = 0.0
       -- "link_lost" keeps the model's slot walk: the sensor table has not changed, and a walk two
@@ -6448,12 +6451,13 @@ function Runtime.new(zone, options)
       if jobKind ~= "fs_theme" then self._fullscreenBarControls = nil end
     end
 
-    -- The notice that the cell count is unclear, over the scene once that is up.
-    if (self.state.cellsUnclear or self._cellsTile ~= nil) and self._job == nil and self.built and jobKind == "scene" then
+    -- The cell count in use, or the notice that it is unclear, over the scene once that is up.
+    if (self.state.cellsUnclear or self.state.cellsCounted or self._cellsTile ~= nil)
+        and self._job == nil and self.built and jobKind == "scene" then
       local CellsNotice = requireModule("widgets/dashboard/cells_notice.lua")
       if CellsNotice then CellsNotice.step(self)
       -- Its file did not load: not asked for on every pass, but over for this connection.
-      elseif self.audioState then self.audioState.cellsUnclear = false end
+      elseif self.audioState then self.audioState.cellsUnclear, self.audioState.countLine = false, false end
     end
 
     -- The battery prompt's own work, last and only into a free slot: the registry read and the

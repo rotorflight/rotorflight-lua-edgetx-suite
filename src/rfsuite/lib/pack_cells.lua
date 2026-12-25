@@ -31,6 +31,8 @@ local SETTLED_CENTIVOLTS, OTHER_PACK_VOLTS = 20, 0.5
 -- No pack for this long is a pack taken off, in hundredths of a second: the voltage reads nothing for a moment
 -- at times.
 local PACK_OFF_TICKS = 200
+-- A count has to stand this long before it is told: a new pack's voltage and count do not arrive in one moment.
+local COUNT_STANDS_TICKS = 200
 -- The highest count that a pack with a count the flight controller does not know is never taken for when full.
 local BELIEVED_CELLS_MAX = 8
 
@@ -123,6 +125,74 @@ function M.unclearNow(state, memo)
   return memo.cellsUnclear and state.armedSeen == true and state.mainPowerLost ~= true
 end
 
+--- The count to tell the pilot now (widgets/dashboard/cells_notice.lua), or nil: a table with `cells`,
+--- `estimated`, and `till`, the end of its time, which the line sets as it is drawn. The same table as long as the
+--- count is the same. `sensed` is the cell count sensor's reading of this pass, or nil.
+--
+-- With an automatic count only, once per pack, so that the pilot sees a wrong one: a pack is another one after
+-- two seconds without a pack voltage, since with a backup supply the link stays up over the change. Arming ends it
+-- for the pack, and so does a craft armed on this link before anything was told (`session.armedOnLink`). Not before
+-- the start-up is through, which lib/audio.lua notes (`memo.packJudged`, and `memo.packGuessed` for an estimate),
+-- nor while an estimate is a stopgap: it stays only where the flight controller has said one cell, by its sensor
+-- or in its answer, for a pack that is estimated the same or one off, as the two voltages differ a little
+-- (`session.boardCellsWanted` is the answer's).
+-- Where the count is in doubt, the notice above says so instead, but that is judged once per connection only.
+function M.countNow(state, memo, sensed)
+  if not memo then return nil end
+  if state.armed == true then
+    memo.countLine, memo.countOffAt, memo.countOtherPack = false, nil, nil
+    return nil
+  end
+  local session = _G.rfsuite and _G.rfsuite.session or nil
+  local config = session and (session.batteryConfig or session.battery_config) or nil
+  local now = getTime()
+  if not packThere(tonumber(state.voltage) or 0, config) then
+    memo.countOffAt = memo.countOffAt or now
+    if now - memo.countOffAt >= PACK_OFF_TICKS then memo.countLine, memo.countOtherPack = nil, true end
+  else
+    memo.countOffAt = nil
+    local configured = tonumber(config and config.batteryCellCount)
+    if configured and configured > 0 then
+      -- Until the start-up is through this can still be the configuration of the last link.
+      if memo.packJudged then memo.countLine = false end
+    elseif session and session.armedOnLink and not memo.countOtherPack then
+      memo.countLine = false
+    elseif configured and memo.countLine ~= false then
+      local cells, source = tonumber(state.batteryCellCount) or 0, state.batteryCellSource
+      sensed = tonumber(sensed) or 0
+      local known
+      if source == "voltage" then
+        local answered = tonumber(session.boardCellsWanted)
+        known = (memo.packJudged or memo.packGuessed)
+          and (sensed == 1 or answered ~= nil and math.abs(M.guess(answered, config) - cells) <= 1)
+      else
+        known = memo.packJudged and (source == "board" or sensed > 0)
+      end
+      local line, estimated = memo.countLine, source == "voltage"
+      if known and cells > 0 and not (line and line.cells == cells and line.estimated == estimated) then
+        line = { cells = cells, estimated = estimated, from = now }
+        memo.countLine = line
+        local Log = _G.rfsuite.Log
+        if Log and Log.emitf then
+          Log.emitf("rfsuite.tasks.battery", "debug", "cell count to tell: %d%s", cells, estimated and ", estimated" or "")
+        end
+      end
+      if line and memo.cellsUnclear then
+        line.till = now
+      elseif line and not line.till and not known then
+        -- Not told yet, and what it came from is gone: the last pack's.
+        memo.countLine = nil
+      end
+    end
+  end
+  local line = memo.countLine
+  if not line or now - line.from < COUNT_STANDS_TICKS or line.till and now >= line.till
+      or state.armedSeen ~= true or state.mainPowerLost == true then
+    return nil
+  end
+  return line
+end
+
 --- Whether a pack of `cells` cells can have this voltage at all. A count that fails here is another pack's: the
 --- count and the voltage do not arrive in one moment.
 local function possible(cells, voltage, config)
@@ -185,7 +255,7 @@ function M.resolve(sensed, voltage, held, source, armed)
   -- what the flight controller counts.
   if session then
     if sensed then session.boardCellsWanted = nil
-    elseif configured and there then session.boardCellsWanted = true end
+    elseif configured and there then session.boardCellsWanted = session.boardCellsWanted or true end
   end
   held = tonumber(held)
   if held and held > 0 then

@@ -27,7 +27,7 @@ Read-only while the model is armed.
 | Full cell voltage | The nominal voltage of a fully charged cell, which is what a full pack is measured against. 1.00 to 5.00 V, default 4.10. |
 | Warn cell voltage | The per-cell voltage at which the low-voltage alarm starts. 1.00 to 5.00 V, default 3.50. |
 | Min cell voltage | The minimum per-cell voltage, below which the low-voltage alarm is triggered. 1.00 to 5.00 V, default 3.30. |
-| Cell count | Cells in the pack, 0 to 24. 0 lets the flight controller work it out from the pack voltage, which can be wrong: see the notes. |
+| Cell count | Cells in the pack, 0 to 24. Entering it is recommended: 0 lets the flight controller work it out from the pack voltage, which can be wrong (see the notes). |
 | Consumption reserve | How much of the capacity is held back, so that the fuel reading reaches zero with that much of the pack left. The SmartFuel warning at 0 % speaks at that point. 0 to 60 %, default 35; 0 means no reserve. |
 
 On firmware that keeps the cell count and the four cell voltages per battery profile, those five
@@ -38,7 +38,7 @@ values for every profile.
 
 ## Notes
 
-- **When to set *Cell count*.** With 0 the flight controller takes the lowest count that fits the voltage of
+- **Why to enter *Cell count*.** With 0 the flight controller takes the lowest count that fits the voltage of
   the pack as it is plugged in. That can be wrong:
   - A pack charged above *Max cell voltage* counts too many cells, and the low-voltage alert comes too early.
   - A pack plugged in part empty can count too few, a 6S below about 3.6 V per cell as 5S, a 7S below about
@@ -49,7 +49,9 @@ values for every profile.
     controller's own low-voltage warning does not come then. The suite estimates the count from the voltage
     instead, which is right for a charged pack only.
 
-  The dashboard shows *Cell count unclear* where it can tell
+  With 0 the dashboard shows the count for ten seconds once a plugged-in pack has been counted, *6S detected* for
+  example, so check it there. Where it can tell at the connect that the count is in doubt, it shows *Cell count
+  unclear* instead
   ([when it does](../../../dashboard/themes.md#automatic-voltage-bounds)).
 - **The selected profile is sent only when it is changed here.** The page has no way to ask
   the flight controller which battery profile is active: `MSP_BATTERY_CONFIG` carries no

@@ -1434,8 +1434,12 @@ function Audio.packNotFull(state, memo, events)
   end
 
   -- A count guessed from the pack voltage (lib/pack_cells.lua) takes the pack for a full one, so it
-  -- cannot say whether it is. The flight controller's own count is on its way then.
-  if state.batteryCellSource == "voltage" and (tonumber(bc.batteryCellCount) or 0) <= 0 then return nil end
+  -- cannot say whether it is. The flight controller's own count is on its way then. `packGuessed` says that
+  -- everything else for a verdict was there (lib/pack_cells.lua, `countNow`).
+  if state.batteryCellSource == "voltage" and (tonumber(bc.batteryCellCount) or 0) <= 0 then
+    memo.packGuessed = true
+    return nil
+  end
 
   -- Full cell voltage, not Max: Max is the top of a cell's range, which the flight controller
   -- uses to detect the cell count (4.30 V by default, above what a charged pack reads). Full is
@@ -2597,6 +2601,10 @@ function Audio.resetConnectionState(audioState)
   audioState.packCells = nil
   audioState.cellsUnclear = nil
   audioState.packOffAt = nil
+  audioState.packGuessed = nil
+  audioState.countLine = nil
+  audioState.countOffAt = nil
+  audioState.countOtherPack = nil
   audioState.packFullCell = nil
   audioState.packMargin = nil
   audioState.fuelDeferUntil = nil
