@@ -217,6 +217,10 @@ local function newPage(path, mode, feature, profileRead)
       computeGridMetrics = function() return { labelW = 100, gap = 8, cellW = 60 } end,
       appendStaticSectionHeader = function(children, _, _, _, title)
         children[#children + 1] = { type = "section", text = title }
+      end,
+      appendRadioSwitch = function(children)
+        children[#children + 1] = { type = "toggle" }
+        return 41
       end
     },
     ["lib/profile.lua"] = { getActivePidProfile = function() return 1 end, getLive = function() return 1 end,

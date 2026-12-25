@@ -28,9 +28,16 @@ before that read, not firmware reset defaults.
 | Auto throttle | With NORMAL or SWITCH throttle type, a throttle input below this value cancels autorotation mode and so prevents a bailout; with FUNCTION it is the throttle output in autorotation mode. 0.0–25.0 %, in 0.1 % steps; initial value: 1.0 %. |
 | Handover throttle% | Above this throttle input the governor controls the motor; below it the input is sent straight to the motor. The motor must be able to start below this level. 0–100 %, in 1 % steps; initial value: 20 %. |
 | Throttle hold timeout | The grace period after throttle hold is activated while the governor is active: if the throttle input returns within it, the governor performs a recovery spoolup, which guards against an accidental throttle cut. 0.0–25.0 s, in 0.1 s steps; initial value: 5.0 s. |
+| Autorotation timeout | How long after an autorotation begins a bailout, the fast spoolup with *Recovery time*, stays possible. After that the motor starts with the normal spoolup. 0–250 s in **whole seconds**, unlike the timeout above; 0 is shown as *Off*. Firmware default: 15 s. |
 
 ## Notes
 
+- **Autorotation, Auto throttle and the two timeouts.** With NORMAL or SWITCH an autorotation begins when, with the governor
+  active, the throttle input falls below *Handover throttle%* and stays at or above *Auto throttle*, without being off. With
+  FUNCTION it is the middle third of the throttle input. Raising the throttle above handover within *Autorotation timeout*
+  is a bailout. In all other cases, and always with *Autorotation timeout* at *Off*, the governor treats the drop as
+  throttle hold, and *Throttle hold timeout* decides how long a fast spoolup is possible. The timeout is used in DIRECT,
+  ELECTRIC and NITRO.
 - Mode shows OFF while the flight controller's governor feature is disabled, even if another
   mode is stored. Leaving Mode untouched preserves both the stored mode and the feature bit.
   Changing Mode saves the selected mode and enables the governor feature for any mode other

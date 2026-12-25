@@ -26,6 +26,7 @@ local GROUPS = {
 			{ labelKey = "full_headspeed", field = "governor_headspeed", reqMode = 3 },
 			{ labelKey = "min_throttle", field = "governor_min_throttle", reqMode = 1 },
 			{ labelKey = "max_throttle", field = "governor_max_throttle", reqMode = 1 },
+			{ labelKey = "fallback_drop", field = "governor_fallback_drop", reqMode = 3 },
 			{ labelKey = "gain", field = "governor_gain", reqMode = 3 }
 		}
 	},
@@ -58,6 +59,17 @@ local GROUPS = {
 	}
 }
 
+-- The flags of the profile this page switches (firmware pg/governor.h, govFlags_e). The other bits go back as they were read.
+local SWITCHES = {
+	{ key = "fallback_precomp", bit = 1 << 2 },
+	{ key = "governed_spoolup", bit = 1 << 4 },
+	{ key = "voltage_comp", bit = 1 << 3, electric = true },
+	{ key = "dyn_min_throttle", bit = 1 << 6, electric = true }
+}
+local SWITCH_BITS = 1 << 2 | 1 << 3 | 1 << 4 | 1 << 6
+local MODE_ELECTRIC = 3
+local VOLTAGE_SOURCE_ADC = 1
+
 local function newRuntime()
 	return { fieldSetters = {} }
 end
@@ -78,6 +90,9 @@ local function getFieldLimit(key)
 	-- The firmware's range for both limits (cli/settings.c gov_min_throttle / gov_max_throttle)
 	if key == "governor_min_throttle" or key == "governor_max_throttle" then
 		return { min = 10, max = 100, step = 1 }
+	end
+	if key == "governor_fallback_drop" then
+		return { min = 0, max = 50, step = 1 }
 	end
 	return { min = 0, max = 255, step = 1 }
 end
@@ -197,6 +212,8 @@ RECORD = {
 	end,
 	show = function(ui, record)
 		ui.flags = decodeGovernorFlags(record.governor_flags or 0)
+		-- A record that ends before the fallback drop and the flags has neither: no row, and nothing to write back.
+		ui.config.governor_flags = record.governor_flags and record.governor_flags & SWITCH_BITS
 		for i = 1, #GROUPS do
 			local rows = GROUPS[i].rows
 			for j = 1, #rows do
@@ -205,7 +222,7 @@ RECORD = {
 				local val = record[field]
 				if val == nil and alt then val = record[alt] end
 				local limits = getFieldLimit(field)
-				ui.config[field] = clampInt(val, limits.min, limits.max, 0)
+				ui.config[field] = val and clampInt(val, limits.min, limits.max, 0)
 				if alt then ui.config[alt] = ui.config[field] end
 			end
 		end
@@ -238,9 +255,12 @@ local function mergeFields(data)
 		for _, row in ipairs(group.rows) do
 			local field, alt = row.field, row.altField
 			local limits = getFieldLimit(field)
-			data[field] = clampInt(ui.config[field], limits.min, limits.max, 0)
+			data[field] = ui.config[field] and clampInt(ui.config[field], limits.min, limits.max, 0)
 			if alt then data[alt] = data[field] end
 		end
+	end
+	if ui.config.governor_flags then
+		data.governor_flags = data.governor_flags & ~SWITCH_BITS | ui.config.governor_flags
 	end
 end
 
@@ -319,6 +339,7 @@ local function getGovRowTitle(i18n, key)
 	if key == "full_headspeed" then return pageText(i18n, "full_headspeed") end
 	if key == "min_throttle" then return pageText(i18n, "min_throttle") end
 	if key == "max_throttle" then return pageText(i18n, "max_throttle") end
+	if key == "fallback_drop" then return pageText(i18n, "fallback_drop") end
 	if key == "gain" then return pageText(i18n, "gain") end
 	if key == "p" then return pageText(i18n, "p") end
 	if key == "i" then return pageText(i18n, "i") end
@@ -412,6 +433,48 @@ local function appendHorizontalFields(children, x, y, w, labelText, rows, i18n)
 	}
 
 	return rowH + 1
+end
+
+-- The label and the help of a switch, one complete key per call as above.
+local function getGovSwitchText(i18n, key)
+	if key == "fallback_precomp" then return pageText(i18n, "fallback_precomp"), pageText(i18n, "help_fallback_precomp") end
+	if key == "governed_spoolup" then return pageText(i18n, "governed_spoolup"), pageText(i18n, "help_governed_spoolup") end
+	if key == "dyn_min_throttle" then return pageText(i18n, "dyn_min_throttle"), pageText(i18n, "help_dyn_min_throttle") end
+	-- The firmware compensates only with the ADC as voltage source. The source is known from the connect; unknown, nothing is said.
+	local session = getSession()
+	local battery = session and session.battery_config
+	local source = battery and battery.voltageMeterSource
+	local label = (source == nil or source == VOLTAGE_SOURCE_ADC) and pageText(i18n, "voltage_comp") or pageText(i18n, "voltage_comp_adc")
+	return label, pageText(i18n, "help_voltage_comp")
+end
+
+local function appendSwitches(children, x, y, w, govMode, ctx)
+	local i18n, cursorY = ctx.i18n, y
+	children[#children + 1] = {
+		type = "label",
+		x = x,
+		y = cursorY + 6,
+		w = w,
+		text = pageText(i18n, "behaviour"),
+		color = Palette.headingText,
+		font = SMLSIZE
+	}
+	cursorY = cursorY + 28
+	for i = 1, #SWITCHES do
+		local key, bit = SWITCHES[i].key, SWITCHES[i].bit
+		if govMode == MODE_ELECTRIC or not SWITCHES[i].electric then
+			local label, help = getGovSwitchText(i18n, key)
+			cursorY = cursorY + Controls.appendRadioSwitch(children, x, cursorY, w, label,
+				function() return (ui.config.governor_flags or 0) & bit ~= 0 end,
+				Reader.setter(ui, RECORD, function(on)
+					-- Marked first: a stop between the two must not leave a change on screen that counts as saved.
+					markDirty()
+					ui.config.governor_flags = on and ui.config.governor_flags | bit or ui.config.governor_flags & ~bit
+					log("switch " .. key .. (on and " on" or " off"), "trace")
+				end), { helpText = help, helpTitle = label, onHelp = ctx.openHelp })
+		end
+	end
+	return cursorY - y
 end
 
 function M.getHeaderActions()
@@ -554,7 +617,7 @@ function M.build(ctx)
 							isFlagActive = val
 						end
 
-						if isModeActive then
+						if isModeActive and ui.config[row.field] then
 							local isActive = isFlagActive
 							local limits = getFieldLimit(row.field)
 							
@@ -578,6 +641,9 @@ function M.build(ctx)
 				end
 				cursorY = cursorY + 4
 			end
+		end
+		if govMode >= MODE_ELECTRIC and ui.config.governor_flags then
+			cursorY = cursorY + appendSwitches(children, x, cursorY, w, govMode, ctx)
 		end
 	end
 

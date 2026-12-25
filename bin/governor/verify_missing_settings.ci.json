@@ -1,0 +1,7 @@
+{
+  "id": "governor-missing-settings",
+  "name": "Governor autorotation timeout, fallback drop and switches",
+  "commands": [
+    "lua5.3 bin/governor/verify_missing_settings.lua"
+  ]
+}
