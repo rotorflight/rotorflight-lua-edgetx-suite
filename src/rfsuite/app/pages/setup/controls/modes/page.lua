@@ -783,7 +783,8 @@ function M.build(ctx)
   if ui.dirty then
     children[#children + 1] = {
       type = "label",
-      x = x + 200, y = labelY,
+      -- Behind the measured text before it: from a fixed place the German one ran under "+ Add" at 480 px.
+      x = x + 10 + Controls.textSize(activeStr, SMLSIZE) + 12, y = labelY,
       text = pageText(i18n, "unsaved_changes", "Unsaved changes"),
       color = Palette.accent,
       font = SMLSIZE

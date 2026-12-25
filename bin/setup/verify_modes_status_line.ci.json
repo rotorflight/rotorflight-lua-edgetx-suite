@@ -1,0 +1,7 @@
+{
+  "id": "setup-modes-status-line",
+  "name": "Modes keeps its unsaved changes clear of + Add",
+  "commands": [
+    "lua5.3 bin/setup/verify_modes_status_line.lua"
+  ]
+}

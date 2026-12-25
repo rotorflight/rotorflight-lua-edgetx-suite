@@ -85,7 +85,7 @@ local function open(pagePath, apiVersion, replies)
   local lastResult
 
   local function ctx()
-    return { children = {}, x = 0, y = 0, w = 780, h = 400, armed = mspState.lastArmed, requestRebuild = function() h.wanted = true end,
+    return { children = {}, x = 0, y = 0, w = h.width or 780, h = 400, i18n = h.i18n, armed = mspState.lastArmed, requestRebuild = function() h.wanted = true end,
       reportSave = function(report) h.reports[#h.reports + 1] = report end }
   end
   -- The instruction limit stops a pass anywhere; the host goes on with the next one.
@@ -332,6 +332,6 @@ local function openAdjustments(slots, apiVersion)
   return h
 end
 
-return { MODES = MODES, openModes = openModes, openAdjustments = openAdjustments, STOP = STOP,
+return { MODES = MODES, Controls = Controls, openModes = openModes, openAdjustments = openAdjustments, STOP = STOP,
   SET_MODE = SET_MODE, SET_ADJUSTMENT = SET_ADJUSTMENT, EEPROM = EEPROM, BOXIDS = BOXIDS, RC = RC,
   setTicks = function(value) ticks = value end }
