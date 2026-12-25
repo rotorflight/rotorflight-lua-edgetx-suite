@@ -293,7 +293,7 @@ function M.build(ctx)
     autorotationLabel,
     {
       helpText = pageText(i18n, "help_autorotation_timeout",
-        "How long, in whole seconds, a bailout stays possible after an autorotation begins; after that, raising the throttle gives the normal spoolup. Off: autorotation is treated like throttle hold."),
+        "The maximum duration autorotation mode may remain engaged. When it expires, bailout is no longer available, and starting the motor will result in a normal spoolup. Must be above zero."),
       helpTitle = autorotationLabel,
       onHelp = onRowHelp,
       min = 0,
