@@ -177,6 +177,19 @@ def strip_comment(line):
     return line
 
 
+#: A short string, a comment over several lines (`--[[ ... ]]`, `--[==[ ... ]==]`) or one to the
+#: end of its line, whichever begins first: `--` in a string opens nothing, nor does `--[[` in a
+#: comment.
+STRING_OR_COMMENT_RE = re.compile(
+    r""""(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|--\[(=*)\[.*?\]\1\]|--[^\n]*""", re.DOTALL)
+
+
+def without_comments(text):
+    """The source without its comments, every line in its place."""
+    return STRING_OR_COMMENT_RE.sub(
+        lambda m: "\n" * m.group().count("\n") if m.group().startswith("--") else m.group(), text)
+
+
 def reads_as_prose(text):
     """Whether a literal is text a pilot reads, rather than an identifier that looks like it.
 
@@ -271,8 +284,8 @@ def scan_text(path, text, allowed):
 
 def scan_joined(path, text):
     """The places of one source file where the beginning of a key is joined to something."""
-    lines = [strip_comment(line) for line in text.split("\n")]
-    code = "\n".join(lines)
+    code = without_comments(text)
+    lines = code.split("\n")
     hits = []
     for match in JOINED_KEY_RE.finditer(code):
         number = code.count("\n", 0, match.start()) + 1
@@ -523,6 +536,20 @@ JOINED_SELF_TEST = (
      0, "a module path"),
     ('-- "widgets.governor." .. key',
      0, "a comment"),
+    ('--[[\n'
+     'local k = "widgets.governor." .. key\n]]',
+     0, "a comment over several lines"),
+    ('--[==[ a ]] b\nlocal k = "widgets.governor." .. key\n]==]',
+     0, "the same with another delimiter, a shorter one inside it"),
+    ('--[[ a\n'
+     'b ]] local k = "widgets.governor." .. key',
+     1, "a join behind the end of such a comment"),
+    ('-- see --[[ there\n'
+     'local k = "widgets.governor." .. key -- ]]',
+     1, "a join below a comment that only mentions the delimiter"),
+    ('local s = "--[["\n'
+     'local k = "widgets.governor." .. key -- ]]',
+     1, "a join below a string with the delimiter in it"),
 )
 
 
