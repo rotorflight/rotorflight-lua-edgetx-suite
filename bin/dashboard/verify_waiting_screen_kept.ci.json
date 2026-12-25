@@ -1,0 +1,8 @@
+{
+  "id": "waiting-screen-kept",
+  "name": "Waiting screen after a lost link",
+  "commands": [
+    "lua5.3 bin/dashboard/verify_waiting_screen_kept.lua"
+  ],
+  "step": "Check that the screen that waits for the link is drawn on the pass after the loss"
+}
