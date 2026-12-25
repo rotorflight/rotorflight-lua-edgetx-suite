@@ -6489,6 +6489,56 @@ return function(h)
     w:reboot();runTo(w)
     check(not w.rebootPending and w.message==L.ready,"CORE the next restart settles it, without the old message")
   end)
+  case("CORE.a-restart-behind-the-timeout-is-settled-by-Retry",function()
+    -- The flight controller does restart, but its answer comes after the wizard has given up waiting.
+    for _,way in ipairs({"Retry","a Retry that fails first","the link lost meanwhile","a restart still required"}) do
+      local tag="CORE late, "..way..": "
+      local w=world();settle(w);w:navigate(13,1);runTo(w);w.checks.blades=true
+      w.rangeSource="from_esc"
+      w:touch("servo_configurations",true);w:reboot()
+      check(runTo(w,function() return w.rebootPhase=="wait" end),tag.."the restart is on its way")
+      h.advance(3001);w:tick()
+      check(w.error~=nil and w.rebootPending==true,tag.."given up, and still owed")
+      check(next(w.dirty)==nil,tag.."nothing is unsaved that a reload could lose")
+      if way=="a Retry that fails first" then
+        -- It has seen the restart and set the arming block anew: the next one cannot tell any more.
+        h.setFailCommand(99);w:retry();check(not runTo(w) and w.error~=nil,tag.."the first Retry fails");h.setFailCommand(nil)
+      elseif way=="the link lost meanwhile" then
+        _G.rfsuite.session.fblConnected=false;w:tick();_G.rfsuite.session.fblConnected=true;w:tick()
+      elseif way=="a restart still required" then h.setRebootRequired(true) end
+      w:retry();check(runTo(w),tag.."Retry comes to its end");h.setRebootRequired(false)
+      eq(w.rebootPending==true,way=="a restart still required",tag.."owed only where the flight controller asks for it")
+      eq(w.step,13,tag.."in the same step")
+      -- As behind a restart that was answered in time: all is read anew, and what the pilot or a read had confirmed is asked again.
+      check(w.rangeSource==nil and not w.checks.blades,tag.."nothing confirmed before it still counts")
+      -- Over with it: a later Retry reads nothing anew and keeps what was changed.
+      w.rangeSource="asserted";w:touch("servo_configurations");w:fail("test","later");w:retry();runTo(w)
+      check(w.rangeSource=="asserted" and w.dirty.servo_configurations==true,tag.."the next Retry is an ordinary one")
+    end
+  end)
+  case("CORE.a-block-the-wizard-did-not-lose-by-its-restart-settles-nothing",function()
+    -- The command is lost and nobody answers. Closing takes the block back, that answer is lost as well, and Retry
+    -- finds it gone: not by a restart, but by the wizard's own hand.
+    local w=world();settle(w);w:navigate(13,1);runTo(w);w.checks.blades=true
+    w:touch("servo_configurations",true);h.ignoreReboot(true);w:reboot()
+    check(runTo(w,function() return w.rebootPhase=="wait" end),"CORE closing: the restart is asked for")
+    h.advance(3001);w:tick();check(w.error~=nil,"CORE closing: nobody answers")
+    for _=1,50 do h.pump();w:tick();h.advance(1) end
+    h.setFailCommand(99);w:close();for _=1,100 do w:tick();h.pump();h.advance(1) end;h.setFailCommand(nil)
+    check(w.active and string.find(w.error,"arming_disable",1,true)==1,"CORE closing: its answer is lost")
+    w.sensorRestart=true
+    h.setFailCommand(99);w:retry();check(not runTo(w),"CORE closing: a first Retry fails");h.setFailCommand(nil);h.lock(false)
+    w:retry();check(runTo(w),"CORE closing: Retry goes through");h.ignoreReboot(false)
+    check(w.rebootPending==true and w.sensorRestart==true,"CORE closing: the restart is still owed, the sensors' as well")
+    -- A close the lost link cut off is over: the wizard can be closed again.
+    w=world();settle(w);w:navigate(13,1);runTo(w);local opened;w.openPage=function(id) opened=id end;w.leaveTarget="old_page";w:close();_G.rfsuite.session.fblConnected=false;w:tick();_G.rfsuite.session.fblConnected=true;w:tick();w:retry();check(runTo(w),"CORE closing, link lost: Retry goes through")
+    w:close();for _=1,400 do w:tick();h.pump();h.advance(1) end;check(not w.active,"CORE closing, link lost: and Exit works again")
+    check(opened==nil,"CORE closing, link lost: and does not go to the page of the exit before")
+    -- The flight controller lost its supply with an edit still open: no restart of the wizard's, so nothing is settled or read anew.
+    w=world();settle(w);w:navigate(13,1);runTo(w)
+    w:touch("servo_configurations",true);w.rangeSource="asserted";w:fail("test","supply");h.lock(false);w:retry();check(runTo(w),"CORE supply: Retry goes through")
+    check(w.rebootPending==true and w.dirty.servo_configurations==true and w.rangeSource=="asserted","CORE supply: the edit and its restart stand")
+  end)
   case("CORE.a-missed-restart-is-said-behind-a-failed-load",function()
     -- The load behind the restart fails after it has seen the arming block, once or twice; every try sets the block anew.
     for tries=1,2 do

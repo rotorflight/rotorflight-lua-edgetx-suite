@@ -115,7 +115,7 @@ local function pump()
   q.sent[#q.sent+1] = m
   if m.command==99 then lockDisabled=m.payload[1]==1;fixtures[101]=status() end
   -- The arming block is held in the flight controller's RAM, so a restart ends it.
-  if m.command==68 and not ignoreReboot then lockDisabled=false;fixtures[101]=status() end
+  if m.command==68 and not ignoreReboot then lockDisabled,rebootRequired=false,false;fixtures[101]=status() end
   if m.command == failCommand or (legacy and m.command == 196 and #m.payload == 4) then
     if m.errorHandler then m.errorHandler(m,"error") end; return
   end

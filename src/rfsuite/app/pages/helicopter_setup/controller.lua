@@ -339,11 +339,19 @@ function M.new(runtime, transport, mathModule, labels)
       if self.logDebug then self:log("debug", "arming block check, armed %s", tostring(armed)) end
       -- The arming block is held in RAM alone. Still set behind a restart the wizard has sent, the flight controller
       -- never started anew: what was changed is not live yet, and the restart stays owed.
-      local blocked = (d.arming_disable_flags & (1 << 16)) ~= 0
+      -- Taken back by the wizard itself, on its way out, it does not tell of a restart either.
+      local blocked = self.blockGiven or (d.arming_disable_flags & (1 << 16)) ~= 0
       -- The Configurator on USB sets the same block, and then no restart can be told either: the message names it.
       -- It stays to be said until sayReady() has said it: a load or a Retry that fails in between does not lose it.
       -- With the block gone the flight controller has restarted, and the sensor card's own restart is done as well.
-      if not blocked then self.restartMissed, self.sensorRestart = nil, nil
+      if not blocked then
+        self.restartMissed, self.sensorRestart = nil, nil
+        -- Seen only now, behind a wait that had ended: nothing is owed any more, and as behind every restart all is
+        -- read anew, also when this Retry fails on its way. The save in front of the restart left nothing unsaved.
+        if self.restartSent then
+          if self.ready and self.logInfo then self:log("info", "the restart is seen behind its time") end
+          self.rebootPending, self.ready = nil, false
+        end
       elseif self.restartSent then
         self:log("warn", "the arming block is still set, no restart seen")
         self.restartMissed, self.rebootPending = true, true
@@ -354,7 +362,7 @@ function M.new(runtime, transport, mathModule, labels)
         self:fail("arming_disable", "armed")
       end
     end)
-    self:write("arming_disable", { disabled = true })
+    self:write("arming_disable", { disabled = true }, function() self.blockGiven = nil end)
   end
   -- Behind a load or a Retry: the visit is ready, and a restart that was not seen is said once.
   function w:sayReady()
@@ -928,6 +936,7 @@ function M.new(runtime, transport, mathModule, labels)
     if self.closing then return end
     if self.logInfo then self:log("info", "close") end
     self.closing,self.transition=true,true
+    self.blockGiven=true
     self:release()
     if self.recoveryRequired then
       self.active=false;if self.requestClose then self.requestClose() end;return
@@ -1256,7 +1265,7 @@ function M.new(runtime, transport, mathModule, labels)
     if not self:allowed() then
       if not self.suspended then
         self:log("warn", "link lost or armed, tests stopped")
-        self.suspended, self.escBusy = true, nil; self.bus:cancel(); self:release(); self.message = self.L.disconnected
+        self.suspended, self.escBusy, self.closing, self.leaveTarget = true, nil, nil, nil; self.bus:cancel(); self:release(); self.message = self.L.disconnected
         self.ready = false; self:rebuild()
       end
       return
