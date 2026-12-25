@@ -5367,6 +5367,19 @@ return function(h)
     h.advance(1100);check(w.cards.stale(),"S11 after ten seconds the next move between cards builds them again");eq(said(w),on,"S11 nothing arrives: said")
     w=escWorld(9,6,2);w.data.motor_telemetry=nil;w.data.serial_config.port_1_function_mask=0;eq(said(w),on,"S11 no port: said at once");h.fixtures[217]=nil
   end)
+  case("S11.the-governor-reminder-comes-while-the-last-card-is-open",function()
+    -- Through the cards in less than ten seconds, and then waited on the last one: Continue shows the reminder that has come up.
+    local function last(wait,governor)
+      local w=escWorld(9,6,governor);w.data.motor_telemetry,w.motorTelemetryAt,w.escShown,w.escWaitAt=nil,nil,nil,nil
+      w.card=2;local n=#step(w,"escTelemetry");w:escCheckWatch();w.card=n;h.advance(wait);w.statusAt=getTime();w:next()
+      for _=1,20 do w:tick();h.pump();h.advance(1) end
+      return w,n
+    end
+    local w,n=last(1100);eq(w.step,11,"S11 the step is not left over it");check(w.card==n+1 and w.cards[w.card].title==L.escMode,"S11 the reminder is the next card")
+    w.statusAt=getTime();w:next();for _=1,20 do w:tick();h.pump();h.advance(1) end;eq(w.step,12,"S11 and the next Continue goes on")
+    w=last(100);eq(w.step,12,"S11 before the ten seconds nothing is known: the step can be left")
+    w=last(1100,0);eq(w.step,12,"S11 without a governor there is no reminder, and one Continue is enough")
+  end)
   case("S11.the-next-esc-has-no-switch",function()
     -- Leaving an ESC this page can program for one it cannot, also when the wiring was saved for the first already.
     for _,saved in ipairs({0,1}) do

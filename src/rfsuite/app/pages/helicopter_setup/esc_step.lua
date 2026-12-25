@@ -315,6 +315,8 @@ return function(params, status)
     -- Silent: no port, or ten seconds on the check without a value.
     local function silent() return w.escShown == "pick" and (not w:escPort() or w.escWaitAt ~= nil and getTime() - w.escWaitAt >= 1000) end
     local wasSilent = silent()
+    local reminded
+    cards.grown = function() return wanted ~= nil and not block and not reminded and silent() end
     cards.stale = function() return linkState() ~= stateText or selected ~= 1 or silent() ~= wasSilent end
     -- Shows what was read. The reading itself, and reading again, stand on the check card.
     local read = {}
@@ -333,7 +335,7 @@ return function(params, status)
     end
     if not block then
       -- Not while the read is still to come: then nobody knows yet whether it can be read.
-      if w.data.esc_sensor_config.half_duplex ~= 1 or wasSilent or w.escAttempted and not w.escBusy then governorCard() end
+      if w.data.esc_sensor_config.half_duplex ~= 1 or wasSilent or w.escAttempted and not w.escBusy then reminded = true; governorCard() end
       return
     end
     if params.hasMode(family, block) then

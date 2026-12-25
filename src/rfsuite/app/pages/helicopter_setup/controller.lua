@@ -852,7 +852,8 @@ function M.new(runtime, transport, mathModule, labels)
       if self.logInfo then self:log("info", "%s card %s waits: %s", STEPS[self.step], self.card, missing) end
       self.message = missing; return
     end
-    if self.card < #self.cards then self:navigate(self.step, self.card + 1); return end
+    -- Or a card has come up behind the last one while it was open.
+    if self.card < #self.cards or self.cards.grown and self.cards.grown() then self:navigate(self.step, self.card + 1); return end
     if self.validate and not self.validate() then
       if self.logDebug then self:log("debug", "next refused on %s", STEPS[self.step]) end
       return
