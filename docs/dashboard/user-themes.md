@@ -182,6 +182,10 @@ the language of the installed package, *Gas* instead of *Throttle* in a German o
 theme that lists the displayed words still matches them where they are displayed, as long as no
 word is also the internal name of another state, which none is in the shipped languages.
 
+For the lost head speed signal alone (`LOSTHS`) no list is needed: `lostsignalcolor = "red"` on the
+box colours that state. A threshold on it goes before the key. Without either the state takes the
+box's `activecolor`.
+
 Write box and page titles in the plain text you want displayed. The installed archive contains
 the i18n runtime (`i18n/init.lua`) but no locale bundles; `@i18n(...)@` markers in a user theme are
 therefore not translated at runtime. The markers in the themes shipped with RFSuite work because

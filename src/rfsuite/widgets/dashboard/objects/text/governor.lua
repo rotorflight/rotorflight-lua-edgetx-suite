@@ -233,6 +233,16 @@ local function governorColor(state, box, utils, compiled)
   end
 
   if value and value >= 4 and value <= 8 then
+    -- A lost headspeed signal, in the colour a theme gives it. A theme that gives it none keeps the
+    -- colour of a governor at work. In the two modes without a state the box shows the mode, so there
+    -- the sensor's number is not asked.
+    if value == 6 and box and box.lostsignalcolor ~= nil and stateKey(state) == "LOSTHS" then
+      local lostColor = box.lostsignalcolor
+      if utils and utils.normalizeColor then
+        lostColor = utils.normalizeColor(lostColor, defaultText)
+      end
+      return lostColor == box.bgcolor and defaultText or lostColor
+    end
     return activeColor
   end
 

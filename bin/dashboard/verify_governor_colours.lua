@@ -21,6 +21,10 @@
 -- blocked still wins over DISARMED while that text is shown; a bundle whose word for one state is
 -- another state's internal name does not change which colour the state gets, and no shipped bundle
 -- has such a word.
+-- And on every page of @KEVD, @KSE4, @KSE5 and @AERC with the box, a lost headspeed signal has the box's warning
+-- colour and not the colour of a governor at work, while every other state keeps the box's own; in a
+-- user theme `lostsignalcolor` colours that state alone, a threshold on it wins, and a box without
+-- the key keeps `activecolor`.
 -- Exit status: 0 green, 1 failed expectations.
 
 local ROOT = "."
@@ -349,6 +353,121 @@ for _, pair in ipairs({ { "en", EN }, { "de", DE } }) do
     check(not (IS_NAME[word] and word ~= key), string.format("%s bundle: the word for %s, %s, is not another state's internal name",
       pair[1], key, tostring(word)))
   end
+end
+
+-- 5. @KEVD, @KSE4, @KSE5 and @AERC: the lost headspeed signal, on every page that has the box.
+local function without(text) return (string.gsub(text, "%s", "")) end
+
+-- The colour of the governor box on `phase` of a shipped theme, and the box. A long text may be
+-- drawn on two lines, so the label is found by its text without the blanks and breaks.
+local function shippedColour(world, name, phase, state, expectText, bare)
+  local theme = _G.rfsuite.require("widgets/dashboard/themes/" .. name .. "/" .. phase .. ".lua")
+  state.derived, state.flight, state.themeConfig = {}, { current = {}, last = {} }, {}
+  state.i18n = world.ctx
+  state.zoneW, state.zoneH = 800, 480
+  local box
+  local built = { layout = theme.layout, boxes = function(...)
+    -- A theme hands over a list, or a function that makes one. The theme's own box is not touched.
+    local boxes = {}
+    for i, entry in ipairs(type(theme.boxes) == "function" and theme.boxes(...) or theme.boxes) do
+      if entry.subtype == "governor" then
+        box = {}
+        for key, value in pairs(entry) do box[key] = value end
+        if bare then box.lostsignalcolor = nil end
+        entry = box
+      end
+      boxes[i] = entry
+    end
+    return boxes
+  end }
+  drawnBy = governorModule(world)
+  for _, node in ipairs(Engine.build({ x = 0, y = 0, w = 800, h = 480 }, state, built)) do
+    if node.type == "label" and type(node.text) == "function" and without(tostring(node.text())) == without(expectText) then
+      return colourValue(node.color), box
+    end
+  end
+  return nil, box
+end
+
+local PAGES = {}
+for _, name in ipairs({ "@kevd", "@kse4", "@kse5", "@aerc" }) do
+  for _, phase in ipairs({ "preflight", "inflight", "postflight" }) do
+    local _, box = shippedColour(WORLDS[1], name, phase, armedIn(4), shownWord(WORLDS[1], "ACTIVE"))
+    if box then PAGES[#PAGES + 1] = { name, phase } end
+  end
+end
+check(#PAGES == 8, "@kevd has the governor box on three pages, @kse4 and @kse5 on two and @aerc on one, found " .. #PAGES)
+
+for _, page in ipairs(PAGES) do
+  for _, world in ipairs(WORLDS) do
+    for _, case in ipairs(STATES) do
+      local where = page[1] .. " " .. page[2] .. " " .. world.name .. " " .. case.label
+      local expectText = shownWord(world, case.key)
+      local got, box = shippedColour(world, page[1], page[2], case.state(), expectText)
+      check(got ~= nil, where .. ": the governor box shows " .. tostring(expectText))
+      if got ~= nil then
+        local want = shippedColour(world, page[1], page[2], case.state(), expectText, true)
+        if case.key == "LOSTHS" then
+          want = Utils.normalizeColor(box.warningcolor, nil)
+          check(box.warningcolor ~= nil and want ~= Utils.normalizeColor(box.activecolor, nil), where .. ": the box has a warning colour of its own")
+        end
+        check(got == want, string.format("%s: colour %s, expected %s", where, tostring(got), tostring(want)))
+      end
+    end
+  end
+end
+
+-- 6. User themes: `lostsignalcolor` on the box, alone and beside thresholds.
+local OWN_COLOURS = { warningcolor = 0x5001, activecolor = 0x5002, textcolor = 0x5003, bgcolor = 0x5004 }
+local function ownBox(extra)
+  local theme = userTheme(nil)
+  for key, value in pairs(OWN_COLOURS) do theme.boxes[1][key] = value end
+  for key, value in pairs(extra) do theme.boxes[1][key] = value end
+  return theme
+end
+
+local LOST = 0x5005
+for _, world in ipairs(WORLDS) do
+  for _, case in ipairs(STATES) do
+    local where = "user theme, lostsignalcolor " .. world.name .. " " .. case.label
+    local expectText = shownWord(world, case.key)
+    local bare = colourIn(world, ownBox({}), case.state(), expectText)
+    local got = colourIn(world, ownBox({ lostsignalcolor = LOST }), case.state(), expectText)
+    local want = case.key == "LOSTHS" and LOST or bare
+    check(got ~= nil and got == want, string.format("%s: colour %s, expected %s", where, tostring(got), tostring(want)))
+    if case.key == "LOSTHS" then
+      check(bare == OWN_COLOURS.activecolor, where .. ": a box without the key keeps activecolor, got " .. tostring(bare))
+    end
+  end
+
+  local word = shownWord(world, "LOSTHS")
+  local function lost(what, extra, want, state, text)
+    local got = colourIn(world, ownBox(extra), state or armedIn(6), text or word)
+    check(got == want, string.format("%s %s: colour %s, expected %s", what, world.name, tostring(got), tostring(want)))
+  end
+  lost("a threshold on LOSTHS wins over lostsignalcolor",
+    { lostsignalcolor = LOST, thresholds = { { value = "LOSTHS", textcolor = 0x5006 } } }, 0x5006)
+  lost("a threshold on another state leaves lostsignalcolor",
+    { lostsignalcolor = LOST, thresholds = { { value = "ACTIVE", textcolor = 0x5006 } } }, LOST)
+  lost("a colour name in lostsignalcolor", { lostsignalcolor = "red" }, colour("red"))
+  lost("a word that is no colour in lostsignalcolor", { lostsignalcolor = "nocolour" }, OWN_COLOURS.textcolor)
+  lost("lostsignalcolor like the box's background", { lostsignalcolor = OWN_COLOURS.bgcolor }, OWN_COLOURS.textcolor)
+  -- The same box while it stands: the signal is lost and comes back.
+  local flying = armedIn(4)
+  local before, node = colourIn(world, ownBox({ lostsignalcolor = LOST }), flying, shownWord(world, "ACTIVE"))
+  check(before == OWN_COLOURS.activecolor, "a standing box " .. world.name .. ": ACTIVE has activecolor, got " .. tostring(before))
+  flying.governor = 6
+  check(node and colourValue(node.color) == LOST, "a standing box " .. world.name .. ": the signal is lost, the colour follows")
+  flying.governor = 4
+  check(node and colourValue(node.color) == OWN_COLOURS.activecolor, "a standing box " .. world.name .. ": the signal is back, the colour too")
+  -- An armed model whose box lists a reason against arming: the colour follows the state.
+  local blocked = armedIn(6)
+  blocked.armDisableFlags = 1 << 7
+  lost("a blocking reason shown while the signal is lost", { lostsignalcolor = LOST }, LOST, blocked,
+    lookup(world.bundle, "app.modules.fblstatus.arming_disable_flag_7"))
+  -- The two modes without a state show the mode, whatever number the sensor was left on.
+  lost("mode OFF, the sensor on LOSTHS", { lostsignalcolor = LOST }, OWN_COLOURS.activecolor, armedIn(6, 0), shownWord(world, "MODE_OFF"))
+  lost("mode LIMIT, the sensor on LOSTHS", { lostsignalcolor = LOST }, OWN_COLOURS.activecolor, armedIn(6, 1), shownWord(world, "MODE_LIMIT"))
 end
 
 print(string.format("%d governor colour checks, %d failures", checks, failures))

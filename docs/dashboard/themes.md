@@ -169,6 +169,10 @@ flight. After the flight, twelve numbers: flight time, highest power, capacity u
 time, highest current, fuel left, flight count, highest ESC temperature, voltage, highest head
 speed, highest altitude and lowest link quality.
 
+Before the flight the governor state is red while the model is not armed and during recovery. A
+lost head speed signal is red there too, for the moment until the page in flight takes over, which
+has no governor state.
+
 Like Default, @AERC takes the full screen with the same layouts and the same controls, and
 its settings open the same six pages: **Look** (its head speed, BEC and ESC temperature ranges), **Before flight**, **In
 flight**, **Statistics**, **Info bar** and **Keys**, as described for [Default](#default).
@@ -250,6 +254,9 @@ voltage per cell, the ESC temperature and the throttle. After the flight: flight
 used, fuel left, and the highest head speed, current, power, throttle and ESC temperature, the
 lowest voltage per cell, the lowest BEC voltage and the lowest link quality.
 
+The governor state is red while the model is not armed, during recovery, and in flight when the head
+speed signal is lost.
+
 @KSE4 takes the full screen like Default, and its settings open six pages: **Look** (the fuel
 levels its fuel readings turn amber and red at, 45 % and 25 % unless set), **Before flight**,
 **In flight**, **Statistics**, **Info bar** and **Keys**, as described for [Default](#default).
@@ -269,6 +276,9 @@ quality.
 
 The current ring runs up to the speed controller's current limit where the model has one on file
 (*Setup* → *Power* → *Preferences*, or read off an AM32, Scorpion or YGE controller).
+
+The governor state is red while the model is not armed, during recovery, and in flight when the head
+speed signal is lost.
 
 @KSE5 takes the full screen like Default, and its settings open six pages: **Look** (the full
 scale of its head speed, current and ESC temperature rings; the current figure applies where no
@@ -291,6 +301,9 @@ flight count, the total flight time and bars for the highest head speed, ESC tem
 current, altitude and power and the lowest link quality, beside the same column. The current bar
 runs up to the speed controller's current limit where the model has one on file, amber from 80 %
 and red from 95 % of it; without one it runs to 300 A.
+
+The governor state is red while the model is not armed, during recovery, and in flight when the head
+speed signal is lost.
 
 @Kevd takes the full screen like Default, and its settings open six pages: **Look** (its head
 speed, BEC voltage and ESC temperature ranges), **Before flight**, **In flight**, **Statistics**,

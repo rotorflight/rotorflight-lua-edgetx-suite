@@ -158,7 +158,7 @@ local function rightColumn(grid, boxes)
   boxes[#boxes + 1] = C.tile(grid, place({
     type = "text", subtype = "governor",
     title = "@i18n(widgets.dashboard.governor):upper()@",
-    bordercolor = C.CRIT, warningcolor = C.CRIT, activecolor = C.OK,
+    bordercolor = C.CRIT, warningcolor = C.CRIT, activecolor = C.OK, lostsignalcolor = C.CRIT,
   }, 19, 17, 6, 4), 9, 3)
   return boxes
 end
@@ -214,7 +214,7 @@ local function preflight(state)
     C.tile(grid, place({
       type = "text", subtype = "governor",
       title = "@i18n(widgets.dashboard.governor):upper()@",
-      bordercolor = C.CRIT, warningcolor = C.CRIT, activecolor = C.OK,
+      bordercolor = C.CRIT, warningcolor = C.CRIT, activecolor = C.OK, lostsignalcolor = C.CRIT,
     }, 6, 11, 2, 2), 9, 3),
   }
 end

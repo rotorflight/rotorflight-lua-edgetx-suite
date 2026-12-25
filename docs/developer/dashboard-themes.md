@@ -432,6 +432,15 @@ blocked: while the box shows it, that text is tried first and the internal name 
 (`DISARMED` while the model is not armed), so a threshold on a reason's words wins over one on
 the state.
 
+What no threshold names takes one of the box's own colours: `warningcolor` while the model is not
+armed, and also in the state `RECOVERY`; `activecolor` in the states 4 to 8, which are `ACTIVE`,
+`THROFF`, `LOSTHS`, `AUTOROT` and `BAILOUT`; the text colour otherwise, and in place of a colour
+that is the same as the box's `bgcolor`. A box that sets `lostsignalcolor` takes that instead of
+`activecolor` in the state `LOSTHS`, the lost headspeed signal, as in @KSE4, @KSE5, @Kevd and @AERC.
+In the two modes above that keep no state the key has no effect. A theme that only wants this state to
+stand out uses the key: a `thresholds` list is searched whenever the state, the mode, the arming or
+a blocking reason changes, the key is read in this one state.
+
 Two things follow for a theme. A box with a `thresholds` list matching governor state names will
 not match in these modes: the name is the mode's (`MODE_OFF`, `MODE_LIMIT`), not the state
 sensor's `OFF`. Such a box falls back to its plain text colour. A theme that wants to colour the
