@@ -321,11 +321,26 @@ function M.defaults()
   return store:defaults()
 end
 
+-- One question at a load: the module is let go again. The switch of a deleted model is forgotten with it, on the card with
+-- the next save: from then on it stays off, also once the deleted folder has been emptied. No answer leaves it as it was.
+local function deletedSince(section, file)
+  local noted = section["gone_" .. file]
+  local root = _G.rfsuite
+  if noted == nil or not (root and root.require) then return false end
+  local ok, mod = pcall(root.require, "lib/deleted_model.lua")
+  local gone = ok and type(mod) == "table" and mod.since(file, noted, true)
+  if root.clearModule then root.clearModule("lib/deleted_model.lua") end
+  if gone then section["on_" .. file], section["gone_" .. file] = nil, nil end
+  return gone
+end
+
 --- Whether in-flight tuning is on for one radio model. The key `on_<model file>` holds the model's
 -- name as it was when the pilot switched tuning on. EdgeTX gives a new model the file name of a
 -- deleted one, and Companion renumbers the files when models are added or removed, so the file alone
 -- can name another model later: it counts as on only while the name matches too. A renamed model is
 -- off until it is switched on again; a value from before the name was stored (`true`) counts as off.
+-- A new model can carry the name as well, as those from one template do: `gone_<model file>` tells whether the
+-- model was deleted since, asked only where the name matches (lib/deleted_model.lua).
 --
 -- While a connected craft's name stands in the model's place (onconnect/tasks/model_name_sync.lua),
 -- lib/model_name_store.lua holds the name it replaced. That store is read only when the names differ,
@@ -337,7 +352,7 @@ function M.inflightOn(section, info)
   local stamp = section["on_" .. file]
   if type(stamp) ~= "string" then return false end
   local name = type(info.name) == "string" and info.name or ""
-  if stamp == name then return true end
+  if stamp == name then return not deletedSince(section, file) end
   local NameStore = nil
   if _G.rfsuite and _G.rfsuite.require then
     local ok, mod = pcall(_G.rfsuite.require, "lib/model_name_store.lua")
@@ -345,7 +360,7 @@ function M.inflightOn(section, info)
   end
   if NameStore == nil or type(NameStore.pending) ~= "function" then return false end
   local ok, own = pcall(NameStore.pending)
-  return ok and own == stamp
+  return ok and own == stamp and not deletedSince(section, file)
 end
 
 --- Whether in-flight tuning is on for the selected radio model, as the one flag its readers look at. A

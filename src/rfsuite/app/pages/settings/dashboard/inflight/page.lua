@@ -27,6 +27,7 @@ local Controls = nil
 local Setup = nil
 local Plan = nil
 local Backup = nil
+local Deleted = nil
 local LoadingOverlay = nil
 local Armed = nil
 local Env = nil
@@ -144,6 +145,11 @@ local function radio()
   return ui.radio
 end
 
+local function ensureDeleted()
+  if Deleted == nil then Deleted = loadModule("lib/deleted_model.lua") end
+  return Deleted
+end
+
 local function ensureLoaded(prefs)
   if ui.loaded then return end
   ui.config = Setup.loadRadioSettings(preferences(prefs))
@@ -152,6 +158,7 @@ local function ensureLoaded(prefs)
     local key = Setup.modelOnKey(info and info.filename)
     local Preferences = (_G.rfsuite.require or loadModule)("lib/preferences.lua")
     ui.modelOnKey = key
+    ui.modelFile = info and info.filename
     ui.modelOnName = ownModelName(info)
     ui.config.enabled = key ~= nil and Preferences.inflightOn(preferences(prefs).inflight, info)
   end
@@ -521,7 +528,12 @@ local function saveToStore(ctx)
   -- Written only while on, so a model never switched on carries nothing. The value is the model's own
   -- name, so a later model with the same file name is not on: see lib/preferences.lua M.inflightOn.
   if ui.modelOnKey ~= nil then
-    prefs.inflight[ui.modelOnKey] = ui.config.enabled == true and (ui.modelOnName or "") or nil
+    local on = ui.config.enabled == true
+    prefs.inflight[ui.modelOnKey] = on and (ui.modelOnName or "") or nil
+    -- With what tells a new model of the same name and file name from this one: see lib/deleted_model.lua.
+    -- A card that does not answer now leaves the note there was.
+    local gone = Setup.modelGoneKey(ui.modelFile)
+    prefs.inflight[gone] = on and (ensureDeleted().note(ui.modelFile) or prefs.inflight[gone]) or nil
   end
 
   -- A set-up's result arrives with the build's context, which carries the table and not the writer.
@@ -658,6 +670,17 @@ local function ensureBackup()
   return Backup
 end
 
+--- The state of the record of that file, or nil: there is none, or it is that of a model deleted since. Such a one is put
+-- aside as soon as it is seen, so it does not come back once the deleted folder has been emptied. The second answer
+-- is true where the card refused that: it still stands there then, and is not to be written over.
+local function recordState(store, file)
+  local state = store.stateOf(file)
+  if state == nil or not ensureDeleted().since(file, store.noteOf(file)) then return state end
+  local aside = store.setAside(file)
+  logJob(aside and "info" or "warn", "setup job: the record of %s is a deleted model's, put aside %s", tostring(file), tostring(aside))
+  return nil, not aside
+end
+
 local function modelFile()
   local info = radio().modelInfo()
   return info and info.filename or nil
@@ -729,6 +752,7 @@ local function storeRestored(file)
   local ok, err = false, "preferences"
   if type(prefs) == "table" and type(prefs.inflight) == "table" and type(save) == "function" and key ~= nil then
     prefs.inflight[key] = nil
+    prefs.inflight[Setup.modelGoneKey(file)] = nil
     prefs.inflight.enabled = false
     ok, err = save()
   end
@@ -757,6 +781,7 @@ local function settleFault()
   end
   local save = ctx.savePreferences or (_G.rfsuite and _G.rfsuite.savePreferences)
   prefs.inflight[key] = nil
+  prefs.inflight[Setup.modelGoneKey(ui.modelFile)] = nil
   prefs.inflight.enabled = false
   local ok, err = false, "preferences"
   if type(save) == "function" then ok, err = save() end
@@ -782,13 +807,14 @@ function JOB_STAGES.plan(job)
   end
   if job.checkedRecord ~= true then
     -- What was cut off comes first: this plan would read the model it left, and its lines would have no
-    -- record at all once the channels differ from the ones in the record.
-    job.checkedRecord = true
-    if ensureBackup().stateOf(job.modelFile) == "partial" then
+    -- record at all once the channels differ from the ones in the record. Noted as asked only behind
+    -- the answer: a pass stopped in the middle of it asks again.
+    if recordState(ensureBackup(), job.modelFile) == "partial" then
       finishJob(t(i18n, "plan_title", "Set up radio"),
         t(i18n, "plan_restore_first", "A set-up was cut off: use Restore previous setup first."))
       return
     end
+    job.checkedRecord = true
   end
   if not Plan.planStep(job.planJob, PLAN_SLICE) then
     logJob("trace", "setup job: plan stage %s", tostring(job.planJob.stage))
@@ -830,7 +856,9 @@ function JOB_STAGES.backup(job)
   local i18n = ui.i18n
   local store = ensureBackup()
   local restoring = job.kind == "restore"
-  if not restoring and job.encode == nil then job.encode = store.newEncode(job.plan, job.modelFile) end
+  if not restoring and job.encode == nil then
+    job.encode = store.newEncode(job.plan, job.modelFile, ensureDeleted().note(job.modelFile))
+  end
   if not restoring and not store.encodeStep(job.encode, ENCODE_SLICE) then return end
   -- Before the card: the record of the set-up before this one is the only way back to its lines, and it
   -- is not to be replaced for a write that will not happen.
@@ -857,7 +885,8 @@ function JOB_STAGES.backup(job)
   if restoring then
     saved = store.markState(job.modelFile, "partial")
   else
-    saved = store.saveText(job.modelFile, job.encode.text)
+    local _, refused = recordState(store, job.modelFile)
+    saved = not refused and store.saveText(job.modelFile, job.encode.text)
     job.encode = nil
   end
   if not saved then
@@ -970,12 +999,13 @@ local function stepRecordCheck()
   local store = ensureBackup()
   if ui.recordParse == nil then
     local file = modelFile()
-    local state = store.stateOf(file)
+    local state = recordState(store, file)
     if state == nil or state == "partial" then
       ui.recordChecked = true
       ui.recordOffer = state == "partial"
       if not ui.recordOffer then
         Backup = nil
+        Deleted = nil
         Plan = nil
       end
       return ui.recordOffer
@@ -1684,6 +1714,7 @@ function M.onClose()
   Setup = nil
   Plan = nil
   Backup = nil
+  Deleted = nil
   LoadingOverlay = nil
   Armed = nil
   Env = nil

@@ -289,6 +289,7 @@ function M.storeModelOff(widget)
   local key = ok and type(info) == "table" and Setup.modelOnKey(info.filename) or nil
   if key == nil or section[key] == nil then return true end
   section[key] = nil
+  section[Setup.modelGoneKey(info.filename)] = nil
   section.enabled = false
   -- The suite's own writer, on the table just edited: a tool's writer left on the global after a hosted
   -- visit is bound to the tool's table, which may be another one.
