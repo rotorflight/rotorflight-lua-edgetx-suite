@@ -163,14 +163,20 @@ def render(entries):
 def insert(releases_text, version, blocks):
     """Put `blocks` at the end of the `# version` section, creating it at the top if absent."""
     lines = releases_text.split("\n")
-    header = "# " + version
-    start = next((i for i, line in enumerate(lines) if line.strip() == header), None)
+    start = section_start(lines, version)
     if start is None:
-        return "%s\n\n%s\n%s" % (header, blocks, releases_text)
+        return "# %s\n\n%s\n%s" % (version, blocks, releases_text)
     end = section_end(lines, start)
     head = "\n".join(lines[:end]).rstrip("\n")
     tail = "\n".join(lines[end:])
     return "%s\n\n%s\n%s" % (head, blocks, tail)
+
+
+def section_start(lines, version):
+    """The line of the `# version` header, or None. A header starts its line, as the notes
+    extractor and candidates() read it: indented, the same text belongs to a note."""
+    return next((i for i, line in enumerate(lines)
+                 if line.startswith("# ") and line.rstrip() == "# " + version), None)
 
 
 def section_end(lines, start):
@@ -181,14 +187,14 @@ def section_end(lines, start):
 def candidates(releases_text, version):
     """The release candidates of `version` that have a section of their own, lowest number
     first. A candidate has none itself, and 2.4.0 does not own 2.4.0.1-RC1."""
-    found = re.findall(r"^# (%s-RC(\d+))[ \t]*$" % re.escape(version), releases_text, re.MULTILINE)
+    found = re.findall(r"^# (%s-RC(\d+))[^\S\n]*$" % re.escape(version), releases_text, re.MULTILINE)
     return [name for name, _ in sorted(found, key=lambda m: int(m[1]))]
 
 
 def take_section(releases_text, version):
     """Cut the `# version` section out. Returns the text without it, and its body."""
     lines = releases_text.split("\n")
-    start = next(i for i, line in enumerate(lines) if line.strip() == "# " + version)
+    start = section_start(lines, version)
     end = section_end(lines, start)
     return "\n".join(lines[:start] + lines[end:]), "\n".join(lines[start + 1:end])
 
@@ -204,14 +210,16 @@ def merge(bodies):
             if part.startswith("### "):
                 header, _, text = part[4:].partition("\n")
                 header = header.strip()
+            if header:
+                groups.setdefault(header, [])  # stays without any text too
             if text.strip():
                 groups.setdefault(header, []).append(text.strip("\n"))
     blocks = []
     for header in sorted(groups, key=lambda h: order.index(h) if h in order else -1 if h else -2):
-        text = groups[header][0]
-        for more in groups[header][1:]:
-            text += ("\n" if more.startswith("- ") else "\n\n") + more
-        blocks.append("%s%s\n" % ("### %s\n\n" % header if header else "", text))
+        text = ""
+        for more in groups[header]:
+            text += ("" if not text else "\n" if more.startswith("- ") else "\n\n") + more
+        blocks.append("\n\n".join(part for part in ("### " + header if header else "", text) if part) + "\n")
     return "\n".join(blocks)
 
 
@@ -477,6 +485,23 @@ def self_test():
         expect("candidates are read in the order of their numbers, and a maintainer's own words stay on top",
                release(0, 0)[0] == "# 2.4.0\n\nHello.\n\n### Please test\n\nThis.\n\n"
                                    "### Bug Fixes & Improvements\n\n- nine\n- ten\n\n# 0.2.2\n\n- old\n")
+        reset("# 2.4.0-RC2\n\n### Please test\n\n```\n  # 2.4.0-RC1\n```\n\n"
+              "# 2.4.0-RC1\n\n### Bug Fixes & Improvements\n\n- one\n\n")
+        text, _, after = release(0, 0)
+        expect("an indented version line in a code example is no header of a candidate",
+               text == "# 2.4.0\n\n### Please test\n\n```\n  # 2.4.0-RC1\n```\n\n"
+                       "### Bug Fixes & Improvements\n\n- one\n\n# 0.2.2\n\n- old\n" and after == 0)
+        reset("# 2.4.0-RC1\n\n### Bug Fixes & Improvements\n\n- one\n\n# 0.2.3\n\n```\n  # 2.4.0\n```\n\n")
+        expect("nor is one the header of the final",
+               release(0, 0)[0] == "# 2.4.0\n\n### Bug Fixes & Improvements\n\n- one\n\n"
+                                   "# 0.2.3\n\n```\n  # 2.4.0\n```\n\n# 0.2.2\n\n- old\n")
+        expect("a blank of any kind behind the version changes nothing",
+               candidates("# 2.4.0-RC1\u00a0\n# 2.4.0-RC2 \t\n", "2.4.0") == ["2.4.0-RC1", "2.4.0-RC2"])
+        reset("# 2.4.0-RC2\n\n### Known issues\n\n### Please test\n\nTwo.\n\n"
+              "# 2.4.0-RC1\n\n### Please test\n\n### Bug Fixes & Improvements\n\n- one\n\n")
+        expect("a header without text stays, once",
+               release(0, 0)[0] == "# 2.4.0\n\n### Please test\n\nTwo.\n\n### Known issues\n\n"
+                                   "### Bug Fixes & Improvements\n\n- one\n\n# 0.2.2\n\n- old\n")
         # Three candidates, a final header that is there already, CRLF, and --dry-run first.
         three = ("# 2.4.0-RC3\n\n### Please test\n\nThree.\n\n# 2.4.0-RC2\n\n### Please test\n\nTwo.\n\n"
                  "# 2.4.0-RC1\n\n### Bug Fixes & Improvements\n\n- one\n\n# 0.2.2\n\n- old\n")

@@ -345,12 +345,15 @@ before anything is built.
 
 From candidate to final:
 
-1. Each candidate gets a section of its own with what is new in it: set `RC`, run the collector, commit, tag. A candidate
-   without any new note stops at the tag, so give it one under `release-notes/`.
+1. Each candidate gets a section of its own with what is new in it: set `RC`, run the collector, commit, tag. The
+   tag stops while that section is missing or empty, so a candidate that brings no new note needs one under `release-notes/`.
 2. For the final release set `RC` to 0 and run the collector again, even if no note is pending. It moves the sections of all
    its candidates, and what is still pending, into one section for the final version. Read the result, commit, tag; until
    that is committed, the final's tag stops. If the final gets another number than its candidates, change the number in
    their headers first: the collector only takes over candidates of the same version.
+
+Before the first tag with a fourth number, check that a Rotorflight updater that reads it is released: version 0.1.10 takes
+an installed `2.4.0.1` for `2.4.0` and offers it again.
 
 
 The in-flight trim-routing check compares 12,288 switch masks against the original lookup
