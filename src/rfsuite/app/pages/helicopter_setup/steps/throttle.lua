@@ -21,8 +21,9 @@ return function(w)
   }
   local cards = {}
   -- Taking the range over from the ESC is preselected: until it was done, the calibration stays on offer.
-  if w.data.motor_config.motor_pwm_protocol == 0 and w.rangeChoice ~= "asserted" and w.rangeChoice ~= "esc_link"
-    and w.rangeSource ~= "from_esc" and not w:escRangeOwed() then
+  local calibrating=w.data.motor_config.motor_pwm_protocol == 0 and w.rangeChoice ~= "asserted" and w.rangeChoice ~= "esc_link"
+    and w.rangeSource ~= "from_esc" and not w:escRangeOwed()
+  if calibrating then
     cards[1] = w:cardDef(L.fullThrottleTitle, L.fullThrottleHint, {
       w:check("escBlades", L.bladesRemoved),
       w:button(function() return w.escStage=="full" and L.cancelTest or L.fullThrottle end, function()
@@ -61,10 +62,13 @@ return function(w)
   cards[#cards].meter=function() return math.max(-1,math.min(1,(output()-1000)/500-1)) end
   -- The motor stays off until then, and the card says why. The read builds the cards anew when it succeeds.
   if w:escRangeOwed() then cards[#cards].summary=L.spinReadEsc
-  elseif w:escTakeOpen() and w.data.motor_config.motor_pwm_protocol~=0 then
+  elseif w:escTakeOpen() and not calibrating then
+    local family,way=w:escFamily(),w.rangeChoice
+    if way=="asserted" then cards[#cards].summary=L.rangeManualShort
     -- Values to check are only there where an ESC with such a range was read.
-    local family=w:escFamily()
-    cards[#cards].summary=w.escTake.lost and family and family.range and w.escParams and w.escParams.block and L.rangeChanged or L.spinReadEsc
+    elseif w.escTake.lost and family and family.range and w.escParams and w.escParams.block then cards[#cards].summary=L.rangeChanged
+    elseif way=="from_esc" or way=="esc_link" and w.escRangeExpected then cards[#cards].summary=L.spinReadEsc
+    else cards[#cards].summary=L.rangeChoiceShort end
   -- The range written into the ESC is not there any more, and the calibration is not on offer on this way.
   elseif w.data.motor_config.motor_pwm_protocol==0 and w.rangeChoice=="esc_link" and w.escResultKey=="rangeChanged"
     and not w:rangeConfirmed() then cards[#cards].summary=L.rangeChanged

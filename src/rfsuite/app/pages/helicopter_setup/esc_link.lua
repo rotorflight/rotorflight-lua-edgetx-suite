@@ -67,11 +67,11 @@ function M.attach(w, params, status)
   function w:escProtocolChosen(previous)
     self.escParams, self.escAttempted, self.escResultKey, self.escBusy = nil, nil, nil, nil
     self.rangeSource, self.escRangeExpected = nil, nil
-    -- The flight controller still runs with a range that was taken over: the motor waits until it is proven again or another
-    -- way is chosen, whatever the new protocol can read.
-    local take = self.rangeChoice == "from_esc" and self.escTake
+    -- The flight controller still runs with a range that was taken over: that is not forgotten with the protocol.
+    local take = self.escTake
     if take and (take.saved or take.lost) then self:log("info", "ESC range taken over, to be proven again")
-    else self.rangeChoice, self.escTake = nil, nil end
+    else take, self.escTake = nil, nil end
+    if not take or self.rangeChoice ~= "from_esc" then self.rangeChoice = nil end
     self:escRestoreWiring(previous)
     self:escUseHalfDuplex()
     if not self:escUsesPort() then
@@ -149,10 +149,12 @@ function M.attach(w, params, status)
       and self:escGovernorMode() ~= 4
       and self.data.esc_sensor_config.half_duplex == 1 and self:hasPort(1024)
   end
-  -- A range that was taken over has to be proven with every analog protocol, also where the others ask for no confirmation.
+  -- The flight controller runs with a range that was taken over in this visit. With every analog protocol it has to be proven,
+  -- also where the others ask for no confirmation: by the ESC read again, a write that was verified, or the pilot's own word.
+  -- Another way chosen in step 11, or another telemetry protocol, proves nothing.
   function w:escTakeOpen()
     local take = self.escTake
-    return self.rangeChoice == "from_esc" and take ~= nil and (take.saved ~= nil or take.lost == true)
+    return take ~= nil and (take.saved ~= nil or take.lost == true)
       and self:analogThrottle() and self:escGovernorMode() ~= 4 and not self:rangeConfirmed()
   end
   -- What only the ESC telemetry step needs is loaded with its first use there, not with every visit.
