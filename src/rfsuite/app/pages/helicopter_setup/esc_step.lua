@@ -209,7 +209,8 @@ return function(params, status)
       w.escResultKey = err and "escLinkFailure" or nil
       -- Written into another ESC, or one that was changed since: unproven again. So is every range behind a read that failed.
       if block then
-        if giveBack(w, before, block) and before ~= "from_esc" then w.escResultKey = "rangeChanged" end
+        -- Known to be gone: asking for a battery cycle to bring it back would never end.
+        if giveBack(w, before, block) and before ~= "from_esc" then w.escResultKey, w.rangeNeedsVerification = "rangeChanged", nil end
         if before ~= "from_esc" then w:escTakenHolds(block) end
       end
       if block and w.rangeChoice == "esc_link" and w.escRangeExpected and w.rangeNeedsVerification then

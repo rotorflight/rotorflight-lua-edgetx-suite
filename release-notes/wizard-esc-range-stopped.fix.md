@@ -1,1 +1,0 @@
-- **A throttle range taken over from the ESC no longer counts as confirmed when the radio cuts the script off, and is kept when another ESC answers late (`app/pages/helicopter_setup`)**

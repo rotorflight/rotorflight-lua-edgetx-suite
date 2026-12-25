@@ -6898,6 +6898,27 @@ return function(h)
       eq(#bad,0,tag.."another range never counts as proven (first "..tostring(bad[1])..")")
       eq(#stuck,0,tag.."the same range is proven by the next read (first "..tostring(stuck[1])..")")
     end end
+    -- A range written into the ESC that is not there any more behind a restart: no battery cycle is asked for that could
+    -- never bring it back, and another way frees the motor.
+    for _,throttle in ipairs({0,1}) do
+      local w,tag=taken(throttle,"written");tag=tag.."the ESC changed before a restart: "
+      open(w,11);local data=yge.parse(block);data.stick_zero_us=1200;block=yge.buildWritePayload(data)
+      check(restart(w),tag.."control: restarted");run(w,900)
+      check(w.escParams.block~=nil and not w.escParams.changes and w.escResultKey=="rangeChanged",tag.."named, and no battery cycle asked for")
+      check(findCard(w.cards,L.escRestartTitle)==nil and w.validate(),tag.."the step can be left")
+      check(route(w,L.rangeManual),tag.."control: by hand");rowOf(w,L.rangeConfirm).set(2);check(open(w,12) and turns(w),tag.."by hand frees the motor")
+    end
+    -- The choice of the YGE itself is stopped, then the Hobbywing V5 answers: ignored as well, and the wizard is free again.
+    do
+      local w,tag=taken(0,"taken");tag=tag.."the choice stopped, then a Hobbywing V5 answers: "
+      open(w,9);telemetry(w,3);w:save(function() w:navigate(10,1) end);runTo(w);restart(w);open(w,11);w.checks.blades=true;w:reboot()
+      check(runTo(w,function() return w.escBusy and w.cards and w.cards[2] and not w.transition end),tag.."control: the V5 is being read")
+      local yges;for i,e in ipairs(w:telemetryProtocols()) do if e[1]==9 then yges=i end end
+      local row,params=w.cards[2].rows[1],w.escParams;local at=0
+      repeat at=at+1;w.data.esc_sensor_config.protocol=3;w.dirty,w.rebootPending={},nil;stopped(at,function() row.set(yges) end) until w.data.esc_sensor_config.protocol==9 or at>3000
+      check(w.escParams==params and w.escBusy and w.escTake.saved~=nil,tag.."control: stopped right behind the protocol")
+      run(w,300);check(w.escTake.saved~=nil and w.escTake.lost==nil,tag.."the range is not doubted");check(not w.escBusy,tag.."the step can be left")
+    end
     -- A Hobbywing V5 answers when the YGE has been chosen again already: its block says nothing about the YGE's range.
     for _,throttle in ipairs({0,1}) do
       local w,tag=taken(throttle,"taken");tag=tag.."a late answer of a Hobbywing V5: "
