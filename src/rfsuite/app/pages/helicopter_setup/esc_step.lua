@@ -63,14 +63,22 @@ return function(params, status)
     w.rangeSource = nil
     return before
   end
+  -- The pilot's word was given beside what the ESC showed then, or without a reading. A later one that shows another range
+  -- asks him anew.
+  local function askAgain(w, block)
+    local family, word, motor = w:escFamily(), w.rangeWord, w.data.motor_config
+    if w.rangeSource ~= "asserted" or not word or not family or not params.hasRange(family, block) then return end
+    local zero, span = word.zero or motor.minthrottle, word.span or motor.maxthrottle - motor.minthrottle
+    if block[family.range.zero] ~= zero or block[family.range.span] ~= span then w.rangeSource, w.rangeWord = nil, nil end
+  end
   -- What to say then: a range the ESC was never seen to hold has not changed, it never arrived.
   local function goneKey(w) return w.rangeChoice == "esc_link" and w.rangeSent and "escRangeFcOnly" or "rangeChanged" end
   -- True where the block shows that the range does not stand there. fresh: this block was read just now.
   local function giveBack(w, before, block, fresh)
     if before == "from_esc" then w:escTakenHolds(block); return not w.rangeSource end
     if w.rangeChoice ~= "esc_link" or not w.escRangeExpected then return false end
-    if writtenHeld(w, block) and not w.dirty.motor_config then
-      if before or fresh then w.rangeSource, w.rangeSent = "esc_link", nil end
+    if writtenHeld(w, block) then
+      if (before or fresh) and not w.dirty.motor_config then w.rangeSource, w.rangeSent = "esc_link", nil end
       return false
     end
     -- Not asked for again and again: it has to be written once more. rangeOther: it had been there, and is another one now.
@@ -79,6 +87,7 @@ return function(params, status)
   end
   function S.escResult(w, block, err)
     local last, before = block or w.escParams and w.escParams.block
+    askAgain(w, block)
     -- Also where no block came: an ESC that does not answer proves nothing.
     if w.escOperation ~= "take" and w.escOperation ~= "range" then before = setAside(w) end
     w.escBusy, w.escOwedAt = nil, getTime()
@@ -204,6 +213,7 @@ return function(params, status)
     w.escParams:read(function(block, err)
       -- Another telemetry protocol was chosen meanwhile: this answer is about the ESC of the one before.
       if w:escFamily() ~= asked.family or w.escParams ~= asked then w.escBusy = nil; return end
+      askAgain(w, block)
       local before = setAside(w)
       w.escBusy = nil
       if err then w:log("warn", "ESC read failed: %s", err) end
@@ -322,8 +332,10 @@ return function(params, status)
         confirm.get = function() return w.rangeSource == "asserted" and w:rangeConfirmed() and 2 or 1 end
         confirm.set = function(value)
           set(value)
-          local motor = w.data.motor_config
-          w.rangeWord = value == 2 and { stop = motor.mincommand, min = motor.minthrottle, max = motor.maxthrottle } or nil
+          local motor, shown = w.data.motor_config, w.escParams and w.escParams.block
+          if not (family and params.hasRange(family, shown)) then shown = nil end
+          w.rangeWord = value == 2 and { stop = motor.mincommand, min = motor.minthrottle, max = motor.maxthrottle,
+            zero = shown and shown[family.range.zero], span = shown and shown[family.range.span] } or nil
           w.rangeSource = value == 2 and "asserted" or nil
         end
         add(L.throttleRange,L.rangeManualHelp,{confirm},L.rangeConfirm)

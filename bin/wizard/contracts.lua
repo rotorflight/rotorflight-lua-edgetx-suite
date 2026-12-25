@@ -7081,6 +7081,22 @@ return function(h)
         end
         way("nothing taken over, verified, then the ESC "..later,later=="asks for its restart and keeps it")
       end
+      -- His word is given beside what the ESC showed then. A later reading that shows another range asks him anew.
+      for _,then_ in ipairs({"the ESC is read and shows the same","the ESC is read and shows another range","the ESC restarts and shows the old range","the ESC, silent until then, shows another range"}) do
+        w=begin(throttle);local shown=block;open(w,11);choose(L.rangeLink);w.escRangeDraft={minthrottle=1200,maxthrottle=1900};w:useEscRange();run(w,540);restart(w);run(w,540);open(w,11)
+        if then_=="the ESC, silent until then, shows another range" then sleep(true);restart(w);open(w,11) end
+        choose(L.rangeManual);rowOf(w,L.rangeConfirm).set(2);check(w:rangeConfirmed(),name("control: confirmed"))
+        if then_~="the ESC is read and shows the same" then block=shown end
+        if then_=="the ESC restarts and shows the old range" then
+          w.escSignature=255;w:tick();w.escSignature=nil;run(w,300);open(w,11);rowOf(w,L.escBatteryCycle).set(2);rowOf(w,L.escVerify).press();run(w,540)
+        else sleep(false);open(w,11);w:readEsc();run(w,540) end
+        local same=then_=="the ESC is read and shows the same";way("by hand confirmed, then "..then_,same,L.rangeManualShort)
+        if not same then open(w,11);rowOf(w,L.rangeConfirm).set(2);open(w,11);w:readEsc();run(w,540);check(open(w,12) and turns(w),name(then_..": confirmed anew beside it, it stands")) end
+      end
+      -- Neither unsaved values of the flight controller nor a block from before prove a written range.
+      w=begin(throttle);open(w,11);choose(L.rangeLink);w.escRangeDraft={minthrottle=1200,maxthrottle=1900};w:useEscRange();run(w,540);restart(w);run(w,540);open(w,11);run(w,540)
+      check(w.rangeSource=="esc_link",name("control: verified"));w:touch("motor_config");w:readEsc();run(w,60);check(w.rangeSource==nil,name("unsaved values prove nothing"))
+      w.dirty.motor_config=nil;w.escOperation="mode";w:escResult(nil,nil);check(w.rangeSource==nil,name("nor does a block from before"));w:readEsc();run(w,60);check(w.rangeSource=="esc_link",name("control: a new reading does"))
       -- A write that was dropped before it reached the flight controller changes nothing.
       w=begin(throttle);open(w,11);choose(L.rangeLink);w.escRangeDraft={minthrottle=1200,maxthrottle=1900};h.setFailCommand(217);w:useEscRange();run(w,540);h.setFailCommand(nil);restart(w);open(w,11);run(w,540)
       eq(w.data.motor_config.minthrottle~=1200,true,name("control: the flight controller was not written"));way("nothing taken over, a write that never began, as ever",not pwm)
