@@ -1,0 +1,1 @@
+- **A new model no longer gets a deleted model's in-flight tuning restore or its switched-on tuning (`settings/dashboard/inflight`)** (#1457)

@@ -11,6 +11,9 @@
 -- middle leaves a record that says so. Its restore is offered whatever the model looks like, and the
 -- page refuses a further set-up until it has run: the model that set-up would read is the damaged one.
 --
+-- EdgeTX gives a deleted model's file name to a later one. So a record carries a note that tells whether its
+-- model was deleted since (lib/deleted_model.lua); the page asks for it before it offers or refuses anything.
+--
 -- Loaded for the job that needs it and released with the page; nothing of it stays resident.
 
 local M = {}
@@ -105,12 +108,13 @@ local function encodeWritten(line)
 end
 
 --- The text of a record for a plan about to be carried out, in slices: every field of every line it
--- replaces does not fit beside a widget pass in one call.
-function M.newEncode(plan, modelFile)
+-- replaces does not fit beside a widget pass in one call. `note` is lib/deleted_model.lua's, or nil.
+function M.newEncode(plan, modelFile, note)
   local enc = {
     plan = plan, done = false, channel = 1, line = 0, tail = false,
     lines = { VERSION_LINE, "state" .. SEP .. "partial", "model" .. SEP .. clean(modelFile) }
   }
+  if note then enc.lines[#enc.lines + 1] = joined("deleted", note) end
   return enc
 end
 
@@ -212,9 +216,19 @@ function M.saveText(modelFile, text)
   return rename(temporary, path) == 0 and readAll(path) == text
 end
 
+-- The text with another note in the place of its own. Notes are of one length, so the record's count of its bytes stays
+-- right. Unchanged where it has none, or there is none to put in.
+local NOTE_HEAD = "\ndeleted" .. SEP
+local function withNote(text, note)
+  local at, stop = string.find(text, NOTE_HEAD .. "[^\n]+\n")
+  if at == nil or type(note) ~= "string" or #note ~= stop - at - #NOTE_HEAD then return text end
+  return string.sub(text, 1, at + #NOTE_HEAD - 1) .. note .. string.sub(text, stop)
+end
+
 --- Change a record's state, leaving the rest as it is. Answers false where there is no record or it
--- could not be written; the old one stands then, or its whole copy under the temporary name.
-function M.markState(modelFile, state)
+-- could not be written; the old one stands then, or its whole copy under the temporary name. With `note` the
+-- record's note goes with it in the same write.
+function M.markState(modelFile, state, note)
   local path = M.path(modelFile)
   local text = path and readRecord(path) or nil
   if text == nil then return false end
@@ -222,7 +236,37 @@ function M.markState(modelFile, state)
   if string.sub(text, 1, #head) ~= head then return false end
   local stop = string.find(text, "\n", #head + 1, true)
   if stop == nil then return false end
-  return M.saveText(modelFile, head .. state .. string.sub(text, stop))
+  return M.saveText(modelFile, head .. state .. withNote(string.sub(text, stop), note))
+end
+
+--- The note a record was written with, or nil: no record, one from before the note, or no answer from the card then.
+function M.noteOf(modelFile)
+  local path = M.path(modelFile)
+  local text = path and readRecord(path) or nil
+  return text and string.match(text, "\ndeleted\t([^\n]+)\n") or nil
+end
+
+--- Put another note in its place.
+function M.renewNote(modelFile, note)
+  local path = M.path(modelFile)
+  local text = path and readRecord(path) or nil
+  if text == nil then return false end
+  local renewed = withNote(text, note)
+  return renewed == text and M.noteOf(modelFile) == note or M.saveText(modelFile, renewed)
+end
+
+--- Put a deleted model's record aside before the next one takes its place. It stays on the card, for a pilot who
+-- brings that model back. One is kept per model file.
+function M.setAside(modelFile)
+  local path = M.path(modelFile)
+  local text = path and readRecord(path) or nil
+  if text == nil then return true end
+  if type(rename) ~= "function" or type(del) ~= "function" then return false end
+  local aside = path .. ".deleted"
+  -- The whole record can stand under its temporary name alone; see readRecord.
+  local from = readAll(path) == text and path or path .. ".tmp"
+  if readAll(aside) ~= nil and del(aside) ~= 0 then return false end
+  return rename(from, aside) == 0 and readAll(aside) == text
 end
 
 --- Forget the record. The set-up it belongs to has been put back.
