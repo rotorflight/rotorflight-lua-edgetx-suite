@@ -358,7 +358,8 @@ local function finish(widget, reason, outcome)
   -- through its closing sequence has released them already, and this finds nothing to do.
   local home = host.home
   if type(home) == "table" and type(home.releasePages) == "function" then
-    callInWidgetContext(home.releasePages)
+    -- Stopped part way (the instruction limit), it is called again at once: nobody can let the pages go after this.
+    if not callInWidgetContext(home.releasePages) then callInWidgetContext(home.releasePages) end
   end
 
   leaveSave()

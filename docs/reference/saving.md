@@ -349,7 +349,8 @@ release harms none:
   down is sent once the flight controller has given its id, in the order it was asked for. That is the
   rollback of a trial value and the release of an override from a page the lost link closed, and the
   restart of a save that had stored its settings just before. What was already on its way when the link
-  went is dropped: a save that was still writing has failed.
+  went is dropped: a save that was still writing has failed. A rollback or a release that was on its way,
+  because the page was left or the override switched off just before, is not dropped but sent again.
 - **Another flight controller is there,** or no id arrives in time: what was waiting is dropped. If another
   flight controller has answered, or the link goes again without an id, a page still open from before
   is refused its Save with a notice, also when the first one is back; open it again before saving.
@@ -922,6 +923,9 @@ the page releases the override and says that it has ended; it is never switched 
 firmware knows such a time is asked each time an override is switched on, as the setup assistant does
 (`lib/override_timeout.lua`), because the API version does not tell. Firmware without it gets one write per
 input, as before, and holds until it is released or restarted. The motor override has always ended by itself.
+
+A page hands its outputs back as it closes. Where the radio's instruction limit stops that, it is done once more in
+the same pass (`app/pages/init.lua`, `ui/home.lua`, `widgets/dashboard/tool_host.lua`).
 
 ## Scope
 

@@ -115,6 +115,29 @@ function M.new(opts)
   }, Override)
 end
 
+-- What lets go has to arrive: a release, and the values that are taken back. Where the link falls before they are out, the queue
+-- drops them with everything else of that link (Queue:dropBefore) and tells it here, and they are put in once more. They then
+-- wait for the same flight controller; another one does not get them. Not where the queue is emptied for an armed model.
+local function throughLoss(message)
+  local failed = message.errorHandler
+  message.errorHandler = function(dropped, reason)
+    local runtime = _G.__rfsuite_msp_runtime_module
+    local state = runtime and runtime.getState and runtime.getState()
+    if reason ~= "cleared" or not state or not state.queue or state.lastConnected == true then
+      if failed then return failed(dropped, reason) end
+      return
+    end
+    local again = {}
+    for key, value in pairs(dropped) do
+      if string.sub(key, 1, 2) ~= "__" then again[key] = value end
+    end
+    again.forLink = dropped.__for
+    state.queue:add(again)
+    log("debug", "lost with the link, put in again: command %s", tostring(again.command))
+  end
+  return message
+end
+
 -- One write for input number `at`. `sendIf` guards a value that is switched on or renewed; without one the value is the release,
 -- which carries no time on any firmware.
 local function queueInput(self, at, value, sendIf, inFront)
@@ -135,7 +158,7 @@ local function queueInput(self, at, value, sendIf, inFront)
       self.resumeAt = now + (now - held[at])
     end
   }
-  if not sendIf then return gate.queueSessionRelease(identity, message) end
+  if not sendIf then return gate.queueSessionRelease(identity, throughLoss(message)) end
   if not gate.queueSessionWrite(identity, message, inFront) then return false end
   if timed then self.out = message end
   return true
@@ -516,7 +539,7 @@ function Override:leave(closing, unstored)
     self:rollback(function(record)
       local queue = queueNow()
       if not queue then return false end
-      page.spec.send(queue, record)
+      page.spec.send({ add = function(_, message) return queue:add(throughLoss(message)) end }, record)
       sent = true
       return true
     end)

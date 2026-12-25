@@ -44,7 +44,7 @@
       "msp-write-descriptor": 1
     },
     "src/rfsuite/app/pages/lib/live_override.lua": {
-      "msp-queue-argument-review": 1,
+      "msp-queue-argument-review": 3,
       "msp-write-descriptor": 3
     },
     "src/rfsuite/app/pages/settings/audio/events/category_page.lua": {
