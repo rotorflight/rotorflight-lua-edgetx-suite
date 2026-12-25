@@ -105,6 +105,8 @@ return function(params, status)
       w.rangeSource = nil
       -- The flight controller is saved before the ESC is written; say so when only it took the values.
       if w.escFcWritten and err ~= "restart" and err ~= "mismatch" then w.escResultKey = "escRangeFcOnly" end
+      -- The wizard itself has put them out of step: as open as a range that was taken over and does not hold.
+      if w.escFcWritten and err == "not_written" then w.escTake = w.escTake or {}; w.escTake.lost = true end
     end
     if not err and take then
       w.rangeSource, w.escResultKey = "from_esc", "rangeTaken"
@@ -330,7 +332,7 @@ return function(params, status)
         confirm.set = function(value)
           set(value)
           local motor = w.data.motor_config
-          w.rangeWord = value == 2 and { min = motor.minthrottle, max = motor.maxthrottle } or nil
+          w.rangeWord = value == 2 and { stop = motor.mincommand, min = motor.minthrottle, max = motor.maxthrottle } or nil
           w.rangeSource = value == 2 and "asserted" or nil
         end
         add(L.throttleRange,L.rangeManualHelp,{confirm},L.rangeConfirm)

@@ -61,7 +61,8 @@ return function(w)
   cards[#cards + 1] = w:cardDef(L.throttle, L.spinHint, rows, nil, "heliBladesOff")
   cards[#cards].meter=function() return math.max(-1,math.min(1,(output()-1000)/500-1)) end
   -- The motor stays off until then, and the card says why. The read builds the cards anew when it succeeds.
-  if w:escRangeOwed() then cards[#cards].summary=L.spinReadEsc
+  if w.escParams and w.escParams.changes then cards[#cards].summary=L.escRestart
+  elseif w:escRangeOwed() then cards[#cards].summary=L.spinReadEsc
   elseif not calibrating and (w:escTakeOpen() or w.data.motor_config.motor_pwm_protocol==0 and not w:rangeConfirmed()) then
     local family,way,take=w:escFamily(),w.rangeChoice,w.escTake
     if way=="asserted" then cards[#cards].summary=L.rangeManualShort

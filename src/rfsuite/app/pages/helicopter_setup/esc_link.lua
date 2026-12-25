@@ -140,7 +140,8 @@ function M.attach(w, params, status)
   function w:rangeConfirmed()
     local source, motor, word = self.rangeSource, self.data.motor_config, self.rangeWord
     return self.calibratedEsc
-      or source == "asserted" and word ~= nil and word.min == motor.minthrottle and word.max == motor.maxthrottle
+      or source == "asserted" and word ~= nil and word.stop == motor.mincommand and word.min == motor.minthrottle
+        and word.max == motor.maxthrottle
       or source == "esc_link" or source == "from_esc"
   end
   -- Step 12 has the battery taken off to connect the motor, and all is read anew behind it: a range that was taken over

@@ -6694,7 +6694,7 @@ return function(h)
       local w=world();settle(w);w.returnToSuite=true;return w
     end
     local function run(w,n) for _=1,n do w:tick();h.pump();h.advance(1) end end
-    local function open(w,at) w.preparationStep=nil;w:navigate(at,1);local there=runTo(w);w.bladesOff=true;run(w,900);return there and w.step==at end
+    local function open(w,at) w.preparationStep=nil;w:navigate(at,1);local there=runTo(w);w.bladesOff=true;run(w,540);return there and w.step==at end
     local function restart(w) w.checks.blades,w.checks.unplugged=true,true;w:reboot();local done=runTo(w);w.bladesOff=true;return done and not w.rebootPending end
     local function rowOf(w,label) for _,card in ipairs(w.cards) do for _,row in ipairs(card.rows) do if row.label==label then return row end end end end
     local function route(w,label) local row=rowOf(w,L.rangeQuestion);for i,v in ipairs(row and row.values or {}) do if v==label then row.set(i);runTo(w);return true end end end
@@ -6711,7 +6711,7 @@ return function(h)
       if way=="written" then
         check(route(w,L.rangeLink),tag.."control: the way is offered");w.escRangeDraft={minthrottle=1110,maxthrottle=1900};w:useEscRange()
       else rowOf(w,L.rangeUse).press() end
-      runTo(w);check(restart(w),tag.."control: saved and restarted");run(w,900)
+      runTo(w);check(restart(w),tag.."control: saved and restarted");run(w,540)
       eq(w.rangeSource,way=="written" and "esc_link" or "from_esc",tag.."control: confirmed behind the restart")
       check(open(w,12) and turns(w),tag.."control: the motor turns");return w,tag
     end
@@ -6743,7 +6743,7 @@ return function(h)
         w.preparationStep=nil;w:navigate(12,1);runTo(w,function() return w.step==12 and w.cards and w.ready and not w.buildRequested end);w.bladesOff=true
         local on=w:canSpin(0)
         check(not on,tag.."no motor before the range was proven again")
-        if way=="taken" then run(w,900);check(w.rangeSource=="from_esc" and turns(w),tag.."step 12 reads the same ESC by itself: free") end
+        if way=="taken" then run(w,540);check(w.rangeSource=="from_esc" and turns(w),tag.."step 12 reads the same ESC by itself: free") end
       end
       if throttle<2 then
       -- Changed, stored, and changed back: the ESC tells whether it is still that range.
@@ -6777,7 +6777,7 @@ return function(h)
       end
       -- Pressed again and that press failed, then another protocol: no values are left to look at, so the card sends to step 11.
       local w,tag=taken(throttle,"taken");tag=tag.."a second press failed: ";open(w,11)
-      h.setFailCommand(217);rowOf(w,L.rangeUse).press();run(w,900);h.setFailCommand(nil);check(w.escTake.lost==true,tag.."control: unproven")
+      h.setFailCommand(217);rowOf(w,L.rangeUse).press();run(w,540);h.setFailCommand(nil);check(w.escTake.lost==true,tag.."control: unproven")
       check(open(w,9) and telemetry(w,0),tag.."control: chosen");w:save(function() w:navigate(10,1) end);runTo(w);restart(w);open(w,12)
       check(not turns(w),tag.."locked");if throttle>0 then eq(spinLine(w),L.spinReadEsc,tag.."and what to do") end
       check(open(w,9) and telemetry(w,9),tag.."control: back");rowOf(w,L.port).set(2);runTo(w);w:save(function() w:navigate(10,1) end);runTo(w);restart(w)
@@ -6797,9 +6797,9 @@ return function(h)
       open(w,11)
       -- Step 11 is open and has read the ESC already.
       if when=="before" then local data=yge.parse(block);data.stick_zero_us=zero;block=yge.buildWritePayload(data) end
-      rowOf(w,L.escSetMode).press();run(w,900);check(late~=nil and w.escParams.changes~=nil and w.escResultKey=="escRestart",tag.."written, and the battery cycle is what is asked for")
+      rowOf(w,L.escSetMode).press();run(w,540);check(late~=nil and w.escParams.changes~=nil and w.escResultKey=="escRestart",tag.."written, and the battery cycle is what is asked for")
       local data=yge.parse(late);data.stick_zero_us=zero;block=yge.buildWritePayload(data)
-      runTo(w);rowOf(w,L.escBatteryCycle).set(2);rowOf(w,L.escVerify).press();run(w,900);check(w.escParams.changes==nil,tag.."control: the mode is confirmed")
+      runTo(w);rowOf(w,L.escBatteryCycle).set(2);rowOf(w,L.escVerify).press();run(w,540);check(w.escParams.changes==nil,tag.."control: the mode is confirmed")
       for _,look in ipairs({"at once","looked at step 11 again"}) do
         if look~="at once" then w:enterNewVisit(11);w.preparationStep,w.preparationCard=nil,nil;open(w,11) end
         open(w,12);local on=turns(w);local text=tag..look..": "
@@ -6820,14 +6820,14 @@ return function(h)
       local apply,send=w.applyEdit,nil;w.applyEdit=function(_,go) send=go end;rowOf(w,L.escSetMode).press();run(w,300)
       w.applyEdit=apply;w.buildRequested=true;run(w,20)
       check(send~=nil and late==nil and w.escBusy and w.escTake.zero==1200,tag.."control: read and built, not written yet")
-      send();run(w,900);block=late;runTo(w);rowOf(w,L.escBatteryCycle).set(2);rowOf(w,L.escVerify).press();run(w,900)
+      send();run(w,540);block=late;runTo(w);rowOf(w,L.escBatteryCycle).set(2);rowOf(w,L.escVerify).press();run(w,540)
       open(w,12);check(not turns(w),tag.."the motor stays locked")
     end
     -- The range in the ESC changed and the mode write was dropped behind its first read: that read counts, too.
     for _,way in ipairs({"taken","written"}) do
       local w,tag=taken(0,way);tag=tag.."mode write dropped: ";open(w,11)
       local data=yge.parse(block);data.stick_zero_us=1200;block=yge.buildWritePayload(data)
-      local apply=w.applyEdit;w.applyEdit=function(_,_,dropped) dropped() end;rowOf(w,L.escSetMode).press();run(w,900);w.applyEdit=apply
+      local apply=w.applyEdit;w.applyEdit=function(_,_,dropped) dropped() end;rowOf(w,L.escSetMode).press();run(w,540);w.applyEdit=apply
       check(w.escParams.block and w.escParams.block.stick_zero_us==1200 and not w.escParams.changes,tag.."control: read and not written")
       open(w,12);check(not turns(w),tag.."the motor stays locked")
     end
@@ -6905,7 +6905,7 @@ return function(h)
     for _,throttle in ipairs({0,1}) do
       local w,tag=taken(throttle,"written");tag=tag.."the ESC changed before a restart: "
       open(w,11);local data=yge.parse(block);data.stick_zero_us=1200;block=yge.buildWritePayload(data)
-      check(restart(w),tag.."control: restarted");run(w,900)
+      check(restart(w),tag.."control: restarted");run(w,540)
       check(w.escParams.block~=nil and not w.escParams.changes and w.escResultKey=="rangeChanged",tag.."named, and no battery cycle asked for")
       check(findCard(w.cards,L.escRestartTitle)==nil and w.validate(),tag.."the step can be left")
       check(route(w,L.rangeManual),tag.."control: by hand");rowOf(w,L.rangeConfirm).set(2);check(open(w,12) and turns(w),tag.."by hand frees the motor")
@@ -6946,7 +6946,7 @@ return function(h)
           check(said~=nil or findCard(w.cards,L.fullThrottleTitle)~=nil,name(text)..": not locked in silence")
         end
       end
-      local function sleep(on) asleep=on;w.motorTelemetryAt=nil;w.data.motor_telemetry=nil;run(w,900) end
+      local function sleep(on) asleep=on;w.motorTelemetryAt=nil;w.data.motor_telemetry=nil;run(w,540) end
       local function anew() open(w,11);sleep(true);check(restart(w),name("control: restarted"));run(w,300) end
       local function choose(label) open(w,11);check(route(w,label),name("control: "..label)) end
       local function save(at) w:save(function() w:navigate(at,1) end);runTo(w);check(restart(w),name("control: saved and restarted")) end
@@ -6981,31 +6981,60 @@ return function(h)
       open(w,11);local data=yge.parse(block);data.stick_zero_us=1200;block=yge.buildWritePayload(data);restart(w);way("the ESC holds another range",false)
       choose(L.rangeManual);way("another range, by hand chosen, not confirmed",false,L.rangeManualShort)
       choose(L.rangeLink);way("another range, write chosen, nothing written",false)
-      open(w,11);w.escRangeDraft={minthrottle=1110,maxthrottle=1900};h.setFailCommand(218);w:useEscRange();run(w,900);h.setFailCommand(nil)
+      open(w,11);w.escRangeDraft={minthrottle=1110,maxthrottle=1900};h.setFailCommand(218);w:useEscRange();run(w,540);h.setFailCommand(nil)
       check(not w.validate() and not w:canSpin(0),name("the write was lost: step 11 asks for the battery cycle first"));restart(w);way("the write lost, then a restart",false)
-      open(w,11);rowOf(w,L.escBatteryCycle).set(2);rowOf(w,L.escVerify).press();run(w,900);runTo(w)
+      open(w,11);rowOf(w,L.escBatteryCycle).set(2);rowOf(w,L.escVerify).press();run(w,540);runTo(w)
       check(w.validate() and findCard(w.cards,L.escRestartTitle)==nil and w.escResultKey=="escRangeFcOnly",name("behind it the wizard says that the ESC has no new range"));way("the write lost, battery cycle done",false)
       choose(L.rangeManual);rowOf(w,L.rangeConfirm).set(2);way("the write lost, then by hand confirmed",true)
       choose(L.rangeLink);way("confirmed by hand, then another way chosen",false)
-      open(w,11);w.escRangeDraft={minthrottle=1110,maxthrottle=1900};w:useEscRange();run(w,900);restart(w);run(w,900);way("written again and verified",true)
-      anew();way("written and verified, then a restart without the ESC",false)
-      sleep(false);open(w,11);run(w,900);way("the ESC answers and holds what was written",true)
+      open(w,11);w.escRangeDraft={minthrottle=1110,maxthrottle=1900};w:useEscRange();run(w,540);restart(w);run(w,540);way("written again and verified",true)
+      anew();way("written and verified, then a restart without the ESC",false,L.spinReadEsc)
+      sleep(false);open(w,11);run(w,540);way("the ESC answers and holds what was written",true)
       choose(L.rangeManual);way("written and proven, then by hand chosen",false,L.rangeManualShort)
       -- The pilot's word is for the values the flight controller holds then. A take-over whose save failed, Retry, by hand
       -- confirmed, and Discard brings other ones back.
       choose(L.rangeTake);way("taking over chosen again behind another range, not pressed",false)
-      open(w,11);rowOf(w,L.rangeUse).press();run(w,900);restart(w);run(w,900);way("pressed, and read again behind the restart",true)
-      open(w,11);w.escTake.min=1200;h.setFailCommand(250);w:takeEscRange();run(w,900);h.setFailCommand(nil)
+      open(w,11);rowOf(w,L.rangeUse).press();run(w,540);restart(w);run(w,540);way("pressed, and read again behind the restart",true)
+      open(w,11);w.escTake.min=1200;h.setFailCommand(250);w:takeEscRange();run(w,540);h.setFailCommand(nil)
       check(w.error~=nil,name("control: the save failed"));w:retry();runTo(w);choose(L.rangeManual);rowOf(w,L.rangeConfirm).set(2)
       eq(w.data.motor_config.minthrottle,1200,name("control: confirmed for 1200"));w.confirmExit,w.backTarget=true,10;w:resolveExit(false);runTo(w)
       eq(w.data.motor_config.minthrottle,1110,name("control: 1110 is back"));way("confirmed by hand, then other values by a discard",false,L.rangeManualShort)
       open(w,11);eq(rowOf(w,L.rangeConfirm).get(),1,name("and the question is open again"));rowOf(w,L.rangeConfirm).set(2);way("confirmed by hand for these values",true)
+      -- Each of the three pulses belongs to his word, and Finish does not name a confirmation that no longer counts.
+      local m=w.data.motor_config
+      for _,key in ipairs({"mincommand","minthrottle","maxthrottle"}) do
+        m[key]=m[key]+1;check(not w:canSpin(0),name("his word is not for another "..key));m[key]=m[key]-1;check(w:canSpin(0),name("control: "..key.." as confirmed"))
+      end
+      m.maxthrottle=m.maxthrottle+1;local summary=step(w,"finish");eq(summary[#summary].rows[1].get(),L.unknown,name("Finish does not say confirmed"));m.maxthrottle=m.maxthrottle-1
+      summary=step(w,"finish");eq(summary[#summary].rows[1].get(),L.rangeByPilot,name("control: Finish says confirmed"));open(w,12)
       -- Taken over again, and that fails: the ESC has reported nothing else.
-      choose(L.rangeTake);h.setFailCommand(250);w:takeEscRange();run(w,900);h.setFailCommand(nil);w:retry();runTo(w);restart(w);run(w,900);way("taken over again, the save failed",false)
+      choose(L.rangeTake);h.setFailCommand(250);w:takeEscRange();run(w,540);h.setFailCommand(nil);w:retry();runTo(w);restart(w);run(w,540);way("taken over again, the save failed",false)
       check(pwm or spinLine(w)~=L.rangeChanged,name("no other range is claimed"))
-      choose(L.rangeTake);rowOf(w,L.rangeUse).press();run(w,900);restart(w);run(w,900);way("taken over once more",true)
-      open(w,11);run(w,900);h.setFailCommand(217);w:setEscMode(1);run(w,900);check(w.rangeSource==nil,name("a read that fails in front of a mode write proves nothing"));h.setFailCommand(nil)
+      choose(L.rangeTake);rowOf(w,L.rangeUse).press();run(w,540);restart(w);run(w,540);way("taken over once more",true)
+      open(w,11);run(w,540);h.setFailCommand(217);w:setEscMode(1);run(w,540);check(w.rangeSource==nil,name("a read that fails in front of a mode write proves nothing"));h.setFailCommand(nil)
       way("behind it the ESC answers again",true)
+      -- Other values in the flight controller, the same ones in the ESC.
+      motor[1],motor[2]=1120&255,1120>>8;open(w,11);restart(w);run(w,540);way("the flight controller holds other values",false)
+      check(pwm or spinLine(w)~=L.rangeChanged,name("and the ESC is not blamed"))
+      choose(L.rangeTake);rowOf(w,L.rangeUse).press();run(w,540);restart(w);run(w,540);way("taken over behind it",true)
+      -- The ESC takes a write, shows it only behind a battery cycle that the pilot skips, and then asks for its restart itself.
+      local shown,pending=block,nil;h.fixtures[218]=function(p) pending=p.payload;return {} end
+      choose(L.rangeLink);w.escRangeDraft={minthrottle=1200,maxthrottle=1900};w:useEscRange();run(w,540);restart(w);open(w,11)
+      rowOf(w,L.escBatteryCycle).set(2);rowOf(w,L.escVerify).press();run(w,540);way("written, the battery cycle skipped",false)
+      choose(L.rangeTake);rowOf(w,L.rangeUse).press();run(w,540);restart(w);run(w,540);open(w,11);w.escSignature=255;w:tick();w.escSignature=nil;run(w,300)
+      way("taken over again, then the ESC asks for its restart",false,L.escRestart)
+      block=pending;open(w,11);rowOf(w,L.escBatteryCycle).set(2);rowOf(w,L.escVerify).press();run(w,540);way("and behind it the ESC holds the range written before",false)
+      h.fixtures[218]=function(p) block=p.payload;return {} end
+      choose(L.rangeTake);rowOf(w,L.rangeUse).press();run(w,540);restart(w);run(w,540);way("that one taken over",true)
+      -- A mode that never arrived is said as such.
+      open(w,11);h.fixtures[218]=function() return {} end;w:setEscMode(w.escParams.block.governor==1 and 2 or 1);run(w,540)
+      if w.escParams.changes then rowOf(w,L.escBatteryCycle).set(2);rowOf(w,L.escVerify).press();run(w,540) end
+      eq(w.escResultKey,"escNotWritten",name("a mode the ESC did not take"));h.fixtures[218]=function(p) block=p.payload;return {} end
+      way("a mode write lost, the range still holds",true)
+      -- Nothing taken over, but the wizard itself has written the flight controller and not the ESC.
+      w=begin(throttle);open(w,11);choose(L.rangeLink);w.escRangeDraft={minthrottle=1200,maxthrottle=1900};h.setFailCommand(218);w:useEscRange();run(w,540);h.setFailCommand(nil);restart(w);open(w,11)
+      rowOf(w,L.escBatteryCycle).set(2);rowOf(w,L.escVerify).press();run(w,540);way("nothing taken over, the write lost, battery cycle done",false)
+      choose(L.rangeManual);rowOf(w,L.rangeConfirm).set(2);way("then by hand confirmed",true)
       w=begin(throttle);way("the wizard opened anew",not pwm)
       choose(L.rangeManual);way("nothing taken over, by hand chosen, not confirmed",not pwm,L.rangeManualShort)
     end
