@@ -249,14 +249,18 @@ local function prepare()
 	return Reader ~= nil
 end
 
--- The fields of the page over the complete record read for this profile.
+-- The fields of the page over the complete record read for this profile. A value beyond the page's range is shown at its end,
+-- and goes back as it was read as long as the pilot has not changed it.
 local function mergeFields(data)
 	for _, group in ipairs(GROUPS) do
 		for _, row in ipairs(group.rows) do
 			local field, alt = row.field, row.altField
 			local limits = getFieldLimit(field)
-			data[field] = ui.config[field] and clampInt(ui.config[field], limits.min, limits.max, 0)
-			if alt then data[alt] = data[field] end
+			local value, read = ui.config[field], data[field] or data[alt]
+			if value and value ~= (read and clampInt(read, limits.min, limits.max, 0)) then
+				data[field] = clampInt(value, limits.min, limits.max, 0)
+				if alt then data[alt] = data[field] end
+			end
 		end
 	end
 	if ui.config.governor_flags then

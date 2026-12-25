@@ -13,7 +13,7 @@ local LIMIT, DIRECT, ELECTRIC, NITRO = 1, 2, 3, 4
 local ADC, ESC = 1, 2
 local TIMEOUT_BYTE, DROP_BYTE, FLAGS_BYTE = 14, 15, 16
 
-local text = {}
+local text, helpText = {}, {}
 do
   local bundle = assert(loadfile("src/rfsuite/i18n/en.lua"))()
   local pages = bundle.app.pages
@@ -26,6 +26,17 @@ do
     check(type(text[key]) == "string", "the text " .. from[1] .. "." .. from[2] .. " exists")
     text[key] = text[key] or "(no text " .. key .. ")"
   end
+  local german = assert(loadfile("src/rfsuite/i18n/de.lua"))().app.pages
+  for key, from in pairs({ timeout = { "setup_governor", "help_autorotation_timeout" }, drop = { "flight_tuning_governor", "help_fallback_drop" },
+    precomp = { "flight_tuning_governor", "help_fallback_precomp" }, spoolup = { "flight_tuning_governor", "help_governed_spoolup" },
+    voltage = { "flight_tuning_governor", "help_voltage_comp" }, minimum = { "flight_tuning_governor", "help_dyn_min_throttle" } }) do
+    helpText[key] = pages[from[1]][from[2]] or "(no help " .. key .. ")"
+    check(pages[from[1]][from[2]] and german[from[1]][from[2]], "the help " .. from[1] .. "." .. from[2] .. " exists in both languages")
+  end
+  for _, key in ipairs({ "fallback_drop", "behaviour", "fallback_precomp", "governed_spoolup", "voltage_comp", "voltage_comp_adc", "dyn_min_throttle" }) do
+    check(german.flight_tuning_governor[key] ~= nil, "the German text " .. key .. " exists")
+  end
+  check(german.setup_governor.autorotation_timeout and german.setup_governor.timeout_off, "the German texts of the timeout exist")
 end
 -- The four switches with their bits (firmware pg/governor.h, govFlags_e).
 local SWITCHES = { { "precomp", 2 }, { "spoolup", 4 }, { "voltage", 3 }, { "minimum", 6 } }
@@ -154,7 +165,7 @@ do
     if row.help then
       helped = nil
       row.help.press()
-      check(helped and helped[2] == text.timeout and #helped[1] > 0, label .. ": which opens its text")
+      check(helped and helped[2] == text.timeout and helped[1] == helpText.timeout, label .. ": which opens its text")
     end
   end
 
@@ -200,6 +211,12 @@ do
   leave()
 end
 
+for mode = 0, NITRO do
+  open(GENERAL, mode)
+  check(rows()[text.timeout] ~= nil, "General, mode " .. mode .. ": the timeout is there in every mode")
+  leave()
+end
+
 -- ---------------------------------------------------------------------------------------------
 -- Flight Tuning > Governor: which rows, and what each of them writes
 -- ---------------------------------------------------------------------------------------------
@@ -218,13 +235,15 @@ for mode = LIMIT, NITRO do
   check(found[text.voltageAdc] == nil, "mode " .. mode .. ": no word about ADC, which is the source")
   if mode == ELECTRIC then
     check(order[3] == "Max throttle (%)" and order[4] == text.drop and order[5] == text.gain, "the drop stands behind the throttle limits", order[4])
+    local sheet = w.page.onHelp({ i18n = w.state.i18n }).message
+    check(string.find(sheet, helpText.drop, 1, true) ~= nil, "the drop has its line in the page's help")
     for _, switch in ipairs(SWITCHES) do
       local row = found[text[switch[1]]]
       check(row and row.help, switch[1] .. ": has its ?")
       if row and row.help then
         helped = nil
         row.help.press()
-        check(helped and helped[2] == text[switch[1]] and #helped[1] > 0, switch[1] .. ": which opens its text")
+        check(helped and helped[2] == text[switch[1]] and helped[1] == helpText[switch[1]], switch[1] .. ": which opens its text")
       end
     end
   end
@@ -256,7 +275,7 @@ for _, mode in ipairs({ ELECTRIC, NITRO }) do
         open(TUNING, mode, withFlags(flags))
         local on = flags & bit ~= 0
         check(shown(name) == on, label .. ": shows what was read", shown(name))
-        set(label, not on, name)
+        set(label, on and 0 or 1, name) -- as the radio gives it, a number
         check(shown(name) == not on and dirty(), label .. ": switched, and not saved yet", shown(name))
         one(label, press(), SET_PROFILE, said(withFlags(flags ~ bit)))
         check(shown(name) == not on and not dirty(), label .. ": read back", shown(name))
@@ -266,12 +285,14 @@ for _, mode in ipairs({ ELECTRIC, NITRO }) do
   end
 end
 
--- In LIMIT and DIRECT the record goes back with what the page does not show.
-for _, mode in ipairs({ LIMIT, DIRECT }) do
+-- Another setting saved: what the page does not show goes back as it was read, and so does a value beyond its range.
+for mode = LIMIT, NITRO do
   local label = "mode " .. mode .. ", another setting saved"
-  open(TUNING, mode, withFlags(0xFFFF))
+  local record = withFlags(0xFFFF)
+  record[DROP_BYTE] = 80
+  open(TUNING, mode, record)
   set(label, 90, "Max throttle (%)")
-  local expected = withFlags(0xFFFF)
+  local expected = copy(record)
   expected[13] = 90
   one(label, press(), SET_PROFILE, said(expected))
   leave()
@@ -295,13 +316,12 @@ for _, case in ipairs({ { "drop", 10, 21 }, { "precomp", false, true }, { "spool
   quiet()
   check(shown(name) == was and not dirty(), label .. ": Reload brings back what is stored", shown(name))
 
-  set(label, now, name)
+  local held = set(label, now, name) -- the control as it was drawn before the switch
   local count = #board.writes
   board.active = 1
   run(60)
   check(shown(name) == now and dirty(), label .. ": a profile switch keeps the change on the page", shown(name))
-  local stale = rows()[name]
-  if stale then stale.control.set(was) end
+  for _, row in ipairs({ held, rows()[name] }) do row.control.set(was) end
   check(shown(name) == now, label .. ": but it cannot be changed under the other profile", shown(name))
   local ready, why = w.page.canSave()
   check(ready == false and why == "profile_changed", label .. ": nor saved into it", why)
@@ -352,7 +372,7 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- The voltage source, and a record that ends before the two fields
 -- ---------------------------------------------------------------------------------------------
-for _, source in ipairs({ 0, ESC }) do
+for _, source in ipairs({ 0, ESC, 3, 4 }) do
   local label = "voltage source " .. source
   world(source)
   open(TUNING, ELECTRIC, withFlags(0))

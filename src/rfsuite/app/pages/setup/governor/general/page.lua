@@ -293,7 +293,7 @@ function M.build(ctx)
     autorotationLabel,
     {
       helpText = pageText(i18n, "help_autorotation_timeout",
-        "How long, in whole seconds, a bailout stays possible after an autorotation begins; after that the motor starts with the normal spoolup. Off: autorotation is treated like throttle hold."),
+        "How long, in whole seconds, a bailout stays possible after an autorotation begins; after that, raising the throttle gives the normal spoolup. Off: autorotation is treated like throttle hold."),
       helpTitle = autorotationLabel,
       onHelp = onRowHelp,
       min = 0,
@@ -302,8 +302,8 @@ function M.build(ctx)
       get = function() return ui.config.gov_autorotation_timeout end,
       set = function(v)
         if not canEdit() then return end
-        ui.config.gov_autorotation_timeout = tonumber(v) or 0
         ui.dirty = true
+        ui.config.gov_autorotation_timeout = tonumber(v) or 0
       end,
       display = function(v)
         return v == 0 and offText or string.format("%ds", v)
@@ -372,6 +372,7 @@ function M.onClose()
     ui.runtime, ui.dirty = nil, false
   end
   ui.loading = false
+  ui.modeChanged = false
   Controls = nil
   Common = nil
   Reader = nil
