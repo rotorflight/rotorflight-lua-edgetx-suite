@@ -1028,6 +1028,32 @@ do
     begin()
     cutOff()
     check(offered() and setUpRefused(), "cut off, the model still there: offered, and no further set-up")
+    -- The CPU limit in the middle of the question, once. The page loads an instance of its own.
+    local realLoad, limit = loadScript, false
+    loadScript = function(path)
+      local chunk = realLoad(path)
+      if not string.find(path, "inflight/setup_backup.lua", 1, true) then return chunk end
+      return function()
+        local store = chunk()
+        local stateOf = store.stateOf
+        store.stateOf = function(...)
+          if limit then limit = false; error("CPU limit") end
+          return stateOf(...)
+        end
+        return store
+      end
+    end
+    check(offered(), "still offered")
+    limit = true
+    press("Set up radio")
+    for _ = 1, 200 do
+      if find("Close") or find("Set up") then break end
+      pcall(pass, 1)
+    end
+    loadScript = realLoad
+    check(not limit and string.find(labels(), "was cut off", 1, true) ~= nil,
+      "a pass stopped while it asks for the record asks again")
+    press("Close")
     world.name = "Renamed"
     put(MODEL, 4100)
     check(offered(), "renamed and changed: offered")
@@ -1236,6 +1262,12 @@ do
     put(MODEL, 5000)
     switchOn()
     check(on() == true, "and on again once it is switched on there")
+    -- Saved once more, with the switch as it was, while the card does not answer.
+    local noted = prefs.inflight["gone_model7.yml"]
+    fstat = function() end
+    Page.onSave(ctx)
+    fstat = answers
+    check(noted ~= nil and prefs.inflight["gone_model7.yml"] == noted, "a save while the card does not answer keeps the note")
     -- A third model from the same template: the same name, and a file of the same length.
     put(GONE, card[GONE].size)
     check(on() == false, "off for the next, though the copy is as long as the one before it")

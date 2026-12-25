@@ -531,7 +531,9 @@ local function saveToStore(ctx)
     local on = ui.config.enabled == true
     prefs.inflight[ui.modelOnKey] = on and (ui.modelOnName or "") or nil
     -- With what tells a new model of the same name and file name from this one: see lib/deleted_model.lua.
-    prefs.inflight[Setup.modelGoneKey(ui.modelFile)] = on and ensureDeleted().note(ui.modelFile) or nil
+    -- A card that does not answer now leaves the note there was.
+    local gone = Setup.modelGoneKey(ui.modelFile)
+    prefs.inflight[gone] = on and (ensureDeleted().note(ui.modelFile) or prefs.inflight[gone]) or nil
   end
 
   -- A set-up's result arrives with the build's context, which carries the table and not the writer.
@@ -805,13 +807,14 @@ function JOB_STAGES.plan(job)
   end
   if job.checkedRecord ~= true then
     -- What was cut off comes first: this plan would read the model it left, and its lines would have no
-    -- record at all once the channels differ from the ones in the record.
-    job.checkedRecord = true
+    -- record at all once the channels differ from the ones in the record. Noted as asked only behind
+    -- the answer: a pass stopped in the middle of it asks again.
     if recordState(ensureBackup(), job.modelFile) == "partial" then
       finishJob(t(i18n, "plan_title", "Set up radio"),
         t(i18n, "plan_restore_first", "A set-up was cut off: use Restore previous setup first."))
       return
     end
+    job.checkedRecord = true
   end
   if not Plan.planStep(job.planJob, PLAN_SLICE) then
     logJob("trace", "setup job: plan stage %s", tostring(job.planJob.stage))
