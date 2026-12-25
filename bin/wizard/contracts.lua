@@ -6793,7 +6793,7 @@ return function(h)
       open(w,11)
       -- Step 11 is open and has read the ESC already.
       if when=="before" then local data=yge.parse(block);data.stick_zero_us=zero;block=yge.buildWritePayload(data) end
-      rowOf(w,L.escSetMode).press();run(w,900);check(late~=nil and w.escParams.changes~=nil,tag.."control: written, the battery cycle is asked for")
+      rowOf(w,L.escSetMode).press();run(w,900);check(late~=nil and w.escParams.changes~=nil and w.escResultKey=="escRestart",tag.."written, and the battery cycle is what is asked for")
       local data=yge.parse(late);data.stick_zero_us=zero;block=yge.buildWritePayload(data)
       runTo(w);rowOf(w,L.escBatteryCycle).set(2);rowOf(w,L.escVerify).press();run(w,900);check(w.escParams.changes==nil,tag.."control: the mode is confirmed")
       for _,look in ipairs({"at once","looked at step 11 again"}) do
@@ -6807,6 +6807,18 @@ return function(h)
         end
       end
     end end end end
+    -- The write waits behind that first read, as for a late status, and the cards are built anew meanwhile: the card
+    -- proposes the new range already.
+    do
+      local w,tag=taken(0,"taken");tag=tag.."cards built during the mode write: ";open(w,11)
+      local data=yge.parse(block);data.stick_zero_us=1200;block=yge.buildWritePayload(data)
+      local late;h.fixtures[218]=function(m) late=m.payload;return {} end;
+      local apply,send=w.applyEdit,nil;w.applyEdit=function(_,go) send=go end;rowOf(w,L.escSetMode).press();run(w,300)
+      w.applyEdit=apply;w.buildRequested=true;run(w,20)
+      check(send~=nil and late==nil and w.escBusy and w.escTake.zero==1200,tag.."control: read and built, not written yet")
+      send();run(w,900);block=late;runTo(w);rowOf(w,L.escBatteryCycle).set(2);rowOf(w,L.escVerify).press();run(w,900)
+      open(w,12);check(not turns(w),tag.."the motor stays locked")
+    end
     -- The range in the ESC changed and the mode write was dropped behind its first read: that read counts, too.
     for _,way in ipairs({"taken","written"}) do
       local w,tag=taken(0,way);tag=tag.."mode write dropped: ";open(w,11)
