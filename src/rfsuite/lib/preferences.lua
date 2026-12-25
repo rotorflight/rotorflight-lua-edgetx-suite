@@ -321,7 +321,8 @@ function M.defaults()
   return store:defaults()
 end
 
--- One question at a load: the module is let go again. In doubt off: one press switches it on again.
+-- One question at a load: the module is let go again. The switch of a deleted model is forgotten with it, or it would be on
+-- again once the deleted folder has been emptied; the card follows with the next save. No answer leaves it as it was.
 local function deletedSince(section, file)
   local noted = section["gone_" .. file]
   local root = _G.rfsuite
@@ -329,6 +330,7 @@ local function deletedSince(section, file)
   local ok, mod = pcall(root.require, "lib/deleted_model.lua")
   local gone = ok and type(mod) == "table" and mod.since(file, noted, true)
   if root.clearModule then root.clearModule("lib/deleted_model.lua") end
+  if gone then section["on_" .. file], section["gone_" .. file] = nil, nil end
   return gone
 end
 

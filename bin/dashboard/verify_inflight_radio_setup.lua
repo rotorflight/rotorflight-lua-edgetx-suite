@@ -943,88 +943,66 @@ do
   Page.getHeaderActions()
   Backup.remove(world.file)
 
-  -- What is kept for a model that was deleted on the radio does not meet a later one that gets its file name, and no
-  -- model that is still there, or was brought back, loses its way back. EdgeTX copies a deleted model's file to
-  -- /MODELS/DELETED under the same name, over what stood there (storage/modelslist.cpp, removeModel).
+  -- What is kept for a model that was deleted on the radio does not meet a later one that gets its file name. EdgeTX
+  -- copies a deleted model's file to /MODELS/DELETED under the same name, over what stood there (storage/modelslist.cpp,
+  -- removeModel); what is read of it here is its length and its time.
   do
     local MODEL, GONE = "/MODELS/model7.yml", "/MODELS/DELETED/model7.yml"
-    local card, clock, cardAnswers = {}, 0, true
-    local realOpen, realFstat = io.open, fstat
-    io.open = function(path, mode)
-      if string.sub(path, 1, 8) ~= "/MODELS/" then return realOpen(path, mode) end
-      local entry = cardAnswers and card[path]
-      if not entry or entry.locked then return nil end
-      local at = 1
-      return {
-        read = function(_, count)
-          if entry.failsAt and at >= entry.failsAt then return "" end
-          local piece = string.sub(entry.text, at, at + count - 1)
-          at = at + count
-          return piece
-        end,
-        close = function() end
-      }
-    end
+    local card, clock = {}, 0
+    local realFstat, realRename, realDelete = fstat, rename, del
     local function answers(path)
-      local entry = cardAnswers and card[path]
+      local entry = card[path]
       if not entry then return end
-      return { size = #entry.text, attrib = 32,
+      return { size = entry.size, attrib = 32,
         time = { year = 2026, mon = 12, day = 25, hour = 8, min = entry.time // 60, sec = entry.time % 60 } }
     end
-    local function put(path, text)
+    local function put(path, size)
       clock = clock + 2
-      card[path] = { text = text, time = clock }
-    end
-    -- A model's file, with what EdgeTX rewrites by itself (a timer, a trim) beside what a restore touches.
-    local function yaml(name, weight, timer, lines)
-      local value = timer or 0
-      local mixes = {}
-      for i = 1, lines or 3 do
-        mixes[i] = " -/   weight: " .. (weight + i) .. "/   destCh: 10/   srcRaw: MAX/   carryTrim: 0/   mixWarn: 0/"
-      end
-      local text = "semver: 2.12.6/header:/   name: \"" .. name .. "\"/   bitmap: \"\"/timers:/   0:/      value: " .. value
-        .. "/flightModeData:/   0:/      trim:/         0:/            value: " .. value .. "/mixData:/" .. table.concat(mixes)
-        .. "limitData:/   0:/      min: 0/logicalSw:/   63:/      func: FUNC_APOS/      def: \"gv(4),0\"/"
-        .. "gvars:/   4:/      name: \"VAL\"/      min: 924/telemetrySensors:/   0:/      label: \"RSSI\"/"
-      return (string.gsub(text, "/", "\n"))
+      card[path] = { size = size, time = clock }
     end
     local function deleteOnRadio()
-      put(GONE, card[MODEL].text)
+      put(GONE, card[MODEL].size)
       card[MODEL] = nil
     end
+    local function recordPath() return Backup.path(world.file) end
     local function begin(goneBefore)
-      card, cardAnswers, fstat = {}, true, answers
-      put(MODEL, yaml("Trainer", 10))
-      if goneBefore then put(GONE, yaml("An older one", 90)) end
+      card, fstat = {}, answers
+      put(MODEL, 4000)
+      if goneBefore then put(GONE, 3000) end
       fresh()
       Backup.remove(world.file)
-      os.remove(Backup.path(world.file) .. ".deleted")
+      os.remove(recordPath() .. ".deleted")
       setUp()
     end
     local function cutOff() check(Backup.markState(world.file, "partial"), "cut off") end
     local function leave() Page.onClose(); Page.getHeaderActions() end
     local function offered() leave(); open(); return find("Restore previous setup") ~= nil end
-    local function setUpRefused()
+    local function setUpAnswers()
       press("Set up radio")
       check(until_button("Close"), "answers")
-      local refused = string.find(labels(), "was cut off", 1, true) ~= nil
+      local text = labels()
       press("Close")
-      return refused
+      return text
     end
-    local function keptAside()
-      local f = realOpen(Backup.path(world.file) .. ".deleted", "r")
+    local function setUpRefused() return string.find(setUpAnswers(), "was cut off", 1, true) ~= nil end
+    local function readFile(path)
+      local f = io.open(path, "r")
       local text = f and f:read("a") or nil
       if f then f:close() end
       return text
     end
+    local function keptAside() return readFile(recordPath() .. ".deleted") end
 
-    -- The new model's cases.
+    -- The later model.
     begin()
     cutOff()
-    deleteOnRadio()
-    put(MODEL, yaml("Rotorflight", 50))
-    check(not offered(), "cut off for the deleted model: the new one is offered no restore")
     local old = readRecordFile()
+    deleteOnRadio()
+    put(MODEL, 5000)
+    check(not offered(), "cut off for the deleted model: the new one is offered no restore")
+    check(keptAside() == old and Backup.stateOf(world.file) == nil, "the deleted model's record is put aside as soon as it is seen")
+    card[GONE] = nil
+    check(not offered(), "and stays there once the folder is emptied on a computer")
     for i = 1, 3 do world.mixes[10][i] = fullLine(i) end
     press("Set up radio")
     check(until_button("Set up"), "and its set-up is not refused")
@@ -1032,113 +1010,52 @@ do
     check(until_button("Close"), "done")
     press("Close")
     check(Backup.stateOf(world.file) == "complete", "the new model has a record of its own")
-    check(keptAside() == old, "the deleted model's record is put aside, not written over")
+    check(keptAside() == old, "the deleted model's stays")
     check(offered(), "and the new model's own restore is on offer")
 
     begin()
     deleteOnRadio()
-    put(MODEL, yaml("Rotorflight", 10))
+    put(MODEL, 4000)
     check(not offered(), "completed for the deleted model: a new one with the same lines is offered no restore")
 
     begin(true)
     cutOff()
     deleteOnRadio()
-    put(MODEL, yaml("Rotorflight", 50))
+    put(MODEL, 5000)
     check(not offered(), "the same where an older deleted model stood in the folder at the set-up")
-
-    begin()
-    cutOff()
-    deleteOnRadio()
-    put(MODEL, yaml("Trainer", 50))
-    check(not offered(), "nor to a new one with the deleted one's name and other lines")
 
     -- The ways back that stay.
     begin()
     cutOff()
     check(offered() and setUpRefused(), "cut off, the model still there: offered, and no further set-up")
     world.name = "Renamed"
-    put(MODEL, yaml("Renamed", 77))
+    put(MODEL, 4100)
     check(offered(), "renamed and changed: offered")
 
     begin(true)
     cutOff()
-    check(offered(), "an older deleted model of that file name is no sign")
+    card[GONE].time = card[GONE].time + 500
+    check(offered() and setUpRefused(), "a new time on an older one's copy, as from a copied card, is no sign")
     card[GONE] = nil
     check(offered(), "nor is the folder emptied on a computer")
 
     begin()
     cutOff()
-    put("/MODELS/model8.yml", card[MODEL].text)
+    put("/MODELS/model8.yml", 4000)
     world.file = "model8.yml"
     check(not offered(), "a copy with a file name of its own has no record")
     world.file = "model7.yml"
     check(offered(), "and the copied model keeps its restore")
 
-    begin()
-    cutOff()
-    deleteOnRadio()
-    card[MODEL], card[GONE] = card[GONE], nil
-    check(offered(), "deleted and moved back: offered")
-
-    begin()
-    cutOff()
-    deleteOnRadio()
-    put(MODEL, yaml("Trainer", 10, 321))
-    check(offered() and setUpRefused(), "deleted and copied back, a timer and a trim rewritten since: offered")
-    put(MODEL, yaml("Trainer", 33, 4321))
-    check(offered(), "and still offered once its lines are changed")
-    deleteOnRadio()
-    put(MODEL, yaml("Rotorflight", 50))
-    check(not offered(), "deleted for good after that: not offered")
-
-    begin()
-    deleteOnRadio()
-    put(MODEL, yaml("Trainer", 10, 5))
-    check(offered(), "a completed set-up, deleted and copied back: offered")
-
-    begin()
-    cutOff()
-    deleteOnRadio()
-    put(MODEL, yaml("Craft name", 10))
-    check(offered() and setUpRefused(), "cut off, copied back, a craft's name put in by the suite: offered")
-
-    begin()
-    card[MODEL].text = yaml("Own name", 10)
-    deleteOnRadio()
-    put(MODEL, yaml("Craft name", 10))
-    check(offered(), "the same behind a completed set-up, whose own name the suite keeps")
-
-    -- The copy of an older deleted model gets a new time as a card's files are copied to another card.
-    begin(true)
-    theSwitch().set(true)
-    Page.onSave(ctx)
-    cutOff()
-    card[GONE].time = card[GONE].time + 500
-    check(offered() and setUpRefused(), "a new time on an older one's copy is no sign")
-    world.name = prefs.inflight[key]
-    plain("lib/preferences.lua").settleInflight(prefs)
-    check(prefs.inflight.enabled == false, "for the switch it is, one press puts that right")
-
-    -- A deletion that failed behind half a copy leaves the model where it was.
-    begin()
-    cutOff()
-    -- Cut in the middle of a line, and at the end of each one from the first mixer line on.
-    local whole = card[MODEL].text
-    local cut, from = 256, string.find(whole, "mixData:", 1, true)
-    while cut do
-      if cut < #whole then
-        put(GONE, string.sub(whole, 1, cut))
-        check(offered() and setUpRefused(), "half a copy in the folder, " .. cut .. " bytes, the model still there: offered")
-      end
-      from = string.find(whole, "\n", from + 1, true)
-      cut = from
+    for _, state in ipairs({ "partial", "complete" }) do
+      begin()
+      if state == "partial" then cutOff() end
+      deleteOnRadio()
+      card[MODEL], card[GONE] = card[GONE], nil
+      check(offered(), state .. ", deleted and moved back: offered")
+      put(MODEL, 4321)
+      check(offered(), state .. ", and changed since: offered")
     end
-
-    -- A restore that is itself cut off has changed the lines, so by then the copy says nothing any more.
-    begin()
-    local _, line = string.find(whole, "weight: 11\n", 1, true)
-    put(GONE, string.sub(whole, 1, line))
-    check(offered(), "half a copy behind a completed set-up: offered")
     press("Restore previous setup")
     check(until_button("Restore"), "asks")
     confirm("Restore")
@@ -1146,73 +1063,114 @@ do
       if Backup.stateOf(world.file) == "partial" then break end
       Page.wakeup(ctx); Page.wakeup(ctx)
     end
-    check(Backup.stateOf(world.file) == "partial", "the restore has begun")
-    put(MODEL, yaml("Trainer", 66))
-    check(offered() and setUpRefused(), "cut off in the restore, the lines changed by it: offered again")
+    check(Backup.stateOf(world.file) == "partial" and offered(), "and that restore, cut off itself, is offered again")
+    deleteOnRadio()
+    put(MODEL, 5000)
+    check(not offered(), "deleted for good after that: not offered")
 
-    -- A read that fails answers like the end of the file (EdgeTX, liolib.c).
-    -- Here at the end of a line, so that nothing but the length tells.
-    local long, pad = yaml("Trainer", 10, 0, 30), 0
-    while string.sub(long, 1024 - pad, 1024 - pad) ~= "\n" do pad = pad + 1 end
-    long = string.gsub(long, "semver: ", "semver: " .. string.rep("0", pad), 1)
-    for _, path in ipairs({ MODEL, GONE }) do
+    -- Copied back, or a deletion that failed behind half a copy: a copy stands in the folder. The way back is by hand.
+    for _, size in ipairs({ 4000, 1024 }) do
       begin()
       cutOff()
-      card[MODEL].text = long
-      deleteOnRadio()
-      put(MODEL, long)
-      card[path].failsAt = 1025
-      check(offered() and setUpRefused(), "a read of " .. path .. " that fails: offered")
+      old = readRecordFile()
+      put(GONE, size)
+      check(not offered() and keptAside() == old, "a copy of " .. size .. " bytes beside the model: put aside")
+      check(not setUpRefused(), "and a set-up is not refused")
+      leave()
+      card[GONE] = nil
+      check(realRename(recordPath() .. ".deleted", recordPath()) == 0, "the way back of the manual")
+      check(offered() and setUpRefused(), "brings the restore back")
     end
 
-    -- Stopped by the instruction limit anywhere in the comparison, the page goes on and comes to the same answer.
+    -- A card that refuses: nothing of the old record is written over, and nothing of the model.
     begin()
     cutOff()
-    card[MODEL].text = yaml("Trainer", 10, 0, 30)
+    old = readRecordFile()
     deleteOnRadio()
-    local stops, wrong = 0, 0
-    for _, back in ipairs({ true, false }) do
-      put(MODEL, yaml("Trainer", back and 10 or 50, 7, 30))
-      local count, last = 0, nil
-      for at = 1, 40000, 7 do
-        leave()
-        Page.onReload(ctx)
-        build()
-        count, last = 0, false
-        for _ = 1, 60 do
-          local inside = true
-          pcall(function()
-            debug.sethook(function()
-              count = count + 1
-              if inside and not last and count >= at then last = true; error("CPU limit", 0) end
-            end, "", 1)
-            Page.wakeup(ctx)
-            inside = false
-          end)
-          inside = false
-          debug.sethook()
-          Page.wakeup(ctx)
-          build()
-        end
-        if not last then break end
-        stops = stops + 1
-        -- In doubt it is offered; the model brought back must never go without.
-        if back and find("Restore previous setup") == nil then wrong = wrong + 1 end
-        if back then Backup.renewNote("model7.yml", string.rep("-", 10)) end
-      end
+    put(MODEL, 5000)
+    rename = function() return 1 end
+    check(not offered(), "a record the card does not put aside is not offered")
+    for i = 1, 3 do world.mixes[10][i] = fullLine(i) end
+    press("Set up radio")
+    check(until_button("Set up"), "the set-up asks")
+    confirm("Set up")
+    check(until_button("Close") and string.find(labels(), "could not be saved", 1, true) ~= nil, "and stops before the first write")
+    check(readRecordFile() == old and #world.mixes[10] == 3, "the old record and the lines stand")
+    press("Close")
+    -- FAT's rename does not replace a file: the one put aside before it has to go first.
+    do
+      local f = io.open(recordPath() .. ".deleted", "w")
+      f:write("an older one")
+      f:close()
     end
-    check(stops > 100 and wrong == 0, stops .. " stops in the comparison, the way back gone in " .. wrong)
+    rename = function(from, to) return readFile(to) == nil and realRename(from, to) or 8 end
+    check(not offered() and keptAside() == old, "put aside once the card lets it, in the place of an older one")
+    rename = realRename
+
+    -- A save that failed leaves its text under the temporary name. It takes no part: neither as the next model's record,
+    -- nor in the place of the record put aside.
+    begin()
+    old = readRecordFile()
+    do
+      local f = io.open(recordPath() .. ".tmp", "w")
+      f:write((string.gsub(old, "\nstate\tcomplete\n", "\nstate\tpartial\n", 1)))
+      f:close()
+    end
+    deleteOnRadio()
+    put(MODEL, 5000)
+    del = function(path) return string.sub(path, -4) == ".tmp" and 1 or realDelete(path) end
+    check(not offered() and readRecordFile() == old and keptAside() == nil, "one that cannot be removed keeps the record in its place")
+    del = realDelete
+    check(not offered() and keptAside() == old, "the record is put aside")
+    check(Backup.stateOf(world.file) == nil, "and the failed save is not the next record")
+    check(not offered() and keptAside() == old, "nor is it put in the other's place")
+
+    -- Stopped by the instruction limit anywhere in it, the record is on the card once, here or there.
+    begin()
+    cutOff()
+    old = readRecordFile()
+    deleteOnRadio()
+    put(MODEL, 5000)
+    local stops, wrong = 0, 0
+    for at = 1, 40000, 17 do
+      leave()
+      os.remove(recordPath() .. ".deleted")
+      local f = io.open(recordPath(), "w")
+      f:write(old)
+      f:close()
+      Page.onReload(ctx)
+      build()
+      local count, stopped = 0, false
+      for _ = 1, 120 do
+        local inside = true
+        pcall(function()
+          debug.sethook(function()
+            count = count + 1
+            -- In the suite's own lines: what stands for the radio's calls here is no Lua there.
+            if inside and not stopped and count >= at and string.find(debug.getinfo(2, "S").source, sourceRoot, 1, true) then
+              stopped = true
+              error("CPU limit", 0)
+            end
+          end, "", 1)
+          Page.wakeup(ctx)
+          inside = false
+        end)
+        inside = false
+        debug.sethook()
+        if (readRecordFile() == old) == (keptAside() == old) then wrong = wrong + 1 end
+      end
+      build()
+      if find("Restore previous setup") ~= nil or keptAside() ~= old then wrong = wrong + 1 end
+      if not stopped then break end
+      stops = stops + 1
+    end
+    check(stops > 100 and wrong == 0, stops .. " stops while a record is put aside, wrong in " .. wrong)
 
     -- A card or a folder that does not answer takes no way back, at the set-up or later.
     begin()
     cutOff()
     deleteOnRadio()
-    put(MODEL, yaml("Rotorflight", 50))
-    card[GONE].locked = true
-    check(offered(), "the copy in the folder cannot be read: offered, as before")
-    card[GONE].locked = nil
-    card[GONE].text = string.sub(card[GONE].text, 1, 60)
-    check(offered(), "nor read whole: offered, as before")
+    put(MODEL, 5000)
     fstat = function() end
     check(offered(), "the folder does not answer: offered, as before")
     fstat = function() error("card") end
@@ -1225,100 +1183,95 @@ do
     fresh()
     setUp()
     cutOff()
-    put(GONE, yaml("Trainer", 10))
-    put(MODEL, yaml("Rotorflight", 50))
+    put(GONE, 4000)
+    put(MODEL, 5000)
     check(offered(), "a card that did not answer at the set-up left no note: offered, as before")
 
     begin()
     cutOff()
     do
-      local f = realOpen(Backup.path(world.file), "r")
-      local text = f:read("a")
-      f:close()
-      text = string.gsub(text, "\ndeleted\t[^\n]*", "", 1)
+      local text = string.gsub(readRecordFile(), "\ndeleted\t[^\n]*", "", 1)
       text = string.gsub(text, "\nN\t%d+", "", 1)
-      f = realOpen(Backup.path(world.file), "w")
+      local f = io.open(recordPath(), "w")
       f:write(text)
       f:close()
     end
     deleteOnRadio()
-    put(MODEL, yaml("Rotorflight", 50))
+    put(MODEL, 5000)
     check(offered(), "a record from before the note: offered, as before")
 
     -- The switch: the note goes with it, and a deleted model's one is off for the next with the same name.
-    begin()
-    theSwitch().set(true)
-    Page.onSave(ctx)
     local function on()
-      world.name = prefs.inflight[key]
       plain("lib/preferences.lua").settleInflight(prefs)
       return prefs.inflight.enabled
     end
+    local function switchOn()
+      leave()
+      open()
+      theSwitch().set(true)
+      Page.onSave(ctx)
+      world.name = prefs.inflight[key]
+    end
+    begin()
+    switchOn()
     local let = {}
     rfsuite.clearModule = function(path) let[path] = true end
     check(on() == true, "on for the model it was switched on for")
     check(let["lib/deleted_model.lua"] == true, "and what was asked for it is let go again")
     rfsuite.clearModule = nil
     deleteOnRadio()
-    put(MODEL, yaml("Rotorflight", 50))
-    check(on() == false, "off for a new model with its file name and its name")
-    leave()
-    open()
-    theSwitch().set(true)
-    Page.onSave(ctx)
-    check(on() == true, "and on again once it is switched on there")
-    fstat = function() end
+    local copy = card[GONE]
+    card[GONE], card[MODEL] = nil, copy
+    check(on() == true, "still on for the model deleted and moved back")
+    deleteOnRadio()
+    put(MODEL, 5000)
+    fstat = function(path) return path ~= GONE and answers(path) or nil end
     check(on() == true, "a folder that does not answer switches nothing off")
     fstat = answers
+    check(on() == false, "off for a new model with its file name and its name")
+    check(prefs.inflight[key] == nil and prefs.inflight["gone_model7.yml"] == nil, "nothing of it stays")
     card[GONE] = nil
-    check(on() == true, "nor does the folder, emptied on a computer")
-    -- A third model from the same template: the same name, and a file of the same length.
-    theSwitch().set(true)
-    Page.onSave(ctx)
-    card[MODEL].text = yaml("Rotorflight", 50)
+    check(on() == false, "and off it stays once the folder is emptied on a computer")
     deleteOnRadio()
-    theSwitch()
-    leave()
-    open()
-    theSwitch().set(true)
-    Page.onSave(ctx)
-    check(on() == true, "on")
-    put(GONE, card[GONE].text)
+    put(MODEL, 5000)
+    switchOn()
+    check(on() == true, "and on again once it is switched on there")
+    -- A third model from the same template: the same name, and a file of the same length.
+    put(GONE, card[GONE].size)
     check(on() == false, "off for the next, though the copy is as long as the one before it")
+    switchOn()
     theSwitch().set(false)
     Page.onSave(ctx)
     check(prefs.inflight["gone_model7.yml"] == nil, "switched off, nothing of it stays")
 
-    -- The comparison runs beside a widget's pass, on the longest model a radio holds.
+    -- Beside a widget's pass, with the longest record a radio's model makes.
     begin()
+    world.mixes[10] = {}
+    for i = 1, 58 do world.mixes[10][i] = fullLine(i) end
+    setUp()
     cutOff()
-    card[MODEL].text = yaml("Trainer", 10, 0, 64)
     deleteOnRadio()
-    put(MODEL, yaml("Trainer", 10, 9, 64))
+    put(MODEL, 5000)
     leave()
     Page.onReload(ctx)
     build()
-    local worst, passes = 0, 0
-    for _ = 1, 400 do
+    local worst = 0
+    for _ = 1, 120 do
       local n = 0
       debug.sethook(function() n = n + 1 end, "", 1)
       Page.wakeup(ctx)
       debug.sethook()
       if n > worst then worst = n end
-      passes = passes + 1
-      if find("Restore previous setup") then break end
-      build()
-      Page.wakeup(ctx)
     end
-    check(find("Restore previous setup") ~= nil, "64 lines on both sides are compared")
-    print(string.format("deleted model compared, 64 lines: worst pass %d instructions, within %d passes", worst, passes))
+    check(keptAside() ~= nil, "the long record is put aside")
+    print(string.format("deleted model's record of %d bytes put aside: worst pass %d instructions", #keptAside(), worst))
     check(worst < 8000, "a pass of it fits beside a widget's: " .. worst)
 
     Page.onClose()
     Page.getHeaderActions()
     Backup.remove(world.file)
-    os.remove(Backup.path(world.file) .. ".deleted")
-    io.open, fstat = realOpen, realFstat
+    os.remove(recordPath() .. ".deleted")
+    fstat = realFstat
   end
 
   -- A damaged record: nothing changes, it goes, and a set-up is possible again.

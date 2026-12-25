@@ -150,17 +150,6 @@ local function ensureDeleted()
   return Deleted
 end
 
---- What was found out about the record on the card, and a comparison that is still at it.
-local function forgetRecordCheck()
-  if ui.recordCompare and Deleted then Deleted.drop(ui.recordCompare) end
-  ui.recordCompare = nil
-  ui.recordDeleted = nil
-  ui.recordState = nil
-  ui.recordChecked = false
-  ui.recordParse = nil
-  ui.recordOffer = false
-end
-
 local function ensureLoaded(prefs)
   if ui.loaded then return end
   ui.config = Setup.loadRadioSettings(preferences(prefs))
@@ -193,7 +182,9 @@ local function ensureLoaded(prefs)
   ui.notesWanted = false
   ui.job = nil
   ui.jobResult = nil
-  forgetRecordCheck()
+  ui.recordChecked = false
+  ui.recordParse = nil
+  ui.recordOffer = false
   ui.modelName = nil
   ui.loaded = true
 end
@@ -677,31 +668,15 @@ local function ensureBackup()
   return Backup
 end
 
---- Whether the record of that file belongs to a model deleted since: true, false, or nil while the two files are
--- still being compared. Where that is not certain it is this model's, so that no way back is lost. Behind a set-up
--- that was cut off the names are not asked: the suite itself can have put a craft's name in, or its own back.
-local function recordOfDeleted(store, file, state)
-  if ui.recordDeleted ~= nil then return ui.recordDeleted end
-  local deleted = ensureDeleted()
-  local compare = ui.recordCompare
-  if compare == nil then
-    if not deleted.since(file, store.noteOf(file)) then
-      ui.recordDeleted = false
-      return false
-    end
-    ui.recordCompare = deleted.newCompare(file, state ~= "partial", ui.modelOnName)
-    return nil
-  end
-  if not deleted.compareStep(compare) then return nil end
-  -- Brought back with its copy left in the folder: what is changed on it from now on says nothing. Tried once.
-  if compare.same and not compare.renewed then
-    compare.renewed = true
-    if not store.renewNote(file, deleted.note(file)) then logJob("warn", "setup job: the record's note could not be renewed") end
-  end
-  ui.recordDeleted = compare.same == false
-  ui.recordCompare = nil
-  logJob("info", "setup job: %s was deleted since its record: %s", tostring(file), tostring(ui.recordDeleted))
-  return ui.recordDeleted
+--- The state of the record of that file, or nil: there is none, or it is that of a model deleted since. Such a one is put
+-- aside as soon as it is seen, so it does not come back once the deleted folder has been emptied. The second answer
+-- is true where the card refused that: it still stands there then, and is not to be written over.
+local function recordState(store, file)
+  local state = store.stateOf(file)
+  if state == nil or not ensureDeleted().since(file, store.noteOf(file)) then return state end
+  local aside = store.setAside(file)
+  logJob(aside and "info" or "warn", "setup job: the record of %s is a deleted model's, put aside %s", tostring(file), tostring(aside))
+  return nil, not aside
 end
 
 local function modelFile()
@@ -736,7 +711,9 @@ local function modelWritten()
   ui.checkDone = false
   ui.gvarModelChanged = true
   if hostedVisit() and not ui.gvarWalkDone then ui.gvarWalk = nil end
-  forgetRecordCheck()
+  ui.recordChecked = false
+  ui.recordParse = nil
+  ui.recordOffer = false
 end
 
 --- Whether a write may go on. `home.lua` wakes no page while the model is armed, so a whole arm and
@@ -829,15 +806,8 @@ function JOB_STAGES.plan(job)
   if job.checkedRecord ~= true then
     -- What was cut off comes first: this plan would read the model it left, and its lines would have no
     -- record at all once the channels differ from the ones in the record.
-    -- Unless it was cut off on a model that was deleted since: that one is put aside at the write.
-    local store = ensureBackup()
-    local state = store.stateOf(job.modelFile)
-    if state ~= nil then
-      job.ofDeleted = recordOfDeleted(store, job.modelFile, state)
-      if job.ofDeleted == nil then return end
-    end
     job.checkedRecord = true
-    if state == "partial" and not job.ofDeleted then
+    if recordState(ensureBackup(), job.modelFile) == "partial" then
       finishJob(t(i18n, "plan_title", "Set up radio"),
         t(i18n, "plan_restore_first", "A set-up was cut off: use Restore previous setup first."))
       return
@@ -901,7 +871,8 @@ function JOB_STAGES.backup(job)
     job.rechecked = true
     if not store.stillCarries(radio(), job.record) then
       logJob("info", "setup job: restore refused, the model changed during the question")
-      forgetRecordCheck()
+      ui.recordChecked = false
+      ui.recordOffer = false
       finishJob(t(i18n, "restore_setup", "Restore previous setup"),
         t(i18n, "restore_changed", "This radio model changed since the set-up; nothing was restored."))
     end
@@ -909,14 +880,10 @@ function JOB_STAGES.backup(job)
   end
   local saved
   if restoring then
-    -- With a new note: from here on the lines are changed by this restore, and a comparison with a copy in the
-    -- deleted folder would say nothing.
-    saved = store.markState(job.modelFile, "partial", ensureDeleted().note(job.modelFile))
+    saved = store.markState(job.modelFile, "partial")
   else
-    -- Once: stopped behind it and called again, the record that stands there is the new one.
-    -- The same for another press in this visit, should the new one not get onto the card whole.
-    if job.ofDeleted and store.setAside(job.modelFile) then job.ofDeleted, ui.recordDeleted = nil, false end
-    saved = not job.ofDeleted and store.saveText(job.modelFile, job.encode.text)
+    local _, refused = recordState(store, job.modelFile)
+    saved = not refused and store.saveText(job.modelFile, job.encode.text)
     job.encode = nil
   end
   if not saved then
@@ -1002,12 +969,14 @@ function JOB_STAGES.read(job)
     if not store.isWhole(job.record) then
       local removed = store.remove(job.modelFile)
       logJob("warn", "setup job: the record is damaged, removed %s", tostring(removed))
-      forgetRecordCheck()
+      ui.recordChecked = false
+      ui.recordOffer = false
       finishJob(title, removed and t(i18n, "restore_damaged", "The saved setup is damaged and was discarded; nothing was changed.")
         or t(i18n, "restore_damaged_kept", "The saved setup is damaged and could not be deleted; delete it from the card."))
     elseif job.record.state == "complete" and not store.stillCarries(radio(), job.record) then
       logJob("info", "setup job: restore refused, the model changed since the set-up")
-      forgetRecordCheck()
+      ui.recordChecked = false
+      ui.recordOffer = false
       finishJob(title, t(i18n, "restore_changed", "This radio model changed since the set-up; nothing was restored."))
     end
     return
@@ -1027,17 +996,10 @@ local function stepRecordCheck()
   local store = ensureBackup()
   if ui.recordParse == nil then
     local file = modelFile()
-    -- Read once: the comparison takes many passes.
-    if ui.recordState == nil then ui.recordState = store.stateOf(file) or false end
-    local state = ui.recordState or nil
-    local deleted = false
-    if state ~= nil then
-      deleted = recordOfDeleted(store, file, state)
-      if deleted == nil then return false end
-    end
-    if state == nil or state == "partial" or deleted then
+    local state = recordState(store, file)
+    if state == nil or state == "partial" then
       ui.recordChecked = true
-      ui.recordOffer = state == "partial" and not deleted
+      ui.recordOffer = state == "partial"
       if not ui.recordOffer then
         Backup = nil
         Deleted = nil
@@ -1740,7 +1702,9 @@ function M.onClose()
   ui.jobResult = nil
   ui.requestRebuild = nil
   ui.saveCtx = nil
-  forgetRecordCheck()
+  ui.recordChecked = false
+  ui.recordParse = nil
+  ui.recordOffer = false
   ui.modelName = nil
   Controls = nil
   Common = nil

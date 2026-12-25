@@ -64,21 +64,19 @@ file first: a damaged one (a line missing or changed, a state or a variable inde
 a finished set-up it restores nothing if the model has changed since the page opened or during its question. The restore empties the logical switch the set-up took,
 even if a mixer line has been pointed at that switch since; such a line then stays off.
 
-**A model deleted on the radio leaves nothing to the next one.** EdgeTX gives the file name of a deleted
-model to a later one, and keeps a copy of the deleted model in `/MODELS/DELETED`. A set-up and the switch
-on this page note what stands there, so the page can tell: on the later model *Restore previous setup* is not
-offered, *Set up radio* works, and tuning is off. The deleted model's restore file is kept, renamed to end in
-`.deleted`, once the later model is set up; one is kept per file name.
+**A model deleted on the radio leaves nothing to the next one.** This matters only if you delete and create radio
+models. EdgeTX gives the file name of a deleted model to a later one, and keeps a copy of the deleted model in
+`/MODELS/DELETED`. By that copy the page can tell: on the later model *Restore previous setup* is not offered,
+*Set up radio* works, and tuning is off. The deleted model's restore file is kept in the suite's `inflight-setup` folder,
+renamed to end in `.deleted`; one is kept per file name.
 
-A model brought back by hand from that folder keeps its restore. Where its copy is still in the folder, the page compares
-the two files, so open it once, with the helicopter off, and wait until *Restore previous setup* is shown, before you change
-the model's mixer, logical switches or variables, or its name behind a set-up that was completed. Tuning has to be switched
-on again there. A file that cannot be read whole leaves the restore on offer. Not kept is the restore of a completed set-up
-where the model was deleted while a helicopter's name stood in place of its own; its file stays on the card.
+To bring a deleted model back with its restore, *move* its file from `/MODELS/DELETED` to `/MODELS`, before a later model has
+its file name. If it was copied, so that it stands in both folders, the model counts as deleted. Then, before any further
+set-up, delete the copy in `/MODELS/DELETED` and take `.deleted` off the restore file's name.
 
-Not covered, and as before: a model removed on a computer, and set-ups and switches from before this version, as nothing was
-noted for them. The restore, not the switch, is also offered to the next model where a copy of exactly the same length stood
-in the folder at the set-up, for example that of a model brought back and deleted again.
+Not covered, and as before: a model removed on a computer, set-ups and switches from before this version, and a
+`/MODELS/DELETED` that is emptied before the later model has been set up here. The restore, not the switch, is also offered to
+the later model where a copy of the same length already stood in the folder at the set-up.
 
 **The value line is switched by a logical switch**, `|GVx| > 0` on the value variable with a
 delay of 0.1 s and a duration of 0.2 s. It is what ends each pulse: the radio's mixer lets 200 ms
