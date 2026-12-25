@@ -6715,15 +6715,15 @@ return function(h)
       check(open(w,12) and turns(w),tag.."control: the motor turns");return w,tag
     end
     for _,throttle in ipairs({0,1,2,3}) do
-      for _,way in ipairs({"taken","written"}) do
+      -- Written into the ESC, only PWM asks for a confirmation. ONESHOT42 and MULTISHOT go the ways ONESHOT125 goes, so the two main ones do.
+      for _,way in ipairs(throttle==0 and {"taken","written"} or {"taken"}) do
         for _,new in ipairs({0,1,3,13}) do if new==0 or throttle<2 then
           local w,tag=taken(throttle,way);tag=tag.."telemetry "..new..": "
           check(open(w,9) and telemetry(w,new),tag.."control: chosen");w:save(function() w:navigate(10,1) end);runTo(w)
           check(restart(w) and w.data.esc_sensor_config.protocol==new,tag.."control: saved and restarted")
           eq(w.data.motor_config.minthrottle.."/"..w.data.motor_config.maxthrottle,"1110/1900",tag.."control: the flight controller still runs with that range")
           check(open(w,12),tag.."control: step 12");local on=turns(w)
-          -- Written into the ESC, the three others were never held; only PWM asks for a confirmation there.
-          if way=="taken" or throttle==0 then check(not on,tag.."the motor stays locked") end
+          check(not on,tag.."the motor stays locked")
           if way=="taken" then
             if throttle==0 then check(findCard(w.cards,L.fullThrottleTitle)~=nil,tag.."the calibration is on offer at once")
             else
@@ -6740,9 +6740,10 @@ return function(h)
         check(w.step==8 and w.data.esc_sensor_config.protocol==9,tag.."control: taken back")
         w.preparationStep=nil;w:navigate(12,1);runTo(w,function() return w.step==12 and w.cards and w.ready and not w.buildRequested end);w.bladesOff=true
         local on=w:canSpin(0)
-        if way=="taken" or throttle==0 then check(not on,tag.."no motor before the range was proven again") end
+        check(not on,tag.."no motor before the range was proven again")
         if way=="taken" then run(w,900);check(w.rangeSource=="from_esc" and turns(w),tag.."step 12 reads the same ESC by itself: free") end
       end
+      if throttle<2 then
       -- Changed, stored, and changed back: the ESC tells whether it is still that range.
       for _,zero in ipairs({1110,1200}) do
         local w,tag=taken(throttle,"taken");tag=tag.."there and back, the ESC starts at "..zero..": "
@@ -6784,6 +6785,7 @@ return function(h)
       w=begin(throttle);tag="S12 protocol "..throttle..", nothing taken: ";check(open(w,11) and w.rangeChoice=="from_esc",tag.."control: preselected")
       check(open(w,9) and telemetry(w,0),tag.."control: chosen");eq(w.rangeChoice,nil,tag.."the preselection goes with the protocol")
       w:save(function() w:navigate(10,1) end);runTo(w);restart(w);open(w,12);eq(turns(w),throttle>0,tag.."as before")
+      end
     end
     -- The mode is written into the ESC and needs its battery cycle, with the flight controller on USB: the block read behind
     -- it also tells whether the range that was confirmed before is still the one in the ESC, which may be another one now.
