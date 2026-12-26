@@ -11,6 +11,10 @@
 -- middle leaves a record that says so. Its restore is offered whatever the model looks like, and the
 -- page refuses a further set-up until it has run: the model that set-up would read is the damaged one.
 --
+-- EdgeTX gives a deleted model's file name to a later one. So a record carries a note that tells whether its
+-- model was deleted since (lib/deleted_model.lua); the page asks for it before it offers or refuses anything, and puts
+-- such a record aside.
+--
 -- Loaded for the job that needs it and released with the page; nothing of it stays resident.
 
 local M = {}
@@ -105,12 +109,13 @@ local function encodeWritten(line)
 end
 
 --- The text of a record for a plan about to be carried out, in slices: every field of every line it
--- replaces does not fit beside a widget pass in one call.
-function M.newEncode(plan, modelFile)
+-- replaces does not fit beside a widget pass in one call. `note` is lib/deleted_model.lua's, or nil.
+function M.newEncode(plan, modelFile, note)
   local enc = {
     plan = plan, done = false, channel = 1, line = 0, tail = false,
     lines = { VERSION_LINE, "state" .. SEP .. "partial", "model" .. SEP .. clean(modelFile) }
   }
+  if note then enc.lines[#enc.lines + 1] = joined("deleted", note) end
   return enc
 end
 
@@ -223,6 +228,32 @@ function M.markState(modelFile, state)
   local stop = string.find(text, "\n", #head + 1, true)
   if stop == nil then return false end
   return M.saveText(modelFile, head .. state .. string.sub(text, stop))
+end
+
+--- The note a record was written with, or nil: no record, one from before the note, or no answer from the card then.
+function M.noteOf(modelFile)
+  local path = M.path(modelFile)
+  local text = path and readRecord(path) or nil
+  return text and string.match(text, "\ndeleted\t([^\n]+)\n") or nil
+end
+
+--- Put a deleted model's record aside, under a name nothing reads. It stays on the card for a pilot who brings that
+-- model back; one is kept per model file. Answers false where the card refuses: it stands where it stood then.
+function M.setAside(modelFile)
+  local path = M.path(modelFile)
+  local text = path and readRecord(path) or nil
+  if text == nil then return true end
+  if type(rename) ~= "function" or type(del) ~= "function" then return false end
+  local aside, temporary = path .. ".deleted", path .. ".tmp"
+  -- The whole record can stand under its temporary name alone; see readRecord. Beside a whole one, what stands there is
+  -- a save that failed: left there it would be read as the record next.
+  local from = temporary
+  if readAll(path) == text then
+    if readAll(temporary) ~= nil and del(temporary) ~= 0 then return false end
+    from = path
+  end
+  if readAll(aside) ~= nil and del(aside) ~= 0 then return false end
+  return rename(from, aside) == 0
 end
 
 --- Forget the record. The set-up it belongs to has been put back.

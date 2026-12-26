@@ -4435,7 +4435,7 @@ return {
   templates = {
     rotorflight = {
       about = "Startpunkt für einen Rotorflight-Helikopter: vorbereitete Funktionsschalter, Schalterwarnungen, die Referenzkanäle und das RFSuite-Dashboard. Die Schalter und der Schacht des CRSF-Moduls werden direkt nach dem Anlegen abgefragt; den Flugregler richtet man danach in RFSuite ein.",
-      info = "Erstellt ein Rotorflight-Heli-Modell: alle sechs Funktionsschalter arm-bereit (ungruppiert, aus, rot wenn an), Schalterwarnungen, Telemetrie-Alarme des Senders aus, Blackbox-, Backup-, Poti- und Trimm-Kanäle, ein CRSF-Modul und das RFSuite-Dashboard. Ein kurzer Dialog fragt dann die Schalter und den Modulschacht ab und legt die Kanäle wie die Referenzmodelle an. Link-Warnungen: unter Einstellungen > Audio > Ereignisse > Link einschalten.",
+      info = "Erstellt ein Rotorflight-Heli-Modell: alle sechs Funktionsschalter arm-bereit (ungruppiert, aus, rot wenn an), Schalterwarnungen, Telemetrie-Alarme des Senders aus, Blackbox-, Backup- und In-Flight-Tuning-Kanäle, ein CRSF-Modul und das RFSuite-Dashboard. Ein kurzer Dialog fragt dann die Schalter und den Modulschacht ab und legt die Kanäle wie die Referenzmodelle an. Link-Warnungen: unter Einstellungen > Audio > Ereignisse > Link einschalten.",
       title_form = "Schalter wählen",
       row_arm = "Arming-Schalter",
       row_hold = "Hold: Motor GESPERRT bei",
@@ -4673,6 +4673,7 @@ return {
         info_controller_missing = "Flugcontroller nicht erkannt",
         info_api_unsupported = "Kompatibilitätsprüfung fehlgeschlagen",
         info_suite_loading = "Suite bereitet dieses Modell vor",
+        info_competing_decoder = "rf2bg aus Spezialfunktionen entfernen",
         info_receiver_telemetry_missing = "Empfängertelemetrie fehlt",
         info_battery_telemetry_missing = "Akkutelemetrie fehlt",
         info_starting = "Dashboard-Start steht noch aus",
