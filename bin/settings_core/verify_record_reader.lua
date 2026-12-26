@@ -599,6 +599,30 @@ do
   check(not Reader.canEdit(ui, spec, visit(), visit().readToken), "the pilot's own Reload: nothing can be changed meanwhile")
 end
 
+-- The same, and the profile is switched before that read is through: the change belongs to the profile it was made in. It stays
+-- there, is not saved to the other one, and is saved once its own is active again. An unchanged page shows the new profile.
+for _, changed in ipairs({ true, false }) do
+  local ui, spec = world({ { api = "bound" } }, { profile = "pid" })
+  w.answers[4] = function() return { 40 + w.profile } end
+  run(12)
+  check(ready() and ui.config.value == 41 and visit().readProfile == 1, "control: read under profile 1", ui.config.value)
+  Reader.stored(ui)
+  w.session.record = nil
+  pass()
+  check(visit().readPending and Reader.canEdit(ui, spec, visit(), visit().readToken), "read back: a value can be changed")
+  if changed then ui.config.value, ui.dirty = 5, true end
+  w.profile = 2
+  run(30)
+  if changed then
+    check(ui.dirty and ui.config.value == 5 and visit().readProfile == 1 and not visit().readPending, "switched while it was read back: the change stays with its profile", ui.config.value)
+    check(select(2, Reader.canSave(ui, spec)) == "profile_changed", "and is not saved to the other one")
+    w.profile = 1
+    check(ready(), "but to its own, once that is active again")
+  else
+    check(ready() and not ui.dirty and ui.config.value == 42 and visit().readProfile == 2, "switched while it was read back, nothing changed: the new profile is shown", ui.config.value)
+  end
+end
+
 do -- A part of a page that has a read of its own does not vouch for the rest of the page.
   world({ { api = "one" } }, { part = true })
   run(9)
