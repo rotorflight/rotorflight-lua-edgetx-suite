@@ -1112,7 +1112,7 @@ return {
         arming_disable_flag_0 = "Kein Gyro",
         arming_disable_flag_1 = "Failsafe",
         arming_disable_flag_2 = "RX-Failsafe",
-        arming_disable_flag_3 = "RX nicht erholt",
+        arming_disable_flag_3 = "RX wieder da",
         arming_disable_flag_4 = "Box-Failsafe",
         arming_disable_flag_5 = "Governor",
         arming_disable_flag_6 = "RPM-Signal",
