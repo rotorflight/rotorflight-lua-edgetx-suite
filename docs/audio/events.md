@@ -16,8 +16,10 @@ Most of these rows can be set by topic with the [Alerts Setup](../pages/alerts_s
 
 The ten category pages share a common configuration table (`preferences.audio_events`), stored with the radio in `/SCRIPTS/RFSUITE/user/preferences.lua` with model-specific overrides (such as the ESC temperature levels) in each flight controller's own file beside it. See [Configuration files](../reference/configuration-files.md).
 
-A save that cannot be stored reports *Save failed* with the reason: *the settings file could not be written to the SD card* where the card refused a file, and *model settings store not available* where the part of the suite that writes the model's own file could not be loaded.
-If the model's settings have not been read from the SD card, a save of its own ESC temperature levels is refused and asks you to reconnect the flight controller, then open the page again.
+A save that cannot be stored reports *Not saved* with the reason: *The settings file could not be written to the SD card* where the card refused a file, and *This model's settings could not be opened for saving* where the part of the suite that writes the model's own file could not be loaded.
+Where one of the two files was written and the other one failed, the notice is titled *Partly saved*: it says which part is stored, then why the other one is not. The page keeps the change, so another Save tries again.
+If the connected model's settings have not been read from the SD card, or the model settings store is unavailable, changing its ESC temperature levels prevents saving the page. Reconnect the flight controller, then open the page again. You can still save changes to the radio-wide settings if you leave the model's levels alone.
+If the radio's own settings could not be read from the SD card, Save is refused with *The radio's settings could not be read from the SD card, so nothing was saved*: nothing on the page is stored, the model's levels included, and the change has to be made again after closing and opening the tool.
 
 ---
 
@@ -100,6 +102,11 @@ Monitors the main pack voltage and the model's power supply.
 Only a switch is spoken. The PID and rate profile the model is on when it connects -- after a reconnect and after a telemetry recovery too -- are taken without an announcement, however long their sensors take to answer.
 
 ### 6. ESC & MCU Temperature
+
+The two model temperature thresholds are merged individually into the currently accepted model
+file. Unchanged levels remain inherited from the radio where no model override exists. A
+newer conflicting level or an unread model file refuses the edit. A model-only change leaves
+the radio file untouched.
 
 | Setting | Switch / Key | Default | Scope | Description |
 | --- | --- | --- | --- | --- |

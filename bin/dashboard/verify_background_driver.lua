@@ -19,6 +19,10 @@
 --   dashboard gone    the service widget takes the work over within a second, and not at once;
 --   service gone      a dashboard that is still running (or added again) ticks the card log;
 --   flight clock      an armed flight's clock follows the stub clock through all of the above.
+--   left save         the owner drives the shared save's backstop and clears a success notice;
+--                     an idle widget does not load the save pipeline, and the one that drove it to
+--                     its end lets it go, with the notice kept for the tool; a stop at any instruction
+--                     of loading it again costs a pass and never the save.
 --
 -- The stub clock steps 0.1 s per cycle and the widgets compare float seconds against 0.1 s, so a
 -- widget skips some cycles' logic ticks; the checks count cycles and bounds, never exact rates.
@@ -214,6 +218,200 @@ local d = run(60, { "dashboard" })
 check(d.dashboard > 0, "control: the dashboard alone runs the event runtime", "dashboard=" .. d.dashboard)
 check(d.sinkDashboard > 0, "service widget gone: the dashboard ticks the card log",
   "dashboard=" .. d.sinkDashboard)
+
+-- The widgets' ordinary background work has no reason to load a save pipeline. Load it here as
+-- the page would when it starts a save, then leave the tool behind and drive the real shared run.
+check(not (_G.rfsuite.tasks and _G.rfsuite.tasks.savePipeline), "idle background does not load the save pipeline")
+local Pipeline = requireModule("tasks/msp/save_pipeline.lua")
+local shared = _G.rfsuite.tasks.savePipeline
+local saveWakes = { dashboard = 0, service = 0 }
+local realSaveWakeup = Pipeline.wakeup
+Pipeline.wakeup = function(...)
+  saveWakes[caller] = (saveWakes[caller] or 0) + 1
+  return realSaveWakeup(...)
+end
+-- The widget that drove a save lets the module go. The counted instance goes back into the cache for the
+-- next case, where the page that starts a save would have loaded one.
+local PIPELINE_PATH = _G.rfsuite.paths.core .. "/tasks/msp/save_pipeline.lua"
+local function held() return _G.rfsuite.modules[PIPELINE_PATH] ~= nil end
+local function putBack() _G.rfsuite.modules[PIPELINE_PATH] = Pipeline end
+
+-- No request can leave the stub transport here. Advance the real run to its documented 30 s
+-- backstop so a successful queue reply cannot stand in for the time-driven background wakeup.
+local realPush = Stubs.onPush
+Stubs.onPush = function() return false end
+local function startOverdueSave()
+  putBack()
+  local ok, err = Pipeline.start({ pageId = "background-test", steps = {}, reboot = false })
+  assert(ok, tostring(err))
+  assert(shared.run and shared.run.phaseStart, "control: the shared save did not start")
+  shared.run.phaseStart.at = nowSeconds() - 31
+end
+
+startOverdueSave()
+run(20, { "dashboard", "service" })
+check(shared.run == nil and shared.outcome and shared.outcome.result.status == "timeout",
+  "control: dashboard ownership finishes the overdue save")
+check(saveWakes.dashboard > 0 and saveWakes.service == 0,
+  "dashboard owner: service leaves the save wakeup to it")
+check(not held(), "dashboard owner: the ended save's module is let go")
+check(requireModule("tasks/msp/save_pipeline.lua").hasOutcome(), "a module loaded again still has the notice")
+Pipeline.dismiss()
+
+startOverdueSave()
+saveWakes.dashboard, saveWakes.service = 0, 0
+run(20, { "service" })
+check(shared.run == nil and shared.outcome and shared.outcome.result.status == "timeout",
+  "service takeover: the overdue save finishes without a dashboard or tool")
+check(saveWakes.service > 0 and saveWakes.dashboard == 0, "service takeover: it owns the save wakeup")
+check(not held(), "service takeover: the ended save's module is let go")
+
+-- The success notice's expiry and the ended run's outstanding queue cleanup are independently
+-- driven even though no save remains active. Leave a non-expiring notice alone.
+for _, name in ipairs({ "service", "dashboard" }) do
+  Pipeline.reset()
+  putBack()
+  shared.outcome = { status = "done", result = { status = "done", saved = true }, clearAt = nowSeconds() + 3 }
+  run(10, { name })
+  check(shared.outcome ~= nil and held(), name .. ": the module stays while a success notice still has to clear")
+  shared.outcome.clearAt = nowSeconds() - 1
+  run(10, { name })
+  check(shared.outcome == nil and not held(), name .. ": expired success notice clears without the tool")
+  putBack()
+  shared.owedClear = "background-test"
+  run(10, { name })
+  check(shared.owedClear == nil and not held(), name .. ": ended run's owed queue cleanup completes")
+end
+
+shared.outcome = { status = "failed", result = { status = "failed", saved = false } }
+local notice = shared.outcome
+local before = saveWakes.service
+run(10, { "service" })
+check(shared.outcome == notice and saveWakes.service == before, "service: persistent notice does not drive an idle save")
+Pipeline.reset()
+
+-- The module is not in memory and a save is there to drive. EdgeTX's instruction limit may stop the pass at any
+-- instruction of the load or behind it: the run stays, and a later pass ends it and tells the pilot.
+do
+  local function upvalue(fn, wanted, seen)
+    if type(fn) ~= "function" or seen[fn] then return nil end
+    seen[fn] = true
+    local nested = {}
+    for i = 1, 255 do
+      local name, value = debug.getupvalue(fn, i)
+      if not name then break end
+      if name == wanted then return value end
+      nested[#nested + 1] = value
+    end
+    for i = 1, #nested do
+      local found = upvalue(nested[i], wanted, seen)
+      if found ~= nil then return found end
+    end
+  end
+  -- Compiled once each: the sweep loads the module and what it needs some thousand times, and running the chunk is
+  -- what a load is about here.
+  local realLoad, compiled = _G.loadScript, {}
+  _G.loadScript = function(path, ...)
+    if compiled[path] == nil then compiled[path] = realLoad(path, ...) end
+    return compiled[path]
+  end
+  for name, widget in pairs({ dashboard = dashboard, service = service }) do
+    local drive = assert(upvalue(widget.background, "driveLeftSave", {}), name .. ": driveLeftSave not found")
+    local at, stops, lost, whole = 0, 0, nil, nil
+    repeat
+      at = at + 1
+      Pipeline.reset()
+      startOverdueSave()
+      _G.rfsuite.modules[PIPELINE_PATH] = nil
+      local stopped = false
+      pcall(function()
+        debug.sethook(function() debug.sethook() stopped = true error("CPU limit", 0) end, "", at)
+        drive()
+        debug.sethook()
+      end)
+      debug.sethook()
+      if stopped then
+        stops = stops + 1
+        for _ = 1, 3 do if shared.run or shared.owedClear then pcall(drive) end end
+      else
+        whole = at
+      end
+      -- Ended and told as not stored, which is what this overdue save is, with nothing owed any more.
+      local result = shared.outcome and shared.outcome.result
+      if shared.run ~= nil or shared.owedClear ~= nil or not result or result.saved
+        or not (result.status == "timeout" or result.status == "failed") then
+        lost = lost or at
+      end
+    until not stopped or at > 20000
+    check(whole ~= nil and stops > 200, name .. ": every instruction of the load and the drive was stopped once (control)", stops)
+    check(lost == nil, name .. ": a stop while the module loads again loses no save", "first at " .. tostring(lost))
+    check(whole < 5000, name .. ": loading it again and driving the save stays far inside one pass", whole .. " instructions")
+
+    -- The same for a save that is stored: the commit's answer comes while the module is out of memory. The result is
+    -- told once, stands until its notice clears, and the module leaves again.
+    local wrong
+    at, stops = 0, 0
+    repeat
+      at = at + 1
+      Pipeline.reset()
+      putBack()
+      local told = {}
+      assert(Pipeline.start({ pageId = "background-test", steps = {}, reboot = false,
+        onDone = function(result) told[#told + 1] = result end }))
+      local commit = assert(shared.run.waitsFor, "control: the commit is not waited for")
+      local client = shared.run.client
+      local stopped = false
+      local function stoppedDrive()
+        _G.rfsuite.modules[PIPELINE_PATH] = nil
+        pcall(function()
+          debug.sethook(function() debug.sethook() stopped = true error("CPU limit", 0) end, "", at)
+          drive()
+          debug.sethook()
+        end)
+        debug.sethook()
+      end
+      stoppedDrive()
+      local waiting = shared.run ~= nil and shared.outcome == nil
+      commit.processReply(commit, {})
+      local result = shared.outcome and shared.outcome.result
+      local stored = shared.run == nil and result ~= nil and result.saved == true and #told == 1 and told[1] == result
+      stoppedDrive()
+      local stands = shared.outcome ~= nil and shared.outcome.result == result
+      if stands then shared.outcome.clearAt = nowSeconds() - 1 end
+      stoppedDrive()
+      for _ = 1, 2 do if shared.outcome then pcall(drive) end end
+      if stopped then stops = stops + 1 end
+      if not (waiting and stored and stands and shared.outcome == nil and #told == 1) then wrong = wrong or at end
+      requireModule("tasks/msp/runtime.lua").getState().queue:clear(client)
+    until not stopped or at > 20000
+    check(stops > 200, name .. ": every instruction beside the stored save was stopped once (control)", stops)
+    check(wrong == nil, name .. ": a save stored while the module loads again is told once and its notice clears",
+      "first at " .. tostring(wrong))
+  end
+  _G.loadScript = realLoad
+  Pipeline.reset()
+end
+
+-- Once armed, the normal runtime must still refuse writes. The service can drive notice expiry
+-- while armed without sending any MSP request. Test the actual CRSF push boundary.
+local pushes = 0
+putBack()
+Stubs.onPush = function() pushes = pushes + 1; return false end
+local ok, err = Pipeline.start({ pageId = "background-arming-test", steps = {}, reboot = false })
+assert(ok, tostring(err))
+check(shared.run ~= nil, "control: a service-driven save is active before arming")
+Stubs.sensors["ARM"], Stubs.sensors["ARMD"] = 1, 1
+run(20, { "service" })
+check(requireModule("tasks/msp/runtime.lua").getState().lastArmed == true,
+  "control: service runtime detected arming")
+check(pushes == 0, "armed service: an already active save sends no MSP traffic")
+Pipeline.reset()
+pushes = 0
+shared.outcome = { status = "done", result = { status = "done", saved = true }, clearAt = nowSeconds() - 1 }
+run(10, { "service" })
+check(shared.outcome == nil and pushes == 0, "armed service: save notice clears without MSP traffic")
+Pipeline.wakeup = realSaveWakeup
+Stubs.onPush = realPush
 
 Events.wakeup, Sink.tick = realWakeup, realSinkTick
 Stubs.releaseCard()

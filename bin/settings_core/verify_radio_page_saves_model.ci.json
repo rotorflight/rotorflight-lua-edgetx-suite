@@ -1,0 +1,7 @@
+{
+  "id": "radio-page-saves-model",
+  "name": "Radio settings of the audio, flight log and Model pages",
+  "commands": [
+    "lua5.3 bin/settings_core/verify_radio_page_saves_model.lua"
+  ]
+}

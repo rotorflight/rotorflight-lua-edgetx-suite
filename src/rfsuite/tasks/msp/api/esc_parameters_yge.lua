@@ -114,6 +114,8 @@ end
 
 Api.fields = FIELD_SPEC
 Api.simulatorResponse = SIM_RESPONSE
+-- As far as the count that says how long the block is.
+Api.minimum = 4
 
 function Api.parse(buf)
     if type(buf)~='table' then return nil end

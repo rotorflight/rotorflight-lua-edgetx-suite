@@ -37,8 +37,11 @@ Scorpion and YGE. Opening that family's page under *ESC Tools* reads the block a
 limit is taken from it and stored here in the same step. Nothing is asked of the flight
 controller for it and nothing is added to the connect sequence; the figure is a by-product of a
 page that was opened for another reason. A later visit that finds the same limit writes nothing.
-If the preferences cannot be written to the card at that moment, the limit is not kept, and the
-next visit to the page tries again.
+The saved figure and its origin are merged into the connected model's file, preserving unrelated
+settings. If that pair was changed on the card after the read was requested, the newer conflicting
+pair stays. Only a read from the current identified connection is used, including the selected
+ESC target where AM32 offers one. After a lost connection or a refused card write, open the page
+again or Reload to take a fresh reading; an unread model file is left alone.
 
 The remaining seven families do not report one, and that is what this row is for. Typed in by
 hand it behaves in every other respect the same way.
@@ -47,7 +50,8 @@ A controller that reports no limit clears the figure its own family stored, and 
 only when there is one to clear. No limit is an AM32 with its limit off (0, or anything above
 200 A), a Scorpion at 0 or a YGE at 0. A figure typed in by hand, one from another family and one
 marked *(unknown)* stay, and so does every figure when the read failed or the reply did not carry
-the limit. A controller that reports a real limit replaces whatever is on file, including a figure
+the limit. A controller that reports a real limit replaces the figure read from the file before
+the request, including a figure
 typed in by hand.
 
 Left at *NOT SET* — and that includes every machine until one of the two routes above has
@@ -75,7 +79,7 @@ so a figure first typed in by hand becomes the controller's once its page has be
 
 - **The settings are stored per flight controller**, in this machine's own file on the card, not
   per radio and not per model. Plugging a different board in brings its own values up. A save
-  that file does not take shows *Save failed* with the reason, for example *the settings file
+  that file does not take shows *Not saved* with the reason, for example *the settings file
   could not be written to the SD card*.
 - **They can be saved once this model's settings have been loaded**, which can be a moment after the
   page opens. A page opened before that shows the defaults. What becomes of a change made that early
@@ -83,6 +87,9 @@ so a figure first typed in by hand becomes the controller's once its page has be
   [Settings kept for the model](../../../reference/saving.md#settings-kept-for-the-model).
 - If the model's settings have not been read from the SD card, Save refuses to write them and
   asks you to reconnect the flight controller, then open the page again.
+- Save changes only the edited settings in a fresh read of that model's file. A newer setting
+  unrelated to the edit stays intact. If the same setting has changed since the page read it,
+  Save refuses and asks you to open the page again. An untouched page does not write the file.
 - ***Publish SmFt / SmCp* only matters for things outside the suite.** The dashboard, the
   per-flight statistics and the spoken announcements read the value directly from the script that
   computes it and are unaffected by this setting either way. Logical switches, special functions,

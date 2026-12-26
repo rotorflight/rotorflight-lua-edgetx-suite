@@ -2,6 +2,7 @@
 
 local Api = {
   command = 54,
+  minimum = 9,
   writeCommand = 55
 }
 
@@ -63,6 +64,13 @@ end
 
 function Api.parse(buf)
   if type(buf) ~= "table" then return nil end
+  -- Nine bytes for each port there is, and a closing 255 is let through; a part of a port is no record.
+  local length = #buf
+  local closed = length % 9 == 1 and buf[length] == 255
+  if length > MAX_SERIAL_PORTS * 9 + (closed and 1 or 0) or (length % 9 ~= 0 and not closed) then return nil end
+  for i = 1, length, 9 do
+    if buf[i] == 255 and i ~= length then return nil end
+  end
   local parsed = {}
   local pos = 1
   for i = 1, MAX_SERIAL_PORTS do

@@ -387,8 +387,8 @@ do
   equal(sends(C), 2, "leftover kept: the buffered second send goes out as before")
 end
 
--- A first send stopped by the instruction limit after its bytes were buffered and before it was
--- counted: the predicate is still asked before those bytes are flushed.
+-- A first send stopped by the instruction limit after its bytes were buffered: it counts as sent, so it is not sent once more,
+-- and the predicate is still asked before those bytes are flushed.
 do
   local w = world()
   local allow = true
@@ -403,13 +403,13 @@ do
   end
   h.refuse = 5
   local ok = pcall(w.tick)
-  equal(ok, false, "uncounted send: the limit is raised on")
-  equal(w.queue.retryCount, 0, "uncounted send: not counted")
-  equal(common.txPending(), true, "uncounted send: its bytes are buffered")
+  equal(ok, false, "stopped send: the limit is raised on")
+  equal(w.queue.retryCount, 1, "stopped send: counted")
+  equal(common.txPending(), true, "stopped send: its bytes are buffered")
   allow, h.refuse = false, 0
   w.tick(0.1)
-  equal(sends(C), 0, "uncounted send: the buffered bytes are not flushed once the predicate says no")
-  equal(m.errors[1], "withheld", "uncounted send: withheld")
+  equal(sends(C), 0, "stopped send: the buffered bytes are not flushed once the predicate says no")
+  equal(m.errors[1], "withheld", "stopped send: withheld")
 end
 
 print(string.format("%d checks, %d failures", checks, failures))

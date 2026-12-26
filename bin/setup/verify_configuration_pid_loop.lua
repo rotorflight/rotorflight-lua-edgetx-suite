@@ -31,15 +31,19 @@ local function boardReply(rate)
   return buf
 end
 
-local function buildPage(delta, denom)
+local function buildPage(delta, denom, defer)
   local captured = { rebuilds = 0, overlays = 0 }
   local queue = { messages = {} }
+  local link = { up = true, cleaned = true, id = "A" }
+  local state = { queue = queue, link = link, values = { mcuId = "A" }, lastConnected = true, pageVisit = { link = link } }
   function queue:add(message)
+    message.__queuedOn, message.__for = state.link, state.pageVisit.link
+    message.__pageVisit, message.__pageReadId = state.pageVisit, state.values.mcuId
     self.messages[#self.messages + 1] = message
   end
   local controls = {}
   function controls.appendTextField(_, _, _, _, _, options)
-    captured.nameLength = options.length
+    captured.nameLength, captured.nameSet = options.length, options.set
     return 0
   end
   function controls.appendComboSelect(_, _, _, _, _, choices, selected)
@@ -54,7 +58,7 @@ local function buildPage(delta, denom)
   -- Deliver the four configuration replies separately, then the optional BOARD_INFO.
   -- The real page, common lifecycle helpers and API parsers run in a fresh session.
   local env = setmetatable({
-    rfsuite = { paths = dofile("src/rfsuite/lib/paths.lua"), palette = {}, session = { setup_configuration = {
+    rfsuite = { paths = dofile("src/rfsuite/lib/paths.lua"), palette = {}, session = { mcu_id = "A", setup_configuration = {
       task_delta_time_gyro = delta,
       pid_process_denom = denom or 1
     } } }
@@ -63,8 +67,9 @@ local function buildPage(delta, denom)
 
   local stubs = {
     ["ui/controls.lua"] = controls,
-    ["tasks/msp/runtime.lua"] = { getState = function() return { queue = queue } end },
-    ["tasks/msp/save_pipeline.lua"] = { takeResult = function() return nil end },
+    ["tasks/msp/runtime.lua"] = dofile("bin/settings_core/page_record_rule.lua")({ getState = function() return state end, completePageRead = function() end }, env),
+    ["tasks/msp/save_pipeline.lua"] = { unstored = function() return false end, takeResult = function() return nil end },
+    ["lib/log.lua"] = {},
     ["ui/loading_overlay.lua"] = {
       append = function() captured.overlays = captured.overlays + 1 end
     }
@@ -75,7 +80,8 @@ local function buildPage(delta, denom)
     ["tasks/msp/api/advanced_config.lua"] = true,
     ["tasks/msp/api/feature_config.lua"] = true,
     ["tasks/msp/api/status.lua"] = true,
-    ["tasks/msp/api/board_info.lua"] = true
+    ["tasks/msp/api/board_info.lua"] = true,
+    ["lib/settings_core/record_reader.lua"] = true
   }
   function env.loadScript(path)
     local relative = string.match(path, "^/SCRIPTS/RFSUITE/core/(.+)$")
@@ -84,7 +90,7 @@ local function buildPage(delta, denom)
     error("unexpected loadScript path: " .. tostring(path))
   end
 
-  local page = assert(loadfile("src/rfsuite/app/pages/setup/configuration/page.lua", "t", env))()
+  local page = assert(loadfile("bin/settings_core/page_host.lua"))()(assert(loadfile("src/rfsuite/app/pages/setup/configuration/page.lua", "t", env))(), env)
   local ctx = {
     children = {}, x = 0, y = 0, w = 800, h = 400,
     requestRebuild = function() captured.rebuilds = captured.rebuilds + 1 end
@@ -125,14 +131,22 @@ local function buildPage(delta, denom)
   function captured.reply(rate, refused)
     local message = captured.boardMessage
     if message then
-      if refused then message.errorHandler(message, "refused")
+      if refused then
+        if message.errorHandler then message.errorHandler(message, "refused") end
       else message.processReply(message, boardReply(rate)) end
     end
   end
   captured.page, captured.ctx = page, ctx
   captured.build()
   equal(captured.choices, nil, "configuration reads precede choices")
-  captured.finishConfiguration()
+  captured.queue, captured.state, captured.session = queue, state, env.rfsuite.session
+  function captured.nextReply(buf)
+    local message = assert(table.remove(queue.messages, 1), "configuration read missing")
+    message.processReply(message, buf or message.simulatorResponse)
+    page.wakeup(ctx)
+    return message
+  end
+  if not defer then captured.finishConfiguration() end
   return captured
 end
 
@@ -243,6 +257,71 @@ scenario("craft name", function()
   equal(#payload, 16, "MSP_SET_NAME write length")
   equal(fields.nameLength, 16, "craft-name field limit")
   equal(fields.nameLength, #payload, "craft-name field limit matches MSP_SET_NAME")
+end)
+
+scenario("short status cannot admit a complete configuration", function()
+  local fields = buildPage(250, 1, true)
+  local old = fields.session.setup_configuration
+  fields.nextReply({1, 0, 250})
+  while #fields.queue.messages > 0 do fields.nextReply() end
+  equal(fields.page.canSave(), false, "short STATUS refuses save")
+  equal(fields.session.setup_configuration, old, "short STATUS cannot publish a replacement cache")
+  equal(old.name, nil, "short STATUS cannot partially publish name")
+  fields.page.onReload(fields.ctx)
+  fields.finishConfiguration()
+end)
+
+scenario("an empty craft name is a complete variable-length record", function()
+  local fields = buildPage(250, 1, true)
+  fields.nextReply()
+  fields.nextReply({})
+  fields.nextReply()
+  fields.nextReply()
+  equal(fields.page.canSave(), true, "empty name does not prevent save")
+  equal(fields.session.setup_configuration.name, "", "empty name remains empty")
+end)
+
+scenario("a mixed identity read cannot publish the configuration", function()
+  local fields = buildPage(250, 1, true)
+  local old = fields.session.setup_configuration
+  fields.nextReply()
+  fields.state.link.id, fields.state.values.mcuId, fields.session.mcu_id = "B", "B", "B"
+  local taken = fields.nextReply()
+  equal(taken.command, 10, "the other board's name comes in the middle of the read (control)")
+  equal(fields.page.canSave(), false, "mixed read refuses save")
+  equal(#fields.queue.messages == 1 and fields.queue.messages[1].command, 101, "the read begins again with the first record")
+  equal(old.name, nil, "mixed read leaves the previous cache alone")
+end)
+
+scenario("retired configuration reply and setter", function()
+  local fields = buildPage(250, 1)
+  local oldSetter = fields.nameSet
+  fields.page.onReload(fields.ctx)
+  local oldRead = table.remove(fields.queue.messages, 1)
+  fields.page.onClose()
+  fields.overlays = 0
+  fields.build()
+  if oldRead then oldRead.processReply(oldRead, oldRead.simulatorResponse) end
+  equal(#fields.queue.messages, 1, "retired callback cannot add another read")
+  -- Discard the extra old callback if a regression queued it (the red case must continue).
+  while #fields.queue.messages > 1 do table.remove(fields.queue.messages) end
+  fields.finishConfiguration()
+  oldSetter("Retired")
+  equal(fields.page.hasUnsavedChanges(), false, "retired setter cannot dirty reopened configuration")
+end)
+
+scenario("invalidated accepted cache requires a fresh read", function()
+  local fields = buildPage(250, 1)
+  local oldSetter = fields.nameSet
+  fields.session.setup_configuration = nil
+  local repaint = fields.rebuilds
+  fields.reply(8000)
+  equal(fields.rebuilds, repaint, "invalidated configuration cannot receive an optional label reply")
+  equal(fields.page.canSave(), false, "invalidated configuration cannot be written again")
+  oldSetter("Retired")
+  equal(fields.page.hasUnsavedChanges(), false, "invalidated configuration cannot be edited")
+  fields.page.wakeup(fields.ctx)
+  equal(#fields.queue.messages, 1, "fresh configuration read is owed")
 end)
 
 print(string.format("Configuration PID-loop and craft-name checks: %d checks, %d failures", checks, failures))

@@ -1,0 +1,7 @@
+{
+  "id": "model-settings-changes-dashboard",
+  "name": "Dashboard settings preserve newer stored values",
+  "commands": [
+    "lua5.3 bin/settings/verify_model_changes_dashboard.lua"
+  ]
+}

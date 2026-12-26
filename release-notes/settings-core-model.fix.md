@@ -1,0 +1,4 @@
+- **Model, Battery, SmartFuel, Sources, Alerts and the audio events use the shared core for their settings**:
+  - Pages that write to the SD card and to the flight controller say which of the two was stored when the other one failed.
+  - Only what was changed is written into the model's file; a newer value of the same setting there is not overwritten.
+  - *Audio Events* and the *Alerts Setup* say *Saved* after a Save.

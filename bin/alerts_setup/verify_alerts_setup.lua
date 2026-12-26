@@ -7,6 +7,7 @@
 -- control's `set` and each button's `press` the way EdgeTX does.
 --   lua5.3 bin/alerts_setup/verify_alerts_setup.lua
 local checks, failures = 0, 0
+local pilotReads = dofile("bin/settings_core/pilot_reads.lua")
 local function equal(actual, expected, label)
   checks = checks + 1
   if actual ~= expected then
@@ -643,8 +644,17 @@ local function runAt(W, H, lang)
   local page
   -- ── A save that fails ──
   local writes = 0
+  -- The page answers with the reason and the settings file it is about; the host (runPageSave in ui/home.lua) makes
+  -- one notice of it.
+  local function hostSave(page, ctx)
+    local answer, reason, store = page.onSave(ctx)
+    if reason ~= nil then
+      ctx.reportSave({ ok = answer, preferences = answer or store ~= nil, modelStore = store == "model", reason = store and reason })
+    end
+    return answer
+  end
   local function save(ok, reports)
-    return getPage().onSave({ preferences = prefs, i18n = state.i18n,
+    return hostSave(getPage(), { preferences = prefs, i18n = state.i18n,
       savePreferences = function() writes = writes + 1; if ok then return true end return false, "io" end,
       reportSave = function(o) if reports then reports[#reports + 1] = o end end })
   end
@@ -687,6 +697,17 @@ local function runAt(W, H, lang)
   check(shows("Governor") and state.pendingBuildUI ~= true, true, "a governor state changes without a build")
   local governor = find(find(flow().step.save, "pages").governor.build, "ui").config
   check(governor.governor_state_off == true and getPage().hasUnsavedChanges(), true, "its switch changes the state it names")
+  -- The radio's settings marked as not read (lib/preferences.lua): Save writes nothing and says why, and
+  -- the edit waits for another Save.
+  local writesBefore = writes
+  prefs.loadError = "the file could not be read"
+  local marked = {}
+  check(save(true, marked), false, "with the radio's settings not read, Save is refused")
+  check(writes == writesBefore and events.governor_state_off ~= true, true, "and nothing is written")
+  check(marked[1] ~= nil and type(pilotReads(marked[1])) == "string"
+    and string.find(pilotReads(marked[1]), "could not be read from the SD card", 1, true) ~= nil, true,
+    "and the pilot is told the radio's settings were not read")
+  prefs.loadError = nil
   save(true)
   check(events.governor_state_off, true, "and Save writes it")
   set(false)
@@ -735,24 +756,38 @@ local function runAt(W, H, lang)
   -- Nor with a model connected that has levels of its own: neither store is touched.
   local session = _G.rfsuite.session
   local oldId, oldModel = session.mcu_id, session.modelPreferences
-  local store = { audio_events = { esc_threshold = 66, esc_critical = 88 } }
-  session.mcu_id, session.modelPreferences = "probe", store
+  -- A real store on the card, of a board that is connected and has said which one it is.
+  local PROBE = "0123456789abcdef01234567"
+  local MP = _G.rfsuite.require("lib/model_preferences.lua")
+  assert(MP.saveByMcuId(PROBE, { audio_events = { esc_threshold = 66, esc_critical = 88 } }))
+  local store = MP.loadByMcuId(PROBE, true)
+  local msp = _G.rfsuite.require("tasks/msp/runtime.lua").getState()
+  local oldFile, oldConnected, oldValue, link = session.modelPreferencesFile, msp.lastConnected, msp.values.mcuId, msp.link
+  local oldLink = { id = link.id, up = link.up, cleaned = link.cleaned }
+  local function connectProbe()
+    session.mcu_id, session.modelPreferences, session.modelPreferencesFile = PROBE, store, MP.buildPath(PROBE)
+    msp.lastConnected, msp.values.mcuId, msp.link = true, PROBE, link
+    link.id, link.up, link.cleaned = PROBE, true, true
+  end
+  connectProbe()
   open(ESC)
   ui = find(find(flow().step.save, "pages").esc.build, "ui")
   check(ui.config.esc_threshold, 66, "the page reads the model's level (instrument)")
   ui.config.esc_threshold, ui.config.esc_critical, ui.config.mcu_temperature, ui.dirty = 60, 61, true, true
   -- The host clears the session's model while no flight controller answers; it is connected again for the save.
-  session.mcu_id, session.modelPreferences = "probe", store
+  connectProbe()
   local realKeys = find(flow().step.save, "pages").esc.onSave
   save(true)
-  local model = store.audio_events
+  local model = MP.loadByMcuId(PROBE, true).audio_events
   check(events.mcu_temperature == true and model.esc_threshold == 66 and model.esc_critical == 88, true, "the model's levels stay")
   check(events.esc_threshold == 77 and events.esc_critical == 97, true, "and the radio's")
   -- The page's own save does write the model's level, so the instrument sees it.
-  session.mcu_id, session.modelPreferences = "probe", store
+  connectProbe()
   realKeys({ preferences = prefs, i18n = state.i18n, savePreferences = function() return true end })
-  check(model.esc_threshold, 60, "while the Events page's own save writes it (instrument)")
-  session.mcu_id, session.modelPreferences = oldId, oldModel
+  check(MP.loadByMcuId(PROBE, true).audio_events.esc_threshold, 60, "while the Events page's own save writes it (instrument)")
+  session.mcu_id, session.modelPreferences, session.modelPreferencesFile = oldId, oldModel, oldFile
+  msp.lastConnected, msp.values.mcuId = oldConnected, oldValue
+  link.id, link.up, link.cleaned = oldLink.id, oldLink.up, oldLink.cleaned
   events.mcu_temperature = false
 
   -- One page of a topic cannot write: its message is the only one, and what it handed over goes back.
@@ -763,10 +798,10 @@ local function runAt(W, H, lang)
   local fuelUi = find(fuel.build, "ui")
   fuelUi.config.fuel_alerts, fuelUi.dirty = true, true
   local realOnSave = fuel.onSave
-  fuel.onSave = function(c) realOnSave(c); c.reportSave({ title = "Error", message = "model" }); return false end
+  fuel.onSave = function(c) realOnSave(c); return false, "unread", "model" end
   reports = {}
   check(save(true, reports), false, "a page of the topic that cannot write fails the save")
-  check(#reports == 1 and reports[1].message == "model", true, "its own message is the only one")
+  check(#reports == 1 and reports[1].reason == "unread" and reports[1].modelStore == true, true, "its own reason is the only one")
   check(events.fuel_alerts == false and getPage().hasUnsavedChanges(), true, "its values go back and the topic stays unsaved")
   fuel.onSave = function() error("page") end
   local called, answer = pcall(save, true, {})
@@ -1253,9 +1288,10 @@ local function runAt(W, H, lang)
     -- A way on that is stopped after the write is no failed save.
     open(LINK); edited("link", "telemetry_lost", true)
     local went, told = 0, 0
-    local answer2 = getPage().onSave({ preferences = prefs, i18n = state.i18n, savePreferences = function() return true end,
-      reportSave = function() told = told + 1 end, onSaved = function() went = went + 1; error("CPU limit", 0) end })
-    check(answer2 == true and went == 1 and told == 0, true, "a way on that is stopped after the write is no failed save")
+    local answer2 = hostSave(getPage(), { preferences = prefs, i18n = state.i18n, savePreferences = function() return true end,
+      reportSave = function(o) if o.ok == true and o.preferences then told = told + 1 end end,
+      onSaved = function() went = went + 1; error("CPU limit", 0) end })
+    check(answer2 == true and went == 1 and told == 1, true, "a way on that is stopped after the write reports the shared success once")
     check(events.telemetry_lost == true and not getPage().hasUnsavedChanges(), true, "and the change is saved")
     set(false)
 

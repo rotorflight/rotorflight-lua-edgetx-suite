@@ -1,0 +1,30 @@
+---
+title: Motor Override
+sidebar_label: Motor Override
+---
+
+# Motor Override
+
+Test one motor directly, for example to check its direction. Remove the blades,
+secure the model and stand clear before enabling the override.
+
+## Where to find it
+
+*Configuration* → *Setup* → *ESC & Motors* → *Motor Override*
+
+Available from MSP API 12.09. Read-only while the model is armed.
+
+## Settings
+
+| Setting | What it does |
+| --- | --- |
+| Motor | Selects the motor before enabling the override, when more than one motor is configured. |
+| Enable motor override | Requests confirmation and checks the current FC identity before starting the override. |
+| Throttle | Drives the selected motor from 0% to 100% while the override is active. |
+
+The override is refreshed while the session is active. Changing the connection retires the
+session, so a new adjustment requires a fresh read and confirmation. Switching off or leaving
+returns the motors to zero. The flight controller also stops the override one second after
+the last refresh.
+
+*Documented against RFSuite 0.1.7.*

@@ -6,6 +6,7 @@
 
 local Api = {
   command = 0x4000,
+  minimum = 4,
   writeCommand = 0x4001
 }
 

@@ -93,49 +93,27 @@ function M.isTimedOut(state, nowSec)
   return (tonumber(nowSec) or 0) - started >= timeoutSec
 end
 
--- The load failed and the pilot has to be told. This used to be a native lvgl.message,
--- which is a modal outside the tool's own run loop: while one stands, run() is not
--- reached, and whether a hardware key closes it depends on whether anything focusable was
--- created after it in the same build -- so a dialog raised mid-build can only be closed by
--- touch. It is now the tool's own notice box with one acknowledging button, which is drawn
--- into the page's own child list and needs no special case anywhere.
---
--- The caller supplies the geometry it is drawing into, because only the caller knows it.
-function M.appendErrorNotice(children, opts, state, i18n, t)
-  if type(children) ~= "table" or type(opts) ~= "table" or type(state) ~= "table" then
-    return false
+--- What the host draws in the page's place (getViewState, docs/reference/page-states.md): the progress of the read,
+--- or why it failed until the pilot has read it. Nothing once the page can be drawn. `inPage`: a page with lines that need no
+--- flight controller says a failed read itself, among them (appendFailure).
+function M.viewState(state, i18n, t, message, requestRebuild, inPage)
+  if state.loading and state.showLoadingOverlay then return "loading", state.progress, message end
+  if inPage then return end
+  if type(state.errorMessage) ~= "string" or state.errorMessage == "" then return end
+  return "notice", t(i18n, "loading_failed", "Loading failed"), state.errorMessage, function()
+    state.errorMessage = nil
+    state.errorDialogShown = nil
+    if type(requestRebuild) == "function" then requestRebuild() end
   end
+end
 
-  local message = state.errorMessage
-  if type(message) ~= "string" or message == "" then
-    return false
-  end
-
-  local overlay = opts.overlay
-  if type(overlay) ~= "table" or type(overlay.appendNotice) ~= "function" then
-    return false
-  end
-
-  overlay.appendNotice(children, {
-    x = opts.x,
-    y = opts.y,
-    w = opts.w,
-    h = opts.h,
-    title = t(i18n, "loading_failed", "Loading failed"),
-    message = message,
-    -- "OK" rather than a lookup: no page bundle in the tree carries a key for it, so a
-    -- lookup here would only be a lookup that fails.
-    buttonText = "OK",
-    press = function()
-      state.errorMessage = nil
-      state.errorDialogShown = nil
-      if type(opts.requestRebuild) == "function" then
-        opts.requestRebuild()
-      end
-    end
-  })
-
-  return true
+--- Why the read failed, above the lines of the page. Answers the height it takes.
+function M.appendFailure(children, x, y, w, state, color)
+  if type(state.errorMessage) ~= "string" or state.errorMessage == "" then return 0 end
+  local Controls = _G.rfsuite.require("ui/controls.lua")
+  local height = Controls.estimateWrappedTextHeight(state.errorMessage, w - 6, SMLSIZE)
+  children[#children + 1] = { type = "label", x = x, y = y, w = w - 6, h = height, text = state.errorMessage, color = color, font = SMLSIZE }
+  return height + 8
 end
 
 function M.reset(state)

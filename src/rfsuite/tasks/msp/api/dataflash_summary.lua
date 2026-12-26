@@ -3,6 +3,7 @@
 
 local Api = {
   command = 70, -- MSP_DATAFLASH_SUMMARY
+  minimum = 13,
   simulatorResponse = {
     3,             -- flags
     235, 3, 0, 0,  -- sectors

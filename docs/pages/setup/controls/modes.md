@@ -35,7 +35,10 @@ controller's slots (*Active ranges*), and whether there are unsaved changes.
 ## Notes
 
 - Save writes each range that was changed, then one EEPROM write. A Save with nothing changed
-  writes nothing.
+  writes nothing. The shared save checks an identified flight controller before the first write
+  and confirms success only when every changed range and the EEPROM write have been acknowledged.
+- After 30 seconds without an answer, the save stops. If the EEPROM write was sent but its answer
+  was not confirmed, reload to check the settings.
 - A changed range on *AUTO* whose switch has not moved yet has no channel, so Save writes nothing
   at all, not even the other changed ranges. The notice names the mode and the range, at most the
   first three. Show that mode and move the switch, or pick a channel, and save again. A range with
@@ -47,6 +50,8 @@ controller's slots (*Active ranges*), and whether there are unsaved changes.
   through it; Save and Reload pressed in the header meanwhile do nothing. The page can be left: the
   save goes on with the values Save was pressed with. Opened again before it is over, the page shows
   *Saving* and then reads the ranges from the flight controller.
+- If the page was read before the flight controller first identified itself, Reload the page before
+  saving. The complete read must finish under that identity.
 - Reload reads every range from the flight controller again and discards every unsaved change.
 - If that read does not complete, only a sentence saying the settings could not be read is shown
   in place of the ranges. Reload reads again; Save stays refused until a read completes.

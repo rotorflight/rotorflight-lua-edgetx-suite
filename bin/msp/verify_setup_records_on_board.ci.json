@@ -1,0 +1,7 @@
+{
+  "id": "setup-records-on-board",
+  "name": "Set-up pages send complete records in order",
+  "commands": [
+    "lua5.3 bin/msp/verify_setup_records_on_board.lua"
+  ]
+}

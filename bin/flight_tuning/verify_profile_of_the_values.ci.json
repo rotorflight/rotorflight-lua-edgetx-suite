@@ -1,0 +1,7 @@
+{
+  "id": "profile-of-the-values",
+  "name": "Values are saved into the profile they were read from, whatever the radio believes",
+  "commands": [
+    "lua5.3 bin/flight_tuning/verify_profile_of_the_values.lua"
+  ]
+}

@@ -13,6 +13,7 @@
 --                    profile=<1-6>;cycles=<n>;last=<YYYY-MM-DD>
 --                  `#` starts a comment line, `models` empty or `*` means every model, and a
 --                  duplicate id is resolved in favour of the first line carrying it.
+--                  A `# retired-id=<id>` comment reserves a removed or renamed pack's id.
 --
 -- Every write to the registry is line surgery, never a regeneration: only the edited line
 -- changes and comments, unknown fields and the file's own line endings survive byte for byte.
@@ -71,6 +72,37 @@ M.CSV_HEADER = CSV_HEADER
 
 local function trim(s)
   return string.match(tostring(s or ""), "^%s*(.-)%s*$")
+end
+
+local RETIRED_PREFIX = "# retired-id="
+
+local function retiredId(line)
+  if string.sub(line, 1, #RETIRED_PREFIX) ~= RETIRED_PREFIX then return nil end
+  local id = string.sub(line, #RETIRED_PREFIX + 1)
+  if id ~= "" and id == trim(id) then return id end
+end
+
+-- Match the whole id and line: retiring 1 must not hide pack 10 or text in a name.
+local function isRetired(data, id)
+  if not data then return false end
+  local needle = RETIRED_PREFIX .. id
+  local pos = 1
+  while true do
+    local first, last = string.find(data, needle, pos, true)
+    if not first then return false end
+    local before = string.sub(data, first - 1, first - 1)
+    local after = string.sub(data, last + 1, last + 1)
+    if (first == 1 or before == "\n" or before == "\r")
+      and (after == "" or after == "\r" or after == "\n") then return true end
+    pos = last + 1
+  end
+end
+
+local function isLoggedId(alsoUsed, id)
+  if not alsoUsed then return false end
+  if alsoUsed[id] then return true end
+  local n = tonumber(id)
+  return n ~= nil and tostring(n) == id and not not alsoUsed[n]
 end
 
 -- mkdir is a bare global of the firmware's filesystem library, like dir, fstat, del and
@@ -210,9 +242,11 @@ end
 -- The file is read here, whole and once, under the same cap as every other registry read. The
 -- reader keeps that text, a position and the ids already seen, and no file handle, so a reader
 -- dropped part-way leaves nothing open.
-function M.newRegistryReader()
+function M.newRegistryReader(includeRetired)
   local data = readAll(readPathFor(M.registryPath()), READ_CAP) or ""
-  return { data = data, pos = 1, seen = {}, ended = string.find(data, "[^\r\n]") == nil }
+  return { data = data, pos = 1, seen = {}, ended = string.find(data, "[^\r\n]") == nil,
+    hasRetired = string.find(data, RETIRED_PREFIX, 1, true) ~= nil,
+    retiredIds = includeRetired and {} or nil }
 end
 
 --- The next line of a registry read: the pack it adds, `false` for a line that adds none (a
@@ -233,8 +267,14 @@ function M.registryNext(reader)
   if string.find(data, "[^\r\n]", reader.pos) == nil then
     reader.ended, reader.data = true, nil
   end
-  local entry = parseRegistryLine(string.sub(data, first, last))
+  local line = string.sub(data, first, last)
+  if reader.retiredIds then
+    local id = retiredId(line)
+    if id then reader.retiredIds[id] = true; return false end
+  end
+  local entry = parseRegistryLine(line)
   if entry == nil or entry.id == nil or entry.id == "" or reader.seen[entry.id] then return false end
+  if reader.hasRetired and isRetired(data, entry.id) then return false end
   reader.seen[entry.id] = true
   return entry
 end
@@ -244,12 +284,13 @@ end
 -- there (readPathFor).
 function M.loadRegistry()
   local list = {}
-  local reader = M.newRegistryReader()
+  local reader = M.newRegistryReader(true)
   while true do
     local entry = M.registryNext(reader)
     if entry == nil then break end
     if entry then list[#list + 1] = entry end
   end
+  if next(reader.retiredIds) then list.retiredIds = reader.retiredIds end
   return list
 end
 
@@ -290,12 +331,13 @@ function M.findById(registry, id)
 end
 
 -- The smallest free positive integer, which is the style a hand-maintained registry is
--- numbered in. Optional logged ids stay reserved even after their pack is deleted.
+-- numbered in. Retired and optional logged ids stay reserved after their pack is deleted.
 function M.freeId(registry, alsoUsed)
   local used = {}
   for i = 1, #(registry or {}) do
     used[trim(registry[i].id)] = true
   end
+  for id in pairs((registry and registry.retiredIds) or {}) do used[id] = true end
   for id, count in pairs(alsoUsed or {}) do
     if count then used[trim(id)] = true end
   end
@@ -658,7 +700,7 @@ end
 function M.hasBattery(data, id)
   if data == nil or data == "" then return false end
   local want = trim(id)
-  return want ~= "" and findLine(data, want) ~= nil
+  return want ~= "" and not isRetired(data, want) and findLine(data, want) ~= nil
 end
 
 -- A ";" would end the field and a line break the line, so neither may reach a value.
@@ -741,6 +783,7 @@ function M.markUsed(batteryId, dt, data)
   if data == nil or data == "" then return false, "noregistry" end
   local want = trim(batteryId)
   if want == "" then return false end
+  if isRetired(data, want) then return false, "notfound" end
 
   local start, contentEnd = findLine(data, want)
   if start == nil then return false, "notfound" end
@@ -772,13 +815,14 @@ end
 
 -- Appends a pack at the end of the file. A missing file is not an error: it is created with
 -- this first pack. `entry.models` is the serialised comma list, or nil for "every model".
-function M.createBattery(entry)
+function M.createBattery(entry, alsoUsed)
   local path = M.registryPath()
   local data, err = guardedRead(path)
   if err ~= nil then return err end
   local id = trim(entry ~= nil and entry.id or "")
-  if id == "" then return false end
+  if id == "" or M.sanitizeId(id) ~= id then return false end
   if data ~= nil and findLine(data, id) ~= nil then return "collision" end
+  if isRetired(data, id) or isLoggedId(alsoUsed, id) then return "retired" end
 
   local line = serializeEntry(entry)
   local out
@@ -787,13 +831,14 @@ function M.createBattery(entry)
   else
     out = data .. (string.sub(data, -1) == "\n" and "" or "\n") .. line .. "\n"
   end
+  if #out > READ_CAP then return "toobig" end
   return atomicReplace(path, out, true)
 end
 
 -- Line surgery on the pack whose id is `oldId`. `fields` follows editLine's contract: a value
 -- is written, false removes the key and an absent key keeps the field verbatim. Changing the id
 -- is refused with "collision" when the new one already belongs to another line.
-function M.updateBattery(oldId, fields)
+function M.updateBattery(oldId, fields, alsoUsed)
   local path = M.registryPath()
   local data, err = guardedRead(path)
   if err ~= nil then return err end
@@ -803,8 +848,15 @@ function M.updateBattery(oldId, fields)
   if type(fields) ~= "table" then return false end
 
   local newId = (fields.id ~= nil and fields.id ~= false) and trim(fields.id) or nil
+  if fields.id == false or (newId ~= nil and newId ~= want and (newId == "" or M.sanitizeId(newId) ~= newId)) then
+    return false
+  end
   if newId ~= nil and newId ~= want and findLine(data, newId) ~= nil then
     return "collision"
+  end
+  if isRetired(data, want) then return "retired" end
+  if newId ~= nil and newId ~= want and (isRetired(data, newId) or isLoggedId(alsoUsed, newId)) then
+    return "retired"
   end
 
   local start, contentEnd = findLine(data, want)
@@ -812,11 +864,15 @@ function M.updateBattery(oldId, fields)
   local out = string.sub(data, 1, start - 1)
     .. editLine(string.sub(data, start, contentEnd), fields)
     .. string.sub(data, contentEnd + 1)
+  if newId ~= nil and newId ~= want then
+    out = out .. (string.sub(out, -1) == "\n" and "" or "\n") .. RETIRED_PREFIX .. want .. "\n"
+  end
+  if #out > READ_CAP then return "toobig" end
   return atomicReplace(path, out)
 end
 
--- Removes one line and its terminator; everything else stays byte-identical. No tombstone is
--- left behind: what a synchronising tool makes of a missing line is that tool's question.
+-- Replace the pack's line with its retirement marker in the same atomic edit.
+-- The original terminator and every unrelated byte are preserved.
 function M.deleteBattery(id)
   local path = M.registryPath()
   local data, err = guardedRead(path)
@@ -824,9 +880,10 @@ function M.deleteBattery(id)
   if data == nil then return "notfound" end
   local want = trim(id)
   if want == "" then return "notfound" end
-  local start, _, lineEnd = findLine(data, want)
+  local start, contentEnd = findLine(data, want)
   if start == nil then return "notfound" end
-  local out = string.sub(data, 1, start - 1) .. string.sub(data, lineEnd + 1)
+  local out = string.sub(data, 1, start - 1) .. RETIRED_PREFIX .. want .. string.sub(data, contentEnd + 1)
+  if #out > READ_CAP then return "toobig" end
   return atomicReplace(path, out)
 end
 

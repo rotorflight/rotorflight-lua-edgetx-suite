@@ -1,0 +1,167 @@
+{
+  "exceptions": {
+    "src/rfsuite/app/pages/developer/api_tester/page.lua": {
+      "counts": {
+        "msp-queue-write": 2
+      },
+      "reason": "Developer API tester deliberately submits raw commands."
+    },
+    "src/rfsuite/app/pages/helicopter_setup/history_store.lua": {
+      "counts": {
+        "file-write-mode": 2
+      },
+      "reason": "Wizard history file storage."
+    },
+    "src/rfsuite/app/pages/settings/dashboard/edit_target.lua": {
+      "counts": {
+        "model-store-call": 1
+      },
+      "reason": "Common dashboard target writer; offline store lifecycle and connected save are shared here."
+    },
+    "src/rfsuite/app/pages/setup/accelerometer/calibration.lua": {
+      "counts": {
+        "msp-queue-write": 1
+      },
+      "reason": "Volatile accelerometer calibration command with its own completion protocol."
+    },
+    "src/rfsuite/app/pages/setup/controls/blackbox/status/page.lua": {
+      "counts": {
+        "msp-queue-write": 1
+      },
+      "reason": "Dataflash erase command, not a settings record."
+    },
+    "src/rfsuite/app/pages/setup/esc_motors/esc_tools/esc_page.lua": {
+      "counts": {
+        "msp-queue-write": 1
+      },
+      "reason": "Selecting one of two ESCs on the four-way link, and letting it go, for every manufacturer's page. The persistent parameter write uses shared UID admission."
+    },
+    "src/rfsuite/app/pages/setup/mixer/swashgeometry/page.lua": {
+      "counts": {
+        "msp-queue-write": 1
+      },
+      "reason": "Live geometry adjustment; persistent save uses the pipeline."
+    },
+    "src/rfsuite/app/pages/setup/mixer/tail/page.lua": {
+      "counts": {
+        "msp-queue-write": 1
+      },
+      "reason": "Live tail adjustment; persistent save uses the pipeline."
+    },
+    "src/rfsuite/app/pages/setup/mixer/trims/page.lua": {
+      "counts": {
+        "msp-queue-write": 1
+      },
+      "reason": "Live trim adjustment; persistent save uses the pipeline."
+    },
+    "src/rfsuite/app/pages/setup/servos/servo_records.lua": {
+      "counts": {
+        "msp-queue-write": 1
+      },
+      "reason": "Live servo centre of both servo pages; persistent save uses the pipeline."
+    },
+    "src/rfsuite/app/pages/tools/diagnostics/elrs_link/elrslink_task.lua": {
+      "counts": {
+        "transport-parameter-write": 1
+      },
+      "reason": "ELRS parameter transport has its own protocol and acknowledgement."
+    },
+    "src/rfsuite/lib/atomic_file.lua": {
+      "counts": {
+        "file-write-mode": 1
+      },
+      "reason": "Shared atomic file writer."
+    },
+    "src/rfsuite/lib/change_journal.lua": {
+      "counts": {
+        "file-write-mode": 2
+      },
+      "reason": "Change journal storage."
+    },
+    "src/rfsuite/lib/config_store.lua": {
+      "counts": {
+        "file-write-mode": 1
+      },
+      "reason": "Shared configuration store serializer."
+    },
+    "src/rfsuite/lib/flight_log.lua": {
+      "counts": {
+        "file-write-mode": 2
+      },
+      "reason": "Flight log and battery registry file storage."
+    },
+    "src/rfsuite/lib/model_preferences.lua": {
+      "counts": {
+        "file-write-mode": 1
+      },
+      "reason": "Shared model preferences and reload signaling."
+    },
+    "src/rfsuite/lib/precompile.lua": {
+      "counts": {
+        "file-write-mode": 1
+      },
+      "reason": "Lua precompiler output."
+    },
+    "src/rfsuite/lib/preferences.lua": {
+      "counts": {
+        "file-write-mode": 1
+      },
+      "reason": "Shared radio settings storage."
+    },
+    "src/rfsuite/lib/theme_slots.lua": {
+      "counts": {
+        "file-write-mode": 1
+      },
+      "reason": "Theme slot file storage."
+    },
+    "src/rfsuite/lib/user_move.lua": {
+      "counts": {
+        "file-write-mode": 4
+      },
+      "reason": "User directory migration and file copying."
+    },
+    "src/rfsuite/tasks/events/onconnect/tasks/rtc.lua": {
+      "counts": {
+        "msp-queue-write": 1
+      },
+      "reason": "Flight controller clock synchronization."
+    },
+    "src/rfsuite/tasks/events/ondisarm/tasks/flight_log.lua": {
+      "counts": {
+        "model-store-call": 1
+      },
+      "reason": "Existing disarm model record update."
+    },
+    "src/rfsuite/tasks/events/tune_capture.lua": {
+      "counts": {
+        "msp-queue-write": 1
+      },
+      "reason": "Existing tune capture command path."
+    },
+    "src/rfsuite/tasks/msp/save_pipeline.lua": {
+      "counts": {
+        "msp-queue-write": 2
+      },
+      "reason": "Shared MSP save and identity pipeline."
+    },
+    "src/rfsuite/widgets/dashboard/fullscreen_menu.lua": {
+      "counts": {
+        "msp-queue-write": 1
+      },
+      "reason": "Dataflash erase action, not a settings record."
+    },
+    "src/rfsuite/widgets/dashboard/inflight/baseline.lua": {
+      "counts": {
+        "file-write-mode": 1
+      },
+      "reason": "In-flight tuning baseline snapshot file."
+    },
+    "src/rfsuite/widgets/dashboard/inflight/setup_backup.lua": {
+      "counts": {
+        "file-write-mode": 1
+      },
+      "reason": "In-flight adjustment backup file."
+    }
+  },
+  "schema": 1
+}

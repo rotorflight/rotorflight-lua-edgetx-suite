@@ -118,7 +118,7 @@ local function newScenario(language, oneMessagePerCall)
   h.infoText = upvalue(Info.wakeup, "readRuntimeErrorMessage")
   h.pageState = upvalue(Info.wakeup, "state")
   h.pageState.i18n = i18n
-  h.startLiveLoad = upvalue(Info.build, "startLiveLoad")
+  h.startLiveLoad = upvalue(Info.getViewState, "startLiveLoad")
   h.diagnostics = _G.rfsuite.diagnostics
   h.session = _G.rfsuite.session
   return h

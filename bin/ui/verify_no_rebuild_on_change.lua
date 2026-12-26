@@ -40,6 +40,12 @@ local Stubs = assert(loadfile("bin/accounting/stubs/edgetx.lua"))()
 local FC = assert(loadfile("bin/accounting/stubs/fc.lua"))()
 Stubs.clearCard()
 Stubs.install("."); FC.install(Stubs); Stubs.reset(); FC.reset()
+-- The Beepers editors belong to an accepted record, so exercise actual editable
+-- rows, rather than the defaults left behind by an unanswered wire request.
+FC.replies[184] = assert(loadfile("src/rfsuite/tasks/msp/api/beeper_config.lua"))().simulatorResponse
+FC.replies[77] = assert(loadfile("src/rfsuite/tasks/msp/api/rxfail_config.lua"))().simulatorResponse
+FC.replies[36] = assert(loadfile("src/rfsuite/tasks/msp/api/feature_config.lua"))().simulatorResponse
+FC.replies[80] = assert(loadfile("src/rfsuite/tasks/msp/api/blackbox_config.lua"))().simulatorResponse
 Stubs.installTool()
 
 local Home = assert(loadfile("src/rfsuite/ui/home.lua"))()
@@ -114,6 +120,8 @@ local LINE_PAGES = {
 }
 for _, spec in ipairs(LINE_PAGES) do
   local body = open(spec.id)
+  local page = assert(find(Home.run, "getActivePageModule"))()
+  equal(page.canSave(), true, spec.name .. ": complete record accepted before editing (control)")
   local line = unsavedLine(body)
   equal(type(line), "table", spec.name .. ": the unsaved line is always drawn")
   if line then equal(line.text(), "", spec.name .. ": the unsaved line is empty before a change") end
@@ -191,6 +199,8 @@ local function savedMask(menuId, heldLow, heldHigh, change)
   local written, reads = nil, 0
   local prevReply = FC.dynamicReply
   FC.dynamicReply = function(cmd, data)
+    -- A save reads back what it wrote.
+    if cmd == 184 and written then return written end
     if cmd == 184 then reads = reads + 1; return { heldLow, heldHigh, 0x00, 0x00, 1, 0x00, 0x00, 0x00, 0x00 } end
     if cmd == 185 then written = data; return {} end
     if prevReply then return prevReply(cmd, data) end
@@ -202,6 +212,9 @@ local function savedMask(menuId, heldLow, heldHigh, change)
   if changed and type(page) == "table" and type(page.onSave) == "function" then
     page.onSave({})
     for _ = 1, 120 do Stubs.tick(); Home.run(0); if written then break end end
+    -- The save goes on after its write, and its notice closes by itself.
+    for _ = 1, 600 do Stubs.tick(); Home.run(0); if not state.saveOverlayVisible then break end end
+    equal(state.saveOverlayVisible, false, menuId .. ": the save ended and its notice closed (control)")
   end
   FC.dynamicReply = prevReply
   if not written then return nil, body end
@@ -243,6 +256,8 @@ end
 -- Failsafe: a channel's mode greys or frees its value field as it is now, without a rebuild.
 do
   local body = open("setup_controls_failsafe_page")
+  local page = assert(find(Home.run, "getActivePageModule"))()
+  equal(page.canSave(), true, "Failsafe: complete record accepted before editing (control)")
   local line = unsavedLine(body)
   equal(type(line), "table", "Failsafe: the unsaved line is always drawn")
   local modes, values = controls(body, "choice"), controls(body, "numberEdit")

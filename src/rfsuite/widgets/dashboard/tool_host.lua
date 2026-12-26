@@ -324,6 +324,16 @@ local function leaveSave()
   toSavePipeline("dismissWhenStored")
 end
 
+-- The tool loaded the save pipeline for its pages. Without a save to finish it goes with the tool; with one it
+-- goes when the dashboard has driven that to its end (driveLeftSave).
+local function releaseSavePipeline()
+  local modules = _G.rfsuite and _G.rfsuite.modules
+  local SavePipeline = modules and modules[_G.rfsuite.paths.core .. "/tasks/msp/save_pipeline.lua"]
+  if type(SavePipeline) == "table" and type(SavePipeline.release) == "function" then
+    pcall(SavePipeline.release)
+  end
+end
+
 -- The tool opened again while such a dismissal still waits for the EEPROM commit shows the run
 -- once more, so the request is withdrawn (reclaim) before the tool's first build: the save then
 -- reports in the notice on this screen, whatever page the tool opens on, instead of being held for
@@ -352,6 +362,8 @@ local function finish(widget, reason, outcome)
   end
 
   leaveSave()
+  -- Dropped without its closing sequence, a save that still asked for the flight controller ends with its page.
+  toSavePipeline("endUnsent")
 
   -- The radio's colours, which the tool wrote over with the colour scheme when it opened: the
   -- dashboard and the radio's own screens are drawn in them again from here (lib/theme_slots.lua).
@@ -401,6 +413,7 @@ local function finish(widget, reason, outcome)
   -- the tool as well; a close before the load began (no snapshot) leaves nothing to wait for.
   local left = host.snapshot and { host, host.home } or nil
   local dropped = dropToolModules(left)
+  releaseSavePipeline()
   -- ui/palette.lua publishes itself as rfsuite.palette for the tool's pages; nothing of the
   -- dashboard reads it, so the closed tool's palette and its icon cache go with its modules.
   if root then

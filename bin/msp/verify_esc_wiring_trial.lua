@@ -26,6 +26,7 @@ _G.COLOR_THEME_SECONDARY1 = 1
 _G.SMLSIZE = 1
 _G.MIDSIZE = 2
 
+local readerWorld = dofile("bin/settings_core/reader_world.lua")
 local modules = {
   ["app/pages/settings/common.lua"] = Common,
   ["ui/palette.lua"] = Palette,
@@ -35,11 +36,6 @@ local modules = {
     appendComboSelect = function() return 1 end,
     appendRadioSwitch = function() return 1 end,
     appendNumberField = function() return 1 end
-  },
-  ["tasks/msp/runtime.lua"] = {
-    getState = function()
-      return { queue = { add = function(_, message) queued[#queued + 1] = message end } }
-    end
   },
   ["tasks/msp/api/esc_sensor_config.lua"] = ConfigApi,
   ["tasks/msp/api/esc_sensor_trial.lua"] = TrialApi,
@@ -51,7 +47,7 @@ local modules = {
     isUncertain = function() return false end,
     changeCount = function() return armedChanges end
   },
-  ["tasks/msp/save_pipeline.lua"] = {
+  ["tasks/msp/save_pipeline.lua"] = { unstored = function() return false end,
     takeResult = function() end,
     start = function(request) saveRequest = request; return true end
   }
@@ -60,6 +56,7 @@ local modules = {
 _G.loadScript = function(path)
   local relative = string.match(path, "RFSUITE/core/(.+)$")
   local value = modules[relative]
+  if not value and string.match(relative, "^lib/settings_core/") then return loadfile(source("src/rfsuite/" .. relative)) end
   if not value then return nil end
   return function() return value end
 end
@@ -82,13 +79,25 @@ local function newPage(apiVersion)
     }
   } }
   _G.rfsuite.paths = cardPaths()
-  local page = assert(loadfile(source("src/rfsuite/app/pages/setup/esc_motors/telemetry/page.lua")))()
+  local state = { lastConnected = true, lastArmed = false, values = {}, link = { up = true, cleaned = true },
+    queue = { add = function(_, message) queued[#queued + 1] = message end } }
+  modules["tasks/msp/runtime.lua"] = readerWorld({ getState = function() return state end })
+  local page = assert(loadfile("bin/settings_core/page_host.lua"))()(assert(loadfile(source("src/rfsuite/app/pages/setup/esc_motors/telemetry/page.lua")))())
   local ctx = { requestRebuild = function() end }
   page.wakeup(ctx)
   assert(#queued == 1 and queued[1].command == ConfigApi.command, "configuration read not queued")
   queued[1].processReply(queued[1], configReply)
   page.wakeup(ctx)
   return page, ctx
+end
+
+-- Another flight controller answers: what the runtime does then, with the page still open.
+local function otherBoard()
+  local state = modules["tasks/msp/runtime.lua"].getState()
+  local session = _G.rfsuite.session
+  state.link = { id = "B", up = true, cleaned = true }
+  state.pageVisit, state.values.mcuId, session.mcu_id = { link = state.link }, "B", "B"
+  session.signature, session.setup_esc_motors_telemetry = "other board", nil
 end
 
 local function build(page)
@@ -323,7 +332,10 @@ do
   local shared = { isArmed = function() return false end, isUncertain = function() return false end,
     changeCount = function() return 0 end }
   local page = newPage()
-  _G.rfsuite.require = function(path) asked = path; return shared end
+  _G.rfsuite.require = function(path)
+    if path == "lib/armed.lua" then asked = path; return shared end
+    return assert(loadScript(_G.rfsuite.paths.core .. "/" .. path))()
+  end
   page.onClose()
   page.wakeup({ requestRebuild = function() end })
   assert(asked == "lib/armed.lua", "page did not take the shared lib/armed.lua")
@@ -389,7 +401,10 @@ end
 do
   local page = newPage()
   queued[2].processReply(queued[2], reply(0))
-  _G.rfsuite.require = function() return nil end
+  _G.rfsuite.require = function(path)
+    if path == "lib/armed.lua" then return nil end
+    return assert(loadScript(_G.rfsuite.paths.core .. "/" .. path))()
+  end
   page.onClose()
   page.wakeup({ requestRebuild = function() end })
   queued[#queued].processReply(queued[#queued], configReply)
@@ -417,7 +432,7 @@ end
 do
   local page = newPage()
   queued[2].processReply(queued[2], reply(0))
-  _G.rfsuite.session.signature = "other board"
+  otherBoard()
   page.wakeup({ requestRebuild = function() end })
   local read = queued[#queued]
   assert(read.command == ConfigApi.command, "new board did not re-read the configuration")
@@ -436,7 +451,7 @@ do
   queued[2].processReply(queued[2], reply(0))
   assert(press(build(page), "Detect wiring"), "Detect wiring missing")
   assert(press(build(page), "Cancel"), "Cancel missing while START pending")
-  _G.rfsuite.session.signature = "other board"
+  otherBoard()
   page.wakeup({ requestRebuild = function() end })
   queued[#queued].processReply(queued[#queued], configReply)
   page.wakeup({ requestRebuild = function() end })
@@ -465,10 +480,14 @@ do
     }
   } }
   _G.rfsuite.paths = cardPaths()
-  local page = assert(loadfile(source("src/rfsuite/app/pages/setup/esc_motors/telemetry/page.lua")))()
+  local state = { lastConnected = true, lastArmed = false, values = {}, link = { up = true, cleaned = true },
+    queue = { add = function(_, message) queued[#queued + 1] = message end } }
+  modules["tasks/msp/runtime.lua"] = readerWorld({ getState = function() return state end })
+  local page = assert(loadfile("bin/settings_core/page_host.lua"))()(assert(loadfile(source("src/rfsuite/app/pages/setup/esc_motors/telemetry/page.lua")))())
   page.wakeup({ requestRebuild = function() end })
   assert(#queued == 1 and queued[1].command == ConfigApi.command, "configuration read not queued")
-  _G.rfsuite.session.signature = "other board"
+  queued[1].errorHandler(queued[1], "cleared")
+  otherBoard()
   page.wakeup({ requestRebuild = function() end })
   assert(#queued == 2 and queued[2].command == ConfigApi.command, "new board's configuration was not read")
   queued[1].processReply(queued[1], configReply)

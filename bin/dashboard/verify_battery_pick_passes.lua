@@ -67,6 +67,7 @@ local function newWidget(packs, line)
   FC.install(Stubs)
   Stubs.reset()
   FC.reset()
+  FC.replies = {}
   local Runtime = assert(loadfile(runtimePath))()
   local widget = Runtime.new({ x = 0, y = 0, w = 800, h = 480 }, {})
   local FlightLog = _G.rfsuite.require("lib/flight_log.lua")
@@ -84,14 +85,45 @@ local function newWidget(packs, line)
   return widget
 end
 
+-- A write now requires an accepted battery configuration. Drive the real background
+-- connect sequence first, with the FC's actual API fixtures, without starting the
+-- registry load (only refresh runs its jobs). The early-pick timing controls below
+-- still start before or during that load, and exercise an identified controller.
+local function readBatteryConfiguration(widget)
+  local apiDir = ROOT .. "/src/rfsuite/tasks/msp/api"
+  local files = {}
+  local listing = assert(io.popen('ls -1 "' .. apiDir .. '"'))
+  for file in listing:lines() do
+    if string.sub(file, -4) == ".lua" then files[#files + 1] = file end
+  end
+  listing:close()
+  table.sort(files)
+  FC.loadReplies(apiDir, files)
+  FC.dynamicReply = function(command, payload)
+    if command == 176 then FC.replies[175] = { payload[1] } end
+    return FC.replies[command]
+  end
+  for _ = 1, 1500 do
+    Stubs.tick()
+    widget.background(widget)
+    local session = _G.rfsuite.session
+    local config = session and session.battery_config
+    if config and config.readIdentity and config.readIdentity.id and session.mcu_id == config.readIdentity.id then
+      return
+    end
+  end
+  error("control: the flight controller's battery configuration was not accepted")
+end
+
 --- Run passes; `onPass(widget, i)` before each. Answers what the load passes did.
 local function drive(widget, passes, onPass)
-  local seen = { loads = 0, worst = 0, adjacent = false, partial = false, raisedAgain = 0, lastWasLoad = false }
+  local seen = { loads = 0, worst = 0, applyWorst = 0, adjacent = false, partial = false, raisedAgain = 0, lastWasLoad = false }
   for n = 1, passes do
     Stubs.tick()
     widget.state.tasksDone = true
     if onPass then onPass(widget, n, seen) end
     local isLoad = widget._job ~= nil and widget._job.kind == "battery_pick_load"
+    local isApply = widget._job ~= nil and widget._job.kind == "battery_pick_apply"
     count = 0
     debug.sethook(hook, "", 1)
     local ok, err = pcall(widget.refresh, widget, nil, nil)
@@ -102,6 +134,7 @@ local function drive(widget, passes, onPass)
       if count > seen.worst then seen.worst = count end
       if seen.lastWasLoad then seen.adjacent = true end
     end
+    if isApply and count > seen.applyWorst then seen.applyWorst = count end
     seen.lastWasLoad = isLoad
     local shown = #widget.state.batteryPick.candidates
     if shown ~= 0 and shown ~= seen.expect then seen.partial = true end
@@ -174,11 +207,12 @@ end
 -- so it finds its pack and goes on to the board profile the pack names.
 do
   local widget = newWidget(PACKS, function(n)
-    return string.format("id=%d;name=Pack %d;cap=5000;cells=6;profile=2\n", n, n)
+    return string.format("id=%d;name=Pack %d;cap=5000;cells=6;profile=3\n", n, n)
   end)
-  widget.preferences.flightlog.set_fc_profile = true
+  readBatteryConfiguration(widget)
+  widget.preferences.flightlog = { enabled = true, set_fc_profile = true }
   local requested, applyBeforeLoadEnd = false, false
-  drive(widget, PASSES, function(w, _, s)
+  local seen = drive(widget, PASSES, function(w, _, s)
     s.expect = PACKS
     if not requested and s.loads == 1 then
       requested = true
@@ -194,17 +228,21 @@ do
     pick.selectedId == "25" and pick.selectedName == "Pack 25" and pick.applied == "written",
     string.format("selected=%s name=%s applied=%s", tostring(pick.selectedId), tostring(pick.selectedName),
       tostring(pick.applied)))
+  check("mid-load profile pick passes fit the instruction limit", seen.applyWorst > 0 and seen.applyWorst <= PASS_LIMIT,
+    seen.applyWorst .. " instructions")
+  print("mid-load profile pick worst apply pass: " .. seen.applyWorst .. " instructions")
 end
 
 -- A pick requested before the load's first step (rfsuite.batteryPick.select on connecting) waits
 -- for the list as well, rather than being applied against the empty one.
 do
   local widget = newWidget(PACKS, function(n)
-    return string.format("id=%d;name=Pack %d;cap=5000;cells=6;profile=2\n", n, n)
+    return string.format("id=%d;name=Pack %d;cap=5000;cells=6;profile=3\n", n, n)
   end)
-  widget.preferences.flightlog.set_fc_profile = true
+  readBatteryConfiguration(widget)
+  widget.preferences.flightlog = { enabled = true, set_fc_profile = true }
   local requested, applyBeforeLoadEnd = false, false
-  drive(widget, PASSES, function(w, _, s)
+  local seen = drive(widget, PASSES, function(w, _, s)
     s.expect = PACKS
     if not requested then
       requested = true
@@ -220,6 +258,9 @@ do
     pick.selectedId == "25" and pick.selectedName == "Pack 25" and pick.applied == "written",
     string.format("selected=%s name=%s applied=%s", tostring(pick.selectedId), tostring(pick.selectedName),
       tostring(pick.applied)))
+  check("early profile pick passes fit the instruction limit", seen.applyWorst > 0 and seen.applyWorst <= PASS_LIMIT,
+    seen.applyWorst .. " instructions")
+  print("early profile pick worst apply pass: " .. seen.applyWorst .. " instructions")
 end
 
 -- A step stopped by the instruction limit after it handed the load back leaves the load held and

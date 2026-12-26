@@ -334,25 +334,25 @@ local function appendPhaseOverrides(children, x, y, w, i18n, prefix, options, ac
   return used
 end
 
-local function saveToPreferences(prefs)
-  if not prefs.dashboard then prefs.dashboard = {} end
-  prefs.dashboard.theme_preflight = ui.config.theme_preflight
-  prefs.dashboard.theme_inflight = ui.config.theme_inflight
-  prefs.dashboard.theme_postflight = ui.config.theme_postflight
-  prefs.dashboard.theme_per_phase = ui.config.theme_per_phase == true
+local function radioValues()
+  local values = {
+    theme_preflight = ui.config.theme_preflight or Common.UNSET,
+    theme_inflight = ui.config.theme_inflight or Common.UNSET,
+    theme_postflight = ui.config.theme_postflight or Common.UNSET,
+    theme_per_phase = ui.config.theme_per_phase == true
+  }
   -- Once written, the switch is the answer and nothing is inferred. An absent one is written only
   -- when the pilot changed it.
   if not (ui.modelOverridesInferred and (ui.config.model_overrides == true) == (ui.modelOverridesShown == true)) then
-    prefs.dashboard.model_overrides = ui.config.model_overrides == true
+    values.model_overrides = ui.config.model_overrides == true
     ui.modelOverridesInferred = false
   end
   -- A model's theme is stored in the model's own file (Per-Model Settings), never in the radio's.
-  prefs.dashboard.model_override = nil
-  prefs.dashboard.model_theme_preflight = nil
-  prefs.dashboard.model_theme_inflight = nil
-  prefs.dashboard.model_theme_postflight = nil
-
-  return true
+  values.model_override = Common.UNSET
+  values.model_theme_preflight = Common.UNSET
+  values.model_theme_inflight = Common.UNSET
+  values.model_theme_postflight = Common.UNSET
+  return values
 end
 
 -- The installed themes are read a few per pass; the last step asks for the build that draws the page.
@@ -379,39 +379,11 @@ function M.onReload(ctx)
   return true
 end
 
-local function reportSaveError(ctx, err)
-  if ctx and type(ctx.reportSave) == "function" then
-    ctx.reportSave({
-      title = t(ctx.i18n, "save_error_title", "Error"),
-      message = t(ctx.i18n, "save_error_message", "Save failed") .. ": " .. err
-    })
-  end
-end
-
 function M.onSave(ctx)
   ensureDeps()
   -- Nothing to save before the page is drawn: the loading bar is up.
   if not ui.themes then return true end
-  -- The page saves into two stores. Both have to be believed before the save
-  -- is reported as done, and a failure in either one has to be shown -- as the
-  -- sentence the library maps the store's answer to, never the token or path itself.
-  local modelOk, modelErr = saveToPreferences(ctx.preferences)
-  local ok, err = ctx.savePreferences()
-  if not ok then
-    reportSaveError(ctx, DashboardLib.saveFailureReason(ctx.i18n, err))
-  elseif not modelOk then
-    reportSaveError(ctx, DashboardLib.saveFailureReason(ctx.i18n, modelErr, true))
-  else
-    -- Both stores, because this page reports a save as done only when both were believed.
-    ui.dirty = false
-    if ctx and type(ctx.reportSave) == "function" then
-      ctx.reportSave({
-        ok = true,
-        title = t(ctx.i18n, "saved_title", "Saved"),
-        message = t(ctx.i18n, "saved_message", "Theme settings saved")
-      })
-    end
-  end
+  Common.saveRadio(ctx, ui, "dashboard", radioValues())
   return true
 end
 
@@ -433,18 +405,17 @@ local function appendNote(children, x, y, w, text)
   return lines * 24
 end
 
-function M.build(ctx)
+function M.getViewState(requestRebuild, i18n, _, preferences, armed)
   ensureDeps()
   refreshDebug()
-  ensureLoaded(ctx.preferences)
-  ui.runtime.setRequestRebuild(ctx.requestRebuild)
-  if not ThemeLoad.ready(ui, DashboardLib, ctx.children, {
-      x = ctx.x, y = ctx.y, w = ctx.w, h = ctx.h or 300,
-      title = t(ctx.i18n, "loading_title", "Loading"),
-      message = t(ctx.i18n, "loading_message", "Reading the installed themes"),
-    }, ctx.armed == true) then
-    return
+  ensureLoaded(preferences)
+  ui.runtime.setRequestRebuild(requestRebuild)
+  if not ThemeLoad.ready(ui, DashboardLib, armed) then
+    return "loading", function() return ThemeLoad.progress(ui) end, t(i18n, "loading_message", "Reading the installed themes")
   end
+end
+
+function M.build(ctx)
   resolveSelections()
 
   debugLog("build theme count=%s preflight=%s inflight=%s postflight=%s", ui.themes and #ui.themes or 0, ui.config.theme_preflight, ui.config.theme_inflight, ui.config.theme_postflight)

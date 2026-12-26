@@ -175,7 +175,7 @@ end
 -- that is what ends the record of the one before it: the statistics and the flight clock go, and
 -- the board's flight count is zeroed until the connect chain has read this board's. A record
 -- still open has no honest end to it and goes with them.
-local function endSession(session)
+local function endSession(session, strict)
   session.flightcount = 0
   -- A flight controller that answered the Tune Advisor with "no such command" is asked again on
   -- the next connection: it may have been flashed in between.
@@ -189,7 +189,7 @@ local function endSession(session)
     session.tuneCapture.held = nil
   end
   if FlightRecord and type(FlightRecord.reset) == "function" then
-    pcall(FlightRecord.reset)
+    if strict then FlightRecord.reset() else pcall(FlightRecord.reset) end
   end
 end
 
@@ -623,7 +623,7 @@ local function driveTuneCapture(capture, armed, linkUp, t, carry, mspState)
   if not ok or not more then TuneCapture = nil end
 end
 
-function Events.reset()
+function Events.reset(strict)
   state.linkUpSince = nil
   state.linkDownSince = nil
   state.linkStableUp = false
@@ -636,7 +636,7 @@ function Events.reset()
   state.reaskAfterKept = false
   state.reaskKeptArmedSince = nil
   if BatteryReask and type(BatteryReask.reset) == "function" then
-    pcall(BatteryReask.reset, "events reset")
+    if strict then BatteryReask.reset("events reset") else pcall(BatteryReask.reset, "events reset") end
   end
   state.reaskLinkEnded = true
   dropReaskedConfig()
@@ -645,6 +645,48 @@ function Events.reset()
   _G.rfsuite.session.rfConnected = false
   _G.rfsuite.session.fblConnected = false
   _G.rfsuite.session.modelName = nil
+end
+
+local otherBoardRunners = {"onconnect", "onarm", "ondisarm", "telemetry_bg"}
+
+-- A different UID is conclusive even when the link never stayed down long enough for the
+-- normal disconnect edge. Reset the old session and its existing runners before MSP starts
+-- the new link. Each stage advances only after its work completes, including after a
+-- stopped pass. No category is loaded here merely to reset it.
+function Events.resetOtherBoard(marker)
+  local reset = state.otherBoardReset
+  if not reset or reset.marker ~= marker then
+    reset = {marker = marker, index = 0}
+    state.otherBoardReset = reset
+  end
+  if reset.done then return true end
+  if reset.index == 0 then
+    Events.reset(true)
+    local session = _G.rfsuite.session
+    endSession(session, true)
+    session.flightlog = nil
+    if type(session.tuneCapture) == "table" then dropOwedClear(session.tuneCapture, "different flight controller") end
+    state.lastArmed = false
+    state.edgeRunner = nil
+    state.armingFlagsOnly = false
+    state.armedSourceSeen = false
+    state.reaskAtOnce = false
+    local nameStore = modelNameStore()
+    if nameStore and type(nameStore.invalidate) == "function" then nameStore.invalidate() end
+    state.restoreOtherName = true
+    reset.index = 1
+    return false
+  end
+  local category = otherBoardRunners[reset.index]
+  if category then
+    local tasks = _G.rfsuite.tasks
+    local runner = tasks and tasks.events and tasks.events[category]
+    if type(runner) == "table" and type(runner.reset) == "function" then runner.reset() end
+    reset.index = reset.index + 1
+    return false
+  end
+  reset.done = true
+  return true
 end
 
 --- Make the connect tasks run again, and nothing else.
@@ -752,6 +794,7 @@ function Events.wakeup(carry)
   if not MspRuntime or type(MspRuntime.getState) ~= "function" then return end
   local mspState = MspRuntime.getState()
   if type(mspState) ~= "table" then return end
+  if mspState.link and mspState.link.boardChanged then return end
 
   local connected = mspState.lastConnected == true
   local t = nowSeconds()
@@ -789,7 +832,7 @@ function Events.wakeup(carry)
         if Log and type(Log.wanted) == "function" and Log.wanted("trace") then
           pcall(Log.emit, "rfsuite.events", "model name restore waits for the next call after the link-down work", "trace")
         end
-      else
+      elseif not (state.restoreOtherName and mspState.link and mspState.link.up) then
         restorePendingModelName()
       end
     end
@@ -817,6 +860,11 @@ function Events.wakeup(carry)
 
     local onconnectActive = false
     if state.linkStableUp and not armed and not refused and armedKnown then
+      if state.restoreOtherName then
+        restorePendingModelName()
+        state.restoreOtherName = nil
+        return
+      end
       if state.reaskLinkEnded and not flightMayGoOn() then dropReaskedConfig() end
       state.reaskAfterKept = false
       state.reaskKeptArmedSince = nil

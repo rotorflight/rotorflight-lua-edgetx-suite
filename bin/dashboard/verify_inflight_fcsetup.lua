@@ -27,7 +27,12 @@ local fakePrime = {
   isRunning = function() return false end,
   groundRefusal = function() return armed and "armed" or nil end
 }
-rfsuite = {session = {mcu_id = "mcu-a", apiVersion = {12, 0, 9},
+local uidApi = assert(loadfile(sourceRoot .. "/rfsuite/tasks/msp/api/uid.lua"))()
+local mcu = uidApi.parse(uidApi.simulatorResponse).mcuId
+local link = { id = mcu, up = true, cleaned = true }
+local mspState = { queue = queue, values = { mcuId = mcu }, link = link, lastConnected = true, lastArmed = false }
+rfsuite = {session = {mcu_id = mcu, apiVersion = {12, 0, 9},
+  modelPreferencesFile = "model.lua",
   modelPreferences = {inflight = {step = 2, step_headspeed = 25, flight_list = "18"}}}}
 -- The card roots the suite builds its paths from; a source tree older than lib/paths.lua has none.
 local pathsChunk = loadfile(sourceRoot .. "/rfsuite/lib/paths.lua")
@@ -37,14 +42,26 @@ rfsuite.require = function(path)
   loaded[#loaded + 1] = path
   if path == "lib/log.lua" then return {wanted = function() return false end} end
   if path == "lib/sensors.lua" then return {getValue = function() return armed and 1 or 0 end} end
-  if path == "tasks/msp/runtime.lua" then return {getState = function() return {queue = queue} end} end
-  if path == "lib/model_preferences.lua" then return {saveByMcuId = function(mcu, prefs)
+  if path == "tasks/msp/runtime.lua" then return {getState = function()
+    link.up = connected
+    mspState.lastConnected, mspState.lastArmed = connected, armed
+    return mspState
+  end} end
+  if path == "lib/settings_core/model_changes.lua" then return {applyChanges = function(mcu, prefs, changes, _, filePath)
     check(outstanding == nil, "store write has no request outstanding")
-    stores[#stores + 1] = {mcu = mcu, prefs = prefs}; return true
+    local fresh = {inflight = {}}
+    for k, v in pairs(prefs.inflight) do fresh.inflight[k] = v end
+    for _, change in ipairs(changes) do fresh[change.section][change.key] = change.value end
+    stores[#stores + 1] = {mcu = mcu, prefs = fresh}
+    return true, nil, fresh, filePath, function() end
   end} end
   if path == "widgets/dashboard/inflight/prime.lua" then return fakePrime end
   if not cache[path] then cache[path] = assert(loadfile(sourceRoot .. "/rfsuite/" .. path))() end
   return cache[path]
+end
+loadScript = function(path)
+  local relative = assert(string.match(path, "^/SCRIPTS/RFSUITE/core/(.+)$"))
+  return function() return rfsuite.require(relative) end
 end
 local Drive = rfsuite.require("widgets/dashboard/inflight/drive.lua")
 local Setup = rfsuite.require("widgets/dashboard/inflight/setup.lua")
@@ -155,16 +172,23 @@ local function reply()
   if not message then return end
   outstanding = nil
   local command, payload, data = message.command, message.payload, {}
-  if command == 64 then data = {0, 1, 2, 3}
+  if message.sendIf and message.sendIf(message) ~= true then
+    if message.errorHandler then message.errorHandler(message, "withheld") end
+    return
+  end
+  if command == 160 then data = uidApi.simulatorResponse
+  elseif command == 64 then data = {0, 1, 2, 3, 4, 5, 6, 7}
   elseif command == 167 then for index = 1, 42 do data[index] = 0 end
   elseif command == 53 then
     data = {}; records[payload[1]] = {}
     for index = 2, #payload do records[payload[1]][index - 1] = payload[index] end
   elseif command == 156 then data = assert(records[payload[1]]) end
-  message.processReply(nil, data)
+  message.processReply(message, data)
 end
 local function pass()
   reply()
+  local pipeline = cache["tasks/msp/save_pipeline.lua"]
+  if pipeline then pipeline.wakeup() end
   local before = #sent
   local worked = Surface.tick(widget, drive, fakePrime)
   check(#sent - before <= 1, "at most one request per setup pass")
@@ -277,7 +301,7 @@ local function interrupted(reason)
   Surface = drive.fcSurface
   Surface.tick(widget, drive, fakePrime)
   drive.fcSetup.request = "read"; untilPhase("plan")
-  drive.fcSetup.request = "write"; pass()
+  drive.fcSetup.request = "write"; pass(); pass()
   check(outstanding and outstanding.command == 53, "positive control: a slot write is outstanding")
   if reason == "armed" then armed, widget.state.armed = true, true
   elseif reason == "board_changed" then board = "board-b"
@@ -293,6 +317,94 @@ local function interrupted(reason)
 end
 interrupted("armed"); interrupted("board_changed"); interrupted("no_link")
 
+-- A write that stops after a slot was taken leaves the board on values it has not stored. The
+-- screen that names the reason says so; a stop before any write, a stored write and a different
+-- board do not.
+local RUNNING = "@i18n(app.save.partial_running)@"
+local function saysRunning()
+  local words, last = {}, 0
+  local built = build(widget)
+  for _, node in ipairs(built) do
+    if node.type == "label" and type(node.text) == "string" then words[#words + 1] = node.text end
+    if node.type == "button" then last = math.max(last, node.y) end
+  end
+  for _, node in ipairs(built) do
+    if node.type == "label" and node.color == rfsuite.require("lib/color_schemes.lua").colors("light").warning then
+      check(node.y < last, "the reason and its sentence stay above the Back button")
+    end
+  end
+  return string.find(normalized(table.concat(words, " ")), RUNNING, 1, true) ~= nil
+end
+local function stoppedAt(slotsTaken, reason, stop, restore)
+  sent, records, outstanding = {}, {}, nil
+  widget, drive = view(0)
+  drive.fcSetupOpen, drive.fcSurface = true, rfsuite.require("widgets/dashboard/inflight/fcsurface.lua")
+  Surface = drive.fcSurface
+  Surface.tick(widget, drive, fakePrime)
+  drive.fcSetup.request = "read"; untilPhase("plan")
+  local function taken()
+    local count = 0
+    for _ in pairs(records) do count = count + 1 end
+    return count
+  end
+  if slotsTaken > 0 then
+    drive.fcSetup.request = "write"
+    for _ = 1, 200 do if taken() >= slotsTaken then break end; pass() end
+    check(taken() == slotsTaken, "positive control: the board took " .. slotsTaken .. " slot(s)")
+  end
+  stop()
+  for _ = 1, 5 do pass() end
+  check(drive.fcSetup.phase == "error" and drive.fcSetup.error == reason, reason .. " ends the write")
+  widget.state.armed = false
+  local said = saysRunning()
+  restore()
+  Surface.close(widget, drive)
+  return said
+end
+local function arm() armed, widget.state.armed = true, true end
+local function disarm() armed = false end
+check(stoppedAt(2, "armed", arm, disarm), "armed after two slots: the screen says the FC may use new values")
+check(not stoppedAt(0, "armed", arm, disarm), "armed before the write: nothing was changed, nothing is said")
+check(stoppedAt(2, "no_link", function() connected, widget.state.fblConnected = false, false end,
+  function() connected = true end), "link lost after two slots: the screen says it too")
+check(not stoppedAt(2, "board_changed", function() board = "board-b" end, function() board = "board-a" end),
+  "another board answers: the sentence would speak of the wrong one")
+
+-- A stop building the confirmed descriptor, before the ticket exists, must
+-- leave the confirmation recoverable on the next job pass.
+sent, records, outstanding = {}, {}, nil
+widget, drive = view(0)
+drive.fcSetupOpen, drive.fcSurface = true, rfsuite.require("widgets/dashboard/inflight/fcsurface.lua")
+Surface = drive.fcSurface
+Surface.tick(widget, drive, fakePrime)
+drive.fcSetup.request = "read"; untilPhase("plan")
+local retainedCancel = assert(action(build(widget), "Cancel"))
+drive.fcSetup.request = "write"
+local stopped = false
+debug.sethook(function()
+  local run = drive.fcSetup.run
+  if run.phase == "writing" and run.ticket == nil then
+    stopped = true
+    debug.sethook()
+    error("CPU limit", 0)
+  end
+end, "", 1)
+local ok, err = pcall(Surface.tick, widget, drive, fakePrime)
+debug.sethook()
+check(stopped and not ok and err == "CPU limit" and outstanding == nil,
+  "descriptor preparation was interrupted before any shared write")
+check(drive.fcSetup.request == "write", "the interrupted dispatch retained its confirmation")
+untilPhase("saving")
+check(drive.fcSetup.run.report.verdict == "match", "the next job resumes the confirmed plan")
+Surface.close(widget, drive)
+drive.fcSetupOpen, drive.fcSurface = true, rfsuite.require("widgets/dashboard/inflight/fcsurface.lua")
+Surface = drive.fcSurface
+Surface.tick(widget, drive, fakePrime)
+local replacement = drive.fcSetup
+retainedCancel.press()
+check(drive.fcSetup == replacement and drive.fcSetupOpen, "a replaced Cancel callback cannot close the current setup")
+Surface.close(widget, drive)
+
 -- Identity loss after verification must also cancel the deferred model write.
 widget, drive = view(0)
 drive.fcSetupOpen, drive.fcSurface = true, rfsuite.require("widgets/dashboard/inflight/fcsurface.lua")
@@ -300,7 +412,7 @@ Surface = drive.fcSurface
 Surface.tick(widget, drive, fakePrime)
 drive.fcSetup.phase = "saving"
 drive.fcSetup.run = {board = board}
-drive.pendingSave = {mcu = "mcu-a", steps = {step = 5, step_headspeed = 50}}
+drive.pendingSave = {mcu = mcu, steps = {step = 5, step_headspeed = 50}}
 board = "board-b"
 Surface.tick(widget, drive, fakePrime)
 check(drive.fcSetup.error == "board_changed" and drive.pendingSave == nil,

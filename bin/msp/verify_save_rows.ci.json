@@ -1,0 +1,5 @@
+{
+  "id": "save-rows-late-answer",
+  "name": "Save of several rows with a late second answer",
+  "commands": ["lua5.3 bin/msp/verify_save_rows.lua"]
+}

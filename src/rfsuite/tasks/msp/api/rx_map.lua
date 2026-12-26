@@ -2,6 +2,7 @@
 
 local Api = {
   command = 64,
+  minimum = 8,
   writeCommand = 65
 }
 

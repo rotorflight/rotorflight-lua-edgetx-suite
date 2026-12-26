@@ -513,21 +513,17 @@ end
 -- down, so the widget learns of the change through the reload signal that writer raises -- the
 -- same route the theme and the preview switch already travel. Only this page's own keys are
 -- touched: see inflight/setup.lua M.storeRadioSettings.
-local function saveToStore(ctx)
-  local prefs = ctx and ctx.preferences
-  if type(prefs) ~= "table" then return false, "preferences" end
-  if type(prefs.inflight) ~= "table" then prefs.inflight = {} end
-  Setup.storeRadioSettings(prefs.inflight, ui.config)
-  -- Written only while on, so a model never switched on carries nothing. The value is the model's own
-  -- name, so a later model with the same file name is not on: see lib/preferences.lua M.inflightOn.
+local function saveToStore(ctx, report)
+  if not ctx or type(ctx.preferences) ~= "table" then return false, "preferences" end
+  local values = {}
+  Setup.storeRadioSettings(values, ui.config)
+  -- An enabled switch belongs to this radio model's file and name.
   if ui.modelOnKey ~= nil then
-    prefs.inflight[ui.modelOnKey] = ui.config.enabled == true and (ui.modelOnName or "") or nil
+    values[ui.modelOnKey] = ui.config.enabled == true and (ui.modelOnName or "") or Common.UNSET
   end
-
-  -- A set-up's result arrives with the build's context, which carries the table and not the writer.
-  local save = ctx.savePreferences or (_G.rfsuite and _G.rfsuite.savePreferences)
-  if type(save) ~= "function" then return false, "preferences" end
-  return save()
+  return Common.saveRadio(ctx, ui, "inflight", values, nil, {
+    writer = ctx.savePreferences or (_G.rfsuite and _G.rfsuite.savePreferences), report = report
+  })
 end
 
 function M.getHeaderActions()
@@ -545,22 +541,7 @@ end
 
 function M.onSave(ctx)
   ensureDeps()
-  local ok, err = saveToStore(ctx)
-  if ctx and type(ctx.reportSave) == "function" then
-    if ok then
-      ui.dirty = false
-      ctx.reportSave({
-        ok = true,
-        title = t(ctx.i18n, "saved_title", "Saved"),
-        message = t(ctx.i18n, "saved_message", "In-flight tuning settings saved")
-      })
-    else
-      ctx.reportSave({
-        title = t(ctx.i18n, "save_error_title", "Error"),
-        message = t(ctx.i18n, "save_error_message", "Save failed") .. ": " .. Common.saveFailureReason(ctx.i18n, err)
-      })
-    end
-  end
+  saveToStore(ctx, true)
   return true
 end
 
@@ -705,17 +686,26 @@ local function mayGoOn(job)
   return modelFile() == job.modelFile
 end
 
+--- The text a job adds when its save failed. Where the radio's settings were not read from the card,
+-- saving the page would be refused the same way, so the reason says what to do instead.
+local function notSavedText(err)
+  if err == "unread" and Common and type(Common.saveFailureReason) == "function" then
+    return " -- " .. t(ui.i18n, "plan_save_failed", "Save failed") .. ": " .. Common.saveFailureReason(ui.i18n, err)
+  end
+  return " " .. t(ui.i18n, "plan_not_saved", "The settings could not be saved; save the page.")
+end
+
 --- A set-up saves the page's values at once: they have just gone to the radio, and with others on the
 -- card the check would fail on the next visit. It turns nothing on; that is the switch's. Answers the
 -- text to add when the save failed, so the result does not claim what the card does not hold.
 local function storeSetup()
-  local ok, err = saveToStore(ui.saveCtx)
+  local ok, err = saveToStore(ui.saveCtx, false)
   logJob(ok and "info" or "warn", "setup job: page values saved %s %s", tostring(ok), tostring(err or ""))
   if ok then
     ui.dirty = false
     return ""
   end
-  return " " .. t(ui.i18n, "plan_not_saved", "The settings could not be saved; save the page.")
+  return notSavedText(err)
 end
 
 --- A restore leaves the model not set up, so tuning goes off for it. Only that key is stored: edits on
@@ -728,13 +718,12 @@ local function storeRestored(file)
   local key = Setup.modelOnKey(file)
   local ok, err = false, "preferences"
   if type(prefs) == "table" and type(prefs.inflight) == "table" and type(save) == "function" and key ~= nil then
-    prefs.inflight[key] = nil
-    prefs.inflight.enabled = false
-    ok, err = save()
+    ok, err = Common.saveRadio(ctx, nil, "inflight", { [key] = Common.UNSET, enabled = false }, nil,
+      { writer = save, report = false })
   end
   logJob(ok and "info" or "warn", "setup job: tuning off for this radio model, saved %s %s", tostring(ok), tostring(err or ""))
   if ok then return "" end
-  return " " .. t(ui.i18n, "plan_not_saved", "The settings could not be saved; save the page.")
+  return notSavedText(err)
 end
 
 --- A setup fault turns tuning off for this radio model until the pilot switches it on again: a model
@@ -756,10 +745,8 @@ local function settleFault()
     return false
   end
   local save = ctx.savePreferences or (_G.rfsuite and _G.rfsuite.savePreferences)
-  prefs.inflight[key] = nil
-  prefs.inflight.enabled = false
-  local ok, err = false, "preferences"
-  if type(save) == "function" then ok, err = save() end
+  local ok, err = Common.saveRadio(ctx, nil, "inflight", { [key] = Common.UNSET, enabled = false }, nil,
+    { writer = save, report = false })
   logJob(ok and "info" or "warn", "setup fault: tuning off for this radio model, saved %s %s", tostring(ok), tostring(err or ""))
   return true
 end

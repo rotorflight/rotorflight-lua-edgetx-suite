@@ -443,8 +443,8 @@ function M.wakeup()
   local session = _G.rfsuite and _G.rfsuite.session
   local target = type(session) == "table" and session.dashboardEditTarget or nil
   if type(target) ~= "table" then return end
-  local prefs = session.modelPreferences
-  local now = session.mcu_id ~= nil and session.mcu_id == target.mcuId and type(prefs) == "table" and prefs.loadError == nil
+  local id, _, reason = Common.modelTarget(session)
+  local now = id == target.mcuId and not reason
   -- The build records what it drew; this asks for one, once: the host makes a stopped build again
   -- itself, and a view over the page would be drawn again on every pass if this went on asking.
   if now ~= ui.builtConnected and ui.connectedAsked ~= now and ui.runtime and type(ui.runtime.requestRebuild) == "function" then
@@ -508,6 +508,13 @@ local function retryFailedRead()
   if pickOnSession() and editTarget().current() == nil then editTarget().forget() end
 end
 
+-- Asked by the host before a Save: would it write the connected model's own file?
+function M.savesModelFile()
+  if ui.activeScope ~= "model" then return false end
+  local _, _, connected = editTarget().current()
+  return connected == true
+end
+
 function M.onSave(ctx)
   ensureDeps()
   retryFailedRead()
@@ -515,32 +522,14 @@ function M.onSave(ctx)
   -- Without the model's store the library saves nothing in the model scope, so a model page
   -- that has lost its flight controller says so rather than reporting a save that did not happen.
   if editRefused(module) then
-    if type(ctx.reportSave) == "function" then
-      ctx.reportSave({
-        title = t(ctx.i18n, "save_error_title", "Error"),
-        message = t(ctx.i18n, "model_needs_connection", "Only with this model connected")
-      })
-    end
-    return true
+    return false, t(ctx.i18n, "model_needs_connection", "Only with this model connected")
   end
   if ui.activeScope == "model" and not modelStoreReady() then
-    if type(ctx.reportSave) == "function" then
-      ctx.reportSave({
-        title = t(ctx.i18n, "save_error_title", "Error"),
-        message = t(ctx.i18n, "model_store_missing", "Connect the flight controller to save this model's settings")
-      })
-    end
-    return true
+    return false, t(ctx.i18n, "model_store_missing", "Connect the flight controller to save this model's settings.")
   end
   -- A theme whose settings could not be loaded has nothing on the page to save.
   if ui.loadError ~= nil then
-    if type(ctx.reportSave) == "function" then
-      ctx.reportSave({
-        title = t(ctx.i18n, "save_error_title", "Error"),
-        message = t(ctx.i18n, "theme_settings_load_failed", "This theme's settings could not be loaded")
-      })
-    end
-    return true
+    return false, t(ctx.i18n, "theme_settings_load_failed", "This theme's settings could not be loaded")
   end
   -- The module the Save reaches is the one the page drew for the model edited now: where the edited
   -- model changed since -- a board connected or the pick changed between the build and the Save --
@@ -550,42 +539,41 @@ function M.onSave(ctx)
     if type(L) == "table" and type(L.emit) == "function" then
       L.emit("dashboard.settings", "save refused: drawn for " .. tostring(ui.builtKey) .. ", now " .. drawnKey(), "warn")
     end
-    if type(ctx.reportSave) == "function" then
-      ctx.reportSave({
-        title = t(ctx.i18n, "save_error_title", "Error"),
-        message = ui.builtKey == nil
-          and t(ctx.i18n, "not_drawn", "The settings were not on the page; nothing was saved. Check the values and save again.")
-          or t(ctx.i18n, "model_changed", "The model edited here changed; nothing was saved. Check the values and save again.")
-      })
-    end
     if type(ctx.requestRebuild) == "function" then ctx.requestRebuild() end
-    return true
+    return false, ui.builtKey == nil
+        and t(ctx.i18n, "not_drawn", "The settings were not on the page; nothing was saved. Check the values and save again.")
+        or t(ctx.i18n, "model_changed", "The model edited here changed; nothing was saved. Check the values and save again.")
   end
   -- A picked model that is not connected is saved to its own file alone: its model-scope save
   -- changes nothing of the radio's, and writing the radio's preferences anyway would tell the
   -- dashboard drawing the connected model to reload (lib/preferences.lua save).
+  local writesRadio = true
   if ui.activeScope == "model" and editTarget().picked() ~= nil then
     local _, _, connected = editTarget().current()
     if not connected then
       ctx = setmetatable({ savePreferences = function() return true end }, { __index = ctx })
+      writesRadio = false
+    end
+  end
+  -- The theme's save writes the model's file before the radio's. Where the radio's settings were not
+  -- read from the card, the save is refused here, before the theme writes either.
+  if writesRadio and type(module) == "table" then
+    local ready, why = Common.radioSaveReady(ctx.preferences)
+    if not ready then
+      Common.reportRadioSave(ctx, false, why)
+      return true
     end
   end
   if type(module) == "table" then
     if type(module.onSave) == "function" then
-      return module.onSave(ctx)
+      return (module.onSave(ctx)) -- one value: a second one would be a reason for the host
     end
     if type(module.write) == "function" then
       local okWrite = pcall(module.write, ctx)
       if not okWrite then
         return true
       end
-      local ok, err = ctx.savePreferences()
-      if not ok and ctx and type(ctx.reportSave) == "function" then
-        ctx.reportSave({
-          title = t(ctx.i18n, "save_error_title", "Error"),
-          message = t(ctx.i18n, "save_error_message", "Save failed") .. ": " .. DashboardLib.saveFailureReason(ctx.i18n, err)
-        })
-      end
+      Common.saveRadio(ctx)
       return true
     end
   end
@@ -670,7 +658,7 @@ function M.build(ctx)
         x = ctx.x,
         y = ctx.y,
         w = ctx.w,
-        text = t(ctx.i18n, "model_store_missing", "Connect the flight controller to save this model's settings"),
+        text = t(ctx.i18n, "model_store_missing", "Connect the flight controller to save this model's settings."),
         color = Palette.text,
         font = SMLSIZE
       }

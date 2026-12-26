@@ -11,63 +11,49 @@ end
 
 local Controls = nil
 local Common = nil
-local MspRuntime = nil
-local NameApi = nil
-local AdvancedConfigApi = nil
-local FeatureConfigApi = nil
-local StatusApi = nil
-local BoardInfoApi = nil
-local LoadingOverlay = nil
-local SavePipeline = nil
+local Reader = nil
 local t = nil
+local RECORD = {
+  key = "setup_configuration",
+  pageId = "setup_configuration",
+  reads = { { api = "status" }, { api = "name" }, { api = "advanced_config" }, { api = "feature_config" } },
+  apply = function(_, records)
+    local delta = tonumber(records.status.task_delta_time_gyro) or 0
+    return {
+      name = records.name.name or "",
+      pid_process_denom = records.advanced_config.pid_process_denom,
+      gyro_sync_denom_compat = records.advanced_config.gyro_sync_denom_compat,
+      enabledFeatures = records.feature_config.enabledFeatures,
+      task_delta_time_gyro = delta > 0 and delta or 250
+    }
+  end,
+  show = function(ui, record)
+    ui.config = {}
+    for key, value in pairs(record) do ui.config[key] = value end
+    ui.runtime.choicesBuilt, ui.runtime.gyroSampleRateHz = false, nil
+  end,
+}
 
 local FEATURE_BIT_GPS = 7
 local FEATURE_BIT_LED_STRIP = 16
 local FEATURE_BIT_CMS = 19
 
-local function newRuntime()
-  return {
-    readPending = false,
-    readGeneration = 0,
-    requestRebuild = nil,
-    lastSessionSignature = nil
-  }
-end
-
 local ui = {
-  loaded = false,
   dirty = false,
-  config = {
-    name = "",
-    pid_process_denom = 1,
-    gyro_sync_denom_compat = 1,
-    enabledFeatures = 0,
-    task_delta_time_gyro = 250
-  },
-  runtime = newRuntime(),
+  config = {},
+  runtime = {},
   loading = false,
-  progress = 0,
-  baseTitle = nil
+  progress = 0
 }
-
-local function getSession()
-  local root = _G and _G.rfsuite
-  return root and root.session or nil
-end
 
 local function ensureDeps()
   if not Common then Common = loadModule("app/pages/settings/common.lua") end
   if not Controls then Controls = loadModule("ui/controls.lua") end
-  if not MspRuntime then MspRuntime = loadModule("tasks/msp/runtime.lua") end
-  if not NameApi then NameApi = loadModule("tasks/msp/api/name.lua") end
-  if not AdvancedConfigApi then AdvancedConfigApi = loadModule("tasks/msp/api/advanced_config.lua") end
-  if not FeatureConfigApi then FeatureConfigApi = loadModule("tasks/msp/api/feature_config.lua") end
-  if not StatusApi then StatusApi = loadModule("tasks/msp/api/status.lua") end
-  if not LoadingOverlay then LoadingOverlay = loadModule("ui/loading_overlay.lua") end
+  if not Reader then Reader = (_G.rfsuite.require or loadModule)("lib/settings_core/record_reader.lua") end
   if not t then t = Common and Common.pageT("setup_configuration") or nil end
 
   if type(ui.runtime) ~= "table" then
-    ui.runtime = newRuntime()
+    ui.runtime = {}
   end
 end
 
@@ -81,277 +67,8 @@ local function pageText(i18n, key, fallback)
   return fallback
 end
 
-local function getRcConfig(session)
-  if type(session) ~= "table" then return nil end
-  if type(session.setup_configuration) ~= "table" then
-    session.setup_configuration = {}
-  end
-  return session.setup_configuration
-end
-
-local function loadFromSession()
-  local session = getSession()
-  local rcConfig = getRcConfig(session)
-  if not rcConfig then return end
-  ui.config.name = rcConfig.name or ""
-  ui.config.pid_process_denom = tonumber(rcConfig.pid_process_denom) or 1
-  ui.config.gyro_sync_denom_compat = tonumber(rcConfig.gyro_sync_denom_compat) or 1
-  ui.config.enabledFeatures = tonumber(rcConfig.enabledFeatures) or 0
-  ui.config.task_delta_time_gyro = tonumber(rcConfig.task_delta_time_gyro) or 250
-end
-
-local function queueRcRead(isAutoReload)
-  if ui.runtime.readPending then return false, "read_pending" end
-  ui.runtime.readComplete = false
-  if not MspRuntime or not StatusApi or not NameApi or not AdvancedConfigApi or not FeatureConfigApi or type(MspRuntime.getState) ~= "function" then
-    return false, "msp_runtime_unavailable"
-  end
-
-  local mspState = MspRuntime.getState()
-  local queue = mspState and mspState.queue
-  if not queue or type(queue.add) ~= "function" then
-    return false, "msp_queue_unavailable"
-  end
-
-  local readValid = true
-  ui.runtime.readGeneration = ui.runtime.readGeneration + 1
-  ui.runtime.boardInfoRequested = false
-  ui.runtime.choicesBuilt = false
-  ui.runtime.gyroSampleRateHz = nil
-  ui.runtime.readPending = true
-  if not isAutoReload then
-    ui.loading = true
-    ui.progress = 0
-    if type(ui.runtime.requestRebuild) == "function" then
-      ui.runtime.requestRebuild()
-    end
-  end
-
-  -- Step 1: Read STATUS
-  queue:add({
-    command = StatusApi.command,
-    simulatorResponse = StatusApi.simulatorResponse,
-    processReply = function(self, buf)
-      local parsedStatus = StatusApi.parse(buf)
-      if type(parsedStatus) ~= "table" then return Common.failPageRead(ui) end
-      if parsedStatus then
-        local delta = tonumber(parsedStatus.task_delta_time_gyro) or 0
-        if delta > 0 then
-          ui.config.task_delta_time_gyro = delta
-        end
-      end
-
-      -- Step 2: Read NAME
-      queue:add({
-        command = NameApi.command,
-        simulatorResponse = NameApi.simulatorResponse,
-        processReply = function(self, buf)
-          local parsedName = NameApi.parse(buf)
-          if type(parsedName) ~= "table" then return Common.failPageRead(ui) end
-          if parsedName then
-            ui.config.name = parsedName.name or ""
-          end
-
-          -- Step 3: Read ADVANCED_CONFIG
-          queue:add({
-            command = AdvancedConfigApi.command,
-            simulatorResponse = AdvancedConfigApi.simulatorResponse,
-            processReply = function(self, buf)
-              local parsedAdv = AdvancedConfigApi.parse(buf)
-              if type(parsedAdv) ~= "table" then return Common.failPageRead(ui) end
-              if parsedAdv then
-                ui.config.pid_process_denom = parsedAdv.pid_process_denom or 1
-                ui.config.gyro_sync_denom_compat = parsedAdv.gyro_sync_denom_compat or 1
-              end
-
-              -- Step 4: Read FEATURE_CONFIG
-              queue:add({
-                command = FeatureConfigApi.command,
-                simulatorResponse = FeatureConfigApi.simulatorResponse,
-                processReply = function(self, buf)
-                  local parsedFeat = FeatureConfigApi.parse(buf)
-                  if type(parsedFeat) ~= "table" then return Common.failPageRead(ui) end
-                  if parsedFeat then
-                    ui.config.enabledFeatures = parsedFeat.enabledFeatures or 0
-                  end
-
-                  -- Sync to session
-                  local session = getSession()
-                  if session then
-                    local rcConfig = getRcConfig(session)
-                    if rcConfig then
-                      rcConfig.name = ui.config.name
-                      rcConfig.pid_process_denom = ui.config.pid_process_denom
-                      rcConfig.gyro_sync_denom_compat = ui.config.gyro_sync_denom_compat
-                      rcConfig.enabledFeatures = ui.config.enabledFeatures
-                      rcConfig.task_delta_time_gyro = ui.config.task_delta_time_gyro
-                    end
-                  end
-
-                  ui.runtime.readPending = false
-                  ui.loading = false
-                  ui.dirty = false
-                  ui.progress = 100
-                  ui.runtime.readComplete = readValid
-                  if type(ui.runtime.requestRebuild) == "function" then
-                    ui.runtime.requestRebuild()
-                  end
-                end,
-                errorHandler = function()
-                  readValid = false
-                  ui.runtime.readPending = false
-                  ui.loading = false
-                  if type(ui.runtime.requestRebuild) == "function" then
-                    ui.runtime.requestRebuild()
-                  end
-                end
-              })
-            end,
-            errorHandler = function()
-              readValid = false
-              ui.runtime.readPending = false
-              ui.loading = false
-              if type(ui.runtime.requestRebuild) == "function" then
-                ui.runtime.requestRebuild()
-              end
-            end
-          })
-        end,
-        errorHandler = function()
-          readValid = false
-          ui.runtime.readPending = false
-          ui.loading = false
-          if type(ui.runtime.requestRebuild) == "function" then
-            ui.runtime.requestRebuild()
-          end
-        end
-      })
-    end,
-    errorHandler = function()
-      readValid = false
-      ui.runtime.readPending = false
-      ui.loading = false
-      if type(ui.runtime.requestRebuild) == "function" then
-        ui.runtime.requestRebuild()
-      end
-    end
-  })
-
-  return true, nil
-end
-
-local function queueBoardInfoRead()
-  local runtime = ui.runtime
-  if not runtime.readComplete or not runtime.choicesBuilt or runtime.boardInfoRequested then return end
-  runtime.boardInfoRequested = true
-  if not BoardInfoApi then BoardInfoApi = loadModule("tasks/msp/api/board_info.lua") end
-  if not BoardInfoApi or not MspRuntime or type(MspRuntime.getState) ~= "function" then return end
-  local mspState = MspRuntime.getState()
-  local queue = mspState and mspState.queue
-  if not queue or type(queue.add) ~= "function" then return end
-
-  local generation = runtime.readGeneration
-  queue:add({
-    command = BoardInfoApi.command,
-    simulatorResponse = BoardInfoApi.simulatorResponse,
-    processReply = function(self, buf)
-      if ui.runtime ~= runtime or runtime.readGeneration ~= generation then return end
-      local parsed = BoardInfoApi.parse(buf)
-      local rate = parsed and tonumber(parsed.gyro_sample_rate_hz) or 0
-      if rate and rate > 0 then
-        runtime.gyroSampleRateHz = rate
-        if type(runtime.requestRebuild) == "function" then
-          runtime.requestRebuild()
-        end
-      end
-    end,
-    errorHandler = function()
-      -- Optional label data: retain the STATUS fallback if BOARD_INFO is refused.
-    end
-  })
-end
-
-local function queueRcWrite(_i18n)
-  if not SavePipeline then SavePipeline = loadModule("tasks/msp/save_pipeline.lua") end
-  if not SavePipeline or not NameApi or not AdvancedConfigApi or not FeatureConfigApi then
-    return false, "msp_runtime_unavailable"
-  end
-
-  -- The five nested queue:add calls that stood here queued NAME, ADVANCED_CONFIG,
-  -- FEATURE_CONFIG, the EEPROM commit and the reboot, each from the previous step's
-  -- processReply, and the reboot's processReply was empty: the chain ended the moment the
-  -- restart was sent. What the page wanted is described here instead, and the pipeline owns the
-  -- rest -- including the part that never existed, which is waiting for the board to come back
-  -- and reading the settings again afterwards.
-  return SavePipeline.start({
-    pageId = "setup_configuration",
-    steps = {
-      {
-        label = "MSP_SET_NAME",
-        command = NameApi.writeCommand,
-        payload = NameApi.buildWritePayload({ name = ui.config.name })
-      },
-      {
-        label = "MSP_SET_ADVANCED_CONFIG",
-        command = AdvancedConfigApi.writeCommand,
-        payload = AdvancedConfigApi.buildWritePayload({
-          gyro_sync_denom_compat = ui.config.gyro_sync_denom_compat or 1,
-          pid_process_denom = ui.config.pid_process_denom
-        })
-      },
-      {
-        label = "MSP_SET_FEATURE_CONFIG",
-        command = FeatureConfigApi.writeCommand,
-        payload = FeatureConfigApi.buildWritePayload({
-          enabledFeatures = ui.config.enabledFeatures
-        })
-      }
-    },
-    reboot = true,
-    invalidateSessionKeys = { "setup_configuration" },
-    -- The settings are in EEPROM here, which is the moment the page stops being dirty. The
-    -- dialog waits: raising a native modal now would suspend the tool's run() -- and with it the
-    -- MSP tick the rest of this pipeline needs -- in the middle of the restart.
-    onSaved = function()
-      ui.dirty = false
-    end,
-    onDone = function(result)
-      -- The outcome is drawn by the overlay that has been reporting this save all along. It
-      -- used to be a native dialog raised from here -- which is inside the reply handler, so
-      -- the overlay underneath could not be repainted away before it appeared, and while it
-      -- stood the tool's run() did not run.
-      if result.status ~= "done" then
-        ui.dirty = true
-      end
-      if ui.runtime and type(ui.runtime.requestRebuild) == "function" then
-        ui.runtime.requestRebuild()
-      end
-    end
-  })
-end
-
-local function buildSessionSignature()
-  return "1" -- static, global page
-end
-
 local function getBaseTitle()
   return pageText(nil, "title", "Configuration")
-end
-
-local function ensureLoaded()
-  if ui.loaded then return end
-  -- A save whose overlay was dismissed finished without a screen. Its outcome was held back
-  -- rather than raised over whatever page the user went to; claim it now that this one is open.
-  if not SavePipeline then SavePipeline = loadModule("tasks/msp/save_pipeline.lua") end
-  if SavePipeline and type(SavePipeline.takeResult) == "function" then
-    SavePipeline.takeResult("setup_configuration")
-  end
-  loadFromSession()
-  ui.loaded = true
-  ui.dirty = false
-  ui.runtime.lastSessionSignature = buildSessionSignature()
-  ui.baseTitle = getBaseTitle()
-  queueRcRead(false)
 end
 
 local function bitIsSet(value, bit)
@@ -373,8 +90,9 @@ local function getBoolGetter(bit)
   end
 end
 
-local function getBoolSetter(bit)
+local function getBoolSetter(bit, canEdit)
   return function(nextBool)
+    if not canEdit() then return end
     local oldVal = ui.config.enabledFeatures or 0
     local newVal = setBit(oldVal, bit, nextBool == true)
     if oldVal ~= newVal then
@@ -386,7 +104,6 @@ end
 
 local function getPidLoopChoices(currentValue)
   local gyroDelta = ui.config.task_delta_time_gyro
-  if not gyroDelta or gyroDelta <= 0 then gyroDelta = 250 end
   local nominalGyroHz = ui.runtime.gyroSampleRateHz
   local rawGyroHz = 1000000 / gyroDelta
   local gyroHz = nominalGyroHz or math.floor((rawGyroHz / 1000) + 0.5) * 1000
@@ -425,20 +142,35 @@ local function getPidLoopChoices(currentValue)
 end
 
 
+-- The board's own gyro rate labels the choices of the PID loop. The page does not wait for it: until it comes, and without it,
+-- they are worked out from the running loop.
+local function askGyroRate()
+  local visit, token = ui.runtime, ui.runtime.readToken
+  if not visit.choicesBuilt or visit.rateAsked == token or not Reader.canSave(ui, RECORD) then return end
+  local BoardInfo = Reader.api(ui, "board_info")
+  local queue = (_G.rfsuite.require or loadModule)("tasks/msp/runtime.lua").getState().queue
+  if not BoardInfo or not queue then return end
+  local record = visit.record
+  local function current()
+    return ui.runtime == visit and not visit.readPending and visit.readToken == token and _G.rfsuite.session[RECORD.key] == record
+  end
+  queue:add({ command = BoardInfo.command, simulatorResponse = BoardInfo.simulatorResponse, sendIf = current,
+    processReply = function(_, buf)
+      local parsed = current() and BoardInfo.parse(buf)
+      local rate = parsed and tonumber(parsed.gyro_sample_rate_hz) or 0
+      if rate > 0 then
+        visit.gyroSampleRateHz = rate
+        if visit.requestRebuild then visit.requestRebuild() end
+      end
+    end })
+  visit.rateAsked = token
+end
+
 function M.wakeup(ctx)
   ensureDeps()
-  ensureLoaded()
-  if type(ctx) == "table" and type(ctx.requestRebuild) == "function" then
-    ui.runtime.requestRebuild = ctx.requestRebuild
-  end
-
-  local signature = buildSessionSignature()
-  if signature ~= ui.runtime.lastSessionSignature then
-    ui.runtime.lastSessionSignature = signature
-    queueRcRead(false)
-  end
-  -- The first form build uses STATUS; nominal labels arrive independently afterwards.
-  queueBoardInfoRead()
+  if not Reader then return end
+  Reader.wakeup(ui, RECORD, ctx and ctx.requestRebuild)
+  askGyroRate()
 end
 
 function M.getHeaderActions()
@@ -450,14 +182,17 @@ function M.getHeaderActions()
   }
 end
 
-function M.build(ctx)
+function M.getViewState(requestRebuild, i18n)
   ensureDeps()
-  ensureLoaded()
-  
+  if not Reader then return "loading", 0 end
+  return Reader.view(ui, RECORD, requestRebuild, pageText(i18n, "loading_message", "Reading configuration"), getBaseTitle())
+end
 
-
-  ui.runtime.requestRebuild = ctx and ctx.requestRebuild or nil
-
+function M.build(ctx)
+  local visit, token = ui.runtime, ui.runtime.readToken
+  local function canEdit()
+    return Reader ~= nil and Reader.canEdit(ui, RECORD, visit, token)
+  end
   local children = ctx.children
   local x = ctx.x
   local y = ctx.y
@@ -465,17 +200,7 @@ function M.build(ctx)
   local h = ctx.h
   local i18n = ctx.i18n
   
-  if ui.loading then
-    LoadingOverlay.append(children, {
-      x = x, y = y, w = w, h = h,
-      title = pageText(i18n, "loading_title", "Loading"),
-      message = pageText(i18n, "loading_message", "Reading configuration"),
-      progress = ui.progress / 100
-    })
-    return
-  end
-
-  local displayTitle = ui.baseTitle or getBaseTitle()
+  local displayTitle = getBaseTitle()
 
   if type(ui.runtime) == "table" and type(ui.runtime.syncHeaderTitle) == "function" then
     ui.runtime.syncHeaderTitle(displayTitle, M.getHeaderActions())
@@ -488,7 +213,6 @@ function M.build(ctx)
   end
 
   cursorY = cursorY + 10
-
   -- 1) Craft Name
   cursorY = cursorY + Controls.appendTextField(children, x, cursorY, w,
     pageText(i18n, "craft_name", "Craft name"),
@@ -497,6 +221,7 @@ function M.build(ctx)
         return ui.config.name or ""
       end,
       set = function(newVal)
+        if not canEdit() then return end
         if ui.config.name ~= newVal then
           ui.config.name = newVal
           ui.dirty = true
@@ -513,6 +238,7 @@ function M.build(ctx)
     pidOptions,
     ui.config.pid_process_denom,
     function(newVal)
+      if not canEdit() then return end
       if ui.config.pid_process_denom ~= newVal then
         ui.config.pid_process_denom = newVal
         ui.dirty = true
@@ -528,7 +254,7 @@ function M.build(ctx)
   cursorY = cursorY + Controls.appendRadioSwitch(children, x, cursorY, w,
     pageText(i18n, "feature_gps", "GPS"),
     getBoolGetter(FEATURE_BIT_GPS),
-    getBoolSetter(FEATURE_BIT_GPS),
+    getBoolSetter(FEATURE_BIT_GPS, canEdit),
     {
       helpText = pageText(i18n, "help_feature_gps", "Enables GPS telemetry; assign the port the GPS uses under Ports first."),
       helpTitle = pageText(i18n, "feature_gps", "GPS")
@@ -539,7 +265,7 @@ function M.build(ctx)
   cursorY = cursorY + Controls.appendRadioSwitch(children, x, cursorY, w,
     pageText(i18n, "feature_led_strip", "LED_STRIP"),
     getBoolGetter(FEATURE_BIT_LED_STRIP),
-    getBoolSetter(FEATURE_BIT_LED_STRIP),
+    getBoolSetter(FEATURE_BIT_LED_STRIP, canEdit),
     {
       helpText = pageText(i18n, "help_feature_led_strip", "Enables support for WS2811/2812 RGB LED strips."),
       helpTitle = pageText(i18n, "feature_led_strip", "LED_STRIP")
@@ -550,7 +276,7 @@ function M.build(ctx)
   cursorY = cursorY + Controls.appendRadioSwitch(children, x, cursorY, w,
     pageText(i18n, "feature_cms", "CMS"),
     getBoolGetter(FEATURE_BIT_CMS),
-    getBoolSetter(FEATURE_BIT_CMS),
+    getBoolSetter(FEATURE_BIT_CMS, canEdit),
     {
       helpText = pageText(i18n, "help_feature_cms", "Enables the firmware's Configuration Menu System (CMS)."),
       helpTitle = pageText(i18n, "feature_cms", "CMS")
@@ -562,37 +288,22 @@ end
 -- The write replaces the whole feature word and the craft name and restarts the board, so it is
 -- sent only from what this visit read: the page's starting values are not the board's.
 function M.canSave()
-  return ui.runtime ~= nil and ui.runtime.readComplete == true and not ui.runtime.readPending
+  if not Reader then return false end
+  return Reader.canSave(ui, RECORD)
 end
 
-function M.onSave(ctx)
-  if not M.canSave() then return false, "loaded_data_missing" end
-  local ok, err = queueRcWrite(ctx and ctx.i18n)
-  if not ok then
-    if ctx and type(ctx.reportSave) == "function" then
-      ctx.reportSave({
-        title = pageText(ctx and ctx.i18n, "save_error_title", "Error"),
-        message = tostring(err or "MSP write failed")
-      })
-    end
-    return false
-  end
-
-  -- Nothing has been written yet: queueRcWrite has QUEUED the first message and no reply has
-  -- come back. Clearing the dirty flag and announcing success here says something this function
-  -- cannot know -- and when a step fails it is never contradicted, so the page goes on looking
-  -- saved while the flight controller holds the old values. Both are reported from the chain
-  -- itself now, once, by whichever step reaches an end first.
-  return true
+function M.onSave()
+  local ready, why = M.canSave()
+  if not ready then return false, why or "loaded_data_missing" end
+  return Reader.save(ui, RECORD, { reboot = true, steps = {
+    Reader.step(ui, RECORD, "name", ui.config),
+    Reader.step(ui, RECORD, "advanced_config", ui.config),
+    Reader.step(ui, RECORD, "feature_config", ui.config)
+  } })
 end
 
-function M.onReload(ctx)
-  local session = getSession()
-  if session then
-    loadFromSession()
-    ui.dirty = false
-    queueRcRead(false)
-  end
+function M.onReload()
+  Reader.reload(ui, RECORD)
   return true
 end
 
@@ -614,13 +325,7 @@ function M.onClose()
   end
   Controls = nil
   Common = nil
-  MspRuntime = nil
-  NameApi = nil
-  AdvancedConfigApi = nil
-  FeatureConfigApi = nil
-  StatusApi = nil
-  BoardInfoApi = nil
-  LoadingOverlay = nil
+  Reader = nil
   t = nil
 end
 

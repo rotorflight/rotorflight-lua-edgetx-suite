@@ -64,6 +64,7 @@ local function countRow(label, opts)
 end
 
 local queued = {}
+local readLink = { up = true, cleaned = true }
 local modules = {
   ["app/pages/settings/common.lua"] = Common,
   ["ui/palette.lua"] = Palette,
@@ -79,7 +80,11 @@ local modules = {
   },
   ["tasks/msp/runtime.lua"] = {
     getState = function()
-      return { queue = { add = function(_, message) queued[#queued + 1] = message end } }
+      return { lastConnected = true, lastArmed = false, link = readLink, values = {},
+        queue = { add = function(_, message)
+          message.__queuedOn = readLink
+          queued[#queued + 1] = message
+        end } }
     end
   },
   ["tasks/msp/api/esc_sensor_config.lua"] = ConfigApi,
@@ -92,7 +97,7 @@ local modules = {
     isUncertain = function() return false end,
     changeCount = function() return 0 end
   },
-  ["tasks/msp/save_pipeline.lua"] = {
+  ["tasks/msp/save_pipeline.lua"] = { unstored = function() return false end,
     takeResult = function() end,
     start = function() return true end
   }
@@ -101,6 +106,7 @@ local modules = {
 _G.loadScript = function(path)
   local relative = string.match(path, "RFSUITE/core/(.+)$")
   local value = modules[relative]
+  if not value and string.match(relative, "^lib/settings_core/") then return loadfile(source("src/rfsuite/" .. relative)) end
   if not value then return nil end
   return function() return value end
 end
@@ -265,7 +271,6 @@ print("the AM32 page: its name under each tile, and a help on every row")
 do
   local apiPath = "tasks/msp/api/esc_parameters_am32.lua"
   local api = assert(loadfile(source("src/rfsuite/" .. apiPath)))()
-  local queue = { add = function() end }
   local rows, helped, headers = 0, 0, {}
   local shownHelp, titles, setTarget = {}, {}, nil
   -- Press the row's `?` the way the control does, and read what reaches the page's own help route.
@@ -279,11 +284,8 @@ do
     end
     return 1
   end
-  local pageModules = {
-    ["app/pages/settings/common.lua"] = {
-      pageT = function() return function(_, _, fallback) return fallback end end,
-      resetPageState = function() end
-    },
+  local saved = _G.loadScript
+  local h = dofile("bin/esc/esc_page_world.lua")("am32", { session = { esc4WayMotorCount = 2 }, modules = {
     ["ui/controls.lua"] = {
       STATIC_SECTION_H = 1,
       appendStaticSectionHeader = function(_, _, _, _, text) headers[#headers + 1] = text end,
@@ -299,40 +301,16 @@ do
       appendNumberField = function(_, _, _, _, label, opts) return row(label, opts) end
     },
     ["ui/loading_overlay.lua"] = {},
-    ["ui/confirm_dialog.lua"] = {},
-    ["tasks/msp/runtime.lua"] = { getState = function() return { queue = queue } end },
-    [apiPath] = api,
-    ["app/pages/setup/esc_motors/esc_tools/escmfg/am32/init.lua"] = {},
-    ["app/pages/setup/esc_motors/esc_tools/esc_current_limit.lua"] = { remember = function() end, forget = function() end }
-  }
-  local saved = _G.loadScript
-  _G.loadScript = function(path)
-    local relative = string.match(path, "RFSUITE/core/(.+)$")
-    local value = pageModules[relative]
-    if not value then return nil end
-    return function() return value end
-  end
-  _G.rfsuite = { palette = Palette, paths = cardPaths(), session = { esc4WayMotorCount = 2 } }
+  } })
+  local page, ui = h.page, h.ui
   local openHelp = function(text, title) shownHelp[#shownHelp + 1] = { text = text, title = title } end
-  local page = assert(loadfile(source("src/rfsuite/app/pages/setup/esc_motors/esc_tools/escmfg/am32/page.lua")))()
-  local ui
-  for i = 1, 30 do
-    local name, value = debug.getupvalue(page.hasUnsavedChanges, i)
-    if name == "ui" then ui = value; break end
-    if not name then break end
-  end
-  assert(ui, "page state not found")
 
-  local function build(menuId, section, parsed)
-    page.build({ children = {}, x = 0, y = 0, w = 600, h = 400, i18n = {},
-      menu = { getCurrentMenuId = function() return menuId end } })
-    ui.notice, ui.loading, ui.saving = nil, false, false
-    ui.currentSection, ui.parsedCache, ui.escModel, ui.escFirmware = section, parsed, parsed and "AM32", parsed and "SW2.19"
-    -- As after a reply: the read this build queued has been answered.
-    ui.runtime.readPending = false
+  -- Draws the page as its tile opens it, past the safety notice, which comes again with every ESC chosen.
+  local function build(menuId, section)
+    ui.notice, ui.currentSection = nil, section or ui.currentSection
     rows, helped, headers, shownHelp, titles = 0, 0, {}, {}, {}
     local children = {}
-    page.build({ children = children, x = 0, y = 0, w = 600, h = 400, i18n = {}, openHelp = openHelp,
+    page.build({ children = children, x = 0, y = 0, w = 600, h = 400, i18n = {}, openHelp = openHelp, requestRebuild = function() end,
       menu = { getCurrentMenuId = function() return menuId end } })
     return children
   end
@@ -342,57 +320,44 @@ do
     end
     return false
   end
-  -- Any line of that shape, whatever its numbers, so a stale one with other versions fails too.
-  local function hasSummary(children)
-    for _, child in ipairs(children) do
-      if child.type == "label" and type(child.text) == "string"
-        and string.find(child.text, "Goosky AM32", 1, true) then return true end
-    end
-    return false
+  -- Before the ESC has answered nothing of the page is drawn: neither a stale line nor a row to change.
+  local function nothingDrawn(menuId)
+    local children = build(menuId)
+    return #children == 0 and #headers == 0 and rows == 0 and ui.parsedCache == nil
   end
-  local function rebuildOnly(menuId)
-    local context = { children = {}, x = 0, y = 0, w = 600, h = 400, i18n = {}, openHelp = openHelp,
-      menu = { getCurrentMenuId = function() return menuId end } }
-    -- A target change reloads the page, and that build stops at the safety notice. Past it, as the
-    -- pilot goes, or a line left behind would never be drawn and this check could not fail.
-    page.build(context)
-    ui.notice, ui.loading, ui.saving = nil, false, false
-    headers = {}
-    local children = {}
-    context.children = children
-    page.build(context)
-    check("the build reached the page's own heading", headers[1] ~= nil)
-    return children
+  local function read()
+    local message = h.untilRead()
+    h.answer(message, api.simulatorResponse)
   end
 
   local GOOSKY, AM32 = "setup_esc_motors_esc_tools_goosky_page", "setup_esc_motors_esc_tools_am32_page"
   local parsed = api.parse(api.simulatorResponse)
   check("the reply carries the EEPROM layout version", parsed.eeprom_version == 3, parsed.eeprom_version)
 
-  local children = build(GOOSKY, 1, parsed)
+  h.pass()
+  check("Goosky: nothing is drawn before the ESC has answered", nothingDrawn(GOOSKY))
+  read()
+  local children = build(GOOSKY, 1)
   check("Goosky: the title names the brand", headers[1] == "Goosky Configurator", headers[1])
   check("Goosky: the summary line as the issue words it",
     hasLabel(children, "Goosky AM32 / EEPROM 3 / v2.19"))
-  children = build(GOOSKY, 1, nil)
-  check("Goosky: no summary line before the ESC has answered", not hasSummary(children)
-    and headers[1] == "Goosky Configurator", headers[1])
 
-  build(GOOSKY, 1, parsed)
   page.onReload({ requestRebuild = function() end })
-  check("Goosky: Reload drops the line until the ESC has answered again", not hasSummary(rebuildOnly(GOOSKY)))
-  children = build(GOOSKY, 1, parsed)
-  check("Goosky: the line is back for the next test", hasSummary(children))
+  check("Goosky: Reload drops the line until the ESC has answered again", nothingDrawn(GOOSKY))
+  read()
+  check("Goosky: the line is back", hasLabel(build(GOOSKY, 1), "Goosky AM32 / EEPROM 3 / v2.19"))
   check("the ESC Target row was offered", type(setTarget) == "function")
   if setTarget then setTarget(1) end
-  check("Goosky: another ESC Target drops the line until that ESC has answered", not hasSummary(rebuildOnly(GOOSKY)))
+  check("Goosky: another ESC Target drops the line until that ESC has answered", nothingDrawn(GOOSKY))
+  read()
 
-  children = build(AM32, 1, parsed)
+  children = build(AM32, 1)
   check("AM32: the title is unchanged", headers[1] == "AM32 Configurator - AM32", headers[1])
   check("AM32: the firmware line is unchanged", headers[2] == "subheader SW2.19", headers[2])
-  check("AM32: no Goosky line", not hasSummary(children))
+  check("AM32: no Goosky line", not hasLabel(children, "Goosky AM32 / EEPROM 3 / v2.19"))
 
   for section = 1, 3 do
-    build(AM32, section, parsed)
+    build(AM32, section)
     check(string.format("section %d: every row has its own help", section), rows > 0 and rows == helped,
       tostring(helped) .. " of " .. tostring(rows))
     check(string.format("section %d: each help reaches the page under its own row's title", section),

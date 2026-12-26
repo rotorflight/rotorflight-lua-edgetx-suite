@@ -24,6 +24,10 @@ and refuses a Bluejay block rather than decoding it with its own field list — 
 share five header fields and then diverge. That check, and what a refused read leaves on the
 page, are described in [Saving configuration](../../../../../reference/saving.md).
 
+Save requests a fresh flight-controller UID before sending the ESC parameter block. A changed
+or unanswered known UID refuses the write. A controller that has never identified itself may
+continue only on its original uninterrupted connection. Reload or reopen the page to try again.
+
 ## Settings
 
 Option names are shown in the radio's language; maker abbreviations such as CW/CCW and BEC remain in English as in the maker's software.
@@ -78,9 +82,8 @@ group is always shown.
 - Saving before this visit has read the ESC is refused with an error rather than written,
   since there would be no block to write back. Leaving the page and coming back starts again
   with nothing read, and so does *Reload* and a change of *ESC Target*.
-- Leaving the page puts the settings, the model, firmware and version back to what the page
-  shows before it has read anything, so a visit whose read does not arrive shows the page's
-  own initial values rather than the last ESC's.
+- Leaving the page drops the settings, the model, firmware and version. A visit whose read does not
+  arrive says that the settings could not be read, and shows none.
 - The choices of *Motor Direction*, *Startup Power*, *Motor Timing*, *Demag Compensation* and
   *Beacon Delay* stand for the numbers BLHeli_S itself stores them as, which start at 1, and
   the chosen number is what the ESC receives. A number the ESC answers with that has no entry

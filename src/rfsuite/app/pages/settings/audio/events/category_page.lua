@@ -1,9 +1,14 @@
 local M = {}
+-- Standalone pages need only their own descriptors. The alerts setup can
+-- still create several categories from one unrestricted factory.
+local onlySection = ...
+local ModelTarget = nil
 
-local function loadModule(path)
+local function loadModule(path, optional, ...)
   local fullPath = _G.rfsuite.paths.core .. "/" .. path
-  local chunk = assert(loadScript(fullPath, "t"))
-  return chunk()
+  local chunk = loadScript(fullPath, "t")
+  if optional and type(chunk) ~= "function" then return nil end
+  return assert(chunk)(...)
 end
 
 -- Every page under Settings > Audio > Events is built here. The pages share one schema, one
@@ -205,13 +210,15 @@ local SCHEMA_BY_KEY = {}
 local SECTION_FIELDS = {}
 for i = 1, #CONFIG_SCHEMA do
   local field = CONFIG_SCHEMA[i]
-  SCHEMA_BY_KEY[field.key] = field
-  local fields = SECTION_FIELDS[field.section]
-  if not fields then
-    fields = {}
-    SECTION_FIELDS[field.section] = fields
+  if onlySection == nil or field.section == onlySection then
+    SCHEMA_BY_KEY[field.key] = field
+    local fields = SECTION_FIELDS[field.section]
+    if not fields then
+      fields = {}
+      SECTION_FIELDS[field.section] = fields
+    end
+    fields[#fields + 1] = field
   end
-  fields[#fields + 1] = field
 end
 
 -- ─── Sections ────────────────────────────────────────────────────────────────
@@ -609,6 +616,13 @@ local ROW_HELP = {
   end,
 }
 
+if onlySection then
+  SECTIONS = { [onlySection] = SECTIONS[onlySection] }
+  ROW_HELP = { [onlySection] = ROW_HELP[onlySection] }
+  CONFIG_SCHEMA = nil
+  collectgarbage("collect")
+end
+
 local FUEL_CALLOUT_VALUES = { [0] = true, [5] = true, [10] = true, [20] = true, [25] = true, [50] = true }
 -- The same two lists lib/audio.lua accepts (FUEL_FINER_BELOW, FUEL_FINER_STEP); 0 is Off.
 -- The levels are shown as numbers with the unit, as the TX power maximum is, so their options
@@ -634,37 +648,18 @@ for i = 1, #TX_POWER_MAX_LIST do TX_POWER_MAX_VALUES[TX_POWER_MAX_LIST[i]] = tru
 -- id has been read, so every caller here has to cope with it being absent. The session is
 -- returned rather than a boolean, because every caller that asks then needs it.
 local function modelStore()
-  local session = type(_G) == "table" and _G.rfsuite and type(_G.rfsuite.session) == "table" and _G.rfsuite.session or nil
-  if not session or not session.mcu_id or type(session.modelPreferences) ~= "table" then
-    return nil
+  if not ModelTarget then ModelTarget = loadModule("lib/settings_core/model_target.lua", true) end
+  if type(ModelTarget) ~= "table" or type(ModelTarget.resolve) ~= "function" then
+    ModelTarget = nil
+    return nil, nil, "unavailable"
   end
-  return session
+  local session = _G.rfsuite and _G.rfsuite.session
+  return ModelTarget.resolve(session, "connected")
 end
 
-local function modelAudioEvents(create)
-  local session = modelStore()
-  if not session then return nil end
-  if type(session.modelPreferences.audio_events) ~= "table" then
-    if not create then return nil end
-    session.modelPreferences.audio_events = {}
-  end
-  return session.modelPreferences.audio_events
-end
-
--- ctx.savePreferences() writes the global file only, so a page that puts a value in the
--- per-model store has to persist that store itself -- and has to be able to say so when
--- the write fails, or it reports a save the store never got.
-local function saveModelStore()
-  local session = modelStore()
-  if not session then return true end
-  -- A module that will not load answers as saveByMcuId does when it has no store: "unavailable".
-  local chunk = loadScript(_G.rfsuite.paths.core .. "/lib/model_preferences.lua", "t")
-  if type(chunk) ~= "function" then return false, "unavailable" end
-  local loaded, MP = pcall(chunk)
-  if not (loaded and type(MP) == "table" and type(MP.saveByMcuId) == "function") then
-    return false, "unavailable"
-  end
-  return MP.saveByMcuId(session.mcu_id, session.modelPreferences)
+local function modelAudioEvents()
+  local _, prefs = modelStore()
+  return type(prefs) == "table" and type(prefs.audio_events) == "table" and prefs.audio_events or nil
 end
 
 local function prefBool(value, default)
@@ -688,6 +683,9 @@ end
 
 -- ─── Page factory ────────────────────────────────────────────────────────────
 
+-- More rows than this, and the page is loaded and drawn in two passes.
+local LONG_PAGE = 40
+
 function M.new(sectionKey)
   local section = SECTIONS[sectionKey]
   assert(section ~= nil, "unknown audio events category: " .. tostring(sectionKey))
@@ -695,6 +693,7 @@ function M.new(sectionKey)
   local page = {}
   local Controls = nil
   local Common = nil
+  local ModelPageChanges, ModelPageTarget = nil, nil
   local t = nil
 
   local ui = {
@@ -727,8 +726,24 @@ function M.new(sectionKey)
 
   -- Whether some setting of this page can belong to the model.
   local hasModelFields = false
+  local modelKeys
   for i = 1, #ownFields do
-    if ownFields[i].scope == "model" then hasModelFields = true end
+    if ownFields[i].scope == "model" then
+      hasModelFields = true
+      modelKeys = modelKeys or {}
+      modelKeys[#modelKeys + 1] = ownFields[i].key
+    end
+  end
+
+  local function modelEditor()
+    if not ModelPageChanges then ModelPageChanges = loadModule("lib/settings_core/model_page_changes.lua", true, ModelPageTarget) end
+    return ModelPageChanges
+  end
+
+  local function captureModelEdit()
+    if not ModelPageTarget then ModelPageTarget = loadModule("lib/settings_core/model_page_target.lua", true) end
+    if not ModelPageTarget then return nil end
+    return ModelPageTarget.capture(_G.rfsuite.session, modelKeys, "audio_events")
   end
 
   -- The switches some row of this page is drawn under (`requires`). Turning one of them adds or
@@ -805,7 +820,10 @@ function M.new(sectionKey)
 
   local function getNumberSetter(cache, key, enabledBy, minVal, maxVal)
     if cache[key] then return cache[key] end
+    local field = SCHEMA_BY_KEY[key]
+    local modelView = field and field.scope == "model" and ui.runtime.modelEditorView or nil
     cache[key] = function(value)
+      if modelView and (not ui.loaded or ui.runtime.modelEditorView ~= modelView) then return end
       if type(enabledBy) == "string" and ui.config[enabledBy] ~= true then return end
       local nextValue = tonumber(value) or minVal
       if nextValue < minVal then nextValue = minVal end
@@ -1078,14 +1096,28 @@ function M.new(sectionKey)
   -- opened or reloaded, or as this page has stored them since: a save that failed or was stopped leaves
   -- its values in `prefs`, also where the radio's file does not have them. All of it is put in place by
   -- one assignment, so that a pass stopped on the way leaves the page as it was.
+  local function radioLevel(events, rows, key)
+    local value = events[key]
+    local pending = rows.radioPending and rows.radioPending[key]
+    if pending and value == pending.value then return pending.before end
+    return value
+  end
+
   local function copyFromPrefs(prefs, modelOnly)
     local audio_events = (prefs and prefs.audio_events) or {}
-    local modelEvents = modelAudioEvents(false)
+    local modelId, modelPrefs
+    if hasModelFields then modelId, modelPrefs = modelStore() end
+    local modelEvents = type(modelPrefs) == "table" and type(modelPrefs.audio_events) == "table" and modelPrefs.audio_events or nil
     local held = ui.config
     local loaded = {}
     local own = {}
     local radio = {}
-    local rows = { loaded = loaded, own = own, radio = radio, readFor = hasModelFields and Common.modelStoreKey() or nil }
+    local rows = { loaded = loaded, own = own, radio = radio, readFor = type(modelPrefs) == "table" and modelId or nil }
+    if hasModelFields then
+      rows.modelView = {}
+      rows.radioPending = held.radioPending
+      if rows.readFor then rows.cardEdit = captureModelEdit() end
+    end
     -- One walk over the page's own fields, which runs in the pass that builds the page.
     for i = 1, #ownFields do
       local field = ownFields[i]
@@ -1095,7 +1127,7 @@ function M.new(sectionKey)
       else
         local raw = audio_events[key]
         if field.scope == "model" then
-          if modelOnly then raw = held.radio[key] end
+          raw = radioLevel(audio_events, held, key)
           radio[key] = raw
           if modelEvents and modelEvents[key] ~= nil then
             raw = modelEvents[key]
@@ -1129,7 +1161,43 @@ function M.new(sectionKey)
         loaded[key] = value
       end
     end
+    -- Closing and opening the page after a stopped write leaves the owned
+    -- draft available for its next Save, even though no draft was applied live.
+    local attempt = ui.cardAttempt
+    if attempt and attempt.readFor == rows.readFor then
+      rows.cardEdit = held.cardEdit or rows.cardEdit
+      for _, change in ipairs(attempt.changes) do
+        local key = change.key
+        rows[key] = held[key] or change.value
+        loaded[key] = held.loaded[key] or loaded[key]
+        own[key] = held.own[key]
+      end
+    end
     ui.config = rows
+  end
+
+  local function copy(t)
+    local result = {}
+    for key, value in pairs(t or {}) do result[key] = value end
+    return result
+  end
+
+  local function settleCardAttempt(edits)
+    local attempt = ui.cardAttempt
+    if not attempt then return true end
+    if attempt.refused then
+      ui.owed = attempt.beforeOwed
+      ui.cardAttempt = nil
+      return true
+    end
+    local editor = modelEditor()
+    if type(editor) ~= "table" or type(editor.recover) ~= "function" then return false, "unavailable" end
+    local ok, err, edit = editor.recover(_G.rfsuite.session, attempt, modelKeys, "audio_events")
+    if not ok then return false, err end
+    if edit and not edits.adoptCardRows(ui, ownFields, edit, attempt) then return false, "unread" end
+    ui.owed = ""
+    ui.cardAttempt = nil
+    return true
   end
 
   -- ui.owed is set while a save is not known to be in its file: the key of the model it is for, or ""
@@ -1138,14 +1206,16 @@ function M.new(sectionKey)
   -- note, of the last save, and lives as long as this page's instance; the alerts setup opens a new one
   -- for each step.
   local function modelOwed()
-    return ui.config.readFor ~= nil and ui.owed == ui.config.readFor
+    return ui.config.readFor ~= nil and (ui.owed == ui.config.readFor
+      or (ui.cardAttempt ~= nil and ui.cardAttempt.readFor == ui.config.readFor))
   end
 
-  local function modelFieldsEdited()
+  local function modelFieldsEdited(saveKeys)
     if modelOwed() then return true end
     for i = 1, #ownFields do
       local key = ownFields[i].key
-      if ownFields[i].scope == "model" and ui.config[key] ~= ui.config.loaded[key] then return true end
+      if (saveKeys == nil or saveKeys[key]) and ownFields[i].scope == "model"
+        and ui.config[key] ~= ui.config.loaded[key] then return true end
     end
     return false
   end
@@ -1240,22 +1310,34 @@ function M.new(sectionKey)
     return true
   end
 
+  if hasModelFields then
+    -- Asked by the host before a Save: would it write the connected model's own file?
+    function page.savesModelFile()
+      return ui.loaded and ui.config.readFor ~= nil and modelFieldsEdited()
+    end
+  end
+
   function page.onSave(ctx)
     ensureDeps()
-    -- Before anything is written, and not left to the wakeup, which the host skips while armed.
-    if not followModel(ctx.preferences) then
-      local reason = Common.modelStoreMismatch(ui.config.readFor)
-      if type(ctx.reportSave) == "function" then
-        ctx.reportSave({
-          title = t(ctx.i18n, "save_error_title", "Error"),
-          -- The radio's own rows are not stored either, and the pilot is told so.
-          message = t(ctx.i18n, "save_refused", "Nothing on this page was saved") .. ": "
-            .. Common.saveFailureReason(ctx.i18n, reason, true)
-        })
-      end
-      return false
+    local previouslyOwed = ui.owed ~= nil or ui.cardAttempt ~= nil
+    local edits
+    if hasModelFields then
+      edits = loadModule("app/pages/settings/audio/events/esc_model_edits.lua", true)
+      if not edits then return false, "unavailable", "model" end
+      local settled, reason = settleCardAttempt(edits)
+      if not settled then return false, reason, "model" end
     end
-    if not ctx.preferences.audio_events then ctx.preferences.audio_events = {} end
+    -- Before anything is written, and not left to the wakeup, which the host skips while armed.
+    local id, prefs, storeReason = modelStore()
+    local blocked = storeReason == "unread" or storeReason == "unavailable"
+    if (blocked and modelFieldsEdited(ctx.saveKeys)) or not followModel(ctx.preferences) then
+      local reason = blocked and storeReason or Common.modelStoreMismatch(ui.config.readFor)
+      return false, reason, "model"
+    end
+    -- The model's file is written before the radio's below. Where the radio's settings were not read
+    -- from the card, that write is refused, and so is the whole save before either file is written.
+    local radioReady, radioWhy = Common.radioSaveReady(ctx.preferences)
+    if not radioReady then return false, radioWhy, "radio" end
 
     -- Saves this page's settings using the schema. A `scope = "model"` field goes into the
     -- per-model store when there is one to hold it; with no flight controller connected it stays
@@ -1265,156 +1347,176 @@ function M.new(sectionKey)
     -- or the pilot just changed it here. A model that was never given a limit of its own must
     -- not be pinned to whichever one is current by a save of the radio-wide settings beside it,
     -- because from then on it would no longer follow a change to the global default.
-    local modelEvents = modelAudioEvents(false)
-    local loaded = ui.config.loaded
-    local modelDirty = false
-    local modelScoped = false
-    -- What this save changes in the session's model table, so that a failed write of the model's
-    -- file can put it back. The next save decides whether to write that file by comparing the page
-    -- against this table, so a value left in it by a write that failed reads as saved: that save
-    -- writes nothing and answers success, and the value is gone at the next start.
-    local modelChanged, modelPrevious = {}, {}
-    local modelEventsCreated = false
-    local radioLevels = {}
-    local writeAgain = modelOwed()
-    if not writeAgain then ui.owed = "" end
-    -- The page's own fields, in schema order: the same fields a walk of the whole schema keeps.
-    -- A host that draws only some of the rows (the alerts setup) names the keys it drew in
-    -- `ctx.saveKeys`; the others are left as they are stored, so a row the pilot could not see is
-    -- not written from the value the page loaded.
     local saveKeys = ctx.saveKeys
-    for _, field in ipairs(ownFields) do
-      if saveKeys == nil or saveKeys[field.key] then
-        local toModel = false
-        if field.scope == "model" then
-          modelScoped = true
-          if modelEvents and modelEvents[field.key] ~= nil then
-            toModel = true
-          elseif ui.config.own[field.key]
-            or (loaded[field.key] ~= nil and ui.config[field.key] ~= loaded[field.key]) then
-            -- Also a level that was the model's own when it was read and is missing there now: it goes
-            -- back to the model and does not become the radio's.
-            if not modelEvents then
-              modelEvents = modelAudioEvents(true)
-              modelEventsCreated = modelEvents ~= nil
-            end
-            toModel = modelEvents ~= nil
-          end
-        end
-        if toModel then
-          if writeAgain or modelEvents[field.key] ~= ui.config[field.key] then
-            -- Before the first change of the model's table: a save of other rows leaves the model nothing.
-            ui.owed = ui.config.readFor
-            modelDirty = true
-            modelChanged[#modelChanged + 1] = field.key
-            modelPrevious[field.key] = modelEvents[field.key]
-          end
-          modelEvents[field.key] = ui.config[field.key]
-          -- The radio's whole file is written below: its level goes in as the page knows it, not as a save
-          -- that failed has left it.
-          ctx.preferences.audio_events[field.key] = ui.config.radio[field.key]
-        else
-          if field.scope == "model" then radioLevels[#radioLevels + 1] = field.key end
-          ctx.preferences.audio_events[field.key] = ui.config[field.key]
-        end
-      end
-    end
-
+    local changes, routes, edit = {}, {}
+    if edits then changes, routes, edit = edits.cardChanges(ui.config, modelKeys, captureModelEdit, id, prefs, blocked, saveKeys) end
+    if not changes then return false, routes, "model" end
+    local modelDirty = #changes > 0
     local modelOk, modelErr = true, nil
     if modelDirty then
-      modelOk, modelErr = saveModelStore()
+      if type(ctx.savePreferences) ~= "function" then return false end
+      local editor = modelEditor()
+      if type(editor) ~= "table" or type(editor.save) ~= "function" then return false, "unavailable", "model" end
+      local attempt = {readFor = ui.config.readFor, changes = changes, beforeOwed = ui.owed}
+      ui.cardAttempt = attempt
+      ui.owed = attempt.readFor
+      ui.dirty = true
+      modelOk, modelErr = editor.save(_G.rfsuite.session, edit, changes, attempt)
       if modelOk then
-        -- Stored for the model, whatever becomes of the radio's file below: no edit any more.
-        for i = 1, #modelChanged do
-          ui.config.own[modelChanged[i]] = true
-          loaded[modelChanged[i]] = ui.config[modelChanged[i]]
+        if edits.adoptCardRows(ui, ownFields, captureModelEdit(), attempt) then
+          ui.cardAttempt = nil
+        else
+          modelOk, modelErr = false, "unread"
         end
-      else
-        -- The session's table goes back to what it held before this save: a key this save added
-        -- is removed again, and so is a table this save created.
-        for i = 1, #modelChanged do
-          modelEvents[modelChanged[i]] = modelPrevious[modelChanged[i]]
-        end
-        local session = modelEventsCreated and modelStore() or nil
-        if session and session.modelPreferences.audio_events == modelEvents then
-          session.modelPreferences.audio_events = nil
-        end
+      elseif modelErr == "model_changed" or modelErr == "unread" or modelErr == "unavailable"
+        or modelErr == "missing_mcu_id" or modelErr == "invalid_change" then
+        -- Known conflicts/refusals are decided by the fresh model read before
+        -- touching any radio rows. An I/O failure during a write remains a
+        -- partial outcome and leaves the other store its original opportunity.
+        attempt.refused = true
+        ui.owed = attempt.beforeOwed
+        ui.cardAttempt = nil
+        return false, modelErr, "model"
       end
     end
     if modelOk then ui.owed = "" end
-
-    -- Diagnostic logging for save flow
-    local okLog, Log = pcall(loadModule, "lib/log.lua")
-    if okLog and type(Log) == "table" and type(Log.emit) == "function" then
-      local parts = {}
+    -- A newly committed model-only edit must leave the radio's settings as
+    -- they were read. Skip its whole-file write when no displayed radio row
+    -- changed and there is no earlier radio save left to settle.
+    if modelDirty and modelOk and not previouslyOwed then
+      local radioEdited = ui.config.radioPending and next(ui.config.radioPending) ~= nil
       for _, field in ipairs(ownFields) do
-        parts[#parts + 1] = tostring(field.key) .. "=" .. tostring(ui.config[field.key])
+        local key = field.key
+        if (saveKeys == nil or saveKeys[key]) and not routes[key] and ui.config[key] ~= ui.config.loaded[key] then
+          radioEdited = true
+        end
       end
-      pcall(Log.emit, "rfsuite", "onSave[" .. sectionKey .. "]: audio_events " .. table.concat(parts, ","), "debug")
-      if modelScoped then
-        -- The line above shows the value the page holds, not where it went: a `scope = "model"`
-        -- field is not written to the global store while the model holds it.
-        local parts2 = {}
-        for _, field in ipairs(ownFields) do
-          if field.scope == "model" then
-            local v = modelEvents and modelEvents[field.key]
-            parts2[#parts2 + 1] = tostring(field.key) .. "=" .. tostring(v == nil and "<nil>" or v)
+      if not radioEdited then
+        ui.owed = nil
+        ui.dirty = false
+        return true, "saved"
+      end
+    end
+    local radioDraft = ui.config
+    local function saveRadio()
+      if ui.config ~= radioDraft then return false, "page_changed", "radio", modelDirty and modelOk and "model" or nil end
+      if not ctx.preferences.audio_events then ctx.preferences.audio_events = {} end
+
+      local modelScoped = false
+      local radioLevels = {}
+      local radioEvents = ctx.preferences.audio_events
+      -- The page's own fields, in schema order: the same fields a walk of the whole schema keeps.
+      -- A host that draws only some of the rows (the alerts setup) names the keys it drew in
+      -- `ctx.saveKeys`; the others are left as they are stored, so a row the pilot could not see is
+      -- not written from the value the page loaded.
+      for _, field in ipairs(ownFields) do
+        if (saveKeys == nil or saveKeys[field.key]) and not (blocked and field.scope == "model") then
+          if field.scope == "model" then modelScoped = true end
+          if routes[field.key] then
+            -- Only roll back a radio value this page actually attempted to set.
+            -- A newer value from a different editor belongs to the radio.
+            radioEvents[field.key] = radioLevel(radioEvents, ui.config, field.key)
+          else
+            if field.scope == "model" then
+              local key = field.key
+              radioLevels[#radioLevels + 1] = key
+              local before, value = radioLevel(radioEvents, ui.config, key), ui.config[key]
+              if before ~= value then
+                ui.config.radioPending = ui.config.radioPending or {}
+                ui.config.radioPending[key] = {before = before, value = value}
+              end
+            end
+            radioEvents[field.key] = ui.config[field.key]
           end
         end
-        pcall(Log.emit, "rfsuite", "onSave[" .. sectionKey .. "]: model.audio_events " .. table.concat(parts2, ",")
-          .. " store=" .. tostring(modelEvents ~= nil)
-          .. " written=" .. tostring(modelDirty)
-          .. " ok=" .. tostring(modelOk)
-          .. (modelErr and (" err=" .. tostring(modelErr)) or ""), "debug")
       end
-    end
 
-    local ok, err = nil, nil
-    if type(ctx.savePreferences) == "function" then
-      ok, err = ctx.savePreferences()
-      if ok and #radioLevels > 0 then
-        -- What is stored now is no edit any more (modelFieldsEdited), and is the radio's: both by one
-        -- assignment, as in copyFromPrefs.
-        local rows, read, radio = {}, {}, {}
-        for key, value in pairs(ui.config) do rows[key] = value end
-        for key, value in pairs(ui.config.loaded) do read[key] = value end
-        for key, value in pairs(ui.config.radio) do radio[key] = value end
-        for i = 1, #radioLevels do
-          local key = radioLevels[i]
-          read[key], radio[key] = rows[key], rows[key]
+      -- Diagnostic logging for save flow
+      local Log = _G.rfsuite.Log
+      local okLog = type(Log) == "table"
+      if not okLog then okLog, Log = pcall(loadModule, "lib/log.lua") end
+      if okLog and type(Log) == "table" and type(Log.emit) == "function"
+        and (type(Log.wanted) ~= "function" or Log.wanted("debug")) then
+        local parts = {}
+        for _, field in ipairs(ownFields) do
+          parts[#parts + 1] = tostring(field.key) .. "=" .. tostring(ui.config[field.key])
         end
-        rows.loaded, rows.radio = read, radio
-        ui.config = rows
+        pcall(Log.emit, "rfsuite", "onSave[" .. sectionKey .. "]: audio_events " .. table.concat(parts, ","), "debug")
+        if modelScoped then
+          local modelEvents = modelAudioEvents()
+          -- The line above shows the value the page holds, not where it went: a `scope = "model"`
+          -- field is not written to the global store while the model holds it.
+          local parts2 = {}
+          for _, field in ipairs(ownFields) do
+            if field.scope == "model" then
+              local v = modelEvents and modelEvents[field.key]
+              parts2[#parts2 + 1] = tostring(field.key) .. "=" .. tostring(v == nil and "<nil>" or v)
+            end
+          end
+          pcall(Log.emit, "rfsuite", "onSave[" .. sectionKey .. "]: model.audio_events " .. table.concat(parts2, ",")
+            .. " store=" .. tostring(modelEvents ~= nil)
+            .. " written=" .. tostring(modelDirty)
+            .. " ok=" .. tostring(modelOk)
+            .. (modelErr and (" err=" .. tostring(modelErr)) or ""), "debug")
+        end
       end
-    else
-      if okLog and type(Log) == "table" and type(Log.emit) == "function" then
-        pcall(Log.emit, "rfsuite", "onSave: ctx.savePreferences not a function", "warn")
-      end
-      return false
-    end
 
-    -- Both stores, because a save is only done when both were believed.
-    local errModel = false
-    if ok and not modelOk then
-      ok, err, errModel = false, modelErr, true
-    end
-
-    if ok then
-      ui.owed = nil
-      ui.dirty = false
-      if okLog and type(Log) == "table" and type(Log.emit) == "function" then
-        pcall(Log.emit, "rfsuite", "onSave: savePreferences OK", "info")
+      local ok, err = nil, nil
+      if type(ctx.savePreferences) == "function" then
+        ok, err = ctx.savePreferences()
+        if ok and modelScoped then
+          -- What is stored now is no edit any more (modelFieldsEdited), and is the radio's: both by one
+          -- assignment, as in copyFromPrefs.
+          local rows, read, radio = {}, {}, {}
+          for key, value in pairs(ui.config) do rows[key] = value end
+          for key, value in pairs(ui.config.loaded) do read[key] = value end
+          for key, value in pairs(ui.config.radio) do radio[key] = value end
+          for i = 1, #radioLevels do
+            local key = radioLevels[i]
+            read[key], radio[key] = rows[key], rows[key]
+          end
+          if rows.radioPending then
+            rows.radioPending = copy(rows.radioPending)
+            for _, key in ipairs(modelKeys) do
+              if saveKeys == nil or saveKeys[key] then rows.radioPending[key] = nil end
+            end
+          end
+          rows.loaded, rows.radio = read, radio
+          ui.config = rows
+        end
+      else
+        if okLog and type(Log) == "table" and type(Log.emit) == "function" then
+          pcall(Log.emit, "rfsuite", "onSave: ctx.savePreferences not a function", "warn")
+        end
+        return false
       end
+
+      -- Both stores, because a save is only done when both were believed. A save that ends half done names
+      -- the file that failed and the one that is written.
+      local failed, stored = "radio", modelDirty and modelOk and "model" or nil
+      if ok and not modelOk then
+        ok, err, failed, stored = false, modelErr, "model", "radio"
+      end
+
+      if ok then
+        ui.owed = nil
+        ui.dirty = false
+        if okLog and type(Log) == "table" and type(Log.emit) == "function" then
+          pcall(Log.emit, "rfsuite", "onSave: savePreferences OK", "info")
+        end
+        return true, "saved"
+      else
+        if okLog and type(Log) == "table" and type(Log.emit) == "function" then
+          pcall(Log.emit, "rfsuite", "onSave: savePreferences failed: " .. tostring(err or "?"), "error")
+        end
+        return false, err or "write", failed, stored
+      end
+    end
+    if modelDirty and type(ctx.deferSave) == "function" then
+      ctx.deferSave(saveRadio)
       return true
-    else
-      if okLog and type(Log) == "table" and type(Log.emit) == "function" then
-        pcall(Log.emit, "rfsuite", "onSave: savePreferences failed: " .. tostring(err or "?"), "error")
-      end
-      if ctx and type(ctx.reportSave) == "function" then
-        ctx.reportSave({ title = t(ctx.i18n, "save_error_title", "Error"), message = t(ctx.i18n, "save_error_message", "Save failed") .. ": " .. Common.saveFailureReason(ctx.i18n, err, errModel) })
-      end
-      return false
     end
+    return saveRadio()
   end
 
   if hasModelFields then
@@ -1428,9 +1530,41 @@ function M.new(sectionKey)
     end
   end
 
+  -- Opening the page loads its code and its values, and Link then draws up to 46 rows. Opened from the dashboard both
+  -- would share one call, which has an instruction limit, so a long page is drawn after its load. Not on the very next
+  -- pass: the host lets the background work step aside for one build, and does it with a second one in a row. The
+  -- wakeup of the pass that loaded lets one pass go by, the next one asks for the build. Armed, no page is woken, and
+  -- the page is drawn at once.
+  local drawIn = nil
+  if #section.items > LONG_PAGE then
+    local follow = page.wakeup
+    function page.wakeup(ctx)
+      if follow then follow(ctx) end
+      if drawIn == nil then return end
+      drawIn = drawIn - 1
+      if drawIn > 0 then return end
+      drawIn = nil
+      ctx.requestRebuild()
+    end
+  end
+
+  function page.getViewState(_, _, _, preferences, armed)
+    if ui.loaded then return end
+    ensureDeps()
+    ensureLoaded(preferences)
+    if #section.items <= LONG_PAGE or armed then return end
+    drawIn = 2
+    return "waiting"
+  end
+
   function page.build(ctx)
+    drawIn = nil
     ensureDeps()
     ensureLoaded(ctx.preferences)
+    if hasModelFields and ui.runtime.modelEditorView ~= ui.config.modelView then
+      ui.runtime.numberSetters = nil
+      ui.runtime.modelEditorView = ui.config.modelView
+    end
 
     local children       = ctx.children
     local x, w          = ctx.x, ctx.w
@@ -1586,6 +1720,7 @@ function M.new(sectionKey)
   end
 
   function page.onClose()
+    drawIn = nil
     if type(ui.runtime) == "table" then
       setmetatable(ui.runtime, nil)
     end
@@ -1597,6 +1732,7 @@ function M.new(sectionKey)
     ui.runtimeBase = nil
     Controls = nil
     Common = nil
+    ModelPageChanges, ModelPageTarget = nil, nil
     t = nil
   end
 

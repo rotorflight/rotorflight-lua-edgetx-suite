@@ -1,0 +1,5 @@
+{
+  "id": "record-reader",
+  "name": "The one reader of the pages, against every kind of answer",
+  "commands": ["lua5.3 bin/settings_core/verify_record_reader.lua"]
+}

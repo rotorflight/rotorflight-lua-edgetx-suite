@@ -12,20 +12,16 @@ end
 local Palette = _G.rfsuite and _G.rfsuite.palette or (_G.rfsuite and _G.rfsuite.require or loadModule)("ui/palette.lua")
 
 local Controls = nil
+local Reader = nil
 local Common = nil
-local MspRuntime = nil
-local BoxIdsApi = nil
-local BoxNamesApi = nil
-local ModeRangesApi = nil
-local ModeRangesExtraApi = nil
-local RxMapApi = nil
-local LoadingOverlay = nil
 local ConfirmDialog = nil
 local t = nil
 
 local MODE_LOGIC_OPTIONS = {"OR", "AND"}
 -- Rotorflight firmware limit: MAX_SUPPORTED_RC_CHANNEL_COUNT (18) - CONTROL_CHANNEL_COUNT (5) = 13 (AUX 1..13, indices 0..12)
 local AUX_CHANNEL_COUNT = 13
+-- Both mode range replies enumerate MAX_MODE_ACTIVATION_CONDITION_COUNT (pg/modes.h).
+local MODE_SLOT_COUNT = 20
 -- The channel of a range whose AUTO was picked and no switch moved yet. It is no byte, so it can
 -- never be sent, and it is not 255, which an enable channel uses for "Always".
 local NO_CHANNEL = -1
@@ -35,12 +31,9 @@ local RANGE_STEP = 5
 local RANGE_SNAP_DELTA_US = 50
 
 local ui = {
-  loaded = false,
   dirty = false,
   loading = false,
-  saving = false,
   progress = 0,
-  baseTitle = nil,
   boxNames = {},
   boxIds = {},
   modeRanges = {},
@@ -52,11 +45,7 @@ local ui = {
   autoDetectSlots = {},
   -- slot -> true for every range edited since the last read or save; Save writes only these
   dirtySlots = {},
-  runtime = {
-    readPending = false,
-    requestRebuild = nil,
-    lastSessionSignature = nil
-  }
+  runtime = {}
 }
 
 local function getSession()
@@ -67,23 +56,11 @@ end
 local function ensureDeps()
   if not Common then Common = loadModule("app/pages/settings/common.lua") end
   if not Controls then Controls = loadModule("ui/controls.lua") end
-  if not MspRuntime then MspRuntime = loadModule("tasks/msp/runtime.lua") end
-  if not BoxIdsApi then BoxIdsApi = loadModule("tasks/msp/api/boxids.lua") end
-  if not BoxNamesApi then BoxNamesApi = loadModule("tasks/msp/api/boxnames.lua") end
-  if not ModeRangesApi then ModeRangesApi = loadModule("tasks/msp/api/mode_ranges.lua") end
-  if not ModeRangesExtraApi then ModeRangesExtraApi = loadModule("tasks/msp/api/mode_ranges_extra.lua") end
-  if not RxMapApi then RxMapApi = loadModule("tasks/msp/api/rx_map.lua") end
-  if not LoadingOverlay then LoadingOverlay = loadModule("ui/loading_overlay.lua") end
+  if not Reader then Reader = (_G.rfsuite.require or loadModule)("lib/settings_core/record_reader.lua") end
   if not ConfirmDialog then ConfirmDialog = loadModule("ui/confirm_dialog.lua") end
   if not t then t = Common and Common.pageT("setup_modes") or nil end
 
-  if type(ui.runtime) ~= "table" then
-    ui.runtime = {
-      readPending = false,
-      requestRebuild = nil,
-      lastSessionSignature = nil
-    }
-  end
+  if type(ui.runtime) ~= "table" then ui.runtime = {} end
 end
 
 local function pageText(i18n, key, fallback)
@@ -229,6 +206,28 @@ local function buildModesFromRaw()
   ui.selectedModeIndex = clamp(ui.selectedModeIndex, 1, math.max(#ui.modes, 1))
 end
 
+local RECORD = {
+  key = "setup_modes",
+  pageId = "setup_controls_modes",
+  reads = { { api = "boxids" }, { api = "boxnames" }, { api = "mode_ranges" }, { api = "mode_ranges_extra" }, { api = "rx_map" } },
+  apply = function(_, records, session)
+    session.rx = session.rx or {}
+    session.rx.map = records.rx_map
+    local ranges, extra = records.mode_ranges.mode_ranges, records.mode_ranges_extra.mode_ranges_extra
+    if #ranges ~= MODE_SLOT_COUNT or #extra ~= MODE_SLOT_COUNT then return false end
+    return { boxIds = records.boxids.box_ids, boxNames = records.boxnames.box_names, modeRanges = ranges, modeRangesExtra = extra }
+  end,
+  show = function(ui, record)
+    ui.boxIds, ui.boxNames, ui.modeRanges, ui.modeRangesExtra = record.boxIds, record.boxNames, record.modeRanges, record.modeRangesExtra
+    ui.dirtySlots, ui.autoDetectSlots = {}, {}
+    buildModesFromRaw()
+  end
+}
+
+local function canEdit(visit, token)
+  return Reader ~= nil and Reader.canEdit(ui, RECORD, visit, token)
+end
+
 -- What the pilot reads a range as, "ARM Range 2", counted as the page lists it.
 local function rangeName(slot, i18n)
   for m = 1, #ui.modes do
@@ -271,7 +270,7 @@ local function removeRangeSlot(slot)
   end
 end
 
-local function onPressSetRange(slot, rawRange, i18n)
+local function onPressSetRange(slot, rawRange, i18n, editable)
   if ui.autoDetectSlots[slot] then
     ui.notice = {
       title = pageText(i18n, "title", "Modes"),
@@ -311,10 +310,11 @@ local function onPressSetRange(slot, rawRange, i18n)
                 pageText(i18n, "min_label", "Min") .. ": " .. tostring(targetStart) .. "us\n" ..
                 pageText(i18n, "max_label", "Max") .. ": " .. tostring(targetEnd) .. "us",
       onConfirm = function()
-        rawRange.range.start = targetStart
-        rawRange.range["end"] = targetEnd
+        if not editable() then return end
         ui.dirtySlots[slot] = true
         ui.dirty = true
+        rawRange.range.start = targetStart
+        rawRange.range["end"] = targetEnd
         if type(ui.runtime.requestRebuild) == "function" then
           ui.runtime.requestRebuild()
         end
@@ -373,6 +373,11 @@ local function appendRangeRow(children, x, y, w, rangeIndex, modeRange, i18n)
   local rawRange = slot and ui.modeRanges[slot] or nil
   local rawExtra = slot and ui.modeRangesExtra[slot] or nil
   if not rawRange or not rawExtra or not rawRange.range then return 0 end
+  local visit = ui.runtime
+  local read = visit.readToken
+  local function editable()
+    return canEdit(visit, read) and ui.modeRanges[slot] == rawRange and ui.modeRangesExtra[slot] == rawExtra
+  end
 
   local singleRowH = (Controls and Controls.ROW_H) or 64
   local labelY1 = (Controls and Controls.labelY and Controls.labelY(y, singleRowH)) or (y + math.floor((singleRowH - 21) / 2))
@@ -426,7 +431,7 @@ local function appendRangeRow(children, x, y, w, rangeIndex, modeRange, i18n)
     w = wSet,
     text = pageText(i18n, "set", "Set"),
     press = function()
-      onPressSetRange(slot, rawRange, i18n)
+      if editable() then onPressSetRange(slot, rawRange, i18n, editable) end
     end
   }
 
@@ -460,6 +465,9 @@ local function appendRangeRow(children, x, y, w, rangeIndex, modeRange, i18n)
       return rawRange.auxChannelIndex + 2
     end,
     set = function(value)
+      if not editable() then return end
+      ui.dirtySlots[slot] = true
+      ui.dirty = true
       local val = tonumber(value) or 2
       if val == 1 then
         rawRange.auxChannelIndex = NO_CHANNEL
@@ -470,8 +478,6 @@ local function appendRangeRow(children, x, y, w, rangeIndex, modeRange, i18n)
       end
       -- The live value is drawn with the page: it starts or stops to read "AUTO...".
       if type(ui.runtime.requestRebuild) == "function" then ui.runtime.requestRebuild() end
-      ui.dirtySlots[slot] = true
-      ui.dirty = true
     end
   }
 
@@ -487,10 +493,11 @@ local function appendRangeRow(children, x, y, w, rangeIndex, modeRange, i18n)
       return clamp((rawExtra.modeLogic or 0) + 1, 1, 2)
     end,
     set = function(value)
-      local val = tonumber(value) or 1
-      rawExtra.modeLogic = clamp(val - 1, 0, 1)
+      if not editable() then return end
       ui.dirtySlots[slot] = true
       ui.dirty = true
+      local val = tonumber(value) or 1
+      rawExtra.modeLogic = clamp(val - 1, 0, 1)
     end
   }
 
@@ -506,13 +513,14 @@ local function appendRangeRow(children, x, y, w, rangeIndex, modeRange, i18n)
       return math.floor(current / RANGE_STEP)
     end,
     set = function(val)
+      if not editable() then return end
+      ui.dirtySlots[slot] = true
+      ui.dirty = true
       local nextVal = (tonumber(val) or math.floor(RANGE_MIN / RANGE_STEP)) * RANGE_STEP
       rawRange.range.start = clamp(nextVal, RANGE_MIN, RANGE_MAX)
       if rawRange.range["end"] < rawRange.range.start then
         rawRange.range["end"] = rawRange.range.start
       end
-      ui.dirtySlots[slot] = true
-      ui.dirty = true
     end,
     display = function(val)
       local shown = (tonumber(val) or math.floor(RANGE_MIN / RANGE_STEP)) * RANGE_STEP
@@ -532,13 +540,14 @@ local function appendRangeRow(children, x, y, w, rangeIndex, modeRange, i18n)
       return math.floor(current / RANGE_STEP)
     end,
     set = function(val)
+      if not editable() then return end
+      ui.dirtySlots[slot] = true
+      ui.dirty = true
       local nextVal = (tonumber(val) or math.floor(RANGE_MAX / RANGE_STEP)) * RANGE_STEP
       rawRange.range["end"] = clamp(nextVal, RANGE_MIN, RANGE_MAX)
       if rawRange.range.start > rawRange.range["end"] then
         rawRange.range.start = rawRange.range["end"]
       end
-      ui.dirtySlots[slot] = true
-      ui.dirty = true
     end,
     display = function(val)
       local shown = (tonumber(val) or math.floor(RANGE_MAX / RANGE_STEP)) * RANGE_STEP
@@ -553,7 +562,7 @@ local function appendRangeRow(children, x, y, w, rangeIndex, modeRange, i18n)
     w = wDel,
     text = "X",
     press = function()
-      removeRangeSlot(slot)
+      if editable() then removeRangeSlot(slot) end
     end
   }
 
@@ -568,169 +577,8 @@ local function appendRangeRow(children, x, y, w, rangeIndex, modeRange, i18n)
   return (singleRowH * 2) + 1
 end
 
-local function buildSessionSignature()
-  return "1"
-end
-
 local function getBaseTitle()
   return "Modes"
-end
-
-local function loadFromSession()
-  local session = getSession()
-  if not session or type(session.setup_modes) ~= "table" then return end
-  local saved = session.setup_modes
-  if type(saved.boxIds) == "table" then ui.boxIds = saved.boxIds end
-  if type(saved.boxNames) == "table" then ui.boxNames = saved.boxNames end
-  if type(saved.modeRanges) == "table" then ui.modeRanges = saved.modeRanges end
-  if type(saved.modeRangesExtra) == "table" then ui.modeRangesExtra = saved.modeRangesExtra end
-  ui.selectedModeIndex = tonumber(saved.selectedModeIndex) or 1
-  buildModesFromRaw()
-end
-
-local function saveToSession()
-  local session = getSession()
-  if not session then return end
-  session.setup_modes = {
-    boxIds = ui.boxIds,
-    boxNames = ui.boxNames,
-    modeRanges = ui.modeRanges,
-    modeRangesExtra = ui.modeRangesExtra,
-    selectedModeIndex = ui.selectedModeIndex
-  }
-end
-
-local function startLoad(requestRebuild)
-  if ui.runtime.readPending then return false end
-  ui.runtime.readFailed = false
-  ui.runtime.readComplete = false
-  local readValid = type(getSession()) == "table"
-  ui.runtime.readPending = true
-  ui.loading = true
-  ui.progress = 0
-
-  local function triggerRebuild()
-    local fn = requestRebuild or ui.runtime.requestRebuild
-    if type(fn) == "function" then
-      fn()
-    end
-  end
-
-  triggerRebuild()
-
-  local mspState = MspRuntime.getState()
-  local queue = mspState and mspState.queue
-  if not queue or type(queue.add) ~= "function" then
-    ui.runtime.readPending = false
-    ui.runtime.readFailed = true
-    ui.loading = false
-    return false
-  end
-
-  local function failed(reason)
-    readValid = false
-    ui.runtime.readFailed = true
-    ui.runtime.readComplete = false
-    ui.runtime.readPending = false
-    ui.loading = false
-    ui.progress = 0
-    triggerRebuild()
-  end
-
-  -- Step 1: BOXIDS
-  queue:add({
-    command = BoxIdsApi.command,
-    simulatorResponse = BoxIdsApi.simulatorResponse,
-    processReply = function(self, buf)
-      local parsedObj = BoxIdsApi.parse(buf)
-      if type(parsedObj) ~= "table" then return Common.failPageRead(ui) end
-      if parsedObj and parsedObj.box_ids then
-        ui.boxIds = parsedObj.box_ids
-      end
-      ui.progress = 20
-      triggerRebuild()
-
-      -- Step 2: BOXNAMES
-      queue:add({
-        command = BoxNamesApi.command,
-        simulatorResponse = BoxNamesApi.simulatorResponse,
-        processReply = function(self2, buf2)
-          local parsedObj2 = BoxNamesApi.parse(buf2)
-          if type(parsedObj2) ~= "table" then return Common.failPageRead(ui) end
-          if parsedObj2 and parsedObj2.box_names then
-            ui.boxNames = parsedObj2.box_names
-          end
-          ui.progress = 40
-          triggerRebuild()
-
-          -- Step 3: MODE_RANGES
-          queue:add({
-            command = ModeRangesApi.command,
-            simulatorResponse = ModeRangesApi.simulatorResponse,
-            processReply = function(self3, buf3)
-              local parsedObj3 = ModeRangesApi.parse(buf3)
-              if type(parsedObj3) ~= "table" then return Common.failPageRead(ui) end
-              if parsedObj3 and parsedObj3.mode_ranges then
-                ui.modeRanges = parsedObj3.mode_ranges
-              end
-              ui.progress = 60
-              triggerRebuild()
-
-              -- Step 4: MODE_RANGES_EXTRA
-              queue:add({
-                command = ModeRangesExtraApi.command,
-                simulatorResponse = ModeRangesExtraApi.simulatorResponse,
-                processReply = function(self4, buf4)
-                  local parsedObj4 = ModeRangesExtraApi.parse(buf4)
-                  if type(parsedObj4) ~= "table" then return Common.failPageRead(ui) end
-                  if parsedObj4 and parsedObj4.mode_ranges_extra then
-                    ui.modeRangesExtra = parsedObj4.mode_ranges_extra
-                  end
-                  ui.progress = 80
-                  triggerRebuild()
-
-                  -- Step 5: RX_MAP
-                  queue:add({
-                    command = RxMapApi.command,
-                    simulatorResponse = RxMapApi.simulatorResponse,
-                    processReply = function(self5, buf5)
-                      local rxParsed = RxMapApi.parse(buf5)
-                      if type(rxParsed) ~= "table" then return Common.failPageRead(ui) end
-                      if rxParsed then
-                        local session = getSession()
-                        if session then
-                          session.rx = session.rx or {}
-                          session.rx.map = rxParsed
-                        end
-                      end
-                      
-                      buildModesFromRaw()
-
-                      ui.runtime.readPending = false
-                      ui.loading = false
-                      ui.dirty = false
-                      ui.dirtySlots = {}
-                      ui.progress = 100
-                      ui.runtime.readComplete = readValid
-                      ui.runtime.readFailed = false
-                      triggerRebuild()
-                    end,
-                    errorHandler = failed
-                  })
-                end,
-                errorHandler = failed
-              })
-            end,
-            errorHandler = failed
-          })
-        end,
-            errorHandler = failed
-      })
-    end,
-    errorHandler = failed
-  })
-
-  return true
 end
 
 -- The changed ranges in use that have no channel, named for the notice; nil when there is none. It
@@ -763,32 +611,7 @@ local function nowSeconds()
   return 0
 end
 
--- A save that gets no further for this long counts as failed, as in tasks/msp/save_pipeline.lua.
-local SAVE_SILENCE_SECONDS = 30
-
--- The save that still has writes to send, or nil. It stands in the session and not in this module: the
--- page can be left while it runs, and a module that was let go meanwhile is loaded anew. One that is over
--- stands there until the pilot has been told; a call stopped by the instruction limit does that again.
-local function runningSave()
-  local session = getSession()
-  local save = session and session.modes_save
-  if not save then return nil end
-  if save.alive() then return save end
-  save.tell()
-  return nil
-end
-
-local function queueModesWrite(requestRebuild, i18n, ctx)
-  if not MspRuntime or type(MspRuntime.getState) ~= "function" then
-    return false, "msp_runtime_unavailable"
-  end
-
-  local mspState = MspRuntime.getState()
-  local queue = mspState and mspState.queue
-  if not queue or type(queue.add) ~= "function" then
-    return false, "msp_queue_unavailable"
-  end
-
+local function saveModes(i18n)
   local names = refuseChannelNotSet(i18n)
   if names then
     return false, channelNotSetMessage(i18n, names)
@@ -800,12 +623,12 @@ local function queueModesWrite(requestRebuild, i18n, ctx)
   --
   -- Everything that goes out is put together now, as Save was pressed. The page can be left while the
   -- writes are on their way, and one opened again holds other records.
-  local payloads = {}
+  local steps = {}
   for slot = 1, #ui.modeRanges do
     if ui.dirtySlots[slot] then
       local range = ui.modeRanges[slot]
       local extra = ui.modeRangesExtra[slot] or {}
-      payloads[#payloads + 1] = {
+      steps[#steps + 1] = {command = 35, label = "MSP_SET_MODE_RANGE", payload = {
         slot - 1,
         clamp(range.id or 0, 0, 255),
         -- Only a range with an empty window gets here without a channel: the rest was refused above.
@@ -814,105 +637,21 @@ local function queueModesWrite(requestRebuild, i18n, ctx)
         toS8Byte(clamp((range.range["end"] - 1500) / 5, -125, 125)),
         clamp(extra.modeLogic or 0, 0, 1),
         clamp(extra.linkedTo or 0, 0, 255)
-      }
+      }}
     end
   end
-  if #payloads == 0 then
+  if #steps == 0 then
     return true
   end
 
-  local session = getSession()
-  local eepromApi = loadModule("tasks/msp/api/eeprom_write.lua")
-  if not session or not eepromApi then
-    return false, "msp_runtime_unavailable"
-  end
-
-  -- The notices too: the translation is let go when the page closes.
-  local savedTitle = pageText(i18n, "saved_title", "Saved")
-  local savedMessage = pageText(i18n, "saved_message", "Mode configuration saved")
-  local failedMessage = pageText(i18n, "save_error_message", "Save failed")
-
-  -- `answered` is the last write whose answer is dealt with. `outcome` ends the save in one assignment:
-  -- from then on nothing of it is sent, whatever becomes of the rest.
-  local save = { at = nowSeconds(), answered = 0, outcome = nil }
-
-  local function fail(reason)
-    save.outcome = save.outcome
-      or { ok = false, title = "@i18n(app.save.failed_title)@", message = reason or failedMessage }
-  end
-
-  function save.alive()
-    if not save.outcome and nowSeconds() - save.at >= SAVE_SILENCE_SECONDS then
-      fail()
-      logf("warn", "save given up: no answer for %s s", SAVE_SILENCE_SECONDS)
-    end
-    return save.outcome == nil
-  end
-
-  function save.tell()
-    if session.modes_save ~= save then return end
-    ui.saving = false
-    ui.progress = save.outcome.ok and 100 or 0
-    if save.outcome.ok then
-      ui.dirty = false
-      ui.dirtySlots = {}
-      saveToSession()
-    end
-    if type(requestRebuild) == "function" then
-      requestRebuild()
-    end
-    if ctx and type(ctx.reportSave) == "function" then
-      ctx.reportSave(save.outcome)
-    end
-    session.modes_save = nil
-  end
-
-  -- Sends write `pos`, the EEPROM write after the last range. One is queued at a time.
-  local function send(pos)
-    local payload = payloads[pos]
-    save.at = nowSeconds()
-    ui.progress = math.floor((pos - 1) * 90 / #payloads)
-    if type(requestRebuild) == "function" then
-      requestRebuild()
-    end
-    queue:add({
-      command = payload and 35 or eepromApi.writeCommand, -- SET_MODE_RANGE
-      payload = payload or {},
-      isWrite = true,
-      simulatorResponse = {},
-      sendIf = save.alive,
-      processReply = function()
-        -- An answer is handled again when the instruction limit stopped this, so it goes on from its
-        -- own position and only once.
-        if save.answered >= pos then return end
-        if save.alive() then
-          if payload then
-            send(pos + 1)
-          else
-            save.outcome = { ok = true, title = savedTitle, message = savedMessage }
-          end
-        end
-        if save.outcome then save.tell() end
-        save.answered = pos
-      end,
-      errorHandler = function()
-        fail(payload and "SET_MODE_RANGE failed at slot " .. tostring(payload[1] + 1) or "EEPROM write failed")
-        save.tell()
-      end
-    })
-  end
-
-  session.modes_save = save
-  ui.saving = true
-  send(1)
-  return true, nil
+  return Reader.save(ui, RECORD, { steps = steps, reboot = false, strictStepDeadline = true })
 end
 
 local lastLiveValues = {}
 local lastInRangeStates = {}
 
 local function checkLiveUpdates()
-  if not ui.loaded or ui.loading or ui.saving then return end
+  if not M.canSave() then return end
 
   local selectedMode = ui.modes[ui.selectedModeIndex]
   local ranges = selectedMode and selectedMode.ranges or {}
@@ -973,58 +712,11 @@ local function checkLiveUpdates()
   end
 end
 
-local function ensureLoaded()
-  if ui.loaded then return end
-  -- A save of an earlier visit still writes: what would be read now is half of it. The page stays as it
-  -- is, not loaded and under the saving box (M.build), and loads when that save is over. So it reads once,
-  -- and no second save can pass the first.
-  if runningSave() then
-    ui.waiting = true
-    return
-  end
-  if ui.waiting then
-    if ui.runtime and type(ui.runtime.requestRebuild) == "function" then ui.runtime.requestRebuild() end
-    ui.waiting = false
-  end
-
-  if not ui.runtime then
-    ui.runtime = {
-      readPending = false,
-      requestRebuild = nil,
-      lastSessionSignature = nil,
-      syncHeaderTitle = nil
-    }
-  end
-  ui.loading = false
-  ui.saving = false
-  ui.runtime.readPending = false
-
-  loadFromSession()
-  ui.loaded = true
-  ui.dirty = false
-  ui.dirtySlots = {}
-  ui.autoDetectSlots = {}
-  ui.runtime.lastSessionSignature = buildSessionSignature()
-  ui.baseTitle = getBaseTitle()
-  startLoad(ui.runtime.requestRebuild)
-end
-
 local lastCheckTime = 0
 function M.wakeup(ctx)
   ensureDeps()
-  if type(ctx) == "table" and type(ctx.requestRebuild) == "function" then
-    ui.runtime.requestRebuild = ctx.requestRebuild
-  end
-  ensureLoaded()
-  if not ui.loaded then return end
-  -- Looks at the clock of this visit's save, and tells the pilot where that was cut off.
-  runningSave()
-
-  local signature = buildSessionSignature()
-  if signature ~= ui.runtime.lastSessionSignature then
-    ui.runtime.lastSessionSignature = signature
-    startLoad(ui.runtime.requestRebuild)
-  end
+  if not Reader then return end
+  Reader.wakeup(ui, RECORD, ctx and ctx.requestRebuild)
 
   local now = nowSeconds()
   if now - lastCheckTime >= 0.15 then
@@ -1042,12 +734,21 @@ function M.getHeaderActions()
   }
 end
 
-function M.build(ctx)
+function M.getViewState(requestRebuild, i18n)
   ensureDeps()
-  ensureLoaded()
+  if not Reader then return "loading", 0 end
+  if ui.notice then
+    return "notice", ui.notice.title, ui.notice.message, function()
+      ui.notice = nil
+      if ui.runtime and ui.runtime.requestRebuild then ui.runtime.requestRebuild() end
+    end
+  end
+  -- A table of another size is not one this page can show, and nothing of it is written back.
+  if ui.runtime.nothingToSave then return "failed", nil, pageText(i18n, "title", "Modes") end
+  return Reader.view(ui, RECORD, requestRebuild, pageText(i18n, "loading", "Loading mode data..."), pageText(i18n, "title", "Modes"))
+end
 
-  ui.runtime.requestRebuild = ctx and ctx.requestRebuild or nil
-
+function M.build(ctx)
   local children = ctx.children
   local x = ctx.x
   local y = ctx.y
@@ -1055,37 +756,7 @@ function M.build(ctx)
   local h = ctx.h
   local i18n = ctx.i18n
 
-  if ui.notice and LoadingOverlay and type(LoadingOverlay.appendNotice) == "function" then
-    LoadingOverlay.appendNotice(children, {
-      x = x, y = y, w = w, h = h,
-      title = ui.notice.title,
-      message = ui.notice.message,
-      press = function()
-        ui.notice = nil
-        if type(ui.runtime.requestRebuild) == "function" then
-          ui.runtime.requestRebuild()
-        end
-      end
-    })
-    return
-  end
-
-  -- The save covers the page as the load does: an edit made while it runs would lose its mark when the
-  -- save ends and still be reported as saved.
-  if ui.loading or ui.saving or not ui.loaded then
-    local titleText = ui.loading and "@i18n(app.loading)@" or "@i18n(app.saving)@"
-    local msgText = ui.loading and pageText(i18n, "loading", "Loading mode data...")
-      or pageText(i18n, "saving_config", "Saving mode configuration")
-    LoadingOverlay.append(children, {
-      x = x, y = y, w = w, h = h,
-      title = titleText,
-      message = msgText,
-      progress = ui.progress / 100
-    })
-    return
-  end
-
-  local displayTitle = ui.baseTitle or getBaseTitle()
+  local displayTitle = getBaseTitle()
   local title = pageText(i18n, "title", displayTitle)
   if type(ctx.syncHeaderTitle) == "function" then
     ctx.syncHeaderTitle(title, M.getHeaderActions())
@@ -1095,13 +766,6 @@ function M.build(ctx)
   if Controls and type(Controls.appendStaticSectionHeader) == "function" then
     Controls.appendStaticSectionHeader(children, x, cursorY, w, title)
     cursorY = cursorY + (Controls.STATIC_SECTION_H or 50)
-  end
-
-  -- After a failed read, these ranges are not the flight controller's: they may include edits
-  -- Reload just discarded. Show the failure instead; Reload reads again.
-  if ui.runtime.readFailed then
-    Common.appendReadFailedNotice(children, x, cursorY + 10, w)
-    return
   end
 
   cursorY = cursorY + 10
@@ -1115,11 +779,14 @@ function M.build(ctx)
     modeOptions[1] = { value = 1, label = pageText(i18n, "no_modes", "No modes") }
   end
 
+  local visit = ui.runtime
+  local read = visit.readToken
   cursorY = cursorY + Controls.appendComboSelect(children, x, cursorY, w,
     pageText(i18n, "mode", "Mode"),
     modeOptions,
     ui.selectedModeIndex,
     function(newVal)
+      if not canEdit(visit, read) then return end
       ui.selectedModeIndex = newVal
       buildModesFromRaw()
       if type(ui.runtime.requestRebuild) == "function" then
@@ -1165,7 +832,7 @@ function M.build(ctx)
     w = buttonW,
     text = "+ Add",
     press = function()
-      addRangeToSelectedMode(i18n)
+      if canEdit(visit, read) then addRangeToSelectedMode(i18n) end
     end
   }
 
@@ -1194,40 +861,18 @@ function M.build(ctx)
 end
 
 function M.canSave()
-  -- Under the saving box of an earlier visit Save does nothing, as under this one's (M.onSave).
-  return ui.runtime ~= nil and (not ui.loaded or ui.runtime.readComplete == true) and not ui.runtime.readPending
+  if not Reader then return false end
+  return Reader.canSave(ui, RECORD)
 end
 
 function M.onSave(ctx)
-  if not M.canSave() then return false, "loaded_data_missing" end
-  -- The header's Save stays reachable over the overlay. A second chain beside the running one
-  -- would write the same ranges twice, and the first one's reply would clear the marks under it.
-  if ui.saving or not ui.loaded then return false end
-  local ok, err = queueModesWrite(ctx and ctx.requestRebuild, ctx and ctx.i18n, ctx)
-  if not ok then
-    if ctx and type(ctx.reportSave) == "function" then
-      ctx.reportSave({
-        ok = false,
-        title = "@i18n(app.save.failed_title)@",
-        message = tostring(err or pageText(ctx and ctx.i18n, "save_error_message", "Save failed"))
-      })
-    end
-    return false
-  end
-  return true
+  local ready, why = M.canSave()
+  if not ready then return false, why or "loaded_data_missing" end
+  return saveModes(ctx and ctx.i18n)
 end
 
-function M.onReload(ctx)
-  -- A read started under a running save would bring back a table that is half written.
-  if ui.saving or not ui.loaded then return true end
-  local session = getSession()
-  if session then
-    ui.dirtySlots = {}
-    ui.autoDetectSlots = {}
-    loadFromSession()
-    ui.dirty = false
-    startLoad(ctx and ctx.requestRebuild)
-  end
+function M.onReload()
+  Reader.reload(ui, RECORD)
   return true
 end
 
@@ -1249,14 +894,8 @@ function M.onClose()
   end
   Controls = nil
   Common = nil
-  MspRuntime = nil
-  BoxIdsApi = nil
-  BoxNamesApi = nil
-  ModeRangesApi = nil
-  ModeRangesExtraApi = nil
-  RxMapApi = nil
-  LoadingOverlay = nil
   ConfirmDialog = nil
+  Reader = nil
   t = nil
 end
 

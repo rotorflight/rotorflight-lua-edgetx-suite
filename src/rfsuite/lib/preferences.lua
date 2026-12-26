@@ -240,8 +240,17 @@ local SCHEMA = {
   developer = { open = true },
 }
 
-local ConfigStore = loadConfigStore()
-local store = ConfigStore and ConfigStore.new({ name = "preferences", schema = SCHEMA })
+-- Asked for again where it could not be loaded: this module stays for the whole session, and one pass stopped by the
+-- instruction limit under the load would leave the settings unread until the radio starts again.
+local ConfigStore, store
+local function getStore()
+  if not store then
+    ConfigStore = loadConfigStore()
+    store = ConfigStore and ConfigStore.new({ name = "preferences", schema = SCHEMA })
+  end
+  return store
+end
+getStore()
 
 -- What is answered when lib/config_store.lua could not be loaded at all -- a truncated install,
 -- a card pulled mid-read. The empty table this used to answer with is the worst of both: every
@@ -317,8 +326,17 @@ end
 -- The declared defaults, without touching the card. Callers that need them -- ui/preferences.lua
 -- is one -- ask for them here rather than keeping a copy of their own.
 function M.defaults()
-  if not store then return schemaDefaults() end
+  if not getStore() then return schemaDefaults() end
   return store:defaults()
+end
+
+--- The declared defaults, marked as settings that were not read from the file: what a host answers
+--- where the load raised or answered nothing, so that no save writes them over the file (M.save).
+--- `reason` is the mark's text, for the log.
+function M.unreadDefaults(reason)
+  local out = M.defaults()
+  out.loadError = reason or "not read"
+  return out
 end
 
 --- Whether in-flight tuning is on for one radio model. The key `on_<model file>` holds the model's
@@ -364,9 +382,12 @@ end
 --- callers read `preferences.general.<key>` without asking first and a missing section raises
 --- where a wrong value would only misbehave.
 function M.load()
-  if not store then
+  if not getStore() then
     reportNoStore(PREF_PATH)
-    return schemaDefaults(), false
+    local out = schemaDefaults()
+    -- As below: a save that finds the store loaded by then must not write these over the file.
+    out.loadError = "lib/config_store.lua could not be loaded"
+    return out, false
   end
   local path = M.getPath()
 
@@ -384,6 +405,22 @@ function M.load()
   -- widget; there the load below reads the former file into memory instead and writes nothing.
   store:migrate(path, ConfigStore.legacyPath(path), opts)
   local prefs, info = store:load(path, opts)
+  -- Settings that were not read from the file are marked. A mark is no section of the schema, so a save
+  -- never writes it.
+  --   loadError     the card holds the file and did not give it just now, or the instruction limit
+  --                 stopped the read inside the store: these are the declared defaults, or an older copy,
+  --                 and no save writes them over the file (M.save below). A file that is there and
+  --                 broken gets none: it will not read any better later, and a save repairs it.
+  --   absentAtLoad  no file was found: a fresh card, or one that did not list the file just now. Such
+  --                 a table is saved as any other; the dashboard reads the file again once the card
+  --                 lists it with content (widgets/dashboard/runtime.lua).
+  if info.unread then
+    prefs.loadError = "the file could not be read"
+  elseif info.error and string.find(info.error, "CPU limit", 1, true) then
+    prefs.loadError = info.error
+  elseif not info.found and not info.legacy then
+    prefs.absentAtLoad = true
+  end
   M.settleInflight(prefs)
 
   publishIfUnclaimed(prefs)
@@ -414,21 +451,38 @@ local function ensureUserDir(targetPath)
   makeDir(userRoot)
 end
 
+-- Why `prefs` may not be written over the file at `path`, or nil where it may. The whole file is
+-- written, so settings that were not read from it would take the place of those it holds: M.load
+-- marks them with `loadError`. Every other table is written as it always was.
+local function refusal(prefs, path)
+  if type(prefs) == "table" and prefs.loadError == nil then return nil end
+  local L = _G.rfsuite and _G.rfsuite.Log
+  if L and type(L.emitf) == "function" then
+    L.emitf("rfsuite.preferences", "warn", "save refused for %s: its settings were not read", tostring(path))
+  end
+  return "unread"
+end
+
 --- Writes the radio-wide settings and tells the widgets that they changed. What is written is
---- the schema above, so a key nothing declares any more leaves the file here.
+--- the schema above, so a key nothing declares any more leaves the file here. Settings that were
+--- not read from the file are refused with "unread" and nothing is written.
 function M.save(prefs)
-  if not store then
+  if not getStore() then
     reportNoStore(PREF_PATH)
-    return false, "unavailable"
+    return false, "unavailable", "refused"
   end
   local path = M.getPath()
+  local why = refusal(prefs, path)
+  if why then return false, why, "refused" end
   ensureUserDir(path)
 
-  local ok, err = store:save(path, prefs)
+  local ok, err, disposition = store:save(path, prefs)
   if not ok then
     logD("Preferences.save: FAILED to write %s: %s", path, tostring(err))
-    return false, err
+    return false, err, disposition
   end
+  -- Written: the file is this table's now, and the dashboard has nothing to read again for it.
+  prefs.absentAtLoad = nil
 
   -- Signal the dashboard widget that preferences have changed via rotating
   -- sequence length in reload.req. Multi-reader safe, armed-safe, and independent

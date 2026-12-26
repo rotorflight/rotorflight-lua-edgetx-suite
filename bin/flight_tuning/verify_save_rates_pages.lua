@@ -1,4 +1,6 @@
 -- Run the real rate-profile pages and save pipeline against scripted MSP replies.
+local readerWorld = dofile("bin/settings_core/reader_world.lua")
+local answersProfile = dofile("bin/settings_core/profile_question.lua")
 local checks, failures = 0, 0
 local function equal(actual, expected, label)
   checks = checks + 1
@@ -23,20 +25,15 @@ local function newPage(spec)
   -- Module handles, the queue and the pipeline's shared state belong to one scenario.
   _G.rfsuite = { palette = {}, session = {} }
   _G.rfsuite.paths = dofile("src/rfsuite/lib/paths.lua")
-  local ticks = 0
+  local ticks, activeProfile = 0, 1
   function getTime() return ticks end
   local api = assert(loadfile("src/rfsuite/tasks/msp/api/rc_tuning.lua"))()
   local eeprom = assert(loadfile("src/rfsuite/tasks/msp/api/eeprom_write.lua"))()
   local queue = { entries = {} }
   function queue:add(entry) self.entries[#self.entries + 1] = entry end
-  local mspState = { queue = queue, lastArmed = false, lastConnected = true }
+  local mspState = { queue = queue, lastArmed = false, lastConnected = true, link = { up = true, cleaned = true }, values = {} }
   local dialogs, controls = {}, {}
   local modules = {
-    ["app/pages/settings/common.lua"] = {
-      pageT = function() return function(_, _, fallback) return fallback end end,
-      createProfileAwareRuntime = function() return { syncHeaderTitle = function() end } end,
-      resetPageState = assert(loadfile("src/rfsuite/app/pages/settings/common.lua"))().resetPageState
-    },
     ["ui/controls.lua"] = {
       appendRadioSwitch = function() return 0 end,
       appendNumberField = function() return 0 end,
@@ -50,27 +47,28 @@ local function newPage(spec)
     },
     ["ui/loading_overlay.lua"] = { append = function() end },
     ["lib/sensors.lua"] = {},
-    ["lib/profile.lua"] = { getActiveRateProfile = function() return 1 end },
+    ["lib/profile.lua"] = { getActiveRateProfile = function() return activeProfile end, getLive = function() return activeProfile end },
     ["lib/api_version.lua"] = {},
     ["lib/log.lua"] = {},
-    ["tasks/msp/runtime.lua"] = { getState = function() return mspState end },
+    ["tasks/msp/runtime.lua"] = readerWorld({ getState = function() return mspState end }),
     ["tasks/events/runtime.lua"] = {},
     ["tasks/msp/api/rc_tuning.lua"] = api,
+    ["tasks/msp/api/status.lua"] = assert(loadfile("src/rfsuite/tasks/msp/api/status.lua"))(),
     ["tasks/msp/api/eeprom_write.lua"] = eeprom,
     ["tasks/msp/api/reboot.lua"] = {},
     ["tasks/msp/api/tx_info.lua"] = {}
   }
   function loadScript(path)
     local relative = string.match(path, "^/SCRIPTS/RFSUITE/core/(.+)$")
-    if relative == pipelinePath then
-      return assert(loadfile("src/rfsuite/" .. relative))
+    if relative == pipelinePath or relative == "lib/settings_core/record_reader.lua" or relative == "app/pages/settings/common.lua" then
+      return answersProfile(relative, assert(loadfile("src/rfsuite/" .. relative)))
     end
     assert(modules[relative], "unexpected module: " .. tostring(path))
     return function() return modules[relative] end
   end
   -- The host and page load separate instances; their public views must share the run.
   local pipeline = assert(loadfile("src/rfsuite/" .. pipelinePath))()
-  local page = assert(loadfile("src/rfsuite/" .. base .. spec.path .. "/page.lua"))()
+  local page = assert(loadfile("bin/settings_core/page_host.lua"))()(assert(loadfile("src/rfsuite/" .. base .. spec.path .. "/page.lua"))())
   local ui
   for i = 1, 20 do
     local key, value = debug.getupvalue(page.hasUnsavedChanges, i)
@@ -92,7 +90,8 @@ local function newPage(spec)
   if spec.reset then reply[1] = 6 end
   return { page = page, ui = ui, api = api, eeprom = eeprom, queue = queue, reply = reply,
     pipeline = pipeline, ctx = ctx, reports = reports, wakeup = wakeup,
-    dialogs = dialogs, controls = controls, spec = spec }
+    dialogs = dialogs, controls = controls, spec = spec,
+    setProfile = function(value) activeProfile = value end }
 end
 
 local function answer(h, entry, bytes)
@@ -164,6 +163,13 @@ local function requestSave(h, eq)
   end
 end
 
+local function answerProfile(h, index, eq)
+  local status = assert(h.queue.entries[index], "status question missing")
+  eq(status.command, 101, "controller profile question")
+  eq(countCommand(h, h.eeprom.command), 0, "no EEPROM while checking the profile")
+  answer(h, status, status.simulatorResponse)
+end
+
 local function prepare(h, eq)
   loadAndEdit(h, eq)
   requestSave(h, eq)
@@ -175,11 +181,16 @@ local function prepare(h, eq)
   -- ui/home.lua adds an EEPROM write when this flag is true. Counting the page's
   -- queue alone would miss that second commit if the old Rates flag returned.
   eq(h.page.eepromWrite == true, false, "page requests no extra host EEPROM write")
-  eq(#h.queue.entries, 2, "only RC tuning write queued before reply")
-  local write = assert(h.queue.entries[2], "RC tuning write missing")
+  eq(#h.queue.entries, 2, "only the profile question queued at save")
+  answerProfile(h, 2, eq)
+  eq(#h.queue.entries, 3, "only RC tuning write queued after profile reply")
+  local write = assert(h.queue.entries[3], "RC tuning write missing")
   eq(write.command, h.api.writeCommand, "save queues RC tuning write")
   eq(write.isWrite, true, "RC tuning command classified as write")
   local payload = assert(h.api.parse(write.payload), "invalid RC tuning payload")
+  eq(table.concat(write.payload, ","), table.concat(h.api.buildWritePayload(h.expected), ","),
+    "complete RC tuning wire record matches expected merge")
+  eq(_G.rfsuite.session.rc_tuning, h.ui.runtime.record, "the record in the session is the one the page was read from")
   for field, value in pairs(h.expected) do
     eq(payload[field], value, "RC tuning payload " .. field)
   end
@@ -209,10 +220,20 @@ local function expectOutcome(h, status, saved, eq)
   return result
 end
 
+local function verifyRecord(h, write, statusIndex, eq)
+  answer(h, write, {})
+  eq(#h.queue.entries, statusIndex, "write reply queues only the profile question")
+  answerProfile(h, statusIndex, eq)
+  local readback = assert(h.queue.entries[statusIndex + 1], "verification read missing")
+  eq(readback.command, h.api.command, "verification reads the written RC tuning record")
+  eq(countCommand(h, h.eeprom.command), 0, "no EEPROM until values match")
+  answer(h, readback, write.payload)
+  eq(#h.queue.entries, statusIndex + 2, "matching read queues only EEPROM")
+  return assert(h.queue.entries[statusIndex + 2], "EEPROM write missing")
+end
+
 local function awaitCommit(h, eq)
-  answer(h, h.queue.entries[2], {})
-  eq(#h.queue.entries, 3, "RC tuning reply queues only EEPROM next")
-  local commit = assert(h.queue.entries[3], "EEPROM write missing")
+  local commit = verifyRecord(h, h.queue.entries[3], 4, eq)
   eq(commit.command, h.eeprom.command, "EEPROM follows RC tuning write")
   eq(commit.isWrite, true, "EEPROM classified as write")
   eq(#commit.payload, 0, "EEPROM payload is empty")
@@ -221,7 +242,7 @@ local function awaitCommit(h, eq)
   local progress = h.pipeline.getProgress() or {}
   eq(progress.phase, "commit", "pipeline awaits EEPROM")
   eq(progress.saved, false, "pending EEPROM is not saved")
-  eq(countCommand(h, h.api.command), 1, "no read-back before EEPROM reply")
+  eq(countCommand(h, h.api.command), 2, "one verification read before EEPROM reply")
   return commit
 end
 
@@ -232,11 +253,12 @@ local function accept(h, eq)
   eq(h.page.hasUnsavedChanges(), false, "EEPROM reply clears dirty")
   eq(countCommand(h, h.api.writeCommand), 1, "exactly one RC tuning write")
   eq(countCommand(h, h.eeprom.command), 1, "exactly one EEPROM write")
-  eq(#h.queue.entries, 4, "successful save queues one read-back")
-  eq(countCommand(h, h.api.command), 2, "initial read plus read-back")
-  local readback = assert(h.queue.entries[4], "read-back missing")
+  h.page.wakeup(h.ctx) -- the page reads again in its own pass, not in the pipeline's
+  eq(#h.queue.entries, 7, "successful save queues one page refresh")
+  eq(countCommand(h, h.api.command), 3, "initial read, verification and page refresh")
+  local readback = assert(h.queue.entries[7], "read-back missing")
   eq(readback.command, h.api.command, "read-back reads RC tuning")
-  eq(h.ui.runtime.readPending, true, "read-back pending")
+  eq(h.ui.runtime.readPending ~= false, true, "read-back pending")
   eq(h.page.canSave(), false, "read-back blocks another save")
   answer(h, readback, h.reply)
   eq(h.ui.runtime.readPending, false, "read-back completes")
@@ -247,14 +269,14 @@ local function accept(h, eq)
   for field, value in pairs(assert(h.api.parse(h.reply))) do
     eq(h.ui.config[field], value, "read-back updates " .. field)
   end
-  eq(#h.queue.entries, 4, "read-back queues no further work")
+  eq(#h.queue.entries, 7, "read-back queues no further work")
   eq(countCommand(h, h.eeprom.command), 1, "read-back adds no second EEPROM write")
 end
 
 local function expectRefused(h, step, eq)
   local result = expectOutcome(h, "failed", false, eq)
   eq(result.step, step, "failure identifies refused step")
-  eq(countCommand(h, h.api.command), 1, "refusal queues no read-back")
+  eq(countCommand(h, h.api.command), step == "commit" and 2 or 1, "refusal queues no page refresh")
   eq(h.page.hasUnsavedChanges(), h.expectedDirty, "refusal retains edit state")
   eq(h.ui.runtime.readPending, false, "refusal starts no read")
   local field = h.spec.field or "rates_type"
@@ -267,16 +289,14 @@ local scenarios = {
     -- Leave the page the way app/pages/init.lua does: the first close hook the module has.
     local close = h.page.onClose or h.page.close or h.page.closePage or h.page.destroy
     assert(close, "page has no close hook")()
-    answer(h, h.queue.entries[2], {})
-    eq(#h.queue.entries, 3, "RC tuning reply after close queues only EEPROM")
-    local commit = assert(h.queue.entries[3], "EEPROM write missing after close")
+    local commit = verifyRecord(h, h.queue.entries[3], 4, eq)
     eq(commit.command, h.eeprom.command, "EEPROM follows RC tuning write after close")
     answer(h, commit, {})
     expectOutcome(h, "done", true, eq)
     eq(countCommand(h, h.api.writeCommand), 1, "close repeats no RC tuning write")
     eq(countCommand(h, h.eeprom.command), 1, "close repeats no EEPROM write")
-    eq(countCommand(h, h.api.command), 1, "closed page queues no read-back")
-    eq(#h.queue.entries, 3, "successful save after close queues no further work")
+    eq(countCommand(h, h.api.command), 2, "closed page queues verification but no page refresh")
+    eq(#h.queue.entries, 6, "successful save after close queues no further work")
   end },
   { "REOPEN", function(h, eq)
     h.page.build(h.ctx)
@@ -292,7 +312,7 @@ local scenarios = {
   { "REFUSE", function(h, eq)
     -- errorHandler is the queue's final refusal callback. Bound any newly queued
     -- RC tuning retries so a broken retry loop becomes an assertion failure.
-    local index, refused = 2, 0
+    local index, refused = 3, 0
     while h.queue.entries[index] and refused < 16 do
       local entry = h.queue.entries[index]
       eq(entry.command, h.api.writeCommand, "refusal path queues only RC tuning writes")
@@ -326,7 +346,7 @@ local scenarios = {
     assert(commit.errorHandler, "EEPROM refusal callback missing")(commit, "refused")
     h.wakeup()
     expectRefused(h, "commit", eq)
-    eq(#h.queue.entries, 3, "failed commit queues no further work")
+    eq(#h.queue.entries, 6, "failed commit queues no further work")
     eq(countCommand(h, h.api.writeCommand), 1, "failed commit repeats no RC tuning write")
     eq(countCommand(h, h.eeprom.command), 1, "failed commit repeats no EEPROM write")
   end }
@@ -357,6 +377,141 @@ for _, spec in ipairs({
     end)
   end
 end
+
+-- The cyclic and type-selection pages intentionally merge only their own fields. If
+-- another consumer refreshes an unrelated field of the session after this page read,
+-- the selective merge must preserve that newer field, not the page's stale copy.
+for _, spec in ipairs({
+  { name = "cyclic_behaviour", path = advanced .. "cyclic_behaviour", field = "cyclic_ring" },
+  tableSpec,
+  { name = "table unchanged", path = advanced .. "table", unchanged = true }
+}) do
+  runScenario(spec, "SELECTIVE MERGE", function(h, eq)
+    loadAndEdit(h, eq)
+    local field = "response_time_2"
+    local newer = h.ui.config[field] + 1
+    _G.rfsuite.session.rc_tuning[field] = newer
+    h.expected[field] = newer
+    requestSave(h, eq)
+    if h.spec.reset then assert(h.dialogs[1]).onConfirm() end
+    h.wakeup()
+    answerProfile(h, 2, eq)
+    local payload = assert(h.api.parse(assert(h.queue.entries[3]).payload))
+    eq(payload[field], newer, "selective merge keeps current unrelated session field")
+    eq(table.concat(h.queue.entries[3].payload, ","), table.concat(h.api.buildWritePayload(h.expected), ","),
+      "selective merge preserves complete wire record")
+  end)
+end
+
+-- The rate table's reset, confirmed, and the save ends before anything was written: pressed again it still carries the defaults.
+runScenario(tableSpec, "RETRY", function(h, eq)
+  loadAndEdit(h, eq)
+  requestSave(h, eq)
+  assert(h.dialogs[1]).onConfirm()
+  h.wakeup()
+  local question = assert(h.queue.entries[2], "no profile question")
+  question.errorHandler(question, "max_retries")
+  for _ = 1, 3 do h.wakeup() end
+  h.pipeline.dismiss()
+  h.page.wakeup(h.ctx)
+  eq(countCommand(h, h.api.writeCommand), 0, "the first save wrote nothing (control)")
+  eq(h.page.hasUnsavedChanges(), true, "the change is still there")
+  eq(h.page.onSave(h.ctx), true, "save pressed again")
+  if h.dialogs[2] then h.dialogs[2].onConfirm() end
+  h.wakeup()
+  answerProfile(h, 3, eq)
+  eq(table.concat(assert(h.queue.entries[4], "no write").payload, ","), table.concat(h.api.buildWritePayload(h.expected), ","),
+    "the second save writes the type with its defaults")
+end)
+
+-- A type chosen and taken back by Reload: nothing is asked, and nothing reset, at the next Save.
+runScenario(tableSpec, "RELOAD", function(h, eq)
+  loadAndEdit(h, eq)
+  h.page.onReload(h.ctx)
+  answer(h, assert(h.queue.entries[2]), h.reply)
+  eq(h.ui.config.rates_type, 6, "Reload brings the type back (control)")
+  eq(h.page.onSave(h.ctx), true, "save behind Reload")
+  eq(#h.dialogs, 0, "no question about a reset")
+  h.wakeup()
+  answerProfile(h, 3, eq)
+  eq(table.concat(assert(h.queue.entries[4], "no write").payload, ","), table.concat(h.api.buildWritePayload(assert(h.api.parse(h.reply))), ","),
+    "the record goes back as it was read")
+end)
+
+local migrated = {
+  { name = "advanced", path = advanced .. "advanced", field = "response_time_1" },
+  { name = "cyclic_behaviour", path = advanced .. "cyclic_behaviour", field = "cyclic_ring" },
+  { name = "table unchanged", path = advanced .. "table", unchanged = true }
+}
+for _, spec in ipairs(migrated) do
+  runScenario(spec, "READ VISIT", function(h, eq)
+    h.page.wakeup(h.ctx)
+    local first = assert(h.queue.entries[1])
+    first.errorHandler(first, "refused")
+    eq(h.page.canSave(), false, "failed read cannot save")
+    eq(h.ui.runtime.readPending, false, "failed read clears pending")
+    eq(h.ui.loading, false, "failed read clears overlay")
+    h.page.onReload(h.ctx)
+    answer(h, assert(h.queue.entries[2]), h.reply)
+    eq(h.page.canSave(), true, "reload permits save")
+    h.setProfile(2)
+    eq(h.page.canSave(), false, "profile change invalidates read")
+    local _, reason = h.page.canSave()
+    eq(reason, "profile_changed", "rate-profile reason preserved")
+    h.page.wakeup(h.ctx)
+    answer(h, assert(h.queue.entries[3]), h.reply)
+    eq(h.page.canSave(), true, "new profile read permits save")
+    h.page.onReload(h.ctx)
+    local old = assert(h.queue.entries[4])
+    h.page.onClose()
+    h.page.wakeup(h.ctx)
+    local fresh = assert(h.queue.entries[5])
+    local before, progress = _G.rfsuite.session.rc_tuning.response_time_2, h.ui.progress
+    local stale = assert(h.api.parse(h.reply))
+    stale.response_time_2 = before + 1
+    answer(h, old, h.api.buildWritePayload(stale))
+    eq(_G.rfsuite.session.rc_tuning.response_time_2, before, "old reply cannot publish its record")
+    eq(h.ui.runtime.readPending ~= false, true, "old reply leaves current read pending")
+    eq(h.ui.loading, true, "old reply leaves current overlay alone")
+    eq(h.ui.progress, progress, "old reply does not move current progress")
+    old.errorHandler(old, "refused")
+    eq(h.ui.runtime.readPending ~= false, true, "old failure leaves current read pending")
+    eq(h.ui.loading, true, "old failure leaves current overlay alone")
+    answer(h, fresh, h.reply)
+    eq(h.page.canSave(), true, "current reply permits save")
+  end)
+  runScenario(spec, "SAVE VISIT", function(h, eq)
+    prepare(h, eq)
+    local oldWrite = assert(h.queue.entries[3])
+    h.page.onClose()
+    h.page.wakeup(h.ctx)
+    eq(countCommand(h, h.api.command), 1, "a new visit reads only when the ended one's save is over")
+    eq(h.page.canSave(), false, "and cannot be saved before that")
+    local commit = verifyRecord(h, oldWrite, 4, eq)
+    eq(commit.command, h.eeprom.command, "ended visit still commits its write")
+    answer(h, commit, {})
+    eq(h.pipeline.getProgress().saved, true, "ended visit save completes")
+    h.page.wakeup(h.ctx)
+    eq(countCommand(h, h.api.command), 3, "the old save's verification, then the new visit's one read")
+    answer(h, h.queue.entries[#h.queue.entries], h.reply)
+    h.ui.config.response_time_2 = h.ui.config.response_time_2 + 1
+    h.ui.dirty = true
+    h.wakeup()
+    h.page.wakeup(h.ctx)
+    eq(h.page.hasUnsavedChanges(), true, "old save cannot discard new visit edit")
+    eq(countCommand(h, h.api.command), 3, "nor does anything read over it")
+  end)
+end
+
+runScenario(tableSpec, "PROFILE CHANGE AT CONFIRM", function(h, eq)
+  loadAndEdit(h, eq)
+  requestSave(h, eq)
+  h.setProfile(2)
+  assert(h.dialogs[1]).onConfirm()
+  eq(countCommand(h, h.api.writeCommand), 0, "profile switch while modal open sends no write")
+  eq(h.ui.runtime.resetRates, true, "refusal keeps the reset request")
+  eq(h.page.hasUnsavedChanges(), true, "refusal keeps unsaved type selection")
+end)
 
 runScenario(tableSpec, "CANCEL", function(h, eq)
   loadAndEdit(h, eq)

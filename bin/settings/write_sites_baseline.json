@@ -1,0 +1,388 @@
+{
+  "counts": {
+    "src/rfsuite/app/pages/alerts_setup/page.lua": {
+      "store-reference-review": 1
+    },
+    "src/rfsuite/app/pages/developer/api_tester/page.lua": {
+      "msp-command-review": 1,
+      "msp-queue-write": 2
+    },
+    "src/rfsuite/app/pages/developer/msp_speed/page.lua": {
+      "msp-queue-argument-review": 1
+    },
+    "src/rfsuite/app/pages/flight_tuning/advanced/tail_rotor/page.lua": {
+      "save-method-review": 1
+    },
+    "src/rfsuite/app/pages/flight_tuning/tune_advisor/page.lua": {
+      "msp-command-review": 1,
+      "msp-write-descriptor": 2,
+      "save-pipeline-call": 1
+    },
+    "src/rfsuite/app/pages/helicopter_setup/controller.lua": {
+      "msp-write-descriptor": 2,
+      "save-method-review": 3
+    },
+    "src/rfsuite/app/pages/helicopter_setup/esc_link.lua": {
+      "save-method-review": 1
+    },
+    "src/rfsuite/app/pages/helicopter_setup/history.lua": {
+      "save-method-review": 1
+    },
+    "src/rfsuite/app/pages/helicopter_setup/history_store.lua": {
+      "file-write-mode": 2
+    },
+    "src/rfsuite/app/pages/helicopter_setup/navigation.lua": {
+      "save-method-review": 1
+    },
+    "src/rfsuite/app/pages/helicopter_setup/transport.lua": {
+      "msp-command-review": 1
+    },
+    "src/rfsuite/app/pages/helicopter_setup/view.lua": {
+      "save-method-review": 2
+    },
+    "src/rfsuite/app/pages/helicopter_setup/workflow.lua": {
+      "msp-write-descriptor": 1
+    },
+    "src/rfsuite/app/pages/lib/live_override.lua": {
+      "msp-write-descriptor": 1
+    },
+    "src/rfsuite/app/pages/settings/audio/events/category_page.lua": {
+      "radio-settings-call": 1,
+      "save-method-review": 1,
+      "store-reference-review": 2
+    },
+    "src/rfsuite/app/pages/settings/common.lua": {
+      "radio-settings-call": 1
+    },
+    "src/rfsuite/app/pages/settings/dashboard/edit_target.lua": {
+      "model-store-call": 1,
+      "model-store-wrapper-call": 3,
+      "save-method-review": 1
+    },
+    "src/rfsuite/app/pages/settings/dashboard/inflight/page.lua": {
+      "store-reference-review": 6
+    },
+    "src/rfsuite/app/pages/settings/dashboard/overrides/page.lua": {
+      "save-method-review": 1
+    },
+    "src/rfsuite/app/pages/settings/dashboard/theme_settings_io.lua": {
+      "save-method-review": 1
+    },
+    "src/rfsuite/app/pages/setup/accelerometer/calibration.lua": {
+      "msp-command-review": 1,
+      "msp-queue-write": 1
+    },
+    "src/rfsuite/app/pages/setup/accelerometer/page.lua": {
+      "save-method-review": 1
+    },
+    "src/rfsuite/app/pages/setup/alignment/page.lua": {
+      "msp-command-review": 1,
+      "msp-queue-argument-review": 1,
+      "save-method-review": 1
+    },
+    "src/rfsuite/app/pages/setup/configuration/page.lua": {
+      "msp-command-review": 1,
+      "save-method-review": 1
+    },
+    "src/rfsuite/app/pages/setup/controls/adjustments/page.lua": {
+      "msp-write-descriptor": 1,
+      "save-method-review": 1
+    },
+    "src/rfsuite/app/pages/setup/controls/blackbox/configuration/page.lua": {
+      "save-method-review": 1
+    },
+    "src/rfsuite/app/pages/setup/controls/blackbox/logging/page.lua": {
+      "save-method-review": 1
+    },
+    "src/rfsuite/app/pages/setup/controls/blackbox/status/page.lua": {
+      "msp-command-review": 2,
+      "msp-queue-write": 1
+    },
+    "src/rfsuite/app/pages/setup/controls/failsafe/page.lua": {
+      "save-method-review": 1
+    },
+    "src/rfsuite/app/pages/setup/controls/modes/page.lua": {
+      "msp-write-descriptor": 1,
+      "save-method-review": 1
+    },
+    "src/rfsuite/app/pages/setup/esc_motors/esc_tools/esc_page.lua": {
+      "msp-command-review": 1,
+      "msp-identity-argument-review": 1,
+      "msp-queue-write": 1,
+      "msp-write-descriptor": 1
+    },
+    "src/rfsuite/app/pages/setup/esc_motors/motor_override/page.lua": {
+      "msp-write-descriptor": 1
+    },
+    "src/rfsuite/app/pages/setup/esc_motors/rpm/page.lua": {
+      "save-method-review": 1
+    },
+    "src/rfsuite/app/pages/setup/esc_motors/telemetry/page.lua": {
+      "msp-queue-argument-review": 1
+    },
+    "src/rfsuite/app/pages/setup/governor/general/page.lua": {
+      "save-method-review": 1
+    },
+    "src/rfsuite/app/pages/setup/mixer/swash/page.lua": {
+      "save-method-review": 1
+    },
+    "src/rfsuite/app/pages/setup/mixer/swashgeometry/page.lua": {
+      "msp-queue-write": 1,
+      "save-method-review": 3
+    },
+    "src/rfsuite/app/pages/setup/mixer/tail/page.lua": {
+      "msp-queue-write": 1,
+      "save-method-review": 3
+    },
+    "src/rfsuite/app/pages/setup/mixer/trims/page.lua": {
+      "msp-queue-write": 1,
+      "save-method-review": 3
+    },
+    "src/rfsuite/app/pages/setup/model/page.lua": {
+      "msp-pipeline-write": 1,
+      "msp-queue-argument-review": 1,
+      "save-pipeline-call": 1,
+      "store-reference-review": 1
+    },
+    "src/rfsuite/app/pages/setup/ports/page.lua": {
+      "save-method-review": 1
+    },
+    "src/rfsuite/app/pages/setup/power/alerts/page.lua": {
+      "save-method-review": 1
+    },
+    "src/rfsuite/app/pages/setup/power/battery/page.lua": {
+      "save-method-review": 1
+    },
+    "src/rfsuite/app/pages/setup/power/preferences/page.lua": {
+      "save-method-review": 1
+    },
+    "src/rfsuite/app/pages/setup/power/smartfuel/page.lua": {
+      "save-method-review": 1
+    },
+    "src/rfsuite/app/pages/setup/servos/bus/page.lua": {
+      "save-method-review": 1
+    },
+    "src/rfsuite/app/pages/setup/servos/pwm/page.lua": {
+      "save-method-review": 1
+    },
+    "src/rfsuite/app/pages/setup/servos/servo_records.lua": {
+      "msp-queue-write": 1,
+      "save-method-review": 2
+    },
+    "src/rfsuite/app/pages/setup/telemetry/page.lua": {
+      "msp-write-descriptor": 1,
+      "save-method-review": 1
+    },
+    "src/rfsuite/app/pages/tools/copy_profiles/page.lua": {
+      "msp-command-review": 1,
+      "save-pipeline-call": 1
+    },
+    "src/rfsuite/app/pages/tools/diagnostics/elrs_link/elrslink_task.lua": {
+      "msp-write-descriptor": 1,
+      "save-pipeline-call": 1,
+      "transport-parameter-write": 1,
+      "transport-send-review": 2
+    },
+    "src/rfsuite/app/pages/tools/diagnostics/smartfuel/page.lua": {
+      "msp-command-review": 2
+    },
+    "src/rfsuite/app/pages/tools/select_profile/page.lua": {
+      "msp-pipeline-write": 2,
+      "save-pipeline-call": 1
+    },
+    "src/rfsuite/app/pages/wizards/card_flow.lua": {
+      "save-method-review": 1
+    },
+    "src/rfsuite/lib/atomic_file.lua": {
+      "file-write-mode": 1
+    },
+    "src/rfsuite/lib/battery_pick.lua": {
+      "msp-pipeline-write": 1,
+      "save-pipeline-call": 1
+    },
+    "src/rfsuite/lib/change_journal.lua": {
+      "file-write-mode": 2
+    },
+    "src/rfsuite/lib/config_store.lua": {
+      "file-write-mode": 1,
+      "save-method-review": 1
+    },
+    "src/rfsuite/lib/crsf.lua": {
+      "transport-send-review": 1
+    },
+    "src/rfsuite/lib/flight_log.lua": {
+      "file-write-mode": 2
+    },
+    "src/rfsuite/lib/log_sink.lua": {
+      "file-mode-review": 1
+    },
+    "src/rfsuite/lib/model_name_store.lua": {
+      "save-method-review": 1
+    },
+    "src/rfsuite/lib/model_preferences.lua": {
+      "file-write-mode": 1,
+      "save-method-review": 2
+    },
+    "src/rfsuite/lib/precompile.lua": {
+      "file-write-mode": 1
+    },
+    "src/rfsuite/lib/preferences.lua": {
+      "file-write-mode": 1,
+      "save-method-review": 1
+    },
+    "src/rfsuite/lib/settings_core/battery_choice.lua": {
+      "model-store-wrapper-call": 2,
+      "store-reference-review": 1
+    },
+    "src/rfsuite/lib/settings_core/esc_current_limit_changes.lua": {
+      "model-store-wrapper-call": 2,
+      "store-reference-review": 2
+    },
+    "src/rfsuite/lib/settings_core/model_changes.lua": {
+      "model-store-wrapper-call": 4,
+      "save-method-review": 2
+    },
+    "src/rfsuite/lib/settings_core/radio_write.lua": {
+      "store-reference-review": 1
+    },
+    "src/rfsuite/lib/settings_core/record_reader.lua": {
+      "msp-queue-argument-review": 2,
+      "msp-write-descriptor": 1,
+      "save-method-review": 1,
+      "save-pipeline-call": 1
+    },
+    "src/rfsuite/lib/theme_slots.lua": {
+      "file-write-mode": 1
+    },
+    "src/rfsuite/lib/user_move.lua": {
+      "file-write-mode": 4
+    },
+    "src/rfsuite/tasks/events/battery_config_reask.lua": {
+      "msp-command-review": 1
+    },
+    "src/rfsuite/tasks/events/onconnect/tasks/model_name_sync.lua": {
+      "model-store-wrapper-call": 1,
+      "store-reference-review": 1
+    },
+    "src/rfsuite/tasks/events/onconnect/tasks/name.lua": {
+      "model-store-wrapper-call": 1,
+      "store-reference-review": 1
+    },
+    "src/rfsuite/tasks/events/onconnect/tasks/rtc.lua": {
+      "msp-queue-write": 1
+    },
+    "src/rfsuite/tasks/events/ondisarm/tasks/flight_log.lua": {
+      "model-store-call": 1,
+      "store-reference-review": 1
+    },
+    "src/rfsuite/tasks/events/tune_capture.lua": {
+      "msp-command-review": 4,
+      "msp-queue-write": 1
+    },
+    "src/rfsuite/tasks/msp/common.lua": {
+      "transport-send-review": 1
+    },
+    "src/rfsuite/tasks/msp/page_identity.lua": {
+      "msp-command-review": 1,
+      "msp-identity-argument-review": 1,
+      "msp-queue-argument-review": 3
+    },
+    "src/rfsuite/tasks/msp/queue.lua": {
+      "transport-send-review": 1
+    },
+    "src/rfsuite/tasks/msp/runtime.lua": {
+      "msp-queue-argument-review": 1
+    },
+    "src/rfsuite/tasks/msp/save_pipeline.lua": {
+      "msp-command-review": 3,
+      "msp-queue-argument-review": 6,
+      "msp-queue-write": 2,
+      "msp-write-descriptor": 1
+    },
+    "src/rfsuite/tasks/msp/service.lua": {
+      "msp-queue-argument-review": 1
+    },
+    "src/rfsuite/tasks/msp/transports/crsf.lua": {
+      "transport-send-review": 1
+    },
+    "src/rfsuite/ui/preferences.lua": {
+      "save-method-review": 1
+    },
+    "src/rfsuite/widgets/dashboard/fullscreen_menu.lua": {
+      "msp-queue-argument-review": 1,
+      "msp-queue-write": 1
+    },
+    "src/rfsuite/widgets/dashboard/inflight/baseline.lua": {
+      "file-write-mode": 1
+    },
+    "src/rfsuite/widgets/dashboard/inflight/drive.lua": {
+      "model-store-wrapper-call": 2,
+      "radio-settings-call": 1,
+      "store-reference-review": 1
+    },
+    "src/rfsuite/widgets/dashboard/inflight/fcsetup.lua": {
+      "msp-command-review": 3,
+      "msp-queue-argument-review": 1,
+      "save-pipeline-call": 1
+    },
+    "src/rfsuite/widgets/dashboard/inflight/prime.lua": {
+      "msp-command-review": 6
+    },
+    "src/rfsuite/widgets/dashboard/inflight/profiles.lua": {
+      "msp-command-review": 1
+    },
+    "src/rfsuite/widgets/dashboard/inflight/screen.lua": {
+      "radio-settings-call": 2,
+      "store-reference-review": 1
+    },
+    "src/rfsuite/widgets/dashboard/inflight/setup_backup.lua": {
+      "file-write-mode": 1
+    },
+    "src/rfsuite/widgets/dashboard/runtime.lua": {
+      "radio-settings-call": 1
+    },
+    "src/rfsuite/widgets/dashboard/themes/@aerc-n/configure.lua": {
+      "save-method-review": 3
+    },
+    "src/rfsuite/widgets/dashboard/themes/@aerc/configure.lua": {
+      "save-method-review": 3
+    },
+    "src/rfsuite/widgets/dashboard/themes/@kevd/configure.lua": {
+      "save-method-review": 3
+    },
+    "src/rfsuite/widgets/dashboard/themes/@kse4/configure.lua": {
+      "save-method-review": 3
+    },
+    "src/rfsuite/widgets/dashboard/themes/@kse5/configure.lua": {
+      "save-method-review": 3
+    },
+    "src/rfsuite/widgets/dashboard/themes/@rt-rc-n/configure.lua": {
+      "save-method-review": 3
+    },
+    "src/rfsuite/widgets/dashboard/themes/@rt-rc/configure.lua": {
+      "save-method-review": 3
+    },
+    "src/rfsuite/widgets/dashboard/themes/@srb-rc/configure.lua": {
+      "save-method-review": 3
+    },
+    "src/rfsuite/widgets/dashboard/themes/deck/configure.lua": {
+      "save-method-review": 1
+    },
+    "src/rfsuite/widgets/dashboard/themes/default/configure.lua": {
+      "save-method-review": 3
+    },
+    "src/rfsuite/widgets/dashboard/themes/grid/configure.lua": {
+      "save-method-review": 1
+    },
+    "src/rfsuite/widgets/dashboard/themes/rfstatus/configure.lua": {
+      "save-method-review": 3
+    },
+    "src/rfsuite/widgets/dashboard/themes/urban/configure.lua": {
+      "save-method-review": 1
+    },
+    "src/rfsuite/widgets/dashboard/tool_host.lua": {
+      "store-reference-review": 2
+    }
+  },
+  "schema": 1
+}

@@ -1,0 +1,7 @@
+{
+  "id": "save-says-true",
+  "name": "A save says what the flight controller has taken",
+  "commands": [
+    "lua5.3 bin/msp/verify_save_says_true.lua"
+  ]
+}

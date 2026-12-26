@@ -39,7 +39,9 @@ The on-radio help summarizes Lowpass 1, its dynamic limits, Lowpass 2, Notch 1, 
 
 ## Saving
 
-Save writes the whole filter configuration, commits it once to EEPROM, and reports success only once the flight controller has stored the values; a failed write or commit is reported, and a successful save without a restart re-reads the configuration.
+Save writes the whole filter configuration, commits it once to EEPROM, and reports success only once the flight controller has stored the values. A successful save without a restart or after a verified restart re-reads the configuration. A failed write or commit is reported.
+
+A complete read from the current flight controller is required before Save can send settings. If the controller identifies itself after an earlier read, the page reads the record again by itself while nothing is changed on it; with a change on it, Reload does. A read that fails or is incomplete leaves Save unavailable. Unedited fields, including those hidden on older MSP versions, retain their values from the complete record.
 
 Saving a change to a Dynamic Filters field restarts the flight controller, because the firmware reads those four settings only at start-up; other filter changes apply without a restart.
 
@@ -48,4 +50,4 @@ Saving a change to a Dynamic Filters field restarts the flight controller, becau
 - [Rotorflight documentation: Gyro tab](https://doc.rotorflight.org/configurator/tabs/gyro/)
 - [Rotorflight documentation: RPM filters](https://doc.rotorflight.org/setup/rpm-filters/)
 
-*Documented against RFSuite 0.2.1.*
+*Documented against RFSuite 0.3.1.*

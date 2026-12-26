@@ -99,7 +99,8 @@ end
 
 Stubs.installTool()
 do
-  local Page = assert(loadfile(root .. "/src/rfsuite/app/pages/settings/dashboard/standby/page.lua"))()
+  local Page = assert(loadfile("bin/settings_core/page_host.lua"))()(
+    assert(loadfile(root .. "/src/rfsuite/app/pages/settings/dashboard/standby/page.lua"))())
   local sessionW, sessionH = LCD_W, LCD_H
   LCD_W, LCD_H = 480, 320
   local writes, reports, rebuilds, saveSucceeds = 0, {}, 0, true
@@ -184,7 +185,7 @@ do
   Page.onSave(ctx)
   check("an empty draft refuses the writer", writes == 2)
   check("an empty draft reports the validation error", reports[#reports]
-    and reports[#reports].title == "Layout not saved")
+    and reports[#reports].ok == false and string.find(reports[#reports].message, "at least one row", 1, true) ~= nil)
   check("an empty draft preserves the prior layout",
     ctx.preferences.dashboard.standby_layout == "clock+tx_battery/elrs")
 

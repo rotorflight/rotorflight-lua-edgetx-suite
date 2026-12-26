@@ -1,0 +1,7 @@
+{
+  "id": "half-finished-save",
+  "name": "Save again after a half-finished save",
+  "commands": [
+    "lua5.3 bin/msp/verify_half_finished_save.lua"
+  ]
+}

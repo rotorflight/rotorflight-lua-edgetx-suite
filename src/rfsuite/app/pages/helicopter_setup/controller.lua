@@ -333,9 +333,13 @@ function M.new(runtime, transport, mathModule, labels)
   -- has none, or an old one, from a link that has only just come back. A refused block is a
   -- failure the pilot can retry once the model is disarmed; nothing is sent before then.
   function w:blockArming()
+    -- The write below rests on this answer itself: an instruction-limit stop can lose the handling
+    -- of the reply, and the write behind it would go out unasked.
+    local disarmed = false
     self:read("boxids", function(d) self.data.boxids = d end)
     self:read("status", function(d)
       local armed = self:fcArmed(d)
+      disarmed = armed == false
       if self.logDebug then self:log("debug", "arming block check, armed %s", tostring(armed)) end
       -- The arming block is held in RAM alone. Still set behind a restart the wizard has sent, the flight controller
       -- never started anew: what was changed is not live yet, and the restart stays owed.
@@ -362,7 +366,7 @@ function M.new(runtime, transport, mathModule, labels)
         self:fail("arming_disable", "armed")
       end
     end)
-    self:write("arming_disable", { disabled = true }, function() self.blockGiven = nil end)
+    self:write("arming_disable", function() return disarmed and { disabled = true } end, function() self.blockGiven = nil end)
   end
   -- Behind a load or a Retry: the visit is ready, and a restart that was not seen is said once.
   function w:sayReady()
@@ -578,6 +582,9 @@ function M.new(runtime, transport, mathModule, labels)
       if motor then send("motor_override",{index=motor.index,value=0}) end
     end
     if #jobs==0 then return end
+    local identity = self.runtime.pageIdentity()
+    if not identity then self.cleanupFailed,self.needsRelease=true,true;return end
+    local evidence = { link = self.runtime.linkNow(), id = self.identity }
     -- `left` is all that says how far this release is: which OFF is the next to be answered and how many are owed.
     local owed,failed={left=#jobs},false
     if self:cleanupLeft()==0 then self.cleanups={} end
@@ -599,6 +606,7 @@ function M.new(runtime, transport, mathModule, labels)
       local session=self:session()
       local armed=self.runtime.armedReading()
       local connected=session.fblConnected==true and session.mcu_id==self.identity and armed~=true
+        and identity.sessionIdentityCurrent(evidence)
       local ends=reason=="cleared" or not connected
       if ends then self.cleanupFailed,self.needsRelease=true,true
       elseif at<#jobs then dispatch(at+1)
@@ -609,8 +617,9 @@ function M.new(runtime, transport, mathModule, labels)
       local job=jobs[at]
       -- MSP replies match only the command (tasks/msp/queue.lua): a late retry ACK could
       -- confirm the next OFF even if it never arrived. One attempt keeps a lost reply a cleanup failure.
-      q:add({command=job.command,payload=job.payload,isWrite=true,client="helicopter-cleanup",ofPage=true,
+      local ok,reason=identity.queueSessionWrite(evidence,{command=job.command,payload=job.payload,isWrite=true,client="helicopter-cleanup",ofPage=true,
         maxRetries=0,processReply=function() complete(at,nil) end,errorHandler=function(_,reason) complete(at,reason) end})
+      if not ok then complete(at,reason) end
     end
     dispatch(1)
   end

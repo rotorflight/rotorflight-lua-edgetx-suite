@@ -1,0 +1,8 @@
+{
+  "id": "post-build-carry",
+  "name": "Announcements kept off the read on the first tick after a scene build",
+  "commands": [
+    "lua5.3 bin/dashboard/verify_post_build_carry.lua"
+  ],
+  "step": "Check that the first state pass after a scene build does not process the announcements beside the telemetry read"
+}

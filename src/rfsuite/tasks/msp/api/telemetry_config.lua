@@ -1,5 +1,6 @@
 local Api = {
   command = 73,
+  minimum = 52,
   writeCommand = 74,
   simulatorResponse = {
     0,
@@ -107,6 +108,59 @@ function Api.parse(buf)
   end
 
   return parsed
+end
+
+-- MSP 73 is not response-cached. Capture the actual link and its identity at
+-- delivery, before the wizard defers decoding to another pass.
+function Api.captureReadIdentity(message, msp)
+  local link = msp and msp.linkNow and msp.linkNow()
+  local intended = message and message.__for
+  if not link or not intended or (intended ~= link and (link.id == nil or intended.id ~= link.id)) then return nil end
+  if message.__pageVisit and message.__pageReadId ~= link.id then return nil end
+  local evidence = {link = link, id = link.id}
+  if Api.readIdentityCurrent(_G.rfsuite and _G.rfsuite.session, evidence, msp) then return evidence end
+end
+
+function Api.readIdentityCurrent(session, evidence, msp)
+  local state = msp and msp.getState and msp.getState()
+  local link = state and state.link
+  return type(session) == "table" and _G.rfsuite and _G.rfsuite.session == session and evidence and link
+    and state.lastConnected == true and link == evidence.link and link.up and link.cleaned and link.id == evidence.id
+    and state.values and state.values.mcuId == evidence.id and session.mcu_id == evidence.id
+end
+
+function Api.prepareRecord(parsed, evidence)
+  return {parsed = parsed, buffer = parsed.buffer, readIdentity = evidence,
+    config = {mode = parsed.crsf_telemetry_mode, linkRate = parsed.crsf_telemetry_link_rate,
+      linkRatio = parsed.crsf_telemetry_link_ratio}}
+end
+
+-- Publish the display fields and the separately accepted full write source.
+-- A stop between publications cannot leave a previous write source valid.
+function Api.publishPrepared(session, record, msp)
+  if not record or not Api.readIdentityCurrent(session, record.readIdentity, msp) then return nil, false end
+  session.telemetryConfigRecord = nil
+  session.telemetry_config = record.parsed
+  session.crsfTelemetryConfig = record.config
+  session.telemetryConfigBuffer = record.buffer
+  -- The firmware applies the CRSF link fields only with all 40 sensor slots.
+  if type(record.buffer) ~= "table" or #record.buffer < 52 then return nil, true end
+  session.telemetryConfigRecord = record
+  return record, true
+end
+
+function Api.publishRecord(session, parsed, evidence, msp)
+  if not parsed then return nil, false end
+  return Api.publishPrepared(session, Api.prepareRecord(parsed, evidence), msp)
+end
+
+function Api.currentRecord(session, msp)
+  local record = session and session.telemetryConfigRecord
+  if type(record) == "table" and session.telemetry_config == record.parsed and session.telemetryConfigBuffer == record.buffer
+    and session.crsfTelemetryConfig == record.config and Api.readIdentityCurrent(session, record.readIdentity, msp) then
+    return record
+  end
+  return nil
 end
 
 function Api.buildWritePayload(updates)

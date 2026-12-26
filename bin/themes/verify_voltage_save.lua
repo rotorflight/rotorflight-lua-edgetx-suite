@@ -12,6 +12,10 @@ local function clone(value)
   for k, v in pairs(value) do out[k] = type(v) == "table" and clone(v) or v end
   return out
 end
+-- The model's file is written with the changed values alone.
+local ModelWriter = dofile("bin/settings_core/model_writer_stub.lua")(
+  function() if modelOk then return true end return false, "io" end,
+  function(fresh) modelSaved = clone(fresh) end)
 local Controls = setmetatable({SECTION_H=30}, {__index=function(_, key)
   if key == "appendNumberField" then
     return function(_, _, _, _, _, config) fields[#fields+1]=config; return 40 end
@@ -31,9 +35,12 @@ _G.loadScript = function(path)
       modelSaved=clone(prefs); return true
     end
   } end end
+  if rel == "lib/settings_core/model_changes.lua" then return function() return ModelWriter end end
   return loadfile(root..rel)
 end
 local checks=0
+-- The model's settings after a save: a save that changed nothing writes nothing.
+local function modelNow() return _G.rfsuite.session.modelPreferences end
 local function eq(actual, expected, name)
   checks=checks+1
   assert(actual==expected,name..": "..tostring(actual).." expected "..tostring(expected))
@@ -76,8 +83,8 @@ for _,theme in ipairs({"default","rfstatus","@rt-rc","@rt-rc-n"}) do
   fields[1].set(originalMin+1)
   fields[1].set(originalMin)
   page.onSave(ctx)
-  eq(modelSaved.dashboard[prefix.."v_min"],originalMin/10,"explicit numeric default minimum")
-  eq(modelSaved.dashboard[prefix.."v_max"],originalMax/10,"explicit numeric default maximum")
+  eq(modelNow().dashboard[prefix.."v_min"],originalMin/10,"explicit numeric default minimum")
+  eq(modelNow().dashboard[prefix.."v_max"],originalMax/10,"explicit numeric default maximum")
   eq(radioSaved.dashboard[prefix.."v_min"],nil,"model edit leaves standard alone")
   fields[1].set(originalMin+1)
   modelOk=false
@@ -85,33 +92,33 @@ for _,theme in ipairs({"default","rfstatus","@rt-rc","@rt-rc-n"}) do
   eq(reports[#reports].ok==true,false,"failed model save is reported")
   modelOk=true
   page.onSave(ctx)
-  eq(modelSaved.dashboard[prefix.."v_min"],(originalMin+1)/10,"retry preserves edited voltage")
+  eq(modelNow().dashboard[prefix.."v_min"],(originalMin+1)/10,"retry preserves edited voltage")
   eq(reports[#reports].ok,true,"retry succeeds")
 
   prefs={dashboard={[prefix.."v_min"]=10,[prefix.."v_max"]=30}}
   model={dashboard={overrides=true}}
   page,ctx=open(theme,"model",prefs,model)
   page.onSave(ctx)
-  eq(modelSaved.dashboard[prefix.."v_min"],nil,"inherited minimum stays inherited")
-  eq(modelSaved.dashboard[prefix.."v_max"],nil,"inherited maximum stays inherited")
+  eq(modelNow().dashboard[prefix.."v_min"],nil,"inherited minimum stays inherited")
+  eq(modelNow().dashboard[prefix.."v_max"],nil,"inherited maximum stays inherited")
   fields[1].set(101)
   fields[1].set(100)
   page.onSave(ctx)
-  eq(modelSaved.dashboard[prefix.."v_min"],nil,"explicit value equal to radio inherits")
+  eq(modelNow().dashboard[prefix.."v_min"],nil,"explicit value equal to radio inherits")
 
   prefs={dashboard={[prefix.."v_min"]=10,[prefix.."v_max"]=30}}
   model={dashboard={overrides=true,[prefix.."v_min"]=12,[prefix.."v_max"]=24}}
   page,ctx=open(theme,"standard",prefs,model)
   page.onSave(ctx)
   eq(radioSaved.dashboard[prefix.."v_min"],10,"existing standard minimum survives")
-  eq(modelSaved.dashboard[prefix.."v_min"],12,"existing model minimum survives standard save")
+  eq(modelNow().dashboard[prefix.."v_min"],12,"existing model minimum survives standard save")
   page,ctx=open(theme,"model",prefs,model)
   page.onSave(ctx)
-  eq(modelSaved.dashboard[prefix.."v_max"],24,"existing model range survives")
+  eq(modelNow().dashboard[prefix.."v_max"],24,"existing model range survives")
   fields[1].set(121)
   page.onReload(ctx)
   page.onSave(ctx)
-  eq(modelSaved.dashboard[prefix.."v_min"],12,"reload discards unsaved edit")
+  eq(modelNow().dashboard[prefix.."v_min"],12,"reload discards unsaved edit")
   print("PASS "..theme)
 end
 print(string.format("%d voltage save assertions, 0 failures",checks))

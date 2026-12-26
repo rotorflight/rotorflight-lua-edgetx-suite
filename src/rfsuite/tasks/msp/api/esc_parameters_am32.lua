@@ -7,6 +7,7 @@ local Api = {
   -- The flight controller puts the ESC family it detected in the first byte of the block.
   -- 0xC2 is AM32's, as ESC_SIG_AM32 in the firmware's own sensors/esc_sensor.c.
   mspSignature = 0xC2,
+  minimum = 50,
   simulatorResponse = {
     194,64,1,3,1,2,19,50,1,0,10,100,0,100,0,255,255,255,255,0,0,0,0,0,1,26,16,50,12,24,0,1,5,0,128,128,128,50,0,50,0,0,10,10,5,145,102,7,1,0
   },

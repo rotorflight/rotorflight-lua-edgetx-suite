@@ -1,6 +1,8 @@
 -- Ported MIXER_CONFIG -> mixer_config.lua
 local Api = {
     command = 42,
+    minimum = 21,
+    readsBack = true,
     writeCommand = 43
 }
 

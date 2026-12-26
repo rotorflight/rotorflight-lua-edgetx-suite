@@ -3,6 +3,7 @@
 
 local Api = {
   command = 59, -- MSP_DEBUG_CONFIG
+  minimum = 4,
   writeCommand = 60, -- MSP_SET_DEBUG_CONFIG
   simulatorResponse = {
     8,  -- debug_count

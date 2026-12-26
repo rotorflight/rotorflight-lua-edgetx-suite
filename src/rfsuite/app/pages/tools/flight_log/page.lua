@@ -29,7 +29,6 @@ local Common = nil
 local Controls = nil
 local FlightLog = nil
 local ModelPreferences = nil
-local LoadingOverlay = nil
 local ConfirmDialog = nil
 local t = nil
 
@@ -75,7 +74,6 @@ local function ensureDeps()
   if not Common then Common = loadModule("app/pages/settings/common.lua") end
   if not Controls then Controls = loadModule("ui/controls.lua") end
   if not FlightLog then FlightLog = loadModule("lib/flight_log.lua") end
-  if not LoadingOverlay then LoadingOverlay = loadModule("ui/loading_overlay.lua") end
   if not t then t = Common and Common.pageT("tools_flight_log") or nil end
 end
 
@@ -209,16 +207,10 @@ local function startLoad()
 end
 
 local function loadConfig(preferences)
-  local section = type(preferences) == "table" and preferences.flightlog or nil
-  if type(section) == "table" then
-    ui.config.enabled = section.enabled == true
-    ui.config.min_seconds = tonumber(section.min_seconds) or 30
-    ui.config.set_fc_profile = section.set_fc_profile == true
-  else
-    ui.config.enabled = false
-    ui.config.min_seconds = 30
-    ui.config.set_fc_profile = false
-  end
+  local section = Common.readSettings(preferences, "flightlog")
+  ui.config.enabled = section.enabled == true
+  ui.config.min_seconds = tonumber(section.min_seconds) or 30
+  ui.config.set_fc_profile = section.set_fc_profile == true
 end
 
 local function ensureLoaded(preferences)
@@ -236,8 +228,13 @@ end
 local function selectedBatteryId()
   local session = getSession()
   local record = session and session.flightlog or nil
-  if type(record) == "table" and type(record.batteryId) == "string" and record.batteryId ~= "" then
-    return record.batteryId
+  if type(record) == "table" then
+    local choice = record.selection
+    if choice then
+      if choice.current(session, choice) then return choice.id end
+    elseif type(record.batteryId) == "string" and record.batteryId ~= "" then
+      return record.batteryId
+    end
   end
   return FlightLog.storedBatteryId(session and session.modelPreferences)
 end
@@ -249,8 +246,8 @@ local function selectBattery(id)
   local session = getSession()
   if type(session) ~= "table" then return end
   local BatteryPick = loadModule("lib/battery_pick.lua")
-  if type(BatteryPick) ~= "table" or type(BatteryPick.select) ~= "function" then return end
-  BatteryPick.select(session, id)
+  if type(BatteryPick) ~= "table" or type(BatteryPick.repoint) ~= "function" then return end
+  BatteryPick.repoint(session, id)
 end
 
 local function addModelRow(edit, name, priority)
@@ -418,23 +415,11 @@ end
 function M.onSave(ctx)
   ensureDeps()
   if type(ctx) ~= "table" or type(ctx.preferences) ~= "table" then return false end
-  if type(ctx.preferences.flightlog) ~= "table" then ctx.preferences.flightlog = {} end
-  ctx.preferences.flightlog.enabled = ui.config.enabled == true
-  ctx.preferences.flightlog.min_seconds = math.floor(tonumber(ui.config.min_seconds) or 30)
-  ctx.preferences.flightlog.set_fc_profile = ui.config.set_fc_profile == true
-
-  if type(ctx.savePreferences) ~= "function" then return false end
-  local ok, err = ctx.savePreferences()
-  if ok then
-    return true
-  end
-  if type(ctx.reportSave) == "function" then
-    ctx.reportSave({
-      title = pageText(ctx.i18n, "error_title", "Error"),
-      message = pageText(ctx.i18n, "error_io", "The card did not take the write") .. ": " .. tostring(err or "io")
-    })
-  end
-  return false
+  return Common.saveRadio(ctx, ui, "flightlog", {
+    enabled = ui.config.enabled == true,
+    min_seconds = math.floor(tonumber(ui.config.min_seconds) or 30),
+    set_fc_profile = ui.config.set_fc_profile == true
+  }) == true
 end
 
 function M.onHelp(ctx)
@@ -468,7 +453,6 @@ function M.onClose()
   Controls = nil
   FlightLog = nil
   ModelPreferences = nil
-  LoadingOverlay = nil
   ConfirmDialog = nil
   t = nil
   if type(collectgarbage) == "function" then collectgarbage("collect") end
@@ -816,6 +800,9 @@ local function errorText(i18n, result)
   if result == "collision" then
     return pageText(i18n, "error_collision", "That id already belongs to another pack")
   end
+  if result == "retired" then
+    return pageText(i18n, "error_retired_id", "That id was already used; choose an unused id")
+  end
   if result == "toobig" then
     return pageText(i18n, "error_toobig", "The registry is too large to be rewritten safely")
   end
@@ -849,10 +836,8 @@ local function saveEdit(i18n)
   local models = FlightLog.sanitizeModelList(table.concat(names, ","))
   if FlightLog.trim(models) == "" then models = false end
 
-  local inheritedFlights = 0
   local result
   if ui.editMode == "create" then
-    inheritedFlights = ui.flightsByBattery[id] or 0
     result = FlightLog.createBattery({
       id = id,
       name = FlightLog.sanitizeName(edit.name),
@@ -861,9 +846,8 @@ local function saveEdit(i18n)
       models = models,
       profile = tonumber(edit.profile) or 0,
       cycles = tonumber(edit.cycles) or 0
-    })
+    }, ui.flightsByBattery)
   else
-    inheritedFlights = (id ~= edit.originalId) and (ui.flightsByBattery[id] or 0) or 0
     result = FlightLog.updateBattery(edit.originalId, {
       id = id,
       name = FlightLog.sanitizeName(edit.name),
@@ -872,7 +856,7 @@ local function saveEdit(i18n)
       models = models,
       profile = (tonumber(edit.profile) or 0) >= 1 and math.floor(edit.profile) or false,
       cycles = math.floor(tonumber(edit.cycles) or 0)
-    })
+    }, ui.flightsByBattery)
   end
 
   if result ~= true then
@@ -892,11 +876,6 @@ local function saveEdit(i18n)
   ui.edit = nil
   ui.editMode = nil
   ui.editError = nil
-  if inheritedFlights > 0 then
-    ui.editError = string.format(
-      pageText(i18n, "notice_inherited_flights", "Logged flights now counted under this pack: %d"),
-      inheritedFlights)
-  end
   ui.batteryId = id
   ui.view = "battery"
   requestRebuildAtTop()
@@ -1176,12 +1155,19 @@ local function buildSettings(children, x, y, w, h, i18n)
   appendLabel(children, x + 6, cursorY, w - 12, FlightLog.dataPath(), Palette.muted)
 end
 
-function M.build(ctx)
+function M.getViewState(requestRebuild, i18n, _, preferences)
   ui.builtThisPass = true
   ensureDeps()
-  ui.requestRebuild = ctx and ctx.requestRebuild or nil
-  ui.requestRebuildAtTop = ctx and ctx.requestRebuildAtTop or nil
-  ensureLoaded(ctx and ctx.preferences)
+  ui.requestRebuild = requestRebuild
+  ensureLoaded(preferences)
+  if ui.loading then
+    return "loading", 0.3, pageText(i18n, "loading_message", "Reading the flight log")
+  end
+end
+
+function M.build(ctx)
+  ui.builtThisPass = true
+  ui.requestRebuildAtTop = ctx.requestRebuildAtTop
 
   local children = ctx.children
   local x = ctx.x
@@ -1189,16 +1175,6 @@ function M.build(ctx)
   local w = ctx.w
   local h = ctx.h or 200
   local i18n = ctx.i18n
-
-  if ui.loading then
-    LoadingOverlay.append(children, {
-      x = x, y = y, w = w, h = h,
-      title = pageText(i18n, "loading_title", "Loading"),
-      message = pageText(i18n, "loading_message", "Reading the flight log"),
-      progress = 0.3
-    })
-    return
-  end
 
   -- The editor is the whole page while it is open, and the tab row is left out of it: one press
   -- on a tab throws the form away, and a pack half typed in is not something to lose to the press

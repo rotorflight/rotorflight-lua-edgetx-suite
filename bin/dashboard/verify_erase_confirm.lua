@@ -91,6 +91,10 @@ local STUBS = {
   ["tasks/msp/runtime.lua"] = function()
     return { getState = function() return { queue = QUEUE } end }
   end,
+  -- The battery profile's save: whether one starts is what is looked at here.
+  ["tasks/msp/save_pipeline.lua"] = function()
+    return { startBackground = function(save) QUEUE:add(save.steps[1]) return true end }
+  end,
   ["tasks/msp/api/dataflash_erase.lua"] = function()
     return { writeCommand = 71, buildWritePayload = function() return {} end }
   end,
@@ -163,6 +167,17 @@ local function resetWorld()
   adds = {}
   exits = 0
   _G.rfsuite.session = nil
+  _G.__rfsuite_msp_runtime_module = nil
+end
+
+-- The board the menu writes to has said which one it is, and the session holds its settings.
+local function connectBoard()
+  local id = "0123456789ABCDEF01234567"
+  _G.rfsuite.session = { mcu_id = id, modelPreferencesFile = id .. ".lua",
+    modelPreferences = { modelStoreRead = true, flightlog = {} } }
+  local msp = { queue = QUEUE, lastConnected = true, lastArmed = false, values = { mcuId = id },
+    link = { up = true, cleaned = true, id = id } }
+  _G.__rfsuite_msp_runtime_module = { getState = function() return msp end }
 end
 
 local function buttonsOf(children)
@@ -288,8 +303,9 @@ end
 -- lost link can leave it on screen before the connection is ready: a press there queues nothing.
 local function caseProfilePressNeedsReadyConnection(menu)
   resetWorld()
+  connectBoard()
   local w = newWidget()
-  w.state.battery_config = { batteryCapacity_0 = 1000 }
+  w.state.battery_config = { batteryCapacity_0 = 1000, readIdentity = { link = _G.__rfsuite_msp_runtime_module.getState().link } }
   local entry = menu.entry(w, "battery_profile")
   if entry == nil then return "no battery profile entry" end
   local options = entry.options(w)
@@ -297,6 +313,7 @@ local function caseProfilePressNeedsReadyConnection(menu)
   options[1].press(function() end)
   if #adds == 0 then return "a connected press queued nothing, so the case cannot see a refusal" end
   resetWorld()
+  connectBoard()
   w.connectionReady = nil
   options[1].press(function() end)
   if #adds ~= 0 then return "a press before the connection is ready queued " .. #adds .. " message(s)" end

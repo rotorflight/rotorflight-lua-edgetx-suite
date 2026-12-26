@@ -166,6 +166,7 @@ function M.attach(w, ctx)
     if self.logInfo then self:log("info", "FC telemetry sensors queued, restart next") end
     -- Until a restart is seen: a list that holds them, now or read anew, still has to be saved and started.
     self.sensorRestart = true
+    self:session().telemetryConfigRecord = nil
     self:action("telemetry_config", payload, function()
       -- Only what the flight controller has taken stands in the list. The card is built anew: its button now stands for
       -- the save and the restart alone, also when these fail.

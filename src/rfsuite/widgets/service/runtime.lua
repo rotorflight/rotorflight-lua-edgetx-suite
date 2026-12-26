@@ -287,7 +287,31 @@ local function compileHoldsConnect(self)
   return false
 end
 
--- One pass of the background work: the same two calls the dashboard makes, bracketed by the same
+-- A hosted tool can leave a save in this Lua state's shared pipeline. The dashboard normally
+-- drives its time-based phases, but when the service widget takes over, it must do so as well.
+-- Load the pipeline only if there is work left, including an outcome that clears itself or
+-- queue cleanup an interrupted pass left owed.
+local SavePipeline = nil
+local lastSaveError = nil
+
+local function driveLeftSave()
+  local tasks = _G.rfsuite and _G.rfsuite.tasks
+  local shared = tasks and tasks.savePipeline
+  if type(shared) ~= "table" then return end
+  if shared.run == nil and shared.waiting == nil and shared.owedClear == nil
+      and not (type(shared.outcome) == "table" and shared.outcome.clearAt) then return end
+  if not SavePipeline then SavePipeline = requireModule("tasks/msp/save_pipeline.lua") end
+  if type(SavePipeline) == "table" and type(SavePipeline.wakeup) == "function" then
+    local ok, err = pcall(SavePipeline.wakeup)
+    if not ok and err ~= lastSaveError then
+      lastSaveError = err
+      log("save pipeline raised: " .. tostring(err), "warn")
+    end
+    if ok and SavePipeline.release() then SavePipeline = nil end
+  end
+end
+
+-- One pass of the background work: the same calls the dashboard makes, bracketed by the same
 -- event context, so tasks that behave differently in a widget see what they expect.
 local function tickRuntimes(self)
   traceInstructionUsage(self)
@@ -356,6 +380,9 @@ local function tickRuntimes(self)
   local s = session()
 
   MspRuntime.tick()
+  -- As on the dashboard: the link and arming state are current, and the event runner and pump
+  -- below can act on a phase that has just advanced.
+  driveLeftSave()
   if EventsRuntime and type(EventsRuntime.wakeup) == "function" then
     pcall(EventsRuntime.wakeup)
   end

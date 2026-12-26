@@ -12,16 +12,13 @@ end
 local Palette = _G.rfsuite and _G.rfsuite.palette or (_G.rfsuite and _G.rfsuite.require or loadModule)("ui/palette.lua")
 
 local Controls = nil
-local SavePipeline = nil
+local Reader = nil
 local Common = nil
 local MspRuntime = nil
-local BoardAlignmentApi = nil
-local SensorAlignmentApi = nil
 local BoardAutoAlignApi = nil
 local ApiVersion = nil
 local Armed = nil
 local AutoAlignLifecycle = nil
-local LoadingOverlay = nil
 local ConfirmDialog = nil
 local t = nil
 
@@ -58,8 +55,6 @@ local magAlignChoices = {
 
 local function newRuntime()
   return {
-    readPending = false,
-    requestRebuild = nil,
     lastSessionSignature = nil,
     generation = 0,
     autoAlignSupported = nil,
@@ -67,7 +62,6 @@ local function newRuntime()
     autoAlignAction = nil,
     autoAlignActive = false,
     autoAlignState = nil,
-    autoAlignNeedsProbe = false,
     autoAlignNeedsReload = false,
     autoAlignPollAt = 0,
     autoAlignStartedAt = 0,
@@ -76,20 +70,16 @@ local function newRuntime()
 end
 
 local ui = {
-  loaded = false,
   dirty = false,
   runtime = newRuntime(),
   loading = false,
   progress = 0,
-  baseTitle = nil,
   liveViewEnabled = false,
   liveViewStartedAt = 0,
   pollingEnabled = false,
   lastAttitudeAt = 0,
   attitudeSamplePeriod = 0.25, -- ~4Hz refresh to prevent link overload
-  pendingAttitude = false,
-  pendingAt = 0,
-  pendingTimeout = 1.0,
+  pendingAttitude = nil, -- the question that was sent last
   autoRecenterPending = false,
   simStartAt = 0,
   viewYawOffset = 0,
@@ -116,9 +106,7 @@ end
 local function ensureDeps()
   if not Common then Common = loadModule("app/pages/settings/common.lua") end
   if not Controls then Controls = loadModule("ui/controls.lua") end
-  if not MspRuntime then MspRuntime = loadModule("tasks/msp/runtime.lua") end
-  if not BoardAlignmentApi then BoardAlignmentApi = loadModule("tasks/msp/api/board_alignment_config.lua") end
-  if not SensorAlignmentApi then SensorAlignmentApi = loadModule("tasks/msp/api/sensor_alignment.lua") end
+  if not MspRuntime then MspRuntime = (_G.rfsuite.require or loadModule)("tasks/msp/runtime.lua") end
   if not BoardAutoAlignApi then BoardAutoAlignApi = loadModule("tasks/msp/api/board_auto_align.lua") end
   if not ApiVersion then ApiVersion = loadModule("lib/api_version.lua") end
   -- The shared copy: lib/armed.lua counts arm/disarm changes per Lua state, and only the copy
@@ -127,7 +115,7 @@ local function ensureDeps()
     Armed = (_G.rfsuite and _G.rfsuite.require and _G.rfsuite.require("lib/armed.lua")) or loadModule("lib/armed.lua")
   end
   if not AutoAlignLifecycle then AutoAlignLifecycle = loadModule("app/pages/setup/alignment/auto_align_lifecycle.lua") end
-  if not LoadingOverlay then LoadingOverlay = loadModule("ui/loading_overlay.lua") end
+  if not Reader then Reader = (_G.rfsuite.require or loadModule)("lib/settings_core/record_reader.lua") end
   if not ConfirmDialog then ConfirmDialog = loadModule("ui/confirm_dialog.lua") end
   if not t then t = Common and Common.pageT("setup_alignment") or nil end
 
@@ -145,7 +133,7 @@ local function autoAlignCallbackIsCurrent(token)
   local session = getSession()
   if Armed and type(Armed.isArmed) == "function" then Armed.isArmed() end
   local armedChanges = Armed and type(Armed.changeCount) == "function" and Armed.changeCount() or nil
-  return AutoAlignLifecycle and AutoAlignLifecycle.isCurrent(ui.runtime, ui.loaded,
+  return AutoAlignLifecycle and AutoAlignLifecycle.isCurrent(ui.runtime, ui.runtime ~= nil and ui.runtime.readComplete,
     session, currentSessionSignature(), session and session.fblConnected == true, armedChanges, token)
 end
 
@@ -156,10 +144,11 @@ local function resetAutoAlign(invalidate)
   ui.runtime.autoAlignAction = nil
   ui.runtime.autoAlignActive = false
   ui.runtime.autoAlignState = nil
-  ui.runtime.autoAlignNeedsProbe = false
   ui.runtime.autoAlignPollAt = 0
   ui.runtime.autoAlignStartedAt = 0
   ui.runtime.autoAlignArmedChanges = nil
+  ui.runtime.autoAlignLink = nil
+  ui.runtime.autoAlignReadToken = nil
 end
 
 local function nowSeconds()
@@ -199,39 +188,69 @@ local function toU16(v)
   return v
 end
 
-local function loadFromSession()
-  local session = getSession()
-  if not session or type(session.setup_alignment) ~= "table" then return end
-  local saved = session.setup_alignment
-  ui.display.roll_degrees = saved.roll_degrees or 0
-  ui.display.pitch_degrees = saved.pitch_degrees or 0
-  ui.display.yaw_degrees = saved.yaw_degrees or 0
-  ui.loaded_roll_degrees = saved.loaded_roll_degrees or saved.roll_degrees or 0
-  ui.loaded_pitch_degrees = saved.loaded_pitch_degrees or saved.pitch_degrees or 0
-  ui.loaded_yaw_degrees = saved.loaded_yaw_degrees or saved.yaw_degrees or 0
-  ui.display.gyro_1_alignment = saved.gyro_1_alignment or 0
-  ui.display.gyro_2_alignment = saved.gyro_2_alignment or 0
-  ui.display.mag_alignment = saved.mag_alignment or 0
+local function initializeView()
+  ui.liveViewEnabled = false
+  ui.liveViewStartedAt = 0
+  ui.pollingEnabled = false
+  ui.autoRecenterPending = true
+  ui.simStartAt = nowSeconds()
+  ui.viewYawOffset = 0
 end
 
-local function saveToSession()
-  local session = getSession()
-  if not session then return end
-  session.setup_alignment = {
-    roll_degrees = ui.display.roll_degrees,
-    pitch_degrees = ui.display.pitch_degrees,
-    yaw_degrees = ui.display.yaw_degrees,
-    loaded_roll_degrees = ui.loaded_roll_degrees,
-    loaded_pitch_degrees = ui.loaded_pitch_degrees,
-    loaded_yaw_degrees = ui.loaded_yaw_degrees,
-    gyro_1_alignment = ui.display.gyro_1_alignment,
-    gyro_2_alignment = ui.display.gyro_2_alignment,
-    mag_alignment = ui.display.mag_alignment
+local RECORD = {
+  key = "setup_alignment",
+  pageId = "setup_alignment",
+  reads = { { api = "board_alignment_config" }, { api = "sensor_alignment" } },
+  apply = function(_, records)
+    local board, sensor = records.board_alignment_config, records.sensor_alignment
+    local roll, pitch, yaw = toSigned16(board.roll_degrees), toSigned16(board.pitch_degrees), toSigned16(board.yaw_degrees)
+    return {
+      roll_degrees = roll, pitch_degrees = pitch, yaw_degrees = yaw,
+      gyro_1_alignment = max(0, min(255, tonumber(sensor.gyro_1_alignment) or 0)),
+      gyro_2_alignment = max(0, min(255, tonumber(sensor.gyro_2_alignment) or 0)),
+      mag_alignment = max(0, min(9, tonumber(sensor.mag_alignment) or 0))
+    }
+  end,
+  base = function(ui, record)
+    local live = ui.live
+    -- A reading taken while the flight controller restarted can have the new angles in it already: another one is asked for.
+    if live.taken and (live.loadedRoll ~= record.roll_degrees or live.loadedPitch ~= record.pitch_degrees or live.loadedYaw ~= record.yaw_degrees) then
+      live.due, ui.autoRecenterPending = true, true
+    end
+    ui.loaded_roll_degrees, ui.loaded_pitch_degrees, ui.loaded_yaw_degrees = record.roll_degrees, record.pitch_degrees, record.yaw_degrees
+    if not live.taken then live.loadedRoll, live.loadedPitch, live.loadedYaw = record.roll_degrees, record.pitch_degrees, record.yaw_degrees end
+    ui.runtime.autoAlignNeedsReload = false
+  end,
+  show = function(ui, record)
+    for key in pairs(ui.display) do ui.display[key] = record[key] end
+    initializeView()
+  end
+}
+
+local function accepted()
+  return MspRuntime and ui.runtime and MspRuntime.pageRecordStands(RECORD.key, ui.runtime.record, ui.dirty)
+end
+
+local function publishAutoAlign()
+  if not accepted() then
+    ui.runtime.autoAlignNeedsReload = true
+    return false
+  end
+  -- A successful FC auto-align result confirms the angles. The separate
+  -- sensor alignment controls may still contain an unsaved draft.
+  local previous = ui.runtime.record
+  local record = {
+    roll_degrees = ui.loaded_roll_degrees, pitch_degrees = ui.loaded_pitch_degrees, yaw_degrees = ui.loaded_yaw_degrees,
+    gyro_1_alignment = previous.gyro_1_alignment, gyro_2_alignment = previous.gyro_2_alignment,
+    mag_alignment = previous.mag_alignment
   }
+  getSession()[RECORD.key] = record
+  ui.runtime.record = record
+  return true
 end
 
 local function recenterYawView()
-  local loadedYaw = ui.loaded_yaw_degrees or 0
+  local loadedYaw = ui.live.loadedYaw or 0
   ui.viewYawOffset = (tonumber(ui.live.yaw) or 0) - loadedYaw + (tonumber(ui.display.yaw_degrees) or 0)
 end
 
@@ -498,8 +517,8 @@ local function updateTexts()
   end
   scene.viewYawText = string.format(scene.viewYawFmt, ui.viewYawOffset)
 
-  local pitchVal = ui.live.pitch - (ui.loaded_pitch_degrees or 0) + ui.display.pitch_degrees
-  local rollVal = ui.live.roll - (ui.loaded_roll_degrees or 0) + ui.display.roll_degrees
+  local pitchVal = ui.live.pitch - (ui.live.loadedPitch or 0) + ui.display.pitch_degrees
+  local rollVal = ui.live.roll - (ui.live.loadedRoll or 0) + ui.display.roll_degrees
 
   local primary = scene.noseLevel
   if pitchVal > 3.5 then
@@ -532,9 +551,9 @@ local function updateScene()
   scene.drawnRoll, scene.drawnPitch, scene.drawnYaw = ui.live.roll, ui.live.pitch, ui.live.yaw
   scene.drawnViewYaw = ui.viewYawOffset
 
-  local pitchVal = ui.live.pitch - (ui.loaded_pitch_degrees or 0) + ui.display.pitch_degrees
-  local rollVal = ui.live.roll - (ui.loaded_roll_degrees or 0) + ui.display.roll_degrees
-  local yawVal = ui.live.yaw - (ui.loaded_yaw_degrees or 0) + ui.display.yaw_degrees
+  local pitchVal = ui.live.pitch - (ui.live.loadedPitch or 0) + ui.display.pitch_degrees
+  local rollVal = ui.live.roll - (ui.live.loadedRoll or 0) + ui.display.roll_degrees
+  local yawVal = ui.live.yaw - (ui.live.loadedYaw or 0) + ui.display.yaw_degrees
 
   local pitchR = rad(-pitchVal)
   local yawR = rad(-(yawVal - ui.viewYawOffset))
@@ -651,6 +670,13 @@ local function parseAttitude(buf)
   ui.live.roll = rollRaw / 10.0
   ui.live.pitch = pitchRaw / 10.0
   ui.live.yaw = yawRaw
+  -- The angles the page knows to be in this reading. The picture takes them out of it, and puts those on the page in. With others
+  -- than in the reading before, the model is moved in any case (onAttitudeSample).
+  if ui.live.loadedRoll ~= ui.loaded_roll_degrees or ui.live.loadedPitch ~= ui.loaded_pitch_degrees or ui.live.loadedYaw ~= ui.loaded_yaw_degrees then
+    scene.drawnYaw = nil
+  end
+  ui.live.loadedRoll, ui.live.loadedPitch, ui.live.loadedYaw = ui.loaded_roll_degrees, ui.loaded_pitch_degrees, ui.loaded_yaw_degrees
+  ui.live.taken = true
   if ui.autoRecenterPending then
     recenterYawView()
     ui.autoRecenterPending = false
@@ -683,9 +709,7 @@ local function buildSimulatedAttitudeResponse(now)
 end
 
 local function requestAttitude(queue, now)
-  if ui.pendingAttitude then return false end
-  ui.pendingAttitude = true
-  ui.pendingAt = now
+  if ui.pendingAttitude and queue:holds(ui.pendingAttitude) then return false end
 
   local sim = false
   if type(system) == "table" and type(system.getVersion) == "function" then
@@ -696,120 +720,20 @@ local function requestAttitude(queue, now)
   end
   local simResponse = sim and buildSimulatedAttitudeResponse(now) or {}
 
-  return queue:add({
+  local message = {
     command = MSP_ATTITUDE,
     uuid = "alignment.attitude",
     processReply = function(self, buf)
       parseAttitude(buf)
-      ui.pendingAttitude = false
+      ui.live.due = nil
       -- The sample is drawn in place (onAttitudeSample); the page is not rebuilt for it.
       onAttitudeSample()
     end,
-    errorHandler = function()
-      ui.pendingAttitude = false
-    end,
+    errorHandler = function() ui.live.due = nil end,
     simulatorResponse = simResponse
-  })
-end
-
-local queueAutoAlignProbe
-
-local function queueAlignmentRead(isAutoReload)
-  if ui.runtime.readPending then return false, "read_pending" end
-  ui.runtime.readComplete = false
-  if not MspRuntime or not BoardAlignmentApi or not SensorAlignmentApi or type(MspRuntime.getState) ~= "function" then
-    return false, "msp_runtime_unavailable"
-  end
-
-  local mspState = MspRuntime.getState()
-  local queue = mspState and mspState.queue
-  if not queue or type(queue.add) ~= "function" then
-    return false, "msp_queue_unavailable"
-  end
-
-  local readValid = true
-  ui.runtime.readPending = true
-  if not isAutoReload then
-    ui.loading = true
-    ui.progress = 0
-    if type(ui.runtime.requestRebuild) == "function" then
-      ui.runtime.requestRebuild()
-    end
-  end
-
-  -- Step 1: Read BOARD_ALIGNMENT_CONFIG
-  queue:add({
-    command = BoardAlignmentApi.command,
-    simulatorResponse = BoardAlignmentApi.simulatorResponse,
-    processReply = function(self, buf)
-      local parsed = BoardAlignmentApi.parse(buf)
-      if type(parsed) ~= "table" then return Common.failPageRead(ui) end
-      if parsed then
-        local roll = toSigned16(parsed.roll_degrees)
-        local pitch = toSigned16(parsed.pitch_degrees)
-        local yaw = toSigned16(parsed.yaw_degrees)
-        ui.display.roll_degrees = roll
-        ui.display.pitch_degrees = pitch
-        ui.display.yaw_degrees = yaw
-        ui.loaded_roll_degrees = roll
-        ui.loaded_pitch_degrees = pitch
-        ui.loaded_yaw_degrees = yaw
-        saveToSession()
-      end
-
-      -- Step 2: Read SENSOR_ALIGNMENT
-      ui.progress = 50
-      if type(ui.runtime.requestRebuild) == "function" then
-        ui.runtime.requestRebuild()
-      end
-
-      queue:add({
-        command = SensorAlignmentApi.command,
-        simulatorResponse = SensorAlignmentApi.simulatorResponse,
-        processReply = function(self2, buf2)
-          local parsed2 = SensorAlignmentApi.parse(buf2)
-          if type(parsed2) ~= "table" then return Common.failPageRead(ui) end
-          if parsed2 then
-            ui.display.gyro_1_alignment = math.max(0, math.min(255, tonumber(parsed2.gyro_1_alignment) or 0))
-            ui.display.gyro_2_alignment = math.max(0, math.min(255, tonumber(parsed2.gyro_2_alignment) or 0))
-            ui.display.mag_alignment = math.max(0, math.min(9, tonumber(parsed2.mag_alignment) or 0))
-            saveToSession()
-          end
-
-          if ui.runtime then ui.runtime.readPending = false end
-          ui.loading = false
-          ui.dirty = false
-          ui.progress = 100
-          ui.runtime.readComplete = readValid
-          if readValid then
-            ui.runtime.autoAlignNeedsReload = false
-            ui.runtime.autoAlignNeedsProbe = true
-          end
-          if ui.runtime and type(ui.runtime.requestRebuild) == "function" then
-            ui.runtime.requestRebuild()
-          end
-        end,
-        errorHandler = function()
-          readValid = false
-          if ui.runtime then ui.runtime.readPending = false end
-          ui.loading = false
-          if ui.runtime and type(ui.runtime.requestRebuild) == "function" then
-            ui.runtime.requestRebuild()
-          end
-        end
-      })
-    end,
-    errorHandler = function()
-      readValid = false
-      if ui.runtime then ui.runtime.readPending = false end
-      ui.loading = false
-      if ui.runtime and type(ui.runtime.requestRebuild) == "function" then
-        ui.runtime.requestRebuild()
-      end
-    end
-  })
-
-  return true, nil
+  }
+  ui.pendingAttitude = message -- under way for as long as the queue holds it, so one that was stopped on its way there is not
+  return queue:add(message)
 end
 
 local function sessionSupportsAutoAlignApi()
@@ -847,25 +771,47 @@ local function queueAutoAlignRequest(action)
     ui.runtime.autoAlignState = BoardAutoAlignApi.states.rejectedArmed
     return false
   end
-  local mspState = MspRuntime and MspRuntime.getState()
+  local msp = MspRuntime
+  local mspState = msp and msp.getState()
   local queue = mspState and mspState.queue
   if not queue or type(queue.add) ~= "function" then return false end
   -- Polls wait for an idle queue; the START the pilot confirmed is queued behind whatever is there.
   if action ~= BoardAutoAlignApi.actions.start and not queue:isProcessed() then return false end
+  local link, page = mspState.link, mspState.pageVisit
+  local id = mspState.values and mspState.values.mcuId
+  local readToken = ui.runtime.readToken
+  if not link or not link.up or not link.cleaned or mspState.lastConnected ~= true
+    or session.mcu_id ~= id or link.id ~= id then return false end
+  local function ownsObservation(message)
+    local state = msp.getState()
+    return ui.runtime.readToken == readToken and state.link == link and state.pageVisit == page
+      and state.lastConnected == true and link.up and link.cleaned and link.id == id
+      and state.values.mcuId == id and getSession() == session and session.mcu_id == id
+      and message.__queuedOn == link and message.__for == (page and page.link or link) and message.__pageVisit == page
+  end
+  local function retireObservation()
+    ui.runtime.autoAlignNeedsReload = true
+    resetAutoAlign(true)
+    if ui.runtime.requestRebuild then ui.runtime.requestRebuild() end
+  end
   local signature = currentSessionSignature()
   local armedChanges = Armed and type(Armed.changeCount) == "function" and Armed.changeCount() or nil
   local token = AutoAlignLifecycle.capture(ui.runtime, session, signature, armedChanges)
   local isProbe = action == BoardAutoAlignApi.actions.poll and ui.runtime.autoAlignSupported == nil
-  ui.runtime.autoAlignPending = true
-  ui.runtime.autoAlignAction = action
-  return queue:add({
+  ui.runtime.autoAlignLink = link
+  ui.runtime.autoAlignReadToken = readToken
+  local message = {
     command = BoardAutoAlignApi.command,
     payload = BoardAutoAlignApi.buildPayload(action),
     isWrite = action == BoardAutoAlignApi.actions.start,
     maxRetries = action == BoardAutoAlignApi.actions.start and 0 or nil,
     completeOnErrorReplyAttempt = 1,
-    processReply = function(_, buf)
+    processReply = function(message, buf)
       if not autoAlignCallbackIsCurrent(token) then return end
+      if not ownsObservation(message) then return retireObservation() end
+      -- Until the physical result is fully applied, an interrupted callback owes a fresh read.
+      ui.runtime.autoAlignNeedsReload = true
+      local reload = false
       ui.runtime.autoAlignPending = false
       ui.runtime.autoAlignAction = nil
       local result = BoardAutoAlignApi.parse(buf)
@@ -873,10 +819,7 @@ local function queueAutoAlignRequest(action)
         local wasProbe = ui.runtime.autoAlignSupported == nil
         if wasProbe then ui.runtime.autoAlignSupported = false end
         ui.runtime.autoAlignActive = false
-        if not wasProbe then
-          ui.runtime.autoAlignNeedsReload = true
-          ui.runtime.readComplete = false
-        end
+        reload = not wasProbe
       elseif isProbe and result.state ~= BoardAutoAlignApi.states.waitingForTailLift then
         -- The capability poll only learns that the command is supported. A finished state is
         -- kept by the flight controller until the next START, so it belongs to an earlier run
@@ -900,18 +843,21 @@ local function queueAutoAlignRequest(action)
             ui.loaded_pitch_degrees = result.pitch_degrees
             ui.loaded_yaw_degrees = result.yaw_degrees
             ui.dirty = true
-            saveToSession()
+            reload = not publishAutoAlign()
           elseif outcome == "unknown" or (outcome == "idle" and ui.runtime.autoAlignStartedAt > 0) then
-            ui.runtime.autoAlignNeedsReload = true
-            ui.runtime.readComplete = false
+            reload = true
           end
           showAutoAlignResult(result)
         end
       end
       if type(ui.runtime.requestRebuild) == "function" then ui.runtime.requestRebuild() end
+      ui.runtime.autoAlignNeedsReload = reload
     end,
-    errorHandler = function()
+    errorHandler = function(message)
       if not autoAlignCallbackIsCurrent(token) then return end
+      if not ownsObservation(message) then return retireObservation() end
+      ui.runtime.autoAlignNeedsReload = true
+      local reload = false
       ui.runtime.autoAlignPending = false
       ui.runtime.autoAlignAction = nil
       if action == BoardAutoAlignApi.actions.start then
@@ -922,137 +868,65 @@ local function queueAutoAlignRequest(action)
       else
         local wasProbe = ui.runtime.autoAlignSupported == nil
         ui.runtime.autoAlignActive = false
-        if wasProbe then
-          ui.runtime.autoAlignSupported = false
-        else
-          ui.runtime.autoAlignNeedsReload = true
-          ui.runtime.readComplete = false
-        end
+        if wasProbe then ui.runtime.autoAlignSupported = false end
+        reload = not wasProbe
       end
       if type(ui.runtime.requestRebuild) == "function" then ui.runtime.requestRebuild() end
+      ui.runtime.autoAlignNeedsReload = reload
     end
-  })
+  }
+  ui.runtime.autoAlignMessage = message
+  ui.runtime.autoAlignPending = true
+  ui.runtime.autoAlignAction = action
+  return queue:add(message)
 end
 
-queueAutoAlignProbe = function()
-  if not ui.runtime or ui.runtime.autoAlignSupported ~= nil then return false end
+-- Asked once behind the read, until it is known whether the flight controller has the command.
+local function queueAutoAlignProbe()
   if not sessionSupportsAutoAlignApi() then
     ui.runtime.autoAlignSupported = false
-    return false
+    return
   end
-  return queueAutoAlignRequest(BoardAutoAlignApi.actions.poll)
-end
-
-local function queueAlignmentWrite()
-  if not SavePipeline then SavePipeline = loadModule("tasks/msp/save_pipeline.lua") end
-  if not SavePipeline or not BoardAlignmentApi or not SensorAlignmentApi then
-    return false, "msp_runtime_unavailable"
-  end
-
-  -- The four nested queue:add calls that stood here ended with an empty processReply on the
-  -- reboot and an empty errorHandler on every step, so a failed alignment write was silent and
-  -- nothing waited for the board. The pipeline owns the process and reports its outcome.
-  return SavePipeline.start({
-    pageId = "setup_alignment",
-    steps = {
-      {
-        label = "MSP_SET_BOARD_ALIGNMENT_CONFIG",
-        command = BoardAlignmentApi.writeCommand,
-        payload = BoardAlignmentApi.buildWritePayload({
-          roll_degrees = toU16(ui.display.roll_degrees),
-          pitch_degrees = toU16(ui.display.pitch_degrees),
-          yaw_degrees = toU16(ui.display.yaw_degrees)
-        })
-      },
-      {
-        label = "MSP_SET_SENSOR_ALIGNMENT",
-        command = SensorAlignmentApi.writeCommand,
-        payload = SensorAlignmentApi.buildWritePayload({
-          gyro_1_alignment = ui.display.gyro_1_alignment,
-          gyro_2_alignment = ui.display.gyro_2_alignment,
-          mag_alignment = ui.display.mag_alignment
-        })
-      }
-    },
-    reboot = true,
-    invalidateSessionKeys = { "setup_alignment" },
-    onSaved = function()
-      ui.dirty = false
-    end,
-    onDone = function(result)
-      if result.status ~= "done" then
-        ui.dirty = true
-      end
-      if ui.runtime and type(ui.runtime.requestRebuild) == "function" then
-        ui.runtime.requestRebuild()
-      end
-    end
-  })
-end
-
-local function buildSessionSignature()
-  return tostring(currentSessionSignature() or "")
+  queueAutoAlignRequest(BoardAutoAlignApi.actions.poll)
 end
 
 local function getBaseTitle()
   return pageText(nil, "title", "Alignment")
 end
 
-local function ensureLoaded()
-  if ui.loaded then return end
-  -- A save whose overlay was dismissed finished without a screen. Its outcome was held back
-  -- rather than raised over whatever page the user went to; claim it now that this one is open.
-  if not SavePipeline then SavePipeline = loadModule("tasks/msp/save_pipeline.lua") end
-  if SavePipeline and type(SavePipeline.takeResult) == "function" then
-    SavePipeline.takeResult("setup_alignment")
-  end
-  loadFromSession()
-  ui.loaded = true
-  ui.dirty = false
-  ui.liveViewEnabled = false
-  ui.liveViewStartedAt = 0
-  ui.pollingEnabled = false
-  ui.autoRecenterPending = true
-  ui.simStartAt = nowSeconds()
-  ui.viewYawOffset = 0
-  ui.runtime.lastSessionSignature = buildSessionSignature()
-  ui.baseTitle = getBaseTitle()
-  queueAlignmentRead(false)
-end
-
 function M.wakeup(ctx)
   ensureDeps()
-  ensureLoaded()
-  if type(ctx) == "table" and type(ctx.requestRebuild) == "function" then
-    ui.runtime.requestRebuild = ctx.requestRebuild
-  end
-
-  local signature = buildSessionSignature()
-  if signature ~= ui.runtime.lastSessionSignature then
+  if not Reader then return end
+  local visit = ui.runtime
+  local signature = currentSessionSignature()
+  if visit.lastSessionSignature ~= signature then
     resetAutoAlign(true)
-    ui.runtime.autoAlignSupported = nil
-    ui.runtime.lastSessionSignature = signature
-    queueAlignmentRead(false)
+    visit.autoAlignSupported = nil
+    visit.lastSessionSignature = signature
   end
+  Reader.wakeup(ui, RECORD, ctx and ctx.requestRebuild)
+  if visit.readPending or Reader.isSaving(RECORD) then return end
 
   if ui.runtime.autoAlignActive or ui.runtime.autoAlignPending then
     local session = getSession()
     local now = nowSeconds()
+    local state = MspRuntime and MspRuntime.getState()
     if Armed and type(Armed.isArmed) == "function" then Armed.isArmed() end
     local armedChanges = Armed and type(Armed.changeCount) == "function" and Armed.changeCount() or nil
-    if not session or session.fblConnected ~= true
+    if not session or session.fblConnected ~= true or not state or state.link ~= ui.runtime.autoAlignLink
+      -- Stopped before the request was queued, or in its answer each time: nothing comes for it any more.
+      or (ui.runtime.autoAlignPending and not state.queue:holds(ui.runtime.autoAlignMessage))
+      or ui.runtime.readToken ~= ui.runtime.autoAlignReadToken
       or (ui.runtime.autoAlignArmedChanges ~= nil and armedChanges ~= ui.runtime.autoAlignArmedChanges)
       or (Armed and type(Armed.isArmed) == "function" and Armed.isArmed() == true) then
       resetAutoAlign(true)
       ui.runtime.autoAlignNeedsReload = true
-      ui.runtime.readComplete = false
       if type(ui.runtime.requestRebuild) == "function" then ui.runtime.requestRebuild() end
     elseif ui.runtime.autoAlignActive and not ui.runtime.autoAlignPending and now >= ui.runtime.autoAlignPollAt then
       if (now - ui.runtime.autoAlignStartedAt) > 16 then
         ui.runtime.autoAlignActive = false
         ui.runtime.autoAlignState = BoardAutoAlignApi.states.timeout
         ui.runtime.autoAlignNeedsReload = true
-        ui.runtime.readComplete = false
         if type(ui.runtime.requestRebuild) == "function" then ui.runtime.requestRebuild() end
       else
         queueAutoAlignRequest(BoardAutoAlignApi.actions.poll)
@@ -1061,13 +935,18 @@ function M.wakeup(ctx)
   end
 
   local session = getSession()
-  if ui.runtime.autoAlignNeedsReload and not ui.runtime.readPending
-    and session and session.fblConnected == true then
-    if queueAlignmentRead(false) then ui.runtime.autoAlignNeedsReload = false end
-  elseif ui.runtime.autoAlignNeedsProbe and not ui.runtime.autoAlignPending then
-    if queueAutoAlignProbe() or ui.runtime.autoAlignSupported ~= nil then
-      ui.runtime.autoAlignNeedsProbe = false
+  if not visit.autoAlignActive and not visit.autoAlignPending then
+    if visit.autoAlignNeedsReload then
+      -- Asked for once: where it fails the page says so, and the pilot's Reload is the next one.
+      if session and session.fblConnected == true and not visit.readFailed then Reader.read(ui, RECORD, false) end
+    elseif visit.autoAlignSupported == nil and visit.readComplete then
+      queueAutoAlignProbe()
     end
+  end
+
+  if ui.live.due and not ui.liveViewEnabled then
+    local queue = MspRuntime and MspRuntime.getState().queue
+    if queue and queue:isProcessed() then requestAttitude(queue, nowSeconds()) end
   end
 
   if ui.liveViewEnabled then
@@ -1082,10 +961,6 @@ function M.wakeup(ctx)
     end
 
     updateLiveButtonText()
-
-    if ui.pendingAttitude and (now - ui.pendingAt) > ui.pendingTimeout then
-      ui.pendingAttitude = false
-    end
 
     if (now - ui.lastAttitudeAt) >= ui.attitudeSamplePeriod then
       ui.lastAttitudeAt = now
@@ -1109,12 +984,18 @@ function M.getHeaderActions()
   }
 end
 
-function M.build(ctx)
+function M.getViewState(requestRebuild, i18n)
   ensureDeps()
-  ensureLoaded()
+  if not Reader then return "loading", 0 end
+  return Reader.view(ui, RECORD, requestRebuild, pageText(i18n, "loading", "Reading sensor configuration..."), getBaseTitle())
+end
 
-  ui.runtime.requestRebuild = ctx and ctx.requestRebuild or nil
-
+function M.build(ctx)
+  local visit, token = ui.runtime, ui.runtime.readToken
+  local function canEdit()
+    return Reader ~= nil and not (visit.autoAlignActive or visit.autoAlignPending or visit.autoAlignNeedsReload)
+      and Reader.canEdit(ui, RECORD, visit, token)
+  end
   local children = ctx.children
   -- Where this page's own children start: the model's layers are put in front of them.
   local firstChild = #children + 1
@@ -1124,17 +1005,7 @@ function M.build(ctx)
   local h = ctx.h
   local i18n = ctx.i18n
 
-  if ui.loading then
-    LoadingOverlay.append(children, {
-      x = x, y = y, w = w, h = h,
-      title = pageText(i18n, "loading_title", "Loading"),
-      message = pageText(i18n, "loading", "Reading sensor configuration..."),
-      progress = ui.progress / 100
-    })
-    return
-  end
-
-  local displayTitle = ui.baseTitle or getBaseTitle()
+  local displayTitle = getBaseTitle()
 
   if type(ui.runtime) == "table" and type(ui.runtime.syncHeaderTitle) == "function" then
     ui.runtime.syncHeaderTitle(displayTitle, M.getHeaderActions())
@@ -1175,9 +1046,9 @@ function M.build(ctx)
     active = function() return not ui.liveViewEnabled and not ui.runtime.autoAlignActive and not ui.runtime.autoAlignPending end,
     get = function() return ui.display.roll_degrees end,
     set = function(v)
+      if not canEdit() or ui.liveViewEnabled then return end
       ui.display.roll_degrees = floor(v or 0)
       ui.dirty = true
-      saveToSession()
     end,
     display = function(v) return tostring(v or 0) .. "°" end
   }
@@ -1199,9 +1070,9 @@ function M.build(ctx)
     active = function() return not ui.liveViewEnabled and not ui.runtime.autoAlignActive and not ui.runtime.autoAlignPending end,
     get = function() return ui.display.pitch_degrees end,
     set = function(v)
+      if not canEdit() or ui.liveViewEnabled then return end
       ui.display.pitch_degrees = floor(v or 0)
       ui.dirty = true
-      saveToSession()
     end,
     display = function(v) return tostring(v or 0) .. "°" end
   }
@@ -1223,9 +1094,9 @@ function M.build(ctx)
     active = function() return not ui.liveViewEnabled and not ui.runtime.autoAlignActive and not ui.runtime.autoAlignPending end,
     get = function() return ui.display.yaw_degrees end,
     set = function(v)
+      if not canEdit() or ui.liveViewEnabled then return end
       ui.display.yaw_degrees = floor(v or 0)
       ui.dirty = true
-      saveToSession()
     end,
     display = function(v) return tostring(v or 0) .. "°" end
   }
@@ -1272,9 +1143,9 @@ function M.build(ctx)
       return ui.display.mag_alignment + 1
     end,
     set = function(v)
+      if not canEdit() or ui.liveViewEnabled then return end
       ui.display.mag_alignment = max(0, min(9, (tonumber(v) or 1) - 1))
       ui.dirty = true
-      saveToSession()
     end
   }
 
@@ -1309,7 +1180,6 @@ function M.build(ctx)
         ui.liveViewStartedAt = nowSeconds()
         ui.pollingEnabled = true
         ui.lastAttitudeAt = 0
-        ui.pendingAttitude = false
         ui.autoRecenterPending = true
         if type(ui.runtime.requestRebuild) == "function" then
           ui.runtime.requestRebuild()
@@ -1353,6 +1223,7 @@ function M.build(ctx)
         or pageText(i18n, "auto_align", "Auto-align"),
       active = function() return not ui.liveViewEnabled and not ui.runtime.autoAlignActive and not ui.runtime.autoAlignPending end,
       press = function()
+        if not canEdit() or ui.liveViewEnabled then return end
         local signature = currentSessionSignature()
         local session = getSession()
         local armedChanges = Armed and type(Armed.changeCount) == "function" and Armed.changeCount() or nil
@@ -1361,7 +1232,7 @@ function M.build(ctx)
           title = pageText(i18n, "auto_align", "Auto-align"),
           message = pageText(i18n, "auto_align_start", "Hold the model level. Continue, then lift the tail at least 20 degrees."),
           onConfirm = function()
-            if not autoAlignCallbackIsCurrent(token) then return end
+            if not canEdit() or not autoAlignCallbackIsCurrent(token) then return end
             if not Armed or type(Armed.isArmed) ~= "function" or Armed.isArmed() == true
               or (type(Armed.isUncertain) == "function" and Armed.isUncertain() == true) then return end
             ui.runtime.autoAlignStartedAt = nowSeconds()
@@ -1575,49 +1446,26 @@ function M.build(ctx)
 end
 
 function M.canSave()
-  return ui.runtime ~= nil and ui.runtime.readComplete == true and not ui.runtime.readPending
-    and not ui.runtime.autoAlignActive and not ui.runtime.autoAlignPending and not ui.runtime.autoAlignNeedsReload
+  if not Reader or not ui.runtime or ui.runtime.autoAlignActive or ui.runtime.autoAlignPending or ui.runtime.autoAlignNeedsReload then return false end
+  return Reader.canSave(ui, RECORD)
 end
 
 function M.onSave(ctx)
-  if not M.canSave() then return false, "loaded_data_missing" end
-  local ok, err = queueAlignmentWrite()
-  if not ok then
-    if ctx and type(ctx.reportSave) == "function" then
-      ctx.reportSave({
-        title = pageText(ctx and ctx.i18n, "save_error_title", "Error"),
-        message = tostring(err or "MSP write failed")
-      })
-    end
-    return false
-  end
-
-  ui.loaded_roll_degrees = ui.display.roll_degrees
-  ui.loaded_pitch_degrees = ui.display.pitch_degrees
-  ui.loaded_yaw_degrees = ui.display.yaw_degrees
-  saveToSession()
-  -- Nothing is announced here. This function has only QUEUED the save: the writes, the commit
-  -- and -- on this page -- the restart are all still ahead of it, and a dialog saying the
-  -- settings are saved would be a claim it cannot make. It was also drawn on TOP of the
-  -- overlay that reports the save, from a place where that overlay could not be repainted away
-  -- first, and while a native dialog stands the tool's run() does not run at all. The pipeline
-  -- reports the outcome in the overlay, once, when it knows it.
-  return true
+  local ready, why = M.canSave()
+  if not ready then return false, why or "loaded_data_missing" end
+  local display = ui.display
+  return Reader.save(ui, RECORD, { reboot = true, steps = {
+    Reader.step(ui, RECORD, "board_alignment_config", { roll_degrees = toU16(display.roll_degrees), pitch_degrees = toU16(display.pitch_degrees),
+      yaw_degrees = toU16(display.yaw_degrees) }),
+    Reader.step(ui, RECORD, "sensor_alignment", display)
+  } })
 end
 
-function M.onReload(ctx)
-  if ui.runtime and (ui.runtime.autoAlignActive or ui.runtime.autoAlignPending) then return false end
-  local session = getSession()
-  if session then
-    resetAutoAlign(true)
-    ui.runtime.autoAlignSupported = nil
-    loadFromSession()
-    ui.dirty = false
-    ui.liveViewEnabled = false
-    ui.liveViewStartedAt = 0
-    ui.pollingEnabled = false
-    queueAlignmentRead(false)
-  end
+function M.onReload()
+  local visit = ui.runtime
+  if not visit or visit.autoAlignActive or visit.autoAlignPending or not Reader.reload(ui, RECORD) then return false end
+  resetAutoAlign(true)
+  visit.autoAlignSupported = nil
   return true
 end
 
@@ -1660,17 +1508,16 @@ function M.onClose()
   ui.liveViewEnabled = false
   ui.liveViewStartedAt = 0
   ui.pollingEnabled = false
+  ui.pendingAttitude = nil
   scene.ready = false
   Controls = nil
   Common = nil
   MspRuntime = nil
-  BoardAlignmentApi = nil
-  SensorAlignmentApi = nil
   BoardAutoAlignApi = nil
   ApiVersion = nil
   Armed = nil
   AutoAlignLifecycle = nil
-  LoadingOverlay = nil
+  Reader = nil
   ConfirmDialog = nil
   t = nil
 end

@@ -42,8 +42,9 @@ local function newPage(opts)
   local api = assert(loadfile("src/rfsuite/tasks/msp/api/telemetry_config.lua"))()
   local rx = assert(loadfile("src/rfsuite/tasks/msp/api/rx_config.lua"))()
   local queue = { entries = {} }
-  function queue:add(entry) self.entries[#self.entries + 1] = entry end
-  local mspState = { queue = queue, lastArmed = false }
+  local link = {up = true, cleaned = true}
+  function queue:add(entry) entry.__for, entry.__queuedOn = link, link; self.entries[#self.entries + 1] = entry end
+  local mspState = { queue = queue, lastArmed = false, link = link, values = {}, lastConnected = true }
   local h = { switches = {}, children = nil, dialogs = {} }
   local modules = {
     ["app/pages/settings/common.lua"] = {
@@ -69,7 +70,7 @@ local function newPage(opts)
     ["ui/confirm_dialog.lua"] = { show = function(dialog) h.dialogs[#h.dialogs + 1] = dialog; return true end },
     ["lib/api_version.lua"] = assert(loadfile("src/rfsuite/lib/api_version.lua"))(),
     ["lib/log.lua"] = {},
-    ["tasks/msp/runtime.lua"] = { getState = function() return mspState end },
+    ["tasks/msp/runtime.lua"] = dofile("bin/settings_core/reader_world.lua")({ getState = function() return mspState end, linkNow = function() return link end }),
     ["tasks/events/runtime.lua"] = {},
     ["tasks/msp/api/telemetry_config.lua"] = api,
     ["tasks/msp/api/rx_config.lua"] = rx,
@@ -79,12 +80,12 @@ local function newPage(opts)
   }
   function loadScript(path)
     local relative = string.match(path, "^/SCRIPTS/RFSUITE/core/(.+)$")
-    if relative == pipelinePath then return assert(loadfile("src/rfsuite/" .. relative)) end
+    if relative == pipelinePath or relative == "lib/settings_core/record_reader.lua" then return assert(loadfile("src/rfsuite/" .. relative)) end
     assert(modules[relative], "unexpected module: " .. tostring(path))
     return function() return modules[relative] end
   end
   h.pipeline = assert(loadfile("src/rfsuite/" .. pipelinePath))()
-  h.page = assert(loadfile("src/rfsuite/app/pages/setup/telemetry/page.lua"))()
+  h.page = assert(loadfile("bin/settings_core/page_host.lua"))()(assert(loadfile("src/rfsuite/app/pages/setup/telemetry/page.lua"))())
   for i = 1, 20 do
     local key, value = debug.getupvalue(h.page.hasUnsavedChanges, i)
     if key == "ui" then h.ui = value; break end
@@ -125,6 +126,7 @@ local function newPage(opts)
     local rxBytes = {}
     for i = 1, #rx.simulatorResponse do rxBytes[i] = rx.simulatorResponse[i] end
     self.queue.entries[1].processReply(self.queue.entries[1], buffer)
+    self.page.wakeup({})
     self.queue.entries[2].processReply(self.queue.entries[2], rxBytes)
     self.ui.serialrxProvider = provider or CRSF
     self:build(nil)

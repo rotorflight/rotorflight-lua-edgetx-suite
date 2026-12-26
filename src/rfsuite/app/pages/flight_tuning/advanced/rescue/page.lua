@@ -13,13 +13,21 @@ local Palette = _G.rfsuite and _G.rfsuite.palette or (_G.rfsuite and _G.rfsuite.
 
 local Controls = nil
 local Common = nil
-local MspRuntime = nil
-local RescueProfileApi = nil
-local SavePipeline = nil
-local LoadingOverlay = nil
-local Sensors = nil
-local Profile = nil
 local t = nil
+local Reader = nil
+local RECORD = {
+  key = "rescue_profile",
+  pageId = "flight_tuning_advanced_rescue",
+  profile = "pid",
+  reads = { { api = "rescue_profile" } },
+  show = function(ui, record)
+    for key, value in pairs(record) do ui.config[key] = value end
+    -- Keep the mode as read, separately from pending edits. A failed save does not replace the board's mode or the
+    -- altitude-hold choice.
+    ui.boardMode = tonumber(record.rescue_mode) or 0
+    ui.altHold = ui.boardMode > 1
+  end,
+}
 
 -- Reuse option tables; translated help is refreshed on every build.
 local modeOptions = {}
@@ -32,37 +40,18 @@ local specGain       = { scale=1, mult=1, min=0, max=250, suffix="", decimals=0 
 local specRate       = { scale=1, mult=1, min=5, max=1000, suffix="°/s", decimals=0 }
 local specAccel      = { scale=1, mult=1, min=0, max=10000, suffix="°/s^2", decimals=0 }
 
-local function newRuntime()
-  return {
-    readPending = false,
-    requestRebuild = nil,
-    lastSessionSignature = nil
-  }
-end
-
 local ui = {
-  loaded = false,
   dirty = false,
   config = {},
-  runtime = newRuntime(),
+  runtime = {},
   loading = false,
-  progress = 0,
-  baseTitle = nil
+  progress = 0
 }
-
-local function getSession()
-  local root = _G and _G.rfsuite
-  return root and root.session or nil
-end
 
 local function ensureDeps()
   if not Common then Common = loadModule("app/pages/settings/common.lua") end
   if not Controls then Controls = loadModule("ui/controls.lua") end
-  if not MspRuntime then MspRuntime = loadModule("tasks/msp/runtime.lua") end
-  if not RescueProfileApi then RescueProfileApi = loadModule("tasks/msp/api/rescue_profile.lua") end
-  if not LoadingOverlay then LoadingOverlay = loadModule("ui/loading_overlay.lua") end
-  if not Sensors then Sensors = loadModule("lib/sensors.lua") end
-  if not Profile then Profile = loadModule("lib/profile.lua") end
+  if not Reader then Reader = (_G.rfsuite.require or loadModule)("lib/settings_core/record_reader.lua") end
   if not t then t = Common and Common.pageT("flight_tuning_advanced_rescue") or nil end
   
   if Common then
@@ -70,7 +59,7 @@ local function ensureDeps()
       ui.runtimeBase = Common.createProfileAwareRuntime({ profileType = "pid" })
     end
     if type(ui.runtime) ~= "table" then
-      ui.runtime = newRuntime()
+      ui.runtime = {}
       setmetatable(ui.runtime, { __index = ui.runtimeBase })
     end
   end
@@ -86,153 +75,8 @@ local function pageText(i18n, key, fallback)
   return fallback
 end
 
-local function getRcConfig(session)
-  if type(session) ~= "table" then return nil end
-  if type(session.rescue_profile) ~= "table" then
-    session.rescue_profile = session.rescueProfile or {}
-  end
-  session.rescueProfile = session.rescue_profile
-  return session.rescue_profile
-end
-
-local function loadFromSession()
-  local session = getSession()
-  local rcConfig = getRcConfig(session)
-  if not rcConfig then return end
-  for k, v in pairs(rcConfig) do
-    ui.config[k] = v
-  end
-  -- The mode as read, kept apart from the session record, which a save overwrites before the
-  -- board has taken it; and the altitude-hold choice, kept while rescue is switched off and on.
-  -- boardMode is deliberately NOT refreshed when a save fails: only onSaved clears
-  -- ui.dirty, so no read reply loads over it and the Altitude hold row stays. Open and Reload
-  -- run this from the session record and then read the board, whose reply sets its own mode.
-  ui.boardMode = tonumber(ui.config.rescue_mode) or 0
-  ui.altHold = ui.boardMode > 1
-end
-
-local function queueRcRead(isAutoReload)
-  if ui.runtime.readPending then return false, "read_pending" end
-  ui.runtime.readComplete = false
-  if not RescueProfileApi or not MspRuntime or type(MspRuntime.getState) ~= "function" then
-    return false, "msp_runtime_unavailable"
-  end
-
-  local mspState = MspRuntime.getState()
-  local queue = mspState and mspState.queue
-  if not queue or type(queue.add) ~= "function" then
-    return false, "msp_queue_unavailable"
-  end
-
-  local readValid = type(getSession()) == "table"
-  ui.runtime.readPending = true
-  if not isAutoReload then
-    ui.loading = true
-    ui.progress = 0
-    if type(ui.runtime.requestRebuild) == "function" then
-      ui.runtime.requestRebuild()
-    end
-  end
-
-  queue:add({
-    command = RescueProfileApi.command,
-    simulatorResponse = RescueProfileApi.simulatorResponse,
-    processReply = function(self, buf)
-      local parsed = RescueProfileApi.parse(buf)
-      if type(parsed) ~= "table" then return Common.failPageRead(ui) end
-      if parsed then
-        local session = getSession()
-        if session then
-          local rcConfig = getRcConfig(session)
-          for k, v in pairs(parsed) do
-            rcConfig[k] = v
-          end
-          -- A pending edit is not read over: M.canSave refuses until it is resolved.
-          if not ui.dirty then
-            loadFromSession()
-            ui.runtime.readProfile = tonumber(ui.runtime.lastSessionSignature)
-          end
-          ui.runtime.readPending = false
-          ui.loading = false
-          ui.progress = 100
-          ui.runtime.readComplete = readValid
-          if type(ui.runtime.requestRebuild) == "function" then
-            ui.runtime.requestRebuild()
-          end
-        end
-      end
-    end,
-    errorHandler = function()
-      readValid = false
-      ui.runtime.readPending = false
-      ui.loading = false
-      if type(ui.runtime.requestRebuild) == "function" then
-        ui.runtime.requestRebuild()
-      end
-    end
-  })
-
-  return true, nil
-end
-
-local function queueRcWrite()
-  if not SavePipeline then SavePipeline = loadModule("tasks/msp/save_pipeline.lua") end
-  if not SavePipeline or not RescueProfileApi then
-    return false, "msp_runtime_unavailable"
-  end
-
-  local session = getSession()
-  local rcConfig = getRcConfig(session)
-  
-  -- Update config values in session
-  for k, v in pairs(ui.config) do
-    rcConfig[k] = v
-  end
-
-  return SavePipeline.start({
-    pageId = "flight_tuning_advanced_rescue",
-    profileCheck = { expected = ui.runtime.readProfile, read = Profile and Profile.getActivePidProfile },
-    steps = {
-      {
-        label = "MSP_SET_RESCUE_PROFILE",
-        command = RescueProfileApi.writeCommand,
-        payload = RescueProfileApi.buildWritePayload(rcConfig)
-      }
-    },
-    reboot = false,
-    onSaved = function()
-      ui.dirty = false
-    end,
-    onDone = function(result)
-      if not ui.runtime then return end
-      if result.saved then queueRcRead(true) end
-      if type(ui.runtime.requestRebuild) == "function" then
-        ui.runtime.requestRebuild()
-      end
-    end
-  })
-end
-
-local function getLiveProfile()
-  return Profile and Profile.getActivePidProfile(1) or 1
-end
-
 local function getBaseTitle()
   return pageText(nil, "title", "Rescue")
-end
-
-local function buildSessionSignature()
-  return tostring(getLiveProfile() or "1")
-end
-
-local function ensureLoaded()
-  if ui.loaded then return end
-  loadFromSession()
-  ui.loaded = true
-  ui.dirty = false
-  ui.runtime.lastSessionSignature = buildSessionSignature()
-  ui.baseTitle = getBaseTitle()
-  queueRcRead(false)
 end
 
 local function formatValue(val, spec)
@@ -298,13 +142,13 @@ local function appendDualFieldRow(children, x, y, w, rowLabel, label1, key1, spe
       if rVal > rawMax then rVal = rawMax end
       return math.floor(rVal / stepSize)
     end,
-    set = function(val)
+    set = Reader.setter(ui, RECORD, function(val)
       local rVal = math.floor((tonumber(val) or math.floor(rawMin / stepSize)) * stepSize)
       if rVal < rawMin then rVal = rawMin end
       if rVal > rawMax then rVal = rawMax end
       ui.config[key1] = rVal
       ui.dirty = true
-    end,
+    end),
     display = function(val)
       local rVal = math.floor((tonumber(val) or math.floor(rawMin / stepSize)) * stepSize)
       return formatValue(rVal, spec) .. spec.suffix
@@ -346,13 +190,13 @@ local function appendDualFieldRow(children, x, y, w, rowLabel, label1, key1, spe
         if rVal > rawMaxB then rVal = rawMaxB end
         return math.floor(rVal / stepSizeB)
       end,
-      set = function(val)
+      set = Reader.setter(ui, RECORD, function(val)
         local rVal = math.floor((tonumber(val) or math.floor(rawMinB / stepSizeB)) * stepSizeB)
         if rVal < rawMinB then rVal = rawMinB end
         if rVal > rawMaxB then rVal = rawMaxB end
         ui.config[key2] = rVal
         ui.dirty = true
-      end,
+      end),
       display = function(val)
         local rVal = math.floor((tonumber(val) or math.floor(rawMinB / stepSizeB)) * stepSizeB)
         return formatValue(rVal, specB) .. specB.suffix
@@ -373,17 +217,8 @@ end
 
 function M.wakeup(ctx)
   ensureDeps()
-  ensureLoaded()
-  if type(ctx) == "table" and type(ctx.requestRebuild) == "function" then
-    ui.runtime.requestRebuild = ctx.requestRebuild
-  end
-
-  -- A switch is not read over a pending edit; M.canSave refuses until Reload reads the new profile.
-  -- The signature is taken over only with a read sent under it.
-  local signature = buildSessionSignature()
-  if signature ~= ui.runtime.lastSessionSignature and not ui.dirty and queueRcRead(false) then
-    ui.runtime.lastSessionSignature = signature
-  end
+  if not Reader then return end
+  Reader.wakeup(ui, RECORD, ctx and ctx.requestRebuild)
 end
 
 function M.getHeaderActions()
@@ -395,11 +230,13 @@ function M.getHeaderActions()
   }
 end
 
-function M.build(ctx)
+function M.getViewState(requestRebuild, i18n)
   ensureDeps()
-  ensureLoaded()
-  ui.runtime.requestRebuild = ctx and ctx.requestRebuild or nil
+  if not Reader then return "loading", 0 end
+  return Reader.view(ui, RECORD, requestRebuild, pageText(i18n, "loading_message", "Reading Rescue Settings"), getBaseTitle())
+end
 
+function M.build(ctx)
   local children = ctx.children
   local x = ctx.x
   local y = ctx.y
@@ -407,19 +244,9 @@ function M.build(ctx)
   local h = ctx.h
   local i18n = ctx.i18n
   
-  if ui.loading then
-    LoadingOverlay.append(children, {
-      x = x, y = y, w = w, h = h,
-      title = pageText(i18n, "loading_title", "Loading"),
-      message = pageText(i18n, "loading_message", "Reading Rescue Settings"),
-      progress = ui.progress / 100
-    })
-    return
-  end
-
-  local title = ui.baseTitle or getBaseTitle()
+  local title = getBaseTitle()
   -- The profile the values on screen were read from; a pending edit keeps it after a switch.
-  local profile = ui.runtime.readProfile or getLiveProfile()
+  local profile = Reader.profile(ui, RECORD)
   local displayTitle = string.format("%s #%d", title, profile)
 
   if type(ui.runtime) == "table" and type(ui.runtime.syncHeaderTitle) == "function" then
@@ -440,13 +267,13 @@ function M.build(ctx)
   local modeLabel = pageText(i18n, "mode_enable", "Rescue mode enable")
   modeOptions.helpText = pageText(i18n, "help_p1", "Enables or disables rescue in this profile.")
   modeOptions.helpTitle = modeLabel
-  cursorY = cursorY + Controls.appendRadioSwitch(children, x, cursorY, w, modeLabel, modeVal, function(nextBool)
+  cursorY = cursorY + Controls.appendRadioSwitch(children, x, cursorY, w, modeLabel, modeVal, Reader.setter(ui, RECORD, function(nextBool)
     ui.config.rescue_mode = nextBool and (ui.altHold and 2 or 1) or 0
     ui.dirty = true
     if type(ui.runtime.requestRebuild) == "function" then
       ui.runtime.requestRebuild()
     end
-  end, modeOptions)
+  end), modeOptions)
 
   -- Altitude hold is offered only to a profile that already uses it, as in the Configurator;
   -- its own settings are not on this page.
@@ -454,11 +281,11 @@ function M.build(ctx)
     local altHoldLabel = pageText(i18n, "alt_hold", "Altitude hold")
     altHoldOptions.helpText = pageText(i18n, "help_alt_hold", "Keeps altitude hold enabled; switching it off makes rescue climb instead.")
     altHoldOptions.helpTitle = altHoldLabel
-    cursorY = cursorY + Controls.appendRadioSwitch(children, x, cursorY, w, altHoldLabel, ui.altHold == true, function(nextBool)
+    cursorY = cursorY + Controls.appendRadioSwitch(children, x, cursorY, w, altHoldLabel, ui.altHold == true, Reader.setter(ui, RECORD, function(nextBool)
       ui.altHold = nextBool == true
       ui.config.rescue_mode = ui.altHold and 2 or 1
       ui.dirty = true
-    end, altHoldOptions)
+    end), altHoldOptions)
   end
 
   if modeVal then
@@ -467,10 +294,10 @@ function M.build(ctx)
     local flipUpLabel = pageText(i18n, "flip_upright", "Flip to upright")
     flipUpOptions.helpText = pageText(i18n, "help_p2", "Flips upright if rescue is activated while inverted.")
     flipUpOptions.helpTitle = flipUpLabel
-    cursorY = cursorY + Controls.appendRadioSwitch(children, x, cursorY, w, flipUpLabel, flipUpVal, function(nextBool)
+    cursorY = cursorY + Controls.appendRadioSwitch(children, x, cursorY, w, flipUpLabel, flipUpVal, Reader.setter(ui, RECORD, function(nextBool)
       ui.config.rescue_flip_mode = nextBool and 1 or 0
       ui.dirty = true
-    end, flipUpOptions)
+    end), flipUpOptions)
 
     local collectiveLabel = pageText(i18n, "collective", "Collective")
     local timeLabel = pageText(i18n, "time", "Time")
@@ -524,37 +351,19 @@ end
 -- when it arrives. A profile switch after the read therefore refuses Save until the page has read
 -- the active profile; the second value is the reason the host shows.
 function M.canSave()
-  if ui.runtime == nil or ui.runtime.readComplete ~= true or ui.runtime.readPending then return false end
-  if ui.runtime.readProfile == nil then return false end
-  if getLiveProfile() ~= ui.runtime.readProfile then return false, "profile_changed" end
-  return true
+  if not Reader then return false end
+  return Reader.canSave(ui, RECORD)
 end
 
 function M.onSave(ctx)
-  if not M.canSave() then return false, "loaded_data_missing" end
-  if not SavePipeline then SavePipeline = loadModule("tasks/msp/save_pipeline.lua") end
-  if SavePipeline and SavePipeline.isActive() then return false end
-  local ok, err = queueRcWrite()
-  if not ok then
-    if ctx and type(ctx.reportSave) == "function" then
-      ctx.reportSave({
-        title = pageText(ctx and ctx.i18n, "save_error_title", "Error"),
-        message = tostring(err or "MSP write failed")
-      })
-    end
-    return false
-  end
-  return true
+  local ready, why = M.canSave()
+  if not ready then return false, why or "loaded_data_missing" end
+  return Reader.saveRecord(ui, RECORD)
 end
 
-function M.onReload(ctx)
-  local session = getSession()
-  if session then
-    loadFromSession()
-    ui.dirty = false
-    local signature = buildSessionSignature()
-    if queueRcRead(false) then ui.runtime.lastSessionSignature = signature end
-  end
+function M.onReload()
+  if not Reader then return false end
+  Reader.reload(ui, RECORD)
   return true
 end
 
@@ -565,14 +374,10 @@ function M.onClose()
       resetLoaded = true,
       resetDirty = true
     })
-  end
+  else ui.runtime = nil end
   Controls = nil
   Common = nil
-  MspRuntime = nil
-  RescueProfileApi = nil
-  SavePipeline = nil
-  LoadingOverlay = nil
-  Sensors = nil
+  Reader = nil
   t = nil
 end
 

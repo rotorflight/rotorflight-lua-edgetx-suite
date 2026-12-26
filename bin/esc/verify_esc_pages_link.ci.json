@@ -1,0 +1,9 @@
+{
+  "id": "esc-pages-link",
+  "name": "ESC pages over a lost link",
+  "commands": [
+    "lua5.3 bin/esc/verify_esc_pages_link.lua"
+  ],
+  "step": "Check that an ESC page keeps a change over a short loss of the link and takes no answer of another ESC",
+  "rationale": "A change survives a short loss of the link, and an answer that comes late is never shown or written for the other ESC."
+}

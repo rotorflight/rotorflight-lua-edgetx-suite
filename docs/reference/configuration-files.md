@@ -31,8 +31,10 @@ decoder](background-decoder.md) running:
 ```
 
 That is the name set in the flight controller — the one the *Synchronize Model Name* setting
-puts on the radio's model — and not the name of the radio model. It is written again whenever
-it changes, and not otherwise.
+puts on the radio's model — and not the name of the radio model. When the reported name changes,
+the suite reads the model's file again and stores the name beside the other settings it holds.
+If the file cannot be read, or another writer has changed the stored name since the connection
+read it, the suite leaves the file alone. The next connection reads the current settings first.
 
 **A flight controller that has no name set gets no such line.** The suite does not invent one,
 because a placeholder in the file could not be told apart from a helicopter actually called
@@ -192,10 +194,11 @@ copies your data over by itself on the first start:
   and before the new one was in place, the flights are read from the `.bak` and the next save writes them back.
   Deleting the file and its `.bak`, or *\** on the page, forgets the flights.
 - `flightlog/batteries.cfg` — the [Flight Log](../pages/tools/flight_log.md)'s battery registry, one pack per line,
-  kept by hand or from the page. It is saved the same way as the Tune Advisor's flights, with the previous version kept
+  kept by hand or from the page. `# retired-id=<id>` comments reserve the former IDs of packs deleted or renamed
+  in the editor. Preserve these records when copying or editing the registry. It is saved the same way as the Tune Advisor's flights, with the previous version kept
   as `batteries.cfg.bak`. If a save is cut short after the old file was renamed to `.bak` and before the new one was in
   place, the registry is read from the `.bak` and the next edit or counted flight writes it back. To start an empty
-  registry, delete the file and its .bak. The dashboard's battery prompt reads it a dozen lines per
+  registry and intentionally forget its retirement records, delete the file and its .bak. The dashboard's battery prompt reads it a dozen lines per
   widget call, so a long registry does not hold the dashboard up.
 - 
 eload.req — a few bytes the tool writes when you save, so the dashboard widget, the service

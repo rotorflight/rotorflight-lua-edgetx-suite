@@ -49,5 +49,5 @@ return function(ctx)
     .. "Max Startup Power: shown only from layout 201; sets the upper startup power bound from 1004 to 1300.\n"
     .. "PWM Frequency: shown only on layout 205 or 209 and later; selects 24, 48 or 96 kHz, plus Dynamic from layout 209."
   local message = i18n and i18n.t and i18n.t("app.pages.setup_esc_motors.help_bluejay_general") or fallback
-  return { message = message }
+  return { message = message .. "\n@i18n(app.save.identity_admission_help)@" }
 end

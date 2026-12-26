@@ -18,6 +18,7 @@ local SIGNATURE_LENGTH = 32
 
 local Api = {
   command = 4, -- MSP_BOARD_INFO
+  minimum = 53,
   -- A reply in the shape a board sends it, taken from a Rotorflight Nexus: a unified F7X2
   -- build, so the board identifier is the generic S7X2 and the board is told apart by
   -- board_name and board_design.

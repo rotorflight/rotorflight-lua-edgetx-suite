@@ -58,7 +58,16 @@ _G.rfsuite.utils = { loadScriptUncached = function(path, mode)
   return wrapped
 end }
 local q = { messages = {}, sent = {}, pending = nil }
-function q:add(m) self.messages[#self.messages + 1] = m end
+local link = {up = true, cleaned = true}
+local function linkNow()
+  link.id = _G.rfsuite.session.mcu_id
+  return link
+end
+function q:add(m)
+  m.__for = m.forLink or linkNow()
+  if not m.isWrite then m.__pageReadId = link.id end
+  self.messages[#self.messages + 1] = m
+end
 function q:clear(client)
   local keep = {}
   for _, m in ipairs(self.messages) do
@@ -66,7 +75,12 @@ function q:clear(client)
   end
   self.messages = keep
 end
-local runtime = { getState = function() return { queue = q } end, armedReading = function() return armed, true end }
+local runtime = { getState = function() return { queue = q, link = linkNow(), values = {mcuId = link.id}, lastConnected = _G.rfsuite.session.fblConnected == true, lastArmed = armed } end,
+  linkNow = linkNow, pageLink = linkNow, armedReading = function() return armed, true end }
+dofile("bin/settings_core/page_record_rule.lua")(runtime)
+runtime.pageIdentity = function()
+  return assert(loadfile(ROOT .. "tasks/msp/page_identity.lua"))().new(runtime, runtime.getState())
+end
 local originalLoadScript
 function loadScript(path)
   local relative = string.sub(path, #BASE + 1)
@@ -112,6 +126,10 @@ local defaultRx, rxSweep = fixtures[114], false
 local failCommand, legacy, legacyMixer = nil, false, false
 local function pump()
   local m = table.remove(q.messages,1); if not m then return end
+  if m.sendIf and not m.sendIf(m) then
+    if m.errorHandler then m.errorHandler(m, "withheld") end
+    return
+  end
   q.sent[#q.sent+1] = m
   if m.command==99 then lockDisabled=m.payload[1]==1;fixtures[101]=status() end
   -- The arming block is held in the flight controller's RAM, so a restart ends it.
@@ -732,6 +750,45 @@ check(next(w.holds)==nil,"leaving releases held state")
 for _,j in ipairs(w.bus.jobs) do check(not j.override,"leaving drops unsent override job") end
 local releases = {};for i=firstRelease,#q.sent do local m=q.sent[i];releases[m.command] = true end
 check(releases[193] and releases[191],"servo and mixer OFF acknowledged on leave")
+do
+  local cleanup = world()
+  cleanup:hold("servo",0,400)
+  cleanup:release()
+  local sentBefore, id = #q.sent, _G.rfsuite.session.mcu_id
+  check(cleanup:cleanupLeft()>0,"cleanup queued for the original board")
+  _G.rfsuite.session.mcu_id = id .. "-other"
+  for _=1,20 do pump() end
+  eq(#q.sent,sentBefore,"cleanup sends no OFF to another board")
+  check(cleanup.cleanupFailed and cleanup.needsRelease and cleanup:cleanupLeft()==0,"withheld cleanup remains owed")
+  _G.rfsuite.session.mcu_id = id
+end
+do
+  local trial = world()
+  local mod = api("esc_sensor_trial")
+  trial.bus.apis.esc_sensor_trial = mod
+  trial.trial = {api="esc_sensor_trial"}
+  local before = #q.sent
+  trial:stopTrial()
+  pump()
+  local sent = q.sent[before+1]
+  check(sent and sent.command==mod.command and sent.payload[1]==2,"trial cancellation reaches its controller")
+  trial.trial = {api="esc_sensor_trial"}
+  trial:stopTrial()
+  local id = _G.rfsuite.session.mcu_id
+  _G.rfsuite.session.mcu_id = id .. "-other"
+  pump()
+  eq(#q.sent,before+1,"trial cancellation is withheld from another controller")
+  _G.rfsuite.session.mcu_id = id
+  -- The link is back and has not been read yet: the end is refused, and the log says so.
+  local link, log, warned = linkNow(), trial.log, nil
+  link.cleaned = false
+  trial.log = function(_, level, fmt, ...) if level=="warn" then warned = string.format(fmt, ...) end end
+  trial.trial = {api="esc_sensor_trial"}
+  trial:stopTrial()
+  link.cleaned, trial.log = true, log
+  check(warned and string.find(warned,"esc_sensor_trial",1,true) and string.find(warned,"read_required",1,true),"a refused trial cancellation is logged")
+  check(not trial.needsRelease and trial.trial==nil,"and nothing is owed for it")
+end
 -- An API version of 12.10 without #541 must use persistent three-byte writes.
 legacy=true
 local old=world();check(not old.timed,"12.10 without timeouts is detected")

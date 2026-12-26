@@ -35,8 +35,7 @@ Read-only while the model is armed.
 - Choosing *FBUS* or *CRSF* turns *Auto-baud* and *Auto-config* off, as neither opens a GPS port.
 - [CRSF Sensors](../tools/diagnostics/crsf_sensors.md) shows what a CRSF sensor sends, whichever
   protocol is set here.
-- **Save stores the settings and restarts the flight controller**; see
-  [Saving configuration](../../reference/saving.md).
+- **Save stores the settings and restarts the flight controller.** Save requires complete Feature and GPS configuration reads from the same flight controller on this visit. If its identity became known only after the reads, use Reload before saving. A verified restart refreshes the GPS configuration. See [Saving configuration](../../reference/saving.md).
 - A flight controller firmware built without GPS support has nothing to set: the page says so.
 
 ## Related

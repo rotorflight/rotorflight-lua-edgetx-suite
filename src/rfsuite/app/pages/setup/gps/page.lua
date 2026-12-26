@@ -13,13 +13,9 @@ local Palette = _G.rfsuite and _G.rfsuite.palette or (_G.rfsuite and _G.rfsuite.
 
 local Controls = nil
 local Common = nil
-local MspRuntime = nil
-local GpsConfigApi = nil
-local FeatureConfigApi = nil
 local ApiVersion = nil
-local LoadingOverlay = nil
-local SavePipeline = nil
 local Log = nil
+local Reader = nil
 local t = nil
 
 local LOG_TAG = "rfsuite.gps"
@@ -36,32 +32,13 @@ local PROVIDER_CRSF = 4
 -- CRSF is offered from this MSP API version, and whatever the version to an FC that stores it.
 local CRSF_MIN_API = { 12, 0, 10 }
 
-local function newRuntime()
-  return {
-    readPending = false,
-    requestRebuild = nil,
-    lastSessionSignature = nil
-  }
-end
-
 local ui = {
-  loaded = false,
   dirty = false,
-  config = {
-    provider = PROVIDER_NMEA,
-    sbas_mode = 0,
-    auto_config = 1,
-    auto_baud = 1,
-    set_home_point_once = 0,
-    ublox_use_galileo = 0
-  },
+  config = {},
   featureEnabled = nil,
-  readFailed = false,
-  unsupported = false,
-  runtime = newRuntime(),
+  runtime = {},
   loading = false,
-  progress = 0,
-  baseTitle = nil
+  progress = 0
 }
 
 local function getSession()
@@ -72,16 +49,13 @@ end
 local function ensureDeps()
   if not Common then Common = loadModule("app/pages/settings/common.lua") end
   if not Controls then Controls = loadModule("ui/controls.lua") end
-  if not MspRuntime then MspRuntime = loadModule("tasks/msp/runtime.lua") end
-  if not GpsConfigApi then GpsConfigApi = loadModule("tasks/msp/api/gps_config.lua") end
-  if not FeatureConfigApi then FeatureConfigApi = loadModule("tasks/msp/api/feature_config.lua") end
+  if not Reader then Reader = (_G.rfsuite.require or loadModule)("lib/settings_core/record_reader.lua") end
   if not ApiVersion then ApiVersion = loadModule("lib/api_version.lua") end
-  if not LoadingOverlay then LoadingOverlay = loadModule("ui/loading_overlay.lua") end
   if Log == nil then Log = (_G.rfsuite and _G.rfsuite.require or loadModule)("lib/log.lua") or false end
   if not t then t = Common and Common.pageT("setup_gps") or nil end
 
   if type(ui.runtime) ~= "table" then
-    ui.runtime = newRuntime()
+    ui.runtime = {}
   end
 end
 
@@ -105,207 +79,24 @@ local function opensNoSerialPort(provider)
   return provider == PROVIDER_FBUS or provider == PROVIDER_CRSF
 end
 
-local function getGpsConfig(session)
-  if type(session) ~= "table" then return nil end
-  if type(session.setup_gps) ~= "table" then
-    session.setup_gps = {}
-  end
-  return session.setup_gps
-end
-
-local function loadFromSession()
-  local session = getSession()
-  local gpsConfig = getGpsConfig(session)
-  if not gpsConfig then return end
-  ui.config.provider = tonumber(gpsConfig.provider) or PROVIDER_NMEA
-  ui.config.sbas_mode = tonumber(gpsConfig.sbas_mode) or 0
-  ui.config.auto_config = tonumber(gpsConfig.auto_config) or 1
-  ui.config.auto_baud = tonumber(gpsConfig.auto_baud) or 1
-  ui.config.set_home_point_once = tonumber(gpsConfig.set_home_point_once) or 0
-  ui.config.ublox_use_galileo = tonumber(gpsConfig.ublox_use_galileo) or 0
-end
-
-local function syncToSession()
-  local session = getSession()
-  local gpsConfig = getGpsConfig(session)
-  if not gpsConfig then return end
-  gpsConfig.provider = ui.config.provider
-  gpsConfig.sbas_mode = ui.config.sbas_mode
-  gpsConfig.auto_config = ui.config.auto_config
-  gpsConfig.auto_baud = ui.config.auto_baud
-  gpsConfig.set_home_point_once = ui.config.set_home_point_once
-  gpsConfig.ublox_use_galileo = ui.config.ublox_use_galileo
-end
-
--- `unsupported` only for an error reply to GPS_CONFIG: that is how a firmware built without GPS
--- answers it. A read that timed out, was cleared or could not be parsed says nothing about the
--- firmware, and is shown as a failed read the pilot can retry with Reload.
-local function finishRead(failed, unsupported)
-  ui.runtime.readPending = false
-  ui.loading = false
-  ui.readFailed = failed == true
-  ui.unsupported = failed == true and unsupported == true
-  if not failed then
-    ui.dirty = false
-    ui.progress = 100
-  end
-  if type(ui.runtime.requestRebuild) == "function" then
-    ui.runtime.requestRebuild()
-  end
-end
-
-local function queueGpsRead(isAutoReload)
-  if ui.runtime.readPending then return false, "read_pending" end
-  if not MspRuntime or not GpsConfigApi or not FeatureConfigApi or type(MspRuntime.getState) ~= "function" then
-    return false, "msp_runtime_unavailable"
-  end
-
-  local mspState = MspRuntime.getState()
-  local queue = mspState and mspState.queue
-  if not queue or type(queue.add) ~= "function" then
-    return false, "msp_queue_unavailable"
-  end
-
-  ui.runtime.readPending = true
-  if not isAutoReload then
-    ui.loading = true
-    ui.progress = 0
-    if type(ui.runtime.requestRebuild) == "function" then
-      ui.runtime.requestRebuild()
-    end
-  end
-
-  -- Step 1: FEATURE_CONFIG. These settings are writable whatever the feature bit says, but the
-  -- receiver is only driven when the feature is on, so a page that stays silent about it lets
-  -- a pilot pick a protocol and then watch nothing happen. This read decides one notice line.
-  queue:add({
-    command = FeatureConfigApi.command,
-    simulatorResponse = FeatureConfigApi.simulatorResponse,
-    processReply = function(_, buf)
-      local parsedFeat = FeatureConfigApi.parse(buf)
-      if parsedFeat then
-        local features = tonumber(parsedFeat.enabledFeatures) or 0
-        ui.featureEnabled = ((features >> FEATURE_BIT_GPS) & 1) == 1
-      else
-        ui.featureEnabled = nil
-      end
-
-      -- Step 2: GPS_CONFIG. A firmware built without GPS support answers this with an error
-      -- reply, which the queue gives up as "refused": the page has nothing to show and nothing
-      -- to write, so it says so instead of drawing defaults that would be saved as real values.
-      queue:add({
-        command = GpsConfigApi.command,
-        simulatorResponse = GpsConfigApi.simulatorResponse,
-        processReply = function(_, gpsBuf)
-          local parsed = GpsConfigApi.parse(gpsBuf)
-          if not parsed then
-            finishRead(true)
-            return
-          end
-
-          ui.config.provider = tonumber(parsed.provider) or PROVIDER_NMEA
-          ui.config.sbas_mode = tonumber(parsed.sbas_mode) or 0
-          ui.config.auto_config = tonumber(parsed.auto_config) or 0
-          ui.config.auto_baud = tonumber(parsed.auto_baud) or 0
-          ui.config.set_home_point_once = tonumber(parsed.set_home_point_once) or 0
-          ui.config.ublox_use_galileo = tonumber(parsed.ublox_use_galileo) or 0
-
-          logf("debug", "read provider %s", tostring(ui.config.provider))
-          syncToSession()
-          finishRead(false)
-        end,
-        errorHandler = function(_, reason)
-          finishRead(true, reason == "refused")
-        end
-      })
-    end,
-    errorHandler = function()
-      finishRead(true)
-    end
-  })
-
-  return true, nil
-end
-
-local function queueGpsWrite()
-  if not SavePipeline then SavePipeline = loadModule("tasks/msp/save_pipeline.lua") end
-  if not SavePipeline or not GpsConfigApi then
-    return false, "msp_runtime_unavailable"
-  end
-
-  return SavePipeline.start({
-    pageId = "setup_gps",
-    steps = {
-      {
-        label = "MSP_SET_GPS_CONFIG",
-        command = GpsConfigApi.writeCommand,
-        payload = GpsConfigApi.buildWritePayload({
-          provider = ui.config.provider,
-          sbas_mode = ui.config.sbas_mode,
-          auto_config = ui.config.auto_config,
-          auto_baud = ui.config.auto_baud,
-          set_home_point_once = ui.config.set_home_point_once,
-          ublox_use_galileo = ui.config.ublox_use_galileo
-        })
-      }
-    },
-    -- The receiver is opened and configured while the serial port is brought up, so a changed
-    -- protocol or baud policy does not take effect until the board restarts.
-    reboot = true,
-    invalidateSessionKeys = { "setup_gps" },
-    onSaved = function()
-      ui.dirty = false
-    end,
-    onDone = function(result)
-      if result.status ~= "done" then
-        ui.dirty = true
-      end
-      if ui.runtime and type(ui.runtime.requestRebuild) == "function" then
-        ui.runtime.requestRebuild()
-      end
-    end
-  })
-end
-
-local function buildSessionSignature()
-  return "1" -- static, global page
-end
-
-local function getBaseTitle()
-  return pageText(nil, "title", "GPS")
-end
-
-local function ensureLoaded()
-  if ui.loaded then return end
-  -- A save whose overlay was dismissed finished without a screen. Its outcome was held back
-  -- rather than raised over whatever page the user went to; claim it now that this one is open.
-  if not SavePipeline then SavePipeline = loadModule("tasks/msp/save_pipeline.lua") end
-  if SavePipeline and type(SavePipeline.takeResult) == "function" then
-    SavePipeline.takeResult("setup_gps")
-  end
-  loadFromSession()
-  ui.loaded = true
-  ui.dirty = false
-  ui.readFailed = false
-  ui.unsupported = false
-  ui.featureEnabled = nil
-  ui.runtime.lastSessionSignature = buildSessionSignature()
-  ui.baseTitle = getBaseTitle()
-  queueGpsRead(false)
-end
+local RECORD = {
+  key = "setup_gps",
+  pageId = "setup_gps",
+  record = "gps_config",
+  -- A firmware built without GPS refuses the second read.
+  reads = { { api = "feature_config" }, { api = "gps_config", refused = "unsupported" } },
+  apply = function(ui, records)
+    if records.gps_config == "unsupported" then return false, records.gps_config end
+    ui.featureEnabled = ((records.feature_config.enabledFeatures >> FEATURE_BIT_GPS) & 1) == 1
+    logf("debug", "read provider %s", tostring(records.gps_config.provider))
+    return records.gps_config
+  end,
+}
 
 function M.wakeup(ctx)
   ensureDeps()
-  ensureLoaded()
-  if type(ctx) == "table" and type(ctx.requestRebuild) == "function" then
-    ui.runtime.requestRebuild = ctx.requestRebuild
-  end
-
-  local signature = buildSessionSignature()
-  if signature ~= ui.runtime.lastSessionSignature then
-    ui.runtime.lastSessionSignature = signature
-    queueGpsRead(false)
-  end
+  if not Reader then return end
+  Reader.wakeup(ui, RECORD, ctx and ctx.requestRebuild)
 end
 
 function M.getHeaderActions()
@@ -367,12 +158,18 @@ local function appendNotice(children, x, y, w, text)
   }
 end
 
-function M.build(ctx)
+function M.getViewState(requestRebuild, i18n)
   ensureDeps()
-  ensureLoaded()
+  if not Reader then return "loading", 0 end
+  return Reader.view(ui, RECORD, requestRebuild, pageText(i18n, "loading_message", "Reading GPS configuration"), pageText(i18n, "title", "GPS"))
+end
 
-  ui.runtime.requestRebuild = ctx and ctx.requestRebuild or nil
-
+function M.build(ctx)
+  if not Common or not Controls then return end
+  local visit, token = ui.runtime, ui.runtime.readToken
+  local function canEdit()
+    return Reader ~= nil and Reader.canEdit(ui, RECORD, visit, token)
+  end
   local children = ctx.children
   local x = ctx.x
   local y = ctx.y
@@ -380,17 +177,7 @@ function M.build(ctx)
   local h = ctx.h
   local i18n = ctx.i18n
 
-  if ui.loading then
-    LoadingOverlay.append(children, {
-      x = x, y = y, w = w, h = h,
-      title = pageText(i18n, "loading_title", "Loading"),
-      message = pageText(i18n, "loading_message", "Reading GPS configuration"),
-      progress = ui.progress / 100
-    })
-    return
-  end
-
-  local displayTitle = ui.baseTitle or getBaseTitle()
+  local displayTitle = pageText(nil, "title", "GPS")
 
   if type(ui.runtime) == "table" and type(ui.runtime.syncHeaderTitle) == "function" then
     ui.runtime.syncHeaderTitle(displayTitle, M.getHeaderActions())
@@ -404,14 +191,9 @@ function M.build(ctx)
 
   cursorY = cursorY + 10
 
-  if ui.unsupported then
+  if ui.runtime.nothingToSave then
     appendNotice(children, x + 10, cursorY, w - 20,
       pageText(i18n, "unsupported", "This flight controller firmware was built without GPS support."))
-    return
-  end
-
-  if ui.readFailed then
-    Common.appendReadFailedNotice(children, x, cursorY, w)
     return
   end
 
@@ -433,6 +215,7 @@ function M.build(ctx)
     getProviderOptions(),
     ui.config.provider,
     function(newVal)
+      if not canEdit() then return end
       if ui.config.provider ~= newVal then
         ui.config.provider = newVal
         logf("trace", "provider set to %s", tostring(newVal))
@@ -459,6 +242,7 @@ function M.build(ctx)
       label,
       function() return (ui.config.auto_baud or 0) ~= 0 end,
       function(newVal)
+      if not canEdit() then return end
         local nextVal = newVal and 1 or 0
         if ui.config.auto_baud ~= nextVal then
           ui.config.auto_baud = nextVal
@@ -480,6 +264,7 @@ function M.build(ctx)
       label,
       function() return (ui.config.auto_config or 0) ~= 0 end,
       function(newVal)
+      if not canEdit() then return end
         local nextVal = newVal and 1 or 0
         if ui.config.auto_config ~= nextVal then
           ui.config.auto_config = nextVal
@@ -507,6 +292,7 @@ function M.build(ctx)
       getSbasOptions(i18n),
       ui.config.sbas_mode,
       function(newVal)
+      if not canEdit() then return end
         if ui.config.sbas_mode ~= newVal then
           ui.config.sbas_mode = newVal
           markDirty()
@@ -526,6 +312,7 @@ function M.build(ctx)
       label,
       function() return (ui.config.ublox_use_galileo or 0) ~= 0 end,
       function(newVal)
+      if not canEdit() then return end
         local nextVal = newVal and 1 or 0
         if ui.config.ublox_use_galileo ~= nextVal then
           ui.config.ublox_use_galileo = nextVal
@@ -548,6 +335,7 @@ function M.build(ctx)
     label,
     function() return (ui.config.set_home_point_once or 0) ~= 0 end,
     function(newVal)
+      if not canEdit() then return end
       local nextVal = newVal and 1 or 0
       if ui.config.set_home_point_once ~= nextVal then
         ui.config.set_home_point_once = nextVal
@@ -567,45 +355,22 @@ end
 -- Save waits for the visit's read: until it has answered, the fields hold the page's starting
 -- values, not the board's. A read that failed is refused in onSave, with the reason.
 function M.canSave()
-  return not (ui.runtime and ui.runtime.readPending)
+  if not Reader then return false end
+  local ready, why = Reader.canSave(ui, RECORD)
+  if why == "unsupported" then why = pageText(nil, "unsupported", "This flight controller firmware was built without GPS support.") end
+  return ready, why
 end
 
-function M.onSave(ctx)
-  if ui.readFailed then
-    if ctx and type(ctx.reportSave) == "function" then
-      local message = "@i18n(app.read_failed)@"
-      if ui.unsupported then
-        message = pageText(ctx and ctx.i18n, "unsupported",
-          "This flight controller firmware was built without GPS support.")
-      end
-      ctx.reportSave({
-        title = pageText(ctx and ctx.i18n, "save_error_title", "Error"),
-        message = message
-      })
-    end
-    return false
-  end
-
-  local ok, err = queueGpsWrite()
-  if not ok then
-    if ctx and type(ctx.reportSave) == "function" then
-      ctx.reportSave({
-        title = pageText(ctx and ctx.i18n, "save_error_title", "Error"),
-        message = tostring(err or "MSP write failed")
-      })
-    end
-    return false
-  end
-
-  -- Nothing has reached EEPROM yet: the first step has only been queued. The outcome is
-  -- reported once, from whichever step of the pipeline ends the chain.
-  return true
+function M.onSave()
+  local ready, why = M.canSave()
+  if not ready then return false, why or "loaded_data_missing" end
+  -- The receiver is opened and configured while the serial port is brought up, so a changed protocol or baud policy takes
+  -- effect only with a restart.
+  return Reader.saveRecord(ui, RECORD, nil, true)
 end
 
 function M.onReload()
-  loadFromSession()
-  ui.dirty = false
-  queueGpsRead(false)
+  Reader.reload(ui, RECORD)
   return true
 end
 
@@ -624,19 +389,13 @@ function M.onClose()
       resetDirty = true
     })
   end
-  ui.readFailed = false
-  ui.unsupported = false
   ui.featureEnabled = nil
   ui.crsfSeen = nil
   Controls = nil
   Common = nil
-  MspRuntime = nil
-  GpsConfigApi = nil
-  FeatureConfigApi = nil
   ApiVersion = nil
-  LoadingOverlay = nil
-  SavePipeline = nil
   Log = nil
+  Reader = nil
   t = nil
 end
 

@@ -5,7 +5,7 @@
 --
 -- 1. The flight timer. lib/audio.lua reads a model file without `flighttime` as 0 and announces
 --    nothing. The page used to show 5:00 for such a file, and saving the page untouched then
---    switched on a 5:00 callout the pilot had never set. The page must show Off, keep 0 on an
+--    switched on a 5:00 callout the pilot had never set. The page must show Off, keep the timer absent on an
 --    untouched save, and still show and keep a stored time.
 -- 2. The receiver voltage alert. With the alert type set to RX and no value stored, the radio
 --    must judge against the 7.5 V the page shows and saves, not 7.4 V.
@@ -69,9 +69,9 @@ end
 -- the value it holds, and the flighttime an untouched Save stores.
 -- `reuse` hands in a module already opened and closed, as app/pages/init.lua keeps it.
 local function openPage(battery, pageSource, reuse)
-  rfsuite = { session = { modelPreferences = { battery = battery } }, palette = {} }
+  rfsuite = { session = { mcu_id = "A1", modelPreferences = { battery = battery } }, palette = {} }
   rfsuite.paths = dofile(SUITE .. "/lib/paths.lua")
-  local saved
+  local saved, attempts = battery, 0
   local rows = {}
   -- The page's close hook runs the real settings/common.lua resetPageState, as in the tool.
   local realCommon = assert(loadfile(SUITE .. "/app/pages/settings/common.lua"))()
@@ -87,18 +87,22 @@ local function openPage(battery, pageSource, reuse)
   local modules = {
     ["app/pages/settings/common.lua"] = {
       pageT = function() return function(_, _, fallback) return fallback end end,
-      resetPageState = realCommon.resetPageState
+      resetPageState = realCommon.resetPageState,
+      modelTarget = realCommon.modelTarget
     },
+    ["lib/settings_core/model_target.lua"] = dofile(SUITE .. "/lib/settings_core/model_target.lua"),
     ["ui/controls.lua"] = controls,
-    ["app/pages/setup/power/model_preferences.lua"] = {
-      save = function(session)
-        saved = {}
-        for k, v in pairs(session.modelPreferences.battery) do saved[k] = v end
+    ["lib/settings_core/model_page_changes.lua"] = {
+      capture = function(session) return { id = session.mcu_id } end,
+      link = function() return {} end,
+      save = function(_, _, changes)
+        attempts = attempts + #changes
         return true
       end
     },
     ["lib/log.lua"] = { emit = function() end }
   }
+  modules["lib/settings_core/model_page_target.lua"] = modules["lib/settings_core/model_page_changes.lua"]
   loadScript = function(path)
     local relative = string.match(path, "^/SCRIPTS/RFSUITE/core/(.+)$")
     local mod = modules[relative]
@@ -119,7 +123,7 @@ local function openPage(battery, pageSource, reuse)
   local shown = timer.display(value)
   page.onSave({})
   page.onClose()
-  return shown, value, saved and saved.flighttime, page
+  return shown, value, saved.flighttime, page, attempts
 end
 
 local function pageChecks(pageSource)
@@ -131,10 +135,10 @@ local function pageChecks(pageSource)
       check(label, ok, detail)
     end
   end
-  local shown, value, stored = openPage({}, pageSource)
+  local shown, value, stored, _, attempts = openPage({}, pageSource)
   c("no flighttime stored: the Timer row shows OFF", shown == "OFF", "shown " .. tostring(shown))
   c("no flighttime stored: the Timer row holds 0", value == 0, "holds " .. tostring(value))
-  c("no flighttime stored: an untouched save stores 0, no callout", stored == 0, "stored " .. tostring(stored))
+  c("no flighttime stored: untouched Save leaves the timer absent and writes no scalar", stored == nil and attempts == 0, "stored " .. tostring(stored))
 
   shown, value, stored = openPage({ flighttime = 300 }, pageSource)
   c("flighttime 300 stored: the Timer row shows 5:00", shown == "5:00", "shown " .. tostring(shown))
@@ -375,7 +379,7 @@ end
 -- keeps it: mcu_id and modelPreferences are nil until the id was read, and a fresh table of settings
 -- is put in place when it was.
 local function drivePage(pageSource)
-  local d = { rows = {}, saves = {}, reports = {}, rebuilds = 0, session = {} }
+  local d = { rows = {}, files = {}, saves = {}, reports = {}, rebuilds = 0, session = {}, link = {} }
   rfsuite = { session = d.session, palette = {} }
   rfsuite.paths = dofile(SUITE .. "/lib/paths.lua")
   local realCommon = assert(loadfile(SUITE .. "/app/pages/settings/common.lua"))()
@@ -383,8 +387,10 @@ local function drivePage(pageSource)
     ["app/pages/settings/common.lua"] = {
       pageT = function() return function(_, _, fallback) return fallback end end,
       resetPageState = realCommon.resetPageState,
-      saveFailureReason = realCommon.saveFailureReason
+      saveFailureReason = realCommon.saveFailureReason,
+      modelTarget = realCommon.modelTarget
     },
+    ["lib/settings_core/model_target.lua"] = dofile(SUITE .. "/lib/settings_core/model_target.lua"),
     ["ui/controls.lua"] = {
       STATIC_SECTION_H = 20,
       appendStaticSectionHeader = function() end,
@@ -399,20 +405,39 @@ local function drivePage(pageSource)
         return 30
       end
     },
-    -- What the real one does with a session: no id, no write.
-    ["app/pages/setup/power/model_preferences.lua"] = {
-      resolveMcuId = function(session) return session.mcu_id end,
-      save = function(session)
-        if session.mcu_id == nil then return false, "missing_mcu_id" end
+    -- An independent card file and the accepted scalar baseline, as ModelPageChanges uses them.
+    ["lib/settings_core/model_page_changes.lua"] = {
+      link = function() return d.link end,
+      capture = function(session)
+        if not session.mcu_id or not session.modelPreferences or session.modelPreferences.loadError then return nil end
+        local baseline = {}
+        for k, v in pairs(session.modelPreferences.battery) do baseline[k] = v end
+        return { id = session.mcu_id, baseline = baseline }
+      end,
+      save = function(session, edit, changes)
+        if not edit then return false, "unread" end
+        if edit.id ~= session.mcu_id then return false, "model_changed" end
         local file = {}
-        for k, v in pairs(session.modelPreferences.battery) do file[k] = v end
+        for k, v in pairs(d.files[edit.id]) do file[k] = v end
+        for _, change in ipairs(changes) do
+          if file[change.key] ~= edit.baseline[change.key] then return false, "model_changed" end
+          file[change.key] = change.value
+        end
+        if #changes == 0 then return true, "unchanged" end
         d.saves[#d.saves + 1] = { board = session.mcu_id, file = file }
-        if d.stopAfterWrite then d.stopAfterWrite = nil error("CPU limit (simulated)") end
         if d.failWrites then return false, "io" end
+        d.files[edit.id] = file
+        if d.stopAfterWrite then
+          d.stopAfterWrite = nil
+          session.modelPreferences.loadError = "write pending"
+          error("CPU limit (simulated)")
+        end
+        session.modelPreferences = { battery = file }
         return true
       end
     }
   }
+  modules["lib/settings_core/model_page_target.lua"] = modules["lib/settings_core/model_page_changes.lua"]
   loadScript = function(path)
     local relative = string.match(path, "^/SCRIPTS/RFSUITE/core/(.+)$")
     local mod = modules[relative]
@@ -435,10 +460,12 @@ local function drivePage(pageSource)
   function d.identify(id, battery)
     d.session.mcu_id = id
     d.session.modelPreferences = { battery = battery, dashboard = {} }
+    if not d.files[id] then d.files[id] = battery end
   end
   function d.linkLost()
     d.session.mcu_id = nil
     d.session.modelPreferences = nil
+    d.link = {}
   end
   function d.save()
     d.last = nil
@@ -446,6 +473,7 @@ local function drivePage(pageSource)
     d.answer = page.onSave({ reportSave = function(outcome) d.last = outcome end })
     return #d.saves > n and d.saves[#d.saves] or nil
   end
+  assert(loadfile("bin/settings_core/page_host.lua"))()(page)
   d.dirty = page.hasUnsavedChanges
   d.close = page.onClose
   d.reload = page.onReload
@@ -567,7 +595,7 @@ local function lateIdChecks(pageSource)
     end
     local s = d.save()
     c("another one answers, " .. (seen and "the page saw it" or "Save came first") .. ": its file keeps its own values",
-      s ~= nil and s.board == "B" and stored(s, "flighttime") == 90 and stored(s, "alert_type") == 2,
+      s == nil and d.answer == true and d.files.B.flighttime == 90 and d.files.B.alert_type == 2,
       tostring(stored(s, "flighttime")) .. " and " .. tostring(stored(s, "alert_type")))
   end
 
@@ -642,6 +670,7 @@ local function lateIdChecks(pageSource)
     local d = drivePage(pageSource)
     d.identify("A", {})
     d.session.modelPreferences.loadError = "CPU limit (simulated)"
+    d.files.A = { flighttime = 300, alert_type = 0, rxalertvalue = 80 }
     d.build()
     d.pass()
     d.rows["Alert Type"].set(1)
@@ -684,7 +713,7 @@ local function lateIdChecks(pageSource)
       tostring(d.rows["Alert Type"].get()) .. " and " .. tostring(d.rows["RX Voltage Alert"].get()))
     d.rows["Timer"].set(120)
     local s = d.save()
-    c("Reload: and is not saved later", stored(s, "alert_type") == 0 and stored(s, "flighttime") == 120, stored(s, "alert_type"))
+    c("Reload: and is not saved later", stored(s, "alert_type") == nil and stored(s, "flighttime") == 120, stored(s, "alert_type"))
   end
 
   -- Stopped as the widget's instruction limit stops it: in the first read, after the write, in the close.
@@ -722,16 +751,16 @@ local function lateIdChecks(pageSource)
     d.identify("A", { flighttime = 120, alert_type = 2, rxalertvalue = 65 })
     d.pass()
     local s = d.save()
-    c("a save stopped after the write: it was stopped (control)", through == false and d.saves[1].file.rxalertvalue == 75)
-    c("a save stopped after the write, then an older copy: the next one keeps what was written",
-      stored(s, "rxalertvalue") == 75 and stored(s, "flighttime") == 200, stored(s, "rxalertvalue"))
+    c("a save stopped after the write: it was stopped (control)", through == false and d.saves[1].file.rxalertvalue == nil and d.files.A.flighttime == 180)
+    c("a save stopped after the write, then an older copy: the conflicting retry keeps the actual file",
+      s == nil and d.answer == false and d.files.A.flighttime == 180 and d.files.A.rxalertvalue == nil, stored(s, "rxalertvalue"))
   end
   -- Stopped anywhere while it hands the settings to the announcements: they see the old ones or the new
   -- ones, never a type with the other one's levels.
   for _, start in ipairs({ { flighttime = 300, alert_type = 1, becalertvalue = 74, rxalertvalue = 74, smartfuel_source = 2 }, {} }) do
     local tag = start.alert_type and "BEC to RX" or "nothing stored, RX"
     local stops, mixed, through, kept = 0, 0, false, nil
-    for line = 1, 200 do
+    for line = 1, 600 do
       local d = drivePage(pageSource)
       local file = {}
       for k, v in pairs(start) do file[k] = v end
@@ -741,7 +770,6 @@ local function lateIdChecks(pageSource)
       if start.alert_type then d.rows["BEC Voltage Alert"].set(76) end
       d.rows["Timer"].set(45)
       d.rows["Alert Type"].set(2)
-      local live = d.session.modelPreferences
       local n, ok = 0, nil
       ok = pcall(function()
         debug.sethook(function()
@@ -751,9 +779,9 @@ local function lateIdChecks(pageSource)
         d.save()
         debug.sethook()
       end)
-      local b = live.battery
+      local b = d.session.modelPreferences.battery
       local old = b.alert_type == start.alert_type and b.flighttime == start.flighttime and b.becalertvalue == start.becalertvalue and b.rxalertvalue == start.rxalertvalue
-      local new = b.alert_type == 2 and b.flighttime == 45 and b.becalertvalue == (start.alert_type and 76 or 65) and b.rxalertvalue == (start.alert_type and 74 or 75)
+      local new = b.alert_type == 2 and b.flighttime == 45 and b.becalertvalue == (start.alert_type and 76 or nil) and b.rxalertvalue == (start.alert_type and 74 or nil)
       if not old and not new then mixed = mixed + 1 end
       if ok then through, kept = true, b.smartfuel_source break end
       stops = stops + 1
@@ -817,7 +845,7 @@ local function lateIdChecks(pageSource)
   -- The pass that sees the other board is stopped at any line, and the first one is back on the next.
   do
     local stops, stuck, passedOff, through = 0, 0, 0, false
-    for line = 1, 300 do
+    for line = 1, 600 do
       local d = drivePage(pageSource)
       d.identify("A", { flighttime = 300, alert_type = 0 })
       d.build()
@@ -871,7 +899,7 @@ local function lateIdChecks(pageSource)
     d.build()
     local s = d.save()
     c("a close that was stopped: the close was stopped (control)", closed == false)
-    c("a close that was stopped: the next one keeps its own time", stored(s, "flighttime") == 90, stored(s, "flighttime"))
+    c("a close that was stopped: the next one keeps its own time", s == nil and d.answer == true and d.files.B.flighttime == 90, stored(s, "flighttime"))
   end
 
   do
@@ -910,7 +938,7 @@ end
 do
   -- The page as it was: nothing stored is looked at while a change waits.
   local src = readFile(PAGE_PATH)
-  local old = mutate(src, "if ui.dirty and ui.config.read then return end", "if ui.dirty then return end", 1)
+  local old = mutate(src, "if isEdited() and ui.config.read and not otherBoard then return end", "if isEdited() then return end", 1)
   local bad = lateIdChecks(old)
   check("a page that ignores the stored values while a change waits fails the late-id checks", bad >= 8, bad .. " check(s) failed")
 end

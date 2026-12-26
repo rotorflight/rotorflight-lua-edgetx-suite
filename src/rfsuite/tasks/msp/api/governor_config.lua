@@ -2,6 +2,7 @@
 
 local Api = {
   command = 142,
+  minimum = 42,
   writeCommand = 143,
   simulatorResponse = {
     -- matches Rotorflight Ethos >=12.0.9 layout (values from source)
@@ -53,8 +54,8 @@ end
 
 function Api.parse(buf)
   if type(buf) ~= "table" then return nil end
-  -- minimal expected length for the >=12.0.9 layout
-  if #buf < 36 then return nil end
+  -- The >=12.0.9 layout contains all nine bypass throttle curve bytes.
+  if #buf < 42 then return nil end
   local i = 1
   local out = {}
   out.gov_mode = tonumber(buf[i]); i = i + 1

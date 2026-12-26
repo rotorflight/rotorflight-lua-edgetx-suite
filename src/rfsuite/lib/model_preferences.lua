@@ -33,12 +33,12 @@ local function trim(s)
   return asString
 end
 
-local function loadConfigStore()
+local function loadModule(path)
   if _G.rfsuite and _G.rfsuite.require then
-    return _G.rfsuite.require("lib/config_store.lua")
+    return _G.rfsuite.require(path)
   end
   local mode = (_G.rfsuite and _G.rfsuite.loadMode) or "bt"
-  local chunk = loadScript(_G.rfsuite.paths.core .. "/lib/config_store.lua", mode)
+  local chunk = loadScript(_G.rfsuite.paths.core .. "/" .. path, mode)
   if not chunk then return nil end
   local ok, mod = pcall(chunk)
   if ok and type(mod) == "table" then return mod end
@@ -125,8 +125,16 @@ local MODEL_SCHEMA = {
 -- and drops the rest.
 M.MODEL_SCHEMA = MODEL_SCHEMA
 
-local ConfigStore = loadConfigStore()
-local store = ConfigStore and ConfigStore.new({ name = "model preferences", schema = MODEL_SCHEMA })
+-- Asked for again where it could not be loaded, as in lib/preferences.lua.
+local ConfigStore, store
+local function getStore()
+  if not store then
+    ConfigStore = loadModule("lib/config_store.lua")
+    store = ConfigStore and ConfigStore.new({ name = "model preferences", schema = MODEL_SCHEMA })
+  end
+  return store
+end
+getStore()
 
 local function fileExists(path)
   local f = io.open(path, "r")
@@ -321,10 +329,13 @@ end
 --- instruction count, which a write is as likely to land in the middle of as a parse. A widget
 --- therefore answers with what the card holds and leaves settling the file to the next tool
 --- session -- which changes no value, because the declared defaults fill the gaps either way.
-function M.loadByMcuId(mcuId, force)
+---
+--- `readOnly`: nothing on the card is touched, no file is brought across, completed or given its name. An unfinished
+--- save is read as it stands, and the next write gives it its name (readAgain below).
+function M.loadByMcuId(mcuId, force, readOnly)
   local safeId = normalizeMcuId(mcuId)
   if not safeId then return nil, nil end
-  if not store then return nil, nil end
+  if not getStore() then return nil, nil end
 
   local roots = orderedRoots(safeId)
   -- What the roots without a store say: whether the card holds one it did not give (Store:load, info.unread),
@@ -335,24 +346,33 @@ function M.loadByMcuId(mcuId, force)
     local userRoot = roots[i]
     local path = buildPathForRoot(userRoot, safeId)
 
-    ensureDirs(userRoot)
+    local opts = nil
+    if readOnly then
+      local form, text = ConfigStore.whichFile(path)
+      opts = { text = text, recover = false }
+      unread = unread or form == "unread"
+    else
+      ensureDirs(userRoot)
+    end
 
     -- A card written by an earlier release carries the former format. Bringing it across is a
     -- one-off, and after it the probe costs one failed open. It does nothing in a state that is
     -- not allowed to migrate; the load below then reads the former file into memory instead.
-    store:migrate(path, ConfigStore.legacyPath(path))
+    if not readOnly then store:migrate(path, ConfigStore.legacyPath(path)) end
 
-    local prefs, info = store:load(path)
+    local prefs, info = store:load(path, opts)
     local settled = info.found
+    local accepted = info.found and not info.error and not info.unread
     unread = unread or info.unread
     if not info.found then missing = prefs end
     -- The file is there and was not read, because the instruction limit stopped it: these are the declared
     -- defaults, and nothing may save them over the file, this load included.
     local stopped = info.error and string.find(info.error, "CPU limit", 1, true)
-    if ConfigStore.migrationAllowed() and not info.unread and not stopped and (not info.found or not info.complete) then
+    if not readOnly and ConfigStore.migrationAllowed() and not info.unread and not stopped and (not info.found or not info.complete) then
       local ok, err = store:save(path, prefs)
       if ok then
         settled = true
+        accepted = true
       else
         logD("loadByMcuId: could not write %s: %s", path, tostring(err))
       end
@@ -377,6 +397,15 @@ function M.loadByMcuId(mcuId, force)
       if stopped then prefs.loadError = info.error end
       -- An older copy in the former format, while the current file is there and was not read.
       if info.legacy and info.unread then prefs.loadError = "the current file could not be read" end
+      if accepted then
+        prefs.modelStoreRead = true
+        if info.legacy then prefs.modelStoreFormer = true end
+      end
+      -- A deliberate repair may use these defaults only after the selected store is
+      -- independently found broken again. An unread file or a former file gives no such evidence.
+      if not accepted and info.error and not stopped and not info.unread and not info.legacy then
+        prefs.modelStoreBroken = true
+      end
       return prefs, path
     end
   end
@@ -384,9 +413,37 @@ function M.loadByMcuId(mcuId, force)
   -- No root at all to read or write; the declared defaults are still the right answer.
   local fallback = missing or store:defaults()
   -- Where not even the suite's own folder answers, the card does not, and nothing can be said of the store.
-  if unread or (type(fstat) == "function" and fstat(_G.rfsuite.paths.core) == nil) then fallback.loadError = "the file could not be opened" end
+  if unread or (type(fstat) == "function" and fstat(_G.rfsuite.paths.core) == nil) then
+    fallback.loadError = "the file could not be opened"
+  elseif missing and type(fstat) == "function" then
+    -- A deliberate edit may initialize an absent store after checking every root again.
+    -- This is evidence from the load, distinct from an arbitrary table of defaults.
+    fallback.modelStoreMissing = true
+  end
   logD("loadByMcuId: fallback defaults for mcuId=%s", safeId)
   return fallback, nil
+end
+
+--- The connected model's settings are marked as not to be saved (`loadError`): a save that did not come to its end, or a card
+--- that did not give the file. Such a mark means that the card has to be asked, not that the settings are locked until the
+--- flight controller connects again. The tool asks here before the next Save and as a page opens, in a pass that writes
+--- nothing. Whoever stopped a save on its way skipped telling the widgets as well, so they are told here.
+--- Answers whether the settings can be saved now.
+function M.readAgain()
+  local session = _G.rfsuite.session
+  local prefs = type(session) == "table" and session.modelPreferences
+  if type(prefs) ~= "table" or prefs.loadError == nil then return true end
+  local runtime = _G.__rfsuite_msp_runtime_module
+  local state = runtime and runtime.getState()
+  local id = session.mcu_id
+  if id == nil or not state or state.values.mcuId ~= id then return false end
+  memoizedRoots = {}
+  local fresh, path = M.loadByMcuId(id, true, true)
+  if type(fresh) ~= "table" or fresh.loadError ~= nil then return false end
+  if path then bumpReloadCounter(string.match(path, "^(.*)/[^/]+$")) end
+  runtime.setModelPreferences(fresh, path)
+  logD("readAgain: %s, was marked %s", tostring(path or "no file"), tostring(prefs.loadError))
+  return true
 end
 
 --- Writes the store for one board and tells the widgets that it changed. What is written is
@@ -394,7 +451,7 @@ end
 function M.saveByMcuId(mcuId, prefs)
   local safeId = normalizeMcuId(mcuId)
   if not safeId then return false, "missing_mcu_id" end
-  if not store then return false, "unavailable" end
+  if not getStore() then return false, "unavailable" end
   -- The whole file is written: settings that were not read from it would take the place of those it holds.
   if type(prefs) ~= "table" or prefs.loadError ~= nil then
     local L = _G.rfsuite and _G.rfsuite.Log
@@ -419,6 +476,15 @@ function M.saveByMcuId(mcuId, prefs)
       -- rotating sequence length in reload.req. Multi-reader safe, armed-safe,
       -- and independent of RTC timestamp or file size equality.
       bumpReloadCounter(userRoot)
+      -- The table is the file now, whatever was known of it before; the connected model's has a path from here on.
+      if type(prefs) == "table" then
+        prefs.modelStoreRead, prefs.modelStoreMissing, prefs.modelStoreBroken, prefs.modelStoreFormer = true, nil, nil, nil
+      end
+      local session = _G.rfsuite and _G.rfsuite.session
+      local runtime = _G.__rfsuite_msp_runtime_module
+      if session and session.modelPreferences == prefs and runtime and type(runtime.setModelPreferences) == "function" then
+        runtime.setModelPreferences(prefs, path)
+      end
       local d = (type(prefs) == "table" and prefs.dashboard) or {}
       logD("saveByMcuId: saved to %s (override=%s, preflight=%s)",
         path, tostring(d.model_override), tostring(d.model_theme_preflight))
@@ -432,74 +498,14 @@ function M.saveByMcuId(mcuId, prefs)
   return false, lastErr
 end
 
-local CRAFT_SECTION = "craft"
-local CRAFT_NAME_KEY = "name"
-
---- Records what the flight controller calls itself, so that this board's store can be
---- recognised on the card without a board to ask. The name arrives on connect, in
---- rfsuite.session.modelName.
----
---- `prefs` is the store already in memory -- the session's copy -- and it is updated in place
---- as well as written, because the next save serialises that table: a name written to the file
---- and not into the table would be dropped again by whichever page saves next. A caller with no
---- table in hand passes nil and the store is read here.
----
---- Answers true only where a file was written. Everything else is answered false with the
---- reason, and only two of those reasons are failures:
----
----   missing_mcu_id  no board id to address a store with
----   unavailable     the store module is not loadable, or the card refused the write
----   no_name         nothing to record -- see below
----   unchanged       the file already says this
----   not_allowed     this Lua state may not write -- see below
----
---- A board with no name answers the read with an EMPTY STRING rather than with nothing, and for
---- that nothing is stored. A placeholder would be indistinguishable from a craft actually called
---- that, and the next connect would then find a name present and never correct it. What to
---- display for a store that has no name is the caller's decision and not this file's.
----
---- The write happens in a Lua state that may write and in no other, which is the test
---- loadByMcuId's settling write already makes and for the same reason: a widget call is cut off
---- at a fixed instruction count, and a save is as likely to land in the middle of that as a
---- parse. The connect tasks run in the widgets too, so without the test this would be attempted
---- there on every connect. The tool and the background decoder both turn the switch on at their
---- entry point, and between them they cover every connect a radio makes with either on screen.
-function M.recordModelName(mcuId, prefs, name)
-  local safeId = normalizeMcuId(mcuId)
-  if not safeId then return false, "missing_mcu_id" end
-  if not store or not ConfigStore then return false, "unavailable" end
-
-  if type(name) ~= "string" then return false, "no_name" end
-  local craftName = trim(name)
-  if craftName == "" then return false, "no_name" end
-
-  if type(ConfigStore.migrationAllowed) ~= "function" or not ConfigStore.migrationAllowed() then
-    return false, "not_allowed"
-  end
-
-  local target = prefs
-  if type(target) ~= "table" then
-    target = M.loadByMcuId(safeId, true)
-    if type(target) ~= "table" then return false, "unavailable" end
-  end
-
-  -- The defaults of a file that was not read: saved for the name's sake they would replace it.
-  if target.loadError ~= nil then return false, "unread" end
-
-  local section = target[CRAFT_SECTION]
-  if type(section) ~= "table" then
-    section = {}
-    target[CRAFT_SECTION] = section
-  end
-
-  -- Only a change is written. A connect otherwise costs the comparison and nothing else: a save
-  -- rewrites the whole file and bumps the reload counter, which makes every widget reading this
-  -- board re-read its settings.
-  if section[CRAFT_NAME_KEY] == craftName then return false, "unchanged" end
-
-  section[CRAFT_NAME_KEY] = craftName
-  logD("recordModelName: %s is called %s", safeId, craftName)
-  return M.saveByMcuId(safeId, target)
+-- The lazy changes writer uses the same ID normalization and adopts the generation of a
+-- fresh connected table for the legacy writer. An independent offline store never adopts it.
+M.normalizeMcuId = normalizeMcuId
+function M.changesStore()
+  return getStore() and ConfigStore
+end
+function M.adoptChangesGeneration(generation)
+  store.generation = generation
 end
 
 -- The files in a user root that are NOT a per-board store, and they are named rather than
@@ -655,7 +661,7 @@ local knownModelReader = nil
 --- is created on first use and kept; no file contents are cached. A caller that must stay inside
 --- a widget call reads one record per pass.
 function M.readKnownModel(record)
-  if not ConfigStore or type(ConfigStore.new) ~= "function" then
+  if not getStore() then
     record.name = nil
     return record
   end
@@ -669,15 +675,15 @@ function M.readKnownModel(record)
   if not knownModelReader then
     knownModelReader = ConfigStore.new({
       name = "model preferences",
-      schema = { [CRAFT_SECTION] = MODEL_SCHEMA[CRAFT_SECTION] },
+      schema = { craft = MODEL_SCHEMA.craft },
     })
   end
 
   -- The complaint about a store that will not parse goes into the record rather than into the
   -- log: one line per unreadable file would bury the answer this call was made for.
   local prefs, info = knownModelReader:load(record.path, { recover = false, messages = {} })
-  local section = type(prefs) == "table" and prefs[CRAFT_SECTION] or nil
-  local name = type(section) == "table" and section[CRAFT_NAME_KEY] or nil
+  local section = type(prefs) == "table" and prefs.craft or nil
+  local name = type(section) == "table" and section.name or nil
   if type(name) ~= "string" or name == "" then name = nil end
   record.name = name
   record.error = info and info.error or nil
@@ -699,7 +705,7 @@ end
 --- carries no name, and a board that has none never gets one. Producing something to display
 --- for such a record is the caller's. It writes nothing and caches no file contents.
 function M.listKnownModels()
-  if not ConfigStore or type(ConfigStore.new) ~= "function" then return {} end
+  if not getStore() then return {} end
   local out = M.listKnownModelIds()
   for i = 1, #out do
     M.readKnownModel(out[i])

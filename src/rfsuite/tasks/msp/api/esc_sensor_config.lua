@@ -1,6 +1,7 @@
 -- EdgeTX MSP API: ESC_SENSOR_CONFIG
 local Api = {
   command = 123,      -- MSP_API_CMD_READ
+  minimum = 14,
   writeCommand = 216, -- MSP_API_CMD_WRITE
   simulatorResponse = {
     1,       -- protocol (1 = AM32/BLHeli/Bluejay)

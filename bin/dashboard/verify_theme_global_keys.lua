@@ -91,12 +91,16 @@ local Controls = setmetatable({ SECTION_H = 30, ROW_H = 40 }, {
   end,
 })
 local MP = { saveByMcuId = function() return true end }
+local ModelWriter = dofile("bin/settings_core/model_writer_stub.lua")()
+-- A save publishes a new table for the model, so its settings are read where the session holds them.
+local function modelStored() return _G.rfsuite.session.modelPreferences.dashboard end
 
 _G.loadScript = function(path)
   local rel = string.sub(path, 1, #CORE) == CORE and string.sub(path, #CORE + 1) or nil
   if rel == nil then return nil end
   if rel == "ui/controls.lua" then return function() return Controls end end
   if rel == "lib/model_preferences.lua" then return function() return MP end end
+  if rel == "lib/settings_core/model_changes.lua" then return function() return ModelWriter end end
   if rel == "lib/log.lua" then return nil end
   return loadRel(rel)
 end
@@ -177,6 +181,7 @@ local function pageCase(theme, scope)
   rows[3].onSelect("battery")
   page.onSave(ctx)
   if #reports ~= 1 or reports[1].ok ~= true then return "save did not report success" end
+  model = modelStored()
   local bad = checkOld(theme, radio, "radio store") or checkOld(theme, model, "model store")
   if bad then return bad end
   local target = scope == "model" and model or radio
@@ -219,8 +224,8 @@ local function pageMenuCase(theme, scope)
   local layout = loadRel("widgets/dashboard/themes/" .. theme .. "/layout.lua")()
   local Keys = loadRel("widgets/dashboard/keys.lua")()
   local bound = { keys = {}, action = function() end, entry = function() end }
-  local modelPrefs = _G.rfsuite.session.modelPreferences
   local function resolve(name)
+    local modelPrefs = _G.rfsuite.session.modelPreferences
     local cfg = DashboardLib.getThemeConfig(ctx.preferences, "system/" .. theme, nil, modelPrefs)
     layout.bindKeys({ themeConfig = cfg }, bound)
     return Keys.resolve(radio, name, bound.keys)
@@ -229,11 +234,12 @@ local function pageMenuCase(theme, scope)
     local action, global = resolve(name)
     if action ~= nil or global then return "untouched " .. name .. " resolved to " .. tostring(action) end
   end
-  local target = scope == "model" and model or radio
-  local other = scope == "model" and radio or model
   for i, name in ipairs({ "pageDown", "pageUp" }) do
     rows[i].onSelect("menu")
     page.onSave(ctx)
+    model = modelStored()
+    local target = scope == "model" and model or radio
+    local other = scope == "model" and radio or model
     if #reports ~= i or reports[i].ok ~= true then return "Quick menu save did not report success" end
     local key = configKey(theme, NEW_FIELD[name])
     if target[key] ~= "menu" then return name .. " Quick menu was not stored in " .. key end

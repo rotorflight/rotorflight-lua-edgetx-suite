@@ -85,9 +85,10 @@ def main():
     # A help text may name the range; a duplicated limit is a number in the code.
     throttle_code=re.sub(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'','""',throttle)
     assert '2250' not in throttle_code, 'Pulse limits must not be duplicated on the throttle page'
+    assert 'local limits = Reader.api(ui, "motor_config").limits' in throttle, 'Throttle page must take its limits from the API module'
     for field in ('mincommand','minthrottle','maxthrottle'):
         for bound in ('min','max'):
-            assert f'MotorConfigApi.limits.{field}.{bound}' in throttle, f'Throttle page does not share {field}.{bound}'
+            assert f'= limits.{field}.{bound}' in throttle, f'Throttle page does not share {field}.{bound}'
     assert 'retryOnErrorReply = j.retryOnErrorReply' in Path('src/rfsuite/app/pages/helicopter_setup/transport.lua').read_text(), 'Generic transport retry option missing'
     assert len({f['source'] for f in files})==len(files),'Duplicate source file'
     for entry in files:

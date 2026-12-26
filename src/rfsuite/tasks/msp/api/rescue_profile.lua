@@ -2,6 +2,9 @@
 
 local Api = {
   command = 146,
+  minimum = 28,
+  profile = true,
+  readsBack = true,
   writeCommand = 147,
   simulatorResponse = {
     1,        -- rescue_mode
@@ -37,7 +40,7 @@ local function bytes_from_u16(v)
 end
 
 function Api.parse(buf)
-  if type(buf) ~= "table" then return nil end
+  if type(buf) ~= "table" or #buf < 28 then return nil end
   local i = 1
   local out = {}
   out.rescue_mode = tonumber(buf[i]); i = i + 1

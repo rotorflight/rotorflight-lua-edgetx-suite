@@ -4,8 +4,8 @@ local function loadModule(path)
 end
 
 local Controls = loadModule("ui/controls.lua")
-local DashboardLib = loadModule("app/pages/settings/dashboard/lib.lua")
-local EditTarget = loadModule("app/pages/settings/dashboard/edit_target.lua")
+local DashboardLib
+local ThemeSettings = loadModule("app/pages/settings/dashboard/theme_settings_io.lua")
 local FieldsForm = loadModule("app/pages/settings/dashboard/fields_form.lua")
 
 -- The settings page loads this file for the theme it is configuring and hands that theme
@@ -92,21 +92,7 @@ end
 local function loadConfig(prefs)
   if ui.loaded then return end
 
-  -- The model edited -- the connected one, or one picked from the list -- and the table its
-  -- values are read from; the save is held to the same model (edit_target.lua).
-  local modelReadFor, modelPrefs = EditTarget.current()
-  ui.modelReadFor = modelReadFor
-
-  local cfg = DashboardLib.getThemeConfig(prefs, THEME_PATH, THEME_DEFAULTS, modelPrefs)
-  -- A page of the shared form reads again with its own defaults added, so a model's save of it
-  -- can tell a choice that repeats the standard from one that deviates.
-  if ui.form and ui.form.owns(ui.page) then
-    local defaults = {}
-    for k, v in pairs(THEME_DEFAULTS) do defaults[k] = v end
-    ui.form.defaults(ui.page, cfg, defaults)
-    cfg = DashboardLib.getThemeConfig(prefs, THEME_PATH, defaults, modelPrefs)
-    ui.form.load(ui.page, cfg)
-  end
+  local cfg = ThemeSettings.load(DashboardLib, prefs, THEME_PATH, THEME_DEFAULTS, ui)
   ui.cfg = cfg
 
   for _, s in ipairs(SETTINGS) do
@@ -119,34 +105,18 @@ local function loadConfig(prefs)
   ui.loaded = true
 end
 
-local function saveConfig(prefs)
-  -- Where the values land is the settings page's scope, not this module's: the library
-  -- writes the radio's standard values, or this model's own ones, which need the model's
-  -- store -- without one the model scope saves nothing.
-  local modelPrefs = EditTarget.tableFor(ui.modelReadFor)
-
+local function saveConfig(ctx)
   -- A page saves what it shows and nothing else: the shared form's page its own values, Look
   -- (or the whole form, on a host without pages) the theme's.
   if ui.form and ui.form.owns(ui.page) then
-    DashboardLib.setThemeConfig(prefs, THEME_PATH, ui.form.save(), modelPrefs)
+    return ThemeSettings.save(DashboardLib, ctx, THEME_PATH, ui, ui.form.save())
   else
     local values = {}
     for _, s in ipairs(SETTINGS) do
       values[s.key] = (tonumber(ui.values[s.key]) or s.default) / (s.scale or 1)
     end
-    DashboardLib.setThemeConfig(prefs, THEME_PATH, values, modelPrefs)
+    return ThemeSettings.save(DashboardLib, ctx, THEME_PATH, ui, values)
   end
-
-  -- The model's file is written whenever there is a model to edit, but it carries
-  -- this save's values only in the model scope: there its answer is what the save reports.
-  -- In the standard scope the values went into the radio's preferences, which the page's own
-  -- save writes, so a failure to rewrite the model's file is not a failure of this save.
-  local modelScope = type(DashboardLib.getEditScope) == "function" and DashboardLib.getEditScope() == "model"
-  -- The model edited, saved through edit_target.lua: to the model the values were read for and no
-  -- other; nil where there is no model store at all.
-  local saved, err = EditTarget.save(ui.modelReadFor, not modelScope)
-  if saved ~= nil and modelScope then return saved, err end
-  return true
 end
 
 local M = {}
@@ -165,35 +135,7 @@ function M.onReload(ctx)
   return true
 end
 
-function M.onSave(ctx)
-  local modelOk, modelErr = saveConfig(ctx.preferences)
-  local ok, err = ctx.savePreferences()
-  -- Saved only when every store that carries this save's values was written. A store answers a
-  -- refused write with a token or with the card's own error text, which names the file's path;
-  -- the pilot reads the sentence the library maps either to.
-  if not ok then
-    err = DashboardLib.saveFailureReason(ctx.i18n, err)
-  elseif not modelOk then
-    ok, err = false, DashboardLib.saveFailureReason(ctx.i18n, modelErr, true)
-  end
-  if ok then
-    ui.dirty = false
-    if ctx and type(ctx.reportSave) == "function" then
-      local i18n = ctx.i18n
-      local title = i18n and i18n.t and i18n.t("app.pages.settings_dashboard_settings.saved_title") or "Saved"
-      local message = i18n and i18n.t and i18n.t("app.pages.settings_dashboard_settings.saved_message") or "Theme settings saved"
-      ctx.reportSave({ ok = true, title = title, message = message })
-    end
-  else
-    if ctx and type(ctx.reportSave) == "function" then
-      local i18n = ctx.i18n
-      local title = i18n and i18n.t and i18n.t("app.pages.settings_dashboard_settings.save_error_title") or "Error"
-      local message = i18n and i18n.t and i18n.t("app.pages.settings_dashboard_settings.save_error_message") or "Save failed"
-      ctx.reportSave({ title = title, message = message .. ": " .. err })
-    end
-  end
-  return true
-end
+M.onSave = saveConfig
 
 local function settingText(i18n, key, fallback)
   if i18n and i18n.t then
@@ -246,6 +188,7 @@ function M.build(ctx)
 end
 
 return function(ctx)
+  DashboardLib = ctx and ctx.dashboardLib or DashboardLib or loadModule("app/pages/settings/dashboard/lib.lua")
   local theme = ctx and ctx.theme
   if type(theme) == "table" and type(theme.path) == "string" and theme.path ~= "" then
     THEME_PATH = theme.path

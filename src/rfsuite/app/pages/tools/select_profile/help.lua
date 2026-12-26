@@ -7,9 +7,11 @@ return function(ctx)
     or "Switch active PID and Rate profiles."
   local p2 = i18n and i18n.t and i18n.t("app.pages.diagnostics_profile_select.help_p2")
     or "The display updates automatically on external changes."
+  local p3 = i18n and i18n.t and i18n.t("app.pages.diagnostics_profile_select.help_p3")
+    or "Save: Applies the chosen profiles but does not store them permanently."
 
   return {
     title = title,
-    message = p1 .. "\n\n" .. p2
+    message = p1 .. "\n" .. p2 .. "\n" .. p3
   }
 end

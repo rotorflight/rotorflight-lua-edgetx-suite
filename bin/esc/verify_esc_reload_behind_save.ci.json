@@ -1,0 +1,7 @@
+{
+  "id": "esc-reload-behind-save",
+  "name": "Reload behind an ESC save does not leave it saving",
+  "commands": [
+    "lua5.3 bin/esc/verify_esc_reload_behind_save.lua"
+  ]
+}

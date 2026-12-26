@@ -1,5 +1,6 @@
 local Api = {
   command = 1,
+  minimum = 3,
   simulatorResponse = { 0, 12, 9 }
 }
 

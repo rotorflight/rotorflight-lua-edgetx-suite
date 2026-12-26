@@ -27,7 +27,6 @@ local Common = nil
 local MspRuntime = nil
 local SavePipeline = nil
 local PilotConfigApi = nil
-local LoadingOverlay = nil
 local t = nil
 
 local PARAM_SLOTS = 3
@@ -69,7 +68,7 @@ end
 -- a per-model heading, so each says so where it is drawn.
 local prefs = {
   loaded = false,
-  dirty = false,
+  changed = {},
   syncname = false,
   syncparams = false,
 }
@@ -86,28 +85,59 @@ local ui = {
   runtime = newRuntime(),
 }
 
-local function prefBool(value)
-  return value == true or value == "true" or value == 1 or value == "1"
-end
-
+local RADIO_FIELDS = {
+  { key = "syncname", type = "bool", default = false },
+  { key = "syncparams", type = "bool", default = false }
+}
 local function loadPrefs(preferences)
   if prefs.loaded then return end
-  local general = (preferences and preferences.general) or {}
-  prefs.syncname = prefBool(general.syncname)
-  prefs.syncparams = prefBool(general.syncparams)
+  Common.readSettings(preferences, "general", RADIO_FIELDS, prefs)
   prefs.loaded = true
 end
 
--- A switch over one of them. The setter marks its own dirty flag, because the save has two
--- destinations and only one of them should be written when only the other changed.
-local function prefSwitch(children, x, cursorY, w, label, key)
+-- The rows' `?` texts, built when the `?` is pressed rather than with the page: the page's build
+-- counts against the instruction budget of the pass it is built in, and a text nobody asks for
+-- would be built on every one. The controls take any non-empty marker as "this row has help" and
+-- hand the press to `onHelp`, which shows the text the way they would.
+local HELP = {
+  param_type = function(i18n)
+    return pageText(i18n, "help_param_type", "What this slot sets on the radio when the flight controller connects: None, one of the radio's three timers, or a global variable GV1 to GV9.")
+  end,
+  param_value = function(i18n)
+    return pageText(i18n, "help_param_value", "For a timer, its start value; for a global variable, its value in flight mode 0. -32000 to 32000. Greyed out while the slot's type is None.")
+  end,
+  sync_params = function(i18n)
+    return pageText(i18n, "help_sync_params", "Whether this radio applies the three parameters when a flight controller connects. Stored on this radio, for every model.")
+  end,
+  set_name = function(i18n)
+    return pageText(i18n, "help_set_name", "Whether the radio's model is renamed after the craft name the flight controller reports.")
+  end,
+}
+
+local function helpPress(key, i18n, title)
+  return function()
+    if not (lvgl and lvgl.message) then return end
+    lvgl.message({ title = title or "Help", message = HELP[key](i18n) })
+  end
+end
+
+-- A switch over one of them. Its one map assignment holds the requested value (including
+-- false) and establishes dirtiness together, even if the pass stops just after the edit.
+local function prefValue(key)
+  local changed = prefs.changed[key]
+  if changed ~= nil then return changed end
+  return prefs[key]
+end
+
+local function prefSwitch(children, x, cursorY, w, label, key, onHelp)
   return Controls.appendRadioSwitch(children, x, cursorY, w, label,
-    function() return prefs[key] == true end,
+    function() return prefValue(key) == true end,
     function(on)
-      if prefs[key] == on then return end
-      prefs[key] = on
-      prefs.dirty = true
-    end)
+      if prefValue(key) == on then return end
+      prefs.changed[key] = on
+    end,
+    nil,
+    { helpText = "?", helpTitle = label, onHelp = onHelp })
 end
 
 local function appendRadioWideNote(children, x, cursorY, w, i18n)
@@ -128,9 +158,9 @@ end
 local function ensureDeps()
   if not Common then Common = loadModule("app/pages/settings/common.lua") end
   if not Controls then Controls = loadModule("ui/controls.lua") end
-  if not MspRuntime then MspRuntime = loadModule("tasks/msp/runtime.lua") end
+  if not MspRuntime then MspRuntime = (_G.rfsuite.require or loadModule)("tasks/msp/runtime.lua") end
+  if not SavePipeline then SavePipeline = (_G.rfsuite.require or loadModule)("tasks/msp/save_pipeline.lua") end
   if not PilotConfigApi then PilotConfigApi = loadModule("tasks/msp/api/pilot_config.lua") end
-  if not LoadingOverlay then LoadingOverlay = loadModule("ui/loading_overlay.lua") end
   if not t then t = Common and Common.pageT("setup_model") or nil end
   if type(ui.runtime) ~= "table" then ui.runtime = newRuntime() end
   if not ui.form and Common and type(Common.createFormRuntime) == "function" then
@@ -153,7 +183,6 @@ local function queueRead()
   local queue = mspState and mspState.queue
   if not queue or type(queue.add) ~= "function" then return false, "msp_queue_unavailable" end
 
-  ui.runtime.readPending = true
   ui.runtime.readFailed = false
   ui.loading = true
   rebuild()
@@ -169,7 +198,7 @@ local function queueRead()
   queue:add({
     command = PilotConfigApi.command,
     simulatorResponse = PilotConfigApi.simulatorResponse,
-    processReply = function(_, buf)
+    processReply = function(message, buf)
       if ui.runtime ~= runtime then return end
       local parsed = PilotConfigApi.parse(buf)
       if parsed then
@@ -187,6 +216,7 @@ local function queueRead()
       else
         return failRead()
       end
+      if type(MspRuntime.completePageRead) == "function" then MspRuntime.completePageRead(message) end
       ui.runtime.readPending = false
       ui.loading = false
       rebuild()
@@ -195,13 +225,15 @@ local function queueRead()
       failRead()
     end
   })
+  -- Pending only once the request is queued: a stop before that has nothing to wait for.
+  ui.runtime.readPending = true
   return true, nil
 end
 
 -- ─── The write ───────────────────────────────────────────────────────────────
 
-local function queueWrite()
-  if not SavePipeline then SavePipeline = loadModule("tasks/msp/save_pipeline.lua") end
+local function queueWrite(radioStatus)
+  if not SavePipeline then SavePipeline = (_G.rfsuite.require or loadModule)("tasks/msp/save_pipeline.lua") end
   if not SavePipeline or not PilotConfigApi then return false, "msp_runtime_unavailable" end
 
   local payload = { model_id = ui.config.model_id, model_flags = ui.config.model_flags }
@@ -210,20 +242,24 @@ local function queueWrite()
     payload["model_param" .. i .. "_value"] = ui.config["model_param" .. i .. "_value"]
   end
 
+  local runtime = ui.runtime
   return SavePipeline.start({
     pageId = "setup_model",
+    radioSettingsResult = radioStatus,
     steps = {
       {
         label = "MSP_SET_PILOT_CONFIG",
         command = PilotConfigApi.writeCommand,
+        readCommand = PilotConfigApi.command,
         payload = PilotConfigApi.buildWritePayload(payload)
       }
     },
     -- No reboot. This writes a parameter group and the commit persists it; nothing here changes
     -- anything the flight controller has to restart to pick up.
     reboot = false,
-    onSaved = function() ui.dirty = false end,
+    onSaved = function() if ui.runtime == runtime then ui.dirty = false end end,
     onDone = function(result)
+      if ui.runtime ~= runtime then return end
       if result.status ~= "done" then ui.dirty = true end
       rebuild()
     end
@@ -249,31 +285,34 @@ local function buildParams(cursorY, children, x, w, i18n)
     local getType, setType = slotGetterSetter(typeKey)
     local getValue, setValue = slotGetterSetter(valueKey)
 
-    cursorY = cursorY + Controls.appendComboSelect(children, x, cursorY, w,
-      string.format(pageText(i18n, "param_type", "Parameter %d Type"), i),
+    local typeLabel = string.format(pageText(i18n, "param_type", "Parameter %d Type"), i)
+    cursorY = cursorY + Controls.appendComboSelect(children, x, cursorY, w, typeLabel,
       options, getType(),
       -- The value, not the index: appendComboSelect resolves the index itself and hands the
       -- option's own value over. The first version of this page took it for an index and would
       -- have written Timer 1 wherever the pilot chose None.
-      function(value) setType(value) end)
+      function(value) setType(value) end,
+      { helpText = "?", helpTitle = typeLabel, onHelp = helpPress("param_type", i18n, typeLabel) })
 
-    cursorY = cursorY + Controls.appendNumberField(children, x, cursorY, w,
-      string.format(pageText(i18n, "param_value", "Parameter %d Value"), i),
+    local valueLabel = string.format(pageText(i18n, "param_value", "Parameter %d Value"), i)
+    cursorY = cursorY + Controls.appendNumberField(children, x, cursorY, w, valueLabel,
       { min = -32000, max = 32000, step = 1, get = getValue, set = setValue,
-        enabled = function() return getType() ~= 0 end })
+        enabled = function() return getType() ~= 0 end,
+        helpText = "?", helpTitle = valueLabel, onHelp = helpPress("param_value", i18n, valueLabel) })
   end
 
   -- Whether the radio applies them at all. There is no MODEL_SET_PARAMS bit -- the flags word
   -- governs the name and the capacity announcement only -- so this one is the radio's decision on
   -- every firmware, and it has no version to branch on.
-  cursorY = cursorY + prefSwitch(children, x, cursorY, w,
-    pageText(i18n, "sync_params", "Synchronize Model Parameters"), "syncparams")
+  local syncLabel = pageText(i18n, "sync_params", "Synchronize Model Parameters")
+  cursorY = cursorY + prefSwitch(children, x, cursorY, w, syncLabel, "syncparams",
+    helpPress("sync_params", i18n, syncLabel))
   cursorY = appendRadioWideNote(children, x, cursorY, w, i18n)
 
   return cursorY
 end
 
-local function flagSwitch(children, x, cursorY, w, label, bit)
+local function flagSwitch(children, x, cursorY, w, label, bit, onHelp)
   return Controls.appendRadioSwitch(children, x, cursorY, w, label,
     function() return PilotConfigApi.flagSet(ui.config.model_flags, bit) == true end,
     function(on)
@@ -281,7 +320,9 @@ local function flagSwitch(children, x, cursorY, w, label, bit)
       if next_ == ui.config.model_flags then return end
       ui.config.model_flags = next_
       ui.dirty = true
-    end)
+    end,
+    nil,
+    { helpText = "?", helpTitle = label, onHelp = onHelp })
 end
 
 -- ONE control for the model name, and which store it writes is decided by what the board sent.
@@ -298,14 +339,15 @@ local function buildFeatures(cursorY, children, x, w, i18n)
   local boardDecides = ui.config.model_flags ~= nil
 
   if boardDecides then
-    cursorY = cursorY + flagSwitch(children, x, cursorY, w,
-      pageText(i18n, "flag_set_name", "Set Model Name on the Radio"),
-      PilotConfigApi.FLAG_SET_NAME)
+    local nameLabel = pageText(i18n, "flag_set_name", "Set Model Name on the Radio")
+    cursorY = cursorY + flagSwitch(children, x, cursorY, w, nameLabel,
+      PilotConfigApi.FLAG_SET_NAME, helpPress("set_name", i18n, nameLabel))
     return cursorY
   end
 
-  cursorY = cursorY + prefSwitch(children, x, cursorY, w,
-    pageText(i18n, "flag_set_name", "Set Model Name on the Radio"), "syncname")
+  local nameLabel = pageText(i18n, "flag_set_name", "Set Model Name on the Radio")
+  cursorY = cursorY + prefSwitch(children, x, cursorY, w, nameLabel, "syncname",
+    helpPress("set_name", i18n, nameLabel))
   cursorY = appendRadioWideNote(children, x, cursorY, w, i18n)
 
   return cursorY
@@ -323,12 +365,21 @@ function M.getHeaderActions()
   return { save = true, reload = true, help = true }
 end
 
-function M.wakeup(ctx)
+local function advanceRead(preferences)
   ensureDeps()
-  loadPrefs(ctx and ctx.preferences)
+  loadPrefs(preferences)
   if not ui.loaded and not ui.runtime.readPending and not ui.runtime.readFailed then
+    -- A dismissed save keeps its mixed outcome for this page. Claim it after the active
+    -- save has settled, and read the FC again for the new visit.
+    local outcome = SavePipeline and type(SavePipeline.hasOutcome) == "function" and SavePipeline.hasOutcome()
+    if not outcome and SavePipeline and type(SavePipeline.isActive) == "function" and SavePipeline.isActive() then return end
+    if not outcome and SavePipeline and type(SavePipeline.takeResult) == "function" then SavePipeline.takeResult("setup_model") end
     queueRead()
   end
+end
+
+function M.wakeup(ctx)
+  advanceRead(ctx and ctx.preferences)
 end
 
 -- The board half is written from what this visit read. After a failed read -- a Reload whose
@@ -344,7 +395,7 @@ function M.onReload(ctx)
   -- by mistake is put back here the same way a board-side field is, and an unsaved preference edit
   -- is dropped on close anyway, so keeping one across a reload only made the two disagree.
   prefs.loaded = false
-  prefs.dirty = false
+  prefs.changed = {}
   loadPrefs(ctx and ctx.preferences)
   ui.loaded = false
   queueRead()
@@ -352,43 +403,61 @@ end
 
 -- Two destinations, and each is written only when it changed.
 --
--- The radio's file goes first: it is local, it cannot fail for a reason the pilot can fix from
--- here, and doing it first means a flight controller that has gone away does not also cost him the
--- setting he just made. They are independent stores and neither is a step of the other, so there
--- is nothing to roll back if the second one fails.
+-- The radio's file goes first. A refusal leaves the draft available for a retry; only the
+-- keys this visit edited are passed to the host. The host owns applying and settling the live
+-- values even if the page's Save pass is stopped.
+local function saveRadio(ctx)
+  if not ctx or type(ctx.preferences) ~= "table" or type(ctx.savePreferences) ~= "function" then return "refused" end
+  if not Common.radioSaveReady(ctx.preferences) then return "unread" end
+  local called, ok, err, disposition, acknowledge = pcall(Common.saveRadio, ctx, nil, nil, nil, nil,
+    { radioChanges = prefs.changed, fcPending = ui.dirty, report = false })
+  if called and ok == true then
+    for key, value in pairs(prefs.changed) do prefs[key] = value end
+    prefs.changed = {}
+    return "saved", acknowledge
+  end
+  if called and ok == false and disposition == "refused" then
+    return err == "unread" and "unread" or "refused", acknowledge
+  end
+  return "unconfirmed", acknowledge
+end
+
+-- The two destinations remain independent: a failed radio write must not stop a changed FC
+-- parameter group, and an FC failure cannot undo a verified radio save.
 function M.onSave(ctx)
   ensureDeps()
-
-  if prefs.dirty and ctx then
-    if type(ctx.preferences) == "table" then
-      if type(ctx.preferences.general) ~= "table" then ctx.preferences.general = {} end
-      ctx.preferences.general.syncname = prefs.syncname
-      ctx.preferences.general.syncparams = prefs.syncparams
-    end
-    if type(ctx.savePreferences) == "function" then
-      -- It reports a file it could not write by RETURNING `false, err` rather than by raising, so
-      -- the pcall status on its own would call an unwritten file saved and clear the flag that is
-      -- still holding the edit.
-      local called, ok = pcall(ctx.savePreferences)
-      if called and ok then prefs.dirty = false end
-    end
-  end
+  local radioStatus, acknowledge
+  if next(prefs.changed) ~= nil then radioStatus, acknowledge = saveRadio(ctx) end
+  -- The radio's settings were not read from the card, so this save writes nothing, the board's part
+  -- included: the pilot is told why, and both edits wait.
+  if radioStatus == "unread" then return false, "unread", "radio" end
 
   -- The board is written only when something of the board's changed. A save that moved nothing
   -- but a radio preference has nothing to send; sending anyway costs an EEPROM commit, and on a
   -- craft that has gone away it fails over a setting that was stored fine.
   if ui.dirty then
-    local ok, err = queueWrite()
+    local ok, err = queueWrite(radioStatus)
     if not ok then
-      if ctx and type(ctx.reportSave) == "function" then
-        ctx.reportSave({
-          title = pageText(ctx and ctx.i18n, "save_error_title", "Error"),
-          message = tostring(err or "MSP write failed")
-        })
-      end
-      return false
+      return false, err or "write_failed", nil, radioStatus == "saved" and "radio" or radioStatus and "radio_" .. radioStatus
     end
+    if type(acknowledge) == "function" then acknowledge() end
+  elseif radioStatus == "saved" then
+    return true, "saved"
+  elseif radioStatus then
+    return false, radioStatus, "radio"
   end
+end
+
+function M.getViewState(requestRebuild, i18n, _, preferences)
+  -- No callback yet: this build draws the loading view of a read it starts, not slots nobody has read.
+  advanceRead(preferences)
+  ui.runtime.requestRebuild = requestRebuild
+  -- Also while the read cannot begin yet, behind a save that is under way.
+  if ui.loading or not (ui.loaded or ui.runtime.readFailed) then
+    return "waiting", nil, pageText(i18n, "loading_message", "Reading from the flight controller")
+  end
+  -- Not the sections: their slots would show zeros the board never sent.
+  if ui.runtime.readFailed then return "failed" end
 end
 
 function M.build(ctx)
@@ -402,22 +471,6 @@ function M.build(ctx)
     ui.form.setRequestRebuild(ctx.requestRebuild)
   end
   local cursorY = ctx.y
-
-  if ui.loading and LoadingOverlay and type(LoadingOverlay.append) == "function" then
-    LoadingOverlay.append(children, {
-      x = x, y = ctx.y, w = w, h = ctx.h or 0,
-      title = pageText(i18n, "loading_title", "Model Configuration"),
-      message = pageText(i18n, "loading_message", "Reading from the flight controller"),
-      bar = false,
-    })
-    return
-  end
-
-  -- Not the sections: their slots would show zeros the board never sent.
-  if ui.runtime.readFailed then
-    Common.appendReadFailedNotice(children, x, cursorY + 10, w)
-    return
-  end
 
   for i, section in ipairs(SECTIONS) do
     if i > 1 then cursorY = cursorY + 10 end
@@ -443,19 +496,18 @@ function M.onClose()
   -- Reload from the file next time. An unsaved edit is dropped on close here exactly as the
   -- board-side fields are, so the two halves of this page behave the same way.
   prefs.loaded = false
-  prefs.dirty = false
+  prefs.changed = {}
   Controls = nil
   Common = nil
   MspRuntime = nil
   SavePipeline = nil
   PilotConfigApi = nil
-  LoadingOverlay = nil
   t = nil
 end
 
 -- Asked before the page is left (ui/home.lua): true while an edit here is not saved.
 function M.hasUnsavedChanges()
-  return ui.dirty == true or prefs.dirty == true
+  return ui.dirty == true or next(prefs.changed) ~= nil
 end
 
 return M

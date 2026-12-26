@@ -1,0 +1,5 @@
+{
+  "id": "blackbox-record-ownership",
+  "name": "Blackbox complete read chains and save ownership",
+  "commands": ["lua5.3 bin/settings/verify_blackbox_records.lua"]
+}

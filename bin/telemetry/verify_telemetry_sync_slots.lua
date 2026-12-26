@@ -31,6 +31,7 @@ local function runCase(closeBeforeSaved, eq)
   }
   local ui, descriptor
   local reads = {}
+  local link = {up = true, cleaned = true}
   local modules = {
     ["app/pages/settings/common.lua"] = {
       createFormRuntime = function(state)
@@ -48,23 +49,12 @@ local function runCase(closeBeforeSaved, eq)
       end
     },
     ["ui/controls.lua"] = {},
-    ["tasks/msp/runtime.lua"] = {
-      getState = function()
-        return {
-          queue = {
-            add = function(_, request)
-              reads[#reads + 1] = request
-            end
-          }
-        }
-      end
-    },
     ["tasks/msp/api/telemetry_config.lua"] = TelemetryApi,
     ["tasks/msp/api/rx_config.lua"] = {
-      command = 44,
+      command = 44, minimum = 14,
       parse = function() return { serialrx_provider = 9 } end
     },
-    ["tasks/msp/save_pipeline.lua"] = {
+    ["tasks/msp/save_pipeline.lua"] = { unstored = function() return false end,
       -- Each scenario starts idle and explicitly delivers storage success below.
       isActive = function() return descriptor ~= nil end,
       start = function(desc)
@@ -79,19 +69,26 @@ local function runCase(closeBeforeSaved, eq)
   }
   _G.rfsuite = { session = session, palette = {} }
   _G.rfsuite.paths = dofile("src/rfsuite/lib/paths.lua")
+  local state = { link = link, values = {}, lastConnected = true,
+    queue = { add = function(_, request) reads[#reads + 1] = request end } }
+  modules["tasks/msp/runtime.lua"] = dofile("bin/settings_core/reader_world.lua")({
+    linkNow = function() return link end, getState = function() return state end })
   function loadScript(path)
     local relative = string.match(path, "^/SCRIPTS/RFSUITE/core/(.+)$")
+    if relative == "lib/settings_core/record_reader.lua" then return assert(loadfile("src/rfsuite/" .. relative)) end
     local mod = assert(modules[relative], "unexpected module: " .. tostring(path))
     return function() return mod end
   end
 
-  local page = assert(loadfile("src/rfsuite/app/pages/setup/telemetry/page.lua"))()
-  page.onReload()
-  eq(#reads, 2, "telemetry and receiver reads queued")
+  local page = assert(loadfile("bin/settings_core/page_host.lua"))()(assert(loadfile("src/rfsuite/app/pages/setup/telemetry/page.lua"))())
+  page.wakeup({})
+  eq(#reads, 1, "telemetry read queued first")
   eq(reads[1].command, 73, "telemetry read command")
+  reads[1].processReply(reads[1], copyBuffer(connectBuffer))
+  page.wakeup({})
+  eq(#reads, 2, "accepted telemetry reply admits receiver read")
   eq(reads[2].command, 44, "receiver read command")
-  reads[1].processReply(nil, copyBuffer(connectBuffer))
-  reads[2].processReply(nil, { 9 })
+  reads[2].processReply(reads[2], { 9,0,0,107,3,77,8,0,0,0,0,0,0,0 })
   eq(page.canSave(), true, "page ready to save")
 
   -- Sensor 2 is unmanaged and preserved; enable catalog sensor 4 alongside 1 and 3.
@@ -115,27 +112,17 @@ local function runCase(closeBeforeSaved, eq)
     eq(ui.runtime, nil, "close clears page runtime")
   end
 
-  -- Deliver the real page's completion callback even after its module handles are released.
+  -- What was read before is old now, under every name the rest of the suite reads it by, also where the page is closed: the
+  -- pipeline lets go of these once the save is stored.
+  eq(table.concat(descriptor.invalidateSessionKeys, " "), "telemetry_config telemetryConfigBuffer telemetryConfigRecord crsfTelemetryConfig",
+    "every name of the record is retired")
+  eq(session.telemetryConfigRecord, nil, "from the press on it is no ELRS write source")
   descriptor.onSaved()
-  local saved = session.telemetryConfigBuffer
-  for i = 1, 40 do
-    eq(saved[12 + i], i <= 4 and i or 0, "session sensor slot " .. i)
-  end
-  eq(#saved, #payload, "session buffer length matches payload")
-  for i = 1, #payload do
-    eq(saved[i], payload[i], "session buffer matches payload byte " .. i)
-  end
-  eq(session.telemetry_config.telem_sensor_slot_4, 4, "parsed session configuration updated")
-  eq(saved ~= payload, true, "session buffer independent of payload")
-  eq(saved ~= session.telemetry_config.buffer, true, "session buffer independent of parsed buffer")
   if not closeBeforeSaved then
-    eq(ui.telemetryBuffer ~= saved, true, "page buffer independent of session buffer")
-    eq(ui.telemetryBuffer[16], 4, "open page buffer updated")
     eq(ui.dirty, false, "open page marked clean")
+    eq(page.canSave(), false, "and it reads again before the next save")
     page.onClose()
   end
-  payload[16] = 99
-  eq(saved[16], 4, "payload mutation leaves session buffer unchanged")
 end
 
 for _, closeBeforeSaved in ipairs({ false, true }) do

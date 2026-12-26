@@ -11,9 +11,10 @@ local deps = { "tasks/msp/runtime.lua", PATH .. "transport.lua", PATH .. "math.l
   PATH .. "servo_grid.lua", "lib/port_labels.lua", "lib/color_schemes.lua",
   "lib/esc_params.lua", "lib/esc_status.lua", PATH .. "esc_link.lua",
   "lib/power_fields.lua", "lib/api_version.lua" }
--- The dashboard and the tool already hold the sensor library through the shared module loader.
--- Taking that instance avoids a second copy of its source caches; the wizard never resets it.
-local SHARED = { ["lib/sensors.lua"] = true }
+-- The dashboard and the tool already hold these libraries in the shared loader.
+-- The wizard reads their state and never resets or modifies their shared records.
+local SHARED = { ["lib/sensors.lua"] = true, ["tasks/msp/runtime.lua"] = true,
+  ["lib/api_version.lua"] = true, ["lib/color_schemes.lua"] = true }
 local function loadDependency(index)
   local path = deps[index]
   local requireShared = SHARED[path] and _G.rfsuite and _G.rfsuite.require
@@ -172,7 +173,7 @@ function M.wakeup(ctx)
   if not palette then
     -- The pilot's scheme is read at each opening, so a changed setting shows the next time this
     -- page opens. A scene built before that keeps its colours, as every scene keeps its inputs.
-    local Schemes = assert(loadScript(BASE .. deps[20], "t"))()
+    local Schemes = loadDependency(20)
     local prefs = context.preferences
     schemeName = Schemes.name(prefs and prefs.general and prefs.general.color_scheme)
     palette, modules[20] = Schemes.colors(schemeName), Schemes

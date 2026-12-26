@@ -29,8 +29,10 @@ Read-only while the model is armed.
 ## Notes
 
 Save writes these settings to EEPROM and restarts the flight controller, so the link drops
-briefly. Save waits for the page's complete configuration read to succeed; use Reload if
-the read fails. See [Saving configuration](../../reference/saving.md).
+briefly. Save waits for the page's STATUS, craft name, advanced configuration and feature
+records to be accepted together from the same controller and page visit. Use Reload if a read
+fails or the controller is identified after the read. The page reads the settings again after
+a stored save. See [Saving configuration](../../reference/saving.md).
 
 The gyro sample rate is asked for after the settings are shown, so the PID loop labels may
 change once, shortly after the page opens.

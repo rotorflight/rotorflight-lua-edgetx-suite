@@ -40,9 +40,9 @@ the flight controller over MSP.
 
 ## Notes
 
-- **Loading failed names a refused MSP API version.** If the flight controller answered with
-  an unsupported API version, the notice shows that version when loading times out.
-  If the controller did not answer, it says so and asks you to check
+- **A failed read is named in a line above the rows, and the rows stay readable.** If the flight
+  controller answered with an unsupported MSP API version, the line shows that version when loading
+  times out. If the controller did not answer, it says so and asks you to check
   `FEATURE_TELEMETRY` and the MSP serial port configuration. The *Supported MSP API* row lists
   the versions the suite supports.
 - **A dash means the value was not read, and never a guessed one.** *RF Mode* and *RF Band* need

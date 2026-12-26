@@ -42,18 +42,21 @@ when the local source under *Power* → *Preferences* is *VOLTAGE* or *COMBINED*
   the notice says the settings file could not be written to the SD card; Save again once the card
   takes writes. A save that changes only the *Firmware Source* does not use the card, so the
   card's copy of the tuning values is brought up to date only when one of them is changed here.
+  These three values form one group. They are merged into a fresh read of the model's file,
+  preserving other settings. If another writer changed any of the three to a conflicting value
+  since the edit, Save refuses the group; reopen the page and enter the intended values again.
 - On a flight controller that gives no id, the tuning values cannot be kept on the card: the
   flight controller still gets them, and the notice says the model's settings were not saved.
   The card still owes them until the page is reloaded or closed (the page does not count this as
-  an unsaved change): once the id has arrived, the next Save writes them to the card first, a
+  an unsaved change): once the id has arrived and the page has accepted a fresh complete identified
+  read, the next Save writes the values it still shows to the card first, a
   *Firmware Source* change included, and if the card refuses that write, nothing is sent and the
   notice says so.
-- If the card part was stored and the flight controller's save could not start, the notice says
-  *the model's SD-card settings were saved; the flight controller's were not*. If the flight
-  controller does not confirm a save that has started, the notice reads *Not saved*: that is true
-  for the flight controller, while changed tuning values are already stored on the card.
-- If the flight controller is identified and the model's own settings have not been read from the SD
-  card, Save writes nothing, to the flight controller neither, and asks you to reconnect the flight
+- If the card part was stored and the flight controller's save fails, the notice reports both outcomes.
+  If the FC EEPROM write was sent but its acknowledgement was lost, the notice says the FC save
+  could not be verified. The missing-id warning also stays in the final notice until acknowledged.
+- If a tuning value was changed and the identified flight controller's model settings have not been
+  read from the SD card, Save writes nothing, to the flight controller neither, and asks you to reconnect the flight
   controller, then open the page again. The page then shows the stored values again: enter the changes
   once more and save, and both parts are saved together.
 - While the suite reads the same settings itself after connecting, the page keeps showing, and saves,

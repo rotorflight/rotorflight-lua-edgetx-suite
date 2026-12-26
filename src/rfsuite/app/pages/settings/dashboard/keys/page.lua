@@ -3,7 +3,7 @@ local function loadModule(path)
   return assert(loadScript(_G.rfsuite.paths.core .. "/" .. path, "t"))()
 end
 local M = {}
-local Controls, Common, Keys, t
+local Controls, Common, Keys
 local LABELS = {
   pageDown = "@i18n(app.pages.settings_dashboard_keys.page_down)@",
   pageUp = "@i18n(app.pages.settings_dashboard_keys.page_up)@",
@@ -18,7 +18,6 @@ local function ensureDeps()
   if not Common then Common = loadModule("app/pages/settings/common.lua") end
   if not Keys then Keys = loadModule("widgets/dashboard/keys.lua") end
   if not ui.runtime then ui.runtime = Common.createFormRuntime(ui) end
-  if not t then t = Common.pageT("settings_dashboard_keys") end
 end
 
 local function copyFromPrefs(prefs)
@@ -43,29 +42,14 @@ end
 
 function M.onSave(ctx)
   ensureDeps()
-  ctx.preferences.dashboard = ctx.preferences.dashboard or {}
-  -- A key's default is stored as no entry at all, so a later release can change a default for
-  -- every pilot who never chose; any other choice, Theme included, is stored as chosen.
+  local values = {}
+  -- The default is stored as no entry, so future defaults can still take effect.
   for i = 1, #Keys.KEYS do
     local entry = Keys.KEYS[i]
     local value = Keys.choice(ui.config[entry.pref], entry.id)
-    if value == entry.default then value = nil end
-    ctx.preferences.dashboard[entry.pref] = value
+    values[entry.pref] = value == entry.default and Common.UNSET or value
   end
-  local ok, err = ctx.savePreferences()
-  if ok then
-    ui.dirty = false
-    copyFromPrefs(ctx.preferences)
-  end
-  if type(ctx.reportSave) == "function" then
-    if ok then
-      ctx.reportSave({ ok = true, title = t(ctx.i18n, "saved_title", "Saved"),
-        message = t(ctx.i18n, "saved_message", "Keys saved") })
-    else
-      ctx.reportSave({ title = t(ctx.i18n, "save_error_title", "Error"),
-        message = t(ctx.i18n, "save_error_message", "Save failed") .. ": " .. Common.saveFailureReason(ctx.i18n, err) })
-    end
-  end
+  Common.saveRadio(ctx, ui, "dashboard", values, nil, { onSaved = function() copyFromPrefs(ctx.preferences) end })
 end
 
 function M.build(ctx)
@@ -84,7 +68,7 @@ function M.hasUnsavedChanges() return ui.dirty == true end
 
 function M.onClose()
   Common.resetPageState(ui)
-  Controls, Common, Keys, t = nil, nil, nil, nil
+  Controls, Common, Keys = nil, nil, nil
 end
 
 return M

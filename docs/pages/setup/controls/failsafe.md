@@ -31,7 +31,8 @@ Roll, Pitch, Yaw, Collective, Throttle, then the available AUX channels (AUX 1 t
 
 - Changing a Mode or a Value leaves the page where it is: the Value field greys or frees itself,
   and the *Unsaved changes* line under the last channel appears at once.
-- Save writes each edited channel separately through the shared save pipeline.
+- Save writes each edited channel separately through the shared save pipeline, bound to the controller that supplied the channel records.
+- If the controller is identified after an initial unidentified read, reload the page before saving. An incomplete channel record requires another read.
 - Reload discards unsaved edits and reads the channels again; rows above the reported channel
   count are removed.
 

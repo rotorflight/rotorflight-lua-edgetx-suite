@@ -73,7 +73,7 @@ function M.new(runtime, allowed, failed)
         self.jobs, self.first = {}, 1
         failed(p.job.api, p.error)
       elseif p.job.after then
-        p.job.after(result, p.error)
+        p.job.after(result, p.error, p.readIdentity)
       end
       return
     end
@@ -128,8 +128,11 @@ function M.new(runtime, allowed, failed)
       -- late reply to a repeated request could be taken for a later record, profile or status.
       timeout = j.override and 0.3 or j.timeout or 2, maxRetries = j.override and 0 or j.maxRetries or 0,
       retryOnErrorReply = j.retryOnErrorReply,
-      processReply = function(_, buf)
-        if self.generation == generation then p.buf, p.done = buf, true end
+      processReply = function(message, buf)
+        if self.generation == generation then
+          if j.api == "telemetry_config" and not j.write then p.readIdentity = api.captureReadIdentity(message, runtime) end
+          p.buf, p.done = buf, true
+        end
       end,
       errorHandler = function(_, reason)
         if self.generation == generation then p.error, p.done = reason or "reply", true end

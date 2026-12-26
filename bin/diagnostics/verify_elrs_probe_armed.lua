@@ -41,14 +41,8 @@ local function newHost()
     publish = function() host.publishes = host.publishes + 1 end,
     currentIdentity = function() return "probe-model" end,
   }
-  local telemetryApi = {
-    command = 73,
-    writeCommand = 74,
-    parse = function()
-      return { crsf_telemetry_mode = 1, crsf_telemetry_link_rate = host.fcLinkRate,
-        crsf_telemetry_link_ratio = 4, buffer = {} }
-    end,
-  }
+  local telemetryApi = assert(loadfile("src/rfsuite/tasks/msp/api/telemetry_config.lua"))()
+  local link = {up = true, cleaned = true}
   -- Board reads are answered at once. Writes wait in the queue, one sent per disarmed frame, so
   -- an arming can find one still queued.
   local queue = { pending = {} }
@@ -60,7 +54,11 @@ local function newHost()
     end
     assert(item.command == 73, "unexpected MSP command")
     host.configRequests = host.configRequests + 1
-    item.processReply(nil, {})
+    local raw = {table.unpack(telemetryApi.simulatorResponse)}
+    raw[8], raw[9], raw[10], raw[11], raw[12] = 1, host.fcLinkRate % 256, math.floor(host.fcLinkRate / 256), 4, 0
+    item.__for = link
+    for i = #raw, (host.shortReply or #raw) + 1, -1 do raw[i] = nil end
+    item.processReply(item, raw)
     return true
   end
   -- As tasks/msp/queue.lua Queue:clear() without a client: every queued message is dropped and
@@ -75,6 +73,7 @@ local function newHost()
   function queue.send(self)
     local item = table.remove(self.pending, 1)
     if not item then return end
+    if item.sendIf and not item.sendIf(item) then item.errorHandler(item, "withheld"); return end
     host.mspWritesDelivered = host.mspWritesDelivered + 1
     item.processReply(item, {})
   end
@@ -94,8 +93,13 @@ local function newHost()
       return true
     end },
     ["tasks/msp/api/telemetry_config.lua"] = telemetryApi,
-    ["tasks/msp/api/eeprom_write.lua"] = { writeCommand = 250 },
-    ["tasks/msp/runtime.lua"] = { getState = function() return { queue = queue } end,
+    ["tasks/msp/api/eeprom_write.lua"] = assert(loadfile("src/rfsuite/tasks/msp/api/eeprom_write.lua"))(),
+    ["tasks/msp/api/reboot.lua"] = assert(loadfile("src/rfsuite/tasks/msp/api/reboot.lua"))(),
+    ["tasks/msp/api/tx_info.lua"] = assert(loadfile("src/rfsuite/tasks/msp/api/tx_info.lua"))(),
+    ["tasks/events/runtime.lua"] = {},
+    ["lib/log.lua"] = {},
+    ["tasks/msp/runtime.lua"] = { getState = function() return { queue = queue, link = link, values = {}, lastConnected = true, lastArmed = host.armed } end,
+      linkNow = function() return link end,
       pageGivenUp = function() return host.givenUp == true end },
   }
   getTime = function() return host.ticks end
@@ -110,11 +114,13 @@ local function newHost()
     session = { isConnected = true, telemetryType = "crsf",
       crsfTelemetryConfig = { mode = 1, linkRate = 500, linkRatio = 4 } },
     palette = { text = 1, accent = 2, accentText = 3 },
-    Log = { emit = function() end },
+    Log = { emit = function() end, wanted = function() return false end },
     elrs_config = provider,
     require = function(path) return modules[path] end,
   }
   _G.rfsuite.paths = dofile("src/rfsuite/lib/paths.lua")
+  modules["tasks/msp/save_pipeline.lua"] = assert(loadfile("src/rfsuite/tasks/msp/save_pipeline.lua"))()
+  local pipeline = modules["tasks/msp/save_pipeline.lua"]
   loadScript = function(path)
     local relative = assert(string.match(path, "^/SCRIPTS/RFSUITE/core/(.+)$"), path)
     if relative == "app/pages/tools/diagnostics/elrs_link/elrslink_task.lua" then
@@ -134,7 +140,7 @@ local function newHost()
     assert(module, "unstubbed module: " .. relative)
     return function() return module end
   end
-  host.page = assert(loadfile(pageDir .. "/page.lua"))()
+  host.page = assert(loadfile("bin/settings_core/page_host.lua"))()(assert(loadfile(pageDir .. "/page.lua"))())
 
   function host:buildIfAsked()
     if not self.rebuild then return end
@@ -159,6 +165,7 @@ local function newHost()
       self.wakeups = self.wakeups + 1
       self.page.wakeup()
     end
+    pipeline.wakeup()
     self:buildIfAsked()
   end
 
@@ -383,6 +390,24 @@ scenario("RF->ELRS sync running at arming is left alone", function()
     equal(frame.kind ~= 0x2D, true, "RF->ELRS: no ELRS write")
   end
 end)
+
+-- The write sends the flight controller's own record back with the link fields changed. From a reply that is shorter than the
+-- record there is nothing to send back: nothing is written, and the row does not say that the flight controller was updated.
+for _, length in ipairs({ 5, 6, 8, 12, 51, 52 }) do
+  scenario("ELRS->RF sync from a reply of " .. length .. " bytes", function()
+    local host = newHost()
+    local label = "reply of " .. length .. " bytes"
+    host.fcLinkRate, host.shortReply, host.allowMspWrites = 250, length, true
+    host:run(2)
+    equal(host:press(3), true, label .. ": ELRS->RF available")
+    host:answer("yes")
+    host:runUntil(function() return not host.task.isRunning() end, 10)
+    host:run(1)
+    equal(host.task.isRunning(), false, label .. ": the sync ends")
+    equal(host.mspWritesDelivered, length == 52 and 2 or 0, label .. ": writes sent")
+    equal(host:snapshot().status == "RF updated", length == 52, label .. ": the row says updated")
+  end)
+end
 
 scenario("ELRS->RF sync with a board write queued at arming is left alone", function()
   local host = newHost()

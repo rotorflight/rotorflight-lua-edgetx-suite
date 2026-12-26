@@ -1,4 +1,6 @@
 -- Run the real PIDs and Governor pages and save pipeline against scripted MSP replies.
+local readerWorld = dofile("bin/settings_core/reader_world.lua")
+local answersProfile = dofile("bin/settings_core/profile_question.lua")
 local checks, failures = 0, 0
 local function equal(actual, expected, label)
   checks = checks + 1
@@ -21,8 +23,11 @@ local function newPage(spec)
   local governorConfig = assert(loadfile("src/rfsuite/tasks/msp/api/governor_config.lua"))()
   local eeprom = assert(loadfile("src/rfsuite/tasks/msp/api/eeprom_write.lua"))()
   local queue = { entries = {} }
-  function queue:add(entry) self.entries[#self.entries + 1] = entry end
-  local mspState = { queue = queue, lastArmed = false }
+  local mspState = { queue = queue, lastArmed = false, lastConnected = true, link = { up = true, cleaned = true }, values = {} }
+  function queue:add(entry)
+    entry.__queuedOn = mspState.link
+    self.entries[#self.entries + 1] = entry
+  end
   local modules = {
     ["app/pages/settings/common.lua"] = {
       pageT = function() return function(_, _, fallback) return fallback end end,
@@ -31,12 +36,13 @@ local function newPage(spec)
     ["ui/controls.lua"] = {},
     ["ui/loading_overlay.lua"] = {},
     ["lib/sensors.lua"] = {},
-    ["lib/profile.lua"] = { getActivePidProfile = function() return 1 end },
+    ["lib/profile.lua"] = { getActivePidProfile = function() return 1 end, getLive = function() return 1 end },
     ["lib/governor_fields.lua"] = assert(loadfile("src/rfsuite/lib/governor_fields.lua"))(),
     ["lib/log.lua"] = {},
-    ["tasks/msp/runtime.lua"] = { getState = function() return mspState end },
+    ["tasks/msp/runtime.lua"] = readerWorld({ getState = function() return mspState end }),
     ["tasks/events/runtime.lua"] = {},
     ["tasks/msp/api/pid_tuning.lua"] = pid,
+    ["tasks/msp/api/status.lua"] = assert(loadfile("src/rfsuite/tasks/msp/api/status.lua"))(),
     ["tasks/msp/api/governor_profile.lua"] = governor,
     ["tasks/msp/api/governor_config.lua"] = governorConfig,
     ["tasks/msp/api/eeprom_write.lua"] = eeprom,
@@ -46,15 +52,17 @@ local function newPage(spec)
   function loadScript(path)
     local relative = string.match(path, "^/SCRIPTS/RFSUITE/core/(.+)$")
     -- The real pipeline and governor helper run; everything else is a stub.
-    if relative == pipelinePath or relative == "lib/governor.lua" then
-      return assert(loadfile("src/rfsuite/" .. relative))
+    if relative == pipelinePath or relative == "lib/governor.lua"
+      or relative == "lib/settings_core/record_reader.lua"
+      or (relative == "app/pages/settings/common.lua" and spec.name == "pids") then
+      return answersProfile(relative, assert(loadfile("src/rfsuite/" .. relative)))
     end
     assert(modules[relative], "unexpected module: " .. tostring(path))
     return function() return modules[relative] end
   end
   -- The host and page load separate instances; their public views must share the run.
   local pipeline = assert(loadfile("src/rfsuite/" .. pipelinePath))()
-  local page = assert(loadfile("src/rfsuite/" .. base .. spec.name .. "/page.lua"))()
+  local page = assert(loadfile("bin/settings_core/page_host.lua"))()(assert(loadfile("src/rfsuite/" .. base .. spec.name .. "/page.lua"))())
   equal(page.eepromWrite, nil, spec.name .. " leaves EEPROM commit to the pipeline")
   local ui
   for i = 1, 20 do
@@ -78,7 +86,7 @@ local function newPage(spec)
   for _, name in ipairs(spec.reads) do reads[#reads + 1] = apis[name] end
   return { page = page, ui = ui, api = apis[spec.api], eeprom = eeprom, queue = queue,
     pipeline = pipeline, ctx = ctx, reports = reports, wakeup = wakeup,
-    reads = reads, spec = spec, writeIndex = #reads + 1 }
+    reads = reads, spec = spec, writeIndex = #reads + 2 }
 end
 
 local function answer(h, entry, bytes)
@@ -99,7 +107,7 @@ local function answerReads(h, offset, label, eq)
   -- PIDs has only the PID tuning read. Each reply must queue at most the next read.
   for i, api in ipairs(h.reads) do
     eq(#h.queue.entries, offset + i, label .. " queues only the next read")
-    eq(h.ui.runtime.readPending, true, label .. " is pending")
+    eq(not not h.ui.runtime.readPending, true, label .. " is pending")
     eq(h.page.canSave(), false, label .. " blocks save until complete")
     local entry = assert(h.queue.entries[offset + i], label .. " missing")
     eq(entry.command, api.command, label .. " command " .. i)
@@ -133,6 +141,10 @@ local function prepare(h, eq)
   eq(h.page.hasUnsavedChanges(), true, "field edit marks dirty")
   eq(h.page.onSave(h.ctx), true, "save accepted")
   h.wakeup()
+  eq(#h.queue.entries, h.writeIndex - 1, "save queues only the profile question")
+  local status = assert(h.queue.entries[h.writeIndex - 1])
+  eq(status.command, 101, "profile is checked on the controller")
+  answer(h, status, status.simulatorResponse)
   eq(#h.queue.entries, h.writeIndex, "only profile write queued before reply")
   local write = assert(h.queue.entries[h.writeIndex], "profile write missing")
   eq(write.command, h.api.writeCommand, "save queues profile write")
@@ -165,9 +177,23 @@ local function expectOutcome(h, status, saved, eq)
 end
 
 local function accept(h, eq)
-  answer(h, h.queue.entries[h.writeIndex], {})
-  eq(#h.queue.entries, h.writeIndex + 1, "profile reply queues only EEPROM next")
-  local commit = assert(h.queue.entries[h.writeIndex + 1], "EEPROM write missing")
+  local write = h.queue.entries[h.writeIndex]
+  answer(h, write, {})
+  local commitIndex = h.writeIndex + 1
+  local status = assert(h.queue.entries[commitIndex])
+  eq(status.command, 101, "write reply queues another profile check")
+  eq(countCommand(h, h.eeprom.command), 0, "no EEPROM before profile check")
+  answer(h, status, status.simulatorResponse)
+  commitIndex = commitIndex + 1
+  if h.spec.name == "pids" then
+    local verification = assert(h.queue.entries[commitIndex])
+    eq(verification.command, h.api.command, "verification reads the PID tuning record")
+    eq(countCommand(h, h.eeprom.command), 0, "no EEPROM before record comparison")
+    answer(h, verification, write.payload)
+    commitIndex = commitIndex + 1
+  end
+  eq(#h.queue.entries, commitIndex, "only EEPROM queued after verification")
+  local commit = assert(h.queue.entries[commitIndex], "EEPROM write missing")
   eq(commit.command, h.eeprom.command, "EEPROM follows profile write")
   eq(commit.isWrite, true, "EEPROM classified as write")
   eq(h.page.hasUnsavedChanges(), true, "profile reply alone does not clear dirty")
@@ -176,16 +202,17 @@ local function accept(h, eq)
   eq(progress.phase, "commit", "pipeline awaits EEPROM")
   eq(progress.saved, false, "pending EEPROM is not saved")
   eq(#h.reports, 0, "no reportSave success or warning before EEPROM reply")
-  expectReadCount(h, 1, "no read-back before EEPROM reply", eq)
+  expectReadCount(h, h.spec.name == "pids" and 2 or 1, "no page refresh before EEPROM reply", eq)
 
   answer(h, commit, {})
   expectOutcome(h, "done", true, eq)
   eq(h.page.hasUnsavedChanges(), false, "EEPROM reply clears dirty")
   eq(countCommand(h, h.api.writeCommand), 1, "exactly one profile write")
   eq(countCommand(h, h.eeprom.command), 1, "exactly one EEPROM write")
-  eq(#h.queue.entries, h.writeIndex + 2, "successful save starts read-back")
-  answerReads(h, h.writeIndex + 1, "read-back", eq)
-  expectReadCount(h, 2, "initial read plus read-back", eq)
+  h.page.wakeup(h.ctx) -- the page reads again in its own pass, not in the pipeline's
+  eq(#h.queue.entries, commitIndex + 1, "successful save starts page refresh")
+  answerReads(h, commitIndex, "read-back", eq)
+  expectReadCount(h, h.spec.name == "pids" and 3 or 2, "initial read plus verification and refresh", eq)
   eq(h.ui.config[h.spec.field], assert(h.api.parse(h.api.simulatorResponse))[h.spec.field],
     "read-back refreshes field from controller reply")
   eq(#h.reports, 0, "pipeline outcome needs no reportSave dialog")

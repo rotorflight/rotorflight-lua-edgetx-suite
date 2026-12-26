@@ -28,6 +28,8 @@ Every row has a `?` beside its control with the same explanation.
 
 ## Notes
 
+- Save requires the complete beeper record. Read it again if the flight controller
+  identifies itself after the page was read. The other page's settings and unedited bits are preserved.
 - The beacon needs ESCs driven by DShot.
 - *Save* writes the settings to the flight controller; it does not restart it. *Unsaved changes*
   shows under the last row as soon as a setting is changed. A change leaves the page where it is.

@@ -1127,6 +1127,12 @@ do
     FC.loadReplies(API_DIR, listLuaFiles(API_DIR))
     Stubs.clearCard()
     Stubs.prefsStat = { size = 1 }
+    -- The card lists the settings file, so it holds one that reads. A card that lists the file and
+    -- never gives it is one whose settings are not read and whose saves are refused
+    -- (lib/preferences.lua), which is not what this run is about.
+    local prefsFile = assert(io.open("/SCRIPTS/RFSUITE/user/preferences.lua", "w"))
+    io.write(prefsFile, "return {}\n-- generation 1 \n")
+    io.close(prefsFile)
     for k, v in pairs({ ["Vbat"] = 24.6, ["Curr"] = 3.2, ["Capa"] = 850, ["Bat%"] = 74, ["Cel#"] = 6,
       ["Hspd"] = 0, ["RQly"] = 96, ["1RSS"] = -42, ["2RSS"] = -45, ["Thr%"] = 0, ["ARM"] = 0,
       ["ARMD"] = 0, ["Gov"] = 0 }) do Stubs.sensors[k] = v end

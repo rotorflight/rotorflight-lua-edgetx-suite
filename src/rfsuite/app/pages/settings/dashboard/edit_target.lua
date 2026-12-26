@@ -19,6 +19,7 @@ local M = {}
 local MP = nil
 local ConfigStore = nil
 local Log = nil
+local ModelTarget = nil
 
 local function loadModule(path)
   if _G.rfsuite and _G.rfsuite.require then
@@ -60,9 +61,14 @@ end
 -- that is on the card and could not be read (lib/model_preferences.lua loadByMcuId) is not held: the
 -- session then has the declared defaults, which must not replace a copy read before nor be saved over
 -- the file. The model is edited in a copy of its own until a later read gives the session its store.
-local function connectedId(s)
-  local prefs = s and s.modelPreferences
-  if s and s.mcu_id ~= nil and type(prefs) == "table" and prefs.loadError == nil then return s.mcu_id end
+local function connectedTarget(s)
+  if not ModelTarget then ModelTarget = loadModule("lib/settings_core/model_target.lua") end
+  if type(ModelTarget) ~= "table" or type(ModelTarget.resolve) ~= "function" then
+    ModelTarget = nil
+    return nil, nil, "unavailable"
+  end
+  local id, prefs, reason = ModelTarget.resolve(s, "connected")
+  if not reason then return id, prefs end
   return nil
 end
 
@@ -121,7 +127,9 @@ function M.set(mcuId, path)
   M.clear()
   if mcuId == nil then return true end
   -- The connected board itself is edited in the session's table and needs no copy, nor a path.
-  if connectedId(s) == mcuId then
+  local live, _, reason = connectedTarget(s)
+  if reason == "unavailable" then return false, reason end
+  if live == mcuId then
     s.dashboardEditTarget = { mcuId = mcuId, path = path }
     log("info", "edit target %s picked (connected)", tostring(mcuId))
     return true
@@ -197,7 +205,8 @@ function M.current()
   local s = session()
   if not s then return nil, nil end
   local target = s.dashboardEditTarget
-  local live = connectedId(s)
+  local live, livePrefs, reason = connectedTarget(s)
+  if reason == "unavailable" then return nil, nil, nil, reason end
   if target then
     if live ~= nil and live == target.mcuId then
       -- A read that failed before is no verdict any more: the board is here with its store.
@@ -207,7 +216,7 @@ function M.current()
         log("debug", "edit target %s connected: edited in the session's table from now", tostring(live))
       end
       log("trace", "edit target %s: connected, its session table", tostring(live))
-      return target.mcuId, s.modelPreferences, true
+      return live, livePrefs, true
     end
     -- Read again where the copy was dropped, but not on every call after a read that failed.
     if target.prefs == nil and not target.unreadable then readPicked(target) end
@@ -215,9 +224,11 @@ function M.current()
     -- reads now records no model, and nothing it holds can be saved for this one later.
     if target.prefs == nil then return nil, nil end
     log("trace", "edit target %s: its own store (connected: %s)", tostring(target.mcuId), tostring(live))
-    return target.mcuId, target.prefs, false
+    local id, prefs, reason = ModelTarget.resolve(s, "edit")
+    if not reason then return id, prefs, false end
+    return nil, nil
   end
-  if live ~= nil then return live, s.modelPreferences, true end
+  if live ~= nil then return live, livePrefs, true end
   return nil, nil
 end
 
@@ -243,6 +254,95 @@ function M.tableFor(readFor)
   return prefs
 end
 
+local function changesWriter()
+  local writer = loadModule("lib/settings_core/model_changes.lua")
+  if type(_G.rfsuite.clearModule) == "function" then _G.rfsuite.clearModule("lib/settings_core/model_changes.lua") end
+  return writer
+end
+
+local function publish(s, fresh, path, adopt)
+  adopt()
+  local runtime = _G.__rfsuite_msp_runtime_module
+  if runtime and type(runtime.setModelPreferences) == "function" then
+    runtime.setModelPreferences(fresh, path)
+  else
+    s.modelPreferences, s.modelPreferencesFile = fresh, path
+  end
+end
+
+-- Commit only the scalar changes the editor read and selected. The selected
+-- offline file has its own generation, even while its board is identifying.
+function M.saveChanges(readFor, changes, attempt)
+  if readFor == nil then return false, "missing_mcu_id" end
+  local s = session()
+  local picked = s and s.dashboardEditTarget
+  if picked and picked.mcuId == readFor and picked.prefs and picked.prefs.loadError then M.forget() end
+  local id, prefs, connected = M.current()
+  if not id or id ~= readFor or type(prefs) ~= "table" then return false, "model_changed" end
+  if #changes == 0 then
+    if not connected then prefs = M.tableFor(readFor) end
+    if not prefs then return false, "unread" end
+    return true, "unchanged", prefs
+  end
+  local writer = changesWriter()
+  if not writer then return false, "unavailable" end
+  local path
+  if connected then path = s.modelPreferencesFile else path = s.dashboardEditTarget.path end
+  local ok, err, fresh, savedPath, adopt
+  attempt.id, attempt.path, attempt.changes, attempt.baseline = id, path, changes, prefs
+  attempt.scope = connected and "connected" or "picked"
+  attempt.dashboard = true
+  if connected then
+    if prefs.modelStoreMissing == true then
+      ok, err, fresh, savedPath, adopt = writer.initializeChanges(id, prefs, changes, attempt)
+    else
+      ok, err, fresh, savedPath, adopt = writer.applyChanges(id, prefs, changes, "connected", path,
+        prefs.modelStoreBroken == true, attempt)
+    end
+    if fresh and adopt then publish(s, fresh, savedPath, adopt) end
+  else
+    ok, err, fresh = writer.applyChanges(id, prefs, changes, "picked", path)
+    -- Neither the old table nor its store's generation can serve a later save.
+    M.forget()
+  end
+  return ok or err == "unchanged", err == "conflict" and "model_changed" or err, fresh
+end
+
+-- An interrupted connected save leaves the precise table marked. Recover only
+-- that attempt and publish its settled generation before another write.
+function M.recoverChanges(readFor, attempt)
+  if not attempt or not attempt.baseline then return true end
+  if attempt.baseline.loadError == nil then return true end
+  local s = session()
+  if not s or attempt.id ~= readFor then return false, "model_changed" end
+  local writer = changesWriter()
+  if not writer then return false, "unavailable" end
+  if attempt.scope == "picked" or s.mcu_id ~= readFor then
+    local picked = s.dashboardEditTarget
+    local path = attempt.firstPath or attempt.path
+    if not picked or picked.mcuId ~= readFor or (picked.path and picked.path ~= path) then
+      return false, "model_changed"
+    end
+    picked.path = path
+    M.forget()
+    local id, fresh, connected = M.current()
+    if connected and (id ~= readFor or s.modelPreferencesFile ~= path) then return false, "model_changed" end
+    if not connected then fresh = M.tableFor(readFor) or M.readStored() end
+    if not fresh or not writer.observedAttempt(fresh, attempt) then return false, "model_changed" end
+    return true, nil, fresh
+  end
+  local prefs = s.modelPreferences
+  if prefs == attempt.baseline then
+    local ok, err, fresh, path, adopt = writer.recoverPending(readFor, prefs, attempt.firstPath or attempt.path, attempt)
+    if not ok then return false, err == "conflict" and "model_changed" or err end
+    publish(s, fresh, path, adopt)
+    return true, nil, fresh
+  end
+  if s.modelPreferencesFile ~= (attempt.firstPath or attempt.path) or not prefs or prefs.loadError
+    or not writer.observedAttempt(prefs, attempt) then return false, "model_changed" end
+  return true, nil, prefs
+end
+
 --- Writes the edited model's table to its file. A save for another model than `readFor` is
 --- refused, so values read for one model never land in another's file. The connected board's store
 --- is saved as every other page saves it, which tells the dashboard to read it again; another
@@ -251,21 +351,21 @@ end
 --- identifying, whose file the dashboard is about to read. Answers nil where there is no model
 --- store at all (nothing was asked of it), true, or false and the reason.
 ---
---- `standard` is true for a save of the standard values: those carry nothing of the model's, the
---- model's file is only written again as it stands, and that is done for whichever model is edited
---- now, as before this module existed.
+--- Standard values belong to the radio. A standard save has no model changes to write.
 function M.save(readFor, standard)
-  local id, prefs, connected = M.current()
+  if standard then return nil end
+  local id, prefs, connected, reason = M.current()
+  if reason == "unavailable" then return false, reason end
   if id == nil then
     -- Values read for a model that can no longer be edited (its store became unreadable, or the
     -- pick went) are not saved, and that is said: nothing was written.
-    if readFor ~= nil and not standard then
+    if readFor ~= nil then
       log("warn", "model values read for %s not saved: no model to edit now", tostring(readFor))
       return false, "unavailable"
     end
     return nil
   end
-  if not standard and readFor ~= id then
+  if readFor ~= id then
     log("warn", "model values read for %s not saved to %s", tostring(readFor), tostring(id))
     return false, "missing_mcu_id"
   end
@@ -287,7 +387,8 @@ function M.save(readFor, standard)
     log("error", "edit target %s not saved: %s", tostring(id), tostring(err))
     return false, err or "io"
   end
-  if s.mcu_id == id and type(P.bumpReloadCounter) == "function" then
+  local connected = ModelTarget.resolve(s, "connected")
+  if connected == id and type(P.bumpReloadCounter) == "function" then
     P.bumpReloadCounter(P.getUserRoot(id))
     log("debug", "edit target %s saved to %s while it identifies, reload signalled", tostring(id), target.path)
   else

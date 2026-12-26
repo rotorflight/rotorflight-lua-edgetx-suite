@@ -1,0 +1,7 @@
+{
+  "id": "save-waits-for-slot",
+  "name": "A page save waits for another write to end",
+  "commands": [
+    "lua5.3 bin/msp/verify_save_waits_for_slot.lua"
+  ]
+}

@@ -3,6 +3,8 @@
 
 local Api = {
   command = 184, -- MSP_BEEPER_CONFIG
+  minimum = 9,
+  readsBack = true,
   writeCommand = 185, -- MSP_SET_BEEPER_CONFIG
   simulatorResponse = { 
     0, 0, 0, 0, -- beeper_off_flags (U32)
@@ -25,13 +27,12 @@ local function packU32(val)
 end
 
 function Api.parse(buf)
-  if type(buf) ~= "table" or #buf < 5 then return nil end
+  -- Supported Rotorflight API versions return all nine bytes. A shorter GET
+  -- does not supply the complete DShot mask, even though SET accepts a prefix.
+  if type(buf) ~= "table" or #buf < 9 then return nil end
   local beeper_off_flags = parseU32(buf[1], buf[2], buf[3], buf[4])
   local dshotBeaconTone = tonumber(buf[5]) or 1
-  local dshotBeaconOffFlags = 0
-  if #buf >= 9 then
-    dshotBeaconOffFlags = parseU32(buf[6], buf[7], buf[8], buf[9])
-  end
+  local dshotBeaconOffFlags = parseU32(buf[6], buf[7], buf[8], buf[9])
   return {
     beeper_off_flags = beeper_off_flags,
     dshotBeaconTone = dshotBeaconTone,

@@ -6,8 +6,7 @@
 --
 -- The real dashboard widget with the real tool hosted in it, the Failsafe and Adjustments pages, the save
 -- pipeline and the MSP queue run against a scripted flight controller that keeps what it is sent. Where the
--- save fails, the link goes or the flight controller restarts, the page reads once the notice is gone; a page with
--- a save of its own is not held.
+-- save fails, the link goes or the flight controller restarts, the page reads once the notice is gone.
 --
 -- Exit status: 0 green, 1 failed expectations, 2 invalid arguments.
 
@@ -439,19 +438,35 @@ do
   _G.rfsuite.require = require_
 end
 
--- Modes keeps a save of its own, which its page waits for itself: the tool holds nothing for it.
+-- An actual Modes save survives closing its page. Re-entry must wait for the
+-- shared run even if a page wakeup is reached under a dismissed notice.
 do
   newWorld()
   openPage("setup_controls_modes_page")
-  run(60)
-  _G.rfsuite.session.modes_save = { alive = function() return true end, tell = function() end }
+  assert(run(300, function() return w.page.canSave() and count(64, 0) > 0 end), "Modes not read")
+  local state = ui()
+  for i = 1, 2 do
+    state.modeRanges[i].auxChannelIndex = i + 2
+    state.dirtySlots[i] = true
+  end
+  state.dirty = true
+  local from = #w.log
+  w.held = 250
+  save()
+  assert(run(80, function() return count(35, from) == 2 end), "Modes shared run did not send both slots")
   closeTool()
+  local runState = assert(_G.rfsuite.tasks.savePipeline.run, "Modes shared run did not survive close")
+  check(runState.desc.pageId == "setup_controls_modes", "Modes shared slot belongs to the closed page")
+  runState.dismissed = true
   openPage("setup_controls_modes_page")
-  local woken, wakeup = 0, w.page.wakeup
-  w.page.wakeup = function(...) woken = woken + 1 return wakeup(...) end
-  run(10)
-  check(woken > 0, "Modes, its own save running: its page is woken", woken)
-  _G.rfsuite.session.modes_save = nil
+  w.page.wakeup({})
+  check(count(119, from) == 0 and not ui().loaded, "Modes re-entry queues no partial read during its shared save")
+  w.held = nil
+  run(400)
+  local stored, firstRead = position(EEPROM, from), position(119, from)
+  check(stored and firstRead and firstRead > stored, "Modes re-entry reads after its EEPROM write")
+  check(count(119, from) == 1 and count(116, from) == 1 and count(34, from) == 1
+    and count(238, from) == 1 and count(64, from) == 1, "Modes re-entry reads the complete sequence once")
 end
 
 Stubs.releaseCard()

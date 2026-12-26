@@ -25,8 +25,8 @@ local CONFIG_SCHEMA = {
   { key = "save_confirm",                 type = "bool",   default = true   },
   { key = "save_armed_warning",           type = "bool",   default = true   },
   { key = "reload_confirm",               type = "bool",   default = true   },
-  { key = "color_scheme",                 type = "string", default = "light" },
-  { key = "menu_style",                   type = "string", default = "card" },
+  { key = "color_scheme",                 type = "string", lower = true, default = "light" },
+  { key = "menu_style",                   type = "string", lower = true, default = "card" },
   { key = "preview_setup_wizard",         type = "bool",   default = false  },
   { key = "preview_inflight_tuning",      type = "bool",   default = false  },
   { key = "developer_tools",              type = "bool",   default = false  },
@@ -79,26 +79,9 @@ local function ensureDeps()
   end
 end
 
-local function prefBool(value, default)
-  if value == nil then return default end
-  return value == true or value == "true" or value == 1 or value == "1"
-end
-
 -- Loads all settings from preferences using the schema — no manual field list.
 local function copyFromPrefs(prefs)
-  local general = (prefs and prefs.general) or {}
-  for _, field in ipairs(CONFIG_SCHEMA) do
-    local raw = general[field.key]
-    if field.type == "number" then
-      ui.config[field.key] = tonumber(raw) or field.default
-    elseif field.type == "string" then
-      local text = tostring(raw or "")
-      if text == "" then text = field.default end
-      ui.config[field.key] = string.lower(text)
-    else
-      ui.config[field.key] = prefBool(raw, field.default)
-    end
-  end
+  Common.readSettings(prefs, "general", CONFIG_SCHEMA, ui.config)
 end
 
 local function ensureLoaded(prefs)
@@ -329,29 +312,13 @@ end
 
 function M.onSave(ctx)
   ensureDeps()
-  if not ctx.preferences.general then ctx.preferences.general = {} end
-
-  -- Saves all settings using the schema — no manual field list.
-  for _, field in ipairs(CONFIG_SCHEMA) do
-    ctx.preferences.general[field.key] = ui.config[field.key]
-  end
-
-  local ok, err = ctx.savePreferences()
-  if ok then
-    ui.dirty = false
+  Common.saveRadio(ctx, ui, "general", ui.config, CONFIG_SCHEMA, { onSaved = function()
     if ctx.menu and ctx.menu.setCondition then
       ctx.menu.setCondition("developerTools", ui.config.developer_tools == true)
       ctx.menu.setCondition("previewSetupWizard", ui.config.preview_setup_wizard == true)
       ctx.menu.setCondition("previewInflightTuning", ui.config.preview_inflight_tuning == true)
     end
-    if ctx and type(ctx.reportSave) == "function" then
-      ctx.reportSave({ ok = true, title = t(ctx.i18n, "saved_title", "Saved"), message = t(ctx.i18n, "saved_message", "Settings saved") })
-    end
-  else
-    if ctx and type(ctx.reportSave) == "function" then
-      ctx.reportSave({ title = t(ctx.i18n, "save_error_title", "Error"), message = t(ctx.i18n, "save_error_message", "Save failed") .. ": " .. Common.saveFailureReason(ctx.i18n, err) })
-    end
-  end
+  end })
 end
 
 function M.build(ctx)

@@ -10,6 +10,7 @@ local function equal(actual, expected, label)
   end
 end
 
+local readerWorld = dofile("bin/settings_core/reader_world.lua")
 local SET_MODE, SET_ADJUSTMENT, EEPROM, BOXIDS = 35, 53, 250, 119
 local channels, ticks
 local STOP = "CPU limit"
@@ -39,7 +40,8 @@ local function open(pagePath, apiVersion, replies)
   local queue = { entries = {}, at = 1 }
   function queue:add(entry) self.entries[#self.entries + 1] = entry end
   function queue:clear() end
-  local mspState = { queue = queue, lastArmed = false, lastConnected = true, values = { mcuId = "A" } }
+  local link = {}
+  local mspState = { queue = queue, lastArmed = false, lastConnected = true, values = {}, link = link }
   local stubs = {
     ["ui/controls.lua"] = Controls,
     ["ui/confirm_dialog.lua"] = {},
@@ -49,7 +51,7 @@ local function open(pagePath, apiVersion, replies)
         children[#children + 1] = { type = "notice", message = o.message, press = o.press }
       end
     },
-    ["tasks/msp/runtime.lua"] = { getState = function() return mspState end },
+    ["tasks/msp/runtime.lua"] = readerWorld({ getState = function() return mspState end, pageLink = function() return link end }),
     ["tasks/events/runtime.lua"] = {}
   }
   function loadScript(path)
@@ -71,11 +73,12 @@ local function open(pagePath, apiVersion, replies)
   capturing("adjustment_ranges", function(out) records = out.adjustment_ranges end)
   capturing("get_adjustment_range", function(out) records[slotAsked] = out.adjustment_range end)
 
-  local page = assert(loadfile("src/rfsuite/app/pages/" .. pagePath))()
+  local page = assert(loadfile("bin/settings_core/page_host.lua"))()(assert(loadfile("src/rfsuite/app/pages/" .. pagePath))())
   -- A module that keeps its state in the global table, so the page's own copy shares this one's.
   local pipeline = assert(loadfile("src/rfsuite/tasks/msp/save_pipeline.lua"))()
   pipeline.reset()
   local h = { page = page, reports = {}, writes = {}, order = {}, eeprom = 0, replies = replies }
+  local lastResult
 
   local function ctx()
     return { children = {}, x = 0, y = 0, w = 780, h = 400, requestRebuild = function() h.wanted = true end,
@@ -87,9 +90,21 @@ local function open(pagePath, apiVersion, replies)
     if not ok and err ~= STOP then error(err, 0) end
     return ok, err
   end
+  -- The tool and the dashboard drive shared deadlines before the queue pump.
+  -- Observe the real terminal pipeline result once, as the host's notice does.
+  local function dispatch()
+    stoppable(pipeline.wakeup)
+    local progress = pipeline.getProgress()
+    local result = progress and progress.terminal and progress.result
+    if result and result ~= lastResult then
+      lastResult = result
+      h.reports[#h.reports + 1] = {ok = result.status == "done" and result.saved == true, result = result}
+    end
+  end
   -- Handles the next message as tasks/msp/queue.lua does off the wire: one that may not be sent is given
   -- up; one whose handler the instruction limit stopped stays, is sent again and answered again.
-  function h.answer()
+  function h.answer(firstTurn)
+    if not firstTurn then dispatch() end
     local entry = queue.entries[queue.at]
     if not entry then return false end
     if entry.sendIf then
@@ -98,6 +113,7 @@ local function open(pagePath, apiVersion, replies)
       if not allowed then
         if not stoppable(entry.errorHandler, entry, "withheld") then return false end
         queue.at = queue.at + 1
+        dispatch()
         return true
       end
     end
@@ -117,6 +133,7 @@ local function open(pagePath, apiVersion, replies)
     end
     if not stoppable(entry.processReply, entry, bytes) then return false end
     queue.at = queue.at + 1
+    dispatch()
     return true
   end
   -- An answer that was under way when the save was given up: the message itself is out already.
@@ -124,6 +141,7 @@ local function open(pagePath, apiVersion, replies)
     local entry = queue.entries[queue.at]
     queue.at = queue.at + 1
     stoppable(entry.processReply, entry, {})
+    dispatch()
   end
   -- The link is lost, or the model arms: everything queued is dropped and its owners are told.
   function h.drop()
@@ -133,11 +151,12 @@ local function open(pagePath, apiVersion, replies)
       queue.at = i + 1
       if entry.errorHandler then stoppable(entry.errorHandler, entry, "cleared") end
     end
+    dispatch()
   end
   function h.wait(seconds) ticks = ticks + seconds * 100; h.run() end
   -- The page's file was let go while other pages were open and is loaded again; the session stays.
   function h.loadAgain()
-    page = assert(loadfile("src/rfsuite/app/pages/" .. pagePath))()
+    page = assert(loadfile("bin/settings_core/page_host.lua"))()(assert(loadfile("src/rfsuite/app/pages/" .. pagePath))())
     h.page = page
   end
   function h.run()
@@ -146,7 +165,7 @@ local function open(pagePath, apiVersion, replies)
         if not h.answer() then break end
       end
       ticks = ticks + 20
-      pipeline.wakeup()
+      dispatch()
       stoppable(page.wakeup, ctx())
       -- The host builds the page again when asked, but not under a notice of its own.
       if h.wanted and not h.covered then h.build() end
@@ -190,18 +209,19 @@ local function open(pagePath, apiVersion, replies)
   end
   function h.save()
     h.writes, h.eeprom, h.reports = {}, 0, {}
-    pipeline.reset()
+    pipeline.dismiss()
     local result = page.onSave(ctx())
     h.covered = h.reports[1] ~= nil and h.reports[1].ok == false
     h.run()
     return result
   end
-  function h.reload() page.onReload(ctx()); h.run() end
+  function h.reload() pipeline.dismiss() page.onReload(ctx()); h.run() end -- the host asks for it only once its notice is read
   function h.close() stoppable(page.onClose); h.wanted = true end
   -- One pass with at most one answer before it, as a slow link has it.
   function h.pass()
     h.answer()
     ticks = ticks + 20
+    dispatch()
     stoppable(page.wakeup, ctx())
     if h.wanted and not h.covered then h.build() end
   end
@@ -346,7 +366,6 @@ end
 local function saveUnderWay(stored)
   local h = openModes({ { 0, 2, 40, 80 }, { 1, stored, 40, 80 } })
   local function logic(n) h.find(function(c) return c.type == "choice" and c.values[1] == "OR" end)[1].set(n) end
-  -- One save before, so that the session holds the table a page opened again starts with.
   logic(2); h.save()
   h.reload(); logic(1); h.combo("Mode", 2); h.pick("AUX 13")
   equal(h.startSave(), true, "the save starts")
@@ -372,6 +391,24 @@ local function whole(h, at)
   equal(#h.reports, 1, at .. ": one notice")
   equal(h.reports[1] and h.reports[1].ok, true, at .. ": the notice says saved")
 end
+do
+  local h = openModes({{0, 2, 40, 80}})
+  local retained = assert(h.channel())
+  h.pick("AUX 13")
+  equal(h.startSave(), true, "retained scene: save started")
+  retained.set(9 + 1)
+  equal(h.records()[1].auxChannelIndex, 12, "retained scene cannot change the range during save")
+  h.finishSave()
+  equal(aux(h), 12, "retained scene: original save bytes")
+  equal(h.shown(), "AUX 13", "retained scene: displayed value is the one saved")
+  h.pick("AUX 7")
+  equal(h.page.hasUnsavedChanges(), true, "new edit keeps its dirty mark")
+  h.close(); h.run()
+  equal(h.shown(), "AUX 13", "opened again: the stored channel, not the edit that was left")
+  local current = h.records()
+  local ok = pcall(retained.set, 8 + 1)
+  equal(ok and h.records() == current and not h.page.hasUnsavedChanges(), true, "closed scene cannot mark the replacement visit edited")
+end
 -- The page can be used: it is not covered, shows the stored channel of the second range, and saves.
 local function usable(h, at, channel)
   local ready = #h.find(function(c) return c.type == "combo" and c.label == "Mode" end) == 1
@@ -392,7 +429,7 @@ for _, stored in ipairs({ 255, 4 }) do
     h.close()
     if again then h.loadAgain() end
     h.run()
-    equal(busy(h, "@i18n(app.saving)@"), true, at .. ": the page is covered by the saving box")
+    equal(busy(h, "@i18n(app.loading)@"), true, at .. ": the page has nothing to show before it can read")
     equal(h.page.onSave({}), false, at .. ": a second Save does not start")
     h.page.onReload({}); h.run()
     equal(#h.order, 0, at .. ": nothing is read or written meanwhile")
@@ -413,7 +450,7 @@ do
   h.held = false
   for _ = 1, 10 do h.answer() end
   whole(h, at)
-  equal(h.reports[1] and h.reports[1].message, "Mode configuration saved", at .. ": the message")
+  equal(h.reports[1] and h.reports[1].result and h.reports[1].result.status, "done", at .. ": the host's saved notice")
 end
 for _, left in ipairs({ false, true }) do
   -- The same for a lost link and for a model that arms: the queue is cleared.
@@ -452,16 +489,21 @@ for _, left in ipairs({ false, true }) do
 end
 
 for _, stopped in ipairs({ "late", "withheld" }) do
-  -- The page is closed for longer than the limit: nobody looks at the clock until the next message.
-  local at = "no answer for 30 s with the page closed, then " .. stopped
-  local h = saveUnderWay(4)
-  h.answer()
-  h.close(); ticks = ticks + 3100
-  if stopped == "late" then h.lateAnswer() else h.answer() end
-  equal(#h.writes, 1, at .. ": nothing more is sent")
-  equal(h.reports[1] and h.reports[1].ok, false, at .. ": the notice says not saved")
-  h.held = false; h.run()
-  usable(h, at, "AUX 5")
+  for _, delay in ipairs({30, 31}) do
+    -- The page is closed for longer than the limit. The dashboard's first MSP
+    -- turn can handle a queued message before its shared deadline driver runs.
+    local at = "no answer for " .. delay .. " s with the page closed, then " .. stopped
+    local h = saveUnderWay(4)
+    h.answer()
+    h.close()
+    local active = _G.rfsuite.tasks.savePipeline.run
+    ticks = math.floor(active.phaseStart.at * 100 + 0.5) + delay * 100
+    if stopped == "late" then h.lateAnswer() else h.answer(true) end
+    equal(#h.writes, 1, at .. ": nothing more is sent")
+    equal(h.reports[1] and h.reports[1].ok, false, at .. ": the notice says not saved")
+    h.held = false; h.run()
+    usable(h, at, "AUX 5")
+  end
 end
 
 -- One pass is stopped at one instruction of the page, anywhere between Save and the page in use again.
@@ -509,7 +551,7 @@ for course, run in pairs(COURSES) do
       if h.idle() and (edited or n > 170) then break end
     end
     for _, title in ipairs(overlays(h.scene)) do
-      equal(title ~= "@i18n(app.saving)@", true, label .. ": the saving box does not stay on screen")
+      equal(title ~= "@i18n(app.saving)@" and title ~= "@i18n(app.loading)@", true, label .. ": no box stays on screen")
     end
     if edited then
       equal(h.page.hasUnsavedChanges(), true, label .. ": a change made at once keeps its mark")
@@ -697,33 +739,38 @@ do
 end
 
 do
-  -- The flight controller changes, and the instruction limit stops the pass that fills the slots again.
+  -- The table is read again, and the instruction limit stops a pass on the way to the slots being filled anew.
   -- EdgeTX still asks the controls on screen for their values then, outside the page's error handling.
   local stopped, errors = 0, 0
-  for at = 100, 3000, 50 do
+  for at = 100, 12000, 200 do
     local h = openAdjustments({ [40] = { 14, 2, 3, 5 } })
     h.combo("Range", 40)
     local nodes = h.build()
-    _G.rfsuite.session.signature = "other board"
-    ticks = ticks + 20
-    debug.sethook(function() debug.sethook(); error(STOP, 0) end, "", at)
-    local done, err = pcall(h.page.wakeup, { requestRebuild = function() end })
+    _G.rfsuite.session.setup_controls_adjustments = nil
+    local hit = false
+    local function stop()
+      if not string.find(debug.getinfo(2, "S").source, "@src/rfsuite/app/pages/", 1, true) then return debug.sethook(stop, "", 1) end
+      debug.sethook()
+      hit = true
+      error(STOP, 0)
+    end
+    debug.sethook(stop, "", at)
+    for _ = 1, 8 do
+      h.pass()
+      if hit then break end
+    end
     debug.sethook()
-    if not done then
-      equal(err, STOP, "stopped at " .. at .. ": by the limit and nothing else")
+    if hit then
       stopped = stopped + 1
       for _, node in ipairs(nodes) do
         if type(node.get) == "function" and not pcall(node.get) then errors = errors + 1 end
         if type(node.active) == "function" and not pcall(node.active) then errors = errors + 1 end
       end
+      h.run()
+      equal(h.shown(ENABLE), "AUX 3", "stopped at " .. at .. ": the slot is there again")
     end
   end
   equal(stopped > 10, true, "passes were stopped: " .. stopped)
-  local h = openAdjustments({ [40] = { 14, 2, 3, 5 } })
-  h.combo("Range", 40); h.build()
-  _G.rfsuite.session.signature = "other board"
-  ticks = ticks + 20
-  equal(pcall(h.page.wakeup, { requestRebuild = function() end }), true, "the same pass runs through without the limit")
   equal(errors, 0, "controls on screen after a stopped pass: errors")
 end
 
@@ -766,7 +813,12 @@ local function walk(name, openPage, act, fields, first)
       trail[#trail + 1] = "dismiss"; h.build()
     elseif what == 3 then
       trail[#trail + 1] = "save"
-      local before = values()
+      local before, unused = values(), {}
+      -- A range the flight controller does not use has some byte there once it is stored, and the page does not show it.
+      for slot = 1, 42 do
+        local range = h.records()[slot] and h.records()[slot].range
+        if range and range.start >= range["end"] then for _, field in ipairs(fields) do unused[slot .. field] = true end end
+      end
       -- The rows stand in the order of their records, so each one has its own record, behind the last.
       local place = 0
       for n, choice in ipairs(h.find(function(node) return node.type == "choice" and node.values[1] == "AUTO" end)) do
@@ -802,7 +854,7 @@ local function walk(name, openPage, act, fields, first)
       end
       local after = values()
       for key, value in pairs(before) do
-        if after[key] ~= value then fail("the save changed " .. key .. " from " .. tostring(value) .. " to " .. tostring(after[key])); return end
+        if after[key] ~= value and not unused[key] then fail("the save changed " .. key .. " from " .. tostring(value) .. " to " .. tostring(after[key])); return end
       end
     elseif what == 4 then
       trail[#trail + 1] = "reload"; h.reload()

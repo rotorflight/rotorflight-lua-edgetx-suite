@@ -1,0 +1,7 @@
+{
+  "id": "wizard-arming-block-stopped",
+  "name": "Wizard arming block after a stopped pass",
+  "commands": [
+    "lua5.3 bin/wizard/verify_arming_block_stopped.lua"
+  ]
+}

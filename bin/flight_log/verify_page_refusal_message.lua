@@ -72,6 +72,7 @@ SMLSIZE, CENTER, RIGHT, LEFT = 0, 1, 2, 3
 -- The modules the page loads from the package. Anything not listed answers as missing, which
 -- the page already handles (no translations: every text is its English fallback).
 local REAL = {
+  ["app/pages/settings/common.lua"] = true,
   ["lib/flight_log.lua"] = true,
   ["lib/atomic_file.lua"] = true,
   ["ui/controls.lua"] = true,
@@ -108,6 +109,7 @@ local REGISTRY = "# my packs\n"
   .. "id=1;name=Red 6S;cap=5000;cells=6;cycles=12\n"
   .. "id=2;name=Blue 6S;cap=4500;cells=6;cycles=3\n"
 
+local pilotReads = dofile("bin/settings_core/pilot_reads.lua")
 local WRITE_TEXT = "The card did not take the write"
 
 -- ---------------------------------------------------------------------------
@@ -124,7 +126,7 @@ local function freshCard()
 end
 
 local function open()
-  local page = assert(loadfile("src/rfsuite/app/pages/tools/flight_log/page.lua"))()
+  local page = assert(loadfile("bin/settings_core/page_host.lua"))()(assert(loadfile("src/rfsuite/app/pages/tools/flight_log/page.lua"))())
   -- `rebuilds` counts the page's own requests for a new build: the radio draws the message only
   -- when one is asked for, so every action below also checks that it was.
   local state = { children = {}, rebuilds = 0 }
@@ -168,8 +170,11 @@ local function open()
     state.build()
   end
   state.build()
-  page.wakeup(ctx)
-  state.build()
+  for _ = 1, 10 do
+    page.wakeup(ctx)
+    state.build()
+    if state.find("button", "Batteries") then break end
+  end
   return state
 end
 
@@ -339,6 +344,61 @@ do
   check("a confirmed delete: pack 1 is gone, pack 2 stays",
     string.find(files[REG] or "", "id=1;", 1, true) == nil and string.find(files[REG] or "", "id=2;", 1, true) ~= nil,
     files[REG])
+  check("a confirmed delete reserves the removed ID", string.find(files[REG] or "", "# retired-id=1\n", 1, true) ~= nil)
+end
+
+print("4. retired and historical IDs cannot be assigned from the editor")
+do
+  freshCard()
+  files[REG] = REGISTRY .. "# retired-id=3\n"
+  files[FlightLog.csvPath()] = "date,time,model,battery_id,flight_s\n2026-01-01,12:00:00,Alpha,4,10\n"
+  local before = files[REG]
+  local state = open()
+  state.press("Batteries")
+  state.press("New battery")
+  check("the suggested ID skips retired and logged IDs", state.edits()[1].value == "5", state.edits()[1].value)
+  state.edits()[1].set("3")
+  state.press("Save")
+  check("manual retired ID is refused with its own message",
+    hasLabel(state, "That id was already used; choose an unused id") and files[REG] == before, shown(state))
+  state.edits()[1].set("4")
+  state.press("Save")
+  check("manual historical ID is refused with its own message",
+    hasLabel(state, "That id was already used; choose an unused id") and files[REG] == before, shown(state))
+  state.edits()[1].set("PACK-7")
+  state.press("Save")
+  check("manual unused ID can still be saved", string.find(files[REG], "id=PACK-7;", 1, true) ~= nil, files[REG])
+end
+
+-- ---------------------------------------------------------------------------
+print("4. the Settings tab's save: the radio's settings not read, and a write the card refused")
+-- ---------------------------------------------------------------------------
+do
+  -- With the settings pages' shared reasons, as on the radio.
+  REAL["app/pages/settings/common.lua"] = true
+  REAL["ui/palette.lua"] = true
+  REAL["lib/settings_core/radio_write.lua"] = true
+  local function saveAnswering(answer)
+    local page = assert(loadfile("bin/settings_core/page_host.lua"))()(assert(loadfile("src/rfsuite/app/pages/tools/flight_log/page.lua"))())
+    local reported = nil
+    local ctx = {
+      x = 0, y = 0, w = 480, h = 272, children = {},
+      preferences = {},
+      requestRebuild = function() end,
+      savePreferences = function() return false, answer end,
+      reportSave = function(report) reported = report end,
+    }
+    page.build(ctx)
+    local ok = page.onSave(ctx)
+    return ok, pilotReads(reported)
+  end
+  local UNREAD = "The radio's settings could not be read from the SD card, so nothing was saved. Close the tool and open it again."
+  local ok, message = saveAnswering("unread")
+  check("settings not read: the save is refused", ok == false, ok)
+  check("settings not read: the reason stands alone", message == UNREAD, message)
+  ok, message = saveAnswering("io")
+  check("a write the card refused: the shared sentence for a radio settings write that failed", ok == false
+    and message == "The settings file could not be written to the SD card.", message)
 end
 
 print(string.format("Flight Log page refusal messages: %d checks, %d failures", checks, failures))

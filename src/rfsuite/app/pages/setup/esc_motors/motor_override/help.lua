@@ -19,6 +19,6 @@ return function(ctx)
 
   return {
     title = t(i18n, "help_title_motor_override", "Motor Override Help"),
-    message = help_p1
+    message = help_p1 .. "\n@i18n(app.save.identity_admission_help)@"
   }
 end

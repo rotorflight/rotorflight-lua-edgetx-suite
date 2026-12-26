@@ -68,6 +68,32 @@ local function loadWorld(mutate)
     ["tasks/msp/api/eeprom_write.lua"] = function()
       return { writeCommand = 250, buildWritePayload = function() return {} end }
     end,
+    -- This suite checks the menu contract; the actual background identity/persistence
+    -- sequence is exercised by bin/msp/verify_save_board_identity.lua. Model the new
+    -- sequential completion here so a failed first step cannot close the view.
+    ["tasks/msp/save_pipeline.lua"] = function()
+      return { startBackground = function(desc, evidence)
+        local finished = false
+        local function finish(saved)
+          if finished then return end
+          finished = true
+          local result = { status = saved and "done" or "failed", saved = saved }
+          desc.ticket.result = result
+          desc.onDone(result)
+        end
+        QUEUE:add({
+          command = desc.steps[1].command,
+          payload = desc.steps[1].payload,
+          evidence = evidence,
+          processReply = function()
+            if finished then return end
+            QUEUE:add({ command = 250, processReply = function() finish(true) end, errorHandler = function() finish(false) end })
+          end,
+          errorHandler = function() finish(false) end,
+        })
+        return true
+      end }
+    end,
     ["widgets/dashboard/tool_host.lua"] = function()
       return { request = function() toolOpened = toolOpened + 1; return true end }
     end,
@@ -96,11 +122,13 @@ local function loadWorld(mutate)
 end
 
 local function newWidget(style)
+  local link = { id = "board" }
   return {
     zone = { w = 800, h = 480 }, connectionReady = true, built = true, renderKey = "test", theme = {},
     state = {
       armed = false, connectionReady = true, batteryProfile = 2,
-      battery_config = { batteryCapacity_0 = 2000, batteryCapacity_1 = 3000, batteryCapacity_2 = 4000 },
+      battery_config = { batteryCapacity_0 = 2000, batteryCapacity_1 = 3000, batteryCapacity_2 = 4000,
+        readIdentity = { link = link, id = link.id } },
     },
     preferences = { general = { menu_style = style }, dashboard = {} },
   }
@@ -314,9 +342,12 @@ local function run(mutate)
     check("the focus moves right on a choice", r.focus == 2)
     check("and starts on the one in force", r.levels[2].index == 2)
     Views.key(w, EVT_VIRTUAL_ENTER)
-    check("a press writes", #adds == 2)
+    check("a press hands one profile step to the guarded writer", #adds == 1
+      and adds[1].evidence == w.state.battery_config.readIdentity)
     check("and it writes the profile in force's own number here", adds[1].payload.batteryProfile == 1)
     check("the menu stays up while it is sent", roll(w) ~= nil and Views.status(w, "battery_profile") == "busy")
+    adds[1].processReply(adds[1], {})
+    check("EEPROM follows the profile answer", #adds == 2 and adds[2].command == 250)
     adds[#adds].processReply(adds[#adds], {})
     check("an answered write closes the menu", w._viewStack == nil or roll(w) == nil)
   end
@@ -454,14 +485,15 @@ local function run(mutate)
     adds[1].errorHandler(adds[1], "timeout")
     check("a failed write stays up and says so",
       roll(w) ~= nil and Views.status(w, "battery_profile") == "failed")
-    adds[#adds].processReply(adds[#adds], {})
-    check("the last message's answer does not close over a failed one",
-      roll(w) ~= nil and Views.status(w, "battery_profile") == "failed")
+    adds[1].processReply(adds[1], {})
+    check("a late profile answer does not start EEPROM or close over a failed one",
+      #adds == 1 and roll(w) ~= nil and Views.status(w, "battery_profile") == "failed")
   end
   do
     -- A reply to a write from before the menu was closed says nothing about the menu opened since.
     local w = toProfile()
     Views.key(w, EVT_VIRTUAL_ENTER)
+    adds[1].processReply(adds[1], {})
     local late = adds[#adds]
     Views.navigate(w, "closeView")
     Views.navigate(w, "openView:menu")
@@ -474,6 +506,7 @@ local function run(mutate)
     -- A reply that comes while the battery prompt stands over the menu leaves the prompt up.
     local w = toProfile()
     Views.key(w, EVT_VIRTUAL_ENTER)
+    adds[1].processReply(adds[1], {})
     local late = adds[#adds]
     w.state.batteryPick = { loaded = true, pending = true, candidates = { { id = "a", name = "Pack A", cap = 3000 } } }
     Views.resolve(w)
@@ -494,6 +527,7 @@ local function run(mutate)
     detent(s.forward, s.forward.h, 2)
     Roll.press(w)
     Views.key(w, EVT_VIRTUAL_ENTER)
+    adds[1].processReply(adds[1], {})
     local late = adds[#adds]
     local session = w._viewStack
     w.state.batteryPick = { loaded = true, pending = true, candidates = { { id = "a", name = "Pack A", cap = 3000 } } }

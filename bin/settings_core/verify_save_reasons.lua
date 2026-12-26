@@ -1,157 +1,17 @@
 -- Exercise refused saves through the real host, page and pipeline on the accounting stubs.
 --   lua5.3 bin/settings_core/verify_save_reasons.lua [--source-root <checkout>]
-local ROOT = "."
-do
-  local this = arg and arg[0]
-  local dir = type(this) == "string" and string.match(this, "^(.*)[/\\][^/\\]*$") or nil
-  if dir then ROOT = string.match(dir, "^(.*)[/\\]bin[/\\]settings_core$") or (dir .. "/../..") end
-end
-local root = ROOT
-if #arg == 2 and arg[1] == "--source-root" then
-  root = arg[2]
-elseif #arg > 0 then
-  io.stderr:write("usage: lua5.3 bin/settings_core/verify_save_reasons.lua [--source-root <checkout>]\n")
-  os.exit(2)
-end
-
-local checks, failures = 0, 0
-local function check(ok, label, detail)
-  checks = checks + 1
-  if not ok then
-    failures = failures + 1
-    print("FAIL " .. label .. (detail and (": " .. tostring(detail)) or ""))
-  end
-end
-
-local function group(name, run)
-  local beforeChecks, beforeFailures = checks, failures
-  local ok, err = pcall(run)
-  if not ok then check(false, name, err) end
-  print(string.format("%s: %d checks, %d failures", name, checks - beforeChecks, failures - beforeFailures))
-end
-
-local function find(fn, wanted, seen)
-  seen = seen or {}
-  if seen[fn] then return nil end
-  seen[fn] = true
-  local nested = {}
-  for i = 1, 200 do
-    local name, value = debug.getupvalue(fn, i)
-    if not name then break end
-    if name == wanted then return value end
-    if type(value) == "function" then nested[#nested + 1] = value end
-  end
-  for i = 1, #nested do
-    local found = find(nested[i], wanted, seen)
-    if found ~= nil then return found end
-  end
-end
-
-local function strings(node, out, seen)
-  seen = seen or {}
-  if seen[node] then return out end
-  seen[node] = true
-  for _, value in pairs(node) do
-    if type(value) == "string" then
-      out[#out + 1] = value
-    elseif type(value) == "table" then
-      strings(value, out, seen)
-    end
-  end
-  return out
-end
-
-local unknown = "@i18n(app.save_reason.unknown)@"
-local expected = {
-  descriptor = unknown,
-  busy = "@i18n(app.save_reason.busy)@",
-  armed = "@i18n(app.model_armed_save_blocked)@",
-  payload = "@i18n(app.save_reason.payload)@",
-  invalid_payload = "@i18n(app.save_reason.payload)@",
-  msp_runtime_unavailable = unknown,
-  msp_queue_unavailable = unknown,
-  noqueue = unknown,
-  no_session = unknown,
-  config_unavailable = unknown,
-  pid_config_unavailable = unknown,
-  rc_config_unavailable = unknown,
-  other_board = "@i18n(app.save_reason.other_board)@",
-  fc_unanswered = "@i18n(app.save_reason.fc_unanswered)@",
-  read_pending = unknown,
-  loaded_data_missing = unknown,
-  read_required = unknown,
-  profile_changed = "@i18n(app.save.profile_changed)@",
-  made_up_token = unknown,
-  ["MSP write failed"] = unknown
-}
-
-local Stubs, Home, state, reportSave, pipeline, buildUI
-local function draw()
-  Stubs.lvgl.trees = {}
-  buildUI()
-  return strings(Stubs.lvgl.trees, {})
-end
-
-local function shows(all, text)
-  for _, value in ipairs(all) do
-    if string.find(value, text, 1, true) then return true end
-  end
-  return false
-end
-
-local function checkNotice(all, raw, marker, label)
-  check(shows(all, marker), label .. " sentence on screen", marker)
-  -- The unpackaged sources show markers themselves. Their keys may contain the raw token
-  -- (e.g. save_reason.busy); strip markers before checking for visible raw text.
-  local literal = {}
-  for _, value in ipairs(all) do
-    literal[#literal + 1] = string.gsub(value, "@i18n%([^%)]+%)@", "")
-  end
-  check(not shows(literal, raw), label .. " raw reason off screen", raw)
-end
-
-local function readSource(path)
-  local file = assert(io.open(root .. "/" .. path, "rb"))
-  local source = file:read("*a")
-  file:close()
-  return (string.gsub(source, "\r\n", "\n"))
-end
-
-local reasonPath = "lib/settings_core/save_reasons.lua"
-local function reasonsCached()
-  return _G.rfsuite.modules[_G.rfsuite.paths.core .. "/" .. reasonPath] ~= nil
-end
-
-local function unchanged(outcome, original)
-  for k, v in pairs(original) do
-    if outcome[k] ~= v then return false end
-  end
-  for k, v in pairs(outcome) do
-    if original[k] ~= v then return false end
-  end
-  return true
-end
+local _ENV = assert(loadfile("bin/settings_core/save_notice_world.lua"))()
 
 group("a", function()
-  Stubs = assert(loadfile(root .. "/bin/accounting/stubs/edgetx.lua"))()
-  local FC = assert(loadfile(root .. "/bin/accounting/stubs/fc.lua"))()
-  Stubs.clearCard()
-  Stubs.install(root); FC.install(Stubs); Stubs.reset(); FC.reset()
-  Stubs.installTool()
-  local requireModule = _G.rfsuite.require
+  local requireModule
   local reasonLoads = 0
-  _G.rfsuite.require = function(path, ...)
-    if path == "lib/settings_core/save_reasons.lua" then reasonLoads = reasonLoads + 1 end
-    return requireModule(path, ...)
-  end
-  Home = assert(loadfile(root .. "/src/rfsuite/ui/home.lua"))()
-  Home.init({})
-  for _ = 1, 40 do Stubs.tick(); Home.run(0) end
-  state = assert(find(Home.run, "state"), "home state missing")
-  buildUI = assert(find(Home.run, "M")).buildUI
-  reportSave = assert(find(buildUI, "reportSaveOutcome"), "home reportSaveOutcome missing")
-  pipeline = assert(find(Home.run, "SavePipeline"), "home save pipeline missing")
-  state.initialLoad = false
+  boot(function()
+    requireModule = _G.rfsuite.require
+    _G.rfsuite.require = function(path, ...)
+      if path == "lib/settings_core/save_reasons.lua" then reasonLoads = reasonLoads + 1 end
+      return requireModule(path, ...)
+    end
+  end)
   check(reasonLoads == 0, "a startup does not load save reasons")
   reportSave({ ok = true, title = "Saved", message = "busy" })
   check(state.saveOutcome and state.saveOutcome.message == "busy", "a success passes unchanged",
@@ -242,28 +102,24 @@ group("a", function()
   check(not reasonsCached(), "a module released after recovery")
 end)
 
-group("b", function()
-  assert(reportSave and pipeline, "home setup failed")
-  local page = assert(loadfile(root .. "/src/rfsuite/app/pages/setup/controls/beepers/configuration/page.lua"))()
-  -- Load the real dependencies and give the page the state of a completed configuration read.
-  -- The test is about the write refusal, so there is no need to emulate a beeper read reply.
-  assert(find(page.wakeup, "ensureDeps"))()
-  local ui = assert(find(page.onSave, "ui"))
-  ui.runtime.readComplete = true
-  check(page.canSave(), "b beeper page ready to save")
-  local runtime = assert(find(page.wakeup, "MspRuntime"))
-  local mspState = runtime.getState()
-  local queue = mspState.queue
-  mspState.queue = nil
-  pipeline.reset()
-  local ok, reason = pipeline.start({ steps = {} })
-  check(ok == false and reason == "msp_queue_unavailable", "b real pipeline refuses the missing queue", reason)
-  state.saveOutcome = nil
-  local result = page.onSave({ i18n = state.i18n, reportSave = reportSave })
-  check(result == false and state.saveOutcome ~= nil, "b real page reports refusal")
-  check(not pipeline.isActive(), "b no pipeline run was started")
-  checkNotice(draw(), "msp_queue_unavailable", expected.msp_queue_unavailable, "b beeper page")
-  mspState.queue = queue
+group("radio preferences", function()
+  radioPages({ "settings/general", "settings/localization" })
+  for _, size in ipairs({ {800, 480}, {480, 320}, {480, 272} }) do
+    LCD_W, LCD_H = size[1], size[2]
+    reportSave({ ok = true, preferences = true })
+    check(shows(draw(), "@i18n(app.save.done_message)@"), "radio success drawn on " .. LCD_H)
+    reportSave({ ok = false, preferences = true, reason = "card/path" })
+    checkNotice(draw(), "card/path", "@i18n(app.pages.settings_dashboard_settings.store_write_failed)@", "radio refusal on " .. LCD_H)
+    -- Refused before the file was touched: the notice says why, and not that the card is at fault.
+    for reason, marker in pairs({ busy = expected.busy, armed = "@i18n(app.model_armed_save_blocked)@",
+      armed_unknown = expected.armed_unknown, page_changed = "@i18n(app.save.page_changed)@" }) do
+      for _, model in ipairs({ true, false }) do
+        reportSave({ ok = false, preferences = true, modelStore = model, reason = reason })
+        check(shows(draw(), marker), "the card is not blamed for " .. reason .. " on " .. LCD_H .. (model and ", model" or ", radio"))
+      end
+    end
+  end
+  LCD_W, LCD_H = 800, 480
 end)
 
 -- The pipeline's own notice: a run the identity read ended shows that reason's sentence, any other
@@ -281,9 +137,11 @@ group("f", function()
     pipeline.getProgress = getProgress
     return all
   end
-  for _, reason in ipairs({ "fc_unanswered", "other_board", "profile_changed" }) do
+  -- The first two have the sentence of a save that could not start: one case, one wording.
+  for reason, marker in pairs({ fc_unanswered = expected.fc_unanswered, other_board = expected.other_board,
+    profile_changed = "@i18n(app.save.profile_changed)@" }) do
     local all = terminal(reason)
-    checkNotice(all, reason, expected[reason], "f pipeline notice " .. reason)
+    checkNotice(all, reason, marker, "f pipeline notice " .. reason)
     check(not shows(all, failedMessage), "f pipeline notice " .. reason .. " replaces the generic line")
     check(not reasonsCached(), "f module released: " .. reason)
   end
@@ -406,7 +264,8 @@ group("d", function()
   check(#ended == 0, "d every run-end reason has a sentence", table.concat(ended, ", "))
   if reasons then
     local explicit = { busy = true, armed = true, payload = true, invalid_payload = true, fc_unanswered = true,
-      other_board = true, profile_changed = true }
+      other_board = true, profile_changed = true, read_required = true, cancelled = true, page_changed = true, armed_unknown = true, loaded_data_missing = true, read_failed = true,
+      write_unconfirmed = true, write_refused = true, write_not_sent = true }
     for token, marker in pairs(mappings) do
       check(expected[token] == marker, "d explicit sentence for " .. token, marker)
       check(explicit[token] and marker ~= unknown, "d distinct reason for " .. token)
@@ -448,6 +307,50 @@ group("e", function()
   end
 end)
 
-if Stubs then Stubs.releaseCard() end
-print(string.format("%d checks, %d failures", checks, failures))
-os.exit(failures == 0 and 0 or 1)
+group("f", function()
+  local Common = assert(loadfile(root .. "/src/rfsuite/app/pages/settings/common.lua"))()
+  local prefs = { general = { color = "DARK", enabled = "true", count = "5", raw = "1", keep = 42 } }
+  local fields = {
+    { key = "color", type = "string", lower = true, default = "light" },
+    { key = "enabled", type = "bool", default = false },
+    { key = "count", type = "number", default = 1 },
+    { key = "raw", type = "raw", default = false },
+    { key = "missing", type = "bool", default = true }
+  }
+  local config = {}
+  Common.readSettings(prefs, "general", fields, config)
+  check(config.color == "dark" and config.enabled == true and config.count == 5
+    and config.raw == "1" and config.missing == true, "f schema retains its field-specific coercion")
+  local model = { dashboard = { overrides = false } }
+  check(Common.readSettings(model, "dashboard") == model.dashboard, "f model snapshot uses the same reader")
+
+  local writes, reports, refuse = 0, {}, false
+  local ctx = {
+    preferences = prefs,
+    savePreferences = function() writes = writes + 1; return not refuse, refuse and "io" or nil end,
+    reportSave = function(result) reports[#reports + 1] = result end
+  }
+  local ui = { dirty = false }
+  check(Common.saveRadio(ctx, ui, "general", { count = "5" }) and writes == 1, "f unchanged values are written")
+  refuse = true
+  local changes = { enabled = false, raw = Common.UNSET }
+  check(not Common.saveRadio(ctx, ui, "general", changes) and writes == 2 and ui.dirty,
+    "f refused write leaves the editor dirty")
+  refuse = false
+  check(Common.saveRadio(ctx, ui, "general", changes) and writes == 3 and not ui.dirty,
+    "f retry writes the pending changes")
+  -- The page was closed after a refused write: its next editor finds the values in the table.
+  refuse = true
+  Common.saveRadio(ctx, ui, "general", { count = 6 })
+  refuse = false
+  check(Common.saveRadio(ctx, { dirty = false }, "general", { count = 6 }) and writes == 5,
+    "f a reopened page writes what an earlier write left out of the file")
+  check(prefs.general.enabled == false and prefs.general.raw == nil and prefs.general.keep == 42,
+    "f deletion and false values preserve unrelated keys")
+  check(#reports == 5 and reports[1].ok and reports[2].ok == false and reports[2].reason == "io"
+    and reports[3].ok and reports[3].preferences == true, "f one shared outcome per save attempt")
+  check(_G.rfsuite.modules[_G.rfsuite.paths.core .. "/lib/settings_core/radio_write.lua"] == nil,
+    "f the shared writer is released after Save")
+end)
+
+finish()

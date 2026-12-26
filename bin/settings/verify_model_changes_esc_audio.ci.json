@@ -1,0 +1,7 @@
+{
+  "id": "model-settings-changes-esc-audio",
+  "name": "ESC audio levels preserve newer stored values",
+  "commands": [
+    "lua5.3 bin/settings/verify_model_changes_esc_audio.lua"
+  ]
+}

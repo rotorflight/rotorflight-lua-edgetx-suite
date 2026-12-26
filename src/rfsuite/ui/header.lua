@@ -118,7 +118,8 @@ function Header.resolveActions(ctx)
   return actions
 end
 
-local function appendButton(layout, cfg, x, w, text, enabled, pressHandler)
+-- `held`: a function; while it answers true the button cannot be pressed.
+local function appendButton(layout, cfg, x, w, text, enabled, pressHandler, held)
   -- Use `active` to signal enabled/disabled state to LVGL.
   -- When active=false, EdgeTX removes the button from the encoder focus group,
   -- so it cannot receive wheel focus and does not interfere with page scroll.
@@ -129,13 +130,13 @@ local function appendButton(layout, cfg, x, w, text, enabled, pressHandler)
     type  = "button",
     x = x, y = cfg.topButtonY, w = w, h = cfg.topButtonH,
     text  = text,
-    active = function() return enabled == true end,
+    active = function() return enabled == true and not (held and held()) end,
     press  = enabled and pressHandler or nil
   }
 end
 
 -- Append memory label and all action buttons to `lyt`.
--- ctx: { actions, i18n, onHelp, onStar, onReload, onSave, onBack }
+-- ctx: { actions, i18n, onHelp, onStar, onReload, onSave, saveHeld, onBack }
 function Header.appendToLayout(lyt, ctx)
   local actions = ctx.actions
   local i18n    = ctx.i18n
@@ -164,7 +165,7 @@ function Header.appendToLayout(lyt, ctx)
   end
 
   appendButton(lyt, cfg, xBack,   cfg.topButtonWAction, t("back",   "BACK"),   true,           ctx.onBack)
-  appendButton(lyt, cfg, xSave,   cfg.topButtonWAction, t("save",   "SAVE"),   actions.save,   ctx.onSave)
+  appendButton(lyt, cfg, xSave,   cfg.topButtonWAction, t("save",   "SAVE"),   actions.save,   ctx.onSave, ctx.saveHeld)
   appendButton(lyt, cfg, xReload, cfg.topButtonWAction, t("reload", "RELOAD"), actions.reload, ctx.onReload)
   appendButton(lyt, cfg, xStar,   cfg.topButtonWSmall,  t("star",   "*"),      actions.star,   ctx.onStar)
   if not actions.hideHelp then

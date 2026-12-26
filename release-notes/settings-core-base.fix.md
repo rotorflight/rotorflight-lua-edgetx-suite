@@ -1,0 +1,10 @@
+- **Four faults that could reach the flight controller are repaired**:
+  - A request that the radio's instruction limit cut short was sent in part, filled up with zeros. A profile selection could arrive as another profile (`tasks/msp/common.lua`).
+  - The setup wizard could send its arming block before it had evaluated that the model is not armed. On an armed model it disarms (*Helicopter Setup*).
+  - *Tail Rotor* could write the values of one PID profile into another when the profile was switched while the save was waiting; now held back where the radio receives the PID profile (*Flight Tuning* > *Advanced*).
+  - A request stopped by the radio's instruction limit as it was sent could go out twice, and the second answer be taken for the next servo or swashplate axis (`tasks/msp/queue.lua`).
+- **One shared core reads, saves and reports settings; *Auto Level*, *General*, *Localization* and *Power* > *Preferences* use it first** (`lib/settings_core`, `tasks/msp`, `ui/home.lua`):
+  - *Save* cannot be pressed while a save runs, its restart included, on every page that uses the shared save.
+  - Many pages say so when their settings could not be read, instead of showing starting values.
+  - The radio's settings are not saved over their file when the SD card did not give it.
+  - *Power* > *Preferences* asks which flight controller is connected and writes only what was changed into the model's file.

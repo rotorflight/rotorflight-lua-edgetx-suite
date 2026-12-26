@@ -17,7 +17,7 @@ local PATH = (arg and arg[1]) or "src/rfsuite/tasks/msp/save_pipeline.lua"
 local STOP = "CPU limit, put in by this test"
 local newQueue = assert(loadfile("src/rfsuite/tasks/msp/queue.lua"))
 local newPipeline = assert(loadfile(PATH))
-local WRITE1, WRITE2, EEPROM, REBOOT, TX_INFO, STATUS, UID = 78, 91, 250, 68, 187, 101, 160
+local WRITE1, WRITE2, EEPROM, REBOOT, TX_INFO, STATUS, UID, READ1 = 78, 91, 250, 68, 187, 101, 160, 112
 local uidReply = { 43, 0, 34, 0, 9, 81, 51, 52, 52, 56, 53, 49 }
 local otherUid = { 44, 0, 34, 0, 9, 81, 51, 52, 52, 56, 53, 49 }
 local statusReply = {}
@@ -47,7 +47,12 @@ local function newWorld(kind)
         w.writes = { w.stored[1], w.stored[2] }
       else
         local buf = {}
-        if cmd == WRITE1 then w.writes[1] = payload[1]
+        if cmd == WRITE1 then
+          w.writes[1] = payload[1]
+          if kind.readback == "lost" then return true end
+        elseif cmd == READ1 then
+          if kind.readback == "silent" then return true end
+          buf = { kind.readback == "different" and 99 or w.writes[1] }
         elseif cmd == WRITE2 then
           if kind.silentWrite then return true end
           w.writes[2] = payload[1]
@@ -61,10 +66,18 @@ local function newWorld(kind)
           -- The read before the restart goes unanswered, with the link up.
           if kind.silentPreflight and w.shared.run and w.shared.run.phase == "preflight" then return true end
           buf = { 0, w.rtc }
-        elseif cmd == STATUS then buf = statusReply
+        elseif cmd == STATUS then
+          if kind.readback then
+            for i = 1, 27 do buf[i] = 0 end
+            if kind.readback == "switched" or (kind.readback == "during" and w.count[WRITE1]) then
+              buf[24] = 1
+            end
+          else
+            buf = statusReply
+          end
         elseif cmd == UID then
           if kind.identity == "silent" then return true end
-          if kind.identity == "other" then buf = otherUid
+          if kind.identity == "other" or (kind.identity == "swapped" and w.count[WRITE1]) then buf = otherUid
           elseif kind.identity ~= "empty" then buf = uidReply end
         else error("unexpected MSP command " .. tostring(cmd)) end
         reply = { cmd, buf }
@@ -113,6 +126,11 @@ local function newWorld(kind)
     end
     -- The commit's answer came at its last try: stopped in it, the queue has none left and gives it up.
     if kind.oneCommit and msg.command == EEPROM then msg.maxRetries = 0 end
+    -- The same for the board's id.
+    if msg.command == UID then
+      w.asking = w.shared.run
+      if kind.lastTry then msg.maxRetries = 0 end
+    end
     if msg.command == EEPROM then
       local giveUp = msg.errorHandler
       msg.errorHandler = function(given, reason)
@@ -140,7 +158,7 @@ local function newWorld(kind)
   end
   local answeredLinks = {}
   local modules = {
-    ["tasks/msp/runtime.lua"] = { getState = function() return msp end,
+    ["tasks/msp/runtime.lua"] = dofile("bin/settings_core/page_record_rule.lua")({ getState = function() return msp end,
       pageLink = kind.identity and function() return link end or nil,
       linkNow = function() return link end,
       otherBoardAnswered = function(answeredLink, id)
@@ -152,7 +170,7 @@ local function newWorld(kind)
         answeredLinks[answeredLink] = true
         w.loseLink()
         return true
-      end },
+      end }),
     ["tasks/events/runtime.lua"] = {
       -- Each run of the connect steps writes the clock (MSP_SET_RTC) to the flight controller once.
       rerunOnconnect = function()
@@ -200,6 +218,8 @@ local function newWorld(kind)
     end
   end
   w.desc = { pageId = "page", reboot = kind.reboot, invalidateSessionKeys = { "kept" },
+    modelSettingsSaved = kind.modelSettingsSaved, modelSettingsMissingId = kind.modelSettingsMissingId,
+    radioSettingsResult = kind.radioSettingsResult,
     steps = kind.noSteps and {} or { { command = WRITE1, payload = { 11 } }, { command = WRITE2, payload = { 22 } } },
     onSaved = function() w.savedCalls = w.savedCalls + 1 end,
     onDone = function(result)
@@ -220,6 +240,10 @@ local function newWorld(kind)
       end
       return 1
     end }
+  end
+  if kind.readback then
+    w.desc.profileCheck = { expected = 1, kind = "pid", live = function() return nil end }
+    w.desc.steps = { { command = WRITE1, payload = { 11 }, readCommand = READ1 } }
   end
   return w
 end
@@ -273,6 +297,12 @@ local function drive(w, kind)
   until (not w.shared.run and w.queue:isProcessed()) or w.time - w.started > 7000
 end
 
+local function entryPoint(kind, w)
+  if kind.restore then return w.pipeline.restartAfterFailure end
+  if kind.apply then return w.pipeline.startApply end
+  return w.pipeline.start
+end
+
 local function run(kind, hook, count, stopped)
   local w = newWorld(kind)
   w.drops, w.stopped = kind.drops, stopped
@@ -286,7 +316,7 @@ local function run(kind, hook, count, stopped)
     w.firstStatus, w.outcome, w.endedAt, w.completedCallbacks = nil, nil, nil, 0
   end
   w.started = w.time
-  local entry = kind.restore and w.pipeline.restartAfterFailure or w.pipeline.start
+  local entry = entryPoint(kind, w)
   local args = kind.restore and nil or w.desc
   debug.sethook(hook, "", count)
   w.startedNormally = call(w, entry, args)
@@ -308,6 +338,35 @@ local function run(kind, hook, count, stopped)
   end
   return w
 end
+
+-- The FC answers reads for its active PID profile, including when a write's answer was lost.
+-- The radio has no live profile sensor in these scenarios.
+for _, case in ipairs({ "lost", "during", "switched", "different", "silent", "matching" }) do
+  local w = run({ readback = case }, function() end, 1000000000, function() return false end)
+  local result = assert(w.outcome and w.outcome.result, case .. ": no terminal outcome")
+  local saved = case == "lost" or case == "matching"
+  assert(result.saved == saved, case .. ": unexpected save result")
+  assert((w.count[EEPROM] or 0) == (saved and 1 or 0), case .. ": EEPROM count")
+  assert((w.count[WRITE1] or 0) == (case == "switched" and 0 or 1), case .. ": write count")
+  assert((w.count[STATUS] or 0) == (case == "switched" and 1 or 2), case .. ": profile checks")
+  assert((w.count[READ1] or 0) == ((case == "switched" or case == "during") and 0 or 1), case .. ": record read count")
+  if not saved and case ~= "switched" then
+    assert(result.status == "failed" and result.sentAny and w.pipeline.offersRestart(result), case .. ": restart notice")
+  end
+end
+print("read-back: six profile and record cases passed")
+
+-- The write's answer is lost and another flight controller answers behind the same receiver, with the same profile
+-- and the same values. They are not this save's: nothing is stored there. The board itself still is asked and stored.
+for _, case in ipairs({ "swapped", "known" }) do
+  local w = run({ readback = "lost", identity = case }, function() end, 1000000000, function() return false end)
+  local result = assert(w.outcome and w.outcome.result, case .. ": no terminal outcome")
+  local saved = case == "known"
+  assert((w.count[WRITE1] or 0) == 1, case .. ": the write goes out once")
+  assert((w.count[EEPROM] or 0) == (saved and 1 or 0), case .. ": EEPROM count after a lost answer")
+  assert(result.saved == saved and (saved or result.reason == "other_board"), case .. ": outcome after a lost answer")
+end
+print("read-back after a lost answer: only the board of the save is stored")
 
 -- Every page's onSaved may add to what it keeps (a journal): it is called once, or twice where the stop fell
 -- between its end and the note of it. Counted, for it is the one place where that is so.
@@ -364,10 +423,20 @@ local function violations(kind, w)
     or (result and w.callbacks > 0 and (w.completedCallbacks == 0 or w.callbacks > 2))
     or (w.sends == 0 and w.published
       and ((w.endedAt or w.time) - w.started > 300 or (result and result.status ~= "failed")))
-    or (result and result.status == "done" and not kind.restore and not kind.noSteps
+    or (result and result.status == "done" and not kind.restore and not kind.apply and not kind.noSteps
       and (w.stored[1] ~= 11 or w.stored[2] ~= 22))
+    or (kind.apply and ((w.count[EEPROM] or 0) > 0 or w.reboots > 0 or w.savedCalls > 0
+      or (result and (result.saved or not result.applyOnly or w.pipeline.offersRestart(result)
+        or (result.status == "done" and (not result.applied or w.writes[1] ~= 11 or w.writes[2] ~= 22))
+        or (result.status ~= "done" and result.applied)))))
     or (result and w.firstStatus and result.status ~= w.firstStatus)
     or (result and w.callbackResult and result.status ~= w.callbackResult.status)
+    or (result and (result.modelSettingsSaved ~= kind.modelSettingsSaved
+      or result.modelSettingsMissingId ~= kind.modelSettingsMissingId or result.radioSettingsResult ~= kind.radioSettingsResult))
+    or (result and result.modelSettingsMissingId and w.outcome.clearAt ~= nil)
+    or (result and result.radioSettingsResult and result.radioSettingsResult ~= "saved" and w.outcome.clearAt ~= nil)
+    or (result and result.radioSettingsResult == "saved" and result.saved and result.status == "done"
+      and not result.reboot and w.outcome.clearAt == nil)
     or untrue(kind, w, result)
     or (w.held and (w.beforeClaim ~= 0 or w.shared.pending.page or w.claimed ~= w.held or w.callbacks ~= 1))
   return { a or false, b or false, c or false, d or false, e or false, other or false }
@@ -424,12 +493,24 @@ local kinds = {
   -- Nothing to write (an unchanged page): the commit is the first write, and the id read counts against its bound.
   { name = "identity matches, nothing to write", identity = "same", noSteps = true, status = "done" },
   { name = "identity differs", identity = "other", status = "failed", reason = "other_board" },
+  { name = "identity differs, answered at the last try", identity = "other", lastTry = true, status = "failed", reason = "other_board" },
   { name = "identity reply empty", identity = "empty", status = "failed", reason = "fc_unanswered" },
   { name = "identity unanswered", identity = "silent", status = "failed", reason = "fc_unanswered" },
   { name = "identity and profile match", identity = "same", profile = "same", status = "done" },
   { name = "identity matches, profile changed", identity = "same", profile = "changed", status = "failed", reason = "profile_changed" },
   { name = "identity matches, profile changed before send", identity = "same", profile = "queued", status = "failed", reason = "profile_changed" },
   { name = "identity dropped with the link", identity = "same", drops = "identity", status = "failed", step = "identity" },
+  { name = "volatile apply, identity matches", identity = "same", apply = true, status = "done" },
+  { name = "volatile apply, identity differs", identity = "other", apply = true, status = "failed", reason = "other_board" },
+  { name = "volatile apply, partial and unconfirmed", silentWrite = true, apply = true, status = "failed" },
+  { name = "model settings stored, FC unanswered", silentWrite = true, status = "failed", modelSettingsSaved = true },
+  { name = "model settings skipped, FC stored", status = "done", modelSettingsMissingId = true },
+  { name = "dismissed model settings warning", reboot = true, dismiss = true, status = "done", modelSettingsMissingId = true },
+  { name = "radio settings stored, FC unanswered", silentWrite = true, status = "failed", radioSettingsResult = "saved" },
+  { name = "radio settings refused, FC stored", status = "done", radioSettingsResult = "refused" },
+  { name = "radio settings unconfirmed, FC stored", status = "done", radioSettingsResult = "unconfirmed" },
+  { name = "both radio and FC stored", status = "done", radioSettingsResult = "saved" },
+  { name = "dismissed radio settings warning", reboot = true, dismiss = true, status = "done", radioSettingsResult = "unconfirmed" },
 }
 local total, failing = 0, 0
 local totals = { 0, 0, 0, 0, 0, 0 }
@@ -476,10 +557,11 @@ for _, kind in ipairs(kinds) do
   for _, target in ipairs(targets) do
     local world, line = interrupt(exercise, target, kind.name)
     local any = false
-    -- Another board answered and was reported: however the run was stopped, it ends saying so.
+    -- Another board answered: once the run has noted it, it ends saying so and the runtime is told, however it was stopped.
     local ended = world.shared.outcome and world.shared.outcome.result
-    if kind.identity == "other" and world.otherBoardCalls[1] and ended
-      and (ended.status ~= "failed" or ended.reason ~= "other_board") then
+    local noted = world.asking and world.asking.otherBoard
+    if kind.identity == "other" and (world.otherBoardCalls[1] or noted) and ended
+      and (ended.status ~= "failed" or ended.reason ~= "other_board" or not world.otherBoardCalls[1]) then
       boardReasonLost = boardReasonLost + 1
       if verbose then print(kind.name, line, "board change reported, reason", tostring(ended.reason)) end
     end
@@ -498,6 +580,36 @@ for _, kind in ipairs(kinds) do
   total, failing = total + #targets, failing + scenarios
   print(string.format("%s: %d stops, %d failed (a=%d b=%d c=%d d=%d e=%d f=%d)",
     kind.name, #targets, scenarios, table.unpack(counts)))
+end
+
+-- Stopped behind the hand-over of the first write, before the queue has noted its time, and the link goes then: the write may
+-- have gone out, so the save must not be told as one that sent nothing.
+do
+  local kind = { name = "stopped behind the hand-over", status = "failed" }
+  local w = newWorld(kind)
+  w.started = w.time
+  assert(w.pipeline.start(w.desc))
+  local common = w.queue.common
+  local send = common.sendRequest
+  common.sendRequest = function(cmd, ...)
+    local ok = send(cmd, ...)
+    if cmd ~= WRITE1 then return ok end
+    common.sendRequest = send
+    error(STOP, 0)
+  end
+  for _ = 1, 50 do
+    if w.count[WRITE1] then break end
+    w.advance()
+    call(w, w.pipeline.wakeup)
+    call(w, w.queue.processQueue, w.queue, w.time / 100)
+  end
+  assert(w.count[WRITE1] == 1, "the first write was not handed over")
+  w.loseLink()
+  drive(w, kind)
+  local result = w.shared.outcome and w.shared.outcome.result
+  assert(result and result.status == "failed" and w.count[WRITE1] == 1, "stopped behind the hand-over: the save has not failed")
+  total = total + 1
+  if not result.sentAny then failing = failing + 1 print("stopped behind the hand-over: told as if nothing had been sent") end
 end
 
 -- The same stop in every pass: a radio at its limit stops each pass at the same place. Armed once the run is in a phase,
@@ -545,7 +657,7 @@ for _, kind in ipairs(repeatedKinds) do
       end
     end, "l")
     w.started = w.time
-    if kind.restore then w.pipeline.restartAfterFailure() else w.pipeline.start(w.desc) end
+    entryPoint(kind, w)(kind.restore and nil or w.desc)
     drive(w, kind)
     debug.sethook()
   end
@@ -568,7 +680,7 @@ for _, kind in ipairs(repeatedKinds) do
       error(STOP, 0)
     end, "l")
     w.started = w.time
-    call(w, kind.restore and w.pipeline.restartAfterFailure or w.pipeline.start, (not kind.restore) and w.desc or nil)
+    call(w, entryPoint(kind, w), (not kind.restore) and w.desc or nil)
     w.published = w.shared.run ~= nil
     if w.published then drive(w, kind) end
     debug.sethook()
@@ -577,7 +689,7 @@ for _, kind in ipairs(repeatedKinds) do
     if ended then
       if w.shared.outcome then w.pipeline.dismiss() end
       w.shared.pending.page = nil
-      ended = w.pipeline.start(w.desc) == true
+      ended = (kind.apply and w.pipeline.startApply or w.pipeline.start)(w.desc) == true
     end
     if not ended then
       repeatedBad = repeatedBad + 1
@@ -619,9 +731,10 @@ failing = failing + repeatedBad
 
 -- Claiming a held result is a separate page action. A stop may leave the handoff still owed,
 -- but the page must be able to find the original result in the entry or in the notice.
-local function claim(hook, count)
+local function claim(hook, count, missingId, radioStatus)
   local w = newWorld(dismissedKind)
-  w.held = { status = "done", saved = true, reboot = true, rebootProven = true, dismissed = true }
+  w.held = { status = "done", saved = true, reboot = true, rebootProven = true, dismissed = true,
+    modelSettingsMissingId = missingId or nil, radioSettingsResult = radioStatus }
   w.shared.pending.page = { result = w.held }
   debug.sethook(hook, "", count)
   local _, result = call(w, w.pipeline.takeResult, "page")
@@ -629,15 +742,23 @@ local function claim(hook, count)
   w.claimed = result
   return w
 end
-local cleanClaim, claimTargets = discover(claim)
-assert(cleanClaim.claimed == cleanClaim.held and cleanClaim.shared.outcome.result == cleanClaim.held
-  and cleanClaim.shared.pending.page == nil, "undisturbed claim")
-local lost = 0
-for _, target in ipairs(claimTargets) do
-  local w = interrupt(claim, target, "takeResult")
-  local entry, outcome = w.shared.pending.page, w.shared.outcome
-  assert(#w.ordinary == 0, w.ordinary[1])
-  if not (entry and entry.result == w.held) and not (outcome and outcome.result == w.held) then lost = lost + 1 end
+local lost, claimStops = 0, 0
+for _, spec in ipairs({ { false }, { true }, { false, "saved" }, { false, "unconfirmed" } }) do
+  local missingId, radioStatus = spec[1], spec[2]
+  local requiresAcknowledgement = missingId or (radioStatus ~= nil and radioStatus ~= "saved")
+  local function exercise(hook, count) return claim(hook, count, missingId, radioStatus) end
+  local cleanClaim, claimTargets = discover(exercise)
+  assert(cleanClaim.claimed == cleanClaim.held and cleanClaim.shared.outcome.result == cleanClaim.held
+    and cleanClaim.shared.pending.page == nil, "undisturbed claim")
+  assert((cleanClaim.shared.outcome.clearAt == nil) == requiresAcknowledgement, "claim acknowledges a mixed save warning")
+  claimStops = claimStops + #claimTargets
+  for _, target in ipairs(claimTargets) do
+    local w = interrupt(exercise, target, "takeResult")
+    local entry, outcome = w.shared.pending.page, w.shared.outcome
+    assert(#w.ordinary == 0, w.ordinary[1])
+    if not (entry and entry.result == w.held) and not (outcome and outcome.result == w.held) then lost = lost + 1 end
+    if outcome and requiresAcknowledgement and outcome.clearAt ~= nil then lost = lost + 1 end
+  end
 end
 -- What an ended run left behind comes late: it moves neither the next run of the same page, which waits for
 -- the same command, nor that page, and it is not sent any more.
@@ -784,6 +905,6 @@ failing = failing + decision + sentApart
 print(string.format("late answers of an ended run: %s", late == 0 and "ignored" or "FAILED"))
 print(string.format("%d save stops, %d failed (a=%d b=%d c=%d d=%d e=%d f=%d)",
   total, failing, table.unpack(totals)))
-print(string.format("takeResult: %d stops, %d lost outcomes; total time %.2fs", #claimTargets, lost, os.clock() - measuredAt))
+print(string.format("takeResult: %d stops, %d lost outcomes; total time %.2fs", claimStops, lost, os.clock() - measuredAt))
 failing = failing + lost + late
 os.exit(failing == 0 and 0 or 1)

@@ -39,6 +39,9 @@ Read-only while the model is armed.
   than written down once.
 - A protocol the board reports that this build has no name for is shown as an unknown value
   and cannot be selected; that is a flight controller newer than the suite.
+- Saving requires a complete Motor Configuration read for the current flight controller. If the
+  read is incomplete, reload the page before saving. The motor settings outside this page,
+  including the RPM and gear-ratio fields, retain the values from that read.
 - Saving sends the settings and then reboots the flight controller, so the link drops and
   comes back. Once the settings are stored the notice can be closed and the page left; the
   outcome is then shown the next time the page is opened. The page also reads again if a

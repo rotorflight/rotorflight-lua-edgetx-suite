@@ -22,63 +22,38 @@ local function same(actual, expected)
   return true
 end
 
-local base = "app/pages/setup/esc_motors/esc_tools/escmfg/"
+local newWorld = dofile("bin/esc/esc_page_world.lua")
 local function newPage(family, apiName)
-  local apiPath = "tasks/msp/api/esc_parameters_" .. apiName .. ".lua"
-  local api = assert(loadfile("src/rfsuite/" .. apiPath))()
-  local queue = { entries = {} }
-  function queue:add(entry) self.entries[#self.entries + 1] = entry end
-  local remembers, forgets, rebuilds = {}, {}, 0
-  local modules = {
-    ["app/pages/settings/common.lua"] = {
-      pageT = function() return function(_, _, fallback) return fallback end end,
-      resetPageState = function(ui) ui.loaded = false; ui.dirty = false; ui.runtime = nil end
-    },
-    ["ui/controls.lua"] = {},
-    ["ui/loading_overlay.lua"] = {},
-    ["ui/confirm_dialog.lua"] = {},
-    ["tasks/msp/runtime.lua"] = { getState = function() return { queue = queue } end },
-    [apiPath] = api,
-    [base .. family .. "/init.lua"] = {},
+  local remembers, forgets = {}, {}
+  local h = newWorld(family, { modules = {
     ["app/pages/setup/esc_motors/esc_tools/esc_current_limit.lua"] = {
+      captureRead = function() return false end,
       remember = function(session, amps, source)
         remembers[#remembers + 1] = { session = session, amps = amps, source = source }
       end,
       forget = function(session, source)
         forgets[#forgets + 1] = { session = session, source = source }
       end
-    }
-  }
-  _G.rfsuite = { palette = {}, session = {} }
-  _G.rfsuite.paths = dofile("src/rfsuite/lib/paths.lua")
-  function loadScript(path)
-    local relative = string.match(path, "/SCRIPTS/RFSUITE/core/(.+)$")
-    assert(modules[relative], "unexpected module: " .. tostring(path))
-    return function() return modules[relative] end
+    },
+  } })
+  h.api = assert(loadfile("src/rfsuite/tasks/msp/api/esc_parameters_" .. apiName .. ".lua"))()
+  h.remembers, h.forgets = remembers, forgets
+  h.pass()
+  h.ui.notice = nil
+  -- What a pilot would see change, or the ESC and the card: not the reader's own marks of a request that is retired.
+  function h.snapshot()
+    local ui = {}
+    for k, v in pairs(h.ui) do if type(v) ~= "function" then ui[k] = v end end
+    return copy({ ui = ui, session = _G.rfsuite.session, queued = #h.queue.entries, remembers = #remembers, rebuilds = h.rebuilds })
   end
-  local page = assert(loadfile("src/rfsuite/" .. base .. family .. "/page.lua"))()
-  -- Inspect the module's state without adding a test-only export to the page.
-  local ui
-  for i = 1, 20 do
-    local name, value = debug.getupvalue(page.hasUnsavedChanges, i)
-    if name == "ui" then ui = value; break end
-    if not name then break end
-  end
-  assert(ui, "page state not found")
-  local ctx = { requestRebuild = function() rebuilds = rebuilds + 1 end }
-  page.wakeup(ctx)
-  local function snapshot()
-    return copy({ ui = ui, session = _G.rfsuite.session, queued = #queue.entries,
-      remembers = #remembers, rebuilds = rebuilds })
-  end
-  return { page = page, ui = ui, api = api, queue = queue, ctx = ctx,
-    remembers = remembers, forgets = forgets, snapshot = snapshot }
+  return h
 end
 
 local function answer(entry, bytes) entry.processReply(entry, bytes) end
 local function readInitial(h)
   local entry = assert(h.queue.entries[1], "initial read missing")
   answer(entry, h.api.simulatorResponse)
+  h.pass()
 end
 
 for _, spec in ipairs({ { "flrtr", "flyrotor", "cell_count" }, { "yge", "yge", "current_limit" } }) do
@@ -95,6 +70,7 @@ for _, spec in ipairs({ { "flrtr", "flyrotor", "cell_count" }, { "yge", "yge", "
   eq(manual.command, h.api.command, "manual read command")
   eq(manual.retryOnErrorReply, nil, "manual read has no error-reply retry")
   answer(manual, h.api.simulatorResponse)
+  h.pass()
 
   local parsed = assert(h.api.parse(h.api.simulatorResponse))
   h.ui.config[field] = parsed[field] + 1
@@ -106,6 +82,7 @@ for _, spec in ipairs({ { "flrtr", "flyrotor", "cell_count" }, { "yge", "yge", "
   eq(assert(h.api.parse(write.payload))[field], parsed[field] + 1, "write carries edited value")
   local rememberedBefore = #h.remembers
   answer(write, {})
+  h.pass()
   eq(#h.queue.entries, 4, "post-save read queued next")
   local readback = h.queue.entries[4]
   if readback then
@@ -115,22 +92,16 @@ for _, spec in ipairs({ { "flrtr", "flyrotor", "cell_count" }, { "yge", "yge", "
     eq(h.ui.saving, false, "write success clears saving")
     eq(h.ui.dirty, false, "write success clears dirty")
     eq(h.ui.progress, 100, "post-save read keeps completed progress")
-    eq(h.ui.runtime.readPending, true, "post-save read pending")
-    if family == "flrtr" then
-      eq(h.ui.runtime.escReadComplete, false, "post-save read clears read-complete gate")
-    else
-      eq(h.ui.runtime.escReadComplete, false, "post-save read clears read-complete gate")
-      eq(h.ui.parsedCache, nil, "post-save read clears cached-block gate")
-      eq(#h.remembers, rememberedBefore, "write success does not remember unconfirmed limit")
-    end
+    eq(h.ui.runtime.readComplete, false, "until it has arrived the page has no accepted block")
+    eq(#h.remembers, rememberedBefore, "write success does not remember unconfirmed limit")
     eq(h.page.onSave(h.ctx), false, "save refused until read-back arrives")
     eq(#h.queue.entries, 4, "pending read-back prevents another write")
     answer(readback, h.api.simulatorResponse)
+    h.pass()
     eq(h.ui.config[field], parsed[field], "read-back replaces edited value with reply")
     eq(h.ui.runtime.readPending, false, "read-back clears pending")
+    eq(h.ui.runtime.readComplete, true, "read-back gives the page its block")
     if family == "yge" then
-      eq(h.ui.runtime.escReadComplete, true, "read-back sets read-complete gate")
-      eq(h.ui.parsedCache ~= nil, true, "read-back restores cached-block gate")
       eq(#h.remembers, rememberedBefore + 1, "read-back remembers current limit")
       local remembered = h.remembers[#h.remembers]
       eq(remembered.session, _G.rfsuite.session, "remember uses current session")
@@ -143,6 +114,7 @@ for _, spec in ipairs({ { "flrtr", "flyrotor", "cell_count" }, { "yge", "yge", "
       local function readBack(reply)
         h.page.onReload(h.ctx)
         answer(h.queue.entries[#h.queue.entries], reply)
+        h.pass()
       end
       local rememberedNow = #h.remembers
       local zero = { table.unpack(h.api.simulatorResponse) }
@@ -155,25 +127,25 @@ for _, spec in ipairs({ { "flrtr", "flyrotor", "cell_count" }, { "yge", "yge", "
       readBack({ table.unpack(h.api.simulatorResponse, 1, 56) })
       eq(#h.forgets, 1, "a block too short to carry the limit forgets nothing")
       eq(#h.remembers, rememberedNow, "a block too short to carry the limit remembers nothing")
+      -- Its missing bytes were read as zeros, and a write is the whole block.
+      local queued = #h.queue.entries
+      eq(h.page.onSave(h.ctx), false, "a block that ended before its own length is not written back")
+      eq(#h.queue.entries, queued, "and nothing is queued for it")
+      readBack(h.api.simulatorResponse)
     end
     eq(h.page.onSave(h.ctx), true, "save accepted after read-back")
   end
 
-  if family == "yge" then
-    h = newPage(family, apiName)
-    readInitial(h)
-    eq(h.ui.parsedCache ~= nil, true, "focused gate starts with cached block")
-    eq(h.ui.runtime.escReadComplete, true, "focused gate starts read-complete")
-    -- Inject an inconsistent state: Reload clears the block as it clears the flag,
-    -- so the normal read lifecycle cannot isolate the flag's write gate.
-    h.ui.runtime.escReadComplete = false
-    eq(h.page.onSave(h.ctx), false, "save refused with cached block but incomplete read")
-    eq(#h.queue.entries, 1, "incomplete read prevents write despite cached block")
-    eq(h.ui.parsedCache ~= nil, true, "refused save retains cached block")
-    h.ui.runtime.escReadComplete = true
-    eq(h.page.onSave(h.ctx), true, "save accepted with same block after read-complete restored")
-    eq(#h.queue.entries, 2, "complete read permits write with same cached block")
-  end
+  -- The reader alone says whether the page has an accepted block; the values on the page are not enough.
+  h = newPage(family, apiName)
+  readInitial(h)
+  h.ui.runtime.readComplete = false
+  eq(h.page.onSave(h.ctx), false, "save refused without an accepted block")
+  eq(#h.queue.entries, 1, "and nothing is written")
+  eq(h.ui.parsedCache ~= nil, true, "refused save retains the values shown")
+  h.ui.runtime.readComplete = true
+  eq(h.page.onSave(h.ctx), true, "save accepted with the same block once it is accepted")
+  eq(#h.queue.entries, 2, "and it is written")
 
   -- Keep dependencies loaded here: a nil runtime alone must prevent every side effect.
   for _, kind in ipairs({ "write reply", "write error", "read reply", "read error" }) do
@@ -208,6 +180,28 @@ for _, spec in ipairs({ { "flrtr", "flyrotor", "cell_count" }, { "yge", "yge", "
     eq(ok, true, "closed-page " .. kind .. " does not raise")
     eq(same(h.snapshot(), before), true, "closed-page " .. kind .. " changes nothing")
   end
+end
+
+-- A value changed while the ESC is read again behind a save: it stands, on the block that was read and not on the one before.
+do
+  local h = newPage("flrtr", "flyrotor")
+  readInitial(h)
+  h.ui.dirty = true
+  equal(h.page.onSave(h.ctx), true, "first save")
+  answer(h.queue.entries[2], {})
+  h.pass()
+  h.ui.config.cell_count = 9
+  h.ui.dirty = true
+  local reply = { table.unpack(h.api.simulatorResponse) }
+  reply[22] = 99 -- the low byte of throttle_min, which the page does not show
+  answer(h.queue.entries[3], reply)
+  h.pass()
+  equal(h.ui.config.cell_count, 9, "the change stands")
+  equal(h.page.hasUnsavedChanges(), true, "and is not saved yet")
+  equal(h.page.onSave(h.ctx), true, "the next save is taken")
+  local payload = h.queue.entries[4].payload
+  equal(payload[22], 99, "with the byte the ESC has now")
+  equal(h.api.parse(payload).cell_count, 9, "and the change")
 end
 
 if failures > 0 then

@@ -25,8 +25,25 @@ function Armed.changeCount() return armedChanges end
 function Armed.isUncertain() return false end
 
 local queue = { messages = {}, busy = false }
+local runtimeState, runtimeSession
+local function getRuntimeState()
+  local session = _G.rfsuite.session
+  if runtimeSession ~= session then
+    runtimeSession = session
+    local link = { up = true, cleaned = true, id = session.mcu_id }
+    runtimeState = { queue = queue, link = link, values = { mcuId = session.mcu_id },
+      lastConnected = true, pageVisit = { link = link } }
+  end
+  runtimeState.link.up = session.fblConnected == true
+  runtimeState.lastConnected = runtimeState.link.up
+  return runtimeState
+end
+
 function queue:isProcessed() return not self.busy end
 function queue:add(message)
+  local state = getRuntimeState()
+  message.__queuedOn, message.__for = state.link, state.pageVisit.link
+  message.__pageVisit, message.__pageReadId = state.pageVisit, state.values.mcuId
   self.messages[#self.messages + 1] = message
   return true
 end
@@ -64,7 +81,7 @@ function Common.resetPageState(ui)
   ui.runtime = nil
 end
 
-local SavePipeline = { takeResult = function() end, start = function(request) saveRequest = request; return true end }
+local SavePipeline = { unstored = function() return false end, takeResult = function() end, start = function(request) saveRequest = request; return true end }
 local Controls = {
   ROW_H = 64,
   labelY = function(y) return y + 20 end,
@@ -87,12 +104,13 @@ local actual = {
   ["tasks/msp/api/board_auto_align.lua"] = true,
   ["lib/api_version.lua"] = true,
   ["app/pages/setup/alignment/auto_align_lifecycle.lua"] = true,
-  ["ui/palette.lua"] = true
+  ["ui/palette.lua"] = true,
+  ["lib/settings_core/record_reader.lua"] = true
 }
 local stubs = {
   ["app/pages/settings/common.lua"] = Common,
   ["ui/controls.lua"] = Controls,
-  ["tasks/msp/runtime.lua"] = { getState = function() return { queue = queue } end },
+  ["tasks/msp/runtime.lua"] = dofile("bin/settings_core/page_record_rule.lua")({ getState = getRuntimeState, completePageRead = function() end }),
   ["ui/loading_overlay.lua"] = LoadingOverlay,
   ["ui/confirm_dialog.lua"] = ConfirmDialog,
   ["tasks/msp/save_pipeline.lua"] = SavePipeline,
@@ -108,7 +126,7 @@ function loadScript(path)
 end
 
 local function newSession(id, api)
-  return { signature = api .. ":" .. id, apiVersion = api, fblConnected = true }
+  return { signature = api .. ":" .. id, mcu_id = id, apiVersion = api, fblConnected = true }
 end
 _G.rfsuite = { session = newSession("board-a", "12.10") }
 _G.rfsuite.paths = dofile("src/rfsuite/lib/paths.lua")
@@ -372,10 +390,105 @@ equal(Page.canSave(), false, "busy-queue start locks save")
 do
   local asked = nil
   Page.onClose(); clearQueue(); _G.rfsuite.session = newSession("board-shared-armed", "12.10")
-  _G.rfsuite.require = function(path) asked = path; return Armed end
+  _G.rfsuite.require = function(path)
+    if path == "lib/armed.lua" then asked = path; return Armed end
+    return assert(loadScript(_G.rfsuite.paths.core .. "/" .. path))()
+  end
   wake()
   _G.rfsuite.require = nil
   equal(asked, "lib/armed.lua", "page took the shared lib/armed.lua")
 end
+
+-- A complete settings read is required before any persistent alignment write.
+Page.onClose(); clearQueue(); _G.rfsuite.session = newSession("board-short-record", "12.10")
+armedNow, armedLast, armedChanges = false, nil, 0
+wake()
+reply({10, 0, 20, 0, 30, 0})
+equal(_G.rfsuite.session.setup_alignment, nil, "board reply alone cannot publish alignment")
+reply({1, 2})
+equal(Page.canSave(), false, "short sensor alignment refuses Save")
+equal(Page.onSave({}), false, "short read cannot acquire a save")
+equal(_G.rfsuite.session.setup_alignment, nil, "short sensor alignment cannot publish a partial cache")
+
+reopen(newSession("board-draft", "12.10")); failReply()
+local saved = _G.rfsuite.session.setup_alignment
+local setter = numberFields(buildChildren())[1].set
+setter(17)
+equal(Page.hasUnsavedChanges(), true, "local alignment draft is dirty")
+equal(_G.rfsuite.session.setup_alignment, saved, "local draft leaves the accepted cache intact")
+equal(saved.roll_degrees, 0, "local edit does not publish an unconfirmed board angle")
+reopen(newSession("board-new-draft", "12.10")); failReply()
+setter(33)
+equal(Page.hasUnsavedChanges(), false, "retired alignment setter is inert")
+equal(numberFields(buildChildren())[1].get(), 0, "retired setter cannot change new board")
+local accepted = _G.rfsuite.session.setup_alignment
+_G.rfsuite.session.setup_alignment = nil
+equal(Page.canSave(), false, "invalidated alignment cache cannot Save again")
+wake()
+equal(queue.messages[1].command, 38, "invalidated cache owes a fresh read")
+
+-- When the FC returns confirmed angles, a separate local magnetometer edit remains a draft.
+reopen(newSession("board-angle-and-mag", "12.10")); reply({0,0,0,0,0,0,0,0})
+local mag
+for _, row in ipairs(buildChildren()) do if row.type == "choice" and row.title == "Mag" then mag = row end end
+assert(mag, "Mag choice missing")
+mag.set(4)
+auto = findButton(buildChildren(), "Auto-align"); auto.press(); confirmCallback()
+reply({1,0,0,0,0,0,0,0}); ticks = ticks + 30; wake()
+reply({2,10,0,20,0,30,0,0})
+equal(_G.rfsuite.session.setup_alignment.roll_degrees, 10, "confirmed physical angles enter the accepted cache")
+equal(_G.rfsuite.session.setup_alignment.mag_alignment, 0, "physical result does not publish an edited sensor field")
+equal(Page.onSave({}), true, "coherent angle and sensor draft can be saved")
+equal(saveRequest.steps[2].payload[3], 3, "explicit Save includes the draft magnetometer field")
+
+-- Stop the physical result callback at each of its lines. An accepted complete result can Save;
+-- a partially applied result owes a read and cannot become the source of a persistent write.
+local stops, through = 0, false
+for limit = 1, 200 do
+  reopen(newSession("board-result-stop", "12.10")); reply({0,0,0,0,0,0,0,0})
+  auto = findButton(buildChildren(), "Auto-align"); auto.press(); confirmCallback()
+  reply({1,0,0,0,0,0,0,0}); ticks = ticks + 30; wake()
+  local message = nextMessage()
+  local steps = 0
+  local ok = pcall(function()
+    debug.sethook(function()
+      local source = debug.getinfo(2, "S").source
+      if string.find(source, "app/pages/setup/alignment/page.lua", 1, true) then
+        steps = steps + 1
+        if steps == limit then debug.sethook(); error("CPU limit", 0) end
+      end
+    end, "l")
+    message.processReply(message, {2,10,0,20,0,30,0,0})
+    debug.sethook()
+  end)
+  debug.sethook()
+  if Page.canSave() then
+    local current = _G.rfsuite.session.setup_alignment
+    local values = numberFields(buildChildren())
+    assert(current.roll_degrees == 10 and current.pitch_degrees == 20 and current.yaw_degrees == 30
+      and values[1].get() == 10 and values[2].get() == 20 and values[3].get() == 30,
+      "partial physical result became saveable at line " .. limit)
+  end
+  if ok then through = true; break end
+  stops = stops + 1
+end
+equal(stops > 20 and through, true, "actual physical result callback stop sweep has a complete positive control")
+print("confirmed auto-align result callback stops: " .. stops)
+
+-- A retained reply from an earlier physical connection to the same identified board cannot
+-- publish angles into the current session, even when the signature and armed counter agree.
+reopen(newSession("board-same-id-reconnect", "12.10")); reply({0,0,0,0,0,0,0,0})
+auto = findButton(buildChildren(), "Auto-align"); auto.press(); confirmCallback()
+reply({1,0,0,0,0,0,0,0}); ticks = ticks + 30; wake()
+local retained = nextMessage()
+local beforeResult = _G.rfsuite.session.setup_alignment
+local state = getRuntimeState()
+state.link = {up=true,cleaned=true,id=state.values.mcuId}
+state.pageVisit = {link=state.link}
+retained.processReply(retained, {2,10,0,20,0,30,0,0})
+equal(_G.rfsuite.session.setup_alignment, beforeResult, "retired same-UID physical link cannot publish angles")
+equal(Page.canSave(), false, "retired same-UID result requires a new read")
+wake()
+equal(queue.messages[1].command, 38, "retired same-UID result owes a read instead of another START")
 
 print(string.format("board auto-align page: %d checks passed", checks))

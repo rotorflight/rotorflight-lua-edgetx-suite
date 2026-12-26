@@ -40,6 +40,7 @@ _G.rfsuite.paths = dofile(SRC .. "lib/paths.lua")
 
 local Controls
 local DashboardLib
+local ModelWriter = dofile(ROOT .. "/bin/settings_core/model_writer_stub.lua")()
 local loaded = {}
 _G.loadScript = function(path)
   if string.sub(path, 1, #CORE) ~= CORE then return loadfile(path) end
@@ -50,6 +51,7 @@ _G.loadScript = function(path)
   if rel == "lib/model_preferences.lua" then
     return function() return { saveByMcuId = function() return true end } end
   end
+  if rel == "lib/settings_core/model_changes.lua" then return function() return ModelWriter end end
   if loaded[rel] == nil then loaded[rel] = assert(loadfile(SRC .. rel)) end
   return loaded[rel]
 end
@@ -226,11 +228,13 @@ DashboardLib.setEditScope("model")
 local modelPage = openPage("postflight", prefs)
 check(combos[1].selected == statChoice, "the model page starts on the radio's standard")
 save(modelPage, prefs)
+modelPrefs = _G.rfsuite.session.modelPreferences
 check(modelPrefs.dashboard[PREFIX .. postRows[1].key] == nil, "a model choice equal to the standard is not stored")
 check(modelPrefs.dashboard[PREFIX .. postRows[2].key] == nil, "an untouched tile is not stored for the model")
 modelPage = openPage("postflight", prefs)
 combos[2].onSelect("max_watts")
 save(modelPage, prefs)
+modelPrefs = _G.rfsuite.session.modelPreferences
 check(modelPrefs.dashboard[PREFIX .. postRows[2].key] == "max_watts", "a model choice that deviates is stored")
 DashboardLib.setEditScope(nil)
 _G.rfsuite.session = {}
@@ -321,6 +325,7 @@ local Common = {
   pageT = function() return function(_, _, fallback) return fallback end end,
   saveFailureReason = function(_, reason) return reason end,
   resetPageState = function() end,
+  readSettings = assert(loadfile(SRC .. "app/pages/settings/common.lua"))().readSettings,
   createFormRuntime = function()
     return { setRequestRebuild = function() end, markDirty = function() end,
       getBoolGetter = function() return function() return true end end,
@@ -363,6 +368,7 @@ do
   ui.view = "model"
   ui.record = { mcuId = "0123456789ABCDEF01234567", name = "Test" }
 end
+overrides = assert(loadfile("bin/settings_core/page_host.lua"))()(overrides)
 local children = {}
 overrides.build({ children = children, preferences = radio, x = 0, y = 0, w = 800 })
 local text = {}

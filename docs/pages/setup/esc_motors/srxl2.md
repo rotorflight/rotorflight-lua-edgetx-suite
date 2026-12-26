@@ -36,7 +36,8 @@ protocol, which it sets by itself once a serial port carries the *SRXL2 ESC* fun
   from values the flight controller never sent.
 - The throttle rate the flight controller keeps beside these settings is not shown. It
   follows the *Update frequency* on the [Throttle](throttle.md) page, and this page writes it
-  back exactly as it was read.
+  back exactly as it was read. A complete read from the current flight controller is required;
+  another Save after a stored restart waits for a new read of that rate and both settings.
 - The flight controller reads these settings only at boot, and fixes the motor 2 channel
   there, so saving sends them and then reboots it; the link drops and comes back. See
   [Saving configuration](../../../reference/saving.md).

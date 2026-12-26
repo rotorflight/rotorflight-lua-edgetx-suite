@@ -17,6 +17,10 @@ telemetry output, the governor and the runup timing, and the protection limits.
 Lit only while the flight controller reports this ESC telemetry protocol. Read-only while
 the model is armed.
 
+Save requests a fresh flight-controller UID before sending the ESC parameter block. A changed
+or unanswered known UID refuses the write. A controller that has never identified itself may
+continue only on its original uninterrupted connection. Reload or reopen the page to try again.
+
 ## Settings
 
 Option names are shown in the radio's language; maker abbreviations such as CW/CCW and BEC remain in English as in the maker's software.
@@ -77,9 +81,8 @@ version the ESC reported. *Section* switches between three groups of settings.
 - Saving before the ESC has been read is refused with an error rather than written, since
   there would be no block to write back. It is this visit's read that counts: leaving the page
   and coming back starts again with nothing read, and so does *Reload*.
-- Leaving the page puts the settings, the model, firmware and version back to what the page
-  shows before it has read anything, so a visit whose read does not arrive shows the page's own
-  initial values rather than the last ESC's.
+- Leaving the page drops the settings, the model, firmware and version. A visit whose read does not
+  arrive says that the settings could not be read, and shows none.
 - The ESC is read when the page opens, and again by *Reload*. Switching *Section* does not
   read it again.
 - After a successful write the page reads the ESC back on its own. The flight controller
@@ -87,7 +90,7 @@ version the ESC reported. *Section* switches between three groups of settings.
   has re-read them from the ESC, so that first refusal is waited out and retried instead of
   being reported as a failure.
 - An unsaved edit is marked below the list, and is lost if the page is left without saving.
-- If the ESC does not answer the write, *Save Failed* is shown and nothing on the screen has
+- If the ESC does not answer the write, *Save not confirmed* is shown and nothing on the screen has
   been confirmed.
 
 ## Related

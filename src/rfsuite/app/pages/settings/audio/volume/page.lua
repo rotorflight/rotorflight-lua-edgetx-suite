@@ -29,9 +29,9 @@ local ConfirmDialog = nil
 -- through as it was read: it is what such a file meant, and nothing on this page edits it.
 local CONFIG_SCHEMA = {
   { key = "volume_mode",          type = "number", default = 0 },
-  { key = "connected_only",       type = "bool",   default = false },
+  { key = "connected_only",       type = "raw",    default = false },
   { key = "level",                type = "number", default = 0 },
-  { key = "level_connected_only", type = "bool",   default = false },
+  { key = "level_connected_only", type = "raw",    default = false },
   { key = "master_gvar",          type = "number", default = 0 },
   { key = "master_normal",        type = "number", default = 80 },
   { key = "master_alert",         type = "number", default = 100 },
@@ -89,22 +89,7 @@ local function ensureDeps()
 end
 
 local function copyFromPrefs(prefs)
-  local audio = (prefs and prefs.audio) or {}
-
-  for _, field in ipairs(CONFIG_SCHEMA) do
-    if field.type == "string" then
-      local v = tostring(audio[field.key] or "")
-      ui.config[field.key] = v ~= "" and v or field.default
-    elseif field.type == "bool" then
-      if audio[field.key] ~= nil then
-        ui.config[field.key] = audio[field.key]
-      else
-        ui.config[field.key] = field.default
-      end
-    else
-      ui.config[field.key] = tonumber(audio[field.key]) or field.default
-    end
-  end
+  local audio = Common.readSettings(prefs, "audio", CONFIG_SCHEMA, ui.config)
 
   local mode = Rules.mode(audio)
   ui.config.volume_mode = mode
@@ -795,33 +780,14 @@ end
 
 function M.onSave(ctx)
   ensureDeps()
-  if type(ctx.preferences.audio) ~= "table" then ctx.preferences.audio = {} end
-
-  -- Every key, the other mode's included: picking a mode leaves the other one's settings in the
-  -- file, so switching back finds them as they were.
-  for _, field in ipairs(CONFIG_SCHEMA) do
-    ctx.preferences.audio[field.key] = ui.config[field.key]
-  end
-  -- Saved in Off with Connected only never set, it stays out of the file, so a mode picked later
-  -- still starts from that mode's own reading of it.
-  if not ui.connectedOnlySet and ui.config.volume_mode == MODE_OFF then
-    ctx.preferences.audio.connected_only = nil
-  end
-  local ok, err = ctx.savePreferences()
-  if ok then
-    ui.dirty = false
+  -- Keep the other mode's settings. In Off an unset Connected only stays absent.
+  local values = {}
+  for _, field in ipairs(CONFIG_SCHEMA) do values[field.key] = ui.config[field.key] end
+  if not ui.connectedOnlySet and ui.config.volume_mode == MODE_OFF then values.connected_only = Common.UNSET end
+  Common.saveRadio(ctx, ui, "audio", values, CONFIG_SCHEMA, { onSaved = function()
     ui.connectedOnlySet = ctx.preferences.audio.connected_only ~= nil
-    -- The file now holds `volume_mode` (and Connected only, unless saved in Off without it set), so it
-    -- no longer reads the way a file before the setting did.
     ui.masterBeforeSetting = false
-    if ctx and type(ctx.reportSave) == "function" then
-      ctx.reportSave({ ok = true, title = t(ctx.i18n, "saved_title", "Saved"), message = t(ctx.i18n, "saved_message", "Settings saved") })
-    end
-  else
-    if ctx and type(ctx.reportSave) == "function" then
-      ctx.reportSave({ title = t(ctx.i18n, "save_error_title", "Error"), message = t(ctx.i18n, "save_error_message", "Save failed") .. ": " .. Common.saveFailureReason(ctx.i18n, err) })
-    end
-  end
+  end })
 end
 
 -- One mode at a time: the selector, Connected only under it, then the chosen mode's rows. A row a

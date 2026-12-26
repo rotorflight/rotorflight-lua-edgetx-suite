@@ -1,0 +1,7 @@
+{
+  "id": "read-back-length",
+  "name": "A record read back after a write may be longer than the write",
+  "commands": [
+    "lua5.3 bin/msp/verify_read_back_length.lua"
+  ]
+}

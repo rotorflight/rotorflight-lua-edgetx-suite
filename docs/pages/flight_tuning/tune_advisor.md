@@ -264,8 +264,11 @@ it once, fly, and check both again.
    read. The flight controller writes a setting into whichever profile is active when it arrives, so right before
    each write the page asks the flight controller again which PID and rate profile are active, and reads the
    *PID#* and *RTE#* sensors. If either no longer names the profiles of the advice, the save stops there: that
-   write and every later one are not sent, and nothing is saved. A write whose answer is lost is not sent again,
-   unchecked, and the save stops as a failed write. Closing the page does not stop a save that is running.
+   write and every later one are not sent, and nothing is saved. A write whose answer is lost is sent only once.
+   For PID tuning and RC tuning the suite checks the profiles again and reads the whole written record before
+   committing. Matching values can confirm a lost write reply. A failed verification leaves the changes unsaved
+   and offers a restart to return to the stored values. PID Controller writes still require their own reply.
+   Closing the page does not stop a save that is running.
 4. **Saves to the flight controller** without a reboot, so the changes survive a restart.
 5. **Checks the saved settings**: reads them back and reports how many changes were written and read back, or
    names the first one that differs. If the settings cannot be read back, it says the save is unverified; if it
@@ -281,18 +284,20 @@ write it, and does not write the FF change that goes with it either: FF on its o
 Make both changes by hand, or switch to Actual, Quick or Rotorflight rates. P and cut-off suggestions stay
 writable.
 
-If saving fails, the page says what may still be active until a restart:
+If saving fails, you see what may still be active until a restart:
 
 - "Saving was not confirmed. The changes are active and may already be stored: restart the flight controller, then
-  check PIDs, Rates and PID Controller." means every write went through but the save to the flight
-  controller's memory failed or timed out. The new values are active, and whether they were stored cannot be told:
+  check PIDs, Rates and PID Controller." means every write went through and the save to the flight
+  controller's memory was sent, but it was refused or not answered. The new values are active, and whether they were stored cannot be told:
   the flight controller may have stored them and only its answer was lost, and one that refused the save because it
   was armed stores them when it is disarmed. After the restart the pages show what the flight controller has
   stored, the new values or the old ones. Nothing is added to the change journal in this case.
-- "Writing failed. Nothing was saved: restart the flight controller to undo any part already sent." means a write
-  failed or timed out before the save. Some values may already be active; restart the flight controller to
-  restore the stored settings. It is also shown when the flight controller's answer to the profile check before a
-  write was missing or too short to read.
+- "Writing failed. Nothing was changed on the flight controller." means the save ended before the flight
+  controller took any of its writes. It is also shown when the flight controller's answer to the profile
+  check before the first write was missing or too short to read.
+- The notice **Not saved**, as on every other page: here it means that a write may have arrived and nothing was
+  stored, so some values may already be active. It offers *Restart FC*, as soon as the flight controller answers and is
+  disarmed, to restore the stored settings.
 - "The profile changed during the save, so it stopped. Nothing was saved: restart the flight controller to undo
   any part already sent." means a PID or rate profile switch was seen between two writes. The writes before it
   were checked against the profile of the advice and are active until a restart; the ones after it were not sent.
