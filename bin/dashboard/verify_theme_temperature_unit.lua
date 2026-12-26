@@ -125,18 +125,34 @@ for _, theme in ipairs({ "deck", "grid", "urban" }) do
       local zone = { x = 0, y = 0, w = z[3], h = z[4] }
       local where = string.format("%s %dx%d in %s", theme, z[3], z[4], unit)
       local flight = texts(L.buildFlight(zone, newState(config(theme), z[3], z[4]), ctx))
-      check(figure(flight, LIVE[1][own]) ~= nil, where .. ": the flight page shows " .. LIVE[1][own])
       local view = {}
       View.build(view, zone, newState(config(theme), z[3], z[4]), ctx)
+      view = texts(view)
+      -- Every figure that belongs on a page, so that one gone missing does not pass for one converted.
+      local function shows(page, list, set, from, to)
+        for i = from, to do
+          if set[i] then check(figure(list, set[i][own]) ~= nil, where .. ": " .. page .. " shows " .. set[i][own]) end
+        end
+      end
+      shows("the flight page", flight, LIVE, 1, #IDS)
+      if theme == "deck" then
+        -- Its cards carry the range too: all four on 800x480, the two in the middle on less.
+        local large = z[3] == 800
+        shows("a card", flight, MOST, large and 1 or 2, large and #IDS or 3)
+        shows("a card", flight, LEAST, large and 1 or 3, large and #IDS or 3)
+      end
+      for _, set in ipairs({ LIVE, MOST, LEAST }) do shows("the telemetry view", view, set, 1, #IDS) end
       local stats = texts(L.buildStats(zone, newState(config(theme), z[3], z[4]), ctx))
       -- The table prints the ESC temperature with one decimal.
       local highest = fahrenheit and "195.8" or "91.0"
       check(exact(stats, highest), where .. ": the statistics show the highest ESC temperature " .. highest)
+      local lowest = fahrenheit and "69.8" or "21.0"
+      check(exact(stats, lowest), where .. ": the statistics show the lowest ESC temperature " .. lowest)
       local bar = MOST[2][own] .. "\u{B0}" .. unit
       local barText = figure(stats, MOST[2][own])
       check(barText and string.find(barText, bar, 1, true), where .. ": the statistics' status bar reads " .. bar .. " (" .. tostring(barText) .. ")")
       check(figure(stats, MOST[2][own]) ~= nil, where .. ": the statistics show the highest MCU temperature " .. MOST[2][own])
-      for name, list in pairs({ flight = flight, view = texts(view), statistics = stats }) do
+      for name, list in pairs({ flight = flight, view = view, statistics = stats }) do
         for _, set in ipairs({ LIVE, MOST, LEAST }) do
           for i = 1, #IDS do
             local left = set[i] and figure(list, set[i][other])
