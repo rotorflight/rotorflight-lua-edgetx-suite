@@ -221,12 +221,14 @@ local function governorColor(state, box, utils, compiled)
     activeColor = utils.normalizeColor(activeColor, defaultText)
   end
 
-  if box and box.bgcolor ~= nil and warningColor == box.bgcolor then
-    warningColor = defaultText
+  -- Nothing is drawn in the colour it stands on. A background given by name is compared as the colour it
+  -- names; a word that names none equals no colour.
+  local background = box and box.bgcolor
+  if type(background) == "string" and utils and utils.normalizeColor then
+    background = utils.normalizeColor(background, -1)
   end
-  if box and box.bgcolor ~= nil and activeColor == box.bgcolor then
-    activeColor = defaultText
-  end
+  if warningColor == background then warningColor = defaultText end
+  if activeColor == background then activeColor = defaultText end
 
   if not armed then
     return warningColor
@@ -241,7 +243,7 @@ local function governorColor(state, box, utils, compiled)
       if utils and utils.normalizeColor then
         lostColor = utils.normalizeColor(lostColor, defaultText)
       end
-      return lostColor == box.bgcolor and defaultText or lostColor
+      return lostColor == background and defaultText or lostColor
     end
     return activeColor
   end

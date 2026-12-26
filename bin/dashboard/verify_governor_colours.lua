@@ -452,6 +452,11 @@ for _, world in ipairs(WORLDS) do
   lost("a colour name in lostsignalcolor", { lostsignalcolor = "red" }, colour("red"))
   lost("a word that is no colour in lostsignalcolor", { lostsignalcolor = "nocolour" }, OWN_COLOURS.textcolor)
   lost("lostsignalcolor like the box's background", { lostsignalcolor = OWN_COLOURS.bgcolor }, OWN_COLOURS.textcolor)
+  lost("the same, both by name", { lostsignalcolor = "red", bgcolor = "red" }, OWN_COLOURS.textcolor)
+  lost("activecolor like the box's background, both by name", { activecolor = "green", bgcolor = "GREEN" },
+    OWN_COLOURS.textcolor, armedIn(4), shownWord(world, "ACTIVE"))
+  lost("a background by another name", { lostsignalcolor = "red", bgcolor = "blue" }, colour("red"))
+  lost("a word that is no colour as the background", { lostsignalcolor = "white", bgcolor = "nocolour" }, colour("white"))
   -- The same box while it stands: the signal is lost and comes back.
   local flying = armedIn(4)
   local before, node = colourIn(world, ownBox({ lostsignalcolor = LOST }), flying, shownWord(world, "ACTIVE"))
