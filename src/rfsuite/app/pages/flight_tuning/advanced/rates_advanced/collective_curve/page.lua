@@ -22,7 +22,7 @@ local t = nil
 
 local PAGE_ID = "flight_tuning_advanced_rates_advanced_collective_curve"
 local POINT_COUNT = 9
-local CENTER = 5
+local CENTER_POINT = 5
 local LIMIT = 100
 -- The stick position of each point.
 local STICK_STEPS = { "-100", "-75", "-50", "-25", "0", "25", "50", "75", "100" }
@@ -87,11 +87,11 @@ end
 
 -- Straight lines from both ends to the centre point, which all three keep.
 local function straighten(curve)
-  local bins = CENTER - 1
-  local low, center, high = curve[1], curve[CENTER], curve[POINT_COUNT]
+  local bins = CENTER_POINT - 1
+  local low, center, high = curve[1], curve[CENTER_POINT], curve[POINT_COUNT]
   for i = 1, bins - 1 do
     curve[1 + i] = clampPercent(low + (center - low) * i / bins)
-    curve[CENTER + i] = clampPercent(center + (high - center) * i / bins)
+    curve[CENTER_POINT + i] = clampPercent(center + (high - center) * i / bins)
   end
 end
 
@@ -302,11 +302,12 @@ function M.build(ctx)
   }
   cursorY = cursorY + rowH + 10
 
-  local gap = 4
-  local fieldW = math.floor((gw - gap * (POINT_COUNT - 1)) / POINT_COUNT)
+  -- Nearly the whole width: on a 480 px screen "-100" breaks behind the minus in a field of 44 px, and fits in 49.
+  local gap = 2
+  local fieldW = math.floor((w - 8 - gap * (POINT_COUNT - 1)) / POINT_COUNT)
   local labelH = (Controls and Controls.LABEL_H) or 21
   for i = 1, POINT_COUNT do
-    local cellX = gx + (i - 1) * (fieldW + gap)
+    local cellX = x + 4 + (i - 1) * (fieldW + gap)
     children[#children + 1] = {
       type = "label",
       x = cellX, y = cursorY, w = fieldW,

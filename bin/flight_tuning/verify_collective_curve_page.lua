@@ -13,7 +13,7 @@ end
 local PAGE = "app/pages/flight_tuning/advanced/rates_advanced/collective_curve/page.lua"
 local PIPELINE = "tasks/msp/save_pipeline.lua"
 local STORED = { 156, 181, 206, 231, 0, 25, 50, 75, 100 }
-SMLSIZE, CENTER = 0, 0
+SMLSIZE, CENTER = 0, 4
 
 local function newPage()
   _G.rfsuite = { palette = {}, session = {} }
@@ -100,6 +100,14 @@ do
 
   local drawn = h.build()
   eq(#drawn.numberEdit, 9, "nine fields")
+  -- "-100" needs 49 px (EdgeTX 2.12.6, 480 px wide screens), and the row has to end inside the page.
+  for i, field in ipairs(drawn.numberEdit) do
+    eq(field.w >= 49, true, "field " .. i .. " is wide enough for -100")
+    eq(field.x >= 0 and field.x + field.w <= 480, true, "field " .. i .. " is on the page")
+  end
+  local aligned = 0
+  for _, label in ipairs(drawn.label) do if label.align == CENTER then aligned = aligned + 1 end end
+  eq(aligned, 9, "the nine stick positions carry EdgeTX's own flag for centred text")
   eq(#drawn.rectangle, 10, "graph frame and nine points")
   eq(drawn.numberEdit[1].min, -100, "lowest value")
   eq(drawn.numberEdit[1].get(), -100, "first field")

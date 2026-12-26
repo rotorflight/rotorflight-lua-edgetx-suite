@@ -1615,7 +1615,7 @@ return {
         loading_title = "Laden",
         loading_message = "Lese Kollektivkurve",
         help_title = "Kollektivkurve",
-        help_intro = "Kollektiv an neun Knüppelpositionen von voll negativ (links) bis voll positiv (rechts), in Prozent, für das aktive Ratenprofil.\n100% ist das maximale Kollektiv der Seite Raten.\nNur die Endpunkte einstellen: ersten oder letzten Wert ändern, dann Geraden ziehen drücken.\nDer mittlere Wert ist das Kollektiv in Knüppelmitte."
+        help_intro = "Kollektiv an neun Knüppelpositionen von voll negativ (links) bis voll positiv (rechts), in Prozent, für das aktive Ratenprofil.\n100% ist das maximale Kollektiv der Seite Drehraten.\nNur die Endpunkte einstellen: ersten oder letzten Wert ändern, dann Geraden ziehen drücken.\nDer mittlere Wert ist das Kollektiv in Knüppelmitte."
       },
       flight_tuning_rates_advanced_advanced = {
         save_error_title = "Fehler",

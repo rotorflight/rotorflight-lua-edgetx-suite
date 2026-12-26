@@ -26,8 +26,8 @@ The curve is applied to the stick before the collective rate and expo, so 100 is
 
 To set only the end points:
 
-1. Set the maximum collective on the Rates page to the larger of the two pitch ranges you want.
-2. Change the first field (full negative) or the last field (full positive) for the smaller side. With 12° maximum collective, -75 gives -9° at full negative stick.
+1. Set the maximum collective on the Rates page to the larger of the two pitch ranges you want. With rate type *None* that page is read-only: select another type on the [Rate Table](table.md) page first.
+2. Change the first field (full negative) or the last field (full positive) for the smaller side. With 12° maximum collective and a linear collective rate, -75 gives -9° at full negative stick; with a softened centre (Expo) it is less.
 3. Press *Straight Lines*, then Save.
 
 The middle field is the collective at mid stick. Leave it at 0 unless you want pitch there.
