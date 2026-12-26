@@ -1,0 +1,7 @@
+{
+  "id": "theme-amber-text",
+  "name": "Amber words of Deck, Grid and Urban are readable",
+  "commands": [
+    "lua5.3 bin/dashboard/verify_theme_amber_text.lua"
+  ]
+}

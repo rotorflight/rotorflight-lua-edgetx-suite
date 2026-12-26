@@ -1,0 +1,1 @@
+- **A new radio model no longer gets the in-flight tuning restore or the switched-on tuning of a deleted one (`settings/dashboard/inflight`)** (#1457). It matters only if you delete and create radio models, and covers set-ups made and tuning switched on from this version on

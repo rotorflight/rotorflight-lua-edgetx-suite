@@ -684,6 +684,7 @@ compileStatusLine = function(self, t)
 end
 
 tickMspRuntime = function(self, carry)
+  self._disarmFlags = nil
   -- The mark the service widget stands down on while this widget drives the work below, the
   -- compile pass included: on a model that carries both, the work otherwise runs twice per tick.
   -- See Events.markDriving.
@@ -714,7 +715,15 @@ tickMspRuntime = function(self, carry)
   end
 
   MspRuntime.tick()
-  
+
+  -- A disarm that tick has just read is held here for performBackgroundWork, ahead of the event runner:
+  -- that one decodes the telemetry and starts the disarm's tasks in this same pass, and the link can go
+  -- while it does. EdgeTX then calls every sensor old, and the disarm just read could not be proved.
+  if self.state.armed == true and type(MspRuntime.getState) == "function"
+      and MspRuntime.getState().lastArmed == false then
+    self._disarmFlags = utils.disarmFlags()
+  end
+
   -- Ahead of the event runner, so a connect chain it asks for again starts on this pass, and of
   -- the pump below, so a probe it queues goes out on this pass too.
   driveLeftSave()
@@ -3320,7 +3329,8 @@ local function updateDerivedFlightState(state)
     state.hadArmedFlight = true
     noteEvent(state, "disarmed", 1)
     -- Capture the ending (landing) voltage as the last known live voltage, and the cell count
-    -- readTelemetry took in the same pass, before it reached the arm flags.
+    -- readTelemetry took with it: in this pass, before it reached the arm flags, or up to half a
+    -- second ago where the disarm was taken between two reads (utils.takeDisarm).
     if type(state.voltage) == "number" and state.voltage > 0 then
       state.lastFlightEndingVoltage = state.voltage
       local cells = tonumber(state.batteryCellCount)
@@ -4331,9 +4341,8 @@ readTelemetry = function(state, audioState)
   end
 
   setField("current", currentValue or state.current)
-  -- For the unplug pattern in lib/audio.lua, which takes the current as evidence. A read that answers
-  -- nothing, as one held back by the search limits does, leaves what is known.
-  if currentValue ~= nil then state.currentStopped = not Sensors.isArriving("current") end
+  -- For the unplug pattern in lib/audio.lua, which takes the current as evidence.
+  state.currentStopped, state.currentReadAt = Sensors.readingStopped("current", currentValue, state.currentStopped, state.currentReadAt)
   setField("watts", wattsValue or state.watts)
 
   -- ESC load: the current as a share of the limit the speed controller is set to allow. Derived
@@ -4539,6 +4548,28 @@ readTelemetry = function(state, audioState)
   end
 
   if telemetryChanged then updateDerivedFlightState(state) end
+  readFlightRecord(state)
+end
+
+-- The arm flags of a disarm the MSP runtime has just read, or nil where they prove none. The runtime alone is
+-- not enough: getValue() answers 0, disarmed, for a sensor in the moment its link goes, and an old row
+-- can stand in for one that has stopped. armedReading() asks getSourceValue(), which keeps the value
+-- and says whether it is current, which a row stays for about 20 s after its last frame; any source
+-- that currently says armed wins there. The sensor the read above takes has to agree.
+function utils.disarmFlags()
+  if type(MspRuntime.armedReading) ~= "function" then return nil end
+  local ok, armed, current = pcall(MspRuntime.armedReading)
+  if not (ok and armed == false and current == true) then return end
+  local value = Sensors and type(Sensors.getValue) == "function" and Sensors.getValue("armflags") or nil
+  if type(value) ~= "number" or armFlagsRefused(value) or math.floor(value) % 2 ~= 0 then return end
+  return roundInt(value, 0)
+end
+
+-- Takes such a disarm between two telemetry reads.
+function utils.takeDisarm(state, flags)
+  state.armFlags = flags
+  state.armedTaken, state.armed = true, false
+  updateDerivedFlightState(state)
   readFlightRecord(state)
 end
 end -- of the block scoping the telemetry read's helpers
@@ -5350,6 +5381,14 @@ function Runtime.new(zone, options)
         -- connection itself and not a reading taken on the pass that found it.
         if self.lastFblConnected == true then noteReadingEvents(self.state) end
       end
+    end
+    -- The MSP runtime reads the armed state on every logic tick, this widget up to half a second
+    -- later, and not at all once the link is gone after a flight. A link lost in between left `armed`
+    -- standing for good, and the screen that waits for the link hid the flight's summary. So a disarm
+    -- the runtime has read (tickMspRuntime) is taken on the same pass, without the rest of the read, also
+    -- where the link has gone since.
+    if self._disarmFlags ~= nil and self.state.armed == true then
+      utils.takeDisarm(self.state, self._disarmFlags)
     end
     
     -- Update session values if available (from MSP)
@@ -6597,7 +6636,12 @@ function Runtime.new(zone, options)
   -- A user of the themes it shows, for releaseUnusedThemes, from its first load on.
   local registry = liveWidgetRegistry()
   if registry then registry[widget] = true end
-  reloadActiveTheme(widget)
+  -- Staged, as a change of theme is: the module now, its field choices, readings and first snapshot on
+  -- a later logic tick. The radio stops create() at the same instruction limit as a refresh and does
+  -- not call it again, so what can wait does. The mark keeps the second half off the first tick, which
+  -- reads the telemetry (closeTicks in performBackgroundWork).
+  widget._builtSinceTick = true
+  reloadActiveTheme(widget, true)
 
   -- The heartbeat mark for widget.background, claimed by the instance built last. A dashboard
   -- built again in place -- its screen's layout changed, or the widget set again in its zone --
