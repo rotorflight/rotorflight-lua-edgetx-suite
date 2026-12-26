@@ -163,9 +163,9 @@ function M.build(ctx)
     cursorY = cursorY + (Controls.STATIC_SECTION_H or 50)
   end
 
-  local session = _G.rfsuite.session
   local limits = Reader.api(ui, "motor_config").limits
-  local rawApiVersion = session and session.apiVersion
+  -- Of the flight controller the values came from, not the one of this moment: the position in the list is what is written.
+  local rawApiVersion = Reader.apiVersion(ui)
   local hasCastle = false
   local hasSrxl2 = false
   if rawApiVersion and ApiVersion then
@@ -194,7 +194,7 @@ function M.build(ctx)
     protocolOptions,
     proto,
     function(newVal)
-      if not canEdit() then return end
+      if not canEdit() then return false end
       local val = tonumber(newVal) or 0
       if ui.config.motor_pwm_protocol ~= val then
         ui.config.motor_pwm_protocol = val
