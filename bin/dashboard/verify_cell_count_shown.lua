@@ -433,6 +433,103 @@ scenario("another pack, the sensor says nothing yet", function(is)
   world.cv, world.late = 7 * 380, 40
   is(watch(world, 300) == "7S detected", "the last count is not told")
 end)
+
+-- The sensor is silent for a moment ---------------------------------------------------------
+
+-- It reads 0 for one reading, again and again, before the count has stood for its two seconds. `step` is the time
+-- between two passes in hundredths of a second. The dashboard does not read its telemetry on every pass, so a
+-- silence lasts until it has been read, and is counted then.
+local function silentReading(world, begins)
+  local board, silent, readAt, count = world.board, false, nil, 0
+  world.board = function()
+    local at = world.w and world.w._lastTelemetryReadAt
+    if silent and at ~= readAt then silent, count = false, count + 1 end
+    if not silent and begins() then silent, readAt = true, at end
+    board()
+    if silent then Stubs.sensors["Cel#"] = 0 end
+  end
+  return function() return count end
+end
+local function spaced(world, step, passes, each)
+  local tick, clock = Stubs.tick, _G.getTime
+  local now = clock()
+  _G.getTime = function() return now end
+  Stubs.tick = function(...) now = now + step return tick(...) end
+  local history = {}
+  for i = 1, passes do
+    each(i, now)
+    local text = watch(world, 1)
+    if text ~= "" and history[#history] ~= text then history[#history + 1] = text end
+  end
+  Stubs.tick, _G.getTime = tick, clock
+  return table.concat(history, " > ")
+end
+-- "no usable answer": nor does the flight controller give the count over MSP, which would stand in for the sensor.
+for _, pack in ipairs({ { 6 * 420, "6S detected" }, { 6 * 420, "6S detected", ", no usable answer" }, { 14 * 420, "about 14S, estimated" } }) do
+  for _, step in ipairs({ 5, 10, 20, 35 }) do
+    for _, every in ipairs({ 100, 140, 190 }) do
+      scenario(string.format("%s%s, silent every %.1f s, a pass every %.2f s", pack[2], pack[3] or "", every / 100, step / 100), function(is)
+        local world = newWorld({ cv = pack[1], mute = pack[3] ~= nil })
+        local now, last = 0, 0
+        local silences = silentReading(world, function()
+          if now - last < every then return false end
+          last = now
+          return true
+        end)
+        local history = spaced(world, step, math.ceil(4500 / step), function(_, at) now = at end)
+        is(silences() >= 10, "the sensor was silent (control)", silences())
+        is(history == pack[2], "it is told, once", history)
+      end)
+    end
+  end
+end
+scenario("silent on every other reading", function(is)
+  local world = newWorld({ cv = 6 * 420 })
+  local last
+  local silences = silentReading(world, function()
+    local at = world.w and world.w._lastTelemetryReadAt
+    if at == last then return false end
+    last = at
+    return true
+  end)
+  local history, passes = watch(world, CONNECT)
+  is(silences() >= 50, "the sensor was silent (control)", silences())
+  is(history == "6S detected" and passes >= 90 and passes <= 110, "it is told for its ten seconds", history .. ", " .. passes)
+end)
+-- With no end to the silence the flight controller is asked, as on a model without the sensor.
+for _, mute in ipairs({ false, true }) do
+  scenario("the sensor ends before the count is told" .. (mute and ", no usable answer" or ""), function(is)
+    local world = newWorld({ cv = 6 * 420, mute = mute })
+    local board, gone = world.board, false
+    world.board = function() board() if gone then Stubs.sensors["Cel#"] = nil end end
+    for _ = 1, CONNECT do
+      watch(world, 1)
+      if world.w.audioState.countLine then break end
+    end
+    is(world.w.audioState.countLine and seen() == "", "a count waits to be told (control)")
+    gone = true
+    local history, passes = watch(world, 900)
+    is(history == (mute and "" or "6S detected") and passes <= 110, mute and "nothing is told" or "the answer is told, once", history .. ", " .. passes)
+    is(world.w.state.batteryCellCount == 6, "the count in use stays", world.w.state.batteryCellCount)
+  end)
+end
+scenario("the reader of the count is not loaded for a silent moment", function(is)
+  local world = newWorld({ cv = 6 * 420 })
+  watch(world, CONNECT)
+  local utils, asked, n, board = _G.rfsuite.utils, 0, 0, world.board
+  local real = utils.loadScriptUncached
+  utils.loadScriptUncached = function(path, ...)
+    if string.find(path, "pack_cells_read", 1, true) then asked = asked + 1 end
+    return real(path, ...)
+  end
+  local silences = silentReading(world, function() n = n + 1 return n % 12 == 0 end)
+  watch(world, 300)
+  is(asked == 0 and silences() >= 15, "not once in fifteen silences", asked .. " loads, " .. silences() .. " silences")
+  world.board = function() board() Stubs.sensors["Cel#"] = 0 end
+  watch(world, 60)
+  is(asked == 1, "but once the sensor stays silent (control)", asked)
+  utils.loadScriptUncached = real
+end)
 scenario("after the notice", function(is)
   local world = newWorld({ cv = 7 * 373 })
   is(untilSeen(world, CONNECT) ~= nil and seen() == UNCLEAR, "it is doubted (control)", seen())

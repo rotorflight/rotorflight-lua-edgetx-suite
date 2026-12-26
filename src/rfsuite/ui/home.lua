@@ -5212,20 +5212,21 @@ function M.run(event, touchState)
             ts.consumedMah = (smart and smart.consumption) or Sensors.getValue("smartconsumption") or ts.consumedMah
           end
 
-          -- The dashboard widget's rule, from the same file: the sensor, the count set on the flight
-          -- controller, the one it detected, and a guess from the pack voltage last.
-          local packCells = loadModule("lib/pack_cells.lua")
-          if packCells then
-            ts.batteryCellCount, ts.batteryCellSource = packCells.resolve(Sensors.getValue("battery_cell_count"),
-              vbatReading, ts.batteryCellCount, ts.batteryCellSource, ts.armed == true)
-          end
-
           if type(armFlagsValue) == "number" then
             if type(bit32) == "table" and type(bit32.btest) == "function" then
               ts.armed = bit32.btest(armFlagsValue, 1)
             else
               ts.armed = armFlagsValue ~= 0
             end
+          end
+
+          -- The dashboard widget's rule, from the same file: the sensor, the count set on the flight
+          -- controller, the one it detected, and a guess from the pack voltage last. After
+          -- the arm state of this pass, since a count is only given up on the ground.
+          local packCells = loadModule("lib/pack_cells.lua")
+          if packCells then
+            ts.batteryCellCount, ts.batteryCellSource = packCells.resolve(Sensors.getValue("battery_cell_count"),
+              vbatReading, ts.batteryCellCount, ts.batteryCellSource, ts.armed == true)
           end
 
           ts.rss1 = readFirstSensorNumber(RSS1_SOURCES, ts.rss1)

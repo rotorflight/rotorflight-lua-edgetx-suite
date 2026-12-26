@@ -91,6 +91,8 @@ local state = {
   -- The re-ask's code failed to load (a load stopped by the instruction limit, say); not tried
   -- again before this time. Cleared with the link and with a kept flight's end.
   reaskLoadAfter = 0,
+  -- The same for the read of the cell count (drivePackCellsRead); cleared with that count (dropBoardCells).
+  cellsLoadAfter = 0,
   -- A kept flight was just ended as a new session, and no disarmed pass has come since: the MSP
   -- runtime may still hold the old flight's armed state, so only a current armed reading counts as
   -- this session's first arm (stopBatteryReask).
@@ -177,7 +179,8 @@ end
 -- The flight controller's cell count and the read that is out for it (drivePackCellsRead).
 local function dropBoardCells(session)
   if PackCellsRead then PackCellsRead.stop() end
-  PackCellsRead, session.boardCells, session.boardCellsWanted = nil, nil, nil
+  PackCellsRead, session.boardCells, session.boardCellsWanted, session.cellsSensedAt = nil, nil, nil, nil
+  state.cellsLoadAfter = 0
 end
 
 -- A link coming up is, as far as anything here can tell, a fresh pack and a fresh session, and
@@ -539,10 +542,15 @@ local function drivePackCellsRead(t, mspState)
   end
   if not (mspState and mspState.queue) then return end
   if not PackCellsRead then
+    if t < state.cellsLoadAfter then return end
+    -- A load that fails, or is stopped by the instruction limit, is tried again a little later, as the re-ask's
+    -- above. One that succeeds takes the hold back: the next pack's read is loaded anew, and is not to wait.
+    state.cellsLoadAfter = t + 10
     PackCellsRead = loadPlain("tasks/events/pack_cells_read.lua") or nil
+    if PackCellsRead then state.cellsLoadAfter = 0 end
     if Log then
       pcall(Log.emitf, "rfsuite.events", PackCellsRead and "trace" or "warn", "cell count is a guess; its read %s",
-        PackCellsRead and "loaded" or "failed to load")
+        PackCellsRead and "loaded" or "failed to load; trying again in 10 s")
     end
     return
   end
@@ -686,9 +694,10 @@ function Events.reset(strict)
   -- A flight kept across a link loss belongs to the link this forgets.
   state.flightKept = false
   state.flightPendingSince = nil
-  -- So does the battery configuration re-ask: its first-arm end and its load hold.
+  -- So does the battery configuration re-ask: its first-arm end and its load hold. And the cell count's.
   state.armedThisLink = false
   state.reaskLoadAfter = 0
+  state.cellsLoadAfter = 0
   state.reaskAfterKept = false
   state.reaskKeptArmedSince = nil
   if BatteryReask and type(BatteryReask.reset) == "function" then

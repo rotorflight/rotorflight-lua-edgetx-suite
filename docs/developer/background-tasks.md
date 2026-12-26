@@ -101,7 +101,7 @@ service widget and a tool hosted by the dashboard all use the same event runtime
    In the same place, and under the same conditions, `pack_cells_read.lua` reads the cell count the
    flight controller detected (`MSP_BATTERY_STATE`), but only while `lib/pack_cells.lua` had to guess
    one from the pack voltage (`session.boardCellsWanted`): *Cell count* is 0 and no cell count sensor has
-   answered. One request at a time with a single 2 s attempt. An answer without a usable count -- the
+   answered, or not for two seconds. Its code is loaded only then; a failed load is tried again 10 s later. One request at a time with a single 2 s attempt. An answer without a usable count -- the
    flight controller has not detected the pack yet, or its count is too low for the voltage -- is asked
    again like no answer, after 1 s and then after a pause that doubles, up to 60 s. An arm does not end
    it: it goes on after the disarm. Where the answer is one cell for a pack of more,

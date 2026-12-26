@@ -523,6 +523,143 @@ for _, volts in ipairs({ 0, 250, 400, 520 }) do
   local at = alertAt(widget, ears)
   check(at <= 42 and at >= 41.7, string.format("a moment at %.2f V in flight: the alert at its line", volts / 100), at)
 end
+-- Its arm state is this pass's: a dashboard set up anew in flight, whose first reading is under 3 V, keeps the count
+-- that the session has. On the ground the same reading gives it up.
+for _, armed in ipairs({ true, false }) do
+  newWorld({})
+  local first = newWidget()
+  w.cv = 6 * 390
+  passes(400, first, false)
+  check(_G.rfsuite.session.boardCells == 6, "set up anew: 6 from the flight controller (control)", _G.rfsuite.session.boardCells)
+  passes(40, first, armed)
+  local second = newWidget()
+  check(second.state.armed ~= true, "set up anew: it does not know the arm state yet (control)", second.state.armed)
+  w.cv = 290
+  pass(second, armed)
+  check(second.state.voltage == 2.9, "set up anew: the pass took its readings (control)", second.state.voltage)
+  check(_G.rfsuite.session.boardCells == (armed and 6 or nil), "set up anew " .. (armed and "in flight" or "on the ground") .. ", 2.9 V",
+    _G.rfsuite.session.boardCells)
+end
+-- A reader of the count that does not load is asked for again after ten seconds, not on every pass. One that has
+-- loaded is loaded for the next pack without a wait.
+do
+  newWorld({})
+  local widget = newWidget()
+  w.cv = 6 * 390
+  local utils, print, tries, broken = _G.rfsuite.utils, _G.print, {}, true
+  local real = utils.loadScriptUncached
+  _G.print = function() end
+  utils.loadScriptUncached = function(path, ...)
+    if string.find(path, "pack_cells_read", 1, true) then
+      tries[#tries + 1] = w.cycle
+      if broken then return nil, "no file" end
+    end
+    return real(path, ...)
+  end
+  passes(700, widget, false)
+  local tried, gap = #tries, 1000
+  for i = 2, tried do gap = math.min(gap, tries[i] - tries[i - 1]) end
+  broken = false
+  passes(150, widget, false)
+  _G.print = print
+  check(tried >= 4 and tried <= 7 and gap >= 100, "a reader that does not load: tried every ten seconds", tried .. " tries, " .. gap .. " passes apart")
+  check(widget.state.batteryCellCount == 6 and widget.state.batteryCellSource == "board", "a reader that does not load: the count comes once it does",
+    tostring(widget.state.batteryCellCount) .. " " .. tostring(widget.state.batteryCellSource))
+  local before = #tries
+  for _, cells in ipairs({ 8, 6 }) do
+    w.cv = 0
+    passes(5, widget, false)
+    w.cv, w.count = cells * 390, 0
+    passes(40, widget, false)
+    check(widget.state.batteryCellCount == cells, "the next pack within ten seconds: " .. cells .. "S", widget.state.batteryCellCount)
+  end
+  check(#tries >= before + 2, "the next pack within ten seconds: loaded anew (control)", #tries - before)
+  utils.loadScriptUncached = real
+end
+-- An answer that comes after its pack was taken off, or after another battery profile was chosen, is no count, and the
+-- next request goes out at once.
+for _, case in ipairs({ { "wanted (control)" }, { "of a pack taken off", unwanted = true }, { "of the last battery profile", profile = 2 } }) do
+  newWorld({})
+  passes(5, newWidget(), false)
+  local Read = assert(loadfile(ROOT .. "/src/rfsuite/tasks/events/pack_cells_read.lua"))()
+  local session, sent = _G.rfsuite.session, {}
+  session.battery_config = { batteryCellCount = 0, vbatmaxcellvoltage = 430, cellsProfile = 1 }
+  session.batteryConfig = session.battery_config
+  session.boardCells, session.boardCellsWanted = nil, true
+  local queue = { add = function(_, message) sent[#sent + 1] = message end, cancel = function() end }
+  local function wakeup(now)
+    Read.wakeup(now, queue, function(path) return assert(loadfile(ROOT .. "/src/rfsuite/" .. path))() end)
+  end
+  local function answer(message, cells)
+    message.processReply(message, { 0, cells, 136, 19, 0, 0, 2610 & 0xFF, 2610 >> 8, 0, 0, 100, 0 })
+  end
+  -- Pauses that have grown first: nobody answers.
+  local now = 1000
+  while #sent < 6 and now < 1200 do
+    now = now + 1
+    local before = #sent
+    wakeup(now)
+    if #sent > before and #sent < 6 then sent[#sent].errorHandler(sent[#sent], "timeout") end
+  end
+  if case.unwanted then session.boardCellsWanted = nil end
+  if case.profile then session.battery_config.cellsProfile = case.profile end
+  answer(sent[#sent], 7)
+  local other = case.unwanted or case.profile
+  check(#sent == 6 and session.boardCells == (not other and 7 or nil), "an answer " .. case[1], session.boardCells)
+  if other then
+    session.boardCellsWanted = true
+    wakeup(now + 0.1)
+    check(#sent == 7, "an answer " .. case[1] .. ": asked anew at once", #sent)
+    answer(sent[#sent], 6)
+    check(session.boardCells == 6, "an answer " .. case[1] .. ": the new one is taken", session.boardCells)
+  end
+end
+-- Another battery profile while a request is out: its answer is the last profile's, so it is asked anew at once, not
+-- after the pause that has grown meanwhile.
+do
+  newWorld({ silent = true })
+  local widget = newWidget()
+  w.cv = 6 * 435
+  Stubs.sensors["BAT#"] = 1
+  w.current("BAT#")
+  passes(1200, widget, false)
+  local before, last = #w.asked, w.asked[#w.asked].cycle
+  check(before >= 4 and widget.state.batteryCellSource == "voltage", "profile, not answered: asked with growing pauses (control)", before)
+  passes(math.max(0, last + 30 - w.cycle), widget, false)
+  w.silent, w.max, w.count = false, 440, 0
+  Stubs.sensors["BAT#"] = 2
+  passes(40, widget, false)
+  check(#w.asked == before + 1 and widget.state.batteryCellSource == "board", "profile, not answered: asked anew at once",
+    #w.asked - before .. " asked, from " .. tostring(widget.state.batteryCellSource))
+end
+-- A sensor that is silent for a moment leaves the flight controller alone, but only behind a count it gave for this pack:
+-- not behind one no cell can have the voltage for, nor behind one from before the pack was taken off.
+do
+  local PackCells = assert(loadfile(ROOT .. "/src/rfsuite/lib/pack_cells.lua"))()
+  for _, case in ipairs({ { "a count of this pack", 7, 25.2 }, { "an impossible count", 5, 25.2, wanted = true },
+      { "one cell for a pack of more", 1, 25.2 }, { "a pack taken off", 7, 25.2, off = true, wanted = true },
+      { "a pack taken off, its count still there", 7, 25.2, off = true, sensed = 7, wanted = true },
+      { "a pack taken off, one cell still there", 1, 25.2, off = true, sensed = 1, wanted = true } }) do
+    local session = { battery_config = { batteryCellCount = 0, vbatmaxcellvoltage = 430 } }
+    _G.rfsuite = { session = session }
+    local count, source = PackCells.resolve(case[2], case[3], 0, nil, false)
+    if case.off then count, source = PackCells.resolve(case.sensed, 0, count, source, false) end
+    PackCells.resolve(nil, 25.2, count, source, false)
+    check(session.boardCellsWanted == case.wanted, "silent behind " .. case[1] .. (case.wanted and ": asked for" or ": not asked for"),
+      session.boardCellsWanted)
+  end
+end
+-- Another flight controller on the same link: the count of the first one's pack goes with its session.
+do
+  newWorld({})
+  local widget = newWidget()
+  w.cv = 6 * 390
+  passes(400, widget, false)
+  check(_G.rfsuite.session.boardCells == 6, "another flight controller: 6 before (control)", _G.rfsuite.session.boardCells)
+  local Events, marker, done = _G.rfsuite.require("tasks/events/runtime.lua"), {}, false
+  for _ = 1, 10 do done = done or Events.resetOtherBoard(marker) end
+  check(done and _G.rfsuite.session.boardCells == nil, "another flight controller: forgotten", _G.rfsuite.session.boardCells)
+end
 -- One real cell keeps its count through the same.
 do
   newWorld({ sensor = true })
@@ -611,6 +748,38 @@ do
     string.format("%d kept, %d thrown away, %d wrong, first: %s", kept, thrown, #wrong, tostring(wrong[1])))
 end
 
+-- The encodings of a cell voltage are read in two places, here and in lib/audio.lua, which besides takes a value under
+-- 1 V or over 5 V for none. In between they agree.
+do
+  local PackCells = assert(loadfile(ROOT .. "/src/rfsuite/lib/pack_cells.lua"))()
+  newWorld({})
+  newWidget()
+  local Audio, normalize = _G.rfsuite.require("lib/audio.lua"), nil
+  for i = 1, 60 do
+    local name, value = debug.getupvalue(Audio.packNotFull, i)
+    if name == "normalizeCellVoltage" then normalize = value end
+  end
+  local compared, apart, ranged = 0, nil, 0
+  if normalize and PackCells.cellVolts then
+    for i = -20, 60000 do
+      -- In hundredths up to 60, in tenths from there up to 5460.
+      local raw = i <= 6000 and i / 100 or 60 + (i - 6000) / 10
+      local volts, heard = PackCells.cellVolts(raw, nil), normalize(raw, nil)
+      if volts and volts >= 1 and volts <= 5 then
+        compared = compared + 1
+        if heard ~= volts then apart = apart or raw end
+      elseif heard ~= nil then
+        apart = apart or raw
+      else
+        ranged = ranged + 1
+      end
+    end
+    if PackCells.cellVolts("x", 4.2) ~= 4.2 or normalize("x", 4.2) ~= 4.2 then apart = "no number" end
+  end
+  check(compared > 1000 and ranged > 1000 and apart == nil, "cell voltage encodings: the same in lib/audio.lua",
+    compared .. " compared, first apart at " .. tostring(apart))
+end
+
 -- The tool: the same count and source from the same file.
 do
   newWorld({ tool = true, noCapacity = true })
@@ -689,6 +858,21 @@ do
   Stubs.sensors.RQly = 100
   run(100)
   check(counted(6), "tool: a short dropout in flight keeps the count", said())
+  -- The same with a reading under 3 V as it comes back: the tool forgot the arm state with the dropout.
+  Stubs.sensors.RQly = 0
+  run(6)
+  check(toolState.telemetryState.armed == nil, "tool: the arm state is forgotten with a dropout (control)", toolState.telemetryState.armed)
+  Stubs.sensors.RQly, w.cv = 100, 290
+  for _ = 1, 30 do
+    run(1)
+    if toolState.telemetryState.voltage == 2.9 then break end
+  end
+  check(toolState.telemetryState.voltage == 2.9 and toolState.telemetryState.armed == true, "tool: back in flight at 2.9 V (control)",
+    tostring(toolState.telemetryState.voltage) .. " " .. tostring(toolState.telemetryState.armed))
+  check(_G.rfsuite.session.boardCells == 6, "tool: back in flight at 2.9 V keeps the count", _G.rfsuite.session.boardCells)
+  w.cv = 6 * 390
+  run(100)
+  check(counted(6), "tool: and the count in use is the flight controller's", said())
   -- The next link after that flight, with the arm state from a sensor the radio decodes by itself: the tool
   -- is ready before the event runtime takes the link for up, and its pack is judged all the same.
   armed = false

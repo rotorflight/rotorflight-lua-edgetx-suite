@@ -33,6 +33,14 @@ local pending = nil
 local pendingUntil = 0
 local nextAt = 0
 local delay = FIRST_DELAY_SECONDS
+-- The battery profile the count was last asked for: the flight controller counts anew for another one.
+local askedProfile = nil
+
+local function currentProfile()
+  local session = _G.rfsuite.session
+  local config = session.batteryConfig or session.battery_config
+  return config and config.cellsProfile
+end
 
 local function emit(level, fmt, ...)
   if Log then pcall(Log.emitf, LOG_TAG, level, fmt, ...) end
@@ -48,6 +56,14 @@ end
 
 --- One pass. `now` in seconds of getTime(), `queue` the MSP queue, `loadApi` loads a file uncached.
 function M.wakeup(now, queue, loadApi)
+  local profile = currentProfile()
+  if profile ~= askedProfile then
+    -- An answer still out is the last profile's. Asked anew at once, without the pause that has grown.
+    local id = pending
+    pending, nextAt, delay = nil, 0, FIRST_DELAY_SECONDS
+    askedProfile = profile
+    if id then queue:cancel(CLIENT, id) end
+  end
   if pending then
     if now < pendingUntil then return end
     -- Neither answered nor given up: off the queue by its id before another one goes out.
@@ -82,10 +98,17 @@ function M.wakeup(now, queue, loadApi)
     client = CLIENT,
     requestId = id,
     processReply = function(_, buf)
-      if pending ~= id then return end
+      -- With another battery profile since, the next pass asks anew.
+      if pending ~= id or currentProfile() ~= askedProfile then return end
       local data = Api.parse(buf)
       local session = _G.rfsuite.session
-      if not data then
+      if not session.boardCellsWanted then
+        -- The pack it was asked for has been taken off meanwhile, or the count is known otherwise. The next one is
+        -- asked for without a pause.
+        emit("debug", "cell count reply not wanted any more")
+        nextAt, delay, pending = 0, FIRST_DELAY_SECONDS, nil
+        return
+      elseif not data then
         emit("warn", "cell count reply unreadable")
       elseif data.state >= STATE_NO_BATTERY or data.cellCount == 0 then
         emit("debug", "the flight controller has not counted the pack yet (state %d)", data.state)
@@ -93,11 +116,11 @@ function M.wakeup(now, queue, loadApi)
         emit("info", "cell count %d of the flight controller refused at %.2f V", data.cellCount, data.voltage)
         -- One cell for a pack of more: it knows no count for this voltage, so the estimate stays, and the wish
         -- notes the voltage. Still asked again, since it counts anew when the pack is changed.
-        if data.cellCount == 1 and session.boardCellsWanted then session.boardCellsWanted = data.voltage end
+        if data.cellCount == 1 then session.boardCellsWanted = data.voltage end
       else
         emit("info", "cell count from the flight controller: %d at %.2f V", data.cellCount, data.voltage)
         session.boardCells = data.cellCount
-        if session.boardCellsWanted then session.boardCellsWanted = true end
+        session.boardCellsWanted = true
         pending = nil
         return
       end

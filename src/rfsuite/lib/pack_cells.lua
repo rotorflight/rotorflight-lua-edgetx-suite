@@ -33,6 +33,9 @@ local SETTLED_CENTIVOLTS, OTHER_PACK_VOLTS = 20, 0.5
 local PACK_OFF_TICKS = 200
 -- A count has to stand this long before it is told: a new pack's voltage and count do not arrive in one moment.
 local COUNT_STANDS_TICKS = 200
+-- The cell count sensor reads nothing for a moment at times. Up to this long after the last count it gave for this
+-- pack, that says nothing about the pack (`silentForAMoment`).
+local SENSOR_SILENT_TICKS = 200
 -- The highest count that a pack with a count the flight controller does not know is never taken for when full.
 local BELIEVED_CELLS_MAX = 8
 
@@ -45,6 +48,15 @@ local function cellVolts(value, fallback)
   if v >= 100 then return v / 100 end
   if v > 10 then return v / 10 end
   return v
+end
+
+M.cellVolts = cellVolts
+
+--- Whether the cell count sensor, which reads nothing on this pass, may only be silent for a moment. `resolve`
+--- keeps the count then and asks nobody else for it, and `countNow` keeps the line it is about to tell.
+local function silentForAMoment(session)
+  local at = session.cellsSensedAt
+  return at ~= nil and getTime() - at < SENSOR_SILENT_TICKS
 end
 
 --- The count a pack voltage suggests, 0 below half a cell: that is no 1S pack but no pack.
@@ -136,6 +148,8 @@ end
 -- nor while an estimate is a stopgap: it stays only where the flight controller has said one cell, by its sensor
 -- or in its answer, for a pack that is estimated the same or one off, as the two voltages differ a little
 -- (`session.boardCellsWanted` is the answer's).
+-- The first and the last reading of the count have to be two seconds apart (`from`, `seen`). A pass on which the sensor
+-- is silent for a moment does not end that, and is no reading either: the count held then can be the last pack's.
 -- Where the count is in doubt, the notice above says so instead, but that is judged once per connection only.
 function M.countNow(state, memo, sensed)
   if not memo then return nil end
@@ -169,8 +183,11 @@ function M.countNow(state, memo, sensed)
         known = memo.packJudged and (source == "board" or sensed > 0)
       end
       local line, estimated = memo.countLine, source == "voltage"
-      if known and cells > 0 and not (line and line.cells == cells and line.estimated == estimated) then
-        line = { cells = cells, estimated = estimated, from = now }
+      local same = line and line.cells == cells and line.estimated == estimated
+      if known and same then
+        line.seen = now
+      elseif known and cells > 0 then
+        line = { cells = cells, estimated = estimated, from = now, seen = now }
         memo.countLine = line
         local Log = _G.rfsuite.Log
         if Log and Log.emitf then
@@ -179,18 +196,23 @@ function M.countNow(state, memo, sensed)
       end
       if line and memo.cellsUnclear then
         line.till = now
-      elseif line and not line.till and not known then
+      elseif line and not line.till and not known and not (same and sensed <= 0 and silentForAMoment(session)) then
         -- Not told yet, and what it came from is gone: the last pack's.
         memo.countLine = nil
       end
     end
   end
   local line = memo.countLine
-  if not line or now - line.from < COUNT_STANDS_TICKS or line.till and now >= line.till
+  if not line or line.seen - line.from < COUNT_STANDS_TICKS or line.till and now >= line.till
       or state.armedSeen ~= true or state.mainPowerLost == true then
     return nil
   end
   return line
+end
+
+-- Notes when the sensor gave a count (`silentForAMoment`), but not one without a pack: that is still the last pack's.
+local function noteSensed(session, there)
+  session.cellsSensedAt = there and getTime() or nil
 end
 
 --- Whether a pack of `cells` cells can have this voltage at all. A count that fails here is another pack's: the
@@ -214,7 +236,10 @@ function M.resolve(sensed, voltage, held, source, armed)
   local config = session and (session.batteryConfig or session.battery_config) or nil
   sensed = type(sensed) == "number" and sensed > 0 and math.floor(sensed + 0.5) or nil
   if sensed and sensed ~= 1 and (type(voltage) ~= "number" or possible(sensed, voltage, config)) then
-    if session then session.boardCellsWanted = nil end
+    if session then
+      session.boardCellsWanted = nil
+      noteSensed(session, type(voltage) ~= "number" or packThere(voltage, config))
+    end
     return sensed, "sensor"
   end
   if type(voltage) ~= "number" then return held, source end
@@ -222,10 +247,12 @@ function M.resolve(sensed, voltage, held, source, armed)
   local there = packThere(voltage, config)
   if not there and not armed and session then
     -- The pack is off, and the next one may have another count.
+    session.cellsSensedAt = nil
     session.boardCells = nil
     session.boardCellsWanted = nil
   end
   if sensed == 1 then
+    if session then noteSensed(session, there) end
     if voltage <= 2 * NO_PACK_VOLTS then
       if not there or armed and (tonumber(held) or 0) > 1 then return held, source end
       if session then session.boardCellsWanted = nil end
@@ -252,17 +279,18 @@ function M.resolve(sensed, voltage, held, source, armed)
   if guess <= 0 then return held, source end
   -- Only where the flight controller is known to detect the cells itself: without its configuration
   -- there is no line to alert at either, and that read is asked again by itself. Nor where the sensor has said
-  -- what the flight controller counts.
+  -- what the flight controller counts, or is silent for a moment only.
   if session then
     if sensed then session.boardCellsWanted = nil
-    elseif configured and there then session.boardCellsWanted = session.boardCellsWanted or true end
+    elseif configured and there and not silentForAMoment(session) then session.boardCellsWanted = session.boardCellsWanted or true end
   end
   held = tonumber(held)
   if held and held > 0 then
     local perCell = voltage / held
     -- A count of another pack shows as a cell voltage no cell has.
     if perCell >= CELL_MIN_VOLTS and perCell <= CELL_MAX_VOLTS then
-      -- The sensor reads nothing for a moment at times; the count it gave stays the sensor's.
+      -- The count the sensor gave stays the sensor's while it is silent, for a moment or for good: with no end to
+      -- that, since the flight controller's own count, asked for after the moment, replaces it.
       return held, source == "sensor" and source or "voltage"
     end
   end

@@ -910,9 +910,9 @@ end
 -- "late": the count comes after the wait's limit, and the dashboard is not held past it.
 -- "nosensor": a model with no cell count sensor at all gets its dashboard as soon as before, on
 -- the count the voltage gives, because there is nothing to wait for. Its flight controller does not
--- answer the read of its own count (tasks/events/pack_cells_read.lua) either, nor does it in any case
--- but the next.
--- "board": the same model with that read answered: as soon, and on the pack's bounds.
+-- answer the read of its own count (tasks/events/pack_cells_read.lua) either.
+-- "board": the same model with that read answered: as soon, and on the pack's bounds. In every other case
+-- that read stays unanswered.
 -- "full": a full pack (24.6 V reads 6) whose guess matches the sensor's last count is not held,
 -- though the sensor answers late.
 -- "stale": the pack voltage has not answered either; the guess comes from the voltage the last

@@ -3200,26 +3200,6 @@ local function roundInt(value, fallback)
   return math.floor(value + 0.5)
 end
 
-local function normalizeCellVoltage(value, fallback)
-  local v = tonumber(value)
-  if type(v) ~= "number" or v <= 0 then
-    return fallback
-  end
-  -- Accept common storage encodings:
-  -- volts (4.2), decivolts (42), centivolts (420), millivolts (4200).
-  if v >= 1000 then
-    v = v / 1000
-  elseif v >= 100 then
-    v = v / 100
-  elseif v > 10 then
-    v = v / 10
-  end
-  if v <= 0 then
-    return fallback
-  end
-  return v
-end
-
 -- Flight statistics: this file no longer keeps them. They are recorded by
 -- tasks/events/telemetry/flight_record.lua, which runs from the event runtimes in the widget
 -- context, and published under rfsuite.session.flight -- so the record survives a model with no
@@ -4382,10 +4362,32 @@ readTelemetry = function(state, audioState)
     setField("voltage", voltageValue)
   end
 
+  if type(armState) == "number" then
+    -- STICKY, and cleared only on the reconnect edge below. `armed` starting false is
+    -- indistinguishable from `armed` never having been read at all -- a model whose telemetry
+    -- arm telemetry (Arming Flags, sensor 90, or System Status, sensor 120) is not selected reads nil
+    -- here for ever and looks disarmed the whole time -- and
+    -- anything that refuses while armed has to be able to tell those two apart, because failing
+    -- open there means sending MSP to a flying helicopter. Set on a reading left untaken as well:
+    -- the sensor answered.
+    state.armedSeen = true
+  end
+  if type(armTaken) == "number" and bit32 then
+    setField("armed", bit32.btest(armTaken, 1))
+    state.armedTaken = true
+  elseif type(armTaken) == "number" then
+    setField("armed", armTaken ~= 0)
+    state.armedTaken = true
+  elseif type(armState) == "number" then
+    -- Answered but refused: whatever `armed` holds is no longer this moment's arm state.
+    state.armedTaken = false
+  end
+
   -- Where the count in use came from is kept beside it: "sensor", "config", "board" or "voltage"
   -- (lib/pack_cells.lua). A count from the voltage is a guess; the last count the sensor gave is kept
   -- across connections (`cellSensorCount`, forgotten when a wait for it runs out), and a guess that
   -- differs from it holds the gate's first opening for the sensor's answer (updateVoltageThemeConfig).
+  -- After the arm state of this pass, since a count is only given up on the ground.
   -- Logged when the count or its source changes, never per pass.
   local cellsBefore, cellSourceBefore = state.batteryCellCount, state.batteryCellSource
   local cells, cellSource = cellsBefore, cellSourceBefore
@@ -4422,27 +4424,6 @@ readTelemetry = function(state, audioState)
   -- reading it with `== true` draws exactly what it drew before the verdict existed.
   if DashboardAudio and type(DashboardAudio.packVerdict) == "function" then
     state.packNotFull = DashboardAudio.packVerdict(audioState)
-  end
-
-  if type(armState) == "number" then
-    -- STICKY, and cleared only on the reconnect edge below. `armed` starting false is
-    -- indistinguishable from `armed` never having been read at all -- a model whose telemetry
-    -- arm telemetry (Arming Flags, sensor 90, or System Status, sensor 120) is not selected reads nil
-    -- here for ever and looks disarmed the whole time -- and
-    -- anything that refuses while armed has to be able to tell those two apart, because failing
-    -- open there means sending MSP to a flying helicopter. Set on a reading left untaken as well:
-    -- the sensor answered.
-    state.armedSeen = true
-  end
-  if type(armTaken) == "number" and bit32 then
-    setField("armed", bit32.btest(armTaken, 1))
-    state.armedTaken = true
-  elseif type(armTaken) == "number" then
-    setField("armed", armTaken ~= 0)
-    state.armedTaken = true
-  elseif type(armState) == "number" then
-    -- Answered but refused: whatever `armed` holds is no longer this moment's arm state.
-    state.armedTaken = false
   end
 
   -- Published rather than computed here, because the announcement in lib/audio.lua decides the
@@ -4809,10 +4790,17 @@ function Runtime.new(zone, options)
     return nil
   end
 
-  -- The pack bounds the flight controller's cell limits give for this cell count.
+  -- The pack bounds the flight controller's cell limits give for this cell count. The limits are read by the rule
+  -- the count goes by (lib/pack_cells.lua), kept here since the bounds are asked for on every logic tick.
+  local normalizeCellVoltage = nil
   local function normalizedVoltageBounds(cells)
     local session = type(_G) == "table" and _G.rfsuite and _G.rfsuite.session or nil
     local batteryConfig = session and (session.batteryConfig or session.battery_config) or nil
+    if not normalizeCellVoltage then
+      local packCells = requireModule("lib/pack_cells.lua")
+      if not packCells then return cells * 3.3, cells * 4.2 end
+      normalizeCellVoltage = packCells.cellVolts
+    end
     local minCellVoltage = normalizeCellVoltage(batteryConfig and batteryConfig.vbatmincellvoltage, 3.3)
     local maxCellVoltage = normalizeCellVoltage(batteryConfig and batteryConfig.vbatmaxcellvoltage, 4.2)
     return cells * minCellVoltage, cells * maxCellVoltage
