@@ -14,7 +14,10 @@
 --     unplugged pack; the same fall with a current that stopped arriving is not, and the pack is still
 --     called lost once the voltage itself says so. A verdict made while the current still counted
 --     stands: a pack that is really gone takes the ESC's telemetry with it;
---   * a read that answers nothing for a pass changes nothing about what is known of the current.
+--   * a read that answers nothing for a pass, or for some seconds, changes nothing about what is known of
+--     the current; one that answers nothing for ten seconds says that it stopped. So the last current of
+--     this state's decoder does not outlive a change to another state's decoder on a radio that has no
+--     sensor for it.
 -- Exit status: 0 green, 1 a FAIL line was printed.
 local realPrint = print
 local checks, failures = 0, 0
@@ -129,15 +132,86 @@ do
   decoder.publishedAt = real
 end
 
--- What the dashboard and the tool hand on, the statement itself taken from each file.
-for _, file in ipairs({ "widgets/dashboard/runtime.lua", "ui/home.lua" }) do
+-- What the dashboard and the tool hand on: the line itself, taken from each file. `value` is what the read
+-- answered, `state` what the host keeps.
+local function hostLine(file)
   local source = assert(io.open("src/rfsuite/" .. file, "rb")):read("a")
-  local statement = string.match(source, "if currentValue ~= nil then (%w+%.currentStopped = [^\r\n]-) end")
-  local ask = statement and load("local currentValue, Sensors, before = ... local state = { currentStopped = before } "
-    .. "local ts = state if currentValue ~= nil then " .. statement .. " end return state.currentStopped")
-  local yes, no = { isArriving = function() return true end }, { isArriving = function() return false end }
-  check(ask ~= nil and ask(0, no, false) == true and ask(0, yes, true) == false, file .. ": a value counts by whether it arrives")
-  check(ask ~= nil and ask(nil, yes, true) == true and ask(nil, no, false) == false, file .. ": an empty read changes nothing")
+  local line, found = nil, 0
+  for match in string.gmatch(source, "([^\r\n]*%w+%.currentStopped[^\r\n]* = [^\r\n]*)") do line, found = match, found + 1 end
+  assert(found == 1, file .. " sets currentStopped " .. found .. " times")
+  return assert(load("local currentValue, Sensors, state = ... local ts = state " .. line))
+end
+local HOSTS = { "widgets/dashboard/runtime.lua", "ui/home.lua" }
+
+for _, file in ipairs(HOSTS) do
+  local keep = hostLine(file)
+  local _, sensors = newSuite()
+  local arrives
+  sensors.isArriving = function() return arrives end
+  local state = {}
+  local function read(value, arriving, seconds)
+    for _ = 1, seconds or 1 do
+      ticks, arrives = ticks + 100, arriving
+      keep(value, sensors, state)
+    end
+    return state.currentStopped
+  end
+  check(not read(nil, true, 30), file .. ": a current never read is not called stopped", state.currentStopped)
+  check(read(0, false) == true and read(0, true) == false, file .. ": a value counts by whether it arrives")
+  read(0, true, 20)
+  check(read(nil, false, 8) == false, file .. ": no answer for 8 s changes nothing")
+  check(read(nil, true, 4) == true, file .. ": no answer for 12 s: stopped", state.currentStopped)
+  check(read(0, true) == false, file .. ": answered again: arriving", state.currentStopped)
+  ticks = ticks + 6000 -- the host stood still for a minute
+  check(read(nil, true) == true and read(0, true) == false, file .. ": no answer after a pause: stopped, until one comes")
+  check(read(0, false) == true and read(nil, true, 3) == true, file .. ": an empty read does not make a stopped one arrive")
+end
+
+-- Armed, 30 A and then 0 A from this state's decoder; another state takes the decoding over, and 30 s later
+-- the pack sags. `sensor`: whether the radio has one for the current; `silent`: it stops arriving there.
+local publish = setTelemetryValue
+local function handover(file, sensor, stops)
+  local keep = hostLine(file)
+  local tasks, sensors = newSuite()
+  setTelemetryValue = function(sid, a, b, value, unit, prec, name)
+    if name ~= "Curr" or sensor then publish(sid, a, b, value, unit, prec, name) end
+  end
+  _G.rfsuite.session.batteryConfig = { batteryCellCount = 6, vbatwarningcellvoltage = 350, vbatmincellvoltage = 330,
+    vbatmaxcellvoltage = 420, batteryCapacity = 2200 }
+  local audio, memo, lostAt = _G.rfsuite.require("lib/audio.lua"), {}, nil
+  local state = { bec_voltage = 8.1, armed = true, armedSeen = true }
+  local function pass(volts, amps, remote)
+    ticks = ticks + 10
+    if remote then
+      shm[16], rows.Vbat = (shm[16] or 0) + 1, volts
+    else
+      frameId = (frameId + 1) % 256
+      local v, c = math.floor(volts * 100 + 0.5), amps * 100
+      frames[#frames + 1] = { 0xC8, 0, frameId, 0x10, 0x11, v >> 8, v & 0xFF, 0x10, 0x12, c >> 8, c & 0xFF }
+    end
+    tasks.wakeup()
+    local value = sensors.getValue("current")
+    state.current = value or state.current
+    keep(value, sensors, state)
+    state.voltage = sensors.getValue("voltage") or state.voltage
+    if audio.mainPowerLost(state, memo) and not lostAt then lostAt = state.voltage end
+  end
+  for i = 1, 50 do pass(24, 30 + i % 2) end
+  for _ = 1, 50 do pass(24, 0) end
+  for i = 1, 300 do
+    if stops and i == 200 then silent.Curr = true end -- the radio's sensor timeout is 20 s
+    pass(24, 0, true)
+  end
+  for i = 0, 74 do pass(24 - 0.1 * (i // 5), 0, true) end
+  setTelemetryValue = publish
+  return lostAt, state.current
+end
+for _, file in ipairs(HOSTS) do
+  local lostAt, current = handover(file, false)
+  check(current == 0, file .. ": the last current stays for the display", current)
+  check(lostAt == nil, file .. ": decoding handed over, no current sensor on the radio: a sag is no lost pack", lostAt)
+  check(handover(file, true, true) == nil, file .. ": ... nor with a sensor that stops arriving")
+  check(handover(file, true) ~= nil, file .. ": control: with a current that arrives at 0 A it is one")
 end
 
 do
