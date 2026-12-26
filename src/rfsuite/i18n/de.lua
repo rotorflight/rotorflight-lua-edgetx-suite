@@ -2410,7 +2410,7 @@ return {
         help_auto_throttle = "Bei NORMAL oder SWITCH bricht Gas unter diesem Wert die Autorotation ab und verhindert ein Bailout; bei FUNCTION ist es die Gas-Ausgabe in der Autorotation.",
         help_handover_throttle = "Oberhalb dieses Gaswerts regelt der Governor den Motor, darunter geht das Gas direkt an den Motor; der Motor muss darunter anlaufen können.",
         help_hold_timeout = "Schonfrist nach Throttle-Hold bei aktivem Governor: kommt das Gas in dieser Zeit zurück, folgt ein Recovery-Hochlauf als Schutz vor versehentlichem Abschalten.",
-        help_autorotation_timeout = "Maximale Dauer, die der Autorotations-Modus aktiv bleibt. Danach ist der Bailout nicht mehr verfügbar, und der Motor startet mit einem normalen Hochlauf. Der Wert muss größer als null sein.",
+        help_autorotation_timeout = "Maximale Dauer, die der Autorotations-Modus aktiv bleibt. Danach ist der Bailout nicht mehr verfügbar, und der Motor startet mit einem normalen Hochlauf. Bei 0 (Aus) gibt es keinen Autorotations-Modus.",
         help_time_title = "Governor - Hochlaufzeit",
         help_time_message = "Wie schnell der Governor das Gas fährt, jeweils als Zeit für eine Änderung von 0 auf 100 %; ein Speichern, das einen Wert ändert, startet den FC neu, und das ? jeder Zeile erklärt ihre Einstellung.",
         help_startup_time = "Die Rampe für Gasänderungen unterhalb der Übergabe, im Leerlauf, etwa beim Motorstart.",

@@ -2410,7 +2410,7 @@ return {
         help_auto_throttle = "With NORMAL or SWITCH, throttle below this cancels autorotation and prevents a bailout; with FUNCTION it is the throttle output in autorotation.",
         help_handover_throttle = "Above this throttle input the governor controls the motor, below it the input goes straight to the motor; the motor must be able to start below it.",
         help_hold_timeout = "Grace period after throttle hold while governing: throttle restored within it gives a recovery spoolup, guarding against an accidental cut.",
-        help_autorotation_timeout = "The maximum duration autorotation mode may remain engaged. When it expires, bailout is no longer available, and starting the motor will result in a normal spoolup. Must be above zero.",
+        help_autorotation_timeout = "The maximum duration autorotation mode may remain engaged. When it expires, bailout is no longer available, and starting the motor will result in a normal spoolup. With 0 (Off) there is no autorotation mode.",
         help_time_title = "Governor - Ramp Time",
         help_time_message = "How fast the governor ramps the throttle, each as the time for a 0-100 % change; a save that changes a value restarts the flight controller, and each row's ? explains its setting.",
         help_startup_time = "The ramp for throttle changes below handover, at idle, such as starting the motor.",

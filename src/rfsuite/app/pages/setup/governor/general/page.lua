@@ -293,7 +293,7 @@ function M.build(ctx)
     autorotationLabel,
     {
       helpText = pageText(i18n, "help_autorotation_timeout",
-        "The maximum duration autorotation mode may remain engaged. When it expires, bailout is no longer available, and starting the motor will result in a normal spoolup. Must be above zero."),
+        "The maximum duration autorotation mode may remain engaged. When it expires, bailout is no longer available, and starting the motor will result in a normal spoolup. With 0 (Off) there is no autorotation mode."),
       helpTitle = autorotationLabel,
       onHelp = onRowHelp,
       min = 0,
