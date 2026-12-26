@@ -155,7 +155,8 @@ I18N_ARG_RE = re.compile(r"(?:[A-Za-z0-9_.]+\.)?i18n|nil")
 
 #: The beginning of a bundle key, joined to something. The roots are the bundles' own top level
 #: (`src/rfsuite/i18n/en.lua`); the join may stand on the next line.
-JOINED_KEY_RE = re.compile(r"""(["'])(?:app|templates|widgets)\.(?:\w+\.)*\w*\1\s*\.\.(?!\.)""")
+JOINED_KEY_RE = re.compile(r"""(["'])(?:app|templates|widgets)\.(?:\w+\.)*\w*\1""")
+JOIN_RE = re.compile(r"\s*\.\.(?!\.)")
 
 
 def strip_comment(line):
@@ -177,11 +178,10 @@ def strip_comment(line):
     return line
 
 
-#: A short string, a comment over several lines (`--[[ ... ]]`, `--[==[ ... ]==]`) or one to the
-#: end of its line, whichever begins first: `--` in a string opens nothing, nor does `--[[` in a
-#: comment.
+#: A short string, a long one, a comment over several lines or one to the end of its line, whichever
+#: begins first: a `--` in a string opens nothing, nor does a string in a comment.
 STRING_OR_COMMENT_RE = re.compile(
-    r""""(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|--\[(=*)\[.*?\]\1\]|--[^\n]*""", re.DOTALL)
+    r""""(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|(?:--)?\[(=*)\[.*?\]\1\]|--[^\n]*""", re.DOTALL)
 
 
 def without_comments(text):
@@ -287,7 +287,10 @@ def scan_joined(path, text):
     code = without_comments(text)
     lines = code.split("\n")
     hits = []
-    for match in JOINED_KEY_RE.finditer(code):
+    # Whole strings only: what stands inside one is text, also where it looks like a join.
+    for match in STRING_OR_COMMENT_RE.finditer(code):
+        if not JOINED_KEY_RE.fullmatch(match.group()) or not JOIN_RE.match(code, match.end()):
+            continue
         number = code.count("\n", 0, match.start()) + 1
         hits.append((path, number, lines[number - 1].strip()))
     return hits
@@ -550,6 +553,15 @@ JOINED_SELF_TEST = (
     ('local s = "--[["\n'
      'local k = "widgets.governor." .. key -- ]]',
      1, "a join below a string with the delimiter in it"),
+    ('local s = [[--'
+     ']]; local k = "widgets.governor." .. key',
+     1, "a join behind a long string with a comment's beginning in it"),
+    ('local s = [=[ "widgets.governor." .. key ]=]',
+     0, "a join inside a long string"),
+    ("local s = '\"widgets.governor.\" .. key'",
+     0, "a join inside a short string"),
+    ('local s = "\'widgets.governor.\' .. key"',
+     0, "the same with the quotes the other way round"),
 )
 
 
