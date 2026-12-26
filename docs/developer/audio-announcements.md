@@ -17,7 +17,7 @@ both locales, and the WAV file. This page is the checklist for all four.
 
 | Caller | When |
 | --- | --- |
-| `widgets/dashboard/runtime.lua`, `processAudioEvents` | every logic tick while `startupComplete`, except a tick that runs the telemetry read while logic ticks come closer together than the read interval, or that runs it as the first logic tick after a scene build (never two ticks in a row): that call then comes on a later tick (#439). A close tick, a build and then such a tick put it off one tick longer than the close tick alone |
+| `widgets/dashboard/runtime.lua`, `processAudioEvents` | every logic tick while `startupComplete`, except a tick that runs the telemetry read while logic ticks come closer together than the read interval, or that runs it as the first logic tick after a scene build or after the widget was created (never two ticks in a row): that call then comes on a later tick (#439). A close tick, a build and then such a tick put it off one tick longer than the close tick alone |
 | `ui/home.lua`, the audio block | every 200 ms while the tool has a connection |
 
 `self` carries `audioState` (the engine's own memory), `preferences` (the radio's settings) and
