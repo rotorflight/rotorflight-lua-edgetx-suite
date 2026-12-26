@@ -151,8 +151,9 @@ function M.wakeup()
     end
   end
 
-  -- On a pass of its own, and asked for again: the radio's instruction limit can stop this pass before,
-  -- in or after the load, and the walk below needs the module.
+  -- Asked for again on the next pass: the radio's instruction limit can stop this one before, in or after
+  -- the load, and the walk below needs the module. Loaded in the pass that reads the first slots, so the
+  -- connect chain takes no pass more than without it.
   if CompetingDecoder == nil then
     if decoderLoads >= MAX_DECODER_LOADS then
       finish("lib/competing_decoder.lua did not load, so another decoder in this model would not " ..
@@ -161,7 +162,7 @@ function M.wakeup()
     end
     decoderLoads = decoderLoads + 1
     CompetingDecoder = _G.rfsuite.require("lib/competing_decoder.lua")
-    return
+    if CompetingDecoder == nil then return end
   end
 
   local present = walk()
