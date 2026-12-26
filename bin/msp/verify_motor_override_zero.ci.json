@@ -1,0 +1,7 @@
+{
+  "id": "motor-override-zero",
+  "name": "Motor Override: the pilot's zero is the next value sent",
+  "commands": [
+    "lua5.3 bin/msp/verify_motor_override_zero.lua"
+  ]
+}

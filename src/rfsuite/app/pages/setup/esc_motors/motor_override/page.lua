@@ -24,12 +24,30 @@ local t = nil
 --- by itself. Four times inside that window, which is what the Configurator sends.
 local REFRESH_INTERVAL = 0.25
 
---- How long a write that has neither answered nor failed blocks the next one.
+--- How long a write that has neither answered nor failed blocks the next one: one that waits in
+--- the queue behind another request.
 ---
 --- The same second, and for the same reason: past it the override has lapsed at the far end
 --- anyway, so there is nothing left to protect by waiting. Below it the page sends one write
 --- at a time, which is what keeps the queue from growing on a link slower than the refresh.
 local WRITE_GIVE_UP = 1.0
+
+--- How long a write that went out waits for its answer, in seconds.
+---
+--- After an unanswered one the queue keeps the command quiet for as long again, so the next value,
+--- a zero above all, goes out well inside the second of the flight controller.
+local ANSWER_TIMEOUT = 0.3
+
+--- How often a release is sent again without an answer. Nothing refreshes it once the override is
+--- off or the page is left. Should no try arrive, they take longer than the second of the flight
+--- controller, so the zero of the next motor finds this one stopped. The value of a running
+--- override is not sent again: the next refresh carries the one that is wanted by then.
+local RELEASE_REPEATS = 3
+
+--- After so many values in a row without an answer the next one is repeated once after all. The
+--- queue takes a request that was repeated in vain for a doubt about who is on the link, and has
+--- the flight controller asked: another one behind the same receiver must not get the value.
+local UNANSWERED_IN_A_ROW = 4
 
 --- Only the forward half of the range is offered. MOTOR_OVERRIDE_MIN is -1000 and drives the
 --- motor backwards, which is not part of any setup procedure and not something to put one turn
@@ -111,18 +129,36 @@ local function writeOverride(index, percent, release)
   end
   if not release and not current() then return false end
   local ticket = {}
-  local function settle()
-    if ui.runtime == runtime and runtime.writeTicket == ticket then ui.writeInFlight = false end
+  local function payload(value) return api.buildWritePayload({ index = index, value = percentToValue(value) }) end
+  -- Asked as the write goes out: it carries the value of that moment, not the one it was queued with.
+  -- Bytes that may be on their way to the radio already cannot be changed any more; with another value
+  -- the write is dropped. One assignment, so that a stop at the instruction limit leaves no half of it.
+  local function refreshed(msg)
+    if not current() then return false end
+    local was, wanted = msg.payload, payload(ui.percent[index])
+    if msg.__sendStarted then return was[2] == wanted[2] and was[3] == wanted[3] end
+    msg.payload = wanted
+    return true
   end
+  local function settle(_, reason)
+    if ui.runtime ~= runtime then return end
+    if not release then
+      runtime.unanswered = reason == "max_retries" and (runtime.unanswered or 0) + 1 or 0
+    end
+    if runtime.writeTicket == ticket then ui.writeInFlight = false end
+  end
+  local repeats = (runtime.unanswered or 0) >= UNANSWERED_IN_A_ROW and 1 or 0
+  if release then repeats = RELEASE_REPEATS end
 
   local queued = gate.queueSessionWrite(identity, {
     command = api.writeCommand,
-    payload = api.buildWritePayload({
-      index = index,
-      value = percentToValue(percent)
-    }),
+    payload = payload(percent),
     isWrite = true,
-    sendIf = not release and current or nil,
+    timeout = ANSWER_TIMEOUT,
+    maxRetries = repeats,
+    sendIf = not release and refreshed or nil,
+    -- A late answer to the value before ends this one as well, also while the radio has not taken it.
+    dropLeftoverOnComplete = not release,
     processReply = settle,
     errorHandler = settle
   })
@@ -140,9 +176,17 @@ end
 --- and unconditionally, because this is the path that has to work when something has already
 --- gone wrong. If the queue is gone the write cannot be made -- and then nothing can reach the
 --- board either, so the override lapses on its own within the second.
+---
+--- The selected motor first: it is the one that turns, and the flight controller has one deadline
+--- for all motors (motorOverrideTimeout), which a zero for another one would move on for it. And
+--- twice: a late answer to the value before can be taken for that of its first zero, which is then
+--- not repeated although it may be lost.
 local function releaseAllMotors()
   local count = effectiveMotorCount()
-  for i = 0, count - 1 do
+  ui.percent[ui.selected] = 0
+  writeOverride(ui.selected, 0, true)
+  for n = 0, count - 1 do
+    local i = (ui.selected + n) % count
     ui.percent[i] = 0
     writeOverride(i, 0, true)
   end
@@ -152,8 +196,10 @@ end
 local function stopOverride()
   ui.runtime.admission = nil
   if not ui.inOverride then return end
-  ui.inOverride = false
+  -- Off only behind the zeros: stopped before by the instruction limit, the page goes on refreshing
+  -- the zero, and the switch still says that the motor is held.
   releaseAllMotors()
+  ui.inOverride = false
   ui.runtime.overrideIdentity = nil
 end
 
@@ -359,7 +405,8 @@ function M.build(ctx)
         end
       end,
       {
-        active = function() return not ui.inOverride end
+        active = function() return not ui.inOverride end,
+        helpText = pageText(i18n, "help_motor_override_motor", "The motor the override drives. Choose it before switching the override on; it stays the same until the override is off.")
       }
     )
   end
@@ -369,7 +416,10 @@ function M.build(ctx)
     function() return ui.inOverride end,
     function(enabled)
       requestOverride(i18n, enabled, ticket)
-    end
+    end,
+    {
+      helpText = pageText(i18n, "help_motor_override_enable", "The flight controller drives the selected motor directly, for setup and testing. The motor turns as soon as the throttle leaves zero! Switching off or leaving the page stops it.")
+    }
   )
 
   cursorY = cursorY + Controls.appendNumberField(children, x, cursorY, w,
@@ -379,6 +429,7 @@ function M.build(ctx)
       max = MAX_PERCENT,
       step = 1,
       suffix = "%",
+      helpText = pageText(i18n, "help_motor_override_throttle", "Sets the throttle output of the selected motor, in percent of full throttle. The motor turns as soon as it leaves zero; 0 % stops it."),
       active = function() return ui.inOverride end,
       get = function() return ui.percent[ui.selected] or 0 end,
       set = function(value)
