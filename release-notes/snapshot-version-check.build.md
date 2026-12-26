@@ -1,0 +1,1 @@
+- **A snapshot tag that names another version than the suite, or has no release notes, stops before anything is built (`bin/release`)**
