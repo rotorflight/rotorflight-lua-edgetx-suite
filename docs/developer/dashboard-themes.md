@@ -187,10 +187,11 @@ most twice, so where ticks come further apart than the telemetry read it still r
 Together these keep the largest pieces of a theme switch in widget calls of their own wherever
 ticks come closer together than the telemetry read.
 
-A load that the radio's instruction limit or a fault cuts off is not taken for done. Cut off in its
-first tick, the whole load runs again on the next one, three times in a row at most; cut off while
-the readings are collected, that half runs again, and after the third time the scene is built
-without them. `bin/dashboard/verify_theme_load_stopped.lua` stops both at many points.
+A load that the radio stops at its instruction limit is not taken for done. Stopped in its first
+tick, the whole load runs again on the next one, three times in a row at most; stopped while the
+readings are collected, that half runs again, and after the third time the scene is built without
+them. A fault in a theme is not tried again. `bin/dashboard/verify_theme_load_stopped.lua` stops
+both halves at many points.
 
 The first load, when the radio creates the widget, is spread the same way: `create()` loads the
 module, and the readings follow on a later tick. The radio stops `create()` at the same instruction
