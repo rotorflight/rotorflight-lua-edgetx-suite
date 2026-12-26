@@ -1449,14 +1449,17 @@ function Audio.packNotFull(state, memo, events)
   if margin < 0 then margin = 0 end
   local perCell = voltage / cells
 
-  memo.packJudged = true
   memo.packNotFull = perCell < fullCell - (margin / 1000)
   -- Kept for the announcement, which speaks the reading the verdict was taken on rather than
-  -- whatever the pack reads by the time it may speak.
-  memo.packVoltage = voltage
+  -- whatever the pack reads by the time it may speak. The voltage behind the others and the latch last:
+  -- the radio's instruction limit can stop this between two of them. A voltage without its count would
+  -- raise in lib/pack_cells.lua (`unclearNow`) on every pass from then on; without the latch the next
+  -- pass judges again.
   memo.packCells = cells
   memo.packFullCell = fullCell
   memo.packMargin = margin
+  memo.packVoltage = voltage
+  memo.packJudged = true
   return memo.packNotFull
 end
 

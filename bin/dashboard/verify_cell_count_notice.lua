@@ -545,6 +545,34 @@ local function translator(language)
   end
 end
 
+-- The radio's instruction limit in the middle of the verdict, at each of its instructions once: the next
+-- pass goes on with what stands, raises nothing and judges the pack.
+scenario("the verdict stopped", function(is)
+  local Audio = _G.rfsuite.require("lib/audio.lua")
+  local PackCells = _G.rfsuite.require("lib/pack_cells.lua")
+  local config = { batteryCellCount = 0, vbatmaxcellvoltage = 4.3, vbatfullcellvoltage = 4.1 }
+  _G.rfsuite.session = { batteryConfig = config, battery_config = config }
+  local state = { voltage = 23.4, batteryCellCount = 6, batteryCellSource = "sensor", armed = false, armedSeen = true }
+  local stops, raised, unjudged = 0, nil, 0
+  for at = 1, 2000 do
+    local memo, count, stopped = {}, 0, false
+    local co = coroutine.create(function() return Audio.packNotFull(state, memo, {}) end)
+    debug.sethook(co, function()
+      count = count + 1
+      if count == at then stopped = true; error("CPU limit", 0) end
+    end, "", 1)
+    coroutine.resume(co)
+    if not stopped then break end
+    stops = stops + 1
+    local ok, err = pcall(PackCells.unclearNow, state, memo)
+    if not ok then raised = raised or (at .. ": " .. tostring(err)) end
+    if Audio.packNotFull(state, memo, {}) ~= true or memo.packCells ~= 6 or memo.packVoltage ~= 23.4 then unjudged = unjudged + 1 end
+  end
+  is(stops > 50, "stopped at every instruction (control)", stops)
+  is(raised == nil, "the next pass raises nothing", raised)
+  is(unjudged == 0, "and it has the whole verdict", unjudged)
+end)
+
 scenario("fit", function(is)
   local Notice = _G.rfsuite.require("widgets/dashboard/cells_notice.lua")
   for _, language in ipairs({ "en", "de" }) do
