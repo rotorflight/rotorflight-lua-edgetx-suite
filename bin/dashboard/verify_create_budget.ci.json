@@ -1,0 +1,5 @@
+{
+  "id": "create-budget",
+  "name": "The dashboard's creation keeps a margin to the instruction limit with every theme",
+  "commands": ["lua5.3 bin/dashboard/verify_create_budget.lua"]
+}
