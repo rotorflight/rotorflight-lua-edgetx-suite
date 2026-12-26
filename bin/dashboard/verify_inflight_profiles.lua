@@ -16,7 +16,7 @@ local fc = {pid = 2, rate = 3, identity = "FC-A", uid = "UID-A", counts = {pid =
 local widget = {state = {armed = false, armedSeen = true, rpm = 0, governor = 0, fblConnected = true, tasksDone = true}}
 local msp, queue = {}, {}
 local adjF, adjV = 0, 0
-local sounds, numbers = {}, {}
+local sounds, numbers, logged = {}, {}, {}
 getTime = function() return tick end
 getDateTime = function() return {year=2026, mon=10, day=24, hour=17, min=30, sec=0} end
 loadScript = function(path)
@@ -48,7 +48,8 @@ _G.rfsuite = {session = {apiVersion = {12,0,10}, signature = fc.identity, mcu_id
   preferences = {audio_events = {adjustment_events = true, pid_profile = false, rate_profile = false}}}
 _G.rfsuite.paths = dofile("src/rfsuite/lib/paths.lua")
 rfsuite.require = function(path)
-  if path == "lib/log.lua" then return {wanted = function() return false end} end
+  if path == "lib/log.lua" then return {wanted = function() return false end,
+    emitf = function(_, level, ...) logged[#logged+1] = level .. " " .. string.format(...) end} end
   if path == "lib/audio_playback.lua" then return {adjustmentAllowed = function() return true end,
     playEventFile = function(f) sounds[#sounds+1] = f end,
     playNumber = function(n) numbers[#numbers+1] = n end} end
@@ -510,6 +511,17 @@ check(d.restorePending and #sent==count, "restore arming retains original pair a
 check(rfsuite.inflightProfileJob==nil, "armed suspension clears the announcement flag")
 widget.state.armed=false; finish(d)
 check(d.transfer.reason=="armed" and fc.pid==2 and fc.rate==3, "restore abort returns pair on disarm")
+
+-- Ended before the first status reply no target is planned yet: the log names the one asked for all the same.
+for _,case in ipairs({{target={kind="pid",index=3},line="warn restore: pid3 not_restored"},{line="warn restore: no profile reached"}}) do
+  logged={}
+  check(Prime.restore(widget,d,case.target), "restore that is cut off early starts")
+  check(#d.profileJob.targets==0 and next(d.profileJob.results)==nil, "control: nothing is planned yet")
+  Profiles.drop(d)
+  check(#logged==3 and logged[2]==case.line and logged[3]=="warn restore broken off, another flight controller answered",
+    "a restore cut off before its plan logs what it did not reach: "..table.concat(logged," | "))
+  d.transfer=nil
+end
 
 -- A failed return cannot be replaced. Its explicit retry is a state transition, not a sleep.
 check(Prime.restore(widget,d,{kind="pid",index=3}), "return-failure restore starts")
@@ -1057,16 +1069,24 @@ for _,size in ipairs({{480,272},{480,320},{800,480}}) do
   check(string.find(table.concat(names," "), "PID 6",1,true) and string.find(table.concat(names," "), "RTE 3",1,true), "confirmation names baseline profiles")
   check(not reconnected.profileJob and #pending==0, "opening confirmation sends no MSP")
   check(confirmButton~=nil,"confirmation has an explicit restore control")
+  logged={}
   confirmButton.press()
   check(reconnected.profileJob and reconnected.profileJob.target==nil,"confirmed restore-all targets every profile")
+  check(#logged==1 and logged[1]=="info restore started: every profile","the start of a restore is logged")
   finish(reconnected)
+  local whole=table.concat(logged," | ")
+  check(string.find(whole,"info restore: pid1 ok",1,true) and string.find(whole,"info restore: rate1 ok",1,true) and string.find(whole,"info restore: global ok",1,true)
+    and logged[#logged]=="info restore finished: every value written and read back", "each profile's result and the whole are logged: "..whole)
+  for _,line in ipairs(logged) do check(#line<=100,"a restore line fits the log file") end
   reconnected.restoreResultOpen=1; nodes={}; Screen.buildFullscreen(nodes,view)
-  local resultRows=0
+  local resultRows,closes,cancels=0,0,0
   for _,node in ipairs(nodes) do
+    if node.text=="Close" then closes=closes+1 elseif node.text=="Cancel" then cancels=cancels+1 end
     if type(node.text)=="string" and string.find(node.text, "Restored and verified",1,true) then resultRows=resultRows+1 end
     check((node.y or 0)+(node.h or 0)<=size[2], "paged restore results fit height")
   end
   check(resultRows>0,"per-profile results appear on the result surface")
+  check(closes==1 and cancels==0,"the finished restore's page is left with Close, not Cancel")
 end
 reconnected.restoreConfirm=nil; reconnected.restoreResultOpen=nil
 local deferredView={_inflight=reconnected,zone={w=480,h=320},state={inflight={phase="live",live=true,
