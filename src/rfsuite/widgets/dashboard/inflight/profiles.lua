@@ -68,10 +68,13 @@ local function reasonText(reason)
 end
 
 local function logRestoreResults(job, brokenOff)
+  -- The targets are planned from the first status reply. Without it only a single target is known by name.
+  local asked = job.target and section(job.target.kind, job.target.index)
+  if not asked and next(job.results) == nil then logRestore("warn", "restore: no profile reached") end
   for _, kind in ipairs({"pid", "rate", "global"}) do
     for index = 1, kind == "global" and 1 or 6 do
       local name = section(kind, index)
-      local result = job.results[name]
+      local result = job.results[name] or (name == asked and "not_restored" or nil)
       -- Broken off in the middle of a profile: what reached the flight controller is not known.
       if result ~= nil and brokenOff and name == job.currentTarget and result ~= "ok" then result = "unknown" end
       if result ~= nil then logRestore(result == "ok" and "info" or "warn", "restore: %s %s", name, reasonText(result)) end

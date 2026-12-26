@@ -512,6 +512,17 @@ check(rfsuite.inflightProfileJob==nil, "armed suspension clears the announcement
 widget.state.armed=false; finish(d)
 check(d.transfer.reason=="armed" and fc.pid==2 and fc.rate==3, "restore abort returns pair on disarm")
 
+-- Ended before the first status reply no target is planned yet: the log names the one asked for all the same.
+for _,case in ipairs({{target={kind="pid",index=3},line="warn restore: pid3 not_restored"},{line="warn restore: no profile reached"}}) do
+  logged={}
+  check(Prime.restore(widget,d,case.target), "restore that is cut off early starts")
+  check(#d.profileJob.targets==0 and next(d.profileJob.results)==nil, "control: nothing is planned yet")
+  Profiles.drop(d)
+  check(#logged==3 and logged[2]==case.line and logged[3]=="warn restore broken off, another flight controller answered",
+    "a restore cut off before its plan logs what it did not reach: "..table.concat(logged," | "))
+  d.transfer=nil
+end
+
 -- A failed return cannot be replaced. Its explicit retry is a state transition, not a sleep.
 check(Prime.restore(widget,d,{kind="pid",index=3}), "return-failure restore starts")
 while not (d.profileJob.returning and #pending>0) do pass(d) end
