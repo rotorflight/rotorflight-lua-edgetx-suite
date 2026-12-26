@@ -602,13 +602,14 @@ for _, case in ipairs({ { "wanted (control)" }, { "of a pack taken off", unwante
     if #sent > before and #sent < 6 then sent[#sent].errorHandler(sent[#sent], "timeout") end
   end
   if case.unwanted then session.boardCellsWanted = nil end
-  if case.profile then session.battery_config.cellsProfile = case.profile end
+  if case.profile then session.battery_config.cellsProfile, session.boardCellsWanted = case.profile, 26.1 end
   answer(sent[#sent], 7)
   local other = case.unwanted or case.profile
   check(#sent == 6 and session.boardCells == (not other and 7 or nil), "an answer " .. case[1], session.boardCells)
   if other then
-    session.boardCellsWanted = true
+    session.boardCellsWanted = session.boardCellsWanted or true
     wakeup(now + 0.1)
+    check(session.boardCellsWanted == true, "an answer " .. case[1] .. ": the voltage of an earlier one is forgotten", session.boardCellsWanted)
     check(#sent == 7, "an answer " .. case[1] .. ": asked anew at once", #sent)
     answer(sent[#sent], 6)
     check(session.boardCells == 6, "an answer " .. case[1] .. ": the new one is taken", session.boardCells)

@@ -58,8 +58,10 @@ end
 function M.wakeup(now, queue, loadApi)
   local profile = currentProfile()
   if profile ~= askedProfile then
-    -- An answer still out is the last profile's. Asked anew at once, without the pause that has grown.
-    local id = pending
+    -- An answer still out is the last profile's, and so is the voltage noted with an answer of one cell. Asked anew at
+    -- once, without the pause that has grown.
+    local session, id = _G.rfsuite.session, pending
+    if session.boardCellsWanted then session.boardCellsWanted = true end
     pending, nextAt, delay = nil, 0, FIRST_DELAY_SECONDS
     askedProfile = profile
     if id then queue:cancel(CLIENT, id) end

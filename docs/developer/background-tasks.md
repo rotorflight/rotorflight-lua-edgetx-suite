@@ -103,7 +103,8 @@ service widget and a tool hosted by the dashboard all use the same event runtime
    one from the pack voltage (`session.boardCellsWanted`): *Cell count* is 0 and no cell count sensor has
    answered, or not for two seconds. Its code is loaded only then; a failed load is tried again 10 s later. One request at a time with a single 2 s attempt. An answer without a usable count -- the
    flight controller has not detected the pack yet, or its count is too low for the voltage -- is asked
-   again like no answer, after 1 s and then after a pause that doubles, up to 60 s. An arm does not end
+   again like no answer, after 1 s and then after a pause that doubles, up to 60 s. An answer for a pack that has been
+   taken off, or for the battery profile before, is ignored, and the count is asked for anew at once. An arm does not end
    it: it goes on after the disarm. Where the answer is one cell for a pack of more,
    `session.boardCellsWanted` holds the pack voltage of that answer: the estimate stays until a usable
    count comes, the read goes on, and the dashboard may show the estimate. The count, `session.boardCells`, stays through a link loss in flight.
