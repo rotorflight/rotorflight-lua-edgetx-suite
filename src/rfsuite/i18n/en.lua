@@ -3694,7 +3694,8 @@ return {
         ok = "OK",
         loading_message = "Reading FBL status...",
         loading_failed = "Loading failed",
-        loading_timeout = "Timeout while reading from FBL"
+        loading_timeout = "Timeout while reading from FBL",
+        help_message = "Read when the page opens and on Reload. A dash stands for what could not be read.\nDate: the flight controller's clock, which the suite sets from the radio's clock on connecting.\nTime: the same clock; also a dash where it has no time.\nArming Flags: OK where nothing blocks arming; otherwise all the reasons as one hex number.\nDataflash Free: room left for logs in the onboard flash; 0 B where there is none.\nReal-time Load: the largest share of its cycle that time-critical work took lately.\nCPU Load: how busy the processor is on average. The model does not arm while either load is above 75 %."
       },
       tools_copy_profiles = {
         title = "Copy Profile",
