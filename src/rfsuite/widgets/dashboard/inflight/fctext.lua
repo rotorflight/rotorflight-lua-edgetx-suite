@@ -17,6 +17,10 @@ function M.refusalText(reason, t)
     return t("widgets.dashboard.inflight_fc_rotor_running", "The rotor is running. Stop it before setting up the flight controller.")
   elseif reason == "no_link" then
     return t("widgets.dashboard.inflight_fc_no_link", "No link to the flight controller.")
+  elseif reason == "fc_unanswered" then
+    return t("widgets.dashboard.inflight_fc_identity_unanswered", "The flight controller did not answer. Read it again.")
+  elseif reason == "busy" then
+    return t("widgets.dashboard.inflight_fc_save_busy", "Another save is running. Try again after it finishes.")
   elseif reason == "no_sensors" or reason == "no_api" then
     return t("widgets.dashboard.inflight_fc_unavailable", "This build cannot reach the flight controller.")
   elseif reason == "old_api" then

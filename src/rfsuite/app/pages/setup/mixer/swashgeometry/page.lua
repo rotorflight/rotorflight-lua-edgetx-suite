@@ -10,24 +10,10 @@ local function loadModule(path)
 end
 
 local Controls = nil
+local Reader = nil
 local Common = nil
-local MspRuntime = nil
-local MixerConfigApi = nil
-local MixerInputPitchApi = nil
-local MixerInputRollApi = nil
-local MixerInputCollectiveApi = nil
-local LoadingOverlay = nil
 local LiveOverride = nil
-local SavePipeline = nil
 local t = nil
-
--- Reached through the global lib/log.lua publishes; absent logger, absent lines.
-local function logf(level, fmt, ...)
-  local Log = type(_G) == "table" and _G.rfsuite and _G.rfsuite.Log
-  if type(Log) == "table" and type(Log.emitf) == "function" then
-    pcall(Log.emitf, "rfsuite.geometry", level, fmt, ...)
-  end
-end
 
 local MSP_SET_MIXER_OVERRIDE = 191
 local MIXER_OVERRIDE_OFF = 2501
@@ -61,11 +47,9 @@ local function dirSign(d)
 end
 
 local ui = {
-  loaded = false,
   dirty = false,
   loading = false,
   progress = 0,
-  baseTitle = nil,
   config = {
     cyclic_calibration = 400,
     collective_calibration = 400,
@@ -80,22 +64,12 @@ local ui = {
     ele_direction = 1,
     col_direction = 1
   },
-  -- The four records as the board holds them: this visit's read, or the last save that reached
-  -- EEPROM. A write -- live or saved -- goes out as fresh copies (recordsFor below), so these stay
-  -- what leaving without Save puts back.
-  apiData = {},
   -- The override, from app/pages/lib/live_override.lua, created the first time * is pressed in a
   -- visit: it holds what the board has as far as this page knows and what went out live. A visit
   -- that never presses * never loads it.
   override = nil,
-  runtime = {
-    readPending = false,
-    requestRebuild = nil
-  }
+  runtime = {}
 }
-
--- The four records, in the order the page writes them.
-local RECORDS = { "MIXER_CONFIG", "GET_MIXER_INPUT_PITCH", "GET_MIXER_INPUT_ROLL", "GET_MIXER_INPUT_COLLECTIVE" }
 
 -- Every record here is a flat table of numbers, so a flat copy is a full copy.
 local function copyFlat(src)
@@ -105,28 +79,13 @@ local function copyFlat(src)
   return out
 end
 
-local function getSession()
-  local root = _G and _G.rfsuite
-  return root and root.session or nil
-end
-
 local function ensureDeps()
   if not Common then Common = loadModule("app/pages/settings/common.lua") end
   if not Controls then Controls = loadModule("ui/controls.lua") end
-  if not MspRuntime then MspRuntime = loadModule("tasks/msp/runtime.lua") end
-  if not MixerConfigApi then MixerConfigApi = loadModule("tasks/msp/api/mixer_config.lua") end
-  if not MixerInputPitchApi then MixerInputPitchApi = loadModule("tasks/msp/api/get_mixer_input_pitch.lua") end
-  if not MixerInputRollApi then MixerInputRollApi = loadModule("tasks/msp/api/get_mixer_input_roll.lua") end
-  if not MixerInputCollectiveApi then MixerInputCollectiveApi = loadModule("tasks/msp/api/get_mixer_input_collective.lua") end
-  if not LoadingOverlay then LoadingOverlay = loadModule("ui/loading_overlay.lua") end
+  if not Reader then Reader = (_G.rfsuite.require or loadModule)("lib/settings_core/record_reader.lua") end
   if not t then t = Common and Common.pageT("setup_mixer") or nil end
 
-  if type(ui.runtime) ~= "table" then
-    ui.runtime = {
-      readPending = false,
-      requestRebuild = nil
-    }
-  end
+  if type(ui.runtime) ~= "table" then ui.runtime = {} end
 end
 
 local function pageText(i18n, key, fallback)
@@ -139,76 +98,12 @@ local function pageText(i18n, key, fallback)
   return fallback
 end
 
-local function getRcConfig(session)
-  if type(session) ~= "table" then return nil end
-  if type(session.setup_mixer_swashgeometry) ~= "table" then
-    session.setup_mixer_swashgeometry = {}
-  end
-  return session.setup_mixer_swashgeometry
-end
-
-local function loadFromSession()
-  local session = getSession()
-  local rcConfig = getRcConfig(session)
-  if not rcConfig then return end
-  ui.config.cyclic_calibration = rcConfig.cyclic_calibration or 400
-  ui.config.collective_calibration = rcConfig.collective_calibration or 400
-  ui.config.geo_correction = rcConfig.geo_correction or 0
-  ui.config.cyclic_pitch_limit = rcConfig.cyclic_pitch_limit or 20
-  ui.config.collective_pitch_limit = rcConfig.collective_pitch_limit or 20
-  ui.config.swash_pitch_limit = rcConfig.swash_pitch_limit or 200
-  ui.config.swash_phase = rcConfig.swash_phase or 0
-  ui.config.collective_tilt_correction_pos = rcConfig.collective_tilt_correction_pos or 0
-  ui.config.collective_tilt_correction_neg = rcConfig.collective_tilt_correction_neg or 0
-  ui.config.ail_direction = rcConfig.ail_direction or 1
-  ui.config.ele_direction = rcConfig.ele_direction or 1
-  ui.config.col_direction = rcConfig.col_direction or 1
-
-  if type(rcConfig.apiData) == "table" then
-    ui.apiData = rcConfig.apiData
-  end
-end
-
-local function saveToSession()
-  local session = getSession()
-  local rcConfig = getRcConfig(session)
-  if not rcConfig then return end
-  rcConfig.cyclic_calibration = ui.config.cyclic_calibration
-  rcConfig.collective_calibration = ui.config.collective_calibration
-  rcConfig.geo_correction = ui.config.geo_correction
-  rcConfig.cyclic_pitch_limit = ui.config.cyclic_pitch_limit
-  rcConfig.collective_pitch_limit = ui.config.collective_pitch_limit
-  rcConfig.swash_pitch_limit = ui.config.swash_pitch_limit
-  rcConfig.swash_phase = ui.config.swash_phase
-  rcConfig.collective_tilt_correction_pos = ui.config.collective_tilt_correction_pos
-  rcConfig.collective_tilt_correction_neg = ui.config.collective_tilt_correction_neg
-  rcConfig.ail_direction = ui.config.ail_direction
-  rcConfig.ele_direction = ui.config.ele_direction
-  rcConfig.col_direction = ui.config.col_direction
-  rcConfig.apiData = ui.apiData
-end
-
-local function getQueue()
-  if not MspRuntime or type(MspRuntime.getState) ~= "function" then return nil end
-  local mspState = MspRuntime.getState()
-  local queue = mspState and mspState.queue
-  if not queue or type(queue.add) ~= "function" then return nil end
-  return queue
-end
-
-local function haveRecords(records)
-  for i = 1, #RECORDS do
-    if type(records[RECORDS[i]]) ~= "table" then return false end
-  end
-  return true
-end
-
 -- The values on screen that the board's records stand for, derived the way the page shows them.
 local function valuesFrom(records)
-  local cfg = records.MIXER_CONFIG
-  local pitch = records.GET_MIXER_INPUT_PITCH
-  local roll = records.GET_MIXER_INPUT_ROLL
-  local coll = records.GET_MIXER_INPUT_COLLECTIVE
+  local cfg = records.mixer_config
+  local pitch = records.get_mixer_input_pitch
+  local roll = records.get_mixer_input_roll
+  local coll = records.get_mixer_input_collective
   return {
     geo_correction = cfg.swash_geo_correction * 2,
     swash_pitch_limit = math.floor(cfg.swash_pitch_limit * 12 / 100 + 0.5),
@@ -231,8 +126,8 @@ end
 -- so writing every field back from the screen would move raw values nobody changed -- and putting
 -- the original screen values back would not put those raw values back.
 local function recordsFor(values)
-  if not haveRecords(ui.apiData) then return nil end
-  local board = valuesFrom(ui.apiData)
+  local read = ui.runtime.record
+  local board = valuesFrom(read)
   local function changed(...)
     for i = 1, select("#", ...) do
       local k = select(i, ...)
@@ -240,10 +135,10 @@ local function recordsFor(values)
     end
     return false
   end
-  local pConfig = copyFlat(ui.apiData.MIXER_CONFIG)
-  local pPitch = copyFlat(ui.apiData.GET_MIXER_INPUT_PITCH)
-  local pRoll = copyFlat(ui.apiData.GET_MIXER_INPUT_ROLL)
-  local pColl = copyFlat(ui.apiData.GET_MIXER_INPUT_COLLECTIVE)
+  local pConfig = copyFlat(read.mixer_config)
+  local pPitch = copyFlat(read.get_mixer_input_pitch)
+  local pRoll = copyFlat(read.get_mixer_input_roll)
+  local pColl = copyFlat(read.get_mixer_input_collective)
 
   local cyclicRate = math.floor(values.cyclic_calibration + 0.5)
   local collRate = math.floor(values.collective_calibration + 0.5)
@@ -290,327 +185,78 @@ local function recordsFor(values)
   end
 
   return {
-    MIXER_CONFIG = pConfig,
-    GET_MIXER_INPUT_PITCH = pPitch,
-    GET_MIXER_INPUT_ROLL = pRoll,
-    GET_MIXER_INPUT_COLLECTIVE = pColl
+    mixer_config = pConfig,
+    get_mixer_input_pitch = pPitch,
+    get_mixer_input_roll = pRoll,
+    get_mixer_input_collective = pColl
   }
-end
-
-local function writeApis()
-  return { MixerConfigApi, MixerInputPitchApi, MixerInputRollApi, MixerInputCollectiveApi }
-end
-
--- All four queued at once rather than each from the reply before it: a rollback or a read queued
--- meanwhile would otherwise land between them, and the rest would reach the board after it.
-local function queueRecords(queue, records, errorHandler)
-  local apis = writeApis()
-  for i = 1, #RECORDS do
-    queue:add({
-      command = apis[i].writeCommand,
-      payload = apis[i].buildWritePayload(records[RECORDS[i]]),
-      isWrite = true,
-      processReply = function() end,
-      errorHandler = errorHandler
-    })
-  end
-end
-
--- The page is kept between visits and loadFromSession() puts the last records read back into
--- ui.apiData before this visit's read is even queued, so "the records are there" says nothing
--- about this visit. ui.runtime is dropped by resetPageState() on close, which makes this flag
--- the visit's own: set only when every read of the chain parsed, cleared when a read starts.
--- The live write in setup mode is held back by it too: it sends the same whole records.
-function M.canSave()
-  return ui.runtime ~= nil and ui.runtime.readComplete == true and not ui.runtime.readPending
-end
-
--- One live write. The acknowledgements leave the page dirty: the values are in the board's RAM
--- only, and they stay a trial until Save writes them to EEPROM.
-local function sendLive(values)
-  local queue = getQueue()
-  if not queue or not MixerConfigApi then return false end
-  if type(queue.isProcessed) == "function" and not queue:isProcessed() then return false end
-  if not M.canSave() then return false end
-  local records = recordsFor(values)
-  if not records then return false end
-  local override = ui.override
-  queueRecords(queue, records, function(_, reason) if override then override:writeFailed(reason) end end)
-  return true
-end
-
---- Leaving without Save, or Reload: geometry sent live in setup mode goes back to the board's
---- records, on the board, on screen and in the session copy. The payloads are built here, not in
---- a reply, because onClose drops this page's modules right after.
-local function rollbackLiveChanges()
-  if not ui.override or not MixerConfigApi then return false end
-  local queue = getQueue()
-  if not queue then return false end
-  local orig = ui.override:rollback(function(records)
-    queueRecords(queue, records)
-    return true
-  end)
-  if not orig then return false end
-  for i = 1, #RECORDS do
-    ui.apiData[RECORDS[i]] = copyFlat(orig.record[RECORDS[i]])
-  end
-  for k, v in pairs(orig.values) do ui.config[k] = v end
-  saveToSession()
-  return true
-end
-
-local function queueGeometryRead(isAutoReload)
-  if ui.runtime.readPending then return false, "read_pending" end
-  ui.runtime.readComplete = false
-  if not MspRuntime or not MixerConfigApi or not MixerInputPitchApi or not MixerInputRollApi or not MixerInputCollectiveApi or type(MspRuntime.getState) ~= "function" then
-    return false, "msp_runtime_unavailable"
-  end
-
-  local mspState = MspRuntime.getState()
-  local queue = mspState and mspState.queue
-  if not queue or type(queue.add) ~= "function" then
-    return false, "msp_queue_unavailable"
-  end
-
-  ui.runtime.readPending = true
-  if not isAutoReload then
-    ui.loading = true
-    ui.progress = 0
-    if type(ui.runtime.requestRebuild) == "function" then
-      ui.runtime.requestRebuild()
-    end
-  end
-
-  local function readFailed()
-    logf("warn", "read of the swashplate geometry failed")
-    ui.runtime.readPending = false
-    ui.loading = false
-    if type(ui.runtime.requestRebuild) == "function" then
-      ui.runtime.requestRebuild()
-    end
-  end
-
-  -- Step 1: Read MIXER_CONFIG
-  queue:add({
-    command = MixerConfigApi.command,
-    simulatorResponse = MixerConfigApi.simulatorResponse,
-    processReply = function(self, buf)
-      local parsed = MixerConfigApi.parse(buf)
-      if type(parsed) ~= "table" then return Common.failPageRead(ui) end
-      ui.apiData.MIXER_CONFIG = parsed
-
-      ui.progress = 25
-      if type(ui.runtime.requestRebuild) == "function" then
-        ui.runtime.requestRebuild()
-      end
-
-      -- Step 2: Read GET_MIXER_INPUT_PITCH
-      queue:add({
-        command = MixerInputPitchApi.command,
-        payload = { 2 },
-        simulatorResponse = MixerInputPitchApi.simulatorResponse,
-        processReply = function(self, buf)
-          local parsed = MixerInputPitchApi.parse(buf)
-          if type(parsed) ~= "table" then return Common.failPageRead(ui) end
-          ui.apiData.GET_MIXER_INPUT_PITCH = parsed
-
-          ui.progress = 50
-          if type(ui.runtime.requestRebuild) == "function" then
-            ui.runtime.requestRebuild()
-          end
-
-          -- Step 3: Read GET_MIXER_INPUT_ROLL
-          queue:add({
-            command = MixerInputRollApi.command,
-            payload = { 1 },
-            simulatorResponse = MixerInputRollApi.simulatorResponse,
-            processReply = function(self, buf)
-              local parsed = MixerInputRollApi.parse(buf)
-              if type(parsed) ~= "table" then return Common.failPageRead(ui) end
-              ui.apiData.GET_MIXER_INPUT_ROLL = parsed
-
-              ui.progress = 75
-              if type(ui.runtime.requestRebuild) == "function" then
-                ui.runtime.requestRebuild()
-              end
-
-              -- Step 4: Read GET_MIXER_INPUT_COLLECTIVE
-              queue:add({
-                command = MixerInputCollectiveApi.command,
-                payload = { 4 },
-                simulatorResponse = MixerInputCollectiveApi.simulatorResponse,
-                processReply = function(self, buf)
-                  local parsed = MixerInputCollectiveApi.parse(buf)
-                  if type(parsed) ~= "table" then return Common.failPageRead(ui) end
-                  ui.apiData.GET_MIXER_INPUT_COLLECTIVE = parsed
-
-                  -- The screen shows what the four records stand for, all four read.
-                  local values = valuesFrom(ui.apiData)
-                  for k, v in pairs(values) do ui.config[k] = v end
-                  saveToSession()
-
-                  -- Taken here rather than at each parse: nothing changes the four records
-                  -- between their parse and this line, because the live write and Save wait for
-                  -- canSave(), false while readPending.
-                  if ui.override then
-                    local records = {}
-                    for i = 1, #RECORDS do records[RECORDS[i]] = copyFlat(ui.apiData[RECORDS[i]]) end
-                    ui.override:snapshot(records, values)
-                  end
-
-                  ui.runtime.readPending = false
-                  ui.runtime.readComplete = true
-                  ui.loading = false
-                  ui.dirty = false
-                  ui.progress = 100
-                  if type(ui.runtime.requestRebuild) == "function" then
-                    ui.runtime.requestRebuild()
-                  end
-                end,
-                errorHandler = readFailed
-              })
-            end,
-            errorHandler = readFailed
-          })
-        end,
-        errorHandler = readFailed
-      })
-    end,
-    errorHandler = readFailed
-  })
-
-  return true, nil
-end
-
---- `hadEdit` is the unsaved flag before Save cleared it: a save that does not reach EEPROM puts it
---- back, so leaving then still takes back what the save's writes left in the board's RAM.
-local function queueGeometryWrite(hadEdit)
-  if not SavePipeline then SavePipeline = loadModule("tasks/msp/save_pipeline.lua") end
-  if not SavePipeline or not MixerConfigApi or not MixerInputPitchApi or not MixerInputRollApi or not MixerInputCollectiveApi then
-    return false, "msp_runtime_unavailable"
-  end
-
-  local values = copyFlat(ui.config)
-  local records = M.canSave() and recordsFor(values) or nil
-  if not records then
-    return false, "loaded_data_missing"
-  end
-
-  -- The visit this save belongs to. The page's close sets ui.runtime to nil and its next visit
-  -- creates a new table, so the hooks below change this visit's state only.
-  local visit = ui.runtime
-  local override = ui.override
-
-  -- The writes and the EEPROM commit belong to the pipeline, not to this page: the page can be
-  -- left while they are on the wire, and its close releases ui.runtime and the module handles
-  -- above. So every payload is built here, and nothing below may assume the page is still open.
-  local ok, err = SavePipeline.start({
-    pageId = "setup_mixer_swashgeometry",
-    steps = {
-      { label = "MSP_SET_MIXER_CONFIG", command = MixerConfigApi.writeCommand,
-        payload = MixerConfigApi.buildWritePayload(records.MIXER_CONFIG) },
-      { label = "MSP_SET_MIXER_INPUT", command = MixerInputPitchApi.writeCommand,
-        payload = MixerInputPitchApi.buildWritePayload(records.GET_MIXER_INPUT_PITCH) },
-      { label = "MSP_SET_MIXER_INPUT", command = MixerInputRollApi.writeCommand,
-        payload = MixerInputRollApi.buildWritePayload(records.GET_MIXER_INPUT_ROLL) },
-      { label = "MSP_SET_MIXER_INPUT", command = MixerInputCollectiveApi.writeCommand,
-        payload = MixerInputCollectiveApi.buildWritePayload(records.GET_MIXER_INPUT_COLLECTIVE) }
-    },
-    reboot = false,
-    onSaved = function()
-      -- Stored: from now on this is what leaving without Save puts back.
-      if override then override:stored(records, values) end
-      if ui.runtime ~= visit then return end
-      for i = 1, #RECORDS do ui.apiData[RECORDS[i]] = copyFlat(records[RECORDS[i]]) end
-      saveToSession()
-    end,
-    onDone = function(result)
-      local saved = type(result) == "table" and result.saved == true
-      if not saved and override then override:saveFailed() end
-      if ui.runtime ~= visit then return end
-      if not saved and hadEdit then
-        logf("info", "save not stored: the page stays unsaved")
-        ui.dirty = true
-      end
-      if type(ui.runtime.requestRebuild) == "function" then
-        ui.runtime.requestRebuild()
-      end
-    end
-  })
-  if not ok then return false, err end
-
-  -- The save sends what is on screen, so the live loop has nothing to send until it changes, and
-  -- until the save is stored its writes count as sent.
-  if override then override:markSent(values) end
-  return true, nil
-end
-
-local function buildSessionSignature()
-  return "1"
 end
 
 local function getBaseTitle()
   return pageText(nil, "geometry", "Swashplate Geometry")
 end
 
-local function ensureLoaded()
-  if ui.loaded then return end
-  loadFromSession()
-  ui.loaded = true
-  ui.dirty = false
-  ui.runtime.lastSessionSignature = buildSessionSignature()
-  ui.baseTitle = getBaseTitle()
-  queueGeometryRead(false)
+local RECORD = {
+  key = "setup_mixer_swashgeometry",
+  pageId = "setup_mixer_swashgeometry",
+  live = true,
+  reads = {
+    { api = "mixer_config" },
+    { api = "get_mixer_input_pitch", payload = { 2 } },
+    { api = "get_mixer_input_roll", payload = { 1 } },
+    { api = "get_mixer_input_collective", payload = { 4 } }
+  },
+  apply = function(ui, records)
+    if ui.override then ui.override:snapshot(records, valuesFrom(records)) end
+    return records
+  end,
+  show = function(ui, records)
+    ui.config = valuesFrom(records)
+  end
+}
+
+local function canEdit(visit, token)
+  return Reader ~= nil and Reader.canEdit(ui, RECORD, visit, token)
 end
 
 local function overrideActive()
-  return ui.override ~= nil and ui.override.active == true
+  return ui.override ~= nil and ui.override:isOn()
 end
 
-local function ensureOverride()
-  if ui.override then return ui.override end
-  if not haveRecords(ui.apiData) then return nil end
-  if not LiveOverride then LiveOverride = loadModule("app/pages/lib/live_override.lua") end
-  if not LiveOverride then return nil end
-  ui.override = LiveOverride.new({
-    command = MSP_SET_MIXER_OVERRIDE,
-    inputs = OVERRIDE_INPUTS,
-    on = MIXER_OVERRIDE_PASSTHROUGH,
-    off = MIXER_OVERRIDE_OFF,
-    cadence = "periodic",
-    interval = LIVE_INTERVAL
-  })
-  logf("debug", "setup mode: override created")
-  -- The records read stay as read (writes go out as copies), so they are what the board holds,
-  -- even when values were edited on screen before *.
-  local records = {}
-  for i = 1, #RECORDS do records[RECORDS[i]] = copyFlat(ui.apiData[RECORDS[i]]) end
-  ui.override:snapshot(records, valuesFrom(records))
-  return ui.override
+function M.canSave()
+  if not Reader then return false end
+  return Reader.canSave(ui, RECORD)
 end
 
--- Whether leaving or Reload has to put back what went out live: only with an override in this
--- visit, and not while a save is still writing, whose steps a rollback would land between.
-local function rollbackDue()
-  return ui.dirty and ui.override ~= nil and LiveOverride ~= nil and not LiveOverride.saveWriting()
-end
+local LIVE = {
+  command = MSP_SET_MIXER_OVERRIDE,
+  inputs = OVERRIDE_INPUTS,
+  on = MIXER_OVERRIDE_PASSTHROUGH,
+  off = MIXER_OVERRIDE_OFF,
+  cadence = "periodic",
+  interval = LIVE_INTERVAL,
+  canStart = M.canSave,
+  canSend = M.canSave,
+  record = function() return ui.runtime.record end,
+  values = valuesFrom,
+  shown = function() return ui.config end,
+  with = recordsFor,
+  -- All four queued at once rather than each from the reply before it: a rollback or a read queued
+  -- meanwhile would otherwise land between them, and the rest would reach the board after it.
+  send = function(queue, records, guard, failed)
+    for _, read in ipairs(RECORD.reads) do
+      local api = Reader.api(ui, read.api)
+      queue:add({ command = api.writeCommand, payload = api.buildWritePayload(records[read.api]), isWrite = true, sendIf = guard,
+        processReply = function() end, errorHandler = failed })
+    end
+  end
+}
 
 function M.wakeup(ctx)
   ensureDeps()
-  ensureLoaded()
-  if type(ctx) == "table" and type(ctx.requestRebuild) == "function" then
-    ui.runtime.requestRebuild = ctx.requestRebuild
-  end
-
-  local signature = buildSessionSignature()
-  if signature ~= ui.runtime.lastSessionSignature then
-    ui.runtime.lastSessionSignature = signature
-    queueGeometryRead(false)
-  end
-
-  if overrideActive() and ui.dirty then
-    ui.override:tick(ui.config, sendLive)
-  end
+  if not Reader then return end
+  Reader.wakeup(ui, RECORD, ctx and ctx.requestRebuild)
+  if ui.override then ui.override:live() end
 end
 
 function M.getHeaderActions()
@@ -625,12 +271,15 @@ function M.getHeaderActions()
   }
 end
 
-function M.build(ctx)
+function M.getViewState(requestRebuild, i18n)
   ensureDeps()
-  ensureLoaded()
+  if not Reader then return "loading", 0 end
+  if ui.override and ui.override.ended then return ui.override:notice() end
+  return Reader.view(ui, RECORD, requestRebuild, pageText(i18n, "loading_geometry", "Reading swashplate geometry configuration..."), getBaseTitle())
+end
 
-  ui.runtime.requestRebuild = ctx and ctx.requestRebuild or nil
-
+function M.build(ctx)
+  local visit, token = ui.runtime, ui.runtime.readToken
   local children = ctx.children
   local x = ctx.x
   local y = ctx.y
@@ -638,17 +287,7 @@ function M.build(ctx)
   local h = ctx.h
   local i18n = ctx.i18n
 
-  if ui.loading then
-    LoadingOverlay.append(children, {
-      x = x, y = y, w = w, h = h,
-      title = pageText(i18n, "loading_title", "Loading"),
-      message = pageText(i18n, "loading_geometry", "Reading swashplate geometry configuration..."),
-      progress = ui.progress / 100
-    })
-    return
-  end
-
-  local displayTitle = ui.baseTitle or getBaseTitle()
+  local displayTitle = getBaseTitle()
   if overrideActive() then
     displayTitle = displayTitle .. " *"
   end
@@ -674,6 +313,7 @@ function M.build(ctx)
       step = 1,
       get = function() return ui.config.cyclic_calibration or 400 end,
       set = function(val)
+        if not canEdit(visit, token) then return end
         if ui.config.cyclic_calibration ~= val then
           ui.config.cyclic_calibration = val
           ui.dirty = true
@@ -695,6 +335,7 @@ function M.build(ctx)
       step = 1,
       get = function() return ui.config.collective_calibration or 400 end,
       set = function(val)
+        if not canEdit(visit, token) then return end
         if ui.config.collective_calibration ~= val then
           ui.config.collective_calibration = val
           ui.dirty = true
@@ -716,6 +357,7 @@ function M.build(ctx)
       step = 2,
       get = function() return ui.config.geo_correction or 0 end,
       set = function(val)
+        if not canEdit(visit, token) then return end
         if ui.config.geo_correction ~= val then
           ui.config.geo_correction = val
           ui.dirty = true
@@ -737,6 +379,7 @@ function M.build(ctx)
       step = 1,
       get = function() return ui.config.cyclic_pitch_limit or 20 end,
       set = function(val)
+        if not canEdit(visit, token) then return end
         if ui.config.cyclic_pitch_limit ~= val then
           ui.config.cyclic_pitch_limit = val
           ui.dirty = true
@@ -758,6 +401,7 @@ function M.build(ctx)
       step = 1,
       get = function() return ui.config.collective_pitch_limit or 20 end,
       set = function(val)
+        if not canEdit(visit, token) then return end
         if ui.config.collective_pitch_limit ~= val then
           ui.config.collective_pitch_limit = val
           ui.dirty = true
@@ -779,6 +423,7 @@ function M.build(ctx)
       step = 1,
       get = function() return ui.config.swash_pitch_limit or 200 end,
       set = function(val)
+        if not canEdit(visit, token) then return end
         if ui.config.swash_pitch_limit ~= val then
           ui.config.swash_pitch_limit = val
           ui.dirty = true
@@ -800,6 +445,7 @@ function M.build(ctx)
       step = 1,
       get = function() return ui.config.swash_phase or 0 end,
       set = function(val)
+        if not canEdit(visit, token) then return end
         if ui.config.swash_phase ~= val then
           ui.config.swash_phase = val
           ui.dirty = true
@@ -821,6 +467,7 @@ function M.build(ctx)
       step = 1,
       get = function() return ui.config.collective_tilt_correction_pos or 0 end,
       set = function(val)
+        if not canEdit(visit, token) then return end
         if ui.config.collective_tilt_correction_pos ~= val then
           ui.config.collective_tilt_correction_pos = val
           ui.dirty = true
@@ -842,6 +489,7 @@ function M.build(ctx)
       step = 1,
       get = function() return ui.config.collective_tilt_correction_neg or 0 end,
       set = function(val)
+        if not canEdit(visit, token) then return end
         if ui.config.collective_tilt_correction_neg ~= val then
           ui.config.collective_tilt_correction_neg = val
           ui.dirty = true
@@ -855,92 +503,43 @@ function M.build(ctx)
   )
 end
 
-function M.onSave(ctx)
-  local hadEdit = ui.dirty
-  local ok, err = queueGeometryWrite(hadEdit)
-  if not ok then
-    if ctx and type(ctx.reportSave) == "function" then
-      ctx.reportSave({
-        title = pageText(ctx and ctx.i18n, "save_error_title", "Error"),
-        message = tostring(err or "MSP write failed")
-      })
-    end
-    return false
+function M.onSave()
+  local ready, why = M.canSave()
+  if not ready then return false, why or "loaded_data_missing" end
+  local values = copyFlat(ui.config)
+  local records, desc = recordsFor(values), { reboot = false, steps = {} }
+  for i, read in ipairs(RECORD.reads) do desc.steps[i] = Reader.step(ui, RECORD, read.api, records[read.api]) end
+  if ui.override then
+    return ui.override:save(function(desc) return Reader.save(ui, RECORD, desc) end, desc, records, values)
   end
-
-  -- The shared save's notice reports how the save ended; the page has nothing to add to it. A
-  -- save that does not reach EEPROM puts the unsaved flag back (queueGeometryWrite).
-  ui.dirty = false
-  return true
+  return Reader.save(ui, RECORD, desc)
 end
 
-function M.onReload(ctx)
-  local session = getSession()
-  if session then
-    -- Before the read, so the read is queued behind the rollback and shows the board's values.
-    if rollbackDue() then rollbackLiveChanges() end
-    loadFromSession()
-    ui.dirty = false
-    queueGeometryRead(false)
-  end
+function M.onReload()
+  if not Reader or not Reader.canReload(ui, RECORD) then return false end
+  -- First, so that the read is queued behind it and shows what the flight controller holds.
+  if ui.override then ui.override:leave() end
+  Reader.reload(ui, RECORD)
   return true
 end
 
 function M.onStar(ctx)
-  if not overrideActive() and not M.canSave() then return false end
-  if not ensureOverride() then return false end
-
+  if not LiveOverride then LiveOverride = loadModule("app/pages/lib/live_override.lua") end
+  if not LiveOverride or not Reader then return false end
   local i18n = ctx and ctx.i18n
-  local title
-  local message
-
-  if not overrideActive() then
-    title = pageText(i18n, "enable_swash_override", "Enable swash setup mode")
-    message = pageText(i18n, "enable_swash_override_message", "Enable passthrough mixer override so you can move the sticks while adjusting swash geometry. \n\nLive changes from this page are sent to the flight controller.")
-  else
-    title = pageText(i18n, "disable_swash_override", "Disable swash setup mode")
-    message = pageText(i18n, "disable_swash_override_message", "Disable swash setup mode and return mixer control to the flight controller.")
-  end
-
-  ui.override:confirm({
-    title = title,
-    message = message,
-    uncertainText = pageText(i18n, "override_armed_unknown",
-      "The flight controller does not report whether it is armed. Make sure the rotors cannot spin."),
-    onConfirm = function()
-      local override = ui.override
-      if not override then return end
-      if not override.active then
-        -- Checked again: Yes comes later than the press, and the page may have closed since.
-        if not M.canSave() then return end
-        override:enable(getQueue())
-      else
-        override:disable(getQueue())
-      end
-      if ui.runtime and type(ui.runtime.requestRebuild) == "function" then
-        ui.runtime.requestRebuild()
-      end
+  return LiveOverride.press(ui, LIVE, function(on)
+    if on then
+      return pageText(i18n, "enable_swash_override", "Enable swash setup mode"),
+        pageText(i18n, "enable_swash_override_message", "Enable passthrough mixer override so you can move the sticks while adjusting swash geometry. \n\nLive changes from this page are sent to the flight controller.")
     end
-  })
-
-  return true
+    return pageText(i18n, "disable_swash_override", "Disable swash setup mode"),
+      pageText(i18n, "disable_swash_override_message", "Disable swash setup mode and return mixer control to the flight controller.")
+  end, pageText(i18n, "override_armed_unknown",
+    "The flight controller does not report whether it is armed. Make sure the rotors cannot spin."))
 end
 
-
 function M.onClose()
-  -- Unsaved geometry sent live is taken back first, while setup mode is still on. Queued ahead of
-  -- the override writes on purpose: should the close end before every write is out, a lost
-  -- override write leaves a board that refuses to arm, a lost rollback a trial geometry the model
-  -- would fly with. A save still writing is not undone here (rollbackDue above).
-  if rollbackDue() then
-    rollbackLiveChanges()
-  elseif ui.dirty and ui.override then
-    logf("debug", "close: a save is still writing, nothing put back")
-  end
-  if overrideActive() then
-    ui.override:disable(getQueue())
-  end
-  ui.override = nil
+  if ui.override then ui.override:leave(true) end
   if Common and type(Common.resetPageState) == "function" then
     Common.resetPageState(ui, {
       resetLoaded = true,
@@ -949,14 +548,8 @@ function M.onClose()
   end
   Controls = nil
   Common = nil
-  MspRuntime = nil
-  MixerConfigApi = nil
-  MixerInputPitchApi = nil
-  MixerInputRollApi = nil
-  MixerInputCollectiveApi = nil
-  LoadingOverlay = nil
   LiveOverride = nil
-  SavePipeline = nil
+  Reader = nil
   t = nil
 end
 

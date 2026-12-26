@@ -1,0 +1,7 @@
+{
+  "id": "battery-pick-told",
+  "name": "A battery pick says what became of its write",
+  "commands": [
+    "lua5.3 bin/msp/verify_battery_pick_told.lua"
+  ]
+}

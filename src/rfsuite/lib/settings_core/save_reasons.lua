@@ -18,6 +18,7 @@ local UNKNOWN = "@i18n(app.save_reason.unknown)@"
 local pipeline = {
   busy = "@i18n(app.save_reason.busy)@",
   armed = "@i18n(app.model_armed_save_blocked)@",
+  armed_unknown = "@i18n(widgets.dashboard.inflight_fc_arm_unknown)@",
   payload = "@i18n(app.save_reason.payload)@",
   invalid_payload = "@i18n(app.save_reason.payload)@",
   -- Ended by the identity read before any write (tasks/msp/save_pipeline.lua queueIdentity).
@@ -44,6 +45,8 @@ function M.message(o)
   if o.ok == true then return nil end
   if o.preferences then
     if o.unconfirmed then return "@i18n(app.save.radio_unconfirmed)@" end
+    -- Refused before the file was touched: nothing is wrong with the card.
+    if o.reason == "busy" or o.reason == "armed" or o.reason == "armed_unknown" or o.reason == "page_changed" then return pipeline[o.reason] end
     if o.modelStore then
       if o.reason == "unavailable" then return "@i18n(app.pages.settings_dashboard_settings.model_store_unavailable)@" end
       if o.reason == "unread" then return "@i18n(app.pages.settings_dashboard_settings.model_store_unread)@" end

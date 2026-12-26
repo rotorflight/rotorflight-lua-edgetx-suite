@@ -1,0 +1,7 @@
+{
+  "id": "draft-kept-drive",
+  "name": "Unsaved changes survive a short link loss, governor, mixer, servos and ESC",
+  "commands": [
+    "lua5.3 bin/msp/verify_draft_kept_drive.lua"
+  ]
+}

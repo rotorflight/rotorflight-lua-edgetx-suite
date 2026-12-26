@@ -71,13 +71,14 @@ for _, case in ipairs(cases) do
     local saved, savedId, savedTable
     _G.rfsuite = {
       palette = { text = 1, border = 2 }, preferences = preferences,
-      session = { mcu_id = "0123456789ABCDEF01234567", modelPreferences = modelPrefs },
+      session = { mcu_id = "0123456789ABCDEF01234567", modelPreferences = modelPrefs, modelPreferencesFile = "model.lua" },
     }
     _G.rfsuite.paths = dofile(ROOT .. "/src/rfsuite/lib/paths.lua")
     _G.SMLSIZE = 0
     _G.lvgl = { UI_ELEMENT_HEIGHT = 32 }
 
     local Common = {
+      readSettings = assert(loadfile(ROOT .. "/src/rfsuite/app/pages/settings/common.lua"))().readSettings,
       pageT = function() return function(_, _, fallback) return fallback end end,
       saveFailureReason = function(_, reason) return reason end,
       createFormRuntime = function()
@@ -99,6 +100,16 @@ for _, case in ipairs(cases) do
         return false, "write"
       end,
     }
+    local Changes = {
+      applyChanges = function(id, baseline, changes, _, path)
+        saves = saves + 1
+        local fresh = copy(baseline)
+        for _, change in ipairs(changes) do fresh[change.section][change.key] = change.value end
+        savedId, savedTable, saved = id, fresh, copy(fresh)
+        if saveOk then return true, nil, fresh, path, function() end end
+        return false, "write"
+      end,
+    }
     local DashboardLib
     _G.loadScript = function(path)
       local rel = string.sub(path, #CORE + 1)
@@ -106,9 +117,13 @@ for _, case in ipairs(cases) do
       if rel == "app/pages/settings/dashboard/edit_target.lua" then
         return assert(loadfile(ROOT .. "/src/rfsuite/app/pages/settings/dashboard/edit_target.lua"))
       end
+      if rel == "lib/settings_core/model_target.lua" then
+        return assert(loadfile(ROOT .. "/src/rfsuite/lib/settings_core/model_target.lua"))
+      end
       if rel == "app/pages/settings/common.lua" then return function() return Common end end
       if rel == "ui/controls.lua" then return function() return Controls end end
       if rel == "lib/model_preferences.lua" then return function() return MP end end
+      if rel == "lib/settings_core/model_changes.lua" then return function() return Changes end end
       if rel == "app/pages/settings/dashboard/lib.lua" then return function() return DashboardLib end end
       if rel == "ui/confirm_dialog.lua" then
         return function()
@@ -135,6 +150,7 @@ for _, case in ipairs(cases) do
       if not upName then break end
       if upName == "ui" then upValue.view = "model"; upValue.record = { mcuId = _G.rfsuite.session.mcu_id, name = "Test model" } end
     end
+    page = assert(loadfile(ROOT .. "/bin/settings_core/page_host.lua"))()(page)
     local function build()
       local children = {}
       page.build({ children = children, preferences = preferences, x = 0, y = 0, w = 800 })
@@ -154,13 +170,14 @@ for _, case in ipairs(cases) do
     assert(reset, name .. "reset button missing")
     reset.press()
     check(saves == 1, name .. "one save attempted")
-    check(savedId == _G.rfsuite.session.mcu_id and savedTable == modelPrefs, name .. "whole model passed to store")
+    check(savedId == _G.rfsuite.session.mcu_id and (case.all or savedTable ~= modelPrefs), name .. "selected model's reset reaches its store")
     check(saved.dashboard[KEY] == nil and (not case.all or saved.dashboard[OTHER] == nil), name .. "removed keys passed to store")
     check(saved.dashboard.overrides == true, name .. "enabled switch passed to store")
     check(confirmations == (case.all and 1 or 0), name .. "confirmation only for reset all")
     check(dirty == 1, name .. "notice marked dirty")
 
-    local listed = DashboardLib.listModelOverrides(preferences, modelPrefs, themes)
+    local actual = _G.rfsuite.session.modelPreferences
+    local listed = DashboardLib.listModelOverrides(preferences, actual, themes)
     children = build()
     local notice = saveOk and "Saved" or "Save failed: write"
     local hasNotice = false
@@ -179,8 +196,8 @@ for _, case in ipairs(cases) do
         expected.dashboard.model_theme_inflight = "nil"
         expected.dashboard.model_theme_postflight = "nil"
       end
-      check(deepEqual(modelPrefs, expected), name .. "only reset keys removed and switch retained")
-      check(dashboard[KEY] == nil and (not case.all or dashboard[OTHER] == nil), name .. "reset keys gone")
+      check(deepEqual(actual, expected), name .. "only reset keys removed and switch retained")
+      check(actual.dashboard[KEY] == nil and (not case.all or actual.dashboard[OTHER] == nil), name .. "reset keys gone")
       check(#listed == (case.explicit and 1 or 0), name .. "removed rows no longer listed")
     else
       check(deepEqual(_G.rfsuite.session.modelPreferences, before), name .. "model preferences unchanged")
@@ -217,6 +234,7 @@ do
   _G.SMLSIZE = 0
   _G.lvgl = { UI_ELEMENT_HEIGHT = 32 }
   local Common = {
+    readSettings = assert(loadfile(ROOT .. "/src/rfsuite/app/pages/settings/common.lua"))().readSettings,
     pageT = function() return function(_, _, fallback) return fallback end end,
     createFormRuntime = function()
       return { setRequestRebuild = function() end,
@@ -236,6 +254,9 @@ do
     if rel == "app/pages/settings/dashboard/edit_target.lua" then
       return assert(loadfile(ROOT .. "/src/rfsuite/app/pages/settings/dashboard/edit_target.lua"))
     end
+    if rel == "lib/settings_core/model_target.lua" then
+      return assert(loadfile(ROOT .. "/src/rfsuite/lib/settings_core/model_target.lua"))
+    end
     if rel == "app/pages/settings/dashboard/theme_load.lua" then
       return assert(loadfile(ROOT .. "/src/rfsuite/app/pages/settings/dashboard/theme_load.lua"))
     end
@@ -250,6 +271,7 @@ do
     if not upName then break end
     if upName == "ui" then upValue.view = "model"; upValue.record = { mcuId = "0123456789ABCDEF01234567", name = "Format" } end
   end
+  page = assert(loadfile(ROOT .. "/bin/settings_core/page_host.lua"))()(page)
   for _, case in ipairs(formatCases) do
     modelPrefs.dashboard[KEY] = case.value
     formatPreferences.dashboard[KEY] = case.value

@@ -1,0 +1,5 @@
+{
+  "id": "first-build-paint",
+  "name": "A page's first build asks for no second one",
+  "commands": ["lua5.3 bin/settings/verify_first_build_paint.lua"]
+}

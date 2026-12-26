@@ -1,0 +1,5 @@
+{
+  "id": "controls-record-saves",
+  "name": "Controls record saves and visit ownership",
+  "commands": ["lua5.3 bin/settings/verify_control_records.lua"]
+}

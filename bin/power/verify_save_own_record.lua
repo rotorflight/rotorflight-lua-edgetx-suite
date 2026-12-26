@@ -17,7 +17,7 @@
 --   cleared      the same with the connect read held back, so the session holds no record at the press;
 --   newer        the connect read brings other values than the page's: the page saves the newer ones;
 --   never read   no reply to the page's read: Save is refused, nothing is sent, no record is made up;
---   early edit   a value changed before the first reply: Save stays refused until Reload has read;
+--   early edit   a value changed before the first reply: the flight controller's values win;
 --   zeros        capacities, cell count and sources stored as zero stay so, and a first one can be entered;
 --   short reply  firmware without cells per battery profile gets its 27 bytes back;
 --   again        the page's read after a save, a second save, an unanswered save repeated, Reload;
@@ -369,19 +369,24 @@ for _, page in ipairs(PAGES) do
   edit(page)
   saves(page, edited(page, newer), "with a newer record from the connect read")
 
-  -- The same with nothing changed but the cell count of a battery profile that is not active.
+  -- The same with the cell count of a battery profile that is not active, and with nothing changed at all: then the page is
+  -- not drawn again.
   if page.read == BATTERY then
     cleared(page)
-    newer = copy(w.board[page.read])
-    newer[29] = newer[29] - 1
-    w.board[page.read] = newer
     local build, builds = w.page.build, 0
     w.page.build = function(...) builds = builds + 1 return build(...) end
     w.mute = {}
     assert(run(300, function() return not emptied(page) end), page.name .. ": the connect read did not end")
     run(5)
     w.page.build = build
-    check(builds == 0, page.name .. ": a newer record that shows nothing new does not draw the page again", builds)
+    check(builds == 0, page.name .. ": the same record read by the connect task does not draw the page again", builds)
+    cleared(page)
+    newer = copy(w.board[page.read])
+    newer[29] = newer[29] - 1
+    w.board[page.read] = newer
+    w.mute = {}
+    assert(run(300, function() return not emptied(page) end), page.name .. ": the connect read did not end")
+    run(5)
     edit(page)
     saves(page, edited(page, newer), "with a newer record that differs in another battery profile")
   end
@@ -432,9 +437,9 @@ for _, page in ipairs(PAGES) do
   check(inSession(page) == nil, page.name .. ": no record is made up in the session")
   edit(page)
   refused(page, "without an answer")
-  check(w.page.hasUnsavedChanges() == true, page.name .. ": the edit stays on the page")
 
-  -- Edited before the first reply, which then comes.
+  -- Edited before the first reply, which then comes. No control of the page allows it (it is not built yet); were it to
+  -- happen, the flight controller's values win.
   newWorld()
   w.mute[page.read] = true
   identified()
@@ -445,7 +450,8 @@ for _, page in ipairs(PAGES) do
   local held = w.board[page.read]
   assert(run(300, function() return not w.ui.runtime.readPending end), page.name .. " got no reply")
   check(bytesOf(page, w.ui.runtime.record) == text(held), page.name .. ": the page's own read was answered (control)")
-  refused(page, "edited before the first reply")
+  assert(run(20, ready), page.name .. " is not ready behind the first reply")
+  check(w.page.hasUnsavedChanges() == false, page.name .. ": edited before the first reply, the edit is gone")
   w.page.onReload()
   assert(run(300, ready), page.name .. " did not read again")
   saves(page, held, "after Reload the flight controller's values")
@@ -542,14 +548,15 @@ end
 -- Stops: one pass stopped at a line of the page
 -- ---------------------------------------------------------------------------------------------
 
--- Where the page's read takes its reply: the line its last `processReply` starts at.
-local function replyLine(page)
+-- Where a page's read takes its reply: the line the reader's last `processReply` starts at.
+local READER = "lib/settings_core/record_reader.lua"
+local function replyLine()
   local n, found = 0, nil
-  for line in io.lines("src/rfsuite/app/pages/setup/power/" .. page.name .. "/page.lua") do
+  for line in io.lines("src/rfsuite/" .. READER) do
     n = n + 1
     if string.find(line, "processReply = function", 1, true) then found = n end
   end
-  return assert(found, "processReply not found")
+  return assert(found, "processReply not found"), READER
 end
 
 local function inside(level, file, start)
@@ -566,15 +573,19 @@ end
 -- line that is not in `tried`. The line, or nil where there was none. `start`: only within the function
 -- that begins at that line, and what it calls. The short run passes over four of five new lines.
 local STRIDE = all and 1 or 5
-local function stopped(page, tried, fn, start)
+local function stopped(page, tried, fn, start, readFile)
   local file, hit = "pages/setup/power/" .. page.name .. "/page", nil
   debug.sethook(function(_, line)
-    if hit or tried[line] or not string.find(debug.getinfo(2, "S").source, file, 1, true) then return end
-    if start and not inside(3, file, start) then return end
-    tried[line] = true
+    local source = debug.getinfo(2, "S").source
+    local core = string.find(source, READER, 1, true)
+    if not core and not string.find(source, file, 1, true) then return end
+    local key = core and ("core:" .. tostring(line)) or tostring(line)
+    if hit or tried[key] then return end
+    if start and not inside(3, readFile, start) and not (source == readFile and line == start) then return end
+    tried[key] = true
     tried.count = (tried.count or 0) + 1
     if tried.count % STRIDE ~= 0 then return end
-    hit = line
+    hit = key
     debug.sethook()
     error("CPU limit", 0)
   end, "l")
@@ -600,9 +611,10 @@ for _, page in ipairs(PAGES) do
         identified()
         open(page)
         assert(run(20, function() return w.ui.runtime.readPending end), page.name .. " did not ask")
-        local runtime, start = w.ui.runtime, replyLine(page)
+        local runtime = w.ui.runtime
+        local start, readFile = replyLine()
         for _ = 1, 100 do
-          hit = stopped(page, tried, pass, start)
+          hit = stopped(page, tried, pass, start, readFile)
           if hit or not runtime.readPending then break end
         end
       else

@@ -1,0 +1,7 @@
+{
+  "id": "draft-kept-tuning",
+  "name": "Unsaved changes survive a short link loss, Flight Tuning",
+  "commands": [
+    "lua5.3 bin/msp/verify_draft_kept_tuning.lua"
+  ]
+}
