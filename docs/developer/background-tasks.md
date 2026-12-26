@@ -211,7 +211,7 @@ controller unless it says otherwise:
 | `name` | both | The craft name (`session.modelName`). |
 | `model_params_sync` | widget | Reads the pilot configuration and keeps it in `session.pilotConfig` for `model_name_sync`. When *Synchronize Model Parameters* is on, writes the three model parameters onto the radio model: a timer's start value or a global variable in flight mode 0. |
 | `model_name_sync` | widget | Renames the radio model to the craft name and puts the model's own name back when the link goes. Whether to rename is the flight controller's `MODEL_SET_NAME` flag (MSP API 12.09 and later), or the radio's *Synchronize Model Name* setting where there is no flag. |
-| `function_script` | widget | Adds an always-on special function that runs `rfsbg` when the model has none, an empty slot exists, and no competing decoder such as `rf2bg` is enabled. It reads eight of the 64 slots per wakeup, reads nothing from the flight controller, and the entry takes effect the next time the model is loaded. |
+| `function_script` | widget | Adds an always-on special function that runs `rfsbg` when the model has none, an empty slot exists, and no competing decoder such as `rf2bg` is active (`lib/competing_decoder.lua`, which the dashboard's waiting screen uses as well). It reads eight of the 64 slots per wakeup, reads nothing from the flight controller, and the entry takes effect the next time the model is loaded. |
 
 The last three are `widget` because they change the pilot's model. That is background work that
 belongs to whatever runs during flight. If they ran in both contexts, the tool and the widgets

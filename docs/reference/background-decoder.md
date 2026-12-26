@@ -56,7 +56,12 @@ just added.
   earlier Lua scripts install `rf2bg`, which reads the same frames. Every special-function
   script on a radio shares one telemetry queue, so whichever runs first takes the frames and a
   second decoder receives nothing at all. Where the suite sees such an entry on the model it
-  installs nothing and writes the reason to the log; the dashboard then decodes for itself.
+  installs nothing and writes the reason to the log. The dashboard then decodes for itself, from
+  its own copy of the frames, so it and `rf2bg` both write the same sensors, and the two do not
+  agree on all of them: the GPS distance and direction differ by a factor of ten, and so does the
+  GPS altitude below MSP API 12.10. Such a sensor shows whatever was written last. Remove the
+  entry; the dashboard's [waiting screen](../dashboard/standby-screen.md) asks for it as long as
+  it is active, and the suite adds its own at the next connect.
 - **Opening a tool pauses it**, together with every other permanent script, for as long as the
   tool is open. Whoever is running then decodes for itself: the dashboard notices within a
   second and takes the decoding back, and the tool decodes from its own first pass -- including

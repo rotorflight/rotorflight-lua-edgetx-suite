@@ -1,0 +1,9 @@
+{
+  "id": "competing-decoder-line",
+  "name": "Dashboard line about a competing background decoder",
+  "commands": [
+    "lua5.3 bin/dashboard/verify_competing_decoder.lua"
+  ],
+  "step": "Check when the waiting screen asks to remove rf2bg, that the line fits, and that nothing is read with a flight controller there",
+  "rationale": "The line reads the model's special functions while the dashboard waits. A look that ran on would spend a flying dashboard's instructions, and a line that stays after the entry is gone sends a pilot looking for nothing. This runs the real runtime with the entry present, removed, unticked and without a switch."
+}
