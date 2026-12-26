@@ -1452,8 +1452,9 @@ end
 --   arm state            ARMED / DISARMED in the colours the pilot chose, "No FC connected" muted.
 --
 -- `capChars` is the number of characters the caller measured the card to hold; the cut is made
--- once per change of the text, never per frame.
-local function stateCell(state, capChars)
+-- once per change of the text, never per frame. `lost` is the main power text where the card holds it whole:
+-- that number is an estimate from capitals of middling width.
+local function stateCell(state, capChars, lost)
   local armedText, armedColor = Common.armedText(state), Common.armedColor(state)
   local lastRaw, lastCut = nil, ""
   local function fit(raw)
@@ -1465,7 +1466,7 @@ local function stateCell(state, capChars)
     return lastCut
   end
   return function()
-    if state.mainPowerLost == true then return fit(T.main_power_lost), C.crit end
+    if state.mainPowerLost == true then return lost or fit(T.main_power_lost), C.crit end
     if state.rfConnected == true then
       local derived = state.derived
       local level = derived and derived.esc_status_live_level or nil
@@ -1486,13 +1487,13 @@ local function capsFit(font, w)
   return math.max(4, math.floor(w * #CAPS_SAMPLE / math.max(1, Common.textWidth(font, CAPS_SAMPLE))))
 end
 
--- The widest of the arm card's own words, by bytes, which over-counts a multi-byte character and
--- errs towards the smaller face.
-local function armSample()
+-- The widest of the arm card's own words, measured in `font`: capitals are wider than a longer text in
+-- small letters.
+local function armSample(font)
   local best = T.disarmed
   local list = { T.armed, T.no_fc, T.main_power_lost }
   for i = 1, #list do
-    if #list[i] > #best then best = list[i] end
+    if Common.textWidth(font, list[i]) > Common.textWidth(font, best) then best = list[i] end
   end
   return best
 end
@@ -1584,10 +1585,11 @@ local function drawCard(nodes, state, g, entry, x, y, w, h, ctx, bodyW)
 
   if kind == "arm" then
     -- One line, fitted to the card: the state is the one thing a pilot checks at a glance.
-    local sample = armSample()
+    local sample = armSample(g.sml)
     local font = Common.selectFont(math.max(10, h - 8), iw - 8, sample)
     local fh = math.min(Common.measure(font, sample), math.max(1, h - 4))
-    local cell = stateCell(state, capsFit(font, iw - 8))
+    local cell = stateCell(state, capsFit(font, iw - 8),
+      Common.textWidth(font, T.main_power_lost) <= iw - 8 and T.main_power_lost or nil)
     Common.label(nodes, x + CARD_PAD, y + math.max(2, math.floor((h - fh) / 2)), iw, fh,
       function()
         local said = cell()
@@ -1848,6 +1850,12 @@ local function valueRow(nodes, state, cfg, g, x, y, w, h, ctx)
     end
   end
 
+  -- One face for the names of the row: the smallest one where a name does not fit its column in the usual one.
+  local capFont = g.sml
+  for i = 1, n do
+    if Common.textWidth(g.sml, (caption(state, slots[i], false))) > textW then capFont = TINSIZE or g.sml end
+  end
+
   for i = 1, n do
     local def = slots[i]
     local cx = x + CARD_PAD + (i - 1) * colW
@@ -1861,7 +1869,7 @@ local function valueRow(nodes, state, cfg, g, x, y, w, h, ctx)
       end
     end
     local name, unit = caption(state, def, g.showUnits)
-    Common.label(nodes, cx + 5, y + 5, textW, g.smlH, fitCaption(g.sml, name, unit, textW), g.sml, C.label, LEFT)
+    Common.label(nodes, cx + 5, y + 5, textW, g.smlH, fitCaption(capFont, name, unit, textW), capFont, C.label, LEFT)
     local font, fontH = valueFont, valueH
     if not isFigure(def.sample) then
       font = Common.selectFont(valAvailH, colW - 12, def.sample, valueFont)
