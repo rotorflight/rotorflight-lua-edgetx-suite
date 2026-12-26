@@ -439,6 +439,8 @@ function M.new(w, ctx, diagrams)
       local t = card.table
       local cols = #t.columns
       local firstW = math.floor((width-20)*(large and 0.22 or 0.26))
+      -- Wider only for a name that needs it: the values of a table of four columns need the rest.
+      for _, row in ipairs(t.rows) do firstW = math.max(firstW, textWidth(row.label, SMLSIZE)+8) end
       local cw = math.floor((width-20-firstW)/math.max(1,cols))
       -- It ends above rows at the foot of the card, else above the status line.
       local tableBottom = card.rowsAtFoot and rowY-2 or cardBottom-2
@@ -575,13 +577,13 @@ function M.new(w, ctx, diagrams)
           end
         end
       elseif r.kind == "button" or r.kind == "hold" then
-        -- An action button is as wide as its label; a label that changes keeps a fixed width.
+        -- An action button is as wide as its label; one whose label changes takes the whole column.
         local bw
         if type(r.label) == "string" then
           -- A text button draws in the standard font (flags 0), not the small one.
           bw = math.max(2*controlH, math.min(formW, textWidth(r.label, BUTTON_FONT)+(large and 48 or 28)))
         else
-          bw = math.min(formW, large and 320 or 220)
+          bw = formW
         end
         button(formX, y, bw, r.label, function() if enabled() and w:usable() then r.press() end end, enabled,
           r.kind == "hold" and "momentaryButton" or "button", r.release)

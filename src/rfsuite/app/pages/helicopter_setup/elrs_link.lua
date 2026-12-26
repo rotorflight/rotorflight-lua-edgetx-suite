@@ -171,7 +171,9 @@ function M.new(w)
   function c:moduleValues()
     local link=w:session().elrsLinkConfig
     if not self:applies() or not link or not link.packetRate or not link.telemetryRatio then return nil end
-    return link.packetRateLabel or tostring(link.packetRate),link.telemetryRatioLabel or string.format(L.linkRatioValue,link.telemetryRatio)
+    -- The module writes "500Hz"; beside it stands the flight controller's "500 Hz".
+    local rate=string.gsub(link.packetRateLabel or tostring(link.packetRate),"(%d)Hz","%1 Hz")
+    return rate,link.telemetryRatioLabel or string.format(L.linkRatioValue,link.telemetryRatio)
   end
   function c:result()
     if not self:applies() then return L.linkNeedsCrsf end
