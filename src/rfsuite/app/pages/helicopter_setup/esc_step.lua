@@ -55,8 +55,8 @@ return function(params, status)
     local e = w.escRangeExpected
     return e and rangeHeld(w, block, e.minthrottle, e.maxthrottle - e.minthrottle, e.minthrottle, e.maxthrottle)
   end
-  -- A pass can be stopped behind any line, and nobody repeats an answer. So the proof of a range is set aside before the
-  -- wizard is free again, and comes back only where the block that was read holds that range.
+  -- A pass can be stopped behind any line, and the answer is then handled once more, with the proof set aside already. So it is
+  -- set aside before the wizard is free again, and comes back only where the block that was read holds that range.
   local function setAside(w)
     local before = w.rangeSource
     if before ~= "esc_link" and before ~= "from_esc" then return end
@@ -102,8 +102,6 @@ return function(params, status)
     elseif w.logInfo then w:log("info", "ESC %s confirmed", tostring(w.escOperation)) end
     w.escResultKey = err and "escLinkFailure" or "escVerified"
     local take = op == "take"
-    -- Over with its first end, good or bad: a later confirmation of another write is not about the range.
-    if take then w.escOperation = nil end
     if err == "cancelled" or err == "not_written" then w.escResultKey = "escNotWritten" end
     if err == "changed" then w.escResultKey = "rangeChanged" end
     -- A readback mismatch after an acknowledged write may need a battery restart.
@@ -127,6 +125,9 @@ return function(params, status)
     local key = w.escResultKey
     w:escSaid((key == "escLinkFailure" or key == "escRangeFcOnly") and w.L.escNotDone or w.L[key])
     w:escRefresh()
+    -- Over with its first end, good or bad: a later confirmation of another write is not about the range. Last, because the
+    -- same answer handled once more is still about it.
+    if take then w.escOperation = nil end
   end
   -- The range the ESC reports, as a proposal for the flight controller: start = its zero, full = zero + span.
   -- Other values in the ESC make a new proposal; what the pilot changed on the card stays while the ESC says the same.
@@ -163,10 +164,13 @@ return function(params, status)
     if w.logInfo then w:log("info", "ESC range taken over %s..%s", take.min, take.max) end
     -- What was taken before is unproven from here on, however this ends.
     take.lost = take.lost or take.saved ~= nil or nil
-    w.escBusy, w.escOperation, w.rangeSource, take.saved = true, "take", nil, nil
+    w.escOperation, w.rangeSource, take.saved = "take", nil, nil
     w.message = w.L.saving
     -- The ESC is asked once more: a value changed since the card was read is shown first, never saved unseen.
+    -- Whether the save is on its way: the answer handled once more must not begin or call off another one.
+    local begun
     w.escParams:read(function(block, err)
+      if begun then return end
       if err then w:escResult(nil, err); return end
       if block[family.range.zero] ~= take.zero or block[family.range.span] ~= take.span then
         w:escResult(nil, "changed"); return
@@ -182,8 +186,11 @@ return function(params, status)
             w:escResult(block, not params.matches(actual, expected) and "fc_mismatch" or nil)
           end)
         end)
-      end, function() w:escResult(nil, "cancelled") end)
+        begun = true
+      end, function() if not begun then w:escResult(nil, "cancelled") end end)
     end)
+    -- Here and below: busy once the request is queued, see readEsc.
+    w.escBusy = true
   end
   -- After a restart the range counts again only when the ESC and the flight controller still hold what was taken over.
   function S.escTakenHolds(w, block)
@@ -204,10 +211,12 @@ return function(params, status)
     if w.escBusy or not w:escLinkReady() then return end
     if w.logDebug then w:log("debug", "ESC read") end
     w.escParams = w.escParams or params.new(w.bus, w:escFamily(), status)
-    w.escBusy, w.escAttempted = true, true
+    w.escAttempted = true
     w.message = w.L.loading
+    -- Busy only once the read is queued: a pass stopped in front of it would leave the wizard waiting for an answer to nothing.
     if w.escParams.changes or w.escParams.restart then
       w.escParams:verify(function(d, failure) w:escResult(d, failure) end)
+      w.escBusy = true
       return
     end
     local asked = w.escParams
@@ -230,6 +239,7 @@ return function(params, status)
       w:escSaid(err and w.L.escNotDone or w.L.escReadDone)
       w:escRefresh()
     end)
+    w.escBusy = true
   end
   function S.escCanWrite(w)
     return w:usable() and w:escLinkReady() and not w.escBusy and w.escParams and w.escParams.block
@@ -252,10 +262,12 @@ return function(params, status)
     -- the implied 100% point is zero + range.
     local changes = {[family.range.zero] = expected.minthrottle,
       [family.range.span] = expected.maxthrottle - expected.minthrottle}
-    w.escBusy, w.escOperation, w.rangeSource, w.escFcWritten = true, "range", nil, nil
+    w.escOperation, w.rangeSource, w.escFcWritten = "range", nil, nil
     w.escRangeExpected, w.rangeOther = expected, nil
     w.message = w.L.saving
-    w.escParams:write(changes, function(d, err) w:escResult(d, err) end, function(send)
+    local begun -- as above
+    local queued = w.escParams:write(changes, function(d, err) w:escResult(d, err) end, function(send)
+      if begun then return end
       w:applyEdit(function()
         -- From here the flight controller runs with a range of the wizard's. rangeSent: not seen in the ESC yet.
         w.rangeSet, w.rangeSent = true, true
@@ -270,8 +282,10 @@ return function(params, status)
             send()
           end)
         end)
-      end, function() w:escResult(nil,"cancelled") end)
+        begun = true
+      end, function() if not begun then w:escResult(nil,"cancelled") end end)
     end)
+    w.escBusy = queued or nil
   end
   function S.setEscMode(w, value)
     if not w:escCanWrite() then return end
@@ -281,17 +295,16 @@ return function(params, status)
     local valid = false; for _, mode in ipairs(expected) do if value == mode then valid = true end end
     if not valid then return end
     if w.logInfo then w:log("info", "ESC mode write %s", value) end
-    w.escBusy, w.escOperation = true, "mode"
+    w.escOperation = "mode"
     w.message = w.L.saving
-    w.escParams:write({[family.modeField] = value}, function(d, err) w:escResult(d, err) end,
-      function(send) w:applyEdit(send, function() w:escResult(nil,"cancelled") end) end)
+    w.escBusy = w.escParams:write({[family.modeField] = value}, function(d, err) w:escResult(d, err) end,
+      function(send) w:applyEdit(send, function() w:escResult(nil,"cancelled") end) end) or nil
   end
   function S.verifyEscRestart(w)
     if w.escBusy or not w:usable() or not w.escParams or not w.checks.escBatteryCycle then return end
-    w.checks.escBatteryCycle = nil
-    w.escBusy = true
     w.message = w.L.loading
     w.escParams:verify(function(d, err) w:escResult(d, err) end, true)
+    w.escBusy, w.checks.escBatteryCycle = true, nil
   end
   function S.escCards(w, cards)
     local L, family = w.L, w:escFamily()

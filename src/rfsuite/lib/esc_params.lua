@@ -68,15 +68,18 @@ function M.new(bus, family, status)
       end})
   end
   function s:verify(after, restarted)
+    -- Judged once, and by what was written when it was asked for, or was found to be still open since: that goes with the
+    -- verdict, and the caller may hand the same answer in again.
+    local verdict, changes = nil, self.changes
     self:read(function(block, err)
-      if self.restart and not restarted then after(block, "restart")
-      elseif err then after(block, err)
-      elseif not M.matches(block, self.changes or {}) then
-        -- Behind the battery cycle the ESC would hold it: waiting on would never end. What was sent stays noted (lastChanges),
-        -- because the ESC may still ask for its restart.
-        if restarted then self.changes, self.restart = nil, nil end
-        after(block, restarted and "not_written" or "mismatch")
-      else self.changes, self.restart = nil, nil; after(block) end
+      if verdict == nil then
+        verdict = self.restart and not restarted and "restart" or err
+          or not M.matches(block, changes or self.changes or {}) and (restarted and "not_written" or "mismatch") or false
+      end
+      -- Behind the battery cycle the ESC would hold it: waiting on would never end. What was sent stays noted (lastChanges),
+      -- because the ESC may still ask for its restart.
+      if verdict == "not_written" or not verdict then self.changes, self.restart = nil, nil end
+      after(block, verdict or nil)
     end)
   end
   -- A successful read in this visit is required even to begin a transaction.
@@ -89,6 +92,7 @@ function M.new(bus, family, status)
       if self.block._present and not self.block._present[key] then after(nil, "incomplete"); return false end
     end
     local edit = {}; for key, value in pairs(changes) do edit[key] = value end
+    local job -- one for the whole transaction, however often its way there is gone
     self:read(function(block, err)
       if err or not block then after(nil, err or "esc_not_read"); return end
       for key in pairs(edit) do
@@ -98,11 +102,12 @@ function M.new(bus, family, status)
       for key, value in pairs(edit) do data[key] = value end
       local function send()
         self.changes, self.lastChanges, self.restart = edit, edit, nil
-        bus:add({api = family.api, write = true, data = data, optional = true,
+        job = job or {api = family.api, write = true, data = data, optional = true,
           after = function(_, failure)
             if failure then self.block = nil; after(nil, failure); return end
             self:verify(after)
-          end})
+          end}
+        bus:once(job)
       end
       if prepare then prepare(send) else send() end
     end)

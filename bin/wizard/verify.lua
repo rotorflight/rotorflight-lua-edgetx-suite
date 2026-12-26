@@ -68,6 +68,10 @@ function q:add(m)
   if not m.isWrite then m.__pageReadId = link.id end
   self.messages[#self.messages + 1] = m
 end
+function q:holds(m)
+  for _, waiting in ipairs(self.messages) do if waiting == m then return true end end
+  return false
+end
 function q:clear(client)
   local keep = {}
   for _, m in ipairs(self.messages) do

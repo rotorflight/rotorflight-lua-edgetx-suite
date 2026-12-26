@@ -543,6 +543,8 @@ reloading configuration invalidates all physical answers.
 Do not switch helicopters during a visit. The wizard binds itself to the FC identity.
 An armed transition, lost connection, refused operation or malformed response blocks
 progress; it does not report a successful save. Retry is an explicit action.
+Nor does an answer that EdgeTX's instruction limit cuts off: the wizard handles it
+again, and where it cannot go on it says *the request was cancelled* and offers Retry.
 Returning to a physical-check step requires fresh answers.
 
 The connection gate batches the initial restart. Receiver wiring and ESC
