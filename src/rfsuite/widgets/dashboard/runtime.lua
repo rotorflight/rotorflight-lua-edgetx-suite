@@ -5168,12 +5168,14 @@ function Runtime.new(zone, options)
     -- Before the new theme loads, so the one being left is not held beside it for longer than
     -- this widget still has it on screen. Only on a change of folder: a phase change within one
     -- theme, or a settings save, releases nothing, and pays one string comparison.
-    -- The folder is noted behind the load, so one that is cut off before is a change of folder again the next time.
+    -- The folder is noted behind the load and the one before is forgotten here, so after a load that is cut off the next one is
+    -- a change of folder again, whichever theme it is for.
     local switching, folder = false, self._themeFolder
     if selectedTheme ~= self._themeFolderPath then
       folder = themeFolderKey(selectedTheme)
       switching = folder ~= self._themeFolder
       if self._themeFolder ~= nil and switching then releaseUnusedThemes(self) end
+      if switching then self._themeFolder, self._themeFolderPath = false, nil end
     end
     self.state.themeConfig = nextConfig
     updateVoltageThemeConfig(self)
