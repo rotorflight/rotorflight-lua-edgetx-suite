@@ -117,7 +117,7 @@ allows. Six places on the screen open a page over it, and a seventh opens the su
   status, air rate, rate floor) has no line at all.
 - **The battery gauge** opens the *Battery* page. At the top, the cell voltage as a bar with the
   figure beside it, on a scale marked at the flight controller's own minimum, warning and full
-  cell voltage, which are written out under it; the bar turns yellow at the warning voltage and red
+  cell voltage, which are written out under it; the bar turns amber at the warning voltage and red
   at the minimum. Below it the pack as a battery laid on its side, filling towards the terminal in
   the same steps and colours as the gauge on the flight screen, with the fuel figure in the middle,
   the cell count at the left end and the used capacity at the right. At the foot, the pack voltage,
@@ -267,8 +267,9 @@ sensor of that name and a declared name that is absent is still searched for.
   the flight record keeps no transmitter power.
 - **The arming-disable names follow Rotorflight 4.6 (MSP API 12.09 and later), covering bits 0 to
   26**: bit 25 is *Override* (an active servo or mixer override), and bit 26 is *Arm Switch*.
-- **Only the menu and tool buttons, the profile row, the link bars and the value rows take a press.**
-  The gauge and the status line open nothing.
+- **Only the places named under *Full screen* above take a press**: the menu and tool buttons, the
+  profile row, the link bars, the value rows, the battery gauge, and the governor row with the status
+  line. The rest of the screen opens nothing.
 - **The *Telemetry* page shows the flight record's extremes for the readings the record keeps**,
   covering the armed time only, and the radio's own since its last telemetry reset for a raw
   sensor -- two different spans on one page.
