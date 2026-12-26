@@ -10,8 +10,7 @@ local M = {}
 
 local SET_ARMING_DISABLED, STATUS = 99, 101
 local BLOCKED = 1 << 16 -- ARMING_DISABLED_MSP, fc/runtime_config.h
--- "Disarmed" counts for so many seconds, and so many answered releases end a save before which a block stood already.
-local FRESH, LOOKS = 2, 3
+local FRESH = 2 -- so many seconds "disarmed" counts
 
 -- Not from the shared cache, where it would stay for good: it goes with this module. A save can outlive the tool, and the
 -- dashboard's state has to name the load mode itself (lib/require.lua).
@@ -48,26 +47,24 @@ end
 
 function M.around(steps)
   local free, held = sample(0), sample(1)
-  -- A computer on a cable holds a block of its own, and the flag goes only with the last of them.
-  local before, looks = false, 0
+  local release
   local function disarmed(buf)
     local status = read(buf)
     if not status then return nil end
-    before = status.arming_disable_flags & BLOCKED ~= 0
+    -- One that stood before the save is not ours to take back: the setup assistant leaves its own where it was cut off, until
+    -- the flight controller has been switched off (helicopter_setup/page.lua, onClose), and that is the same one. A computer on
+    -- a cable holds one beside it. Which of the two it is cannot be told. Only the first look counts, before ours has gone out.
+    if release.kept == nil then release.kept = status.arming_disable_flags & BLOCKED ~= 0 end
     return status.flight_mode_flags & 1 == 0
   end
-  local function released(buf, answered)
-    local stands = blocked(buf)
-    if stands and answered then looks = looks + 1 end
-    return stands == false or stands == true and before and looks >= LOOKS
-  end
-  local out = { { command = SET_ARMING_DISABLED, label = "MSP_SET_ARMING_DISABLED", payload = { 1 },
-    check = { command = STATUS, holds = disarmed, within = FRESH, reason = "armed", simulatorResponse = free },
-    release = { command = SET_ARMING_DISABLED, payload = { 0 },
-      check = { command = STATUS, holds = released, simulatorResponse = free } } } }
+  local function released(buf) return blocked(buf) == false end
+  release = { command = SET_ARMING_DISABLED, payload = { 0 },
+    check = { command = STATUS, holds = released, simulatorResponse = free } }
+  local out = { { command = SET_ARMING_DISABLED, label = "MSP_SET_ARMING_DISABLED", payload = { 1 }, release = release,
+    check = { command = STATUS, holds = disarmed, within = FRESH, again = true, reason = "armed", simulatorResponse = free } } }
   for i = 1, #steps do
     local step = steps[i]
-    step.check = { command = STATUS, holds = blocked, repeats = true, reason = "arming_block", simulatorResponse = held }
+    step.check = { command = STATUS, holds = blocked, again = true, reason = "arming_block", simulatorResponse = held }
     out[i + 1] = step
   end
   return out

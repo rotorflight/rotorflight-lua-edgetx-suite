@@ -119,7 +119,7 @@ do
   check(not string.find(got("A", from, WRITES), "35", 1, true), "no block: no range is written", got("A", from, WRITES))
   check(not Pipeline().offersRestart(result), "no block: no restart is offered for values that were not changed")
 end
-for _, case in ipairs({ { "the answer to the block", BLOCK, 1 }, { "the answer to the commit", EEPROM, 9 } }) do
+for _, case in ipairs({ { "every answer to the block", BLOCK, 9 }, { "the answer to the commit", EEPROM, 9 } }) do
   local from = ready()
   board.lost[case[2]] = case[3]
   save()
@@ -127,6 +127,32 @@ for _, case in ipairs({ { "the answer to the block", BLOCK, 1 }, { "the answer t
   check(result and not result.saved and not told(result), case[1] .. " lost: not saved, and nothing left to say of the block")
   check(string.find(got("A", from, WRITES), " 99$") ~= nil, case[1] .. " lost: released at the end", got("A", from, WRITES))
   free(case[1] .. " lost")
+end
+do
+  -- One lost answer to the block is made good: it is set again behind a new look, and what that look sees is our own.
+  local from = ready()
+  board.lost[BLOCK] = 1
+  save()
+  local result = outcome()
+  check(result and result.saved and not told(result) and got("A", from, WRITES) == "99 99 35 35 250 99", "the answer to the block lost once: set again and saved", got("A", from, WRITES))
+  free("the answer to the block lost once")
+end
+do
+  -- The second attempt never goes out: what the first one has set is taken back all the same.
+  local from = ready()
+  board.lost[BLOCK] = 1
+  local add, tries = w.queue.add, 0
+  w.queue.add = function(self, msg, inFront)
+    if msg.command == BLOCK and msg.payload[1] == 1 then
+      tries = tries + 1
+      if tries == 2 then msg.sendIf = function() return false end end
+    end
+    return add(self, msg, inFront)
+  end
+  save()
+  local result = outcome()
+  check(tries == 2 and result and not result.saved and not told(result), "the block's second attempt withheld: not saved")
+  free("the block's second attempt withheld")
 end
 do
   -- One lost answer to a range is asked for again, as on every page.
@@ -141,10 +167,10 @@ do
   -- Behind a block whose answer was lost, the next save clears up what may still answer first, then asks whether the flight
   -- controller is disarmed, and sets the block right behind that: here the pilot arms while it clears up.
   local from = ready()
-  board.lost[BLOCK] = 1
+  board.lost[BLOCK] = 4
   save()
   local result = outcome()
-  check(result and not result.saved, "the block's answer lost: not saved (control)")
+  check(result and not result.saved, "the block's answers lost: not saved (control)")
   Pipeline().dismiss()
   local add, asked = w.queue.add, false
   w.queue.add = function(self, msg, inFront)
@@ -180,7 +206,7 @@ do
   save()
   local result = outcome()
   check(result and not result.saved and not result.sentAny and not string.find(got("A", from, { [RANGE] = true }), "35", 1, true)
-    and got("A", from, { [BLOCK] = true }) ~= "99 99", "an old answer: the block is not sent on it", got("A", from, WRITES))
+    and got("A", from, { [BLOCK] = true }) == "", "an old answer: the block is not sent on it", got("A", from, WRITES))
 end
 do
   -- The first answer to "disarmed?" is lost: asked anew, as the one to a question sent again would be too old.
@@ -227,16 +253,17 @@ do
   end
   check(before == STATUS, "the block goes out right behind the look", before)
 end
-do
-  -- A computer on another connection blocks as well, before the save and behind it.
+for _, cable in ipairs({ true, false }) do
+  -- A block stands before the save: of a computer on a cable, or of the setup assistant that was cut off, on this connection.
+  local label = cable and "a computer blocks" or "the setup assistant's block"
   local from = ready()
-  board.cable, board.blocked = true, true
+  board.cable, board.blocked = cable or nil, true
   save()
   local started = w.cycle
   local result = outcome()
-  check(result and result.saved and not told(result), "another connection blocks: saved, and nothing said of ours")
-  check(w.cycle - started < 80, "another connection blocks: it does not wait the whole time", w.cycle - started)
-  check(board.armings == 0 and string.find(got("A", from, WRITES), " 99$") ~= nil, "another connection blocks: ours is taken back")
+  check(result and result.saved and told(result), label .. ": saved, and said that the model may stay blocked")
+  check(w.cycle - started < 80, label .. ": it does not wait for it", w.cycle - started)
+  check(board.armings == 0 and board.blocked and got("A", from, WRITES) == "99 35 35 250", label .. ": it is not taken back", got("A", from, WRITES))
 end
 do
   -- No Continue while the release is owed: what it comes to would be told to nobody.
@@ -314,6 +341,26 @@ do
   check(result and not result.saved and result.reason == "arming_block", "restarted: refused", result and result.reason)
   check(got("A", from, { [RANGE] = true }) == ranges, "restarted: no further range")
   free("restarted")
+end
+do
+  -- A range does not arrive, and the flight controller restarts before it is sent again: the block has gone with it, and the
+  -- range goes out only behind a new look at it.
+  local from = ready()
+  local toBoard, lost = Stubs.onPush, false
+  Stubs.onPush = function(frameType, p)
+    local current = w.queue.currentMessage
+    if not lost and (frameType == 0x7A or frameType == 0x7C) and current and current.command == RANGE then
+      lost, board.blocked, board.latch = true, false, false
+      return true
+    end
+    return toBoard(frameType, p)
+  end
+  save()
+  local result = outcome()
+  check(lost and board.armings == 0, "a range lost and a restart: the range sent again does not arm", board.armings)
+  check(result and not result.saved and result.reason == "arming_block" and not told(result), "a range lost and a restart: refused", result and result.reason)
+  check(got("A", from, { [RANGE] = true }) == "", "a range lost and a restart: no range without the block", got("A", from, WRITES))
+  Stubs.onPush = toBoard
 end
 for _, way in ipairs({ "Back", "the tool closed", "the notice dismissed" }) do
   -- At every step of the save: the run goes on without its page.

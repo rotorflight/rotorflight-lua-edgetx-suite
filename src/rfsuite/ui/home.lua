@@ -3443,7 +3443,10 @@ local function buildScene()
             message = radio .. " " .. message
           end
         end
-        if result.stillBlocked then message = message .. "\n" .. SAVE_TEXT.still_blocked end
+        -- In front of a failure's own text: a narrow screen shows three lines of the two (ui/loading_overlay.lua).
+        if result.stillBlocked then
+          message = result.saved and message .. "\n" .. SAVE_TEXT.still_blocked or SAVE_TEXT.still_blocked .. "\n" .. message
+        end
       end
       if not actions and saveProgress.dismissible then
         action = {
@@ -4254,6 +4257,7 @@ function M.init(opts)
   state.pendingPageOpen = nil
   state.isClosing = false
   state.closeTicks = nil
+  state.closeReleaseSince, state.closeReleaseCut = nil, nil
   state.closeMemStart = nil
   state.mspLastTick = 0
   state.fblConnected = false
@@ -4639,6 +4643,19 @@ function M.run(event, touchState)
         if MspRuntime and type(MspRuntime.tick) == "function" then
           pcall(MspRuntime.tick)
         end
+      elseif not state.hosted and SavePipeline and SavePipeline.owesRelease() and state.closeReleaseCut ~= "over" then
+        -- What a save has to take back, the block against arming, nobody takes back once the tool's queue is gone. A save that
+        -- is not through by then is ended first, and the release gets as long again.
+        local now = getTime and getTime() or 0
+        state.closeReleaseSince = state.closeReleaseSince or now
+        if now - state.closeReleaseSince > CLOSE_HOLD_TICKS then
+          state.closeReleaseSince = now
+          state.closeReleaseCut = state.closeReleaseCut and "over" or "cut"
+          pcall(SavePipeline.cutShort)
+        end
+        pcall(MspRuntime.tick)
+        pcall(SavePipeline.wakeup)
+        return 0
       elseif not state.shouldExit then
         -- Tick 16: Finalize library cleanup and detach MSP
         logToFile("Closing sequence finalizing. Detaching MSP.")
