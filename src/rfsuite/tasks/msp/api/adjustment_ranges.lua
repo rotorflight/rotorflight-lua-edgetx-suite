@@ -3,6 +3,7 @@
 
 local Api = {
   command = 52, -- MSP_ADJUSTMENT_RANGES
+  minimum = 588,
   simulatorResponse = {},
 }
 

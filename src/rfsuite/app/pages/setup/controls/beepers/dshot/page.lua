@@ -13,12 +13,9 @@ local Palette = _G.rfsuite and _G.rfsuite.palette or (_G.rfsuite and _G.rfsuite.
 
 local Controls = nil
 local Common = nil
-local MspRuntime = nil
-local BeeperConfigApi = nil
-local LoadingOverlay = nil
-local ConfirmDialog = nil
-local SavePipeline = nil
+local Reader = nil
 local t = nil
+local RECORD = { key = "setup_beepers", pageId = "setup_controls_beepers_dshot", reads = { { api = "beeper_config" } } }
 
 -- Each label is a key and fallback pair in the form the packager translates in place, so an
 -- installed suite shows it in the pilot's language.
@@ -30,37 +27,19 @@ local DSHOT_FIELDS = {
 }
 
 local ui = {
-  loaded = false,
   dirty = false,
-  config = {
-    beeper_off_flags = 0,
-    dshotBeaconTone = 1,
-    dshotBeaconOffFlags = 0
-  },
-  runtime = {
-    readPending = false,
-    requestRebuild = nil,
-    lastSessionSignature = nil,
-    syncHeaderTitle = nil
-  },
+  config = {},
+  runtime = {},
   loading = false,
-  progress = 0,
-  baseTitle = nil
+  progress = 0
 }
-
-local function getSession()
-  local root = _G and _G.rfsuite
-  return root and root.session or nil
-end
 
 local function ensureDeps()
   if not Common then Common = loadModule("app/pages/settings/common.lua") end
   if not Controls then Controls = loadModule("ui/controls.lua") end
-  if not MspRuntime then MspRuntime = loadModule("tasks/msp/runtime.lua") end
-  if not BeeperConfigApi then BeeperConfigApi = loadModule("tasks/msp/api/beeper_config.lua") end
-  if not LoadingOverlay then LoadingOverlay = loadModule("ui/loading_overlay.lua") end
-  if not ConfirmDialog then ConfirmDialog = loadModule("ui/confirm_dialog.lua") end
+  if not Reader then Reader = (_G.rfsuite.require or loadModule)("lib/settings_core/record_reader.lua") end
   if not t then t = Common and Common.pageT("setup_beepers") or nil end
+  if type(ui.runtime) ~= "table" then ui.runtime = {} end
 end
 
 local function pageText(i18n, key, fallback)
@@ -71,11 +50,6 @@ local function pageText(i18n, key, fallback)
     end
   end
   return fallback
-end
-
-local function buildSessionSignature()
-  local session = getSession()
-  return session and session.signature or "1"
 end
 
 local function isBitSet(mask, bit)
@@ -101,167 +75,10 @@ local function setDshotConditionEnabled(bit, enabled)
   ui.config.dshotBeaconOffFlags = setBit(ui.config.dshotBeaconOffFlags, bit, not enabled)
 end
 
-local function loadFromSession()
-  local session = getSession()
-  if not session or type(session.setup_beepers) ~= "table" then return end
-  ui.config.beeper_off_flags = tonumber(session.setup_beepers.beeper_off_flags) or 0
-  ui.config.dshotBeaconTone = tonumber(session.setup_beepers.dshotBeaconTone) or 1
-  ui.config.dshotBeaconOffFlags = tonumber(session.setup_beepers.dshotBeaconOffFlags) or 0
-end
-
-local function queueBeeperConfigRead(isAutoReload)
-  if ui.runtime.readPending then return false, "read_pending" end
-  ui.runtime.readComplete = false
-  if not MspRuntime or not BeeperConfigApi or type(MspRuntime.getState) ~= "function" then
-    return false, "msp_runtime_unavailable"
-  end
-
-  local mspState = MspRuntime.getState()
-  local queue = mspState and mspState.queue
-  if not queue or type(queue.add) ~= "function" then
-    return false, "msp_queue_unavailable"
-  end
-
-  local readValid = true
-  ui.runtime.readPending = true
-  if not isAutoReload then
-    ui.loading = true
-    ui.progress = 0
-    if type(ui.runtime.requestRebuild) == "function" then
-      ui.runtime.requestRebuild()
-    end
-  end
-
-  queue:add({
-    command = BeeperConfigApi.command,
-    simulatorResponse = BeeperConfigApi.simulatorResponse,
-    processReply = function(self, buf)
-      local parsed = BeeperConfigApi.parse(buf)
-      if type(parsed) ~= "table" then return Common.failPageRead(ui) end
-      if parsed then
-        ui.config.beeper_off_flags = parsed.beeper_off_flags or 0
-        ui.config.dshotBeaconTone = parsed.dshotBeaconTone or 1
-        ui.config.dshotBeaconOffFlags = parsed.dshotBeaconOffFlags or 0
-        
-        -- Sync to session
-        local session = getSession()
-        if session then
-          if type(session.setup_beepers) ~= "table" then
-            session.setup_beepers = {}
-          end
-          session.setup_beepers.beeper_off_flags = ui.config.beeper_off_flags
-          session.setup_beepers.dshotBeaconTone = ui.config.dshotBeaconTone
-          session.setup_beepers.dshotBeaconOffFlags = ui.config.dshotBeaconOffFlags
-        end
-      end
-
-      ui.runtime.readPending = false
-      ui.loading = false
-      ui.dirty = false
-      ui.progress = 100
-      ui.runtime.readComplete = readValid
-      if type(ui.runtime.requestRebuild) == "function" then
-        ui.runtime.requestRebuild()
-      end
-    end,
-    errorHandler = function()
-      readValid = false
-      ui.runtime.readPending = false
-      ui.loading = false
-      if type(ui.runtime.requestRebuild) == "function" then
-        ui.runtime.requestRebuild()
-      end
-    end
-  })
-
-  return true, nil
-end
-
-local function queueBeeperConfigWrite(requestRebuild)
-  if not SavePipeline then SavePipeline = loadModule("tasks/msp/save_pipeline.lua") end
-  if not SavePipeline or not BeeperConfigApi then
-    return false, "msp_runtime_unavailable"
-  end
-
-  -- The write and the EEPROM commit belong to the pipeline, not to this page: the page can be
-  -- left while they are on the wire, and its close releases ui.runtime and the module handles
-  -- above. So nothing below may assume the page is still open.
-  local ok, err = SavePipeline.start({
-    pageId = "setup_controls_beepers_dshot",
-    steps = {
-      {
-        label = "MSP_SET_BEEPER_CONFIG",
-        command = BeeperConfigApi.writeCommand,
-        payload = BeeperConfigApi.buildWritePayload({
-          beeper_off_flags = ui.config.beeper_off_flags,
-          dshotBeaconTone = ui.config.dshotBeaconTone,
-          dshotBeaconOffFlags = ui.config.dshotBeaconOffFlags
-        })
-      }
-    },
-    reboot = false,
-    onSaved = function()
-      ui.dirty = false
-    end,
-    onDone = function(result)
-      ui.saving = false
-      if not ui.runtime then return end
-      if result.saved then queueBeeperConfigRead(true) end
-      if type(ui.runtime.requestRebuild) == "function" then
-        ui.runtime.requestRebuild()
-      end
-    end
-  })
-  if not ok then return false, err end
-
-  ui.saving = true
-  ui.progress = 0
-  if type(requestRebuild) == "function" then
-    requestRebuild()
-  end
-  return true, nil
-end
-
-local function ensureLoaded()
-  if ui.loaded then return end
-
-  if not ui.runtime then
-    ui.runtime = {
-      readPending = false,
-      requestRebuild = nil,
-      lastSessionSignature = nil,
-      syncHeaderTitle = nil
-    }
-  end
-  ui.loading = false
-  ui.saving = false
-  ui.runtime.readPending = false
-
-  ui.config = {
-    beeper_off_flags = 0,
-    dshotBeaconTone = 1,
-    dshotBeaconOffFlags = 0
-  }
-
-  loadFromSession()
-  ui.loaded = true
-  ui.dirty = false
-  ui.runtime.lastSessionSignature = buildSessionSignature()
-  queueBeeperConfigRead(false)
-end
-
 function M.wakeup(ctx)
   ensureDeps()
-  ensureLoaded()
-
-  ui.runtime.requestRebuild = ctx and ctx.requestRebuild or nil
-
-  local signature = buildSessionSignature()
-  if signature ~= ui.runtime.lastSessionSignature then
-    ui.runtime.lastSessionSignature = signature
-    ui.loaded = false
-    ensureLoaded()
-  end
+  if not Reader then return end
+  Reader.wakeup(ui, RECORD, ctx and ctx.requestRebuild)
 end
 
 function M.getHeaderActions()
@@ -273,12 +90,13 @@ function M.getHeaderActions()
   }
 end
 
-function M.build(ctx)
+function M.getViewState(requestRebuild, i18n)
   ensureDeps()
-  ensureLoaded()
+  if not Reader then return "loading", 0 end
+  return Reader.view(ui, RECORD, requestRebuild, pageText(i18n, "loading", "Loading beeper configuration..."), pageText(i18n, "title_dshot", "ESC Beacon"))
+end
 
-  ui.runtime.requestRebuild = ctx and ctx.requestRebuild or nil
-
+function M.build(ctx)
   local children = ctx.children
   local x = ctx.x
   local y = ctx.y
@@ -289,22 +107,14 @@ function M.build(ctx)
   -- which stops the tool's run() while it is up: a link that goes and comes back behind it is not seen.
   local openHelp = ctx.openHelp
 
-  if ui.loading or ui.saving then
-    local titleText = ui.loading and "@i18n(app.loading)@" or "@i18n(app.saving)@"
-    local msgText = ui.loading and pageText(i18n, "loading", "Loading beeper configuration...") or pageText(i18n, "saving", "Saving beeper configuration...")
-    LoadingOverlay.append(children, {
-      x = x, y = y, w = w, h = h,
-      title = titleText,
-      message = msgText,
-      progress = ui.progress / 100
-    })
-    return
-  end
-
-  local displayTitle = ui.baseTitle or "ESC Beacon"
-  local title = pageText(i18n, "title_dshot", displayTitle)
+  local title = pageText(i18n, "title_dshot", "ESC Beacon")
   if type(ui.runtime.syncHeaderTitle) == "function" then
     ui.runtime.syncHeaderTitle(title, M.getHeaderActions())
+  end
+
+  local visit, readToken = ui.runtime, ui.runtime.readToken
+  local function canEdit()
+    return Reader ~= nil and Reader.canEdit(ui, RECORD, visit, readToken)
   end
 
   local cursorY = y
@@ -329,6 +139,7 @@ function M.build(ctx)
     toneOptions,
     ui.config.dshotBeaconTone,
     function(val)
+      if not canEdit() then return end
       ui.config.dshotBeaconTone = val
       ui.dirty = true
     end,
@@ -352,6 +163,7 @@ function M.build(ctx)
         return isDshotConditionEnabled(def.bit)
       end,
       function(v)
+        if not canEdit() then return end
         setDshotConditionEnabled(def.bit, v)
         ui.dirty = true
       end,
@@ -379,36 +191,18 @@ function M.build(ctx)
 end
 
 function M.canSave()
-  return ui.runtime ~= nil and ui.runtime.readComplete == true and not ui.runtime.readPending
+  if not Reader then return false end
+  return Reader.canSave(ui, RECORD)
 end
 
-function M.onSave(ctx)
-  if not M.canSave() then return false, "loaded_data_missing" end
-  -- The header's Save stays reachable over the overlay. A second save beside the running one
-  -- would send the same write again, with a second EEPROM write.
-  if ui.saving then return false end
-  local ok, err = queueBeeperConfigWrite(ctx and ctx.requestRebuild)
-  if not ok then
-    if ctx and type(ctx.reportSave) == "function" then
-      ctx.reportSave({
-        title = pageText(ctx and ctx.i18n, "save_error_title", "Error"),
-        message = tostring(err or "MSP write failed")
-      })
-    end
-    return false
-  end
-  return true
+function M.onSave()
+  local ready, why = M.canSave()
+  if not ready then return false, why or "loaded_data_missing" end
+  return Reader.saveRecord(ui, RECORD)
 end
 
-function M.onReload(ctx)
-  -- Nothing is read under a running save; Reload works again once the save has finished.
-  if ui.saving then return true end
-  local session = getSession()
-  if session then
-    ui.dirty = false
-    loadFromSession()
-    queueBeeperConfigRead(false)
-  end
+function M.onReload()
+  Reader.reload(ui, RECORD)
   return true
 end
 
@@ -430,11 +224,7 @@ function M.onClose()
   end
   Controls = nil
   Common = nil
-  MspRuntime = nil
-  BeeperConfigApi = nil
-  LoadingOverlay = nil
-  ConfirmDialog = nil
-  SavePipeline = nil
+  Reader = nil
   t = nil
 end
 

@@ -66,16 +66,7 @@ local function ensureDeps()
 end
 
 local function copyFromPrefs(prefs)
-  local loc = (prefs and prefs.localizations) or {}
-
-  for _, field in ipairs(CONFIG_SCHEMA) do
-    if field.type == "string" then
-      local v = tostring(loc[field.key] or "")
-      ui.config[field.key] = v ~= "" and v or field.default
-    else
-      ui.config[field.key] = tonumber(loc[field.key]) or field.default
-    end
-  end
+  Common.readSettings(prefs, "localizations", CONFIG_SCHEMA, ui.config)
 end
 
 local function ensureLoaded(prefs)
@@ -125,32 +116,7 @@ end
 
 function M.onSave(ctx)
   ensureDeps()
-  if not ctx.preferences.localizations then ctx.preferences.localizations = {} end
-
-  for _, field in ipairs(CONFIG_SCHEMA) do
-    local value = ui.config[field.key]
-    if field.optional then
-      -- An optional key is written as soon as it is non-nil (lib/config_store.lua), so the
-      -- automatic selection clears it again rather than storing an empty language. That is
-      -- the only way back to the documented state, and it is what makes the combo a
-      -- statement about the file rather than about a page default.
-      ctx.preferences.localizations[field.key] =
-        (value ~= nil and value ~= "") and value or nil
-    else
-      ctx.preferences.localizations[field.key] = value
-    end
-  end
-  local ok, err = ctx.savePreferences()
-  if ok then
-    ui.dirty = false
-    if ctx and type(ctx.reportSave) == "function" then
-      ctx.reportSave({ ok = true, title = t(ctx.i18n, "saved_title", "Saved"), message = t(ctx.i18n, "saved_message", "Settings saved") })
-    end
-  else
-    if ctx and type(ctx.reportSave) == "function" then
-      ctx.reportSave({ title = t(ctx.i18n, "save_error_title", "Error"), message = t(ctx.i18n, "save_error_message", "Save failed") .. ": " .. Common.saveFailureReason(ctx.i18n, err) })
-    end
-  end
+  Common.saveRadio(ctx, ui, "localizations", ui.config, CONFIG_SCHEMA)
 end
 
 function M.build(ctx)

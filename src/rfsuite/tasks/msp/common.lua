@@ -58,6 +58,9 @@ local function new(protocol)
   -- assembled. Stale chunks of a reply already abandoned do not count (mspStarted is false).
   local mspRxBreaks = 0
   local mspTxBuf = {}
+  -- Bytes of the complete request in mspTxBuf, 0 while there is none. Set last: an instruction-limit
+  -- stop inside mspSendRequest leaves a part of a request, and that part is never sent.
+  local mspTxLen = 0
   local mspTxIdx = 1
   -- The framing version written into every status byte: 2 is MSPv2 (flags, command and length,
   -- five header bytes); 3 is the compact form (command and an 8-bit length, three header bytes,
@@ -106,7 +109,7 @@ local function new(protocol)
   end
 
   local function mspProcessTxQ()
-    if #mspTxBuf == 0 then return false end
+    if mspTxLen == 0 then return false end
 
     -- Where this chunk starts. `transport.mspSend` hands the frame to a ONE-SLOT uplink buffer
     -- that answers false while it is still occupied, and a chunk that was refused was never
@@ -124,7 +127,7 @@ local function new(protocol)
     payload[1] = buildStatusByte(mspTxIdx == 1)
 
     local i = 2
-    while i <= maxTxBufferSize and mspTxIdx <= #mspTxBuf do
+    while i <= maxTxBufferSize and mspTxIdx <= mspTxLen do
       payload[i] = mspTxBuf[mspTxIdx]
       mspTxIdx = mspTxIdx + 1
       i = i + 1
@@ -140,7 +143,8 @@ local function new(protocol)
       return true
     end
 
-    if mspTxIdx > #mspTxBuf then
+    if mspTxIdx > mspTxLen then
+      mspTxLen = 0
       clearArray(mspTxBuf)
       mspTxIdx = 1
       return false
@@ -150,7 +154,7 @@ local function new(protocol)
   end
 
   local function mspSendRequest(cmd, reqPayload, opts)
-    if #mspTxBuf ~= 0 or not cmd then
+    if mspTxLen ~= 0 or not cmd then
       return false
     end
 
@@ -191,6 +195,7 @@ local function new(protocol)
 
     mspTxIdx = 1
     mspLastReq = cmd
+    mspTxLen = n + payloadSize
     return true
   end
 
@@ -329,6 +334,7 @@ local function new(protocol)
   end
 
   local function mspClearTxBuf()
+    mspTxLen = 0
     clearArray(mspTxBuf)
     mspTxIdx = 1
   end
@@ -355,7 +361,7 @@ local function new(protocol)
     clearRxBuf = mspClearRxBuf,
     -- Bytes of the current request still waiting for the transport (a refused frame, later chunks).
     txPending = function()
-      return #mspTxBuf > 0
+      return mspTxLen > 0
     end,
     -- 3 asks for the compact framing, anything else is MSPv2.
     setProtocolVersion = function(v)

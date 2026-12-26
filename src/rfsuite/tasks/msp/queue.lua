@@ -272,6 +272,9 @@ function Queue.new(common, opts)
   -- the link now is the one of that link (true, false, or nil while it has not said who it is). `askFirst`
   -- is the client whose reads find that out.
   self.linkFor = opts.linkFor
+  self.notePageRead = opts.notePageRead
+  self.notePageFailure = opts.notePageFailure
+  self.noteUnanswered = opts.noteUnanswered
   self.meantFor = opts.meantFor
   self.askFirst = opts.askFirst
   self.isSimulator = opts.isSimulator == true
@@ -320,7 +323,8 @@ function Queue:isProcessed()
   return self.currentMessage == nil and qcount(self.queue) == 0
 end
 
-function Queue:add(message)
+--- `inFront`: before all that waits, for a message that belongs to the answer being handled right now.
+function Queue:add(message, inFront)
   if message == nil then
     return self
   end
@@ -331,12 +335,15 @@ function Queue:add(message)
   -- and every multi-read page nests its next read inside that callback.
   -- Not between a loss of the link and the end of its cleanup, which empties the cache (`cleaned`): until then
   -- it holds the answers from before, and this message is still there once the link is back.
+  -- Verification reads set `fresh` because their answer must come from the flight controller itself.
   local link = self.linkNow and self.linkNow() or nil
-  if message.command and not isWriteMessage(message) and (link == nil or link.cleaned) then
+  message.__cachedReadId = nil
+  if message.command and not message.fresh and not isWriteMessage(message) and (link == nil or link.cleaned) then
     local cache = getCache()
     local buf = cache and cache.get(message.command) or nil
     if buf then
       message.__cachedBuf = buf
+      message.__cachedReadId = link and link.id or nil
     end
   end
   -- Every message records who queued it. The queue is a single FIFO because the transmit side
@@ -349,7 +356,14 @@ function Queue:add(message)
   message.client = message.client or self.defaultClient
   message.__queuedOn = link
   message.__for = self.linkFor and self.linkFor(message) or nil
-  qpush(self.queue, message)
+  if inFront then finishTake(self) end
+  local q = self.queue
+  if inFront and qcount(q) > 0 then
+    q.data[q.first - 1] = message -- the slot first: until `first` is moved it is no part of the queue
+    q.first = q.first - 1
+  else
+    qpush(q, message)
+  end
   self.logf("trace", "queued cmd=%s rw=%s client=%s from=%s depth=%d",
     tostring(message.command),
     isWriteMessage(message) and "W" or "R",
@@ -373,130 +387,33 @@ end
 -- something is gone; a write is a change the pilot asked the flight controller to make, and it
 -- stays wanted whether or not anybody is still looking. Dropping one silently would report a
 -- save that never left the radio.
-function Queue:clear(clientId, opts)
-  finishTake(self)
-  finishDrop(self)
-  local handlers = {}
-  local keepWrites = type(opts) == "table" and opts.keepWrites == true
-  -- What was in flight and what was queued when the clear arrived, said BEFORE anything is
-  -- dropped. Read afterwards this is the difference between "the board never answered" and
-  -- "something else took the request away" -- and those two look identical from a page, which
-  -- is how a Save that was destroyed by a queue-wide clear once read as a Save that failed.
-  local depthBefore = qcount(self.queue)
-  local inFlight = self.currentMessage and self.currentMessage.command or nil
-
-  if clientId == nil then
-    if self.currentMessage and type(self.currentMessage.errorHandler) == "function" then
-      handlers[#handlers + 1] = { fn = self.currentMessage.errorHandler, msg = self.currentMessage }
-    end
-    if self.currentMessage and self.retryCount > 0 then keepCommandQuiet(self, self.currentMessage) end
-
-    while qcount(self.queue) > 0 do
-      local msg = qpop(self.queue)
-      if msg and type(msg.errorHandler) == "function" then
-        handlers[#handlers + 1] = { fn = msg.errorHandler, msg = msg }
-      end
-    end
-
-    qreset(self.queue)
-    self.currentMessage = nil
-    self.currentMessageStartTime = nil
-    self.lastTimeCommandSent = nil
-    self.retryCount = 0
-    self._nextMessageAt = 0
-    if self.common and self.common.clearTxBuf then
-      self.common.clearTxBuf()
-    end
-    if self.common and self.common.clearRxBuf then
-      self.common.clearRxBuf()
-    end
-  else
-    -- The message being transmitted is only abandoned when it is this client's. Its chunks are
-    -- dropped with it, or the next message would send what is left of them.
-    if self.currentMessage and self.currentMessage.client == clientId
-      and not (keepWrites and isWriteMessage(self.currentMessage)) then
-      if type(self.currentMessage.errorHandler) == "function" then
-        handlers[#handlers + 1] = { fn = self.currentMessage.errorHandler, msg = self.currentMessage }
-      end
-      if self.retryCount > 0 then keepCommandQuiet(self, self.currentMessage) end
-      self.currentMessage = nil
-      self.currentMessageStartTime = nil
-      self.lastTimeCommandSent = nil
-      self.retryCount = 0
-      if self.common and self.common.clearTxBuf then
-        self.common.clearTxBuf()
-      end
-      if self.common and self.common.clearRxBuf then
-        self.common.clearRxBuf()
-      end
-    end
-
-    local kept = newQueue(self.queue.owed)
-    while qcount(self.queue) > 0 do
-      local msg = qpop(self.queue)
-      if msg then
-        if msg.client == clientId and not (keepWrites and isWriteMessage(msg)) then
-          if type(msg.errorHandler) == "function" then
-            handlers[#handlers + 1] = { fn = msg.errorHandler, msg = msg }
-          end
-        else
-          qpush(kept, msg)
-        end
-      end
-    end
-    qreset(self.queue)
-    self.queue = kept
-  end
-
-  -- warn, not debug: a clear is never routine from the point of view of whatever was queued.
-  -- Every one of those handlers is somebody being told their request will not be answered.
-  --
-  -- Only when there was something to tell. tasks/msp/runtime.lua clears the queue on EVERY
-  -- tick while the model is armed, as the gate that keeps configuration traffic off the link
-  -- in flight, and that queue is empty on all but the first of those ticks. A line for each
-  -- of them is formatted at every debug level -- warn ranks above info, so lib/log.lua builds
-  -- the string and files it in the ring even at "off" -- and it lands in the widget's
-  -- foreground pass at the logic-tick rate for the whole flight. An empty clear abandons
-  -- nobody, so it has nothing to say.
-  if depthBefore > 0 or inFlight ~= nil then
-    self.logf("warn", "queue cleared client=%s keepWrites=%s inflight=%s depth=%d->%d dropped=%d",
-      clientId == nil and "ALL" or tostring(clientId), tostring(keepWrites),
-      inFlight and tostring(inFlight) or "-", depthBefore, qcount(self.queue), #handlers)
-  end
-
-  for i = 1, #handlers do
-    local ok, err = pcall(handlers[i].fn, handlers[i].msg, "cleared")
-    if not ok and isCpuLimitError(err) then
-      -- Stopped half way: it is told once more (tellOwed), as soon as processQueue is reached again, which can wait
-      -- for the link or for the model to be disarmed. The others are told now.
-      self.queue.owed = self.queue.owed or {}
-      self.queue.owed[#self.queue.owed + 1] = { msg = handlers[i].msg, reason = "cleared", calls = 1 }
-    end
-  end
-end
 
 -- Tells whoever queued a dropped message. One is struck off once its handler has come through: a pass stopped in
 -- between is gone on with by the next processQueue, and one stopped in a handler or right behind it calls that
 -- handler once more. `calls` is counted before the call, so no stop takes it back: a handler that is stopped both
--- times is given up, or the queue would stand still for it. No handler may call processQueue.
-local function tellOwed(self)
+-- times is given up, or the queue would stand still for it. No handler may call processQueue. `goOn`: a stop in a
+-- handler is not raised on, the others are told at once and that one by the next processQueue.
+local function tellOwed(self, goOn)
   finishDrop(self)
   local owed = self.queue.owed
-  while owed and owed[1] do
-    local entry = owed[1]
+  local at = 1
+  while owed and owed[at] do
+    local entry = owed[at]
     local msg, calls = entry.msg, entry.calls or 0
+    local again = false
     if calls < 2 and type(msg.errorHandler) == "function" then
       entry.calls = calls + 1
       local ok, err = pcall(msg.errorHandler, msg, entry.reason)
-      if not ok and calls == 0 and isCpuLimitError(err) then error(err, 0) end
+      again = not ok and calls == 0 and isCpuLimitError(err)
+      if again and not goOn then error(err, 0) end
     end
-    table.remove(owed, 1)
+    if again then at = at + 1 else table.remove(owed, at) end
   end
-  self.queue.owed = nil
+  if at == 1 then self.queue.owed = nil end
 end
 
 --- Drop every message `keep` does not answer true for, and then tell whoever queued them, in order.
-function Queue:dropUnless(keep, reason)
+local function drop(self, keep, reason, whole)
   finishTake(self)
   finishDrop(self)
   local dropped, owed = {}, {}
@@ -513,14 +430,54 @@ function Queue:dropUnless(keep, reason)
   -- One assignment, with the old queue untouched until then.
   self.queue = kept
   finishDrop(self)
-  self._nextMessageAt = 0
-  if self.common and self.common.clearTxBuf then self.common.clearTxBuf() end
-  if self.common and self.common.clearRxBuf then self.common.clearRxBuf() end
+  if whole then self._nextMessageAt = 0 end
+  -- The chunks of an abandoned message go with it, or the next message would send what is left of them.
+  if whole or current then
+    if self.common and self.common.clearTxBuf then self.common.clearTxBuf() end
+    if self.common and self.common.clearRxBuf then self.common.clearRxBuf() end
+  end
+  return dropped
+end
+
+function Queue:dropUnless(keep, reason)
+  local dropped = drop(self, keep, reason, true)
   if #dropped > 0 then
-    self.logf("warn", "dropped %d (%s), kept %d, first cmd=%s client=%s", #dropped, reason, qcount(kept),
+    self.logf("warn", "dropped %d (%s), kept %d, first cmd=%s client=%s", #dropped, reason, qcount(self.queue),
       tostring(dropped[1].command), tostring(dropped[1].client))
   end
   tellOwed(self)
+end
+
+function Queue:clear(clientId, opts)
+  local keepWrites = type(opts) == "table" and opts.keepWrites == true
+  -- What was in flight and what was queued when the clear arrived, said BEFORE anything is
+  -- dropped. Read afterwards this is the difference between "the board never answered" and
+  -- "something else took the request away" -- and those two look identical from a page, which
+  -- is how a Save that was destroyed by a queue-wide clear once read as a Save that failed.
+  local depthBefore = qcount(self.queue)
+  local inFlight = self.currentMessage and self.currentMessage.command or nil
+  local dropped = drop(self, function(msg)
+    return clientId ~= nil and (msg.client ~= clientId or keepWrites and isWriteMessage(msg))
+  end, "cleared", clientId == nil)
+
+  -- warn, not debug: a clear is never routine from the point of view of whatever was queued.
+  -- Every one of those handlers is somebody being told their request will not be answered.
+  --
+  -- Only when there was something to tell. tasks/msp/runtime.lua clears the queue on EVERY
+  -- tick while the model is armed, as the gate that keeps configuration traffic off the link
+  -- in flight, and that queue is empty on all but the first of those ticks. A line for each
+  -- of them is formatted at every debug level -- warn ranks above info, so lib/log.lua builds
+  -- the string and files it in the ring even at "off" -- and it lands in the widget's
+  -- foreground pass at the logic-tick rate for the whole flight. An empty clear abandons
+  -- nobody, so it has nothing to say.
+  if depthBefore > 0 or inFlight ~= nil then
+    self.logf("warn", "queue cleared client=%s keepWrites=%s inflight=%s depth=%d->%d dropped=%d",
+      clientId == nil and "ALL" or tostring(clientId), tostring(keepWrites),
+      inFlight and tostring(inFlight) or "-", depthBefore, qcount(self.queue), #dropped)
+  end
+  -- Whoever clears goes on where a handler is stopped. Stopped between two of them, the rest is told as soon as
+  -- processQueue is reached again, which can wait for the link or for the model to be disarmed.
+  pcall(tellOwed, self, true)
 end
 
 --- Drop what was queued before `link` became the link.
@@ -553,6 +510,19 @@ local function nextSlot(self)
   end
   self:dropUnless(function(msg) return self.meantFor(msg.__for) ~= false end, "withheld")
   return nil
+end
+
+--- Is this message still to be sent, answered or told of? One whose handler was stopped each time it was called is not.
+function Queue:holds(msg)
+  if self.currentMessage == msg then return true end
+  local q = self.queue
+  for i = q.first, q.last do
+    if q.data[i] == msg then return true end
+  end
+  for _, entry in ipairs(q.owed or EMPTY_PAYLOAD) do
+    if entry.msg == msg then return true end
+  end
+  return false
 end
 
 --- Is the queue held by a message that waits for the flight controller to say who it is? For the reads that
@@ -625,6 +595,18 @@ function Queue:cancel(clientId, requestId)
 end
 
 -- A message's `sendIf` (see the send below): true lets it go on, anything else withholds it.
+-- Record which board was identified when a page read was delivered. A cached reply
+-- carries the identity from the time it was queued, before a later UID can arrive.
+local function notePageRead(self, msg, cached)
+  if not self.notePageRead or msg.__pageVisit == nil or isWriteMessage(msg) then return end
+  local id = msg.__cachedReadId
+  if not cached then
+    local link = self.linkNow and self.linkNow() or nil
+    id = link and link.id or nil
+  end
+  self.notePageRead(msg, id)
+end
+
 local function sendAllowed(msg)
   local okIf, allowed = pcall(msg.sendIf, msg)
   if not okIf and isCpuLimitError(allowed) then error(allowed, 0) end
@@ -761,6 +743,7 @@ function Queue:processQueue(now)
     -- EdgeTX's instruction-limit stop is the exception: it is raised on, as before, so the message
     -- stays current and is handled again on a later pass.
     if type(msg.processReply) == "function" then
+      notePageRead(self, msg, true)
       local ok, herr = pcall(msg.processReply, msg, buf)
       if not ok then
         if isCpuLimitError(herr) then error(herr, 0) end
@@ -825,6 +808,7 @@ function Queue:processQueue(now)
           self.hex(msg.buf))
       end
       if type(msg.processReply) == "function" then
+        notePageRead(self, msg, false)
         local ok, herr = pcall(msg.processReply, msg, msg.buf)
         if not ok then
           if isCpuLimitError(herr) then error(herr, 0) end
@@ -908,6 +892,7 @@ function Queue:processQueue(now)
   -- up after its retries says the board refused it, not that the board never answered.
   if cmd == msg.command and err then
     self.errorReplySeen = true
+    msg.__errorReplies = (msg.__errorReplies or 0) + 1
   end
 
   if cmd == msg.command and err and msg.retryOnErrorReply == true then
@@ -923,7 +908,7 @@ function Queue:processQueue(now)
   -- count that has no relation to the transport's own maxRetries.
   local success = (cmd == msg.command and not err)
     or (cmd == msg.command and err and msg.completeOnErrorReplyAttempt and self.retryCount >= msg.completeOnErrorReplyAttempt)
-    or (msg.completeAfterAttempt and self.retryCount >= msg.completeAfterAttempt)
+    or (msg.completeAfterAttempt and msg.__sentAt and self.retryCount >= msg.completeAfterAttempt)
 
   if success then
     -- A message can complete with bytes of a later attempt still buffered (the reboot completes on
@@ -956,6 +941,7 @@ function Queue:processQueue(now)
       -- "this firmware has no such command" from "an answer in a layout I do not know" reads it
       -- here. Every other success path completes on a reply without the error flag.
       msg.__errorReply = err and true or false
+      notePageRead(self, msg, false)
       local ok, herr = pcall(msg.processReply, msg, msg.buf)
       if not ok then
         if isCpuLimitError(herr) then error(herr, 0) end
@@ -1020,7 +1006,13 @@ function Queue:processQueue(now)
       end
     end
     local payload = msg.payload or EMPTY_PAYLOAD
-    if msg.sendIf ~= nil then msg.__sendStarted = true end
+    msg.__sendStarted = true -- from here on it may be out, whatever `__sentAt` says where the pass is stopped
+    -- Counted before it is handed over. The other way round a stop in between leaves a request that goes out and is
+    -- not counted: it is sent once more, and the second answer is taken for that of the next request of its command.
+    local sentBefore, lastSentAt, startedAt = self.retryCount, self.lastTimeCommandSent, self.currentMessageStartTime
+    self.retryCount = sentBefore + 1
+    self.lastTimeCommandSent = now
+    self.currentMessageStartTime = now -- restart the timeout window for every retry
     local okSend = self.common and type(self.common.sendRequest) == "function"
       and self.common.sendRequest(msg.command, payload, { write = isWriteMessage(msg) })
     if okSend then
@@ -1039,9 +1031,6 @@ function Queue:processQueue(now)
         local cache = getCache()
         msg.__cacheKey = cache and cache.keyFor(msg.command) or false
       end
-      self.lastTimeCommandSent = now
-      self.currentMessageStartTime = now -- restart the timeout window for every retry
-      self.retryCount = self.retryCount + 1
       -- When this message FIRST went out, kept apart from currentMessageStartTime, which every
       -- retry resets. The reply line reports the distance from here, so a slow answer and a
       -- fast answer to a fourth attempt do not read alike.
@@ -1062,6 +1051,9 @@ function Queue:processQueue(now)
       if self.common and type(self.common.processTxQ) == "function" then
         self.common.processTxQ()
       end
+    else
+      self.retryCount, self.lastTimeCommandSent, self.currentMessageStartTime = sentBefore, lastSentAt, startedAt
+      if sentBefore == 0 then msg.__sendStarted = nil end
     end
   end
 
@@ -1082,6 +1074,9 @@ function Queue:processQueue(now)
     -- (writeHeld, above) is given up here as well once its reply window has passed, with the
     -- same two reasons.
     local reason = self.errorReplySeen and "refused" or "max_retries"
+    -- Not after a message that is sent only once: a single lost frame does not put the board in doubt.
+    if reason == "max_retries" and self.retryCount > 1 and self.noteUnanswered then self.noteUnanswered(msg) end
+    if self.notePageFailure and not isWriteMessage(msg) then self.notePageFailure(msg) end
     -- No answer in the window does not mean no answer.
     if self.retryCount > 0 then keepCommandQuiet(self, msg, now) end
     if type(msg.errorHandler) == "function" then

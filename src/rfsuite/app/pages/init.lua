@@ -286,6 +286,15 @@ local function loadPageModule(menuId)
   return module
 end
 
+-- The reader the pages share stays for the page that uses it. One still open holds its own reference;
+-- the next page loads it again from the chunk the tool keeps.
+local SHARED_RECORDS = { "record_reader" }
+local function releaseSharedRecords()
+  local modules = _G.rfsuite and _G.rfsuite.modules
+  if type(modules) ~= "table" then return end
+  for i = 1, #SHARED_RECORDS do modules[_G.rfsuite.paths.core .. "/lib/settings_core/" .. SHARED_RECORDS[i] .. ".lua"] = nil end
+end
+
 closePageModule = function(menuId, ctx)
   -- Special handling: dashboard settings page module is cached by file path
   local entry = entries[menuId]
@@ -298,6 +307,7 @@ closePageModule = function(menuId, ctx)
     if type(module) == "table" then
       closeHook(module, ctx)
       loadedByPagePath[fullPath] = nil
+      releaseSharedRecords()
       return true
     end
     return false
@@ -312,6 +322,7 @@ closePageModule = function(menuId, ctx)
   closeHook(module, ctx)
   loadedByMenuId[menuId] = nil
   removeFromCacheOrder(menuId)
+  releaseSharedRecords()
   return true
 end
 

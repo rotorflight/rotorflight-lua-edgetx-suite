@@ -13,11 +13,15 @@ end
 
 local sourceRoot = "src/rfsuite/"
 local queue, saved = { entries = {} }, {}
-function queue:add(entry) self.entries[#self.entries + 1] = entry end
+local state = { queue = queue, lastArmed = false, lastConnected = true,
+  link = { id = "board-a", up = true, cleaned = true }, values = { mcuId = "board-a" } }
+function queue:add(entry)
+  self.entries[#self.entries + 1] = entry
+end
 
+local readerWorld = dofile("bin/settings_core/reader_world.lua")
 local stubs = {
-  ["tasks/msp/runtime.lua"] = { getState = function() return { queue = queue } end },
-  ["tasks/msp/save_pipeline.lua"] = {
+  ["tasks/msp/save_pipeline.lua"] = { unstored = function() return false end,
     start = function(opts) saved[#saved + 1] = opts; return true end,
     takeResult = function() end,
   },
@@ -50,11 +54,12 @@ end
 -- A freshly opened page on a board that reports `api` and stores `provider`.
 local function open(api, provider)
   queue.entries = {}
-  _G.rfsuite = { session = { apiVersion = api }, palette = {}, paths = { core = "/SCRIPTS/RFSUITE/core" } }
-  local page = assert(loadfile(sourceRoot .. "app/pages/setup/gps/page.lua"))()
-  rowsByLabel(page)
-  queue.entries[1].processReply(nil, { 0x80, 0, 0, 0 })
-  queue.entries[2].processReply(nil, { provider, 0, 1, 1, 0, 0 })
+  _G.rfsuite = { session = { apiVersion = api, mcu_id = "board-a" }, palette = {}, paths = { core = "/SCRIPTS/RFSUITE/core" } }
+  stubs["tasks/msp/runtime.lua"] = readerWorld({ getState = function() return state end })
+  local page = assert(loadfile("bin/settings_core/page_host.lua"))()(assert(loadfile(sourceRoot .. "app/pages/setup/gps/page.lua"))())
+  page.wakeup({ requestRebuild = function() end })
+  queue.entries[1].processReply(queue.entries[1], { 0x80, 0, 0, 0 })
+  queue.entries[2].processReply(queue.entries[2], { provider, 0, 1, 1, 0, 0 })
   return page
 end
 
@@ -73,20 +78,25 @@ equal(listed(open("12.09", 4)), BASE .. " CRSF", "a flight controller storing CR
 local away = open("12.09", 4)
 equal(away.onSave({}), true, "save starts on the stored CRSF")
 saved[1].onSaved()
-saved[1].onDone({ status = "done" })
+saved[1].onDone({ status = "done", saved = true })
 _G.rfsuite.session.setup_gps = nil
 saved[1] = nil
+away.wakeup({ requestRebuild = function() end })
+queue.entries[3].processReply(queue.entries[3], { 0x80, 0, 0, 0 })
+queue.entries[4].processReply(queue.entries[4], { 4, 0, 0, 0, 0, 0 })
 local awayRow = rowsByLabel(away)["Protocol"]
 if #awayRow.values == 5 then awayRow.set(1) end
+equal(rowsByLabel(away)["Protocol"].get(), 1, "another protocol can be selected after the accepted read")
 equal(listed(away), BASE .. " CRSF", "a stored CRSF stays listed while another protocol is selected")
 
 -- Leaving the page ends the visit: opened again on a board that stores UBLOX, the list is short
 -- and shows that board's protocol.
 away.onClose()
 queue.entries = {}
-rowsByLabel(away)
-queue.entries[1].processReply(nil, { 0x80, 0, 0, 0 })
-queue.entries[2].processReply(nil, { 1, 0, 1, 1, 0, 0 })
+_G.rfsuite.session.setup_gps = nil
+away.wakeup({ requestRebuild = function() end })
+queue.entries[1].processReply(queue.entries[1], { 0x80, 0, 0, 0 })
+queue.entries[2].processReply(queue.entries[2], { 1, 0, 1, 1, 0, 0 })
 equal(listed(away), BASE, "the page opened again on another protocol does not offer CRSF")
 equal(rowsByLabel(away)["Protocol"].get(), 2, "the page opened again shows the protocol it has read")
 
@@ -94,8 +104,8 @@ equal(rowsByLabel(away)["Protocol"].get(), 2, "the page opened again shows the p
 -- too: Auto-config off and Auto-baud on, so neither the page's starting values nor zeros pass.
 local kept = open("12.09", 4)
 kept.onReload()
-queue.entries[3].processReply(nil, { 0x80, 0, 0, 0 })
-queue.entries[4].processReply(nil, { 4, 2, 0, 1, 1, 1 })
+queue.entries[3].processReply(queue.entries[3], { 0x80, 0, 0, 0 })
+queue.entries[4].processReply(queue.entries[4], { 4, 2, 0, 1, 1, 1 })
 equal(kept.onSave({}), true, "save starts on an unchanged CRSF")
 equal(table.concat(saved[1].steps[1].payload, " "), "4 2 0 1 1 1", "a save keeps the stored values of hidden settings")
 saved[1] = nil
@@ -123,6 +133,21 @@ equal(table.concat(saved[1].steps[1].payload, " "), "4 0 0 0 0 0", "save writes 
 local onFbus = rowsByLabel(open("12.09", 3))
 equal(onFbus["Protocol"].get(), 4, "a stored FBUS is the selection")
 equal(onFbus["Auto-baud"], nil, "FBUS hides Auto-baud")
+equal(onFbus["Auto-config"], nil, "FBUS hides Auto-config")
+
+-- Its hidden settings are kept as well, and choosing it on a u-blox board turns the two flags off.
+kept = open("12.09", 3)
+kept.onReload()
+queue.entries[3].processReply(queue.entries[3], { 0x80, 0, 0, 0 })
+queue.entries[4].processReply(queue.entries[4], { 3, 2, 0, 1, 1, 1 })
+saved[1] = nil
+equal(kept.onSave({}), true, "save starts on an unchanged FBUS")
+equal(table.concat(saved[1].steps[1].payload, " "), "3 2 0 1 1 1", "a save keeps the stored values of an FBUS")
+saved[1] = nil
+page = open("12.09", 1)
+rowsByLabel(page)["Protocol"].set(4)
+equal(page.onSave({}), true, "save starts after choosing FBUS")
+equal(table.concat(saved[1].steps[1].payload, " "), "3 0 0 0 0 0", "save writes FBUS, auto-config and auto-baud off")
 
 print(checks .. " checks, " .. failures .. " failures")
 os.exit(failures == 0 and 0 or 1)

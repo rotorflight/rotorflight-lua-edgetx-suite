@@ -12,43 +12,38 @@ end
 local Palette = _G.rfsuite and _G.rfsuite.palette or (_G.rfsuite and _G.rfsuite.require or loadModule)("ui/palette.lua")
 
 local Controls = nil
-local SavePipeline = nil
+local Reader = nil
 local Common = nil
 local MspRuntime = nil
-local EscSensorConfigApi = nil
-local LoadingOverlay = nil
 local ConfirmDialog = nil
 local ApiVersion = nil
 local EscSensorTrialApi = nil
 local Armed = nil
 local t = nil
 local buildSessionSignature
-local loadFromSession
+local FIELDS = { "protocol", "half_duplex", "pin_swap", "voltage_correction", "current_correction", "consumption_correction" }
+local RECORD = {
+  key = "setup_esc_motors_telemetry",
+  pageId = "setup_esc_motors_telemetry",
+  reads = { { api = "esc_sensor_config" } },
+  show = function(ui, record)
+    for _, key in ipairs(FIELDS) do ui.config[key] = record[key] or 0 end
+    local trial = ui.runtime.trial
+    trial.mustRead, trial.status, trial.state, trial.armedEpoch = false, nil, 0, nil
+  end,
+}
+
+local function newRuntime()
+  return { trial = { supported = nil, active = false, pending = false, cancelRequested = false, armedEpoch = nil, state = 0,
+    status = nil, nextPollAt = 0, generation = 0, mustRead = false } }
+end
 
 local ui = {
-  loaded = false,
   dirty = false,
   loading = false,
   progress = 0,
-  baseTitle = nil,
-  config = {
-    protocol = 0,
-    half_duplex = 0,
-    pin_swap = 0,
-    voltage_correction = 0,
-    current_correction = 0,
-    consumption_correction = 0
-  },
-  parsedCache = {},
-  runtime = {
-    readPending = false,
-    requestRebuild = nil,
-    lastSessionSignature = nil,
-    syncHeaderTitle = nil,
-    visitGeneration = 0,
-    trial = { supported = nil, active = false, pending = false, cancelRequested = false, armedEpoch = nil, state = 0,
-      status = nil, nextPollAt = 0, generation = 0, mustRead = false }
-  }
+  config = {},
+  runtime = newRuntime()
 }
 
 local function getSession()
@@ -58,10 +53,9 @@ end
 
 local function ensureDeps()
   if not Common then Common = loadModule("app/pages/settings/common.lua") end
+  if not Reader then Reader = (_G.rfsuite.require or loadModule)("lib/settings_core/record_reader.lua") end
   if not Controls then Controls = loadModule("ui/controls.lua") end
   if not MspRuntime then MspRuntime = loadModule("tasks/msp/runtime.lua") end
-  if not EscSensorConfigApi then EscSensorConfigApi = loadModule("tasks/msp/api/esc_sensor_config.lua") end
-  if not LoadingOverlay then LoadingOverlay = loadModule("ui/loading_overlay.lua") end
   if not ConfirmDialog then ConfirmDialog = loadModule("ui/confirm_dialog.lua") end
   if not ApiVersion then ApiVersion = loadModule("lib/api_version.lua") end
   if not EscSensorTrialApi then EscSensorTrialApi = loadModule("tasks/msp/api/esc_sensor_trial.lua") end
@@ -76,6 +70,7 @@ local function ensureDeps()
     end
   end
   if not t then t = Common and Common.pageT("setup_esc_motors") or nil end
+  if type(ui.runtime) ~= "table" then ui.runtime = newRuntime() end
 end
 
 local function trialBusy()
@@ -109,7 +104,6 @@ local function queueTrial(action, quiet)
   local generation = trial.generation
   local runtime = ui.runtime
   local armedEpoch = trial.armedEpoch
-  trial.pending = true
   local message = {
     command = EscSensorTrialApi.command,
     payload = EscSensorTrialApi.buildPayload(action),
@@ -157,10 +151,9 @@ local function queueTrial(action, quiet)
           current.status = "rejected"
         elseif result.state == 0 then
           if action == EscSensorTrialApi.ACTION_CANCEL then
-            current.status = "cancelled"
-            current.mustRead = true
             ui.dirty = false
-            loadFromSession()
+            RECORD.show(ui, ui.runtime.record)
+            current.status, current.mustRead = "cancelled", true
           elseif wasActive then
             current.status = "interrupted"
             current.mustRead = true
@@ -205,6 +198,7 @@ local function queueTrial(action, quiet)
     end
   }
   if action ~= EscSensorTrialApi.ACTION_POLL then message.maxRetries = 0 end
+  trial.message, trial.pending = message, true
   queue:add(message)
   return true
 end
@@ -263,228 +257,28 @@ buildSessionSignature = function()
   return session and session.signature or "1"
 end
 
-loadFromSession = function()
-  local session = getSession()
-  if not session or type(session.setup_esc_motors_telemetry) ~= "table" then return end
-  local cached = session.setup_esc_motors_telemetry
-  ui.config.protocol = tonumber(cached.protocol) or 0
-  ui.config.half_duplex = tonumber(cached.half_duplex) or 0
-  ui.config.pin_swap = tonumber(cached.pin_swap) or 0
-  ui.config.voltage_correction = tonumber(cached.voltage_correction) or 0
-  ui.config.current_correction = tonumber(cached.current_correction) or 0
-  ui.config.consumption_correction = tonumber(cached.consumption_correction) or 0
-  ui.parsedCache = cached.parsedCache or {}
-end
-
-local function queueTelemetryRead(isAutoReload)
-  if ui.runtime.readPending then return false, "read_pending" end
-  ui.runtime.readComplete = false
-  if not MspRuntime or not EscSensorConfigApi or type(MspRuntime.getState) ~= "function" then
-    return false, "msp_runtime_unavailable"
-  end
-
-  local mspState = MspRuntime.getState()
-  local queue = mspState and mspState.queue
-  if not queue or type(queue.add) ~= "function" then
-    return false, "msp_queue_unavailable"
-  end
-
-  local readValid = type(getSession()) == "table"
-  local runtime = ui.runtime
-  local generation = runtime.visitGeneration
-  ui.runtime.readPending = true
-  if not isAutoReload then
-    ui.loading = true
-    ui.progress = 0
-    if type(ui.runtime.requestRebuild) == "function" then
-      ui.runtime.requestRebuild()
-    end
-  end
-
-  queue:add({
-    command = EscSensorConfigApi.command,
-    simulatorResponse = EscSensorConfigApi.simulatorResponse,
-    processReply = function(self, buf)
-      if ui.runtime ~= runtime or runtime.visitGeneration ~= generation then return end
-      local parsed = EscSensorConfigApi.parse(buf)
-      if type(parsed) ~= "table" then return Common.failPageRead(ui) end
-      if parsed then
-        ui.config.protocol = parsed.protocol or 0
-        ui.config.half_duplex = parsed.half_duplex or 0
-        ui.config.pin_swap = parsed.pin_swap or 0
-        ui.config.voltage_correction = parsed.voltage_correction or 0
-        ui.config.current_correction = parsed.current_correction or 0
-        ui.config.consumption_correction = parsed.consumption_correction or 0
-
-        ui.parsedCache = parsed
-
-        local session = getSession()
-        if session then
-          session.setup_esc_motors_telemetry = {
-            protocol = ui.config.protocol,
-            half_duplex = ui.config.half_duplex,
-            pin_swap = ui.config.pin_swap,
-            voltage_correction = ui.config.voltage_correction,
-            current_correction = ui.config.current_correction,
-            consumption_correction = ui.config.consumption_correction,
-            parsedCache = ui.parsedCache
-          }
-        end
-      end
-
-      ui.runtime.readPending = false
-      ui.loading = false
-      ui.dirty = false
-      ui.progress = 100
-      ui.runtime.readComplete = readValid
-      ui.runtime.trial.mustRead = false
-      ui.runtime.trial.status = nil
-      ui.runtime.trial.state = 0
-      ui.runtime.trial.armedEpoch = nil
-      if type(ui.runtime.requestRebuild) == "function" then
-        ui.runtime.requestRebuild()
-      end
-    end,
-    errorHandler = function()
-      if ui.runtime ~= runtime or runtime.visitGeneration ~= generation then return end
-      readValid = false
-      ui.runtime.readPending = false
-      ui.loading = false
-      if type(ui.runtime.requestRebuild) == "function" then
-        ui.runtime.requestRebuild()
-      end
-    end
-  })
-
-  return true, nil
-end
-
-local function queueTelemetryWrite(requestRebuild)
-  if not SavePipeline then SavePipeline = loadModule("tasks/msp/save_pipeline.lua") end
-  if not SavePipeline or not EscSensorConfigApi then
-    return false, "msp_runtime_unavailable"
-  end
-
-  local writeData = {}
-  if ui.parsedCache then
-    for k, v in pairs(ui.parsedCache) do
-      writeData[k] = v
-    end
-  end
-
-  writeData.protocol = ui.config.protocol
-  writeData.half_duplex = ui.config.half_duplex
-  writeData.pin_swap = ui.config.pin_swap
-  writeData.voltage_correction = ui.config.voltage_correction
-  writeData.current_correction = ui.config.current_correction
-  writeData.consumption_correction = ui.config.consumption_correction
-
-  -- The chain that stood here cleared the dirty flag inside the REBOOT step's processReply --
-  -- which is the moment the restart was sent, not the moment the settings were stored, and the
-  -- board is at its least able to confirm anything. It is reported at the EEPROM
-  -- acknowledgement now, and everything after it belongs to the pipeline.
-  return SavePipeline.start({
-    pageId = "setup_esc_motors_telemetry",
-    steps = {
-      {
-        label = "MSP_SET_ESC_SENSOR_CONFIG",
-        command = EscSensorConfigApi.writeCommand,
-        payload = EscSensorConfigApi.buildWritePayload(writeData)
-      }
-    },
-    reboot = true,
-    invalidateSessionKeys = { "setup_esc_motors_telemetry" },
-    onSaved = function()
-      ui.dirty = false
-      local session = getSession()
-      if session then
-        session.esc4WayDetectedProto = ui.config.protocol
-      end
-    end,
-    onDone = function(result)
-      if result.status ~= "done" then
-        ui.dirty = true
-      end
-      if type(requestRebuild) == "function" then
-        requestRebuild()
-      end
-    end
-  })
-end
-
-local function ensureLoaded()
-  if ui.loaded then return end
-  -- A save whose overlay was dismissed finished without a screen. Its outcome was held back
-  -- rather than raised over whatever page the user went to; claim it now that this one is open.
-  if not SavePipeline then SavePipeline = loadModule("tasks/msp/save_pipeline.lua") end
-  if SavePipeline and type(SavePipeline.takeResult) == "function" then
-    SavePipeline.takeResult("setup_esc_motors_telemetry")
-  end
-
-  if not ui.runtime then
-    ui.runtime = {
-      readPending = false,
-      requestRebuild = nil,
-      lastSessionSignature = nil,
-      syncHeaderTitle = nil,
-      visitGeneration = 0,
-      trial = { supported = nil, active = false, pending = false, cancelRequested = false, armedEpoch = nil, state = 0,
-        status = nil, nextPollAt = 0, generation = 0, mustRead = false }
-    }
-  end
-
-  ui.config = {
-    protocol = 0,
-    half_duplex = 0,
-    pin_swap = 0,
-    voltage_correction = 0,
-    current_correction = 0,
-    consumption_correction = 0
-  }
-  ui.parsedCache = {}
-
-  loadFromSession()
-  ui.loaded = true
-  ui.dirty = false
-  ui.runtime.lastSessionSignature = buildSessionSignature()
-
-  local session = getSession()
-  local rawApiVersion = session and session.apiVersion
-  local isSupported = rawApiVersion and ApiVersion and ApiVersion.isAtLeast(rawApiVersion, {12, 0, 6})
-
-  if isSupported then
-    queueTelemetryRead(false)
-  else
-    ui.loading = false
-  end
-end
-
 function M.wakeup(ctx)
   ensureDeps()
-  ensureLoaded()
-
-  ui.runtime.requestRebuild = ctx and ctx.requestRebuild or nil
-
+  if not Reader then return end
   local signature = buildSessionSignature()
   if signature ~= ui.runtime.lastSessionSignature then
-    ui.runtime.visitGeneration = ui.runtime.visitGeneration + 1
-    ui.runtime.trial.generation = ui.runtime.trial.generation + 1
-    ui.runtime.trial.active = false
-    ui.runtime.trial.pending = false
-    ui.runtime.trial.mustRead = true
-    ui.runtime.trial.supported = nil
-    ui.runtime.trial.cancelRequested = false
-    ui.runtime.readPending = false
-    ui.runtime.lastSessionSignature = signature
-    ui.loaded = false
-    ensureLoaded()
+    -- Another board, or none: nothing the detection has said still holds.
+    local trial, old = newRuntime().trial, ui.runtime.trial
+    trial.generation, trial.mustRead = old.generation + 1, old.mustRead or trialBusy()
+    ui.runtime.trial, ui.runtime.lastSessionSignature = trial, signature
   end
-
+  Reader.wakeup(ui, RECORD, ctx and ctx.requestRebuild)
+  if ui.runtime.readPending or Reader.isSaving(RECORD) then return end
   local trial = ui.runtime.trial
   local session = getSession()
   local armedChanged = trial.armedEpoch ~= nil and Armed and Armed.changeCount
     and Armed.changeCount() ~= trial.armedEpoch
-  if trialBusy() and (armedChanged or not session or session.isConnected ~= true or session.fblConnected ~= true) then
+  -- Stopped before the request was queued, or in its answer each time: nothing comes for it any more.
+  local queue = trial.pending and MspRuntime.getState().queue
+  local lost = queue and not queue:holds(trial.message)
+  -- The question whether the flight controller can do it has started nothing: it is asked again below.
+  if lost and trial.supported == nil then lost, trial.pending = nil, false end
+  if trialBusy() and (lost or armedChanged or not session or session.isConnected ~= true or session.fblConnected ~= true) then
     trial.generation = trial.generation + 1
     trial.active = false
     trial.pending = false
@@ -516,24 +310,19 @@ local function trialStatusText(i18n, status)
 end
 
 function M.getHeaderActions()
-  local session = getSession()
-  local rawApiVersion = session and session.apiVersion
-  local isSupported = rawApiVersion and ApiVersion and ApiVersion.isAtLeast(rawApiVersion, {12, 0, 6})
+  local trial = ui.runtime and ui.runtime.trial
+  return { save = not trialBusy() and not (trial and trial.mustRead), reload = not trialBusy(), help = true, menu = true }
+end
 
-  return {
-    save = isSupported == true and not trialBusy() and not ui.runtime.trial.mustRead,
-    reload = isSupported == true and not trialBusy(),
-    help = true,
-    menu = true
-  }
+function M.getViewState(requestRebuild, i18n)
+  ensureDeps()
+  if not Reader then return "loading", 0 end
+  -- Asked before every build, and only looked up where it is shown.
+  return Reader.view(ui, RECORD, requestRebuild, function() return pageText(i18n, "loading_telemetry", "Loading telemetry configuration...") end,
+    function() return pageText(i18n, "title_telemetry", "Telemetry") end)
 end
 
 function M.build(ctx)
-  ensureDeps()
-  ensureLoaded()
-
-  ui.runtime.requestRebuild = ctx and ctx.requestRebuild or nil
-
   local children = ctx.children
   local x = ctx.x
   local y = ctx.y
@@ -541,20 +330,7 @@ function M.build(ctx)
   local h = ctx.h
   local i18n = ctx.i18n
 
-  if ui.loading then
-    local titleText = "@i18n(app.loading)@"
-    local msgText = pageText(i18n, "loading_telemetry", "Loading telemetry configuration...")
-    LoadingOverlay.append(children, {
-      x = x, y = y, w = w, h = h,
-      title = titleText,
-      message = msgText,
-      progress = ui.progress / 100
-    })
-    return
-  end
-
-  local displayTitle = ui.baseTitle or "Telemetry"
-  local title = pageText(i18n, "title_telemetry", displayTitle)
+  local title = pageText(i18n, "title_telemetry", "Telemetry")
   if type(ui.runtime.syncHeaderTitle) == "function" then
     ui.runtime.syncHeaderTitle(title, M.getHeaderActions())
   end
@@ -567,18 +343,6 @@ function M.build(ctx)
 
   local session = getSession()
   local rawApiVersion = session and session.apiVersion
-  local isSupported = rawApiVersion and ApiVersion and ApiVersion.isAtLeast(rawApiVersion, {12, 0, 6})
-
-  if not isSupported then
-    children[#children + 1] = {
-      type = "label",
-      x = x + 10, y = cursorY + 10,
-      text = "Unsupported API version",
-      color = Palette.accent,
-      font = MIDSIZE
-    }
-    return
-  end
 
   local hasPinSwap = ApiVersion.isAtLeast(rawApiVersion, {12, 0, 7})
   local hasCorrections = ApiVersion.isAtLeast(rawApiVersion, {12, 0, 8})
@@ -620,7 +384,10 @@ function M.build(ctx)
   if hasSrxl2 then appendProtocol("GOOSKY") end
 
   local proto = ui.config.protocol
-  local function fieldsActive() return not trialBusy() and not ui.runtime.trial.mustRead end
+  local visit, token = ui.runtime, ui.runtime.readToken
+  local function fieldsActive()
+    return Reader ~= nil and Reader.canEdit(ui, RECORD, visit, token) and not trialBusy() and not visit.trial.mustRead
+  end
   local openHelp = ctx.openHelp
   local function onRowHelp(text, label)
     if type(openHelp) == "function" and type(text) == "string" and text ~= "" then openHelp(text, label) end
@@ -634,6 +401,7 @@ function M.build(ctx)
     protocolOptions,
     proto,
     function(newVal)
+      if not fieldsActive() then return end
       local val = tonumber(newVal) or 0
       if ui.config.protocol ~= val then
         ui.config.protocol = val
@@ -659,6 +427,7 @@ function M.build(ctx)
     label,
     function() return ui.config.half_duplex ~= 0 end,
     function(nextBool)
+      if not fieldsActive() then return end
       ui.config.half_duplex = nextBool and 1 or 0
       ui.dirty = true
     end,
@@ -679,6 +448,7 @@ function M.build(ctx)
       label,
       function() return ui.config.pin_swap ~= 0 end,
       function(nextBool)
+        if not fieldsActive() then return end
         ui.config.pin_swap = nextBool and 1 or 0
         ui.dirty = true
       end,
@@ -709,6 +479,7 @@ function M.build(ctx)
         active = function() return proto ~= 0 and fieldsActive() end,
         get = function() return ui.config.voltage_correction end,
         set = function(v)
+          if not fieldsActive() then return end
           ui.config.voltage_correction = tonumber(v) or 0
           ui.dirty = true
         end
@@ -731,6 +502,7 @@ function M.build(ctx)
         active = function() return proto ~= 0 and fieldsActive() end,
         get = function() return ui.config.current_correction end,
         set = function(v)
+          if not fieldsActive() then return end
           ui.config.current_correction = tonumber(v) or 0
           ui.dirty = true
         end
@@ -753,6 +525,7 @@ function M.build(ctx)
         active = function() return proto ~= 0 and fieldsActive() end,
         get = function() return ui.config.consumption_correction end,
         set = function(v)
+          if not fieldsActive() then return end
           ui.config.consumption_correction = tonumber(v) or 0
           ui.dirty = true
         end
@@ -795,36 +568,21 @@ function M.build(ctx)
 end
 
 function M.canSave()
-  return ui.runtime ~= nil and ui.runtime.readComplete == true and not ui.runtime.readPending
-    and not trialBusy() and not ui.runtime.trial.mustRead
+  if not Reader or trialBusy() or ui.runtime.trial.mustRead then return false end
+  return Reader.canSave(ui, RECORD)
 end
 
-function M.onSave(ctx)
-  if not M.canSave() then return false, "loaded_data_missing" end
-  local ok, err = queueTelemetryWrite(ctx and ctx.requestRebuild)
-  if not ok then
-    if ctx and type(ctx.reportSave) == "function" then
-      ctx.reportSave({
-        title = pageText(ctx and ctx.i18n, "save_error_title", "Error"),
-        message = tostring(err or "MSP write failed")
-      })
-    end
-    return false
-  end
-  return true
+function M.onSave()
+  local ready, why = M.canSave()
+  if not ready then return false, why or "loaded_data_missing" end
+  local protocol = ui.config.protocol
+  return Reader.saveRecord(ui, RECORD, nil, true, function(session) session.esc4WayDetectedProto = protocol end)
 end
 
-function M.onReload(ctx)
+function M.onReload()
   if trialBusy() then return false end
-  local session = getSession()
-  if session then
-    ui.dirty = false
-    -- Ask again after the read: a capability poll that was lost does not hide the action for the
-    -- rest of the visit.
-    ui.runtime.trial.supported = nil
-    loadFromSession()
-    queueTelemetryRead(false)
-  end
+  -- Ask again after the read: a capability poll that was lost does not hide the action for the rest of the visit.
+  if Reader.reload(ui, RECORD) then ui.runtime.trial.supported = nil end
   return true
 end
 
@@ -838,7 +596,6 @@ end
 
 
 function M.onClose()
-  if ui.runtime then ui.runtime.visitGeneration = (ui.runtime.visitGeneration or 0) + 1 end
   if ui.runtime and ui.runtime.trial then
     ui.runtime.trial.generation = ui.runtime.trial.generation + 1
     ui.runtime.trial.active = false
@@ -851,10 +608,9 @@ function M.onClose()
     })
   end
   Controls = nil
+  Reader = nil
   Common = nil
   MspRuntime = nil
-  EscSensorConfigApi = nil
-  LoadingOverlay = nil
   ConfirmDialog = nil
   ApiVersion = nil
   EscSensorTrialApi = nil

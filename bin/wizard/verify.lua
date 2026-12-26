@@ -58,7 +58,16 @@ _G.rfsuite.utils = { loadScriptUncached = function(path, mode)
   return wrapped
 end }
 local q = { messages = {}, sent = {}, pending = nil }
-function q:add(m) self.messages[#self.messages + 1] = m end
+local link = {up = true, cleaned = true}
+local function linkNow()
+  link.id = _G.rfsuite.session.mcu_id
+  return link
+end
+function q:add(m)
+  m.__for = m.forLink or linkNow()
+  if not m.isWrite then m.__pageReadId = link.id end
+  self.messages[#self.messages + 1] = m
+end
 function q:clear(client)
   local keep = {}
   for _, m in ipairs(self.messages) do
@@ -66,7 +75,12 @@ function q:clear(client)
   end
   self.messages = keep
 end
-local runtime = { getState = function() return { queue = q } end, armedReading = function() return armed, true end }
+local runtime = { getState = function() return { queue = q, link = linkNow(), values = {mcuId = link.id}, lastConnected = _G.rfsuite.session.fblConnected == true, lastArmed = armed } end,
+  linkNow = linkNow, pageLink = linkNow, armedReading = function() return armed, true end }
+dofile("bin/settings_core/page_record_rule.lua")(runtime)
+runtime.pageIdentity = function()
+  return assert(loadfile(ROOT .. "tasks/msp/page_identity.lua"))().new(runtime, runtime.getState())
+end
 local originalLoadScript
 function loadScript(path)
   local relative = string.sub(path, #BASE + 1)
@@ -77,11 +91,12 @@ end
 local function u16(p,v) p[#p+1],p[#p+2] = v & 255,(v >> 8) & 255 end
 local modules = {}
 local function api(name) if not modules[name] then modules[name] = load("tasks/msp/api/" .. name .. ".lua") end; return modules[name] end
-local lockDisabled, statusServoCount, recordFault = true, 4, nil
+local lockDisabled, statusServoCount, recordFault, ignoreReboot = true, 4, nil, false
+local rebootRequired = false
 local function status()
   local values = { sensor_status = 3, pid_profile_count = 3, control_rate_profile_count = 3,
     motor_count = 2, servo_count = statusServoCount, current_pid_profile_index = 1, current_control_rate_profile_index = 2,
-    arming_disable_flags = lockDisabled and (1 << 16) or 0 }
+    arming_disable_flags = lockDisabled and (1 << 16) or 0, reboot_required = rebootRequired and 1 or 0 }
   local p = {}
   for _, f in ipairs(api("status").fields) do
     local n = f[2] == "U32" and 4 or f[2] == "U16" and 2 or 1
@@ -111,8 +126,14 @@ local defaultRx, rxSweep = fixtures[114], false
 local failCommand, legacy, legacyMixer = nil, false, false
 local function pump()
   local m = table.remove(q.messages,1); if not m then return end
+  if m.sendIf and not m.sendIf(m) then
+    if m.errorHandler then m.errorHandler(m, "withheld") end
+    return
+  end
   q.sent[#q.sent+1] = m
   if m.command==99 then lockDisabled=m.payload[1]==1;fixtures[101]=status() end
+  -- The arming block is held in the flight controller's RAM, so a restart ends it.
+  if m.command==68 and not ignoreReboot then lockDisabled,rebootRequired=false,false;fixtures[101]=status() end
   if m.command == failCommand or (legacy and m.command == 196 and #m.payload == 4) then
     if m.errorHandler then m.errorHandler(m,"error") end; return
   end
@@ -201,6 +222,16 @@ L.steps = { L.sensors,L.receiver,L.modeSwitches,L.profiles,L.rates,L.swash,L.ser
 local rawLabels = load(PATH .. "labels.lua")
 -- Settings drawn as switches; the label drawn just before a switch names it.
 local SETTING_SWITCHES = { geometryCorrection=true, bidirectionalDshot=true, rescueEnable=true, rescueFlip=true }
+-- The simulated board has the firmware's own servo values, and Servo type asks about them. A walk keeps them
+-- with Custom, the last entry.
+local function chooseServo(item)
+  if item.type ~= "choice" or type(item.set) ~= "function" or type(item.values) ~= "table" then return end
+  local first = item.values[1]
+  local swash = item.title == "@i18n(app.modules.helicopter_setup.cyclicServos)@" or item.title == L.cyclicServos
+  local tail = item.title == "@i18n(app.modules.helicopter_setup.tailServo)@" or item.title == L.tailServo
+  if type(first) ~= "string" or not (swash or tail) then return end
+  if first == "@i18n(app.modules.helicopter_setup.notSet)@" or first == L.notSet then item.set(#item.values) end
+end
 local function settingSwitch(children, item)
   for j, it in ipairs(children) do
     if it == item then
@@ -260,7 +291,8 @@ do
   check(steps[1].doneWhen() == false, "MENU another FC's record never marks a tile")
   session.helicopterSetupHistory = kept
 end
-local function beginWorld()
+-- With a menu, the wizard is opened the way the Suite opens it: a step entry, or Complete setup.
+local function beginWorld(ctx)
   q.messages,q.sent = {},{}
   local w = load(PATH .. "controller.lua").new(runtime,load(PATH .. "transport.lua"),H,L)
   w.i18n=i18n
@@ -268,7 +300,7 @@ local function beginWorld()
   w.scheme=SCHEME;w.palette=load("lib/color_schemes.lua").colors(SCHEME)
   w.newAttitudeView=load(PATH .. "attitude_view.lua").new
   w.newServoCard=load(PATH .. "servo_grid.lua").append
-  load(PATH .. "forms.lua").attach(w,load("lib/port_labels.lua"));load(PATH .. "workflow.lua").attach(w);load(PATH .. "navigation.lua").attach(w)
+  load(PATH .. "forms.lua").attach(w,load("lib/port_labels.lua"));load(PATH .. "workflow.lua").attach(w);load(PATH .. "navigation.lua").attach(w,ctx)
   load(PATH .. "esc_link.lua").attach(w,load("lib/esc_params.lua"),load("lib/esc_status.lua"))
   w.requestRebuild = function() w.rebuilds = (w.rebuilds or 0)+1 end
   -- Controller-only worlds have no telemetry poller: both packed FC state words are live.
@@ -749,6 +781,45 @@ check(next(w.holds)==nil,"leaving releases held state")
 for _,j in ipairs(w.bus.jobs) do check(not j.override,"leaving drops unsent override job") end
 local releases = {};for i=firstRelease,#q.sent do local m=q.sent[i];releases[m.command] = true end
 check(releases[193] and releases[191],"servo and mixer OFF acknowledged on leave")
+do
+  local cleanup = world()
+  cleanup:hold("servo",0,400)
+  cleanup:release()
+  local sentBefore, id = #q.sent, _G.rfsuite.session.mcu_id
+  check(cleanup:cleanupLeft()>0,"cleanup queued for the original board")
+  _G.rfsuite.session.mcu_id = id .. "-other"
+  for _=1,20 do pump() end
+  eq(#q.sent,sentBefore,"cleanup sends no OFF to another board")
+  check(cleanup.cleanupFailed and cleanup.needsRelease and cleanup:cleanupLeft()==0,"withheld cleanup remains owed")
+  _G.rfsuite.session.mcu_id = id
+end
+do
+  local trial = world()
+  local mod = api("esc_sensor_trial")
+  trial.bus.apis.esc_sensor_trial = mod
+  trial.trial = {api="esc_sensor_trial"}
+  local before = #q.sent
+  trial:stopTrial()
+  pump()
+  local sent = q.sent[before+1]
+  check(sent and sent.command==mod.command and sent.payload[1]==2,"trial cancellation reaches its controller")
+  trial.trial = {api="esc_sensor_trial"}
+  trial:stopTrial()
+  local id = _G.rfsuite.session.mcu_id
+  _G.rfsuite.session.mcu_id = id .. "-other"
+  pump()
+  eq(#q.sent,before+1,"trial cancellation is withheld from another controller")
+  _G.rfsuite.session.mcu_id = id
+  -- The link is back and has not been read yet: the end is refused, and the log says so.
+  local link, log, warned = linkNow(), trial.log, nil
+  link.cleaned = false
+  trial.log = function(_, level, fmt, ...) if level=="warn" then warned = string.format(fmt, ...) end end
+  trial.trial = {api="esc_sensor_trial"}
+  trial:stopTrial()
+  link.cleaned, trial.log = true, log
+  check(warned and string.find(warned,"esc_sensor_trial",1,true) and string.find(warned,"read_required",1,true),"a refused trial cancellation is logged")
+  check(not trial.needsRelease and trial.trial==nil,"and nothing is owed for it")
+end
 -- An API version of 12.10 without #541 must use persistent three-byte writes.
 legacy=true
 local old=world();check(not old.timed,"12.10 without timeouts is detected")
@@ -1257,6 +1328,7 @@ for _=1,5000 do
       if not pausedModelChoice then ticks=ticks+400;pausedModelChoice=true end
       measure("page input",function() item.set(true) end)
     end
+    if active then measure("page input",function() chooseServo(item) end) end
     if active and item.type=="choice" and item.set and
       (item.title==L.modelChecked or item.title=="@i18n(app.modules.helicopter_setup.modelChecked)@") and
       not pausedModelChoice then
@@ -1274,8 +1346,8 @@ for _=1,5000 do
       if shown and (key=="servoTestUp" or key=="answerUp" or caption==L.servoTestUp or caption==L.answerUp) then
         measure("page input",item.press)
       end
-      if key=="continue" or key=="nextStep" or key=="finish" or key=="completeSetup" or
-        caption==L.continue or caption==L.nextStep or caption==L.finish or caption==L.completeSetup then
+      if key=="continue" or (key=="nextStep" or key=="saveContinue") or key=="finish" or key=="completeSetup" or
+        caption==L.continue or caption==L.nextStep or caption==L.saveContinue or caption==L.finish or caption==L.completeSetup then
         measure("page input",item.press)
       end
     end
@@ -1328,8 +1400,8 @@ do
         if not paused then ticks=ticks+400;paused=true end
         item.press()
       end
-      if active and item.press and (key=="continue" or key=="nextStep" or key=="completeSetup" or
-        caption==L.continue or caption==L.nextStep or caption==L.completeSetup) then
+      if active and item.press and (key=="continue" or (key=="nextStep" or key=="saveContinue") or key=="completeSetup" or
+        caption==L.continue or caption==L.nextStep or caption==L.saveContinue or caption==L.completeSetup) then
         presses=presses+1;item.press();break
       end
     end
@@ -1374,7 +1446,7 @@ do
         if not gpaused then ticks=ticks+400;gpaused=true end
         item.press()
       end
-      if active and item.press and (key=="continue" or key=="nextStep" or key=="completeSetup") then
+      if active and item.press and (key=="continue" or (key=="nextStep" or key=="saveContinue") or key=="completeSetup") then
         presses=presses+1;item.press();break
       end
     end
@@ -1497,12 +1569,15 @@ local function contractWorld()
 end
 local contractCases=assert(loadfile("bin/wizard/contracts.lua"))()({
   world=contractWorld,load=load,H=H,L=L,q=q,check=check,eq=eq,pump=pump,measure=measure,api=api,stepNames=steps,
-  settingSwitch=settingSwitch,
+  settingSwitch=settingSwitch,chooseServo=chooseServo,
   fixtures=fixtures,advance=function(value) ticks=ticks+value end,
   beginWorld=beginWorld,mutation=mutation,
   setServoCount=function(count) statusServoCount=count end,
+  setRebootRequired=function(value) rebootRequired=value;fixtures[101]=status() end,
   setLegacyMixer=function(value) legacyMixer=value end,
   setFailCommand=function(value) failCommand=value end,
+  ignoreReboot=function(value) ignoreReboot=value end,
+  lock=function(value) lockDisabled=value;fixtures[101]=status() end,
   setRecordFault=function(value) recordFault=value end,
   view=view,diagrams=diagrams,resolve=resolve
 })
@@ -1752,7 +1827,7 @@ do
     return lw, c
   end
   local function protocolRow(lw)
-    local cards = load(PATH .. "steps/escTelemetry.lua")(lw)
+    local cards = { load(PATH .. "steps/motor.lua")(lw)[2] }
     for _, card in ipairs(cards) do
       for _, row in ipairs(card.rows or {}) do
         if row.label == L.protocol and row.set then return row end

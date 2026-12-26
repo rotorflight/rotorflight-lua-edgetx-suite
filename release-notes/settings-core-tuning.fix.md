@@ -1,0 +1,4 @@
+- **The Flight Tuning pages use the shared core for their settings**: the flight controller is asked for its active profile before a page reads its settings and behind them, and again while it saves. When the profile was switched on the transmitter meanwhile, with or without a profile sensor, the save is refused instead of putting the old profile's values into the new one. A page that could not be read says so. *Copy Profiles* and *Select Profile* use the shared save.
+- **A failed *Copy Profiles* or *Select Profile* is reported**.
+- **Tune Advisor shows the flight controller's statistics again when *Clear* could not be sent**.
+- **Tune Advisor asks for the active profiles behind its records too**, and does not start from records of another profile.

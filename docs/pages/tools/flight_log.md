@@ -65,7 +65,9 @@ its number of flights and its total time.
 ## Settings
 
 *Write a flight log* is what switches the log on. *Flights* and *Models* only read what has been
-written; *Batteries* also edits the pack registry, whether the log is on or off.
+written; *Batteries* also edits the pack registry, whether the log is on or off. These settings are
+the radio's own: if those could not be read from the SD card, Save is refused with that reason, and
+the change has to be made again after closing and opening the tool.
 
 | Setting | What it does |
 | --- | --- |
@@ -87,9 +89,13 @@ Which pack is on the craft is not chosen on this page but on the dashboard widge
 is marked again the next time the craft is connected; the flight's line records it, and a pack's
 first flight of a session counts one cycle against it. Without the dashboard widget there is no
 way to pick a pack: the model's flights are then logged against the pack last chosen for it, or
-with the battery column empty where none ever was. A pack picked while the model's settings could not
-be read from the card is not kept for the model, and a flight can then be logged against the pack chosen before, until the
-model is connected again with its settings read.
+with the battery column empty where none ever was. If the card refuses a deliberate pick, the
+choice can still name the next flight on that same identified connection, including *NO BATTERY*.
+Choose the pack again when the settings can be read to keep it for later flights. A newer stored
+choice that conflicts with the accepted value at the press wins, and other settings changed while
+the profile is being written are preserved. A replaced connection or a later flight cannot reuse
+the refused choice. A board that never provides an identity can still name flights on the current
+uninterrupted connection.
 
 *New battery* opens the editor, which takes the whole screen until *Save* or *Cancel* — the tabs
 are not drawn while it is open, because one press on a tab would discard what has been typed.
@@ -101,7 +107,7 @@ and *Delete*. Deleting asks first.
 
 | Field | What it holds |
 | --- | --- |
-| Id | The name the flight's line and the model's own choice refer to the pack by. Letters, digits, `_` and `-`; anything else is dropped. It has to be unique in the registry; a new pack is offered the lowest positive number used by neither the registry nor any logged flight. |
+| Id | The name the flight's line and the model's own choice refer to the pack by. Letters, digits, `_` and `-`; anything else is dropped. You can enter an unused id yourself. A new pack is offered the lowest positive number used by neither the registry, its retired ids nor any flight read from the log. |
 | Name | What the pack is called on the page and in the flight list. Up to 24 characters. |
 | Capacity | The pack's capacity in whole mAh, as on the Battery page. `0` means it is not recorded and the field is left out of the file. |
 | Cells | The pack's cell count, 1 to 24. Only used to find the pack's battery profile on a flight controller that keeps a cell count per profile (see *The battery profile* below). `0` means it is not recorded and the field is left out of the file. |
@@ -109,15 +115,17 @@ and *Delete*. Deleting asks first.
 | Cycles | How many charges the pack has seen. It is counted up by flying, and is editable here for a pack that was already in use before it was entered. |
 | Models | The craft this pack is offered for. The models are listed at the end of the form, below *Cycles*. *All models* (the default) offers it for every model; otherwise only for the models switched on. The list holds every model the radio knows of: those with logged flights, the connected craft, and every flight controller [whose name is recorded on the card](../../reference/configuration-files.md). A model never connected or flown here is not listed yet. A name containing a comma or a semicolon is not listed because the file uses both as separators. An older entry naming a model the radio does not know is kept and shown switched on. |
 
-A new pack's suggested id skips every id that a flight read from the log still names, so it does
-not reuse a deleted pack's id; a flight in a part of the log the card fails to read is not counted.
-The editor becomes available once the flight log has finished loading. Typing a deleted pack's
-id by hand is allowed when creating a pack or changing its id: saving shows a notice with the
-number of its logged flights that now count under this pack, including in the flight list and
-the pack's flight count.
+A pack deleted or renamed in the editor permanently reserves its former id in the registry,
+including a pack that has never flown. The editor refuses a new pack or a rename to a reserved
+id or an id named by existing logged flights. An unused id can still be entered by hand, and an
+existing pack can still be edited under its current id. The editor becomes available once the
+flight log has finished loading. A flight in a part of the log the card fails to read is not
+counted; a pack deleted before the registry kept retirement markers cannot be reconstructed if
+its id is absent from both the registry and the history.
 
 Renaming a pack's id, or deleting it, takes the pack chosen for the connected model with it: the
-choice follows the new id, or is cleared.
+choice follows the new id, or is cleared. Previous logged flights retain the id with which they
+were recorded.
 
 ## The prompt on connect
 
@@ -197,8 +205,12 @@ and the next connection reads it again.
 
 The write is `MSP_SET_BATTERY_PROFILE` followed by the EEPROM write that makes the board apply
 and broadcast the change — the same pair the dashboard's *BATTERY PROFILE* buttons send. It is
+preceded by an identity check against the accepted battery configuration read, and EEPROM is sent
+only when the profile write is acknowledged. While another save is running it waits for that one, up
+to 30 seconds. It is
 **refused while the model is armed**, and it is skipped when the board reported that profile on
-connecting and no profile has been written since — by a pick or by the *BATTERY PROFILE*
+connecting, both the accepted configuration and profile reads still belong to the controller, and
+no profile has been written since — by a pick or by the *BATTERY PROFILE*
 buttons, and then the pack is recorded at once. The log says which of those happened, under the tag `rfsuite.battery_pick`.
 
 ## What a line holds
@@ -258,8 +270,13 @@ opened on a computer as well as here; editing a line on the card changes what th
 leaves the rest of the file alone.
 
 The battery registry beside it is the same kind of file, one pack per line, and it is meant to be
-kept by hand as readily as from the editor: an edit made here rewrites the one line it changes and
-leaves comments, unknown fields and the rest of the file exactly as they were.
+kept by hand as readily as from the editor: an edit made here rewrites the affected line and
+leaves unrelated comments, unknown fields and the rest of the file exactly as they were. A pack
+deleted or renamed in the editor leaves a `# retired-id=<id>` comment in that same atomic edit.
+The comment reserves the old id without showing a pack. Keep these records when editing or
+copying the registry; a synchronizer must preserve them on both sides to extend that protection
+to multiple radios. A registry line restored alongside a matching retirement marker cannot be
+selected or counted.
 
 Every edit writes the new file beside the old one first and keeps the previous version as
 `batteries.cfg.bak`. Where the radio loses power in the middle of a save, the registry can be left
@@ -272,7 +289,7 @@ that deleting `batteries.cfg` on a computer to start an empty registry brings ba
 A pack can leave the registry without this page knowing which models had it chosen: deleted or
 given a new id in the file itself, or on this page while another model is connected. So the pack a
 flight is about to be logged against is looked up in the registry at the disarm first. Where no
-pack carries that id any more, the flight's line is written with its battery column empty, no
+active pack carries that id any more, the flight's line is written with its battery column empty, no
 cycle is counted, the log names the id at warning level, and the model's choice of that pack is
 cleared, so its later flights are not logged against an id that names nothing. Where the link was
 lost during the flight, the choice is cleared on the card at the next logged flight that ends with

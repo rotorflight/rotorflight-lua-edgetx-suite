@@ -32,6 +32,7 @@ read, not firmware reset defaults.
 - The flight controller stores each point in half-percent steps, and this page shows whole percent.
   A point set to a half percent elsewhere, in the Rotorflight Configurator for example, is shown
   rounded, and a save leaves it as it is unless that point is changed here.
+- Save requires the complete governor record. If the controller identifies itself after the page was read, read the record again before saving.
 - **Save restarts the flight controller when it changes a value** on this page, because the
   firmware hands the governor these settings only at start-up; a save that changes nothing does
   not restart it. See [Saving configuration](../../../reference/saving.md).

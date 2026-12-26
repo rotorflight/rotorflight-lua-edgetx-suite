@@ -463,12 +463,12 @@ function M.new(def)
   -- The leave question's Save and the last card's save arrive here.
   function page.onSave(ctx)
     if not w.step then return false end
-    local called, ok, err, reported = pcall(w.step.save, ctx)
+    local called, ok, err, store = pcall(w.step.save, ctx)
     if not called then
       -- Stopped halfway (the CPU limit), which the radio raises once and then lets the rest of the call
       -- run. Asking the step has it take back now what was not written; a step with nothing left to
       -- save was stopped after its write was done.
-      err, reported = ok, false
+      err, store = ok, nil
       ok = not w.step.dirty()
     end
     if ok then
@@ -476,16 +476,10 @@ function M.new(def)
       -- What is written is written: a way on that is stopped (the CPU limit) is no failed save. The
       -- pilot then stays on the card, with nothing unsaved, and presses again.
       if ctx and type(ctx.onSaved) == "function" then pcall(ctx.onSaved) end
-      return true
+      return true, "saved"
     end
     log("warn", "step " .. tostring(w.index) .. " not written: " .. tostring(err))
-    -- A page of the step that already said why is not overwritten by a general message.
-    if not reported and ctx and type(ctx.reportSave) == "function" then
-      ensureDeps()
-      ctx.reportSave({ title = t(ctx.i18n, "save_error_title", "Error"),
-        message = t(ctx.i18n, "save_error_message", "Save failed") .. ": " .. Common.saveFailureReason(ctx.i18n, err, false) })
-    end
-    return false
+    return false, err or "write", store or "radio"
   end
 
   function page.hasUnsavedChanges()

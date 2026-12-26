@@ -2,6 +2,8 @@
 
 local Api = {
   command = 77,
+  minimum = 3,
+  complete = function(buf) return #buf % 3 == 0 end, -- three bytes a channel
   writeCommand = 78
 }
 

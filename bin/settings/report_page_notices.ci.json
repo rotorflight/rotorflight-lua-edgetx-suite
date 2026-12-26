@@ -1,0 +1,8 @@
+{
+  "id": "page-notices-report",
+  "name": "Pages that draw their own loading view or save notice",
+  "commands": [
+    "python3 bin/settings/report_page_notices.py --self-test",
+    "python3 bin/settings/report_page_notices.py"
+  ]
+}

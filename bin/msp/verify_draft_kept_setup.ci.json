@@ -1,0 +1,7 @@
+{
+  "id": "draft-kept-setup",
+  "name": "Unsaved changes survive a short link loss, Setup",
+  "commands": [
+    "lua5.3 bin/msp/verify_draft_kept_setup.lua"
+  ]
+}
