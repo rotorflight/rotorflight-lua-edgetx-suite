@@ -1,7 +1,8 @@
 -- A theme is loaded on the dashboard's logic ticks: its module on one, its tile choices and readings on a later one. EdgeTX
 -- stops a call at its instruction limit wherever that falls. Stopped at any point of the calls that load a theme, the radio
 -- just switched on or the theme changed in the settings, the dashboard has the same theme with the same tiles and readings a
--- while later as one that was not stopped. A fault that stays costs a theme its readings, and not the pilot his dashboard.
+-- while later as one that was not stopped. A load that is stopped every time is tried three times, one with a fault once, and a
+-- screen stands with the theme all the same.
 --   lua5.3 bin/dashboard/verify_theme_load_stopped.lua [<instructions between two stops> [--verbose]]
 -- The limit is raised once in a call, the innermost pcall takes it, and the rest of the call runs on; the stops here do the same.
 local STRIDE = tonumber(arg and arg[1]) or 307
@@ -73,7 +74,7 @@ end
 
 local pcall = pcall
 --- Switch the radio on with `theme`, change to `other` in refresh CHANGE_AT, and stop refresh `inCall` at its instruction
---- `stopAt`. `fault` raises in every second half. Answers the picture, the cost of that refresh, and where it was stopped.
+--- `stopAt`. `fault.text` is raised in every second half. Answers the picture, the cost of that refresh, and where it was stopped.
 local function run(theme, other, inCall, stopAt, fault)
   local clock = powerOn(theme)
   _G.print = function() end
@@ -83,7 +84,8 @@ local function run(theme, other, inCall, stopAt, fault)
     local Derived = _G.rfsuite.require("widgets/dashboard/derived.lua")
     local build = Derived.build
     Derived.build = function(...)
-      if string.find(debug.traceback("", 2), "finishThemeLoad", 1, true) then fault.raised = fault.raised + 1; error("a fault", 0) end
+      -- The snapshot of the second half, and not one of the reads behind it.
+      if (widget.createdLater or widget)._themeSourcesTries ~= nil then fault.raised = fault.raised + 1; error(fault.text, 0) end
       return build(...)
     end
   end
@@ -150,12 +152,13 @@ for _, case in ipairs(CASES) do
     check(bad == 0, string.format("%s: %d stops, %d leave another dashboard%s", name, stops, bad, first and ("; first " .. first) or ""))
     say(string.format("%s: %d stops in %d refreshes, %d leave another dashboard", name, stops, WATCHED, bad))
   end
-  -- A fault that comes every time: the third try is the last, and a screen stands with the theme all the same.
-  local fault = { raised = 0 }
-  local got = run(case[1], false, nil, nil, fault)
-  check(fault.raised >= 1 and fault.raised <= 3, case[1] .. ": a second half that always fails is tried three times at most, " .. fault.raised)
-  check(string.find(got, "theme system/" .. case[1] .. " true", 1, true) and string.find(got, "a screen stands true", 1, true),
-    case[1] .. ": and leaves a dashboard with its theme")
+  for text, times in pairs({ ["CPU limit"] = 3, ["a fault"] = 1 }) do
+    local fault = { raised = 0, text = text }
+    local got = run(case[1], false, nil, nil, fault)
+    check(fault.raised == times, string.format("%s: a second half that always ends in '%s' is run %d times, wanted %d", case[1], text, fault.raised, times))
+    check(string.find(got, "theme system/" .. case[1] .. " true", 1, true) and string.find(got, "a screen stands true", 1, true),
+      case[1] .. ": and leaves a dashboard with its theme")
+  end
 end
 
 -- The choices are laid over the theme's tiles in the second half. Run twice they give the tiles they gave once.

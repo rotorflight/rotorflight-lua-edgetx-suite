@@ -5119,8 +5119,8 @@ function Runtime.new(zone, options)
     self._themeReloadPending = nil
     self._themeSourcesPending = nil
     -- Counted while the load runs and taken back where it ends. Left standing it says that this one was cut off on the way,
-    -- by the radio's instruction limit or by a fault, and the next tick loads again: whatever the theme and its path say by
-    -- then, they may belong to two different loads. Three times in a row at most.
+    -- and the next tick loads again: whatever the theme and its path say by then, they may belong to two different loads.
+    -- Three times in a row at most, and only after a stop at the radio's instruction limit (performBackgroundWork).
     local tries = self._themeLoadTries or 0
     self._themeLoadTries, self._themeSourcesTries = (tries < 3 and tries or 0) + 1, nil
     -- The wait for this link's UID read (see the pass below) holds for every caller, the
@@ -5699,16 +5699,22 @@ function Runtime.new(zone, options)
       -- by the rule the announcements follow above: it waits one tick where this tick reads and the
       -- next will not. Where every tick reads (ticks half a second or more apart) it runs beside the
       -- read rather than wait without end.
+      local ok, err = true, nil
       if wantReload then
-        reloadActiveTheme(self, true)
+        ok, err = pcall(reloadActiveTheme, self, true)
       elseif self._themeSourcesPending and not (readThisPass and closeTicks) then
-        -- The mark goes behind the work, so a half that is cut off runs again on the next tick; before the third try, so a
-        -- fault that stays leaves a dashboard without its readings and not none.
+        -- The mark goes behind the work, so a half that is stopped runs again on the next tick; before the third try, so one
+        -- that is stopped each time leaves a dashboard without its readings and not none.
         local config = self._themeSourcesPending
         self._themeSourcesTries = (self._themeSourcesTries or 0) + 1
         if self._themeSourcesTries >= 3 then self._themeSourcesPending = nil end
-        finishThemeLoad(self, config)
-        self._themeSourcesPending, self._themeSourcesTries = nil, nil
+        ok, err = pcall(finishThemeLoad, self, config)
+        if ok then self._themeSourcesPending, self._themeSourcesTries = nil, nil end
+      end
+      if not ok then
+        -- A fault is no stop: it lies in the theme and would only come again, so nothing is tried a second time for it.
+        if not isCpuLimitError(err) then self._themeLoadTries, self._themeSourcesPending, self._themeSourcesTries = nil, nil, nil end
+        error(err, 0)
       end
     end
     
