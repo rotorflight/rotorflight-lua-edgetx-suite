@@ -28,11 +28,16 @@ on fewer jobs than MIN_JOBS, and on a test script under bin/ that has no metadat
 and that no workflow names. A script that is deliberately not a CI job goes in
 NOT_CI_JOBS, with the reason.
 
+GitHub makes at most 256 jobs from one matrix. From a larger one it makes none, and
+only the workflow run says so: the pull request shows no red check. So the jobs are
+dealt out to PARTS matrices, each run by a job of its own in checks.yml, and the
+reader goes red when they no longer fit or when checks.yml does not run every part.
+
 Commands:
 
     python bin/ci/test_jobs.py --self-test      prove the reader can go red
     python bin/ci/test_jobs.py                  print the jobs as JSON
-    python bin/ci/test_jobs.py --github-output  write the job matrix to $GITHUB_OUTPUT
+    python bin/ci/test_jobs.py --github-output  write matrix_1 to matrix_<PARTS> to $GITHUB_OUTPUT
 """
 
 import json
@@ -60,6 +65,15 @@ WORKFLOW_PATH = re.compile(r"(?m)^[ \t]*(?:-[ \t]+)?(?:run:[ \t]+)?(?:lua5\.3|py
 # A floor, not a count: it stays put when a test script is added, and only has to be
 # raised by hand to tighten it. It catches a search that quietly finds too little.
 MIN_JOBS = 75
+
+# How many matrices the jobs are dealt out to, and what GitHub makes from one at most
+# (docs.github.com, Actions limits, "Job Matrix"). One more part is this number plus, in
+# checks.yml, one more output, one more job and its name in the needs of the last one.
+PARTS = 2
+MAX_PER_MATRIX = 256
+
+# The line that makes tests-ran red, as it stands in checks.yml.
+LAST_JOB_RUNS = """        run: for r in ${{ join(needs.*.result, ' ') }}; do test "$r" = success; done"""
 
 # Test scripts that are deliberately not CI jobs: path -> why.
 NOT_CI_JOBS = {}
@@ -175,14 +189,53 @@ def check_complete(root, jobs, not_ci_jobs=None):
                            % ", ".join(lost))
 
 
+def check_fits(jobs, parts=PARTS, limit=MAX_PER_MATRIX):
+    """Refuse more jobs than the matrices hold: GitHub would make none of them."""
+    if len(jobs) > parts * limit:
+        raise RegisterError("%d test jobs, but %d matrices of %d hold %d: raise PARTS and add the part to checks.yml"
+                           % (len(jobs), parts, limit, parts * limit))
+
+
+def check_parts_run(text, parts=PARTS):
+    """Refuse a checks.yml that does not run every part exactly once, or whose last job does not wait for all."""
+    blocks = re.split(r"(?m)^  ([\w-]+):[ \t]*\n", text)
+    jobs = dict(zip(blocks[1::2], blocks[2::2]))
+    runs = {}
+    for key, body in jobs.items():
+        for n in re.findall(r"(?m)^      matrix: \$\{\{ fromJson\(needs\.test-discover\.outputs\.matrix_(\d+)\) \}\}$", body):
+            runs.setdefault(int(n), []).append(key)
+    outputs = [int(a) for a, b in re.findall(
+        r"(?m)^      matrix_(\d+): \$\{\{ steps\.discover\.outputs\.matrix_(\d+) \}\}$", jobs.get("test-discover", ""))
+        if a == b]
+    wanted = list(range(1, parts + 1))
+    if sorted(outputs) != wanted:
+        raise RegisterError("checks.yml: test-discover hands on the parts %s, expected %s" % (sorted(outputs), wanted))
+    if sorted(runs) != wanted or any(len(keys) != 1 for keys in runs.values()):
+        raise RegisterError("checks.yml: the test jobs run the parts %s, expected each of %s once"
+                           % (sorted(n for n, keys in runs.items() for _ in keys), wanted))
+    # The parts differ in their number only, so a test runs the same way in each.
+    shapes = {re.sub(r"(?m)^\s*(#.*)?\n", "", re.sub(r"matrix_\d+", "matrix_N", jobs[keys[0]])) for keys in runs.values()}
+    if len(shapes) != 1:
+        raise RegisterError("checks.yml: the test jobs differ in more than the number of their part")
+    last = jobs.get("tests-ran", "")
+    if not re.search(r"(?m)^    if: \$\{\{ always\(\) \}\}$", last) or LAST_JOB_RUNS not in last.splitlines():
+        raise RegisterError("checks.yml: tests-ran must run always() and look at the result of each job it needs")
+    needs = re.search(r"(?m)^    needs: \[([^\]]*)\]$", last)
+    waits = {key.strip() for key in needs.group(1).split(",")} if needs else set()
+    missing = sorted(({"test-discover"} | {keys[0] for keys in runs.values()}) - waits)
+    if missing:
+        raise RegisterError("checks.yml: tests-ran does not wait for %s" % ", ".join(missing))
+
+
 def load_register(root, min_jobs=None, not_ci_jobs=None):
-    """The jobs of a tree, refused if the search found too little."""
+    """The jobs of a tree, refused if the search found too little or more than the matrices hold."""
     min_jobs = MIN_JOBS if min_jobs is None else min_jobs
     jobs = discover(root)
     if not jobs:
         raise RegisterError("no `.ci.json` found under bin/")
     if len(jobs) < min_jobs:
         raise RegisterError("%d test jobs found, expected at least %d" % (len(jobs), min_jobs))
+    check_fits(jobs)
     check_complete(root, jobs, not_ci_jobs)
     return jobs
 
@@ -198,6 +251,11 @@ def matrix_for(jobs):
     bare list, and then the test job never starts.
     """
     return {"include": [entry(j) for j in jobs]}
+
+
+def parts_of(jobs, parts=PARTS):
+    """The jobs dealt out in turn, so that no part is empty: GitHub refuses an empty matrix as well."""
+    return [jobs[i::parts] for i in range(parts)]
 
 
 def _write(path, data):
@@ -326,6 +384,48 @@ def self_test():
            matrix["include"][0]["run"] == "\n".join(_VALID["commands"]))
     report("a step that names no text gets the default", matrix["include"][0]["step"] == DEFAULT_STEP)
 
+    # The parts: every job in exactly one, none over GitHub's limit, and no quiet overflow.
+    many = [TestJob("j%d" % i, "J%d" % i, DEFAULT_STEP, ["c"], "") for i in range(PARTS * MAX_PER_MATRIX + 1)]
+
+    def fits(count):
+        try:
+            check_fits(many[:count])
+            return True
+        except RegisterError:
+            return False
+
+    report("as many jobs as the matrices hold are accepted", fits(PARTS * MAX_PER_MATRIX))
+    report("one job more is refused", not fits(PARTS * MAX_PER_MATRIX + 1))
+    for count in (MIN_JOBS, MAX_PER_MATRIX, MAX_PER_MATRIX + 1, PARTS * MAX_PER_MATRIX):
+        dealt = parts_of(many[:count])
+        report("%d jobs are each in one part, and no part is empty or too large" % count,
+               sorted(j.id for part in dealt for j in part) == sorted(j.id for j in many[:count])
+               and len(dealt) == PARTS and all(0 < len(part) <= MAX_PER_MATRIX for part in dealt))
+
+    def parts_run(text):
+        try:
+            check_parts_run(text)
+            return True
+        except RegisterError:
+            return False
+
+    with open(os.path.join(os.path.dirname(__file__), "..", "..", WORKFLOWS[0]), "r", encoding="utf-8") as f:
+        checks = f.read()
+    last = "outputs.matrix_%d) }}" % PARTS
+    report("checks.yml runs every part and waits for all", parts_run(checks))
+    report("checks.yml with a part no job runs is refused", last in checks
+           and not parts_run(checks.replace(last, "outputs.matrix_1) }}")))
+    report("checks.yml with a part commented out is refused",
+           not parts_run(re.sub(r"(?m)^( *)(matrix: .*matrix_%d\) \}\})$" % PARTS, r"\1# \2", checks)))
+    report("checks.yml whose parts run different steps is refused",
+           not parts_run(checks.replace("run: ${{ matrix.run }}", "run: echo", 1)))
+    report("checks.yml whose last job can be skipped is refused", not parts_run(checks.replace("    if: ${{ always() }}\n", "")))
+    report("checks.yml whose last job looks at nothing is refused", not parts_run(re.sub(r"run: for r in .*", "run: true", checks)))
+    report("checks.yml whose last job passes on any result is refused",
+           not parts_run(checks.replace(LAST_JOB_RUNS, LAST_JOB_RUNS.replace("; done", " || true; done"))))
+    report("checks.yml whose last job waits for one part only is refused",
+           not parts_run(re.sub(r"(?m)^    needs: \[test-discover, .*\]$", "    needs: [test-discover, tests]", checks)))
+
     # This tree's own register, not a fixture: taking any one job away must be noticed.
     root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
     jobs = discover(root)
@@ -356,18 +456,22 @@ def main(argv):
         return self_test()
     try:
         jobs = load_register(root)
+        with open(os.path.join(root, WORKFLOWS[0]), "r", encoding="utf-8") as f:
+            check_parts_run(f.read())
     except RegisterError as err:
         print("test job metadata: %s" % err, file=sys.stderr)
         return 1
     if "--github-output" in argv:
         out = os.environ.get("GITHUB_OUTPUT")
-        line = "matrix=%s\n" % json.dumps(matrix_for(jobs), separators=(",", ":"))
+        parts = parts_of(jobs)
+        line = "".join("matrix_%d=%s\n" % (n, json.dumps(matrix_for(part), separators=(",", ":")))
+                       for n, part in enumerate(parts, 1))
         if out:
             with open(out, "a", encoding="utf-8") as f:
                 f.write(line)
         else:
             sys.stdout.write(line)
-        print("%d test jobs" % len(jobs))
+        print("%d test jobs in %d matrices: %s" % (len(jobs), PARTS, ", ".join(str(len(part)) for part in parts)))
         return 0
     print(json.dumps([entry(j) for j in jobs], indent=2))
     return 0

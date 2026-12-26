@@ -22,7 +22,7 @@ the flight controller over MSP.
 
 | Row | Where it comes from |
 | --- | --- |
-| Version | The suite's own version. |
+| Version | The suite's own version. A release candidate carries its number at the end, as in `-RC1`. |
 | EdgeTX Version | The radio. |
 | Rotorflight Version | The flight controller. |
 | FC Version | The flight controller. |

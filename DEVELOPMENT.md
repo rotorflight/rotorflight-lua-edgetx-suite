@@ -256,9 +256,12 @@ failure; each is the script's own path, optionally with ` --self-test`. `step` a
 with steps of another kind is written out in `checks.yml`, or in `pr.yml` if it needs the pull request itself.
 
 The first job, *Find the test jobs*, runs `python bin/ci/test_jobs.py --self-test`, then reads the files and passes
-the jobs on as a matrix. It goes red, and no registered test runs, on a bad file, on fewer jobs than its fixed floor, or on a
-`bin/**/verify_*.lua`, `verify_*.py` or `*_test.lua` that no job runs on any path. A script that is deliberately not a CI job goes
-in `NOT_CI_JOBS` in that file, with the reason.
+the jobs on as two matrices, since GitHub makes at most 256 jobs from one and none at all from a larger one. It goes red,
+and no registered test runs, on a bad file, on fewer jobs than its fixed floor, on more than the matrices hold, on a `checks.yml` that does
+not run every matrix, or on a `bin/**/verify_*.lua`, `verify_*.py` or `*_test.lua` that no job runs on any path. A script that is deliberately not a CI job goes
+in `NOT_CI_JOBS` in that file, with the reason; `PARTS` there says how to add a matrix. The job
+*All test jobs ran* is there for a matrix that made no jobs, which otherwise leaves no trace on the pull request; it is red
+when a test failed as well.
 
 The dashboard voltage-bounds regression check:
 
@@ -332,9 +335,28 @@ Release notes wait under `release-notes/`, one file per pull request, until the 
 `src/rfsuite/lib/version.lua`, and the result is committed before the tag. The format is in
 [release-notes/README.md](release-notes/README.md).
 
-A release tag of the form `release/<x>.<y>.<z>-<suffix>` is published as a Release Candidate;
-without the suffix it is published as a Release. The version baked into the package itself
-comes from `src/rfsuite/lib/version.lua`.
+The version is stated in `src/rfsuite/lib/version.lua`, one number per line. `SUITE_PATCH` is the optional fourth
+number, for a release of the suite alone (`2.4.0.1`); `RC` is the number of a release candidate (`2.4.0-RC1`). Either
+one at 0 is not shown.
+
+Give the release tag the same version: `release/2.4.0-RC1`, `release/2.4.0`, `release/2.4.0.1`. The tag names the
+archives, the title and the notes; the installed suite shows the version in `version.lua`. A `release/*` tag that names
+another version than `version.lua` stops before anything is built. A candidate is titled Release Candidate and published
+as a pre-release on GitHub, a version without `-RC<number>` as a Release. The notes are the section of
+`Releases.md` headed exactly like the version in the tag; a `release/*` tag whose section is missing or empty stops
+before anything is built.
+
+From candidate to final:
+
+1. Each candidate gets a section of its own with what is new in it: set `RC`, run the collector, commit, tag. The
+   tag stops while that section is missing or empty, so a candidate that brings no new note needs one under `release-notes/`.
+2. For the final release set `RC` to 0 and run the collector again, even if no note is pending. It moves the sections of all
+   its candidates, and what is still pending, into one section for the final version. Read the result, commit, tag; until
+   that is committed, the final's tag stops. If the final gets another number than its candidates, change the number in
+   their headers first: the collector only takes over candidates of the same version.
+
+Before the first tag with a fourth number, check that a Rotorflight updater that reads it is released: version 0.1.10 takes
+an installed `2.4.0.1` for `2.4.0` and offers it again.
 
 
 The in-flight trim-routing check compares 12,288 switch masks against the original lookup

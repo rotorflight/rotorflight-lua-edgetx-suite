@@ -23,13 +23,18 @@ return function(w)
     }),
     w:cardDef(L.cardFinishSafety,L.finishSafetyHint,{
       w:value(L.throttleType,function() return ({L.normal,L.switch,L.functionMode})[w.data.governor_config.gov_throttle_type+1] or L.unknown end),
-      w:value(L.fastRpm,function() return w:fastRpm() and L.available or L.rpmMissing end),
+      w:value(L.fastRpm,function()
+        if w.data.motor_config.motor_pole_count_0 == 0 then return L.rpmSetPoles end
+        local text, fast = w:rpmStatus()
+        return fast and L.available or text
+      end),
       w:value(L.arm,function()
         return w.math.modeRangeOf(w.data.mode_ranges.mode_ranges,0) and L.assigned or L.armRequired
       end),
       w:check("finish",L.finalCheck)
     })
   }
+  cards[#cards].summary = L.finishSafetyShort
   -- The two pages worth a look before the first flight. Going there leaves the setup the clean way.
   if type(w.openPage) == "function" then
     local before = w:cardDef(L.finishBeforeTitle, L.finishBeforeHint, {
@@ -41,7 +46,7 @@ return function(w)
   if w:analogThrottle() then
     cards[#cards+1] = w:cardDef(L.cardFinishRanges,L.rangeSummaryHelp,{
       w:value(L.throttleRange,function()
-        return w.rangeSource == "esc_link" and L.rangeViaLink or w.rangeSource == "asserted" and L.rangeByPilot
+        return w.rangeSource == "esc_link" and L.rangeViaLink or w.rangeSource == "from_esc" and L.rangeFromEsc or w.rangeSource == "asserted" and w:rangeConfirmed() and L.rangeByPilot
           or w.rangeSource == "calibrated" and L.rangeCalibrated or L.unknown
       end)
     })

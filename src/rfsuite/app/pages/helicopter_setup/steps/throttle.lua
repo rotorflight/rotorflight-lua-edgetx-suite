@@ -20,7 +20,10 @@ return function(w)
     w:value(L.output, function() return output() end)
   }
   local cards = {}
-  if w.data.motor_config.motor_pwm_protocol == 0 and w.rangeChoice ~= "asserted" and w.rangeChoice ~= "esc_link" then
+  -- Taking the range over from the ESC is preselected: until it was done, the calibration stays on offer.
+  local calibrating=w.data.motor_config.motor_pwm_protocol == 0 and w.rangeChoice ~= "asserted" and w.rangeChoice ~= "esc_link"
+    and w.rangeSource ~= "from_esc" and not w:escRangeOwed()
+  if calibrating then
     cards[1] = w:cardDef(L.fullThrottleTitle, L.fullThrottleHint, {
       w:check("escBlades", L.bladesRemoved),
       w:button(function() return w.escStage=="full" and L.cancelTest or L.fullThrottle end, function()
@@ -53,10 +56,22 @@ return function(w)
     cards[2].summary=L.connectBatteryShort
     cards[3].summary=L.lowThrottleShort
   else
-    cards[1] = w:cardDef(L.connectBattery, L.connectBatteryHint, {}, nil, "esc")
+    cards[1] = w:cardDef(L.connectMotor, L.connectBatteryHint, {}, nil, "esc")
   end
   cards[#cards + 1] = w:cardDef(L.throttle, L.spinHint, rows, nil, "heliBladesOff")
   cards[#cards].meter=function() return math.max(-1,math.min(1,(output()-1000)/500-1)) end
+  -- The motor stays off until then, and the card says why. The read builds the cards anew when it succeeds.
+  if w.escParams and w.escParams.changes then cards[#cards].summary=L.escRestart
+  elseif w:escRangeOwed() then cards[#cards].summary=L.spinReadEsc
+  elseif not calibrating and (w:escTakeOpen() or w.data.motor_config.motor_pwm_protocol==0 and not w:rangeConfirmed()) then
+    local family,way,take=w:escFamily(),w.rangeChoice,w.escTake
+    if way=="asserted" then cards[#cards].summary=L.rangeManualShort
+    -- Values to check are only there where an ESC with such a range was read.
+    elseif (take and take.other or way=="esc_link" and w.rangeOther) and family and family.range
+      and w.escParams and w.escParams.block then cards[#cards].summary=L.rangeChanged
+    elseif way=="from_esc" or way=="esc_link" and w.escRangeExpected then cards[#cards].summary=L.spinReadEsc
+    else cards[#cards].summary=L.rangeChoiceShort end
+  end
   w.validate = function() return w:ack("motorDirection") end
   cards[#cards + 1] = w:cardDef(L.motorDirection, L.motorDirectionHint, { w:check("motorDirection", L.directionCorrect) })
   return cards

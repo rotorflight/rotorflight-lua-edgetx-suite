@@ -1,10 +1,19 @@
 local M = {}
 
+-- The version is stated here and nowhere else. Every part is a line of its own, a name and a plain number, because the
+-- packager, the release scripts and the radio updater read the lines by that form without running the file.
+--   SUITE_PATCH  a release of the suite alone, between two Rotorflight releases; 0 is none and is not shown
+--   RC           the number of the release candidate; 0 is the final release and is not shown
+-- In order: 2.4.0-RC1, 2.4.0-RC2, 2.4.0, 2.4.0.1-RC1, 2.4.0.1.
 M.MAJOR = 0
 M.MINOR = 3
 M.PATCH = 1
+M.SUITE_PATCH = 0
+M.RC = 0
 
 M.VERSION = M.MAJOR .. "." .. M.MINOR .. "." .. M.PATCH
+if M.SUITE_PATCH > 0 then M.VERSION = M.VERSION .. "." .. M.SUITE_PATCH end
+if M.RC > 0 then M.VERSION = M.VERSION .. "-RC" .. M.RC end
 
 -- Keep supported protocol targets centralized with app versioning.
 -- The first entry is the oldest MSP API version the suite connects to: 12.09 is Rotorflight 4.6.
