@@ -16,11 +16,12 @@ local sourceRoot = "src/rfsuite/"
 local queue = { entries = {} }
 function queue:add(entry) self.entries[#self.entries + 1] = entry end
 local mspState = { queue = queue }
+_G.rfsuite = { session = {}, palette = {}, paths = { core = "/SCRIPTS/RFSUITE/core" } }
 
 local saved = {}
 local stubs = {
-  ["tasks/msp/runtime.lua"] = { getState = function() return mspState end },
-  ["tasks/msp/save_pipeline.lua"] = {
+  ["tasks/msp/runtime.lua"] = dofile("bin/settings_core/reader_world.lua")({ getState = function() return mspState end }),
+  ["tasks/msp/save_pipeline.lua"] = { unstored = function() return false end,
     start = function(opts) saved[#saved + 1] = opts; return true end,
     takeResult = function() end,
   },
@@ -39,10 +40,9 @@ function loadScript(path)
   if stub then return function() return stub end end
   return loadfile(sourceRoot .. relative)
 end
-_G.rfsuite = { session = {}, palette = {}, paths = { core = "/SCRIPTS/RFSUITE/core" } }
 
 local GovernorApi = assert(loadfile(sourceRoot .. "tasks/msp/api/governor_config.lua"))()
-local page = assert(loadfile(sourceRoot .. "app/pages/setup/governor/filters/page.lua"))()
+local page = assert(loadfile("bin/settings_core/page_host.lua"))()(assert(loadfile(sourceRoot .. "app/pages/setup/governor/filters/page.lua"))())
 
 -- The board's record, with Precomp Bandwidth above the old 25 Hz limit.
 local FF_STORED = 100

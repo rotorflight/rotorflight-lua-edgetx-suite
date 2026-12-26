@@ -1,0 +1,5 @@
+{
+  "id": "motor-record-ownership",
+  "name": "Motor and RPM complete reads and save ownership",
+  "commands": ["lua5.3 bin/settings/verify_motor_records.lua"]
+}

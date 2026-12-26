@@ -1,0 +1,7 @@
+{
+  "id": "esc-save-once-press",
+  "name": "ESC save: the press",
+  "commands": [
+    "lua5.3 bin/esc/verify_esc_save_once_press.lua"
+  ]
+}

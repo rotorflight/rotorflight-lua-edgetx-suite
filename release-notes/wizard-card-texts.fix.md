@@ -1,0 +1,1 @@
+- **Setup wizard: clearer texts on power, throttle range, switches, RPM source and servo type; the saving button says so (`helicopter_setup`)**

@@ -86,7 +86,7 @@
 -- board (`sentAny`). The check may carry `simulatorResponse` as any read does; without one the
 -- simulator cannot answer the read, and every checked step there ends as unanswered.
 -- `reason` is what the notice says where the answer is a "no" (lib/settings_core/save_reasons.lua).
--- A step with `readCommand` names a record whose read reply is byte-for-byte its write payload.
+-- A step with `readCommand` names a record whose read reply begins byte-for-byte with its write payload.
 -- Verify it before moving on, even if the answer to the write was lost. A profile-bound record
 -- checks MSP_STATUS both before sending the write and before reading it back.
 --
@@ -365,7 +365,7 @@ local function noteUnstored(run, result)
   elseif (result.sentAny or result.commitSent) and not run.applyOnly then
     for i = 1, math.min(run.stepIndex or 0, #steps) do
       local command = steps[i].command
-      marks[command] = marks[command] or result.commitSent and "stored" or "sent"
+      if marks[command] ~= "stored" then marks[command] = result.commitSent and "stored" or "sent" end
     end
   end
   all[id] = next(marks) and marks or nil
@@ -988,7 +988,8 @@ local function verifyWrite(run, index, step, payload, profile, lost)
     local expected = payload
     if skip > 0 then expected = table.move(payload, 1, #payload, skip + 1, {}) for i = 1, skip do expected[i] = 0 end end
     verifyRead(run, step.readCommand, expected, function(buf)
-      if type(buf) ~= "table" or #buf ~= #expected then return false end
+      -- A later firmware can answer fields behind these, which a shorter write leaves as they are. A shorter reply is no answer.
+      if type(buf) ~= "table" or #buf < #expected then return false end
       for i = 1, #payload do
         if buf[i + skip] ~= bit32.band(payload[i], 0xFF) then return false end
       end
@@ -1500,8 +1501,8 @@ local function driveWaiting()
     if (mspState and mspState.lastArmed == true) or armedChanges() ~= entry.armed then reason = "armed"
     elseif MspRuntime.linkNow() ~= entry.link then reason = "no_link"
     elseif now - entry.at > WAIT_SECONDS then reason = "expired" end
-    -- Started in a pass that was stopped before it was taken off the list.
-    local started = S.run ~= nil and S.run.ticket == entry.desc.ticket
+    -- Started in a pass that was stopped before it was taken off the list, and perhaps through by now.
+    local started = S.run ~= nil and S.run.ticket == entry.desc.ticket or entry.desc.ticket.result ~= nil
     if started or reason then
       takeWaiting(entry.desc.ticket)
       if not started then endWaiting(entry, reason) end

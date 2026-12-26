@@ -12,14 +12,10 @@ end
 local Palette = _G.rfsuite and _G.rfsuite.palette or (_G.rfsuite and _G.rfsuite.require or loadModule)("ui/palette.lua")
 
 local Controls = nil
-local SavePipeline = nil
 local Common = nil
-local MspRuntime = nil
-local SerialConfigApi = nil
-local BoardInfoApi = nil
 local PortLabels = nil
 local ApiVersion = nil
-local LoadingOverlay = nil
+local Reader = nil
 local t = nil
 local portFunctions = nil
 local portFunctionsById = nil
@@ -70,25 +66,12 @@ local UART_NAMES = {
   [40] = "LPUART1"
 }
 
-local function newRuntime()
-  return {
-    readPending = false,
-    requestRebuild = nil,
-    lastSessionSignature = nil
-  }
-end
-
 local ui = {
-  loaded = false,
   dirty = false,
-  portsOriginal = {},
   portsWorking = {},
-  boardDesign = nil,
-  boardName = nil,
-  runtime = newRuntime(),
+  runtime = {},
   loading = false,
-  progress = 0,
-  baseTitle = nil
+  progress = 0
 }
 
 local function getSession()
@@ -99,16 +82,13 @@ end
 local function ensureDeps()
   if not Common then Common = loadModule("app/pages/settings/common.lua") end
   if not Controls then Controls = loadModule("ui/controls.lua") end
-  if not MspRuntime then MspRuntime = loadModule("tasks/msp/runtime.lua") end
-  if not SerialConfigApi then SerialConfigApi = loadModule("tasks/msp/api/serial_config.lua") end
-  if not BoardInfoApi then BoardInfoApi = loadModule("tasks/msp/api/board_info.lua") end
   if not PortLabels then PortLabels = loadModule("lib/port_labels.lua") end
   if not ApiVersion then ApiVersion = loadModule("lib/api_version.lua") end
-  if not LoadingOverlay then LoadingOverlay = loadModule("ui/loading_overlay.lua") end
+  if not Reader then Reader = (_G.rfsuite.require or loadModule)("lib/settings_core/record_reader.lua") end
   if not t then t = Common and Common.pageT("setup_ports") or nil end
 
   if type(ui.runtime) ~= "table" then
-    ui.runtime = newRuntime()
+    ui.runtime = {}
   end
 end
 
@@ -318,14 +298,6 @@ local function clonePorts(ports)
   return out
 end
 
-local function applyReceiverGuardToWorkingCopy()
-  for i = 1, #ui.portsWorking do
-    if ui.portsWorking[i].receiver_locked then
-      ui.portsWorking[i] = shallowCopy(ui.portsOriginal[i])
-    end
-  end
-end
-
 -- What a row is called.
 --
 -- The identifier the firmware reports is a UART number, and that is not what is written beside
@@ -343,153 +315,43 @@ local function portLabel(identifier)
   if not name then
     return pageText(nil, "port_prefix", "Port") .. " " .. tostring(identifier)
   end
-  local printed = PortLabels and PortLabels.label(ui.boardDesign, identifier, ui.boardName)
+  local printed = PortLabels and PortLabels.label(ui.runtime.record.boardDesign, identifier, ui.runtime.record.boardName)
   if not printed then return name end
   return printed .. " [" .. name .. "]"
 end
 
-local function loadFromSession()
-  local session = getSession()
-  if not session or type(session.setup_ports) ~= "table" then return end
-  local saved = session.setup_ports
-  if type(saved.ports) == "table" then
-    ui.portsOriginal = clonePorts(saved.ports)
-    ui.portsWorking = clonePorts(saved.ports)
-  end
-  ui.boardDesign = saved.boardDesign
-  ui.boardName = saved.boardName
-end
-
-local function saveToSession()
-  local session = getSession()
-  if not session then return end
-  if type(session.setup_ports) ~= "table" then
-    session.setup_ports = {}
-  end
-  session.setup_ports.ports = clonePorts(ui.portsWorking)
-  session.setup_ports.boardDesign = ui.boardDesign
-  session.setup_ports.boardName = ui.boardName
-end
-
-local function queuePortsRead(isAutoReload)
-  if ui.runtime.readPending then return false, "read_pending" end
-  if not MspRuntime or not SerialConfigApi or type(MspRuntime.getState) ~= "function" then
-    return false, "msp_runtime_unavailable"
-  end
-
-  local mspState = MspRuntime.getState()
-  local queue = mspState and mspState.queue
-  if not queue or type(queue.add) ~= "function" then
-    return false, "msp_queue_unavailable"
-  end
-
-  ui.runtime.readPending = true
-  if not isAutoReload then
-    ui.loading = true
-    ui.progress = 0
-    if type(ui.runtime.requestRebuild) == "function" then
-      ui.runtime.requestRebuild()
-    end
-  end
-
-  local function finishRead()
-    ui.runtime.readPending = false
-    ui.loading = false
-    if type(ui.runtime.requestRebuild) == "function" then
-      ui.runtime.requestRebuild()
-    end
-  end
-
-  -- The second and last read, queued once the one below has answered: MSP_BOARD_INFO, which is
-  -- what tells this page which board it is talking to and so what that board calls its sockets.
-  --
-  -- A failure here ends the read the same way a success does. A board that does not answer the
-  -- command, or answers with a design nothing is known about, leaves every row with its plain
-  -- UART name -- which is what this page showed before it asked at all, and is not a reason to
-  -- withhold the port configuration the read before it already has.
-  local function queueBoardInfoRead()
-    if not BoardInfoApi then
-      ui.progress = 100
-      finishRead()
-      return
-    end
-
-    queue:add({
-      command = BoardInfoApi.command,
-      simulatorResponse = BoardInfoApi.simulatorResponse,
-      processReply = function(self, buf)
-        local parsed = BoardInfoApi.parse(buf)
-        ui.boardDesign = parsed and parsed.board_design or nil
-        ui.boardName = parsed and parsed.board_name or nil
-        saveToSession()
-        ui.progress = 100
-        finishRead()
-      end,
-      errorHandler = function()
-        ui.boardDesign = nil
-        ui.boardName = nil
-        saveToSession()
-        ui.progress = 100
-        finishRead()
-      end
-    })
-  end
-
-  -- Step 1: Read SERIAL_CONFIG
-  queue:add({
-    command = SerialConfigApi.command,
-    simulatorResponse = SerialConfigApi.simulatorResponse,
-    processReply = function(self, buf)
-      local parsed = SerialConfigApi.parse(buf)
-      if parsed then
-        local ports = {}
-        local maxPorts = 12
-        for i = 1, maxPorts do
-          local identifier = parsed["port_" .. i .. "_identifier"]
-          if identifier == nil then break end
-          if identifier ~= 20 then -- Skip VCP
-            local functionMask = parsed["port_" .. i .. "_function_mask"] or 0
-            local port = {
-              identifier = identifier,
-              function_mask = functionMask,
-              msp_baud_index = parsed["port_" .. i .. "_msp_baud_index"] or 0,
-              gps_baud_index = parsed["port_" .. i .. "_gps_baud_index"] or 0,
-              telem_baud_index = parsed["port_" .. i .. "_telem_baud_index"] or 0,
-              blackbox_baud_index = parsed["port_" .. i .. "_blackbox_baud_index"] or 0,
-              receiver_locked = (functionMask & FUNCTION_MASK_RX_SERIAL) ~= 0
-            }
-            ports[#ports + 1] = port
-          end
-        end
-        ui.portsOriginal = clonePorts(ports)
-        ui.portsWorking = clonePorts(ports)
-        saveToSession()
-      end
-
-      ui.dirty = false
-      ui.progress = 50
-      if type(ui.runtime.requestRebuild) == "function" then
-        ui.runtime.requestRebuild()
-      end
-
-      queueBoardInfoRead()
-    end,
-    errorHandler = function()
-      ui.runtime.readPending = false
-      ui.loading = false
-      if type(ui.runtime.requestRebuild) == "function" then
-        ui.runtime.requestRebuild()
+local RECORD = {
+  key = "setup_ports",
+  pageId = "setup_ports",
+  -- The board's design names its sockets; without it the rows carry the UART names alone.
+  reads = { { api = "serial_config" }, { api = "board_info", optional = true } },
+  apply = function(_, records)
+    local parsed, ports, board = records.serial_config, {}, records.board_info
+    for i = 1, 12 do
+      local identifier = parsed["port_" .. i .. "_identifier"]
+      if identifier == nil then break end
+      if identifier ~= 20 then -- Skip VCP.
+        local functionMask = parsed["port_" .. i .. "_function_mask"] or 0
+        ports[#ports + 1] = {
+          identifier = identifier,
+          function_mask = functionMask,
+          msp_baud_index = parsed["port_" .. i .. "_msp_baud_index"] or 0,
+          gps_baud_index = parsed["port_" .. i .. "_gps_baud_index"] or 0,
+          telem_baud_index = parsed["port_" .. i .. "_telem_baud_index"] or 0,
+          blackbox_baud_index = parsed["port_" .. i .. "_blackbox_baud_index"] or 0,
+          receiver_locked = (functionMask & FUNCTION_MASK_RX_SERIAL) ~= 0
+        }
       end
     end
-  })
-
-  return true, nil
-end
+    return { ports = ports, boardDesign = board and board.board_design, boardName = board and board.board_name }
+  end,
+  show = function(ui, record) ui.portsWorking = clonePorts(record.ports) end,
+}
 
 -- Has this port's record moved since it was read? The write replaces the whole record, so every
 -- field the record carries is compared, not only the function.
 local function portChanged(i)
-  local working, original = ui.portsWorking[i], ui.portsOriginal[i]
+  local working, original = ui.portsWorking[i], ui.runtime.record.ports[i]
   if not original or original.identifier ~= working.identifier then return true end
   return working.function_mask ~= original.function_mask
     or working.msp_baud_index ~= original.msp_baud_index
@@ -498,86 +360,11 @@ local function portChanged(i)
     or working.blackbox_baud_index ~= original.blackbox_baud_index
 end
 
-local function queuePortsWrite()
-  if not SavePipeline then SavePipeline = loadModule("tasks/msp/save_pipeline.lua") end
-  if not SavePipeline or not SerialConfigApi then
-    return false, "msp_runtime_unavailable"
-  end
-
-  applyReceiverGuardToWorkingCopy()
-
-  -- One write per port that changed, in the page's order. MSP_SET_SERIAL_CONFIG stores each
-  -- record into the port its identifier names and checks nothing until the EEPROM write, so
-  -- rewriting a port with the values it already holds changes nothing on the board: leaving it out
-  -- reaches the same configuration with fewer writes. A save with nothing changed still stores and
-  -- restarts, as it always has.
-  local steps = {}
-  for i = 1, #ui.portsWorking do
-    if portChanged(i) then
-      steps[#steps + 1] = {
-        label = "MSP_SET_CF_SERIAL_CONFIG",
-        command = SerialConfigApi.writeCommand,
-        payload = SerialConfigApi.buildWritePayload(ui.portsWorking[i])
-      }
-    end
-  end
-
-  -- Behaviour change worth naming: a port write that failed used to run an errorHandler whose
-  -- comment says it proceeds to the next port and whose body is empty, so the chain simply
-  -- stopped -- no further port, no EEPROM commit, no reboot and nothing on screen. The pipeline
-  -- ends the save on a failed step and says which one.
-  return SavePipeline.start({
-    pageId = "setup_ports",
-    steps = steps,
-    reboot = true,
-    invalidateSessionKeys = { "setup_ports" },
-    onSaved = function()
-      ui.dirty = false
-    end,
-    onDone = function(result)
-      if result.status ~= "done" then
-        ui.dirty = true
-      elseif ui.loaded and type(ui.runtime) == "table" then
-        -- The board has restarted and answers again, so what the rows show next is read from it
-        -- rather than kept from before the save: a port the firmware refused, or a configuration
-        -- it reset at the EEPROM write, then shows as the board holds it. A page closed before
-        -- the save finished reads the ports when it is opened again instead.
-        -- Read as an automatic reload: the rows stay on screen and are replaced when the board
-        -- answers, instead of giving way to the loading screen once the save notice clears.
-        queuePortsRead(true)
-      end
-      if ui.runtime and type(ui.runtime.requestRebuild) == "function" then
-        ui.runtime.requestRebuild()
-      end
-    end
-  })
-end
-
-local function buildSessionSignature()
-  return "1"
-end
-
 local function getBaseTitle()
   return pageText(nil, "title", "Ports")
 end
 
-local function ensureLoaded()
-  if ui.loaded then return end
-  -- A save whose overlay was dismissed finished without a screen. Its outcome was held back
-  -- rather than raised over whatever page the user went to; claim it now that this one is open.
-  if not SavePipeline then SavePipeline = loadModule("tasks/msp/save_pipeline.lua") end
-  if SavePipeline and type(SavePipeline.takeResult) == "function" then
-    SavePipeline.takeResult("setup_ports")
-  end
-  loadFromSession()
-  ui.loaded = true
-  ui.dirty = false
-  ui.runtime.lastSessionSignature = buildSessionSignature()
-  ui.baseTitle = getBaseTitle()
-  queuePortsRead(false)
-end
-
-local function appendPortRow(children, x, y, w, lineTitle, port, portIndex, i18n, forbidden)
+local function appendPortRow(children, x, y, w, lineTitle, port, portIndex, i18n, forbidden, canEdit)
   local rowH = (Controls and Controls.ROW_H) or 64
   local labelY = (Controls and Controls.labelY and Controls.labelY(y, rowH)) or (y + math.floor((rowH - 21) / 2))
   local comboY = (Controls and Controls.controlY and Controls.controlY(y, rowH)) or (y + math.floor((rowH - 32) / 2))
@@ -629,7 +416,7 @@ local function appendPortRow(children, x, y, w, lineTitle, port, portIndex, i18n
       return selectedFunctionIndex
     end,
     set = function(nextIndex)
-      if port.receiver_locked then return end
+      if port.receiver_locked or ui.portsWorking[portIndex] ~= port or not canEdit() then return end
       local idx = tonumber(nextIndex) or selectedFunctionIndex
       if idx < 1 then idx = 1 end
       if idx > #functionChoices then idx = #functionChoices end
@@ -709,7 +496,7 @@ local function appendPortRow(children, x, y, w, lineTitle, port, portIndex, i18n
         return selectedBaudIndex
       end,
       set = function(nextIndex)
-        if port.receiver_locked then return end
+        if port.receiver_locked or ui.portsWorking[portIndex] ~= port or not canEdit() then return end
         local idx = tonumber(nextIndex) or selectedBaudIndex
         if idx < 1 then idx = 1 end
         if idx > #baudChoices then idx = #baudChoices end
@@ -738,16 +525,8 @@ end
 
 function M.wakeup(ctx)
   ensureDeps()
-  ensureLoaded()
-  if type(ctx) == "table" and type(ctx.requestRebuild) == "function" then
-    ui.runtime.requestRebuild = ctx.requestRebuild
-  end
-
-  local signature = buildSessionSignature()
-  if signature ~= ui.runtime.lastSessionSignature then
-    ui.runtime.lastSessionSignature = signature
-    queuePortsRead(false)
-  end
+  if not Reader then return end
+  Reader.wakeup(ui, RECORD, ctx and ctx.requestRebuild)
 end
 
 function M.getHeaderActions()
@@ -759,12 +538,13 @@ function M.getHeaderActions()
   }
 end
 
-function M.build(ctx)
+function M.getViewState(requestRebuild, i18n)
   ensureDeps()
-  ensureLoaded()
+  if not Reader then return "loading", 0 end
+  return Reader.view(ui, RECORD, requestRebuild, pageText(i18n, "loading", "Loading serial ports..."), getBaseTitle())
+end
 
-  ui.runtime.requestRebuild = ctx and ctx.requestRebuild or nil
-
+function M.build(ctx)
   local children = ctx.children
   local x = ctx.x
   local y = ctx.y
@@ -772,17 +552,7 @@ function M.build(ctx)
   local h = ctx.h
   local i18n = ctx.i18n
 
-  if ui.loading then
-    LoadingOverlay.append(children, {
-      x = x, y = y, w = w, h = h,
-      title = pageText(i18n, "loading_title", "Loading"),
-      message = pageText(i18n, "loading", "Loading serial ports..."),
-      progress = ui.progress / 100
-    })
-    return
-  end
-
-  local displayTitle = ui.baseTitle or getBaseTitle()
+  local displayTitle = getBaseTitle()
 
   if type(ui.runtime) == "table" and type(ui.runtime.syncHeaderTitle) == "function" then
     ui.runtime.syncHeaderTitle(displayTitle, M.getHeaderActions())
@@ -795,7 +565,6 @@ function M.build(ctx)
   end
 
   cursorY = cursorY + 10
-
   if #ui.portsWorking == 0 then
     children[#children + 1] = {
       type  = "label",
@@ -808,6 +577,10 @@ function M.build(ctx)
     return
   end
 
+  local visit, token = ui.runtime, ui.runtime.readToken
+  local function canEdit()
+    return Reader ~= nil and Reader.canEdit(ui, RECORD, visit, token)
+  end
   local forbidden = getForbiddenMasks(i18n)
   for i = 1, #ui.portsWorking do
     local port = ui.portsWorking[i]
@@ -816,38 +589,33 @@ function M.build(ctx)
       lineTitle = lineTitle .. " " .. pageText(i18n, "rx_tag", "[RX]")
     end
 
-    cursorY = cursorY + appendPortRow(children, x, cursorY, w, lineTitle, port, i, i18n, forbidden[i])
+    cursorY = cursorY + appendPortRow(children, x, cursorY, w, lineTitle, port, i, i18n, forbidden[i], canEdit)
   end
 end
 
-function M.onSave(ctx)
-  local ok, err = queuePortsWrite()
-  if not ok then
-    if ctx and type(ctx.reportSave) == "function" then
-      ctx.reportSave({
-        title = pageText(ctx and ctx.i18n, "save_error_title", "Error"),
-        message = tostring(err or "MSP write failed")
-      })
-    end
-    return false
-  end
-
-  -- Nothing is announced here. This function has only QUEUED the save: the writes, the commit
-  -- and -- on this page -- the restart are all still ahead of it, and a dialog saying the
-  -- settings are saved would be a claim it cannot make. It was also drawn on TOP of the
-  -- overlay that reports the save, from a place where that overlay could not be repainted away
-  -- first, and while a native dialog stands the tool's run() does not run at all. The pipeline
-  -- reports the outcome in the overlay, once, when it knows it.
-  return true
+function M.canSave()
+  if not Reader then return false end
+  return Reader.canSave(ui, RECORD)
 end
 
-function M.onReload(ctx)
-  local session = getSession()
-  if session then
-    loadFromSession()
-    ui.dirty = false
-    queuePortsRead(false)
+function M.onSave()
+  local ready, why = M.canSave()
+  if not ready then return false, why or "loaded_data_missing" end
+  -- One write per port that changed, in the page's order. MSP_SET_SERIAL_CONFIG stores each record into the port its identifier
+  -- names and checks nothing until the EEPROM write, so rewriting a port with the values it already holds changes nothing on the
+  -- board. After a save that ended half way the flight controller runs ports this page has not read: then each one is written.
+  -- A save with nothing changed still stores and restarts.
+  local steps, unstored = {}, Reader.unstored(ui, "serial_config")
+  for i = 1, #ui.portsWorking do
+    -- The receiver's port goes back as it was read.
+    if ui.portsWorking[i].receiver_locked then ui.portsWorking[i] = shallowCopy(ui.runtime.record.ports[i]) end
+    if unstored or portChanged(i) then steps[#steps + 1] = Reader.step(ui, RECORD, "serial_config", ui.portsWorking[i]) end
   end
+  return Reader.save(ui, RECORD, { steps = steps, reboot = true })
+end
+
+function M.onReload()
+  Reader.reload(ui, RECORD)
   return true
 end
 
@@ -869,12 +637,9 @@ function M.onClose()
   end
   Controls = nil
   Common = nil
-  MspRuntime = nil
-  SerialConfigApi = nil
-  BoardInfoApi = nil
   PortLabels = nil
   ApiVersion = nil
-  LoadingOverlay = nil
+  Reader = nil
   t = nil
   portFunctions = nil
   portFunctionsById = nil

@@ -1,0 +1,5 @@
+{
+  "id": "swash-record-ownership",
+  "name": "Swashplate complete indexed reads and save ownership",
+  "commands": ["lua5.3 bin/settings/verify_swash_records.lua"]
+}

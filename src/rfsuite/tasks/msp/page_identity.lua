@@ -183,8 +183,8 @@ function M.queueVerifiedPageWrite(Runtime, state, evidence, message, ownsRecord,
     end
     message.processReply = function(msg, buf)
       answer = answer or { buf }
-      if done then over() end -- stopped right behind the page's own handling
-      if done or not pageUp() or not (begun or ownsRecord()) then return end
+      -- Stopped right behind the page's own handling, or the page is not there any more, or with another record.
+      if done or not pageUp() or not (begun or ownsRecord()) then over() return end
       if not M.pageIdentityCurrent(Runtime, state, evidence) or not reply then refuse("read_required"); return end
       begun = true
       reply(msg, answer[1])

@@ -31,13 +31,13 @@ controller answers. While the tool reads the model as armed, *Setup* is locked a
 
 - **No saved timer, no callout.** A machine whose file holds no timer makes no callout, and the
   page shows *OFF* for it. Set a time and save to switch the callout on. A time whose save fails
-  because the file cannot be written stays in force in the running suite, although the file does not
-  hold it.
+  because the file cannot be written leaves the previously accepted timer in force.
 - **The stored values can come a moment after the page.** Opened before the flight controller has been
   identified, the page shows the defaults; the rows take the stored values as soon as it has
-  (while a number is being turned, once that is done), and a row changed until then keeps the change. If another flight controller answers than the one
-  identified before, unsaved changes are dropped, a Save made at that moment says
-  *Save failed*, and the page shows that one's values.
+  (while a number is being turned, once that is done), and a row changed until then keeps the change
+  on the same connection. If another flight controller answers, or the unidentified connection is
+  lost and replaced, unsaved changes are dropped, a Save made at that moment says
+  *Not saved*, and the page shows that one's values.
 - **The timer counts armed time.** On the dashboard it reads the flight's own armed time, which
   starts again from zero on the next flight, so the callout can come again there. Each RFSuite dashboard
   on the radio makes it for itself. Where the tool runs on its own, it counts from the moment it first sees the model armed. A tool opened in the
@@ -54,9 +54,12 @@ controller answers. While the tool reads the model as armed, *Setup* is locked a
   *Audio* → *Events* → *Voltage* (*Repeat*, *Haptic*, *Raise Volume BEC/RX*); see
   [audio events](../../../audio/events.md).
 - **The settings are stored per flight controller**, in this machine's own file on the card, not
-  per radio. A save that file does not take shows *Save failed* with the reason.
+  per radio. A save that file does not take shows *Not saved* with the reason.
 - If the model's settings have not been read from the SD card, Save refuses to write them and
   asks you to reconnect the flight controller, then open the page again.
+- Save merges only changed alert rows into a fresh read of that model's file. It keeps unrelated
+  newer settings, refuses a conflicting change to the same row, and publishes accepted values to the
+  announcements after the card accepts them. An untouched page does not write the file.
 
 ## Related
 

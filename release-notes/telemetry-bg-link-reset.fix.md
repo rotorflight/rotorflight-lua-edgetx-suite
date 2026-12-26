@@ -1,0 +1,1 @@
+- **The first adjustment after a pack change is announced even when it repeats the last one, also with the background decoder (`tasks/events/telemetry_bg`)** (#957, #1403)
