@@ -179,9 +179,11 @@ local function finish(ui, visit, pending)
   -- profile where that was switched meanwhile. Decided once, as this can come twice.
   if pending.keep == nil then
     local board, profile = (pending.owner or {}).id == visit.readId, pending.profile == visit.readProfile
-    pending.keep = ui.dirty == true and (pending.afterSave and board and profile and "values"
-      or (not pending.afterSave or board and not profile) and stands(ui, spec) and "all") or false
+    pending.keep = ui.dirty == true and (pending.afterSave and board and (profile and "values" or "all")
+      or not pending.afterSave and stands(ui, spec) and "all") or false
   end
+  -- The save has retired that record (retireRecord), for a new one that is the other profile's now.
+  if pending.keep == "all" and pending.afterSave and spec.key then pending.msp.acceptRecord(spec.key, visit.record) end
   if pending.keep ~= "all" then
     local record, why
     if spec.apply then record, why = spec.apply(ui, pending.records, pending.session, pending.owner, pending.accepted)

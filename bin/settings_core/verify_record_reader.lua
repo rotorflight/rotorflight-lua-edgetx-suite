@@ -607,7 +607,7 @@ for _, changed in ipairs({ true, false }) do
   run(12)
   check(ready() and ui.config.value == 41 and visit().readProfile == 1, "control: read under profile 1", ui.config.value)
   Reader.stored(ui)
-  w.session.record = nil
+  w.session.record, w.state.pageVisit.accepted.record = nil, nil -- as the save retires it
   pass()
   check(visit().readPending and Reader.canEdit(ui, spec, visit(), visit().readToken), "read back: a value can be changed")
   if changed then ui.config.value, ui.dirty = 5, true end
