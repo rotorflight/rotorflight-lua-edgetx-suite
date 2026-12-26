@@ -1,0 +1,1 @@
+- **In-flight tuning: the set-up on the flight controller no longer makes its plan in the same pass as a telemetry read (`widgets/dashboard/inflight`)**
