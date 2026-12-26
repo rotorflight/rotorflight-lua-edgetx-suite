@@ -6,10 +6,10 @@
 -- context from the real i18n/init.lua, and the governor box's colour is read for every state the
 -- box can show. Each theme is checked in six worlds: the English bundle, the German bundle and a
 -- German bundle whose governor words are replaced by marker words, each once with the bundle
--- present (a source tree, where the box's text is translated) and once with the bundle withheld (an
--- installed package, which carries no bundle: the box's text is then the untranslated fallback, and
--- the theme's `@i18n(...)@` markers have been replaced by the package builder, which this script
--- does the way that builder does, including its one alias for the governor). The marker words are
+-- present (a source tree) and once with the bundle withheld (an installed package, which carries no
+-- bundle: the `@i18n(...)@` markers of the theme and of the box have been replaced by the package
+-- builder, which this script does the way that builder does, including its one alias for the
+-- governor). The marker words are
 -- what shows a colour follows the state rather than a word: where a German word is the same as the
 -- English one, only a changed bundle can tell the two apart.
 --
@@ -124,6 +124,23 @@ local function readFile(path)
   return s
 end
 
+-- The box's own module as the world has it: from the source, or as the package builder leaves it.
+-- The engine keeps the module it loaded, so it gets one that hands on to the world being drawn.
+local GOVERNOR_FILE = "/widgets/dashboard/objects/text/governor.lua"
+local GOVERNOR_SOURCE = readFile(ROOT .. "/src/rfsuite" .. GOVERNOR_FILE)
+local drawnBy = nil
+_G.rfsuite.modules[_G.rfsuite.paths.core .. GOVERNOR_FILE] = {
+  render = function(...) return drawnBy.render(...) end
+}
+local function governorModule(world)
+  if not world.governor then
+    local text = GOVERNOR_SOURCE
+    if world.packaged then text = packagerResolve(text, world.bundle) end
+    world.governor = assert(load(text, "=text/governor.lua"))()
+  end
+  return world.governor
+end
+
 local AERCN_SOURCE = readFile(ROOT .. "/src/rfsuite/widgets/dashboard/themes/@aerc-n/preflight.lua")
 
 local function aercNitro(world)
@@ -146,10 +163,8 @@ local function governorLabel(nodes, expectText)
   end
 end
 
--- The text the box is expected to show: the bundle's word, or the fallback where there is none.
-local FALLBACK = { DISARMED = "DISARMED", MODE_OFF = "Gov. Off", MODE_LIMIT = "Gov. Limit", UNKNOWN = "UNKNOWN" }
+-- The text the box is expected to show: the bundle's word, on an installed package as well.
 local function shownWord(world, key)
-  if world.packaged then return FALLBACK[key] or key end
   return world.bundle.widgets.governor[key]
 end
 
@@ -164,6 +179,7 @@ local function colourIn(world, theme, state, expectText)
   state.i18n = world.ctx
   state.zoneW, state.zoneH = 800, 480
   LCD_W, LCD_H = 800, 480
+  drawnBy = governorModule(world)
   local nodes = Engine.build({ x = 0, y = 0, w = 800, h = 480 }, state, theme)
   local node = governorLabel(nodes, expectText)
   if not node then return nil end
@@ -255,36 +271,32 @@ for _, world in ipairs(WORLDS) do
   end
 end
 
--- 2b. On the displayed words, where the box displays them (a bundle present): still matched.
+-- 2b. On the displayed words: still matched, on an installed package as well.
 for _, world in ipairs(WORLDS) do
-  if not world.packaged then
-    local list, own = {}, {}
-    for i, key in ipairs(NAMES) do
-      own[key] = 0x2000 + i
-      list[#list + 1] = { value = world.bundle.widgets.governor[key], textcolor = own[key] }
-    end
-    for _, case in ipairs(STATES) do
-      local where = "user theme on displayed words " .. world.name .. " " .. case.label
-      local got = colourIn(world, userTheme(list), case.state(), shownWord(world, case.key))
-      check(got == own[case.key], string.format("%s: colour %s, expected %s", where, tostring(got), tostring(own[case.key])))
-    end
+  local list, own = {}, {}
+  for i, key in ipairs(NAMES) do
+    own[key] = 0x2000 + i
+    list[#list + 1] = { value = world.bundle.widgets.governor[key], textcolor = own[key] }
+  end
+  for _, case in ipairs(STATES) do
+    local where = "user theme on displayed words " .. world.name .. " " .. case.label
+    local got = colourIn(world, userTheme(list), case.state(), shownWord(world, case.key))
+    check(got == own[case.key], string.format("%s: colour %s, expected %s", where, tostring(got), tostring(own[case.key])))
   end
 end
 
 -- 2b'. A list naming one state both ways, with two colours: the internal name decides.
 for _, world in ipairs(WORLDS) do
-  if not world.packaged then
-    local word = world.bundle.widgets.governor.THROFF
-    local list = { { value = word, textcolor = 0x4001 }, { value = "THROFF", textcolor = 0x4002 } }
-    local got = colourIn(world, userTheme(list), armedIn(5), word)
-    check(got == 0x4002, string.format("user theme naming throttle off as %s and THROFF %s: colour %s, expected %s",
-      tostring(word), world.name, tostring(got), tostring(0x4002)))
-  end
+  local word = world.bundle.widgets.governor.THROFF
+  local list = { { value = word, textcolor = 0x4001 }, { value = "THROFF", textcolor = 0x4002 } }
+  local got = colourIn(world, userTheme(list), armedIn(5), word)
+  check(got == 0x4002, string.format("user theme naming throttle off as %s and THROFF %s: colour %s, expected %s",
+    tostring(word), world.name, tostring(got), tostring(0x4002)))
 end
 
 -- 2c. While the box lists why arming is blocked, a threshold on that text wins over DISARMED.
 for _, world in ipairs(WORLDS) do
-  local reason = world.ctx.t("app.modules.fblstatus.arming_disable_flag_7", "Throttle")
+  local reason = lookup(world.bundle, "app.modules.fblstatus.arming_disable_flag_7")
   local list = { { value = "DISARMED", textcolor = 0x3001 }, { value = reason, textcolor = 0x3002 } }
   local state = { armFlags = 0, armed = false, governor = 0, governorMode = 3, armDisableFlags = 1 << 7 }
   local got = colourIn(world, userTheme(list), state, reason)

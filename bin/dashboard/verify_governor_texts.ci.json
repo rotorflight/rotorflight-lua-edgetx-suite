@@ -1,0 +1,8 @@
+{
+  "id": "governor-texts",
+  "name": "Governor box texts in every language",
+  "commands": [
+    "lua5.3 bin/dashboard/verify_governor_texts.lua"
+  ],
+  "step": "Check that the governor box shows translated texts on an installed package"
+}

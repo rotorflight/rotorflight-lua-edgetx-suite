@@ -8,13 +8,18 @@ perfectly on the radio -- in English, in every locale. The same is true of a tra
 call whose key is assembled at runtime: the precompiler cannot follow it, so it rewrites
 nothing and the English fallback ships everywhere.
 
-Three classes, and they are treated differently on purpose.
+Four classes, and they are treated differently on purpose.
 
   assembled key   A call to `t`, `tr` or `i18n.t` whose key is built rather than written:
                   `t("app.onconnect." .. name)`, `tr(prefix .. key)`,
                   `state.i18n.t(entry.key)`. Every substitution in
                   `.vscode/scripts/precompile_i18n.py` needs the key to be a complete
                   quoted literal, so an assembled one is never resolved.
+
+  joined key      The beginning of a key joined to a run-time value anywhere else:
+                  `translate(state, "widgets.governor." .. name)`. The class above knows
+                  the calls by their name and by the key being their first argument; this
+                  one reads the string itself, so a helper under any name is seen.
 
   untranslated    A literal in a place a pilot reads it -- a `label`, `title`, `message`
                   or one of the other text fields of a table, or the label argument of a
@@ -31,7 +36,7 @@ Three classes, and they are treated differently on purpose.
                   the precompiler itself, so it cannot drift from what the precompiler
                   actually rewrites.
 
-All three are REPORTED rather than refused, and each is held at a baseline below: the check
+All four are REPORTED rather than refused, and each is held at a baseline below: the check
 fails when a number grows, not because it is not zero. A check that started red on the
 tree it was written for would only teach everybody to ignore it.
 
@@ -86,6 +91,10 @@ ALLOWLIST_PATH = os.path.join("bin", "i18n", "allowed_untranslated.txt")
 #: keep true.
 BASELINE_UNTRANSLATED = 263
 BASELINE_ASSEMBLED = 1
+
+#: Both are the one body of a wrapper whose call sites the precompiler rewrites: `Common.pageT`
+#: in `app/pages/settings/common.lua`, and `Header.tAction`, which the class above counts too.
+BASELINE_JOINED = 2
 
 #: Measured on 0.1.7 when the class was added: 16 page titles that pass a variable
 #: fallback, `pageText(i18n, "title", displayTitle)`, which the precompiler's pattern does
@@ -144,6 +153,12 @@ BARE_NAME_RE = re.compile(r"^[A-Za-z_]\w*$")
 I18N_ARG_RE = re.compile(r"(?:[A-Za-z0-9_.]+\.)?i18n|nil")
 
 
+#: The beginning of a bundle key, joined to something. The roots are the bundles' own top level
+#: (`src/rfsuite/i18n/en.lua`); the join may stand on the next line.
+JOINED_KEY_RE = re.compile(r"""(["'])(?:app|templates|widgets)\.(?:\w+\.)*\w*\1""")
+JOIN_RE = re.compile(r"\s*\.\.(?!\.)")
+
+
 def strip_comment(line):
     """The line up to its first `--` that is not inside a short string."""
     i, n, quote = 0, len(line), None
@@ -161,6 +176,18 @@ def strip_comment(line):
             return line[:i]
         i += 1
     return line
+
+
+#: A short string, a long one, a comment over several lines or one to the end of its line, whichever
+#: begins first: a `--` in a string opens nothing, nor does a string in a comment.
+STRING_OR_COMMENT_RE = re.compile(
+    r""""(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|(?:--)?\[(=*)\[.*?\]\1\]|--[^\n]*""", re.DOTALL)
+
+
+def without_comments(text):
+    """The source without its comments, every line in its place."""
+    return STRING_OR_COMMENT_RE.sub(
+        lambda m: "\n" * m.group().count("\n") if m.group().startswith("--") else m.group(), text)
 
 
 def reads_as_prose(text):
@@ -253,6 +280,20 @@ def scan_text(path, text, allowed):
             if found:
                 break
     return untranslated, assembled
+
+
+def scan_joined(path, text):
+    """The places of one source file where the beginning of a key is joined to something."""
+    code = without_comments(text)
+    lines = code.split("\n")
+    hits = []
+    # Whole strings only: what stands inside one is text, also where it looks like a join.
+    for match in STRING_OR_COMMENT_RE.finditer(code):
+        if not JOINED_KEY_RE.fullmatch(match.group()) or not JOIN_RE.match(code, match.end()):
+            continue
+        number = code.count("\n", 0, match.start()) + 1
+        hits.append((path, number, lines[number - 1].strip()))
+    return hits
 
 
 def read_allowlist(root):
@@ -352,7 +393,7 @@ def scan_not_rewritten(precompiler, sources):
     return hits
 
 
-def format_report(untranslated, assembled, files, allowed, limit=25, not_rewritten=()):
+def format_report(untranslated, assembled, files, allowed, limit=25, not_rewritten=(), joined=()):
     lines = []
     lines.append("%d source file(s) read, %d allow-list entry/entries applied"
                  % (files, len(allowed)))
@@ -361,6 +402,12 @@ def format_report(untranslated, assembled, files, allowed, limit=25, not_rewritt
     lines.append("Assembled translation keys: %d (baseline %d)"
                  % (len(assembled), BASELINE_ASSEMBLED))
     for path, number, source in assembled:
+        lines.append("  %s:%d" % (path, number))
+        lines.append("      %s" % source[:110])
+    lines.append("")
+
+    lines.append("Key beginnings joined at run time: %d (baseline %d)" % (len(joined), BASELINE_JOINED))
+    for path, number, source in joined:
         lines.append("  %s:%d" % (path, number))
         lines.append("      %s" % source[:110])
     lines.append("")
@@ -476,9 +523,62 @@ def self_test_not_rewritten():
     return 0 if ok else 1
 
 
+#: The control for "joined key": a source, and how many places of it must be found.
+JOINED_SELF_TEST = (
+    ('return translate(state, "widgets.governor." .. key, key)',
+     1, "a helper of any name, the key as its second argument"),
+    ('label(\n  "app.modules.fblstatus.arming_disable_flag_" .. tostring(bit),\n  names[bit])',
+     1, "a key that begins with more than its block"),
+    ('local k = "app.pages."\n  .. pageKey',
+     1, "the join on the next line"),
+    ('local s = { ok = "@i18n(widgets.escstatus.ok)@" }',
+     0, "a complete marker"),
+    ('local t = tr("app.actions.save", "Save") .. " now"',
+     0, "a complete key, and text joined to its answer"),
+    ('local m = loadModule("app/pages/" .. name)',
+     0, "a module path"),
+    ('-- "widgets.governor." .. key',
+     0, "a comment"),
+    ('--[[\n'
+     'local k = "widgets.governor." .. key\n]]',
+     0, "a comment over several lines"),
+    ('--[==[ a ]] b\nlocal k = "widgets.governor." .. key\n]==]',
+     0, "the same with another delimiter, a shorter one inside it"),
+    ('--[[ a\n'
+     'b ]] local k = "widgets.governor." .. key',
+     1, "a join behind the end of such a comment"),
+    ('-- see --[[ there\n'
+     'local k = "widgets.governor." .. key -- ]]',
+     1, "a join below a comment that only mentions the delimiter"),
+    ('local s = "--[["\n'
+     'local k = "widgets.governor." .. key -- ]]',
+     1, "a join below a string with the delimiter in it"),
+    ('local s = [[--'
+     ']]; local k = "widgets.governor." .. key',
+     1, "a join behind a long string with a comment's beginning in it"),
+    ('local s = [=[ "widgets.governor." .. key ]=]',
+     0, "a join inside a long string"),
+    ("local s = '\"widgets.governor.\" .. key'",
+     0, "a join inside a short string"),
+    ('local s = "\'widgets.governor.\' .. key"',
+     0, "the same with the quotes the other way round"),
+)
+
+
+def self_test_joined():
+    """How many of the cases above the class gets wrong."""
+    failures = 0
+    for source, want, what in JOINED_SELF_TEST:
+        found = len(scan_joined("self-test.lua", source))
+        if found != want:
+            failures += 1
+        print("  %s  expects %d joined  %s" % ("ok  " if found == want else "FAIL", want, what))
+    return failures
+
+
 def self_test():
     allowed = read_allowlist(ROOT) or {"BLHeli_S"}
-    failures = self_test_not_rewritten()
+    failures = self_test_not_rewritten() + self_test_joined()
     for source, want_untranslated, want_assembled, what in SELF_TEST:
         untranslated, assembled = scan_text("self-test.lua", source, allowed)
         ok = (len(untranslated) == want_untranslated
@@ -490,14 +590,16 @@ def self_test():
         if not ok:
             print("        got %d untranslated, %d assembled"
                   % (len(untranslated), len(assembled)))
-    reported = sum(case[1] + case[2] for case in SELF_TEST) + len(NOT_REWRITTEN_EXPECTED)
-    quiet = sum(1 for case in SELF_TEST if case[1] == 0 and case[2] == 0)
+    reported = (sum(case[1] + case[2] for case in SELF_TEST) + len(NOT_REWRITTEN_EXPECTED)
+                + sum(case[1] for case in JOINED_SELF_TEST))
+    quiet = (sum(1 for case in SELF_TEST if case[1] == 0 and case[2] == 0)
+             + sum(1 for case in JOINED_SELF_TEST if case[1] == 0))
     if failures:
         print("\n%d self-test case(s) failed -- this check proves nothing." % failures)
         return 1
     print("\n%d case(s) and one precompiled page: %d hit(s) found, and %d cases that must\n"
           "stay silent did. The check can find something and can keep quiet."
-          % (len(SELF_TEST), reported, quiet))
+          % (len(SELF_TEST) + len(JOINED_SELF_TEST), reported, quiet))
     return 0
 
 
@@ -535,9 +637,10 @@ def main():
         print("no precompiler at %s -- wrong --root?" % PRECOMPILER_PATH)
         return 2
     not_rewritten = scan_not_rewritten(precompiler, sources)
+    joined = [hit for rel, text in sources.items() for hit in scan_joined(rel, text)]
 
     report = format_report(untranslated, assembled, files, allowed, args.limit,
-                           not_rewritten)
+                           not_rewritten, joined)
     print(report)
     write_step_summary(report)
     print("")
@@ -554,6 +657,13 @@ def main():
             "  it through the labelKey/labelFallback pair, which the precompiler resolves\n"
             "  in the table."
             % (len(assembled), BASELINE_ASSEMBLED))
+    if len(joined) > BASELINE_JOINED:
+        problems.append(
+            "%d key beginning(s) joined at run time, against a baseline of %d. The packager\n"
+            "  cannot follow such a key, so its text ships in English in every locale. Put the\n"
+            "  complete \"@i18n(key)@\" markers in a table and look the marker up instead, as\n"
+            "  src/rfsuite/lib/esc_status.lua does."
+            % (len(joined), BASELINE_JOINED))
     if len(untranslated) > BASELINE_UNTRANSLATED:
         problems.append(
             "%d untranslated strings, against a baseline of %d. This pull request adds\n"
@@ -577,13 +687,15 @@ def main():
 
     won = ((BASELINE_UNTRANSLATED - len(untranslated))
            + (BASELINE_ASSEMBLED - len(assembled))
+           + (BASELINE_JOINED - len(joined))
            + (BASELINE_NOT_REWRITTEN - len(not_rewritten)))
     if won > 0:
-        print("OK -- %d fewer than the baselines (%d untranslated, %d assembled, %d not\n"
-              "  rewritten). Lower BASELINE_UNTRANSLATED to %d, BASELINE_ASSEMBLED to %d and\n"
-              "  BASELINE_NOT_REWRITTEN to %d in this file, so the ground that was won is held."
-              % (won, len(untranslated), len(assembled), len(not_rewritten),
-                 len(untranslated), len(assembled), len(not_rewritten)))
+        print("OK -- %d fewer than the baselines (%d untranslated, %d assembled, %d joined, %d\n"
+              "  not rewritten). Lower BASELINE_UNTRANSLATED to %d, BASELINE_ASSEMBLED to %d,\n"
+              "  BASELINE_JOINED to %d and BASELINE_NOT_REWRITTEN to %d in this file, so the\n"
+              "  ground that was won is held."
+              % (won, len(untranslated), len(assembled), len(joined), len(not_rewritten),
+                 len(untranslated), len(assembled), len(joined), len(not_rewritten)))
     else:
         print("OK -- no count has grown past its baseline.")
     return 0

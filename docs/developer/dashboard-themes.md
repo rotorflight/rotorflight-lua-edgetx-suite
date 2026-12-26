@@ -415,7 +415,8 @@ during a flight, and where the pack read 0 V at the disarm, it divides by the li
 
 ### `text` / `governor`, and the two modes that have no state
 
-The box reads the governor STATE sensor and shows its name. The flight controller runs a
+The box reads the governor STATE sensor and shows its name, in the language of the installed
+package. The flight controller runs a
 governor state machine in modes DIRECT, ELECTRIC and NITRO only; in OFF and LIMIT it never
 enters one, and the state sensor stays at its initial value — throttle off — from power-up to
 the end of the flight. Read literally, the box would report a hovering helicopter as having its
@@ -444,6 +445,18 @@ sensor's `OFF`. Such a box falls back to its plain text colour. A theme that wan
 two modes adds a threshold on the names `MODE_OFF` and `MODE_LIMIT`, the way it names the states.
 And the mode is configuration, not a reading: it changes only when the flight controller is
 reconfigured, so it costs one comparison per value change and nothing per frame.
+
+The words are as long as the language makes them, so the box makes room instead of the word: a
+text wider than the label is drawn in the largest font, the box's own or a smaller one, in which
+it fits, on two or more lines where the height allows it. It breaks after a blank, a comma or a
+hyphen, never inside a word, and stays clear of the caption. Only a text that fits in no font, such
+as several reasons at once in a small box, is left to the label to wrap in the smallest one and can
+run into the caption. A text that fits as it is keeps the theme's font and place. This is worked out
+when the text changes, not per frame, and only where the box's font is one of the sizes from
+`XXLSIZE` to `TINSIZE`; `BOLD` and a `font` given as a function are used as they stand. So a theme sets
+the font the short states should have and no `max_chars_lowres`, which would cut the word.
+`bin/dashboard/verify_governor_texts.lua` checks every state and reason in every shipped theme
+with this box on the three screen sizes.
 
 The value a box reads is `source`, and the names are resolved in
 `widgets/dashboard/objects/common.lua`, `mapTelemetrySource`: a fixed set that comes straight
