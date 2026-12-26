@@ -136,13 +136,14 @@ local function run(case, place, air, also)
   local function pass(event)
     clock.at = clock.at + 10
     left = true
-    local before = inner()._lastLogicTick
+    local before, readAt = inner()._lastLogicTick, inner()._lastTelemetryReadAt
     main.refresh(widget, event, nil)
     if inner()._lastLogicTick ~= before then
       ticks = ticks + 1
       -- What the setup of in-flight tuning keeps its dearest step off.
       local read, behind = inner()._readLastTick == true, inner()._readTickBefore == true
-      if read ~= (inner()._lastTelemetryReadAt == clock.at / 100) then r.both = r.both + 1 end
+      -- A read made up for is dated back to the tick it was due in, so it shows by the date having moved.
+      if read ~= (inner()._lastTelemetryReadAt ~= readAt) then r.both = r.both + 1 end
       if read then r.reads = r.reads + 1 end
       if behind then r.behind = r.behind + 1 end
     end
@@ -185,6 +186,9 @@ end
 -- Lower where the scene itself is stopped: three times, each with a hold-back of 1.2 s, then "Dashboard error" stands. A key that
 -- never ends is asked for in every call, before the scene and behind it; that has been so all along.
 local FULL, THREE_STOPS, EVERY_CALL = { 118, 88, 118 }, { 90, 68, 90 }, { 12, 12, 12 }
+-- On the ground the telemetry read and the announcements take turns where the calls are half a second or more apart, as behind
+-- each hold-back: at most half the announcements then.
+local ON_THE_GROUND = { [THREE_STOPS] = { 90, 67, 90 }, [EVERY_CALL] = { 12, 6, 12 } }
 -- One call more for the scene, or for its error.
 local ONE_CALL = { 117, 87, 117 }
 local FLOOR = { ["header_boxes and renderKey"] = EVERY_CALL, boxes = THREE_STOPS, ["broken entry in the air"] = ONE_CALL, ["broken header entry"] = ONE_CALL, ["shipped @kse5"] = ONE_CALL, layout = THREE_STOPS, build = THREE_STOPS, ["view build"] = THREE_STOPS, renderKey = EVERY_CALL, ["view renderKey"] = EVERY_CALL }
@@ -221,6 +225,7 @@ for index, case in ipairs(CASES) do
       if case[1] == "nothing" then
         check(r.reads > 10 and r.behind > 10 and r.both == 0, label .. ": the ticks that read are marked, and the ones behind them", r.reads .. " " .. r.behind .. " " .. r.both)
       end
+      if not air then floor = ON_THE_GROUND[floor] or floor end
       check(r.after[1] >= floor[1] and r.after[2] >= floor[2] and r.after[3] >= floor[3], label .. ": the widget goes on working",
         string.format("%d ticks, %d announcements, %d link work, at least %d %d %d", r.after[1], r.after[2], r.after[3], floor[1], floor[2], floor[3]))
       -- What stands: the kind of the drawn screen and its nodes, the theme, the view; and none of its readings is lost.

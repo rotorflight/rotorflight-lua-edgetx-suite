@@ -5409,6 +5409,9 @@ function Runtime.new(zone, options)
         why = "an event task took this call"
       elseif idTaken then
         why = "this call took in the flight controller's id"
+      elseif not readAsideBefore and self._startLoad == true and self._themeReloadPending == true then
+        -- Armed or not: a dashboard without a theme yet shows no reading.
+        why = "the first theme load was carried to this call"
       elseif not readAsideBefore and not wasArmed and not mspArmed then
         if answered then
           why = "this call took in an MSP answer"
@@ -5716,7 +5719,12 @@ function Runtime.new(zone, options)
     -- again and settles.
     if wantReload and isFblConnected and MspRuntime and type(MspRuntime.getState) == "function" then
       local msp = MspRuntime.getState()
-      if type(msp) == "table" and msp.uidReadSettled == false then wantReload = false end
+      if type(msp) == "table" and msp.uidReadSettled == false then
+        wantReload = false
+        -- What the first load has noted while it was carried is over with this wait. Kept, the load would share the call that
+        -- reads the model's settings where the answer with the id was stopped and is taken in a second time.
+        if self._startLoad then self._themeReloadPending = nil end
+      end
     end
 
     -- A theme reload does not share a pass with the telemetry read: the two are the largest

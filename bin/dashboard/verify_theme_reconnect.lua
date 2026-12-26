@@ -1201,7 +1201,8 @@ end
 -- settings, which the UID brings, does not load a theme as well. The link comes in each of the first calls, at five distances
 -- between them, since what the first ticks have noted by then differs. Three ends of the wait: the id, an answer without one,
 -- and a model armed before the answer, whose read is not sent before the disarm.
-for _, case in ipairs({ "the id", "no id", "armed" }) do
+-- And the answer with the id stopped at the instruction limit while it reads the model's settings: it is taken in again.
+for _, case in ipairs({ "the id", "no id", "armed", "stopped" }) do
   local starts, reads, together, waited, unloaded, noRead, shared = 0, 0, 0, 0, 0, nil, nil
   for _, ticks in ipairs(case == "the id" and { 1, 2, 3, 5, 6 } or { 1, 6 }) do
     for up = 0, 12 do
@@ -1210,11 +1211,18 @@ for _, case in ipairs({ "the id", "no id", "armed" }) do
       world.emptyUid = case == "no id"
       local settingsIn = {}
       local load = world.MP.loadByMcuId
-      world.MP.loadByMcuId = function(...) settingsIn[world.pass] = true; return load(...) end
+      local stop = case == "stopped"
+      world.MP.loadByMcuId = function(...)
+        settingsIn[world.pass] = true
+        if stop then stop = false; error("CPU limit", 0) end
+        return load(...)
+      end
       local step = function(n)
         for _ = 1, n do
           for _ = 2, ticks do Stubs.tick() end
-          passes(world, 1, "start")
+          -- A stopped call ends there, as in WIDGETS/rfsuite/main.lua; its rest of 1.2 s is left out.
+          local ok, err = pcall(passes, world, 1, "start")
+          if not ok and not (case == "stopped" and string.find(tostring(err), "CPU limit", 1, true)) then error(err, 0) end
         end
       end
       step(up)
@@ -1253,6 +1261,30 @@ for _, case in ipairs({ "the id", "no id", "armed" }) do
   expect(unloaded > 5, case .. ": control: starts that waited with no theme loaded yet", unloaded .. " of " .. starts)
   expect(reads == 0, case .. ": the telemetry is read while the first theme waits", reads .. " of " .. starts .. " starts without; " .. tostring(noRead))
   expect(together == 0, case .. ": the model's settings and the first theme do not share a call", together .. " of " .. starts .. " starts; " .. tostring(shared))
+end
+
+-- Switched on with the model armed, the calls half a second apart and more: the first theme does not share a call with the read.
+do
+  local shared, loaded = 0, 0
+  for _, ticks in ipairs({ 5, 6, 10 }) do
+    local world = newWorld()
+    Stubs.sensors["ARM"] = 1
+    -- Armed, nothing is asked, the version included: so the flight controller is not known and the radio's theme is due.
+    FC.replies[1] = nil
+    for _ = 1, 40 do
+      local reads, loads = world.w._lastTelemetryReadAt, #world.reloads
+      for _ = 2, ticks do Stubs.tick() end
+      passes(world, 1, "armed start")
+      if #world.reloads > loads then
+        loaded = loaded + 1
+        if loads == 0 and world.w._lastTelemetryReadAt ~= reads then shared = shared + 1 end
+      end
+    end
+    expect(world.w.theme ~= nil and world.w.state.armed == true, "armed start: a theme is there, and the model armed (control)", ticks .. " ticks apart")
+    Stubs.sensors["ARM"] = 0
+  end
+  expect(loaded >= 3, "armed start: control: themes were loaded", tostring(loaded))
+  expect(shared == 0, "armed start: the first theme load does not share a call with the telemetry read", shared .. " of 3")
 end
 
 -- The memory probe's own control: an allocation it must see.
