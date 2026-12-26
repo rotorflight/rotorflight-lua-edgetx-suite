@@ -5118,6 +5118,11 @@ function Runtime.new(zone, options)
     -- the second half of a staged load: this load replaces the module it was for.
     self._themeReloadPending = nil
     self._themeSourcesPending = nil
+    -- Counted while the load runs and taken back where it ends. Left standing it says that this one was cut off on the way,
+    -- by the radio's instruction limit or by a fault, and the next tick loads again: whatever the theme and its path say by
+    -- then, they may belong to two different loads. Three times in a row at most.
+    local tries = self._themeLoadTries or 0
+    self._themeLoadTries, self._themeSourcesTries = (tries < 3 and tries or 0) + 1, nil
     -- The wait for this link's UID read (see the pass below) holds for every caller, the
     -- constructor at the end of Runtime.new included: EdgeTX builds every dashboard again when it
     -- loads the screens' layout again -- a model selected, the screens edited -- and the link and
@@ -5136,6 +5141,7 @@ function Runtime.new(zone, options)
         if self._shmOn then
           Log.emitf("rfsuite.widget.theme", "debug", "theme not resolved yet: the board's UID read has not settled")
         end
+        self._themeLoadTries = nil
         return
       end
     end
@@ -5164,12 +5170,12 @@ function Runtime.new(zone, options)
     -- Before the new theme loads, so the one being left is not held beside it for longer than
     -- this widget still has it on screen. Only on a change of folder: a phase change within one
     -- theme, or a settings save, releases nothing, and pays one string comparison.
-    local switching = false
+    -- The folder is noted behind the load, so one that is cut off before is a change of folder again the next time.
+    local switching, folder = false, self._themeFolder
     if selectedTheme ~= self._themeFolderPath then
-      local folder = themeFolderKey(selectedTheme)
+      folder = themeFolderKey(selectedTheme)
       switching = folder ~= self._themeFolder
       if self._themeFolder ~= nil and switching then releaseUnusedThemes(self) end
-      self._themeFolder, self._themeFolderPath = folder, selectedTheme
     end
     self.state.themeConfig = nextConfig
     updateVoltageThemeConfig(self)
@@ -5249,9 +5255,11 @@ function Runtime.new(zone, options)
     -- before it. A phase change within one theme loads its phase module alone, and runs through.
     if staged and switching then
       self._themeSourcesPending = nextConfig
-      return
+    else
+      finishThemeLoad(self, nextConfig)
     end
-    finishThemeLoad(self, nextConfig)
+    self._themeFolder, self._themeFolderPath = folder, selectedTheme
+    self._themeLoadTries = nil
   end
 
   local function performBackgroundWork(self, isBackground)
@@ -5602,6 +5610,7 @@ function Runtime.new(zone, options)
       or selectedTheme ~= self.themePath
       or modelPrefsChanged
       or not self.theme
+      or (self._themeLoadTries or 3) < 3
       or (modeChanged and self.themeStateKeys[nextMode] ~= self.themeStateKey)
 
     -- On a reconnect the edge above has dropped the model's preferences, and until this link's UID
@@ -5693,9 +5702,13 @@ function Runtime.new(zone, options)
       if wantReload then
         reloadActiveTheme(self, true)
       elseif self._themeSourcesPending and not (readThisPass and closeTicks) then
+        -- The mark goes behind the work, so a half that is cut off runs again on the next tick; before the third try, so a
+        -- fault that stays leaves a dashboard without its readings and not none.
         local config = self._themeSourcesPending
-        self._themeSourcesPending = nil
+        self._themeSourcesTries = (self._themeSourcesTries or 0) + 1
+        if self._themeSourcesTries >= 3 then self._themeSourcesPending = nil end
         finishThemeLoad(self, config)
+        self._themeSourcesPending, self._themeSourcesTries = nil, nil
       end
     end
     
