@@ -302,7 +302,10 @@ local SCHEMES = {
       disabled = rgb(0xF83C00, 0xFF8000),
       warning = rgb(0xE83030, 0xFF0000),
       ok = rgb(0x20B020, GREEN or 0x00FF00),          -- muted on a light surface
-      warn = rgb(0xF0C000, 0xFF8000),
+      -- Words as well as bars: the arm state, the ESC status, a temperature at its warning step.
+      -- A bright amber reads at 1.7 : 1 against the white, this one at 4.7 : 1, as in Grid and Deck.
+      -- The battery fills keep their own bright ones (batteryFills).
+      warn = rgb(0xA06800, 0xFF8000),
       crit = rgb(0xE03030, 0xFF0000),
       neut = rgb(0x4A4A4A, COLOR_THEME_SECONDARY1),
       pill_ink = BLACK,                               -- the % on the pill, black on the light
@@ -1222,7 +1225,7 @@ function M.statusLine(state, capChars)
     local esc = derived and derived.esc_status_live or nil
     if type(esc) == "string" and esc ~= "" and level ~= nil then
       if level >= 3 then return fit(esc), M.C.bar_crit end
-      if level == 2 then return fit(esc), M.C.bar_low end
+      if level == 2 then return fit(esc), M.C.warn end
       return fit(esc), M.C.text
     end
     if state.armed == true then return M.T.armed_ok, M.C.disabled end
