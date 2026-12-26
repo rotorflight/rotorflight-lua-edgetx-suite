@@ -1697,6 +1697,15 @@ function Runtime.needsTick()
     or not state.armedKnown or state.lastArmed == true or state.link.unsure == true
 end
 
+--- What a host keeps other heavy work out of a call for: how many MSP answers have been handed to whoever asked since
+--- the radio was started, and the id the flight controller has given on this link, nil until then. The dashboard
+--- compares both around its turns of tick() and pump(). Third, whether the craft is known to be armed, by the reading
+--- of tick() or by an arm the event runtime has decoded behind it in this same call.
+function Runtime.passNews()
+  return state.queue and state.queue.answersTaken or 0, state.link.id,
+    state.lastArmed == true or (state.link.armedInPass or false) ~= false
+end
+
 function Runtime.isFblConnected()
   return computeFblConnected(state)
 end
