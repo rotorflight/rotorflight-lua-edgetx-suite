@@ -869,6 +869,9 @@ function M.new(runtime, transport, mathModule, labels)
       if self.finishStep then self:finishStep() elseif self.step == 19 then self:close() else self:navigate(self.step + 1, 1) end
     end)
   end
+  -- Whether the mounting detection runs, which no way out may cut off. workflow.lua brings the answer with it;
+  -- the history page, which has no detection, goes without that module and has a Back all the same.
+  function w:aligning() return false end
   function w:back()
     if self.logTrace then self:log("trace", "back on %s card %s", STEPS[self.step], self.card) end
     if not self:allowed() then

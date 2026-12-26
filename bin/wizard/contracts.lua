@@ -5040,6 +5040,13 @@ return function(h)
       if history then
         eq(#loaded,0,"CORE history entry loads no setup step")
         for _,m in ipairs(q.sent) do check(m.command==99 or m.command==101 or m.command==119,"CORE history opens without configuration reads/writes") end
+        local ok,err=pcall(page.onBack)
+        check(ok,"CORE Back works on the history page, which goes without the workflow module"..(ok and "" or ": "..tostring(err)))
+        for _=1,200 do
+          page.wakeup(ctx);ctx.children={};page.build(ctx);h.pump();h.advance(1)
+          if closed then break end
+        end
+        check(closed,"CORE Back leaves the history page")
       else
         check(modelGateSeen,"CORE Suite step requires current radio-model preparation")
         check(#loaded<=1,"CORE direct entry loads at most its own step definition")

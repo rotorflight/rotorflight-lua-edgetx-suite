@@ -5,7 +5,7 @@
   "inputs": {
     "bin/wizard/source-map.json": "58b5730de8a0129d98cab3b5d92f7d4e20d148987549165c001d84b12363521f",
     "src/rfsuite/app/pages/helicopter_setup/attitude_view.lua": "1750296f3f160c4c328b331cf34673bb803e936266f19712698dac996c6ea56a",
-    "src/rfsuite/app/pages/helicopter_setup/controller.lua": "7db333cacb1d5ee713708676f1d1bf6f7d7e3abb9b73165a596ceb2a4a7ff2e7",
+    "src/rfsuite/app/pages/helicopter_setup/controller.lua": "5a9010b101c96615ee29c0966dc9c4429eb5540838f66aadbf643aaa96b31137",
     "src/rfsuite/app/pages/helicopter_setup/diagrams.lua": "632a4b83778b59aff2d452005be884114472e6f16ff0f8bb832743e093203a1e",
     "src/rfsuite/app/pages/helicopter_setup/elrs_link.lua": "4accd43d44b95d3a8f5a853d85149fdb07bc26f8ae2d69f39b9f789f3fb7cd6d",
     "src/rfsuite/app/pages/helicopter_setup/esc_link.lua": "659355bc00b59c9909324a24dcea4af1a5e3b7fe3bc42529cb60df4dee3896bc",
