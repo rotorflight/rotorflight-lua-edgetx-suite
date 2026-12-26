@@ -34,7 +34,7 @@ says what the page is for.
 
 | Setting | What it does |
 | --- | --- |
-| In-flight tuning on this radio model | On or off for this radio model; the others keep what they have. It can only be on once the model is set up: until then it shows off and is greyed. Turn it on here after *Set up radio*, and save the page. Off leaves the mixer alone and takes the entry out of the quick menu for this model. *Restore previous setup* switches it off too, and so does a setup fault: once the model is repaired it stays off until you switch it on again. It is kept for the model's file and its name: renaming the model turns it off, and a new model that EdgeTX gives the file name of a deleted one starts off. Off by default. |
+| In-flight tuning on this radio model | On or off for this radio model; the others keep what they have. It can only be on once the model is set up: until then it shows off and is greyed. Turn it on here after *Set up radio*, and save the page. Off leaves the mixer alone and takes the entry out of the quick menu for this model. *Restore previous setup* switches it off too, and so does a setup fault: once the model is repaired it stays off until you switch it on again. It is kept for the model's file and its name: renaming the model turns it off, and a new model that EdgeTX gives the file name of a deleted one starts off, unless it has that model's name as well (two models from the template are both called *Rotorflight* until they are renamed). Off by default. |
 | *(model status)* | What the setup check found when it last walked the model: *Setup OK*, *Setup not checked*, or the faults it names — or *Reading the radio...* while the page opened from the dashboard is still reading (see Notes). A fault refuses output and is shown on the tuning fullscreen ground surface. |
 | Active radio model | The model in the radio that the button writes. It is the model's own name, also while a connected flight controller's craft name stands in for it. |
 | Set up radio | Writes the two mixer lines, the logical switch that times each press, the global variable details and the trim modes this radio model needs, and only the ones that differ from what it already carries. It does not turn tuning on; that is the switch above. Nothing is written to the flight controller. It first says which channels and variables it uses and how many lines it replaces, and writes nothing until that is confirmed. It then asks whether the helicopter is powered off, and writes nothing until you answer that too: with telemetry off the radio cannot see a receiver that is on. Where the model already carries all of it, it says so instead of asking. It writes the values as they stand on the page and saves them, since the card has to match what the radio now carries. It works in the tool opened from the dashboard and in the tool started from the radio, and refuses while a receiver or flight controller is connected, so power it off first. |
@@ -48,7 +48,9 @@ already right is not written; a flight mode whose claimed trims are already off 
 A flight mode that uses another mode's trim counts as off when that mode's trim is off, so it
 keeps its link.
 So the button is only ever offered work that is left, and on a model that is fully set up it
-reports *This radio model already carries this setup; nothing to write.* A delay or a slow-up on one
+reports *This radio model already carries this setup; nothing to write.* A model created from the
+[Rotorflight model template](../../../reference/model-template.md) starts that way with the default
+channels and variables, as long as the trims are not used. A delay or a slow-up on one
 of the two lines counts as a line that differs: it would hold back the 200 ms pulse. With two jobs on
 one trim, or walk-and-adjust with its walk or adjust trim unset, the button writes nothing and says so; the verdict names that fault.
 

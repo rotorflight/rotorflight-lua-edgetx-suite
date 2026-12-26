@@ -1,0 +1,1 @@
+- **A model created from the Rotorflight template is ready for in-flight tuning on CH11 and CH12, so pot P2 and the trims no longer move them (`templates/5.Rotorflight`)** (#1449)

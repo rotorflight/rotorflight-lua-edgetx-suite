@@ -27,11 +27,23 @@ Before the dialog asks anything, the model already has:
   alarms* on the model's telemetry page.
 - **CH9 Blackbox and CH10 Backup**, held at the bottom of their travel (source `MIN`) until the
   dialog gives them a switch.
-- **CH11** follows pot P2. **CH12** follows the trim buttons: each trim direction sends its own
-  fixed value while it is pressed.
+- **CH11 and CH12, set up for in-flight tuning.** Each has one mixer line, `MAX` at the weight of a
+  global variable: GV6, named `BNK`, on CH11 and GV5, named `VAL`, on CH12. Logical switch L64 lets
+  each step through on CH12 for 0.2 s. *Set up radio* on the
+  [*In-Flight Tuning* settings page](../pages/settings/dashboard/inflight.md) writes the same with its
+  default channels and variables, so it finds nothing left to write on the new model. Only
+  [in-flight tuning](../dashboard/inflight-tuning.md) moves the two channels: until it does, they stay
+  at centre, and no pot and no trim button changes them. What else it takes to use it, the preview
+  switch first, is listed [there](../dashboard/inflight-tuning.md#what-it-needs).
 - **51 telemetry sensors**, so values show up without discovering sensors first. See
   [System Status and System Config in the model template](telemetry-sensors.md#system-status-and-system-config-in-the-model-template).
 - **The RFSuite dashboard** on the first screen.
+
+A model created from an earlier version of the template keeps what it has: CH11 on pot P2 and CH12 on
+the trim buttons. *Set up radio* changes it over, and *Restore previous setup* puts it back.
+
+No pot drives a channel of the new model. A knob for the master gain, as the
+[setup wizard](../pages/helicopter_setup.md) offers it, needs a mixer line on a channel of its own first.
 
 ## The dialog
 

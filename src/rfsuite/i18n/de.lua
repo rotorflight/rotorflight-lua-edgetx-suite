@@ -4482,7 +4482,7 @@ return {
   templates = {
     rotorflight = {
       about = "Startpunkt für einen Rotorflight-Helikopter: vorbereitete Funktionsschalter, Schalterwarnungen, die Referenzkanäle und das RFSuite-Dashboard. Die Schalter und der Schacht des CRSF-Moduls werden direkt nach dem Anlegen abgefragt; den Flugregler richtet man danach in RFSuite ein.",
-      info = "Erstellt ein Rotorflight-Heli-Modell: alle sechs Funktionsschalter arm-bereit (ungruppiert, aus, rot wenn an), Schalterwarnungen, Telemetrie-Alarme des Senders aus, Blackbox-, Backup-, Poti- und Trimm-Kanäle, ein CRSF-Modul und das RFSuite-Dashboard. Ein kurzer Dialog fragt dann die Schalter und den Modulschacht ab und legt die Kanäle wie die Referenzmodelle an. Link-Warnungen: unter Einstellungen > Audio > Ereignisse > Link einschalten.",
+      info = "Erstellt ein Rotorflight-Heli-Modell: alle sechs Funktionsschalter arm-bereit (ungruppiert, aus, rot wenn an), Schalterwarnungen, Telemetrie-Alarme des Senders aus, Blackbox-, Backup- und In-Flight-Tuning-Kanäle, ein CRSF-Modul und das RFSuite-Dashboard. Ein kurzer Dialog fragt dann die Schalter und den Modulschacht ab und legt die Kanäle wie die Referenzmodelle an. Link-Warnungen: unter Einstellungen > Audio > Ereignisse > Link einschalten.",
       title_form = "Schalter wählen",
       row_arm = "Arming-Schalter",
       row_hold = "Hold: Motor GESPERRT bei",
