@@ -4326,9 +4326,8 @@ readTelemetry = function(state, audioState)
   end
 
   setField("current", currentValue or state.current)
-  -- For the unplug pattern in lib/audio.lua, which takes the current as evidence. A read that answers
-  -- nothing, as one held back by the search limits does, leaves what is known.
-  if currentValue ~= nil then state.currentStopped = not Sensors.isArriving("current") end
+  -- For the unplug pattern in lib/audio.lua, which takes the current as evidence.
+  state.currentStopped, state.currentReadAt = Sensors.readingStopped("current", currentValue, state.currentStopped, state.currentReadAt)
   setField("watts", wattsValue or state.watts)
 
   -- ESC load: the current as a share of the limit the speed controller is set to allow. Derived
@@ -6589,7 +6588,12 @@ function Runtime.new(zone, options)
   -- A user of the themes it shows, for releaseUnusedThemes, from its first load on.
   local registry = liveWidgetRegistry()
   if registry then registry[widget] = true end
-  reloadActiveTheme(widget)
+  -- Staged, as a change of theme is: the module now, its field choices, readings and first snapshot on
+  -- a later logic tick. The radio stops create() at the same instruction limit as a refresh and does
+  -- not call it again, so what can wait does. The mark keeps the second half off the first tick, which
+  -- reads the telemetry (closeTicks in performBackgroundWork).
+  widget._builtSinceTick = true
+  reloadActiveTheme(widget, true)
 
   -- The heartbeat mark for widget.background, claimed by the instance built last. A dashboard
   -- built again in place -- its screen's layout changed, or the widget set again in its zone --

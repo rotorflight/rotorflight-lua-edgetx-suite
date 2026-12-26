@@ -93,7 +93,9 @@ switch; the value line is switched by the logical switch above.
 | Value variable | The global variable put on the value channel. 0 to 9, where 0 is none; default 5. |
 
 A variable already driven by another mixer line is named under the fields as a warning, not a
-refusal: a pilot who knows what that line does may still want it.
+refusal: a pilot who knows what that line does may still want it. The one line *Set up radio*
+writes for each variable, on its own channel, is not named; a second line on that channel is. After
+a channel is changed the warning follows the next time the page is laid out.
 
 A second warning names any *other* global variable carrying one of the two names this setup
 writes, `VAL` or `BNK`. A model set up once against a different pair keeps those names on the
@@ -101,7 +103,7 @@ variables it used then, and nothing takes them off, so the radio's own pages sho
 with only one pair driving anything. A warning and not a refusal — which of them to rename is
 the pilot's business.
 
-![The channels and variables, with a warning naming the mixer lines that already use them](../../../images/inflight/settings-radio-channels.png)
+![The channels and variables, with a warning naming another mixer channel that uses one of them](../../../images/inflight/settings-radio-channels.png)
 
 ### Rows and trims
 
@@ -142,8 +144,8 @@ the pilot's business.
   2.12.0 and later). Changed while the page is still reading, the warning takes the place of
   *Reading the radio...* as soon as the reading is through. A field left by touching another
   control, or an older firmware, has the warnings (the variable's use and the variable names)
-  brought up to date the next time the page is laid out. After *Set up radio* the next
-  change of a variable reads the model again, and a reading of the mixer and input lines still
+  brought up to date the next time the page is laid out. After *Set up radio* or
+  *Restore previous setup* the model is read again the next time *Channels and variables* is drawn, and a reading of the mixer and input lines still
   running when the model is written starts over. The tool started from the radio's tool menu
   reads everything when the page opens, as before. *Set up radio* and *Restore previous setup* read
   and write a slice per frame on both, behind a box that shows their progress and result.
