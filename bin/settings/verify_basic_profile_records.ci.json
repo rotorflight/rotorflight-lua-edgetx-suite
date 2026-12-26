@@ -1,0 +1,5 @@
+{
+  "id": "basic-profile-record-saves",
+  "name": "Basic profile record saves and visit ownership",
+  "commands": ["lua5.3 bin/settings/verify_basic_profile_records.lua"]
+}

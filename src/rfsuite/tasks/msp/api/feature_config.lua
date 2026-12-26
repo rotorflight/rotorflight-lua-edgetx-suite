@@ -3,6 +3,8 @@
 
 local Api = {
   command = 36, -- MSP_API_CMD_READ
+  minimum = 4,
+  readsBack = true,
   writeCommand = 37, -- MSP_API_CMD_WRITE
   simulatorResponse = {0, 0, 0, 0} -- enabledFeatures (U32)
 }

@@ -72,12 +72,21 @@ end
 
 -- The page, driven through its own lifecycle with the queue, controls and save pipeline stubbed.
 local Palette = assert(loadfile(source("src/rfsuite/ui/palette.lua")))()
-_G.rfsuite = { palette = Palette, paths = cardPaths() }
+_G.rfsuite = { palette = Palette, paths = cardPaths(), session = {mcu_id = "board-a"} }
 local Common = assert(loadfile(source("src/rfsuite/app/pages/settings/common.lua")))()
 _G.getTime = function() return 100 end
 _G.SMLSIZE = 1
 
 local queued, fields, saveRequest = {}, {}, nil
+local runtimeState = {lastConnected = true, lastArmed = false, values = {mcuId = "board-a"},
+  link = {id = "board-a", up = true, cleaned = true}}
+runtimeState.pageVisit = {link = runtimeState.link}
+runtimeState.queue = {add = function(_, message)
+  message.__queuedOn, message.__for, message.__pageVisit = runtimeState.link, runtimeState.pageVisit.link, runtimeState.pageVisit
+  message.__pageReadId = runtimeState.values.mcuId
+  queued[#queued + 1] = message
+end}
+local accepted = 0
 local logs = {}
 local function logged(level, needle)
   for i = 1, #logs do
@@ -101,18 +110,19 @@ local modules = {
       return 1
     end
   },
-  ["tasks/msp/runtime.lua"] = {
-    getState = function()
-      return { queue = { add = function(_, message) queued[#queued + 1] = message end } }
-    end
-  },
+  ["tasks/msp/runtime.lua"] = dofile("bin/settings_core/page_record_rule.lua")({
+    getState = function() return runtimeState end,
+    completePageRead = function() accepted = accepted + 1 end
+  }),
+  ["lib/settings_core/record_reader.lua"] = assert(loadfile(source("src/rfsuite/lib/settings_core/record_reader.lua")))(),
   ["tasks/msp/api/srxl2_esc_config.lua"] = Api,
   ["ui/loading_overlay.lua"] = { append = function() end },
-  ["tasks/msp/save_pipeline.lua"] = {
+  ["tasks/msp/save_pipeline.lua"] = { unstored = function() return false end,
     takeResult = function() end,
     start = function(request) saveRequest = request; return true end
   }
 }
+_G.rfsuite.Log = modules["lib/log.lua"]
 _G.loadScript = function(path)
   local relative = string.match(path, "RFSUITE/core/(.+)$")
   local value = modules[relative]
@@ -120,7 +130,7 @@ _G.loadScript = function(path)
   return function() return value end
 end
 
-local page = pageChunk()
+local page = assert(loadfile("bin/settings_core/page_host.lua"))()(pageChunk())
 local rebuilds = 0
 local function onRebuild() rebuilds = rebuilds + 1 end
 local ctx = { requestRebuild = onRebuild, i18n = {} }
@@ -143,6 +153,7 @@ end
 
 local function open()
   queued, saveRequest = {}, nil
+  runtimeState.pageVisit = {link = runtimeState.link}
   page.wakeup(ctx)
   return queued[#queued]
 end
@@ -195,8 +206,7 @@ do
     check("Save writes 4 bytes: the rate as read, then the edits",
       #p == 4 and p[1] == 0x4D and p[2] == 0x01 and p[3] == 0 and p[4] == 4, table.concat(p, ","))
     check("Save reboots the flight controller", saveRequest.reboot == true)
-    check("the read and the save are logged at debug",
-      logged("debug", "read: throttle_rate_hz=333") and logged("debug", "save: throttle_rate_hz=333"))
+    check("the read is logged at debug", logged("debug", "read done page=setup_esc_motors_srxl2"))
   end
 end
 
@@ -293,15 +303,7 @@ do
   check("Save is refused", ok == false and saveRequest == nil)
   check("the refusal names the firmware",
     reported ~= nil and string.find(reported.message or "", "does not offer", 1, true) ~= nil)
-  check("a firmware without the message is logged at info", logged("info", "does not offer MSP2_GET_SRXL2_ESC_CONFIG"))
-
-  -- The same answer when the error reply arrives only after the retries (reason "refused").
-  page.onClose()
-  read = open()
-  read.errorHandler(read, "refused")
-  children = build()
-  check("a refusal after the retries shows the same notice",
-    #fields == 0 and hasText(children, "does not offer the SRXL2 ESC settings"))
+  check("a firmware without the message is logged", logged("debug", "nothing to save=unsupported"))
 end
 
 print("page: a read that fails or cannot be decoded")
@@ -319,7 +321,7 @@ do
   read.processReply(read, { 2, 0x4D, 0x01, 9, 0 })
   build()
   check("a reply of another version draws no rows", #fields == 0, #fields)
-  check("an undecoded reply is logged at warn", logged("warn", "reply not decoded (len=5 version=2)"))
+  check("an undecoded reply is logged at warn", logged("warn", "record=srxl2_esc_config reason=malformed"))
   check("Save is refused after an undecodable reply", trySave() == false and saveRequest == nil)
 
   page.onReload()
@@ -336,6 +338,213 @@ do
   check("closing the Motor 2 editor rebuilds so the unsaved notice shows",
     motor2 ~= nil and type(motor2.opts.edited) == "function" and (motor2.opts.edited() or true) and rebuilds == 1,
     rebuilds)
+end
+
+print("page: accepted record ownership")
+do
+  page.onClose()
+  local old = open()
+  old.processReply(old, {1, 0x4D, 1, 9, 4})
+  build()
+  local retained = assert(fields[1]).opts
+  page.onReload()
+  local pending = queued[#queued]
+  saveRequest = nil
+  check("direct Save during held reload is refused", trySave() == false and saveRequest == nil)
+  retained.set(17)
+  check("held read refuses its previous editor", not page.hasUnsavedChanges())
+  old.processReply(old, {1, 0x23, 1, 18, 5})
+  check("retired callback cannot enable Save while the current read is held", page.canSave() == false)
+  pending.processReply(pending, {1, 0x6E, 1, 11, 6})
+  build()
+  retained.set(27)
+  check("fresh record refuses its previous editor", not page.hasUnsavedChanges())
+  local fresh = assert(fields[1]).opts
+  runtimeState.lastArmed = true; fresh.set(21); runtimeState.lastArmed = false
+  check("armed retained editor cannot edit", not page.hasUnsavedChanges())
+  fresh.set(12)
+  local ok = trySave()
+  local stored = saveRequest
+  check("fresh editor writes its read-only rate and own value", ok and stored and table.concat(stored.steps[1].payload, ",") == "110,1,12,6")
+  page.onClose()
+  local nextRead = open()
+  pending.processReply(pending, {1, 0x01, 1, 1, 2})
+  check("closed visit callback cannot enable Save during new read", page.canSave() == false)
+  nextRead.processReply(nextRead, {1, 0x2C, 1, 15, 7})
+  build()
+  local newEditor = assert(fields[1]).opts
+  newEditor.set(16)
+  stored.onSaved()
+  check("retired Saved callback cannot clear new edits", page.hasUnsavedChanges())
+  page.onClose()
+  local read = open()
+  runtimeState.link = {id = "board-a", up = true, cleaned = true}
+  read.processReply(read, {1, 0x23, 1, 9, 4})
+  saveRequest = nil
+  check("same-id replacement physical link refuses old reply", trySave() == false and saveRequest == nil)
+  page.onClose()
+  read = open()
+  runtimeState.link = {id = "board-a", up = true, cleaned = true}
+  read.__errorReply = true
+  read.processReply(read, {1, 0x23, 1, 9, 4})
+  check("retired physical link cannot claim unsupported firmware", not page.canSave() and not hasText(build(), "does not offer"))
+  local asked = #queued
+  page.wakeup(ctx)
+  check("the read begins again on the link there is", #queued == asked + 1 and queued[#queued].command == 0x5F16)
+  page.onClose()
+  read = open()
+  runtimeState.link = {id = "board-a", up = true, cleaned = true}
+  read.errorHandler(read, "refused")
+  check("retired physical link refusal after retries is read failed", hasText(build(), "read_failed") and not hasText(build(), "does not offer"))
+  page.onClose()
+  read = open()
+  local previousAccepted = accepted
+  read.processReply(read, {1, 250, 0, 7, 0})
+  check("fresh physical link read renews provenance", accepted == previousAccepted + 1)
+  check("fresh physical link permits Save", trySave() == true)
+  local stored = saveRequest
+  stored.onSaved()
+  check("EEPROM acknowledgement retires old rate before restart finishes", not page.canSave())
+  stored.onDone({status = "timeout", saved = true})
+  page.wakeup(ctx)
+  check("stored result with unconfirmed restart still owes a new read", not page.canSave())
+  queued[#queued].processReply(queued[#queued], {1, 0xF4, 1, 22, 7})
+  check("new record supplies updated rate after stored timeout", trySave() == true and table.concat(saveRequest.steps[1].payload, ",") == "244,1,22,7")
+  _G.rfsuite.session.setup_esc_motors_srxl2 = nil
+  saveRequest = nil
+  check("independent cache retirement immediately refuses repeated Save", trySave() == false and saveRequest == nil)
+end
+
+local function stopAt(fn, at)
+  local steps = 0
+  local ok, err = pcall(function()
+    debug.sethook(function() steps = steps + 1; if steps == at then debug.sethook(); error("CPU limit", 0) end end, "", 1)
+    fn(); debug.sethook()
+  end)
+  debug.sethook()
+  return ok, err, steps
+end
+
+print("page: actual queue ownership and error reply")
+do
+  local fakeQueue = runtimeState.queue
+  local function realQueue()
+    page.onClose()
+    runtimeState.link = {id = "board-a", up = true, cleaned = true}
+    runtimeState.pageVisit = {link = runtimeState.link}
+    local sent, due, reply, isError, queue = 0, nil, {1, 0x4D, 1, 9, 4}, false, nil
+    local common = {
+      sendRequest = function(command) sent = sent + 1; due = command; return true end,
+      pollReply = function()
+        if due then local cmd = due; due = nil; return cmd, reply, isError end
+      end,
+      txPending = function() return false end, processTxQ = function() end
+    }
+    local Queue = assert(loadfile(source("src/rfsuite/tasks/msp/queue.lua")))()
+    queue = Queue.new(common, {
+      isSimulator = false, commandInterval = 0, interMessageDelay = 0,
+      linkNow = function() return runtimeState.link end,
+      linkFor = function(message) message.__pageVisit = runtimeState.pageVisit; return runtimeState.pageVisit.link end,
+      meantFor = function(link) return link == runtimeState.link end,
+      notePageRead = function(message, id) message.__pageReadId = id end
+    })
+    runtimeState.queue = queue
+    local now = 0
+    local function drain()
+      for _ = 1, 80 do
+        now = now + 0.1; queue:processQueue(now)
+        if queue:isProcessed() then return true end
+      end
+      return false
+    end
+    local prior = accepted
+    page.wakeup(ctx)
+    assert(drain() and sent == 1 and page.canSave() and accepted == prior + 1 and trySave() == true, "real queue positive read")
+    sent = 0
+    return { drain = drain, sent = function() return sent end,
+      answer = function(buf, err) reply, isError = buf, err end,
+      queued = function()
+        local n = 0
+        for i = queue.queue.first, queue.queue.last do if queue.queue.data[i] then n = n + 1 end end
+        return n
+      end }
+  end
+
+  local q = realQueue()
+  -- The bytes look like a valid version-1 response; the wire error bit alone
+  -- distinguishes an unsupported firmware from a writable record.
+  q.answer({1, 0x4D, 1, 9, 4}, true)
+  page.onReload()
+  check("actual flagged reply is not retried", q.drain() and q.sent() == 1)
+  local children = build(); saveRequest = nil
+  check("actual flagged reply shows unsupported and refuses Save", hasText(children, "does not offer") and trySave() == false and saveRequest == nil)
+  q = realQueue(); q.answer({1, 250, 0}, false); page.onReload()
+  check("actual short response is read failed, not unsupported", q.drain() and hasText(build(), "read_failed") and not hasText(build(), "does not offer"))
+
+  q = realQueue(); q.answer({1, 0xF4, 1, 22, 7}, false)
+  local ok, _, count = stopAt(function() page.onReload() end)
+  check("actual admission positive control", ok and q.drain() and q.sent() == 1 and page.canSave())
+  local ui
+  for i = 1, 20 do local n, v = debug.getupvalue(page.hasUnsavedChanges, i); if n == "ui" then ui = v; break end end
+  assert(ui)
+  local badSends, replayFailed, orphanCases, stops = 0, 0, 0, 0
+  for at = 1, count do
+    q = realQueue(); q.answer({1, 0xF4, 1, 22, 7}, false)
+    local done, err = stopAt(function() page.onReload() end, at)
+    if not done and err == "CPU limit" then
+      stops = stops + 1
+      if not ui.runtime.readPending and page.canSave() then page.onReload() end
+      page.wakeup(ctx)
+      if q.queued() > 1 then orphanCases = orphanCases + 1 end
+      if not q.drain() or q.sent() ~= 1 then badSends = badSends + 1 end
+      if not page.canSave() or not ui.config or ui.config.throttle_rate_hz ~= 500 then replayFailed = replayFailed + 1 end
+    elseif not done then replayFailed = replayFailed + 1 end
+  end
+  check("every actual admission instruction stopped", stops == count, stops)
+  check("control: submitted abandoned attempts observed", orphanCases > 0, orphanCases)
+  check("stopped admission sends only current request", badSends == 0, badSends)
+  check("stopped admission always recovers full record", replayFailed == 0, replayFailed)
+  print(string.format("  actual admission: %d stops, %d orphan attempts withheld", stops, orphanCases))
+  runtimeState.queue = fakeQueue
+end
+
+print("page: stopped current reply and error callback")
+do
+  local ui
+  for i = 1, 20 do local n, v = debug.getupvalue(page.hasUnsavedChanges, i); if n == "ui" then ui = v; break end end
+  assert(ui)
+  for _, flagged in ipairs({false, true}) do
+    local function message()
+      page.onClose()
+      local read = open()
+      read.__errorReply = flagged
+      return read
+    end
+    local read = message()
+    local function reply(msg) msg.processReply(msg, {1, 0xF4, 1, 22, 7}) end
+    local ok, _, count = stopAt(function() reply(read) end)
+    -- Settled: a record to save, or the firmware's no.
+    local function settled()
+      if flagged then return not ui.runtime.readPending and not page.canSave() and ui.runtime.nothingToSave == "unsupported" end
+      return page.canSave() and ui.config.throttle_rate_hz == 500
+    end
+    check("callback positive (error=" .. tostring(flagged) .. ")", ok and settled())
+    local unsafe, broken, stops = 0, 0, 0
+    for at = 1, count do
+      read = message()
+      local done, err = stopAt(function() reply(read) end, at)
+      if not done and err == "CPU limit" then
+        stops = stops + 1
+        if page.canSave() and (ui.runtime.readPending or not settled()) then unsafe = unsafe + 1 end
+        reply(read); page.wakeup(ctx)
+        if not settled() then broken = broken + 1 end
+      elseif not done then broken = broken + 1 end
+    end
+    check("every callback instruction stopped (error=" .. tostring(flagged) .. ")", stops == count, stops)
+    check("no partial writable record (error=" .. tostring(flagged) .. ")", unsafe == 0, unsafe)
+    check("callback replay fully recovers (error=" .. tostring(flagged) .. ")", broken == 0, broken)
+    print(string.format("  reply error=%s: %d stopped instructions", tostring(flagged), stops))
+  end
 end
 
 print("menu: the tile")

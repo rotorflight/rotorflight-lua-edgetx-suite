@@ -1,0 +1,7 @@
+{
+  "id": "servo-read-single",
+  "name": "Servos are read one at a time",
+  "commands": [
+    "lua5.3 bin/servos/verify_servo_read_single.lua"
+  ]
+}

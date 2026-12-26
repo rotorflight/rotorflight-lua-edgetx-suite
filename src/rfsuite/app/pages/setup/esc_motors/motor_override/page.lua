@@ -12,11 +12,9 @@ end
 local Palette = _G.rfsuite and _G.rfsuite.palette or (_G.rfsuite and _G.rfsuite.require or loadModule)("ui/palette.lua")
 
 local Controls = nil
+local Reader = nil
 local Common = nil
-local MspRuntime = nil
-local LoadingOverlay = nil
 local ConfirmDialog = nil
-local MotorOverrideApi = nil
 local t = nil
 
 --- How often the override is written again while the page holds a motor.
@@ -52,7 +50,6 @@ local function nowSeconds()
 end
 
 local ui = {
-  loaded = false,
   loading = false,
   progress = 0,
   inOverride = false,
@@ -61,12 +58,7 @@ local ui = {
   percent = {}, -- [motorIndex] = 0..MAX_PERCENT
   writeInFlight = false,
   lastWriteAt = 0,
-  runtime = {
-    readPending = false,
-    requestRebuild = nil,
-    syncHeaderTitle = nil,
-    lastSessionSignature = nil
-  }
+  runtime = {}
 }
 
 local function getSession()
@@ -77,10 +69,8 @@ end
 local function ensureDeps()
   if not Common then Common = loadModule("app/pages/settings/common.lua") end
   if not Controls then Controls = loadModule("ui/controls.lua") end
-  if not MspRuntime then MspRuntime = loadModule("tasks/msp/runtime.lua") end
-  if not LoadingOverlay then LoadingOverlay = loadModule("ui/loading_overlay.lua") end
+  if not Reader then Reader = (_G.rfsuite.require or loadModule)("lib/settings_core/record_reader.lua") end
   if not ConfirmDialog then ConfirmDialog = loadModule("ui/confirm_dialog.lua") end
-  if not MotorOverrideApi then MotorOverrideApi = loadModule("tasks/msp/api/motor_override.lua") end
   if not t then t = Common and Common.pageT("setup_esc_motors") or nil end
 end
 
@@ -92,18 +82,6 @@ local function pageText(i18n, key, fallback)
     end
   end
   return fallback
-end
-
-local function getMspState()
-  if not MspRuntime or type(MspRuntime.getState) ~= "function" then return nil end
-  return MspRuntime.getState()
-end
-
-local function getQueue()
-  local mspState = getMspState()
-  local queue = mspState and mspState.queue
-  if not queue or type(queue.add) ~= "function" then return nil end
-  return queue
 end
 
 --- How many motors to offer. A board that answers 0 has no motor outputs configured; the page
@@ -120,28 +98,36 @@ local function percentToValue(percent)
   local p = tonumber(percent) or 0
   if p < 0 then p = 0 end
   if p > MAX_PERCENT then p = MAX_PERCENT end
-  local full = MotorOverrideApi and MotorOverrideApi.OVERRIDE_MAX or 1000
-  return math.floor(p * full / 100)
+  return math.floor(p * Reader.api(ui, "motor_override").OVERRIDE_MAX / 100)
 end
 
-local function writeOverride(index, percent)
-  local queue = getQueue()
-  if not queue or not MotorOverrideApi then return false end
+local function writeOverride(index, percent, release)
+  local runtime, identity = ui.runtime, ui.runtime.overrideIdentity
+  if not identity then return false end
+  local gate, api = Reader.runtime().pageIdentity(), Reader.api(ui, "motor_override")
+  local function current()
+    return ui.runtime == runtime and runtime.overrideIdentity == identity and ui.inOverride
+      and gate.pageIdentityCurrent(identity)
+  end
+  if not release and not current() then return false end
+  local ticket = {}
+  local function settle()
+    if ui.runtime == runtime and runtime.writeTicket == ticket then ui.writeInFlight = false end
+  end
 
-  queue:add({
-    command = MotorOverrideApi.writeCommand,
-    payload = MotorOverrideApi.buildWritePayload({
+  local queued = gate.queueSessionWrite(identity, {
+    command = api.writeCommand,
+    payload = api.buildWritePayload({
       index = index,
       value = percentToValue(percent)
     }),
     isWrite = true,
-    processReply = function()
-      ui.writeInFlight = false
-    end,
-    errorHandler = function()
-      ui.writeInFlight = false
-    end
+    sendIf = not release and current or nil,
+    processReply = settle,
+    errorHandler = settle
   })
+  if not queued then return false end
+  runtime.writeTicket = ticket
 
   ui.writeInFlight = true
   ui.lastWriteAt = nowSeconds()
@@ -158,109 +144,51 @@ local function releaseAllMotors()
   local count = effectiveMotorCount()
   for i = 0, count - 1 do
     ui.percent[i] = 0
-    writeOverride(i, 0)
+    writeOverride(i, 0, true)
   end
   ui.writeInFlight = false
 end
 
 local function stopOverride()
+  ui.runtime.admission = nil
   if not ui.inOverride then return end
   ui.inOverride = false
   releaseAllMotors()
+  ui.runtime.overrideIdentity = nil
 end
 
-local function queueOverrideRead()
-  if ui.runtime.readPending then return false end
-  local queue = getQueue()
-  if not queue or not MotorOverrideApi then return false end
-
-  local StatusApi = loadModule("tasks/msp/api/status.lua")
-  if not StatusApi then return false end
-
-  ui.runtime.readPending = true
-  ui.runtime.readFailed = false
-  ui.loading = true
-  ui.progress = 0
-  if type(ui.runtime.requestRebuild) == "function" then
-    ui.runtime.requestRebuild()
-  end
-
-  local function finish()
-    ui.runtime.readPending = false
-    ui.loading = false
-    ui.loaded = true
-    ui.progress = 100
-    if type(ui.runtime.requestRebuild) == "function" then
-      ui.runtime.requestRebuild()
+-- How many motors this board has, and what it is overriding right now. Normally nothing, and a value that is not nothing is
+-- worth showing rather than replacing silently. Neither is guessed: without both replies no motor is offered.
+local RECORD = {
+  pageId = "setup_motor_override",
+  live = true,
+  reads = { { api = "status" }, { api = "motor_override" } },
+  show = function(ui, record)
+    ui.motorCount = record.count
+    if ui.selected >= effectiveMotorCount() then ui.selected = 0 end
+    ui.percent = record.percent
+    ui.runtime.signature = getSession().signature
+  end,
+  apply = function(ui, records)
+    local percent = {}
+    for i = 0, 3 do
+      local value = math.max(0, records.motor_override["motor_" .. (i + 1)] or 0)
+      percent[i] = math.floor(value * 100 / Reader.api(ui, "motor_override").OVERRIDE_MAX)
     end
+    return { count = records.status.motor_count, percent = percent }
   end
+}
 
-  -- Without the status reply the page does not know how many motors the board has, and
-  -- without the override reply what it is driving now. Neither is guessed: the page says the
-  -- read failed and offers no motor until Reload has read both. ensureLoaded does not queue
-  -- the read again by itself, so a board that does not answer is not asked on every wakeup.
-  local common = Common
-  local function fail()
-    ui.loaded = false
-    ui.motorCount = 0
-    ui.selected = 0
-    ui.percent = {}
-    common.failPageRead(ui)
-  end
-
-  -- Step 1: how many motors this board has.
-  queue:add({
-    command = StatusApi.command,
-    simulatorResponse = StatusApi.simulatorResponse,
-    processReply = function(_, statusBuf)
-      local status = StatusApi.parse(statusBuf)
-      if not status then return fail() end
-      ui.motorCount = status.motor_count or 0
-      if ui.selected >= effectiveMotorCount() then
-        ui.selected = 0
-      end
-
-      ui.progress = 50
-      if type(ui.runtime.requestRebuild) == "function" then
-        ui.runtime.requestRebuild()
-      end
-
-      -- Step 2: what the board is overriding right now. Normally nothing, and a value that is
-      -- not nothing is worth showing rather than replacing silently.
-      queue:add({
-        command = MotorOverrideApi.command,
-        simulatorResponse = MotorOverrideApi.simulatorResponse,
-        processReply = function(_, overrideBuf)
-          local values = MotorOverrideApi.parse(overrideBuf)
-          if not values then return fail() end
-          for i = 0, effectiveMotorCount() - 1 do
-            local value = tonumber(values["motor_" .. (i + 1)]) or 0
-            if value < 0 then value = 0 end
-            ui.percent[i] = math.floor(value * 100 / MotorOverrideApi.OVERRIDE_MAX)
-          end
-          finish()
-        end,
-        errorHandler = function()
-          fail()
-        end
-      })
-    end,
-    errorHandler = function()
-      fail()
-    end
-  })
-
-  return true
-end
-
-local function ensureLoaded()
-  if ui.loaded or ui.runtime.readPending or ui.runtime.readFailed then return end
-  queueOverrideRead()
+-- `ticket`: the read a control was drawn for.
+local function ownsControls(ticket)
+  local session = getSession()
+  return Reader ~= nil and Reader.canEdit(ui, RECORD, ui.runtime, ticket) and Reader.runtime().getState().lastConnected ~= false
+    and session ~= nil and session.signature == ui.runtime.signature
 end
 
 --- The dialog in front of a motor that is about to turn, and the one that hands it back.
-local function requestOverride(i18n, enabled)
-  if not ConfirmDialog then return end
+local function requestOverride(i18n, enabled, ticket)
+  if not ConfirmDialog or not ownsControls(ticket) then return end
 
   local title, message
   if enabled then
@@ -274,17 +202,39 @@ local function requestOverride(i18n, enabled)
       "Return control of the motor to the flight controller.")
   end
 
+  local dialogTicket = {}
+  ui.runtime.dialogTicket = dialogTicket
   ConfirmDialog.show({
     title = title,
     message = message,
     onConfirm = function()
+      if not ownsControls(ticket) or ui.runtime.dialogTicket ~= dialogTicket then return end
+      ui.runtime.dialogTicket = nil
       if enabled then
-        for i = 0, effectiveMotorCount() - 1 do
-          ui.percent[i] = 0
+        local gate = Reader.runtime().pageIdentity()
+        local identity = gate.captureLiveIdentity()
+        if not identity then return end
+        local admission = {}
+        ui.runtime.admission = admission
+        local function current()
+          return ownsControls(ticket) and ui.runtime.admission == admission
         end
-        ui.writeInFlight = false
-        ui.lastWriteAt = 0
-        ui.inOverride = true
+        local function refused()
+          if not current() then return end
+          ui.runtime.admission = nil
+          if type(ui.runtime.requestRebuild) == "function" then ui.runtime.requestRebuild() end
+        end
+        local accepted = gate.admitPageIdentity(identity, function()
+          if not current() then return end
+          ui.runtime.admission = nil
+          ui.runtime.overrideIdentity = identity
+          for i = 0, effectiveMotorCount() - 1 do ui.percent[i] = 0 end
+          ui.writeInFlight = false
+          ui.lastWriteAt = 0
+          ui.inOverride = true
+          if type(ui.runtime.requestRebuild) == "function" then ui.runtime.requestRebuild() end
+        end, refused)
+        if not accepted then refused() end
       else
         stopOverride()
       end
@@ -293,6 +243,8 @@ local function requestOverride(i18n, enabled)
       end
     end,
     onCancel = function()
+      if not ownsControls(ticket) or ui.runtime.dialogTicket ~= dialogTicket then return end
+      ui.runtime.dialogTicket = nil
       -- The switch draws itself in the new position the moment it is touched, so a cancel has
       -- to put the page back rather than only leaving the state alone.
       if type(ui.runtime.requestRebuild) == "function" then
@@ -304,33 +256,21 @@ end
 
 function M.wakeup(ctx)
   ensureDeps()
-
-  ui.runtime.requestRebuild = ctx and ctx.requestRebuild or nil
-
-  local session = getSession()
-  local signature = session and session.signature or nil
-  if signature ~= ui.runtime.lastSessionSignature then
-    ui.runtime.lastSessionSignature = signature
-    ui.loaded = false
-    ui.runtime.readFailed = false
-    ui.inOverride = false
-    ui.percent = {}
-  end
-
-  ensureLoaded()
-
-  if not ui.inOverride then return end
+  if not Reader then return end
+  Reader.wakeup(ui, RECORD, ctx and ctx.requestRebuild)
+  local visit, session = ui.runtime, getSession()
+  if visit.readPending or not visit.readComplete then return end
 
   -- A link that has gone takes the override with it: nothing can be written any more, so the
   -- deadline on the board ends it, and the switch on screen must not go on claiming otherwise.
-  local mspState = getMspState()
-  if mspState and mspState.lastConnected == false then
+  local changed = visit.signature ~= (session and session.signature)
+  if changed or ui.inOverride and not Reader.runtime().pageIdentity().pageIdentityCurrent(visit.overrideIdentity) then
     ui.inOverride = false
-    if type(ui.runtime.requestRebuild) == "function" then
-      ui.runtime.requestRebuild()
-    end
+    visit.admission, visit.overrideIdentity = nil, nil
+    Reader.read(ui, RECORD, false)
     return
   end
+  if not ui.inOverride then return end
 
   local now = nowSeconds()
   if ui.writeInFlight and (now - ui.lastWriteAt) < WRITE_GIVE_UP then return end
@@ -347,11 +287,14 @@ function M.getHeaderActions()
   }
 end
 
-function M.build(ctx)
+function M.getViewState(requestRebuild, i18n)
   ensureDeps()
-  ensureLoaded()
+  if not Reader then return "loading", 0 end
+  return Reader.view(ui, RECORD, requestRebuild, pageText(i18n, "loading_motor_override", "Reading motor override..."),
+    pageText(i18n, "title_motor_override", "Motor Override"))
+end
 
-  ui.runtime.requestRebuild = ctx and ctx.requestRebuild or nil
+function M.build(ctx)
 
   local children = ctx.children
   local x = ctx.x
@@ -361,29 +304,6 @@ function M.build(ctx)
   local i18n = ctx.i18n
 
   local title = pageText(i18n, "title_motor_override", "Motor Override")
-
-  if ui.loading then
-    LoadingOverlay.append(children, {
-      x = x, y = y, w = w, h = h,
-      title = "@i18n(app.loading)@",
-      message = pageText(i18n, "loading_motor_override", "Reading motor override..."),
-      progress = ui.progress / 100
-    })
-    return
-  end
-
-  if ui.runtime.readFailed then
-    if type(ui.runtime.syncHeaderTitle) == "function" then
-      ui.runtime.syncHeaderTitle(title, M.getHeaderActions())
-    end
-    local cursorY = y
-    if Controls and type(Controls.appendStaticSectionHeader) == "function" then
-      Controls.appendStaticSectionHeader(children, x, cursorY, w, title)
-      cursorY = cursorY + (Controls.STATIC_SECTION_H or 50)
-    end
-    Common.appendReadFailedNotice(children, x, cursorY + 10, w)
-    return
-  end
 
   if ui.inOverride then
     title = title .. " *"
@@ -411,6 +331,7 @@ function M.build(ctx)
   cursorY = cursorY + (Controls.LABEL_H or 20) + 8
 
   local motorCount = effectiveMotorCount()
+  local ticket = ui.runtime.readToken
 
   -- The motor is chosen before the override is enabled. Changing it under an active override
   -- would leave the motor that is turning with nothing to refresh it: it would stop, but a
@@ -429,6 +350,7 @@ function M.build(ctx)
       options,
       ui.selected,
       function(value)
+        if not ownsControls(ticket) or ui.inOverride then return end
         if ui.selected ~= value then
           ui.selected = value
           if type(ui.runtime.requestRebuild) == "function" then
@@ -446,7 +368,7 @@ function M.build(ctx)
     pageText(i18n, "motor_override_enable", "Enable motor override"),
     function() return ui.inOverride end,
     function(enabled)
-      requestOverride(i18n, enabled)
+      requestOverride(i18n, enabled, ticket)
     end
   )
 
@@ -460,6 +382,7 @@ function M.build(ctx)
       active = function() return ui.inOverride end,
       get = function() return ui.percent[ui.selected] or 0 end,
       set = function(value)
+        if not ownsControls(ticket) or not ui.inOverride then return end
         -- Recorded here and sent by the refresh that is running anyway. A write per wheel
         -- click would queue faster than the wire drains.
         ui.percent[ui.selected] = value
@@ -473,10 +396,7 @@ end
 function M.onReload()
   if ui.runtime.readPending then return false end
   stopOverride()
-  ui.loaded = false
-  ui.runtime.readFailed = false
-  ui.percent = {}
-  queueOverrideRead()
+  Reader.reload(ui, RECORD)
   return true
 end
 
@@ -497,26 +417,19 @@ end
 --- link dropping, a crash -- is covered by the flight controller instead, which forgets an
 --- override one second after the last write.
 function M.onClose()
-  stopOverride()
+  if Reader then stopOverride() end
 
-  ui.loaded = false
   ui.loading = false
   ui.percent = {}
   ui.motorCount = 0
   ui.selected = 0
   ui.writeInFlight = false
-  ui.runtime.readPending = false
-  ui.runtime.readFailed = false
-  ui.runtime.requestRebuild = nil
-  ui.runtime.syncHeaderTitle = nil
-  ui.runtime.lastSessionSignature = nil
+  ui.runtime = {}
 
   Controls = nil
   Common = nil
-  MspRuntime = nil
-  LoadingOverlay = nil
   ConfirmDialog = nil
-  MotorOverrideApi = nil
+  Reader = nil
   t = nil
 end
 

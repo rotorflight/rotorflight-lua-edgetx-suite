@@ -1,0 +1,118 @@
+-- Exercise the motor override page's actual callbacks without a flight controller.
+local checks, failures = 0, 0
+local function check(ok, label)
+  checks = checks + 1
+  if not ok then failures = failures + 1; print("FAIL " .. label) end
+end
+
+local messages, controls, dialog = {}, {}, nil
+local queue = {add = function(_, message) messages[#messages + 1] = message end}
+local state = {queue = queue, lastConnected = true}
+local modules = {
+  ["app/pages/settings/common.lua"] = {pageT = function() return function(_, _, fallback) return fallback end end},
+  ["ui/controls.lua"] = {
+    LABEL_H = 20,
+    appendStaticSectionHeader = function() end,
+    appendComboSelect = function(_, _, _, _, _, _, _, set) controls.select = set; return 30 end,
+    appendRadioSwitch = function(_, _, _, _, _, get, set) controls.toggle, controls.enabled = set, get; return 30 end,
+    appendNumberField = function(_, _, _, _, _, opts) controls.throttle, controls.throttleValue = opts.set, opts.get; return 30 end,
+  },
+  ["ui/loading_overlay.lua"] = {append = function() end},
+  ["ui/confirm_dialog.lua"] = {show = function(opts) dialog = opts end},
+  ["tasks/msp/api/status.lua"] = {command = 101, minimum = 0, parse = function() return {motor_count = 2} end},
+  ["tasks/msp/api/motor_override.lua"] = {
+    command = 119, minimum = 0, writeCommand = 120, OVERRIDE_MAX = 1000,
+    parse = function() return {motor_1 = 0, motor_2 = 0} end,
+    buildWritePayload = function(values) return {values.index, values.value} end,
+  },
+}
+_G.rfsuite = {paths = {core = "core"}, palette = {}, session = {signature = "A"}}
+modules["tasks/msp/runtime.lua"] = dofile("bin/settings_core/reader_world.lua")(
+  assert(loadfile("bin/accounting/stubs/page_identity.lua"))()({getState = function() return state end}))
+local reader = assert(loadfile("src/rfsuite/lib/settings_core/record_reader.lua"))
+_G.loadScript = function(path)
+  if path == "core/lib/settings_core/record_reader.lua" then return reader end
+  local module = modules[string.sub(path, 6)]
+  if module then return function() return module end end
+end
+local time = 100
+_G.getTime = function() return time end
+local page = assert(loadfile("bin/settings_core/page_host.lua"))()(assert(loadfile("src/rfsuite/app/pages/setup/esc_motors/motor_override/page.lua"))())
+local ctx = {children = {}, x = 0, y = 0, w = 400, h = 300, requestRebuild = function() end}
+local function drain()
+  while #messages > 0 do
+    local message = table.remove(messages, 1)
+    if message.processReply then message.processReply(message, {}) end
+  end
+end
+local function open()
+  page.wakeup(ctx)
+  drain()
+  page.build(ctx)
+end
+
+open()
+controls.toggle(true)
+local formerConfirm = dialog.onConfirm
+local formerThrottle = controls.throttle
+page.onClose()
+open()
+formerConfirm()
+check(not controls.enabled(), "a confirmation from the closed page cannot enable override")
+controls.toggle(true)
+state.lastConnected = false
+dialog.onConfirm()
+check(not controls.enabled(), "confirmation cannot enable override after known disconnect")
+state.lastConnected = true
+controls.toggle(true)
+_G.rfsuite.session.signature = "B"
+dialog.onConfirm()
+check(not controls.enabled(), "confirmation cannot enable override after a session signature change before wakeup")
+open()
+controls.toggle(true)
+local supersededConfirm = dialog.onConfirm
+controls.toggle(true)
+supersededConfirm()
+check(not controls.enabled(), "a superseded confirmation cannot enable override")
+dialog.onConfirm()
+check(controls.enabled(), "current confirmation enables override")
+formerThrottle(80)
+check(controls.throttleValue() == 0, "closed throttle does not alter current draft")
+controls.throttle(12)
+check(controls.throttleValue() == 12, "current throttle changes the draft")
+local formerSelect = controls.select
+formerSelect(1)
+check(controls.throttleValue() == 12, "motor selection is held during an active override")
+time = time + 30
+page.wakeup(ctx)
+local sent = messages[1]
+check(sent and sent.payload[1] == 0 and sent.payload[2] == 120, "only the currently selected motor receives the test value")
+drain()
+local oldThrottle = controls.throttle
+page.onReload()
+check(messages[1] and messages[1].command == 120 and messages[1].payload[2] == 0
+  and messages[2] and messages[2].command == 120 and messages[2].payload[2] == 0,
+  "reload releases both motors on the admitted session")
+drain()
+page.build(ctx)
+controls.toggle(true)
+dialog.onConfirm()
+oldThrottle(90)
+check(controls.throttleValue() == 0, "reloaded page retires earlier throttle controls")
+state.lastConnected = false
+page.onClose()
+check(#messages == 0, "a disconnected admission cannot queue motor releases")
+state.lastConnected = true
+drain()
+
+page.wakeup(ctx)
+local staleRead = table.remove(messages, 1)
+page.onClose()
+open()
+check(not staleRead.sendIf(staleRead), "closed visit's queued read is withheld")
+staleRead.processReply(staleRead, {})
+check(#messages == 0, "closed status reply cannot start an override read in the new visit")
+page.onClose()
+
+print(string.format("Motor override controls: %d checks, %d failures", checks, failures))
+if failures > 0 then os.exit(1) end

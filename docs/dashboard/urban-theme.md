@@ -31,7 +31,8 @@ translations, like every other theme's, so it speaks the language of the package
   link bars in the middle (the receiver's link quality *RQ*, the transmitter's *TQ*, and the
   signal of each receiver antenna as headroom above the sensitivity floor of the air rate the
   link runs, the second antenna only once one has been seen); the radio's battery at the right.
-- **Left panel** — the model picture, the flight count and total flight time, the governor state
+- **Left panel** — the model picture (the Rotorflight logo in the theme's colour scheme where the
+  model has none), the flight count and total flight time, the governor state
   and the throttle, a status line, and the PID, rate and battery profile numbers.
 - **Middle** — a vertical battery gauge with the cell count, the fuel percentage and the capacity
   used. Until the model has reported a fuel reading the gauge is empty and reads `--%` rather

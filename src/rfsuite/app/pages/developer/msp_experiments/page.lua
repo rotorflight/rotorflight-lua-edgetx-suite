@@ -21,7 +21,6 @@ local Common = nil
 local Controls = nil
 local MspRuntime = nil
 local AsyncLoadUi = nil
-local LoadingOverlay = nil
 local ExperimentalApi = nil
 local t = nil
 
@@ -87,7 +86,6 @@ local function ensureDeps()
     if not MspRuntime then MspRuntime = loadModule("tasks/msp/runtime.lua") end
     if not ExperimentalApi then ExperimentalApi = loadModule("tasks/msp/api/experimental.lua") end
     if not AsyncLoadUi then AsyncLoadUi = loadModule("app/pages/lib/async_load_ui.lua") end
-    if not LoadingOverlay then LoadingOverlay = loadModule("ui/loading_overlay.lua") end
     if not t then t = Common.pageT("developer_msp_experiments") end
 end
 
@@ -240,14 +238,13 @@ function M.onClose()
     t = nil
 end
 
-function M.build(ctx)
+function M.getViewState(rebuild, i18n)
     ensureDeps()
     if not state.loaded then
         M.onReload()
     end
-    local i18n = ctx.i18n
     state.i18n = i18n
-    state.rebuild = ctx.requestRebuild
+    state.rebuild = rebuild
 
     if not isFblConnected() then
         state.pendingStart = false
@@ -264,7 +261,13 @@ function M.build(ctx)
         state.pendingStart = false
         startLiveLoad()
     end
+    if AsyncLoadUi.isTimedOut(state, nowSeconds()) then abortLoading(i18n, t(i18n, "loading_timeout", "Timeout")) end
+    return AsyncLoadUi.viewState(state, i18n, t, state.loading
+        and string.format("%s %d/%d", t(i18n, "loading_message", "Reading live data"), state.done, state.total), rebuild, true)
+end
 
+function M.build(ctx)
+    local i18n = ctx.i18n
     local children = ctx.children
     local x, y, w = ctx.x, ctx.y, ctx.w
 
@@ -272,6 +275,7 @@ function M.build(ctx)
 
     local cursorY = y + Controls.STATIC_SECTION_H
     cursorY = cursorY + 4
+    cursorY = cursorY + AsyncLoadUi.appendFailure(children, x + 6, cursorY, w - 6, state, Palette.accent)
 
     local fieldW = 172
     local fieldX = x + w - fieldW - 10
@@ -325,24 +329,6 @@ function M.build(ctx)
             end,
             enabled = true,
         })
-    end
-
-    if state.loading and state.showLoadingOverlay then
-        if AsyncLoadUi.isTimedOut(state, nowSeconds()) then
-            abortLoading(i18n, t(i18n, "loading_timeout", "Timeout"))
-        end
-        local title = t(i18n, "loading_title", "Loading")
-        local message = string.format("%s %d/%d", t(i18n, "loading_message", "Reading live data"), state.done, state.total)
-        LoadingOverlay.append(children, {
-            x = x, y = y, w = ctx.w, h = ctx.h,
-            title = title, message = message, progress = state.progress
-        })
-    elseif state.errorMessage and state.errorMessage ~= "" then
-        AsyncLoadUi.appendErrorNotice(children, {
-            x = x, y = y, w = ctx.w, h = ctx.h,
-            overlay = LoadingOverlay,
-            requestRebuild = ctx and ctx.requestRebuild
-        }, state, i18n, t)
     end
 end
 

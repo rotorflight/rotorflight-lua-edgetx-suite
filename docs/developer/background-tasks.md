@@ -31,6 +31,10 @@ model, its script stopped, or a tool open inside it -- the service widget resume
 With a tool open inside the dashboard, the tool and the service widget then both drive the
 runtimes, and before the dashboard's first mark both can run for a pass.
 
+When either widget drives the background work, it also advances an unfinished save pipeline
+after the MSP tick and before the events wakeup and second queue pump. The service widget loads
+the pipeline only when it has a run, a notice that clears itself, or outstanding queue cleanup.
+
 If a radio runs neither widget and the tool is closed, no connect chain runs and no flight is
 recorded. Custom telemetry can still be decoded: the background function script
 `SCRIPTS/FUNCTIONS/rfsbg.lua`, when the model runs it, loads `telemetry_bg/drain.lua` and
@@ -253,7 +257,7 @@ single pass loads all three. After that, each pass runs them in this order:
 | --- | --- |
 | `drain.lua` | Takes the flight controller's custom telemetry frames off the CRSF link and publishes the sensors they carry. Per pass it takes at most 15 frames and fully decodes the newest 4. |
 | `smart.lua` | Updates the SmartFuel values in the session at most once a second, from the flight controller's own fuel value or from a local estimate, with the reserve applied. It skips the dashboard's `carry` passes. |
-| `adjustments.lua` | Announces an in-flight adjustment (the function and its new value) once the value has settled, when the adjustment announcements are switched on. It reads what the drain has just published. `adjustment_words.lua` beside it supplies the spoken names. |
+| `adjustments.lua` | Announces an in-flight adjustment (the function and its new value) once the value has settled, when the adjustment announcements are switched on. It reads what the drain has just published. `adjustment_words.lua` beside it supplies the words for the two function ids without a recording of their name. |
 
 `tasks.lua` also sets `session.telemetryFrameAt` whenever frames arrived on this pass or the
 background function script is decoding them.

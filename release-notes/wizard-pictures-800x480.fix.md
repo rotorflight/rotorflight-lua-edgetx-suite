@@ -1,1 +1,0 @@
-- **The setup wizard's pictures are sharp on 800x480 screens instead of enlarged (`setup/helicopter_setup`)**

@@ -16,7 +16,6 @@ local MspRuntime = nil
 local Sensors = nil
 local SmartfuelApi = nil
 local SmartFuelReserve = nil
-local LoadingOverlay = nil
 local Log = nil
 local t = nil
 
@@ -95,7 +94,6 @@ local function ensureDeps()
   if not MspRuntime then MspRuntime = loadModule("tasks/msp/runtime.lua") end
   if not Sensors then Sensors = loadModule("lib/sensors.lua") end
   if not SmartfuelApi then SmartfuelApi = loadModule("tasks/msp/api/smartfuel_config.lua") end
-  if not LoadingOverlay then LoadingOverlay = loadModule("ui/loading_overlay.lua") end
   if not Log then Log = loadModule("lib/log.lua") end
   if not t then t = Common and Common.pageT("diagnostics_smartfuel") or nil end
   if not SmartFuelReserve then SmartFuelReserve = loadModule("lib/smartfuel_reserve.lua") end
@@ -374,18 +372,17 @@ function M.onReload()
   return true
 end
 
-function M.build(ctx)
+function M.getViewState(requestRebuild, i18n)
   ensureDeps()
-  state.requestRebuild = ctx.requestRebuild
-
-  local i18n = ctx.i18n
-  
-  if not state.loaded then
-    if requestData() then
-      state.loaded = true
-    end
+  state.requestRebuild = requestRebuild
+  if not state.loaded and requestData() then state.loaded = true end
+  if state.loading then
+    return "loading", state.progress, pageText(i18n, "loading_message", "Reading SmartFuel config")
   end
-  
+end
+
+function M.build(ctx)
+  local i18n = ctx.i18n
   rebuildRows(i18n)
   local session = getSession()
   state.smartUnavailable = session and session.smartfuel and session.smartfuel.unavailable == true
@@ -437,18 +434,6 @@ function M.build(ctx)
       color = Palette.accent,
       filled = true
     }
-  end
-
-  if state.loading and LoadingOverlay then
-    LoadingOverlay.append(children, {
-      x = x,
-      y = y,
-      w = w,
-      h = h,
-      title = pageText(i18n, "loading_title", "Loading"),
-      message = pageText(i18n, "loading_message", "Reading SmartFuel config"),
-      progress = state.progress
-    })
   end
 end
 

@@ -1,0 +1,7 @@
+{
+  "id": "battery-pick-last-press",
+  "name": "The last battery pick wins",
+  "commands": [
+    "lua5.3 bin/dashboard/verify_battery_pick_last_press.lua"
+  ]
+}

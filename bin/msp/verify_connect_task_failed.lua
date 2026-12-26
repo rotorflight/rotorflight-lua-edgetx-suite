@@ -306,13 +306,17 @@ do
   connect(nil)
   local root = _G.rfsuite
   local queued = {}
-  local fakeRuntime = { getState = function()
-    return { queue = { add = function(_, m) queued[#queued + 1] = m end } }
+  local realRequire = root.require
+  local link = assert(realRequire("tasks/msp/runtime.lua").linkNow())
+  local fakeRuntime = { linkNow = function() return link end, getState = function()
+    return { link = link, lastConnected = true, values = {mcuId = root.session.mcu_id}, queue = { add = function(_, m)
+      m.__for = link
+      queued[#queued + 1] = m
+    end } }
   end }
   -- This world installs no radio clock, so the RTC task would skip its write; a fixed one stands in.
   local realRtc = _G.getRtcTime
   _G.getRtcTime = function() return 1767268800 end
-  local realRequire = root.require
   root.require = function(path)
     if path == "tasks/msp/runtime.lua" then return fakeRuntime end
     return realRequire(path)
@@ -373,6 +377,26 @@ do
       end
     end
   end
+  -- The new telemetry write source must distinguish an unusable delivery
+  -- from a valid short reply that only supplies the display fields.
+  local telemetryTask = assert(loadScript(root.paths.core .. "/tasks/events/onconnect/tasks/telemetry.lua", "bt"))()
+  telemetryTask.wakeup()
+  local message = queued[#queued]
+  local prior = root.session.telemetryConfigRecord
+  message.__for = {id = "other-board"}
+  message.processReply(message, message.simulatorResponse)
+  check(telemetryTask.isComplete() and telemetryTask.hasFailed(), "telemetry: refused delivery fails the connect task")
+  check(prior and root.session.telemetryConfigRecord == prior, "telemetry: refused delivery preserves the current accepted record")
+
+  telemetryTask.reset()
+  telemetryTask.wakeup()
+  message = queued[#queued]
+  local partial = {}
+  for i = 1, 12 do partial[i] = message.simulatorResponse[i] end
+  message.processReply(message, partial)
+  check(telemetryTask.isComplete() and not telemetryTask.hasFailed(), "telemetry: valid partial display does not fail the task")
+  check(root.session.crsfTelemetryConfig and root.session.crsfTelemetryConfig.linkRate == partial[9] + partial[10] * 256
+    and root.session.telemetryConfigRecord == nil, "telemetry: valid partial display cannot become a write source")
   root.require = realRequire
   _G.getRtcTime = realRtc
 end

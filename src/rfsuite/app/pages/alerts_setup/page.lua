@@ -484,14 +484,9 @@ local function openStep(index, ctx)
     putBack()
     local prefs = ctx2.preferences
     -- A file that may hold a save the pilot was told had failed is written again in any case.
-    local wanted, reported = stand.uncertain == true, false
+    local wanted = stand.uncertain == true
     local sub = setmetatable({
       savePreferences = function() wanted = true; return true end,
-      -- A page that reports its own failure (the model's file) is the one that says why.
-      reportSave = function(outcome)
-        reported = true
-        if type(ctx2.reportSave) == "function" then ctx2.reportSave(outcome) end
-      end,
     }, { __index = ctx2 })
     -- The Events pages hand their values over before the file is written.
     local before = nil
@@ -509,25 +504,40 @@ local function openStep(index, ctx)
       for key in pairs(set) do now[key] = value(section, key) end
       done.loaded[section] = now
     end
+    -- An Events page may write the model's file in here before the radio's file is written below.
+    -- Where the radio's settings were not read from the card, neither is written when anything is
+    -- owed, as for a section that was not written: the edits wait for another Save.
+    ensureT()
+    local ready, why = Common.radioSaveReady(prefs)
+    if not ready then
+      local owed = wanted
+      for section in pairs(stand.loaded) do
+        if not owed and keysToSave(section, done.loaded[section]) then owed = true end
+      end
+      if owed then
+        putBack()
+        log("warn", "step not written: the radio's settings were not read from the card")
+        return false, why
+      end
+    end
     for section in pairs(stand.loaded) do
       local keys = keysToSave(section, done.loaded[section])
       if keys then
         sub.saveKeys = keys
         -- A write that raises is one that failed.
-        local called, ok = pcall(pages[section].onSave, sub)
+        local called, ok, reason, store = pcall(pages[section].onSave, sub)
         if not (called and ok) then
           putBack()
           log("warn", "section " .. tostring(section) .. " not written; the preferences are put back")
-          return false, "section " .. tostring(section), reported
+          return false, called and reason or "section " .. tostring(section), store
         end
       end
     end
     if wanted then
       local err = "io"
-      local write = ctx2.savePreferences
-      if type(write) == "function" then
+      if type(ctx2.savePreferences) == "function" then
         stand.uncertain = true
-        local called, answer, why = pcall(write)
+        local called, answer, why = pcall(Common.saveRadio, ctx2, nil, nil, nil, nil, { report = false })
         -- Right behind the answer: a stop in between would take back what the file already holds.
         if called and answer then stand = done; return true end
         err = called and why or answer

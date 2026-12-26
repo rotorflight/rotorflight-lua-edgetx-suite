@@ -1,6 +1,7 @@
 -- Ported MOTOR_CONFIG -> motor_config.lua
 local Api = {
     command = 131,
+    minimum = 29,
     writeCommand = 222
 }
 

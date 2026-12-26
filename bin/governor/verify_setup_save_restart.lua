@@ -2,6 +2,13 @@
 -- that changes a governor value restarts the flight controller after the EEPROM write, a save that
 -- changes nothing does not, and Bypass Curve leaves a half-percent point it did not change as read.
 -- Run from the repository root under lua5.3.
+-- Each file is compiled once: every one of the stops below sets up its page anew, and a compiled file may be run again.
+local compiled, compile = {}, loadfile
+local function loadfile(path)
+  compiled[path] = compiled[path] or compile(path)
+  return compiled[path]
+end
+local readerWorld = dofile("bin/settings_core/reader_world.lua")
 local checks, failures = 0, 0
 local function equal(actual, expected, label)
   checks = checks + 1
@@ -29,9 +36,11 @@ function getTime() return clock end
 
 local sourceRoot = "src/rfsuite/"
 local queue = { entries = {} }
-function queue:add(entry) self.entries[#self.entries + 1] = entry end
-function queue:clear() end
 local mspState = { queue = queue, lastArmed = false, lastConnected = true, values = { mcuId = "board-a" } }
+function queue:add(entry)
+  self.entries[#self.entries + 1] = entry
+end
+function queue:clear() end
 
 -- The controls a page builds, by label; Bypass Curve builds its point editors by hand.
 local controls = {}
@@ -52,7 +61,6 @@ local Controls = {
 
 local reported = {}
 local stubs = {
-  ["tasks/msp/runtime.lua"] = { getState = function() return mspState end },
   ["tasks/events/runtime.lua"] = { rerunOnconnect = function() end, isOnconnectActive = function() return false end },
   ["lib/log.lua"] = false,
   ["lib/armed.lua"] = { isArmed = function() return false end, isUncertain = function() return false end },
@@ -63,12 +71,13 @@ local stubs = {
     failPageRead = function(ui) ui.loading = false; ui.runtime.readPending = false; ui.runtime.readFailed = true end,
     -- As the real one (settings/common.lua): the visit ends, so a callback of the old visit sees a new one.
     resetPageState = function(ui) ui.loaded = false; ui.dirty = false; ui.runtime = nil end,
-    appendReadFailedNotice = function() end,
   },
 }
 local Pipeline
+local refusedModule = nil
 function loadScript(path)
   local relative = assert(string.match(path, "^/SCRIPTS/RFSUITE/core/(.+)$"), path)
+  if relative == refusedModule then return nil end
   if relative == "tasks/msp/save_pipeline.lua" and Pipeline then return function() return Pipeline end end
   local stub = stubs[relative]
   if stub == false then return nil end
@@ -76,6 +85,7 @@ function loadScript(path)
   return loadfile(sourceRoot .. relative)
 end
 _G.rfsuite = { session = {}, palette = {}, paths = { core = "/SCRIPTS/RFSUITE/core" } }
+stubs["tasks/msp/runtime.lua"] = readerWorld({ getState = function() return mspState end })
 Pipeline = assert(loadfile(sourceRoot .. "tasks/msp/save_pipeline.lua"))()
 local GovernorApi = assert(loadfile(sourceRoot .. "tasks/msp/api/governor_config.lua"))()
 local FeatureApi = assert(loadfile(sourceRoot .. "tasks/msp/api/feature_config.lua"))()
@@ -109,21 +119,29 @@ end
 -- Byte positions in MSP_SET_GOVERNOR_CONFIG / MSP_GOVERNOR_CONFIG.
 local BYTE = { mode = 1, spoolup = 4, rpmFilter = 22, throttleType = 29, curve1 = 34 }
 
-local function openPage(name, reply, featureBits)
+local function newPage(name)
   queue.entries = {}
   controls = {}
   reported = {}
   Pipeline.reset()
   mspState.lastArmed = false
+  mspState.lastConnected = true
   mspState.values.mcuId = "board-a"
+  mspState.link = { id = "board-a", up = true, cleaned = true }
+  mspState.pageVisit = { link = mspState.link }
   _G.rfsuite.session = { signature = "board-a", mcu_id = "board-a" }
-  local page = assert(loadfile(sourceRoot .. "app/pages/setup/governor/" .. name .. "/page.lua"))()
+  local page = assert(loadfile("bin/settings_core/page_host.lua"))()(assert(loadfile(sourceRoot .. "app/pages/setup/governor/" .. name .. "/page.lua"))())
   local ctx = {
     children = {}, x = 0, y = 0, w = 480, h = 320,
     requestRebuild = function() end,
     reportSave = function(r) reported[#reported + 1] = r end,
   }
   page.wakeup(ctx)
+  return page, ctx
+end
+
+local function openPage(name, reply, featureBits)
+  local page, ctx = newPage(name)
   ack(assert(find(CMD.govRead), "governor read queued"), reply or governorReply())
   local feature = find(CMD.featureRead)
   if feature then ack(feature, FeatureApi.buildWritePayload({ enabledFeatures = featureBits or (1 << 26) })) end
@@ -143,7 +161,10 @@ local function save(page, ctx)
   local payload = write.payload
   ack(write)
   local feature = find(CMD.featureWrite)
-  if feature then ack(feature) end
+  if feature then
+    ack(feature)
+    ack(assert(find(CMD.featureRead), "feature verification queued"), feature.payload)
+  end
   local early = queued(CMD.reboot) or queued(CMD.txinfo)
   local eeprom = find(CMD.eeprom)
   if eeprom then ack(eeprom) end
@@ -272,20 +293,32 @@ for _, spec in ipairs(DISMISS) do
   scenario(spec.name .. " changed value, restart completes", function(eq)
     local page, ctx = openPage(spec.name)
     if spec.label then controls[spec.label].set(spec.value) else curveEditors(ctx)[3].set(42) end
-    local rebooted = save(page, ctx)
+    local rebooted, written = save(page, ctx)
     eq(rebooted, true, "the save restarts the flight controller (control)")
+    eq(written[spec.byte or (BYTE.curve1 + 2)], spec.value or 84, "with the value edited")
     completeRestart()
     local progress = Pipeline.getProgress()
     eq(progress and progress.status, "done", "the run ended done")
     eq(page.hasUnsavedChanges(), false, "the edit is saved")
-    local stored = _G.rfsuite.session.governor_config
-    eq(stored ~= nil and GovernorApi.buildWritePayload(stored)[spec.byte or (BYTE.curve1 + 2)], spec.value or 84,
-      "the session holds the configuration written, the board being the one written to")
+    eq(_G.rfsuite.session.governor_config, nil, "the configuration from before the save is kept nowhere")
+    eq(page.canSave(), false, "verified restart requires a fresh complete record")
+    eq(find(CMD.govRead), nil, "restart completion does not submit a page read during settlement")
+    page.wakeup(ctx)
+    -- A raw field may be changed by the firmware on reboot independently of the parameter this page edited.
+    local raw = spec.name == "curves" and BYTE.spoolup or BYTE.curve1 + 1
+    written[raw] = 27
+    ack(assert(find(CMD.govRead), "read after verified restart"), written)
+    if spec.name == "general" then
+      eq(page.canSave(), false, "governor record alone cannot enable second save")
+      ack(assert(find(CMD.featureRead), "feature after verified restart"), FeatureApi.buildWritePayload({ enabledFeatures = 1 << 26 }))
+    end
+    eq(page.canSave(), true, "the actual post-restart record is ready")
     Pipeline.dismiss()
     queue.entries = {}
     local again, payload = save(page, ctx)
     eq(payload ~= nil, true, "Save works again on the same visit")
     eq(again, false, "an unchanged save after the restart compares with what was written: no restart (" .. commands() .. ")")
+    eq(payload and payload[raw], 27, "second save keeps the new raw byte")
   end)
 end
 for _, spec in ipairs(DISMISS) do
@@ -293,7 +326,8 @@ for _, spec in ipairs(DISMISS) do
     local page, ctx = openPage(spec.name)
     if spec.label then controls[spec.label].set(spec.value) else curveEditors(ctx)[3].set(42) end
     eq(page.onSave(ctx), true, "the save starts")
-    ack(assert(find(CMD.govWrite), "write queued"))
+    local write = assert(find(CMD.govWrite), "write queued")
+    ack(write)
     eq(queued(CMD.reboot) or queued(CMD.txinfo), false, "nothing of the restart queued before the EEPROM write is acknowledged")
     ack(assert(find(CMD.eeprom), "EEPROM write queued"))
     eq(Pipeline.isDismissible(), true, "stored and holding the page: the notice can be dismissed")
@@ -307,11 +341,40 @@ for _, spec in ipairs(DISMISS) do
     reboot.errorHandler(reboot, "refused")
     eq(Pipeline.hasOutcome(), false, "the dismissed run reports nothing on screen")
     page.wakeup(ctx)
-    eq(page.hasUnsavedChanges(), true, "the failed restart's result reached the page: the edit is unsaved")
+    eq(page.hasUnsavedChanges(), false, "the result reached the page: stored, only the restart was not seen")
+    eq(page.canSave(), false, "stored result with unconfirmed restart requires readback")
+    ack(assert(find(CMD.govRead)), write.payload)
+    if spec.name == "general" then ack(assert(find(CMD.featureRead)), FeatureApi.buildWritePayload({ enabledFeatures = 1 << 26 })) end
+    eq(page.canSave(), true, "complete stored record available")
     queue.entries = {}
-    eq(page.onSave(ctx), true, "the page left its Saving state: Save works again on the same visit")
+    Pipeline.dismiss()
+    local restarted, fresh = save(page, ctx)
+    eq(fresh ~= nil, true, "Save works again after fresh read")
+    eq(restarted, false, "unchanged stored record does not request another restart")
   end)
 end
+
+scenario("general stopped verified restart completion", function(eq)
+  local page, ctx = openPage("general")
+  controls["Throttle type"].set(2)
+  local rebooted, payload = save(page, ctx)
+  eq(rebooted, true, "changed record stored and restart starts")
+  local paint = 0
+  ctx.requestRebuild = function() paint = paint + 1; if paint == 1 then error("CPU limit", 0) end end
+  page.wakeup(ctx)
+  local ok, err = pcall(completeRestart)
+  eq(not ok and err == "CPU limit", true, "completion callback stopped")
+  Pipeline.wakeup()
+  eq(Pipeline.getProgress().status, "done", "original stored result survives stop")
+  eq(page.canSave(), false, "stopped completion cannot reuse pre-restart record")
+  eq(find(CMD.govRead), nil, "no read sent while settling original save")
+  page.wakeup(ctx)
+  payload[BYTE.curve1 + 1] = 27
+  ack(assert(find(CMD.govRead)), payload)
+  ack(assert(find(CMD.featureRead)), FeatureApi.buildWritePayload({ enabledFeatures = 1 << 26 }))
+  eq(page.canSave(), true, "owed read recovers once original save settles")
+  eq(_G.rfsuite.session.governor_config.gov_bypass_throttle_curve_2, 27, "fresh hidden byte accepted")
+end)
 
 -- 7. A restart save dismissed, the page left and entered again while the run still goes on: the run's
 -- failure is shown while the page is open, not held until a later Save discards it.
@@ -338,7 +401,9 @@ for _, spec in ipairs(DISMISS) do
     reboot.errorHandler(reboot, "refused")
     page.wakeup(ctx)
     local progress = Pipeline.getProgress()
-    eq(progress and progress.status, "failed", "the failed restart is shown on the page entered again")
+    -- Stored, and the restart not seen: that is what is said, and not "Not saved".
+    eq(progress and progress.status, "timeout", "the failed restart is shown on the page entered again")
+    eq(progress and progress.saved, true, "and with it that the settings are stored")
   end)
 end
 
@@ -373,12 +438,159 @@ for _, other in ipairs({ false, true }) do
       eq(_G.rfsuite.session.governorMode, "board-b mode", "the other board's session keeps its own mode")
       eq(_G.rfsuite.session.governorFeature, "board-b feature", "the other board's session keeps its own feature state")
     else
-      local byte, value = spec.byte or (BYTE.curve1 + 2), spec.value or 84
-      eq(stored ~= nil and GovernorApi.buildWritePayload(stored)[byte], value,
-        "the same board's session takes the configuration written")
+      eq(stored, nil, "the same board's session does not keep the configuration from before the save")
+      Pipeline.dismiss()
+      page.wakeup(ctx)
+      eq(find(CMD.govRead) ~= nil, true, "the page entered again reads what the board holds")
     end
   end)
 end
+end
+
+-- A held completion from an old visit must not publish over a different complete
+-- record already accepted on the same board, including mode and untouched fields.
+scenario("general held result with newer same-board record", function(eq)
+  local page, ctx = openPage("general")
+  controls["Throttle type"].set(2)
+  local rebooted, payload = save(page, ctx)
+  eq(rebooted, true, "changed save restarts")
+  Pipeline.dismiss(); page.onClose()
+  completeRestart()
+  local newerReply = { table.unpack(payload) }
+  newerReply[BYTE.mode], newerReply[BYTE.curve1 + 1] = 4, 25
+  local newer = GovernorApi.parse(newerReply)
+  local session = _G.rfsuite.session
+  session.governor_config, session.governorMode, session.governorFeature = newer, 4, false
+  page.wakeup(ctx)
+  eq(Pipeline.getProgress().status, "done", "old held success reported")
+  eq(session.governor_config, newer, "newer complete governor record retained")
+  eq(session.governorMode, 4, "newer mode retained")
+  eq(session.governorFeature, false, "newer feature retained")
+end)
+
+scenario("general held result during identity publication", function(eq)
+  local page, ctx = openPage("general")
+  controls["Throttle type"].set(2)
+  local rebooted = save(page, ctx)
+  eq(rebooted, true, "changed save restarts")
+  Pipeline.dismiss(); page.onClose(); completeRestart()
+  local session = _G.rfsuite.session
+  local previous = session.governor_config
+  mspState.values.mcuId = "board-b"
+  eq(session.mcu_id, "board-a", "old session publication control")
+  page.wakeup(ctx)
+  eq(Pipeline.getProgress().status, "done", "held success still reported")
+  eq(session.governor_config, previous, "new runtime UID forbids publishing the held write")
+end)
+
+scenario("general held result while link is disconnected", function(eq)
+  local page, ctx = openPage("general")
+  controls["Throttle type"].set(2)
+  local rebooted = save(page, ctx)
+  eq(rebooted, true, "changed save restarts")
+  Pipeline.dismiss(); page.onClose(); completeRestart()
+  local session = _G.rfsuite.session
+  local previous = session.governor_config
+  mspState.lastConnected, mspState.link.up = false, false
+  page.wakeup(ctx)
+  eq(Pipeline.getProgress().status, "done", "held success still reported")
+  eq(session.governor_config, previous, "disconnected link cannot publish held write")
+  mspState.lastConnected = true
+end)
+
+scenario("general saved twice on a board without an id", function(eq)
+  local page, ctx = openPage("general")
+  mspState.values.mcuId, mspState.link.id, _G.rfsuite.session.mcu_id = nil, nil, nil
+  eq(page.canSave(), true, "save offered before")
+  eq(save(page, ctx), false, "unchanged save does not restart")
+  queue.entries = {}
+  page.wakeup(ctx)
+  local read = find(CMD.govRead)
+  if read then
+    ack(read, governorReply())
+    local feature = find(CMD.featureRead)
+    if feature then ack(feature, FeatureApi.buildWritePayload({ enabledFeatures = 1 << 26 })) end
+  end
+  page.wakeup(ctx)
+  eq(page.canSave(), true, "save offered again after a save")
+end)
+
+scenario("general raw mode and feature mask", function(eq)
+  local raw = governorReply({ [BYTE.mode] = 3, [12] = 0xA7, [13] = 0xB6, [BYTE.curve1 + 1] = 25 })
+  local mask = 0x90A53719
+  local page, ctx = openPage("general", raw, mask)
+  local rebooted, payload = save(page, ctx)
+  eq(rebooted, false, "disabled feature without a mode edit does not restart")
+  eq(table.concat(payload, ","), table.concat(raw, ","), "all unchanged raw bytes retained")
+  eq(queued(CMD.featureWrite), false, "disabled feature mask not written implicitly")
+  page, ctx = openPage("general", raw, mask)
+  controls["Mode"].set(4)
+  rebooted, payload = save(page, ctx)
+  local expected = { table.unpack(raw) }; expected[BYTE.mode] = 4
+  eq(table.concat(payload, ","), table.concat(expected, ","), "mode edit keeps opaque and curve bytes")
+  local feature
+  for _, message in ipairs(queue.entries) do if message.command == CMD.featureWrite then feature = message.payload end end
+  eq(feature and FeatureApi.parse(feature).enabledFeatures, mask | (1 << 26), "only governor feature bit changes")
+  eq(rebooted, true, "feature and mode edit restart")
+end)
+
+scenario("general newer accepted record requires reread", function(eq)
+  local page, ctx = openPage("general")
+  local newer = governorReply({ [BYTE.curve1 + 1] = 27 })
+  _G.rfsuite.session.governor_config = GovernorApi.parse(newer)
+  eq(page.canSave(), false, "newer complete same-board cache cannot be overwritten by old visit")
+  eq(page.onSave(ctx), false, "old record refuses Save")
+  eq(#queue.entries, 0, "old record queues nothing")
+  page.onReload(ctx)
+  ack(assert(find(CMD.govRead)), newer)
+  ack(assert(find(CMD.featureRead)), FeatureApi.buildWritePayload({ enabledFeatures = 1 << 26 }))
+  eq(page.canSave(), true, "actual fresh read can Save")
+  queue.entries = {}
+  local rebooted, payload = save(page, ctx)
+  eq(rebooted, false, "unchanged reread does not reboot")
+  eq(payload and payload[BYTE.curve1 + 1], 27, "fresh hidden byte retained")
+end)
+
+for _, spec in ipairs({ PAGES[2], PAGES[3], { name = "curves" } }) do
+  scenario(spec.name .. " page entered again behind a restart", function(eq)
+    local page, ctx = openPage(spec.name)
+    if spec.label then controls[spec.label].set(spec.value) else curveEditors(ctx)[3].set(42) end
+    local rebooted, payload = save(page, ctx)
+    eq(rebooted, true, "changed save restarts")
+    Pipeline.dismiss()
+    page.onClose()
+    page.wakeup(ctx)
+    eq(find(CMD.govRead), nil, "a new visit reads only when the ended one's save is over")
+    completeRestart()
+    page.wakeup(ctx)
+    eq(Pipeline.getProgress().status, "done", "old held success reported")
+    local newerReply = { table.unpack(payload) }
+    newerReply[BYTE.mode] = 4
+    newerReply[BYTE.curve1 + 1] = 25
+    ack(assert(find(CMD.govRead), "control: then it reads"), newerReply)
+    eq(page.canSave(), true, "new visit accepted the new record")
+    eq(_G.rfsuite.session.governor_config.gov_mode, 4, "the session holds what was read")
+    eq(_G.rfsuite.session.governorMode, 4, "and its mode")
+  end)
+
+  -- A runtime publication window can still carry the previous session ID. The
+  -- completion must not publish to that session after another UID was confirmed.
+  scenario(spec.name .. " held result during identity publication", function(eq)
+    local page, ctx = openPage(spec.name)
+    if spec.label then controls[spec.label].set(spec.value) else curveEditors(ctx)[3].set(42) end
+    local rebooted = save(page, ctx)
+    eq(rebooted, true, "changed save restarts")
+    Pipeline.dismiss()
+    page.onClose()
+    completeRestart()
+    local previous = _G.rfsuite.session.governor_config
+    mspState.values.mcuId = "board-b"
+    mspState.link = { id = "board-a" }
+    eq(_G.rfsuite.session.mcu_id, "board-a", "control: old session still published")
+    page.wakeup(ctx)
+    eq(Pipeline.getProgress().status, "done", "held success still reported")
+    eq(_G.rfsuite.session.governor_config, previous, "new runtime UID forbids publishing the held write")
+  end)
 end
 
 -- 9. Armed: the three pages that had their own chain refuse like General does.
@@ -391,6 +603,176 @@ for _, name in ipairs({ "time", "filters", "curves" }) do
     mspState.lastArmed = false
   end)
 end
+
+-- 10. Visit reopening can be interrupted by a temporarily refused module load.
+-- The page remains unsaveable and can retry the same entry when the loader recovers.
+for _, name in ipairs({ "time", "filters", "curves" }) do
+for _, module in ipairs({ "lib/settings_core/record_reader.lua" }) do
+  scenario(name .. " loader refusal " .. module, function(eq)
+    local page, ctx = openPage(name)
+    page.onClose()
+    refusedModule = module
+    local ok = pcall(function() page.wakeup(ctx); page.build(ctx) end)
+    refusedModule = nil
+    eq(ok, true, "refused loader does not break wakeup/build on re-entry")
+    eq(page.canSave(), false, "no record read can be saved")
+    eq(find(CMD.govRead), nil, "no read queued while module is refused")
+    page.wakeup(ctx)
+    ack(assert(find(CMD.govRead), "recovered loader queues governor read"), governorReply())
+    eq(page.canSave(), true, "recovered loader accepts a complete record")
+  end)
+end
+end
+
+local function pageUI(page)
+  for i = 1, 20 do
+    local key, value = debug.getupvalue(page.hasUnsavedChanges, i)
+    if key == "ui" then return value end
+  end
+  error("governor page UI missing")
+end
+
+local function readWithStop(entry, reply, stopAt)
+  local steps = 0
+  local ok, err = pcall(function()
+    debug.sethook(function()
+      steps = steps + 1
+      if steps == stopAt then
+        debug.sethook()
+        error("CPU limit", 0)
+      end
+    end, "", 1)
+    entry.processReply(entry, reply)
+    debug.sethook()
+  end)
+  debug.sethook()
+  return ok, err, steps
+end
+
+-- 11. The real page callback must never mark a partially applied record ready.
+-- Count an instruction-stop/replay at every position for each migrated page.
+for _, name in ipairs({ "time", "filters", "curves" }) do
+  local reply = governorReply({ [BYTE.curve1 + 1] = 25, [BYTE.spoolup] = 177, [BYTE.rpmFilter] = 33 })
+  local expected = assert(GovernorApi.parse(reply))
+  local expectedBytes = table.concat(reply, ",")
+  local function complete(page)
+    local session = _G.rfsuite.session
+    local ui = pageUI(page)
+    if type(session.governor_config) ~= "table" or session.governorMode ~= expected.gov_mode
+      or table.concat(GovernorApi.buildWritePayload(session.governor_config), ",") ~= expectedBytes
+      or table.concat(GovernorApi.buildWritePayload(ui.runtime.record), ",") ~= expectedBytes then return false end
+    if name == "curves" then
+      for i = 1, 9 do
+        if ui.config.curve[i] ~= math.floor(expected["gov_bypass_throttle_curve_" .. i] / 2 + 0.5) then return false end
+      end
+    else
+      for k, v in pairs(ui.config) do if v ~= expected[k] then return false end end
+    end
+    return true
+  end
+  local control = newPage(name)
+  local ok, _, count = readWithStop(assert(find(CMD.govRead)), reply)
+  equal(ok and control.canSave() and complete(control), true, name .. " read-stop positive control")
+  local stopped, unsafe, replayFailed = 0, 0, 0
+  for stopAt = 1, count do
+    local page = newPage(name)
+    local entry = assert(find(CMD.govRead))
+    local replied, err = readWithStop(entry, reply, stopAt)
+    if not replied then
+      if err == "CPU limit" then
+        stopped = stopped + 1
+        if page.canSave() and not complete(page) then unsafe = unsafe + 1 end
+        local replayed = pcall(entry.processReply, entry, reply)
+        if not replayed or not page.canSave() or not complete(page) then replayFailed = replayFailed + 1 end
+      else
+        replayFailed = replayFailed + 1
+      end
+    end
+  end
+  equal(stopped, count, name .. " every read instruction interrupted")
+  equal(unsafe, 0, name .. " no partial record permitted Save")
+  equal(replayFailed, 0, name .. " all interrupted reads complete on replay")
+  print(name .. " read stop sweep: " .. stopped .. " stops")
+end
+
+-- 12. A held successful restart can lose the page callback to the CPU limit.
+-- The shared result still reports completion; the page must leave Saving,
+-- and a fresh complete read of what was written restores the comparison baseline.
+for _, spec in ipairs({ PAGES[2], PAGES[3], { name = "curves" } }) do
+  scenario(spec.name .. " interrupted held completion", function(eq)
+    local page, ctx = openPage(spec.name)
+    if spec.label then controls[spec.label].set(spec.value) else curveEditors(ctx)[3].set(42) end
+    local rebooted, payload = save(page, ctx)
+    eq(rebooted, true, "control: changed record restarts")
+    Pipeline.dismiss()
+    completeRestart()
+    local shared = _G.rfsuite.tasks.savePipeline
+    local entry = assert(shared.pending["setup_governor_" .. spec.name], "control: restart result held")
+    local callback = assert(entry.onDone)
+    local stopped = false
+    entry.onDone = function(result)
+      debug.sethook(function()
+        if debug.getinfo(2, "f").func == callback then
+          debug.sethook()
+          stopped = true
+          error("CPU limit", 0)
+        end
+      end, "", 1)
+      callback(result)
+      debug.sethook()
+    end
+    queue.entries = {}
+    page.wakeup(ctx)
+    debug.sethook()
+    eq(stopped, true, "held completion callback interrupted")
+    eq(Pipeline.getProgress().status, "done", "the completed result is still reported")
+    Pipeline.dismiss()
+    page.wakeup(ctx)
+    local read = assert(find(CMD.govRead), "interrupted callback must not strand Saving")
+    ack(read, payload)
+    eq(page.canSave(), true, "fresh complete read permits Save")
+    queue.entries = {}
+    local restartAgain, nextPayload = save(page, ctx)
+    eq(restartAgain, false, "unchanged save after fresh read does not restart")
+    eq(table.concat(nextPayload, ","), table.concat(payload, ","), "fresh read preserves the exact stored payload")
+  end)
+end
+
+-- 13. A hosted page uses the existing pipeline instance; the standalone
+-- fixture above covers the loadScript fallback without rfsuite.require.
+for _, name in ipairs({ "time", "filters", "curves" }) do
+  scenario(name .. " shared pipeline loader", function(eq)
+    local loads = 0
+    _G.rfsuite.require = function(path)
+      if path == "tasks/msp/save_pipeline.lua" then loads = loads + 1; return Pipeline end
+      if stubs[path] then return stubs[path] end
+      return assert(loadfile(sourceRoot .. path))()
+    end
+    local ok, err = pcall(function()
+      local page, ctx = openPage(name)
+      eq(page.onSave(ctx), true, "page starts save on shared pipeline")
+      eq(loads > 0, true, "page requests the host pipeline instance")
+      eq(Pipeline.getProgress().phase, "write", "host sees the page's actual run")
+      ack(assert(find(CMD.govWrite)))
+      ack(assert(find(CMD.eeprom)))
+      eq(Pipeline.getProgress().status, "done", "host sees the unchanged save complete")
+      eq(queued(CMD.reboot), false, "unchanged save does not reboot")
+    end)
+    _G.rfsuite.require = nil
+    if not ok then error(err, 0) end
+  end)
+end
+
+-- 14. Only the complete wire record can become a new save baseline; shorter
+-- replies omit some of the governor's nine bypass curve bytes.
+scenario("complete governor record", function(eq)
+  local full = governorReply()
+  eq(#full, 42, "fixture has all governor fields")
+  for n = 0, #full - 1 do
+    eq(GovernorApi.parse({ table.unpack(full, 1, n) }), nil, "truncated record length " .. n)
+  end
+  eq(type(GovernorApi.parse(full)), "table", "complete record parses")
+end)
 
 print(string.format("%d checks, %d failures", checks, failures))
 os.exit(failures == 0 and 0 or 1)
