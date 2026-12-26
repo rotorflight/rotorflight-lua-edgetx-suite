@@ -1,5 +1,7 @@
 local Render = {}
 
+-- The states' internal names, the same in every language: a theme's thresholds are matched against
+-- them (stateKey below). What the box shows for a state stands in STATE_TEXT.
 local GOVERNOR_LABELS = {
   [0] = "OFF",
   [1] = "IDLE",
@@ -14,6 +16,27 @@ local GOVERNOR_LABELS = {
   [101] = "DISARMED"
 }
 
+-- The texts the box shows, each a complete build marker. An installed package carries no language
+-- bundle: the package builder writes the text in place of the marker, and it cannot follow a key
+-- that is put together at run time -- such a text reaches the screen in English in every language.
+-- So no key is assembled here (bin/dashboard/verify_governor_texts.lua).
+local STATE_TEXT = {
+  [0] = "@i18n(widgets.governor.OFF)@",
+  [1] = "@i18n(widgets.governor.IDLE)@",
+  [2] = "@i18n(widgets.governor.SPOOLUP)@",
+  [3] = "@i18n(widgets.governor.RECOVERY)@",
+  [4] = "@i18n(widgets.governor.ACTIVE)@",
+  [5] = "@i18n(widgets.governor.THROFF)@",
+  [6] = "@i18n(widgets.governor.LOSTHS)@",
+  [7] = "@i18n(widgets.governor.AUTOROT)@",
+  [8] = "@i18n(widgets.governor.BAILOUT)@",
+  [100] = "@i18n(widgets.governor.DISABLED)@",
+  [101] = "@i18n(widgets.governor.DISARMED)@"
+}
+local TEXT_UNKNOWN = "@i18n(widgets.governor.UNKNOWN)@"
+local TEXT_MODE_OFF = "@i18n(widgets.governor.MODE_OFF)@"
+local TEXT_MODE_LIMIT = "@i18n(widgets.governor.MODE_LIMIT)@"
+
 -- The flight controller's governor MODES, in the order it numbers them (govMode_e: NONE,
 -- LIMIT, DIRECT, ELECTRIC, NITRO). Only the first two are named here, and only because they are
 -- the two in which the board never runs a governor state machine at all: it leaves the state
@@ -23,46 +46,48 @@ local GOVERNOR_LABELS = {
 local GOV_MODE_NONE = 0
 local GOV_MODE_LIMIT = 1
 
-local ARMING_DISABLE_FLAG_LABELS = {
-  [0] = "No Gyro",
-  [1] = "Fail Safe",
-  [2] = "RX Fail Safe",
-  [3] = "Bad RX Recovery",
-  [4] = "Box Fail Safe",
-  [5] = "Governor",
-  [6] = "RPM Signal",
-  [7] = "Throttle",
-  [8] = "Angle",
-  [9] = "Boot Grace Time",
-  [10] = "No Pre Arm",
-  [11] = "Load",
-  [12] = "CALIB",
-  [13] = "CLI",
-  [14] = "CMS Menu",
-  [15] = "BST",
-  [16] = "MSP",
-  [17] = "Paralyze",
-  [18] = "GPS",
-  [19] = "Resc",
-  [20] = "RPM Filter",
-  [21] = "Reboot Required",
-  [22] = "DSHOT Bitbang",
-  [23] = "Acc Calibration",
-  [24] = "Motor Protocol",
-  [25] = "Override",
-  [26] = "Arm Switch"
+-- Why the flight controller refuses to arm, by the bit it sets.
+local ARMING_DISABLE_TEXT = {
+  [0] = "@i18n(app.modules.fblstatus.arming_disable_flag_0)@",
+  [1] = "@i18n(app.modules.fblstatus.arming_disable_flag_1)@",
+  [2] = "@i18n(app.modules.fblstatus.arming_disable_flag_2)@",
+  [3] = "@i18n(app.modules.fblstatus.arming_disable_flag_3)@",
+  [4] = "@i18n(app.modules.fblstatus.arming_disable_flag_4)@",
+  [5] = "@i18n(app.modules.fblstatus.arming_disable_flag_5)@",
+  [6] = "@i18n(app.modules.fblstatus.arming_disable_flag_6)@",
+  [7] = "@i18n(app.modules.fblstatus.arming_disable_flag_7)@",
+  [8] = "@i18n(app.modules.fblstatus.arming_disable_flag_8)@",
+  [9] = "@i18n(app.modules.fblstatus.arming_disable_flag_9)@",
+  [10] = "@i18n(app.modules.fblstatus.arming_disable_flag_10)@",
+  [11] = "@i18n(app.modules.fblstatus.arming_disable_flag_11)@",
+  [12] = "@i18n(app.modules.fblstatus.arming_disable_flag_12)@",
+  [13] = "@i18n(app.modules.fblstatus.arming_disable_flag_13)@",
+  [14] = "@i18n(app.modules.fblstatus.arming_disable_flag_14)@",
+  [15] = "@i18n(app.modules.fblstatus.arming_disable_flag_15)@",
+  [16] = "@i18n(app.modules.fblstatus.arming_disable_flag_16)@",
+  [17] = "@i18n(app.modules.fblstatus.arming_disable_flag_17)@",
+  [18] = "@i18n(app.modules.fblstatus.arming_disable_flag_18)@",
+  [19] = "@i18n(app.modules.fblstatus.arming_disable_flag_19)@",
+  [20] = "@i18n(app.modules.fblstatus.arming_disable_flag_20)@",
+  [21] = "@i18n(app.modules.fblstatus.arming_disable_flag_21)@",
+  [22] = "@i18n(app.modules.fblstatus.arming_disable_flag_22)@",
+  [23] = "@i18n(app.modules.fblstatus.arming_disable_flag_23)@",
+  [24] = "@i18n(app.modules.fblstatus.arming_disable_flag_24)@",
+  [25] = "@i18n(app.modules.fblstatus.arming_disable_flag_25)@",
+  [26] = "@i18n(app.modules.fblstatus.arming_disable_flag_26)@"
 }
 
-local function translate(state, key, fallback)
+-- The marker resolved. On an installed package it already is the text and is handed back as it
+-- stands; from a source tree the widget's own language context resolves it.
+local function shown(state, text)
+  if string.sub(text, 1, 6) ~= "@i18n(" then return text end
   local i18n = state and state.i18n
-  local t = i18n and i18n.t
-  if type(t) == "function" then
-    local ok, value = pcall(t, key, fallback)
-    if ok and type(value) == "string" and value ~= "" then
-      return value
-    end
+  if type(i18n) == "table" and type(i18n.resolve) == "function" then
+    local ok, resolved = pcall(i18n.resolve, text)
+    if ok and type(resolved) == "string" and resolved ~= "" then return resolved end
   end
-  return fallback
+  -- A source tree whose language context did not load: the last part of the key, ACTIVE for example.
+  return string.match(text, "([%w_]+)%)@$") or text
 end
 
 local function armingDisableFlagsToText(state)
@@ -92,11 +117,7 @@ local function armingDisableFlagsToText(state)
       isSet = (flags % (2 ^ (bitIndex + 1))) >= (2 ^ bitIndex)
     end
     if isSet then
-      labels[#labels + 1] = translate(
-        state,
-        "app.modules.fblstatus.arming_disable_flag_" .. tostring(bitIndex),
-        ARMING_DISABLE_FLAG_LABELS[bitIndex] or ("FLAG" .. tostring(bitIndex))
-      )
+      labels[#labels + 1] = shown(state, ARMING_DISABLE_TEXT[bitIndex])
     end
   end
 
@@ -133,31 +154,21 @@ local function governorText(state)
   end
 
   local armed = resolveArmedState(state)
-  local raw = tonumber(state and state.governor)
-  if armFlagsToIsArmed(state and state.armFlags) == false then
-    raw = 101
-  end
   if not armed then
-    return translate(state, "widgets.governor.DISARMED", GOVERNOR_LABELS[101])
+    return shown(state, STATE_TEXT[101])
   end
   -- The mode decides before the state does, because in these two there is no state to read.
   -- The wording follows the configurator's own names for the modes, so that a pilot reads the
   -- same word here as on the page the mode was set on.
   local mode = tonumber(state and state.governorMode)
   if mode == GOV_MODE_NONE then
-    return translate(state, "widgets.governor.MODE_OFF", "Gov. Off")
+    return shown(state, TEXT_MODE_OFF)
   end
   if mode == GOV_MODE_LIMIT then
-    return translate(state, "widgets.governor.MODE_LIMIT", "Gov. Limit")
+    return shown(state, TEXT_MODE_LIMIT)
   end
-  if raw == nil then
-    return translate(state, "widgets.governor.UNKNOWN", "UNKNOWN")
-  end
-  local key = GOVERNOR_LABELS[raw]
-  if not key then
-    return translate(state, "widgets.governor.UNKNOWN", "UNKNOWN")
-  end
-  return translate(state, "widgets.governor." .. key, key)
+  local raw = tonumber(state and state.governor)
+  return shown(state, raw and STATE_TEXT[raw] or TEXT_UNKNOWN)
 end
 
 -- The internal name of the state governorText shows, reached by the same decisions in the same
@@ -184,9 +195,6 @@ end
 local function governorColor(state, box, utils, compiled)
   local armed = resolveArmedState(state)
   local value = tonumber(state and state.governor)
-  if armFlagsToIsArmed(state and state.armFlags) == false then
-    value = 101
-  end
 
   if type(box and box.thresholds) == "table" and #box.thresholds > 0 and utils and type(utils.resolveThresholdColor) == "function" then
     -- The state's internal name first, then the text the box shows, which keeps a theme that
@@ -213,18 +221,30 @@ local function governorColor(state, box, utils, compiled)
     activeColor = utils.normalizeColor(activeColor, defaultText)
   end
 
-  if box and box.bgcolor ~= nil and warningColor == box.bgcolor then
-    warningColor = defaultText
+  -- Nothing is drawn in the colour it stands on. A background given by name is compared as the colour it
+  -- names; a word that names none equals no colour.
+  local background = box and box.bgcolor
+  if type(background) == "string" and utils and utils.normalizeColor then
+    background = utils.normalizeColor(background, -1)
   end
-  if box and box.bgcolor ~= nil and activeColor == box.bgcolor then
-    activeColor = defaultText
-  end
+  if warningColor == background then warningColor = defaultText end
+  if activeColor == background then activeColor = defaultText end
 
   if not armed then
     return warningColor
   end
 
   if value and value >= 4 and value <= 8 then
+    -- A lost headspeed signal, in the colour a theme gives it. A theme that gives it none keeps the
+    -- colour of a governor at work. In the two modes without a state the box shows the mode, so there
+    -- the sensor's number is not asked.
+    if value == 6 and box and box.lostsignalcolor ~= nil and stateKey(state) == "LOSTHS" then
+      local lostColor = box.lostsignalcolor
+      if utils and utils.normalizeColor then
+        lostColor = utils.normalizeColor(lostColor, defaultText)
+      end
+      return lostColor == background and defaultText or lostColor
+    end
     return activeColor
   end
 
@@ -235,7 +255,56 @@ local function governorColor(state, box, utils, compiled)
   return defaultText
 end
 
+-- The fonts a text steps down through where the box's own is too large for it, largest first.
+local FONTS = {}
+for _, name in ipairs({ "XXLSIZE", "XLSIZE", "DBLSIZE", "MIDSIZE", "STDSIZE", "SMLSIZE", "TINSIZE" }) do
+  FONTS[#FONTS + 1] = _G[name] or (name == "STDSIZE" and 0 or nil)
+end
+
+-- `text` with its line breaks for a label `w` wide, and the number of lines. It breaks after a
+-- blank, a comma or a hyphen and never inside a word: nil where a word is wider than the label.
+local function brokenInto(text, w, font)
+  local lines, line = {}, ""
+  for piece in string.gmatch(text, "[^ ,%-]*[ ,%-]?") do
+    if piece ~= "" then
+      local longer = line .. piece
+      if line ~= "" and lcd.sizeText(string.match(longer, "^(.-) ?$"), font) > w then
+        lines[#lines + 1] = string.match(line, "^(.-) ?$")
+        longer = piece
+      end
+      if longer == piece and lcd.sizeText(string.match(piece, "^(.-) ?$"), font) > w then return nil end
+      line = longer
+    end
+  end
+  lines[#lines + 1] = line
+  return table.concat(lines, "\n"), #lines
+end
+
+-- `text` made to fit a space `w` by `h`: in the largest font, `own` or a smaller one, in which it
+-- fits on as many lines as there is room for. Returns the text with its line breaks, the font and
+-- the height it takes. What fits in no font is left to the label to wrap, in the smallest one and
+-- without a height: a long list of reasons on a small box. Nil where `own` is none of FONTS.
+local function fitted(text, w, h, own)
+  local font
+  for i = 1, #FONTS do
+    if font ~= nil or FONTS[i] == own then
+      font = FONTS[i]
+      local textW, lineH = lcd.sizeText(text, font)
+      if textW <= w and lineH <= h then return text, font, lineH end
+      local most = math.floor(h / lineH)
+      -- The blank at a break is not drawn: a text that fits can be that much wider than its lines.
+      if textW <= most * (w + lcd.sizeText(" ", font)) then
+        local broken, count = brokenInto(text, w, font)
+        if broken and count <= most then return broken, font, count * lineH end
+      end
+    end
+  end
+  return font and text, font
+end
+
 function Render.render(nodes, rect, box, state, _, utils)
+  -- Read on every frame by the getters below, so they need not ask whether it is there.
+  state = state or {}
   local lastFlags = nil
   local lastArmFlags = nil
   local lastArmed = nil
@@ -243,12 +312,53 @@ function Render.render(nodes, rect, box, state, _, utils)
   local lastMode = nil
   local cachedText = nil
 
+  local fontRef = utils.staticFont(box, state, 0, "font", "font_lowres")
+  if fontRef == nil then
+    fontRef = function()
+      return utils.resolveFont(box, state, 0, "font", "font_lowres")
+    end
+  end
+  local labelX, labelY, labelW = rect.x + 4, utils.defaultValueY(rect, box), rect.w - 8
+  local fits = type(fontRef) == "number" and lcd ~= nil and type(lcd.sizeText) == "function"
+  local drawnFont, drawnY = fontRef, labelY
+
+  -- The words are as long as the language makes them, so the box makes room: a text wider than
+  -- the label is drawn on more lines or in a smaller font, in what the caption leaves of the box.
+  -- One that fits as it is keeps the font and the place the theme gave it.
+  local function makeRoom(text)
+    drawnFont, drawnY = fontRef, labelY
+    local textW, ownH = lcd.sizeText(text, fontRef)
+    if textW <= labelW then return text end
+    local top, bottom = rect.y, rect.y + rect.h
+    if box.title then
+      -- The caption's place, as objects/common.lua's drawContainer finds it.
+      local moved = utils.toNumber(utils.resolveValue(box.title_offset_y, box, state), 0)
+      if utils.isLowResolution(state) then
+        moved = utils.toNumber(utils.resolveValue(box.title_offset_y_lowres, box, state), moved)
+      end
+      if box.titlepos == "bottom" then
+        bottom = bottom - 24 + moved
+      else
+        local _, captionH = lcd.sizeText("", utils.resolveFont(box, state, SMLSIZE, "titlefont", "titlefont_lowres"))
+        top = top + 4 + moved + captionH
+      end
+    end
+    local drawn, font, height = fitted(text, labelW, bottom - top, fontRef)
+    if not drawn then return text end
+    drawnFont, drawnY = font, top
+    if height then
+      -- Centred on the line the box's own font would have stood on, inside the space.
+      drawnY = math.max(top, math.min(labelY + math.floor((ownH - height) / 2), bottom - height))
+    end
+    return drawn
+  end
+
   local textGetter = function()
-    local flags = state and state.armDisableFlags
-    local armFlags = state and state.armFlags
-    local armed = state and state.armed
-    local gov = state and state.governor
-    local mode = state and state.governorMode
+    local flags = state.armDisableFlags
+    local armFlags = state.armFlags
+    local armed = state.armed
+    local gov = state.governor
+    local mode = state.governorMode
 
     if flags == lastFlags and armFlags == lastArmFlags and armed == lastArmed and gov == lastGov
         and mode == lastMode and cachedText ~= nil then
@@ -263,7 +373,8 @@ function Render.render(nodes, rect, box, state, _, utils)
 
     local valueText = governorText(state)
     valueText = utils.applyLowResMaxChars(valueText, box, state, "max_chars_lowres")
-    cachedText = valueText or "--"
+    valueText = valueText or "--"
+    cachedText = fits and makeRoom(valueText) or valueText
     return cachedText
   end
 
@@ -283,11 +394,11 @@ function Render.render(nodes, rect, box, state, _, utils)
   local cachedColor = nil
 
   local colorGetter = function()
-    local flags = state and state.armDisableFlags
-    local armFlags = state and state.armFlags
-    local armed = state and state.armed
-    local gov = state and state.governor
-    local mode = state and state.governorMode
+    local flags = state.armDisableFlags
+    local armFlags = state.armFlags
+    local armed = state.armed
+    local gov = state.governor
+    local mode = state.governorMode
 
     if flags == lastColorFlags and armFlags == lastColorArmFlags and armed == lastColorArmed
         and gov == lastColorGov and mode == lastColorMode and cachedColor ~= nil then
@@ -304,23 +415,15 @@ function Render.render(nodes, rect, box, state, _, utils)
     return cachedColor
   end
 
-  local fontRef = utils.staticFont(box, state, 0, "font", "font_lowres")
-  if fontRef == nil then
-    fontRef = function()
-      return utils.resolveFont(box, state, 0, "font", "font_lowres")
+  utils.pushLabel(nodes, labelX, labelY, labelW, textGetter, colorGetter, box.valuealign or box.titlealign or CENTER,
+    fits and function() return drawnFont end or fontRef)
+  if fits then
+    -- The radio asks a label for its place before its text, so the place works the text out first.
+    nodes[#nodes].pos = function()
+      textGetter()
+      return labelX, drawnY
     end
   end
-
-  utils.pushLabel(
-    nodes,
-    rect.x + 4,
-    utils.defaultValueY(rect, box),
-    rect.w - 8,
-    textGetter,
-    colorGetter,
-    box.valuealign or box.titlealign or CENTER,
-    fontRef
-  )
 end
 
 return Render

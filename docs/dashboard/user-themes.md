@@ -177,9 +177,14 @@ Use the internal state names in thresholds: `OFF`, `IDLE`, `SPOOLUP`, `RECOVERY`
 matches whenever the model is not armed. The widget first tries these names and then the
 displayed label, so the internal form keeps a user theme independent of the radio language.
 While the box lists the reasons arming is blocked, the order is the other way round: that text
-first, then the internal name (`DISARMED` while the model is not armed). A
+first, then the internal name (`DISARMED` while the model is not armed). All displayed texts are in
+the language of the installed package, *Gas* instead of *Throttle* in a German one. A
 theme that lists the displayed words still matches them where they are displayed, as long as no
 word is also the internal name of another state, which none is in the shipped languages.
+
+For the lost head speed signal alone (`LOSTHS`) no list is needed: `lostsignalcolor = "red"` on the
+box colours that state. A threshold on it goes before the key. Without either the state takes the
+box's `activecolor`.
 
 Write box and page titles in the plain text you want displayed. The installed archive contains
 the i18n runtime (`i18n/init.lua`) but no locale bundles; `@i18n(...)@` markers in a user theme are
@@ -187,6 +192,8 @@ therefore not translated at runtime. The markers in the themes shipped with RFSu
 the package builder replaces them before the archive is created.
 
 In governor modes OFF and LIMIT the flight controller keeps no governor state, so while the model is armed the box shows the mode instead, and its internal names are `MODE_OFF` and `MODE_LIMIT`. A threshold on a state name such as `OFF` does not match there.
+
+A governor text that is too wide for its box is drawn on two lines or in a smaller font, so set the font for the short states.
 
 ## Notes
 

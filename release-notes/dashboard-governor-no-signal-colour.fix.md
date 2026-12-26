@@ -1,0 +1,1 @@
+- **@KSE4, @KSE5 and @Kevd, and @AERC before the flight, show a lost head speed signal in red instead of the green of a working governor (`widgets/dashboard`)** (#1459)
