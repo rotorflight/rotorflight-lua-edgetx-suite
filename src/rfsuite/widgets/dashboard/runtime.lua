@@ -5625,7 +5625,12 @@ function Runtime.new(zone, options)
     -- again and settles.
     if wantReload and isFblConnected and MspRuntime and type(MspRuntime.getState) == "function" then
       local msp = MspRuntime.getState()
-      if type(msp) == "table" and msp.uidReadSettled == false then wantReload = false end
+      if type(msp) == "table" and msp.uidReadSettled == false then
+        wantReload = false
+        -- What the first load has noted while it was carried is over with this wait: kept, it would hold back every telemetry
+        -- read until the answer, and the load would then share the call that reads the model's settings.
+        if self._startLoad then self._themeReloadPending = nil end
+      end
     end
 
     -- A theme reload does not share a pass with the telemetry read: the two are the largest

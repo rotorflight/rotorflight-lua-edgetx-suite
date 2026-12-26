@@ -1196,6 +1196,57 @@ do
   io.open, _G.rename = world.restoreOpen, world.restoreRename
 end
 
+-- The radio switched on beside a helicopter that has power: the dashboard asks for its first theme on its first ticks, and the
+-- board can answer in between. While the UID is awaited the telemetry is still read, and the call that reads the model's
+-- settings, which the UID brings, does not load a theme as well. The link comes in each of the first calls, at two distances
+-- between them, since what the first ticks have noted by then differs.
+do
+  local starts, reads, together, waited, first = 0, 0, 0, 0, nil
+  for _, ticks in ipairs({ 1, 6 }) do
+    for up = 0, 12 do
+      local world = newWorld()
+      world.holdUid, world.linkUp = true, up == 0
+      local settingsIn = {}
+      local load = world.MP.loadByMcuId
+      world.MP.loadByMcuId = function(...) settingsIn[world.pass] = true; return load(...) end
+      local step = function(n)
+        for _ = 1, n do
+          for _ = 2, ticks do Stubs.tick() end
+          passes(world, 1, "start")
+        end
+      end
+      step(up)
+      world.linkUp = true
+      for _ = 1, 60 do step(1); if #world.heldUid > 0 and world.w.state.fblConnected == true then break end end
+      -- The UID read is given up after its tries, so what is looked at is the time before that.
+      local at, seen, calls = world.w._lastTelemetryReadAt, 0, 0
+      while calls < 40 and calls * ticks < 14 do
+        step(1); calls = calls + 1
+        if world.w._lastTelemetryReadAt ~= at then at, seen = world.w._lastTelemetryReadAt, seen + 1 end
+      end
+      local st = _G.rfsuite.require("tasks/msp/runtime.lua").getState()
+      if st.uidReadSettled == false then
+        waited = waited + 1
+        if seen == 0 then reads = reads + 1; first = first or string.format("link in call %d, %d ticks apart: no read in %d calls", up, ticks, calls) end
+      end
+      world.releaseUid()
+      step(60)
+      starts = starts + 1
+      for _, r in ipairs(world.reloads) do
+        if settingsIn[r.pass] then
+          together = together + 1
+          first = first or string.format("link in call %d, %d ticks apart: theme %s loaded in the call of the settings", up, ticks, tostring(r.theme))
+        end
+      end
+      expect(world.w.themePath == "system/urban", "control: the start ends with the model's theme", tostring(world.w.themePath))
+      expect(next(settingsIn) ~= nil, "control: the model's settings were read")
+    end
+  end
+  expect(waited > 15, "control: starts that waited for the UID", waited .. " of " .. starts)
+  expect(reads == 0, "the telemetry is read while the first theme waits for the UID", reads .. " starts without; " .. tostring(first))
+  expect(together == 0, "the model's settings and the first theme do not share a call", together .. " starts; " .. tostring(first))
+end
+
 -- The memory probe's own control: an allocation it must see.
 do
   collectgarbage("collect")
