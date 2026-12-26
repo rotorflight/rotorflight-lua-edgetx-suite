@@ -159,8 +159,9 @@ local function appendDualFieldRow(children, x, y, w, rowLabel, label1, key1, spe
   if label2 and key2 and spec2 then
     local labelW2 = math.floor(w * 0.14)
     local editW2  = math.floor(w * 0.24)
-    local xLabel2 = xEdit1 + editW1 + gap
-    local xEdit2  = xLabel2 + labelW2
+    -- The second field ends where the controls of the other rows end.
+    local xEdit2  = math.max(xEdit1 + editW1 + gap + labelW2, x + w - 10 - editW2)
+    local xLabel2 = xEdit2 - labelW2
 
     children[#children + 1] = {
       type  = "label",

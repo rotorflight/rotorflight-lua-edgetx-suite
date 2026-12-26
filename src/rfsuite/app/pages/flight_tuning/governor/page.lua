@@ -334,7 +334,8 @@ local function getGovRowTitle(i18n, key)
 end
 
 local function appendHorizontalFields(children, x, y, w, labelText, rows, i18n)
-	local metrics = Controls.computeGridMetrics(w, #rows, { labelMin = 100, labelRatio = 0.25 })
+	-- The last field ends where the fields of the other rows end.
+	local metrics = Controls.computeGridMetrics(w - 10, #rows, { labelMin = 100, labelRatio = 0.25 })
 	local labelW = metrics.labelW
 	local gap = metrics.gap
 	local cellW = metrics.cellW
