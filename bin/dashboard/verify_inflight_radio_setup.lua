@@ -758,11 +758,15 @@ do
   press("Close")
 
   -- A fault turns it off for this model, and a repair does not turn it on again: the pilot does.
+  -- The deletion note goes with the switch.
+  local noteKey = Setup.modelGoneKey("model7.yml")
+  prefs.inflight[noteKey] = "-"
   local savesBefore = saves
   world.mixes[10][2] = fullLine(9)
   open()
   pass(40)
   check(prefs.inflight[key] == nil and saves == savesBefore + 1, "a fault turns it off for this model, stored at once")
+  check(prefs.inflight[noteKey] == nil, "and its deletion note goes with it")
   check(theSwitch() ~= nil and theSwitch().get() ~= true, "and the switch shows off")
   world.mixes[10][2] = nil
   open()
@@ -793,10 +797,12 @@ do
   pass(40)
   press("Restore previous setup")
   check(until_button("Restore"), "asks again")
+  prefs.inflight[noteKey] = "-"
   confirm("Restore")
   check(until_button("Close"), "restored")
   check(Backup.stateOf(world.file) == nil and #world.mixes[10] == 3 and #world.mixes[11] == 4, "the lines are back")
   check(prefs.inflight[key] == nil, "the restore turns it off for this model")
+  check(prefs.inflight[noteKey] == nil, "and its deletion note goes with it")
   press("Close")
 
   -- Armed: refused at the press, and an arm and disarm during the write stops it.
