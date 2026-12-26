@@ -60,12 +60,20 @@ local function open(theme,scope,prefs,model)
       radioSaved=clone(prefs); return true
     end,
     reportSave=function(report) reports[#reports+1]=report end}
-  local page=assert(loadfile(root.."widgets/dashboard/themes/"..theme.."/configure.lua"))()(ctx)
+  local page
+  if theme=="port" then
+    -- The port of rfstatus, which loads and saves through what the settings page puts on the context.
+    ctx.theme.configurePath=core.."widgets/dashboard/themes/port/configure.lua"
+    assert(loadfile(root.."app/pages/settings/dashboard/theme_options.lua"))().new(lib,ctx.theme)(ctx)
+    page=assert(loadfile("bin/themes/fixtures/rfstatus/configure.lua"))()(ctx)
+  else
+    page=assert(loadfile(root.."widgets/dashboard/themes/"..theme.."/configure.lua"))()(ctx)
+  end
   page.build(ctx)
   eq(#fields,2,"two voltage fields")
   return page,ctx,reports,lib
 end
-for _,theme in ipairs({"default","rfstatus","@rt-rc","@rt-rc-n"}) do
+for _,theme in ipairs(arg[1] and {"default","rfstatus","@rt-rc","@rt-rc-n"} or {"default","rfstatus","@rt-rc","@rt-rc-n","port"}) do
   local prefix="cfg_"..string.gsub("system/"..theme,"[^%w]","_").."_"
   local prefs,model={dashboard={}},{dashboard={overrides=true}}
   local page,ctx,reports=open(theme,"standard",prefs,model)
@@ -116,7 +124,8 @@ for _,theme in ipairs({"default","rfstatus","@rt-rc","@rt-rc-n"}) do
   page.onSave(ctx)
   eq(modelNow().dashboard[prefix.."v_max"],24,"existing model range survives")
   fields[1].set(121)
-  page.onReload(ctx)
+  -- A module without a reload of its own is made anew by the settings page, with its options unread.
+  if page.onReload then page.onReload(ctx) else page,ctx=open(theme,"model",prefs,modelNow()) end
   page.onSave(ctx)
   eq(modelNow().dashboard[prefix.."v_min"],12,"reload discards unsaved edit")
   print("PASS "..theme)

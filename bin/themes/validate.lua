@@ -151,6 +151,10 @@ _G.loadScript = function(path)
   return assert(loadfile(mapped, "t"))
 end
 
+-- Before a theme's file is run: what the widget hands it (widgets/dashboard/theme_api.lua), the
+-- real one, for the theme as the card would hold it.
+local themeSuite
+
 local loaded = {}
 _G.rfsuite = {
   paths = dofile(ROOT .. "/src/rfsuite/lib/paths.lua"),
@@ -165,6 +169,12 @@ _G.rfsuite = {
     return loaded[path] or nil
   end,
 }
+
+do
+  local shipped = string.match(folder, "([^/\\]+)[/\\][^/\\]+$") == "themes"
+  local base = shipped and (SRC_PREFIX .. "widgets/dashboard/themes/") or USER_PREFIX
+  themeSuite = assert(loadfile(ROOT .. "/src/rfsuite/widgets/dashboard/theme_api.lua", "t"))().of(base .. folderName .. "/")
+end
 
 -- ---------------------------------------------------------------------------
 -- The fixture: the state a phase build is handed
@@ -559,7 +569,7 @@ for _, view in ipairs(themeViews) do
   local label = "view '" .. view.id .. "' (" .. view.module .. ")"
   local chunk = loadfile(folder .. "/" .. view.module, "t")
   local okMod, module = false, nil
-  if chunk then okMod, module = pcall(chunk) end
+  if chunk then okMod, module = pcall(chunk, themeSuite) end
   if not okMod or type(module) ~= "table" or type(module.build) ~= "function" then
     red(label .. ": the module does not load, or has no build() (" .. tostring(module) .. ")")
   else
@@ -647,7 +657,7 @@ for _, file in ipairs(order) do
   local label = file .. " [" .. table.concat(modules[file].phases, ", ") .. "]"
   local chunk = loadfile(folder .. "/" .. file, "t")
   local okMod, theme = false, nil
-  if chunk then okMod, theme = pcall(chunk) end
+  if chunk then okMod, theme = pcall(chunk, themeSuite) end
   if not okMod or type(theme) ~= "table" then
     red(label .. ": the module does not load (" .. tostring(theme) .. ")")
   elseif type(theme.build) ~= "function" then

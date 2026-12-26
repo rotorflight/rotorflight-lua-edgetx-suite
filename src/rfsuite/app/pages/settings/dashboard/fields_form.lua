@@ -81,10 +81,10 @@ local function raiseLimitStop(err)
   if stop then error(err, 0) end
 end
 
-local function phaseBoxes(path, config)
-  local chunk = loadScript(path, "t")
+local function phaseBoxes(folder, file, config)
+  local chunk = loadScript(folder .. file, "t")
   if type(chunk) ~= "function" then return nil end
-  local ok, module = pcall(chunk)
+  local ok, module = pcall(chunk, loadModule("widgets/dashboard/theme_api.lua").of(folder))
   if not ok then raiseLimitStop(module) end
   if not ok or type(module) ~= "table" then return nil end
   local boxes = module.boxes
@@ -107,7 +107,7 @@ function M.new(folder, phases)
   function form.rowsFor(phase, config)
     if form.phase == phase and form.rows ~= nil then return form.rows end
     local file = form.phases[phase]
-    local boxes = file and phaseBoxes(form.folder .. file, config) or nil
+    local boxes = file and phaseBoxes(form.folder, file, config) or nil
     -- Both together, once the rows are made: a read stopped part way leaves the previous phase's
     -- rows standing under their own phase, not under this one.
     form.rows = Fields.rows(boxes, phase)

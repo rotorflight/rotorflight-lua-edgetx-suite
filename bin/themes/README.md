@@ -139,6 +139,16 @@ store answered, or if a module's source no longer has the line the breakage rewr
 Exit status: `0` green, `1` red, `2` when the tree cannot be read. It is not part of the CI
 workflow.
 
+## What the suite hands to a theme
+
+`lua5.3 bin/themes/verify_theme_suite.lua` runs `fixtures/srb-rc`, the port of the shipped @SRB-RC to
+`suite` ([dashboard themes](../../docs/developer/dashboard-themes.md#what-a-themes-files-are-handed-suite)),
+as a pilot's own theme through the real dashboard and the real settings page, beside the shipped
+files with their texts filled in: the same nodes in each flight phase, the same controls on each
+settings page, one run of a shared file, and nothing kept once another theme is chosen.
+`--self-test` takes the argument away at each place that hands it over and breaks the module itself,
+one change at a time, and fails unless each change is caught.
+
 ## Voltage field edits
 
 `lua5.3 bin/themes/verify_voltage_save.lua` drives the four shipped voltage forms through

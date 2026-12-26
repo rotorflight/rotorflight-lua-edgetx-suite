@@ -3514,6 +3514,14 @@ local function applyFieldChoices(theme, phase, config)
   end
 end
 
+-- Runs a file of the theme in `folder` with what the suite hands a theme (theme_api.lua). Called protected and
+-- as a whole: a stop at the instruction limit in here is one in the theme's file, and leaves nothing else behind.
+-- A theme that takes nothing is run also where the card does not give that module.
+function utils.runThemeFile(chunk, folder)
+  local ThemeApi = requireModule("widgets/dashboard/theme_api.lua")
+  return chunk(ThemeApi and ThemeApi.of(folder))
+end
+
 -- Returns the theme module, the phase key it was resolved for, and the theme's own init table.
 -- The caller keeps the last two so that a phase change can be told from a MODULE change without
 -- reading init.lua off the card again: a phase that falls back to the module already on screen
@@ -3536,7 +3544,7 @@ local function loadThemeModuleForState(themePath, flightMode)
 
   local chunk, loadError = loadScript(scriptPath, themeLoadMode(base))
   if chunk then
-    local ok, theme = (base == SYSTEM_THEME_BASE and runWhole or pcall)(chunk)
+    local ok, theme = (base == SYSTEM_THEME_BASE and runWhole or pcall)(utils.runThemeFile, chunk, base .. folder .. "/")
     if ok and type(theme) == "table" and (
       type(theme.build) == "function" or
       type(theme.layout) == "table" or
@@ -3638,7 +3646,7 @@ local function themeViewList(initTable, base, folder, place)
         load = function()
           local chunk = loadScript(path, themeLoadMode(base))
           if not chunk then return nil end
-          local ok, module = (base == SYSTEM_THEME_BASE and runWhole or pcall)(chunk)
+          local ok, module = (base == SYSTEM_THEME_BASE and runWhole or pcall)(utils.runThemeFile, chunk, base .. folder .. "/")
           if ok and type(module) == "table" then return module end
           return nil
         end,
@@ -4126,7 +4134,8 @@ local function releaseUnusedThemes(self)
       -- another table is not this entry's to drop.
       local global = themeGlobalName(string.sub(path, #base + 1, slash - 1), string.sub(path, slash + 1))
       if global and _G[global] == module then _G[global] = nil end
-      count = count + 1
+      -- The entry under the folder itself is what the theme was handed (theme_api.lua), no module.
+      if slash < #path then count = count + 1 end
     end
   end
   if count > 0 then
