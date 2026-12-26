@@ -1,0 +1,5 @@
+{
+  "id": "failsafe-read-ownership",
+  "name": "Failsafe read admission, replay and retained controls",
+  "commands": ["lua5.3 bin/settings/verify_failsafe_read_ownership.lua"]
+}

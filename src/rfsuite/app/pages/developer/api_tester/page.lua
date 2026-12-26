@@ -17,7 +17,6 @@ end
 local Common = nil
 local Controls = nil
 local MspRuntime = nil
-local LoadingOverlay = nil
 local AsyncLoadUi = nil
 
 local API_DIR = _G.rfsuite.paths.core .. "/tasks/msp/api"
@@ -164,9 +163,6 @@ local function ensureMspDeps()
 end
 
 local function ensureOverlayDeps()
-  if not LoadingOverlay then
-    LoadingOverlay = loadModule("ui/loading_overlay.lua")
-  end
   if not AsyncLoadUi then
     AsyncLoadUi = loadModule("app/pages/lib/async_load_ui.lua")
   end
@@ -608,30 +604,38 @@ function M.onClose()
   Common = nil
   Controls = nil
   MspRuntime = nil
-  LoadingOverlay = nil
   AsyncLoadUi = nil
   t = nil
 end
 
-function M.build(ctx)
+function M.getViewState(requestRebuild, i18n)
   ensureUiDeps()
   ensureHandlers()
 
-  ui.rebuild = ctx.requestRebuild
+  ui.rebuild = requestRebuild
+  ui.i18n = i18n
 
   if not ui.loaded then
     ui.pendingDiscover = true
-    setStatus(t(ctx.i18n, "status_idle", "Idle"))
+    setStatus(t(i18n, "status_idle", "Idle"))
     setInfoRows({
-      { label = t(ctx.i18n, "label_info", "Info"), value = t(ctx.i18n, "msg_choose_api", "Choose an API and press Test") }
+      { label = t(i18n, "label_info", "Info"), value = t(i18n, "msg_choose_api", "Choose an API and press Test") }
     }, 0)
     ui.loaded = true
   end
 
+  -- Loaded with the first request, so a page without one asks nothing.
+  if not AsyncLoadUi then return end
+  if AsyncLoadUi.isTimedOut(ui, nowSeconds()) then abortLoading(i18n, tr("loading_timeout", "Timeout")) end
+  return AsyncLoadUi.viewState(ui, i18n, t, ui.loading
+    and string.format("%s %d/%d", getLoadingMessage(i18n), ui.done or 0, ui.total or 0), requestRebuild)
+end
+
+function M.build(ctx)
+
   local children = ctx.children
   local x, y, w = ctx.x, ctx.y, ctx.w
   local i18n = ctx.i18n
-  ui.i18n = i18n
 
   Controls.appendStaticSectionHeader(children, x, y, w, t(i18n, "section_test", "API Tester"))
 
@@ -737,37 +741,6 @@ function M.build(ctx)
       local row = ui.rows[i]
       cursorY = cursorY + appendDataRow(children, x, cursorY, w, row.label, row.value)
     end
-  end
-
-  if ui.loading and ui.showLoadingOverlay then
-    ensureOverlayDeps()
-  end
-
-  if ui.loading and AsyncLoadUi and type(AsyncLoadUi.isTimedOut) == "function" and AsyncLoadUi.isTimedOut(ui, nowSeconds()) then
-    abortLoading(i18n, tr("loading_timeout", "Timeout"))
-  end
-
-  if ui.loading and ui.showLoadingOverlay and LoadingOverlay then
-    local title = t(i18n, "loading_title", "Loading")
-    local message = string.format("%s %d/%d", getLoadingMessage(i18n), ui.done or 0, ui.total or 0)
-    LoadingOverlay.append(children, {
-      x = x,
-      y = y,
-      w = w,
-      h = ctx.h,
-      title = title,
-      message = message,
-      progress = ui.progress
-    })
-  elseif ui.errorMessage and ui.errorMessage ~= "" and AsyncLoadUi and type(AsyncLoadUi.appendErrorNotice) == "function" then
-    AsyncLoadUi.appendErrorNotice(children, {
-      x = x,
-      y = y,
-      w = w,
-      h = ctx.h,
-      overlay = LoadingOverlay,
-      requestRebuild = ctx and ctx.requestRebuild
-    }, ui, i18n, t)
   end
 end
 

@@ -27,7 +27,7 @@ function M.attach(w, ctx)
     self:rebuild()
   end
   function w:requestSteps()
-    if not self.ready or self.transition or self.memoryStop then return end
+    if not self.ready or self.transition or self.memoryStop or self:aligning() then return end
     self:release()
     if next(self.dirty) then
       self.confirmExit, self.exitToSteps = true, not self.returnToSuite; self:rebuild()
@@ -45,6 +45,7 @@ function M.attach(w, ctx)
       if self.logDebug then self:log("debug", "step menu waits for the ESC operation") end
       return
     end
+    if self:aligning() then return end
     if self.logTrace then self:log("trace", "step menu opened on %s card %s", self.step, self.card) end
     self:release()
     self.stepMenu = true; self:rebuild()
@@ -65,7 +66,7 @@ function M.attach(w, ctx)
     if index == self.step then self:closeStepMenu(); return end
     if index >= 11 and self.rebootPending then
       if self.logDebug then self:log("debug", "jump to step %s waits for the owed restart", index) end
-      self.message = self.L.pendingReboot; self:rebuild(); return
+      self.message = self.step > 10 and self.L.pendingRestart or self.L.pendingReboot; self:rebuild(); return
     end
     if self.logInfo then self:log("info", "jump from step %s to %s", self.step, index) end
     self.stepMenu = nil
@@ -110,7 +111,7 @@ function M.attach(w, ctx)
   function w:standalonePreparation()
     if not self.singleStep and self.preparationStep ~= self.step then return false end
     return (self.step > 1 and self.step < 10) or self.step == 11 or (self.step >= 13 and self.step <= 16) or
-      (self.step == 17 and not self:motorised()) or self.step == 18
+      self.step == 17 or self.step == 18
   end
   -- A prerequisite row: the packed sensor is live, missing after four reads, or still being checked.
   function w:sensorState(value)
@@ -139,12 +140,15 @@ function M.attach(w, ctx)
     end
     return true
   end
+  function w:sensorButton()
+    return self:fcSensorsListed() == false or self.sensorRestart == true
+  end
   -- Puts the missing sensors into free slots of the FC's raw telemetry buffer (the API's write
   -- builder knows no slots, so the FC's own bytes are written back), then saves and restarts.
   function w:addFcSensors()
     local d = self.data.telemetry_config
     if not self:usable() or self:fcSensorsListed() ~= false or type(d.buffer) ~= "table" then return end
-    local payload = {}
+    local payload, added = {}, {}
     for i, v in ipairs(d.buffer) do payload[i] = v end
     for _, id in ipairs(FC_SENSORS) do
       local present = false
@@ -156,14 +160,21 @@ function M.attach(w, ctx)
           self:log("warn", "no free telemetry slot for sensor %s", id)
           self.message = self.L.noSensorSlot; return
         end
-        payload[free] = id
-        d["telem_sensor_slot_" .. (free - 12)] = id
+        payload[free], added["telem_sensor_slot_" .. (free - 12)] = id, id
       end
     end
-    d.buffer = payload
     if self.logInfo then self:log("info", "FC telemetry sensors queued, restart next") end
+    -- Until a restart is seen: a list that holds them, now or read anew, still has to be saved and started.
+    self.sensorRestart = true
     self:session().telemetryConfigRecord = nil
-    self:action("telemetry_config", payload)
+    self:action("telemetry_config", payload, function()
+      -- Only what the flight controller has taken stands in the list. The card is built anew: its button now stands for
+      -- the save and the restart alone, also when these fail.
+      for key, id in pairs(added) do d[key] = id end
+      d.buffer = payload
+      if self.logDebug then self:log("debug", "FC telemetry sensors taken") end
+      if self.modelPreparationCard then self:buildModelPreparation(); self:rebuild() end
+    end)
     self:reboot()
   end
   function w:buildModelPreparation()
@@ -178,7 +189,9 @@ function M.attach(w, ctx)
     -- Prepared before for this FC: a single step passes the card by itself once both state
     -- sensors are live. Complete setup always shows it.
     self.modelPreparationAuto = self.singleStep and self.history ~= nil and self.history.prepared == true
-    self.cards={self:cardDef(self.L.modelPreparationTitle,self.L.modelPreparationIntro.."\n"..self.L.modelPreparationHint.."\n"..
+    -- A step behind Connect servos opened on its own never asks for the servos to go in: its card leaves them out.
+    local behind = self.singleStep and self.step > 10
+    self.cards={self:cardDef(self.L.modelPreparationTitle,(behind and self.L.modelPreparationAlone or self.L.modelPreparationIntro).."\n"..self.L.modelPreparationHint.."\n"..
       self.L.activeModel..": "..self.activeModelName.."\n"..self.L.craftNameHint.."\n\n"..self.L.sensorsHint,{
       -- The flight controller's own name, set here once so every later screen can show it.
       { kind = "text", label = self.L.craftName, length = 16,
@@ -190,24 +203,35 @@ function M.attach(w, ctx)
       self:sensorRow(self.L.fcStatusSensor, function() return self.systemStatus end),
       self:sensorRow(self.L.fcConfigSensor, function() return self.systemConfig end),
       -- Offered only when the FC's own telemetry list lacks a sensor; a sensor that is listed but
-      -- not live has nothing a button could add.
-      { kind = "button", label = self.L.addFcSensors, press = function() self:addFcSensors() end,
-        enabled = function() return self:fcSensorsListed() == false end,
-        visible = function() return self:fcSensorsListed() == false end }
+      -- not live has nothing a button could add. Listed by this card and its restart not seen, the restart is offered.
+      { kind = "button", label = self:fcSensorsListed() == false and self.L.addFcSensors or self.L.saveReboot,
+        press = function() if self:fcSensorsListed() == false then self:addFcSensors() else self:reboot() end end,
+        enabled = function() return self:sensorButton() end, visible = function() return self:sensorButton() end }
     })}
     -- Six rows: they share the space above the status line on every screen.
     self.cards[1].fitRows,self.cards[1].dense=true,true
-    self.cards[1].summary=self.L.modelPreparationIntro
+    self.cards[1].summary=behind and self.L.modelPreparationAlone or self.L.modelPreparationShort
     self.card,self.modelPreparationCard=1,true
     return true
   end
-  function w:measuringStep() return self.step == 15 or self.step == 16 end
+  -- What a step opened on its own asks before it starts, in the order of its rows. Level and Blade pitch may take
+  -- the blades to measure, so they ask for the motor instead; Tail and Gyro ask for both.
+  local QUESTIONS = { blades = "bladesRemoved", unplugged = "servosUnplugged", motorUnplugged = "motorUnplugged",
+    servoSettings = "servoSettingsChecked" }
+  function w:preparationKeys()
+    if self.step < 10 then return { "blades", "unplugged" } end
+    if self.step == 15 or self.step == 16 then return { "motorUnplugged", "servoSettings" } end
+    if self.step == 17 or self.step == 18 then return { "motorUnplugged", "blades", "servoSettings" } end
+    return { "blades", "servoSettings" }
+  end
   function w:buildPreparation()
     if self:standalonePreparation() and not self.preparationDone then
-      -- Measuring blade pitch may take the blades, so these two ask for the motor to be off instead.
-      local rows = { self:measuringStep() and self:check("motorUnplugged", self.L.motorUnplugged) or self:check("blades", self.L.bladesRemoved) }
-      rows[2] = self.step < 10 and self:check("unplugged", self.L.servosUnplugged) or
-        self:check("servoSettings", self.L.servoSettingsChecked)
+      local rows = {}
+      -- With a motorised tail there are two motors, and the tail's is the one step 17 tests.
+      local two = (self.step == 17 or self.step == 18) and self:motorised()
+      for i, key in ipairs(self:preparationKeys()) do
+        rows[i] = self:check(key, two and key == "motorUnplugged" and self.L.mainMotorUnplugged or self.L[QUESTIONS[key]])
+      end
       if self.logTrace then self:log("trace", "preparation card, step %s", self.step) end
       self.cards = {self:cardDef(self.L.prepareStep, self.L.prepareStepHint, rows)}
       self.card, self.preparationCard = 1, true
@@ -217,7 +241,7 @@ function M.attach(w, ctx)
   end
   function w:preparationComplete()
     if self.preparationCard then
-      return self:ack(self:measuringStep() and "motorUnplugged" or "blades") and self:ack(self.step < 10 and "unplugged" or "servoSettings")
+      for _, key in ipairs(self:preparationKeys()) do if not self:ack(key) then return false end end
     end
     return true
   end

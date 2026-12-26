@@ -21,11 +21,16 @@
 --         payload = function(records, n) ... end },           -- a list: asked for n = 1, 2, ..., its record is the array
 --     },
 --     apply = function(ui, records, session, owner, message) ... return record end,   -- `message`: the last reply taken
+--     base = function(ui, record) ... end,
 --     show = function(ui, record) ... end,
+--     stored = function(ui) ... end,
 --   }
 --
 -- `apply` makes the record of what was read, which the session keeps under `key`; false and a reason where there is nothing
--- to save. `show` puts its values on the page. A pass can be stopped in either, and it runs again then: they only assign.
+-- to save. `show` puts its values on the page. A change made behind a stored save stays there while the page is read back, and
+-- `show` does not run then. `base` does, with every record that is taken: what the next save is built on, or what is shown beside the values.
+-- `stored` runs once a save of the page is stored, before a change counts again: what the page has marked for that save goes there, as
+-- `show`, which may not run behind it, is too late. A pass can be stopped in each of them, and it runs again then: they only assign.
 -- Without them the record is the page's own reply, and every value of it goes to `ui.config`.
 -- What belongs to a record and not to a page stands in its API module, tasks/msp/api/: `minimum`, the shortest reply, held
 -- against the firmware's msp.c, and `complete(buf)` where the length has a rule of its own; `profile`, where it belongs to the active one; `readsBack`, where a read answers byte for byte
@@ -159,6 +164,7 @@ local function takeOver(ui, spec)
   for key, value in pairs(newer) do same = same and (type(value) == "table" or visit.record[key] == value) end
   visit.records[ownRecord(spec)] = newer
   if spec.apply then spec.apply(ui, visit.records, session) end
+  if spec.base then spec.base(ui, newer) end
   if spec.show then spec.show(ui, newer) else copy(newer, ui.config) end
   visit.record = newer
   if not same then redraw(visit) end
@@ -169,16 +175,21 @@ end
 local function finish(ui, visit, pending)
   local spec = pending.spec
   -- What the pilot has changed while the read was out stays on the page: with the record it was changed from, or with the new
-  -- one behind a save, which stored the values it was changed from. Decided once, as this can come twice.
+  -- one behind a save, which stored the values it was changed from. Behind a save too it stays with the record of its own
+  -- profile where that was switched meanwhile. Decided once, as this can come twice.
   if pending.keep == nil then
-    local same = pending.profile == visit.readProfile and (pending.owner or {}).id == visit.readId
-    pending.keep = ui.dirty == true and (pending.afterSave and same and "values" or not pending.afterSave and stands(ui, spec) and "all") or false
+    local board, profile = (pending.owner or {}).id == visit.readId, pending.profile == visit.readProfile
+    pending.keep = ui.dirty == true and (pending.afterSave and board and (profile and "values" or "all")
+      or not pending.afterSave and stands(ui, spec) and "all") or false
   end
+  -- The save has retired that record (retireRecord), for a new one that is the other profile's now.
+  if pending.keep == "all" and pending.afterSave and spec.key then pending.msp.acceptRecord(spec.key, visit.record) end
   if pending.keep ~= "all" then
     local record, why
     if spec.apply then record, why = spec.apply(ui, pending.records, pending.session, pending.owner, pending.accepted)
     else record = pending.records[ownRecord(spec)] end
     if record and spec.key then pending.session[spec.key] = record end
+    if record and spec.base then spec.base(ui, record) end
     if record and pending.keep ~= "values" then
       if spec.show then spec.show(ui, record) else copy(record, ui.config) end
       ui.dirty = false
@@ -416,10 +427,15 @@ function M.read(ui, spec, auto)
   return true
 end
 
---- The pilot's Reload. Not while a save is under way or its notice stands.
-function M.reload(ui, spec)
+--- May the pilot reload? Not while a read or a save is under way or its notice stands. For a page that does something before it reads.
+function M.canReload(ui, spec)
   local shared = saves()
-  if shared and (shared.outcome or (shared.run and not shared.run.background)) then return false, "busy" end
+  return not (ui.runtime.readPending or M.isSaving(spec) or shared and (shared.outcome or shared.run and not shared.run.background))
+end
+
+--- The pilot's Reload.
+function M.reload(ui, spec)
+  if not M.canReload(ui, spec) then return false, "busy" end
   return M.read(ui, spec, false)
 end
 
@@ -514,6 +530,15 @@ function M.canEdit(ui, spec, visit, token)
   return run == nil or run.desc.pageId ~= spec.pageId or run.saved == true and run.dismissed == true
 end
 
+--- A control's `set` that takes a change only where canEdit says so, for the read it is drawn for. `false`: not taken.
+function M.setter(ui, spec, set)
+  local visit, token = ui.runtime, ui.runtime.readToken
+  return function(...)
+    if not M.canEdit(ui, spec, visit, token) then return false end
+    set(...)
+  end
+end
+
 -- What the pipeline asks the flight controller and the telemetry around a write that lands on the active profile.
 local function profileCheck(ui, spec)
   local visit = ui.runtime
@@ -584,13 +609,17 @@ function M.save(ui, spec, desc)
       and now.id == id and state.values.mcuId == id and session.mcu_id == id and (id ~= nil or now == link) then publish(session) end
   end
   local function mine() return ui.runtime == visit and visit.readToken == token end
+  local function stored()
+    if spec.stored then spec.stored(ui) end
+    M.stored(ui)
+  end
   desc.pageId = spec.pageId
   desc.invalidateSessionKeys = spec.shared or { spec.key }
   desc.profileCheck = desc.profileCheck or profileCheck(ui, spec)
   desc.onSaved = function()
     tell()
     if onSaved then onSaved() end
-    if mine() then M.stored(ui) end
+    if mine() then stored() end
   end
   desc.onDone = function(result)
     if result.saved then tell() end -- stopped in onSaved, it is made good here
@@ -598,7 +627,7 @@ function M.save(ui, spec, desc)
     if not mine() then return end
     -- Only where it was not said yet. The outcome of a save behind Continue comes when the restart is over, and what was
     -- changed since the save was stored is not.
-    if result.saved and not visit.needsRead then M.stored(ui) end
+    if result.saved and not visit.needsRead then stored() end
     redraw(visit)
   end
   return pipeline.start(desc)

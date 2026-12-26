@@ -1,0 +1,5 @@
+{
+  "id": "battery-choice-model-changes",
+  "name": "Battery choice keeps its accepted scalar and flight identity",
+  "commands": ["lua5.3 bin/settings/verify_battery_choice.lua"]
+}

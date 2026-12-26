@@ -75,45 +75,85 @@ end
 -- appended does not cost anyway, and it is the same answer the arm edge would have given: the
 -- page is locked while the craft is armed, so the choice cannot have moved since take-off.
 --
--- A store that has recorded a choice answers for it, "no battery" included. The session's pick
--- is the answer only where the store has none: no board id to name it by, or no choice recorded
--- in it. A pick whose store write the card refused (select logs it) loses to the older choice the
--- store still holds.
+-- A deliberately selected pack whose write was refused may be used for this flight alone.
+-- A newer stored value wins a conflict, and no card update is attempted here for a refused pick.
 local function resolveBattery(FlightLog, session, record)
   local ModelPreferences, store
-  if session.mcu_id ~= nil then
+  local runtime = _G.__rfsuite_msp_runtime_module
+  local state = runtime and runtime.getState and runtime.getState()
+  local pending = state and state.values and state.values.mcuId
+  local link = state and state.link
+  local linkId = link and link.up and link.id
+  if record.modelIdAtArm and ((session.mcu_id and session.mcu_id ~= record.modelIdAtArm)
+      or (pending and pending ~= record.modelIdAtArm) or (linkId and linkId ~= record.modelIdAtArm)) then
+    return nil
+  end
+  local ModelTarget = loadShared("lib/settings_core/model_target.lua")
+  local id, sessionPrefs, reason
+  if type(ModelTarget) == "table" and type(ModelTarget.resolve) == "function" then
+    id, sessionPrefs, reason = ModelTarget.resolve(session, "connected")
+    -- A pick made without a board ID remains valid for the flight; a pending or mismatched
+    -- identity cannot attribute another board's session table to this flight.
+    if reason == "missing_mcu_id" then sessionPrefs = session.modelPreferences end
+  end
+  if id ~= nil then
     ModelPreferences = loadModule("lib/model_preferences.lua")
     if type(ModelPreferences) == "table" and type(ModelPreferences.loadByMcuId) == "function" then
-      local ok, loaded = pcall(ModelPreferences.loadByMcuId, session.mcu_id, true)
-      if ok and type(loaded) == "table" then store = loaded end
-      local section = store and store.flightlog or nil
-      if type(section) == "table" and section.battery ~= nil then
-        return FlightLog.storedBatteryId(store), store, ModelPreferences
-      end
+      local ok, loaded = pcall(ModelPreferences.loadByMcuId, id, true)
+      if ok and type(loaded) == "table" and loaded.loadError == nil and loaded.modelStoreRead == true then store = loaded end
     end
   end
 
-  if type(record.batteryId) == "string" and record.batteryId ~= "" then
-    return record.batteryId, store, ModelPreferences
+  local choice = record.flightChoice
+  local section = store and store.flightlog
+  local stored
+  if type(section) == "table" then stored = section.battery end
+  if choice and ((choice.mcuId ~= nil and id == choice.mcuId and pending == id
+        and linkId == id and link.cleaned and state.lastConnected
+        and (choice.path == nil or session.modelPreferencesFile == choice.path))
+      or (choice.mcuId == nil and choice.current(session, choice))) then
+    if not store or stored == (choice.id or "") or (not choice.missing and not choice.expected)
+        or (choice.expected and stored == choice.expected.value) then
+      return choice.id, store, ModelPreferences, id, sessionPrefs
+    end
+    -- The file has a new value for the selected key, even if the original write was refused.
+    return FlightLog.storedBatteryId(store), store, ModelPreferences, id, sessionPrefs
+  end
+  if record.conflictAtArm then
+    -- An accepted store includes an absent choice. Without one, use the conflict
+    -- value taken for this arm, never the older marked session table.
+    local batteryId = record.batteryId
+    if store then batteryId = FlightLog.storedBatteryId(store) end
+    return batteryId, store, ModelPreferences, id, sessionPrefs
+  end
+  if type(section) == "table" and section.battery ~= nil then
+    return FlightLog.storedBatteryId(store), store, ModelPreferences, id, sessionPrefs
+  end
+  if record.selection then
+    if record.selection.current(session, record.selection) then
+      return record.batteryId, store, ModelPreferences, id, sessionPrefs
+    end
+  elseif type(record.batteryId) == "string" and record.batteryId ~= "" then
+    return record.batteryId, store, ModelPreferences, id, sessionPrefs
   end
 
-  return FlightLog.storedBatteryId(session.modelPreferences), store, ModelPreferences
+  return FlightLog.storedBatteryId(sessionPrefs), store, ModelPreferences, id, sessionPrefs
 end
 
-local function clearBattery(FlightLog, session, record, staleId, store, ModelPreferences)
+local function clearBattery(FlightLog, sessionPrefs, record, staleId, store, ModelPreferences, id)
   if record.batteryId == staleId then record.batteryId = nil end
-  if FlightLog.storedBatteryId(session.modelPreferences) == staleId then
-    session.modelPreferences.flightlog.battery = ""
+  if FlightLog.storedBatteryId(sessionPrefs) == staleId then
+    sessionPrefs.flightlog.battery = ""
   end
   -- Without a link, the store is re-read and cleared at this board's next disarm with a link.
-  if session.mcu_id == nil or FlightLog.storedBatteryId(store) ~= staleId then return end
+  if id == nil or FlightLog.storedBatteryId(store) ~= staleId then return end
   store.flightlog.battery = ""
   -- Follows the dashboard pack picker and model_name_sync's legacyClear store writes.
   if type(ModelPreferences) ~= "table" or type(ModelPreferences.saveByMcuId) ~= "function" then
     logLine("stale battery choice not cleared on card: model preferences unavailable", "warn")
     return
   end
-  local ok, saved, reason = pcall(ModelPreferences.saveByMcuId, session.mcu_id, store)
+  local ok, saved, reason = pcall(ModelPreferences.saveByMcuId, id, store)
   if not ok or saved ~= true then
     logLine("stale battery choice not cleared on card: "
       .. tostring((not ok) and saved or reason or "the card refused the write"), "warn")
@@ -245,12 +285,17 @@ function M.wakeup()
     return
   end
 
-  local batteryId, store, ModelPreferences = resolveBattery(FlightLog, session, record)
+  local batteryId, store, ModelPreferences, modelId, sessionPrefs = resolveBattery(FlightLog, session, record)
   -- A link that dropped in flight -- for a second, long before the runtime holds it to be lost --
   -- leaves no board identity until the MSP runtime reads it again after this disarm, and so no
   -- store and no in-memory copy of it to ask. The pack the store held at the arm edge is then the
   -- answer: the choice cannot move while the craft is armed.
-  if batteryId == nil and session.mcu_id == nil and type(record.batteryAtArm) == "string" then
+  local runtime = _G.__rfsuite_msp_runtime_module
+  local state = runtime and runtime.getState and runtime.getState()
+  local pending = state and state.values and state.values.mcuId
+  local link = state and state.link
+  local linkId = link and link.up and link.id
+  if batteryId == nil and session.mcu_id == nil and pending == nil and not linkId and type(record.batteryAtArm) == "string" then
     batteryId = record.batteryAtArm
   end
 
@@ -271,7 +316,7 @@ function M.wakeup()
         batteryId = nil
         logLine("battery " .. tostring(staleId) .. " left out of the flight's line: "
           .. (data == nil and "no registry file, or an empty one" or "no pack with this id in the registry"), "warn")
-        local okClear, clearErr = pcall(clearBattery, FlightLog, session, record, staleId, store, ModelPreferences)
+        local okClear, clearErr = pcall(clearBattery, FlightLog, sessionPrefs, record, staleId, store, ModelPreferences, modelId)
         if not okClear then
           logLine("stale battery choice not cleared: " .. tostring(clearErr), "warn")
         end

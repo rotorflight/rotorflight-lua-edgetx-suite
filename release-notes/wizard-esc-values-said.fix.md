@@ -1,0 +1,1 @@
+- **Setup wizard: the ESC telemetry step says when values arrive, when the ESC has been read and when its mode fits (`helicopter_setup`)** (#1417)

@@ -234,8 +234,8 @@ return function(w)
     -- Only what the pilot changed is staged: a flip change leaves every profile's mode alone.
     if w.logTrace then w:log("trace","rescue field %s set to %s",i,value) end
     r.chosen=r.chosen or {}
+    -- The rows, their enabled state and the picture all read it live: the card needs no new build.
     r.chosen[i]=value;w:touch("rescue_profile")
-    w.buildRequested=true;w:rebuild()
   end
   -- Only the active profile is read for display; the save loop reads each profile before it
   -- writes it, so every other rescue field is kept. A read is repeated on entry while nothing is

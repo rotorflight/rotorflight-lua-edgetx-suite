@@ -6,6 +6,6 @@
 local _ENV = assert(loadfile("bin/msp/model_file_save_world.lua"))("model file save asks")
 
 local found = scanPages(function(path) return not MODEL_PAGES(path) and not DASHBOARD_PAGES(path) end)
-check(found == 0, "no other page writes with the shared writer", found)
+check(found == 1, "the ESC current limit is the only other writer", found)
 
 finish()

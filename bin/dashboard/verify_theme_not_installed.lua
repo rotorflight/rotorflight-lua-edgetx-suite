@@ -170,7 +170,7 @@ local function newWorld(radio, modelDashboard, connected)
   }
   world.prefs = { dashboard = radio }
   world.session = session
-  world.page = loadRel(PAGE)()
+  world.page = assert(loadfile("bin/settings_core/page_host.lua"))()(loadRel(PAGE)())
   return world
 end
 
@@ -762,7 +762,7 @@ if selfTest then
   local MUTATIONS = {
     { name = "the whole scan in one build", file = LOAD,
       'ui.themes = ui.themeScan.themes', 'ui.themes = lib.listThemes()' },
-    { name = "a loading bar that stays empty", file = LOAD, '    local at = scan.progress() * share\n', '    local at = 0\n' },
+    { name = "a loading bar that stays empty", file = LOAD, 'return ui.themeScan and ui.themeScan.progress() or 1', 'return 0' },
     { name = "a scan that gets no further loads for ever", file = LOAD, 'if scan.stops > STOPS_AT_ONE_PLACE then', 'if false then' },
     { name = "a scan that moved on taken for stuck", file = LOAD, '  if scan.stoppedAt ~= at then scan.stoppedAt, scan.stops = at, 0 end\n', '  scan.stops = scan.stops or 0\n' },
     { name = "a finished scan asks on every pass", file = LOAD, '    requestRebuild()\n    scan.asked = true\n', '    requestRebuild()\n' },

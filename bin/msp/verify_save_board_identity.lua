@@ -24,7 +24,7 @@ do
 
   local actual = pageWriteBytes("A", from)
   check(actual == ORIGINAL_WRITES, "wire bytes: all page-write payloads equal the original save", actual)
-  check(ordered == "160 43 250" and bytes("A", from, UID) == "", "wire bytes: UID and fresh mixer verification precede EEPROM", ordered)
+  check(ordered == "160 43 42 250" and bytes("A", from, UID) == "", "wire bytes: UID and fresh mixer verification precede EEPROM", ordered)
   check(Msp().getState().link == link, "same id: the runtime keeps its link")
   check(type(battery) == "table" and session.battery_config == battery and session.modelName == name,
     "same id: the connect chain keeps its configuration and name")
@@ -127,7 +127,7 @@ do
   save()
   local result = outcome()
   check(got("A", from, PAGE_WRITES) == "43 250" and result and result.saved, "no id: A receives the writes and stores the page")
-  check(saveCommands("A", from) == "43 250", "no id: Save sends no UID request", saveCommands("A", from))
+  check(saveCommands("A", from) == "43 42 250", "no id: Save verifies the record without a UID request", saveCommands("A", from))
   check(pageWriteBytes("A", from) == ORIGINAL_WRITES, "no id: the original page-write bytes are preserved", pageWriteBytes("A", from))
 end
 
@@ -267,6 +267,38 @@ do
   from = w.cycle
   run(60 * PASSES_PER_SECOND)
   check(uidReads("A", from) == 0, "an answering board is not asked again", uidReads("A", from))
+end
+
+-- Non-reboot saves keep their outcome when the tool closes (even if no write was sent).
+-- A held outcome, e.g. one dismissed during a stopped settlement, is also claimable on reentry.
+do
+  openPage("tools_copy_profiles_page", false)
+  local state = find(w.page.onSave, "state")
+  state.profileType, state.sourceIndex, state.destIndex = 0, 0, 1
+  w.mute[UID] = true
+  w.confirm = nil
+  local from = w.cycle
+  save()
+  assert(w.confirm and type(w.confirm.confirm) == "function", "copy confirmation was not presented")
+  w.confirm.confirm()
+  assert(run(30, function() return Pipeline().isActive() end), "copy did not start")
+  check(not w.page.getHeaderActions().save, "copy: active save owns the header actions")
+  w.full = false
+  assert(run(60, function() return not pageOpen() end), "copy tool did not close")
+  local shared = _G.rfsuite.tasks.savePipeline
+  assert(run(600, function() return shared.run == nil end), "left copy did not settle")
+  check(shared.outcome and shared.outcome.result.reason == "fc_unanswered", "copy: left non-reboot failure retains its notice")
+  local held = shared.outcome and shared.outcome.result
+  -- Stage the pipeline's supported held-result representation in the fixture. The
+  -- ordinary non-reboot close above intentionally keeps the outcome on screen.
+  Pipeline().dismiss()
+  shared.pending.tools_copy_profiles = { result = held }
+  reopenPage("tools_copy_profiles_page", false)
+  run(30, function() return shared.pending.tools_copy_profiles == nil end)
+  local result = Pipeline().getProgress()
+  check(result and result.result and result.result.reason == "fc_unanswered", "copy: reentry shows the held failure")
+  check(not shared.pending.tools_copy_profiles, "copy: held failure is consumed once")
+  check(got("A", from, { [183] = true, [EEPROM] = true }) == "", "copy: unanswered identity writes nothing")
 end
 
 -- A cache entry from the unidentified board cannot answer a fresh page read once the first UID

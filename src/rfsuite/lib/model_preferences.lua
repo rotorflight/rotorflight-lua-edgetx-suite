@@ -439,7 +439,7 @@ function M.readAgain()
   if id == nil or not state or state.values.mcuId ~= id then return false end
   memoizedRoots = {}
   local fresh, path = M.loadByMcuId(id, true, true)
-  if fresh.loadError ~= nil then return false end
+  if type(fresh) ~= "table" or fresh.loadError ~= nil then return false end
   if path then bumpReloadCounter(string.match(path, "^(.*)/[^/]+$")) end
   runtime.setModelPreferences(fresh, path)
   logD("readAgain: %s, was marked %s", tostring(path or "no file"), tostring(prefs.loadError))
