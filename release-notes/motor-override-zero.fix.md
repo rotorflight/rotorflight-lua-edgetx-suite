@@ -1,0 +1,1 @@
+- **After 0 % or switching off, no older throttle value reaches the motor (`setup/esc_motors/motor_override`)** (#1494)
