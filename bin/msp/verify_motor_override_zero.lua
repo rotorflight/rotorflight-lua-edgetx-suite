@@ -361,6 +361,38 @@ for _, stop in ipairs(STOPS) do
   end
 end
 
+-- EdgeTX does not run the tool while a dialog stands over it. Past the second the flight controller has let go and the motor stands:
+-- it does not start again by itself once the question to switch off is answered No.
+for _, stands in ipairs({ 5, 10, 12, 50 }) do
+  start(1, 0)
+  throttle(20)
+  run(2 * SECOND)
+  w.confirm = nil
+  find(w.page.build, "requestOverride")(nil, false, ui.runtime.readToken)
+  for _ = 1, stands do
+    w.cycle = w.cycle + 1
+    Stubs.tick()
+  end
+  w.confirm.cancel()
+  from = w.cycle
+  run(2 * SECOND)
+  local label = string.format("the question stands %.1f s, No", stands / SECOND)
+  local list, value = writes(from), false
+  for _, e in ipairs(list) do value = value or e.value ~= 0 end
+  check(ui.inOverride and #list > 0, label .. ": the override goes on", told(list, from))
+  if stands < SECOND then
+    check(value and ui.percent[0] == 20, label .. ": with the throttle as it was", told(list, from))
+  else
+    check(not value and ui.percent[0] == 0, label .. ": at 0 %, and the page shows it", ui.percent[0] .. " %; " .. told(list, from))
+    throttle(30)
+    from = w.cycle
+    run(SECOND)
+    list = writes(from)
+    check(#list > 0 and list[#list].value == 300, label .. ": the pilot starts it again", told(list, from))
+  end
+  w.restore()
+end
+
 -- The throttle is turned while a write stands half sent: the motor goes on being refreshed, and the last value is the one that stays.
 for _, every in ipairs({ 1, 2, 3, 5 }) do
   start(1, 0)

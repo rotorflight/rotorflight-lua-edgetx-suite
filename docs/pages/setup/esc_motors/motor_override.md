@@ -27,6 +27,10 @@ session, so a new adjustment requires a fresh read and confirmation. Each refres
 throttle as it is set when it goes out, and a change made just then goes out with the next one. While
 it stands at 0%, no earlier value is sent.
 
+Was nothing sent for a second, for example while a dialog stood over the tool, the flight controller
+has stopped the motor. The throttle then goes back to 0%, and the motor starts only when it is turned
+up again.
+
 Switching off, reloading or leaving sets the selected motor to zero, once a value was sent for it.
 The zero is sent twice, and each of the two up to three more times while it has no answer. The
 flight controller also ends the override by itself one second after the last value or zero it got,

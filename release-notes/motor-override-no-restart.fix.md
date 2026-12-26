@@ -1,0 +1,1 @@
+- **A motor under override does not start again by itself after a dialog (`setup/esc_motors/motor_override`)**

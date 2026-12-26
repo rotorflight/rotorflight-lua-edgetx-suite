@@ -140,7 +140,15 @@ local function writeOverride(index, percent, release)
     if msg.__sendStarted and Reader.runtime().getState().queue.common.txPending() then
       return wanted[2] + wanted[3] > 0 or was[2] + was[3] == 0
     end
-    msg.payload = wanted
+    -- Nothing went out for the second after which the flight controller lets go: a dialog stood over the tool,
+    -- or another request was in front. The motor has stopped, and it is the pilot who starts it again.
+    local now = nowSeconds()
+    if wanted[2] + wanted[3] > 0 and runtime.sentAt and now - runtime.sentAt >= WRITE_GIVE_UP then
+      ui.percent[index] = 0
+      wanted = payload(0)
+      if type(runtime.requestRebuild) == "function" then runtime.requestRebuild() end
+    end
+    msg.payload, runtime.sentAt = wanted, now
     return true
   end
   local function settle(_, reason)
@@ -278,6 +286,7 @@ local function requestOverride(i18n, enabled, ticket)
           for i = 0, effectiveMotorCount() - 1 do ui.percent[i] = 0 end
           ui.writeInFlight = false
           ui.lastWriteAt = 0
+          ui.runtime.sentAt = nil
           ui.inOverride = true
           if type(ui.runtime.requestRebuild) == "function" then ui.runtime.requestRebuild() end
         end, refused)
