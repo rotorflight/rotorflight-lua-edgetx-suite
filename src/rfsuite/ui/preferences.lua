@@ -51,6 +51,12 @@ function PreferencesSafe.new(loadModuleFn)
     if m and type(m.load) == "function" then
       local ok, loaded = pcall(m.load)
       if ok and type(loaded) == "table" then return loaded end
+      -- The library is there and its load did not answer: a stop or an error on the way. Its
+      -- defaults are the answer, marked as not read, so that no save writes them over the file.
+      if type(m.unreadDefaults) == "function" then
+        local okDefaults, marked = pcall(m.unreadDefaults, "not read")
+        if okDefaults and type(marked) == "table" then return marked end
+      end
     end
     -- The library is there but could not read the card: its own defaults are still the
     -- right answer. If it is not there at all, say so rather than inventing a table.
@@ -62,11 +68,11 @@ function PreferencesSafe.new(loadModuleFn)
   local function save(prefs)
     local m = getModule()
     if not m or type(m.save) ~= "function" then
-      return false, UNAVAILABLE
+      return false, UNAVAILABLE, "refused"
     end
-    local ok, saveOk, err = pcall(m.save, prefs)
-    if not ok then return false, tostring(saveOk) end
-    return saveOk, err
+    local ok, saveOk, err, disposition = pcall(m.save, prefs)
+    if not ok then return false, tostring(saveOk), "unconfirmed" end
+    return saveOk, err, disposition
   end
 
   return { load = load, save = save, defaults = defaults }

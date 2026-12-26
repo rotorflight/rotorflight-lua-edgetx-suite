@@ -26,7 +26,6 @@ local M = {}
 
 local done = false
 local taggedLog = nil
-local ModelPreferences = nil
 local NameStore = nil
 
 -- Where the previous name was kept before it moved to a store of its own. Read once at rename
@@ -112,29 +111,51 @@ end
 -- What the per-board file still holds from before the store moved, and the reason it is only
 -- read here. Its record is addressed by the flight controller's MCU id, so it is reachable
 -- exactly while a craft is connected -- which is when a rename happens and never when a restore
--- is needed. Reading it at rename time carries an in-flight rename over an update; there is
--- nothing to write back to it.
+-- is needed. Reading it at rename time carries an in-flight rename over an update. Once the
+-- old key is no longer needed, remove just that key from a valid, settled file.
 local function legacyPrevious()
   local s = session()
   local prefs = s and s.modelPreferences
   local section = type(prefs) == "table" and prefs[LEGACY_SECTION] or nil
   local name = type(section) == "table" and section[LEGACY_KEY] or nil
-  if type(name) == "string" and name ~= "" then return name end
+  if type(name) ~= "string" or name == "" then return nil end
+  local runtime = _G.__rfsuite_msp_runtime_module
+  local state = runtime and runtime.getState and runtime.getState()
+  local pending = state and state.values and state.values.mcuId
+  if type(s.mcu_id) ~= "string" or s.mcu_id == "" or
+    (type(pending) == "string" and pending ~= "" and pending ~= s.mcu_id) then return nil end
+  local root = _G.rfsuite
+  local MP = root.require and root.require("lib/model_preferences.lua") or loadModule("lib/model_preferences.lua")
+  if type(MP) ~= "table" or type(MP.normalizeMcuId) ~= "function" or type(MP.getUserRoots) ~= "function" then return nil end
+  local id = MP.normalizeMcuId(s.mcu_id)
+  if not id then return nil end
+  for _, userRoot in ipairs(MP.getUserRoots()) do
+    if s.modelPreferencesFile == userRoot .. "/" .. id .. ".lua" then return name end
+  end
   return nil
 end
 
-local function legacyClear()
+local function legacyClear(name)
   local s = session()
-  local prefs = s and s.modelPreferences
-  local section = type(prefs) == "table" and prefs[LEGACY_SECTION] or nil
-  if type(section) ~= "table" or section[LEGACY_KEY] == nil then return end
-  if type(s.mcu_id) ~= "string" or s.mcu_id == "" then return end
-  section[LEGACY_KEY] = ""
-  if ModelPreferences == nil then
-    ModelPreferences = loadModule("lib/model_preferences.lua") or false
-  end
-  if type(ModelPreferences) == "table" and type(ModelPreferences.saveByMcuId) == "function" then
-    pcall(ModelPreferences.saveByMcuId, s.mcu_id, prefs)
+  local ModelTarget = loadModule("lib/settings_core/model_target.lua")
+  if type(ModelTarget) ~= "table" or type(ModelTarget.resolve) ~= "function" then return end
+  local id, prefs, reason = ModelTarget.resolve(s, "connected")
+  if reason or type(s.modelPreferencesFile) ~= "string" then return end
+  -- This is a one-off migration in the widget state; its writer can be released with this task.
+  -- The writer itself uses the shared model store so the observed generation is adopted there.
+  local writer = loadModule("lib/settings_core/model_changes.lua")
+  if type(writer) ~= "table" or type(writer.applyChanges) ~= "function" then return end
+  local called, _, _, fresh, path, adopt = pcall(writer.applyChanges, id, prefs, {
+    { section = LEGACY_SECTION, key = LEGACY_KEY, op = "delete", expected = { value = name } }
+  }, "connected", s.modelPreferencesFile)
+  if called and fresh and type(adopt) == "function" then
+    adopt()
+    local runtime = _G.__rfsuite_msp_runtime_module
+    if runtime and type(runtime.setModelPreferences) == "function" then
+      runtime.setModelPreferences(fresh, path)
+    else
+      s.modelPreferencesFile, s.modelPreferences = path, fresh
+    end
   end
 end
 
@@ -191,10 +212,12 @@ function M.wakeup()
   -- model is called right now, is what this model is really called; taking the current name here
   -- would write the craft name in as the original and lose the pilot's own for good.
   --
-  -- The per-board file is consulted only where the store has nothing, and it is MIGRATED rather
-  -- than merely read: left in place it would answer for a later rename too, long after the name
-  -- it holds stopped being this model's own. The write comes before the clear, so a store that
-  -- refuses leaves the old record standing rather than dropping the name between the two.
+  -- The per-board file is consulted only where the store has nothing. Its old name belongs to
+  -- a rename still in effect if the radio is already wearing the craft's name; a different
+  -- radio-model name may have been chosen since an earlier legacy clear was refused. Preserve
+  -- that current name. The old format cannot establish that a rename is still in effect if the
+  -- craft name has since changed. Migrate an outstanding rename before clearing its old key;
+  -- otherwise clear only the stale key, without replacing other settings in the board's file.
   previousName = nil
   local s = store()
   if s then previousName = s.pending() end
@@ -203,10 +226,12 @@ function M.wakeup()
   local legacyStored = nil
   if previousName == nil then
     local legacy = legacyPrevious()
-    if legacy ~= nil then
+    if legacy ~= nil and info.name == craftName then
       previousName = legacy
       legacyStored = storeSet(legacy)
-      if legacyStored then legacyClear() end
+      if legacyStored then legacyClear(legacy) end
+    elseif legacy ~= nil then
+      legacyClear(legacy)
     end
   end
   previousName = previousName or info.name

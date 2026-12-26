@@ -12,52 +12,34 @@ end
 local Palette = _G.rfsuite and _G.rfsuite.palette or (_G.rfsuite and _G.rfsuite.require or loadModule)("ui/palette.lua")
 
 local Controls = nil
-local SavePipeline = nil
 local Common = nil
-local MspRuntime = nil
-local MotorConfigApi = nil
-local LoadingOverlay = nil
-local ConfirmDialog = nil
 local ApiVersion = nil
+local Reader = nil
 local t = nil
 
-local ui = {
-  loaded = false,
-  dirty = false,
-  loading = false,
-  progress = 0,
-  baseTitle = nil,
-  config = {
-    motor_pwm_protocol = 0,
-    motor_pwm_rate = 250,
-    mincommand = 1000,
-    minthrottle = 1070,
-    maxthrottle = 2000,
-    use_unsynced_pwm = 0
-  },
-  parsedCache = {},
-  runtime = {
-    readPending = false,
-    requestRebuild = nil,
-    lastSessionSignature = nil,
-    syncHeaderTitle = nil
-  }
+local RECORD = {
+  key = "setup_esc_motors_throttle",
+  pageId = "setup_esc_motors_throttle",
+  -- Both pages hold the motor record: a save of the one makes the other's old.
+  shared = { "setup_esc_motors_throttle", "setup_esc_motors_rpm" },
+  reads = { { api = "motor_config" } },
 }
 
-local function getSession()
-  local root = _G and _G.rfsuite
-  return root and root.session or nil
-end
+local ui = {
+  dirty = false,
+  config = {},
+  runtime = {},
+  loading = false,
+  progress = 0
+}
 
 local function ensureDeps()
+  if not Reader then Reader = (_G.rfsuite.require or loadModule)("lib/settings_core/record_reader.lua") end
   if not Common then Common = loadModule("app/pages/settings/common.lua") end
   if not Controls then Controls = loadModule("ui/controls.lua") end
-  if not MspRuntime then MspRuntime = loadModule("tasks/msp/runtime.lua") end
-  if not MotorConfigApi then MotorConfigApi = loadModule("tasks/msp/api/motor_config.lua") end
-  if not LoadingOverlay then LoadingOverlay = loadModule("ui/loading_overlay.lua") end
-  if not ConfirmDialog then ConfirmDialog = loadModule("ui/confirm_dialog.lua") end
-  if not ApiVersion then ApiVersion = loadModule("lib/api_version.lua") end
+  if not ApiVersion then ApiVersion = (_G.rfsuite.require or loadModule)("lib/api_version.lua") end
   if not t then t = Common and Common.pageT("setup_esc_motors") or nil end
+  if type(ui.runtime) ~= "table" then ui.runtime = {} end
 end
 
 local function pageText(i18n, key, fallback)
@@ -70,195 +52,10 @@ local function pageText(i18n, key, fallback)
   return fallback
 end
 
-local function buildSessionSignature()
-  local session = getSession()
-  return session and session.signature or "1"
-end
-
-local function loadFromSession()
-  local session = getSession()
-  if not session or type(session.setup_esc_motors_throttle) ~= "table" then return end
-  local cached = session.setup_esc_motors_throttle
-  ui.config.motor_pwm_protocol = tonumber(cached.motor_pwm_protocol) or 0
-  ui.config.motor_pwm_rate = tonumber(cached.motor_pwm_rate) or 250
-  ui.config.mincommand = tonumber(cached.mincommand) or 1000
-  ui.config.minthrottle = tonumber(cached.minthrottle) or 1070
-  ui.config.maxthrottle = tonumber(cached.maxthrottle) or 2000
-  ui.config.use_unsynced_pwm = tonumber(cached.use_unsynced_pwm) or 0
-  ui.parsedCache = cached.parsedCache or {}
-end
-
-local function queueThrottleRead(isAutoReload)
-  if ui.runtime.readPending then return false, "read_pending" end
-  ui.runtime.readComplete = false
-  if not MspRuntime or not MotorConfigApi or type(MspRuntime.getState) ~= "function" then
-    return false, "msp_runtime_unavailable"
-  end
-
-  local mspState = MspRuntime.getState()
-  local queue = mspState and mspState.queue
-  if not queue or type(queue.add) ~= "function" then
-    return false, "msp_queue_unavailable"
-  end
-
-  local readValid = type(getSession()) == "table"
-  ui.runtime.readPending = true
-  if not isAutoReload then
-    ui.loading = true
-    ui.progress = 0
-    if type(ui.runtime.requestRebuild) == "function" then
-      ui.runtime.requestRebuild()
-    end
-  end
-
-  queue:add({
-    command = MotorConfigApi.command,
-    simulatorResponse = MotorConfigApi.simulatorResponse,
-    processReply = function(self, buf)
-      local parsed = MotorConfigApi.parse(buf)
-      if type(parsed) ~= "table" then return Common.failPageRead(ui) end
-      if parsed then
-        ui.config.motor_pwm_protocol = parsed.motor_pwm_protocol or 0
-        ui.config.motor_pwm_rate = parsed.motor_pwm_rate or 250
-        ui.config.mincommand = parsed.mincommand or 1000
-        ui.config.minthrottle = parsed.minthrottle or 1070
-        ui.config.maxthrottle = parsed.maxthrottle or 2000
-        ui.config.use_unsynced_pwm = parsed.use_unsynced_pwm or 0
-
-        ui.parsedCache = parsed
-
-        local session = getSession()
-        if session then
-          session.setup_esc_motors_throttle = {
-            motor_pwm_protocol = ui.config.motor_pwm_protocol,
-            motor_pwm_rate = ui.config.motor_pwm_rate,
-            mincommand = ui.config.mincommand,
-            minthrottle = ui.config.minthrottle,
-            maxthrottle = ui.config.maxthrottle,
-            use_unsynced_pwm = ui.config.use_unsynced_pwm,
-            parsedCache = ui.parsedCache
-          }
-        end
-      end
-
-      ui.runtime.readPending = false
-      ui.loading = false
-      ui.dirty = false
-      ui.progress = 100
-      ui.runtime.readComplete = readValid
-      if type(ui.runtime.requestRebuild) == "function" then
-        ui.runtime.requestRebuild()
-      end
-    end,
-    errorHandler = function()
-      readValid = false
-      ui.runtime.readPending = false
-      ui.loading = false
-      if type(ui.runtime.requestRebuild) == "function" then
-        ui.runtime.requestRebuild()
-      end
-    end
-  })
-
-  return true, nil
-end
-
-local function queueThrottleWrite(requestRebuild)
-  if not SavePipeline then SavePipeline = loadModule("tasks/msp/save_pipeline.lua") end
-  if not SavePipeline or not MotorConfigApi then
-    return false, "msp_runtime_unavailable"
-  end
-
-  local writeData = {}
-  if ui.parsedCache then
-    for k, v in pairs(ui.parsedCache) do
-      writeData[k] = v
-    end
-  end
-
-  writeData.motor_pwm_protocol = ui.config.motor_pwm_protocol
-  writeData.motor_pwm_rate = ui.config.motor_pwm_rate
-  writeData.mincommand = ui.config.mincommand
-  writeData.minthrottle = ui.config.minthrottle
-  writeData.maxthrottle = ui.config.maxthrottle
-  writeData.use_unsynced_pwm = ui.config.use_unsynced_pwm
-
-  -- The chain that stood here cleared the dirty flag inside the REBOOT step's processReply --
-  -- the moment the restart was sent, not the moment the settings were stored. It is reported at
-  -- the EEPROM acknowledgement now, and everything after it belongs to the pipeline.
-  return SavePipeline.start({
-    pageId = "setup_esc_motors_throttle",
-    steps = {
-      {
-        label = "MSP_SET_MOTOR_CONFIG",
-        command = MotorConfigApi.writeCommand,
-        payload = MotorConfigApi.buildWritePayload(writeData)
-      }
-    },
-    reboot = true,
-    invalidateSessionKeys = { "setup_esc_motors_throttle" },
-    onSaved = function()
-      ui.dirty = false
-    end,
-    onDone = function(result)
-      if result.status ~= "done" then
-        ui.dirty = true
-      end
-      if type(requestRebuild) == "function" then
-        requestRebuild()
-      end
-    end
-  })
-end
-
-local function ensureLoaded()
-  if ui.loaded then return end
-  -- A save whose overlay was dismissed finished without a screen. Its outcome was held back
-  -- rather than raised over whatever page the user went to; claim it now that this one is open.
-  if not SavePipeline then SavePipeline = loadModule("tasks/msp/save_pipeline.lua") end
-  if SavePipeline and type(SavePipeline.takeResult) == "function" then
-    SavePipeline.takeResult("setup_esc_motors_throttle")
-  end
-
-  if not ui.runtime then
-    ui.runtime = {
-      readPending = false,
-      requestRebuild = nil,
-      lastSessionSignature = nil,
-      syncHeaderTitle = nil
-    }
-  end
-
-  ui.config = {
-    motor_pwm_protocol = 0,
-    motor_pwm_rate = 250,
-    mincommand = 1000,
-    minthrottle = 1070,
-    maxthrottle = 2000,
-    use_unsynced_pwm = 0
-  }
-  ui.parsedCache = {}
-
-  loadFromSession()
-  ui.loaded = true
-  ui.dirty = false
-  ui.runtime.lastSessionSignature = buildSessionSignature()
-
-  queueThrottleRead(false)
-end
-
 function M.wakeup(ctx)
   ensureDeps()
-  ensureLoaded()
-
-  ui.runtime.requestRebuild = ctx and ctx.requestRebuild or nil
-
-  local signature = buildSessionSignature()
-  if signature ~= ui.runtime.lastSessionSignature then
-    ui.runtime.lastSessionSignature = signature
-    ui.loaded = false
-    ensureLoaded()
-  end
+  if not Reader then return end
+  Reader.wakeup(ui, RECORD, ctx and ctx.requestRebuild)
 end
 
 function M.getHeaderActions()
@@ -337,12 +134,17 @@ local function buildProtocolOptions(hasCastle, hasSrxl2)
   return options
 end
 
-function M.build(ctx)
+function M.getViewState(requestRebuild, i18n)
   ensureDeps()
-  ensureLoaded()
+  if not Reader then return "loading", 0 end
+  return Reader.view(ui, RECORD, requestRebuild, pageText(i18n, "loading", "Loading throttle configuration..."), pageText(i18n, "title_throttle", "Throttle"))
+end
 
-  ui.runtime.requestRebuild = ctx and ctx.requestRebuild or nil
-
+function M.build(ctx)
+  local visit, token = ui.runtime, ui.runtime.readToken
+  local function canEdit()
+    return Reader ~= nil and Reader.canEdit(ui, RECORD, visit, token)
+  end
   local children = ctx.children
   local x = ctx.x
   local y = ctx.y
@@ -350,20 +152,7 @@ function M.build(ctx)
   local h = ctx.h
   local i18n = ctx.i18n
 
-  if ui.loading then
-    local titleText = "@i18n(app.loading)@"
-    local msgText = pageText(i18n, "loading", "Loading throttle configuration...")
-    LoadingOverlay.append(children, {
-      x = x, y = y, w = w, h = h,
-      title = titleText,
-      message = msgText,
-      progress = ui.progress / 100
-    })
-    return
-  end
-
-  local displayTitle = ui.baseTitle or "Throttle"
-  local title = pageText(i18n, "title_throttle", displayTitle)
+  local title = pageText(i18n, "title_throttle", "Throttle")
   if type(ui.runtime.syncHeaderTitle) == "function" then
     ui.runtime.syncHeaderTitle(title, M.getHeaderActions())
   end
@@ -374,7 +163,8 @@ function M.build(ctx)
     cursorY = cursorY + (Controls.STATIC_SECTION_H or 50)
   end
 
-  local session = getSession()
+  local session = _G.rfsuite.session
+  local limits = Reader.api(ui, "motor_config").limits
   local rawApiVersion = session and session.apiVersion
   local hasCastle = false
   local hasSrxl2 = false
@@ -404,6 +194,7 @@ function M.build(ctx)
     protocolOptions,
     proto,
     function(newVal)
+      if not canEdit() then return end
       local val = tonumber(newVal) or 0
       if ui.config.motor_pwm_protocol ~= val then
         ui.config.motor_pwm_protocol = val
@@ -437,6 +228,7 @@ function M.build(ctx)
       active = function() return isPwmRateEnabled(proto, hasCastle, hasSrxl2) end,
       get = function() return ui.config.motor_pwm_rate end,
       set = function(v)
+        if not canEdit() then return end
         ui.config.motor_pwm_rate = tonumber(v) or 250
         ui.dirty = true
       end
@@ -453,12 +245,13 @@ function M.build(ctx)
         "Pulse width sent while the motor is stopped, 50 to 2250 us."),
       helpTitle = label,
       onHelp = onRowHelp,
-      min = MotorConfigApi.limits.mincommand.min,
-      max = MotorConfigApi.limits.mincommand.max,
+      min = limits.mincommand.min,
+      max = limits.mincommand.max,
       suffix = "us",
       active = function() return isMincommandEnabled(proto, hasCastle, hasSrxl2) end,
       get = function() return ui.config.mincommand end,
       set = function(v)
+        if not canEdit() then return end
         ui.config.mincommand = tonumber(v) or 1000
         ui.dirty = true
       end
@@ -475,12 +268,13 @@ function M.build(ctx)
         "Pulse width at zero throttle, 50 to 2250 us."),
       helpTitle = label,
       onHelp = onRowHelp,
-      min = MotorConfigApi.limits.minthrottle.min,
-      max = MotorConfigApi.limits.minthrottle.max,
+      min = limits.minthrottle.min,
+      max = limits.minthrottle.max,
       suffix = "us",
       active = function() return isMinthrottleEnabled(proto, hasCastle, hasSrxl2) end,
       get = function() return ui.config.minthrottle end,
       set = function(v)
+        if not canEdit() then return end
         ui.config.minthrottle = tonumber(v) or 1070
         ui.dirty = true
       end
@@ -497,12 +291,13 @@ function M.build(ctx)
         "Pulse width at full throttle, 50 to 2250 us."),
       helpTitle = label,
       onHelp = onRowHelp,
-      min = MotorConfigApi.limits.maxthrottle.min,
-      max = MotorConfigApi.limits.maxthrottle.max,
+      min = limits.maxthrottle.min,
+      max = limits.maxthrottle.max,
       suffix = "us",
       active = function() return isMaxthrottleEnabled(proto, hasCastle, hasSrxl2) end,
       get = function() return ui.config.maxthrottle end,
       set = function(v)
+        if not canEdit() then return end
         ui.config.maxthrottle = tonumber(v) or 2000
         ui.dirty = true
       end
@@ -516,6 +311,7 @@ function M.build(ctx)
     label,
     function() return ui.config.use_unsynced_pwm ~= 0 end,
     function(nextBool)
+      if not canEdit() then return end
       ui.config.use_unsynced_pwm = nextBool and 1 or 0
       ui.dirty = true
     end,
@@ -540,31 +336,18 @@ function M.build(ctx)
 end
 
 function M.canSave()
-  return ui.runtime ~= nil and ui.runtime.readComplete == true and not ui.runtime.readPending
+  if not Reader then return false end
+  return Reader.canSave(ui, RECORD)
 end
 
-function M.onSave(ctx)
-  if not M.canSave() then return false, "loaded_data_missing" end
-  local ok, err = queueThrottleWrite(ctx and ctx.requestRebuild)
-  if not ok then
-    if ctx and type(ctx.reportSave) == "function" then
-      ctx.reportSave({
-        title = pageText(ctx and ctx.i18n, "save_error_title", "Error"),
-        message = tostring(err or "MSP write failed")
-      })
-    end
-    return false
-  end
-  return true
+function M.onSave()
+  local ready, why = M.canSave()
+  if not ready then return false, why or "loaded_data_missing" end
+  return Reader.saveRecord(ui, RECORD, nil, true)
 end
 
-function M.onReload(ctx)
-  local session = getSession()
-  if session then
-    ui.dirty = false
-    loadFromSession()
-    queueThrottleRead(false)
-  end
+function M.onReload()
+  Reader.reload(ui, RECORD)
   return true
 end
 
@@ -583,14 +366,14 @@ function M.onClose()
       resetLoaded = true,
       resetDirty = true
     })
+  else
+    ui.dirty = false
+    ui.runtime = nil
   end
   Controls = nil
   Common = nil
-  MspRuntime = nil
-  MotorConfigApi = nil
-  LoadingOverlay = nil
-  ConfirmDialog = nil
   ApiVersion = nil
+  Reader = nil
   t = nil
 end
 

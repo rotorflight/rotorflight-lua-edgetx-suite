@@ -51,6 +51,8 @@
 --     invalidateSessionKeys = { "setup_configuration" },
 --     onDone = function(result) ... end,
 --   })
+-- A volatile operation uses startApply() with the same descriptor and guard. Its last
+-- acknowledged write finishes the run without an EEPROM commit, restart or onSaved hook.
 --
 -- Before the first write (or a commit with no steps), a page read under a known flight controller
 -- id asks for that id again. A matching answer starts the writes; another id or an unanswered read
@@ -83,6 +85,10 @@
 -- before it was counted, a pass later.) A write acknowledged before such a stop has reached the
 -- board (`sentAny`). The check may carry `simulatorResponse` as any read does; without one the
 -- simulator cannot answer the read, and every checked step there ends as unanswered.
+-- `reason` is what the notice says where the answer is a "no" (lib/settings_core/save_reasons.lua).
+-- A step with `readCommand` names a record whose read reply begins byte-for-byte with its write payload.
+-- Verify it before moving on, even if the answer to the write was lost. A profile-bound record
+-- checks MSP_STATUS both before sending the write and before reading it back.
 --
 -- Progress is exposed through getProgress() and drawn by whoever is on screen, which is the
 -- same split the start screen uses for the connect chain. Nothing here opens a native modal,
@@ -122,6 +128,9 @@ local PROBE_INTERVAL_SECONDS = 0.5
 -- for the rest of the session.
 local STEP_TIMEOUT_SECONDS = 30
 
+-- How long a write that found the slot taken waits for it, counted from the press that asked for it.
+local WAIT_SECONDS = 30
+
 -- How long a SUCCESSFUL outcome stays on the notice before the notice clears itself. A save
 -- that worked needs no acknowledgement -- the box says so and goes, and the button it already
 -- draws stays as the earlier way out. A save that FAILED or timed out is never cleared here:
@@ -157,13 +166,15 @@ local UidApi = nil
 -- has to cover one round trip and one queue pass.
 local DISARMED_EVIDENCE_SECONDS = 2
 
+-- The two runtimes are in memory for as long as there is a link and are taken from there: compiling their sources once
+-- more, about 130 kB, only to be handed the same tables was most of the pass that starts a save.
 local function ensureDeps()
-  if not MspRuntime then MspRuntime = loadModule("tasks/msp/runtime.lua") end
-  if not Events then Events = loadModule("tasks/events/runtime.lua") end
+  if not MspRuntime then MspRuntime = _G.__rfsuite_msp_runtime_module or loadModule("tasks/msp/runtime.lua") end
+  if not Events then Events = _G.__rfsuite_events_module or loadModule("tasks/events/runtime.lua") end
   if not EepromApi then EepromApi = loadModule("tasks/msp/api/eeprom_write.lua") end
   if not RebootApi then RebootApi = loadModule("tasks/msp/api/reboot.lua") end
   if not TxInfoApi then TxInfoApi = loadModule("tasks/msp/api/tx_info.lua") end
-  if Log == nil then Log = loadModule("lib/log.lua") or false end
+  if Log == nil then Log = (_G.rfsuite and _G.rfsuite.Log) or loadModule("lib/log.lua") or false end
   return MspRuntime ~= nil
 end
 
@@ -253,13 +264,34 @@ local function changed()
   S.revision = S.revision + 1
 end
 
+local function stepExpired(run, now)
+  if run.desc.strictStepDeadline then return now >= run.phaseStart.at + STEP_TIMEOUT_SECONDS end
+  return now - run.phaseStart.at > STEP_TIMEOUT_SECONDS
+end
+
 --- Is the run that queued a message still the active one? A run that ended on the backstop leaves
 -- its messages on the queue, and the next run starts at once. A late reply or give-up of the earlier
 -- run must not drive the later one: it would advance its steps, mark it saved, or send its EEPROM
 -- write -- after a failed save, the restart's run would store the very values it is meant to drop.
 local function isCurrent(run, msg)
-  return S.run == run and run.result == nil and msg ~= nil and run.waitsFor == msg
-    and run.phase ~= PHASE.RELOAD
+  if S.run ~= run or run.result ~= nil or msg == nil or run.waitsFor ~= msg or run.phase == PHASE.RELOAD then return false end
+  -- The dashboard's first MSP turn can run before wakeup() after a long pause.
+  -- Modes already had a hard silence bound at the send and reply boundaries.
+  if run.desc.strictStepDeadline and (run.phase == PHASE.WRITE or run.phase == PHASE.COMMIT)
+    and stepExpired(run, nowSeconds()) then return false end
+  return true
+end
+
+local function unsettledBackgroundIdentity(state)
+  local session = _G.rfsuite and _G.rfsuite.session
+  local link = state and state.link
+  return not link or not state.values or not session
+    or state.values.mcuId ~= link.id or session.mcu_id ~= link.id
+end
+
+local function lateIdentity(run)
+  if run.readWithoutId == true and run.link ~= nil and run.link.id ~= nil then return true end
+  return run.background and unsettledBackgroundIdentity(MspRuntime.getState()) or false
 end
 
 --- The `sendIf` of every message without one of its own: it goes out only while its run waits for it.
@@ -269,7 +301,13 @@ end
 -- guarantee, because an instruction-limit stop can interrupt it anywhere.
 local function whileCurrent(run)
   return function(msg)
-    if isCurrent(run, msg) then return true end
+    if isCurrent(run, msg) then
+      if lateIdentity(run) then return false end
+      -- A caller-owned ground operation may lose its permission before its
+      -- next send (including a retry or the EEPROM commit).
+      local guard = run.background and run.desc.guard
+      return not guard or guard() == true
+    end
     if S.run ~= run or run.result then
       logf("debug", "send withheld, its run has ended page=%s", tostring(run.desc.pageId))
     end
@@ -301,7 +339,43 @@ local function clearsItself(result)
   if type(result) ~= "table" or result.status ~= "done" then return false end
   -- A restart after a failed save reports that nothing was saved; it stands until it is read.
   if result.restart == true then return false end
+  -- The model settings could have been skipped even though the FC save succeeded.
+  if result.modelSettingsMissingId then return false end
+  if result.radioSettingsResult and result.radioSettingsResult ~= "saved" then return false end
   return result.reboot ~= true or result.rebootProven == true
+end
+
+-- What was sent and not stored is what the flight controller runs now, and no longer what a page has read from it. Kept for
+-- each flight controller by command, as pages share records, until a save that carries that very record has stored it.
+-- Another save stores the whole configuration and this with it: a restart does not take it back then ("stored"), and the
+-- page that sent it still compares with what it read before.
+local function noteUnstored(run, result)
+  -- Pressed before the flight controller had said who it is, the run knows it by the link its question was asked on.
+  local all, id = S.unstored or {}, run.mcuId or run.link and run.link.id or ""
+  local marks = all[id] or {}
+  local steps = run.desc.steps
+  if result.saved then
+    for i = 1, #steps do
+      marks[steps[i].command] = nil
+      if S.unstoredAny then S.unstoredAny[steps[i].command] = true end
+    end
+    for command in pairs(marks) do marks[command] = "stored" end
+  elseif result.rebootProven then
+    for command, mark in pairs(marks) do if mark ~= "stored" then marks[command] = nil end end
+  elseif (result.sentAny or result.commitSent) and not run.applyOnly then
+    for i = 1, math.min(run.stepIndex or 0, #steps) do
+      local command = steps[i].command
+      if marks[command] ~= "stored" then marks[command] = result.commitSent and "stored" or "sent" end
+    end
+  end
+  all[id] = next(marks) and marks or nil
+  S.unstored = next(all) and all or nil
+end
+
+-- May this message have gone out? The queue notes the start of a send before it hands the message over, and the time of it
+-- after that: a pass stopped in between leaves only the first.
+local function wentOut(msg)
+  return msg ~= nil and (msg.__sentAt ~= nil or msg.__sendStarted == true)
 end
 
 local settle
@@ -313,6 +387,11 @@ local function finish(status, extra)
   local result = {
     status = status,
     saved = S.run.saved == true,
+    modelSettingsSaved = S.run.desc.modelSettingsSaved,
+    modelSettingsMissingId = S.run.desc.modelSettingsMissingId,
+    radioSettingsResult = S.run.desc.radioSettingsResult,
+    applyOnly = S.run.applyOnly == true or nil,
+    background = S.run.background == true or nil,
     reboot = S.run.reboot == true,
     rebootProven = S.run.rebootProven,
     rtcVerified = S.run.rtcVerified,
@@ -338,6 +417,10 @@ local function finish(status, extra)
     for k, v in pairs(extra) do result[k] = v end
   end
 
+  -- Stopped in there twice, the save ends all the same: of every record it is then taken to be so, until a
+  -- save that carries that record has stored it (the commands in the table).
+  S.run.notings = (S.run.notings or 0) + 1
+  if S.run.notings > 2 then S.unstoredAny = {} else noteUnstored(S.run, result) end
   S.run.result = result
   settle()
 end
@@ -348,7 +431,11 @@ settle = function()
   local status = result.status
   -- A dismissed save is held for its page. A callback that already started may have
   -- dismissed the outcome itself, so resuming settlement must not put its notice back.
-  if result.dismissed then
+  if run.background then
+    -- The caller owns this result, including where both callback attempts are stopped.
+    -- Publish it before releasing the slot or attempting to notify a view.
+    run.ticket.result = result
+  elseif result.dismissed then
     S.pending[desc.pageId or ""] = { result = result, onDone = desc.onDone }
   elseif not run.onDoneCalls then
     S.outcome = { status = status, result = result,
@@ -410,13 +497,13 @@ local function timedOut(phase)
   -- The backstop can end a write step before the queue has given its message up. A write that was
   -- already sent then counts as reached here, because its own give-up will find no current run.
   local msg = S.run.waitsFor
-  if S.run.phase == PHASE.WRITE and msg and msg.isWrite and msg.__sentAt ~= nil then
+  if S.run.phase == PHASE.WRITE and msg and msg.isWrite and wentOut(msg) then
     S.run.sentAny = true
   end
   -- The same for the commit: one that went out may have been stored, and the notice says so (see its errorHandler). Only
   -- the commit itself: stopped between entering its phase and queueing it, the run still waits for the last write.
   local commitSent = (S.run.phase == PHASE.COMMIT and msg and EepromApi and msg.command == EepromApi.command
-    and (msg.__sentAt ~= nil or msg.__sendStarted == true)) or nil
+    and wentOut(msg)) or nil
   -- A run that ends on a backstop leaves its own messages on the queue. Sent later, they would
   -- still act on the board: a queued EEPROM write would store what the notice calls not saved,
   -- a queued reboot would restart a board long after the pilot moved on. Each carries a sendIf that
@@ -456,11 +543,10 @@ end
 local function invalidateSessionKeys()
   local keys = S.run.desc.invalidateSessionKeys
   if type(keys) ~= "table" then return end
-  local session = getSession()
-  if not session then return end
-  for i = 1, #keys do
-    session[keys[i]] = nil
-  end
+  -- What another flight controller has put there meanwhile is not older than this save.
+  local id = _G.rfsuite.session and _G.rfsuite.session.mcu_id
+  if id and S.run.mcuId and tostring(id) ~= tostring(S.run.mcuId) then return end
+  for i = 1, #keys do MspRuntime.retireRecord(keys[i]) end
 end
 
 local reload, probeOnce, queueStep
@@ -636,7 +722,7 @@ local function queueReboot()
     -- A withheld reboot ends the run through the errorHandler below. Any reboot goes out only while
     -- its run waits for it (isCurrent).
     sendIf = function(msg)
-      if not isCurrent(run, msg) or run.phase ~= PHASE.REBOOT then return false end
+      if not isCurrent(run, msg) or run.phase ~= PHASE.REBOOT or lateIdentity(run) then return false end
       if not run.restart then return true end
       local allowed, why = restartAllowed(run)
       if allowed and not (run.fcDisarmedAt and (nowSeconds() - run.fcDisarmedAt) <= DISARMED_EVIDENCE_SECONDS) then
@@ -654,10 +740,11 @@ local function queueReboot()
     end,
     errorHandler = function(msg, reason)
       if not isCurrent(run, msg) or run.phase ~= PHASE.REBOOT then return end
-      -- The settings are stored and their flight controller has not come back, as far as can be told: another
-      -- one has, or one that does not say who it is. It gets no restart. Reported as any that does not come back is: "not saved" would be wrong.
-      if reason == "withheld" and run.saved == true then
-        logf("warn", "restart withheld, the flight controller of this save is gone page=%s", tostring(run.desc.pageId))
+      -- The settings are stored and their flight controller has not come back, as far as can be told: the link went behind
+      -- the command, another one has come, or one that does not say who it is. Reported as any that does not come back
+      -- is: "not saved" would be wrong.
+      if run.saved == true then
+        logf("warn", "restart not seen to its end (%s) page=%s", tostring(reason), tostring(run.desc.pageId))
         finish("timeout", { phase = "reconnect" })
         return
       end
@@ -685,8 +772,8 @@ local function startReboot()
       finish("done")
       return
     end
-    -- Not answered, or answered with an error, while the link stays up: the tool does not read the board's id again
-    -- then, so a flight controller that answers behind the same receiver now would take the restart. None is sent; the
+    -- Not answered, or answered with an error, while the link stays up: the board's id is not asked again before the
+    -- restart, so a flight controller that answers behind the same receiver now would take the restart. None is sent; the
     -- notice says the restart was not confirmed.
     if value == nil and not S.run.restart then
       logf("warn", "settings stored, no restart: the read before it was not answered (%s) page=%s",
@@ -771,7 +858,7 @@ local function queueCommit()
       if not isCurrent(run, msg) then return end
       afterCommit()
     end,
-    errorHandler = function(msg)
+    errorHandler = function(msg, reason)
       if not isCurrent(run, msg) then return end
       -- With `buf` its answer had come (tasks/msp/queue.lua), and the handling of it was stopped.
       -- Stored then, but no restart from here, whatever the reason: the clean-up behind it can have been stopped too,
@@ -783,49 +870,214 @@ local function queueCommit()
         -- does only while armed and then stores the settings at the disarm: the flight controller may have stored them.
         -- Told apart from a commit that never went out. Its send counts from its start (`__sendStarted`, tasks/msp/queue.lua):
         -- a stop after it can leave the bytes to be flushed on a later pass, before the send is noted.
-        finish("failed", { step = "commit", commitSent = msg.__sentAt ~= nil or msg.__sendStarted == true })
+        finish("failed", { step = "commit", commitSent = wentOut(msg),
+          reason = reason == "withheld" and lateIdentity(run) and "read_required" or nil })
       end
     end,
   })
 end
 
--- The descriptor carries the profile read by the page and the profile module's getter,
--- independent of the page's lifetime. Keep the same telemetry and fallback rules as its Save check.
+-- The descriptor carries the profile read by the page and its optional live sensor getter.
+-- The current profile is confirmed on the controller, and an available sensor can veto the send.
 local function profileMatches(profile)
   if not profile then return true end
+  if profile.kind then
+    local live = profile.live and profile.live(profile.kind)
+    local rate = profile.rateExpected and profile.live and profile.live("rate")
+    return (live == nil or live == profile.expected) and (rate == nil or rate == profile.rateExpected)
+  end
   local current = type(profile.read) == "function" and profile.read(1) or 1
   return current == profile.expected
 end
 
-local function queueWrite(run, index, step, payload)
+-- Verification reads must reach the controller, including if a reply handler was interrupted.
+local function verifyRead(run, command, simulated, holds, onMatch, onFailure)
+  local queue = getQueue()
+  if not queue then return onFailure("unanswered") end
+  local function answered(msg, buf)
+    if not isCurrent(run, msg) then return end
+    local matches = holds(buf)
+    if matches then
+      onMatch()
+    else
+      onFailure(matches == nil and "unanswered" or "refused")
+    end
+  end
+  queueMessage(queue, run, {
+    command = command,
+    payload = {},
+    fresh = true,
+    simulatorResponse = simulated,
+    client = run.client,
+    forLink = run.link,
+    maxRetries = 0,
+    processReply = answered,
+    errorHandler = function(msg, reason)
+      if not isCurrent(run, msg) then return end
+      if reason == "max_retries" and msg.buf then return answered(msg, msg.buf) end
+      onFailure("unanswered", reason)
+    end,
+  })
+end
+
+local function askProfile(run, profile, onMatch, onFailure)
+  if type(profile.expected) ~= "number" then return onFailure("unanswered") end
+  -- MSP_STATUS: zero extra mode flags at byte 16, PID and rate indices at 24 and 26.
+  -- Only these bytes are needed for a profile check, including the simulator reply.
+  local offset = profile.kind == "rate" and 26 or 24
+  local last = profile.rateExpected and 26 or offset
+  local simulated = {}
+  for i = 1, last do simulated[i] = 0 end
+  simulated[offset] = profile.expected - 1
+  if profile.rateExpected then simulated[26] = profile.rateExpected - 1 end
+  verifyRead(run, 101, simulated, function(buf)
+    if type(buf) ~= "table" or #buf < last or buf[16] ~= 0 then return nil end
+    return buf[offset] == profile.expected - 1
+      and (not profile.rateExpected or buf[26] == profile.rateExpected - 1) and profileMatches(profile)
+  end, onMatch, onFailure)
+end
+
+-- Another flight controller answered. `run.otherBoard` is noted first, with the link it answered on, which can be a later one
+-- than the page was read on: a handler stopped after it, which the queue then gives up, comes here again from the request's
+-- error handler.
+local function otherBoard(run, id)
+  if id then
+    logf("warn", "identity changed read=%s answered=%s", run.link.id, id)
+    run.otherBoard = { id = id, link = type(MspRuntime.linkNow) == "function" and MspRuntime.linkNow() or nil }
+  end
+  -- On retry after a stop, isCurrent rejects a finished run and otherBoardAnswered ignores a replaced link.
+  if type(MspRuntime.otherBoardAnswered) == "function" then
+    local ok, err = pcall(MspRuntime.otherBoardAnswered, run.otherBoard.link, run.otherBoard.id)
+    if not ok then
+      if isCpuLimitError(err) then error(err, 0) end
+      logf("warn", "identity change notification failed: %s", tostring(err))
+    end
+  end
+  finish("failed", { reason = "other_board" })
+end
+
+-- `lost`: the write's reply did not arrive. Another flight controller may answer behind the same
+-- receiver by then, so the board is asked who it is before its record counts as this save's.
+local function verifyWrite(run, index, step, payload, profile, lost)
+  local function failed()
+    if run.otherBoard then return otherBoard(run) end
+    finish("failed", { step = step.label or tostring(step.command), verification = true })
+  end
+  if not step.readCommand then
+    local following = run.desc.steps[index + 1]
+    if not (profile and profile.kind) or following and following.profileCheck then return queueStep(index + 1) end
+    -- Switched between the question and the write, it went into the other profile: not stored there.
+    return askProfile(run, profile, function() queueStep(index + 1) end, failed)
+  end
+  local readId = lost and run.link and run.link.id
+  if readId and UidApi then
+    local answered
+    return verifyRead(run, UidApi.command, UidApi.simulatorResponse, function(buf)
+      local parsed = UidApi.parse(buf)
+      answered = type(parsed) == "table" and parsed.mcuId or nil
+      if not answered or answered == "" then return nil end
+      return answered == readId
+    end, function() verifyWrite(run, index, step, payload, profile) end, function(reason)
+      if reason == "refused" then return otherBoard(run, answered) end
+      failed()
+    end)
+  end
+  local function readRecord()
+    -- `readSkip`: that many bytes the reply has in front of what was written.
+    local skip = step.readSkip or 0
+    local expected = payload
+    if skip > 0 then expected = table.move(payload, 1, #payload, skip + 1, {}) for i = 1, skip do expected[i] = 0 end end
+    verifyRead(run, step.readCommand, expected, function(buf)
+      -- A later firmware can answer fields behind these, which a shorter write leaves as they are. A shorter reply is no answer.
+      if type(buf) ~= "table" or #buf < #expected then return false end
+      for i = 1, #payload do
+        if buf[i + skip] ~= bit32.band(payload[i], 0xFF) then return false end
+      end
+      return true
+    end, function() queueStep(index + 1) end, failed)
+  end
+  if profile and profile.kind then
+    askProfile(run, profile, readRecord, failed)
+  else
+    readRecord()
+  end
+end
+
+-- An answer to a write that was sent more than once, or was given up, may still come. It names only its command, so the next
+-- write of that command would be taken for stored on the strength of it, and may never have arrived. Which commands that
+-- holds for is kept with the link, beyond this save.
+local function noteRepeated(command)
+  local link = MspRuntime.getState().link
+  if not link then return end
+  link.repeatedWrites = link.repeatedWrites or {}
+  link.repeatedWrites[command] = true
+end
+
+-- Behind the answer to another question nothing older comes any more (Runtime.nextMarker).
+local function askMarker(run, step, onward, try)
+  local queue = getQueue()
+  if not queue or try > MspRuntime.MARKER_COUNT then return fail(step.label or tostring(step.command)) end
+  local function answered(msg) if isCurrent(run, msg) then onward() end end
+  queueMessage(queue, run, {
+    command = MspRuntime.nextMarker(),
+    payload = {},
+    fresh = true,
+    simulatorResponse = {},
+    client = run.client,
+    forLink = run.link,
+    maxRetries = 0,
+    processReply = answered,
+    errorHandler = function(msg, reason)
+      if not isCurrent(run, msg) then return end
+      if reason == "refused" or (reason == "max_retries" and msg.buf) then return answered(msg) end
+      if reason == "max_retries" then return askMarker(run, step, onward, try + 1) end
+      fail(step.label or tostring(step.command))
+    end,
+  })
+end
+
+local queueWrite
+queueWrite = function(run, index, step, payload)
   local queue = getQueue()
   if not queue then
     fail(step.label or tostring(step.command))
     return
   end
-  local profile = index == 1 and run.desc.profileCheck or nil
+  local link = MspRuntime.getState().link
+  local repeated = link and link.repeatedWrites
+  -- A write that is read back proves itself.
+  if repeated and repeated[step.command] and not step.readCommand then
+    logf("debug", "write waits for an earlier answer page=%s step=%d", tostring(run.desc.pageId), index)
+    return askMarker(run, step, function()
+      repeated[step.command] = nil
+      queueWrite(run, index, step, payload)
+    end, 1)
+  end
+  local profile = step.profileCheck or (index == 1 and run.desc.profileCheck or nil)
   local msg = {
     command = step.command,
     payload = payload,
     isWrite = true,
     client = run.client,
     forLink = run.link,
-    -- A checked write, and the first write of a page bound to a profile, is not retried after a lost
-    -- reply: a lost reply does not tell whether the board took it, and a profile switched meanwhile
-    -- would take a second copy. Such a save ends as one whose write may have been taken.
-    maxRetries = (step.check ~= nil or profile ~= nil) and 0 or nil,
+    -- Checked and verified writes are sent once. A lost reply says nothing about whether the board
+    -- took the values, and a retry could write into another profile. Verified records can establish
+    -- that the values were taken by reading them back.
+    maxRetries = (step.check ~= nil or profile ~= nil or step.readCommand ~= nil) and 0 or nil,
     -- Sent once, so the one reply window has to hold a slow link: it opens at the first part of the
     -- record, which goes out in up to seven.
     timeout = profile ~= nil and 5.0 or nil,
     processReply = function(given)
+      if (given.__retryCount or 0) > 1 then noteRepeated(step.command) end
       if not isCurrent(run, given) then return end
       if not S.run.sentAny then
         logf("trace", "first write acknowledged page=%s step=%d", tostring(S.run.desc.pageId), index)
       end
       S.run.sentAny = true
-      queueStep(index + 1)
+      verifyWrite(run, index, step, payload, profile)
     end,
     errorHandler = function(given, reason)
+      if wentOut(given) then noteRepeated(step.command) end
       if not isCurrent(run, given) then return end
       if given.profileChanged then
         finish("failed", { reason = "profile_changed" })
@@ -833,11 +1085,11 @@ local function queueWrite(run, index, step, payload)
       end
       -- With `buf` its answer had come (tasks/msp/queue.lua) and the handling of it was stopped; a
       -- write sent once gets no second answer to go on from. It is taken, so the save goes on here.
-      if reason == "max_retries" and given.buf ~= nil then
-        logf("debug", "write given up after its answer, the save goes on page=%s step=%d",
+      if reason == "max_retries" and (given.buf ~= nil or (step.readCommand and wentOut(given))) then
+        logf("debug", "write given up, checking the save result page=%s step=%d",
           tostring(S.run.desc.pageId), index)
         S.run.sentAny = true
-        queueStep(index + 1)
+        verifyWrite(run, index, step, payload, profile, given.buf == nil)
         return
       end
       -- "refused" means the board answered this write with an error on some attempt. The
@@ -845,12 +1097,16 @@ local function queueWrite(run, index, step, payload)
       -- ones, and an armed craft clears the queue first; so a write refused once was refused on
       -- every attempt and was not taken. A write given up unanswered, or cleared after it was
       -- sent, may have been taken.
-      if reason ~= "refused" and type(given) == "table" and given.__sentAt ~= nil then
+      if reason ~= "refused" and wentOut(given) then
         logf("debug", "write unanswered after it was sent page=%s step=%d reason=%s",
           tostring(S.run.desc.pageId), index, tostring(reason))
         S.run.sentAny = true
       end
-      fail(step.label or tostring(step.command))
+      if reason == "withheld" and lateIdentity(run) then
+        finish("failed", { step = step.label or tostring(step.command), reason = "read_required" })
+      else
+        fail(step.label or tostring(step.command))
+      end
     end,
   }
   -- The UID reply can queue this write in a different pass from its first send. Check again at
@@ -904,13 +1160,14 @@ local function queueCheck(run, index, step, payload, queue)
       local outcome = (ok and holds == nil) and "unanswered" or "refused"
       logf("warn", "check %s the write page=%s step=%d err=%s", outcome == "refused" and "refused" or "could not judge",
         tostring(run.desc.pageId), index, ok and "-" or tostring(holds))
-      finish("failed", { step = label, check = outcome })
+      finish("failed", { step = label, check = outcome, reason = outcome == "refused" and check.reason or nil })
     end,
     errorHandler = function(msg, reason)
       if not isCurrent(run, msg) then return end
       logf("warn", "check unanswered page=%s step=%d reason=%s", tostring(run.desc.pageId), index,
         tostring(reason))
-      finish("failed", { step = label, check = "unanswered" })
+      finish("failed", { step = label, check = "unanswered",
+        reason = reason == "withheld" and lateIdentity(run) and "read_required" or nil })
     end,
   })
 end
@@ -919,7 +1176,11 @@ end
 queueStep = function(index, payload)
   local steps = S.run.desc.steps
   if index > #steps then
-    queueCommit()
+    if S.run.applyOnly then
+      finish("done", { applied = true })
+    else
+      queueCommit()
+    end
     return
   end
 
@@ -948,6 +1209,17 @@ queueStep = function(index, payload)
     queueCheck(run, index, step, payload, queue)
     return
   end
+  local profile = step.profileCheck or (index == 1 and run.desc.profileCheck or nil)
+  if profile and profile.kind then
+    askProfile(run, profile, function() queueWrite(run, index, step, payload) end,
+      function(outcome, reason)
+        local why = outcome == "refused" and "profile_changed" or nil
+        if reason == "withheld" and lateIdentity(run) then why = "read_required" end
+        finish("failed", { reason = why,
+          step = step.label or tostring(step.command), check = outcome })
+      end)
+    return
+  end
   queueWrite(run, index, step, payload)
 end
 
@@ -967,6 +1239,13 @@ local function queueIdentity(queue, run, readId)
       local id = ok and type(parsed) == "table" and parsed.mcuId or nil
       if id == readId then
         logf("trace", "identity matched id=%s", readId)
+        if run.confirm then
+          -- The caller's own save follows. Let go only after it was told: stopped before, the answer comes again.
+          run.desc.onConfirmed()
+          S.run = nil
+          changed()
+          return
+        end
         -- A profile can change during the UID round trip.
         if not profileMatches(run.desc.profileCheck) then
           logf("warn", "profile changed during the identity read page=%s expected=%s", tostring(run.desc.pageId),
@@ -977,19 +1256,7 @@ local function queueIdentity(queue, run, readId)
         queueStep(1, run.firstPayload)
         run.firstPayload = nil
       elseif id and id ~= "" then
-        logf("warn", "identity changed read=%s answered=%s", readId, id)
-        -- Kept before the runtime is told: that drops the link, and a handler stopped after it ends in the drop below.
-        run.otherBoard = true
-        local now = type(MspRuntime.linkNow) == "function" and MspRuntime.linkNow() or nil
-        -- On retry after a stop, isCurrent rejects a finished run and otherBoardAnswered ignores a replaced link.
-        if type(MspRuntime.otherBoardAnswered) == "function" then
-          local ok, err = pcall(MspRuntime.otherBoardAnswered, now, id)
-          if not ok then
-            if isCpuLimitError(err) then error(err, 0) end
-            logf("warn", "identity change notification failed: %s", tostring(err))
-          end
-        end
-        finish("failed", { reason = "other_board" })
+        otherBoard(run, id)
       else
         logf("warn", "identity unanswered id=%s", readId)
         finish("failed", { reason = "fc_unanswered" })
@@ -997,14 +1264,12 @@ local function queueIdentity(queue, run, readId)
     end,
     errorHandler = function(msg, reason)
       if not isCurrent(run, msg) then return end
-      if wasDropped(reason) then
-        if run.otherBoard then
-          logf("debug", "identity drop after another board answered page=%s", tostring(run.desc.pageId))
-          finish("failed", { reason = "other_board" })
-        else
-          -- No write was sent yet, so the step that did not complete is the identity read itself.
-          finish("failed", { step = "identity" })
-        end
+      if run.otherBoard then
+        -- Dropped: the link has gone, by what the runtime was told or by itself. Else it has not been told yet.
+        if wasDropped(reason) then finish("failed", { reason = "other_board" }) else otherBoard(run) end
+      elseif wasDropped(reason) then
+        -- No write was sent yet, so the step that did not complete is the identity read itself.
+        finish("failed", { step = "identity" })
       else
         logf("warn", "identity unanswered id=%s reason=%s", readId, tostring(reason))
         finish("failed", { reason = "fc_unanswered" })
@@ -1013,8 +1278,64 @@ local function queueIdentity(queue, run, readId)
   })
 end
 
+local APPLY_ONLY = {}
+local BACKGROUND = {}
+local CONFIRM = {}
+
+-- A background write that found the slot taken (`desc.waits`). It is given up where it can no longer be what was asked
+-- for: a newer one of its kind, the model armed since the press, even if it is disarmed again, a lost link, or too late.
+-- The caller learns every end from its ticket, as of a run.
+local function endWaiting(entry, reason)
+  local desc = entry.desc
+  desc.ticket.result = { status = "failed", saved = false, sentAny = false, background = true, reason = reason, pageId = desc.pageId }
+  logf("info", "waiting write given up page=%s reason=%s", tostring(desc.pageId), tostring(reason))
+  if type(desc.onDone) == "function" then
+    local ok, err = pcall(desc.onDone, desc.ticket.result)
+    if not ok then logf("warn", "onDone failed page=%s err=%s", tostring(desc.pageId), tostring(err)) end
+  end
+end
+
+local function armedChanges()
+  local req = _G.rfsuite and _G.rfsuite.require
+  local shared = type(req) == "function" and req("lib/armed.lua") or nil
+  return type(shared) == "table" and type(shared.changeCount) == "function" and shared.changeCount() or nil
+end
+
+-- The list is never there without an entry, wherever a pass is stopped: whoever asks whether something waits asks for the list.
+local function takeWaiting(ticket, pageId)
+  local list = S.waiting or {}
+  for i = 1, #list do
+    local desc = list[i].desc
+    if desc.ticket == ticket or (pageId ~= nil and desc.pageId == pageId) then
+      local entry = list[i]
+      if #list == 1 then S.waiting = nil else table.remove(list, i) end
+      return entry
+    end
+  end
+end
+
+local function waitForSlot(desc, evidence)
+  local _, mspState = getQueue()
+  if type(evidence) ~= "table" or type(desc.ticket) ~= "table" or desc.ticket.result ~= nil or desc.ticket.accepted then
+    return false, "descriptor"
+  end
+  if not mspState then return false, "msp_queue_unavailable" end
+  if mspState.lastArmed == true then return false, "armed" end
+  local older = takeWaiting(nil, desc.pageId)
+  local entry = { desc = desc, evidence = evidence, link = MspRuntime.linkNow(), armed = armedChanges(), at = nowSeconds() }
+  local list = S.waiting or {}
+  list[#list + 1] = entry
+  S.waiting = list
+  logf("info", "waiting for the slot page=%s running=%s", tostring(desc.pageId), tostring(S.run and S.run.desc.pageId))
+  if older then endWaiting(older, "replaced") end
+  return true
+end
+
 --- Begin a save. Returns false and a reason when the pipeline refuses to start one.
-function M.start(desc)
+function M.start(desc, mode, evidence, waited)
+  local applyOnly = mode == APPLY_ONLY
+  local background = mode == BACKGROUND
+  local confirm = mode == CONFIRM
   -- Every refusal below says so. A save that never started is what a pilot reports as "it did
   -- not save", and until now the five paths out of this function were silent -- so the record
   -- of a refused save and the record of a save that failed on the wire looked the same:
@@ -1025,6 +1346,7 @@ function M.start(desc)
   end
   -- Settlement owns the slot until the previous page has been notified.
   if S.run then
+    if background and desc.waits and ensureDeps() then return waitForSlot(desc, evidence) end
     logf("warn", "refused reason=busy page=%s running=%s", tostring(desc.pageId),
       tostring(S.run.desc and S.run.desc.pageId))
     return false, "busy"
@@ -1032,6 +1354,25 @@ function M.start(desc)
   if not ensureDeps() then
     logf("warn", "refused reason=msp_runtime_unavailable page=%s", tostring(desc.pageId))
     return false, "msp_runtime_unavailable"
+  end
+  -- The wizard may explicitly commit an already matching running configuration.
+  -- An accidental empty background descriptor continues to be refused.
+  local commitOnly = background and desc.commitOnly == true and next(desc.steps) == nil and type(desc.guard) == "function"
+  if desc.commitOnly ~= nil and not commitOnly then return false, "descriptor" end
+  if background and (type(evidence) ~= "table" or type(evidence.link) ~= "table"
+      or type(desc.ticket) ~= "table" or desc.ticket.result ~= nil or (desc.ticket.accepted and not waited)
+      or (#desc.steps == 0 and not commitOnly) or desc.reboot or (desc.guard ~= nil and type(desc.guard) ~= "function")) then
+    return false, "descriptor"
+  end
+  if applyOnly or background then
+    if (#desc.steps == 0 and not commitOnly) or desc.reboot or not EepromApi or not RebootApi then
+      return false, "descriptor"
+    end
+    for _, step in ipairs(desc.steps) do
+      if step.command == EepromApi.command or step.command == RebootApi.writeCommand then
+        return false, "descriptor"
+      end
+    end
   end
 
   local queue, mspState = getQueue()
@@ -1051,6 +1392,11 @@ function M.start(desc)
   if mspState and mspState.lastArmed == true then
     logf("warn", "refused reason=armed page=%s", tostring(desc.pageId))
     return false, "armed"
+  end
+
+  if not background and not confirm and type(MspRuntime.pageReadNeedsRefresh) == "function" and MspRuntime.pageReadNeedsRefresh() then
+    logf("warn", "refused reason=read_required page=%s", tostring(desc.pageId))
+    return false, "read_required"
   end
 
   -- The first step's payload is resolved before the run exists, so a builder that fails here is a
@@ -1076,8 +1422,20 @@ function M.start(desc)
     reboot = reboot == true
   end
 
-  local link = type(MspRuntime.pageLink) == "function" and MspRuntime.pageLink() or nil
-  local readId = link and link.id
+  local link, readId
+  if background then
+    link, readId = evidence.link, evidence.id
+    -- The identity of an unidentified read cannot be acquired retroactively when the first
+    -- UID comes in. A formerly identified link can still wait for the same board to return.
+    if readId ~= link.id or unsettledBackgroundIdentity(mspState) then return false, "read_required" end
+  elseif confirm then
+    -- The model's file follows the flight controller on the link now, not the one the page was opened on.
+    link = evidence
+    readId = link.id
+  else
+    link = type(MspRuntime.pageLink) == "function" and MspRuntime.pageLink() or nil
+    readId = link and link.id
+  end
   if readId and readId ~= "" then
     if not UidApi then UidApi = loadModule("tasks/msp/api/uid.lua") end
     if type(UidApi) ~= "table" or type(UidApi.parse) ~= "function" or UidApi.command == nil then
@@ -1086,8 +1444,14 @@ function M.start(desc)
     end
   end
 
+  local mcuId = readId
+  if not background then mcuId = boardId() end
   S.run = {
     desc = desc,
+    applyOnly = applyOnly,
+    background = background,
+    confirm = confirm,
+    ticket = background and desc.ticket or nil,
     client = desc.client or ("save:" .. tostring(desc.pageId or "page")),
     reboot = reboot,
     saved = false,
@@ -1096,12 +1460,17 @@ function M.start(desc)
     phase = PHASE.WRITE,
     phaseStart = { key = PHASE.WRITE .. ":0", at = nowSeconds() },
     -- The board the writes go to; a restart offered after this save fails reaches only that one.
-    mcuId = boardId(),
+    mcuId = mcuId,
     -- The link the page was opened on. The queue sends the run's writes to that flight controller only.
     link = link,
+    -- An unidentified read cannot be renewed in a run that waits behind the UID request.
+    -- Keep this evidence with the run even after the page/tool has closed.
+    readWithoutId = link ~= nil and (readId == nil or readId == ""),
   }
-  S.pending[desc.pageId or ""] = nil
-  S.outcome = nil
+  if not background then
+    S.pending[desc.pageId or ""] = nil
+    S.outcome = nil
+  end
   changed()
 
   logf("info", "start page=%s steps=%d reboot=%s client=%s",
@@ -1116,20 +1485,113 @@ function M.start(desc)
   return true
 end
 
+--- Apply volatile changes with the same identity, link and queue guards as a Save.
+function M.startApply(desc)
+  return M.start(desc, APPLY_ONLY)
+end
+
+-- Started from here and not as the run before it settles: that one's pass has done its work.
+local function driveWaiting()
+  local list = S.waiting
+  local _, mspState = getQueue()
+  local now = nowSeconds()
+  for i = #list, 1, -1 do
+    local entry = list[i]
+    local reason = nil
+    if (mspState and mspState.lastArmed == true) or armedChanges() ~= entry.armed then reason = "armed"
+    elseif MspRuntime.linkNow() ~= entry.link then reason = "no_link"
+    elseif now - entry.at > WAIT_SECONDS then reason = "expired" end
+    -- Started in a pass that was stopped before it was taken off the list, and perhaps through by now.
+    local started = S.run ~= nil and S.run.ticket == entry.desc.ticket or entry.desc.ticket.result ~= nil
+    if started or reason then
+      takeWaiting(entry.desc.ticket)
+      if not started then endWaiting(entry, reason) end
+    end
+  end
+  local first = S.waiting and S.waiting[1]
+  if not first or S.run then return end
+  local ok, reason = M.start(first.desc, BACKGROUND, first.evidence, true)
+  takeWaiting(first.desc.ticket)
+  if not ok then endWaiting(first, reason) end
+end
+
+--- Does this background write still wait for the slot?
+function M.isWaiting(ticket)
+  for _, entry in ipairs(S.waiting or {}) do
+    if entry.desc.ticket == ticket then return true end
+  end
+  return false
+end
+
+--- A persisted, callback-owned write from a read outside the tool. A background operation
+-- occupies the same transmit slot and uses the same UID and link checks, without the page notice.
+-- The caller owns the ticket and can recover the terminal result after a stopped callback. With `desc.waits` it is never
+-- refused as busy: it waits for the slot, and a newer one of the same `pageId` takes its place.
+function M.startBackground(desc, evidence)
+  return M.start(desc, BACKGROUND, evidence)
+end
+
+--- Ask the flight controller on the link who it is before a save that writes only its model's file: another one
+-- can have taken its place behind a receiver that stayed on. `desc.onConfirmed` runs once the known id has
+-- answered. Another id, or none, ends as a failed save with the notice of one. Returns false alone where there is
+-- nobody to ask (no link, or a flight controller without an id), and false with a reason where it is refused.
+function M.confirmBoard(desc)
+  if not ensureDeps() then return false end
+  local _, mspState = getQueue()
+  local link = mspState and mspState.link
+  if not link or link.up ~= true or link.cleaned ~= true or mspState.lastConnected ~= true
+    or link.id == nil or link.id == "" then return false end
+  desc.steps = {}
+  return M.start(desc, CONFIRM, link)
+end
+
+--- End only the caller's own background run. Any message still queued for it
+--- is withheld by whileCurrent; no unrelated foreground save is affected.
+function M.cancelBackground(ticket)
+  local run = S.run
+  local waiting = type(ticket) == "table" and takeWaiting(ticket)
+  if waiting then endWaiting(waiting, "cancelled") return true end
+  if type(ticket) ~= "table" or not run or not run.background or run.ticket ~= ticket then return false end
+  if run.result then return true end
+  local msg = run.waitsFor
+  local sent = wentOut(msg)
+  local commit = run.phase == PHASE.COMMIT and msg and msg.command == 250
+  if sent and msg.isWrite and not commit then run.sentAny = true end
+  -- The queue may already possess the EEPROM acknowledgement even though
+  -- its callback was stopped. Preserve the observed board outcome.
+  if commit and msg.buf then run.saved = true end
+  finish("failed", { reason = "cancelled", commitSent = commit and (sent or msg.buf ~= nil) or nil })
+  return true
+end
+
 --- Does this outcome leave the board running values that are not stored? A save that failed or
 -- timed out before its EEPROM commit was acknowledged, after at least one of its writes was.
 -- Such a board runs those values until it restarts and the stored ones after, so the notice
 -- offers the restart that ends the difference.
 function M.offersRestart(result)
-  return type(result) == "table" and result.restart ~= true
+  return type(result) == "table" and result.restart ~= true and result.applyOnly ~= true and result.background ~= true
     and (result.status == "failed" or result.status == "timeout")
     and result.saved ~= true and result.sentAny == true
+end
+
+--- Did a save leave values of this write command on the flight controller without storing them? A page that writes, or asks
+-- for a restart, only where something differs from what it read does it then in any case.
+-- Behind a lost link the flight controller has to say first who it is: until then the answer is yes, for any of them.
+function M.unstored(command)
+  if S.unstoredAny and not S.unstoredAny[command] then return true end
+  if not S.unstored or not ensureDeps() then return false end
+  local id = boardId()
+  for board, marks in pairs(S.unstored) do
+    if marks[command] and (id == nil or board == id or board == "") then return true end
+  end
+  return false
 end
 
 --- Can a restart be sent right now? A link that answers, the board the failed save wrote to, and a
 -- craft not read as armed -- the pipeline's own half of the check; the screen adds the arming
 -- sensor's uncertain state.
 function M.restartPossible()
+  if S.run and S.run.background then return false end
   if not ensureDeps() then return false end
   local queue, mspState = getQueue()
   local result = S.outcome and S.outcome.result or nil
@@ -1221,6 +1683,7 @@ function M.wakeup()
     ensureDeps()
     dropOwedMessages()
   end
+  if S.waiting and ensureDeps() then driveWaiting() end
   if not S.run then return end
   -- The run state is shared and the module handles above are NOT: they are upvalues of THIS
   -- instance, and there is more than one. A page starts the save through its own copy, loaded
@@ -1270,6 +1733,9 @@ function M.wakeup()
       timedOut("onconnect")
       return
     end
+    -- The probe takes the answer of whichever flight controller is there. The connect tasks ask who it is, and another one
+    -- says nothing about the restart of the one that was saved to.
+    if S.run.rebootProven and S.run.mcuId and boardId() and not sameBoard(S.run.mcuId) then S.run.rebootProven = false end
     local active = Events and type(Events.isOnconnectActive) == "function"
       and Events.isOnconnectActive() == true
     if not active then
@@ -1289,7 +1755,7 @@ function M.wakeup()
     or S.run.phase == PHASE.PREFLIGHT or S.run.phase == PHASE.REBOOT
     or S.run.phase == PHASE.VERIFY then
     -- The bound first: a pass stopped at the same place every time must not keep the phase open.
-    if (now - S.run.phaseStart.at) > STEP_TIMEOUT_SECONDS then
+    if stepExpired(S.run, now) then
       timedOut(S.run.phase)
     -- The last read is asked again where a stop came between the phase and the question, at the probe's pace: a read
     -- queued and stopped before it was noted stays queued until it is withheld at its send.
@@ -1309,10 +1775,14 @@ function M.isActive()
   return S.outcome ~= nil or (S.run ~= nil and S.run.result == nil)
 end
 
+function M.isForegroundActive()
+  return S.outcome ~= nil or (S.run ~= nil and not S.run.background and S.run.result == nil)
+end
+
 --- Does the notice of a save cover the screen: a run that was not dismissed, or an outcome that still stands?
 -- getProgress() answers a table then.
 function M.coversScreen()
-  return S.outcome ~= nil or (S.run ~= nil and not S.run.result and S.run.dismissed ~= true)
+  return S.outcome ~= nil or (S.run ~= nil and not S.run.background and not S.run.result and S.run.dismissed ~= true)
 end
 
 --- Is a finished save still waiting to be read? The page is free to change at that point --
@@ -1329,12 +1799,15 @@ end
 -- From the EEPROM acknowledgement onward the settings are stored, so nothing is protected by
 -- holding the user any longer and the overlay becomes dismissible; the pipeline then finishes
 -- headless and reports itself the next time the page is entered.
+--
+-- The same while the flight controller is asked who it is before the model's file is written (confirmBoard): the page
+-- holds the values, and nothing of them is on its way yet. The question ends by itself.
 function M.blocksNavigation()
-  return S.run ~= nil and not S.run.result and S.run.reboot == true and S.run.dismissed ~= true
+  return S.run ~= nil and not S.run.result and (S.run.reboot == true or S.run.confirm == true) and S.run.dismissed ~= true
 end
 
 function M.isDismissible()
-  return S.run ~= nil and not S.run.result and S.run.saved == true and S.run.dismissed ~= true
+  return S.run ~= nil and not S.run.background and not S.run.result and S.run.saved == true and S.run.dismissed ~= true
 end
 
 function M.dismiss()
@@ -1343,7 +1816,7 @@ function M.dismiss()
     changed()
     return true
   end
-  if not S.run or S.run.result or S.run.saved ~= true then return false end
+  if not S.run or S.run.background or S.run.result or S.run.saved ~= true then return false end
   S.run.dismissed = true
   changed()
   return true
@@ -1356,7 +1829,7 @@ end
 -- all the same, so its outcome is reported where Back's would be: when that page is entered again.
 -- A run that does not hold the page (no restart) is left alone, as Back leaves it.
 function M.dismissWhenStored()
-  if not M.blocksNavigation() then return false end
+  if not M.blocksNavigation() or S.run.confirm then return false end
   -- The restart offered after a failed save stores nothing, so there is no moment at which it
   -- could be dismissed as stored, and it belongs to no page that would claim it on re-entry. It
   -- finishes without a screen and its outcome stands in the notice the next time the tool opens.
@@ -1368,6 +1841,17 @@ function M.dismissWhenStored()
     S.run.dismissRequested = true
   end
   return true
+end
+
+--- The tool goes, and a save it was asked for has not reached its first write (`pressed`: not even this pipeline). It needs
+-- the page and ends here; the notice says so when the tool is opened again.
+function M.endUnsent(pressed)
+  if S.run and S.run.confirm then
+    finish("failed", { reason = "page_changed" })
+  elseif pressed and not S.outcome then
+    S.outcome = { status = "failed", result = { status = "failed", saved = false, reason = "page_changed" } }
+    changed()
+  end
 end
 
 --- The screen comes back before a dismissal asked for by dismissWhenStored could be applied (the
@@ -1384,7 +1868,7 @@ end
 -- the same subject as its progress and belongs in the same box; a second surface for it is what
 -- put a native dialog on top of this one.
 function M.getProgress()
-  if not S.run or S.run.result then
+  if not S.run or S.run.background or S.run.result then
     if not S.outcome then return nil end
     return {
       phase = "outcome",
@@ -1402,7 +1886,7 @@ function M.getProgress()
   if S.run.dismissed == true then return nil end
 
   local steps = S.run.desc.steps
-  local total = #steps + 1                 -- the writes, plus the EEPROM commit
+  local total = #steps + (S.run.applyOnly and 0 or 1)
   local done = S.run.stepIndex or 0
   local label = nil
   local indeterminate = false
@@ -1466,7 +1950,17 @@ function M.getRevision()
   return S.revision
 end
 
+--- Lets this module leave memory once there is nothing left for it to drive. The run, the outcome and the
+-- results held for a page are in the shared state and stay; the next caller loads the module again. Answers
+-- whether it went, for a caller that has to drop a reference of its own.
+function M.release()
+  if S.run or S.waiting or S.owedClear or (S.outcome and S.outcome.clearAt) then return false end
+  if type(_G.rfsuite.clearModule) == "function" then _G.rfsuite.clearModule("tasks/msp/save_pipeline.lua") end
+  return true
+end
+
 function M.reset()
+  while S.waiting do endWaiting(takeWaiting(S.waiting[1].desc.ticket), "cancelled") end
   S.run = nil
   S.owedClear = nil
   S.pending = {}

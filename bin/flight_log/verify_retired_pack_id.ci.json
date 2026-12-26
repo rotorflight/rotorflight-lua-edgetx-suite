@@ -1,0 +1,5 @@
+{
+  "id": "flight-log-retired-pack-id",
+  "name": "Flight log durable retirement of battery identifiers",
+  "commands": ["lua5.3 bin/flight_log/verify_retired_pack_id.lua"]
+}

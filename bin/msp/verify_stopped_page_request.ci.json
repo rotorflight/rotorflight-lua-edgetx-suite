@@ -1,0 +1,7 @@
+{
+  "id": "stopped-page-request",
+  "name": "A page does not wait for a request that was never queued",
+  "commands": [
+    "lua5.3 bin/msp/verify_stopped_page_request.lua"
+  ]
+}

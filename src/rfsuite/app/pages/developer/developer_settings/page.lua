@@ -13,7 +13,7 @@ local Common = nil
 local Log = nil
 
 local CONFIG_SCHEMA = {
-  { key = "debug_level", type = "string", default = "off" },
+  { key = "debug_level", type = "string", lower = true, default = "off" },
   { key = "show_header_memory", type = "bool", default = false },
   { key = "enable_serial_debug", type = "bool", default = false },
   { key = "log_to_card", type = "bool", default = false },
@@ -81,25 +81,8 @@ local function ensureDeps()
   end
 end
 
-local function prefBool(value, default)
-  if value == nil then return default end
-  return value == true or value == "true" or value == 1 or value == "1"
-end
-
 local function copyFromPrefs(prefs)
-  local general = (prefs and prefs.general) or {}
-  for _, field in ipairs(CONFIG_SCHEMA) do
-    local raw = general[field.key]
-    if field.type == "number" then
-      ui.config[field.key] = tonumber(raw) or field.default
-    elseif field.type == "string" then
-      local text = tostring(raw or "")
-      if text == "" then text = field.default end
-      ui.config[field.key] = string.lower(text)
-    else
-      ui.config[field.key] = prefBool(raw, field.default)
-    end
-  end
+  Common.readSettings(prefs, "general", CONFIG_SCHEMA, ui.config)
 
   if not isKnownDebugLevel(ui.config.debug_level) then
     ui.config.debug_level = "off"
@@ -221,22 +204,7 @@ end
 
 function M.onSave(ctx)
   ensureDeps()
-  if not ctx.preferences.general then ctx.preferences.general = {} end
-
-  for _, field in ipairs(CONFIG_SCHEMA) do
-    ctx.preferences.general[field.key] = ui.config[field.key]
-  end
-
-  local ok, err = ctx.savePreferences()
-  if ok then
-    if ctx and type(ctx.reportSave) == "function" then
-      ctx.reportSave({ ok = true, title = t(ctx.i18n, "saved_title", "Saved"), message = t(ctx.i18n, "saved_message", "Developer settings saved") })
-    end
-  else
-    if ctx and type(ctx.reportSave) == "function" then
-      ctx.reportSave({ title = t(ctx.i18n, "save_error_title", "Error"), message = t(ctx.i18n, "save_error_message", "Save failed") .. ": " .. Common.saveFailureReason(ctx.i18n, err) })
-    end
-  end
+  Common.saveRadio(ctx, ui, "general", ui.config, CONFIG_SCHEMA)
 end
 
 function M.build(ctx)

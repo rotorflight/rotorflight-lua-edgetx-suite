@@ -1,0 +1,7 @@
+{
+  "id": "press-window-model",
+  "name": "Between the press of Save and its first write, the model's file",
+  "commands": [
+    "lua5.3 bin/msp/verify_press_window_model.lua"
+  ]
+}

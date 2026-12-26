@@ -759,6 +759,9 @@ local function sameValue(a, b)
   return a == b
 end
 
+M.themeConfigKey = themeConfigKey
+M.sameThemeValue = sameValue
+
 -- Where a save lands is the scope the page is editing, never whether a flight controller
 -- happens to be connected. The standard scope writes the radio's file and leaves every model
 -- file alone. The model scope writes only what deviates: a value equal to the standard one --
@@ -767,7 +770,7 @@ end
 -- standard still reaches every value the model never changed. Without the model's store the
 -- model scope saves nothing: writing its values into the radio's file instead would change the
 -- standard for every model.
-function M.setThemeConfig(prefs, path, values, modelPrefs, options)
+function M.setThemeConfig(prefs, path, values, modelPrefs, options, readDefaults)
   if type(values) ~= "table" then return end
   -- A voltage form distinguishes an untouched automatic range from an explicitly edited one.
   -- Other callers retain the existing write contract when they pass no options.
@@ -776,7 +779,7 @@ function M.setThemeConfig(prefs, path, values, modelPrefs, options)
   if M.getEditScope() == "model" then
     if type(modelPrefs) ~= "table" then return end
     local global = (type(prefs) == "table" and type(prefs.dashboard) == "table") and prefs.dashboard or {}
-    local defaults = themeDefaults[path] or {}
+    local defaults = readDefaults or themeDefaults[path] or {}
     modelPrefs.dashboard = modelPrefs.dashboard or {}
     -- Editing the model's overrides is the decision to have them; a model that only inferred
     -- the switch from its file would lose it with its last deviating value.
@@ -869,21 +872,6 @@ function M.listModelOverrides(prefs, modelPrefs, themes, first, last, keys)
   end
 
   return out, count, keys
-end
-
--- Removes one override (`key`) or all of them (`key` nil) from a model's file; the caller saves.
-function M.clearModelOverride(modelPrefs, key)
-  local modelDashboard = type(modelPrefs) == "table" and modelPrefs.dashboard or nil
-  if type(modelDashboard) ~= "table" then return end
-  if key ~= nil then
-    modelDashboard[key] = nil
-    return
-  end
-  local keys = {}
-  for k in pairs(modelDashboard) do
-    if type(k) == "string" and string.sub(k, 1, 4) == "cfg_" then keys[#keys + 1] = k end
-  end
-  for i = 1, #keys do modelDashboard[keys[i]] = nil end
 end
 
 return M

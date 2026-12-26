@@ -1,0 +1,7 @@
+{
+  "id": "esc-save-once",
+  "name": "ESC save writes once and ends",
+  "commands": [
+    "lua5.3 bin/esc/verify_esc_save_once.lua"
+  ]
+}

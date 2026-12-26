@@ -57,6 +57,7 @@ local page, ctx
 local radioFile -- what the last save of the radio's settings has stored
 local radioFails -- the radio's file cannot be written
 local runtimeId -- the id tasks/msp/runtime.lua has and has not put into the session yet
+local targetUnavailable
 
 local Controls = { STATIC_SECTION_H = 30 }
 function Controls.appendStaticSectionHeader() return 30 end
@@ -83,19 +84,98 @@ function Store.saveByMcuId(id, prefs)
   if type(prefs) ~= "table" or prefs.loadError ~= nil then return false, "unread" end
   stopPoint()
   files[id] = copy(prefs)
+  files[id].modelStoreRead = nil
+  if files[id].battery and next(files[id].battery) == nil then files[id].battery = nil end
+  if files[id].audio_events and next(files[id].audio_events) == nil then files[id].audio_events = nil end
   stopPoint()
   return true
 end
 function Store.buildPath(id) return id .. ".lua" end
 
+-- The real conditional file merge is exercised with ConfigStore by verify_save_card_part.lua.
+-- Here the file boundary uses tables and the same expected-value and publication contract.
+local ModelChanges = {}
+local function normalizedFile(id)
+  local fresh = copy(assert(files[id]))
+  fresh.battery = fresh.battery or {}
+  fresh.audio_events = fresh.audio_events or {}
+  return fresh
+end
+function ModelChanges.applyChanges(id, baseline, changes, _, path, _, attempt)
+  local fresh = normalizedFile(id)
+  local changed = false
+  for _, change in ipairs(changes) do
+    local section = fresh[change.section]
+    local desired = change.value
+    if change.op == "delete" then desired = nil end
+    if section[change.key] ~= desired then
+      if change.expected and section[change.key] ~= change.expected.value then
+        baseline.loadError = "older than the file"
+        return false, "conflict"
+      end
+      section[change.key] = desired
+      changed = true
+    end
+  end
+  fresh.modelStoreRead = true
+  if not changed then return false, "unchanged", fresh, path, function() end end
+  local before = dump(files[id])
+  if attempt then
+    baseline.modelStorePending = attempt
+    baseline.loadError = "model settings write pending"
+  end
+  local ok, err = Store.saveByMcuId(id, fresh)
+  if not ok then
+    if attempt and before == dump(files[id]) then baseline.loadError, baseline.modelStorePending = nil, nil end
+    return false, err
+  end
+  return true, nil, fresh, path, function() end
+end
+
+-- A page's edit goes through the real function, which hands its changes to the boundary above.
+do
+  local real = assert(loadfile("src/rfsuite/lib/settings_core/model_changes.lua"))()
+  ModelChanges.saveEdit = real.saveEdit
+  real.applyChanges = function(...) return ModelChanges.applyChanges(...) end
+end
+
+function ModelChanges.observedAttempt(fresh, attempt)
+  for _, change in ipairs(attempt.changes) do
+    local current = fresh[change.section] and fresh[change.section][change.key]
+    local expected = change.expected and change.expected.value
+    local desired = change.value
+    if change.op == "delete" then desired = nil end
+    if current ~= expected and current ~= desired then return false end
+  end
+  return true
+end
+
+function ModelChanges.recoverPending(id, baseline, path, attempt)
+  if baseline.modelStorePending ~= attempt or path ~= Store.buildPath(id) then return false, "unread" end
+  local fresh = normalizedFile(id)
+  if not ModelChanges.observedAttempt(fresh, attempt) then return false, "conflict" end
+  fresh.modelStoreRead = true
+  return true, nil, fresh, path, function() end
+end
+
+local Runtime = {}
+function Runtime.getState()
+  local id = runtimeId or _G.rfsuite.session.mcu_id
+  return { link = { up = id ~= nil, cleaned = true, id = id }, lastConnected = id ~= nil, values = { mcuId = id } }
+end
+function Runtime.setModelPreferences(prefs, path)
+  _G.rfsuite.session.modelPreferences = prefs
+  _G.rfsuite.session.modelPreferencesFile = path
+end
+
 function _G.getTime() return 0 end
 function _G.loadScript(path)
   local relative = assert(string.match(path, "^/SCRIPTS/RFSUITE/core/(.+)$"), path)
+  if relative == "lib/settings_core/model_target.lua" and targetUnavailable then return nil end
   if relative == "ui/controls.lua" then return function() return Controls end end
   if relative == "lib/model_preferences.lua" then return function() return Store end end
-  if relative == "tasks/msp/runtime.lua" then
-    return function() return { getState = function() return { values = { mcuId = runtimeId or _G.rfsuite.session.mcu_id } } end } end
-  end
+  if relative == "tasks/msp/runtime.lua" then return function() return Runtime end end
+  if relative == "lib/settings_core/model_changes.lua" then return function() return ModelChanges end end
   return loadfile("src/rfsuite/" .. relative)
 end
 
@@ -111,7 +191,8 @@ local function newWorld()
   }
   radio = { audio_events = { esc_threshold = 90, esc_critical = 110, mcu_temperature = false, esc_temperature = true } }
   radioFile = copy(radio)
-  reports, rebuilds, runtimeId, radioFails = {}, 0, nil, false
+  reports, rebuilds, runtimeId, radioFails, targetUnavailable = {}, 0, nil, false, false
+  _G.__rfsuite_msp_runtime_module = nil
   _G.rfsuite = { palette = {}, session = {}, paths = dofile("src/rfsuite/lib/paths.lua") }
 end
 
@@ -119,6 +200,13 @@ end
 local function connect(id)
   _G.rfsuite.session.mcu_id = id
   _G.rfsuite.session.modelPreferences = id and copy(files[id]) or nil
+  _G.rfsuite.session.modelPreferencesFile = id and Store.buildPath(id) or nil
+  if id then
+    local prefs = _G.rfsuite.session.modelPreferences
+    prefs.modelStoreRead = true
+    prefs.battery = prefs.battery or {}
+    prefs.audio_events = prefs.audio_events or {}
+  end
 end
 
 local function build()
@@ -128,7 +216,7 @@ local function build()
 end
 
 local function open(path)
-  page = page or assert(loadfile("src/rfsuite/app/pages/" .. path .. "/page.lua"))()
+  page = page or assert(loadfile("bin/settings_core/page_host.lua"))()(assert(loadfile("src/rfsuite/app/pages/" .. path .. "/page.lua"))())
   ctx = {
     preferences = radio,
     savePreferences = function() if radioFails == "stopped" then error("CPU limit", 0) end if radioFails then return false, "io" end
@@ -162,7 +250,7 @@ local function refused(words)
   equal(last ~= nil and last.ok ~= true and string.find(last.message, words, 1, true) ~= nil, true, "the pilot is told: " .. words)
 end
 local CHANGED, GONE = "not loaded for the connected model", "Connect the flight controller"
-local UNREAD = "this model's settings have not been read from the SD card"
+local UNREAD = "This model's settings have not been read from the SD card"
 
 -- --- the pages --------------------------------------------------------------------------------------
 
@@ -189,6 +277,20 @@ local function begin(name, P, id)
   connect(id)
   open(P.path)
 end
+
+begin("retained ESC editor after another model is accepted", ESC, A)
+local formerWarning = row("Warning").set
+connect(B)
+pass()
+formerWarning(99)
+equal(row("Warning").get(), 75, "retired editor cannot change the new model draft")
+equal(page.onSave(ctx), true, "new model save succeeds")
+equal(files[B].audio_events.esc_threshold, 75, "new model keeps its own level")
+local closedWarning = row("Warning").set
+page.onClose()
+build()
+closedWarning(98)
+equal(row("Warning").get(), 75, "closed editor cannot change the reopened view")
 
 for _, P in ipairs({ ESC, POWER }) do
   local function untouched(first)
@@ -542,6 +644,39 @@ end
 
 -- Settings that were not read from the card are the declared defaults, marked: the store refuses to save them
 -- (lib/model_preferences.lua saveByMcuId), and the page says why.
+begin("a level changed while the identified model has no settings", ESC, A)
+_G.rfsuite.session.modelPreferences = nil
+page.onReload(ctx)
+build()
+local beforeRadio, beforeModel = dump(radioFile), dump(files[A])
+row(ESC.row).set(99)
+row("MCU").set(true)
+equal(page.onSave(ctx), false, "refuses before either store is written")
+refused(UNREAD)
+equal(dump(radioFile), beforeRadio, "whole radio file unchanged")
+equal(dump(files[A]), beforeModel, "whole model file unchanged")
+
+begin("only a radio setting is edited while the model has no settings", ESC, A)
+_G.rfsuite.session.modelPreferences = nil
+page.onReload(ctx)
+build()
+beforeModel = dump(files[A])
+row("MCU").set(true)
+equal(page.onSave(ctx), true, "radio-only save goes through")
+equal(radioFile.audio_events.mcu_temperature, true, "radio edit stored")
+equal(radioFile.audio_events.esc_threshold, 90, "radio ESC default unchanged")
+equal(dump(files[A]), beforeModel, "model file unchanged")
+
+begin("an ESC level changed while the runtime has an unpublished id", ESC, nil)
+_G.__rfsuite_msp_runtime_module = { getState = function() return { values = { mcuId = A } } end }
+local beforeRadio, beforeModel = dump(radioFile), dump(files[A])
+row(ESC.row).set(99)
+equal(page.onSave(ctx), false, "the unpublished id is a read still owed")
+refused(UNREAD)
+equal(dump(radioFile), beforeRadio, "the radio's whole file unchanged")
+equal(dump(files[A]), beforeModel, "the model's whole file unchanged")
+_G.__rfsuite_msp_runtime_module = nil
+
 begin("a level changed while the model's settings are marked", ESC, A)
 _G.rfsuite.session.modelPreferences = { loadError = "CPU limit" }
 page.onReload(ctx)
@@ -624,7 +759,7 @@ for _, there in ipairs({ B, "none" }) do
   pass()
   equal(page.onSave(ctx), false, "refused")
   equal(radio.audio_events.mcu_temperature, false, "the radio-wide change is not stored either")
-  refused("Nothing on this page was saved")
+  refused(there == "none" and GONE or CHANGED)
 end
 
 for _, how in ipairs({ true, "stopped" }) do
@@ -733,6 +868,15 @@ local stored = dump(files[A])
 runtimeId = A
 equal(page.onSave(ctx), false, "refused while only the runtime has the id")
 refused(GONE)
+local Power = assert(loadfile("src/rfsuite/lib/settings_core/model_page_changes.lua"))()
+local session = _G.rfsuite.session
+session.modelPreferences = copy(files[B])
+local ok, reason = Power.save(session, nil, {})
+equal(ok, false, "an unpublished id cannot address an existing table")
+equal(reason, "unread", "the runtime has not published the model settings")
+equal(session.mcu_id, nil, "the resolver never publishes an id")
+equal(dump(files[A]), stored, "the other model's values do not reach the file")
+session.modelPreferences = nil
 _G.rfsuite.session.mcu_id = A
 pass()
 equal(page.onSave(ctx), false, "refused while the session has the id alone")
@@ -748,6 +892,125 @@ row(POWER.row).set(99)
 equal(page.onSave(ctx), false, "refuses while unread")
 refused(UNREAD)
 equal(files[A].battery.esc_current_limit, 120, "the model's file is unchanged")
+
+begin("the connected writer ignores an offline edit target", POWER, A)
+local Target = assert(loadfile("src/rfsuite/lib/settings_core/model_target.lua"))()
+local session = _G.rfsuite.session
+session.dashboardEditTarget = { mcuId = B, prefs = copy(files[B]) }
+local id, prefs, reason, kind = Target.resolve(session, "edit")
+equal(id, B, "edit scope names the picked model")
+equal(prefs, session.dashboardEditTarget.prefs, "edit scope uses its separately read table")
+equal(reason, nil, "picked table is readable")
+equal(kind, "offline", "picked model is offline")
+local before = dump(files[B])
+row(POWER.row).set(123)
+equal(page.onSave(ctx), true, "connected writer saves while another model is picked")
+equal(files[A].battery.esc_current_limit, 123, "connected model's value stored")
+equal(dump(files[B]), before, "picked model's whole file untouched")
+session.modelPreferences.loadError = "older than the file"
+id, prefs, reason = Target.resolve(session, "connected")
+equal(id, A, "the id remains available for a fresh read at disarm")
+equal(reason, "unread", "the session's old settings cannot be saved")
+
+-- A synthetic intermediate publication: the runtime has identified B and put B's table
+-- in the session, while the session's last published ID is A. No board file can be safely
+-- addressed by that pair. An explicitly picked, independently read copy still names its own file.
+begin("runtime ID differs from the published session ID", POWER, A)
+local Target = assert(loadfile("src/rfsuite/lib/settings_core/model_target.lua"))()
+local Power = assert(loadfile("src/rfsuite/lib/settings_core/model_page_changes.lua"))()
+local session = _G.rfsuite.session
+runtimeId = B
+session.modelPreferences = copy(files[B])
+local beforeA, beforeB = dump(files[A]), dump(files[B])
+local runtime = assert(loadScript(_G.rfsuite.paths.core .. "/tasks/msp/runtime.lua", "t"))()
+local id, prefs, reason = Target.resolve(session, "connected", runtime)
+equal(id, nil, "a mismatched published ID cannot address a file")
+equal(prefs, nil, "the mismatched settings table is not returned to a writer")
+equal(reason, "unread", "publication is incomplete")
+local saved, saveReason = Power.save(session, nil, {})
+equal(saved, false, "the Power writer refuses a mismatched runtime/session pair")
+equal(saveReason, "unread", "Power explains the refusal")
+equal(dump(files[A]), beforeA, "A's file remains unchanged")
+equal(dump(files[B]), beforeB, "B's file remains unchanged")
+session.dashboardEditTarget = { mcuId = A, prefs = copy(files[A]) }
+local kind
+id, prefs, reason, kind = Target.resolve(session, "edit", runtime)
+equal(id, A, "edit still names the explicitly picked file")
+equal(prefs, session.dashboardEditTarget.prefs, "edit still uses the independent copy")
+equal(reason, nil, "picked copy is readable")
+equal(kind, "offline", "the mismatched session is not the selected file")
+connect(B)
+runtimeId = B
+page.onReload(ctx)
+build()
+row(POWER.row).set(123)
+equal(page.onSave(ctx), true, "matching published pair saves on retry")
+-- A known matching ID remains available for the disarm task's fresh card read even when the
+-- table the session holds is marked unread.
+session.modelPreferences.loadError = "older than file"
+id, prefs, reason = Target.resolve(session, "connected", runtime)
+equal(id, B, "matching ID remains available for fresh disarm read")
+equal(reason, "unread", "the marked table still cannot be saved")
+
+begin("model-target dependency unavailable then recovered", POWER, A)
+local session = _G.rfsuite.session
+local beforeA = dump(files[A])
+local Edit = assert(loadfile("src/rfsuite/app/pages/settings/dashboard/edit_target.lua"))()
+local Common = assert(loadfile("src/rfsuite/app/pages/settings/common.lua"))()
+targetUnavailable = true
+-- The battery pick controls run in verify_battery_choice.lua with an accepted
+-- link, a real model store and an actual selection event; this fake store has
+-- no accepted read or file ownership for the picker to use.
+local called, id = pcall(Edit.current)
+equal(called, true, "dashboard current does not raise")
+equal(id, nil, "dashboard cannot address a file without the resolver")
+local answer
+called, answer, reason = pcall(Edit.save, A)
+equal(called, true, "dashboard save does not raise")
+equal(answer, false, "dashboard save refuses")
+equal(reason, "unavailable", "dashboard explains missing resolver")
+called, answer, reason = pcall(Edit.set, A)
+equal(called, true, "dashboard pick does not raise")
+equal(answer, false, "dashboard pick refuses")
+equal(reason, "unavailable", "dashboard pick explains missing resolver")
+called, id, prefs, reason = pcall(Common.modelTarget, session)
+equal(called, true, "common page target lookup does not raise")
+equal(id, nil, "common lookup does not address the file")
+equal(reason, "unavailable", "common lookup explains missing resolver")
+equal(dump(files[A]), beforeA, "all refused writes leave file unchanged")
+targetUnavailable = false
+equal(Edit.set(A), true, "dashboard pick retries the module load")
+id, prefs = Edit.current()
+equal(id, A, "dashboard retry uses connected A")
+equal(prefs, session.modelPreferences, "dashboard retry uses A's table")
+id, prefs, reason = Common.modelTarget(session)
+equal(id, A, "common page retries the module load")
+equal(reason, nil, "common retry succeeds")
+
+-- On initial opening of the ESC page the resolver can also be unavailable. A changed model
+-- level cannot be silently saved as the radio's default just because the resolver failed.
+if page then page.onClose() end
+page = nil
+newWorld()
+scenario = "ESC page resolver unavailable then recovered"
+connect(A)
+targetUnavailable = true
+local beforeA, beforeRadio = dump(files[A]), dump(radioFile)
+local opened = pcall(open, ESC.path)
+equal(opened, true, "initial page read handles missing resolver")
+if opened then
+  row(ESC.row).set(99)
+  row("MCU").set(true)
+  equal(page.onSave(ctx), false, "a model-level save is refused")
+  equal(dump(files[A]), beforeA, "model file unchanged")
+  equal(dump(radioFile), beforeRadio, "radio file unchanged")
+end
+targetUnavailable = false
+if not opened then page = nil; open(ESC.path) else page.onReload(ctx); build() end
+row(ESC.row).set(99)
+equal(page.onSave(ctx), true, "ESC save retries after resolver recovers and reload reads A")
+equal(files[A].audio_events.esc_threshold, 99, "retry saves to A's file")
+equal(radioFile.audio_events.esc_threshold, 90, "retry does not store the model level as a radio default")
 
 if failures > 0 then
   print(string.format("%d of %d checks failed", failures, checks))

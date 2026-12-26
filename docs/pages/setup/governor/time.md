@@ -30,6 +30,7 @@ initial values below are the page's own before that read, not firmware reset def
 
 ## Notes
 
+- Save requires the complete governor record. If the controller identifies itself after the page was read, read the record again before saving.
 - **Save restarts the flight controller when it changes a value** on this page, because the
   firmware hands the governor these settings only at start-up; a save that changes nothing does
   not restart it. See [Saving configuration](../../../reference/saving.md).
