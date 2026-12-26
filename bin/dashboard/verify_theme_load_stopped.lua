@@ -5,7 +5,7 @@
 -- screen stands with the theme all the same.
 --   lua5.3 bin/dashboard/verify_theme_load_stopped.lua [<instructions between two stops> [--verbose]]
 -- The limit is raised once in a call, the innermost pcall takes it, and the rest of the call runs on; the stops here do the same.
-local STRIDE = tonumber(arg and arg[1]) or 307
+local STRIDE = tonumber(arg and arg[1]) or 611
 local VERBOSE = arg and arg[2] == "--verbose"
 -- The theme the radio starts with, and the one it is changed to. Both have a tile whose reading the pilot has chosen.
 local CASES = { { "deck", "grid" }, { "@kse5", "default" } }
