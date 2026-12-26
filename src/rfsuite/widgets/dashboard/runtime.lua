@@ -5328,9 +5328,12 @@ function Runtime.new(zone, options)
     -- when sensors go offline, while hadInflightFlight stays true until next session.
     local isPostflightOffline = (self.state.hadInflightFlight == true) and (self.state.rfConnected ~= true)
     local readThisPass = false
+    -- Whether this tick reads, and whether the one before did: the setup of in-flight tuning keeps its dearest step off both.
+    self._readTickBefore, self._readLastTick = self._readLastTick, nil
     if not isPostflightOffline then
       if readDue then
         self._lastTelemetryReadAt = now
+        self._readLastTick = true
         readThisPass = true
         if self._traceOn then
           Log.emitf("rfsuite.widget", "trace", "telemetry read, phase %s", tostring(self.flightMode))
