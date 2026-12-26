@@ -1062,7 +1062,7 @@ return {
       configuration = { name = "Konfiguration" },
       radio_config = { name = "Sender-Setup" },
       model = { name = "Modell" },
-      telemetry = { name = "Telemetry" },
+      telemetry = { name = "Telemetrie" },
       accelerometer = { name = "Accelerometer" },
       alignment = { name = "Ausrichtung" },
       ports = { name = "Ports" },
@@ -1787,8 +1787,8 @@ return {
       flight_tuning_advanced_pid_bandwidth = {
         title = "PID-Bandbreite",
         roll = "Roll",
-        pitch = "Pitch",
-        yaw = "Yaw",
+        pitch = "Nick",
+        yaw = "Gier",
         gyro_cutoff = "PID-Bandbreite",
         dterm_cutoff = "D-Term Grenzfrequenz",
         bterm_cutoff = "B-Term Grenzfrequenz",
@@ -1796,9 +1796,9 @@ return {
         saved_title = "Gespeichert",
         saved_message = "PID-Bandbreiteneinstellungen gespeichert",
         help_title = "PID-Bandbreiten-Hilfe",
-        help_p1 = "PID-Bandbreite: Bestimmt die Gesamtbandbreite des PID-Reglers in Hz für Roll, Pitch und Yaw.",
-        help_p2 = "D-Term Grenzfrequenz: Bestimmt die Grenzfrequenz des D-Terms in Hz für Roll, Pitch und Yaw.",
-        help_p3 = "B-Term Grenzfrequenz: Bestimmt die Grenzfrequenz des Boosts in Hz für Roll, Pitch und Yaw."
+        help_p1 = "PID-Bandbreite: Bestimmt die Gesamtbandbreite des PID-Reglers in Hz für Roll, Nick und Gier.",
+        help_p2 = "D-Term Grenzfrequenz: Bestimmt die Grenzfrequenz des D-Terms in Hz für Roll, Nick und Gier.",
+        help_p3 = "B-Term Grenzfrequenz: Bestimmt die Grenzfrequenz des Boosts in Hz für Roll, Nick und Gier."
       },
       flight_tuning_advanced_filters = {
         title = "Filter",
@@ -1843,8 +1843,8 @@ return {
       flight_tuning_advanced_pid_controller = {
         title = "PID-Regler",
         roll = "Roll",
-        pitch = "Pitch",
-        yaw = "Yaw",
+        pitch = "Nick",
+        yaw = "Gier",
         time = "Zeit",
         limit = "Grenze",
         ground_error_decay = "Fehlerrückgang am Boden",
@@ -1869,7 +1869,7 @@ return {
         help_p4 = "Fehlerrotation: Überträgt den angesammelten Fehler bei Pirouetten zwischen Roll und Nick.",
         help_p5 = "I-Term-Entspannung: Wählt die Achsen, auf denen schnelle Bewegungen den Aufbau des I-Terms begrenzen.",
         help_stick_gain = "Knüppel-Fehlerrückgang: je weiter der Zyklik-Knüppel ausgelenkt ist, desto schneller baut sich der zyklische I-Term ab, am Boden und im Flug; 0 = aus.",
-        help_master_gain = "Master-Gain: Zyklisch skaliert P, I, D und Offset von Roll und Pitch gemeinsam, Yaw P, I und D des Hecks; die Verhältnisse bleiben, Feedforward, Boost und Precomp werden nicht skaliert.",
+        help_master_gain = "Master-Gain: Zyklisch skaliert P, I, D und Offset von Roll und Nick gemeinsam, Gier P, I und D des Hecks; die Verhältnisse bleiben, Feedforward, Boost und Precomp werden nicht skaliert.",
         tbl_off = "Aus",
         tbl_on = "Ein",
         tbl_rp = "RP",
@@ -2251,7 +2251,7 @@ return {
         help_message = "Linkqualität, RSSI, Downlink und beide SNR: gesagt auf jeder Stufe; die Signalalarme als Reserve über der Grenze bzw. SNR zwischen den Schwellen; nur Kritisch vibriert.\nLautstärke anheben: nur Master-Lautstärke; die oberste Stufe mit der Alarm-Stufe.\nTelemetrie verloren: scharf, der Flugregler schweigt.\nTelemetrie-Aussetzer: scharf, Frames fehlen zu oft; Aussetzer: Lücken, Zeitfenster (s): die Zeit.\nSendeleistung: scharf, in % des Maximums, nur dynamisch; Eigenes Maximum setzt es.\nHaltezeit (s): so lange muss eine Stufe anstehen. Wiederholung: wie oft, alle 10 s. Haptisch: bei Kritisch."
       },
       settings_audio_events_rescue = {
-        help_message = "Sagt Beginn und Ende einer Rettung an, je einmal und ohne Vibration. Braucht den Sensor Rettungsstatus (92) oder Systemstatus (120), Setup > Telemetry.\nRettung aktiv: wird angesagt, sobald eine Rettung beginnt.\nRettung beendet: wird angesagt, wenn die Rettung vorbei ist."
+        help_message = "Sagt Beginn und Ende einer Rettung an, je einmal und ohne Vibration. Braucht den Sensor Rettungsstatus (92) oder Systemstatus (120), Setup > Telemetrie.\nRettung aktiv: wird angesagt, sobald eine Rettung beginnt.\nRettung beendet: wird angesagt, wenn die Rettung vorbei ist."
       },
       setup_power_smartfuel = {
         mode_off = "AUS (LOKAL)",
@@ -2277,7 +2277,7 @@ return {
         title = "PIDs",
         help_title = "PIDs",
         roll = "Roll",
-        pitch = "Pitch",
+        pitch = "Nick",
         yaw = "Gier",
         p = "P",
         i = "I",
@@ -2285,7 +2285,7 @@ return {
         f = "FF",
         o = "O",
         b = "B",
-        help_intro = "Stimmen Sie Roll, Pitch und Gier durch Fliegen, Beobachten und Anpassen unter realen Bedingungen ab.",
+        help_intro = "Stimmen Sie Roll, Nick und Gier durch Fliegen, Beobachten und Anpassen unter realen Bedingungen ab.",
         help_p1 = "P: Bestimmt, wie genau das Modell Knüppelbefehlen folgt und Störungen ausgleicht, wobei zu viel Gain im Verhältnis zu D Überschwingen verursacht.",
         help_p2 = "I: Hält die Drehrate gegen anhaltende Störungen, wobei zu viel Gain Nachdrehen nach Loslassen des Knüppels oder Schwingungen verursacht.",
         help_p3 = "D: Dämpft Winkelbeschleunigung durch Knüppelbefehle und Störungen gegen Überschwingen, verstärkt aber Gyro-Rauschen, das Servos überhitzen kann.",
@@ -2297,7 +2297,7 @@ return {
       setup_power_battery = {
         section_profiles = "Profile",
         battery_slot = "Akku",
-        selected = "Ausgewählt",
+        selected = "Gewählter",
         capacity = "Kapazität",
         section_battery = "Batterie",
         max_cell_voltage = "Max Zellspannung",
@@ -2883,7 +2883,7 @@ return {
       },
       setup_radio_config = {
         title = "Fernsteuerung",
-        stick = "Knueppel",
+        stick = "Knüppel",
         throttle = "Gas",
         deadband = "Totzone",
         center = "Mitte",
@@ -2897,7 +2897,7 @@ return {
         saved_title = "Gespeichert",
         saved_message = "Fernsteuerungskonfiguration gespeichert",
         help_title = "Fernsteuerung-Hilfe",
-        help_p1 = "Diese Knueppel- und Gaseinstellungen werden im Flugcontroller gespeichert; Speichern startet ihn neu.\nMitte: Kanalwert bei zentrierten Roll-, Nick- und Gierknueppeln (0%).\nAusschlag: Maximaler Weg von der Mitte bis 100% Knueppelausschlag.\nZyklisch: Ignoriert Roll- und Nickeingaben innerhalb der Totzone um die Mitte.\nGier: Ignoriert Giereingaben innerhalb der Totzone um die Mitte.\nMin: Kanalwert fuer 0% Gas; Gas muss zum Scharfschalten mindestens 10 us darunter liegen.\nMax: Kanalwert fuer 100% Gas."
+        help_p1 = "Diese Knüppel- und Gaseinstellungen werden im Flugcontroller gespeichert; Speichern startet ihn neu.\nMitte: Kanalwert bei zentrierten Roll-, Nick- und Gierknüppeln (0%).\nAusschlag: Maximaler Weg von der Mitte bis 100% Knüppelausschlag.\nZyklisch: Ignoriert Roll- und Nickeingaben innerhalb der Totzone um die Mitte.\nGier: Ignoriert Giereingaben innerhalb der Totzone um die Mitte.\nMin: Kanalwert fuer 0% Gas; Gas muss zum Scharfschalten mindestens 10 us darunter liegen.\nMax: Kanalwert fuer 100% Gas."
       },
       setup_telemetry = {
         set_defaults_title = "Telemetrie-Sensoren",
