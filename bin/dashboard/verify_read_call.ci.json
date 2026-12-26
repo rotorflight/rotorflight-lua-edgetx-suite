@@ -1,0 +1,8 @@
+{
+  "id": "read-call",
+  "name": "Telemetry read in a call of its own",
+  "commands": [
+    "lua5.3 bin/dashboard/verify_read_call.lua"
+  ],
+  "step": "Check that the dashboard's telemetry read leaves a call that already carries an MSP answer, a theme load or the announcements"
+}

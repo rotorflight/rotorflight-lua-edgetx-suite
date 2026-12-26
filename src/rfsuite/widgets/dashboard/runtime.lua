@@ -4291,7 +4291,7 @@ readTelemetry = function(state, audioState)
   end
   setField("governor", roundInt(getSensor("governor") or state.governor, state.governor or 0))
   -- The rescue state (rotorflight-firmware flight/rescue.h, 0 = off), for lib/audio.lua. The
-  -- last reading, taken at most TELEMETRY_READ_SECONDS (0.5 s) ago because this runs only when
+  -- last reading, taken at most TELEMETRY_READ_SECONDS (0.5 s), and one call on the ground, ago because this runs only when
   -- a read is due, and nil while nothing answers. Assigned rather than set through setField,
   -- which never clears: the announcement speaks on a change between two readings, so neither a
   -- value held over from the last connection nor a 0 standing in for a sensor not found yet
@@ -4531,7 +4531,7 @@ readTelemetry = function(state, audioState)
   end
 
   -- The skipped-frame counter, for the telemetry dropouts alert in lib/audio.lua: the last
-  -- reading, taken at most TELEMETRY_READ_SECONDS (0.5 s) ago because this runs only when a read
+  -- reading, taken at most TELEMETRY_READ_SECONDS (0.5 s), and one call on the ground, ago because this runs only when a read
   -- is due, or nil while nothing answers. Assigned rather than set through setField, because
   -- nothing draws it and a reading must not mark the telemetry as changed. Read only while that
   -- alert is on (`dropoutsWanted`, set by lib/audio.lua), so a radio that never switches it on pays
@@ -5310,8 +5310,8 @@ function Runtime.new(zone, options)
     -- one finds a gap of seconds, but the next one follows a tick later again. Without it that call
     -- would read and run the announcements together -- after a connect the dashboard took only once
     -- a hosted tool was closed, with the first sensor searches on top. What that tick puts off is
-    -- owed: where another build follows it, the first tick after that one runs it beside whatever it
-    -- reads, as every tick did before, rather than putting it off a second time. The flag below
+    -- owed: where another build follows it, the first tick after that one runs it, rather than putting
+    -- it off a second time, and on the ground a read due there steps aside (below). The flag below
     -- stays as it was: SmartFuel's wake and the Tune Advisor capture keep their own rule.
     local owed = self._carryOwed == true
     local afterBuild = self._builtSinceTick == true and not owed and sinceLastTick >= TELEMETRY_READ_SECONDS
@@ -5330,21 +5330,20 @@ function Runtime.new(zone, options)
     -- this pass's readings from the pass before it, and whether the read below is due is what
     -- lets the record sample on this pass rather than on one that does not read. Nothing between
     -- here and the read moves the read clock, so this is the test the read itself uses -- except
-    -- on the one pass an event task takes (Events.passTaken below), where the read steps aside;
-    -- the flight record is closed by then (the disarm's first task closes it).
+    -- on a pass the read steps aside on (below). The record has taken its sample by then, on time;
+    -- the read that follows a pass later asks the sensors itself.
     local readDue = (now - (self._lastTelemetryReadAt or 0)) >= TELEMETRY_READ_SECONDS
     countSharedPass(now, readDue)
+    local passNews = MspRuntime and MspRuntime.passNews
+    local answersBefore, idBefore, answersNow, idNow, mspArmed = 0, nil, 0, nil, false
+    if passNews then answersBefore, idBefore = passNews() end
     tickMspRuntime(self, carry)
-    -- An arm or disarm task that does heavy work in its first call (the ondisarm flight log loads
-    -- its modules and writes the card) has just made that call inside the event runtime: the read
-    -- steps aside to the next call, which then finds it due, so the two never share a widget call.
-    if readDue and EventsRuntime and type(EventsRuntime.passTaken) == "function" and EventsRuntime.passTaken() then
-      readDue = false
-      if self._traceOn then
-        Log.emitf("rfsuite.widget", "trace", "telemetry read steps aside: an event task took this call")
-      end
-    end
-    
+    if passNews then answersNow, idNow, mspArmed = passNews() end
+    -- Whether this call has handed an MSP answer to whoever asked for it, and whether it was the flight controller's id.
+    local answered = answersNow ~= answersBefore
+    local idTaken = idBefore == nil and idNow ~= nil
+    local wasArmed = self.state.armed == true
+
     local reloaded = (reloadPreferencesIfNeeded(self, false, isBackground) == true)
     self.state.zoneW = self.zone and self.zone.w or 0
     self.state.zoneH = self.zone and self.zone.h or 0
@@ -5358,12 +5357,56 @@ function Runtime.new(zone, options)
     -- Use hadInflightFlight instead of flightMode, because flightMode can jump to preflight
     -- when sensors go offline, while hadInflightFlight stays true until next session.
     local isPostflightOffline = (self.state.hadInflightFlight == true) and (self.state.rfConnected ~= true)
+
+    -- The read is the largest piece of work of a pass, and EdgeTX asks the functions of the standing scene behind
+    -- refresh() on the same instruction limit: a stop there is not caught by anything of ours and disables the
+    -- widget. So where the call already carries another large piece, the read steps aside and runs in the next one:
+    --   an event task's first call (Events.passTaken: the ondisarm flight log loads its modules and writes the card);
+    --   an MSP answer, taken in and worked off;
+    --   a theme load that has been carried off a read before, which the next call would find with a read again where
+    --   the calls are half a second or more apart;
+    --   the announcements, where they cannot be carried off the read: at such calls, and on the first tick after a
+    --   second build.
+    -- But for the event task only while the craft is disarmed and the MSP runtime reads it as that too: an arm, a disarm
+    -- and the alerts in flight are read and told as early as ever.
+    -- Never twice in a row, so the read is late by one call at most. Two calls are kept free of it whatever the call
+    -- before did: that of the event task, once per disarm, and the one that takes in who the flight controller is,
+    -- once per link. That answer follows right behind the one before it and has the model's settings read from the card.
+    -- A read made up for counts for the tick it was due in, so the ones behind it, and the record's samples, stay
+    -- where they were.
+    local readAsideBefore = self._readAside
+    self._readAside = nil
+    if readDue and not isPostflightOffline then
+      local why = nil
+      if EventsRuntime and type(EventsRuntime.passTaken) == "function" and EventsRuntime.passTaken() then
+        why = "an event task took this call"
+      elseif idTaken then
+        why = "this call took in the flight controller's id"
+      elseif not readAsideBefore and not wasArmed and not mspArmed then
+        if answered then
+          why = "this call took in an MSP answer"
+        elseif self._themeReloadPending == true or (self._themeSourcesPending and not closeTicks) then
+          why = "a theme load was carried to this call"
+        elseif self.startupComplete and not closeTicks then
+          why = "the announcements run in this call"
+        end
+      end
+      if why then
+        readDue = false
+        self._readAside = readAsideBefore or now
+        if self._traceOn then
+          Log.emitf("rfsuite.widget", "trace", "telemetry read steps aside: %s", why)
+        end
+      end
+    end
+
     local readThisPass = false
     -- Whether this tick reads, and whether the one before did: the setup of in-flight tuning keeps its dearest step off both.
     self._readTickBefore, self._readLastTick = self._readLastTick, nil
     if not isPostflightOffline then
       if readDue then
-        self._lastTelemetryReadAt = now
+        local due = readAsideBefore
+        self._lastTelemetryReadAt = due and now - due < TELEMETRY_READ_SECONDS and due or now
         self._readLastTick = true
         readThisPass = true
         if self._traceOn then
@@ -5506,6 +5549,13 @@ function Runtime.new(zone, options)
       self._cachedRenderKey = nil
       self._renderKeyCached = nil
       self._job = nil
+      -- The read has left this call to the answer that found the flight controller. The pack voltage is still taken here,
+      -- because the reset below forgets the sensors: until they are found again, a second or two, the last connection's
+      -- voltage would stand, and a cell count guessed from it would pass for this pack's.
+      if not readThisPass and Sensors and type(Sensors.getValue) == "function" then
+        local voltage = Sensors.getValue("voltage")
+        if type(voltage) == "number" then self.state.voltage = voltage end
+      end
       if Sensors and type(Sensors.reset) == "function" then
         Sensors.reset()
       end
@@ -5562,8 +5612,12 @@ function Runtime.new(zone, options)
     -- The read has been decided by now, so this is exact rather than predicted: a pass that read
     -- while logic ticks come closer together than the read interval, or as the first tick after a
     -- build (never two ticks in a row), leaves the announcements to a later tick; a close tick, a
-    -- build, then that case puts them off one tick longer than the close tick alone would.
-    local audioCarried = readThisPass and closeTicks
+    -- build, then that case puts them off one tick longer than the close tick alone would. So does a
+    -- pass that makes up for a read put off in the tick before: the announcements ran there. Not where
+    -- it has read an arm or a disarm and the next tick may be half a second away: that is told at once,
+    -- but on the first tick after a build, as before.
+    local apart = closeTicks or (readAsideBefore ~= nil and (self.state.armed == true) == wasArmed)
+    local audioCarried = readThisPass and apart
     if self.startupComplete and not audioCarried then
       processAudioEvents(self)
     elseif not self.startupComplete and not audioCarried
@@ -5645,13 +5699,15 @@ function Runtime.new(zone, options)
     -- this pass has already consumed above, has to ride on the flag. A reload is carried once: the
     -- next tick is normally not a read pass (the read runs every TELEMETRY_READ_SECONDS, the tick
     -- every LOGIC_TICK_SECONDS), but where passes come further apart than the read interval every
-    -- tick reads, and a carried reload then runs anyway rather than waiting for ever.
+    -- tick would read, and the read then steps aside for a carried reload (above). Where it cannot, armed
+    -- or right behind a read put off, the reload runs beside it rather than waiting for ever.
     --
     -- Nor does it share a pass with the read of the model's preferences that asks for it: at
     -- connect the board's UID answer brings them in inside the MSP tick above, and a model with a
     -- theme of its own then has its preferences read, the radio's theme released and the model's
     -- loaded in one widget call. Carried the same way, once, and marked as such, so that the tick it
-    -- is carried to may still carry it off a read pass.
+    -- is carried to may still carry it off a read pass. Any other MSP answer is left alone in its
+    -- call the same way, where the reload has not been carried before; the id's always, it comes once per link.
     --
     -- Nor does the post-flight reload share a pass with the disarm edge's event tasks. Those tasks
     -- run in this widget's calls, one logic tick after another (the flight log write among them),
@@ -5681,7 +5737,7 @@ function Runtime.new(zone, options)
     end
     self._edgeHoldBusy = edgeBusy or nil
     if wantReload and (edgeBusy or (readThisPass and self._themeReloadPending ~= true)
-        or (modelPrefsChanged and self._themeReloadPending == nil)) then
+        or ((modelPrefsChanged or answered) and self._themeReloadPending == nil) or idTaken) then
       if edgeBusy then
         if modelPrefsChanged and self._themeReloadPending == nil then self._themeReloadPending = "preferences" end
       else
@@ -5702,11 +5758,11 @@ function Runtime.new(zone, options)
       -- choices, readings and first snapshot on the next (finishThemeLoad). A reload that falls
       -- due before the second half has run replaces it. The second half moves off a telemetry read
       -- by the rule the announcements follow above: it waits one tick where this tick reads and the
-      -- next will not. Where every tick reads (ticks half a second or more apart) it runs beside the
-      -- read rather than wait without end.
+      -- next will not. Where every tick would read (ticks half a second or more apart) the read steps
+      -- aside for it on the ground; armed it runs beside the read rather than wait without end.
       if wantReload then
         reloadActiveTheme(self, true)
-      elseif self._themeSourcesPending and not (readThisPass and closeTicks) then
+      elseif self._themeSourcesPending and not (readThisPass and apart) then
         local config = self._themeSourcesPending
         self._themeSourcesPending = nil
         finishThemeLoad(self, config)

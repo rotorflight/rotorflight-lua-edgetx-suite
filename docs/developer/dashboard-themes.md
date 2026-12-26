@@ -179,11 +179,14 @@ work: the module is loaded on the first — with the shared modules of the new t
 readings its boxes and `sources` name are collected, with the first snapshot of them, on the next;
 where that tick reads the telemetry while ticks come closer together than the read interval, or
 reads as the first tick after a scene build (never two ticks in a row), on a later tick, and where every
-tick reads (ticks half a second or more apart) beside the read rather than wait without end. No
-scene is queued in between. A phase change within one theme loads in one tick. A reload that
-falls due in the tick that reads the telemetry, or in the one that brought the model's preferences
-in — at connect, a model with a theme of its own — is carried to the next tick; it is carried at
-most twice, so where ticks come further apart than the telemetry read it still runs beside a read.
+tick would read (ticks half a second or more apart) the read steps aside for it once, on the ground;
+armed, it runs beside the read rather than wait without end. No
+scene is queued in between. A phase change within one theme loads in one tick, too. A reload that
+falls due in the tick that reads the telemetry, or, not carried before, in one that took in an MSP
+answer, is carried to the next tick; it is carried at most twice, and once more by the answer with the
+flight controller's id, which brings the model's preferences and a theme of its own in. On the ground a reload carried off a read has the next read
+step aside for it, unless that read was put off in the tick before already; then, and armed, the two can
+still share a call where ticks come further apart than the telemetry read.
 Together these keep the largest pieces of a theme switch in widget calls of their own wherever
 ticks come closer together than the telemetry read.
 
