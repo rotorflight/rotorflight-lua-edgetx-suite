@@ -405,7 +405,8 @@ function M.build(ctx)
         end
       end,
       {
-        active = function() return not ui.inOverride end
+        active = function() return not ui.inOverride end,
+        helpText = pageText(i18n, "help_motor_override_motor", "The motor the override drives. Choose it before switching the override on; it stays the same until the override is off.")
       }
     )
   end
@@ -415,7 +416,10 @@ function M.build(ctx)
     function() return ui.inOverride end,
     function(enabled)
       requestOverride(i18n, enabled, ticket)
-    end
+    end,
+    {
+      helpText = pageText(i18n, "help_motor_override_enable", "The flight controller drives the selected motor directly, for setup and testing. The motor turns as soon as the throttle leaves zero! Switching off or leaving the page stops it.")
+    }
   )
 
   cursorY = cursorY + Controls.appendNumberField(children, x, cursorY, w,
@@ -425,6 +429,7 @@ function M.build(ctx)
       max = MAX_PERCENT,
       step = 1,
       suffix = "%",
+      helpText = pageText(i18n, "help_motor_override_throttle", "Sets the throttle output of the selected motor, in percent of full throttle. The motor turns as soon as it leaves zero; 0 % stops it."),
       active = function() return ui.inOverride end,
       get = function() return ui.percent[ui.selected] or 0 end,
       set = function(value)

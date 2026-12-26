@@ -5,8 +5,8 @@ sidebar_label: Motor Override
 
 # Motor Override
 
-Test one motor directly, for example to check its direction. Remove the blades,
-secure the model and stand clear before enabling the override.
+Test one motor directly, for example to check its direction or to teach an ESC its throttle
+range. Remove the blades, secure the model and stand clear before enabling the override.
 
 ## Where to find it
 
