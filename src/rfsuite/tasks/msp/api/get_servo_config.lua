@@ -8,6 +8,7 @@
 
 local Api = {
   command = 125, -- MSP_GET_SERVO_CONFIG
+  minimum = 16,
   simulatorResponse = { 220,5, 12,254, 244,1, 244,1, 244,1, 77,1, 0,0, 0,0 },
 }
 

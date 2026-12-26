@@ -14,7 +14,6 @@ local Palette = _G.rfsuite and _G.rfsuite.palette or (_G.rfsuite and _G.rfsuite.
 local Common = nil
 local MspRuntime = nil
 local AsyncLoadUi = nil
-local LoadingOverlay = nil
 local Controls = nil
 local t = nil
 
@@ -58,7 +57,6 @@ local function ensureDeps()
   if not Common then Common = loadModule("app/pages/settings/common.lua") end
   if not MspRuntime then MspRuntime = loadModule("tasks/msp/runtime.lua") end
   if not AsyncLoadUi then AsyncLoadUi = loadModule("app/pages/lib/async_load_ui.lua") end
-  if not LoadingOverlay then LoadingOverlay = loadModule("ui/loading_overlay.lua") end
   if not Controls then Controls = loadModule("ui/controls.lua") end
   if not t then t = Common and Common.pageT("diagnostics_fblstatus") or nil end
 end
@@ -234,17 +232,17 @@ function M.onReload()
   return true
 end
 
-function M.build(ctx)
+function M.getViewState(requestRebuild, i18n)
   ensureDeps()
-  state.requestRebuild = ctx.requestRebuild
-  state.i18n = ctx.i18n
+  state.requestRebuild = requestRebuild
+  state.i18n = i18n
+  if not state.loaded and not state.loading then requestData(i18n) end
+  if AsyncLoadUi.isTimedOut(state, nowSeconds()) then abortLoading(i18n, pageText(i18n, "loading_timeout", "Timeout")) end
+  return AsyncLoadUi.viewState(state, i18n, pageText, pageText(i18n, "loading_message", "Reading FBL status..."), requestRebuild)
+end
 
+function M.build(ctx)
   local i18n = ctx.i18n
-  
-  if not state.loaded and not state.loading then
-    requestData(i18n)
-  end
-  
   rebuildRows(i18n)
 
   local children = ctx.children
@@ -292,27 +290,6 @@ function M.build(ctx)
       filled = true
     }
   end
-
-  if state.loading and state.showLoadingOverlay then
-    if AsyncLoadUi and AsyncLoadUi.isTimedOut(state, nowSeconds()) then
-      abortLoading(i18n, pageText(i18n, "loading_timeout", "Timeout"))
-    end
-    local title = pageText(i18n, "loading_title", "Loading")
-    local message = pageText(i18n, "loading_message", "Reading FBL status...")
-    LoadingOverlay.append(children, {
-      x = x, y = y, w = ctx.w, h = ctx.h,
-      title = title, message = message, progress = state.progress
-    })
-  elseif state.errorMessage and state.errorMessage ~= "" then
-    AsyncLoadUi.appendErrorNotice(children, {
-      x = x,
-      y = y,
-      w = ctx.w,
-      h = ctx.h,
-      overlay = LoadingOverlay,
-      requestRebuild = ctx and ctx.requestRebuild
-    }, state, i18n, pageText)
-  end
 end
 
 function M.wakeup()
@@ -344,7 +321,6 @@ function M.closePage()
   Common = nil
   MspRuntime = nil
   AsyncLoadUi = nil
-  LoadingOverlay = nil
   Controls = nil
   t = nil
 end

@@ -31,6 +31,10 @@ model, its script stopped, or a tool open inside it -- the service widget resume
 With a tool open inside the dashboard, the tool and the service widget then both drive the
 runtimes, and before the dashboard's first mark both can run for a pass.
 
+When either widget drives the background work, it also advances an unfinished save pipeline
+after the MSP tick and before the events wakeup and second queue pump. The service widget loads
+the pipeline only when it has a run, a notice that clears itself, or outstanding queue cleanup.
+
 If a radio runs neither widget and the tool is closed, no connect chain runs and no flight is
 recorded. Custom telemetry can still be decoded: the background function script
 `SCRIPTS/FUNCTIONS/rfsbg.lua`, when the model runs it, loads `telemetry_bg/drain.lua` and

@@ -39,7 +39,7 @@ The three switches have inline help. The page's **?** explains the numeric rows 
 
 ## Saving
 
-Save writes the whole rescue profile, commits it once to EEPROM, and reports success only once the flight controller has stored the values; a failed write or commit is reported, and a successful save re-reads the profile without a reboot. A profile change after the page was read refuses Save until the active profile is read with Reload, or the original profile is selected again. A profile switch the radio sees between pressing Save and the first write going out stops the save before anything is written.
+Save requires a complete read of the active rescue profile. The flight controller confirms its active PID profile before the write and again before the written values are verified. The record is committed to EEPROM only if both profile checks and the record comparison succeed, including when the write reply was lost. A successful save refreshes the profile without a reboot. A profile change after the page was read refuses Save until the active profile is read with Reload, or the original profile is selected again.
 
 ## Related
 

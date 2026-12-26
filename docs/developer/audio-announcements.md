@@ -17,7 +17,7 @@ both locales, and the WAV file. This page is the checklist for all four.
 
 | Caller | When |
 | --- | --- |
-| `widgets/dashboard/runtime.lua`, `processAudioEvents` | every logic tick while `startupComplete`, except a tick that runs the telemetry read while logic ticks come closer together than the read interval: that call is made on the next tick instead (#439) |
+| `widgets/dashboard/runtime.lua`, `processAudioEvents` | every logic tick while `startupComplete`, except a tick that runs the telemetry read while logic ticks come closer together than the read interval, or that runs it as the first logic tick after a scene build (never two ticks in a row): that call then comes on a later tick (#439). A close tick, a build and then such a tick put it off one tick longer than the close tick alone |
 | `ui/home.lua`, the audio block | every 200 ms while the tool has a connection |
 
 `self` carries `audioState` (the engine's own memory), `preferences` (the radio's settings) and
@@ -44,9 +44,12 @@ A radio that never switches the announcement on then pays nothing for it. The fi
 is switched on reads nothing yet; the reading arrives one pass later.
 
 `Audio.process` throttles itself to 0.25–0.60 s depending on the screen height, so it is cheap to
-call and you do not need a throttle of your own. Under the widget a call that would share a pass
-with the telemetry read waits one logic tick (0.1 s), so two passes can be that much further apart
-than the throttle says, and an announcement can come one tick later than it otherwise would.
+call and you do not need a throttle of your own. Under the widget, in the cases the table above
+names, a call that would share a pass with the telemetry read is left to a later logic tick:
+usually the next one (0.1 s), but around a scene build it can wait for the first tick after the
+build is drawn, which may be seconds later. In every other case it runs beside the read. So two
+calls can be further apart than the throttle says, and an announcement can come later than it
+otherwise would.
 What you do need is a re-alert interval: every repeating alert in the file uses **10 seconds**,
 kept in `audioState.lastAlertAt.<key>`.
 

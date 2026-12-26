@@ -13,44 +13,28 @@ local Palette = _G.rfsuite and _G.rfsuite.palette or (_G.rfsuite and _G.rfsuite.
 
 local Controls = nil
 local Common = nil
-local MspRuntime = nil
-local Srxl2EscConfigApi = nil
-local LoadingOverlay = nil
-local SavePipeline = nil
 local Log = nil
+local Reader = nil
 local t = nil
 
-local PAGE_ID = "setup_esc_motors_srxl2"
 local LOG_TAG = "rfsuite.srxl2_esc"
 
-local function newRuntime()
-  return {
-    readPending = false,
-    requestRebuild = nil
-  }
-end
-
 local ui = {
-  loaded = false,
   dirty = false,
   loading = false,
   progress = 0,
   -- What the board answered. `throttle_rate_hz` is never edited: it goes back unchanged.
-  config = nil,
-  readFailed = false,
-  unsupported = false,
-  runtime = newRuntime()
+  config = {},
+  runtime = {}
 }
 
 local function ensureDeps()
   if not Common then Common = loadModule("app/pages/settings/common.lua") end
   if not Controls then Controls = loadModule("ui/controls.lua") end
-  if not MspRuntime then MspRuntime = loadModule("tasks/msp/runtime.lua") end
-  if not Srxl2EscConfigApi then Srxl2EscConfigApi = loadModule("tasks/msp/api/srxl2_esc_config.lua") end
-  if not LoadingOverlay then LoadingOverlay = loadModule("ui/loading_overlay.lua") end
+  if not Reader then Reader = (_G.rfsuite.require or loadModule)("lib/settings_core/record_reader.lua") end
   if not t then t = Common and Common.pageT("setup_esc_motors") or nil end
   if Log == nil then Log = (_G.rfsuite and _G.rfsuite.require or loadModule)("lib/log.lua") or false end
-  if type(ui.runtime) ~= "table" then ui.runtime = newRuntime() end
+  if type(ui.runtime) ~= "table" then ui.runtime = {} end
 end
 
 -- Formats only when the level passes (Log.emitf), so the lines cost nothing at the default level.
@@ -85,132 +69,26 @@ local function motor2Step(channel)
   return MOTOR2_OFF_STEP
 end
 
--- `unsupported` only for an error reply: that is how a firmware without the message, or built
--- without the SRXL2 ESC driver, answers it. A timeout, a cleared request or a reply this page
--- cannot decode says nothing about the firmware and is shown as a failed read.
-local function finishRead(config, unsupported)
-  if config then
-    logf("debug", "read: throttle_rate_hz=%s telem_interval_frames=%s motor2_channel=%s",
-      tostring(config.throttle_rate_hz), tostring(config.telem_interval_frames), tostring(config.motor2_channel))
+-- A firmware without the message, or built without the SRXL2 ESC driver, answers it with an error: then the page says so.
+-- A timeout, or a reply that cannot be decoded, says nothing about the firmware and is shown as a failed read.
+local RECORD = {
+  key = "setup_esc_motors_srxl2",
+  pageId = "setup_esc_motors_srxl2",
+  reads = { { api = "srxl2_esc_config", refused = "unsupported" } },
+  apply = function(_, records)
+    local config = records.srxl2_esc_config
+    if config == "unsupported" then return false, config end
     if config.motor2_channel ~= 0 and motor2Step(config.motor2_channel) == MOTOR2_OFF_STEP then
       logf("warn", "read: motor2_channel=%s is outside 2..32, so off; shown as Off", tostring(config.motor2_channel))
     end
-  elseif unsupported then
-    logf("info", "read: the firmware does not offer MSP2_GET_SRXL2_ESC_CONFIG (error reply)")
-  end
-  ui.runtime.readPending = false
-  ui.loading = false
-  ui.config = config
-  ui.readFailed = config == nil
-  ui.unsupported = config == nil and unsupported == true
-  if config then
-    ui.dirty = false
-    ui.progress = 100
-  end
-  requestRebuild()
-end
-
-local function queueRead()
-  if ui.runtime.readPending then
-    logf("trace", "read: already pending, not queued again")
-    return false
-  end
-  local mspState = MspRuntime and type(MspRuntime.getState) == "function" and MspRuntime.getState()
-  local queue = mspState and mspState.queue
-  if not Srxl2EscConfigApi or not queue or type(queue.add) ~= "function" then
-    logf("warn", "read: no MSP queue or module (api=%s queue=%s)", tostring(Srxl2EscConfigApi ~= nil), tostring(queue ~= nil))
-    return false
-  end
-  logf("trace", "read: queue MSP2_GET_SRXL2_ESC_CONFIG")
-
-  ui.runtime.readPending = true
-  ui.loading = true
-  ui.progress = 0
-  ui.readFailed = false
-  ui.unsupported = false
-  requestRebuild()
-
-  queue:add({
-    command = Srxl2EscConfigApi.command,
-    simulatorResponse = Srxl2EscConfigApi.simulatorResponse,
-    -- A firmware without the message answers with the MSP error flag. That is an answer, not a
-    -- lost reply, so the first one completes the read (the queue marks it `__errorReply`)
-    -- instead of being sent again until the retries run out.
-    completeOnErrorReplyAttempt = 1,
-    processReply = function(msg, buf)
-      if msg and msg.__errorReply then
-        finishRead(nil, true)
-        return
-      end
-      local config = Srxl2EscConfigApi.parse(buf)
-      if not config then
-        logf("warn", "read: reply not decoded (len=%d version=%s)", type(buf) == "table" and #buf or -1,
-          tostring(type(buf) == "table" and buf[1] or nil))
-      end
-      finishRead(config)
-    end,
-    errorHandler = function(_, reason)
-      logf(reason == "refused" and "info" or "warn", "read: given up (%s)", tostring(reason))
-      finishRead(nil, reason == "refused")
-    end
-  })
-  return true
-end
-
-local function queueWrite()
-  if not SavePipeline then SavePipeline = loadModule("tasks/msp/save_pipeline.lua") end
-  if not SavePipeline or not Srxl2EscConfigApi then
-    logf("warn", "save: save pipeline or module unavailable")
-    return false, "msp_runtime_unavailable"
-  end
-
-  logf("debug", "save: throttle_rate_hz=%s (as read) telem_interval_frames=%s motor2_channel=%s, then reboot",
-    tostring(ui.config.throttle_rate_hz), tostring(ui.config.telem_interval_frames), tostring(ui.config.motor2_channel))
-  return SavePipeline.start({
-    pageId = PAGE_ID,
-    steps = {
-      {
-        label = "MSP2_SET_SRXL2_ESC_CONFIG",
-        command = Srxl2EscConfigApi.writeCommand,
-        payload = Srxl2EscConfigApi.buildWritePayload(ui.config)
-      }
-    },
-    -- The ESC driver reads these settings at boot only, and latches the motor 2 channel there.
-    reboot = true,
-    onSaved = function()
-      logf("info", "save: stored, the flight controller reboots")
-      ui.dirty = false
-    end,
-    onDone = function(result)
-      if result.status ~= "done" then
-        logf("warn", "save: ended %s", tostring(result.status))
-        ui.dirty = true
-      end
-      requestRebuild()
-    end
-  })
-end
-
-local function ensureLoaded()
-  if ui.loaded then return end
-  -- A save whose overlay was dismissed finished without a screen. Its outcome was held back
-  -- rather than raised over whatever page the user went to; claim it now that this one is open.
-  if not SavePipeline then SavePipeline = loadModule("tasks/msp/save_pipeline.lua") end
-  if SavePipeline and type(SavePipeline.takeResult) == "function" then
-    SavePipeline.takeResult(PAGE_ID)
-  end
-  ui.loaded = true
-  ui.dirty = false
-  ui.config = nil
-  queueRead()
-end
+    return config
+  end,
+}
 
 function M.wakeup(ctx)
   ensureDeps()
-  ensureLoaded()
-  if type(ctx) == "table" and type(ctx.requestRebuild) == "function" then
-    ui.runtime.requestRebuild = ctx.requestRebuild
-  end
+  if not Reader then return end
+  Reader.wakeup(ui, RECORD, ctx and ctx.requestRebuild)
 end
 
 function M.getHeaderActions()
@@ -232,25 +110,17 @@ local function offOrNumber(offText, first)
   end
 end
 
-function M.build(ctx)
+function M.getViewState(requestRebuild, i18n)
   ensureDeps()
-  ensureLoaded()
+  if not Reader then return "loading", 0 end
+  return Reader.view(ui, RECORD, requestRebuild, pageText(i18n, "loading_srxl2", "Loading SRXL2 ESC settings..."), pageText(i18n, "title_srxl2", "SRXL2 ESC"))
+end
 
-  ui.runtime.requestRebuild = ctx and ctx.requestRebuild or nil
-
+function M.build(ctx)
+  if not Common or not Controls then return end
   local children = ctx.children
   local x, y, w, h = ctx.x, ctx.y, ctx.w, ctx.h
   local i18n = ctx.i18n
-
-  if ui.loading then
-    LoadingOverlay.append(children, {
-      x = x, y = y, w = w, h = h,
-      title = "@i18n(app.loading)@",
-      message = pageText(i18n, "loading_srxl2", "Loading SRXL2 ESC settings..."),
-      progress = ui.progress / 100
-    })
-    return
-  end
 
   local title = pageText(i18n, "title_srxl2", "SRXL2 ESC")
 
@@ -260,21 +130,22 @@ function M.build(ctx)
     cursorY = cursorY + (Controls.STATIC_SECTION_H or 50)
   end
 
-  if ui.unsupported or not ui.config then
+  if ui.runtime.nothingToSave then
     cursorY = cursorY + 10
-    if ui.unsupported then
-      children[#children + 1] = {
-        type = "label",
-        x = x + 10, y = cursorY, w = w - 20,
-        text = pageText(i18n, "srxl2_unsupported",
-          "This flight controller firmware does not offer the SRXL2 ESC settings."),
-        color = Palette.text,
-        font = SMLSIZE
-      }
-    else
-      Common.appendReadFailedNotice(children, x, cursorY, w)
-    end
+    children[#children + 1] = {
+      type = "label",
+      x = x + 10, y = cursorY, w = w - 20,
+      text = pageText(i18n, "srxl2_unsupported",
+        "This flight controller firmware does not offer the SRXL2 ESC settings."),
+      color = Palette.text,
+      font = SMLSIZE
+    }
     return
+  end
+
+  local config, visit, token = ui.config, ui.runtime, ui.runtime.readToken
+  local function canEdit()
+    return Reader ~= nil and Reader.canEdit(ui, RECORD, visit, token)
   end
 
   -- A row's ? opens its line in the tool's help view, titled with the row's label.
@@ -287,7 +158,7 @@ function M.build(ctx)
   -- unsaved notice is drawn once the editor has closed, and only when it is not on screen yet.
   local noticeShown = ui.dirty
   local function afterEdit()
-    if ui.dirty and not noticeShown then
+    if canEdit() and ui.dirty and not noticeShown then
       logf("trace", "edit closed: rebuild for the unsaved notice")
       requestRebuild()
     end
@@ -303,9 +174,10 @@ function M.build(ctx)
     max = 255,
     display = offOrNumber(offText),
     edited = afterEdit,
-    get = function() return ui.config.telem_interval_frames end,
+    get = function() return config.telem_interval_frames end,
     set = function(v)
-      ui.config.telem_interval_frames = tonumber(v) or 0
+      if not canEdit() then return end
+      config.telem_interval_frames = tonumber(v) or 0
       ui.dirty = true
     end
   })
@@ -320,12 +192,13 @@ function M.build(ctx)
     max = MOTOR2_LAST,
     display = offOrNumber(offText, MOTOR2_FIRST),
     edited = afterEdit,
-    get = function() return motor2Step(ui.config.motor2_channel) end,
+    get = function() return motor2Step(config.motor2_channel) end,
     set = function(v)
+      if not canEdit() then return end
       local step = motor2Step(v)
       local channel = (step == MOTOR2_OFF_STEP) and 0 or step
-      logf("trace", "edit: motor2_channel %s -> %s", tostring(ui.config.motor2_channel), tostring(channel))
-      ui.config.motor2_channel = channel
+      logf("trace", "edit: motor2_channel %s -> %s", tostring(config.motor2_channel), tostring(channel))
+      config.motor2_channel = channel
       ui.dirty = true
     end
   })
@@ -344,40 +217,23 @@ end
 -- Save waits for the visit's read: until it has answered there is nothing of the board's to
 -- write back. A failed or refused read is refused in onSave, with the reason.
 function M.canSave()
-  return not (ui.runtime and ui.runtime.readPending)
+  if not Reader then return false end
+  local ready, why = Reader.canSave(ui, RECORD)
+  if why == "unsupported" then
+    why = pageText(nil, "srxl2_unsupported", "This flight controller firmware does not offer the SRXL2 ESC settings.")
+  end
+  return ready, why
 end
 
-function M.onSave(ctx)
-  local i18n = ctx and ctx.i18n
-  if not ui.config then
-    logf("info", "save: refused, nothing read (unsupported=%s)", tostring(ui.unsupported))
-    if ctx and type(ctx.reportSave) == "function" then
-      local message = "@i18n(app.read_failed)@"
-      if ui.unsupported then
-        message = pageText(i18n, "srxl2_unsupported",
-          "This flight controller firmware does not offer the SRXL2 ESC settings.")
-      end
-      ctx.reportSave({ title = pageText(i18n, "save_error_title", "Error"), message = message })
-    end
-    return false
-  end
-
-  local ok, err = queueWrite()
-  if not ok then
-    if ctx and type(ctx.reportSave) == "function" then
-      ctx.reportSave({
-        title = pageText(i18n, "save_error_title", "Error"),
-        message = tostring(err or "MSP write failed")
-      })
-    end
-    return false
-  end
-  return true
+function M.onSave()
+  local ready, why = M.canSave()
+  if not ready then return false, why or "loaded_data_missing" end
+  -- The ESC driver reads these settings at boot only, and latches the motor 2 channel there.
+  return Reader.saveRecord(ui, RECORD, nil, true)
 end
 
 function M.onReload()
-  ui.dirty = false
-  queueRead()
+  Reader.reload(ui, RECORD)
   return true
 end
 
@@ -400,18 +256,16 @@ function M.onClose()
       resetLoaded = true,
       resetDirty = true
     })
+  else
+    ui.runtime = nil
+    ui.dirty = false
   end
-  ui.config = nil
-  ui.readFailed = false
-  ui.unsupported = false
+  ui.config = {}
   ui.loading = false
   Controls = nil
   Common = nil
-  MspRuntime = nil
-  Srxl2EscConfigApi = nil
-  LoadingOverlay = nil
-  SavePipeline = nil
   Log = nil
+  Reader = nil
   t = nil
 end
 

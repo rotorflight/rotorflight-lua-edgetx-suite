@@ -1,0 +1,5 @@
+{
+  "id": "profile-read-sequences",
+  "name": "Complete profile read chains and optional Governor fallback",
+  "commands": ["lua5.3 bin/settings/verify_profile_sequences.lua"]
+}

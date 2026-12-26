@@ -1,0 +1,7 @@
+{
+  "id": "two-store-saves-unread",
+  "name": "Saves into two stores refuse while the radio settings are unread",
+  "commands": [
+    "lua5.3 bin/settings/verify_two_store_saves_unread.lua"
+  ]
+}

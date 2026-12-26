@@ -578,6 +578,9 @@ do
 -- A second dashboard on another screen page still does, from its background pass, and that is
 -- harmless: every phase of wakeup() advances on a reply, a deadline or a one-time transition, so a
 -- call from a second instance soon after the tool's own finds nothing new to do.
+--
+-- The module is let go when the last of it is done (SavePipeline.release), so it does not stay in memory
+-- for the flight.
 local SavePipeline = nil
 
 local function driveLeftSave()
@@ -586,7 +589,8 @@ local function driveLeftSave()
   if type(shared) ~= "table" then return end
   -- A successful outcome that clears itself is driven too: left standing, it would be drawn by the
   -- tool's first build at its next open, before the tool's own wakeup could clear it.
-  if shared.run == nil and not (type(shared.outcome) == "table" and shared.outcome.clearAt) then
+  if shared.run == nil and shared.waiting == nil and shared.owedClear == nil
+      and not (type(shared.outcome) == "table" and shared.outcome.clearAt) then
     return
   end
   if not SavePipeline then
@@ -598,6 +602,7 @@ local function driveLeftSave()
       utils.lastSaveError = saveErr
       widgetLog(nil, "save pipeline raised: " .. tostring(saveErr), "warn")
     end
+    if saveOk and SavePipeline.release() then SavePipeline = nil end
   end
 end
 
@@ -2021,7 +2026,11 @@ local function batteryPickLoadStep(self)
   -- The reply writes into THIS table rather than into whatever `state.batteryPick` is by the
   -- time it arrives: a reply that outlives its connection then lands in a table nothing reads,
   -- instead of reporting the previous board's profile as the new one's.
-  BatteryPick.readProfile(function(index0) pick.boardProfile = index0 end)
+  BatteryPick.readProfile(function(index0, evidence)
+    pick.boardProfileIdentity = nil
+    pick.boardProfile = index0
+    pick.boardProfileIdentity = evidence
+  end)
 
   -- The registry is read whole off the card; GEMINI.md asks for an explicit collect after that.
   collectgarbage("collect")
@@ -2046,173 +2055,47 @@ end
 --- record the pack. The board comes first and the card after its answer, so a pick whose write fails
 --- records nothing. A lost answer does not say what the board did: it may have taken the profile while
 --- the pack before stands, until the next connection reads the board again or a pick moves it.
-local function batteryPickApplyStep(self)
-  if self._traceOn then Log.emitf("rfsuite.widget.view", "trace", "battery pick: applying") end
+local function releaseBatteryPickChoice(self)
+  local session = _G.rfsuite.session
+  local record = session and session.flightlog
   local pick = self.state.batteryPick
-  local BatteryPick = requireModule("lib/battery_pick.lua")
-  if type(BatteryPick) ~= "table" then
-    self._batteryPickRequest, self._batteryPickWritten = nil, nil
+  if type(record) == "table" and (record.pendingSelection == self._batteryPickChoice
+      or record.pendingSelection == pick.selectionRequest) then record.pendingSelection = nil end
+  self._batteryPickChoice = nil
+  pick.selectionRequest = nil
+end
+
+local function batteryPickApplyStep(self)
+  local pick = self.state.batteryPick
+  local outstanding = self._batteryPickWritten or pick.writing
+  local step = outstanding and outstanding.apply
+  if not step then
+    local Apply = requireModule("widgets/dashboard/battery_pick_apply.lua")
+    if type(_G.rfsuite.clearModule) == "function" then _G.rfsuite.clearModule("widgets/dashboard/battery_pick_apply.lua") end
+    step = Apply and Apply.step
+  end
+  if type(step) ~= "function" then
+    local press = self._batteryPickPress
+    self._batteryPickRequest, self._batteryPickWritten, self._batteryPickPress = nil, nil, nil
+    pick.applied = "refused:unavailable"
+    releaseBatteryPickChoice(self)
+    if press then press.report("failed") end
     return true
   end
-  local session = type(_G) == "table" and _G.rfsuite and _G.rfsuite.session or nil
-
-  local function armed()
-    return self.state.armed == true or (type(BatteryPick.armedOnLink) == "function" and BatteryPick.armedOnLink())
+  local done = step(self, requireModule, widgetLog, batteryPickEntry, viewsModule, Log)
+  if done and not self._batteryPickRequest and not self._batteryPickWritten and not pick.writing then
+    releaseBatteryPickChoice(self)
   end
+  return done
+end
 
-  -- Answers whether the store refused the pack. With no model store yet it is kept for this connection,
-  -- as it always was, and that is no refusal.
-  local function record(id)
-    local stored, why = BatteryPick.select(session, id)
-    self._batteryPickPicked = true
-    pick.pending = false
-    pick.selectedId = id
-    pick.applied = nil
-    local entry = batteryPickEntry(pick, id)
-    pick.selectedName = entry and entry.name or nil
-    return stored == false and why ~= "nostore"
-  end
-
-  -- A press that stayed up for an answer it now has: say so, and close what it left up.
-  local function settled(press)
-    if press == nil then return end
-    press.report("ok")
-    local Views = viewsModule()
-    if Views then Views.finish(self, press.visit, press.top) end
-  end
-  -- A write still out that a later answer replaces: its reply records nothing, so its press is told now.
-  local function supersede()
-    local out = pick.writing
-    pick.writing = nil
-    if out ~= nil and out.press ~= nil then out.press.report("failed") end
-  end
-
-  -- The board has answered a pick's write. The pilot may have closed the picker since: the profile
-  -- has arrived all the same, so the pack is recorded, and only a picker still up is closed.
-  local written = self._batteryPickWritten
-  if written ~= nil then
-    -- Taken: an answer that comes again from here on is that of a pick that is over, and records nothing.
-    pick.writing = nil
-    self._batteryPickWritten = nil
-    pick.boardProfile = written.target
-    -- Armed since the answer: a pack recorded now would be written against the flight in progress.
-    if armed() then
-      widgetLog(self, "battery pick not recorded: the model armed before the answer was taken", "warn")
-      pick.applied = "refused:armed"
-      if written.press ~= nil then written.press.report("failed") end
-      return true
+local function batteryProfileReplyStep(self)
+  local ticket = self._batteryProfileWrite
+  if ticket then
+    local BatteryPick = requireModule("lib/battery_pick.lua")
+    if BatteryPick and BatteryPick.profileResultReady(ticket) then
+      ticket.answer(ticket.result and ticket.result.saved == true or false)
     end
-    if record(written.id) then
-      -- In the session for this connection, not on the card: said, as the board has moved.
-      widgetLog(self, "battery pick not stored on the card", "warn")
-      pick.applied = "written:not stored"
-      if written.press ~= nil then written.press.report("failed") end
-      return true
-    end
-    pick.applied = "written"
-    settled(written.press)
-    return true
-  end
-
-  local request = self._batteryPickRequest
-  self._batteryPickRequest = nil
-  -- `false` is the "no battery" answer; nil would be indistinguishable from no request at all.
-  if request == nil then return true end
-  local press = self._batteryPickPress
-  self._batteryPickPress = nil
-  -- The pilot's latest answer stands: the answer to a write still out for an earlier one records nothing.
-  supersede()
-
-  -- Refused while armed, here as well as by hiding BATTERY: a picker that was already open when
-  -- the model armed, or a caller of rfsuite.batteryPick, still arrives at this step, and a pack
-  -- recorded now would be written against the flight in progress.
-  if armed() then
-    widgetLog(self, "battery pick refused: the model is armed", "warn")
-    pick.applied = "refused:armed"
-    if press ~= nil then press.report("failed") end
-    return true
-  end
-  -- Normalised here, before the candidate lookup below, and not only inside select(): an id
-  -- handed in as a number would otherwise be recorded and still match no candidate, so the
-  -- pack's profile would never be written. `false` and "" both come back as nil.
-  local id = BatteryPick.normalizeId(request)
-  local entry = batteryPickEntry(pick, id)
-
-  local _, setsProfile = BatteryPick.settings(self.preferences)
-  -- A press left up that needed no write after all: told as the card answered, as a written one is.
-  local function recorded()
-    if record(id) then
-      widgetLog(self, "battery pick not stored on the card", "warn")
-      pick.applied = "not stored"
-      if press ~= nil then press.report("failed") end
-      return false
-    end
-    return true
-  end
-  if entry == nil or setsProfile ~= true then
-    if recorded() then settled(press) end
-    return true
-  end
-
-  -- Resolved again here rather than reused from the load: the board's battery configuration
-  -- may have arrived in between, and that is what turns a `cap=` into a profile.
-  local target = BatteryPick.targetProfile(entry, self.state.battery_config)
-  entry.targetProfile = target
-  -- Where the board has answered and is already on that profile, nothing is sent. Where it has
-  -- NOT answered, the write goes out all the same: it is idempotent, and refusing it would lose
-  -- the feature entirely on a board whose profile read never came back. The picker offers no pack
-  -- without a profile; the other route here, rfsuite.batteryPick, records it and sends nothing.
-  if target == nil or (pick.boardProfile ~= nil and target == pick.boardProfile) then
-    if recorded() then
-      pick.applied = "skipped"
-      settled(press)
-    end
-    return true
-  end
-
-  -- After the landing of a flight with a link loss the flight controller has not answered yet who it is: nothing is
-  -- written before, as from the menus (updateConnectionState).
-  if self.writesHeld == true then
-    widgetLog(self, "battery pick refused: the flight controller has not answered yet", "warn")
-    pick.applied = "refused:not ready"
-    if press ~= nil then press.report("failed") end
-    return true
-  end
-
-  -- The reply is handled outside the job pass, so the card write waits for the next one, and that
-  -- runs while the widget is on screen. A reply that outlives its connection, or one to a write a
-  -- later pick has replaced, records nothing: each write is its own table, as the same pack can be
-  -- picked twice.
-  local write = { press = press }
-  pick.writing = write
-  local config = self.state.battery_config
-  local link = type(config) == "table" and config.link or nil
-  local queued, why = BatteryPick.applyProfile(target, { reason = "battery pick", link = link, answer = function(ok)
-    if self.state.batteryPick ~= pick or pick.writing ~= write then
-      widgetLog(self, "battery pick answer ignored: the pick was replaced", "debug")
-      return
-    end
-    -- Let go of last: where this is stopped in between, it is called once more and has to come through then.
-    if ok then
-      widgetLog(self, "battery pick: profile " .. tostring(target) .. " written", "debug")
-      self._batteryPickWritten = { id = id, target = target, press = press }
-    else
-      widgetLog(self, "battery pick not recorded: the profile write was given up", "warn")
-      pick.applied = "failed"
-      if press ~= nil then press.report("failed") end
-    end
-    pick.writing = nil
-  end })
-  -- A queued write can still be dropped, so the board's answer from the load no longer says which
-  -- profile it is on. Forgotten rather than set to the target: the next pick then always writes.
-  if queued then
-    pick.applied = "queued"
-    pick.boardProfile = nil
-  else
-    pick.writing = nil
-    widgetLog(self, "battery pick: the profile write was refused: " .. tostring(why), "warn")
-    pick.applied = "refused:" .. tostring(why)
-    if press ~= nil then press.report("failed") end
   end
   return true
 end
@@ -2611,6 +2494,33 @@ reloadPreferencesIfNeeded = function(self, force, isBackground)
     else
       logGv("reloadPreferencesIfNeeded: fstat unavailable")
     end
+
+    -- Settings read where no file was found are read again once, when the card starts listing the
+    -- radio's file (or the former one) with content; a file listed empty is the card's answer.
+    -- Settings marked as not read (lib/preferences.lua) are not read again on their own: that would be
+    -- a reload and a theme rebuild at every look for as long as the card does not give the file. They
+    -- are read again when the radio's file changes -- a save of the radio's settings in the tool; a save
+    -- of a model's settings alone usually reads only that model's file -- or when the widget starts again; until
+    -- then their save is refused.
+    local held = self.preferences
+    if not signalReload and PreferencesModule and type(held) == "table" then
+      if held.absentAtLoad then
+        local path = preferencesFile()
+        local okStat, info = pcall(fstat, path)
+        local size = okStat and type(info) == "table" and tonumber(info.size) or 0
+        if size <= 0 then
+          local former = string.gsub(path, "%.lua$", ".ini")
+          okStat, info = pcall(fstat, former)
+          size = okStat and type(info) == "table" and tonumber(info.size) or 0
+        end
+        local listed = size > 0
+        if listed and not self._radioListed then
+          signalReload = true
+          logGv("reloadPreferencesIfNeeded: the card lists the radio's file now, reading it")
+        end
+        self._radioListed = listed
+      end
+    end
   end
 
   -- A signal that names no file (the sequence file alone, a stamp that cannot say which half
@@ -2713,7 +2623,7 @@ reloadPreferencesIfNeeded = function(self, force, isBackground)
   self._cachedRenderKey = nil
   self._renderKeyCached = nil
   self.lastModelPreferences = nil
-  self.lastModelPrefsSignature = nil
+  self.lastModelDashboard = nil
   -- Clear self.modelPreferences NOW, before the disk reads below. reloadActiveTheme
   -- reads self.modelPreferences with priority over session.modelPreferences. If a
   -- CPU-limit fault fires between here and the assignment on line ~690, this nil
@@ -2753,6 +2663,14 @@ reloadPreferencesIfNeeded = function(self, force, isBackground)
   local loaded = false
 
   local prefs = doGlobal and loadPreferences() or nil
+  -- A radio file asked for and not read -- the load raised, or answered settings marked as not read
+  -- (lib/preferences.lua): the settings in hand stay, read or marked themselves, rather than give way
+  -- to such an answer; only a table without its sections takes the declared defaults it carries. The
+  -- looks below are adopted as for any reload, so the same signal does not reload again at the next look.
+  local unread = doGlobal and (type(prefs) ~= "table" or prefs.loadError ~= nil)
+  if unread and type(prefs) == "table" and type(self.preferences) == "table" and type(self.preferences.general) == "table" then
+    prefs = nil
+  end
   if type(prefs) == "table" then
     loaded = true
     self.preferences = prefs
@@ -2810,6 +2728,7 @@ reloadPreferencesIfNeeded = function(self, force, isBackground)
   end
 
   -- Adopt both the stamp and sequences together when reloading succeeds so their baselines advance synchronously.
+  if unread then logGv("reloadPreferencesIfNeeded: the radio's file was not read, the settings in hand stay") end
   if currentStamp then
     self._lastPrefsStamp = currentStamp
   else
@@ -4189,26 +4108,30 @@ end
 
 -- Everything reloadActiveTheme reads out of the per-model preferences sits under `dashboard`:
 -- resolveThemePathForState above takes `model_override` and the `model_theme_*` keys, and
--- app/pages/settings/dashboard/lib.lua's getThemeConfig takes the `cfg_<theme>_*` keys. A
--- signature over that one flat table therefore decides whether anything a rebuild would read
--- has actually changed.
-local function modelPreferencesSignature(modelPrefs)
-  if type(modelPrefs) ~= "table" then return nil end
-  local dashboard = modelPrefs.dashboard
-  if type(dashboard) ~= "table" then return "" end
-
-  local keys = {}
-  for k in pairs(dashboard) do
-    keys[#keys + 1] = k
+-- app/pages/settings/dashboard/lib.lua's getThemeConfig takes the `cfg_<theme>_*` keys. Comparing
+-- that one flat table with a copy of it therefore decides whether anything a rebuild would read
+-- has actually changed. Value by value and not as one sorted text: with three large themes on a
+-- model the sorting alone took more than half of what a pass may cost.
+local function modelDashboardMoved(self, modelPrefs)
+  local now = type(modelPrefs) == "table" and (type(modelPrefs.dashboard) == "table" and modelPrefs.dashboard or EMPTY_DASHBOARD) or nil
+  local was = self.lastModelDashboard
+  local same = (now == nil) == (was == nil)
+  if same and now then
+    local extra = 0
+    for key, value in pairs(now) do
+      if was[key] ~= value then same = false break end
+      extra = extra - 1
+    end
+    if same then
+      for _ in pairs(was) do extra = extra + 1 end
+      same = extra == 0
+    end
   end
-  table.sort(keys, function(a, b) return tostring(a) < tostring(b) end)
-
-  local parts = {}
-  for i = 1, #keys do
-    local k = keys[i]
-    parts[i] = tostring(k) .. "=" .. tostring(dashboard[k])
-  end
-  return table.concat(parts, "\n")
+  if same then return false end
+  local copy = now and {} or nil
+  if now then for key, value in pairs(now) do copy[key] = value end end
+  self.lastModelDashboard = copy
+  return true
 end
 
 -- The helpers of the telemetry read are local to this block, for the reason given at the MSP tick's
@@ -4720,7 +4643,16 @@ local stateCompatMeta = {
 function Runtime.new(zone, options)
   local dashboardLib = loadDashboardLib()
   local dashboardEngine = loadDashboardEngine()
-  local prefs = loadPreferences() or {}
+  local prefs = loadPreferences()
+  if prefs == nil then
+    -- Not read: the declared defaults, marked so that no save writes them over the file. They are
+    -- read again with the next change of the files (reloadPreferencesIfNeeded) or the next start.
+    local okDefaults, marked = false, nil
+    if PreferencesModule and type(PreferencesModule.unreadDefaults) == "function" then
+      okDefaults, marked = pcall(PreferencesModule.unreadDefaults, "not read")
+    end
+    prefs = (okDefaults and type(marked) == "table") and marked or { loadError = "not read" }
+  end
   publishPreferencesToGlobal(prefs)
   local dashboard = (prefs and prefs.dashboard) or {}
 
@@ -5341,6 +5273,24 @@ function Runtime.new(zone, options)
     -- the read is decided below, so its flag is the same test on the state the previous pass left.
     -- At a link transition that can be one tick off in either direction, which moves the wake by a
     -- tick. The announcements run after the read and use the decision itself (see there).
+    --
+    -- For the announcements, and the second half of a staged theme switch, the first tick after a
+    -- scene build counts as close as well: no tick runs while a build's passes are drawn, so this
+    -- one finds a gap of seconds, but the next one follows a tick later again. Without it that call
+    -- would read and run the announcements together -- after a connect the dashboard took only once
+    -- a hosted tool was closed, with the first sensor searches on top. What that tick puts off is
+    -- owed: where another build follows it, the first tick after that one runs it beside whatever it
+    -- reads, as every tick did before, rather than putting it off a second time. The flag below
+    -- stays as it was: SmartFuel's wake and the Tune Advisor capture keep their own rule.
+    local owed = self._carryOwed == true
+    local afterBuild = self._builtSinceTick == true and not owed and sinceLastTick >= TELEMETRY_READ_SECONDS
+    local closeTicks = sinceLastTick < TELEMETRY_READ_SECONDS or afterBuild
+    if afterBuild and self._traceOn then
+      Log.emitf("rfsuite.widget", "trace", "first tick after a build, %.1f s since the last: announcements wait a tick",
+        sinceLastTick)
+    end
+    self._builtSinceTick = nil
+    self._carryOwed = afterBuild or nil
     local carry = sinceLastTick < TELEMETRY_READ_SECONDS
       and (self.state.hadInflightFlight ~= true or self.state.rfConnected == true)
       and (now - (self._lastTelemetryReadAt or 0)) >= TELEMETRY_READ_SECONDS
@@ -5483,6 +5433,7 @@ function Runtime.new(zone, options)
       -- for it, what the board answered, and whether the pilot has already been asked. A link
       -- that comes back is a fresh pack as far as anything here can tell, which is the same
       -- reading the event runtime takes when it drops the flight log's pending entry.
+      releaseBatteryPickChoice(self)
       self.state.batteryPick = newBatteryPickState()
       self._batteryPickRequest = nil
       self._batteryPickWritten = nil
@@ -5505,7 +5456,7 @@ function Runtime.new(zone, options)
       -- same settings) is correctly identified as "no change" and only a
       -- genuine model or settings change triggers a theme rebuild.
       self.lastModelPreferences = nil
-      -- self.lastModelPrefsSignature is intentionally NOT cleared here.
+      -- self.lastModelDashboard is intentionally NOT cleared here.
       self.flightMode = "preflight"
       self.theme = nil
       self.built = false
@@ -5567,12 +5518,13 @@ function Runtime.new(zone, options)
     end
 
     -- The read has been decided by now, so this is exact rather than predicted: a pass that read
-    -- while logic ticks come closer together than the read interval leaves the announcements to
-    -- the next tick. That tick either does not read (the read stamp is this pass) or comes a read
-    -- interval later, and runs them either way, so they are never put off twice in a row.
-    if self.startupComplete and not (readThisPass and sinceLastTick < TELEMETRY_READ_SECONDS) then
+    -- while logic ticks come closer together than the read interval, or as the first tick after a
+    -- build (never two ticks in a row), leaves the announcements to a later tick; a close tick, a
+    -- build, then that case puts them off one tick longer than the close tick alone would.
+    local audioCarried = readThisPass and closeTicks
+    if self.startupComplete and not audioCarried then
       processAudioEvents(self)
-    elseif not self.startupComplete and not (readThisPass and sinceLastTick < TELEMETRY_READ_SECONDS)
+    elseif not self.startupComplete and not audioCarried
       and now - (self._volumeRefreshAt or 0) >= VOLUME_REFRESH_SECONDS then
       -- Not ready, so nothing above drives the master volume, and the connection edges alone
       -- would leave it where the last of them put it. The tool may have written it since -- a
@@ -5599,12 +5551,10 @@ function Runtime.new(zone, options)
     -- page down and builds it again -- and a build shares the widget's instruction budget
     -- with the reactive-reference sweep the firmware runs after it. Compare the content the
     -- rebuild would read instead, and keep the identity test as the cheap path so the
-    -- signature is only built when the table really was replaced.
+    -- two are only compared when the table really was replaced.
     local modelPrefsChanged = false
     if modelPrefs ~= self.lastModelPreferences then
-      local signature = modelPreferencesSignature(modelPrefs)
-      modelPrefsChanged = (signature ~= self.lastModelPrefsSignature)
-      self.lastModelPrefsSignature = signature
+      modelPrefsChanged = modelDashboardMoved(self, modelPrefs)
     end
     self.lastModelPreferences = modelPrefs
 
@@ -5714,7 +5664,7 @@ function Runtime.new(zone, options)
       -- read rather than wait without end.
       if wantReload then
         reloadActiveTheme(self, true)
-      elseif self._themeSourcesPending and not (readThisPass and sinceLastTick < TELEMETRY_READ_SECONDS) then
+      elseif self._themeSourcesPending and not (readThisPass and closeTicks) then
         local config = self._themeSourcesPending
         self._themeSourcesPending = nil
         finishThemeLoad(self, config)
@@ -6024,6 +5974,9 @@ function Runtime.new(zone, options)
         if self.built then
           self._jobFaults[jobKind] = nil
           if counted then self._treeKind, self._treeKey = jobKind, self.renderKey end
+          -- No logic tick ran while it was built; the next one is told so (performBackgroundWork).
+          -- Only for a surface the state pass arms: a one-shot job draws nothing of its own.
+          if counted then self._builtSinceTick = true end
         end
         self._job = nil
       end
@@ -6477,7 +6430,14 @@ function Runtime.new(zone, options)
     if self._job == nil then
       local pick = self.state.batteryPick
       if pick.load ~= nil and pick.loaded == true then pick.load = nil end
-      if (self._batteryPickRequest ~= nil or self._batteryPickWritten ~= nil) and pick.loaded == true then
+      local menuWrite = self._batteryProfileWrite
+      local pickWrite = pick.writing
+      -- Ready terminal tickets only, so a received answer never waits for a new MSP driver.
+      local BatteryPick = (menuWrite or pickWrite) and requireModule("lib/battery_pick.lua") or nil
+      if menuWrite and BatteryPick and BatteryPick.profileResultReady(menuWrite) then
+        self._job = { kind = "battery_profile_reply", oneShot = true, step = batteryProfileReplyStep }
+      elseif (self._batteryPickRequest ~= nil or self._batteryPickWritten ~= nil
+          or (pickWrite and BatteryPick and BatteryPick.profileResultReady(pickWrite))) and pick.loaded == true then
         -- The pick saves the model's store, and the save moves the reload request so that the
         -- tool and every other widget read the store again. This dashboard already holds what
         -- the pick writes -- the session's table, which it reads from -- so where the files stand
@@ -6580,6 +6540,8 @@ function Runtime.new(zone, options)
     _G.rfsuite = _G.rfsuite or {}
     _G.rfsuite.batteryPick = {
       select = function(id)
+        local BP = requireModule("lib/battery_pick.lua")
+        widget._batteryPickChoice = BP and BP.captureSelection(_G.rfsuite.session, id) or false
         -- `false` is "no battery" and nil is "no request"; see battery_pick_menu.lua for why
         -- this cannot be written as an `and`/`or` pair.
         if id == nil then

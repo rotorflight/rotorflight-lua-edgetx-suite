@@ -1571,6 +1571,11 @@ function M.modelOnKey(modelFile)
   return "on_" .. modelFile
 end
 
+--- The key beside it: what lib/deleted_model.lua noted when tuning was switched on.
+function M.modelGoneKey(modelFile)
+  return "gone_" .. tostring(modelFile)
+end
+
 -- The plan and the write of the radio set-up live in inflight/setup_plan.lua, loaded by the settings
 -- page while it runs one. The overlay holds this file for as long as it is on and needs neither.
 M.gateDefinition = gateDefinition

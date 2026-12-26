@@ -3,6 +3,7 @@
 
 local Api = {
   command = 119, -- MSP_BOXIDS
+  minimum = 1,
   simulatorResponse = {0, 1, 2, 53, 27, 36, 45, 13, 52, 19, 20, 26, 31, 51, 55, 56, 57},
 }
 

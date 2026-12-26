@@ -218,6 +218,7 @@ Api.simulatorResponse = {
 -- A shorter reply does not fail to parse -- the absent bytes read as 0 -- and those zeros
 -- become a write on the next save.
 local PAYLOAD_LEN = 81
+Api.minimum = PAYLOAD_LEN
 
 function Api.parse(buf)
     if type(buf) ~= "table" or #buf < PAYLOAD_LEN then return nil end

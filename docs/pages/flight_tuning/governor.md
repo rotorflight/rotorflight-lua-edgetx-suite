@@ -56,8 +56,13 @@ only in ELECTRIC and NITRO modes.
 - Changing headspeed can require the PID controller gains to be tuned again.
 - A profile switch keeps unsaved edits on screen and refuses Save until the original profile
   is selected again or Reload reads the new one.
-- A profile switch the radio sees between pressing Save and the first write going out stops the
-  save before anything is written.
+- Save requires complete governor configuration and governor profile records from the current
+  flight controller and the captured active PID profile. A profile change during a read or a
+  reply from an old visit cannot authorize a save. If the controller identifies itself after an
+  earlier read, the page reads the records again by itself while nothing is changed on it; with a
+  change on it, Reload does.
+- A profile switch between pressing Save and the first write going out stops the save before
+  anything is written. One right before the write arrives stops it before it is stored.
 - Save writes the values present when pressed, then commits them to EEPROM without a restart;
   success is reported only after the flight controller confirms storage, and the page reads
   back the values. A refused or failed save keeps the edits unsaved.
@@ -68,4 +73,4 @@ only in ELECTRIC and NITRO modes.
 - [Rotorflight governor documentation](https://doc.rotorflight.org/docs/configurator/tabs/governor)
 - [Rotorflight governor profile settings](https://doc.rotorflight.org/docs/configurator/tabs/governor#governor-profile-settings)
 
-*Documented against RFSuite 0.2.1.*
+*Documented against RFSuite 0.3.1.*

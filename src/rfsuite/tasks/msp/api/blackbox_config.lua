@@ -3,6 +3,11 @@
 
 local Api = {
   command = 80, -- MSP_BLACKBOX_CONFIG
+  minimum = 13,
+  -- While it logs, or erases its flash, the flight controller acknowledges the write and keeps what it has (msp.c,
+  -- blackboxMayEditConfig). The reply is the write behind one leading byte.
+  readsBack = true,
+  readSkip = 1,
   writeCommand = 81, -- MSP_SET_BLACKBOX_CONFIG
   simulatorResponse = {
     1,          -- blackbox_supported
