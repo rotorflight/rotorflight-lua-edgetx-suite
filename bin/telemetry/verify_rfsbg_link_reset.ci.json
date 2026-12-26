@@ -1,0 +1,7 @@
+{
+  "id": "telemetry-rfsbg-link-reset",
+  "name": "Background decoder script starts afresh after a lost link",
+  "commands": [
+    "lua5.3 bin/telemetry/verify_rfsbg_link_reset.lua"
+  ]
+}

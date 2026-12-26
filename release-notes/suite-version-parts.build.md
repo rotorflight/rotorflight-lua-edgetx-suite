@@ -1,0 +1,1 @@
+- **A suite release between two Rotorflight releases can carry a fourth version number, and a release candidate shows its number (`lib/version`)**

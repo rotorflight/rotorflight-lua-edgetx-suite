@@ -3,51 +3,54 @@
   "configurator_revision": "b8f0eca5a73e8ea00a21a8122a8f7029ad705ee7",
   "semantics": "Static source templates; conditional branches and runtime repetitions are alternatives, not a session trace.",
   "inputs": {
-    "bin/wizard/source-map.json": "c4cc0185cbf9644c6750654e77d21a0f01759db0ad0a1ab9dad4c1ba490fedbe",
+    "bin/wizard/source-map.json": "58b5730de8a0129d98cab3b5d92f7d4e20d148987549165c001d84b12363521f",
     "src/rfsuite/app/pages/helicopter_setup/attitude_view.lua": "1750296f3f160c4c328b331cf34673bb803e936266f19712698dac996c6ea56a",
-    "src/rfsuite/app/pages/helicopter_setup/controller.lua": "68e1e9368d6223b6fd542d31bb504f1156c0963e7f6420454c358604e2ac5503",
+    "src/rfsuite/app/pages/helicopter_setup/controller.lua": "f9264600609326238ea2b06260f7926c707211cac445b16d08a4f36ec5aecf01",
     "src/rfsuite/app/pages/helicopter_setup/diagrams.lua": "632a4b83778b59aff2d452005be884114472e6f16ff0f8bb832743e093203a1e",
     "src/rfsuite/app/pages/helicopter_setup/elrs_link.lua": "e47da5bc1c7b542ea1e646fe933f47c77b9505898e9a0b99fd189bcbc49e95d1",
-    "src/rfsuite/app/pages/helicopter_setup/esc_link.lua": "532fdca33b26f78b2120756d80870ada8d318bf718592948564fa6e4e6099d36",
+    "src/rfsuite/app/pages/helicopter_setup/esc_link.lua": "d2d4c38cd76629ddf28f7779603cc102462880f83e059853354efdbc5fae9f3d",
+    "src/rfsuite/app/pages/helicopter_setup/esc_step.lua": "e82fe465ab7d3164b4b1587ec826b8a0438e17e99737b75fe2d720acf4d84334",
+    "src/rfsuite/app/pages/helicopter_setup/esc_telemetry.lua": "adf9139b9162709d6bb04a7e33e55e5e72c0838b48c23d08200505098fc17e97",
+    "src/rfsuite/app/pages/helicopter_setup/esc_values.lua": "2498a791adea66d9de33a983d2b1ec99378fa1ff400804bc0284617675273f2c",
     "src/rfsuite/app/pages/helicopter_setup/feedback.lua": "7ea6b28ed6ea3a70eef26eb27313caa7c319b05dbfde388af8d19dc4eda9f1ab",
-    "src/rfsuite/app/pages/helicopter_setup/forms.lua": "22830b0484f787a3379c3cb8f61caa85d0c905da109b9636fc8ad9d9844830f4",
+    "src/rfsuite/app/pages/helicopter_setup/forms.lua": "7cdcd87de4856355af35c08ee2c273597773095136db1665180598b799a893e7",
     "src/rfsuite/app/pages/helicopter_setup/help.lua": "210bc647674c7bdf88e1ac00cf623c53858bb0721623f089caa1f95465ac2c46",
     "src/rfsuite/app/pages/helicopter_setup/history.lua": "7a5378a01b8bb4ca80a7a367b7e02978fda35c7cf7f54625ae89ebf57eace9e2",
     "src/rfsuite/app/pages/helicopter_setup/history_store.lua": "4fddb757f91ab30116513d2b71938690b9f2af5ba8383aff15cd60f88d1ffbfa",
-    "src/rfsuite/app/pages/helicopter_setup/labels.lua": "855835e6d6b02aa3c472804abdab123d109e298d1a39ea8aaa92eafb927aa1ce",
+    "src/rfsuite/app/pages/helicopter_setup/labels.lua": "20d3168d96e5126782617986da87c9a7d916adb6016d30d8e591d5ae4db5e03e",
     "src/rfsuite/app/pages/helicopter_setup/math.lua": "85b924a487974a01c935334b7a7f780724db2126277697b072f48cab4695a857",
-    "src/rfsuite/app/pages/helicopter_setup/navigation.lua": "df35482f0d95fec2832140fd3459ce2ae989c55bab1755c796bf1aca74bea793",
-    "src/rfsuite/app/pages/helicopter_setup/page.lua": "df7d0656b62dc89807c8768fda7e2493355ac29101984d7c1dd3c14be31bf51d",
+    "src/rfsuite/app/pages/helicopter_setup/navigation.lua": "52fc58e53026654ea46ca288e5779a4d94df412ff0c450559a43083c56a79720",
+    "src/rfsuite/app/pages/helicopter_setup/page.lua": "d01d65e20f5d0ecf31f5e0bbea74d53019736b4d48e01e735fd5ae632cd818a4",
     "src/rfsuite/app/pages/helicopter_setup/power_cards.lua": "2ba4097e9b25d9f4b4a9c19ab692f9b11165a04d48f4a91b5e067546b615aa05",
     "src/rfsuite/app/pages/helicopter_setup/servo_grid.lua": "ee93a8f97bdf75d503b4be0f84e78b9531a3d3b875f9f76d5fcf7ce5444877f5",
-    "src/rfsuite/app/pages/helicopter_setup/steps/connect.lua": "e410a039b00627ae1803fe415904ec5dede44f8ec8b76b0bc3736374ef40d479",
+    "src/rfsuite/app/pages/helicopter_setup/steps/connect.lua": "427eea242e8615b45a7e20e9fc394a4859bbc0bfb5135ba45b81481c3763b6da",
     "src/rfsuite/app/pages/helicopter_setup/steps/direction.lua": "a423aa3c4712965c5d12a0a265d0476c82c8a6beda2b714284b80c3ba83548b2",
-    "src/rfsuite/app/pages/helicopter_setup/steps/escTelemetry.lua": "29f8b1d34e1eb2135cdca2d3337d05079be09aad687f36f3de5bda4d2ec980ad",
-    "src/rfsuite/app/pages/helicopter_setup/steps/finish.lua": "eed712e27728e9e1582b0ab23b4f2b5b6a07a4b709bbf8a62af263cc7c7d0e28",
+    "src/rfsuite/app/pages/helicopter_setup/steps/escTelemetry.lua": "23dbcc40268c10410d7417bee06fca6a552b67f39a825c523c56c35e88dca842",
+    "src/rfsuite/app/pages/helicopter_setup/steps/finish.lua": "3ea31fd15eab88954a41e4369e621e2843c9e3bb9c4a1f0fb0999bd4e4d3337c",
     "src/rfsuite/app/pages/helicopter_setup/steps/governor.lua": "2fb4f03958217be9d38e7f4fe3c12865331cec3e49c31628027364caa7c6838f",
     "src/rfsuite/app/pages/helicopter_setup/steps/gyro.lua": "934b4990c6eae2c40a352551325e9b866607ade22208427f0ab7e7f5af0a59d8",
-    "src/rfsuite/app/pages/helicopter_setup/steps/level.lua": "6a318a5534dedf1039c3b56e2f85025cc3f145705cafc1a5152fb6c1e1110d74",
-    "src/rfsuite/app/pages/helicopter_setup/steps/modes.lua": "8686fbe9b632f1df53406b2d42c903f66355743f2d7c1e1289867fe2d4ec5b53",
-    "src/rfsuite/app/pages/helicopter_setup/steps/motor.lua": "86e24e10ffeb7096f26e5815a889dd503366be64e7f46320dfbb5dcaed3a9ca7",
+    "src/rfsuite/app/pages/helicopter_setup/steps/level.lua": "dccdaa9a2e4e862e6635d195cd2e85e133a40e5c91630db0f52f3eeebd9e5cbf",
+    "src/rfsuite/app/pages/helicopter_setup/steps/modes.lua": "1573b59f513ba959f0dca04d52435889b9d6556e1e6da6ae8c05a68ebd5639a6",
+    "src/rfsuite/app/pages/helicopter_setup/steps/motor.lua": "6a08dba1c989655c0d3e4d6b3d3b38c44302ac40b6aaf2c227248aa8fbaa38f0",
     "src/rfsuite/app/pages/helicopter_setup/steps/pitch.lua": "0e85a424aaed649eb347aeef420a78c097a1ae0a4566038d365ec3c24f4ce464",
-    "src/rfsuite/app/pages/helicopter_setup/steps/profiles.lua": "ba1a48932c815e3c65a6ed8c502481a15cb225ec3fa6a9d27f31cff09ac1abe6",
+    "src/rfsuite/app/pages/helicopter_setup/steps/profiles.lua": "dad474daa8ed1c78c7846410aeda83003eea9667a578ca2a916b9932b51088a2",
     "src/rfsuite/app/pages/helicopter_setup/steps/rates.lua": "301a240de5b9c9961c1cf040fbac2a4d06a050704a3d0d0dcb45ef8bda6490d4",
-    "src/rfsuite/app/pages/helicopter_setup/steps/receiver.lua": "11288ef7b2b40a15593ecd7d5e8cfd7083252ef6ab0eb26a4a117ad3c962105c",
+    "src/rfsuite/app/pages/helicopter_setup/steps/receiver.lua": "086362dbb8a9157fa8d6a5116e6c48e6edbca514c835074c38e95367d91b6809",
     "src/rfsuite/app/pages/helicopter_setup/steps/sensors.lua": "a6d4e469340696022acfd8ed5008961f6fd953f27164518737741d658c2822d7",
-    "src/rfsuite/app/pages/helicopter_setup/steps/servoType.lua": "689ba4df4c1cd81eae70ed25b73509a1ab0974a11fda1ebc1d5e50d357b09b37",
+    "src/rfsuite/app/pages/helicopter_setup/steps/servoType.lua": "f46277d362f3ef188880bf0dbb42de2123d8a3e2e24e8022a57e8e8547519482",
     "src/rfsuite/app/pages/helicopter_setup/steps/servos.lua": "195e92f50d8ac5dc88124f1f7483ee2ca7c86ef91bd02ffbaf303cb303ffc4b2",
     "src/rfsuite/app/pages/helicopter_setup/steps/swash.lua": "fce6fd1478b723edb24e4cd710187b567162b47254e46807a8f1a28c261d22be",
     "src/rfsuite/app/pages/helicopter_setup/steps/tail.lua": "918ff62ce8f30cfdb50a392b9dc2c0c04b299623d972df1dbf8e6a9f4c39678b",
-    "src/rfsuite/app/pages/helicopter_setup/steps/throttle.lua": "bc1745c86d27c2a43d9c063dfd64635c104d81a1d08c76eff7f8c7e09800f774",
+    "src/rfsuite/app/pages/helicopter_setup/steps/throttle.lua": "1bc5286e8d4a09c2b873fff76d55322bf02a350b3581d98d1dae1f7ffc92cd5c",
     "src/rfsuite/app/pages/helicopter_setup/transport.lua": "cdd7fb2040522de98866474291e090f84f54fc1ea25cdcabd3356e73c7a5397c",
-    "src/rfsuite/app/pages/helicopter_setup/view.lua": "a5b5f020941690d99dfbce52ff0453b55c26635843e8caed4aeccf8430417ead",
-    "src/rfsuite/app/pages/helicopter_setup/workflow.lua": "58c47a6a31cddd8bde1f98e394f18831bff25bdbf95ceb803b0a6e293fc2d0db",
+    "src/rfsuite/app/pages/helicopter_setup/view.lua": "a629b67cd67456d03b7b374ce2d8a69a08dea18b9533ec59ebd9468ea444bdd1",
+    "src/rfsuite/app/pages/helicopter_setup/workflow.lua": "846b819539940f97670b78c61a81720413faacb2e3ce250645691a3c13697dfd",
     "src/rfsuite/app/pages/setup/esc_motors/throttle/page.lua": "7795dec5a98a1de176c8343fe6980c729695c35ad3b7c76fc296aef52a300eb4",
     "src/rfsuite/app/pages/setup/power/battery/page.lua": "9574586443cc455637976bed0f61b72b2abbf4291c955b03289db8822e18c520",
     "src/rfsuite/app/pages/setup/power/smartfuel/page.lua": "c2193a2b560515d46d8d297b85d4b31f0351d4445381eb5816b4f3df7578d3c6",
     "src/rfsuite/app/pages/setup/power/sources/page.lua": "308927d90d7ad8f7c828f8c60e1ccf35ada70ad4ae6092faa39b86ff7e89d0d5",
-    "src/rfsuite/i18n/en.lua": "cdaea4593428be385e1a6c8f4665485bbd1fcea5926db86bec1f1f3e2ff31852",
-    "src/rfsuite/lib/esc_params.lua": "2a9f2fb0fd6f762ef396ed20da5a48081a5583687bb2803b870a34ca2635eeaf",
+    "src/rfsuite/i18n/en.lua": "b0f506fd5c2e7b49b1efacde2a6761d867908caf669b805975e265b022cd3931",
+    "src/rfsuite/lib/esc_params.lua": "29212b3444e42ea42c54249795a5e19991c6aa6bea33c827bb812386f1aade23",
     "src/rfsuite/lib/governor_fields.lua": "2c7407a6d75e7b00de9002dbb4be49696a6a3468b2d76013e1998549a2932a3c",
     "src/rfsuite/lib/power_fields.lua": "2204f3bd87281732a784d9aacd45a432d91cd3ab99a7a649c5976192c345c41e",
     "src/rfsuite/tasks/msp/api/battery_config.lua": "b97a5f9aeebe910c9a4ad96655ef04f799a4ae8363cc06c4f820dd8a8593d852",
@@ -86,10 +89,10 @@
       "release": "if self . stopLink then self : stopLink ( ) end local held , motor = self . holds , self . motorHold if self . logTrace and ( next ( held ) or motor or all ) then self : log ( \"trace\" , \"release all=%s motor=%s\" , tostring ( all ) , tostring ( motor ~= nil ) ) end self . holds , self . motorHold , self . listen , self . legacyHold = { } , nil , nil , nil if self . rx then self . rx . detect , self . rx . record = nil , nil if self . rx . centre then self . rx . centre . samples , self . rx . centre . count = nil , nil end end if self . modeListen then self . modeListen . id = nil end if self . profile then self . profile . listen , self . profile . record = nil , nil end if self . stopTrial then self : stopTrial ( ) end self . bus : dropOverrides ( ) local q = self . bus : queue ( ) if not q then return end if not self : allowed ( ) then self . needsRelease = true ; return end local apis = self . bus . apis local jobs = { } local full = all or self . needsRelease local function send ( api , data ) local mod = apis [ api ] if not mod then self . cleanupFailed , self . needsRelease = true , true ; return end jobs [ # jobs + 1 ] = { command = mod . writeCommand , payload = mod . buildWritePayload ( data ) } end if full then for i = 0 , 7 do send ( \"servo_override\" , { servo_id = i , action = 2001 } ) end local status = self . data . status local _ , busOut = self : servoLayout ( status and status . servo_count or 0 ) if busOut then if self . logTrace then self : log ( \"trace\" , \"release bus servo overrides 8-11\" ) end for i = 8 , 11 do send ( \"servo_override\" , { servo_id = i , action = 2001 } ) end end for i = 1 , 4 do send ( \"mixer_override\" , { index = i , value = 2501 } ) end for i = 0 , 3 do send ( \"motor_override\" , { index = i , value = 0 } ) end else for _ , h in pairs ( held ) do if h . kind == \"servo\" then send ( \"servo_override\" , { servo_id = h . index , action = 2001 } ) else send ( \"mixer_override\" , { index = h . index , value = 2501 } ) end end if motor then send ( \"motor_override\" , { index = motor . index , value = 0 } ) end end if # jobs == 0 then return end local identity = self . runtime . pageIdentity ( ) if not identity then self . cleanupFailed , self . needsRelease = true , true ; return end local evidence = { link = self . runtime . linkNow ( ) , id = self . identity } local owed , failed = { left = # jobs } , false if self : cleanupLeft ( ) == 0 then self . cleanups = { } end self . cleanups [ # self . cleanups + 1 ] = owed self . canEdit , self . canNext = false , false self . needsRelease = nil local dispatch local function complete ( at , reason ) if at ~= # jobs - owed . left + 1 then return end if reason then failed , self . cleanupFailed , self . needsRelease = true , true , true self : log ( \"warn\" , \"override cleanup not confirmed: %s\" , reason ) end local session = self : session ( ) local armed = self . runtime . armedReading ( ) local connected = session . fblConnected == true and session . mcu_id == self . identity and armed ~= true and identity . sessionIdentityCurrent ( evidence ) local ends = reason == \"cleared\" or not connected if ends then self . cleanupFailed , self . needsRelease = true , true elseif at < # jobs then dispatch ( at + 1 ) elseif full then self . cleanupFailed , self . needsRelease = failed , failed or nil end owed . left = ends and 0 or # jobs - at end dispatch = function ( at ) local job = jobs [ at ] local ok , reason = identity . queueSessionWrite ( evidence , { command = job . command , payload = job . payload , isWrite = true , client = \"helicopter-cleanup\" , ofPage = true , maxRetries = 0 , processReply = function ( ) complete ( at , nil ) end , errorHandler = function ( _ , reason ) complete ( at , reason ) end } ) if not ok then complete ( at , reason ) end end dispatch ( 1 )",
       "profileLoop": "local status = self . data . status local original = kind == \"rates\" and status . current_control_rate_profile_index + 128 or status . current_pid_profile_index local api = kind == \"rates\" and \"rc_tuning\" or kind == \"rescue\" and \"rescue_profile\" or \"governor_profile\" if self . logDebug then self : log ( \"debug\" , \"profile loop %s, %s profiles, %s\" , kind , indexes and # indexes or count , apply and \"write\" or \"read\" ) end self . restoreProfile = original for i = 0 , math . min ( indexes and # indexes or count , 6 ) - 1 do local index = indexes and indexes [ i + 1 ] or i self : action ( \"set_pid_profile\" , { index + ( kind == \"rates\" and 128 or 0 ) } ) self : read ( api , function ( d ) self . profileData = d if loaded then loaded ( d , index ) end if apply then self . profileOriginal = self . profileOriginal or { } self . profileOriginal [ kind ] = self . profileOriginal [ kind ] or { } self . profileOriginal [ kind ] [ index ] = self . profileOriginal [ kind ] [ index ] or copy ( d ) end end ) if apply then self : write ( api , function ( ) if apply ( self . profileData , index ) == false then return false end return self . profileData end ) end end self : action ( \"set_pid_profile\" , { original } , function ( ) self . restoreProfile = nil end ) self : read ( api , function ( d ) self . data [ api ] = d end ) self : read ( \"status\" , function ( d ) self . data . status = d end )",
       "save": "if self . logInfo then local names = { } for api in pairs ( self . dirty ) do names [ # names + 1 ] = api end self : log ( \"info\" , \"save %s\" , table . concat ( names , \",\" ) ) end self . transition = true ; self . message = self . L . saving self . edits = self . edits + 1 self : release ( ) if self . commit then self . commit ( ) end for api in pairs ( self . dirty ) do if not PROFILE_APIS [ api ] and api ~= \"tail_motor_output\" then self : sendDirty ( api ) end end local written self : write ( \"eeprom_write\" , { } , function ( ) written = self . dirty if self . logInfo then self : log ( \"info\" , \"save ok\" ) end self . dirty , self . live , self . profileOriginal = { } , { } , nil self . savedRebootPending = self . rebootPending self . snapshotIndex = 1 end ) for _ , api in ipairs ( self . memoryStop and { } or READS ) do local name = api self : run ( function ( ) if ( written and written [ name ] ) or not same ( self . saved [ name ] , self . data [ name ] ) then self . saved [ name ] = copy ( self . data [ name ] ) end end ) self : run ( function ( ) self : sentFromData ( name ) end ) end self : run ( function ( ) self . transition = nil if self . stayNotice then if self . memoryStop then self . stopNotice = self . stayNotice end self . message , self . stayNotice = self . stayNotice , nil if self . logInfo then self : keyMessage ( self . stayNoticeKey ) end self : rebuild ( ) ; return end self . message = self . L . saved ; if after then after ( ) end end )",
-      "next": "if self . escBusy then return end if not self : usable ( ) or not self . cards then return end if self . recoveryCard then if not self : ack ( \"recoveryPowerCycle\" ) then return end self : session ( ) . helicopterSetupRecovery = nil self . recoveryRequired , self . recoveryCard , self . cards = nil , nil , nil self . buildRequested = true ; self : rebuild ( ) ; return end if self . modelPreparationCard then if not self : ack ( \"modelReady\" ) then return end if self . systemStatus == nil or self . systemConfig == nil then self . message = self . L . sensorsRequired ; return end self . modelPreparationDone , self . modelPreparationCard = true , nil if self . history and self . history . markPrepared and not self . history : markPrepared ( ) then self : log ( \"warn\" , \"radio model preparation not remembered\" ) self . message = self . L . preparedNotSaved end self . cards , self . buildRequested = nil , true ; self : rebuild ( ) ; return end if self . entryRebootGate then if self : ack ( \"unplugged\" ) and self : ack ( \"blades\" ) then self : reboot ( ) end return end if self . preparationCard then if not self : preparationComplete ( ) then return end self . preparationDone , self . preparationCard = true , nil self . cards , self . buildRequested = nil , true self : rebuild ( ) ; return end if self . trial then if self . trial . success then self : reboot ( ) else self . message = self . L . detecting end return end if self . step == 1 and ( not self : ack ( \"unplugged\" ) or not self : ack ( \"blades\" ) ) then return end local card = self . cards [ self . card ] if card and card . power and self . card < # self . cards and next ( self . dirty ) then local target = self . card + 1 self : save ( function ( ) self : navigate ( self . step , target ) end ) ; return end if card and card . requires and not self : ack ( card . requires ) then return end if self . card < # self . cards then self : navigate ( self . step , self . card + 1 ) ; return end if self . validate and not self . validate ( ) then if self . logDebug then self : log ( \"debug\" , \"next refused on %s\" , STEPS [ self . step ] ) end return end if self . rebootPending and self . step >= 10 then self : reboot ( ) ; return end if not next ( self . dirty ) then if self . finishStep then self : finishStep ( ) elseif self . step == 19 then self : close ( ) else self : navigate ( self . step + 1 , 1 ) end return end self : save ( function ( ) if self . finishStep then self : finishStep ( ) elseif self . step == 19 then self : close ( ) else self : navigate ( self . step + 1 , 1 ) end end )",
-      "load": "if self . logInfo then self : log ( \"info\" , \"load start\" ) end self . ready , self . error , self . progress , self . transition = false , nil , 0 , true self . edits = self . edits + 1 self . checks , self . card , self . bladesOff , self . calibratedEsc = { } , 1 , false , nil if self . escParams then self . escParams . block = nil end self . escAttempted , self . escBusy , self . rangeSource = nil , nil , nil self . rangeNeedsVerification = self . rangeChoice == \"esc_link\" and self . escRangeExpected ~= nil self . preparationDone , self . preparationCard = nil , nil self . tailPinRefused , self . tailPinNotice , self . stayNotice = nil , nil , nil self . governorLoaded , self . governorSpeeds , self . governorChanged , self . governorFilterLoaded = nil , nil , nil , nil self . rescue = nil if not self . pitchFullChanged then self . pitchLoaded , self . pitchFull = nil , nil end self . data . battery_config , self . data . battery_profile , self . data . smartfuel_config = nil , nil , nil self . data . analog , self . analogAt = nil , nil self . statusQueued , self . statusWaiting , self . beforeStatusWait = nil , nil , nil local mcuId = self : session ( ) . mcu_id self . recoveryRequired = mcuId ~= nil and self : session ( ) . helicopterSetupRecovery == mcuId self . loadingText , self . loadTotal = self . L . loading , # READS + 66 self . loadActive , self . message = true , self . L . loading self . locked = false self : blockArming ( ) self : read ( \"status\" , function ( d ) if ( d . arming_disable_flags & ( 1 << 16 ) ) == 0 then self : fail ( \"arming_disable\" , \"not active\" ) ; return end local count = d . servo_count if count > 26 or ( count > 8 and count < 18 ) then self : fail ( \"status\" , \"servo count\" ) ; return end self . loadTotal = # READS + 40 + count self . locked = true ; self : acceptStatus ( d ) end ) if self . loadHistory then self : run ( function ( ) self : loadHistory ( ) end ) end if self . historyMode then self : run ( function ( ) self . ready , self . transition , self . buildRequested = true , nil , true if self . logInfo then self : log ( \"info\" , \"load ready, history only\" ) end self . message = self . L . ready ; self : rebuild ( ) end ) return end if not self : apiSupported ( ) then self : run ( function ( ) self . ready , self . transition , self . buildRequested , self . apiTooOld = true , nil , true , true if self . logInfo then self : log ( \"info\" , \"load stopped, API %s\" , self : session ( ) . apiVersion ) end self . message = self . L . apiTooOld ; self : rebuild ( ) end ) return end for _ , api in ipairs ( { \"servo_override\" , \"mixer_override\" , \"motor_override\" } ) do local name = api self : run ( function ( ) self . bus : load ( name ) end ) end self : run ( function ( ) self : release ( true ) end ) local servoCandidate , mixerCandidate = false , false if self . logDebug then self : log ( \"debug\" , \"override probe: two four-byte OFF writes, a refusal is the expected answer\" ) end self : write ( \"servo_override\" , { servo_id = 0 , action = 2001 , timeout = 500 } , function ( _ , err ) servoCandidate = err == nil end , true ) self : action ( \"servo_override\" , { 0 , 209 , 7 , 0 } , function ( _ , err ) self . timedServo = servoCandidate and err == \"refused\" end , true ) self : write ( \"mixer_override\" , { index = 0 , value = 2501 , timeout = 500 } , function ( _ , err ) mixerCandidate = err == nil end , true ) self : action ( \"mixer_override\" , { 0 , 197 , 9 , 0 } , function ( _ , err ) self . timedMixer = mixerCandidate and err == \"refused\" self . timed = self . timedServo and self . timedMixer if self . logDebug then self : log ( \"debug\" , \"timed overrides servo=%s mixer=%s\" , tostring ( self . timedServo ) , tostring ( self . timedMixer ) ) end end , true ) for _ , name in ipairs ( READS ) do local api = name if api == \"smartfuel_config\" and not self . powerFields . supportsSmartFuel ( self : session ( ) . apiVersion , self . powerApiVersion ) then self : run ( function ( ) self : loadProgress ( ) end ) elseif api == \"adjustment_ranges\" then self : readRecords ( api , \"get_adjustment_range\" , \"adjustment_range\" ) elseif api == \"servo_configurations\" then self : readRecords ( api , \"get_servo_config\" , \"servo_config\" , true ) else self : read ( api , function ( d , err ) if err and ( api == \"battery_config\" or api == \"battery_profile\" or api == \"smartfuel_config\" ) then d = nil end if api == \"board_alignment_config\" and d then for _ , key in ipairs ( { \"roll_degrees\" , \"pitch_degrees\" , \"yaw_degrees\" } ) do d [ key ] = self . math . signed ( d [ key ] ) end end self . data [ api ] = d ; self : loadProgress ( ) if api == \"status\" then self : acceptStatus ( d ) end end , api == \"tail_motor_output\" or api == \"board_info\" or api == \"telemetry_config\" or api == \"battery_config\" or api == \"battery_profile\" or api == \"smartfuel_config\" , api == \"tail_motor_output\" and { 0 } or nil ) end self : run ( function ( ) if not self . dirty [ api ] and not ( api == \"mode_ranges_extra\" and self . dirty . mode_ranges ) then self . saved [ api ] = copy ( self . data [ api ] ) end end ) self : run ( function ( ) self : sentFromData ( api ) end ) end self : read ( \"status\" , function ( d ) self : acceptStatus ( d ) end ) self : run ( function ( ) self . identity = self : session ( ) . mcu_id local inputs = self . data . mixer_input . inputs if not inputs [ 4 ] or not self . data . status . pid_profile_count or self . data . status . pid_profile_count < 1 then self : fail ( \"status\" , \"configuration\" ) ; return end local battery = self . data . battery_config if battery and not battery . hasProfileCells then self . ready , self . transition , self . buildRequested , self . apiTooOld = true , nil , true , true if self . logInfo then self : log ( \"info\" , \"load stopped, no per-profile battery cells\" ) end self . message = self . L . apiTooOld ; self : rebuild ( ) ; return end self . startTail = self . data . mixer_config . tail_rotor_mode self . savedRebootPending = self . rebootPending self . ready , self . transition , self . buildRequested = true , nil , true if self . logInfo then self : log ( \"info\" , \"load ready\" ) end self . loadActive = nil self . message = self . L . ready self : rebuild ( ) end )",
-      "poll": "if self . historyMode or self . modelPreparationCard then return end local time = now ( ) if time - ( self . lastPoll or 0 ) < 20 then return end self . lastPoll = time local attitudeCheck = self . step == 1 and self . cards and self . cards [ self . card ] and self . cards [ self . card ] . art == \"attitude\" local switches = self . step == 3 or self . step == 4 self . pollIndex = ( self . pollIndex or 0 ) % ( ( attitudeCheck or switches ) and 4 or 3 ) + 1 local channelsOnly = self . step == 2 and not self . motorHold local api = switches and ( self . pollIndex == 1 and \"status\" or \"rc\" ) or channelsOnly and ( self . pollIndex == 1 and \"status\" or \"rx_channels\" ) or attitudeCheck and ( self . pollIndex % 2 == 1 and \"attitude\" or self . pollIndex == 2 and \"status\" or \"servo\" ) or self . pollIndex == 1 and \"status\" or self . pollIndex == 2 and \"servo\" or ( { [ 1 ] = \"attitude\" , [ 2 ] = \"rx_channels\" , [ 3 ] = \"rc\" , [ 4 ] = \"rc\" , [ 10 ] = \"motor\" , [ 11 ] = \"motor_telemetry\" , [ 12 ] = \"motor\" , [ 14 ] = \"rc_command\" , [ 17 ] = self : motorised ( ) and \"motor\" or \"rc_command\" } ) [ self . step ] local card = self . cards and self . cards [ self . card ] if self . step == 11 and card and card . power and self . pollIndex == 2 then api = \"analog\" end if self . motorHold then api = \"motor\" end if not api then return end local selectedSources = self . sent . battery_config or self . saved . battery_config local job = self . bus : idle ( ) and self . pollJob if not job then job = { } job . after = function ( d , err ) self : pollReply ( job , d , err ) end self . pollJob = job end job . api , job . optional = api , api == \"analog\" or api == \"attitude\" job . voltageSource = selectedSources and selectedSources . voltageMeterSource job . currentSource = selectedSources and selectedSources . currentMeterSource self . bus : add ( job )",
-      "tick": "self . editLogged = nil if self . logInfo then self : logChanges ( ) end if self . escParams and self . escParams : observe ( self . escSignature ) and not self . escBusy then self : escResult ( nil , \"restart\" ) end if self . linkTick then self : linkTick ( ) end if self . attitudeView then self . attitudeView : update ( self . data . attitude , self . attitudeAt , now ( ) , self . active and self . ready and self . locked and not self . transition and not self . error and self : allowed ( ) ) end if not self . active then return end if self . memoryStop then self : memoryStopTick ( ) elseif self . memoryOwed and not self . transition and not self . escBusy and not ( self . linkBusy and self . linkBusy ( ) ) then self : stopForMemory ( self . memoryOwed ) end if not self : allowed ( ) then if not self . suspended then self : log ( \"warn\" , \"link lost or armed, tests stopped\" ) self . suspended , self . escBusy = true , nil ; self . bus : cancel ( ) ; self : release ( ) ; self . message = self . L . disconnected self . ready = false ; self : rebuild ( ) end return end if self . suspended then self . suspended , self . disconnectExit = nil , nil if self . logInfo then self : log ( \"info\" , \"link back\" ) end if self . rebootPhase then self . rebootPhase = nil ; self . rebootPending = nil ; self : load ( ) elseif not self . bus . wrote then self : load ( ) else self . error = \"link\" ; self . message = self . L . reload end return end if self . rebootPhase and self . rebootPhase ~= \"sent\" then if now ( ) - self . rebootAt > 3000 then self . rebootPhase = nil ; self : fail ( \"reboot\" , \"timeout\" ) end if now ( ) - self . rebootAt >= 200 and self . bus : idle ( ) then self : read ( \"status\" , function ( d , err ) if err or not d or d . reboot_required ~= 0 then return end self . rebootPhase , self . rebootPending = nil , nil if self . logInfo then self : log ( \"info\" , \"reboot done\" ) end self : load ( ) end , true ) end if not self . bus : idle ( ) then self . bus : tick ( ) end return end if self . cleanupFailed and self : cleanupLeft ( ) == 0 and not self . error then self : fail ( \"cleanup\" , self . L . cleanupFailed ) ; return end if self . ready and self . locked and not self . error and not self . rebootPhase then local age = now ( ) - ( self . statusAt or 0 ) if age > 300 then if self . transition or self . motorHold or next ( self . holds ) or self . trial or not self . bus : readOnly ( ) then self : fail ( \"status\" , self . L . stale ) ; self . message = self . L . stale ; return end if not self . statusWaiting then self : log ( \"warn\" , \"status late, controls paused\" ) self . beforeStatusWait , self . statusWaiting = self . message , true self . canEdit , self . canNext , self . message = false , false , self . L . checkingStatus self : release ( ) end end if age > 100 and not self . statusQueued then self . statusQueued = true self . bus : urgent ( { api = \"status\" , after = function ( d ) self . statusQueued = nil ; self : acceptStatus ( d ) if self . onLive then self . onLive ( \"status\" , d ) end end } ) end end if not self . bus : idle ( ) then self . bus : tick ( ) ; return end if self . memoryStop then return end if self . buildRequested and self . ready then local kept = self . buildRequested == \"card\" and self . keptCards self . buildRequested , self . keptCards = nil , nil if self . overview then self : rebuild ( ) ; return end if self . historyMode then self : buildHistory ( ) ; self : rebuild ( ) ; return end if self . apiTooOld and not self . recoveryRequired then self . cards = { self : cardDef ( self . L . apiTooOldTitle , self . L . apiTooOld , { self : value ( self . L . fcApi , function ( ) return tostring ( self : session ( ) . apiVersion or \"--\" ) end ) } ) } self . cards [ 1 ] . summary = self . L . apiTooOld self . card = 1 ; self . validate = function ( ) self . message = self . L . apiTooOld ; return false end self : rebuild ( ) ; return end if self : buildModelPreparation ( ) then self : rebuild ( ) ; return end self . entryRebootGate = self . returnToSuite and self . step >= 11 and self . rebootPending and not ( self . step == 11 and self . escRangeExpected ) or nil if self . entryRebootGate then self : showRebootGate ( ) ; return end local key = STEPS [ self . step ] self . validate , self . onLive , self . commit = nil , nil , nil if self . buildPreparation and self : buildPreparation ( ) then self : rebuild ( ) ; return end local model = kept and kept . model if model and model . step == self . step and model . edits == self . edits and model . rebootPending == self . rebootPending and not ( kept . stale and kept . stale ( ) ) then self . cards , self . validate , self . onLive , self . commit = kept , model . validate , model . onLive , model . commit if self . logDebug then self : log ( \"debug\" , \"cards %s kept\" , key ) end else local held = self . stepChunk if not held or held . key ~= key then local root = _G . rfsuite local uncached = root and root . utils and root . utils . loadScriptUncached local stepPath = BASE .. \"app/pages/helicopter_setup/steps/\" .. key .. \".lua\" local stepChunk , err if type ( uncached ) == \"function\" then stepChunk , err = uncached ( stepPath , root . loadMode or \"t\" ) else stepChunk , err = loadScript ( stepPath , \"t\" ) end held = { key = key , chunk = assert ( stepChunk , err ) } self . stepChunk = held if self . logTrace then self : log ( \"trace\" , \"step file %s read\" , key ) end end self . cards = held . chunk ( ) ( self ) self . cards . model = { step = self . step , edits = self . edits , rebootPending = self . rebootPending , validate = self . validate , onLive = self . onLive , commit = self . commit } if self . logDebug then self : log ( \"debug\" , \"cards %s built, %s\" , key , # self . cards ) end end self . card = math . min ( self . card , # self . cards ) if self . cards [ self . card ] . enter and not self . stepMenu then local enter , cards , card = self . cards [ self . card ] . enter , self . cards , self . card self . entrySeq = ( self . entrySeq or 0 ) + 1 local seq = self . entrySeq self : afterRelease ( function ( ) if seq ~= self . entrySeq or self . stepMenu or self . confirmExit or self . transition or self . cards ~= cards or self . card ~= card then if self . logTrace then self : log ( \"trace\" , \"card %s entry skipped: left before it ran\" , card ) end return end enter ( ) end ) end self : rebuild ( ) ; return end if not self . ready or self . error or self . transition then return end if self . trialTick and self : trialTick ( ) then return end if self . live and next ( self . live ) then local api = next ( self . live ) ; self . live [ api ] = nil if self . logInfo then self : log ( \"info\" , \"live write %s\" , api ) end self : sendDirty ( api ) ; return end if self . escTick and self : escTick ( ) then return end if self . holdPollTurn then self . holdPollTurn , self . lastPoll = nil , nil self : poll ( ) ; return end if self . motorHold then local h = self . motorHold if h . untilAt and now ( ) >= h . untilAt then self : stopMotor ( ) ; return end if now ( ) >= h . due and not h . pollTurn then if self . logTrace then self : log ( \"trace\" , \"motor %s refresh\" , h . index ) end if h . mode == \"spin\" then h . value = self . percent * 10 * h . direction end if h . mode == \"idle\" then h . value = self . data . mixer_config . tail_motor_idle end h . due , h . pollTurn = now ( ) + 25 , true self . bus : add ( { api = \"motor_override\" , write = true , override = true , data = { index = h . index , value = h . value } } ) ; return end if h . pollTurn then h . pollTurn = nil ; self . lastPoll = nil end end local refreshed = false for _ , h in pairs ( self . holds ) do if now ( ) >= h . due then h . due = now ( ) + 100 local d = h . kind == \"servo\" and { servo_id = h . index , action = h . value } or { index = h . index , value = h . value } if h . timed then d . timeout = 3000 end self . bus : add ( { api = h . kind .. \"_override\" , write = true , override = true , data = d } ) refreshed = true end end if refreshed then self . holdPollTurn = true ; return end self : poll ( )"
+      "next": "if self . escBusy then return end if not self : usable ( ) or not self . cards then return end if self . recoveryCard then if not self : ack ( \"recoveryPowerCycle\" ) then return end self : session ( ) . helicopterSetupRecovery = nil self . recoveryRequired , self . recoveryCard , self . cards = nil , nil , nil self . buildRequested = true ; self : rebuild ( ) ; return end if self . modelPreparationCard then if not self : ack ( \"modelReady\" ) then return end if self . systemStatus == nil or self . systemConfig == nil then self . message = self . L . sensorsRequired ; return end self . modelPreparationDone , self . modelPreparationCard = true , nil if self . history and self . history . markPrepared and not self . history : markPrepared ( ) then self : log ( \"warn\" , \"radio model preparation not remembered\" ) self . message = self . L . preparedNotSaved end self . cards , self . buildRequested = nil , true ; self : rebuild ( ) ; return end if self . entryRebootGate then if self : ack ( \"unplugged\" ) and self : ack ( \"blades\" ) then self : reboot ( ) end return end if self . preparationCard then if not self : preparationComplete ( ) then return end self . preparationDone , self . preparationCard = true , nil self . cards , self . buildRequested = nil , true self : rebuild ( ) ; return end if self . trial then if self . trial . success then self : reboot ( ) else self . message = self . L . detecting end return end if self : aligning ( ) then return end if self . step == 1 and ( not self : ack ( \"unplugged\" ) or not self : ack ( \"blades\" ) ) then return end local card = self . cards [ self . card ] if card and card . power and self . card < # self . cards and next ( self . dirty ) then local target = self . card + 1 self : save ( function ( ) self : navigate ( self . step , target ) end ) ; return end if card and card . requires and not self : ack ( card . requires ) then return end local missing = card and card . missing and card . missing ( ) if missing then if self . logInfo then self : log ( \"info\" , \"%s card %s waits: %s\" , STEPS [ self . step ] , self . card , missing ) end self . message = missing ; return end if self . card < # self . cards or self . cards . grown and self . cards . grown ( ) then self : navigate ( self . step , self . card + 1 ) ; return end if self . validate and not self . validate ( ) then if self . logDebug then self : log ( \"debug\" , \"next refused on %s\" , STEPS [ self . step ] ) end return end if self . rebootPending and self . step >= 10 then self : reboot ( ) ; return end if not next ( self . dirty ) then if self . finishStep then self : finishStep ( ) elseif self . step == 19 then self : close ( ) else self : navigate ( self . step + 1 , 1 ) end return end self : save ( function ( ) if self . finishStep then self : finishStep ( ) elseif self . step == 19 then self : close ( ) else self : navigate ( self . step + 1 , 1 ) end end )",
+      "load": "if self . logInfo then self : log ( \"info\" , \"load start\" ) end self . ready , self . error , self . progress , self . transition = false , nil , 0 , true self . edits = self . edits + 1 self . checks , self . card , self . bladesOff , self . calibratedEsc = { } , 1 , false , nil if self . escParams then self . escParams . block = nil end self . escAttempted , self . escBusy , self . rangeSource = nil , nil , nil if not ( self . escResume or self . rebootPending or next ( self . dirty ) ) then self . escPickEdited = nil end self . escFoundBefore = nil if self . escOperation == \"take\" then self . escOperation = nil end self . data . motor_telemetry , self . motorTelemetryAt , self . escShown , self . escWaitAt , self . escSeen , self . escLostAt = nil , nil , nil , nil , nil , nil self . preparationDone , self . preparationCard = nil , nil self . tailPinRefused , self . tailPinNotice , self . stayNotice = nil , nil , nil self . governorLoaded , self . governorSpeeds , self . governorChanged , self . governorFilterLoaded = nil , nil , nil , nil self . rescue = nil if not self . pitchFullChanged then self . pitchLoaded , self . pitchFull = nil , nil end self . data . battery_config , self . data . battery_profile , self . data . smartfuel_config = nil , nil , nil self . data . analog , self . analogAt = nil , nil self . statusQueued , self . statusWaiting , self . beforeStatusWait = nil , nil , nil local mcuId = self : session ( ) . mcu_id self . recoveryRequired = mcuId ~= nil and self : session ( ) . helicopterSetupRecovery == mcuId self . loadingText , self . loadTotal = self . L . loading , # READS + 66 self . loadActive , self . message = true , self . L . loading self . locked = false self : blockArming ( ) self : read ( \"status\" , function ( d ) if ( d . arming_disable_flags & ( 1 << 16 ) ) == 0 then self : fail ( \"arming_disable\" , \"not active\" ) ; return end local count = d . servo_count if count > 26 or ( count > 8 and count < 18 ) then self : fail ( \"status\" , \"servo count\" ) ; return end self . loadTotal = # READS + 40 + count self . locked = true ; self : acceptStatus ( d ) end ) if self . loadHistory then self : run ( function ( ) self : loadHistory ( ) end ) end if self . historyMode then self : run ( function ( ) self . ready , self . transition , self . buildRequested = true , nil , true if self . logInfo then self : log ( \"info\" , \"load ready, history only\" ) end self . message = self . L . ready ; self : rebuild ( ) end ) return end if not self : apiSupported ( ) then self : run ( function ( ) self . ready , self . transition , self . buildRequested , self . apiTooOld = true , nil , true , true if self . logInfo then self : log ( \"info\" , \"load stopped, API %s\" , self : session ( ) . apiVersion ) end self . message = self . L . apiTooOld ; self : rebuild ( ) end ) return end for _ , api in ipairs ( { \"servo_override\" , \"mixer_override\" , \"motor_override\" } ) do local name = api self : run ( function ( ) self . bus : load ( name ) end ) end self : run ( function ( ) self : release ( true ) end ) local servoCandidate , mixerCandidate = false , false if self . logDebug then self : log ( \"debug\" , \"override probe: two four-byte OFF writes, a refusal is the expected answer\" ) end self : write ( \"servo_override\" , { servo_id = 0 , action = 2001 , timeout = 500 } , function ( _ , err ) servoCandidate = err == nil end , true ) self : action ( \"servo_override\" , { 0 , 209 , 7 , 0 } , function ( _ , err ) self . timedServo = servoCandidate and err == \"refused\" end , true ) self : write ( \"mixer_override\" , { index = 0 , value = 2501 , timeout = 500 } , function ( _ , err ) mixerCandidate = err == nil end , true ) self : action ( \"mixer_override\" , { 0 , 197 , 9 , 0 } , function ( _ , err ) self . timedMixer = mixerCandidate and err == \"refused\" self . timed = self . timedServo and self . timedMixer if self . logDebug then self : log ( \"debug\" , \"timed overrides servo=%s mixer=%s\" , tostring ( self . timedServo ) , tostring ( self . timedMixer ) ) end end , true ) for _ , name in ipairs ( READS ) do local api = name if api == \"smartfuel_config\" and not self . powerFields . supportsSmartFuel ( self : session ( ) . apiVersion , self . powerApiVersion ) then self : run ( function ( ) self : loadProgress ( ) end ) elseif api == \"adjustment_ranges\" then self : readRecords ( api , \"get_adjustment_range\" , \"adjustment_range\" ) elseif api == \"servo_configurations\" then self : readRecords ( api , \"get_servo_config\" , \"servo_config\" , true ) else self : read ( api , function ( d , err ) if err and ( api == \"battery_config\" or api == \"battery_profile\" or api == \"smartfuel_config\" ) then d = nil end if api == \"board_alignment_config\" and d then for _ , key in ipairs ( { \"roll_degrees\" , \"pitch_degrees\" , \"yaw_degrees\" } ) do d [ key ] = self . math . signed ( d [ key ] ) end end self . data [ api ] = d ; self : loadProgress ( ) if api == \"status\" then self : acceptStatus ( d ) end end , api == \"tail_motor_output\" or api == \"board_info\" or api == \"telemetry_config\" or api == \"battery_config\" or api == \"battery_profile\" or api == \"smartfuel_config\" , api == \"tail_motor_output\" and { 0 } or nil ) end self : run ( function ( ) if not self . dirty [ api ] and not ( api == \"mode_ranges_extra\" and self . dirty . mode_ranges ) then self . saved [ api ] = copy ( self . data [ api ] ) end end ) self : run ( function ( ) self : sentFromData ( api ) end ) end self : read ( \"status\" , function ( d ) self : acceptStatus ( d ) end ) self : run ( function ( ) self . identity = self : session ( ) . mcu_id local inputs = self . data . mixer_input . inputs if not inputs [ 4 ] or not self . data . status . pid_profile_count or self . data . status . pid_profile_count < 1 then self : fail ( \"status\" , \"configuration\" ) ; return end local battery = self . data . battery_config if battery and not battery . hasProfileCells then self . ready , self . transition , self . buildRequested , self . apiTooOld = true , nil , true , true if self . logInfo then self : log ( \"info\" , \"load stopped, no per-profile battery cells\" ) end self . message = self . L . apiTooOld ; self : rebuild ( ) ; return end self . startTail = self . data . mixer_config . tail_rotor_mode self . savedRebootPending = self . rebootPending self . ready , self . transition , self . buildRequested = true , nil , true if self . logInfo then self : log ( \"info\" , \"load ready\" ) end self . loadActive = nil self : sayReady ( ) self : rebuild ( ) end )",
+      "poll": "if self . historyMode or self . modelPreparationCard then return end local time = now ( ) if time - ( self . lastPoll or 0 ) < 20 then return end self . lastPoll = time local attitudeCheck = self . step == 1 and self . cards and self . cards [ self . card ] and self . cards [ self . card ] . art == \"attitude\" local switches = self . step == 3 or self . step == 4 self . pollIndex = ( self . pollIndex or 0 ) % ( ( attitudeCheck or switches ) and 4 or 3 ) + 1 local channelsOnly = self . step == 2 and not self . motorHold local api = switches and ( self . pollIndex == 1 and \"status\" or \"rc\" ) or channelsOnly and ( self . pollIndex == 1 and \"status\" or \"rx_channels\" ) or attitudeCheck and ( self . pollIndex % 2 == 1 and \"attitude\" or self . pollIndex == 2 and \"status\" or \"servo\" ) or self . pollIndex == 1 and \"status\" or self . pollIndex == 2 and \"servo\" or ( { [ 1 ] = \"attitude\" , [ 2 ] = \"rx_channels\" , [ 3 ] = \"rc\" , [ 4 ] = \"rc\" , [ 10 ] = \"motor\" , [ 11 ] = \"motor_telemetry\" , [ 12 ] = self : escRangeOwed ( ) and \"motor_telemetry\" or \"motor\" , [ 14 ] = \"rc_command\" , [ 17 ] = self : motorised ( ) and \"motor\" or \"rc_command\" } ) [ self . step ] local card = self . cards and self . cards [ self . card ] if self . step == 11 and card and card . power and self . pollIndex == 2 then api = \"analog\" end if self . motorHold then api = \"motor\" end if not api then return end local selectedSources = self . sent . battery_config or self . saved . battery_config local job = self . bus : idle ( ) and self . pollJob if not job then job = { } job . after = function ( d , err ) self : pollReply ( job , d , err ) end self . pollJob = job end job . api , job . optional = api , api == \"analog\" or api == \"attitude\" job . voltageSource = selectedSources and selectedSources . voltageMeterSource job . currentSource = selectedSources and selectedSources . currentMeterSource self . bus : add ( job )",
+      "tick": "self . editLogged = nil if self . logInfo then self : logChanges ( ) end if self . escParams and self . escParams : observe ( self . escSignature ) and not self . escBusy then self : escResult ( nil , \"restart\" ) end if self . linkTick then self : linkTick ( ) end if self . attitudeView then self . attitudeView : update ( self . data . attitude , self . attitudeAt , now ( ) , self . active and self . ready and self . locked and not self . transition and not self . error and self : allowed ( ) ) end if not self . active then return end if self . memoryStop then self : memoryStopTick ( ) elseif self . memoryOwed and not self . transition and not self . escBusy and not ( self . linkBusy and self . linkBusy ( ) ) then self : stopForMemory ( self . memoryOwed ) end if not self : allowed ( ) then if not self . suspended then self : log ( \"warn\" , \"link lost or armed, tests stopped\" ) self . suspended , self . escBusy , self . closing , self . leaveTarget = true , nil , nil , nil ; self . bus : cancel ( ) ; self : release ( ) ; self . message = self . L . disconnected self . ready = false ; self : rebuild ( ) end return end if self . suspended then self . suspended , self . disconnectExit = nil , nil if self . logInfo then self : log ( \"info\" , \"link back\" ) end if self . rebootPhase then self . rebootPhase = nil ; self . rebootPending = nil ; self : load ( ) elseif not self . bus . wrote then self : load ( ) else self . error = \"link\" ; self . message = self . L . reload if self . escAwaitsPower and self : escAwaitsPower ( ) then self . escPortNew , self . escResume = \"cycled\" , true if self . logInfo then self : log ( \"info\" , \"ESC telemetry goes on after the battery\" ) end self : retry ( ) end end return end if self . rebootPhase and self . rebootPhase ~= \"sent\" then if now ( ) - self . rebootAt > 3000 then self . rebootPhase = nil ; self : fail ( \"reboot\" , \"timeout\" ) ; return end if now ( ) - self . rebootAt >= 200 and self . bus : idle ( ) then self : read ( \"status\" , function ( d , err ) if err or not d or d . reboot_required ~= 0 then return end self . rebootPhase , self . rebootPending = nil , nil if self . logInfo then self : log ( \"info\" , \"answer behind the restart\" ) end self : load ( ) end , true ) end if not self . bus : idle ( ) then self . bus : tick ( ) end return end if self . cleanupFailed and self : cleanupLeft ( ) == 0 and not self . error then self : fail ( \"cleanup\" , self . L . cleanupFailed ) ; return end if self . ready and self . locked and not self . error and not self . rebootPhase then local age = now ( ) - ( self . statusAt or 0 ) if age > 300 then if self . transition or self . motorHold or next ( self . holds ) or self . trial or not self . bus : readOnly ( ) then self : fail ( \"status\" , self . L . stale ) ; self . message = self . L . stale ; return end if not self . statusWaiting then self : log ( \"warn\" , \"status late, controls paused\" ) self . beforeStatusWait , self . statusWaiting = self . message , true self . canEdit , self . canNext , self . message = false , false , self . L . checkingStatus self : release ( ) end end if age > 100 and not self . statusQueued then self . statusQueued = true self . bus : urgent ( { api = \"status\" , after = function ( d ) self . statusQueued = nil ; self : acceptStatus ( d ) if self . onLive then self . onLive ( \"status\" , d ) end end } ) end end if not self . bus : idle ( ) then self . bus : tick ( ) ; return end if self . memoryStop then return end if self . buildRequested and self . ready then local kept = self . buildRequested == \"card\" and self . keptCards self . buildRequested , self . keptCards = nil , nil if self . overview then self : rebuild ( ) ; return end if self . historyMode then self : buildHistory ( ) ; self : rebuild ( ) ; return end if self . apiTooOld and not self . recoveryRequired then self . cards = { self : cardDef ( self . L . apiTooOldTitle , self . L . apiTooOld , { self : value ( self . L . fcApi , function ( ) return tostring ( self : session ( ) . apiVersion or \"--\" ) end ) } ) } self . cards [ 1 ] . summary = self . L . apiTooOld self . card = 1 ; self . validate = function ( ) self . message = self . L . apiTooOld ; return false end self : rebuild ( ) ; return end if self : buildModelPreparation ( ) then self : rebuild ( ) ; return end self . entryRebootGate = self . returnToSuite and self . step >= 11 and self . rebootPending and self . restartFree ~= self . step and not ( self . step == 11 and self . escRangeExpected and self . escParams and self . escParams . changes ) or nil if self . entryRebootGate then self : showRebootGate ( ) ; return end local key = STEPS [ self . step ] self . validate , self . onLive , self . commit = nil , nil , nil if self . buildPreparation and self : buildPreparation ( ) then self : rebuild ( ) ; return end if not self . rebootPending then self . restartFree = self . step end if self . logDebug and self . rebootPending and self . step >= 11 then self : log ( \"debug\" , \"restart owed by %s itself, no restart card\" , key ) end local model = kept and kept . model if model and model . step == self . step and model . edits == self . edits and model . rebootPending == self . rebootPending and not ( kept . stale and kept . stale ( ) ) then self . cards , self . validate , self . onLive , self . commit = kept , model . validate , model . onLive , model . commit if self . logDebug then self : log ( \"debug\" , \"cards %s kept\" , key ) end else local held = self . stepChunk if not held or held . key ~= key then local root = _G . rfsuite local uncached = root and root . utils and root . utils . loadScriptUncached local stepPath = BASE .. \"app/pages/helicopter_setup/steps/\" .. key .. \".lua\" local stepChunk , err if type ( uncached ) == \"function\" then stepChunk , err = uncached ( stepPath , root . loadMode or \"t\" ) else stepChunk , err = loadScript ( stepPath , \"t\" ) end held = { key = key , chunk = assert ( stepChunk , err ) } self . stepChunk = held if self . logTrace then self : log ( \"trace\" , \"step file %s read\" , key ) end end self . cards = held . chunk ( ) ( self ) self . cards . model = { step = self . step , edits = self . edits , rebootPending = self . rebootPending , validate = self . validate , onLive = self . onLive , commit = self . commit } if self . logDebug then self : log ( \"debug\" , \"cards %s built, %s\" , key , # self . cards ) end end self . card = math . min ( self . card , # self . cards ) if self . cards [ self . card ] . enter and not self . stepMenu then local enter , cards , card = self . cards [ self . card ] . enter , self . cards , self . card self . entrySeq = ( self . entrySeq or 0 ) + 1 local seq = self . entrySeq self : afterRelease ( function ( ) if seq ~= self . entrySeq or self . stepMenu or self . confirmExit or self . transition or self . cards ~= cards or self . card ~= card then if self . logTrace then self : log ( \"trace\" , \"card %s entry skipped: left before it ran\" , card ) end return end enter ( ) end ) end self : rebuild ( ) ; return end if not self . ready or self . error or self . transition then return end if self . trialTick and self : trialTick ( ) then return end if self . live and next ( self . live ) then local api = next ( self . live ) ; self . live [ api ] = nil if self . logInfo then self : log ( \"info\" , \"live write %s\" , api ) end self : sendDirty ( api ) ; return end if self . escTick and self : escTick ( ) then return end if self . holdPollTurn then self . holdPollTurn , self . lastPoll = nil , nil self : poll ( ) ; return end if self . motorHold then local h = self . motorHold if h . untilAt and now ( ) >= h . untilAt then self : stopMotor ( ) ; return end if now ( ) >= h . due and not h . pollTurn then if self . logTrace then self : log ( \"trace\" , \"motor %s refresh\" , h . index ) end if h . mode == \"spin\" then h . value = self . percent * 10 * h . direction end if h . mode == \"idle\" then h . value = self . data . mixer_config . tail_motor_idle end h . due , h . pollTurn = now ( ) + 25 , true self . bus : add ( { api = \"motor_override\" , write = true , override = true , data = { index = h . index , value = h . value } } ) ; return end if h . pollTurn then h . pollTurn = nil ; self . lastPoll = nil end end local refreshed = false for _ , h in pairs ( self . holds ) do if now ( ) >= h . due then h . due = now ( ) + 100 local d = h . kind == \"servo\" and { servo_id = h . index , action = h . value } or { index = h . index , value = h . value } if h . timed then d . timeout = 3000 end self . bus : add ( { api = h . kind .. \"_override\" , write = true , override = true , data = d } ) refreshed = true end end if refreshed then self . holdPollTurn = true ; return end self : poll ( )"
     }
   },
   "traceability": {
@@ -139,6 +142,8 @@
         "targets": [
           "src/rfsuite/lib/esc_params.lua",
           "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
+          "src/rfsuite/app/pages/helicopter_setup/esc_step.lua",
+          "src/rfsuite/app/pages/helicopter_setup/esc_values.lua",
           "src/rfsuite/app/pages/helicopter_setup/steps/escTelemetry.lua",
           "src/rfsuite/app/pages/helicopter_setup/transport.lua",
           "src/rfsuite/app/pages/setup/esc_motors/throttle/page.lua"
@@ -165,12 +170,14 @@
             "stick_range_us",
             "esc_model",
             "esc_type",
-            "firmware_version"
+            "firmware_version",
+            "lv_bec_voltage"
           ],
           "esc_parameters_hw5": [
             "flight_mode",
             "model_name",
             "firmware_version",
+            "bec_voltage",
             "_supported"
           ],
           "motor_config": [
@@ -191,12 +198,14 @@
           "S11.esc-read-before-write-and-signature",
           "S11.range-routes-and-spin-gate",
           "S11.yge-range-transaction",
+          "S11.what-was-read-is-said",
+          "S11.take-the-range-over-from-the-esc",
           "S11.mode-expectations-and-layouts",
           "S11.hw-mode-transaction",
           "S11.cache-retry-and-card-layout",
           "S11.shared-mode-labels-and-pulse-limits"
         ],
-        "adaptation": "Suite additions beyond the pinned Configurator: protocol descriptor capabilities; YGE analog throttle range and YGE/Hobbywing V5 operating mode with explicit button writes. Existing API modules exclusively own codecs. Shared esc_params owns bounded cache retries, fresh complete-block transactions, status-based restart detection and changed-field readback. Parameter reads run after load, never during page construction; pilot assertions and calibration remain distinct. Mode option value-to-i18n-key mappings live only in the family descriptor. The Suite throttle page and wizard share API pulse limits without changing the 50..2250 us bounds."
+        "adaptation": "Suite additions beyond the pinned Configurator: protocol descriptor capabilities; YGE analog throttle range, taken over into the flight controller or written into the ESC, and YGE/Hobbywing V5 operating mode with explicit button writes; model and BEC voltage read only, named from the ESC tool's own tables. Existing API modules exclusively own codecs. Shared esc_params owns bounded cache retries, fresh complete-block transactions, status-based restart detection and changed-field readback. Parameter reads run after load, never during page construction; pilot assertions and calibration remain distinct. Mode option value-to-i18n-key mappings live only in the family descriptor. The Suite throttle page and wizard share API pulse limits without changing the 50..2250 us bounds."
       },
       {
         "id": "esc-telemetry-power-and-battery",
@@ -998,13 +1007,17 @@
           "onclick"
         ],
         "targets": [
-          "src/rfsuite/app/pages/helicopter_setup/steps/escTelemetry.lua"
+          "src/rfsuite/app/pages/helicopter_setup/steps/escTelemetry.lua",
+          "src/rfsuite/app/pages/helicopter_setup/esc_telemetry.lua"
         ],
         "contracts": [
           "S09-S12.versioned-esc-and-ports",
+          "S09.telemetry-on-takes-no-port",
+          "S09.free-ports-are-named",
+          "S09.two-way-link-switch",
           "S11.card-order-and-save"
         ],
-        "adaptation": "Behavior follows the source; resumable Lua jobs and compact task cards replace web component lifecycle and promises. Deliberate deviation: moved before the spin test to step 11, behind the connection gate, so the ESC link exists before the motor first spins, starting with a flight-battery connection card while main and tail blades remain removed."
+        "adaptation": "Behavior follows the source; resumable Lua jobs and compact task cards replace web component lifecycle and promises. Deliberate deviation: moved before the spin test to step 11, behind the connection gate, so the ESC link exists before the motor first spins, starting with a flight-battery connection card while main and tail blades remain removed. Protocol, port and two-way link moved on to step 9, where the pilot names the port instead of the first free one being taken."
       },
       {
         "source": "tabs/setup_wizard/StepFinish.svelte",
@@ -1771,7 +1784,7 @@
               ],
               "additions": [],
               "source": "src/rfsuite/app/pages/helicopter_setup/navigation.lua",
-              "expression": "self : action ( \"telemetry_config\" , payload )"
+              "expression": "self : action ( \"telemetry_config\" , payload , function ( ) for key , id in pairs ( added ) do d [ key ] = id end d . buffer = payload if self . logDebug then self : log ( \"debug\" , \"FC telemetry sensors taken\" ) end if self . modelPreparationCard then self : buildModelPreparation ( ) ; self : rebuild ( ) end end )"
             },
             {
               "kind": "MSP write",
@@ -1788,6 +1801,22 @@
               "additions": [],
               "source": "src/rfsuite/app/pages/helicopter_setup/navigation.lua",
               "expression": "d . buffer ="
+            },
+            {
+              "kind": "MSP write",
+              "label": "name.name",
+              "api": "name",
+              "field": "name",
+              "deviation": false,
+              "configurator_status": [
+                "same"
+              ],
+              "configurator_reference": [
+                "tabs/setup_wizard/SetupWizard.svelte"
+              ],
+              "additions": [],
+              "source": "src/rfsuite/app/pages/helicopter_setup/navigation.lua",
+              "expression": "self : field ( \"name\" , \"name\" , v )"
             }
           ]
         }
@@ -2364,24 +2393,6 @@
               "additions": [],
               "source": "src/rfsuite/app/pages/helicopter_setup/steps/receiver.lua",
               "expression": "w : field ( \"rc_config\" , \"rc_max_throttle\" , high )"
-            },
-            {
-              "kind": "read",
-              "label": "Range (us)",
-              "api": null,
-              "field": null,
-              "deviation": false,
-              "configurator_status": [
-                "same"
-              ],
-              "configurator_reference": [
-                "tabs/setup_wizard/ReceiverArt.svelte",
-                "tabs/setup_wizard/StepReceiver.svelte",
-                "tabs/setup_wizard/StickIcon.svelte"
-              ],
-              "additions": [],
-              "source": "src/rfsuite/app/pages/helicopter_setup/steps/receiver.lua",
-              "expression": "w : value ( L . throttleAutoRange , function ( ) return string . format ( L . throttleAutoValue , autoRange ( ) ) end )"
             },
             {
               "kind": "MSP write",
@@ -4764,7 +4775,7 @@
               ],
               "additions": [],
               "source": "src/rfsuite/app/pages/helicopter_setup/steps/servoType.lua",
-              "expression": "{ kind = \"choice\" , label = L . cyclicServos , enabled = unplugged , values = string . format ( L . servoSpec , first . mid , first . rate ) , allowUnset = true , get = function ( ) local kind = current ( false ) if kind == 0 and uniform ( false ) then return # string . format ( L . servoSpec , first . mid , first . rate ) end return kind end , set = function ( v ) if v < # string . format ( L . servoSpec , first . mid , first . rate ) and string . format ( L . servoSpec , first . mid , first . rate ) [ v ] then apply ( false , v ) end end }"
+              "expression": "{ kind = \"choice\" , label = L . cyclicServos , enabled = unplugged , values = string . format ( L . servoSpec , first . mid , first . rate ) , allowUnset = true , get = function ( ) if untouched ( false ) then return 0 end local kind = current ( false ) if kind == 0 and uniform ( false ) then return # string . format ( L . servoSpec , first . mid , first . rate ) end if w . checks [ KEPT [ false ] ] == \"values\" then return # string . format ( L . servoSpec , first . mid , first . rate ) end return kind end , set = function ( v ) local fresh , kept = untouched ( false ) , w . checks [ KEPT [ false ] ] if v < # string . format ( L . servoSpec , first . mid , first . rate ) and string . format ( L . servoSpec , first . mid , first . rate ) [ v ] then apply ( false , v ) end if v == # string . format ( L . servoSpec , first . mid , first . rate ) then if fresh then w . checks [ KEPT [ false ] ] = \"values\" end elseif string . format ( L . servoSpec , first . mid , first . rate ) [ v ] and unplugged ( ) then w . checks [ KEPT [ false ] ] = true end if kept ~= w . checks [ KEPT [ false ] ] then w . buildRequested = true ; w : rebuild ( ) end end }"
             },
             {
               "kind": "pilot sets",
@@ -4781,7 +4792,7 @@
               ],
               "additions": [],
               "source": "src/rfsuite/app/pages/helicopter_setup/steps/servoType.lua",
-              "expression": "{ kind = \"number\" , label = L . servoFrameRate , min = range . min , max = range . max , enabled = function ( ) return unplugged ( ) and uniform ( false ) end , get = function ( ) return first ( ) . rate end , set = function ( v ) if not w . checks . unplugged then w . message = L . confirmCheck ; return end local r = BAND_HZ [ band ( first ( ) ) ] if v < r . min or v > r . max then return end for _ , index in ipairs ( members [ tail ] ) do local servo = w . data . servo_configurations . servos [ index ] if servo . rate ~= v then servo . rate = v ; w . rebootPending = true end end w : touch ( \"servo_configurations\" , false , true ) if w . refreshPulse then w . refreshPulse ( ) end end }"
+              "expression": "{ kind = \"number\" , label = L . servoFrameRate , min = range . min , max = range . max , enabled = function ( ) return unplugged ( ) and uniform ( false ) end , get = function ( ) return first ( ) . rate end , set = function ( v ) if not w . checks . unplugged then w . message = L . confirmCheck ; return end local r = BAND_HZ [ band ( first ( ) ) ] if v < r . min or v > r . max then return end local fresh = untouched ( false ) for _ , index in ipairs ( members [ tail ] ) do local servo = w . data . servo_configurations . servos [ index ] if servo . rate ~= v then servo . rate = v ; w . rebootPending = true end end w . checks [ KEPT [ false ] ] = true w : touch ( \"servo_configurations\" , false , true ) if w . refreshPulse then w . refreshPulse ( ) end if fresh ~= untouched ( false ) then w . buildRequested = true ; w : rebuild ( ) end end }"
             },
             {
               "kind": "pilot sets",
@@ -4887,6 +4898,23 @@
             },
             {
               "kind": "MSP write",
+              "label": "servo_configurations.mid",
+              "api": "servo_configurations",
+              "field": "mid",
+              "deviation": false,
+              "configurator_status": [
+                "same"
+              ],
+              "configurator_reference": [
+                "tabs/setup_wizard/ServoArt.svelte",
+                "tabs/setup_wizard/StepServoType.svelte"
+              ],
+              "additions": [],
+              "source": "src/rfsuite/app/pages/helicopter_setup/steps/servoType.lua",
+              "expression": "servo . mid ="
+            },
+            {
+              "kind": "MSP write",
               "label": "servo_configurations.rate",
               "api": "servo_configurations",
               "field": "rate",
@@ -4901,6 +4929,23 @@
               "additions": [],
               "source": "src/rfsuite/app/pages/helicopter_setup/steps/servoType.lua",
               "expression": "servo . rate ="
+            },
+            {
+              "kind": "pilot confirms",
+              "label": "Swash servos",
+              "api": null,
+              "field": "KEPT [ false ]",
+              "deviation": false,
+              "configurator_status": [
+                "same"
+              ],
+              "configurator_reference": [
+                "tabs/setup_wizard/ServoArt.svelte",
+                "tabs/setup_wizard/StepServoType.svelte"
+              ],
+              "additions": [],
+              "source": "src/rfsuite/app/pages/helicopter_setup/steps/servoType.lua",
+              "expression": "w . checks [ KEPT [ false ] ] = true"
             },
             {
               "kind": "MSP write",
@@ -5013,7 +5058,7 @@
               ],
               "additions": [],
               "source": "src/rfsuite/app/pages/helicopter_setup/steps/servoType.lua",
-              "expression": "{ kind = \"choice\" , label = L . tailServo , enabled = unplugged , values = string . format ( L . servoSpec , first . mid , first . rate ) , allowUnset = true , get = function ( ) local kind = current ( true ) if kind == 0 and uniform ( true ) then return # string . format ( L . servoSpec , first . mid , first . rate ) end return kind end , set = function ( v ) if v < # string . format ( L . servoSpec , first . mid , first . rate ) and string . format ( L . servoSpec , first . mid , first . rate ) [ v ] then apply ( true , v ) end end }"
+              "expression": "{ kind = \"choice\" , label = L . tailServo , enabled = unplugged , values = string . format ( L . servoSpec , first . mid , first . rate ) , allowUnset = true , get = function ( ) if untouched ( true ) then return 0 end local kind = current ( true ) if kind == 0 and uniform ( true ) then return # string . format ( L . servoSpec , first . mid , first . rate ) end if w . checks [ KEPT [ true ] ] == \"values\" then return # string . format ( L . servoSpec , first . mid , first . rate ) end return kind end , set = function ( v ) local fresh , kept = untouched ( true ) , w . checks [ KEPT [ true ] ] if v < # string . format ( L . servoSpec , first . mid , first . rate ) and string . format ( L . servoSpec , first . mid , first . rate ) [ v ] then apply ( true , v ) end if v == # string . format ( L . servoSpec , first . mid , first . rate ) then if fresh then w . checks [ KEPT [ true ] ] = \"values\" end elseif string . format ( L . servoSpec , first . mid , first . rate ) [ v ] and unplugged ( ) then w . checks [ KEPT [ true ] ] = true end if kept ~= w . checks [ KEPT [ true ] ] then w . buildRequested = true ; w : rebuild ( ) end end }"
             },
             {
               "kind": "pilot sets",
@@ -5030,7 +5075,7 @@
               ],
               "additions": [],
               "source": "src/rfsuite/app/pages/helicopter_setup/steps/servoType.lua",
-              "expression": "{ kind = \"number\" , label = L . servoFrameRate , min = range . min , max = range . max , enabled = function ( ) return unplugged ( ) and uniform ( true ) end , get = function ( ) return first ( ) . rate end , set = function ( v ) if not w . checks . unplugged then w . message = L . confirmCheck ; return end local r = BAND_HZ [ band ( first ( ) ) ] if v < r . min or v > r . max then return end for _ , index in ipairs ( members [ tail ] ) do local servo = w . data . servo_configurations . servos [ index ] if servo . rate ~= v then servo . rate = v ; w . rebootPending = true end end w : touch ( \"servo_configurations\" , false , true ) if w . refreshPulse then w . refreshPulse ( ) end end }"
+              "expression": "{ kind = \"number\" , label = L . servoFrameRate , min = range . min , max = range . max , enabled = function ( ) return unplugged ( ) and uniform ( true ) end , get = function ( ) return first ( ) . rate end , set = function ( v ) if not w . checks . unplugged then w . message = L . confirmCheck ; return end local r = BAND_HZ [ band ( first ( ) ) ] if v < r . min or v > r . max then return end local fresh = untouched ( true ) for _ , index in ipairs ( members [ tail ] ) do local servo = w . data . servo_configurations . servos [ index ] if servo . rate ~= v then servo . rate = v ; w . rebootPending = true end end w . checks [ KEPT [ true ] ] = true w : touch ( \"servo_configurations\" , false , true ) if w . refreshPulse then w . refreshPulse ( ) end if fresh ~= untouched ( true ) then w . buildRequested = true ; w : rebuild ( ) end end }"
             },
             {
               "kind": "gate",
@@ -5065,6 +5110,23 @@
               "additions": [],
               "source": "src/rfsuite/app/pages/helicopter_setup/steps/servoType.lua",
               "expression": "{ kind = \"choice\" , label = L . geometryCorrection , values = { L . off , L . on } , allowUnset = true , get = function ( ) local result for _ , index in ipairs ( indices ) do local on = ( w . data . servo_configurations . servos [ index ] . flags & 2 ) ~= 0 and 2 or 1 if result and result ~= on then return 0 end result = on end return result or 0 end , set = function ( v ) if v ~= 1 and v ~= 2 then return end for _ , index in ipairs ( indices ) do local s = w . data . servo_configurations . servos [ index ] s . flags = v == 2 and ( s . flags | 2 ) or ( s . flags & ~ 2 ) end w : touch ( \"servo_configurations\" , false , true ) end }"
+            },
+            {
+              "kind": "pilot confirms",
+              "label": "Tail servo",
+              "api": null,
+              "field": "KEPT [ true ]",
+              "deviation": false,
+              "configurator_status": [
+                "same"
+              ],
+              "configurator_reference": [
+                "tabs/setup_wizard/ServoArt.svelte",
+                "tabs/setup_wizard/StepServoType.svelte"
+              ],
+              "additions": [],
+              "source": "src/rfsuite/app/pages/helicopter_setup/steps/servoType.lua",
+              "expression": "w . checks [ KEPT [ true ] ] = true"
             },
             {
               "kind": "MSP write",
@@ -6217,6 +6279,98 @@
           ]
         },
         {
+          "title": "ESC telemetry",
+          "title_expression": "L . escTelemetry",
+          "source": "src/rfsuite/app/pages/helicopter_setup/esc_telemetry.lua",
+          "configurator_reference": [
+            "tabs/setup_wizard/StepEscTelemetry.svelte"
+          ],
+          "configurator_status": [
+            "differs from the Configurator"
+          ],
+          "additions": [],
+          "rows": [
+            {
+              "kind": "read",
+              "label": "Protocol",
+              "api": null,
+              "field": null,
+              "deviation": true,
+              "configurator_status": [
+                "differs from the Configurator"
+              ],
+              "configurator_reference": [
+                "tabs/setup_wizard/StepEscTelemetry.svelte"
+              ],
+              "additions": [],
+              "source": "src/rfsuite/app/pages/helicopter_setup/esc_telemetry.lua",
+              "expression": "w : value ( L . protocol , function ( ) return \"Castle Link\" end )"
+            }
+          ]
+        },
+        {
+          "title": "ESC telemetry",
+          "title_expression": "L . escTelemetry",
+          "source": "src/rfsuite/app/pages/helicopter_setup/esc_telemetry.lua",
+          "configurator_reference": [
+            "tabs/setup_wizard/StepEscTelemetry.svelte"
+          ],
+          "configurator_status": [
+            "differs from the Configurator"
+          ],
+          "additions": [],
+          "rows": [
+            {
+              "kind": "pilot sets",
+              "label": "Port",
+              "api": "serial_config",
+              "field": "port_{n}_function_mask",
+              "deviation": true,
+              "configurator_status": [
+                "differs from the Configurator"
+              ],
+              "configurator_reference": [
+                "tabs/setup_wizard/StepEscTelemetry.svelte"
+              ],
+              "additions": [],
+              "source": "src/rfsuite/app/pages/helicopter_setup/esc_telemetry.lua",
+              "expression": "w : port ( L . port , 1024 )"
+            },
+            {
+              "kind": "MSP write",
+              "label": "serial_config.port_{n}_function_mask",
+              "api": "serial_config",
+              "field": "port_{n}_function_mask",
+              "deviation": true,
+              "configurator_status": [
+                "differs from the Configurator"
+              ],
+              "configurator_reference": [
+                "tabs/setup_wizard/StepEscTelemetry.svelte"
+              ],
+              "additions": [],
+              "source": "src/rfsuite/app/pages/helicopter_setup/esc_telemetry.lua",
+              "expression": "w : port ( L . port , 1024 )"
+            },
+            {
+              "kind": "pilot sets",
+              "label": "Set up the ESC from the radio",
+              "api": null,
+              "field": null,
+              "deviation": true,
+              "configurator_status": [
+                "differs from the Configurator"
+              ],
+              "configurator_reference": [
+                "tabs/setup_wizard/StepEscTelemetry.svelte"
+              ],
+              "additions": [],
+              "source": "src/rfsuite/app/pages/helicopter_setup/esc_telemetry.lua",
+              "expression": "{ kind = \"toggle\" , label = L . escTwoWay , values = { L . no , L . yes } , get = function ( ) return config . half_duplex == 1 and 2 or 1 end , set = function ( v ) if v == 2 then w : escUseHalfDuplex ( ) else w : escHalfDuplexOff ( ) end end }"
+            }
+          ]
+        },
+        {
           "title": "Main motor poles",
           "title_expression": "L . motorPoles",
           "source": "src/rfsuite/app/pages/helicopter_setup/steps/motor.lua",
@@ -6728,6 +6882,7 @@
         "motor_config.motor_pwm_protocol",
         "esc_sensor_config",
         "feature_config.enabledFeatures",
+        "serial_config.port_{n}_function_mask",
         "motor_config.motor_pole_count_0",
         "motor_config.main_rotor_gear_ratio_0",
         "motor_config.main_rotor_gear_ratio_1",
@@ -6736,7 +6891,7 @@
         "motor_config.motor_pole_count_1"
       ],
       "configurator_status": [
-        "same"
+        "differs from the Configurator"
       ]
     },
     {
@@ -6938,6 +7093,23 @@
           "additions": [],
           "rows": [
             {
+              "kind": "pilot confirms",
+              "label": "Servos plugged in",
+              "api": null,
+              "field": "connected",
+              "deviation": false,
+              "configurator_status": [
+                "same"
+              ],
+              "configurator_reference": [
+                "tabs/setup_wizard/ServoArt.svelte",
+                "tabs/setup_wizard/StepConnect.svelte"
+              ],
+              "additions": [],
+              "source": "src/rfsuite/app/pages/helicopter_setup/steps/connect.lua",
+              "expression": "w : check ( \"connected\" , L . servosConnected )"
+            },
+            {
               "kind": "read",
               "label": "Motor outputs",
               "api": null,
@@ -6970,23 +7142,6 @@
               "additions": [],
               "source": "src/rfsuite/app/pages/helicopter_setup/steps/connect.lua",
               "expression": "w : value ( L . servos , function ( ) return servoNames end )"
-            },
-            {
-              "kind": "pilot confirms",
-              "label": "Servos connected and powered",
-              "api": null,
-              "field": "connected",
-              "deviation": false,
-              "configurator_status": [
-                "same"
-              ],
-              "configurator_reference": [
-                "tabs/setup_wizard/ServoArt.svelte",
-                "tabs/setup_wizard/StepConnect.svelte"
-              ],
-              "additions": [],
-              "source": "src/rfsuite/app/pages/helicopter_setup/steps/connect.lua",
-              "expression": "w : check ( \"connected\" , L . servosConnected )"
             },
             {
               "kind": "pilot confirms",
@@ -7038,23 +7193,6 @@
           ],
           "additions": [],
           "rows": [
-            {
-              "kind": "MSP write",
-              "label": "serial_config (record/payload)",
-              "api": "serial_config",
-              "field": null,
-              "deviation": true,
-              "configurator_status": [
-                "differs from the Configurator"
-              ],
-              "configurator_reference": [
-                "tabs/setup_wizard/EscArt.svelte",
-                "tabs/setup_wizard/StepEscTelemetry.svelte"
-              ],
-              "additions": [],
-              "source": "src/rfsuite/app/pages/helicopter_setup/steps/escTelemetry.lua",
-              "expression": "w : touch ( \"serial_config\" , true )"
-            },
             {
               "kind": "MSP write",
               "label": "esc_sensor_config (record/payload)",
@@ -7153,7 +7291,7 @@
                 "esc-range-and-operating-mode"
               ],
               "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
-              "expression": "self : field ( \"esc_sensor_config\" , \"half_duplex\" , saved . half_duplex , true )"
+              "expression": "self : field ( \"esc_sensor_config\" , \"half_duplex\" , before [ \"half_duplex\" ] , true )"
             },
             {
               "kind": "MSP write",
@@ -7167,7 +7305,37 @@
               "configurator_reference": [],
               "additions": [],
               "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
-              "expression": "self : field ( \"esc_sensor_config\" , \"pin_swap\" , saved . pin_swap , true )"
+              "expression": "self : field ( \"esc_sensor_config\" , \"pin_swap\" , before [ \"pin_swap\" ] , true )"
+            },
+            {
+              "kind": "MSP write",
+              "label": "esc_sensor_config.protocol",
+              "api": "esc_sensor_config",
+              "field": "protocol",
+              "deviation": true,
+              "configurator_status": [
+                "beyond the Configurator"
+              ],
+              "configurator_reference": [],
+              "additions": [
+                "esc-range-and-operating-mode"
+              ],
+              "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
+              "expression": "self : enum ( \"esc_sensor_config\" , \"protocol\" , self . L . protocol , self : telemetryProtocols ( ) , true )"
+            },
+            {
+              "kind": "MSP write",
+              "label": "serial_config (record/payload)",
+              "api": "serial_config",
+              "field": null,
+              "deviation": false,
+              "configurator_status": [
+                "same"
+              ],
+              "configurator_reference": [],
+              "additions": [],
+              "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
+              "expression": "self : touch ( \"serial_config\" , true )"
             },
             {
               "kind": "MSP write",
@@ -7183,7 +7351,7 @@
                 "esc-range-and-operating-mode"
               ],
               "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
-              "expression": "self : field ( \"esc_sensor_config\" , \"half_duplex\" , 1 , true )"
+              "expression": "self : field ( \"esc_sensor_config\" , \"half_duplex\" , saved . half_duplex , true )"
             },
             {
               "kind": "MSP write",
@@ -7197,7 +7365,7 @@
               "configurator_reference": [],
               "additions": [],
               "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
-              "expression": "self : field ( \"esc_sensor_config\" , \"pin_swap\" , swap , true )"
+              "expression": "self : field ( \"esc_sensor_config\" , \"pin_swap\" , saved . pin_swap , true )"
             },
             {
               "kind": "MSP write",
@@ -7231,23 +7399,25 @@
             },
             {
               "kind": "MSP write",
-              "label": "motor_config (record/payload)",
-              "api": "motor_config",
-              "field": null,
-              "deviation": false,
+              "label": "esc_sensor_config.half_duplex",
+              "api": "esc_sensor_config",
+              "field": "half_duplex",
+              "deviation": true,
               "configurator_status": [
-                "same"
+                "beyond the Configurator"
               ],
               "configurator_reference": [],
-              "additions": [],
+              "additions": [
+                "esc-range-and-operating-mode"
+              ],
               "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
-              "expression": "self : touch ( \"motor_config\" , true )"
+              "expression": "self : field ( \"esc_sensor_config\" , \"half_duplex\" , 1 , true )"
             },
             {
-              "kind": "read",
-              "label": "MSP motor_config",
-              "api": "motor_config",
-              "field": null,
+              "kind": "MSP write",
+              "label": "esc_sensor_config.pin_swap",
+              "api": "esc_sensor_config",
+              "field": "pin_swap",
               "deviation": false,
               "configurator_status": [
                 "same"
@@ -7255,7 +7425,7 @@
               "configurator_reference": [],
               "additions": [],
               "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
-              "expression": "self : read ( \"motor_config\" , function ( actual ) self . data . motor_config = actual if not params . matches ( actual , expected ) then self : escResult ( nil , \"fc_mismatch\" ) ; return end self . escFcWritten = true send ( ) end )"
+              "expression": "self : field ( \"esc_sensor_config\" , \"pin_swap\" , swap , true )"
             },
             {
               "kind": "read",
@@ -7273,7 +7443,7 @@
               "additions": [
                 "esc-range-and-operating-mode"
               ],
-              "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
+              "source": "src/rfsuite/app/pages/helicopter_setup/esc_step.lua",
               "expression": "source-map additions: esc-range-and-operating-mode",
               "scope": "mapped dependency"
             },
@@ -7293,7 +7463,7 @@
               "additions": [
                 "esc-range-and-operating-mode"
               ],
-              "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
+              "source": "src/rfsuite/app/pages/helicopter_setup/esc_step.lua",
               "expression": "source-map additions: esc-range-and-operating-mode",
               "scope": "mapped dependency"
             },
@@ -7313,7 +7483,7 @@
               "additions": [
                 "esc-range-and-operating-mode"
               ],
-              "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
+              "source": "src/rfsuite/app/pages/helicopter_setup/esc_step.lua",
               "expression": "source-map additions: esc-range-and-operating-mode",
               "scope": "mapped dependency"
             },
@@ -7333,7 +7503,7 @@
               "additions": [
                 "esc-range-and-operating-mode"
               ],
-              "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
+              "source": "src/rfsuite/app/pages/helicopter_setup/esc_step.lua",
               "expression": "source-map additions: esc-range-and-operating-mode",
               "scope": "mapped dependency"
             },
@@ -7353,7 +7523,7 @@
               "additions": [
                 "esc-range-and-operating-mode"
               ],
-              "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
+              "source": "src/rfsuite/app/pages/helicopter_setup/esc_step.lua",
               "expression": "source-map additions: esc-range-and-operating-mode",
               "scope": "mapped dependency"
             },
@@ -7373,7 +7543,27 @@
               "additions": [
                 "esc-range-and-operating-mode"
               ],
-              "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
+              "source": "src/rfsuite/app/pages/helicopter_setup/esc_step.lua",
+              "expression": "source-map additions: esc-range-and-operating-mode",
+              "scope": "mapped dependency"
+            },
+            {
+              "kind": "read",
+              "label": "esc_parameters_yge.lv_bec_voltage",
+              "api": "esc_parameters_yge",
+              "field": "lv_bec_voltage",
+              "deviation": true,
+              "configurator_status": [
+                "beyond the Configurator"
+              ],
+              "configurator_reference": [
+                "tabs/setup_wizard/EscArt.svelte",
+                "tabs/setup_wizard/StepEscTelemetry.svelte"
+              ],
+              "additions": [
+                "esc-range-and-operating-mode"
+              ],
+              "source": "src/rfsuite/app/pages/helicopter_setup/esc_step.lua",
               "expression": "source-map additions: esc-range-and-operating-mode",
               "scope": "mapped dependency"
             },
@@ -7393,7 +7583,7 @@
               "additions": [
                 "esc-range-and-operating-mode"
               ],
-              "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
+              "source": "src/rfsuite/app/pages/helicopter_setup/esc_step.lua",
               "expression": "source-map additions: esc-range-and-operating-mode",
               "scope": "mapped dependency"
             },
@@ -7413,7 +7603,7 @@
               "additions": [
                 "esc-range-and-operating-mode"
               ],
-              "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
+              "source": "src/rfsuite/app/pages/helicopter_setup/esc_step.lua",
               "expression": "source-map additions: esc-range-and-operating-mode",
               "scope": "mapped dependency"
             },
@@ -7433,7 +7623,27 @@
               "additions": [
                 "esc-range-and-operating-mode"
               ],
-              "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
+              "source": "src/rfsuite/app/pages/helicopter_setup/esc_step.lua",
+              "expression": "source-map additions: esc-range-and-operating-mode",
+              "scope": "mapped dependency"
+            },
+            {
+              "kind": "read",
+              "label": "esc_parameters_hw5.bec_voltage",
+              "api": "esc_parameters_hw5",
+              "field": "bec_voltage",
+              "deviation": true,
+              "configurator_status": [
+                "beyond the Configurator"
+              ],
+              "configurator_reference": [
+                "tabs/setup_wizard/EscArt.svelte",
+                "tabs/setup_wizard/StepEscTelemetry.svelte"
+              ],
+              "additions": [
+                "esc-range-and-operating-mode"
+              ],
+              "source": "src/rfsuite/app/pages/helicopter_setup/esc_step.lua",
               "expression": "source-map additions: esc-range-and-operating-mode",
               "scope": "mapped dependency"
             },
@@ -7453,7 +7663,7 @@
               "additions": [
                 "esc-range-and-operating-mode"
               ],
-              "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
+              "source": "src/rfsuite/app/pages/helicopter_setup/esc_step.lua",
               "expression": "source-map additions: esc-range-and-operating-mode",
               "scope": "mapped dependency"
             },
@@ -7473,7 +7683,7 @@
               "additions": [
                 "esc-range-and-operating-mode"
               ],
-              "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
+              "source": "src/rfsuite/app/pages/helicopter_setup/esc_step.lua",
               "expression": "source-map additions: esc-range-and-operating-mode",
               "scope": "mapped dependency"
             },
@@ -7493,7 +7703,7 @@
               "additions": [
                 "esc-range-and-operating-mode"
               ],
-              "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
+              "source": "src/rfsuite/app/pages/helicopter_setup/esc_step.lua",
               "expression": "source-map additions: esc-range-and-operating-mode",
               "scope": "mapped dependency"
             },
@@ -7513,7 +7723,27 @@
               "additions": [
                 "esc-range-and-operating-mode"
               ],
-              "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
+              "source": "src/rfsuite/app/pages/helicopter_setup/esc_step.lua",
+              "expression": "source-map additions: esc-range-and-operating-mode",
+              "scope": "mapped dependency"
+            },
+            {
+              "kind": "read",
+              "label": "esc_sensor_config.protocol",
+              "api": "esc_sensor_config",
+              "field": "protocol",
+              "deviation": true,
+              "configurator_status": [
+                "beyond the Configurator"
+              ],
+              "configurator_reference": [
+                "tabs/setup_wizard/EscArt.svelte",
+                "tabs/setup_wizard/StepEscTelemetry.svelte"
+              ],
+              "additions": [
+                "esc-range-and-operating-mode"
+              ],
+              "source": "src/rfsuite/app/pages/helicopter_setup/esc_step.lua",
               "expression": "source-map additions: esc-range-and-operating-mode",
               "scope": "mapped dependency"
             },
@@ -7533,7 +7763,7 @@
               "additions": [
                 "esc-range-and-operating-mode"
               ],
-              "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
+              "source": "src/rfsuite/app/pages/helicopter_setup/esc_step.lua",
               "expression": "source-map additions: esc-range-and-operating-mode",
               "scope": "mapped dependency"
             },
@@ -7553,7 +7783,7 @@
               "additions": [
                 "esc-range-and-operating-mode"
               ],
-              "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
+              "source": "src/rfsuite/app/pages/helicopter_setup/esc_step.lua",
               "expression": "source-map additions: esc-range-and-operating-mode",
               "scope": "mapped dependency"
             },
@@ -7573,7 +7803,7 @@
               "additions": [
                 "esc-range-and-operating-mode"
               ],
-              "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
+              "source": "src/rfsuite/app/pages/helicopter_setup/esc_step.lua",
               "expression": "source-map additions: esc-range-and-operating-mode",
               "scope": "mapped dependency"
             },
@@ -7593,7 +7823,7 @@
               "additions": [
                 "esc-range-and-operating-mode"
               ],
-              "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
+              "source": "src/rfsuite/app/pages/helicopter_setup/esc_step.lua",
               "expression": "source-map additions: esc-range-and-operating-mode",
               "scope": "mapped transaction"
             },
@@ -7613,7 +7843,7 @@
               "additions": [
                 "esc-range-and-operating-mode"
               ],
-              "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
+              "source": "src/rfsuite/app/pages/helicopter_setup/esc_step.lua",
               "expression": "source-map additions: esc-range-and-operating-mode",
               "scope": "mapped transaction"
             },
@@ -7633,7 +7863,7 @@
               "additions": [
                 "esc-range-and-operating-mode"
               ],
-              "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
+              "source": "src/rfsuite/app/pages/helicopter_setup/esc_step.lua",
               "expression": "source-map additions: esc-range-and-operating-mode",
               "scope": "mapped transaction"
             },
@@ -7653,7 +7883,7 @@
               "additions": [
                 "esc-range-and-operating-mode"
               ],
-              "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
+              "source": "src/rfsuite/app/pages/helicopter_setup/esc_step.lua",
               "expression": "source-map additions: esc-range-and-operating-mode",
               "scope": "mapped transaction"
             },
@@ -7673,7 +7903,7 @@
               "additions": [
                 "esc-range-and-operating-mode"
               ],
-              "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
+              "source": "src/rfsuite/app/pages/helicopter_setup/esc_step.lua",
               "expression": "source-map additions: esc-range-and-operating-mode",
               "scope": "mapped transaction"
             },
@@ -7693,7 +7923,7 @@
               "additions": [
                 "esc-range-and-operating-mode"
               ],
-              "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
+              "source": "src/rfsuite/app/pages/helicopter_setup/esc_step.lua",
               "expression": "source-map additions: esc-range-and-operating-mode",
               "scope": "mapped transaction"
             },
@@ -7713,7 +7943,7 @@
               "additions": [
                 "esc-range-and-operating-mode"
               ],
-              "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
+              "source": "src/rfsuite/app/pages/helicopter_setup/esc_step.lua",
               "expression": "source-map additions: esc-range-and-operating-mode",
               "scope": "mapped transaction"
             },
@@ -7780,62 +8010,21 @@
           ]
         },
         {
-          "title": "Telemetry protocol",
-          "title_expression": "L . cardTelemetryProtocol",
+          "title": "Check",
+          "title_expression": "L . telemetryCheck",
           "source": "src/rfsuite/app/pages/helicopter_setup/steps/escTelemetry.lua",
           "configurator_reference": [
             "tabs/setup_wizard/EscArt.svelte",
             "tabs/setup_wizard/StepEscTelemetry.svelte"
           ],
           "configurator_status": [
-            "differs from the Configurator",
-            "beyond the Configurator"
+            "differs from the Configurator"
           ],
           "additions": [],
           "rows": [
             {
-              "kind": "pilot sets",
-              "label": "Protocol",
-              "api": "esc_sensor_config",
-              "field": "protocol",
-              "deviation": true,
-              "configurator_status": [
-                "beyond the Configurator",
-                "differs from the Configurator"
-              ],
-              "configurator_reference": [
-                "tabs/setup_wizard/EscArt.svelte",
-                "tabs/setup_wizard/StepEscTelemetry.svelte"
-              ],
-              "additions": [
-                "esc-range-and-operating-mode"
-              ],
-              "source": "src/rfsuite/app/pages/helicopter_setup/steps/escTelemetry.lua",
-              "expression": "w : enum ( \"esc_sensor_config\" , \"protocol\" , L . protocol , protocols , true )"
-            },
-            {
-              "kind": "MSP write",
-              "label": "esc_sensor_config.protocol",
-              "api": "esc_sensor_config",
-              "field": "protocol",
-              "deviation": true,
-              "configurator_status": [
-                "beyond the Configurator",
-                "differs from the Configurator"
-              ],
-              "configurator_reference": [
-                "tabs/setup_wizard/EscArt.svelte",
-                "tabs/setup_wizard/StepEscTelemetry.svelte"
-              ],
-              "additions": [
-                "esc-range-and-operating-mode"
-              ],
-              "source": "src/rfsuite/app/pages/helicopter_setup/steps/escTelemetry.lua",
-              "expression": "w : enum ( \"esc_sensor_config\" , \"protocol\" , L . protocol , protocols , true )"
-            },
-            {
-              "kind": "gate",
-              "label": "validation",
+              "kind": "read",
+              "label": "ESC telemetry",
               "api": null,
               "field": null,
               "deviation": true,
@@ -7848,43 +8037,25 @@
               ],
               "additions": [],
               "source": "src/rfsuite/app/pages/helicopter_setup/steps/escTelemetry.lua",
-              "expression": "validate = function ( ) w : escFamily ( ) if w . escParams and ( w . escParams . changes or w . escParams . restart ) then w . message = L . escRestart ; return false end return not w . escBusy end"
+              "expression": "w : value ( L . escTelemetry , function ( ) local m = motor ( ) if not arrives ( ) then return \"--\" end local volts , degrees = m . voltage > 0 and w . powerFields . reading ( m . voltage , 1000 , \"V\" ) , m . temperature > 0 and string . format ( \"%.1f°C\" , m . temperature / 10 ) return volts and degrees and volts .. \", \" .. degrees or volts or degrees end )"
             },
             {
               "kind": "read",
-              "label": "esc_sensor_config.protocol",
-              "api": "esc_sensor_config",
-              "field": "protocol",
+              "label": "ESC settings",
+              "api": null,
+              "field": null,
               "deviation": true,
               "configurator_status": [
-                "beyond the Configurator"
+                "differs from the Configurator"
               ],
               "configurator_reference": [
                 "tabs/setup_wizard/EscArt.svelte",
                 "tabs/setup_wizard/StepEscTelemetry.svelte"
               ],
-              "additions": [
-                "esc-range-and-operating-mode"
-              ],
-              "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
-              "expression": "source-map additions: esc-range-and-operating-mode",
-              "scope": "mapped dependency"
-            }
-          ]
-        },
-        {
-          "title": "Port",
-          "title_expression": "L . port",
-          "source": "src/rfsuite/app/pages/helicopter_setup/steps/escTelemetry.lua",
-          "configurator_reference": [
-            "tabs/setup_wizard/EscArt.svelte",
-            "tabs/setup_wizard/StepEscTelemetry.svelte"
-          ],
-          "configurator_status": [
-            "differs from the Configurator"
-          ],
-          "additions": [],
-          "rows": [
+              "additions": [],
+              "source": "src/rfsuite/app/pages/helicopter_setup/steps/escTelemetry.lua",
+              "expression": "w : value ( L . escSettings , function ( ) return w : escAnswer ( ) or \"--\" end )"
+            },
             {
               "kind": "pilot sets",
               "label": "Port",
@@ -7918,22 +8089,7 @@
               "additions": [],
               "source": "src/rfsuite/app/pages/helicopter_setup/steps/escTelemetry.lua",
               "expression": "w : port ( L . port , 1024 )"
-            }
-          ]
-        },
-        {
-          "title": "Check",
-          "title_expression": "L . telemetryCheck",
-          "source": "src/rfsuite/app/pages/helicopter_setup/steps/escTelemetry.lua",
-          "configurator_reference": [
-            "tabs/setup_wizard/EscArt.svelte",
-            "tabs/setup_wizard/StepEscTelemetry.svelte"
-          ],
-          "configurator_status": [
-            "differs from the Configurator"
-          ],
-          "additions": [],
-          "rows": [
+            },
             {
               "kind": "read",
               "label": "MSP esc_sensor_trial (trial)",
@@ -7969,8 +8125,8 @@
               "expression": "w : startTrial ( \"esc_sensor_trial\" )"
             },
             {
-              "kind": "read",
-              "label": "Voltage",
+              "kind": "gate",
+              "label": "reboot pending",
               "api": null,
               "field": null,
               "deviation": true,
@@ -7983,24 +8139,7 @@
               ],
               "additions": [],
               "source": "src/rfsuite/app/pages/helicopter_setup/steps/escTelemetry.lua",
-              "expression": "w : value ( L . voltage , function ( ) local m = motor ( ) ; return m and w . powerFields . reading ( m . voltage , 1000 , \"V\" ) or \"--\" end )"
-            },
-            {
-              "kind": "read",
-              "label": "Temperature",
-              "api": null,
-              "field": null,
-              "deviation": true,
-              "configurator_status": [
-                "differs from the Configurator"
-              ],
-              "configurator_reference": [
-                "tabs/setup_wizard/EscArt.svelte",
-                "tabs/setup_wizard/StepEscTelemetry.svelte"
-              ],
-              "additions": [],
-              "source": "src/rfsuite/app/pages/helicopter_setup/steps/escTelemetry.lua",
-              "expression": "w : value ( L . temperature , function ( ) local m = motor ( ) ; return m and string . format ( \"%.1f°C\" , m . temperature / 10 ) or \"--\" end )"
+              "expression": "rebootPending"
             }
           ]
         },
@@ -8084,6 +8223,40 @@
               "additions": [],
               "source": "src/rfsuite/app/pages/helicopter_setup/steps/escTelemetry.lua",
               "expression": "w : value ( L . protocol , function ( ) if castle then return \"Castle Link\" end local entry = protocols [ w . data . esc_sensor_config . protocol + 1 ] return entry and entry [ 2 ] or L . on end )"
+            },
+            {
+              "kind": "gate",
+              "label": "validation",
+              "api": null,
+              "field": null,
+              "deviation": true,
+              "configurator_status": [
+                "differs from the Configurator"
+              ],
+              "configurator_reference": [
+                "tabs/setup_wizard/EscArt.svelte",
+                "tabs/setup_wizard/StepEscTelemetry.svelte"
+              ],
+              "additions": [],
+              "source": "src/rfsuite/app/pages/helicopter_setup/steps/escTelemetry.lua",
+              "expression": "validate = function ( ) w : escFamily ( ) if w . escParams and ( w . escParams . changes or w . escParams . restart ) then w . message = L . escRestart ; return false end return not w . escBusy end"
+            },
+            {
+              "kind": "gate",
+              "label": "reboot pending",
+              "api": null,
+              "field": null,
+              "deviation": true,
+              "configurator_status": [
+                "differs from the Configurator"
+              ],
+              "configurator_reference": [
+                "tabs/setup_wizard/EscArt.svelte",
+                "tabs/setup_wizard/StepEscTelemetry.svelte"
+              ],
+              "additions": [],
+              "source": "src/rfsuite/app/pages/helicopter_setup/steps/escTelemetry.lua",
+              "expression": "rebootPending"
             }
           ]
         },
@@ -8933,7 +9106,7 @@
         {
           "title": "Throttle range",
           "title_expression": "L . throttleRange",
-          "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
+          "source": "src/rfsuite/app/pages/helicopter_setup/esc_step.lua",
           "configurator_reference": [],
           "configurator_status": [
             "beyond the Configurator"
@@ -8942,86 +9115,6 @@
             "esc-range-and-operating-mode"
           ],
           "rows": [
-            {
-              "kind": "MSP write",
-              "label": "esc_sensor_config.half_duplex",
-              "api": "esc_sensor_config",
-              "field": "half_duplex",
-              "deviation": true,
-              "configurator_status": [
-                "beyond the Configurator"
-              ],
-              "configurator_reference": [],
-              "additions": [
-                "esc-range-and-operating-mode"
-              ],
-              "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
-              "expression": "self : field ( \"esc_sensor_config\" , \"half_duplex\" , 1 , true )"
-            },
-            {
-              "kind": "MSP write",
-              "label": "esc_sensor_config.pin_swap",
-              "api": "esc_sensor_config",
-              "field": "pin_swap",
-              "deviation": true,
-              "configurator_status": [
-                "beyond the Configurator"
-              ],
-              "configurator_reference": [],
-              "additions": [
-                "esc-range-and-operating-mode"
-              ],
-              "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
-              "expression": "self : field ( \"esc_sensor_config\" , \"pin_swap\" , swap , true )"
-            },
-            {
-              "kind": "MSP write",
-              "label": "esc_sensor_config.half_duplex",
-              "api": "esc_sensor_config",
-              "field": "half_duplex",
-              "deviation": true,
-              "configurator_status": [
-                "beyond the Configurator"
-              ],
-              "configurator_reference": [],
-              "additions": [
-                "esc-range-and-operating-mode"
-              ],
-              "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
-              "expression": "self : field ( \"esc_sensor_config\" , \"half_duplex\" , 0 , true )"
-            },
-            {
-              "kind": "MSP write",
-              "label": "esc_sensor_config.half_duplex",
-              "api": "esc_sensor_config",
-              "field": "half_duplex",
-              "deviation": true,
-              "configurator_status": [
-                "beyond the Configurator"
-              ],
-              "configurator_reference": [],
-              "additions": [
-                "esc-range-and-operating-mode"
-              ],
-              "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
-              "expression": "self : field ( \"esc_sensor_config\" , \"half_duplex\" , saved . half_duplex , true )"
-            },
-            {
-              "kind": "MSP write",
-              "label": "esc_sensor_config.pin_swap",
-              "api": "esc_sensor_config",
-              "field": "pin_swap",
-              "deviation": true,
-              "configurator_status": [
-                "beyond the Configurator"
-              ],
-              "configurator_reference": [],
-              "additions": [
-                "esc-range-and-operating-mode"
-              ],
-              "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
-              "expression": "self : field ( \"esc_sensor_config\" , \"pin_swap\" , saved . pin_swap , true )"
-            },
             {
               "kind": "MSP write",
               "label": "motor_config (record/payload)",
@@ -9035,8 +9128,8 @@
               "additions": [
                 "esc-range-and-operating-mode"
               ],
-              "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
-              "expression": "self : touch ( \"motor_config\" , true )"
+              "source": "src/rfsuite/app/pages/helicopter_setup/esc_step.lua",
+              "expression": "w : touch ( \"motor_config\" , true )"
             },
             {
               "kind": "read",
@@ -9051,8 +9144,24 @@
               "additions": [
                 "esc-range-and-operating-mode"
               ],
-              "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
-              "expression": "self : read ( \"motor_config\" , function ( actual ) self . data . motor_config = actual if not params . matches ( actual , expected ) then self : escResult ( nil , \"fc_mismatch\" ) ; return end self . escFcWritten = true send ( ) end )"
+              "source": "src/rfsuite/app/pages/helicopter_setup/esc_step.lua",
+              "expression": "w : read ( \"motor_config\" , function ( actual ) w . data . motor_config = actual w : escResult ( block , not params . matches ( actual , expected ) and \"fc_mismatch\" or nil ) end )"
+            },
+            {
+              "kind": "read",
+              "label": "MSP motor_config",
+              "api": "motor_config",
+              "field": null,
+              "deviation": true,
+              "configurator_status": [
+                "beyond the Configurator"
+              ],
+              "configurator_reference": [],
+              "additions": [
+                "esc-range-and-operating-mode"
+              ],
+              "source": "src/rfsuite/app/pages/helicopter_setup/esc_step.lua",
+              "expression": "w : read ( \"motor_config\" , function ( actual ) w . data . motor_config = actual if not params . matches ( actual , expected ) then w : escResult ( nil , \"fc_mismatch\" ) ; return end w . escFcWritten = true send ( ) end )"
             },
             {
               "kind": "gate",
@@ -9067,7 +9176,7 @@
               "additions": [
                 "esc-range-and-operating-mode"
               ],
-              "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
+              "source": "src/rfsuite/app/pages/helicopter_setup/esc_step.lua",
               "expression": "rebootPending"
             },
             {
@@ -9083,15 +9192,15 @@
               "additions": [
                 "esc-range-and-operating-mode"
               ],
-              "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
-              "expression": "{ kind = \"choice\" , label = L . rangeQuestion , values = labels , fullWidth = true , allowUnset = true , get = function ( ) for i , route in ipairs ( routes ) do if route == self . rangeChoice then return i end end return 0 end , set = function ( value ) if not routes [ value ] or self . escBusy then return end self . rangeChoice , self . rangeSource , self . calibratedEsc = routes [ value ] , nil , nil if self . logDebug then self : log ( \"debug\" , \"throttle range route %s\" , routes [ value ] ) end self . escRangeExpected , self . escRangeChanges , self . escOperation = nil , nil , nil self . rangeNeedsVerification = nil self . checks . rangeAsserted = nil ; self : escRefresh ( ) end }"
+              "source": "src/rfsuite/app/pages/helicopter_setup/esc_step.lua",
+              "expression": "{ kind = \"choice\" , label = L . rangeQuestion , values = labels , fullWidth = true , allowUnset = true , get = function ( ) for i , route in ipairs ( routes ) do if route == w . rangeChoice then return i end end return 0 end , set = function ( value ) if not routes [ value ] or w . escBusy then return end w . rangeChoice , w . rangeSource , w . calibratedEsc = routes [ value ] , nil , nil if w . logDebug then w : log ( \"debug\" , \"throttle range route %s\" , routes [ value ] ) end w . escRangeExpected , w . escOperation , w . rangeOther = nil , nil , nil w . checks . rangeAsserted = nil ; w : escRefresh ( ) end }"
             }
           ]
         },
         {
           "title": "Throttle range",
           "title_expression": "L . throttleRange",
-          "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
+          "source": "src/rfsuite/app/pages/helicopter_setup/esc_step.lua",
           "configurator_reference": [],
           "configurator_status": [
             "beyond the Configurator"
@@ -9113,75 +9222,15 @@
               "additions": [
                 "esc-range-and-operating-mode"
               ],
-              "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
-              "expression": "self : check ( \"rangeAsserted\" , L . rangeConfirm )"
-            }
-          ]
-        },
-        {
-          "title": "ESC parameter link",
-          "title_expression": "L . escLink",
-          "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
-          "configurator_reference": [],
-          "configurator_status": [
-            "beyond the Configurator"
-          ],
-          "additions": [
-            "esc-range-and-operating-mode"
-          ],
-          "rows": [
-            {
-              "kind": "pilot sets",
-              "label": "Use half-duplex",
-              "api": null,
-              "field": null,
-              "deviation": true,
-              "configurator_status": [
-                "beyond the Configurator"
-              ],
-              "configurator_reference": [],
-              "additions": [
-                "esc-range-and-operating-mode"
-              ],
-              "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
-              "expression": "{ kind = \"toggle\" , label = L . escUseHalfDuplex , values = { L . no , L . yes } , get = function ( ) return self . data . esc_sensor_config . half_duplex == 1 and 2 or 1 end , set = function ( v ) if v == 2 then self : escUseHalfDuplex ( ) else self : escHalfDuplexOff ( ) end self : escRefresh ( ) end , enabled = function ( ) return not self . escBusy end }"
-            }
-          ]
-        },
-        {
-          "title": "Restart the ESC",
-          "title_expression": "L . escRestartTitle",
-          "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
-          "configurator_reference": [],
-          "configurator_status": [
-            "beyond the Configurator"
-          ],
-          "additions": [
-            "esc-range-and-operating-mode"
-          ],
-          "rows": [
-            {
-              "kind": "pilot confirms",
-              "label": "Battery unplugged and reconnected",
-              "api": null,
-              "field": "escBatteryCycle",
-              "deviation": true,
-              "configurator_status": [
-                "beyond the Configurator"
-              ],
-              "configurator_reference": [],
-              "additions": [
-                "esc-range-and-operating-mode"
-              ],
-              "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
-              "expression": "self : check ( \"escBatteryCycle\" , L . escBatteryCycle )"
+              "source": "src/rfsuite/app/pages/helicopter_setup/esc_step.lua",
+              "expression": "w : check ( \"rangeAsserted\" , L . rangeConfirm )"
             }
           ]
         },
         {
           "title": "ESC operating mode",
           "title_expression": "L . escMode",
-          "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
+          "source": "src/rfsuite/app/pages/helicopter_setup/esc_step.lua",
           "configurator_reference": [],
           "configurator_status": [
             "beyond the Configurator"
@@ -9189,75 +9238,12 @@
           "additions": [
             "esc-range-and-operating-mode"
           ],
-          "rows": [
-            {
-              "kind": "read",
-              "label": "Current ESC mode",
-              "api": null,
-              "field": null,
-              "deviation": true,
-              "configurator_status": [
-                "beyond the Configurator"
-              ],
-              "configurator_reference": [],
-              "additions": [
-                "esc-range-and-operating-mode"
-              ],
-              "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
-              "expression": "self : value ( L . escCurrentMode , function ( ) return currentMode end )"
-            },
-            {
-              "kind": "pilot sets",
-              "label": "Expected ESC mode",
-              "api": null,
-              "field": null,
-              "deviation": true,
-              "configurator_status": [
-                "beyond the Configurator"
-              ],
-              "configurator_reference": [],
-              "additions": [
-                "esc-range-and-operating-mode"
-              ],
-              "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
-              "expression": "{ kind = \"choice\" , label = L . escExpectedMode , values = values , get = function ( ) return 1 end , set = function ( v ) selected = v end }"
-            }
-          ]
+          "rows": []
         },
         {
-          "title": "ESC parameter link",
+          "title": "Read from the ESC",
           "title_expression": "L . escLink",
-          "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
-          "configurator_reference": [],
-          "configurator_status": [
-            "beyond the Configurator"
-          ],
-          "additions": [
-            "esc-range-and-operating-mode"
-          ],
-          "rows": [
-            {
-              "kind": "read",
-              "label": "Current ESC mode",
-              "api": null,
-              "field": null,
-              "deviation": true,
-              "configurator_status": [
-                "beyond the Configurator"
-              ],
-              "configurator_reference": [],
-              "additions": [
-                "esc-range-and-operating-mode"
-              ],
-              "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
-              "expression": "self : value ( L . escCurrentMode , function ( ) return L . escModeUnavailable end )"
-            }
-          ]
-        },
-        {
-          "title": "Current ESC values",
-          "title_expression": "L . escCurrentRange",
-          "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
+          "source": "src/rfsuite/app/pages/helicopter_setup/esc_step.lua",
           "configurator_reference": [],
           "configurator_status": [
             "beyond the Configurator"
@@ -9279,8 +9265,8 @@
               "additions": [
                 "esc-range-and-operating-mode"
               ],
-              "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
-              "expression": "self : value ( L . escModel , function ( ) return block . model_name or block . esc_type or block . esc_model or L . unknown end )"
+              "source": "src/rfsuite/app/pages/helicopter_setup/esc_step.lua",
+              "expression": "w : value ( L . escModel , function ( ) return values . model or L . unknown end )"
             },
             {
               "kind": "read",
@@ -9295,9 +9281,268 @@
               "additions": [
                 "esc-range-and-operating-mode"
               ],
-              "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
-              "expression": "self : value ( L . escFirmware , function ( ) return block . firmware_version or L . unknown end )"
+              "source": "src/rfsuite/app/pages/helicopter_setup/esc_step.lua",
+              "expression": "w : value ( L . escFirmware , function ( ) return values . firmware or L . unknown end )"
             },
+            {
+              "kind": "read",
+              "label": "BEC voltage set",
+              "api": null,
+              "field": null,
+              "deviation": true,
+              "configurator_status": [
+                "beyond the Configurator"
+              ],
+              "configurator_reference": [],
+              "additions": [
+                "esc-range-and-operating-mode"
+              ],
+              "source": "src/rfsuite/app/pages/helicopter_setup/esc_step.lua",
+              "expression": "w : value ( L . escBec , function ( ) return values . bec end )"
+            },
+            {
+              "kind": "gate",
+              "label": "reboot pending",
+              "api": null,
+              "field": null,
+              "deviation": true,
+              "configurator_status": [
+                "beyond the Configurator"
+              ],
+              "configurator_reference": [],
+              "additions": [
+                "esc-range-and-operating-mode"
+              ],
+              "source": "src/rfsuite/app/pages/helicopter_setup/esc_step.lua",
+              "expression": "rebootPending"
+            }
+          ]
+        },
+        {
+          "title": "Restart the ESC",
+          "title_expression": "L . escRestartTitle",
+          "source": "src/rfsuite/app/pages/helicopter_setup/esc_step.lua",
+          "configurator_reference": [],
+          "configurator_status": [
+            "beyond the Configurator"
+          ],
+          "additions": [
+            "esc-range-and-operating-mode"
+          ],
+          "rows": [
+            {
+              "kind": "pilot confirms",
+              "label": "Battery unplugged and reconnected",
+              "api": null,
+              "field": "escBatteryCycle",
+              "deviation": true,
+              "configurator_status": [
+                "beyond the Configurator"
+              ],
+              "configurator_reference": [],
+              "additions": [
+                "esc-range-and-operating-mode"
+              ],
+              "source": "src/rfsuite/app/pages/helicopter_setup/esc_step.lua",
+              "expression": "w : check ( \"escBatteryCycle\" , L . escBatteryCycle )"
+            }
+          ]
+        },
+        {
+          "title": "ESC operating mode",
+          "title_expression": "L . escMode",
+          "source": "src/rfsuite/app/pages/helicopter_setup/esc_step.lua",
+          "configurator_reference": [],
+          "configurator_status": [
+            "beyond the Configurator"
+          ],
+          "additions": [
+            "esc-range-and-operating-mode"
+          ],
+          "rows": []
+        },
+        {
+          "title": "ESC operating mode",
+          "title_expression": "L . escMode",
+          "source": "src/rfsuite/app/pages/helicopter_setup/esc_step.lua",
+          "configurator_reference": [],
+          "configurator_status": [
+            "beyond the Configurator"
+          ],
+          "additions": [
+            "esc-range-and-operating-mode"
+          ],
+          "rows": [
+            {
+              "kind": "read",
+              "label": "Current ESC mode",
+              "api": null,
+              "field": null,
+              "deviation": true,
+              "configurator_status": [
+                "beyond the Configurator"
+              ],
+              "configurator_reference": [],
+              "additions": [
+                "esc-range-and-operating-mode"
+              ],
+              "source": "src/rfsuite/app/pages/helicopter_setup/esc_step.lua",
+              "expression": "w : value ( L . escCurrentMode , function ( ) return currentMode end )"
+            },
+            {
+              "kind": "pilot sets",
+              "label": "Expected ESC mode",
+              "api": null,
+              "field": null,
+              "deviation": true,
+              "configurator_status": [
+                "beyond the Configurator"
+              ],
+              "configurator_reference": [],
+              "additions": [
+                "esc-range-and-operating-mode"
+              ],
+              "source": "src/rfsuite/app/pages/helicopter_setup/esc_step.lua",
+              "expression": "{ kind = \"choice\" , label = L . escExpectedMode , values = values , get = function ( ) return 1 end , set = function ( v ) selected = v end }"
+            }
+          ]
+        },
+        {
+          "title": "Read from the ESC",
+          "title_expression": "L . escLink",
+          "source": "src/rfsuite/app/pages/helicopter_setup/esc_step.lua",
+          "configurator_reference": [],
+          "configurator_status": [
+            "beyond the Configurator"
+          ],
+          "additions": [
+            "esc-range-and-operating-mode"
+          ],
+          "rows": [
+            {
+              "kind": "read",
+              "label": "Current ESC mode",
+              "api": null,
+              "field": null,
+              "deviation": true,
+              "configurator_status": [
+                "beyond the Configurator"
+              ],
+              "configurator_reference": [],
+              "additions": [
+                "esc-range-and-operating-mode"
+              ],
+              "source": "src/rfsuite/app/pages/helicopter_setup/esc_step.lua",
+              "expression": "w : value ( L . escCurrentMode , function ( ) return L . escModeUnavailable end )"
+            }
+          ]
+        },
+        {
+          "title": "Throttle range",
+          "title_expression": "L . throttleRange",
+          "source": "src/rfsuite/app/pages/helicopter_setup/esc_step.lua",
+          "configurator_reference": [],
+          "configurator_status": [
+            "beyond the Configurator"
+          ],
+          "additions": [
+            "esc-range-and-operating-mode"
+          ],
+          "rows": [
+            {
+              "kind": "read",
+              "label": "Minimum pulse (us)",
+              "api": null,
+              "field": null,
+              "deviation": true,
+              "configurator_status": [
+                "beyond the Configurator"
+              ],
+              "configurator_reference": [],
+              "additions": [
+                "esc-range-and-operating-mode"
+              ],
+              "source": "src/rfsuite/app/pages/helicopter_setup/esc_step.lua",
+              "expression": "w : value ( L . rangeMin , get )"
+            },
+            {
+              "kind": "read",
+              "label": "Maximum pulse (us)",
+              "api": null,
+              "field": null,
+              "deviation": true,
+              "configurator_status": [
+                "beyond the Configurator"
+              ],
+              "configurator_reference": [],
+              "additions": [
+                "esc-range-and-operating-mode"
+              ],
+              "source": "src/rfsuite/app/pages/helicopter_setup/esc_step.lua",
+              "expression": "w : value ( L . rangeMax , get )"
+            },
+            {
+              "kind": "read",
+              "label": "Flight controller now",
+              "api": null,
+              "field": null,
+              "deviation": true,
+              "configurator_status": [
+                "beyond the Configurator"
+              ],
+              "configurator_reference": [],
+              "additions": [
+                "esc-range-and-operating-mode"
+              ],
+              "source": "src/rfsuite/app/pages/helicopter_setup/esc_step.lua",
+              "expression": "w : value ( L . rangeNow , function ( ) return m . minthrottle .. \" / \" .. m . maxthrottle end )"
+            },
+            {
+              "kind": "pilot sets",
+              "label": "Minimum pulse (us)",
+              "api": null,
+              "field": null,
+              "deviation": true,
+              "configurator_status": [
+                "beyond the Configurator"
+              ],
+              "configurator_reference": [],
+              "additions": [
+                "esc-range-and-operating-mode"
+              ],
+              "source": "src/rfsuite/app/pages/helicopter_setup/esc_step.lua",
+              "expression": "{ kind = \"number\" , label = L . rangeMin , min = take . zero , max = take . zero + take . span , get = get , set = function ( v ) if not w . escBusy then take [ \"min\" ] = v end end }"
+            },
+            {
+              "kind": "pilot sets",
+              "label": "Maximum pulse (us)",
+              "api": null,
+              "field": null,
+              "deviation": true,
+              "configurator_status": [
+                "beyond the Configurator"
+              ],
+              "configurator_reference": [],
+              "additions": [
+                "esc-range-and-operating-mode"
+              ],
+              "source": "src/rfsuite/app/pages/helicopter_setup/esc_step.lua",
+              "expression": "{ kind = \"number\" , label = L . rangeMax , min = take . zero , max = take . zero + take . span , get = get , set = function ( v ) if not w . escBusy then take [ \"max\" ] = v end end }"
+            }
+          ]
+        },
+        {
+          "title": "Current ESC values",
+          "title_expression": "L . escCurrentRange",
+          "source": "src/rfsuite/app/pages/helicopter_setup/esc_step.lua",
+          "configurator_reference": [],
+          "configurator_status": [
+            "beyond the Configurator"
+          ],
+          "additions": [
+            "esc-range-and-operating-mode"
+          ],
+          "rows": [
             {
               "kind": "read",
               "label": "Stick zero (us)",
@@ -9311,8 +9556,8 @@
               "additions": [
                 "esc-range-and-operating-mode"
               ],
-              "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
-              "expression": "self : value ( L . escZero , function ( ) return block [ family . range . zero ] end )"
+              "source": "src/rfsuite/app/pages/helicopter_setup/esc_step.lua",
+              "expression": "w : value ( L . escZero , function ( ) return block [ family . range . zero ] end )"
             },
             {
               "kind": "read",
@@ -9327,15 +9572,15 @@
               "additions": [
                 "esc-range-and-operating-mode"
               ],
-              "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
-              "expression": "self : value ( L . escFull , function ( ) return block [ family . range . zero ] + block [ family . range . span ] end )"
+              "source": "src/rfsuite/app/pages/helicopter_setup/esc_step.lua",
+              "expression": "w : value ( L . escFull , function ( ) return block [ family . range . zero ] + block [ family . range . span ] end )"
             }
           ]
         },
         {
           "title": "Throttle range",
           "title_expression": "L . throttleRange",
-          "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
+          "source": "src/rfsuite/app/pages/helicopter_setup/esc_step.lua",
           "configurator_reference": [],
           "configurator_status": [
             "beyond the Configurator"
@@ -9357,8 +9602,8 @@
               "additions": [
                 "esc-range-and-operating-mode"
               ],
-              "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
-              "expression": "self : value ( L . rangeStop , function ( ) return 1000 end )"
+              "source": "src/rfsuite/app/pages/helicopter_setup/esc_step.lua",
+              "expression": "w : value ( L . rangeStop , function ( ) return 1000 end )"
             },
             {
               "kind": "pilot sets",
@@ -9373,8 +9618,8 @@
               "additions": [
                 "esc-range-and-operating-mode"
               ],
-              "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
-              "expression": "{ kind = \"number\" , label = L . rangeMin , min = limit . min , max = limit . max , get = function ( ) return self . escRangeDraft [ \"minthrottle\" ] end , set = function ( v ) if not self . escBusy then self . escRangeDraft [ \"minthrottle\" ] = v end end }"
+              "source": "src/rfsuite/app/pages/helicopter_setup/esc_step.lua",
+              "expression": "{ kind = \"number\" , label = L . rangeMin , min = limit . min , max = limit . max , get = function ( ) return w . escRangeDraft [ \"minthrottle\" ] end , set = function ( v ) if not w . escBusy then w . escRangeDraft [ \"minthrottle\" ] = v end end }"
             },
             {
               "kind": "pilot sets",
@@ -9389,27 +9634,29 @@
               "additions": [
                 "esc-range-and-operating-mode"
               ],
-              "source": "src/rfsuite/app/pages/helicopter_setup/esc_link.lua",
-              "expression": "{ kind = \"number\" , label = L . rangeMax , min = limit . min , max = limit . max , get = function ( ) return self . escRangeDraft [ \"maxthrottle\" ] end , set = function ( v ) if not self . escBusy then self . escRangeDraft [ \"maxthrottle\" ] = v end end }"
+              "source": "src/rfsuite/app/pages/helicopter_setup/esc_step.lua",
+              "expression": "{ kind = \"number\" , label = L . rangeMax , min = limit . min , max = limit . max , get = function ( ) return w . escRangeDraft [ \"maxthrottle\" ] end , set = function ( v ) if not w . escBusy then w . escRangeDraft [ \"maxthrottle\" ] = v end end }"
             }
           ]
         }
       ],
       "msp_reads": [
-        "motor_config",
         "esc_parameters_yge.governor",
         "esc_parameters_yge.stick_zero_us",
         "esc_parameters_yge.stick_range_us",
         "esc_parameters_yge.esc_model",
         "esc_parameters_yge.esc_type",
         "esc_parameters_yge.firmware_version",
+        "esc_parameters_yge.lv_bec_voltage",
         "esc_parameters_hw5.flight_mode",
         "esc_parameters_hw5.model_name",
         "esc_parameters_hw5.firmware_version",
+        "esc_parameters_hw5.bec_voltage",
         "esc_parameters_hw5._supported",
         "motor_config.mincommand",
         "motor_config.minthrottle",
         "motor_config.maxthrottle",
+        "esc_sensor_config.protocol",
         "esc_sensor_config.half_duplex",
         "motor_telemetry.voltage",
         "motor_telemetry.temperature",
@@ -9417,7 +9664,6 @@
         "servo",
         "motor_telemetry",
         "analog",
-        "esc_sensor_config.protocol",
         "esc_sensor_trial",
         "battery_config.voltageMeterSource",
         "battery_config.currentMeterSource",
@@ -9443,16 +9689,17 @@
         "analog.current",
         "battery_config.batteryCapacity",
         "battery_config.batteryCellCount",
-        "smartfuel_config.smartfuel_mode"
+        "smartfuel_config.smartfuel_mode",
+        "motor_config"
       ],
       "msp_writes": [
-        "serial_config",
         "esc_sensor_config",
         "feature_config.enabledFeatures",
         "motor_config.use_dshot_telemetry",
         "esc_sensor_config.half_duplex",
         "esc_sensor_config.pin_swap",
-        "motor_config",
+        "esc_sensor_config.protocol",
+        "serial_config",
         "esc_parameters_yge.governor",
         "esc_parameters_yge.stick_zero_us",
         "esc_parameters_yge.stick_range_us",
@@ -9460,7 +9707,6 @@
         "motor_config.mincommand",
         "motor_config.minthrottle",
         "motor_config.maxthrottle",
-        "esc_sensor_config.protocol",
         "serial_config.port_{n}_function_mask",
         "esc_sensor_trial",
         "battery_config.{key}",
@@ -9473,7 +9719,8 @@
         "battery_config.batteryCellCount",
         "battery_config.{capKey}",
         "battery_config.batteryCapacity",
-        "smartfuel_config.smartfuel_mode"
+        "smartfuel_config.smartfuel_mode",
+        "motor_config"
       ],
       "configurator_status": [
         "differs from the Configurator",
@@ -9679,6 +9926,21 @@
             },
             {
               "kind": "read",
+              "label": "MSP motor_telemetry",
+              "api": "motor_telemetry",
+              "field": null,
+              "deviation": false,
+              "configurator_status": [
+                "same"
+              ],
+              "configurator_reference": [],
+              "additions": [],
+              "source": "src/rfsuite/app/pages/helicopter_setup/controller.lua",
+              "expression": "w:poll",
+              "scope": "live poll"
+            },
+            {
+              "kind": "read",
               "label": "MSP motor",
               "api": "motor",
               "field": null,
@@ -9741,8 +10003,8 @@
           ]
         },
         {
-          "title": "Connect the battery",
-          "title_expression": "L . connectBattery",
+          "title": "Connect the motor",
+          "title_expression": "L . connectMotor",
           "source": "src/rfsuite/app/pages/helicopter_setup/steps/throttle.lua",
           "configurator_reference": [
             "tabs/setup_wizard/EscArt.svelte",
@@ -9856,6 +10118,7 @@
       "msp_reads": [
         "status",
         "servo",
+        "motor_telemetry",
         "motor"
       ],
       "msp_writes": [
@@ -13231,7 +13494,7 @@
               ],
               "additions": [],
               "source": "src/rfsuite/app/pages/helicopter_setup/steps/finish.lua",
-              "expression": "w : value ( L . fastRpm , function ( ) return w : fastRpm ( ) and L . available or L . rpmMissing end )"
+              "expression": "w : value ( L . fastRpm , function ( ) if w . data . motor_config . motor_pole_count_0 == 0 then return L . rpmSetPoles end local text , fast = w : rpmStatus ( ) return fast and L . available or text end )"
             },
             {
               "kind": "read",
@@ -13306,7 +13569,7 @@
               ],
               "additions": [],
               "source": "src/rfsuite/app/pages/helicopter_setup/steps/finish.lua",
-              "expression": "w : value ( L . throttleRange , function ( ) return w . rangeSource == \"esc_link\" and L . rangeViaLink or w . rangeSource == \"asserted\" and L . rangeByPilot or w . rangeSource == \"calibrated\" and L . rangeCalibrated or L . unknown end )"
+              "expression": "w : value ( L . throttleRange , function ( ) return w . rangeSource == \"esc_link\" and L . rangeViaLink or w . rangeSource == \"from_esc\" and L . rangeFromEsc or w . rangeSource == \"asserted\" and w : rangeConfirmed ( ) and L . rangeByPilot or w . rangeSource == \"calibrated\" and L . rangeCalibrated or L . unknown end )"
             }
           ]
         }

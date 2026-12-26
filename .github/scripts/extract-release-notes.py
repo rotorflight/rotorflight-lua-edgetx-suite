@@ -91,6 +91,14 @@ def self_test():
         # 3. Unknown version returns empty string
         res_none = extract_release_notes("9.9.9", temp_name, max_chars=100)
         assert res_none == "", f"Expected empty, got: {res_none!r}"
+
+        # 4. Versions that begin alike keep their own sections
+        alike = {"2.4.0.1": "fourth\n", "2.4.0.1-RC1": "fourth candidate\n", "2.4.0": "final\n", "2.4.0-RC1": "candidate\n"}
+        with open(temp_name, "w", encoding="utf-8") as fh:
+            fh.write("".join(f"# {version}\n{text}" for version, text in alike.items()))
+        for version, text in alike.items():
+            res_alike = extract_release_notes(version, temp_name, max_chars=100)
+            assert res_alike == text, f"{version}: unexpected output: {res_alike!r}"
     finally:
         import os
         try:

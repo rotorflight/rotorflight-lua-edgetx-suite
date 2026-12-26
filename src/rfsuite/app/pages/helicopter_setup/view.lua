@@ -749,11 +749,13 @@ function M.new(w, ctx, diagrams)
       end
     end
     -- The last card of a step moves on to the next step, saving what changed; the last step
-    -- finishes. From Connect servos on, a pending restart comes first and the button says so.
+    -- finishes. From Connect servos on, a pending restart comes first and the button says so. Where a press
+    -- saves, on a changed Power card too, the button names it.
     local function nextText()
       return simpleNext and w.L.continue or restartNext and w.L.reboot or w.trial and w.trial.success and w.L.saveReboot
         or finalCard and step >= 10 and w.rebootPending and w.L.reboot
-        or finalCard and step == 19 and w.L.finish or finalCard and w.L.nextStep or w.L.continue
+        or finalCard and step == 19 and w.L.finish or (finalCard or card.power) and next(w.dirty) and w.L.saveContinue
+        or finalCard and w.L.nextStep or w.L.continue
     end
     if not w.historyMode then
     local nextW = math.floor(width*0.30)

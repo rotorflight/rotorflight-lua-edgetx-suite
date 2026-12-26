@@ -41,7 +41,9 @@ python bin/release/collect_release_notes.py             # file them, delete the 
 The script files every pending note under the header of the version in
 `src/rfsuite/lib/version.lua` — appended to that section if it exists, a new header at the top
 if not — one `###` block per section, adds `(#N)` from the commit that merged the file, and
-deletes the files it filed. Commit the result, then tag. A `release/*` or `snapshot/*` tag
-whose tree still has pending notes stops before anything is built
+deletes the files it filed. For a final version it also moves the sections of its release
+candidates into that one section, so run it for the final even if nothing is pending. Commit
+the result, then tag. A `release/*` or `snapshot/*` tag whose tree still has pending notes, or
+a final whose candidates still have sections of their own, stops before anything is built
 (`collect_release_notes.py --require-empty`), so no note can be left out of a release in
 silence.
