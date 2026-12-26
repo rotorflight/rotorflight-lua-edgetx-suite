@@ -31,10 +31,11 @@ Before the dialog asks anything, the model already has:
   global variable: GV6, named `BNK`, on CH11 and GV5, named `VAL`, on CH12. Logical switch L64 lets
   each step through on CH12 for 0.2 s. *Set up radio* on the
   [*In-Flight Tuning* settings page](../pages/settings/dashboard/inflight.md) writes the same with its
-  default channels and variables, so it finds nothing left to write on the new model. Only
-  [in-flight tuning](../dashboard/inflight-tuning.md) moves the two channels: until it does, they stay
-  at centre, and no pot and no trim button changes them. What else it takes to use it, the preview
-  switch first, is listed [there](../dashboard/inflight-tuning.md#what-it-needs).
+  default channels and variables, so it finds nothing left to write on the new model.
+  [In-flight tuning](../dashboard/inflight-tuning.md) moves the two channels: until it does, they stay
+  at centre, and no pot and no trim button changes them, as long as nothing else writes GV5 or GV6 (the
+  suite's own master volume does where it is set to one of them). What else it takes to use it, the
+  preview switch first, is listed [there](../dashboard/inflight-tuning.md#what-it-needs).
 - **51 telemetry sensors**, so values show up without discovering sensors first. See
   [System Status and System Config in the model template](telemetry-sensors.md#system-status-and-system-config-in-the-model-template).
 - **The RFSuite dashboard** on the first screen.
