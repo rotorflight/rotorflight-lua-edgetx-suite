@@ -129,6 +129,7 @@ function M.new(runtime, transport, mathModule, labels)
   end
   function w:fail(api, reason)
     self.escBusy = nil
+    if self.escOperation == "take" then self.escOperation = nil end
     self.bus:cancel()
     local dropped = self.pendingEditDropped
     self.statusQueued, self.pendingEdit, self.pendingEditDropped, self.switchEdit = nil, nil, nil, nil
@@ -336,12 +337,37 @@ function M.new(runtime, transport, mathModule, labels)
     self:read("status", function(d)
       local armed = self:fcArmed(d)
       if self.logDebug then self:log("debug", "arming block check, armed %s", tostring(armed)) end
+      -- The arming block is held in RAM alone. Still set behind a restart the wizard has sent, the flight controller
+      -- never started anew: what was changed is not live yet, and the restart stays owed.
+      -- Taken back by the wizard itself, on its way out, it does not tell of a restart either.
+      local blocked = self.blockGiven or (d.arming_disable_flags & (1 << 16)) ~= 0
+      -- The Configurator on USB sets the same block, and then no restart can be told either: the message names it.
+      -- It stays to be said until sayReady() has said it: a load or a Retry that fails in between does not lose it.
+      -- With the block gone the flight controller has restarted, and the sensor card's own restart is done as well.
+      if not blocked then
+        self.restartMissed, self.sensorRestart = nil, nil
+        -- Seen only now, behind a wait that had ended: nothing is owed any more, and as behind every restart all is
+        -- read anew, also when this Retry fails on its way. The save in front of the restart left nothing unsaved.
+        if self.restartSent then
+          if self.ready and self.logInfo then self:log("info", "the restart is seen behind its time") end
+          self.rebootPending, self.ready = nil, false
+        end
+      elseif self.restartSent then
+        self:log("warn", "the arming block is still set, no restart seen")
+        self.restartMissed, self.rebootPending = true, true
+      end
+      self.restartSent = nil
       if armed ~= false then
         if self.logInfo then self:log("info", "arming block refused, armed %s", tostring(armed)) end
         self:fail("arming_disable", "armed")
       end
     end)
-    self:write("arming_disable", { disabled = true })
+    self:write("arming_disable", { disabled = true }, function() self.blockGiven = nil end)
+  end
+  -- Behind a load or a Retry: the visit is ready, and a restart that was not seen is said once.
+  function w:sayReady()
+    self.message = self.restartMissed and self.L.restartMissed or self.L.ready
+    self.restartMissed = nil
   end
   function w:retry()
     if self.memoryStop then return end
@@ -354,7 +380,10 @@ function M.new(runtime, transport, mathModule, labels)
     self:blockArming()
     self:read("status", function(d)
       if (d.arming_disable_flags & (1 << 16)) == 0 then self:fail("arming_disable", "not active"); return end
-      self.locked = true; self:acceptStatus(d)
+      self.locked = true
+      -- First, because the status may have its own to say, as the end of a calibration.
+      if self.ready then self:sayReady() end
+      self:acceptStatus(d)
       if not self.ready then self:load() else self.transition = nil; self:rebuild() end
     end)
   end
@@ -369,7 +398,8 @@ function M.new(runtime, transport, mathModule, labels)
     end
     if reboot then self.rebootPending = true end
     if live then self.live[api] = true end
-    self.message = reboot and self.L.pendingReboot or live and self.L.liveApplied or self.L.pendingSave
+    -- Behind Connect servos the step restarts by itself, with its own button.
+    self.message = reboot and (self.step > 10 and self.L.pendingRestart or self.L.pendingReboot) or live and self.L.liveApplied or self.L.pendingSave
   end
   function w:field(api, key, value, reboot, live)
     if not self:usable() then return end
@@ -607,8 +637,7 @@ function M.new(runtime, transport, mathModule, labels)
   function w:spin(index, direction)
     if not self:usable() or not self.bladesOff or self.rebootPending then return end
     if index >= (self.data.status.motor_count or 0) then return end
-    if index == 0 and self.data.motor_config.motor_pwm_protocol == 0 and not self.calibratedEsc
-      and self.rangeSource ~= "asserted" and self.rangeSource ~= "esc_link" then
+    if index == 0 and self.data.motor_config.motor_pwm_protocol == 0 and not self:rangeConfirmed() then
       self.message = self.L.calibrateEscFirst; return
     end
     self.message = self.L.holding
@@ -709,7 +738,7 @@ function M.new(runtime, transport, mathModule, labels)
   -- "blades removed" answer or a finished calibration never carries into a new visit.
   function w:resetVisit(step)
     if self.logTrace then self:log("trace", "visit %s reset", STEPS[step]) end
-    local owned = ({ [1] = {"orientation", "unplugged", "blades"}, [10] = {"connected"}, [12] = {"motorDirection", "escBlades"},
+    local owned = ({ [1] = {"orientation", "unplugged", "blades"}, [7] = {"swashServosKept", "tailServoKept"}, [10] = {"connected"}, [12] = {"motorDirection", "escBlades"},
       [13] = {"servoUp0", "servoUp1", "servoUp2", "servoCentre0", "servoCentre1", "servoCentre2", "servoCentre3"},
       [14] = {"control1", "control2", "control4"}, [15] = {"motorUnplugged", "level", "bladeZero"}, [16] = {"pitch", "bladesBoom"},
       [17] = {"tailCentre", "tailDirection"}, [18] = {"gyro1", "gyro2", "gyro3"}, [19] = {"finish"} })[step]
@@ -721,7 +750,10 @@ function M.new(runtime, transport, mathModule, labels)
       self.calibratedEsc, self.escStage = nil, nil
       if self.rangeSource == "calibrated" then self.rangeSource = nil end
     end
+    if step ~= 11 and self.escReleaseStep then self:escReleaseStep() end
     if step == 11 then
+      self.escPickEdited, self.escPortNew, self.escShown, self.escWaitAt, self.escSeen, self.escLostAt = nil, nil, nil, nil, nil, nil
+      self.data.motor_telemetry, self.motorTelemetryAt = nil, nil
       if self.escParams then self.escParams.block = nil end
       self.escAttempted,self.escBusy,self.escResultKey=nil,nil,nil
     end
@@ -757,7 +789,7 @@ function M.new(runtime, transport, mathModule, labels)
     -- only the unsaved-change reminder and a pending status check carry over.
     local L = self.L
     if not self.statusWaiting and self.message ~= L.pendingSave and self.message ~= L.liveApplied
-      and self.message ~= L.pendingReboot then
+      and self.message ~= L.pendingReboot and self.message ~= L.pendingRestart then
       self.message = L.ready
     end
     -- A move between cards of one step keeps that step's cards while nothing they were built
@@ -804,6 +836,7 @@ function M.new(runtime, transport, mathModule, labels)
       if self.trial.success then self:reboot() else self.message=self.L.detecting end
       return
     end
+    if self:aligning() then return end
     if self.step == 1 and (not self:ack("unplugged") or not self:ack("blades")) then return end
     -- A Power card is saved before the next card, as each answers one question on its own.
     local card = self.cards[self.card]
@@ -813,7 +846,14 @@ function M.new(runtime, transport, mathModule, labels)
     end
     -- A card may name a confirmation the cards after it depend on.
     if card and card.requires and not self:ack(card.requires) then return end
-    if self.card < #self.cards then self:navigate(self.step, self.card + 1); return end
+    -- Or say itself what is still missing on it.
+    local missing = card and card.missing and card.missing()
+    if missing then
+      if self.logInfo then self:log("info", "%s card %s waits: %s", STEPS[self.step], self.card, missing) end
+      self.message = missing; return
+    end
+    -- Or a card has come up behind the last one while it was open.
+    if self.card < #self.cards or self.cards.grown and self.cards.grown() then self:navigate(self.step, self.card + 1); return end
     if self.validate and not self.validate() then
       if self.logDebug then self:log("debug", "next refused on %s", STEPS[self.step]) end
       return
@@ -829,6 +869,9 @@ function M.new(runtime, transport, mathModule, labels)
       if self.finishStep then self:finishStep() elseif self.step == 19 then self:close() else self:navigate(self.step + 1, 1) end
     end)
   end
+  -- Whether the mounting detection runs, which no way out may cut off. workflow.lua brings the answer with it;
+  -- the history page, which has no detection, goes without that module and has a Back all the same.
+  function w:aligning() return false end
   function w:back()
     if self.logTrace then self:log("trace", "back on %s card %s", STEPS[self.step], self.card) end
     if not self:allowed() then
@@ -841,7 +884,7 @@ function M.new(runtime, transport, mathModule, labels)
       end
       self:release();self.disconnectExit=true;self:rebuild();return
     end
-    if self.escBusy then return end
+    if self.escBusy or self:aligning() then return end
     -- On the memory stop Back starts nothing: without unsaved changes it closes, otherwise the
     -- stop screen's own buttons decide.
     if self.memoryStop then
@@ -897,6 +940,7 @@ function M.new(runtime, transport, mathModule, labels)
     if self.closing then return end
     if self.logInfo then self:log("info", "close") end
     self.closing,self.transition=true,true
+    self.blockGiven=true
     self:release()
     if self.recoveryRequired then
       self.active=false;if self.requestClose then self.requestClose() end;return
@@ -964,12 +1008,14 @@ function M.new(runtime, transport, mathModule, labels)
     self.card=1;self:rebuild()
   end
   function w:reboot()
+    self:escKeepWiring()
     -- The step's own restart comes back on its check. After the restart card in front of the step it starts
     -- at its first card, also when an earlier restart failed on the way out.
     self.escResume = self.step == 11 and not self.entryRebootGate or nil
     self:save(function()
       if self.logInfo then self:log("info", "reboot") end
       self.transition = true; self.message = self.L.rebooting; self.rebootAt = now(); self.rebootPhase = "sent"
+      self.restartSent = true
       self:write("reboot", {}, function() self.rebootPhase = "wait" end, true)
     end)
   end
@@ -980,7 +1026,12 @@ function M.new(runtime, transport, mathModule, labels)
     self.checks,self.card,self.bladesOff,self.calibratedEsc={},1,false,nil
     if self.escParams then self.escParams.block = nil end
     self.escAttempted,self.escBusy,self.rangeSource=nil,nil,nil
-    self.rangeNeedsVerification = self.rangeChoice == "esc_link" and self.escRangeExpected ~= nil
+    -- A choice made on the check card ends once it is stored and live. Behind the step's own restart it is on trial there.
+    if not (self.escResume or self.rebootPending or next(self.dirty)) then self.escPickEdited = nil end
+    self.escFoundBefore = nil
+    -- A take-over that was cut off never came to its end.
+    if self.escOperation == "take" then self.escOperation = nil end
+    self.data.motor_telemetry, self.motorTelemetryAt, self.escShown, self.escWaitAt, self.escSeen, self.escLostAt = nil, nil, nil, nil, nil, nil
     self.preparationDone,self.preparationCard=nil,nil
     self.tailPinRefused,self.tailPinNotice,self.stayNotice=nil,nil,nil
     self.governorLoaded,self.governorSpeeds,self.governorChanged,self.governorFilterLoaded=nil,nil,nil,nil
@@ -1096,7 +1147,7 @@ function M.new(runtime, transport, mathModule, labels)
       self.ready, self.transition, self.buildRequested = true, nil, true
       if self.logInfo then self:log("info", "load ready") end
       self.loadActive = nil
-      self.message = self.L.ready
+      self:sayReady()
       self:rebuild()
     end)
   end
@@ -1117,7 +1168,7 @@ function M.new(runtime, transport, mathModule, labels)
       attitudeCheck and (self.pollIndex%2==1 and "attitude" or self.pollIndex==2 and "status" or "servo") or
       self.pollIndex == 1 and "status" or self.pollIndex == 2 and "servo" or
       ({ [1] = "attitude", [2] = "rx_channels", [3] = "rc", [4] = "rc", [10] = "motor", [11] = "motor_telemetry",
-        [12] = "motor", [14] = "rc_command", [17] = self:motorised() and "motor" or "rc_command" })[self.step]
+        [12] = self:escRangeOwed() and "motor_telemetry" or "motor", [14] = "rc_command", [17] = self:motorised() and "motor" or "rc_command" })[self.step]
     -- On Power cards, replace the unused servo poll with one nine-byte selected-source reading.
     local card = self.cards and self.cards[self.card]
     if self.step == 11 and card and card.power and self.pollIndex == 2 then api = "analog" end
@@ -1219,7 +1270,7 @@ function M.new(runtime, transport, mathModule, labels)
     if not self:allowed() then
       if not self.suspended then
         self:log("warn", "link lost or armed, tests stopped")
-        self.suspended, self.escBusy = true, nil; self.bus:cancel(); self:release(); self.message = self.L.disconnected
+        self.suspended, self.escBusy, self.closing, self.leaveTarget = true, nil, nil, nil; self.bus:cancel(); self:release(); self.message = self.L.disconnected
         self.ready = false; self:rebuild()
       end
       return
@@ -1230,16 +1281,24 @@ function M.new(runtime, transport, mathModule, labels)
       if self.rebootPhase then self.rebootPhase = nil; self.rebootPending = nil; self:load()
       -- The link was not usable when the page opened and nothing was written: read it now.
       elseif not self.bus.wrote then self:load()
-      else self.error = "link"; self.message = self.L.reload end
+      else
+        self.error = "link"; self.message = self.L.reload
+        -- The pilot was asked to unplug the battery: read again by itself and come back on the check card.
+        if self.escAwaitsPower and self:escAwaitsPower() then
+          self.escPortNew, self.escResume = "cycled", true
+          if self.logInfo then self:log("info", "ESC telemetry goes on after the battery") end
+          self:retry()
+        end
+      end
       return
     end
     if self.rebootPhase and self.rebootPhase ~= "sent" then
-      if now() - self.rebootAt > 3000 then self.rebootPhase = nil; self:fail("reboot", "timeout") end
+      if now() - self.rebootAt > 3000 then self.rebootPhase = nil; self:fail("reboot", "timeout"); return end
       if now() - self.rebootAt >= 200 and self.bus:idle() then
         self:read("status", function(d, err)
           if err or not d or d.reboot_required ~= 0 then return end
           self.rebootPhase, self.rebootPending = nil, nil
-          if self.logInfo then self:log("info", "reboot done") end
+          if self.logInfo then self:log("info", "answer behind the restart") end
           self:load()
         end, true)
       end

@@ -1,0 +1,1 @@
+- **Setup wizard: once it has set the ESC throttle range, the motor test waits until the ESC is read again or the pilot confirms, with ONESHOT and MULTISHOT too (`helicopter_setup`)** (#1437)

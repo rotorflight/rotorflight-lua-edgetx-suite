@@ -441,7 +441,7 @@ def extract(source, path, labels, mapping, bindings=None, effects_only=False):
             end = p.pairs[i+3]
             if end+2 < len(ts) and ts[end+1].value == '=' and ts[end+2].value == 'true':
                 key = expression(ts[i+4:end])
-                add('pilot confirms', cards[0]['title'], i, end+3, None, key)
+                add('pilot confirms', cards[owner(i, end+3)]['title'], i, end+3, None, key)
     for card in cards:
         # Preserve distinct labels/fields while collapsing repeated references.
         card['rows'] = list({json.dumps(r, sort_keys=True): r for r in card['rows']}.values())
@@ -622,7 +622,8 @@ def build_model(root):
     card_methods = {}
     for name, text in dict(controller=controller, **shared).items():
         for _, _, method, params, body in Lua(text).functions():
-            if method.startswith('w:'):
+            # 'S.' names a method of w that its module hands over with its first use (esc_step.lua).
+            if method.startswith(('w:', 'S.')):
                 functions[method[2:]] = ((BASE/f'{name}.lua').as_posix(), params, body)
                 if name != 'controller' and any(t.value == 'cardDef' for t in body):
                     card_methods[method[2:]] = name
@@ -636,9 +637,11 @@ def build_model(root):
         source = read(path)
         cards = extract(source, path.as_posix(), labels, mapping)
         # Follow card-producing modules loaded by this step, and attached card
-        # methods, rather than naming the added ESC/Power cards here.
-        included = set()
-        for _, _, method, args in Lua(source).calls():
+        # methods, rather than naming the added ESC/Power cards here. They stand where the
+        # step adds them: behind the cards it has defined before that call.
+        included, own, calls = set(), len(cards), sorted(Lua(source).calls(), key=lambda call: call[0])
+        defined = [call[0] for call in calls if call[2] == 'cardDef']
+        for start, _, method, args in calls:
             candidates = []
             if method == 'loadModule' and args:
                 module = literal(args[0]) or ''
@@ -648,7 +651,11 @@ def build_model(root):
                 candidates.append(card_methods[method])
             for name in candidates:
                 if name not in included and name in shared and 'cardDef' in shared[name]:
-                    cards.extend(extract(shared[name], (BASE/f'{name}.lua').as_posix(), labels, mapping))
+                    added = extract(shared[name], (BASE/f'{name}.lua').as_posix(), labels, mapping)
+                    behind = sum(position < start for position in defined)
+                    # Without one node per definition the place is not known: at the end, as before.
+                    place = behind + len(cards) - own if own == len(defined) else len(cards)
+                    cards[place:place] = added
                     included.add(name)
         effects = helper_effects(source, functions, labels, mapping)
         cards[0]['rows'].extend(effects)

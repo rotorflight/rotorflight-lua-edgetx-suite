@@ -77,7 +77,7 @@ end
 local function u16(p,v) p[#p+1],p[#p+2] = v & 255,(v >> 8) & 255 end
 local modules = {}
 local function api(name) if not modules[name] then modules[name] = load("tasks/msp/api/" .. name .. ".lua") end; return modules[name] end
-local lockDisabled, statusServoCount, recordFault = true, 4, nil
+local lockDisabled, statusServoCount, recordFault, ignoreReboot = true, 4, nil, false
 local rebootRequired = false
 local function status()
   local values = { sensor_status = 3, pid_profile_count = 3, control_rate_profile_count = 3,
@@ -114,6 +114,8 @@ local function pump()
   local m = table.remove(q.messages,1); if not m then return end
   q.sent[#q.sent+1] = m
   if m.command==99 then lockDisabled=m.payload[1]==1;fixtures[101]=status() end
+  -- The arming block is held in the flight controller's RAM, so a restart ends it.
+  if m.command==68 and not ignoreReboot then lockDisabled,rebootRequired=false,false;fixtures[101]=status() end
   if m.command == failCommand or (legacy and m.command == 196 and #m.payload == 4) then
     if m.errorHandler then m.errorHandler(m,"error") end; return
   end
@@ -202,6 +204,16 @@ L.steps = { L.sensors,L.receiver,L.modeSwitches,L.profiles,L.rates,L.swash,L.ser
 local rawLabels = load(PATH .. "labels.lua")
 -- Settings drawn as switches; the label drawn just before a switch names it.
 local SETTING_SWITCHES = { geometryCorrection=true, bidirectionalDshot=true, rescueEnable=true, rescueFlip=true }
+-- The simulated board has the firmware's own servo values, and Servo type asks about them. A walk keeps them
+-- with Custom, the last entry.
+local function chooseServo(item)
+  if item.type ~= "choice" or type(item.set) ~= "function" or type(item.values) ~= "table" then return end
+  local first = item.values[1]
+  local swash = item.title == "@i18n(app.modules.helicopter_setup.cyclicServos)@" or item.title == L.cyclicServos
+  local tail = item.title == "@i18n(app.modules.helicopter_setup.tailServo)@" or item.title == L.tailServo
+  if type(first) ~= "string" or not (swash or tail) then return end
+  if first == "@i18n(app.modules.helicopter_setup.notSet)@" or first == L.notSet then item.set(#item.values) end
+end
 local function settingSwitch(children, item)
   for j, it in ipairs(children) do
     if it == item then
@@ -1228,6 +1240,7 @@ for _=1,5000 do
       if not pausedModelChoice then ticks=ticks+400;pausedModelChoice=true end
       measure("page input",function() item.set(true) end)
     end
+    if active then measure("page input",function() chooseServo(item) end) end
     if active and item.type=="choice" and item.set and
       (item.title==L.modelChecked or item.title=="@i18n(app.modules.helicopter_setup.modelChecked)@") and
       not pausedModelChoice then
@@ -1245,8 +1258,8 @@ for _=1,5000 do
       if shown and (key=="servoTestUp" or key=="answerUp" or caption==L.servoTestUp or caption==L.answerUp) then
         measure("page input",item.press)
       end
-      if key=="continue" or key=="nextStep" or key=="finish" or key=="completeSetup" or
-        caption==L.continue or caption==L.nextStep or caption==L.finish or caption==L.completeSetup then
+      if key=="continue" or (key=="nextStep" or key=="saveContinue") or key=="finish" or key=="completeSetup" or
+        caption==L.continue or caption==L.nextStep or caption==L.saveContinue or caption==L.finish or caption==L.completeSetup then
         measure("page input",item.press)
       end
     end
@@ -1299,8 +1312,8 @@ do
         if not paused then ticks=ticks+400;paused=true end
         item.press()
       end
-      if active and item.press and (key=="continue" or key=="nextStep" or key=="completeSetup" or
-        caption==L.continue or caption==L.nextStep or caption==L.completeSetup) then
+      if active and item.press and (key=="continue" or (key=="nextStep" or key=="saveContinue") or key=="completeSetup" or
+        caption==L.continue or caption==L.nextStep or caption==L.saveContinue or caption==L.completeSetup) then
         presses=presses+1;item.press();break
       end
     end
@@ -1345,7 +1358,7 @@ do
         if not gpaused then ticks=ticks+400;gpaused=true end
         item.press()
       end
-      if active and item.press and (key=="continue" or key=="nextStep" or key=="completeSetup") then
+      if active and item.press and (key=="continue" or (key=="nextStep" or key=="saveContinue") or key=="completeSetup") then
         presses=presses+1;item.press();break
       end
     end
@@ -1468,13 +1481,15 @@ local function contractWorld()
 end
 local contractCases=assert(loadfile("bin/wizard/contracts.lua"))()({
   world=contractWorld,load=load,H=H,L=L,q=q,check=check,eq=eq,pump=pump,measure=measure,api=api,stepNames=steps,
-  settingSwitch=settingSwitch,
+  settingSwitch=settingSwitch,chooseServo=chooseServo,
   fixtures=fixtures,advance=function(value) ticks=ticks+value end,
   beginWorld=beginWorld,mutation=mutation,
   setServoCount=function(count) statusServoCount=count end,
   setRebootRequired=function(value) rebootRequired=value;fixtures[101]=status() end,
   setLegacyMixer=function(value) legacyMixer=value end,
   setFailCommand=function(value) failCommand=value end,
+  ignoreReboot=function(value) ignoreReboot=value end,
+  lock=function(value) lockDisabled=value;fixtures[101]=status() end,
   setRecordFault=function(value) recordFault=value end,
   view=view,diagrams=diagrams,resolve=resolve
 })
@@ -1724,7 +1739,7 @@ do
     return lw, c
   end
   local function protocolRow(lw)
-    local cards = load(PATH .. "steps/escTelemetry.lua")(lw)
+    local cards = { load(PATH .. "steps/motor.lua")(lw)[2] }
     for _, card in ipairs(cards) do
       for _, row in ipairs(card.rows or {}) do
         if row.label == L.protocol and row.set then return row end

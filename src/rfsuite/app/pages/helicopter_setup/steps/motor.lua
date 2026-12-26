@@ -34,11 +34,13 @@ return function(w)
       protocol,
       dshot,
       w:check("blades", L.bladesRemoved)
-    }, nil, "heliBladesOff"),
-    w:cardDef(L.motorPoles, L.motorPolesHint, {
-      w:n("motor_config", "motor_pole_count_0", L.motorPoles, 2, 255, true)
-    })
+    }, nil, "heliBladesOff")
   }
+  w:loadModule("app/pages/helicopter_setup/esc_telemetry.lua")(w, cards)
+  cards[#cards+1] = w:cardDef(L.motorPoles, L.motorPolesHint, {
+      w:n("motor_config", "motor_pole_count_0", L.motorPoles, 2, 255, true),
+      { kind = "notice", get = function() return w.data.motor_config.motor_pole_count_0 == 0 and L.rpmSetPoles or "" end }
+    })
   -- Gearing. The flight controller keeps two products per rotor: main = field 1 / field 0
   -- (main gear : pinion), tail speed = main speed x field 1 / field 0 (drive : tail). Two stages
   -- and a tail driven from the intermediate shaft are entered as tooth counts and stored as
@@ -163,7 +165,7 @@ return function(w)
     mainRows[2] = { kind = "pair", label = L.pairSingle, min = 1, max = MAX, left = value(g, "pinion"), right = value(g, "main") }
   end
   mainRows[#mainRows + 1] = w:value(L.mainRatio, mainRatio)
-  cards[3] = w:cardDef(L.mainGearRatio, L.mainGearHint, mainRows, nil, "motorGears")
+  cards[#cards+1] = w:cardDef(L.mainGearRatio, L.mainGearHint, mainRows, nil, "motorGears")
   local tailRows
   if w:motorised() then
     tailRows = { w:n("motor_config", "motor_pole_count_1", L.tailMotorPoles, 2, 255, true) }
@@ -196,7 +198,7 @@ return function(w)
     end
     tailRows[#tailRows + 1] = w:value(L.tailRatio, tailRatio)
   end
-  cards[4] = w:cardDef(L.tailGearRatio, L.tailGearHint, tailRows)
+  cards[#cards+1] = w:cardDef(L.tailGearRatio, L.tailGearHint, tailRows)
   local summaryRows = {
     w:value(L.protocol, function()
       for _, e in ipairs(protocols) do if e[1] == m.motor_pwm_protocol then return e[2] end end
@@ -207,14 +209,10 @@ return function(w)
     w:value(L.mainRatio, mainRatio),
     w:motorised() and w:value(L.tailMotorPoles, function() return m.motor_pole_count_1 end) or w:value(L.tailRatio, tailRatio)
   }
-  cards[5] = w:cardDef(L.motorDone, L.motorDoneHint, summaryRows)
-  cards[5].dense = true
-  -- A new ESC is set up first in the Suite's ESC Tools; with a host that can open pages, one press.
-  if type(w.openPage) == "function" then
-    table.insert(cards[1].rows, w:button(L.openEscTools, function() w:openSuitePage("esc_tools_menu") end))
-  end
+  cards[#cards+1] = w:cardDef(L.motorDone, L.motorDoneHint, summaryRows)
+  cards[#cards].dense = true
   cards[1].summary=function()
-    return w.data.motor_config.motor_pwm_protocol == 5 and L.dshot150NoRpm or L.motorQuick
+    return w.data.motor_config.motor_pwm_protocol == 5 and L.dshot150NoRpm or L.motorHint
   end
   return cards
 end
