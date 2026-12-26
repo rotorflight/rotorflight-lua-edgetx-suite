@@ -1,0 +1,7 @@
+{
+  "id": "save-board-identity-dashboard",
+  "name": "Save board identity, battery pick and in-flight set-up",
+  "commands": [
+    "lua5.3 bin/msp/verify_save_board_identity_dashboard.lua"
+  ]
+}

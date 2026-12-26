@@ -1,0 +1,5 @@
+{
+  "id": "model-settings-changes",
+  "name": "Model settings changes preserve newer stored values",
+  "commands": ["lua5.3 bin/settings/verify_model_changes.lua"]
+}

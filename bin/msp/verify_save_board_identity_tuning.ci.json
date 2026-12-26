@@ -1,0 +1,7 @@
+{
+  "id": "save-board-identity-tuning",
+  "name": "Save board identity, flight tuning and profile pages",
+  "commands": [
+    "lua5.3 bin/msp/verify_save_board_identity_tuning.lua"
+  ]
+}

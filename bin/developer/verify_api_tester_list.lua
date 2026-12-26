@@ -524,6 +524,7 @@ local function run(label, twins, source, wakeLimit, interruptName, interruptCoun
 
   before = heapKb()
   page = (source and assert(load(source, "@" .. PAGE)) or assert(loadfile(PAGE)))()
+  page = assert(loadfile("bin/settings_core/page_host.lua"))()(page)
   local reason = visit()
   if not reason and interruptName == nil and not stopAt then
     reason = call("close", page.onClose) or visit(true)
@@ -671,9 +672,8 @@ return M
   reason = run("timeout notice control", false, noTimeoutNotice)
   assert(reason == "loading timeout did not end the wait", "timeout notice control did not fail as expected")
   local lateBuildTimeout, movedTimeout = string.gsub(source,
-    'if ui%.loading and (AsyncLoadUi and type%(AsyncLoadUi%.isTimedOut%) == "function" and AsyncLoadUi%.isTimedOut%(ui, nowSeconds%(%)%) then%s+abortLoading%(i18n, tr%("loading_timeout", "Timeout"%)%)%s+end)%s+if ui%.loading and ui%.showLoadingOverlay and LoadingOverlay then',
-    "if ui.loading and ui.showLoadingOverlay and LoadingOverlay then\n    if %1")
-  assert(movedTimeout == 1, "could not restore the timeout check inside the overlay branch")
+    '  if AsyncLoadUi%.isTimedOut%(ui, nowSeconds%(%)%) then abortLoading%(i18n, tr%("loading_timeout", "Timeout"%)%) end\n', "")
+  assert(movedTimeout == 1, "could not remove the timeout check before the loading view")
   reason = run("build timeout control", false, lateBuildTimeout)
   assert(reason == "expired build drew a loading overlay", "build timeout control did not fail as expected")
   local noLateRows, removedRows = string.gsub(source, "\n    setInfoRows%(rows, fieldCount%)", "\n    setInfoRows({}, fieldCount)")

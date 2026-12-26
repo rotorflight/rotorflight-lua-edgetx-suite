@@ -40,7 +40,6 @@ local ThemeLoad = nil
 local ConfirmDialog = nil
 local EditTarget = nil
 local ModelList = nil
-local LoadingOverlay = nil
 local Log = nil
 
 -- The list and a model's page both work from the card, so the page stays open when the link drops: a
@@ -545,6 +544,7 @@ end
 local THEMES_SHARE, ORDER_FROM = 0.4, 0.9
 
 local function listProgress()
+  if ui.themeScan then return ThemeLoad.progress(ui) * (ui.view ~= "model" and THEMES_SHARE or 1) end
   -- Full once the order holds for the model connected now: for another one the stores may be read again.
   if ui.job and ui.job.done and ui.rows then return ui.rowsLive == connectedId() and 1 or ORDER_FROM end
   if ui.job and ui.job.done and ui.sort then
@@ -565,19 +565,13 @@ local function onward(bar, at)
   return bar.shown
 end
 
--- The bar shown while the page reads: the installed themes first, then the models. It names the
+-- What the host shows while the page reads: the installed themes first, then the models. It names the
 -- models only on the way to the list; a model's page waits for the themes alone.
-local function loadingBar(x, y, w, h, i18n)
+local function reading(i18n)
   local bar = ui.bar or { base = 0, at = 0, shown = 0 }
   ui.bar = bar
-  return {
-    x = x, y = y, w = w, h = h,
-    title = t(i18n, "loading_title", "Loading"),
-    message = ui.view ~= "model" and t(i18n, "loading_message", "Reading the models on the card") or nil,
-    progress = function() return onward(bar, listProgress()) end,
-    onward = function(at) return onward(bar, at) end,
-    share = ui.view ~= "model" and THEMES_SHARE or 1,
-  }
+  return "loading", function() return onward(bar, listProgress()) end,
+    ui.view ~= "model" and t(i18n, "loading_message", "Reading the models on the card") or nil
 end
 
 -- For a rebuild that shows another view of the page -- a model from the list, the list's next part, the list
@@ -587,8 +581,8 @@ local function showOtherView(ctx)
   if type(fn) == "function" then fn() end
 end
 
-local function buildList(ctx, children, x, y, w, h, i18n, btnH)
-  local cursorY = y
+-- Whether the models are read and in order, so that the list can be drawn.
+local function listReady(i18n, armed)
   if not ui.job then
     if not ModelList then ModelList = requireModule("app/pages/settings/dashboard/model_list.lua") end
     ui.job = ModelList.newJob()
@@ -598,7 +592,7 @@ local function buildList(ctx, children, x, y, w, h, i18n, btnH)
   end
   -- Armed, the host calls no page's wakeup: the stores are read and put in order here in one go. That
   -- is the tool on its own, which has no per-call limit; the dashboard closes the tool on arming.
-  if ctx.armed == true then
+  if armed then
     while not ui.job.step() do end
   end
   local live = connectedId()
@@ -619,19 +613,20 @@ local function buildList(ctx, children, x, y, w, h, i18n, btnH)
     if not known then
       log("debug", "model list: %s connected and not listed, the stores are read again", tostring(live))
       ui.job = nil
-      return buildList(ctx, children, x, y, w, h, i18n, btnH)
+      return listReady(i18n, armed)
     end
     ui.jobLive = live
   end
   if ui.job.done and not ui.rows and not ui.sort then startSort(i18n) end
-  if ctx.armed == true then
+  if armed then
     while ui.sort and not stepSort() do end
   end
-  if not ui.job.done or not ui.rows then
-    if not LoadingOverlay then LoadingOverlay = requireModule("ui/loading_overlay.lua") end
-    LoadingOverlay.append(children, loadingBar(x, y, w, h, i18n))
-    return
-  end
+  return ui.job.done and ui.rows ~= nil
+end
+
+local function buildList(ctx, children, x, y, w, h, i18n, btnH)
+  local cursorY = y
+  local live = connectedId()
   if not DashboardLib.overridesAllowed(radioDashboard(ctx)) then
     cursorY = cursorY + appendNote(children, x, cursorY, w,
       t(i18n, "radio_off", "Switched off on the radio: every model uses the standard values."))
@@ -719,8 +714,7 @@ end
 -- â”€â”€ One model â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 -- The model's half as its table holds it now: the switch and the three theme selections.
-local function storedModelHalf(prefs)
-  local dashboard = type(prefs) == "table" and type(prefs.dashboard) == "table" and prefs.dashboard or {}
+local function storedModelHalf(dashboard)
   local stored = { overrides = DashboardLib.modelOverridesOn(dashboard) }
   for i = 1, #THEME_KEYS do
     local key = THEME_KEYS[i]
@@ -734,17 +728,31 @@ end
 -- and not saved yet is kept: the table moves under the page when a theme's settings saved for this
 -- model write its switch, or a Reset saves, and neither is a reason to drop what the pilot chose.
 -- `fresh` takes every value from the table, for a model the page has not read before.
-local function refreshModelHalf(id, prefs, fresh)
-  local stored = storedModelHalf(prefs)
+local function refreshModelHalf(id, prefs, fresh, changes)
+  local dashboard = Common.readSettings(prefs, "dashboard")
+  local stored = storedModelHalf(dashboard)
   local held = (not fresh) and ui.held or nil
+  local oldRaw = held and ui.raw or {}
+  local raw = {}
   local moved = held == nil
   for i = 1, #MODEL_KEYS do
     local key = MODEL_KEYS[i]
     local pending = held ~= nil and (ui.config[key] ~= held[key] or (ui.unsaved ~= nil and ui.unsaved[key] ~= nil))
     if held ~= nil and held[key] ~= stored[key] then moved = true end
     if not pending then ui.config[key] = stored[key] end
+    if not pending or ui.config[key] == stored[key] then
+      raw[key] = { value = dashboard[key] }
+      if key == "overrides" then raw.model_override = { value = dashboard.model_override } end
+    else
+      raw[key] = oldRaw[key]
+      if key == "overrides" then raw.model_override = oldRaw.model_override end
+    end
   end
-  ui.held = stored
+  -- A write made by this visit can move the baseline under another pending edit.
+  for _, change in ipairs(changes or {}) do
+    if raw[change.key] then raw[change.key] = { value = dashboard[change.key] } end
+  end
+  ui.held, ui.raw = stored, raw
   -- A missing theme stays offered for the whole visit to this model, also once another theme has
   -- been saved in its place, so it can be picked back; a model read afresh starts a new list.
   if fresh or not ui.notInstalled then ui.notInstalled = {} end
@@ -899,26 +907,25 @@ end
 -- says, or what it held before where there is no file to read. It is the very table that was changed: the
 -- session's for the connected model, the edit target's copy for another.
 local function settleOwedWrite()
+  local scalar = ui.scalarOwed
+  if scalar then
+    local ok, err, prefs = EditTarget.recoverChanges(scalar.id, scalar.attempt)
+    if not ok then return false, err end
+    prefs = prefs or EditTarget.tableFor(scalar.id)
+    if not prefs then return false, "unread" end
+    ui.section = nil
+    if ui.readFor == scalar.id then refreshModelHalf(scalar.id, prefs, false, scalar.attempt.changes) end
+    ui.scalarOwed = nil
+  end
   local owed = ui.writeOwed
-  if not owed then return end
+  if not owed then return true end
   ui.section = nil
   local stored = EditTarget.readStored()
   putBack(owed.dashboard, stored and type(stored.dashboard) == "table" and stored.dashboard or owed.base)
   -- The page takes the same for stored; what is changed on it beside that stays open.
   if ui.held and ui.readFor then refreshModelHalf(ui.readFor, owed) end
   ui.writeOwed = nil
-end
-
--- Writes the model's table to its file and says on the page whether it worked.
-local function saveModel(i18n)
-  local ok, err = EditTarget.save(ui.readFor)
-  if ok then
-    ui.notice = t(i18n, "reset_saved", "Saved")
-  else
-    ui.notice = t(i18n, "save_error_message", "Save failed") .. ": " .. Common.saveFailureReason(i18n, err or "unavailable", true)
-  end
-  ui.runtime.markDirty()
-  return ok == true
+  return true
 end
 
 -- The model's table, but only while it is still the model the page read its values for.
@@ -930,59 +937,78 @@ end
 -- and saves. A model whose switch was only inferred from the settings in its file would lose it
 -- with the last one, so the switch is written down first: removing overrides is not turning them
 -- off.
-local function resetOverrides(i18n, key, whole)
+local function resetOverrides(i18n, key, whole, expected, readFor)
+  if readFor and readFor ~= ui.readFor then return end
   ui.section = nil
-  settleOwedWrite()
+  local settled, reason = settleOwedWrite()
+  if not settled then
+    ui.notice = t(i18n, "save_error_message", "Save failed") .. ": " .. Common.saveFailureReason(i18n, reason, true)
+    ui.runtime.markDirty()
+    return
+  end
   local modelPrefs = modelTable()
   if type(modelPrefs) ~= "table" then
     ui.notice = t(i18n, "model_not_readable", "This model's settings cannot be read now.")
     ui.runtime.markDirty()
     return
   end
-  modelPrefs.dashboard = modelPrefs.dashboard or {}
-  local modelDashboard = modelPrefs.dashboard
-  local base = copyOf(modelDashboard)
-  ui.writeOwed = { dashboard = modelDashboard, base = base }
+  local modelDashboard = modelPrefs.dashboard or {}
+  local changes = {}
+  if key ~= nil and not whole then
+    -- The raw value represented by this row belongs to its build.
+    changes[1] = { section = "dashboard", key = key, op = "delete", expected = {value = expected} }
+  else
+    for k, value in pairs(modelDashboard) do
+      if type(k) == "string" and string.sub(k, 1, 4) == "cfg_" then
+        changes[#changes + 1] = { section = "dashboard", key = k, op = "delete", expected = {value = value} }
+      end
+    end
+    if whole then
+      for _, k in ipairs(THEME_KEYS) do
+        changes[#changes + 1] = { section = "dashboard", key = k, op = "set", value = "nil",
+          expected = {value = modelDashboard[k]} }
+      end
+    end
+  end
   if modelDashboard.overrides == nil then
-    modelDashboard.overrides = DashboardLib.modelOverridesOn(modelDashboard)
+    changes[#changes + 1] = { section = "dashboard", key = "overrides", op = "set",
+      value = DashboardLib.modelOverridesOn(modelDashboard), expected = {} }
   end
-  DashboardLib.clearModelOverride(modelPrefs, key)
-  if whole then
-    for i = 1, #THEME_KEYS do modelDashboard[THEME_KEYS[i]] = "nil" end
-  end
-  if saveModel(i18n) then
+  local attempt = {}
+  ui.scalarOwed = { id = ui.readFor, attempt = attempt }
+  local ok, err, fresh = EditTarget.saveChanges(ui.readFor, changes, attempt)
+  if ok then
+    ui.notice = t(i18n, "reset_saved", "Saved")
     log("info", "model page: %s reset (%s)", tostring(ui.readFor), key and tostring(key) or (whole and "all" or "settings"))
-    -- What a Reset all refused before this one kept open is done now: a theme nobody has changed on the page
-    -- is the one cleared here, not a change.
+    -- A theme chosen on the page stays pending, even when its stored override is cleared.
     if whole and ui.unsaved then
-      for i = 1, #THEME_KEYS do
-        local k = THEME_KEYS[i]
+      for _, k in ipairs(THEME_KEYS) do
         local mark = ui.unsaved[k]
         if type(mark) == "table" then
-          if not mark.chosen and ui.config[k] == mark.shown then ui.config[k] = modelDashboard[k] end
+          if not mark.chosen and ui.config[k] == mark.shown then ui.config[k] = fresh.dashboard[k] end
           ui.unsaved[k] = nil
         end
       end
       if next(ui.unsaved) == nil then ui.unsaved = nil end
     end
-    -- What is stored now is the baseline; the switch and theme changed on the page and not saved
-    -- yet stay as they are, after a single Reset and after Reset all.
-    refreshModelHalf(ui.readFor, modelPrefs)
+    refreshModelHalf(ui.readFor, fresh, false, changes)
+    ui.scalarOwed = nil
   else
-    putBack(modelDashboard, base)
-    -- As after a refused Save: the file may have taken the cleared themes all the same.
+    ui.notice = t(i18n, "save_error_message", "Save failed") .. ": " .. Common.saveFailureReason(i18n, err, true)
     if whole then
       ui.unsaved = ui.unsaved or {}
-      for i = 1, #THEME_KEYS do
-        local k = THEME_KEYS[i]
+      for _, k in ipairs(THEME_KEYS) do
         ui.unsaved[k] = ui.unsaved[k] or { shown = ui.config[k], chosen = ui.config[k] ~= (ui.held or {})[k] }
       end
     end
+    if err == "model_changed" or not attempt.baseline or (attempt.baseline.modelStorePending ~= attempt
+        and not (attempt.scope == "picked" and attempt.baseline.loadError)) then ui.scalarOwed = nil end
   end
-  ui.writeOwed = nil
+  ui.runtime.markDirty()
 end
 
 local function offerResetAll(i18n)
+  local readFor = ui.readFor
   if ConfirmDialog == nil then
     ConfirmDialog = loadModule("ui/confirm_dialog.lua")
   end
@@ -991,7 +1017,7 @@ local function offerResetAll(i18n)
     shown = ConfirmDialog.show({
       title = t(i18n, "reset_all", "Reset all"),
       message = t(i18n, "reset_all_question_full", "Remove all of this model's own dashboard settings? It then uses the standard."),
-      onConfirm = function() resetOverrides(i18n, nil, true) end,
+      onConfirm = function() resetOverrides(i18n, nil, true, nil, readFor) end,
       onCancel = function()
         ui.notice = t(i18n, "reset_cancelled", "Nothing was changed")
         ui.runtime.markDirty()
@@ -1215,7 +1241,8 @@ local function buildModel(ctx, children, x, y, w, h, i18n, btnH)
   local last = math.min(count, page * SECTION_ROWS)
   local hasTheme = false
   for i = 1, #THEME_KEYS do
-    if ui.held[THEME_KEYS[i]] ~= "nil" then hasTheme = true end
+    local key = THEME_KEYS[i]
+    if ui.held[key] ~= "nil" or type(ui.unsaved and ui.unsaved[key]) == "table" then hasTheme = true end
   end
   if count == 0 and not hasTheme then
     cursorY = cursorY + appendNote(children, x, cursorY, w,
@@ -1228,8 +1255,9 @@ local function buildModel(ctx, children, x, y, w, h, i18n, btnH)
       local rowH = appendNote(children, x, cursorY, labelW, describeOverride(i18n, entry))
       if rowH < btnH + 4 then rowH = btnH + 4 end
       local key = entry.key
+      local value, readFor = entry.value, ui.readFor
       appendButton(children, x + w - RESET_BTN_W, cursorY, RESET_BTN_W, btnH, resetText,
-        function() resetOverrides(i18n, key, false) end)
+        function() resetOverrides(i18n, key, false, value, readFor) end)
       cursorY = cursorY + rowH
     end
     if pages > 1 then
@@ -1291,7 +1319,7 @@ end
 function M.wakeup(ctx)
   -- The installed themes first, a few per pass (theme_load.lua).
   if ThemeLoad and ThemeLoad.step(ui, ui.runtime and ui.runtime.requestRebuild) then return end
-  if ui.writeOwed then askOnce("owed") end
+  if ui.writeOwed or ui.scalarOwed then askOnce("owed") end
   if ui.view ~= "list" then
     -- A model page drawn before its model's board identified, or before another one dropped: drawn
     -- again, so its bar and its rows follow the connection.
@@ -1334,66 +1362,93 @@ function M.wakeup(ctx)
   end
 end
 
+-- Asked by the host before a Save: would it write the connected model's own file?
+function M.savesModelFile()
+  if ui.view ~= "model" or not EditTarget or not modelEdited() then return false end
+  local _, _, connected = EditTarget.current()
+  return connected == true
+end
+
 function M.onSave(ctx)
   ui.section = nil
   ensureDeps()
   local i18n = ctx and ctx.i18n
   -- Without the theme list there is no model page drawn yet, so nothing to save.
   if ui.view ~= "model" or not ui.themes then return true end
-  settleOwedWrite()
+  local settled, reason = settleOwedWrite()
+  if not settled then
+    return false, reason, "model"
+  end
   local modelPrefs = modelTable()
-  local ok, err = false, "missing_mcu_id"
+  local ok, err, appliedChanges = false, "missing_mcu_id", nil
   if type(modelPrefs) == "table" then
-    modelPrefs.dashboard = modelPrefs.dashboard or {}
-    local d = modelPrefs.dashboard
-    -- `model_override` mirrors the switch for a build that predates `overrides`.
-    local base = copyOf(d)
-    ui.writeOwed = { dashboard = d, base = base }
-    -- Only what was changed on the page goes into the table, which was just read from the file:
-    -- a value changed in the file since the page read it, and not here, stays as the file has it.
+    local d = modelPrefs.dashboard or {}
     local held, unsaved, wrote = ui.held or {}, ui.unsaved or {}, {}
+    local changes = {}
+    local raw = ui.raw or {}
+    local function change(key, value)
+      changes[#changes + 1] = { section = "dashboard", key = key, op = "set", value = value,
+        expected = raw[key] }
+    end
     if unsaved.overrides or ui.config.overrides ~= held.overrides then
       wrote.overrides = true
-      d.overrides = ui.config.overrides == true
-      d.model_override = ui.config.overrides == true
+      change("overrides", ui.config.overrides == true)
+      -- The legacy switch mirrors the explicit override setting.
+      change("model_override", ui.config.overrides == true)
     end
-    for i = 1, #THEME_KEYS do
-      local key = THEME_KEYS[i]
+    for _, key in ipairs(THEME_KEYS) do
       if unsaved[key] or ui.config[key] ~= held[key] then
         wrote[key] = unsaved[key] or true
-        d[key] = ui.config[key]
+        change(key, ui.config[key])
       end
     end
-    ok, err = EditTarget.save(ui.readFor)
+    local _, _, connected = EditTarget.current()
+    if connected then
+      local read = true
+      for _, edit in ipairs(changes) do if not edit.expected then read = false; break end end
+      if read then
+        local attempt, fresh = {}, nil
+        ui.scalarOwed = { id = ui.readFor, attempt = attempt }
+        ok, err, fresh = EditTarget.saveChanges(ui.readFor, changes, attempt)
+        if ok then
+          modelPrefs, appliedChanges = fresh, changes
+        elseif err == "model_changed" or not attempt.baseline or (attempt.baseline.modelStorePending ~= attempt
+            and not (attempt.scope == "picked" and attempt.baseline.loadError)) then ui.scalarOwed = nil end
+      else
+        err = "unread"
+      end
+    else
+      modelPrefs.dashboard = d
+      local base = copyOf(d)
+      ui.writeOwed = { dashboard = d, base = base }
+      for _, edit in ipairs(changes) do d[edit.key] = edit.value end
+      ok, err = EditTarget.save(ui.readFor)
+      if not ok then putBack(d, base) end
+      ui.writeOwed = nil
+    end
     if not ok then
-      putBack(d, base)
       ui.unsaved = next(wrote) and wrote or ui.unsaved
       log("warn", "model page: %s not saved (%s), its values stay unsaved", tostring(ui.readFor), tostring(err))
     end
-    ui.writeOwed = nil
   end
   -- Still the model picked here, and its file could not be read: that is the card's, not the link's.
   local unreadable = type(modelPrefs) ~= "table" and ui.readFor ~= nil and EditTarget.picked() == ui.readFor
   if ok then
     ui.unsaved = nil
     -- What was saved is the baseline now; a missing theme replaced by this save stays offered.
-    refreshModelHalf(ui.readFor, modelPrefs)
+    refreshModelHalf(ui.readFor, modelPrefs, false, appliedChanges)
+    ui.scalarOwed = nil
     -- A line left by a Reset that failed is answered by this save.
     ui.notice = nil
     log("info", "model page: %s saved", tostring(ui.readFor))
   end
-  if ctx and type(ctx.reportSave) == "function" then
-    if ok then
-      ctx.reportSave({ ok = true, title = t(i18n, "saved_title", "Saved"), message = t(i18n, "saved_message", "Model settings saved") })
-    else
-      ctx.reportSave({ title = t(i18n, "save_error_title", "Error"),
-        message = unreadable and t(i18n, "model_not_readable", "This model's settings cannot be read now.")
-          or t(i18n, "save_error_message", "Save failed") .. ": " .. Common.saveFailureReason(i18n, err or "unavailable", true) })
-    end
+  if not ok then
+    if unreadable then return false, t(i18n, "model_not_readable", "This model's settings cannot be read now.") end
+    return false, err or "unavailable", "model"
   end
   -- The Save of the host's leave question (onBack): on to the list once it is stored, and not before.
-  if ok and ctx and type(ctx.onSaved) == "function" then ctx.onSaved() end
-  return true
+  if ctx and type(ctx.onSaved) == "function" then ctx.onSaved() end
+  return true, "saved"
 end
 
 -- Back from a model's page goes to the list; from the list it leaves the page.
@@ -1406,7 +1461,7 @@ function M.onBack(ctx)
     ui.section, ui.captions = nil, nil
     ui.record, ui.recordName, ui.recordId, ui.readFor, ui.notice, ui.held = nil, nil, nil, nil, nil, nil
     -- The next model has no values here until its own are read.
-    ui.config, ui.writeOwed, ui.unsaved = {}, nil, nil
+    ui.config, ui.raw, ui.writeOwed, ui.scalarOwed, ui.unsaved = {}, nil, nil, nil, nil
     ui.job, ui.rows, ui.rowsLive, ui.jobLive, ui.sort, ui.dupes = nil, nil, nil, nil, nil, nil
     ui.dirty = false
     if EditTarget then EditTarget.clear() end
@@ -1441,9 +1496,18 @@ function M.onBack(ctx)
   return true
 end
 
-function M.build(ctx)
+function M.getViewState(requestRebuild, i18n, _, _, armed)
   ensureDeps()
-  ui.runtime.setRequestRebuild(ctx.requestRebuild)
+  ui.runtime.setRequestRebuild(requestRebuild)
+  if ui.view ~= "model" or not ui.record then
+    ui.view = "list"
+    -- The list edits no model: a model picked before is not edited any more.
+    EditTarget.clear()
+  end
+  if not ThemeLoad.ready(ui, DashboardLib, armed) or ui.view == "list" and not listReady(i18n, armed) then return reading(i18n) end
+end
+
+function M.build(ctx)
   ui.askedFor = nil
   ui.noteLineHeight = nil
   ui.askHost = ctx.askUnsavedChanges
@@ -1452,14 +1516,6 @@ function M.build(ctx)
   local x, y, w = ctx.x, ctx.y, ctx.w
   local h = ctx.h or 300
   local i18n = ctx.i18n
-  if ui.view ~= "model" or not ui.record then
-    ui.view = "list"
-    -- The list edits no model: a model picked before is not edited any more.
-    EditTarget.clear()
-  end
-  if not ThemeLoad.ready(ui, DashboardLib, children, loadingBar(x, y, w, h, i18n), ctx.armed == true) then
-    return
-  end
   local btnH = (lvgl and lvgl.UI_ELEMENT_HEIGHT) or Controls.CTRL_H or 32
 
   if ui.view == "model" then
@@ -1492,7 +1548,7 @@ function M.onClose(ctx)
     ui.record, ui.recordName, ui.recordId, ui.readFor, ui.held, ui.notInstalled, ui.builtLive = nil, nil, nil, nil, nil, nil, nil
     ui.rowsLiveName = nil
     ui.listPage = nil
-    ui.config, ui.writeOwed, ui.unsaved = {}, nil, nil
+    ui.config, ui.raw, ui.writeOwed, ui.scalarOwed, ui.unsaved = {}, nil, nil, nil, nil
     if EditTarget then EditTarget.clear() end
   end
   if Common then
@@ -1509,7 +1565,6 @@ function M.onClose(ctx)
   DashboardLib = nil
   ThemeLoad = nil
   ConfirmDialog = nil
-  LoadingOverlay = nil
   t = nil
 end
 

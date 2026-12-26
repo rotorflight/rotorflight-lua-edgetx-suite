@@ -78,6 +78,9 @@ local function resetCard()
   failWrite, raiseRead, nilOpen, failDel = {}, {}, {}, {}
   raiseStat, failLoad = {}, {}
   clock, frozenRtc = 1000, nil
+  -- The suite's own folder is on every card it runs from. lib/config_store.lua takes a card that
+  -- does not list it for one that does not answer, whose settings are then not read.
+  files[CORE .. "main.lua"] = { data = "", time = cardTime() }
 end
 
 local function bump(t, k) t[k] = (t[k] or 0) + 1 end

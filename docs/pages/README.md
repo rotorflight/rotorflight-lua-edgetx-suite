@@ -76,7 +76,7 @@ a page file are in [_template.md](../_template.md), and the mechanics are explai
 | Accelerometer | [setup/accelerometer.md](setup/accelerometer.md) | yes | read-only while armed | written |
 | Alignment | [setup/alignment.md](setup/alignment.md) | yes | read-only while armed | written |
 | Ports | [setup/ports.md](setup/ports.md) | yes | read-only while armed | written |
-| Mixer → Swash | `setup/mixer/swash.md` | no | read-only while armed | to write |
+| Mixer → Swash | [setup/mixer/swash.md](setup/mixer/swash.md) | no | read-only while armed | written |
 | Mixer → Geometry | [setup/mixer/swashgeometry.md](setup/mixer/swashgeometry.md) | yes | read-only while armed | written |
 | Mixer → Tail | [setup/mixer/tail.md](setup/mixer/tail.md) | yes | read-only while armed | written |
 | Mixer → Trims | [setup/mixer/trims.md](setup/mixer/trims.md) | yes | read-only while armed | written |
@@ -87,10 +87,10 @@ a page file are in [_template.md](../_template.md), and the mechanics are explai
 | Controls → Failsafe | [setup/controls/failsafe.md](setup/controls/failsafe.md) | yes | read-only while armed | written |
 | Controls → Beepers → Configuration | [setup/controls/beepers/configuration.md](setup/controls/beepers/configuration.md) | yes | read-only while armed | written |
 | Controls → Beepers → ESC Beacon | [setup/controls/beepers/dshot.md](setup/controls/beepers/dshot.md) | yes | read-only while armed | written |
-| Controls → Blackbox → Configuration | `setup/controls/blackbox/configuration.md` | yes | read-only while armed | to write |
+| Controls → Blackbox → Configuration | [setup/controls/blackbox/configuration.md](setup/controls/blackbox/configuration.md) | yes | read-only while armed | written |
 | Controls → Blackbox → Logging | [setup/controls/blackbox/logging.md](setup/controls/blackbox/logging.md) | yes | read-only while armed | written |
 | Controls → Blackbox → Status | [setup/controls/blackbox/status.md](setup/controls/blackbox/status.md) | yes | read-only while armed | written |
-| Controls → Stats | `setup/controls/stats.md` | yes | read-only while armed | to write |
+| Controls → Stats | [setup/controls/stats.md](setup/controls/stats.md) | yes | read-only while armed | written |
 | Power → Battery | [setup/power/battery.md](setup/power/battery.md) | yes | read-only while armed | written |
 | Power → Alerts | [setup/power/alerts.md](setup/power/alerts.md) | yes | always available | written |
 | Power → Sources | [setup/power/sources.md](setup/power/sources.md) | yes | read-only while armed | written |
@@ -98,7 +98,7 @@ a page file are in [_template.md](../_template.md), and the mechanics are explai
 | Power → Preferences | [setup/power/preferences.md](setup/power/preferences.md) | yes | always available | written |
 | ESC & Motors → Throttle | [setup/esc_motors/throttle.md](setup/esc_motors/throttle.md) | yes | read-only while armed | written |
 | ESC & Motors → Telemetry | [setup/esc_motors/telemetry.md](setup/esc_motors/telemetry.md) | yes | read-only while armed | written |
-| ESC & Motors → RPM | `setup/esc_motors/rpm.md` | yes | read-only while armed | to write |
+| ESC & Motors → RPM | [setup/esc_motors/rpm.md](setup/esc_motors/rpm.md) | yes | read-only while armed | written |
 | ESC & Motors → ESC Tools → AM32 | [setup/esc_motors/esc_tools/escmfg/am32.md](setup/esc_motors/esc_tools/escmfg/am32.md) | yes | read-only while armed, lit for two ESC telemetry protocols | written |
 | ESC & Motors → ESC Tools → BLHeli_S | [setup/esc_motors/esc_tools/escmfg/blheli_s.md](setup/esc_motors/esc_tools/escmfg/blheli_s.md) | no | read-only while armed, lit for one ESC telemetry protocol | written |
 | ESC & Motors → ESC Tools → Bluejay | [setup/esc_motors/esc_tools/escmfg/bluejay.md](setup/esc_motors/esc_tools/escmfg/bluejay.md) | no | read-only while armed, lit for one ESC telemetry protocol | written |
@@ -111,7 +111,7 @@ a page file are in [_template.md](../_template.md), and the mechanics are explai
 | ESC & Motors → ESC Tools → YGE | [setup/esc_motors/esc_tools/escmfg/yge.md](setup/esc_motors/esc_tools/escmfg/yge.md) | yes | read-only while armed, lit for one ESC telemetry protocol | written |
 | ESC & Motors → ESC Tools → ZTW | [setup/esc_motors/esc_tools/escmfg/ztw.md](setup/esc_motors/esc_tools/escmfg/ztw.md) | no | read-only while armed, lit for one ESC telemetry protocol | written |
 | ESC & Motors → ESC Tools → ESC Configurator (the shared run page) | `setup/esc_motors/esc_tools/run.md` | no | read-only while armed | to write |
-| ESC & Motors → Motor Override | `setup/esc_motors/motor_override.md` | yes | read-only while armed, needs MSP API 12.09 | to write |
+| ESC & Motors → Motor Override | [setup/esc_motors/motor_override.md](setup/esc_motors/motor_override.md) | yes | read-only while armed, needs MSP API 12.09 | written |
 | ESC & Motors → SRXL2 ESC | [setup/esc_motors/srxl2.md](setup/esc_motors/srxl2.md) | yes | read-only while armed, needs MSP API 12.10, lit for the SRXL2 ESC telemetry protocol | written |
 | Governor → General | [setup/governor/general.md](setup/governor/general.md) | yes | read-only while armed | written |
 | Governor → Ramp Time | [setup/governor/time.md](setup/governor/time.md) | yes | read-only while armed | written |

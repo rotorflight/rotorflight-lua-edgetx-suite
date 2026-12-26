@@ -30,6 +30,7 @@ local QueueModule = nil
 local ApiVersionApi = nil
 local FcVersionApi = nil
 local UidApi = nil
+local PageIdentity = nil
 local Log = nil
 local Version = nil
 local ApiVersion = nil
@@ -94,11 +95,13 @@ local state = {
   -- The link as it is now: one table per link, replaced in one assignment when a pass sees the link
   -- gone (lookAtLink). `up` while it stands; `id` the flight controller's own answer on this link, nil
   -- until then; `cleaned` once nothing of the link before is left (doDisconnect); `before` the one before
-  -- it. A step that is missed costs a read and never permits a write.
+  -- it. A step that is missed costs a read and never permits a write. `unsure` once a request went unanswered
+  -- through all its tries, until the flight controller has said again who it is (enqueueIdentityCheck).
   link = { up = false, cleaned = true },
   -- The link the page that is up was opened on, nil without one (setDefaultClient), and the one of a page
   -- whose close hook runs right now (Runtime.closing).
   pageLink = nil,
+  pageVisit = nil,
   closingLink = nil,
   -- Another flight controller has been on the link since that page was opened (giveUpPage).
   pageGivenUp = false,
@@ -598,20 +601,21 @@ local function giveUpPage(link)
   if state.pageLink and state.pageLink ~= link then state.pageGivenUp = true end
 end
 
-local function loseLink()
+local function loseLink(otherBoard)
   local old = state.link
   -- Never said who it was, so it may have been another one.
   if old.id == nil then giveUpPage(old) end
   old.before = nil
-  state.link = { up = false, before = old }
+  -- The confirmed-board token follows the new link, even if another loss happens before
+  -- the event runtime has finished clearing its old connect chain.
+  state.link = { up = false, before = old, boardChanged = otherBoard and {} or old.boardChanged }
 end
 
 -- The next tick runs doDisconnect, clearing the response cache, old queue entries and identity.
--- The connect edge reads the version and sets the new link's id from the board's answer.
--- The connect tasks are not run again here: the events layer does not see a loss this short.
+-- Its connect edge waits for the event runtime to clear the old board's tasks and data first.
 function Runtime.otherBoardAnswered(link, id)
   if link == state.link and link.id ~= nil and id ~= nil and id ~= link.id then
-    loseLink()
+    loseLink(true)
     return true
   end
   return false
@@ -652,11 +656,27 @@ end
 -- from, however much later it is queued: the queue files the page's own requests under its default client
 -- (setDefaultClient), and the few that name another one say `ofPage`. A save says which page it is for (`forLink`).
 local function linkFor(message)
-  if message.forLink then return message.forLink end
-  if message.client == state.queue.defaultClient or message.ofPage then
-    return state.closingLink or state.pageLink or currentLink()
+  local ofPage = message.client == state.queue.defaultClient or message.ofPage
+  local link = message.forLink
+  if not link and ofPage then link = state.closingLink or state.pageLink end
+  link = link or currentLink()
+  -- Associate reads with a visit, not just its client name: a page can have reopened
+  -- on the same link by the time an earlier read answers. Closing cleanup is not a read.
+  local visit = state.pageVisit
+  message.__pageVisit = ofPage and not state.closingLink and visit and visit.link == link and visit or nil
+  message.__pageReadId = nil
+  return link
+end
+
+local function notePageRead(message, id)
+  local visit = state.pageVisit
+  if not visit or message.__pageVisit ~= visit or message.__for ~= visit.link then return end
+  message.__pageReadId = id
+  if visit.identityTracking and not message.identityAdmission then
+    visit.lastReadLink, visit.lastReadId = state.link, id
+    visit.readSerial = (visit.readSerial or 0) + 1
   end
-  return currentLink()
+  if id == nil then visit.readWithoutId = true end
 end
 
 -- Is the flight controller on the link now the one of `link`? nil: it has not said who it is and still may.
@@ -820,6 +840,58 @@ local function enqueueVersionReads(now)
   return true
 end
 
+-- A request was given up without any answer. The flight controller may only be slow, or it may have been swapped
+-- behind a receiver that stayed on: it is asked who it is. Nothing is held or refused for that.
+local function noteUnanswered(message)
+  local link = state.link
+  if link.id == nil or link.unsure or meantFor(message.__for) ~= true then return end
+  if UidApi and message.command == UidApi.command then return end
+  link.unsure = true
+  log("cmd=" .. tostring(message.command) .. " unanswered through all tries; asking for the id again", "info")
+end
+
+-- Asks the flight controller on an identified link again who it is. The answer is only compared: the same id
+-- changes nothing, another one replaces the link. Without an answer the question stays open for a later try.
+local function enqueueIdentityCheck(now)
+  local link = state.link
+  -- A question the queue dropped while a stop kept its handler from running is asked again after a while.
+  if not link.unsure or link.id == nil or now < (link.checkAt or 0)
+    or (link.checking and now - link.checking < 30) then return end
+  if not state.queue or not ensureUidDep() or type(UidApi.parse) ~= "function" then return end
+  local function again()
+    link.checkTries = (link.checkTries or 0) + 1
+    link.checkAt = nowSeconds() + math.min(30, 2 + link.checkTries * 2)
+    link.checking = nil
+    log("no id in answer to the repeated question; try " .. tostring(link.checkTries), "debug")
+  end
+  state.queue:add({
+    client = HOUSEKEEPING_CLIENT,
+    command = UidApi.command,
+    simulatorResponse = UidApi.simulatorResponse,
+    timeout = 1.5,
+    maxRetries = 2,
+    forLink = link,
+    processReply = function(_, buf)
+      local parsed = UidApi.parse(buf)
+      local id = parsed and parsed.mcuId
+      if not id or id == "" then return again() end
+      if tostring(id) ~= link.id then
+        log("another flight controller answers on this link", "warn")
+        Runtime.otherBoardAnswered(link, tostring(id))
+        return
+      end
+      log("the same flight controller answers again", "debug")
+      link.unsure, link.checkTries, link.checkAt, link.checking = nil, nil, nil, nil
+    end,
+    errorHandler = function(_, reason)
+      -- Dropped rather than unanswered: asked again as soon as the queue may send.
+      if reason == "cleared" then link.checking = nil return end
+      again()
+    end
+  })
+  link.checking = now
+end
+
 local function enqueueUidRead(now)
   if not state.pendingUidRead then
     return true
@@ -874,6 +946,11 @@ local function enqueueUidRead(now)
       if parsed and parsed.mcuId and parsed.mcuId ~= "" then
         state.consecutiveUidFailures = 0
         state.values.mcuId = tostring(parsed.mcuId)
+        if link.id == nil then
+          -- A read cached before the first UID was not proved to belong to this board.
+          local cache = loadModule("tasks/msp/cache.lua")
+          if type(cache) == "table" and type(cache.clear) == "function" then cache.clear() end
+        end
         if state.pageLink and state.pageLink.id ~= state.values.mcuId then giveUpPage(link) end
         link.id = state.values.mcuId
         applyModelPreferencesForMcu(state.values.mcuId)
@@ -1089,8 +1166,24 @@ local function doDisconnect(now, reason, keepLink)
     -- configuration the ELRS sync starts from, and what the setup pages keep between two visits.
     root.session.telemetryConfigBuffer = nil
     root.session.crsfTelemetryConfig = nil
+    root.session.telemetryConfigRecord = nil
     for field in pairs(root.session) do
       if type(field) == "string" and string.sub(field, 1, 6) == "setup_" then root.session[field] = nil end
+    end
+    if link.boardChanged then
+      -- A short loss alone normally keeps the connect data. A confirmed different board
+      -- must not inherit it, even if its own connect reads are slow or fail. Completed
+      -- tasks release their modules, so resetting the runner cannot clear these fields.
+      local session = root.session
+      session.modelName, session.modelPreferencesResolved = nil, nil
+      session.batteryConfig, session.battery_config, session.reaskedBatteryConfig = nil, nil, nil
+      session.governor_config, session.governorMode, session.governorFeature = nil, nil, nil
+      session.smartfuel_config, session.telemetry_config = nil, nil
+      session.activeProfile, session.activeRateProfile, session.status = nil, nil, nil
+      session.pid_profile_count, session.control_rate_profile_count = nil, nil
+      session.esc_sensor_config, session.esc4WayDetectedProto, session.pilotConfig = nil, nil, nil
+      session.flightcount, session.totalflighttime, session.dataflash = 0, nil, nil
+      session.flightlog = nil
     end
   end
   setFraming(nil)
@@ -1106,7 +1199,7 @@ local function doDisconnect(now, reason, keepLink)
   state.consecutiveApiVersionFailures = 0
   state.consecutiveUidFailures = 0
   state.requestBackoffUntil = 0
-  if keepLink then state.heldIdentity = nil else holdIdentity() end
+  if keepLink or link.boardChanged then state.heldIdentity = nil else holdIdentity() end
   clearIdentity()
   publish()
   state.identityRestored = false
@@ -1163,6 +1256,9 @@ local function initIfNeeded()
     linkNow = function() return state.link end,
     mayProcess = mayProcess,
     linkFor = linkFor,
+    notePageRead = notePageRead,
+    notePageFailure = Runtime.notePageFailure,
+    noteUnanswered = noteUnanswered,
     meantFor = meantFor,
     askFirst = HOUSEKEEPING_CLIENT,
     isSimulator = state.isSimulator,
@@ -1191,6 +1287,10 @@ end
 --
 -- Brings the runtime up, because the queue it writes to does not exist before that.
 function Runtime.setDefaultClient(clientId, isPage)
+  if PageIdentity then
+    PageIdentity = nil
+    if type(_G.rfsuite.clearModule) == "function" then _G.rfsuite.clearModule("tasks/msp/page_identity.lua") end
+  end
   state.pageLink = isPage and currentLink() or nil
   state.pageGivenUp = false
   if not initIfNeeded() then
@@ -1200,6 +1300,9 @@ function Runtime.setDefaultClient(clientId, isPage)
     return false
   end
   state.queue.defaultClient = tostring(clientId or "default")
+  -- Replace the visit in one assignment after the client/link are installed. Until then
+  -- the old visit still carries any read requirement if this transition is interrupted.
+  state.pageVisit = state.pageLink and { link = state.pageLink } or nil
   return true
 end
 
@@ -1214,6 +1317,100 @@ end
 function Runtime.pageGivenUp()
   return state.pageGivenUp or (state.pageLink ~= nil and state.link.up and state.link.cleaned == true
     and meantFor(state.pageLink) == false)
+end
+
+--- A page read while the FC had no ID cannot acquire the first ID retroactively.
+function Runtime.pageReadNeedsRefresh()
+  local visit = state.pageVisit
+  return visit ~= nil and visit.readWithoutId == true and visit.link.id ~= nil
+end
+
+--- This visit of the page takes `record` for the one its values belong to.
+function Runtime.acceptRecord(key, record)
+  local visit = state.pageVisit
+  if not visit then return end
+  visit.accepted = visit.accepted or {}
+  visit.accepted[key], visit.acceptedFrom = record, _G.rfsuite.session.signature
+end
+
+--- Is `record`, which the page that is up has read and put into the session as `key`, still the one its values belong to?
+-- Asked before the page reads again by itself, before a control is changed and before a Save.
+-- The session gives a record up when the link is lost, and a connect task can put a newer one there. Neither takes
+-- values away that the pilot has changed (`edited`) since this visit of the page accepted the record: they stay, and
+-- Save asks which flight controller is there now. A save that stored ends it (retireRecord), and so does another
+-- flight controller or another API version, which the session's signature names.
+function Runtime.pageRecordStands(key, record, edited)
+  local session = _G.rfsuite and _G.rfsuite.session
+  if record == nil or type(session) ~= "table" then return false end
+  local visit = state.pageVisit
+  if session[key] == record then
+    Runtime.acceptRecord(key, record)
+    return true
+  end
+  return edited == true and visit ~= nil and visit.accepted ~= nil and visit.accepted[key] == record
+    and visit.acceptedFrom == session.signature
+end
+
+--- What a save has stored is read again before it is shown or saved once more, also where the link was lost before.
+--- The command of a question that nothing else in the suite asks. An answer names the command it belongs to and not the
+-- request, so after a request was sent more than once a further answer to it can still be on its way, and would be taken for
+-- the answer to the next request of that command. Answers come in the order of the questions: once this question is
+-- answered, nothing older comes any more. The questions take turns, so that a late answer to one is not taken for the next
+-- one's: MSP_ARMING_CONFIG, MSP_RSSI_CONFIG, MSP_CURRENT_METER_CONFIG, MSP_SENSOR_CONFIG, MSP_ALTITUDE.
+local MARKERS = { 61, 50, 40, 96, 109 }
+Runtime.MARKER_COUNT = #MARKERS
+function Runtime.nextMarker()
+  local link = state.link
+  -- The turn is noted first: stopped behind it, it is only one further.
+  link.markerTurn = (link.markerTurn or 0) % #MARKERS + 1
+  return MARKERS[link.markerTurn]
+end
+function Runtime.retireRecord(key)
+  if type(_G.rfsuite.session) == "table" then _G.rfsuite.session[key] = nil end
+  if state.pageVisit and state.pageVisit.accepted then state.pageVisit.accepted[key] = nil end
+end
+
+--- Called by a page after it has accepted its complete new record, replacing the values
+-- it held. A reload request, a partial read or a reply for a closed visit cannot renew it.
+function Runtime.completePageRead(message)
+  local visit = state.pageVisit
+  if visit and visit.readWithoutId and message and message.__pageVisit == visit
+    and message.__for == visit.link and message.__pageReadId ~= nil
+    and message.__pageReadId == visit.link.id and message.__pageReadId == state.link.id then
+    visit.readWithoutId = false
+  end
+end
+
+--- A page's read has failed: given up by the queue, or answered with what the page cannot read (no `message`: the one
+-- being handled). Noted on the visit the message was queued on, so one of an earlier visit says nothing about this one.
+function Runtime.notePageFailure(message)
+  local visit = state.pageVisit
+  message = message or state.queue and state.queue.currentMessage
+  if visit and message and message.__pageVisit == visit then visit.readFailed = true end
+end
+
+-- Only pages with identity-gated protocol or live operations retain this module.
+function Runtime.pageIdentity()
+  if not PageIdentity then
+    local factory = loadModule("tasks/msp/page_identity.lua")
+    if factory then
+      PageIdentity = factory.new(Runtime, state, function()
+        if not UidApi then UidApi = loadModule("tasks/msp/api/uid.lua") end
+        return UidApi
+      end)
+    end
+  end
+  return PageIdentity
+end
+
+--- How far is the write the page that is up has handed over (tasks/msp/page_identity.lua queueVerifiedPageWrite)? "asking"
+-- while nothing of it is out, "sent" until its answer has been taken, nil without one. What the pilot presses in the
+-- meantime comes after it (ui/home.lua).
+function Runtime.pageWrite()
+  local write = state.pageWrite
+  if write == nil or write.visit ~= state.pageVisit then return nil end
+  local message = write.message
+  return message and (message.__sendStarted or message.__sentAt ~= nil) and "sent" or "asking"
 end
 
 --- The link now, for what is chosen now and queued later (`forLink`).
@@ -1304,6 +1501,20 @@ function Runtime.tick()
   -- A loss this pass or another one saw (lookAtLink), also where the link is back by now.
   if not state.link.cleaned then
     doDisconnect(now, state.unsupportedApi and "unsupported API" or nil)
+    if state.link.boardChanged then return connected end
+  end
+
+  -- A confirmed change must clear the old event chain before any startup read reaches the
+  -- next board. Drive the cleanup here, even when a host only pumps MSP. An event runtime
+  -- that was never loaded has no old runners to clear. Keep lastConnected false during the
+  -- cleanup so a second queue pump in the same pass cannot send either.
+  local boardChanged = state.link.boardChanged
+  if boardChanged then
+    local events = _G.__rfsuite_events_module
+    if not events or (type(events.resetOtherBoard) == "function" and events.resetOtherBoard(boardChanged)) then
+      state.link.boardChanged = nil
+    end
+    return connected
   end
 
   if state.lastConnected ~= connected then
@@ -1401,6 +1612,7 @@ function Runtime.tick()
   if not armed and state.armedKnown then
     enqueueVersionReads(now)
     enqueueUidRead(now)
+    enqueueIdentityCheck(now)
   end
 
   -- The publish below has news where something in this file has changed a published value since the
@@ -1453,6 +1665,7 @@ end
 function Runtime.pump(afterEvents)
   if not state.initialized or not state.available then return false end
   if not state.queue or type(state.queue.processQueue) ~= "function" then return false end
+  if state.link.boardChanged then return false end
   if state.lastConnected ~= true then return false end
   if state.lastArmed == true then return false end
   if not state.armedKnown then return false end
@@ -1481,7 +1694,7 @@ end
 -- For a host that leaves tick() out while a page drives the queue itself.
 function Runtime.needsTick()
   return not state.link.cleaned or state.lastConnected ~= true or state.uidReadSettled ~= true
-    or not state.armedKnown or state.lastArmed == true
+    or not state.armedKnown or state.lastArmed == true or state.link.unsure == true
 end
 
 function Runtime.isFblConnected()
@@ -1489,12 +1702,14 @@ function Runtime.isFblConnected()
 end
 
 function Runtime.setModelPreferences(prefs, filePath)
-  state.values.modelPreferences = prefs
-  state.values.modelPreferencesFile = filePath
+  -- The published table is the one subsequent settings writers use. Adopt it first: if a pass
+  -- stops before the runtime copy is updated, publish() keeps this table while the ID matches.
   if _G and _G.rfsuite and _G.rfsuite.session then
-    _G.rfsuite.session.modelPreferences = prefs
     _G.rfsuite.session.modelPreferencesFile = filePath
+    _G.rfsuite.session.modelPreferences = prefs
   end
+  state.values.modelPreferencesFile = filePath
+  state.values.modelPreferences = prefs
 end
 
 --- Said before a model's file is written past the session, which a page does for a model without its board.

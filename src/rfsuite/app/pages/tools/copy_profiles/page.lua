@@ -11,8 +11,10 @@ end
 
 local Common = nil
 local MspRuntime = nil
+local SavePipeline = nil
 local Controls = nil
 local t = nil
+local PAGE_ID = "tools_copy_profiles"
 
 -- The firmware builds fewer profile banks on a target with 256 kB of flash or less, and its copy
 -- handler simply refuses an index beyond them, so a bank the board does not have produces a save
@@ -25,7 +27,6 @@ local state = {
   profileType = 0, -- 0=PID, 1=Rate
   sourceIndex = 0,
   destIndex = 0,
-  isSaving = false,
   isReading = false,
   requestRebuild = nil,
   i18n = nil
@@ -80,7 +81,6 @@ local function requestCounts()
   local statusApi = loadModule("tasks/msp/api/status.lua")
   if not statusApi then return end
 
-  state.isReading = true
   mspState.queue:add({
     command = statusApi.command,
     simulatorResponse = statusApi.simulatorResponse,
@@ -96,16 +96,25 @@ local function requestCounts()
     end,
     errorHandler = function() state.isReading = false end
   })
+  -- Only once it is queued: a stop before that has nothing to wait for.
+  state.isReading = true
 end
 
-local function reportRefusal(ctx, message)
-  local report = ctx and ctx.reportSave
-  if type(report) ~= "function" then return end
-  report({
-    ok = false,
-    title = pageText(ctx and ctx.i18n, "title", "Copy Profile"),
-    message = message
-  })
+local function sharedSave()
+  local tasks = _G.rfsuite and _G.rfsuite.tasks
+  return tasks and tasks.savePipeline
+end
+
+local function isSaving()
+  local shared = sharedSave()
+  return type(shared) == "table" and shared.run ~= nil
+end
+
+local function claimSaveOutcome()
+  local shared = sharedSave()
+  if type(shared) ~= "table" or shared.run or not shared.pending or not shared.pending[PAGE_ID] then return end
+  if not SavePipeline then SavePipeline = (_G.rfsuite.require or loadModule)("tasks/msp/save_pipeline.lua") end
+  if SavePipeline and type(SavePipeline.takeResult) == "function" then SavePipeline.takeResult(PAGE_ID) end
 end
 
 -- SAVE is offered only while the two lists name different profiles. A copy of a profile onto
@@ -113,9 +122,10 @@ end
 -- the header reads this when the page is built, and the two combos below rebuild it when the
 -- answer changes.
 function M.getHeaderActions()
+  local saving = isSaving()
   return {
-    reload = not state.isSaving,
-    save = not state.isSaving and state.sourceIndex ~= state.destIndex,
+    reload = not saving,
+    save = not saving and state.sourceIndex ~= state.destIndex,
     help = true
   }
 end
@@ -164,23 +174,21 @@ function M.onReload()
 end
 
 function M.onSave(ctx)
-  if state.isSaving then return false end
+  if isSaving() then return false end
   if not M.canSave() then return false, "loaded_data_missing" end
   ensureDeps()
 
   local i18n = ctx and ctx.i18n or state.i18n
   if state.sourceIndex == state.destIndex then
-    reportRefusal(ctx, pageText(i18n, "warn_same_profile",
-      "Source and destination profiles are the same."))
-    return false
+    return false, pageText(i18n, "warn_same_profile",
+      "Source and destination profiles are the same.")
   end
 
   local msp = MspRuntime
   local mspState = msp and type(msp.getState) == "function" and msp.getState()
   if not mspState or not mspState.queue then
-    reportRefusal(ctx, pageText(i18n, "msp_unavailable",
-      "No connection to the flight controller."))
-    return false
+    return false, pageText(i18n, "msp_unavailable",
+      "No connection to the flight controller.")
   end
 
   -- The count can arrive after the lists were drawn with six. A choice beyond it is not sent: the
@@ -189,38 +197,36 @@ function M.onSave(ctx)
   local count = profileCount(state.profileType)
   if state.sourceIndex > count - 1 or state.destIndex > count - 1 then
     if type(state.requestRebuild) == "function" then state.requestRebuild() end
-    reportRefusal(ctx, pageText(i18n, "selection_out_of_range",
-      "The flight controller has fewer profiles than were offered. Check the selection and save again."))
-    return false
+    return false, pageText(i18n, "selection_out_of_range",
+      "The flight controller has fewer profiles than were offered. Check the selection and save again.")
   end
 
-  state.isSaving = true
+  if not SavePipeline then SavePipeline = (_G.rfsuite.require or loadModule)("tasks/msp/save_pipeline.lua") end
+  if not SavePipeline or type(SavePipeline.start) ~= "function" then
+    return false, pageText(i18n, "msp_unavailable", "No connection to the flight controller.")
+  end
 
-  -- MSP 183: { type, destination, source }
-  local payload = { state.profileType, state.destIndex, state.sourceIndex }
-
-  mspState.queue:add({
-    command = 183,
-    payload = payload,
-    isWrite = true,
-    simulatorResponse = {},
-    processReply = function()
-      -- Now save to EEPROM
-      local eepromApi = loadModule("tasks/msp/api/eeprom_write.lua")
-      mspState.queue:add({
-        command = eepromApi.writeCommand,
-        payload = {},
-        isWrite = true,
-        processReply = function()
-          state.isSaving = false
-          if type(state.requestRebuild) == "function" then state.requestRebuild() end
-        end,
-        errorHandler = function() state.isSaving = false end
-      })
-    end,
-    errorHandler = function() state.isSaving = false end
+  -- The confirmed selection belongs to this save, even if the page closes before its reply.
+  -- The shared pipeline checks the flight controller's identity and commits the copy to EEPROM.
+  local token = {}
+  local ok, reason = SavePipeline.start({
+    pageId = PAGE_ID,
+    steps = {{
+      label = "MSP_COPY_PROFILE",
+      command = 183,
+      payload = { state.profileType, state.destIndex, state.sourceIndex }
+    }},
+    reboot = false,
+    onDone = function()
+      if state.saveToken ~= token then return end
+      if type(state.requestRebuild) == "function" then state.requestRebuild() end
+      state.saveToken = nil
+    end
   })
-
+  if not ok then
+    return false, reason or "write_failed"
+  end
+  state.saveToken = token
   return true
 end
 
@@ -237,6 +243,7 @@ end
 
 function M.build(ctx)
   ensureDeps()
+  claimSaveOutcome()
   state.requestRebuild = ctx.requestRebuild
   state.i18n = ctx.i18n
 
@@ -324,12 +331,13 @@ function M.handleEvent(eventData)
 end
 
 function M.closePage()
-  state.isSaving = false
+  state.saveToken = nil
   state.isReading = false
   state.requestRebuild = nil
   state.i18n = nil
   Common = nil
   MspRuntime = nil
+  SavePipeline = nil
   Controls = nil
   t = nil
 end

@@ -1,0 +1,7 @@
+{
+  "id": "save-button",
+  "name": "Save cannot be pressed while a save runs",
+  "commands": [
+    "lua5.3 bin/msp/verify_save_button.lua"
+  ]
+}

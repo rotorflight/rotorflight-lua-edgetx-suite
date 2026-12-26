@@ -1,0 +1,5 @@
+{
+  "id": "record-sequence-ownership",
+  "name": "Complete configuration read sequence and ownership",
+  "commands": ["lua5.3 bin/settings/verify_record_sequence.lua"]
+}

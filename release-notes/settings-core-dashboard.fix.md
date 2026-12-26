@@ -1,0 +1,5 @@
+- **The dashboard's settings, its themes, the in-flight set-up and the battery pick use the shared core**:
+  - A battery pick changes only the picked battery in the model's file. Where it also sets the pack's battery profile, the pack is recorded only after the flight controller has confirmed the profile.
+  - A shipped theme's settings for one model are merged into that model's file; a value changed there meanwhile is not overwritten.
+  - The id of a deleted, renamed or logged pack can never be given to another pack again (*Flight Log*).
+  - The in-flight set-up, stopped by arming, a lost link or a failed slot after others were sent, says that the flight controller may already use them.
