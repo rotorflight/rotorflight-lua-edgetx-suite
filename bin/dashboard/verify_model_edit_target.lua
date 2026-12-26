@@ -161,13 +161,14 @@ local function newWorld()
     local key = "cfg_system_" .. string.gsub(theme, "[^%w]", "_") .. "_zzmarker"
     b.dashboard[key] = "B"
   end
+
   assert(MP.saveByMcuId(MCU_B, b))
   world.saveCalls = {}
   world.pathA, world.pathB = MP.buildPath(MCU_A), MP.buildPath(MCU_B)
   world.reqPath = MP.reloadRequestPath(MCU_A)
   local session = _G.rfsuite.session
   session.mcu_id = MCU_A
-  session.modelPreferences = MP.loadByMcuId(MCU_A, true)
+  session.modelPreferences, session.modelPreferencesFile = MP.loadByMcuId(MCU_A, true)
   world.session = session
   world.Target = _G.rfsuite.require("app/pages/settings/dashboard/edit_target.lua")
   world.Lib = _G.rfsuite.require("app/pages/settings/dashboard/lib.lua")
@@ -259,6 +260,82 @@ local function run()
     check(string.find(text, "saveByMcuId", 1, true) == nil, theme .. ": calls no saveByMcuId")
   end
 
+  -- Retained editors of the same theme may have different page defaults. A later
+  -- read through the shared library cannot change what the first editor compares.
+  do
+    local world = newWorld()
+    local IO = _G.rfsuite.require("app/pages/settings/dashboard/theme_settings_io.lua")
+    local first, second = {}, {}
+    world.Lib.setEditScope("model")
+    IO.load(world.Lib, world.radio, "system/default", { example = 10 }, first)
+    IO.load(world.Lib, world.radio, "system/default", { example = 20 }, second)
+    local report
+    IO.save(world.Lib, {
+      preferences = world.radio, savePreferences = function() return true end,
+      reportSave = function(result) report = result end,
+    }, "system/default", first, { example = 10 })
+    check(report and report.ok and #world.saveCalls == 0, "retained theme editor: unchanged model edit requires no whole-file save")
+    check(world.readStore(world.pathA).dashboard.cfg_system_default_example == nil,
+      "retained theme editor: equal to its own default leaves no override")
+  end
+
+  -- The actual shipped editor submits only fields changed from its own read.
+  -- The store is independently edited after that read, including the same key
+  -- in the conflict control.
+  for _, connected in ipairs({ false, true }) do
+    for _, conflict in ipairs({ false, true }) do
+      local world = newWorld()
+      local id, path = connected and MCU_A or MCU_B, connected and world.pathA or world.pathB
+      assert(world.Target.set(id))
+      local IO = _G.rfsuite.require("app/pages/settings/dashboard/theme_settings_io.lua")
+      world.Lib.setEditScope("model")
+      local editor = {}
+      IO.load(world.Lib, world.radio, "system/default", { one = 10, two = 20 }, editor)
+      local CS = _G.rfsuite.require("lib/config_store.lua")
+      local external = CS.new({ name = "independent", schema = world.MP.MODEL_SCHEMA })
+      local newer = external:load(path, { recover = false })
+      newer.dashboard.cfg_system_default_two = 22
+      if conflict then newer.dashboard.cfg_system_default_one = 12 end
+      assert(external:save(path, newer))
+      local before = readFile(path)
+      local result
+      IO.save(world.Lib, { preferences = world.radio, savePreferences = function() return true end,
+        reportSave = function(value) result = value end }, "system/default", editor, { one = 11, two = 20 })
+      local actual = world.readStore(path).dashboard
+      local label = (connected and "connected" or "picked") .. (conflict and " conflict" or " disjoint")
+      check(result and (result.ok == true) == not conflict, label .. ": correct save outcome")
+      check(actual.cfg_system_default_two == 22, label .. ": newer untouched scalar survives")
+      check(actual.cfg_system_default_one == (conflict and 12 or 11), label .. ": only the chosen scalar may change")
+      if conflict then check(readFile(path) == before, label .. ": conflict leaves the file byte-identical") end
+    end
+  end
+
+  -- The direct target interface remains available to older user themes and
+  -- to the overview's existing offline lifecycle. Keep those controls live
+  -- even though shipped theme editors use the scalar writer above.
+  do
+    local world = newWorld()
+    assert(world.Target.set(MCU_B))
+    check(world.Target.tableFor(MCU_A) == nil, "legacy target refuses another model's read")
+    local before = readFile(world.pathA)
+    local otherBefore = readFile(world.pathB)
+    check(world.Target.save(MCU_A) == false and readFile(world.pathB) == otherBefore,
+      "legacy target refuses a save read for another model")
+    local draft = assert(world.Target.tableFor(MCU_B))
+    draft.dashboard.cfg_legacy = 1
+    check(world.Target.save(MCU_B) == true and readFile(world.pathA) == before
+      and world.readStore(world.pathB).dashboard.cfg_legacy == 1 and #world.saveCalls == 0,
+      "legacy offline save uses only the picked store")
+    world.session.mcu_id, world.session.modelPreferences, world.session.modelPreferencesFile = MCU_B, nil, nil
+    local reqBefore = req(world)
+    draft = assert(world.Target.tableFor(MCU_B)); draft.dashboard.cfg_legacy = 2
+    check(world.Target.save(MCU_B) == true and req(world) == (reqBefore % 32) + 1,
+      "legacy identifying save signals exactly once")
+    world.Target.clear()
+    world.session.mcu_id = nil
+    check(world.Target.save(MCU_B) == false, "legacy save refuses a departed model")
+  end
+
   -- 2. A connected, B picked: each module edits B in B's file, quietly. The self-test's mutations
   -- are in the shared code, so two themes carry them there.
   local driven = selfTest and { "urban", "@aerc" } or THEMES
@@ -347,12 +424,15 @@ local function run()
       saveTheme(world, module)
       if scope == "model" then
         check(themeKeys(world.session.modelPreferences.dashboard, theme) ~= sessionBefore, tag .. "the edit is in the session's table")
+        check(#world.saveCalls == 0 and same(world.session.modelPreferences.dashboard, world.readStore(world.pathA).dashboard),
+          tag .. "shared scalar save publishes A's actual stored dashboard")
+        check(req(world) == (reqBefore % 32) + 1, tag .. "the reload request moved once")
       else
         check(themeKeys(world.radio.dashboard, theme) ~= radioBefore, tag .. "the edit is in the radio's values")
+        check(#world.saveCalls == 0 and themeKeys(world.session.modelPreferences.dashboard, theme) == sessionBefore,
+          tag .. "no model save or model change")
+        check(req(world) == reqBefore, tag .. "no model reload request")
       end
-      check(#world.saveCalls == 1 and world.saveCalls[1].id == MCU_A
-        and world.saveCalls[1].prefs == world.session.modelPreferences, tag .. "saved through saveByMcuId for A")
-      check(req(world) == (reqBefore % 32) + 1, tag .. "the reload request moved once")
     end
   end
 
@@ -365,10 +445,10 @@ local function run()
     local before = themeKeys(world.readStore(world.pathB).dashboard, "urban")
     editOne(children)
     world.session.mcu_id = MCU_B
-    world.session.modelPreferences = world.MP.loadByMcuId(MCU_B, true)
+    world.session.modelPreferences, world.session.modelPreferencesFile = world.MP.loadByMcuId(MCU_B, true)
     saveTheme(world, module)
-    check(#world.saveCalls == 1 and world.saveCalls[1].id == MCU_B
-      and world.saveCalls[1].prefs == world.session.modelPreferences, "B connects: saved as the connected board's table")
+    check(#world.saveCalls == 0 and same(world.session.modelPreferences.dashboard, world.readStore(world.pathB).dashboard),
+      "B connects: shared scalar save publishes the stored dashboard")
     check(themeKeys(world.readStore(world.pathB).dashboard, "urban") ~= before, "B connects: the edit is in B's file")
   end
 
@@ -381,9 +461,9 @@ local function run()
     world.session.dashboardEditTarget.prefs = nil
     world.Target.current()
     local fix = assert(io.open(world.pathB, "w")) fix:write(good) fix:close()
-    world.session.mcu_id, world.session.modelPreferences = MCU_B, world.MP.loadByMcuId(MCU_B, true)
+    world.session.mcu_id, world.session.modelPreferences, world.session.modelPreferencesFile = MCU_B, world.MP.loadByMcuId(MCU_B, true)
     world.Target.current()
-    world.session.mcu_id, world.session.modelPreferences = MCU_A, world.MP.loadByMcuId(MCU_A, true)
+    world.session.mcu_id, world.session.modelPreferences, world.session.modelPreferencesFile = MCU_A, world.MP.loadByMcuId(MCU_A, true)
     local id, prefs = world.Target.current()
     check(id == MCU_B and type(prefs) == "table", "unreadable, then connected, then unplugged: B can be edited again")
   end
@@ -394,10 +474,10 @@ local function run()
     local world = newWorld()
     world.Target.set(MCU_B)
     world.session.mcu_id = MCU_B
-    world.session.modelPreferences = world.MP.loadByMcuId(MCU_B, true)
+    world.session.modelPreferences, world.session.modelPreferencesFile = world.MP.loadByMcuId(MCU_B, true)
     world.session.modelPreferences.craft.name = "Bravo renamed"
     assert(world.MP.saveByMcuId(MCU_B, world.session.modelPreferences))
-    world.session.mcu_id, world.session.modelPreferences = MCU_A, world.MP.loadByMcuId(MCU_A, true)
+    world.session.mcu_id, world.session.modelPreferences, world.session.modelPreferencesFile = MCU_A, world.MP.loadByMcuId(MCU_A, true)
     local module, children = openTheme(world, "urban", "model")
     editOne(children)
     saveTheme(world, module)
@@ -430,6 +510,31 @@ local function run()
     check(#world.saveCalls == 0, "B identifying: no saveByMcuId")
     check(readFile(world.pathA) == aBefore, "B identifying: A's file untouched")
     check(req(world) == (reqBefore % 32) + 1, "B identifying: the reload request moved once")
+  end
+
+  -- Synthetic incomplete publication: B has been identified and its table is on the session,
+  -- whose previous ID is still A. A picked while connected must now be edited from its card copy.
+  do
+    local world = newWorld()
+    local previousRuntime = _G.__rfsuite_msp_runtime_module
+    check(world.Target.set(MCU_A) == true, "mismatched publication: A explicitly picked")
+    world.session.modelPreferences, world.session.modelPreferencesFile = world.MP.loadByMcuId(MCU_B, true)
+    _G.__rfsuite_msp_runtime_module = { getState = function() return { values = { mcuId = MCU_B } } end }
+    local bBefore, sessionBefore = readFile(world.pathB), copy(world.session.modelPreferences)
+    local reqBefore = req(world)
+    local id, prefs, connected = world.Target.current()
+    check(id == MCU_A and connected == false, "mismatched publication: A resolves as offline")
+    check(prefs and prefs.craft.name == "Alpha", "mismatched publication: A is read from its own file")
+    prefs = world.Target.tableFor(MCU_A)
+    if prefs then prefs.craft.name = "Alpha edited" end
+    check(world.Target.save(MCU_A) == true, "mismatched publication: the explicit picked file saves")
+    local after = world.readStore(world.pathA)
+    check(after and after.craft.name == "Alpha edited", "mismatched publication: A alone receives the edit")
+    check(readFile(world.pathB) == bBefore, "mismatched publication: B's file is unchanged")
+    check(same(world.session.modelPreferences, sessionBefore), "mismatched publication: the unpaired session table untouched")
+    check(#world.saveCalls == 0, "mismatched publication: independent store, no connected writer")
+    check(req(world) == reqBefore, "mismatched publication: no reload for the offline board")
+    _G.__rfsuite_msp_runtime_module = previousRuntime
   end
 
   -- 5b. A save of B that stops between the old file and the new one leaves the new one under its
@@ -507,16 +612,18 @@ local function run()
     check(same(world.session.modelPreferences, sessionBefore), "pick dropped: A's table untouched")
   end
 
-  -- 6b. The standard values opened with nothing connected, A connected before the save: A's file is
-  -- written again as before this change.
+  -- 6b. A standard edit remains radio-wide when a controller connects before the save.
   do
     local world = newWorld()
-    world.session.mcu_id, world.session.modelPreferences = nil, nil
+    world.session.mcu_id, world.session.modelPreferences, world.session.modelPreferencesFile = nil, nil, nil
     local module, children = openTheme(world, "urban", "standard")
-    world.session.mcu_id, world.session.modelPreferences = MCU_A, world.MP.loadByMcuId(MCU_A, true)
+    world.session.mcu_id, world.session.modelPreferences, world.session.modelPreferencesFile = MCU_A, world.MP.loadByMcuId(MCU_A, true)
+    local modelBefore = readFile(world.pathA)
+    local reqBefore = req(world)
     editOne(children)
     saveTheme(world, module)
-    check(#world.saveCalls == 1 and world.saveCalls[1].id == MCU_A, "standard, connected late: A's file written as before")
+    check(#world.saveCalls == 0 and readFile(world.pathA) == modelBefore and req(world) == reqBefore,
+      "standard, connected late: A's file and reload request untouched")
   end
 
   -- 7. A store that does not parse, or is not there, is not picked and not written.
@@ -590,7 +697,7 @@ local function run()
       { id = 2, path = "user/older", name = "Older", source = "user", folder = "older",
         configurePath = userDir .. "/configure.lua" },
     }
-    local Page = mutated(PAGE)()
+    local Page = assert(loadfile("bin/settings_core/page_host.lua"))()(mutated(PAGE)())
     local function hex(s)
       local out = ""
       for c in string.gmatch(s, ".") do out = out .. string.format("%02x", string.byte(c)) end
@@ -674,7 +781,7 @@ local function run()
 
     -- The Per-Model Settings list clears a pick made elsewhere: it edits no model.
     world.Target.set(MCU_B)
-    local Overview = mutated(OVERVIEW)()
+    local Overview = assert(loadfile("bin/settings_core/page_host.lua"))()(mutated(OVERVIEW)())
     pcall(Overview.build, { children = {}, x = 0, y = 0, w = 800, h = 400, preferences = world.radio,
       requestRebuild = function() end })
     check(world.Target.picked() == nil, "the list: a pick made elsewhere is cleared")
@@ -700,39 +807,39 @@ local function run()
     end
 
     -- A fresh page, as the host gives one on every open (it drops the page when it is left).
-    Page = mutated(PAGE)()
+    Page = assert(loadfile("bin/settings_core/page_host.lua"))()(mutated(PAGE)())
     world.Target.set(MCU_B)
     local menuOlder = "settings_dashboard_model_" .. hex("user/older") .. "_page"
     _G.__olderFactoryRead = nil
     build(menuOlder)
     check(_G.__olderFactoryRead == MCU_A, "older module refused: made while A was connected (" .. tostring(_G.__olderFactoryRead) .. ")")
-    world.session.mcu_id, world.session.modelPreferences = MCU_B, world.MP.loadByMcuId(MCU_B, true)
+    world.session.mcu_id, world.session.modelPreferences, world.session.modelPreferencesFile = MCU_B, world.MP.loadByMcuId(MCU_B, true)
     _G.__olderBuilt = 0
     build(menuOlder)
     check(_G.__olderFactoryRead == MCU_B and _G.__olderBuilt == 1, "older module allowed once B connects: made again for B ("
       .. tostring(_G.__olderFactoryRead) .. ")")
-    world.session.mcu_id, world.session.modelPreferences = MCU_A, world.MP.loadByMcuId(MCU_A, true)
+    world.session.mcu_id, world.session.modelPreferences, world.session.modelPreferencesFile = MCU_A, world.MP.loadByMcuId(MCU_A, true)
     world.Target.clear()
 
     -- The same older module refused for B, then B connects and Reload is the first thing pressed:
     -- the module the file returned is made again, for B.
-    Page = mutated(PAGE)()
+    Page = assert(loadfile("bin/settings_core/page_host.lua"))()(mutated(PAGE)())
     world.Target.set(MCU_B)
     build(menuOlder)
     check(_G.__olderFactoryRead == MCU_A, "reload first: the older module was made while A was connected")
-    world.session.mcu_id, world.session.modelPreferences = MCU_B, world.MP.loadByMcuId(MCU_B, true)
+    world.session.mcu_id, world.session.modelPreferences, world.session.modelPreferencesFile = MCU_B, world.MP.loadByMcuId(MCU_B, true)
     _G.__olderReloaded = 0
     local reloadOk, reloadErr = pcall(Page.onReload, { preferences = world.radio, i18n = nil, requestRebuild = function() end,
       menu = { getCurrentMenuId = function() return menuOlder end } })
     check(reloadOk, "reload first: the reload ran (" .. tostring(reloadErr) .. ")")
     check(_G.__olderFactoryRead == MCU_B, "reload first: the older module made again for B (" .. tostring(_G.__olderFactoryRead) .. ")")
     check(_G.__olderReloaded == 1, "reload first: B's module reloaded once (" .. tostring(_G.__olderReloaded) .. ")")
-    world.session.mcu_id, world.session.modelPreferences = MCU_A, world.MP.loadByMcuId(MCU_A, true)
+    world.session.mcu_id, world.session.modelPreferences, world.session.modelPreferencesFile = MCU_A, world.MP.loadByMcuId(MCU_A, true)
     world.Target.clear()
 
     -- The same older module refused for B, and the build stopped before the page recorded it (as at
     -- the instruction limit); B connects: the module is made again for B, not taken from the cache.
-    Page = mutated(PAGE)()
+    Page = assert(loadfile("bin/settings_core/page_host.lua"))()(mutated(PAGE)())
     world.Target.set(MCU_B)
     build(menuOlder)
     for i = 1, 200 do
@@ -740,15 +847,15 @@ local function run()
       if not name then break end
       if name == "ui" then value.activeModule, value.activeRefused = nil, nil end
     end
-    world.session.mcu_id, world.session.modelPreferences = MCU_B, world.MP.loadByMcuId(MCU_B, true)
+    world.session.mcu_id, world.session.modelPreferences, world.session.modelPreferencesFile = MCU_B, world.MP.loadByMcuId(MCU_B, true)
     build(menuOlder)
     check(_G.__olderFactoryRead == MCU_B, "stopped before recorded: the older module made again for B (" .. tostring(_G.__olderFactoryRead) .. ")")
-    world.session.mcu_id, world.session.modelPreferences = MCU_A, world.MP.loadByMcuId(MCU_A, true)
+    world.session.mcu_id, world.session.modelPreferences, world.session.modelPreferencesFile = MCU_A, world.MP.loadByMcuId(MCU_A, true)
     world.Target.clear()
 
     -- B picked and not connected, a value edited on Urban's page; B connects before the Save: the
     -- edit is saved into B's file (the module holding it is kept, it edits through the edit target).
-    Page = mutated(PAGE)()
+    Page = assert(loadfile("bin/settings_core/page_host.lua"))()(mutated(PAGE)())
     world.Target.set(MCU_B)
     local urbanChildren = {}
     pcall(Page.build, { children = urbanChildren, x = 0, y = 0, w = 800, h = 400, preferences = world.radio,
@@ -756,7 +863,7 @@ local function run()
     local before = world.readStore(world.pathB).dashboard
     local beforeKeys = themeKeys(before, "urban")
     check(editOne(urbanChildren), "connect before Save: a field edited on Urban")
-    world.session.mcu_id, world.session.modelPreferences = MCU_B, world.MP.loadByMcuId(MCU_B, true)
+    world.session.mcu_id, world.session.modelPreferences, world.session.modelPreferencesFile = MCU_B, world.MP.loadByMcuId(MCU_B, true)
     local connectReport = saveOn(menuB)
     -- Exactly the edited setting moved, under its own key, and nothing else of Urban's.
     local after = world.readStore(world.pathB).dashboard
@@ -765,14 +872,14 @@ local function run()
     check(connectReport ~= nil and connectReport.ok == true and stored == "1" and themeKeys(after, "urban") == beforeKeys,
       "connect before Save: the edited setting and no other reached B's file (" .. tostring(stored) .. "; "
       .. tostring(connectReport and connectReport.message) .. ")")
-    world.session.mcu_id, world.session.modelPreferences = MCU_A, world.MP.loadByMcuId(MCU_A, true)
+    world.session.mcu_id, world.session.modelPreferences, world.session.modelPreferencesFile = MCU_A, world.MP.loadByMcuId(MCU_A, true)
     world.Target.clear()
 
     -- B picked and connected, the same model before and after: a Reload runs the theme's file again,
     -- so a module that read its values when its file ran reads them afresh.
-    Page = mutated(PAGE)()
+    Page = assert(loadfile("bin/settings_core/page_host.lua"))()(mutated(PAGE)())
     world.Target.set(MCU_B)
-    world.session.mcu_id, world.session.modelPreferences = MCU_B, world.MP.loadByMcuId(MCU_B, true)
+    world.session.mcu_id, world.session.modelPreferences, world.session.modelPreferencesFile = MCU_B, world.MP.loadByMcuId(MCU_B, true)
     local builtOk = build(menuOlder)
     local runsBefore = _G.__olderRuns or 0
     _G.__olderReloaded = 0
@@ -781,7 +888,7 @@ local function run()
     check(builtOk and sameOk and sameResult == true, "reload, same model: built and reloaded (" .. tostring(sameResult) .. ")")
     check((_G.__olderRuns or 0) == runsBefore + 1 and _G.__olderReloaded == 1, "reload, same model: the file run again and its reload called once ("
       .. tostring((_G.__olderRuns or 0) - runsBefore) .. " run(s), " .. tostring(_G.__olderReloaded) .. " reload(s))")
-    world.session.mcu_id, world.session.modelPreferences = MCU_A, world.MP.loadByMcuId(MCU_A, true)
+    world.session.mcu_id, world.session.modelPreferences, world.session.modelPreferencesFile = MCU_A, world.MP.loadByMcuId(MCU_A, true)
     world.Target.clear()
 
     -- B picked, Default's Info bar page, a choice changed; B's file cannot be read at the Save nor when the page
@@ -798,7 +905,7 @@ local function run()
         for _, c in ipairs(children) do if c.type == "choice" then return c end end
         return nil
       end
-      Page = mutated(PAGE)()
+      Page = assert(loadfile("bin/settings_core/page_host.lua"))()(mutated(PAGE)())
       world.Target.set(MCU_B)
       local side = drawBar()
       check(side ~= nil, "Info bar: a choice to change (instrument)")
@@ -818,7 +925,7 @@ local function run()
         side = drawBar()
         check(side ~= nil and side.get() == want, "Info bar, file readable again: the change is still on the page")
         local report = saveOn(menuBar)
-        Page = mutated(PAGE)()
+        Page = assert(loadfile("bin/settings_core/page_host.lua"))()(mutated(PAGE)())
         world.Target.set(MCU_B)
         side = drawBar()
         check(report ~= nil and report.ok == true and side ~= nil and side.get() == want, "Info bar: the next Save stores it ("
@@ -834,9 +941,9 @@ local function run()
     -- saves A, and B's file and table are not touched.
     for _, back in ipairs({ "A", "B" }) do
       local tag = "A's link drops, then " .. back .. " connects: "
-      Page = mutated(PAGE)()
+      Page = assert(loadfile("bin/settings_core/page_host.lua"))()(mutated(PAGE)())
       local pathA = world.MP.buildPath(MCU_A)
-      world.session.mcu_id, world.session.modelPreferences = MCU_A, world.MP.loadByMcuId(MCU_A, true)
+      world.session.mcu_id, world.session.modelPreferences, world.session.modelPreferencesFile = MCU_A, world.MP.loadByMcuId(MCU_A, true)
       world.session.isConnected = true
       world.Target.set(MCU_A)
       local rebuilds = 0
@@ -868,7 +975,7 @@ local function run()
       check(editOne(children), tag .. "a field edited")
       local edit1 = field(children) and field(children).get()
       local bFile = readFile(world.pathB)
-      world.session.mcu_id, world.session.modelPreferences = nil, nil
+      world.session.mcu_id, world.session.modelPreferences, world.session.modelPreferencesFile = nil, nil, nil
       Page.wakeup()
       check(rebuilds > 0, tag .. "drawn again when the link drops")
       children, shown = draw()
@@ -910,7 +1017,7 @@ local function run()
       edit2 = field(children).get()
       check(edit2 ~= saved2, tag .. "and different from the one saved (instrument)")
       local id = back == "A" and MCU_A or MCU_B
-      world.session.mcu_id, world.session.modelPreferences = id, world.MP.loadByMcuId(id, true)
+      world.session.mcu_id, world.session.modelPreferences, world.session.modelPreferencesFile = id, world.MP.loadByMcuId(id, true)
       world.session.isConnected = true
       Page.wakeup()
       children, shown = draw()
@@ -938,19 +1045,19 @@ local function run()
     -- A theme of the pilot's own that edits only the connected model: in the gap its page says so and
     -- saves nothing, and once A is back the same module, with what was changed on it, is shown again.
     do
-      Page = mutated(PAGE)()
-      world.session.mcu_id, world.session.modelPreferences = MCU_A, world.MP.loadByMcuId(MCU_A, true)
+      Page = assert(loadfile("bin/settings_core/page_host.lua"))()(mutated(PAGE)())
+      world.session.mcu_id, world.session.modelPreferences, world.session.modelPreferencesFile = MCU_A, world.MP.loadByMcuId(MCU_A, true)
       world.Target.set(MCU_A)
       build(menuOlder)
       local runs = _G.__olderRuns or 0
-      world.session.mcu_id, world.session.modelPreferences = nil, nil
+      world.session.mcu_id, world.session.modelPreferences, world.session.modelPreferencesFile = nil, nil, nil
       local _, _, gapText = build(menuOlder)
       check(Page.handlesDisconnect == true and string.find(gapText, "Only with this model connected", 1, true) ~= nil,
         "older module, A's link drops: held, and the page says it needs A (" .. gapText .. ")")
       _G.__olderSaved = 0
       local gapReport = saveOn(menuOlder)
       check(_G.__olderSaved == 0 and gapReport ~= nil and gapReport.ok ~= true, "older module, A's link drops: its save refused")
-      world.session.mcu_id, world.session.modelPreferences = MCU_A, world.MP.loadByMcuId(MCU_A, true)
+      world.session.mcu_id, world.session.modelPreferences, world.session.modelPreferencesFile = MCU_A, world.MP.loadByMcuId(MCU_A, true)
       build(menuOlder)
       check((_G.__olderRuns or 0) == runs, "older module, A back: the module with its changes kept")
       -- The same with A's file unreadable in the gap: the page then stands on no model, and what was
@@ -963,7 +1070,7 @@ local function run()
         bad:write("not a store {")
         bad:close()
         local shownBefore = _G.__olderShown
-        world.session.mcu_id, world.session.modelPreferences = nil, nil
+        world.session.mcu_id, world.session.modelPreferences, world.session.modelPreferencesFile = nil, nil, nil
         -- Another theme's page in between: this one is then made anew for no model, and refused.
         if other then build(menuB) end
         local gapOk, gapErr, text2 = build(menuOlder)
@@ -973,7 +1080,7 @@ local function run()
         fix:write(good)
         fix:close()
         local inBetween = _G.__olderRuns or 0
-        world.session.mcu_id, world.session.modelPreferences = MCU_A, world.MP.loadByMcuId(MCU_A, true)
+        world.session.mcu_id, world.session.modelPreferences, world.session.modelPreferencesFile = MCU_A, world.MP.loadByMcuId(MCU_A, true)
         _G.__olderShown = nil
         local backOk, backErr = build(menuOlder)
         check(backOk and (_G.__olderRuns or 0) == inBetween and _G.__olderShown ~= nil and _G.__olderShown == shownBefore,
@@ -985,9 +1092,9 @@ local function run()
     -- Nothing picked, the older module drawn for A in the model scope; B connects before the Save:
     -- the page drew A's values, so nothing is saved and the pilot is told. Drawn again, the Save
     -- reaches the module made for B and no other.
-    Page = mutated(PAGE)()
+    Page = assert(loadfile("bin/settings_core/page_host.lua"))()(mutated(PAGE)())
     build(menuOlder)
-    world.session.mcu_id, world.session.modelPreferences = MCU_B, world.MP.loadByMcuId(MCU_B, true)
+    world.session.mcu_id, world.session.modelPreferences, world.session.modelPreferencesFile = MCU_B, world.MP.loadByMcuId(MCU_B, true)
     _G.__olderSaved, _G.__olderSavedBy = 0, nil
     local swapReport = saveOn(menuOlder)
     check(_G.__olderSaved == 0 and swapReport ~= nil and swapReport.ok ~= true
@@ -997,7 +1104,7 @@ local function run()
     saveOn(menuOlder)
     check(_G.__olderSaved == 1 and _G.__olderSavedBy == MCU_B, "board swapped, drawn again: the Save reaches B's module ("
       .. tostring(_G.__olderSavedBy) .. ")")
-    world.session.mcu_id, world.session.modelPreferences = MCU_A, world.MP.loadByMcuId(MCU_A, true)
+    world.session.mcu_id, world.session.modelPreferences, world.session.modelPreferencesFile = MCU_A, world.MP.loadByMcuId(MCU_A, true)
 
     _G.__olderBuilt = 0
     ok, err, text = build("settings_dashboard_model_" .. hex("user/older") .. "_page")
@@ -1014,7 +1121,7 @@ if selfTest then
     { name = "a Reload keeps the modules the theme files returned", file = PAGE,
       '    for key in pairs(loadedThemeConfigs) do loadedThemeConfigs[key] = nil end\n', '' },
     { name = "the picked model read through the session",
-      'return target.mcuId, target.prefs, false', 'return live, s.modelPreferences, true' },
+      'if not reason then return id, prefs, false end', 'if not reason then return live, livePrefs, true end' },
     { name = "another board saved with the reload signal",
       'local ok, err = target.store:save(target.path, prefs)', 'local ok, err = MP.saveByMcuId(id, prefs)' },
     { name = "the picked file read and saved with one section declared",
@@ -1029,7 +1136,7 @@ if selfTest then
     { name = "a read stopped at the limit taken for an unreadable store",
       '      error(err, 0)\n', '' },
     { name = "an unreadable picked store still answered as a model",
-      '    if target.prefs == nil then return nil, nil end\n', '' },
+      '    if target.prefs == nil then return nil, nil end\n', '    if target.prefs == nil then return target.mcuId, nil, false end\n' },
     { name = "the settings page keeps a refused module once it is allowed", file = PAGE,
       'if refusedBefore and type(ui.activeModule) == "table" and not editRefused(ui.activeModule) then', 'if false then' },
     { name = "a table module made while the picked model was offline kept once it connects", file = PAGE,
@@ -1044,7 +1151,7 @@ if selfTest then
     { name = "the settings page keeps one module copy for every model", file = PAGE,
       'local cacheKey = configurePath .. "|" .. tostring(scope) .. "|" .. tostring(edited)', 'local cacheKey = configurePath .. "|" .. tostring(scope)' },
     { name = "a save with no model left reported as done",
-      '    if readFor ~= nil and not standard then', '    if false then' },
+      '    if readFor ~= nil then', '    if false then' },
     { name = "a store found only in the former format picked",
       '{ recover = false, legacy = false, messages = {} }', '{ recover = false, messages = {} }' },
     { name = "a failed save's copy kept", 'target.prefs, target.store = nil, nil\n    log("error"', 'log("error"' },
@@ -1054,16 +1161,16 @@ if selfTest then
     { name = "the theme's module made anew after a failed read", file = PAGE,
       'if edited == nil and scope == "model" and pickOnSession() and ui.activeModule ~= nil', 'if false and ui.activeModule ~= nil' },
     { name = "a failed read not tried again by the page's build", file = PAGE, '  ensureDeps()\n  retryFailedRead()\n  ui.builtKey = nil', '  ensureDeps()\n  ui.builtKey = nil' },
-    { name = "a page not drawn said to be another model's", file = PAGE, 'message = ui.builtKey == nil', 'message = false' },
+    { name = "a page not drawn said to be another model's", file = PAGE, 'return false, ui.builtKey == nil', 'return false, false' },
     { name = "a failed read tried again for any model", 'if picked and picked.mcuId == readFor then', 'if picked then' },
     { name = "a board identifying saved without the reload signal",
-      'if s.mcu_id == id and type(P.bumpReloadCounter) == "function" then', 'if false then' },
+      'if connected == id and type(P.bumpReloadCounter) == "function" then', 'if false then' },
     { name = "the settings page writes the radio's preferences for a picked model", file = PAGE,
       'ctx = setmetatable({ savePreferences = function() return true end }, { __index = ctx })', '' },
     { name = "the settings page reloads a refused module", file = PAGE,
       'type(module.onReload) == "function" and not editRefused(module)\n', 'type(module.onReload) == "function"\n' },
     { name = "a save for another model than read for",
-      'if not standard and readFor ~= id then', 'if false then' },
+      'if readFor ~= id then', 'if false then' },
     { name = "the settings page opens an older module for a picked model", file = PAGE,
       'if ui.activeScope ~= "model" or type(module) ~= "table" or module.offlineEdit == true then return false end',
       'do return false end' },

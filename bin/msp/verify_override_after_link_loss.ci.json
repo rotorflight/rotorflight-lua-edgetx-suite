@@ -1,0 +1,7 @@
+{
+  "id": "override-after-link-loss",
+  "name": "A live override ends with a lost link",
+  "commands": [
+    "lua5.3 bin/msp/verify_override_after_link_loss.lua"
+  ]
+}

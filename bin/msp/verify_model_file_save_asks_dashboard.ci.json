@@ -1,0 +1,7 @@
+{
+  "id": "model-file-save-asks-dashboard",
+  "name": "Dashboard pages ask the board before they write the model's file",
+  "commands": [
+    "lua5.3 bin/msp/verify_model_file_save_asks_dashboard.lua"
+  ]
+}

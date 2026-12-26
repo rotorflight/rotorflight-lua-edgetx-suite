@@ -1,0 +1,7 @@
+{
+  "id": "radio-page-saves-setup",
+  "name": "Radio settings of the set-up pages",
+  "commands": [
+    "lua5.3 bin/settings_core/verify_radio_page_saves_setup.lua"
+  ]
+}

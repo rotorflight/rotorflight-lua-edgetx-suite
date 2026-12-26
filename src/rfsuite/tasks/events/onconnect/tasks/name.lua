@@ -8,7 +8,7 @@ local requestSent = false
 local NameApi = nil
 local Log = nil
 local MspRuntime = nil
-local ModelPreferences = nil
+local ConfigStore = nil
 
 local function loadModule(path)
   local fullPath = _G.rfsuite.paths.core .. "/" .. path
@@ -97,11 +97,18 @@ function M.wakeup(args)
         -- The library decides whether anything is written: an empty name and a name the file
         -- already carries write nothing, and neither does a Lua state that may not write --
         -- which is what keeps this out of the widgets, where the same task runs.
-        if ModelPreferences == nil then
-          ModelPreferences = loadModule("lib/model_preferences.lua") or false
-        end
-        if type(ModelPreferences) == "table" and type(ModelPreferences.recordModelName) == "function" then
-          pcall(ModelPreferences.recordModelName, session.mcu_id, session.modelPreferences, data.name)
+        if ConfigStore == nil then ConfigStore = loadShared("lib/config_store.lua") or false end
+        if type(ConfigStore) == "table" and type(ConfigStore.migrationAllowed) == "function" and ConfigStore.migrationAllowed() then
+          -- A missing or unchanged name has no work to do even in a writable state. Keep the
+          -- changes module out of states that never need to record a name on the card.
+          local prefs = session.modelPreferences
+          local craftName = string.match(data.name, "^%s*(.-)%s*$")
+          if craftName ~= "" and type(prefs) == "table" and prefs.loadError == nil and type(prefs.craft) == "table" and prefs.craft.name ~= craftName then
+            local writer = loadShared("lib/settings_core/model_changes.lua")
+            if type(writer) == "table" and type(writer.recordConnectedName) == "function" then
+              writer.recordConnectedName(session, msp, craftName)
+            end
+          end
         end
       end
       done = true

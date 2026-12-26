@@ -1,6 +1,9 @@
 -- Ported PID_TUNING -> pid_tuning.lua
 local Api = {
     command = 112,
+    minimum = 34,
+    profile = true,
+    readsBack = true,
     writeCommand = 202
 }
 

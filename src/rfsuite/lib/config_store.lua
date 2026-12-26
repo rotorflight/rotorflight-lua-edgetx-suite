@@ -676,6 +676,18 @@ function Store:load(path, opts)
   return out, info
 end
 
+--- The last line of the next save. A counter that moves on every save, padded so that the file's byte count moves with it.
+--- A reader that watches the store with one fstat compares size and time, and a FAT timestamp has 2-second resolution:
+--- without this, two saves inside one slot look like no save at all.
+function Store:nextGeneration()
+  local generation = (self.generation % GENERATION_MAX) + 1
+  self.generation = generation
+  return "-- generation " .. generation .. " " .. string.rep(".", generation - 1) .. "\n"
+end
+
+-- How a key and a value are written, for the writer of single lines (lib/settings_core/model_file_lines.lua).
+M.keyToken, M.literal = keyToken, literal
+
 --- The file's text for `tbl`, schema first: every declared key, every optional key that is
 --- set, and an open section's extra keys. Sections and keys are sorted, so two saves of the
 --- same values produce the same text and a diff shows what actually changed.
@@ -700,15 +712,11 @@ function Store:serialize(tbl)
     if type(section) ~= "table" then section = {} end
 
     local declared = spec.keys or {}
-    local written = {}
-    -- The section is built into its own buffer so that one which comes out with nothing in it
-    -- can be left out of the file entirely.
-    local body = {}
-    local b = 0
-    local function put(text)
-      b = b + 1
-      body[b] = text
-    end
+    local written = (spec.optional or spec.open) and {} or nil
+    -- Start the section directly in the output buffer. An empty section can
+    -- remove its header without allocating a second buffer and copying it.
+    local start = n
+    emit("  " .. keyToken(sectionName) .. " = {\n")
 
     local names = sortedNames(declared)
     for j = 1, #names do
@@ -716,8 +724,8 @@ function Store:serialize(tbl)
       local lit = literal(section[k])
       if lit == nil then lit = literal(declared[k]) end
       if lit ~= nil then
-        put("    " .. keyToken(k) .. " = " .. lit .. ",\n")
-        written[k] = true
+        emit("    " .. keyToken(k) .. " = " .. lit .. ",\n")
+        if written then written[k] = true end
       end
     end
 
@@ -731,7 +739,7 @@ function Store:serialize(tbl)
         if not written[k] then
           local lit = literal(section[k])
           if lit ~= nil then
-            put("    " .. keyToken(k) .. " = " .. lit .. ",\n")
+            emit("    " .. keyToken(k) .. " = " .. lit .. ",\n")
             written[k] = true
           end
         end
@@ -756,27 +764,23 @@ function Store:serialize(tbl)
       table.sort(extra)
       for j = 1, #extra do
         local k = extra[j]
-        put("    " .. keyToken(k) .. " = " .. literals[k] .. ",\n")
+        emit("    " .. keyToken(k) .. " = " .. literals[k] .. ",\n")
       end
     end
 
     -- An empty section reads back as an empty table whether it is written or not, and an open
     -- section that declares no key of its own is empty on most cards.
-    if b > 0 then
-      emit("  " .. keyToken(sectionName) .. " = {\n")
-      for j = 1, b do emit(body[j]) end
+    if n > start + 1 then
       emit("  },\n")
+    else
+      out[n] = nil
+      n = start
     end
   end
 
   emit("}\n")
 
-  -- A counter that moves on every save, padded so that the file's byte count moves with it.
-  -- A reader that watches the store with one fstat compares size and time, and a FAT timestamp
-  -- has 2-second resolution: without this, two saves inside one slot look like no save at all.
-  local generation = (self.generation % GENERATION_MAX) + 1
-  self.generation = generation
-  emit("-- generation " .. generation .. " " .. string.rep(".", generation - 1) .. "\n")
+  emit(self:nextGeneration())
 
   return table.concat(out)
 end
@@ -784,9 +788,10 @@ end
 --- Writes the store. The new content goes to a temporary name and then takes the real one, so
 --- a reader never sees a half-written file and a card that fills up loses the temporary rather
 --- than the store. Errors are returned and logged, never swallowed.
+--- `opts.body` is the file's text where the caller has made it already.
 function Store:save(path, tbl, opts)
   local emit = sinkFor(opts)
-  local body = self:serialize(tbl)
+  local body = opts and opts.body or self:serialize(tbl)
 
   local tmp = path .. TMP_SUFFIX
   local atomic = canRename()
@@ -809,7 +814,9 @@ function Store:save(path, tbl, opts)
   local f, err = io.open(target, "w")
   if not f then
     emit("error", "%s: could not be opened for writing: %s", tostring(target), tostring(err))
-    return false, err or "io"
+    -- This attempt never opened a file for writing. Callers that temporarily applied an edit
+    -- can undo it; the later failure exits cannot all establish that the edit is absent.
+    return false, err or "io", "refused"
   end
   local wrote, writeErr = io.write(f, body)
   io.close(f)

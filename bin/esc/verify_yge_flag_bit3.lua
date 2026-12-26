@@ -9,18 +9,13 @@ local function equal(actual, expected, label)
   end
 end
 
-local base = "app/pages/setup/esc_motors/esc_tools/escmfg/yge/"
+local newWorld = dofile("bin/esc/esc_page_world.lua")
 local function newPage()
-  local apiPath = "tasks/msp/api/esc_parameters_yge.lua"
-  local api = assert(loadfile("src/rfsuite/" .. apiPath))()
-  local queue = { entries = {} }
-  function queue:add(entry) self.entries[#self.entries + 1] = entry end
   local fields, combos, notice = {}, {}, nil
-  local modules = {
-    ["app/pages/settings/common.lua"] = {
-      pageT = function() return function(_, _, fallback) return fallback end end
-    },
+  local h = newWorld("yge", { modules = {
     ["ui/controls.lua"] = {
+      appendStaticSectionHeader = function() end,
+      appendEscSubheader = function() return 0 end,
       appendNumberField = function(_, _, _, _, label, options)
         fields[label] = options
         return 40
@@ -33,33 +28,16 @@ local function newPage()
     ["ui/loading_overlay.lua"] = {
       appendNotice = function(_, options) notice = options end
     },
-    ["ui/confirm_dialog.lua"] = {},
-    ["tasks/msp/runtime.lua"] = { getState = function() return { queue = queue } end },
-    [apiPath] = api,
-    [base .. "init.lua"] = assert(loadfile("src/rfsuite/" .. base .. "init.lua"))(),
-    ["app/pages/setup/esc_motors/esc_tools/esc_current_limit.lua"] = {
-      remember = function() end,
-      forget = function() end
-    }
-  }
-  _G.rfsuite = { palette = {}, session = {} }
-  _G.rfsuite.paths = dofile("src/rfsuite/lib/paths.lua")
-  function loadScript(path)
-    local relative = string.match(path, "/SCRIPTS/RFSUITE/core/(.+)$")
-    assert(modules[relative], "unexpected module: " .. tostring(path))
-    return function() return modules[relative] end
-  end
-  local page = assert(loadfile("src/rfsuite/" .. base .. "page.lua"))()
-  local ctx = { children = {}, x = 0, y = 0, w = 480, h = 320,
-    requestRebuild = function() end }
-  page.wakeup(ctx)
-  local function build()
-    page.build(ctx)
+  } })
+  h.api = assert(loadfile("src/rfsuite/tasks/msp/api/esc_parameters_yge.lua"))()
+  h.fields, h.combos = fields, combos
+  h.pass()
+  function h.build()
+    h.page.build(h.ctx)
     assert(notice, "initial safety notice missing").press()
-    page.build(ctx)
+    h.page.build(h.ctx)
   end
-  return { page = page, api = api, queue = queue, ctx = ctx,
-    fields = fields, combos = combos, build = build }
+  return h
 end
 
 local scenarios = {

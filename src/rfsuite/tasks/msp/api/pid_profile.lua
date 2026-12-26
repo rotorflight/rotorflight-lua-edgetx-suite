@@ -1,6 +1,8 @@
 -- Ported PID_PROFILE -> pid_profile.lua
 local Api = {
     command = 94,
+    minimum = 43,
+    profile = true,
     writeCommand = 95
 }
 
@@ -61,10 +63,11 @@ local ERROR_DECAY_GAIN_CYCLIC = "error_decay_gain_cyclic"
 -- The cyclic and yaw master gains (U8, percent, 25..200) follow it on firmware that has them. They
 -- came without an API version change, so a 12.10 board may or may not send them, and only the
 -- length of the reply tells. Every parse records that answer as `session.hasMasterGain`, and the
--- MSP runtime clears it on disconnect. The PID Controller row, its help line, the Adjustments
--- functions 83 and 84 and the write below all go by it: the PID profile pages merge each read into
--- one shared table and never remove a key, so gains read from an earlier board can still be in it
--- after a read from a board without them, and must then be neither shown nor sent.
+-- MSP runtime clears it on disconnect. The PID Controller row, its help line and the Adjustments
+-- functions 83 and 84 go by it. The write goes by the record's own `optional_bytes`, how many of the
+-- three its reply carried: a page puts each read over the last and never removes a key, so gains read
+-- from an earlier board can still be in it after a read from a board without them; and a value changed
+-- before a short link loss is saved after it, when the session has neither the version nor the answer yet.
 local CYCLIC_MASTER_GAIN = "cyclic_master_gain"
 local YAW_MASTER_GAIN = "yaw_master_gain"
 
@@ -171,6 +174,7 @@ function Api.parse(buf)
     if type(root) == "table" and type(root.session) == "table" then
         root.session.hasMasterGain = hasMasterGain
     end
+    out.optional_bytes = hasMasterGain and 3 or #buf > need and 1 or 0
     return out
 end
 
@@ -185,12 +189,13 @@ function Api.buildWritePayload(data)
         else p[#p+1] = val & 0xFF end
     end
     local gain = data[ERROR_DECAY_GAIN_CYCLIC]
-    if type(gain) == "number" and sessionApiAtLeast12_10() then
+    -- A record that comes from no reply goes by the session.
+    local optional = data.optional_bytes or (sessionApiAtLeast12_10() and (sessionHasMasterGain() and 3 or 1) or 0)
+    if type(gain) == "number" and optional >= 1 then
         p[#p+1] = math.floor(gain) & 0xFF
-        -- Only behind the decay gain, which the firmware reads first, and only while this link's
-        -- last reply carried the master gains.
+        -- Only behind the decay gain, which the firmware reads first.
         local cyclic, yaw = data[CYCLIC_MASTER_GAIN], data[YAW_MASTER_GAIN]
-        if type(cyclic) == "number" and type(yaw) == "number" and sessionHasMasterGain() then
+        if type(cyclic) == "number" and type(yaw) == "number" and optional >= 3 then
             p[#p+1] = math.floor(cyclic) & 0xFF
             p[#p+1] = math.floor(yaw) & 0xFF
         end

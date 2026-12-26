@@ -3,6 +3,7 @@
 
 local Api = {
   command = 90, -- MSP_ADVANCED_CONFIG
+  minimum = 6,
   writeCommand = 91, -- MSP_SET_ADVANCED_CONFIG
   simulatorResponse = { 1, 1, 0, 0, 232, 3 },
 }

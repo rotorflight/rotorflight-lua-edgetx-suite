@@ -33,7 +33,16 @@ local ticks, armed = 100, false
 function getTime() return ticks end
 _G.rfsuite = { paths = PATHS, Log = { wanted = function() return true end, emitf = function() end } }
 local runtime, queue = { armedReading = function() return armed, true end }, nil
-runtime.getState = function() return { queue = queue } end
+local link, reply, got
+-- The board the wizard was admitted to: connected, and it has said which one it is.
+runtime.getState = function()
+  return { queue = queue, link = link, values = { mcuId = link.id }, lastConnected = _G.rfsuite.session.fblConnected == true,
+    lastArmed = armed, armedKnown = true }
+end
+runtime.linkNow = function() return link end
+runtime.pageIdentity = function()
+  return assert(loadfile(ROOT .. "tasks/msp/page_identity.lua"))().new(runtime, runtime.getState())
+end
 function loadScript(path)
   local relative = string.sub(path, #BASE + 1)
   if relative == "tasks/msp/runtime.lua" then return function() return runtime end end
@@ -64,9 +73,9 @@ local function stoppable(fn)
   end
 end
 
-local link, reply, got
+local function boardLink() return { up = true, cleaned = true, id = "test-board" } end
 local function newWorld(all)
-  link, reply, got, armed, stop = {}, nil, {}, false, nil
+  link, reply, got, armed, stop = boardLink(), nil, {}, false, nil
   _G.rfsuite.session = { fblConnected = true, mcu_id = "test-board", apiVersion = "12.10" }
   queue = Queue.new({
     sendRequest = function(command, payload)
@@ -114,7 +123,7 @@ local function passes(n) for _ = 1, n do pass() end end
 
 local function lose()
   _G.rfsuite.session.fblConnected, reply = false, nil
-  link = {}
+  link = boardLink()
   local ok
   if queue.dropBefore then ok = pcall(queue.dropBefore, queue, link) else ok = pcall(queue.clear, queue) end
   -- The runtime sees the loss through on its next pass.

@@ -1,0 +1,7 @@
+{
+  "id": "save-pipeline-memory",
+  "name": "The save pipeline leaves memory with the tool",
+  "commands": [
+    "lua5.3 bin/msp/verify_save_pipeline_memory.lua"
+  ]
+}

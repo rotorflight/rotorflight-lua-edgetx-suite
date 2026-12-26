@@ -1,0 +1,7 @@
+{
+  "id": "stored-restart-not-seen",
+  "name": "Stored settings are not called not saved",
+  "commands": [
+    "lua5.3 bin/msp/verify_stored_without_restart_seen.lua"
+  ]
+}

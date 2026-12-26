@@ -14,7 +14,6 @@ local VariantApi = nil
 local BoardInfoApi = nil
 local BuildInfoApi = nil
 local TelemetryConfigApi = nil
-local LoadingOverlay = nil
 local AsyncLoadUi = nil
 local LinkRates = nil
 local Crsf = nil
@@ -128,9 +127,6 @@ local function ensureLiveDeps()
   end
   if not TelemetryConfigApi then
     TelemetryConfigApi = loadModule("tasks/msp/api/telemetry_config.lua")
-  end
-  if not LoadingOverlay then
-    LoadingOverlay = loadModule("ui/loading_overlay.lua")
   end
 end
 
@@ -591,16 +587,9 @@ function M.isPageOpen()
   return true
 end
 
-function M.build(ctx)
-  local children = ctx.children
-  local x = ctx.x
-  local y = ctx.y
-  local w = ctx.w
-  local h = ctx.h
-  local i18n = ctx.i18n
-
+function M.getViewState(rebuild, i18n)
   state.i18n = i18n
-  state.rebuild = ctx.requestRebuild
+  state.rebuild = rebuild
   if not isFblConnected() then
     state.pendingStart = false
     state.deferStartBuild = false
@@ -617,9 +606,24 @@ function M.build(ctx)
     state.pendingStart = false
     startLiveLoad()
   end
+  if not AsyncLoadUi then return end
+  if AsyncLoadUi.isTimedOut(state, nowSeconds()) then
+    abortLoading(i18n, readRuntimeErrorMessage() or t(i18n, "loading_timeout", "Timeout while reading from FBL"))
+  end
+  return AsyncLoadUi.viewState(state, i18n, t, state.loading
+    and string.format("%s %d/%d", t(i18n, "loading_message", "Reading live data"), state.done, state.total), rebuild, true)
+end
+
+function M.build(ctx)
+  local children = ctx.children
+  local x = ctx.x
+  local y = ctx.y
+  local w = ctx.w
+  local i18n = ctx.i18n
 
   local values = buildInfoValues()
   local rowY = y + 6
+  if AsyncLoadUi then rowY = rowY + AsyncLoadUi.appendFailure(children, x, rowY, w, state, Palette.accent) end
   local rowH = 44
   local labelW = math.floor(w * 0.56)
   local valueX = x + labelW
@@ -662,32 +666,6 @@ function M.build(ctx)
       color = Palette.accent,
       filled = true
     }
-  end
-
-  if state.loading and state.showLoadingOverlay then
-    if AsyncLoadUi and AsyncLoadUi.isTimedOut(state, nowSeconds()) then
-      abortLoading(i18n, readRuntimeErrorMessage() or t(i18n, "loading_timeout", "Timeout while reading from FBL"))
-    end
-    local title = t(i18n, "loading_title", "Loading")
-    local message = string.format("%s %d/%d", t(i18n, "loading_message", "Reading live data"), state.done, state.total)
-    LoadingOverlay.append(children, {
-      x = x,
-      y = y,
-      w = w,
-      h = h,
-      title = title,
-      message = message,
-      progress = state.progress
-    })
-  elseif state.errorMessage and state.errorMessage ~= "" then
-    AsyncLoadUi.appendErrorNotice(children, {
-      x = x,
-      y = y,
-      w = w,
-      h = h,
-      overlay = LoadingOverlay,
-      requestRebuild = state.rebuild
-    }, state, i18n, t)
   end
 end
 
@@ -771,7 +749,6 @@ function M.closePage()
   BoardInfoApi = nil
   BuildInfoApi = nil
   TelemetryConfigApi = nil
-  LoadingOverlay = nil
   LinkRates = nil
   Crsf = nil
 end

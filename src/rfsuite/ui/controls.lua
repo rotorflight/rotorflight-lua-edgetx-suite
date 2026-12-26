@@ -494,7 +494,8 @@ function Controls.appendRadioSwitch(children, x, y, w, labelText, value,
       end
       if nextBool ~= getValue() then
         if setValue then setValue(nextBool) end
-        onToggle(nextBool)
+        -- `false`: not taken, so the row goes on showing what it showed.
+        if onToggle(nextBool) == false and setValue then setValue(not nextBool) end
       end
     end
   }
@@ -760,10 +761,12 @@ function Controls.appendComboSelect(children, x, y, w, labelText, options,
       if idx == selectedIndex then
         return
       end
+      local before = selectedIndex
       selectedIndex = idx
       local opt = options[idx]
-      if opt and onSelect then
-        onSelect(opt.value)
+      -- `false`: not taken, so the row goes on showing what it showed.
+      if opt and onSelect and onSelect(opt.value) == false then
+        selectedIndex = before
       end
     end
   }
