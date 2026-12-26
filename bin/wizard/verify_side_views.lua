@@ -8,9 +8,10 @@ local SOURCE = "artwork/helicopter_setup/heli/accepted/"
 local SHIPPED = "src/rfsuite/app/pages/helicopter_setup/gfx/"
 local NAMES = { "heli-level", "heli-remove-blades", "heli-tail-lift" }
 local SETS = { { folder = "", w = 220, h = 160 }, { folder = "small/", w = 154, h = 112 } }
--- Mean difference per channel over the drawn pixels, of 255. Scaled in steps of two the copies are
--- at 5 to 7, scaled in a single step at 15 to 21.
-local LIMIT = 10
+-- The mean difference per channel, of 255, in the worst square of 8 by 8 pixels, so that a small
+-- detail counts as much as a long outline. Scaled in steps of two the copies are at 7 to 11, scaled
+-- in a single step at 25 to 35, and with the "20" at the lifted tail wiped out at 36 or more.
+local SQUARE, LIMIT = 8, 16
 
 local byte, sub = string.byte, string.sub
 
@@ -141,6 +142,7 @@ local function readPicture(path)
   assert(sub(data, 1, 8) == "\137PNG\r\n\26\n", path .. " is not a PNG")
   local w, h, depth, color, _, _, interlaced = string.unpack(">I4I4BBBBB", data, 17)
   assert(depth == 8 and color == 6 and interlaced == 0, path .. " is not a plain RGBA picture")
+  assert(sub(data, -8, -5) == "IEND", path .. " is cut off")
   local parts, at = {}, 9
   while at < #data do
     local length = string.unpack(">I4", data, at)
@@ -163,6 +165,8 @@ local function readPicture(path)
         local corner = i > 4 and above[i - 4] or 0
         local dl, du, dc = math.abs(up - corner), math.abs(left - corner), math.abs(left + up - 2 * corner)
         value = value + (dl <= du and dl <= dc and left or du <= dc and up or corner)
+      else
+        assert(filter == 0, path .. " is damaged")
       end
       row[i] = value & 255
     end
@@ -194,21 +198,23 @@ local function expected(source, w, h)
 end
 
 local function difference(picture, wanted)
-  local sum, drawn = 0, 0
-  for y = 0, picture.h - 1 do
-    local row = picture.rows[y]
-    for x = 0, picture.w - 1 do
-      local to = (y * picture.w + x) * 4
-      local alpha = row[x * 4 + 4]
-      if wanted[to + 4] > 8 or alpha > 8 then
-        drawn = drawn + 1
-        for c = 1, 3 do sum = sum + math.abs(row[x * 4 + c] * alpha / 255 - wanted[to + c]) end
-        sum = sum + math.abs(alpha - wanted[to + 4])
+  local worst = 0
+  for top = 0, picture.h - 1, SQUARE do
+    for left = 0, picture.w - 1, SQUARE do
+      local bottom, right = math.min(top + SQUARE, picture.h) - 1, math.min(left + SQUARE, picture.w) - 1
+      local sum = 0
+      for y = top, bottom do
+        local row = picture.rows[y]
+        for x = left, right do
+          local to, alpha = (y * picture.w + x) * 4, row[x * 4 + 4]
+          for c = 1, 3 do sum = sum + math.abs(row[x * 4 + c] * alpha / 255 - wanted[to + c]) end
+          sum = sum + math.abs(alpha - wanted[to + 4])
+        end
       end
+      worst = math.max(worst, sum / ((bottom - top + 1) * (right - left + 1) * 4))
     end
   end
-  assert(drawn > 0, "nothing is drawn")
-  return sum / drawn / 4
+  return worst
 end
 
 -- What a single coarse step does: one source pixel for each written one.
