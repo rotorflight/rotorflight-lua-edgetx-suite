@@ -117,7 +117,7 @@ allows. Six places on the screen open a page over it, and a seventh opens the su
   status, air rate, rate floor) has no line at all.
 - **The battery gauge** opens the *Battery* page. At the top, the cell voltage as a bar with the
   figure beside it, on a scale marked at the flight controller's own minimum, warning and full
-  cell voltage, which are written out under it; the bar turns yellow at the warning voltage and red
+  cell voltage, which are written out under it; the bar turns amber at the warning voltage and red
   at the minimum. Below it the pack as a battery laid on its side, filling towards the terminal in
   the same steps and colours as the gauge on the flight screen, with the fuel figure in the middle,
   the cell count at the left end and the used capacity at the right. At the foot, the pack voltage,
@@ -204,7 +204,7 @@ stays in the settings file and is no longer read.
 | Look | Battery red at | The fuel percentage at and below which the gauge turns red, 0 % to 100 %, default 0 %: red only when nothing is left. It cannot be set above *Battery yellow at*, and lowering *Battery yellow at* below it pulls it down too; a stored value above it is drawn as if it were equal. The steps colour the gauge's segments, and a segment is lit only from its own share upward -- the lowest one from a tenth of the gauge where it has ten segments, up to a sixth where it has room for only six -- so a step set below that share colours nothing that shows. The percentage figure keeps its own colour. |
 | Value Rows | Row 1 … Row 5 | The value each row of the right panel shows: cell voltage, voltage, headspeed, current, ESC temperature, MCU temperature, BEC voltage, power, throttle, fuel, capacity used, altitude, link quality, ESC load, ESC status, air rate, rate floor, one of the telemetry sensors listed under [What it reads](#what-it-reads), or nothing. Defaults: cell voltage, headspeed, current, ESC temperature, BEC voltage. |
 | Value Rows | Units beside the values | *Off* (default) gives the width to the figures. |
-| Value Rows | Temperature colours | Colours the ESC and MCU temperature rows. *Off* (default); *Standard*: ESC amber from 90 °C and red from 110 °C, MCU from 75 °C and 90 °C; *Early*: each 10 °C lower. |
+| Value Rows | Temperature colours | Colours the ESC and MCU temperature rows. *Off* (default); *Standard*: ESC amber from 90 °C and red from 110 °C, MCU from 75 °C and 90 °C; *Early*: each 10 °C lower. With *Temperature Unit* on Fahrenheit the rows show Fahrenheit and turn at the same temperatures. |
 | Top Bar | Clock | *Time only* (default) or *Date and time*. |
 | Top Bar | RQ bar, TQ bar, RSSI bars | Each link bar on or off. On by default. |
 | Top Bar | Transmitter battery | The radio battery at the right end of the top bar. On by default. |
@@ -267,8 +267,9 @@ sensor of that name and a declared name that is absent is still searched for.
   the flight record keeps no transmitter power.
 - **The arming-disable names follow Rotorflight 4.6 (MSP API 12.09 and later), covering bits 0 to
   26**: bit 25 is *Override* (an active servo or mixer override), and bit 26 is *Arm Switch*.
-- **Only the menu and tool buttons, the profile row, the link bars and the value rows take a press.**
-  The gauge and the status line open nothing.
+- **Only the places named under *Full screen* above take a press**: the menu and tool buttons, the
+  profile row, the link bars, the value rows, the battery gauge, and the governor row with the status
+  line. The rest of the screen opens nothing.
 - **The *Telemetry* page shows the flight record's extremes for the readings the record keeps**,
   covering the armed time only, and the radio's own since its last telemetry reset for a raw
   sensor -- two different spans on one page.

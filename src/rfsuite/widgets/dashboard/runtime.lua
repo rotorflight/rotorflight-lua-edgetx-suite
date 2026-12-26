@@ -4339,9 +4339,8 @@ readTelemetry = function(state, audioState)
   end
 
   setField("current", currentValue or state.current)
-  -- For the unplug pattern in lib/audio.lua, which takes the current as evidence. A read that answers
-  -- nothing, as one held back by the search limits does, leaves what is known.
-  if currentValue ~= nil then state.currentStopped = not Sensors.isArriving("current") end
+  -- For the unplug pattern in lib/audio.lua, which takes the current as evidence.
+  state.currentStopped, state.currentReadAt = Sensors.readingStopped("current", currentValue, state.currentStopped, state.currentReadAt)
   setField("watts", wattsValue or state.watts)
 
   -- ESC load: the current as a share of the limit the speed controller is set to allow. Derived
@@ -5353,9 +5352,12 @@ function Runtime.new(zone, options)
     -- when sensors go offline, while hadInflightFlight stays true until next session.
     local isPostflightOffline = (self.state.hadInflightFlight == true) and (self.state.rfConnected ~= true)
     local readThisPass = false
+    -- Whether this tick reads, and whether the one before did: the setup of in-flight tuning keeps its dearest step off both.
+    self._readTickBefore, self._readLastTick = self._readLastTick, nil
     if not isPostflightOffline then
       if readDue then
         self._lastTelemetryReadAt = now
+        self._readLastTick = true
         readThisPass = true
         if self._traceOn then
           Log.emitf("rfsuite.widget", "trace", "telemetry read, phase %s", tostring(self.flightMode))
