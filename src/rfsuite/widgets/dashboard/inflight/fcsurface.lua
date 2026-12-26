@@ -160,9 +160,10 @@ function M.tick(widget, drive, Prime)
   elseif state.phase == "busy" then
     -- The last reply of the read is turned into the plan here, the dearest step of the setup. It waits out the tick that
     -- reads the telemetry and the one after it, which makes the announcements the read put off (widgets/dashboard/runtime.lua):
-    -- beside either it comes to the radio's instruction limit. Two ticks at most, since every one reads where they are far apart.
-    if run.phase == FcSetup.PHASE_FUNCTION_IDS and run.next ~= nil and (run.held or 0) < 2
-        and (widget._readLastTick or widget._readTickBefore) then
+    -- beside either it comes to the radio's instruction limit. So does the tick a read has just left to that reply.
+    -- Five ticks at most, since where they are far apart every one is of these; five reach past the read behind a put off one.
+    if run.phase == FcSetup.PHASE_FUNCTION_IDS and run.next ~= nil and (run.held or 0) < 5
+        and (widget._readLastTick or widget._readTickBefore or widget._readAside) then
       run.held = (run.held or 0) + 1
     else
       FcSetup.tick(run, handlers)

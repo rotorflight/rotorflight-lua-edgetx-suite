@@ -460,7 +460,8 @@ widget.state.rpm, widget.state.armedSeen = 0, false
 check(RealPrime.setupRefusal(widget) == "arm_unknown", "unseen arming state refuses setup")
 
 -- The last reply of the read becomes the plan, the dearest step of the setup. It waits while the dashboard's own pass is a
--- large one, which reads the telemetry (_readLastTick) or follows one that did (_readTickBefore), and not longer than two passes.
+-- large one, which reads the telemetry (_readLastTick), follows one that did (_readTickBefore) or has just left its read to the
+-- next one (_readAside), and not longer than five passes.
 widget.state.rpm, widget.state.armedSeen = 0, true
 local function planWaits(mark, large)
   widget, drive = view(0)
@@ -483,10 +484,10 @@ local function planWaits(mark, large)
   Surface.close(widget, drive)
   return waited
 end
-for _, mark in ipairs({"_readLastTick", "_readTickBefore"}) do
+for _, mark in ipairs({"_readLastTick", "_readTickBefore", "_readAside"}) do
   check(planWaits(mark, 0) == 0, "with no large pass the plan does not wait (control)")
   check(planWaits(mark, 1) == 1, "the plan waits out one large pass: " .. mark)
-  check(planWaits(mark, 9) == 2, "and two at most, where every pass is one: " .. mark)
+  check(planWaits(mark, 9) == 5, "and five at most, where every pass is one: " .. mark)
 end
 
 print(checked .. " setup action, plan/write/verify, idle save, identity, armed and loader checks passed")
