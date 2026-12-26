@@ -90,18 +90,22 @@ check(sent and sent.payload[1] == 0 and sent.payload[2] == 120, "only the curren
 drain()
 local oldThrottle = controls.throttle
 page.onReload()
-check(messages[1] and messages[1].command == 120 and messages[1].payload[2] == 0
-  and messages[2] and messages[2].command == 120 and messages[2].payload[2] == 0,
-  "reload releases both motors on the admitted session")
+check(messages[1] and messages[1].command == 120 and messages[1].payload[1] == 0 and messages[1].payload[2] == 0
+  and messages[2] and messages[2].command == 120 and messages[2].payload[1] == 0 and messages[2].payload[2] == 0,
+  "reload releases the selected motor on the admitted session")
 drain()
 page.build(ctx)
 controls.toggle(true)
 dialog.onConfirm()
 oldThrottle(90)
 check(controls.throttleValue() == 0, "reloaded page retires earlier throttle controls")
+time = time + 200
+page.wakeup(ctx)
+drain()
 state.lastConnected = false
 page.onClose()
-check(#messages == 0, "a disconnected admission cannot queue motor releases")
+check(#messages == 2 and messages[1].forLink and messages[1].payload[2] == 0 and messages[2].forLink and messages[2].payload[2] == 0,
+  "a release on a lost link is queued for the flight controller that got the value")
 state.lastConnected = true
 drain()
 

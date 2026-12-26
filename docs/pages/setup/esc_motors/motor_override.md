@@ -24,10 +24,13 @@ Available from MSP API 12.09. Read-only while the model is armed.
 
 The override is refreshed while the session is active. Changing the connection retires the
 session, so a new adjustment requires a fresh read and confirmation. Each refresh sends the
-throttle as it is set at that moment; an earlier value is not sent again when its answer is lost.
+throttle as it is set when it goes out, and a change made just then goes out with the next one. While
+it stands at 0%, no earlier value is sent.
 
-Switching off, reloading or leaving returns the motors to zero, the selected one first. Such a
-zero is sent up to three more times while it has no answer. The flight controller also stops the
-override one second after the last refresh.
+Switching off, reloading or leaving sets the selected motor to zero, once a value was sent for it.
+The zero is sent twice, and each of the two up to three more times while it has no answer. The
+flight controller also ends the override by itself one second after the last value or zero it got,
+whichever motor that was for. An override that is switched on again right away therefore starts a
+second later at the earliest.
 
 *Documented against RFSuite 0.1.7.*

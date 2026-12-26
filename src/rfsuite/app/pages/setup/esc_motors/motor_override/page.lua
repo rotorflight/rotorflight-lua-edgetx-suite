@@ -39,9 +39,8 @@ local WRITE_GIVE_UP = 1.0
 local ANSWER_TIMEOUT = 0.3
 
 --- How often a release is sent again without an answer. Nothing refreshes it once the override is
---- off or the page is left. Should no try arrive, they take longer than the second of the flight
---- controller, so the zero of the next motor finds this one stopped. The value of a running
---- override is not sent again: the next refresh carries the one that is wanted by then.
+--- off or the page is left. The value of a running override is not sent again: the next refresh
+--- carries the one that is wanted by then.
 local RELEASE_REPEATS = 3
 
 --- After so many values in a row without an answer the next one is repeated once after all. The
@@ -130,19 +129,24 @@ local function writeOverride(index, percent, release)
   if not release and not current() then return false end
   local ticket = {}
   local function payload(value) return api.buildWritePayload({ index = index, value = percentToValue(value) }) end
-  -- Asked as the write goes out: it carries the value of that moment, not the one it was queued with.
-  -- Bytes that may be on their way to the radio already cannot be changed any more; with another value
-  -- the write is dropped. One assignment, so that a stop at the instruction limit leaves no half of it.
+  -- Asked as the write goes out, also the second time: it carries the value of that moment, not the one
+  -- it was queued with. Bytes the radio has not taken yet cannot be changed any more. They are dropped
+  -- once the pilot is at zero, and not for any other change: a write stands half sent between two passes,
+  -- and while the throttle is turned none would get through. The next refresh carries the new value.
+  -- One assignment, so that a stop at the instruction limit leaves no half of it.
   local function refreshed(msg)
     if not current() then return false end
     local was, wanted = msg.payload, payload(ui.percent[index])
-    if msg.__sendStarted then return was[2] == wanted[2] and was[3] == wanted[3] end
+    if msg.__sendStarted and Reader.runtime().getState().queue.common.txPending() then
+      return wanted[2] + wanted[3] > 0 or was[2] + was[3] == 0
+    end
     msg.payload = wanted
     return true
   end
   local function settle(_, reason)
     if ui.runtime ~= runtime then return end
-    if not release then
+    -- A write that was dropped says nothing about whether there are answers.
+    if not release and reason ~= "withheld" then
       runtime.unanswered = reason == "max_retries" and (runtime.unanswered or 0) + 1 or 0
     end
     if runtime.writeTicket == ticket then ui.writeInFlight = false end
@@ -150,7 +154,10 @@ local function writeOverride(index, percent, release)
   local repeats = (runtime.unanswered or 0) >= UNANSWERED_IN_A_ROW and 1 or 0
   if release then repeats = RELEASE_REPEATS end
 
-  local queued = gate.queueSessionWrite(identity, {
+  -- Before the write is queued: stopped in between by the instruction limit, the release still knows of it.
+  ui.lastWriteAt = nowSeconds()
+  -- A zero is owed to the flight controller that got the value, also where its link has just been lost.
+  local queued = (release and gate.queueSessionRelease or gate.queueSessionWrite)(identity, {
     command = api.writeCommand,
     payload = payload(percent),
     isWrite = true,
@@ -166,31 +173,25 @@ local function writeOverride(index, percent, release)
   runtime.writeTicket = ticket
 
   ui.writeInFlight = true
-  ui.lastWriteAt = nowSeconds()
   return true
 end
 
---- Put every motor back to zero, whatever the page currently shows.
+--- Put the motor of the override back to zero, whatever the page currently shows. If the queue is
+--- gone the write cannot be made -- and then nothing can reach the board either, so the override
+--- lapses on its own within the second.
 ---
---- Every motor and not only the selected one, because the pilot may have moved between them,
---- and unconditionally, because this is the path that has to work when something has already
---- gone wrong. If the queue is gone the write cannot be made -- and then nothing can reach the
---- board either, so the override lapses on its own within the second.
----
---- The selected motor first: it is the one that turns, and the flight controller has one deadline
---- for all motors (motorOverrideTimeout), which a zero for another one would move on for it. And
---- twice: a late answer to the value before can be taken for that of its first zero, which is then
---- not repeated although it may be lost.
-local function releaseAllMotors()
-  local count = effectiveMotorCount()
+--- Only this motor: it cannot be changed while the override is on, and the flight controller has one
+--- deadline for all motors (motorOverrideTimeout). A zero for another motor would move it on, and this
+--- one would go on turning should its own zero be lost. Twice: a late answer to the value before can be
+--- taken for that of the first zero, which is then not repeated although it may be lost. And none at all
+--- before the first value went into the queue: it would only move the deadline on for the motor before.
+local function releaseMotor()
   ui.percent[ui.selected] = 0
+  if ui.lastWriteAt == 0 then return end
   writeOverride(ui.selected, 0, true)
-  for n = 0, count - 1 do
-    local i = (ui.selected + n) % count
-    ui.percent[i] = 0
-    writeOverride(i, 0, true)
-  end
+  writeOverride(ui.selected, 0, true)
   ui.writeInFlight = false
+  ui.releasedAt = nowSeconds()
 end
 
 local function stopOverride()
@@ -198,7 +199,7 @@ local function stopOverride()
   if not ui.inOverride then return end
   -- Off only behind the zeros: stopped before by the instruction limit, the page goes on refreshing
   -- the zero, and the switch still says that the motor is held.
-  releaseAllMotors()
+  releaseMotor()
   ui.inOverride = false
   ui.runtime.overrideIdentity = nil
 end
@@ -321,6 +322,9 @@ function M.wakeup(ctx)
   local now = nowSeconds()
   if ui.writeInFlight and (now - ui.lastWriteAt) < WRITE_GIVE_UP then return end
   if (now - ui.lastWriteAt) < REFRESH_INTERVAL then return end
+  -- Switched on again right behind a release, maybe for another motor: not before the flight controller has
+  -- let go of the last one. Were its zeros lost, a write for this one would keep it turning.
+  if ui.releasedAt and (now - ui.releasedAt) < WRITE_GIVE_UP + REFRESH_INTERVAL then return end
 
   writeOverride(ui.selected, ui.percent[ui.selected] or 0)
 end

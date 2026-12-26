@@ -1,7 +1,7 @@
 -- Setup > ESC & Motors > Motor Override: once the pilot has set 0 %, switched the override off or left the page, no older value
 -- reaches the flight controller any more, and the zero does, within the second after which the flight controller lets go by
--- itself. With the answers lost or late while the link counts as up, with two motors, behind another request, with a radio that
--- does not take the frame, stopped by the instruction limit, and on a good link. Behind another request the zero waits for it;
+-- itself. With the answers lost, late or doubled while the link counts as up, with two motors, behind another request, with a radio
+-- that does not take the frame, stopped by the instruction limit, on a link just lost, and on a good one. Behind another request the zero waits for it;
 -- the motor stands within the second all the same. The real page in the real tool, on the real queue and transport. Offline,
 -- from the repository root:
 --   lua5.3 bin/msp/verify_motor_override_zero.lua [--verbose]
@@ -38,7 +38,9 @@ end
 -- The page open and the override on, with `motor` of `count` selected. From here on:
 --   w.lost     the flight controller gets every request, and its answers do not arrive
 --   w.late     the answers arrive this many passes later
+--   w.twice    and once more so many passes behind that
 --   w.refused  the radio does not take a frame of the override
+--   w.oneFrame the radio takes one frame in a pass: a request, two frames, stands half sent between two of them
 --   w.dropZero that many frames of a zero do not arrive; without its first frame a request is lost
 local function start(count, motor)
   newWorld(false, motors(count))
@@ -46,16 +48,31 @@ local function start(count, motor)
   w.restore = function() Stubs.pushFrame = take end
   local held = {}
   Stubs.pushFrame = function(command, data)
-    while held[1] and held[1].at <= w.cycle do take(MSP_REPLY, table.remove(held, 1).data) end
+    for i = 1, #held do
+      if held[i] and held[i].at <= w.cycle then
+        local due = held[i].data
+        held[i] = false
+        take(MSP_REPLY, due)
+      end
+    end
+    for i = #held, 1, -1 do if not held[i] then table.remove(held, i) end end
     if command == MSP_REPLY then
       if w.lost then return end
-      if w.late then held[#held + 1] = { at = w.cycle + w.late, data = data } return end
+      if w.late then
+        held[#held + 1] = { at = w.cycle + w.late, data = data }
+        if w.twice then held[#held + 1] = { at = w.cycle + w.late + w.twice, data = data } end
+        return
+      end
     end
     return take(command, data)
   end
   Stubs.onPush = function(frameType, p)
     local current = w.queue and w.queue.currentMessage
     if w.refused and current and current.command == WRITE then return false end
+    if w.oneFrame and (frameType == 0x7A or frameType == 0x7C) then
+      if w.took == w.cycle then return false end
+      w.took = w.cycle
+    end
     if (w.dropZero or 0) > 0 and current and current.command == WRITE and current.payload[2] + current.payload[3] == 0 then
       w.dropZero = w.dropZero - 1
       return true
@@ -197,28 +214,9 @@ for _, stop in ipairs(STOPS) do
   from = w.cycle
   run(6 * SECOND)
   stopped(stop[1] .. ", second of two motors, answers lost", from, 1)
-  if stop[1] ~= "0 %" then
-    local first = false
-    for _, e in ipairs(writes(from)) do first = first or e.motor == 0 end
-    check(first, stop[1] .. ", two motors: the first one gets its zero too", told(writes(from), from))
-  end
-  w.restore()
-
-  -- The same, and not one try of its zero arrives: the zero of the first motor must not keep it turning.
-  start(2, 1)
-  throttle(20)
-  run(2 * SECOND)
-  w.mute[WRITE] = true
-  stop[2]()
-  from = w.cycle
-  if stop[1] ~= "0 %" then
-    assert(run(5 * SECOND, function() return w.queue.currentMessage and w.queue.currentMessage.command == WRITE
-      and w.queue.currentMessage.payload[1] == 0 end), "no zero for the first motor")
-  end
-  w.mute[WRITE] = nil
-  run(3 * SECOND)
-  check(turnedOn(from, 1) <= SECOND, stop[1] .. ", second of two motors, its zero lost: it stands within the second",
-    turnedOn(from, 1) / SECOND)
+  local first = false
+  for _, e in ipairs(writes(from)) do first = first or e.motor == 0 end
+  check(not first, stop[1] .. ", two motors: nothing for the first one, which would move the deadline on", told(writes(from), from))
   w.restore()
 
   -- A value waits in the queue behind a request that gets no answer for a while.
@@ -290,6 +288,58 @@ for _, stop in ipairs(STOPS) do
   end
 end
 
+-- The answers are late and arrive twice, and the first two requests of the zero are lost: enough answers to take both for arrived.
+-- Whatever is sent behind them must not keep the motor turning.
+for i, stop in ipairs(STOPS) do
+  for late = 4, 9 do
+    if i == 1 then break end
+    for _, motor in ipairs({ 0, 1 }) do
+      start(2, motor)
+      w.late, w.twice = late, 1
+      throttle(20)
+      run(2 * SECOND + late)
+      w.dropZero = 4 -- a request is two frames
+      stop[2]()
+      from = w.cycle
+      run(5 * SECOND)
+      local label = string.format("%s, motor %d, answers %.1f s late and twice, two zeros lost", stop[1], motor + 1, late / SECOND)
+      check(w.dropZero == 0, label .. ": (control)", w.dropZero)
+      check(turnedOn(from, motor) <= SECOND, label .. ": it stands within the second", turnedOn(from, motor) / SECOND
+        .. " s; " .. told(writes(from), from))
+      w.restore()
+    end
+  end
+end
+
+-- The link is found lost, and the page is reloaded or left before its own next pass: its zeros wait for the flight controller that
+-- got the value, and another one does not get them.
+for _, stop in ipairs({ STOPS[3], STOPS[4] }) do
+  for _, board in ipairs({ "A", "B" }) do
+    start(1, 0)
+    throttle(20)
+    run(2 * SECOND)
+    w.linkDown = true
+    w.forget()
+    Stubs.sensors["RQly"], Stubs.sensors["1RSS"] = 0, 0
+    Msp().tick()
+    check(ui.inOverride and not Msp().getState().link.up, stop[1] .. ", link lost: the page has not seen it yet (control)")
+    stop[2]()
+    from = w.cycle
+    run(3)
+    back(board)
+    run(20 * SECOND)
+    local list = writes(from)
+    local label = stop[1] .. ", link just lost, " .. (board == "A" and "the same" or "another") .. " flight controller comes back"
+    if board == "A" then
+      check(#list > 0 and list[1].value == 0, label .. ": it gets the zero", told(list, from))
+    else
+      check(#list == 0, label .. ": it gets nothing", told(list, from))
+    end
+    check(turnedOn(from, 0) <= SECOND, label .. ": the motor stands within the second", turnedOn(from, 0) / SECOND)
+    w.restore()
+  end
+end
+
 -- A late answer to the value before is taken for that of a value whose frame the radio has not taken yet. The frame must not go
 -- out behind the pilot's stop.
 for _, stop in ipairs(STOPS) do
@@ -307,6 +357,123 @@ for _, stop in ipairs(STOPS) do
     w.refused = false
     run(3 * SECOND)
     stopped(string.format("%s, answer %.1f s late, frame not taken", stop[1], late / SECOND), from, 0, 2 * SECOND)
+    w.restore()
+  end
+end
+
+-- The throttle is turned while a write stands half sent: the motor goes on being refreshed, and the last value is the one that stays.
+for _, every in ipairs({ 1, 2, 3, 5 }) do
+  start(1, 0)
+  throttle(20)
+  run(SECOND)
+  w.oneFrame = true
+  local from = w.cycle
+  for i = 1, 10 * SECOND do
+    if i % every == 0 then throttle(20 + (i // every) % 20) end
+    run(1)
+  end
+  local label = string.format("one frame a pass, throttle changed every %.1f s", every / SECOND)
+  check(widestGap(from) < SECOND, label .. ": refreshed within the second", widestGap(from) / SECOND)
+  throttle(35)
+  run(SECOND)
+  local list = writes(from)
+  check(#list > 0 and list[#list].value == 350, label .. ": the last value is the one that stays", #list > 0 and list[#list].value)
+  throttle(0)
+  from = w.cycle
+  run(3 * SECOND)
+  stopped(label .. ", then 0 %", from, 0)
+  w.restore()
+end
+
+-- The same without answers and between a value and zero, where a half sent value is dropped: that is no answer, and the flight
+-- controller is asked who it is all the same.
+for _, turn in ipairs({ { 1, 1 }, { 3, 3 }, { 3, 1 }, { 5, 1 } }) do
+  start(1, 0)
+  throttle(20)
+  run(SECOND)
+  w.oneFrame, w.lost = true, true
+  local from, asked = w.cycle, false
+  for i = 1, 10 * SECOND do
+    throttle(i % (turn[1] + turn[2]) < turn[1] and 20 or 0)
+    run(1)
+    local last = w.requests[#w.requests]
+    asked = asked or last ~= nil and last.at > from and last.cmd == UID
+  end
+  check(asked, string.format("one frame a pass, no answers, %.1f s at 20 %% and %.1f s at 0 %%: the flight controller is asked who it is",
+    turn[1] / SECOND, turn[2] / SECOND))
+  w.restore()
+end
+
+-- No answers until a write is repeated, which is before the flight controller is asked who it is: the repeat carries the throttle
+-- as it is by then.
+do
+  local latest = 0
+  for lead = 24, 36 do
+    start(1, 0)
+    throttle(60)
+    run(SECOND)
+    w.lost = true
+    run(lead)
+    throttle(10)
+    local from, at = w.cycle, nil
+    run(2 * SECOND, function()
+      for _, e in ipairs(writes(from)) do if e.value == 100 then at = e.at - from return true end end
+    end)
+    latest = math.max(latest, at or math.huge)
+    w.restore()
+  end
+  check(latest <= 7, "no answers, turned down: the new value arrives without a repeat of the old one before it", latest / SECOND)
+end
+
+-- Switched off and at once on again for the other motor, faster than a hand is: should the zeros of the first one be lost, the
+-- writes for the second one must not keep it turning.
+for late = 0, 9 do
+  for _, twice in ipairs({ 1, 2, 3 }) do
+    start(2, 0)
+    if late > 0 then w.late, w.twice = late, twice end
+    throttle(20)
+    run(2 * SECOND + late)
+    w.dropZero = 4
+    switchOff()
+    from = w.cycle
+    ui.selected = 1
+    w.confirm = nil
+    find(w.page.build, "requestOverride")(nil, true, ui.runtime.readToken)
+    w.confirm.confirm()
+    assert(run(10 * SECOND, function() return ui.inOverride end), "the second override is not on")
+    throttle(30)
+    run(5 * SECOND)
+    local label = string.format("on again for the other motor, answers %.1f s late, twice after %.1f s, two zeros lost", late / SECOND, twice / SECOND)
+    local list = writes(from)
+    check(#list > 0 and list[#list].motor == 1 and list[#list].value == 300, label .. ": the other motor turns (control)", told(list, from))
+    check(turnedOn(from, 0) <= SECOND, label .. ": the first one stands within the second", turnedOn(from, 0) / SECOND)
+    w.restore()
+  end
+end
+
+-- And off again before a value went out for it: the zeros for a motor that was never set would keep the first one turning too.
+for _, stop in ipairs({ STOPS[2], STOPS[3], STOPS[4] }) do
+  for wait = 0, 2 do
+    start(2, 0)
+    w.late, w.twice = 3, 2
+    throttle(20)
+    run(2 * SECOND + 3)
+    w.dropZero = 4
+    switchOff()
+    from = w.cycle
+    ui.selected = 1
+    w.confirm = nil
+    find(w.page.build, "requestOverride")(nil, true, ui.runtime.readToken)
+    w.confirm.confirm()
+    assert(run(10 * SECOND, function() return ui.inOverride end), "the second override is not on")
+    check(w.cycle - from < SECOND, stop[1] .. " again: the second override is on within the second (control)", (w.cycle - from) / SECOND)
+    run(wait)
+    local before = #writes(from)
+    stop[2]()
+    run(3 * SECOND)
+    local label = string.format("the other motor on and %s again %.1f s later", stop[1], wait / SECOND)
+    check(#writes(from) == before, label .. ": nothing is sent for it", told(writes(from), from))
+    check(turnedOn(from, 0) <= SECOND, label .. ": the first one stands within the second", turnedOn(from, 0) / SECOND)
     w.restore()
   end
 end
@@ -352,8 +519,26 @@ do
     check(stops > 20, label .. " (control)", stops)
     check(wrong == 0, label .. ": no value from before goes out", wrong .. " of " .. stops)
   end
-  -- Switching off: the override counts as off only with the zeros queued. Until then the page goes on refreshing, with 0 %.
   local stopOverride, identity = find(w.page.onClose, "stopOverride"), ui.runtime.overrideIdentity
+  -- The first value of a run: once it is queued, switching off sends the zeros.
+  local unknown, first = 0, 0
+  for at = 1, 5000 do
+    queued = {}
+    ui.inOverride, ui.runtime.overrideIdentity = true, identity
+    throttle(20)
+    ui.writeInFlight, ui.lastWriteAt = false, 0
+    if not stopAt(w.page.wakeup, at, { requestRebuild = function() end }) then break end
+    if #queued > 0 then
+      first = first + 1
+      queued = {}
+      stopOverride()
+      ui.releasedAt = nil
+      if #queued < 2 then unknown = unknown + 1 end
+    end
+  end
+  check(first > 0, "the first value is stopped behind its queueing (control)", first)
+  check(unknown == 0, "the first value is stopped behind its queueing: switching off sends the zeros", unknown .. " of " .. first)
+  -- Switching off: the override counts as off only with the zeros queued. Until then the page goes on refreshing, with 0 %.
   local lost, turning, stops = 0, 0, 0
   for at = 1, 5000 do
     queued = {}
@@ -373,18 +558,30 @@ end
 w.restore()
 
 -- The flight controller is silent and its receiver stays on: after a while it is asked who it is, as behind any request that is
--- repeated in vain, and another one that answers ends the override.
-start(1, 0)
-throttle(20)
-run(SECOND)
-silentSwap(5 * SECOND)
-local swapped = w.cycle
-run(10 * SECOND)
-check(not ui.inOverride, "another flight controller behind the same receiver: the override ends")
-local toB = {}
-for _, e in ipairs(writes(swapped)) do if e.at > swapped + 5 * SECOND then toB[#toB + 1] = e end end
-check(#toB == 0, "another flight controller behind the same receiver: no value goes on reaching it", told(toB, swapped))
-w.restore()
+-- repeated in vain, and another one that answers ends the override. Also while the pilot turns the throttle all the time.
+for _, every in ipairs({ 0, 1, 3, 5, 10 }) do
+  local function turn(passes)
+    for i = 1, passes do
+      if every > 0 and i % every == 0 then throttle(20 + (i // every) % 20) end
+      run(1)
+    end
+  end
+  start(1, 0)
+  throttle(20)
+  run(SECOND)
+  w.silent = true
+  turn(5 * SECOND)
+  w.board, w.silent = "B", false
+  local swapped = w.cycle
+  turn(10 * SECOND)
+  local label = "another flight controller behind the same receiver, throttle "
+    .. (every == 0 and "held" or string.format("changed every %.1f s", every / SECOND))
+  check(not ui.inOverride, label .. ": the override ends")
+  local toB = {}
+  for _, e in ipairs(writes(swapped)) do if e.at > swapped + 5 * SECOND then toB[#toB + 1] = e end end
+  check(#toB == 0, label .. ": no value goes on reaching it", told(toB, swapped))
+  w.restore()
+end
 
 -- A held throttle while the answers are lost: refreshed within the second, so the motor does not run in bursts, and a value
 -- changed meanwhile is the one that goes out.
