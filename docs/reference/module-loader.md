@@ -41,7 +41,7 @@ A desktop test that loads a suite module without `lib/require.lua` provides the 
 from the same file, for example `_G.rfsuite.paths = dofile("src/rfsuite/lib/paths.lua")` when it
 runs from the repository root.
 
-The sound packs are outside both roots, at `/SOUNDS/rf/<language>/`, with the tones directly in
+The sound packs are outside both roots, at `/SOUNDS/rf/<language>/`, with the tone `beep.wav` directly in
 `/SOUNDS/rf/`. A release archive carries the pack of its own language only, or the English pack
 for a translation the suite does not recognise as an announcement language
 (`bin/package/build_package.py`, `stage_sounds`). `lib/audio_playback.lua` (`resolveEventPath`)
@@ -73,8 +73,9 @@ as is a file that failed to load, so a module whose body must run only once ends
 Because a failure is not cached, a caller that asks again on every pass loads the file again every
 time -- from the card, unless the tool already holds its compiled chunk (see below). Callers that run on every pass therefore keep the answer themselves:
 
-- SmartFuel (`tasks/events/telemetry_bg/smart.lua`) records `false` for a module it did not load
-  and does not ask for it again until the Lua state restarts.
+- SmartFuel (`tasks/events/telemetry_bg/smart.lua`) asks again for the modules it did not load, one
+  at a time in turn and at most once a second. A call that asks does nothing else, and after the
+  first round it never spends two calls in a row on asking.
 - The background telemetry runner (`tasks/events/telemetry_bg/tasks.lua`), the custom telemetry
   drain (`tasks/events/telemetry_bg/drain.lua`; both have a loader of their own -- `loadScript` and
   `pcall`, not `rfsuite.require`) and the MSP API version read, which every connection waits on, ask
@@ -89,8 +90,10 @@ time -- from the card, unless the tool already holds its compiled chunk (see bel
   widgets on the pass after the one that loads and builds it (see
   [Dashboard views](../developer/dashboard-views.md)).
 - The background function script (`functions/rfsbg.lua`) waits the same second before it asks
-  again for the drain, which it loads when it starts, and for the adjustment teller, which it
-  loads only while *Adjustment events* is on.
+  again for the drain, the logger and the settings, which it loads when it starts, and for the
+  adjustment teller, which it loads only while *Adjustment events* is on. It loads the settings
+  store (`lib/config_store.lua`) before the settings module, which keeps what it finds when it
+  loads. A store that is still missing at the fourth attempt is given up.
 
 ## Reloading and releasing
 

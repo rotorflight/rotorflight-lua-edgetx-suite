@@ -12,6 +12,8 @@ local _ENV = assert(loadfile("bin/msp/board_world.lua"))("whose profile the valu
 local STATUS = 101
 -- The record's read, its write, the byte that differs between the two profiles.
 local RECORDS = { pid = { 112, 202, 1 }, rate = { 111, 204, 3 }, governor = { 148, 149, 3 }, rescue = { 146, 147, 4 }, settings = { 94, 95, 3 } }
+-- Third: which of its numbers is changed behind a save, not the one that marks the profile; false: the page has none (its one
+-- choice asks before it sets the defaults).
 local PAGES = {
   { "flight_tuning_pids_page", "pid" },
   { "flight_tuning_rates_page", "rate" },
@@ -20,11 +22,11 @@ local PAGES = {
   { "flight_tuning_advanced_autolevel_page", "settings" },
   { "flight_tuning_advanced_main_rotor_page", "settings" },
   { "flight_tuning_advanced_tail_rotor_page", "settings" },
-  { "flight_tuning_advanced_pid_controller_page", "settings" },
+  { "flight_tuning_advanced_pid_controller_page", "settings", 3 },
   { "flight_tuning_advanced_pid_bandwidth_page", "settings" },
   { "flight_tuning_advanced_rates_advanced_advanced_page", "rate" },
-  { "flight_tuning_advanced_rates_advanced_cyclic_behaviour_page", "rate" },
-  { "flight_tuning_advanced_rates_advanced_table_page", "rate" },
+  { "flight_tuning_advanced_rates_advanced_cyclic_behaviour_page", "rate", 1 },
+  { "flight_tuning_advanced_rates_advanced_table_page", "rate", false },
 }
 local LATE = 40 -- passes the late telemetry is behind
 
@@ -32,7 +34,7 @@ local board -- the two profiles of the record under test, the active one, and wh
 local function copy(from) return { table.unpack(from) } end
 
 local function world(how)
-  newWorld()
+  newWorld(false, function(replies) replies[142][1], replies[36] = 2, { 0, 0, 0, 4 } end) -- with a governor, for its own page
   board = { active = 0, seen = 0, values = {}, on = {}, writes = {} }
   local sensors = _G.rfsuite.require("lib/sensors.lua")
   local value = sensors.getValue
@@ -102,6 +104,29 @@ local function reload()
   run(3)
   if w.confirm then w.confirm.confirm() w.confirm = nil end
   quiet()
+end
+local function controls()
+  local ctx = { children = {}, x = 0, y = 0, w = 760, h = 380, i18n = w.state.i18n, menu = w.state.menu, requestRebuild = function() end }
+  w.page.build(ctx)
+  local list = {}
+  for _, node in ipairs(ctx.children) do
+    if node.set and node.get and type(node.get()) == "number" then list[#list + 1] = node end
+  end
+  return list
+end
+-- Moves the n-th control that takes another value by one; answers which one, and the value it shows then.
+local function change(n)
+  for i = 1, #controls() do
+    local node = controls()[i]
+    local was = node.get()
+    local to = was + (was < (node.max or was) and 1 or -1)
+    node.set(to)
+    if controls()[i].get() == to then
+      n = n - 1
+      if n == 0 then return i, to end
+      controls()[i].set(was)
+    end
+  end
 end
 local function ready(label)
   check(run(400, function() return w.page.canSave() == true end), label .. ": the page can be saved")
@@ -222,6 +247,31 @@ for _, how in ipairs({ "none", "late", "held", "live" }) do
           switch(0)
           press()
         end)
+        -- The change belongs to the profile it was made in: it stays, goes into no other one, and is stored once its own is active.
+        if page[3] ~= false then case(page, how, "stored, changed while it is read back, and switched", function(open, label)
+          open()
+          local ui = find(w.page.onSave, "ui")
+          ui.dirty = true
+          save()
+          assert(run(600, function() return Pipeline().isDismissible() or Pipeline().hasOutcome() end), label .. ": not stored")
+          Pipeline().dismiss()
+          w.state.saveOutcome = nil
+          assert(run(300, function() return ui.runtime.readPending end), label .. ": never read back")
+          local i, to = change(page[3] or 2)
+          check(i ~= nil and ui.dirty, label .. ": a value is changed (control)")
+          switch(1)
+          quiet()
+          local writes = #board.writes
+          check(ui.dirty == true and i and controls()[i].get() == to, label .. ": the change is still there", i and controls()[i].get())
+          press()
+          check(#board.writes == writes, label .. ": it goes into no other profile", #board.writes - writes)
+          check(ui.dirty == true and i and controls()[i].get() == to, label .. ": and is still there behind that", i and controls()[i].get())
+          switch(0)
+          quiet()
+          local result = press()
+          check(result and result.saved and #board.writes == writes + 1, label .. ": its own active again, it is stored", result and (result.reason or result.status) or "Save refused")
+          check(not ui.dirty and i and controls()[i].get() == to, label .. ": and read back", i and controls()[i].get())
+        end) end
         case(page, how, "switched again and again", function(open, label)
           board.on[-STATUS] = function() switch(1 - board.active) end
           open(true)
