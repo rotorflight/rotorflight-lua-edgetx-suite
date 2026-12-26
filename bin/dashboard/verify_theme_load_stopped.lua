@@ -84,8 +84,11 @@ local function run(theme, other, inCall, stopAt, fault)
     local Derived = _G.rfsuite.require("widgets/dashboard/derived.lua")
     local build = Derived.build
     Derived.build = function(...)
-      -- The snapshot of the second half, and not one of the reads behind it.
-      if (widget.createdLater or widget)._themeSourcesTries ~= nil then fault.raised = fault.raised + 1; error(fault.text, 0) end
+      -- The snapshot of a second half, and not one of the reads between and behind them: the count of tries has moved.
+      local tries = (widget.createdLater or widget)._themeSourcesTries
+      local new = tries ~= nil and tries ~= fault.seen
+      fault.seen = tries
+      if new then fault.raised = fault.raised + 1; error(fault.text, 0) end
       return build(...)
     end
   end
