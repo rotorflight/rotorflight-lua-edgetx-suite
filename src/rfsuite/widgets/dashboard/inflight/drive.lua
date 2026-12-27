@@ -258,23 +258,37 @@ end
 -- Ground only; the caller refuses while armed and gives each store write its own idle pass.
 function M.saveFlightList(stored, steps)
   local session = _G.rfsuite and _G.rfsuite.session
-  local mcu = session and session.mcu_id
-  if not mcu then return false, "missing_mcu_id" end
-  local prefs = session.modelPreferences
-  if type(prefs) ~= "table" then return false, "unread" end
-  local MP = requireModule("lib/model_preferences.lua")
-  if type(MP) ~= "table" or type(MP.saveByMcuId) ~= "function" then return false, "store" end
-  local model, inflight = {}, {}
-  for key, value in pairs(prefs) do model[key] = value end
-  for key, value in pairs(model.inflight or {}) do inflight[key] = value end
+  local ModelTarget = requireModule("lib/settings_core/model_target.lua")
+  if type(ModelTarget) ~= "table" or type(ModelTarget.resolve) ~= "function" then return false, "unavailable" end
+  local mcu, prefs, reason = ModelTarget.resolve(session, "connected")
+  if reason then return false, reason end
+  local Changes = requireModule("lib/settings_core/model_changes.lua")
+  if type(_G.rfsuite.clearModule) == "function" then _G.rfsuite.clearModule("lib/settings_core/model_changes.lua") end
+  if type(Changes) ~= "table" or type(Changes.applyChanges) ~= "function" then return false, "store" end
+  local changes
   if steps then
-    inflight.step, inflight.step_headspeed = steps.step, steps.step_headspeed
-  else inflight.flight_list = stored or "" end
-  model.inflight = inflight
-  local ok, err = MP.saveByMcuId(mcu, model)
-  if not ok then return false, err end
-  session.modelPreferences = model
-  return true
+    changes = {
+      { section = "inflight", key = "step", op = "set", value = steps.step },
+      { section = "inflight", key = "step_headspeed", op = "set", value = steps.step_headspeed }
+    }
+  else
+    changes = {{ section = "inflight", key = "flight_list", op = "set", value = stored or "" }}
+  end
+  local ok, err, fresh, path, adopt
+  if prefs.modelStoreMissing then
+    ok, err, fresh, path, adopt = Changes.initializeChanges(mcu, prefs, changes)
+  else
+    ok, err, fresh, path, adopt = Changes.applyChanges(mcu, prefs, changes, "connected", session.modelPreferencesFile, prefs.modelStoreBroken)
+  end
+  if not fresh or type(adopt) ~= "function" then return false, err end
+  adopt()
+  local runtime = _G.__rfsuite_msp_runtime_module
+  if runtime and type(runtime.setModelPreferences) == "function" then
+    runtime.setModelPreferences(fresh, path)
+  else
+    session.modelPreferencesFile, session.modelPreferences = path, fresh
+  end
+  return ok or err == "unchanged", err
 end
 
 --- A setup fault turns in-flight tuning off for this radio model until the pilot switches it on again:
@@ -289,6 +303,7 @@ function M.storeModelOff(widget)
   local key = ok and type(info) == "table" and Setup.modelOnKey(info.filename) or nil
   if key == nil or section[key] == nil then return true end
   section[key] = nil
+  section[Setup.modelGoneKey(info.filename)] = nil
   section.enabled = false
   -- The suite's own writer, on the table just edited: a tool's writer left on the global after a hosted
   -- visit is bound to the tool's table, which may be another one.
@@ -1269,9 +1284,9 @@ function Drive:pollTrims()
     self.rowTrims = rowTrims
   end
 
-  -- The row with the largest magnitude wins when two trims are held at once. It is a choice
-  -- rather than a reading: the shipped template SUMS its trims onto the value channel, and a sum
-  -- of two lands outside every window, so two trims there produce no step at all.
+  -- The lowest row number wins when two trims are held at once: the value variable carries one
+  -- row's code at a time, so one of the two has to be chosen. In the documented layout that is the
+  -- row with the largest magnitude; a board's own slots need not be laid out that way.
   for row = 1, Functions.ROW_COUNT do
     local trim = rowTrims[row]
     if trim then

@@ -39,12 +39,18 @@ before that read, not firmware reset defaults.
 - **Save restarts the flight controller when it changes any setting on this page, or the
   governor feature**, because the firmware hands the governor these settings only at start-up; a
   save that changes nothing does not restart it.
+  After the flight controller stores a change that requests a restart, the page reads both records
+  again before another Save, even if the restart could not be confirmed. This refreshes the raw
+  configuration, including fields that this page does not display. The original restart outcome
+  is still reported.
   See [Saving configuration](../../../reference/saving.md).
-- *Reload* reads the flight controller again and discards unsaved changes. If a read fails,
-  Save stays unavailable until Reload succeeds.
+- *Reload* reads the complete governor configuration and feature mask from the current flight
+  controller and discards unsaved changes. Save becomes available only once both records belong
+  to the current read. If the controller identifies itself after an earlier read, or if a reply
+  is incomplete, a fresh complete read is needed before saving.
 
 ## Related
 
 - [Rotorflight documentation](https://doc.rotorflight.org/)
 
-*Documented against RFSuite 0.2.1.*
+*Documented against RFSuite 0.3.1.*

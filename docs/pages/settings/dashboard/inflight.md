@@ -34,10 +34,10 @@ says what the page is for.
 
 | Setting | What it does |
 | --- | --- |
-| In-flight tuning on this radio model | On or off for this radio model; the others keep what they have. It can only be on once the model is set up: until then it shows off and is greyed. Turn it on here after *Set up radio*, and save the page. Off leaves the mixer alone and takes the entry out of the quick menu for this model. *Restore previous setup* switches it off too, and so does a setup fault: once the model is repaired it stays off until you switch it on again. It is kept for the model's file and its name: renaming the model turns it off, and a new model that EdgeTX gives the file name of a deleted one starts off. Off by default. |
+| In-flight tuning on this radio model | On or off for this radio model; the others keep what they have. It can only be on once the model is set up: until then it shows off and is greyed. Turn it on here after *Set up radio*, and save the page. Off leaves the mixer alone and takes the entry out of the quick menu for this model. *Restore previous setup* switches it off too, and so does a setup fault: once the model is repaired it stays off until you switch it on again. It is kept for the model's file and its name: renaming the model turns it off, and a new model that EdgeTX gives the file name of a deleted one starts off, also where both have the same name (see below). Off by default. |
 | *(model status)* | What the setup check found when it last walked the model: *Setup OK*, *Setup not checked*, or the faults it names — or *Reading the radio...* while the page opened from the dashboard is still reading (see Notes). A fault refuses output and is shown on the tuning fullscreen ground surface. |
 | Active radio model | The model in the radio that the button writes. It is the model's own name, also while a connected flight controller's craft name stands in for it. |
-| Set up radio | Writes the two mixer lines, the logical switch that times each press, the global variable details and the trim modes this radio model needs, and only the ones that differ from what it already carries. It does not turn tuning on; that is the switch above. Nothing is written to the flight controller. It first says which channels and variables it uses and how many lines it replaces, and writes nothing until that is confirmed. It then asks whether the helicopter is powered off, and writes nothing until you answer that too: with telemetry off the radio cannot see a receiver that is on. Where the model already carries all of it, it says so instead of asking. It writes the values as they stand on the page and saves them, since the card has to match what the radio now carries. It works in the tool opened from the dashboard and in the tool started from the radio, and refuses while a receiver or flight controller is connected, so power it off first. |
+| Set up radio | Writes the two mixer lines, the logical switch that times each press, the global variable details and the trim modes this radio model needs, and only the ones that differ from what it already carries. It does not turn tuning on; that is the switch above. Nothing is written to the flight controller. It first says which channels and variables it uses and how many lines it replaces, and writes nothing until that is confirmed. It then asks whether the helicopter is powered off, and writes nothing until you answer that too: with telemetry off the radio cannot see a receiver that is on. Where the model already carries all of it, it says so instead of asking. It writes the values as they stand on the page and saves them, since the card has to match what the radio now carries. If the radio's own settings could not be read from the SD card, that save is refused and the result says so; close the tool and open it again, and the page's values have to be saved again. It works in the tool opened from the dashboard and in the tool started from the radio, and refuses while a receiver or flight controller is connected, so power it off first. |
 | Restore previous setup | Puts back what the last set-up replaced: the mixer lines of its channels, the variables, the logical switch and the trim modes. Shown only while the model still carries what that set-up wrote, or after a set-up that was cut off, and kept for the radio model across leaving the page, a flight and a restart. Refused while a receiver or flight controller is connected, and asks whether the helicopter is powered off before it writes. |
 
 ![The question before anything is written, with the channels, the variables and the lines it replaces](../../../images/inflight/settings-radio-question.png)
@@ -48,7 +48,9 @@ already right is not written; a flight mode whose claimed trims are already off 
 A flight mode that uses another mode's trim counts as off when that mode's trim is off, so it
 keeps its link.
 So the button is only ever offered work that is left, and on a model that is fully set up it
-reports *This radio model already carries this setup; nothing to write.* A delay or a slow-up on one
+reports *This radio model already carries this setup; nothing to write.* A model created from the
+[Rotorflight model template](../../../reference/model-template.md) starts that way with the default
+channels and variables, as long as the trims are not used. A delay or a slow-up on one
 of the two lines counts as a line that differs: it would hold back the 200 ms pulse. With two jobs on
 one trim, or walk-and-adjust with its walk or adjust trim unset, the button writes nothing and says so; the verdict names that fault.
 
@@ -63,6 +65,20 @@ deleting it, at a mixer line another script has changed since the plan was read.
 file first: a damaged one (a line missing or changed, a state or a variable index it does not recognise) is discarded with nothing changed, or named if the card will not let it go, and on
 a finished set-up it restores nothing if the model has changed since the page opened or during its question. The restore empties the logical switch the set-up took,
 even if a mixer line has been pointed at that switch since; such a line then stays off.
+
+**A model deleted on the radio leaves nothing to the next one.** This matters only if you delete and create radio
+models. EdgeTX gives the file name of a deleted model to a later one, and keeps a copy of the deleted model in
+`/MODELS/DELETED`. By that copy the page can tell: on the later model *Restore previous setup* is not offered,
+*Set up radio* works, and tuning is off. The deleted model's restore file is kept in the suite's `inflight-setup` folder,
+renamed to end in `.deleted`; one is kept per file name.
+
+To bring a deleted model back with its restore, *move* its file from `/MODELS/DELETED` to `/MODELS`, before a later model has
+its file name. If it was copied, so that it stands in both folders, the model counts as deleted. Then, before any further
+set-up, delete the copy in `/MODELS/DELETED` and take `.deleted` off the restore file's name.
+
+Not covered, and as before: a model removed on a computer, set-ups and switches from before this version, and a
+`/MODELS/DELETED` that is emptied before the later model has been set up here; that holds for the switch as well. The restore, not the switch, is also offered to
+the later model where a copy of the same length already stood in the folder at the set-up.
 
 **The value line is switched by a logical switch**, `|GVx| > 0` on the value variable with a
 delay of 0.1 s and a duration of 0.2 s. It is what ends each pulse: the radio's mixer lets 200 ms
@@ -93,7 +109,9 @@ switch; the value line is switched by the logical switch above.
 | Value variable | The global variable put on the value channel. 0 to 9, where 0 is none; default 5. |
 
 A variable already driven by another mixer line is named under the fields as a warning, not a
-refusal: a pilot who knows what that line does may still want it.
+refusal: a pilot who knows what that line does may still want it. The one line *Set up radio*
+writes for each variable, on its own channel, is not named; a second line on that channel is. After
+a channel is changed the warning follows the next time the page is laid out.
 
 A second warning names any *other* global variable carrying one of the two names this setup
 writes, `VAL` or `BNK`. A model set up once against a different pair keeps those names on the
@@ -101,7 +119,7 @@ variables it used then, and nothing takes them off, so the radio's own pages sho
 with only one pair driving anything. A warning and not a refusal — which of them to rename is
 the pilot's business.
 
-![The channels and variables, with a warning naming the mixer lines that already use them](../../../images/inflight/settings-radio-channels.png)
+![The channels and variables, with a warning naming another mixer channel that uses one of them](../../../images/inflight/settings-radio-channels.png)
 
 ### Rows and trims
 
@@ -125,7 +143,7 @@ the pilot's business.
 - On an ExpressLRS link use the *Wide* switch mode or a full-resolution packet rate. In
   *Hybrid* mode the value and bank channels carry 16 and 6 positions, so several rows and two
   banks miss the windows the flight controller decodes.
-- These settings are saved on the radio. A save the card refuses shows *Save failed: the
+- These settings are saved on the radio. A save the card refuses shows *Not saved*: *The
   settings file could not be written to the SD card*. The widget takes a change to them on its
   own clock, and that clock is held while the model is armed — a change made in the air arrives
   after landing.
@@ -142,8 +160,8 @@ the pilot's business.
   2.12.0 and later). Changed while the page is still reading, the warning takes the place of
   *Reading the radio...* as soon as the reading is through. A field left by touching another
   control, or an older firmware, has the warnings (the variable's use and the variable names)
-  brought up to date the next time the page is laid out. After *Set up radio* the next
-  change of a variable reads the model again, and a reading of the mixer and input lines still
+  brought up to date the next time the page is laid out. After *Set up radio* or
+  *Restore previous setup* the model is read again the next time *Channels and variables* is drawn, and a reading of the mixer and input lines still
   running when the model is written starts over. The tool started from the radio's tool menu
   reads everything when the page opens, as before. *Set up radio* and *Restore previous setup* read
   and write a slice per frame on both, behind a box that shows their progress and result.
@@ -179,7 +197,7 @@ Selection plays `inflight/selected.wav` before name and value. Profile changes p
 to a read profile plays `inflight/resumed.wav` without closing and reopening tuning. A held report still
 waits for AdjF idle. Each session stores the start values of every reachable PID/rate profile on SD;
 a session is one power cycle of the flight controller. See the dashboard guide.
-Rates, Rescue & Level, Acc Trim and Other use the new group clips; the other groups use `adj/`.
+Every group speaks its own clip, `inflight/group/<group>.wav`.
 The Adjustments audio setting and critical-alarm suppression apply throughout.
 
 The flying overlay shows the selected function as a filled, outlined row with neighbouring

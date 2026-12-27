@@ -29,7 +29,7 @@ local function loadModule(path, ...)
   return mod
 end
 
-local telemetryFrameId = 0
+local telemetryFrameId = nil -- none yet, or none since a lost link (M.reset)
 local telemetryFrameSkip = 0
 local telemetryFrameCount = 0
 -- What the counters stood at when the last state-line summary was taken (M.summary). A reset
@@ -361,7 +361,9 @@ local function popAndAccount()
     local fid, ptr
     ptr = 3
     fid, ptr = decU8(data, ptr)
-    if passNow >= resyncUntil then
+    -- No id to compare with at the start and after a lost link (M.reset): a flight controller counts from its
+    -- own start, and the first frame received from it says nothing about frames lost.
+    if telemetryFrameId and passNow >= resyncUntil then
         local delta = bit32.band(fid - telemetryFrameId, 0xFF)
         if delta > 1 then
             telemetryFrameSkip = telemetryFrameSkip + 1
@@ -1088,6 +1090,14 @@ function M.directValues()
     return lastPublishedValue
 end
 
+--- When a value of M.directValues was last published, in the clock M.wakeup is called with; nil for one
+-- never published. An unchanged value is published again only when a frame carries it at least
+-- FORCE_REFRESH_INTERVAL later, and the flight controller repeats an unchanged value only every few
+-- seconds, so a sensor that still arrives can read several seconds old here.
+function M.publishedAt(sid)
+    return lastPublishedAt[sid]
+end
+
 --- One fragment for a host's state line: who decoded since the last call, and what it saw.
 --
 -- `decoder <host>, N frames, G gaps` when this state took frames, `decoder elsewhere` when it
@@ -1113,7 +1123,7 @@ end
 function M.reset()
     summaryFrames = summaryFrames - telemetryFrameCount
     summarySkips = summarySkips - telemetryFrameSkip
-    telemetryFrameId = 0
+    telemetryFrameId = nil
     freshFrames = false
     resyncPending = true
     adoptPublished = true

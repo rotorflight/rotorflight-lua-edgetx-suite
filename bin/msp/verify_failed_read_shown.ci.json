@@ -1,0 +1,7 @@
+{
+  "id": "failed-read-shown",
+  "name": "A failed read is said on every page",
+  "commands": [
+    "lua5.3 bin/msp/verify_failed_read_shown.lua"
+  ]
+}

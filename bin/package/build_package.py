@@ -22,13 +22,25 @@ def get_suite_version():
     ver_file = os.path.join(WORKSPACE_ROOT, "src", "rfsuite", "lib", "version.lua")
     if os.path.isfile(ver_file):
         with open(ver_file, "r", encoding="utf-8") as f:
-            content = f.read()
-        m_maj = re.search(r"M\.MAJOR\s*=\s*(\d+)", content)
-        m_min = re.search(r"M\.MINOR\s*=\s*(\d+)", content)
-        m_pat = re.search(r"M\.PATCH\s*=\s*(\d+)", content)
-        if m_maj and m_min and m_pat:
-            return f"{m_maj.group(1)}.{m_min.group(1)}.{m_pat.group(1)}"
+            return parse_suite_version(f.read()) or "0.1.0"
     return "0.1.0"
+
+
+def parse_suite_version(content):
+    """The version string lib/version.lua builds, read off its lines; None without the first three numbers.
+    SUITE_PATCH and RC are optional: a missing line counts as 0, and 0 is not shown."""
+    parts = {}
+    for name in ("MAJOR", "MINOR", "PATCH", "SUITE_PATCH", "RC"):
+        m = re.search(r"M\.%s\s*=\s*(\d+)" % name, content)
+        parts[name] = int(m.group(1)) if m else None
+    if None in (parts["MAJOR"], parts["MINOR"], parts["PATCH"]):
+        return None
+    version = f"{parts['MAJOR']}.{parts['MINOR']}.{parts['PATCH']}"
+    if parts["SUITE_PATCH"]:
+        version += f".{parts['SUITE_PATCH']}"
+    if parts["RC"]:
+        version += f"-RC{parts['RC']}"
+    return version
 
 
 def get_available_languages():
@@ -257,7 +269,7 @@ def copy_audio_pack(lang, src_audio, dst_audio):
         src_pack = os.path.join(src_audio, lang)
     if not os.path.isdir(src_pack):
         return
-    for sub in ["adj", "app", "evt", "stat", "gov", "inflight"]:
+    for sub in ["adj", "evt", "stat", "gov", "inflight"]:
         src_sub = os.path.join(src_pack, sub)
         if os.path.isdir(src_sub):
             dst_sub = os.path.join(dst_audio, sub)
@@ -288,13 +300,12 @@ def runtime_languages():
 
 
 def stage_sounds(lang, src_audio, staging_sounds):
-    """Stage SOUNDS/rf for a locale's archive: its one pack and the tones beside the packs."""
+    """Stage SOUNDS/rf for a locale's archive: its one pack and the tone beside the packs."""
     pack_lang = audio_pack_language(lang, src_audio)
     copy_audio_pack(pack_lang, src_audio, os.path.join(staging_sounds, pack_lang))
-    for wav in ["beep.wav", "multibeep.wav", "warn.wav", "alarm.wav"]:
-        w_path = os.path.join(src_audio, wav)
-        if os.path.isfile(w_path):
-            shutil.copy2(w_path, staging_sounds)
+    tone = os.path.join(src_audio, "beep.wav")
+    if os.path.isfile(tone):
+        shutil.copy2(tone, staging_sounds)
     return pack_lang
 
 
@@ -516,6 +527,15 @@ def self_test():
           '{ id = "plain", title = "Plain" } }')
     check("a theme without pages adds nothing to its row", lua_pages_table([]), "")
 
+    # The version as lib/version.lua builds it: a fourth number and a candidate are optional, and 0 is not shown.
+    base = "M.MAJOR = 2\nM.MINOR = 4\nM.PATCH = 0\n"
+    check("a version without the optional lines", parse_suite_version(base), "2.4.0")
+    check("a fourth number at 0 is not shown", parse_suite_version(base + "M.SUITE_PATCH = 0\nM.RC = 0\n"), "2.4.0")
+    check("a release candidate", parse_suite_version(base + "M.SUITE_PATCH = 0\nM.RC = 1\n"), "2.4.0-RC1")
+    check("a fourth number", parse_suite_version(base + "M.SUITE_PATCH = 1\nM.RC = 0\n"), "2.4.0.1")
+    check("a candidate with a fourth number", parse_suite_version(base + "M.SUITE_PATCH = 12\nM.RC = 2\n"), "2.4.0.12-RC2")
+    check("a file without PATCH names no version", parse_suite_version("M.MAJOR = 2\nM.MINOR = 4\n"), None)
+
     # Each archive carries one sound pack: its own language's, or English where none is recorded.
     with tempfile.TemporaryDirectory() as audio:
         for name in ("en", "de"):
@@ -539,7 +559,7 @@ def self_test():
             want = lang if lang in announced else "en"
             check(f"the {lang} archive carries the pack of the language it announces in", pack_lang, want)
             check(f"the {lang} archive carries that pack and no other", sound_pack_problems(staged, pack_lang), [])
-            check(f"the {lang} archive carries the tones", os.path.isfile(os.path.join(staged, "beep.wav")), True)
+            check(f"the {lang} archive carries the tone", os.path.isfile(os.path.join(staged, "beep.wav")), True)
 
     # The controls: the same checks against a parser that answers wrongly have to go red, or a
     # green above says nothing about whether anything was read at all.

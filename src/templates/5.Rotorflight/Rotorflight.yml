@@ -118,14 +118,14 @@ mixData:
    name: ""
  -
    destCh: 10
-   srcRaw: "P2"
+   srcRaw: "MAX"
    carryTrim: 0
    mixWarn: 0
    mltpx: ADD
    delayPrec: 0
    speedPrec: 0
    flightModes: 000000000
-   weight: 100
+   weight: "gv(5)"
    offset: 0
    swtch: "NONE"
    delayUp: 0
@@ -136,202 +136,15 @@ mixData:
  -
    destCh: 11
    srcRaw: "MAX"
-   carryTrim: 1
+   carryTrim: 0
    mixWarn: 0
-   mltpx: REPL
+   mltpx: ADD
    delayPrec: 0
    speedPrec: 0
    flightModes: 000000000
-   weight: -90
+   weight: "gv(4)"
    offset: 0
-   swtch: "TrimEleDown"
-   delayUp: 0
-   delayDown: 0
-   speedUp: 0
-   speedDown: 0
-   name: ""
- -
-   destCh: 11
-   srcRaw: "MAX"
-   carryTrim: 1
-   mixWarn: 0
-   mltpx: REPL
-   delayPrec: 0
-   speedPrec: 0
-   flightModes: 000000000
-   weight: 90
-   offset: 0
-   swtch: "TrimEleUp"
-   delayUp: 0
-   delayDown: 0
-   speedUp: 0
-   speedDown: 0
-   name: ""
- -
-   destCh: 11
-   srcRaw: "MAX"
-   carryTrim: 1
-   mixWarn: 0
-   mltpx: REPL
-   delayPrec: 0
-   speedPrec: 0
-   flightModes: 000000000
-   weight: -75
-   offset: 0
-   swtch: "TrimAilLeft"
-   delayUp: 0
-   delayDown: 0
-   speedUp: 0
-   speedDown: 0
-   name: ""
- -
-   destCh: 11
-   srcRaw: "MAX"
-   carryTrim: 1
-   mixWarn: 0
-   mltpx: REPL
-   delayPrec: 0
-   speedPrec: 0
-   flightModes: 000000000
-   weight: 75
-   offset: 0
-   swtch: "TrimAilRight"
-   delayUp: 0
-   delayDown: 0
-   speedUp: 0
-   speedDown: 0
-   name: ""
- -
-   destCh: 11
-   srcRaw: "MAX"
-   carryTrim: 1
-   mixWarn: 0
-   mltpx: REPL
-   delayPrec: 0
-   speedPrec: 0
-   flightModes: 000000000
-   weight: -60
-   offset: 0
-   swtch: "TrimRudLeft"
-   delayUp: 0
-   delayDown: 0
-   speedUp: 0
-   speedDown: 0
-   name: ""
- -
-   destCh: 11
-   srcRaw: "MAX"
-   carryTrim: 1
-   mixWarn: 0
-   mltpx: REPL
-   delayPrec: 0
-   speedPrec: 0
-   flightModes: 000000000
-   weight: 60
-   offset: 0
-   swtch: "TrimRudRight"
-   delayUp: 0
-   delayDown: 0
-   speedUp: 0
-   speedDown: 0
-   name: ""
- -
-   destCh: 11
-   srcRaw: "MAX"
-   carryTrim: 1
-   mixWarn: 0
-   mltpx: REPL
-   delayPrec: 0
-   speedPrec: 0
-   flightModes: 000000000
-   weight: -45
-   offset: 0
-   swtch: "TrimThrDown"
-   delayUp: 0
-   delayDown: 0
-   speedUp: 0
-   speedDown: 0
-   name: ""
- -
-   destCh: 11
-   srcRaw: "MAX"
-   carryTrim: 1
-   mixWarn: 0
-   mltpx: REPL
-   delayPrec: 0
-   speedPrec: 0
-   flightModes: 000000000
-   weight: 45
-   offset: 0
-   swtch: "TrimThrUp"
-   delayUp: 0
-   delayDown: 0
-   speedUp: 0
-   speedDown: 0
-   name: ""
- -
-   destCh: 11
-   srcRaw: "MAX"
-   carryTrim: 1
-   mixWarn: 0
-   mltpx: REPL
-   delayPrec: 0
-   speedPrec: 0
-   flightModes: 000000000
-   weight: -30
-   offset: 0
-   swtch: "TrimT5Down"
-   delayUp: 0
-   delayDown: 0
-   speedUp: 0
-   speedDown: 0
-   name: ""
- -
-   destCh: 11
-   srcRaw: "MAX"
-   carryTrim: 1
-   mixWarn: 0
-   mltpx: REPL
-   delayPrec: 0
-   speedPrec: 0
-   flightModes: 000000000
-   weight: 30
-   offset: 0
-   swtch: "TrimT5Up"
-   delayUp: 0
-   delayDown: 0
-   speedUp: 0
-   speedDown: 0
-   name: ""
- -
-   destCh: 11
-   srcRaw: "MAX"
-   carryTrim: 1
-   mixWarn: 0
-   mltpx: REPL
-   delayPrec: 0
-   speedPrec: 0
-   flightModes: 000000000
-   weight: -15
-   offset: 0
-   swtch: "TrimT6Down"
-   delayUp: 0
-   delayDown: 0
-   speedUp: 0
-   speedDown: 0
-   name: ""
- -
-   destCh: 11
-   srcRaw: "MAX"
-   carryTrim: 1
-   mixWarn: 0
-   mltpx: REPL
-   delayPrec: 0
-   speedPrec: 0
-   flightModes: 000000000
-   weight: 15
-   offset: 0
-   swtch: "TrimT6Up"
+   swtch: "L64"
    delayUp: 0
    delayDown: 0
    speedUp: 0
@@ -477,6 +290,15 @@ expoData:
    chn: 9
    flightModes: 000000000
    name: "Backup"
+logicalSw:
+   63:
+      func: FUNC_APOS
+      def: "gv(4),0"
+      andsw: "NONE"
+      lsPersist: 0
+      lsState: 0
+      delay: 1
+      duration: 2
 switchWarning:
    SA:
       pos: up
@@ -490,6 +312,21 @@ switchWarning:
       pos: up
    SF:
       pos: up
+gvars:
+   4:
+      name: "VAL"
+      min: 924
+      max: 924
+      popup: 0
+      prec: 0
+      unit: 1
+   5:
+      name: "BNK"
+      min: 924
+      max: 924
+      popup: 0
+      prec: 0
+      unit: 1
 inputNames:
    0:
       val: "Ail"

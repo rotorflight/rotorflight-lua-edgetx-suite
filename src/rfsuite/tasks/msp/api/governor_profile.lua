@@ -2,6 +2,8 @@
 
 local Api = {
   command = 148,
+  minimum = 17,
+  profile = true,
   writeCommand = 149,
   simulatorResponse = {
     -- Rotorflight Ethos >=12.0.9 layout

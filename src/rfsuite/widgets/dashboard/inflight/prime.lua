@@ -1300,6 +1300,7 @@ function M.restore(widget, drive, target)
   if not ok then
     drive.transfer = {kind = "restore", state = "refused", reason = reason}
     bump(drive)
+    profileModule().logRefused(reason)
   end
   return ok, reason
 end

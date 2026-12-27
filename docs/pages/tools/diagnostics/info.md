@@ -22,7 +22,7 @@ the flight controller over MSP.
 
 | Row | Where it comes from |
 | --- | --- |
-| Version | The suite's own version. |
+| Version | The suite's own version. A release of the suite alone, between two Rotorflight releases, has a fourth number, as in `2.4.0.1`. A release candidate carries its number at the end, as in `-RC1`. |
 | EdgeTX Version | The radio. |
 | Rotorflight Version | The flight controller. |
 | FC Version | The flight controller. |
@@ -40,9 +40,9 @@ the flight controller over MSP.
 
 ## Notes
 
-- **Loading failed names a refused MSP API version.** If the flight controller answered with
-  an unsupported API version, the notice shows that version when loading times out.
-  If the controller did not answer, it says so and asks you to check
+- **A failed read is named in a line above the rows, and the rows stay readable.** If the flight
+  controller answered with an unsupported MSP API version, the line shows that version when loading
+  times out. If the controller did not answer, it says so and asks you to check
   `FEATURE_TELEMETRY` and the MSP serial port configuration. The *Supported MSP API* row lists
   the versions the suite supports.
 - **A dash means the value was not read, and never a guessed one.** *RF Mode* and *RF Band* need

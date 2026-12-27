@@ -1,0 +1,7 @@
+{
+  "id": "setup-fc-channels",
+  "name": "Modes and Adjustments show and set what the flight controller gets",
+  "commands": [
+    "lua5.3 bin/setup/verify_fc_channels.lua"
+  ]
+}

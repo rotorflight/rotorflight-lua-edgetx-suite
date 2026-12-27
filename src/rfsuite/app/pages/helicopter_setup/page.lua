@@ -11,9 +11,10 @@ local deps = { "tasks/msp/runtime.lua", PATH .. "transport.lua", PATH .. "math.l
   PATH .. "servo_grid.lua", "lib/port_labels.lua", "lib/color_schemes.lua",
   "lib/esc_params.lua", "lib/esc_status.lua", PATH .. "esc_link.lua",
   "lib/power_fields.lua", "lib/api_version.lua" }
--- The dashboard and the tool already hold the sensor library through the shared module loader.
--- Taking that instance avoids a second copy of its source caches; the wizard never resets it.
-local SHARED = { ["lib/sensors.lua"] = true }
+-- The dashboard and the tool already hold these libraries in the shared loader.
+-- The wizard reads their state and never resets or modifies their shared records.
+local SHARED = { ["lib/sensors.lua"] = true, ["tasks/msp/runtime.lua"] = true,
+  ["lib/api_version.lua"] = true, ["lib/color_schemes.lua"] = true }
 local function loadDependency(index)
   local path = deps[index]
   local requireShared = SHARED[path] and _G.rfsuite and _G.rfsuite.require
@@ -103,7 +104,9 @@ local function buildLoading(ctx)
   children[#children+1]={type="label",x=24,y=y-34,w=ctx.w-48,h=28,text="@i18n(app.modules.helicopter_setup.name)@",font=ctx.w>=700 and MIDSIZE or SMLSIZE,color=palette.text}
   children[#children+1]={type="label",x=24,y=y,w=ctx.w-48,h=28,
       text=function()
-        if w and w.suspended then return "@i18n(app.modules.helicopter_setup.fcNoAnswer)@" end
+        if w and w.suspended then
+          return w.escAwaitsPower and w:escAwaitsPower() and "@i18n(app.modules.helicopter_setup.escPowerWait)@" or "@i18n(app.modules.helicopter_setup.fcNoAnswer)@"
+        end
         return w and w.ready and "@i18n(app.modules.helicopter_setup.preparingView)@" or w and w.loadingText or "@i18n(app.modules.helicopter_setup.loading)@"
       end,font=SMLSIZE,color=palette.text}
   children[#children+1]={type="label",x=24,y=y+30,w=ctx.w-48,h=30,text="@i18n(app.modules.helicopter_setup.loadingHint)@",font=SMLSIZE,color=palette.muted}
@@ -170,7 +173,7 @@ function M.wakeup(ctx)
   if not palette then
     -- The pilot's scheme is read at each opening, so a changed setting shows the next time this
     -- page opens. A scene built before that keeps its colours, as every scene keeps its inputs.
-    local Schemes = assert(loadScript(BASE .. deps[20], "t"))()
+    local Schemes = loadDependency(20)
     local prefs = context.preferences
     schemeName = Schemes.name(prefs and prefs.general and prefs.general.color_scheme)
     palette, modules[20] = Schemes.colors(schemeName), Schemes
