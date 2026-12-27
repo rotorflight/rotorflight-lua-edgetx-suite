@@ -339,13 +339,21 @@ function M.unreadDefaults(reason)
   return out
 end
 
+-- pcall for a read whose failure means "off" or "none". The radio's instruction limit is no such failure: it is raised
+-- once in a call, and what it stopped goes through the second time.
+local function read(fn, ...)
+  local ok, answer = pcall(fn, ...)
+  if not ok and type(answer) == "string" and string.find(answer, "CPU limit", 1, true) then return pcall(fn, ...) end
+  return ok, answer
+end
+
 -- One question at a load: the module is let go again. The switch of a deleted model is forgotten with it, on the card with
 -- the next save: from then on it stays off, also once the deleted folder has been emptied. No answer leaves it as it was.
 local function deletedSince(section, file)
   local noted = section["gone_" .. file]
   local root = _G.rfsuite
   if noted == nil or not (root and root.require) then return false end
-  local ok, mod = pcall(root.require, "lib/deleted_model.lua")
+  local ok, mod = read(root.require, "lib/deleted_model.lua")
   local gone = ok and type(mod) == "table" and mod.since(file, noted, true)
   if root.clearModule then root.clearModule("lib/deleted_model.lua") end
   if gone then section["on_" .. file], section["gone_" .. file] = nil, nil end
@@ -373,11 +381,11 @@ function M.inflightOn(section, info)
   if stamp == name then return not deletedSince(section, file) end
   local NameStore = nil
   if _G.rfsuite and _G.rfsuite.require then
-    local ok, mod = pcall(_G.rfsuite.require, "lib/model_name_store.lua")
+    local ok, mod = read(_G.rfsuite.require, "lib/model_name_store.lua")
     if ok and type(mod) == "table" then NameStore = mod end
   end
   if NameStore == nil or type(NameStore.pending) ~= "function" then return false end
-  local ok, own = pcall(NameStore.pending)
+  local ok, own = read(NameStore.pending)
   return ok and own == stamp and not deletedSince(section, file)
 end
 
@@ -386,7 +394,7 @@ end
 function M.settleInflight(prefs)
   local section = type(prefs) == "table" and prefs.inflight or nil
   if type(section) ~= "table" then return end
-  local ok, info = pcall(function() return model.getInfo() end)
+  local ok, info = read(function() return model.getInfo() end)
   section.enabled = ok and M.inflightOn(section, info) or false
 end
 

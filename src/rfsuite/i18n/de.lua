@@ -3699,7 +3699,8 @@ return {
         ok = "OK",
         loading_message = "Lese FBL-Status...",
         loading_failed = "Laden fehlgeschlagen",
-        loading_timeout = "Zeitueberschreitung beim Lesen vom FBL"
+        loading_timeout = "Zeitueberschreitung beim Lesen vom FBL",
+        help_message = "Wird beim Öffnen und mit Neu laden gelesen. Ein Strich heißt nicht gelesen.\nDatum: Uhr des Flugcontrollers; die Suite stellt sie beim Verbinden nach der Uhr des Senders.\nZeit: dieselbe Uhr; auch ein Strich, wenn sie keine hat.\nArming-Flags: OK, wenn nichts das Scharfschalten sperrt; sonst alle Gründe als eine Hex-Zahl.\nDataflash frei: Platz für Logs im eingebauten Speicher; 0 B, wenn es keinen gibt.\nEchtzeit-Last: größter Anteil am Takt, den zeitkritische Aufgaben zuletzt brauchten.\nCPU-Last: mittlere Auslastung des Prozessors. Über 75 % bei einer der Lasten schaltet das Modell nicht scharf."
       },
       tools_copy_profiles = {
         title = "Profil kopieren",
@@ -4688,6 +4689,8 @@ return {
       connected_starting = "Verbunden, Dashboard wird gestartet...",
       connected_partial_telemetry = "Verbunden mit teilweiser Telemetrie",
       build_failed = "Dashboard-Fehler",
+      create_failed = "RFSuite konnte das Dashboard nicht starten",
+      create_failed_hint = "Sender neu starten. Bleibt es dabei, bitte mit einem Foto dieses Textes melden.",
       build_failed_hint = "Diese Ansicht konnte nicht gezeichnet werden",
       loading_tasks = "Lade Daten...",
       select_battery = "AKKU AUSWÄHLEN",
