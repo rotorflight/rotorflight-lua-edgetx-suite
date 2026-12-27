@@ -5517,7 +5517,7 @@ function Runtime.new(zone, options)
     -- A flight controller that is identified begins a new session -- but not where a flight has gone on over a lost
     -- link. Its version and id are read again only behind the disarm, so this edge comes with the landing: it is the
     -- same flight, and the summary, the theme and the battery pick are still its own. The version is there before the
-    -- id: until that is, nothing is reset, and another id makes the reset up.
+    -- id: until that is, nothing is reset, and another id, or none, makes the reset up.
     local newSession = isFblConnected and not wasFblConnected
     local flightIdOwed = nil
     if newSession then noteEvent(self.state, "connected", 1) end

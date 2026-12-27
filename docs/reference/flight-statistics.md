@@ -280,8 +280,8 @@ reading arrives within 5 s; the arm edge then opens a fresh record if the craft 
 
 The dashboard follows the same rule, but it also needs the flight controller's id from before the loss:
 where the flight went on, the landing brings its post-flight page and not the page of a new connection.
-If the id had not been read before the loss, or the flight controller then turns out to be another one or
-gives no id, the landing begins a new session on the dashboard.
+If the id had not been read before the loss, the landing begins a new session on the dashboard. So does the
+id read behind the landing, where it is another one or none comes.
 
 The readings the statistics are taken from are dropped at the same moment. Within a session a
 sensor that answers nothing in a pass leaves its previous reading standing; across a new connection
