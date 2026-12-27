@@ -293,8 +293,9 @@ do
   for _, text in ipairs(strings(Stubs.lvgl.trees, {})) do whole = string.find(text, "app.save.still_blocked", 1, true) and text or whole end
   check(string.find(whole, "app.save.still_blocked", 1, true) < string.find(whole, "app.save.failed_running", 1, true),
     "block not taken back, not saved: the block is said first")
-  -- On the narrow screens, which show three lines, in EdgeTX's own small font.
-  local widths = assert(loadfile(root .. "/bin/dashboard/edgetx_font_widths.lua"))().std
+  -- On every screen, in EdgeTX's own small font. The narrow ones show three lines.
+  local sets = assert(loadfile(root .. "/bin/dashboard/edgetx_font_widths.lua"))()
+  local widths
   local overlay = assert(loadfile(root .. "/src/rfsuite/ui/loading_overlay.lua"))()
   local measure = lcd.sizeText
   lcd.sizeText = function(text, font)
@@ -304,13 +305,15 @@ do
   end
   for _, language in ipairs({ "en", "de" }) do
     local texts = assert(loadfile(root .. "/src/rfsuite/i18n/" .. language .. ".lua"))().app.save
-    for _, height in ipairs({ 272, 320 }) do
+    for _, screen in ipairs({ { 480, 272, "std" }, { 480, 320, "std" }, { 800, 480, "lrg" } }) do
+      local width, height = screen[1], screen[2]
+      widths = sets[screen[3]]
       for name, message in pairs({ failed = texts.still_blocked .. "\n" .. texts.failed_running, saved = texts.done_message .. "\n" .. texts.still_blocked }) do
         local children = {}
-        overlay.append(children, { x = 0, y = 0, w = 480, h = height, bar = false, title = texts.failed_title, message = message, action = { text = "OK" } })
+        overlay.append(children, { x = 0, y = 0, w = width, h = height, bar = false, title = texts.failed_title, message = message, action = { text = "OK" } })
         local drawn = false
         for _, text in ipairs(strings(children, {})) do drawn = drawn or string.find(text, texts.still_blocked, 1, true) ~= nil end
-        check(drawn, "block not taken back, " .. name .. ", " .. language .. ", 480x" .. height .. ": said whole")
+        check(drawn, "block not taken back, " .. name .. ", " .. language .. ", " .. width .. "x" .. height .. ": said whole")
       end
     end
   end

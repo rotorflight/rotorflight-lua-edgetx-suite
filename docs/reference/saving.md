@@ -54,8 +54,8 @@ said that the block is gone, whether the save worked or not, so it takes one to 
 not come about within 20 seconds, the notice says so and stays until it is read. Closed meanwhile, the tool opened from the
 *Tools* page tries for some seconds to take the block back, and then closes also where that did not work, as on a lost link:
 the model can then stay blocked, without a notice. A block that stood before the save is not taken back, and the notice says that
-the model may stay blocked. A restart of the flight controller ends the block in each of these cases: reconnect the battery, with
-no USB cable plugged in.
+the model may stay blocked. A restart of the flight controller ends the block in each of these cases: disconnect the
+battery and any USB cable, then connect it again.
 
 ## Checking the flight controller's identity
 

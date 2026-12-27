@@ -81,7 +81,7 @@ return {
       model_saved_message = "Modelleinstellungen auf der SD-Karte gespeichert.",
       model_saved_fc_not = "Modelleinstellungen auf der SD-Karte gespeichert. Im FC wurde nichts gespeichert.",
       model_saved_fc_unconfirmed = "Modelleinstellungen auf der SD-Karte gespeichert. Der FC hat das Speichern nicht bestätigt.",
-      still_blocked = "Das Modell lässt sich eventuell nicht scharf schalten. Akku neu anstecken.",
+      still_blocked = "Das Modell lässt sich eventuell nicht scharf schalten. Akku und USB-Kabel abziehen, dann neu verbinden.",
       model_skipped_id = "Modelleinstellungen nicht gespeichert: Die ID des FC fehlt. FC verbinden.",
       partial_profile_changed = "Der FC hat das Profil gewechselt. Zurückschalten oder neu laden (verwirft Änderungen).",
       partial_running = "Der FC nutzt vielleicht schon neue Werte. Ein Neustart holt die gespeicherten zurück.",
