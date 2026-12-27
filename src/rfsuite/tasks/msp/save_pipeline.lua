@@ -1089,7 +1089,10 @@ end
 -- Behind the answer to another question nothing older comes any more (Runtime.nextMarker).
 local function askMarker(run, step, onward, try)
   local queue = getQueue()
-  if not queue or try > MspRuntime.MARKER_COUNT then return fail(step.label or tostring(step.command)) end
+  if not queue or try > MspRuntime.MARKER_COUNT then
+    return finish("failed", { step = step.label or tostring(step.command),
+      reason = step.check and step.check.within and "fc_unanswered" or nil })
+  end
   local function answered(msg) if isCurrent(run, msg) then onward() end end
   queueMessage(queue, run, {
     command = MspRuntime.nextMarker(),
@@ -1229,9 +1232,25 @@ queueWrite = function(run, index, step, payload)
 end
 
 --- The read a step's `check` asks for, and its write only when the answer holds.
-queueCheck = function(run, index, step, payload, queue)
+-- With `within`, the answer has to be the one to this very question, or it says nothing of now: an earlier one, of whoever
+-- asked, is told from it by its command alone. So a marker goes first, behind which nothing older can come, the question
+-- is sent once, and one that gets no answer in time is asked anew, with a marker of its own, twice at most.
+queueCheck = function(run, index, step, payload, queue, marked)
   local check = step.check
   local label = step.label or tostring(step.command)
+  local function anew(why)
+    run.staleAnswers = (run.staleAnswers or 0) + 1
+    logf("debug", "check %s page=%s step=%d", why, tostring(run.desc.pageId), index)
+    if run.staleAnswers <= 2 then return queueCheck(run, index, step, payload, queue) end
+    finish("failed", { step = label, check = "unanswered", reason = "fc_unanswered" })
+  end
+  if type(check) == "table" and check.within and not marked then
+    return askMarker(run, step, function()
+      local link = MspRuntime.getState().link
+      if link and link.repeatedWrites then link.repeatedWrites[step.command] = nil end
+      queueCheck(run, index, step, payload, queue, true)
+    end, 1)
+  end
   -- Before the question and not behind it where the write has to follow the answer at once.
   if type(check) == "table" and (check.within or check.again) and clearsUp(run, index, step, function() queueCheck(run, index, step, payload, queue) end) then return end
   -- A check that cannot be asked fails closed: the write it guards is not sent unchecked.
@@ -1248,18 +1267,15 @@ queueCheck = function(run, index, step, payload, queue)
     simulatorResponse = check.simulatorResponse,
     client = run.client,
     forLink = run.link,
+    fresh = check.within ~= nil or nil,
+    maxRetries = check.within and 0 or nil,
     processReply = function(msg, buf)
       if not isCurrent(run, msg) then return end
       local ok, holds = pcall(check.holds, buf)
       if not ok and isCpuLimitError(holds) then error(holds, 0) end
-      -- Sent again, the question is older than its answer: asked anew, twice at most. Behind the third the save ends here,
-      -- as its write would not go out on an answer that old.
-      if ok and holds == true and check.within and nowSeconds() - (msg.__sentAt or nowSeconds()) > check.within then
-        run.staleAnswers = (run.staleAnswers or 0) + 1
-        if run.staleAnswers <= 2 then return queueCheck(run, index, step, payload, queue) end
-        logf("warn", "check answered too late page=%s step=%d", tostring(run.desc.pageId), index)
-        finish("failed", { step = label, check = "unanswered", reason = "fc_unanswered" })
-        return
+      -- No time noted: the pass was stopped right behind the send.
+      if ok and holds == true and check.within and (not msg.__sentAt or nowSeconds() - msg.__sentAt > check.within) then
+        return anew("answered too late")
       end
       if ok and holds == true then
         logf("trace", "check held page=%s step=%d", tostring(run.desc.pageId), index)
@@ -1275,12 +1291,13 @@ queueCheck = function(run, index, step, payload, queue)
     end,
     errorHandler = function(msg, reason)
       if not isCurrent(run, msg) then return end
+      if check.within and reason == "max_retries" then return anew("unanswered") end
       logf("warn", "check unanswered page=%s step=%d reason=%s", tostring(run.desc.pageId), index,
         tostring(reason))
       finish("failed", { step = label, check = "unanswered",
         reason = reason == "withheld" and lateIdentity(run) and "read_required" or nil })
     end,
-  })
+  }, check.within ~= nil)
 end
 
 -- `payload` is given for the first step only: start() resolves it before the run exists.

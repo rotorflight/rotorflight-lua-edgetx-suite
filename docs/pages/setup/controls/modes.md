@@ -56,7 +56,9 @@ controller's slots (*Active ranges*), and whether there are unsaved changes.
   that of a setup assistant which was cut off. The save's own block stays with it, also once the Configurator has let
   go. The notice says that the model may stay blocked. A restart of the flight controller ends the block.
 - The flight controller has no single command for "block arming unless armed". A switch moved to ARM in the moment between
-  its answer and the block arms the model, and the block disarms it at once.
+  its answer and the block arms the model, and the block disarms it at once. The block follows only an answer that is at
+  most two seconds old. Three that are older, or do not come, end the save: nothing is saved, and the notice says that the
+  flight controller did not answer.
 - Ranges set with an earlier version while an output was reversed, or its end points were changed, can hold the wrong
   place of the switch: disconnect the motor, move each switch through and check where the `*` stands. Wait about two
   seconds at each position first, as the one shown can be that old.

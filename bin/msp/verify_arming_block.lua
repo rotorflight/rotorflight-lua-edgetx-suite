@@ -249,6 +249,86 @@ do
   check(result and result.reason == "fc_unanswered", "every look answered too late: the notice says why", result and result.reason)
 end
 do
+  -- A pass stopped by the instruction limit right behind the send of "disarmed?", before the queue has noted its time. The first
+  -- answer takes 2.2 s and comes behind the second send; the pilot has armed meanwhile. The block would disarm the model.
+  local from = ready()
+  local common, push, reply = w.queue.common, Stubs.pushFrame, FC.dynamicReply
+  local send, stopped, slow, held = common.sendRequest, false, false, {}
+  local function mine()
+    local msg = w.queue.currentMessage
+    return msg and msg.client == "save:setup_controls_modes" and msg.command == STATUS
+  end
+  common.sendRequest = function(...)
+    local ok = send(...)
+    if mine() and not stopped then stopped = w.cycle; error("CPU limit", 0) end
+    return ok
+  end
+  FC.dynamicReply = function(cmd, data)
+    slow = cmd == STATUS and mine() and not held.done
+    return reply(cmd, data)
+  end
+  Stubs.pushFrame = function(frameType, data)
+    if frameType == 0x7B and slow then held[#held + 1] = { at = w.cycle + 22, data = data } return end
+    return push(frameType, data)
+  end
+  w.watchLink = function()
+    if stopped and w.cycle == stopped + 10 then board.ranges[1] = { id = 0, start = 1950, stop = 2050 } end
+    while held[1] and held[1].at <= w.cycle do held.done = true; push(0x7B, table.remove(held, 1).data) end
+    boardPass()
+  end
+  save()
+  local progress
+  for _ = 1, 600 do
+    local ok, err = pcall(run, 1)
+    if not ok and not string.find(tostring(err), "CPU limit", 1, true) then error(err, 0) end
+    progress = Pipeline().hasOutcome() and Pipeline().getProgress() or nil
+    if progress then break end
+  end
+  Stubs.pushFrame, common.sendRequest = push, send
+  local result = progress and progress.result
+  check(stopped and held.done and board.armings == 1, "stopped behind the question: armed before its answer (control)", tostring(stopped) .. " " .. board.armings)
+  check(board.disarms == 0 and board.armed and got("A", from, WRITES) == "", "stopped behind the question: the block does not go out on the old answer", got("A", from, WRITES))
+  check(result and result.reason == "armed", "stopped behind the question: asked anew and refused", result and result.reason)
+end
+for _, late in ipairs({ 10, 21, 30, 50 }) do
+  -- From the save's first question behind the identity on, every answer comes late, in order, and the radio does not hear of an
+  -- arming, as without the sensor for it. Whenever the pilot arms: the block goes out on no answer that is older than two
+  -- seconds. An old one looks like that to a question asked since.
+  local longest, sent = 0, 0
+  for arm = 1, 200, 10 do
+    local from = ready()
+    local push, add = Stubs.pushFrame, w.queue.add
+    local first, armedAt, held = nil, nil, {}
+    w.queue.add = function(self, msg, inFront)
+      if msg.client == "save:setup_controls_modes" and msg.command ~= 160 then first = first or w.cycle end
+      return add(self, msg, inFront)
+    end
+    Stubs.pushFrame = function(frameType, data)
+      if frameType == 0x7B and first then held[#held + 1] = { at = w.cycle + late, data = data } return end
+      return push(frameType, data)
+    end
+    w.watchLink = function()
+      if first and w.cycle == first + arm then board.ranges[1] = { id = 0, start = 1950, stop = 2050 } end
+      while held[1] and held[1].at <= w.cycle do push(0x7B, table.remove(held, 1).data) end
+      boardPass()
+      if board.armed and not armedAt then armedAt = w.cycle end
+    end
+    save()
+    outcome()
+    Stubs.pushFrame = push
+    for _, e in ipairs(w.log) do
+      if e.at > from and e.cmd == BLOCK and e.bytes[1] == 1 then
+        sent = sent + 1
+        if board.disarms > 0 then longest = math.max(longest, e.at - armedAt) end
+        break
+      end
+    end
+  end
+  local label = string.format("answers %.1f s late, armed at any moment", late / 10)
+  check((sent > 0) == (late <= 20), label .. ": the block goes out only where they are young enough", sent .. " of 20")
+  check(longest <= 20, label .. ": no model that was armed for longer is disarmed", longest / 10 .. " s")
+end
+do
   -- The block never went out, as it was withheld at its send: nothing is owed, and nothing said of a block.
   local from = ready()
   local add, cleared = w.queue.add, false
