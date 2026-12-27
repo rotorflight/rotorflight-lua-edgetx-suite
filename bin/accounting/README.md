@@ -256,7 +256,7 @@ checks nothing, and leaves `--check` byte-identical. The run takes under a minut
   ends the file rather than exiting.
   **Two ways a card is left behind, and both are litter rather than a wrong measurement:**
   a run killed outright, and -- the more common one -- a run that stops on a Lua error in the
-  measured tree, which bypasses the `os.exit` wrapper. Either leaves an empty directory with
+  measured tree, which bypasses the `os.exit` wrapper. Either leaves a directory with
   a unique name in the temp folder, and a later run takes a card of its own rather than
   reading it. It is not swept, deliberately: collecting stale cards means deciding that a
   directory is not a *running* one, which needs a lock or a clock heuristic, and both are

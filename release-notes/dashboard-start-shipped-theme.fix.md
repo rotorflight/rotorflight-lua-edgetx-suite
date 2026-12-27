@@ -1,1 +1,1 @@
-- **The dashboard comes up with a long settings file and every shipped theme: the theme loads behind the waiting screen, and a start the radio cuts off is tried again (`widgets/dashboard`)**
+- **A shipped theme loads behind the waiting screen, and a start the radio cuts off is tried again (`widgets/dashboard`, `widgets/rfsuite`)**

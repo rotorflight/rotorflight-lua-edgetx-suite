@@ -64,7 +64,7 @@ return {
     ["pass.standby.build"] = { target = 14000, measured = 12004 },
     -- The dearest is a dashboard's first pass, which loads the modules behind the link. A shipped theme, which create() leaves to
     -- the first ticks, comes in on passes behind it.
-    ["pass.standby.state"] = { target = 12000, measured = 10864 },
+    ["pass.standby.state"] = { target = 12000, measured = 10940 },
     ["sweep.standby"] = { target = 950, measured = 935 },
     ["pass.standby.intro"] = { target = 6000, measured = 4793 },
     ["pass.standby.intro_save"] = { target = 8750, measured = 6993 },
