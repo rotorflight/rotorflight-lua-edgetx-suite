@@ -1,0 +1,7 @@
+{
+  "id": "wizard-answer-counts",
+  "name": "Wizard answers after a stopped pass",
+  "commands": [
+    "lua5.3 bin/wizard/verify_answer_counts.lua"
+  ]
+}

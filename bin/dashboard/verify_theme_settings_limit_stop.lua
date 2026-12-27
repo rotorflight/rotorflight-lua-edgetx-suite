@@ -17,7 +17,8 @@ local Stubs = assert(loadfile("bin/accounting/stubs/edgetx.lua"))()
 local FC = assert(loadfile("bin/accounting/stubs/fc.lua"))()
 
 -- Theme, page: the module-heavy themes' first page, two box themes' phase pages, a page with many
--- rows. `fine` puts a stop on every one of the Reload's first FINE_RELOAD instructions as well,
+-- rows, and a pilot's own theme that loads and draws through what the page hands it (theme_options.lua;
+-- bin/themes/fixtures/srb-rc). `fine` puts a stop on every one of the Reload's first FINE_RELOAD instructions as well,
 -- where the page sets its Reload state up.
 local CASES = {
   { "system/grid", "look" },
@@ -25,6 +26,7 @@ local CASES = {
   { "system/default", "preflight" },
   { "system/@kse4", "postflight" },
   { "system/urban", "telemetry" },
+  { "user/srb-rc", "preflight", fine = true },
 }
 -- How far apart the stop positions are, in instructions: through the cold build, and through a
 -- Reload, which is shorter and whose module factory takes only a few dozen instructions.
@@ -47,6 +49,16 @@ local function world()
   Stubs.reset()
   FC.reset()
   Stubs.installTool()
+end
+
+-- The pilot's theme is put on the card once: no world clears it.
+world()
+for _, name in ipairs({ "init", "common", "preflight", "configure" }) do
+  local from = assert(io.open("bin/themes/fixtures/srb-rc/" .. name .. ".lua", "rb"))
+  local to = assert(io.open("/SCRIPTS/RFSUITE/user/dashboard/srb-rc/" .. name .. ".lua", "wb"))
+  to:write(from:read("a"))
+  from:close()
+  to:close()
 end
 
 local function hex(s)
@@ -382,6 +394,52 @@ do
   if unchangedSeen == 0 then fail(label .. ": no position fell before the page noted the Reload") end
   checks = checks + 1
   if reloadStopped == 0 then fail(label .. ": no position stopped the Reload") end
+end
+
+-- A Save stopped anywhere and pressed again, for the pilot's theme that saves through what the page hands it: the options shown
+-- are stored, no other key is, and the second press says so.
+do
+  local label = "user/srb-rc look (Save)"
+  local menuId = "settings_dashboard_settings_" .. hex("user/srb-rc") .. "_look_page"
+  local function edited()
+    world()
+    _G.rfsuite.preferences = { dashboard = {}, general = {} }
+    local Page, ctx, reports = loadPage(), newCtx(menuId), {}
+    Page.build(ctx)
+    for _, c in ipairs(ctx.children) do
+      if c.type == "numberEdit" then c.set(c.get() - 1) break end
+    end
+    local saving = newCtx(menuId)
+    saving.savePreferences = function() return true end
+    saving.reportSave = function(report) reports[#reports + 1] = report end
+    return Page, saving, reports
+  end
+  local function stored()
+    local out = {}
+    for key, value in pairs(_G.rfsuite.preferences.dashboard) do out[#out + 1] = key .. "=" .. tostring(value) end
+    table.sort(out)
+    return table.concat(out, " ")
+  end
+  local Page, ctx, reports = edited()
+  local total = countOf(Page.onSave, ctx)
+  local reference = stored()
+  checks = checks + 1
+  if reference ~= "cfg_user_srb_rc_bec_warn=6.4 cfg_user_srb_rc_esctemp_max=200 cfg_user_srb_rc_esctemp_warn=90" or #reports ~= 1 then
+    fail(label .. ": the unstopped Save stores " .. reference)
+  end
+  local stops = 0
+  for at = 1, total do
+    Page, ctx, reports = edited()
+    if not underLimit(at, Page.onSave, ctx) then stops = stops + 1 end
+    local count = #reports
+    local ok, err = pcall(Page.onSave, ctx)
+    checks = checks + 1
+    if not ok or stored() ~= reference or #reports ~= count + 1 or reports[#reports].ok ~= true then
+      fail(string.format("%s: stopped at %d of %d instructions, then stored %s (%s)", label, at, total, stored(), tostring(err)))
+    end
+  end
+  checks = checks + 1
+  if stops < total // 2 then fail(label .. ": only " .. stops .. " of " .. total .. " positions stopped the Save") end
 end
 
 Stubs.releaseCard()

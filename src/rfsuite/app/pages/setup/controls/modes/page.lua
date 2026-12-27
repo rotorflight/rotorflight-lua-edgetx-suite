@@ -13,6 +13,7 @@ local Palette = _G.rfsuite and _G.rfsuite.palette or (_G.rfsuite and _G.rfsuite.
 
 local Controls = nil
 local Reader = nil
+local Channels = nil
 local Common = nil
 local ConfirmDialog = nil
 local t = nil
@@ -48,15 +49,11 @@ local ui = {
   runtime = {}
 }
 
-local function getSession()
-  local root = _G and _G.rfsuite
-  return root and root.session or nil
-end
-
 local function ensureDeps()
   if not Common then Common = loadModule("app/pages/settings/common.lua") end
   if not Controls then Controls = loadModule("ui/controls.lua") end
   if not Reader then Reader = (_G.rfsuite.require or loadModule)("lib/settings_core/record_reader.lua") end
+  if not Channels then Channels = (_G.rfsuite.require or loadModule)("lib/fc_channels.lua") end
   if not ConfirmDialog then ConfirmDialog = loadModule("ui/confirm_dialog.lua") end
   if not t then t = Common and Common.pageT("setup_modes") or nil end
 
@@ -98,17 +95,6 @@ local function quantizeUs(value)
   return clamp(math.floor((value + (RANGE_STEP / 2)) / RANGE_STEP) * RANGE_STEP, RANGE_MIN, RANGE_MAX)
 end
 
-local function channelRawToUs(value)
-  if value == nil then return nil end
-  if value >= -1200 and value <= 1200 then
-    return clamp(math.floor(1500 + (value * 500 / 1024) + 0.5), RANGE_MIN, RANGE_MAX)
-  end
-  if value >= 700 and value <= 2300 then
-    return clamp(math.floor(value + 0.5), RANGE_MIN, RANGE_MAX)
-  end
-  return nil
-end
-
 -- Whether a channel index is one the flight controller has. It stores any byte (an older
 -- Configurator saved a channel left on AUTO as 255) but has no channel behind one outside, so
 -- such an index is shown as AUTO and never turned into a channel the pilot did not pick.
@@ -116,33 +102,15 @@ local function isAuxIndex(index)
   return type(index) == "number" and index >= 0 and index < AUX_CHANNEL_COUNT
 end
 
-local function auxIndexToMember(idx)
-  local session = getSession()
-  local rx = session and session.rx
-  local map = rx and rx.map or nil
-
-  if map then
-    if idx == 0 and map.aux1 ~= nil then return map.aux1 end
-    if idx == 1 and map.aux2 ~= nil then return map.aux2 end
-    if idx == 2 and map.aux3 ~= nil then return map.aux3 end
-  end
-
-  -- The flight controller reads AUX index idx from its channel 5 + idx (fc/rc_modes.h,
-  -- fc/rc_adjustments.c), and its channel map reorders only its first eight channels (rx/rx.c
-  -- readRxChannels, RX_MAPPABLE_CHANNEL_COUNT), the last three of which are AUX 1 to AUX 3.
-  -- AUX 4 and above therefore always sit on radio channels 9 and up, wherever the map puts AUX 1.
-  return 5 + idx
+-- The AUX channels as the flight controller gets them, AUX 1 first; nil while there is no value to go by, which is so before
+-- the first answer, without a link and while the page is read or saved.
+local function liveAux()
+  local live = ui.runtime.channels
+  return live and M.canSave() and Channels.aux(live) or nil
 end
 
-local function getAuxPulseUs(auxIndex)
-  if not isAuxIndex(auxIndex) then return nil end
-  local member = auxIndexToMember(auxIndex)
-  local chName = "ch" .. tostring(member + 1)
-  local getV = _G.getValue
-  if type(getV) ~= "function" then return nil end
-  local ok, raw = pcall(getV, chName)
-  if not ok or raw == nil or type(raw) ~= "number" then return nil end
-  return channelRawToUs(raw)
+local function auxUs(aux, index)
+  return aux and isAuxIndex(index) and aux[index + 1] or nil
 end
 
 local function buildAuxOptions(i18n)
@@ -209,10 +177,8 @@ end
 local RECORD = {
   key = "setup_modes",
   pageId = "setup_controls_modes",
-  reads = { { api = "boxids" }, { api = "boxnames" }, { api = "mode_ranges" }, { api = "mode_ranges_extra" }, { api = "rx_map" } },
-  apply = function(_, records, session)
-    session.rx = session.rx or {}
-    session.rx.map = records.rx_map
+  reads = { { api = "boxids" }, { api = "boxnames" }, { api = "mode_ranges" }, { api = "mode_ranges_extra" } },
+  apply = function(_, records)
     local ranges, extra = records.mode_ranges.mode_ranges, records.mode_ranges_extra.mode_ranges_extra
     if #ranges ~= MODE_SLOT_COUNT or #extra ~= MODE_SLOT_COUNT then return false end
     return { boxIds = records.boxids.box_ids, boxNames = records.boxnames.box_names, modeRanges = ranges, modeRangesExtra = extra }
@@ -282,11 +248,11 @@ local function onPressSetRange(slot, rawRange, i18n, editable)
     return
   end
 
-  local us = getAuxPulseUs(rawRange.auxChannelIndex or 0)
+  local us = auxUs(liveAux(), rawRange.auxChannelIndex)
   if not us then
     ui.notice = {
       title = pageText(i18n, "title", "Modes"),
-      message = pageText(i18n, "msg_live_channel_unavailable", "Live channel value unavailable.")
+      message = pageText(i18n, "msg_live_channel_unavailable", "No value from the flight controller yet. Set needs one.")
     }
     if type(ui.runtime.requestRebuild) == "function" then
       ui.runtime.requestRebuild()
@@ -368,7 +334,11 @@ local function addRangeToSelectedMode(i18n)
   end
 end
 
-local function appendRangeRow(children, x, y, w, rangeIndex, modeRange, i18n)
+-- What stands on the page for a slot.
+local lastLiveValues = {}
+local lastInRangeStates = {}
+
+local function appendRangeRow(children, x, y, w, rangeIndex, modeRange, i18n, aux)
   local slot = modeRange.slot
   local rawRange = slot and ui.modeRanges[slot] or nil
   local rawExtra = slot and ui.modeRangesExtra[slot] or nil
@@ -402,16 +372,16 @@ local function appendRangeRow(children, x, y, w, rangeIndex, modeRange, i18n)
 
   -- Live Value Label
   local liveText = "--"
-  local autoState = ui.autoDetectSlots[slot]
-  if autoState then
+  local us = nil
+  if ui.autoDetectSlots[slot] then
     liveText = "AUTO..."
   else
-    local us = getAuxPulseUs(rawRange.auxChannelIndex or 0)
+    us = auxUs(aux, rawRange.auxChannelIndex)
     if us then
-      local inRange = us >= (rawRange.range.start or RANGE_MIN) and us <= (rawRange.range["end"] or RANGE_MAX)
       liveText = tostring(us) .. "us"
-      if inRange then liveText = liveText .. " *" end
+      if Channels.inRange(us, rawRange.range) then liveText = liveText .. " *" end
     end
+    lastLiveValues[slot], lastInRangeStates[slot] = us, Channels.inRange(us, rawRange.range)
   end
 
   children[#children + 1] = {
@@ -432,7 +402,8 @@ local function appendRangeRow(children, x, y, w, rangeIndex, modeRange, i18n)
     text = pageText(i18n, "set", "Set"),
     press = function()
       if editable() then onPressSetRange(slot, rawRange, i18n, editable) end
-    end
+    end,
+    active = function() return us ~= nil end
   }
 
   -- Line 2: Dropdowns, numeric fields and delete
@@ -471,7 +442,7 @@ local function appendRangeRow(children, x, y, w, rangeIndex, modeRange, i18n)
       local val = tonumber(value) or 2
       if val == 1 then
         rawRange.auxChannelIndex = NO_CHANNEL
-        ui.autoDetectSlots[slot] = { baseline = nil }
+        ui.autoDetectSlots[slot] = Channels.watch(ui.runtime.channels)
       else
         ui.autoDetectSlots[slot] = nil
         rawRange.auxChannelIndex = clamp(val - 2, 0, AUX_CHANNEL_COUNT - 1)
@@ -647,15 +618,11 @@ local function saveModes(i18n)
   return Reader.save(ui, RECORD, { steps = steps, reboot = false, strictStepDeadline = true })
 end
 
-local lastLiveValues = {}
-local lastInRangeStates = {}
-
 local function checkLiveUpdates()
-  if not M.canSave() then return end
-
   local selectedMode = ui.modes[ui.selectedModeIndex]
   local ranges = selectedMode and selectedMode.ranges or {}
   local needsRebuild = false
+  local aux = liveAux()
 
   for i = 1, #ranges do
     local range = ranges[i]
@@ -664,42 +631,23 @@ local function checkLiveUpdates()
     if rawRange then
       local autoState = ui.autoDetectSlots[slot]
       if autoState then
-        for auxIdx = 0, AUX_CHANNEL_COUNT - 1 do
-          local us = getAuxPulseUs(auxIdx)
-          if us then
-            if not autoState.baseline then autoState.baseline = {} end
-            if autoState.baseline[auxIdx] == nil then
-              autoState.baseline[auxIdx] = us
-            else
-              local delta = math.abs(us - autoState.baseline[auxIdx])
-              if delta >= 120 then
-                rawRange.auxChannelIndex = auxIdx
-                ui.autoDetectSlots[slot] = nil
-                logf("debug", "slot %s takes aux index %s", slot, auxIdx)
-                ui.dirtySlots[slot] = true
-                ui.dirty = true
-                needsRebuild = true
-                break
-              end
-            end
-          end
+        local auxIdx = Channels.moved(ui.runtime.channels, autoState, aux)
+        if auxIdx then
+          rawRange.auxChannelIndex = auxIdx
+          ui.autoDetectSlots[slot] = nil
+          logf("debug", "slot %s takes aux index %s", slot, auxIdx)
+          ui.dirtySlots[slot] = true
+          ui.dirty = true
+          needsRebuild = true
         end
       else
-        local us = getAuxPulseUs(rawRange.auxChannelIndex or 0)
-        local lastUs = lastLiveValues[slot]
-        local inRange = false
-        if us then
-          inRange = us >= (rawRange.range.start or RANGE_MIN) and us <= (rawRange.range["end"] or RANGE_MAX)
-        end
-        local lastInRange = lastInRangeStates[slot]
-
-        if us ~= lastUs or inRange ~= lastInRange then
-          lastLiveValues[slot] = us
-          lastInRangeStates[slot] = inRange
-
-          if not us or not lastUs or math.abs(us - lastUs) >= 15 or inRange ~= lastInRange then
-            needsRebuild = true
-          end
+        -- What went away is taken off the page at once, and a small change is not drawn.
+        local us, lastUs = auxUs(aux, rawRange.auxChannelIndex), lastLiveValues[slot]
+        local inRange = Channels.inRange(us, rawRange.range)
+        if (us == nil) ~= (lastUs == nil) or us and math.abs(us - lastUs) >= 15 or inRange ~= lastInRangeStates[slot] then
+          -- Asked for before it is noted: a pass stopped in between compares again, and nothing old stays drawn.
+          if type(ui.runtime.requestRebuild) == "function" then ui.runtime.requestRebuild() end
+          lastLiveValues[slot], lastInRangeStates[slot] = us, inRange
         end
       end
     end
@@ -715,8 +663,10 @@ end
 local lastCheckTime = 0
 function M.wakeup(ctx)
   ensureDeps()
-  if not Reader then return end
+  if not Reader or not Channels then return end
   Reader.wakeup(ui, RECORD, ctx and ctx.requestRebuild)
+  ui.runtime.channels = ui.runtime.channels or Channels.new()
+  Channels.poll(ui.runtime.channels, M.canSave())
 
   local now = nowSeconds()
   if now - lastCheckTime >= 0.15 then
@@ -736,7 +686,7 @@ end
 
 function M.getViewState(requestRebuild, i18n)
   ensureDeps()
-  if not Reader then return "loading", 0 end
+  if not Reader or not Channels then return "loading", 0 end
   if ui.notice then
     return "notice", ui.notice.title, ui.notice.message, function()
       ui.notice = nil
@@ -787,6 +737,7 @@ function M.build(ctx)
     ui.selectedModeIndex,
     function(newVal)
       if not canEdit(visit, read) then return end
+      Channels.turn(ui.runtime.channels) -- first: a pass stopped in between must not compare across the change
       ui.selectedModeIndex = newVal
       buildModesFromRaw()
       if type(ui.runtime.requestRebuild) == "function" then
@@ -855,8 +806,10 @@ function M.build(ctx)
     return
   end
 
+  -- With the model armed the page is drawn once and not asked again: nothing would take the value off it.
+  local aux = not ctx.armed and liveAux() or nil
   for i = 1, #ranges do
-    cursorY = cursorY + appendRangeRow(children, x, cursorY, w, i, ranges[i], i18n)
+    cursorY = cursorY + appendRangeRow(children, x, cursorY, w, i, ranges[i], i18n, aux)
   end
 end
 
@@ -886,6 +839,7 @@ end
 
 
 function M.onClose()
+  if ui.runtime and ui.runtime.channels then Channels.stop(ui.runtime.channels) end
   if Common and type(Common.resetPageState) == "function" then
     Common.resetPageState(ui, {
       resetLoaded = true,
@@ -896,6 +850,7 @@ function M.onClose()
   Common = nil
   ConfirmDialog = nil
   Reader = nil
+  Channels = nil
   t = nil
 end
 
