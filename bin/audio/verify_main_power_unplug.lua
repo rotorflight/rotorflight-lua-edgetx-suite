@@ -181,29 +181,52 @@ do
   check("... and lost below 1.0 V", (ask(Audio, memo, 203, 0.5, { cells = 12, current = 30, armed = true })) == true)
 end
 
+-- The same where the first reading behind the gap is still the last pack's, where the craft is armed by then or its arm
+-- state is not known, and where the pack was taken off, and announced as gone, before the gap.
+for _, case in ipairs({ { "the last pack's voltage first", { 200, 49.2 }, { 200.5, 30.1 } }, { "armed in the gap", { 200, 30.1, true } },
+    { "no arm state", { 200, 30.1, "unknown" } }, { "gone before the gap", { 0.5, 0.5 }, { 200, 30.1 } } }) do
+  local Audio = newAudio(nil)
+  local memo = {}
+  ask(Audio, memo, 0, 49.2, { cells = 12, current = 0 })
+  for i = 2, #case do ask(Audio, memo, case[i][1], case[i][2], { cells = 12, current = 0, armed = case[i][3] }) end
+  -- A reading every half second from here on: a longer pause would be a gap of its own.
+  for i = 0, 6 do ask(Audio, memo, 201 + i / 2, 29.0, { cells = 12, current = 30, armed = true }) end
+  check("a 7S on the count of the 12S before, " .. case[1] .. ": not lost at 23.9 V",
+    (ask(Audio, memo, 204.5, 23.9, { cells = 12, current = 30, armed = true })) == false)
+end
+
 do
   -- The same gap with a pack that its count fits: seen again, and found gone in flight.
   local Audio = newAudio(nil)
   local memo = {}
   ask(Audio, memo, 0, 49.2, { cells = 12, current = 0 })
   ask(Audio, memo, 200, 49.0, { cells = 12, current = 0 })
-  ask(Audio, memo, 201, 35.0, { cells = 12, current = 30, armed = true })
+  for i = 1, 4 do ask(Audio, memo, 200 + i / 2, 48.0, { cells = 12, current = 30, armed = true }) end
+  ask(Audio, memo, 202.5, 35.0, { cells = 12, current = 30, armed = true })
   check("a gap, then a 12S gone in flight, 23.9 V left: lost",
-    (ask(Audio, memo, 202, 23.9, { cells = 12, current = 30, armed = true })) == true)
+    (ask(Audio, memo, 203, 23.9, { cells = 12, current = 30, armed = true })) == true)
 end
 
 do
-  -- Without a gap the test stands, also where the first armed reading is under 3.0 V per cell; and a gap in flight
-  -- ends nothing.
+  -- Without a gap the test stands, also where the first armed reading is under 3.0 V per cell; and a pack that goes in
+  -- a gap in flight is found on the first reading behind it, without an arm state as well.
   local Audio = newAudio(nil)
   local memo = {}
   ask(Audio, memo, 0, 24.0, { cells = 6 })
   ask(Audio, memo, 1, 17.9, { cells = 6, armed = true })
   check("6S under 3.0 V per cell as it is armed, then gone: lost", (ask(Audio, memo, 2, 11.9, { cells = 6, armed = true })) == true)
   memo = {}
+  for _, armed in ipairs({ true, "unknown", "refused" }) do
+    memo = {}
+    ask(Audio, memo, 0, 24.0, { cells = 6, armed = armed })
+    check("gone in a gap in flight, arm state " .. tostring(armed) .. ": lost", (ask(Audio, memo, 5, 11.9, { cells = 6, armed = armed })) == true)
+  end
+  memo = {}
   ask(Audio, memo, 0, 24.0, { cells = 6, current = 30, armed = true })
   ask(Audio, memo, 5, 17.5, { cells = 6, current = 30, armed = true })
-  check("a gap in flight, then gone: lost", (ask(Audio, memo, 6, 11.9, { cells = 6, current = 30, armed = true })) == true)
+  ask(Audio, memo, 5.5, 18.5, { cells = 6, current = 20, armed = true })
+  check("a gap in flight, a low reading, back over 3.0 V per cell, then gone: lost",
+    (ask(Audio, memo, 6, 11.9, { cells = 6, current = 30, armed = true })) == true)
 end
 
 do

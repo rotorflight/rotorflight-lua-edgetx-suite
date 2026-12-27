@@ -580,7 +580,8 @@ scenario("the verdict stopped", function(is)
           n = n + 1
           if n == again then cut = true; error("CPU limit", 0) end
         end, "", 1)
-        coroutine.resume(flight)
+        local ran = coroutine.resume(flight)
+        if not ran and not cut then left = left + 1 end
         if Audio.packNotFull(flying, copy, {}) ~= nil or Audio.packVerdict(copy) ~= nil then left = left + 1 end
         if not cut then break end
       end

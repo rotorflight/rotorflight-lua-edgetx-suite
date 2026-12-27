@@ -1600,6 +1600,9 @@ local MAIN_POWER = {
   -- longer. A pack lost in the air falls through the voltage tests within about a second anyway.
   CONFIRM_SECONDS_ARMED = 2.0,
   STALL_SECONDS = 2.0,
+  -- How long after a gap in the readings the pack is not taken for the one before it (Audio.mainPowerLost): until its
+  -- first reading is there. No longer, since a pack lost in that time falls through the same voltages.
+  RECHECK_SECONDS = 2.0,
   RETURN_VOLTS = 1.0,
 }
 
@@ -1744,30 +1747,34 @@ function Audio.mainPowerLost(state, memo)
   -- After a gap in the questions (the tool's audio poll skipped, a silent flight controller) the
   -- readings in between were never seen, so a fall that began before it is not carried across:
   -- the stretch starts again from this reading. A confirmed loss stands.
-  -- On the ground the pack can have been changed in it, for one with fewer cells than the count still in use, which
-  -- would read as gone in flight: that count has to be seen again. A pack it fits is, right below.
-  local armed = mainPowerArmState(state)
-  if mp.evalAt ~= nil and (now - mp.evalAt) >= MAIN_POWER.STALL_SECONDS and not mp.unplugged then
-    mp.anchorV = nil
-    if armed ~= true and not mp.lost then mp.cellPackSeen = false end
+  if mp.evalAt ~= nil and (now - mp.evalAt) >= MAIN_POWER.STALL_SECONDS then
+    if not mp.unplugged then mp.anchorV = nil end
+    mp.recheckUntil = now + MAIN_POWER.RECHECK_SECONDS
   end
   mp.evalAt = now
   mp.evalV = voltage
 
   local cells = flightPackCells(state, sessionBatteryConfig())
   if cells ~= mp.cells then
-    mp.cells = cells
+    -- In this order: a count that is gone with the pack still seen would raise below.
     mp.cellPackSeen = false
+    mp.cells = cells
   end
   if voltage > MAIN_POWER_LOST_VOLTS then memo.packVoltageSeen = true end
-  if cells and voltage >= cells * MAIN_POWER.CELL_SEEN_VOLTS then mp.cellPackSeen = true end
+  if cells and voltage >= cells * MAIN_POWER.CELL_SEEN_VOLTS then
+    mp.cellPackSeen = true
+  elseif cells and mp.recheckUntil and now < mp.recheckUntil and voltage > cells * MAIN_POWER.CELL_VOLTS then
+    -- Too low for the count in use and no pack gone: in the gap it can have been changed for one with fewer cells,
+    -- which would read as gone in flight. The first reading can still be the last pack's, so not on that one alone.
+    mp.cellPackSeen = false
+  end
 
   -- A current that no longer arrives says nothing about the load now. Without this a reading frozen
   -- near 0 A while the voltage still arrives made a sag in flight look like a pack taken off.
   local current = tonumber(state.current)
   -- A loss already confirmed stands: a pack that is really gone takes the ESC's telemetry with it.
   if state.currentStopped == true then current = nil end
-  mainPowerFall(mp, voltage, current, now, armed)
+  mainPowerFall(mp, voltage, current, now, mainPowerArmState(state))
 
   local lost, falling, reason = false, false, nil
   local bec = tonumber(state.bec_voltage or state.becVoltage)

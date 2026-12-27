@@ -705,20 +705,23 @@ do
   w.silent = true
   for _ = 1, 10 do pass(widget, false) hear(ears, widget, false) end
   ears.state.current = 20
+  -- Only these ears are to speak: the dashboard's own share the pause between two alerts.
+  widget.preferences.audio_events = widget.preferences.audio_events or {}
+  widget.preferences.audio_events.voltage_alert = false
   local lost, held, spoken
   for _ = 1, 40 do pass(widget, true) hear(ears, widget, true) end
   while w.cv > 7 * 320 do
     w.cv = w.cv - 1
-    -- Under 2.0 V for each of the 12 cells.
-    if w.cv == 2380 then _G.__rfsuiteLastLowVoltageAt = nil end
     pass(widget, true)
+    local before = ears.audioState.lastAlertAt and ears.audioState.lastAlertAt.voltage
     hear(ears, widget, true)
-    if w.cv < 2380 and (tonumber(_G.__rfsuiteLastLowVoltageAt) or 0) > 0 then spoken = spoken or w.cv end
+    -- Under 2.0 V for each of 12 cells.
+    if w.cv < 2380 and ears.audioState.lastAlertAt.voltage ~= before then spoken = spoken or w.cv end
     lost, held = lost or ears.audioState.mainPower.lost, held or ears.audioState.batteryWarningsHeld
   end
   check(widget.state.batteryCellCount == 12, "7S on the count of a 12S: flown on it (control)", widget.state.batteryCellCount)
   check(not lost and not held, "7S on the count of a 12S: not taken for gone in flight", tostring(lost) .. ", held " .. tostring(held))
-  check(spoken ~= nil, "7S on the count of a 12S: the low-voltage alert goes on", spoken)
+  check(spoken ~= nil, "7S on the count of a 12S: the low-voltage alert is not held back", spoken)
   w.cv = 50
   for _ = 1, 5 do pass(widget, true) hear(ears, widget, true) end
   check(ears.audioState.mainPower.lost == true, "7S on the count of a 12S: gone is still found (control)", ears.audioState.mainPower.lost)
