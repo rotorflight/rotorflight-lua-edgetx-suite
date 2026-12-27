@@ -6,7 +6,7 @@
 --   Channels.poll(live, allowed)                -- once a pass, from the page's wakeup; `allowed`: the page has its values,
 --                                               -- and neither a read nor a save of it is under way
 --   local aux = Channels.aux(live)              -- aux[1] is AUX 1, in microseconds; nil while there is no value to go by
---   local watch = Channels.watch(live)          -- AUTO is picked; the next question goes out at once
+--   local watch = Channels.watch(live)          -- AUTO is picked; the next question goes out soon
 --   Channels.moved(live, watch, aux)            -- the AUX channel that moved since, counted from 0, or nil
 --   Channels.turn(live)                         -- another range or mode is shown from here on
 --   Channels.inRange(us, range)
@@ -106,8 +106,8 @@ function M.poll(live, allowed)
   queue:add(message)
 end
 
---- AUTO is picked, and somebody waits for a switch to move: not held up by a pause, also not by the one behind an answer
---- that is still out.
+--- AUTO is picked, and somebody waits for a switch to move: not held up by the long pause of the opening. With an answer
+--- still out the next question follows it after the short one.
 function M.watch(live)
   if not live then return { since = 0 } end
   live.opened, live.nextAt = true, nil
