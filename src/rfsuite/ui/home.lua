@@ -4654,7 +4654,7 @@ function M.run(event, touchState)
         if now - state.closeReleaseSince > CLOSE_HOLD_TICKS then
           state.closeReleaseSince = now
           state.closeReleaseCut = state.closeReleaseCut and "over" or "cut"
-          logToFile(state.closeReleaseCut == "over" and "Closing without it being taken back." or "Closing ends the save first.")
+          if state.closeReleaseCut == "over" then logToFile("Closing waits no longer for it.") end
           pcall(SavePipeline.cutShort)
         end
         pcall(MspRuntime.tick)

@@ -50,8 +50,9 @@ controller's slots (*Active ranges*), and whether there are unsaved changes.
   without a notice where the radio was switched off in the middle of the save, and where the tool was closed and could not
   take the block back within a few seconds. Closed behind many changed ranges on a slow link, the tool ends the save first.
 - A block that stood before the save is not taken back, as it cannot be told whose it is: the Configurator's on a cable, or
-  that of a setup assistant which was cut off. The model then stays blocked after the save, also once the Configurator is
-  disconnected, until its battery is reconnected. The notice says that it may.
+  that of a setup assistant which was cut off. The model then stays blocked after the save, also once the Configurator has let
+  go, until the flight controller restarts: reconnect the battery, with the USB cable unplugged too. The notice says that the
+  model may stay blocked.
 - The flight controller has no single command for "block arming unless armed". A switch moved to ARM in the moment between
   its answer and the block arms the model, and the block disarms it at once.
 - Ranges set with an earlier version while an output was reversed, or its end points were changed, can hold the wrong
