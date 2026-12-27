@@ -78,6 +78,7 @@ local function newWorld()
       local text = assert(bytes(SRC .. mutation[1]))
       local first, last = string.find(text, mutation[2], 1, true)
       assert(first and not string.find(text, mutation[2], last + 1, true), "anchor not found exactly once: " .. mutation[2])
+      mutation.applied = true
       return assert(load(string.sub(text, 1, first - 1) .. mutation[3] .. string.sub(text, last + 1), "@" .. path))
     end
     return plainLoad(path, mode)
@@ -450,7 +451,7 @@ if selfTest then
     { "settings", "the settings module without the argument", "app/pages/settings/dashboard/settings/page.lua",
       "local loadedOk, loaded = pcall(chunk, suite)", "local loadedOk, loaded = pcall(chunk)" },
     { "settings", "a phase page without the argument", "app/pages/settings/dashboard/fields_form.lua",
-      'pcall(chunk, loadModule("widgets/dashboard/theme_api.lua").of(folder))', "pcall(chunk)" },
+      'pcall(chunk, ThemeApi.of(folder))', "pcall(chunk)" },
     { "module", "a suite made for every holder", API, "    modules[folder] = suite\n", "" },
     { "dashboard", "the suite itself kept", RUNTIME, "      modules[path] = nil\n      -- Only the global", "      if slash < #path then modules[path] = nil end\n      -- Only the global" },
     { "settings", "the folder of the settings file taken for the theme's", API, 'string.sub(path, 1, (string.find(path, "/", #base + 1, true)))', 'string.match(path, "^(.*/)")' },
@@ -477,9 +478,10 @@ if selfTest then
   for _, m in ipairs(MUTATIONS) do
     failures, mutation = 0, { m[3], m[4], m[5] }
     local ok = pcall(GROUPS[m[1]])
-    local caught = failures > 0
+    -- A change whose text is not in the file any more is none: the error it raises could pass for a caught one.
+    local caught = failures > 0 and mutation.applied == true
     if not caught then missed = missed + 1 end
-    print((caught and "caught " or "MISSED ") .. m[2] .. (ok and "" or " (raised)"))
+    print((caught and "caught " or "MISSED ") .. m[2] .. (mutation.applied and "" or " (not applied)") .. (ok and "" or " (raised)"))
   end
   Stubs.releaseCard()
   print(string.format("theme suite self-test: %d changes, %d missed", #MUTATIONS, missed))
