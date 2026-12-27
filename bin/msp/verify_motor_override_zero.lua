@@ -393,6 +393,34 @@ for _, stands in ipairs({ 5, 10, 12, 50 }) do
   w.restore()
 end
 
+-- The same with a radio that takes one frame in a pass, the question coming up in each pass of a refresh: the rest of a value that
+-- stands half sent must not go out behind the No either.
+do
+  local halves = 0
+  for lead = 0, 7 do
+    start(1, 0)
+    throttle(20)
+    w.oneFrame = true
+    run(2 * SECOND + lead)
+    if w.queue.common.txPending() then halves = halves + 1 end
+    w.confirm = nil
+    find(w.page.build, "requestOverride")(nil, false, ui.runtime.readToken)
+    for _ = 1, 3 * SECOND do
+      w.cycle = w.cycle + 1
+      Stubs.tick()
+    end
+    w.confirm.cancel()
+    from = w.cycle
+    run(2 * SECOND)
+    local list, value = writes(from), false
+    for _, e in ipairs(list) do value = value or e.value ~= 0 end
+    check(#list > 0 and not value and ui.percent[0] == 0, string.format("one frame a pass, the question %d passes later, No: at 0 %%", lead),
+      ui.percent[0] .. " %; " .. told(list, from))
+    w.restore()
+  end
+  check(halves > 0, "a write stood half sent as the question came up", halves)
+end
+
 -- The throttle is turned while a write stands half sent: the motor goes on being refreshed, and the last value is the one that stays.
 for _, every in ipairs({ 1, 2, 3, 5 }) do
   start(1, 0)

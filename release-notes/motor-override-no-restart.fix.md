@@ -1,1 +1,1 @@
-- **A motor under override does not start again by itself after a dialog (`setup/esc_motors/motor_override`)**
+- **A motor under override that has stopped behind a dialog does not start again by itself (`setup/esc_motors/motor_override`)**
