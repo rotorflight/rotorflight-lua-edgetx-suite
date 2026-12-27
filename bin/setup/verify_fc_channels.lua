@@ -413,11 +413,12 @@ for _, case in ipairs({ { "Modes", 1 }, { "Adjustments, enable channel", 1 }, { 
         if h.wanted then h.build() end
       end
     end
-    do
+    for _, wait in ipairs({ 0, 10 }) do
       -- A question is out as AUTO is picked, and its answer is of the time before: the switch was moved in between.
+      local label = label .. ", picked " .. wait .. " ticks behind the question"
       local h = opened()
       equal(askedNow(h), true, label .. ": a question is out (control)")
-      World.setTicks(getTime() + 10)
+      World.setTicks(getTime() + wait)
       h.pick("AUTO", n)
       h.answer()
       h.stands(9, 1024, 2000)
@@ -439,13 +440,15 @@ for _, case in ipairs({ { "Modes", 1 }, { "Adjustments, enable channel", 1 }, { 
       h.stands(9, 1024, 2000); passes(h, 300)
       equal(h.shown(n), "AUX 4", label .. ": behind it the moved switch is taken")
     end
-    do
-      -- No gap: a switch was moved for the other range.
+    for _, stay in ipairs({ 0, 30, 100, 300 }) do
+      -- No gap: a switch was moved for the other range, however short that was shown.
+      local label = label .. ", the other one shown for " .. stay
       local h = opened()
+      look(h, 2); look(h, 1) -- Adjustments reads a range as it is shown first
       h.pick("AUTO", n); passes(h, 300)
-      look(h, 2); passes(h, 300)
-      h.stands(10, 1024, 2000); passes(h, 300)
-      look(h, 1); passes(h, 300)
+      h.combo(modes and "Mode" or "Range", 2, true); passes(h, stay)
+      h.stands(10, 1024, 2000); passes(h, stay)
+      h.combo(modes and "Mode" or "Range", 1, true); passes(h, 300)
       equal(h.shown(n), "AUTO", label .. ": a switch moved while another range is shown is not taken")
       h.stands(9, 1024, 2000); passes(h, 300)
       equal(h.shown(n), "AUX 4", label .. ": the one moved in front of it is")
