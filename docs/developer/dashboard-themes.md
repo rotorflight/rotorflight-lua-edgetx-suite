@@ -178,12 +178,14 @@ one.
 
 **A flight that goes on over a lost link keeps the latch.** The flight controller is asked who it
 is only once the model is disarmed, so after a loss in flight the reconnect edge comes with the
-landing. Where the link came back with the model still armed (`MspRuntime.flightWentOn()`), that
-edge does not reset the session: the summary, the theme and the battery pick stay those of the flight
-that has just ended. The version is read before the id; a load of the summary's module that falls due
-between the two waits for the id. An id of another flight controller, or a read that ends without one,
-starts the session afresh then. A link that goes while the id is still owed leaves the summary standing, as
-after any flight; whatever connects next is a new session.
+landing. Where the link came back with the model still armed and the flight controller's id had been
+read before the loss (`MspRuntime.flightWentOn()`), that edge does not reset the session: the summary,
+the theme and the battery pick stay those of the flight that has just ended. Without an id from before
+the loss there is nothing to compare, and the landing starts the session afresh. The version is read
+before the id; a load of the summary's module that falls due between the two waits for the id. An id of
+another flight controller, or a read that ends without one, starts the session afresh then. A link that
+goes while the id is still owed leaves the summary standing, as after any flight; whatever connects next
+is a new session.
 
 **The postflight module waits for the disarm's event tasks, up to three seconds.** The disarm
 starts the `ondisarm` tasks (`tasks/events/ondisarm/manifest.lua`: the flight record, the flight

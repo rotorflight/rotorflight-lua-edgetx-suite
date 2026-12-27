@@ -278,9 +278,10 @@ craft that turns out to have disarmed in the gap ends the flight with no line in
 as there is no honest end to it, and a session begins as above. So does a link after which no arm
 reading arrives within 5 s; the arm edge then opens a fresh record if the craft is armed.
 
-The dashboard follows the same rule: where the flight went on, the landing brings its post-flight
-page and not the page of a new connection, unless the flight controller then turns out to be another one
-or gives no id.
+The dashboard follows the same rule, but it also needs the flight controller's id from before the loss:
+where the flight went on, the landing brings its post-flight page and not the page of a new connection.
+If the id had not been read before the loss, or the flight controller then turns out to be another one or
+gives no id, the landing begins a new session on the dashboard.
 
 The readings the statistics are taken from are dropped at the same moment. Within a session a
 sensor that answers nothing in a pass leaves its previous reading standing; across a new connection
