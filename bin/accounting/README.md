@@ -248,8 +248,9 @@ checks nothing, and leaves `--check` byte-identical. The run takes under a minut
   `pass.startup.worst` +41, the other three +13 each. Read the rows as
   *suite + instrument*, and the way to take the instrument out is the third report in the
   pull request.
-- **One card per run, not one per machine.** The card is claimed with `mkdir` as the test,
-  so two runs on one machine cannot share it -- running master and a branch side by side is
+- **One card per run, not one per machine.** The card carries a name of the run's own
+  (`os.tmpname()`), so two runs on one machine do not share it -- `mkdir` alone does not
+  promise that on every system. Running master and a branch side by side is
   the case that would otherwise have one run's startup empty land in the middle of the
   other's measurement. The name is given back on every way out, including the green path that
   ends the file rather than exiting.
