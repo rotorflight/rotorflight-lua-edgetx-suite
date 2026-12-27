@@ -151,6 +151,10 @@ _G.loadScript = function(path)
   return assert(loadfile(mapped, "t"))
 end
 
+-- Before a theme's file is run: what the widget hands it (widgets/dashboard/theme_api.lua), the
+-- real one, for the theme as the card would hold it.
+local themeSuite, scheme, units
+
 local loaded = {}
 _G.rfsuite = {
   paths = dofile(ROOT .. "/src/rfsuite/lib/paths.lua"),
@@ -166,6 +170,14 @@ _G.rfsuite = {
   end,
 }
 
+do
+  local shipped = string.match(folder, "([^/\\]+)[/\\][^/\\]+$") == "themes"
+  local base = shipped and (SRC_PREFIX .. "widgets/dashboard/themes/") or USER_PREFIX
+  local ThemeApi = assert(loadfile(ROOT .. "/src/rfsuite/widgets/dashboard/theme_api.lua", "t"))()
+  themeSuite = ThemeApi.of(base .. folderName .. "/")
+  scheme, units = ThemeApi.choices(nil)
+end
+
 -- ---------------------------------------------------------------------------
 -- The fixture: the state a phase build is handed
 -- ---------------------------------------------------------------------------
@@ -180,7 +192,7 @@ local function makeState(phase)
     governor = 4, profile = 1, rateProfile = 2, batteryProfile = 1, flights = 137,
     totalFlightSeconds = 48231, flightSeconds = 245, altitude = 12.5, armDisableFlags = 0,
     batteryCellCount = 6,
-    themeConfig = { v_min = 18.0, v_max = 25.2 },
+    themeConfig = { v_min = 18.0, v_max = 25.2 }, scheme = scheme, units = units,
     flight = { flights = 137, armed = armed, seconds = 245, lastSeconds = 301, current = {}, last = {} },
     batteryPick = { loaded = true, pending = false, candidates = {}, dismissed = false },
   }
@@ -559,7 +571,7 @@ for _, view in ipairs(themeViews) do
   local label = "view '" .. view.id .. "' (" .. view.module .. ")"
   local chunk = loadfile(folder .. "/" .. view.module, "t")
   local okMod, module = false, nil
-  if chunk then okMod, module = pcall(chunk) end
+  if chunk then okMod, module = pcall(chunk, themeSuite) end
   if not okMod or type(module) ~= "table" or type(module.build) ~= "function" then
     red(label .. ": the module does not load, or has no build() (" .. tostring(module) .. ")")
   else
@@ -647,7 +659,7 @@ for _, file in ipairs(order) do
   local label = file .. " [" .. table.concat(modules[file].phases, ", ") .. "]"
   local chunk = loadfile(folder .. "/" .. file, "t")
   local okMod, theme = false, nil
-  if chunk then okMod, theme = pcall(chunk) end
+  if chunk then okMod, theme = pcall(chunk, themeSuite) end
   if not okMod or type(theme) ~= "table" then
     red(label .. ": the module does not load (" .. tostring(theme) .. ")")
   elseif type(theme.build) ~= "function" then
