@@ -182,7 +182,7 @@ do
 end
 
 -- The same where the first reading behind the gap is still the last pack's, where the craft is armed by then or its arm
--- state is not known, and where the pack was taken off, and announced as gone, before the gap.
+-- state is not known, and where the pack was taken off, and found gone, before the gap.
 for _, case in ipairs({ { "the last pack's voltage first", { 200, 49.2 }, { 200.5, 30.1 } }, { "armed in the gap", { 200, 30.1, true } },
     { "no arm state", { 200, 30.1, "unknown" } }, { "gone before the gap", { 0.5, 0.5 }, { 200, 30.1 } } }) do
   local Audio = newAudio(nil)
