@@ -183,8 +183,9 @@ tick would read (ticks half a second or more apart) the read steps aside for it 
 armed, it runs beside the read rather than wait without end. No
 scene is queued in between. A phase change within one theme loads in one tick, too. A reload that
 falls due in the tick that reads the telemetry, or, not carried before, in one that took in an MSP
-answer, is carried to the next tick; it is carried at most twice, and once more by the answer with the
-flight controller's id, which brings the model's preferences and a theme of its own in. On the ground a reload carried off a read has the next read
+answer, is carried to the next tick; it is carried at most twice. The answer with the flight controller's
+id, which brings the model's preferences and a theme of its own in, carries it once more and lets the read
+behind it do so again, so four times is the most. On the ground a reload carried off a read has the next read
 step aside for it, unless that read was put off in the tick before already; then, and armed, the two can
 still share a call where ticks come further apart than the telemetry read.
 Together these keep the largest pieces of a theme switch in widget calls of their own wherever

@@ -155,9 +155,13 @@ local function newWorld(gap)
   local process = Audio.process
   Audio.process = function(owner, ...)
     world.audio = world.audio + 1
-    if widget.state.armed == true and world.armHeard == nil then world.armHeard = world.call end
-    if widget.state.armed ~= true and world.armHeard ~= nil and world.disarmHeard == nil then world.disarmHeard = world.call end
-    return process(owner, ...)
+    local r = process(owner, ...)
+    -- Taken by the engine, not only handed to it: behind its own throttle and cooldown it notes the flags it has dealt with.
+    local values = widget.audioState and widget.audioState.lastValues
+    local flags = type(values) == "table" and values.arming_flags or nil
+    if flags == 1 and world.armHeard == nil then world.armHeard = world.call end
+    if flags == 0 and world.armHeard ~= nil and world.disarmHeard == nil then world.disarmHeard = world.call end
+    return r
   end
   world.gap, world.call = gap, 0
   return world
