@@ -4645,7 +4645,9 @@ function M.run(event, touchState)
         end
       elseif not state.hosted and SavePipeline and SavePipeline.owesRelease() and state.closeReleaseCut ~= "over" then
         -- What a save has to take back, the block against arming, nobody takes back once the tool's queue is gone. A save that
-        -- is not through by then is ended first, and the release gets as long again.
+        -- is not through after CLOSE_HOLD_TICKS is ended first, and the release then gets CLOSE_HOLD_TICKS too. That is less than
+        -- the save pipeline goes on trying for (RELEASE_TIMEOUT_SECONDS): on a lost link the tool closes and the block can stay,
+        -- until the flight controller restarts.
         local now = getTime and getTime() or 0
         if not state.closeReleaseSince then
           state.closeReleaseSince = now

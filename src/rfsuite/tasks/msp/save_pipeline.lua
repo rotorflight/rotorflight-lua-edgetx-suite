@@ -1189,6 +1189,9 @@ queueWrite = function(run, index, step, payload)
       end
       if reason == "withheld" and lateIdentity(run) then
         finish("failed", { step = step.label or tostring(step.command), reason = "read_required" })
+      elseif given.tooOld then
+        logf("warn", "check too old for its write page=%s step=%d", tostring(run.desc.pageId), index)
+        finish("failed", { step = step.label or tostring(step.command), reason = "fc_unanswered" })
       else
         fail(step.label or tostring(step.command))
       end
@@ -1214,7 +1217,9 @@ queueWrite = function(run, index, step, payload)
   if step.check and step.check.within then
     local current, askedAt = whileCurrent(run), run.checkedAt
     msg.sendIf = function(given)
-      return current(given) and askedAt ~= nil and nowSeconds() - askedAt <= step.check.within
+      if not current(given) then return false end
+      given.tooOld = askedAt == nil or nowSeconds() - askedAt > step.check.within
+      return not given.tooOld
     end
   end
   -- Before it is handed over: from here on it may be out.
@@ -1247,11 +1252,14 @@ queueCheck = function(run, index, step, payload, queue)
       if not isCurrent(run, msg) then return end
       local ok, holds = pcall(check.holds, buf)
       if not ok and isCpuLimitError(holds) then error(holds, 0) end
-      -- Sent again, the question is older than its answer: asked anew, twice at most.
-      if ok and holds == true and check.within and (run.staleAnswers or 0) < 2
-        and nowSeconds() - (msg.__sentAt or nowSeconds()) > check.within then
+      -- Sent again, the question is older than its answer: asked anew, twice at most. Behind the third the save ends here,
+      -- as its write would not go out on an answer that old.
+      if ok and holds == true and check.within and nowSeconds() - (msg.__sentAt or nowSeconds()) > check.within then
         run.staleAnswers = (run.staleAnswers or 0) + 1
-        return queueCheck(run, index, step, payload, queue)
+        if run.staleAnswers <= 2 then return queueCheck(run, index, step, payload, queue) end
+        logf("warn", "check answered too late page=%s step=%d", tostring(run.desc.pageId), index)
+        finish("failed", { step = label, check = "unanswered", reason = "fc_unanswered" })
+        return
       end
       if ok and holds == true then
         logf("trace", "check held page=%s step=%d", tostring(run.desc.pageId), index)

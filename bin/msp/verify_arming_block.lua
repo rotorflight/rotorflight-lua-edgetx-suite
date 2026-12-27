@@ -208,6 +208,7 @@ do
   local result = outcome()
   check(result and not result.saved and not result.sentAny and not string.find(got("A", from, { [RANGE] = true }), "35", 1, true)
     and got("A", from, { [BLOCK] = true }) == "", "an old answer: the block is not sent on it", got("A", from, WRITES))
+  check(result and result.reason == "fc_unanswered", "an old answer: the notice says why", result and result.reason)
 end
 do
   -- The first answer to "disarmed?" is lost: asked anew, as the one to a question sent again would be too old.
@@ -217,6 +218,35 @@ do
   local result = outcome()
   check(result and result.saved and not told(result) and got("A", from, WRITES) == "99 35 35 250 99", "the first look lost: saved", got("A", from, WRITES))
   free("the first look lost")
+end
+do
+  -- Each answer to "disarmed?" takes 2.5 s: given up behind the third, before anything has gone out, and the notice says why.
+  local from = ready()
+  local push, reply, add = Stubs.pushFrame, FC.dynamicReply, w.queue.add
+  local asked, slow, held = 0, false, {}
+  w.queue.add = function(self, msg, inFront)
+    if msg.client == "save:setup_controls_modes" and msg.command == STATUS then asked = asked + 1; msg.timeout = 5 end
+    return add(self, msg, inFront)
+  end
+  FC.dynamicReply = function(cmd, data)
+    local mine = w.queue.currentMessage
+    slow = cmd == STATUS and mine ~= nil and mine.client == "save:setup_controls_modes"
+    return reply(cmd, data)
+  end
+  Stubs.pushFrame = function(frameType, data)
+    if frameType == 0x7B and slow then held[#held + 1] = { at = w.cycle + 25, data = data } return end
+    return push(frameType, data)
+  end
+  w.watchLink = function()
+    while held[1] and held[1].at <= w.cycle do push(0x7B, table.remove(held, 1).data) end
+    boardPass()
+  end
+  save()
+  local result = outcome()
+  Stubs.pushFrame = push
+  check(asked == 3 and result and not result.saved and not result.sentAny and not told(result) and got("A", from, WRITES) == "",
+    "every look answered too late: nothing sent", asked .. " " .. got("A", from, WRITES))
+  check(result and result.reason == "fc_unanswered", "every look answered too late: the notice says why", result and result.reason)
 end
 do
   -- The block never went out, as it was withheld at its send: nothing is owed, and nothing said of a block.
