@@ -235,22 +235,23 @@ function M.resolve(sensed, voltage, held, source, armed)
   local session = _G.rfsuite and _G.rfsuite.session or nil
   local config = session and (session.batteryConfig or session.battery_config) or nil
   sensed = type(sensed) == "number" and sensed > 0 and math.floor(sensed + 0.5) or nil
-  if sensed and sensed ~= 1 and (type(voltage) ~= "number" or possible(sensed, voltage, config)) then
-    if session then
-      session.boardCellsWanted = nil
-      noteSensed(session, type(voltage) ~= "number" or packThere(voltage, config))
-    end
-    return sensed, "sensor"
-  end
-  if type(voltage) ~= "number" then return held, source end
-
-  local there = packThere(voltage, config)
+  local measured = type(voltage) == "number"
+  local there = not measured or packThere(voltage, config)
   if not there and not armed and session then
-    -- The pack is off, and the next one may have another count.
+    -- The pack is off, and the next one may have another count. Also where the sensor still gives the last one's.
     session.cellsSensedAt = nil
     session.boardCells = nil
     session.boardCellsWanted = nil
   end
+  if sensed and sensed ~= 1 and (not measured or possible(sensed, voltage, config)) then
+    if session then
+      session.boardCellsWanted = nil
+      noteSensed(session, there)
+    end
+    return sensed, "sensor"
+  end
+  if not measured then return held, source end
+
   if sensed == 1 then
     if session then noteSensed(session, there) end
     if voltage <= 2 * NO_PACK_VOLTS then

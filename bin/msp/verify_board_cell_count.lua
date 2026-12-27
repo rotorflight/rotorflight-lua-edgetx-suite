@@ -650,6 +650,74 @@ do
       session.boardCellsWanted)
   end
 end
+-- The flight controller's count goes with its pack also where the sensor still gives the last one while the voltage reads
+-- none: not used for the next pack, a 6S that 8 cells could be as well, while the sensor is silent.
+do
+  local PackCells = assert(loadfile(ROOT .. "/src/rfsuite/lib/pack_cells.lua"))()
+  for _, armed in ipairs({ false, true }) do
+    local session = { boardCells = 8, battery_config = { batteryCellCount = 0, vbatmaxcellvoltage = 430 } }
+    _G.rfsuite = { session = session }
+    local count, source = PackCells.resolve(8, 33.6, 8, "board", armed)
+    check(session.boardCells == 8, "sensor behind the pack: 8 before (control)", session.boardCells)
+    count, source = PackCells.resolve(8, 0, count, source, armed)
+    check(session.boardCells == (armed and 8 or nil), "sensor behind the pack, " .. (armed and "in flight: kept" or "on the ground: forgotten"),
+      session.boardCells)
+    if not armed then
+      count, source = PackCells.resolve(nil, 24.6, count, source, armed)
+      check(source ~= "board" and session.boardCellsWanted == true, "sensor behind the pack: the next one is asked for", source)
+    end
+  end
+end
+-- The file that finds the count does not load as the widget starts: asked for again, so the count and its alert come.
+do
+  newWorld({})
+  local load, print, tries, broken = _G.loadScript, _G.print, 0, true
+  _G.loadScript = function(path, ...)
+    if string.find(path, "lib/pack_cells", 1, true) and broken then
+      tries = tries + 1
+      return nil, "not enough memory"
+    end
+    return load(path, ...)
+  end
+  _G.print = function() end
+  local widget = newWidget()
+  w.cv = 6 * 390
+  passes(50, widget, false)
+  local before = tonumber(widget.state.batteryCellCount) or 0
+  broken = false
+  passes(400, widget, false)
+  _G.loadScript, _G.print = load, print
+  check(tries > 0 and before == 0, "a count finder that does not load: no count (control)", tries .. " tries, " .. before)
+  check(widget.state.batteryCellCount == 6 and widget.state.batteryCellSource == "board", "a count finder that does not load: the count comes once it does",
+    tostring(widget.state.batteryCellCount) .. " " .. tostring(widget.state.batteryCellSource))
+end
+-- A pack of fewer cells plugged in while no pass ran, as behind a tool from the radio's menu, and flown on the last
+-- one's count: it does not read as gone, so the low-voltage alert is not held back.
+do
+  newWorld({})
+  local widget, ears = newWidget(), newEars()
+  ears.preferences.audio_events.main_power_lost = true
+  ears.state.bec_voltage, ears.state.current, ears.state.armedTaken = 8.0, 0, true
+  w.cv = 12 * 410
+  for _ = 1, 400 do pass(widget, false) hear(ears, widget, false) end
+  w.cv, w.count = 7 * 430, 7
+  w.silent = true
+  for _ = 1, 10 do pass(widget, false) hear(ears, widget, false) end
+  ears.state.current = 20
+  local lost, held
+  for _ = 1, 40 do pass(widget, true) hear(ears, widget, true) end
+  while w.cv > 7 * 320 do
+    w.cv = w.cv - 1
+    pass(widget, true)
+    hear(ears, widget, true)
+    lost, held = lost or ears.audioState.mainPower.lost, held or ears.audioState.batteryWarningsHeld
+  end
+  check(widget.state.batteryCellCount == 12, "7S on the count of a 12S: flown on it (control)", widget.state.batteryCellCount)
+  check(not lost and not held, "7S on the count of a 12S: not taken for gone in flight", tostring(lost) .. ", held " .. tostring(held))
+  w.cv = 50
+  for _ = 1, 5 do pass(widget, true) hear(ears, widget, true) end
+  check(ears.audioState.mainPower.lost == true, "7S on the count of a 12S: gone is still found (control)", ears.audioState.mainPower.lost)
+end
 -- Another flight controller on the same link: the count of the first one's pack goes with its session.
 do
   newWorld({})

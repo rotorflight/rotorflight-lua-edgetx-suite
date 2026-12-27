@@ -1413,6 +1413,8 @@ function Audio.packNotFull(state, memo, events)
   local session = _G.rfsuite and _G.rfsuite.session
   if state and state.armed == true or session and session.armedOnLink then
     memo.packJudged = true
+    -- A verdict that the instruction limit stopped halfway is none.
+    memo.packNotFull = nil
     memo.seedPackCheck = nil
     return nil
   end
@@ -1753,6 +1755,11 @@ function Audio.mainPowerLost(state, memo)
     mp.cells = cells
     mp.cellPackSeen = false
   end
+  -- Seen anew with each arming: a pack changed on the ground while nothing here ran can have fewer cells than the
+  -- count still in use, and would read as gone in flight. A pack that count fits is seen again right below.
+  local armed = mainPowerArmState(state)
+  if armed == true and mp.armedLast == false then mp.cellPackSeen = false end
+  if armed ~= nil then mp.armedLast = armed end
   if voltage > MAIN_POWER_LOST_VOLTS then memo.packVoltageSeen = true end
   if cells and voltage >= cells * MAIN_POWER.CELL_SEEN_VOLTS then mp.cellPackSeen = true end
 
@@ -1761,7 +1768,7 @@ function Audio.mainPowerLost(state, memo)
   local current = tonumber(state.current)
   -- A loss already confirmed stands: a pack that is really gone takes the ESC's telemetry with it.
   if state.currentStopped == true then current = nil end
-  mainPowerFall(mp, voltage, current, now, mainPowerArmState(state))
+  mainPowerFall(mp, voltage, current, now, armed)
 
   local lost, falling, reason = false, false, nil
   local bec = tonumber(state.bec_voltage or state.becVoltage)

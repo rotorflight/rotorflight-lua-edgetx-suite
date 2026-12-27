@@ -40,9 +40,9 @@ end
 
 local apiFiles = {}
 do
-  local pipe = assert(io.popen("ls -1 " .. API_DIR))
+  local pipe = assert(io.popen('ls -1 "' .. API_DIR .. '"'))
   for name in pipe:lines() do if string.match(name, "%.lua$") then apiFiles[#apiFiles + 1] = name end end
-  pipe:close()
+  assert(pipe:close() and #apiFiles > 0, "no API modules under " .. API_DIR)
   table.sort(apiFiles)
 end
 
@@ -438,28 +438,32 @@ end)
 
 -- It reads 0 for one reading, again and again, before the count has stood for its two seconds. `step` is the time
 -- between two passes in hundredths of a second. The dashboard does not read its telemetry on every pass, so a
--- silence lasts until it has been read, and is counted then.
+-- silence lasts until it has been read, and is counted then. The second result counts the readings with a count.
 local function silentReading(world, begins)
-  local board, silent, readAt, count = world.board, false, nil, 0
+  local board, silent, readAt, count, heard, lastAt = world.board, false, nil, 0, 0, nil
   world.board = function()
     local at = world.w and world.w._lastTelemetryReadAt
+    if at ~= lastAt and not silent then heard = heard + 1 end
+    lastAt = at
     if silent and at ~= readAt then silent, count = false, count + 1 end
     if not silent and begins() then silent, readAt = true, at end
     board()
     if silent then Stubs.sensors["Cel#"] = 0 end
   end
-  return function() return count end
+  return function() return count, heard end
 end
 local function spaced(world, step, passes, each)
   local tick, clock = Stubs.tick, _G.getTime
   local now = clock()
   _G.getTime = function() return now end
   Stubs.tick = function(...) now = now + step return tick(...) end
-  local history = {}
+  local history, last = {}, ""
   for i = 1, passes do
     each(i, now)
     local text = watch(world, 1)
-    if text ~= "" and history[#history] ~= text then history[#history + 1] = text end
+    -- A text that goes and comes back is told twice.
+    if text ~= last and text ~= "" then history[#history + 1] = text end
+    last = text
   end
   Stubs.tick, _G.getTime = tick, clock
   return table.concat(history, " > ")
@@ -485,15 +489,16 @@ for _, pack in ipairs({ { 6 * 420, "6S detected" }, { 6 * 420, "6S detected", ",
 end
 scenario("silent on every other reading", function(is)
   local world = newWorld({ cv = 6 * 420 })
-  local last
+  local last, turn
   local silences = silentReading(world, function()
     local at = world.w and world.w._lastTelemetryReadAt
     if at == last then return false end
-    last = at
-    return true
+    last, turn = at, not turn
+    return turn
   end)
   local history, passes = watch(world, CONNECT)
-  is(silences() >= 50, "the sensor was silent (control)", silences())
+  local silent, heard = silences()
+  is(silent >= 40 and heard >= 40, "the sensor was silent and gave its count in turn (control)", silent .. " silent, " .. heard .. " heard")
   is(history == "6S detected" and passes >= 90 and passes <= 110, "it is told for its ten seconds", history .. ", " .. passes)
 end)
 -- With no end to the silence the flight controller is asked, as on a model without the sensor.

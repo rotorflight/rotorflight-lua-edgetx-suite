@@ -4225,10 +4225,12 @@ local function armFlagsRefused(value)
 end
 
 -- Inside this block, not at the top of the file: the chunk is close to Lua's limit of 200 locals.
-local PackCells = requireModule("lib/pack_cells.lua")
+local PackCells = nil
 
 readTelemetry = function(state, audioState)
   if not (Sensors and type(Sensors.getValue) == "function") then return end
+  -- Asked for again after a load that failed: without it there is no cell count, and so no low-voltage alert.
+  PackCells = PackCells or requireModule("lib/pack_cells.lua")
   telemetryTarget = state
   telemetryChanged = false
   for name in pairs(sensorCache) do sensorCache[name] = nil end

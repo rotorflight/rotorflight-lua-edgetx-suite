@@ -168,6 +168,32 @@ do
 end
 
 do
+  -- A pack changed on the ground while nothing here ran: the count of the 12S is still in use for a 7S. It is not
+  -- plausible for 12 cells, so the per-cell test, passed by the pack before, ends with the arming.
+  local Audio = newAudio(nil)
+  local memo = {}
+  ask(Audio, memo, 0, 49.2, { cells = 12, current = 0 })
+  check("12S on the ground: seen (control)", mpOf(memo).cellPackSeen == true)
+  ask(Audio, memo, 200, 30.1, { cells = 12, current = 0 })
+  ask(Audio, memo, 201, 30.0, { cells = 12, current = 30, armed = true })
+  check("a 7S flown on the count of the 12S before is not lost at 23.9 V",
+    (ask(Audio, memo, 202, 23.9, { cells = 12, current = 30, armed = true })) == false)
+  check("... and lost below 1.0 V", (ask(Audio, memo, 203, 0.5, { cells = 12, current = 30, armed = true })) == true)
+end
+
+do
+  -- A pack that its count fits is seen again as the craft is armed, and an arm state that is unknown for a moment
+  -- is no new arming.
+  local Audio = newAudio(nil)
+  local memo = {}
+  ask(Audio, memo, 0, 49.2, { cells = 12, current = 0 })
+  ask(Audio, memo, 1, 48.0, { cells = 12, current = 30, armed = true })
+  ask(Audio, memo, 2, 34.0, { cells = 12, current = 30, armed = "unknown" })
+  ask(Audio, memo, 3, 34.0, { cells = 12, current = 30, armed = true })
+  check("12S gone in flight, 23.9 V left: lost", (ask(Audio, memo, 4, 23.9, { cells = 12, current = 30, armed = true })) == true)
+end
+
+do
   -- No cell count at all (auto-detect with nothing detected): the total test alone.
   local Audio = newAudio(nil)
   local memo = {}
