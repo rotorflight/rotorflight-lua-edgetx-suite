@@ -962,8 +962,8 @@ function M.build(ctx)
     ui.selectedRangeIndex,
     function(val)
       if not canEdit() then return end
+      Channels.turn(ui.runtime.channels) -- first: a pass stopped in between must not compare across the change
       ui.selectedRangeIndex = val
-      Channels.turn(ui.runtime.channels)
       -- Picked again, a slot that could not be read is asked for again.
       if slotFailed() then slotUi.slot = nil end
       readSlot()

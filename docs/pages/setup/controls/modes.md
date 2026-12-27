@@ -38,6 +38,7 @@ controller's slots (*Active ranges*), and whether there are unsaved changes.
   (once the page is open, the first time after 1.3 seconds, or as soon as *AUTO* is picked),
   so it is the channel behind the direction, end points, subtrim and curve of the radio's outputs and
   behind what the radio link makes of it. ExpressLRS, for one, can send CH5 as 1000 or 2000 µs only.
+- *AUTO* compares from the first answer after it was picked. A switch moved before that has to be moved once more.
 - `--` stands there, and *Set* is off, while the flight controller has not given a value: before its first
   answer, without a link, with the model armed, for two seconds and more without an answer, while the page is read or saved,
   and for an AUX channel the receiver does not deliver.

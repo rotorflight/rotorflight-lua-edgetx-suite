@@ -737,8 +737,8 @@ function M.build(ctx)
     ui.selectedModeIndex,
     function(newVal)
       if not canEdit(visit, read) then return end
+      Channels.turn(ui.runtime.channels) -- first: a pass stopped in between must not compare across the change
       ui.selectedModeIndex = newVal
-      Channels.turn(ui.runtime.channels)
       buildModesFromRaw()
       if type(ui.runtime.requestRebuild) == "function" then
         ui.runtime.requestRebuild()
