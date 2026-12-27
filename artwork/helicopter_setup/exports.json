@@ -2916,36 +2916,36 @@
       "name": "heli-remove-blades",
       "sourceSha256": "aafd384870bf2cdc9b686a664fc34f03e08b85e3284577e6d2f0cf2747ab8b20",
       "png": {
-        "sha256": "5c0ed6d588700987e4ab35bdfffdd20303117c4a1e89cc0e4988db97d84de41a",
-        "bytes": 11915
+        "sha256": "63546821669b23be0391daaed20902e51dfa5938bd83961f91e7fbc01465aa44",
+        "bytes": 13232
       },
       "small": {
-        "sha256": "3755d9638a02e30bc3c32d15ccf292766d09a2ee4e8b738c4eea3392b50c5fad",
-        "bytes": 6697
+        "sha256": "62a3becf22ca7bc775f9de2a8ecb817615ca9cb24a50f8ca4e2a299ac8694857",
+        "bytes": 7564
       }
     },
     {
       "name": "heli-level",
       "sourceSha256": "e3c08f81e13c29b98f2c6cc98b625515f8c91a5a1ea5a70a8ddbaa0735d2a590",
       "png": {
-        "sha256": "d6a11111a1c8f093fe40cc23cb4d5febe618b9e091d52b0b30f7b3db9e5e9667",
-        "bytes": 10304
+        "sha256": "3a8b91374303fe273b31a7550a807f2da1e39305caaa428457f14a26f689bde2",
+        "bytes": 11632
       },
       "small": {
-        "sha256": "aaf64fd8302f5eb4bc6874ff3fd33c7a4994295606c3010cadf34b373e2a6fec",
-        "bytes": 5737
+        "sha256": "e5ff8da66289a6c6e227630373211c26b3ae41bb3be5405131777ffbf5e94bee",
+        "bytes": 6717
       }
     },
     {
       "name": "heli-tail-lift",
       "sourceSha256": "ccc4aa98d24890b7d868ead4dd706e108ed623492d1c194f05ce328d003024ed",
       "png": {
-        "sha256": "cbe58fb4374484ea2241018744a5605166d44b8bb150ed428d6c5c366193ef67",
-        "bytes": 11747
+        "sha256": "8701348cc58365a9939271de31e70f21e13e2e44c4292e6b6d6ed95d251c7832",
+        "bytes": 13004
       },
       "small": {
-        "sha256": "255b5cb6082d8481d0f66be68a79606bbe35e6b8b91f5eec2f7cebbe1a587f97",
-        "bytes": 6316
+        "sha256": "258d690a1f28a1772fbef3bc5b7606d83a22a8cbfc08e22d295ad149438b9c79",
+        "bytes": 7267
       }
     }
   ]

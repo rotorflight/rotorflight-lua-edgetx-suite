@@ -1,0 +1,8 @@
+{
+  "id": "helicopter-wizard-side-views",
+  "name": "Helicopter wizard side views",
+  "commands": [
+    "lua5.3 bin/wizard/verify_side_views.lua"
+  ],
+  "rationale": "The shipped side views are scaled-down pictures; a coarse scaling breaks their outlines and nothing else notices."
+}

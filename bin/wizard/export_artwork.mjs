@@ -214,16 +214,35 @@ for (const theme of ["light","dark"]) {
   assert(left && right,"Switch poses not rendered");
   assert.notEqual(left,right,"Switch poses rendered identically");
 }
+// The side views are pictures of 2000 by 1000, not drawings, and the renderer reads only the few
+// source pixels next to each one it writes: taken down to a tenth in one step the outlines break up.
+// So the frame is drawn at least half as large as the source and then halved until it fits.
+const HELI_SOURCE_WIDTH=2000;
+const embedded=(png,x,y,width,height)=>'<image x="'+x+'" y="'+y+'" width="'+width+'" height="'+height+'" xlink:href="data:image/png;base64,'+png.toString("base64")+'"/>';
+const drawn=(width,height,image)=>{
+  const raster=new Resvg('<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="'+width+'" height="'+height+'">'+image+'</svg>',{font:{loadSystemFonts:false}}).render();
+  assert.equal(raster.width,width);assert.equal(raster.height,height);
+  return raster.asPng();
+};
+function sideView(data,width,height) {
+  let times=1;
+  while (width*times<HELI_SOURCE_WIDTH/2) times*=2;
+  const unit=width*times/W;
+  let png=drawn(width*times,height*times,embedded(data,0,25*unit,width*times,110*unit));
+  while (times>1) {
+    times/=2;
+    png=drawn(width*times,height*times,embedded(png,0,0,width*times,height*times));
+  }
+  return png;
+}
 const acceptedChecks=await readJson("heli/checks.json");
 const sourceNames={"heli-remove-blades":"accepted/heli-remove-blades.png","heli-level":"accepted/heli-level.png","heli-tail-lift":"accepted/heli-tail-lift.png"};
 for (const name of catalog.custom) {
   const data=await fs.readFile(path.join(ART,"heli/accepted",name+".png"));
   const expected=acceptedChecks.outputs.find(entry=>entry.name===sourceNames[name]);
   assert(expected && validSource(data,expected.sha256),"Accepted helicopter source changed: "+name);
-  const svg='<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="'+W+'" height="'+H+'"><image x="0" y="25" width="'+W+'" height="110" xlink:href="data:image/png;base64,'+data.toString("base64")+'"/></svg>';
-  const raster=new Resvg(svg).render();
-  const pngInfo=await emit(path.join(GFX,name+".png"),raster.asPng());
-  const small=await emitSmall(svg,name,{});
+  const pngInfo=await emit(path.join(GFX,name+".png"),sideView(data,W,H));
+  const small=await emit(path.join(GFX,"small",name+".png"),sideView(data,SW,SH));
   records.push({name,sourceSha256:hash(data),png:pngInfo,small});
 }
 const manifest={schema:1,sourceCommit:provenance.commit,frame:catalog.frame,smallFrame:catalog.smallFrame,radioThemes:RADIO_THEMES,font:"Arial (system font)",svgComponents:imported.length,variants:catalog.exports.length,svgExports:catalog.exports.length*2,customHelicopters:catalog.custom.length,composites:(catalog.composites||[]).length,exports:records};
