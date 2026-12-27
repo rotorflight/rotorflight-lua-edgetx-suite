@@ -48,7 +48,9 @@ already right is not written; a flight mode whose claimed trims are already off 
 A flight mode that uses another mode's trim counts as off when that mode's trim is off, so it
 keeps its link.
 So the button is only ever offered work that is left, and on a model that is fully set up it
-reports *This radio model already carries this setup; nothing to write.* A delay or a slow-up on one
+reports *This radio model already carries this setup; nothing to write.* A model created from the
+[Rotorflight model template](../../../reference/model-template.md) starts that way with the default
+channels and variables, as long as the trims are not used. A delay or a slow-up on one
 of the two lines counts as a line that differs: it would hold back the 200 ms pulse. With two jobs on
 one trim, or walk-and-adjust with its walk or adjust trim unset, the button writes nothing and says so; the verdict names that fault.
 
