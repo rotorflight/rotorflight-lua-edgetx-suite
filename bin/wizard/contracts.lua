@@ -7127,8 +7127,10 @@ return function(h)
       local w,tag=taken(0,"taken");tag=tag.."cards built during the mode write: ";open(w,11)
       local data=yge.parse(block);data.stick_zero_us=1200;block=yge.buildWritePayload(data)
       local late;h.fixtures[218]=function(m) late=m.payload;return {} end;
-      local apply,send=w.applyEdit,nil;w.applyEdit=function(_,go) send=go end;rowOf(w,L.escSetMode).press();run(w,300)
-      w.applyEdit=apply;w.buildRequested=true;run(w,20)
+      local apply,send,busy=w.applyEdit,nil,nil
+      -- Held by hand, with nothing on its way. A step that is busy like that is given up, so it is not busy meanwhile.
+      w.applyEdit=function(_,go) send,busy=go,w.escBusy;w.escBusy=nil end;rowOf(w,L.escSetMode).press();run(w,300)
+      w.applyEdit=apply;w.buildRequested=true;run(w,20);w.escBusy=busy
       check(send~=nil and late==nil and w.escBusy and w.escTake.zero==1200,tag.."control: read and built, not written yet")
       send();run(w,540);block=late;runTo(w);rowOf(w,L.escBatteryCycle).set(2);rowOf(w,L.escVerify).press();run(w,540)
       open(w,12);check(not turns(w),tag.."the motor stays locked")
@@ -7245,7 +7247,7 @@ return function(h)
             if answered(w) then seen=seen+1;return seen==index end
           end,function(w,tag)
             check(not w.escBusy and not w.error,tag.."it ends ("..tostring(w.error)..")")
-            check(writes<=1,tag.."written "..writes.." times")
+            eq(writes,1,tag.."written once");eq(w.escResultKey,"escVerified",tag.."and confirmed")
           end)
         end
       else
@@ -7330,6 +7332,17 @@ return function(h)
           check(w.error~=nil or w.rangeSource~=nil or w.escResultKey~=nil,tag.."it says how it ended ("..min..","..max..")")
         end)
       end
+      -- The last job of the save asks for the reading behind it. Stopped in front of that, the step is given up as a failure;
+      -- behind Retry, the restart that is owed and everything read anew, the same button proves the range (press looks after it).
+      local given=0
+      stoppedAnswers(w,tag.."the end of the save, ",41,press,function(w)
+        local job=w.bus.jobs[w.bus.first];return w.escBusy and w.transition and not w.bus.pending and job~=nil and job.run~=nil and w.bus.first==#w.bus.jobs
+      end,function(w,tag)
+        check(not w.escBusy and not w.transition,tag.."the step can be left")
+        if w.error=="esc_parameters: cancelled" then given=given+1;check(w.rangeSource==nil,tag.."nothing counts as proven") end
+      end)
+      check(given>0,tag.."control: given up "..given.." times")
+      press(w);runTo(w,function() return not w.escBusy and not w.transition end);check(not w.error and w.rangeSource~=nil,tag.."and the same button proves the range")
     end
     -- A range written into the ESC that is not there any more behind a restart: no battery cycle is asked for that could
     -- never bring it back, and another way frees the motor.
