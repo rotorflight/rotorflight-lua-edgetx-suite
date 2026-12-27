@@ -41,6 +41,9 @@ On the radio:
 - The model wired for them: **Set up radio** on that page writes the two mixer lines, the
   logical switch, the variables' range and precision and, with trims in use, the trim settings. The
   **Model** line on the ground screen has to read **Setup OK** before tuning drives anything.
+  A model created from the [Rotorflight model template](../reference/model-template.md) already carries
+  all of it but the trim settings, for the default channels and variables. One created from an earlier
+  version of the template needs **Set up radio** once.
 
 On the flight controller:
 
