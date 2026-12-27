@@ -339,12 +339,12 @@ The version is stated in `src/rfsuite/lib/version.lua`, one number per line. `SU
 number, for a release of the suite alone (`2.4.0.1`); `RC` is the number of a release candidate (`2.4.0-RC1`). Either
 one at 0 is not shown.
 
-Give the release tag the same version: `release/2.4.0-RC1`, `release/2.4.0`, `release/2.4.0.1`. The tag names the
-archives, the title and the notes; the installed suite shows the version in `version.lua`. A `release/*` tag that names
+Give the tag the same version: `release/2.4.0-RC1`, `release/2.4.0`, `release/2.4.0.1`, `snapshot/2.4.0`. The tag names the
+archives, the title and the notes; the installed suite shows the version in `version.lua`. A `release/*` or `snapshot/*` tag that names
 another version than `version.lua` stops before anything is built. A candidate is titled Release Candidate and published
 as a pre-release on GitHub, a version without `-RC<number>` as a Release. The notes are the section of
-`Releases.md` headed exactly like the version in the tag; a `release/*` tag whose section is missing or empty stops
-before anything is built.
+`Releases.md` headed exactly like the version in the tag; a `release/*` or `snapshot/*` tag whose section is
+missing or empty stops before anything is built.
 
 From candidate to final:
 
