@@ -740,6 +740,7 @@ function M.build(ctx)
     function(newVal)
       if not canEdit(visit, read) then return end
       ui.selectedModeIndex = newVal
+      Channels.turn(ui.runtime.channels)
       buildModesFromRaw()
       if type(ui.runtime.requestRebuild) == "function" then
         ui.runtime.requestRebuild()

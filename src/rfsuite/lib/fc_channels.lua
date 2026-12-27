@@ -8,6 +8,7 @@
 --   local aux = Channels.aux(live)              -- aux[1] is AUX 1, in microseconds; nil while there is no value to go by
 --   local watch = Channels.watch(live)          -- AUTO is picked; the next question goes out at once
 --   Channels.moved(live, watch, aux)            -- the AUX channel that moved since, counted from 0, or nil
+--   Channels.turn(live)                         -- another range or mode is shown from here on
 --   Channels.inRange(us, range)
 --   Channels.stop(live)                         -- the page is left
 local M = {}
@@ -44,7 +45,8 @@ local function logf(level, fmt, ...)
   if type(Log) == "table" and type(Log.emitf) == "function" then Log.emitf("rfsuite.channels", level, fmt, ...) end
 end
 
-function M.new() return { values = {} } end
+-- The questions are numbered: `asked` is the last one, `answered` the one the values belong to.
+function M.new() return { values = {}, asked = 0, answered = 0, turned = 0 } end
 
 local function linked(state)
   local link = state and state.link
@@ -66,7 +68,7 @@ local function take(live, message, buf)
     end
     for i = #values, count + 1, -1 do values[i] = nil end
     if live.count ~= count then logf("debug", "the flight controller answers %s AUX channels", count) end
-    live.count, live.link, live.asked, live.at = count, state.link, message.asked, getTime()
+    live.count, live.link, live.answered, live.at = count, state.link, message.number, getTime()
   end
   local pause = live.opened and PAUSE or OPENING
   live.opened = live.opened or live.at ~= nil
@@ -93,8 +95,9 @@ function M.poll(live, allowed)
   -- everything behind it (tasks/msp/queue.lua, keepCommandQuiet).
   local quiet = queue.quietUntil and queue.quietUntil[MSP_RC]
   if quiet and getTime() / 100 < quiet then return end
+  live.asked = live.asked + 1
   local message = {
-    command = MSP_RC, client = CLIENT, asked = getTime(), isWrite = false, fresh = true, maxRetries = 0, simulatorResponse = SAMPLE,
+    command = MSP_RC, client = CLIENT, number = live.asked, isWrite = false, fresh = true, maxRetries = 0, simulatorResponse = SAMPLE,
     sendIf = function(message) return live.message == message and live.allowed end,
     processReply = function(message, buf) take(live, message, buf) end,
     errorHandler = function(message, reason) missed(live, message, reason) end
@@ -106,20 +109,30 @@ end
 --- AUTO is picked, and somebody waits for a switch to move: not held up by a pause, also not by the one behind an answer
 --- that is still out.
 function M.watch(live)
-  if live then live.opened, live.nextAt = true, nil end
-  return { since = getTime() }
+  if not live then return { since = 0 } end
+  live.opened, live.nextAt = true, nil
+  return { since = live.asked }
 end
 
---- The AUX channel that moved, counted from 0. An answer to a question from before the pick can be older than the last move
---- of the switch. And the channels are compared only while this is called with answer after answer: behind a gap, and behind
---- another range that was shown meanwhile, they can stand elsewhere without a switch moved for this one.
+--- Another range or mode is shown: a switch moved from here on is meant for that one.
+function M.turn(live)
+  if live then live.turned = live.asked end
+end
+
+--- The AUX channel that moved, counted from 0. Only answers to questions from behind the pick count, as one still out can be
+--- older than the last move of the switch, and only one run of them: behind a gap the channels can stand elsewhere without a
+--- switch moved. Another range shown meanwhile is as a new pick.
 function M.moved(live, watch, aux)
+  if live.turned > watch.since then
+    watch.link = nil
+    watch.since = live.turned
+  end
   if not aux then
     if watch.link then logf("trace", "AUTO: no value to go by, compares anew behind the gap") end
     watch.link = nil
     return nil
   end
-  if live.asked < watch.since then return nil end
+  if live.answered <= watch.since then return nil end
   if watch.link ~= live.link or live.at - watch.at > FRESH then
     logf("trace", "AUTO: compares from here on, %s", watch.link and "behind a gap" or "a new start")
     watch.baseline = {}
