@@ -1,0 +1,2 @@
+- **The waiting screen asks to remove an old background job (`lib/competing_decoder.lua`, `widgets/dashboard/standby.lua`, `docs/dashboard/standby-screen.md`)**:
+  - While the dashboard waits for the flight controller and a special function of the model still runs `rf2bg` from the earlier Rotorflight Lua scripts, the information strip says *Remove rf2bg from Special Functions*. Both write the same sensors, and the GPS distance and direction differ by a factor of ten.

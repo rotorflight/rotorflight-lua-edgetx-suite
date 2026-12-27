@@ -3,10 +3,10 @@
   "configurator_revision": "b8f0eca5a73e8ea00a21a8122a8f7029ad705ee7",
   "semantics": "Static source templates; conditional branches and runtime repetitions are alternatives, not a session trace.",
   "inputs": {
-    "bin/wizard/source-map.json": "58b5730de8a0129d98cab3b5d92f7d4e20d148987549165c001d84b12363521f",
+    "bin/wizard/source-map.json": "66a06df10da9e50be01ca4703517382ca184f6e6472fb9f5a950f244e9086a1a",
     "src/rfsuite/app/pages/helicopter_setup/attitude_view.lua": "1750296f3f160c4c328b331cf34673bb803e936266f19712698dac996c6ea56a",
     "src/rfsuite/app/pages/helicopter_setup/controller.lua": "f9264600609326238ea2b06260f7926c707211cac445b16d08a4f36ec5aecf01",
-    "src/rfsuite/app/pages/helicopter_setup/diagrams.lua": "632a4b83778b59aff2d452005be884114472e6f16ff0f8bb832743e093203a1e",
+    "src/rfsuite/app/pages/helicopter_setup/diagrams.lua": "64c4ec7c30ba3399159d66b5c48560e9ad7cb145ea642f74f6e8e730e86f5fea",
     "src/rfsuite/app/pages/helicopter_setup/elrs_link.lua": "a3eab930a231dfa2ab43c556f7dc552ba886a71fabbefda0bad6ca91423fe9fe",
     "src/rfsuite/app/pages/helicopter_setup/esc_link.lua": "d2d4c38cd76629ddf28f7779603cc102462880f83e059853354efdbc5fae9f3d",
     "src/rfsuite/app/pages/helicopter_setup/esc_step.lua": "e82fe465ab7d3164b4b1587ec826b8a0438e17e99737b75fe2d720acf4d84334",
@@ -17,7 +17,7 @@
     "src/rfsuite/app/pages/helicopter_setup/help.lua": "210bc647674c7bdf88e1ac00cf623c53858bb0721623f089caa1f95465ac2c46",
     "src/rfsuite/app/pages/helicopter_setup/history.lua": "7a5378a01b8bb4ca80a7a367b7e02978fda35c7cf7f54625ae89ebf57eace9e2",
     "src/rfsuite/app/pages/helicopter_setup/history_store.lua": "4fddb757f91ab30116513d2b71938690b9f2af5ba8383aff15cd60f88d1ffbfa",
-    "src/rfsuite/app/pages/helicopter_setup/labels.lua": "20d3168d96e5126782617986da87c9a7d916adb6016d30d8e591d5ae4db5e03e",
+    "src/rfsuite/app/pages/helicopter_setup/labels.lua": "6b3cde6a48b6d3c5bd58ce94539c9129d48fda8767a86489c2e8040d52a0db1f",
     "src/rfsuite/app/pages/helicopter_setup/math.lua": "85b924a487974a01c935334b7a7f780724db2126277697b072f48cab4695a857",
     "src/rfsuite/app/pages/helicopter_setup/navigation.lua": "52fc58e53026654ea46ca288e5779a4d94df412ff0c450559a43083c56a79720",
     "src/rfsuite/app/pages/helicopter_setup/page.lua": "d01d65e20f5d0ecf31f5e0bbea74d53019736b4d48e01e735fd5ae632cd818a4",
@@ -49,7 +49,7 @@
     "src/rfsuite/app/pages/setup/power/battery/page.lua": "0a475ebec573707b1bdc7647e88c65fe947cdce488c4787cb7d3a8248e1fb6f2",
     "src/rfsuite/app/pages/setup/power/smartfuel/page.lua": "c2193a2b560515d46d8d297b85d4b31f0351d4445381eb5816b4f3df7578d3c6",
     "src/rfsuite/app/pages/setup/power/sources/page.lua": "308927d90d7ad8f7c828f8c60e1ccf35ada70ad4ae6092faa39b86ff7e89d0d5",
-    "src/rfsuite/i18n/en.lua": "497ede721c6a9b5a78845e6d300f2fd237da9225bb10799aec93e6635fc7dfd4",
+    "src/rfsuite/i18n/en.lua": "a628899f096626dae92a1223782960e9b174a96f3756711ae2d72d1c170eb1ff",
     "src/rfsuite/lib/esc_params.lua": "29212b3444e42ea42c54249795a5e19991c6aa6bea33c827bb812386f1aade23",
     "src/rfsuite/lib/governor_fields.lua": "2c7407a6d75e7b00de9002dbb4be49696a6a3468b2d76013e1998549a2932a3c",
     "src/rfsuite/lib/power_fields.lua": "2204f3bd87281732a784d9aacd45a432d91cd3ab99a7a649c5976192c345c41e",
@@ -627,7 +627,7 @@
         "contracts": [
           "VISUAL.configurator-pictures"
         ],
-        "adaptation": "Packaged Configurator roll, pitch and yaw correction pictures replace the mechanical sketches; physical response is confirmed by the pilot."
+        "adaptation": "The packaged Configurator yaw correction picture, and for roll and pitch one drawing after the Configurator's with a word at each end, replace the mechanical sketches; physical response is confirmed by the pilot."
       },
       {
         "source": "tabs/setup_wizard/HeliSide.svelte",
@@ -1452,7 +1452,7 @@
         "contracts": [
           "VISUAL.configurator-pictures"
         ],
-        "adaptation": "Packaged Configurator roll, pitch, collective and level swash-motion pictures replace the mechanical sketches; live input meters remain."
+        "adaptation": "Drawings after the Configurator's of the tilted, raised and level swashplate, the same from the side and from behind, with a word at each end of the tilted and the level one; live input meters remain."
       },
       {
         "source": "tabs/setup_wizard/SwitchFlick.svelte",
