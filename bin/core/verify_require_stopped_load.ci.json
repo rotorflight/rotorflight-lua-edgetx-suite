@@ -1,0 +1,7 @@
+{
+  "id": "require-stopped-load",
+  "name": "What the instruction limit stops while it is read is read whole all the same",
+  "commands": [
+    "lua5.3 bin/core/verify_require_stopped_load.lua"
+  ]
+}

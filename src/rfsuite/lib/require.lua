@@ -109,6 +109,14 @@ local function requireModule(path, forceReload)
   end
 
   local ok, result = pcall(chunk)
+  -- The radio's instruction limit is no fault of the file. It is raised once in a widget call, and the innermost pcall takes
+  -- it, which is this one; the rest of the call runs on without a limit. So the file is run again at once, whole. Answered
+  -- with nil, the module that asked would go on without it and be kept like that until the radio restarts.
+  -- Only for files of the suite: one a pilot wrote may not end, and nothing would stop it the second time.
+  if not ok and type(result) == "string" and string.find(result, "CPU limit", 1, true)
+    and string.sub(fullPath, 1, #BASE_PATH) == BASE_PATH then
+    ok, result = pcall(chunk)
+  end
   if not ok then
     print("[require] Error executing " .. tostring(fullPath) .. ": " .. tostring(result))
     local Log = _G.rfsuite and _G.rfsuite.Log

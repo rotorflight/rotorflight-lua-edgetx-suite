@@ -17,7 +17,7 @@ both locales, and the WAV file. This page is the checklist for all four.
 
 | Caller | When |
 | --- | --- |
-| `widgets/dashboard/runtime.lua`, `processAudioEvents` | every logic tick while `startupComplete`, except a tick that runs the telemetry read while logic ticks come closer together than the read interval, or that runs it as the first logic tick after a scene build or after the widget was created (never two ticks in a row): that call then comes on a later tick (#439). A close tick, a build and then such a tick put it off one tick longer than the close tick alone |
+| `widgets/dashboard/runtime.lua`, `processAudioEvents` | every logic tick while `startupComplete`, except a tick that runs the telemetry read while logic ticks come closer together than the read interval, or that runs it as the first logic tick after a scene build or after the widget was created (never two ticks in a row): that call then comes on a later tick (#439). A close tick, a build and then such a tick put it off one tick longer than the close tick alone. Where the tick cannot be put off, the read steps aside for it on the ground, once, and the tick that makes up for a read does without the announcements, unless it has found the craft armed or disarmed |
 | `ui/home.lua`, the audio block | every 200 ms while the tool has a connection |
 
 `self` carries `audioState` (the engine's own memory), `preferences` (the radio's settings) and
@@ -47,8 +47,11 @@ is switched on reads nothing yet; the reading arrives one pass later.
 call and you do not need a throttle of your own. Under the widget, in the cases the table above
 names, a call that would share a pass with the telemetry read is left to a later logic tick:
 usually the next one (0.1 s), but around a scene build it can wait for the first tick after the
-build is drawn, which may be seconds later. In every other case it runs beside the read. So two
-calls can be further apart than the throttle says, and an announcement can come later than it
+build is drawn, which may be seconds later. Where every tick would find the read due -- calls half a
+second or more apart -- the two take turns on the ground: one tick announces, the next one reads. While
+the craft is armed, or a read has just found it armed or disarmed, they share the call there, so that
+no arming call and no alert in flight comes later for it; the first tick after a scene build is the
+exception above. So two calls can be further apart than the throttle says, and an announcement can come later than it
 otherwise would.
 What you do need is a re-alert interval: every repeating alert in the file uses **10 seconds**,
 kept in `audioState.lastAlertAt.<key>`.

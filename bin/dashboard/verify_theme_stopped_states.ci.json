@@ -1,0 +1,5 @@
+{
+  "id": "theme-stopped-states",
+  "name": "A theme that never ends leaves the dashboard working, in the zone and in full screen, on the ground and in the air",
+  "commands": ["lua5.3 bin/dashboard/verify_theme_stopped_states.lua"]
+}

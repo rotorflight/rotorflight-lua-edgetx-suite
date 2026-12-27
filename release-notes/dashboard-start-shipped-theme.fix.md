@@ -1,0 +1,1 @@
+- **A shipped theme loads behind the waiting screen, and a start the radio cuts off is tried again (`widgets/dashboard`, `widgets/rfsuite`)**
