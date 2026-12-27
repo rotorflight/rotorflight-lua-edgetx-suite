@@ -34,8 +34,9 @@ model is loaded again or the radio is restarted.
 
 ## The zone stays empty
 
-- The *RFSuite Service* widget has no dashboard: it keeps the background work going. See
-  [the service widget](../dashboard/service-widget.md).
+- The *RFSuite Service* widget has no dashboard. While it works it draws a small status tile, see
+  [the service widget](../dashboard/service-widget.md). If its zone is empty, the service did not start:
+  restart the radio, and if it stays empty, install the release again.
 - If the *RFSuite* widget is in the zone and nothing is drawn at all, report it with the log files.
 
 ## What to attach to a report

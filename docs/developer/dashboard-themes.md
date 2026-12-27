@@ -191,9 +191,10 @@ Together these keep the largest pieces of a theme switch in widget calls of thei
 ticks come closer together than the telemetry read.
 
 A load that the radio stops at its instruction limit is not taken for done. Stopped in its first
-tick, the whole load runs again on the next one, three times in a row at most; stopped while the
-readings are collected, that half runs again, and after the third time the scene is built without
-them. A fault in a theme is not tried again. `bin/dashboard/verify_theme_load_stopped.lua` stops
+tick, the whole load runs again after the widget's pause, three runs in all; if the third is stopped
+too, the theme before stays on the screen until the next change. Where no theme stands yet, the load is
+asked for until one does. Stopped while the readings are collected, that half runs again, and after the
+third time the scene is built without them. A fault in a theme is not tried again. `bin/dashboard/verify_theme_load_stopped.lua` stops
 both halves at many points.
 
 The first load, when the radio creates the widget, depends on whose theme it is. The radio stops `create()` at the same
