@@ -132,8 +132,18 @@ The three inflight conditions, any one of which is enough:
 Once any of them has been true, a latch is set and the phase stays `inflight` for the rest of
 the armed session — a governor dropping out or the throttle coming back through the threshold
 in autorotation does not send the screen back to `armed`. The latch is cleared on the next
-arm edge, and on the flight controller reconnect edge; the disarm hands it to the postflight
-phase, which is what makes a landing produce a summary screen and a bench arm not produce one.
+arm edge, and on the edge of a new flight controller connection; the disarm hands it to the
+postflight phase, which is what makes a landing produce a summary screen and a bench arm not produce
+one.
+
+**A flight that goes on over a lost link keeps the latch.** The flight controller is asked who it
+is only once the model is disarmed, so after a loss in flight the reconnect edge comes with the
+landing. Where the link came back with the model still armed (`MspRuntime.flightWentOn()`), that
+edge does not reset the session: the summary, the theme and the battery pick stay those of the flight
+that has just ended. The version is read before the id; a load of the summary's module that falls due
+between the two waits for the id. An id of another flight controller, or a read that ends without one,
+starts the session afresh then. A link that goes while the id is still owed leaves the summary standing, as
+after any flight; whatever connects next is a new session.
 
 **The postflight module waits for the disarm's event tasks, up to three seconds.** The disarm
 starts the `ondisarm` tasks (`tasks/events/ondisarm/manifest.lua`: the flight record, the flight
