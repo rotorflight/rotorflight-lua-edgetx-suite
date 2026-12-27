@@ -172,7 +172,7 @@ copies your data over by itself on the first start:
   start tries again without holding up the connection. Once such a try has gone through, the first start after you switch the radio off and on
   copies once more and asks for the restart.
 - **The suite never deletes the old folders.** Once you have checked your settings, you can delete
-  `/SCRIPTS/TOOLS/rfsuite-core/` and `/SCRIPTS/TOOLS/rfsuite.user/` yourself. The RFSuite Updater
+  `/SCRIPTS/TOOLS/rfsuite-core/` and `/SCRIPTS/TOOLS/rfsuite.user/` yourself. The Radio Updater
   removes the old program folder when it installs.
 - Going back to an earlier release finds the old folder as it was at the move. What you changed
   there does not come along when you update again.
