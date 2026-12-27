@@ -4309,8 +4309,8 @@ readTelemetry = function(state, audioState)
   end
   setField("governor", roundInt(getSensor("governor") or state.governor, state.governor or 0))
   -- The rescue state (rotorflight-firmware flight/rescue.h, 0 = off), for lib/audio.lua. The
-  -- last reading, taken at most TELEMETRY_READ_SECONDS (0.5 s), and one call on the ground, ago because this runs only when
-  -- a read is due, and nil while nothing answers. Assigned rather than set through setField,
+  -- last reading, taken about TELEMETRY_READ_SECONDS (0.5 s) ago, on the ground one call more, because this runs
+  -- only when a read is due, and nil while nothing answers. Assigned rather than set through setField,
   -- which never clears: the announcement speaks on a change between two readings, so neither a
   -- value held over from the last connection nor a 0 standing in for a sensor not found yet
   -- may pass for one. Nothing draws it, so it does not mark the telemetry as changed. Read only
@@ -4549,8 +4549,8 @@ readTelemetry = function(state, audioState)
   end
 
   -- The skipped-frame counter, for the telemetry dropouts alert in lib/audio.lua: the last
-  -- reading, taken at most TELEMETRY_READ_SECONDS (0.5 s), and one call on the ground, ago because this runs only when a read
-  -- is due, or nil while nothing answers. Assigned rather than set through setField, because
+  -- reading, taken about TELEMETRY_READ_SECONDS (0.5 s) ago, on the ground one call more, because this runs only
+  -- when a read is due, or nil while nothing answers. Assigned rather than set through setField, because
   -- nothing draws it and a reading must not mark the telemetry as changed. Read only while that
   -- alert is on (`dropoutsWanted`, set by lib/audio.lua), so a radio that never switches it on pays
   -- no sensor search for it.
@@ -5399,11 +5399,12 @@ function Runtime.new(zone, options)
     --   the calls are half a second or more apart;
     --   the announcements, where they cannot be carried off the read: at such calls, and on the first tick after a
     --   second build.
-    -- But for the event task only while the craft is disarmed and the MSP runtime reads it as that too: an arm, a disarm
-    -- and the alerts in flight are read and told as early as ever.
+    -- All but the first only while the craft is disarmed and the MSP runtime reads it as that too: an arm, a disarm and
+    -- the alerts in flight are read and told as early as ever, but for the id's call below.
     -- Never twice in a row, so the read is late by one call at most. Two calls are kept free of it whatever the call
     -- before did: that of the event task, once per disarm, and the one that takes in who the flight controller is,
-    -- once per link. That answer follows right behind the one before it and has the model's settings read from the card.
+    -- once per link. That answer follows right behind the one before it and has the model's settings read from the card. It is
+    -- kept free also where an arm is decoded in it, so an arm is read one tick later there.
     -- A read made up for counts for the tick it was due in, so the ones behind it, and the record's samples, stay
     -- where they were.
     local readAsideBefore = self._readAside
