@@ -31,6 +31,8 @@
 --   other      another flight controller that comes back armed is told by its id: its landing does not draw the
 --              summary, and neither does one that gives no id. The reset it makes up for is made again where a
 --              pass was stopped inside it;
+--   log        "the session is kept" is logged once, and only once the id says so. The history has an entry for the
+--              loss and one for the return, as for any other;
 --   ground     behind such a flight the link is lost on the ground: the summary stands while it is away, and
 --              what comes back, the same flight controller or another, starts afresh.
 -- Exit status: 0 green, 1 failed expectations, 2 invalid arguments.
@@ -213,6 +215,19 @@ local function disarms()
     if type(entry) == "table" and entry.kind == "disarmed" then n = n + 1 end
   end
   return n
+end
+
+-- What the widget logs from here on.
+local function logged()
+  local lines, log = {}, _G.rfsuite.require("lib/log.lua")
+  local emit, emitf = log.emit, log.emitf
+  log.emit = function(tag, msg, ...) lines[#lines + 1] = tostring(msg) return emit(tag, msg, ...) end
+  log.emitf = function(tag, level, fmt, ...) lines[#lines + 1] = string.format(fmt, ...) return emitf(tag, level, fmt, ...) end
+  return function(text)
+    local n = 0
+    for _, line in ipairs(lines) do if string.find(line, text, 1, true) then n = n + 1 end end
+    return n
+  end
 end
 
 local function pages()
@@ -502,6 +517,7 @@ for _, case in ipairs({ "another flight controller", "another one, a pass stoppe
     end
   end
   land()
+  local lines = logged()
   for i = 1, 310 do
     if i == 11 and another then w.silent[MSP_UID] = nil end
     -- The stop leaves the widget as it stood; the next pass goes on from there.
@@ -518,6 +534,30 @@ for _, case in ipairs({ "another flight controller", "another one, a pass stoppe
     case .. " comes back armed: the flight before is forgotten", pages())
   check(w.widget.modelPreferences == session().modelPreferences and w.widget.state.lastDisarmAt == nil,
     case .. " comes back armed: the reset is whole")
+  check(lines("nothing is reset before its id is read") == 1 and lines("the session is kept") == 0,
+    case .. " comes back armed: not logged as a kept session", lines("the session is kept"))
+end
+
+do
+  world({})
+  takeOff()
+  local before = #w.widget.state.eventLog
+  lose(3)
+  run(8)
+  land()
+  w.silent[MSP_UID] = true
+  local lines = logged()
+  run(1)
+  check(w.widget._flightIdOwed == true and lines("the session is kept") == 0, "log: nothing is said to be kept before the id", lines("the session is kept"))
+  w.silent[MSP_UID] = nil
+  run(10)
+  check(w.widget._flightIdOwed == nil and lines("the session is kept") == 1, "log: the session is kept, once", lines("the session is kept"))
+  local kinds = {}
+  for i = before + 1, #w.widget.state.eventLog do kinds[#kinds + 1] = w.widget.state.eventLog[i].kind end
+  local history = table.concat(kinds, " ")
+  local _, lost = string.gsub(history, "disconnected", "")
+  local _, both = string.gsub(history, "connected", "")
+  check(lost == 1 and both == 2, "log: the history has the loss and the return, once each", history)
 end
 
 for _, board in ipairs({ 0, 7 }) do

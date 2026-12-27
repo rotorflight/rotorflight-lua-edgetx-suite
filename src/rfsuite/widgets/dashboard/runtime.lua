@@ -5475,11 +5475,13 @@ function Runtime.new(zone, options)
       if isFblConnected and MspRuntime and type(MspRuntime.flightWentOn) == "function" then
         wentOn = MspRuntime.flightWentOn()
       end
-      if newSession and wentOn ~= false then
+      if wentOn then
         widgetLog(self, "FBL back behind a flight that went on over a lost link: the session is kept", "info")
-      elseif not newSession and wentOn ~= nil then
-        Log.emitf("rfsuite.widget", "debug", "FBL id behind the kept flight: %s",
-          wentOn and "the same" or isFblConnected and "another or none, a new session" or "link lost first")
+      elseif newSession and wentOn == nil then
+        widgetLog(self, "FBL back behind a flight that went on over a lost link: nothing is reset before its id is read", "debug")
+      elseif not newSession and wentOn == false then
+        Log.emitf("rfsuite.widget", "debug", "FBL id behind the flight: %s",
+          isFblConnected and "another or none, a new session" or "link lost first")
       end
       flightIdOwed = (wentOn == nil) or nil
       newSession = isFblConnected and wentOn == false
