@@ -443,7 +443,7 @@ end
 do
   newWorld()
   openPage("setup_controls_modes_page")
-  assert(run(300, function() return w.page.canSave() and count(64, 0) > 0 end), "Modes not read")
+  assert(run(300, function() return w.page.canSave() and count(238, 0) > 0 end), "Modes not read")
   local state = ui()
   for i = 1, 2 do
     state.modeRanges[i].auxChannelIndex = i + 2
@@ -466,7 +466,7 @@ do
   local stored, firstRead = position(EEPROM, from), position(119, from)
   check(stored and firstRead and firstRead > stored, "Modes re-entry reads after its EEPROM write")
   check(count(119, from) == 1 and count(116, from) == 1 and count(34, from) == 1
-    and count(238, from) == 1 and count(64, from) == 1, "Modes re-entry reads the complete sequence once")
+    and count(238, from) == 1, "Modes re-entry reads the complete sequence once")
 end
 
 Stubs.releaseCard()

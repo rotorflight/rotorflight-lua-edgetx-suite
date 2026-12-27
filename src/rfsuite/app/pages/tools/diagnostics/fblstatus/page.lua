@@ -30,14 +30,10 @@ local state = {
   lastRefreshAt = 0,
   refreshIntervalSec = 5.0,
   i18n = nil,
-  values = {
-    date = nil,
-    time = nil,
-    arming_flags = nil,
-    dataflash_free = nil,
-    real_time_load = nil,
-    cpu_load = nil
-  }
+  -- The link the figures belong to (tasks/msp/runtime.lua): another one can be another flight controller.
+  link = nil,
+  -- What the read under way or the last one has brought, a table of its own for each read. What is missing was not read.
+  values = {}
 }
 
 local function nowSeconds()
@@ -68,9 +64,9 @@ local function pageText(i18n, key, fallback)
 end
 
 local function formatArmingFlags(flags)
-  if not flags or flags == 0 then
-    return "OK"
-  end
+  -- Not read is not "nothing blocks arming".
+  if flags == nil then return "-" end
+  if flags == 0 then return "OK" end
   -- For now just show the number, or we could add a list of active flags.
   -- Rotorflight has a lot of them.
   return "0x" .. string.format("%08X", flags)
@@ -123,6 +119,8 @@ local function abortLoading(i18n, message)
     state.showLoadingOverlay = false
     state.errorMessage = message or "Loading failed"
   end
+  -- Asked again on Reload, not by the build that shows the reason.
+  state.loaded = true
   if type(state.requestRebuild) == "function" then
     state.requestRebuild()
   end
@@ -134,6 +132,8 @@ local function requestData(i18n)
 
   AsyncLoadUi.begin(state, nowSeconds(), 3, true)
   state.startTime = state.loadingStartedAt
+  local values = {}
+  state.values = values
 
   local msp = MspRuntime
   local mspState = msp and type(msp.getState) == "function" and msp.getState()
@@ -143,6 +143,8 @@ local function requestData(i18n)
   end
 
   local function incrementProgress()
+    -- An answer to an earlier read counts for nothing here, and has gone into that one's table.
+    if state.values ~= values then return end
     if AsyncLoadUi and type(AsyncLoadUi.stepDone) == "function" then
       if AsyncLoadUi.stepDone(state) then
         state.loaded = true
@@ -160,18 +162,23 @@ local function requestData(i18n)
     end
   end
 
+  -- For the flight controller on the link now. Without it they would be for the one the page was opened with, and be kept
+  -- back from another one (tasks/msp/runtime.lua, linkFor).
+  local link = mspState.link
+
   -- 1. MSP_RTC (247)
   local rtcApi = loadModule("tasks/msp/api/rtc.lua")
   mspState.queue:add({
     command = rtcApi.command,
+    forLink = link,
     simulatorResponse = rtcApi.simulatorResponse,
     retryDelay = 1.2,
     timeout = 3.5,
     processReply = function(_, buf)
       local parsed = rtcApi.parse(buf)
       if parsed then
-        state.values.date = string.format("%04d-%02d-%02d", parsed.year, parsed.month, parsed.day)
-        state.values.time = string.format("%02d:%02d:%02d", parsed.hours, parsed.minutes, parsed.seconds)
+        values.date = string.format("%04d-%02d-%02d", parsed.year, parsed.month, parsed.day)
+        values.time = string.format("%02d:%02d:%02d", parsed.hours, parsed.minutes, parsed.seconds)
       end
       incrementProgress()
     end,
@@ -182,15 +189,17 @@ local function requestData(i18n)
   local statusApi = loadModule("tasks/msp/api/status.lua")
   mspState.queue:add({
     command = statusApi.command,
+    forLink = link,
     simulatorResponse = statusApi.simulatorResponse,
     retryDelay = 1.2,
     timeout = 3.5,
     processReply = function(_, buf)
       local parsed = statusApi.parse(buf)
-      if parsed then
-        state.values.arming_flags = parsed.arming_disable_flags
-        state.values.real_time_load = string.format("%.1f%%", parsed.max_real_time_load / 10)
-        state.values.cpu_load = string.format("%.1f%%", parsed.average_cpu_load / 10)
+      -- The parser takes 0 for bytes that are not there, and does not know of further mode bytes in front of the arming flags.
+      if parsed and #buf >= 21 and buf[16] == 0 then
+        values.arming_flags = parsed.arming_disable_flags
+        values.real_time_load = string.format("%.1f%%", parsed.max_real_time_load / 10)
+        values.cpu_load = string.format("%.1f%%", parsed.average_cpu_load / 10)
       end
       incrementProgress()
     end,
@@ -201,13 +210,14 @@ local function requestData(i18n)
   local dfApi = loadModule("tasks/msp/api/dataflash_summary.lua")
   mspState.queue:add({
     command = dfApi.command,
+    forLink = link,
     simulatorResponse = dfApi.simulatorResponse,
     retryDelay = 1.2,
     timeout = 3.5,
     processReply = function(_, buf)
       local parsed = dfApi.parse(buf)
       if parsed then
-        state.values.dataflash_free = formatDataflash(parsed)
+        values.dataflash_free = formatDataflash(parsed)
       end
       incrementProgress()
     end,
@@ -220,15 +230,31 @@ local function requestData(i18n)
 end
 
 function M.getHeaderActions()
-  return { reload = true, save = false, help = false }
+  return { reload = true, save = false, help = true }
 end
 
 function M.isPageOpen()
   return true
 end
 
+-- The session's word stands a moment longer than the link it was given for.
+local function connected()
+  local session, link = _G.rfsuite.session, MspRuntime.getState().link
+  return type(session) == "table" and session.fblConnected == true and link ~= nil and link.up == true and link.cleaned == true
+end
+
 function M.onReload()
-  requestData(state.i18n)
+  -- Without a flight controller it is read once there is one.
+  if connected() then requestData(state.i18n) else state.loaded = false end
+  return true
+end
+
+-- With the link go the figures read on it. Answers whether it is another one now.
+local function linkChanged()
+  local link = MspRuntime.getState().link
+  if link == state.link then return false end
+  AsyncLoadUi.reset(state)
+  state.link, state.values, state.loaded = link, {}, false
   return true
 end
 
@@ -236,7 +262,8 @@ function M.getViewState(requestRebuild, i18n)
   ensureDeps()
   state.requestRebuild = requestRebuild
   state.i18n = i18n
-  if not state.loaded and not state.loading then requestData(i18n) end
+  linkChanged()
+  if not state.loaded and not state.loading and connected() then requestData(i18n) end
   if AsyncLoadUi.isTimedOut(state, nowSeconds()) then abortLoading(i18n, pageText(i18n, "loading_timeout", "Timeout")) end
   return AsyncLoadUi.viewState(state, i18n, pageText, pageText(i18n, "loading_message", "Reading FBL status..."), requestRebuild)
 end
@@ -293,6 +320,11 @@ function M.build(ctx)
 end
 
 function M.wakeup()
+  -- Read again once the flight controller has answered on the new link.
+  if MspRuntime and (linkChanged() or not state.loaded and not state.loading and connected()) then
+    if type(state.requestRebuild) == "function" then state.requestRebuild() end
+    return
+  end
   local now = nowSeconds()
   if state.loading and AsyncLoadUi and type(AsyncLoadUi.isTimedOut) == "function" and AsyncLoadUi.isTimedOut(state, now) then
     abortLoading(state.i18n, pageText(state.i18n, "loading_timeout", "Timeout while reading from FBL"))
@@ -315,6 +347,8 @@ function M.closePage()
   state.requestRebuild = nil
   state.lastRefreshAt = 0
   state.i18n = nil
+  -- The module outlives the page, and the next visit can be to another flight controller.
+  state.link, state.values = nil, {}
   if AsyncLoadUi and type(AsyncLoadUi.reset) == "function" then
     AsyncLoadUi.reset(state)
   end

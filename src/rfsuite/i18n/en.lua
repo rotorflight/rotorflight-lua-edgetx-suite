@@ -3103,7 +3103,7 @@ return {
         msg_auto_detect_lock_first = "Auto-detect is active for this row. Toggle to lock AUX first.",
         help_mode = "The flight mode whose ranges are listed below. A range counts while its AUX channel is inside the window.",
         msg_channel_not_set = "no channel yet. Pick a channel, or AUTO and then move the switch.",
-        msg_live_channel_unavailable = "Live channel value unavailable.",
+        msg_live_channel_unavailable = "No value from the flight controller yet. Set needs one.",
         msg_no_free_slots = "No free mode slots remain. Delete an existing range first.",
         msg_use_current = "Use current value",
         no_modes = "No modes reported by FC.",
@@ -3118,12 +3118,13 @@ return {
         save_error_title = "Error",
         help_title = "Modes Help",
         help_p1 = "Ranges activate modes while AUX channels are in their windows. Save writes all changed ranges, or none while a changed one in use needs a channel.",
-        help_p2 = "Mode: Shows ranges for a mode from the flight controller's list.\nActive ranges: Shows this mode's range count out of the controller's slots.\nRange: Each row sets AUX (AUTO: pick it, move the switch, then Save), OR/AND with other ranges and Start/End in us; + Add adds a range, X deletes it.\nSet: Uses the current channel position +/-50 us as the window after confirmation."
+        help_p2 = "Mode: Shows ranges for a mode from the flight controller's list.\nActive ranges: Shows this mode's range count out of the controller's slots.\nRange: Each row sets AUX (AUTO: pick it, move the switch, then Save), OR/AND with other ranges and Start/End in us; + Add adds a range, X deletes it.\nSet: Takes the channel as the flight controller gets it, 50 us either side, as the window, after asking. While it shows --, there is no value and Set is off."
       },
       setup_adjustments = {
         title = "Adjustments",
         help_title = "Adjustments Help",
         help_p1 = "Configure adjustment function ranges and channels; Save writes every changed range, or none while a changed one in use needs a channel.",
+        help_p2 = "Set: takes the channel as the flight controller gets it, 50 us either side, as the range, after asking. While it shows --, there is no value and Set is off.",
         active_ranges = "Active ranges",
         current_output = "Current Output",
         range = "Range",
@@ -3154,7 +3155,7 @@ return {
         help_step_size = "How far one step moves the value, 0 to 255. At 0 the slot becomes MAPPED.",
         help_function = "The parameter this slot changes. Only functions the connected flight controller knows are listed.",
         msg_channel_not_set = "no channel yet. Pick a channel, or AUTO and then move the switch.",
-        msg_live_channel_unavailable = "Live channel value unavailable.",
+        msg_live_channel_unavailable = "No value from the flight controller yet. Set needs one.",
         loading = "Loading adjustment ranges...",
         saving = "Saving adjustment ranges...",
         unsaved_changes = "Unsaved changes",
@@ -3698,7 +3699,8 @@ return {
         ok = "OK",
         loading_message = "Reading FBL status...",
         loading_failed = "Loading failed",
-        loading_timeout = "Timeout while reading from FBL"
+        loading_timeout = "Timeout while reading from FBL",
+        help_message = "Read when the page opens and on Reload. A dash stands for what could not be read.\nDate: the flight controller's clock, which the suite sets from the radio's clock on connecting.\nTime: the same clock; also a dash where it has no time.\nArming Flags: OK where nothing blocks arming; otherwise all the reasons as one hex number.\nDataflash Free: room left for logs in the onboard flash; 0 B where there is none.\nReal-time Load: the largest share of its cycle that time-critical work took lately.\nCPU Load: how busy the processor is on average. The model does not arm while either load is above 75 %."
       },
       tools_copy_profiles = {
         title = "Copy Profile",
