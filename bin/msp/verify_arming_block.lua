@@ -41,7 +41,8 @@ local function ready()
   FC.dynamicReply = function(cmd, data)
     local out = reply(cmd, data)
     if cmd == BLOCK and not board.deaf[cmd] then
-      board.blocked = data[1] == 1 or board.cable == true -- another connection holds a block of its own
+      board.own = data[1] == 1
+      board.blocked = board.own or board.cable == true -- one bit for each connection, and one flag for all (msp.c)
       if data[1] == 1 and board.armed then board.disarms = board.disarms + 1 end
     elseif cmd == RANGE and not board.deaf[cmd] then
       board.ranges[data[1] + 1] = { id = data[2], start = us(data[4]), stop = us(data[5]) }
@@ -257,13 +258,21 @@ for _, cable in ipairs({ true, false }) do
   -- A block stands before the save: of a computer on a cable, or of the setup assistant that was cut off, on this connection.
   local label = cable and "a computer blocks" or "the setup assistant's block"
   local from = ready()
-  board.cable, board.blocked = cable or nil, true
+  board.cable, board.own, board.blocked = cable or nil, not cable, true
   save()
   local started = w.cycle
   local result = outcome()
   check(result and result.saved and told(result), label .. ": saved, and said that the model may stay blocked")
   check(w.cycle - started < 80, label .. ": it does not wait for it", w.cycle - started)
   check(board.armings == 0 and board.blocked and got("A", from, WRITES) == "99 35 35 250", label .. ": it is not taken back", got("A", from, WRITES))
+  if cable then
+    -- The one flag does not tell whose block it is, so the save's own stays as well: to the safe side, and the notice says so.
+    board.cable, board.blocked = nil, board.own
+    board.switch = 988; run(3); board.switch = 2012; run(3)
+    check(board.blocked and not board.armed, label .. ": it lets go, and the model stays blocked as the notice has it")
+    board.own, board.blocked = false, false -- the battery is reconnected
+    free(label .. ", restarted")
+  end
 end
 do
   -- No Continue while the release is owed: what it comes to would be told to nobody.

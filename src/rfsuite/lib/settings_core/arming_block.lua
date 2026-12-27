@@ -24,6 +24,11 @@ local function statusApi()
   return Status
 end
 
+local function logf(level, fmt, ...)
+  local Log = _G.rfsuite.Log
+  if type(Log) == "table" and type(Log.emitf) == "function" then Log.emitf("rfsuite.arming_block", level, fmt, ...) end
+end
+
 -- nil: an answer that says nothing of it.
 local function read(buf)
   local api = statusApi()
@@ -54,8 +59,13 @@ function M.around(steps)
     -- One that stood before the save is not ours to take back: the setup assistant leaves its own where it was cut off, until
     -- the flight controller has been switched off (helicopter_setup/page.lua, onClose), and that is the same one. A computer on
     -- a cable holds one beside it. Which of the two it is cannot be told. Only the first look counts, before ours has gone out.
-    if release.kept == nil then release.kept = status.arming_disable_flags & BLOCKED ~= 0 end
-    return status.flight_mode_flags & 1 == 0
+    if release.kept == nil then
+      release.kept = status.arming_disable_flags & BLOCKED ~= 0
+      if release.kept then logf("info", "a block against arming stood before the save, it is not taken back") end
+    end
+    local armed = status.flight_mode_flags & 1 ~= 0
+    logf("debug", "asked before the block: armed %s", armed)
+    return not armed
   end
   local function released(buf) return blocked(buf) == false end
   release = { command = SET_ARMING_DISABLED, payload = { 0 },

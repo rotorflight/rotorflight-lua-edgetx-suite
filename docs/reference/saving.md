@@ -51,9 +51,10 @@ state are all checked again after the answer and immediately before anything is 
 Setup > Controls > Modes blocks arming on the flight controller while its ranges are written, because the flight
 controller arms as soon as a range of ARM is written that holds the switch. The save ends when the flight controller has
 said that the block is gone, whether the save worked or not, so it takes one to two seconds longer than others. If that does
-not come about within 20 seconds, the notice says so and stays until it is read. Closed meanwhile, the tool stays a few
-seconds until the block is gone. A block that stood before the save is not taken back, and the
-notice says that the model may stay blocked.
+not come about within 20 seconds, the notice says so and stays until it is read. Closed meanwhile, the tool opened from the
+*Tools* page tries for some seconds to take the block back, and then closes also where that did not work, as on a lost link:
+the model then stays blocked, without a notice. A block that stood before the save is not taken back, and the notice says that
+the model may stay blocked. Reconnecting its battery ends the block in each of these cases.
 
 ## Checking the flight controller's identity
 

@@ -4647,10 +4647,14 @@ function M.run(event, touchState)
         -- What a save has to take back, the block against arming, nobody takes back once the tool's queue is gone. A save that
         -- is not through by then is ended first, and the release gets as long again.
         local now = getTime and getTime() or 0
-        state.closeReleaseSince = state.closeReleaseSince or now
+        if not state.closeReleaseSince then
+          state.closeReleaseSince = now
+          logToFile("Closing waits for a save to take back what it has set.")
+        end
         if now - state.closeReleaseSince > CLOSE_HOLD_TICKS then
           state.closeReleaseSince = now
           state.closeReleaseCut = state.closeReleaseCut and "over" or "cut"
+          logToFile(state.closeReleaseCut == "over" and "Closing without it being taken back." or "Closing ends the save first.")
           pcall(SavePipeline.cutShort)
         end
         pcall(MspRuntime.tick)
