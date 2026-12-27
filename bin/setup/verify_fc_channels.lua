@@ -389,6 +389,69 @@ do
   h.stands(9, 1024, 2000); h.run()
   equal(h.shown(), "AUX 4", "AUTO: behind the gap the moved switch is taken")
 end
+-- One rule for the three places AUTO can be picked at.
+for _, case in ipairs({ { "Modes", 1 }, { "Adjustments, enable channel", 1 }, { "Adjustments, value channel", 2 } }) do
+  local modes, n = case[1] == "Modes", case[2]
+  local function opened() return modes and openModes({ { 0, 0, 40, 80 }, { 1, 0, 40, 80 } }) or openAdjustments({ { 14, 0, 1, 0 }, { 15, 0, 1, 0 } }) end
+  local function look(h, at) h.combo(modes and "Mode" or "Range", at) end
+  local function askedNow(h)
+    local tries = 0
+    while h.commandsWaiting(RC) == 0 and tries < 100 do
+      tries = tries + 1
+      World.setTicks(getTime() + 5); h.page.wakeup({ requestRebuild = function() h.wanted = true end })
+    end
+    return h.commandsWaiting(RC) == 1
+  end
+  for _, step in ipairs({ 2, 10, 20, 35, 60, 100 }) do
+    local label = "AUTO, " .. case[1] .. ", passes of " .. step
+    local function passes(h, ticks)
+      local start = getTime()
+      while getTime() - start < ticks do
+        h.answer()
+        World.setTicks(getTime() + step)
+        h.page.wakeup({ requestRebuild = function() h.wanted = true end })
+        if h.wanted then h.build() end
+      end
+    end
+    do
+      -- A question is out as AUTO is picked, and its answer is of the time before: the switch was moved in between.
+      local h = opened()
+      equal(askedNow(h), true, label .. ": a question is out (control)")
+      World.setTicks(getTime() + 10)
+      h.pick("AUTO", n)
+      h.answer()
+      h.stands(9, 1024, 2000)
+      passes(h, 300)
+      equal(h.shown(n), "AUTO", label .. ": a switch moved before the pick is not taken from an answer still out")
+      h.stands(9, -1024, 1000); passes(h, 300)
+      equal(h.shown(n), "AUX 4", label .. ": moved after it, it is")
+    end
+    do
+      -- Another range is shown while the answers stay out, and every channel stands elsewhere behind the gap.
+      local h = opened()
+      h.pick("AUTO", n); passes(h, 300)
+      look(h, 2)
+      h.silent = true; h.wait(3)
+      for i = 6, 18 do h.received[i] = 1000 end
+      h.silent = false; h.wait(3)
+      look(h, 1); passes(h, 300)
+      equal(h.shown(n), "AUTO", label .. ": a gap while another range is shown is no switch")
+      h.stands(9, 1024, 2000); passes(h, 300)
+      equal(h.shown(n), "AUX 4", label .. ": behind it the moved switch is taken")
+    end
+    do
+      -- No gap: a switch was moved for the other range.
+      local h = opened()
+      h.pick("AUTO", n); passes(h, 300)
+      look(h, 2); passes(h, 300)
+      h.stands(10, 1024, 2000); passes(h, 300)
+      look(h, 1); passes(h, 300)
+      equal(h.shown(n), "AUTO", label .. ": a switch moved while another range is shown is not taken")
+      h.stands(9, 1024, 2000); passes(h, 300)
+      equal(h.shown(n), "AUX 4", label .. ": the one moved in front of it is")
+    end
+  end
+end
 do
   -- 16 channels: AUX 12 and 13 are there to be picked and have no value.
   local received = {}

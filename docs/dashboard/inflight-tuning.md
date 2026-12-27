@@ -41,6 +41,9 @@ On the radio:
 - The model wired for them: **Set up radio** on that page writes the two mixer lines, the
   logical switch, the variables' range and precision and, with trims in use, the trim settings. The
   **Model** line on the ground screen has to read **Setup OK** before tuning drives anything.
+  A model created from the [Rotorflight model template](../reference/model-template.md) already carries
+  all of it but the trim settings, for the default channels and variables. One created from an earlier
+  version of the template needs **Set up radio** once.
 
 On the flight controller:
 
@@ -334,6 +337,13 @@ session, its stored start values are checked on the SD card before the first pro
 (*Checking the saved session*).
 
 ![A read on the ground: its progress runs under the status rows, the actions stay in place](../images/inflight/overlay-reading.png)
+
+When a restore has ended, its result page lists the profiles with what became of each, those not
+attempted among them; **Close** leaves the page and changes nothing. The log (tag `rfsuite.inflight`)
+has the start of the restore, the result of each profile and the end, and a restore that was refused.
+A restore whose link is lost is not taken up again: it ends when a flight controller answers, and is
+logged then, with the profiles it did not come to, or that it reached none where it was cut off
+before it knew which there are. Until one answers, the log has only the start.
 
 A read or restore started from the post-flight screen takes its own progress screen with a
 **Reading** or **Restoring** title, so the change list it was started from is still there when it

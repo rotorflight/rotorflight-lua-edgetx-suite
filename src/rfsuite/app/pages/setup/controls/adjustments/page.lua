@@ -28,7 +28,6 @@ local RANGE_MIN = 875
 local RANGE_MAX = 2125
 local RANGE_STEP = 5
 local RANGE_SNAP_DELTA_US = 50
-local AUTODETECT_DELTA_US = 120
 
 -- Every adjustment function, listed by id from 0 without gaps: the id is the index minus one,
 -- and the list is already in the order the Function choice shows it. The names are a
@@ -337,8 +336,6 @@ local function liveAux()
   local live = ui.runtime.channels
   return live and M.canSave() and Channels.aux(live) or nil
 end
-
-local function lastAnswer() return ui.runtime.channels and ui.runtime.channels.at end
 
 local function auxUs(aux, index)
   return aux and isAuxIndex(index) and aux[index + 1] or nil
@@ -730,58 +727,26 @@ local function checkLiveUpdates()
 
   -- 1) Auto-detect Enable Channel
   local enaAutoState = ui.autoDetectEnaSlots[slot]
-  if enaAutoState then
-    -- Compared only within one run of answers: behind a gap the channels can stand elsewhere without a switch moved.
-    if not aux then enaAutoState.baseline = nil end
-    -- The answer that was there as AUTO was picked can be from before the switch stood still.
-    for auxIdx = 0, aux and lastAnswer() ~= enaAutoState.picked and #aux - 1 or -1 do
-      local us = aux[auxIdx + 1]
-      if us then
-        if not enaAutoState.baseline then enaAutoState.baseline = {} end
-        if enaAutoState.baseline[auxIdx] == nil then
-          enaAutoState.baseline[auxIdx] = us
-        else
-          local delta = math.abs(us - enaAutoState.baseline[auxIdx])
-          if delta >= AUTODETECT_DELTA_US then
-            adjRange.enaChannel = auxIdx
-            ui.autoDetectEnaSlots[slot] = nil
-            logf("debug", "slot %s enable channel takes aux index %s", slot, auxIdx)
-            ui.dirtySlots[slot] = true
-            ui.dirty = true
-            needsRebuild = true
-            break
-          end
-        end
-      end
-    end
+  local enaIdx = enaAutoState and Channels.moved(ui.runtime.channels, enaAutoState, aux)
+  if enaIdx then
+    adjRange.enaChannel = enaIdx
+    ui.autoDetectEnaSlots[slot] = nil
+    logf("debug", "slot %s enable channel takes aux index %s", slot, enaIdx)
+    ui.dirtySlots[slot] = true
+    ui.dirty = true
+    needsRebuild = true
   end
 
   -- 2) Auto-detect Value Channel
   local adjAutoState = ui.autoDetectAdjSlots[slot]
-  if adjAutoState then
-    -- Compared only within one run of answers: behind a gap the channels can stand elsewhere without a switch moved.
-    if not aux then adjAutoState.baseline = nil end
-    -- The answer that was there as AUTO was picked can be from before the switch stood still.
-    for auxIdx = 0, aux and lastAnswer() ~= adjAutoState.picked and #aux - 1 or -1 do
-      local us = aux[auxIdx + 1]
-      if us then
-        if not adjAutoState.baseline then adjAutoState.baseline = {} end
-        if adjAutoState.baseline[auxIdx] == nil then
-          adjAutoState.baseline[auxIdx] = us
-        else
-          local delta = math.abs(us - adjAutoState.baseline[auxIdx])
-          if delta >= AUTODETECT_DELTA_US then
-            adjRange.adjChannel = auxIdx
-            ui.autoDetectAdjSlots[slot] = nil
-            logf("debug", "slot %s value channel takes aux index %s", slot, auxIdx)
-            ui.dirtySlots[slot] = true
-            ui.dirty = true
-            needsRebuild = true
-            break
-          end
-        end
-      end
-    end
+  local adjIdx = adjAutoState and Channels.moved(ui.runtime.channels, adjAutoState, aux)
+  if adjIdx then
+    adjRange.adjChannel = adjIdx
+    ui.autoDetectAdjSlots[slot] = nil
+    logf("debug", "slot %s value channel takes aux index %s", slot, adjIdx)
+    ui.dirtySlots[slot] = true
+    ui.dirty = true
+    needsRebuild = true
   end
 
   -- 3) Monitor live values
@@ -1098,8 +1063,7 @@ function M.build(ctx)
       local val = tonumber(value) or 2
       if val == 1 then
         adjRange.enaChannel = NO_CHANNEL
-        ui.autoDetectEnaSlots[ui.selectedRangeIndex] = { baseline = nil, picked = lastAnswer() }
-        Channels.hurry(ui.runtime.channels)
+        ui.autoDetectEnaSlots[ui.selectedRangeIndex] = Channels.watch(ui.runtime.channels)
       elseif val == 2 then
         ui.autoDetectEnaSlots[ui.selectedRangeIndex] = nil
         adjRange.enaChannel = 255
@@ -1274,8 +1238,7 @@ function M.build(ctx)
         local val = tonumber(value) or 2
         if val == 1 then
           adjRange.adjChannel = NO_CHANNEL
-          ui.autoDetectAdjSlots[ui.selectedRangeIndex] = { baseline = nil, picked = lastAnswer() }
-          Channels.hurry(ui.runtime.channels)
+          ui.autoDetectAdjSlots[ui.selectedRangeIndex] = Channels.watch(ui.runtime.channels)
         else
           ui.autoDetectAdjSlots[ui.selectedRangeIndex] = nil
           adjRange.adjChannel = clamp(val - 2, 0, AUX_CHANNEL_COUNT - 1)

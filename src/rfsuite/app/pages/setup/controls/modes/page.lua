@@ -109,8 +109,6 @@ local function liveAux()
   return live and M.canSave() and Channels.aux(live) or nil
 end
 
-local function lastAnswer() return ui.runtime.channels and ui.runtime.channels.at end
-
 local function auxUs(aux, index)
   return aux and isAuxIndex(index) and aux[index + 1] or nil
 end
@@ -444,8 +442,7 @@ local function appendRangeRow(children, x, y, w, rangeIndex, modeRange, i18n, au
       local val = tonumber(value) or 2
       if val == 1 then
         rawRange.auxChannelIndex = NO_CHANNEL
-        ui.autoDetectSlots[slot] = { baseline = nil, picked = lastAnswer() }
-        Channels.hurry(ui.runtime.channels)
+        ui.autoDetectSlots[slot] = Channels.watch(ui.runtime.channels)
       else
         ui.autoDetectSlots[slot] = nil
         rawRange.auxChannelIndex = clamp(val - 2, 0, AUX_CHANNEL_COUNT - 1)
@@ -636,23 +633,14 @@ local function checkLiveUpdates()
     if rawRange then
       local autoState = ui.autoDetectSlots[slot]
       if autoState then
-        -- Compared only within one run of answers: behind a gap the channels can stand elsewhere without a switch moved.
-        if not aux then autoState.baseline = nil end
-        -- The answer that was there as AUTO was picked can be from before the switch stood still.
-        for auxIdx = 0, aux and lastAnswer() ~= autoState.picked and #aux - 1 or -1 do
-          local us = aux[auxIdx + 1]
-          if not autoState.baseline then autoState.baseline = {} end
-          if autoState.baseline[auxIdx] == nil then
-            autoState.baseline[auxIdx] = us
-          elseif math.abs(us - autoState.baseline[auxIdx]) >= 120 then
-            rawRange.auxChannelIndex = auxIdx
-            ui.autoDetectSlots[slot] = nil
-            logf("debug", "slot %s takes aux index %s", slot, auxIdx)
-            ui.dirtySlots[slot] = true
-            ui.dirty = true
-            needsRebuild = true
-            break
-          end
+        local auxIdx = Channels.moved(ui.runtime.channels, autoState, aux)
+        if auxIdx then
+          rawRange.auxChannelIndex = auxIdx
+          ui.autoDetectSlots[slot] = nil
+          logf("debug", "slot %s takes aux index %s", slot, auxIdx)
+          ui.dirtySlots[slot] = true
+          ui.dirty = true
+          needsRebuild = true
         end
       else
         -- What went away is taken off the page at once, and a small change is not drawn.
