@@ -1260,6 +1260,8 @@ do
   openPage()
   axisSetter(3)
   check("relax RPY: yaw gets the cut-off advice", canSave(), table.concat(ui.view.actions, " | "))
+  check("and it names the column of the PID Controller page", contains(ui.view.actions, " > Y:  10 -> 8"),
+    table.concat(ui.view.actions, " | "))
   local before = snapshot()
   applyNow()
   check("relax RPY: yaw's cut-off is written", changedFields(before) == "iterm_relax_cutoff_2"
