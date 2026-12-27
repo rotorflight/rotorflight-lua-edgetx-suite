@@ -6,7 +6,8 @@
 --   Channels.poll(live, allowed)                -- once a pass, from the page's wakeup; `allowed`: the page has its values,
 --                                               -- and neither a read nor a save of it is under way
 --   local aux = Channels.aux(live)              -- aux[1] is AUX 1, in microseconds; nil while there is no value to go by
---   Channels.hurry(live)                        -- the next question goes out at once
+--   local watch = Channels.watch(live)          -- AUTO is picked; the next question goes out at once
+--   Channels.moved(live, watch, aux)            -- the AUX channel that moved since, counted from 0, or nil
 --   Channels.inRange(us, range)
 --   Channels.stop(live)                         -- the page is left
 local M = {}
@@ -20,6 +21,7 @@ local MAX_CHANNELS = 18
 -- In ticks of 10 ms. The pause runs from the answer, so that a slow link has room for everything else. The first answer of a
 -- visit belongs to the page's opening; the steady questions begin once the page has stood for a moment behind it.
 local PAUSE, OPENING, FRESH = 25, 130, 200
+local MOVED = 120 -- microseconds
 -- MSP_RC as EdgeTX's simulator gets it, where no flight controller answers: all channels centred, throttle and AUX 1 low.
 local SAMPLE = {}
 for i = 1, 16 do
@@ -64,7 +66,7 @@ local function take(live, message, buf)
     end
     for i = #values, count + 1, -1 do values[i] = nil end
     if live.count ~= count then logf("debug", "the flight controller answers %s AUX channels", count) end
-    live.count, live.link, live.at = count, state.link, getTime()
+    live.count, live.link, live.asked, live.at = count, state.link, message.asked, getTime()
   end
   local pause = live.opened and PAUSE or OPENING
   live.opened = live.opened or live.at ~= nil
@@ -92,7 +94,7 @@ function M.poll(live, allowed)
   local quiet = queue.quietUntil and queue.quietUntil[MSP_RC]
   if quiet and getTime() / 100 < quiet then return end
   local message = {
-    command = MSP_RC, client = CLIENT, isWrite = false, fresh = true, maxRetries = 0, simulatorResponse = SAMPLE,
+    command = MSP_RC, client = CLIENT, asked = getTime(), isWrite = false, fresh = true, maxRetries = 0, simulatorResponse = SAMPLE,
     sendIf = function(message) return live.message == message and live.allowed end,
     processReply = function(message, buf) take(live, message, buf) end,
     errorHandler = function(message, reason) missed(live, message, reason) end
@@ -101,9 +103,37 @@ function M.poll(live, allowed)
   queue:add(message)
 end
 
---- Somebody waits for a switch to move: not held up by a pause, also not by the one behind an answer that is still out.
-function M.hurry(live)
+--- AUTO is picked, and somebody waits for a switch to move: not held up by a pause, also not by the one behind an answer
+--- that is still out.
+function M.watch(live)
   if live then live.opened, live.nextAt = true, nil end
+  return { since = getTime() }
+end
+
+--- The AUX channel that moved, counted from 0. An answer to a question from before the pick can be older than the last move
+--- of the switch. And the channels are compared only while this is called with answer after answer: behind a gap, and behind
+--- another range that was shown meanwhile, they can stand elsewhere without a switch moved for this one.
+function M.moved(live, watch, aux)
+  if not aux then
+    if watch.link then logf("trace", "AUTO: no value to go by, compares anew behind the gap") end
+    watch.link = nil
+    return nil
+  end
+  if live.asked < watch.since then return nil end
+  if watch.link ~= live.link or live.at - watch.at > FRESH then
+    logf("trace", "AUTO: compares from here on, %s", watch.link and "behind a gap" or "a new start")
+    watch.baseline = {}
+  end
+  watch.at = live.at
+  watch.link = live.link
+  local baseline = watch.baseline
+  for i = 1, #aux do
+    baseline[i] = baseline[i] or aux[i]
+    if math.abs(aux[i] - baseline[i]) >= MOVED then
+      logf("debug", "AUTO: aux index %s went from %s to %s", i - 1, baseline[i], aux[i])
+      return i - 1
+    end
+  end
 end
 
 --- The AUX channels as they are now, or nil. Never an old value: it is of this link, and at most two seconds old.

@@ -27,7 +27,7 @@ controller's slots (*Active ranges*), and whether there are unsaved changes.
 | Mode | The flight mode whose ranges are shown, from the list the flight controller reports. |
 | + Add | Adds a range to the selected mode in the first free slot: AUX 1, 1300 to 1700 µs. |
 | Range | One row per range. The channel's live position, as the flight controller gets it, is shown beside it, with a `*` while it is inside the window (the start belongs to the window, the end does not). *Set* takes that position, 50 µs either side, as the window, after asking. |
-| AUX channel | The AUX channel the range watches, AUX 1 to AUX 13, or *AUTO*: move the switch you want and the page takes the AUX channel that moved. A range the flight controller holds with a channel outside AUX 1 to AUX 13 is shown as *AUTO* too. |
+| AUX channel | The AUX channel the range watches, AUX 1 to AUX 13, or *AUTO*: move the switch you want while the range is shown, and the page takes the AUX channel that moved. A range the flight controller holds with a channel outside AUX 1 to AUX 13 is shown as *AUTO* too. |
 | Logic | *OR* or *AND*: how this range combines with the mode's other ranges. |
 | Start / End | The window, 875 to 2125 µs in steps of 5 µs. |
 | X | Deletes the range and frees its slot. |
@@ -47,7 +47,8 @@ controller's slots (*Active ranges*), and whether there are unsaved changes.
   radio's outputs a range set earlier can hold it. Where the switch has no such place, change the range in the
   Rotorflight Configurator, with arming left disabled on its *Status* tab.
 - Ranges set with an earlier version while an output was reversed, or its end points were changed, can hold the wrong
-  place of the switch: disconnect the motor, move each switch through and check where the `*` stands.
+  place of the switch: disconnect the motor, move each switch through and check where the `*` stands. Wait about two
+  seconds at each position first, as the one shown can be that old.
 - Save writes each range that was changed, then one EEPROM write. A Save with nothing changed
   writes nothing. The shared save checks an identified flight controller before the first write
   and confirms success only when every changed range and the EEPROM write have been acknowledged.
