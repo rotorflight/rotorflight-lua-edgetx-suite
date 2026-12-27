@@ -46,14 +46,14 @@ controller's slots (*Active ranges*), and whether there are unsaved changes.
   ARM. So Save blocks arming while it writes: it asks the flight controller whether it is disarmed, sets the block, writes
   each range only while the block stands, stores them and takes the block back. Where the switch stands at ARM then, it has
   to go to OFF once before the model can arm. Disconnect the motor all the same before changing ARM ranges.
-- The block is taken back also behind a save that failed, and behind a link that came back within 20 seconds. Where that
-  was not possible, the notice says that the model may stay blocked against arming: reconnect its battery. The same holds
+- The block is taken back also behind a save that failed, and behind a lost link: that is tried for 20 seconds. Where it was
+  not possible, the notice says that the model may stay blocked against arming. The flight controller has to restart then:
+  reconnect the battery, with the USB cable unplugged too. The same holds
   without a notice where the radio was switched off in the middle of the save, and where the tool was closed and could not
   take the block back within a few seconds. Closed behind many changed ranges on a slow link, the tool ends the save first.
 - A block that stood before the save is not taken back, as it cannot be told whose it is: the Configurator's on a cable, or
   that of a setup assistant which was cut off. The model then stays blocked after the save, also once the Configurator has let
-  go, until the flight controller restarts: reconnect the battery, with the USB cable unplugged too. The notice says that the
-  model may stay blocked.
+  go, until the flight controller restarts. The notice says that the model may stay blocked.
 - The flight controller has no single command for "block arming unless armed". A switch moved to ARM in the moment between
   its answer and the block arms the model, and the block disarms it at once.
 - Ranges set with an earlier version while an output was reversed, or its end points were changed, can hold the wrong
