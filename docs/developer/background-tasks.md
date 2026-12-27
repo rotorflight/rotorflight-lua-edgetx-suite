@@ -146,6 +146,16 @@ call of an `onarm` or `ondisarm` task marked `ownPass` (see below). The dashboar
 telemetry read for the next logic tick, which finds it due, so that call and the read never share a
 widget call, however far apart the ticks are.
 
+While the craft is disarmed the read leaves other calls to the next tick as well, because EdgeTX asks the
+functions of the standing scene behind `refresh()` on the same instruction limit, and a stop there disables
+the widget instead of being caught: a call that has taken in an MSP answer (`Runtime.passNews()` of
+`tasks/msp/runtime.lua` tells it), one that a theme load was carried to and one that has to run the
+announcements. It is never put off twice in a row, except around two calls that are always kept free of
+it: the event task's, and the one that takes in the flight controller's id and has the model's settings
+read. A read made up for within half a second counts for the tick it was due in, so the reads behind it
+keep their times. The flight record's sampling and `carry` are decided ahead of this: the record keeps its
+times, and the work that waits for `carry` can wait one tick more.
+
 ## The ordered runners: `onconnect`, `onarm`, `ondisarm`
 
 Each of these categories is a folder with a `manifest.lua`, a `tasks.lua` that returns

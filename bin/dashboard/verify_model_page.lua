@@ -932,14 +932,21 @@ do
 
   -- 2b. A theme of the pilot's own whose settings module does not declare offlineEdit: for B (not
   -- connected) its row says it needs the model connected and opens nothing; the shipped theme's
-  -- row opens its settings.
-  case("2b", function()
+  -- row opens its settings. The second one takes what the suite hands a theme's files
+  -- (widgets/dashboard/theme_api.lua): run without it, it raises and is not judged.
+  for name, source in pairs({
+    ["2b"] = "local M = {}\nfunction M.build() end\nreturn M\n",
+    ["2b-suite"] = "local suite = ...\nlocal M = { offlineEdit = suite.load('own.lua').offline }\nfunction M.build() end\nreturn M\n",
+  }) do case(name, function()
     local world = newWorld({ bTheme = "user/older" })
     local userDir = _G.rfsuite.paths.user .. "/dashboard/older"
     _G.mkdir(_G.rfsuite.paths.user .. "/dashboard")
     _G.mkdir(userDir)
     local f = assert(io.open(userDir .. "/configure.lua", "w"))
-    f:write("local M = {}\nfunction M.build() end\nreturn M\n")
+    f:write(source)
+    f:close()
+    f = assert(io.open(userDir .. "/own.lua", "w"))
+    f:write("return { offline = false }\n")
     f:close()
     world.page.onClose()
     -- The theme list and the builder's model-scope entries for these two themes.
@@ -978,7 +985,7 @@ do
     check(buttonFor(children, "Inflight") ~= nil or string.find(shown, "Grid", 1, true) ~= nil, "user theme row: the shipped theme's row is there")
     world.radio.dashboard.theme_per_phase = false
     Lib.listThemes = realList
-  end)
+  end) end
 
   -- 3. The connected model's page stays open when its link drops, through both steps the session
   -- takes: the board's id and table go at once, isConnected only after the link has been down for a
@@ -3726,6 +3733,7 @@ end
 
 if selfTest then
   local MUTATIONS = {
+    { name = "a theme asked without what the suite hands it", at = "2b-suite", 'pcall(chunk, suite)', 'pcall(chunk)' },
     { name = "the override section drawn whole", at = "53-22",
       'local SECTION_ROWS = 5', 'local SECTION_ROWS = 100000' },
     { name = "every caption loaded in one build", at = "53-22",

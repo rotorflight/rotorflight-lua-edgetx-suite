@@ -142,10 +142,7 @@ local LEGACY_OPTS = { fromIni = fromLegacyIni, raw = true }
 
 local function ensureLoaded()
   if entries ~= nil then return end
-
-  entries = {}
-  anyEntries = false
-  if not store then return end
+  if not store then entries, anyEntries = {}, false; return end
 
   local path = resolvePath()
   -- A card written by an earlier release carries the former format. Bringing it across is a
@@ -154,19 +151,28 @@ local function ensureLoaded()
   -- below reads the former file into memory instead, which answers the same records.
   store:migrate(path, ConfigStore.legacyPath(path), LEGACY_OPTS)
 
-  local loaded = store:load(path, LEGACY_OPTS)
+  local loaded, info = store:load(path, LEGACY_OPTS)
+  -- Stopped inside the store at the radio's instruction limit, which is raised once in a call: read again. Taken for an
+  -- empty file, it would leave a model without its own name until the next connection.
+  if info and type(info.error) == "string" and string.find(info.error, "CPU limit", 1, true) then
+    loaded = store:load(path, LEGACY_OPTS)
+  end
   local models = loaded[SECTION]
-  if type(models) ~= "table" then return end
+  -- Filled first and kept last, for the same reason.
+  local found, any = {}, false
+  if type(models) ~= "table" then models = {} end
 
   -- A record whose value is not a name is no record. An open section keeps whatever it is
   -- handed, so only a hand edit can put anything else in there, and it is dropped rather than
   -- written onto a model.
   for modelFile, name in pairs(models) do
     if type(name) == "string" and name ~= "" then
-      entries[modelFile] = name
-      anyEntries = true
+      found[modelFile] = name
+      any = true
     end
   end
+  anyEntries = any
+  entries = found
 end
 
 local function save()

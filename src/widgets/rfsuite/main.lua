@@ -21,36 +21,115 @@ local function logCreateFailure(err)
   if type(fault) == "function" then pcall(fault, "widget.create", err) end
 end
 
-local function create(zone, options)
+local function isCpuLimitError(err)
+  local fn = type(_G) == "table" and _G.rfsuite and _G.rfsuite.isCpuLimitError
+  if type(fn) == "function" then return fn(err) end
+  return type(err) == "string" and string.find(err, "CPU limit", 1, true) ~= nil
+end
+
+-- One attempt at the dashboard: the widget, or nil and the reason.
+local function build(zone, options)
   local mode = (_G.rfsuite and _G.rfsuite.loadMode) or "bt"
-  local requireChunk = loadScript("/SCRIPTS/RFSUITE/core/lib/require.lua", mode)
+  -- Without the module loader nothing after it can work, so its error is the reason then.
+  local reason = nil
+  local requireChunk, err = loadScript("/SCRIPTS/RFSUITE/core/lib/require.lua", mode)
   if requireChunk then
-    pcall(requireChunk)
+    local okRequire, errRequire = pcall(requireChunk)
+    if not okRequire then reason = errRequire end
+  else
+    reason = err
   end
-  local appChunk = loadScript("/WIDGETS/rfsuite/app.lua", mode)
+  local appChunk, errApp = loadScript("/WIDGETS/rfsuite/app.lua", mode)
   if not appChunk then
     appChunk = loadScript("/SCRIPTS/RFSUITE/core/widgets/dashboard/runtime.lua", mode)
   end
-  if not appChunk then return nil end
+  if not appChunk then return nil, errApp or reason or "app.lua did not load" end
 
   local ok, res = pcall(appChunk, zone, options)
-  if not ok then logCreateFailure(res) end
-  if ok and res ~= nil then
-    if type(res) == "function" then
-      local okFn, widget = pcall(res, zone, options)
-      if okFn then return widget end
-      logCreateFailure(widget)
-    elseif type(res) == "table" then
-      if type(res.new) == "function" then
-        local okNew, widget = pcall(res.new, zone, options)
-        if okNew then return widget end
-        logCreateFailure(widget)
-      else
-        return res
-      end
-    end
+  if ok and type(res) == "table" and type(res.new) == "function" then
+    ok, res = pcall(res.new, zone, options)
+  elseif ok and type(res) == "function" then
+    ok, res = pcall(res, zone, options)
+  end
+  if not ok and isCpuLimitError(res) then return nil, res end
+  if isCpuLimitError(reason) then return nil, reason end
+  if ok and type(res) == "table" and type(res.refresh) == "function" then return res end
+  if _G.rfsuite and type(_G.rfsuite.require) == "function" then reason = nil end
+  return nil, reason or (not ok and res) or "no widget"
+end
+
+-- How often a dashboard that did not come up is tried again: a stopped one three times, since what the stopped call has
+-- loaded stays loaded and the next one costs less, and one that raised another error once.
+local RETRIES_STOPPED, RETRIES_FAILED = 3, 1
+
+-- EdgeTX calls create() once and does not ask again until the model is loaded or the widget is added anew, so what a
+-- failed create() leaves is what the pilot looks at. It leaves this: a widget that tries again from its next calls, one
+-- attempt in each, and shows the reason once its tries are used up (refresh below).
+local function create(zone, options)
+  local ran, widget, reason = pcall(build, zone, options)
+  if ran and widget then return widget end
+  if not ran then reason = widget end
+  logCreateFailure(reason)
+  return { createError = tostring(reason), createZone = zone, createOptions = options,
+    createRetries = isCpuLimitError(reason) and RETRIES_STOPPED or RETRIES_FAILED }
+end
+
+--- The next attempt of a widget create() has left. The count goes down before the work and never up, so a radio on which
+--- the dashboard cannot come up stops trying.
+local function createAgain(holder)
+  local left = holder.createRetries - 1
+  holder.createRetries = left
+  local widget, reason = build(holder.createZone, holder.createOptions)
+  if widget then
+    holder.createdLater = widget
+    return
+  end
+  holder.createError = tostring(reason)
+  if left > RETRIES_FAILED and not isCpuLimitError(reason) then holder.createRetries = RETRIES_FAILED end
+  logCreateFailure(reason)
+end
+
+-- What a call is for: the dashboard, which for a widget create() had to leave is the one that came up later. Nil where
+-- the call has gone into an attempt.
+local function dashboardOf(widget)
+  if widget == nil or widget.createError == nil then return widget end
+  if widget.createdLater then return widget.createdLater end
+  if widget.createRetries <= 0 then return widget end
+  local ok, err = pcall(createAgain, widget)
+  if not ok then
+    widget.createError = tostring(err)
+    logCreateFailure(err)
   end
   return nil
+end
+
+-- The package builder writes the build's language in place of these calls; from a source tree the
+-- English text stands. No file is read for them: what failed may be the reading of files.
+local function tr(_, fallback) return fallback end
+
+-- What stands where the dashboard could not be created. The radio's own colours on a ground of its
+-- own, since the zone is transparent, and nothing of the suite's that could fail a second time. Not
+-- under a pcall: should this fail as well, EdgeTX shows its own error text in the zone.
+local function showCreateFailure(widget, event)
+  local fullscreen = event ~= nil
+  local zone = widget.createZone
+  local w, h = fullscreen and LCD_W or zone.w, fullscreen and LCD_H or zone.h
+  if widget.createShown == fullscreen and widget.createW == w and widget.createH == h then return end
+  widget.createShown, widget.createW, widget.createH = fullscreen, w, h
+  local font = fullscreen and 0 or SMLSIZE
+  -- The file's name without its folders, which is what a zone has room for.
+  local reason = string.gsub(widget.createError, "[%w_%-%.@/]*/(%w)", "%1")
+  lvgl.clear()
+  lvgl.build({
+    { type = "rectangle", x = 0, y = 0, w = w, h = h, color = COLOR_THEME_SECONDARY3, filled = true },
+    { type = "box", x = 6, y = 4, w = w - 12, h = h - 8, flexFlow = lvgl.FLOW_COLUMN, flexPad = 4, children = {
+      { type = "label", w = w - 12, font = font, color = COLOR_THEME_WARNING,
+        text = tr("widgets.dashboard.create_failed", "RFSuite could not start the dashboard") },
+      { type = "label", w = w - 12, font = font, color = COLOR_THEME_PRIMARY1, text = reason },
+      { type = "label", w = w - 12, font = font, color = COLOR_THEME_PRIMARY1,
+        text = tr("widgets.dashboard.create_failed_hint", "Restart the radio. If it stays, report it with a photo of this text.") },
+    } },
+  })
 end
 
 local function nowSeconds()
@@ -61,12 +140,6 @@ local function nowSeconds()
     end
   end
   return 0
-end
-
-local function isCpuLimitError(err)
-  local fn = type(_G) == "table" and _G.rfsuite and _G.rfsuite.isCpuLimitError
-  if type(fn) == "function" then return fn(err) end
-  return type(err) == "string" and string.find(err, "CPU limit", 1, true) ~= nil
 end
 
 -- A caught error, on its way to the card, so the reason a pass failed outlives the pass. The
@@ -107,6 +180,10 @@ local function logFault(context, err, work)
 end
 
 local function update(widget, options)
+  if widget and widget.createError then
+    widget.createOptions = options
+    widget = widget.createdLater
+  end
   if widget and widget.update then
     local ok, err = pcall(widget.update, widget, options)
     if not ok then
@@ -186,6 +263,7 @@ local function finishThemeRestore(widget)
 end
 
 local function refresh(widget, event, touchState)
+  widget = dashboardOf(widget)
   if widget and widget.refresh then
     local now = nowSeconds()
     if widget._themeRestoreOwed and widget._toolHost == nil then
@@ -252,6 +330,8 @@ local function refresh(widget, event, touchState)
         end
       end
     end
+  elseif widget and widget.createError then
+    showCreateFailure(widget, event)
   end
 end
 
@@ -262,6 +342,8 @@ end
 -- release is for the same reason it is in refresh(): a back-off is not a pause, and whatever
 -- the widget was holding when it failed must not be left standing for the duration.
 local function background(widget)
+  -- Tried from here too: a dashboard on a screen page nobody looks at still makes the announcements.
+  widget = dashboardOf(widget)
   if widget and widget.background then
     local now = nowSeconds()
     if widget._themeRestoreOwed and widget._toolHost == nil then

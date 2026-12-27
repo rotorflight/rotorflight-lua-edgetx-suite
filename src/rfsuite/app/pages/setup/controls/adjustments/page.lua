@@ -13,6 +13,7 @@ local Palette = _G.rfsuite and _G.rfsuite.palette or (_G.rfsuite and _G.rfsuite.
 
 local Controls = nil
 local Reader = nil
+local Channels = nil
 local Common = nil
 local ConfirmDialog = nil
 local ApiVersion = nil
@@ -27,7 +28,6 @@ local RANGE_MIN = 875
 local RANGE_MAX = 2125
 local RANGE_STEP = 5
 local RANGE_SNAP_DELTA_US = 50
-local AUTODETECT_DELTA_US = 120
 
 -- Every adjustment function, listed by id from 0 without gaps: the id is the index minus one,
 -- and the list is already in the order the Function choice shows it. The names are a
@@ -159,6 +159,7 @@ local function ensureDeps()
   if not Common then Common = loadModule("app/pages/settings/common.lua") end
   if not Controls then Controls = loadModule("ui/controls.lua") end
   if not Reader then Reader = (_G.rfsuite.require or loadModule)("lib/settings_core/record_reader.lua") end
+  if not Channels then Channels = (_G.rfsuite.require or loadModule)("lib/fc_channels.lua") end
   if not ConfirmDialog then ConfirmDialog = loadModule("ui/confirm_dialog.lua") end
   if not ApiVersion then ApiVersion = loadModule("lib/api_version.lua") end
   if not t then t = Common and Common.pageT("setup_adjustments") or nil end
@@ -322,17 +323,6 @@ local function buildFunctionOptions()
   return entries
 end
 
-local function channelRawToUs(value)
-  if value == nil then return nil end
-  if value >= -1200 and value <= 1200 then
-    return clamp(math.floor(1500 + (value * 500 / 1024) + 0.5), RANGE_MIN, RANGE_MAX)
-  end
-  if value >= 700 and value <= 2300 then
-    return clamp(math.floor(value + 0.5), RANGE_MIN, RANGE_MAX)
-  end
-  return nil
-end
-
 -- Whether a channel index is one the flight controller has. It stores any byte (an older
 -- Configurator saved a channel left on AUTO as 255) but has no channel behind one outside, so
 -- such an index is shown as AUTO and never turned into a channel the pilot did not pick.
@@ -340,33 +330,15 @@ local function isAuxIndex(index)
   return type(index) == "number" and index >= 0 and index < AUX_CHANNEL_COUNT
 end
 
-local function auxIndexToMember(idx)
-  local session = getSession()
-  local rx = session and session.rx
-  local map = rx and rx.map or nil
-
-  if map then
-    if idx == 0 and map.aux1 ~= nil then return map.aux1 end
-    if idx == 1 and map.aux2 ~= nil then return map.aux2 end
-    if idx == 2 and map.aux3 ~= nil then return map.aux3 end
-  end
-
-  -- The flight controller reads AUX index idx from its channel 5 + idx (fc/rc_modes.h,
-  -- fc/rc_adjustments.c), and its channel map reorders only its first eight channels (rx/rx.c
-  -- readRxChannels, RX_MAPPABLE_CHANNEL_COUNT), the last three of which are AUX 1 to AUX 3.
-  -- AUX 4 and above therefore always sit on radio channels 9 and up, wherever the map puts AUX 1.
-  return 5 + idx
+-- The AUX channels as the flight controller gets them, AUX 1 first; nil while there is no value to go by, which is so before
+-- the first answer, without a link and while the page is read or saved.
+local function liveAux()
+  local live = ui.runtime.channels
+  return live and M.canSave() and Channels.aux(live) or nil
 end
 
-local function getAuxPulseUs(auxIndex)
-  if not isAuxIndex(auxIndex) then return nil end
-  local member = auxIndexToMember(auxIndex)
-  local chName = "ch" .. tostring(member + 1)
-  local getV = _G.getValue
-  if type(getV) ~= "function" then return nil end
-  local ok, raw = pcall(getV, chName)
-  if not ok or raw == nil or type(raw) ~= "number" then return nil end
-  return channelRawToUs(raw)
+local function auxUs(aux, index)
+  return aux and isAuxIndex(index) and aux[index + 1] or nil
 end
 
 -- Whether a slot's enable or value channel is missing: AUTO was picked and no switch moved yet, or
@@ -387,11 +359,6 @@ local function getAdjustmentType(adjRange)
   return 1
 end
 
-local function isWithin(value, rangeTable)
-  if value == nil or rangeTable == nil then return false end
-  return value >= (rangeTable.start or RANGE_MIN) and value <= (rangeTable["end"] or RANGE_MAX)
-end
-
 local function calcPreview(adjRange, adjType, enaUs, adjUs)
   local result = {active = false, text = "-"}
   if adjType == 0 then return result end
@@ -400,7 +367,7 @@ local function calcPreview(adjRange, adjType, enaUs, adjUs)
   if adjRange.enaChannel == 255 then
     enabled = true
   else
-    enabled = isWithin(enaUs, adjRange.enaRange)
+    enabled = Channels.inRange(enaUs, adjRange.enaRange)
   end
   if not enabled then return result end
 
@@ -425,13 +392,13 @@ local function calcPreview(adjRange, adjType, enaUs, adjUs)
   end
 
   if adjType == 2 and adjUs ~= nil then
-    if isWithin(adjUs, adjRange.adjRange1) then
+    if Channels.inRange(adjUs, adjRange.adjRange1) then
       result.active = true
       result.text = "-" .. tostring(adjRange.adjStep or 0)
       return result
     end
 
-    if isWithin(adjUs, adjRange.adjRange2) then
+    if Channels.inRange(adjUs, adjRange.adjRange2) then
       result.active = true
       result.text = "+" .. tostring(adjRange.adjStep or 0)
       return result
@@ -453,11 +420,11 @@ local function getChannelUsForRangeSet(channelIndex, autoTable, slot, i18n)
     return nil
   end
 
-  local us = getAuxPulseUs(channelIndex or 0)
+  local us = auxUs(liveAux(), channelIndex)
   if not us then
     ui.notice = {
       title = pageText(i18n, "title", "Adjustments"),
-      message = pageText(i18n, "msg_live_channel_unavailable", "Live channel value unavailable.")
+      message = pageText(i18n, "msg_live_channel_unavailable", "No value from the flight controller yet. Set needs one.")
     }
     if type(ui.runtime.requestRebuild) == "function" then
       ui.runtime.requestRebuild()
@@ -584,7 +551,6 @@ local RECORD = {
   key = "setup_controls_adjustments",
   pageId = "setup_controls_adjustments",
   reads = {
-    { api = "rx_map" },
     { api = "get_adjustment_function_ids", when = hasPagedReads },
     { api = "adjustment_ranges", when = wholeTable },
     -- On API 12.10, and only while no PID profile reply has answered for this link: its parse records whether the firmware has
@@ -593,9 +559,7 @@ local RECORD = {
       return getSession().hasMasterGain == nil and apiVersionIsAtLeast({12, 0, 10}, currentApiVersion())
     end }
   },
-  apply = function(_, records, session)
-    session.rx = session.rx or {}
-    session.rx.map = records.rx_map
+  apply = function(_, records)
     local ids, whole = records.get_adjustment_function_ids, records.adjustment_ranges
     local record = { paged = ids ~= nil, ranges = {} }
     for i = 1, 42 do
@@ -752,62 +716,37 @@ local lastValUs = nil
 local lastPreviewText = nil
 
 local function checkLiveUpdates()
-  if not M.canSave() or not ui.slotLoaded[ui.selectedRangeIndex] then return end
+  if not ui.slotLoaded[ui.selectedRangeIndex] then return end
 
   local adjRange = ui.adjustmentRanges[ui.selectedRangeIndex]
   if not adjRange then return end
 
   local slot = ui.selectedRangeIndex
   local needsRebuild = false
+  local aux = liveAux()
 
   -- 1) Auto-detect Enable Channel
   local enaAutoState = ui.autoDetectEnaSlots[slot]
-  if enaAutoState then
-    for auxIdx = 0, AUX_CHANNEL_COUNT - 1 do
-      local us = getAuxPulseUs(auxIdx)
-      if us then
-        if not enaAutoState.baseline then enaAutoState.baseline = {} end
-        if enaAutoState.baseline[auxIdx] == nil then
-          enaAutoState.baseline[auxIdx] = us
-        else
-          local delta = math.abs(us - enaAutoState.baseline[auxIdx])
-          if delta >= AUTODETECT_DELTA_US then
-            adjRange.enaChannel = auxIdx
-            ui.autoDetectEnaSlots[slot] = nil
-            logf("debug", "slot %s enable channel takes aux index %s", slot, auxIdx)
-            ui.dirtySlots[slot] = true
-            ui.dirty = true
-            needsRebuild = true
-            break
-          end
-        end
-      end
-    end
+  local enaIdx = enaAutoState and Channels.moved(ui.runtime.channels, enaAutoState, aux)
+  if enaIdx then
+    adjRange.enaChannel = enaIdx
+    ui.autoDetectEnaSlots[slot] = nil
+    logf("debug", "slot %s enable channel takes aux index %s", slot, enaIdx)
+    ui.dirtySlots[slot] = true
+    ui.dirty = true
+    needsRebuild = true
   end
 
   -- 2) Auto-detect Value Channel
   local adjAutoState = ui.autoDetectAdjSlots[slot]
-  if adjAutoState then
-    for auxIdx = 0, AUX_CHANNEL_COUNT - 1 do
-      local us = getAuxPulseUs(auxIdx)
-      if us then
-        if not adjAutoState.baseline then adjAutoState.baseline = {} end
-        if adjAutoState.baseline[auxIdx] == nil then
-          adjAutoState.baseline[auxIdx] = us
-        else
-          local delta = math.abs(us - adjAutoState.baseline[auxIdx])
-          if delta >= AUTODETECT_DELTA_US then
-            adjRange.adjChannel = auxIdx
-            ui.autoDetectAdjSlots[slot] = nil
-            logf("debug", "slot %s value channel takes aux index %s", slot, auxIdx)
-            ui.dirtySlots[slot] = true
-            ui.dirty = true
-            needsRebuild = true
-            break
-          end
-        end
-      end
-    end
+  local adjIdx = adjAutoState and Channels.moved(ui.runtime.channels, adjAutoState, aux)
+  if adjIdx then
+    adjRange.adjChannel = adjIdx
+    ui.autoDetectAdjSlots[slot] = nil
+    logf("debug", "slot %s value channel takes aux index %s", slot, adjIdx)
+    ui.dirtySlots[slot] = true
+    ui.dirty = true
+    needsRebuild = true
   end
 
   -- 3) Monitor live values
@@ -815,10 +754,10 @@ local function checkLiveUpdates()
   if adjRange.enaChannel == 255 then
     enaUs = 1500
   else
-    enaUs = getAuxPulseUs(adjRange.enaChannel or 0)
+    enaUs = auxUs(aux, adjRange.enaChannel)
   end
 
-  local valUs = getAuxPulseUs(adjRange.adjChannel or 0)
+  local valUs = auxUs(aux, adjRange.adjChannel)
 
   local preview = calcPreview(adjRange, getAdjustmentType(adjRange), enaUs, valUs)
   local previewText = preview.text
@@ -827,13 +766,15 @@ local function checkLiveUpdates()
   end
 
   if enaUs ~= lastEnaUs or valUs ~= lastValUs or previewText ~= lastPreviewText then
+    -- What went away is taken off the page at once, and a small change is not drawn.
     local diffEna = (enaUs and lastEnaUs) and math.abs(enaUs - lastEnaUs) or 100
     local diffVal = (valUs and lastValUs) and math.abs(valUs - lastValUs) or 100
     if diffEna >= 15 or diffVal >= 15 or previewText ~= lastPreviewText then
+      -- Asked for before it is noted: a pass stopped in between compares again, and nothing old stays drawn.
+      if type(ui.runtime.requestRebuild) == "function" then ui.runtime.requestRebuild() end
       lastEnaUs = enaUs
       lastValUs = valUs
       lastPreviewText = previewText
-      needsRebuild = true
     end
   end
 
@@ -862,9 +803,11 @@ function M.wakeup(ctx)
   ensureDeps()
   -- The API version decides which commands can answer the table, so nothing is asked for before it is
   -- known. An unanswered connect sequence is not an old flight controller.
-  if not Reader or not currentApiVersion() then return end
+  if not Reader or not Channels or not currentApiVersion() then return end
   Reader.wakeup(ui, RECORD, ctx and ctx.requestRebuild)
   readSlot()
+  ui.runtime.channels = ui.runtime.channels or Channels.new()
+  Channels.poll(ui.runtime.channels, M.canSave() and ui.slotLoaded[ui.selectedRangeIndex] == true)
 
   local now = nowSeconds()
   if now - lastCheckTime >= 0.15 then
@@ -885,7 +828,7 @@ end
 function M.getViewState(requestRebuild, i18n)
   ensureDeps()
   local loading, title = pageText(i18n, "loading", "Loading adjustment ranges..."), pageText(i18n, "title", "Adjustments")
-  if not Reader or not currentApiVersion() then
+  if not Reader or not Channels or not currentApiVersion() then
     ui.runtime.requestRebuild = requestRebuild
     return "loading", 0, loading
   end
@@ -937,20 +880,23 @@ function M.build(ctx)
   end
 
   local enaUs = nil
+  -- With the model armed the page is drawn once and not asked again: nothing would take the value off it.
+  local aux = not ctx.armed and liveAux() or nil
   local adjRange = ui.adjustmentRanges[ui.selectedRangeIndex]
   if adjRange then
     if adjRange.enaChannel == 255 then
       enaUs = 1500
     else
-      enaUs = getAuxPulseUs(adjRange.enaChannel or 0)
+      enaUs = auxUs(aux, adjRange.enaChannel)
     end
   end
-  local valUs = adjRange and getAuxPulseUs(adjRange.adjChannel or 0) or nil
+  local valUs = adjRange and auxUs(aux, adjRange.adjChannel) or nil
   local preview = adjRange and calcPreview(adjRange, getAdjustmentType(adjRange), enaUs, valUs) or {active = false, text = "-"}
   local previewText = preview.text
   if preview.active then
     previewText = previewText .. "*"
   end
+  lastEnaUs, lastValUs, lastPreviewText = enaUs, valUs, previewText -- what stands on the page now
   local outputStr = pageText(i18n, "current_output", "Output") .. ": " .. previewText
 
   -- Status line row
@@ -1016,6 +962,7 @@ function M.build(ctx)
     ui.selectedRangeIndex,
     function(val)
       if not canEdit() then return end
+      Channels.turn(ui.runtime.channels) -- first: a pass stopped in between must not compare across the change
       ui.selectedRangeIndex = val
       -- Picked again, a slot that could not be read is asked for again.
       if slotFailed() then slotUi.slot = nil end
@@ -1117,7 +1064,7 @@ function M.build(ctx)
       local val = tonumber(value) or 2
       if val == 1 then
         adjRange.enaChannel = NO_CHANNEL
-        ui.autoDetectEnaSlots[ui.selectedRangeIndex] = { baseline = nil }
+        ui.autoDetectEnaSlots[ui.selectedRangeIndex] = Channels.watch(ui.runtime.channels)
       elseif val == 2 then
         ui.autoDetectEnaSlots[ui.selectedRangeIndex] = nil
         adjRange.enaChannel = 255
@@ -1139,9 +1086,8 @@ function M.build(ctx)
   elseif adjRange.enaChannel == 255 then
     liveText_ena = pageText(i18n, "channel_always", "Always")
   else
-    local us = getAuxPulseUs(adjRange.enaChannel or 0)
-    if us then
-      liveText_ena = tostring(us) .. "us"
+    if enaUs then
+      liveText_ena = tostring(enaUs) .. "us"
     end
   end
 
@@ -1171,7 +1117,7 @@ function M.build(ctx)
       end
     end,
     active = function()
-      return adjRange.enaChannel ~= 255 and not enaChannelNotSet(adjRange)
+      return adjRange.enaChannel ~= 255 and enaUs ~= nil
     end
   }
 
@@ -1293,7 +1239,7 @@ function M.build(ctx)
         local val = tonumber(value) or 2
         if val == 1 then
           adjRange.adjChannel = NO_CHANNEL
-          ui.autoDetectAdjSlots[ui.selectedRangeIndex] = { baseline = nil }
+          ui.autoDetectAdjSlots[ui.selectedRangeIndex] = Channels.watch(ui.runtime.channels)
         else
           ui.autoDetectAdjSlots[ui.selectedRangeIndex] = nil
           adjRange.adjChannel = clamp(val - 2, 0, AUX_CHANNEL_COUNT - 1)
@@ -1308,9 +1254,8 @@ function M.build(ctx)
     if ui.autoDetectAdjSlots[ui.selectedRangeIndex] then
       adjLiveText = "AUTO..."
     else
-      local us = getAuxPulseUs(adjRange.adjChannel or 0)
-      if us then
-        adjLiveText = tostring(us) .. "us"
+      if valUs then
+        adjLiveText = tostring(valUs) .. "us"
       end
     end
 
@@ -1423,7 +1368,7 @@ function M.build(ctx)
         end
       end,
       active = function()
-        return not adjChannelNotSet(adjRange)
+        return valUs ~= nil
       end
     }
 
@@ -1502,7 +1447,7 @@ function M.build(ctx)
           end
         end,
         active = function()
-          return not adjChannelNotSet(adjRange)
+          return valUs ~= nil
         end
       }
 
@@ -1627,6 +1572,7 @@ end
 
 
 function M.onClose()
+  if ui.runtime and ui.runtime.channels then Channels.stop(ui.runtime.channels) end
   if Common and type(Common.resetPageState) == "function" then
     Common.resetPageState(ui, {
       resetLoaded = true,
@@ -1637,6 +1583,7 @@ function M.onClose()
   Common = nil
   ConfirmDialog = nil
   Reader = nil
+  Channels = nil
   slotUi.slot, slotUi.runtime, ui.missing = nil, {}, {}
   ApiVersion = nil
   t = nil
