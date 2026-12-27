@@ -17,13 +17,19 @@ bench tests) is unchanged.
   EdgeTX decodes and caches a picture at the size of its file, so the small set needs about half
   the memory per picture.
 - Sources: `artwork/helicopter_setup/` -- the SVGs, the helicopter master and its layers, and
-  the Configurator PR 491 snapshot they are drawn from. Its `README.md` describes the export
+  the Configurator PR 491 snapshot they are drawn from. The four swashplate drawings in `drawn/` are
+  made after two of the Configurator's; the page (`diagrams.lua`) writes the words
+  at the ends of all but the raised one. Its `README.md` describes the export
   (`node bin/wizard/export_artwork.mjs`, `--check` to verify) and the helicopter layer check
   (`python bin/wizard/build_helicopter_artwork.py`). Neither is needed to build the package.
 
 `bin/wizard/verify.lua` checks on every screen size that each picture a card names exists in
 the package, that its frame keeps the 220 by 160 aspect, and that a small picture is drawn
 exactly when the frame is no larger than 154 by 112.
+
+The three side views are pictures, not drawings: the export takes them down from 2000 by 1000 pixels
+in steps of two, because a single step breaks up their outlines. `bin/wizard/verify_side_views.lua`
+compares each of the six files with its source and fails when they differ too much.
 
 The two rescue pictures (`rescue-flip`, `rescue-up`) come from rotorflight-lua-ethos-suite commit
 `69b6060e`, `src/rfsuite/app/gfx/setup_wizard/`, GPL-3.0, at their 220 by 160 size and scaled down
