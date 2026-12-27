@@ -2,8 +2,6 @@
   "id": "layout-details",
   "name": "Tile names fit and rows end in one column",
   "commands": [
-    "lua5.3 bin/ui/verify_layout_details.lua",
-    "lua5.3 bin/ui/verify_layout_details.lua 480 320",
-    "lua5.3 bin/ui/verify_layout_details.lua 480 272"
+    "lua5.3 bin/ui/verify_layout_details.lua"
   ]
 }

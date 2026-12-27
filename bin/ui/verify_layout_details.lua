@@ -4,8 +4,16 @@
 --   parted only with a hyphen between two syllables;
 --   on pages whose rows hold one, two or four controls the last one ends in the same column;
 --   a section's title ends above the bar below it.
---   lua5.3 bin/ui/verify_layout_details.lua            the pages at 800x480
---   lua5.3 bin/ui/verify_layout_details.lua 480 272    the pages on another screen
+--   lua5.3 bin/ui/verify_layout_details.lua            the pages on all three screens
+--   lua5.3 bin/ui/verify_layout_details.lua 480 272    the pages on one of them
+if not arg[1] then
+  -- One screen in one run: the stubs, and with them the screen's size, stand for the whole program.
+  local failed = false
+  for _, screen in ipairs({ "800 480", "480 320", "480 272" }) do
+    if not os.execute(string.format('%s %s %s', arg[-1], arg[0], screen)) then failed = true end
+  end
+  os.exit(failed and 1 or 0)
+end
 local failures, checks = 0, 0
 local function equal(actual, expected, label)
   checks = checks + 1
@@ -37,7 +45,7 @@ local Stubs = assert(loadfile("bin/accounting/stubs/edgetx.lua"))()
 local FC = assert(loadfile("bin/accounting/stubs/fc.lua"))()
 Stubs.clearCard()
 Stubs.install("."); FC.install(Stubs); Stubs.reset(); FC.reset()
-if arg[1] then LCD_W, LCD_H = tonumber(arg[1]), tonumber(arg[2]) end
+LCD_W, LCD_H = tonumber(arg[1]), tonumber(arg[2])
 Stubs.installTool()
 for name in assert(io.popen('ls -1 "src/rfsuite/tasks/msp/api"')):lines() do
   local ok, api = pcall(function() return assert(loadfile("src/rfsuite/tasks/msp/api/" .. name))() end)
