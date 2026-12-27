@@ -24,11 +24,11 @@
 --   apart      the first state pass after that build reads and does not process the announcements;
 --              SmartFuel's wake runs there, as before (its flag is unchanged);
 --   ran        the announcements are processed on the next state pass, which does not read;
---   late       a tick that comes more than the read interval late with no build before it keeps the
---              old rule: it reads and processes the announcements in the same call;
---   twice      a second build queued by the carried pass itself: the first state pass after it reads
---              and processes the announcements (what was put off is owed) rather than putting them
---              off a second time.
+--   late       a tick that comes more than the read interval late with no build before it processes
+--              the announcements and leaves the read to the next tick;
+--   twice      a second build queued by the carried pass itself: the first state pass after it
+--              processes the announcements (what was put off is owed) rather than putting them off a
+--              second time, and the read runs on the next tick.
 -- Exit status: 0 green, 1 failed expectations, 2 invalid arguments.
 
 local ROOT = "."
@@ -215,16 +215,19 @@ if first then
       or "no further tick")
 end
 
--- late: a tick more than the read interval late with no build before it (a slow call) keeps the old
--- rule, so the change cannot reach ticks it is not about.
+-- late: a tick more than the read interval late with no build before it (a slow call) finds both due. The
+-- announcements run there, the read in the next tick.
 for _ = 1, 40 do pass(widget) end
 do
   for _ = 1, 6 do Stubs.tick() end
   local late = pass(widget)
-  check(late.tick and late.read and late.smart > 0 and late.audio > 0,
-    "late -- a late tick with no build before it reads and processes the announcements as before",
+  check(late.tick and not late.read and late.smart > 0 and late.audio > 0,
+    "late -- a late tick with no build before it processes the announcements and does not read",
     string.format("tick %s, read %s, %d wake(s), %d audio run(s)", tostring(late.tick), tostring(late.read),
       late.smart, late.audio))
+  local after = pass(widget)
+  check(after.tick and after.read and after.audio == 0, "late -- the next tick reads and does not process the announcements",
+    string.format("tick %s, read %s, %d audio run(s)", tostring(after.tick), tostring(after.read), after.audio))
 end
 
 -- A second build queued by the carried pass itself: what was carried runs on the pass after it.
@@ -238,10 +241,17 @@ check(carried ~= nil and carried.read and carried.audio == 0,
 if carried then
   local jobs2, afterSecond = untilFirstTickAfterBuild(widget, 200)
   check(jobs2 > 0, "twice -- the carried pass queued a second build", string.format("%d job pass(es)", jobs2))
-  check(afterSecond ~= nil and afterSecond.standing and afterSecond.audio > 0 and afterSecond.read == true,
-    "twice -- the first state pass after the second build reads and processes what was put off",
+  check(afterSecond ~= nil and afterSecond.standing and afterSecond.audio > 0 and afterSecond.read == false,
+    "twice -- the first state pass after the second build processes what was put off and does not read",
     afterSecond and string.format("standing %s, %d audio run(s), read %s", tostring(afterSecond.standing),
       afterSecond.audio, tostring(afterSecond.read)) or "no tick")
+  local after = nil
+  for _ = 1, 20 do
+    local r = pass(widget)
+    if r.tick then after = r; break end
+  end
+  check(after ~= nil and after.read and after.audio == 0, "twice -- the next state pass reads",
+    after and string.format("read %s, %d audio run(s)", tostring(after.read), after.audio) or "no tick")
 end
 
 Stubs.releaseCard()

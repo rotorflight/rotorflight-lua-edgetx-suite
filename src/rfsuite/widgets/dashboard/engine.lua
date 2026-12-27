@@ -36,6 +36,23 @@ local function isSimulator()
   return string.sub(string.lower(fw), -4) == "simu"
 end
 
+-- The radio's instruction limit, raised once in a widget call: not an answer about the theme it lands in.
+local function isStop(err)
+  return type(err) == "string" and string.find(err, "CPU limit", 1, true) ~= nil
+end
+
+-- A theme's grid or its list of tiles for one build. Utils.resolveValue takes a stop for "nothing", and the scene would be
+-- built without a tile. It is not called again here: a function of a pilot's theme that does not end would then never come
+-- back. The stop goes on to the job, which builds again in a call of its own; the third stop in a row is the last.
+-- Not for the header and the colours: without those a scene is still worth showing.
+local function resolveForBuild(value, state)
+  if type(value) ~= "function" then return Utils.resolveValue(value, nil, state) end
+  local ok, resolved = pcall(value, nil, state)
+  if not ok and isStop(resolved) then error(resolved, 0) end
+  if ok then return resolved end
+  return nil
+end
+
 local function loadObjectWrapper(typ)
   if objectWrappers[typ] ~= nil then
     return objectWrappers[typ]
@@ -214,8 +231,8 @@ end
 -- draw on top, which is what keeps the header above the scene. Values are read per step;
 -- structure is never re-resolved.
 function Engine.beginBuild(zone, state, theme)
-  local layout = Utils.resolveValue(theme.layout, nil, state) or { cols = 1, rows = 1, padding = 0 }
-  local boxes = Utils.resolveValue(theme.boxes, nil, state) or {}
+  local layout = resolveForBuild(theme.layout, state) or { cols = 1, rows = 1, padding = 0 }
+  local boxes = resolveForBuild(theme.boxes, state) or {}
   local cols, rows, padding = resolveGrid(layout)
   local engineCache = state and state._engineCache
   if type(engineCache) ~= "table" and type(state) == "table" then

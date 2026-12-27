@@ -285,6 +285,9 @@ function Queue.new(common, opts)
   self.lastTimeCommandSent = nil
 
   self.retryCount = 0
+  -- Replies handed to a processReply so far, from the board, the cache or the simulator alike. A host that keeps
+  -- other heavy work out of the call that takes one compares it before and after its turns (Runtime.passNews).
+  self.answersTaken = 0
   self.errorReplySeen = false
   self.maxRetries = tonumber(opts.maxRetries) or 3
   self.timeout = tonumber(opts.timeout) or DEFAULT_TIMEOUT_SECONDS
@@ -743,6 +746,7 @@ function Queue:processQueue(now)
     -- EdgeTX's instruction-limit stop is the exception: it is raised on, as before, so the message
     -- stays current and is handled again on a later pass.
     if type(msg.processReply) == "function" then
+      self.answersTaken = self.answersTaken + 1
       notePageRead(self, msg, true)
       local ok, herr = pcall(msg.processReply, msg, buf)
       if not ok then
@@ -808,6 +812,7 @@ function Queue:processQueue(now)
           self.hex(msg.buf))
       end
       if type(msg.processReply) == "function" then
+        self.answersTaken = self.answersTaken + 1
         notePageRead(self, msg, false)
         local ok, herr = pcall(msg.processReply, msg, msg.buf)
         if not ok then
@@ -934,6 +939,7 @@ function Queue:processQueue(now)
       cache.put(msg.command, buf, msg.__cacheKey)
     end
     if type(msg.processReply) == "function" then
+      self.answersTaken = self.answersTaken + 1
       msg.__retryCount = self.retryCount
       -- Whether these bytes are the board's error reply, which completeOnErrorReplyAttempt lets
       -- through to processReply. The bytes alone cannot say it: an error reply carries the
