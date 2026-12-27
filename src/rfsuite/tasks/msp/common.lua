@@ -57,6 +57,9 @@ local function new(protocol)
   -- Replies of ours that broke off: a continuation chunk out of sequence while one was being
   -- assembled. Stale chunks of a reply already abandoned do not count (mspStarted is false).
   local mspRxBreaks = 0
+  -- [command] = when a reply to it was dropped because nothing waited for it any more. It still says that the
+  -- flight controller answers. Nil until there is one, and again on a new link.
+  local mspLateReplyAt = nil
   local mspTxBuf = {}
   -- Bytes of the complete request in mspTxBuf, 0 while there is none. Set last: an instruction-limit
   -- stop inside mspSendRequest leaves a part of a request, and that part is never sent.
@@ -244,6 +247,10 @@ local function new(protocol)
         mspRemoteSeq = seq
       else
         mspStarted = false
+        if not mspRxError then
+          mspLateReplyAt = mspLateReplyAt or {}
+          mspLateReplyAt[mspRxReq] = nowSeconds()
+        end
         return nil
       end
     elseif not mspStarted then
@@ -366,12 +373,19 @@ local function new(protocol)
     -- 3 asks for the compact framing, anything else is MSPv2.
     setProtocolVersion = function(v)
       mspVersion = (tonumber(v) == 3) and 3 or 2
+      -- The runtime sets it for every link that is lost or refused, and again as a new one has said its version:
+      -- what was late before says nothing here.
+      mspLateReplyAt = nil
     end,
     getProtocolVersion = function()
       return mspVersion
     end,
     rxBreaks = function()
       return mspRxBreaks
+    end,
+    -- When a reply to this command was last dropped because it came too late on this link, nil for never.
+    lateReplyAt = function(cmd)
+      return mspLateReplyAt and mspLateReplyAt[cmd]
     end,
   }
 end

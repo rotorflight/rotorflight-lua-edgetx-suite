@@ -2,7 +2,7 @@
 -- reaches the flight controller any more, and the zero does, within the second after which the flight controller lets go by
 -- itself. With the answers lost, late or doubled while the link counts as up, with two motors, behind another request, with a radio
 -- that does not take the frame, stopped by the instruction limit, on a link just lost, and on a good one. Behind another request the zero waits for it;
--- the motor stands within the second all the same. The real page in the real tool, on the real queue and transport. Offline,
+-- the motor stands within the second all the same. And without an answer for two seconds the throttle goes back to 0 %. The real page in the real tool, on the real queue and transport. Offline,
 -- from the repository root:
 --   lua5.3 bin/msp/verify_motor_override_zero.lua [--verbose]
 local _ENV = assert(loadfile("bin/msp/board_world.lua"))("motor override, the zero is next")
@@ -483,25 +483,29 @@ for _, turn in ipairs({ { 1, 1 }, { 3, 3 }, { 3, 1 }, { 5, 1 } }) do
   w.restore()
 end
 
--- No answers until a write is repeated, which is before the flight controller is asked who it is: the repeat carries the throttle
--- as it is by then.
+-- Answers so late that the page is told of none, until a write is repeated, which is before the flight controller is asked who it
+-- is: the repeat carries the throttle as it is by then. Turned down in each pass in turn.
 do
-  local latest = 0
-  for lead = 24, 36 do
+  local latest, repeated, older = 0, 0, 0
+  for lead = 1, 40 do
     start(1, 0)
+    w.late = 5
     throttle(60)
-    run(SECOND)
-    w.lost = true
-    run(lead)
+    run(SECOND + lead)
     throttle(10)
     local from, at = w.cycle, nil
     run(2 * SECOND, function()
+      local current = w.queue.currentMessage
+      if current and current.command == WRITE and w.queue.retryCount > 1 then repeated = repeated + 1 end
       for _, e in ipairs(writes(from)) do if e.value == 100 then at = e.at - from return true end end
     end)
     latest = math.max(latest, at or math.huge)
+    for _, e in ipairs(writes(from)) do if e.value == 600 then older = older + 1 end end
     w.restore()
   end
-  check(latest <= 7, "no answers, turned down: the new value arrives without a repeat of the old one before it", latest / SECOND)
+  check(older == 0, "late answers, turned down: the old value does not go out any more", older)
+  check(repeated > 0, "late answers, turned down: a write was repeated (control)", repeated)
+  check(latest <= 7, "late answers, turned down: the new value arrives without a repeat of the old one before it", latest / SECOND)
 end
 
 -- Switched off and at once on again for the other motor, faster than a hand is: should the zeros of the first one be lost, the
@@ -598,6 +602,21 @@ do
     check(stops > 20, label .. " (control)", stops)
     check(wrong == 0, label .. ": no value from before goes out", wrong .. " of " .. stops)
   end
+  -- The same with no answer for longer than two seconds: whatever goes out behind the stop is a zero.
+  local above0, stops0 = 0, 0
+  for at = 1, 2000 do
+    queued = {}
+    throttle(20)
+    ui.writeInFlight, ui.lastWriteAt = false, 0
+    w.page.wakeup({ requestRebuild = function() end })
+    ui.runtime.sentAt, ui.runtime.askedAt = getTime() / 100, getTime() / 100 - 3
+    local message = assert(queued[1], "no value queued")
+    if not stopAt(message.sendIf, at, message) then break end
+    stops0 = stops0 + 1
+    if message.sendIf(message) and message.payload[2] + message.payload[3] ~= 0 then above0 = above0 + 1 end
+  end
+  check(stops0 > 20, "no answer for three seconds: the question is stopped (control)", stops0)
+  check(above0 == 0, "no answer for three seconds: the question is stopped, and only zeros go out", above0 .. " of " .. stops0)
   local stopOverride, identity = find(w.page.onClose, "stopOverride"), ui.runtime.overrideIdentity
   -- The first value of a run: once it is queued, switching off sends the zeros.
   local unknown, first = 0, 0
@@ -692,13 +711,172 @@ for _, every in ipairs({ 0, 1, 3, 5, 10 }) do
   w.restore()
 end
 
+-- No answer for two seconds while the link counts as up. The page cannot tell lost requests from lost answers, so the throttle goes
+-- back to 0 %: where the requests were lost the motor has stopped, and must not start again with the next one that arrives. An answer
+-- that comes late, when the page waits for it no more, is one all the same.
+local function loseRequests(passes)
+  local push = Stubs.onPush
+  Stubs.onPush = function(frameType, p)
+    local current = w.queue and w.queue.currentMessage
+    if current and current.command == WRITE then return true end
+    return push(frameType, p)
+  end
+  run(passes)
+  Stubs.onPush = push
+end
+
+local function above(list)
+  for _, e in ipairs(list) do if e.value ~= 0 then return true end end
+  return false
+end
+
+for _, count in ipairs({ 1, 2 }) do
+  for lead = 0, 6 do
+    for _, gone in ipairs({ 10, 30, 60 }) do
+      start(count, count - 1)
+      throttle(20)
+      run(2 * SECOND + lead)
+      loseRequests(gone)
+      local from = w.cycle
+      run(3 * SECOND)
+      local list, label = writes(from), string.format("motor %d of %d, requests lost for %.1f s, %d passes later", count, count, gone / SECOND, lead)
+      if gone < 2 * SECOND then
+        check(ui.percent[ui.selected] == 20, label .. ": that is not enough, the throttle stays", ui.percent[ui.selected])
+      else
+        check(ui.inOverride and #list > 0 and not above(list), label .. ": only zeros, the override on", told(list, from))
+        check(ui.percent[ui.selected] == 0, label .. ": the page shows 0 %", ui.percent[ui.selected])
+        local other = false
+        for _, e in ipairs(list) do other = other or e.motor ~= ui.selected end
+        check(not other, label .. ": and none for another motor", told(list, from))
+        throttle(30)
+        from = w.cycle
+        run(5 * SECOND)
+        list = writes(from)
+        check(#list > 0 and list[#list].value == 300 and ui.percent[ui.selected] == 30, label .. ": the pilot starts it again, and it goes on",
+          told(list, from))
+      end
+      w.restore()
+    end
+  end
+end
+
+-- Only the answers are lost, also of a value that stands half sent. Held at 0 % before, nothing is counted: turned up from there the
+-- motor has the two seconds whole. With the answers back it goes on when it is turned up again.
+for _, oneFrame in ipairs({ false, true }) do
+  for _, before in ipairs({ 20, 0 }) do
+    for lead = 0, 6 do
+      start(1, 0)
+      w.oneFrame = oneFrame
+      throttle(before)
+      run(2 * SECOND + lead)
+      w.lost = true
+      if before == 0 then run(SECOND + SECOND // 2) end
+      throttle(20)
+      local from = w.cycle
+      local fell = run(4 * SECOND, function() return ui.percent[0] == 0 end) and w.cycle - from
+      local label = string.format("answers lost%s, %d %% before, %d passes later", oneFrame and ", one frame a pass" or "", before, lead)
+      check(above(writes(from)), label .. ": 20 % goes out", told(writes(from), from))
+      -- Three passes less where the last answer came before the first value that is counted.
+      check(fell and fell >= 2 * SECOND - 3 and fell <= 3 * SECOND, label .. ": it stands for two seconds and no longer", fell and fell / SECOND)
+      run(2)
+      from = w.cycle
+      run(3 * SECOND)
+      check(ui.inOverride and not above(writes(from)), label .. ": then only zeros", told(writes(from), from))
+      w.lost = false
+      run(5 * SECOND)
+      check(ui.percent[0] == 0, label .. ": the answers are back, and it stays at 0 %", ui.percent[0])
+      throttle(30)
+      from = w.cycle
+      run(5 * SECOND)
+      local list = writes(from)
+      check(ui.percent[0] == 30 and #list > 0 and list[#list].value == 300, label .. ": turned up again it goes on", told(list, from))
+      w.restore()
+    end
+  end
+end
+
+-- A slow link that lives: every answer so late, also doubled. The page is told of few of them or of none.
+for _, late in ipairs({ 1, 3, 4, 5, 6, 8, 10, 11, 12, 15, 18 }) do
+  for _, twice in ipairs({ 0, 2 }) do
+    start(1, 0)
+    w.late, w.twice = late, twice > 0 and twice or nil
+    throttle(20)
+    local fell = run(20 * SECOND, function() return ui.percent[0] ~= 20 end)
+    check(not fell and ui.inOverride, string.format("held for 20 s, answers %.1f s late%s: the motor is not stopped", late / SECOND,
+      twice > 0 and " and twice" or ""), ui.percent[0])
+    w.restore()
+  end
+end
+
+-- What counts as an answer: one to a value of the override, and no other. The same frame arrives in every pass, while the real
+-- answers are lost.
+for _, case in ipairs({ { WRITE, 0, true }, { WRITE, 0x80, false }, { OTHER, 0, false } }) do
+  start(1, 0)
+  local seen, take = nil, Stubs.pushFrame
+  Stubs.pushFrame = function(command, data)
+    if command == MSP_REPLY and not seen and data[3] & 0x10 ~= 0 then
+      local current = w.queue.currentMessage
+      if current and current.command == case[1] then seen = { table.unpack(data) } end
+    end
+    return take(command, data)
+  end
+  throttle(20)
+  if case[1] == OTHER then w.queue:add({ command = OTHER, client = "other", fresh = true }) end
+  assert(run(3 * SECOND, function() return seen end), "no answer to copy")
+  run(SECOND)
+  seen[3] = seen[3] | case[2]
+  local push = Stubs.pushFrame
+  Stubs.pushFrame = function(command, data) if command ~= MSP_REPLY then return push(command, data) end end
+  local held = true
+  for _ = 1, 5 * SECOND do
+    push(MSP_REPLY, { table.unpack(seen) })
+    run(1)
+    held = held and ui.percent[0] == 20
+  end
+  check(held == case[3], string.format("an answer of command %d%s in every pass %s", case[1], case[2] > 0 and ", refused," or "",
+    case[3] and "keeps the motor on (control)" or "does not keep the motor on"), ui.percent[0])
+  w.restore()
+end
+
+-- Switched off without answers and on again: the new override counts from its own first value, also where the throttle is turned up
+-- before that goes out.
+start(1, 0)
+throttle(20)
+run(2 * SECOND)
+w.lost = true
+run(SECOND)
+switchOff()
+w.lost = false
+run(SECOND)
+w.confirm = nil
+find(w.page.build, "requestOverride")(nil, true, ui.runtime.readToken)
+w.confirm.confirm()
+assert(run(10 * SECOND, function() return ui.inOverride end), "the second override is not on")
+throttle(30)
+run(3 * SECOND)
+check(ui.percent[0] == 30, "on again behind lost answers and turned up at once: it goes on", ui.percent[0])
+w.restore()
+
+-- And none from the link before.
+start(1, 0)
+w.late = 5
+throttle(20)
+run(5 * SECOND)
+check(w.queue.common.lateReplyAt(WRITE) ~= nil and w.queue.common.lateReplyAt(OTHER) == nil, "a late answer is noted for its command (control)")
+w.linkDown = true
+w.forget()
+Stubs.sensors["RQly"], Stubs.sensors["1RSS"] = 0, 0
+run(3)
+check(w.queue.common.lateReplyAt(WRITE) == nil, "a lost link: nothing is left of it")
+w.restore()
+
 -- A held throttle while the answers are lost: refreshed within the second, so the motor does not run in bursts, and a value
 -- changed meanwhile is the one that goes out.
 start(1, 0)
 throttle(20)
 w.lost = true
 local from = w.cycle
-run(2 * SECOND)
+run(SECOND + SECOND // 2)
 check(widestGap(from) < SECOND, "held, answers lost: refreshed within the second", told(writes(from), from))
 throttle(30)
 from = w.cycle

@@ -38,6 +38,13 @@ local WRITE_GIVE_UP = 1.0
 --- a zero above all, goes out well inside the second of the flight controller.
 local ANSWER_TIMEOUT = 0.3
 
+--- How long a throttle above zero is held while no answer arrives, not even a late one.
+---
+--- Lost requests cannot be told from lost answers. Where the requests are lost the flight controller has let
+--- go, and the next one that arrives would start the motor again. Longer than the second above, so that a link
+--- as slow as one measured on a radio, with answers of up to 1.5 seconds, does not stop a motor.
+local SILENCE_GIVE_UP = 2.0
+
 --- How often a release is sent again without an answer. Nothing refreshes it once the override is
 --- off or the page is left. The value of a running override is not sent again: the next refresh
 --- carries the one that is wanted by then.
@@ -144,19 +151,26 @@ local function writeOverride(index, percent, release)
     if not current() then return false end
     local was, wanted = msg.payload, payload(ui.percent[index])
     -- Nothing went out for the second after which the flight controller lets go: a dialog stood over the tool,
-    -- or another request was in front. The motor has stopped, and it is the pilot who starts it again. Asked
-    -- in front of the bytes below: the rest of a value half sent before the dialog would start it as well.
-    local now = nowSeconds()
-    if wanted[2] + wanted[3] > 0 and runtime.sentAt and now - runtime.sentAt >= WRITE_GIVE_UP then
+    -- or another request was in front. The motor has stopped, and it is the pilot who starts it again. The same
+    -- where no answer arrived for so long that it may have stopped. Asked in front of the bytes below: the rest
+    -- of a value half sent before the dialog would start it as well.
+    local common, now = Reader.runtime().getState().queue.common, nowSeconds()
+    -- An answer behind its ANSWER_TIMEOUT ends the next value, if the send of that has begun. Otherwise the
+    -- transport drops it and only notes when it came.
+    local heard = math.max(runtime.askedAt or now, common.lateReplyAt(api.writeCommand) or 0)
+    local unsent, silent = now - (runtime.sentAt or now), now - heard
+    if wanted[2] + wanted[3] > 0 and (unsent >= WRITE_GIVE_UP or silent >= SILENCE_GIVE_UP) then
       ui.percent[index] = 0
       wanted = payload(0)
       if type(runtime.requestRebuild) == "function" then runtime.requestRebuild() end
-      log("warn", "nothing sent for %.1f s: motor %d back to 0 %%", now - runtime.sentAt, index + 1)
+      local lapsed = unsent >= WRITE_GIVE_UP
+      log("warn", "%s for %.1f s: motor %d back to 0 %%", lapsed and "nothing sent" or "no answer", lapsed and unsent or silent, index + 1)
     end
-    if msg.__sendStarted and Reader.runtime().getState().queue.common.txPending() then
-      return wanted[2] + wanted[3] > 0 or was[2] + was[3] == 0
-    end
-    msg.payload, runtime.sentAt = wanted, now
+    local turns = wanted[2] + wanted[3] > 0
+    if msg.__sendStarted and common.txPending() then return turns or was[2] + was[3] == 0 end
+    -- Counted from the first value above zero behind an answer: at zero there is nothing to stop, and a pilot
+    -- who turns up again has the whole time.
+    msg.payload, runtime.sentAt, runtime.askedAt = wanted, now, turns and (runtime.askedAt or now) or nil
     return true
   end
   local function settle(_, reason)
@@ -182,7 +196,10 @@ local function writeOverride(index, percent, release)
     sendIf = not release and refreshed or nil,
     -- A late answer to the value before ends this one as well, also while the radio has not taken it.
     dropLeftoverOnComplete = not release,
-    processReply = settle,
+    processReply = function()
+      if not release and ui.runtime == runtime then runtime.askedAt = nil end
+      settle()
+    end,
     errorHandler = settle
   })
   if not queued then return false end
@@ -290,7 +307,7 @@ local function requestOverride(i18n, enabled, ticket)
         for i = 0, effectiveMotorCount() - 1 do ui.percent[i] = 0 end
         ui.writeInFlight = false
         ui.lastWriteAt = 0
-        ui.runtime.sentAt = nil
+        ui.runtime.sentAt, ui.runtime.askedAt = nil, nil
         ui.inOverride = true
         log("info", "override on, motor %d", ui.selected + 1)
         if type(ui.runtime.requestRebuild) == "function" then ui.runtime.requestRebuild() end
