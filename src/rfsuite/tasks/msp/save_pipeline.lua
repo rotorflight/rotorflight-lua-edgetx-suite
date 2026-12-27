@@ -1107,7 +1107,8 @@ local function askMarker(run, step, onward, try)
       if not isCurrent(run, msg) then return end
       if reason == "refused" or (reason == "max_retries" and msg.buf) then return answered(msg) end
       if reason == "max_retries" then return askMarker(run, step, onward, try + 1) end
-      fail(step.label or tostring(step.command))
+      finish("failed", { step = step.label or tostring(step.command),
+        reason = reason == "withheld" and lateIdentity(run) and "read_required" or nil })
     end,
   })
 end

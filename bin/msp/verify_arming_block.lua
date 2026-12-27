@@ -24,9 +24,9 @@ end
 local function us(byte) return 1500 + 5 * (byte < 128 and byte or byte - 256) end
 
 -- Modes up, slot 1 a range of ARM without the switch, slot 2 one of another mode; the switch at 2012.
-local function ready()
+local function ready(withoutId)
   board = { ranges = {}, switch = 2012, blocked = false, latch = false, armed = false, armings = 0, disarms = 0, lost = {}, deaf = {} }
-  newWorld(false, function(replies)
+  newWorld(withoutId == true, function(replies)
     local ranges, extra = {}, { 20 }
     for slot = 1, 20 do
       local id, a, b = 0, 136, 136
@@ -327,6 +327,22 @@ for _, late in ipairs({ 10, 21, 30, 50 }) do
   local label = string.format("answers %.1f s late, armed at any moment", late / 10)
   check((sent > 0) == (late <= 20), label .. ": the block goes out only where they are young enough", sent .. " of 20")
   check(longest <= 20, label .. ": no model that was armed for longer is disarmed", longest / 10 .. " s")
+end
+do
+  -- The page was read before the flight controller had said who it is, and it says so right in front of the save's first message.
+  local from = ready(true)
+  local add, told = w.queue.add, false
+  w.queue.add = function(self, msg, inFront)
+    if msg.client == "save:setup_controls_modes" and not told then
+      told = true
+      local ask = msg.sendIf
+      msg.sendIf = function(given) Msp().getState().link.id = "late" return ask(given) end
+    end
+    return add(self, msg, inFront)
+  end
+  save()
+  local result = outcome()
+  check(told and result and result.reason == "read_required" and got("A", from, WRITES) == "", "the id comes in front of the first message: read again first", result and tostring(result.reason) .. " " .. got("A", from, WRITES))
 end
 do
   -- The block never went out, as it was withheld at its send: nothing is owed, and nothing said of a block.
