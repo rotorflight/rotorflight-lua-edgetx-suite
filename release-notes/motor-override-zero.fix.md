@@ -1,1 +1,1 @@
-- **After 0 % or switching off, no older throttle value reaches the motor (`setup/esc_motors/motor_override`)** (#1494)
+- **Motor Override: the motor no longer starts again by itself after a pause, and no older throttle value follows 0 % or switching off (`setup/esc_motors/motor_override`)** (#1494, #1517)

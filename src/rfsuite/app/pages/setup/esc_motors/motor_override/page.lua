@@ -32,6 +32,10 @@ local REFRESH_INTERVAL = 0.25
 --- at a time, which is what keeps the queue from growing on a link slower than the refresh.
 local WRITE_GIVE_UP = 1.0
 
+--- After so long without a value the flight controller has let go. The second above, and less by what the radio's
+--- clock, which counts in hundredths, can hide of it.
+local LAPSE = WRITE_GIVE_UP - 0.015
+
 --- How long a write that went out waits for its answer, in seconds.
 ---
 --- After an unanswered one the queue keeps the command quiet for as long again, so the next value,
@@ -42,7 +46,7 @@ local ANSWER_TIMEOUT = 0.3
 ---
 --- Lost requests cannot be told from lost answers. Where the requests are lost the flight controller has let
 --- go, and the next one that arrives would start the motor again. Longer than the second above, so that a link
---- as slow as one measured on a radio, with answers of up to 1.5 seconds, does not stop a motor.
+--- like one measured on a radio, where single answers took up to 1.5 seconds, does not stop a motor.
 local SILENCE_GIVE_UP = 2.0
 
 --- How often a release is sent again without an answer. Nothing refreshes it once the override is
@@ -50,7 +54,7 @@ local SILENCE_GIVE_UP = 2.0
 --- carries the one that is wanted by then.
 local RELEASE_REPEATS = 3
 
---- After so many values in a row without an answer the next one is repeated once after all. The
+--- After so many values in a row without an answer each further one is repeated once after all. The
 --- queue takes a request that was repeated in vain for a doubt about who is on the link, and has
 --- the flight controller asked: another one behind the same receiver must not get the value.
 local UNANSWERED_IN_A_ROW = 4
@@ -158,19 +162,21 @@ local function writeOverride(index, percent, release)
     -- An answer behind its ANSWER_TIMEOUT ends the next value, if the send of that has begun. Otherwise the
     -- transport drops it and only notes when it came.
     local heard = math.max(runtime.askedAt or now, common.lateReplyAt(api.writeCommand) or 0)
-    local unsent, silent = now - (runtime.sentAt or now), now - heard
-    if wanted[2] + wanted[3] > 0 and (unsent >= WRITE_GIVE_UP or silent >= SILENCE_GIVE_UP) then
+    -- By the transport, which knows when a value has left whole: the rest of one that stood half sent under a dialog
+    -- is held against the value before it, and one that was dropped does not count.
+    local unsent, silent = now - math.max(runtime.runsAt or now, common.writtenAt(api.writeCommand) or 0), now - heard
+    if wanted[2] + wanted[3] > 0 and (unsent >= LAPSE or silent >= SILENCE_GIVE_UP) then
       ui.percent[index] = 0
       wanted = payload(0)
       if type(runtime.requestRebuild) == "function" then runtime.requestRebuild() end
-      local lapsed = unsent >= WRITE_GIVE_UP
+      local lapsed = unsent >= LAPSE
       log("warn", "%s for %.1f s: motor %d back to 0 %%", lapsed and "nothing sent" or "no answer", lapsed and unsent or silent, index + 1)
     end
     local turns = wanted[2] + wanted[3] > 0
     if msg.__sendStarted and common.txPending() then return turns or was[2] + was[3] == 0 end
     -- Counted from the first value above zero behind an answer: at zero there is nothing to stop, and a pilot
     -- who turns up again has the whole time.
-    msg.payload, runtime.sentAt, runtime.askedAt = wanted, now, turns and (runtime.askedAt or now) or nil
+    msg.payload, runtime.askedAt = wanted, turns and (runtime.askedAt or now) or nil
     return true
   end
   local function settle(_, reason)
@@ -307,7 +313,8 @@ local function requestOverride(i18n, enabled, ticket)
         for i = 0, effectiveMotorCount() - 1 do ui.percent[i] = 0 end
         ui.writeInFlight = false
         ui.lastWriteAt = 0
-        ui.runtime.sentAt, ui.runtime.askedAt = nil, nil
+        -- The first value must not go out behind a gap either.
+        ui.runtime.runsAt, ui.runtime.askedAt = nowSeconds(), nil
         ui.inOverride = true
         log("info", "override on, motor %d", ui.selected + 1)
         if type(ui.runtime.requestRebuild) == "function" then ui.runtime.requestRebuild() end
@@ -411,6 +418,9 @@ function M.build(ctx)
   local motorCount = effectiveMotorCount()
   local ticket = ui.runtime.readToken
 
+  -- No row has a `?`: it opens a window of the radio's own, which stops the tool, and with it the motor. The help
+  -- of the header is a page of the suite.
+
   -- The motor is chosen before the override is enabled. Changing it under an active override
   -- would leave the motor that is turning with nothing to refresh it: it would stop, but a
   -- second later and without the page ever having said so.
@@ -437,8 +447,7 @@ function M.build(ctx)
         end
       end,
       {
-        active = function() return not ui.inOverride end,
-        helpText = pageText(i18n, "help_motor_override_motor", "The motor the override drives. Choose it before switching the override on; it stays the same until the override is off.")
+        active = function() return not ui.inOverride end
       }
     )
   end
@@ -448,10 +457,7 @@ function M.build(ctx)
     function() return ui.inOverride end,
     function(enabled)
       requestOverride(i18n, enabled, ticket)
-    end,
-    {
-      helpText = pageText(i18n, "help_motor_override_enable", "The flight controller drives the selected motor directly, for setup and testing. The motor turns as soon as the throttle leaves zero! Switching off or leaving the page stops it.")
-    }
+    end
   )
 
   cursorY = cursorY + Controls.appendNumberField(children, x, cursorY, w,
@@ -461,7 +467,6 @@ function M.build(ctx)
       max = MAX_PERCENT,
       step = 1,
       suffix = "%",
-      helpText = pageText(i18n, "help_motor_override_throttle", "Sets the throttle output of the selected motor, in percent of full throttle. The motor turns as soon as it leaves zero; 0 % stops it."),
       active = function() return ui.inOverride end,
       get = function() return ui.percent[ui.selected] or 0 end,
       set = function(value)

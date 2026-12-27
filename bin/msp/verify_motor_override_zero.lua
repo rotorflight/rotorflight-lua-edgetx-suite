@@ -169,6 +169,11 @@ local function stopped(label, from, motor, latest)
   check(turned <= SECOND, label .. ": the motor stands within the second", turned / SECOND)
 end
 
+local function above(list)
+  for _, e in ipairs(list) do if e.value ~= 0 then return true end end
+  return false
+end
+
 local function widestGap(from)
   local last, widest = from, 0
   for _, e in ipairs(writes(from)) do
@@ -466,7 +471,9 @@ end
 
 -- The same without answers and between a value and zero, where a half sent value is dropped: that is no answer, and the flight
 -- controller is asked who it is all the same.
-for _, turn in ipairs({ { 1, 1 }, { 3, 3 }, { 3, 1 }, { 5, 1 } }) do
+-- In step with the page, which writes about every eighth pass there, each value above zero can be the one that is dropped: then there
+-- is none to ask for.
+for _, turn in ipairs({ { 1, 1 }, { 2, 1 }, { 3, 3 }, { 3, 1 }, { 3, 2 }, { 5, 1 } }) do
   start(1, 0)
   throttle(20)
   run(SECOND)
@@ -478,7 +485,8 @@ for _, turn in ipairs({ { 1, 1 }, { 3, 3 }, { 3, 1 }, { 5, 1 } }) do
     local last = w.requests[#w.requests]
     asked = asked or last ~= nil and last.at > from and last.cmd == UID
   end
-  check(asked, string.format("one frame a pass, no answers, %.1f s at 20 %% and %.1f s at 0 %%: the flight controller is asked who it is",
+  check(asked or (8 % (turn[1] + turn[2]) == 0 and not above(writes(from + SECOND))),
+    string.format("one frame a pass, no answers, %.1f s at 20 %% and %.1f s at 0 %%: the flight controller is asked who it is",
     turn[1] / SECOND, turn[2] / SECOND))
   w.restore()
 end
@@ -609,7 +617,7 @@ do
     throttle(20)
     ui.writeInFlight, ui.lastWriteAt = false, 0
     w.page.wakeup({ requestRebuild = function() end })
-    ui.runtime.sentAt, ui.runtime.askedAt = getTime() / 100, getTime() / 100 - 3
+    ui.runtime.runsAt, ui.runtime.askedAt = getTime() / 100, getTime() / 100 - 3
     local message = assert(queued[1], "no value queued")
     if not stopAt(message.sendIf, at, message) then break end
     stops0 = stops0 + 1
@@ -723,11 +731,6 @@ local function loseRequests(passes)
   end
   run(passes)
   Stubs.onPush = push
-end
-
-local function above(list)
-  for _, e in ipairs(list) do if e.value ~= 0 then return true end end
-  return false
 end
 
 for _, count in ipairs({ 1, 2 }) do
@@ -870,12 +873,195 @@ run(3)
 check(w.queue.common.lateReplyAt(WRITE) == nil, "a lost link: nothing is left of it")
 w.restore()
 
+-- Nothing runs for a while, whatever the reason: a question or a window over the tool, the radio's power button held and let go,
+-- its USB menu. Nothing is lost on the link. The flight controller lets go a second after the last value it got, so no value above
+-- zero may arrive later than that behind the one before without a turn of the throttle. Also with a radio that takes one frame in a
+-- pass, where the gap can stand between the two frames of a value, and with late answers.
+local function standStill(passes)
+  for _ = 1, passes do
+    w.cycle = w.cycle + 1
+    Stubs.tick()
+  end
+end
+
+-- The first value above zero behind `from` that came more than a second behind the one before it, whichever that was.
+local function startedAgain(from)
+  local last
+  for _, e in ipairs(writes(0)) do
+    if e.at > from and e.value ~= 0 and last and e.at - last > SECOND then return e.at - last end
+    last = e.at
+  end
+end
+
+for _, oneFrame in ipairs({ false, true }) do
+  for _, late in ipairs({ 0, 2, 5 }) do
+    start(1, 0)
+    w.oneFrame, w.late = oneFrame, late > 0 and late or nil
+    for stands = 1, 12 do
+      local again, kept, widest = 0, 0, 0
+      for lead = 0, 6 do
+        throttle(20)
+        run(2 * SECOND + lead)
+        local before = writes(0)
+        assert(before[#before].value == 200, "the motor does not turn")
+        standStill(stands)
+        local from = w.cycle
+        run(2 * SECOND)
+        local gap = startedAgain(from)
+        if gap then again, widest = again + 1, math.max(widest, gap) end
+        if ui.percent[0] == 20 then kept = kept + 1 end
+        check(ui.inOverride, "nothing runs: the override stays on")
+      end
+      local label = string.format("nothing runs for %.1f s, %s, answers %.1f s late", stands / SECOND,
+        oneFrame and "one frame a pass" or "whole requests", late / SECOND)
+      check(again == 0, label .. ": the motor does not start again", again .. " of 7, " .. widest / SECOND .. " s behind the value before")
+      if stands <= 3 and late <= 2 then check(kept == 7, label .. ": the motor goes on", kept .. " of 7") end
+      if stands >= SECOND then check(kept == 0, label .. ": the throttle is at 0 %", kept .. " of 7 kept") end
+    end
+    w.restore()
+  end
+end
+
+-- The same before the first value has gone out: switched off and on again, turned up at once, and then nothing runs. The motor
+-- does not start once it goes on.
+local waited = 0
+for lead = 1, 12 do
+  start(1, 0)
+  throttle(20)
+  run(SECOND)
+  switchOff()
+  w.confirm = nil
+  find(w.page.build, "requestOverride")(nil, true, ui.runtime.readToken)
+  w.confirm.confirm()
+  assert(run(10 * SECOND, function() return ui.inOverride end), "the second override is not on")
+  run(lead)
+  local sent = false
+  for _, e in ipairs(writes(0)) do sent = e.value ~= 0 end
+  throttle(30)
+  if not sent then
+    waited = waited + 1
+    standStill(3 * SECOND)
+    local from = w.cycle
+    run(3 * SECOND)
+    check(not above(writes(from)) and ui.percent[0] == 0,
+      string.format("on again, turned up %.1f s later, then nothing runs: the motor does not start", lead / SECOND), told(writes(from), from))
+  end
+  w.restore()
+end
+
+check(waited > 5, "on again: the first value waits (control)", waited)
+
+-- Stopped by the instruction limit while a value is being sent, at one instruction after the other, and going on with the next pass.
+-- Where the value has not gone out whole it does not count as sent: with late answers the next one comes more than a second behind
+-- the one before.
+for _, oneFrame in ipairs({ false, true }) do
+  start(1, 0)
+  w.late, w.oneFrame = 3, oneFrame
+  throttle(20)
+  run(2 * SECOND)
+  local process, at, hit = w.queue.processQueue, nil, nil
+  w.queue.processQueue = function(queue, now)
+    local message = queue.currentMessage or queue.queue.data[queue.queue.first]
+    local quiet = queue.quietUntil and queue.quietUntil[WRITE]
+    if not at or hit or not message or message.command ~= WRITE or message.__sendStarted or quiet and getTime() / 100 < quiet then
+      return process(queue, now)
+    end
+    debug.sethook(function() hit = "stopped" debug.sethook() error("CPU limit", 0) end, "", at)
+    process(queue, now)
+    debug.sethook()
+    hit = hit or "past"
+  end
+  local stops, again = 0, 0
+  for instruction = 1, 6000, 11 do
+    at, hit = instruction, nil
+    local from = w.cycle
+    run(3 * SECOND, function() return hit end)
+    at = nil
+    if hit ~= "stopped" then break end
+    stops = stops + 1
+    run(2 * SECOND)
+    if startedAgain(from) then again = again + 1 end
+    throttle(20)
+    run(5)
+  end
+  local label = "a value is stopped while it is sent, " .. (oneFrame and "one frame a pass" or "whole requests")
+  check(stops > 100 and ui.inOverride, label .. " (control)", stops)
+  check(again == 0, label .. ": the motor does not start again", again .. " of " .. stops)
+  w.restore()
+end
+
+-- The help of the page is a page of the suite: the tool goes on behind it, and so does the motor, without a gap.
+start(1, 0)
+throttle(20)
+run(2 * SECOND)
+hidden("onHelp")()
+local from = w.cycle
+run(5 * SECOND)
+check(w.state.helpContent ~= nil, "the page's help is up (control)")
+check(widestGap(from) < SECOND and ui.percent[0] == 20, "the page's help is up: the motor is refreshed within the second", widestGap(from) / SECOND)
+w.restore()
+
+-- Whatever takes the page away ends the override, and coming back does not bring it on again.
+for _, way in ipairs({
+  { "left with Back", function() hidden("onBack")("key") end },
+  { "the tool's fullscreen left", function() w.left = true run(5) w.left = nil end },
+  { "armed", function() w.armed = true run(2) w.armed = false end },
+  { "armed for a while", function() w.armed = true run(4 * SECOND) w.armed = false end },
+}) do
+  start(1, 0)
+  throttle(20)
+  run(2 * SECOND)
+  from = w.cycle + 1 -- the pass in which the tool sees it
+  way[2]()
+  run(3 * SECOND)
+  check(not above(writes(from)), way[1] .. ": no value above zero behind it", told(writes(from), from))
+  if w.widget._toolHost == nil then reopenPage(PAGE, true) end
+  ui = find(w.page.wakeup, "ui")
+  run(5 * SECOND)
+  check(not ui.inOverride, way[1] .. ", the page open again: the override is off")
+  check(not above(writes(from)), way[1] .. ", the page open again: no value above zero", told(writes(from), from))
+  w.restore()
+end
+
+-- The tool started from the radio's Tools list is not closed by arming, it only wakes the page no more.
+for _, armed in ipairs({ 1, 3, 9, 30 }) do
+  start(1, 0)
+  w.widget._toolHost.closing = true -- so the host does not close it either
+  throttle(20)
+  run(2 * SECOND)
+  w.armed = true
+  run(armed)
+  w.armed = false
+  from = w.cycle
+  run(5 * SECOND)
+  local label = string.format("armed for %.1f s, the tool stays", armed / SECOND)
+  check(w.widget._toolHost ~= nil, label .. " (control)")
+  check(not ui.inOverride and not above(writes(from)), label .. ": the override is off, and no value above zero", told(writes(from), from))
+  w.restore()
+end
+
+-- The link is gone and back.
+for _, gone in ipairs({ 1, 3, 8, 30 }) do
+  for _, board in ipairs({ "A", "B" }) do
+    start(1, 0)
+    throttle(20)
+    run(2 * SECOND)
+    lose(gone)
+    back(board)
+    from = w.cycle
+    run(20 * SECOND)
+    local label = string.format("the link is gone for %.1f s, %s flight controller comes back", gone / SECOND, board == "A" and "the same" or "another")
+    check(not ui.inOverride and not above(writes(from)), label .. ": the override is off, and no value above zero", told(writes(from), from))
+    w.restore()
+  end
+end
+
 -- A held throttle while the answers are lost: refreshed within the second, so the motor does not run in bursts, and a value
 -- changed meanwhile is the one that goes out.
 start(1, 0)
 throttle(20)
 w.lost = true
-local from = w.cycle
+from = w.cycle
 run(SECOND + SECOND // 2)
 check(widestGap(from) < SECOND, "held, answers lost: refreshed within the second", told(writes(from), from))
 throttle(30)

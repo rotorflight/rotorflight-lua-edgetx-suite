@@ -1,1 +1,0 @@
-- **Motor Override switches off without a question, and the throttle goes back to 0 % after a dialog of a second or longer, or after two seconds without an answer (`setup/esc_motors/motor_override`)**

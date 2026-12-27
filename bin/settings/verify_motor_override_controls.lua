@@ -6,16 +6,24 @@ local function check(ok, label)
 end
 
 local messages, controls, dialog = {}, {}, nil
-local queue = {add = function(_, message) messages[#messages + 1] = message end}
+local queue = {add = function(_, message) messages[#messages + 1] = message end,
+  common = {txPending = function() return false end, lateReplyAt = function() end, writtenAt = function() end}}
 local state = {queue = queue, lastConnected = true}
+-- A `?` of a row opens a window of the radio's own (ui/controls.lua, showHelpAlert), which stops the tool: the flight controller lets
+-- go of a motor that turns. The texts stand in the help of the header.
+local rows, rowHelps = 0, 0
+local function helps(opts)
+  rows = rows + 1
+  if opts and opts.helpText then rowHelps = rowHelps + 1 end
+end
 local modules = {
   ["app/pages/settings/common.lua"] = {pageT = function() return function(_, _, fallback) return fallback end end},
   ["ui/controls.lua"] = {
     LABEL_H = 20,
     appendStaticSectionHeader = function() end,
-    appendComboSelect = function(_, _, _, _, _, _, _, set) controls.select = set; return 30 end,
-    appendRadioSwitch = function(_, _, _, _, _, get, set) controls.toggle, controls.enabled = set, get; return 30 end,
-    appendNumberField = function(_, _, _, _, _, opts) controls.throttle, controls.throttleValue = opts.set, opts.get; return 30 end,
+    appendComboSelect = function(_, _, _, _, _, _, _, set, opts) controls.select = set; helps(opts); return 30 end,
+    appendRadioSwitch = function(_, _, _, _, _, get, set, opts) controls.toggle, controls.enabled = set, get; helps(opts); return 30 end,
+    appendNumberField = function(_, _, _, _, _, opts) controls.throttle, controls.throttleValue = opts.set, opts.get; helps(opts); return 30 end,
   },
   ["ui/loading_overlay.lua"] = {append = function() end},
   ["ui/confirm_dialog.lua"] = {show = function(opts) dialog = opts end},
@@ -128,6 +136,7 @@ check(not staleRead.sendIf(staleRead), "closed visit's queued read is withheld")
 staleRead.processReply(staleRead, {})
 check(#messages == 0, "closed status reply cannot start an override read in the new visit")
 page.onClose()
+check(rows >= 3 and rowHelps == 0, "no row of the page has a ? that opens a window of the radio's own")
 
 print(string.format("Motor override controls: %d checks, %d failures", checks, failures))
 if failures > 0 then os.exit(1) end
