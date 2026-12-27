@@ -2,6 +2,7 @@
 
 local Api = {
   command = 66,
+  minimum = 12,
   writeCommand = 67,
   simulatorResponse = {
     220, 5, -- rc_center (1500)

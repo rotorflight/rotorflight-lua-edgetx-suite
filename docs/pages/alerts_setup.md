@@ -57,7 +57,9 @@ Leaving with unsaved changes asks whether to save or discard them, as any settin
 armed model there is no question, and they are dropped. If the radio cannot write the settings, an
 error is shown, the topic stays unsaved and the alarms go back to what was set before; the same button
 tries again. A write that broke off near its end can have reached the file all the same: if you leave
-without saving again, the change can take effect when the suite next reads its settings.
+without saving again, the change can take effect when the suite next reads its settings. If the radio's
+own settings could not be read from the SD card, the topic is not saved and the error says so; close the
+tool, open it again and make the change again.
 
 A save writes the rows you changed. On an Events page with a change it also writes the rows you were
 shown since you opened the topic, as their cards showed them, where they can be operated. Everything

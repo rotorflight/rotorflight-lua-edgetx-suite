@@ -161,7 +161,7 @@ local stubs = {
   ["lib/log.lua"] = { emit = function() end, emitf = function() end, wanted = function() return false end },
   ["lib/armed.lua"] = { isArmed = function() return false end },
   ["tasks/msp/runtime.lua"] = { getState = function() return { queue = {} } end },
-  ["tasks/msp/save_pipeline.lua"] = {},
+  ["tasks/msp/save_pipeline.lua"] = { unstored = function() return false end,},
 }
 _G.rfsuite.require = function(path) return stubs[path] end
 _G.rfsuite.loadMode = "bt"

@@ -1,0 +1,7 @@
+{
+  "id": "version-before-page",
+  "name": "No page talks to a flight controller of unknown version",
+  "commands": [
+    "lua5.3 bin/msp/verify_version_before_page.lua"
+  ]
+}

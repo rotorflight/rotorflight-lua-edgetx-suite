@@ -11,6 +11,7 @@ end
 
 local Common = nil
 local MspRuntime = nil
+local SavePipeline = nil
 local Controls = nil
 local Sensors = nil
 local Profile = nil
@@ -20,8 +21,8 @@ local DEFAULT_PROFILE_COUNT = 6
 
 local state = {
   loaded = false,
-  isEditing = false,
-  isSaving = false,
+  statusRead = false,
+  isEditing = false, -- or a table: which of the two lists, `pid` and `rate`, the pilot has changed
   requestRebuild = nil,
   lastRefreshAt = 0,
   refreshIntervalSec = 1.0,
@@ -75,6 +76,36 @@ local function getSession()
   return root and root.session or nil
 end
 
+local function sharedSave()
+  local tasks = _G.rfsuite and _G.rfsuite.tasks
+  return tasks and tasks.savePipeline
+end
+
+local function isSaving()
+  local shared = sharedSave()
+  return type(shared) == "table" and shared.run ~= nil
+end
+
+local function holdsBoard(msp, wanted)
+  local current = msp and msp.getState()
+  local link = current and current.link
+  return link and link.up and link.cleaned and current.lastConnected
+    and (link == wanted or (wanted and wanted.id and link.id == wanted.id))
+end
+
+local function publishSelection(profile, pid, rate)
+  if profile and type(profile.setSessionPidProfile) == "function" then
+    profile.setSessionPidProfile(pid)
+    profile.setSessionRateProfile(rate)
+  else
+    local session = getSession()
+    if session then
+      session.activeProfile = pid
+      session.activeRateProfile = rate
+    end
+  end
+end
+
 -- How many PID and rate profiles the board has depends on its flash size: 6 and 6, 3 and 6, or
 -- 2 and 3. MSP_STATUS reports both, and this page and tasks/events/common/status.lua put them in
 -- the session. Before that reply there is no field; a zero can only come from a short reply.
@@ -103,6 +134,11 @@ end
 local function clampSelection()
   state.uiPidProfileIndex = clampIndex(state.uiPidProfileIndex, profileCount("pid_profile_count"))
   state.uiRateProfileIndex = clampIndex(state.uiRateProfileIndex, profileCount("control_rate_profile_count"))
+end
+
+local function edited(list)
+  local lists = state.isEditing or {}
+  state.isEditing = { pid = lists.pid or list == "pid", rate = lists.rate or list == "rate" }
 end
 
 local function reportRefusal(ctx, message)
@@ -135,7 +171,7 @@ local function syncFromSensors()
         local session = getSession()
         if session then session.activeProfile = pIdx end
       end
-      if not state.isEditing and not state.isSaving and state.cooldownUntil == 0 then
+      if not state.isEditing and not isSaving() and state.cooldownUntil == 0 then
         state.uiPidProfileIndex = pIdx
         changed = true
       end
@@ -152,7 +188,7 @@ local function syncFromSensors()
         local session = getSession()
         if session then session.activeRateProfile = rIdx end
       end
-      if not state.isEditing and not state.isSaving and state.cooldownUntil == 0 then
+      if not state.isEditing and not isSaving() and state.cooldownUntil == 0 then
         state.uiRateProfileIndex = rIdx
         changed = true
       end
@@ -179,52 +215,59 @@ local function requestInitialData()
   if not statusApi then return end
 
   logMsg("Performing one-time MSP 101 for initial state")
-  state.pendingRequest = true
+  local visit = state.visit
+  state.statusRead = false
   mspState.queue:add({
     command = statusApi.command,
     simulatorResponse = statusApi.simulatorResponse,
-    processReply = function(_, buf)
+    processReply = function(message, buf)
+      if state.visit ~= visit then return end
       state.pendingRequest = false
       local parsed = statusApi.parse(buf)
       if parsed then
         state.pidProfileIndex = parsed.current_pid_profile_index
         state.rateProfileIndex = parsed.current_control_rate_profile_index
         -- A choice the pilot has made, or a save that is being sent, is not replaced by what the
-        -- board reports: the PID write reads uiPidProfileIndex only when the rate write is
-        -- acknowledged, and this reply can land in between.
-        if not state.isEditing and not state.isSaving then
-          state.uiPidProfileIndex = state.pidProfileIndex
-          state.uiRateProfileIndex = state.rateProfileIndex
+        -- board reports.
+        -- The list that was not touched shows what is active: a save writes both. So does a choice of a profile that
+        -- this flight controller does not have.
+        if not isSaving() then
+          local lists = state.isEditing or {}
+          if not lists.pid or state.uiPidProfileIndex >= parsed.pid_profile_count then state.uiPidProfileIndex = state.pidProfileIndex end
+          if not lists.rate or state.uiRateProfileIndex >= parsed.control_rate_profile_count then state.uiRateProfileIndex = state.rateProfileIndex end
         end
         state.loaded = true
-        if Profile and type(Profile.setSessionPidProfile) == "function" then
-          Profile.setSessionPidProfile(parsed.current_pid_profile_index)
-          Profile.setSessionRateProfile(parsed.current_control_rate_profile_index)
-        else
-          local session = getSession()
-          if session then
-            session.activeProfile = parsed.current_pid_profile_index
-            session.activeRateProfile = parsed.current_control_rate_profile_index
-          end
-        end
+        publishSelection(Profile, state.pidProfileIndex, state.rateProfileIndex)
         local session = getSession()
         if session then
           session.pid_profile_count = parsed.pid_profile_count
           session.control_rate_profile_count = parsed.control_rate_profile_count
           session.status = parsed
         end
+        state.statusRead = parsed.pid_profile_count > 0 and parsed.control_rate_profile_count > 0
+          and state.pidProfileIndex < parsed.pid_profile_count
+          and state.rateProfileIndex < parsed.control_rate_profile_count
+        if state.statusRead and not state.isEditing and not isSaving()
+            and type(msp.completePageRead) == "function" then
+          msp.completePageRead(message)
+        end
         logMsg("Initial state loaded: PID=" .. tostring(state.pidProfileIndex+1) .. " Rate=" .. tostring(state.rateProfileIndex+1))
         if type(state.requestRebuild) == "function" then state.requestRebuild() end
       end
     end,
     errorHandler = function()
+      if state.visit ~= visit then return end
       state.pendingRequest = false
     end
   })
+  -- Queue.add can be stopped. Mark the read pending after it has been queued, so
+  -- a stopped apply refresh cannot hold the page in an unread state indefinitely.
+  state.pendingRequest = true
 end
 
 function M.getHeaderActions()
-  return { reload = true, save = not state.isSaving, help = true }
+  local saving = isSaving()
+  return { reload = not saving, save = not saving and state.applyRefresh == nil, help = true }
 end
 
 function M.isPageOpen()
@@ -235,15 +278,17 @@ end
 -- before that, but six is not something to send. The host reports a SAVE refused here and
 -- RELOAD asks the board again.
 function M.canSave()
-  return reportedCount("pid_profile_count") ~= nil
+  return not isSaving() and state.applyRefresh == nil and state.statusRead
+    and reportedCount("pid_profile_count") ~= nil
     and reportedCount("control_rate_profile_count") ~= nil
 end
 
 function M.onReload()
+  if isSaving() then return false end
   logMsg("Manual reload triggered")
   state.isEditing = false
-  state.isSaving = false
   state.cooldownUntil = 0
+  state.statusRead = false
   requestInitialData()
   return true
 end
@@ -252,7 +297,7 @@ function M.onSave(ctx)
   ensureDeps()
   local i18n = ctx and ctx.i18n or state.i18n
 
-  if state.isSaving then
+  if isSaving() then
     reportRefusal(ctx, pageText(i18n, "save_in_progress",
       "The previous profile change is still being sent."))
     return false
@@ -263,6 +308,15 @@ function M.onSave(ctx)
   if not mspState or not mspState.queue then
     reportRefusal(ctx, pageText(i18n, "msp_unavailable",
       "No connection to the flight controller."))
+    return false
+  end
+  if not SavePipeline then SavePipeline = (_G.rfsuite.require or loadModule)("tasks/msp/save_pipeline.lua") end
+  if not SavePipeline or type(SavePipeline.startApply) ~= "function" then
+    reportRefusal(ctx, pageText(i18n, "msp_unavailable", "No connection to the flight controller."))
+    return false
+  end
+  if not M.canSave() then
+    reportRefusal(ctx, pageText(i18n, "read_required", "Read the flight controller's profiles before saving."))
     return false
   end
 
@@ -278,55 +332,34 @@ function M.onSave(ctx)
     return false
   end
 
-  state.isSaving = true
-  
-  logMsg("Saving changes: Rate=" .. tostring(state.uiRateProfileIndex + 1) .. ", PID=" .. tostring(state.uiPidProfileIndex + 1))
-
-  -- Start sequential write chain using CMD 210 for BOTH.
-  -- 1. Write Rate Profile (Command 210, Index + 128)
-  mspState.queue:add({
-    command = 210,
-    payload = { state.uiRateProfileIndex + 128 },
-    isWrite = true,
-    processReply = function()
-      logMsg("Rate Profile change acknowledged (value=" .. tostring(state.uiRateProfileIndex + 129) .. ")")
-      
-      -- 2. Write PID Profile (Command 210, Index)
-      mspState.queue:add({
-        command = 210,
-        payload = { state.uiPidProfileIndex },
-        isWrite = true,
-        processReply = function()
-          logMsg("PID Profile change acknowledged (value=" .. tostring(state.uiPidProfileIndex) .. ")")
-          
-          state.isEditing = false
-          state.isSaving = false
-          -- Use a longer cooldown (4s) to ensure FC telemetry stream has switched over
-          state.cooldownUntil = nowSeconds() + 4.0
-          
-          -- Sync internal baseline
-          state.pidProfileIndex = state.uiPidProfileIndex
-          state.rateProfileIndex = state.uiRateProfileIndex
-          if Profile and type(Profile.setSessionPidProfile) == "function" then
-            Profile.setSessionPidProfile(state.uiPidProfileIndex)
-            Profile.setSessionRateProfile(state.uiRateProfileIndex)
-          else
-            local session = getSession()
-            if session then
-              session.activeProfile = state.uiPidProfileIndex
-              session.activeRateProfile = state.uiRateProfileIndex
-            end
-          end
-          
-          -- Request 101 once to confirm FC state
-          requestInitialData()
-        end,
-        errorHandler = function() state.isSaving = false end
-      })
+  local pid, rate = state.uiPidProfileIndex, state.uiRateProfileIndex
+  local visit, profile = state.visit, Profile
+  local refresh = { visit = visit, link = msp.pageLink(), pid = pid, rate = rate }
+  -- The refresh is owed before dispatch. Even if both onDone attempts are stopped,
+  -- the page can read what actually changed once the shared transmit slot is free.
+  state.applyRefresh = refresh
+  local ok, reason = SavePipeline.startApply({
+    pageId = "tools_select_profile",
+    steps = {
+      { command = 210, payload = { rate + 128 } },
+      { command = 210, payload = { pid } },
+    },
+    onDone = function(result)
+      refresh.result = result
+      -- The pipeline survives the page. Publish acknowledged selections only while the
+      -- runtime still holds this board; a different visit owns its own display and reads.
+      if result.applied and holdsBoard(msp, result.link) then publishSelection(profile, pid, rate) end
     end,
-    errorHandler = function() state.isSaving = false end
   })
-
+  if not ok then
+    state.applyRefresh = nil
+    local message = reason == "busy" and pageText(i18n, "save_in_progress", "A profile change is still being sent.")
+      or reason == "armed" and "@i18n(app.model_armed_save_blocked)@"
+      or reason == "read_required" and "@i18n(app.save.identity_read_required)@"
+      or "@i18n(app.save.apply_failed_message)@"
+    reportRefusal(ctx, message)
+    return false
+  end
   return true
 end
 
@@ -340,6 +373,7 @@ end
 
 function M.build(ctx)
   ensureDeps()
+  state.visit = state.visit or {}
   state.requestRebuild = ctx.requestRebuild
   state.i18n = ctx.i18n
 
@@ -371,8 +405,8 @@ function M.build(ctx)
     state.uiPidProfileIndex,
     function(val)
       if val ~= state.uiPidProfileIndex then
+        edited("pid")
         state.uiPidProfileIndex = val
-        state.isEditing = true
       end
     end
   )
@@ -388,8 +422,8 @@ function M.build(ctx)
     state.uiRateProfileIndex,
     function(val)
       if val ~= state.uiRateProfileIndex then
+        edited("rate")
         state.uiRateProfileIndex = val
-        state.isEditing = true
       end
     end
   )
@@ -398,7 +432,24 @@ function M.build(ctx)
 end
 
 function M.wakeup()
-  if state.isSaving then return end
+  if isSaving() then return end
+
+  local refresh = state.applyRefresh
+  if refresh and refresh.visit == state.visit then
+    local result = refresh.result
+    if holdsBoard(MspRuntime, refresh.link) and (not result or result.applied or result.sentAny) then
+      if result and result.applied then
+        state.isEditing = false
+        state.cooldownUntil = nowSeconds() + 4.0
+        state.pidProfileIndex, state.rateProfileIndex = refresh.pid, refresh.rate
+        state.uiPidProfileIndex, state.uiRateProfileIndex = refresh.pid, refresh.rate
+      end
+      requestInitialData()
+    end
+    state.applyRefresh = nil
+    if type(state.requestRebuild) == "function" then state.requestRebuild() end
+    return
+  end
 
   local now = nowSeconds()
   if (now - state.lastRefreshAt) >= state.refreshIntervalSec then
@@ -425,9 +476,11 @@ function M.handleEvent(eventData)
 end
 
 function M.closePage()
+  state.visit = nil
+  state.applyRefresh = nil
   state.loaded = false
+  state.statusRead = false
   state.isEditing = false
-  state.isSaving = false
   state.pendingRequest = false
   state.pidProfileIndex = -1
   state.rateProfileIndex = -1
@@ -436,6 +489,7 @@ function M.closePage()
   state.i18n = nil
   Common = nil
   MspRuntime = nil
+  SavePipeline = nil
   Controls = nil
   Sensors = nil
   Profile = nil

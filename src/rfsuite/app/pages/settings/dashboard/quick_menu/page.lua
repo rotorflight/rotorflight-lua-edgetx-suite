@@ -108,31 +108,14 @@ end
 -- place only, stores nothing for the default list and the empty string for an emptied menu.
 function M.onSave(ctx)
   ensureDeps()
-  if not ctx.preferences.dashboard then ctx.preferences.dashboard = {} end
-
   local ids = {}
   for i = 1, #Order.OFFERED do
     local id = ui.config[i]
     if id ~= nil and id ~= NONE then ids[#ids + 1] = id end
   end
-  ctx.preferences.dashboard[Order.KEY] = Order.encode(ids)
-
-  local ok, err = ctx.savePreferences()
-  if ok then
-    ui.dirty = false
-    -- What was stored, read back: an entry chosen twice now shows at its first place only.
-    copyFromPrefs(ctx.preferences)
-    if ctx and type(ctx.reportSave) == "function" then
-      ctx.reportSave({ ok = true, title = t(ctx.i18n, "saved_title", "Saved"),
-        message = t(ctx.i18n, "saved_message", "Quick Settings saved") })
-    end
-  else
-    if ctx and type(ctx.reportSave) == "function" then
-      local failed = t(ctx.i18n, "save_error_message", "Save failed")
-      ctx.reportSave({ title = t(ctx.i18n, "save_error_title", "Error"),
-        message = failed .. ": " .. Common.saveFailureReason(ctx.i18n, err) })
-    end
-  end
+  -- Read back the stored order: a repeated entry shows at its first place only.
+  Common.saveRadio(ctx, ui, "dashboard", { [Order.KEY] = Order.encode(ids) or Common.UNSET }, nil,
+    { onSaved = function() copyFromPrefs(ctx.preferences) end })
 end
 
 function M.build(ctx)

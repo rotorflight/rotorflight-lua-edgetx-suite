@@ -13,30 +13,17 @@ local Palette = _G.rfsuite and _G.rfsuite.palette or (_G.rfsuite and _G.rfsuite.
 
 local Controls = nil
 local Common = nil
-local MspRuntime = nil
-local FilterConfigApi = nil
-local SavePipeline = nil
-local LoadingOverlay = nil
-local Sensors = nil
 local ApiVersion = nil
 local t = nil
-
-local function newRuntime()
-  return {
-    readPending = false,
-    requestRebuild = nil,
-    lastSessionSignature = nil
-  }
-end
+local Reader = nil
+local RECORD = { key = "filter_config", pageId = "flight_tuning_advanced_filters", reads = { { api = "filter_config" } } }
 
 local ui = {
-  loaded = false,
   dirty = false,
   config = {},
-  runtime = newRuntime(),
+  runtime = {},
   loading = false,
-  progress = 0,
-  baseTitle = nil
+  progress = 0
 }
 
 local function getSession()
@@ -47,15 +34,12 @@ end
 local function ensureDeps()
   if not Common then Common = loadModule("app/pages/settings/common.lua") end
   if not Controls then Controls = loadModule("ui/controls.lua") end
-  if not MspRuntime then MspRuntime = loadModule("tasks/msp/runtime.lua") end
-  if not FilterConfigApi then FilterConfigApi = loadModule("tasks/msp/api/filter_config.lua") end
-  if not LoadingOverlay then LoadingOverlay = loadModule("ui/loading_overlay.lua") end
-  if not Sensors then Sensors = loadModule("lib/sensors.lua") end
+  if not Reader then Reader = (_G.rfsuite.require or loadModule)("lib/settings_core/record_reader.lua") end
   if not ApiVersion then ApiVersion = loadModule("lib/api_version.lua") end
   if not t then t = Common and Common.pageT("flight_tuning_advanced_filters") or nil end
   
   if type(ui.runtime) ~= "table" then
-    ui.runtime = newRuntime()
+    ui.runtime = {}
   end
 end
 
@@ -69,151 +53,12 @@ local function pageText(i18n, key, fallback)
   return fallback
 end
 
-local function getRcConfig(session)
-  if type(session) ~= "table" then return nil end
-  if type(session.filter_config) ~= "table" then
-    session.filter_config = session.filterConfig or {}
-  end
-  session.filterConfig = session.filter_config
-  return session.filter_config
-end
-
-local function loadFromSession()
-  local session = getSession()
-  local rcConfig = getRcConfig(session)
-  if not rcConfig then return end
-  for k, v in pairs(rcConfig) do
-    ui.config[k] = v
-  end
-end
-
-local function queueRcRead(isAutoReload)
-  if ui.runtime.readPending then return false, "read_pending" end
-  ui.runtime.readComplete = false
-  if not FilterConfigApi or not MspRuntime or type(MspRuntime.getState) ~= "function" then
-    return false, "msp_runtime_unavailable"
-  end
-
-  local mspState = MspRuntime.getState()
-  local queue = mspState and mspState.queue
-  if not queue or type(queue.add) ~= "function" then
-    return false, "msp_queue_unavailable"
-  end
-
-  local readValid = type(getSession()) == "table"
-  ui.runtime.readPending = true
-  if not isAutoReload then
-    ui.loading = true
-    ui.progress = 0
-    if type(ui.runtime.requestRebuild) == "function" then
-      ui.runtime.requestRebuild()
-    end
-  end
-
-  queue:add({
-    command = FilterConfigApi.command,
-    simulatorResponse = FilterConfigApi.simulatorResponse,
-    processReply = function(self, buf)
-      local parsed = FilterConfigApi.parse(buf)
-      if type(parsed) ~= "table" then return Common.failPageRead(ui) end
-      if parsed then
-        local session = getSession()
-        if session then
-          local rcConfig = getRcConfig(session)
-          for k, v in pairs(parsed) do
-            rcConfig[k] = v
-          end
-          loadFromSession()
-          ui.runtime.dynamicFilters = {
-            dyn_notch_count = parsed.dyn_notch_count,
-            dyn_notch_q = parsed.dyn_notch_q,
-            dyn_notch_min_hz = parsed.dyn_notch_min_hz,
-            dyn_notch_max_hz = parsed.dyn_notch_max_hz
-          }
-          ui.runtime.readPending = false
-          ui.loading = false
-          ui.dirty = false
-          ui.progress = 100
-          ui.runtime.readComplete = readValid
-          if type(ui.runtime.requestRebuild) == "function" then
-            ui.runtime.requestRebuild()
-          end
-        end
-      end
-    end,
-    errorHandler = function()
-      readValid = false
-      ui.runtime.readPending = false
-      ui.loading = false
-      if type(ui.runtime.requestRebuild) == "function" then
-        ui.runtime.requestRebuild()
-      end
-    end
-  })
-
-  return true, nil
-end
-
-local function queueRcWrite()
-  if not SavePipeline then SavePipeline = loadModule("tasks/msp/save_pipeline.lua") end
-  if not SavePipeline or not FilterConfigApi then
-    return false, "msp_runtime_unavailable"
-  end
-
-  local session = getSession()
-  local rcConfig = getRcConfig(session)
-  -- Dynamic notch settings are read only at boot; compare with the last FC read.
-  local dynamicFilters = ui.runtime.dynamicFilters or {}
-  local reboot = ui.config.dyn_notch_count ~= dynamicFilters.dyn_notch_count
-    or ui.config.dyn_notch_q ~= dynamicFilters.dyn_notch_q
-    or ui.config.dyn_notch_min_hz ~= dynamicFilters.dyn_notch_min_hz
-    or ui.config.dyn_notch_max_hz ~= dynamicFilters.dyn_notch_max_hz
-  
-  -- Update config values in session
-  for k, v in pairs(ui.config) do
-    rcConfig[k] = v
-  end
-
-  return SavePipeline.start({
-    pageId = "flight_tuning_advanced_filters",
-    steps = {
-      {
-        label = "MSP_SET_FILTER_CONFIG",
-        command = FilterConfigApi.writeCommand,
-        payload = FilterConfigApi.buildWritePayload(rcConfig)
-      }
-    },
-    reboot = reboot,
-    onSaved = function()
-      ui.dirty = false
-    end,
-    onDone = function(result)
-      if not ui.loaded or not ui.runtime then return end
-      -- Reboot saves leave reconnect and reload to the pipeline.
-      if result.saved and not result.reboot then queueRcRead(true) end
-      if type(ui.runtime.requestRebuild) == "function" then
-        ui.runtime.requestRebuild()
-      end
-    end
-  })
-end
-
-local function buildSessionSignature()
-  return "1" -- static, global page
-end
-
 local function getBaseTitle()
   return pageText(nil, "title", "Filters")
 end
 
-local function ensureLoaded()
-  if ui.loaded then return end
-  loadFromSession()
-  ui.loaded = true
-  ui.dirty = false
-  ui.runtime.lastSessionSignature = buildSessionSignature()
-  ui.baseTitle = getBaseTitle()
-  queueRcRead(false)
+local function canEdit(visit, token)
+  return Reader ~= nil and Reader.canEdit(ui, RECORD, visit, token)
 end
 
 local function formatValue(val, spec)
@@ -237,6 +82,7 @@ local function isAtLeastVersion(req)
 end
 
 local function appendSingleFieldRow(children, x, y, w, labelText, label1, key1, spec1, customLabelW)
+  local visit, token = ui.runtime, ui.runtime.readToken
   local rowH = (Controls and Controls.ROW_H) or 40
   local labelY = (Controls and Controls.labelY and Controls.labelY(y, rowH)) or (y + math.floor((rowH - 21) / 2))
   local cellTop = (Controls and Controls.controlY and Controls.controlY(y, rowH)) or (y + math.floor((rowH - 32) / 2))
@@ -294,6 +140,7 @@ local function appendSingleFieldRow(children, x, y, w, labelText, label1, key1, 
       return math.floor(rVal / stepSize)
     end,
     set = function(val)
+      if not canEdit(visit, token) then return end
       local rVal = math.floor((tonumber(val) or math.floor(rawMin / stepSize)) * stepSize)
       if rVal < rawMin then rVal = rawMin end
       if rVal > rawMax then rVal = rawMax end
@@ -317,6 +164,7 @@ local function appendSingleFieldRow(children, x, y, w, labelText, label1, key1, 
 end
 
 local function appendDualFieldRow(children, x, y, w, rowLabel, label1, key1, spec1, label2, key2, spec2, customLabelW)
+  local visit, token = ui.runtime, ui.runtime.readToken
   local rowH = (Controls and Controls.ROW_H) or 40
   local labelY = (Controls and Controls.labelY and Controls.labelY(y, rowH)) or (y + math.floor((rowH - 21) / 2))
   local cellTop = (Controls and Controls.controlY and Controls.controlY(y, rowH)) or (y + math.floor((rowH - 32) / 2))
@@ -375,6 +223,7 @@ local function appendDualFieldRow(children, x, y, w, rowLabel, label1, key1, spe
       return math.floor(rVal / stepSize)
     end,
     set = function(val)
+      if not canEdit(visit, token) then return end
       local rVal = math.floor((tonumber(val) or math.floor(rawMin / stepSize)) * stepSize)
       if rVal < rawMin then rVal = rawMin end
       if rVal > rawMax then rVal = rawMax end
@@ -418,6 +267,7 @@ local function appendDualFieldRow(children, x, y, w, rowLabel, label1, key1, spe
         return math.floor(rVal / stepSizeB)
       end,
       set = function(val)
+        if not canEdit(visit, token) then return end
         local rVal = math.floor((tonumber(val) or math.floor(rawMinB / stepSizeB)) * stepSizeB)
         if rVal < rawMinB then rVal = rawMinB end
         if rVal > rawMaxB then rVal = rawMaxB end
@@ -442,6 +292,7 @@ local function appendDualFieldRow(children, x, y, w, rowLabel, label1, key1, spe
 end
 
 local function appendSingleChoiceRow(children, x, y, w, labelText, key, options)
+  local visit, token = ui.runtime, ui.runtime.readToken
   local rowH = (Controls and Controls.ROW_H) or 48
   local labelY = (Controls and Controls.labelY and Controls.labelY(y, rowH)) or (y + math.floor((rowH - 21) / 2))
   local cellTop = (Controls and Controls.controlY and Controls.controlY(y, rowH)) or (y + math.floor((rowH - 32) / 2))
@@ -479,6 +330,7 @@ local function appendSingleChoiceRow(children, x, y, w, labelText, key, options)
       return 1
     end,
     set = function(nextIndex)
+      if not canEdit(visit, token) then return end
       local opt = options[nextIndex]
       if opt then
         ui.config[key] = opt.value
@@ -499,16 +351,8 @@ end
 
 function M.wakeup(ctx)
   ensureDeps()
-  ensureLoaded()
-  if type(ctx) == "table" and type(ctx.requestRebuild) == "function" then
-    ui.runtime.requestRebuild = ctx.requestRebuild
-  end
-
-  local signature = buildSessionSignature()
-  if signature ~= ui.runtime.lastSessionSignature then
-    ui.runtime.lastSessionSignature = signature
-    queueRcRead(false)
-  end
+  if not Reader then return end
+  Reader.wakeup(ui, RECORD, ctx and ctx.requestRebuild)
 end
 
 function M.getHeaderActions()
@@ -520,11 +364,13 @@ function M.getHeaderActions()
   }
 end
 
-function M.build(ctx)
+function M.getViewState(requestRebuild, i18n)
   ensureDeps()
-  ensureLoaded()
-  ui.runtime.requestRebuild = ctx and ctx.requestRebuild or nil
+  if not Reader then return "loading", 0 end
+  return Reader.view(ui, RECORD, requestRebuild, pageText(i18n, "loading_message", "Reading Filter settings"), getBaseTitle())
+end
 
+function M.build(ctx)
   local children = ctx.children
   local x = ctx.x
   local y = ctx.y
@@ -532,17 +378,7 @@ function M.build(ctx)
   local h = ctx.h
   local i18n = ctx.i18n
   
-  if ui.loading then
-    LoadingOverlay.append(children, {
-      x = x, y = y, w = w, h = h,
-      title = pageText(i18n, "loading_title", "Loading"),
-      message = pageText(i18n, "loading_message", "Reading Filter settings"),
-      progress = ui.progress / 100
-    })
-    return
-  end
-
-  local displayTitle = ui.baseTitle or getBaseTitle()
+  local displayTitle = getBaseTitle()
 
   if type(ui.runtime) == "table" and type(ui.runtime.syncHeaderTitle) == "function" then
     ui.runtime.syncHeaderTitle(displayTitle, M.getHeaderActions())
@@ -656,33 +492,25 @@ function M.build(ctx)
 end
 
 function M.canSave()
-  return ui.runtime ~= nil and ui.runtime.readComplete == true and not ui.runtime.readPending
+  if not Reader then return false end
+  return Reader.canSave(ui, RECORD)
 end
 
-function M.onSave(ctx)
-  if not M.canSave() then return false, "loaded_data_missing" end
-  if not SavePipeline then SavePipeline = loadModule("tasks/msp/save_pipeline.lua") end
-  if SavePipeline and SavePipeline.isActive() then return false end
-  local ok, err = queueRcWrite()
-  if not ok then
-    if ctx and type(ctx.reportSave) == "function" then
-      ctx.reportSave({
-        title = pageText(ctx and ctx.i18n, "save_error_title", "Error"),
-        message = tostring(err or "MSP write failed")
-      })
-    end
-    return false
-  end
-  return true
+function M.onSave()
+  local ready, why = M.canSave()
+  if not ready then return false, why or "loaded_data_missing" end
+  -- Dynamic notch settings are read only at boot; compare against the complete record as it was read.
+  local raw = ui.runtime.record
+  local reboot = ui.config.dyn_notch_count ~= raw.dyn_notch_count
+    or ui.config.dyn_notch_q ~= raw.dyn_notch_q
+    or ui.config.dyn_notch_min_hz ~= raw.dyn_notch_min_hz
+    or ui.config.dyn_notch_max_hz ~= raw.dyn_notch_max_hz
+    or Reader.unstored(ui, "filter_config")
+  return Reader.saveRecord(ui, RECORD, nil, reboot)
 end
 
-function M.onReload(ctx)
-  local session = getSession()
-  if session then
-    loadFromSession()
-    ui.dirty = false
-    queueRcRead(false)
-  end
+function M.onReload()
+  Reader.reload(ui, RECORD)
   return true
 end
 
@@ -701,14 +529,14 @@ function M.onClose()
       resetLoaded = true,
       resetDirty = true
     })
+  else
+    -- Dependency refusal must still retire this visit and its retained controls.
+    ui.runtime, ui.dirty = nil, false
   end
+  ui.loading = false
   Controls = nil
   Common = nil
-  MspRuntime = nil
-  FilterConfigApi = nil
-  SavePipeline = nil
-  LoadingOverlay = nil
-  Sensors = nil
+  Reader = nil
   ApiVersion = nil
   t = nil
 end

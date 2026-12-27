@@ -1,0 +1,7 @@
+{
+  "id": "diagnostics-system-status-cause",
+  "name": "System Status names why it shows no values",
+  "commands": [
+    "lua5.3 bin/diagnostics/verify_system_status_cause.lua"
+  ]
+}

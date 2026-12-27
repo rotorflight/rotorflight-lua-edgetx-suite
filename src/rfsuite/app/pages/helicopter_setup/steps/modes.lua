@@ -1,6 +1,6 @@
 return function(w)
   local L, H = w.L, w.math
-  -- Box id, card title, short name, what the mode does (the Configurator's sentences).
+  -- Box id, card title, short name, what the mode does and how its ON position is learned.
   local modes = { {0, L.arm, L.armName, L.armHelp}, {53, L.rescue, L.rescueName, L.rescueHelp},
     {47, L.trainer, L.trainerName, L.trainerHelp} }
   w.modeListen = w.modeListen or {}
@@ -106,19 +106,20 @@ return function(w)
       local card = w:cardDef(label, L.modeHint, {
         { kind = "value", fullWidth = true, get = now, color = role },
         w:value(L.assigned, slotText(id, function(c, lo, hi) return string.format("CH%d  %d-%d", c, lo, hi) end, L.no)),
-        w:button(function() return s.id==id and L.cancelDetect or L.assign end,function()
+        w:button(function() return s.id==id and L.cancelDetect or L.detect end,function()
           if s.id==id then s.id=nil;w.message=L.ready;return end
           local baseline=w:channelSnapshot("rc")
           if not baseline or #baseline<6 then w.message=L.waitChannels;return end
           s.id,s.base,s.untilAt,s.aux,s.value,s.at=id,baseline,getTime()+1500,nil,nil,nil
-          w.message=L.flick
+          w.message=L.switchToOn
         end),
         w:button(L.remove, function()
           clearRanges(id)
         end)
       }, nil, "switch")
       card.switchState = state
-      card.summary = mode[4]
+      -- ARM's channel is set in step 2, so its card names it.
+      card.summary = id == 0 and string.format(mode[4], w:channelNumber(0)) or mode[4]
       card.badge = id == 0 and L.required or nil
       card.wideText = true
       cards[#cards + 1] = card

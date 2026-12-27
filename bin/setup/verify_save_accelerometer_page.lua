@@ -3,6 +3,13 @@
 -- Save may report the trims as saved only once the flight controller has answered the trim
 -- write and the EEPROM write. A refused or unanswered write, or a refused EEPROM write, keeps
 -- the edit on the page and reports a failure through the pipeline's notice.
+-- Each file is compiled once: every one of the stops below sets up its page anew, and a compiled file may be run again.
+local compiled, compile = {}, loadfile
+local function loadfile(path)
+  compiled[path] = compiled[path] or compile(path)
+  return compiled[path]
+end
+local readerWorld = dofile("bin/settings_core/reader_world.lua")
 local checks, failures = 0, 0
 local function equal(actual, expected, label)
   checks = checks + 1
@@ -18,21 +25,24 @@ local EEPROM_WRITE = 250
 
 local pipelinePath = "tasks/msp/save_pipeline.lua"
 
-local function newPage()
+local function newPage(kind)
   -- Module handles, the queue and the pipeline's shared state belong to one scenario.
-  _G.rfsuite = { palette = {}, session = { isConnected = true } }
+  _G.rfsuite = { palette = {}, session = { isConnected = true, apiVersion = "12.09" } }
   _G.rfsuite.paths = dofile("src/rfsuite/lib/paths.lua")
   local ticks = 0
   function getTime() return ticks end
-  local api = assert(loadfile("src/rfsuite/tasks/msp/api/acc_trim.lua"))()
+  local apiName = kind == "radio" and "rc_config" or "acc_trim"
+  local api = assert(loadfile("src/rfsuite/tasks/msp/api/" .. apiName .. ".lua"))()
   local eeprom = assert(loadfile("src/rfsuite/tasks/msp/api/eeprom_write.lua"))()
   local reboot = assert(loadfile("src/rfsuite/tasks/msp/api/reboot.lua"))()
   local txInfo = assert(loadfile("src/rfsuite/tasks/msp/api/tx_info.lua"))()
   local status = assert(loadfile("src/rfsuite/tasks/msp/api/status.lua"))()
   local queue = { entries = {} }
-  function queue:add(entry) self.entries[#self.entries + 1] = entry end
   function queue:clear() end
-  local mspState = { queue = queue, lastArmed = false }
+  -- The scripted transport has a current unidentified link. The real record loader
+  -- checks the runtime, session and accepted read ownership even on this direct fixture.
+  local mspState = { queue = queue, lastArmed = false, lastConnected = true, values = {}, link = { up = true, cleaned = true } }
+  function queue:add(entry) self.entries[#self.entries + 1] = entry end
   local modules = {
     ["app/pages/settings/common.lua"] = {
       pageT = function() return function(_, _, fallback) return fallback end end,
@@ -40,6 +50,7 @@ local function newPage()
         ui.loading = false
         ui.runtime.readPending = false
         ui.runtime.readComplete = false
+        ui.runtime.readFailed = true
       end,
       -- Match Common.resetPageState's teardown of the fields used by this page.
       resetPageState = function(ui)
@@ -59,17 +70,21 @@ local function newPage()
     ["ui/confirm_dialog.lua"] = { show = function() end },
     ["app/pages/setup/accelerometer/calibration.lua"] = {},
     ["lib/log.lua"] = {},
-    ["tasks/msp/runtime.lua"] = { getState = function() return mspState end },
+    ["tasks/msp/runtime.lua"] = readerWorld({ getState = function() return mspState end,
+      pageLink = function() return mspState.link end,
+      completePageRead = function(message) mspState.acceptedMessage = message end }),
     ["tasks/events/runtime.lua"] = {},
-    ["tasks/msp/api/acc_trim.lua"] = api,
+    ["tasks/msp/api/" .. apiName .. ".lua"] = api,
     ["tasks/msp/api/status.lua"] = status,
     ["tasks/msp/api/eeprom_write.lua"] = eeprom,
     ["tasks/msp/api/reboot.lua"] = reboot,
     ["tasks/msp/api/tx_info.lua"] = txInfo
   }
+  local refused
   function loadScript(path)
     local relative = string.match(path, "^/SCRIPTS/RFSUITE/core/(.+)$")
-    if relative == pipelinePath then
+    if relative == refused then return nil end
+    if relative == pipelinePath or relative == "lib/settings_core/record_reader.lua" or relative == "lib/api_version.lua" then
       return assert(loadfile("src/rfsuite/" .. relative))
     end
     assert(modules[relative], "unexpected module: " .. tostring(path))
@@ -77,7 +92,8 @@ local function newPage()
   end
   -- The host and page load separate instances; their public views must share the run.
   local pipeline = assert(loadfile("src/rfsuite/" .. pipelinePath))()
-  local page = assert(loadfile("src/rfsuite/app/pages/setup/accelerometer/page.lua"))()
+  local pageName = kind == "radio" and "radio_config" or "accelerometer"
+  local page = assert(loadfile("bin/settings_core/page_host.lua"))()(assert(loadfile("src/rfsuite/app/pages/setup/" .. pageName .. "/page.lua"))())
   local ui
   for i = 1, 40 do
     local key, value = debug.getupvalue(page.hasUnsavedChanges, i)
@@ -93,11 +109,16 @@ local function newPage()
   }
   local h = { page = page, ui = ui, api = api, eeprom = eeprom, queue = queue,
     mspState = mspState, pipeline = pipeline, ctx = ctx, reports = reports,
-    session = _G.rfsuite.session }
+    session = _G.rfsuite.session, refuse = function(path) refused = path end }
+  -- The host wakes a page up only while it is open.
+  local open, close, wake = false, page.onClose, page.wakeup
+  page.onClose = function() open = false; return close() end
+  page.wakeup = function(...) open = true; return wake(...) end
   function h.wakeup(step)
     -- EdgeTX getTime() counts 10 ms ticks. Keep successful notices visible for inspection.
     ticks = ticks + (step or 1)
     pipeline.wakeup()
+    if open then wake(ctx) end
   end
   return h
 end
@@ -177,7 +198,10 @@ end
 local function awaitCommit(h, write, eq)
   local commits = countCommand(h, EEPROM_WRITE)
   answer(h, write, {})
-  eq(countCommand(h, EEPROM_WRITE), commits + 1, "trim reply queues the EEPROM write")
+  eq(countCommand(h, EEPROM_WRITE), commits, "trim reply does not queue EEPROM before verification")
+  local verification = assert(lastEntry(h, ACC_TRIM_READ), "trim verification missing")
+  answer(h, verification, write.payload)
+  eq(countCommand(h, EEPROM_WRITE), commits + 1, "matching trim verification queues the EEPROM write")
   local commit = assert(lastEntry(h, EEPROM_WRITE), "EEPROM write missing")
   eq(commit.isWrite, true, "EEPROM write classified as write")
   eq(h.pipeline.hasOutcome(), false, "trim reply alone has no outcome")
@@ -193,56 +217,57 @@ local function failed(h, eq, status)
   eq(okReports(h), 0, "a failed save is never reported as saved")
   eq(h.page.hasUnsavedChanges(), true, "a failed save keeps the page dirty")
   eq(h.ui.config.roll, 12, "a failed save keeps the edit")
-  eq(countCommand(h, ACC_TRIM_READ), 1, "a failed save reads nothing back over the edit")
+  local reads = result.step == "commit" and 2 or 1
+  eq(countCommand(h, ACC_TRIM_READ), reads, "a failed save does not refresh the edited page")
+  h.pipeline.dismiss()
   eq(h.page.onReload(h.ctx), true, "Reload works again after a failed save")
-  eq(countCommand(h, ACC_TRIM_READ), 2, "Reload after a failed save reads again")
+  eq(countCommand(h, ACC_TRIM_READ), reads + 1, "Reload after a failed save reads again")
   return result
 end
 
 local function accept(h, write, eq, writes, commits)
   local commit = awaitCommit(h, write, eq)
+  local reads = countCommand(h, ACC_TRIM_READ)
   answer(h, commit, {})
   expectOutcome(h, "done", true, eq)
   eq(countCommand(h, ACC_TRIM_WRITE), writes or 1, "exactly one trim write per save")
   eq(countCommand(h, EEPROM_WRITE), commits or 1, "exactly one EEPROM write per save")
   eq(okReports(h), 0, "success uses the pipeline's notice rather than reportSave")
-  local stored = h.session.setup_accelerometer or {}
-  eq(stored.roll, 12, "the session copy holds the saved roll")
-  eq(stored.pitch, -3, "the session copy holds the saved pitch")
-  eq(countCommand(h, ACC_TRIM_READ), 1, "nothing is read back over the saved values")
-  if not h.closed then
+  if h.closed then
+    eq(h.session.setup_accelerometer, nil, "the record from before the save is not kept for the next visit")
+    eq(countCommand(h, ACC_TRIM_READ), reads, "a closed page reads nothing")
+  else
     eq(h.page.hasUnsavedChanges(), false, "the answered EEPROM write clears dirty")
-    eq(h.ui.config.roll, 12, "the page keeps showing the saved roll")
-    -- The notice is closed and the pilot edits again. Nothing was queued that could replace the
-    -- edit (the read count above is the check that matters; this one shows what it means).
-    if type(h.pipeline.dismiss) == "function" then h.pipeline.dismiss() end
+    eq(countCommand(h, ACC_TRIM_READ), reads + 1, "what is stored is read again, once")
+    -- The notice is closed and the pilot edits again, before that read is answered.
+    h.pipeline.dismiss()
     eq(h.pipeline.hasOutcome(), false, "the outcome notice is closed")
     h.ui.config.roll = 20
     h.ui.dirty = true
+    answer(h, lastEntry(h, ACC_TRIM_READ), h.api.buildWritePayload({ roll = 12, pitch = -3 }))
+    local stored = h.session.setup_accelerometer or {}
+    eq(stored.roll, 12, "the session copy holds the saved roll")
+    eq(stored.pitch, -3, "the session copy holds the saved pitch")
     for _ = 1, 5 do h.wakeup() end
     eq(h.ui.config.roll, 20, "an edit after the save is not replaced")
+    eq(h.ui.config.pitch, -3, "the page keeps showing the saved pitch")
     eq(h.page.hasUnsavedChanges(), true, "an edit after the save stays unsaved")
+    eq(h.page.canSave(), true, "and can be saved")
+    eq(countCommand(h, ACC_TRIM_READ), reads + 1, "nothing more is read")
   end
 end
 
--- Leave the page while the save runs and open it again (the board still holds roll 5), then let
--- the earlier save end. The replies come in the queue's order: the first save's trim write, the
--- second visit's read, then the first save's EEPROM write. The earlier save's outcome must not reach
--- the new visit, and the new visit saves its own edit afterwards.
+-- Leave the page while the save runs and open it again, then let the earlier save end. The new visit reads only behind it: it
+-- shows what the board holds then, and the earlier save's outcome does not reach it.
 local function reopenDuringSave(h, write, eq, succeed)
   h.page.onClose()
   h.page.wakeup(h.ctx)
-  local read = assert(lastEntry(h, ACC_TRIM_READ), "second visit read missing")
-  eq(countCommand(h, ACC_TRIM_READ), 2, "the second visit reads the trims")
+  eq(countCommand(h, ACC_TRIM_READ), 1, "the second visit waits for the save")
   -- The first visit is gone: its dirty state is not this visit's to check.
   h.closed = true
   local commit = awaitCommit(h, write, eq)
   h.closed = false
-  answer(h, read, h.api.buildWritePayload({ roll = 5, pitch = -3 }))
-  eq(h.page.hasUnsavedChanges(), false, "the second visit starts clean")
-  eq(h.ui.config.roll, 5, "the second visit shows what the board read")
-  h.ui.config.pitch = 7
-  h.ui.dirty = true
+  eq(h.page.canSave(), false, "nothing to save before it has read")
   eq(h.page.onSave(h.ctx), false, "a save of the second visit is refused while the first one runs")
   eq(countCommand(h, ACC_TRIM_WRITE), 1, "the refused save sends nothing")
   eq(okReports(h), 0, "the refused save is not reported as saved")
@@ -255,10 +280,15 @@ local function reopenDuringSave(h, write, eq, succeed)
     h.wakeup()
     expectOutcome(h, "failed", false, eq)
   end
-  eq(h.ui.config.roll, 5, "the earlier save leaves the second visit's roll alone")
-  eq(h.ui.config.pitch, 7, "the earlier save leaves the second visit's edit alone")
-  eq(h.page.hasUnsavedChanges(), true, "the earlier save leaves the second visit dirty")
-  eq(countCommand(h, ACC_TRIM_READ), 2, "the earlier save reads nothing into the second visit")
+  eq(countCommand(h, ACC_TRIM_READ), 3, "then the second visit reads the trims")
+  answer(h, lastEntry(h, ACC_TRIM_READ), h.api.buildWritePayload({ roll = 5, pitch = -3 }))
+  eq(h.page.hasUnsavedChanges(), false, "the second visit starts clean")
+  eq(h.ui.config.roll, 5, "the second visit shows what the board read")
+  h.ui.config.pitch = 7
+  h.ui.dirty = true
+  h.pipeline.dismiss()
+  h.wakeup()
+  eq(h.page.hasUnsavedChanges(), true, "the earlier save leaves the second visit's edit alone")
 
   -- The second visit saves its own edit once the first save has ended.
   eq(h.page.onSave(h.ctx), true, "the second visit saves once the first save has ended")
@@ -268,8 +298,8 @@ local function reopenDuringSave(h, write, eq, succeed)
   local parsed = h.api.parse(second.payload) or {}
   eq(parsed.roll, 5, "the second trim write carries the second visit's roll")
   eq(parsed.pitch, 7, "the second trim write carries the second visit's pitch")
-  answer(h, second, {})
-  answer(h, assert(lastEntry(h, EEPROM_WRITE), "second EEPROM write missing"), {})
+  local secondCommit = awaitCommit(h, second, eq)
+  answer(h, secondCommit, {})
   expectOutcome(h, "done", true, eq)
   eq(h.page.hasUnsavedChanges(), false, "the second save clears the second visit")
   eq(okReports(h), 0, "neither save is reported through reportSave")
@@ -336,8 +366,9 @@ local scenarios = {
     accept(h, write, eq)
     -- The page opens again and works: it reads the trims and saves.
     h.closed = false
+    h.pipeline.dismiss()
     h.page.wakeup(h.ctx)
-    eq(countCommand(h, ACC_TRIM_READ), 2, "the page reads again on the next visit")
+    eq(countCommand(h, ACC_TRIM_READ), 3, "the page reads again on the next visit")
     answer(h, lastEntry(h, ACC_TRIM_READ), h.api.buildWritePayload({ roll = 12, pitch = -3 }))
     eq(h.page.canSave(), true, "the next visit can save")
     h.ui.config.pitch = 7
@@ -362,6 +393,105 @@ for _, scenario in ipairs(scenarios) do
     scenario[2](h, eq, write)
   end)
   eq(ok, true, "scenario completed" .. (ok and "" or ": " .. tostring(err)))
+end
+
+-- Count every instruction boundary of the actual pages' complete-record read callbacks.
+-- A stopped callback can be replayed, and a published ready flag must already describe
+-- the entire accepted record. The synthetic runtime retains the exact completion message.
+local function readStops(kind, payload, sessionKey)
+  local function matches(h)
+    local record = h.session[sessionKey]
+    if type(record) ~= "table" then return false end
+    local expected = assert(h.api.parse(payload))
+    for key, value in pairs(expected) do
+      if record[key] ~= value or h.ui.config[key] ~= value then return false end
+    end
+    return true
+  end
+  local baseline = newPage(kind)
+  baseline.page.wakeup(baseline.ctx)
+  local first = assert(baseline.queue.entries[1])
+  local instructions = 0
+  debug.sethook(function() instructions = instructions + 1 end, "", 1)
+  first.processReply(first, payload)
+  debug.sethook()
+  equal(baseline.page.canSave() and matches(baseline) and baseline.mspState.acceptedMessage == first, true,
+    kind .. " complete read control")
+  local stopped = 0
+  for cut = 1, instructions do
+    local h = newPage(kind)
+    h.page.wakeup(h.ctx)
+    local message = assert(h.queue.entries[1])
+    local n = 0
+    local ok = pcall(function()
+      debug.sethook(function()
+        n = n + 1
+        if n == cut then debug.sethook(); error("CPU limit", 0) end
+      end, "", 1)
+      message.processReply(message, payload)
+      debug.sethook()
+    end)
+    debug.sethook()
+    if not ok then stopped = stopped + 1 end
+    equal(not h.page.canSave() or matches(h), true, kind .. " ready record is complete at cut " .. cut)
+    message.processReply(message, payload)
+    equal(h.page.canSave() and matches(h) and h.mspState.acceptedMessage == message, true,
+      kind .. " callback replay settles accepted record at cut " .. cut)
+  end
+  equal(stopped > 0, true, kind .. " read sweep actually reached instruction stops")
+  print(kind .. " complete read: " .. stopped .. " instruction stops")
+end
+
+-- A stopped queue admission must remain owed. An orphaned queue entry must
+-- neither send nor publish, and the next page pass must admit the real request.
+for _, kind in ipairs({ "trim", "radio" }) do
+  for _, afterAppend in ipairs({ false, true }) do
+    local h = newPage(kind)
+    local add = h.queue.add
+    h.queue.add = function(self, message)
+      if afterAppend then add(self, message) end
+      error("CPU limit", 0)
+    end
+    local ok = pcall(h.page.wakeup, h.ctx)
+    equal(ok, false, kind .. " interrupted admission cut")
+    h.queue.add = add
+    h.page.wakeup(h.ctx)
+    local permitted = {}
+    for _, message in ipairs(h.queue.entries) do
+      if not message.sendIf or message.sendIf(message) then permitted[#permitted + 1] = message end
+    end
+    equal(#permitted, 1, kind .. " interrupted admission recovered")
+    if afterAppend then
+      equal(#h.queue.entries, 2, kind .. " orphaned admission replaced")
+      equal(h.queue.entries[1].sendIf and h.queue.entries[1].sendIf(h.queue.entries[1]) or false, false,
+        kind .. " orphaned request cannot send")
+    end
+  end
+end
+
+readStops("trim", {253,255,5,0}, "setup_accelerometer")
+readStops("radio", {233,5,254,1,176,4,76,4,208,7,9,13}, "setup_radio_config")
+
+-- A cold writer load refusal leaves both page types' draft and accepted read in
+-- place. Once the same module loads normally, the real pipeline starts one write.
+for _, kind in ipairs({ "trim", "radio" }) do
+  local h = newPage(kind)
+  h.page.wakeup(h.ctx)
+  local read = assert(h.queue.entries[1])
+  answer(h, read, h.api.simulatorResponse)
+  local key = kind == "radio" and "rc_deadband" or "roll"
+  h.ui.config[key] = h.ui.config[key] + 1
+  h.ui.dirty = true
+  h.refuse(pipelinePath)
+  equal(h.page.onSave(h.ctx), false, kind .. " cold writer load refusal blocks Save")
+  equal(h.page.hasUnsavedChanges(), true, kind .. " refused cold writer preserves draft")
+  equal(h.page.canSave(), true, kind .. " refused cold writer retains accepted read")
+  h.wakeup()
+  equal(countCommand(h, h.api.writeCommand), 0, kind .. " refused cold writer sends nothing")
+  h.refuse(nil)
+  equal(h.page.onSave(h.ctx), true, kind .. " restored cold writer retries")
+  h.wakeup()
+  equal(countCommand(h, h.api.writeCommand), 1, kind .. " retry starts one write")
 end
 
 print("Accelerometer page saves: " .. checks .. " checks, " .. failures .. " failures")

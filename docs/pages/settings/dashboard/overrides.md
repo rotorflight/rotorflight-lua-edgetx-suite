@@ -60,6 +60,11 @@ it.
 The switch and the themes are saved with the header's *Save*. *Back* returns to the list, and asks
 first where a change is not saved.
 
+In the shipped theme editors, Save stores only the changed settings against the model
+file read when the editor opened. A newer unrelated override is kept; a conflicting value
+of the same setting asks for a fresh read before another save. An individual Reset similarly
+checks the displayed value before removing that override.
+
 Only the themes the model draws are listed under *Edit for this model*: its own theme for each
 phase, or the standard theme where it has none. A setting of any other theme would be stored and
 never shown.
@@ -101,7 +106,7 @@ Model and standard values retain up to two decimal places without trailing zeros
   was connected, so its list can show rows whose value equals the standard. Saving that theme
   once from here, or resetting the rows, removes them.
 - A reset is written to the model's file the moment it is pressed. Where that write fails, the
-  page says *Save failed* with the reason, and leaves the setting in place, so the row stays and
+  page says *Not saved* with the reason, and leaves the setting in place, so the row stays and
   can be reset again. A write can also stop at its last step, with the new file complete on the card
   and only its name missing. The model's next connection finishes that step, and the new values then
   stand although the write was reported as failed. Until then such a model cannot be edited

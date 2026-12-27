@@ -770,39 +770,53 @@ local function derivedGetter(source, format)
   end
 end
 
--- Settings > Localization > Altitude Unit, 1 being feet. The altitude readings (`altitude = true`
--- below) are metres; with feet chosen their figure, their range and their unit are drawn in whole
--- feet. Read when the page is built: a change of the setting reloads the preferences and rebuilds
--- the page.
-local FEET_PER_METRE = 3.28084
-
-local function feetFactor(def)
-  if not def.altitude then return nil end
+-- Settings > Localization, *Altitude Unit* and *Temperature Unit*, 1 being feet and Fahrenheit. The
+-- altitude readings (`altitude = true` below) come in metres and the temperatures (unit "C") in
+-- Celsius; with the other unit chosen their figure, their range and their unit are drawn in it, the
+-- figures whole but for the statistics, which keep their decimal. A row's colour goes on judging the reading itself. Read when the page is built: a
+-- change of the setting reloads the preferences and rebuilds the page.
+--
+-- The factor, the offset and the unit to draw a reading in, or nil to draw it as it comes.
+local function conversion(def)
+  local altitude = def.altitude
+  if not altitude and def.unit ~= "C" then return nil end
   local prefs = _G.rfsuite and _G.rfsuite.preferences
   local loc = type(prefs) == "table" and prefs.localizations or nil
-  if type(loc) == "table" and tonumber(loc.altitude_unit) == 1 then return FEET_PER_METRE end
+  if type(loc) ~= "table" then return nil end
+  if altitude then
+    if tonumber(loc.altitude_unit) == 1 then return 3.28084, 0, "ft" end
+  elseif tonumber(loc.temperature_unit) == 1 then
+    return 1.8, 32, "F"
+  end
   return nil
 end
 
+-- What the statistics convert by, whose temperatures are no reading of the list below.
+local CELSIUS = { unit = "C" }
+
 local function unitOf(def)
-  if feetFactor(def) then return "ft" end
-  return def.unit
+  local _, _, unit = conversion(def)
+  return unit or def.unit
 end
 
-local function feetText(v)
-  local n = tonumber(v)
-  return Common.integer(n and n * FEET_PER_METRE)
-end
-
--- An altitude reading's `make`: `metres` -- the getter in the reading's own decimals -- or, with
--- feet chosen, the reader `read(state)` returns, drawn in whole feet.
-local function altitudeMake(def, metres, read)
-  def.altitude = true
+-- The `make` of a reading that can be drawn in another unit: `plain` -- the getter in the reading's
+-- own unit and decimals -- or, with the other unit chosen, the reader `read(state)` returns, whole.
+local function convertedMake(def, plain, read)
   def.make = function(state)
-    if not feetFactor(def) then return metres(state) end
-    return Common.getter(read(state), feetText)
+    local k, offset = conversion(def)
+    if not k then return plain(state) end
+    return Common.getter(read(state), function(v)
+      local n = tonumber(v)
+      return Common.integer(n and n * k + offset)
+    end)
   end
   return def
+end
+
+-- A temperature of the host's state, in Celsius there.
+local function temperature(def, field)
+  def.unit = "C"
+  return convertedMake(def, intGetter(field), function(state) return Common.field(state, field) end)
 end
 
 -- A reading straight off one of the radio's telemetry sensors, by the name EdgeTX gives it. The
@@ -821,8 +835,9 @@ local function rawSource(id, label, sensor, unit, sample, places, altitude)
   end
   local def = { id = id, label = label, unit = unit, sample = sample, source = sensor, rawRange = true,
     places = places, make = derivedGetter(sensor, format) }
-  if altitude then
-    altitudeMake(def, def.make, function(state)
+  if altitude or unit == "C" then
+    def.altitude = altitude
+    convertedMake(def, def.make, function(state)
       return function()
         local d = state.derived
         return d and d[sensor] or nil
@@ -898,12 +913,12 @@ L.SOURCES = {
   -- the `temp_colors` row of the settings page, which answers nil while it is off -- so the row
   -- then carries no colour closure at all and the setting costs nothing per frame. common.lua
   -- holds the ladders and the reasoning for their being one row rather than four.
-  { id = "esc_temp", label = "@i18n(app.pages.logs.temp_title)@", unit = "C", sample = "9999", make = intGetter("escTemp"),
+  temperature({ id = "esc_temp", label = "@i18n(app.pages.logs.temp_title)@", sample = "9999",
     minKey = "minEscTemp", maxKey = "maxEscTemp", places = 0,
-    color = function(state) return Common.tempColor(setting(state, "temp_colors"), state, "esc", "escTemp") end },
-  { id = "mcu_temp", label = "@i18n(widgets.dashboard.urban_mcu_temp)@", unit = "C", sample = "9999", make = intGetter("mcuTemp"),
+    color = function(state) return Common.tempColor(setting(state, "temp_colors"), state, "esc", "escTemp") end }, "escTemp"),
+  temperature({ id = "mcu_temp", label = "@i18n(widgets.dashboard.urban_mcu_temp)@", sample = "9999",
     maxKey = "maxMcuTemp", places = 0,
-    color = function(state) return Common.tempColor(setting(state, "temp_colors"), state, "mcu", "mcuTemp") end },
+    color = function(state) return Common.tempColor(setting(state, "temp_colors"), state, "mcu", "mcuTemp") end }, "mcuTemp"),
   { id = "bec_voltage", label = "@i18n(widgets.dashboard.urban_bec_voltage)@", unit = "V", sample = "99.99",
     make = decimalGetter("bec_voltage", 2), minKey = "minBecVoltage", maxKey = "maxBecVoltage", places = 2 },
   { id = "watts", label = "@i18n(app.pages.logs.tpl_power)@", unit = "W", sample = "8888", make = intGetter("watts"),
@@ -918,7 +933,7 @@ L.SOURCES = {
     end },
   { id = "consumed", label = "@i18n(widgets.dashboard.urban_used)@", unit = "mAh", sample = "8888", make = intGetter("consumedMah"),
     maxKey = "maxConsumedMah", places = 0 },
-  altitudeMake({ id = "altitude", label = "@i18n(widgets.dashboard.urban_altitude)@", unit = "m", sample = "888.8",
+  convertedMake({ id = "altitude", label = "@i18n(widgets.dashboard.urban_altitude)@", unit = "m", sample = "888.8", altitude = true,
     maxKey = "maxAltitude", places = 1 }, decimalGetter("altitude", 1),
     function(state) return Common.field(state, "altitude") end),
   { id = "link", label = "@i18n(app.pages.logs.tpl_link)@", unit = "%", sample = "888", make = intGetter("lq"),
@@ -1189,7 +1204,7 @@ end
 local function rangeGetter(state, def, cells)
   local readMin = def.minKey and extremeReader(state, def.minKey, cells) or nil
   local readMax = def.maxKey and extremeReader(state, def.maxKey, cells) or nil
-  local k = feetFactor(def)
+  local k, offset = conversion(def)
   local fmt = "%." .. tostring(k and 0 or def.places or 0) .. "f"
   local lastMin, lastMax, text = Common.UNSET, Common.UNSET, nil
   return function()
@@ -1197,7 +1212,7 @@ local function rangeGetter(state, def, cells)
     local hi = readMax and readMax() or nil
     if lo == lastMin and hi == lastMax then return text end
     lastMin, lastMax = lo, hi
-    if k then lo, hi = lo and lo * k, hi and hi * k end
+    if k then lo, hi = lo and lo * k + offset, hi and hi * k + offset end
     text = (lo and string.format(fmt, lo) or "-") .. " .. " .. (hi and string.format(fmt, hi) or "-")
     return text
   end
@@ -1207,7 +1222,7 @@ end
 -- resolved them into the snapshot (L.sources declares both for a tile).
 local function rawRangeGetter(state, def)
   local lowName, highName = def.source .. "-", def.source .. "+"
-  local k = feetFactor(def)
+  local k, offset = conversion(def)
   local fmt = "%." .. tostring(k and 0 or def.places or 0) .. "f"
   local lastMin, lastMax, text = Common.UNSET, Common.UNSET, nil
   return function()
@@ -1218,7 +1233,7 @@ local function rawRangeGetter(state, def)
     if type(hi) ~= "number" then hi = nil end
     if lo == lastMin and hi == lastMax then return text end
     lastMin, lastMax = lo, hi
-    if k then lo, hi = lo and lo * k, hi and hi * k end
+    if k then lo, hi = lo and lo * k + offset, hi and hi * k + offset end
     text = (lo and string.format(fmt, lo) or "-") .. " .. " .. (hi and string.format(fmt, hi) or "-")
     return text
   end
@@ -1375,12 +1390,12 @@ local function chipGetter(state, def, compact)
   else
     return nil
   end
-  local k = feetFactor(def)
+  local k, offset = conversion(def)
   local fmt = "%." .. tostring(k and 0 or def.places or 0) .. "f"
   local prefix = T.max .. " "
   return Common.getter(read, function(v)
     if v == nil then return prefix .. "-" end
-    return prefix .. string.format(fmt, k and v * k or v)
+    return prefix .. string.format(fmt, k and v * k + offset or v)
   end)
 end
 
@@ -1762,12 +1777,12 @@ local function bigCard(nodes, state, cfg, g, x, y, w, h, ctx)
     else
       read = extremeReader(state, def.maxKey, def.perCell and Common.cells(state) or nil)
     end
-    local k = feetFactor(def)
+    local k, offset = conversion(def)
     if k then
-      local metres = read
+      local plain = read
       read = function()
-        local v = metres()
-        return v and v * k
+        local v = plain()
+        return v and v * k + offset
       end
     end
     Common.label(nodes, sideX, rowY, labelW, g.smlH, Common.fitLabel(g.sml, T.max, labelW), g.sml, C.label, LEFT)
@@ -2057,6 +2072,7 @@ function L.statsStatusBar(nodes, state, x, y, w, h, font, fontH, lastStat)
   local textY = y + math.floor((h - fontH) / 2)
   local shown = armingOverride(nodes, state, x, textY, w, fontH, font)
   local item = math.floor(w / 4)
+  local k, offset, unit = conversion(CELSIUS)
   local nodesBefore = #nodes
   Common.label(nodes, x, textY, item, fontH,
     labelled(T.tpwr_stat, function() return derivedNumber(state, "TPWR") end, "%dmW"),
@@ -2065,7 +2081,10 @@ function L.statsStatusBar(nodes, state, x, y, w, h, font, fontH, lastStat)
     labelled(T.rqly_min, function() return num(lastStat(state, "minLq", "lastMinLq")) end, "%d%%"),
     font, C.text, CENTER)
   Common.label(nodes, x + 2 * item, textY, item, fontH,
-    labelled(T.mcu_max, function() return num(lastStat(state, "maxMcuTemp", "lastFlightMaxMcuTemp")) end, "%.0f°C"),
+    labelled(T.mcu_max, function()
+      local v = num(lastStat(state, "maxMcuTemp", "lastFlightMaxMcuTemp"))
+      return v and v * (k or 1) + (offset or 0)
+    end, "%.0f°" .. (unit or "C")),
     font, C.text, CENTER)
   Common.label(nodes, x + 3 * item, textY, w - 3 * item, fontH,
     labelled(T.skp, function() return derivedNumber(state, "*Skp") end, "%d"),
@@ -2184,12 +2203,22 @@ local scaled = Common.scaledGetter
 -- has stopped answering, the host stops reading telemetry into `state` for the rest of the
 -- session (runtime.lua, `isPostflightOffline`), so that column then holds the last reading the
 -- link delivered.
-local function recordRow(state, label, sample, field, key, places)
+-- `def` names the unit of a reading that may be drawn in another one (conversion).
+local function recordRow(state, label, sample, field, key, places, def)
+  local k, offset
+  if def then k, offset = conversion(def) end
+  local function shown(read)
+    if not k then return scaled(read, places) end
+    return scaled(function()
+      local v = num(read())
+      return v and v * k + offset
+    end, places)
+  end
   return {
     label = label, sample = sample,
-    latest = scaled(Common.field(state, field), places),
-    min = scaled(statReader(state, "min" .. key, "lastFlightMin" .. key), places),
-    max = scaled(statReader(state, "max" .. key, "lastFlightMax" .. key), places),
+    latest = shown(Common.field(state, field)),
+    min = shown(statReader(state, "min" .. key, "lastFlightMin" .. key)),
+    max = shown(statReader(state, "max" .. key, "lastFlightMax" .. key)),
   }
 end
 
@@ -2290,7 +2319,7 @@ local function statsRows(state)
     voltage,
     headspeed(1), headspeed(2), headspeed(3),
     recordRow(state, T.current, "888.8", "current", "Current", 1),
-    recordRow(state, T.esc_temp, "120.0", "escTemp", "EscTemp", 1),
+    recordRow(state, T.esc_temp, "120.0", "escTemp", "EscTemp", 1, CELSIUS),
     recordRow(state, T.bec_voltage, "88.88", "bec_voltage", "BecVoltage", 2),
     sags,
   }

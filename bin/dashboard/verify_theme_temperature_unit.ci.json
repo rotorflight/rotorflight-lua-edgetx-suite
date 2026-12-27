@@ -1,0 +1,7 @@
+{
+  "id": "theme-temperature-unit",
+  "name": "Deck, Grid and Urban follow the temperature unit",
+  "commands": [
+    "lua5.3 bin/dashboard/verify_theme_temperature_unit.lua"
+  ]
+}
