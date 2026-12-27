@@ -1,5 +1,6 @@
 -- The real Modes and Adjustments pages with scripted MSP replies and channels the test moves: `channels` is
 -- the mixer's value in the radio, `h.received` what the flight controller gets, in microseconds. Used by the tests of both pages; run from the repository root.
+local MARKERS = { [61] = true, [50] = true, [40] = true, [96] = true, [109] = true }
 local SET_MODE, SET_ADJUSTMENT, EEPROM, BOXIDS, RC = 35, 53, 250, 119, 105
 local readerWorld = dofile("bin/settings_core/reader_world.lua")
 local channels, ticks
@@ -132,7 +133,9 @@ local function open(pagePath, apiVersion, replies)
     entry.__sentAt = ticks / 100 -- as the queue notes it
     local bytes = {}
     -- The block around a save and the looks at it are bin/msp/verify_arming_block.lua's; the order here is of the values.
-    if entry.command ~= 99 and entry.command ~= 101 then h.order[#h.order + 1] = entry.command end
+    -- So is the save's own marker question in front of the first look (Runtime.nextMarker).
+    local marker = MARKERS[entry.command] and string.find(tostring(entry.client), "^save:") ~= nil
+    if entry.command ~= 99 and entry.command ~= 101 and not marker then h.order[#h.order + 1] = entry.command end
     if entry.command == 99 then h.blocked = entry.payload[1] == 1 end -- the block against arming, told by MSP_STATUS
     if entry.command == 101 then
       for i = 1, 30 do bytes[i] = 0 end
