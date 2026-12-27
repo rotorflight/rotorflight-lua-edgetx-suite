@@ -1,0 +1,1 @@
+- **A dashboard that cannot start says so in its zone, with the reason and what to do, instead of leaving it empty (`widgets/rfsuite`)**

@@ -794,7 +794,9 @@ local function runThemeSwitchScenario(radioTheme, modelTheme)
   local sensorIds = World.sensorIds
   local Runtime = World.require("widgets/dashboard/runtime.lua")
   local widget = Runtime.new(ZONE, {})
-  if widget.themePath ~= radioTheme then
+  -- Created without its theme; the radio's stands before the helicopter is powered.
+  widget.reload(widget, false)
+  if widget.themePath ~= radioTheme or widget.theme == nil then
     error("accounting: the widget started on " .. tostring(widget.themePath) .. ", not on the radio's "
       .. radioTheme)
   end
@@ -1687,6 +1689,9 @@ do
   local widget = Runtime.new(ZONE, {})
   local Engine = World.require("widgets/dashboard/engine.lua")
   local Derived = World.require("widgets/dashboard/derived.lua")
+  -- Created without its theme; the snapshot below is one of the default theme's readings.
+  widget.reload(widget, false)
+  if #widget.boxSources == 0 then error("accounting: the default theme names no readings") end
   local state = widget.state
   Derived.build(state, widget.boxSources)
 

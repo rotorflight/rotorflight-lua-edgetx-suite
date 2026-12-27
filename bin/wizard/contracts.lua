@@ -466,6 +466,7 @@ return function(h)
     eq(#w.data.adjustment_ranges.adjustment_ranges,42,"CORE complete adjustment table published")
     eq(w.progress,w.loadTotal,"CORE loading progress reaches total")
     check(string.find(w.loadingText,tostring(w.loadTotal),1,true)~=nil,"CORE loading text reports progress")
+    w:loadProgress();eq(w.progress,w.loadTotal,"CORE an answer handled once more never counts above the total")
     h.setServoCount(22)
     local full={22};local template=h.api("servo_configurations").simulatorResponse
     for slot=0,21 do
@@ -4742,8 +4743,8 @@ return function(h)
       eq(picture and picture.file(),prefix..name..".png","VISUAL exact picture "..name)
     end
     for _,spec in ipairs({
-      {"direction",{"swash-motion-roll","swash-motion-pitch","swash-motion-collective"}},
-      {"gyro",{"gyro-roll","gyro-pitch","gyro-yaw"}},
+      {"direction",{"swash-motion-tilt","swash-motion-tilt","swash-motion-collective"}},
+      {"gyro",{"gyro-tilt","gyro-tilt","gyro-yaw"}},
       {"tail",{"tail-servo","tail-servo-move"}},
       {"pitch",{"heli-top-blades-boom","pitch-9","pitch-9"}},
       {"level",{"swash-motion-level","swash-motion-level","swash-motion-level","pitch-0"}},
@@ -4752,6 +4753,41 @@ return function(h)
       w.data.mixer_config.tail_rotor_mode=0
       for index,name in ipairs(spec[2]) do
         local job,picture=scene(spec[1],index);expect(picture,name)
+        -- The drawings do not say which end is which: two words do, each at its own lower corner of
+        -- the picture and below the stick meter's line, on both picture sizes. The collective card has
+        -- none, since its plate only rises.
+        local ends={w.L.artEndRear,w.L.artEndFront,w.L.artEndLeft,w.L.artEndRight}
+        -- By the words themselves, so that an exchange in the label table or a language file shows.
+        local spoken=table.concat(ends,"/")
+        check(spoken=="rear/front/left/right" or spoken=="hinten/vorn/links/rechts","VISUAL the four words mean what their names say: "..spoken)
+        local named=(spec[1]=="direction" or spec[1]=="gyro") and index<3 or spec[1]=="level" and index<4
+        local side=named and spec[1]~="level" and index==2
+        local words=named and {ends[side and 1 or 3],ends[side and 2 or 4]} or {}
+        for _,size in ipairs({{480,272,17},{800,480,23}}) do
+          local job=h.view.new(w,{w=size[1],h=size[2]},h.diagrams)
+          while not job:step() do end
+          local found,frame={}
+          for _,item in ipairs(job.children) do
+            if item.type=="image" then frame=item end
+            for _,word in ipairs(ends) do
+              if item.type=="label" and item.text==word then found[#found+1]=item end
+            end
+          end
+          local name="VISUAL "..spec[1].." card "..index.." at "..size[1]
+          eq(#found,#words,name.." names both ends of the drawing, or none")
+          if #words==2 and #found==2 then
+            table.sort(found,function(a,b) return a.x<b.x end)
+            local first,last=found[1],found[2]
+            local centre,bottom=frame.x+frame.w/2,frame.y+frame.h
+            eq(first.text,words[1],name.." word at the left end");eq(last.text,words[2],name.." word at the right end")
+            check(first.x>=frame.x and first.x+first.w<=centre and first.align==nil,name.." left word stands at the left corner")
+            check(last.x>=centre and last.x+last.w<=frame.x+frame.w and last.x+last.w>=frame.x+frame.w*.95 and last.align==RIGHT,
+              name.." right word ends at the right corner")
+            for _,item in ipairs(found) do
+              check(item.y+size[3]<=bottom and item.y>frame.y+math.floor(132*frame.h/160),name.." word stays in the picture, below the meter's line")
+            end
+          end
+        end
         if spec[1]=="direction" or (spec[1]=="tail" and index==2) then
           local marker
           for _,item in ipairs(job.children) do
@@ -6782,6 +6818,164 @@ return function(h)
       check(w.rangeSource=="asserted" and w.dirty.servo_configurations==true,tag.."the next Retry is an ordinary one")
     end
   end)
+  -- An answer whose pass was stopped by the instruction limit is handled again. `begin` starts something, `stops(w)` says
+  -- whether the next pass is the one to stop; it is stopped at every `step`-th instruction, each time in a course of its own.
+  local function stoppedAnswers(w,tag,step,begin,stops,after)
+    local at,n,more=1,0,true
+    while more do
+      begin(w)
+      local hit,reached=false,false
+      for _=1,4000 do
+        local count=0
+        if not reached and stops(w) then
+          reached=true
+          local inside=false
+          debug.sethook(function()
+            if inside then count=count+1;if count==at then hit,inside=true,false;debug.sethook();error("CPU limit",0) end end
+          end,"",1)
+          local ok,why=pcall(function() inside=true;w:tick();inside=false end);debug.sethook()
+          check(ok or hit,tag.."control: only the limit stops it: "..tostring(why))
+        else w:tick() end
+        h.pump();h.advance(1)
+        if w.error and w.bus:idle() or reached and w.ready and not w.buildRequested and not w.transition and not w.escBusy and not w.rebootPhase and w.bus:idle() then break end
+      end
+      check(reached,tag.."control: the pass was reached")
+      after(w,tag.."stopped at "..at..": ")
+      if hit then n=n+1 end
+      more=hit and at<6000;at=at+step
+    end
+    check(n>3,tag.."control: stopped at "..n.." places")
+  end
+  case("STOP.an-answer-is-not-handled-for-ever",function()
+    -- A handler that is stopped each time ends as a failure the pilot sees, not in a page that waits.
+    local w=world();settle(w)
+    local calls,said=0,0;local log=w.log
+    w.log=function(self,level,fmt,...) if level=="warn" and string.find(fmt,"taken up again",1,true) then said=said+1 end;return log(self,level,fmt,...) end
+    w.bus:add({api="rc",after=function() calls=calls+1;error("CPU limit",0) end})
+    for _=1,60 do pcall(w.tick,w);h.pump();h.advance(1) end
+    eq(calls,3,"STOP a handler is begun three times");eq(w.error,"rc: cancelled","STOP and then it is said")
+    eq(said,3,"STOP each further try is in the log");w.log=log
+    w:retry();check(runTo(w),"STOP and Retry goes on")
+  end)
+  case("STOP.an-answer-is-handled-again",function()
+    local w=world();settle(w);w:navigate(13,1);runTo(w)
+    local function settled(w,tag)
+      if w.error then w:retry();check(runTo(w),tag.."Retry goes through ("..tostring(w.error)..")") end
+      check(runTo(w) and w.step==13 and w.locked,tag.."the wizard goes on in its step")
+    end
+    -- The STATUS behind a restart starts the reading of everything.
+    local loads,load=0,w.load
+    w.load=function(...) loads=loads+1;return load(...) end
+    stoppedAnswers(w,"STOP restart, ",7,function(w)
+      loads=0;w.checks.blades=true;w:touch("servo_configurations",true);w:reboot()
+    end,function(w) return w.rebootPhase=="wait" and w.bus.pending~=nil and w.bus.pending.done end,function(w,tag)
+      settled(w,tag);check(not w.rebootPending and not next(w.dirty),tag.."the restart is settled")
+      check(loads>=1,tag.."and all was read anew");eq(#w.data.adjustment_ranges.adjustment_ranges,42,tag.."the table is whole")
+    end)
+    -- So does the one behind Retry where a load had failed, and where nothing was lost it only opens the page again.
+    for _,ready in ipairs({false,true}) do
+      stoppedAnswers(w,"STOP Retry, ready="..tostring(ready)..", ",ready and 3 or 7,function(w)
+        w:fail("test","for Retry");runTo(w);w.ready=ready;w:retry()
+      end,function(w) return w.bus.pending~=nil and w.bus.pending.done and w.bus.pending.job.api=="status" and w.bus.first>#w.bus.jobs end,settled)
+    end
+    w.load=load
+    -- A restart that was not seen is said, however often.
+    stoppedAnswers(w,"STOP missed restart, ",3,function(w)
+      w:fail("test","for Retry");runTo(w);w.ready,w.restartMissed=true,true;w:retry();w.restartMissed=true
+    end,function(w) return w.bus.pending~=nil and w.bus.pending.done and w.bus.pending.job.api=="status" and w.bus.first>#w.bus.jobs end,function(w,tag)
+      eq(w.message,L.restartMissed,tag.."it is said");settled(w,tag)
+    end)
+    -- An edit that waits for a fresh STATUS is made, however often the answer is handled.
+    local name
+    stoppedAnswers(w,"STOP edit, ",3,function(w)
+      w.dirty={};w.data.name.name="old";w.statusAt=getTime()-250;w.statusQueued=nil
+      h.advance(60);w:applyEdit(function() w:field("name","name","new");name=w.data.name.name end)
+    end,function(w) return w.pendingEdit~=nil and w.bus.pending~=nil and w.bus.pending.done and w.bus.pending.job.api=="status" end,function(w,tag)
+      settled(w,tag);check(name=="new" and w.data.name.name=="new" and w.dirty.name,tag.."the edit is there");name=nil
+    end)
+    -- A lost arming block is a failure, never a page without one that goes on.
+    stoppedAnswers(w,"STOP block lost, ",3,function(w)
+      w.dirty={};h.lock(false)
+    end,function(w) return w.bus.pending~=nil and w.bus.pending.done and w.bus.pending.job.api=="status" end,function(w,tag)
+      eq(w.error,"arming_disable: lock lost",tag.."the page says so");h.lock(true);settled(w,tag)
+    end)
+  end)
+  -- Something that is begun outside a pass, by a press or by the page itself: stopped at every `step`-th instruction.
+  local function stoppedCalls(tag,step,begin,fn,after)
+    local at,n=1,0
+    while at<6000 do
+      local w=begin()
+      local count,hit,inside=0,false,false
+      debug.sethook(function()
+        if inside then count=count+1;if count==at then hit,inside=true,false;debug.sethook();error("CPU limit",0) end end
+      end,"",1)
+      local ok,why=pcall(function() inside=true;fn(w);inside=false end);debug.sethook()
+      check(ok or hit,tag.."control: only the limit stops it: "..tostring(why))
+      if not hit then break end
+      n=n+1;after(w,tag.."stopped at "..at..": ");at=at+step
+    end
+    check(n>3 and at<6000,tag.."control: stopped at "..n.." places")
+  end
+  case("STOP.what-is-begun-comes-to-an-end",function()
+    -- The answer that ends a visit is taken when nothing is allowed any more: the way out is gone all the same.
+    local closes
+    local function closing()
+      local w=world();settle(w);closes=0;w.requestClose=function() closes=closes+1 end
+      w:close();for _=1,400 do if w.bus.pending and w.bus.pending.done and w.bus.pending.job.api=="arming_disable" then return w end;w:tick();h.pump();h.advance(1) end
+      check(false,"STOP close, control: the last answer came")
+    end
+    stoppedCalls("STOP close, ",3,closing,function(w) w:tick() end,function(w,tag)
+      for _=1,130 do w:tick();h.pump();h.advance(1) end
+      check(closes>=1 and not w.active,tag.."the page is left ("..closes..")")
+    end)
+    -- Back while the wizard loads throws away what is out.
+    stoppedCalls("STOP Back while loading, ",5,function()
+      local w=h.beginWorld();closes=0;w.requestClose=function() closes=closes+1 end
+      for _=1,60 do w:tick();h.pump();h.advance(1) end
+      w:tick();check(not w.ready and not w.bus:idle(),"STOP Back, control: it loads");return w
+    end,function(w) w:back() end,function(w,tag)
+      local function on() for _=1,1500 do w:tick();h.pump();h.advance(1);if closes>0 or w.error or w.ready and not w.transition then return end end end
+      on();if w.error then w:retry();on();check(not w.error,tag.."Retry goes through ("..tostring(w.error)..")") end
+      check(closes>0 or w.ready,tag.."the page does not wait for ever")
+    end)
+    -- Where no poll asks for the STATUS, the one that is owed is asked for however often its request was cut off.
+    local w=world();settle(w);local poll=w.poll;w.poll=function() end
+    stoppedCalls("STOP status, ",3,function() w.statusAt=getTime()-150;w.statusQueued=nil;return w end,function(w) w:tick() end,function(w,tag)
+      for _=1,400 do w:tick();h.pump();h.advance(1) end
+      check(not w.error and getTime()-w.statusAt<200,tag.."a STATUS came ("..tostring(w.error)..")")
+    end)
+    w.poll=poll
+  end)
+  case("STOP.a-reading-counts-once",function()
+    -- Several readings make a measurement (the stick center, a learned switch). One that was cut off is none, never two.
+    local w=world();settle(w);w:navigate(2,1);runTo(w)
+    local n=0;w.onLive=function(api) if api=="rx_channels" then n=n+1;error("CPU limit",0) end end
+    local answers=0
+    for _=1,200 do
+      if w.bus.pending and w.bus.pending.done and w.bus.pending.job.api=="rx_channels" then answers=answers+1 end
+      pcall(w.tick,w);h.pump();h.advance(1)
+    end
+    check(answers>3,"STOP control: readings came");eq(n,answers,"STOP each reading is handled once");w.onLive=nil
+    -- What ends a test is handled again: a motor output that fell must not be missed.
+    local seen=0;w.onLive=function(api) if api=="motor" then seen=seen+1;if seen==1 then error("CPU limit",0) end end end
+    local real=w.bus.add;w.bus.add=function(self,job) if job==w.pollJob then job.api,job.passing="motor",false end;return real(self,job) end
+    local taken=0
+    for _=1,60 do
+      if w.bus.pending and w.bus.pending.done and w.bus.pending.job.api=="motor" then taken=taken+1 end
+      pcall(w.tick,w);h.pump();h.advance(1);if seen>1 then break end
+    end
+    w.bus.add=real;eq(taken,2,"STOP control: the same answer is handled twice")
+    -- The queue may call again behind a stop: the first word counts.
+    for _,first in ipairs({"answer","error"}) do
+      local w=world();settle(w);local err,calls=nil,0
+      w.poll=function() end;w.bus:add({api="attitude",optional=true,after=function(_,e) err=e;calls=calls+1 end})
+      for _=1,5 do if w.bus.pending then break end;w:tick() end
+      local m=w.bus.pending.message;local bytes=h.api("attitude").simulatorResponse
+      if first=="answer" then m.processReply(m,bytes);m.errorHandler(m,"late") else m.errorHandler(m,"max_retries");m.processReply(m,bytes) end
+      w:tick();eq(err,first=="error" and "max_retries" or nil,"STOP the first word counts, "..first);eq(calls,1,"STOP and it is handled once, "..first)
+      q.messages={}
+    end
+  end)
   case("S12.a-range-confirmed-before-has-to-be-proven-again",function()
     -- A flight controller that stores what it is sent, and a YGE behind it, driven by the wizard's own passes: a range is
     -- taken over from the ESC and confirmed; then only the ESC telemetry protocol is changed, saved and restarted.
@@ -7032,6 +7226,111 @@ return function(h)
       eq(#bad,0,tag.."another range never counts as proven (first "..tostring(bad[1])..")")
       eq(#stuck,0,tag.."the same range is proven by the next read (first "..tostring(stuck[1])..")")
     end end
+    -- A mode the ESC does not take: behind its battery cycle it is asked, and says the old one, however often that is handled.
+    -- And one that it takes is written once.
+    for _,takes in ipairs({false,true}) do
+      local w,tag=taken(1,"taken");open(w,11);tag="STOP the ESC mode, taken="..tostring(takes)..", "
+      local put,writes,from=h.fixtures[218],0,block
+      h.fixtures[218]=function(m) writes=writes+1;if takes then block=m.payload end;return {} end
+      local function chosen(w)
+        block=from;w.escParams.changes,w.escParams.restart,w.escParams.lastChanges=nil,nil,nil;w.escBusy,w.escOperation,w.error=nil,nil,nil
+        runTo(w);w.motorTelemetryAt=getTime();w:readEsc();runTo(w,function() return not w.escBusy end);writes=0;w.motorTelemetryAt=getTime()
+        runTo(w);w.motorTelemetryAt=getTime();rowOf(w,L.escSetMode).press();check(w.escBusy,tag.."control: begun")
+      end
+      local function answered(w) return w.bus.pending~=nil and w.bus.pending.done and string.find(w.bus.pending.job.api,"esc_parameters",1,true)~=nil end
+      if takes then
+        for index=1,3 do
+          local seen
+          stoppedAnswers(w,tag.."answer "..index..", ",7,function(w) seen=0;chosen(w) end,function(w)
+            if answered(w) then seen=seen+1;return seen==index end
+          end,function(w,tag)
+            check(not w.escBusy and not w.error,tag.."it ends ("..tostring(w.error)..")")
+            check(writes<=1,tag.."written "..writes.." times")
+          end)
+        end
+      else
+        stoppedAnswers(w,tag,3,function(w)
+          chosen(w);runTo(w,function() return not w.escBusy end);check(w.escParams.changes~=nil,tag.."control: the ESC says the old one")
+          w.motorTelemetryAt=getTime();w.checks.escBatteryCycle=true;w:verifyEscRestart()
+        end,answered,function(w,tag) eq(w.escResultKey,"escNotWritten",tag.."it is said") end)
+      end
+      h.fixtures[218]=put;block=from
+    end
+    -- The buttons of the step: stopped before anything is asked, the step can still be left.
+    for _,button in ipairs({"readEsc","takeEscRange","useEscRange","verifyEscRestart","setEscMode"}) do
+      local w=taken(1,button=="useEscRange" and "written" or "taken");open(w,11)
+      stoppedCalls("STOP the button "..button..", ",7,function()
+        w.error,w.escBusy=nil,nil;runTo(w);w.escParams.changes,w.escParams.restart=nil,nil;w.motorTelemetryAt=getTime()
+        w.checks.escBatteryCycle=true;w.rangeChoice=button=="useEscRange" and "esc_link" or "from_esc"
+        w.escRangeDraft={minthrottle=1110,maxthrottle=1900};return w
+      end,function(w) w[button](w,1) end,function(w,tag)
+        for _=1,900 do w:tick();h.pump();h.advance(1);if w.bus:idle() and not w.escBusy and not w.transition then break end end
+        check(not w.escBusy and (not w.transition or w.error),tag.."the step can be left")
+        if w.rebootPending then w.error=nil;restart(w);open(w,11) end
+      end)
+    end
+    -- The flight controller did not take the range: said as that, however often its last answer is handled.
+    do
+      local w,tag=taken(1,"taken");open(w,11);tag="STOP a range not taken, "
+      local api=h.api("motor_config");local put=h.fixtures[api.writeCommand]
+      stoppedAnswers(w,tag,3,function(w)
+        if w.error then w:retry() end;runTo(w);if w.rebootPending then h.fixtures[api.writeCommand]=put;restart(w);open(w,11) end
+        h.fixtures[api.writeCommand]=function() return {} end
+        w.motorTelemetryAt=getTime();w.escTake.min=w.escTake.zero+10+(w.escTake.min-w.escTake.zero)%40;w:takeEscRange();check(w.escBusy,tag.."control: begun")
+      end,function(w) return w.escBusy and not w.transition and w.bus.pending~=nil and w.bus.pending.done and w.bus.pending.job.api=="motor_config" end,function(w,tag)
+        check(w.escResultKey=="rangeNotTaken" or w.escResultKey=="escLinkFailure",tag.."it is said ("..tostring(w.escResultKey)..")");check(w.rangeSource==nil,tag.."and nothing counts as proven")
+      end)
+      h.fixtures[api.writeCommand]=put
+    end
+    -- The answer of a write handled twice: one reading behind it, judged by what was written, however often that is handled.
+    do
+      local jobs,said={},{}
+      local bus={add=function(_,job) jobs[#jobs+1]=job end};function bus:once(job) for _,j in ipairs(jobs) do if j==job then return end end;self:add(job) end
+      local lib=h.load("lib/esc_params.lua");local s=lib.new(bus,lib.families[9],h.load("lib/esc_status.lua"))
+      local before,after=yge.parse(block),yge.parse(block);after.governor=before.governor==1 and 2 or 1
+      s.block=before;s:write({governor=after.governor},function(_,err) said[#said+1]=err or "good" end)
+      jobs[1].after(before);jobs[1].after(before);eq(#jobs,2,"STOP one write for one press")
+      jobs[2].after({});jobs[2].after({});eq(#jobs,3,"STOP one reading behind it")
+      jobs[3].after(after);jobs[3].after(after);eq(table.concat(said,","),"good,good","STOP judged once")
+      -- Between the two the ESC asks for its restart: that is a new one, and not closed by the old verdict.
+      check(s:observe(255),"STOP control: asked");jobs[3].after(after);eq(said[3],"restart","STOP a restart asked for since is passed on")
+      check(s.changes~=nil and s.restart,"STOP and stays noted")
+      -- Asked with nothing open, and the ESC then asks for the restart a write before had owed: judged by that write.
+      s.changes,s.restart=nil,nil;s:verify(function(_,err) said[#said+1]=err or "good" end,true);s.changes,s.restart=s.lastChanges,true
+      jobs[4].after(before);eq(said[4],"not_written","STOP and by what was found open since")
+    end
+    -- Every answer of the ESC and of the save on the way of a range, stopped by turns: the step can always be left, and the motor
+    -- turns only where both sides hold that range.
+    for _,way in ipairs({"taken","written"}) do
+      local w,tag=taken(1,way);open(w,11);tag="STOP the way of a range, "..way..", "
+      local function press(w)
+        if w.error then w:retry();runTo(w) end
+        if w.rebootPending then restart(w) end
+        w.escParams.changes,w.escParams.restart=nil,nil;w.escBusy,w.motorTelemetryAt=nil,getTime()
+        check(open(w,11) and w.escParams.block~=nil,tag.."control: the ESC was read")
+        route(w,way=="written" and L.rangeLink or L.rangeTake)
+        w.rangeSource=nil
+        if way=="written" then w.escRangeDraft={minthrottle=1110,maxthrottle=1900};w:useEscRange()
+        else w:takeEscRange() end
+        check(w.escBusy,tag.."control: begun")
+      end
+      local answers=0
+      press(w);for _=1,2000 do if w.bus.pending and w.bus.pending.done then answers=answers+1 end;w:tick();h.pump();h.advance(1);if not w.escBusy and not w.transition then break end end
+      check(answers>4 and w.rangeSource~=nil,tag.."control: "..answers.." answers")
+      for index=1,answers do
+        local seen
+        stoppedAnswers(w,tag.."answer "..index..", ",41,function(w) seen=0;press(w) end,function(w)
+          if w.bus.pending and w.bus.pending.done then seen=seen+1;return seen==index end
+        end,function(w,tag)
+          check(not w.escBusy and not w.transition,tag.."the step can be left")
+          local ends=yge.parse(block);local min,max=motor[1]|motor[2]<<8,motor[3]|motor[4]<<8
+          if w.rangeSource~=nil then
+            check(ends.stick_zero_us==w.data.motor_config.minthrottle and ends.stick_zero_us+ends.stick_range_us==w.data.motor_config.maxthrottle,tag.."proven only where both hold it")
+          end
+          check(w.error~=nil or w.rangeSource~=nil or w.escResultKey~=nil,tag.."it says how it ended ("..min..","..max..")")
+        end)
+      end
+    end
     -- A range written into the ESC that is not there any more behind a restart: no battery cycle is asked for that could
     -- never bring it back, and another way frees the motor.
     for _,throttle in ipairs({0,1}) do

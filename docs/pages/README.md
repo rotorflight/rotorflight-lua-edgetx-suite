@@ -134,7 +134,7 @@ a page file are in [_template.md](../_template.md), and the mechanics are explai
 | Copy Profiles | [tools/copy_profiles.md](tools/copy_profiles.md) | yes | needs the flight controller, read-only while armed | written |
 | Select Profile | [tools/select_profile.md](tools/select_profile.md) | yes | needs the flight controller, read-only while armed | written |
 | Flight Log | [tools/flight_log.md](tools/flight_log.md) | yes | read-only while armed | written |
-| Diagnostics → FBL Status | `tools/diagnostics/fblstatus.md` | no | needs the flight controller, read-only while armed | to write |
+| Diagnostics → FBL Status | [tools/diagnostics/fblstatus.md](tools/diagnostics/fblstatus.md) | yes | needs the flight controller, read-only while armed | written |
 | Diagnostics → RF Status | `tools/diagnostics/rfstatus.md` | yes | needs the flight controller, read-only while armed | to write |
 | Diagnostics → ELRS Link | [tools/diagnostics/elrs_link.md](tools/diagnostics/elrs_link.md) | yes | read-only while armed | written |
 | Diagnostics → Validate Sensors | [tools/diagnostics/validate_sensors.md](tools/diagnostics/validate_sensors.md) | yes | needs the flight controller, read-only while armed | written |

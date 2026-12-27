@@ -62,12 +62,9 @@ return {
     -- is what a pass on the radio could always cost.
     ["pass.splash"] = { target = 7100, measured = 2439 },
     ["pass.standby.build"] = { target = 14000, measured = 12004 },
-    -- Raised from 12000 when the dashboard's creation began to load its theme in two halves, as a
-    -- change of theme does: the second half, which create() ran before, lands in this pass. create()
-    -- gets the same limit and is not called again when it is stopped; with 120 stored theme settings
-    -- its dearest theme fell from about 18 500 to 14 600 (bin/dashboard/verify_create_budget.lua,
-    -- which holds that).
-    ["pass.standby.state"] = { target = 12500, measured = 12265 },
+    -- The dearest is a dashboard's first pass, which loads the modules behind the link. A shipped theme, which create() leaves to
+    -- the first ticks, comes in on passes behind it.
+    ["pass.standby.state"] = { target = 12000, measured = 10940 },
     ["sweep.standby"] = { target = 950, measured = 935 },
     ["pass.standby.intro"] = { target = 6000, measured = 4793 },
     ["pass.standby.intro_save"] = { target = 8750, measured = 6993 },

@@ -210,7 +210,8 @@ Take the card out and copy the whole `logs` folder. If that is too much, the use
 - **A file that is not there is an answer too.** No `function` file means either that the log
   level was below *DEBUG* or that the background decoder was not running on that model — see
   [the background decoder](../reference/background-decoder.md). No `dashboard` file after a
-  session with the dashboard on screen means the widget never got as far as writing one.
+  session with the dashboard on screen means the widget never got as far as writing one. A dashboard
+  that could not be created says so [on the screen](widget-shows-nothing.md), with the reason.
 - **A stop at the instruction limit is written only where something catches it.** One that reaches
   the dashboard's own drawing and background calls gives the `.log` a `widget.refresh stopped: …`
   line (or `.background`, `.update`) and an `rfsuite.fault` line, and the `.step` file the fault.

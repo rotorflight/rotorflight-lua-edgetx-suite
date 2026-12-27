@@ -55,6 +55,14 @@ requireModule = requireModule or function(path)
 end
 
 local Log = requireModule("lib/log.lua")
+--- pcall for code of the suite. EdgeTX raises its instruction limit once in a widget call and lets the rest of the call run
+--- on, so what it stopped is run again at once and goes through (lib/require.lua does the same for a module). Never for
+--- code of a pilot's theme, which may not end.
+local function runWhole(fn, ...)
+  local ok, result = pcall(fn, ...)
+  if not ok and type(result) == "string" and string.find(result, "CPU limit", 1, true) then return pcall(fn, ...) end
+  return ok, result
+end
 local PreferencesModule = requireModule("lib/preferences.lua")
 local ModelPreferences = requireModule("lib/model_preferences.lua")
 local DashboardAudio = requireModule("lib/audio.lua")
@@ -770,7 +778,11 @@ local function loadPreferences()
   if not PreferencesModule or type(PreferencesModule.load) ~= "function" then
     return nil
   end
-  local loadedOk, prefs = pcall(PreferencesModule.load)
+  local loadedOk, prefs = runWhole(PreferencesModule.load)
+  -- Stopped inside the store, which answers its defaults then: read again as well.
+  if loadedOk and type(prefs) == "table" and type(prefs.loadError) == "string" and string.find(prefs.loadError, "CPU limit", 1, true) then
+    loadedOk, prefs = pcall(PreferencesModule.load)
+  end
   if not loadedOk or type(prefs) ~= "table" then
     widgetLog(nil, "preferences did not load: " .. tostring(prefs), "warn")
     return nil
@@ -855,7 +867,8 @@ end
 -- Loading at feature enablement used to put them on a pass the connect chain and the theme
 -- reload were already filling, particularly on a radio that came up without a flight controller.
 -- lib/require.lua runs a chunk under pcall, and a pcall catches the firmware's instruction-limit
--- error like any other -- so that pass could lose the load through no fault of the file.
+-- error like any other. It runs a stopped chunk again, but a stop in the loader's own lines still
+-- loses that pass the load through no fault of the file.
 -- Latching the answer to `false` there turned one busy pass into an overlay that stayed off for
 -- the rest of the session. Staged loads still keep this failure gate for missing files.
 --
@@ -1389,6 +1402,8 @@ local function standbyTexts(self, items, infoKind)
   end
   if infoKind == "controller_missing" then
     self._standbyTexts.info_text = t("widgets.dashboard.standby.info_controller_missing", "Flight controller not detected")
+  elseif infoKind == "competing_decoder" then
+    self._standbyTexts.info_text = t("widgets.dashboard.standby.info_competing_decoder", "Remove rf2bg from Special Functions")
   elseif infoKind == "api_unsupported" then
     self._standbyTexts.info_text = t("widgets.dashboard.standby.info_api_unsupported", "Compatibility check failed")
   elseif infoKind == "suite_loading" then
@@ -1601,7 +1616,7 @@ local function standbyJobStep(self)
   self._compileBar = self._compileBar or function()
     return self._compileHolding and self._compileFill or nil
   end
-  local info = { text = texts.info_text or "", level = infoKind == "api_unsupported" and "warning" or "info",
+  local info = { text = texts.info_text or "", level = (infoKind == "api_unsupported" or infoKind == "competing_decoder") and "warning" or "info",
     progress = self._compileBar }
   job.previousElrsWidths = self._standbyCache.elrsActiveWidths or self._standbyCache.elrsWidths
   local preparingWidths = {}
@@ -2388,7 +2403,7 @@ local function invalidateLocale(prefs)
   if mod and type(mod.invalidateLanguage) == "function" then
     local resolved = nil
     if type(prefs) == "table" and type(mod.resolveFromPreferences) == "function" then
-      local ok, lang = pcall(mod.resolveFromPreferences, prefs, "en")
+      local ok, lang = runWhole(mod.resolveFromPreferences, prefs, "en")
       if ok then resolved = lang end
     end
     pcall(mod.invalidateLanguage, resolved, "en")
@@ -2401,12 +2416,12 @@ buildI18nContext = function()
   local mod = localeModule()
   local locale = nil
   if mod and type(mod.resolveSystemLanguage) == "function" then
-    local okResolve, resolved = pcall(mod.resolveSystemLanguage, "en")
+    local okResolve, resolved = runWhole(mod.resolveSystemLanguage, "en")
     if okResolve and type(resolved) == "string" and resolved ~= "" then
       locale = resolved
     end
   end
-  local ok, ctx = pcall(I18nModule.new, locale)
+  local ok, ctx = runWhole(I18nModule.new, locale)
   if ok and type(ctx) == "table" then return ctx end
   return nil
 end
@@ -2993,7 +3008,10 @@ local function updateConnectionState(self)
     standbyInfoKind = "suite_loading"
     statusLine = compileStatusLine(self, t)
   elseif not connected then
-    standbyInfoKind = "controller_missing"
+    -- What the waiting screen found in the model's special functions (Standby.lookForDecoder) takes
+    -- the strip here and nowhere else: the line below it still says what the dashboard waits for.
+    standbyInfoKind = self._standbyModule and self._standbyModule.showsDecoder(self._standbyCache, self.zone.h)
+      and "competing_decoder" or "controller_missing"
     if _G.rfsuite.paths.moveFailed then
       statusLine = (t and t("app.restart_radio.move_failed_short")) or "Settings not moved: card full?"
     else
@@ -3359,7 +3377,7 @@ local function loadDashboardLib()
   local mode = (_G.rfsuite and _G.rfsuite.loadMode) or "bt"
   local chunk, err = loadScript(_G.rfsuite.paths.core .. "/app/pages/settings/dashboard/lib.lua", mode)
   local ok, lib = false, nil
-  if chunk then ok, lib = pcall(chunk) end
+  if chunk then ok, lib = runWhole(chunk) end
   if not ok or type(lib) ~= "table" then
     widgetLog(nil, "dashboard settings library did not load: " .. tostring(chunk and lib or err), "error")
     return nil
@@ -3371,7 +3389,7 @@ local function loadDashboardEngine()
   local mode = (_G.rfsuite and _G.rfsuite.loadMode) or "bt"
   local chunk, err = loadScript(_G.rfsuite.paths.core .. "/widgets/dashboard/engine.lua", mode)
   local ok, engine = false, nil
-  if chunk then ok, engine = pcall(chunk) end
+  if chunk then ok, engine = runWhole(chunk) end
   if not ok or type(engine) ~= "table" then
     widgetLog(nil, "dashboard engine did not load, a declarative theme draws nothing: "
       .. tostring(chunk and engine or err), "error")
@@ -3417,7 +3435,7 @@ local function loadThemeInit(themePath)
     end
     return nil, base, folder
   end
-  local ok, initTable = pcall(initChunk)
+  local ok, initTable = (base == SYSTEM_THEME_BASE and runWhole or pcall)(initChunk)
   if not ok or type(initTable) ~= "table" then
     if Log and type(Log.emitf) == "function" then
       Log.emitf("rfsuite.widget.theme", utils.themeFailRepeat and "debug" or "warn", "%s/init.lua did not load: %s",
@@ -3496,6 +3514,14 @@ local function applyFieldChoices(theme, phase, config)
   end
 end
 
+-- Runs a file of the theme in `folder` with what the suite hands a theme (theme_api.lua). Called protected and
+-- as a whole: a stop at the instruction limit in here is one in the theme's file, and leaves nothing else behind.
+-- A theme that takes nothing is run also where the card does not give that module.
+function utils.runThemeFile(chunk, folder)
+  local ThemeApi = requireModule("widgets/dashboard/theme_api.lua")
+  return chunk(ThemeApi and ThemeApi.of(folder))
+end
+
 -- Returns the theme module, the phase key it was resolved for, and the theme's own init table.
 -- The caller keeps the last two so that a phase change can be told from a MODULE change without
 -- reading init.lua off the card again: a phase that falls back to the module already on screen
@@ -3518,7 +3544,7 @@ local function loadThemeModuleForState(themePath, flightMode)
 
   local chunk, loadError = loadScript(scriptPath, themeLoadMode(base))
   if chunk then
-    local ok, theme = pcall(chunk)
+    local ok, theme = (base == SYSTEM_THEME_BASE and runWhole or pcall)(utils.runThemeFile, chunk, base .. folder .. "/")
     if ok and type(theme) == "table" and (
       type(theme.build) == "function" or
       type(theme.layout) == "table" or
@@ -3550,7 +3576,7 @@ local function loadThemeModuleForState(themePath, flightMode)
     end
     return nil, stateKey, initTable
   end
-  local ok, theme = pcall(fallbackChunk)
+  local ok, theme = runWhole(fallbackChunk)
   if ok and type(theme) == "table" and (
     type(theme.build) == "function" or
     type(theme.layout) == "table" or
@@ -3620,7 +3646,7 @@ local function themeViewList(initTable, base, folder, place)
         load = function()
           local chunk = loadScript(path, themeLoadMode(base))
           if not chunk then return nil end
-          local ok, module = pcall(chunk)
+          local ok, module = (base == SYSTEM_THEME_BASE and runWhole or pcall)(utils.runThemeFile, chunk, base .. folder .. "/")
           if ok and type(module) == "table" then return module end
           return nil
         end,
@@ -4108,7 +4134,8 @@ local function releaseUnusedThemes(self)
       -- another table is not this entry's to drop.
       local global = themeGlobalName(string.sub(path, #base + 1, slash - 1), string.sub(path, slash + 1))
       if global and _G[global] == module then _G[global] = nil end
-      count = count + 1
+      -- The entry under the folder itself is what the theme was handed (theme_api.lua), no module.
+      if slash < #path then count = count + 1 end
     end
   end
   if count > 0 then
@@ -4291,8 +4318,8 @@ readTelemetry = function(state, audioState)
   end
   setField("governor", roundInt(getSensor("governor") or state.governor, state.governor or 0))
   -- The rescue state (rotorflight-firmware flight/rescue.h, 0 = off), for lib/audio.lua. The
-  -- last reading, taken at most TELEMETRY_READ_SECONDS (0.5 s), and one call on the ground, ago because this runs only when
-  -- a read is due, and nil while nothing answers. Assigned rather than set through setField,
+  -- last reading, taken about TELEMETRY_READ_SECONDS (0.5 s) ago, on the ground one call more, because this runs
+  -- only when a read is due, and nil while nothing answers. Assigned rather than set through setField,
   -- which never clears: the announcement speaks on a change between two readings, so neither a
   -- value held over from the last connection nor a 0 standing in for a sensor not found yet
   -- may pass for one. Nothing draws it, so it does not mark the telemetry as changed. Read only
@@ -4531,8 +4558,8 @@ readTelemetry = function(state, audioState)
   end
 
   -- The skipped-frame counter, for the telemetry dropouts alert in lib/audio.lua: the last
-  -- reading, taken at most TELEMETRY_READ_SECONDS (0.5 s), and one call on the ground, ago because this runs only when a read
-  -- is due, or nil while nothing answers. Assigned rather than set through setField, because
+  -- reading, taken about TELEMETRY_READ_SECONDS (0.5 s) ago, on the ground one call more, because this runs only
+  -- when a read is due, or nil while nothing answers. Assigned rather than set through setField, because
   -- nothing draws it and a reading must not mark the telemetry as changed. Read only while that
   -- alert is on (`dropoutsWanted`, set by lib/audio.lua), so a radio that never switches it on pays
   -- no sensor search for it.
@@ -4789,7 +4816,10 @@ function Runtime.new(zone, options)
       lastFlightEndingVoltage = nil,
       lastFlightEndingCells = nil,
       lastDisarmAt = nil,
-      themeConfig = { v_min = 18.0, v_max = 25.2 }
+      themeConfig = { v_min = 18.0, v_max = 25.2 },
+      -- The defaults; the pilot's own come with each load of a theme (reloadActiveTheme).
+      scheme = "light",
+      units = { temperature = "C", altitude = "m" }
     },
     audioState = {
       initialized = false,
@@ -5058,10 +5088,12 @@ function Runtime.new(zone, options)
     local sources = {}
     if self.theme then
       local seen = {}
+      -- A stopped list would leave the readings it names out until the next phase.
+      local run = string.sub(tostring(self._themeShown), 1, 7) == "system/" and runWhole or pcall
       local function collect(boxes)
         local parsedBoxes = nil
         if type(boxes) == "function" then
-          local ok, b = pcall(boxes, nil, self.state)
+          local ok, b = run(boxes, nil, self.state)
           if ok and type(b) == "table" then parsedBoxes = b end
         elseif type(boxes) == "table" then
           parsedBoxes = boxes
@@ -5088,7 +5120,7 @@ function Runtime.new(zone, options)
       -- drawn, so a source declared for the ground is not read in the air.
       local function collectDeclared(declared)
         if type(declared) == "function" then
-          local ok, list = pcall(declared, nil, self.state)
+          local ok, list = run(declared, nil, self.state)
           declared = (ok and type(list) == "table") and list or nil
         end
         if type(declared) ~= "table" then return end
@@ -5134,6 +5166,11 @@ function Runtime.new(zone, options)
     -- the second half of a staged load: this load replaces the module it was for.
     self._themeReloadPending = nil
     self._themeSourcesPending = nil
+    -- Counted while the load runs and taken back where it ends. Left standing it says that this one was cut off on the way,
+    -- and the next tick loads again: whatever the theme and its path say by then, they may belong to two different loads.
+    -- Three times in a row at most, and only after a stop at the radio's instruction limit (performBackgroundWork).
+    local tries = self._themeLoadTries or 0
+    self._themeLoadTries, self._themeSourcesTries = (tries < 3 and tries or 0) + 1, nil
     -- The wait for this link's UID read (see the pass below) holds for every caller, the
     -- constructor at the end of Runtime.new included: EdgeTX builds every dashboard again when it
     -- loads the screens' layout again -- a model selected, the screens edited -- and the link and
@@ -5152,9 +5189,12 @@ function Runtime.new(zone, options)
         if self._shmOn then
           Log.emitf("rfsuite.widget.theme", "debug", "theme not resolved yet: the board's UID read has not settled")
         end
+        self._themeLoadTries = nil
         return
       end
     end
+    -- The first load of a dashboard created without its theme: what stands or is being built is the waiting screen.
+    local starting = self._startLoad ~= nil
     local modelPrefs = self.modelPreferences or (type(_G) == "table" and _G.rfsuite and type(_G.rfsuite.session) == "table" and _G.rfsuite.session.modelPreferences) or nil
     local dashboardPrefs = (self.preferences and self.preferences.dashboard) or EMPTY_DASHBOARD
     local selectedTheme = themePathFor(self, dashboardPrefs, modelPrefs, self.flightMode)
@@ -5178,12 +5218,14 @@ function Runtime.new(zone, options)
     -- Before the new theme loads, so the one being left is not held beside it for longer than
     -- this widget still has it on screen. Only on a change of folder: a phase change within one
     -- theme, or a settings save, releases nothing, and pays one string comparison.
-    local switching = false
+    -- The folder is noted behind the load and the one before is forgotten here, so after a load that is cut off the next one is
+    -- a change of folder again, whichever theme it is for.
+    local switching, folder = false, self._themeFolder
     if selectedTheme ~= self._themeFolderPath then
-      local folder = themeFolderKey(selectedTheme)
+      folder = themeFolderKey(selectedTheme)
       switching = folder ~= self._themeFolder
       if self._themeFolder ~= nil and switching then releaseUnusedThemes(self) end
-      self._themeFolder, self._themeFolderPath = folder, selectedTheme
+      if switching then self._themeFolder, self._themeFolderPath = false, nil end
     end
     self.state.themeConfig = nextConfig
     updateVoltageThemeConfig(self)
@@ -5195,6 +5237,9 @@ function Runtime.new(zone, options)
       self.state.alerts = DashboardAudio.alertLevels(self.preferences and self.preferences.audio_events,
         self.audioState)
     end
+    -- The colour scheme and the units with them, for the same reason: saving either brings the next pass here.
+    local ThemeApi = requireModule("widgets/dashboard/theme_api.lua")
+    if ThemeApi then self.state.scheme, self.state.units = ThemeApi.choices(self.preferences) end
     -- The phase key, and the key every other phase resolves to for this theme, are kept so that
     -- the pass below can compare MODULES rather than phase names: a phase change that resolves
     -- to the module already on screen is not a reason to tear the scene down.
@@ -5206,6 +5251,7 @@ function Runtime.new(zone, options)
     local failKey = tostring(selectedTheme) .. "|" .. tostring(self.flightMode)
     utils.themeFailRepeat = self._themeFailedFor == failKey
     self.theme, self.themeStateKey, declares = loadThemeModuleForState(selectedTheme, self.flightMode)
+    if self.theme ~= nil then self._startLoad = nil end
     self.themeStateKeys = themeStateKeys(declares)
     self._themeShown = utils.themeFellBack and "system/default" or selectedTheme
     local failedBefore = utils.themeFailRepeat
@@ -5237,8 +5283,7 @@ function Runtime.new(zone, options)
       setmetatable(self.state, stateCompatMeta)
     end
 
-    self.built = false
-    self.renderKey = nil
+    if not starting then self.built, self.renderKey = false, nil end
     -- The scene is to be keyed on the module this call has just loaded. refresh() copies the phase
     -- onto the state only at the top of a pass, and the 2 Hz throttle may hand back the key of the
     -- previous module; a scene queued under that key is built again once the throttle computes
@@ -5250,9 +5295,9 @@ function Runtime.new(zone, options)
     self._lastUIRefresh = 0
     -- A pending job may belong to the theme just torn down; drop it. The next STATE
     -- pass re-detects and enqueues a build against the new theme, in a pass of its own.
-    self._job = nil
     -- And every job gets its tries back: what raised may have been the theme just replaced.
-    self._jobFaults = {}
+    -- Neither where none was: the waiting screen goes on, with the tries it has left.
+    if not starting then self._job, self._jobFaults = nil, {} end
 
     logGv("reloadActiveTheme: flightMode=%s, selectedTheme=%s, loadedTheme=%s, v_min=%.1f, v_max=%.1f, customV=%s",
       tostring(self.flightMode), tostring(selectedTheme), tostring(self.theme ~= nil),
@@ -5263,9 +5308,11 @@ function Runtime.new(zone, options)
     -- before it. A phase change within one theme loads its phase module alone, and runs through.
     if staged and switching then
       self._themeSourcesPending = nextConfig
-      return
+    else
+      finishThemeLoad(self, nextConfig)
     end
-    finishThemeLoad(self, nextConfig)
+    self._themeFolder, self._themeFolderPath = folder, selectedTheme
+    self._themeLoadTries = nil
   end
 
   local function performBackgroundWork(self, isBackground)
@@ -5367,11 +5414,12 @@ function Runtime.new(zone, options)
     --   the calls are half a second or more apart;
     --   the announcements, where they cannot be carried off the read: at such calls, and on the first tick after a
     --   second build.
-    -- But for the event task only while the craft is disarmed and the MSP runtime reads it as that too: an arm, a disarm
-    -- and the alerts in flight are read and told as early as ever.
+    -- All but the first only while the craft is disarmed and the MSP runtime reads it as that too: an arm, a disarm and
+    -- the alerts in flight are read and told as early as ever, but for the id's call below.
     -- Never twice in a row, so the read is late by one call at most. Two calls are kept free of it whatever the call
     -- before did: that of the event task, once per disarm, and the one that takes in who the flight controller is,
-    -- once per link. That answer follows right behind the one before it and has the model's settings read from the card.
+    -- once per link. That answer follows right behind the one before it and has the model's settings read from the card. It is
+    -- kept free also where an arm is decoded in it, so an arm is read one tick later there.
     -- A read made up for counts for the tick it was due in, so the ones behind it, and the record's samples, stay
     -- where they were.
     local readAsideBefore = self._readAside
@@ -5382,6 +5430,9 @@ function Runtime.new(zone, options)
         why = "an event task took this call"
       elseif idTaken then
         why = "this call took in the flight controller's id"
+      elseif not readAsideBefore and self._startLoad == true and self._themeReloadPending == true then
+        -- Armed or not: a dashboard without a theme yet shows no reading.
+        why = "the first theme load was carried to this call"
       elseif not readAsideBefore and not wasArmed and not mspArmed then
         if answered then
           why = "this call took in an MSP answer"
@@ -5698,6 +5749,7 @@ function Runtime.new(zone, options)
       or selectedTheme ~= self.themePath
       or modelPrefsChanged
       or not self.theme
+      or (self._themeLoadTries or 3) < 3
       or (modeChanged and self.themeStateKeys[nextMode] ~= self.themeStateKey)
 
     -- On a reconnect the edge above has dropped the model's preferences, and until this link's UID
@@ -5722,6 +5774,9 @@ function Runtime.new(zone, options)
           wantReload = false
           nextMode = self.flightMode
         end
+        -- What the first load has noted while it was carried is over with this wait. Kept, the load would share the call that
+        -- reads the model's settings where the answer with the id was stopped and is taken in a second time.
+        if self._startLoad then self._themeReloadPending = nil end
       end
     end
 
@@ -5770,12 +5825,16 @@ function Runtime.new(zone, options)
       self._edgeHoldSince = nil
     end
     self._edgeHoldBusy = edgeBusy or nil
-    if wantReload and (edgeBusy or (readThisPass and self._themeReloadPending ~= true)
+    -- Nor does the first load share the first tick, which loads the modules behind the link, whether that one reads or not.
+    local firstCall = self._startLoad == "first"
+    if firstCall then self._startLoad = true end
+    if wantReload and (firstCall or edgeBusy or (readThisPass and self._themeReloadPending ~= true)
         or ((modelPrefsChanged or answered) and self._themeReloadPending == nil) or idTaken) then
       if edgeBusy then
         if modelPrefsChanged and self._themeReloadPending == nil then self._themeReloadPending = "preferences" end
       else
-        self._themeReloadPending = (readThisPass and self._themeReloadPending ~= true) or "preferences"
+        -- `true` says that it has been carried off a read, which happens once. The first tick does not count as that.
+        self._themeReloadPending = (readThisPass and not firstCall and self._themeReloadPending ~= true) or "preferences"
       end
       -- As the reload itself would: a job already queued belongs to the theme being replaced. In
       -- a foreground pass none is (a job pass never reaches this function), but widget.background
@@ -5794,12 +5853,22 @@ function Runtime.new(zone, options)
       -- by the rule the announcements follow above: it waits one tick where this tick reads and the
       -- next will not. Where every tick would read (ticks half a second or more apart) the read steps
       -- aside for it on the ground; armed it runs beside the read rather than wait without end.
+      local ok, err = true, nil
       if wantReload then
-        reloadActiveTheme(self, true)
+        ok, err = pcall(reloadActiveTheme, self, true)
       elseif self._themeSourcesPending and not (readThisPass and apart) then
+        -- The mark goes behind the work, so a half that is stopped runs again on the next tick; before the third try, so one
+        -- that is stopped each time leaves a dashboard without its readings and not none.
         local config = self._themeSourcesPending
-        self._themeSourcesPending = nil
-        finishThemeLoad(self, config)
+        self._themeSourcesTries = (self._themeSourcesTries or 0) + 1
+        if self._themeSourcesTries >= 3 then self._themeSourcesPending = nil end
+        ok, err = pcall(finishThemeLoad, self, config)
+        if ok then self._themeSourcesPending, self._themeSourcesTries = nil, nil end
+      end
+      if not ok then
+        -- A fault is no stop: it lies in the theme and would only come again, so nothing is tried a second time for it.
+        if not isCpuLimitError(err) then self._themeLoadTries, self._themeSourcesPending, self._themeSourcesTries = nil, nil, nil end
+        error(err, 0)
       end
     end
     
@@ -6260,6 +6329,12 @@ function Runtime.new(zone, options)
         if valuesNow ~= valuesBefore and Log and type(Log.wanted) == "function" and Log.wanted("trace") then
           Log.emitf("rfsuite.widget.standby", "trace", "read: %s", Standby.valuesLine(valuesNow, self._standbyCache))
         end
+        -- Once the screen stands and the suite is compiled, and only while nothing of a flight
+        -- controller is there. The state pass after a hit names it as the reason, which builds the
+        -- screen again with the line.
+        if standbyProbeActive and self._treeKind == "standby" and not self._compileHolding then
+          Standby.lookForDecoder(self._standbyCache, self.zone.h)
+        end
       end
     elseif self._standbyModule then
       releaseStandby(self, "standby_left")
@@ -6718,12 +6793,19 @@ function Runtime.new(zone, options)
   -- A user of the themes it shows, for releaseUnusedThemes, from its first load on.
   local registry = liveWidgetRegistry()
   if registry then registry[widget] = true end
-  -- Staged, as a change of theme is: the module now, its field choices, readings and first snapshot on
-  -- a later logic tick. The radio stops create() at the same instruction limit as a refresh and does
-  -- not call it again, so what can wait does. The mark keeps the second half off the first tick, which
-  -- reads the telemetry (closeTicks in performBackgroundWork).
+  -- The radio stops create() at the same instruction limit as a refresh and does not call it again, so what can wait does. A
+  -- shipped theme waits whole: a dashboard without a theme asks for it on its logic ticks, carried off a telemetry read once
+  -- as every reload is, in the two halves of a change of theme. `false`: no folder yet, so this is one.
+  -- A theme of the pilot's own is loaded here as before, its field choices, readings and first snapshot on a later tick. The
+  -- mark keeps that second half off the first tick, which reads the telemetry (closeTicks in performBackgroundWork).
   widget._builtSinceTick = true
-  reloadActiveTheme(widget, true)
+  local startTheme = themePathFor(widget, (widget.preferences and widget.preferences.dashboard) or EMPTY_DASHBOARD,
+    widget.modelPreferences or (_G.rfsuite.session and _G.rfsuite.session.modelPreferences) or nil, widget.flightMode)
+  if parseThemePath(startTheme) == "system" then
+    widget._themeFolder, widget._startLoad = false, "first"
+  else
+    reloadActiveTheme(widget, true)
+  end
 
   -- The heartbeat mark for widget.background, claimed by the instance built last. A dashboard
   -- built again in place -- its screen's layout changed, or the widget set again in its zone --

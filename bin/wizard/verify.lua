@@ -25,6 +25,7 @@ COLOR_THEME_PRIMARY1, COLOR_THEME_PRIMARY2, COLOR_THEME_PRIMARY3, COLOR_THEME_SE
 -- Keep RGB channels intact in exported scenes for the desktop renderer.
 lcd = { RGB = function(r,g,b) if g == nil then return r end return (r << 16) | (g << 8) | b end }
 SMLSIZE, MIDSIZE = 0, 1
+RIGHT = 4
 LCD_W, LCD_H = 480, 272
 local armed = false
 _G.rfsuite = { paths = PATHS, session = { fblConnected = true, mcu_id = "test-board", apiVersion = "12.10" } }
@@ -67,6 +68,10 @@ function q:add(m)
   m.__for = m.forLink or linkNow()
   if not m.isWrite then m.__pageReadId = link.id end
   self.messages[#self.messages + 1] = m
+end
+function q:holds(m)
+  for _, waiting in ipairs(self.messages) do if waiting == m then return true end end
+  return false
 end
 function q:clear(client)
   local keep = {}

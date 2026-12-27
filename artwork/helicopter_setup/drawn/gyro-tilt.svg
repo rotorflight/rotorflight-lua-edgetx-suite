@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="220" height="160" viewBox="0 0 220 160">
+  <!-- the helicopter tilted by hand, the swashplate against it: roll from behind, pitch from the side -->
+  <g transform="translate(0 5)">
+  <path d="M112 26V126" stroke="var(--color-text-muted)" stroke-width="1.6" stroke-dasharray="5 4"/>
+  <g transform="translate(-6 -3) rotate(14 112 100)">
+  <rect x="52" y="105" width="120" height="16" rx="4" fill="var(--color-surface)" stroke="var(--color-text-muted)" stroke-width="2.4"/>
+  <path d="M112 46V105" stroke="var(--color-text-muted)" stroke-width="4.4"/>
+  <rect x="91" y="36" width="42" height="11" rx="5.5" fill="var(--color-surface)" stroke="var(--color-text-muted)" stroke-width="2.4"/>
+  </g>
+  <rect x="73" y="70" width="84" height="8" rx="3" fill="var(--color-accent-500)" transform="rotate(-10 115 74)"/>
+  <path d="M66 44Q88 24 112 25" stroke="var(--color-text-muted)" stroke-width="3" fill="none" stroke-linecap="round"/>
+  <path d="M125 27L111 18L110 33Z" fill="var(--color-text-muted)"/>
+  <path d="M33 54Q43 68.0 40 82" stroke="var(--color-accent-500)" stroke-width="3" fill="none" stroke-linecap="round"/>
+  <path d="M39 93L32.5 80L47.5 82Z" fill="var(--color-accent-500)"/>
+  </g>
+</svg>
