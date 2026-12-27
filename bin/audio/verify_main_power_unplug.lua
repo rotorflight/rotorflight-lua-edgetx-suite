@@ -169,7 +169,7 @@ end
 
 do
   -- A pack changed on the ground while nothing here ran: the count of the 12S is still in use for a 7S. It is not
-  -- plausible for 12 cells, so the per-cell test, passed by the pack before, ends with the arming.
+  -- plausible for 12 cells, so the per-cell test, passed by the pack before, ends with the gap.
   local Audio = newAudio(nil)
   local memo = {}
   ask(Audio, memo, 0, 49.2, { cells = 12, current = 0 })
@@ -182,15 +182,47 @@ do
 end
 
 do
-  -- A pack that its count fits is seen again as the craft is armed, and an arm state that is unknown for a moment
-  -- is no new arming.
+  -- The same gap with a pack that its count fits: seen again, and found gone in flight.
   local Audio = newAudio(nil)
   local memo = {}
   ask(Audio, memo, 0, 49.2, { cells = 12, current = 0 })
-  ask(Audio, memo, 1, 48.0, { cells = 12, current = 30, armed = true })
-  ask(Audio, memo, 2, 34.0, { cells = 12, current = 30, armed = "unknown" })
-  ask(Audio, memo, 3, 34.0, { cells = 12, current = 30, armed = true })
-  check("12S gone in flight, 23.9 V left: lost", (ask(Audio, memo, 4, 23.9, { cells = 12, current = 30, armed = true })) == true)
+  ask(Audio, memo, 200, 49.0, { cells = 12, current = 0 })
+  ask(Audio, memo, 201, 35.0, { cells = 12, current = 30, armed = true })
+  check("a gap, then a 12S gone in flight, 23.9 V left: lost",
+    (ask(Audio, memo, 202, 23.9, { cells = 12, current = 30, armed = true })) == true)
+end
+
+do
+  -- Without a gap the test stands, also where the first armed reading is under 3.0 V per cell; and a gap in flight
+  -- ends nothing.
+  local Audio = newAudio(nil)
+  local memo = {}
+  ask(Audio, memo, 0, 24.0, { cells = 6 })
+  ask(Audio, memo, 1, 17.9, { cells = 6, armed = true })
+  check("6S under 3.0 V per cell as it is armed, then gone: lost", (ask(Audio, memo, 2, 11.9, { cells = 6, armed = true })) == true)
+  memo = {}
+  ask(Audio, memo, 0, 24.0, { cells = 6, current = 30, armed = true })
+  ask(Audio, memo, 5, 17.5, { cells = 6, current = 30, armed = true })
+  check("a gap in flight, then gone: lost", (ask(Audio, memo, 6, 11.9, { cells = 6, current = 30, armed = true })) == true)
+end
+
+do
+  -- A pack gone before the gap is not back at 5 V behind it: the line stays the one of its cells.
+  local Audio = newAudio(6)
+  local owner = { preferences = { audio_events = { main_power_lost = true, voltage_alert = false, fuel_alerts = false,
+    governor_state = false, arming_flags = false, model_announcement = false, pid_profile = false, rate_profile = false } },
+    state = { armed = false, armedSeen = true, current = 0, bec_voltage = 8.1, batteryCellCount = 6, profile = 1, rateProfile = 1 },
+    audioState = { initialized = true } }
+  local function hear(t, volts)
+    owner.state.voltage, tick = volts, math.floor(t * 100 + 0.5)
+    Audio.process(owner)
+  end
+  hear(0, 24.0) hear(0.5, 24.0) hear(1, 0.5) hear(1.5, 0.5)
+  check("gone before the gap (control)", owner.audioState.mainPowerLostActive == true)
+  hear(20, 0.6) hear(20.5, 5.0) hear(21, 5.0)
+  check("... and not back at 5 V behind it", owner.audioState.mainPowerLostActive == true)
+  hear(22, 24.0) hear(22.5, 24.0) hear(23, 24.0)
+  check("... but at 24 V", owner.audioState.mainPowerLostActive == false)
 end
 
 do

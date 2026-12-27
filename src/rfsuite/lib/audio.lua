@@ -1412,9 +1412,9 @@ function Audio.packNotFull(state, memo, events)
   -- caller's start-up is through, and a craft can have flown by then.
   local session = _G.rfsuite and _G.rfsuite.session
   if state and state.armed == true or session and session.armedOnLink then
-    memo.packJudged = true
-    -- A verdict that the instruction limit stopped halfway is none.
+    -- First: a verdict that the instruction limit stopped halfway is none, and this can be stopped as well.
     memo.packNotFull = nil
+    memo.packJudged = true
     memo.seedPackCheck = nil
     return nil
   end
@@ -1744,8 +1744,12 @@ function Audio.mainPowerLost(state, memo)
   -- After a gap in the questions (the tool's audio poll skipped, a silent flight controller) the
   -- readings in between were never seen, so a fall that began before it is not carried across:
   -- the stretch starts again from this reading. A confirmed loss stands.
+  -- On the ground the pack can have been changed in it, for one with fewer cells than the count still in use, which
+  -- would read as gone in flight: that count has to be seen again. A pack it fits is, right below.
+  local armed = mainPowerArmState(state)
   if mp.evalAt ~= nil and (now - mp.evalAt) >= MAIN_POWER.STALL_SECONDS and not mp.unplugged then
     mp.anchorV = nil
+    if armed ~= true and not mp.lost then mp.cellPackSeen = false end
   end
   mp.evalAt = now
   mp.evalV = voltage
@@ -1755,11 +1759,6 @@ function Audio.mainPowerLost(state, memo)
     mp.cells = cells
     mp.cellPackSeen = false
   end
-  -- Seen anew with each arming: a pack changed on the ground while nothing here ran can have fewer cells than the
-  -- count still in use, and would read as gone in flight. A pack that count fits is seen again right below.
-  local armed = mainPowerArmState(state)
-  if armed == true and mp.armedLast == false then mp.cellPackSeen = false end
-  if armed ~= nil then mp.armedLast = armed end
   if voltage > MAIN_POWER_LOST_VOLTS then memo.packVoltageSeen = true end
   if cells and voltage >= cells * MAIN_POWER.CELL_SEEN_VOLTS then mp.cellPackSeen = true end
 

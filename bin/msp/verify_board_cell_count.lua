@@ -668,7 +668,7 @@ do
     end
   end
 end
--- The file that finds the count does not load as the widget starts: asked for again, so the count and its alert come.
+-- The file that finds the count does not load as the widget starts: asked for again, so the count comes.
 do
   newWorld({})
   local load, print, tries, broken = _G.loadScript, _G.print, 0, true
@@ -701,19 +701,24 @@ do
   w.cv = 12 * 410
   for _ = 1, 400 do pass(widget, false) hear(ears, widget, false) end
   w.cv, w.count = 7 * 430, 7
+  for _ = 1, 100 do Stubs.tick() end
   w.silent = true
   for _ = 1, 10 do pass(widget, false) hear(ears, widget, false) end
   ears.state.current = 20
-  local lost, held
+  local lost, held, spoken
   for _ = 1, 40 do pass(widget, true) hear(ears, widget, true) end
   while w.cv > 7 * 320 do
     w.cv = w.cv - 1
+    -- Under 2.0 V for each of the 12 cells.
+    if w.cv == 2380 then _G.__rfsuiteLastLowVoltageAt = nil end
     pass(widget, true)
     hear(ears, widget, true)
+    if w.cv < 2380 and (tonumber(_G.__rfsuiteLastLowVoltageAt) or 0) > 0 then spoken = spoken or w.cv end
     lost, held = lost or ears.audioState.mainPower.lost, held or ears.audioState.batteryWarningsHeld
   end
   check(widget.state.batteryCellCount == 12, "7S on the count of a 12S: flown on it (control)", widget.state.batteryCellCount)
   check(not lost and not held, "7S on the count of a 12S: not taken for gone in flight", tostring(lost) .. ", held " .. tostring(held))
+  check(spoken ~= nil, "7S on the count of a 12S: the low-voltage alert goes on", spoken)
   w.cv = 50
   for _ = 1, 5 do pass(widget, true) hear(ears, widget, true) end
   check(ears.audioState.mainPower.lost == true, "7S on the count of a 12S: gone is still found (control)", ears.audioState.mainPower.lost)

@@ -571,7 +571,19 @@ scenario("the verdict stopped", function(is)
       local armed = {}
       for k, v in pairs(memo) do armed[k] = v end
       local flying = { voltage = 22.8, batteryCellCount = 6, batteryCellSource = "sensor", armed = true, armedSeen = true }
-      if Audio.packNotFull(flying, armed, {}) ~= nil or Audio.packVerdict(armed) ~= nil then left = left + 1 end
+      -- The armed pass can be stopped as well, at each of its instructions; the last time it is not.
+      for again = 1, 200 do
+        local copy, n, cut = {}, 0, false
+        for k, v in pairs(armed) do copy[k] = v end
+        local flight = coroutine.create(function() return Audio.packNotFull(flying, copy, {}) end)
+        debug.sethook(flight, function()
+          n = n + 1
+          if n == again then cut = true; error("CPU limit", 0) end
+        end, "", 1)
+        coroutine.resume(flight)
+        if Audio.packNotFull(flying, copy, {}) ~= nil or Audio.packVerdict(copy) ~= nil then left = left + 1 end
+        if not cut then break end
+      end
     end
     if Audio.packNotFull(state, memo, {}) ~= true or memo.packCells ~= 6 or memo.packVoltage ~= 23.4 then unjudged = unjudged + 1 end
   end

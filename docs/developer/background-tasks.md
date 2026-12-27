@@ -110,7 +110,7 @@ service widget and a tool hosted by the dashboard all use the same event runtime
    it: it goes on after the disarm. Where the answer is one cell for a pack of more,
    `session.boardCellsWanted` holds the pack voltage of that answer: the estimate stays until a usable
    count comes, the read goes on, and the dashboard may show the estimate. The count, `session.boardCells`, stays through a link loss in flight.
-   It is dropped while disarmed when the voltage is none of a pack or does not fit the count, as a new
+   It is dropped while disarmed when the voltage is none of a pack or, while the sensor gives no count, does not fit this one, as a new
    session begins, when the connect tasks are run again after a restart, when another battery profile is
    active, and by the tool where its telemetry stops being ready on the ground.
 
