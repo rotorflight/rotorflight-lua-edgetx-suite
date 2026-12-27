@@ -35,6 +35,8 @@ local nextAt = 0
 local delay = FIRST_DELAY_SECONDS
 -- The battery profile the count was last asked for: the flight controller counts anew for another one.
 local askedProfile = nil
+-- Whether an answer that named another profile has been left aside since.
+local otherProfileSeen = false
 
 local function currentProfile()
   local session = _G.rfsuite.session
@@ -63,7 +65,7 @@ function M.wakeup(now, queue, loadApi)
     local session, id = _G.rfsuite.session, pending
     if session.boardCellsWanted then session.boardCellsWanted = true end
     pending, nextAt, delay = nil, 0, FIRST_DELAY_SECONDS
-    askedProfile = profile
+    askedProfile, otherProfileSeen = profile, false
     if id then queue:cancel(CLIENT, id) end
   end
   if pending then
@@ -112,6 +114,14 @@ function M.wakeup(now, queue, loadApi)
         return
       elseif not data then
         emit("warn", "cell count reply unreadable")
+      elseif not otherProfileSeen and askedProfile and data.batteryProfile and data.batteryProfile ~= askedProfile then
+        -- It can be an answer to the question before, come a second time: the queue tells answers apart by their command
+        -- alone. Once only, and asked again without a pause: the profile's sensor can be silent since the flight
+        -- controller has changed it, and the answer right.
+        emit("debug", "cell count reply for battery profile %d, not %d: asked again", data.batteryProfile, askedProfile)
+        nextAt, delay, pending = 0, FIRST_DELAY_SECONDS, nil
+        otherProfileSeen = true
+        return
       elseif data.state >= STATE_NO_BATTERY or data.cellCount == 0 then
         emit("debug", "the flight controller has not counted the pack yet (state %d)", data.state)
       elseif not PackCells.plausible(data.cellCount, data.voltage, session.batteryConfig or session.battery_config) then

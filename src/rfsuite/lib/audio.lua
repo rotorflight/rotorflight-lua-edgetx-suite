@@ -1414,6 +1414,7 @@ function Audio.packNotFull(state, memo, events)
   if state and state.armed == true or session and session.armedOnLink then
     -- First: a verdict that the instruction limit stopped halfway is none, and this can be stopped as well.
     memo.packNotFull = nil
+    memo.packVoltage = nil
     memo.packJudged = true
     memo.seedPackCheck = nil
     return nil
@@ -1600,7 +1601,10 @@ local MAIN_POWER = {
   -- longer. A pack lost in the air falls through the voltage tests within about a second anyway.
   CONFIRM_SECONDS_ARMED = 2.0,
   STALL_SECONDS = 2.0,
-  -- How long after a gap in the readings the pack is not taken for the one before it (Audio.mainPowerLost): until its
+  -- A gap in the readings long enough for another pack to be on behind it. Longer than the two seconds between two readings
+  -- of a dashboard that is called once a second: a pack that is gone would have to be seen anew with each of them.
+  OTHER_PACK_SECONDS = 3.0,
+  -- How long after such a gap the pack is not taken for the one before it (Audio.mainPowerLost): until its
   -- first reading is there. No longer, since a pack lost in that time falls through the same voltages.
   RECHECK_SECONDS = 2.0,
   RETURN_VOLTS = 1.0,
@@ -1729,6 +1733,15 @@ local function mainPowerFall(mp, voltage, current, now, armed)
   end
 end
 
+-- Whether the count in use is set on the flight controller, or read from its sensor in the last two seconds. One read over
+-- MSP or estimated before a gap can be the last pack's.
+local function cellsFromNow(state)
+  local config, session = sessionBatteryConfig(), _G.rfsuite and _G.rfsuite.session
+  if (tonumber(config and config.batteryCellCount) or 0) > 0 then return true end
+  local at = state.batteryCellSource == "sensor" and session and session.cellsSensedAt
+  return at and getTime() - at < MAIN_POWER.RECHECK_SECONDS * 100 or false
+end
+
 function Audio.mainPowerLost(state, memo)
   local voltage = tonumber(state and state.voltage)
   if type(voltage) ~= "number" or type(memo) ~= "table" then
@@ -1749,7 +1762,7 @@ function Audio.mainPowerLost(state, memo)
   -- the stretch starts again from this reading. A confirmed loss stands.
   if mp.evalAt ~= nil and (now - mp.evalAt) >= MAIN_POWER.STALL_SECONDS then
     if not mp.unplugged then mp.anchorV = nil end
-    mp.recheckUntil = now + MAIN_POWER.RECHECK_SECONDS
+    if (now - mp.evalAt) >= MAIN_POWER.OTHER_PACK_SECONDS then mp.recheckUntil = now + MAIN_POWER.RECHECK_SECONDS end
   end
   mp.evalAt = now
   mp.evalV = voltage
@@ -1763,7 +1776,8 @@ function Audio.mainPowerLost(state, memo)
   if voltage > MAIN_POWER_LOST_VOLTS then memo.packVoltageSeen = true end
   if cells and voltage >= cells * MAIN_POWER.CELL_SEEN_VOLTS then
     mp.cellPackSeen = true
-  elseif cells and mp.recheckUntil and now < mp.recheckUntil and voltage > cells * MAIN_POWER.CELL_VOLTS then
+  elseif cells and mp.recheckUntil and now < mp.recheckUntil and voltage > cells * MAIN_POWER.CELL_VOLTS
+      and not cellsFromNow(state) then
     -- Too low for the count in use and no pack gone: in the gap it can have been changed for one with fewer cells,
     -- which would read as gone in flight. The first reading can still be the last pack's, so not on that one alone.
     mp.cellPackSeen = false

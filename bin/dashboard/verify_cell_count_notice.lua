@@ -553,7 +553,32 @@ scenario("the verdict stopped", function(is)
   local config = { batteryCellCount = 0, vbatmaxcellvoltage = 4.3, vbatfullcellvoltage = 4.1 }
   _G.rfsuite.session = { batteryConfig = config, battery_config = config }
   local state = { voltage = 23.4, batteryCellCount = 6, batteryCellSource = "sensor", armed = false, armedSeen = true }
-  local stops, raised, unjudged, half, left = 0, nil, 0, 0, 0
+  local stops, raised, unjudged, half, left, doubted = 0, nil, 0, 0, 0, 0
+  -- Judged at a voltage that is in doubt, 26.1 V for 7 cells, and stopped; the next reading, 25.5 V, is in none.
+  local doubtful = { voltage = 26.1, batteryCellCount = 7, batteryCellSource = "sensor", armed = false, armedSeen = true }
+  local settled = { voltage = 25.5, batteryCellCount = 7, batteryCellSource = "sensor", armed = false, armedSeen = true }
+  for at = 1, 2000 do
+    local memo, count, stopped = {}, 0, false
+    local co = coroutine.create(function() return Audio.packNotFull(doubtful, memo, {}) end)
+    debug.sethook(co, function()
+      count = count + 1
+      if count == at then stopped = true; error("CPU limit", 0) end
+    end, "", 1)
+    coroutine.resume(co)
+    if not stopped then break end
+    if memo.packJudged ~= true then
+      -- Armed before it is judged again, and read disarmed once more behind the landing.
+      local flown = {}
+      for k, v in pairs(memo) do flown[k] = v end
+      _G.rfsuite.session.armedOnLink = true
+      Audio.packNotFull(settled, flown, {})
+      _G.rfsuite.session.armedOnLink = nil
+      if PackCells.unclearNow(settled, flown) then doubted = doubted + 1 end
+      PackCells.unclearNow(settled, memo)
+      Audio.packNotFull(settled, memo, {})
+      if PackCells.unclearNow(settled, memo) then doubted = doubted + 1 end
+    end
+  end
   for at = 1, 2000 do
     local memo, count, stopped = {}, 0, false
     local co = coroutine.create(function() return Audio.packNotFull(state, memo, {}) end)
@@ -592,6 +617,7 @@ scenario("the verdict stopped", function(is)
   is(raised == nil, "the next pass raises nothing", raised)
   is(unjudged == 0, "and it has the whole verdict", unjudged)
   is(half > 0, "stopped with half a verdict (control)", half)
+  is(doubted == 0, "no notice from a verdict that was stopped", doubted)
   is(left == 0, "half a verdict is none once the craft is armed", left)
 end)
 

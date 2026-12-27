@@ -113,8 +113,9 @@ end
 -- connection once the craft is armed, a count is configured, or the pack is another one. Without an arm state
 -- nothing is said, since nothing would end it in the air.
 function M.unclearNow(state, memo)
-  local judged = memo and memo.packVoltage
-  if judged == nil or memo.cellsUnclear == false then return false end
+  -- Not one that the instruction limit stopped in front of its last step: it is judged again, on another reading.
+  local judged = memo and memo.packJudged and memo.packVoltage
+  if not judged or memo.cellsUnclear == false then return false end
   local session = _G.rfsuite and _G.rfsuite.session or nil
   local config = session and (session.batteryConfig or session.battery_config) or nil
   local volts, cells = tonumber(state.voltage) or 0, memo.packCells

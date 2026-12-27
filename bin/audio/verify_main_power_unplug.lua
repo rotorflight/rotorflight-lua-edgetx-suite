@@ -114,7 +114,8 @@ local function ask(Audio, memo, t, voltage, opts)
   opts = opts or {}
   tick = math.floor(t * 100 + 0.5)
   local state = { voltage = voltage, bec_voltage = opts.bec == nil and 8.1 or opts.bec,
-    current = opts.current, batteryCellCount = opts.cells }
+    current = opts.current, batteryCellCount = opts.cells, batteryCellSource = opts.source }
+  if opts.sensed then rfsuite.session.cellsSensedAt = tick end
   if opts.armed == "unknown" then
     state.armed = false
     state.armedSeen = false
@@ -227,6 +228,35 @@ do
   ask(Audio, memo, 5.5, 18.5, { cells = 6, current = 20, armed = true })
   check("a gap in flight, a low reading, back over 3.0 V per cell, then gone: lost",
     (ask(Audio, memo, 6, 11.9, { cells = 6, current = 30, armed = true })) == true)
+end
+
+do
+  -- A count that cannot be another pack's keeps the test behind a gap: one that is set, or that the sensor gives now.
+  for _, case in ipairs({ { "set", 6 }, { "from the sensor", nil, "sensor", true } }) do
+    for _, armed in ipairs({ true, "unknown" }) do
+      local Audio, memo = newAudio(case[2]), {}
+      local function read(t, volts) return (ask(Audio, memo, t, volts, { cells = 6, armed = armed, source = case[3], sensed = case[4] })) end
+      read(0, 24.0)
+      check("a count " .. case[1] .. ", a gap, 17.5 V: not lost, arm state " .. tostring(armed), read(5, 17.5) == false)
+      check("... then gone, 11.9 V left: lost", read(5.5, 11.9) == true)
+    end
+  end
+  -- Not one that the sensor gave before the gap and is silent about since: that can be the last pack's.
+  local Audio, memo = newAudio(nil), {}
+  ask(Audio, memo, 0, 49.2, { cells = 12, current = 0, source = "sensor", sensed = true })
+  ask(Audio, memo, 200, 30.1, { cells = 12, current = 0, source = "sensor" })
+  for i = 0, 6 do ask(Audio, memo, 201 + i / 2, 29.0, { cells = 12, current = 30, armed = true, source = "sensor" }) end
+  check("a 7S on the count of the 12S before, the sensor silent: not lost at 23.9 V",
+    (ask(Audio, memo, 204.5, 23.9, { cells = 12, current = 30, armed = true, source = "sensor" })) == false)
+end
+
+do
+  -- A dashboard that is called once a second reads every two seconds: no gap, whatever the count came from.
+  local Audio, memo, lost = newAudio(nil), {}, false
+  for i, volts in ipairs({ 24.0, 22.0, 20.0, 17.5, 16.0, 14.5, 13.0, 11.9 }) do
+    lost = ask(Audio, memo, 2 * i, volts, { cells = 6, current = 0, source = "board" })
+  end
+  check("readings two seconds apart, a 6S falling slowly: lost at 11.9 V", lost == true)
 end
 
 do

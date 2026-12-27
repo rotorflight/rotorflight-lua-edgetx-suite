@@ -98,7 +98,8 @@ local function newWorld(opts)
     if cmd == CMD_CONFIG then return config end
     if cmd == CMD_STATE then
       local n = w.byte or w.count
-      return { n == 0 and 3 or 0, n, 136, 19, 0, 0, w.cv & 0xFF, w.cv >> 8, 0, 0, 100, 0 }
+      -- The last byte is the battery profile, from 0; its sensor counts from 1.
+      return { n == 0 and 3 or 0, n, 136, 19, 0, 0, w.cv & 0xFF, w.cv >> 8, 0, 0, 100, (Stubs.sensors["BAT#"] or 1) - 1 }
     end
   end
 
@@ -590,8 +591,8 @@ for _, case in ipairs({ { "wanted (control)" }, { "of a pack taken off", unwante
   local function wakeup(now)
     Read.wakeup(now, queue, function(path) return assert(loadfile(ROOT .. "/src/rfsuite/" .. path))() end)
   end
-  local function answer(message, cells)
-    message.processReply(message, { 0, cells, 136, 19, 0, 0, 2610 & 0xFF, 2610 >> 8, 0, 0, 100, 0 })
+  local function answer(message, cells, profile)
+    message.processReply(message, { 0, cells, 136, 19, 0, 0, 2610 & 0xFF, 2610 >> 8, 0, 0, 100, profile })
   end
   -- Pauses that have grown first: nobody answers.
   local now = 1000
@@ -603,7 +604,7 @@ for _, case in ipairs({ { "wanted (control)" }, { "of a pack taken off", unwante
   end
   if case.unwanted then session.boardCellsWanted = nil end
   if case.profile then session.battery_config.cellsProfile, session.boardCellsWanted = case.profile, 26.1 end
-  answer(sent[#sent], 7)
+  answer(sent[#sent], 7, 1)
   local other = case.unwanted or case.profile
   check(#sent == 6 and session.boardCells == (not other and 7 or nil), "an answer " .. case[1], session.boardCells)
   if other then
@@ -611,9 +612,37 @@ for _, case in ipairs({ { "wanted (control)" }, { "of a pack taken off", unwante
     wakeup(now + 0.1)
     check(session.boardCellsWanted == true, "an answer " .. case[1] .. ": the voltage of an earlier one is forgotten", session.boardCellsWanted)
     check(#sent == 7, "an answer " .. case[1] .. ": asked anew at once", #sent)
-    answer(sent[#sent], 6)
+    if case.profile then
+      -- The answer to the question before comes a second time, behind the new question: it names its profile.
+      answer(sent[#sent], 7, 1)
+      check(session.boardCells == nil, "an answer " .. case[1] .. ", once more behind the new question: not taken", session.boardCells)
+      wakeup(now + 0.2)
+      check(#sent == 8, "an answer " .. case[1] .. ", once more: asked again at once", #sent)
+    end
+    answer(sent[#sent], 6, case.profile or 1)
     check(session.boardCells == 6, "an answer " .. case[1] .. ": the new one is taken", session.boardCells)
   end
+end
+-- The flight controller is on another battery profile than the last one its sensor told, and the sensor is silent: only the
+-- first answer that names the other one is left aside, as it can be a second answer to an earlier question.
+do
+  newWorld({})
+  passes(5, newWidget(), false)
+  local Read = assert(loadfile(ROOT .. "/src/rfsuite/tasks/events/pack_cells_read.lua"))()
+  local session, sent = _G.rfsuite.session, {}
+  session.battery_config = { batteryCellCount = 0, vbatmaxcellvoltage = 430, cellsProfile = 0 }
+  session.batteryConfig = session.battery_config
+  session.boardCells, session.boardCellsWanted = nil, true
+  local queue = { add = function(_, message) sent[#sent + 1] = message end, cancel = function() end }
+  -- Two passes: the second question goes out right behind the first answer.
+  for i = 0, 1 do
+    local before = #sent
+    Read.wakeup(getTime() / 100 + i / 10, queue, function(path) return assert(loadfile(ROOT .. "/src/rfsuite/" .. path))() end)
+    if #sent > before then sent[#sent].processReply(sent[#sent], { 0, 6, 136, 19, 0, 0, 2340 & 0xFF, 2340 >> 8, 0, 0, 100, 1 }) end
+    if session.boardCells then break end
+  end
+  check(session.boardCells == 6 and #sent == 2, "another profile than the sensor last told: taken with the second answer",
+    tostring(session.boardCells) .. ", " .. #sent .. " asked")
 end
 -- Another battery profile while a request is out: its answer is the last profile's, so it is asked anew at once, not
 -- after the pause that has grown meanwhile.
