@@ -466,6 +466,7 @@ return function(h)
     eq(#w.data.adjustment_ranges.adjustment_ranges,42,"CORE complete adjustment table published")
     eq(w.progress,w.loadTotal,"CORE loading progress reaches total")
     check(string.find(w.loadingText,tostring(w.loadTotal),1,true)~=nil,"CORE loading text reports progress")
+    w:loadProgress();eq(w.progress,w.loadTotal,"CORE an answer handled once more never counts above the total")
     h.setServoCount(22)
     local full={22};local template=h.api("servo_configurations").simulatorResponse
     for slot=0,21 do
@@ -7246,7 +7247,7 @@ return function(h)
       end)
       h.fixtures[api.writeCommand]=put
     end
-    -- Two readings behind one write, because its answer was handled twice: each is judged by what was written.
+    -- The answer of a write handled twice: one reading behind it, judged by what was written, however often that is handled.
     do
       local jobs,said={},{}
       local bus={add=function(_,job) jobs[#jobs+1]=job end};function bus:once(job) for _,j in ipairs(jobs) do if j==job then return end end;self:add(job) end
@@ -7254,11 +7255,14 @@ return function(h)
       local before,after=yge.parse(block),yge.parse(block);after.governor=before.governor==1 and 2 or 1
       s.block=before;s:write({governor=after.governor},function(_,err) said[#said+1]=err or "good" end)
       jobs[1].after(before);jobs[1].after(before);eq(#jobs,2,"STOP one write for one press")
-      jobs[2].after({});jobs[2].after({});eq(#jobs,4,"STOP control: two readings")
-      jobs[3].after(after);jobs[4].after(before);eq(table.concat(said,","),"good,mismatch","STOP each by what was written")
+      jobs[2].after({});jobs[2].after({});eq(#jobs,3,"STOP one reading behind it")
+      jobs[3].after(after);jobs[3].after(after);eq(table.concat(said,","),"good,good","STOP judged once")
+      -- Between the two the ESC asks for its restart: that is a new one, and not closed by the old verdict.
+      check(s:observe(255),"STOP control: asked");jobs[3].after(after);eq(said[3],"restart","STOP a restart asked for since is passed on")
+      check(s.changes~=nil and s.restart,"STOP and stays noted")
       -- Asked with nothing open, and the ESC then asks for the restart a write before had owed: judged by that write.
-      s.changes=nil;s:verify(function(_,err) said[#said+1]=err or "good" end,true);s.changes,s.restart=s.lastChanges,true
-      jobs[5].after(before);eq(said[3],"not_written","STOP and by what was found open since")
+      s.changes,s.restart=nil,nil;s:verify(function(_,err) said[#said+1]=err or "good" end,true);s.changes,s.restart=s.lastChanges,true
+      jobs[4].after(before);eq(said[4],"not_written","STOP and by what was found open since")
     end
     -- Every answer of the ESC and of the save on the way of a range, stopped by turns: the step can always be left, and the motor
     -- turns only where both sides hold that range.

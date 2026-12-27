@@ -168,7 +168,8 @@ function M.new(runtime, transport, mathModule, labels)
   w.bus = transport.new(runtime, function() return w:allowed() end, function(a, r) w:fail(a, r) end,
     function(api, what) w:log("warn", "a pass was stopped, %s %s taken up again", api, what) end)
   function w:loadProgress()
-    self.progress = self.progress + 1
+    -- An answer handled once more behind a stopped pass is counted twice.
+    self.progress = math.min(self.progress + 1, self.loadTotal)
     self.loadingText = string.format("%s %d/%d", self.L.loading, self.progress, self.loadTotal)
   end
   function w:readRecords(name, api, field, servo)

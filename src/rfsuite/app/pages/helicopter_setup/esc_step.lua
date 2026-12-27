@@ -167,15 +167,16 @@ return function(params, status)
     w.escOperation, w.rangeSource, take.saved = "take", nil, nil
     w.message = w.L.saving
     -- The ESC is asked once more: a value changed since the card was read is shown first, never saved unseen.
-    -- Whether the save is on its way: the answer handled once more must not begin or call off another one.
+    -- Once its save is on its way, this answer, handled once more, must not begin or call off another one.
     local begun
     w.escParams:read(function(block, err)
-      if begun then return end
+      if begun and w.transition then return end
       if err then w:escResult(nil, err); return end
       if block[family.range.zero] ~= take.zero or block[family.range.span] ~= take.span then
         w:escResult(nil, "changed"); return
       end
       w:applyEdit(function()
+        begun = true
         take.lost, w.rangeSet = true, true
         for key, value in pairs(expected) do w.data.motor_config[key] = value end
         w:touch("motor_config", true)
@@ -186,8 +187,7 @@ return function(params, status)
             w:escResult(block, not params.matches(actual, expected) and "fc_mismatch" or nil)
           end)
         end)
-        begun = true
-      end, function() if not begun then w:escResult(nil, "cancelled") end end)
+      end, function() if not (begun and w.transition) then w:escResult(nil, "cancelled") end end)
     end)
     -- Here and below: busy once the request is queued, see readEsc.
     w.escBusy = true
@@ -267,8 +267,9 @@ return function(params, status)
     w.message = w.L.saving
     local begun -- as above
     local queued = w.escParams:write(changes, function(d, err) w:escResult(d, err) end, function(send)
-      if begun then return end
+      if begun and w.transition then return end
       w:applyEdit(function()
+        begun = true
         -- From here the flight controller runs with a range of the wizard's. rangeSent: not seen in the ESC yet.
         w.rangeSet, w.rangeSent = true, true
         for key, value in pairs(expected) do w.data.motor_config[key] = value end
@@ -282,8 +283,7 @@ return function(params, status)
             send()
           end)
         end)
-        begun = true
-      end, function() if not begun then w:escResult(nil,"cancelled") end end)
+      end, function() if not (begun and w.transition) then w:escResult(nil,"cancelled") end end)
     end)
     w.escBusy = queued or nil
   end

@@ -58,29 +58,40 @@ function M.new(bus, family, status)
       return true
     end
   end
-  function s:read(after)
-    self.block = nil
-    bus:add({api = family.api, optional = true, timeout = 1, maxRetries = 3, retryOnErrorReply = true,
+  local function reading(after)
+    return {api = family.api, optional = true, timeout = 1, maxRetries = 3, retryOnErrorReply = true,
       after = function(block, err)
         if not err and not M.complete(family, block) then err = "incomplete" end
-        self.block = not err and block or nil
-        after(self.block, err)
-      end})
+        s.block = not err and block or nil
+        after(s.block, err)
+      end}
   end
-  function s:verify(after, restarted)
+  function s:read(after)
+    self.block = nil
+    bus:add(reading(after))
+  end
+  local function verifying(after, restarted)
     -- Judged once, and by what was written when it was asked for, or was found to be still open since: that goes with the
     -- verdict, and the caller may hand the same answer in again.
-    local verdict, changes = nil, self.changes
-    self:read(function(block, err)
+    local verdict, changes = nil, s.changes
+    return reading(function(block, err)
       if verdict == nil then
-        verdict = self.restart and not restarted and "restart" or err
-          or not M.matches(block, changes or self.changes or {}) and (restarted and "not_written" or "mismatch") or false
+        changes = changes or s.changes or {}
+        local judged = s.restart and not restarted and "restart" or err
+          or not M.matches(block, changes) and (restarted and "not_written" or "mismatch") or false
+        -- Behind the battery cycle the ESC would hold it: waiting on would never end. What was sent stays noted (lastChanges),
+        -- because the ESC may still ask for its restart.
+        if judged == "not_written" or not judged then s.changes, s.restart = nil, nil end
+        verdict = judged
       end
-      -- Behind the battery cycle the ESC would hold it: waiting on would never end. What was sent stays noted (lastChanges),
-      -- because the ESC may still ask for its restart.
-      if verdict == "not_written" or not verdict then self.changes, self.restart = nil, nil end
-      after(block, verdict or nil)
+      -- Closed above, so a restart that is noted here was asked for since.
+      local again = s.restart and (not verdict or verdict == "not_written")
+      after(block, again and "restart" or verdict or nil)
     end)
+  end
+  function s:verify(after, restarted)
+    self.block = nil
+    bus:add(verifying(after, restarted))
   end
   -- A successful read in this visit is required even to begin a transaction.
   -- Then refresh it again: mode and range edits must never overwrite one another.
@@ -92,7 +103,7 @@ function M.new(bus, family, status)
       if self.block._present and not self.block._present[key] then after(nil, "incomplete"); return false end
     end
     local edit = {}; for key, value in pairs(changes) do edit[key] = value end
-    local job -- one for the whole transaction, however often its way there is gone
+    local job, check -- one each for the whole transaction, however often the way there is gone
     self:read(function(block, err)
       if err or not block then after(nil, err or "esc_not_read"); return end
       for key in pairs(edit) do
@@ -105,7 +116,9 @@ function M.new(bus, family, status)
         job = job or {api = family.api, write = true, data = data, optional = true,
           after = function(_, failure)
             if failure then self.block = nil; after(nil, failure); return end
-            self:verify(after)
+            check = check or verifying(after)
+            self.block = nil
+            bus:once(check)
           end}
         bus:once(job)
       end
