@@ -9,6 +9,7 @@
 --   5. what used to remember a stop as "missing", "off" or "none": the dashboard's tiles, the speed controller's status, the
 --      flag of in-flight tuning and the model names. A theme's own function that was stopped is not called again for it.
 --      And the file of a view a shipped theme registers; a pilot's is run once.
+--   6. whether a model was deleted since tuning was switched on for it.
 --   lua5.3 bin/core/verify_require_stopped_load.lua [--verbose]
 local verbose = arg and arg[1] == "--verbose"
 local STRIDE = 7
@@ -309,6 +310,34 @@ do
   end
   check(tried > 20 and off == 0, "a stop does not pass for tuning switched off", off .. " of " .. tried .. " " .. table.concat(where, " "))
   check(forgotten == 0, "nor for a model without a name of its own", forgotten .. " of " .. tried)
+  Stubs.modelInfo.name = "Bench"
+end
+
+-- A new model with the file and the name of a deleted one: a stop while the card is asked about the deleted one does not pass
+-- for "not deleted", which would leave tuning on for the new model.
+do
+  local function settle(stopAt, deleted)
+    freshState()
+    Stubs.modelInfo.name = "Mine"
+    local file = Stubs.modelInfo.filename
+    _G.fstat = function(path)
+      if string.find(path, "/DELETED/", 1, true) then return deleted and { size = 900, time = {} } or nil end
+      return { size = 800, time = {} }
+    end
+    local Preferences = rfsuite.require("lib/preferences.lua")
+    local prefs = { inflight = { ["on_" .. file] = "Mine", ["gone_" .. file] = "-" } }
+    local ok, _, spent, raised = call(stopAt, function() return Preferences.settleInflight(prefs) end)
+    return ok, prefs.inflight.enabled, spent, raised
+  end
+  local _, kept = settle(nil, false)
+  local _, enabled, spent = settle(nil, true)
+  check(kept == true and enabled == false, "tuning is on for the same model and off for the new one (control)", tostring(kept) .. " " .. tostring(enabled))
+  local tried, on = 0, 0
+  for at = 1, spent do
+    local ok, got, _, raised = settle(at, true)
+    if raised then tried = tried + 1; if ok and got ~= false then on = on + 1 end end
+  end
+  check(tried > 100 and on == 0, "a stop does not leave tuning on for a new model", on .. " of " .. tried)
   Stubs.modelInfo.name = "Bench"
 end
 

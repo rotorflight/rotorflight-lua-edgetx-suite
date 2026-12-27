@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="220" height="160" viewBox="0 0 220 160">
+  <!-- the swashplate raised -->
+  <path d="M60 68H164" stroke="var(--color-text-muted)" stroke-width="1.6" stroke-dasharray="5 4"/>
+  <path d="M72.0 60.0V92L58.0 95" stroke="var(--color-text-muted)" stroke-width="2.6" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+  <circle cx="58.0" cy="95" r="3.3" fill="var(--color-text-muted)"/>
+  <path d="M152.0 60.0V92L166.0 95" stroke="var(--color-text-muted)" stroke-width="2.6" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+  <circle cx="166.0" cy="95" r="3.3" fill="var(--color-text-muted)"/>
+  <rect x="52" y="105" width="120" height="16" rx="4" fill="var(--color-surface)" stroke="var(--color-text-muted)" stroke-width="2.4"/>
+  <path d="M112 35V105" stroke="var(--color-text-muted)" stroke-width="4.4"/>
+  <g transform="rotate(0 112 56)">
+  <rect x="91" y="45" width="42" height="7" rx="2.5" fill="var(--color-accent-soft)" stroke="var(--color-accent-500)" stroke-width="1.6"/>
+  <rect x="70" y="52" width="84" height="8" rx="3" fill="var(--color-accent-500)"/>
+  </g>
+  <rect x="91" y="24" width="42" height="11" rx="5.5" fill="var(--color-surface)" stroke="var(--color-text-muted)" stroke-width="2.4"/>
+  <path d="M192 84V54" stroke="var(--color-accent-500)" stroke-width="3" stroke-linecap="round"/>
+  <path d="M192 43L184.5 55H199.5Z" fill="var(--color-accent-500)"/>
+</svg>
