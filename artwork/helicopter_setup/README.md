@@ -6,21 +6,26 @@ them as they are and needs nothing from this directory.
 
 ## What is here
 
-- `svg/light/` and `svg/dark/` -- 56 illustrations in the Configurator's light and dark theme,
-  each a standalone SVG in a transparent 220 by 160 frame. `catalog.json` names the
-  Configurator component and the properties each one was drawn from (servo index, axis,
-  front/rear variant, rate preset, pulse width).
+- `svg/light/` and `svg/dark/` -- 58 illustrations in the Configurator's light and dark theme,
+  each a standalone SVG in a transparent 220 by 160 frame. For all but the four of `drawn/`,
+  `catalog.json` names the Configurator component and the properties each one was drawn from
+  (servo index, axis, front/rear variant, rate preset, pulse width).
 - `heli/` -- the side view of the helicopter used for the three board-orientation cards
   (blades removed, level, tail lifted 20 degrees): one master image, the three common layers
   derived from it, the annotation patches with their masks, and the three accepted
   full-resolution results. `geometry.json` holds the masks and the transformation,
   `checks.json` the checksums and measured angles.
-- `upstream/` -- the Configurator files the SVGs are drawn from, byte for byte: 15 Svelte
+- `drawn/` -- four swashplate drawings made after the Configurator's `SwashArt` and `GyroArt`, with
+  the helicopter as the same straight bar from the side and from behind, each one SVG that names
+  its colours by the Configurator's palette (`drawn` in `catalog.json`). The page writes the words
+  at the ends of all but the raised one.
+- `upstream/` -- the Configurator files the SVGs are drawn from, byte for byte: 14 Svelte
   components, the swash layout and rate presets, the theme stylesheet and the licence.
   `provenance.json` records each one's original path and SHA-256 at
   [Configurator PR 491](https://github.com/rotorflight/rotorflight-configurator/pull/491),
   commit `4a57ba971d7ffef06f39bb66b3f376d150a27e25` (GPL-3.0, as this repository).
-  The Configurator's `HeliSide.svelte` is not used; `heli/` replaces it.
+  The Configurator's `HeliSide.svelte` and `SwashArt.svelte` are not used; `heli/` and `drawn/`
+  replace them, and `GyroArt.svelte` only draws the yaw picture.
 - `exports.json` -- what the last export wrote: every file with its checksum, the renderer
   versions and the font.
 
