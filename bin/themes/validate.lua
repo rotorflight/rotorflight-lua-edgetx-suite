@@ -153,7 +153,7 @@ end
 
 -- Before a theme's file is run: what the widget hands it (widgets/dashboard/theme_api.lua), the
 -- real one, for the theme as the card would hold it.
-local themeSuite
+local themeSuite, scheme, units
 
 local loaded = {}
 _G.rfsuite = {
@@ -173,7 +173,9 @@ _G.rfsuite = {
 do
   local shipped = string.match(folder, "([^/\\]+)[/\\][^/\\]+$") == "themes"
   local base = shipped and (SRC_PREFIX .. "widgets/dashboard/themes/") or USER_PREFIX
-  themeSuite = assert(loadfile(ROOT .. "/src/rfsuite/widgets/dashboard/theme_api.lua", "t"))().of(base .. folderName .. "/")
+  local ThemeApi = assert(loadfile(ROOT .. "/src/rfsuite/widgets/dashboard/theme_api.lua", "t"))()
+  themeSuite = ThemeApi.of(base .. folderName .. "/")
+  scheme, units = ThemeApi.choices(nil)
 end
 
 -- ---------------------------------------------------------------------------
@@ -190,7 +192,7 @@ local function makeState(phase)
     governor = 4, profile = 1, rateProfile = 2, batteryProfile = 1, flights = 137,
     totalFlightSeconds = 48231, flightSeconds = 245, altitude = 12.5, armDisableFlags = 0,
     batteryCellCount = 6,
-    themeConfig = { v_min = 18.0, v_max = 25.2 },
+    themeConfig = { v_min = 18.0, v_max = 25.2 }, scheme = scheme, units = units,
     flight = { flights = 137, armed = armed, seconds = 245, lastSeconds = 301, current = {}, last = {} },
     batteryPick = { loaded = true, pending = false, candidates = {}, dismissed = false },
   }

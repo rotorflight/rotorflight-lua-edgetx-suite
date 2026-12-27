@@ -82,10 +82,12 @@ local function newWorld()
     end
     return plainLoad(path, mode)
   end
-  for _, name in ipairs({ "srb-rc", "plain", "free" }) do _G.mkdir(USER .. name) end
+  for _, name in ipairs({ "srb-rc", "plain", "free", "early" }) do _G.mkdir(USER .. name) end
   for _, file in ipairs(FILES) do
     put(USER .. "srb-rc/" .. file, assert(bytes(FIXTURE .. file)))
     put(USER .. "plain/" .. file, packaged(assert(bytes(SHIPPED .. file))))
+    local early = string.gsub(assert(bytes(FIXTURE .. file)), "\n  local pages = ctx%.phasePages", "\n  ctx.options.load(DEFAULTS)%0")
+    put(USER .. "early/" .. file, early)
   end
   -- A theme that draws itself, with a view of its own in the widget zone. Both files take a shared one.
   put(USER .. "free/init.lua", [[return { name = "Free", preflight = "widget.lua", configure = "pages/configure.lua",
@@ -95,10 +97,12 @@ local function newWorld()
   put(USER .. "free/pages/configure.lua", 'local where = (...).path\nreturn function(ctx) local pages = ctx.phasePages({ preflight = "tiles.lua" }, {})\n'
     .. 'return { build = function(at) if pages.build(at) then return end '
     .. 'at.children[#at.children + 1] = { type = "label", x = 0, y = 0, text = "settings of " .. where } end } end')
-  put(USER .. "free/tiles.lua", 'return { boxes = { { col = 1, row = 1, type = "text", subtype = "telemetry", source = "rpm", title = "TILE OF " .. (...).path } } }')
+  put(USER .. "free/tiles.lua", 'local suite = ...\nreturn { boxes = function(_, state) return { { col = 1, row = 1, type = "text", '
+    .. 'subtype = "telemetry", source = "rpm", title = "TILE OF " .. suite.path .. " " .. state.scheme .. state.units.temperature .. state.units.altitude } } end }')
   put(USER .. "free/shared.lua", 'local suite = ...\n_G.freeRuns = (_G.freeRuns or 0) + 1\nreturn { mark = "from " .. suite.path }')
   put(USER .. "free/widget.lua", 'local suite = ...\nlocal shared = suite.load("shared.lua")\n'
-    .. 'return { renderKey = function() return "free" end, build = function() return { { type = "label", x = 0, y = 0, text = "theme " .. shared.mark } } end }')
+    .. 'return { renderKey = function() return "free" end, build = function(_, state) return { { type = "label", x = 0, y = 0, text = "theme " .. shared.mark },\n'
+    .. '{ type = "label", x = 0, y = 20, text = "look " .. state.scheme .. " " .. state.units.temperature .. " " .. state.units.altitude } } end }')
   put(USER .. "free/view.lua", 'local suite = ...\nlocal shared = suite.load("shared.lua")\n'
     .. 'return { build = function(children) children[#children + 1] = { type = "label", x = 0, y = 0, text = "view " .. shared.mark } end }')
   _G.freeRuns, _G.freeViewOpen = 0, false
@@ -285,12 +289,19 @@ end
 
 local function hex(s) return (string.gsub(s, ".", function(c) return string.format("%02x", string.byte(c)) end)) end
 
-local function settingsPage(name, page)
+-- `stored`: the theme's options as they stand on the card; `chosen`: the pilot's scheme and units.
+local function settingsPage(name, page, stored, chosen)
   newWorld()
   local Prefs = _G.rfsuite.require("lib/preferences.lua")
   local radio = Prefs.load()
   radio.dashboard = radio.dashboard or {}
   _G.rfsuite.preferences = radio
+  if chosen then
+    radio.general.color_scheme, radio.localizations.temperature_unit, radio.localizations.altitude_unit = chosen[1], chosen[2], chosen[3]
+  end
+  for key, value in pairs(stored or {}) do
+    radio.dashboard[_G.rfsuite.require("app/pages/settings/dashboard/lib.lua").themeConfigKey("user/" .. name, key)] = value
+  end
   local folder = USER .. name .. "/"
   local init = assert(loadScript(folder .. "init.lua"))()
   local theme = { id = 1, path = "user/" .. name, name = "Mine", source = "user", folder = name, configurePath = folder .. init.configure,
@@ -321,7 +332,14 @@ end
 local plainPages = {}
 local function settingsChecks()
   check(string.find(settingsPage("free", "look"), "text=settings of user/free", 1, true) ~= nil, "a settings module is told its theme")
-  check(string.find(settingsPage("free", "preflight"), "TILE OF user/free", 1, true) ~= nil, "the page of a phase finds the theme's tiles")
+  check(string.find(settingsPage("free", "preflight"), "TILE OF user/free lightCm", 1, true) ~= nil, "the page of a phase finds the theme's tiles, and they know scheme and units")
+  check(string.find(settingsPage("free", "preflight", nil, { "dark", 1, 1 }), "TILE OF user/free darkFft", 1, true) ~= nil, "they know the ones the pilot has chosen")
+  -- A settings module that loads its options before it asks for the phase pages: the pages show what is stored all the same.
+  for page, stored in pairs({ keys = { theme_key_mdl = "menu" }, bar = { bar_slot4 = "clock" }, preflight = { field_preflight_1_1 = "rpm" } }) do
+    local text, plain = settingsPage("srb-rc", page, stored), settingsPage("srb-rc", page)
+    check(text ~= plain, "control, settings page " .. page .. ": a stored choice shows")
+    check(settingsPage("early", page, stored) == text, "settings page " .. page .. ": the same where the options were loaded first")
+  end
   for _, page in ipairs({ "look", "preflight", "inflight", "postflight", "bar", "keys" }) do
     if plainPages[page] == nil then
       local text, count = settingsPage("plain", page)
@@ -334,6 +352,55 @@ local function settingsChecks()
     local text = settingsPage("srb-rc", page)
     check(text == plainPages[page].text, "settings page " .. page .. ": the same controls as the shipped theme")
   end
+end
+
+-- The pilot's colour scheme and units: a defined value whatever stands in the settings, and the one just saved, without a
+-- restart: lib/preferences.lua writes the file, the dashboard finds it changed and reads it. Saved while the model is armed,
+-- it comes with the disarm, as every setting does.
+local function choiceChecks()
+  newWorld()
+  local Api = _G.rfsuite.require("widgets/dashboard/theme_api.lua")
+  local function said(preferences)
+    local scheme, units = Api.choices(preferences)
+    return tostring(scheme) .. " " .. tostring(units.temperature) .. " " .. tostring(units.altitude)
+  end
+  for name, preferences in pairs({ ["no settings"] = false, ["no sections"] = {}, ["empty sections"] = { general = {}, localizations = {} },
+    ["sections that are none"] = { general = 5, localizations = "x" },
+    ["values nobody offers"] = { general = { color_scheme = "blue" }, localizations = { temperature_unit = 7, altitude_unit = true } } }) do
+    local ok, got = pcall(said, preferences)
+    check(ok and got == "light C m", "scheme and units, " .. name .. ": the defaults", got)
+  end
+  check(said({ general = { color_scheme = "dark" }, localizations = { temperature_unit = 1, altitude_unit = "1" } }) == "dark F ft", "scheme and units as chosen")
+
+  local Prefs = _G.rfsuite.require("lib/preferences.lua")
+  local w, size, prefs = nil, 100, Prefs.load()
+  local function look() return string.match(scene(), "text=look ([^\n]+)") or "no scene" end
+  -- Saves the settings as the tool does and lets the dashboard go on.
+  local function saved(scheme, temperature, altitude)
+    prefs.general.color_scheme, prefs.localizations.temperature_unit, prefs.localizations.altitude_unit = scheme, temperature, altitude
+    prefs.dashboard.theme_preflight, prefs.dashboard.standby_intro_seen = "user/free", true
+    assert(Prefs.save(prefs))
+    size = size + 1
+    Stubs.prefsStat = { size = size, time = size }
+    if w == nil then w = newWidget("user/free") end
+    for _ = 1, 400 do pass(w) end
+    return look()
+  end
+  check(saved("light", 0, 0) == "light C m", "control: the theme draws the defaults")
+  for _, step in ipairs({ { "dark", 0, 0 }, { "dark", 1, 0 }, { "dark", 1, 1 }, { "light", 1, 1 }, { "light", 0, 1 }, { "light", 0, 0 } }) do
+    local want = step[1] .. " " .. (step[2] == 1 and "F" or "C") .. " " .. (step[3] == 1 and "ft" or "m")
+    local got = saved(step[1], step[2], step[3])
+    check(got == want and w.themePath == "user/free", "saved while the dashboard stands: " .. want, got)
+  end
+  for k, v in pairs(FLIGHT) do Stubs.sensors[k] = v end
+  for _ = 1, 100 do pass(w) end
+  local armed = saved("dark", 1, 1)
+  local held = w.preferences.general.color_scheme
+  check(w.state.armed == true and armed == "light C m" and held == "light", "saved while the model is armed: not read yet",
+    tostring(w.state.armed) .. " " .. armed .. " " .. tostring(held))
+  for k in pairs(FLIGHT) do Stubs.sensors[k] = 0 end
+  for _ = 1, 400 do pass(w) end
+  check(w.state.armed == false and look() == "dark F ft", "and it is there after the disarm", tostring(w.state.armed) .. " " .. look())
 end
 
 -- A stop at the instruction limit while a theme's file is run: whatever stands behind it, the theme is there again after the
@@ -371,7 +438,7 @@ local function stopChecks()
   check(bad == nil, "stopped at any instruction, the theme's file runs whole the next time", bad)
 end
 
-local GROUPS = { module = moduleChecks, dashboard = dashboardChecks, view = viewChecks, settings = settingsChecks, stop = stopChecks }
+local GROUPS = { module = moduleChecks, dashboard = dashboardChecks, view = viewChecks, settings = settingsChecks, choice = choiceChecks, stop = stopChecks }
 
 if selfTest then
   local RUNTIME, API = "widgets/dashboard/runtime.lua", "widgets/dashboard/theme_api.lua"
@@ -388,6 +455,14 @@ if selfTest then
     { "dashboard", "the suite itself kept", RUNTIME, "      modules[path] = nil\n      -- Only the global", "      if slash < #path then modules[path] = nil end\n      -- Only the global" },
     { "settings", "the folder of the settings file taken for the theme's", API, 'string.sub(path, 1, (string.find(path, "/", #base + 1, true)))', 'string.match(path, "^(.*/)")' },
     { "dashboard", "a loaded file kept where no release finds it", API, "    modules[path] = module\n", '    modules[path] = module\n    modules["/kept" .. path] = module\n' },
+    { "choice", "scheme and units taken once for good", RUNTIME, "    if ThemeApi then self.state.scheme", "    if ThemeApi and self.state.scheme == nil then self.state.scheme" },
+    { "choice", "saved settings read while armed", RUNTIME, "if not force and (self.state.armed or", "if not force and (false or" },
+    { "choice", "a unit nobody offers taken for the other one", API, 'tonumber(places.temperature_unit) == 1 and "F" or "C"', 'tonumber(places.temperature_unit or 0) == 0 and "C" or "F"' },
+    { "choice", "the scheme handed on as it is stored", API, 'general.color_scheme == "dark" and "dark" or "light"', "general.color_scheme" },
+    { "choice", "the altitude's unit read from the temperature's", API, "tonumber(places.altitude_unit)", "tonumber(places.temperature_unit)" },
+    { "settings", "options loaded first, and the phase pages not read", "app/pages/settings/dashboard/theme_options.lua", "if values ~= nil and form.owns(state.page) then", "if false then" },
+    { "settings", "the settings page's tiles told the defaults", "app/pages/settings/dashboard/fields_form.lua", "ThemeApi.choices(_G.rfsuite.preferences)", "ThemeApi.choices(nil)" },
+    { "settings", "the settings page's tiles without scheme and units", "app/pages/settings/dashboard/fields_form.lua", ", scheme = scheme, units = units }", " }" },
     { "module", "a loaded file run at each call", API, "    modules[path] = module\n", "" },
     { "stop", "a file kept before it has run", API, "    module = chunk(suite)\n    modules[path] = module\n",
       "    modules[path] = {}\n    module = chunk(suite)\n    modules[path] = module\n" },
@@ -396,7 +471,7 @@ if selfTest then
     { "module", "every theme taken for a shipped one", API, '(user and "user/" or "system/")', '"system/"' },
   }
   quiet = true
-  GROUPS.dashboard() GROUPS.settings()   -- the shipped side is made once, unchanged
+  GROUPS.dashboard() GROUPS.settings() GROUPS.choice()   -- the shipped side is made once, unchanged
   assert(failures == 0, "the unchanged code fails already")
   local missed = 0
   for _, m in ipairs(MUTATIONS) do
@@ -415,6 +490,7 @@ moduleChecks()
 dashboardChecks()
 viewChecks()
 settingsChecks()
+choiceChecks()
 stopChecks()
 Stubs.releaseCard()
 print(string.format("theme suite: %d checks, %d failures", checks, failures))

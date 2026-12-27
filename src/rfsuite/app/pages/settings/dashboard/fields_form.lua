@@ -63,7 +63,8 @@ end
 
 -- What a phase module's boxes evaluate to on the settings page. A theme that builds its boxes in
 -- a function reads its configuration from the state it is handed; the page hands it the theme's
--- configuration as the widget would and nothing else, which is all a box's source depends on.
+-- configuration, the colour scheme and the units as the widget would and nothing else, which is all a box's source
+-- depends on.
 --
 -- Opened from the dashboard the page is built inside one widget call, and EdgeTX raises the
 -- instruction limit once per call and then lets the call run on. A stop that lands inside one of
@@ -84,13 +85,15 @@ end
 local function phaseBoxes(folder, file, config)
   local chunk = loadScript(folder .. file, "t")
   if type(chunk) ~= "function" then return nil end
-  local ok, module = pcall(chunk, loadModule("widgets/dashboard/theme_api.lua").of(folder))
+  local ThemeApi = loadModule("widgets/dashboard/theme_api.lua")
+  local ok, module = pcall(chunk, ThemeApi.of(folder))
   if not ok then raiseLimitStop(module) end
   if not ok or type(module) ~= "table" then return nil end
   local boxes = module.boxes
   if type(boxes) == "function" then
     local built
-    ok, built = pcall(boxes, nil, { themeConfig = config or {} })
+    local scheme, units = ThemeApi.choices(_G.rfsuite.preferences)
+    ok, built = pcall(boxes, nil, { themeConfig = config or {}, scheme = scheme, units = units })
     if not ok then raiseLimitStop(built) end
     boxes = ok and built or nil
   end

@@ -57,6 +57,18 @@ local function newSuite(folder, modules)
   return suite
 end
 
+--- What the pilot has chosen for the whole radio and a theme follows, for `state.scheme` and `state.units`: the colour
+--- scheme and the units readings are shown in. Anything unset or unknown is the default the suite takes for it as well.
+function M.choices(preferences)
+  local prefs = type(preferences) == "table" and preferences or {}
+  local general = type(prefs.general) == "table" and prefs.general or {}
+  local places = type(prefs.localizations) == "table" and prefs.localizations or {}
+  return general.color_scheme == "dark" and "dark" or "light", {
+    temperature = tonumber(places.temperature_unit) == 1 and "F" or "C",
+    altitude = tonumber(places.altitude_unit) == 1 and "ft" or "m",
+  }
+end
+
 --- The `suite` of the theme whose folder `path` is or lies in, a full path on the card; a folder's ends in "/".
 function M.of(path)
   local base = string.sub(path, 1, #USER_THEMES) == USER_THEMES and USER_THEMES or SYSTEM_THEMES

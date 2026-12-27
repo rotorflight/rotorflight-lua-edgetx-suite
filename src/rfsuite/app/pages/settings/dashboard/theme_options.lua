@@ -34,7 +34,7 @@ end
 --- Answers the function that puts it on a context, which every call into the module needs: what it
 --- reads and stores, it does through the context of the call under way.
 function M.new(dashboardLib, theme)
-  local ctx, io, values = nil, nil, nil
+  local ctx, io, values, given = nil, nil, nil, nil
   -- The pilot has changed the voltage range, and no save has stored it yet.
   local voltageEdited = false
   -- What theme_settings_io.lua keeps between the read and the save, the form and the page among it.
@@ -49,7 +49,7 @@ function M.new(dashboardLib, theme)
       io = io or loadModule("app/pages/settings/dashboard/theme_settings_io.lua")
       local read = io.load(dashboardLib, ctx.preferences, theme.path, defaults, state)
       voltageEdited = false
-      values = read
+      values, given = read, defaults
       log("debug", "options of %s read, page %s, %s values", theme.path, tostring(state.page), tostring(dashboardLib.getEditScope()))
     end
     return values
@@ -81,6 +81,13 @@ function M.new(dashboardLib, theme)
     local FieldsForm = loadModule("app/pages/settings/dashboard/fields_form.lua")
     local form = FieldsForm.new(loadModule("widgets/dashboard/theme_api.lua").of(theme.configurePath).dir, files)
     state.form, state.page = form, ctx.page and ctx.page.id
+    -- Options loaded before this were read without the form, and its page would show its defaults for what is stored.
+    -- Read again with it, into the table the theme holds already; what the theme has edited there stays.
+    if values ~= nil and form.owns(state.page) then
+      for name, value in pairs(io.load(dashboardLib, ctx.preferences, theme.path, given, state)) do
+        if values[name] == nil then values[name] = value end
+      end
+    end
     local pages = {}
 
     --- Draw the page the context names, where it is one of these; false for one of the theme's own.

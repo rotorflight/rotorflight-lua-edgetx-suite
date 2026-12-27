@@ -191,7 +191,7 @@ The flight log write itself does not share a widget call with the telemetry read
 `ondisarm` flight log task makes its first call (`Events.passTaken()`), the read steps aside to the
 next call (see `docs/developer/background-tasks.md`).
 
-Two consequences worth knowing before writing a theme:
+Three consequences worth knowing before writing a theme:
 
 - **The post-flight screen outlives the link, and that is what `offline` names.** While the
   inflight latch is set and the flight controller is no longer answering, the widget stops
@@ -202,6 +202,9 @@ Two consequences worth knowing before writing a theme:
   can be armed again, in `offline` nothing on the screen can change any more. The theme outlives
   the link too: a model's own theme stays on the post-flight screen once its preferences have gone
   with the link, until the next flight controller connects (see below).
+- **A link lost in flight is not `offline`.** While the model counts as armed the phase stays
+  `inflight`, and until the link is back the widget draws its own waiting screen in place of the
+  dashboard; in-flight tuning opened before stays. No theme is drawn meanwhile, so none can say that the link is lost or show its last figures then.
 - **A model that never publishes `armflags` never leaves preflight.** The arm reading is what
   every phase decision is built on, and the widget deliberately distinguishes *read as disarmed*
   from *never read at all*.
@@ -753,7 +756,8 @@ The plain readings below are for a theme that draws itself. Most are refreshed o
 cadence. Once the model has been in the phase `inflight`, the telemetry read stops while the link is
 down, so what was last read stays for the post-flight page. A reading that does not arrive leaves
 the one before it standing, so around the start and the end of a connection or a flight a value can
-be older than the others.
+be older than the others. `state.scheme` and `state.units` follow the settings: once the
+dashboard has read saved ones, which waits while the model is armed, the theme is loaded anew with them.
 
 | Field | What it holds |
 | --- | --- |
@@ -762,12 +766,14 @@ be older than the others.
 | `state.armedSeen` | `true` once the arm state has been read since the flight controller connected. While it is `false`, `armed` being `false` says nothing. |
 | `state.voltage`, `state.current`, `state.watts`, `state.bec_voltage` | The pack voltage, the current, the power and the BEC voltage, in V, A and W; 0 until read. Where no sensor gives the power it is voltage times current. |
 | `state.rpm`, `state.governor` | The headspeed in rpm and the number of the governor state; 0 until read. In the modes without a state, `state.governorMode` says more; see the section on `text` / `governor` above. |
-| `state.escTemp`, `state.mcuTemp`, `state.altitude` | The temperatures, as whole numbers, and the altitude; 0 until read. They are the radio's own figures, in the unit set there for the sensor. |
+| `state.escTemp`, `state.mcuTemp`, `state.altitude` | The temperatures, as whole numbers, and the altitude; 0 until read. The suite takes them as degrees Celsius and metres. A theme that draws them itself converts them to what the pilot has chosen, `state.units`; a box or gauge that names one of them as its `source` does it by itself. |
+| `state.units` | The units chosen on *Settings* → *Localization*: `state.units.temperature` is `"C"` or `"F"`, `state.units.altitude` is `"m"` or `"ft"`. Read only. |
+| `state.scheme` | The colour scheme chosen on *Settings* → *General* → *Appearance*, `"light"` or `"dark"`, for a theme that has colours for both. Nothing makes a theme follow it. |
 | `state.lqSource` | The name of the sensor `state.lq` was read from last, `nil` until one has answered. On `"1RSS"` and `"2RSS"` the figure is a signal strength in dBm, on the others a link quality in percent. |
 | `state.linkRfMode`, `state.linkGeneration` | The air-rate number the receiver reports (`RFMD`) and the ExpressLRS generation it has to be read by: 3, 4, or 0 for anything else. The first is read only while the theme names `link_packet_rate` or `link_floor`; the second is `nil` until that is known. |
 | `state.profile`, `state.rateProfile` | The numbers of the active PID profile and of the active rate profile as last read, `nil` until then. |
 | `state.batteryProfile` | The number of the battery profile as last read, `nil` until then. The profiles are 1 to 6. |
-| `state.battery_config` | The battery settings of the flight controller, `nil` until they have been read: `batteryCapacity` in mAh, and where the firmware sends them, the capacities of the six profiles as `batteryCapacity_0` to `batteryCapacity_5`, so that of `state.batteryProfile` is found one lower. Read only: it is the suite's own table. |
+| `state.battery_config` | The battery settings of the flight controller, `nil` until they have been read: `batteryCapacity` in mAh, and where the firmware sends them, the capacities of the six profiles as `batteryCapacity_0` to `batteryCapacity_5`, so that of `state.batteryProfile` is found one lower. The reserve set there is `consumptionWarningPercentage`, in percent; one set for the model on the radio goes before it. Read only: it is the suite's own table. |
 | `state.consumedMah` | The capacity used, in mAh. It starts at 0, and is `nil` while the suite's own fuel estimate says it has none. |
 | `state.fuelTelemetrySeen` | `true` once a fuel reading has arrived on this connection, `false` again when the link is lost or the suite's fuel estimate says it has none. `state.fuel` starts at 0, so a theme asks this first to tell an empty pack from one not read yet. |
 | `state.throttlePercent` | The throttle in percent, a whole number; 0 until it has been read. |

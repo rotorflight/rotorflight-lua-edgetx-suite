@@ -4816,7 +4816,10 @@ function Runtime.new(zone, options)
       lastFlightEndingVoltage = nil,
       lastFlightEndingCells = nil,
       lastDisarmAt = nil,
-      themeConfig = { v_min = 18.0, v_max = 25.2 }
+      themeConfig = { v_min = 18.0, v_max = 25.2 },
+      -- The defaults; the pilot's own come with each load of a theme (reloadActiveTheme).
+      scheme = "light",
+      units = { temperature = "C", altitude = "m" }
     },
     audioState = {
       initialized = false,
@@ -5234,6 +5237,9 @@ function Runtime.new(zone, options)
       self.state.alerts = DashboardAudio.alertLevels(self.preferences and self.preferences.audio_events,
         self.audioState)
     end
+    -- The colour scheme and the units with them, for the same reason: saving either brings the next pass here.
+    local ThemeApi = requireModule("widgets/dashboard/theme_api.lua")
+    if ThemeApi then self.state.scheme, self.state.units = ThemeApi.choices(self.preferences) end
     -- The phase key, and the key every other phase resolves to for this theme, are kept so that
     -- the pass below can compare MODULES rather than phase names: a phase change that resolves
     -- to the module already on screen is not a reason to tear the scene down.
