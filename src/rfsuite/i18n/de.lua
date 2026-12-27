@@ -2650,8 +2650,6 @@ return {
         motor_override_note = "Blätter ab und Modell gesichert. Der Motor dreht, sobald das Gas die Null verlässt.",
         motor_override_enable = "Motor-Übersteuerung aktivieren",
         motor_override_enable_msg = "Der Flugcontroller steuert den Motor direkt an. Entfernen Sie die Blätter, sichern Sie das Modell und treten Sie zurück.",
-        motor_override_disable = "Motor-Übersteuerung deaktivieren",
-        motor_override_disable_msg = "Gibt den Motor an den Flugcontroller zurück.",
         motor_override_throttle = "Gas",
         loading_motor_override = "Lese Motor-Übersteuerung...",
         help_title_motor_override = "Hilfe zur Motor-Übersteuerung",

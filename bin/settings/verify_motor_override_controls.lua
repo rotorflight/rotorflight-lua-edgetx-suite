@@ -88,6 +88,17 @@ page.wakeup(ctx)
 local sent = messages[1]
 check(sent and sent.payload[1] == 0 and sent.payload[2] == 120, "only the currently selected motor receives the test value")
 drain()
+dialog = nil
+controls.toggle(false)
+check(dialog == nil and not controls.enabled(), "switching off asks nothing")
+check(#messages == 2 and messages[1].payload[1] == 0 and messages[1].payload[2] == 0 and messages[2].payload[1] == 0
+  and messages[2].payload[2] == 0, "switching off sends the selected motor its two zeros at once")
+drain()
+controls.toggle(true)
+dialog.onConfirm()
+time = time + 200
+page.wakeup(ctx)
+drain()
 local oldThrottle = controls.throttle
 page.onReload()
 check(messages[1] and messages[1].command == 120 and messages[1].payload[1] == 0 and messages[1].payload[2] == 0

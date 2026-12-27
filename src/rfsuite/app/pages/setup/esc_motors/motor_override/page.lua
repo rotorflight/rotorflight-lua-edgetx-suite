@@ -101,6 +101,12 @@ local function pageText(i18n, key, fallback)
   return fallback
 end
 
+-- Through the global lib/log.lua publishes, as app/pages/lib/live_override.lua does: no second copy of the logger.
+local function log(level, fmt, ...)
+  local Log = _G.rfsuite and _G.rfsuite.Log
+  if type(Log) == "table" and type(Log.emitf) == "function" then Log.emitf("motor_override", level, fmt, ...) end
+end
+
 --- How many motors to offer. A board that answers 0 has no motor outputs configured; the page
 --- still shows the first one rather than a dead end, and the flight controller ignores an
 --- override for a motor it does not have.
@@ -145,6 +151,7 @@ local function writeOverride(index, percent, release)
       ui.percent[index] = 0
       wanted = payload(0)
       if type(runtime.requestRebuild) == "function" then runtime.requestRebuild() end
+      log("warn", "nothing sent for %.1f s: motor %d back to 0 %%", now - runtime.sentAt, index + 1)
     end
     if msg.__sendStarted and Reader.runtime().getState().queue.common.txPending() then
       return wanted[2] + wanted[3] > 0 or was[2] + was[3] == 0
@@ -211,6 +218,7 @@ local function stopOverride()
   releaseMotor()
   ui.inOverride = false
   ui.runtime.overrideIdentity = nil
+  log("info", "override off, motor %d released", ui.selected + 1)
 end
 
 -- How many motors this board has, and what it is overriding right now. Normally nothing, and a value that is not nothing is
@@ -242,59 +250,52 @@ local function ownsControls(ticket)
     and session ~= nil and session.signature == ui.runtime.signature
 end
 
---- The dialog in front of a motor that is about to turn, and the one that hands it back.
+--- The switch. On: a dialog stands in front of a motor that is about to turn. Off: with the tap itself, and
+--- not refused where another change would be: neither a lost link nor a new read is a reason to keep a motor.
 local function requestOverride(i18n, enabled, ticket)
-  if not ConfirmDialog or not ownsControls(ticket) then return end
-
-  local title, message
-  if enabled then
-    title = pageText(i18n, "motor_override_enable", "Enable motor override")
-    -- One literal, not a concatenation -- see the note in help.lua. The precompiler takes the
-    -- fallback out of the call, and a `..` chain is not a string it can read (#284).
-    message = pageText(i18n, "motor_override_enable_msg", "The flight controller drives the motor directly. Remove the blades, secure the craft and stand clear.")
-  else
-    title = pageText(i18n, "motor_override_disable", "Disable motor override")
-    message = pageText(i18n, "motor_override_disable_msg",
-      "Return control of the motor to the flight controller.")
+  if not enabled then
+    stopOverride()
+    if type(ui.runtime.requestRebuild) == "function" then ui.runtime.requestRebuild() end
+    return
   end
+  if not ConfirmDialog or not ownsControls(ticket) then return end
 
   local dialogTicket = {}
   ui.runtime.dialogTicket = dialogTicket
   ConfirmDialog.show({
-    title = title,
-    message = message,
+    title = pageText(i18n, "motor_override_enable", "Enable motor override"),
+    -- One literal, not a concatenation -- see the note in help.lua. The precompiler takes the
+    -- fallback out of the call, and a `..` chain is not a string it can read (#284).
+    message = pageText(i18n, "motor_override_enable_msg", "The flight controller drives the motor directly. Remove the blades, secure the craft and stand clear."),
     onConfirm = function()
       if not ownsControls(ticket) or ui.runtime.dialogTicket ~= dialogTicket then return end
       ui.runtime.dialogTicket = nil
-      if enabled then
-        local gate = Reader.runtime().pageIdentity()
-        local identity = gate.captureLiveIdentity()
-        if not identity then return end
-        local admission = {}
-        ui.runtime.admission = admission
-        local function current()
-          return ownsControls(ticket) and ui.runtime.admission == admission
-        end
-        local function refused()
-          if not current() then return end
-          ui.runtime.admission = nil
-          if type(ui.runtime.requestRebuild) == "function" then ui.runtime.requestRebuild() end
-        end
-        local accepted = gate.admitPageIdentity(identity, function()
-          if not current() then return end
-          ui.runtime.admission = nil
-          ui.runtime.overrideIdentity = identity
-          for i = 0, effectiveMotorCount() - 1 do ui.percent[i] = 0 end
-          ui.writeInFlight = false
-          ui.lastWriteAt = 0
-          ui.runtime.sentAt = nil
-          ui.inOverride = true
-          if type(ui.runtime.requestRebuild) == "function" then ui.runtime.requestRebuild() end
-        end, refused)
-        if not accepted then refused() end
-      else
-        stopOverride()
+      local gate = Reader.runtime().pageIdentity()
+      local identity = gate.captureLiveIdentity()
+      if not identity then return end
+      local admission = {}
+      ui.runtime.admission = admission
+      local function current()
+        return ownsControls(ticket) and ui.runtime.admission == admission
       end
+      local function refused()
+        if not current() then return end
+        ui.runtime.admission = nil
+        if type(ui.runtime.requestRebuild) == "function" then ui.runtime.requestRebuild() end
+      end
+      local accepted = gate.admitPageIdentity(identity, function()
+        if not current() then return end
+        ui.runtime.admission = nil
+        ui.runtime.overrideIdentity = identity
+        for i = 0, effectiveMotorCount() - 1 do ui.percent[i] = 0 end
+        ui.writeInFlight = false
+        ui.lastWriteAt = 0
+        ui.runtime.sentAt = nil
+        ui.inOverride = true
+        log("info", "override on, motor %d", ui.selected + 1)
+        if type(ui.runtime.requestRebuild) == "function" then ui.runtime.requestRebuild() end
+      end, refused)
+      if not accepted then refused() end
       if type(ui.runtime.requestRebuild) == "function" then
         ui.runtime.requestRebuild()
       end

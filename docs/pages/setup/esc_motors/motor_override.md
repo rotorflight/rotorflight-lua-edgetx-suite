@@ -19,7 +19,7 @@ Available from MSP API 12.09. Read-only while the model is armed.
 | Setting | What it does |
 | --- | --- |
 | Motor | Selects the motor before enabling the override, when more than one motor is configured. |
-| Enable motor override | Requests confirmation and checks the current FC identity before starting the override. |
+| Enable motor override | Requests confirmation and checks the current FC identity before starting the override. Switching it off takes effect without a question. |
 | Throttle | Drives the selected motor from 0% to 100% while the override is active. |
 
 The override is refreshed while the session is active. Changing the connection retires the
@@ -27,9 +27,9 @@ session, so a new adjustment requires a fresh read and confirmation. Each refres
 throttle as it is set when it goes out, and a change made just then goes out with the next one. While
 it stands at 0%, no earlier value is sent.
 
-Was nothing sent for a second, for example while a dialog stood over the tool, the flight controller
-has stopped the motor. The throttle then goes back to 0%, and the motor starts only when it is turned
-up again.
+Was nothing sent for a second, for example while the question on Reload stood over the tool, the
+flight controller has stopped the motor. The throttle then goes back to 0%, and the motor starts only
+when it is turned up again.
 
 Switching off, reloading or leaving sets the selected motor to zero, once a value was sent for it.
 The zero is sent twice, and each of the two up to three more times while it has no answer. The

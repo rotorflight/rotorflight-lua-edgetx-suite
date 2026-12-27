@@ -1,1 +1,1 @@
-- **A motor under override that has stopped behind a dialog does not start again by itself (`setup/esc_motors/motor_override`)**
+- **Motor Override switches off without a question, and a motor that stopped behind a dialog stays at 0 % (`setup/esc_motors/motor_override`)**

@@ -96,11 +96,27 @@ end
 
 local function throttle(percent) ui.percent[ui.selected] = percent end
 
+-- Without a question. A page that asks gets its answer a pass later, and is told so at the end.
+local questions = 0
 local function switchOff()
   w.confirm = nil
   find(w.page.build, "requestOverride")(nil, false, ui.runtime.readToken)
+  if not w.confirm then return end
+  questions = questions + 1
   run(1)
   w.confirm.confirm()
+end
+
+-- The question on Reload comes up and stands for so many passes. EdgeTX does not run the tool meanwhile.
+local function reloadQuestion(stands)
+  w.confirm = nil
+  w.state.preferences.general.reload_confirm = true
+  hidden("onReload")()
+  assert(w.confirm, "Reload did not ask")
+  for _ = 1, stands do
+    w.cycle = w.cycle + 1
+    Stubs.tick()
+  end
 end
 
 -- The override writes the board got after `from`: { at, motor, value }.
@@ -311,9 +327,9 @@ for i, stop in ipairs(STOPS) do
   end
 end
 
--- The link is found lost, and the page is reloaded or left before its own next pass: its zeros wait for the flight controller that
--- got the value, and another one does not get them.
-for _, stop in ipairs({ STOPS[3], STOPS[4] }) do
+-- The link is found lost, and the override is switched off, or the page reloaded or left, before its own next pass: its zeros wait
+-- for the flight controller that got the value, and another one does not get them.
+for _, stop in ipairs({ STOPS[2], STOPS[3], STOPS[4] }) do
   for _, board in ipairs({ "A", "B" }) do
     start(1, 0)
     throttle(20)
@@ -325,6 +341,7 @@ for _, stop in ipairs({ STOPS[3], STOPS[4] }) do
     check(ui.inOverride and not Msp().getState().link.up, stop[1] .. ", link lost: the page has not seen it yet (control)")
     stop[2]()
     from = w.cycle
+    if stop ~= STOPS[3] then check(not ui.inOverride, stop[1] .. ", link just lost: the override is off") end
     run(3)
     back(board)
     run(20 * SECOND)
@@ -362,17 +379,12 @@ for _, stop in ipairs(STOPS) do
 end
 
 -- EdgeTX does not run the tool while a dialog stands over it. Past the second the flight controller has let go and the motor stands:
--- it does not start again by itself once the question to switch off is answered No.
+-- it does not start again by itself once the question on Reload is answered No. Answered Yes, only zeros follow.
 for _, stands in ipairs({ 5, 10, 12, 50 }) do
   start(1, 0)
   throttle(20)
   run(2 * SECOND)
-  w.confirm = nil
-  find(w.page.build, "requestOverride")(nil, false, ui.runtime.readToken)
-  for _ = 1, stands do
-    w.cycle = w.cycle + 1
-    Stubs.tick()
-  end
+  reloadQuestion(stands)
   w.confirm.cancel()
   from = w.cycle
   run(2 * SECOND)
@@ -391,11 +403,22 @@ for _, stands in ipairs({ 5, 10, 12, 50 }) do
     check(#list > 0 and list[#list].value == 300, label .. ": the pilot starts it again", told(list, from))
   end
   w.restore()
+
+  start(1, 0)
+  throttle(20)
+  run(2 * SECOND)
+  reloadQuestion(stands)
+  w.confirm.confirm()
+  from = w.cycle
+  run(3 * SECOND)
+  stopped(string.format("the question stands %.1f s, Yes", stands / SECOND), from, 0)
+  check(not ui.inOverride, string.format("the question stands %.1f s, Yes: the override is off", stands / SECOND))
+  w.restore()
 end
 
 -- The same with a radio that takes one frame in a pass, the question coming up in each pass of a refresh: the rest of a value that
--- stands half sent must not go out behind the No either.
-do
+-- stands half sent must not go out behind the answer either.
+for _, answer in ipairs({ "No", "Yes" }) do
   local halves = 0
   for lead = 0, 7 do
     start(1, 0)
@@ -403,22 +426,18 @@ do
     w.oneFrame = true
     run(2 * SECOND + lead)
     if w.queue.common.txPending() then halves = halves + 1 end
-    w.confirm = nil
-    find(w.page.build, "requestOverride")(nil, false, ui.runtime.readToken)
-    for _ = 1, 3 * SECOND do
-      w.cycle = w.cycle + 1
-      Stubs.tick()
-    end
-    w.confirm.cancel()
+    reloadQuestion(3 * SECOND)
+    w.confirm[answer == "No" and "cancel" or "confirm"]()
     from = w.cycle
     run(2 * SECOND)
     local list, value = writes(from), false
     for _, e in ipairs(list) do value = value or e.value ~= 0 end
-    check(#list > 0 and not value and ui.percent[0] == 0, string.format("one frame a pass, the question %d passes later, No: at 0 %%", lead),
-      ui.percent[0] .. " %; " .. told(list, from))
+    check(#list > 0 and not value and ui.percent[0] == 0 and ui.inOverride == (answer == "No"),
+      string.format("one frame a pass, the question %d passes later, %s: at 0 %%", lead, answer),
+      tostring(ui.percent[0]) .. " %; " .. told(list, from))
     w.restore()
   end
-  check(halves > 0, "a write stood half sent as the question came up", halves)
+  check(halves > 0, answer .. ": a write stood half sent as the question came up", halves)
 end
 
 -- The throttle is turned while a write stands half sent: the motor goes on being refreshed, and the last value is the one that stays.
@@ -517,7 +536,7 @@ for _, stop in ipairs({ STOPS[2], STOPS[3], STOPS[4] }) do
     start(2, 0)
     w.late, w.twice = 3, 2
     throttle(20)
-    run(2 * SECOND + 3)
+    run(2 * SECOND + 4)
     w.dropZero = 4
     switchOff()
     from = w.cycle
@@ -614,6 +633,36 @@ do
   check(stops > 100, "switching off is stopped (control)", stops)
   check(lost == 0, "switching off is stopped: off is not shown without a zero on its way", lost .. " of " .. stops)
   check(turning == 0, "switching off is stopped: what the page goes on with is the zero", turning .. " of " .. stops)
+  -- The switch itself: stopped before its first step the tap is lost, and the switch goes on saying on. From the first step on the
+  -- page refreshes the zero, or has queued it.
+  local requestOverride, token = find(w.page.build, "requestOverride"), ui.runtime.readToken
+  local untouched, begun, old, silent, zeros, taps = 0, false, 0, 0, 0, 0
+  for at = 1, 5000 do
+    queued = {}
+    ui.inOverride, ui.runtime.overrideIdentity = true, identity
+    throttle(20)
+    ui.writeInFlight, ui.lastWriteAt, ui.releasedAt = false, 1, nil
+    if not stopAt(requestOverride, at, nil, false, token) then break end
+    taps = taps + 1
+    if ui.percent[1] ~= 0 then
+      if begun or #queued > 0 or not ui.inOverride then old = old + 1 else untouched = untouched + 1 end
+    else
+      begun = true
+      if #queued == 0 then
+        -- The next refresh, a quarter of a second behind the stopped one.
+        for _ = 1, 3 do Stubs.tick() end
+        w.page.wakeup({ requestRebuild = function() end })
+        if #queued == 0 then silent = silent + 1 else zeros = zeros + 1 end
+      end
+      for _, message in ipairs(queued) do
+        if message.payload[1] ~= 1 or message.payload[2] + message.payload[3] ~= 0 then old = old + 1 end
+      end
+    end
+  end
+  check(taps > 100 and zeros > 0, "the switch is stopped (control)", taps .. ", " .. zeros .. " refreshed")
+  check(old == 0, "the switch is stopped: no older value from its first step on", old .. " of " .. taps)
+  check(silent == 0, "the switch is stopped: the zero goes out", silent .. " of " .. taps)
+  check(untouched < 30, "the switch is stopped: its first step is the zero", untouched .. " instructions before it")
 end
 w.restore()
 
@@ -664,4 +713,5 @@ run(10 * SECOND)
 stopped("0 % after a long time without answers", from, 0, 6 * SECOND)
 w.restore()
 
+check(questions == 0, "switching off asks nothing", questions .. " questions")
 finish()

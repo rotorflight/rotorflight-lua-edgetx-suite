@@ -2650,8 +2650,6 @@ return {
         motor_override_note = "Blades off and the craft secured. The motor turns as soon as the throttle leaves zero.",
         motor_override_enable = "Enable motor override",
         motor_override_enable_msg = "The flight controller drives the motor directly. Remove the blades, secure the craft and stand clear.",
-        motor_override_disable = "Disable motor override",
-        motor_override_disable_msg = "Return control of the motor to the flight controller.",
         motor_override_throttle = "Throttle",
         loading_motor_override = "Reading motor override...",
         help_title_motor_override = "Motor Override Help",
