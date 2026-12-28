@@ -112,13 +112,10 @@ local function recordField(state, key)
   end
 end
 
-function M.build(children, zone, state, ctx)
-  if type(K.begin) ~= "function" or type(L.setting) ~= "function" then return children end
-  state = state or {}
-  local g = K.begin(zone, state)
-  if g == nil then return children end
-  local UD, C, T = K.UD, K.C, K.T
-
+-- What the page says, for its own drawing and for a theme that draws it itself (pages.lua): the air rate in words and the rows, each
+-- `{ id, label, value, bar, warn, crit, high }` with `bar` the per cent it is drawn at. `plain` leaves the unit out of a value.
+local function contents(state, plain)
+  local UD, T = K.UD, K.T
   -- The air rate's modulation, looked up when the rate changes -- once per link at most. The
   -- header and the SNR row each keep the rate they last saw and ask only then.
   local function modulation(rate)
@@ -130,13 +127,8 @@ function M.build(children, zone, state, ctx)
     return mod == nil or mod == "LoRa"
   end
 
-  -- The close box only where there is a ctx, i.e. in full screen: the zone binds no press.
-  local closePress = nil
-  if type(ctx) == "table" and type(ctx.action) == "function" then
-    closePress = function() ctx.action("closeView") end
-  end
   local asideRate, aside = UNSET, "-"
-  local top = K.header(children, g, T.view_link, closePress, function()
+  local function rateText()
     local d = state.derived
     local rate = d and d.link_packet_rate
     if rate == asideRate then return aside end
@@ -150,7 +142,7 @@ function M.build(children, zone, state, ctx)
       aside = rate
     end
     return aside
-  end)
+  end
 
   local steps = L.alertSteps
   local lqWarn, lqCrit = steps(state, "lq")
@@ -172,16 +164,17 @@ function M.build(children, zone, state, ctx)
       return lastP
     end
   end
+  local dbmFormat, percentFormat = plain and "%d" or "%ddBm", plain and "%d" or "%d%%"
   local function dbm(read)
     return UD.getter(read, function(v)
       if v == nil or v == 0 then return "-" end
-      return string.format("%ddBm", math.floor(v))
+      return string.format(dbmFormat, math.floor(v))
     end)
   end
   local function percent(read)
     return UD.getter(read, function(v)
       if v == nil then return "-" end
-      return string.format("%d%%", math.floor(v))
+      return string.format(percentFormat, math.floor(v))
     end)
   end
 
@@ -227,9 +220,9 @@ function M.build(children, zone, state, ctx)
     if type(r) ~= "number" or not lastTOk then
       snrText = "-"
     elseif type(t) == "number" then
-      snrText = string.format("%d / %ddB", math.floor(r), math.floor(t))
+      snrText = string.format(plain and "%d / %d" or "%d / %ddB", math.floor(r), math.floor(t))
     else
-      snrText = string.format("%ddB", math.floor(r))
+      snrText = string.format(plain and "%d" or "%ddB", math.floor(r))
     end
     return snrText
   end
@@ -249,23 +242,42 @@ function M.build(children, zone, state, ctx)
 
   local readTrss = derivedField(state, "TRSS")
   local rows = {
-    { label = T.link_rq, value = percent(stateField(state, "lq")),
+    { id = "rq", unit = "%", label = T.link_rq, value = percent(stateField(state, "lq")),
       bar = stateField(state, "lq"), warn = lqWarn, crit = lqCrit },
-    { label = T.link_tq, value = percent(derivedField(state, "TQly")),
+    { id = "tq", unit = "%", label = T.link_tq, value = percent(derivedField(state, "TQly")),
       bar = derivedField(state, "TQly"), warn = lqWarn, crit = lqCrit },
-    { label = T.link_rss1, value = dbm(stateField(state, "rss1")), bar = rss(stateField(state, "rss1")),
+    { id = "rss1", unit = "dBm", label = T.link_rss1, value = dbm(stateField(state, "rss1")), bar = rss(stateField(state, "rss1")),
       warn = rsWarn, crit = rsCrit },
   }
   if type(L.diversity) == "function" and L.diversity(state) then
-    rows[#rows + 1] = { label = T.link_rss2, value = dbm(stateField(state, "rss2")),
+    rows[#rows + 1] = { id = "rss2", unit = "dBm", label = T.link_rss2, value = dbm(stateField(state, "rss2")),
       bar = rss(stateField(state, "rss2")), warn = rsWarn, crit = rsCrit }
   end
-  rows[#rows + 1] = { label = T.link_trss, value = dbm(readTrss), bar = rss(readTrss), warn = trWarn, crit = trCrit }
-  rows[#rows + 1] = { label = T.link_snr, value = snrValue, bar = snrPercent, warn = snWarn, crit = snCrit }
-  rows[#rows + 1] = { label = T.tpwr, value = UD.getter(readTpwr, function(v)
+  rows[#rows + 1] = { id = "trss", unit = "dBm", label = T.link_trss, value = dbm(readTrss), bar = rss(readTrss), warn = trWarn, crit = trCrit }
+  rows[#rows + 1] = { id = "snr", unit = "dB", label = T.link_snr, value = snrValue, bar = snrPercent, warn = snWarn, crit = snCrit }
+  rows[#rows + 1] = { id = "power", unit = "mW", label = T.tpwr, value = UD.getter(readTpwr, function(v)
     if v == nil or v <= 0 then return "-" end
-    return string.format("%dmW", math.floor(v))
+    return string.format(plain and "%d" or "%dmW", math.floor(v))
   end), bar = tpwrPercent, warn = pwWarn, crit = pwCrit, high = true }
+  return rateText, rows
+end
+
+M.contents, M.recordField = contents, recordField
+
+function M.build(children, zone, state, ctx)
+  if type(K.begin) ~= "function" or type(L.setting) ~= "function" then return children end
+  state = state or {}
+  local g = K.begin(zone, state)
+  if g == nil then return children end
+  local UD, C, T = K.UD, K.C, K.T
+
+  -- The close box only where there is a ctx, i.e. in full screen: the zone binds no press.
+  local closePress = nil
+  if type(ctx) == "table" and type(ctx.action) == "function" then
+    closePress = function() ctx.action("closeView") end
+  end
+  local rateText, rows = contents(state)
+  local top = K.header(children, g, T.view_link, closePress, rateText)
 
   -- The foot line: the least link quality of the flight, in the row names' face.
   local x, w = g.x + g.pad, g.w - 2 * g.pad

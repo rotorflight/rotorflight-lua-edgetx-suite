@@ -1,0 +1,3 @@
+local suite = ...
+
+return suite.load("rows.lua")("battery")

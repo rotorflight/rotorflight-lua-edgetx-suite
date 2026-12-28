@@ -828,7 +828,7 @@ dashboard has read saved ones, which waits while the model is armed, the theme i
 | `state.linkRfMode`, `state.linkGeneration` | The air-rate number the receiver reports (`RFMD`) and the ExpressLRS generation it has to be read by: 3, 4, or 0 for anything else. The first is read only while the theme names `link_packet_rate` or `link_floor`; the second is `nil` until that is known. |
 | `state.profile`, `state.rateProfile` | The numbers of the active PID profile and of the active rate profile as last read, `nil` until then. |
 | `state.batteryProfile` | The number of the battery profile as last read, `nil` until then. The profiles are 1 to 6. |
-| `state.battery_config` | The battery settings of the flight controller, `nil` until they have been read: `batteryCapacity` in mAh, and where the firmware sends them, the capacities of the six profiles as `batteryCapacity_0` to `batteryCapacity_5`, so that of `state.batteryProfile` is found one lower. The reserve set there is `consumptionWarningPercentage`, in percent; one set for the model on the radio goes before it. Read only: it is the suite's own table. |
+| `state.battery_config` | The battery settings of the flight controller, `nil` until they have been read: `batteryCapacity` in mAh, and where the firmware sends them, the capacities of the six profiles as `batteryCapacity_0` to `batteryCapacity_5`, so that of `state.batteryProfile` is found one lower. The limits for one cell are `vbatmincellvoltage`, `vbatwarningcellvoltage`, `vbatfullcellvoltage` and `vbatmaxcellvoltage`, in hundredths of a volt, and `batteryCellCount` is the cell count set there, 0 where the flight controller counts by itself. The reserve set there is `consumptionWarningPercentage`, in percent; one set for the model on the radio goes before it. Read only: it is the suite's own table. |
 | `state.consumedMah` | The capacity used, in mAh. It starts at 0, and is `nil` while the suite's own fuel estimate says it has none. |
 | `state.fuelTelemetrySeen` | `true` once a fuel reading has arrived on this connection, `false` again when the link is lost or the suite's fuel estimate says it has none. `state.fuel` starts at 0, so a theme asks this first to tell an empty pack from one not read yet. |
 | `state.throttlePercent` | The throttle in percent, a whole number; 0 until it has been read. |
@@ -1140,6 +1140,11 @@ count, or were filled in for a different cell count. A move of those bounds rebu
 the render key is computed again in the pass that moves them, so the scene is queued under the key
 for the new bounds.
 
+**`v_min` need not be the flight controller's limit.** Where the settings have not been read yet, it is filled in from 3.3 V for each
+cell, and a value that was filled in is kept as long as the cell count stays, also when the settings then say another voltage. A theme that
+needs the limit itself takes `state.battery_config.vbatmincellvoltage / 100`, in volts for one cell, once `state.battery_config` is there,
+or on a page of its own the verdict of [`ctx.page("battery")`](#a-theme-that-draws-the-pages-itself).
+
 The ESC current limit the model has on file, `state.escCurrentLimit` (nil without one), is part
 of the render key too, so a box that takes its `max` from it is rebuilt when the limit arrives
 after the first build or the stored figure changes.
@@ -1334,6 +1339,7 @@ screen changes:
 | | |
 | --- | --- |
 | `ctx.action(after)` | performs an action: `openView:<id>`, `closeView`, `done`, `exitFullscreen`, `openTool`, `openTool:<menuId>` or `none` (see [what follows a press](dashboard-views.md#what-follows-a-press)) |
+| `ctx.page(name)` | what the widget's `"battery"`, `"link"`, `"status"` or `"telemetry"` page says, as data for a view of the theme's own; see [a theme that draws the pages itself](#a-theme-that-draws-the-pages-itself) |
 | `ctx.keys` | a table the theme fills with actions for the keys, `exit`, `pageDown`, `pageUp`, `mdl`, `sys` and `tele`; see below |
 | `ctx.condition(name)` | whether a named condition holds, from the list in [dashboard views](dashboard-views.md#conditions) |
 | `ctx.entries()` | the quick menu's entries, as `fullscreen_menu.lua` returns them: the ones the pilot has put in it, in the pilot's order |
@@ -1598,6 +1604,60 @@ is the widget's.
 `bin/themes/validate.lua` asks the look for both schemes and every phase, builds the four views with it, and is red on a colour, a size or
 a reading that is wrong, on a text or a line that cannot be seen on its ground, on `details` that fits no view, and on a key bound to an action the widget does not know. It names
 each text that stands at less than 4.5 : 1 on its ground, and lines at less than 3 : 1. `bin/themes/fixtures/own-look` is a small theme with all of it.
+
+#### A theme that draws the pages itself
+
+A theme that wants another picture than the look can give takes the readings and the words from the widget and draws the page
+itself: a [view of its own](#views-of-a-themes-own) under the page's name, whose build asks `ctx.page`:
+
+```lua
+-- init.lua:  views = { { id = "detail_battery", module = "battery.lua" } }
+local M = {}
+
+function M.build(children, zone, state, ctx)
+  local page = ctx.page("battery")
+  if page == nil then return children end
+  local capacity, used = page.by.capacity, page.by.used
+  children[1] = { type = "label", x = 8, y = 8, w = zone.w - 16, h = 40, text = page.title }
+  children[2] = { type = "label", x = 8, y = 56, w = zone.w - 16, h = 40,
+    text = function() return used.value() .. " / " .. capacity.value() .. " " .. capacity.unit end }
+  return children
+end
+
+return M
+```
+
+`page.title` is the page's name, `page.rows` its readings in order, `page.by` the same readings by their `id`. A reading has
+
+| Field | What it is |
+| --- | --- |
+| `id`, `label`, `unit` | Its name, its word in the package's language, and its unit, `""` without one. |
+| `sample` | A text about as wide as the reading gets, to choose a font by. |
+| `value()` | The reading as text, without its unit; `-` while there is none. The throttle is a word while the model is disarmed, so its text carries the per cent sign itself. |
+| `number()` | The same as a number, `nil` where it is none. |
+| `percent()` | How far a bar for it is filled, 0 to 100, `nil` while there is no reading. The field is missing where a bar says nothing. `warning` and `error` are the places of the two limits on that bar, where there are any. |
+| `level()` | The suite's verdict: `"ok"`, `"warning"` or `"error"`, `nil` without one. The field is missing where the suite gives none. The battery's `level` is a warning as well while `state.packNotFull` says the pack was not full when it was plugged in, as the suite's own battery is orange then. |
+| `lowest()`, `highest()` | Of the flight, as `value()`; missing where they are not kept. |
+
+| Page | Its readings |
+| --- | --- |
+| `battery` | `level`, `profile`, `pack` (the name of the picked pack, where it belongs to that profile), `cells`, `capacity` (of the profile; the words *no capacity set* where there is none), `used` (its bar is the part of the capacity), `cell_voltage`, `voltage`, the flight controller's limits `cell_critical`, `cell_low` and `cell_full`, and `reserve`. |
+| `link` | `rate`, `rq`, `tq`, `rss1`, `rss2` (with a second antenna), `trss`, `snr`, `power`, and `rq_min`, the lowest link quality of the flight. |
+| `status` | `model`, `arm`, `arming` (every reason in the way of arming, one by one from its `list()`), `governor`, `throttle` and `esc`. `page.events(i)` answers the time, the words and the level of the `i`-th last event, nothing where there is none. |
+| `telemetry` | The tiles, by their `id` in `widgets/dashboard/theme_views/readings.lua`: those the theme's look names under `telemetry`, else the standard twelve. |
+
+Call `ctx.page` in the build and use the functions in the tree. They make a text only when the reading has changed, and are asked
+only while the view is on screen; what a view puts together out of two of them, as above, is put together at each call. Everything else is the widget's: the telemetry the page needs beyond the theme's is read while the view is
+open, and the view is built again when something the page took once has changed, such as the battery profile. Before the view is
+opened nothing of it is loaded.
+
+**`ctx.page` works only in the build of one of the theme's `views`, not in the scene under them, because the scene is built in the pass
+that begins a flight, which has no room for it.** There, and for another name, it answers `nil` with a line in the log.
+What a scene shows of the battery it takes from [`state`](#facts-on-state-that-are-not-a-box-source): `state.batteryProfile`, `state.battery_config`, `state.consumedMah`.
+
+A suite from before this has no `ctx.page`; a theme that runs there as well asks for it first.
+`bin/themes/validate.lua` builds such a view with the real page and is red on a name there is no page of. `bin/themes/fixtures/own-pages` is a small
+theme that draws all four.
 
 ## The battery prompt
 

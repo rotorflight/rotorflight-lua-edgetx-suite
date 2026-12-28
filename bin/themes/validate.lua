@@ -19,6 +19,7 @@
 --   * a `ctx.keys` entry is not one of the keys the widget answers -- `exit`, `pageDown`,
 --     `pageUp`, `mdl`, `sys`, `tele`. Only `exit` counts as a way out: MDL, SYS and TELE are
 --     not on every radio;
+--   * `ctx.page` is asked for a page there is none of, or outside the build of one of the theme's views;
 --   * a build raises, or returns something that is not a node list.
 --
 -- A tree that binds no press at all is green: the widget draws its own menu control and X over
@@ -240,18 +241,37 @@ local function actionProblem(after)
   return nil
 end
 
+-- The theme's look for the widget's pages, once its init.lua has been read; checked further down.
+local themeLook = nil
+
+-- The pages `ctx.page` hands out.
+local WIDGET_DETAILS = { battery = true, link = true, status = true, telemetry = true }
+
 -- The quick menu's records, as the widget hands them out: the real fullscreen_menu.lua, asked
 -- for a widget that carries the fixture state. Nothing a record does is run here -- `ctx.run`
 -- records the action that would follow it -- so no message is ever queued.
 local Menu = _G.rfsuite.require("widgets/dashboard/fullscreen_menu.lua")
 if type(Menu) ~= "table" or type(Menu.resolve) ~= "function" then Menu = nil end
 
+-- `log.view` is true while a view of the theme's own is built.
 local function newCtx(log, state)
   -- A connected widget, so the rows that write to the flight controller are drawn and checked.
   local widget = { state = state, zone = { x = 0, y = 0, w = width, h = height }, preferences = { general = {} },
     connectionReady = true }
   local ctx = { keys = {} }
   ctx.action = function(after) log.actions[#log.actions + 1] = after end
+  -- The widget's own pages as data, made by the very file the widget makes them with. Where the widget answers nil and logs a
+  -- line, this raises, so that it is said of the build.
+  ctx.page = function(name)
+    if not log.view then
+      error("ctx.page(" .. tostring(name) .. ") is for the build of one of the theme's `views`, it answers nil here", 0)
+    end
+    if type(name) ~= "string" or not WIDGET_DETAILS[name] then
+      error("ctx.page(" .. tostring(name) .. "): there are battery, link, status and telemetry", 0)
+    end
+    local make = _G.loadScript(SRC_PREFIX .. "widgets/dashboard/theme_views/detail.lua")
+    return make({}, name, themeLook, state).page(state)
+  end
   ctx.condition = function() return false end
   ctx.entries = function() return Menu and Menu.entries(widget) or {} end
   ctx.menu = function(children)
@@ -395,6 +415,13 @@ local okInit, init = pcall(initChunk)
 if not okInit or type(init) ~= "table" then
   io.stderr:write(folder .. "/init.lua does not return a table\n")
   os.exit(2)
+end
+
+if type(init.look) == "string" then
+  local chunk = loadfile(folder .. "/" .. init.look, "t")
+  local ok, look = false, nil
+  if chunk then ok, look = pcall(chunk, themeSuite) end
+  if ok and type(look) == "function" then themeLook = look end
 end
 
 print(string.format("theme %s (%s), fullscreen %dx%d", folder, tostring(init.name), width, height))
@@ -618,7 +645,9 @@ for _, view in ipairs(themeViews) do
       end
       local ctx = newCtx(log, state)
       local children = {}
+      log.view = true
       local okBuild, err = pcall(module.build, children, { x = 0, y = 0, w = width, h = height }, state, ctx)
+      log.view = nil
       if not okBuild then
         red(label .. ": build() raised: " .. tostring(err))
       else

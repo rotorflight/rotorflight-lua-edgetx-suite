@@ -441,6 +441,7 @@ function R.tileRows(state)
         range = R.rangeGetter(state, def, def.perCell and cells or nil)
       end
       tiles[#tiles + 1] = {
+        id = def.id,
         label = def.label,
         unit = R.unitOf(def),
         sample = def.sample,

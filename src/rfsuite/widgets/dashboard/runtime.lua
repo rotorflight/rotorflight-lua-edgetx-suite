@@ -1811,7 +1811,10 @@ local function viewJobStep(self)
     -- raising out of the step: the dispatcher would clear the job and the next pass queue the
     -- same failing build again. A replaced look is built from the core module at once; a view of
     -- the theme's own has been closed, and the next pass builds what lies under it.
+    -- The pages it draws from (`ctx.page`) are named anew by each build, and by a build alone.
+    entry.pages, self._viewBuilding = nil, entry
     local ok, err = pcall(view.build, children, self.zone, self.state, viewCtx(self))
+    self._viewBuilding = nil
     if not ok then
       if isCpuLimitError(err) then error(err, 0) end
       Views.fail(self, entry, "did not build: " .. tostring(err))
@@ -1843,7 +1846,7 @@ end
 
 -- What the derived snapshot resolves while a fullscreen view stands whose module names readings of
 -- its own: the theme's sources (`self.boxSources`, collected at the theme load) followed by the
--- view's `sources(zone, state)`, without duplicates. Nil where no such view is on top, and the
+-- view's `sources(zone, state)` and those of the pages it draws from (`ctx.page`), without duplicates. Nil where no such view is on top, and the
 -- snapshot then resolves the theme's sources alone -- so a reading only a view shows is read only
 -- while that view is open.
 --
@@ -1856,17 +1859,20 @@ local function viewSnapshotSources(self, Views, viewId)
   if viewId == nil then return nil end
   local entry = Views.find(self, viewId)
   local view = entry and entry.loaded or nil
-  if view == nil or type(view.sources) ~= "function" then return nil end
-  local base = self.boxSources or {}
+  local pages = entry and entry.pages or nil
+  if view == nil or (pages == nil and type(view.sources) ~= "function") then return nil end
+  local base, count = self.boxSources or {}, pages and #pages or 0
   local memo = self._viewSourcesMemo
-  if memo ~= nil and memo.view == view and memo.base == base then return memo.list end
+  if memo ~= nil and memo.view == view and memo.base == base and memo.pages == pages then return memo.list end
   local list, seen = {}, {}
   for i = 1, #base do
     list[i] = base[i]
     seen[base[i]] = true
   end
-  local ok, declared = pcall(view.sources, self.zone, self.state)
-  if ok and type(declared) == "table" then
+  local function add(module)
+    if type(module.sources) ~= "function" then return end
+    local ok, declared = pcall(module.sources, self.zone, self.state)
+    if not ok or type(declared) ~= "table" then return end
     for i = 1, #declared do
       local src = declared[i]
       if type(src) == "string" and src ~= "" and not seen[src] then
@@ -1875,7 +1881,9 @@ local function viewSnapshotSources(self, Views, viewId)
       end
     end
   end
-  self._viewSourcesMemo = { view = view, base = base, list = list }
+  add(view)
+  for i = 1, count do add(pages[i]) end
+  self._viewSourcesMemo = { view = view, base = base, pages = pages, list = list }
   return list
 end
 
@@ -3639,38 +3647,14 @@ end
 -- The views in detail every theme has, by their ids.
 local DETAIL_VIEWS = { detail_battery = "battery", detail_link = "link", detail_status = "status", detail_telemetry = "telemetry" }
 
---- What the widget answers for a view its registry does not have (views.lua `find`): one of its own four views in detail
---- (theme_views/detail.lua) as `{ id, load }`, or nil. It is asked as such a view is opened, and not where the registry is
---- made: that pass is also the one that begins a flight, and for some themes it has little left of the instruction limit.
----
---- An id the theme's init.lua uses for a view of its own, wherever that one shows, stays the theme's, and with
---- `details = "x_"` in there the theme's view `x_battery` answers for `detail_battery`. The init.lua is read again here, once
---- for each registry; the theme's look (`look` in it) and the views' files are read as the view is loaded.
-local function detailView(self, id, registry)
-  local name = DETAIL_VIEWS[id]
-  local holder = self._fullscreenModeOf
-  if name == nil or not holder.ready then return nil end
-  local shared = registry.details
-  if shared == nil then
-    local initTable, base, folder = loadThemeInit(self.themePath)
-    -- Not read: the radio's instruction limit may have met it, and what the theme says there is then not known. No view, and
-    -- the next press asks again.
-    if initTable == nil then return nil end
-    shared = { init = initTable, base = base, folder = folder, set = {} }
-    registry.details = shared
-  end
-  local init, base, folder = shared.init, shared.base, shared.folder
-  if type(init.views) == "table" then
-    for i = 1, #init.views do
-      if type(init.views[i]) == "table" and init.views[i].id == id then return nil end
-    end
-  end
-  if type(init.details) == "string" then
-    for i = 1, #registry do
-      if registry[i].id == init.details .. name and registry[i].load then return { id = id, load = registry[i].load } end
-    end
-  end
-  local set, state = shared.set, self.state
+--- What the theme on screen says in its init.lua about the views in detail, read once for each registry as one of them is first
+--- asked for, and `load(name)`, which makes one of them, out of the theme's look (`look` in the init.lua). Nil while the init.lua
+--- cannot be read: the radio's instruction limit may have met it, and what it says is then not known; whoever asks next tries again.
+local function detailShared(self, registry)
+  if registry.details ~= nil then return registry.details end
+  local init, base, folder = loadThemeInit(self.themePath)
+  if init == nil then return nil end
+  local set, state = {}, self.state
   local function look()
     local file = init.look
     if type(file) ~= "string" or file == "" then return nil end
@@ -3682,21 +3666,75 @@ local function detailView(self, id, registry)
       ok and "it answers no function" or type(answer) == "string" and answer or "it raises")
     return nil
   end
-  return {
-    id = id,
-    load = function()
-      local chunk, reason = loadScript(_G.rfsuite.paths.core .. "/widgets/dashboard/theme_views/detail.lua",
-        _G.rfsuite.loadMode or "bt")
-      local ok, view = false, reason
-      if chunk then
-        if set.look == nil then set.look = look() or false end
-        ok, view = runWhole(chunk, set, name, set.look or nil, state)
-      end
-      if ok then return view end
-      Log.emitf("rfsuite.widget.view", "error", "detail_%s did not load: %s", name, tostring(view))
-      return nil
-    end,
-  }
+  registry.details = { init = init, pages = {}, load = function(name)
+    local chunk, reason = loadScript(_G.rfsuite.paths.core .. "/widgets/dashboard/theme_views/detail.lua",
+      _G.rfsuite.loadMode or "bt")
+    local ok, view = false, reason
+    if chunk then
+      if set.look == nil then set.look = look() or false end
+      ok, view = runWhole(chunk, set, name, set.look or nil, state)
+    end
+    if ok then return view end
+    Log.emitf("rfsuite.widget.view", "error", "detail_%s did not load: %s", name, tostring(view))
+    return nil
+  end }
+  return registry.details
+end
+
+--- What the widget answers for a view its registry does not have (views.lua `find`): one of its own four views in detail
+--- (theme_views/detail.lua) as `{ id, load }`, or nil. It is asked as such a view is opened, and not where the registry is
+--- made: that pass is also the one that begins a flight, and for some themes it has little left of the instruction limit.
+---
+--- An id the theme's init.lua uses for a view of its own, wherever that one shows, stays the theme's, and with
+--- `details = "x_"` in there the theme's view `x_battery` answers for `detail_battery`.
+local function detailView(self, id, registry)
+  local name = DETAIL_VIEWS[id]
+  if name == nil or not self._fullscreenModeOf.ready then return nil end
+  local shared = detailShared(self, registry)
+  if shared == nil then return nil end
+  local init = shared.init
+  if type(init.views) == "table" then
+    for i = 1, #init.views do
+      if type(init.views[i]) == "table" and init.views[i].id == id then return nil end
+    end
+  end
+  if type(init.details) == "string" then
+    for i = 1, #registry do
+      if registry[i].id == init.details .. name and registry[i].load then return { id = id, load = registry[i].load } end
+    end
+  end
+  return { id = id, load = function() return shared.load(name) end }
+end
+
+--- `ctx.page(name)`: what one of the four views says, "battery", "link", "status" or "telemetry", as data for a theme that draws it
+--- itself (theme_views/detail.lua says what a page is), or nil with a line in the log.
+---
+--- Only for the build of a theme's own view. That view stands on the stack while it is shown and at no other time, so the
+--- readings the page needs beyond the theme's are read while it is (viewSnapshotSources), and it is built again when
+--- what the page took once has changed (views.lua `viewKey`); both ask the entry's `pages`. The scene under the views is
+--- also what a flight begins with, in a pass that has no room for this.
+local function detailPage(self, name)
+  local entry, registry = self._viewBuilding, self._viewRegistry
+  local known = type(name) == "string" and DETAIL_VIEWS["detail_" .. name] ~= nil
+  if entry == nil or registry == nil or not known then
+    Log.emitf("rfsuite.widget.view", "warn", known and "ctx.page(%s) is for the build of a theme's own view" or "ctx.page(%s): no such page",
+      tostring(name))
+    return nil
+  end
+  local shared = detailShared(self, registry)
+  -- The init.lua of the theme on screen has been read before, so this is the instruction limit: raised as what it is, and the
+  -- view is built again.
+  if shared == nil then error("CPU limit", 0) end
+  local module = shared.pages[name] or shared.load(name)
+  if module == nil then return nil end
+  shared.pages[name] = module
+  local pages = entry.pages or {}
+  entry.pages = pages
+  if not pages[name] then
+    pages[name] = module
+    pages[#pages + 1] = module
+  end
+  return module.page(self.state)
 end
 
 --- Take the fullscreen mode for the theme now loaded, and reset what belongs to the previous one.
@@ -3714,7 +3752,7 @@ takeFullscreenMode = function(self)
   if holder == nil then
     holder = setmetatable({}, WEAK_VALUES)
     self._fullscreenModeOf = holder
-    self._viewOnDemand = detailView
+    self._viewOnDemand, self._viewPage = detailView, detailPage
   end
   holder[1] = self.theme
   local initTable, base, folder = loadThemeInit(self.themePath)

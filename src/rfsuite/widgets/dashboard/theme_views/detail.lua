@@ -9,6 +9,9 @@
 --   state  the widget's
 -- It answers the view's module. Nothing of it is kept in the module cache: it goes with the theme's views.
 --
+-- Each module also has `page(state)`, the same page as data for a theme that draws it itself (`ctx.page`, runtime.lua
+-- detailPage), made in pages.lua.
+--
 -- What the look leaves out or gets wrong is the suite's, one by one, so no answer of a theme's can take a view away. The
 -- answer is read with rawget: nothing the theme wrote runs outside the one protected call.
 
@@ -96,6 +99,9 @@ local function helpers()
     C.ok, C.warn, C.crit = color("ok", suite.ok), color("warning", suite.warning), color("error", suite.error)
     C.frame, C.warning, C.disabled, C.neut = C.line, C.crit, C.warn, C.label
     C.ink, C.empty = fill("ink"), fill("empty")
+    -- The ink stands on the fills and on the empty part and need not on the page, so the gaps between the battery's segments take
+    -- the empty part's colour on every page but the suite's light one, where the ink reads as well.
+    C.seam = (scheme == "dark" or C.bg ~= suite.page) and C.empty or nil
     C.bar_ok, C.bar_warn, C.bar_low, C.bar_crit = fill("full"), fill("notFull"), fill("low"), fill("critical")
 
     local step, spacing = rawget(own, "textStep"), rawget(own, "spacing")
@@ -139,8 +145,13 @@ elseif name == "telemetry" then
   local R = run("readings.lua", UD, setting)
   local shown = tiles(R.BY_ID)
   function R.tile(_, i) return R.BY_ID[shown[i]] end
-  layout = { setting = setting, tileRows = R.tileRows, tileSources = R.tileSources }
+  layout = { setting = setting, tileRows = R.tileRows, tileSources = R.tileSources, readings = R }
 end
 
 log("debug", "detail_%s made for this theme%s", name, look and " in its own look" or "")
-return run(FILES[name], { kit = set.kit, layout = layout })
+local view = run(FILES[name], { kit = set.kit, layout = layout })
+function view.page(now)
+  if set.pages == nil then set.pages = run("pages.lua", UD, set.kit.T) end
+  return set.pages(name, view, layout, now)
+end
+return view

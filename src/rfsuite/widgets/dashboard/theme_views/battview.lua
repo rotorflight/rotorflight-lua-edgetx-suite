@@ -162,6 +162,14 @@ local function packLine(g, f, profile, capacity, name, cells)
   end }
 end
 
+-- The two ends of the cell voltage's scale.
+local function scaleOf(crit, full)
+  return crit and (crit - SCALE_BELOW) or SCALE_MIN, full and (full + SCALE_ABOVE) or SCALE_MAX
+end
+
+-- For the page as data (pages.lua), so that both say the same.
+M.readLimits, M.readPack, M.scaleOf = readLimits, readPack, scaleOf
+
 -- One number of a state table, nil for anything else.
 local function stateNumber(state, name)
   return function()
@@ -213,8 +221,7 @@ function M.build(children, zone, state, ctx)
   local rowH = math.max(barH, valueH)
   local barX, barY = x, y + math.floor((rowH - barH) / 2)
 
-  local sMin = crit and (crit - SCALE_BELOW) or SCALE_MIN
-  local sMax = full and (full + SCALE_ABOVE) or SCALE_MAX
+  local sMin, sMax = scaleOf(crit, full)
   local function scaleX(v)
     local p = (v - sMin) / (sMax - sMin)
     if p < 0 then p = 0 elseif p > 1 then p = 1 end
@@ -323,6 +330,9 @@ function M.build(children, zone, state, ctx)
 
   UD.rect(children, bodyX + bodyW, bodyY + math.floor((bodyH - capH) / 2), capW, capH, C.frame, true, 2)
   UD.rect(children, bodyX, bodyY, bodyW, bodyH, C.frame, false, bodyRounding, 1)
+
+  -- What stands between the segments, where the page would swallow the percentage that runs across them.
+  if C.seam ~= nil then UD.rect(children, innerX, innerY, innerW, innerH, C.seam, true, segRounding) end
 
   local level = UD.fuelLevel(state)
   local empty = C.empty

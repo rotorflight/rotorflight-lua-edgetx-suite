@@ -6,6 +6,7 @@
 --   * a theme with a look of its own (bin/themes/fixtures/own-look) opens them by a key and draws its colours, sizes and tiles;
 --   * a look that is missing, raises or answers nonsense takes the suite's, item by item, and says so once;
 --   * a theme's own view named `link`, `detail_link` or like the others stays that theme's, in full screen and in the zone;
+--   * a theme that draws the pages itself (bin/themes/fixtures/own-pages, `ctx.page`) gets every reading, word and verdict of them;
 --   * Deck, Grid and Urban answer the four names with their own views;
 --   * the pass that begins a flight in full screen does nothing for them, and stays within the figure written down here;
 --   * the battery view names the profile in force, its cells and its capacity, and the picked pack where it belongs to it;
@@ -187,6 +188,10 @@ for _, scheme in ipairs({ "light", "dark" }) do
       expect(string.find(asked, " esc_status_live ", 1, true) and string.find(asked, " esc_status_live_level ", 1, true),
         scheme .. ": the status view asks for the speed controller's verdict", asked)
     elseif view == "battery" then
+      -- One field in the colour of the empty part behind the segments, on the dark page alone: the percentage runs across the gaps.
+      local empty, widest = lcd.RGB(scheme == "light" and 0xBCC2C7 or 0x828997), 0
+      for _, node in ipairs(nodes) do if node.color == empty and node.type == "rectangle" then widest = math.max(widest, node.w) end end
+      expect((widest > 400) == (scheme == "dark"), scheme .. ": the percentage does not run into the page between the segments", widest)
       -- 74 % with yellow at 80: the levels of the radio, not a theme's.
       for _, node in ipairs(nodes) do if node.color == lcd.RGB(scheme == "light" and 0xF0C000 or 0xF5CA47) then fills = fills + 1 end end
       expect(fills >= 4, scheme .. ": the battery is yellow at the radio's own level", fills)
@@ -432,6 +437,20 @@ for _, scheme in ipairs({ "light", "dark" }) do
   expect(#logged == 0, scheme .. ", own look: nothing to say in the log", logged[1])
 end
 
+-- A look whose page is dark in the light scheme too: the percentage stands on the battery's colours alone.
+do
+  put("night", { ["init.lua"] = string.gsub(read("bin/themes/fixtures/own-look/init.lua"), "Own look", "Night"),
+    ["flight.lua"] = read("bin/themes/fixtures/own-look/flight.lua"),
+    ["look.lua"] = "return function() return { colors = { page = lcd.RGB(0x131516) } } end" })
+  local w, Views = dashboard("user/night")
+  run(w, 10, 0)
+  local widest = 0
+  for _, node in ipairs(open(w, Views, "battery")) do
+    if node.color == lcd.RGB(0xBCC2C7) and node.type == "rectangle" then widest = math.max(widest, node.w) end
+  end
+  expect(widest > 400, "a dark page in the light scheme: the percentage does not run into it", widest)
+end
+
 -- ---------------------------------------------------------------------------
 -- Looks that are wrong
 -- ---------------------------------------------------------------------------
@@ -593,6 +612,136 @@ do
   expect(Views.top(w) == nil, "a stop in the init.lua opens nothing", Views.top(w))
   expect(#open(w, Views, "status") == 0 and count("theme_views/") == 0, "a name the theme uses in the zone alone stays the theme's")
   expect(#open(w, Views, "battery") > 20, "and the names it does not use are the widget's")
+end
+
+-- A theme that draws the pages itself.
+do
+  local fixture = {}
+  for _, file in ipairs({ "init", "flight", "rows", "battery", "link", "status", "telemetry" }) do
+    fixture[file .. ".lua"] = read("bin/themes/fixtures/own-pages/" .. file .. ".lua")
+  end
+  put("own-pages", fixture)
+  local w, Views = dashboard("user/own-pages", { low = 80, critical = 20 })
+  run(w, 10, 0)
+  expect(count("theme_views/") == 0, "own pages: nothing is read before a page is opened", count("theme_views/"))
+  local bind, made = Views.bind, {}
+  local function sources() return " " .. table.concat(w._snapshotSources or {}, " ") .. " " end
+  -- What a page hands over, by its name.
+  local ctx = nil
+  Views.bind = function(...) ctx = bind(...); local page = ctx.page
+    ctx.page = function(name) made[name] = page(name); return made[name] end
+    return ctx
+  end
+  w._viewCtx = nil
+  _G.rfsuite.session.batteryConfig = { batteryCapacity = 1800, batteryCapacity_0 = 1800, batteryCapacity_1 = 5000,
+    vbatmincellvoltage = 330, vbatwarningcellvoltage = 350, vbatfullcellvoltage = 420, consumptionWarningPercentage = 35 }
+  _G.rfsuite.session.battery_config = _G.rfsuite.session.batteryConfig
+  Stubs.sensors["BatP"], w.state.batteryProfile = 2, 2
+  w.state.batteryPick.byId, w.state.batteryPick.selectedId = { a = { name = "Blue 1", targetProfile = 1 } }, "a"
+  expect(not string.find(sources(), " TQly ", 1, true), "own pages: nor asked of the radio", sources())
+  local want = {
+    battery = { level = "74 %", profile = "2", pack = "Blue 1", cells = "6 S", capacity = "5000 mAh", used = "850 mAh", cell_voltage = "4.10 V",
+      voltage = "24.60 V", cell_critical = "3.30 V", cell_low = "3.50 V", cell_full = "4.20 V", reserve = "35 %" },
+    link = { rq = "96 %", tq = "91 %", rss1 = "-42 dBm", rss2 = "-45 dBm", trss = "-50 dBm", snr = "9 / 8 dB", power = "100 mW" },
+    status = { arm = Words.urban_disarmed, arming = Words.urban_ready_to_arm, throttle = Words.urban_throttle_safe },
+    telemetry = { voltage = "24.6 V", cell_voltage = "4.10 V", current = "3.2 A", consumed = "850 mAh", rpm = "1200 rpm", esc_temp = "40 C" },
+  }
+  for _, view in ipairs(VIEWS) do
+    local nodes = open(w, Views, view)
+    local page = made[view]
+    expect(page ~= nil and #page.rows >= 6 and page.title == TITLE[view] and shows(nodes, page.title), "own pages, " .. view .. ": the page and its title",
+      page and #page.rows .. " " .. page.title)
+    for id, text in pairs(want[view]) do
+      local row = page.by[id]
+      local got = row and row.value() .. (row.unit ~= "" and " " .. row.unit or "") or "no such row"
+      expect(got == text and shows(nodes, row.value() .. " " .. row.unit), "own pages, " .. view .. ", " .. id .. ": " .. text, got)
+    end
+    for i, row in ipairs(page.rows) do
+      expect(type(row.id) == "string" and page.by[row.id] == row and type(row.label) == "string" and row.label ~= ""
+        and not string.find(row.label .. row.unit .. row.sample, "@i18n", 1, true) and type(row.value()) == "string",
+        "own pages, " .. view .. ": row " .. i .. " is whole", row.id)
+      if row.percent then
+        local p = row.percent()
+        expect(p == nil or (p >= 0 and p <= 100), "own pages, " .. view .. ", " .. row.id .. ": the bar's part", p)
+      end
+    end
+    if view == "battery" then
+      expect(page.by.level.level() == "warning" and page.by.level.number() == 74 and page.by.level.warning == 80,
+        "own pages: the battery's verdict by the pilot's levels", page.by.level.level())
+      expect(page.by.used.percent() == 17, "own pages: used of the capacity", page.by.used.percent())
+      expect(math.floor(page.by.cell_voltage.percent()) == 82 and math.floor(page.by.cell_voltage.error) == 13, "own pages: the cell on the suite's scale",
+        page.by.cell_voltage.percent())
+      w.state.packNotFull, w.state.fuel = true, 90
+      expect(page.by.level.level() == "warning", "own pages: a pack that was not full is not ok", page.by.level.level())
+      w.state.packNotFull = nil
+      expect(page.by.cell_voltage.level() == "ok" and page.by.cell_voltage.lowest() ~= nil, "own pages: the cell and its lowest",
+        page.by.cell_voltage.level())
+      -- What was taken once is taken again when it changes.
+      _G.rfsuite.session.batteryConfig.batteryCapacity_1 = 0
+      run(w, 14, 0)
+      expect(shows(screen(), Words.urban_no_capacity .. " "), "own pages: a capacity that is taken away is said")
+      _G.rfsuite.session.batteryConfig.batteryCapacity_1 = 5000
+    elseif view == "link" then
+      expect(string.find(sources(), " TQly ", 1, true) ~= nil, "own pages: what the page needs is asked for while it is open", sources())
+      expect(page.by.rq.level() == "ok" and page.by.rq.percent() == 96, "own pages: the link's verdict", page.by.rq.level())
+    elseif view == "status" then
+      Stubs.sensors["ARMD"] = 0x81
+      run(w, 14, 0)
+      local list = page.by.arming.list()
+      expect(page.by.arming.level() == "error" and type(list) == "table" and #list == 2
+        and page.by.arming.value() == table.concat(list, ", "), "own pages: every reason that blocks arming", page.by.arming.value())
+      Stubs.sensors["ARMD"] = 0
+      w.state.armed, w.state.throttlePercent = true, 50
+      expect(page.by.throttle.value() == "50%" and page.by.throttle.number() == 50, "own pages: the throttle as a number", page.by.throttle.number())
+      w.state.armed = false
+      expect(page.by.throttle.number() == nil, "own pages: and none while it is a word")
+      local time, text, level = page.events(1)
+      expect(type(time) == "string" and type(text) == "string" and level ~= nil and page.events(99) == nil, "own pages: the history", text)
+    else
+      expect(page.by.esc_temp.highest ~= nil and page.by.throttle.lowest == nil, "own pages: the lowest and the highest where they are kept")
+    end
+    Views.navigate(w, "closeView")
+    run(w, 14, 0)
+    expect(Views.top(w) == nil and not string.find(sources(), " TQly ", 1, true), "own pages, " .. view .. ": closed, nothing more is asked for",
+      sources())
+  end
+  expect(count("theme_views/helpers.lua") == 1 and count("theme_views/battview.lua") == 1, "own pages: each file is read once",
+    count("theme_views/helpers.lua") .. ", " .. count("theme_views/battview.lua"))
+  expect(#logged == 0, "own pages: nothing to say in the log", logged[1])
+  -- A view that draws from two pages, and from one on its next build.
+  local both = true
+  local asked = 0
+  Views.find(w, "detail_battery").loaded = { build = function(children, _, _, c)
+    asked = asked + 1
+    c.page("battery")
+    if both then c.page("link") end
+    children[1] = { type = "label", x = 0, y = 0, w = 9, h = 9, text = both and "two" or "one" }
+  end, renderKey = function() return both and "2" or "1" end }
+  open(w, Views, "battery")
+  expect(shows(screen(), "two") and string.find(sources(), " TQly ", 1, true) ~= nil, "own pages: a view that draws from two", sources())
+  both = false
+  run(w, 14, 0)
+  expect(shows(screen(), "one") and not string.find(sources(), " TQly ", 1, true), "own pages: and from one alone after that", sources())
+  -- The second antenna is seen once the link's readings come in: the suite's own link view is built again for it as well.
+  expect(asked == 3, "own pages: built once for each, and once for the second antenna", asked)
+  -- The radio's limit meets the theme's init.lua, read for the first page after the theme was loaded anew: the view is built again.
+  Views.navigate(w, "closeView")
+  run(w, 6, 0)
+  w._viewRegistry.details = nil
+  local init, stops = files[USER .. "own-pages/init.lua"], 0
+  local plainLoad = _G.loadScript
+  _G.loadScript = function(path, ...)
+    if path == USER .. "own-pages/init.lua" and stops == 0 then stops = 1; return function() error("CPU limit", 0) end end
+    return plainLoad(path, ...)
+  end
+  both, asked = true, 0
+  open(w, Views, "battery")
+  _G.loadScript = plainLoad
+  expect(stops == 1 and asked == 3 and shows(screen(), "two") and Views.top(w) == "detail_battery", "own pages: a stop at the limit, and the view is built again",
+    stops .. ", " .. asked)
+  expect(ctx.page("battery") == nil and #logged == 1, "own pages: not outside a view's build, with a line in the log", logged[1])
+  expect(ctx.page("weather") == nil and #logged == 2, "own pages: no page of another name", logged[2])
+  Views.bind = bind
 end
 
 -- Deck, Grid and Urban: the same picture under both names.

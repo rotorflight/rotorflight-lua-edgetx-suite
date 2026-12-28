@@ -63,7 +63,8 @@ for _, file in ipairs(FILES) do
     local own = code(read(themeFile(theme, file)))
     expect(own == loader(theme, file), theme .. "/" .. file .. " loads the shared file for its theme and does nothing else",
       #own .. " characters of code")
-    local text = shared and string.lower(code(shared))
+    -- The keys of the texts carry the name of the theme they were first written for.
+    local text = shared and string.lower((string.gsub(code(shared), "@i18n%([%w_%.]+%)", "")))
     expect(text and not string.find(text, "%f[%a]" .. theme .. "%f[%A]") and not string.find(text, "__rfsuitetheme", 1, true),
       "the shared " .. file .. " names no theme", theme)
   end

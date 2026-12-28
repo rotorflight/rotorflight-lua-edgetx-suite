@@ -59,10 +59,10 @@ local function fitter(UD, font, w)
   end
 end
 
--- One history entry in words and its colour. The host gives a kind and a value; the words are
+-- One history entry in words and its level, 1 to 3. The host gives a kind and a value; the words are
 -- this theme's, so they follow the package's language. The speed controller's verdict arrives in
 -- words already, and the row puts the column's name before it.
-local function describe(e, T, C, gov)
+local function describe(e, T, gov)
   local kind = e.kind
   local text
   if kind == "armed" then
@@ -82,15 +82,10 @@ local function describe(e, T, C, gov)
   else
     text = tostring(kind)
   end
-  local level = tonumber(e.level) or 1
-  local color = C.text
-  if level >= 3 then
-    color = C.crit
-  elseif level == 2 then
-    color = C.warn
-  end
-  return text, color
+  return text, tonumber(e.level) or 1
 end
+
+M.describe = describe
 
 function M.build(children, zone, state, ctx)
   if type(K.begin) ~= "function" then return children end
@@ -240,7 +235,9 @@ function M.build(children, zone, state, ctx)
         if e == nil then
           text, color = "", C.text
         else
-          text, color = describe(e, T, C, gov)
+          local level
+          text, level = describe(e, T, gov)
+          color = level >= 3 and C.crit or level == 2 and C.warn or C.text
         end
       end
     end
