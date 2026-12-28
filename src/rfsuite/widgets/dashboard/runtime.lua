@@ -4005,22 +4005,23 @@ end
 
 local function noteModelTheme(self, dashboard, modelPrefs)
   if themePrefs(modelPrefs) == nil then return end
-  if modelPrefs == self._modelThemePrefs and dashboard == self._modelThemeDashboard then return end
+  local noted = self.modelTheme
+  if noted and modelPrefs == noted.prefs and dashboard == noted.dashboard then return end
   local chosen, reason = resolveThemePathForState(dashboard, modelPrefs, "postflight", self.dashboardLib)
   local kept = nil
   if type(reason) == "string" and string.sub(reason, 1, 6) == "model_" then kept = chosen end
-  if kept ~= self.modelTheme then
+  if kept ~= (noted and noted.theme) then
     logGv("model theme kept for the post-flight screen: %s", tostring(kept))
   end
-  self.modelTheme = kept
-  -- Noted last, so that a call stopped before here is asked again by the next pass.
-  self._modelThemeDashboard = dashboard
-  self._modelThemePrefs = modelPrefs
+  -- The theme and the settings it is drawn with, in one assignment: a call stopped before it is asked again by the next pass, and
+  -- one model's theme never stands beside another's settings.
+  self.modelTheme = { theme = kept, prefs = modelPrefs, dashboard = dashboard }
 end
 
 local function themePathFor(self, dashboard, modelPrefs, flightMode)
-  if themePrefs(modelPrefs) == nil and self.modelTheme and (flightMode == "postflight" or flightMode == "offline") then
-    return self.modelTheme
+  local noted = self.modelTheme
+  if themePrefs(modelPrefs) == nil and noted and noted.theme and (flightMode == "postflight" or flightMode == "offline") then
+    return noted.theme
   end
   return (resolveThemePathForState(dashboard, modelPrefs, flightMode, self.dashboardLib))
 end
@@ -4146,6 +4147,9 @@ local function modelDashboardMoved(self, modelPrefs)
   if same then return false end
   local copy = now and {} or nil
   if now then for key, value in pairs(now) do copy[key] = value end end
+  -- Said before the settings are noted as seen, and taken back where the reload stands noted or has begun: a call stopped in
+  -- between would otherwise have seen the change and drawn nothing of it.
+  self._modelMoved = true
   self.lastModelDashboard = copy
   return true
 end
@@ -5139,6 +5143,7 @@ function Runtime.new(zone, options)
     -- Three times in a row at most, and only after a stop at the radio's instruction limit (performBackgroundWork).
     local tries = self._themeLoadTries or 0
     self._themeLoadTries, self._themeSourcesTries = (tries < 3 and tries or 0) + 1, nil
+    self._modelMoved = nil
     -- The wait for this link's UID read (see the pass below) holds for every caller, the
     -- constructor at the end of Runtime.new included: EdgeTX builds every dashboard again when it
     -- loads the screens' layout again -- a model selected, the screens edited -- and the link and
@@ -5169,7 +5174,7 @@ function Runtime.new(zone, options)
     -- The same model that supplies the offline theme supplies its settings. The memo is already
     -- retained by noteModelTheme and is cleared on reconnect; it never enters the new session.
     if themePrefs(modelPrefs) == nil and (self.flightMode == "postflight" or self.flightMode == "offline") then
-      modelPrefs = self._modelThemePrefs
+      modelPrefs = self.modelTheme and self.modelTheme.prefs
     end
     local nextConfig = {}
     if self.dashboardLib and self.dashboardLib.getThemeConfig then
@@ -5574,8 +5579,6 @@ function Runtime.new(zone, options)
       -- The post-flight theme kept for the model that flew before (noteModelTheme) belongs to that
       -- session; this one sets its own once its preferences arrive.
       self.modelTheme = nil
-      self._modelThemePrefs = nil
-      self._modelThemeDashboard = nil
       -- Clear the reference so the identity check fails on the next frame
       -- and the slow-path signature comparison is triggered.  Keep the
       -- signature itself so that an identical modelPrefs content (same model,
@@ -5693,10 +5696,8 @@ function Runtime.new(zone, options)
     -- with the reactive-reference sweep the firmware runs after it. Compare the content the
     -- rebuild would read instead, and keep the identity test as the cheap path so the
     -- two are only compared when the table really was replaced.
-    local modelPrefsChanged = false
-    if modelPrefs ~= self.lastModelPreferences then
-      modelPrefsChanged = modelDashboardMoved(self, modelPrefs)
-    end
+    if modelPrefs ~= self.lastModelPreferences then modelDashboardMoved(self, modelPrefs) end
+    local modelPrefsChanged = self._modelMoved == true
     self.lastModelPreferences = modelPrefs
 
     if reloaded then
@@ -5704,6 +5705,7 @@ function Runtime.new(zone, options)
       -- to the next pass to prevent EdgeTX CPU limit faults. reloadPreferencesIfNeeded
       -- already invalidated self.theme = nil and self.built = false. The next pass
       -- will run reloadActiveTheme on a dedicated fresh instruction budget.
+      self._modelMoved = nil
       if type(_G) == "table" and _G.rfsuite and _G.rfsuite.session then
         _G.rfsuite.session.event_context = nil
       end
@@ -5806,6 +5808,7 @@ function Runtime.new(zone, options)
         -- `true` says that it has been carried off a read, which happens once. The first tick does not count as that.
         self._themeReloadPending = (readThisPass and not firstCall and self._themeReloadPending ~= true) or "preferences"
       end
+      self._modelMoved = nil
       -- As the reload itself would: a job already queued belongs to the theme being replaced. In
       -- a foreground pass none is (a job pass never reaches this function), but widget.background
       -- runs this work whatever is queued.
@@ -5824,6 +5827,7 @@ function Runtime.new(zone, options)
       -- next will not. Where every tick would read (ticks half a second or more apart) the read steps
       -- aside for it on the ground; armed it runs beside the read rather than wait without end.
       local ok, err = true, nil
+      if not wantReload then self._modelMoved = nil end
       if wantReload then
         ok, err = pcall(reloadActiveTheme, self, true)
       elseif self._themeSourcesPending and not (readThisPass and apart) then
