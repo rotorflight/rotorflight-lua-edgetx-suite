@@ -5084,7 +5084,9 @@ function Runtime.new(zone, options)
         logVoltageThemeDecision(self, "no-cells", cells, currentConfig.v_min, currentConfig.v_max, curMin, curMax)
         return
       end
-      local isExactDefault = math.abs(curMin - 18.0) <= 0.01 and math.abs(curMax - 25.2) <= 0.01
+      -- 6S with 3.0/4.2 V cell limits gives the very pair of the defaults: with a count it was derived for it is none.
+      local boundsCells = currentConfig._boundsCells
+      local isExactDefault = boundsCells == nil and math.abs(curMin - 18.0) <= 0.01 and math.abs(curMax - 25.2) <= 0.01
       local perCellMin = curMin / cells
       local perCellMax = curMax / cells
       local looksInvalidForCells = (
@@ -5092,7 +5094,6 @@ function Runtime.new(zone, options)
         perCellMax < 3.0 or perCellMax > 5.2 or
         perCellMax <= perCellMin
       )
-      local boundsCells = currentConfig._boundsCells
       if (not isExactDefault) and (not looksInvalidForCells) and (boundsCells == nil
         or (boundsCells == cells and sameCellLimits(currentConfig))) then
         logVoltageThemeDecision(self, "keep", cells, currentConfig.v_min, currentConfig.v_max, curMin, curMax)
@@ -5140,7 +5141,9 @@ function Runtime.new(zone, options)
       return
     end
 
-    local isExactDefault = math.abs(nextConfig.v_min - defaultMin) <= 0.01 and math.abs(nextConfig.v_max - defaultMax) <= 0.01
+    local boundsCells = currentConfig._boundsCells
+    local isExactDefault = boundsCells == nil and math.abs(nextConfig.v_min - defaultMin) <= 0.01
+      and math.abs(nextConfig.v_max - defaultMax) <= 0.01
     local perCellMin = nextConfig.v_min / cells
     local perCellMax = nextConfig.v_max / cells
     -- Reconnect-safe: if configured bounds are implausible for detected cell count,
@@ -5155,7 +5158,6 @@ function Runtime.new(zone, options)
     -- from a voltage that was still rising (11 for a 12S pack) gives bounds that pass the test
     -- above for the real count too, and the real count arriving half a second later has to
     -- replace them. So do other cell limits than those they were made from (sameCellLimits). Bounds with no count of their own are judged by that test alone, as before.
-    local boundsCells = currentConfig._boundsCells
     if (not isExactDefault) and (not looksInvalidForCells) and (boundsCells == nil
         or (boundsCells == cells and sameCellLimits(currentConfig))) then
       applyThemeConfig(self, nextConfig)

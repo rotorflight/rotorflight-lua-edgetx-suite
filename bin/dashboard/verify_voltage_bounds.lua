@@ -97,6 +97,7 @@ local steps = {
   { "the settings are gone for a moment", nil, 20.4, 26.1 },
   { "and come back as they were", { vbatmincellvoltage = 340, vbatmaxcellvoltage = 435 }, 20.4, 26.1 },
   { "limits that give the unset pair", { vbatmincellvoltage = 300, vbatmaxcellvoltage = 420 }, 18.0, 25.2 },
+  { "which stays while the settings are gone", nil, 18.0, 25.2 },
   { "and other ones after it", { vbatmincellvoltage = 330, vbatmaxcellvoltage = 420 }, 19.8, 25.2 },
 }
 do
