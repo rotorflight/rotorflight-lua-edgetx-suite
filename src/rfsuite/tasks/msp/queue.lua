@@ -435,12 +435,14 @@ local function drop(self, keep, reason, whole)
   local lost = 0
   for i = 1, #dropped do
     owed[#owed + 1] = { msg = dropped[i], reason = reason }
-    if isWriteMessage(dropped[i]) then lost = lost + 1 end
+    -- One meant for another flight controller than the one that answers now is nothing its pilot has to mend. One queued on a
+    -- link whose flight controller gave no id can be meant for the very same.
+    local meant = dropped[i].__for
+    if isWriteMessage(dropped[i]) and (reason ~= "withheld" or meant and meant.id == nil) then lost = lost + 1 end
   end
   -- One assignment, with the old queue untouched until then.
   self.queue = kept
-  -- One meant for another flight controller than the one that answers now is nothing its pilot has to mend.
-  if reason ~= "withheld" then self.writesLost = self.writesLost + lost end
+  self.writesLost = self.writesLost + lost
   finishDrop(self)
   if whole then self._nextMessageAt = 0 end
   -- The chunks of an abandoned message go with it, or the next message would send what is left of them.

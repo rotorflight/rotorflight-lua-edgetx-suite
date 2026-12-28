@@ -66,6 +66,7 @@ local READ_BACK = { [43] = 42, [11] = 10, [37] = 36, [91] = 90 }
 local SAVE = { [43] = true, [171] = true, [11] = true, [37] = true, [91] = true, [35] = true, [210] = true, [250] = true, [68] = true, [99] = true }
 -- 99 blocks the model from arming and lets it go again, and byte 20 of the status (101) says which.
 local sent, page, blocked, stays
+local nameless -- the flight controller gives no id
 local function openPage(id)
   Stubs.clearCard()
   Stubs.install(".")
@@ -80,6 +81,7 @@ local function openPage(id)
   Stubs.sensors["RQly"], Stubs.sensors["1RSS"] = 100, -60
   _G.getSourceValue = function(name) return Stubs.sensors[name], Stubs.sensors[name] ~= nil end
   FC.dynamicReply = function(cmd, data)
+    if cmd == 160 and nameless then return {} end
     if cmd == OVERRIDE and #data == 3 then held[data[1]] = data[2] + data[3] * 256 ~= RELEASE or nil end
     if SAVE[cmd] then sent[#sent + 1] = cmd end
     if READ_BACK[cmd] then FC.replies[READ_BACK[cmd]] = { table.unpack(data) } end
@@ -105,7 +107,7 @@ local function openPage(id)
   home.init({})
   state = assert(find(home.run, "state"))
   _G.lvgl.confirm = function(t) confirm = t end
-  assert(run(600, function() return not state.initialLoad and _G.rfsuite.session.mcu_id ~= nil end), "never connected")
+  assert(run(600, function() return not state.initialLoad and (nameless or _G.rfsuite.session.mcu_id ~= nil) end), "never connected")
   run(60)
   assert(assert(find(home.init, "openLanding"))(id), "the page is not offered")
   state.pendingBuildUI = true
@@ -197,6 +199,28 @@ for _, case in ipairs({ { "lost for good", 1000 }, { "lost for 0.2 s", 2 } }) do
   check(on and ended and heldNames() ~= "", "link " .. case[1] .. " while closing: the inputs are still held (control)", heldNames())
   check(said ~= nil, "link " .. case[1] .. " while closing: said", took)
   check(stood >= 29, "link " .. case[1] .. " while closing: it stands for three seconds", stood)
+end
+-- Let go while the link is away: the release is meant for the link before. Where that flight controller gave its id, it goes out
+-- once the same one is back; where it gave none, the queue cannot know that it is the same, and drops it.
+for _, case in ipairs({ { "with an id", false }, { "without an id", true } }) do
+  nameless = case[2]
+  local on = live()
+  local said, from, rssi = nil, 0, _G.getRSSI
+  local id = _G.rfsuite.session.mcu_id
+  _G.getRSSI, silent = function() return 0, 45, 42 end, true
+  run(5)
+  home.requestClose()
+  run(400, function()
+    from = from + 1
+    if from == 3 then _G.getRSSI, silent = rssi, false end
+    said = said or shown("Not everything reached the flight controller.")
+    return ended
+  end)
+  _G.getRSSI, nameless = rssi, false
+  local label = "closed while the link is away, a flight controller " .. case[1]
+  check(on and ended and (id == nil) == case[2], label .. ": the tool ends (control)", id)
+  check((heldNames() ~= "") == case[2], label .. ": the inputs" .. (case[2] and " are still held (control)" or " are let go"), heldNames())
+  if case[2] then check(said == true, label .. ": said", said) end
 end
 do
   local on = live()
