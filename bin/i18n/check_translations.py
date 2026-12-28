@@ -154,8 +154,11 @@ I18N_ARG_RE = re.compile(r"(?:[A-Za-z0-9_.]+\.)?i18n|nil")
 
 
 #: The beginning of a bundle key, joined to something. The roots are the bundles' own top level
-#: (`src/rfsuite/i18n/en.lua`); the join may stand on the next line.
-JOINED_KEY_RE = re.compile(r"""(["'])(?:app|templates|widgets)\.(?:\w+\.)*\w*\1""")
+#: (`src/rfsuite/i18n/en.lua`); the string may be a short or a long one, and the join may stand on the
+#: next line.
+KEY_START = r"(?:app|templates|widgets)\.(?:\w+\.)*\w*"
+JOINED_KEY_RE = re.compile(
+    r"""(["'])""" + KEY_START + r"""\1|\[(=*)\[\n?""" + KEY_START + r"""\]\2\]""")
 JOIN_RE = re.compile(r"\s*\.\.(?!\.)")
 
 
@@ -558,6 +561,14 @@ JOINED_SELF_TEST = (
      1, "a join behind a long string with a comment's beginning in it"),
     ('local s = [=[ "widgets.governor." .. key ]=]',
      0, "a join inside a long string"),
+    ('return translate(state, [[widgets.governor.'
+     ']] .. key, key)',
+     1, "a key in a long string"),
+    ('return translate(state, [=[widgets.governor.]=] .. key, key)',
+     1, "the same with another delimiter"),
+    ('local s = { ok = [[widgets.escstatus.ok'
+     ']] }',
+     0, "a complete key in a long string"),
     ("local s = '\"widgets.governor.\" .. key'",
      0, "a join inside a short string"),
     ('local s = "\'widgets.governor.\' .. key"',
