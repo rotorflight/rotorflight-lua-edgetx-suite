@@ -63,6 +63,11 @@ local function newWorld()
   Stubs.clearCard()
   -- What fstat answers for the preference files and their reload request; a save moves it.
   Stubs.prefsStat = { size = 1 }
+  -- The card lists the settings file, so it holds one that reads. A card that lists the file and
+  -- never gives it is one whose settings are not read (lib/preferences.lua), which this run is not about.
+  local prefsFile = assert(io.open("/SCRIPTS/RFSUITE/user/preferences.lua", "w"))
+  io.write(prefsFile, "return {}\n-- generation 1 \n")
+  io.close(prefsFile)
   -- A helicopter idling on the bench, as bin/accounting/measure.lua scripts it.
   for k, v in pairs({ ["Vbat"] = 24.6, ["Curr"] = 3.2, ["Capa"] = 850, ["Bat%"] = 74, ["Cel#"] = 6,
     ["Hspd"] = 0, ["RQly"] = 96, ["1RSS"] = -42, ["2RSS"] = -45, ["Thr%"] = 0, ["ARM"] = 0,
@@ -100,6 +105,9 @@ local function newWorld()
 
   local Runtime = assert(loadfile(runtimePath))()
   world.w = Runtime.new({ x = 0, y = 0, w = 800, h = 480 }, {})
+  -- The dashboard is created without a theme. This is about a switch, so the radio's theme stands first, as on a radio that
+  -- was on before the helicopter.
+  world.w.reload(world.w, false)
 
   -- The source lists each snapshot of a pass is built from. A telemetry read builds one too, from
   -- the list standing before the pass, so a snapshot of the readings just collected is told apart
@@ -238,7 +246,7 @@ end
 -- Case 1: from cold. The radio's theme stands from the build; the model's replaces it at connect.
 do
   local world = newWorld()
-  expect(world.w.themePath == RADIO_THEME, "control: the widget starts on the radio's theme",
+  expect(world.w.themePath == RADIO_THEME and world.w.theme ~= nil, "control: the widget starts on the radio's theme",
     tostring(world.w.themePath))
   passes(world, 300, "cold")
   expect(_G.rfsuite.session.mcu_id == world.mcuId, "control: the board identified itself",

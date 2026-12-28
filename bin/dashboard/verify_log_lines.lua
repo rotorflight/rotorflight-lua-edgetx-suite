@@ -1094,7 +1094,8 @@ do
   local entry = assert(loadfile(root .. "/src/widgets/rfsuite/main.lua"))()
   local widget = entry.create({ x = 0, y = 0, w = 800, h = 480 }, {})
   _G.loadScript = stubLoadScript
-  check(widget == nil, "entry: a create that raises hands out no widget", widget)
+  check(type(widget) == "table" and widget.refresh == nil and contains(widget.createError, "CPU limit"),
+    "entry: a create that raises hands out no dashboard, only what to say about it", widget and widget.createError)
   local said = find("rfsuite.widget", "dashboard not created")
   check(#said == 1, "entry: a create that stops is said once", #said)
   check(said[1] ~= nil and said[1].level == "error" and contains(said[1].msg, "CPU limit"),
@@ -1127,6 +1128,12 @@ do
     FC.loadReplies(API_DIR, listLuaFiles(API_DIR))
     Stubs.clearCard()
     Stubs.prefsStat = { size = 1 }
+    -- The card lists the settings file, so it holds one that reads. A card that lists the file and
+    -- never gives it is one whose settings are not read and whose saves are refused
+    -- (lib/preferences.lua), which is not what this run is about.
+    local prefsFile = assert(io.open("/SCRIPTS/RFSUITE/user/preferences.lua", "w"))
+    io.write(prefsFile, "return {}\n-- generation 1 \n")
+    io.close(prefsFile)
     for k, v in pairs({ ["Vbat"] = 24.6, ["Curr"] = 3.2, ["Capa"] = 850, ["Bat%"] = 74, ["Cel#"] = 6,
       ["Hspd"] = 0, ["RQly"] = 96, ["1RSS"] = -42, ["2RSS"] = -45, ["Thr%"] = 0, ["ARM"] = 0,
       ["ARMD"] = 0, ["Gov"] = 0 }) do Stubs.sensors[k] = v end

@@ -1,0 +1,20 @@
+{
+  "src/rfsuite/app/pages/flight_tuning/advanced/rates_advanced/table/page.lua": {
+    "save-notice": 2
+  },
+  "src/rfsuite/app/pages/flight_tuning/tune_advisor/page.lua": {
+    "save-notice": 1
+  },
+  "src/rfsuite/app/pages/logs/page.lua": {
+    "loading-view": 4
+  },
+  "src/rfsuite/app/pages/settings/common.lua": {
+    "save-notice": 1
+  },
+  "src/rfsuite/app/pages/settings/dashboard/inflight/page.lua": {
+    "loading-view": 5
+  },
+  "src/rfsuite/app/pages/tools/select_profile/page.lua": {
+    "save-notice": 1
+  }
+}

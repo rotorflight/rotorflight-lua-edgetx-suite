@@ -1,0 +1,7 @@
+{
+  "id": "fbl-status-other-board",
+  "name": "FBL Status on another flight controller",
+  "commands": [
+    "lua5.3 bin/msp/verify_fbl_status_other_board.lua"
+  ]
+}

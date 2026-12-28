@@ -36,9 +36,10 @@ come from the suite's translations, so it speaks the language of the package tha
   empty instead of reading a negative number as a quality.
 - **Cards** — three down the left and one big card at the top right, chosen on the *Cards* page.
   A card shows any reading of the list the value cards choose from, or one of these:
-  - *Model image* (first card only): the model picture, with the flight controller's flight
-    count, total flight time and battery profile under it. While the suite is waiting for a
-    battery pick on this connection the battery profile's word is drawn in the warning colour.
+  - *Model image* (first card only): the model picture (the Rotorflight logo in the theme's colour
+    scheme where the model has none), with the flight controller's flight count, total flight time
+    and battery profile under it. While the suite is waiting for a battery pick on this
+    connection the battery profile's word is drawn in the warning colour.
   - *Arm state*: armed or disarmed in the colours chosen on the *Look* page, *No FC connected*
     while no flight controller answers. It says *MAIN POWER LOST* in red while the main pack is
     lost and the flight controller still answers, and the speed controller's live verdict in its

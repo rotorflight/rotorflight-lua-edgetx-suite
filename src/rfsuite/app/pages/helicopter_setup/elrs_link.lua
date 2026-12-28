@@ -43,7 +43,7 @@ function M.new(w)
     self.epoch=self.epoch+1
     task.reset()
     -- The reset forgets the module's fields: whatever binds the card again walks the module first.
-    self.asked,self.signature,self.started=nil,nil,nil
+    self.asked,self.signature,self.started,self.rfRecord=nil,nil,nil,nil
     -- An unfinished Set on both ends with the task: nothing would carry it on.
     self.plan=nil
     w.linkTick,w.stopLink,w.linkBusy=nil,nil,nil
@@ -94,18 +94,16 @@ function M.new(w)
   function c:probe()
     if not self:usable() or self:busy() then return end
     self:bind()
-    w.linkNotice=nil;self.asked=true
+    w.linkNotice=nil;self.asked=true;self.rfRecord=nil
     local epoch=self.epoch
     -- The wizard owns this read only. The task owns both FC writes and its EEPROM commit.
-    w:read("telemetry_config",function(parsed)
+    w:read("telemetry_config",function(parsed,err,evidence)
       if epoch~=self.epoch or not self:current() or not self:applies() or not w:usable() then return end
       if not parsed or not parsed.crsf_telemetry_link_rate or not parsed.crsf_telemetry_link_ratio then
         self:notice(L.linkUnknown);return
       end
-      local session=w:session()
-      session.crsfTelemetryConfig={mode=parsed.crsf_telemetry_mode,
-        linkRate=parsed.crsf_telemetry_link_rate,linkRatio=parsed.crsf_telemetry_link_ratio}
-      session.telemetryConfigBuffer=parsed.buffer
+      local api=w.bus.apis.telemetry_config
+      self.rfRecord=api.publishRecord(w:session(),parsed,evidence,w.runtime)
       self.started=true;task.start(task.MODE_PROBE)
     end,true)
   end
@@ -123,7 +121,9 @@ function M.new(w)
         if epoch~=self.epoch or not self:writable() or next(w.dirty) then
           self:notice(L.linkCancelled);return
         end
-        self:bind();w.linkNotice=nil;self.started=true;self.rewalk=true;task.start(mode)
+        self:bind();w.linkNotice=nil;self.started=true;self.rewalk=true
+        if mode==task.MODE_ELRS_TO_ROTORFLIGHT then task.start(mode,{record=self.rfRecord,done=true})
+        else task.start(mode) end
       end,
       onCancel=function() self:notice(L.linkCancelled) end})
     if not shown then self:notice(L.linkNoDialog) end
@@ -181,6 +181,17 @@ function M.new(w)
     end
     return self:difference()=="" and L.linkMatch or L.linkDiffer
   end
+  function c:bothReady(read)
+    local api=w.bus.apis.telemetry_config
+    if not read or self.rfRecord~=read or not api or api.currentRecord(w:session(),w.runtime)~=read then
+      self:notice(L.linkSetBothReadFirst);return false
+    end
+    local tasks=_G.rfsuite and _G.rfsuite.tasks
+    if tasks and tasks.savePipeline and tasks.savePipeline.run then
+      self:notice(L.linkSetBothBusy);return false
+    end
+    return true
+  end
   function c:setBoth()
     if not self:applies() then self:notice(L.linkNeedsCrsf);return end
     if not self:writable() or self.plan then return end
@@ -189,6 +200,8 @@ function M.new(w)
     local rate=draft.rate and self.choices.rate and self.choices.rate.values[draft.rate]
     local ratio=draft.ratio and self.choices.ratio and self.choices.ratio.values[draft.ratio]
     if not rate and not ratio then self:notice(L.linkSetBothNone);return end
+    local confirmedRead=self.rfRecord
+    if not self:bothReady(confirmedRead) then return end
     local _,moduleRatio=self:moduleValues()
     local moduleRate=self:moduleValues()
     local dialog=w:loadModule("ui/confirm_dialog.lua")
@@ -197,12 +210,13 @@ function M.new(w)
       message=string.format(L.linkSetBothQuestion,rate or moduleRate or "--",ratio or moduleRatio or "--"),
       onConfirm=function()
         if epoch~=self.epoch or not self:writable() or next(w.dirty) then self:notice(L.linkCancelled);return end
+        if not self:bothReady(confirmedRead) then return end
         -- The module first, one option at a time, each read back; then the FC takes the module values.
         local steps={}
         if draft.rate then steps[#steps+1]={kind="rate",index=self.choices.rate.indices[draft.rate]} end
         if draft.ratio then steps[#steps+1]={kind="ratio",index=self.choices.ratio.indices[draft.ratio]} end
         steps[#steps+1]={kind="fc"}
-        self.plan={steps=steps,at=1}
+        self.plan={steps=steps,at=1,initialRead=confirmedRead}
         if w.logInfo then w:log("info","ELRS set on both: %s module value(s), then FC",#steps-1) end
         self:bind();w.linkNotice=nil;self:notice(L.linkSetBothStep)
       end,
@@ -228,33 +242,23 @@ function M.new(w)
       return
     end
     if not plan.started then
+      -- Confirmation only publishes the plan; this later pass is the first
+      -- one that may change the module. Do not start a known partial plan.
+      if plan.at==1 and not self:bothReady(plan.initialRead) then self.plan=nil;return end
       plan.started=true;self.started=true
       if step.kind=="fc" then
-        self:notice(L.linkSetBothFc);task.start(task.MODE_ELRS_TO_ROTORFLIGHT);self.rewalk=true
+        self:notice(L.linkSetBothFc)
+        task.start(task.MODE_ELRS_TO_ROTORFLIGHT,{record=self.rfRecord,done=true},true)
+        self.rewalk=true
       else
         self.rewalk=true;task.selectOption(step.kind,step.index)
       end
       return
     end
     if step.kind=="fc" then
-      -- The task owns the FC write and its EEPROM save. When the FC's RAM already holds the module
-      -- values it saves nothing, which is also the state after a save of them failed: save them here.
+      -- Set on both explicitly asks the shared task to commit even when the
+      -- running FC values already match (a previous save may have failed).
       local outcome=plan.outcome
-      if outcome=="status_rf_matches_elrs" then
-        if not plan.saving then
-          plan.saving=true
-          if w.logDebug then w:log("debug","ELRS set on both: FC already holds the module values, saving them") end
-          local epoch=self.epoch
-          -- Sent only while this plan still stands: a stop (leaving the card) drops it unsent.
-          local function current() return epoch==self.epoch and self.plan==plan end
-          w:write("eeprom_write",function() return current() and {} or false end,function(_,err)
-            if not current() then return end
-            plan.outcome=err and "status_rotorflight_save_failed" or "status_rotorflight_updated"
-            if w.logTrace then w:log("trace","ELRS set on both: FC save %s",tostring(err or "answered")) end
-          end,true)
-        end
-        return
-      end
       if outcome~="status_rotorflight_updated" then
         w:log("warn","ELRS set on both: FC step ended with %s",tostring(outcome))
         self.plan=nil;self:notice(L.linkSetBothFcFailed);return
@@ -299,7 +303,7 @@ function M.new(w)
     if self:current() and not applies and self.appliesSeen~=false then w.message=L.linkNeedsCrsf end
     self.appliesSeen=applies
     if not self:current() or not self:applies() or not w:usable() then
-      if self:busy() then task.reset();self.asked,self.started=nil,nil end
+      if self:busy() then task.reset();self.asked,self.started,self.rfRecord=nil,nil,nil end
       return
     end
     -- STATUS and wizard transactions retain priority; the task never becomes wizard dirty data.
@@ -317,7 +321,7 @@ function M.new(w)
     end
   end
   function c:enter(card)
-    self.card,self.asked,self.signature,self.started=card,nil,nil,nil
+    self.card,self.asked,self.signature,self.started,self.rfRecord=card,nil,nil,nil,nil
     -- A draft or an unfinished Set on both does not outlive the visit.
     self.draft,self.plan=nil,nil
     w.linkNotice=nil;self.appliesSeen=nil

@@ -3,6 +3,7 @@
 
 local Api = {
   command = 92, -- MSP_API_CMD_READ
+  minimum = 27,
   writeCommand = 93, -- MSP_API_CMD_WRITE
   simulatorResponse = {
     0,       -- gyro_hardware_lpf

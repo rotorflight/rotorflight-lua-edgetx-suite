@@ -13,6 +13,7 @@
 
 local Api = {
   command = 0x5F14,
+  minimum = 2,
   writeCommand = 0x5F14,
   simulatorResponse = { 0, 0 }
 }

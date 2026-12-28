@@ -1,0 +1,7 @@
+{
+  "id": "profile-switched-before-save",
+  "name": "A profile switched without a live reading is noticed at Save",
+  "commands": [
+    "lua5.3 bin/flight_tuning/verify_profile_switched_before_save.lua"
+  ]
+}

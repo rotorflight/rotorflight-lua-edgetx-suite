@@ -1,0 +1,7 @@
+{
+  "id": "esc-save-once-again",
+  "name": "ESC save: once more behind a stopped one",
+  "commands": [
+    "lua5.3 bin/esc/verify_esc_save_once_again.lua"
+  ]
+}

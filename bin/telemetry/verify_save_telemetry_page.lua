@@ -1,4 +1,11 @@
 -- Run the real Telemetry page and save pipeline against scripted MSP replies.
+-- Each file is compiled once: every one of the stops below sets up its page anew, and a compiled file may be run again.
+local compiled, compile = {}, loadfile
+local function loadfile(path)
+  compiled[path] = compiled[path] or compile(path)
+  return compiled[path]
+end
+local readerWorld = dofile("bin/settings_core/reader_world.lua")
 local checks, failures = 0, 0
 local function equal(actual, expected, label)
   checks = checks + 1
@@ -42,8 +49,9 @@ local function newPage()
   local reboot = assert(loadfile("src/rfsuite/tasks/msp/api/reboot.lua"))()
   local txInfo = assert(loadfile("src/rfsuite/tasks/msp/api/tx_info.lua"))()
   local queue = { entries = {} }
+  local link = {up = true, cleaned = true}
   function queue:add(entry) self.entries[#self.entries + 1] = entry end
-  local mspState = { queue = queue, lastArmed = false }
+  local mspState = { queue = queue, lastArmed = false, link = link, values = {}, lastConnected = true }
   local modules = {
     ["app/pages/settings/common.lua"] = {
       pageT = function() return function(_, _, fallback) return fallback end end,
@@ -63,7 +71,8 @@ local function newPage()
     ["ui/confirm_dialog.lua"] = {},
     ["lib/api_version.lua"] = assert(loadfile("src/rfsuite/lib/api_version.lua"))(),
     ["lib/log.lua"] = {},
-    ["tasks/msp/runtime.lua"] = { getState = function() return mspState end },
+    ["tasks/msp/runtime.lua"] = readerWorld({ getState = function() return mspState end, linkNow = function() return link end,
+      completePageRead = function(message) mspState.acceptedMessage = message end }),
     ["tasks/events/runtime.lua"] = {},
     ["tasks/msp/api/telemetry_config.lua"] = api,
     ["tasks/msp/api/rx_config.lua"] = rx,
@@ -73,7 +82,7 @@ local function newPage()
   }
   function loadScript(path)
     local relative = string.match(path, "^/SCRIPTS/RFSUITE/core/(.+)$")
-    if relative == pipelinePath then
+    if relative == pipelinePath or relative == "lib/settings_core/record_reader.lua" then
       return assert(loadfile("src/rfsuite/" .. relative))
     end
     assert(modules[relative], "unexpected module: " .. tostring(path))
@@ -81,7 +90,7 @@ local function newPage()
   end
   -- The host and page load separate instances; their public views must share the run.
   local pipeline = assert(loadfile("src/rfsuite/" .. pipelinePath))()
-  local page = assert(loadfile("src/rfsuite/app/pages/setup/telemetry/page.lua"))()
+  local page = assert(loadfile("bin/settings_core/page_host.lua"))()(assert(loadfile("src/rfsuite/app/pages/setup/telemetry/page.lua"))())
   local ui
   for i = 1, 20 do
     local key, value = debug.getupvalue(page.hasUnsavedChanges, i)
@@ -103,7 +112,7 @@ local function newPage()
   return { page = page, ui = ui, api = api, rx = rx, eeprom = eeprom, reboot = reboot,
     txInfo = txInfo, queue = queue,
     pipeline = pipeline, ctx = ctx, reports = reports, wakeup = wakeup,
-    session = _G.rfsuite.session }
+    session = _G.rfsuite.session, state = mspState }
 end
 
 local function answer(h, entry, bytes)
@@ -128,16 +137,13 @@ end
 local function prepare(h, eq)
   eq(h.pipeline.isActive(), false, "fresh pipeline is idle")
   eq(h.pipeline.hasOutcome(), false, "fresh pipeline has no outcome")
-  -- Telemetry has no wakeup hook: build starts both reads and creates the real setters.
+  -- The first visit starts the ordered read sequence. The accepted read creates the real setters.
   h.ui.group = "battery"
-  h.page.build(h.ctx)
-  eq(#h.queue.entries, 2, "two initial reads")
+  h.page.wakeup(h.ctx)
+  eq(#h.queue.entries, 1, "one initial read before telemetry reply")
   local telemetryRead = assert(h.queue.entries[1], "initial telemetry read missing")
-  local rxRead = assert(h.queue.entries[2], "initial receiver read missing")
   eq(telemetryRead.command, h.api.command, "initial telemetry read command")
-  eq(rxRead.command, h.rx.command, "initial receiver read command")
   eq(telemetryRead.simulatorResponse, h.api.simulatorResponse, "telemetry read uses API fixture")
-  eq(rxRead.simulatorResponse, h.rx.simulatorResponse, "receiver read uses API fixture")
   eq(h.page.canSave(), false, "pending initial reads prevent save")
 
   -- canSave requires all 40 slots (52 bytes), and the telemetry simulator fixture carries
@@ -148,13 +154,21 @@ local function prepare(h, eq)
   h.initialRx = assert(h.rx.parse(h.rx.simulatorResponse))
   answer(h, telemetryRead, h.initial)
   eq(h.page.canSave(), false, "telemetry reply alone does not permit save")
-  eq(h.ui.runtime.readPending, true, "receiver reply still pending")
+  eq(type(h.ui.runtime.readPending), "table", "receiver reply still pending")
+  h.page.wakeup(h.ctx)
+  eq(#h.queue.entries, 2, "accepted telemetry read admits exactly one receiver read")
+  local rxRead = assert(h.queue.entries[2], "initial receiver read missing")
+  eq(rxRead.command, h.rx.command, "initial receiver read command")
+  eq(rxRead.simulatorResponse, h.rx.simulatorResponse, "receiver read uses API fixture")
   answer(h, rxRead, h.rx.simulatorResponse)
   eq(h.page.canSave(), true, "both initial replies permit save")
   eq(h.ui.runtime.readPending, false, "initial reads completed")
   eq(h.page.hasUnsavedChanges(), false, "initial read is clean")
   h.originalConfig = h.session.telemetry_config
   unchangedSession(h, eq)
+
+  h.ctx.children = {}
+  h.page.build(h.ctx)
 
   -- Replace Battery Voltage with Cell Voltage through the page's actual switch setters.
   -- The new sensor fills the freed first slot; every other byte must stay unchanged.
@@ -251,31 +265,52 @@ end
 local function accept(h, eq)
   local commit = awaitCommit(h, eq)
   answer(h, commit, {})
+  eq(h.session.telemetryConfigRecord, nil, "from the press on the earlier buffer is no ELRS write source")
+  if not h.closed then
+    h.page.wakeup(h.ctx)
+    eq(h.page.canSave(), false, "stored result retires the accepted record during restart")
+    eq(h.page.hasUnsavedChanges(), false, "EEPROM reply clears dirty")
+    eq(countCommand(h, h.api.command), 1, "no telemetry read while restart owns the queue")
+    eq(countCommand(h, h.rx.command), 1, "no receiver read while restart owns the queue")
+  end
   acceptReboot(h, eq)
   local result = expectOutcome(h, "done", true, eq)
   eq(result.rebootProven, true, "the RTC reset proves the restart")
-  eq(h.session.telemetry_config ~= h.originalConfig, true, "EEPROM success replaces session copy")
-  equalTable(h.session.telemetry_config, h.expectedConfig, eq, "session holds written values")
-  equalTable(h.session.rx_config, h.initialRx, eq, "save preserves receiver config")
+  eq(h.session.telemetry_config, nil, "restart retires the prior session record")
+  eq(h.session.telemetryConfigRecord, nil, "ELRS source stays invalid until fresh accepted read")
+  equalTable(h.session.rx_config, h.initialRx, eq, "save preserves receiver configuration")
+  eq(#h.queue.entries, 8, "active save queues no page read")
   if h.closed then
     eq(h.ui.runtime, nil, "late success does not recreate closed runtime")
     eq(h.ui.telemetryBuffer, nil, "late success does not restore closed page buffer")
+    expectNoReadback(h, eq)
   else
-    eq(h.page.hasUnsavedChanges(), false, "EEPROM reply clears dirty")
-    equalTable(h.ui.telemetryBuffer, h.expected, eq, "page keeps written buffer")
+    eq(h.page.canSave(), false, "restart requires fresh read before another save")
+    h.page.wakeup(h.ctx)
+    local first = assert(h.queue.entries[9], "post-restart telemetry read missing")
+    eq(first.command, h.api.command, "post-restart telemetry read")
+    local refreshed = copyBuffer(h.expected)
+    refreshed[7], refreshed[52] = 1, 254
+    answer(h, first, refreshed)
+    h.page.wakeup(h.ctx)
+    local nextRead = assert(h.queue.entries[10], "post-restart receiver read missing")
+    eq(nextRead.command, h.rx.command, "post-restart receiver read")
+    answer(h, nextRead, h.rx.simulatorResponse)
+    eq(h.page.canSave(), true, "new accepted record permits save")
+    equalTable(h.ui.telemetryBuffer, refreshed, eq, "page accepts actual new raw fields after restart")
+    equalTable(h.session.telemetry_config, h.api.parse(refreshed), eq, "fresh session values")
     eq(h.ui.config[3], false, "page retains disabled sensor")
     eq(h.ui.config[8], true, "page retains enabled sensor")
-    -- onDone requests a rebuild, but this page deliberately retains the saved values.
     h.ctx.children = {}
     h.page.build(h.ctx)
-    eq(h.ui.runtime.readPending, false, "successful rebuild starts no read")
-    eq(h.page.hasUnsavedChanges(), false, "successful rebuild stays clean")
+    eq(h.ui.runtime.readPending, false, "successful redraw adds no more reads")
+    eq(h.page.hasUnsavedChanges(), false, "fresh read stays clean")
+    eq(#h.queue.entries, 10, "exactly one accepted read pair after restart")
   end
   eq(countCommand(h, h.api.writeCommand), 1, "exactly one telemetry write")
   eq(countCommand(h, h.eeprom.command), 1, "exactly one EEPROM write")
-  eq(#h.queue.entries, 8, "success queues nothing after the restart's checks")
+  eq(countCommand(h, h.rx.writeCommand), 0, "save does not write receiver config")
   eq(#h.reports, 0, "success uses pipeline outcome rather than reportSave")
-  expectNoReadback(h, eq)
 end
 
 local function refuse(h, index, command, step, eq)
@@ -352,6 +387,92 @@ for _, scenario in ipairs(scenarios) do
     scenario[2](h, eq)
   end)
   eq(ok, true, "scenario completed" .. (ok and "" or ": " .. tostring(err)))
+end
+
+-- Stop every instruction of the page's actual final record publication, including
+-- construction of the accepted ELRS raw source. A dispatcher replay finishes it.
+local function execute(fn, cut)
+  local count = 0
+  local ok, err = pcall(function()
+    debug.sethook(function()
+      count = count + 1
+      if count == cut then debug.sethook(); error("CPU limit", 0) end
+    end, "", 1)
+    fn(); debug.sethook()
+  end)
+  debug.sethook()
+  return ok, err, count
+end
+local function finalRead()
+  local h = newPage()
+  h.page.wakeup(h.ctx)
+  local first = assert(h.queue.entries[1])
+  first.processReply(first, h.api.simulatorResponse)
+  h.page.wakeup(h.ctx)
+  return h, assert(h.queue.entries[2])
+end
+local function complete(h, msg)
+  local record = h.session.telemetryConfigRecord
+  return h.page.canSave() and h.state.acceptedMessage == msg and record ~= nil
+    and record.parsed == h.session.telemetry_config and record.buffer == h.session.telemetryConfigBuffer
+    and record.config == h.session.crsfTelemetryConfig and record.readIdentity.link == h.state.link
+    and h.session.rx_config.serialrx_provider == h.rx.simulatorResponse[1]
+end
+do local h, msg = finalRead() msg.processReply(msg, h.rx.simulatorResponse) end -- every file has been compiled once
+local control, final = finalRead()
+local ok, _, count = execute(function() final.processReply(final, control.rx.simulatorResponse) end)
+equal(ok and complete(control, final), true, "telemetry complete publication positive control")
+local stopped, unsafe, replayFailed = 0, 0, 0
+for cut = 1, count do
+  local h, msg = finalRead()
+  local delivered, err = execute(function() msg.processReply(msg, h.rx.simulatorResponse) end, cut)
+  if not delivered and err == "CPU limit" then
+    stopped = stopped + 1
+    if h.page.canSave() and not complete(h, msg) then unsafe = unsafe + 1 end
+    local replayed = pcall(msg.processReply, msg, h.rx.simulatorResponse)
+    if not replayed or not complete(h, msg) then replayFailed = replayFailed + 1 end
+  end
+end
+equal(stopped, count, "telemetry every final-read instruction reached")
+equal(unsafe, 0, "telemetry never exposes a partially accepted save")
+equal(replayFailed, 0, "telemetry every stopped final read replays")
+print("Telemetry final accepted-record sweep: " .. stopped .. " stops")
+
+-- Between the two accepted reads the real queue admission may stop either
+-- before or after enqueueing. Only the next fully admitted message can send.
+for _, stage in ipairs({ 1, 2 }) do
+  for _, afterAppend in ipairs({ false, true }) do
+    local h = newPage()
+    -- The second record is asked for as the first one's reply is handled.
+    local admit = function() h.page.wakeup(h.ctx) end
+    if stage == 2 then
+      h.page.wakeup(h.ctx)
+      local first = h.queue.entries[1]
+      admit = function() first.processReply(first, h.api.simulatorResponse) end
+    end
+    local add = h.queue.add
+    h.queue.add = function(self, message)
+      if afterAppend then add(self, message) end
+      error("CPU limit", 0)
+    end
+    local ok = pcall(admit)
+    equal(ok, false, "telemetry actual stopped admission " .. stage .. " " .. tostring(afterAppend))
+    h.queue.add = add
+    h.page.wakeup(h.ctx)
+    local permitted = {}
+    for index = stage, #h.queue.entries do
+      local msg = h.queue.entries[index]
+      if msg.sendIf(msg) then permitted[#permitted + 1] = msg end
+    end
+    equal(#permitted, 1, "telemetry exactly one recoverable admission")
+    if stage == 1 then
+      permitted[1].processReply(permitted[1], h.api.simulatorResponse)
+      h.page.wakeup(h.ctx)
+      permitted[1] = h.queue.entries[#h.queue.entries]
+    end
+    permitted[1].processReply(permitted[1], h.rx.simulatorResponse)
+    equal(complete(h, permitted[1]), true, "telemetry recovered admission publishes full record")
+  end
 end
 
 print("Telemetry page saves: " .. checks .. " checks, " .. failures .. " failures")

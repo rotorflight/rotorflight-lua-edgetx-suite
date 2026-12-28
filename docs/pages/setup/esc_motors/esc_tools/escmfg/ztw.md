@@ -18,6 +18,10 @@ is not shown.
 Lit only while the flight controller reports this ESC telemetry protocol. Read-only while
 the model is armed.
 
+Save requests a fresh flight-controller UID before sending the ESC parameter block. A changed
+or unanswered known UID refuses the write. A controller that has never identified itself may
+continue only on its original uninterrupted connection. Reload or reopen the page to try again.
+
 ## Settings
 
 Option names are shown in the radio's language; maker abbreviations such as CW/CCW and BEC remain in English as in the maker's software.

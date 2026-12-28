@@ -53,7 +53,7 @@ local function newPage(session)
     getMode = function() return 0 end,
     isRunning = function() return false end,
     getStatusText = function() return "idle" end,
-    cancel = function() end, start = function() end, wakeup = function() end, reset = function() end,
+    cancel = function() end, start = function() end, wakeup = function() end, reset = function() end, setOwner = function() end,
   }
   local modules = {
     ["lib/armed.lua"] = { isArmed = function() return false end, isUncertain = function() return false end },
@@ -79,7 +79,7 @@ local function newPage(session)
   end
   getTime = function() return 0 end
   SMLSIZE, RIGHT = 0, 0
-  local page = assert(loadfile(pageDir .. "/page.lua"))()
+  local page = assert(loadfile("bin/settings_core/page_host.lua"))()(assert(loadfile(pageDir .. "/page.lua"))())
   return page, dialogs
 end
 
