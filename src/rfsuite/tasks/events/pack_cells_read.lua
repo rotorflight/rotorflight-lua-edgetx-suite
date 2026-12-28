@@ -90,7 +90,7 @@ function M.wakeup(now, queue, loadApi)
   end
 
   serial = serial + 1
-  local id = serial
+  local id, packOffSeen = serial, _G.rfsuite.session.packOffSeen
   pending = id
   pendingUntil = now + PENDING_LIMIT_SECONDS
   emit("debug", "asking the flight controller for its cell count")
@@ -106,7 +106,7 @@ function M.wakeup(now, queue, loadApi)
       if pending ~= id or currentProfile() ~= askedProfile then return end
       local data = Api.parse(buf)
       local session = _G.rfsuite.session
-      if not session.boardCellsWanted then
+      if not session.boardCellsWanted or session.packOffSeen ~= packOffSeen then
         -- The pack it was asked for has been taken off meanwhile, or the count is known otherwise. The next one is
         -- asked for without a pause.
         emit("debug", "cell count reply not wanted any more")

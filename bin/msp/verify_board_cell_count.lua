@@ -577,9 +577,86 @@ do
   check(#tries >= before + 2, "the next pack within ten seconds: loaded anew (control)", #tries - before)
   utils.loadScriptUncached = real
 end
+-- A dashboard that is new in flight, its first readings a moment without a pack and an arm sensor that says "disarmed" while
+-- the MSP runtime still says armed: that reading is refused, and the count stays.
+for _, at in ipairs({ 1, 6 }) do -- the passes on which the telemetry is read
+  newWorld({ max = 420 })
+  local widget = newWidget()
+  w.cv = 6 * 370
+  passes(400, widget, false)
+  passes(60, widget, true)
+  local known = _G.rfsuite.session.boardCells
+  widget = newWidget()
+  local msp, still = _G.rfsuite.require("tasks/msp/runtime.lua").getState(), false
+  for i = 1, 10 do
+    w.cv = i == at and 290 or 6 * 370
+    pass(widget, i ~= at)
+    if i == at then still = msp.lastArmed == true end
+  end
+  passes(60, widget, true)
+  check(known == 6 and still, "new in flight, pass " .. at .. ": the runtime still says armed (control)", tostring(known) .. ", " .. tostring(still))
+  check(widget.state.batteryCellCount == 6 and widget.state.batteryCellSource == "board", "new in flight, pass " .. at .. ": the count stays",
+    tostring(widget.state.batteryCellCount) .. " from " .. tostring(widget.state.batteryCellSource))
+end
+-- What is remembered of such a pass waits for an arm reading that is taken: one without any decides nothing, one in flight
+-- forgets it.
+do
+  newWorld({})
+  local PackCells, session = _G.rfsuite.require("lib/pack_cells.lua"), _G.rfsuite.session
+  session.battery_config = { batteryCellCount = 0, vbatmaxcellvoltage = 420 }
+  session.batteryConfig = session.battery_config
+  local function pack(volts, armed, unsure) PackCells.resolve(nil, volts, 6, "board", armed, unsure) return session.boardCells end
+  session.boardCells = 6
+  check(pack(0, false, true) == 6 and pack(22.2, false, nil) == 6, "remembered: a pass without an arm reading decides nothing", session.boardCells)
+  check(pack(22.2, true, false) == 6 and pack(22.2, false, false) == 6, "remembered: in flight it was a gap, also for the landing behind it", session.boardCells)
+  pack(0, false, true)
+  check(pack(22.2, false, false) == nil, "remembered: disarmed, it was the pack", session.boardCells)
+end
+do
+  -- And it goes with the link it was seen on. On the next one the arm sensor answers only behind the count: the count stays.
+  newWorld({ max = 420 })
+  local widget = newWidget()
+  w.cv = 6 * 370
+  passes(400, widget, false)
+  passes(60, widget, nil)
+  w.forget()
+  Stubs.sensors["ARM"] = nil
+  local session, push = _G.rfsuite.session, Stubs.pushFrame
+  session.packOffUnsure = true
+  Stubs.pushFrame = function(frameType, data)
+    if frameType == 0x88 then data = { data[1], data[2], data[3], data[4], data[5], data[6], data[7] } end
+    return push(frameType, data)
+  end
+  passes(400, widget, false)
+  local read, asked = _G.rfsuite.session.boardCells, #w.asked
+  Stubs.pushFrame = push
+  passes(60, widget, false)
+  check(read == 6, "remembered: the next link has its count before an arm reading (control)", read)
+  check(_G.rfsuite.session.boardCells == 6 and #w.asked == asked, "remembered: not on the next link",
+    tostring(_G.rfsuite.session.boardCells) .. ", asked " .. #w.asked - asked .. " times more")
+end
+-- The same refused reading at a landing, and the pack is taken off on just that pass: the next one is counted anew.
+do
+  newWorld({ max = 420 })
+  local widget = newWidget()
+  w.cv = 6 * 370
+  passes(400, widget, false)
+  passes(60, widget, true)
+  widget = newWidget()
+  w.cv, w.count = 0, 0
+  pass(widget, false)
+  local still = _G.rfsuite.require("tasks/msp/runtime.lua").getState().lastArmed == true
+  check(still and _G.rfsuite.session.boardCells == 6, "a pack off with a refused reading: nothing is given up yet (control)",
+    tostring(still) .. ", " .. tostring(_G.rfsuite.session.boardCells))
+  w.cv = 7 * 373
+  passes(400, widget, false)
+  check(widget.state.batteryCellCount == 7 and widget.state.batteryCellSource == "board", "a pack off with a refused reading, then landed: the next pack is counted",
+    tostring(widget.state.batteryCellCount) .. " from " .. tostring(widget.state.batteryCellSource))
+end
 -- An answer that comes after its pack was taken off, or after another battery profile was chosen, is no count, and the
 -- next request goes out at once.
-for _, case in ipairs({ { "wanted (control)" }, { "of a pack taken off", unwanted = true }, { "of the last battery profile", profile = 2 } }) do
+for _, case in ipairs({ { "wanted (control)" }, { "of a pack taken off", unwanted = true },
+    { "of a pack taken off, the next one already on", swapped = true }, { "of the last battery profile", profile = 2 } }) do
   newWorld({})
   passes(5, newWidget(), false)
   local Read = assert(loadfile(ROOT .. "/src/rfsuite/tasks/events/pack_cells_read.lua"))()
@@ -603,9 +680,15 @@ for _, case in ipairs({ { "wanted (control)" }, { "of a pack taken off", unwante
     if #sent > before and #sent < 6 then sent[#sent].errorHandler(sent[#sent], "timeout") end
   end
   if case.unwanted then session.boardCellsWanted = nil end
+  if case.swapped then
+    local PackCells = _G.rfsuite.require("lib/pack_cells.lua")
+    PackCells.resolve(nil, 0, 6, "voltage", false)
+    PackCells.resolve(nil, 25.8, 6, "voltage", false)
+    check(session.boardCellsWanted ~= nil, "an answer " .. case[1] .. ": its count is wanted (control)", session.boardCellsWanted)
+  end
   if case.profile then session.battery_config.cellsProfile, session.boardCellsWanted = case.profile, 26.1 end
   answer(sent[#sent], 7, 1)
-  local other = case.unwanted or case.profile
+  local other = case.unwanted or case.swapped or case.profile
   check(#sent == 6 and session.boardCells == (not other and 7 or nil), "an answer " .. case[1], session.boardCells)
   if other then
     session.boardCellsWanted = session.boardCellsWanted or true
