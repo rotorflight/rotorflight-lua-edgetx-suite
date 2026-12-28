@@ -683,7 +683,7 @@ for _, case in ipairs({ "no motor test", "a test that goes on", "a test cancelle
       if ctl.error or (ctl.motorHold ~= nil) ~= (case == "a test that goes on") then bad = bad + 1 said = said or ctl.error or ctl.message end
     else
       go(260)
-      if not ctl.error or not ctl.error:find("^status:") then bad = bad + 1 said = said or "no failure" end
+      if not ctl.error or not string.find(ctl.error, "^status:") then bad = bad + 1 said = said or "no failure" end
     end
     held = {}
     rest()
@@ -846,7 +846,7 @@ do
     fc.blocked = false
     go(30)
     ctl.release, w.queue.add = release, nil
-    if ctl.error and ctl.error:find("lock lost", 1, true) and count then failed = failed + 1 end
+    if ctl.error and string.find(ctl.error, "lock lost", 1, true) and count then failed = failed + 1 end
     for i = (count or #fc.arrived) + 1, #fc.arrived do if fc.arrived[i].value ~= 0 then after = after + 1 break end end
     ctl.locked = true
     fc.blocked = true
