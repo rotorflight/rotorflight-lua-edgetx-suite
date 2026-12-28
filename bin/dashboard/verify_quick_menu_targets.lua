@@ -287,6 +287,41 @@ local function pageCases()
   c = build()
   same(c[1].value .. " " .. c[2].value, "tools flight_log", "opened again, the saved places")
   same(page.hasUnsavedChanges(), false, "opened again, nothing to save")
+
+  -- Opened from the dashboard, the instruction limit can stop the page's first call anywhere while it lays the pages
+  -- out; the frame catches that and builds the page all the same. What is stored must show, not the default menu.
+  local pageLoad, armedAt, counted, stopped = _G.loadScript, nil, 0, 0
+  _G.loadScript = function(path, mode)
+    if armedAt ~= nil and string.sub(path, -16) == "menu_targets.lua" then
+      debug.sethook(function()
+        counted = counted + 1
+        if counted == armedAt then
+          debug.sethook()
+          stopped = stopped + 1
+          error("CPU limit", 0)
+        end
+      end, "", 1)
+    end
+    return pageLoad(path, mode)
+  end
+  local wrong, first = 0, nil
+  repeat
+    local before = stopped
+    page = assert(pageLoad(SRC .. "app/pages/settings/dashboard/quick_menu/page.lua"))()
+    prefs.dashboard.quick_menu = GOVERNOR
+    armedAt, counted = (armedAt or 0) + 1, 0
+    pcall(function() page.getHeaderActions() debug.sethook() end)
+    debug.sethook()
+    local at = armedAt
+    armedAt = nil
+    local ok, rows = pcall(build)
+    if not ok or #rows ~= 7 or rows[2].value ~= GOVERNOR or not has(rows[2].options, "flight_tuning_rates_page") then
+      wrong, first = wrong + 1, first or at
+    end
+    armedAt = at
+  until stopped == before
+  check(stopped > 100, "the page's first call was stopped at each instruction", stopped)
+  same(wrong, 0, "stopped while it lays the pages out, the page still shows what is stored (first at " .. tostring(first) .. ")")
   _G.loadScript = realLoad
 end
 
@@ -349,7 +384,9 @@ local MUTANTS = {
   { file = "widgets/dashboard/views.lua", from = "id ~= nil and TOOL_LANDINGS[id] == nil", to = "nil" },
   { file = "widgets/dashboard/fullscreen_menu.lua", from = "out[#out+1] = M.entry(widget, item.id)", to = "out[#out+1] = BUILD[item.id] and M.entry(widget, item.id) or nil" },
   { file = "app/pages/settings/dashboard/quick_menu/page.lua", from = "if not used[ids[i]] then", to = "if true then" },
-  { file = "app/pages/settings/dashboard/quick_menu/page.lua", from = "if targetById[id] == nil then", to = "if true then" },
+  { file = "app/pages/settings/dashboard/quick_menu/page.lua", from = "if byId[id] == nil then", to = "if true then" },
+  { file = "app/pages/settings/dashboard/quick_menu/page.lua", from = "local byId, byArea = {}, { [ACTIONS] = {} }",
+    to = "local byId, byArea = {}, { [ACTIONS] = {} } targetById, idsByArea, Targets = byId, byArea, targets" },
   { file = "app/pages/settings/dashboard/quick_menu/page.lua", from = "{ helpText = entryHelp, comboW = comboW }", to = "{ helpText = entryHelp }" },
 }
 local missed = 0

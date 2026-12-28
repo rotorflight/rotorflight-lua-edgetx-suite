@@ -61,15 +61,15 @@ local function ensureDeps()
     Order = loadModule("widgets/dashboard/quick_menu_order.lua")
   end
   if not Targets then
-    Targets = loadModule("widgets/dashboard/menu_targets.lua")
-    targetById, idsByArea = {}, { [ACTIONS] = {} }
-    for i = 1, #Targets.pages do
-      local page = Targets.pages[i]
-      targetById[page.id] = page
-      local ids = idsByArea[page.area]
+    local targets = loadModule("widgets/dashboard/menu_targets.lua")
+    local byId, byArea = {}, { [ACTIONS] = {} }
+    for i = 1, #targets.pages do
+      local page = targets.pages[i]
+      byId[page.id] = page
+      local ids = byArea[page.area]
       if ids == nil then
         ids = {}
-        idsByArea[page.area] = ids
+        byArea[page.area] = ids
       end
       ids[#ids + 1] = page.id
     end
@@ -77,8 +77,11 @@ local function ensureDeps()
     -- area its page is in.
     for i = 1, #Order.OFFERED do
       local id = Order.OFFERED[i]
-      if targetById[id] == nil then idsByArea[ACTIONS][#idsByArea[ACTIONS] + 1] = id end
+      if byId[id] == nil then byArea[ACTIONS][#byArea[ACTIONS] + 1] = id end
     end
+    -- `Targets` last: stopped at the instruction limit before it, all of this is made again.
+    targetById, idsByArea = byId, byArea
+    Targets = targets
   end
   if not ui.runtime then
     ui.runtime = Common.createFormRuntime(ui)
