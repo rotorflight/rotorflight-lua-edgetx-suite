@@ -898,7 +898,7 @@ end
 -- asked for then, and the notice says that it was not confirmed. A stopped pass can come here late: the store is
 -- dated by the queue, as its answer arrived.
 local function afterCommit(msg, givenUp)
-  S.run.savedAt = msg.answeredAt
+  S.run.savedAt = msg.answeredAt or nowSeconds()
   S.run.saved = true
   if S.run.dismissRequested == true then S.run.dismissed = true end
   changed()
@@ -1711,7 +1711,7 @@ function M.cancelBackground(ticket)
   if sent and msg.isWrite and not commit then run.sentAny = true end
   -- The queue may already possess the EEPROM acknowledgement even though
   -- its callback was stopped. Preserve the observed board outcome.
-  if commit and msg.buf then run.saved, run.savedAt = true, msg.answeredAt end
+  if commit and msg.buf then run.saved, run.savedAt = true, msg.answeredAt or nowSeconds() end
   finish("failed", { reason = "cancelled", commitSent = commit and (sent or msg.buf ~= nil) or nil })
   return true
 end

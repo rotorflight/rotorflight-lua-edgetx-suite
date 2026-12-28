@@ -215,6 +215,29 @@ for _, leave in ipairs({ false, true }) do
     check((late > 5) == (string.find(got("A", from, SENT), "68", 1, true) == nil), name .. "a restart only in time", late .. ": " .. got("A", from, SENT))
   end
 end
+-- Answered, stopped, and answered again on a later attempt: the first answer dates the store.
+do
+  local task = readyElrs(false)
+  local from = w.cycle
+  sync(task)
+  local shared = _G.rfsuite.tasks.savePipeline
+  assert(run(600, function() return shared.run ~= nil and shared.run.phase == "commit" and shared.run.waitsFor ~= nil end), "no commit")
+  local msg = shared.run.waitsFor
+  local real, first, again = msg.processReply, nil, nil
+  msg.processReply = function(...)
+    if first then again = true return real(...) end
+    first = _G.getTime() / 100
+    w.mute[EEPROM] = true
+    error("CPU limit", 0)
+  end
+  assert(run(200, function() return first ~= nil end), "no answer")
+  run(200, function() return _G.getTime() / 100 - first > 3 end)
+  w.mute[EEPROM] = nil
+  holdOwed(function(owed)
+    check(again == true and math.abs(owed.at - first) < 0.2 and _G.getTime() / 100 - first > 3,
+      "ELRS -> RF, answered twice: dated by the first answer", _G.getTime() / 100 - owed.at)
+  end)
+end
 -- The page is left as soon as the write is stored.
 do
   local task = readyElrs(false)
