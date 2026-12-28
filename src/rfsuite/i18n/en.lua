@@ -1490,7 +1490,6 @@ return {
         help_scale_positive = "Scaling on the positive side; typically 500 for 1520 us servos and 250 for 760 us servos.",
         help_rate = "PWM update rate; 50 Hz for analog servos, typically 100 to 560 Hz for digital ones. Check the servo's data sheet. Changing it restarts the flight controller on Save; the servos can move then.",
         rate_restart_confirm = "The rate counts only after a restart: Save restarts the flight controller. The servos can move then. Save now?",
-        rate_restart_unsaid = "Not saved: the question about the restart did not come up. Press Save again.",
         help_speed = "Limits the servo speed: the time in ms for 60 degrees of rotation; 0 means no limit.",
         help_reverse = "Reverse the servo when it moves the wrong way.",
         help_geometry = "Corrects the rotational geometry at the ends of travel; do not use it with linear servos.",

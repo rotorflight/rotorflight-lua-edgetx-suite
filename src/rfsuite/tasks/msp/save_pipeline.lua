@@ -487,7 +487,7 @@ settle = function()
   end
   -- Noted before the run is let go, so that no stopped pass loses it.
   if run.background and desc.restartBehind == true and result.saved == true and S.owedRestart == nil then
-    S.owedRestart = { result = result, armed = armedChanges(), at = nowSeconds() }
+    S.owedRestart = { result = result, armed = armedChanges(), at = run.savedAt or run.phaseStart.at }
   end
   S.run = nil
   -- The notice is written above; the redraw it asks for comes after the run is let go, as the log line does.
@@ -897,6 +897,7 @@ end
 --- The settings are stored. `givenUp`: that is only found out as the queue gives the commit up; the restart is not
 -- asked for then, and the notice says that it was not confirmed.
 local function afterCommit(givenUp)
+  S.run.savedAt = S.run.savedAt or nowSeconds()
   S.run.saved = true
   if S.run.dismissRequested == true then S.run.dismissed = true end
   changed()

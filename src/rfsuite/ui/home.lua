@@ -2456,13 +2456,14 @@ end
 -- question in place of the generic one, and may require it where the preference would switch the
 -- generic one off. The page supplies the words only: when the write happens stays here, so the
 -- re-checks at dispatch below still stand between the answer and the flight controller.
--- Returns { title, message, always } or nil.
+-- Returns { title, message, always } or nil. A page whose answer is not known, stopped by the instruction limit for
+-- example, may have had a question that has to be asked: `unknown`, and nothing is written (see the press of Save).
 local function getPageSaveConfirm(page)
   if type(page) ~= "table" or type(page.getSaveConfirm) ~= "function" then return nil end
   local ok, confirm = pcall(page.getSaveConfirm, { i18n = state.i18n })
   if not ok then
     reportHookCrash("activePage.getSaveConfirm", state.activePageMenuId, confirm)
-    return nil
+    return { always = true, unknown = true }
   end
   if type(confirm) ~= "table" then return nil end
   return confirm
@@ -2615,6 +2616,14 @@ local function onSave(fromLeavePrompt, onSaved)
     local armedUnknown = armedStateIsUncertain()
     local pageConfirm = getPageSaveConfirm(page)
     local confirmRequired = pageConfirm ~= nil and pageConfirm.always == true
+    if confirmRequired and pageConfirm.unknown then
+      reportSaveOutcome({
+        ok = false,
+        title = SAVE_TEXT.failed_title,
+        message = SAVE_TEXT.confirm_required
+      })
+      return
+    end
     if (savePref == true or armedUnknown or confirmRequired) and lvgl then
       local function tr(key, fallback)
         if state and state.i18n and type(state.i18n.t) == "function" then

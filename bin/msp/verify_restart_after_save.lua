@@ -176,6 +176,18 @@ do
   run(200)
   check(got("A", from, SENT) == "74 250" and toldUnseen(), "ELRS -> RF, too late: no restart, and told", got("A", from, SENT))
 end
+-- The store is acknowledged, and the pass is stopped before the run settles: the time counts from the store.
+do
+  local task = readyElrs(false)
+  local from = w.cycle
+  sync(task)
+  local shared = _G.rfsuite.tasks.savePipeline
+  assert(run(600, function() return shared.run ~= nil and shared.run.phase == "commit" end), "no commit")
+  shared.run.savedAt = 0
+  holdOwed(function(owed) check(owed.at == 0, "ELRS -> RF: the time counts from the store, not from the settling", owed.at) end)
+  run(60)
+  check(got("A", from, SENT) == "74 250" and toldUnseen(), "ELRS -> RF, settled late: no restart, and told", got("A", from, SENT))
+end
 -- The page is left as soon as the write is stored.
 do
   local task = readyElrs(false)
@@ -227,7 +239,9 @@ do
   w.confirm = nil
   save()
   run(60)
-  check(w.confirm == nil and got("A", from, SENT) == "", "servo question: stopped, nothing is saved without it", got("A", from, SENT))
+  local outcome = w.state.saveOutcome
+  check(w.confirm == nil and got("A", from, SENT) == "" and outcome ~= nil and string.find(tostring(outcome.message), "confirm_required", 1, true) ~= nil,
+    "servo question: stopped, nothing is saved without it, and told", got("A", from, SENT) .. " / " .. tostring(outcome and outcome.message))
   w.page.getSaveConfirm = real
   w.state.saveOutcome = nil
   local sent, result, asked = saved(ui)

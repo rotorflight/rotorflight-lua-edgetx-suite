@@ -1490,7 +1490,6 @@ return {
         help_scale_positive = "Skalierung auf der positiven Seite; meist 500 für 1520-us-Servos und 250 für 760-us-Servos.",
         help_rate = "PWM-Frequenz; 50 Hz für analoge Servos, meist 100 bis 560 Hz für digitale. Datenblatt des Servos prüfen. Eine Änderung startet den Flugcontroller beim Speichern neu; die Servos können sich dabei bewegen.",
         rate_restart_confirm = "Die Frequenz gilt erst nach einem Neustart: Speichern startet den Flugcontroller neu. Die Servos können sich dabei bewegen. Jetzt speichern?",
-        rate_restart_unsaid = "Nicht gespeichert: Die Frage zum Neustart kam nicht. Speichern noch einmal drücken.",
         help_speed = "Begrenzt die Servogeschwindigkeit: die Zeit in ms für 60 Grad Drehung; 0 heißt keine Grenze.",
         help_reverse = "Das Servo umkehren, wenn es sich in die falsche Richtung bewegt.",
         help_geometry = "Korrigiert die Drehgeometrie an den Enden des Wegs; nicht mit Linearservos verwenden.",
