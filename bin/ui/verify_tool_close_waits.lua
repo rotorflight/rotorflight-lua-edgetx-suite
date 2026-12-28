@@ -67,6 +67,8 @@ local SAVE = { [43] = true, [171] = true, [11] = true, [37] = true, [91] = true,
 -- 99 blocks the model from arming and lets it go again, and byte 20 of the status (101) says which.
 local sent, page, blocked, stays
 local nameless -- the flight controller gives no id
+local timed -- its firmware lets an override end by itself: it refuses the question with a short time, and takes a time with an ON
+local refused, renewed
 local function openPage(id)
   Stubs.clearCard()
   Stubs.install(".")
@@ -77,12 +79,16 @@ local function openPage(id)
   Stubs.installTool()
   held, delay, waiting, now, silent, armed, frame, ended, confirm, sent = {}, 0, {}, 0, false, false, 0, false, nil, {}
   blocked, stays = false, false
+  refused, renewed = nil, 0
   _G.playFile, _G.playNumber, _G.playHaptic = function() end, function() end, function() end
   Stubs.sensors["RQly"], Stubs.sensors["1RSS"] = 100, -60
   _G.getSourceValue = function(name) return Stubs.sensors[name], Stubs.sensors[name] ~= nil end
   FC.dynamicReply = function(cmd, data)
     if cmd == 160 and nameless then return {} end
-    if cmd == OVERRIDE and #data == 3 then held[data[1]] = data[2] + data[3] * 256 ~= RELEASE or nil end
+    refused = cmd == OVERRIDE and #data == 4 and timed or nil
+    if refused then return {} end
+    if cmd == OVERRIDE and #data == 5 and timed then renewed = renewed + 1 end
+    if cmd == OVERRIDE and (#data == 3 or #data == 5 and timed) then held[data[1]] = data[2] + data[3] * 256 ~= RELEASE or nil end
     if SAVE[cmd] then sent[#sent + 1] = cmd end
     if READ_BACK[cmd] then FC.replies[READ_BACK[cmd]] = { table.unpack(data) } end
     if cmd == 68 then silent = true end
@@ -98,6 +104,7 @@ local function openPage(id)
     return FC.replies[cmd]
   end
   Stubs.pushFrame = function(command, f)
+    if refused and command == 0x7B then f[3], refused = f[3] | 0x80, nil end
     if command ~= 0x7B or delay == 0 then return push(command, f) end
     waiting[#waiting + 1] = { at = now + delay, frame = f }
   end
@@ -140,28 +147,53 @@ local function shown(text)
   return found
 end
 
--- Out of the tool as the pilot goes: Back until it closes, a press every 0.4 s.
+-- Presses the button of that text on the screen.
+local function button(text)
+  local found
+  local function look(node)
+    if type(node) ~= "table" or found then return end
+    if node.text == text and type(node.press) == "function" then found = node return end
+    for _, child in pairs(node) do look(child) end
+  end
+  look(Stubs.lvgl.trees[#Stubs.lvgl.trees])
+  if found then found.press() end
+  return found ~= nil
+end
+
+-- Out of the tool as the pilot goes: Back until it closes, a press every 0.4 s, and Discard where it asks.
+local asked
 local function leave()
+  asked = 0
   local presses = 0
   while not state.isClosing and presses < 10 do
     presses = presses + 1
     state.lastBackTick = 0
     find(home.run, "onBack")(false)
-    if state.leavePromptVisible then find(home.run, "leavePromptDiscard")() end
+    if state.leavePromptVisible then
+      run(2)
+      assert(button("Discard") or button("@i18n(app.save.leave_discard)@"), "no Discard on the screen")
+      asked = asked + 1
+    end
     if not state.isClosing then run(4) end
   end
   return presses
 end
 
-for _, wait in ipairs({ 0, 1, 2, 5 }) do
-  local on = live()
-  delay = wait
-  check(leave() > 1, "answers after " .. wait / 10 .. " s: Back leads over the menus (control)")
-  local took = run(400, function() return ended end)
-  local label = "answers after " .. wait / 10 .. " s"
-  check(on and ended, label .. ": on, and the tool ends (control)", took)
-  check(heldNames() == "", label .. ": every input is let go by then", heldNames())
+for _, ends in ipairs({ false, true }) do
+  for _, wait in ipairs({ 0, 1, 2, 5 }) do
+    timed = ends
+    local on = live()
+    delay = wait
+    local label = "answers after " .. wait / 10 .. " s" .. (ends and ", an override that ends by itself" or "")
+    check(leave() > 1 and asked == 1, label .. ": Back asks once and leads over the menus (control)", asked)
+    local said
+    local took = run(400, function() said = said or shown("Not everything reached the flight controller.") return ended end)
+    check(on and ended and (renewed > 4) == ends, label .. ": on, renewed only where it ends by itself, and the tool ends (control)", tostring(took) .. " " .. renewed)
+    check(heldNames() == "", label .. ": every input is let go by then", heldNames())
+    check(not said, label .. ": and nothing is said")
+  end
 end
+timed = false
 do
   local on = live()
   silent = true
