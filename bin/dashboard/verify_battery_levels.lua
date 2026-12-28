@@ -39,6 +39,7 @@ local BROKEN = { -- { what, file, from, to }
   { "the radio's old numbers handed on as they are stored", LIB, "return plainLow .. \"%\", plainCritical .. \"%\"", "return low, critical" },
   { "a chosen level stored without its sign", ROWS, 'common and value .. "%" or value', "common and tostring(value) or value" },
   { "red set above yellow", ROWS, "value = math.min(value, limit())", "value = value" },
+  { "an open red field with the figure it is turned to", ROWS, 'return math.min(value, limit()) .. " %"', 'return value .. " %"' },
   { "red shown as it is stored", ROWS, "math.min(own or ThemeApi.FUEL_CRITICAL, low())", "own or ThemeApi.FUEL_CRITICAL" },
   { "the page going on from more than it saved", PAGE, "  ui.config.battery_critical = critical\n", "" },
   { "the levels written by every save", PAGE, "local chosen = low ~= start.low or critical ~= start.critical", "local chosen = true" },
@@ -424,8 +425,11 @@ local function fields(children)
       local label = children[i - 1]
       out[#out + 1] = { node = c, label = label, shown = function() return c.display(c.get()) end, step = function(n) c.set(c.get() + n) end,
         type = function(text)
-          for i = 0, c.max do if c.display(i) == text then c.set(i) return end end
-          check(false, "the field offers " .. text)
+          -- By the figure, not by the text: red's text stops at the yellow level. A theme's field has one step before 0 %.
+          local percent = tonumber(string.match(text, "^(%d+) %%$"))
+          local i = percent and percent + c.max - 100 or 0
+          check(percent ~= nil or c.display(i) == text, "the field offers " .. text, c.display(i))
+          c.set(i)
         end }
     end
   end
@@ -472,11 +476,15 @@ do
   -- Red cannot be set above yellow, and shows the level it is drawn at while yellow passes below it.
   rows[2].type("90 %")
   check(rows[2].shown() == "60 %", "red set above yellow: at yellow", rows[2].shown())
+  -- The open field keeps the figure the pilot turned it to and asks only for its text.
+  check(rows[2].node.display(61) == "60 %", "turned past yellow while it is open: the field says yellow's level", rows[2].node.display(61))
+  check(rows[1].node.display(61) == "61 %", "control: yellow's own field says what it is turned to", rows[1].node.display(61))
   rows[1].type("80 %")
   check(rows[2].shown() == "60 %", "and it stays there when yellow goes up", rows[2].shown())
   rows[2].type("40 %")
   rows[1].type("10 %")
-  check(rows[2].shown() == "10 %", "yellow set below red: red with it", rows[2].shown())
+  check(rows[2].shown() == "10 %" and rows[2].node.get() == 10, "yellow set below red: red with it, the field's place and its text",
+    rows[2].shown() .. ", at " .. rows[2].node.get())
   rows[1].type("50 %")
   check(rows[2].shown() == "40 %", "yellow above it again: red where it was", rows[2].shown())
   rows[1].type("20 %")
