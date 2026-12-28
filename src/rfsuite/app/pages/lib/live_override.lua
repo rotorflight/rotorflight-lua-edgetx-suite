@@ -420,9 +420,14 @@ function Override:tick(values, send)
     if self.lastSentAt and now - self.lastSentAt < self.interval then return false end
   end
   if self.sent and sameFlat(self.sent, values) then return false end
-  if send(values, self.liveGuard) ~= true then return false end
-  self.sent = copyFlat(values)
+  -- Said before it is queued: a pass stopped behind that must not leave the value out of what leaving takes back.
+  local before = self.sentAny
   self.sentAny = true
+  if send(values, self.liveGuard) ~= true then
+    self.sentAny = before
+    return false
+  end
+  self.sent = copyFlat(values)
   self.lastSentAt = now
   log("trace", "live write queued (%s)", self.cadence)
   return true
