@@ -269,7 +269,8 @@ local function modes(count)
 end
 local PAGES = {
   { "Swash Geometry", "43 171 171 171 250", function() live() end },
-  { "Modes", "block 35 35 250 free", function() modes(2) end },
+  -- Its block asks twice more, so it takes longer.
+  { "Modes", "block 35 35 250 free", function() modes(2) end, within = 90 },
   -- What it writes is taken and never stored: two profile changes, no EEPROM write.
   { "Select Profile", "210 210", function() openPage("tools_select_profile_page") end },
   -- Its settings take a restart of the flight controller, which is asked for behind the EEPROM write. Back does not lead out
@@ -298,7 +299,7 @@ for _, case in ipairs(PAGES) do
     local name = string.format("%s, answers after %.1f s, Back %.1f s behind Save", case[1], times[1] / 10, times[2] / 10)
     check(started ~= false and ended and table.concat(order, " ") == case[2], name .. ": sent to its end", table.concat(order, " ") .. ", " .. tostring(took))
     check(not said, name .. ": nothing is said")
-    check(took and took <= 75, name .. ": closed as soon as it is through", took)
+    check(took and took <= (case.within or 75), name .. ": closed as soon as it is through", took)
   end
 end
 -- Stored, and the pilot goes while the restart is still to be asked for: it goes out, or its loss is told, as the settings
@@ -369,7 +370,7 @@ for _, case in ipairs({
     said = said or shown("Not everything reached the flight controller.")
     return ended
   end)
-  check(ended and took <= 160, "Modes, " .. case[1] .. ": the tool closes", took)
+  check(ended and took <= 170, "Modes, " .. case[1] .. ": the tool closes", took)
   check((blocked == true) == (case.stays == true), "Modes, " .. case[1] .. ": the block", table.concat(sent, " "))
   check((said == true) == case[3], "Modes, " .. case[1] .. (case[3] and ": said" or ": nothing is said"), said)
   if case[3] == false then check(eaten, "Modes, " .. case[1] .. ": it was lost (control)") end

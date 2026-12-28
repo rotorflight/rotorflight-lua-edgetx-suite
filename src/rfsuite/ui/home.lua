@@ -4679,9 +4679,10 @@ function M.run(event, touchState)
           state.closeReleaseSince = now
           state.closeReleaseCut = state.closeReleaseCut and "over" or "cut"
           if state.closeReleaseCut == "over" then logToFile("Closing waits no longer for it.") end
-          pcall(SavePipeline.cutShort)
-          -- Not everything of it is stored, and the block may stay: said while its release is still being tried.
-          if not state.closeSaidAt then M.sayNotSent(now) end
+          local _, cut = pcall(SavePipeline.cutShort)
+          -- Cut short, it is said at once, while the release is still being tried. One that was through already is told only
+          -- where the block may stay.
+          if (cut or state.closeReleaseCut == "over") and not state.closeSaidAt then M.sayNotSent(now) end
         end
         pcall(MspRuntime.tick)
         pcall(SavePipeline.wakeup)

@@ -1929,11 +1929,12 @@ function M.owesRelease()
   return S.run ~= nil and S.run.result == nil and S.run.release ~= nil
 end
 
---- End a save that takes too long for a closing tool. What it has set is taken back all the same.
+--- End a save that takes too long for a closing tool; true where there was one to end. What it has set is taken back all the same.
 function M.cutShort()
   if M.owesRelease() and not S.run.verdict then
     logf("warn", "cut short by the closing tool page=%s", tostring(S.run.desc.pageId))
     finish("failed")
+    return true
   end
 end
 
