@@ -811,5 +811,35 @@ do
   equal(payloads(queue.messages, 1, 4), boardWrite, "geometry: with the records read")
 end
 
+-- The instruction limit can stop the pass that sends the first live value, at any place in it. Once that write is queued, leaving
+-- has to put the record back, or the value only tried stays in the flight controller.
+do
+  local missed, queuedAndStopped = nil, 0
+  for limit = 1, 2000 do
+    local live = loadScript("/SCRIPTS/RFSUITE/core/app/pages/lib/live_override.lua")().new({ api = "mixer_override", on = 0, off = 2501 })
+    live.active, live.liveGuard, live.interval = true, function() return true end, 0
+    live:snapshot({ trim = 1 }, { trim = 1 })
+    local out = 0
+    local fired = false
+    local through = pcall(function()
+      debug.sethook(function() debug.sethook() fired = true error("CPU limit", 0) end, "", limit)
+      live:tick({ trim = 2 }, function() out = out + 1 return true end)
+      debug.sethook()
+    end)
+    debug.sethook()
+    local back = live:rollback(function() return true end)
+    if out == 1 and back == nil then missed = missed or limit end
+    if not fired then break end -- a stop inside a guarded call is taken there, and the pass goes on
+    if out == 1 and not through then queuedAndStopped = queuedAndStopped + 1 end
+  end
+  check(queuedAndStopped > 5, "a live write is queued and the pass stopped behind it (control)")
+  equal(missed, nil, "stopped behind the first live write: leaving still puts the record back, stopped after instruction")
+  local live = loadScript("/SCRIPTS/RFSUITE/core/app/pages/lib/live_override.lua")().new({ api = "mixer_override", on = 0, off = 2501 })
+  live.active, live.liveGuard, live.interval = true, function() return true end, 0
+  live:snapshot({ trim = 1 }, { trim = 1 })
+  live:tick({ trim = 2 }, function() return false end)
+  equal(live:rollback(function() return true end), nil, "a write the queue did not take leaves nothing to put back")
+end
+
 print(string.format("%d checks, %d failed", checks, failures))
 if failures > 0 then os.exit(1) end
