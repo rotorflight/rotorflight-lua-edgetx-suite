@@ -55,8 +55,9 @@ local function newPage(spec, start, unidentified)
   local controls = {
     STATIC_SECTION_H = 50,
     appendStaticSectionHeader = function() end,
-    appendComboSelect = function(_, _, _, _, _, _, current, set)
-      if not setter then setter = { set = set, value = current == 1 and 2 or 1 } end
+    appendComboSelect = function(_, _, _, _, label, _, current, set)
+      -- The logging mode: a value the flight controller uses at once, so its save sends no restart.
+      if not setter and label == "Logging mode" then setter = { set = set, value = current == 1 and 2 or 1 } end
       return 40
     end,
     appendRadioSwitch = function(_, _, _, _, _, get, set)
@@ -260,7 +261,7 @@ for _, spec in ipairs(specs) do
     local h = prepare(spec); local editor = h.editor(); edit(h)
     local payload = text(apis[80].buildWritePayload(h.ui.cfg))
     local expected = assert(apis[80].parse(initial[80]))
-    if spec.name == "configuration" then expected.device = 2 else expected.fields = expected.fields ~ 1 end
+    if spec.name == "configuration" then expected.mode = 2 else expected.fields = expected.fields ~ 1 end
     eq(payload, text(apis[80].buildWritePayload(expected)), "only the edited field changed; raw unrelated bytes preserved")
     eq(h.page.onSave(h.ctx), true, "save starts")
     h.wakePipeline(); local first = #spec.reads + 1

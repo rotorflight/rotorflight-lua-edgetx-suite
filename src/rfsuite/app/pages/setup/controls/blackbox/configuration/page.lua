@@ -244,7 +244,9 @@ function M.build(ctx)
         ui.runtime.requestRebuild()
       end
     end,
-    { active = function() return edit end }
+    { active = function() return edit end,
+      helpText = pageText(i18n, "help_device",
+        "Logging device: The onboard flash chip, the SD card, or an external logger on a serial port that is set to Blackbox on Ports. Changing it, the rate or a debug value restarts the flight controller on Save.") }
   )
 
   -- 2. Logging mode
@@ -261,7 +263,9 @@ function M.build(ctx)
         ui.runtime.requestRebuild()
       end
     end,
-    { active = function() return edit end }
+    { active = function() return edit end,
+      helpText = pageText(i18n, "help_logging_mode",
+        "Logging mode: Normal logs while armed with the BLACKBOX switch on, Armed while armed, Switch while the BLACKBOX switch is on.") }
   )
 
   -- 3. Logging rate
@@ -279,7 +283,9 @@ function M.build(ctx)
         ui.runtime.requestRebuild()
       end
     end,
-    { active = function() return edit end }
+    { active = function() return edit end,
+      helpText = pageText(i18n, "help_logging_rate",
+        "Logging rate: An external device may need a lower one.") }
   )
 
   -- 4. Disarm grace period
@@ -291,6 +297,8 @@ function M.build(ctx)
       min = 0,
       max = 255,
       suffix = "s",
+      helpText = pageText(i18n, "help_disarm_grace_period",
+        "Disarm grace period: Continues logging briefly after disarming, useful for crash data; 0 is off."),
       active = function() return isGraceEnabled == true end,
       get = function() return ui.cfg.gracePeriod end,
       set = function(v)
@@ -310,6 +318,8 @@ function M.build(ctx)
       min = 0,
       max = 65535,
       suffix = "KiB",
+      helpText = pageText(i18n, "help_initial_erase",
+        "Initial erase: Free space ensured before recording starts, by erasing old logs; 0 is off."),
       active = function() return isOnboardFlashActive == true end,
       get = function() return ui.cfg.initialEraseFreeSpaceKiB end,
       set = function(v)
@@ -332,7 +342,11 @@ function M.build(ctx)
       ui.cfg.rollingErase = v and 1 or 0
       ui.dirty = true
     end,
-    function() return isOnboardFlashActive == true end
+    function() return isOnboardFlashActive == true end,
+    {
+      helpText = pageText(i18n, "help_rolling_erase",
+        "Rolling erase: Overwrites old logs when the storage is full.")
+    }
   )
 
   -- 7. Debug Mode
@@ -357,7 +371,9 @@ function M.build(ctx)
         ui.runtime.requestRebuild()
       end
     end,
-    { active = function() return edit end }
+    { active = function() return edit end,
+      helpText = pageText(i18n, "help_debug_mode",
+        "Debug Mode: Which extra data is logged.") }
   )
 
   -- 8. Debug Selection (Axis)
@@ -368,6 +384,8 @@ function M.build(ctx)
       min = 0,
       max = 255,
       step = 1,
+      helpText = pageText(i18n, "help_debug_selection",
+        "Debug Selection: Which axis is debugged, in some debug modes."),
       get = function() return ui.debug.debug_axis end,
       set = function(v)
         if not editorAllowed() then return end

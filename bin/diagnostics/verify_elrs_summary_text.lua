@@ -54,6 +54,7 @@ local function newPage(session)
     isRunning = function() return false end,
     getStatusText = function() return "idle" end,
     cancel = function() end, start = function() end, wakeup = function() end, reset = function() end, setOwner = function() end,
+    restartOwed = function() end,
   }
   local modules = {
     ["lib/armed.lua"] = { isArmed = function() return false end, isUncertain = function() return false end },
