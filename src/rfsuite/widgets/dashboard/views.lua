@@ -872,7 +872,21 @@ function M.navigate(widget, after)
   local verb, id = M.parseAction(after)
   if _G.rfsuite.logSteps then viewStep("press: %s %s", tostring(verb), tostring(id)) end
   if verb == "none" then return end
-  if verb == "openView" then
+  -- First: a press on the waiting screen, whose instructions are counted closely, asks for this.
+  if verb == "openTool" then
+    if id ~= nil and not landingOffered(widget, id) then
+      viewLog("tool not opened on '" .. id .. "': that page is not offered now")
+      return
+    end
+    local ToolHost = requireModule("widgets/dashboard/tool_host.lua")
+    if type(ToolHost) == "table" and type(ToolHost.request) == "function"
+      -- A page of the quick menu is a visit, as from the rolling menu: where the link goes or the tool
+      -- refuses the page, the tool closes instead of showing its own menu, which nobody asked for.
+      and ToolHost.request(widget, id, id ~= nil and TOOL_LANDINGS[id] == nil) then
+      newSession(widget)
+      M.invalidate(widget)
+    end
+  elseif verb == "openView" then
     local entry = M.find(widget, id)
     if entry == nil or entry.failed then
       viewLog("view '" .. id .. "' not opened: this widget has no such view")
@@ -913,19 +927,6 @@ function M.navigate(widget, after)
     end
     widget.inflightFullscreen = true
     M.invalidate(widget)
-  elseif verb == "openTool" then
-    if id ~= nil and not landingOffered(widget, id) then
-      viewLog("tool not opened on '" .. id .. "': that page is not offered now")
-      return
-    end
-    local ToolHost = requireModule("widgets/dashboard/tool_host.lua")
-    if type(ToolHost) == "table" and type(ToolHost.request) == "function"
-      -- A page of the quick menu is a visit, as from the rolling menu: where the link goes or the tool
-      -- refuses the page, the tool closes instead of showing its own menu, which nobody asked for.
-      and ToolHost.request(widget, id, id ~= nil and TOOL_LANDINGS[id] == nil) then
-      newSession(widget)
-      M.invalidate(widget)
-    end
   end
 end
 
