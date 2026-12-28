@@ -37,10 +37,26 @@ A tree that binds no press at all is green, because the widget then draws its ow
 and X over it, and so is a declarative theme, which cannot bind one. A theme without the
 `fullscreen` key is not checked for these.
 
+## Facts that can be missing
+
+A theme that builds its own node list is also built for each of the five flight phases, whether it takes
+fullscreen or not, in the zone and, where it takes it, at full screen. Four facts can be missing on a radio:
+`state.linkSeconds`, `state.txBattery`, a picture of the model's own and the ESC status. Each surface is built
+with all of them, with none, and with each one missing by itself. Its views are built the same way, in each phase
+beside what that phase's module names.
+
+Every one of these builds runs the module anew. A phase module is asked for its `sources`, then for its
+`renderKey`, and then built. A view at full screen is built as it is first opened, without the readings it alone
+names, and then asked for both. The nodes of that build are on screen before that and stay
+until the key changes, so their getters are asked before and after it, beside those of a second build. The theme is **red** where one of them raises:
+`state.txBattery.volts` without asking for `state.txBattery` first is the usual case. `state.txBattery` and the
+names of an ESC status under `state.derived` are there only where the module lists them in its `sources`, as on
+the radio. A view in the zone is not asked for `sources`; it sees what the phase module names.
+
 ## A theme's views
 
-The `views` of a theme's `init.lua` are checked whether the theme takes fullscreen or not. Each
-module is built once: a fullscreen view (`where` `"fullscreen"` or `"both"`) at the fullscreen
+The `views` of a theme's `init.lua` are checked whether the theme takes fullscreen or not. For
+the rules below each module is built once: a fullscreen view (`where` `"fullscreen"` or `"both"`) at the fullscreen
 size with the recording `ctx`, its presses fired and held to the rules above, and a zone view
 (`"zone"` or `"both"`) without a `ctx`, as the widget builds it. The records a view reaches
 through `ctx.entry` and `ctx.list` are the widget's own, from `fullscreen_menu.lua`; `ctx.run`

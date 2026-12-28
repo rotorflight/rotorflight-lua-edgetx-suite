@@ -7,6 +7,7 @@
   | path        | the theme as the settings name it, "user/mine"                              |
   | dir         | the theme's folder on the card, ending in "/"                               |
   | load(file)  | a file of the theme's own, run once with the same `suite` and kept           |
+  | logo(scheme) | the path of the suite's logo for a "light" or a "dark" ground               |
 
   There is one `suite` per theme and Lua state, whoever runs the theme's files: the dashboard, a
   second one, the settings page. It is kept in the module cache under the theme's folder, and what
@@ -52,6 +53,11 @@ local function newSuite(folder, modules)
       pcall(Log.emitf, "rfsuite.widget.theme", "debug", "%s: %s loaded for the theme", suite.path, tostring(file))
     end
     return module
+  end
+
+  -- The standard's logo for anything that is no scheme, as everywhere in the suite.
+  function suite.logo(scheme)
+    return _G.rfsuite.require("lib/color_schemes.lua").logo(scheme)
   end
 
   return suite

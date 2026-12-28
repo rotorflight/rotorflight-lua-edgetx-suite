@@ -1864,7 +1864,7 @@ local function viewSnapshotSources(self, Views, viewId)
   local base, count = self.boxSources or {}, pages and #pages or 0
   local memo = self._viewSourcesMemo
   if memo ~= nil and memo.view == view and memo.base == base and memo.pages == pages then return memo.list end
-  local list, seen = {}, {}
+  local list, seen, txBattery = {}, {}, false
   for i = 1, #base do
     list[i] = base[i]
     seen[base[i]] = true
@@ -1875,7 +1875,9 @@ local function viewSnapshotSources(self, Views, viewId)
     if not ok or type(declared) ~= "table" then return end
     for i = 1, #declared do
       local src = declared[i]
-      if type(src) == "string" and src ~= "" and not seen[src] then
+      if src == "tx_battery" then
+        txBattery = true
+      elseif type(src) == "string" and src ~= "" and not seen[src] then
         seen[src] = true
         list[#list + 1] = src
       end
@@ -1883,7 +1885,7 @@ local function viewSnapshotSources(self, Views, viewId)
   end
   add(view)
   for i = 1, count do add(pages[i]) end
-  self._viewSourcesMemo = { view = view, base = base, pages = pages, list = list }
+  self._viewSourcesMemo = { view = view, base = base, pages = pages, list = list, txBattery = txBattery }
   return list
 end
 
@@ -3132,9 +3134,13 @@ local function updateConnectionState(self)
     end
   end
 
-  self.state.rfConnected = connected
-  self.state.fblConnected = fblConnected
-  self.state.connectionReady = ready
+  -- For a theme to judge how fresh its figures can be. Off the MSP runtime's own mark, which a loss between two
+  -- of these ticks moves as well. First, so that a pass stopped here leaves no time standing beside a lost link.
+  local state, upAt = self.state, connected and runtimeState.linkUpAt
+  state.linkSeconds = upAt and (now - upAt) // 1 | 0 or nil
+  state.rfConnected = connected
+  state.fblConnected = fblConnected
+  state.connectionReady = ready
   -- Published because `connectionReady` is not the same question: it opens on the soft timeout
   -- while the connect chain is still running, and anything that must not compete with that chain
   -- for the single MSP queue needs to know when the chain is actually finished.
@@ -4641,6 +4647,29 @@ readTelemetry = function(state, audioState)
   readFlightRecord(state)
 end
 
+-- The transmitter's battery for a theme that names `tx_battery` in its `sources`, or whose open view does. Asked on every
+-- logic tick and not with the telemetry read, which stands still behind a flight while the transmitter goes on running, and
+-- where the names change: the first build of a module that names it has the value, of one that does not none. A tick asks
+-- `_txBatteryOn` alone, which a theme that names it sets.
+local TX_BATTERY_SECONDS = 5
+function utils.readTxBattery(self, now)
+  local state, view = self.state, self._viewSourcesMemo
+  if not (self._txBatteryNamed or (view and view.txBattery and view.list == self._snapshotSources)) then
+    if self._txBatteryAt then self._txBatteryAt, state.txBattery = nil, nil end
+    self._txBatteryOn = nil
+    return
+  end
+  self._txBatteryOn = true
+  if self._txBatteryAt and now - self._txBatteryAt < TX_BATTERY_SECONDS then return end
+  local RadioStatus = requireModule("lib/radio_status.lua")
+  local volts, percent, low
+  if RadioStatus then volts, percent, low = RadioStatus.txBattery() end
+  if self._traceOn then Log.emitf("rfsuite.widget", "trace", "transmitter battery: %s V, %s %%", tostring(volts), tostring(percent)) end
+  state.txBattery = volts and { volts = volts, percent = percent, low = low } or nil
+  -- Behind the value: a pass stopped above reads again.
+  self._txBatteryAt = now
+end
+
 -- The arm flags of a disarm the MSP runtime has just read, or nil where they prove none. The runtime alone is
 -- not enough: getValue() answers 0, disarmed, for a sensor in the moment its link goes, and an old row
 -- can stand in for one that has stopped. armedReading() asks getSourceValue(), which keeps the value
@@ -5161,6 +5190,7 @@ function Runtime.new(zone, options)
     applyFieldChoices(self.theme, self.themeStateKey or self.flightMode, nextConfig)
 
     local sources = {}
+    self._txBatteryNamed = nil
     if self.theme then
       local seen = {}
       -- A stopped list would leave the readings it names out until the next phase.
@@ -5201,7 +5231,10 @@ function Runtime.new(zone, options)
         if type(declared) ~= "table" then return end
         for i = 1, #declared do
           local src = declared[i]
-          if type(src) == "string" and src ~= "" and not seen[src] then
+          if src == "tx_battery" then
+            -- No telemetry: utils.readTxBattery has it.
+            self._txBatteryNamed, self._txBatteryOn = true, true
+          elseif type(src) == "string" and src ~= "" and not seen[src] then
             seen[src] = true
             sources[#sources + 1] = src
           end
@@ -5233,6 +5266,7 @@ function Runtime.new(zone, options)
     if DerivedSnapshot and type(DerivedSnapshot.build) == "function" then
       DerivedSnapshot.build(self.state, self.boxSources)
     end
+    utils.readTxBattery(self, nowSeconds())
   end
 
   local function reloadActiveTheme(self, staged)
@@ -5482,6 +5516,7 @@ function Runtime.new(zone, options)
     -- Use hadInflightFlight instead of flightMode, because flightMode can jump to preflight
     -- when sensors go offline, while hadInflightFlight stays true until next session.
     local isPostflightOffline = (self.state.hadInflightFlight == true) and (self.state.rfConnected ~= true)
+    if self._txBatteryOn then utils.readTxBattery(self, now) end
 
     -- The read is the largest piece of work of a pass, and EdgeTX asks the functions of the standing scene behind
     -- refresh() on the same instruction limit: a stop there is not caught by anything of ours and disables the
@@ -5562,18 +5597,14 @@ function Runtime.new(zone, options)
     end
     
     -- Update session values if available (from MSP)
-    if type(_G) == "table" and _G.rfsuite and _G.rfsuite.session then
-      if type(_G.rfsuite.session.flightcount) == "number" then
-        self.state.flights = _G.rfsuite.session.flightcount
-      end
-      if type(_G.rfsuite.session.dataflash) == "table" then
-        self.state.dataflash = _G.rfsuite.session.dataflash
-      end
+    local session = _G.rfsuite and _G.rfsuite.session
+    if session then
+      local state, flights, dataflash, prefs = self.state, session.flightcount, session.dataflash, session.modelPreferences
+      if type(flights) == "number" then state.flights = flights end
+      if type(dataflash) == "table" then state.dataflash = dataflash end
       -- Copied even when nil, so a cleared configuration does not survive on the dashboard.
-      self.state.battery_config = _G.rfsuite.session.battery_config
-      if type(_G.rfsuite.session.modelPreferences) == "table" then
-        self.modelPreferences = _G.rfsuite.session.modelPreferences
-      end
+      state.battery_config = session.battery_config
+      if type(prefs) == "table" then self.modelPreferences = prefs end
     end
 
     -- The speed controller's current limit, lifted off the per-model store once per table rather
@@ -6005,10 +6036,10 @@ function Runtime.new(zone, options)
 
     -- The firmware calls refresh() for the widget the pilot is looking at and background() for
     -- every other one, so this is where "on screen" is known. The overlay drives only from here.
-    if self._foreground ~= true and self._shmOn then
-      Log.emitf("rfsuite.widget", "debug", "on screen, phase %s", tostring(self.flightMode))
+    if self._foreground ~= true then
+      if self._shmOn then Log.emitf("rfsuite.widget", "debug", "on screen, phase %s", tostring(self.flightMode)) end
+      self._foreground = true
     end
-    self._foreground = true
 
     -- A firmware fullscreen exit may arrive while a build or the connection
     -- splash is still running. Clear the visit before either can return early.
@@ -6025,12 +6056,9 @@ function Runtime.new(zone, options)
         self.built = false
         self.renderKey = nil
       end
-    end
-
     -- Loading has no live drive or native tuning controls yet. RTN cancels the pending visit
     -- without loading input.lua, and the firmware/feature exits still reach cleanup below.
-    if event ~= nil and self.inflightFullscreen == true and inflightEnabled(self)
-        and InflightLoadIndex <= #InflightLoads then
+    elseif self.inflightFullscreen == true and inflightEnabled(self) and InflightLoadIndex <= #InflightLoads then
       if _G.EVT_VIRTUAL_EXIT ~= nil and event == _G.EVT_VIRTUAL_EXIT then
         cleanupInflight(self)
       else
@@ -6643,7 +6671,12 @@ function Runtime.new(zone, options)
       nextRenderKey = self._cachedRenderKey
     end
 
-    self._snapshotSources = viewSources
+    if viewSources ~= self._snapshotSources then
+      -- Ahead of the list: a pass stopped behind it has the next tick look.
+      self._txBatteryOn = true
+      self._snapshotSources = viewSources
+      utils.readTxBattery(self, nowSeconds())
+    end
 
     -- The job that builds this surface, named before the key is compared: a kind that has raised
     -- JOB_FAULT_LIMIT times in a row is not armed again, and the failure surface takes its place
