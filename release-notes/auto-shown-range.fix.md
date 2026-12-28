@@ -1,0 +1,1 @@
+- **AUTO on Modes and Adjustments takes only a switch that is moved while its range is shown (`setup/controls`)**

@@ -768,11 +768,13 @@ end
 -- Every other scenario here sets the radio's theme after the widget is built and has no model
 -- preferences on the card, so the theme the widget settles on is the one it started with. On a
 -- radio the model's own theme replaces the radio's when the board's preferences arrive with its
--- UID, and that pass loads the preferences, releases the radio's theme and loads the model's in
+-- UID, and that pass could load the preferences, release the radio's theme and load the model's in
 -- one widget call -- a pass no other row prices. So both stores are written to the card first,
 -- the widget is built on the radio's theme as on a radio, and the passes from the one that loads
--- the model's preferences are counted: the switch, and the passes right after it.
-local SWITCH_WINDOW = 10
+-- the model's preferences are counted: the switch, and the passes right after it. The dashboard
+-- itself keeps the two apart: the id's answer leaves the load to the next logic tick, and where the telemetry read made
+-- up for falls there, to the one behind it. So the switch may take up to four passes more than ten.
+local SWITCH_WINDOW = 14
 local function runThemeSwitchScenario(radioTheme, modelTheme)
   World.reset()
   local Uid = World.require("tasks/msp/api/uid.lua")
@@ -792,7 +794,9 @@ local function runThemeSwitchScenario(radioTheme, modelTheme)
   local sensorIds = World.sensorIds
   local Runtime = World.require("widgets/dashboard/runtime.lua")
   local widget = Runtime.new(ZONE, {})
-  if widget.themePath ~= radioTheme then
+  -- Created without its theme; the radio's stands before the helicopter is powered.
+  widget.reload(widget, false)
+  if widget.themePath ~= radioTheme or widget.theme == nil then
     error("accounting: the widget started on " .. tostring(widget.themePath) .. ", not on the radio's "
       .. radioTheme)
   end
@@ -1685,6 +1689,9 @@ do
   local widget = Runtime.new(ZONE, {})
   local Engine = World.require("widgets/dashboard/engine.lua")
   local Derived = World.require("widgets/dashboard/derived.lua")
+  -- Created without its theme; the snapshot below is one of the default theme's readings.
+  widget.reload(widget, false)
+  if #widget.boxSources == 0 then error("accounting: the default theme names no readings") end
   local state = widget.state
   Derived.build(state, widget.boxSources)
 

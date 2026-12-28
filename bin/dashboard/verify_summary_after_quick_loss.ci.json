@@ -1,0 +1,8 @@
+{
+  "id": "summary-after-quick-loss",
+  "name": "Flight summary after a quick link loss",
+  "commands": [
+    "lua5.3 bin/dashboard/verify_summary_after_quick_loss.lua"
+  ],
+  "step": "Check that the flight's summary comes up when the link goes right after the disarm"
+}

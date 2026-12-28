@@ -82,12 +82,16 @@ function M.attach(w, PortLabels)
       end,
       set = function(v)
         if not ids[v] then return end
-        if (self.data.serial_config["port_"..ids[v].."_function_mask"] & bit) ~= 0 then return end
+        -- The one that has it already, unless a second one has it, too: then the choice says which.
+        local holders = 0
+        for i = 1, 12 do if ((self.data.serial_config["port_" .. i .. "_function_mask"] or 0) & bit) ~= 0 then holders = holders + 1 end end
+        if holders == 1 and (self.data.serial_config["port_"..ids[v].."_function_mask"] & bit) ~= 0 then return end
         for i = 1, 12 do
           local key = "port_" .. i .. "_function_mask"
           if self.data.serial_config[key] then self.data.serial_config[key] = self.data.serial_config[key] & (~bit) end
         end
-        self.data.serial_config["port_" .. ids[v] .. "_function_mask"] = bit
+        local key = "port_" .. ids[v] .. "_function_mask"
+        self.data.serial_config[key] = self.data.serial_config[key] | bit
         if self.logDebug then self:log("debug", "port %s takes function %s", ids[v], bit) end
         self:touch("serial_config", true)
       end }

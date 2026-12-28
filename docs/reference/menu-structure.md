@@ -25,7 +25,7 @@ so it matches the code it was generated from.
   an entry (`id`, `title`, `menuId`, `icon`, `row`, `col`) are left out. What a condition
   does is not explained here.
 
-**149 entries, 126 of them open a page, 113 of those pages are documented.**
+**149 entries, 126 of them open a page, 114 of those pages are documented.**
 
 ## Diagrams
 
@@ -351,7 +351,7 @@ flowchart LR
   n0 --> n3
   n4["Diagnostics"]:::menu
   n0 --> n4
-  n5["FBL Status"]:::undocumented
+  n5["FBL Status"]:::documented
   n4 --> n5
   n6["Rotorflight Status"]:::undocumented
   n4 --> n6
@@ -577,7 +577,7 @@ Section `system`.
 | Tools &rsaquo; Select Profile | `select_profile` | `tools_select_profile_page` | `tools/select_profile` | [tools/select_profile.md](../pages/tools/select_profile.md) | `enabledWhen = "fblConnected"`, `lockedWhileArmed = true` |
 | Tools &rsaquo; Flight Log | `flight_log` | `tools_flight_log_page` | `tools/flight_log` | [tools/flight_log.md](../pages/tools/flight_log.md) | `lockedWhileArmed = true` |
 | Tools &rsaquo; Diagnostics | `diagnostics` | `diagnostics_menu` | menu, 9 entries | &mdash; | &mdash; |
-| Tools &rsaquo; Diagnostics &rsaquo; FBL Status | `fblstatus` | `diagnostics_fblstatus_page` | `tools/diagnostics/fblstatus` | **none** | `enabledWhen = "fblConnected"`, `lockedWhileArmed = true` |
+| Tools &rsaquo; Diagnostics &rsaquo; FBL Status | `fblstatus` | `diagnostics_fblstatus_page` | `tools/diagnostics/fblstatus` | [tools/diagnostics/fblstatus.md](../pages/tools/diagnostics/fblstatus.md) | `enabledWhen = "fblConnected"`, `lockedWhileArmed = true` |
 | Tools &rsaquo; Diagnostics &rsaquo; Rotorflight Status | `rfstatus` | `diagnostics_rfstatus_page` | `tools/diagnostics/rfstatus` | **none** | `enabledWhen = "fblConnected"`, `lockedWhileArmed = true` |
 | Tools &rsaquo; Diagnostics &rsaquo; ELRS Link | `elrs_link` | `diagnostics_elrs_link_page` | `tools/diagnostics/elrs_link` | [tools/diagnostics/elrs_link.md](../pages/tools/diagnostics/elrs_link.md) | `lockedWhileArmed = true` |
 | Tools &rsaquo; Diagnostics &rsaquo; Validate Sensors | `validate_sensors` | `diagnostics_validate_sensors_page` | `tools/diagnostics/validate_sensors` | [tools/diagnostics/validate_sensors.md](../pages/tools/diagnostics/validate_sensors.md) | `enabledWhen = "fblConnected"`, `lockedWhileArmed = true` |

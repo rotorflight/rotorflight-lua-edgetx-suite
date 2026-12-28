@@ -1,0 +1,1 @@
+- **The switch picture of the setup wizard no longer runs into the word below it on 480 pixel wide screens (`setup/helicopter_setup`)**
