@@ -173,12 +173,21 @@ do
   run(20)
   run(1400, through)
   check(not writesProfile(), "lost: none is written by one that was only kept, its capacities may have moved to other profiles")
+  -- A page of profiles drawn from the kept table is drawn again once the table is the read one, or its buttons go on being refused.
+  local function pageKeys()
+    local widget = { state = { battery_config = session().battery_config, connectionReady = true, batteryProfile = 1 } }
+    return _G.rfsuite.require("widgets/dashboard/battery_profile_menu.lua").renderKey(widget),
+      _G.rfsuite.require("widgets/dashboard/fullscreen_menu.lua").renderKey(widget)
+  end
+  local pageKept, menuKept = pageKeys()
   check(standing(old) == "battery_config smartfuel_config governor_config", "lost: the same one's settings stay", standing(old))
   local table0 = session().battery_config
   w.mute = {}
   run(300)
   check(session().battery_config ~= table0 and session().battery_config ~= nil, "lost: the battery's are asked for again and read")
   check(writesProfile() == true, "lost: and a battery profile is written by them again")
+  local pageRead, menuRead = pageKeys()
+  check(pageRead ~= pageKept and menuRead ~= menuKept, "lost: and the pages that offer it are drawn again", pageKept .. " " .. menuKept)
 end
 
 -- The connect read is lost and the second request (battery_config_reask.lua) is answered, but not with the settings; or a

@@ -787,12 +787,13 @@ function M.fitFirst(texts, font, maxW, measure)
 end
 
 --- What moves the menu: the profile in force, which the BATTERY PROFILE row names, and the board's
---- battery configuration arriving or going, which decides whether the row is there, and whether what
---- writes is held (widgets/dashboard/runtime.lua, updateConnectionState). A state alone
---- is what a theme's view has to key on, so a theme asks this rather than writing it out again.
+--- battery configuration arriving or going, which decides whether the row is there, whether it was read or
+--- is only kept, when no profile is written by it (lib/read_origin.lua), and whether what
+--- writes is held (widgets/dashboard/runtime.lua, updateConnectionState). A state alone is what a theme's view has to key on, so a theme asks this rather than writing it out again.
 function M.stateKey(state)
   if state == nil then return "" end
-  return tostring(state.batteryProfile) .. (state.battery_config ~= nil and "|c" or "|") .. (state.writesHeld == true and "h" or "")
+  local config = state.battery_config
+  return tostring(state.batteryProfile) .. (config == nil and "|" or config.readIdentity ~= nil and "|c" or "|k") .. (state.writesHeld == true and "h" or "")
 end
 
 --- How full the blackbox of `entry` is as a whole percentage, or nil where nothing has been read.
