@@ -350,7 +350,20 @@ local function finish(widget, reason, outcome)
   widget._toolHost = nil
   if host == nil then return end
 
-  -- The pages first, while everything their onClose may touch is still in place: a page switches
+  -- The tool's screen before its pages: EdgeTX asks the controls on the screen for their state right
+  -- behind this call, and one that raises there -- its page has just let go of what it reads --
+  -- disables the widget. The dashboard is owed first: a stop behind the clear must not leave an empty
+  -- screen marked as built. After the closing sequence only its closing screen stands, which asks
+  -- nothing and stays until the dashboard is drawn.
+  widget._job = nil
+  widget.built = false
+  widget.renderKey = nil
+  if host.home ~= nil and not host.closed then
+    if lvgl and type(lvgl.clear) == "function" then lvgl.clear() end
+    hostLog("tool dropped, its screen cleared", "debug")
+  end
+
+  -- The pages next, while everything their onClose may touch is still in place: a page switches
   -- its override off or rolls back a live change only there, and a tool dropped without the
   -- closing sequence -- abandoned, given up at the instruction limit, or stopped by an error --
   -- would otherwise leave that change on the flight controller with nothing in this state able to
@@ -422,9 +435,6 @@ local function finish(widget, reason, outcome)
   end
   if _G.rfsuite.logSteps then hostStep("tool modules dropped: " .. tostring(dropped)) end
 
-  widget._job = nil
-  widget.built = false
-  widget.renderKey = nil
   widget._cachedFullscreenKey = nil
   -- No full collection here, unless free memory is low. This runs inside the one widget call the
   -- pilot is waiting on, and a full collect of this state is not counted by the instruction hook:
@@ -562,6 +572,7 @@ local function runStep(widget, host, event, touchState)
   if not ok then return stopped(widget, host, result, "run") end
   host.cpuHits = 0
   if result == 2 then
+    host.closed = true
     if host.closing then
       finish(widget, "closed by the widget", "forget")
     elseif type(home.landingRefused) == "function" and home.landingRefused() then

@@ -1182,6 +1182,10 @@ local function syncActivePageModule()
   end
 
   if state.activePageMenuId and PageRegistry and PageRegistry.release then
+    -- The outgoing page's controls go before what they read does. The build that replaces them comes in
+    -- this same call, but hosted it can be stopped before its own clear, and EdgeTX then asks the old
+    -- controls for their state: one that raises disables the widget.
+    if lvgl and type(lvgl.clear) == "function" then lvgl.clear() end
     -- Guarded for the reason the close path already guards the same call: what runs here is the
     -- page's own release code, and a raise in it would take the menu transition down with it --
     -- leaving the tool gone on the way to a page that had nothing wrong with it.
@@ -1193,7 +1197,7 @@ local function syncActivePageModule()
 
   -- A page that asked for its code to leave once the pilot has left its area (visitMenu in
   -- app/pages/init.lua) has its chunks let go here, on the transition out of that area. Nothing
-  -- is collected now: the old scene is still on screen until the next build replaces it.
+  -- is collected now, with the next page's build still to come in this call.
   if PageRegistry and type(PageRegistry.endVisits) == "function" then
     local okEnd, ended, chunks = pcall(PageRegistry.endVisits, currentMenuId)
     if not okEnd then
