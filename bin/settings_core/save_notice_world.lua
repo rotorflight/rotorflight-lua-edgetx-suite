@@ -77,6 +77,7 @@ local expected = {
   pid_config_unavailable = unknown,
   rc_config_unavailable = unknown,
   other_board = "@i18n(app.save_reason.other_board)@",
+  arming_block = "@i18n(app.save_reason.arming_block)@",
   fc_unanswered = "@i18n(app.save_reason.fc_unanswered)@",
   read_pending = unknown,
   loaded_data_missing = "@i18n(app.save.read_required)@",

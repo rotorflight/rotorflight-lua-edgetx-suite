@@ -341,8 +341,8 @@ function M.build(ctx)
     cursorY = cursorY + (Controls.STATIC_SECTION_H or 50)
   end
 
-  local session = getSession()
-  local rawApiVersion = session and session.apiVersion
+  -- Of the flight controller the values came from, not the one of this moment: the position in the list is what is written.
+  local rawApiVersion = Reader.apiVersion(ui)
 
   local hasPinSwap = ApiVersion.isAtLeast(rawApiVersion, {12, 0, 7})
   local hasCorrections = ApiVersion.isAtLeast(rawApiVersion, {12, 0, 8})
@@ -401,7 +401,7 @@ function M.build(ctx)
     protocolOptions,
     proto,
     function(newVal)
-      if not fieldsActive() then return end
+      if not fieldsActive() then return false end
       local val = tonumber(newVal) or 0
       if ui.config.protocol ~= val then
         ui.config.protocol = val
