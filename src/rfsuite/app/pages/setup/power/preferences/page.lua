@@ -1,18 +1,19 @@
 local M = {}
 
-local function loadModule(path)
+local function loadModule(path, ...)
 	local fullPath = _G.rfsuite.paths.core .. "/" .. path
 	local chunk = loadScript(fullPath, "t")
 	if type(chunk) ~= "function" then return nil end
-	local ok, mod = pcall(chunk)
+	local ok, mod = pcall(chunk, ...)
 	if not ok then return nil end
 	return mod
 end
 
 local Controls = nil
 local Common = nil
-local PowerModelPreferences = nil
-local EscCurrentLimit = nil
+local ModelPageTarget = nil
+local PREF_KEYS = { "smartfuel_model_type", "smartfuel_source", "calc_local", "smartfuel_publish",
+	"esc_current_limit", "esc_current_limit_origin" }
 local t = nil
 
 local MODEL_TYPE_MIN = 0
@@ -29,9 +30,7 @@ local ESC_CURRENT_LIMIT_MAX = 700
 
 local function newRuntime()
 	return {
-		modelTypeSet = nil,
-		localSourceSet = nil,
-		escCurrentLimitSet = nil,
+		controls = {},
 		requestRebuild = nil,
 		openHelp = nil,
 		inlineHelpHandler = nil,
@@ -47,8 +46,8 @@ local ui = {
 		smartfuel_source = 0,
 		esc_current_limit = 0,
 		-- The values as the store had them when the page loaded, and where the limit came from. A save
-		-- marks the limit as typed in by hand only where it differs from this one: every save writes the
-		-- row back, and an unchanged figure must keep the family that reported it.
+		-- marks the limit as typed in by hand only where it differs from this one. An unchanged
+		-- figure keeps the family that reported it.
 		loaded = {},
 		limitOrigin = nil,
 		-- The model the values were read for (settings/common.lua, modelStoreKey); nil before one is known.
@@ -75,8 +74,7 @@ end
 local function ensureDeps()
 	if not Common then Common = loadModule("app/pages/settings/common.lua") end
 	if not Controls then Controls = loadModule("ui/controls.lua") end
-	if not PowerModelPreferences then PowerModelPreferences = loadModule("app/pages/setup/power/model_preferences.lua") end
-	if not EscCurrentLimit then EscCurrentLimit = loadModule("app/pages/setup/esc_motors/esc_tools/esc_current_limit.lua") end
+	if not ModelPageTarget then ModelPageTarget = loadModule("lib/settings_core/model_page_target.lua") end
 	if not t then t = Common and Common.pageT("setup_power_preferences") or nil end
 end
 
@@ -85,13 +83,6 @@ local function pageText(i18n, key, fallback)
 		return t(i18n, key, fallback)
 	end
 	return fallback
-end
-
--- The reason after a failed write of the model's file, in words (settings/common.lua). The page
--- also runs without common.lua when that does not load, and the store's own answer stands in then.
-local function modelSaveReason(i18n, err)
-	if Common and Common.saveFailureReason then return Common.saveFailureReason(i18n, err, true) end
-	return tostring(err or "io")
 end
 
 local function getSession()
@@ -103,9 +94,7 @@ local function getBatteryPrefs(session)
 	if type(session) ~= "table" then return nil end
 	-- Nothing is put in their place: an empty table would be saved as that model's whole file.
 	if type(session.modelPreferences) ~= "table" or session.modelPreferences.loadError ~= nil then return nil end
-	if type(session.modelPreferences.battery) ~= "table" then
-		session.modelPreferences.battery = {}
-	end
+	if type(session.modelPreferences.battery) ~= "table" then return nil end
 	return session.modelPreferences.battery
 end
 
@@ -118,7 +107,7 @@ local function buildSessionSignature()
 	local batteryPrefs = getBatteryPrefs(session)
 	if not batteryPrefs then return "nil" end
 	return tostring(batteryPrefs.smartfuel_model_type or "") .. "|" .. tostring(batteryPrefs.smartfuel_source or batteryPrefs.calc_local or "")
-		.. "|" .. tostring(batteryPrefs.smartfuel_publish == true)
+		.. "|" .. tostring(batteryPrefs.smartfuel_publish ~= false)
 		.. "|" .. tostring(batteryPrefs.esc_current_limit or "")
 		.. "|" .. tostring(batteryPrefs.esc_current_limit_origin or "")
 end
@@ -162,7 +151,7 @@ local function loadFromSession()
 	local batteryPrefs = key and getBatteryPrefs(getSession())
 
 	-- Built aside and put in place by one assignment: a pass stopped on the way leaves the page as it was.
-	local rows = { readFor = key }
+	local rows = { readFor = key, cardEdit = key and ModelPageTarget and ModelPageTarget.capture(getSession(), PREF_KEYS) }
 	rows.smartfuel_model_type = clampInt(batteryPrefs and batteryPrefs.smartfuel_model_type, MODEL_TYPE_MIN, MODEL_TYPE_MAX, 0)
 	rows.smartfuel_source = clampInt((batteryPrefs and batteryPrefs.smartfuel_source) or (batteryPrefs and batteryPrefs.calc_local), LOCAL_SOURCE_MIN, LOCAL_SOURCE_MAX, 0)
 	-- Absent means on: a store written before this setting existed describes a suite that
@@ -206,55 +195,56 @@ local function ensureLoaded()
 	ui.dirty = false
 end
 
-local function saveModelPreferences(session)
-	if not PowerModelPreferences or type(PowerModelPreferences.save) ~= "function" then
-		return false, "unavailable"
-	end
-	return PowerModelPreferences.save(session)
-end
-
 local function getModelTypeSetter()
-	if ui.runtime.modelTypeSet then return ui.runtime.modelTypeSet end
-	ui.runtime.modelTypeSet = function(value)
+	local controls = ui.runtime.controls
+	if controls.modelTypeSet then return controls.modelTypeSet end
+	controls.modelTypeSet = function(value)
+		if not ui.loaded or not ui.runtime or ui.runtime.controls ~= controls then return end
 		local nextValue = clampInt(value, MODEL_TYPE_MIN, MODEL_TYPE_MAX, 0)
 		if ui.config.smartfuel_model_type == nextValue then return end
 		ui.config.smartfuel_model_type = nextValue
 		markDirty()
 	end
-	return ui.runtime.modelTypeSet
+	return controls.modelTypeSet
 end
 
 local function getLocalSourceSetter()
-	if ui.runtime.localSourceSet then return ui.runtime.localSourceSet end
-	ui.runtime.localSourceSet = function(value)
+	local controls = ui.runtime.controls
+	if controls.localSourceSet then return controls.localSourceSet end
+	controls.localSourceSet = function(value)
+		if not ui.loaded or not ui.runtime or ui.runtime.controls ~= controls then return end
 		local nextValue = clampInt(value, LOCAL_SOURCE_MIN, LOCAL_SOURCE_MAX, 0)
 		if ui.config.smartfuel_source == nextValue then return end
 		ui.config.smartfuel_source = nextValue
 		markDirty()
 	end
-	return ui.runtime.localSourceSet
+	return controls.localSourceSet
 end
 
 local function getPublishSetter()
-	if ui.runtime.publishSet then return ui.runtime.publishSet end
-	ui.runtime.publishSet = function(value)
+	local controls = ui.runtime.controls
+	if controls.publishSet then return controls.publishSet end
+	controls.publishSet = function(value)
+		if not ui.loaded or not ui.runtime or ui.runtime.controls ~= controls then return end
 		local nextValue = value == true
 		if ui.config.smartfuel_publish == nextValue then return end
 		ui.config.smartfuel_publish = nextValue
 		markDirty()
 	end
-	return ui.runtime.publishSet
+	return controls.publishSet
 end
 
 local function getEscCurrentLimitSetter()
-	if ui.runtime.escCurrentLimitSet then return ui.runtime.escCurrentLimitSet end
-	ui.runtime.escCurrentLimitSet = function(value)
+	local controls = ui.runtime.controls
+	if controls.escCurrentLimitSet then return controls.escCurrentLimitSet end
+	controls.escCurrentLimitSet = function(value)
+		if not ui.loaded or not ui.runtime or ui.runtime.controls ~= controls then return end
 		local nextValue = clampInt(value, ESC_CURRENT_LIMIT_MIN, ESC_CURRENT_LIMIT_MAX, 0)
 		if ui.config.esc_current_limit == nextValue then return end
 		ui.config.esc_current_limit = nextValue
 		markDirty()
 	end
-	return ui.runtime.escCurrentLimitSet
+	return controls.escCurrentLimitSet
 end
 
 local function buildModelTypeOptions(i18n)
@@ -288,81 +278,61 @@ function M.onReload()
 	ensureDeps()
 	ui.loaded = false
 	ensureLoaded()
+	ui.runtime.controls = {}
 	return false
 end
 
-local function reportSaveFailure(ctx, err)
-	if ctx and type(ctx.reportSave) == "function" then
-		ctx.reportSave({
-			title = pageText(ctx.i18n, "save_error_title", "Error"),
-			message = pageText(ctx.i18n, "save_error_message", "Save failed") .. ": " .. modelSaveReason(ctx.i18n, err)
-		})
-	end
+-- Asked by the host before a Save: would it write the connected model's own file?
+function M.savesModelFile()
+	return ui.config.loaded ~= nil and isEdited()
 end
 
-function M.onSave(ctx)
+function M.onSave()
 	ensureDeps()
 	ensureLoaded()
 
-	-- All values of the page are written, so they have to be the ones of the model that is there now:
-	-- with nothing edited they are read again, an edit made for another one is not saved.
+	-- The draft has to belong to the connected model, including its raw scalar baseline.
 	local key = modelStoreKey()
 	if key ~= nil and key ~= ui.config.readFor and not isEdited() then
 		loadFromSession()
 	end
 	local refused = (Common and Common.modelStoreMismatch(ui.config.readFor)) or (key == nil and "missing_mcu_id")
 	if refused then
-		reportSaveFailure(ctx, refused)
-		return false
+		return false, refused, "model"
 	end
 
 	local session = getSession()
-	local batteryPrefs = getBatteryPrefs(session)
-	if not batteryPrefs then
-		-- The model is known and its settings are not read from the card.
-		reportSaveFailure(ctx, "unread")
-		return false
+	local ModelPageChanges = loadModule("lib/settings_core/model_page_changes.lua", ModelPageTarget)
+	if not ModelPageChanges or not getBatteryPrefs(session) then
+		return false, "unread", "model"
 	end
-
-	batteryPrefs.smartfuel_model_type = clampInt(ui.config.smartfuel_model_type, MODEL_TYPE_MIN, MODEL_TYPE_MAX, 0)
-	batteryPrefs.smartfuel_source = clampInt(ui.config.smartfuel_source, LOCAL_SOURCE_MIN, LOCAL_SOURCE_MAX, 0)
-	batteryPrefs.calc_local = batteryPrefs.smartfuel_source
-	batteryPrefs.smartfuel_publish = ui.config.smartfuel_publish == true
-	-- The limit and its origin as they stood, put back if the write fails: the tool's audio pass
-	-- reads this table on every tick, and a figure that never reached the card must not be the
-	-- one it announces against (esc_current_limit.lua's remember() does the same).
-	local originKey = (EscCurrentLimit and EscCurrentLimit.ORIGIN_KEY) or "esc_current_limit_origin"
-	local previousLimit = batteryPrefs.esc_current_limit
-	local previousOrigin = batteryPrefs[originKey]
-	batteryPrefs.esc_current_limit = clampInt(ui.config.esc_current_limit, ESC_CURRENT_LIMIT_MIN, ESC_CURRENT_LIMIT_MAX, 0)
-	-- Only a figure the pilot changed here becomes one set by hand, and no limit has no origin.
-	if batteryPrefs.esc_current_limit <= 0 then
-		batteryPrefs[originKey] = nil
-	elseif batteryPrefs.esc_current_limit ~= ui.config.loaded.esc_current_limit then
-		batteryPrefs[originKey] = (EscCurrentLimit and EscCurrentLimit.ORIGIN_HAND) or "hand"
+	if not ui.config.cardEdit and not isEdited() then loadFromSession() end
+	local rows, changes = ui.config, {}
+	local function changed(key)
+		if rows[key] == rows.loaded[key] then return false end
+		changes[#changes + 1] = { key = key, op = "set", value = rows[key] }
+		return true
 	end
-
-	local okPrefs, errPrefs = saveModelPreferences(session)
+	changed("smartfuel_model_type")
+	if changed("smartfuel_source") then
+		changes[#changes + 1] = { key = "calc_local", op = "set", value = rows.smartfuel_source }
+	end
+	changed("smartfuel_publish")
+	if changed("esc_current_limit") then
+		local origin = { key = "esc_current_limit_origin", op = "delete" }
+		if rows.esc_current_limit > 0 then origin.op, origin.value = "set", "hand" end
+		changes[#changes + 1] = origin
+	end
+	local okPrefs, errPrefs = ModelPageChanges.save(session, rows.cardEdit, changes)
 	if not okPrefs then
-		batteryPrefs.esc_current_limit = previousLimit
-		batteryPrefs[originKey] = previousOrigin
-		reportSaveFailure(ctx, errPrefs)
-		return false
+		return false, errPrefs, "model"
 	end
-
-	if ctx and type(ctx.reportSave) == "function" then
-		ctx.reportSave({
-			ok = true,
-			title = pageText(ctx and ctx.i18n, "saved_title", "Saved"),
-			message = pageText(ctx and ctx.i18n, "saved_message", "Power preferences saved")
-		})
-	end
-
+	if type(ui.runtime.requestRebuild) == "function" then ui.runtime.requestRebuild() end
+	loadFromSession()
 	ui.dirty = false
-	ui.config.loaded = copyOfValues(ui.config)
-	ui.config.limitOrigin = batteryPrefs[originKey]
 	ui.runtime.lastSessionSignature = buildSessionSignature()
-	return true
+
+	return true, "saved"
 end
 
 function M.wakeup(ctx)
@@ -387,6 +357,7 @@ end
 function M.build(ctx)
 	ensureDeps()
 	ensureLoaded()
+	ui.runtime.controls = {}
 	ui.runtime.requestRebuild = ctx and ctx.requestRebuild or nil
 	ui.runtime.openHelp = ctx and ctx.openHelp or nil
 
@@ -484,14 +455,13 @@ function M.onClose()
 	end
 	Controls = nil
 	Common = nil
-	PowerModelPreferences = nil
-	EscCurrentLimit = nil
+	ModelPageTarget = nil
 	t = nil
 end
 
 -- Asked before the page is left (ui/home.lua): true while an edit here is not saved.
 function M.hasUnsavedChanges()
-	return ui.dirty == true
+	return ui.loaded and isEdited() or false
 end
 
 return M

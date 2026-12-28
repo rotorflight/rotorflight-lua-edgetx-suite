@@ -15,6 +15,6 @@ return function(ctx)
   local message = t(i18n, "help_tail", "Tail rotor type, direction, centre trim, gain and limits, where * on a variable-pitch tail holds the yaw input at centre so the trim can be set while watching the tail.")
 
   return {
-    message = message
+    message = message .. "\n@i18n(app.save.identity_admission_help)@"
   }
 end

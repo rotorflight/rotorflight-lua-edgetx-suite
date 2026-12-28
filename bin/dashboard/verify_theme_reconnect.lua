@@ -117,6 +117,11 @@ local function newWorld()
   FC.loadReplies(API_DIR, listLuaFiles(API_DIR))
   Stubs.clearCard()
   Stubs.prefsStat = { size = 1 }
+  -- The card lists the settings file, so it holds one that reads. A card that lists the file and
+  -- never gives it is one whose settings are not read (lib/preferences.lua), which this run is not about.
+  local prefsFile = assert(io.open("/SCRIPTS/RFSUITE/user/preferences.lua", "w"))
+  io.write(prefsFile, "return {}\n-- generation 1 \n")
+  io.close(prefsFile)
   -- A helicopter idling on the bench, as bin/accounting/measure.lua scripts it.
   for k, v in pairs({ ["Vbat"] = 24.6, ["Curr"] = 3.2, ["Capa"] = 850, ["Bat%"] = 74, ["Cel#"] = 6,
     ["Hspd"] = 0, ["RQly"] = 96, ["1RSS"] = -42, ["2RSS"] = -45, ["Thr%"] = 0, ["ARM"] = 0,
@@ -1189,6 +1194,97 @@ do
   passes(world, 300, "reconnect")
   expect(world.w.themePath == "system/grid", tag .. ": the next connect shows the edit", tostring(world.w.themePath))
   io.open, _G.rename = world.restoreOpen, world.restoreRename
+end
+
+-- The radio switched on beside a helicopter that has power: the dashboard asks for its first theme on its first ticks, and the
+-- board can answer in between. While the UID is awaited the telemetry is still read, and the call that reads the model's
+-- settings, which the UID brings, does not load a theme as well. The link comes in each of the first calls, at five distances
+-- between them, since what the first ticks have noted by then differs. Three ends of the wait: the id, an answer without one,
+-- and a model armed before the answer, whose read is not sent before the disarm.
+-- And the answer with the id stopped at the instruction limit while it reads the model's settings: it is taken in again.
+for _, case in ipairs({ "the id", "no id", "armed", "stopped" }) do
+  local starts, reads, together, waited, unloaded, noRead, shared = 0, 0, 0, 0, 0, nil, nil
+  for _, ticks in ipairs(case == "the id" and { 1, 2, 3, 5, 6 } or { 1, 6 }) do
+    for up = 0, 12 do
+      local world = newWorld()
+      world.holdUid, world.linkUp = true, up == 0
+      world.emptyUid = case == "no id"
+      local settingsIn = {}
+      local load = world.MP.loadByMcuId
+      local stop = case == "stopped"
+      world.MP.loadByMcuId = function(...)
+        settingsIn[world.pass] = true
+        if stop then stop = false; error("CPU limit", 0) end
+        return load(...)
+      end
+      local step = function(n)
+        for _ = 1, n do
+          for _ = 2, ticks do Stubs.tick() end
+          -- A stopped call ends there, as in WIDGETS/rfsuite/main.lua; its rest of 1.2 s is left out.
+          local ok, err = pcall(passes, world, 1, "start")
+          if not ok and not (case == "stopped" and string.find(tostring(err), "CPU limit", 1, true)) then error(err, 0) end
+        end
+      end
+      step(up)
+      world.linkUp = true
+      for _ = 1, 60 do step(1); if #world.heldUid > 0 and world.w.state.fblConnected == true then break end end
+      if world.w._startLoad ~= nil then unloaded = unloaded + 1 end
+      if case == "armed" then Stubs.sensors["ARM"] = 1 end
+      -- The UID read is given up after its tries, so what is looked at is the time before that.
+      local at, seen, calls = world.w._lastTelemetryReadAt, 0, 0
+      while calls < 40 and calls * ticks < 14 do
+        step(1); calls = calls + 1
+        if world.w._lastTelemetryReadAt ~= at then at, seen = world.w._lastTelemetryReadAt, seen + 1 end
+      end
+      local st = _G.rfsuite.require("tasks/msp/runtime.lua").getState()
+      if st.uidReadSettled == false then
+        waited = waited + 1
+        if seen == 0 then reads = reads + 1; noRead = noRead or string.format("link in call %d, %d ticks apart: no read in %d calls", up, ticks, calls) end
+      end
+      if case == "armed" then step(20); Stubs.sensors["ARM"] = 0 end
+      -- What was held is answered with the id; without one it is lost, and the next try gets the empty answer.
+      if case == "no id" then world.holdUid, world.heldUid = false, {} else world.releaseUid() end
+      step(case == "the id" and 60 or 120)
+      starts = starts + 1
+      for _, r in ipairs(world.reloads) do
+        if settingsIn[r.pass] then
+          together = together + 1
+          shared = shared or string.format("link in call %d, %d ticks apart: theme %s loaded in the call of the settings", up, ticks, tostring(r.theme))
+        end
+      end
+      local ends = case == "no id" and "system/default" or "system/urban"
+      expect(world.w.themePath == ends and world.w.theme ~= nil, case .. ": the start ends with its theme", tostring(world.w.themePath))
+      expect((next(settingsIn) ~= nil) == (case ~= "no id"), case .. ": control: the model's settings were read, or not")
+    end
+  end
+  expect(waited * 2 > starts, case .. ": control: starts that waited for the UID", waited .. " of " .. starts)
+  expect(unloaded > 5, case .. ": control: starts that waited with no theme loaded yet", unloaded .. " of " .. starts)
+  expect(reads == 0, case .. ": the telemetry is read while the first theme waits", reads .. " of " .. starts .. " starts without; " .. tostring(noRead))
+  expect(together == 0, case .. ": the model's settings and the first theme do not share a call", together .. " of " .. starts .. " starts; " .. tostring(shared))
+end
+
+-- Switched on with the model armed, the calls half a second apart and more: the first theme does not share a call with the read.
+do
+  local shared, loaded = 0, 0
+  for _, ticks in ipairs({ 5, 6, 10 }) do
+    local world = newWorld()
+    Stubs.sensors["ARM"] = 1
+    -- Armed, nothing is asked, the version included: so the flight controller is not known and the radio's theme is due.
+    FC.replies[1] = nil
+    for _ = 1, 40 do
+      local reads, loads = world.w._lastTelemetryReadAt, #world.reloads
+      for _ = 2, ticks do Stubs.tick() end
+      passes(world, 1, "armed start")
+      if #world.reloads > loads then
+        loaded = loaded + 1
+        if loads == 0 and world.w._lastTelemetryReadAt ~= reads then shared = shared + 1 end
+      end
+    end
+    expect(world.w.theme ~= nil and world.w.state.armed == true, "armed start: a theme is there, and the model armed (control)", ticks .. " ticks apart")
+    Stubs.sensors["ARM"] = 0
+  end
+  expect(loaded >= 3, "armed start: control: themes were loaded", tostring(loaded))
+  expect(shared == 0, "armed start: the first theme load does not share a call with the telemetry read", shared .. " of 3")
 end
 
 -- The memory probe's own control: an allocation it must see.

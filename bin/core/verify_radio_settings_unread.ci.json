@@ -1,0 +1,9 @@
+{
+  "id": "radio-settings-unread",
+  "name": "Radio settings written only from what was read",
+  "commands": [
+    "lua5.3 bin/core/verify_radio_settings_unread.lua"
+  ],
+  "step": "Check that the radio-wide settings file is never written from settings that were not read from it",
+  "rationale": "A load the card refused or a load the instruction limit stopped gave the declared defaults, and the next save of the dashboard or the tool wrote them over the pilot's file. This runs the real dashboard runtime and the real tool over every stop site of the load, the refusing card, the guards the rule must keep (a fresh card, a cut-off first save, the former file, an empty former file, a broken file, empty files that must not be read again and again) and the two-store saves. A card silent at the load is declared: its settings are saved as a fresh card's are."
+}

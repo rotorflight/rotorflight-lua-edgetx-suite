@@ -1,0 +1,7 @@
+{
+  "id": "smartfuel-failed-load",
+  "name": "SmartFuel asks again for a module that did not load",
+  "commands": [
+    "lua5.3 bin/smartfuel/verify_failed_load.lua"
+  ]
+}

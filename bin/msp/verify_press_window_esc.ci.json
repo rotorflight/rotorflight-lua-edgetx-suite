@@ -1,0 +1,7 @@
+{
+  "id": "press-window-esc",
+  "name": "Between the press of Save and its first write, ESC",
+  "commands": [
+    "lua5.3 bin/msp/verify_press_window_esc.lua"
+  ]
+}

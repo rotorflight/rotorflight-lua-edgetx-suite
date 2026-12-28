@@ -1,0 +1,5 @@
+{
+  "id": "model-file-lines",
+  "name": "Changed lines of a model's file, to the byte as written whole",
+  "commands": ["lua5.3 bin/settings/verify_model_file_lines.lua"]
+}

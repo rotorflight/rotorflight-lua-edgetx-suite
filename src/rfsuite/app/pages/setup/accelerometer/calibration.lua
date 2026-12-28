@@ -21,7 +21,7 @@ function M.start(queue, statusApi, session, getSession, done, phaseChanged)
 
   local function finish(result)
     if run.finished then return end
-    run.finished = true
+    run.finished, run.result = true, result
     -- Retire this run before clear() invokes any of its error handlers.
     queue:clear(CLIENT)
     done(result, run.phase)
@@ -76,6 +76,8 @@ function M.start(queue, statusApi, session, getSession, done, phaseChanged)
   end
 
   function run.wakeup()
+    -- Stopped between the end and telling the page, which lets go of this run as it is told.
+    if run.result then return done(run.result, run.phase) end
     if not valid() or run.pending or getTime() < nextPoll then return end
     run.pending = true
     local checking = run.phase == "check"

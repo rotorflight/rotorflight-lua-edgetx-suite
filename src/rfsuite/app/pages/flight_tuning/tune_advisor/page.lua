@@ -487,7 +487,7 @@ local function addSaveTexts(T, i18n)
   T.commitUnconfirmed = pageText(i18n, "save_commit_unconfirmed",
     "Saving was not confirmed. The changes are active and may already be stored: restart the flight controller, then check PIDs, Rates and PID Controller.") -- luacheck: ignore 631
   T.writeFailed = pageText(i18n, "save_write_failed",
-    "Writing failed. Nothing was saved: restart the flight controller to undo any part already sent.")
+    "Writing failed. Nothing was changed on the flight controller.")
   T.profileMoved = pageText(i18n, "save_profile_moved", "The profile changed during the save. Check both profiles.")
   T.profileStopped = pageText(i18n, "save_profile_stopped",
     "The profile changed during the save, so it stopped. Nothing was saved: restart the flight controller to undo any part already sent.") -- luacheck: ignore 631
@@ -1311,10 +1311,12 @@ local function clear()
   if TuneHistory then TuneHistory.erase(mcu) end
   TuneHistory = nil
   local api = loadModule("tasks/msp/api/tune_advisor.lua")
-  local queue = getQueue()
-  if api and queue and not ui.unsupported then
+  local identity = MspRuntime and MspRuntime.pageIdentity()
+  local cleared = false
+  if api and identity and not ui.unsupported then
     local generation = ui.generation
-    queue:add({
+    local evidence = { link = MspRuntime.linkNow(), id = mcu }
+    cleared = identity.queueSessionWrite(evidence, {
       command = api.writeCommand,
       payload = {},
       isWrite = true,
@@ -1333,7 +1335,8 @@ local function clear()
     })
   end
   queueHistoryRead()
-  ui.probeOwed = false
+  -- Not sent: the flight controller still holds its statistics, and the page asks for them again.
+  ui.probeOwed = not cleared and not ui.unsupported
   render()
 end
 
@@ -1429,7 +1432,9 @@ local function readSettings(applyGeneration, onRead)
   local queue = getQueue()
   local specs = {
     { key = "status", api = StatusApi, minBytes = 27 },
-    { key = "tuning", api = PidTuningApi }, { key = "profile", api = PidProfileApi }, { key = "rates", api = RcTuningApi }
+    { key = "tuning", api = PidTuningApi }, { key = "profile", api = PidProfileApi }, { key = "rates", api = RcTuningApi },
+    -- Once more: switched in between, the records belong to other profiles than the first one says.
+    { key = "statusBehind", api = StatusApi, minBytes = 27 }
   }
   local records, buffers = {}, {}
   local function readNext(index)
@@ -1465,6 +1470,10 @@ local function readSettings(applyGeneration, onRead)
   readNext(1)
 end
 
+local function onProfiles(status, tune)
+  return status.current_pid_profile_index + 1 == tune.pidProfile and status.current_control_rate_profile_index + 1 == tune.rateProfile
+end
+
 -- The flight controller must still hold the tune and the context the advice was worked out for,
 -- and every change must start from the value it names and land inside the setting's range.
 local function validateTune(snapshot, records)
@@ -1475,9 +1484,7 @@ local function validateTune(snapshot, records)
   local pid, rate = currentProfiles()
   if not state or state.lastConnected ~= true or not session or session.mcu_id ~= tune.mcu
       or pid ~= tune.pidProfile or rate ~= tune.rateProfile then return T.changed end
-  local status = records.status
-  if status.current_pid_profile_index + 1 ~= tune.pidProfile
-      or status.current_control_rate_profile_index + 1 ~= tune.rateProfile then return T.changed end
+  if not onProfiles(records.status, tune) or not onProfiles(records.statusBehind, tune) then return T.changed end
   -- The newest flight's tune, field by field, on the axis's own bytes
   for _, key in ipairs(TUNE_KEYS) do
     local msg, field = fieldOf(key, tune.axis)
@@ -1525,10 +1532,10 @@ local function profilesHold(tune, buf, Status, P)
   end
   local boardPid = status.current_pid_profile_index + 1
   local boardRate = status.current_control_rate_profile_index + 1
-  local pid, rate = 1, 1
-  if P then pid, rate = P.getActivePidProfile(1), P.getActiveRateProfile(1) end
-  if boardPid == tune.pidProfile and boardRate == tune.rateProfile and pid == tune.pidProfile
-      and rate == tune.rateProfile then
+  local pid, rate
+  if P and P.getLive then pid, rate = P.getLive("pid"), P.getLive("rate") end
+  if boardPid == tune.pidProfile and boardRate == tune.rateProfile
+      and (pid == nil or pid == tune.pidProfile) and (rate == nil or rate == tune.rateProfile) then
     pageLog("trace", "profiles still PID %s, rates %s before a write", tostring(pid), tostring(rate))
     return true
   end
@@ -1565,14 +1572,20 @@ local function buildSteps(snapshot, records, buffers)
         if not changed then return nil end
       end
     end
-    if payload then steps[#steps + 1] = { label = spec.label, command = spec.api.writeCommand, payload = payload } end
+    if payload then steps[#steps + 1] = { label = spec.label, command = spec.api.writeCommand, payload = payload,
+      readCommand = spec.api.readsBack and spec.api.command or nil, readSkip = spec.api.readSkip } end
   end
   local tune, Status, P = snapshot.tune, StatusApi, Profile
   local check = {
     command = Status.command,
     holds = function(buf) return profilesHold(tune, buf, Status, P) end
   }
-  for _, step in ipairs(steps) do step.check = check end
+  local profile = { expected = tune.pidProfile, kind = "pid", rateExpected = tune.rateProfile,
+    live = P and P.getLive }
+  for _, step in ipairs(steps) do
+    step.check = check
+    step.profileCheck = profile
+  end
   return steps
 end
 
@@ -1614,11 +1627,9 @@ function M.onSave(ctx)
     if applyGeneration ~= ui.applyGeneration or not ui.applying then return end
     local mismatch
     local session = getSession()
-    local status = records and records.status
     local pid, rate = currentProfiles()
-    local sameProfile = status and session and session.mcu_id == snapshot.tune.mcu
-      and status.current_pid_profile_index + 1 == snapshot.tune.pidProfile
-      and status.current_control_rate_profile_index + 1 == snapshot.tune.rateProfile
+    local sameProfile = records and session and session.mcu_id == snapshot.tune.mcu
+      and onProfiles(records.status, snapshot.tune) and onProfiles(records.statusBehind, snapshot.tune)
       and pid == snapshot.tune.pidProfile and rate == snapshot.tune.rateProfile
     local message
     if not records then
@@ -1671,15 +1682,23 @@ function M.onSave(ctx)
       onDone = function(result)
         if applyGeneration ~= ui.applyGeneration or not ui.applying then return end
         if result.status ~= "done" then
+          -- An EEPROM write that never went out has stored nothing: that is a failed write like the ones before it.
+          local commit = result.commitSent == true
+          if result.verification or not commit and result.check ~= "refused" and result.reason ~= "profile_changed"
+            and SavePipeline.offersRestart(result) then
+            -- The shared failure notice offers the restart that discards the uncommitted values.
+            ui.reportSave = nil
+            finishApply(false)
+            return
+          end
           if type(SavePipeline.hasOutcome) == "function" and SavePipeline.hasOutcome() then SavePipeline.dismiss() end
           -- Past the writes, an EEPROM write that failed can still have been stored: its answer may
           -- be what was lost, and the firmware refuses it only while armed, storing on the disarm.
-          local commit = result.step == "commit" or result.phase == "commit"
           local message = commit and ui.text.commitUnconfirmed or ui.text.writeFailed
           if commit then
             pageLog("warn", "save not confirmed at the EEPROM write: %s", tostring(result.status))
           end
-          if result.check == "refused" then
+          if result.check == "refused" or result.reason == "profile_changed" then
             -- The profiles moved before a write: that write and every later one were not sent
             message = result.sentAny and ui.text.profileStopped or ui.text.changed
             pageLog("info", "save stopped before %s, a write already sent: %s", tostring(result.step), tostring(result.sentAny))
@@ -1883,11 +1902,12 @@ function M.onStar(ctx)
   ensureDeps()
   if not ConfirmDialog then ConfirmDialog = loadModule("ui/confirm_dialog.lua") end
   if not ConfirmDialog or not ui.text then return false end
+  local generation, mcu = ui.generation, ui.mcu
   ConfirmDialog.show({
     title = ui.text.pageTitle,
     message = ui.text.clearPrompt,
     onConfirm = function()
-      clear()
+      if generation == ui.generation and mcu == ui.mcu then clear() end
     end
   })
   return true

@@ -6,7 +6,7 @@ grand_parent: Settings
 
 # Volume
 
-The Volume page sets how loud the suite's announcements are, in one of two ways: a level for the announcements themselves, or the radio's whole master volume through a global variable. A save the card refuses shows *Save failed: the settings file could not be written to the SD card*.
+The Volume page sets how loud the suite's announcements are, in one of two ways: a level for the announcements themselves, or the radio's whole master volume through a global variable. A save the card refuses shows *Not saved*: *The settings file could not be written to the SD card*.
 
 ## Mode
 

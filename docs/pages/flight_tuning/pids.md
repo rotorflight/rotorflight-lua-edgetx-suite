@@ -41,14 +41,19 @@ Every gain ranges from 0 to 1000. Values are read from the flight controller.
 
 ## Notes
 
+- Save requires a complete read of the active profile on the current controller. If the
+  controller is identified after the page reads its values, a fresh complete read renews
+  that association. A delayed reply from an earlier visit or read cannot replace the
+  current values. Controls from an earlier read cannot edit the current record.
 - There is no O gain on Yaw. Fly, observe and fine-tune the gains under real conditions.
 - A profile switch keeps unsaved edits on screen and refuses Save until the original profile
   is selected again or Reload reads the new one.
-- A profile switch the radio sees between pressing Save and the first write going out stops the
-  save before anything is written.
-- Save writes the values present when pressed, then commits them to EEPROM without a restart;
-  success is reported only after the flight controller confirms storage, and the page reads
-  back the values. A refused or failed save keeps the edits unsaved.
+- Save asks the flight controller for its active PID profile before sending the write, even on a
+  radio without a live profile sensor. A different profile stops the save.
+- Save writes the values present when pressed, then checks the active profile again and verifies the
+  written PID record before committing to EEPROM without a restart. Matching values can confirm a
+  write whose reply was lost. A changed profile, differing values or unanswered verification leaves
+  the edits unsaved. After a successful save, the page refreshes its values.
   See [Saving configuration](../../reference/saving.md).
 
 ## Related

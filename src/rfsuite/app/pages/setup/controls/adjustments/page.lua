@@ -12,18 +12,11 @@ end
 local Palette = _G.rfsuite and _G.rfsuite.palette or (_G.rfsuite and _G.rfsuite.require or loadModule)("ui/palette.lua")
 
 local Controls = nil
+local Reader = nil
+local Channels = nil
 local Common = nil
-local MspRuntime = nil
-local RxMapApi = nil
-local AdjustmentRangesApi = nil
-local GetAdjRangeApi = nil
-local GetAdjFuncsApi = nil
-local SetAdjustmentRangeApi = nil
-local PidProfileApi = nil
-local LoadingOverlay = nil
 local ConfirmDialog = nil
 local ApiVersion = nil
-local SavePipeline = nil
 local t = nil
 
 -- Rotorflight firmware limit: MAX_SUPPORTED_RC_CHANNEL_COUNT (18) - CONTROL_CHANNEL_COUNT (5) = 13 (AUX 1..13, indices 0..12)
@@ -35,7 +28,6 @@ local RANGE_MIN = 875
 local RANGE_MAX = 2125
 local RANGE_STEP = 5
 local RANGE_SNAP_DELTA_US = 50
-local AUTODETECT_DELTA_US = 120
 
 -- Every adjustment function, listed by id from 0 without gaps: the id is the index minus one,
 -- and the list is already in the order the Function choice shows it. The names are a
@@ -137,30 +129,26 @@ local ADJUST_FUNCTIONS = {
 }
 
 local ui = {
-  loaded = false,
   dirty = false,
   loading = false,
-  saving = false,
   progress = 0,
-  baseTitle = nil,
   adjustmentRanges = {},
   selectedRangeIndex = 1,
   showFunctionNames = false,
-  functionIds = {},
   slotLoaded = {},
-  awaitingApiVersion = false,
-  readError = false,
+  -- slot -> the channels that were missing in a slot saved as OFF. The flight controller has no value for "missing" and gets
+  -- some byte; read back, that byte is not a channel the pilot has picked.
+  missing = {},
   dirtySlots = {},
   -- slot -> the switch positions a channel waiting for its switch compares with. They say only what
   -- listens; that a channel is missing stands in the record.
   autoDetectEnaSlots = {},
   autoDetectAdjSlots = {},
-  runtime = {
-    readPending = false,
-    requestRebuild = nil,
-    lastSessionSignature = nil
-  }
+  runtime = {}
 }
+
+-- The read of one slot runs beside the page's own, so that the changes in the other slots stay. It has a visit of its own.
+local slotUi = { config = {}, runtime = {} }
 
 local function getSession()
   local root = _G and _G.rfsuite
@@ -170,25 +158,13 @@ end
 local function ensureDeps()
   if not Common then Common = loadModule("app/pages/settings/common.lua") end
   if not Controls then Controls = loadModule("ui/controls.lua") end
-  if not MspRuntime then MspRuntime = loadModule("tasks/msp/runtime.lua") end
-  if not RxMapApi then RxMapApi = loadModule("tasks/msp/api/rx_map.lua") end
-  if not AdjustmentRangesApi then AdjustmentRangesApi = loadModule("tasks/msp/api/adjustment_ranges.lua") end
-  if not GetAdjRangeApi then GetAdjRangeApi = loadModule("tasks/msp/api/get_adjustment_range.lua") end
-  if not GetAdjFuncsApi then GetAdjFuncsApi = loadModule("tasks/msp/api/get_adjustment_function_ids.lua") end
-  if not SetAdjustmentRangeApi then SetAdjustmentRangeApi = loadModule("tasks/msp/api/set_adjustment_range.lua") end
-  if not PidProfileApi then PidProfileApi = loadModule("tasks/msp/api/pid_profile.lua") end
-  if not LoadingOverlay then LoadingOverlay = loadModule("ui/loading_overlay.lua") end
+  if not Reader then Reader = (_G.rfsuite.require or loadModule)("lib/settings_core/record_reader.lua") end
+  if not Channels then Channels = (_G.rfsuite.require or loadModule)("lib/fc_channels.lua") end
   if not ConfirmDialog then ConfirmDialog = loadModule("ui/confirm_dialog.lua") end
   if not ApiVersion then ApiVersion = loadModule("lib/api_version.lua") end
   if not t then t = Common and Common.pageT("setup_adjustments") or nil end
 
-  if type(ui.runtime) ~= "table" then
-    ui.runtime = {
-      readPending = false,
-      requestRebuild = nil,
-      lastSessionSignature = nil
-    }
-  end
+  if type(ui.runtime) ~= "table" then ui.runtime = {} end
 end
 
 local function pageText(i18n, key, fallback)
@@ -347,17 +323,6 @@ local function buildFunctionOptions()
   return entries
 end
 
-local function channelRawToUs(value)
-  if value == nil then return nil end
-  if value >= -1200 and value <= 1200 then
-    return clamp(math.floor(1500 + (value * 500 / 1024) + 0.5), RANGE_MIN, RANGE_MAX)
-  end
-  if value >= 700 and value <= 2300 then
-    return clamp(math.floor(value + 0.5), RANGE_MIN, RANGE_MAX)
-  end
-  return nil
-end
-
 -- Whether a channel index is one the flight controller has. It stores any byte (an older
 -- Configurator saved a channel left on AUTO as 255) but has no channel behind one outside, so
 -- such an index is shown as AUTO and never turned into a channel the pilot did not pick.
@@ -365,33 +330,15 @@ local function isAuxIndex(index)
   return type(index) == "number" and index >= 0 and index < AUX_CHANNEL_COUNT
 end
 
-local function auxIndexToMember(idx)
-  local session = getSession()
-  local rx = session and session.rx
-  local map = rx and rx.map or nil
-
-  if map then
-    if idx == 0 and map.aux1 ~= nil then return map.aux1 end
-    if idx == 1 and map.aux2 ~= nil then return map.aux2 end
-    if idx == 2 and map.aux3 ~= nil then return map.aux3 end
-  end
-
-  -- The flight controller reads AUX index idx from its channel 5 + idx (fc/rc_modes.h,
-  -- fc/rc_adjustments.c), and its channel map reorders only its first eight channels (rx/rx.c
-  -- readRxChannels, RX_MAPPABLE_CHANNEL_COUNT), the last three of which are AUX 1 to AUX 3.
-  -- AUX 4 and above therefore always sit on radio channels 9 and up, wherever the map puts AUX 1.
-  return 5 + idx
+-- The AUX channels as the flight controller gets them, AUX 1 first; nil while there is no value to go by, which is so before
+-- the first answer, without a link and while the page is read or saved.
+local function liveAux()
+  local live = ui.runtime.channels
+  return live and M.canSave() and Channels.aux(live) or nil
 end
 
-local function getAuxPulseUs(auxIndex)
-  if not isAuxIndex(auxIndex) then return nil end
-  local member = auxIndexToMember(auxIndex)
-  local chName = "ch" .. tostring(member + 1)
-  local getV = _G.getValue
-  if type(getV) ~= "function" then return nil end
-  local ok, raw = pcall(getV, chName)
-  if not ok or raw == nil or type(raw) ~= "number" then return nil end
-  return channelRawToUs(raw)
+local function auxUs(aux, index)
+  return aux and isAuxIndex(index) and aux[index + 1] or nil
 end
 
 -- Whether a slot's enable or value channel is missing: AUTO was picked and no switch moved yet, or
@@ -412,11 +359,6 @@ local function getAdjustmentType(adjRange)
   return 1
 end
 
-local function isWithin(value, rangeTable)
-  if value == nil or rangeTable == nil then return false end
-  return value >= (rangeTable.start or RANGE_MIN) and value <= (rangeTable["end"] or RANGE_MAX)
-end
-
 local function calcPreview(adjRange, adjType, enaUs, adjUs)
   local result = {active = false, text = "-"}
   if adjType == 0 then return result end
@@ -425,7 +367,7 @@ local function calcPreview(adjRange, adjType, enaUs, adjUs)
   if adjRange.enaChannel == 255 then
     enabled = true
   else
-    enabled = isWithin(enaUs, adjRange.enaRange)
+    enabled = Channels.inRange(enaUs, adjRange.enaRange)
   end
   if not enabled then return result end
 
@@ -450,13 +392,13 @@ local function calcPreview(adjRange, adjType, enaUs, adjUs)
   end
 
   if adjType == 2 and adjUs ~= nil then
-    if isWithin(adjUs, adjRange.adjRange1) then
+    if Channels.inRange(adjUs, adjRange.adjRange1) then
       result.active = true
       result.text = "-" .. tostring(adjRange.adjStep or 0)
       return result
     end
 
-    if isWithin(adjUs, adjRange.adjRange2) then
+    if Channels.inRange(adjUs, adjRange.adjRange2) then
       result.active = true
       result.text = "+" .. tostring(adjRange.adjStep or 0)
       return result
@@ -478,11 +420,11 @@ local function getChannelUsForRangeSet(channelIndex, autoTable, slot, i18n)
     return nil
   end
 
-  local us = getAuxPulseUs(channelIndex or 0)
+  local us = auxUs(liveAux(), channelIndex)
   if not us then
     ui.notice = {
       title = pageText(i18n, "title", "Adjustments"),
-      message = pageText(i18n, "msg_live_channel_unavailable", "Live channel value unavailable.")
+      message = pageText(i18n, "msg_live_channel_unavailable", "No value from the flight controller yet. Set needs one.")
     }
     if type(ui.runtime.requestRebuild) == "function" then
       ui.runtime.requestRebuild()
@@ -492,7 +434,7 @@ local function getChannelUsForRangeSet(channelIndex, autoTable, slot, i18n)
   return us
 end
 
-local function applyRangeSetFromChannel(title, rangeTable, us, slotIndex, i18n)
+local function applyRangeSetFromChannel(title, rangeTable, us, slotIndex, i18n, canEdit)
   local targetStart = quantizeUs(us - RANGE_SNAP_DELTA_US)
   local targetEnd = quantizeUs(us + RANGE_SNAP_DELTA_US)
   if targetStart > targetEnd then
@@ -508,10 +450,11 @@ local function applyRangeSetFromChannel(title, rangeTable, us, slotIndex, i18n)
                 pageText(i18n, "min_label", "Min") .. ": " .. tostring(targetStart) .. "us\n" ..
                 pageText(i18n, "max_label", "Max") .. ": " .. tostring(targetEnd) .. "us",
       onConfirm = function()
-        rangeTable.start = targetStart
-        rangeTable["end"] = targetEnd
+        if not canEdit() then return end
         ui.dirtySlots[slotIndex] = true
         ui.dirty = true
+        rangeTable.start = targetStart
+        rangeTable["end"] = targetEnd
         if type(ui.runtime.requestRebuild) == "function" then
           ui.runtime.requestRebuild()
         end
@@ -560,41 +503,6 @@ local function sanitizeAdjustmentRange(adjRange)
   return adjRange
 end
 
-local function getRcConfig(session)
-  if type(session) ~= "table" then return nil end
-  if type(session.setup_controls_adjustments) ~= "table" then
-    session.setup_controls_adjustments = {}
-  end
-  return session.setup_controls_adjustments
-end
-
-local function loadFromSession()
-  local session = getSession()
-  local rcConfig = getRcConfig(session)
-  if not rcConfig then return end
-
-  ui.selectedRangeIndex = rcConfig.selectedRangeIndex or 1
-  ui.showFunctionNames = rcConfig.showFunctionNames or false
-
-  if type(rcConfig.adjustmentRanges) == "table" and #rcConfig.adjustmentRanges > 0 then
-    ui.adjustmentRanges = rcConfig.adjustmentRanges
-  end
-  if type(rcConfig.functionIds) == "table" then
-    ui.functionIds = rcConfig.functionIds
-  end
-end
-
-local function saveToSession()
-  local session = getSession()
-  local rcConfig = getRcConfig(session)
-  if not rcConfig then return end
-
-  rcConfig.selectedRangeIndex = ui.selectedRangeIndex
-  rcConfig.showFunctionNames = ui.showFunctionNames
-  rcConfig.adjustmentRanges = ui.adjustmentRanges
-  rcConfig.functionIds = ui.functionIds
-end
-
 local function newDefaultAdjustmentRange()
   return {
     adjFunction = 0,
@@ -621,7 +529,58 @@ local function hasPagedReads()
   return apiVersionIsAtLeast(PAGED_READ_API, currentApiVersion())
 end
 
---- Reads one slot's record with MSP_GET_ADJUSTMENT_RANGE (156).
+local function getBaseTitle()
+  return "Adjustments"
+end
+
+local function wholeTable() return not hasPagedReads() end
+
+local function slotRead(slot)
+  local record, missing = ui.adjustmentRanges[slot], ui.missing[slot]
+  if missing and record.adjFunction == 0 then
+    if missing.ena then record.enaChannel = NO_CHANNEL end
+    if missing.adj then record.adjChannel = NO_CHANNEL end
+  end
+  ui.slotLoaded[slot] = true
+end
+
+-- From API 12.09 the function of every slot comes in one 42-byte reply, and a slot's own record when it is selected, so the
+-- whole table never has to cross this transport at all. Below it neither paged command exists, and the whole-table read is the
+-- only one there is.
+local RECORD = {
+  key = "setup_controls_adjustments",
+  pageId = "setup_controls_adjustments",
+  reads = {
+    { api = "get_adjustment_function_ids", when = hasPagedReads },
+    { api = "adjustment_ranges", when = wholeTable },
+    -- On API 12.10, and only while no PID profile reply has answered for this link: its parse records whether the firmware has
+    -- the master gains and with them functions 83 and 84. Without an answer they stay unlisted.
+    { api = "pid_profile", anyProfile = true, optional = true, refused = "none", when = function()
+      return getSession().hasMasterGain == nil and apiVersionIsAtLeast({12, 0, 10}, currentApiVersion())
+    end }
+  },
+  apply = function(_, records)
+    local ids, whole = records.get_adjustment_function_ids, records.adjustment_ranges
+    local record = { paged = ids ~= nil, ranges = {} }
+    for i = 1, 42 do
+      if ids then
+        record.ranges[i] = newDefaultAdjustmentRange()
+        record.ranges[i].adjFunction = ids.adjustment_function_ids[i]
+      else
+        record.ranges[i] = sanitizeAdjustmentRange(whole.adjustment_ranges[i])
+      end
+    end
+    return record
+  end,
+  show = function(ui, record)
+    ui.adjustmentRanges, ui.showFunctionNames = record.ranges, record.paged
+    ui.slotLoaded, ui.dirtySlots, ui.autoDetectEnaSlots, ui.autoDetectAdjSlots = {}, {}, {}, {}
+    if not record.paged then for i = 1, 42 do slotRead(i) end end
+    slotUi.slot, slotUi.runtime = nil, {} -- with it a read of a slot that is still out: its answer counts for nobody
+  end
+}
+
+--- One slot, with MSP_GET_ADJUSTMENT_RANGE (156).
 ---
 --- 156 and MSP_GET_ADJUSTMENT_FUNCTION_IDS (167) are the paged accessors for the adjustment
 --- table, and they cost 14 and 42 bytes. The whole-table MSP_ADJUSTMENT_RANGES (52) costs
@@ -630,268 +589,39 @@ end
 --- check -- so asking for it makes the flight controller write past the end of a static buffer.
 --- Over USB that command is safe, because there the buffer is much larger, which is why the
 --- Configurator uses it.
-local function queueSlotRead(slotIndex, requestRebuild, onDone)
-  local function done(ok)
-    if type(onDone) == "function" then onDone(ok) end
+local SLOT = {
+  pageId = "setup_controls_adjustments",
+  part = true,
+  reads = { { api = "get_adjustment_range", payload = function() return { slotUi.slot - 1 } end } },
+  apply = function(_, records) return sanitizeAdjustmentRange(records.get_adjustment_range.adjustment_range) end,
+  show = function(slotUi, record)
+    ui.adjustmentRanges[slotUi.slot] = record
+    slotRead(slotUi.slot)
   end
+}
 
-  -- The module's own precondition, stated here rather than left to the caller: below API 12.09
-  -- this command does not exist and must not be sent, whoever asks.
-  if not hasPagedReads() then
-    done(false)
-    return false
+-- The selected slot is read when the page's own read is done and it is not there yet.
+local function readSlot()
+  local visit = ui.runtime
+  if visit.readPending or not visit.readComplete or ui.slotLoaded[ui.selectedRangeIndex] then return end
+  if slotUi.slot ~= ui.selectedRangeIndex then
+    slotUi.slot, slotUi.runtime = ui.selectedRangeIndex, {}
   end
-
-  slotIndex = tonumber(slotIndex)
-  if not slotIndex or slotIndex < 1 or slotIndex > 42 then
-    done(false)
-    return false
-  end
-
-  if not GetAdjRangeApi or not MspRuntime or type(MspRuntime.getState) ~= "function" then
-    done(false)
-    return false
-  end
-
-  local mspState = MspRuntime.getState()
-  local queue = mspState and mspState.queue
-  if not queue or type(queue.add) ~= "function" then
-    done(false)
-    return false
-  end
-
-  queue:add({
-    command = GetAdjRangeApi.command,
-    payload = { slotIndex - 1 },
-    isWrite = false,
-    simulatorResponse = GetAdjRangeApi.simulatorResponse,
-    processReply = function(self, buf)
-      local parsed = GetAdjRangeApi.parse(buf)
-      local record = parsed and parsed.adjustment_range
-      if record then
-        ui.adjustmentRanges[slotIndex] = sanitizeAdjustmentRange(record)
-        ui.slotLoaded[slotIndex] = true
-      end
-      if type(requestRebuild) == "function" then requestRebuild() end
-      done(record ~= nil)
-    end,
-    errorHandler = function()
-      done(false)
-    end
-  })
-
-  return true
+  Reader.wakeup(slotUi, SLOT, visit.requestRebuild)
 end
 
--- On API 12.10, and only while no PID profile reply has answered for this link: one PID profile
--- read, whose parse records whether the firmware has the master gains and with them functions 83
--- and 84. It goes out after the table has loaded rather than before, so the page's own reads and
--- rebuilds keep the passes they had, and it rebuilds the page only when it adds the two functions.
--- A read that fails leaves them unlisted.
-local function queueMasterGainRead(queue, rebuildFn)
-  local session = getSession()
-  if not (session and session.hasMasterGain == nil and PidProfileApi
-    and apiVersionIsAtLeast({12, 0, 10}, currentApiVersion())) then
-    return
-  end
-  queue:add({
-    command = PidProfileApi.command,
-    simulatorResponse = PidProfileApi.simulatorResponse,
-    processReply = function(_, buf)
-      PidProfileApi.parse(buf)
-      local now = getSession()
-      if now and now.hasMasterGain == true and type(rebuildFn) == "function" then rebuildFn() end
-    end,
-    errorHandler = function() end
-  })
+local function slotFailed()
+  return slotUi.slot == ui.selectedRangeIndex and slotUi.runtime.readFailed == true
 end
 
-local function startLoad(requestRebuild)
-  if ui.runtime.readPending then return false end
-
-  local rebuild = requestRebuild or ui.runtime.requestRebuild
-
-  -- The API version decides which commands can answer the table, so nothing is asked for before
-  -- it is known. An unanswered connect sequence is not an old flight controller: leave the page
-  -- unloaded and let the next pass try again.
-  local currentSession = getSession()
-  local apiVersion = currentSession and currentSession.apiVersion
-  ui.awaitingApiVersion = not apiVersion or apiVersion == "" or tostring(apiVersion) == "0"
-  if ui.awaitingApiVersion then
-    return false
-  end
-
-  ui.runtime.readPending = true
-  ui.loading = true
-  ui.progress = 0
-
-  if type(rebuild) == "function" then
-    rebuild()
-  end
-
-  local mspState = MspRuntime.getState()
-  local queue = mspState and mspState.queue
-  if not queue or type(queue.add) ~= "function" then
-    ui.runtime.readPending = false
-    ui.loading = false
-    return false
-  end
-
-  ui.slotLoaded = {}
-  local paged = hasPagedReads()
-
-  -- A read that did not answer leaves whatever the page already held and says so. Replacing
-  -- the table with defaults would render an I/O error as a flight controller with no
-  -- adjustment configured, which is indistinguishable from the real thing.
-  local function failed(reason)
-    ui.runtime.readPending = false
-    ui.loading = false
-    ui.progress = 0
-    ui.readError = true
-    local rebuildFn = requestRebuild or ui.runtime.requestRebuild
-    if type(rebuildFn) == "function" then
-      rebuildFn()
-    end
-  end
-
-  local function finishLoad()
-    ui.runtime.readPending = false
-    ui.loading = false
-    ui.dirty = false
-    ui.progress = 100
-    ui.loaded = true
-    ui.awaitingApiVersion = false
-    ui.readError = false
-    local rebuildFn = requestRebuild or ui.runtime.requestRebuild
-    if type(rebuildFn) == "function" then rebuildFn() end
-    queueMasterGainRead(queue, rebuildFn)
-  end
-
-  -- Step 2a, from API 12.09: the function of every slot in one 42-byte reply, and then the
-  -- selected slot's own record. Every other slot is read when it is selected, so the whole
-  -- table never has to cross this transport at all.
-  local function readPaged()
-    queue:add({
-      command = GetAdjFuncsApi.command,
-      simulatorResponse = GetAdjFuncsApi.simulatorResponse,
-      processReply = function(self2, buf2)
-        local parsedObj2 = GetAdjFuncsApi.parse(buf2)
-        if not (parsedObj2 and parsedObj2.adjustment_function_ids) then
-          failed("adjustment_function_ids")
-          return
-        end
-        ui.functionIds = parsedObj2.adjustment_function_ids
-        for i = 1, 42 do
-          if not ui.adjustmentRanges[i] then
-            ui.adjustmentRanges[i] = newDefaultAdjustmentRange()
-          end
-          ui.adjustmentRanges[i].adjFunction = tonumber(ui.functionIds[i]) or 0
-        end
-        ui.showFunctionNames = true
-        ui.progress = 60
-        if type(requestRebuild) == "function" then requestRebuild() end
-
-        local started = queueSlotRead(ui.selectedRangeIndex, requestRebuild, function(ok)
-          if ok then
-            finishLoad()
-          else
-            failed("adjustment_range")
-          end
-        end)
-        if not started then
-          failed("adjustment_range")
-        end
-      end,
-      errorHandler = failed
-    })
-  end
-
-  -- Step 2b, below API 12.09: neither paged command exists on those firmwares, so the
-  -- whole-table read is the only one there is and it is kept for them. It is the read this page
-  -- used everywhere before, unchanged, and the flight controller answers it the way it always
-  -- did -- which is why it is confined to the versions that offer no alternative.
-  local function readWholeTable()
-    queue:add({
-      command = AdjustmentRangesApi.command,
-      simulatorResponse = AdjustmentRangesApi.simulatorResponse,
-      processReply = function(self2, buf2)
-        local parsedObj2 = AdjustmentRangesApi.parse(buf2)
-        if not (parsedObj2 and parsedObj2.adjustment_ranges) then
-          failed("adjustment_ranges")
-          return
-        end
-        ui.adjustmentRanges = {}
-        for i = 1, 42 do
-          local raw = parsedObj2.adjustment_ranges[i]
-          ui.adjustmentRanges[i] = sanitizeAdjustmentRange(raw or {})
-          ui.slotLoaded[i] = true
-        end
-        ui.progress = 60
-        if type(requestRebuild) == "function" then requestRebuild() end
-        finishLoad()
-      end,
-      errorHandler = failed
-    })
-  end
-
-  -- Step 1: Read RX_MAP to know mapping of AUX1, AUX2, AUX3
-  queue:add({
-    command = RxMapApi.command,
-    simulatorResponse = RxMapApi.simulatorResponse,
-    processReply = function(self, buf)
-      local rxParsed = RxMapApi.parse(buf)
-      if rxParsed then
-        local session = getSession()
-        if session then
-          session.rx = session.rx or {}
-          session.rx.map = rxParsed
-        end
-      end
-      ui.progress = 30
-      if type(requestRebuild) == "function" then requestRebuild() end
-
-      -- Step 2: the table itself, by whichever route this API version has
-      if paged then
-        readPaged()
-      else
-        readWholeTable()
-      end
-    end,
-    errorHandler = failed
-  })
-
-  return true
+function M.canSave()
+  if not Reader then return false end
+  return Reader.canSave(ui, RECORD)
 end
 
-local function copyRange(src, dst)
-  if type(src) ~= "table" then return nil end
-  if type(dst) ~= "table" then dst = {} end
-  dst.start = src.start
-  dst["end"] = src["end"]
-  return dst
-end
-
--- Copies the fields of a slot's record the payload is built from, the nested ranges included, into
--- dst (a new table when dst is nil): at Save into the copy the slot is written from, and back into
--- the page's own record once the save has stored it.
-local function copySlotRecord(src, dst)
-  if type(dst) ~= "table" then dst = {} end
-  if type(src) ~= "table" then return dst end
-  dst.adjFunction = src.adjFunction
-  dst.enaChannel = src.enaChannel
-  dst.enaRange = copyRange(src.enaRange, dst.enaRange)
-  dst.adjChannel = src.adjChannel
-  dst.adjRange1 = copyRange(src.adjRange1, dst.adjRange1)
-  dst.adjRange2 = copyRange(src.adjRange2, dst.adjRange2)
-  dst.adjMin = src.adjMin
-  dst.adjMax = src.adjMax
-  dst.adjStep = src.adjStep
-  return dst
-end
-
--- One slot's MSP_SET_ADJUSTMENT_RANGE payload, from a copy of its record, which it sanitises in
--- place. It runs when the slot's write is queued, after the page may have been left, so it reads
--- nothing of the page's state but that copy.
+-- One slot's MSP_SET_ADJUSTMENT_RANGE payload, from its record, which it sanitises in place. It runs
+-- when the slot's write is queued, after the page may have been left, so it reads nothing of the
+-- page's state but that record, which nothing changes while a save runs.
 local function buildSlotPayload(slotIndex, record)
   local adjRange = sanitizeAdjustmentRange(record)
 
@@ -957,79 +687,28 @@ local function refuseChannelNotSet(i18n)
   return names
 end
 
-local function queueAdjustmentsWrite(requestRebuild, i18n)
+local function saveAdjustments(i18n)
   local names = refuseChannelNotSet(i18n)
   if names then
     return false, channelNotSetMessage(i18n, names)
   end
 
-  if not SavePipeline then SavePipeline = loadModule("tasks/msp/save_pipeline.lua") end
-  if not SavePipeline then
-    return false, "msp_runtime_unavailable"
-  end
-
-  -- Every changed slot is copied now, as Save was pressed: the page can be left while the writes
-  -- are on the wire, and a page opened again holds other records. Each payload is built from its
-  -- copy when the slot's write is queued -- one slot per call rather than every slot in this one,
-  -- which on a full table would run into EdgeTX's instruction limit for a widget call.
+  -- Each payload is built when the slot's write is queued -- one slot per call rather than every slot
+  -- in this one, which on a full table would run into EdgeTX's instruction limit for a widget call.
   local steps = {}
-  local copies = {}
   for i = 1, #ui.adjustmentRanges do
     if ui.dirtySlots[i] then
-      local record = copySlotRecord(ui.adjustmentRanges[i])
-      copies[i] = record
+      local record = ui.adjustmentRanges[i]
+      ui.missing[i] = { ena = enaChannelNotSet(record), adj = adjChannelNotSet(record) }
       steps[#steps + 1] = {
         label = "MSP_SET_ADJUSTMENT_RANGE",
-        command = SetAdjustmentRangeApi.writeCommand or 53,
+        command = 53,
         buildPayload = function() return buildSlotPayload(i, record) end
       }
     end
   end
-
-  if #steps == 0 then
-    return true
-  end
-
-  -- The visit this save belongs to. The page's close sets ui.runtime to nil and its next visit
-  -- creates a new table, so the hooks below change this visit's state only -- never the edits of
-  -- a visit opened since, which its own Save would then no longer write.
-  local visit = ui.runtime
-
-  -- The writes and the EEPROM commit belong to the pipeline, not to this page: the page can be
-  -- left while they are on the wire, and its close releases ui.runtime and the module handles
-  -- above. So nothing below may assume the page is still open.
-  local ok, err = SavePipeline.start({
-    pageId = "setup_controls_adjustments",
-    steps = steps,
-    reboot = false,
-    onSaved = function()
-      if ui.runtime ~= visit then return end
-      -- The page's records take the sanitised values that were written, as they did when each
-      -- slot was sanitised in place before its write.
-      for slotIndex, record in pairs(copies) do
-        ui.adjustmentRanges[slotIndex] = copySlotRecord(record, ui.adjustmentRanges[slotIndex])
-      end
-      ui.dirty = false
-      ui.dirtySlots = {}
-      ui.progress = 100
-      saveToSession()
-    end,
-    onDone = function()
-      if ui.runtime ~= visit then return end
-      ui.saving = false
-      if type(ui.runtime.requestRebuild) == "function" then
-        ui.runtime.requestRebuild()
-      end
-    end
-  })
-  if not ok then return false, err end
-
-  ui.saving = true
-  ui.progress = 0
-  if type(requestRebuild) == "function" then
-    requestRebuild()
-  end
-  return true, nil
+  if #steps == 0 then return true end
+  return Reader.save(ui, RECORD, { steps = steps, reboot = false })
 end
 
 local lastEnaUs = nil
@@ -1037,62 +716,37 @@ local lastValUs = nil
 local lastPreviewText = nil
 
 local function checkLiveUpdates()
-  if not ui.loaded or ui.loading or ui.saving then return end
+  if not ui.slotLoaded[ui.selectedRangeIndex] then return end
 
   local adjRange = ui.adjustmentRanges[ui.selectedRangeIndex]
   if not adjRange then return end
 
   local slot = ui.selectedRangeIndex
   local needsRebuild = false
+  local aux = liveAux()
 
   -- 1) Auto-detect Enable Channel
   local enaAutoState = ui.autoDetectEnaSlots[slot]
-  if enaAutoState then
-    for auxIdx = 0, AUX_CHANNEL_COUNT - 1 do
-      local us = getAuxPulseUs(auxIdx)
-      if us then
-        if not enaAutoState.baseline then enaAutoState.baseline = {} end
-        if enaAutoState.baseline[auxIdx] == nil then
-          enaAutoState.baseline[auxIdx] = us
-        else
-          local delta = math.abs(us - enaAutoState.baseline[auxIdx])
-          if delta >= AUTODETECT_DELTA_US then
-            adjRange.enaChannel = auxIdx
-            ui.autoDetectEnaSlots[slot] = nil
-            logf("debug", "slot %s enable channel takes aux index %s", slot, auxIdx)
-            ui.dirtySlots[slot] = true
-            ui.dirty = true
-            needsRebuild = true
-            break
-          end
-        end
-      end
-    end
+  local enaIdx = enaAutoState and Channels.moved(ui.runtime.channels, enaAutoState, aux)
+  if enaIdx then
+    adjRange.enaChannel = enaIdx
+    ui.autoDetectEnaSlots[slot] = nil
+    logf("debug", "slot %s enable channel takes aux index %s", slot, enaIdx)
+    ui.dirtySlots[slot] = true
+    ui.dirty = true
+    needsRebuild = true
   end
 
   -- 2) Auto-detect Value Channel
   local adjAutoState = ui.autoDetectAdjSlots[slot]
-  if adjAutoState then
-    for auxIdx = 0, AUX_CHANNEL_COUNT - 1 do
-      local us = getAuxPulseUs(auxIdx)
-      if us then
-        if not adjAutoState.baseline then adjAutoState.baseline = {} end
-        if adjAutoState.baseline[auxIdx] == nil then
-          adjAutoState.baseline[auxIdx] = us
-        else
-          local delta = math.abs(us - adjAutoState.baseline[auxIdx])
-          if delta >= AUTODETECT_DELTA_US then
-            adjRange.adjChannel = auxIdx
-            ui.autoDetectAdjSlots[slot] = nil
-            logf("debug", "slot %s value channel takes aux index %s", slot, auxIdx)
-            ui.dirtySlots[slot] = true
-            ui.dirty = true
-            needsRebuild = true
-            break
-          end
-        end
-      end
-    end
+  local adjIdx = adjAutoState and Channels.moved(ui.runtime.channels, adjAutoState, aux)
+  if adjIdx then
+    adjRange.adjChannel = adjIdx
+    ui.autoDetectAdjSlots[slot] = nil
+    logf("debug", "slot %s value channel takes aux index %s", slot, adjIdx)
+    ui.dirtySlots[slot] = true
+    ui.dirty = true
+    needsRebuild = true
   end
 
   -- 3) Monitor live values
@@ -1100,10 +754,10 @@ local function checkLiveUpdates()
   if adjRange.enaChannel == 255 then
     enaUs = 1500
   else
-    enaUs = getAuxPulseUs(adjRange.enaChannel or 0)
+    enaUs = auxUs(aux, adjRange.enaChannel)
   end
 
-  local valUs = getAuxPulseUs(adjRange.adjChannel or 0)
+  local valUs = auxUs(aux, adjRange.adjChannel)
 
   local preview = calcPreview(adjRange, getAdjustmentType(adjRange), enaUs, valUs)
   local previewText = preview.text
@@ -1112,13 +766,15 @@ local function checkLiveUpdates()
   end
 
   if enaUs ~= lastEnaUs or valUs ~= lastValUs or previewText ~= lastPreviewText then
+    -- What went away is taken off the page at once, and a small change is not drawn.
     local diffEna = (enaUs and lastEnaUs) and math.abs(enaUs - lastEnaUs) or 100
     local diffVal = (valUs and lastValUs) and math.abs(valUs - lastValUs) or 100
     if diffEna >= 15 or diffVal >= 15 or previewText ~= lastPreviewText then
+      -- Asked for before it is noted: a pass stopped in between compares again, and nothing old stays drawn.
+      if type(ui.runtime.requestRebuild) == "function" then ui.runtime.requestRebuild() end
       lastEnaUs = enaUs
       lastValUs = valUs
       lastPreviewText = previewText
-      needsRebuild = true
     end
   end
 
@@ -1127,47 +783,6 @@ local function checkLiveUpdates()
       ui.runtime.requestRebuild()
     end
   end
-end
-
-local function buildSessionSignature()
-  local session = getSession()
-  return session and session.signature or "1"
-end
-
-local function getBaseTitle()
-  return "Adjustments"
-end
-
-local function ensureLoaded()
-  if ui.loaded then return end
-
-  if not ui.runtime then
-    ui.runtime = {
-      readPending = false,
-      requestRebuild = nil,
-      lastSessionSignature = nil,
-      syncHeaderTitle = nil
-    }
-  end
-  ui.loading = false
-  ui.saving = false
-  ui.runtime.readPending = false
-
-  ui.adjustmentRanges = {}
-  for i = 1, 42 do
-    ui.adjustmentRanges[i] = newDefaultAdjustmentRange()
-  end
-  ui.slotLoaded = {}
-  ui.readError = false
-  ui.dirtySlots = {}
-  ui.autoDetectEnaSlots = {}
-  ui.autoDetectAdjSlots = {}
-
-  loadFromSession()
-  ui.loaded = true
-  ui.dirty = false
-  ui.runtime.lastSessionSignature = buildSessionSignature()
-  startLoad(ui.runtime.requestRebuild)
 end
 
 local function nowSeconds()
@@ -1186,23 +801,13 @@ end
 local lastCheckTime = 0
 function M.wakeup(ctx)
   ensureDeps()
-  ensureLoaded()
-
-  ui.runtime.requestRebuild = ctx and ctx.requestRebuild or nil
-
-  local signature = buildSessionSignature()
-  if signature ~= ui.runtime.lastSessionSignature then
-    ui.runtime.lastSessionSignature = signature
-    ui.loaded = false
-    ensureLoaded()
-  end
-
-  -- The API version may arrive after the page opened, and the load cannot start without it.
-  -- Retrying is confined to that case, so a read that failed for any other reason is not
-  -- re-issued on every pass.
-  if ui.awaitingApiVersion and not ui.runtime.readPending then
-    startLoad(ui.runtime.requestRebuild)
-  end
+  -- The API version decides which commands can answer the table, so nothing is asked for before it is
+  -- known. An unanswered connect sequence is not an old flight controller.
+  if not Reader or not Channels or not currentApiVersion() then return end
+  Reader.wakeup(ui, RECORD, ctx and ctx.requestRebuild)
+  readSlot()
+  ui.runtime.channels = ui.runtime.channels or Channels.new()
+  Channels.poll(ui.runtime.channels, M.canSave() and ui.slotLoaded[ui.selectedRangeIndex] == true)
 
   local now = nowSeconds()
   if now - lastCheckTime >= 0.15 then
@@ -1220,12 +825,26 @@ function M.getHeaderActions()
   }
 end
 
-function M.build(ctx)
+function M.getViewState(requestRebuild, i18n)
   ensureDeps()
-  ensureLoaded()
+  local loading, title = pageText(i18n, "loading", "Loading adjustment ranges..."), pageText(i18n, "title", "Adjustments")
+  if not Reader or not Channels or not currentApiVersion() then
+    ui.runtime.requestRebuild = requestRebuild
+    return "loading", 0, loading
+  end
+  if ui.notice then
+    return "notice", ui.notice.title, ui.notice.message, function()
+      ui.notice = nil
+      if ui.runtime and ui.runtime.requestRebuild then ui.runtime.requestRebuild() end
+    end
+  end
+  local view, progress, text = Reader.view(ui, RECORD, requestRebuild, loading, title)
+  if view then return view, progress, text end
+  -- A slot that could not be read leaves the page up: another one can be picked, and the changes in the others saved.
+  if not ui.slotLoaded[ui.selectedRangeIndex] and not slotFailed() then return "loading", 0, loading end
+end
 
-  ui.runtime.requestRebuild = ctx and ctx.requestRebuild or nil
-
+function M.build(ctx)
   local children = ctx.children
   local x = ctx.x
   local y = ctx.y
@@ -1233,35 +852,9 @@ function M.build(ctx)
   local h = ctx.h
   local i18n = ctx.i18n
 
-  if ui.notice and LoadingOverlay and type(LoadingOverlay.appendNotice) == "function" then
-    LoadingOverlay.appendNotice(children, {
-      x = x, y = y, w = w, h = h,
-      title = ui.notice.title,
-      message = ui.notice.message,
-      press = function()
-        ui.notice = nil
-        if type(ui.runtime.requestRebuild) == "function" then
-          ui.runtime.requestRebuild()
-        end
-      end
-    })
-    return
-  end
-
-  if ui.loading or ui.saving then
-    local titleText = ui.loading and "@i18n(app.loading)@" or "@i18n(app.saving)@"
-    local msgText = ui.loading and pageText(i18n, "loading", "Loading adjustment ranges...")
-      or pageText(i18n, "saving", "Saving adjustment ranges...")
-    LoadingOverlay.append(children, {
-      x = x, y = y, w = w, h = h,
-      title = titleText,
-      message = msgText,
-      progress = ui.progress / 100
-    })
-    return
-  end
-
-  local displayTitle = ui.baseTitle or getBaseTitle()
+  local visit, token = ui.runtime, ui.runtime.readToken
+  local function canEdit() return Reader ~= nil and Reader.canEdit(ui, RECORD, visit, token) end
+  local displayTitle = getBaseTitle()
   local title = pageText(i18n, "title", displayTitle)
   if type(ui.runtime.syncHeaderTitle) == "function" then
     ui.runtime.syncHeaderTitle(title, M.getHeaderActions())
@@ -1281,26 +874,29 @@ function M.build(ctx)
   end
   local activeStr = pageText(i18n, "active_ranges", "Active ranges") .. ": " .. tostring(activeCount) .. " / 42"
   local activeColor = Palette.text
-  if ui.readError then
+  if slotFailed() then
     activeStr = pageText(i18n, "read_failed", "Could not read the adjustments from the flight controller")
     activeColor = Palette.accent
   end
 
   local enaUs = nil
+  -- With the model armed the page is drawn once and not asked again: nothing would take the value off it.
+  local aux = not ctx.armed and liveAux() or nil
   local adjRange = ui.adjustmentRanges[ui.selectedRangeIndex]
   if adjRange then
     if adjRange.enaChannel == 255 then
       enaUs = 1500
     else
-      enaUs = getAuxPulseUs(adjRange.enaChannel or 0)
+      enaUs = auxUs(aux, adjRange.enaChannel)
     end
   end
-  local valUs = adjRange and getAuxPulseUs(adjRange.adjChannel or 0) or nil
+  local valUs = adjRange and auxUs(aux, adjRange.adjChannel) or nil
   local preview = adjRange and calcPreview(adjRange, getAdjustmentType(adjRange), enaUs, valUs) or {active = false, text = "-"}
   local previewText = preview.text
   if preview.active then
     previewText = previewText .. "*"
   end
+  lastEnaUs, lastValUs, lastPreviewText = enaUs, valUs, previewText -- what stands on the page now
   local outputStr = pageText(i18n, "current_output", "Output") .. ": " .. previewText
 
   -- Status line row
@@ -1365,23 +961,13 @@ function M.build(ctx)
     slotOptions,
     ui.selectedRangeIndex,
     function(val)
+      if not canEdit() then return end
+      Channels.turn(ui.runtime.channels) -- first: a pass stopped in between must not compare across the change
       ui.selectedRangeIndex = val
-      -- Only the paged route leaves a slot unread; the whole-table route brought all 42 at
-      -- once. So the question is when a read is NEEDED, and the module above answers when one
-      -- is POSSIBLE -- neither standing in for the other.
-      if hasPagedReads() and not ui.slotLoaded[val] then
-        ui.loading = true
-        queueSlotRead(val, ui.runtime.requestRebuild, function(ok)
-          ui.loading = false
-          ui.readError = not ok
-          if type(ui.runtime.requestRebuild) == "function" then
-            ui.runtime.requestRebuild()
-          end
-        end)
-      end
-      if type(ui.runtime.requestRebuild) == "function" then
-        ui.runtime.requestRebuild()
-      end
+      -- Picked again, a slot that could not be read is asked for again.
+      if slotFailed() then slotUi.slot = nil end
+      readSlot()
+      if visit.requestRebuild then visit.requestRebuild() end
     end,
     { helpText = pageText(i18n, "help_range",
       "The slot shown below, 1 to 42. Changes in the other slots are kept until Save.") }
@@ -1403,6 +989,9 @@ function M.build(ctx)
     typeOptions,
     getAdjustmentType(adjRange),
     function(val)
+      if not canEdit() then return end
+      ui.dirtySlots[ui.selectedRangeIndex] = true
+      ui.dirty = true
       local prevType = getAdjustmentType(adjRange)
       if val == 0 then
         adjRange.adjFunction = 0
@@ -1416,8 +1005,6 @@ function M.build(ctx)
       end
       adjRange = sanitizeAdjustmentRange(adjRange)
       ui.adjustmentRanges[ui.selectedRangeIndex] = adjRange
-      ui.dirtySlots[ui.selectedRangeIndex] = true
-      ui.dirty = true
       if type(ui.runtime.requestRebuild) == "function" then
         ui.runtime.requestRebuild()
       end
@@ -1471,10 +1058,13 @@ function M.build(ctx)
     values = auxOptions,
     get = getSelectedEnaIndex,
     set = function(value)
+      if not canEdit() then return end
+      ui.dirtySlots[ui.selectedRangeIndex] = true
+      ui.dirty = true
       local val = tonumber(value) or 2
       if val == 1 then
         adjRange.enaChannel = NO_CHANNEL
-        ui.autoDetectEnaSlots[ui.selectedRangeIndex] = { baseline = nil }
+        ui.autoDetectEnaSlots[ui.selectedRangeIndex] = Channels.watch(ui.runtime.channels)
       elseif val == 2 then
         ui.autoDetectEnaSlots[ui.selectedRangeIndex] = nil
         adjRange.enaChannel = 255
@@ -1484,8 +1074,6 @@ function M.build(ctx)
         ui.autoDetectEnaSlots[ui.selectedRangeIndex] = nil
         adjRange.enaChannel = clamp(val - 3, 0, AUX_CHANNEL_COUNT - 1)
       end
-      ui.dirtySlots[ui.selectedRangeIndex] = true
-      ui.dirty = true
       if type(ui.runtime.requestRebuild) == "function" then
         ui.runtime.requestRebuild()
       end
@@ -1498,9 +1086,8 @@ function M.build(ctx)
   elseif adjRange.enaChannel == 255 then
     liveText_ena = pageText(i18n, "channel_always", "Always")
   else
-    local us = getAuxPulseUs(adjRange.enaChannel or 0)
-    if us then
-      liveText_ena = tostring(us) .. "us"
+    if enaUs then
+      liveText_ena = tostring(enaUs) .. "us"
     end
   end
 
@@ -1520,16 +1107,17 @@ function M.build(ctx)
     w = btnW,
     text = pageText(i18n, "set", "Set"),
     press = function()
+      if not canEdit() then return end
       if adjRange.enaChannel == 255 then
         return
       end
       local us = getChannelUsForRangeSet(adjRange.enaChannel, ui.autoDetectEnaSlots, ui.selectedRangeIndex, i18n)
       if us then
-        applyRangeSetFromChannel(pageText(i18n, "set_enable_range", "Set Enable Range"), adjRange.enaRange, us, ui.selectedRangeIndex, i18n)
+        applyRangeSetFromChannel(pageText(i18n, "set_enable_range", "Set Enable Range"), adjRange.enaRange, us, ui.selectedRangeIndex, i18n, canEdit)
       end
     end,
     active = function()
-      return adjRange.enaChannel ~= 255 and not enaChannelNotSet(adjRange)
+      return adjRange.enaChannel ~= 255 and enaUs ~= nil
     end
   }
 
@@ -1567,9 +1155,10 @@ function M.build(ctx)
       return math.floor(adjRange.enaRange.start / RANGE_STEP)
     end,
     set = function(val)
-      setUsRangeStart(adjRange.enaRange, val * RANGE_STEP)
+      if not canEdit() then return end
       ui.dirtySlots[ui.selectedRangeIndex] = true
       ui.dirty = true
+      setUsRangeStart(adjRange.enaRange, val * RANGE_STEP)
     end,
     display = function(val)
       return tostring(val * RANGE_STEP) .. "us"
@@ -1589,9 +1178,10 @@ function M.build(ctx)
       return math.floor(adjRange.enaRange["end"] / RANGE_STEP)
     end,
     set = function(val)
-      setUsRangeEnd(adjRange.enaRange, val * RANGE_STEP)
+      if not canEdit() then return end
       ui.dirtySlots[ui.selectedRangeIndex] = true
       ui.dirty = true
+      setUsRangeEnd(adjRange.enaRange, val * RANGE_STEP)
     end,
     display = function(val)
       return tostring(val * RANGE_STEP) .. "us"
@@ -1643,16 +1233,17 @@ function M.build(ctx)
         return adjRange.adjChannel + 2
       end,
       set = function(value)
+        if not canEdit() then return end
+        ui.dirtySlots[ui.selectedRangeIndex] = true
+        ui.dirty = true
         local val = tonumber(value) or 2
         if val == 1 then
           adjRange.adjChannel = NO_CHANNEL
-          ui.autoDetectAdjSlots[ui.selectedRangeIndex] = { baseline = nil }
+          ui.autoDetectAdjSlots[ui.selectedRangeIndex] = Channels.watch(ui.runtime.channels)
         else
           ui.autoDetectAdjSlots[ui.selectedRangeIndex] = nil
           adjRange.adjChannel = clamp(val - 2, 0, AUX_CHANNEL_COUNT - 1)
         end
-        ui.dirtySlots[ui.selectedRangeIndex] = true
-        ui.dirty = true
         if type(ui.runtime.requestRebuild) == "function" then
           ui.runtime.requestRebuild()
         end
@@ -1663,9 +1254,8 @@ function M.build(ctx)
     if ui.autoDetectAdjSlots[ui.selectedRangeIndex] then
       adjLiveText = "AUTO..."
     else
-      local us = getAuxPulseUs(adjRange.adjChannel or 0)
-      if us then
-        adjLiveText = tostring(us) .. "us"
+      if valUs then
+        adjLiveText = tostring(valUs) .. "us"
       end
     end
 
@@ -1697,9 +1287,10 @@ function M.build(ctx)
           step = 1,
           get = function() return adjRange.adjStep or 0 end,
           set = function(val)
-            adjRange.adjStep = val
+            if not canEdit() then return end
             ui.dirtySlots[ui.selectedRangeIndex] = true
             ui.dirty = true
+            adjRange.adjStep = val
           end,
           display = function(v) return tostring(v) end,
           helpText = pageText(i18n, "help_step_size",
@@ -1734,9 +1325,10 @@ function M.build(ctx)
         return math.floor(adjRange.adjRange1.start / RANGE_STEP)
       end,
       set = function(val)
-        setUsRangeStart(adjRange.adjRange1, val * RANGE_STEP)
+        if not canEdit() then return end
         ui.dirtySlots[ui.selectedRangeIndex] = true
         ui.dirty = true
+        setUsRangeStart(adjRange.adjRange1, val * RANGE_STEP)
       end,
       display = function(val)
         return tostring(val * RANGE_STEP) .. "us"
@@ -1753,9 +1345,10 @@ function M.build(ctx)
         return math.floor(adjRange.adjRange1["end"] / RANGE_STEP)
       end,
       set = function(val)
-        setUsRangeEnd(adjRange.adjRange1, val * RANGE_STEP)
+        if not canEdit() then return end
         ui.dirtySlots[ui.selectedRangeIndex] = true
         ui.dirty = true
+        setUsRangeEnd(adjRange.adjRange1, val * RANGE_STEP)
       end,
       display = function(val)
         return tostring(val * RANGE_STEP) .. "us"
@@ -1768,13 +1361,14 @@ function M.build(ctx)
       w = btnW,
       text = pageText(i18n, "set", "Set"),
       press = function()
+        if not canEdit() then return end
         local us = getChannelUsForRangeSet(adjRange.adjChannel, ui.autoDetectAdjSlots, ui.selectedRangeIndex, i18n)
         if us then
-          applyRangeSetFromChannel(r1Label, adjRange.adjRange1, us, ui.selectedRangeIndex, i18n)
+          applyRangeSetFromChannel(r1Label, adjRange.adjRange1, us, ui.selectedRangeIndex, i18n, canEdit)
         end
       end,
       active = function()
-        return not adjChannelNotSet(adjRange)
+        return valUs ~= nil
       end
     }
 
@@ -1810,9 +1404,10 @@ function M.build(ctx)
           return math.floor(adjRange.adjRange2.start / RANGE_STEP)
         end,
         set = function(val)
-          setUsRangeStart(adjRange.adjRange2, val * RANGE_STEP)
+          if not canEdit() then return end
           ui.dirtySlots[ui.selectedRangeIndex] = true
           ui.dirty = true
+          setUsRangeStart(adjRange.adjRange2, val * RANGE_STEP)
         end,
         display = function(val)
           return tostring(val * RANGE_STEP) .. "us"
@@ -1829,9 +1424,10 @@ function M.build(ctx)
           return math.floor(adjRange.adjRange2["end"] / RANGE_STEP)
         end,
         set = function(val)
-          setUsRangeEnd(adjRange.adjRange2, val * RANGE_STEP)
+          if not canEdit() then return end
           ui.dirtySlots[ui.selectedRangeIndex] = true
           ui.dirty = true
+          setUsRangeEnd(adjRange.adjRange2, val * RANGE_STEP)
         end,
         display = function(val)
           return tostring(val * RANGE_STEP) .. "us"
@@ -1844,13 +1440,14 @@ function M.build(ctx)
         w = btnW,
         text = pageText(i18n, "set", "Set"),
         press = function()
+          if not canEdit() then return end
           local us = getChannelUsForRangeSet(adjRange.adjChannel, ui.autoDetectAdjSlots, ui.selectedRangeIndex, i18n)
           if us then
-            applyRangeSetFromChannel(r2Label, adjRange.adjRange2, us, ui.selectedRangeIndex, i18n)
+            applyRangeSetFromChannel(r2Label, adjRange.adjRange2, us, ui.selectedRangeIndex, i18n, canEdit)
           end
         end,
         active = function()
-          return not adjChannelNotSet(adjRange)
+          return valUs ~= nil
         end
       }
 
@@ -1870,11 +1467,12 @@ function M.build(ctx)
       funcOptions,
       adjRange.adjFunction or 0,
       function(val)
+        if not canEdit() then return end
+        ui.dirtySlots[ui.selectedRangeIndex] = true
+        ui.dirty = true
         adjRange.adjFunction = val
         adjRange = sanitizeAdjustmentRange(adjRange)
         ui.adjustmentRanges[ui.selectedRangeIndex] = adjRange
-        ui.dirtySlots[ui.selectedRangeIndex] = true
-        ui.dirty = true
         if type(ui.runtime.requestRebuild) == "function" then
           ui.runtime.requestRebuild()
         end
@@ -1909,10 +1507,11 @@ function M.build(ctx)
         return adjRange.adjMin or 0
       end,
       set = function(val)
-        adjRange.adjMin = val
-        if adjRange.adjMax < val then adjRange.adjMax = val end
+        if not canEdit() then return end
         ui.dirtySlots[ui.selectedRangeIndex] = true
         ui.dirty = true
+        adjRange.adjMin = val
+        if adjRange.adjMax < val then adjRange.adjMax = val end
       end,
       display = function(val)
         return tostring(val)
@@ -1929,10 +1528,11 @@ function M.build(ctx)
         return adjRange.adjMax or 100
       end,
       set = function(val)
-        adjRange.adjMax = val
-        if adjRange.adjMin > val then adjRange.adjMin = val end
+        if not canEdit() then return end
         ui.dirtySlots[ui.selectedRangeIndex] = true
         ui.dirty = true
+        adjRange.adjMax = val
+        if adjRange.adjMin > val then adjRange.adjMin = val end
       end,
       display = function(val)
         return tostring(val)
@@ -1950,37 +1550,15 @@ function M.build(ctx)
 end
 
 function M.onSave(ctx)
-  -- The header's Save stays reachable over the overlay. The shared save refuses a second save
-  -- while this one runs, and that refusal would be reported as a failed save.
-  if ui.saving then return false end
-  local ok, err = queueAdjustmentsWrite(ctx and ctx.requestRebuild, ctx and ctx.i18n)
-  if not ok then
-    if ctx and type(ctx.reportSave) == "function" then
-      ctx.reportSave({
-        ok = false,
-        title = "@i18n(app.save.failed_title)@",
-        message = tostring(err or pageText(ctx and ctx.i18n, "save_error_message", "Save failed"))
-      })
-    end
-    return false
-  end
-  return true
+  local ready, why = M.canSave()
+  if not ready then return false, why or "loaded_data_missing" end
+  return saveAdjustments(ctx and ctx.i18n)
 end
 
-function M.onReload(ctx)
-  -- Nothing is read under a running save; Reload works again once the save has finished.
-  if ui.saving then return true end
-  local session = getSession()
-  if session then
-    -- Reload discards every edit, not only the one on screen: from API 12.09 it reads again only
-    -- the selected slot, and a slot left marked here would be written by the next Save.
-    ui.dirtySlots = {}
-    ui.autoDetectEnaSlots = {}
-    ui.autoDetectAdjSlots = {}
-    loadFromSession()
-    ui.dirty = false
-    startLoad(ctx and ctx.requestRebuild)
-  end
+function M.onReload()
+  -- Reload discards every change, not only the one on screen: from API 12.09 it reads again only
+  -- the selected slot, and a slot left marked would be written by the next Save.
+  if Reader.reload(ui, RECORD) then ui.missing = {} end
   return true
 end
 
@@ -1994,6 +1572,7 @@ end
 
 
 function M.onClose()
+  if ui.runtime and ui.runtime.channels then Channels.stop(ui.runtime.channels) end
   if Common and type(Common.resetPageState) == "function" then
     Common.resetPageState(ui, {
       resetLoaded = true,
@@ -2002,17 +1581,11 @@ function M.onClose()
   end
   Controls = nil
   Common = nil
-  MspRuntime = nil
-  RxMapApi = nil
-  AdjustmentRangesApi = nil
-  GetAdjRangeApi = nil
-  GetAdjFuncsApi = nil
-  SetAdjustmentRangeApi = nil
-  PidProfileApi = nil
-  LoadingOverlay = nil
   ConfirmDialog = nil
+  Reader = nil
+  Channels = nil
+  slotUi.slot, slotUi.runtime, ui.missing = nil, {}, {}
   ApiVersion = nil
-  SavePipeline = nil
   t = nil
 end
 

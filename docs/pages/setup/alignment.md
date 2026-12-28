@@ -45,12 +45,17 @@ the left follow every reading.
 
 ## Notes
 
-Saving restarts the flight controller, so the link drops for a moment after Save.
+Saving restarts the flight controller, so the link drops for a moment after Save. The page requires
+complete board and sensor alignment records from the current controller before Save, and reads
+them again after a stored save. A read interrupted between the records cannot authorize a save.
+Ordinary edited offsets and magnetometer settings remain on the page until the controller accepts them.
 
 Auto-align requires a disarmed model and a calibrated accelerometer. It waits up to 15 seconds for
 the tail lift. Keep the model still while level, start the action, then lift the tail in one clear
 movement. Leaving the page stops polling; the flight controller may still finish the procedure, and
-the page reads the current alignment again when it is reopened.
+the page reads the current alignment again when it is reopened. If processing a result is interrupted,
+the page must read the alignment again before saving. A confirmed set of auto-align angles does
+not store a separate edited magnetometer setting.
 
 ## Related
 

@@ -1,0 +1,7 @@
+{
+  "id": "msp-stopped-request",
+  "name": "A stopped MSP request never goes out in part",
+  "commands": [
+    "lua5.3 bin/msp/verify_msp_stopped_request.lua"
+  ]
+}

@@ -44,6 +44,8 @@ whatever the flight controller holds for them.
 
 ## Notes
 
+- Save requires the complete beeper record. Read it again if the flight controller
+  identifies itself after the page was read. The other page's settings and unedited bits are preserved.
 - *Save* writes the conditions to the flight controller; it does not restart it. *Reload* reads
   them again and drops changes not saved.
 - *Unsaved changes* shows under the last row as soon as a switch is changed, and goes once the

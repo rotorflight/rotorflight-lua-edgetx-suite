@@ -148,8 +148,8 @@ from the page comes back to the same place in the roll. The tool's tile home sta
 what the card style's MAIN MENU opens, and what a key set to *Suite: Main menu* opens in either style.
 
 A press that opens a page says *Opening...* under its row at once, in the accent colour, because loading the suite
-holds the screen for a moment; the page follows. A press whose page has not started opening when the link
-comes back is called off: the roll keeps its place, and the page needs a new press.
+holds the screen for a moment; the menu then gives way to the same word on an empty page, and the page follows.
+A press whose page has not started opening when the link comes back is called off: the roll keeps its place, and the page needs a new press.
 
 Three places open in the tool with their tiles instead of rolling on, and RTN walks the tool's levels
 before it comes back to the roll: **ESC & Motors**, whose entries depend on the ESC protocol, **Helicopter
@@ -266,6 +266,13 @@ to the board's own storage, which is what makes the board apply the change and t
 the radio about it. The page stays open, and the line at its foot says how the change went:
 *SENDING...*, then *SET AND SAVED*, or *NOT SAVED* where it failed.
 
+The dashboard first checks the known identity of the controller whose battery configuration supplied
+the capacities. A different or unanswered identity sends neither the profile nor the EEPROM write.
+A read from a controller that has never identified itself can be used while the same link stays up
+and unidentified. If its first identity arrives, read the battery configuration again. If
+the profile command is not acknowledged, EEPROM is not sent, though the controller may already have
+applied the profile. A second press while another save is running waits until that one has finished.
+
 The buttons are two wide, one wide on a narrow widget zone, and three wide on a screen at least
 400 pixels across when there are more than four profiles; their rows share the room between the
 header and the foot line.
@@ -305,12 +312,16 @@ pack only counts once its profile has reached the flight controller:
 - **A pack with no clear profile on this board cannot be picked.** It is still listed, paler, with
   *no profile*: no profile has its capacity, more than one has, or the board has not reported its
   configuration yet. It can be picked as soon as that has arrived. A pack with `profile=` in the
-  registry can be picked at once.
+  registry does not need a capacity match, but its profile write still requires an accepted battery
+  configuration read for the identity check. A pick that matches the reported active profile skips
+  the write only while both the configuration and the profile read still belong to this controller.
 - **A pick that moves the board says *SENDING...* and stays up.** When the flight controller has
   answered, the pack is recorded and the picker closes. Closing it meanwhile does not cancel: an
-  answer that arrives later still records the pack.
-- **A write that fails says *NOT SAVED* and records nothing.** The pack that was in force stays in
-  force. Another press tries again, and the **X** or a short press on the return key closes the
+  answer that arrives later still records the pack if its controller is still the identified one
+  and the model has not armed.
+- **A write that fails says *NOT SAVED* and does not record its pack.** The pack that was in force stays in
+  force; where an earlier pick was still on its way and this one failed before anything of it was sent, the
+  earlier one is recorded once the flight controller has confirmed it. Another press tries again, and the **X** or a short press on the return key closes the
   picker. A lost answer does not say what the flight controller did: it may have taken the profile,
   and the next connection reads it again.
 - **A pack in force that has lost its profile stays in force**, marked and paler, until another

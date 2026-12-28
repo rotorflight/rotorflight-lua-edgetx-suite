@@ -1,0 +1,7 @@
+{
+  "id": "model-file-next-save",
+  "name": "The save after one that did not come to its end",
+  "commands": [
+    "lua5.3 bin/msp/verify_model_file_next_save.lua"
+  ]
+}

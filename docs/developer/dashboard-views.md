@@ -122,6 +122,10 @@ menu**, which is what full screen has always shown on entry.
 
 Over a base layer, an action that changes the stack also drops a fullscreen build still queued
 for the surface that was on top, so the old surface is not put up once more before the new one.
+Such an action also drops a queued screen that waits for the link. Taking the full-screen mode
+again does not: when the link goes, that happens on the very next pass, and the splash or standby
+queued for the loss is kept as long as its render key stands. Its build starts on that pass (the standby takes a few), and no state
+work runs beside it under the dashboard still standing.
 
 ## Views that open themselves
 
@@ -398,10 +402,17 @@ that returns nothing rather than raising when the file cannot be loaded.
 tool script runs — and `widget.refresh` drives it in place of the whole pass, keys included, so
 neither a view, the base layer nor the dashboard's own work runs beside it:
 
-- **Opening** takes two passes after the press: one loads `ui/home.lua`, one calls
+- **Opening** takes two passes after the press: one takes the dashboard's scene down, puts a still
+  *Opening...* in its place and loads `ui/home.lua`, one calls
   `init({ hosted = true })` — with `landing = <menuId>` for `openTool:<menuId>`, which opens that
   page the way the pilot would reach it, through its root entry and its menu, under the menu's
-  own conditions; where a step fails the tool opens on its menu instead. A hosted tool leaves alone what the widget's state already owns:
+  own conditions; where a step fails the tool opens on its menu instead. The scene goes first because EdgeTX
+  calls the functions its properties are bound to after each pass, on what the pass left of its
+  instruction limit, and disables the widget on a stop there, while the tool does not draw before it has
+  loaded, been initialised and written its colours: a scene left standing would be charged to each of
+  those passes. The notice binds no function. Full screen left, or the model seen armed, before the tool is
+  initialised ends the open, and the dashboard is built again; after that it is the tool's own closing
+  sequence. A hosted tool leaves alone what the widget's state already owns:
   it does not compile the tree, announce, reset the event runner, shut the card log, clear the
   chunk cache or drop `_G.rfsuite` on its way out.
 - **Loading**, from the first of those passes until the tool closes, `loadScript` is the tool

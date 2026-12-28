@@ -102,6 +102,10 @@ local function resolveLocale()
 
   if mod and type(mod.resolveSystemLanguage) == "function" then
     local ok, locale = pcall(mod.resolveSystemLanguage, "en")
+    -- Stopped at the instruction limit, which is raised once in a call: the next answer is the language and not "en".
+    if not ok and type(locale) == "string" and string.find(locale, "CPU limit", 1, true) then
+      ok, locale = pcall(mod.resolveSystemLanguage, "en")
+    end
     if ok and type(locale) == "string" and locale ~= "" then
       resolvedLocale = locale
       resolvedGeneration = generation
@@ -417,19 +421,29 @@ local function resolveEscStatus(state, sensors)
   if cache.decoded and signature == cache.signature and word == cache.word then
     return cache.verdict
   end
-  cache.decoded = true
-  cache.signature = signature
-  cache.word = word
+  -- The bytes are noted behind the verdict they gave: noted first, a call stopped in between would leave the old verdict
+  -- standing for the new bytes until one of them changes.
+  cache.decoded = nil
+  local function noted(verdict)
+    cache.verdict = verdict
+    cache.signature = signature
+    cache.word = word
+    cache.decoded = true
+    return verdict
+  end
 
   local ok, decoded = pcall(escStatusModule.decode, signature, word)
+  -- Stopped at the instruction limit, which the radio raises once in a call: it goes through the second time.
+  if not ok and type(decoded) == "string" and string.find(decoded, "CPU limit", 1, true) then
+    ok, decoded = pcall(escStatusModule.decode, signature, word)
+  end
   if not ok then decoded = nil end
 
   if decoded == nil then
     -- Nothing answered for the speed controller, or neither sensor is on this radio. A box draws
     -- `--` for it; the latch is kept rather than cleared, so a link that drops and comes back
     -- does not lose what it had already seen.
-    cache.verdict = nil
-    return nil
+    return noted(nil)
   end
 
   -- What the controller says on this pass, taken before the latch is consulted. A request to
@@ -460,11 +474,10 @@ local function resolveEscStatus(state, sensors)
     text, level = cache.latchText, cache.latchLevel
   end
 
-  cache.verdict = {
+  return noted({
     text = resolveBuildMarker(state, text), level = level,
     liveText = resolveBuildMarker(state, liveText), liveLevel = liveLevel,
-  }
-  return cache.verdict
+  })
 end
 
 function Utils.mapTelemetrySource(source, state)

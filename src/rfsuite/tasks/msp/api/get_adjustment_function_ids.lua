@@ -3,6 +3,7 @@
 
 local Api = {
   command = 167, -- MSP_GET_ADJUSTMENT_FUNCTION_IDS
+  minimum = 42,
   simulatorResponse = {
     1, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0

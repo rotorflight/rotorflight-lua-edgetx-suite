@@ -1,0 +1,5 @@
+{
+  "id": "theme-load-stopped",
+  "name": "A theme load the instruction limit stops is done again, with all its tiles and readings",
+  "commands": ["lua5.3 bin/dashboard/verify_theme_load_stopped.lua"]
+}

@@ -1,0 +1,1 @@
+- **Setup wizard: a restart counts only when the flight controller has restarted (`helicopter_setup`)**

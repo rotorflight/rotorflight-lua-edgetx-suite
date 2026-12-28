@@ -1,0 +1,10 @@
+{
+  "id": "dashboard-tool-open-cover",
+  "name": "The dashboard's scene while the tool opens",
+  "commands": [
+    "lua5.3 bin/dashboard/verify_tool_open_cover.lua --self-test",
+    "lua5.3 bin/dashboard/verify_tool_open_cover.lua"
+  ],
+  "step": "Check that nothing on screen calls back while the suite's tool opens in the dashboard",
+  "rationale": "After a widget pass EdgeTX calls the functions that properties of the scene are bound to, on what the pass left of its instruction limit, and disables the widget on a stop there. This opens the real tool from the real rolling menu and expects the menu's scene to be gone before the tool loads, and the dashboard to come back where the open ends early."
+}

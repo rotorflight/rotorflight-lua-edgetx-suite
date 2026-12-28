@@ -1,0 +1,1 @@
+- **With a shipped theme the dashboard comes up whole, or says why not, when the radio cuts it off while it starts or changes its theme (`widgets/dashboard`)**

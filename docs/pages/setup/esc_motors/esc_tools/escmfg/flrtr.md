@@ -18,6 +18,10 @@ anything.
 Lit only while the flight controller reports this ESC telemetry protocol. Read-only while
 the model is armed.
 
+Save requests a fresh flight-controller UID before sending the ESC parameter block. A changed
+or unanswered known UID refuses the write. A controller that has never identified itself may
+continue only on its original uninterrupted connection. Reload or reopen the page to try again.
+
 ## Settings
 
 Option names are shown in the radio's language; maker abbreviations such as CW/CCW and BEC remain in English as in the maker's software.
@@ -77,8 +81,8 @@ chosen group is always shown. Each setting has its own `?`; the header `?` descr
 - If the ESC does not answer the write, the page says so and the edits stay marked as
   unsaved.
 - A reply that is not a Flyrotor parameter block -- shorter than the 56-byte block, or
-  carrying another ESC family's signature -- is refused. The values on screen stay as they were
-  (on a fresh visit, the page's own initial ones), Save is refused until a read succeeds, and the refusal is listed as a warning on the
+  carrying another ESC family's signature -- is refused. The page then says that the settings could not
+  be read, Save is refused until a read succeeds, and the refusal is listed as a warning on the
   *Session Logs* page.
 
 ## Related
