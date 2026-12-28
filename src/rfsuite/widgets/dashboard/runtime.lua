@@ -3975,11 +3975,9 @@ local function resolveThemePathForState(dashboard, modelPrefs, flightMode, lib)
     tostring(key), tostring(key and dashboard and dashboard[key]),
     tostring(chosen), tostring(reason))
 
-  themePathMemo.dashboard = dashboard
-  themePathMemo.modelPrefs = modelPrefs
-  themePathMemo.slotMode = slotMode
-  themePathMemo.chosen = chosen
-  themePathMemo.reason = reason
+  -- Question and answer in one assignment: a call stopped at the instruction limit between them would leave the last model's
+  -- theme standing as the answer for this one.
+  themePathMemo = { dashboard = dashboard, modelPrefs = modelPrefs, slotMode = slotMode, chosen = chosen, reason = reason }
 
   return chosen, reason
 end
@@ -4008,8 +4006,6 @@ end
 local function noteModelTheme(self, dashboard, modelPrefs)
   if themePrefs(modelPrefs) == nil then return end
   if modelPrefs == self._modelThemePrefs and dashboard == self._modelThemeDashboard then return end
-  self._modelThemePrefs = modelPrefs
-  self._modelThemeDashboard = dashboard
   local chosen, reason = resolveThemePathForState(dashboard, modelPrefs, "postflight", self.dashboardLib)
   local kept = nil
   if type(reason) == "string" and string.sub(reason, 1, 6) == "model_" then kept = chosen end
@@ -4017,6 +4013,9 @@ local function noteModelTheme(self, dashboard, modelPrefs)
     logGv("model theme kept for the post-flight screen: %s", tostring(kept))
   end
   self.modelTheme = kept
+  -- Noted last, so that a call stopped before here is asked again by the next pass.
+  self._modelThemeDashboard = dashboard
+  self._modelThemePrefs = modelPrefs
 end
 
 local function themePathFor(self, dashboard, modelPrefs, flightMode)

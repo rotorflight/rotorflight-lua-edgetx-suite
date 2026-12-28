@@ -1,0 +1,157 @@
+-- The dashboard works out which theme a model draws once and keeps the answer: resolveThemePathForState for the next passes, and
+-- noteModelTheme for the screen that stays when the battery is unplugged after a flight. EdgeTX stops a call at its instruction
+-- limit wherever that falls. Stopped at any point of either while another model's settings come in, the dashboard has the same
+-- two answers two seconds later as one that was not stopped. Run from the repository root:
+--
+--   lua5.3 bin/dashboard/verify_theme_choice_stopped.lua [--verbose | --self-test | --where]
+--
+-- The limit is raised once in a call and what takes it goes on, as on the radio; the stops here do the same. --self-test puts the
+-- two old orders back, the question noted before the answer, and each has to fail. --where checks nothing and prints how far into
+-- the call the two stand.
+local verbose, where = arg[1] == "--verbose", arg[1] == "--where"
+local RUNTIME = "src/rfsuite/widgets/dashboard/runtime.lua"
+local BROKEN = {
+  { "the resolver's question kept before its answer", "  themePathMemo = { dashboard = dashboard, modelPrefs = modelPrefs, slotMode = slotMode, chosen = chosen, reason = reason }\n",
+    "  themePathMemo.dashboard = dashboard\n  themePathMemo.modelPrefs = modelPrefs\n  themePathMemo.slotMode = slotMode\n"
+      .. "  themePathMemo.chosen = chosen\n  themePathMemo.reason = reason\n" },
+  { "the model noted before its theme", '  local chosen, reason = resolveThemePathForState(dashboard, modelPrefs, "postflight", self.dashboardLib)\n',
+    "  self._modelThemePrefs, self._modelThemeDashboard = modelPrefs, dashboard\n"
+      .. '  local chosen, reason = resolveThemePathForState(dashboard, modelPrefs, "postflight", self.dashboardLib)\n' },
+}
+if arg[1] == "--self-test" then
+  local missed = 0
+  for i, change in ipairs(BROKEN) do
+    local _, how, code = os.execute((arg[-1] or "lua5.3") .. " bin/dashboard/verify_theme_choice_stopped.lua --broken " .. i .. " > /dev/null")
+    local caught = how == "exit" and code == 1
+    if not caught then missed = missed + 1 end
+    print((caught and "caught " or "MISSED ") .. change[1])
+  end
+  print(string.format("theme choice stopped self-test: %d changes, %d missed", #BROKEN, missed))
+  os.exit(missed == 0 and 0 or 1)
+end
+local broken = arg[1] == "--broken" and assert(BROKEN[tonumber(arg[2])], "no such change") or nil
+
+local Stubs = assert(loadfile("bin/accounting/stubs/edgetx.lua"))()
+local FC = assert(loadfile("bin/accounting/stubs/fc.lua"))()
+local say, pcall = print, pcall
+
+local f = assert(io.open(RUNTIME, "rb"))
+local source = string.gsub(f:read("a"), "\r\n", "\n")
+f:close()
+if broken then
+  local first, last = string.find(source, broken[2], 1, true)
+  if not first or string.find(source, broken[2], last + 1, true) then say("not found exactly once: " .. broken[2]) os.exit(3) end
+  source = string.sub(source, 1, first - 1) .. broken[3] .. string.sub(source, last + 1)
+end
+-- The lines of a function of the file, from its head to the `end` at the margin.
+local function lines(head)
+  local first = assert(string.find(source, "\n" .. head, 1, true), head)
+  local last = assert(string.find(source, "\nend\n", first, true))
+  local function line(at) return select(2, string.gsub(string.sub(source, 1, at), "\n", "")) + 1 end
+  return { line(first), line(last) }
+end
+local WATCHED = { lines("local function resolveThemePathForState("), lines("local function noteModelTheme(") }
+
+local atStart = {}
+for name in pairs(_G) do atStart[name] = true end
+local clock
+local function powerOn()
+  for name in pairs(_G) do if not atStart[name] then _G[name] = nil end end
+  Stubs.install(".")
+  FC.install(Stubs)
+  Stubs.reset()
+  FC.reset()
+  Stubs.clearCard()
+  Stubs.prefsStat = nil
+  local file = assert(io.open("/SCRIPTS/RFSUITE/user/preferences.lua", "w"))
+  io.write(file, 'return {\n  dashboard = { theme_preflight = "system/default", standby_intro_seen = true },\n}\n-- generation 1 \n')
+  io.close(file)
+  clock = 450
+  _G.getTime = function() return clock end
+  local plain = _G.loadScript
+  _G.loadScript = function(path, mode)
+    if string.sub(path, 1, 9) == "/WIDGETS/" then return loadfile("src/widgets/" .. string.sub(path, 10)) end
+    if string.match(path, "/widgets/dashboard/runtime%.lua$") then return assert(load(source, "@" .. RUNTIME)) end
+    return plain(path, mode)
+  end
+end
+
+local function model(ground, after)
+  return { dashboard = { overrides = true, model_theme_preflight = ground, model_theme_postflight = after } }
+end
+local CASES = {
+  { "another model's settings behind the first one's", model("system/rfstatus"), model("system/@srb-rc") },
+  { "with a theme of its own after the flight", model("system/rfstatus"), model("system/@srb-rc", "system/@rt-rc"), true },
+}
+-- The first model's settings come in refresh FIRST_AT, the other's in CHANGE_AT; refreshes a tenth of a second apart. The widget rests for 1.2 s behind a stop
+-- (src/widgets/rfsuite/main.lua) and has a second to load the theme in after that.
+local FIRST_AT, CHANGE_AT, LAST = 5, 14, 36
+
+--- One radio, the refresh of the change stopped at its `stopAt`-th instruction inside the two functions. Answers the theme on
+--- screen, the one kept for after the unplug, how many such instructions there are, where it was stopped, and for --where the
+--- first and last of them among all of the call's, with their number; last the theme that stood before the change.
+local function run(case, stopAt)
+  powerOn()
+  _G.print = function() end
+  local main = assert(loadScript("/WIDGETS/rfsuite/main.lua"))()
+  local widget = main.create({ x = 0, y = 0, w = 800, h = 458 }, {})
+  local places, at, inner, all, first, last, before = 0, nil, nil, 0, nil, nil, nil
+  for i = 1, LAST do
+    clock = 450 + i * 10
+    inner = widget.createdLater or widget
+    if i == FIRST_AT then
+      inner.preferences.dashboard.theme_per_phase = case[4] == true
+      _G.rfsuite.session.modelPreferences = case[2]
+    end
+    if i == CHANGE_AT then
+      before = inner._themeShown
+      _G.rfsuite.session.modelPreferences = case[3]
+      debug.sethook(function()
+        local info = debug.getinfo(2, "Sl")
+        if string.find(info.source, "src/", 1, true) then all = all + 1 end
+        if info.source ~= "@" .. RUNTIME then return end
+        for _, part in ipairs(WATCHED) do
+          if info.currentline >= part[1] and info.currentline <= part[2] then
+            places = places + 1
+            first, last = first or all, all
+            if places == stopAt then at = info.currentline error("CPU limit", 0) end
+            return
+          end
+        end
+      end, "", 1)
+    end
+    pcall(main.refresh, widget, nil, nil)
+    debug.sethook()
+  end
+  return tostring(inner._themeShown) .. " by " .. tostring(inner.themePath), tostring(inner.modelTheme), places, at, first, last, all, before
+end
+
+local checks, failures = 0, 0
+local function check(ok, text)
+  checks = checks + 1
+  if not ok then failures = failures + 1 end
+  if not ok or verbose then say((ok and "ok   " or "FAIL ") .. text) end
+end
+for _, case in ipairs(CASES) do
+  local shown, kept, places, _, first, last, all, before = run(case, nil)
+  if where then
+    say(string.format("%s: instructions %d to %d of the call's %d", case[1], first, last, all))
+  else
+    local want = case[3].dashboard
+    check(before == case[2].dashboard.model_theme_preflight, case[1] .. ": the first model's theme stands before (control), " .. tostring(before))
+    check(shown == want.model_theme_preflight .. " by " .. want.model_theme_preflight, case[1] .. ": the model's theme stands (control), " .. shown)
+    check(kept == (want.model_theme_postflight or want.model_theme_preflight), case[1] .. ": and its theme is kept (control), " .. kept)
+    check(places > 60, case[1] .. ": enough places to stop at (control), " .. places)
+    local wrongShown, wrongKept, example = 0, 0, ""
+    for stopAt = 1, places do
+      local s, k, _, at = run(case, stopAt)
+      if s ~= shown then wrongShown = wrongShown + 1 example = example .. "; line " .. tostring(at) .. " shows " .. s end
+      if k ~= kept then wrongKept = wrongKept + 1 if wrongKept == 1 then example = example .. "; line " .. tostring(at) .. " keeps " .. k end end
+    end
+    check(wrongShown == 0, string.format("%s: %d of %d stops leave another theme on screen%s", case[1], wrongShown, places, example))
+    check(wrongKept == 0, string.format("%s: %d of %d stops leave another theme for after the unplug%s", case[1], wrongKept, places, example))
+  end
+end
+Stubs.releaseCard()
+say(string.format("theme choice stopped: %d checks, %d failures", checks, failures))
+os.exit(failures == 0 and 0 or 1)

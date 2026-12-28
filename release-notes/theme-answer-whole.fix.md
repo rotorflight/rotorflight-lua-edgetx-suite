@@ -1,0 +1,1 @@
+- **The dashboard no longer keeps the last helicopter's theme where the radio cut the change off (`widgets/dashboard`)**
