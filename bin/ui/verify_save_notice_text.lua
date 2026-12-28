@@ -281,6 +281,48 @@ do
   check(shows(Stubs, "app.save.failed_running"), "commit sent, answer lost: the same text")
 end
 
+do
+  -- The block against arming that a save could not take back (tasks/msp/save_pipeline.lua).
+  local progress = failedAfterWrite(true)
+  draw(progress)
+  check(not shows(Stubs, "app.save.still_blocked"), "block taken back: nothing said of it")
+  progress.result.stillBlocked = true
+  draw(progress)
+  check(shows(Stubs, "app.save.still_blocked") and shows(Stubs, "app.save.failed_running"), "block not taken back, not saved: both are said")
+  local whole
+  for _, text in ipairs(strings(Stubs.lvgl.trees, {})) do whole = string.find(text, "app.save.still_blocked", 1, true) and text or whole end
+  check(string.find(whole, "app.save.still_blocked", 1, true) < string.find(whole, "app.save.failed_running", 1, true),
+    "block not taken back, not saved: the block is said first")
+  -- On every screen, in EdgeTX's own small font. The narrow ones show three lines.
+  local sets = assert(loadfile(root .. "/bin/dashboard/edgetx_font_widths.lua"))()
+  local widths
+  local overlay = assert(loadfile(root .. "/src/rfsuite/ui/loading_overlay.lua"))()
+  local measure = lcd.sizeText
+  lcd.sizeText = function(text, font)
+    local set, width = font == MIDSIZE and widths.L or widths.XS, 0
+    for _, code in utf8.codes(text) do width = width + (set[code] or 10) end
+    return width, set.line
+  end
+  for _, language in ipairs({ "en", "de" }) do
+    local texts = assert(loadfile(root .. "/src/rfsuite/i18n/" .. language .. ".lua"))().app.save
+    for _, screen in ipairs({ { 480, 272, "std" }, { 480, 320, "std" }, { 800, 480, "lrg" } }) do
+      local width, height = screen[1], screen[2]
+      widths = sets[screen[3]]
+      for name, message in pairs({ failed = texts.still_blocked .. "\n" .. texts.failed_running, saved = texts.done_message .. "\n" .. texts.still_blocked }) do
+        local children = {}
+        overlay.append(children, { x = 0, y = 0, w = width, h = height, bar = false, title = texts.failed_title, message = message, action = { text = "OK" } })
+        local drawn = false
+        for _, text in ipairs(strings(children, {})) do drawn = drawn or string.find(text, texts.still_blocked, 1, true) ~= nil end
+        check(drawn, "block not taken back, " .. name .. ", " .. language .. ", " .. width .. "x" .. height .. ": said whole")
+      end
+    end
+  end
+  lcd.sizeText = measure
+  progress.status, progress.result.status, progress.result.saved = "done", "done", true
+  draw(progress)
+  check(shows(Stubs, "app.save.still_blocked") and shows(Stubs, "app.save.saved_title"), "block not taken back, saved: both are said")
+end
+
 draw(failedAfterWrite(true))
 check(shows(Stubs, "app.save.failed_title"), "a write reached the board, the commit did not: titled not saved")
 check(shows(Stubs, "app.save.failed_running"), "a write reached the board: the running text")

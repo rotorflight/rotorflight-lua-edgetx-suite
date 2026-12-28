@@ -46,6 +46,8 @@ FC.replies[184] = assert(loadfile("src/rfsuite/tasks/msp/api/beeper_config.lua")
 FC.replies[77] = assert(loadfile("src/rfsuite/tasks/msp/api/rxfail_config.lua"))().simulatorResponse
 FC.replies[36] = assert(loadfile("src/rfsuite/tasks/msp/api/feature_config.lua"))().simulatorResponse
 FC.replies[80] = assert(loadfile("src/rfsuite/tasks/msp/api/blackbox_config.lua"))().simulatorResponse
+-- A page reads once the flight controller has told its API version.
+FC.replies[1] = { 0, 12, 9 }
 Stubs.installTool()
 
 local Home = assert(loadfile("src/rfsuite/ui/home.lua"))()

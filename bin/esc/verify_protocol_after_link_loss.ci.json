@@ -1,0 +1,7 @@
+{
+  "id": "esc-protocol-after-link-loss",
+  "name": "ESC protocol after a link loss",
+  "commands": [
+    "lua5.3 bin/esc/verify_protocol_after_link_loss.lua"
+  ]
+}

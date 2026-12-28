@@ -53,6 +53,27 @@ def verify_flow():
             target = fixture/name
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(root/name, target)
+        # A text the wizard does not show leaves both files as they are; what they are read from does not.
+        english = 'src/rfsuite/i18n/en.lua'
+        for what, name, anchor, planted, drift in (
+                ('new text elsewhere in en.lua', english, 'return {\n  app = {\n',
+                 'return {\n  app = {\n    flow_control = "Not a text of the wizard",\n', None),
+                ('text of the wizard', english, 'bladesRemoved = "All blades removed"',
+                 'bladesRemoved = "flowControl"', 'flowControl'),
+                ('label', (BASE/'labels.lua').as_posix(), 'bladesRemoved = "@i18n(app.modules.helicopter_setup.bladesRemoved)@"',
+                 'bladesRemoved = "@i18n(app.modules.helicopter_setup.directionCorrect)@"', 'Direction is correct'),
+                ('controller', (BASE/'controller.lua').as_posix(), 'local READS = { "status", ',
+                 'local READS = { "status", "flowControl", ', 'flowControl')):
+            original = (fixture/name).read_bytes()
+            text = original.decode('utf-8').replace('\r\n', '\n')
+            assert text.count(anchor) == 1, f'Control anchor changed: {what}'
+            (fixture/name).write_bytes(text.replace(anchor, planted).encode('utf-8'))
+            result = subprocess.run([sys.executable, 'bin/wizard/flow.py', '--check'], cwd=fixture,
+                                    text=True, capture_output=True, encoding='utf-8')
+            (fixture/name).write_bytes(original)
+            added = [line for line in result.stdout.splitlines() if line.startswith('+') and drift and drift in line]
+            assert result.returncode == (1 if drift else 0) and bool(added) == bool(drift), f'{what}: {result.stdout}{result.stderr}'
+            print(f'flow {what}: expected exit {1 if drift else 0}', flush=True)
         step = fixture/BASE/'steps/sensors.lua'
         source = step.read_text(encoding='utf-8')
         anchor = 'w:check("orientation", L.directionCorrect)'

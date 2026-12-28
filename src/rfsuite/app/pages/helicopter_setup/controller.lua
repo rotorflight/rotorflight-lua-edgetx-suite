@@ -1377,9 +1377,11 @@ function M.new(runtime, transport, mathModule, labels)
     if not self.bus:idle() then self.bus:tick(); return end
     -- The page waits, and nothing is out that could end that: a pass was stopped before it had asked. Said as a failure, so
     -- that Retry goes on. What the pilot has changed stands.
-    if (self.transition or not self.ready) and not self.error and not self.memoryStop and self:cleanupLeft() == 0 then
+    -- The ESC step waits like that behind a save that is through, where the reading behind it was not asked for.
+    local waits = self.transition or not self.ready
+    if (waits or self.escBusy) and not self.error and not self.memoryStop and self:cleanupLeft() == 0 then
       self.rebootPhase = nil
-      self:fail("status", "cancelled"); return
+      self:fail(waits and "status" or "esc_parameters", "cancelled"); return
     end
     -- After a memory stop only the queued save, discard and close run, on the transport above:
     -- no card is built, no live write is sent, nothing is polled.
