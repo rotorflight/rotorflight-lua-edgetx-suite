@@ -1128,6 +1128,15 @@ local function clearsUp(run, index, step, onward)
 end
 
 local queueWrite, queueCheck
+-- The answer a step rests on (`within`) did not come in time, or was too old when its write could go out: asked anew, twice
+-- at most for each step.
+local function askAnew(run, index, step, payload, queue, why)
+  run.staleAnswers = (run.staleAnswers or 0) + 1
+  logf("debug", "check %s page=%s step=%d", why, tostring(run.desc.pageId), index)
+  if run.staleAnswers <= 2 then return queueCheck(run, index, step, payload, queue) end
+  finish("failed", { step = step.label or tostring(step.command), check = "unanswered", reason = "fc_unanswered" })
+end
+
 queueWrite = function(run, index, step, payload)
   local queue = getQueue()
   if not queue then
@@ -1194,8 +1203,7 @@ queueWrite = function(run, index, step, payload)
       if reason == "withheld" and lateIdentity(run) then
         finish("failed", { step = step.label or tostring(step.command), reason = "read_required" })
       elseif given.tooOld then
-        logf("warn", "check too old for its write page=%s step=%d", tostring(run.desc.pageId), index)
-        finish("failed", { step = step.label or tostring(step.command), reason = "fc_unanswered" })
+        askAnew(run, index, step, payload, queue, "too old for its write")
       else
         fail(step.label or tostring(step.command))
       end
@@ -1239,12 +1247,6 @@ end
 queueCheck = function(run, index, step, payload, queue, marked)
   local check = step.check
   local label = step.label or tostring(step.command)
-  local function anew(why)
-    run.staleAnswers = (run.staleAnswers or 0) + 1
-    logf("debug", "check %s page=%s step=%d", why, tostring(run.desc.pageId), index)
-    if run.staleAnswers <= 2 then return queueCheck(run, index, step, payload, queue) end
-    finish("failed", { step = label, check = "unanswered", reason = "fc_unanswered" })
-  end
   if type(check) == "table" and check.within and not marked then
     return askMarker(run, step, function()
       local link = MspRuntime.getState().link
@@ -1276,11 +1278,11 @@ queueCheck = function(run, index, step, payload, queue, marked)
       if not ok and isCpuLimitError(holds) then error(holds, 0) end
       -- No time noted: the pass was stopped right behind the send.
       if ok and holds == true and check.within and (not msg.__sentAt or nowSeconds() - msg.__sentAt > check.within) then
-        return anew("answered too late")
+        return askAnew(run, index, step, payload, queue, "answered too late")
       end
       if ok and holds == true then
         logf("trace", "check held page=%s step=%d", tostring(run.desc.pageId), index)
-        run.checkedAt, run.staleAnswers = msg.__sentAt, nil -- each step has its own tries
+        run.checkedAt = msg.__sentAt
         queueWrite(run, index, step, payload)
         return
       end
@@ -1292,7 +1294,7 @@ queueCheck = function(run, index, step, payload, queue, marked)
     end,
     errorHandler = function(msg, reason)
       if not isCurrent(run, msg) then return end
-      if check.within and reason == "max_retries" then return anew("unanswered") end
+      if check.within and reason == "max_retries" then return askAnew(run, index, step, payload, queue, "unanswered") end
       logf("warn", "check unanswered page=%s step=%d reason=%s", tostring(run.desc.pageId), index,
         tostring(reason))
       finish("failed", { step = label, check = "unanswered",
@@ -1331,7 +1333,7 @@ queueStep = function(index, payload)
     end
   end
 
-  S.run.stepIndex = index
+  S.run.stepIndex, S.run.staleAnswers = index, nil
   if index > 1 then enter(PHASE.WRITE) end
   local run = S.run
   if step.check ~= nil then

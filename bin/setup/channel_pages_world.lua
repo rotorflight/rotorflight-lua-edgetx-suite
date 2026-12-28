@@ -168,6 +168,12 @@ local function open(pagePath, apiVersion, replies)
     dispatch()
     return true
   end
+  -- The next message goes out now, and is answered later.
+  function h.send()
+    local entry = queue.entries[queue.at]
+    assert(entry.sendIf(entry), "the message in front may not go out")
+    entry.sendIf = nil
+  end
   -- An answer that was under way when the save was given up: the message itself is out already.
   function h.lateAnswer()
     local entry = queue.entries[queue.at]

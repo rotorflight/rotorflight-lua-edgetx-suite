@@ -189,26 +189,37 @@ do
   check(asked and result and result.reason == "armed" and board.disarms == 0 and got("A", from, WRITES) == "", "armed meanwhile: the block is not sent",
     result and result.reason)
 end
-do
-  -- "Disarmed" is two seconds old when the block could go out: it does not.
+for _, case in ipairs({ { BLOCK, 1 }, { BLOCK, 3 }, { RANGE, 1 }, { RANGE, 3 } }) do
+  -- The radio stalls between the answer and the write behind it, so that the answer is too old when the block, or the first
+  -- range, could go out. It does not, and the question is asked anew, twice at most.
+  local command, times = case[1], case[2]
   local from = ready()
-  local holding = true
-  local add = w.queue.add
+  local label = string.format("%d on an answer that was too old, %d times", command, times)
+  local add, holding, given = w.queue.add, times, 0
   w.queue.add = function(self, msg, inFront)
-    if msg.command == BLOCK and msg.payload[1] == 1 then
+    if msg.command == command and msg.payload[1] ~= (command == BLOCK and 0 or 1) then
       local ask = msg.sendIf
-      msg.sendIf = function(given)
-        if holding then holding = false; for _ = 1, 25 do Stubs.tick() end end
-        return ask(given)
+      msg.sendIf = function(m)
+        if holding > 0 and ask(m) then
+          holding = holding - 1
+          for _ = 1, command == BLOCK and 25 or 35 do Stubs.tick() end
+          if ask(m) then given = given + 1 end
+        end
+        return ask(m)
       end
     end
     return add(self, msg, inFront)
   end
   save()
   local result = outcome()
-  check(result and not result.saved and not result.sentAny and not string.find(got("A", from, { [RANGE] = true }), "35", 1, true)
-    and got("A", from, { [BLOCK] = true }) == "", "an old answer: the block is not sent on it", got("A", from, WRITES))
-  check(result and result.reason == "fc_unanswered", "an old answer: the notice says why", result and result.reason)
+  check(holding == 0 and given == 0, label .. ": it does not go out", given)
+  if times == 1 then
+    check(result and result.saved and not told(result) and got("A", from, WRITES) == "99 35 35 250 99", label .. ": asked anew and saved", got("A", from, WRITES))
+  else
+    check(result and not result.saved and not result.sentAny and not told(result)
+      and got("A", from, WRITES) == (command == BLOCK and "" or "99 99"), label .. ": nothing is written", got("A", from, WRITES))
+    check(result and result.reason == "fc_unanswered", label .. ": the notice says why", result and result.reason)
+  end
 end
 do
   -- The first answer to "disarmed?" is lost: asked anew, as the one to a question sent again would be too old.

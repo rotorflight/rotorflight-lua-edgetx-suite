@@ -219,6 +219,7 @@ end
 do
   local at = "a slow save"
   local h = saveUnderWay(4)
+  h.send()
   h.close(); h.run()
   h.wait(25); h.answer(); h.wait(25)
   equal(busy(h), true, at .. ": 50 s after Save, 25 s after an answer, it still runs")
