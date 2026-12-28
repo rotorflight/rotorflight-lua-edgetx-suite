@@ -19,8 +19,8 @@ local BROKEN = {
       .. "  themePathMemo.chosen = chosen\n  themePathMemo.reason = reason\n", 1 },
   { "the model noted before its theme", "  self.modelTheme = { theme = kept, prefs = modelPrefs, dashboard = dashboard }\n",
     "  self.modelTheme = self.modelTheme or {}\n  self.modelTheme.prefs, self.modelTheme.dashboard = modelPrefs, dashboard\n  self.modelTheme.theme = kept\n", 1 },
-  { "a model's settings noted as seen and not as changed", "    local modelPrefsChanged = self._modelMoved == true\n",
-    "    local modelPrefsChanged = self._modelMoved == true\n    self._modelMoved = nil\n", 3 },
+  { "a model's settings noted as seen and not as changed", "    local modelPrefsChanged = self._modelMoved\n",
+    "    local modelPrefsChanged = self._modelMoved\n    self._modelMoved = nil\n", 3 },
 }
 if arg[1] == "--self-test" then
   local missed = 0

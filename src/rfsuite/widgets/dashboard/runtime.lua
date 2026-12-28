@@ -5697,7 +5697,7 @@ function Runtime.new(zone, options)
     -- rebuild would read instead, and keep the identity test as the cheap path so the
     -- two are only compared when the table really was replaced.
     if modelPrefs ~= self.lastModelPreferences then modelDashboardMoved(self, modelPrefs) end
-    local modelPrefsChanged = self._modelMoved == true
+    local modelPrefsChanged = self._modelMoved
     self.lastModelPreferences = modelPrefs
 
     if reloaded then
@@ -5746,6 +5746,8 @@ function Runtime.new(zone, options)
           wantReload = false
           nextMode = self.flightMode
         end
+        -- The load behind this wait reads the settings as they are then.
+        if not wantReload then self._modelMoved = nil end
         -- What the first load has noted while it was carried is over with this wait. Kept, the load would share the call that
         -- reads the model's settings where the answer with the id was stopped and is taken in a second time.
         if self._startLoad then self._themeReloadPending = nil end
@@ -5827,7 +5829,6 @@ function Runtime.new(zone, options)
       -- next will not. Where every tick would read (ticks half a second or more apart) the read steps
       -- aside for it on the ground; armed it runs beside the read rather than wait without end.
       local ok, err = true, nil
-      if not wantReload then self._modelMoved = nil end
       if wantReload then
         ok, err = pcall(reloadActiveTheme, self, true)
       elseif self._themeSourcesPending and not (readThisPass and apart) then
