@@ -9,15 +9,16 @@
 -- Everything it shows is already on the host's state: the arm state and the arming-disable flags,
 -- the governor and the throttle, the speed controller's live verdict (`esc_status_live`, which the
 -- flight view declares whatever it shows, layout.lua ALWAYS_DECLARED), and the event history
--- (`state.eventLog`, widgets/dashboard/runtime.lua, noteEvent). So the view names no sources of its
--- own and is never rebuilt for a reading: every figure is a closure, and a new history entry
+-- (`state.eventLog`, widgets/dashboard/runtime.lua, noteEvent). For a theme that does not ask for the
+-- speed controller's verdict itself the view names it (M.sources), and the history has the changes of it from
+-- the first opening on. The view is never rebuilt for a reading: every figure is a closure, and a new history entry
 -- reaches the rows without a rebuild.
 --
 -- The history shows the newest entries the page holds, newest at the top; older ones are kept by
 -- the host and are not shown here.
 --
--- `theme` is the shipped theme whose files it draws with, handed in by the file of the same name there
--- (themes/<theme>/statusview.lua).
+-- `theme` is what it draws with: the shipped theme whose files it takes, handed in by name by the file of the
+-- same name there (themes/<theme>/statusview.lua), or for any other theme a table with the kit (detail.lua).
 
 local theme = ...
 
@@ -35,7 +36,7 @@ local function requireModule(path)
   return nil
 end
 
-local K = requireModule("widgets/dashboard/themes/" .. theme .. "/viewkit.lua") or {}
+local K = type(theme) == "table" and theme.kit or requireModule("widgets/dashboard/themes/" .. theme .. "/viewkit.lua") or {}
 
 local M = {}
 
@@ -265,6 +266,14 @@ function M.build(children, zone, state, ctx)
   end
 
   return children
+end
+
+-- The speed controller's live verdict and its level: a theme whose flight screen shows it asks for both itself, and
+-- the host reads a name once.
+local SOURCES = { "esc_status_live", "esc_status_live_level" }
+
+function M.sources()
+  return SOURCES
 end
 
 return M

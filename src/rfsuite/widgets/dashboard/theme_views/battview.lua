@@ -2,13 +2,14 @@
 -- `<theme>_battery`, in full screen only): the main pack in detail, opened by a tap on the flight
 -- view's battery.
 --
--- Three parts, top to bottom:
+-- Beside the title: the battery profile in force, its cells and its capacity, and in front of them the name of the pack the
+-- pilot picked, where that pack belongs to the profile. Then three parts, top to bottom:
 --
 --   * The cell voltage as a bar on a scale around the flight controller's own cell limits --
 --     its minimum, warning and full cell voltage, each marked on the bar -- with the figure
 --     beside it and the three limits written out under it. The fill turns at the same limits.
 --   * The pack as a battery laid on its side, filling towards the terminal: the fuel figure in
---     the middle, the cell count and the used capacity in a pill at either end. Its steps and
+--     the middle, the cell count in a pill at one end and the used capacity, of the profile's, at the other. Its steps and
 --     colours are the flight view's battery's (common.lua, M.fuelLevel), so the two cannot
 --     disagree about how full the pack is.
 --   * One line: the pack voltage, the least cell voltage of the flight, and the reserve the
@@ -24,8 +25,8 @@
 -- reads it: no telemetry carries the voltage of each cell. So the least cell voltage is the
 -- least the pack reached over the cell count, from the flight record the statistics view reads.
 --
--- `theme` is the shipped theme whose files it draws with, handed in by the file of the same name there
--- (themes/<theme>/battview.lua).
+-- `theme` is what it draws with: the shipped theme whose files it takes, handed in by name by the file of the
+-- same name there (themes/<theme>/battview.lua), or for any other theme a table with the kit (detail.lua).
 
 local theme = ...
 
@@ -43,7 +44,7 @@ local function requireModule(path)
   return nil
 end
 
-local K = requireModule("widgets/dashboard/themes/" .. theme .. "/viewkit.lua") or {}
+local K = type(theme) == "table" and theme.kit or requireModule("widgets/dashboard/themes/" .. theme .. "/viewkit.lua") or {}
 local Reserve = requireModule("lib/smartfuel_reserve.lua")
 
 local M = {}
@@ -102,6 +103,65 @@ local function readLimits(state)
   return crit, low, full, reserve, K.UD.cells(state)
 end
 
+-- The battery profile in force as the pilot counts it, 1 to 6; its capacity in mAh, 0 where none is set; and the name of the
+-- pack picked from the pilot's battery list, where that pack is one of this profile; and the cells the flight controller
+-- counts, or is set to. Each nil while it is not known: a count guessed from the pack's voltage stands in the pill alone.
+--
+-- The number is the flight controller's own, from telemetry (`state.batteryProfile`), and where no sensor carries it the one it
+-- answered on connecting (`batteryPick.boardProfile`, counted from 0). The capacity is looked up under the number.
+-- `batteryCapacity`, that of the profile in force when the configuration was read, stands in where the number is not known, and
+-- where the flight controller has one capacity for all. It has no name for a profile: a pack has one, in the pilot's list.
+local function readPack(state)
+  local cfg, pick, profile = batteryConfig(session()), state.batteryPick, tonumber(state.batteryProfile)
+  if profile == nil and type(pick) == "table" and type(pick.boardProfile) == "number" then profile = pick.boardProfile + 1 end
+  if profile ~= nil then
+    profile = math.floor(profile)
+    if profile < 1 or profile > 6 then profile = nil end
+  end
+  local capacity = nil
+  if cfg ~= nil then
+    if cfg.batteryCapacity_0 == nil or profile == nil then capacity = tonumber(cfg.batteryCapacity)
+    else capacity = tonumber(cfg["batteryCapacity_" .. (profile - 1)]) end
+    if capacity ~= nil then capacity = math.max(0, math.floor(capacity)) end
+  end
+  local name = nil
+  if profile ~= nil and type(pick) == "table" and pick.selectedId ~= nil and type(pick.byId) == "table" then
+    local entry = pick.byId[pick.selectedId]
+    if type(entry) == "table" and entry.targetProfile == profile - 1 and entry.name ~= "" then name = entry.name end
+  end
+  local cells = tonumber(state.batteryCellCount)
+  if cells == nil or cells <= 0 or state.batteryCellSource == "voltage" then
+    cells = cfg and tonumber(cfg.hasProfileCells == true and profile ~= nil and cfg["batteryCellCount_" .. (profile - 1)] or cfg.batteryCellCount)
+    if cells ~= nil and cells <= 0 then cells = nil end
+  end
+  return profile, capacity, name, cells and math.floor(cells + 0.5)
+end
+
+-- That as one line for the room beside the title: whole in the title's own small face, or in the next smaller one; there the
+-- pack's name is what gives way, shortened and at last left out. Nil where nothing is known.
+local function packLine(g, f, profile, capacity, name, cells)
+  if profile == nil and capacity == nil then return nil end
+  local T, UD = K.T, K.UD
+  local parts = {}
+  if profile ~= nil then parts[1] = string.format(T.batt_profile, profile) end
+  if cells ~= nil then parts[#parts + 1] = string.format("%dS", cells) end
+  if capacity ~= nil then
+    parts[#parts + 1] = capacity > 0 and string.format("%d %s", capacity, T.mah) or T.batt_no_capacity
+  end
+  local facts = table.concat(parts, " / ")
+  local whole = name and (name .. " / " .. facts) or facts
+  return { fit = function(width)
+    if UD.fit(g.font, whole, width) == whole then return whole, g.font end
+    if name ~= nil then
+      if UD.fit(f.sub, whole, width) == whole then return whole, f.sub end
+      local room = width - UD.textWidth(f.sub, " / " .. facts)
+      if room >= UD.textWidth(f.sub, "MMMMM") then return UD.fit(f.sub, name, room) .. " / " .. facts, f.sub end
+      if UD.fit(g.font, facts, width) == facts then return facts, g.font end
+    end
+    return UD.fit(f.sub, facts, width), f.sub
+  end }
+end
+
 -- One number of a state table, nil for anything else.
 local function stateNumber(state, name)
   return function()
@@ -122,11 +182,11 @@ function M.build(children, zone, state, ctx)
   if type(ctx) == "table" and type(ctx.action) == "function" then
     closePress = function() ctx.action("closeView") end
   end
-  local top = K.header(children, g, T.view_battery, closePress)
-
   local crit, low, full, reserve, cells = readLimits(state)
-  local x, w = g.x + g.pad, g.w - 2 * g.pad
+  local profile, capacity, packName, known = readPack(state)
   local f = K.rowFonts(g)
+  local top = K.header(children, g, T.view_battery, closePress, packLine(g, f, profile, capacity, packName, known))
+  local x, w = g.x + g.pad, g.w - 2 * g.pad
 
   -- The cell voltage, read the way the flight view's cell row reads it, and nil while the main
   -- pack is gone: the figure is then no measurement of the pack at all.
@@ -208,11 +268,16 @@ function M.build(children, zone, state, ctx)
   -- -------------------------------------------------------------------------
   local footY = g.y + g.h - g.pad - g.fontH
   local thirdW = math.floor(w / 3)
+  local footFont = g.font
+  if (UD.textStep or 0) > 0 then
+    -- A look with larger text: the middle figure is the widest, and the three share one face.
+    footFont = UD.selectFont(g.fontH, w - 2 * thirdW, T.batt_cell_min .. " 88.88 V", g.font)
+  end
   UD.label(children, x, footY, thirdW, g.fontH,
     UD.getter(stateNumber(state, "voltage"), function(v)
       if v == nil or v <= 0 then return T.batt_pack .. " -" end
       return string.format("%s %.2f V", T.batt_pack, v)
-    end), g.font, UD.packColor(state, C.text), LEFT)
+    end), footFont, UD.packColor(state, C.text), LEFT)
   UD.label(children, x + thirdW, footY, w - 2 * thirdW, g.fontH,
     UD.getter(function()
       -- The flight in progress first, the flight that ended after it: the record's own rule. The
@@ -231,9 +296,9 @@ function M.build(children, zone, state, ctx)
     end, function(v)
       if v == nil then return T.batt_cell_min .. " -" end
       return string.format("%s %.2f V", T.batt_cell_min, v)
-    end), g.font, C.text, CENTER)
+    end), footFont, C.text, CENTER)
   local reserveText = T.batt_reserve .. " " .. (reserve and string.format("%d %%", reserve) or "-")
-  UD.label(children, x + w - thirdW, footY, thirdW, g.fontH, reserveText, g.font, C.text, RIGHT)
+  UD.label(children, x + w - thirdW, footY, thirdW, g.fontH, reserveText, footFont, C.text, RIGHT)
 
   -- -------------------------------------------------------------------------
   -- the battery, laid on its side
@@ -281,11 +346,16 @@ function M.build(children, zone, state, ctx)
     end
   end
 
-  -- The two pills: the cell count at the left end, the used capacity at the right, each as wide
-  -- as its text. The capacity's pill follows the figure's number of digits, every width
-  -- measured here, so a frame picks one out of a table instead of measuring text.
-  local pillFont = f.name
-  local pillTextH = f.nameH
+  -- The two pills: the cell count at the left end, the used capacity at the right with the
+  -- profile's behind it where one is set, each as wide as its text. The capacity's pill follows
+  -- the figure's number of digits, every width measured here, so a frame picks one out of a table
+  -- instead of measuring text. The percentage takes at most the middle 40 % of the battery, so
+  -- the face is the one in which the longer pill stays beside it.
+  local unit = " " .. T.mah
+  if capacity ~= nil and capacity > 0 then unit = string.format(" / %d %s", capacity, T.mah) end
+  local usedSample = string.rep("8", math.max(4, #unit - #T.mah - 4)) .. unit
+  local pillFont = UD.selectFont(f.nameH, math.floor(innerW * 0.27) - 2 * math.max(4, math.floor(f.nameH * 0.35)), usedSample, f.name)
+  local pillTextH = UD.measure(pillFont, "Ag")
   local pillPadX = math.max(4, math.floor(pillTextH * 0.35))
   local pillPadY = math.max(2, math.floor(pillTextH * 0.16))
   local pillH = pillTextH + 2 * pillPadY
@@ -303,7 +373,7 @@ function M.build(children, zone, state, ctx)
 
   local mahWidths = {}
   for digits = 1, 6 do
-    mahWidths[digits] = UD.textWidth(pillFont, string.rep("8", digits) .. " " .. T.mah) + 2 * pillPadX
+    mahWidths[digits] = UD.textWidth(pillFont, string.rep("8", digits) .. unit) + 2 * pillPadX
   end
   local mahLabelW = mahWidths[6]
   local function mahValue()
@@ -327,8 +397,8 @@ function M.build(children, zone, state, ctx)
     size = function() return pillWidth(), pillH end }
   UD.label(children, rightEdge - pillPadX - mahLabelW, pillY + pillPadY, mahLabelW, pillTextH,
     UD.getter(mahValue, function(v)
-      if v == nil then return "- " .. T.mah end
-      return string.format("%d %s", v, T.mah)
+      if v == nil then return "-" .. unit end
+      return v .. unit
     end), pillFont, pillInk, RIGHT)
 
   -- The fuel figure across the middle, the flight view's rule: with the main pack gone
@@ -346,18 +416,23 @@ function M.build(children, zone, state, ctx)
   return children
 end
 
--- The limits, the reserve and the cell count are drawn as built: a change of any of them builds
--- the view again. Kept as one string while none of them moves, so a pass that asks costs five
+-- The limits, the reserve, the cell count, the profile, its capacity and the pack's name are drawn as built: a change of any of
+-- them builds the view again. Kept as one string while none of them moves, so a pass that asks costs nine
 -- comparisons and no allocation.
 local lastCrit, lastLow, lastFull, lastReserve, lastCells, lastKey = UNSET, UNSET, UNSET, UNSET, UNSET, ""
+local lastProfile, lastCapacity, lastName, lastKnown = UNSET, UNSET, UNSET, UNSET
 function M.renderKey(_, state)
   if K.UD == nil then return "" end
   local crit, low, full, reserve, cells = readLimits(state or {})
-  if crit == lastCrit and low == lastLow and full == lastFull and reserve == lastReserve and cells == lastCells then
+  local profile, capacity, name, known = readPack(state or {})
+  if crit == lastCrit and low == lastLow and full == lastFull and reserve == lastReserve and cells == lastCells
+    and profile == lastProfile and capacity == lastCapacity and name == lastName and known == lastKnown then
     return lastKey
   end
+  lastProfile, lastCapacity, lastName, lastKnown = profile, capacity, name, known
   lastCrit, lastLow, lastFull, lastReserve, lastCells = crit, low, full, reserve, cells
-  lastKey = string.format("%s|%s|%s|%s|%d", tostring(crit), tostring(low), tostring(full), tostring(reserve), cells)
+  lastKey = string.format("%s|%s|%s|%s|%d|%s|%s|%s|%s", tostring(crit), tostring(low), tostring(full), tostring(reserve), cells,
+    tostring(profile), tostring(capacity), tostring(name), tostring(known))
   return lastKey
 end
 

@@ -5168,6 +5168,7 @@ return {
       urban_batt_low = "niedrig",
       urban_batt_full = "voll",
       urban_batt_pack = "Akku",
+      urban_no_capacity = "keine Kapazität gesetzt",
       urban_cell_min = "Zelle min",
       urban_reserve = "Reserve"
     },

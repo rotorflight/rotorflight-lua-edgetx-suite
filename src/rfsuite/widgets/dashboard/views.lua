@@ -348,13 +348,27 @@ function M.registry(widget)
   return registry
 end
 
---- This widget's registry entry for `id`, or nil.
-function M.find(widget, id)
-  local registry = M.registry(widget)
+local function registered(registry, id)
   for i = 1, #registry do
     if registry[i].id == id then return registry[i] end
   end
   return nil
+end
+
+--- This widget's registry entry for `id`, or nil.
+--
+-- The widget is asked for a view the registry does not have, `widget._viewOnDemand(widget, id, registry)`, and what it
+-- answers, `{ id, load }`, joins the registry as a theme's view does. So a view that is seldom opened costs nothing in the
+-- pass that makes the registry, which is also the one that begins a flight.
+function M.find(widget, id)
+  local registry = widget._viewRegistry or M.registry(widget)
+  local entry = registered(registry, id)
+  if entry ~= nil or widget._viewOnDemand == nil then return entry end
+  local view = widget._viewOnDemand(widget, id, registry)
+  if view == nil then return nil end
+  entry = { id = id, load = view.load, theme = true }
+  registry[#registry + 1] = entry
+  return entry
 end
 
 --- Make this widget's registry anew: the core views, then the views the theme on screen
@@ -380,7 +394,7 @@ function M.register(widget, themeViews)
   if type(themeViews) == "table" then
     for i = 1, #themeViews do
       local view = themeViews[i]
-      local entry = M.find(widget, view.id)
+      local entry = registered(registry, view.id)
       if entry == nil then
         registry[#registry + 1] = { id = view.id, openWhen = view.openWhen, load = view.load, theme = true }
       elseif entry.load == nil then

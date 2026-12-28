@@ -16,8 +16,8 @@
 -- -- the least MCU temperature, the most fuel -- reads `-`. A reading the record does not keep at
 -- all (ESC load, ESC status, air rate, rate floor) has no range line.
 --
--- `theme` is the shipped theme whose files it draws with, handed in by the file of the same name there
--- (themes/<theme>/telemview.lua).
+-- `theme` is what it draws with: the shipped theme whose files it takes, handed in by name by the file of the
+-- same name there (themes/<theme>/telemview.lua), or for any other theme a table with the kit (detail.lua).
 
 local theme = ...
 
@@ -35,8 +35,8 @@ local function requireModule(path)
   return nil
 end
 
-local K = requireModule("widgets/dashboard/themes/" .. theme .. "/viewkit.lua") or {}
-local L = requireModule("widgets/dashboard/themes/" .. theme .. "/layout.lua") or {}
+local K = type(theme) == "table" and theme.kit or requireModule("widgets/dashboard/themes/" .. theme .. "/viewkit.lua") or {}
+local L = type(theme) == "table" and theme.layout or requireModule("widgets/dashboard/themes/" .. theme .. "/layout.lua") or {}
 
 local M = {}
 

@@ -5182,6 +5182,7 @@ return {
       urban_batt_low = "low",
       urban_batt_full = "full",
       urban_batt_pack = "Batt",
+      urban_no_capacity = "no capacity set",
       urban_cell_min = "Cell min",
       urban_reserve = "Reserve"
     },

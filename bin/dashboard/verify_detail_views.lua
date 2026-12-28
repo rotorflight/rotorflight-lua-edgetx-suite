@@ -1,0 +1,742 @@
+-- The battery, link, status and telemetry view for every theme (widgets/dashboard/theme_views/detail.lua), through the real
+-- dashboard on a stubbed radio. Checked here:
+--
+--   * a shipped theme made of boxes opens each of the four, in the suite's colours of both schemes, with figures in every row,
+--     and closes it again; nothing of them is read before, and nothing of them stays with the next theme;
+--   * a theme with a look of its own (bin/themes/fixtures/own-look) opens them by a key and draws its colours, sizes and tiles;
+--   * a look that is missing, raises or answers nonsense takes the suite's, item by item, and says so once;
+--   * a theme's own view named `link`, `detail_link` or like the others stays that theme's, in full screen and in the zone;
+--   * Deck, Grid and Urban answer the four names with their own views;
+--   * the pass that begins a flight in full screen does nothing for them, and stays within the figure written down here;
+--   * the battery view names the profile in force, its cells and its capacity, and the picked pack where it belongs to it;
+--   * every text fits its place in English and German, at the three screen sizes and in each step of the look.
+--
+--   lua5.3 bin/dashboard/verify_detail_views.lua [--verbose]
+local verbose = arg and arg[1] == "--verbose"
+local SRC, USER = "src/rfsuite/", "/SCRIPTS/RFSUITE/user/dashboard/"
+local VIEWS = { "battery", "link", "status", "telemetry" }
+
+local failures, checks = 0, 0
+local function expect(ok, label, detail)
+  checks = checks + 1
+  if not ok then failures = failures + 1 end
+  if ok and not verbose then return end
+  print((ok and "ok   " or "FAIL ") .. label .. ((not ok and detail ~= nil) and (": " .. tostring(detail)) or ""))
+end
+local function read(path)
+  local f = assert(io.open(path, "rb"))
+  local text = f:read("a")
+  f:close()
+  return (string.gsub(text, "\r\n", "\n"))
+end
+
+local Stubs = assert(loadfile("bin/accounting/stubs/edgetx.lua"))()
+local FC = assert(loadfile("bin/accounting/stubs/fc.lua"))()
+local API_DIR, apiFiles = SRC .. "tasks/msp/api", {}
+do
+  local pipe = assert(io.popen("ls -1 " .. API_DIR))
+  for name in pipe:lines() do if string.find(name, "%.lua$") then apiFiles[#apiFiles + 1] = name end end
+  pipe:close()
+  table.sort(apiFiles)
+end
+
+-- ---------------------------------------------------------------------------
+-- A dashboard with a board, and what stands on its screen
+-- ---------------------------------------------------------------------------
+
+-- A file of the views as the packager leaves it, its texts filled in: what is cut to its place is cut as on a radio.
+local function packaged(path, bundle)
+  local text = string.gsub(read(SRC .. string.match(path, "core/(.+)$")), "@i18n%(([%w_%.]+)%)(:?[%w%(%)]*)@", function(key, upper)
+    local node = bundle
+    for part in string.gmatch(key, "[^.]+") do node = assert(node[part], key) end
+    return upper == ":upper()" and string.upper(node) or node
+  end)
+  return assert(load(text, "@" .. path))
+end
+local English = assert(loadfile(SRC .. "i18n/en.lua"))()
+local loaded, files, logged, missingFile = {}, {}, {}, nil
+local function run(w, n, event)
+  for _ = 1, n do
+    Stubs.tick()
+    -- A stop at the radio's limit leaves the pass, as it does on the radio, where the widget's entry point takes it.
+    local ok, err = pcall(w.refresh, w, event, nil)
+    if not ok and not string.find(tostring(err), "CPU limit", 1, true) then error(err, 0) end
+  end
+end
+local function dashboard(themePath, options)
+  options = options or {}
+  Stubs.install(".")
+  FC.install(Stubs)
+  Stubs.reset()
+  FC.reset()
+  FC.loadReplies(API_DIR, apiFiles)
+  Stubs.clearCard()
+  _G.EVT_MODEL_BREAK = 104
+  if not options.plainColors then
+    -- As the radio answers it: RGB565 in the upper half of an integer of 32 bits, so a light colour is negative.
+    local plain = lcd.RGB
+    lcd.RGB = function(r, g, b)
+      if g == nil then r, g, b = (r >> 16) & 255, (r >> 8) & 255, r & 255 end
+      local flags = (plain(r, g, b) << 16) | 0x8000
+      return flags >= 1 << 31 and flags - (1 << 32) or flags
+    end
+  end
+  local real = _G.loadScript
+  _G.loadScript = function(path, ...)
+    loaded[#loaded + 1] = path
+    if path == missingFile then return nil, "no such file" end
+    if files[path] then return load(files[path], "@" .. path) end
+    if string.find(path, "theme_views/", 1, true) then return packaged(path, English) end
+    return real(path, ...)
+  end
+  loaded, logged = {}, {}
+  for k, v in pairs({ ["Vbat"] = 24.6, ["Curr"] = 3.2, ["Capa"] = 850, ["Bat%"] = 74, ["Cel#"] = 6, ["Hspd"] = 1200, ["RQly"] = 96,
+    ["TQly"] = 91, ["TPWR"] = 100, ["1RSS"] = -42, ["2RSS"] = -45, ["TRSS"] = -50, ["RSNR"] = 9, ["TSNR"] = 8, ["RFMD"] = 6,
+    ["Thr%"] = 0, ["ARM"] = 0, ["ARMD"] = 0, ["Gov"] = 0, ["Tspd"] = 5400, ["EscT"] = 40, ["Tmcu"] = 44, ["Vbec"] = 8.1 }) do
+    Stubs.sensors[k] = v
+  end
+  for k, v in pairs(options.sensors or {}) do Stubs.sensors[k] = v end
+  _G.getRSSI = function() return 100 end
+  local w = _G.rfsuite.require("widgets/dashboard/runtime.lua").new(options.zone or { x = 0, y = 0, w = 800, h = 480 }, {})
+  local Log = _G.rfsuite.require("lib/log.lua")
+  local emitf = Log.emitf
+  Log.emitf = function(tag, level, fmt, ...)
+    if tag == "rfsuite.widget.view" and level ~= "debug" then logged[#logged + 1] = level .. " " .. string.format(fmt, ...) end
+    return emitf(tag, level, fmt, ...)
+  end
+  w.preferences = { general = { color_scheme = options.scheme }, dashboard = { theme_preflight = themePath, standby_intro_seen = true,
+    battery_low = options.low, battery_critical = options.critical } }
+  if options.before then options.before(w) end
+  for _ = 1, 500 do run(w, 1); if w.connectionReady and w.theme and w.themePath == themePath and w.built then break end end
+  expect(w.connectionReady == true and w.themePath == themePath and w.built == true,
+    "control: " .. themePath .. " is on the dashboard", w.themePath)
+  return w, _G.rfsuite.require("widgets/dashboard/views.lua")
+end
+
+-- Every node of the tree on screen, a reactive field with what it answers now.
+local function screen()
+  local nodes, seen = {}, {}
+  local function walk(list)
+    for _, node in ipairs(list) do
+      if type(node) == "table" and not seen[node] then
+        seen[node] = true
+        if type(node.type) == "string" then
+          local copy = {}
+          for k, v in pairs(node) do
+            if type(v) == "function" and k ~= "press" then v = v() end
+            copy[k] = v
+          end
+          nodes[#nodes + 1] = copy
+          if type(node.children) == "table" then walk(node.children) end
+        else
+          walk(node)
+        end
+      end
+    end
+  end
+  walk(Stubs.lvgl.trees)
+  return nodes
+end
+local function shows(nodes, text)
+  for _, node in ipairs(nodes) do if node.text == text then return true end end
+  return false
+end
+local function has(nodes, field, value)
+  for _, node in ipairs(nodes) do if node[field] == value then return true end end
+  return false
+end
+local function open(w, Views, view)
+  Views.navigate(w, "openView:detail_" .. view)
+  run(w, 14, 0)
+  return Views.top(w) == "detail_" .. view and screen() or {}
+end
+local function close(w)
+  for _, node in ipairs(Stubs.lvgl.trees[#Stubs.lvgl.trees] or {}) do if node.press then node.press() break end end
+  run(w, 6, 0)
+end
+local function count(part)
+  local n = 0
+  for _, path in ipairs(loaded) do if string.find(path, part, 1, true) then n = n + 1 end end
+  return n
+end
+local Words = English.widgets.dashboard
+local GOVERNOR = English.app.pages.logs.tpl_governor
+local TITLE = { battery = Words.urban_battery, link = "ELRS", status = Words.urban_status, telemetry = Words.urban_telemetry }
+
+-- ---------------------------------------------------------------------------
+-- A shipped theme made of boxes
+-- ---------------------------------------------------------------------------
+
+for _, scheme in ipairs({ "light", "dark" }) do
+  local w, Views = dashboard("system/rfstatus", { scheme = scheme, low = 80, critical = 20 })
+  run(w, 10, 0)
+  expect(count("theme_views/") == 0, scheme .. ": nothing of the views is read before one is opened", count("theme_views/"))
+  local colors = _G.rfsuite.require("lib/color_schemes.lua").colors(scheme)
+  local fills = 0
+  for _, view in ipairs(VIEWS) do
+    local nodes = open(w, Views, view)
+    expect(#nodes > 20 and shows(nodes, TITLE[view]), scheme .. ", RF Status: " .. view .. " opens", #nodes .. " nodes")
+    expect(nodes[1] and nodes[1].type == "rectangle" and nodes[1].color == colors.page and nodes[1].w == 800 and nodes[1].h == 480,
+      scheme .. ", " .. view .. ": on the suite's page", nodes[1] and nodes[1].color)
+    if view == "link" then
+      for _, text in ipairs({ "96%", "91%", "-42dBm", "-45dBm", "-50dBm", "9 / 8dB", "100mW" }) do
+        expect(shows(nodes, text), scheme .. ": the link view reads for itself what RF Status does not: " .. text)
+      end
+    elseif view == "status" then
+      local asked = " " .. table.concat(w._snapshotSources or {}, " ") .. " "
+      expect(string.find(asked, " esc_status_live ", 1, true) and string.find(asked, " esc_status_live_level ", 1, true),
+        scheme .. ": the status view asks for the speed controller's verdict", asked)
+    elseif view == "battery" then
+      -- 74 % with yellow at 80: the levels of the radio, not a theme's.
+      for _, node in ipairs(nodes) do if node.color == lcd.RGB(scheme == "light" and 0xF0C000 or 0xF5CA47) then fills = fills + 1 end end
+      expect(fills >= 4, scheme .. ": the battery is yellow at the radio's own level", fills)
+    else
+      for _, label in ipairs({ "urban_cell_voltage", "urban_bec_voltage", "urban_mcu_temp", "urban_used" }) do
+        expect(shows(nodes, Words[label]), scheme .. ": a standard tile: " .. label)
+      end
+      local units = 0
+      for _, node in ipairs(nodes) do if node.text == "V" or node.text == "rpm" or node.text == "A" then units = units + 1 end end
+      expect(units == 5, scheme .. ": the tiles carry their units", units)
+    end
+    close(w)
+    expect(Views.top(w) == nil and w._viewStack ~= nil, scheme .. ": " .. view .. " closes by its box", Views.top(w))
+  end
+  expect(count("theme_views/helpers.lua") == 1 and count("theme_views/viewkit.lua") == 1, scheme .. ": one set of helpers for the four",
+    count("theme_views/helpers.lua") .. ", " .. count("theme_views/viewkit.lua"))
+  expect(#logged == 0, scheme .. ": nothing to say in the log", logged[1])
+  -- The next theme: whatever the views held is garbage.
+  local held = setmetatable({}, { __mode = "v" })
+  for _, view in ipairs(VIEWS) do
+    local loadedView = Views.find(w, "detail_" .. view).loaded
+    held[#held + 1] = loadedView
+    -- The kit behind it, which the four share.
+    for i = 1, 60 do
+      local upvalue, value = debug.getupvalue(loadedView.build, i)
+      if upvalue == "K" then held[#held + 1] = value end
+    end
+  end
+  expect(#held == 8 and held[2] == held[8], "control: four views and their one kit are found", #held)
+  w.preferences = { general = {}, dashboard = { theme_preflight = "system/default", standby_intro_seen = true } }
+  run(w, 40, 0)
+  for _, view in ipairs(VIEWS) do open(w, Views, view); close(w) end
+  collectgarbage(); collectgarbage()
+  expect(w.themePath == "system/default" and next(held) == nil,
+    scheme .. ": nothing of them stays with the next theme", next(held))
+  for path in pairs(_G.rfsuite.modules) do expect(not string.find(path, "theme_views/", 1, true), "no view in the module cache", path) end
+end
+
+-- The percentage reads on every part of the battery, and the words on the page, in the suite's own colours of both schemes.
+do
+  dashboard("system/rfstatus", { plainColors = true })
+  local function light(c)
+    local function part(v) return v <= 0.04045 and v / 12.92 or ((v + 0.055) / 1.055) ^ 2.4 end
+    return 0.2126 * part(((c >> 16) & 255) / 255) + 0.7152 * part(((c >> 8) & 255) / 255) + 0.0722 * part((c & 255) / 255)
+  end
+  for _, scheme in ipairs({ "light", "dark" }) do
+    local shared = {}
+    loadScript("/SCRIPTS/RFSUITE/core/widgets/dashboard/theme_views/detail.lua")(shared, "status", nil, { scheme = scheme })
+    shared.UD.applyScheme(nil, { scheme = scheme })
+    local C = shared.UD.C
+    for _, pair in ipairs({ { "ink", "bar_ok" }, { "ink", "bar_warn" }, { "ink", "bar_low" }, { "ink", "bar_crit" }, { "ink", "empty" },
+      { "text", "bg" }, { "label", "bg" }, { "tick", "bg" }, { "ok", "bg" }, { "warn", "bg" }, { "crit", "bg" }, { "line", "bg", 3 } }) do
+      local a, b = light(C[pair[1]]), light(C[pair[2]])
+      local ratio = (math.max(a, b) + 0.05) / (math.min(a, b) + 0.05)
+      expect(ratio >= (pair[3] or 4.5), string.format("%s: %s on %s reads", scheme, pair[1], pair[2]), string.format("%.2f : 1", ratio))
+    end
+  end
+end
+
+-- Asked for before the board has answered, there is no such view; the key works once it has.
+do
+  local early, asked = nil, 0
+  local w, Views = dashboard("system/rfstatus", { before = function(w)
+    local V = _G.rfsuite.require("widgets/dashboard/views.lua")
+    for _ = 1, 60 do
+      run(w, 1, 0)
+      if w.connectionReady then break end
+      -- With the theme there and the board not: the time the views would show nothing but dashes.
+      if w.theme ~= nil and w._viewRegistry ~= nil then
+        asked = asked + 1
+        early = early or V.find(w, "detail_link")
+      end
+    end
+  end })
+  expect(asked > 0 and early == nil, "not before the connection is ready", asked .. " passes, " .. tostring(early))
+  run(w, 4, 0)
+  expect(#open(w, Views, "link") > 20, "and then it opens")
+end
+
+-- A view open while the model is armed, takes off and lands: each phase brings another module of the theme, and the view stays.
+do
+  local w, Views = dashboard("system/rfstatus")
+  run(w, 8, 0)
+  open(w, Views, "status")
+  local phases, stood = {}, 0
+  local function fly(arm, governor, throttle)
+    Stubs.sensors["ARM"], Stubs.sensors["Gov"], Stubs.sensors["Thr%"], Stubs.sensors["Hspd"] = arm, governor, throttle, throttle * 25
+    run(w, 60, 0)
+    local nodes = screen()
+    phases[#phases + 1] = w.flightMode
+    if Views.top(w) == "detail_status" and w.built and shows(nodes, TITLE.status)
+      and shows(nodes, string.upper(arm == 1 and Words.urban_armed or Words.urban_disarmed)) then stood = stood + 1 end
+  end
+  fly(1, 0, 0)
+  fly(1, 4, 60)
+  fly(0, 0, 0)
+  expect(stood == 3 and phases[2] == "inflight" and phases[3] == "postflight", "an open view stands from the arming to the landing",
+    stood .. " of 3, " .. table.concat(phases, " "))
+  close(w)
+  expect(Views.top(w) == nil and #logged == 0, "and closes after it", logged[1] or Views.top(w))
+end
+
+-- The pass that begins a flight in full screen makes the registry of views anew, and is among the dearest there are: nothing of
+-- these views is made in it. FIGURE is the whole pass in instructions as it was counted when this was written, 7 833, with
+-- some 250 to spare for what else changes in it; the four views made there were 398 more.
+do
+  local FIGURE = 8080
+  local w, Views = dashboard("system/rfstatus")
+  run(w, 10, 0)
+  local register, names, cost = Views.register, nil, 0
+  Views.register = function(widget, ...)
+    local answer = table.pack(register(widget, ...))
+    names = {}
+    for _, entry in ipairs(widget._viewRegistry) do names[#names + 1] = entry.id end
+    return table.unpack(answer, 1, answer.n)
+  end
+  Stubs.sensors["ARM"] = 1
+  run(w, 60, 0)
+  Stubs.sensors["Gov"], Stubs.sensors["Thr%"], Stubs.sensors["Hspd"] = 4, 60, 1500
+  names = nil
+  for _ = 1, 60 do
+    local tally = 0
+    debug.sethook(function() tally = tally + 1 end, "", 1)
+    run(w, 1, 0)
+    debug.sethook()
+    if names ~= nil then cost = tally; break end
+  end
+  Views.register = register
+  expect(w.flightMode == "inflight" and names ~= nil, "control: the flight's screen makes the registry anew", w.flightMode)
+  expect(not string.find(table.concat(names or {}, " "), "detail_", 1, true), "and nothing of the four views is made there",
+    table.concat(names or {}, " "))
+  expect(cost > 0 and cost <= FIGURE, "and the pass stays within its figure", cost)
+  expect(#open(w, Views, "link") > 20, "and a view opens while the model is armed")
+end
+
+-- The battery view beside its title: the profile in force, its cells, its capacity and the name of the pack picked for it; and
+-- in the battery the capacity used, of the profile's.
+do
+  local w, Views = dashboard("system/rfstatus", { zone = { x = 0, y = 0, w = 800, h = 480 } })
+  run(w, 10, 0)
+  open(w, Views, "battery")
+  local config, state = {}, w.state
+  local function set(values, profile, pick)
+    for k in pairs(config) do config[k] = nil end
+    for k, v in pairs(values or {}) do config[k] = v end
+    _G.rfsuite.session.batteryConfig = values and config or nil
+    _G.rfsuite.session.battery_config = _G.rfsuite.session.batteryConfig
+    state.battery_config = _G.rfsuite.session.batteryConfig
+    Stubs.sensors["BatP"] = profile
+    state.batteryProfile = profile
+    if pick then
+      state.batteryPick.byId = { a = { id = "a", name = "Blue 1", targetProfile = 1 }, b = { id = "b", name = "Red", targetProfile = 0 } }
+      state.batteryPick.selectedId = pick
+    else
+      state.batteryPick.selectedId = nil
+    end
+    run(w, 14, 0)
+    return screen()
+  end
+  local six = { batteryCapacity = 1800, batteryCapacity_0 = 1800, batteryCapacity_1 = 5000, batteryCapacity_2 = 0, batteryCapacity_3 = 0,
+    batteryCapacity_4 = 0, batteryCapacity_5 = 2500 }
+  for _, case in ipairs({
+    { "the second of six", six, 2, nil, "Profile 2 / 6S / 5000 mAh", "850 / 5000 mAh" },
+    { "a pack of that profile", six, 2, "a", "Blue 1 / Profile 2 / 6S / 5000 mAh", "850 / 5000 mAh" },
+    { "a pack of another profile", six, 2, "b", "Profile 2 / 6S / 5000 mAh", "850 / 5000 mAh" },
+    { "the last of six", six, 6, nil, "Profile 6 / 6S / 2500 mAh", "850 / 2500 mAh" },
+    { "one without a capacity", six, 3, nil, "Profile 3 / 6S / no capacity set", "850 mAh" },
+    { "one capacity for all", { batteryCapacity = 2200 }, 1, nil, "Profile 1 / 6S / 2200 mAh", "850 / 2200 mAh" },
+    { "cells not counted yet", six, 2, nil, "Profile 2 / 5000 mAh", "850 / 5000 mAh", 0 },
+    { "no sensor for the profile, the board's answer on connecting", six, nil, nil, "Profile 2 / 6S / 5000 mAh", "850 / 5000 mAh", nil, 1 },
+    { "no word of the profile at all", six, nil, nil, "6S / 1800 mAh", "850 / 1800 mAh" },
+    { "nothing read yet", nil, 2, nil, "Profile 2 / 6S", "- mAh" },
+  }) do
+    Stubs.sensors["Cel#"], state.batteryCellCount = case[7] or 6, case[7] or 6
+    state.batteryPick.boardProfile = case[8]
+    local nodes = set(case[2], case[3], case[4])
+    local texts = {}
+    for _, node in ipairs(nodes) do if type(node.text) == "string" then texts[#texts + 1] = node.text end end
+    expect(shows(nodes, case[5]), "the battery view, " .. case[1] .. ": " .. case[5], table.concat(texts, " | "))
+    expect(shows(nodes, case[6]), "the battery view, " .. case[1] .. ": " .. case[6], table.concat(texts, " | "))
+  end
+end
+
+-- ---------------------------------------------------------------------------
+-- A theme with a look of its own
+-- ---------------------------------------------------------------------------
+
+local function put(name, list) for file, text in pairs(list) do files[USER .. name .. "/" .. file] = text end end
+local OWN = {}
+for _, file in ipairs({ "init.lua", "flight.lua", "look.lua" }) do OWN[file] = read("bin/themes/fixtures/own-look/" .. file) end
+put("ownlook", OWN)
+
+expect(lcd.RGB(255, 255, 255) == -32768, "control: white is the number the radio gives", lcd.RGB(255, 255, 255))
+local suiteFont = {}
+do
+  local w, Views = dashboard("system/rfstatus")
+  run(w, 4, 0)
+  for _, node in ipairs(open(w, Views, "status")) do
+    if node.text == GOVERNOR then suiteFont.sub = node.font end
+    if node.type == "button" then suiteFont.close = node.w end
+  end
+end
+for _, scheme in ipairs({ "light", "dark" }) do
+  local page = lcd.RGB(scheme == "dark" and 0x1A120A or 0xFFF8E7)
+  -- A Scorpion controller that reports a fault.
+  local w, Views = dashboard("user/ownlook", { scheme = scheme, sensors = { ["Esc#"] = 0x53, ["EscF"] = 4 } })
+  run(w, 10, 0)
+  run(w, 1, _G.EVT_MODEL_BREAK)
+  run(w, 14, 0)
+  local nodes = screen()
+  expect(Views.top(w) == "detail_battery" and shows(nodes, TITLE.battery), scheme .. ", own look: MDL opens the battery view", Views.top(w))
+  expect(nodes[1].color == page and has(nodes, "color", lcd.RGB(scheme == "dark" and 0x8FD67A or 0x7FC06A)),
+    scheme .. ", own look: its page and its full battery")
+  run(w, 1, _G.EVT_MODEL_BREAK)
+  run(w, 6, 0)
+  expect(Views.top(w) == nil, scheme .. ", own look: and closes it", Views.top(w))
+  nodes = open(w, Views, "telemetry")
+  local tiles = 0
+  for _, node in ipairs(nodes) do if node.type == "rectangle" and node.thickness == 1 and node.filled == false then tiles = tiles + 1 end end
+  expect(tiles == 8 and shows(nodes, "5400") and shows(nodes, Words.urban_tail_speed),
+    scheme .. ", own look: its eight tiles, a reading straight off a sensor among them", tiles)
+  expect(string.find(" " .. table.concat(w._snapshotSources or {}, " ") .. " ", " esc_status esc_status_level ", 1, true),
+    scheme .. ", own look: the speed controller's verdict comes with the level that colours it")
+  local verdict = w.state.derived.esc_status
+  local level, tone = w.state.derived.esc_status_level, nil
+  for _, node in ipairs(screen()) do
+    -- The tile cuts the words at twelve characters.
+    if node.type == "label" and type(verdict) == "string" and #tostring(node.text) > 3
+      and string.sub(verdict, 1, #node.text - 1) == string.sub(node.text, 1, -2) then tone = node.color end
+  end
+  local wanted = level == 3 and (scheme == "dark" and 0xFF8A78 or 0xA82020) or (scheme == "dark" and 0xF0CC50 or 0x8A5200)
+  expect((level == 2 or level == 3) and tone == lcd.RGB(wanted), scheme .. ", own look: and the tile takes that colour",
+    tostring(verdict) .. ", level " .. tostring(level) .. ", colour " .. tostring(tone))
+  close(w)
+  nodes = open(w, Views, "status")
+  local sub, box
+  for _, node in ipairs(nodes) do
+    if node.text == GOVERNOR then sub = node.font end
+    if node.type == "button" then box = node.w end
+  end
+  expect(sub ~= nil and sub ~= suiteFont.sub and box == suiteFont.close, scheme .. ", own look: faces one step up, the close box as it was",
+    tostring(sub) .. " " .. tostring(box))
+  expect(#logged == 0, scheme .. ", own look: nothing to say in the log", logged[1])
+end
+
+-- ---------------------------------------------------------------------------
+-- Looks that are wrong
+-- ---------------------------------------------------------------------------
+
+local colors = _G.rfsuite.require("lib/color_schemes.lua").colors("light")
+for _, case in ipairs({
+  { "raises", "return function() error('no') end", 1 },
+  { "raises in the radio's own words", "return function() error('CPU limit unavailable') end", 1 },
+  { "raises what cannot be read", "return function() error(setmetatable({}, { __tostring = error })) end", 1 },
+  { "answers a number", "return function() return 5 end", 1 },
+  { "is no function", "return { colors = {} }", 1 },
+  { "does not compile", "return function(", 1 },
+  { "is not there", nil, 1 },
+  { "asks for sizes there are not", "return function() return { textStep = 3, spacing = 9 } end", 0 },
+  { "asks for a size and a half", "return function() return { textStep = 1.5, spacing = '1' } end", 0 },
+  { "answers nonsense", "return function() return { colors = { page = 'red', text = 77 }, textStep = 3, spacing = 0/0, "
+    .. "telemetry = { 'none', 'x', 4 } } end", 0, 77 },
+  { "asks for colours there are not", "return function() return { colors = { page = 0/0, line = 2.5, label = 1e30, text = 77 } } end", 0, 77 },
+  { "raises when it is read", "return function() return setmetatable({}, { __index = error }) end", 0 },
+  { "answers differently each time", "local n = 0 return function() return { colors = setmetatable({}, { __index = function() n = n + 1 "
+    .. "return n % 2 == 0 and 'red' or 1 end }) } end", 0 },
+  { "names a hundred thousand tiles", "local t = {} for i = 1, 100000 do t[i] = 'rpm' end return function() return { telemetry = t } end", 0 },
+  { "is empty", "return function() return {} end", 0 },
+}) do
+  files = {}
+  put("ownlook", OWN)
+  files[USER .. "ownlook/look.lua"] = case[2]
+  missingFile = case[2] == nil and USER .. "ownlook/look.lua" or nil
+  local w, Views = dashboard("user/ownlook")
+  run(w, 10, 0)
+  local drawn, text, plain, odd = 0, false, 0, nil
+  for _ = 1, 2 do
+    for _, view in ipairs(VIEWS) do
+      local nodes = open(w, Views, view)
+      if #nodes > 20 and nodes[1].color == colors.page then drawn = drawn + 1 end
+      for _, node in ipairs(nodes) do
+        for _, k in ipairs({ "x", "y", "w", "h", "color", "font" }) do
+          if node[k] ~= nil and math.type(node[k]) ~= "integer" then odd = k .. " = " .. tostring(node[k]) end
+        end
+      end
+      text = text or has(nodes, "color", 77)
+      if view == "status" then
+        for _, node in ipairs(nodes) do if node.text == GOVERNOR and node.font == suiteFont.sub then plain = plain + 1 end end
+      end
+      close(w)
+    end
+  end
+  expect(drawn == 8, "a look that " .. case[1] .. ": the four views stand in the suite's", drawn)
+  expect(#logged == case[3], "a look that " .. case[1] .. ": said " .. case[3] .. " time(s)", table.concat(logged, " | "))
+  expect(text == (case[4] ~= nil), "a look that " .. case[1] .. ": the one good colour counts all the same")
+  expect(odd == nil, "a look that " .. case[1] .. ": nothing but whole numbers for the screen", odd)
+  expect(plain == 2, "a look that " .. case[1] .. ": the text in the suite's size", plain)
+end
+missingFile = nil
+
+-- A stop at the radio's limit that was not the look's doing: the view is built again and has the look's colours.
+do
+  files = {}
+  put("ownlook", OWN)
+  files[USER .. "ownlook/look.lua"] = "local n, look = 0, (function() " .. OWN["look.lua"] .. "\nend)()\n"
+    .. "return function(state) n = n + 1 if n == 1 then error('look.lua:9: CPU limit', 0) end return look(state) end"
+  local w, Views = dashboard("user/ownlook")
+  run(w, 10, 0)
+  local nodes = open(w, Views, "battery")
+  expect(#nodes > 20 and nodes[1].color == lcd.RGB(0xFFF8E7) and #logged == 0, "a look stopped once: built again in its own colours", table.concat(logged, " | "))
+  -- The telemetry tiles of a look that is stopped at its first question, its second, and so on: always the look's.
+  local function tilesOf(w)
+    local asked, tiles = " " .. table.concat(w._snapshotSources or {}, " ") .. " ", 0
+    for _, node in ipairs(screen()) do
+      if node.type == "rectangle" and node.thickness == 1 and node.filled == false then tiles = tiles + 1 end
+    end
+    return tiles, string.find(asked, " Tspd ", 1, true) ~= nil
+  end
+  for stop = 1, 4 do
+    files[USER .. "ownlook/look.lua"] = "local n = 0 return function() n = n + 1 if n == " .. stop
+      .. " then error('look.lua:9: CPU limit', 0) end return { telemetry = { 'tail_speed', 'rpm' } } end"
+    w, Views = dashboard("user/ownlook")
+    run(w, 10, 0)
+    open(w, Views, "telemetry")
+    local tiles, asked = tilesOf(w)
+    expect(tiles == 2 and asked, "stopped at question " .. stop .. ": the look's two tiles, and what they read is asked for", tiles)
+  end
+  -- A list that depends on the arming, after another view has been built disarmed; without a stop, and with one at the
+  -- first question once the telemetry view opens.
+  files[USER .. "ownlook/look.lua"] = "return function(state) if _G.stopLook then _G.stopLook = false error('look.lua:9: CPU limit', 0) end "
+    .. "return { telemetry = state.armed and { 'tail_speed', 'rpm' } or { 'voltage' } } end"
+  for _, stop in ipairs({ false, true }) do
+    w, Views = dashboard("user/ownlook")
+    run(w, 10, 0)
+    open(w, Views, "battery")
+    close(w)
+    Stubs.sensors["ARM"] = 1
+    run(w, 30, 0)
+    expect(w.state.armed == true, "control: the model is armed", w.flightMode)
+    _G.stopLook = stop
+    open(w, Views, "telemetry")
+    local tiles, asked = tilesOf(w)
+    expect(tiles == 2 and asked and not _G.stopLook, "a list that depends on the arming is the one of the telemetry view's opening"
+      .. (stop and ", also after a stop there" or ""), tiles)
+  end
+  files[USER .. "ownlook/look.lua"] = "return function() return { textStep = 1.0 } end"
+  w, Views = dashboard("user/ownlook")
+  run(w, 10, 0)
+  local font
+  for _, node in ipairs(open(w, Views, "status")) do if node.text == GOVERNOR then font = node.font end end
+  expect(font ~= nil and font ~= suiteFont.sub and math.type(font) == "integer", "a size written as 1.0 is one step up", font)
+end
+
+-- The suite's own file missing: refused once, no build asked for again and again.
+do
+  files = {}
+  missingFile = "/SCRIPTS/RFSUITE/core/widgets/dashboard/theme_views/viewkit.lua"
+  local w, Views = dashboard("system/rfstatus")
+  run(w, 6, 0)
+  open(w, Views, "battery")
+  run(w, 40, 0)
+  expect(Views.top(w) == nil and count("theme_views/detail.lua") == 1 and #logged >= 1 and w.built == true,
+    "a file of the suite missing: the view is refused once and the theme stands", table.concat(logged, " | "))
+  missingFile = nil
+end
+
+-- ---------------------------------------------------------------------------
+-- Themes with views of their own under these names
+-- ---------------------------------------------------------------------------
+
+put("older", {
+  ["init.lua"] = [[return { name = "Older", preflight = "w.lua", inflight = "w.lua", postflight = "w.lua", fullscreen = "theme", views = {
+    { id = "link", module = "v.lua" },
+    { id = "detail_link", module = "v.lua", where = "both", openWhen = function() return _G.olderOpen == true end },
+    { id = "detail_status", module = "v.lua", where = "zone", openWhen = function() return false end } } }]],
+  ["w.lua"] = 'return { build = function() return { { type = "label", x = 0, y = 0, w = 9, h = 9, text = "older scene" } } end }',
+  ["v.lua"] = 'return { build = function(children) children[1] = { type = "label", x = 0, y = 0, w = 9, h = 9, text = "older view" } end }',
+})
+do
+  _G.olderOpen = false
+  local w, Views = dashboard("user/older")
+  _G.olderOpen = true
+  run(w, 14)
+  expect(shows(screen(), "older view"), "a theme's own detail_link: its zone view shows by its openWhen")
+  _G.olderOpen = false
+  run(w, 14)
+  run(w, 8, 0)
+  expect(shows(screen(), "older scene"), "a theme's own detail_link: closed, its scene stands")
+  _G.olderOpen = true
+  run(w, 14, 0)
+  expect(Views.top(w) == "detail_link" and shows(screen(), "older view"), "and in full screen its view opens by its openWhen", Views.top(w))
+  _G.olderOpen = false
+  run(w, 14, 0)
+  Views.navigate(w, "openView:link")
+  run(w, 14, 0)
+  expect(Views.top(w) == "link" and shows(screen(), "older view"), "a theme's view named link opens as before", Views.top(w))
+  Views.navigate(w, "closeView")
+  -- The radio's limit meets the init.lua that is read as a view is asked for: the next press asks again.
+  Views.register(w, nil)
+  local init = files[USER .. "older/init.lua"]
+  files[USER .. "older/init.lua"] = 'error("CPU limit", 0)'
+  Views.navigate(w, "openView:detail_status")
+  files[USER .. "older/init.lua"] = init
+  expect(Views.top(w) == nil, "a stop in the init.lua opens nothing", Views.top(w))
+  expect(#open(w, Views, "status") == 0 and count("theme_views/") == 0, "a name the theme uses in the zone alone stays the theme's")
+  expect(#open(w, Views, "battery") > 20, "and the names it does not use are the widget's")
+end
+
+-- Deck, Grid and Urban: the same picture under both names.
+for _, theme in ipairs({ "deck", "grid", "urban" }) do
+  local w, Views = dashboard("system/" .. theme)
+  run(w, 10, 0)
+  for _, view in ipairs(VIEWS) do
+    local trees = {}
+    for i, id in ipairs({ theme .. "_" .. view, "detail_" .. view }) do
+      Views.navigate(w, "openView:" .. id)
+      run(w, 14, 0)
+      local out = {}
+      for _, node in ipairs(Views.top(w) == id and screen() or {}) do
+        for _, k in ipairs({ "type", "x", "y", "w", "h", "text", "font", "color" }) do out[#out + 1] = tostring(node[k]) end
+      end
+      trees[i] = table.concat(out, " ")
+      Views.navigate(w, "closeView")
+      run(w, 6, 0)
+    end
+    expect(#trees[1] > 500 and trees[1] == trees[2], theme .. ": detail_" .. view .. " is its own " .. view .. " view", #trees[1])
+  end
+  expect(count("theme_views/detail.lua") == 0, theme .. ": and the widget's is never read")
+end
+
+-- ---------------------------------------------------------------------------
+-- Every text in its place
+-- ---------------------------------------------------------------------------
+
+do
+  dashboard("system/rfstatus")
+  -- The font sizes the stubs do not name, with the values the radio gives them.
+  _G.STDSIZE, _G.TINSIZE, _G.XLSIZE = 0, 0x200, 0x700
+  local Widths = assert(loadfile("bin/dashboard/edgetx_font_widths.lua"))()
+  local FACES = { [TINSIZE] = "XXS", [SMLSIZE] = "XS", [_G.STDSIZE] = "STD", [MIDSIZE] = "L",
+    [DBLSIZE] = "bold_XL", [_G.XLSIZE] = "bold_LXL", [XXLSIZE] = "bold_XXL" }
+  local set
+  local function size(text, font)
+    local widths, width = Widths[set][FACES[font or 0]] or Widths[set].STD, 0
+    for _, code in utf8.codes(tostring(text)) do width = width + (widths[code] or widths[48]) end
+    return width, widths.line
+  end
+  lcd.sizeText = size
+  local bundle
+  local real = _G.loadScript
+  _G.loadScript = function(path, ...)
+    if not string.find(path, "theme_views/", 1, true) then return real(path, ...) end
+    return packaged(path, bundle)
+  end
+  _G.rfsuite.session.batteryConfig = { vbatmincellvoltage = 330, vbatwarningcellvoltage = 350, vbatfullcellvoltage = 420,
+    consumptionWarningPercentage = 35, batteryCapacity = 12000, batteryCapacity_0 = 12000, batteryCapacity_1 = 0 }
+  -- Every reading there is, each at the widest it is sized for: twelve at a time, and three at a time, where a single row of
+  -- tiles is tall and its text as large as it gets.
+  local sets, wide = { false }, {}
+  bundle = English
+  local core = "/SCRIPTS/RFSUITE/core/widgets/dashboard/theme_views/"
+  for _, many in ipairs({ 12, 3 }) do
+    local first = true
+    for _, def in ipairs(loadScript(core .. "readings.lua")(loadScript(core .. "helpers.lua")(), function() end).SOURCES) do
+      if def.id ~= "none" then
+        if first or #sets[#sets] == many then sets[#sets + 1], first = {}, false end
+        table.insert(sets[#sets], def.id)
+        for _, side in ipairs(def.source and { "", "-", "+" } or {}) do wide[def.source .. side] = tonumber(def.sample) end
+      end
+    end
+  end
+  expect(#sets == 1 + 4 + 15, "control: 43 readings in four pages of twelve and fifteen of three", #sets)
+  local seen, whole, worst = 0, 0, {}
+  for _, locale in ipairs({ "en", "de" }) do
+    bundle = assert(loadfile(SRC .. "i18n/" .. locale .. ".lua"))()
+    for _, zone in ipairs({ { 800, 480, "lrg" }, { 480, 320, "std" }, { 480, 272, "std" } }) do
+      set = zone[3]
+      for _, step in ipairs({ -1, 0, 1 }) do
+        for _, spacing in ipairs({ 0.5, 1, 1.5 }) do
+          local shared = {}
+          for page = 1, #VIEWS + #sets - 1 do
+            local view, tiles = VIEWS[page] or "telemetry", page > #VIEWS and sets[page - #VIEWS + 1] or nil
+            local module = loadScript(core .. "detail.lua")(shared, view,
+              function() return { textStep = step, spacing = spacing, telemetry = tiles } end, {})
+            for _, armed in ipairs(tiles and { false } or { false, true }) do
+              local children = {}
+              local state = {
+                scheme = "light", fuelLevels = { low = 30, critical = 15 }, rfConnected = true, armed = armed, governor = 7,
+                throttlePercent = 100, armDisableFlags = armed and 0 or 0x2100, batteryCellCount = 12, voltage = 50.4, batteryProfile = armed and 1 or 2,
+                batteryPick = { selectedId = "a", byId = { a = { name = "Goblin 700 pack number 12", targetProfile = 0 } } }, fuel = 100,
+                fuelTelemetrySeen = true, consumedMah = view == "battery" and 12000 or 5000, rpm = 9999, current = 188.8, escTemp = 110, mcuTemp = 80,
+                bec_voltage = 12.35, watts = 8500, lq = 100, rss1 = -110, rss2 = -110, themeConfig = {},
+                eventLog = { { kind = "governor", value = 7, level = 1, time = "12:00:00" },
+                  { kind = "disconnected", level = 2, time = "12:00:01" } },
+                derived = { model_name = "Goblin 700 Competition", link_packet_rate = "333Hz Full", link_diversity = true,
+                  link_floor = -105, TQly = 100, TPWR = 1000, TRSS = -110, RSNR = -10, TSNR = -10,
+                  esc_status_live = "SCORP ESC OK", esc_status_live_level = 1 },
+                flight = { last = { minLq = 100, maxLq = 100, minVoltage = 40.2, maxVoltage = 50.4, minCurrent = 0, maxCurrent = 188.8,
+                  minRpm = 1000, maxRpm = 9999, minFuel = 20, maxConsumedMah = 5000, minEscTemp = 20, maxEscTemp = 110,
+                  maxMcuTemp = 80, minBecVoltage = 12.1, maxBecVoltage = 12.4, maxWatts = 8500, maxThrottlePercent = 100 } },
+              }
+              if tiles then
+                for source, value in pairs(wide) do state.derived[source] = value end
+                state.derived.esc_status, state.derived.esc_status_level = "SCORPION OVERTEMP", 3
+              end
+              module.build(children, { x = 0, y = 0, w = zone[1], h = zone[2] }, state, { action = function() end })
+              local where = string.format("%s %dx%d step %d spacing %.1f", locale, zone[1], zone[2], step, spacing)
+              -- What each text covers, as wide as it is and where its alignment puts it: no two may meet.
+              local covers = {}
+              if view == "battery" then whole = whole + (#children > 40 and 1 or 0) end
+              for _, node in ipairs(children) do
+                if node.type == "label" and not (type(node.visible) == "function" and node.visible() == false) then
+                  local text = type(node.text) == "function" and node.text() or node.text
+                  local font = type(node.font) == "function" and node.font() or node.font
+                  seen = seen + 1
+                  local over = size(text or "", font) - node.w
+                  local low = node.y + node.h - zone[2]
+                  local width = math.min(size(text or "", font), node.w)
+                  local x = node.x
+                  if node.align == RIGHT then x = x + node.w - width elseif node.align == CENTER then x = x + (node.w - width) // 2 end
+                  if text ~= nil and text ~= "" then
+                    for _, other in ipairs(covers) do
+                      if x < other.x + other.w and other.x < x + width
+                        and node.y < other.y + other.h - 1 and other.y < node.y + node.h - 1 then
+                        local key = string.format("%s: %s over %s", view, text, other.text)
+                        local meet = math.min(node.y + node.h - other.y, other.y + other.h - node.y)
+                        worst[key] = worst[key] or { 0, where .. " (" .. meet .. " px)" }
+                      end
+                    end
+                    covers[#covers + 1] = { x = x, y = node.y, w = width, h = node.h, text = text }
+                  end
+                  if over > 0 or low > 0 or node.x < 0 or node.x + node.w > zone[1] then
+                    local key = string.format("%s, %s", view, tostring(text))
+                    if worst[key] == nil or over > worst[key][1] then
+                      worst[key] = { over, string.format("%s: %d px too wide, %d px below", where, over, low) }
+                    end
+                  end
+                end
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+  local n = 0
+  for key, w in pairs(worst) do n = n + 1; expect(false, "fits: " .. key, w[2]) end
+  expect(whole == 108, "the battery is drawn in every size", whole)
+  expect(seen > 5000 and n == 0, "every text fits its place", seen .. " texts, " .. n .. " do not")
+end
+
+print(string.format("%d checks, %d failures", checks, failures))
+os.exit(failures == 0 and 0 or 1)

@@ -115,12 +115,15 @@ allows. Six places on the screen open a page over it, and a seventh opens the su
   side only it shows `-` for the other -- the MCU temperature and the power have a most and no
   least, the fuel a least and no most -- and a reading the record does not keep (ESC load, ESC
   status, air rate, rate floor) has no line at all.
-- **The battery gauge** opens the *Battery* page. At the top, the cell voltage as a bar with the
+- **The battery gauge** opens the *Battery* page. Beside its title stands the battery profile in force, its cells
+  and its capacity, *Profile 2 / 6S / 5000 mAh*, or *no capacity set*; in front of them the name of the pack picked from
+  the [battery list](../pages/tools/flight_log.md), where that pack belongs to the profile -- the flight controller itself has no
+  name for one. Below, the cell voltage as a bar with the
   figure beside it, on a scale marked at the flight controller's own minimum, warning and full
   cell voltage, which are written out under it; the bar turns amber at the warning voltage and red
   at the minimum. Below it the pack as a battery laid on its side, filling towards the terminal in
   the same steps and colours as the gauge on the flight screen, with the fuel figure in the middle,
-  the cell count at the left end and the used capacity at the right. At the foot, the pack voltage,
+  the cell count at the left end and the used capacity, of the profile's, at the right. At the foot, the pack voltage,
   the lowest cell voltage of the flight and the reserve the fuel figure keeps back. The cell
   voltages are the pack voltage divided by the cell count, as on the flight screen: no telemetry
   carries each cell's own voltage. After a flight its lowest cell voltage is divided by the cell

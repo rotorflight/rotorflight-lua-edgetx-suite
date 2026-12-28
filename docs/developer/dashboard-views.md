@@ -76,7 +76,12 @@ after the theme on screen has changed, `views.register()` makes the registry ane
 - the core views, as above;
 - an id the widget already has keeps its entry — its `module`, `openWhen`, and the `back` RTN
   runs — and gets the theme's module as its **look**: the job builds that instead;
-- any other id is appended, in the theme's order.
+- any other id is appended, in the theme's order;
+`detail_battery`, `detail_link`, `detail_status` and `detail_telemetry` are not made there: the pass that makes the
+registry is also the one that begins a flight, and for some themes it has little left of the instruction limit. `views.find()` asks the
+widget for a view the registry does not have, and one of the four joins the registry as it is opened, in every theme, a declarative
+one included, once the connection is ready and where the theme's `views` do not use the name (`detailView` in
+`runtime.lua`; [the views in detail](dashboard-themes.md#the-views-in-detail)).
 
 A theme's module is read through the theme loader when the view is first built, and built as
 `build(children, zone, state, ctx)`; its key is `renderKey(zone, state)`. Where it has

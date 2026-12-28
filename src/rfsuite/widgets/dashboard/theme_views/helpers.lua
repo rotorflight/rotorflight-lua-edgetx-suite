@@ -108,6 +108,8 @@ M.T = {
   batt_pack = "@i18n(widgets.dashboard.urban_batt_pack)@",
   batt_cell_min = "@i18n(widgets.dashboard.urban_cell_min)@",
   batt_reserve = "@i18n(widgets.dashboard.urban_reserve)@",
+  batt_profile = "@i18n(widgets.dashboard.battery_pick_profile)@",
+  batt_no_capacity = "@i18n(widgets.dashboard.urban_no_capacity)@",
   -- The telemetry view.
   view_telemetry = "@i18n(widgets.dashboard.urban_telemetry)@",
   no_tiles = "@i18n(widgets.dashboard.urban_no_tiles)@",
@@ -118,8 +120,9 @@ M.T = {
   run_failed = "@i18n(widgets.dashboard.urban_failed)@",
 }
 
--- A pilot's own copy of one of these themes, made while each theme carried its views itself, still asks for the names one by
--- one: `gov_state_4`, `arm_flag_12`. Answered here for such a copy, so that nothing holds them twice.
+-- A pilot's own copy of one of these themes, made while each theme carried its views itself, still asks for a governor
+-- state by a name of its own, `gov_state_4`; the arming reasons had such names as well, `arm_flag_12`. Both are answered
+-- here, so that nothing holds them twice.
 setmetatable(M.T, { __index = function(texts, key)
   if type(key) ~= "string" then return nil end
   local list, number = string.match(key, "^(%a+_%a+)_(%d+)$")

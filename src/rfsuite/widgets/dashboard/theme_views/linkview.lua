@@ -40,8 +40,8 @@
 -- zone and on a widget without view sources a figure stands only where the theme's flight screen asks
 -- for that reading itself; the others read `-`.
 --
--- `theme` is the shipped theme whose files it draws with, handed in by the file of the same name there
--- (themes/<theme>/linkview.lua).
+-- `theme` is what it draws with: the shipped theme whose files it takes, handed in by name by the file of the
+-- same name there (themes/<theme>/linkview.lua), or for any other theme a table with the kit (detail.lua).
 
 local theme = ...
 
@@ -59,8 +59,8 @@ local function requireModule(path)
   return nil
 end
 
-local K = requireModule("widgets/dashboard/themes/" .. theme .. "/viewkit.lua") or {}
-local L = requireModule("widgets/dashboard/themes/" .. theme .. "/layout.lua") or {}
+local K = type(theme) == "table" and theme.kit or requireModule("widgets/dashboard/themes/" .. theme .. "/viewkit.lua") or {}
+local L = type(theme) == "table" and theme.layout or requireModule("widgets/dashboard/themes/" .. theme .. "/layout.lua") or {}
 local Rates = requireModule("lib/link_rates.lua") or {}
 
 local M = {}
@@ -68,8 +68,10 @@ local M = {}
 -- What a memo holds before its first reading: no reading equals it.
 local UNSET = {}
 
--- The readings this view asks for beyond the fixed state fields, handed to the host by M.sources.
-local SOURCES = { "link_packet_rate", "TRSS", "RSNR", "TSNR" }
+-- The readings this view asks for beyond the fixed state fields, handed to the host by M.sources. The second row is
+-- what Deck, Grid and Urban ask for on their flight screen already; the host reads a name once, whoever asks.
+local SOURCES = { "link_packet_rate", "TRSS", "RSNR", "TSNR",
+  "TQly", "TPWR", "link_floor", "link_diversity" }
 
 -- The widest figure a row can show, the SNR pair, which the figure column is sized against.
 local VALUE_SAMPLE = "-10 / -10dB"

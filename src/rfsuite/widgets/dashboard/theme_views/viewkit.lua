@@ -13,8 +13,8 @@
 -- Nothing here decides what a press does. Every press a view binds is `ctx.action(...)` or
 -- `ctx.run(...)`: the host performs the work and what follows it.
 --
--- `theme` is the shipped theme whose files it draws with, handed in by the file of the same name there
--- (themes/<theme>/viewkit.lua).
+-- `theme` is what it draws with: the shipped theme whose common.lua it takes, handed in by name by the file of
+-- the same name there (themes/<theme>/viewkit.lua), or for any other theme the helpers themselves (detail.lua).
 
 local theme = ...
 
@@ -32,7 +32,7 @@ local function requireModule(path)
   return nil
 end
 
-local UD = requireModule("widgets/dashboard/themes/" .. theme .. "/common.lua")
+local UD = type(theme) == "table" and theme or requireModule("widgets/dashboard/themes/" .. theme .. "/common.lua")
 if not UD then return {} end
 
 local K = {}
@@ -68,7 +68,7 @@ end
 -- The start of every view build: the scheme and the frames the pilot chose, the metric cache
 -- for this zone, and the geometry. Answers the geometry, or nil where the zone has no area.
 function K.begin(zone, state)
-  UD.applyScheme(((state and state.themeConfig) or {}).scheme)
+  UD.applyScheme(((state and state.themeConfig) or {}).scheme, state)
   UD.applyFrames(state and state.themeConfig)
   UD.beginBuild(zone)
   return K.geometry(zone)
@@ -89,11 +89,15 @@ function K.geometry(zone)
   local isLarge = h > 350
   local barH = math.max(18, math.floor(h * 0.075))
   local font = UD.selectFont(barH - 2, nil, "Total Time")
+  -- What a theme's look asks for (detail.lua): every distance in proportion, every face one step on.
+  local spacing, step = UD.spacing, UD.textStep or 0
+  if step ~= 0 then font = K.stepFace(font, step) end
+  local function gapOf(px) return spacing and math.max(1, math.floor(px * spacing + 0.5)) or px end
   return {
     x = math.floor(UD.num(zone.x) or 0), y = math.floor(UD.num(zone.y) or 0), w = w, h = h,
-    pad = isLarge and 12 or 5,
-    gap = isLarge and 8 or 4,
-    textPad = isLarge and 5 or 2,
+    pad = gapOf(isLarge and 12 or 5),
+    gap = gapOf(isLarge and 8 or 4),
+    textPad = gapOf(isLarge and 5 or 2),
     closeSize = isLarge and 72 or 36,
     closeMargin = isLarge and 4 or 2,
     font = font,
@@ -120,7 +124,8 @@ end
 
 -- The background, the header, its title and -- where `closePress` is given -- the close box.
 -- `aside` is an optional second text after the title, in the label colour, which the link view
--- uses for the air rate. `backPress`, where given, puts a back box left of the title: the close
+-- uses for the air rate: a text, a function the frame asks, or, for a text that has to be chosen by the room there is,
+-- `{ fit = function(width) ... end }`, which answers the text and its face. `backPress`, where given, puts a back box left of the title: the close
 -- box's shape with a `<` drawn in it. Answers the y the content starts at.
 --
 -- No strip: the header stands on the page's own background and a 1 px line closes it, inset by
@@ -181,8 +186,13 @@ function K.header(nodes, g, title, closePress, aside, backPress)
     local used = UD.textWidth(titleFont, shown) + 2 * g.pad
     local asideW = titleW - used
     if asideW > 10 then
-      UD.label(nodes, left + used, g.y + math.floor((headerH - g.fontH) / 2), asideW, g.fontH,
-        aside, g.font, C.label, LEFT)
+      local font, fontH = g.font, g.fontH
+      if type(aside) == "table" then
+        aside, font = aside.fit(asideW)
+        fontH = UD.measure(font, "Ag")
+      end
+      UD.label(nodes, left + used, g.y + math.floor((headerH - fontH) / 2), asideW, fontH,
+        aside, font, C.label, LEFT)
     end
   end
   return g.y + headerH + g.gap

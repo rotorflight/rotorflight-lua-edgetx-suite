@@ -3636,6 +3636,69 @@ local function themeViewList(initTable, base, folder, place)
   return list
 end
 
+-- The views in detail every theme has, by their ids.
+local DETAIL_VIEWS = { detail_battery = "battery", detail_link = "link", detail_status = "status", detail_telemetry = "telemetry" }
+
+--- What the widget answers for a view its registry does not have (views.lua `find`): one of its own four views in detail
+--- (theme_views/detail.lua) as `{ id, load }`, or nil. It is asked as such a view is opened, and not where the registry is
+--- made: that pass is also the one that begins a flight, and for some themes it has little left of the instruction limit.
+---
+--- An id the theme's init.lua uses for a view of its own, wherever that one shows, stays the theme's, and with
+--- `details = "x_"` in there the theme's view `x_battery` answers for `detail_battery`. The init.lua is read again here, once
+--- for each registry; the theme's look (`look` in it) and the views' files are read as the view is loaded.
+local function detailView(self, id, registry)
+  local name = DETAIL_VIEWS[id]
+  local holder = self._fullscreenModeOf
+  if name == nil or not holder.ready then return nil end
+  local shared = registry.details
+  if shared == nil then
+    local initTable, base, folder = loadThemeInit(self.themePath)
+    -- Not read: the radio's instruction limit may have met it, and what the theme says there is then not known. No view, and
+    -- the next press asks again.
+    if initTable == nil then return nil end
+    shared = { init = initTable, base = base, folder = folder, set = {} }
+    registry.details = shared
+  end
+  local init, base, folder = shared.init, shared.base, shared.folder
+  if type(init.views) == "table" then
+    for i = 1, #init.views do
+      if type(init.views[i]) == "table" and init.views[i].id == id then return nil end
+    end
+  end
+  if type(init.details) == "string" then
+    for i = 1, #registry do
+      if registry[i].id == init.details .. name and registry[i].load then return { id = id, load = registry[i].load } end
+    end
+  end
+  local set, state = shared.set, self.state
+  local function look()
+    local file = init.look
+    if type(file) ~= "string" or file == "" then return nil end
+    local chunk, reason = loadScript(base .. folder .. "/" .. file, themeLoadMode(base))
+    local ok, answer = false, reason
+    if chunk then ok, answer = (base == SYSTEM_THEME_BASE and runWhole or pcall)(utils.runThemeFile, chunk, base .. folder .. "/") end
+    if ok and type(answer) == "function" then return answer end
+    Log.emitf("rfsuite.widget.view", "warn", "the look %s%s/%s is not used: %s", base, folder, file,
+      ok and "it answers no function" or type(answer) == "string" and answer or "it raises")
+    return nil
+  end
+  return {
+    id = id,
+    load = function()
+      local chunk, reason = loadScript(_G.rfsuite.paths.core .. "/widgets/dashboard/theme_views/detail.lua",
+        _G.rfsuite.loadMode or "bt")
+      local ok, view = false, reason
+      if chunk then
+        if set.look == nil then set.look = look() or false end
+        ok, view = runWhole(chunk, set, name, set.look or nil, state)
+      end
+      if ok then return view end
+      Log.emitf("rfsuite.widget.view", "error", "detail_%s did not load: %s", name, tostring(view))
+      return nil
+    end,
+  }
+end
+
 --- Take the fullscreen mode for the theme now loaded, and reset what belongs to the previous one.
 --
 -- init.lua is read again for its `fullscreen` key rather than kept from the load, once per theme
@@ -3644,12 +3707,14 @@ end
 --
 -- The same read takes the theme's `views`: the fullscreen view registry is made anew from the
 -- core views and those of a free-form theme -- only a module that builds its own tree can draw a
--- view -- and a view of the previous theme's that is still on the stack is taken off it.
+-- view --, and a view of the previous theme's that is still on the stack is taken off it. The views in
+-- detail come into it one by one, as they are opened (detailView).
 takeFullscreenMode = function(self)
   local holder = self._fullscreenModeOf
   if holder == nil then
     holder = setmetatable({}, WEAK_VALUES)
     self._fullscreenModeOf = holder
+    self._viewOnDemand = detailView
   end
   holder[1] = self.theme
   local initTable, base, folder = loadThemeInit(self.themePath)

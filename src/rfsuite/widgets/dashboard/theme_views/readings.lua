@@ -1,6 +1,6 @@
 -- The readings a theme's screens and the telemetry view can show, and the telemetry view's tiles. Deck, Grid and Urban choose
--- their cards, slots and tiles from this one list, so a tile and the flight screen name a reading alike and draw it with the
--- same figure, colour and unit.
+-- their cards, slots and tiles from this one list, so a tile and the flight screen name a reading alike and format it the
+-- same way.
 --
 -- Called with the helpers it draws with (helpers.lua: their colours are taken from there on every frame) and the theme's
 -- `setting(state, key)`, asked for "temp_colors" alone. Every call answers a new list, for the reason helpers.lua gives.
@@ -323,6 +323,12 @@ R.DEFAULT_TILES = {
   "none", "none", "none",
 }
 
+-- The reading of tile `i`: what the pilot chose on the theme's settings page, or the default. A theme without such a
+-- page gets another function here (detail.lua).
+function R.tile(cfg, i)
+  return R.BY_ID[cfg["tile" .. i]] or R.BY_ID[R.DEFAULT_TILES[i]]
+end
+
 -- What the telemetry view's tiles read beyond the fixed state fields: the `source` of each tile,
 -- and for a raw sensor the `-` and `+` forms of its name, the radio's own least and most of it,
 -- which only a tile draws. telemview.lua hands this to the host as the view's own `sources`, so what
@@ -338,10 +344,12 @@ function R.tileSources(state)
     end
   end
   for i = 1, R.TILE_COUNT do
-    local def = R.BY_ID[cfg["tile" .. i]] or R.BY_ID[R.DEFAULT_TILES[i]]
+    local def = R.tile(cfg, i)
     local src = def and def.source
     if src then
       add(src)
+      -- The level that colours it: the widget completes this pair for a flight screen, not for a view.
+      if src == "esc_status" then add("esc_status_level") end
       if def.rawRange then
         add(src .. "-")
         add(src .. "+")
@@ -423,7 +431,7 @@ function R.tileRows(state)
   local tiles = {}
   local cells = nil
   for i = 1, R.TILE_COUNT do
-    local def = R.BY_ID[cfg["tile" .. i]] or R.BY_ID[R.DEFAULT_TILES[i]]
+    local def = R.tile(cfg, i)
     if def and def.id ~= "none" then
       local range = nil
       if def.rawRange then

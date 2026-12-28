@@ -58,9 +58,11 @@ the widget to find the module for the phase it is in.
 | `pages` | table | Optional. Splits the theme's settings into pages, one tile each. See [Splitting the settings into pages](#splitting-the-settings-into-pages). |
 | `standalone` | boolean | `true` keeps the theme off the *Dashboard* → *Settings* page even if it declares `configure`. |
 | `fullscreen` | string | Optional. `"theme"` makes fullscreen show this theme at the fullscreen size instead of the quick menu. See [A theme that takes fullscreen](#a-theme-that-takes-fullscreen). Omit it and fullscreen is what it has always been. |
-| `keys` | table | Optional fullscreen bindings for `pageDown`, `pageUp`, `mdl`, `sys`, `tele`, and `exit` (short RTN with the theme itself showing). Host shortcut actions (`widgets/dashboard/keys.lua`): `"none"`, `"openView:menu"`, `"openTool"`, `"openTool:tools_flight_log_page"`, `"exitFullscreen"`; theme views can use `"openView:<id>"` (see [actions](dashboard-views.md#what-follows-a-press)). A non-Theme choice on the global Keys page wins, including the PAGE/SYS/TELE defaults; on Theme, base-layer resolution is `ctx.keys[key]`, then `init.keys[key]`, then nothing. No shipped theme declares this table. |
+| `keys` | table | Optional fullscreen bindings for `pageDown`, `pageUp`, `mdl`, `sys`, `tele`, and `exit` (short RTN with the theme itself showing). Host shortcut actions (`widgets/dashboard/keys.lua`): `"none"`, `"openView:menu"`, `"openTool"`, `"openTool:tools_flight_log_page"`, `"exitFullscreen"`; theme views and [the views in detail](#the-views-in-detail) can use `"openView:<id>"` (see [actions](dashboard-views.md#what-follows-a-press)). A non-Theme choice on the global Keys page wins, including the PAGE/SYS/TELE defaults; on Theme, base-layer resolution is `ctx.keys[key]`, then `init.keys[key]`, then nothing. No shipped theme declares this table. |
 | `contract` | number | Optional. The version of the [contract](#the-version-of-the-contract) the theme is written for. Nothing in the suite reads it yet. |
 | `fullscreenExit` | string | Optional, read only by `bin/themes/validate.lua`. `"longRtn"` declares that the theme binds no control that leaves fullscreen and relies on a long press on RTN. |
+| `look` | string | Optional. File name of the theme's look for [the views in detail](#the-views-in-detail). |
+| `details` | string | Optional, for a free-form theme that has views in detail of its own: what their ids start with. See [the views in detail](#the-views-in-detail). |
 | `views` | table | Optional, for a free-form theme. Views of the theme's own, and looks for the widget's: see [Views of a theme's own](#views-of-a-themes-own). |
 
 Beside it, `icon.png` is the tile the theme selector draws. The path is built from the folder
@@ -381,6 +383,9 @@ What the views draw with stands there once as well, and the three themes start f
 | --- | --- | --- |
 | `theme_views/helpers.lua` | the words of the four views and the kit, the text metrics, the nodes, the readers and formats of the values, the colours a reading takes | each theme's `common.lua`, which adds the palettes, the battery's steps, the arm colours in force without a choice, and what only that theme draws |
 | `theme_views/readings.lua` | the list of readings a card, a slot, a row or a telemetry tile can show, and the telemetry view's tiles | each theme's `layout.lua`; Grid adds seven readings of its own |
+
+`theme_views/detail.lua` makes the same four views for every other theme ([the views in detail](#the-views-in-detail)).
+Deck, Grid and Urban answer those names with their own views, by `details` in their `init.lua`.
 
 A new reading is one entry in `readings.lua`: the settings pages and the screens of all three themes offer it. Its `id`
 has to be free in all three: Deck's cards have kinds with ids of their own (`L.KINDS`), and Grid its seven readings.
@@ -1535,6 +1540,64 @@ settings page names it — the `configure` module or a theme file that module lo
 a switch name goes is a stored switch position, and a setting's `default` may be `0`, "no
 switch", for a view that opens on a switch only once the pilot has picked one. See its
 [README](../../bin/themes/README.md#a-themes-views).
+
+### The views in detail
+
+Every theme can open four views the widget brings, whatever the theme is made of:
+
+| Action | The view |
+| --- | --- |
+| `openView:detail_battery` | The battery profile in force with its cells and its capacity, and the name of the pack the pilot picked where it belongs to that profile, shortened where it is too long for the title's line; the cell voltage on a scale of the flight controller's limits, the battery with its level, the cell count and the capacity used of the profile's, the pack voltage, the lowest cell voltage of the flight and the reserve. |
+| `openView:detail_link` | Both directions of the ELRS link: link quality, signal, signal-to-noise ratio, air rate and transmit power. |
+| `openView:detail_status` | The arm state and what stands in its way, governor, throttle and speed controller, and what happened last. |
+| `openView:detail_telemetry` | Up to twelve readings as tiles, each with the lowest and the highest of the flight where the suite keeps them. |
+
+A theme that draws itself opens one with `ctx.action("openView:detail_battery")`. A theme made of boxes has no
+press of its own and names it in its manifest, `keys = { mdl = "openView:detail_battery" }`; the same key closes the view
+again. Both need `fullscreen = "theme"`. As the radio comes, MDL is the only key left to the theme. The views only show,
+so they open while the model is armed as well. They are there once the connection is ready. In a theme that brings no
+views of its own nothing is loaded for them before one is opened.
+
+**On a suite from before the contract** the action is refused with a line in the log and `look` is not read. A theme that
+shows a button for one of the views and wants to run there as well draws it only where it has been handed
+[`suite`](#what-a-themes-files-are-handed-suite).
+
+**The look.** Without a word from the theme the views stand in the suite's colours for `state.scheme`. A theme that wants its
+own names a file, `look = "look.lua"`, which returns a function:
+
+```lua
+local page, text = lcd.RGB(26, 18, 10), lcd.RGB(255, 243, 220)
+
+return function(state)
+  return {
+    colors = { page = page, text = text },
+    textStep = 1,
+    telemetry = { "voltage", "current", "rpm", "esc_temp" },
+  }
+end
+```
+
+| Field | What it says |
+| --- | --- |
+| `colors` | Colours as `lcd.RGB` gives them. `page` is the ground, `text` the figures, `label` the words beside them, `line` the outlines and the X of the close box, `track` the empty part of a bar and the ground of a tile's lowest and highest value, `mark` the limits on it and the units, `ok`, `warning` and `error` the three verdicts. For the battery: `full`, `notFull` (a pack that was not full when it was plugged in), `low` and `critical` are its fills, `empty` its empty part, and `ink` the percentage that stands across all of them. |
+| `textStep` | `-1`, `0` or `1`: the text one size smaller, as the suite picks it for the screen, or one size larger. |
+| `spacing` | `0.5` to `1.5`, times the suite's distances. With `textStep = 1` they are not widened. The close box keeps its size, it is made for a finger. |
+| `telemetry` | One to twelve readings for the tiles, by their `id` in `widgets/dashboard/theme_views/readings.lua`. Without it: voltage, cell voltage, current, capacity used, level, headspeed, the temperatures of the speed controller and the flight controller, BEC voltage, throttle, power and link quality. |
+
+The function is asked each time a view is built, so it can answer for `state.scheme`; the tiles are taken once, when the
+telemetry view is first opened, and stand until the widget loads the theme again, as it does for a
+phase with a module of its own. What is missing or wrong is the suite's, item by item. A look that raises or answers no table is not used,
+with one line in the log. The battery turns at `state.fuelLevels`. Which parts a view has and where they stand is not the
+theme's to choose.
+
+**A theme's own view under one of these names** stays that theme's, with its `openWhen`: the widget adds only a name the
+theme's `views` do not use. A theme that has such views under other names, as Deck, Grid and Urban do, says how they
+start: with `details = "deck_"` the view `deck_battery` answers for `detail_battery` too, and so on; one it does not have
+is the widget's.
+
+`bin/themes/validate.lua` asks the look for both schemes and every phase, builds the four views with it, and is red on a colour, a size or
+a reading that is wrong, on a text or a line that cannot be seen on its ground, on `details` that fits no view, and on a key bound to an action the widget does not know. It names
+each text that stands at less than 4.5 : 1 on its ground, and lines at less than 3 : 1. `bin/themes/fixtures/own-look` is a small theme with all of it.
 
 ## The battery prompt
 
