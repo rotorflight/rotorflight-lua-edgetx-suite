@@ -85,7 +85,7 @@
 -- before it was counted, a pass later.) A write acknowledged before such a stop has reached the
 -- board (`sentAny`). The check may carry `simulatorResponse` as any read does; without one the
 -- simulator cannot answer the read, and every checked step there ends as unanswered.
--- With `within` the write goes out only that many seconds behind the question. With `again` one that is left unanswered goes
+-- With `within` the write goes out only that many seconds behind the question, and no answer to an earlier one counts. With `again` one that is left unanswered goes
 -- out again, three times at most, each behind a new answer to the question: what it asks for can have gone meanwhile.
 -- `reason` is what the notice says where the answer is a "no" (lib/settings_core/save_reasons.lua).
 -- A step with `readCommand` names a record whose read reply begins byte-for-byte with its write payload.
@@ -1280,7 +1280,7 @@ queueCheck = function(run, index, step, payload, queue, marked)
       end
       if ok and holds == true then
         logf("trace", "check held page=%s step=%d", tostring(run.desc.pageId), index)
-        run.checkedAt = msg.__sentAt
+        run.checkedAt, run.staleAnswers = msg.__sentAt, nil -- each step has its own tries
         queueWrite(run, index, step, payload)
         return
       end
@@ -1498,7 +1498,9 @@ function M.start(desc, mode, evidence, waited)
       return false, "descriptor"
     end
     for _, step in ipairs(desc.steps) do
-      if step.command == EepromApi.command or step.command == RebootApi.writeCommand then
+      local back = step.release and step.release.command
+      if step.command == EepromApi.command or step.command == RebootApi.writeCommand
+          or back and (back == EepromApi.command or back == RebootApi.writeCommand) then
         return false, "descriptor"
       end
     end

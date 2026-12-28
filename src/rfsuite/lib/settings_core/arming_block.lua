@@ -11,6 +11,7 @@ local M = {}
 local SET_ARMING_DISABLED, STATUS = 99, 101
 local BLOCKED = 1 << 16 -- ARMING_DISABLED_MSP, fc/runtime_config.h
 local FRESH = 2 -- so many seconds "disarmed" counts
+local STANDS = 3 -- and "blocked", as the last part of a range goes out a pass behind the first
 
 -- Not from the shared cache, where it would stay for good: it goes with this module. A save can outlive the tool, and the
 -- dashboard's state has to name the load mode itself (lib/require.lua).
@@ -52,14 +53,15 @@ end
 
 function M.around(steps)
   local free, held = sample(0), sample(1)
-  local release
+  local release, block
   local function disarmed(buf)
     local status = read(buf)
     if not status then return nil end
     -- One that stood before the save is not ours to take back: the setup assistant leaves its own where it was cut off, until
     -- the flight controller has been switched off (helicopter_setup/page.lua, onClose), and that is the same one. A computer on
-    -- a cable holds one beside it. Which of the two it is cannot be told. Only the first look counts, before ours has gone out.
-    if release.kept == nil then
+    -- a cable holds one beside it. Which of the two it is cannot be told. The last look before ours has gone out counts: one
+    -- before it can have been refused as too old.
+    if not block.tries then
       release.kept = status.arming_disable_flags & BLOCKED ~= 0
       if release.kept then logf("info", "a block against arming stood before the save, it is not taken back") end
     end
@@ -70,11 +72,13 @@ function M.around(steps)
   local function released(buf) return blocked(buf) == false end
   release = { command = SET_ARMING_DISABLED, payload = { 0 },
     check = { command = STATUS, holds = released, simulatorResponse = free } }
-  local out = { { command = SET_ARMING_DISABLED, label = "MSP_SET_ARMING_DISABLED", payload = { 1 }, release = release,
-    check = { command = STATUS, holds = disarmed, within = FRESH, again = true, reason = "armed", simulatorResponse = free } } }
+  block = { command = SET_ARMING_DISABLED, label = "MSP_SET_ARMING_DISABLED", payload = { 1 }, release = release,
+    check = { command = STATUS, holds = disarmed, within = FRESH, again = true, reason = "armed", simulatorResponse = free } }
+  local out = { block }
   for i = 1, #steps do
     local step = steps[i]
-    step.check = { command = STATUS, holds = blocked, again = true, reason = "arming_block", simulatorResponse = held }
+    -- A restart of the flight controller ends the block, so an answer from before it must not let a range out.
+    step.check = { command = STATUS, holds = blocked, within = STANDS, again = true, reason = "arming_block", simulatorResponse = held }
     out[i + 1] = step
   end
   return out

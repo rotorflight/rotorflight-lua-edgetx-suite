@@ -478,6 +478,118 @@ do
   free("restarted")
 end
 do
+  -- The same with answers that come late, each look's by a time of its own, and ARM in the range that is still to go out. An
+  -- answer to an earlier look says that the block stands; the flight controller has restarted since and would arm as the range
+  -- comes in. A range goes out at most three seconds behind the question, so no longer behind the restart either.
+  local restarts, longest = 0, 0
+  for _, late in ipairs({ { 0, 0, 45 }, { 0, 0, 60 }, { 0, 10, 60 }, { 0, 25, 0, 60 }, { 0, 35, 10, 60 } }) do
+    for _, at in ipairs({ 1, 6, 28 }) do
+      local from = ready()
+      local ui = find(w.page.onSave, "ui")
+      ui.modeRanges[1].id, ui.modeRanges[2].id = ui.modeRanges[2].id, ui.modeRanges[1].id
+      board.ranges[1].id, board.ranges[2].id = 1, 0
+      local push, reply = Stubs.pushFrame, FC.dynamicReply
+      local n, look, held, first, gone = 0, false, {}, nil, nil
+      FC.dynamicReply = function(cmd, data)
+        local mine = w.queue.currentMessage
+        look = cmd == STATUS and mine ~= nil and mine.client == "save:setup_controls_modes"
+        if look then n = n + 1 end
+        if cmd == RANGE then
+          first = first or w.cycle
+          if gone then longest = math.max(longest, w.cycle - gone) end
+        end
+        return reply(cmd, data)
+      end
+      Stubs.pushFrame = function(frameType, data)
+        if frameType == 0x7B and (look or held[1]) then
+          local before = held[#held] and held[#held].at or 0 -- in order: nothing overtakes an answer on its way
+          held[#held + 1] = { at = math.max(before, w.cycle + (look and (late[n] or 60) or 0)), data = data }
+          return
+        end
+        return push(frameType, data)
+      end
+      w.watchLink = function()
+        if first and not gone and w.cycle >= first + at then
+          gone = w.cycle
+          board.blocked, board.own, board.latch = false, false, false
+          board.ranges[1] = { id = 1, start = 1700, stop = 1800 }
+        end
+        while held[1] and held[1].at <= w.cycle do push(0x7B, table.remove(held, 1).data) end
+        boardPass()
+      end
+      save()
+      outcome()
+      Stubs.pushFrame = push
+      if gone then restarts = restarts + 1 end
+    end
+  end
+  check(restarts > 5, "restarted, late answers: it did restart between two ranges (control)", restarts)
+  check(longest <= 30, "restarted, late answers: no range goes out longer than that behind the restart", longest / 10 .. " s")
+end
+for _, late in ipairs({ 0, 18 }) do
+  -- Each look answered late, and one of them so late that it is asked anew: that is each range's own, however many went before.
+  local from = ready()
+  local ui = find(w.page.onSave, "ui")
+  local push, reply = Stubs.pushFrame, FC.dynamicReply
+  local n, look, held = 0, false, {}
+  FC.dynamicReply = function(cmd, data)
+    local mine = w.queue.currentMessage
+    look = cmd == STATUS and mine ~= nil and mine.client == "save:setup_controls_modes"
+    if look then n = n + 1 end
+    return reply(cmd, data)
+  end
+  Stubs.pushFrame = function(frameType, data)
+    if frameType == 0x7B and (look or held[1]) then
+      local before = held[#held] and held[#held].at or 0
+      held[#held + 1] = { at = math.max(before, w.cycle + (look and (n % 2 == 1 and 24 or late) or 0)), data = data }
+      return
+    end
+    return push(frameType, data)
+  end
+  w.watchLink = function()
+    while held[1] and held[1].at <= w.cycle do push(0x7B, table.remove(held, 1).data) end
+    boardPass()
+  end
+  save()
+  local result = outcome()
+  Stubs.pushFrame = push
+  check(result and result.saved and not told(result) and got("A", from, WRITES) == "99 35 35 250 99",
+    string.format("every other look 2.4 s late, the rest %.1f s: saved", late / 10), tostring(result and result.reason) .. " " .. n .. " " .. got("A", from, WRITES))
+  free("every other look late")
+end
+for _, stands in ipairs({ true, false }) do
+  -- The first answer to "disarmed?" is read in the last pass before the question is given up, and is too old by then. By the
+  -- second one another tool's block has come, or gone. Whose it is goes by the answer the save's own goes out on.
+  local label = "a block that " .. (stands and "came" or "went") .. " behind an answer that was too late"
+  local from = ready()
+  board.cable, board.blocked = not stands or nil, not stands
+  local push, reply = Stubs.pushFrame, FC.dynamicReply
+  local n, look, held = 0, false, {}
+  FC.dynamicReply = function(cmd, data)
+    local mine = w.queue.currentMessage
+    look = cmd == STATUS and mine ~= nil and mine.client == "save:setup_controls_modes"
+    local out = reply(cmd, data)
+    if look then
+      n = n + 1
+      if n == 1 then board.cable = stands or nil; board.blocked = stands end
+    end
+    return out
+  end
+  Stubs.pushFrame = function(frameType, data)
+    if frameType == 0x7B and look and n == 1 then held[#held + 1] = { at = w.cycle + 19, data = data } return end
+    return push(frameType, data)
+  end
+  w.watchLink = function()
+    while held[1] and held[1].at <= w.cycle do push(0x7B, table.remove(held, 1).data) end
+    boardPass()
+  end
+  save()
+  local result = outcome()
+  Stubs.pushFrame = push
+  check(n > 1 and result and result.saved and (told(result) == true) == stands, label .. ": saved, and the notice fits", n .. " " .. tostring(told(result)))
+  check(got("A", from, WRITES) == (stands and "99 35 35 250" or "99 35 35 250 99"), label .. ": taken back only where it was not there", got("A", from, WRITES))
+end
+do
   -- A range does not arrive, and the flight controller restarts before it is sent again: the block has gone with it, and the
   -- range goes out only behind a new look at it.
   local from = ready()
@@ -535,6 +647,15 @@ do
   check(Pipeline().start({ pageId = "other", steps = { { command = 43, payload = {} } } }) == false, "a second save is refused until the release")
   outcome()
   free("a second save refused")
+end
+do
+  -- What a running change may not send as a step, it may not send as a release either: the commit and the restart.
+  ready()
+  local function apply(back)
+    local ok, why = Pipeline().startApply({ pageId = "other", steps = { { command = 43, payload = {}, release = { command = back, payload = {} } } } })
+    return tostring(ok) .. " " .. tostring(why)
+  end
+  check(apply(EEPROM) == "false descriptor" and apply(68) == "false descriptor", "a commit or a restart as a release is refused", apply(EEPROM) .. ", " .. apply(68))
 end
 do
   -- A pass stopped by the instruction limit anywhere in the pipeline or the block.

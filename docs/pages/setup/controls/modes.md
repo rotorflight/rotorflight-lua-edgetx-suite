@@ -45,8 +45,9 @@ controller's slots (*Active ranges*), and whether there are unsaved changes.
   and for an AUX channel the receiver does not deliver.
 - The flight controller takes a range as it is written, and would arm there and then where the switch stands in a range of
   ARM. So Save blocks arming while it writes: it asks the flight controller whether it is disarmed, sets the block, writes
-  each range only while the block stands, stores them and takes the block back. Where the switch stands at ARM then, it has
-  to go to OFF once before the model can arm. Disconnect the motor all the same before changing ARM ranges.
+  each range only behind an answer that the block stands, stores them and takes the block back. Where the switch stands in a
+  range of ARM then, it has to leave that range once before the model can arm: the `*` at the range goes out. Where no position
+  of the switch is outside the range, change the range first. Disconnect the motor all the same before changing ARM ranges.
 - The block is taken back also behind a save that failed, and behind a lost link: that is tried for 20 seconds. Where it was
   not possible, the notice says that the model may stay blocked against arming. A restart of the flight controller ends that:
   disconnect the battery and any USB cable, then connect it again. The same holds
@@ -59,6 +60,9 @@ controller's slots (*Active ranges*), and whether there are unsaved changes.
   its answer and the block arms the model, and the block disarms it at once. The block follows only an answer that is at
   most two seconds old. Three that are older, or do not come, end the save: nothing is saved, and the notice says that the
   flight controller did not answer.
+- Before each range the flight controller is asked whether the block still stands, as a restart of it ends the block. A range
+  goes out at most three seconds behind that question. Three without an answer in time end the save there, and nothing is
+  stored. A flight controller that restarts within those three seconds can still take the range without the block.
 - Ranges set with an earlier version while an output was reversed, or its end points were changed, can hold the wrong
   place of the switch: disconnect the motor, move each switch through and check where the `*` stands. Wait about two
   seconds at each position first, as the one shown can be that old.
