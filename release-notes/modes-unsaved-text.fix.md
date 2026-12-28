@@ -1,0 +1,1 @@
+- **The German "unsaved changes" on Modes is no longer cut by the + Add button on 480 px wide screens (`setup/controls/modes`)**

@@ -8,6 +8,7 @@
 --   answer     handles an answer,
 --   hand-over  makes a request and hands it to the queue,
 --   reply      is the queue's own and calls the wizard's handler,
+--   end        works off the last job of a save in the ESC step, which asks for the reading behind it,
 -- stopped there once. Behind the stop the save goes on, or, at every fifth instruction, the link is lost and comes back.
 --
 -- What has to hold after every one of these:
@@ -19,9 +20,10 @@
 --   told     "confirmed" and a range that counts only where the ESC and the EEPROM hold it;
 --   denied   "not written" never beside a save that goes on or came through;
 --   proof    what came through is said as that;
---   asked    a restart the ESC asks for behind the write is passed on to the pilot.
+--   asked    a restart the ESC asks for behind the write is passed on to the pilot;
+--   idle     the step is given up as a failure only behind a stop in the end of its save, and the button then does it all.
 --
--- Not swept: the passes that only work off the wizard's own list, behind the last answer (counted with --table).
+-- Not swept: the other passes that only work off the wizard's own list (counted with --table).
 --
 -- Exit status: 0 green, 1 failed expectations, 2 invalid arguments.
 
@@ -142,17 +144,30 @@ local COURSES = {
   { name = "one row of three not answered", rows = true, restart = true, fault = function(c, n) return c == 171 and n == 2 end },
   { name = "two rate profiles, restart", styles = true, restart = true },
   { name = "second profile's read not answered", styles = true, restart = true, fault = function(c, n) return c == 111 and n == 2 end },
-  -- The ESC step. `late`: the STATUS is too old when the ESC answers, so the edit waits for a fresh one.
-  { name = "ESC range taken over", esc = "take" },
-  { name = "ESC range taken over, late STATUS", esc = "take", late = true },
-  { name = "range written into the ESC", esc = "range" },
-  { name = "ESC mode written", esc = "mode" },
+  -- The ESC step, with what it says at the end and what the range then rests on. `late`: the STATUS is too old when the ESC
+  -- answers, so the edit waits for a fresh one.
+  { name = "ESC range taken over", esc = "take", key = "rangeTaken", source = "from_esc" },
+  { name = "ESC range taken over, late STATUS", esc = "take", late = true, key = "rangeTaken", source = "from_esc" },
+  { name = "range written into the ESC", esc = "range", key = "escVerified", source = "esc_link" },
+  { name = "ESC mode written", esc = "mode", key = "escVerified" },
   -- Behind the stop, as soon as the wizard is free, the pilot writes another one; not in the very next pass, in which the
   -- answer that was cut off is still to be handled once more.
-  { name = "ESC mode written, then another", esc = "mode", another = true },
+  { name = "ESC mode written, then another", esc = "mode", another = true, key = "escVerified" },
   -- In the pass behind the stop the ESC asks for its restart, seen in that one pass only.
-  { name = "ESC mode, restart asked", esc = "mode", signature = true },
+  { name = "ESC mode, restart asked", esc = "mode", signature = true, key = "escVerified" },
+  -- Behind its battery cycle the ESC is read once more: a restart it had asked for is done with, a new one is not.
+  { name = "ESC battery cycle", esc = "cycle", key = "escVerified" },
+  { name = "ESC battery cycle, restart asked", esc = "cycle", signature = true, key = "escVerified" },
 }
+
+-- Where a function keeps the local `name` of the one around it, and what stands there.
+local function upvalue(fn, name)
+  for i = 1, 20 do
+    local n, v = debug.getupvalue(fn, i)
+    if n == name then return i, v end
+  end
+  error("no " .. name .. " in the handler", 0)
+end
 
 local function newWorld(course)
   local board = newBoard(course.fault)
@@ -215,7 +230,7 @@ local function newWorld(course)
     w.step, w.escAttempted, w.hasPort = 11, true, function() return true end
     w.data.motor_config, w.saved.motor_config = motor.parse(board.ram.motor), motor.parse(board.ram.motor)
     w.data.esc_sensor_config, w.data.feature_config = { protocol = 9, half_duplex = 1 }, { enabledFeatures = 1 << 26 }
-    w.data.governor_config = { gov_mode = course.esc == "mode" and 2 or 3 }
+    w.data.governor_config = { gov_mode = (course.esc == "mode" or course.esc == "cycle") and 2 or 3 }
     w.data.motor_telemetry, w.motorTelemetryAt = { motors = { { voltage = 24000, temperature = 400 } } }, ticks
     escLink.attach(w, escParams, escStatus)
     w.escRefresh = function() end
@@ -236,15 +251,33 @@ local function newWorld(course)
     for i, v in ipairs({ min, 1900, 1000 }) do run.new.motor[i * 2 - 1], run.new.motor[i * 2] = v & 255, v >> 8 end
     if course.esc == "range" then run.newEsc = escBytes({ stick_zero_us = min, stick_range_us = 1900 - min }) end
   end
-  if course.esc == "take" then
-    w.rangeChoice, w.escTake = "from_esc", { zero = 1110, span = 790, min = 1110, max = 1900 }
-    w:takeEscRange()
-  elseif course.esc == "range" then
-    w.rangeChoice, w.escRangeDraft = "esc_link", { minthrottle = 1200, maxthrottle = 1900 }
-    w:useEscRange()
-  elseif course.esc then
-    run.newEsc = escBytes({ governor = 2 })
-    w:setEscMode(2)
+  function run.press()
+    w.motorTelemetryAt = ticks
+    if course.esc == "take" then
+      w.rangeChoice, w.escTake = "from_esc", { zero = 1110, span = 790, min = 1110, max = 1900 }
+      w:takeEscRange()
+    elseif course.esc == "range" then
+      w.rangeChoice, w.escRangeDraft = "esc_link", { minthrottle = 1200, maxthrottle = 1900 }
+      w:useEscRange()
+    elseif course.esc == "cycle" then
+      w.checks.escBatteryCycle = true
+      w:verifyEscRestart()
+    else w:setEscMode(2) end
+  end
+  if course.esc == "cycle" then
+    -- The mode is written, the ESC has asked for its restart, and the battery was off since.
+    local s = w.escParams
+    s.lastChanges = { governor = 0 }
+    s:observe(255)
+  elseif course.esc == "mode" then run.newEsc = escBytes({ governor = 2 }) end
+  if course.esc then
+    run.press()
+    if course.esc == "cycle" then
+      -- What the wizard's library has noted as the verdict, nil until then: a local of the handler of the reading that is out.
+      local _, handler = upvalue(w.bus.jobs[w.bus.first].after, "after")
+      local index = upvalue(handler, "verdict")
+      function run.verdict() return select(2, debug.getupvalue(handler, index)) end
+    end
   elseif course.restart then w:reboot() else w:save(function() run.after = run.after + 1 end) end
   return run
 end
@@ -310,6 +343,11 @@ local function judge(run, course, hit, fault)
   if course.signature then
     w.escSignature = run.since == 1 and 255 or 165
     if run.since == 1 and run.board.seen[218] then run.owed, events = true, events + 1 end
+    -- Behind the battery cycle a request is a new one where the ESC has been judged already, or the old one is closed. Until
+    -- then it is the one the battery was off for.
+    if course.esc == "cycle" and run.since == 1 and (run.verdict() ~= nil or not w.escParams.restart) then
+      run.owed, events = true, events + 1
+    end
   end
 end
 
@@ -323,7 +361,7 @@ local function save(course, stop, lost)
   local function fault(name) faults[name] = true end
   local function pass(fn, kind)
     run.handed, run.told = nil, nil
-    local n, inside, here = 0, false, not stop or #passes + 1 == stop.pass
+    local n, inside, here, saving = 0, false, not stop or #passes + 1 == stop.pass, w.transition
     if here then
       debug.sethook(function()
         if not inside then return end
@@ -335,7 +373,7 @@ local function save(course, stop, lost)
     debug.sethook()
     -- An error of another kind is a fault of the wizard or of this test, never a quiet pass.
     if not ok and not string.find(tostring(err), "CPU limit", 1, true) then fault("error") faults.text = err end
-    passes[#passes + 1] = { kind = kind(), n = n }
+    passes[#passes + 1] = { kind = kind(saving and not w.transition), n = n }
   end
   local quiet = 0
   for _ = 1, 900 do
@@ -345,7 +383,9 @@ local function save(course, stop, lost)
       run.late, w.statusAt = true, ticks - 301
     end
     local answered = w.bus.pending ~= nil and w.bus.pending.done == true
-    pass(function() w:tick() end, function() return answered and "answer" or run.handed and "hand-over" or "job" end)
+    pass(function() w:tick() end, function(ended)
+      return answered and "answer" or run.handed and "hand-over" or course.esc and ended and "end" or "job"
+    end)
     if w.message == L.saved then run.saved = true end
     if (run.saved or run.after > 0 or run.board.restarts > 0) and not stored(run) and not course.esc then fault("told") end
     if course.esc then judge(run, course, hit, fault) end
@@ -377,6 +417,10 @@ local function save(course, stop, lost)
   -- The change is stored, or it still stands and the page says why; behind a lost link it may have read everything anew.
   if not stored(run) and not (next(w.dirty) and (w.error or lost and run.loads > 0))
     and not (course.esc and (w.error or run.loads > 0 or FAILED[w.escResultKey])) then fault("ends") end
+  -- The step itself is given up only where the end of its save was cut off.
+  local idle = w.error and string.find(w.error, "^esc_parameters:") ~= nil
+  if idle and not (stop and stop.kind == "end") then fault("idle") end
+  if idle then events = events + 1 end
   -- A failure is left by Retry, and the page can be used again.
   if stop and w.error and quiet > 12 then
     w:retry()
@@ -387,26 +431,42 @@ local function save(course, stop, lost)
       if not w.transition and w.bus:idle() then break end
     end
     if w.error or w.transition or not w.locked then fault("ends") end
+    -- The restart that is owed, and the same button: now it all comes through, with one write into the ESC at the most.
+    if idle then
+      w:reboot()
+      for i = 1, 2 do
+        if i == 2 then run.press() end
+        for _ = 1, 400 do
+          ticks = ticks + 2
+          pcall(w.tick, w)
+          pcall(queue.processQueue, queue, ticks / 100)
+          if i == 1 and run.loads > 0 or i == 2 and w.bus:idle() and not w.escBusy then break end
+        end
+      end
+      if w.error or w.escResultKey ~= course.key or w.rangeSource ~= course.source or not stored(run)
+        or (run.board.seen[218] or 0) > 1 then fault("idle") end
+    end
   end
   return faults, hit, passes, run
 end
 
-local ORDER = { "told", "bytes", "ends", "once", "denied", "proof", "asked", "error" }
+local ORDER = { "told", "bytes", "ends", "once", "denied", "proof", "asked", "idle", "error" }
 local failures, swept = 0, 0
 if only and not COURSES[only] then io.stderr:write("no such course\n") os.exit(2) end
 for _, course in ipairs(only and { COURSES[only] } or COURSES) do
   local faults, _, passes, run = save(course)
   local good = course.fault == nil
   course.requests, course.reads = requests(run), run.board.seen[217]
-  course.key, course.source = run.w.escResultKey, run.w.rangeSource
+  -- What the undisturbed run says is held against the table above, not taken as the measure for the others.
   local ok = next(faults) == nil and stored(run) == good and (run.w.error ~= nil) == not good
+    and run.w.escResultKey == course.key and run.w.rangeSource == course.source
     and run.board.restarts == (good and course.restart and 1 or 0) and run.loads == run.board.restarts
   if not ok then failures = failures + 1 end
   if not ok or tabled then
     print(string.format("%s %s, not stopped: stored=%s restarts=%d error=%s %s", ok and "ok  " or "FAIL", course.name,
-      tostring(stored(run)), run.board.restarts, tostring(run.w.error), tostring(faults.text or course.key or "")))
+      tostring(stored(run)), run.board.restarts, tostring(run.w.error), tostring(faults.text or run.w.escResultKey or "")))
   end
-  for _, kind in ipairs(tabled and { "answer", "hand-over", "reply", "job" } or { "answer", "hand-over", "reply" }) do
+  for _, kind in ipairs(tabled and { "answer", "hand-over", "reply", "end", "job" } or { "answer", "hand-over", "reply", "end" }) do
     for _, lost in ipairs((course.another or course.signature) and { false } or { false, true }) do
       events = 0
       local row, stops, first, sample = {}, 0, nil, nil
@@ -422,7 +482,10 @@ for _, course in ipairs(only and { COURSES[only] } or COURSES) do
           if next(found) then first, sample = first or index .. ":" .. at, sample or found.text end
         end
       end
-      if (course.another or course.signature) and parts == 1 and kind == "answer" and events == 0 then row.error = 1 end
+      -- What is to happen behind a stop has to have happened, or nothing was tried.
+      if parts == 1 and events == 0 and ((course.another or course.signature) and kind == "answer" or kind == "end" and stops > 0 and not lost) then
+        row.error = 1
+      end
       local bad = next(row) ~= nil
       if bad and kind ~= "job" then failures = failures + 1 end
       swept = swept + stops

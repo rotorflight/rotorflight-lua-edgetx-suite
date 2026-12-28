@@ -19,6 +19,7 @@ local pipeline = {
   busy = "@i18n(app.save_reason.busy)@",
   armed = "@i18n(app.model_armed_save_blocked)@",
   armed_unknown = "@i18n(widgets.dashboard.inflight_fc_arm_unknown)@",
+  arming_block = "@i18n(app.save_reason.arming_block)@",
   payload = "@i18n(app.save_reason.payload)@",
   invalid_payload = "@i18n(app.save_reason.payload)@",
   -- Ended by the identity read before any write (tasks/msp/save_pipeline.lua queueIdentity).

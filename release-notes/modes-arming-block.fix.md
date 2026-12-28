@@ -1,0 +1,1 @@
+- **Saving on Modes no longer arms the model when the switch stands in a changed ARM range (`setup/controls/modes`)** (#1453)
