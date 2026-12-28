@@ -150,10 +150,9 @@ The question is put only where the header offers Save, never while the model is 
 while a save of the page is still on its way: then Back leaves the page as before. It is not put
 when the page goes without a Back on it -- the link to the flight controller is lost, or the tool
 opened from the dashboard closes because full screen was left or the model armed; the changes are
-discarded then as before. Trims, Swash Geometry and both Servos pages are not on the list: with
-their override on they send a change to the flight controller while it is being edited, before
-Save, and leaving them takes such a change back instead (see *A change sent live under an
-override* below).
+discarded then as before. On Trims, Tail, Swash Geometry and both Servos pages an override that is on stays on while
+the question stands and behind *Stay* and *Save*. *Discard* takes back what was sent live and then releases the
+outputs (see *A change sent live under an override* below).
 
 The page decides what counts as a change through `hasUnsavedChanges()`, an optional hook the
 tool asks before it leaves; on the pages below it is the same state that draws their *Unsaved
@@ -165,7 +164,8 @@ Pages that ask:
 - Flight Tuning > Advanced: Autolevel, Filters, Main Rotor, PID Bandwidth, PID Controller,
   Rescue, Tail Rotor, and all three Rates Advanced pages.
 - Setup: Configuration, Radio Config, Accelerometer, Alignment, GPS, Ports, Model and Telemetry.
-- Setup > Mixer: Swash and Tail.
+- Setup > Mixer: Swash, Swash Geometry, Tail and Trims.
+- Setup > Servos: PWM Output and BUS Output.
 - Setup > Power: Battery, Sources, SmartFuel, Alerts and Preferences.
 - Setup > Governor: General, Time, Filters and Curves.
 - Setup > ESC/Motors: RPM, Telemetry, Throttle, and the ten ESC Configurator pages.
@@ -209,8 +209,7 @@ the page:
   flight controller again where it differs, as Reload does; BUS Output does so where a centre was
   sent under the servo override since, so the flight controller is back on its own centre too.
 
-The selector is locked while the servo override is on, as before. Back on either page still leaves
-without asking, for the reason given above.
+The selector is locked while the servo override is on, as before.
 
 ### A change sent live under an override
 
@@ -219,7 +218,7 @@ servo override on send a changed value to the flight controller while it is bein
 servos show it at once. That value is a trial: it is in the flight controller's working memory
 only, and the page keeps it marked as not saved until Save writes it to EEPROM.
 
-Leaving such a page without Save -- Back, the tool closing, or the tool opened from the dashboard
+Leaving such a page without Save -- Discard on Back's question, the tool closing, or the tool opened from the dashboard
 closing -- puts the values the page read from the flight controller on this visit (or the values
 of the last save that reached EEPROM) back on the flight controller, and only then switches the
 override or setup mode off. Reload does the same before it reads again, and so does **Discard**
@@ -361,7 +360,8 @@ release harms none:
   down is sent once the flight controller has given its id, in the order it was asked for. That is the
   rollback of a trial value and the release of an override from a page the lost link closed, and the
   restart of a save that had stored its settings just before. What was already on its way when the link
-  went is dropped: a save that was still writing has failed.
+  went is dropped: a save that was still writing has failed. A rollback or a release that was on its way,
+  because the page was left or the override switched off just before, is not dropped but sent again.
 - **Another flight controller is there,** or no id arrives in time: what was waiting is dropped. If another
   flight controller has answered, or the link goes again without an id, a page still open from before
   is refused its Save with a notice, also when the first one is back; open it again before saving.
@@ -428,10 +428,11 @@ save failed or its restart was not sent, the tool says so for three seconds and 
 Then switch the flight controller off and on before you fly. When the model is armed meanwhile, it closes at once and says
 nothing. Opened from the dashboard, the tool closes at once and the dashboard sends the rest.
 
-**An override that could not be released** can keep its flight controller from arming: the Governor
-tile shows *Override* as the reason. This happens when the link is lost while a servo or mixer override
-is active and that flight controller does not come back, or gave its id before and does not give it
-any more. Switch it off and on again, and do so before saving anything else on it: until then it may
+**An override that could not be released** ends by itself after a few seconds, where the firmware knows a
+time for it (see *Live overrides* below). With older firmware, 4.6.0 among it, it can keep its flight controller
+from arming: the Governor tile shows *Override* as the reason. This happens when the link is lost while a servo
+or mixer override is active and that flight controller does not come back, or gave its id before and does not
+give it any more. Switch it off and on again, and do so before saving anything else on it: until then it may
 still run a trial value, and the next save from any page would store that too.
 
 All this holds for a lost link that the suite's connection to the flight controller has seen. The radio
@@ -938,6 +939,23 @@ The mixer, servo and motor override controls share the fresh UID admission at en
 A changed link or identity retires the admitted live session. Live values are withheld from
 an unrelated connection. The original release and rollback operations keep their board-bound
 cleanup policy.
+
+The page shows a servo or mixer override as on once the flight controller has acknowledged it for every input, and
+sends changed values live only from then on. Where it is not acknowledged, the page releases it and says that it was
+not started.
+
+A servo or mixer override of a setup page holds for three seconds and is renewed after one, so it ends by
+itself once nobody renews it. The time is longer, up to nine seconds, where the link takes more than about 0.2
+seconds for an answer, or loses the first one, and nine for a flight controller that does not give its id. A request
+of the page whose answer is lost, in a Save for example, can take longer than that: the override then ends, and what was saved is
+not affected. The time counts from the last write the flight controller has acknowledged. When it has run out,
+the page releases the override and says that it has ended; it is never switched on again unasked. Whether the
+firmware knows such a time is asked each time an override is switched on, as the setup assistant does
+(`lib/override_timeout.lua`), because the API version does not tell. Firmware without it gets one write per
+input, as before, and holds until it is released or restarted. The motor override has always ended by itself.
+
+A page hands its outputs back as it closes. Where the radio's instruction limit stops that, it is done once more in
+the same pass (`app/pages/init.lua`, `ui/home.lua`, `widgets/dashboard/tool_host.lua`).
 
 ## Scope
 

@@ -67,14 +67,26 @@ end
 -- ─── The live override: stopped while it asks who the board is, and while it takes the answer ───
 local function newOverride()
   newSuite()
-  local o = { sent = {}, asked = nil }
+  local o = { sent = {}, probes = {}, asked = nil }
   local gate = { captureLiveIdentity = function() return {} end, pageIdentityCurrent = function() return true end }
   function gate.admitPageIdentity(_, ready, refused) o.asked = { ready = ready, refused = refused } return true end
-  function gate.queueSessionWrite(_, message) o.sent[#o.sent + 1] = message return true end
+  -- First the question whether the firmware lets an override end by itself, then the writes.
+  function gate.queueSessionWrite(_, message)
+    local to = message.completeOnErrorReplyAttempt and o.probes or o.sent
+    to[#to + 1] = message
+    return true
+  end
   gate.queueSessionRelease = gate.queueSessionWrite
   _G.__rfsuite_msp_runtime_module = { pageIdentity = function() return gate end }
-  o.override = chunk("app/pages/lib/live_override.lua")().new({ command = 1, inputs = { 1, 2, 3 }, on = 1, off = 0 })
+  o.override = chunk("app/pages/lib/live_override.lua")().new({ api = "mixer_override", inputs = { 1, 2, 3 }, on = 1, off = 0 })
   function o.enable() return o.override:enable({}, function() return true end) end
+  -- What the queue answers, each question that still wants to go out.
+  function o.answer()
+    for i = 1, #o.probes do
+      local probe = o.probes[i]
+      if probe.sendIf() then probe.processReply({ __errorReply = true }) end
+    end
+  end
   -- The writes the queue would let out now.
   function o.open()
     local n = 0
@@ -92,18 +104,34 @@ do
     -- A question that reached the queue is answered; one that did not is asked by the next press.
     if o.asked and o.override.admission and o.override.admission.asked then o.asked.ready()
     else o.asked = nil; o.enable(); if o.asked then o.asked.ready() end end
+    o.answer()
     if not o.override.active or o.open() < 3 then bad = bad + 1 end
     at = at + 1
   end
   check(stops > 20, "override: the start was stopped")
   check(bad == 0, "override: " .. bad .. " of " .. stops .. " stops keep it from being switched on")
 
+  stops, at, bad = 0, 1, 0
+  while true do
+    local o = newOverride()
+    o.enable()
+    if not stopAt(o.asked.ready, at) then break end
+    stops = stops + 1
+    o.asked.ready() -- the queue hands a stopped answer in again
+    o.answer()
+    if not o.override.active or o.open() < 3 or #o.sent > 3 then bad = bad + 1 end
+    at = at + 1
+  end
+  check(stops > 20, "override, who the board is: it was stopped")
+  check(bad == 0, "override, who the board is: " .. bad .. " of " .. stops .. " stops keep it off, or send it twice")
+
   local half, stuck, again = 0, 0, 0
   stops, at = 0, 1
   while true do
     local o = newOverride()
     o.enable()
-    local ready = o.asked.ready
+    o.asked.ready()
+    local ready = o.answer
     if not stopAt(ready, at) then break end
     stops = stops + 1
     local on, open = o.override.active, o.open()

@@ -1,0 +1,7 @@
+{
+  "id": "release-arrives",
+  "name": "An override that is switched off is let go",
+  "commands": [
+    "lua5.3 bin/msp/verify_release_arrives.lua"
+  ]
+}

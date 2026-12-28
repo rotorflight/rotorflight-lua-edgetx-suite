@@ -1,0 +1,7 @@
+{
+  "id": "back-asks-live-pages",
+  "name": "Back asks on Trims, Swash Geometry and the Servos pages",
+  "commands": [
+    "lua5.3 bin/msp/verify_back_asks_live_pages.lua"
+  ]
+}

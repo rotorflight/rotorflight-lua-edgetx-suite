@@ -23,7 +23,18 @@ system = { getVersion = function() return { simulation = false } end }
 
 local queue = { messages = {}, busy = false }
 function queue:isProcessed() return not self.busy end
-function queue:add(message) self.messages[#self.messages + 1] = message; return true end
+-- Writes stay unanswered here, but for those that switch the override on, and the question whether the firmware lets an
+-- override end by itself: no, as 4.6.0 says. Firmware that does is driven by bin/msp/verify_override_lapses.lua.
+function queue:add(message)
+  if message.completeOnErrorReplyAttempt then
+    message.__errorReply = message.command == 196
+    message.processReply(message, {})
+    return true
+  end
+  self.messages[#self.messages + 1] = message
+  if message.command == 196 and message.sendIf then message.processReply(message, {}) end
+  return true
+end
 local function clearQueue() queue.messages = {}; queue.busy = false end
 local function commands()
   local out = {}
@@ -140,7 +151,7 @@ function loadScript(path)
   if relative then loads[relative] = (loads[relative] or 0) + 1 end
   if stubs[relative] then return function() return stubs[relative] end end
   if relative and (string.sub(relative, 1, 14) == "tasks/msp/api/" or relative == "lib/api_version.lua"
-      or relative == "app/pages/lib/live_override.lua" or relative == "app/pages/setup/servos/servo_records.lua"
+      or relative == "lib/override_timeout.lua" or relative == "app/pages/lib/live_override.lua" or relative == "app/pages/setup/servos/servo_records.lua"
       or relative == "lib/settings_core/record_reader.lua") then
     return assert(loadfile("src/rfsuite/" .. relative))
   end

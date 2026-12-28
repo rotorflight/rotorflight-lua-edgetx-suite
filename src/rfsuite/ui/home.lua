@@ -1030,7 +1030,8 @@ local function releasePages()
   end
   if PageRegistry and type(PageRegistry.releaseAll) == "function" then
     logToFile("Releasing all pages in registry.")
-    pcall(PageRegistry.releaseAll, buildPageContext())
+    -- Stopped beside a page's close hook (the instruction limit, raised once in a pass): called again for what is left.
+    if not pcall(PageRegistry.releaseAll, buildPageContext()) then pcall(PageRegistry.releaseAll, buildPageContext()) end
   elseif state.activePageMenuId and PageRegistry and type(PageRegistry.release) == "function" then
     logToFile("Releasing active page: " .. tostring(state.activePageMenuId))
     pcall(PageRegistry.release, state.activePageMenuId, buildPageContext())
@@ -1167,6 +1168,8 @@ local function syncActivePageModule()
     -- page's own release code, and a raise in it would take the menu transition down with it --
     -- leaving the tool gone on the way to a page that had nothing wrong with it.
     local okRelease, errRelease = pcall(PageRegistry.release, state.activePageMenuId, buildPageContext())
+    -- Stopped beside the page's close hook, as in releasePages.
+    if not okRelease then okRelease = pcall(PageRegistry.release, state.activePageMenuId, buildPageContext()) end
     if not okRelease then
       reportHookCrash("PageRegistry.release", state.activePageMenuId, errRelease)
     end

@@ -55,6 +55,9 @@ return {
     live_override = {
       ended_title = "Live-Verstellung beendet",
       ended_message = "Die Verbindung war kurz weg.",
+      lapsed_message = "Sender und Flugcontroller waren einige Sekunden ohne Kontakt. Der Flugcontroller bewegt die Servos wieder selbst.",
+      unconfirmed_title = "Live-Verstellung nicht gestartet",
+      unconfirmed_message = "Der Flugcontroller hat sie nicht bestätigt. Verbindung prüfen und * noch einmal drücken.",
     },
     save = {
       rebooting = "Flugcontroller startet neu...",
