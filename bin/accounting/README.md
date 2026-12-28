@@ -148,8 +148,8 @@ What the rows are measured on, and what that means:
   package built from the same tree. *Adjustments* is 15 379 on `src/` and 6 971 packaged, and
   *Ports* 27 401 against 20 507, so 27 401 is not what *Ports* costs on a radio. What a row is
   for is to move when the source does. The three pages over 20 000 are over it on both.
-- **The stubs are billed**, as everywhere here: a page's build pays for the Lua of every stub it
-  reaches -- `loadScript`, the card's `io.open`, `lcd.sizeText`. On the package that is a median
+- **The stubs are billed**, as everywhere here but for the walk of `lvgl.build` (*The stubs*, below):
+  a page's build pays for the Lua of every stub it reaches -- `loadScript`, the card's `io.open`, `lcd.sizeText`. On the package that is a median
   of about 12 % of a build.
 - **No sweep.** The lvgl stub collects every function field of a tree as a reactive reference.
   That holds for a dashboard theme; a page's tree also carries its press and change handlers as
@@ -293,6 +293,19 @@ module that would not execute, instead of as a pass that came out cheap.
 
 Stubs answer; they never compute. Anything clever in a stub is a measurement error
 waiting to be found.
+
+`lvgl.build` is the one stub that has work of its own to do: it walks the whole tree it is given,
+to collect the reactive references. On a radio that walk is C and costs no instruction, so a count
+that is running rests while the stub walks, and goes on behind it, also when the walk raises. Before that the walk was billed
+to whoever built the tree, and it grew with the number of small tables in it: a screen whose figures
+are drawn as lines of eight points each read about 60 000, of which about 12 000 were the suite's.
+`verify_build_walk.lua` holds it: a tree of many small tables costs what a small tree costs, and work
+before and behind the call is still counted to the instruction.
+
+**What a build costs on a radio is still more than its row says.** EdgeTX calls the reactive
+functions of a new object while it builds it, and the stub calls none. The `theme.*`
+rows add one full sweep to the worst pass, whichever pass that is; the rows of the passes that build
+(`pass.swap`, `pass.job.*`, `page.*.build`) do not hold those calls.
 
 ## Reading the report
 
