@@ -30,7 +30,7 @@ return function(w)
         if w.escStage=="full" then w:stopMotor();w.escStage="idle";w.message=L.ready;return end
         if not w:usable() or w.rebootPending or (w.data.status.motor_count or 0)<1 or not w.checks.escBlades then w.message = L.confirmCheck; return end
         if w.logDebug then w:log("debug", "ESC calibration: full throttle") end
-        w.motorHold = { index = 0, value = 1000, due = 0 }; w.escStage = "full"
+        w:holdMotor(0, 1000); w.escStage = "full"
       end),
       w:value(L.output, function() return output() end)
     }, nil, "esc")
