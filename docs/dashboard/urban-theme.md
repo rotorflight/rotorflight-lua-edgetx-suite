@@ -38,8 +38,8 @@ translations, like every other theme's, so it speaks the language of the package
   used. Until the model has reported a fuel reading the gauge is empty and reads `--%` rather
   than an empty pack. The fill is red at the red step and below, yellow at the yellow step and
   below, and green above that — or orange instead of green when the pack was not full when it
-  was plugged in. The two steps are set on the *Look* page, 20 % for yellow and 0 % for red unless
-  they are changed. The not-full verdict is the suite's own, taken once per connection against
+  was plugged in. The two steps are the radio's, set under *Settings* → *Dashboard* → *Theme*, unless
+  the *Look* page has others. The not-full verdict is the suite's own, taken once per connection against
   the flight controller's *Full cell voltage* less the *Margin* of the *Pack Not Full* announcement
   (*Settings* → *Audio* → *Events* → *On Connect*), and it is drawn whether or not that
   announcement is switched on. Yellow and red still come first: a not-full pack that runs down
@@ -200,8 +200,8 @@ stays in the settings file and is no longer read.
 | Look | Colour scheme | *Light* (default) or *Dark*. |
 | Look | Arm state colours | *Green and red* (default): armed green, disarmed red. *Amber and grey*: armed amber, disarmed in the label colour. |
 | Look | Frames on tap areas | *On* (default) shows the radio's own frame, light blue in its default theme, around every place on the full screen that takes a press. *Off* covers it; the outlines Urban draws itself stay, the choice in force stays green, and a place reached with the rotary encoder still shows the radio's focus frame. |
-| Look | Battery yellow at | The fuel percentage at and below which the battery gauge turns yellow, any whole number from 0 % to 100 %, default 20 %. |
-| Look | Battery red at | The fuel percentage at and below which the gauge turns red, 0 % to 100 %, default 0 %: red only when nothing is left. It cannot be set above *Battery yellow at*, and lowering *Battery yellow at* below it pulls it down too; a stored value above it is drawn as if it were equal. The steps colour the gauge's segments, and a segment is lit only from its own share upward -- the lowest one from a tenth of the gauge where it has ten segments, up to a sixth where it has room for only six -- so a step set below that share colours nothing that shows. The percentage figure keeps its own colour. |
+| Look | Battery yellow at | The fuel percentage at and below which the battery gauge turns yellow. *As in the suite* (default) follows [*Settings* → *Dashboard* → *Theme*](../pages/settings/dashboard/theme.md#battery), whose level stands in brackets; any whole number from 0 % to 100 % is Urban's own. |
+| Look | Battery red at | The fuel percentage at and below which the gauge turns red: *As in the suite* (default), or 0 % to 100 %. It cannot be set above the yellow level. Where yellow is lowered below it, it is shown and drawn at the yellow level, and returns to its own when yellow is raised again; the suite's level, still named in brackets, is drawn at yellow in the same way. The steps colour the gauge's segments, and a segment is lit only from its own share upward -- the lowest one from a tenth of the gauge where it has ten segments, up to a sixth where it has room for only six -- so a step set below that share colours nothing that shows. The percentage figure keeps its own colour. |
 | Value Rows | Row 1 … Row 5 | The value each row of the right panel shows: cell voltage, voltage, headspeed, current, ESC temperature, MCU temperature, BEC voltage, power, throttle, fuel, capacity used, altitude, link quality, ESC load, ESC status, air rate, rate floor, one of the telemetry sensors listed under [What it reads](#what-it-reads), or nothing. Defaults: cell voltage, headspeed, current, ESC temperature, BEC voltage. |
 | Value Rows | Units beside the values | *Off* (default) gives the width to the figures. |
 | Value Rows | Temperature colours | Colours the ESC and MCU temperature rows. *Off* (default); *Standard*: ESC amber from 90 °C and red from 110 °C, MCU from 75 °C and 90 °C; *Early*: each 10 °C lower. With *Temperature Unit* on Fahrenheit the rows show Fahrenheit and turn at the same temperatures. |

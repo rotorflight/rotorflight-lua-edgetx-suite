@@ -100,11 +100,14 @@ local PROFILE_THRESHOLDS = {
   { value = 100, textcolor = C.OK },
 }
 
-local FUEL_THRESHOLDS = {
-  { value = 25, fillcolor = C.CRIT },
-  { value = 50, fillcolor = C.WARN },
-  { value = 100000, fillcolor = C.OK },
-}
+-- The battery at the levels set for the radio.
+local function fuelThresholds(state)
+  return {
+    { value = state.fuelLevels.critical, fillcolor = C.CRIT },
+    { value = state.fuelLevels.low, fillcolor = C.WARN },
+    { value = 100000, fillcolor = C.OK },
+  }
+end
 
 local function escTempThresholds(state)
   return {
@@ -117,7 +120,7 @@ end
 -- The right column of the flight and post-flight screens: the flight time, the battery as a
 -- vertical bar with the pack voltage, the voltage per cell and the capacity used over it, and
 -- the governor in its red frame.
-local function rightColumn(grid, boxes)
+local function rightColumn(grid, boxes, state)
   boxes[#boxes + 1] = C.tile(grid, place({ type = "time", subtype = "flight", title = "@i18n(widgets.dashboard.flight_time):upper()@" }, 19, 1, 6, 4), 5, 4)
 
   local w, h = C.span(grid, 6, 12)
@@ -130,7 +133,7 @@ local function rightColumn(grid, boxes)
     source = "smartfuel", unit = "%", transform = "floor", min = 0, max = 100,
     gaugepaddingtop = pad, gaugepaddingbottom = pad, gaugepaddingleft = pad, gaugepaddingright = pad,
     bgcolor = C.PANEL, bordercolor = C.FRAME, borderwidth = grid.lowres and 2 or 3, rounded = 6,
-    fillbgcolor = C.TRACK, fillcolor = C.OK, thresholds = FUEL_THRESHOLDS,
+    fillbgcolor = C.TRACK, fillcolor = C.OK, thresholds = fuelThresholds(state),
     textcolor = C.TEXT, valuealign = CENTER, font = font,
     -- At two thirds of the bar, below the three lines drawn over its top.
     valuepaddingtop = math.floor(barH * 0.18) - math.floor(lineH / 2) + 6,
@@ -181,7 +184,7 @@ local function preflight(state)
       source = "smartfuel", unit = "%", transform = "floor", min = 0, max = 100,
       gaugepaddingtop = pad, gaugepaddingbottom = pad, gaugepaddingleft = pad, gaugepaddingright = pad,
       bgcolor = C.BG, bordercolor = C.FRAME, borderwidth = grid.lowres and 2 or 3, rounded = 6,
-      fillbgcolor = C.TRACK, fillcolor = C.OK, thresholds = FUEL_THRESHOLDS,
+      fillbgcolor = C.TRACK, fillcolor = C.OK, thresholds = fuelThresholds(state),
       textcolor = C.TEXT, font = valueFont, valuealign = valueAlign, valuepaddingleft = 8,
       -- The percentage at the foot of the bar, the pack's figures at its head.
       valuepaddingtop = bw >= 300 and ((barH - 4 - valueLine) - math.floor((barH - 8) / 2)) or math.floor((8 - valueLine) / 2),
@@ -248,7 +251,7 @@ local function inflight(state)
       thresholds = { { value = 100000, fillcolor = C.PURPLE } },
     }, 13, 1, 6, 16), 4),
   }
-  return rightColumn(grid, boxes)
+  return rightColumn(grid, boxes, state)
 end
 
 local function postflight(state)
@@ -328,7 +331,7 @@ local function postflight(state)
       title = "@i18n(widgets.dashboard.watts_max):upper()@",
       thresholds = { { value = 7000, fillcolor = C.OK }, { value = 9000, fillcolor = C.WARN }, { value = 100000, fillcolor = C.CRIT } } }),
   }
-  return rightColumn(grid, boxes)
+  return rightColumn(grid, boxes, state)
 end
 
 

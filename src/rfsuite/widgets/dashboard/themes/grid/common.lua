@@ -347,32 +347,14 @@ function M.option(state, key, values, default)
   return default
 end
 
--- A whole percentage from 0 to 100, or the default where nothing usable is stored. A number
--- outside the range is pulled to its edge and a fraction is cut to the whole number below it,
--- so a hand-edited file still draws with a step the settings page could have set; anything that
--- is not a number at all is no choice made.
-function M.percent(state, key, default)
-  local v = tonumber(configValue(state, key))
-  if v == nil or v ~= v then return default end
-  if v < 0 then return 0 end
-  if v > 100 then return 100 end
-  return math.floor(v)
-end
-
--- The battery gauge's two steps, in percent of the fuel reading: yellow at or below the first,
--- red at or below the second. The defaults are the steps the gauge has always drawn with.
-M.FUEL_LOW_DEFAULT = 20
-M.FUEL_CRIT_DEFAULT = 0
-
--- Both steps as the gauge uses them. Red is never above yellow: the settings page does not let a
--- pilot set it there, and a stored pair that has it there anyway -- a hand-edited file, say -- is
--- drawn with red pulled down to yellow, so a reading can never be red while a higher one is still
--- yellow.
+-- The battery gauge's two steps, in percent of the fuel reading: yellow at or below the first, red at
+-- or below the second. This theme's own where the pilot has set them on its Look page, the radio's
+-- (Settings > Dashboard > Theme) for the rest.
+local ThemeApi = nil
 function M.fuelSteps(state)
-  local low = M.percent(state, "fuel_low", M.FUEL_LOW_DEFAULT)
-  local crit = M.percent(state, "fuel_crit", M.FUEL_CRIT_DEFAULT)
-  if crit > low then crit = low end
-  return low, crit
+  ThemeApi = ThemeApi or _G.rfsuite.require("widgets/dashboard/theme_api.lua")
+  local cfg = state.themeConfig
+  return ThemeApi.fuelLevels(cfg and cfg.fuel_low, cfg and cfg.fuel_crit, state.fuelLevels)
 end
 
 -- The two clock modes, with the format string and the WIDTH SAMPLE of each in one place.

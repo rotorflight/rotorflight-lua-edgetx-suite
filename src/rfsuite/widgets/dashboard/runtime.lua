@@ -3498,7 +3498,7 @@ end
 -- as a whole: a stop at the instruction limit in here is one in the theme's file, and leaves nothing else behind.
 -- A theme that takes nothing is run also where the card does not give that module.
 function utils.runThemeFile(chunk, folder)
-  local ThemeApi = requireModule("widgets/dashboard/theme_api.lua")
+  local ThemeApi = utils.themeApi or requireModule("widgets/dashboard/theme_api.lua")
   return chunk(ThemeApi and ThemeApi.of(folder))
 end
 
@@ -4782,7 +4782,8 @@ function Runtime.new(zone, options)
       themeConfig = { v_min = 18.0, v_max = 25.2 },
       -- The defaults; the pilot's own come with each load of a theme (reloadActiveTheme).
       scheme = "light",
-      units = { temperature = "C", altitude = "m" }
+      units = { temperature = "C", altitude = "m" },
+      fuelLevels = { low = 30, critical = 15 }
     },
     audioState = {
       initialized = false,
@@ -5206,9 +5207,12 @@ function Runtime.new(zone, options)
       self.state.alerts = DashboardAudio.alertLevels(self.preferences and self.preferences.audio_events,
         self.audioState)
     end
-    -- The colour scheme and the units with them, for the same reason: saving either brings the next pass here.
-    local ThemeApi = requireModule("widgets/dashboard/theme_api.lua")
-    if ThemeApi then self.state.scheme, self.state.units = ThemeApi.choices(self.preferences) end
+    -- The colour scheme, the units and the battery's levels with them, for the same reason: saving one brings the next
+    -- pass here.
+    -- The module is kept once it could be read: this runs in the pass that starts the flight.
+    local ThemeApi = utils.themeApi or requireModule("widgets/dashboard/theme_api.lua")
+    utils.themeApi = ThemeApi
+    if ThemeApi then self.state.scheme, self.state.units, self.state.fuelLevels = ThemeApi.choices(self.preferences) end
     -- The phase key, and the key every other phase resolves to for this theme, are kept so that
     -- the pass below can compare MODULES rather than phase names: a phase change that resolves
     -- to the module already on screen is not a reason to tear the scene down.

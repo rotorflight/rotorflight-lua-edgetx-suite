@@ -71,10 +71,10 @@ L.DEFAULT_SCHEME = Common.DEFAULT_SCHEME
 -- Values are STRINGS, the numbers included. common.lua says why; the two numeric rows are read
 -- back through tonumber() at build time.
 --
--- A row with `min` and `max` in place of `values` is a whole number the pilot sets freely in that
--- range rather than one picked from a list; it is stored as text like the rest. `notAbove` names
--- the row whose value it may not exceed: the settings page holds it there, and the theme's own
--- read does too (Common.fuelSteps).
+-- A row with `min` and `max` in place of `values` is a battery step. This theme's own settings page
+-- leaves them out of the list and shows the suite's rows for them (settings/dashboard/battery_levels.lua),
+-- and Common.fuelSteps reads them. They stand here for the settings page of an earlier version, which a
+-- pilot's copy of this theme may still carry: it shows and saves a plain number.
 --
 -- `lead` puts a row ahead of the slot choices on its page rather than after them: the grid size
 -- decides how many of the slots below it are drawn at all, so it is read first.
@@ -89,11 +89,6 @@ L.SETTINGS = {
   -- menu and tool buttons, the link bars, the battery panel, the tiles, the status bar, the buttons of the views. Off covers
   -- it (Common.button); the outlines this theme draws itself stay.
   { page = "look",   key = "tap_frames", values = ON_OFF,                      default = "on" },
-  -- The battery gauge's yellow and red steps, in percent of the fuel reading. The defaults are
-  -- the steps the gauge draws with when nobody has set them.
-  { page = "look",   key = "fuel_low",   min = 0, max = 100, default = tostring(Common.FUEL_LOW_DEFAULT) },
-  { page = "look",   key = "fuel_crit",  min = 0, max = 100, default = tostring(Common.FUEL_CRIT_DEFAULT),
-    notAbove = "fuel_low" },
   -- The battery panel down the left: the card (the percentage large, the cell voltage and the
   -- capacity used, a fill bar at the foot), the segmented gauge, or nothing -- the tiles then take
   -- the whole width. Its width is a share of the content width.
@@ -111,6 +106,8 @@ L.SETTINGS = {
   -- What the first cell the slots leave free shows: the model's picture, or the PID, rate and
   -- battery profile numbers. Off leaves the cell empty.
   { page = "tiles",  key = "extra",      values = { "model", "profiles", "off" }, default = "model" },
+  { page = "look",   key = "fuel_low",   min = 0, max = 100, default = "30" },
+  { page = "look",   key = "fuel_crit",  min = 0, max = 100, default = "15", notAbove = "fuel_low" },
   { page = "topbar", key = "clock",      values = { "date_time", "time" },     default = Common.CLOCK_MODE_DEFAULT },
   -- The link bars, one row each: the receiver's link quality, the transmitter's, and the signal
   -- strength as headroom above the air rate's sensitivity floor.
@@ -193,9 +190,6 @@ end
 -- What the pilot chose for one key, or the theme's own default where he has chosen nothing.
 local function setting(state, key)
   local entry = SETTINGS_BY_KEY[key]
-  if entry.values == nil then
-    return tostring(Common.percent(state, key, tonumber(entry.default)))
-  end
   return Common.option(state, key, entry.values, entry.default)
 end
 L.setting = setting

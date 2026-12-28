@@ -116,7 +116,8 @@ For temperature sources (`esc_temp`, `temp_esc`, `mcu_temp`, `temp_mcu`), thresh
 #### The colour of a percentage arc
 
 An arc gauge with `unit = "%"` is graded like a fuel gauge: red at 15 % and below, orange at
-30 % and below, green above. The arc takes that colour unless the box gives a `fillcolor` or
+30 % and below, green above. On the battery (`smartfuel`, `fuel`) the two steps are the ones set under
+*Settings* → *Dashboard* → *Theme* → *Battery*, 15 % and 30 % unless they are changed. The arc takes that colour unless the box gives a `fillcolor` or
 `thresholds`. The number in the arc takes it unless a threshold gives the number a `textcolor` --
 so a fixed `fillcolor`, or thresholds that set only the fill, still leave the number graded.
 `alertpct` and `warnpct` on the box move the two steps.

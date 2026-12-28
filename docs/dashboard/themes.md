@@ -316,7 +316,7 @@ used, fuel left, and the highest head speed, current, power, throttle and ESC te
 lowest voltage per cell, the lowest BEC voltage and the lowest link quality.
 
 @KSE4 takes the full screen like Default, and its settings open six pages: **Look** (the fuel
-levels its fuel readings turn amber and red at, 45 % and 25 % unless set), **Before flight**,
+levels its fuel readings turn amber and red at, those of the suite unless set), **Before flight**,
 **In flight**, **Statistics**, **Info bar** and **Keys**, as described for [Default](#default).
 
 ![@KSE4 before, during and after the flight](../images/dashboard/themes/kse4.png)
