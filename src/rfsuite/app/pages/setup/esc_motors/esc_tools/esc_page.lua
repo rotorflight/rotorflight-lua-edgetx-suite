@@ -34,7 +34,7 @@ local function shared(path)
 end
 
 local Palette = _G.rfsuite.palette or shared("ui/palette.lua")
-local Common, Controls, Runtime, Reader, translate = nil, nil, nil, nil, nil
+local Common, Controls, Runtime, Reader, translate, ForwardProg = nil, nil, nil, nil, nil, nil
 
 --- The texts of a page: `local pageText = Esc.pageT("setup_esc_motors")`, in the page's own file, as the packager looks there.
 function M.pageT(pageId)
@@ -71,10 +71,10 @@ end
 
 -- `mine` holds the message back once it is not wanted any more; without it, it goes in any case.
 local function selectEsc(queue, target, chain, mine, acknowledged, failed)
-  local Api = loadModule("tasks/msp/api/4wif_esc_fwd_prog.lua")
+  ForwardProg = ForwardProg or loadModule("tasks/msp/api/4wif_esc_fwd_prog.lua")
   queue:add({
-    command = Api.writeCommand,
-    payload = Api.buildWritePayload({ target = target }),
+    command = ForwardProg.writeCommand,
+    payload = ForwardProg.buildWritePayload({ target = target }),
     timeout = chain and chain.timeout,
     maxRetries = chain and chain.maxRetries,
     isWrite = true,
@@ -450,7 +450,7 @@ function M.new(maker)
     ui.parsedCache, ui.escModel, ui.escVersion, ui.escFirmware = nil, nil, nil, nil
     for name in pairs(ui.config) do ui.config[name] = nil end
     if _G.rfsuite.session then _G.rfsuite.session[key] = nil end
-    Common, Controls, Runtime, Reader, translate, CurrentLimit = nil, nil, nil, nil, nil, nil
+    Common, Controls, Runtime, Reader, translate, CurrentLimit, ForwardProg = nil, nil, nil, nil, nil, nil, nil
   end
 
   -- ---- drawing -----------------------------------------------------------------------------------------------------------------

@@ -122,15 +122,15 @@ function M.build(ctx)
 
   -- 1) Polar Coordinates Switch
   local polarValue = (tonumber(ui.config.cyclic_polarity) or 0) == 1
-  cursorY = cursorY + Controls.appendRadioSwitch(children, x, cursorY, w, pageText(i18n, "cyclic_polarity"), polarValue, function(nextBool)
+  cursorY = cursorY + Controls.appendRadioSwitch(children, x, cursorY, w, pageText(i18n, "cyclic_polarity"), polarValue, Reader.setter(ui, RECORD, function(nextBool)
     ui.config.cyclic_polarity = nextBool and 1 or 0
     ui.dirty = true
-  end, { helpText = pageText(i18n, "help_p1") })
+  end), { helpText = pageText(i18n, "help_p1") })
 
   -- 2) Cyclic Ring Switch
   local ringValue = tonumber(ui.config.cyclic_ring) or 0
   local ringEnabled = ringValue > 0
-  cursorY = cursorY + Controls.appendRadioSwitch(children, x, cursorY, w, pageText(i18n, "cyclic_ring"), ringEnabled, function(nextBool)
+  cursorY = cursorY + Controls.appendRadioSwitch(children, x, cursorY, w, pageText(i18n, "cyclic_ring"), ringEnabled, Reader.setter(ui, RECORD, function(nextBool)
     if nextBool then
       if (tonumber(ui.config.cyclic_ring) or 0) <= 0 then
         ui.config.cyclic_ring = CYCLIC_RING_DEFAULT
@@ -142,7 +142,7 @@ function M.build(ctx)
     if type(ui.runtime.requestRebuild) == "function" then
       ui.runtime.requestRebuild()
     end
-  end, { helpText = pageText(i18n, "help_p2") })
+  end), { helpText = pageText(i18n, "help_p2") })
 
   -- 3) Cyclic Ring % Number Field (only if Ring is enabled)
   if ringEnabled then
@@ -155,10 +155,10 @@ function M.build(ctx)
       get = function()
         return tonumber(ui.config.cyclic_ring) or CYCLIC_RING_DEFAULT
       end,
-      set = function(val)
+      set = Reader.setter(ui, RECORD, function(val)
         ui.config.cyclic_ring = val
         ui.dirty = true
-      end
+      end)
     })
   end
 end
@@ -178,6 +178,7 @@ function M.onSave(ctx)
 end
 
 function M.onReload()
+  if not Reader then return false end
   Reader.reload(ui, RECORD)
   return true
 end
@@ -189,7 +190,7 @@ function M.onClose()
       resetLoaded = true,
       resetDirty = true
     })
-  end
+  else ui.runtime = nil end
   Controls = nil
   Common = nil
   Reader = nil

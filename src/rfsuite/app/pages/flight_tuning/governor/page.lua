@@ -156,10 +156,12 @@ local function markDirty()
 end
 
 local function getFieldSetter(fieldName, altFieldName)
-	local setter = ui.runtime.fieldSetters[fieldName]
+	-- Kept for one read, as each of them belongs to it: also a read that leaves the values on the page ends the ones before.
+	local visit, token = ui.runtime, ui.runtime.readToken
+	if visit.settersFor ~= token then visit.fieldSetters, visit.settersFor = {}, token end
+	local setter = visit.fieldSetters[fieldName]
 	if setter then return setter end
 	local limits = getFieldLimit(fieldName)
-	local visit, token = ui.runtime, ui.runtime.readToken
 	setter = function(value)
 		if not Reader or not Reader.canEdit(ui, RECORD, visit, token) then return end
 		local nextValue = clampInt(value, limits.min, limits.max, 0)
@@ -172,7 +174,7 @@ local function getFieldSetter(fieldName, altFieldName)
 		if altFieldName then ui.config[altFieldName] = nextValue end
 		markDirty()
 	end
-	ui.runtime.fieldSetters[fieldName] = setter
+	visit.fieldSetters[fieldName] = setter
 	return setter
 end
 
@@ -195,7 +197,6 @@ RECORD = {
 	end,
 	show = function(ui, record)
 		ui.flags = decodeGovernorFlags(record.governor_flags or 0)
-		ui.runtime.fieldSetters = {}
 		for i = 1, #GROUPS do
 			local rows = GROUPS[i].rows
 			for j = 1, #rows do

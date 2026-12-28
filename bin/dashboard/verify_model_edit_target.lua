@@ -758,7 +758,9 @@ local function run()
     local seen = world.lastRead and world.lastRead.modelPrefs
     check(type(seen) == "table" and seen.dashboard.model_theme_preflight == fileValue,
       "reload after a rejected save: the theme read B's file again (" .. tostring(seen and seen.dashboard.model_theme_preflight) .. ")")
-    -- B's file unreadable between the read and the save: the save says it did not save.
+    -- B's file unreadable between the read and the save: the save says it did not save. The page is drawn again behind
+    -- the Reload first, as the tool does: a Save before that is refused without a look at the file.
+    build(menuB)
     local goodB = readFile(world.pathB)
     local badB = assert(io.open(world.pathB, "w"))
     badB:write("not a store {")

@@ -1325,6 +1325,14 @@ function Runtime.pageReadNeedsRefresh()
   return visit ~= nil and visit.readWithoutId == true and visit.link.id ~= nil
 end
 
+--- This visit of the page takes `record` for the one its values belong to.
+function Runtime.acceptRecord(key, record)
+  local visit = state.pageVisit
+  if not visit then return end
+  visit.accepted = visit.accepted or {}
+  visit.accepted[key], visit.acceptedFrom = record, _G.rfsuite.session.signature
+end
+
 --- Is `record`, which the page that is up has read and put into the session as `key`, still the one its values belong to?
 -- Asked before the page reads again by itself, before a control is changed and before a Save.
 -- The session gives a record up when the link is lost, and a connect task can put a newer one there. Neither takes
@@ -1336,10 +1344,7 @@ function Runtime.pageRecordStands(key, record, edited)
   if record == nil or type(session) ~= "table" then return false end
   local visit = state.pageVisit
   if session[key] == record then
-    if visit then
-      visit.accepted = visit.accepted or {}
-      visit.accepted[key], visit.acceptedFrom = record, session.signature
-    end
+    Runtime.acceptRecord(key, record)
     return true
   end
   return edited == true and visit ~= nil and visit.accepted ~= nil and visit.accepted[key] == record
@@ -1690,6 +1695,15 @@ end
 function Runtime.needsTick()
   return not state.link.cleaned or state.lastConnected ~= true or state.uidReadSettled ~= true
     or not state.armedKnown or state.lastArmed == true or state.link.unsure == true
+end
+
+--- What a host keeps other heavy work out of a call for: how many MSP answers have been handed to whoever asked since
+--- the radio was started, and the id the flight controller has given on this link, nil until then. The dashboard
+--- compares both around its turns of tick() and pump(). Third, whether the craft is known to be armed, by the reading
+--- of tick() or by an arm the event runtime has decoded behind it in this same call.
+function Runtime.passNews()
+  return state.queue and state.queue.answersTaken or 0, state.link.id,
+    state.lastArmed == true or (state.link.armedInPass or false) ~= false
 end
 
 function Runtime.isFblConnected()

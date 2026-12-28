@@ -142,13 +142,13 @@ local function appendDualFieldRow(children, x, y, w, rowLabel, label1, key1, spe
       if rVal > rawMax then rVal = rawMax end
       return math.floor(rVal / stepSize)
     end,
-    set = function(val)
+    set = Reader.setter(ui, RECORD, function(val)
       local rVal = math.floor((tonumber(val) or math.floor(rawMin / stepSize)) * stepSize)
       if rVal < rawMin then rVal = rawMin end
       if rVal > rawMax then rVal = rawMax end
       ui.config[key1] = rVal
       ui.dirty = true
-    end,
+    end),
     display = function(val)
       local rVal = math.floor((tonumber(val) or math.floor(rawMin / stepSize)) * stepSize)
       return formatValue(rVal, spec) .. spec.suffix
@@ -190,13 +190,13 @@ local function appendDualFieldRow(children, x, y, w, rowLabel, label1, key1, spe
         if rVal > rawMaxB then rVal = rawMaxB end
         return math.floor(rVal / stepSizeB)
       end,
-      set = function(val)
+      set = Reader.setter(ui, RECORD, function(val)
         local rVal = math.floor((tonumber(val) or math.floor(rawMinB / stepSizeB)) * stepSizeB)
         if rVal < rawMinB then rVal = rawMinB end
         if rVal > rawMaxB then rVal = rawMaxB end
         ui.config[key2] = rVal
         ui.dirty = true
-      end,
+      end),
       display = function(val)
         local rVal = math.floor((tonumber(val) or math.floor(rawMinB / stepSizeB)) * stepSizeB)
         return formatValue(rVal, specB) .. specB.suffix
@@ -267,13 +267,13 @@ function M.build(ctx)
   local modeLabel = pageText(i18n, "mode_enable", "Rescue mode enable")
   modeOptions.helpText = pageText(i18n, "help_p1", "Enables or disables rescue in this profile.")
   modeOptions.helpTitle = modeLabel
-  cursorY = cursorY + Controls.appendRadioSwitch(children, x, cursorY, w, modeLabel, modeVal, function(nextBool)
+  cursorY = cursorY + Controls.appendRadioSwitch(children, x, cursorY, w, modeLabel, modeVal, Reader.setter(ui, RECORD, function(nextBool)
     ui.config.rescue_mode = nextBool and (ui.altHold and 2 or 1) or 0
     ui.dirty = true
     if type(ui.runtime.requestRebuild) == "function" then
       ui.runtime.requestRebuild()
     end
-  end, modeOptions)
+  end), modeOptions)
 
   -- Altitude hold is offered only to a profile that already uses it, as in the Configurator;
   -- its own settings are not on this page.
@@ -281,11 +281,11 @@ function M.build(ctx)
     local altHoldLabel = pageText(i18n, "alt_hold", "Altitude hold")
     altHoldOptions.helpText = pageText(i18n, "help_alt_hold", "Keeps altitude hold enabled; switching it off makes rescue climb instead.")
     altHoldOptions.helpTitle = altHoldLabel
-    cursorY = cursorY + Controls.appendRadioSwitch(children, x, cursorY, w, altHoldLabel, ui.altHold == true, function(nextBool)
+    cursorY = cursorY + Controls.appendRadioSwitch(children, x, cursorY, w, altHoldLabel, ui.altHold == true, Reader.setter(ui, RECORD, function(nextBool)
       ui.altHold = nextBool == true
       ui.config.rescue_mode = ui.altHold and 2 or 1
       ui.dirty = true
-    end, altHoldOptions)
+    end), altHoldOptions)
   end
 
   if modeVal then
@@ -294,10 +294,10 @@ function M.build(ctx)
     local flipUpLabel = pageText(i18n, "flip_upright", "Flip to upright")
     flipUpOptions.helpText = pageText(i18n, "help_p2", "Flips upright if rescue is activated while inverted.")
     flipUpOptions.helpTitle = flipUpLabel
-    cursorY = cursorY + Controls.appendRadioSwitch(children, x, cursorY, w, flipUpLabel, flipUpVal, function(nextBool)
+    cursorY = cursorY + Controls.appendRadioSwitch(children, x, cursorY, w, flipUpLabel, flipUpVal, Reader.setter(ui, RECORD, function(nextBool)
       ui.config.rescue_flip_mode = nextBool and 1 or 0
       ui.dirty = true
-    end, flipUpOptions)
+    end), flipUpOptions)
 
     local collectiveLabel = pageText(i18n, "collective", "Collective")
     local timeLabel = pageText(i18n, "time", "Time")
@@ -362,6 +362,7 @@ function M.onSave(ctx)
 end
 
 function M.onReload()
+  if not Reader then return false end
   Reader.reload(ui, RECORD)
   return true
 end
@@ -373,7 +374,7 @@ function M.onClose()
       resetLoaded = true,
       resetDirty = true
     })
-  end
+  else ui.runtime = nil end
   Controls = nil
   Common = nil
   Reader = nil

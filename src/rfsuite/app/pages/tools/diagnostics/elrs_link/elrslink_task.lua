@@ -601,6 +601,7 @@ local function syncElrsToRotorflight(fcConfig, moduleRate, moduleRatioLabel, rat
     rfWrite = write
     state = "write_rf"
     setStatus(matched and "status_saving_rotorflight" or "status_writing_rotorflight")
+    local readRecord = session.telemetryConfigRecord
     session.telemetryConfigRecord = nil
     local accepted = pipeline.startBackground({
         client = ownerClient,
@@ -620,6 +621,7 @@ local function syncElrsToRotorflight(fcConfig, moduleRate, moduleRatioLabel, rat
         end
     }, record.readIdentity)
     if not accepted then
+        session.telemetryConfigRecord = readRecord -- nothing has gone out
         failWrite("status_rotorflight_write_failed")
         rfWrite = nil
         return

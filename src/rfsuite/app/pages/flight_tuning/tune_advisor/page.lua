@@ -487,7 +487,7 @@ local function addSaveTexts(T, i18n)
   T.commitUnconfirmed = pageText(i18n, "save_commit_unconfirmed",
     "Saving was not confirmed. The changes are active and may already be stored: restart the flight controller, then check PIDs, Rates and PID Controller.") -- luacheck: ignore 631
   T.writeFailed = pageText(i18n, "save_write_failed",
-    "Writing failed. Nothing was saved: restart the flight controller to undo any part already sent.")
+    "Writing failed. Nothing was changed on the flight controller.")
   T.profileMoved = pageText(i18n, "save_profile_moved", "The profile changed during the save. Check both profiles.")
   T.profileStopped = pageText(i18n, "save_profile_stopped",
     "The profile changed during the save, so it stopped. Nothing was saved: restart the flight controller to undo any part already sent.") -- luacheck: ignore 631
@@ -1547,9 +1547,9 @@ end
 local function buildSteps(snapshot, records, buffers)
   local steps = {}
   local specs = {
-    { key = "tuning", api = PidTuningApi, label = "MSP_SET_PID_TUNING", readCommand = 112 },
+    { key = "tuning", api = PidTuningApi, label = "MSP_SET_PID_TUNING" },
     { key = "profile", api = PidProfileApi, label = "MSP_SET_PID_PROFILE" },
-    { key = "rates", api = RcTuningApi, label = "MSP_SET_RC_TUNING", readCommand = 111 }
+    { key = "rates", api = RcTuningApi, label = "MSP_SET_RC_TUNING" }
   }
   for _, spec in ipairs(specs) do
     local payload, baseline
@@ -1573,7 +1573,7 @@ local function buildSteps(snapshot, records, buffers)
       end
     end
     if payload then steps[#steps + 1] = { label = spec.label, command = spec.api.writeCommand, payload = payload,
-      readCommand = spec.readCommand } end
+      readCommand = spec.api.readsBack and spec.api.command or nil, readSkip = spec.api.readSkip } end
   end
   local tune, Status, P = snapshot.tune, StatusApi, Profile
   local check = {
@@ -1682,7 +1682,10 @@ function M.onSave(ctx)
       onDone = function(result)
         if applyGeneration ~= ui.applyGeneration or not ui.applying then return end
         if result.status ~= "done" then
-          if result.verification then
+          -- An EEPROM write that never went out has stored nothing: that is a failed write like the ones before it.
+          local commit = result.commitSent == true
+          if result.verification or not commit and result.check ~= "refused" and result.reason ~= "profile_changed"
+            and SavePipeline.offersRestart(result) then
             -- The shared failure notice offers the restart that discards the uncommitted values.
             ui.reportSave = nil
             finishApply(false)
@@ -1691,7 +1694,6 @@ function M.onSave(ctx)
           if type(SavePipeline.hasOutcome) == "function" and SavePipeline.hasOutcome() then SavePipeline.dismiss() end
           -- Past the writes, an EEPROM write that failed can still have been stored: its answer may
           -- be what was lost, and the firmware refuses it only while armed, storing on the disarm.
-          local commit = result.step == "commit" or result.phase == "commit"
           local message = commit and ui.text.commitUnconfirmed or ui.text.writeFailed
           if commit then
             pageLog("warn", "save not confirmed at the EEPROM write: %s", tostring(result.status))

@@ -42,14 +42,16 @@ function M.saveCardChanges(session, edit, values)
 	local link = state and state.link
 	local tasks = _G.rfsuite.tasks
 	if tasks and tasks.savePipeline and tasks.savePipeline.run then return false, "busy" end
-	if not state or state.armedKnown ~= true or state.lastArmed == true then return false, "armed" end
+	if state and state.lastArmed == true then return false, "armed" end
+	if not state or state.armedKnown ~= true then return false, "armed_unknown" end
 	if not edit or not edit.link or not link or not link.up or not link.cleaned or state.lastConnected ~= true
 		or link.id ~= id or not state.values or state.values.mcuId ~= id
 		or MspRuntime.pageGivenUp() or MspRuntime.pageReadNeedsRefresh() then return false, "unread" end
 	if edit.id == nil then
 		-- The first identity cannot retroactively own the previous read. A new complete
-		-- page read and deliberate Save on this same link can use the accepted card keys.
-		if link ~= edit.link then return false, "unread" end
+		-- page read and deliberate Save on this same link can use the accepted card keys. So can a page that was
+		-- opened on this flight controller and changed behind a short loss, before it had given its id again.
+		if link ~= edit.link and MspRuntime.pageLink().id ~= id then return false, "unread" end
 		local keys = {}
 		for key in pairs(values) do keys[#keys + 1] = key end
 		edit = M.captureCardEdit(session, keys)

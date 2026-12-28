@@ -49,9 +49,9 @@ end
 -- Called in the disarmed job, after the accepted profile reply (if any). Publish the
 -- live selection with provisional refusal before the card attempt. A later successful
 -- write, conflict or newer file can supersede this one-flight attribution.
-function M.record(session, choice, maintenance)
+function M.record(session, choice)
   local record = session.flightlog
-  choice.outcome, choice.forNextFlight = "refused", not maintenance
+  choice.outcome, choice.forNextFlight = "refused", true
   record.selection = choice
   record.pendingSelection = nil
   choice.pending, choice.record = nil, nil

@@ -76,7 +76,8 @@ local function loadThemeConfig(configurePath, scope, edited)
   if type(chunk) ~= "function" then
     return nil, loadErr
   end
-  local loadedOk, loaded = pcall(chunk)
+  local suite = loadModule("widgets/dashboard/theme_api.lua").of(configurePath)
+  local loadedOk, loaded = pcall(chunk, suite)
   if not loadedOk then
     raiseLimitStop(loaded, configurePath)
     return nil, loaded
@@ -288,9 +289,12 @@ end
 
 -- Every context the theme's module is handed carries the page, not only the factory's: a module
 -- returned as a plain table never sees the factory context, and reads the page inside `build`.
+-- With it comes what the module loads, saves and draws its options with (theme_options.lua), which
+-- works through the context it was put on last: the one of the call under way.
 local function setContextPage(ctx)
   if type(ctx) == "table" then
     ctx.page = ui.activePage
+    if ui.handOver then ui.handOver(ctx) end
   end
 end
 
@@ -303,6 +307,14 @@ local function findTheme(path)
   local theme = DashboardLib.readTheme(path)
   if theme ~= nil then return DashboardLib.getConfigurableThemes({ theme })[1] end
   return DashboardLib.getThemeByPath(DashboardLib.getConfigurableThemes(DashboardLib.listThemes()), path)
+end
+
+-- What the page drew last: the theme, its page, the scope and the model edited. Recorded once the
+-- theme's own build has returned, cleared when a build starts, so a build stopped part way records
+-- nothing.
+local function drawnKey()
+  return tostring(ui.activeThemeConfigPath) .. "|" .. tostring(ui.activePageId) .. "|" .. tostring(ui.activeScope)
+    .. "|" .. tostring(ui.activeEdited)
 end
 
 -- Every hook that reaches the theme's module comes through here, so this is where the scope is
@@ -337,6 +349,7 @@ local function loadThemeModule(ctx)
     ui.activePage = nil
     ui.activeTheme = nil
     ui.activeModule = nil
+    ui.handOver = nil
     setContextPage(ctx)
     return nil
   end
@@ -366,6 +379,7 @@ local function loadThemeModule(ctx)
   -- The module goes first: a build stopped at the instruction limit between here and the new
   -- module leaves no module paired with an identity it was not made for.
   ui.activeModule = nil
+  ui.handOver = nil
   -- Kept where only the module is made anew (the picked model connected), so a card that refuses the
   -- read just then costs the page nothing; a Reload clears it and reads the theme again.
   local theme = ui.activeTheme
@@ -374,6 +388,8 @@ local function loadThemeModule(ctx)
   ui.activePageId = pageId
   ui.activeScope = scope
   ui.activeEdited = edited
+  -- The same page drawn by the module that went: a Save of the new one is not about what stands there.
+  if ui.builtKey == drawnKey() then ui.builtKey = nil end
   ui.activePage = findThemePage(theme, pageId)
   ui.activeTheme = theme
   ui.activeModule = nil
@@ -393,24 +409,30 @@ local function loadThemeModule(ctx)
   if connectedNow == true and madeOffline[cacheKey] and type(cachedNow) == "table" and cachedNow.offlineEdit ~= true then
     loadedThemeConfigs[cacheKey], madeOffline[cacheKey] = nil, nil
   end
+  ui.handOver = loadModule("app/pages/settings/dashboard/theme_options.lua").new(DashboardLib, theme)
   -- Marked before the load can put anything in the cache, so a cache entry made offline is never
   -- without its mark, also where the build stops in between.
   if loadedThemeConfigs[cacheKey] == nil then madeOffline[cacheKey] = (connectedNow == false) or nil end
   local loaded, loadErr = loadThemeConfig(theme.configurePath, scope, edited)
   if type(loaded) == "function" then
-    local createdOk, created = pcall(loaded, {
+    local factoryCtx = {
       theme = theme,
-      page = ui.activePage,
       preferences = ctx and ctx.preferences or nil,
       i18n = ctx and ctx.i18n or nil,
       dashboardLib = DashboardLib,
-    })
+    }
+    setContextPage(factoryCtx)
+    local createdOk, created = pcall(loaded, factoryCtx)
     if createdOk then
       loaded = created
     else
       raiseLimitStop(created, theme.configurePath)
       loaded, loadErr = nil, created
     end
+  else
+    -- A module the file returned as a table is kept over a Reload, with the values it holds: options
+    -- read anew do not go with it.
+    ui.handOver = nil
   end
   if type(loaded) ~= "table" then
     -- Without the reason the page draws only its scope line, which reads as a theme with
@@ -421,18 +443,11 @@ local function loadThemeModule(ctx)
     end
     loaded = {}
   end
+  setContextPage(ctx)
   -- Whether it is refused first, the module last: the module is what the next build takes as made.
   ui.activeRefused = editRefused(loaded) or nil
   ui.activeModule = loaded
   return loaded
-end
-
--- What the page drew last: the theme, its page, the scope and the model edited. Recorded once the
--- theme's own build has returned, cleared when a build starts, so a build stopped part way records
--- nothing.
-local function drawnKey()
-  return tostring(ui.activeThemeConfigPath) .. "|" .. tostring(ui.activePageId) .. "|" .. tostring(ui.activeScope)
-    .. "|" .. tostring(ui.activeEdited)
 end
 
 -- A picked model's page drawn before its board identified, or while it was connected and has
@@ -552,6 +567,7 @@ function M.onSave(ctx)
     local _, _, connected = editTarget().current()
     if not connected then
       ctx = setmetatable({ savePreferences = function() return true end }, { __index = ctx })
+      setContextPage(ctx)
       writesRadio = false
     end
   end
@@ -740,6 +756,7 @@ function M.onClose()
   ui.activePage = nil
   ui.activeTheme = nil
   ui.activeModule = nil
+  ui.handOver = nil
   ui.builtConnected = nil
   ui.builtKey = nil
   ui.loadError = nil

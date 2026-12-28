@@ -160,12 +160,18 @@ function M.step(self, requireModule, widgetLog, batteryPickEntry, viewsModule, L
   -- Resolved again here rather than reused from the load: the board's battery configuration
   -- may have arrived in between, and that is what turns a `cap=` into a profile.
   local config = self.state.battery_config
+  local target, from = BatteryPick.targetProfile(entry, config)
+  -- A profile the pilot wrote into the entry needs nothing from that configuration. Where it is missing, or was read on this
+  -- link before the flight controller said who it is, the write is bound to the flight controller and the link of the press.
+  -- A configuration read from a known one keeps its word: another one that has come since does not get the profile.
   local evidence = type(config) == "table" and config.readIdentity or nil
-  local target = BatteryPick.targetProfile(entry, config)
+  if from == "profile" and (evidence == nil or evidence.id == nil and evidence.link == choice.link) then
+    evidence = { link = choice.link, id = choice.mcuId }
+  end
   entry.targetProfile = target
   -- Where the board has answered and is already on that profile, nothing is sent. Where it has
-  -- NOT answered, the write goes out all the same: it is idempotent, and refusing it would lose
-  -- the feature entirely on a board whose profile read never came back. The picker offers no pack
+  -- NOT answered, the write of an entry's own profile goes out all the same: it is idempotent, and refusing
+  -- it would lose the feature entirely on a board whose reads never came back. The picker offers no pack
   -- without a profile; the other route here, rfsuite.batteryPick, records it and sends nothing.
   -- While another write holds the slot or waits for it, what the board reported is not what it will be on.
   local tasks = _G.rfsuite and _G.rfsuite.tasks

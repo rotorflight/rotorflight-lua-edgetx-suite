@@ -79,9 +79,7 @@ local ui = {
   pollingEnabled = false,
   lastAttitudeAt = 0,
   attitudeSamplePeriod = 0.25, -- ~4Hz refresh to prevent link overload
-  pendingAttitude = false,
-  pendingAt = 0,
-  pendingTimeout = 1.0,
+  pendingAttitude = nil, -- the question that was sent last
   autoRecenterPending = false,
   simStartAt = 0,
   viewYawOffset = 0,
@@ -213,11 +211,19 @@ local RECORD = {
       mag_alignment = max(0, min(9, tonumber(sensor.mag_alignment) or 0))
     }
   end,
+  base = function(ui, record)
+    local live = ui.live
+    -- A reading taken while the flight controller restarted can have the new angles in it already: another one is asked for.
+    if live.taken and (live.loadedRoll ~= record.roll_degrees or live.loadedPitch ~= record.pitch_degrees or live.loadedYaw ~= record.yaw_degrees) then
+      live.due, ui.autoRecenterPending = true, true
+    end
+    ui.loaded_roll_degrees, ui.loaded_pitch_degrees, ui.loaded_yaw_degrees = record.roll_degrees, record.pitch_degrees, record.yaw_degrees
+    if not live.taken then live.loadedRoll, live.loadedPitch, live.loadedYaw = record.roll_degrees, record.pitch_degrees, record.yaw_degrees end
+    ui.runtime.autoAlignNeedsReload = false
+  end,
   show = function(ui, record)
     for key in pairs(ui.display) do ui.display[key] = record[key] end
-    ui.loaded_roll_degrees, ui.loaded_pitch_degrees, ui.loaded_yaw_degrees = record.roll_degrees, record.pitch_degrees, record.yaw_degrees
     initializeView()
-    ui.runtime.autoAlignNeedsReload = false
   end
 }
 
@@ -244,7 +250,7 @@ local function publishAutoAlign()
 end
 
 local function recenterYawView()
-  local loadedYaw = ui.loaded_yaw_degrees or 0
+  local loadedYaw = ui.live.loadedYaw or 0
   ui.viewYawOffset = (tonumber(ui.live.yaw) or 0) - loadedYaw + (tonumber(ui.display.yaw_degrees) or 0)
 end
 
@@ -511,8 +517,8 @@ local function updateTexts()
   end
   scene.viewYawText = string.format(scene.viewYawFmt, ui.viewYawOffset)
 
-  local pitchVal = ui.live.pitch - (ui.loaded_pitch_degrees or 0) + ui.display.pitch_degrees
-  local rollVal = ui.live.roll - (ui.loaded_roll_degrees or 0) + ui.display.roll_degrees
+  local pitchVal = ui.live.pitch - (ui.live.loadedPitch or 0) + ui.display.pitch_degrees
+  local rollVal = ui.live.roll - (ui.live.loadedRoll or 0) + ui.display.roll_degrees
 
   local primary = scene.noseLevel
   if pitchVal > 3.5 then
@@ -545,9 +551,9 @@ local function updateScene()
   scene.drawnRoll, scene.drawnPitch, scene.drawnYaw = ui.live.roll, ui.live.pitch, ui.live.yaw
   scene.drawnViewYaw = ui.viewYawOffset
 
-  local pitchVal = ui.live.pitch - (ui.loaded_pitch_degrees or 0) + ui.display.pitch_degrees
-  local rollVal = ui.live.roll - (ui.loaded_roll_degrees or 0) + ui.display.roll_degrees
-  local yawVal = ui.live.yaw - (ui.loaded_yaw_degrees or 0) + ui.display.yaw_degrees
+  local pitchVal = ui.live.pitch - (ui.live.loadedPitch or 0) + ui.display.pitch_degrees
+  local rollVal = ui.live.roll - (ui.live.loadedRoll or 0) + ui.display.roll_degrees
+  local yawVal = ui.live.yaw - (ui.live.loadedYaw or 0) + ui.display.yaw_degrees
 
   local pitchR = rad(-pitchVal)
   local yawR = rad(-(yawVal - ui.viewYawOffset))
@@ -664,6 +670,13 @@ local function parseAttitude(buf)
   ui.live.roll = rollRaw / 10.0
   ui.live.pitch = pitchRaw / 10.0
   ui.live.yaw = yawRaw
+  -- The angles the page knows to be in this reading. The picture takes them out of it, and puts those on the page in. With others
+  -- than in the reading before, the model is moved in any case (onAttitudeSample).
+  if ui.live.loadedRoll ~= ui.loaded_roll_degrees or ui.live.loadedPitch ~= ui.loaded_pitch_degrees or ui.live.loadedYaw ~= ui.loaded_yaw_degrees then
+    scene.drawnYaw = nil
+  end
+  ui.live.loadedRoll, ui.live.loadedPitch, ui.live.loadedYaw = ui.loaded_roll_degrees, ui.loaded_pitch_degrees, ui.loaded_yaw_degrees
+  ui.live.taken = true
   if ui.autoRecenterPending then
     recenterYawView()
     ui.autoRecenterPending = false
@@ -696,9 +709,7 @@ local function buildSimulatedAttitudeResponse(now)
 end
 
 local function requestAttitude(queue, now)
-  if ui.pendingAttitude then return false end
-  ui.pendingAttitude = true
-  ui.pendingAt = now
+  if ui.pendingAttitude and queue:holds(ui.pendingAttitude) then return false end
 
   local sim = false
   if type(system) == "table" and type(system.getVersion) == "function" then
@@ -709,20 +720,20 @@ local function requestAttitude(queue, now)
   end
   local simResponse = sim and buildSimulatedAttitudeResponse(now) or {}
 
-  return queue:add({
+  local message = {
     command = MSP_ATTITUDE,
     uuid = "alignment.attitude",
     processReply = function(self, buf)
       parseAttitude(buf)
-      ui.pendingAttitude = false
+      ui.live.due = nil
       -- The sample is drawn in place (onAttitudeSample); the page is not rebuilt for it.
       onAttitudeSample()
     end,
-    errorHandler = function()
-      ui.pendingAttitude = false
-    end,
+    errorHandler = function() ui.live.due = nil end,
     simulatorResponse = simResponse
-  })
+  }
+  ui.pendingAttitude = message -- under way for as long as the queue holds it, so one that was stopped on its way there is not
+  return queue:add(message)
 end
 
 local function sessionSupportsAutoAlignApi()
@@ -933,6 +944,11 @@ function M.wakeup(ctx)
     end
   end
 
+  if ui.live.due and not ui.liveViewEnabled then
+    local queue = MspRuntime and MspRuntime.getState().queue
+    if queue and queue:isProcessed() then requestAttitude(queue, nowSeconds()) end
+  end
+
   if ui.liveViewEnabled then
     local now = nowSeconds()
     if (now - ui.liveViewStartedAt) >= 60.0 then
@@ -945,10 +961,6 @@ function M.wakeup(ctx)
     end
 
     updateLiveButtonText()
-
-    if ui.pendingAttitude and (now - ui.pendingAt) > ui.pendingTimeout then
-      ui.pendingAttitude = false
-    end
 
     if (now - ui.lastAttitudeAt) >= ui.attitudeSamplePeriod then
       ui.lastAttitudeAt = now
@@ -1168,7 +1180,6 @@ function M.build(ctx)
         ui.liveViewStartedAt = nowSeconds()
         ui.pollingEnabled = true
         ui.lastAttitudeAt = 0
-        ui.pendingAttitude = false
         ui.autoRecenterPending = true
         if type(ui.runtime.requestRebuild) == "function" then
           ui.runtime.requestRebuild()
@@ -1497,6 +1508,7 @@ function M.onClose()
   ui.liveViewEnabled = false
   ui.liveViewStartedAt = 0
   ui.pollingEnabled = false
+  ui.pendingAttitude = nil
   scene.ready = false
   Controls = nil
   Common = nil

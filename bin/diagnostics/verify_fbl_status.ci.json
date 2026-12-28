@@ -1,0 +1,7 @@
+{
+  "id": "fbl-status",
+  "name": "FBL Status",
+  "commands": [
+    "lua5.3 bin/diagnostics/verify_fbl_status.lua"
+  ]
+}

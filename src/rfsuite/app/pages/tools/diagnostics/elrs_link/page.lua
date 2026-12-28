@@ -295,6 +295,11 @@ local function syncQuestion(i18n, mode)
   return table.concat(lines, "\n")
 end
 
+-- A sync writes: anything started or read anew would end it between its write and its store. A probe only reads.
+local function syncing()
+  return ElrsTask ~= nil and ElrsTask.isRunning() and ElrsTask.getMode() ~= ElrsTask.MODE_PROBE
+end
+
 -- Ask before either sync writes, and write nothing at all if the answer does not arrive.
 --
 -- Both directions reach a live device: one changes the transmitter module's packet rate and
@@ -314,7 +319,8 @@ local function startSync(i18n, mode)
   -- press has to ask the question the menu asked earlier. The header's Save refuses on the same
   -- predicate; this is the same refusal, one button over. The Status row says why for as long as
   -- the craft is armed (rebuildRows), so nothing is left standing once it is disarmed.
-  if armedRefusesTheWrite() then
+  -- Nor while a sync runs: the buttons are greyed out with the next build only.
+  if armedRefusesTheWrite() or syncing() then
     rebuild()
     return
   end
@@ -328,8 +334,9 @@ local function startSync(i18n, mode)
         -- The answer can arrive after the page has gone, and the task handle goes with it.
         if state.visit ~= visit or ElrsTask ~= task then return end
         -- The question stands over an arbitrary number of ticks and the craft can be armed
-        -- under it, so the state is read again here rather than inherited from the press.
-        if armedRefusesTheWrite() then
+        -- under it, so the state is read again here rather than inherited from the press. The
+        -- same for a sync that was begun by a question asked before this one.
+        if armedRefusesTheWrite() or syncing() then
           rebuild()
           return
         end
@@ -346,7 +353,8 @@ local function startSync(i18n, mode)
       end,
       onCancel = function()
         -- A declined sync changes nothing, and saying so is what keeps that apart from a button
-        -- that did not react.
+        -- that did not react. Not while a sync runs, which does write.
+        if syncing() then return end
         state.notice = pageText(i18n, "confirm_cancelled", "Nothing was written")
         rebuild()
       end
@@ -415,7 +423,7 @@ local function rebuildRows(i18n)
 end
 
 function M.getHeaderActions()
-  return { reload = true, save = false, help = true }
+  return { reload = not syncing(), save = false, help = true }
 end
 
 function M.isPageOpen()
@@ -427,6 +435,7 @@ function M.onReload()
   -- answered after the arming still lands here. Nothing is read then and the row keeps what it
   -- has; the rebuild shows the armed text.
   if armedRefusesTheWrite() then return true end
+  if syncing() then return false end
   state.notice = nil
   requestTelemetryConfig(true)
   if ElrsTask then
@@ -532,7 +541,7 @@ function M.build(ctx)
       press = function()
         -- A probe only reads, but started while armed it would stand still until the disarm
         -- (the host does not wake the page) and grey out all three buttons meanwhile.
-        if armedRefusesTheWrite() then
+        if armedRefusesTheWrite() or syncing() then
           if type(state.requestRebuild) == "function" then state.requestRebuild() end
           return
         end

@@ -516,7 +516,7 @@ function M.onSave()
 end
 
 function M.onReload()
-  if ui.runtime.readPending then return false end
+  if not Reader or not Reader.canReload(ui, RECORD) then return false end
   -- First, so that the read is queued behind it and shows what the flight controller holds.
   if ui.override then ui.override:leave() end
   Reader.reload(ui, RECORD)

@@ -81,7 +81,8 @@ flight statistics, board alignment, GPS configuration, feature flags, pilot conf
 configuration, battery profile selection and Blackbox configuration before EEPROM. While it logs, for the
 grace period after a flight and while its flash is erased, the flight controller confirms a new Blackbox
 configuration and keeps the one it has; the save then ends as failed. Each verified record is read even
-if the page has been closed.
+if the page has been closed. The reply may be longer than the write: a later firmware can add fields behind
+the ones the suite knows, which the write leaves as they are. A shorter reply counts as not stored.
 
 If the first identity arrives after a page has received a read from an unidentified controller, the
 page reads its settings once more by itself, because the earlier read could not be tied to a
@@ -177,7 +178,8 @@ Once the settings are stored, the page can be changed again: behind **Continue**
 restarts, and while the page reads back what was stored. Such a change is a new one. It stays on the page when
 the restart and the read are over, counts as not saved, and goes out with the next Save. Save itself is
 offered again once the page has been read back. Where another flight controller answers behind the restart, nothing of the page is
-written to it.
+written to it. If the PID or rate profile is switched before the page has been read back, the change stays with
+the profile it was made in, and Save is refused until that profile is active again.
 
 ### Picking another servo with an unsaved change
 
@@ -325,8 +327,9 @@ tool then asks the flight controller itself whether it is armed and sends the co
 answer that it is not, and only within two seconds of asking and while the radio's own check
 still holds. A restart held back that way ends with *could not be confirmed*. If the tool opened from the dashboard closes during the
 restart, the restart finishes on its own and its outcome is shown the next time the tool opens.
-Pages that save through their own chain rather than through the shared save are not covered, and
-Flight Tuning > Tune Advisor reports a failed apply in its own notice.
+Pages that save through their own chain rather than through the shared save are not covered.
+Flight Tuning > Tune Advisor shows this notice too. It has sentences of its own for a save that changed
+nothing, a profile switched during the save, and an EEPROM write that was not confirmed (see its page).
 
 A save step that gets no answer for 30 seconds ends the save. None of its writes, its EEPROM write
 or its restart is sent after that -- each is checked at the moment it would be sent -- and the
@@ -338,7 +341,9 @@ moving the save or restart that follows.
 
 What a page shows belongs to the flight controller it was read from, and so does everything the page
 sends: a save, the restart after it, a value sent live under an override, the release of an
-override. After a lost link none of it goes to another flight controller:
+override. After a lost link none of it goes to another flight controller, with one exception: an
+override that was switched on without an id is released on the flight controller that is there, since a
+release harms none:
 
 - **The link has not been lost** since the page was opened: everything is sent as usual.
 - **The link was lost and the same flight controller is back:** what was asked for while the link was
@@ -404,9 +409,9 @@ Leave a helicopter off for a few seconds before connecting the next.
 
 **An override that could not be released** can keep its flight controller from arming: the Governor
 tile shows *Override* as the reason. This happens when the link is lost while a servo or mixer override
-is active and that flight controller does not come back, or does not give its id. Switch it off and on
-again, and do so before saving anything else on it: until then it may still run a trial value, and the
-next save from any page would store that too.
+is active and that flight controller does not come back, or gave its id before and does not give it
+any more. Switch it off and on again, and do so before saving anything else on it: until then it may
+still run a trial value, and the next save from any page would store that too.
 
 All this holds for a lost link that the suite's connection to the flight controller has seen. The radio
 needs about a second without telemetry to report one. Another helicopter that takes the connection over

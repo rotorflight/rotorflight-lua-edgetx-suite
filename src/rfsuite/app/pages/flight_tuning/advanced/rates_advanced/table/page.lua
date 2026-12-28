@@ -198,7 +198,7 @@ function M.build(ctx)
   end
 
   cursorY = cursorY + 10
-  Controls.appendComboSelect(children, x, cursorY, w, pageText(i18n, "rates_type"), ratesOptions, ui.config.rates_type or 6, function(value)
+  Controls.appendComboSelect(children, x, cursorY, w, pageText(i18n, "rates_type"), ratesOptions, ui.config.rates_type or 6, Reader.setter(ui, RECORD, function(value)
     if ui.config.rates_type == value then return end
     ui.config.rates_type = value
     ui.runtime.resetRates = true
@@ -206,7 +206,7 @@ function M.build(ctx)
     if type(ui.runtime.requestRebuild) == "function" then
       ui.runtime.requestRebuild()
     end
-  end, { helpText = pageText(i18n, "table_help_p2") })
+  end), { helpText = pageText(i18n, "table_help_p2") })
 end
 
 -- The write carries no profile index: the board stores the record in whichever profile is active
@@ -248,6 +248,7 @@ function M.onSave(ctx)
 end
 
 function M.onReload()
+  if not Reader then return false end
   Reader.reload(ui, RECORD)
   return true
 end
@@ -259,7 +260,7 @@ function M.onClose()
       resetLoaded = true,
       resetDirty = true
     })
-  end
+  else ui.runtime = nil end
   Controls = nil
   Common = nil
   Reader = nil
