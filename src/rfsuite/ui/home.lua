@@ -318,6 +318,7 @@ local SAVE_TEXT = {
   reading_back = "@i18n(app.save.reading_back)@",
   saved_title  = "@i18n(app.save.saved_title)@",
   dismiss      = "@i18n(app.save.dismiss)@",
+  still_blocked = "@i18n(app.save.still_blocked)@",
   done_message = "@i18n(app.save.done_message)@",
   applied_title = "@i18n(app.save.applied_title)@",
   applied_message = "@i18n(app.save.applied_message)@",
@@ -3422,6 +3423,10 @@ local function buildScene()
             message = radio .. " " .. message
           end
         end
+        -- In front of a failure's own text: a narrow screen shows three lines of the two (ui/loading_overlay.lua).
+        if result.stillBlocked then
+          message = result.saved and message .. "\n" .. SAVE_TEXT.still_blocked or SAVE_TEXT.still_blocked .. "\n" .. message
+        end
       end
       if not actions and saveProgress.dismissible then
         action = {
@@ -4232,6 +4237,7 @@ function M.init(opts)
   state.pendingPageOpen = nil
   state.isClosing = false
   state.closeTicks = nil
+  state.closeReleaseSince, state.closeReleaseCut = nil, nil
   state.closeMemStart = nil
   state.mspLastTick = 0
   state.fblConnected = false
@@ -4617,6 +4623,25 @@ function M.run(event, touchState)
         if MspRuntime and type(MspRuntime.tick) == "function" then
           pcall(MspRuntime.tick)
         end
+      elseif not state.hosted and SavePipeline and SavePipeline.owesRelease() and state.closeReleaseCut ~= "over" then
+        -- What a save has to take back, the block against arming, nobody takes back once the tool's queue is gone. A save that
+        -- is not through after CLOSE_HOLD_TICKS is ended first, and the release then gets CLOSE_HOLD_TICKS too. That is less than
+        -- the save pipeline goes on trying for (RELEASE_TIMEOUT_SECONDS): on a lost link the tool closes and the block can stay,
+        -- until the flight controller restarts.
+        local now = getTime and getTime() or 0
+        if not state.closeReleaseSince then
+          state.closeReleaseSince = now
+          logToFile("Closing waits for a save to take back what it has set.")
+        end
+        if now - state.closeReleaseSince > CLOSE_HOLD_TICKS then
+          state.closeReleaseSince = now
+          state.closeReleaseCut = state.closeReleaseCut and "over" or "cut"
+          if state.closeReleaseCut == "over" then logToFile("Closing waits no longer for it.") end
+          pcall(SavePipeline.cutShort)
+        end
+        pcall(MspRuntime.tick)
+        pcall(SavePipeline.wakeup)
+        return 0
       elseif not state.shouldExit then
         -- Tick 16: Finalize library cleanup and detach MSP
         logToFile("Closing sequence finalizing. Detaching MSP.")

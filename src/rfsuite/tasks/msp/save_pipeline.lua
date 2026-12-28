@@ -85,10 +85,18 @@
 -- before it was counted, a pass later.) A write acknowledged before such a stop has reached the
 -- board (`sentAny`). The check may carry `simulatorResponse` as any read does; without one the
 -- simulator cannot answer the read, and every checked step there ends as unanswered.
+-- With `within` the write goes out only that many seconds behind the question, and no answer to an earlier one counts. With `again` one that is left unanswered goes
+-- out again, three times at most, each behind a new answer to the question: what it asks for can have gone meanwhile.
 -- `reason` is what the notice says where the answer is a "no" (lib/settings_core/save_reasons.lua).
 -- A step with `readCommand` names a record whose read reply begins byte-for-byte with its write payload.
 -- Verify it before moving on, even if the answer to the write was lost. A profile-bound record
 -- checks MSP_STATUS both before sending the write and before reading it back.
+--
+-- A step may carry `release = { command, payload, check = { command, holds } }` for a write that has to be taken back
+-- however the save ends, stored or not (the block against arming, lib/settings_core/arming_block.lua). From the moment that
+-- step's write is handed to the queue, the run ends only once the release has gone out and `check` holds: the answer to a
+-- write does not say which of two writes of one command it belongs to. Where that does not come about in time the run ends with `stillBlocked`. Such a write counts as no value left on the
+-- board (`sentAny`). With `release.kept` it is not taken back, and the run ends with `stillBlocked` as well.
 --
 -- Progress is exposed through getProgress() and drawn by whoever is on screen, which is the
 -- same split the start screen uses for the connect chain. Nothing here opens a native modal,
@@ -165,6 +173,13 @@ local UidApi = nil
 -- from the MSP_STATUS request's send. The reboot is queued from the reply that carries it, so this
 -- has to cover one round trip and one queue pass.
 local DISARMED_EVIDENCE_SECONDS = 2
+
+-- A step's release: how long behind the end of the writes it goes out, how long until it is tried again, and how long in all.
+-- The first is for the flight controller, which has to have taken what was written before it is let go.
+local RELEASE_DELAY_SECONDS = 0.5
+local RELEASE_PACE_SECONDS = 1
+local RELEASE_TIMEOUT_SECONDS = 20
+local RELEASE_CLIENT = "save-release"
 
 -- The two runtimes are in memory for as long as there is a link and are taken from there: compiling their sources once
 -- more, about 130 kB, only to be handed the same tables was most of the pass that starts a save.
@@ -274,7 +289,7 @@ end
 -- run must not drive the later one: it would advance its steps, mark it saved, or send its EEPROM
 -- write -- after a failed save, the restart's run would store the very values it is meant to drop.
 local function isCurrent(run, msg)
-  if S.run ~= run or run.result ~= nil or msg == nil or run.waitsFor ~= msg or run.phase == PHASE.RELOAD then return false end
+  if S.run ~= run or run.result ~= nil or run.verdict ~= nil or msg == nil or run.waitsFor ~= msg or run.phase == PHASE.RELOAD then return false end
   -- The dashboard's first MSP turn can run before wakeup() after a long pause.
   -- Modes already had a hard silence bound at the send and reply boundaries.
   if run.desc.strictStepDeadline and (run.phase == PHASE.WRITE or run.phase == PHASE.COMMIT)
@@ -318,9 +333,9 @@ end
 -- The message is noted after it is queued: stopped in between, the handler before it is still the one the run
 -- waits for and queues it again, and this one is not sent (whileCurrent). The first step has no handler before it:
 -- the run then waits for nothing and ends as not saved.
-local function queueMessage(queue, run, msg)
+local function queueMessage(queue, run, msg, inFront)
   msg.sendIf = msg.sendIf or whileCurrent(run)
-  queue:add(msg)
+  queue:add(msg, inFront)
   run.waitsFor = msg
 end
 
@@ -336,7 +351,7 @@ end
 -- and the settings that take effect at boot are then not in effect. Such an outcome stands like a
 -- failure, so that it cannot pass for a finished restart by clearing itself.
 local function clearsItself(result)
-  if type(result) ~= "table" or result.status ~= "done" then return false end
+  if type(result) ~= "table" or result.status ~= "done" or result.stillBlocked then return false end
   -- A restart after a failed save reports that nothing was saved; it stands until it is read.
   if result.restart == true then return false end
   -- The model settings could have been skipped even though the FC save succeeded.
@@ -381,6 +396,16 @@ end
 local settle
 local function finish(status, extra)
   if not S.run or S.run.result then return end
+  -- Something of this run has to be taken back first (driveRelease). What it has come to is kept, and the first word counts.
+  if S.run.release then
+    if not S.run.verdict then
+      S.run.releaseAt, S.run.releaseBy = nowSeconds() + RELEASE_DELAY_SECONDS, nowSeconds() + RELEASE_TIMEOUT_SECONDS
+      S.run.verdict = { status = status, extra = extra }
+      logf("debug", "release owed before the end page=%s status=%s", tostring(S.run.desc.pageId), tostring(status))
+    end
+    S.run.waitsFor = nil
+    return
+  end
   -- A run whose screen went away before it could be dismissed (dismissWhenStored) ends as a
   -- dismissed one, a failure before the EEPROM commit included: it is held for its page.
   if S.run.dismissRequested == true then S.run.dismissed = true end
@@ -471,6 +496,53 @@ local function fail(step)
   finish("failed", { step = step })
 end
 
+--- Take back what a step has asked for (`release`), and end the run as it would have ended before. One attempt at a time, and
+-- each is judged by what the flight controller says afterwards, not by its answer.
+local function driveRelease(now)
+  local run = S.run
+  local release, verdict = run.release, run.verdict
+  if release and (release.kept or now >= run.releaseBy) then
+    logf("warn", "%s page=%s", release.kept and "not released" or "release not confirmed", tostring(run.desc.pageId))
+    verdict.extra = verdict.extra or {}
+    verdict.extra.stillBlocked = true
+    run.release, release = nil, nil
+  end
+  if not release then return finish(verdict.status, verdict.extra) end
+  local queue = getQueue()
+  if not queue then return end
+  local waits = run.waitsFor
+  -- Its handler was stopped each time it was called, and is not called again.
+  if waits and type(queue.holds) == "function" and not queue:holds(waits) then run.waitsFor, waits = nil, nil end
+  if waits or now < run.releaseAt then return end
+
+  local function mine(msg) return S.run == run and run.release ~= nil and run.waitsFor == msg end
+  local function again(msg)
+    if not mine(msg) then return end
+    run.releaseAt = nowSeconds() + RELEASE_PACE_SECONDS
+    run.waitsFor = nil
+  end
+  local function look(msg)
+    if not mine(msg) then return end
+    local check = release.check
+    local question = { command = check.command, payload = {}, client = RELEASE_CLIENT, forLink = run.link, maxRetries = 0,
+      simulatorResponse = check.simulatorResponse, sendIf = mine, errorHandler = again,
+      processReply = function(given, buf)
+        if not mine(given) then return end
+        if check.holds(buf) ~= true then return again(given) end
+        logf("debug", "released page=%s", tostring(run.desc.pageId))
+        run.release = nil -- from here on the next pass ends the run
+      end }
+    queue:add(question)
+    run.waitsFor = question
+  end
+  logf("trace", "release page=%s command=%s", tostring(run.desc.pageId), tostring(release.command))
+  local message = { command = release.command, payload = release.payload, isWrite = true, client = RELEASE_CLIENT, forLink = run.link,
+    maxRetries = 0, sendIf = mine,
+    processReply = look, errorHandler = look }
+  queue:add(message)
+  run.waitsFor = message
+end
+
 --- Drop the queued messages of a run that ended on a backstop (timedOut). Housekeeping, not the
 -- guarantee: what keeps such a message off the board is its sendIf (whileCurrent). Kept owed in the
 -- shared state until a clear has run through, so a drop an instruction-limit stop interrupted (the
@@ -497,9 +569,10 @@ local function timedOut(phase)
   -- The backstop can end a write step before the queue has given its message up. A write that was
   -- already sent then counts as reached here, because its own give-up will find no current run.
   local msg = S.run.waitsFor
-  if S.run.phase == PHASE.WRITE and msg and msg.isWrite and wentOut(msg) then
+  if S.run.phase == PHASE.WRITE and msg and msg.isWrite and not msg.releases and wentOut(msg) then
     S.run.sentAny = true
   end
+  if msg and msg.releases and not msg.triedBefore and not wentOut(msg) then S.run.release = nil end
   -- The same for the commit: one that went out may have been stored, and the notice says so (see its errorHandler). Only
   -- the commit itself: stopped between entering its phase and queueing it, the run still waits for the last write.
   local commitSent = (S.run.phase == PHASE.COMMIT and msg and EepromApi and msg.command == EepromApi.command
@@ -1016,7 +1089,10 @@ end
 -- Behind the answer to another question nothing older comes any more (Runtime.nextMarker).
 local function askMarker(run, step, onward, try)
   local queue = getQueue()
-  if not queue or try > MspRuntime.MARKER_COUNT then return fail(step.label or tostring(step.command)) end
+  if not queue or try > MspRuntime.MARKER_COUNT then
+    return finish("failed", { step = step.label or tostring(step.command),
+      reason = step.check and step.check.within and "fc_unanswered" or nil })
+  end
   local function answered(msg) if isCurrent(run, msg) then onward() end end
   queueMessage(queue, run, {
     command = MspRuntime.nextMarker(),
@@ -1031,28 +1107,43 @@ local function askMarker(run, step, onward, try)
       if not isCurrent(run, msg) then return end
       if reason == "refused" or (reason == "max_retries" and msg.buf) then return answered(msg) end
       if reason == "max_retries" then return askMarker(run, step, onward, try + 1) end
-      fail(step.label or tostring(step.command))
+      finish("failed", { step = step.label or tostring(step.command),
+        reason = reason == "withheld" and lateIdentity(run) and "read_required" or nil })
     end,
   })
 end
 
-local queueWrite
+-- A further answer to an earlier write of this command can still come: cleared up first, then `onward`. True where it is.
+local function clearsUp(run, index, step, onward)
+  local link = MspRuntime.getState().link
+  local repeated = link and link.repeatedWrites
+  -- A write that is read back proves itself.
+  if not repeated or not repeated[step.command] or step.readCommand then return false end
+  logf("debug", "write waits for an earlier answer page=%s step=%d", tostring(run.desc.pageId), index)
+  askMarker(run, step, function()
+    repeated[step.command] = nil
+    onward()
+  end, 1)
+  return true
+end
+
+local queueWrite, queueCheck
+-- The answer a step rests on (`within`) did not come in time, or was too old when its write could go out: asked anew, twice
+-- at most for each step.
+local function askAnew(run, index, step, payload, queue, why)
+  run.staleAnswers = (run.staleAnswers or 0) + 1
+  logf("debug", "check %s page=%s step=%d", why, tostring(run.desc.pageId), index)
+  if run.staleAnswers <= 2 then return queueCheck(run, index, step, payload, queue) end
+  finish("failed", { step = step.label or tostring(step.command), check = "unanswered", reason = "fc_unanswered" })
+end
+
 queueWrite = function(run, index, step, payload)
   local queue = getQueue()
   if not queue then
     fail(step.label or tostring(step.command))
     return
   end
-  local link = MspRuntime.getState().link
-  local repeated = link and link.repeatedWrites
-  -- A write that is read back proves itself.
-  if repeated and repeated[step.command] and not step.readCommand then
-    logf("debug", "write waits for an earlier answer page=%s step=%d", tostring(run.desc.pageId), index)
-    return askMarker(run, step, function()
-      repeated[step.command] = nil
-      queueWrite(run, index, step, payload)
-    end, 1)
-  end
+  if clearsUp(run, index, step, function() queueWrite(run, index, step, payload) end) then return end
   local profile = step.profileCheck or (index == 1 and run.desc.profileCheck or nil)
   local msg = {
     command = step.command,
@@ -1060,6 +1151,8 @@ queueWrite = function(run, index, step, payload)
     isWrite = true,
     client = run.client,
     forLink = run.link,
+    releases = step.release ~= nil or nil,
+    triedBefore = step.tries ~= nil or nil,
     -- Checked and verified writes are sent once. A lost reply says nothing about whether the board
     -- took the values, and a retry could write into another profile. Verified records can establish
     -- that the values were taken by reading them back.
@@ -1073,12 +1166,13 @@ queueWrite = function(run, index, step, payload)
       if not S.run.sentAny then
         logf("trace", "first write acknowledged page=%s step=%d", tostring(S.run.desc.pageId), index)
       end
-      S.run.sentAny = true
+      S.run.sentAny = S.run.sentAny or step.release == nil
       verifyWrite(run, index, step, payload, profile)
     end,
     errorHandler = function(given, reason)
       if wentOut(given) then noteRepeated(step.command) end
       if not isCurrent(run, given) then return end
+      if not wentOut(given) and step.release and not step.tries then run.release = nil end -- never sent, so there is nothing to take back
       if given.profileChanged then
         finish("failed", { reason = "profile_changed" })
         return
@@ -1088,7 +1182,7 @@ queueWrite = function(run, index, step, payload)
       if reason == "max_retries" and (given.buf ~= nil or (step.readCommand and wentOut(given))) then
         logf("debug", "write given up, checking the save result page=%s step=%d",
           tostring(S.run.desc.pageId), index)
-        S.run.sentAny = true
+        S.run.sentAny = S.run.sentAny or step.release == nil
         verifyWrite(run, index, step, payload, profile, given.buf == nil)
         return
       end
@@ -1100,10 +1194,16 @@ queueWrite = function(run, index, step, payload)
       if reason ~= "refused" and wentOut(given) then
         logf("debug", "write unanswered after it was sent page=%s step=%d reason=%s",
           tostring(S.run.desc.pageId), index, tostring(reason))
-        S.run.sentAny = true
+        S.run.sentAny = S.run.sentAny or step.release == nil
+        if reason == "max_retries" and step.check and step.check.again and (step.tries or 0) < 3 then
+          step.tries = (step.tries or 0) + 1
+          return queueCheck(run, index, step, payload, queue)
+        end
       end
       if reason == "withheld" and lateIdentity(run) then
         finish("failed", { step = step.label or tostring(step.command), reason = "read_required" })
+      elseif given.tooOld then
+        askAnew(run, index, step, payload, queue, "too old for its write")
       else
         fail(step.label or tostring(step.command))
       end
@@ -1126,13 +1226,36 @@ queueWrite = function(run, index, step, payload)
       return true
     end
   end
-  queueMessage(queue, run, msg)
+  if step.check and step.check.within then
+    local current, askedAt = whileCurrent(run), run.checkedAt
+    msg.sendIf = function(given)
+      if not current(given) then return false end
+      given.tooOld = askedAt == nil or nowSeconds() - askedAt > step.check.within
+      return not given.tooOld
+    end
+  end
+  -- Before it is handed over: from here on it may be out.
+  if step.release then run.release = step.release end
+  -- One that has to follow its check at once goes before what was queued meanwhile.
+  queueMessage(queue, run, msg, step.check ~= nil and step.check.within ~= nil)
 end
 
 --- The read a step's `check` asks for, and its write only when the answer holds.
-local function queueCheck(run, index, step, payload, queue)
+-- With `within`, the answer has to be the one to this very question, or it says nothing of now: an earlier one, of whoever
+-- asked, is told from it by its command alone. So a marker goes first, behind which nothing older can come, the question
+-- is sent once, and one that gets no answer in time is asked anew, with a marker of its own, twice at most.
+queueCheck = function(run, index, step, payload, queue, marked)
   local check = step.check
   local label = step.label or tostring(step.command)
+  if type(check) == "table" and check.within and not marked then
+    return askMarker(run, step, function()
+      local link = MspRuntime.getState().link
+      if link and link.repeatedWrites then link.repeatedWrites[step.command] = nil end
+      queueCheck(run, index, step, payload, queue, true)
+    end, 1)
+  end
+  -- Before the question and not behind it where the write has to follow the answer at once.
+  if type(check) == "table" and (check.within or check.again) and clearsUp(run, index, step, function() queueCheck(run, index, step, payload, queue) end) then return end
   -- A check that cannot be asked fails closed: the write it guards is not sent unchecked.
   if type(check) ~= "table" or check.command == nil or type(check.holds) ~= "function" then
     logf("warn", "check malformed page=%s step=%d", tostring(run.desc.pageId), index)
@@ -1147,12 +1270,19 @@ local function queueCheck(run, index, step, payload, queue)
     simulatorResponse = check.simulatorResponse,
     client = run.client,
     forLink = run.link,
+    fresh = check.within ~= nil or nil,
+    maxRetries = check.within and 0 or nil,
     processReply = function(msg, buf)
       if not isCurrent(run, msg) then return end
       local ok, holds = pcall(check.holds, buf)
       if not ok and isCpuLimitError(holds) then error(holds, 0) end
+      -- No time noted: the pass was stopped right behind the send.
+      if ok and holds == true and check.within and (not msg.__sentAt or nowSeconds() - msg.__sentAt > check.within) then
+        return askAnew(run, index, step, payload, queue, "answered too late")
+      end
       if ok and holds == true then
         logf("trace", "check held page=%s step=%d", tostring(run.desc.pageId), index)
+        run.checkedAt = msg.__sentAt
         queueWrite(run, index, step, payload)
         return
       end
@@ -1164,12 +1294,13 @@ local function queueCheck(run, index, step, payload, queue)
     end,
     errorHandler = function(msg, reason)
       if not isCurrent(run, msg) then return end
+      if check.within and reason == "max_retries" then return askAnew(run, index, step, payload, queue, "unanswered") end
       logf("warn", "check unanswered page=%s step=%d reason=%s", tostring(run.desc.pageId), index,
         tostring(reason))
       finish("failed", { step = label, check = "unanswered",
         reason = reason == "withheld" and lateIdentity(run) and "read_required" or nil })
     end,
-  })
+  }, check.within ~= nil)
 end
 
 -- `payload` is given for the first step only: start() resolves it before the run exists.
@@ -1202,7 +1333,7 @@ queueStep = function(index, payload)
     end
   end
 
-  S.run.stepIndex = index
+  S.run.stepIndex, S.run.staleAnswers = index, nil
   if index > 1 then enter(PHASE.WRITE) end
   local run = S.run
   if step.check ~= nil then
@@ -1369,7 +1500,9 @@ function M.start(desc, mode, evidence, waited)
       return false, "descriptor"
     end
     for _, step in ipairs(desc.steps) do
-      if step.command == EepromApi.command or step.command == RebootApi.writeCommand then
+      local back = step.release and step.release.command
+      if step.command == EepromApi.command or step.command == RebootApi.writeCommand
+          or back and (back == EepromApi.command or back == RebootApi.writeCommand) then
         return false, "descriptor"
       end
     end
@@ -1694,6 +1827,7 @@ function M.wakeup()
   -- reboot, on a board that had already come back.
   ensureDeps()
   local now = nowSeconds()
+  if S.run.verdict then return driveRelease(now) end
 
   if S.run.phase == PHASE.PROBE then
     if now > S.run.probeDeadline then
@@ -1771,6 +1905,19 @@ function M.wakeup()
   end
 end
 
+--- Has a step of the save set something that is still to be taken back? The closing tool stays for it (ui/home.lua).
+function M.owesRelease()
+  return S.run ~= nil and S.run.result == nil and S.run.release ~= nil
+end
+
+--- End a save that takes too long for a closing tool. What it has set is taken back all the same.
+function M.cutShort()
+  if M.owesRelease() and not S.run.verdict then
+    logf("warn", "cut short by the closing tool page=%s", tostring(S.run.desc.pageId))
+    finish("failed")
+  end
+end
+
 function M.isActive()
   return S.outcome ~= nil or (S.run ~= nil and S.run.result == nil)
 end
@@ -1807,7 +1954,8 @@ function M.blocksNavigation()
 end
 
 function M.isDismissible()
-  return S.run ~= nil and not S.run.background and not S.run.result and S.run.saved == true and S.run.dismissed ~= true
+  -- Not while something is still to be taken back: what that comes to has to be told.
+  return S.run ~= nil and not S.run.background and not S.run.result and not S.run.release and S.run.saved == true and S.run.dismissed ~= true
 end
 
 function M.dismiss()
@@ -1816,7 +1964,7 @@ function M.dismiss()
     changed()
     return true
   end
-  if not S.run or S.run.background or S.run.result or S.run.saved ~= true then return false end
+  if not S.run or S.run.background or S.run.result or S.run.release or S.run.saved ~= true then return false end
   S.run.dismissed = true
   changed()
   return true

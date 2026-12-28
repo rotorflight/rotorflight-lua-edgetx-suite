@@ -263,7 +263,7 @@ group("d", function()
   check(endedCount > 0, "d run-end reason scan finds tokens", endedCount)
   check(#ended == 0, "d every run-end reason has a sentence", table.concat(ended, ", "))
   if reasons then
-    local explicit = { busy = true, armed = true, payload = true, invalid_payload = true, fc_unanswered = true,
+    local explicit = { busy = true, armed = true, arming_block = true, payload = true, invalid_payload = true, fc_unanswered = true,
       other_board = true, profile_changed = true, read_required = true, cancelled = true, page_changed = true, armed_unknown = true, loaded_data_missing = true, read_failed = true,
       write_unconfirmed = true, write_refused = true, write_not_sent = true }
     for token, marker in pairs(mappings) do
@@ -300,7 +300,7 @@ end)
 group("e", function()
   for _, lang in ipairs({ "en", "de" }) do
     local locale = assert(load(readSource("src/rfsuite/i18n/" .. lang .. ".lua")))()
-    for _, key in ipairs({ "busy", "payload", "unknown", "fc_unanswered", "other_board" }) do
+    for _, key in ipairs({ "busy", "arming_block", "payload", "unknown", "fc_unanswered", "other_board" }) do
       local value = locale.app.save_reason and locale.app.save_reason[key]
       check(type(value) == "string" and value ~= "", "e " .. lang .. " save_reason." .. key)
     end

@@ -170,6 +170,13 @@ local function newWorld(withoutId, configure)
     for i, b in ipairs(data) do bytes[i] = b end
     w.log[#w.log + 1] = { at = w.cycle, board = w.board, cmd = cmd, bytes = bytes }
     if cmd == UID then return w.board == "B" and uidB or uid end
+    -- The block against arming (MSP_SET_ARMING_DISABLED) stands in MSP_STATUS.
+    if cmd == 99 then w.blocked = data[1] == 1 end
+    if cmd == 101 and w.blocked then
+      local status = { table.unpack(FC.replies[101]) }
+      status[20] = status[20] | 1
+      return status
+    end
     local record = records[w.board]
     if readForWrite[cmd] then record[readForWrite[cmd]] = bytes end
     -- The reply has one byte in front. `w.keeps[81]`: acknowledged, and not taken.
