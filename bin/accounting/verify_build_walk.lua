@@ -66,17 +66,23 @@ local function making(lines) return function() lvgl.build(screen(lines)) end end
 check(count(making(400)) > 100 * count(making(1)) / 2, "a tree built in the pass is paid for by its size")
 
 -- A tree the walk cannot take raises in the call, as it did, and the count goes on behind it.
-local broken = setmetatable({}, { __pairs = function() error("no pairs") end })
 local caught, message
 local function failing(behind)
   return function()
-    caught, message = pcall(lvgl.build, { broken })
+    caught, message = pcall(lvgl.build, nil)
     for _ = 1, behind do end
   end
 end
 local bare = count(failing(0))
 check(count(failing(LOOP)) - bare == LOOP, "work behind a build that raised is counted to the instruction")
-check(caught == false and string.find(tostring(message), "no pairs", 1, true) ~= nil, "the error reaches the caller")
+check(caught == false and message ~= nil, "the error reaches the caller")
+
+-- The walk runs no Lua of a table's own, which it would hide from the count: a radio goes through it raw.
+local asked = 0
+local own = setmetatable({ color = function() end }, { __pairs = function(t) asked = asked + 1 return next, t, nil end })
+lvgl.clear()
+lvgl.build({ own })
+check(asked == 0 and #Stubs.lvgl.refs == 1, "a table's own __pairs is not called, and its functions are collected")
 
 -- Outside a count nothing is left behind, and a hook of another kind comes back as it was.
 lvgl.build(small)
@@ -88,5 +94,6 @@ local hook, mask, every = debug.gethook()
 debug.sethook()
 check(hook == other and mask == "" and every == 1000, "a hook that was set is set again, with its interval")
 
+Stubs.releaseCard()
 print(failures == 0 and "PASS" or "FAILED: " .. failures)
 os.exit(failures == 0 and 0 or 1)

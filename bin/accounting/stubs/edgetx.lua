@@ -307,8 +307,10 @@ Stubs.lvgl = {
   refs = {},
 }
 
+-- It goes through the tables with `next`, as the radio does (lua_next): no metamethod of a table runs, so
+-- there is no Lua of the suite in this walk that a count would miss.
 local function collectRefs(node, refs)
-  for _, v in pairs(node) do
+  for _, v in next, node do
     if type(v) == "function" then
       refs[#refs + 1] = v
     elseif type(v) == "table" then
