@@ -115,6 +115,12 @@ local function newWorld()
   FC.dynamicReply = function(cmd, data)
     w.log[#w.log + 1] = cmd
     if cmd == w.restartsOn then w.silentUntil = w.cycle + 30 end
+    if cmd == 99 then w.blocked = data[1] == 1 end -- the block against arming, told by MSP_STATUS
+    if cmd == 101 and w.blocked then
+      local status = { table.unpack(FC.replies[101]) }
+      status[20] = status[20] | 1
+      return status
+    end
     if cmd == SET_FAILSAFE then
       w.failsafe[data[1] + 1] = { data[2], data[3], data[4] }
     elseif cmd == READ_FAILSAFE then
