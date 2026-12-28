@@ -1,0 +1,1 @@
+- **The dashboard says when the detected cell count is unclear, and asks to check the battery settings (`widgets/dashboard/cells_notice`)** (#1442)

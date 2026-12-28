@@ -36,7 +36,10 @@ gets a message instead of the settings.
   those firmware generations. The page builds the list from the reported API version for that
   reason: the board stores whatever number it is sent, so offering an entry the board does not
   have would select a different protocol than the one named. *GOOSKY* stands behind *RECORD*
-  rather than in front of it, so it moves no other number.
+  rather than in front of it, so it moves no other number. The version is the one of the flight
+  controller the page was read from: the list and the settings above stay the same while the link
+  is away for a moment and a change on the page is not saved yet. *Detect wiring* needs the link
+  and goes with it.
 - **A flight controller that reports MSP API 12.10 but predates the Goosky protocol has no
   entry at that number.** It stores the value and then reads no ESC telemetry at all. If the
   readings stop after selecting *GOOSKY*, select *BLHELI32* instead.

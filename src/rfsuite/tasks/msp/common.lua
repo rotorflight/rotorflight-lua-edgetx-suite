@@ -57,6 +57,16 @@ local function new(protocol)
   -- Replies of ours that broke off: a continuation chunk out of sequence while one was being
   -- assembled. Stale chunks of a reply already abandoned do not count (mspStarted is false).
   local mspRxBreaks = 0
+  -- [command] = when a reply to it was dropped because nothing waited for it any more. It still says that the
+  -- flight controller answers. Nil until there is one, and again on a new link.
+  local mspLateReplyAt = nil
+  -- [command] = when the radio had taken a write of it whole. Nil until there is one, and again on a new link.
+  local mspWrittenAt = nil
+  local mspTxWrite = nil -- the command in mspTxBuf, where it is a write
+  -- The sequence the next chunk of that write carries if the radio has taken all before it, else nil. An instruction-limit stop
+  -- in front of a send leaves a number out, and maybe the chunk, so that none goes out twice: the flight controller
+  -- drops such a write, and it is not noted.
+  local mspTxSeq = 0
   local mspTxBuf = {}
   -- Bytes of the complete request in mspTxBuf, 0 while there is none. Set last: an instruction-limit
   -- stop inside mspSendRequest leaves a part of a request, and that part is never sent.
@@ -123,6 +133,9 @@ local function new(protocol)
     -- chunk into a lost message just the same.
     local chunkSeq = mspSeq
 
+    -- Not the empty chunk that follows where a stop came between the last send and the reset below.
+    local whole = chunkSeq == mspTxSeq and chunkIdx <= mspTxLen
+
     local payload = {}
     payload[1] = buildStatusByte(mspTxIdx == 1)
 
@@ -147,9 +160,15 @@ local function new(protocol)
       mspTxLen = 0
       clearArray(mspTxBuf)
       mspTxIdx = 1
+      if whole and mspTxWrite then
+        mspWrittenAt = mspWrittenAt or {}
+        mspWrittenAt[mspTxWrite] = nowSeconds()
+      end
       return false
     end
 
+    -- Once there is a gap it stays one, also where the sequence comes round.
+    mspTxSeq = whole and mspSeq or nil
     return true
   end
 
@@ -195,6 +214,7 @@ local function new(protocol)
 
     mspTxIdx = 1
     mspLastReq = cmd
+    mspTxWrite, mspTxSeq = isWrite and cmd or nil, mspSeq
     mspTxLen = n + payloadSize
     return true
   end
@@ -244,6 +264,10 @@ local function new(protocol)
         mspRemoteSeq = seq
       else
         mspStarted = false
+        if not mspRxError then
+          mspLateReplyAt = mspLateReplyAt or {}
+          mspLateReplyAt[mspRxReq] = nowSeconds()
+        end
         return nil
       end
     elseif not mspStarted then
@@ -366,12 +390,23 @@ local function new(protocol)
     -- 3 asks for the compact framing, anything else is MSPv2.
     setProtocolVersion = function(v)
       mspVersion = (tonumber(v) == 3) and 3 or 2
+      -- The runtime sets it for every link that is lost or refused, and again as a new one has said its version:
+      -- what was late before says nothing here.
+      mspLateReplyAt, mspWrittenAt = nil, nil
     end,
     getProtocolVersion = function()
       return mspVersion
     end,
     rxBreaks = function()
       return mspRxBreaks
+    end,
+    -- When a reply to this command was last dropped because it came too late on this link, nil for never.
+    lateReplyAt = function(cmd)
+      return mspLateReplyAt and mspLateReplyAt[cmd]
+    end,
+    -- When the last write of this command had gone to the radio whole, nil for never on this link.
+    writtenAt = function(cmd)
+      return mspWrittenAt and mspWrittenAt[cmd]
     end,
   }
 end

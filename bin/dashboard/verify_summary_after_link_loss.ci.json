@@ -1,0 +1,8 @@
+{
+  "id": "summary-after-link-loss",
+  "name": "Flight summary after a link loss in flight",
+  "commands": [
+    "lua5.3 bin/dashboard/verify_summary_after_link_loss.lua"
+  ],
+  "step": "Check that a flight with a link loss ends on its summary, and that a new connection starts afresh"
+}

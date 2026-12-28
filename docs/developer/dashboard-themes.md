@@ -172,8 +172,20 @@ The three inflight conditions, any one of which is enough:
 Once any of them has been true, a latch is set and the phase stays `inflight` for the rest of
 the armed session — a governor dropping out or the throttle coming back through the threshold
 in autorotation does not send the screen back to `armed`. The latch is cleared on the next
-arm edge, and on the flight controller reconnect edge; the disarm hands it to the postflight
-phase, which is what makes a landing produce a summary screen and a bench arm not produce one.
+arm edge, and on the edge of a new flight controller connection; the disarm hands it to the
+postflight phase, which is what makes a landing produce a summary screen and a bench arm not produce
+one.
+
+**A flight that goes on over a lost link keeps the latch.** The flight controller is asked who it
+is only once the model is disarmed, so after a loss in flight the reconnect edge comes with the
+landing. Where the link came back with the model still armed and the flight controller's id had been
+read before the loss (`MspRuntime.flightWentOn()`), that edge does not reset the session: the summary,
+the theme and the battery pick stay those of the flight that has just ended. Without an id from before
+the loss there is nothing to compare, and the landing starts the session afresh. The version is read
+before the id; a load of the summary's module that falls due between the two waits for the id. An id of
+another flight controller, or a read that ends without one, starts the session afresh then. A link that
+goes while the id is still owed leaves the summary standing, as after any flight; whatever connects next
+is a new session.
 
 **The postflight module waits for the disarm's event tasks, up to three seconds.** The disarm
 starts the `ondisarm` tasks (`tasks/events/ondisarm/manifest.lua`: the flight record, the flight
@@ -620,8 +632,8 @@ ending at 100 has nowhere to draw that.
 Not a sensor. It is `1` while the main pack is gone and the flight controller is still
 answering, and `0` otherwise: the pack reads as gone rather than merely low (1.0 V or less; 2.0 V
 per cell or less once the pack has read 3.0 V per cell with the same cell count in this
-connection; or a fall at idle current that has been confirmed -- an unplugged pack whose reading
-follows the speed controller's capacitors down. While such a fall is still being judged -- at
+connection, and once more where a reading between the two comes within two seconds after a gap of two
+seconds or more; or a fall at idle current that has been confirmed -- an unplugged pack whose reading follows the speed controller's capacitors down. While such a fall is still being judged -- at
 least the first second or two, longer for a slow fall -- it stays `0`), it had read a real voltage earlier in
 this connection, and a BEC voltage is there beside it. It is the test
 `lib/audio.lua` makes for its *Main power lost* announcement, decided in one place
@@ -748,8 +760,10 @@ the first out for itself will not agree with the announcement that speaks it:
 
 | Field | What it says |
 | --- | --- |
-| `state.mainPowerLost` | The main pack is gone while the flight controller is still answering — it reads as gone rather than merely low (1.0 V or less; 2.0 V per cell or less once the pack has read 3.0 V per cell with the same cell count; or a confirmed fall at idle current, `false` while the fall is still being judged), it had read a real voltage earlier in this connection, and a BEC voltage is there beside it. It is the test `lib/audio.lua` makes for its *Main power lost* announcement, decided in one place (`Audio.mainPowerLost`) and published here; it does **not** depend on that announcement being switched on. A theme drawing it would show the voltage slot as running on the reserve and the fuel reading as unknown, because neither is being measured any more. It is refreshed on the telemetry cadence, so like every other reading it stands still on a post-flight screen whose link is gone. |
-| `state.packNotFull` | The pack plugged in was not full: `true` when its voltage per cell was below the flight controller's *Full cell voltage* less the *Margin* of the *Pack Not Full* announcement, `false` once it was judged full, `nil` until it has been judged -- which waits for the connect chain to finish and for a pack voltage, a cell count and the battery configuration read over MSP, so it arrives after the first fuel reading. Judged once per connection and kept for the rest of it, so a pack running down in flight does not turn it `true`; judged again after a reconnect. It is the verdict `lib/audio.lua` speaks for that announcement, decided in one place (`Audio.packNotFull`) and published here on the telemetry cadence; it does **not** depend on that announcement being switched on. Read it with `== true`: `nil` and `false` both mean "nothing to say". Urban, Grid and Deck draw their fuel gauge orange instead of green while it is `true`. |
+| `state.mainPowerLost` | The main pack is gone while the flight controller is still answering — it reads as gone rather than merely low (1.0 V or less; 2.0 V per cell or less once the pack has read 3.0 V per cell with the same cell count, and once more where a reading between the two comes within two seconds after a gap of two seconds or more; or a confirmed fall at idle current, `false` while the fall is still being judged), it had read a real voltage earlier in this connection, and a BEC voltage is there beside it. It is the test `lib/audio.lua` makes for its *Main power lost* announcement, decided in one place (`Audio.mainPowerLost`) and published here; it does **not** depend on that announcement being switched on. A theme drawing it would show the voltage slot as running on the reserve and the fuel reading as unknown, because neither is being measured any more. It is refreshed on the telemetry cadence, so like every other reading it stands still on a post-flight screen whose link is gone. |
+| `state.packNotFull` | The pack plugged in was not full: `true` when its voltage per cell was below the flight controller's *Full cell voltage* less the *Margin* of the *Pack Not Full* announcement, `false` once it was judged full, `nil` until it has been judged -- which waits for the connect chain to finish and for a pack voltage, a cell count and the battery configuration read over MSP, so it arrives after the first fuel reading. A cell count estimated from the pack voltage is not enough: the verdict waits for the flight controller's, and stays `nil` where the flight controller reports one cell for a pack of more, and for a connection on which the model was armed first (`session.armedOnLink`), a link that comes back in flight included. Judged once per connection and kept for the rest of it, so a pack running down in flight does not turn it `true`; judged again after a reconnect. It is the verdict `lib/audio.lua` speaks for that announcement, decided in one place (`Audio.packNotFull`) and published here on the telemetry cadence; it does **not** depend on that announcement being switched on. Read it with `== true`: `nil` and `false` both mean "nothing to say". Urban, Grid and Deck draw their fuel gauge orange instead of green while it is `true`. |
+| `state.cellsUnclear` | The cell count the flight controller detected is in doubt. While it is `true` the widget lays the line *Cell count unclear, please check the battery settings* over the lower edge of the zone (`widgets/dashboard/cells_notice.lua`), except in full screen and where the text does not fit. The rule is in `lib/pack_cells.lua` (`unclear`, `unclearNow`): taken once per connection with the verdict above, over with the first arm. A theme needs to do nothing for it. |
+| `state.cellsCounted` | The cell count the pilot is told for a moment after a pack has been plugged in: a table with `cells` and `estimated`, or `nil`. While it is there the widget lays *6S detected* or *about 14S, estimated* over the lower edge of the zone (`widgets/dashboard/cells_notice.lua`), except in full screen and where the text does not fit. The rule is in `lib/pack_cells.lua` (`countNow`): only with *Cell count* 0, once per pack and connection, once the count has been read for two seconds (a cell count sensor that is silent for up to two seconds in between does not start them again), not while the model is armed, an estimate only once the flight controller has answered one cell for a pack estimated about the same, and `nil` while `state.cellsUnclear` is due. A theme needs to do nothing for it; the count itself is `state.batteryCellCount`. |
 | `state.alerts` | The levels of the announcements under *Settings* → *Audio* → *Events*, one entry per alert, resolved the way the alert itself resolves them — the connected model's own ESC temperature levels where it has them, a pair entered the wrong way round put in order — so a theme colouring the same reading agrees with the voice. `lq`, `rssi`, `trss`, `rsnr`, `tsnr`, `tpwr`, `escTemp`, `mcuTemp` and `escLoad` are each `{ on, warn, critical }`; `skipped` is `{ on, count, window }`, the telemetry dropouts alert. Units are the alert's own: percent for the link entries — the link quality, the headroom over the air rate's sensitivity floor (`rssi`, `trss`), the position between its two SNR thresholds (`rsnr`, `tsnr`) and the share of the TX power maximum (`tpwr`, where higher is worse) — degrees Celsius for the temperatures and percent of the ESC's current limit for `escLoad`. `tpwr` also carries `max`, the maximum in mW its shares are of: the pilot's *Maximum (mW)* where *Own Maximum* is on, otherwise the module's Max Power where the TX power alert (which reads it only while it is on) had read it when the theme was loaded, and *Maximum (mW)* otherwise — a read that finishes later is taken at the next load. `on` is the alert's own switch; whether a theme colours a reading whose alert is off is the theme's choice. Resolved when the theme is loaded — saving the announcement settings reloads it, as saving the theme's own settings does — so a box may read it in a threshold's limit; read-only, a fresh table per load, nothing per frame. An alert the suite does not have is absent rather than a placeholder. Urban's link bars read it, and so does the Default theme's link quality box where its *Colour at alert levels* is on. |
 | `state.eventLog` | What changed on the craft and when: the last thirty transitions, oldest first, each `{ kind, value, text, level, time }`. `kind` is `"armed"`, `"disarmed"`, `"connected"`, `"disconnected"`, `"governor"` or `"esc"`; `value` is the governor state index for `"governor"`; `text` is the speed controller's own verdict for `"esc"`, already in the package's language, and nil otherwise, so the theme names every other kind in its own words; `level` is 1 information, 2 warning, 3 error (the speed controller's levels, which `"esc"` carries and a disconnect takes as 2); `time` is the radio's clock as `HH:MM:SS`, empty on a radio without one. A connection's first governor state is its starting point and is not an entry; its speed controller's first verdict is. An `"esc"` entry exists only while the active theme declares `esc_status_live` — the history reads the verdict the snapshot already resolved and never the sensors. The table is never nil, is kept across connections, and changes only on a transition, so a closure reading the newest entries (`log[#log]`, `log[#log - 1]`, ...) reads a few fields per frame and allocates nothing. |
 
@@ -785,8 +799,8 @@ dashboard has read saved ones, which waits while the model is armed, the theme i
 | `state.flight` | The record of the current and the last flight with their highest and lowest values; see [Flight statistics](../reference/flight-statistics.md). |
 | `state.lastFlightSeconds` | How long the last flight was armed, in seconds. It is kept after the link is lost and goes back to 0 when a link comes up. |
 | `state.lastFlightEndingCells` | The cell count taken together with the landing voltage at the disarm; `nil` from the next arming on, and where no count was known. |
-| `state.hadArmedFlight` | `true` from the first arming on, until a flight controller connects again. |
-| `state.hadInflightFlight` | `true` once the model has reached the phase `inflight` since it was last armed; `false` again at the next arming, and when a flight controller connects again. |
+| `state.hadArmedFlight` | `true` from the first arming on, until a flight controller connects again. A flight that went on over a lost link keeps it, unless the flight controller's id was unknown before the loss, or the id read after the landing is another one or does not come. |
+| `state.hadInflightFlight` | `true` once the model has reached the phase `inflight` since it was last armed; `false` again at the next arming, and when a flight controller connects again. A flight that went on over a lost link keeps it, unless the flight controller's id was unknown before the loss, or the id read after the landing is another one or does not come. |
 | `state.dataflash` | The flight controller's log memory as last read, `nil` until then: `total` and `used` in bytes. |
 | `state.zoneW`, `state.zoneH` | The size of the widget's zone in pixels, for a function that is handed only `state`. |
 
@@ -1090,12 +1104,18 @@ The ESC current limit the model has on file, `state.escCurrentLimit` (nil withou
 of the render key too, so a box that takes its `max` from it is rebuilt when the limit arrives
 after the first build or the stored figure changes.
 
-The cell count is the one the flight controller reports in telemetry. Until that reads a count --
-it reads 0 for the moment after a pack is plugged in, until the board has detected the pack -- and
+The cell count is the one the flight controller reports in telemetry, unless no cell can have the voltage
+that count leaves: more than 4.5 V, or than *Max cell voltage* where that is higher. A count of the last
+pack is refused that way, such as 5 at 26.1 V, and so is the one cell the flight controller reports where no
+count fits: one cell is taken only from 3.0 V up to *Max cell voltage*, and up to 6 V the count in use stays. Where the count is refused, while it reads 0 -- as for the
+moment after a pack is plugged in, until the board has detected the pack -- and
 on a model without that sensor, the widget takes the cell count configured on the flight controller
 (*Setup* → *Power* → *Battery*), which is the count the board itself uses for any pack plugged in.
-Only where that is 0, which leaves the detection to the board, or has not been read yet, does it
-estimate the count from the pack voltage. An estimate cannot tell every pack apart: 42 V is a full
+Where that is 0, which leaves the detection to the board, it reads the count the board detected over
+MSP, and only until that is there, or where nothing has been read yet, does it estimate the count
+from the pack voltage. Where the sensor reports one cell for a pack of more it does not ask, since the board
+would answer the same: it takes the configured count, and with that at 0 one read before, or estimates. `state.batteryCellSource` says which it is: `"sensor"`, `"config"`, `"board"`
+or, for an estimate, `"voltage"`. An estimate cannot tell every pack apart: 42 V is a full
 10S pack and a 12S pack at 3.5 V per cell. A voltage below half a cell gives no estimate at all:
 it is no pack, not a 1S pack, so it never sets `state.batteryCellCount` and the bounds are not
 fitted to one cell. A count already held -- a pack that was detected and is then pulled -- is kept.
