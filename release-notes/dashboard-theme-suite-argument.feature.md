@@ -1,0 +1,5 @@
+- **A dashboard theme gets what it needs from the suite instead of loading the suite's files by their path (`widgets/dashboard/theme_api.lua`, `app/pages/settings/dashboard/theme_options.lua`)**:
+  - What it can rely on has a version of its own, `suite.contract`, and stands in `docs/developer/dashboard-themes.md`.
+  - Its files are told the theme's path and folder and can load each other through `suite`, the argument they are run with.
+  - It is told the colour scheme and the units the pilot has chosen (`state.scheme`, `state.units`).
+  - Its settings module loads and saves the theme's options, and draws the suite's rows and phase pages, through the context it is called with.

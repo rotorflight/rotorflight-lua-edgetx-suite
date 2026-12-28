@@ -17,6 +17,12 @@ local function check(name, condition)
   passed = passed + 1
 end
 
+-- A shipped theme comes in on the first ticks of a dashboard. The checks here are about the waiting screen of one that has it.
+local function withTheme(widget)
+  if widget.theme == nil then widget.reload(widget, false) end
+  return widget
+end
+
 local function install()
   Stubs.install(root)
   FC.install(Stubs)
@@ -32,7 +38,7 @@ install()
 do
   local Runtime = assert(loadfile(root .. "/src/rfsuite/widgets/dashboard/runtime.lua"))()
   local function surfaceOf(saved)
-    local widget = Runtime.new({ x = 0, y = 0, w = 480, h = 320 }, {})
+    local widget = withTheme(Runtime.new({ x = 0, y = 0, w = 480, h = 320 }, {}))
     widget.preferences.dashboard = widget.preferences.dashboard or {}
     widget.preferences.dashboard.standby_intro_seen = true
     widget.preferences.dashboard.standby_enabled = saved
@@ -369,7 +375,7 @@ do
     if forceRawConnected then return { lastConnected = true, versionReadCompleted = false } end
     return { lastConnected = false, versionReadCompleted = false }
   end
-  local widget = Runtime.new({ x = 0, y = 0, w = 800, h = 480 }, {})
+  local widget = withTheme(Runtime.new({ x = 0, y = 0, w = 800, h = 480 }, {}))
   widget.preferences.dashboard = widget.preferences.dashboard or {}
   widget.preferences.dashboard.standby_intro_seen = true
   widget._jobFaults.standby = nil
@@ -460,7 +466,7 @@ do
   local gpsText = deLocale.widgets.dashboard.standby
   local function firstGpsSnapshot(name, layout)
     local before = gpsReads
-    local gpsWidget = Runtime.new({ x = 0, y = 0, w = 480, h = 320 }, {})
+    local gpsWidget = withTheme(Runtime.new({ x = 0, y = 0, w = 480, h = 320 }, {}))
     gpsWidget.i18n = { t = deText }
     gpsWidget.preferences.dashboard = gpsWidget.preferences.dashboard or {}
     gpsWidget.preferences.dashboard.standby_intro_seen = true
@@ -484,7 +490,7 @@ do
     "tx_gps/tx_gps+clock")
   firstGpsSnapshot("small then large duplicate keeps first-frame GPS detail localization",
     "tx_gps+clock/tx_gps")
-  local changingWidget = Runtime.new({ x = 0, y = 0, w = 800, h = 480 }, {})
+  local changingWidget = withTheme(Runtime.new({ x = 0, y = 0, w = 800, h = 480 }, {}))
   changingWidget.i18n = { t = deText }
   changingWidget.preferences.dashboard = changingWidget.preferences.dashboard or {}
   changingWidget.preferences.dashboard.standby_intro_seen = true
@@ -509,7 +515,7 @@ do
     and changedValues and changedValues._gpsLines
     and changedValues._gpsLines[1] == gpsText.gps_latitude .. ": 48.12345°")
   changingWidget:background()
-  local coldWidget = Runtime.new({ x = 0, y = 0, w = 300, h = 180 }, {})
+  local coldWidget = withTheme(Runtime.new({ x = 0, y = 0, w = 300, h = 180 }, {}))
   coldWidget.preferences.dashboard = coldWidget.preferences.dashboard or {}
   coldWidget.preferences.dashboard.standby_intro_seen = true
   coldWidget._jobFaults.standby = nil
@@ -546,7 +552,7 @@ do
   end
   check("cold standby swaps only the rebuilt localized geometry", coldCaption)
   coldWidget:background()
-  local leaseWidget = Runtime.new({ x = 0, y = 0, w = 800, h = 480 }, {})
+  local leaseWidget = withTheme(Runtime.new({ x = 0, y = 0, w = 800, h = 480 }, {}))
   leaseWidget.preferences.dashboard = leaseWidget.preferences.dashboard or {}
   leaseWidget.preferences.dashboard.standby_intro_seen = true
   leaseWidget._jobFaults.standby = nil
@@ -567,7 +573,25 @@ do
       and calls.request == requestAfterCancel and calls.step == stepAfterCancel)
   leaseWidget:background()
   local gpsReadsBeforeZone = gpsReads
-  local zoneWidget = Runtime.new({ x = 4, y = 6, w = 300, h = 180 }, {})
+  -- Full screen from the first pass on: the theme arrives beside the waiting screen, which is there within a few passes and
+  -- is not built again for it.
+  do
+    local startWidget = Runtime.new({ x = 0, y = 0, w = 800, h = 480 }, {})
+    startWidget.preferences.dashboard = startWidget.preferences.dashboard or {}
+    startWidget.preferences.dashboard.standby_intro_seen = true
+    check("a dashboard is created without its shipped theme", startWidget.theme == nil)
+    local treesThere, build, builds, stood = Stubs.lvgl.trees, _G.lvgl.build, 0, nil
+    Stubs.lvgl.trees = {}
+    _G.lvgl.build = function(...) builds = builds + 1; return build(...) end
+    for i = 1, 40 do
+      Stubs.tick(); startWidget:refresh(0, nil)
+      if stood == nil and startWidget._treeKind == "standby" and startWidget.built then stood = i end
+    end
+    check("switched on in full screen: the waiting screen stands within ten passes, once: pass " .. tostring(stood) .. ", "
+      .. builds .. " builds", stood ~= nil and stood <= 10 and builds == 1 and startWidget.theme ~= nil and startWidget._treeKind == "standby")
+    _G.lvgl.build, Stubs.lvgl.trees = build, treesThere
+  end
+  local zoneWidget = withTheme(Runtime.new({ x = 4, y = 6, w = 300, h = 180 }, {}))
   zoneWidget.preferences.dashboard = zoneWidget.preferences.dashboard or {}
   zoneWidget.preferences.dashboard.standby_intro_seen = true
   zoneWidget._jobFaults.standby = nil
@@ -652,7 +676,7 @@ do
   Stubs.tick(); zoneWidget:refresh(nil, nil)
   check("a normal widget whose standby was given up does not sample GPS", gpsReads == gpsReadsBeforeZone)
 
-  local staleWidget = Runtime.new({ x = 0, y = 0, w = 300, h = 180 }, {})
+  local staleWidget = withTheme(Runtime.new({ x = 0, y = 0, w = 300, h = 180 }, {}))
   staleWidget.preferences.dashboard = staleWidget.preferences.dashboard or {}
   staleWidget.preferences.dashboard.standby_intro_seen = true
   staleWidget._jobFaults.standby = nil
@@ -712,7 +736,7 @@ do
   for c = 1, #retainedCases do
     local case = retainedCases[c]
     local name = case.w .. "x" .. case.h
-    local retainedWidget = Runtime.new({ x = 0, y = 0, w = case.w, h = case.h }, {})
+    local retainedWidget = withTheme(Runtime.new({ x = 0, y = 0, w = case.w, h = case.h }, {}))
     retainedWidget.preferences.dashboard = retainedWidget.preferences.dashboard or {}
     retainedWidget.preferences.dashboard.standby_intro_seen = true
     retainedWidget._jobFaults.standby = nil
@@ -761,7 +785,7 @@ do
   -- Nothing saved: the default follows the zone, so a widget zone on a wide radio still shows its
   -- first row, and the full screen of a wide radio gets the three-field first row.
   for _, case in ipairs({ { 480, 320, 3 }, { 800, 480, 4 } }) do
-    local defaultWidget = Runtime.new({ x = 0, y = 0, w = case[1], h = case[2] }, {})
+    local defaultWidget = withTheme(Runtime.new({ x = 0, y = 0, w = case[1], h = case[2] }, {}))
     defaultWidget.preferences.dashboard = defaultWidget.preferences.dashboard or {}
     defaultWidget.preferences.dashboard.standby_intro_seen = true
     defaultWidget._jobFaults.standby = nil
@@ -780,7 +804,7 @@ do
     defaultWidget:background()
   end
 
-  local widthWidget = Runtime.new({ x = 0, y = 0, w = 320, h = 320 }, {})
+  local widthWidget = withTheme(Runtime.new({ x = 0, y = 0, w = 320, h = 320 }, {}))
   widthWidget.preferences.dashboard = widthWidget.preferences.dashboard or {}
   widthWidget.preferences.dashboard.standby_intro_seen = true
   widthWidget._jobFaults.standby = nil
@@ -951,7 +975,7 @@ do
     and widget._standbyElrsActive ~= true)
 
   local firstOwner = calls.requestOwners[1]
-  local second = Runtime.new({ x = 0, y = 0, w = 800, h = 480 }, {})
+  local second = withTheme(Runtime.new({ x = 0, y = 0, w = 800, h = 480 }, {}))
   second.preferences.dashboard = second.preferences.dashboard or {}
   second.preferences.dashboard.standby_intro_seen = true
   second._jobFaults.standby = nil
@@ -989,7 +1013,7 @@ do
   EventsRuntime.getOnconnectPendingTaskName = function() return nil end
   if _G.rfsuite.session then _G.rfsuite.session.modelPreferencesResolved = true end
   local function readyWidget(enabled, flown)
-    local readyWidget = Runtime.new({ x = 0, y = 0, w = 800, h = 480 }, {})
+    local readyWidget = withTheme(Runtime.new({ x = 0, y = 0, w = 800, h = 480 }, {}))
     readyWidget.preferences.dashboard = readyWidget.preferences.dashboard or {}
     readyWidget.preferences.dashboard.standby_intro_seen = true
     if not enabled then readyWidget._jobFaults.standby = 99 end
@@ -1039,6 +1063,53 @@ do
     readyWidget(false, false))
   infoChangeDoesNotBuild("flight-excluded prerequisite change does not rebuild ready dashboard",
     readyWidget(true, true))
+  -- A pilot's theme whose header or ground colour is stopped at the radio's instruction limit in every build: its tiles stand,
+  -- without the header or on black, and no "Dashboard error" takes their place.
+  do
+    local load = _G.loadScript
+    local USER = "/SCRIPTS/RFSUITE/user/dashboard/mine/"
+    local STOPPED = "function() stoppedCalls = (stoppedCalls or 0) + 1; error('CPU limit', 0) end"
+    local function scene(ground, header)
+      local files = { [USER .. "init.lua"] = 'return { name = "Mine", preflight = "ground.lua" }',
+        [USER .. "ground.lua"] = "return { layout = { cols = 1, rows = 1, bgcolor = " .. ground .. " }, header_layout = { cols = 1, rows = 1 },"
+          .. " boxes = { { type = 'text', subtype = 'telemetry', source = 'voltage', title = 'MAIN', col = 1, row = 1 } },"
+          .. " header_boxes = " .. header .. " }" }
+      _G.loadScript = function(path, mode)
+        if files[path] then return assert(_G.load(files[path], "@" .. path)) end
+        return load(path, mode)
+      end
+      local widget = readyWidget(false, false)
+      widget.preferences.dashboard = { theme_preflight = "user/mine", standby_intro_seen = true }
+      _G.stoppedCalls = nil
+      local session = _G.rfsuite.session
+      local savedBatteryConfig = session and session.batteryConfig
+      if session then session.batteryConfig = { batteryCellCount = 6 } end
+      local raised = 0
+      for i = 1, 66 do
+        Stubs.tick()
+        -- Asked for again and again, as a scene that changes in flight is.
+        if i % 10 == 0 then widget.built, widget.renderKey = false, nil end
+        if not pcall(widget.refresh, widget, nil, nil) then raised = raised + 1 end
+      end
+      if session then session.batteryConfig = savedBatteryConfig end
+      _G.loadScript = load
+      local faults, tree = 0, Stubs.lvgl.trees[#Stubs.lvgl.trees]
+      for kind, count in pairs(widget._jobFaults) do if kind ~= "standby" then faults = math.max(faults, count) end end
+      return { shown = widget._themeShown, built = widget.built, nodes = type(tree) == "table" and #tree or 0, raised = raised,
+        ground = type(tree) == "table" and tree[1] and tree[1].color,
+        faults = faults, calls = _G.stoppedCalls or 0 }
+    end
+    local HEADER = "{ { type = 'text', subtype = 'telemetry', source = 'voltage', title = 'HEAD', col = 1, row = 1 } }"
+    local whole, none = scene("5", HEADER), scene("5", "nil")
+    check("a pilot's theme stands with its header (control): " .. whole.nodes .. " and " .. none.nodes .. " nodes, " .. tostring(whole.shown),
+      whole.shown == "user/mine" and whole.built and whole.nodes > none.nodes and none.nodes > 1 and none.ground == 5)
+    for label, got in pairs({ header = scene("5", STOPPED), ground = scene(STOPPED, "nil") }) do
+      check(string.format("a pilot's theme, its %s stopped in every build: the tiles stand (%d calls, built %s, %d of %d nodes, ground %s, "
+        .. "%d raised, %d faults)", label, got.calls, tostring(got.built), got.nodes, none.nodes, tostring(got.ground), got.raised, got.faults),
+        got.calls > 3 and got.built and got.nodes == none.nodes and got.raised == 0 and got.faults == 0
+          and (got.ground == 5) == (label == "header"))
+    end
+  end
   MspRuntime.isFblConnected = originalIsFblConnected
   EventsRuntime.isOnconnectActive = originalEventActive
   EventsRuntime.getOnconnectProgress = originalEventProgress
@@ -1077,7 +1148,7 @@ do
   end
 
   local function newWidget(enabled)
-    local widget = Runtime.new({ x = 0, y = 0, w = 800, h = 480 }, {})
+    local widget = withTheme(Runtime.new({ x = 0, y = 0, w = 800, h = 480 }, {}))
     widget.preferences.dashboard = widget.preferences.dashboard or {}
     widget.preferences.dashboard.standby_intro_seen = true
     if not enabled then widget._jobFaults.standby = 99 end
@@ -1201,7 +1272,7 @@ local function standbyElrsScenario()
   local sent = {}
   local originalOnPush = Stubs.onPush
   Stubs.onPush = function(command, data) sent[#sent + 1] = command; return true end
-  local widget = Runtime.new({ x = 0, y = 0, w = 800, h = 480 }, {})
+  local widget = withTheme(Runtime.new({ x = 0, y = 0, w = 800, h = 480 }, {}))
   widget.preferences.dashboard = widget.preferences.dashboard or {}
   widget.preferences.dashboard.standby_intro_seen = true
   widget._jobFaults.standby = nil

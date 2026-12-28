@@ -2,7 +2,9 @@
 -- configure.lua loads and saves by itself, through the settings library, the edit target and the field form of the suite.
 -- It has to go on working. Two editors as they were shipped before the shared settings core (bin/themes/fixtures/) run here
 -- unchanged as user themes, through the real settings page, on real settings files: Default, whose pages come from the field
--- form, and Deck, one long page of its own. Run from the repository root:
+-- form, and Deck, one long page of its own. Beside them run two themes that load and save through what the settings page
+-- hands them (settings/dashboard/theme_options.lua): the ports of @SRB-RC and, for the voltage range, of RF Status.
+-- Run from the repository root:
 --
 --   lua5.3 bin/themes/verify_copied_theme_settings.lua [--verbose]
 
@@ -25,7 +27,8 @@ local function bytes(path)
 end
 
 local MCU, OTHER = "0123456789ABCDEF01234567", "FEDCBA9876543210FEDCBA98"
-local THEMES = { default = { pages = { "look", "preflight" } }, deck = { pages = { "look" } } }
+local THEMES = { default = { pages = { "look", "preflight" } }, deck = { pages = { "look" } },
+  ["srb-rc"] = { pages = { "look", "preflight", "keys" }, port = true }, rfstatus = { pages = { "look", "preflight" }, port = true } }
 local w
 
 local function newWorld(theme)
@@ -43,12 +46,13 @@ local function newWorld(theme)
   _G.mkdir(user .. "/dashboard")
   _G.mkdir(folder)
   -- The copy: every file of the shipped theme, and the editor of the earlier version.
-  local shipped = "src/rfsuite/widgets/dashboard/themes/" .. theme .. "/"
+  local port = THEMES[theme].port
+  local shipped = port and "bin/themes/fixtures/" .. theme .. "/" or "src/rfsuite/widgets/dashboard/themes/" .. theme .. "/"
   local list = io.popen("ls -1 " .. shipped)
   for name in list:lines() do
     if string.sub(name, -4) == ".lua" then
       local out = assert(io.open(folder .. "/" .. name, "wb"))
-      out:write(assert(bytes(name == "configure.lua" and "bin/themes/fixtures/copied_" .. theme .. "_configure.lua" or shipped .. name)))
+      out:write(assert(bytes(name == "configure.lua" and not port and "bin/themes/fixtures/copied_" .. theme .. "_configure.lua" or shipped .. name)))
       out:close()
     end
   end
@@ -103,6 +107,7 @@ local function context(more)
   local ctx = { x = 0, y = 0, w = 800, h = 400, children = {}, preferences = w.radio, i18n = w.i18n, requestRebuild = function() end,
     menu = { getCurrentMenuId = function() return w.menuId end },
     savePreferences = function()
+      w.radioWrites = (w.radioWrites or 0) + 1
       if w.refuse then return false, "write" end
       return w.Prefs.save(w.radio)
     end,
@@ -136,6 +141,7 @@ local function edit(children)
 end
 local function save()
   w.reports = {}
+  w.radioWrites = 0
   w.page.onSave(context())
 end
 local function own(dashboard)
@@ -209,11 +215,74 @@ for theme, spec in pairs(THEMES) do
   end
 end
 
+-- Another model picked from the list while MCU's board is connected: its file alone gets the values. The radio's settings are
+-- not written either, since that would make the dashboard, which draws the connected model, load everything again.
+for theme in pairs(THEMES) do
+  local label = "copied " .. theme .. ", a model picked that is not connected: "
+  newWorld(theme)
+  assert(_G.rfsuite.require("app/pages/settings/dashboard/edit_target.lua").set(OTHER, w.otherPath))
+  open("model", "look")
+  local children = build()
+  local at, to = edit(children)
+  local radio, connected = bytes(w.radioPath), bytes(w.modelPath)
+  save()
+  check(#w.reports == 1 and w.reports[1].ok == true, label .. "one notice, saved", #w.reports .. " " .. tostring(w.reports[1] and w.reports[1].message))
+  check(own(stored(OTHER).dashboard) > 0, label .. "its file has the values")
+  check(bytes(w.modelPath) == connected, label .. "the connected model's file is not touched")
+  check(w.radioWrites == 0 and bytes(w.radioPath) == radio, label .. "the radio's settings are not written", w.radioWrites)
+  open("model", "look")
+  children = build()
+  check(children[at] and children[at].get and children[at].get() == to, label .. "the value is read back from its file")
+end
+
+-- A page built, its module thrown away by a Reload that was stopped before the next build, and then Save: what stands on the page
+-- is not what the new module holds, so nothing is stored.
+for theme in pairs(THEMES) do
+  local label = "copied " .. theme .. ", a Save between a Reload and the build behind it: "
+  newWorld(theme)
+  open("standard", "look")
+  edit(build())
+  w.page.onReload(context())
+  local before = bytes(w.radioPath)
+  w.reports = {}
+  local ok, why = w.page.onSave(context())
+  check(type(why) == "string" and not (w.reports[1] and w.reports[1].ok), label .. "refused, with a reason", why or ok)
+  check(bytes(w.radioPath) == before, label .. "nothing written")
+end
+
+-- The voltage range changed, another option stored first: the range is stored by the save that brings it.
+do
+  newWorld("rfstatus")
+  local lib = _G.rfsuite.require("app/pages/settings/dashboard/lib.lua")
+  lib.setEditScope("standard")
+  local ctx = context()
+  _G.rfsuite.require("app/pages/settings/dashboard/theme_options.lua").new(lib, w.theme)(ctx)
+  w.reports, w.radioWrites = {}, 0
+  local range = "cfg_user_mine_v_min"
+  ctx.options.load({ v_min = 18, v_max = 25.2, warn = 90 })
+  ctx.options.save({ v_min = 18, v_max = 25.2, warn = 90 })
+  check(w.radio.dashboard[range] == nil and w.radio.dashboard.cfg_user_mine_warn == 90, "options: a range nobody changed is not stored")
+  ctx.options.voltageEdited()
+  ctx.options.save({ warn = 91 })
+  check(w.radio.dashboard[range] == nil, "options: a save without the range does not store it")
+  w.refuse = true
+  ctx.options.save({ v_min = 19, v_max = 25.2 })
+  w.refuse = nil
+  w.radio.dashboard[range] = nil
+  ctx.options.save({ v_min = 19, v_max = 25.2 })
+  check(w.Prefs.load().dashboard[range] == 19, "options: the changed range is stored behind another save and a refused one")
+  w.radio.dashboard[range] = 20
+  ctx.options.save({ v_min = 19, v_max = 25.2 })
+  check(w.radio.dashboard[range] == 20, "options: stored once, the range is not taken for changed again")
+  check(#w.reports == 5, "options: each save has told its outcome", #w.reports)
+  lib.setEditScope(nil)
+end
+
 -- Every text the two editors name is still there, in both languages.
 for _, lang in ipairs({ "en", "de" }) do
   local texts = dofile("src/rfsuite/i18n/" .. lang .. ".lua")
   local named = 0
-  for theme in pairs(THEMES) do
+  for _, theme in ipairs({ "default", "deck" }) do
     for key in string.gmatch(bytes("bin/themes/fixtures/copied_" .. theme .. "_configure.lua"), 'i18n%.t%("([%w_%.]+)"%)') do
       named = named + 1
       local node = texts

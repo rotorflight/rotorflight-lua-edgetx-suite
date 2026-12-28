@@ -1,0 +1,1 @@
+- **SmartFuel and the adjustment announcements work again within seconds when a part of them failed to load once, instead of staying wrong or silent until the restart (`tasks/events/telemetry_bg`, `functions/rfsbg`)** (#1262, #1264)

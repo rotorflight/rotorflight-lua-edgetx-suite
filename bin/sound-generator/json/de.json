@@ -1,104 +1,8 @@
 [
   {
-    "file": "adj/acc.wav",
-    "english": "Accelerometer",
-    "translation": "Beschleunigungssensor",
-    "needs_translation": false
-  },
-  {
-    "file": "adj/acro.wav",
-    "english": "Acro",
-    "translation": "Akro",
-    "needs_translation": false
-  },
-  {
-    "file": "adj/alt.wav",
-    "english": "Altitude",
-    "translation": "Höhe",
-    "needs_translation": false
-  },
-  {
-    "file": "adj/angle.wav",
-    "english": "Angle",
-    "translation": "Winkel",
-    "needs_translation": false
-  },
-  {
-    "file": "adj/auto.wav",
-    "english": "Auto",
-    "translation": "Auto",
-    "needs_translation": false
-  },
-  {
-    "file": "adj/b.wav",
-    "english": "B",
-    "translation": null,
-    "needs_translation": true
-  },
-  {
-    "file": "adj/boost.wav",
-    "english": "Boost",
-    "translation": "Verstärkung",
-    "needs_translation": false
-  },
-  {
-    "file": "adj/ccw.wav",
-    "english": "CCW",
-    "translation": "CCW",
-    "needs_translation": false
-  },
-  {
-    "file": "adj/ceiling.wav",
-    "english": "Ceiling",
-    "translation": "Obergrenze",
-    "needs_translation": false
-  },
-  {
-    "file": "adj/climb.wav",
-    "english": "Climb",
-    "translation": "Steigen",
-    "needs_translation": false
-  },
-  {
     "file": "adj/collective.wav",
     "english": "Collective",
     "translation": "Kollektiv",
-    "needs_translation": false
-  },
-  {
-    "file": "adj/crossc.wav",
-    "english": "Cross Coupling",
-    "translation": "Kreuzkopplung",
-    "needs_translation": false
-  },
-  {
-    "file": "adj/cutoff.wav",
-    "english": "Cut Off",
-    "translation": "Abschaltung",
-    "needs_translation": false
-  },
-  {
-    "file": "adj/cw.wav",
-    "english": "CW",
-    "translation": "CW",
-    "needs_translation": false
-  },
-  {
-    "file": "adj/cyclic.wav",
-    "english": "Cyclic",
-    "translation": "Zyklisch",
-    "needs_translation": false
-  },
-  {
-    "file": "adj/d.wav",
-    "english": "D",
-    "translation": "D",
-    "needs_translation": false
-  },
-  {
-    "file": "adj/deadband.wav",
-    "english": "Deadband",
-    "translation": "Totzone",
     "needs_translation": false
   },
   {
@@ -108,249 +12,15 @@
     "needs_translation": false
   },
   {
-    "file": "adj/dterm.wav",
-    "english": "d term",
-    "translation": "D-Term",
-    "needs_translation": false
-  },
-  {
     "file": "adj/dyn.wav",
     "english": "Dynamic",
     "translation": "Dynamisch",
     "needs_translation": false
   },
   {
-    "file": "adj/expo.wav",
-    "english": "Expo",
-    "translation": "Expo",
-    "needs_translation": false
-  },
-  {
-    "file": "adj/f.wav",
-    "english": "F",
-    "translation": "F",
-    "needs_translation": false
-  },
-  {
-    "file": "adj/ff.wav",
-    "english": "Feed Forward",
-    "translation": "Voraussteuerung",
-    "needs_translation": false
-  },
-  {
-    "file": "adj/filter.wav",
-    "english": "Filter",
-    "translation": "Filter",
-    "needs_translation": false
-  },
-  {
-    "file": "adj/gain.wav",
-    "english": "Gain",
-    "translation": "Verstärkung",
-    "needs_translation": false
-  },
-  {
-    "file": "adj/gov.wav",
-    "english": "Governor",
-    "translation": "Regler",
-    "needs_translation": false
-  },
-  {
-    "file": "adj/gyro.wav",
-    "english": "Gyro",
-    "translation": "Kreisel",
-    "needs_translation": false
-  },
-  {
-    "file": "adj/headspeed.wav",
-    "english": "Head Speed",
-    "translation": "Rotordrehzahl",
-    "needs_translation": false
-  },
-  {
-    "file": "adj/horizon.wav",
-    "english": "horizon",
-    "translation": "Horizont",
-    "needs_translation": false
-  },
-  {
-    "file": "adj/hover.wav",
-    "english": "Hover",
-    "translation": "Schweben",
-    "needs_translation": false
-  },
-  {
-    "file": "adj/i.wav",
-    "english": "I",
-    "translation": "I",
-    "needs_translation": false
-  },
-  {
-    "file": "adj/idle.wav",
-    "english": "Idle",
-    "translation": "Leerlauf",
-    "needs_translation": false
-  },
-  {
-    "file": "adj/inertia.wav",
-    "english": "Inertia",
-    "translation": "Trägheit",
-    "needs_translation": false
-  },
-  {
-    "file": "adj/level.wav",
-    "english": "Level",
-    "translation": "Level",
-    "needs_translation": false
-  },
-  {
-    "file": "adj/max.wav",
-    "english": "Maximum",
-    "translation": "Maximum",
-    "needs_translation": false
-  },
-  {
-    "file": "adj/min.wav",
-    "english": "Minimum",
-    "translation": "Minimum",
-    "needs_translation": false
-  },
-  {
-    "file": "adj/o.wav",
-    "english": "O",
-    "translation": "O",
-    "needs_translation": false
-  },
-  {
-    "file": "adj/p.wav",
-    "english": "P",
-    "translation": "P",
-    "needs_translation": false
-  },
-  {
-    "file": "adj/pitch.wav",
-    "english": "Pitch",
-    "translation": "Nick",
-    "needs_translation": false
-  },
-  {
-    "file": "adj/precomp.wav",
-    "english": "Precomp",
-    "translation": "Vorkompensation",
-    "needs_translation": false
-  },
-  {
-    "file": "adj/rate.wav",
-    "english": "Rate",
-    "translation": "Rate",
-    "needs_translation": false
-  },
-  {
-    "file": "adj/ratio.wav",
-    "english": "Ratio",
-    "translation": "Verhältnis",
-    "needs_translation": false
-  },
-  {
-    "file": "adj/rc.wav",
-    "english": "RC",
-    "translation": "RC",
-    "needs_translation": false
-  },
-  {
-    "file": "adj/rescue.wav",
-    "english": "Rescue",
-    "translation": "Rettung",
-    "needs_translation": false
-  },
-  {
-    "file": "adj/roll.wav",
-    "english": "Roll",
-    "translation": "Rollen",
-    "needs_translation": false
-  },
-  {
-    "file": "adj/setpoint.wav",
-    "english": "Setpoint",
-    "translation": "Sollwert",
-    "needs_translation": false
-  },
-  {
-    "file": "adj/throttle.wav",
-    "english": "Throttle",
-    "translation": "Gas",
-    "needs_translation": false
-  },
-  {
-    "file": "adj/trim.wav",
-    "english": "Trim",
-    "translation": "Trimmen",
-    "needs_translation": false
-  },
-  {
-    "file": "adj/tta.wav",
-    "english": "T T A",
-    "translation": "T T A",
-    "needs_translation": false
-  },
-  {
     "file": "adj/yaw.wav",
     "english": "Your",
     "translation": "Gieren",
-    "needs_translation": false
-  },
-  {
-    "file": "app/eraseflash.wav",
-    "english": "Erasing Data Flash",
-    "translation": "Datenspeicher wird gelöscht",
-    "needs_translation": false
-  },
-  {
-    "file": "app/moveridedis.wav",
-    "english": "Mixer overide - disabled",
-    "translation": "Mischer-Übersteuerung - deaktiviert",
-    "needs_translation": false
-  },
-  {
-    "file": "app/moverideen.wav",
-    "english": "Mixer overide - enabled",
-    "translation": "Mischer-Übersteuerung - aktiviert",
-    "needs_translation": false
-  },
-  {
-    "file": "app/mpoveridedis.wav",
-    "english": "Passthrough Mixer overide - disabled",
-    "translation": null,
-    "needs_translation": true
-  },
-  {
-    "file": "app/mpoverideen.wav",
-    "english": "Passthrough Mixer overide - enabled",
-    "translation": null,
-    "needs_translation": true
-  },
-  {
-    "file": "app/powercycleesc.wav",
-    "english": "Please power cycle the speed controller",
-    "translation": "Bitte den Motorregler aus- und wieder einschalten",
-    "needs_translation": false
-  },
-  {
-    "file": "app/soveridedis.wav",
-    "english": "Servo overide - disabled",
-    "translation": "Servo-Übersteuerung - deaktiviert",
-    "needs_translation": false
-  },
-  {
-    "file": "app/soverideen.wav",
-    "english": "Servo overide - enabled",
-    "translation": "Servo-Übersteuerung - aktiviert",
-    "needs_translation": false
-  },
-  {
-    "file": "app/timeout.wav",
-    "english": "Timed out",
-    "translation": "Zeitüberschreitung",
     "needs_translation": false
   },
   {
@@ -387,12 +57,6 @@
     "file": "evt/esctemp.wav",
     "english": "ESC Temperature Warning",
     "translation": "ESC-Temperaturwarnung",
-    "needs_translation": false
-  },
-  {
-    "file": "evt/lowfuel.wav",
-    "english": "Low Fuel",
-    "translation": "Niedriger Kraftstoffstand",
     "needs_translation": false
   },
   {
@@ -444,12 +108,6 @@
     "needs_translation": false
   },
   {
-    "file": "gov/disarmed.wav",
-    "english": "Governor - Disarmed",
-    "translation": "Drehzahlregler - Ausgeschaltet",
-    "needs_translation": false
-  },
-  {
     "file": "gov/idle.wav",
     "english": "Governor - Idle",
     "translation": "Drehzahlregler - Leerlauf",
@@ -483,12 +141,6 @@
     "file": "gov/thr-off.wav",
     "english": "Governor - Throttle Off",
     "translation": "Drehzahlregler - Gas aus",
-    "needs_translation": false
-  },
-  {
-    "file": "gov/unknown.wav",
-    "english": "Governor - Unknown",
-    "translation": "Drehzahlregler - Unbekannt",
     "needs_translation": false
   },
   {
@@ -1038,12 +690,6 @@
     "needs_translation": false
   },
   {
-    "file": "stat/alerts/current.wav",
-    "english": "Current",
-    "translation": "Strom",
-    "needs_translation": false
-  },
-  {
     "file": "stat/alerts/downlink.wav",
     "english": "Downlink",
     "translation": "Downlink",
@@ -1059,12 +705,6 @@
     "needs_translation": false
   },
   {
-    "file": "stat/alerts/esc.wav",
-    "english": "Esc Temperature",
-    "translation": "ESC-Temperatur",
-    "needs_translation": false
-  },
-  {
     "file": "stat/alerts/escload.wav",
     "english": "ESC Load",
     "translation": "ESC-Last",
@@ -1074,12 +714,6 @@
     "file": "stat/alerts/fuel.wav",
     "english": "Fuel",
     "translation": "Kraftstoff",
-    "needs_translation": false
-  },
-  {
-    "file": "stat/alerts/headspeed.wav",
-    "english": "Head Speed",
-    "translation": "Rotordrehzahl",
     "needs_translation": false
   },
   {
@@ -1131,12 +765,6 @@
     "needs_translation": false
   },
   {
-    "file": "stat/alerts/remaining.wav",
-    "english": "remaining",
-    "translation": "verbleibend",
-    "needs_translation": false
-  },
-  {
     "file": "stat/alerts/rssi.wav",
     "english": "RSSI",
     "translation": "RSSI",
@@ -1167,12 +795,6 @@
     "file": "stat/alerts/telemetryok.wav",
     "english": "Telemetry Recovered",
     "translation": "Telemetrie wieder da",
-    "needs_translation": false
-  },
-  {
-    "file": "stat/alerts/timer.wav",
-    "english": "timer",
-    "translation": "Timer",
     "needs_translation": false
   },
   {

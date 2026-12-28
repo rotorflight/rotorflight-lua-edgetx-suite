@@ -128,11 +128,15 @@ after it tells it from flight. Two things follow on such a model: a driven stret
 4 s leaves no minimum at all, and a low reading inside the last 2 s before the gate closes is not
 taken either.
 
-The governor state needs none of this. The flight controller leaves `ACTIVE` and `BYPASS` on the
-throttle input itself — the throttle cut, or the throttle falling below the handover point — and
-the headspeed only falls after that, so the reading that ends a powered stretch is already outside
-the gate. A headspeed that falls while the governor stays `ACTIVE` is the governor holding under
-load, which is a flight reading.
+With a governor state the wait on the way out is **one sample, 0.5 s**. The flight controller leaves
+`ACTIVE` and `BYPASS` on the throttle input itself — the throttle cut, or the throttle falling below
+the handover point — and the headspeed only falls after that. The radio, however, receives the state,
+the current and the headspeed one by one, and a motor's current falls at once, so a sample can carry
+the current of the cut and still the state from before it. A reading therefore counts only once the
+next sample still finds the rotor under power; the last reading before the cut is not taken. A state
+that reaches the radio more than half a second after the current has fallen is not covered by this. A
+headspeed that falls while the governor stays `ACTIVE` is the governor holding under load, which is a
+flight reading.
 
 **Its limit, said plainly:** without a governor state there is nothing that says the head has
 *settled*, only that it is turning and something is driving it. A slow spool-up can therefore
@@ -152,9 +156,9 @@ overall `maxRpm` and `minRpm` like any other reading, and into no per-profile ke
 **Both ends are gated on the rotor being powered**, not only the minimum: the pair says what the
 head was held at under that profile, and a reading taken while the governor was not holding it
 belongs to no profile in particular. The gate is the one above, unchanged — the governor state
-where there is one, and where there is not, the fallback with its wait on both sides of a reading.
-On that fallback path a reading is booked to the PID profile it was read on, not to the one the
-flight controller reports once the wait after it has passed.
+where there is one, and where there is not, the fallback, each with its wait on both sides of a
+reading. With a governor state the maximum does not wait for the next sample. A reading is booked to the PID profile it was read on, not to the one the flight controller reports
+once the wait after it has passed.
 
 ## Who keeps it
 
@@ -253,6 +257,16 @@ pack, and the post-flight page has to outlive that: its tiles read this record, 
 the flight time and the flight count stay as they were for as long as the link is down. The record
 is dropped when the next session begins — when a link comes up again, which is, as far as anything
 here can tell, a fresh pack — and the next arm edge opens a fresh `current` as it always has.
+
+The dashboard reads the arm state with its telemetry, twice a second, and stops reading when the link
+goes after a flight. So that a link lost soon after the disarm still leaves the summary on screen, a
+disarm the MSP runtime has read — it reads the arm state on every logic tick — is taken ahead of the
+next telemetry read, if an arm sensor reports it with a current value and no current one reports the
+craft as armed. Nothing is taken once the link is down: EdgeTX answers 0 for every telemetry source then, and
+a craft still in the air would look disarmed.
+
+The values of the flight are closed once, at the disarm. A link that is away for two seconds while the
+disarm's tasks are still running starts them again, which leaves the closed flight as it is.
 
 **A link lost while the craft is armed is not a new session when it comes back with the craft
 still armed.** A pack is not swapped under a flying model, so the record, its clock and the flight

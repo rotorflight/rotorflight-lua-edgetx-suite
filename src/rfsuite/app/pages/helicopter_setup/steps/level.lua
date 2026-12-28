@@ -12,6 +12,8 @@ return function(w)
   -- Finish. A step opened alone asks the same on its preparation card.
   if not w.singleStep then
     cards[1] = w:cardDef(L.motorOffTitle, L.motorOffHint, { w:check("motorUnplugged", L.motorUnplugged) }, nil, "level")
+    -- The cards after it hold the swash, so they are not reached before the answer.
+    cards[1].requires = "motorUnplugged"
   end
   cards[#cards + 1] = w:cardDef(L.cardSwashTrims, L.levelHint, {
     w:n("mixer_config", "swash_trim_0", L.roll, -1000, 1000, false, true, 10),

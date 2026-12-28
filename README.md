@@ -55,12 +55,14 @@ page also carries a short explanation in the tool, behind the `?` button in its 
 
 ### Automated Installation (Recommended)
 
-The easiest and recommended way to install or update RFSuite is using the standalone [RFSuite Updater](https://github.com/rotorflight/rotorflight-lua-edgetx-suite-updater) application. It automatically detects your radio's SD card, downloads the latest release in your chosen language, and safely installs all scripts, widgets, and sound packs while preserving your custom settings and user themes.
+The easiest and recommended way to install or update RFSuite is the [Rotorflight Radio Updater](https://radio-updater.rotorflight.org/). It runs in Chrome, Edge or Opera, checks the download, installs it on your radio's SD card and keeps your settings and user themes.
 
-1. Download the latest version for Windows, macOS, or Linux from the [RFSuite Updater Releases](https://github.com/rotorflight/rotorflight-lua-edgetx-suite-updater/releases).
-2. Connect your powered-on transmitter to your computer via USB and select **USB Storage (SD)** on the radio screen.
-3. Launch the **RFSuite Updater**, select your release track and language, and click **Install / Update**.
-4. Once completed, safely eject the drive and disconnect the USB cable.
+1. Connect your powered-on transmitter to your computer via USB and select **USB Storage (SD)** on the radio screen.
+2. Open the [updater](https://radio-updater.rotorflight.org/), click **Choose radio card** and select the top folder of the radio's drive.
+3. Make sure **RFSuite for EdgeTX** is ticked, choose the version and language, and click **Install selected packages**.
+4. Once completed, safely eject the drive, disconnect the USB cable and restart the transmitter.
+
+For other browsers there is a desktop app for Windows, macOS and Linux on the updater's [releases page](https://github.com/rotorflight/radio-updater/releases). It finds the radio's card by itself.
 
 
 ### Manual Installation (ZIP Archive)
