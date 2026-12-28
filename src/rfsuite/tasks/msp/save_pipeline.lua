@@ -21,7 +21,7 @@
 --    - setup/servos/pwm: Reboots only if the PWM rate changed; servoInit() sets the timers.
 --    - setup/controls/blackbox/configuration: Reboots only if the device, the logging rate or a debug
 --      value changed; blackboxInit() and the start of the firmware take them.
---    - tools/diagnostics/elrs_link, ELRS -> RF: Reboots behind the stored write (restartAfterStored)
+--    - tools/diagnostics/elrs_link, ELRS -> RF: Reboots behind the stored write (restartBehind)
 --      if a value changed; initCrsfTelemetry() takes them. The setup assistant owes it to its own restart.
 --
 -- 3. No Reboot (Runtime tuning, mathematical filters & control loops):
@@ -142,6 +142,8 @@ local STEP_TIMEOUT_SECONDS = 30
 
 -- How long a write that found the slot taken waits for it, counted from the press that asked for it.
 local WAIT_SECONDS = 30
+-- How long the restart behind a stored background write may wait for the slot; later nobody expects it any more.
+local RESTART_OWED_SECONDS = 5
 
 -- How long a SUCCESSFUL outcome stays on the notice before the notice clears itself. A save
 -- that worked needs no acknowledgement -- the box says so and goes, and the button it already
@@ -454,6 +456,7 @@ local function finish(status, extra)
   settle()
 end
 
+local armedChanges
 settle = function()
   local run = S.run
   local desc, result = run.desc, run.result
@@ -481,6 +484,10 @@ settle = function()
       if run.onDoneCalls == 1 and isCpuLimitError(err) then error(err, 0) end
       logf("warn", "onDone failed page=%s err=%s", tostring(desc.pageId), tostring(err))
     end
+  end
+  -- Noted before the run is let go, so that no stopped pass loses it.
+  if run.background and desc.restartBehind == true and result.saved == true and S.owedRestart == nil then
+    S.owedRestart = { result = result, armed = armedChanges(), at = nowSeconds() }
   end
   S.run = nil
   -- The notice is written above; the redraw it asks for comes after the run is let go, as the log line does.
@@ -1432,7 +1439,7 @@ local function endWaiting(entry, reason)
   end
 end
 
-local function armedChanges()
+function armedChanges()
   local req = _G.rfsuite and _G.rfsuite.require
   local shared = type(req) == "function" and req("lib/armed.lua") or nil
   return type(shared) == "table" and type(shared.changeCount) == "function" and shared.changeCount() or nil
@@ -1691,7 +1698,11 @@ function M.cancelBackground(ticket)
   local waiting = type(ticket) == "table" and takeWaiting(ticket)
   if waiting then endWaiting(waiting, "cancelled") return true end
   if type(ticket) ~= "table" or not run or not run.background or run.ticket ~= ticket then return false end
-  if run.result then return true end
+  -- Ended by a pass that was stopped before the caller got its result.
+  if run.result then
+    ticket.result = run.result
+    return true
+  end
   local msg = run.waitsFor
   local sent = wentOut(msg)
   local commit = run.phase == PHASE.COMMIT and msg and msg.command == 250
@@ -1805,13 +1816,26 @@ function M.restartAfterFailure()
   return restartBoard(result, "a failed save")
 end
 
---- The restart behind a background write that is stored, where the flight controller takes the values over only as it
--- starts. A background write cannot ask for one itself: it has no page of its own to hold. `result`: that write's.
--- "busy" passes; every other reason stands.
-function M.restartAfterStored(result)
-  if S.run then return false, "busy" end
-  if type(result) ~= "table" or result.background ~= true or result.saved ~= true then return false, "not_stored" end
-  return restartBoard(result, "a stored background write")
+-- The restart behind a background write that is stored (`desc.restartBehind`), where the flight controller takes the values
+-- over only as it starts. A run of its own: a background write has no page to hold and no notice. Not once the model was armed
+-- since, nor late: then the notice of a save whose restart was not seen tells the pilot.
+local function driveOwedRestart()
+  local owed = S.owedRestart
+  if S.run then
+    -- Begun by a pass that was stopped before it had said so.
+    if S.run.restart == true then S.owedRestart = nil end
+    return
+  end
+  local ok, why = false, nil
+  if armedChanges() ~= owed.armed then why = "armed"
+  elseif nowSeconds() - owed.at > RESTART_OWED_SECONDS then why = "late"
+  else ok, why = restartBoard(owed.result, "a stored background write") end
+  if not ok then
+    logf("warn", "restart behind a stored write not sent page=%s reason=%s", tostring(owed.result.pageId), tostring(why))
+    S.outcome = { status = "done", result = { status = "done", saved = true, reboot = true, pageId = owed.result.pageId } }
+    changed()
+  end
+  S.owedRestart = nil
 end
 
 --- The read after the connect steps: whether they set the clock again.
@@ -1835,6 +1859,7 @@ function M.wakeup()
     ensureDeps()
     dropOwedMessages()
   end
+  if S.owedRestart then driveOwedRestart() end
   if S.waiting and ensureDeps() then driveWaiting() end
   if not S.run then return end
   -- The run state is shared and the module handles above are NOT: they are upvalues of THIS
@@ -1927,6 +1952,7 @@ end
 --- The run that still has something to send, or nil. Behind the restart's command a save only waits for the flight controller.
 -- The run keeps its result as it ends, see leftUndone.
 function M.stillSending()
+  if S.owedRestart then driveOwedRestart() end
   local run = S.run
   if run and not run.result and (run.release or run.phase ~= PHASE.PROBE and run.phase ~= PHASE.ONCONNECT and run.phase ~= PHASE.VERIFY) then
     return run
@@ -2139,7 +2165,7 @@ end
 -- results held for a page are in the shared state and stay; the next caller loads the module again. Answers
 -- whether it went, for a caller that has to drop a reference of its own.
 function M.release()
-  if S.run or S.waiting or S.owedClear or (S.outcome and S.outcome.clearAt) then return false end
+  if S.run or S.waiting or S.owedClear or S.owedRestart or (S.outcome and S.outcome.clearAt) then return false end
   if type(_G.rfsuite.clearModule) == "function" then _G.rfsuite.clearModule("tasks/msp/save_pipeline.lua") end
   return true
 end
@@ -2147,7 +2173,7 @@ end
 function M.reset()
   while S.waiting do endWaiting(takeWaiting(S.waiting[1].desc.ticket), "cancelled") end
   S.run = nil
-  S.owedClear = nil
+  S.owedClear, S.owedRestart = nil, nil
   S.pending = {}
   S.outcome = nil
   changed()

@@ -138,69 +138,99 @@ do
   run(60)
   check(got("A", from, { [REBOOT] = true }) == "", "ELRS -> RF, not stored: no restart", got("A", from, SENT))
 end
--- Armed between the store and the restart: it is not sent, not behind the disarm either.
+-- What the pilot reads where the restart is not sent: the notice of a save whose restart was not seen.
+local function toldUnseen()
+  local result = (Pipeline().getProgress() or {}).result
+  return result ~= nil and result.saved == true and result.reboot == true and result.rebootProven == nil
+end
+-- Stops the pipeline's own pass at the store, before it can start the restart.
+local function holdOwed(fn)
+  local shared = _G.rfsuite.tasks.savePipeline
+  assert(run(600, function() return shared.owedRestart ~= nil end), "the restart was never owed")
+  fn(shared.owedRestart)
+end
+-- Refused for good: told.
 do
   local task = readyElrs(false)
   local from = w.cycle
   sync(task)
-  run(600, function() return got("A", from, { [EEPROM] = true }) == "250" end)
-  w.armed = true
-  run(40)
-  w.armed = false
-  run(200)
-  check(got("A", from, { [REBOOT] = true }) == "", "ELRS -> RF, armed behind the store: no restart", got("A", from, SENT))
-end
--- Refused where the page stays: its row says that the restart is owed.
-do
-  local task, state = readyElrs(false)
-  local from = w.cycle
-  local real = Pipeline().restartAfterStored
-  Pipeline().restartAfterStored = function() return false, "armed" end
-  sync(task)
-  settled(task)
+  holdOwed(function(owed) owed.result.mcuId = "another" end)
   run(60)
-  Pipeline().restartAfterStored = real
-  check(got("A", from, SENT) == "74 250", "ELRS -> RF, restart refused: stored alone", got("A", from, SENT))
-  local text = ""
-  for _, row in ipairs(state.rows or {}) do text = text .. tostring(row.value) .. "|" end
-  check(string.find(text, "restart_owed", 1, true) ~= nil or string.find(text, "restart needed", 1, true) ~= nil,
-    "ELRS -> RF, restart refused: the page says that it is owed", text)
+  check(got("A", from, SENT) == "74 250" and toldUnseen(), "ELRS -> RF, another flight controller: no restart, and told", got("A", from, SENT))
 end
--- Left as soon as the write is stored, before the page has been woken again.
+-- Armed and disarmed since the store: not sent behind the disarm.
 do
   local task = readyElrs(false)
   local from = w.cycle
-  w.page.wakeup = function() end
   sync(task)
-  run(600, function() return got("A", from, { [EEPROM] = true }) == "250" and not (_G.rfsuite.tasks.savePipeline or {}).run end)
-  w.page.closePage()
-  run(200, function() return got("A", from, { [REBOOT] = true }) ~= "" end)
+  holdOwed(function(owed) owed.armed = (owed.armed or 0) - 2 end)
+  run(200)
+  check(got("A", from, SENT) == "74 250" and toldUnseen(), "ELRS -> RF, armed in between: no restart behind the disarm, and told", got("A", from, SENT))
+end
+-- Late, with the tool closed in between for example.
+do
+  local task = readyElrs(false)
+  local from = w.cycle
+  sync(task)
+  holdOwed(function(owed) owed.at = owed.at - 60 end)
+  run(200)
+  check(got("A", from, SENT) == "74 250" and toldUnseen(), "ELRS -> RF, too late: no restart, and told", got("A", from, SENT))
+end
+-- The page is left as soon as the write is stored.
+do
+  local task = readyElrs(false)
+  local from = w.cycle
+  sync(task)
+  holdOwed(function() w.page.closePage() end)
+  run(300, function() return got("A", from, { [REBOOT] = true }) ~= "" end)
   check(got("A", from, SENT) == "74 250 68", "ELRS -> RF, left behind the store: the restart goes out", got("A", from, SENT))
 end
--- A pass that the instruction limit stops anywhere between the store and the restart: one restart, never none and never two.
+-- The pipeline's pass stopped at each of its instructions from the store on, once: one restart, never two; and where the stop
+-- cut its beginning off, none, with the notice that it could not be confirmed.
 do
-  local bad, first, stops = 0, nil, 0
-  for stopAt = 20, 1200, 23 do
+  local bad, first, stops, none = 0, nil, 0, 0
+  local stopAt, over = 1, false
+  while not over do
     local task = readyElrs(false)
     local from = w.cycle
     sync(task)
-    local wakeup, armedStop = w.page.wakeup, true
-    w.page.wakeup = function(...)
-      if armedStop and got("A", from, { [EEPROM] = true }) == "250" then
-        armedStop = false
-        local n = 0
-        debug.sethook(function() n = n + 1 if n == stopAt then debug.sethook() stops = stops + 1 error("CPU limit", 0) end end, "", 1)
-        local ok, err = pcall(wakeup, ...)
-        debug.sethook()
-        if not ok then error(err, 0) end
-        return
-      end
-      return wakeup(...)
+    local shared, pipeline = _G.rfsuite.tasks.savePipeline, Pipeline()
+    local real, done = pipeline.wakeup, false
+    pipeline.wakeup = function(...)
+      if done or shared.owedRestart == nil then return real(...) end
+      done = true
+      local n = 0
+      debug.sethook(function() n = n + 1 if n == stopAt then debug.sethook() stops = stops + 1 error("CPU limit", 0) end end, "", 1)
+      local ok, err = pcall(real, ...)
+      debug.sethook()
+      if ok then over = true elseif not string.find(tostring(err), "CPU limit", 1, true) then error(err, 0) end
     end
-    settled(task, function() return got("A", from, { [REBOOT] = true }) ~= "" end)
-    run(40)
-    if got("A", from, { [REBOOT] = true }) ~= "68" then bad = bad + 1 first = first or (stopAt .. ": " .. got("A", from, SENT)) end
+    settled(task, function() return got("A", from, { [REBOOT] = true }) ~= "" and shared.owedRestart == nil end)
+    run(120)
+    pipeline.wakeup = real
+    local sent, result = got("A", from, { [REBOOT] = true }), (Pipeline().getProgress() or {}).result
+    local told = result ~= nil and result.rebootProven ~= true and (result.restart == true or result.reboot == true)
+    if sent == "" and told then none = none + 1
+    elseif sent ~= "68" then bad = bad + 1 first = first or (stopAt .. ": " .. got("A", from, SENT)) end
+    stopAt = stopAt + (stopAt < 60 and 1 or 7)
   end
-  check(stops > 5 and bad == 0, "ELRS -> RF, a pass stopped behind the store: one restart at each of " .. stops .. " stops", first)
+  check(stops > 40 and bad == 0 and none < stops / 2,
+    string.format("ELRS -> RF, the pass behind the store stopped at %d places: one restart, or told (%d)", stops, none), first)
+end
+-- The servo question that a stop keeps from coming up: nothing is written, and the next press asks.
+do
+  local ui = open(SERVO)
+  ui.config.rate = ui.config.rate + 100
+  ui.dirty = true
+  local real, from = w.page.getSaveConfirm, w.cycle
+  w.page.getSaveConfirm = function() error("CPU limit", 0) end
+  w.confirm = nil
+  save()
+  run(60)
+  check(w.confirm == nil and got("A", from, SENT) == "", "servo question: stopped, nothing is saved without it", got("A", from, SENT))
+  w.page.getSaveConfirm = real
+  w.state.saveOutcome = nil
+  local sent, result, asked = saved(ui)
+  check(asked ~= nil and sent == "212 250 68" and result and result.saved, "servo question: the next press asks and saves", sent)
 end
 finish()

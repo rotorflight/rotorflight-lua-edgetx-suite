@@ -336,7 +336,7 @@ function M.new(w)
     self.draft,self.plan=nil,nil
     w.linkNotice=nil;self.appliesSeen=nil
     self:updateSummary()
-    task.setOwner("helicopter-elrs",function() return self:current() and self:applies() and w:usable() end)
+    task.setOwner("helicopter-elrs",function() return self:current() and self:applies() and w:usable() end,true)
     self:bind()
     self:rows();self:refresh()
   end

@@ -579,29 +579,10 @@ function M.build(ctx)
   end
 end
 
--- The flight controller takes what the sync has stored only as it starts, so it is restarted behind it. The header's notice says
--- what comes of it. Where it may not be sent the row says that it is owed: armed since, or the link gone.
--- `leaving`: the task has been reset, which counts as not run yet.
-local function restartStored(leaving)
-  local owed = ElrsTask and (leaving or not ElrsTask.isRunning()) and ElrsTask.restartOwed()
-  if not owed then return end
-  local Pipeline = _G.rfsuite.require and _G.rfsuite.require("tasks/msp/save_pipeline.lua")
-  local ok, why = false, "no_pipeline"
-  if armedRefusesTheWrite() then why = "armed"
-  elseif type(Pipeline) == "table" then ok, why = Pipeline.restartAfterStored(owed) end
-  if why == "busy" then return end
-  if not ok then
-    state.notice = pageText(state.i18n, "status_restart_owed", "Stored, restart needed")
-  end
-  ElrsTask.restartTaken()
-  if type(state.requestRebuild) == "function" then state.requestRebuild() end
-end
-
 function M.wakeup()
   if ElrsTask and ElrsTask.isRunning() then
     ElrsTask.wakeup()
   end
-  restartStored()
 
   local now = nowSeconds()
   if (now - (state.lastRefreshAt or 0)) < state.refreshIntervalSec then
@@ -623,15 +604,7 @@ end
 
 function M.closePage()
   state.visit, state.read = nil, nil
-  if ElrsTask then
-    ElrsTask.reset()
-    -- Left right behind the store: the restart goes out all the same, where it can.
-    state.requestRebuild = nil
-    restartStored(true)
-    if ElrsTask.restartOwed() and _G.rfsuite.Log then
-      _G.rfsuite.Log.emit("rfsuite.elrs", "page left with a restart of the flight controller owed", "warn")
-    end
-  end
+  if ElrsTask then ElrsTask.reset() end
   state.loaded = false
   state.rows = {}
   state.rowSignature = ""

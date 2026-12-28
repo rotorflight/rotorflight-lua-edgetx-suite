@@ -122,9 +122,9 @@ it with the model on the bench rather than in the air.
 
 *ELRS -> RF* writes the flight controller's configuration and commits it to permanent storage, the
 same as a save on any other page. The flight controller takes the mode, the rate and the ratio over
-only as it starts, so it is restarted behind the save, and a notice says whether that was seen. Where
-the model is armed or the link is gone by then, no restart is sent and the Status row reads *Stored,
-restart needed*: switch the flight controller off and on.
+only as it starts, so it is restarted behind the save, also when the page has been left meanwhile, and
+a notice says whether that was seen. Where the model was armed since the save, the link is gone or the
+flight controller has not said who it is, no restart is sent, and the notice asks to switch it off and on.
 
 The same link task also drives the ExpressLRS cards in the receiver step of the Helicopter
 Setup wizard, which keeps the restart as owed and sends it with its own, at *Connect servos* or with

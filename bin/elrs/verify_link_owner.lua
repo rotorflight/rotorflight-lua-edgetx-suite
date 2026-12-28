@@ -131,7 +131,7 @@ commit.processReply(commit, {})
 equal(#queued, 1, "cancelled matching commit's late reply sends nothing else")
 
 -- What is stored and used only from the next start on stays owed until somebody sees to the restart.
-task.restartTaken()
+task.setOwner("wizard", function() return true end, true)
 start(true, true)
 dispatch(queued[1])
 equal(task.restartOwed(), nil, "restart: values the flight controller runs already owe none")
@@ -155,6 +155,24 @@ start(true, true)
 dispatch(queued[1])
 equal((task.restartOwed() or {}).saved, true, "restart: owed by the commit that stores what a lost one left")
 task.restartTaken()
+-- A pass stopped between the end of the run and the caller's result: the reset finds what was stored.
+start(false)
+dispatch(queued[1])
+local shared = rfsuite.tasks.savePipeline
+shared.run.result = { status = "done", saved = true, background = true }
+task.reset()
+equal((task.restartOwed() or {}).saved, true, "restart: a result not handed over yet is not lost")
+task.restartTaken()
+shared.run = nil
+-- An owner that does not restart leaves it to the save pipeline.
+task.setOwner("page", function() return true end)
+start(false)
+dispatch(queued[1])
+dispatch(queued[2])
+equal(task.restartOwed(), nil, "restart: not the task's where the pipeline restarts")
+equal(shared.owedRestart ~= nil, true, "restart: the pipeline has it")
+shared.owedRestart = nil
+task.setOwner(nil, nil)
 task.reset()
 
 -- The shared save refuses to begin: nothing was written, so the record read before stays.

@@ -597,7 +597,7 @@ local function driveLeftSave()
   if type(shared) ~= "table" then return end
   -- A successful outcome that clears itself is driven too: left standing, it would be drawn by the
   -- tool's first build at its next open, before the tool's own wakeup could clear it.
-  if shared.run == nil and shared.waiting == nil and shared.owedClear == nil
+  if shared.run == nil and shared.waiting == nil and shared.owedClear == nil and shared.owedRestart == nil
       and not (type(shared.outcome) == "table" and shared.outcome.clearAt) then
     return
   end

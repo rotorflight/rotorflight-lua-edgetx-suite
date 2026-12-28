@@ -473,17 +473,22 @@ end
 -- A save that restarts the flight controller says so first, whatever the preference: the servos can move as it starts.
 function M.getSaveConfirm(ctx)
   if not Servos or not ui.runtime or not Servos.restarts() then return nil end
-  return {
-    always = true,
-    message = pageText(ctx and ctx.i18n, "rate_restart_confirm",
-      "The rate counts only after a restart: Save restarts the flight controller. The servos can move then. Save now?")
-  }
+  local message = pageText(ctx and ctx.i18n, "rate_restart_confirm",
+    "The rate counts only after a restart: Save restarts the flight controller. The servos can move then. Save now?")
+  ui.runtime.restartSaid = ui.config.rate -- last: the host goes on without the question where this call is stopped
+  return { always = true, message = message }
 end
 
 function M.onSave(ctx)
   -- `ctx.onSaved` is the host's: the pilot answered Save to the question put before another servo
   -- was picked.
   if not Servos or not ui.runtime then return false, "loaded_data_missing" end
+  local said = ui.runtime.restartSaid
+  ui.runtime.restartSaid = nil
+  if Servos.restarts() and said ~= ui.config.rate then
+    return false, pageText(ctx and ctx.i18n, "rate_restart_unsaid",
+      "Not saved: the question about the restart did not come up. Press Save again.")
+  end
   return Servos.save(ctx and ctx.onSaved)
 end
 

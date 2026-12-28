@@ -405,8 +405,7 @@ for _, length in ipairs({ 5, 6, 8, 12, 51, 52 }) do
     host:run(1)
     equal(host.task.isRunning(), false, label .. ": the sync ends")
     equal(host.mspWritesDelivered, length == 52 and 2 or 0, label .. ": writes sent")
-    -- Stored; a flight controller that never gave its id is not sent the restart, so the row says that it is owed.
-    equal(host:snapshot().status == "Stored, restart needed", length == 52, label .. ": the row says stored")
+    equal(host:snapshot().status == "RF updated", length == 52, label .. ": the row says updated")
   end)
 end
 
@@ -422,7 +421,7 @@ scenario("ELRS->RF sync with a board write queued at arming is left alone", func
   equal(host:runUntil(writeQueued, 5), true, "ELRS->RF control queues its board write")
   host:run(1)
   equal(host.mspWritesDelivered, 2, "ELRS->RF control sends write and commit")
-  equal(host:snapshot().status, "Stored, restart needed", "ELRS->RF control completes")
+  equal(host:snapshot().status, "RF updated", "ELRS->RF control completes")
   host:finished("ELRS->RF control")
 
   equal(host:press(3), true, "ELRS->RF available")
