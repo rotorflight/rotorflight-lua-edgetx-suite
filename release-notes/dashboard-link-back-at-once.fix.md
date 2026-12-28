@@ -1,0 +1,1 @@
+- **In full screen, a link back right after a loss could stop the dashboard for good; it now starts the waiting screen first (`widgets/dashboard`)**

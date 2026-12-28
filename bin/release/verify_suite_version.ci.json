@@ -1,0 +1,9 @@
+{
+  "id": "suite-version",
+  "name": "Suite version string",
+  "commands": [
+    "lua5.3 bin/release/verify_suite_version.lua"
+  ],
+  "step": "Check the version string and the lines it is read by",
+  "rationale": "src/rfsuite/lib/version.lua states the version once, one number per line, and the packager, the release scripts and the radio updater read those lines by pattern. This checks the string for a release, a candidate and a fourth number, and that each line keeps its form."
+}

@@ -1049,13 +1049,16 @@ local function themeEditsOffline(theme)
   local ok, chunk = pcall(loadScript, theme.configurePath, "t")
   if not ok and stopped(chunk) then error(chunk, 0) end
   if ok and type(chunk) == "function" then
-    local ran, loaded = pcall(chunk)
+    local suite = loadModule("widgets/dashboard/theme_api.lua").of(theme.configurePath)
+    local ran, loaded = pcall(chunk, suite)
     if not ran and stopped(loaded) then error(loaded, 0) end
     if ran and type(loaded) == "function" then
       -- A theme split into pages may answer differently for each: its settings page asks for the one opened.
       local made, module = true, nil
       if type(theme.pages) ~= "table" or #theme.pages == 0 then
-        made, module = pcall(loaded, { theme = theme, preferences = getPreferences(nil), dashboardLib = DashboardLib })
+        local asked = { theme = theme, preferences = getPreferences(nil), dashboardLib = DashboardLib }
+        loadModule("app/pages/settings/dashboard/theme_options.lua").new(DashboardLib, theme)(asked)
+        made, module = pcall(loaded, asked)
       end
       if not made and stopped(module) then error(module, 0) end
       loaded = made and module or nil

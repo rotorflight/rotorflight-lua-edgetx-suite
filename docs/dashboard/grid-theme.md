@@ -51,9 +51,10 @@ come from the suite's translations, so it speaks the language of the package tha
   nothing moves the next one up, and a slot past the last cell is not drawn. Every figure shares
   one size, picked against the widest figure on the grid; a reading in words (the governor
   state, ESC status, air rate) takes the largest size up to that one in which it fits.
-- **Extra tile** — in the first cell the slots leave free: the model picture (default), or the
-  PID, rate and battery profile numbers side by side, or nothing. While the suite is waiting for
-  a battery pick on this connection the battery profile's word is drawn in the warning colour.
+- **Extra tile** — in the first cell the slots leave free: the model picture (default; the
+  Rotorflight logo in the theme's colour scheme where the model has none), or the PID, rate and
+  battery profile numbers side by side, or nothing. While the suite is waiting for a battery pick on
+  this connection the battery profile's word is drawn in the warning colour.
 - **Status bar** — at the foot, unless it is switched off on the *Layout* page: the model name,
   the arm state in the middle, the transmitter power and the skipped-frame count. The middle says
   *MAIN POWER LOST* in red while the main pack is lost and the flight controller still answers,

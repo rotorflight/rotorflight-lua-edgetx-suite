@@ -1815,7 +1815,8 @@ local function appendRestoreResults(children, widget, m, w, h, t, p)
   end
   local by = h - m.actionH - m.pad
   local bw = math.floor((width - m.pad * 2) / 3)
-  for index, label in ipairs({"<", ">", t("widgets.dashboard.inflight_restore_cancel", "Cancel")}) do
+  -- The restore is over when this page opens, so the button that leaves it says so.
+  for index, label in ipairs({"<", ">", t("widgets.dashboard.roll_close", "Close")}) do
     appendAction(children, m, m.pad + (index - 1) * (bw + m.pad), by, bw, label, p, function()
       if index == 3 then drive.restoreResultOpen = nil
       else drive.restoreResultOpen = math.max(1, math.min(pages, page + (index == 1 and -1 or 1))) end

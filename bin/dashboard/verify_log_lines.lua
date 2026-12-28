@@ -1094,7 +1094,8 @@ do
   local entry = assert(loadfile(root .. "/src/widgets/rfsuite/main.lua"))()
   local widget = entry.create({ x = 0, y = 0, w = 800, h = 480 }, {})
   _G.loadScript = stubLoadScript
-  check(widget == nil, "entry: a create that raises hands out no widget", widget)
+  check(type(widget) == "table" and widget.refresh == nil and contains(widget.createError, "CPU limit"),
+    "entry: a create that raises hands out no dashboard, only what to say about it", widget and widget.createError)
   local said = find("rfsuite.widget", "dashboard not created")
   check(#said == 1, "entry: a create that stops is said once", #said)
   check(said[1] ~= nil and said[1].level == "error" and contains(said[1].msg, "CPU limit"),

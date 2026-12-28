@@ -17,7 +17,7 @@ both locales, and the WAV file. This page is the checklist for all four.
 
 | Caller | When |
 | --- | --- |
-| `widgets/dashboard/runtime.lua`, `processAudioEvents` | every logic tick while `startupComplete`, except a tick that runs the telemetry read while logic ticks come closer together than the read interval, or that runs it as the first logic tick after a scene build (never two ticks in a row): that call then comes on a later tick (#439). A close tick, a build and then such a tick put it off one tick longer than the close tick alone |
+| `widgets/dashboard/runtime.lua`, `processAudioEvents` | every logic tick while `startupComplete`, except a tick that runs the telemetry read while logic ticks come closer together than the read interval, or that runs it as the first logic tick after a scene build or after the widget was created (never two ticks in a row): that call then comes on a later tick (#439). A close tick, a build and then such a tick put it off one tick longer than the close tick alone. Where the tick cannot be put off, the read steps aside for it on the ground, once, and the tick that makes up for a read does without the announcements, unless it has found the craft armed or disarmed |
 | `ui/home.lua`, the audio block | every 200 ms while the tool has a connection |
 
 `self` carries `audioState` (the engine's own memory), `preferences` (the radio's settings) and
@@ -47,8 +47,11 @@ is switched on reads nothing yet; the reading arrives one pass later.
 call and you do not need a throttle of your own. Under the widget, in the cases the table above
 names, a call that would share a pass with the telemetry read is left to a later logic tick:
 usually the next one (0.1 s), but around a scene build it can wait for the first tick after the
-build is drawn, which may be seconds later. In every other case it runs beside the read. So two
-calls can be further apart than the throttle says, and an announcement can come later than it
+build is drawn, which may be seconds later. Where every tick would find the read due -- calls half a
+second or more apart -- the two take turns on the ground: one tick announces, the next one reads. While
+the craft is armed, or a read has just found it armed or disarmed, they share the call there, so that
+no arming call and no alert in flight comes later for it; the first tick after a scene build is the
+exception above. So two calls can be further apart than the throttle says, and an announcement can come later than it
 otherwise would.
 What you do need is a re-alert interval: every repeating alert in the file uses **10 seconds**,
 kept in `audioState.lastAlertAt.<key>`.
@@ -196,7 +199,7 @@ To speak a number after the file, use the radio's own teller — `playNumber(val
 — rather than a spoken-number WAV. It follows the language set on the radio, which the pack does
 not. Inside `lib/audio.lua` pass `PlaybackState.level` as the fourth argument, and from outside it call
 `Audio.playNumber(value, unit)`, so the number is spoken at the WAV volume level the file before it
-plays at. A page that sounds one of the loose tones at the root of the pack (`/SOUNDS/rf/beep.wav`)
+plays at. A page that sounds the loose tone at the root of the pack (`/SOUNDS/rf/beep.wav`)
 calls `Audio.playRawFile(path)`, which plays a full path at the same level.
 
 Finding the file and the level live in `lib/audio_playback.lua`: the locale folders and their cache,
@@ -216,11 +219,16 @@ file, the announcement is silent — which is why the fallback shape above is wo
 ## What the packager ships
 
 `bin/package/build_package.py` copies, per language, exactly these folders out of
-`src/rfsuite/audio/<language>/`: `adj`, `app`, `evt`, `stat`, `gov`, `inflight` — into `SOUNDS/rf/<language>/`
+`src/rfsuite/audio/<language>/`: `adj`, `evt`, `stat`, `gov`, `inflight` — into `SOUNDS/rf/<language>/`
 on the card. For each locale it uses `default/` if present, otherwise the locale directory itself.
-A new top-level folder needs an explicit packaging entry. The loose tones at the root of the audio
-tree (`beep.wav`, `multibeep.wav`, `warn.wav`, `alarm.wav`) are copied into `SOUNDS/rf/`
-separately; they are not part of the word lists and are not generated.
+A new top-level folder needs an explicit packaging entry. The loose tone at the root of the audio
+tree (`beep.wav`) is copied into `SOUNDS/rf/` separately; it is not part of the word lists and is not
+generated.
+
+A file in one of these folders ships whether anything plays it or not. `bin/package/verify_assets_named.lua` goes
+red on a sound that no code names, so an announcement that goes takes its WAV files with it. Its entries in the word
+lists go too; `generate-googleapi.py --check` lists the ones left without a file. A file that is to stay without a
+caller goes on the script's list, with the reason.
 
 ## A trap worth knowing before you audit anything
 
@@ -228,7 +236,9 @@ Several paths are **built by concatenation**, not written out: `"gov/" .. file` 
 `"evt/" .. file` in `lib/audio.lua`, and `"inflight/fn/" .. id` and `"adj/" .. words[i]` in
 `tasks/events/telemetry_bg/adjustments.lua`. A search for `"gov/active.wav"` finds nothing and
 the file is used on every flight. Any sweep for unused audio has to account for the constructed
-paths, or it will report two thirds of the pack as dead.
+paths, or it will report two thirds of the pack as dead. `bin/package/verify_assets_named.lua` holds one rule for
+each of these joins and reads the parts from the source. A new join needs a rule there; a join its rule no longer
+recognises turns the check red.
 
 ## Checklist
 

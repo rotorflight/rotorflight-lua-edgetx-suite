@@ -220,6 +220,10 @@ do
   local slotUi, show, shown = find(record.show, "slotUi"), record.show, false
   assert(run(600, function() return w.queue.currentMessage and w.queue.currentMessage.command == 156 end), "no slot was asked for")
   record.show = function(...) show(...) shown = true end
+  -- The slot is asked for again behind a marker, so the page's own read needs a second question to end behind that: the one
+  -- for the master gains, which API 12.10 asks while they are not known.
+  local session = _G.rfsuite.session
+  session.apiVersion, session.hasMasterGain = "12.10", nil
   w.page.onReload({})
   local wakeup, raised = w.page.wakeup, nil
   w.page.wakeup = function(...) if not shown then return wakeup(...) end end

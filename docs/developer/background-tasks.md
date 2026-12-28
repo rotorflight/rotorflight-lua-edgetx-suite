@@ -127,6 +127,16 @@ call of an `onarm` or `ondisarm` task marked `ownPass` (see below). The dashboar
 telemetry read for the next logic tick, which finds it due, so that call and the read never share a
 widget call, however far apart the ticks are.
 
+While the craft is disarmed the read leaves other calls to the next tick as well, because EdgeTX asks the
+functions of the standing scene behind `refresh()` on the same instruction limit, and a stop there disables
+the widget instead of being caught: a call that has taken in an MSP answer (`Runtime.passNews()` of
+`tasks/msp/runtime.lua` tells it), one that a theme load was carried to and one that has to run the
+announcements. It is never put off twice in a row, except around two calls that are always kept free of
+it: the event task's, and the one that takes in the flight controller's id and has the model's settings
+read. A read made up for within half a second counts for the tick it was due in, so the reads behind it
+keep their times. The flight record's sampling and `carry` are decided ahead of this: the record keeps its
+times, and the work that waits for `carry` can wait one tick more.
+
 ## The ordered runners: `onconnect`, `onarm`, `ondisarm`
 
 Each of these categories is a folder with a `manifest.lua`, a `tasks.lua` that returns
@@ -215,7 +225,7 @@ controller unless it says otherwise:
 | `name` | both | The craft name (`session.modelName`). |
 | `model_params_sync` | widget | Reads the pilot configuration and keeps it in `session.pilotConfig` for `model_name_sync`. When *Synchronize Model Parameters* is on, writes the three model parameters onto the radio model: a timer's start value or a global variable in flight mode 0. |
 | `model_name_sync` | widget | Renames the radio model to the craft name and puts the model's own name back when the link goes. Whether to rename is the flight controller's `MODEL_SET_NAME` flag (MSP API 12.09 and later), or the radio's *Synchronize Model Name* setting where there is no flag. |
-| `function_script` | widget | Adds an always-on special function that runs `rfsbg` when the model has none, an empty slot exists, and no competing decoder such as `rf2bg` is enabled. It reads eight of the 64 slots per wakeup, reads nothing from the flight controller, and the entry takes effect the next time the model is loaded. |
+| `function_script` | widget | Adds an always-on special function that runs `rfsbg` when the model has none, an empty slot exists, and no competing decoder such as `rf2bg` is active (`lib/competing_decoder.lua`, which the dashboard's waiting screen uses as well). It reads eight of the 64 slots per wakeup, reads nothing from the flight controller, and the entry takes effect the next time the model is loaded. |
 
 `battery_config`, `smartfuel_config` and `governor_config` clear the session's value as their read starts,
 because it can be the last flight controller's, unless it is proven to be this one's own: then it stays until
@@ -266,7 +276,7 @@ single pass loads all three. After that, each pass runs them in this order:
 | --- | --- |
 | `drain.lua` | Takes the flight controller's custom telemetry frames off the CRSF link and publishes the sensors they carry. Per pass it takes at most 15 frames and fully decodes the newest 4. |
 | `smart.lua` | Updates the SmartFuel values in the session at most once a second, from the flight controller's own fuel value or from a local estimate, with the reserve applied. It skips the dashboard's `carry` passes. |
-| `adjustments.lua` | Announces an in-flight adjustment (the function and its new value) once the value has settled, when the adjustment announcements are switched on. It reads what the drain has just published. `adjustment_words.lua` beside it supplies the spoken names. |
+| `adjustments.lua` | Announces an in-flight adjustment (the function and its new value) once the value has settled, when the adjustment announcements are switched on. It reads what the drain has just published. `adjustment_words.lua` beside it supplies the words for the two function ids without a recording of their name. |
 
 `tasks.lua` also sets `session.telemetryFrameAt` whenever frames arrived on this pass or the
 background function script is decoding them.
