@@ -674,6 +674,9 @@ function M.new(runtime, transport, mathModule, labels)
     self.bus.heardAt = now()
     self.motorHold = { index = index, value = value, mode = mode, direction = direction, due = 0, pressedAt = now(), sentAt = now(), top = 1000,
       untilAt = mode and now() + 1500 or nil }
+    -- The motor runs again: what was said about the interruption before is over.
+    local L = self.L
+    if self.message == L.fullThrottleInterrupted or self.message == L.motorTestInterrupted then self.message = L.ready end
   end
   -- The test had no value for MOTOR_LAPSE: something of the radio's stood over the tool, or the queue did not get to it. Or nothing was
   -- answered, or the output fell. What is said comes before the stop, so that a pass stopped in between does all of it again.

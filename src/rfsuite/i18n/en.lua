@@ -753,7 +753,7 @@ return {
         plugServos = "Plug the servos in",
         battery = "Battery",
         fullThrottleTitle = "Full throttle",
-        fullThrottleInterrupted = "Interrupted: unplug the battery first, the ESC may be ready to run. Then start again.",
+        fullThrottleInterrupted = "Interrupted: unplug the battery first, the motor can run up. Then start again.",
         motorTestInterrupted = "Motor test interrupted. Press again to start the motor.",
         fullThrottleHint = "Unplug the flight battery first, then connect the motor to the ESC. Keep the main and tail blades removed. Take the pinion out of mesh or hold the helicopter down: an ESC that does not enter calibration may run the motor at full throttle.\nWith the battery unplugged and the flight controller on USB, press Full throttle. Connect the battery only on the next card. The output rises to 100 % in a few seconds.",
         fullThrottleShort = "Battery off, connect the motor to the ESC, hold the helicopter down: the motor can run up. FC on USB, then press \"Full throttle\".",

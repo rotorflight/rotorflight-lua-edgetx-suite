@@ -270,6 +270,20 @@ for _, mode in ipairs(MODES) do
     rest()
   end
   check(again == 0, mode.name .. ": pressed, and then a pause: no start behind it, and the page says so", again)
+  -- Ended, and pressed again: the motor runs, so the page no longer says that the test was interrupted.
+  press(mode)
+  clockStep(5)
+  w.late = 10
+  go(40)
+  pause(150)
+  go(40)
+  local interrupted = ended(mode)
+  pressedAt = #fc.arrived
+  mode.press()
+  go(20)
+  check(interrupted and ctl.motorHold ~= nil and since() == 1 and ctl.message ~= mode.said, mode.name .. ": pressed again behind an interruption, the text is gone",
+    ctl.message)
+  rest()
   -- The radio takes no frame for a while.
   again = 0
   for length = 2, 40, 2 do
@@ -408,6 +422,36 @@ do
     rest()
   end
   check(bad == 0, "twelve passes of 0.30 s in the move to the battery card: full throttle goes on", bad)
+end
+
+-- Interrupted on the first or on the battery card, begun again and gone through to the end: the text stands until the new press, also
+-- on the way back, and nowhere behind it.
+for _, card in ipairs({ 1, 2 }) do
+  press(MODES[1])
+  clockStep(5)
+  w.late = 10
+  go(500)
+  if card == 2 then ctl:next() go(40) end
+  pause(150)
+  go(40)
+  local stands = ended(MODES[1]) and not ctl.error
+  if card == 2 then ctl:back() go(40) stands = stands and ctl.message == FULL_SAID end
+  MODES[1].press()
+  local gone = ctl.message ~= FULL_SAID
+  go(500)
+  ctl:next()
+  go(40)
+  gone = gone and ctl.message ~= FULL_SAID and ctl.card == 2 and ctl.motorHold ~= nil and ctl.cards[2].rows[2].enabled()
+  ctl.cards[2].rows[2].press()
+  go(40)
+  gone = gone and ctl.message ~= FULL_SAID and ctl.escStage == "low"
+  ctl:next()
+  go(40)
+  gone = gone and ctl.message ~= FULL_SAID and ctl.card == 3
+  local name = card == 1 and "first card" or "battery card"
+  check(stands, "interrupted on the " .. name .. ": the text stands until the new press", ctl.message)
+  check(gone, "interrupted on the " .. name .. " and begun again: no old text on the way to the last card", ctl.message)
+  rest()
 end
 
 -- 4. The queue: at most one value waits, and the status of the flight controller goes on being read.

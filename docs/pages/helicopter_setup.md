@@ -525,23 +525,32 @@ does not prove support. Firmware that ignores trailing bytes therefore stays on
 legacy three-byte holds. Supported holds use a 3000 ms timeout; releases always
 use the legacy payload. Motor overrides retain the fixed one-second expiry.
 
-A motor test (ESC calibration, spin test, tail idle test) sends its value about three
+A motor test (ESC calibration, spin test, tail idle test) sends its value three to four
 times a second on a good link, also while the next card is built. What else is read
 meanwhile waits only as long as the next value has time. When about a second passes
 without a value, the test is over: for example because the power button of the radio
 was held, another window stood over the setup, or the link was too slow. The setup then
-sends zero, says that the test was interrupted, and never starts the motor again by
-itself. A single slow answer does not end a test.
+sends zero if the link still allows it, says that the test was interrupted, and sends no
+further value until the test is started again. When a test is still running and there was
+no flight controller status for about three seconds, the error screen comes up instead;
+for the ESC calibration it carries the same warning. When the link itself is lost, the
+test ends as well: the page says that the link is lost, and the warning for the ESC
+calibration follows once the link is back. On an otherwise good link a single
+slow answer of up to one and a half seconds does not end a test. On a link where answers
+regularly take more than half a second a test ends within a few seconds, mostly before
+full output is reached, so do not calibrate an ESC there.
 
 When full throttle of the ESC calibration is interrupted while the battery is connected,
 the ESC sees low throttle. According to their manuals, Hobbywing Platinum and BLHeli_S
-ESCs take that as the end of the calibration after one and three seconds and are then
-ready to run the motor. So unplug the battery first, and start the calibration again.
+ESCs that have accepted full throttle take that as the end of the calibration after one
+and three seconds and are then ready to run the motor. So unplug the battery first, and
+start the calibration again.
 
-The setup cannot tell a value that was lost on the way from one whose answer is late. On a
-link that loses requests the motor can therefore still stop and start again. The setup
-then sees that the output has fallen and ends the test, usually within two seconds;
-a small output, like that of the tail idle test, can escape it. Without any answer for
+The setup cannot tell a value that was lost on the way from one whose answer is late.
+After a loss the next value can therefore start the motor again. The setup then sees
+that the output has fallen, or has not climbed as it must, and usually ends the test
+within two seconds. It can miss a small output, like that of the tail idle test, and
+sometimes a larger one, for example when readings are lost too. Without any answer for
 two seconds the test ends as well.
 
 Leaving a task waits for OFF acknowledgements before another hold can start.

@@ -5,7 +5,7 @@
   "inputs": {
     "bin/wizard/source-map.json": "66a06df10da9e50be01ca4703517382ca184f6e6472fb9f5a950f244e9086a1a",
     "src/rfsuite/app/pages/helicopter_setup/attitude_view.lua": "1750296f3f160c4c328b331cf34673bb803e936266f19712698dac996c6ea56a",
-    "src/rfsuite/app/pages/helicopter_setup/controller.lua": "8b834e4aeeeccd2b1a1e1b23db1e4f56c59c25c7c54a41db4c1c02ac6286b2b2",
+    "src/rfsuite/app/pages/helicopter_setup/controller.lua": "77e4cb6ba36f8d0ef2dfcad5a3d90e0e941ff398f36015d33609935eea99c996",
     "src/rfsuite/app/pages/helicopter_setup/diagrams.lua": "64c4ec7c30ba3399159d66b5c48560e9ad7cb145ea642f74f6e8e730e86f5fea",
     "src/rfsuite/app/pages/helicopter_setup/elrs_link.lua": "e47da5bc1c7b542ea1e646fe933f47c77b9505898e9a0b99fd189bcbc49e95d1",
     "src/rfsuite/app/pages/helicopter_setup/esc_link.lua": "d2d4c38cd76629ddf28f7779603cc102462880f83e059853354efdbc5fae9f3d",
@@ -49,7 +49,7 @@
     "src/rfsuite/app/pages/setup/power/battery/page.lua": "0a475ebec573707b1bdc7647e88c65fe947cdce488c4787cb7d3a8248e1fb6f2",
     "src/rfsuite/app/pages/setup/power/smartfuel/page.lua": "c2193a2b560515d46d8d297b85d4b31f0351d4445381eb5816b4f3df7578d3c6",
     "src/rfsuite/app/pages/setup/power/sources/page.lua": "308927d90d7ad8f7c828f8c60e1ccf35ada70ad4ae6092faa39b86ff7e89d0d5",
-    "src/rfsuite/i18n/en.lua": "8204137b4909719a3395a0c88f83630d597a08eef8b7c298c7e7b46ec3978f11",
+    "src/rfsuite/i18n/en.lua": "5243bc6e32047d9d47dcd8b5b45ec3e5b7bb199a43823f4c9ea8683094962b63",
     "src/rfsuite/lib/esc_params.lua": "b894fcbfac87dd046dea184d0d97182ea8dc9cc23d85bdad79cb052d6a2b73b8",
     "src/rfsuite/lib/governor_fields.lua": "2c7407a6d75e7b00de9002dbb4be49696a6a3468b2d76013e1998549a2932a3c",
     "src/rfsuite/lib/power_fields.lua": "2204f3bd87281732a784d9aacd45a432d91cd3ab99a7a649c5976192c345c41e",

@@ -753,7 +753,7 @@ return {
         plugServos = "Servos einstecken",
         battery = "Akku",
         fullThrottleTitle = "Vollgas",
-        fullThrottleInterrupted = "Unterbrochen: Erst Akku abziehen, der ESC kann startbereit sein. Dann neu beginnen.",
+        fullThrottleInterrupted = "Unterbrochen: Erst Akku abziehen, Motor kann anlaufen. Dann neu beginnen.",
         motorTestInterrupted = "Motortest unterbrochen. Zum Starten erneut drücken.",
         fullThrottleHint = "Zuerst den Flugakku abstecken, dann den Motor am ESC anschließen. Haupt- und Heckrotorblätter bleiben abgenommen. Ritzel aus dem Eingriff nehmen oder den Heli festhalten: ein ESC, der nicht in die Kalibrierung geht, kann den Motor mit Vollgas laufen lassen.\nBei abgestecktem Akku den FC über USB versorgen und Vollgas drücken. Den Akku erst auf der nächsten Karte anschließen. Der Ausgang steigt in wenigen Sekunden auf 100 %.",
         fullThrottleShort = "Akku ab, Motor am ESC anschließen, Heli festhalten: Der Motor kann anlaufen. FC an USB, dann \"Vollgas\" drücken.",
