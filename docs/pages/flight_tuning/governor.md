@@ -73,4 +73,4 @@ only in ELECTRIC and NITRO modes.
 - [Rotorflight governor documentation](https://doc.rotorflight.org/docs/configurator/tabs/governor)
 - [Rotorflight governor profile settings](https://doc.rotorflight.org/docs/configurator/tabs/governor#governor-profile-settings)
 
-*Documented against RFSuite 0.3.1.*
+*Documented against RFSuite 0.4.0.*
