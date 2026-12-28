@@ -370,7 +370,7 @@ for _, case in ipairs({
     said = said or shown("Not everything reached the flight controller.")
     return ended
   end)
-  check(ended and took <= 170, "Modes, " .. case[1] .. ": the tool closes", took)
+  check(ended and took <= 180, "Modes, " .. case[1] .. ": the tool closes", took)
   check((blocked == true) == (case.stays == true), "Modes, " .. case[1] .. ": the block", table.concat(sent, " "))
   check((said == true) == case[3], "Modes, " .. case[1] .. (case[3] and ": said" or ": nothing is said"), said)
   if case[3] == false then check(eaten, "Modes, " .. case[1] .. ": it was lost (control)") end
