@@ -24,6 +24,7 @@ local BROKEN = {
     "    local modelPrefsChanged = self._modelMoved\n    self._modelMoved = nil\n", 3 },
   { "a reload that was put off crossed out before it is counted", "    local tries = self._themeLoadTries or 0\n",
     "    self._themeReloadPending = nil\n    self._modelMoved = nil\n    local tries = self._themeLoadTries or 0\n", 3 },
+  { "the table compared last left standing", "  self.lastModelPreferences = false\n", "", 4 },
 }
 if arg[1] == "--self-test" then
   local missed = 0
@@ -100,10 +101,14 @@ local CASES = {
   { "another model's settings behind the first one's", model("system/rfstatus"), model("system/@srb-rc") },
   { "with a theme of its own after the flight", model("system/rfstatus"), model("system/@srb-rc", "system/@rt-rc"), true },
   { "the same theme with other settings", model("system/urban", nil, "light"), model("system/urban", nil, "dark") },
+  { "the other settings, the first ones once more, and the other again", model("system/urban", nil, "light"), model("system/urban", nil, "dark"), back = true },
 }
 -- The first model's settings come in refresh FIRST_AT, the other's in CHANGE_AT; refreshes a tenth of a second apart. The widget rests for 1.2 s behind a stop
 -- (src/widgets/rfsuite/main.lua) and has a second to load the theme in after that.
 local FIRST_AT, CHANGE_AT, LAST = 5, 14, 36
+-- In the last case the first model's table is given again in the refresh behind the change, and the other's in this one. Only the
+-- comparison of the settings is stopped there.
+local AGAIN_AT = 32
 
 --- One radio, the refresh of the change stopped at its `stopAt`-th instruction inside the two functions. Answers the theme on
 --- screen, the one kept for after the unplug, how many such instructions there are, where it was stopped, and for --where the
@@ -114,7 +119,7 @@ local function run(case, stopAt)
   local main = assert(loadScript("/WIDGETS/rfsuite/main.lua"))()
   local widget = main.create({ x = 0, y = 0, w = 800, h = 458 }, {})
   local places, at, inner, all, first, last, before, torn, looked, later = 0, nil, nil, 0, nil, nil, nil, nil, false, 0
-  for i = 1, LAST do
+  for i = 1, case.back and LAST + AGAIN_AT - CHANGE_AT or LAST do
     clock = 450 + i * 10
     inner = widget.createdLater or widget
     if i == FIRST_AT then
@@ -125,13 +130,15 @@ local function run(case, stopAt)
       before = inner._themeShown
       _G.rfsuite.session.modelPreferences = case[3]
     end
+    if case.back and i == CHANGE_AT + 1 then _G.rfsuite.session.modelPreferences = case[2] end
+    if case.back and i == AGAIN_AT then _G.rfsuite.session.modelPreferences = case[3] end
     if i >= CHANGE_AT and i <= CHANGE_AT + 3 and not at then
       debug.sethook(function()
         local info = debug.getinfo(2, "Sl")
         if i == CHANGE_AT and string.find(info.source, "src/", 1, true) then all = all + 1 end
         if info.source ~= "@" .. RUNTIME then return end
-        for _, part in ipairs(WATCHED) do
-          if info.currentline >= part[1] and info.currentline <= part[2] and (i == CHANGE_AT or part[3]) then
+        for number, part in ipairs(WATCHED) do
+          if info.currentline >= part[1] and info.currentline <= part[2] and (i == CHANGE_AT or part[3]) and (number == 3 or not case.back) then
             places = places + 1
             if i == CHANGE_AT then first, last = first or all, all else later = later + 1 end
             if places == stopAt then at = info.currentline error("CPU limit", 0) end
@@ -178,8 +185,8 @@ for _, case in ipairs(CASES) do
     check(before == case[2].dashboard.model_theme_preflight, case[1] .. ": the first model's theme stands before (control), " .. tostring(before))
     check(shown == want.model_theme_preflight .. " by " .. want.model_theme_preflight .. ", scheme " .. tostring(want.cfg_system_urban_scheme), case[1] .. ": the model's theme stands (control), " .. shown)
     check(kept == (want.model_theme_postflight or want.model_theme_preflight) .. ", scheme " .. tostring(want.cfg_system_urban_scheme), case[1] .. ": and its theme is kept (control), " .. kept)
-    check(places > 60, case[1] .. ": enough places to stop at (control), " .. places)
-    check(later > 10, case[1] .. ": the reload is put off to a later call and stopped there too (control), " .. later)
+    check(places > (case.back and 20 or 60), case[1] .. ": enough places to stop at (control), " .. places)
+    if not case.back then check(later > 10, case[1] .. ": the reload is put off to a later call and stopped there too (control), " .. later) end
     local wrongShown, wrongKept, tornKept, missed, example = 0, 0, 0, 0, ""
     for stopAt = 1, places do
       local s, k, _, at, _, _, _, _, torn = run(case, stopAt)

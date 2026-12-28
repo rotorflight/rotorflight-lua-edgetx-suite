@@ -4148,8 +4148,10 @@ local function modelDashboardMoved(self, modelPrefs)
   local copy = now and {} or nil
   if now then for key, value in pairs(now) do copy[key] = value end end
   -- Said before the settings are noted as seen, and taken back where the reload stands noted or has begun: a call stopped in
-  -- between would otherwise have seen the change and drawn nothing of it.
+  -- between would otherwise have seen the change and drawn nothing of it. The table compared last goes first as well, or the one
+  -- from before, given again behind such a stop, would not be compared.
   self._modelMoved = true
+  self.lastModelPreferences = false
   self.lastModelDashboard = copy
   return true
 end
