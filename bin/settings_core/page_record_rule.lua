@@ -1,12 +1,12 @@
 -- A stand-in for the MSP runtime gets the real rule of whether a page's values still belong to the record they were read
--- from: the two functions are taken from tasks/msp/runtime.lua and run on the stand-in's own state, so it cannot say yes
+-- from: the functions are taken from tasks/msp/runtime.lua and run on the stand-in's own state, so it cannot say yes
 -- where the runtime says no.
 --   local withRecordRule = dofile("bin/settings_core/page_record_rule.lua")
 --   ["tasks/msp/runtime.lua"] = withRecordRule({ getState = function() return state end }),
 local file = assert(io.open("src/rfsuite/tasks/msp/runtime.lua", "r"))
 local source = file:read("a")
 file:close()
-local first = assert(string.find(source, "function Runtime.pageRecordStands", 1, true), "the rule has moved")
+local first = assert(string.find(source, "function Runtime.acceptRecord", 1, true), "the rule has moved")
 local last = assert(string.find(source, "\nend", assert(string.find(source, "function Runtime.retireRecord", first, true)), true))
 local rule = "local Runtime, state = ...\n" .. string.sub(source, first, last + 4)
 

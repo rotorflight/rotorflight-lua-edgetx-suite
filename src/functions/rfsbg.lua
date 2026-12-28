@@ -109,8 +109,10 @@ end
 -- formatter as an argument rather than joined into the message here, so building the line cannot
 -- raise outside the pcall, and a line is marked as said only once it went out: with no logger yet,
 -- the next failure tries again.
-local stepFailing = { start = false, decoder = false, teller = false, pass = false, ["decoder load"] = false }
-local stepFailures = { start = 0, decoder = 0, teller = 0, pass = 0, ["decoder load"] = 0 }
+local stepFailing = { start = false, decoder = false, teller = false, pass = false, ["decoder load"] = false,
+  ["settings load"] = false }
+local stepFailures = { start = 0, decoder = 0, teller = 0, pass = 0, ["decoder load"] = 0,
+  ["settings load"] = 0 }
 
 local function stepDone(name, ok, err)
   local failures = stepFailures[name]
@@ -149,6 +151,50 @@ local function loadDrain(now)
   stepDone("decoder load", Drain ~= nil, ok and "not loaded, asked for again every second" or mod)
 end
 
+-- The logger and the settings module, loaded by init() below and asked for again in the same way when
+-- one of them did not load. Kept as missing, the settings would never be read in this state while the
+-- decoder went on: the dashboard then leaves the adjustment announcements to this script, which does not
+-- know that they are switched on. A logger that is missing leaves no line saying so.
+local settingsRetryAt = 0
+
+-- The settings module with its store. It keeps the store it finds when it loads, so without one it would
+-- answer the defaults for the whole session: the store is loaded first, and while it is missing the
+-- module counts as not loaded. Not for ever, because an older core has no such module and this script
+-- must still run against it.
+--
+-- This state is the radio's script state, where a call is yielded rather than cut off at an
+-- instruction count, so it is one of the two allowed to bring a card written by an earlier
+-- release across. Said before the first read of the settings.
+local STORE_ATTEMPTS = 3
+local storeAttempts = 0
+
+local function loadPreferences()
+  -- Through the suite's own loader where it is there, which keeps the module: the settings module asks it
+  -- for the store again and gets this one.
+  local ok, store = pcall(_G.rfsuite and _G.rfsuite.require or loadModule, "lib/config_store.lua")
+  if ok and type(store) == "table" then
+    if type(store.allowMigration) == "function" then store.allowMigration() end
+  elseif storeAttempts < STORE_ATTEMPTS then
+    storeAttempts = storeAttempts + 1
+    return nil
+  end
+  return loadModule("lib/preferences.lua")
+end
+
+local function loadSettings(now)
+  settingsRetryAt = now + LOAD_RETRY_SECONDS
+  if not Log then
+    local ok, mod = pcall(loadModule, "lib/log.lua")
+    Log = ok and mod or nil
+    if Log then pcall(Log.emitf, "rfsuite.functions", "info", "background logger loaded after a failed attempt") end
+  end
+  if not Preferences then
+    local ok, mod = pcall(loadPreferences)
+    Preferences = ok and mod or nil
+    stepDone("settings load", Preferences ~= nil, ok and "not loaded, asked for again every second" or mod)
+  end
+end
+
 -- One pass of its own, and no work in it. Every module below pulls in a subtree -- the decoder
 -- table, the CRSF multiplexer, the logger, the audio pack resolver -- and the first turn of a
 -- freshly loaded script is not the turn to drain a backlog on as well.
@@ -159,16 +205,14 @@ local function init()
   end
 
   Log = loadModule("lib/log.lua")
-  Preferences = loadModule("lib/preferences.lua")
+  Preferences = loadPreferences()
   -- Names this Lua state in the decoder's and the teller's log lines. This state has no session
   -- table, so without it they would take it for the tool.
   if type(_G.rfsuite) == "table" then _G.rfsuite.decoderHost = "bg" end
-  -- This state is the radio's script state, where a call is yielded rather than cut off at an
-  -- instruction count, so it is one of the two allowed to bring a card written by an earlier
-  -- release across. Said before the first read below, and guarded because an older core has no
-  -- such module and this script must still run against it.
-  pcall(function() return loadModule("lib/config_store.lua").allowMigration() end)
-  loadDrain(nowSeconds())
+  local now = nowSeconds()
+  settingsRetryAt = now + LOAD_RETRY_SECONDS
+  if not Preferences then stepDone("settings load", false, "not loaded, asked for again every second") end
+  loadDrain(now)
   initialized = true
 end
 
@@ -495,10 +539,58 @@ local function watchWidget(now, sink)
   end
 end
 
+-- What a lost link ends, by the widget's own rule (tasks/events/runtime.lua): a link that has been
+-- down for LINK_LOST_SECONDS is a pack taken off, as far as anything here can tell, so the decoder and
+-- the teller start afresh for the next one. A shorter gap is a dropout in flight and changes nothing.
+-- Without this the teller keeps the last adjustment of the old pack and says nothing when the first one
+-- on the new pack repeats it, and the frame counters go on from the old flight controller's.
+--
+-- The radio does not call this script while a tool is open, so a pack changed meanwhile is a link this
+-- script never saw go. After a pause that long the teller starts afresh as well; the decoder sees such a
+-- gap itself (beginPass in telemetry_bg/drain.lua). The pause is measured from the end of the pass
+-- before, so a pass that the radio itself spread over seconds is none.
+local LINK_LOST_SECONDS = 2
+local linkDownSince = nil
+local linkEnded = true     -- nothing to reset before a link has been up
+local lastPassEndedAt = nil
+
+local function linkIsDown()
+  if type(getRSSI) ~= "function" then return false end
+  local ok, rssi = pcall(getRSSI)
+  return ok and type(rssi) == "number" and rssi <= 0
+end
+
+local function resetTeller(why)
+  if not Adjustments or type(Adjustments.linkLost) ~= "function" then return end
+  Adjustments.linkLost()
+  if Log then pcall(Log.emitf, "rfsuite.functions", "debug", "background: adjustment announcements start afresh, %s", why) end
+end
+
+local function watchLink(now)
+  if lastPassEndedAt ~= nil and (now - lastPassEndedAt) >= LINK_LOST_SECONDS then
+    resetTeller("the script was paused")
+  end
+
+  if not linkIsDown() then
+    linkDownSince, linkEnded = nil, false
+    return
+  end
+  if linkEnded then return end
+  -- Read here rather than taken from the start of the pass: the settings read before this can take long.
+  local at = nowSeconds()
+  linkDownSince = linkDownSince or at
+  if (at - linkDownSince) < LINK_LOST_SECONDS then return end
+  linkEnded = true
+  resetTeller("the link is down")
+  if Drain and type(Drain.reset) == "function" then Drain.reset() end
+end
+
 -- One pass after the start, with the decode and the teller each protected on their own
 -- (stepDone above).
 local function pass(now)
+  if not (Log and Preferences) and now >= settingsRetryAt then loadSettings(now) end
   refreshPreferences(now)
+  watchLink(now)
 
   if Drain then
     -- After the work, and only for a pass that took frames. What the other decoders need to
@@ -557,6 +649,7 @@ local function run()
   -- protected as one, for the same reason as the decode (stepDone above).
   local now = nowSeconds()
   stepDone("pass", pcall(pass, now))
+  lastPassEndedAt = nowSeconds()
 end
 
 return { run = run }

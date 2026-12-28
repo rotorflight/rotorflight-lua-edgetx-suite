@@ -1,0 +1,1 @@
+- **Urban's amber words can be read on its light scheme (`widgets/dashboard/themes/urban`)** (#1444)

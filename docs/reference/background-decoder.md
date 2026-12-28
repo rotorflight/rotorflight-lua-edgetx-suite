@@ -56,7 +56,12 @@ just added.
   earlier Lua scripts install `rf2bg`, which reads the same frames. Every special-function
   script on a radio shares one telemetry queue, so whichever runs first takes the frames and a
   second decoder receives nothing at all. Where the suite sees such an entry on the model it
-  installs nothing and writes the reason to the log; the dashboard then decodes for itself.
+  installs nothing and writes the reason to the log. The dashboard then decodes for itself, from
+  its own copy of the frames, so it and `rf2bg` both write the same sensors, and the two do not
+  agree on all of them: the GPS distance and direction differ by a factor of ten, and so does the
+  GPS altitude below MSP API 12.10. Such a sensor shows whatever was written last. Remove the
+  entry; the dashboard's [waiting screen](../dashboard/standby-screen.md) asks for it as long as
+  it is active, and the suite adds its own at the next connect.
 - **Opening a tool pauses it**, together with every other permanent script, for as long as the
   tool is open. Whoever is running then decodes for itself: the dashboard notices within a
   second and takes the decoding back, and the tool decodes from its own first pass -- including
@@ -70,11 +75,22 @@ just added.
 - **An error inside it does not stop it.** The radio ends a script whose error reaches it, shows
   the Lua error and does not run it again until the scripts are reloaded. So the decoding, the
   adjustment announcements and the rest of its work each catch their own error and are tried again
-  on the next cycle, and a start that failed, or a decoder that did not load, is tried again at
-  most once a second. While the decoding fails, the dashboard takes it over within a second, as it does
-  when the script is not there. With the log level at *WARN* or above the log carries one line when
+  on the next cycle, and a start that failed, or a decoder, a logger or a settings module that did
+  not load, is tried again at most once a second. A settings store that is still missing at the
+  fourth attempt is given up, and the settings stay at their defaults for that session. While the decoding
+  fails, the dashboard takes it over within a second, as it does when the script is not there. With the
+  log level at *WARN* or above the log carries one line when
   a part starts failing, and from *INFO* up one more when it works again -- except for a start that
   failed before the log was open, which leaves no line.
+- **A lost link starts it afresh.** Once the link has been down for two seconds, the same time the
+  dashboard waits, it forgets the last adjustment and its frame counts, so the first adjustment on the
+  next pack is announced even where it repeats the last one. The exception is another pack connected
+  within about seven seconds whose very first report is that same adjustment, where it was still being
+  reported when the link went. A gap of less than two seconds changes nothing, and
+  after a longer one an adjustment that the flight controller is still reporting from before it (it does
+  so for three seconds) is not announced again. After a tool was open for that long the announcements
+  start afresh too, since the pack may have been changed meanwhile; there the exception is a pack whose
+  first report within five seconds of closing the tool is that same adjustment.
 - **It cannot be seen from the suite if it is configured as a global function** rather than on
   the model. The radio offers no way for a script to read the global special functions, so a
   background decoder installed there is invisible to the check above.
