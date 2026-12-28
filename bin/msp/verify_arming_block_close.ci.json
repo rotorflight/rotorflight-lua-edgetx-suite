@@ -1,0 +1,7 @@
+{
+  "id": "msp-arming-block-close",
+  "name": "The tool closes with the arming block taken back",
+  "commands": [
+    "lua5.3 bin/msp/verify_arming_block_close.lua"
+  ]
+}

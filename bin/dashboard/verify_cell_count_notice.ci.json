@@ -1,0 +1,7 @@
+{
+  "id": "cell-count-notice",
+  "name": "The dashboard says when the cell count is unclear",
+  "commands": [
+    "lua5.3 bin/dashboard/verify_cell_count_notice.lua"
+  ]
+}

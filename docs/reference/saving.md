@@ -46,6 +46,17 @@ nothing anywhere holds what was there before. Answering *No* writes nothing.
 The re-checks described above are unaffected either way: the page, its read state and the arming
 state are all checked again after the answer and immediately before anything is written.
 
+## Blocking arming during a save
+
+Setup > Controls > Modes blocks arming on the flight controller while its ranges are written, because the flight
+controller arms as soon as a range of ARM is written that holds the switch. The save ends when the flight controller has
+said that the block is gone, whether the save worked or not, so it takes one to two seconds longer than others. If that does
+not come about within 20 seconds, the notice says so and stays until it is read. Closed meanwhile, the tool opened from the
+*Tools* page tries for some seconds to take the block back, and then closes also where that did not work, as on a lost link:
+the model can then stay blocked, without a notice. A block that stood before the save is not taken back, and the notice says that
+the model may stay blocked. A restart of the flight controller ends the block in each of these cases: disconnect the
+battery and any USB cable, then connect it again.
+
 ## Checking the flight controller's identity
 
 Before writing anything through the shared Save action, the suite asks the flight controller for
@@ -607,6 +618,11 @@ does not ask again by itself; **Reload** does.
 
 - A read interrupted because the model was armed or the link dropped begins again by itself once the
   model is disarmed and connected; one interrupted again and again counts as failed.
+- A page that is opened before the flight controller has told its API version -- from a menu that
+  stayed up over a short loss of the link -- shows its loading view and reads nothing before the
+  version is there. On *ESC & Motors* > *Throttle* and *Telemetry* and on *Setup* > *Telemetry*,
+  the protocol list, the settings and the offered sensors stay those of the flight controller the
+  page was read from, also while the link is away.
 - GPS says the firmware was built without GPS support only where the flight controller answered
   the GPS read with an error, which is how such a firmware answers it. Save is refused in both
   cases, and while the read is still out.
