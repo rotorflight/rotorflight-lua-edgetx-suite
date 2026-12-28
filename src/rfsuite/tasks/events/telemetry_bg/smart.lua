@@ -842,6 +842,9 @@ function Smart.wakeup()
     end
   end
 
+  -- Behind the last of the reads: where the stream has ended among them, the level handed over before stands.
+  if _G.rfsuite.streamGone then return end
+
   local percent = nil
   if type(fuelPercent) == "number" then
     percent = clamp(fuelPercent, 0, 100)

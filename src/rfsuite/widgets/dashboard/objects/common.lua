@@ -280,7 +280,7 @@ local function linkRfMode(state)
   local mode = nil
   if sensors and type(sensors.getValue) == "function" then
     local value = sensors.getValue("RFMD")
-    if type(value) == "number" then mode = value end
+    if type(value) == "number" then mode = value elseif _G.rfsuite.streamGone then mode = state.linkRfMode end
   end
   state.linkRfModeTick = tick
   state.linkRfMode = mode
@@ -424,6 +424,7 @@ local function resolveEscStatus(state, sensors)
 
   local signature = sensors.getValue("Esc#")
   local word = sensors.getValue("EscF")
+  if (signature == nil or word == nil) and _G.rfsuite.streamGone then return cache.verdict end
   if cache.decoded and signature == cache.signature and word == cache.word then
     return cache.verdict
   end
@@ -574,6 +575,9 @@ function Utils.mapTelemetrySource(source, state)
   if sensors and type(sensors.getValue) == "function" then
     local value = sensors.getValue(source)
     if type(value) == "number" then return value end
+    -- Gone with the telemetry stream in this very pass (Sensors.streamEnded): what it said before stands, since the
+    -- next snapshot comes with the link.
+    if _G.rfsuite.streamGone and state and state.derived then return state.derived[source] end
   end
 
   return nil

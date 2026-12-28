@@ -4587,7 +4587,7 @@ readTelemetry = function(state, audioState)
   local escLimit = state.escCurrentLimit
   if type(escLimit) == "number" and escLimit > 0 and type(currentValue) == "number" then
     state.escLoad = currentValue / escLimit * 100
-  else
+  elseif currentValue ~= nil or not _G.rfsuite.streamGone then
     state.escLoad = nil
   end
   setField("altitude", getSensor("altitude") or state.altitude)
@@ -4650,7 +4650,7 @@ readTelemetry = function(state, audioState)
   local cellsBefore, cellSourceBefore = state.batteryCellCount, state.batteryCellSource
   local cells, cellSource = cellsBefore, cellSourceBefore
   local cellsSensed = getSensor("battery_cell_count")
-  if PackCells then
+  if PackCells and (cellsSensed ~= nil or not _G.rfsuite.streamGone) then
     cells, cellSource = PackCells.resolve(cellsSensed, voltageValue, cellsBefore,
       cellSourceBefore, state.armed == true)
   end
@@ -4699,9 +4699,10 @@ readTelemetry = function(state, audioState)
   state.cellsCounted = PackCells and PackCells.countNow(state, audioState, cellsSensed) or nil
 
   local rss1 = readFirstNumber(RSS1_SOURCES, state.rss1)
-  setField("rss1", rss1)
+  -- Read past lib/sensors.lua, which takes no 0 from a stream that has ended for an answer.
+  if rss1 ~= 0 or not Sensors.streamEnded() then setField("rss1", rss1) end
   local rss2 = readFirstNumber(RSS2_SOURCES, state.rss2)
-  setField("rss2", rss2)
+  if rss2 ~= 0 or not Sensors.streamEnded() then setField("rss2", rss2) end
   -- The transmitter's power, which only lib/audio.lua's TX power alert uses: read only while that
   -- alert is on (`txPowerWanted`, set by lib/audio.lua), so a radio that never switches it on pays
   -- no sensor search for it; this pass's reading or nil, assigned rather than set through setField,

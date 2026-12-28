@@ -14,6 +14,8 @@
 --   values     `linkLostSeconds` counts while the link is away, stands still from its return and is nil once the
 --              dashboard is ready; `fuelBeforeLoss` is the level from before; `flightSeconds` runs on;
 --   inside     the link goes in the middle of a call, behind each of the looks the suite takes at it there;
+--   between    the stream ends between two sensors of one read, so that the ones behind it answer 0: no figure of the page,
+--              its snapshot or the flight record takes one, and a 0 the flight controller sends still counts;
 --   twice      a second loss counts on where the dashboard was not ready again yet, and from 0 where it was;
 --   for good   the page still stands five minutes later, also where the model was landed meanwhile; a new connection
 --              ends it, of the same flight controller and of another;
@@ -102,6 +104,8 @@ local PHASE = "%s"
 if _G.pageFileRuns then _G.pageFileRuns() end
 return {
   renderKey = function(zone) return PHASE .. "|" .. zone.w end,
+  sources = function() return { "rate_profile", "throttle_percent", "esc_temp", "esc_load", "esc_status", "esc_status_live", "link_packet_rate",
+    "link_floor", "link_diversity", "Vbec", "Tmcu", "Cel#" } end,
   build = function(zone, state, ctx)
     _G.pagesBuilt = (_G.pagesBuilt or 0) + 1
     local nodes = {
@@ -249,7 +253,7 @@ local function world(opts)
   onCard = theme
   for k, v in pairs(SENSORS) do Stubs.sensors[k] = v end
   w = { linkUp = true, count = 0, backAt = -100, board = 0, silent = {}, pace = 1, drawn = {}, looks = 0, sent = {},
-    said = {}, unsaid = 0, stale = false, shows = (opts.theme or "shows") == "shows", event = opts.surface ~= "zone" and 0 or nil }
+    said = {}, reads = {}, unsaid = 0, stale = false, shows = (opts.theme or "shows") == "shows", event = opts.surface ~= "zone" and 0 or nil }
   _G.EVT_VIRTUAL_NEXT_PAGE, _G.EVT_SYS_BREAK, _G.EVT_TELEM_BREAK, _G.EVT_VIRTUAL_EXIT = 901, 902, 903, 904
   FC.dynamicReply = function(cmd)
     local reply = FC.replies[cmd]
@@ -281,6 +285,9 @@ local function world(opts)
   end
   local stubValue = _G.getValue
   _G.getValue = function(name)
+    -- `goneAt`: the stream ends in front of that read of the running call.
+    w.reads[#w.reads + 1] = name
+    if w.goneAt and #w.reads >= w.goneAt then w.linkUp = false end
     if Stubs.sensors[name] ~= nil and not w.linkUp then return 0 end
     return stubValue(name)
   end
@@ -501,6 +508,206 @@ for call = 1, 6 do
 end
 
 check(places > 10 and disarmed <= 2, "inside: at many places, and nearly none is read as a disarm", disarmed .. " of " .. places)
+
+-- ---------------------------------------------------------------------------
+-- between
+-- ---------------------------------------------------------------------------
+
+do
+  -- What a loss sets back or lets run on by itself, and what is no figure.
+  local OWN = { fuel = true, previousSessionFuel = true, fuelTelemetrySeen = true, batteryTelemetrySeen = true, rfTelemetrySeen = true,
+    flightSeconds = true, totalFlightSeconds = true, linkSeconds = true, linkLostSeconds = true, fuelBeforeLoss = true, packNotFull = true,
+    cellsUnclear = true, cellsCounted = true, currentStopped = true, currentReadAt = true, eventGovernor = true, eventEsc = true, tasksDone = true,
+    rfConnected = true, fblConnected = true, connectionReady = true, standbyInfoKind = true, writesHeld = true,
+    linkRfModeTick = true, linkDiversityTick = true }
+  local function figures()
+    local out, state = {}, w.widget.state
+    for name, value in pairs(state) do if not OWN[name] and type(value) ~= "table" then out[name] = value end end
+    for name, value in pairs(state.derived) do out["derived." .. name] = value end
+    for name, value in pairs(session().flight.current) do out["record." .. name] = value end
+    for name, value in pairs(session().smartfuel or {}) do out["smartfuel." .. name] = value end
+    local verdict = state.escStatusCache and state.escStatusCache.verdict or {}
+    out["verdict"], out["live verdict"] = verdict.text, verdict.liveText
+    return out
+  end
+  -- What differs from before, new names included.
+  local function changes(before)
+    local after, list = figures(), {}
+    for name, value in pairs(before) do
+      if after[name] ~= value then list[#list + 1] = string.format("%s %s, then %s", name, tostring(value), tostring(after[name])) end
+    end
+    for name, value in pairs(after) do
+      if before[name] == nil then list[#list + 1] = string.format("%s nothing, then %s", name, tostring(value)) end
+    end
+    table.sort(list)
+    return table.concat(list, "; ")
+  end
+  -- Calls until one has read all the sensors.
+  local function untilRead()
+    for _ = 1, 20 do
+      w.reads = {}
+      pass()
+      if #w.reads > 20 then return end
+    end
+    check(false, "between: a call that reads the sensors")
+  end
+  local function back()
+    down()
+    run(1)
+    up()
+    untilReady()
+    run(2)
+  end
+
+  SENSORS["Esc#"], SENSORS["EscF"], SENSORS["RFMD"], SENSORS["ANT"], SENSORS["Alt"] = 0x53, 4, 24, 1, 25
+  -- A voltage that both counts of cells below can have.
+  SENSORS["RTE#"], SENSORS["BatP"], SENSORS["PID#"], SENSORS["Vbat"] = 3, 2, 2, 26.4
+  -- `board`: the fuel level is the flight controller's own, which SmartFuel hands on.
+  for _, board in ipairs({ false, true }) do
+    world({})
+    local state = w.widget.state
+    local function settings()
+      state.escCurrentLimit, state.linkGeneration = 120, 4
+      -- Another count than the sensor's, which counts where the sensor has never answered.
+      local config = session().battery_config
+      config.batteryCellCount = 7
+      if board then
+        session().apiVersion, session().smartfuel_config = "12.0.9", session().smartfuel_config or {}
+        session().smartfuel_config.smartfuel_mode = 1
+      end
+    end
+    settings()
+    takeOff()
+    run(6)
+    local who = board and "fuel from the board" or "fuel worked out here"
+    local smart = session().smartfuel or {}
+    check(smart.board == board and (smart.fuel or 0) > 0 and state.derived.esc_status_live ~= nil and state.derived.link_floor == -112
+      and state.escLoad ~= nil and state.batteryCellCount == 6, "between, " .. who .. ": everything there is to read is read", changes({}))
+    local cut, places, wrong = {}, 0, {}
+    for ahead = 0, 9 do
+      -- The first read of a call is the runtime's look at the arm state, ahead of all of these.
+      local n, ended = 2, 0
+      -- A call may read less than the one before: only two in a row without that read end it.
+      while ended < 2 do
+        untilRead()
+        for _ = 1, ahead do pass() end
+        settings()
+        local before, said = figures(), #w.said
+        w.reads, w.goneAt = {}, n
+        pass()
+        w.goneAt = nil
+        if #w.reads < n then
+          ended = ended + 1
+        else
+          local name = w.reads[n]
+          ended, places, cut[name] = 0, places + 1, true
+          down()
+          run(1.5)
+          local what = changes(before)
+          for i = said + 1, #w.said do what = what .. "; said " .. w.said[i] end
+          if what ~= "" or state.linkLostSeconds == nil or state.armed ~= true then
+            wrong[#wrong + 1] = string.format("call %d, read %d, %s: %s", ahead, n, name, what)
+          end
+          up()
+          untilReady()
+          run(1.5)
+        end
+        n = n + (ended == 0 and 1 or 0)
+      end
+    end
+    check(#wrong == 0, string.format("between, %s: every figure is the last one at %d places", who, places), wrong[1] and (#wrong .. " wrong, " .. wrong[1]))
+    local missed = {}
+    for _, name in ipairs({ "Hspd", "RQly", "Tmcu", "EscT", "Vbec", "Thr%", "Curr", "Vbat", "Alt", "Gov", "PID#", "RTE#", "BatP", "ARM", "ARMD",
+      "Cel#", "1RSS", "2RSS", "Esc#", "EscF", "RFMD", board and "Bat%" or "Capa" }) do
+      if not cut[name] then missed[#missed + 1] = name end
+    end
+    check(#missed == 0, "between, " .. who .. ": in front of every sensor", table.concat(missed, " "))
+
+    if not board then
+      -- A figure read in front of the end counts, in the snapshot too, also where it is a 0. So does an air rate for
+      -- which no floor is known: the one of the rate before is not its own.
+      untilRead()
+      local reads = #w.reads
+      run(0.4)
+      Stubs.sensors["Thr%"], Stubs.sensors["EscT"], Stubs.sensors["RFMD"] = 0, 51, 25
+      w.reads, w.goneAt = {}, reads
+      pass()
+      w.goneAt = nil
+      check(not w.linkUp and state.throttlePercent == 0 and state.derived.throttle_percent == 0 and state.escTemp == 51 and state.derived.esc_temp == 51
+        and state.derived.link_packet_rate == "200Hz" and state.derived.link_floor == nil,
+        "between: what was read in front of it is taken", string.format("%s, %s, %s, %s, %s", tostring(state.throttlePercent),
+          tostring(state.derived.throttle_percent), tostring(state.escTemp), tostring(state.derived.esc_temp),
+          tostring(state.derived.link_floor)))
+      Stubs.sensors["Thr%"], Stubs.sensors["EscT"], Stubs.sensors["RFMD"] = 50, 48, 24
+      back()
+
+      -- A name the snapshot did not have before is not there rather than 0.
+      untilRead()
+      local names = w.widget._snapshotSources or w.widget.boxSources
+      names[#names + 1] = "temp_esc"
+      run(0.4)
+      state.derived.temp_esc = nil
+      w.reads, w.goneAt = {}, reads + 1
+      pass()
+      w.goneAt = nil
+      check(not w.linkUp and w.reads[#w.reads] == "EscT" and state.derived.temp_esc == nil and state.derived["Cel#"] == 6,
+        "between: a new name in the snapshot has no 0", string.format("%s, %s", w.reads[#w.reads], tostring(state.derived.temp_esc)))
+      names[#names] = nil
+      back()
+      -- Nor has one of the radio's own extremes that is searched for just then.
+      Stubs.sensors["TPWR+"] = 250
+      untilRead()
+      names = w.widget._snapshotSources or w.widget.boxSources
+      names[#names + 1] = "TPWR+"
+      run(0.4)
+      state.derived["TPWR+"] = nil
+      w.reads, w.goneAt = {}, reads + 1
+      pass()
+      w.goneAt = nil
+      local at, value = w.reads[reads + 1], state.derived["TPWR+"]
+      back()
+      check(at == "TPWR+" and value == nil and state.derived["TPWR+"] == 250, "between: nor one of the radio's extremes",
+        string.format("%s, %s, %s", tostring(at), tostring(value), tostring(state.derived["TPWR+"])))
+      names[#names] = nil
+
+      -- With the stream there a 0 is a figure like any other.
+      Stubs.sensors["Thr%"], Stubs.sensors["EscT"], Stubs.sensors["RTE#"], Stubs.sensors["EscF"] = 0, 0, 0, 0
+      run(2)
+      check(state.throttlePercent == 0 and state.escTemp == 0 and state.rateProfile == 0 and state.derived.esc_temp == 0
+        and state.derived.esc_status_live ~= state.derived.esc_status and session().flight.current.minEscTemp == 0,
+        "between: a 0 the flight controller sends is taken", tostring(state.escTemp))
+      Stubs.sensors["Tmcu"] = nil
+      run(2)
+      check(state.derived.Tmcu == nil, "between: a sensor that is gone with the stream there is not kept", tostring(state.derived.Tmcu))
+    end
+    done()
+  end
+
+  -- In-flight tuning reads its own two sensors past the common place: the function the board reports a step of, then its
+  -- new value. The stream ends between the two.
+  world({})
+  takeOff()
+  Stubs.sensors["AdjF"], Stubs.sensors["AdjV"] = 13, 51
+  local tuning = _G.rfsuite.require("widgets/dashboard/inflight/setup.lua").radio()
+  check(tuning.sensor("AdjF") == 13 and tuning.sensor("AdjV") == 51, "between, in-flight tuning: a step is read", tostring(tuning.sensor("AdjV")))
+  w.reads, w.goneAt = {}, 2
+  local step, value = tuning.sensor("AdjF"), tuning.sensor("AdjV")
+  w.goneAt = nil
+  check(step == 13 and value == nil, "between, in-flight tuning: no 0 for the value of a step", tostring(value))
+  run(1)
+  check(tuning.sensor("AdjV") == 0, "between, in-flight tuning: without a link as before", tostring(tuning.sensor("AdjV")))
+  done()
+
+  -- On the ground a loss is read as before.
+  world({})
+  check(w.widget.state.rss1 == -42, "between: on the ground, before the loss", tostring(w.widget.state.rss1))
+  down()
+  run(1.5)
+  check(w.widget.state.rss1 == 0, "between: on the ground a loss is read as before", tostring(w.widget.state.rss1))
+  done()
+  for _, name in ipairs({ "Esc#", "EscF", "RFMD", "ANT", "Alt" }) do SENSORS[name] = nil end
+  SENSORS["RTE#"], SENSORS["BatP"], SENSORS["PID#"], SENSORS["Vbat"] = 1, 1, 1, 24.6
+end
 
 -- ---------------------------------------------------------------------------
 -- twice
