@@ -118,6 +118,7 @@ function PAGES.link(view, _, state)
 end
 
 function PAGES.status(view, _, state)
+  local known = view.armKnown
   local function connected(read)
     return function()
       if state.rfConnected ~= true then return "-" end
@@ -125,7 +126,8 @@ function PAGES.status(view, _, state)
     end
   end
   local function levelOf(level) return level >= 3 and "error" or level == 2 and "warning" or "ok" end
-  local reasons = UD.armDisableList(state)
+  local list = UD.armDisableList(state)
+  local function reasons() return state.armDisableSeen == true and list() or nil end
   local lastList, joined = nil, nil
   local function blocked()
     local list = reasons()
@@ -138,22 +140,26 @@ function PAGES.status(view, _, state)
   local rows = {
     { id = "model", label = "@i18n(app.pages.settings_dashboard_overrides.model_name)@", sample = "Goblin 700", value = UD.modelName(state) },
     { id = "arm", label = "@i18n(app.pages.settings_dashboard_settings.deck_kind_arm)@", sample = T.disarmed,
-      value = connected(function() return state.armed == true and T.armed or T.disarmed end) },
-    -- What stands in the way of arming, every reason, `list()` one by one; ready where nothing does; empty while armed.
+      value = function()
+        if not known(state) then return "-" end
+        return state.armed == true and T.armed or T.disarmed
+      end },
+    -- What stands in the way of arming, every reason, `list()` one by one; ready where nothing does; empty while armed; and
+    -- `-` until both the arm state and the reasons have been read, but for a reason that was.
     { id = "arming", label = "@i18n(widgets.dashboard.urban_arming)@", sample = T.ready_to_arm, list = reasons,
       value = function()
         if state.rfConnected ~= true then return T.no_fc end
         if state.armed == true then return "" end
-        return blocked() or T.ready_to_arm
+        return state.armDisableSeen == true and blocked() or view.readyKnown(state) and T.ready_to_arm or "-"
       end,
       level = function()
         if state.rfConnected ~= true or state.armed == true then return nil end
-        return reasons() and "error" or "ok"
+        return state.armDisableSeen == true and reasons() and "error" or view.readyKnown(state) and "ok" or nil
       end },
     { id = "governor", label = T.governor, sample = UD.governorSample(), value = UD.governorText(state) },
     -- A word while disarmed, so the per cent is part of the text.
-    { id = "throttle", label = T.throttle, sample = "100%", value = UD.throttleText(state),
-      number = function() return state.rfConnected == true and state.armed == true and num(state.throttlePercent) or nil end },
+    { id = "throttle", label = T.throttle, sample = "100%", value = connected(view.throttleText(state)),
+      number = function() return known(state) and state.armed == true and num(state.throttlePercent) or nil end },
     { id = "esc", label = T.esc, sample = "YGE ESC OK",
       value = connected(function()
         local d = state.derived

@@ -241,9 +241,9 @@ local function contents(state, plain)
   end
 
   local readTrss = derivedField(state, "TRSS")
+  local function quality() return UD.link.quality(state) end
   local rows = {
-    { id = "rq", unit = "%", label = T.link_rq, value = percent(stateField(state, "lq")),
-      bar = stateField(state, "lq"), warn = lqWarn, crit = lqCrit },
+    { id = "rq", unit = "%", label = T.link_rq, value = percent(quality), bar = quality, warn = lqWarn, crit = lqCrit },
     { id = "tq", unit = "%", label = T.link_tq, value = percent(derivedField(state, "TQly")),
       bar = derivedField(state, "TQly"), warn = lqWarn, crit = lqCrit },
     { id = "rss1", unit = "dBm", label = T.link_rss1, value = dbm(stateField(state, "rss1")), bar = rss(stateField(state, "rss1")),

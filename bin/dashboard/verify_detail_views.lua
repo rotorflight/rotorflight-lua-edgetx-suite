@@ -744,6 +744,62 @@ do
   Views.bind = bind
 end
 
+-- What is not known is a dash, on the suite's page and in the data: an arm state that was never read is not "disarmed", "ready"
+-- or "safe", and a signal strength is no link quality.
+do
+  local core = "/SCRIPTS/RFSUITE/core/widgets/dashboard/theme_views/detail.lua"
+  local function both(name, state)
+    dashboard("system/rfstatus")
+    state.fuelLevels, state.scheme, state.themeConfig = { low = 30, critical = 15 }, "light", {}
+    state.derived, state.rfConnected = state.derived or {}, true
+    local view, texts, children = loadScript(core)({}, name, nil, state), {}, {}
+    view.build(children, { x = 0, y = 0, w = 800, h = 480 }, state, { action = function() end })
+    for _, node in ipairs(children) do
+      if node.type == "label" then texts[#texts + 1] = type(node.text) == "function" and node.text() or node.text end
+    end
+    return view.page(state).by, " | " .. table.concat(texts, " | ") .. " | "
+  end
+  local function said(texts, word) return string.find(texts, " | " .. word .. " | ", 1, true) ~= nil end
+  for _, case in ipairs({ { "never read", false, 0 }, { "never read, with a reason", false, 128 }, { "read", true, 0 } }) do
+    local by, texts = both("status", { armed = false, armedSeen = true, armedTaken = case[2], armDisableSeen = case[2] or case[3] ~= 0,
+      armDisableFlags = case[3], throttlePercent = 0 })
+    local words = said(texts, string.upper(Words.urban_disarmed)) or said(texts, Words.urban_ready_to_arm) or said(texts, Words.urban_throttle_safe)
+    expect(words == case[2], "the arm state " .. case[1] .. ": the page", texts)
+    local reason = case[3] ~= 0
+    if case[2] then
+      expect(by.arm.value() == Words.urban_disarmed and by.arming.level() == "ok" and by.throttle.value() == Words.urban_throttle_safe,
+        "the arm state " .. case[1] .. ": the data", by.arm.value())
+    else
+      expect(by.arm.value() == "-" and by.throttle.value() == "-" and by.arming.level() == (reason and "error" or nil)
+        and (by.arming.value() == "-") == not reason, "the arm state " .. case[1] .. ": the data", by.arm.value() .. ", " .. by.arming.value())
+    end
+  end
+  local by, texts = both("status", { armed = false, armedTaken = true, armDisableFlags = 0, throttlePercent = 0 })
+  expect(by.arm.value() == Words.urban_disarmed and by.arming.value() == "-" and by.arming.level() == nil
+    and not said(texts, Words.urban_ready_to_arm), "the reasons never read: disarmed, and not ready", texts)
+  by = both("status", { armed = false, armedTaken = false, armDisableFlags = 128 })
+  expect(by.arming.value() == "-" and by.arming.list() == nil, "reasons of the board before: not said", by.arming.value())
+  -- Through the dashboard: a radio without the two sensors, and with them.
+  for _, there in ipairs({ false, true }) do
+    local w, Views = dashboard("system/rfstatus", { before = function()
+      if not there then Stubs.sensors["ARM"], Stubs.sensors["ARMD"], Stubs.sensors["STAT"] = nil, nil, nil end
+    end })
+    run(w, 10, 0)
+    local nodes = open(w, Views, "status")
+    expect(#nodes > 20 and shows(nodes, Words.urban_ready_to_arm) == there
+      and shows(nodes, string.upper(Words.urban_disarmed)) == there and shows(nodes, Words.urban_throttle_safe) == there,
+      "the arm sensors " .. (there and "there" or "missing") .. ": the page says so")
+  end
+  for _, source in ipairs({ "RQly", "1RSS", "2RSS" }) do
+    local quality = source == "RQly"
+    local state = { lq = quality and 96 or -80, lqSource = source, rss1 = -80 }
+    local by, texts = both("link", state)
+    expect((by.rq.value() == "96") == quality and (by.rq.percent() == 96) == quality and (quality or by.rq.value() == "-")
+      and not said(texts, "-80%"), source .. ": the link quality", by.rq.value() .. texts)
+    expect(both("telemetry", state).link.value() == (quality and "96" or "-"), source .. ": its tile")
+  end
+end
+
 -- Deck, Grid and Urban: the same picture under both names.
 for _, theme in ipairs({ "deck", "grid", "urban" }) do
   local w, Views = dashboard("system/" .. theme)
@@ -823,7 +879,7 @@ do
             for _, armed in ipairs(tiles and { false } or { false, true }) do
               local children = {}
               local state = {
-                scheme = "light", fuelLevels = { low = 30, critical = 15 }, rfConnected = true, armed = armed, governor = 7,
+                scheme = "light", fuelLevels = { low = 30, critical = 15 }, rfConnected = true, armed = armed, armedTaken = true, armDisableSeen = true, governor = 7,
                 throttlePercent = 100, armDisableFlags = armed and 0 or 0x2100, batteryCellCount = 12, voltage = 50.4, batteryProfile = armed and 1 or 2,
                 batteryPick = { selectedId = "a", byId = { a = { name = "Goblin 700 pack number 12", targetProfile = 0 } } }, fuel = 100,
                 fuelTelemetrySeen = true, consumedMah = view == "battery" and 12000 or 5000, rpm = 9999, current = 188.8, escTemp = 110, mcuTemp = 80,

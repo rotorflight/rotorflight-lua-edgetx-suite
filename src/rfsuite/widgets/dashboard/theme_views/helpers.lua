@@ -789,6 +789,14 @@ function M.link.rssiPercent(dbm, floor)
   return math.floor(p)
 end
 
+-- The link quality in per cent, nil without one. The search for the link's sensor ends in 1RSS and 2RSS, which carry a signal
+-- strength in dBm: `state.lq` is that then, and no quality (`state.lqSource`, widgets/dashboard/runtime.lua).
+function M.link.quality(state)
+  local v = state.lq
+  if type(v) ~= "number" or state.lqSource == "1RSS" or state.lqSource == "2RSS" then return nil end
+  return v
+end
+
 -- The warning and critical steps of one announcement's levels (`state.alerts`, which the host
 -- resolves when it builds the theme), or nil where it publishes none for that announcement -- a
 -- bar then draws without steps rather than at a guessed one. The steps hold whether or not the

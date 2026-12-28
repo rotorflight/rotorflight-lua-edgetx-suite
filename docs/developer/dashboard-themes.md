@@ -818,6 +818,8 @@ dashboard has read saved ones, which waits while the model is armed, the theme i
 | `state.rfConnected` | `true` while the radio link is up. It does not say that the flight controller has answered. |
 | `state.armed` | `true` while the model is armed, as last read. It starts as `false`, also where the arm state never arrives. |
 | `state.armedSeen` | `true` once the arm state has been read since the flight controller connected. While it is `false`, `armed` being `false` says nothing. |
+| `state.armedTaken` | `true` while `state.armed` is the arm state as last read; `false` before one was read, and while a reading is refused because the flight controller says otherwise. A theme that calls a model disarmed or safe asks this. |
+| `state.armDisableSeen` | `true` once `state.armDisableFlags` has been read since the flight controller connected. While it is not, 0 says nothing. |
 | `state.voltage`, `state.current`, `state.watts`, `state.bec_voltage` | The pack voltage, the current, the power and the BEC voltage, in V, A and W; 0 until read. Where no sensor gives the power it is voltage times current. |
 | `state.rpm`, `state.governor` | The headspeed in rpm and the number of the governor state; 0 until read. In the modes without a state, `state.governorMode` says more; see the section on `text` / `governor` above. |
 | `state.escTemp`, `state.mcuTemp`, `state.altitude` | The temperatures, as whole numbers, and the altitude; 0 until read. The suite takes them as degrees Celsius and metres. A theme that draws them itself converts them to what the pilot has chosen, `state.units`; a box or gauge that names one of them as its `source` does it by itself. |
@@ -1633,7 +1635,7 @@ return M
 | --- | --- |
 | `id`, `label`, `unit` | Its name, its word in the package's language, and its unit, `""` without one. |
 | `sample` | A text about as wide as the reading gets, to choose a font by. |
-| `value()` | The reading as text, without its unit; `-` while there is none. The throttle is a word while the model is disarmed, so its text carries the per cent sign itself. |
+| `value()` | The reading as text, without its unit; `-` while there is none. The throttle is a word while the model is disarmed, so its text carries the per cent sign itself. A sensor that is not there reads 0 where its field on `state` starts at 0. |
 | `number()` | The same as a number, `nil` where it is none. |
 | `percent()` | How far a bar for it is filled, 0 to 100, `nil` while there is no reading. The field is missing where a bar says nothing. `warning` and `error` are the places of the two limits on that bar, where there are any. |
 | `level()` | The suite's verdict: `"ok"`, `"warning"` or `"error"`, `nil` without one. The field is missing where the suite gives none. The battery's `level` is a warning as well while `state.packNotFull` says the pack was not full when it was plugged in, as the suite's own battery is orange then. |
@@ -1642,8 +1644,8 @@ return M
 | Page | Its readings |
 | --- | --- |
 | `battery` | `level`, `profile`, `pack` (the name of the picked pack, where it belongs to that profile), `cells`, `capacity` (of the profile; the words *no capacity set* where there is none), `used` (its bar is the part of the capacity), `cell_voltage`, `voltage`, the flight controller's limits `cell_critical`, `cell_low` and `cell_full`, and `reserve`. |
-| `link` | `rate`, `rq`, `tq`, `rss1`, `rss2` (with a second antenna), `trss`, `snr`, `power`, and `rq_min`, the lowest link quality of the flight. |
-| `status` | `model`, `arm`, `arming` (every reason in the way of arming, one by one from its `list()`), `governor`, `throttle` and `esc`. `page.events(i)` answers the time, the words and the level of the `i`-th last event, nothing where there is none. |
+| `link` | `rate`, `rq`, `tq`, `rss1`, `rss2` (with a second antenna), `trss`, `snr`, `power`, and `rq_min`, the lowest link quality of the flight. `rq` is `-` where the radio has a signal strength and no quality (`state.lqSource`). |
+| `status` | `model`, `arm`, `arming` (every reason in the way of arming, one by one from its `list()`), `governor`, `throttle` and `esc`. Until the arm state has been read, `arm` and `throttle` are `-`. `arming` says each reason that was read, and that there is none only when the reasons and the arm state were both read; else it is `-`. While the model is armed it is empty, and without a link it says that no flight controller is connected. `page.events(i)` answers the time, the words and the level of the `i`-th last event, nothing where there is none. |
 | `telemetry` | The tiles, by their `id` in `widgets/dashboard/theme_views/readings.lua`: those the theme's look names under `telemetry`, else the standard twelve. |
 
 Call `ctx.page` in the build and use the functions in the tree. They make a text only when the reading has changed, and are asked
