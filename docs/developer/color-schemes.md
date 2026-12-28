@@ -48,9 +48,11 @@ local colors = Schemes.colors("dark")
 ```
 
 `colors()` takes a scheme's name and treats anything else as the default, light. It converts a
-scheme through `lcd.RGB` in place the first time it is asked for, so asking again costs a table
-read, and `SCHEMES` is not to be read directly. Read the table `colors()` returns and never write to
-it, since every caller in the Lua state shares it.
+scheme through `lcd.RGB` the first time it is asked for, so asking again costs a table read, and
+the converted table takes the raw one's place, so `SCHEMES` is not to be read directly. A conversion
+that the radio's instruction limit stops leaves the raw values as they were, and the next call
+converts them all. Read the table `colors()` returns and never write to it, since everybody in the
+Lua state who takes the file through `rfsuite.require` shares it.
 
 ## The roles
 
