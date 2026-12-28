@@ -5078,7 +5078,7 @@ function Runtime.new(zone, options)
       local sensorCells = self.state.cellSensorCount
       if guessed and sensorCells and cells ~= sensorCells then self._voltageBoundsPending = true end
       if not cells or cells <= 0 then
-        if math.abs(curMin - 18.0) <= 0.01 and math.abs(curMax - 25.2) <= 0.01 then
+        if currentConfig._boundsCells == nil and math.abs(curMin - 18.0) <= 0.01 and math.abs(curMax - 25.2) <= 0.01 then
           self._voltageBoundsPending = true
         end
         logVoltageThemeDecision(self, "no-cells", cells, currentConfig.v_min, currentConfig.v_max, curMin, curMax)
@@ -5134,7 +5134,8 @@ function Runtime.new(zone, options)
     if guessed and sensorCells and cells ~= sensorCells then self._voltageBoundsPending = true end
     if not cells or cells <= 0 then
       applyThemeConfig(self, nextConfig)
-      if math.abs(nextConfig.v_min - defaultMin) <= 0.01 and math.abs(nextConfig.v_max - defaultMax) <= 0.01 then
+      if currentConfig._boundsCells == nil and math.abs(nextConfig.v_min - defaultMin) <= 0.01
+        and math.abs(nextConfig.v_max - defaultMax) <= 0.01 then
         self._voltageBoundsPending = true
       end
       logVoltageThemeDecision(self, "no-cells", cells, currentConfig.v_min, currentConfig.v_max, nextConfig.v_min, nextConfig.v_max)

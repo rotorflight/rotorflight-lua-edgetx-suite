@@ -88,6 +88,15 @@ for _, case in ipairs(cases) do
       tostring(case[5]), case[6], case[7]))
   end
 end
+-- The function the widget calls on every pass, reached through the load that calls it as well.
+local function inner(fn, name)
+  for n = 1, 60 do
+    local upvalue, value = debug.getupvalue(fn, n)
+    if upvalue == nil then return nil end
+    if upvalue == name then return value end
+  end
+end
+
 -- The limits move under bounds that stand: read after them, changed by the pilot, gone for a moment, and back.
 local steps = {
   { "no settings yet", nil, 19.8, 25.2 },
@@ -108,14 +117,6 @@ do
   local widget = assert(loadfile(runtimePath))().new({ x = 0, y = 0, w = 800, h = 480 }, {})
   widget.state.voltage, widget.state.batteryCellCount = 24, 6
   widget:reload(false)
-  -- The function the widget calls on every pass, reached through the load that calls it as well.
-  local function inner(fn, name)
-    for n = 1, 60 do
-      local upvalue, value = debug.getupvalue(fn, n)
-      if upvalue == nil then return nil end
-      if upvalue == name then return value end
-    end
-  end
   local load = inner(widget.reload, "reloadActiveTheme") or widget.reload
   local update = assert(inner(load, "updateVoltageThemeConfig"), "the runtime has no updateVoltageThemeConfig")
   for _, step in ipairs(steps) do
@@ -133,6 +134,24 @@ do
     end
   end
 end
+-- The pair of the defaults, made from 3.0 / 4.2 V: with the count and the pack gone it is not waited for a second time.
+do
+  Stubs.install(ROOT)
+  FC.install(Stubs)
+  Stubs.reset()
+  FC.reset()
+  local widget = assert(loadfile(runtimePath))().new({ x = 0, y = 0, w = 800, h = 480 }, {})
+  _G.rfsuite.session.batteryConfig = { vbatmincellvoltage = 300, vbatmaxcellvoltage = 420 }
+  widget.state.voltage, widget.state.batteryCellCount = 24, 6
+  widget:reload(false)
+  local update = assert(inner(inner(widget.reload, "reloadActiveTheme") or widget.reload, "updateVoltageThemeConfig"))
+  _G.rfsuite.session.batteryConfig, widget.state.voltage, widget.state.batteryCellCount = nil, 0, 0
+  update(widget)
+  if widget._voltageBoundsPending or not near(widget.state.themeConfig.v_min, 18) then
+    failures = failures + 1
+    print("FAIL: a range that was made is waited for again: " .. tostring(widget._voltageBoundsPending))
+  end
+end
 Stubs.releaseCard()
-print(string.format("%d cases, %d failures", #cases + #steps, failures))
+print(string.format("%d cases, %d failures", #cases + #steps + 1, failures))
 os.exit(failures == 0 and 0 or 1)
