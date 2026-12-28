@@ -366,6 +366,40 @@ modules it requires. A module loaded this way returns its table: one that return
 no cache entry either, `rfsuite.require` hands out `nil` for it as for a file that did not load,
 and every load runs it again ([the module loader](../reference/module-loader.md)).
 
+### The full screen views Deck, Grid and Urban share
+
+The battery, link, status and telemetry views, the themes' own menu and the view kit are the same in
+Deck, Grid and Urban, so each stands once, in `widgets/dashboard/theme_views/`. The file of the same
+name in the theme's folder loads it and hands it the theme's name; `init.lua` names those files for the
+five views as before. Each view then draws through the kit of that theme, which brings its
+`common.lua`; the link and telemetry views also read its `layout.lua`. A change to one of these views changes
+it in all three themes. `bin/dashboard/verify_shared_theme_views.lua` holds the three folders to it.
+
+What the views draw with stands there once as well, and the three themes start from it:
+
+| File | What it holds | Loaded by |
+| --- | --- | --- |
+| `theme_views/helpers.lua` | the words of the four views and the kit, the text metrics, the nodes, the readers and formats of the values, the colours a reading takes | each theme's `common.lua`, which adds the palettes, the battery's steps, the arm colours in force without a choice, and what only that theme draws |
+| `theme_views/readings.lua` | the list of readings a card, a slot, a row or a telemetry tile can show, and the telemetry view's tiles | each theme's `layout.lua`; Grid adds seven readings of its own |
+
+A new reading is one entry in `readings.lua`: the settings pages and the screens of all three themes offer it. Its `id`
+has to be free in all three: Deck's cards have kinds with ids of their own (`L.KINDS`), and Grid its seven readings.
+
+- The shared file is loaded with `loadScript` and gets no entry of its own in the module cache, so the
+  release described above has nothing more to drop: a theme's kit stands under the theme's own path and
+  global, as before. Each load runs the file anew, so no two themes share its state, and with two or
+  three of these themes loaded at once each holds its own copy in memory, as before.
+- `flight.lua` and `postflight.lua` stay in each theme's folder although they are alike as well. They
+  load in the widget call that brings a screen of the theme up (at connect, when the model goes into
+  flight, after a landing, and when it is armed again from the statistics), one of the calls closest to
+  the instruction limit, and a second file would add to it. `helpers.lua` and `readings.lua` load wherever
+  `common.lua` and `layout.lua` do, once with each of them, and stay with those two.
+- A copy of one of these themes in the user folder holds the loaders, so its views are the suite's and
+  change with it. To give the copy a view of its own, put the file from `theme_views/` in the loader's
+  place and write the shipped theme's name for the `...` in its first line of code, as
+  `local theme = "urban"`. This holds for the five views; the kit is always the shipped theme's. A copy
+  that carries its own view code from before keeps it.
+
 ## What a phase module returns
 
 A phase module returns a table, and there are two kinds of theme. The widget decides which by

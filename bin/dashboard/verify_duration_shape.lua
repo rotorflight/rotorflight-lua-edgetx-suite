@@ -269,13 +269,20 @@ do
   local markers = {}
   for name, theme in pairs(Themes) do
     markers[name] = {}
-    for key, marker in pairs(theme.T) do markers[name][key] = marker end
+    -- A list of names, as the governor's states, is a table of its own among the texts.
+    for key, marker in pairs(theme.T) do
+      if type(marker) == "table" then
+        for i, entry in pairs(marker) do markers[name][#markers[name] + 1] = { marker, i, entry } end
+      else
+        markers[name][#markers[name] + 1] = { theme.T, key, marker }
+      end
+    end
   end
   lcd.sizeText = radioSize
   for _, locale in ipairs({ "en", "de" }) do
     local bundle = assert(loadfile(ROOT .. "/src/rfsuite/i18n/" .. locale .. ".lua"))()
-    for name, theme in pairs(Themes) do
-      for key, marker in pairs(markers[name]) do theme.T[key] = caption(bundle, marker) or marker end
+    for name in pairs(Themes) do
+      for _, m in ipairs(markers[name]) do m[1][m[2]] = caption(bundle, m[3]) or m[3] end
     end
     for _, v in ipairs(views) do
       local layout = _G.rfsuite.require("widgets/dashboard/themes/" .. v.theme .. "/layout.lua")
@@ -307,8 +314,8 @@ do
       end
     end
   end
-  for name, theme in pairs(Themes) do
-    for key, marker in pairs(markers[name]) do theme.T[key] = marker end
+  for name in pairs(Themes) do
+    for _, m in ipairs(markers[name]) do m[1][m[2]] = m[3] end
   end
 
   lcd.sizeText = savedSizeText

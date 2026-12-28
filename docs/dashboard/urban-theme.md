@@ -274,11 +274,14 @@ sensor of that name and a declared name that is absent is still searched for.
   covering the armed time only, and the radio's own since its last telemetry reset for a raw
   sensor -- two different spans on one page.
 - **A copy in the user folder draws with the shipped files**: its settings are its own, but its
-  phase modules load `layout.lua` and `common.lua` from the shipped folder.
+  phase modules load `layout.lua` and `common.lua` from the shipped folder, and its full screen views
+  are the suite's own. [Dashboard themes](../developer/dashboard-themes.md#the-full-screen-views-deck-grid-and-urban-share)
+  says how a copy gets a view of its own.
 - The *Transmitter power*, *TQ* and skipped-frame cells read `-` on a link that does not report
   those sensors.
 - **In the widget's zone the *ELRS* page shows `-` for the air rate, *TRSS* and *SNR***: the widget
-  reads a page's own readings only while that page is open in full screen.
+  reads a page's own readings only while that page is open in full screen. A figure stands there all the
+  same where the flight screen itself shows that reading.
 
 ## Related
 
