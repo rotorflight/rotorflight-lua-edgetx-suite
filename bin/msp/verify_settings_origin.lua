@@ -15,6 +15,7 @@
 --   late id   its own settings stay when its id comes after them;
 --   lost      no answer for the same one: the old settings stay, and the battery's are asked for again;
 --   refused   answered, but not with the settings: the old ones go;
+--   asked again  the same for the second request, and a reply stopped half way leaves the old ones missing still;
 --   again     the connect tasks run again on the same link: the fresh battery table is the one that is read;
 --   log       a debug line per value kept and one for what the session's end drops, none on the passes between;
 --   page      what a page has read stays, and a governor page sees that the board was read again.
@@ -49,7 +50,8 @@ end
 local function flat(value)
   if type(value) ~= "table" then return tostring(value) end
   local out = {}
-  for k, v in pairs(value) do out[#out + 1] = tostring(k) .. "=" .. tostring(v) end
+  -- `readIdentity` is no setting: it goes from a value that is kept (below, "lost").
+  for k, v in pairs(value) do if k ~= "readIdentity" then out[#out + 1] = tostring(k) .. "=" .. tostring(v) end end
   table.sort(out)
   return table.concat(out, ",")
 end
@@ -73,6 +75,26 @@ local function missing()
   return table.concat(out, " ")
 end
 local function through() return connected() == false end
+
+-- The board answers the read `cmd` with an error from here on; answers how often it has.
+local function refuse(cmd)
+  local push, refusals = Stubs.onPush, 0
+  Stubs.onPush = function(frameType, p)
+    if (frameType == 0x7A or frameType == 0x7C) and p[3] and (p[3] & 0x10) ~= 0 then
+      local version = (p[3] >> 5) & 3
+      local at = version == 3 and 4 or 5
+      if ((p[at] or 0) | ((p[at + 1] or 0) << 8)) == cmd then
+        refusals = refusals + 1
+        local frame = { 0xEA, 0xC8, (version << 5) | 0x10 | 0x80 }
+        for _, b in ipairs(version == 3 and { cmd & 0xFF, cmd >> 8, 0 } or { 0, cmd & 0xFF, cmd >> 8, 0, 0 }) do frame[#frame + 1] = b end
+        Stubs.pushFrame(0x7B, frame)
+        return true
+      end
+    end
+    return push(frameType, p)
+  end
+  return function() return refusals end
+end
 
 local function armedState() return Msp().getState().lastArmed == true end
 
@@ -139,16 +161,55 @@ end
 do
   connect()
   local old = snapshot()
+  -- What the quick menu's battery profile and a picked pack write by the capacities of this table (applyProfile).
+  local function writesProfile()
+    return (_G.rfsuite.require("lib/battery_pick.lua").applyProfile(1, { evidence = session().battery_config.readIdentity }))
+  end
+  check(writesProfile() == true, "lost: a battery profile is written by a table that was read (control)")
+  run(100)
   lose(60)
   back("A")
   for _, cmd in ipairs({ BATTERY, FUEL, GOVERNOR }) do w.mute[cmd] = true end
   run(20)
   run(1400, through)
+  check(not writesProfile(), "lost: none is written by one that was only kept, its capacities may have moved to other profiles")
   check(standing(old) == "battery_config smartfuel_config governor_config", "lost: the same one's settings stay", standing(old))
   local table0 = session().battery_config
   w.mute = {}
   run(300)
   check(session().battery_config ~= table0 and session().battery_config ~= nil, "lost: the battery's are asked for again and read")
+  check(writesProfile() == true, "lost: and a battery profile is written by them again")
+end
+
+-- The connect read is lost and the second request (battery_config_reask.lua) is answered, but not with the settings; or a
+-- reply is stopped behind its note, before its value.
+for _, how in ipairs({ "refused", "damaged", "stopped" }) do
+  connect()
+  local first = session().battery_config
+  lose(60)
+  back("A")
+  w.mute[BATTERY] = true
+  run(20)
+  run(1400, through)
+  check(session().battery_config == first, "asked again, " .. how .. ": kept until then (control)")
+  local refusals
+  if how == "refused" then
+    refusals = refuse(BATTERY)
+  elseif how == "damaged" then
+    local answer = FC.dynamicReply
+    FC.dynamicReply = function(cmd, data) if cmd == BATTERY then return { 1, 2 } end return answer(cmd, data) end
+  else
+    local there, Origin = pcall(_G.rfsuite.require, "lib/read_origin.lua")
+    if there and Origin then Origin.note(session(), "battery_config", {}, Msp().getState().link) end
+  end
+  w.mute = {}
+  run(300)
+  if refusals then check(refusals() > 0, "asked again, refused: by the board (control)", refusals()) end
+  if how == "stopped" then
+    check(session().battery_config ~= nil and session().battery_config ~= first, "asked again, stopped: the kept one still counts as missing")
+  else
+    check(session().battery_config == nil, "asked again, " .. how .. ": the old settings go", flat(session().battery_config))
+  end
 end
 
 -- The board answers the fuel settings with an error: no SmartFuel in this build.
@@ -156,24 +217,10 @@ do
   connect()
   lose(60)
   back("A")
-  local push, refusals = Stubs.onPush, 0
-  Stubs.onPush = function(frameType, p)
-    if (frameType == 0x7A or frameType == 0x7C) and p[3] and (p[3] & 0x10) ~= 0 then
-      local version = (p[3] >> 5) & 3
-      local at = version == 3 and 4 or 5
-      if ((p[at] or 0) | ((p[at + 1] or 0) << 8)) == FUEL then
-        refusals = refusals + 1
-        local frame = { 0xEA, 0xC8, (version << 5) | 0x10 | 0x80 }
-        for _, b in ipairs(version == 3 and { FUEL & 0xFF, FUEL >> 8, 0 } or { 0, FUEL & 0xFF, FUEL >> 8, 0, 0 }) do frame[#frame + 1] = b end
-        Stubs.pushFrame(0x7B, frame)
-        return true
-      end
-    end
-    return push(frameType, p)
-  end
+  local refusals = refuse(FUEL)
   run(20)
   run(900, through)
-  check(refusals > 0 and through(), "refused: the board refused them and the connect is through (control)", refusals)
+  check(refusals() > 0 and through(), "refused: the board refused them and the connect is through (control)", refusals())
   check(session().smartfuel_config == nil and session().battery_config ~= nil, "refused: the old fuel settings go", flat(session().smartfuel_config))
 end
 

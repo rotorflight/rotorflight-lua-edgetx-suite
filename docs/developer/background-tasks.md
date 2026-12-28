@@ -233,7 +233,8 @@ the answer, and a model armed before that flies on it. The proof (`lib/read_orig
 is the table the reply set and the link it came on: the same link, or two links whose boards gave the same id.
 A read that brings no answer leaves the value until the session ends, and the battery settings are asked for
 again as if they were missing;
-a refused or damaged answer drops it. A table a page has put there has no proof. `name` and
+a refused or damaged answer drops it, at the second request as well. Until the answer no battery profile is
+written by the kept table, because the profiles may have other capacities by now. A table a page has put there has no proof. `name` and
 `model_params_sync` always clear, because what they read decides what is written to the radio's model.
 
 The last three are `widget` because they change the pilot's model. That is background work that

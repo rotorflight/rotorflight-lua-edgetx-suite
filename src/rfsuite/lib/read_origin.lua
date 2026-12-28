@@ -6,7 +6,8 @@
 --
 -- `session.readFrom[key]` is the proof: the table the reply set and the link it came on (the MSP runtime's
 -- link object, which carries the board's id once it has answered). It is written just before the value, so a
--- call stopped in between leaves a proof that fits nothing. A value a page has put there has none.
+-- call stopped in between leaves a proof that fits nothing, and a value that was only kept still counts as such
+-- (`kept`). A value a page has put there has none.
 
 local M = {}
 
@@ -22,7 +23,7 @@ function M.note(session, key, value, link)
     from = {}
     session.readFrom = from
   end
-  from[key] = { table = value, link = link }
+  from[key] = { table = value, link = link, kept = M.isUnconfirmed(session, key) and session[key] or nil }
 end
 
 local function stamp(session, key)
@@ -39,18 +40,24 @@ function M.own(session, key, link)
 end
 
 --- A read has started and `own` kept the value: until the answer replaces it, nothing on this link has
---- confirmed it.
+--- confirmed it. It goes on being shown and warned by, but nothing is written on the strength of it: the battery
+--- profiles can have been given other capacities since, and a choice by capacity would reach another profile.
 function M.unconfirm(session, key, link, log)
   local from = stamp(session, key)
   if not from then return end
+  from.table.readIdentity = nil
   from.unconfirmed = true
   say(log, "%s kept while it is read again: %s", key, from.link == link and "read on this link" or "read on an earlier link, same id")
 end
 
 --- Whether the value is one that was kept and whose read has brought no answer.
 function M.isUnconfirmed(session, key)
-  local from = stamp(session, key)
-  return from ~= nil and from.unconfirmed == true
+  local from = type(session.readFrom) == "table" and session.readFrom[key] or nil
+  local value = session[key]
+  if from == nil or value == nil then return false end
+  if from.table ~= value then return from.kept == value end
+  from.kept = nil -- the note's own value has come: the one before it is let go
+  return from.unconfirmed == true
 end
 
 --- The session ends: what was kept without an answer goes with it. The next flight controller can be another one,
