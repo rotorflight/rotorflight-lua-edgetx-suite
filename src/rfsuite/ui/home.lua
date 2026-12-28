@@ -4562,7 +4562,6 @@ function M.run(event, touchState)
       if not state.closeTicks then
         logToFile("Closing sequence started (Tick 0).")
         logStep("closing tick 0", true)
-        state.closeTicks = 0
         -- A page built and not drawn yet is not drawn any more.
         state.pendingLayout = nil
         state.pendingLayoutMenuId = nil
@@ -4589,6 +4588,9 @@ function M.run(event, touchState)
             }
           })
         end
+        -- Only once the page's controls are gone: the next tick releases the page, and a pass stopped
+        -- before the clear would leave them on the screen over it. It is made again instead.
+        state.closeTicks = 0
         return 0 -- Yield to OS immediately
       end
       

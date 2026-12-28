@@ -358,9 +358,9 @@ local function finish(widget, reason, outcome)
   widget._job = nil
   widget.built = false
   widget.renderKey = nil
-  if host.home ~= nil and not host.closed then
+  local cleared = host.home ~= nil and not host.closed
+  if cleared then
     if lvgl and type(lvgl.clear) == "function" then lvgl.clear() end
-    hostLog("tool dropped, its screen cleared", "debug")
   end
 
   -- The pages next, while everything their onClose may touch is still in place: a page switches
@@ -459,7 +459,7 @@ local function finish(widget, reason, outcome)
       hostStep("tool garbage left to the radio's collector")
     end
   end
-  hostLogTransition("tool closed (" .. tostring(reason) .. ")")
+  hostLogTransition("tool closed (" .. tostring(reason) .. ")" .. (cleared and ", its screen cleared" or ""))
 
   if host.visit == true then
     local Views = requireModule("widgets/dashboard/views.lua")

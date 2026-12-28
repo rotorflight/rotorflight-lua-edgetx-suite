@@ -9,17 +9,20 @@
 --
 -- The real entry point (src/widgets/rfsuite/main.lua), dashboard, tool host, tool and pages run on the
 -- accounting stubs, at full screen, one host cycle of the stub clock per pass. After every pass the
--- functions of the controls on screen are called, as EdgeTX does.
+-- functions of the controls on screen are called, as EdgeTX does, and the first that raises is kept.
 --
 -- What is checked, on Alignment and on Model:
 --   open     control: the page is up, its controls answer;
 --   dropped  the tool fails, is given up at the instruction limit, or goes to the background: behind
 --            that very call nothing on the screen raises, the page's controls are gone, and the
 --            dashboard is drawn again;
---   stop     the drop itself is stopped at any one point: still nothing on the screen raises;
---   left     the page is left and the next build is stopped before it draws: nothing raises, and the
---            next screen is drawn on a later pass;
---   closed   an orderly close keeps its closing screen until the dashboard is drawn.
+--   stop     the drop itself is stopped, at one point after the other: still nothing on the screen
+--            raises, and the dashboard is drawn again;
+--   left     the pass that leaves the page is stopped, at one point after the other: nothing raises,
+--            and the next screen is drawn on a later pass;
+--   closed   an orderly close keeps its closing screen until the dashboard is drawn;
+--   closing  the pass that starts the close is stopped, at one point after the other: nothing raises,
+--            and the close ends with the dashboard drawn.
 -- No pixels and no timing are measured. Exit status: 0 green, 1 failed expectations, 2 invalid arguments.
 
 local ROOT = "."
@@ -112,6 +115,29 @@ do
 end
 
 local Entry, ToolHost
+-- One widget call and nothing behind it, for the calls that are stopped.
+local refreshOnce
+-- The first error of a control behind any pass since it was last set to nil.
+local raisedBehind
+-- Trees handed to the radio so far; the stub's own list is emptied by every clear.
+local builds = 0
+
+local function askBehind()
+  local _, _, first = askScreen()
+  raisedBehind = raisedBehind or first
+end
+
+local function onScreen(text)
+  local found, seen = false, {}
+  local function walk(node)
+    if type(node) ~= "table" or seen[node] then return end
+    seen[node] = true
+    if node.text == text then found = true end
+    for _, value in pairs(node) do walk(value) end
+  end
+  for i = 1, #Stubs.lvgl.trees do walk(Stubs.lvgl.trees[i]) end
+  return found
+end
 
 -- A dashboard at full screen with the tool open on `page`, in a world of its own.
 local function toolOn(page)
@@ -123,14 +149,24 @@ local function toolOn(page)
   FC.loadReplies(API_DIR, apiFiles)
   Stubs.installTool()
   Stubs.sensors["ARM"], Stubs.sensors["ARMD"] = 0, 0
+  local build = _G.lvgl.build
+  _G.lvgl.build = function(...)
+    builds = builds + 1
+    return build(...)
+  end
+  raisedBehind = nil
   Entry = assert(loadfile(ROOT .. "/src/widgets/rfsuite/main.lua"))()
   local Runtime = assert(loadfile(ROOT .. "/src/rfsuite/widgets/dashboard/runtime.lua"))()
   local widget = Runtime.new({ x = 0, y = 0, w = 800, h = 458 }, {})
   widget.preferences.dashboard = widget.preferences.dashboard or {}
   widget.preferences.dashboard.standby_intro_seen = true
-  local function pass()
+  refreshOnce = function()
     Stubs.tick()
     Entry.refresh(widget, 0, nil)
+  end
+  local function pass()
+    refreshOnce()
+    askBehind()
   end
   for _ = 1, 600 do
     pass()
@@ -146,10 +182,11 @@ local function toolOn(page)
 end
 
 -- Runs `fn` with an error raised once, `count` instructions in, wherever that lands, as EdgeTX stops a
--- widget call at the instruction limit. Answers whether the stop came before `fn` was through.
+-- widget call at the instruction limit. Answers whether the stop came before `fn` was through, and any
+-- other error `fn` ended with.
 local function stoppedAt(count, fn)
   local came = false
-  pcall(function()
+  local ok, err = pcall(function()
     debug.sethook(function()
       debug.sethook()
       came = true
@@ -159,17 +196,39 @@ local function stoppedAt(count, fn)
     debug.sethook()
   end)
   debug.sethook()
-  return came
+  return came, not ok and not (came and err == "CPU limit") and tostring(err) or nil
 end
 
-local function drawnAgain(widget, pass)
+-- Every instruction at first, where the order of clear and release is decided, then in steps.
+local function nextCount(count, fine, step)
+  return count + (count < fine and 1 or step)
+end
+
+-- Passes until the dashboard has been built anew and nothing is pending. `keep`, where given, has to be
+-- on the screen until then.
+local function drawnAgain(widget, pass, keep)
+  local before = builds
   for i = 1, 60 do
+    if keep ~= nil and builds == before and not onScreen(keep) then return false, "the screen is gone before" end
     pass()
-    local _, raised, first = askScreen()
-    if raised > 0 then return false, first end
-    if widget._toolHost == nil and widget.built == true and widget._job == nil then return true, i end
+    if raisedBehind ~= nil then return false, raisedBehind end
+    if widget._toolHost == nil and widget.built == true and widget._job == nil and builds > before
+        and #Stubs.lvgl.trees > 0 then
+      return true, i .. " passes"
+    end
   end
   return false, "not within 60 passes"
+end
+
+local function reopened(widget, pass, page)
+  if not ToolHost.request(widget, page) then return nil, nil, "the tool was refused" end
+  for _ = 1, 30 do pass() end
+  local host = widget._toolHost
+  local state = host and host.home and find(host.home.run, "state") or nil
+  if state == nil or state.activePageMenuId ~= page or #Stubs.lvgl.trees == 0 then
+    return nil, nil, "the page did not open again"
+  end
+  return host, state
 end
 
 -- The ways the dashboard drops the tool without its closing sequence. Each runs the passes it needs, the
@@ -189,104 +248,105 @@ local DROPS = {
   { "sent to the background", function(_, _, widget)
     Stubs.tick()
     Entry.background(widget)
+    askBehind()
   end },
 }
 
 local PAGES = { "setup_alignment_page", "setup_model_page" }
+local CLOSING = "Closing RFSuite..."
 
 for _, page in ipairs(PAGES) do
   for _, drop in ipairs(DROPS) do
     local tag = page .. ", " .. drop[1]
     local widget, pass, host, state = toolOn(page)
-    local asked, raised, first = askScreen()
-    check(state ~= nil and state.activePageMenuId == page and asked > 20 and raised == 0,
-      tag .. ": open -- the page is up and its controls answer", first or asked)
+    local asked = askScreen()
+    check(state ~= nil and state.activePageMenuId == page and asked > 20 and raisedBehind == nil,
+      tag .. ": open -- the page is up and its controls answer", raisedBehind or asked)
     local left = Stubs.lvgl.trees[1]
     drop[2](host, pass, widget)
     check(widget._toolHost == nil, tag .. ": dropped")
-    asked, raised, first = askScreen()
-    check(raised == 0, tag .. ": dropped -- nothing on the screen raises behind the call", first or asked)
+    check(raisedBehind == nil, tag .. ": dropped -- nothing on the screen raises behind the call", raisedBehind)
     check(Stubs.lvgl.trees[1] ~= left, tag .. ": dropped -- the page's controls are gone")
+    raisedBehind = nil
     local ok, detail = drawnAgain(widget, pass)
     check(ok, tag .. ": dropped -- the dashboard is drawn again", detail)
     Stubs.releaseCard()
   end
 end
 
--- The drop stopped at one point after the other. The page is opened anew for each.
-for _, page in ipairs(PAGES) do
-  local widget, pass = toolOn(page)
-  local stops, bad, badAt, count = 0, nil, nil, 1
-  while true do
-    local came = stoppedAt(count, function() ToolHost.abandon(widget, "stopped drop") end)
-    local _, raised, first = askScreen()
-    if raised > 0 and bad == nil then bad, badAt = first, count end
-    if not came then break end
+-- One stop after the other: `act(host, state, widget, count)` runs the stopped call and answers
+-- what stoppedAt did; `settle` runs on from there and answers whether all is well again.
+local function sweep(page, what, fine, step, act, settle)
+  local widget, pass, host, state = toolOn(page)
+  local stops, bad, count = 0, raisedBehind, 1
+  while bad == nil do
+    local came, other = act(host, state, widget, count)
+    askBehind()
+    bad = other or raisedBehind
+    if bad == nil then
+      local ok, detail = settle(widget, pass, state)
+      if not ok then bad = detail end
+    end
+    if bad ~= nil or not came then break end
     stops = stops + 1
-    -- Stopped before it began, the drop is made on the next call.
-    if widget._toolHost ~= nil then ToolHost.abandon(widget, "drop again") end
-    local ok, detail = drawnAgain(widget, pass)
-    if not ok and bad == nil then bad, badAt = "dashboard not drawn again: " .. tostring(detail), count end
-    if not ToolHost.request(widget, page) then bad, badAt = bad or "the tool was refused", badAt or count break end
-    for _ = 1, 30 do pass() end
-    count = count + (count < 400 and 7 or 97)
+    if widget._toolHost ~= nil then ToolHost.abandon(widget, "next stop") end
+    host, state, bad = reopened(widget, pass, page)
+    if bad == nil then count = nextCount(count, fine, step) end
   end
-  check(stops > 30 and bad == nil, page .. ": stop -- a drop stopped at any point leaves nothing that raises",
-    bad and (bad .. ", stopped after " .. badAt) or (stops .. " stops"))
+  check(stops > fine and bad == nil, page .. ": " .. what,
+    bad and (bad .. ", stopped after " .. count) or (stops .. " stops"))
   Stubs.releaseCard()
 end
 
--- The page is left and the pass that builds the next screen is stopped at one point after the other.
 for _, page in ipairs(PAGES) do
-  local widget, pass, host, state = toolOn(page)
-  local stops, behind, bad, badAt, count = 0, 0, nil, nil, 1
-  while true do
+  sweep(page, "stop -- a stopped drop leaves nothing that raises", 150, 97, function(_, _, widget, count)
+    return stoppedAt(count, function() ToolHost.abandon(widget, "stopped drop") end)
+  end, function(widget, pass)
+    -- Stopped before it began, the drop is made on the next call.
+    if widget._toolHost ~= nil then ToolHost.abandon(widget, "drop again") end
+    return drawnAgain(widget, pass)
+  end)
+
+  local released = 0
+  sweep(page, "left -- a stopped change of page leaves nothing that raises", 20, 97, function(host, state, _, count)
     -- Not the page the tool was opened on, which Back would close the tool from.
     state.landingMenuId = nil
     find(host.home.run, "leaveCurrentPage")(false)
+    local came, other = stoppedAt(count, refreshOnce)
+    if came and #Stubs.lvgl.trees == 0 then released = released + 1 end
+    return came, other
+  end, function(widget, pass, state)
     widget._cpuBackoffUntil = nil
-    local came = stoppedAt(count, pass)
-    local _, raised, first = askScreen()
-    if raised > 0 and bad == nil then bad, badAt = first, count end
-    if came and state.activePageMenuId ~= page then behind = behind + 1 end
-    local drawn = false
-    for _ = 1, 40 do
+    for i = 1, 40 do
       pass()
-      _, raised, first = askScreen()
-      if raised > 0 and bad == nil then bad, badAt = first, count end
-      drawn = #Stubs.lvgl.trees > 0 and state.sceneBuildOwed ~= true and state.activePageMenuId ~= page
-      if drawn then break end
+      if raisedBehind ~= nil then return false, raisedBehind end
+      if #Stubs.lvgl.trees > 0 and state.sceneBuildOwed ~= true and state.pendingBuildUI ~= true
+          and state.pendingLayout == nil and state.activePageMenuId ~= page then
+        return true, i
+      end
     end
-    if not drawn and bad == nil then bad, badAt = "the next screen was not drawn", count end
-    if not came or bad ~= nil then break end
-    stops = stops + 1
-    ToolHost.abandon(widget, "next stop")
-    if not ToolHost.request(widget, page) then bad, badAt = "the tool was refused", count break end
-    for _ = 1, 30 do pass() end
-    host = widget._toolHost
-    state = find(host.home.run, "state")
-    count = count + 71
-  end
-  check(stops > 30 and behind > 10 and bad == nil,
-    page .. ": left -- a build stopped behind it leaves nothing that raises",
-    bad and (bad .. ", stopped after " .. badAt) or (stops .. " stops, " .. behind .. " behind the release"))
-  Stubs.releaseCard()
-end
+    return false, "the next screen was not drawn"
+  end)
+  check(released > 0, page .. ": left -- some stops came between the clear and the next screen", released)
 
--- The tool's own closing sequence.
-do
-  local widget, pass, host = toolOn(PAGES[1])
+  sweep(page, "closing -- a stopped start of the close leaves nothing that raises", 20, 5, function(host, _, _, count)
+    host.home.requestClose()
+    return stoppedAt(count, refreshOnce)
+  end, function(widget, pass)
+    widget._cpuBackoffUntil = nil
+    return drawnAgain(widget, pass)
+  end)
+
+  -- The tool's own closing sequence, not stopped.
+  local widget, pass, host = toolOn(page)
   host.home.requestClose()
-  local before
   for _ = 1, 60 do
-    before = Stubs.lvgl.trees[1]
     pass()
     if widget._toolHost == nil then break end
   end
-  check(widget._toolHost == nil, "closed: the closing sequence ends")
-  check(before ~= nil and Stubs.lvgl.trees[1] == before, "closed: its closing screen stays until the dashboard is drawn")
-  local ok, detail = drawnAgain(widget, pass)
-  check(ok, "closed: the dashboard is drawn again", detail)
+  check(widget._toolHost == nil and raisedBehind == nil, page .. ": closed -- the closing sequence ends", raisedBehind)
+  local ok, detail = drawnAgain(widget, pass, CLOSING)
+  check(ok, page .. ": closed -- its closing screen stays until the dashboard is drawn", detail)
   Stubs.releaseCard()
 end
 
