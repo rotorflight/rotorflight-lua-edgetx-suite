@@ -45,10 +45,19 @@ JSON_DIR = os.path.join(HERE, "json")
 AUDIO_DIR = os.path.normpath(os.path.join(HERE, "..", "..", "src", "rfsuite", "audio"))
 
 
+def refuse_twice(pairs):
+    """An entry that names a key twice is two entries run into one, and a reader would drop the first."""
+    entry = dict(pairs)
+    if len(entry) != len(pairs):
+        files = " and ".join(value for key, value in pairs if key == "file")
+        raise ValueError("two entries have run into one, give each its own braces: %s" % files)
+    return entry
+
+
 def load_list(lang):
     path = os.path.join(JSON_DIR, lang + ".json")
     with open(path, "r", encoding="utf-8") as f:
-        return json.load(f)
+        return json.load(f, object_pairs_hook=refuse_twice)
 
 
 def languages(selected):

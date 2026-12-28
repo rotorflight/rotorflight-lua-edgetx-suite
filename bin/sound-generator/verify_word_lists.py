@@ -1,0 +1,107 @@
+#!/usr/bin/env python3
+"""The word lists of the announcements hold what the packs play, entry by entry.
+
+    python3 bin/sound-generator/verify_word_lists.py
+    python3 bin/sound-generator/verify_word_lists.py --self-test    each fault below goes red
+
+Red are: a list that is no JSON, two entries run into one (JSON readers keep the second and drop the
+first without a word), a file named twice or unknown to en.json, and a pack whose recordings are not
+the ones its list names. What a list lacks against en.json and what has no translation yet is said,
+not refused: an unfinished list is no fault. A list without a pack is a language still to be recorded.
+"""
+
+import argparse
+import json
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def read_list(path):
+    """The entries of a list, and what is wrong with it as text."""
+    problems = []
+
+    def entry(pairs):
+        if len(dict(pairs)) != len(pairs):
+            files = " and ".join(str(value) for key, value in pairs if key == "file")
+            problems.append(f"two entries have run into one, give each its own braces: {files}")
+        return dict(pairs)
+
+    try:
+        entries = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=entry)
+    except (OSError, ValueError) as error:
+        return [], [f"cannot be read: {error}"]
+    names = [item.get("file") for item in entries]
+    problems += [f"names {name} twice" for name in sorted({n for n in names if names.count(n) > 1})]
+    return entries, problems
+
+
+def verify(lists, packs):
+    """(problems, one line for each list) of the lists in one folder and the packs in another."""
+    problems, lines = [], []
+    master = {item.get("file") for item in read_list(lists / "en.json")[0]}
+    for path in sorted(lists.glob("*.json")):
+        entries, wrong = read_list(path)
+        names = {item.get("file") for item in entries}
+        wrong += [f"names {name}, which en.json does not" for name in sorted(names - master)]
+        pack = packs / path.stem
+        if pack.is_dir():
+            there = {file.relative_to(pack).as_posix() for file in pack.rglob("*.wav")}
+            wrong += [f"names {name}, and the pack has no such file" for name in sorted(names - there)]
+            wrong += [f"has no entry for {name}, which the pack holds" for name in sorted(there - names)]
+        problems += [f"{path.name} {text}" for text in wrong]
+        untranslated = sum(item.get("translation") is None for item in entries)
+        lines.append(f"{path.name}: {len(entries)} entries, {untranslated} without a translation"
+                     + ("" if pack.is_dir() else ", no pack yet")
+                     + "".join(f"\n    not in this list: {name}" for name in sorted(master - names)))
+    return problems, lines
+
+
+def self_test():
+    good = [{"file": name, "english": name, "translation": name, "needs_translation": False} for name in ("a.wav", "b.wav")]
+    text = json.dumps(good)
+    merged = text.replace("}, {", ", ")
+    cases = (
+        ("lists and packs that agree", text, ("a.wav", "b.wav"), None),
+        ("two entries run into one", merged, ("a.wav", "b.wav"), "a.wav and b.wav"),
+        ("a file named twice", json.dumps(good + good[:1]), ("a.wav", "b.wav"), "names a.wav twice"),
+        ("a recording without an entry", text, ("a.wav", "b.wav", "c.wav"), "no entry for c.wav"),
+        ("an entry without a recording", text, ("a.wav",), "names b.wav, and the pack"),
+        ("a file en.json does not know", json.dumps(good + [dict(good[0], file="c.wav")]), ("a.wav", "b.wav", "c.wav"),
+         "names c.wav, which en.json does not"),
+        ("green on a shorter list with its own recordings", json.dumps(good[:1]), ("a.wav",), None),
+        ("a list that is no JSON", text[:-1], ("a.wav", "b.wav"), "cannot be read"),
+    )
+    failed = 0
+    for label, other, files, want in cases:
+        with tempfile.TemporaryDirectory() as folder:
+            lists, packs = Path(folder) / "json", Path(folder) / "audio"
+            for code, names, content in (("en", ("a.wav", "b.wav"), text), ("xx", files, other)):
+                (packs / code).mkdir(parents=True)
+                lists.mkdir(exist_ok=True)
+                (lists / f"{code}.json").write_text(content, encoding="utf-8")
+                for name in names:
+                    (packs / code / name).write_bytes(b"x")
+            problems = verify(lists, packs)[0]
+        ok = not problems if want is None else any(want in problem for problem in problems)
+        print(f"{'ok  ' if ok else 'FAIL'} {label}" + ("" if ok else f": {problems}"))
+        failed += not ok
+    return failed
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--self-test", action="store_true")
+    if parser.parse_args().self_test:
+        return 1 if self_test() else 0
+    problems, lines = verify(ROOT / "bin/sound-generator/json", ROOT / "src/rfsuite/audio")
+    print("\n".join(lines))
+    for problem in problems:
+        print("FAIL " + problem)
+    return 1 if problems or not lines else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

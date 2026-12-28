@@ -1,0 +1,1 @@
+- **The word lists of the announcements name "SNR" and "Downlink SNR" again, which had run into the entries behind them; a check now compares the lists with the recordings (`bin/sound-generator`)**

@@ -45,6 +45,10 @@ three things per language and exits non-zero on the first two:
   says.
 - **NO TEXT** -- an entry with no translation, so it will speak English.
 
+CI runs `verify_word_lists.py`, which compares the lists with the recordings in the same way. It also
+goes red on two entries that have run into one, which the scripts here refuse to read as well: a JSON
+reader keeps the second and drops the first without a word.
+
 ## Build
 
 ```

@@ -1,0 +1,9 @@
+{
+  "id": "word-lists",
+  "name": "The announcements' word lists hold what the packs play",
+  "commands": [
+    "python3 bin/sound-generator/verify_word_lists.py --self-test",
+    "python3 bin/sound-generator/verify_word_lists.py"
+  ],
+  "rationale": "Two announcements had run into the entries behind them, and no reader of the lists saw them."
+}
