@@ -453,8 +453,9 @@ the state.
 What no threshold names takes one of the box's own colours: `warningcolor` while the model is not
 armed, and also in the state `RECOVERY`; `activecolor` in the states 4 to 8, which are `ACTIVE`,
 `THROFF`, `LOSTHS`, `AUTOROT` and `BAILOUT`; the text colour otherwise, and in place of a colour
-that is the same as the box's `bgcolor`. A box that sets `lostsignalcolor` takes that instead of
-`activecolor` in the state `LOSTHS`, the lost headspeed signal, as in @KSE4, @KSE5, @Kevd and @AERC.
+that is the same as the box's `bgcolor`, or white where the box names none and stands on the white
+tile. A box that sets `lostsignalcolor` takes that instead of `activecolor` in the state `LOSTHS`, the
+lost headspeed signal, as in @KSE4, @KSE5, @Kevd and @AERC.
 In the two modes above that keep no state the key has no effect. A theme that only wants this state to
 stand out uses the key: a `thresholds` list is searched whenever the state, the mode, the arming or
 a blocking reason changes, the key is read in this one state.

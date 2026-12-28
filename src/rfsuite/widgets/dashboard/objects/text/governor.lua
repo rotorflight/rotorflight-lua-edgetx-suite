@@ -222,9 +222,12 @@ local function governorColor(state, box, utils, compiled)
   end
 
   -- Nothing is drawn in the colour it stands on. A background given by name is compared as the colour it
-  -- names; a word that names none equals no colour.
+  -- names; a word that names none equals no colour. A box that names no background stands on the white
+  -- tile of objects/common.lua's drawContainer; `false` draws no tile, and what lies under it is not known.
   local background = box and box.bgcolor
-  if type(background) == "string" and utils and utils.normalizeColor then
+  if background == nil then
+    background = WHITE
+  elseif type(background) == "string" and utils and utils.normalizeColor then
     background = utils.normalizeColor(background, -1)
   end
   if warningColor == background then warningColor = defaultText end

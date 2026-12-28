@@ -456,6 +456,19 @@ for _, world in ipairs(WORLDS) do
   lost("activecolor like the box's background, both by name", { activecolor = "green", bgcolor = "GREEN" },
     OWN_COLOURS.textcolor, armedIn(4), shownWord(world, "ACTIVE"))
   lost("a background by another name", { lostsignalcolor = "red", bgcolor = "blue" }, colour("red"))
+  -- A box that names no background stands on a white tile, one with `false` on whatever lies under it.
+  local function onWhite(what, extra, want, state, text)
+    local theme = ownBox(extra)
+    theme.boxes[1].bgcolor = nil
+    local got = colourIn(world, theme, state or armedIn(6), text or word)
+    check(got == want, string.format("no bgcolor, %s %s: colour %s, expected %s", what, world.name, tostring(got), tostring(want)))
+  end
+  onWhite("lostsignalcolor white", { lostsignalcolor = WHITE }, OWN_COLOURS.textcolor)
+  onWhite("lostsignalcolor white by name", { lostsignalcolor = "white" }, OWN_COLOURS.textcolor)
+  onWhite("lostsignalcolor red", { lostsignalcolor = "red" }, colour("red"))
+  onWhite("activecolor white", { activecolor = WHITE }, OWN_COLOURS.textcolor, armedIn(4), shownWord(world, "ACTIVE"))
+  onWhite("warningcolor white", { warningcolor = WHITE }, OWN_COLOURS.textcolor, armedIn(3), shownWord(world, "RECOVERY"))
+  lost("bgcolor false, lostsignalcolor white", { lostsignalcolor = WHITE, bgcolor = false }, WHITE)
   lost("a word that is no colour as the background", { lostsignalcolor = "white", bgcolor = "nocolour" }, colour("white"))
   -- The same box while it stands: the signal is lost and comes back.
   local flying = armedIn(4)
