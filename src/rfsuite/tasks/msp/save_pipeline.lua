@@ -487,7 +487,7 @@ settle = function()
   end
   -- Noted before the run is let go, so that no stopped pass loses it.
   if run.background and desc.restartBehind == true and result.saved == true and S.owedRestart == nil then
-    S.owedRestart = { result = result, armed = armedChanges(), at = run.savedAt or run.phaseStart.at }
+    S.owedRestart = { result = result, armed = armedChanges(), at = run.savedAt }
   end
   S.run = nil
   -- The notice is written above; the redraw it asks for comes after the run is let go, as the log line does.
@@ -895,9 +895,10 @@ local function startReboot()
 end
 
 --- The settings are stored. `givenUp`: that is only found out as the queue gives the commit up; the restart is not
--- asked for then, and the notice says that it was not confirmed.
-local function afterCommit(givenUp)
-  S.run.savedAt = S.run.savedAt or nowSeconds()
+-- asked for then, and the notice says that it was not confirmed. A stopped pass can come here late: the store is
+-- dated by the queue, as its answer arrived.
+local function afterCommit(msg, givenUp)
+  S.run.savedAt = msg.answeredAt
   S.run.saved = true
   if S.run.dismissRequested == true then S.run.dismissed = true end
   changed()
@@ -941,7 +942,7 @@ local function queueCommit()
     forLink = run.link,
     processReply = function(msg)
       if not isCurrent(run, msg) then return end
-      afterCommit()
+      afterCommit(msg)
     end,
     errorHandler = function(msg, reason)
       if not isCurrent(run, msg) then return end
@@ -949,7 +950,7 @@ local function queueCommit()
       -- Stored then, but no restart from here, whatever the reason: the clean-up behind it can have been stopped too,
       -- and the model been armed in between. A restart follows only from the commit's own reply.
       if msg.buf then
-        afterCommit(true)
+        afterCommit(msg, true)
       else
         -- Sent and its answer lost (cleared with an arming or a link loss, or given up), or refused, which the firmware
         -- does only while armed and then stores the settings at the disarm: the flight controller may have stored them.
@@ -1710,7 +1711,7 @@ function M.cancelBackground(ticket)
   if sent and msg.isWrite and not commit then run.sentAny = true end
   -- The queue may already possess the EEPROM acknowledgement even though
   -- its callback was stopped. Preserve the observed board outcome.
-  if commit and msg.buf then run.saved = true end
+  if commit and msg.buf then run.saved, run.savedAt = true, msg.answeredAt end
   finish("failed", { reason = "cancelled", commitSent = commit and (sent or msg.buf ~= nil) or nil })
   return true
 end

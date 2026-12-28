@@ -182,11 +182,38 @@ do
   local from = w.cycle
   sync(task)
   local shared = _G.rfsuite.tasks.savePipeline
-  assert(run(600, function() return shared.run ~= nil and shared.run.phase == "commit" end), "no commit")
-  shared.run.savedAt = 0
+  assert(run(600, function() return shared.run ~= nil and shared.run.phase == "commit" and shared.run.waitsFor ~= nil end), "no commit")
+  local msg = shared.run.waitsFor
+  local real = msg.processReply
+  msg.processReply = function(...) msg.answeredAt = 0 return real(...) end
   holdOwed(function(owed) check(owed.at == 0, "ELRS -> RF: the time counts from the store, not from the settling", owed.at) end)
   run(60)
   check(got("A", from, SENT) == "74 250" and toldUnseen(), "ELRS -> RF, settled late: no restart, and told", got("A", from, SENT))
+end
+-- The commit's answer is in the queue and the pass is stopped before the pipeline takes it: the store is dated by the answer, both
+-- where the queue gives the commit up much later and where the page is left right behind the stop.
+for _, leave in ipairs({ false, true }) do
+  local name = leave and "ELRS -> RF, answer in the queue, page left: " or "ELRS -> RF, answer in the queue, given up later: "
+  local task = readyElrs(false)
+  local from = w.cycle
+  sync(task)
+  local shared = _G.rfsuite.tasks.savePipeline
+  assert(run(600, function() return shared.run ~= nil and shared.run.phase == "commit" and shared.run.waitsFor ~= nil end), "no commit")
+  local msg = shared.run.waitsFor
+  shared.run.phaseStart.at = shared.run.phaseStart.at - (leave and 20 or 0)
+  msg.processReply = function() w.mute[EEPROM] = true error("CPU limit", 0) end
+  assert(run(200, function() return msg.buf ~= nil end), "no answer")
+  if leave then w.page.closePage() end
+  local owed, late = shared.owedRestart, nil
+  if not leave then holdOwed(function(it) owed = it end) end
+  late = owed and _G.getTime() / 100 - owed.at
+  check(owed ~= nil and owed.at == msg.answeredAt, name .. "dated by the answer", late)
+  run(300)
+  if leave then
+    check(string.find(got("A", from, SENT), "68", 1, true) ~= nil, name .. "the restart goes out", got("A", from, SENT))
+  else
+    check((late > 5) == (string.find(got("A", from, SENT), "68", 1, true) == nil), name .. "a restart only in time", late .. ": " .. got("A", from, SENT))
+  end
 end
 -- The page is left as soon as the write is stored.
 do

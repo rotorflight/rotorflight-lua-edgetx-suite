@@ -36,12 +36,20 @@ The first is an arming state that cannot be read: the question is asked anyway, 
 alternative is writing to a flight controller that may be armed without anybody having been told
 the check did not run.
 
-The second is a page whose Save destroys something that cannot be read back afterwards. Such a page
-supplies the words of the question itself, so that it names what is about to be lost instead of
-only asking whether to save, and it requires the question rather than leaving it to the preference.
-**Tools > Copy Profiles** is the one page that does this today: it asks which profile is about to be
-overwritten and which one it is copied from, because the destination profile's tune is replaced and
-nothing anywhere holds what was there before. Answering *No* writes nothing.
+The second is a page whose Save does something the pilot has to know first. Such a page supplies the
+words of the question itself, so that it names what is about to happen instead of only asking whether
+to save, and it requires the question rather than leaving it to the preference:
+
+- **Tools > Copy Profiles** names the profile that is about to be overwritten and the one it is copied from,
+  because nothing anywhere holds what was there before.
+- **Setup > Servos > PWM Output** says, for a changed *Rate*, that the flight controller restarts and that the
+  servos can move then.
+- **Setup > Telemetry** names the sensors that are replaced or no longer sent.
+- **Flight Tuning > Tune Advisor** lists the changes it is about to write.
+
+Answering *No* writes nothing. Nor is anything written where the page's question cannot be put up, because its
+call was stopped for example: the notice then says that the confirmation could not be shown, and the next press
+of Save asks again.
 
 The re-checks described above are unaffected either way: the page, its read state and the arming
 state are all checked again after the answer and immediately before anything is written.
