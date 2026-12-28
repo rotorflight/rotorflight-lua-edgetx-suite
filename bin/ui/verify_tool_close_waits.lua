@@ -87,8 +87,12 @@ local function openPage(id)
     if cmd == 160 and nameless then return {} end
     refused = cmd == OVERRIDE and #data == 4 and timed or nil
     if refused then return {} end
-    if cmd == OVERRIDE and #data == 5 and timed then renewed = renewed + 1 end
-    if cmd == OVERRIDE and (#data == 3 or #data == 5 and timed) then held[data[1]] = data[2] + data[3] * 256 ~= RELEASE or nil end
+    -- Firmware without the time takes a value that comes with one all the same, and holds it for good.
+    if cmd == OVERRIDE and (#data == 3 or #data == 5) then
+      local on = data[2] + data[3] * 256 ~= RELEASE
+      if on and #data == 5 then renewed = renewed + 1 end
+      held[data[1]] = on or nil
+    end
     if SAVE[cmd] then sent[#sent + 1] = cmd end
     if READ_BACK[cmd] then FC.replies[READ_BACK[cmd]] = { table.unpack(data) } end
     if cmd == 68 then silent = true end
@@ -188,7 +192,8 @@ for _, ends in ipairs({ false, true }) do
     check(leave() > 1 and asked == 1, label .. ": Back asks once and leads over the menus (control)", asked)
     local said
     local took = run(400, function() said = said or shown("Not everything reached the flight controller.") return ended end)
-    check(on and ended and (renewed > 4) == ends, label .. ": on, renewed only where it ends by itself, and the tool ends (control)", tostring(took) .. " " .. renewed)
+    -- Four switch it on, one for each input; what comes on top renews it.
+    check(on and ended and (ends and renewed > 4 or not ends and renewed == 0), label .. ": on, renewed only where it ends by itself, and the tool ends (control)", tostring(took) .. " " .. renewed)
     check(heldNames() == "", label .. ": every input is let go by then", heldNames())
     check(not said, label .. ": and nothing is said")
   end
