@@ -43,19 +43,34 @@ controller's slots (*Active ranges*), and whether there are unsaved changes.
 - `--` stands there, and *Set* is off, while the flight controller has not given a value: before its first
   answer, without a link, with the model armed, for two seconds and more without an answer, while the page is read or saved,
   and for an AUX channel the receiver does not deliver.
-- The flight controller takes a range as it is written, and arms there and then where the switch stands in a range of ARM and
-  nothing else keeps it from arming. Disconnect the motor before changing ARM ranges, and save only while the switch
-  stands outside both the stored and the new ARM range. OFF is not always such a place: with a channel reversed in the
-  radio's outputs a range set earlier can hold it. Where the switch has no such place, change the range in the
-  Rotorflight Configurator, with arming left disabled on its *Status* tab.
+- The flight controller takes a range as it is written, and would arm there and then where the switch stands in a range of
+  ARM. So Save blocks arming while it writes: it asks the flight controller whether it is disarmed, sets the block, writes
+  each range only behind an answer that the block stands, stores them and takes the block back. Where the switch stands in a
+  range of ARM then, it has to leave that range once before the model can arm: the `*` at the range goes out. Where no position
+  of the switch is outside the range, change the range first. Disconnect the motor all the same before changing ARM ranges.
+- The block is taken back also behind a save that failed, and behind a lost link: that is tried for 20 seconds. Where it was
+  not possible, the notice says that the model may stay blocked against arming. A restart of the flight controller ends that:
+  disconnect the battery and any USB cable, then connect it again. The same holds
+  without a notice where the radio was switched off in the middle of the save, and where the tool was closed and could not
+  take the block back within some seconds. Closed behind many changed ranges on a slow link, the tool ends the save first.
+- A block that stood before the save is not taken back, as it cannot be told whose it is: the Configurator's on a cable, or
+  that of a setup assistant which was cut off. The save's own block stays with it, also once the Configurator has let
+  go. The notice says that the model may stay blocked. A restart of the flight controller ends the block.
+- The flight controller has no single command for "block arming unless armed". A switch moved to ARM in the moment between
+  its answer and the block arms the model, and the block disarms it at once. The block follows only an answer that is at
+  most two seconds old. Three that are older, or do not come, end the save: nothing is saved, and the notice says that the
+  flight controller did not answer.
+- Before each range the flight controller is asked whether the block still stands, as a restart of it ends the block. A range
+  goes out at most three seconds behind that question. Three without an answer in time end the save there, and nothing is
+  stored. A flight controller that restarts within those three seconds can still take the range without the block.
 - Ranges set with an earlier version while an output was reversed, or its end points were changed, can hold the wrong
   place of the switch: disconnect the motor, move each switch through and check where the `*` stands. Wait about two
   seconds at each position first, as the one shown can be that old.
 - Save writes each range that was changed, then one EEPROM write. A Save with nothing changed
   writes nothing. The shared save checks an identified flight controller before the first write
   and confirms success only when every changed range and the EEPROM write have been acknowledged.
-- After 30 seconds without an answer, the save stops. If the EEPROM write was sent but its answer
-  was not confirmed, reload to check the settings.
+- After 30 seconds without an answer, the save stops, and up to 20 seconds more go into taking the block back. If the
+  EEPROM write was sent but its answer was not confirmed, reload to check the settings.
 - A changed range on *AUTO* whose switch has not moved yet has no channel, so Save writes nothing
   at all, not even the other changed ranges. The notice names the mode and the range, at most the
   first three. Show that mode and move the switch, or pick a channel, and save again. A range with

@@ -63,8 +63,9 @@ end
 -- The tool with a page open and read. What a save writes is what the flight controller answers from then on, and `sent` is the
 -- save's writes in the order they came: MSP_REBOOT is 68, the EEPROM write 250. A flight controller that restarts is silent.
 local READ_BACK = { [43] = 42, [11] = 10, [37] = 36, [91] = 90 }
-local SAVE = { [43] = true, [171] = true, [11] = true, [37] = true, [91] = true, [35] = true, [210] = true, [250] = true, [68] = true }
-local sent, page
+local SAVE = { [43] = true, [171] = true, [11] = true, [37] = true, [91] = true, [35] = true, [210] = true, [250] = true, [68] = true, [99] = true }
+-- 99 blocks the model from arming and lets it go again, and byte 20 of the status (101) says which.
+local sent, page, blocked, stays
 local function openPage(id)
   Stubs.clearCard()
   Stubs.install(".")
@@ -74,6 +75,7 @@ local function openPage(id)
   FC.loadReplies("src/rfsuite/tasks/msp/api", FILES)
   Stubs.installTool()
   held, delay, waiting, now, silent, armed, frame, ended, confirm, sent = {}, 0, {}, 0, false, false, 0, false, nil, {}
+  blocked, stays = false, false
   _G.playFile, _G.playNumber, _G.playHaptic = function() end, function() end, function() end
   Stubs.sensors["RQly"], Stubs.sensors["1RSS"] = 100, -60
   _G.getSourceValue = function(name) return Stubs.sensors[name], Stubs.sensors[name] ~= nil end
@@ -82,6 +84,15 @@ local function openPage(id)
     if SAVE[cmd] then sent[#sent + 1] = cmd end
     if READ_BACK[cmd] then FC.replies[READ_BACK[cmd]] = { table.unpack(data) } end
     if cmd == 68 then silent = true end
+    if cmd == 99 then
+      blocked = data[1] == 1 or stays and blocked
+      sent[#sent] = data[1] == 1 and "block" or "free"
+    end
+    if cmd == 101 then
+      local status = { table.unpack(FC.replies[cmd]) }
+      status[20] = blocked and 1 or 0
+      return status
+    end
     return FC.replies[cmd]
   end
   Stubs.pushFrame = function(command, f)
@@ -247,17 +258,18 @@ do
 end
 -- A save the tool is closed behind is sent to its end, also while it reads a value back and no write is waiting. The last of
 -- each page is the control: the save is through before the pilot goes.
+local function modes(count)
+  openPage("setup_controls_modes_page")
+  local ui = find(find(page.onSave, "saveModes") or page.onSave, "ui")
+  for slot = 1, count do
+    ui.modeRanges[slot].auxChannelIndex, ui.modeRanges[slot].range = 1, { start = 1300, ["end"] = 1700 }
+    ui.dirtySlots[slot] = true
+  end
+  ui.dirty = true
+end
 local PAGES = {
   { "Swash Geometry", "43 171 171 171 250", function() live() end },
-  { "Modes", "35 35 250", function()
-    openPage("setup_controls_modes_page")
-    local ui = find(find(page.onSave, "saveModes") or page.onSave, "ui")
-    for slot = 1, 2 do
-      ui.modeRanges[slot].auxChannelIndex, ui.modeRanges[slot].range = 1, { start = 1300, ["end"] = 1700 }
-      ui.dirtySlots[slot] = true
-    end
-    ui.dirty = true
-  end },
+  { "Modes", "block 35 35 250 free", function() modes(2) end },
   -- What it writes is taken and never stored: two profile changes, no EEPROM write.
   { "Select Profile", "210 210", function() openPage("tools_select_profile_page") end },
   -- Its settings take a restart of the flight controller, which is asked for behind the EEPROM write. Back does not lead out
@@ -328,6 +340,39 @@ do
   local said
   run(400, function() said = said or shown("Not everything reached the flight controller.") return ended end)
   check(ended and said and sent[#sent] ~= 250, "a save that fails while the tool closes: said", table.concat(sent, " "))
+end
+-- The block against arming that a save on Modes sets. Its release proves itself by the status, so a lost answer to it is no
+-- loss; a block that stays, and a save that takes longer than the tool stays for, are told.
+for _, case in ipairs({
+  { "the answer to the release is lost", 2, false },
+  { "the block stays", 2, true, stays = true },
+  { "more to write than the tool stays for", 20, true },
+}) do
+  modes(case[2])
+  sent, stays, delay = {}, case.stays == true, case[2] == 20 and 5 or 1
+  local eaten, toRadio, saw = false, Stubs.pushFrame, nil
+  local reply = FC.dynamicReply
+  FC.dynamicReply = function(cmd, data)
+    local answer = reply(cmd, data)
+    if sent[#sent] == "free" and cmd == 99 and not eaten then saw = true end
+    return answer
+  end
+  Stubs.pushFrame = function(command, f)
+    if command == 0x7B and saw and case[3] == false then eaten, saw = true, nil return end
+    return toRadio(command, f)
+  end
+  page.onSave({ requestRebuild = function() end, reportSave = function() end })
+  run(3)
+  home.requestClose()
+  local said
+  local took = run(400, function()
+    said = said or shown("Not everything reached the flight controller.")
+    return ended
+  end)
+  check(ended and took <= 160, "Modes, " .. case[1] .. ": the tool closes", took)
+  check((blocked == true) == (case.stays == true), "Modes, " .. case[1] .. ": the block", table.concat(sent, " "))
+  check((said == true) == case[3], "Modes, " .. case[1] .. (case[3] and ": said" or ": nothing is said"), said)
+  if case[3] == false then check(eaten, "Modes, " .. case[1] .. ": it was lost (control)") end
 end
 
 print(string.format("tool close waits: %d checks, %d failed", checks, failures))

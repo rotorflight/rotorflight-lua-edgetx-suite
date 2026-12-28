@@ -46,6 +46,17 @@ nothing anywhere holds what was there before. Answering *No* writes nothing.
 The re-checks described above are unaffected either way: the page, its read state and the arming
 state are all checked again after the answer and immediately before anything is written.
 
+## Blocking arming during a save
+
+Setup > Controls > Modes blocks arming on the flight controller while its ranges are written, because the flight
+controller arms as soon as a range of ARM is written that holds the switch. The save ends when the flight controller has
+said that the block is gone, whether the save worked or not, so it takes one to two seconds longer than others. If that does
+not come about within 20 seconds, the notice says so and stays until it is read. Closed meanwhile, the tool opened from the
+*Tools* page tries for some seconds to take the block back, and then closes also where that did not work, as on a lost link:
+the model can then stay blocked, without a notice. A block that stood before the save is not taken back, and the notice says that
+the model may stay blocked. A restart of the flight controller ends the block in each of these cases: disconnect the
+battery and any USB cable, then connect it again.
+
 ## Checking the flight controller's identity
 
 Before writing anything through the shared Save action, the suite asks the flight controller for
