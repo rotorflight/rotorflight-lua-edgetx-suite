@@ -227,11 +227,6 @@ local function ensureRuntime()
   end
 end
 
-local function getSession()
-  local root = _G and _G.rfsuite
-  return root and root.session or nil
-end
-
 local function ensureDeps()
   if not Common then Common = loadModule("app/pages/settings/common.lua") end
   if not Controls then Controls = loadModule("ui/controls.lua") end
@@ -301,15 +296,13 @@ local function extractNativeLockedIds(cfg)
 end
 
 -- A catalog entry with minApi is only offered (listed and defaulted) when the
--- connected firmware's API version reaches it. Before the session knows the
--- version it is not offered.
+-- API version of the flight controller the page was read from reaches it, also
+-- while the link is away and the session does not know a version.
 local function isOffered(id)
   local item = SENSOR_BY_ID[id]
   if not item then return false end
   if not item.minApi then return true end
-  local session = getSession()
-  local rawApiVersion = type(session) == "table" and session.apiVersion or nil
-  return ApiVersion ~= nil and ApiVersion.isAtLeast(rawApiVersion, item.minApi)
+  return ApiVersion ~= nil and Reader ~= nil and ApiVersion.isAtLeast(Reader.apiVersion(ui), item.minApi)
 end
 
 -- Whether the page offers the status channel switch: the flight controller knows both sensors.
@@ -527,7 +520,7 @@ end
 
 local function countSelectedInGroup(groupKey)
   local items = SENSOR_BY_GROUP[groupKey]
-  local count = 0
+  local count, offered = 0, items and #items or 0
   if items then
     for i = 1, #items do
       if isSelected(items[i].id) then
@@ -535,7 +528,9 @@ local function countSelectedInGroup(groupKey)
       end
     end
   end
-  return count, items and #items or 0
+  -- The two that need a version are both in this group; asked of every sensor, the list would cost a tenth more.
+  if groupKey == "status" and not statusChannelsOffered() then offered = offered - 2 end
+  return count, offered
 end
 
 local function buildWritePayload(selected)

@@ -24,12 +24,40 @@ local t = nil
 --- by itself. Four times inside that window, which is what the Configurator sends.
 local REFRESH_INTERVAL = 0.25
 
---- How long a write that has neither answered nor failed blocks the next one.
+--- How long a write that has neither answered nor failed blocks the next one: one that waits in
+--- the queue behind another request.
 ---
 --- The same second, and for the same reason: past it the override has lapsed at the far end
 --- anyway, so there is nothing left to protect by waiting. Below it the page sends one write
 --- at a time, which is what keeps the queue from growing on a link slower than the refresh.
 local WRITE_GIVE_UP = 1.0
+
+--- After so long without a value the flight controller has let go. The second above, and less by what the radio's
+--- clock, which counts in hundredths, can hide of it.
+local LAPSE = WRITE_GIVE_UP - 0.015
+
+--- How long a write that went out waits for its answer, in seconds.
+---
+--- After an unanswered one the queue keeps the command quiet for as long again, so the next value,
+--- a zero above all, goes out well inside the second of the flight controller.
+local ANSWER_TIMEOUT = 0.3
+
+--- How long a throttle above zero is held while no answer arrives, not even a late one.
+---
+--- Lost requests cannot be told from lost answers. Where the requests are lost the flight controller has let
+--- go, and the next one that arrives would start the motor again. Longer than the second above, so that a link
+--- like one measured on a radio, where single answers took up to 1.5 seconds, does not stop a motor.
+local SILENCE_GIVE_UP = 2.0
+
+--- How often a release is sent again without an answer. Nothing refreshes it once the override is
+--- off or the page is left. The value of a running override is not sent again: the next refresh
+--- carries the one that is wanted by then.
+local RELEASE_REPEATS = 3
+
+--- After so many values in a row without an answer each further one is repeated once after all. The
+--- queue takes a request that was repeated in vain for a doubt about who is on the link, and has
+--- the flight controller asked: another one behind the same receiver must not get the value.
+local UNANSWERED_IN_A_ROW = 4
 
 --- Only the forward half of the range is offered. MOTOR_OVERRIDE_MIN is -1000 and drives the
 --- motor backwards, which is not part of any setup procedure and not something to put one turn
@@ -84,6 +112,12 @@ local function pageText(i18n, key, fallback)
   return fallback
 end
 
+-- Through the global lib/log.lua publishes, as app/pages/lib/live_override.lua does: no second copy of the logger.
+local function log(level, fmt, ...)
+  local Log = _G.rfsuite and _G.rfsuite.Log
+  if type(Log) == "table" and type(Log.emitf) == "function" then Log.emitf("motor_override", level, fmt, ...) end
+end
+
 --- How many motors to offer. A board that answers 0 has no motor outputs configured; the page
 --- still shows the first one rather than a dead end, and the flight controller ignores an
 --- override for a motor it does not have.
@@ -111,50 +145,103 @@ local function writeOverride(index, percent, release)
   end
   if not release and not current() then return false end
   local ticket = {}
-  local function settle()
-    if ui.runtime == runtime and runtime.writeTicket == ticket then ui.writeInFlight = false end
+  local function payload(value) return api.buildWritePayload({ index = index, value = percentToValue(value) }) end
+  -- Asked as the write goes out, also the second time: it carries the value of that moment, not the one
+  -- it was queued with. Bytes the radio has not taken yet cannot be changed any more. They are dropped
+  -- once the pilot is at zero, and not for any other change: a write stands half sent between two passes,
+  -- and while the throttle is turned none would get through. The next refresh carries the new value.
+  -- One assignment, so that a stop at the instruction limit leaves no half of it.
+  local function refreshed(msg)
+    if not current() then return false end
+    local was, wanted = msg.payload, payload(ui.percent[index])
+    -- Nothing went out for the second after which the flight controller lets go: a dialog stood over the tool,
+    -- or another request was in front. The motor has stopped, and it is the pilot who starts it again. The same
+    -- where no answer arrived for so long that it may have stopped. Asked in front of the bytes below: the rest
+    -- of a value half sent before the dialog would start it as well.
+    local common, now = Reader.runtime().getState().queue.common, nowSeconds()
+    -- An answer behind its ANSWER_TIMEOUT ends the next value, if the send of that has begun. Otherwise the
+    -- transport drops it and only notes when it came.
+    local heard = math.max(runtime.askedAt or now, common.lateReplyAt(api.writeCommand) or 0)
+    -- By the transport, which knows when a value has left whole: the rest of one that stood half sent under a dialog
+    -- is held against the value before it, and one that was dropped does not count.
+    local unsent, silent = now - math.max(runtime.runsAt or now, common.writtenAt(api.writeCommand) or 0), now - heard
+    if wanted[2] + wanted[3] > 0 and (unsent >= LAPSE or silent >= SILENCE_GIVE_UP) then
+      ui.percent[index] = 0
+      wanted = payload(0)
+      if type(runtime.requestRebuild) == "function" then runtime.requestRebuild() end
+      local lapsed = unsent >= LAPSE
+      log("warn", "%s for %.1f s: motor %d back to 0 %%", lapsed and "nothing sent" or "no answer", lapsed and unsent or silent, index + 1)
+    end
+    local turns = wanted[2] + wanted[3] > 0
+    if msg.__sendStarted and common.txPending() then return turns or was[2] + was[3] == 0 end
+    -- Counted from the first value above zero behind an answer: at zero there is nothing to stop, and a pilot
+    -- who turns up again has the whole time.
+    msg.payload, runtime.askedAt = wanted, turns and (runtime.askedAt or now) or nil
+    return true
   end
+  local function settle(_, reason)
+    if ui.runtime ~= runtime then return end
+    -- A write that was dropped says nothing about whether there are answers.
+    if not release and reason ~= "withheld" then
+      runtime.unanswered = reason == "max_retries" and (runtime.unanswered or 0) + 1 or 0
+    end
+    if runtime.writeTicket == ticket then ui.writeInFlight = false end
+  end
+  local repeats = (runtime.unanswered or 0) >= UNANSWERED_IN_A_ROW and 1 or 0
+  if release then repeats = RELEASE_REPEATS end
 
-  local queued = gate.queueSessionWrite(identity, {
+  -- Before the write is queued: stopped in between by the instruction limit, the release still knows of it.
+  ui.lastWriteAt = nowSeconds()
+  -- A zero is owed to the flight controller that got the value, also where its link has just been lost.
+  local queued = (release and gate.queueSessionRelease or gate.queueSessionWrite)(identity, {
     command = api.writeCommand,
-    payload = api.buildWritePayload({
-      index = index,
-      value = percentToValue(percent)
-    }),
+    payload = payload(percent),
     isWrite = true,
-    sendIf = not release and current or nil,
-    processReply = settle,
+    timeout = ANSWER_TIMEOUT,
+    maxRetries = repeats,
+    sendIf = not release and refreshed or nil,
+    -- A late answer to the value before ends this one as well, also while the radio has not taken it.
+    dropLeftoverOnComplete = not release,
+    processReply = function()
+      if not release and ui.runtime == runtime then runtime.askedAt = nil end
+      settle()
+    end,
     errorHandler = settle
   })
   if not queued then return false end
   runtime.writeTicket = ticket
 
   ui.writeInFlight = true
-  ui.lastWriteAt = nowSeconds()
   return true
 end
 
---- Put every motor back to zero, whatever the page currently shows.
+--- Put the motor of the override back to zero, whatever the page currently shows. If the queue is
+--- gone the write cannot be made -- and then nothing can reach the board either, so the override
+--- lapses on its own within the second.
 ---
---- Every motor and not only the selected one, because the pilot may have moved between them,
---- and unconditionally, because this is the path that has to work when something has already
---- gone wrong. If the queue is gone the write cannot be made -- and then nothing can reach the
---- board either, so the override lapses on its own within the second.
-local function releaseAllMotors()
-  local count = effectiveMotorCount()
-  for i = 0, count - 1 do
-    ui.percent[i] = 0
-    writeOverride(i, 0, true)
-  end
+--- Only this motor: it cannot be changed while the override is on, and the flight controller has one
+--- deadline for all motors (motorOverrideTimeout). A zero for another motor would move it on, and this
+--- one would go on turning should its own zero be lost. Twice: a late answer to the value before can be
+--- taken for that of the first zero, which is then not repeated although it may be lost. And none at all
+--- before the first value went into the queue: it would only move the deadline on for the motor before.
+local function releaseMotor()
+  ui.percent[ui.selected] = 0
+  if ui.lastWriteAt == 0 then return end
+  writeOverride(ui.selected, 0, true)
+  writeOverride(ui.selected, 0, true)
   ui.writeInFlight = false
+  ui.releasedAt = nowSeconds()
 end
 
 local function stopOverride()
   ui.runtime.admission = nil
   if not ui.inOverride then return end
+  -- Off only behind the zeros: stopped before by the instruction limit, the page goes on refreshing
+  -- the zero, and the switch still says that the motor is held.
+  releaseMotor()
   ui.inOverride = false
-  releaseAllMotors()
   ui.runtime.overrideIdentity = nil
+  log("info", "override off, motor %d released", ui.selected + 1)
 end
 
 -- How many motors this board has, and what it is overriding right now. Normally nothing, and a value that is not nothing is
@@ -186,58 +273,53 @@ local function ownsControls(ticket)
     and session ~= nil and session.signature == ui.runtime.signature
 end
 
---- The dialog in front of a motor that is about to turn, and the one that hands it back.
+--- The switch. On: a dialog stands in front of a motor that is about to turn. Off: with the tap itself, and
+--- not refused where another change would be: neither a lost link nor a new read is a reason to keep a motor.
 local function requestOverride(i18n, enabled, ticket)
-  if not ConfirmDialog or not ownsControls(ticket) then return end
-
-  local title, message
-  if enabled then
-    title = pageText(i18n, "motor_override_enable", "Enable motor override")
-    -- One literal, not a concatenation -- see the note in help.lua. The precompiler takes the
-    -- fallback out of the call, and a `..` chain is not a string it can read (#284).
-    message = pageText(i18n, "motor_override_enable_msg", "The flight controller drives the motor directly. Remove the blades, secure the craft and stand clear.")
-  else
-    title = pageText(i18n, "motor_override_disable", "Disable motor override")
-    message = pageText(i18n, "motor_override_disable_msg",
-      "Return control of the motor to the flight controller.")
+  if not enabled then
+    stopOverride()
+    if type(ui.runtime.requestRebuild) == "function" then ui.runtime.requestRebuild() end
+    return
   end
+  if not ConfirmDialog or not ownsControls(ticket) then return end
 
   local dialogTicket = {}
   ui.runtime.dialogTicket = dialogTicket
   ConfirmDialog.show({
-    title = title,
-    message = message,
+    title = pageText(i18n, "motor_override_enable", "Enable motor override"),
+    -- One literal, not a concatenation -- see the note in help.lua. The precompiler takes the
+    -- fallback out of the call, and a `..` chain is not a string it can read (#284).
+    message = pageText(i18n, "motor_override_enable_msg", "The flight controller drives the motor directly. Remove the blades, secure the craft and stand clear."),
     onConfirm = function()
       if not ownsControls(ticket) or ui.runtime.dialogTicket ~= dialogTicket then return end
       ui.runtime.dialogTicket = nil
-      if enabled then
-        local gate = Reader.runtime().pageIdentity()
-        local identity = gate.captureLiveIdentity()
-        if not identity then return end
-        local admission = {}
-        ui.runtime.admission = admission
-        local function current()
-          return ownsControls(ticket) and ui.runtime.admission == admission
-        end
-        local function refused()
-          if not current() then return end
-          ui.runtime.admission = nil
-          if type(ui.runtime.requestRebuild) == "function" then ui.runtime.requestRebuild() end
-        end
-        local accepted = gate.admitPageIdentity(identity, function()
-          if not current() then return end
-          ui.runtime.admission = nil
-          ui.runtime.overrideIdentity = identity
-          for i = 0, effectiveMotorCount() - 1 do ui.percent[i] = 0 end
-          ui.writeInFlight = false
-          ui.lastWriteAt = 0
-          ui.inOverride = true
-          if type(ui.runtime.requestRebuild) == "function" then ui.runtime.requestRebuild() end
-        end, refused)
-        if not accepted then refused() end
-      else
-        stopOverride()
+      local gate = Reader.runtime().pageIdentity()
+      local identity = gate.captureLiveIdentity()
+      if not identity then return end
+      local admission = {}
+      ui.runtime.admission = admission
+      local function current()
+        return ownsControls(ticket) and ui.runtime.admission == admission
       end
+      local function refused()
+        if not current() then return end
+        ui.runtime.admission = nil
+        if type(ui.runtime.requestRebuild) == "function" then ui.runtime.requestRebuild() end
+      end
+      local accepted = gate.admitPageIdentity(identity, function()
+        if not current() then return end
+        ui.runtime.admission = nil
+        ui.runtime.overrideIdentity = identity
+        for i = 0, effectiveMotorCount() - 1 do ui.percent[i] = 0 end
+        ui.writeInFlight = false
+        ui.lastWriteAt = 0
+        -- The first value must not go out behind a gap either.
+        ui.runtime.runsAt, ui.runtime.askedAt = nowSeconds(), nil
+        ui.inOverride = true
+        log("info", "override on, motor %d", ui.selected + 1)
+        if type(ui.runtime.requestRebuild) == "function" then ui.runtime.requestRebuild() end
+      end, refused)
+      if not accepted then refused() end
       if type(ui.runtime.requestRebuild) == "function" then
         ui.runtime.requestRebuild()
       end
@@ -275,6 +357,9 @@ function M.wakeup(ctx)
   local now = nowSeconds()
   if ui.writeInFlight and (now - ui.lastWriteAt) < WRITE_GIVE_UP then return end
   if (now - ui.lastWriteAt) < REFRESH_INTERVAL then return end
+  -- Switched on again right behind a release, maybe for another motor: not before the flight controller has
+  -- let go of the last one. Were its zeros lost, a write for this one would keep it turning.
+  if ui.releasedAt and (now - ui.releasedAt) < WRITE_GIVE_UP + REFRESH_INTERVAL then return end
 
   writeOverride(ui.selected, ui.percent[ui.selected] or 0)
 end
@@ -332,6 +417,9 @@ function M.build(ctx)
 
   local motorCount = effectiveMotorCount()
   local ticket = ui.runtime.readToken
+
+  -- No row has a `?`: it opens a window of the radio's own, which stops the tool, and with it the motor. The help
+  -- of the header is a page of the suite.
 
   -- The motor is chosen before the override is enabled. Changing it under an active override
   -- would leave the motor that is turning with nothing to refresh it: it would stop, but a

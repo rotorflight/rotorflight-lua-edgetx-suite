@@ -36,7 +36,8 @@ Read-only while the model is armed.
   behind it, and the page would write one protocol's number while showing another's name.
   *CASTLE* and *SRXL2* were each added to the firmware in front of *DISABLED*, which is why
   *DISABLED* does not always have the same number and why the list is built per board rather
-  than written down once.
+  than written down once. The list belongs to the flight controller the page was read from and
+  stays the same while the link is away for a moment and a change on the page is not saved yet.
 - A protocol the board reports that this build has no name for is shown as an unknown value
   and cannot be selected; that is a flight controller newer than the suite.
 - Saving requires a complete Motor Configuration read for the current flight controller. If the
