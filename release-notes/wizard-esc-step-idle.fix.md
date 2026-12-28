@@ -1,0 +1,1 @@
+- **Setup wizard: the ESC step no longer keeps Next, Back and the step menu locked where EdgeTX stops the wizard at the end of a save, and a restart the ESC asks for right behind its battery cycle is not lost (`helicopter_setup`, `lib/esc_params.lua`)**

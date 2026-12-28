@@ -172,8 +172,20 @@ The three inflight conditions, any one of which is enough:
 Once any of them has been true, a latch is set and the phase stays `inflight` for the rest of
 the armed session — a governor dropping out or the throttle coming back through the threshold
 in autorotation does not send the screen back to `armed`. The latch is cleared on the next
-arm edge, and on the flight controller reconnect edge; the disarm hands it to the postflight
-phase, which is what makes a landing produce a summary screen and a bench arm not produce one.
+arm edge, and on the edge of a new flight controller connection; the disarm hands it to the
+postflight phase, which is what makes a landing produce a summary screen and a bench arm not produce
+one.
+
+**A flight that goes on over a lost link keeps the latch.** The flight controller is asked who it
+is only once the model is disarmed, so after a loss in flight the reconnect edge comes with the
+landing. Where the link came back with the model still armed and the flight controller's id had been
+read before the loss (`MspRuntime.flightWentOn()`), that edge does not reset the session: the summary,
+the theme and the battery pick stay those of the flight that has just ended. Without an id from before
+the loss there is nothing to compare, and the landing starts the session afresh. The version is read
+before the id; a load of the summary's module that falls due between the two waits for the id. An id of
+another flight controller, or a read that ends without one, starts the session afresh then. A link that
+goes while the id is still owed leaves the summary standing, as after any flight; whatever connects next
+is a new session.
 
 **The postflight module waits for the disarm's event tasks, up to three seconds.** The disarm
 starts the `ondisarm` tasks (`tasks/events/ondisarm/manifest.lua`: the flight record, the flight
@@ -787,8 +799,8 @@ dashboard has read saved ones, which waits while the model is armed, the theme i
 | `state.flight` | The record of the current and the last flight with their highest and lowest values; see [Flight statistics](../reference/flight-statistics.md). |
 | `state.lastFlightSeconds` | How long the last flight was armed, in seconds. It is kept after the link is lost and goes back to 0 when a link comes up. |
 | `state.lastFlightEndingCells` | The cell count taken together with the landing voltage at the disarm; `nil` from the next arming on, and where no count was known. |
-| `state.hadArmedFlight` | `true` from the first arming on, until a flight controller connects again. |
-| `state.hadInflightFlight` | `true` once the model has reached the phase `inflight` since it was last armed; `false` again at the next arming, and when a flight controller connects again. |
+| `state.hadArmedFlight` | `true` from the first arming on, until a flight controller connects again. A flight that went on over a lost link keeps it, unless the flight controller's id was unknown before the loss, or the id read after the landing is another one or does not come. |
+| `state.hadInflightFlight` | `true` once the model has reached the phase `inflight` since it was last armed; `false` again at the next arming, and when a flight controller connects again. A flight that went on over a lost link keeps it, unless the flight controller's id was unknown before the loss, or the id read after the landing is another one or does not come. |
 | `state.dataflash` | The flight controller's log memory as last read, `nil` until then: `total` and `used` in bytes. |
 | `state.zoneW`, `state.zoneH` | The size of the widget's zone in pixels, for a function that is handed only `state`. |
 

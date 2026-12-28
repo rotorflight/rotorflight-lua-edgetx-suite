@@ -78,12 +78,12 @@ local function check(ok, label, detail)
 end
 
 local function apiFiles()
-  local pipe = assert(io.popen("ls -1 " .. API_DIR .. " 2>/dev/null"))
+  local pipe = assert(io.popen('ls -1 "' .. API_DIR .. '"'))
   local names = {}
   for name in pipe:lines() do
     if string.match(name, "%.lua$") then names[#names + 1] = name end
   end
-  pipe:close()
+  assert(pipe:close(), "the folder of the MSP readers could not be listed: " .. API_DIR)
   table.sort(names)
   return names
 end
