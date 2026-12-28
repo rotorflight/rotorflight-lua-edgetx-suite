@@ -57,7 +57,7 @@ signal's headroom above that floor, so a faster rate gives the same signal less 
 | --- | --- |
 | Probe | Reads both sides again without writing; refused while armed, available after disarm. Arming stops any probe, including the opening probe or one started by Reload. |
 | RF -> ELRS | Sets the module's packet rate and telemetry ratio to the flight controller's link rate and ratio. |
-| ELRS -> RF | Sets the flight controller's telemetry mode to *Custom* with the module's rate and ratio, and saves it to the board. |
+| ELRS -> RF | Sets the flight controller's telemetry mode to *Custom* with the module's rate and ratio, saves it to the board and restarts the flight controller where one of them changed. |
 
 For DVDA modes, the telemetry ratio and flight controller use the air rate: 1000 Hz for D250, D500, DK250 and DK500, and 200 Hz for D50Hz.
 
@@ -121,10 +121,14 @@ same query and is ignored; the log names the device that was turned away.
 it with the model on the bench rather than in the air.
 
 *ELRS -> RF* writes the flight controller's configuration and commits it to permanent storage, the
-same as a save on any other page.
+same as a save on any other page. The flight controller takes the mode, the rate and the ratio over
+only as it starts, so it is restarted behind the save, and a notice says whether that was seen. Where
+the model is armed or the link is gone by then, no restart is sent and the Status row reads *Stored,
+restart needed*: switch the flight controller off and on.
 
 The same link task also drives the ExpressLRS cards in the receiver step of the Helicopter
-Setup wizard. Each runs it under an owner of its own, so what a sync still has to write to the
+Setup wizard, which keeps the restart as owed and sends it with its own, at *Connect servos* or with
+*Save & reboot*. Each runs it under an owner of its own, so what a sync still has to write to the
 flight controller is dropped when the wizard leaves the card, or this page is left.
 
 ## Related

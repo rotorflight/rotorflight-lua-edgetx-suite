@@ -32,7 +32,7 @@ The grace period and flash erase fields are enabled on supported firmware. Flash
 ## Notes
 
 - While the controller logs, during the grace period after a flight and while it erases its flash, it does not take a new Blackbox configuration. Save reads the configuration back and says that it was not saved; try again when logging has ended.
-- Save writes the Blackbox and debug configurations and commits them to EEPROM without restarting the controller.
+- Save writes the Blackbox and debug configurations and commits them to EEPROM. It restarts the flight controller where the logging device, the logging rate, Debug Mode or Debug Selection was changed, because the flight controller takes these over only as it starts: with the device on *Disabled* at power-on, for example, nothing is logged before the next start. The other settings count at once.
 - Save requires complete STATUS, feature, Blackbox and debug replies from the current controller. A missing or incomplete reply requires another read. If the controller identifies itself after an initial unidentified read, reload before saving.
 - Configuration and Logging share the Blackbox record. Values outside the edited fields are carried through the save so the separate Logging selection stays intact.
 

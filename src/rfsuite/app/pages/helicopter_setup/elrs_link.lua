@@ -39,9 +39,18 @@ function M.new(w)
     local cards={};for i,card in ipairs(w.cards or {}) do cards[i]=card end
     w.cards=cards;w:rebuild()
   end
+  -- What the task has stored on the flight controller counts from its next start on: owed to the wizard's own restart.
+  function c:owe()
+    if not task.restartOwed() then return end
+    w.rebootPending,w.savedRebootPending=true,true
+    task.restartTaken()
+    w.message=w.step>10 and L.pendingRestart or L.pendingReboot
+    if w.logInfo then w:log("info","restart owed by the ELRS link") end
+  end
   function c:stop()
     self.epoch=self.epoch+1
     task.reset()
+    self:owe()
     -- The reset forgets the module's fields: whatever binds the card again walks the module first.
     self.asked,self.signature,self.started,self.rfRecord=nil,nil,nil,nil
     -- An unfinished Set on both ends with the task: nothing would carry it on.
@@ -312,6 +321,7 @@ function M.new(w)
     if self.rewalk and not self:busy() then self:taskDone() end
     if not self.asked then self.asked=true;self:probe();return end
     if self:busy() then task.wakeup() end
+    if not self:busy() then self:owe() end
     self:runPlan()
     self:updateSummary()
     local rate,ratio=task.getRateField(),task.getRatioField()

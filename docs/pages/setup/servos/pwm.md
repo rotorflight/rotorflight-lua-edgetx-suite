@@ -38,11 +38,11 @@ cannot do this and holds until `*` is switched off or the flight controller rest
 | Maximum | Highest point of travel, -1000 to 1000 µs; it limits the positive throw so the servo arm does not bind. |
 | Scale Negative | Scaling on the negative side, 100 to 1000; typically 500 for 1520 µs servos and 250 for 760 µs servos. |
 | Scale Positive | Scaling on the positive side, 100 to 1000. |
-| Rate | PWM update rate, 50 to 5000 Hz; 50 Hz for analog servos, typically 100 to 560 Hz for digital ones. Check the servo's data sheet. |
+| Rate | PWM update rate, 50 to 5000 Hz; 50 Hz for analog servos, typically 100 to 560 Hz for digital ones. Check the servo's data sheet. The flight controller takes another rate over only as it starts, so Save restarts it and asks first: the servos can move then. |
 | Speed | The time in ms the servo takes for 60° of rotation, 0 to 60000; 0 means no limit. |
 | Reverse | Reverses the servo when it moves the wrong way. |
 | Geometry | Corrects the rotational geometry at the ends of travel; not for linear servos. |
-| Save | Writes the selected servo's settings to EEPROM. |
+| Save | Writes the selected servo's settings to EEPROM. Restarts the flight controller where the rate was changed. |
 | Reload | Reads the servos from the flight controller again. |
 | Star (`*`) | Holds the servos for setting Center, after confirmation. Pressed again, it hands them back to the flight controller. |
 

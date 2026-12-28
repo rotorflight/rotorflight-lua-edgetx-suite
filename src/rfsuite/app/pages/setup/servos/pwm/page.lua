@@ -381,7 +381,7 @@ function M.build(ctx)
           display = function(v) return tostring(v) .. "Hz" end,
           suffix = "Hz",
           helpText = pageText(i18n, "help_rate",
-            "PWM update rate; 50 Hz for analog servos, typically 100 to 560 Hz for digital ones. Check the servo's data sheet.")
+            "PWM update rate; 50 Hz for analog servos, typically 100 to 560 Hz for digital ones. Check the servo's data sheet. Changing it restarts the flight controller on Save; the servos can move then.")
         }
       )
     end
@@ -468,6 +468,16 @@ function M.build(ctx)
       )
     end
   end
+end
+
+-- A save that restarts the flight controller says so first, whatever the preference: the servos can move as it starts.
+function M.getSaveConfirm(ctx)
+  if not Servos or not ui.runtime or not Servos.restarts() then return nil end
+  return {
+    always = true,
+    message = pageText(ctx and ctx.i18n, "rate_restart_confirm",
+      "The rate counts only after a restart: Save restarts the flight controller. The servos can move then. Save now?")
+  }
 end
 
 function M.onSave(ctx)

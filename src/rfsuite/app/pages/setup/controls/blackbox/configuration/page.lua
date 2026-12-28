@@ -397,7 +397,12 @@ end
 function M.onSave()
   local ready, why = M.canSave()
   if not ready then return false, why or "loaded_data_missing" end
-  return Reader.save(ui, RECORD, { steps = {
+  -- blackboxInit() takes the device and the rate, the start of the firmware the debug values: the rest is live.
+  local read = ui.runtime.record
+  local reboot = ui.cfg.device ~= read.blackbox_config.device or ui.cfg.denom ~= read.blackbox_config.denom
+    or ui.debug.debug_mode ~= read.debug_config.debug_mode or ui.debug.debug_axis ~= read.debug_config.debug_axis
+    or Reader.unstored(ui, "blackbox_config") or Reader.unstored(ui, "debug_config")
+  return Reader.save(ui, RECORD, { reboot = reboot, steps = {
     Reader.step(ui, RECORD, "blackbox_config", ui.cfg),
     Reader.step(ui, RECORD, "debug_config", ui.debug)
   } })

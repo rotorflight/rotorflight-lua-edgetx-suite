@@ -130,6 +130,33 @@ equal(commit.sendIf(commit), false, "cancelled matching commit is withheld")
 commit.processReply(commit, {})
 equal(#queued, 1, "cancelled matching commit's late reply sends nothing else")
 
+-- What is stored and used only from the next start on stays owed until somebody sees to the restart.
+task.restartTaken()
+start(true, true)
+dispatch(queued[1])
+equal(task.restartOwed(), nil, "restart: values the flight controller runs already owe none")
+start(false)
+dispatch(queued[1])
+equal(task.restartOwed(), nil, "restart: nothing owed before the store")
+dispatch(queued[2])
+local owed = task.restartOwed()
+equal(owed ~= nil and owed.saved, true, "restart: owed once the changed values are stored")
+task.reset()
+equal(task.restartOwed(), owed, "restart: a reset does not forget it")
+task.restartTaken()
+equal(task.restartOwed(), nil, "restart: taken over")
+-- Written, and its store lost: the values run by then are the new ones, so the next sync finds no difference.
+start(false)
+dispatch(queued[1])
+queued[2].errorHandler(queued[2], "max_retries")
+task.wakeup()
+equal(task.restartOwed(), nil, "restart: none for a write that was not stored")
+start(true, true)
+dispatch(queued[1])
+equal((task.restartOwed() or {}).saved, true, "restart: owed by the commit that stores what a lost one left")
+task.restartTaken()
+task.reset()
+
 -- The shared save refuses to begin: nothing was written, so the record read before stays.
 local begin, asked, held, readBefore = pipeline.startBackground, 0, nil, nil
 pipeline.startBackground = function() asked, held = asked + 1, rfsuite.session.telemetryConfigRecord return false end

@@ -3,6 +3,8 @@ local M = {}
 local ownerClient, ownerAllowed
 local generation = 0
 local rfRead, rfWrite, forceRfCommit
+-- The stored write whose values the flight controller takes over only as it starts, until somebody has seen to the restart.
+local owedRestart
 local completion
 
 -- Optional visit ownership for callers that must cancel in-flight FC writes on leave.
@@ -577,6 +579,8 @@ local function syncElrsToRotorflight(fcConfig, moduleRate, moduleRatioLabel, rat
     end
 
     local steps, stored = {}, record
+    -- Values the flight controller runs already need none, unless they are those of a write that was never stored.
+    local restarts = not matched or pipeline.unstored(api.writeCommand)
     if not matched then
         local writeBuffer = {}
         for i = 1, #record.buffer do writeBuffer[i] = record.buffer[i] end
@@ -596,7 +600,7 @@ local function syncElrsToRotorflight(fcConfig, moduleRate, moduleRatioLabel, rat
 
     local ticket = {}
     local write = {ticket = ticket, pipeline = pipeline, api = api, msp = msp, session = session,
-        record = record, stored = stored, epoch = generation}
+        record = record, stored = stored, epoch = generation, restarts = restarts}
     -- Publish the exact caller ticket before acquiring the shared transmit slot.
     rfWrite = write
     state = "write_rf"
@@ -683,6 +687,8 @@ function M.reset()
     generation = generation + 1
     if rfWrite then
         rfWrite.pipeline.cancelBackground(rfWrite.ticket)
+        local result = rfWrite.ticket.result
+        if rfWrite.restarts and result and result.saved == true then owedRestart = result end
         rfWrite = nil
     end
     rfRead, forceRfCommit = nil, nil
@@ -919,6 +925,7 @@ pollRfWrite = function()
     local result = write.ticket.result
     if result then
         if result.saved == true then
+            if write.restarts then owedRestart = result end
             local session, original, stored = write.session, write.record, write.stored
             -- A stopped publication can resume using exactly these two records.
             -- A newer accepted read or a different board cannot be replaced.
@@ -1210,6 +1217,11 @@ end
 
 function M.isRunning() return not taskComplete or completion ~= nil or rfWrite ~= nil end
 function M.getMode() return manualSyncMode end
+
+--- What a sync has stored on the flight controller and it does not use before it starts again: the result of that write, or nil.
+-- It stands over a reset, until the caller has restarted the flight controller or says that it sees to it (`restartTaken`).
+function M.restartOwed() return owedRestart end
+function M.restartTaken() owedRestart = nil end
 
 M.MODE_PROBE = SYNC_MODE_OFF
 M.MODE_ROTORFLIGHT_TO_ELRS = SYNC_MODE_ROTORFLIGHT_TO_ELRS

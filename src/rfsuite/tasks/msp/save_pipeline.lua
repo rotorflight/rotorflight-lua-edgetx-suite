@@ -18,14 +18,18 @@
 --      Rate/direction changes are live runtime math and do not trigger a reboot.
 --    - setup/mixer/tail: Reboots only if tail rotor mode changed (tailModeChanged, e.g. servo vs
 --      motorized). Trims, yaw rates and limit adjustments do not trigger a reboot.
+--    - setup/servos/pwm: Reboots only if the PWM rate changed; servoInit() sets the timers.
+--    - setup/controls/blackbox/configuration: Reboots only if the device, the logging rate or a debug
+--      value changed; blackboxInit() and the start of the firmware take them.
+--    - tools/diagnostics/elrs_link, ELRS -> RF: Reboots behind the stored write (restartAfterStored)
+--      if a value changed; initCrsfTelemetry() takes them. The setup assistant owes it to its own restart.
 --
 -- 3. No Reboot (Runtime tuning, mathematical filters & control loops):
 --    - flight_tuning/advanced/filters: In RF2, gyro/D-term filter coefficients and state structures
 --      are dynamically re-calculated in RAM upon MSP write without needing a reboot.
 --    - flight_tuning/governor: Gains, feedforward, and target headspeed tables are active runtime tuning.
 --    - flight_tuning (pids, rates, autolevel, rescue, etc.): Live in-memory updates.
---    - setup/servos (pwm, bus) & controls: Live trim/center/range updates (except servo PWM rate,
---      which takes effect at the next boot).
+--    - setup/servos (pwm, bus) & controls: Live trim/center/range updates.
 --    - setup/model: Profile / model metadata changes only.
 --
 -- Note on MSP_STATUS.reboot_required: Although MSP_STATUS carries a reboot_required flag,
@@ -1735,19 +1739,9 @@ function M.restartPossible()
     and sameBoard(type(result) == "table" and result.mcuId or nil)
 end
 
---- The restart offered after such a failure: MSP_REBOOT, then the same wait for the board that a
--- save asking for a reboot goes through. Nothing is written or stored. Returns false and a reason
--- when it refuses.
-function M.restartAfterFailure()
-  if S.run then
-    logf("warn", "restart refused reason=busy")
-    return false, "busy"
-  end
-  local result = S.outcome and S.outcome.result or nil
-  if not M.offersRestart(result) then
-    logf("warn", "restart refused reason=nothing_to_restore")
-    return false, "nothing_to_restore"
-  end
+-- MSP_REBOOT for the board `result` names, then the same wait for it that a save asking for a reboot goes
+-- through. Nothing is written or stored. Returns false and a reason when it refuses.
+local function restartBoard(result, why)
   if not ensureDeps() then
     logf("warn", "restart refused reason=msp_runtime_unavailable")
     return false, "msp_runtime_unavailable"
@@ -1792,9 +1786,32 @@ function M.restartAfterFailure()
   }
   S.outcome = nil
   changed()
-  logf("info", "restart after a failed save page=%s", tostring(pageId))
+  logf("info", "restart after %s page=%s", why, tostring(pageId))
   startReboot()
   return true
+end
+
+--- The restart offered after such a failure.
+function M.restartAfterFailure()
+  if S.run then
+    logf("warn", "restart refused reason=busy")
+    return false, "busy"
+  end
+  local result = S.outcome and S.outcome.result or nil
+  if not M.offersRestart(result) then
+    logf("warn", "restart refused reason=nothing_to_restore")
+    return false, "nothing_to_restore"
+  end
+  return restartBoard(result, "a failed save")
+end
+
+--- The restart behind a background write that is stored, where the flight controller takes the values over only as it
+-- starts. A background write cannot ask for one itself: it has no page of its own to hold. `result`: that write's.
+-- "busy" passes; every other reason stands.
+function M.restartAfterStored(result)
+  if S.run then return false, "busy" end
+  if type(result) ~= "table" or result.background ~= true or result.saved ~= true then return false, "not_stored" end
+  return restartBoard(result, "a stored background write")
 end
 
 --- The read after the connect steps: whether they set the clock again.
