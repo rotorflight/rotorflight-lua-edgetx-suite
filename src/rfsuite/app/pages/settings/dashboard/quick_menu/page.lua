@@ -101,19 +101,21 @@ end
 
 -- The places as the stored value has them: the menu's entries in its order, then empty places.
 -- Read through the same function the widget reads it with, so the page shows what the menu draws.
+-- Stopped at the instruction limit on the way, the next build takes them over again.
 local function copyFromPrefs(prefs)
+  ui.loaded = false
   local dashboard = (type(prefs) == "table" and type(prefs.dashboard) == "table") and prefs.dashboard or {}
   local ids = Order.ids(dashboard[Order.KEY], isTarget)
   for i = 1, Order.PLACES do
     ui.config[i] = ids[i] or NONE
     ui.area[i] = areaOf(ids[i])
   end
+  ui.loaded = true
 end
 
 local function ensureLoaded(prefs)
   if ui.loaded then return end
   copyFromPrefs(prefs)
-  ui.loaded = true
 end
 
 -- A title is a translation marker until the package step has resolved it; the translator

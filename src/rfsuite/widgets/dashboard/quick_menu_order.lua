@@ -81,7 +81,10 @@ function M.ids(value, known)
     end
   end
   if named and #ids == 0 then ids = M.DEFAULT end
-  lastValue, lastIds = value, ids
+  -- The value last: stopped at the instruction limit in between, no value stands with another one's list.
+  lastValue = nil
+  lastIds = ids
+  lastValue = value
   return ids
 end
 

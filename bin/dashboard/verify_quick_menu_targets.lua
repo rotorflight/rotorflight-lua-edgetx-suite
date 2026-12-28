@@ -222,6 +222,25 @@ local function rollCases()
   same(quick.reason(rows[3]), "Not while armed", "armed, every row is grey")
 end
 
+-- Calls `run`, stopped at its instruction `at` as by the instruction limit; answers whether it came that far.
+local function stoppedAt(at, run)
+  local counted, stopped = 0, false
+  pcall(function()
+    debug.sethook(function()
+      counted = counted + 1
+      if counted == at then
+        debug.sethook()
+        stopped = true
+        error("CPU limit", 0)
+      end
+    end, "", 1)
+    run()
+    debug.sethook()
+  end)
+  debug.sethook()
+  return stopped
+end
+
 local function pageCases()
   local _, _, _, _ = world("card", nil)
   local combos = {}
@@ -322,6 +341,30 @@ local function pageCases()
   until stopped == before
   check(stopped > 100, "the page's first call was stopped at each instruction", stopped)
   same(wrong, 0, "stopped while it lays the pages out, the page still shows what is stored (first at " .. tostring(first) .. ")")
+
+  -- The stored places are taken over after a save and with Reload: stopped on the way, the page shows them whole.
+  _G.loadScript = pageLoad
+  page = assert(_G.loadScript(SRC .. "app/pages/settings/dashboard/quick_menu/page.lua"))()
+  local function shown()
+    local out = {}
+    for _, row in ipairs(build()) do out[#out + 1] = tostring(row.value) end
+    return table.concat(out, " ")
+  end
+  local FROM, TO = "erase_blackbox,flight_log", "flight_log"
+  local at, mixed = 0, 0
+  repeat
+    at = at + 1
+    prefs.dashboard.quick_menu = FROM
+    page.onReload(ctx)
+    local before = shown()
+    prefs.dashboard.quick_menu = TO
+    local stopped = stoppedAt(at, function() page.onReload(ctx) end)
+    local after = shown()
+    page.onReload(ctx)
+    if after ~= before and after ~= shown() then mixed = mixed + 1 end
+  until not stopped
+  check(at > 100, "taking over the stored places was stopped at each instruction", at)
+  same(mixed, 0, "and the page shows the places before or behind it, no mixture")
   _G.loadScript = realLoad
 end
 
@@ -337,6 +380,16 @@ local function orderCases()
   local ids = Order.ids("tool,battery_profile," .. PIDS, function(id) askedFor = askedFor + 1 return known(id) end)
   same(#ids .. " " .. askedFor, "2 1", "only an id of a page's form is asked for")
   same(Order.ids("tool,battery_profile," .. PIDS, known), ids, "and a value is read once")
+  -- Stopped anywhere, a reading leaves no value with the list of another one.
+  local at, wrong = 0, 0
+  repeat
+    at = at + 1
+    Order.ids("tool", known)
+    local stopped = stoppedAt(at, function() Order.ids("flight_log", known) end)
+    if table.concat(Order.ids("tool", known), " ") ~= "tool" then wrong = wrong + 1 end
+  until not stopped
+  check(at > 50, "the reading of a value was stopped at each instruction", at)
+  same(wrong, 0, "and the value read before keeps its own list")
 end
 
 local function targetCases()
@@ -383,6 +436,8 @@ local MUTANTS = {
   { file = "widgets/dashboard/views.lua", from = "row.menuId == page and ", to = "" },
   { file = "widgets/dashboard/views.lua", from = "id ~= nil and TOOL_LANDINGS[id] == nil", to = "nil" },
   { file = "widgets/dashboard/fullscreen_menu.lua", from = "out[#out+1] = M.entry(widget, item.id)", to = "out[#out+1] = BUILD[item.id] and M.entry(widget, item.id) or nil" },
+  { file = "widgets/dashboard/quick_menu_order.lua", from = "  lastValue = nil\n", to = "" },
+  { file = "app/pages/settings/dashboard/quick_menu/page.lua", from = "  ui.loaded = false\n", to = "" },
   { file = "app/pages/settings/dashboard/quick_menu/page.lua", from = "if not used[ids[i]] then", to = "if true then" },
   { file = "app/pages/settings/dashboard/quick_menu/page.lua", from = "if byId[id] == nil then", to = "if true then" },
   { file = "app/pages/settings/dashboard/quick_menu/page.lua", from = "local byId, byArea = {}, { [ACTIONS] = {} }",
