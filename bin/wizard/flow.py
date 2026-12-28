@@ -5,7 +5,6 @@ network is needed. Conditional cards are static templates, not a session trace.
 """
 import argparse
 import difflib
-import hashlib
 import html
 import json
 from pathlib import Path
@@ -588,14 +587,13 @@ def poll_reads(controller, number):
 
 def build_model(root):
     mapping = load_mapping(root); labels = english(root)
-    sources = {}
+    # The files the model is made from, by name alone: with a hash of each, every new text of the suite
+    # changed the JSON, and open branches conflicted there over nothing the wizard shows.
+    sources = set()
 
     def read(path):
-        name = Path(path).as_posix()
-        data = (root/path).read_bytes()
-        text = data.decode('utf-8').replace('\r\n', '\n')
-        sources[name] = hashlib.sha256(text.encode('utf-8')).hexdigest()
-        return text
+        sources.add(Path(path).as_posix())
+        return (root/path).read_bytes().decode('utf-8').replace('\r\n', '\n')
 
     controller = read(BASE/'controller.lua')
     label_source = read(BASE/'labels.lua')
@@ -606,8 +604,8 @@ def build_model(root):
     assert len(step_ids) == len(title_keys)
     modules = sorted((root/BASE/'steps').glob('*.lua'))
     assert {p.stem for p in modules} == set(step_ids), 'Unordered or missing step module'
-    # Shared implementation sources are inputs too: helper changes must not hide
-    # behind unchanged call sites. They are never fetched from a reference clone.
+    # Shared implementation sources are inputs too: what a call site takes from a helper is
+    # read out of the helper. They are never fetched from a reference clone.
     shared = {}
     for path in sorted((root/BASE).glob('*.lua')):
         if path.name not in ('controller.lua', 'labels.lua'):
@@ -707,9 +705,9 @@ def build_model(root):
         step['msp_writes'] = unique(r['api']+('.'+r['field'] if r['field'] else '') for r in rows if r['kind']=='MSP write' and r['api'])
     startup = re.search(r'local READS\s*=\s*(\{.*?\})', controller, re.S)[1]
     startup = [literal(a) for a in Lua(startup).split(1, len(Lua(startup).tokens)-1)]
-    return dict(schema_version=1, configurator_revision=mapping['reference'],
+    return dict(schema_version=2, configurator_revision=mapping['reference'],
                 semantics='Static source templates; conditional branches and runtime repetitions are alternatives, not a session trace.',
-                inputs=dict(sorted(sources.items())), shared_transport=dict(startup_reads=startup,
+                inputs=sorted(sources), shared_transport=dict(startup_reads=startup,
                     functions={name: expression(data[2]) for name, data in functions.items()
                                if name in ('load', 'save', 'poll', 'tick', 'next', 'release', 'profileLoop')}),
                 traceability=mapping, steps=steps)
