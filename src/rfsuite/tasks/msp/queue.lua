@@ -432,13 +432,14 @@ local function drop(self, keep, reason, whole)
     local msg = self.queue.data[i]
     if msg and keep(msg) then qpush(kept, msg) elseif msg then dropped[#dropped + 1] = msg end
   end
-  local lost = 0
+  local lost, now = 0, self.linkNow and self.linkNow() or nil
   for i = 1, #dropped do
     owed[#owed + 1] = { msg = dropped[i], reason = reason }
-    -- One meant for another flight controller than the one that answers now is nothing its pilot has to mend. One queued on a
-    -- link whose flight controller gave no id can be meant for the very same.
+    -- One meant for another flight controller than the one that answers now is nothing its pilot has to mend. Where either
+    -- of the two gave no id, it can be the very same.
     local meant = dropped[i].__for
-    if isWriteMessage(dropped[i]) and (reason ~= "withheld" or meant and meant.id == nil) then lost = lost + 1 end
+    local other = reason == "withheld" and meant and meant.id ~= nil and now and now.id ~= nil
+    if isWriteMessage(dropped[i]) and not other then lost = lost + 1 end
   end
   -- One assignment, with the old queue untouched until then.
   self.queue = kept

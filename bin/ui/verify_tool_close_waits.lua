@@ -201,24 +201,26 @@ for _, case in ipairs({ { "lost for good", 1000 }, { "lost for 0.2 s", 2 } }) do
   check(stood >= 29, "link " .. case[1] .. " while closing: it stands for three seconds", stood)
 end
 -- Let go while the link is away: the release is meant for the link before. Where that flight controller gave its id, it goes out
--- once the same one is back; where it gave none, the queue cannot know that it is the same, and drops it.
-for _, case in ipairs({ { "with an id", false }, { "without an id", true } }) do
-  nameless = case[2]
+-- once the same one is back; where it gave none, before or behind the loss, the queue cannot know that it is the same, and
+-- drops it.
+for _, case in ipairs({ { "with an id", false, false }, { "without an id", true, true }, { "without an id once it is back", true, false } }) do
+  nameless = case[3]
   local on = live()
   local said, from, rssi = nil, 0, _G.getRSSI
-  local id = _G.rfsuite.session.mcu_id
+  local id, link = _G.rfsuite.session.mcu_id, nil
   _G.getRSSI, silent = function() return 0, 45, 42 end, true
   run(5)
   home.requestClose()
   run(400, function()
     from = from + 1
-    if from == 3 then _G.getRSSI, silent = rssi, false end
+    if from == 3 then _G.getRSSI, silent, nameless = rssi, false, case[2] end
+    if _G.rfsuite then link = _G.rfsuite.require("tasks/msp/runtime.lua").linkNow() end
     said = said or shown("Not everything reached the flight controller.")
     return ended
   end)
   _G.getRSSI, nameless = rssi, false
   local label = "closed while the link is away, a flight controller " .. case[1]
-  check(on and ended and (id == nil) == case[2], label .. ": the tool ends (control)", id)
+  check(on and ended and (id == nil) == case[3] and (link.id == nil) == case[2], label .. ": the tool ends (control)", id)
   check((heldNames() ~= "") == case[2], label .. ": the inputs" .. (case[2] and " are still held (control)" or " are let go"), heldNames())
   if case[2] then check(said == true, label .. ": said", said) end
 end
