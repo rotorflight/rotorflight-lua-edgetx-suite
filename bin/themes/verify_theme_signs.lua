@@ -466,6 +466,12 @@ local function checkerChecks()
   put(folder .. "/init.lua", 'return { name = "T", preflight = "widget.lua", views = { { id = "v", module = "view.lua", where = "zone", openWhen = function() return true end } } }')
   check(os.execute((arg[-1] or "lua5.3") .. " bin/themes/validate.lua " .. folder .. " > " .. folder .. "/out") == true,
     "checker: and the check of a view in the zone")
+  -- A page that only counts from another time while the link is away does not show the loss; one that says so does.
+  for text, right in pairs({ ['state.rfConnected and state.linkLostSeconds and "LOST" or "LIVE " .. (state.linkSeconds or 0)'] = false,
+      ['state.linkLostSeconds and "LOST" or "LIVE " .. (state.linkSeconds or 0)'] = true,
+      ['(state.linkLostSeconds or not state.rfConnected) and "LOST" or "LIVE"'] = true }) do
+    check(judge("", text, "linkLost = true, ") == right, "checker: linkLost, " .. text .. ": " .. (right and "green" or "red"))
+  end
   -- What a phase names is there for a view in that phase, and not in another.
   put(folder .. "/widget.lua", "return { build = function() return {} end }")
   put(folder .. "/flight.lua", "return { sources = { \"tx_battery\" }, build = function() return {} end }")

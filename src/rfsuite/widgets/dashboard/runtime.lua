@@ -2793,6 +2793,100 @@ reloadPreferencesIfNeeded = function(self, force, isBackground)
 end
 end -- of the block scoping the preference reload's helpers
 
+--- How long a flight has been without its radio link, for a theme to show (docs/developer/dashboard-themes.md):
+--- `state.linkLostSeconds`, nil while nothing is lost, and beside it `state.fuelBeforeLoss`, the level it had then. Only
+--- for a theme that says it shows them (`linkLost` in its init.lua), where the readiness gate shuts under its page, and
+--- then for as long as that loss stands.
+---
+--- The time counts while the link is gone and stands still from its return until the gate opens. It belongs to the
+--- armed model in flight: a disarm, a refused flight controller and a new session end it by name (utils.endLostLink).
+---
+--- Answers whether the page on screen is that theme's own (utils.lostPageStands).
+function utils.followLostLink(self, connected, refused, now)
+  local state = self.state
+  if self._lostLinkOver or refused or state.armed ~= true or self.flightMode ~= "inflight" then
+    utils.endLostLink(self, refused and "refused" or "not in flight")
+    return false
+  end
+  local lost = state.linkLostSeconds
+  -- A gate still open under a loss already noted: a pass was stopped behind the opening for the loss before, or right
+  -- here. Either way this one begins now.
+  if lost == nil or self.connectionReady == true then
+    lost, self._linkLostAt = 0, nil
+    -- First, as it goes last (utils.forgetLostLink): the level never stands without it.
+    state.linkLostSeconds = lost
+    -- Still the reading: it is set to 0 further down in this pass, where the flight controller's loss is taken.
+    state.fuelBeforeLoss = state.fuelTelemetrySeen == true and state.fuel or nil
+    if self._shmOn then
+      Log.emitf("rfsuite.widget", "debug", "link lost in flight, fuel %s before: the theme shows it", tostring(state.fuelBeforeLoss))
+    end
+    -- Only the in-flight page has promised to say so. The views with readings go, as they do at a loss under any theme; the
+    -- one in the zone is given up, and with no page on record the page is built in its place.
+    if self._viewStack ~= nil then
+      local Views = viewsModule()
+      if Views then Views.closeReadings(self) end
+    end
+    if self._zoneView ~= nil then
+      self._treeKind, self._treeKey, self._zoneView, self._zoneViewKey = nil, nil, nil, nil
+    end
+  end
+  if connected then
+    self._linkLostAt = nil
+  else
+    -- A second loss before the gate has opened counts on from the first.
+    if self._linkLostAt == nil then self._linkLostAt = now - lost end
+    lost = math.max(lost, math.floor(now - self._linkLostAt))
+  end
+  state.linkLostSeconds = lost
+  return utils.lostPageStands(self)
+end
+
+--- Whether the tree on screen is the in-flight page that says itself that the link is lost. It stands through both edges
+--- of the gate; anything else is built again there.
+function utils.lostPageStands(self)
+  return utils.showsLostLink(self) and self.state.armed == true and self.flightMode == "inflight"
+    and (self._treeKind == "scene" or self._treeKind == "fs_theme")
+end
+
+--- Whether the theme's in-flight page is drawn on although the dashboard is not ready: the link is lost in flight, and
+--- the theme on screen says so itself.
+function utils.showsLostLink(self)
+  return self.state.linkLostSeconds ~= nil and not self._lostLinkOver and self._showsLostLink == true and self.theme ~= nil
+end
+
+--- Such a loss is over. With the dashboard ready the figures are current again, and both values go. Without, the page
+--- that shows them has to go, and they go with it ahead of the next call (utils.dropLostPage): the functions of the page
+--- are asked behind this one once more, and no figure on it may pass for a current one.
+function utils.endLostLink(self, why)
+  local state = self.state
+  if state.linkLostSeconds == nil or self._lostLinkOver then return end
+  if self._shmOn then
+    Log.emitf("rfsuite.widget", "debug", "link loss in flight over after %d s: %s", state.linkLostSeconds, why)
+  end
+  if self.connectionReady == true then utils.forgetLostLink(self) else self._lostLinkOver = true end
+end
+
+function utils.forgetLostLink(self)
+  self._linkLostAt = nil
+  self.state.fuelBeforeLoss = nil
+  self.state.linkLostSeconds = nil
+end
+
+--- Takes the page off the screen on which such a loss has ended, and the values with it: ahead of everything a refresh or
+--- a background call does, and of a theme load, so nothing else ever meets them. What replaces the page is queued already,
+--- or asked for by the clear key. At full screen a view or the tuning surface over the page stays. The page goes first and
+--- the mark last, so a pass stopped in here does it again.
+function utils.dropLostPage(self)
+  local kind = self._treeKind
+  if kind == nil or kind == "scene" or kind == "fs_theme" then
+    lvgl.clear()
+    self._treeKind, self._treeKey = nil, nil
+    if self._job == nil then self.built, self.renderKey = false, nil end
+  end
+  utils.forgetLostLink(self)
+  self._lostLinkOver = nil
+end
+
 local function updateConnectionState(self)
   local runtimeState = nil
   local mspDone, mspTotal = nil, nil
@@ -3082,12 +3176,23 @@ local function updateConnectionState(self)
     end
   end
 
+  -- Ahead of the gate, so that no pass finds it shut and the loss not noted, a pass stopped in between included.
+  -- Begun only under a theme that is there: one loaded while the link is gone has not drawn a figure of this flight yet.
+  local pageStands = false
+  if not ready and (self.state.linkLostSeconds ~= nil
+      or self._showsLostLink == true and self.connectionReady == true and self.theme ~= nil) then
+    pageStands = utils.followLostLink(self, connected, refused, now)
+  end
   if self.connectionReady ~= ready then
+    if ready then pageStands = utils.lostPageStands(self) end
     local wasReady = self.connectionReady == true
     self.connectionReady = ready
-    self.built = false
-    self.renderKey = nil
+    if not pageStands then
+      self.built = false
+      self.renderKey = nil
+    end
     if ready then
+      utils.endLostLink(self, "ready")
       widgetLog(self, utils.withResources("FBL connected and telemetry initialized"), "info")
       if self._flightWentOn then
         widgetLog(self, "The flight went on after a link loss; not waiting for the startup reads", "info")
@@ -3366,6 +3471,7 @@ local function readFlightRecord(state)
   state.flightSeconds = flight.armed and (flight.seconds or 0) or (flight.lastSeconds or 0)
 
 end
+utils.readFlightRecord = readFlightRecord
 
 local function loadDashboardLib()
   local mode = (_G.rfsuite and _G.rfsuite.loadMode) or "bt"
@@ -3774,6 +3880,7 @@ takeFullscreenMode = function(self)
     end
   end
   local ready = self.connectionReady == true or self.flightMode == "postflight" or self.flightMode == "offline"
+    or utils.showsLostLink(self)
   holder.ready = ready
   self._viewCtx = nil
   self._cachedFullscreenKey = nil
@@ -3882,6 +3989,8 @@ local function pickZoneView(self)
   local list = self._zoneViews
   local Views = viewsModule()
   if list == nil or Views == nil then return nil end
+  -- Only the page itself says that the link is lost.
+  if self.state.linkLostSeconds ~= nil then return nil end
   for i = 1, #list do
     local entry = list[i]
     if not entry.failed and entry.openWhen ~= nil and Views.opens(entry, self) then return entry end
@@ -5362,8 +5471,20 @@ function Runtime.new(zone, options)
     -- at their own level once per theme and phase, and at debug on every retry until a theme loads.
     local failKey = tostring(selectedTheme) .. "|" .. tostring(self.flightMode)
     utils.themeFailRepeat = self._themeFailedFor == failKey
-    self.theme, self.themeStateKey, declares = loadThemeModuleForState(selectedTheme, self.flightMode)
-    if self.theme ~= nil then self._startLoad = nil end
+    -- A theme is not to meet a loss that has ended under the one before.
+    if self._lostLinkOver then utils.dropLostPage(self) end
+    local module, stateKey
+    module, stateKey, declares = loadThemeModuleForState(selectedTheme, self.flightMode)
+    -- What a theme has promised goes with its module, so a load that is stopped on the way leaves both. Off first: the
+    -- promise of the one before is never the new one's.
+    self._showsLostLink = nil
+    self.theme, self.themeStateKey = module, stateKey
+    if module ~= nil then self._startLoad = nil end
+    -- A theme that says it shows a link lost in flight itself, with a module of its own that can: boxes cannot, and
+    -- Default standing in for the theme has promised nothing.
+    if declares ~= nil and declares.linkLost == true then
+      self._showsLostLink = module ~= nil and type(module.build) == "function" and not utils.themeFellBack
+    end
     self.themeStateKeys = themeStateKeys(declares)
     self._themeShown = utils.themeFellBack and "system/default" or selectedTheme
     local failedBefore = utils.themeFailRepeat
@@ -5411,9 +5532,13 @@ function Runtime.new(zone, options)
     -- Neither where none was: the waiting screen goes on, with the tries it has left.
     if not starting then self._job, self._jobFaults = nil, {} end
 
-    logGv("reloadActiveTheme: flightMode=%s, selectedTheme=%s, loadedTheme=%s, v_min=%.1f, v_max=%.1f, customV=%s",
-      tostring(self.flightMode), tostring(selectedTheme), tostring(self.theme ~= nil),
-      nextConfig.v_min, nextConfig.v_max, tostring(hasCustomVoltage))
+    -- Asked here and not in logGv alone: the call in which a flight begins runs this, and has little room. Not sampled yet
+    -- while the widget is created, where logGv asks for itself.
+    if self._shmOn ~= false then
+      logGv("reloadActiveTheme: flightMode=%s, selectedTheme=%s, loadedTheme=%s, v_min=%.1f, v_max=%.1f, customV=%s",
+        tostring(self.flightMode), tostring(selectedTheme), tostring(self.theme ~= nil),
+        nextConfig.v_min, nextConfig.v_max, tostring(hasCustomVoltage))
+    end
 
     -- Staged where the theme changes folder, which is where the shared modules of the new theme
     -- are read as well: the rest waits for the next logic tick, and refresh() queues no scene
@@ -5595,6 +5720,17 @@ function Runtime.new(zone, options)
     if self._disarmFlags ~= nil and self.state.armed == true then
       utils.takeDisarm(self.state, self._disarmFlags)
     end
+    if self.state.linkLostSeconds ~= nil then
+      if self.state.armed ~= true then
+        utils.endLostLink(self, "disarmed")
+      elseif self.connectionReady == true then
+        -- The gate has ended it as it opened, but for a pass stopped right there.
+        utils.endLostLink(self, "ready")
+      elseif isPostflightOffline then
+        -- The flight goes on, and so does its record's clock; the read that copies it pauses without a link.
+        utils.readFlightRecord(self.state)
+      end
+    end
     
     -- Update session values if available (from MSP)
     local session = _G.rfsuite and _G.rfsuite.session
@@ -5648,6 +5784,7 @@ function Runtime.new(zone, options)
     end
     if newSession then
       -- New FBL session detected: clear stale postflight state and rebuild theme/UI.
+      utils.endLostLink(self, "a new session")
       self.state.hadArmedFlight = false
       self.state.hadInflightFlight = false
       self.state.prevArmed = false
@@ -6029,6 +6166,7 @@ function Runtime.new(zone, options)
   -- per-call instruction limit. This generalises the one-tick deferral #152 introduced
   -- for theme loads into a structural rule for every build.
   function widget.refresh(self, event, touchState)
+    if self._lostLinkOver then utils.dropLostPage(self) end
     traceInstructionUsage(self)
     -- The sensor searches count their per-pass caps against this call, however many clock ticks
     -- it spans (lib/sensors.lua, Sensors.passBegins).
@@ -6114,6 +6252,7 @@ function Runtime.new(zone, options)
     if event ~= nil and inflightMode(self, true) == nil then
       local modeOf = self._fullscreenModeOf
       local ready = self.connectionReady == true or self.flightMode == "postflight" or self.flightMode == "offline"
+        or utils.showsLostLink(self)
       -- Not while a reload has the theme unloaded: the registry made then would lack the theme's
       -- views and take an open one off the stack. The mode is taken once the theme is back.
       if self.theme ~= nil and (modeOf == nil or modeOf[1] ~= self.theme or modeOf.ready ~= ready) then
@@ -6473,7 +6612,9 @@ function Runtime.new(zone, options)
       uidWait = type(msp) == "table" and msp.uidReadSettled == false
     end
     if (not ready or uidWait) and self.flightMode ~= "postflight" and self.flightMode ~= "offline"
-      and not explicitView and not tuningMode then
+      and not explicitView and not tuningMode
+      -- At full screen the theme's page is there only where the theme draws that itself.
+      and not ((event == nil or self._viewBase ~= nil) and utils.showsLostLink(self)) then
       -- Full screen and the zone are two splashes, because only the first carries the tool control.
       local fullscreenSplash = event ~= nil
       local useStandby = standbyRenderActive
@@ -6814,6 +6955,7 @@ function Runtime.new(zone, options)
   end
 
   function widget.background(self)
+    if self._lostLinkOver then utils.dropLostPage(self) end
     if Sensors and Sensors.passBegins then Sensors.passBegins() end
     -- Off screen. The overlay's own tick refuses to drive from here and cleans up instead, which
     -- is what makes a widget scrolled away stop writing the two variables.

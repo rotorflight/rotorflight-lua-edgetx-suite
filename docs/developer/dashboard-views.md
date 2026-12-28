@@ -81,7 +81,8 @@ after the theme on screen has changed, `views.register()` makes the registry ane
 registry is also the one that begins a flight, and for some themes it has little left of the instruction limit. `views.find()` asks the
 widget for a view the registry does not have, and one of the four joins the registry as it is opened, in every theme, a declarative
 one included, once the connection is ready and where the theme's `views` do not use the name (`detailView` in
-`runtime.lua`; [the views in detail](dashboard-themes.md#the-views-in-detail)).
+`runtime.lua`; under a theme that shows [a link lost in flight](dashboard-themes.md#a-link-lost-in-flight) itself, neither these
+nor the theme's own views open during such a loss, and an open one closes: `views.readingsStale()`; [the views in detail](dashboard-themes.md#the-views-in-detail)).
 
 A theme's module is read through the theme loader when the view is first built, and built as
 `build(children, zone, state, ctx)`; its key is `renderKey(zone, state)`. Where it has

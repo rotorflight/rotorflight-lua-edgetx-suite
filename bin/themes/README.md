@@ -104,6 +104,24 @@ parts, or in a file it reaches by a path built from parts.
 Exit status: `0` green, `1` red — one line per finding, beginning `RED:` — and `2` when the theme
 cannot be read.
 
+## A lost link
+
+A theme that says `linkLost = true` in its `init.lua` promises that its inflight page shows a
+[link lost in flight](../../docs/developer/dashboard-themes.md#a-link-lost-in-flight) itself. The page is built in the
+zone, and at the fullscreen size where the theme takes it, as in flight. Then the link goes in the fixture and comes back, and the
+functions of the standing page are asked again, with `state.linkLostSeconds` at 0, 1, 5 and 75 and without it, with a
+fuel level from before the loss and without one; the widget does not build a page again for a loss. The page is built anew in each
+of these states as well. A node that is not `visible` does not count, but whether a pilot can see the change is not judged: that
+takes a look at the picture. The theme is **red** where:
+
+| Finding | Why it matters |
+| --- | --- |
+| the page is the same with `state.linkLostSeconds` as without it and with the link there, in any of these states | the last figures would pass for current ones |
+| only a page built anew differs, also where `renderKey` changes | the page from before stands until it is built, without a sign of the loss |
+| a page built during the loss does not show it | that is what a pilot gets who changes between the zone and fullscreen |
+| the inflight module has no `build()`, or `linkLost` is anything but `true` | the widget shows its waiting screen all the same |
+| a function of the page, `renderKey` or a build raises while the link is lost | the page breaks at the one moment it is there for |
+
 ## What it does not do
 
 It does not look at the picture, and apart from a view condition's it does not measure cost: that

@@ -58,6 +58,19 @@
 --
 -- It says, without turning red, where a text of the look stands on its ground at less than 4.5 : 1, or a line at less than 3.
 --
+-- A theme that says it shows a link lost in flight itself (`linkLost = true` in init.lua) is checked for that, whether
+-- it takes fullscreen or not: its in-flight page is built in the zone, and at the fullscreen size where it takes it, and
+-- then the link goes and comes back. The widget does not build the page again for that, so what stands has to change by its
+-- functions. The theme is red where, at 0, 1, 5 or 75 seconds, with the link away or back, with a fuel level or without,
+--
+--   * the page is the same with `state.linkLostSeconds` as without it: the last figures would pass for current ones. A
+--     node that is not `visible` counts for nothing; whether a pilot can see the change is not judged;
+--   * the page changes only when it is built, or a page built during the loss does not show it;
+--   * a function of the page, `renderKey` or a build raises;
+--
+-- and where the in-flight module has no build(), or `linkLost` is anything but `true`: the widget shows its waiting screen
+-- then.
+--
 -- The firmware and the widget are stubbed here, in this file: a theme is only ever called with
 -- a zone, a state and a ctx, and a stub answers rather than computes. The state is a fixture of
 -- typical readings, so a theme that reads something else sees nil, as it may on a radio before
@@ -824,10 +837,162 @@ for _, view in ipairs(themeViews) do
   end
 end
 
--- The phase modules, resolved the way the widget resolves them: a refinement phase falls back
--- to the phase it refines, and a phase with no module of its own to widget.lua.
-local PHASES = { "preflight", "armed", "inflight", "postflight", "offline" }
-local FALLBACK = { armed = "preflight", offline = "postflight" }
+-- ---------------------------------------------------------------------------
+-- A lost link shown by the theme (`linkLost` in init.lua)
+-- ---------------------------------------------------------------------------
+
+-- The functions EdgeTX asks of a node on screen; every other one in a node is called by a press or a change.
+local ASKED = { "color", "opacity", "size", "pos", "text", "font", "align", "active", "scrollTo", "title", "filled",
+  "radius", "startAngle", "endAngle", "bgStartAngle", "bgEndAngle", "pts" }
+
+-- What a tree shows now, as text. Raises where one of its functions does.
+local function picture(nodes, out)
+  local function add(value)
+    if type(value) == "table" then
+      local keys = {}
+      for k in pairs(value) do keys[#keys + 1] = k end
+      table.sort(keys, function(a, b) return tostring(a) < tostring(b) end)
+      for _, k in ipairs(keys) do
+        out[#out + 1] = tostring(k)
+        add(value[k])
+      end
+    elseif type(value) ~= "function" then
+      out[#out + 1] = tostring(value)
+    end
+  end
+  for i = 1, #nodes do
+    local node = nodes[i]
+    if type(node) == "table" then
+      local visible = node.visible
+      if type(visible) == "function" then visible = visible() end
+      if visible ~= false and visible ~= 0 then
+        local plain = {}
+        for k, v in pairs(node) do if k ~= "children" and k ~= "visible" then plain[k] = v end end
+        for _, k in ipairs(ASKED) do
+          if type(plain[k]) == "function" then plain[k] = table.pack(plain[k]()) end
+        end
+        add(plain)
+        if type(node.children) == "table" then picture(node.children, out) end
+        out[#out + 1] = "end"
+      end
+    end
+  end
+  return out
+end
+
+-- What the state says besides, from the loss to the dashboard that is ready again: the loss is noted ahead of everything
+-- else, with the fuel still as read and the link's time from before; then the link is away; then it is back, its time
+-- begins at 0, the fuel is read again and the dashboard not ready yet.
+local STAGES = {
+  { rfConnected = true, connectionReady = true, linkSeconds = 95, asRead = true, seconds = { 0 } },
+  { rfConnected = true, connectionReady = true, linkSeconds = 95, asRead = true, unread = 0, seconds = { 0 } },
+  { rfConnected = false, connectionReady = false, seconds = { 0, 1, 5, 75 } },
+  { rfConnected = true, connectionReady = false, linkSeconds = 0, fuel = 80, seconds = { 0, 1, 5, 75 } },
+  { rfConnected = true, connectionReady = false, linkSeconds = 3, fuel = 80, seconds = { 0, 1, 5, 75 } },
+}
+
+-- The fixture at one of them, as the widget leaves it: the figures from before, the fuel with the level from before beside
+-- it where there was one, the flight's clock running on. `seconds` nil is the page to tell it from: the same figures
+-- without the sign of the loss, and with the link there, since a theme may take the link that is down for a sign as well.
+-- `uptime` is that link's time, false for none: a page that only counts from another time does not show the loss.
+local UPTIMES = { 95, 0, 3, false }
+local function loseLink(state, seconds, stage, level, uptime)
+  state.rfConnected, state.connectionReady, state.linkSeconds = stage.rfConnected, stage.connectionReady, stage.linkSeconds
+  if seconds == nil then
+    if not stage.rfConnected then state.rfConnected, state.connectionReady = true, true end
+    state.linkSeconds = uptime or nil
+  end
+  -- Not read, it is 0, or `nil` where the suite's own estimate had said that it has none; from the loss on it is 0.
+  if stage.asRead then state.fuel = level or stage.unread else state.fuel = stage.fuel or 0 end
+  state.fuelTelemetrySeen, state.fuelBeforeLoss = stage.fuel ~= nil or stage.asRead == true and level ~= nil, level
+  state.flightSeconds = 250
+  state.linkLostSeconds = seconds
+  return state
+end
+
+local function checkLostLink()
+  local file = type(init.inflight) == "string" and init.inflight or "widget.lua"
+  local label = "linkLost, " .. file
+  local chunk = loadfile(folder .. "/" .. file, "t")
+  local okMod, theme = false, nil
+  if chunk then okMod, theme = pcall(chunk, themeSuite) end
+  if not okMod or type(theme) ~= "table" then
+    red(label .. ": the module does not load (" .. tostring(theme) .. ")")
+    return
+  end
+  if type(theme.build) ~= "function" then
+    red(label .. ": the module has no build(), and boxes cannot show a lost link: the widget draws its waiting screen")
+    return
+  end
+  local zone = { x = 0, y = 0, w = width, h = height }
+  for _, place in ipairs(init.fullscreen == "theme" and { "zone", "fullscreen" } or { "zone" }) do
+    -- As the widget does it: a module of its own for each `state`, asked for its `sources` and its key ahead of the build.
+    local function build(state, own)
+      if own == nil then
+        own = select(2, runModule(file))
+        addNamed(state, own.sources)
+      end
+      askKey(own, zone, state)
+      local ctx = place == "fullscreen" and newCtx({ actions = {}, menuBuilt = false, runs = {} }, state) or nil
+      return own.build(zone, state, ctx), own
+    end
+    local function look(tree) return table.concat(picture(tree, {}), "\n") end
+    local function flying()
+      local state = makeState("inflight")
+      addFacts(state)
+      return state
+    end
+    local ok, err = pcall(function()
+      local stands, builds = true, true
+      for _, level in ipairs({ 82, false }) do
+        level = level or nil
+        local state = flying()
+        state.connectionReady, state.fuel, state.fuelTelemetrySeen = true, level or 0, level ~= nil
+        local tree, own = build(state)
+        for _, stage in ipairs(STAGES) do
+          local without, standing = {}, {}
+          for _, uptime in ipairs(UPTIMES) do
+            local function told()
+              without[look((build(loseLink(flying(), nil, stage, level, uptime))))] = true
+              loseLink(state, nil, stage, level, uptime)
+              standing[look(tree)] = true
+            end
+            -- A link without a time is no state of the widget, so a page may raise on it.
+            if uptime then told() else pcall(told) end
+          end
+          for _, seconds in ipairs(stage.seconds) do
+            loseLink(state, seconds, stage, level)
+            askKey(own, zone, state)
+            if standing[look(tree)] then stands = false end
+            -- The page is built during a loss where the pilot changes between the zone and fullscreen. Compared in a
+            -- module of its own, like the one without the sign; the one that stands is built again as well, and may not raise.
+            if without[look((build(loseLink(flying(), seconds, stage, level))))] then builds = false end
+            look((build(state, own)))
+          end
+        end
+      end
+      if stands and builds then return end
+      if builds then
+        red(label .. ", " .. place .. ": the page shows the lost link only when it is built, and the widget does not build it "
+          .. "again for that; read state.linkLostSeconds in a function of a node")
+      elseif stands then
+        red(label .. ", " .. place .. ": a page built while the link is lost does not show it")
+      else
+        red(label .. ", " .. place .. ": the page is the same with state.linkLostSeconds as without it, so the last figures "
+          .. "would pass for current ones")
+      end
+    end)
+    if not ok then red(label .. ", " .. place .. ": raised while the link is lost: " .. tostring(err)) end
+  end
+end
+
+if init.linkLost == true then
+  checkLostLink()
+elseif init.linkLost ~= nil then
+  red("init.lua: linkLost = " .. tostring(init.linkLost) .. " is not true, so the widget draws its waiting screen")
+end
+
+-- The phase modules, and the phases each of them draws.
 local modules, order = {}, {}
 for _, phase in ipairs(PHASES) do
   local file, key = phaseFile(phase)
