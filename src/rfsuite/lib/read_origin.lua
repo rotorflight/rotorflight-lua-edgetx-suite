@@ -41,11 +41,12 @@ end
 
 --- A read has started and `own` kept the value: until the answer replaces it, nothing on this link has
 --- confirmed it. It goes on being shown and warned by, but nothing is written on the strength of it: the battery
---- profiles can have been given other capacities since, and a choice by capacity would reach another profile.
+--- profiles can have been given other capacities since, and a choice by capacity would reach another profile. Nor
+--- is anything decided by it for the whole connection, as the check for a full pack is (`kept`, lib/audio.lua).
 function M.unconfirm(session, key, link, log)
   local from = stamp(session, key)
   if not from then return end
-  from.table.readIdentity = nil
+  from.table.readIdentity, from.table.kept = nil, true
   from.unconfirmed = true
   say(log, "%s kept while it is read again: %s", key, from.link == link and "read on this link" or "read on an earlier link, same id")
 end

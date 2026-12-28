@@ -50,8 +50,8 @@ end
 local function flat(value)
   if type(value) ~= "table" then return tostring(value) end
   local out = {}
-  -- `readIdentity` is no setting: it goes from a value that is kept (below, "lost").
-  for k, v in pairs(value) do if k ~= "readIdentity" then out[#out + 1] = tostring(k) .. "=" .. tostring(v) end end
+  -- Neither is a setting: a value that is kept loses the one and is marked with the other (below, "lost").
+  for k, v in pairs(value) do if k ~= "readIdentity" and k ~= "kept" then out[#out + 1] = tostring(k) .. "=" .. tostring(v) end end
   table.sort(out)
   return table.concat(out, ",")
 end
@@ -183,12 +183,22 @@ do
       _G.rfsuite.require("widgets/dashboard/fullscreen_menu.lua").renderKey(widget)
   end
   local pageKept, menuKept = keys()
+  -- The check for a full pack is made once per connection, and the notices of the cell count go by it: it waits for the
+  -- settings that were read, the number of cells can be another one by now.
+  local function packJudged()
+    local memo = {}
+    _G.rfsuite.require("lib/audio.lua").packNotFull({ voltage = 23.4, batteryCellCount = 6, batteryCellSource = "sensor" }, memo, {})
+    return memo.packJudged == true
+  end
+  session().armedOnLink = nil
+  check(not packJudged(), "lost: no verdict on the pack by settings that were only kept")
   check(standing(old) == "battery_config smartfuel_config governor_config", "lost: the same one's settings stay", standing(old))
   local table0 = session().battery_config
   w.mute = {}
   run(300)
   check(session().battery_config ~= table0 and session().battery_config ~= nil, "lost: the battery's are asked for again and read")
   check(writesProfile() == true, "lost: and a battery profile is written by them again")
+  check(packJudged(), "lost: it is given once they are read")
   local pageRead, menuRead = keys()
   check(pageRead ~= pageKept, "lost: and the page of profiles is drawn again", pageRead)
   check(menuRead == menuKept, "lost: the menu is not, under a finger", menuRead)

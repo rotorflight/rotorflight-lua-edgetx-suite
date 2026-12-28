@@ -253,7 +253,8 @@ is the table the reply set and the link it came on: the same link, or two links 
 A read that brings no answer leaves the value until the session ends, and the battery settings are asked for
 again as if they were missing;
 a refused or damaged answer drops it, at the second request as well. Until the answer no battery profile is
-written by the kept table, because the profiles may have other capacities by now. A table a page has put there has no proof. `name` and
+written by the kept table, because the profiles may have other capacities by now, and the pack is not judged
+full or not by it, since that is done once per connection. A table a page has put there has no proof. `name` and
 `model_params_sync` always clear, because what they read decides what is written to the radio's model.
 
 The last three are `widget` because they change the pilot's model. That is background work that

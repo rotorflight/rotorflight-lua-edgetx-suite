@@ -1425,8 +1425,9 @@ function Audio.packNotFull(state, memo, events)
     return nil
   end
 
+  -- One that is only kept while it is read again (lib/read_origin.lua) can have another cell count by now.
   local bc = sessionBatteryConfig()
-  if not bc then
+  if not bc or bc.kept then
     return nil
   end
 
