@@ -1,0 +1,1 @@
+- **A motor test of the setup assistant no longer restarts by itself after a pause of the radio or a slow answer (`app/pages/helicopter_setup`)**

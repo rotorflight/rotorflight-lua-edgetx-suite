@@ -56,11 +56,17 @@ function M.new(runtime, allowed, failed, again)
     -- The queue holds an override of this visit only after one was handed to it; clearing an empty
     -- client still logs the clear when another client's request is in flight, on every card change.
     if not self.overridesQueued then return end
+    local q = self:queue()
+    if q then
+      -- The bytes of a value the radio has not taken go first: a pass stopped inside the clear would leave them to the next request.
+      local current, common = q.currentMessage, q.common
+      if current and current.client == "helicopter-overrides" and common and common.clearTxBuf then common.clearTxBuf() end
+      q:clear("helicopter-overrides")
+    end
     self.overridesQueued = false
-    local q = self:queue(); if q then q:clear("helicopter-overrides") end
   end
-  -- One value of a motor test. It goes past the list of jobs, behind the one request of that at most: a value that waits for a slow
-  -- answer to each of the others would come after the flight controller has let the motor go. `goes` is asked as the value leaves,
+  -- One value of a motor test. It goes past the list of jobs and waits only for what the queue holds already: a value that waits for a
+  -- slow answer to each of the jobs would come after the flight controller has let the motor go. `goes` is asked as the value leaves,
   -- `settled` is told how it ended. Nothing repeats it, the next value takes its place.
   function b:motorValue(data, goes, settled)
     local q = self:queue()
@@ -70,7 +76,7 @@ function M.new(runtime, allowed, failed, again)
     local message
     message = { command = api.writeCommand, payload = api.buildWritePayload(data), isWrite = true, client = "helicopter-overrides",
       ofPage = true, timeout = OVERRIDE_TIMEOUT, maxRetries = 0, sendIf = goes,
-      processReply = function() settled(message) end,
+      processReply = function() self.heardAt = getTime(); settled(message) end,
       errorHandler = function(_, reason) settled(message, reason) end }
     return message, q
   end
@@ -201,6 +207,7 @@ function M.new(runtime, allowed, failed, again)
       retryOnErrorReply = j.retryOnErrorReply, sendIf = j.sendIf,
       -- The first word counts: the queue may call again where a pass was stopped behind it.
       processReply = function(message, buf)
+        self.heardAt = getTime() -- the flight controller answers: a motor test asks for it
         if self.generation == generation and not p.done then
           if j.api == "telemetry_config" and not j.write then p.readIdentity = api.captureReadIdentity(message, runtime) end
           -- A copy: this is the transport's receive buffer, and the answer to another request can fill it before a pass handles this one.

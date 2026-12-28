@@ -1,15 +1,6 @@
 return function(w)
   local L = w.L
   local function output() return w.data.motor and w.data.motor.motor_1 or 0 end
-  w.onLive = function(api, d)
-    local hold = w.motorHold
-    if api ~= "motor" or w.escStage ~= "full" or not hold or not d or not d.motor_1 then return end
-    if d.motor_1 >= 2000 then hold.fullOutputReached = true
-    elseif hold.fullOutputReached and d.motor_1 < 1995 then
-      w:log("warn", "full throttle interrupted at output %s", d.motor_1)
-      w:stopMotor(); w.escStage = "idle"; w.message = L.fullThrottleInterrupted
-    end
-  end
   local rows = {
     { kind = "toggle", label = L.bladesRemoved, values = { L.no, L.yes },
       get = function() return w.bladesOff and 2 or 1 end, set = function(v) w.bladesOff = v == 2; if v == 1 then w:stopMotor() end end },

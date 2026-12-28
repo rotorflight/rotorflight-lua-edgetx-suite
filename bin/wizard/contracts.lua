@@ -2994,7 +2994,7 @@ return function(h)
     check(w.motorHold~=nil,"S12 skip control starts with full throttle active")
     w:navigate(12,4);check(not w.motorHold,"S12 skipping calibration cards releases full throttle")
     settle(w);w.card=1;w.escStage="full"
-    w.motorHold={index=0,value=100,mode="spin",due=0,untilAt=getTime()+1500}
+    w:holdMotor(0,100,"spin",1)
     w:navigate(12,2);check(not w.motorHold,"S12 battery handoff never retains a spin-test hold")
     settle(w);w.data.motor_config.motor_pwm_protocol=5;c=step(w,"throttle")
     cardOrder(c,{L.connectMotor,L.throttle,L.motorDirection},"S12 non-PWM")
@@ -9221,7 +9221,7 @@ return function(h)
   case("HOLDS.lost-reply-short-timeout",function()
     for _,kind in ipairs({"motor","servo","mixer"}) do
       local id="TIMEOUT."..kind;local w=world();settle(w);w.step=13
-      if kind=="motor" then w.motorHold={index=0,value=1000,due=0}
+      if kind=="motor" then w:holdMotor(0,1000)
       else for i=0,3 do w:hold(kind,kind=="servo" and i or i+1,0) end end
       local command=h.api(kind.."_override").writeCommand
       local lost,reply,last,largest,refreshes,errors=nil,nil,{},0,0,0
@@ -9233,7 +9233,7 @@ return function(h)
             last[index]=getTime()
             if not lost then lost=true;return true end
           end
-          reply={cmd,cmd==101 and h.fixtures[101] or cmd==103 and h.fixtures[103] or cmd==104 and h.fixtures[104] or {}}
+          reply={cmd,cmd==101 and h.fixtures[101] or cmd==103 and h.fixtures[103] or cmd==104 and {208,7,232,3,0,0,0,0,0,0,0,0,0,0,0,0} or {}}
           return true
         end,
         pollReply=function() if reply then local r=reply;reply=nil;return r[1],r[2] end end
@@ -9271,15 +9271,16 @@ return function(h)
       if m.command==195 and m.payload[1]==0 and m.payload[2]==0 and m.payload[3]==0 then off=off+1 end
     end
     local function run() for _=1,100 do w:tick();h.pump();h.advance(1) end end
-    run();check(w.motorHold~=nil,"PWM initial low reading before full throttle is harmless")
+    for _=1,340 do w:tick();h.pump();h.advance(1);if measured<1990 then measured=measured+3 end end
+    check(w.motorHold~=nil,"PWM initial low reading before full throttle is harmless")
     measured=2000;run();check(w.motorHold~=nil and not w.error,"PWM normal full throttle remains active")
     measured=1995;run();check(w.motorHold~=nil,"PWM 1995 us remains acceptable")
     measured=1994;run()
-    check(w.motorHold==nil and w.escStage=="idle","PWM measured drop stops calibration")
+    check(w.motorHold==nil and w.escStage=="cut","PWM measured drop stops calibration")
     check(type(L.fullThrottleInterrupted)=="string" and w.message==L.fullThrottleInterrupted,
       "PWM interruption tells pilot to unplug battery and restart calibration")
     check(off>0,"PWM interruption sends motor OFF")
-    measured=1000;c[1].rows[2].press();run()
+    measured=1000;c[1].rows[2].press();for _=1,100 do w:tick();h.pump();h.advance(1);measured=measured+3 end
     check(w.motorHold~=nil,"PWM restarted calibration waits for a new full reading")
     w:stopMotor();drain(w);q.reply=nil
   end)
