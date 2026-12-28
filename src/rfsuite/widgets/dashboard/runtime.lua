@@ -5514,9 +5514,31 @@ function Runtime.new(zone, options)
     end
 
     updateVoltageThemeConfig(self)
-    if isFblConnected and not wasFblConnected then
+    -- A flight controller that is identified begins a new session -- but not where a flight has gone on over a lost
+    -- link. Its version and id are read again only behind the disarm, so this edge comes with the landing: it is the
+    -- same flight, and the summary, the theme and the battery pick are still its own. The version is there before the
+    -- id: until that is, nothing is reset, and another id, or none, makes the reset up.
+    local newSession = isFblConnected and not wasFblConnected
+    local flightIdOwed = nil
+    if newSession then noteEvent(self.state, "connected", 1) end
+    if newSession or self._flightIdOwed then
+      local wentOn = false
+      if isFblConnected and MspRuntime and type(MspRuntime.flightWentOn) == "function" then
+        wentOn = MspRuntime.flightWentOn()
+      end
+      if wentOn then
+        widgetLog(self, "FBL back behind a flight that went on over a lost link: the session is kept", "info")
+      elseif newSession and wentOn == nil then
+        widgetLog(self, "FBL back behind a flight that went on over a lost link: nothing is reset before its id is read", "debug")
+      elseif not newSession and wentOn == false then
+        Log.emitf("rfsuite.widget", "debug", "FBL id behind the flight: %s",
+          isFblConnected and "another or none, a new session" or "link lost first")
+      end
+      flightIdOwed = (wentOn == nil) or nil
+      newSession = isFblConnected and wentOn == false
+    end
+    if newSession then
       -- New FBL session detected: clear stale postflight state and rebuild theme/UI.
-      noteEvent(self.state, "connected", 1)
       self.state.hadArmedFlight = false
       self.state.hadInflightFlight = false
       self.state.prevArmed = false
@@ -5650,6 +5672,8 @@ function Runtime.new(zone, options)
         DashboardAudio.resetConnectionState(self.audioState)
       end
     end
+    -- Both last: a reset that the instruction limit stopped is made again by the next pass.
+    self._flightIdOwed = flightIdOwed
     self.lastFblConnected = isFblConnected
 
     local nextMode = computeFlightMode(self.state)
@@ -5741,7 +5765,15 @@ function Runtime.new(zone, options)
     if wantReload and isFblConnected and MspRuntime and type(MspRuntime.getState) == "function" then
       local msp = MspRuntime.getState()
       if type(msp) == "table" and msp.uidReadSettled == false then
-        wantReload = false
+        if not self.theme then
+          wantReload = false
+        elseif self.state.armed ~= true then
+          -- Behind a flight that went on over a lost link the edge above has left the in-flight page and the model's
+          -- preferences standing. The summary waits for the id as well, and the phase with it, or its page would never
+          -- be asked for. Armed again before the id is read, the reload runs and leaves the splash, as above.
+          wantReload = false
+          nextMode = self.flightMode
+        end
         -- What the first load has noted while it was carried is over with this wait. Kept, the load would share the call that
         -- reads the model's settings where the answer with the id was stopped and is taken in a second time.
         if self._startLoad then self._themeReloadPending = nil end
