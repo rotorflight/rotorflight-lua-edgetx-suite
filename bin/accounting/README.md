@@ -251,14 +251,15 @@ checks nothing, and leaves `--check` byte-identical. The run takes under a minut
   `pass.startup.worst` +41, the other three +13 each. Read the rows as
   *suite + instrument*, and the way to take the instrument out is the third report in the
   pull request.
-- **One card per run, not one per machine.** The card is claimed with `mkdir` as the test,
-  so two runs on one machine cannot share it -- running master and a branch side by side is
+- **One card per run, not one per machine.** The card carries a name of the run's own
+  (`os.tmpname()`), so two runs on one machine do not share it -- `mkdir` alone does not
+  promise that on every system. Running master and a branch side by side is
   the case that would otherwise have one run's startup empty land in the middle of the
   other's measurement. The name is given back on every way out, including the green path that
   ends the file rather than exiting.
   **Two ways a card is left behind, and both are litter rather than a wrong measurement:**
   a run killed outright, and -- the more common one -- a run that stops on a Lua error in the
-  measured tree, which bypasses the `os.exit` wrapper. Either leaves an empty directory with
+  measured tree, which bypasses the `os.exit` wrapper. Either leaves a directory with
   a unique name in the temp folder, and a later run takes a card of its own rather than
   reading it. It is not swept, deliberately: collecting stale cards means deciding that a
   directory is not a *running* one, which needs a lock or a clock heuristic, and both are

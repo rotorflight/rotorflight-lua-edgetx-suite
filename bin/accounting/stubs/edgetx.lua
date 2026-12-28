@@ -43,15 +43,26 @@ local CARD_VOLUME_PREFIX = "SCRIPTS:"
 -- to a file called NUL, which would drop one into the working directory on every run.
 local NULL_DEVICE = package.config:sub(1, 1) == "\\" and "NUL" or "/dev/null"
 
--- The card is taken by mkdir as the test: mkdir fails when the directory is already there, on
--- both of the two shells this runs under, so it is a portable test-and-set. That is the only
--- way to tell two runs apart here -- Lua 5.3 does not seed math.random at startup, os.time()
--- resolves to a second, and nothing in stock Lua reports a process id. Naming the card after
--- the time alone would let two runs started in the same second share one card, and the second
--- one's startup empty would land in the middle of the first one's measurement.
+-- Two runs started in the same second must not share one card: the second one's startup empty
+-- would land in the middle of the first one's measurement. So the card carries a name of the
+-- run's own. Lua 5.3 does not seed math.random at startup, os.time() resolves to a second, and
+-- nothing in stock Lua reports a process id, but os.tmpname() answers a name the system has
+-- just made sure nobody else holds. Only its last part is used, so the card stays in TMPDIR.
+-- Where no such name can be had (/tmp not writable) the address of a table has to do.
+--
+-- mkdir alone does not tell two runs apart. It is meant to fail when the directory is already
+-- there, but the one of uutils coreutils (Ubuntu 26.04, seen with 0.10.0) looks first and makes
+-- the directory after, and reports success to both of two runs that come between the two.
+local function ownName()
+  local ok, name = pcall(os.tmpname)
+  if not ok or type(name) ~= "string" then return (string.gsub(tostring({}), "%W", "")) end
+  os.remove(name) -- made by the call on POSIX
+  return (string.gsub(string.match(name, "[^/\\]*$"), "%W", ""))
+end
+
 local function takeCardRoot()
   local base = os.getenv("TMPDIR") or os.getenv("TEMP") or os.getenv("TMP") or "/tmp"
-  local stamp = tostring(os.time())
+  local stamp = os.time() .. "-" .. ownName()
   for attempt = 1, 64 do
     local candidate = string.format("%s/rfsuite-accounting-card-%s-%d", base, stamp, attempt)
     if os.execute(string.format('mkdir "%s" 2>%s', candidate, NULL_DEVICE)) then
@@ -909,6 +920,14 @@ function Stubs.selfTest()
   expect("a write into a directory never made before still succeeds",
     write("/SCRIPTS/TOOLS/other/c.lua", "c"), "the control write failed, so the case " ..
     "above is not saying what it means to say")
+
+  -- 6. Two runs in the same second have a card each, also where mkdir reports success for a
+  --    directory that is already there.
+  local execute, time = os.execute, os.time
+  os.execute, os.time = function() return true end, function() return 0 end
+  local one, other = takeCardRoot(), takeCardRoot()
+  os.execute, os.time = execute, time
+  expect("two runs do not share a card where mkdir says yes to both", one ~= other, one)
 
   return failures
 end

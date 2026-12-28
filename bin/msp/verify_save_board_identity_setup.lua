@@ -787,7 +787,7 @@ do
   local accepted, last, early = {}, {}, false
   local add = w.queue.add
   w.queue.add = function(self, msg)
-    if msg.command == 119 or msg.command == 116 or msg.command == 64 then
+    if msg.command == 119 or msg.command == 116 or msg.command == 238 then
       local reply = msg.processReply
       msg.processReply = function(message, buf)
         if accepted[message.command] == nil then accepted[message.command] = message.__pageReadId or false end
@@ -802,20 +802,20 @@ do
     return w.queue.currentMessage and w.queue.currentMessage.command == 119 and w.queue.retryCount == 1
   end), "Modes first read was not held")
   -- Move the runtime retry's timer to this pass so its real UID message goes
-  -- behind the held first read but before the remaining four requests.
+  -- behind the held first read but before the remaining three requests.
   local state = Msp().getState()
   state.requestBackoffUntil = getTime() / 100
   state.pendingUidRead = true
   w.mute[119], w.mute[UID] = nil, nil
   assert(run(400, function()
-    early = early or w.page.canSave() and last[119] ~= last[64]
-    return accepted[64] ~= nil and w.queue:isProcessed()
+    early = early or w.page.canSave() and last[119] ~= last[238]
+    return accepted[238] ~= nil and w.queue:isProcessed()
   end), "Modes mixed identity read did not finish")
   check(accepted[119] == false and type(accepted[116]) == "string",
     "Modes mixed sequence control: UID arrived between the first and later replies")
   check(not early, "Modes mixed sequence cannot authorize a save")
   check(run(400, function() return w.page.canSave() and w.queue:isProcessed() end) and type(last[119]) == "string"
-    and last[119] == last[116] and last[119] == last[64] and not Msp().pageReadNeedsRefresh(),
+    and last[119] == last[116] and last[119] == last[238] and not Msp().pageReadNeedsRefresh(),
     "Modes mixed sequence is read again, every record under the id", last[119])
 end
 for _, partial in ipairs({

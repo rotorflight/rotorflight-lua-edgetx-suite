@@ -361,10 +361,7 @@ return function(w)
           w.buildRequested = true; w:rebuild()
         end }
     }
-    if automatic() then
-      rows[#rows+1] = w:value(L.throttleAutoRange, function() return string.format(L.throttleAutoValue, autoRange()) end)
-      return rows
-    end
+    if automatic() then return rows end
     rows[#rows+1] = w:button(function() return r.record and L.useRange or L.record end, function()
       if r.record then
         if r.high - r.low < 300 then w.message = L.travelShort; return end
@@ -380,6 +377,14 @@ return function(w)
     end)
     rows[#rows+1] = w:n("rc_config", "rc_min_throttle", L.minimum, 0, 2100)
     rows[#rows+1] = w:n("rc_config", "rc_max_throttle", L.maximum, 0, 2100)
+    -- Both typed to 0 is the automatic range: its card has none of these rows.
+    for i = #rows-1, #rows do
+      local set = rows[i].set
+      rows[i].set = function(v)
+        set(v)
+        if automatic() then r.record = nil; w.buildRequested = true; w:rebuild() end
+      end
+    end
     return rows
   end
   local cards = {
@@ -404,7 +409,7 @@ return function(w)
       w:button(L.travelReset, function() r.travel, r.guideKey = { {0, 0}, {0, 0}, {0, 0}, {0, 0} }, nil end)
     }),
     -- As in the Configurator: the automatic range is Minimum and Maximum 0, and the firmware then
-    -- uses rc_center -/+ 0.9 x rc_deflection. Off shows the two fields and Record travel. Nothing is
+    -- uses rc_center -/+ 0.9 x rc_deflection. Off shows the two fields and Record travel; on, there is nothing to set. Nothing is
     -- written when the card opens; a stored range, also one with a single 0, stays as it is.
     w:cardDef(L.throttleRange, L.throttleCardHint, throttleRows(),nil,"heliBladesOff"),
     -- After the throttle range, before the summary, as in the Configurator and the Ethos suite.
@@ -464,7 +469,7 @@ return function(w)
   cards[3].bars, cards[3].rowsAtFoot, cards[3].wideText = bars, true, true
   cards[4].summary=function()
     if r.record then return r.high>0 and string.format(L.throttleRecording, r.low, r.high) or L.throttleSwitchRange end
-    return L.throttleQuick
+    return automatic() and L.throttleAutoText or L.throttleQuick
   end
   cards[5].centre, cards[5].summaryColor, cards[5].summaryBold = true, "accentInk", true
   cards[5].summary = function()

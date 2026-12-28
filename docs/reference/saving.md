@@ -178,7 +178,8 @@ Once the settings are stored, the page can be changed again: behind **Continue**
 restarts, and while the page reads back what was stored. Such a change is a new one. It stays on the page when
 the restart and the read are over, counts as not saved, and goes out with the next Save. Save itself is
 offered again once the page has been read back. Where another flight controller answers behind the restart, nothing of the page is
-written to it.
+written to it. If the PID or rate profile is switched before the page has been read back, the change stays with
+the profile it was made in, and Save is refused until that profile is active again.
 
 ### Picking another servo with an unsaved change
 
