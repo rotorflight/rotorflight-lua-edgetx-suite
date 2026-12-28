@@ -61,8 +61,9 @@ function M.radioUndo(prefs, only)
   return function()
     for name, values in pairs(before) do
       local section = prefs[name]
-      for key in pairs(section) do section[key] = nil end
+      -- What was there first: stopped at the instruction limit in here, no stored setting is missing.
       for key, value in pairs(values) do section[key] = value end
+      for key in pairs(section) do if values[key] == nil then section[key] = nil end end
     end
   end
 end

@@ -308,6 +308,38 @@ for _, case in ipairs({ { "refused", true }, { "unconfirmed", false }, { nil, fa
   local d = prefs.dashboard
   check((d.kept == 1 and d.gone == 2 and d.new == nil) == case[2], case[3] .. ": and what such a page leaves", d.kept)
 end
+-- Taking back is itself stopped at the instruction limit, anywhere: nothing the pilot had stored may be missing then.
+do
+  local least, stops = nil, 0
+  for limit = 1, 400 do
+    prefs = { dashboard = { kept = 1, gone = 2, other = 4 } }
+    local undo = Common.radioUndo(prefs, "dashboard")
+    prefs.dashboard.kept, prefs.dashboard.gone, prefs.dashboard.new = 9, nil, 3
+    local through = pcall(function()
+      debug.sethook(function() debug.sethook() error("CPU limit", 0) end, "", limit)
+      undo()
+      debug.sethook()
+    end)
+    local d, there = prefs.dashboard, 0
+    if d.kept ~= nil then there = there + 1 end
+    if d.other == 4 then there = there + 1 end
+    least = math.min(least or there, there)
+    if through then
+      check(d.kept == 1 and d.gone == 2 and d.other == 4 and d.new == nil, "taken back whole (control)", d.kept)
+      break
+    end
+    stops = stops + 1
+  end
+  check(stops > 10, "taking back is stopped at many places (control)", stops)
+  check(least == 2, "stopped while it is taken back: no stored setting is missing", least)
+end
+-- What the suite switches off by itself is no edit that could be discarded: it stays off where the card refuses the save.
+do
+  prefs = { inflight = { on_model = "Heli", enabled = true } }
+  local ctx = { preferences = prefs, savePreferences = function() return false, "io", "refused" end }
+  Common.saveRadio(ctx, nil, "inflight", { on_model = Common.UNSET, enabled = false }, nil, { report = false, keep = true })
+  check(prefs.inflight.on_model == nil and prefs.inflight.enabled == false, "switched off by the suite: stays off", prefs.inflight.enabled)
+end
 Stubs.releaseCard()
 print(string.format("radio save refused: %d checks, %d failures", checks, failures))
 os.exit(failures == 0 and 0 or 1)

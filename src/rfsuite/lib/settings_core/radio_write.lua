@@ -33,8 +33,9 @@ return function(M, ctx, ui, section, values, fields, options)
     ok, err, disposition = false, "unavailable", "refused"
   end
   -- Not on the card: the values leave the table as well, or the next save of any page would write what the pilot has discarded.
-  -- They stay on the page. Where the card's answer is open they may be on it, and stay in the table too.
-  if not ok and (disposition == "refused" or options and options.rollback) then
+  -- They stay on the page. Where the card's answer is open they may be on it, and stay in the table too. So does what the suite
+  -- switches off by itself (`keep`): that is no edit to discard.
+  if not ok and not (options and options.keep) and (disposition == "refused" or options and options.rollback) then
     for key, entry in pairs(previous or {}) do ctx.preferences[section][key] = entry.value end
     if options and options.undo then options.undo() end
   end
