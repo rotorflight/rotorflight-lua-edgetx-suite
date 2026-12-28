@@ -4,7 +4,7 @@
     python3 bin/sound-generator/verify_word_lists.py
     python3 bin/sound-generator/verify_word_lists.py --self-test    each fault below goes red
 
-Red are: a list that is no JSON, two entries run into one (JSON readers keep the second and drop the
+Red are: no English list or an empty one, a pack without a list, a list that is no JSON, two entries run into one (JSON readers keep the second and drop the
 first without a word), a file named twice or unknown to en.json, and a pack whose recordings are not
 the ones its list names. What a list lacks against en.json and what has no translation yet is said,
 not refused: an unfinished list is no fault. A list without a pack is a language still to be recorded.
@@ -12,6 +12,7 @@ not refused: an unfinished list is no fault. A list without a pack is a language
 
 import argparse
 import json
+import shutil
 import sys
 import tempfile
 from pathlib import Path
@@ -26,7 +27,7 @@ def read_list(path):
     def entry(pairs):
         if len(dict(pairs)) != len(pairs):
             files = " and ".join(str(value) for key, value in pairs if key == "file")
-            problems.append(f"two entries have run into one, give each its own braces: {files}")
+            problems.append(f"an entry names a key twice, often two entries run into one that need braces of their own: {files}")
         return dict(pairs)
 
     try:
@@ -42,6 +43,12 @@ def verify(lists, packs):
     """(problems, one line for each list) of the lists in one folder and the packs in another."""
     problems, lines = [], []
     master = {item.get("file") for item in read_list(lists / "en.json")[0]}
+    if not master:
+        problems.append("en.json names no announcement, and every other list is compared with it")
+    recorded = sorted(folder.name for folder in packs.iterdir() if folder.is_dir()) if packs.is_dir() else []
+    if "en" not in recorded:
+        problems.append("there is no English pack to compare the lists with")
+    problems += [f"the pack {name} has no list {name}.json" for name in recorded if not (lists / f"{name}.json").is_file()]
     for path in sorted(lists.glob("*.json")):
         entries, wrong = read_list(path)
         names = {item.get("file") for item in entries}
@@ -72,6 +79,9 @@ def self_test():
         ("a file en.json does not know", json.dumps(good + [dict(good[0], file="c.wav")]), ("a.wav", "b.wav", "c.wav"),
          "names c.wav, which en.json does not"),
         ("green on a shorter list with its own recordings", json.dumps(good[:1]), ("a.wav",), None),
+        ("a pack without a list", text, ("a.wav", "b.wav"), "the pack xx has no list"),
+        ("an empty English list", text, ("a.wav", "b.wav"), "en.json names no announcement"),
+        ("no recordings at all", text, ("a.wav", "b.wav"), "no English pack"),
         ("a list that is no JSON", text[:-1], ("a.wav", "b.wav"), "cannot be read"),
     )
     failed = 0
@@ -84,6 +94,12 @@ def self_test():
                 (lists / f"{code}.json").write_text(content, encoding="utf-8")
                 for name in names:
                     (packs / code / name).write_bytes(b"x")
+            if label == "a pack without a list":
+                (lists / "xx.json").unlink()
+            if label == "an empty English list":
+                (lists / "en.json").write_text("[]", encoding="utf-8")
+            if label == "no recordings at all":
+                shutil.rmtree(packs)
             problems = verify(lists, packs)[0]
         ok = not problems if want is None else any(want in problem for problem in problems)
         print(f"{'ok  ' if ok else 'FAIL'} {label}" + ("" if ok else f": {problems}"))

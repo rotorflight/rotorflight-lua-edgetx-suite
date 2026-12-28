@@ -19,11 +19,12 @@ JSON_DIR = os.path.join(HERE, "json")
 
 
 def refuse_twice(pairs):
-    """An entry that names a key twice is two entries run into one, and a reader would drop the first."""
+    """A key named twice in one entry, often two entries run into one: json.load would drop the first."""
     entry = dict(pairs)
     if len(entry) != len(pairs):
         files = " and ".join(value for key, value in pairs if key == "file")
-        raise ValueError("two entries have run into one, give each its own braces: %s" % files)
+        raise ValueError("an entry names a key twice, often two entries run into one that need braces of their own: %s"
+                         % files)
     return entry
 
 
