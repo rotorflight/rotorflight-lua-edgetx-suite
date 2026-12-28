@@ -4973,6 +4973,23 @@ function Runtime.new(zone, options)
     return cells * minCellVoltage, cells * maxCellVoltage
   end
 
+  -- Whether the bounds in `config` were made from the cell limits in force: they may have been filled in before the flight
+  -- controller's settings were read, or the pilot has changed a limit since. Without settings there is nothing to hold against
+  -- them, as for a moment after a reconnect, and they stand.
+  local function sameCellLimits(config)
+    local session = _G.rfsuite.session
+    local limits = session and (session.batteryConfig or session.battery_config)
+    return not limits or (config._limitMin == limits.vbatmincellvoltage and config._limitMax == limits.vbatmaxcellvoltage)
+  end
+
+  -- The bounds in `config` are the ones for this count and the limits in force.
+  local function tagBounds(config, cells)
+    local session = _G.rfsuite.session
+    local limits = session and (session.batteryConfig or session.battery_config)
+    config._boundsCells = cells
+    config._limitMin, config._limitMax = limits and limits.vbatmincellvoltage, limits and limits.vbatmaxcellvoltage
+  end
+
   -- Defined once per widget rather than once per updateVoltageThemeConfig call: that function
   -- runs on every logic tick, and two fresh closures per tick is steady-state garbage in the
   -- shared Lua state.
@@ -5076,7 +5093,8 @@ function Runtime.new(zone, options)
         perCellMax <= perCellMin
       )
       local boundsCells = currentConfig._boundsCells
-      if (not isExactDefault) and (not looksInvalidForCells) and (boundsCells == nil or boundsCells == cells) then
+      if (not isExactDefault) and (not looksInvalidForCells) and (boundsCells == nil
+        or (boundsCells == cells and sameCellLimits(currentConfig))) then
         logVoltageThemeDecision(self, "keep", cells, currentConfig.v_min, currentConfig.v_max, curMin, curMax)
         return
       end
@@ -5088,7 +5106,7 @@ function Runtime.new(zone, options)
       -- another count would let them stand if the count ever moved back to it.
       local nextMin, nextMax = normalizedVoltageBounds(cells)
       if currentConfig.v_min == nextMin and currentConfig.v_max == nextMax then
-        if boundsCells ~= cells then currentConfig._boundsCells = cells end
+        if boundsCells ~= cells or not sameCellLimits(currentConfig) then tagBounds(currentConfig, cells) end
         logVoltageThemeDecision(self, "normalize", cells, currentConfig.v_min, currentConfig.v_max, nextMin, nextMax)
         return
       end
@@ -5136,16 +5154,17 @@ function Runtime.new(zone, options)
     -- again when the count moves, however plausible they still look per cell: a count inferred
     -- from a voltage that was still rising (11 for a 12S pack) gives bounds that pass the test
     -- above for the real count too, and the real count arriving half a second later has to
-    -- replace them. Bounds with no count of their own are judged by that test alone, as before.
+    -- replace them. So do other cell limits than those they were made from (sameCellLimits). Bounds with no count of their own are judged by that test alone, as before.
     local boundsCells = currentConfig._boundsCells
-    if (not isExactDefault) and (not looksInvalidForCells) and (boundsCells == nil or boundsCells == cells) then
+    if (not isExactDefault) and (not looksInvalidForCells) and (boundsCells == nil
+        or (boundsCells == cells and sameCellLimits(currentConfig))) then
       applyThemeConfig(self, nextConfig)
       logVoltageThemeDecision(self, "keep", cells, currentConfig.v_min, currentConfig.v_max, nextConfig.v_min, nextConfig.v_max)
       return
     end
 
     nextConfig.v_min, nextConfig.v_max = normalizedVoltageBounds(cells)
-    nextConfig._boundsCells = cells
+    tagBounds(nextConfig, cells)
     applyThemeConfig(self, nextConfig)
     logVoltageThemeDecision(self, "normalize", cells, currentConfig.v_min, currentConfig.v_max, nextConfig.v_min, nextConfig.v_max)
   end
