@@ -5133,16 +5133,16 @@ function Runtime.new(zone, options)
   end
 
   local function reloadActiveTheme(self, staged)
-    -- A reload carried over from a telemetry read pass is answered by this one, whoever called
-    -- it. Cleared first, so a load that raises is retried by the same tests as it was before. So is
-    -- the second half of a staged load: this load replaces the module it was for.
-    self._themeReloadPending = nil
-    self._themeSourcesPending = nil
     -- Counted while the load runs and taken back where it ends. Left standing it says that this one was cut off on the way,
     -- and the next tick loads again: whatever the theme and its path say by then, they may belong to two different loads.
     -- Three times in a row at most, and only after a stop at the radio's instruction limit (performBackgroundWork).
     local tries = self._themeLoadTries or 0
     self._themeLoadTries, self._themeSourcesTries = (tries < 3 and tries or 0) + 1, nil
+    -- A reload carried over from a telemetry read pass is answered by this one, whoever called
+    -- it. Cleared before the load, so a load that raises is retried by the same tests as it was before, and behind the count,
+    -- so one that is stopped here still is. So is the second half of a staged load: this load replaces the module it was for.
+    self._themeReloadPending = nil
+    self._themeSourcesPending = nil
     self._modelMoved = nil
     -- The wait for this link's UID read (see the pass below) holds for every caller, the
     -- constructor at the end of Runtime.new included: EdgeTX builds every dashboard again when it
@@ -5746,8 +5746,6 @@ function Runtime.new(zone, options)
           wantReload = false
           nextMode = self.flightMode
         end
-        -- The load behind this wait reads the settings as they are then.
-        if not wantReload then self._modelMoved = nil end
         -- What the first load has noted while it was carried is over with this wait. Kept, the load would share the call that
         -- reads the model's settings where the answer with the id was stopped and is taken in a second time.
         if self._startLoad then self._themeReloadPending = nil end

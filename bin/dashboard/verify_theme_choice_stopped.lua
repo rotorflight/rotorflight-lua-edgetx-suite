@@ -1,9 +1,10 @@
 -- The dashboard works out which theme a model draws once and keeps the answer: resolveThemePathForState for the next passes,
 -- noteModelTheme, with the model's settings, for the screen that stays when the battery is unplugged after a flight, and
 -- modelDashboardMoved, which tells the pass that a model's settings have changed. EdgeTX stops a call at its instruction limit
--- wherever that falls. Stopped at any point from there to the reload while another model's settings come in, the dashboard has
--- the same theme, the same theme settings and the same kept answer two seconds later as one that was not stopped, and right
--- behind the stop it never has one model's theme beside the other's settings. Run from the repository root:
+-- wherever that falls. Stopped at any point from there to where the reload has begun, in that call or in the one the reload is
+-- put off to, while another model's settings come in, the dashboard has the same theme, the same theme settings and the same
+-- kept answer two seconds later as one that was not stopped, and right behind the stop it never has one model's theme beside the
+-- other's settings. Run from the repository root:
 --
 --   lua5.3 bin/dashboard/verify_theme_choice_stopped.lua [--verbose | --self-test | --where]
 --
@@ -21,12 +22,14 @@ local BROKEN = {
     "  self.modelTheme = self.modelTheme or {}\n  self.modelTheme.prefs, self.modelTheme.dashboard = modelPrefs, dashboard\n  self.modelTheme.theme = kept\n", 1 },
   { "a model's settings noted as seen and not as changed", "    local modelPrefsChanged = self._modelMoved\n",
     "    local modelPrefsChanged = self._modelMoved\n    self._modelMoved = nil\n", 3 },
+  { "a reload that was put off crossed out before it is counted", "    local tries = self._themeLoadTries or 0\n",
+    "    self._themeReloadPending = nil\n    self._modelMoved = nil\n    local tries = self._themeLoadTries or 0\n", 3 },
 }
 if arg[1] == "--self-test" then
   local missed = 0
   for i, change in ipairs(BROKEN) do
     local _, how, code = os.execute((arg[-1] or "lua5.3") .. " bin/dashboard/verify_theme_choice_stopped.lua --broken " .. i .. " > /dev/null")
-    local caught = how == "exit" and code == 4 -- a failed check; a crash is 1 and no verdict
+    local caught = how == "exit" and code == 4 -- a failed check; a crash is 1, a failed control 3, and neither is a verdict
     if not caught then missed = missed + 1 end
     print((caught and "caught " or "MISSED ") .. change[1])
   end
@@ -61,6 +64,9 @@ do
   local last = assert(string.find(source, "\n      self.flightMode = nextMode\n", first, true))
   local function line(at) return select(2, string.gsub(string.sub(source, 1, at), "\n", "")) + 1 end
   WATCHED[4] = { line(first), line(last) }
+  -- The beginning of the reload, which alone is stopped in the calls behind the change as well.
+  first = assert(string.find(source, "  local function reloadActiveTheme(", 1, true))
+  WATCHED[5] = { line(first), line(assert(string.find(source, "local starting = self._startLoad ~= nil", first, true))), true }
 end
 
 local atStart = {}
@@ -107,7 +113,7 @@ local function run(case, stopAt)
   _G.print = function() end
   local main = assert(loadScript("/WIDGETS/rfsuite/main.lua"))()
   local widget = main.create({ x = 0, y = 0, w = 800, h = 458 }, {})
-  local places, at, inner, all, first, last, before, torn = 0, nil, nil, 0, nil, nil, nil, nil
+  local places, at, inner, all, first, last, before, torn, looked, later = 0, nil, nil, 0, nil, nil, nil, nil, false, 0
   for i = 1, LAST do
     clock = 450 + i * 10
     inner = widget.createdLater or widget
@@ -118,14 +124,16 @@ local function run(case, stopAt)
     if i == CHANGE_AT then
       before = inner._themeShown
       _G.rfsuite.session.modelPreferences = case[3]
+    end
+    if i >= CHANGE_AT and i <= CHANGE_AT + 3 and not at then
       debug.sethook(function()
         local info = debug.getinfo(2, "Sl")
-        if string.find(info.source, "src/", 1, true) then all = all + 1 end
+        if i == CHANGE_AT and string.find(info.source, "src/", 1, true) then all = all + 1 end
         if info.source ~= "@" .. RUNTIME then return end
         for _, part in ipairs(WATCHED) do
-          if info.currentline >= part[1] and info.currentline <= part[2] then
+          if info.currentline >= part[1] and info.currentline <= part[2] and (i == CHANGE_AT or part[3]) then
             places = places + 1
-            first, last = first or all, all
+            if i == CHANGE_AT then first, last = first or all, all else later = later + 1 end
             if places == stopAt then at = info.currentline error("CPU limit", 0) end
             return
           end
@@ -134,7 +142,8 @@ local function run(case, stopAt)
     end
     pcall(main.refresh, widget, nil, nil)
     debug.sethook()
-    if i == CHANGE_AT and at then
+    if at and not looked then
+      looked = true
       -- What answers for the screens without a link right now: a theme, and the settings it is drawn with.
       local kept = inner.modelTheme
       local theme = type(kept) == "table" and kept.theme or type(kept) == "string" and kept or nil
@@ -144,30 +153,33 @@ local function run(case, stopAt)
       end
     end
   end
-  local kept = inner.modelTheme
-  if type(kept) == "table" then kept = kept.theme end
+  local kept, keptFor = inner.modelTheme, inner._modelThemePrefs
+  if type(kept) == "table" then kept, keptFor = kept.theme, kept.prefs end
+  kept = tostring(kept) .. ", scheme " .. tostring(keptFor and keptFor.dashboard.cfg_system_urban_scheme)
   local config = inner.state.themeConfig or {}
-  return tostring(inner._themeShown) .. " by " .. tostring(inner.themePath) .. ", scheme " .. tostring(config.scheme), tostring(kept), places, at,
-    first, last, all, before, torn
+  return tostring(inner._themeShown) .. " by " .. tostring(inner.themePath) .. ", scheme " .. tostring(config.scheme), kept, places, at,
+    first, last, all, before, torn, later
 end
 
-local checks, failures = 0, 0
+local checks, failures, controls = 0, 0, 0
 local function check(ok, text)
   checks = checks + 1
+  if not ok and string.find(text, "(control)", 1, true) then controls = controls + 1 end
   if not ok then failures = failures + 1 end
   if not ok or verbose then say((ok and "ok   " or "FAIL ") .. text) end
 end
 if broken then CASES = { CASES[broken[4]] } end
 for _, case in ipairs(CASES) do
-  local shown, kept, places, _, first, last, all, before = run(case, nil)
+  local shown, kept, places, _, first, last, all, before, _, later = run(case, nil)
   if where then
     say(string.format("%s: instructions %d to %d of the call's %d", case[1], first, last, all))
   else
     local want = case[3].dashboard
     check(before == case[2].dashboard.model_theme_preflight, case[1] .. ": the first model's theme stands before (control), " .. tostring(before))
     check(shown == want.model_theme_preflight .. " by " .. want.model_theme_preflight .. ", scheme " .. tostring(want.cfg_system_urban_scheme), case[1] .. ": the model's theme stands (control), " .. shown)
-    check(kept == (want.model_theme_postflight or want.model_theme_preflight), case[1] .. ": and its theme is kept (control), " .. kept)
+    check(kept == (want.model_theme_postflight or want.model_theme_preflight) .. ", scheme " .. tostring(want.cfg_system_urban_scheme), case[1] .. ": and its theme is kept (control), " .. kept)
     check(places > 60, case[1] .. ": enough places to stop at (control), " .. places)
+    check(later > 10, case[1] .. ": the reload is put off to a later call and stopped there too (control), " .. later)
     local wrongShown, wrongKept, tornKept, missed, example = 0, 0, 0, 0, ""
     for stopAt = 1, places do
       local s, k, _, at, _, _, _, _, torn = run(case, stopAt)
@@ -184,4 +196,4 @@ for _, case in ipairs(CASES) do
 end
 Stubs.releaseCard()
 say(string.format("theme choice stopped: %d checks, %d failures", checks, failures))
-os.exit(failures == 0 and 0 or broken and 4 or 1)
+os.exit(failures == 0 and 0 or broken and (controls > 0 and 3 or 4) or 1)
