@@ -36,7 +36,9 @@ local MOTOR_SILENCE = 200
 -- STATUS is asked for at this age then, to have time for more than one try.
 local MOTOR_STATUS_AGE = 50
 -- Upwards the flight controller takes a motor by 2.5 thousandths of its range a tick (MOTOR_OVERRIDE_RATE); so much of it is asked for.
-local MOTOR_CLIMB = 2
+local MOTOR_CLIMB, MOTOR_CLIMB_MOST = 2, 2.5
+-- How old the reading of full output may be that Low throttle goes by, counted from when it was asked for.
+local MOTOR_FULL_AGE = 200
 -- Blocks written row by row, and the key of their row list in the sent snapshot.
 local ROW_BLOCKS = { servo_configurations = "servos", mixer_input = "inputs", mode_ranges = "mode_ranges",
   mode_ranges_extra = "mode_ranges_extra", adjustment_ranges = "adjustment_ranges" }
@@ -168,7 +170,8 @@ function M.new(runtime, transport, mathModule, labels)
   -- For the error screen: full throttle was taken away ("cut", or by the error itself), not by the pilot. The ESC has seen low
   -- throttle since then.
   function w:calibrationCut()
-    return (self.escStage == "cut" or self.escStage == "full" and not self.motorHold) and self.L.fullThrottleInterrupted or nil
+    -- With an error the motor is on its way to be released, also where a pass was stopped before it was.
+    return (self.escStage == "cut" or self.escStage == "full" and (self.error or not self.motorHold)) and self.L.fullThrottleInterrupted or nil
   end
   -- The error screen's detail line: the MSP name as the transport reports it, the reason in the
   -- pilot's language where it is one of the wizard's own.
@@ -712,14 +715,15 @@ function M.new(runtime, transport, mathModule, labels)
       -- Asked in front of each way out. A second time for the same value: the radio had not taken its frame, or the pass was stopped at
       -- it. It is dropped then and does not count, the next one goes out in its place.
       function(sent)
-        if self.motorHold ~= h or sent.askedAt then return false end
-        sent.askedAt = now()
+        local at = now()
+        if self.motorHold ~= h or sent.askedAt or self.bus.failure or at - (self.statusAt or 0) > 300 then return false end
+        sent.askedAt = at
         if sent.askedAt - h.sentAt >= MOTOR_LAPSE or sent.askedAt - self.bus.heardAt >= MOTOR_SILENCE then h.lapsed = true end
         return not h.lapsed
       end,
       function(sent, reason)
         if h.message ~= sent then return end
-        if sent.__sentAt and reason ~= "withheld" then h.sentAt = sent.askedAt end
+        if sent.__sentAt and sent.askedAt and reason ~= "withheld" then h.sentAt, h.startedAt = sent.askedAt, h.startedAt or sent.askedAt end
         -- The first answer: from here on the output climbs.
         if not reason and not h.climbAt then h.climbAt = now() end
         h.message = nil
@@ -729,7 +733,7 @@ function M.new(runtime, transport, mathModule, labels)
     -- The reading that was asked for before the press gets no longer than the ones beside the test.
     local job, p = not h.running and self.pollJob, self.bus.pending
     if job then
-      job.optional, job.timeout = true, MOTOR_REFRESH / 100
+      job.optional, job.timeout, job.besideMotor = true, MOTOR_REFRESH / 100, true
       if p and p.message and p.job == job then p.message.timeout = job.timeout end
     end
     -- Noted before the queue has it: a pass stopped in between leaves the test without a value rather than with two.
@@ -778,11 +782,20 @@ function M.new(runtime, transport, mathModule, labels)
     local h = self.motorHold
     local output = d["motor_" .. h.index + 1] or 0
     -- Zero: no output for this motor. And one asked for before the press, or before a value was answered, may show the test before.
-    if output == 0 or not h.readAt or not h.climbAt then return end
+    if output == 0 or not h.readAt or not h.climbAt or not h.startedAt then return end
     if output >= 0x8000 then output = 0x10000 - output end
+    -- More than this test can have reached since its first value: a late answer to a question of the one before. The queue knows them by
+    -- the command alone.
+    if output > 1000 + MOTOR_CLIMB_MOST * (now() - h.startedAt) then return end
     local least = math.max(h.top, math.min(1000 + math.abs(h.value), h.top + MOTOR_CLIMB * (h.readAt - h.climbAt)))
     if output < least - 5 then self:motorLapsed(h, output); return end
     h.top, h.climbAt = math.max(h.top, output), now()
+    h.fullAt = output >= 1995 and h.readAt or nil
+  end
+  -- Is full throttle there now? By a reading of this very test: the last one of the test before says nothing, and neither does an old one.
+  function w:fullOutput()
+    local h = self.motorHold
+    return h ~= nil and h.fullAt ~= nil and now() - h.fullAt <= MOTOR_FULL_AGE
   end
   function w:stopMotor()
     self.motorHold = nil -- first: a pass stopped behind it sends no value any more
@@ -1334,7 +1347,7 @@ function M.new(runtime, transport, mathModule, labels)
       self.pollJob = job
     end
     -- A reading only shown may go unanswered. Everything else ends a test that relies on it.
-    job.api, job.optional, job.sendIf, job.timeout = api, api == "analog" or api == "attitude", nil, nil
+    job.api, job.optional, job.sendIf, job.timeout, job.besideMotor = api, api == "analog" or api == "attitude", nil, nil, nil
     if self.motorHold then self:besideMotor(job, "motorAskAt") end
     -- The steps count these readings, and the next poll brings another one.
     job.passing = api == "rc" or api == "rx_channels"
@@ -1345,8 +1358,9 @@ function M.new(runtime, transport, mathModule, labels)
   function w:pollReply(job, d, err)
     local api = job.api
     -- The last attitude stands, with its age, until the next poll answers; so does the output while a motor test runs.
-    -- A STATUS without an answer comes here only from beside a motor test, and that ends if none follows.
-    if err and (api == "attitude" or api == "status" or api == "motor" and self.motorHold) then return end
+    -- So does a STATUS that was still out as a motor test began (motorTick), also where the test is over by now. Any other
+    -- STATUS without an answer is a failure of the page and does not come here.
+    if err and (api == "attitude" or api == "status" and job.besideMotor or api == "motor" and self.motorHold) then return end
     if api == "motor" then self.motorAskAt = nil end
     self.data[api] = not err and d or nil
     if api == "analog" then
@@ -1474,7 +1488,8 @@ function M.new(runtime, transport, mathModule, labels)
     if self.cleanupFailed and self:cleanupLeft()==0 and not self.error then
       self:fail("cleanup",self.L.cleanupFailed);return
     end
-    if self.motorHold and self.ready and not self.error and self:motorTick() then return end
+    -- Behind a STATUS that is too old no value goes out any more, the check below ends the test.
+    if self.motorHold and self.ready and not self.error and now() - (self.statusAt or 0) <= 300 and self:motorTick() then return end
     -- STATUS preempts long indexed writes and wiring trials. Check expiry before
     -- waiting for the transport, so an unanswered request cannot keep a hold alive.
     if self.ready and self.locked and not self.error and not self.rebootPhase then

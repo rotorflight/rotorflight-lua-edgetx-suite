@@ -29,10 +29,11 @@ return function(w)
       w:button(L.cancelTest, function() w:stopMotor();w.escStage="idle";w.message=L.ready end,
         function() return w.escStage=="full" end),
       w:button(L.lowThrottle, function()
+        if not w:fullOutput() then return end
         if w.logDebug then w:log("debug", "ESC calibration: low throttle") end
         w:stopMotor(); w.escStage = "low"
       end,
-        function() return w.escStage == "full" and output() >= 1995 end),
+        function() return w.escStage == "full" and w:fullOutput() end),
     })
     cards[3] = w:cardDef(L.lowThrottle, L.lowThrottleHint, {
       w:button(L.calibrationDone, function()

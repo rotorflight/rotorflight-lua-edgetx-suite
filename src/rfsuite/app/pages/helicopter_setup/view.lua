@@ -244,12 +244,13 @@ function M.new(w, ctx, diagrams)
     all[#all].h=36;all[#all].color=palette.error
     -- An ESC whose calibration was cut off comes before the reason: it can run the motor.
     local cut = w.calibrationCut and w:calibrationCut()
-    all[#all + 1] = label(12, 88, width-24, cut and not w.statusFailure and cut or w.errorText and w:errorText() or w.error)
+    if cut then all[#all + 1] = label(12, 88, width-24, cut); all[#all].h = 42; all[#all].color=palette.error end
+    all[#all + 1] = label(12, cut and 132 or 88, width-24, w.errorText and w:errorText() or w.error)
     all[#all].color=palette.error
-    if w.statusFailure then
-      all[#all+1]=label(12,116,width-24,cut or w.L.statusWaitHint);all[#all].h=50
-    elseif cut then all[#all].h=42 end
-    button(12, w.statusFailure and 172 or 132, width-24, w.L.retry, function() w:retry() end)
+    if w.statusFailure and not cut then
+      all[#all+1]=label(12,116,width-24,w.L.statusWaitHint);all[#all].h=50
+    end
+    button(12, (cut or w.statusFailure) and 172 or 132, width-24, w.L.retry, function() w:retry() end)
   elseif w.historyFailure then
     all[#all+1]=label(12,48,width-24,w.L.historySaveFailed)
     all[#all].color=palette.warning

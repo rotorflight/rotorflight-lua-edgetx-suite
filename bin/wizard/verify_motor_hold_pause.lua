@@ -653,5 +653,207 @@ do
   w.queue.add = nil
   rest()
 end
+
+-- 9. A STATUS of the running poll that is not answered. Without a motor test the page fails, as for any reading it relies on. Where a
+-- test began while it was out, the test alone counts: the last STATUS stands, with its age, also when the test is over before the
+-- question is given up.
+for _, case in ipairs({ "no motor test", "a test that goes on", "a test cancelled at once" }) do
+  local out, bad, said = 0, 0, nil
+  for phase = 0, 7 do
+    go(phase)
+    ctl.pollIndex = 0
+    assert(go(200, function()
+      local p = ctl.bus.pending
+      -- Its answer takes too long, also where it left in the pass in which it is seen.
+      w.late = (ctl.pollIndex == 0 or ctl.pollIndex == 1) and ctl.bus:idle() and 100000 or w.late
+      if p and p.job == ctl.pollJob and p.job.api == "status" and p.queued and not p.done then w.late = 100000 return true end
+    end), "no STATUS is out")
+    out = out + 1
+    held = {}
+    local before, at = ctl.data.status, ctl.statusAt
+    if case ~= "no motor test" then
+      press(MODES[1])
+      go(1)
+      w.late = nil
+      if case == "a test cancelled at once" then ctl:stopMotor() ctl.escStage = "idle" end
+      go(4)
+      held = {}
+      if ctl.error or ctl.data.status == nil or ctl.statusAt == nil or ctl.data.status == before and ctl.statusAt ~= at then bad = bad + 1 said = said or ctl.error or "status lost" end
+      go(60)
+      if ctl.error or (ctl.motorHold ~= nil) ~= (case == "a test that goes on") then bad = bad + 1 said = said or ctl.error or ctl.message end
+    else
+      go(260)
+      if not ctl.error or not ctl.error:find("^status:") then bad = bad + 1 said = said or "no failure" end
+    end
+    held = {}
+    rest()
+  end
+  check(out == 8 and bad == 0, "a STATUS without an answer, " .. case, bad .. " of " .. out .. ", " .. tostring(said))
+end
+
+-- 10. The block against arming is what lets the page turn a motor, and STATUS shows it. No value above zero leaves once the last STATUS is
+-- too old, whatever else is answered: neither a new one nor one that waits in the queue.
+do
+  local sent, runs, stands, before300 = 0, 0, 0, 0
+  for phase = 0, 24 do
+    press(MODES[1])
+    clockStep(5)
+    w.late = 10
+    go(20 + phase)
+    -- The answers go on, but for STATUS: its age is moved so that it runs out within the next passes.
+    ctl.statusAt = getTime() - 290
+    local accept = ctl.acceptStatus
+    ctl.acceptStatus = function() end
+    local before, old = #fc.arrived, ctl.statusAt
+    go(60)
+    ctl.acceptStatus = accept
+    for i = before + 1, #fc.arrived do
+      if fc.arrived[i].value ~= 0 and fc.arrived[i].at - old > 300 then sent = sent + 1 end
+      if fc.arrived[i].value ~= 0 and fc.arrived[i].at - old <= 300 then before300 = before300 + 1 end
+    end
+    runs = runs + 1
+    if not ctl.motorHold and ended(MODES[1]) and (fc.value[0] or 0) == 0 then stands = stands + 1 end
+    rest()
+  end
+  check(before300 > 0, "values leave until the STATUS is too old (control)", before300)
+  check(sent == 0, "no value above zero leaves behind a STATUS that is too old", sent .. " in " .. runs .. " runs")
+  check(stands == runs, "and the test ends, with what to do about the ESC", stands .. " of " .. runs)
+end
+
+-- 11. Low throttle is offered on the full output of this very test, seen a moment ago.
+do
+  local function low() return ctl.cards[2].rows[2].enabled() end
+  local early, offered, old, taken = 0, 0, 0, 0
+  for phase = 0, 11 do
+    press(MODES[1])
+    clockStep(5)
+    w.late = 10
+    go(120 + phase)
+    if low() then offered = offered + 1 end
+    -- Cancelled and pressed again at once: the output climbs from nothing.
+    ctl:stopMotor()
+    ctl.escStage = "idle"
+    go(phase)
+    press(MODES[1])
+    go(60, function()
+      board.settle()
+      if low() and (fc.out[0] or 0) < 995 then early = early + 1 return true end
+    end)
+    go(110)
+    if low() then offered = offered + 1 end
+    -- From here on the output is not answered, everything else is.
+    local reply = ctl.pollReply
+    ctl.pollReply = function(self, job, d, err) if job.api == "motor" then d, err = nil, "timeout" end return reply(self, job, d, err) end
+    go(50)
+    if ctl.motorHold and low() then old = old + 1 end
+    if ctl.motorHold then
+      ctl.cards[2].rows[2].press()
+      if ctl.escStage == "low" then taken = taken + 1 end
+    end
+    ctl.pollReply = reply
+    rest()
+  end
+  check(offered == 24, "Low throttle is offered at full output (control)", offered .. " of 24")
+  check(early == 0, "not while the output of a second press still climbs", early .. " of 12")
+  check(old == 0 and taken == 0, "nor on an output that was not read for two and a half seconds", old .. " offered, " .. taken .. " taken")
+end
+
+-- 12. The queue knows an answer by its command alone. One to a question of the test before, taken for that of the new test, says nothing
+-- about it: Low throttle stays shut until the output has had the time to climb, and the new test goes on.
+do
+  local early, ends, opened, handed = 0, 0, 0, 0
+  for phase = 0, 22 do
+    press(MODES[1])
+    clockStep(5)
+    w.late = 10
+    go(110)
+    local old = ctl.data.motor
+    assert(old.motor_1 == 2000)
+    ctl:stopMotor()
+    ctl.escStage = "idle"
+    go(2)
+    press(MODES[1])
+    go(8 + 3 * phase)
+    local reply, first = ctl.pollReply, true
+    ctl.pollReply = function(self, job, d, err)
+      if job.api == "motor" and d and first then d, first = old, false handed = handed + 1 end
+      return reply(self, job, d, err)
+    end
+    go(20, function()
+      board.settle()
+      if ctl.cards[2].rows[2].enabled() and (fc.out[0] or 0) < 995 then early = early + 1 return true end
+    end)
+    ctl.pollReply = reply
+    go(100)
+    if not ctl.motorHold then ends = ends + 1 elseif ctl.cards[2].rows[2].enabled() then opened = opened + 1 end
+    rest()
+  end
+  check(handed == 23, "an answer of the test before reaches the new one (control)", handed)
+  check(early == 0, "it does not open Low throttle", early .. " of 23")
+  check(ends == 0 and opened == 23, "and the new test goes on to full output", ends .. " ended, " .. opened .. " opened")
+end
+
+-- 13. The pass that fails the page is stopped by the instruction limit before the motor is released. The screen that comes up then says
+-- what to do about the ESC all the same, and the reason.
+do
+  local without, motor = 0, 0
+  for phase = 0, 7 do
+    press(MODES[1])
+    clockStep(5)
+    w.late = 10
+    go(60 + phase)
+    local release = ctl.release
+    ctl.release = function() ctl.release = release error("CPU limit", 0) end
+    ctl.statusAt = getTime() - 301
+    go(40)
+    assert(ctl.release == release and ctl.error, "the pass was not stopped in its failure")
+    local said, why = false, false
+    for _, node in ipairs(find(w.page.build, "scene") or {}) do
+      if node.text == FULL_SAID then said = true elseif node.text == ctl:errorText() then why = true end
+    end
+    if not said or not why then without = without + 1 end
+    board.settle()
+    if ctl.motorHold or (fc.out[0] or 0) ~= 0 then motor = motor + 1 end
+    rest()
+  end
+  check(without == 0, "the failing pass stopped before the release: the screen says what to do about the ESC", without .. " of 8 without")
+  check(motor == 0, "and the motor stands", motor)
+end
+
+-- 14. STATUS says that the block against arming is gone, and the pass that fails the page for it is stopped before the motor is released:
+-- no value above zero leaves behind it, and one that waited would be held back.
+do
+  local after, failed, held_back, asked = 0, 0, 0, 0
+  for phase = 0, 23 do
+    press(MODES[1])
+    clockStep(5)
+    w.late = 5 + 5 * (phase % 4)
+    local add, question = w.queue.add, nil
+    w.queue.add = function(queue, message)
+      if message.command == WRITE then question = message.sendIf end
+      return add(queue, message)
+    end
+    go(40 + phase // 4)
+    if question({}) then asked = asked + 1 end
+    local release, count = ctl.release, nil
+    ctl.release = function()
+      ctl.release = release
+      count = #fc.arrived
+      if ctl.motorHold and not question({}) then held_back = held_back + 1 end
+      error("CPU limit", 0)
+    end
+    -- Restarted, or another tool has taken it back.
+    fc.blocked = false
+    go(30)
+    ctl.release, w.queue.add = release, nil
+    if ctl.error and ctl.error:find("lock lost", 1, true) and count then failed = failed + 1 end
+    for i = (count or #fc.arrived) + 1, #fc.arrived do if fc.arrived[i].value ~= 0 then after = after + 1 break end end
+    ctl.locked = true
+    fc.blocked = true
+    rest()
+  end
+  check(failed == 24 and asked == 24, "the block is gone and the pass is stopped; until then values may leave (control)", failed .. ", " .. asked .. " of 24")
+  check(after == 0 and held_back == 24, "no value above zero leaves behind that", after .. " left, " .. held_back .. " of 24 held back")
+end
 close()
 finish()

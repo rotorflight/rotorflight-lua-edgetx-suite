@@ -410,6 +410,21 @@ for _,size in ipairs({{480,272},{480,320},{800,480}}) do
   local failure=view.new(historyPreview,{w=size[1],h=size[2]},diagrams)
   while not failure.done do failure:step() end
   exported[#exported+1]={step=0,name="status-error",task="status-error",width=size[1],height=size[2],children=resolve(failure.children)}
+  -- An ESC calibration cut off by an error: what to do about the ESC, then the reason, then Retry, each in a place of its own.
+  historyPreview.escStage="cut"
+  for _,reason in ipairs({{"status: stale",true},{"link",false},{"motor: max_retries",false}}) do
+    historyPreview.error,historyPreview.statusFailure=reason[1],reason[2]
+    local cut=view.new(historyPreview,{w=size[1],h=size[2]},diagrams)
+    while not cut.done do cut:step() end
+    local warning,why,retry,back
+    for _,node in ipairs(resolve(cut.children)) do
+      if node.text==L.fullThrottleInterrupted then warning=node elseif node.text==historyPreview:errorText() then why=node
+      elseif node.text==L.retry then retry=node elseif node.text==L.back then back=node end
+    end
+    check(warning and why and retry and warning.y+warning.h<=why.y and why.y+(why.h or 20)<=retry.y and retry.y+retry.h<=(back and back.y or size[2]),
+      "calibration cut off, "..reason[1]..": the ESC, the reason and Retry on "..size[1].."x"..size[2])
+  end
+  historyPreview.escStage=nil
   historyPreview.error,historyPreview.statusFailure=nil,nil
   -- The memory stop: with unsaved changes, without, and with a release not confirmed. Everything
   -- stays on the screen and its buttons end above the footer's Back.
