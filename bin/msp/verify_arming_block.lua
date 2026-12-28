@@ -222,6 +222,40 @@ for _, case in ipairs({ { BLOCK, 1 }, { BLOCK, 3 }, { RANGE, 1 }, { RANGE, 3 } }
   end
 end
 do
+  -- A range goes out in two parts. The radio stalls behind the first, so that the answer is too old for the second: the flight
+  -- controller takes nothing of it, and the range goes out whole behind a new look.
+  local from = ready()
+  local push, held, stalled = Stubs.pushFrame, {}, 0
+  Stubs.pushFrame = function(frameType, data) -- each answer 0.2 s late, or both parts go out in one pass
+    if frameType == 0x7B then held[#held + 1] = { at = w.cycle + 2, data = data } return end
+    return push(frameType, data)
+  end
+  w.watchLink = function()
+    while held[1] and held[1].at <= w.cycle do push(0x7B, table.remove(held, 1).data) end
+    local msg = w.queue.currentMessage
+    if stalled == 0 and msg and msg.command == RANGE and msg.__sendStarted and w.queue.common.txPending() then
+      stalled = 1
+      for _ = 1, 35 do Stubs.tick() end
+    end
+    boardPass()
+  end
+  save()
+  local result = outcome()
+  Stubs.pushFrame = push
+  check(stalled == 1, "a range half sent: the radio stalls behind the first part (control)", stalled)
+  check(result and result.saved and not told(result) and got("A", from, WRITES) == "99 35 35 250 99", "a range half sent: asked anew and saved", got("A", from, WRITES))
+  w.watchLink = boardPass
+  free("a range half sent")
+end
+do
+  -- EdgeTX's simulator without a flight controller: every message is answered in the pass it is due, with its simulatorResponse.
+  ready()
+  w.queue.isSimulator = true
+  save()
+  local result = outcome()
+  check(result and result.saved and not told(result), "EdgeTX's simulator: saved", result and result.reason)
+end
+do
   -- The first answer to "disarmed?" is lost: asked anew, as the one to a question sent again would be too old.
   local from = ready()
   board.lost[STATUS] = 1
