@@ -3340,7 +3340,7 @@ return {
       setup_blackbox = {
         title = "Blackbox-Konfiguration",
         help_title = "Blackbox Hilfe",
-        help_device = "Logging-Gerät: Speicher-Chip des Boards, SD-Karte oder ein externer Logger an einem Anschluss, der unter Ports auf Blackbox steht. Eine Änderung hier, der Rate oder eines Debug-Werts startet den Flugcontroller beim Speichern neu.",
+        help_device = "Logging-Gerät: Speicher-Chip des Boards, SD-Karte oder externer Logger an einem Port, der auf Blackbox steht. Eine Änderung hier, der Rate oder eines Debug-Werts startet den Flugcontroller beim Speichern neu.",
         help_logging_mode = "Logging-Modus: Normal zeichnet auf, wenn scharf und der BLACKBOX-Schalter an ist; Scharf, wenn scharf; Schalter, wenn der BLACKBOX-Schalter an ist.",
         help_logging_rate = "Logging-Rate: Ein externes Gerät braucht eventuell eine niedrigere.",
         help_disarm_grace_period = "Nachlaufzeit nach Disarm: Zeichnet kurz weiter auf, nützlich für Absturzdaten; 0 ist aus.",
