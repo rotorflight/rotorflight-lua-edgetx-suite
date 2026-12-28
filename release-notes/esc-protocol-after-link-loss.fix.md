@@ -1,0 +1,1 @@
+- **An ESC protocol picked while the link is away for a moment is saved as that protocol, not as another one (`setup/esc_motors/throttle`, `setup/esc_motors/telemetry`)**

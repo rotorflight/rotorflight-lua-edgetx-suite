@@ -617,6 +617,11 @@ does not ask again by itself; **Reload** does.
 
 - A read interrupted because the model was armed or the link dropped begins again by itself once the
   model is disarmed and connected; one interrupted again and again counts as failed.
+- A page that is opened before the flight controller has told its API version -- from a menu that
+  stayed up over a short loss of the link -- shows its loading view and reads nothing before the
+  version is there. On *ESC & Motors* > *Throttle* and *Telemetry* and on *Setup* > *Telemetry*,
+  the protocol list, the settings and the offered sensors stay those of the flight controller the
+  page was read from, also while the link is away.
 - GPS says the firmware was built without GPS support only where the flight controller answered
   the GPS read with an error, which is how such a firmware answers it. Save is refused in both
   cases, and while the read is still out.

@@ -2,6 +2,7 @@
 -- asks for and which fields a record has, and some take an unknown one for an old firmware, others for a new one. Two things
 -- keep that from mattering: the menu opens a page only on a connection that stands, and what a page that is held open over
 -- a lost link asks for waits in the queue until the flight controller has said who it is, which it is asked after its version.
+-- A menu that is up over a short loss opens its pages all the same: there the page's own read waits for the version.
 -- The real dashboard with the real tool, menu, pages and queue on a scripted flight controller. Pages are opened through the menu here, never put up directly.
 -- Offline, from the repository root:
 --   lua5.3 bin/msp/verify_version_before_page.lua [--verbose]
@@ -89,6 +90,55 @@ for _, case in ipairs({ { "setup_servos_pwm_page", 212, 42 }, { "setup_servos_bu
     if not early and got("A", from, { [first] = true }) ~= "" then early = version() end
   end)
   check(early ~= nil and string.match(early, "^12%.") ~= nil, id .. ": its first read goes out once the version is there", early)
+end
+
+-- ─── From a menu that was up over a short loss, pressed on every pass behind it ─────────────────
+-- Without its id the page belongs to the link of the moment, and the queue alone would let its read go first.
+for _, case in ipairs({ { "setup_esc_motors_throttle_page", "throttle", 131 }, { "setup_esc_motors_telemetry_page", "telemetry", 123 } }) do
+  local id, entry, read = case[1], case[2], case[3]
+  for _, answer in ipairs({ "with its id", "without its id", "without a version" }) do
+    local tooEarly, opened, wrong = nil, 0, nil
+    for delay = 0, 4 do
+      openPage(id, false)
+      local menu = w.state.menu
+      menu.goBack()
+      w.state.pendingBuildUI = true
+      run(20)
+      lose(8)
+      assert(pageOpen() and not known(), "the menu is not up over the loss")
+      local from = w.cycle
+      back("A")
+      if answer == "without its id" then w.mute = { [UID] = true }
+      elseif answer == "without a version" then FC.replies[1] = { 0, 12 } end
+      local pressed, asked = nil, 0
+      for pressedAt = 0, 200 do
+        if pressedAt >= delay and not pressed and menu.openEntry(entry) then
+          pressed, w.state.pendingBuildUI = true, true
+          if not known() then opened = opened + 1 end
+        end
+        local before = #w.requests
+        pass()
+        -- The page's own: a connect task asks for one of the two records as well, under a name of its own.
+        for i = before + 1, #w.requests do
+          local request = w.requests[i]
+          if request.cmd == read and request.at > from and request.client == w.queue.defaultClient then
+            asked = asked + 1
+            if not known() then tooEarly = delay end
+          end
+        end
+      end
+      if not pressed or menu.getCurrentMenuId() ~= id then wrong = "pressed " .. delay .. " passes behind the return: not opened" end
+      -- Opened before the link was taken for up, the page is of the one before: without an id nothing is sent for it.
+      local ofOldLink = delay == 0 and answer ~= "with its id"
+      local due = (answer == "without a version" or ofOldLink) and 0 or 1
+      -- What was read before the id was there is read once more behind it (M.wakeup in lib/settings_core/record_reader.lua).
+      if asked ~= due and not (answer == "with its id" and asked == 2) then wrong = "pressed " .. delay .. " passes behind the return: " .. asked end
+    end
+    local label = id .. " from its open menu, answered " .. answer
+    check(opened > 0, label .. ": it opens before the version is there (control)", opened)
+    check(tooEarly == nil, label .. ": but reads nothing before that", "pressed " .. tostring(tooEarly) .. " passes behind the return")
+    check(wrong == nil, label .. (answer == "without a version" and ": and not at all" or ": and then its record"), wrong)
+  end
 end
 
 finish()
