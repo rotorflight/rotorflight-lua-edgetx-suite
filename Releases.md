@@ -1,13 +1,47 @@
 # 0.3.1
 
+### Please read first
+
+These faults are known and not repaired in this snapshot. 0.3.0 has them as well.
+
+- **A motor can still start again by itself in the setup wizard. Before any motor test take the main and tail blades off, secure the helicopter, and stay clear also after the motor has stopped.** In *ESC & spin test* and *Tail motor* the test now ends, and the page says so, when no value could be sent for about a second; a shorter pause or a single slow answer can leave the motor running. But when a value is lost on a weak link, the motor can stop and start again before the page notices (#1530). In the ESC calibration that can be full throttle with the battery connected. Take the pinion out of mesh, or hold the helicopter down with your hands clear of the rotor head and the gears. If the calibration is interrupted, keep clear of everything that turns, unplug the battery, and only then start again. Do not calibrate an ESC over a slow link: there the test mostly ends before full throttle is reached.
+- **Do not take *Disarmed*, *Safe* or *Ready* on the dashboard as proof.** Most themes can show it before the arm state has been read, for example when the link comes back to an armed model, and go on showing it when the arm state never arrives (#1552). Under *Setup* → *Telemetry* keep *Arming Flags* or, where the page has it, *Status channels* switched on. Treat the helicopter as armed until you know better. On the status page of Urban, Deck and Grid a dash stands there now until the state is known.
+- **After these three saves, disconnect the battery and the USB cable once.** The suite says that the value is saved, but the flight controller uses it only after a restart (#1553):
+  - *Setup* → *Controls* → *Blackbox* → *Configuration*: logging device, logging rate and debug mode. A Blackbox that was off when the flight controller started records nothing until then.
+  - *Setup* → *Servos* → *PWM Output*: the rate.
+  - *Tools* → *Diagnostics* → *ELRS Link*: the button *ELRS -> RF*.
+- **Enter the right *Cell count* under *Setup* → *Power* → *Battery*, save, and plug the pack in again.** Where the page has *Edit Battery*, do it for each battery profile you use. At 0 the count is worked out from the voltage, which can be wrong for a pack that is not full: the low-voltage alert can then come too late, and SmartFuel calculated on the radio from the voltage can show 100 % for a pack that is far from full when there is no *Cel#* sensor (#1526).
+- **After *Save*, wait for the result before you close the tool.** Closed too early, a save can be cut off part way without a word: some of the values are in use, and they may not be stored (#1467). If it happened, restart the flight controller, open the page again and check the values.
+
+### What is different now
+
+- **The battery changes to its warning colour, yellow or orange, at 30 % and to red at 15 %, in every theme that colours the percentage.** Before, eight themes had levels of their own: Urban, Deck and Grid 20 % and 0 %, @KSE4 and @KSE5 45 % and 25 %, @Kevd 50 % and 25 %, @AERC and @SRB-RC 45 % and 10 %. Set your own under *System* → *Settings* → *Dashboard* → *Theme*. Levels you have set in a theme stay, with one exception: the old start values of Urban, Deck, Grid and @KSE4, stored for the radio, count as not set. If you want to keep them, set them again on the theme's *Look* page. The spoken fuel announcements do not change.
+- **The battery page of Urban, Deck and Grid shows the number of the battery profile in use, its cells and its capacity.** Any other theme can offer the battery, link, status and telemetry pages now as well; no other shipped theme does so yet.
+- **The dashboard does not open the tool while it counts the model as armed**, also after the battery was unplugged armed. Put the arm switch and the throttle at OFF, connect the model again and wait until it is read as disarmed. *RFSuite* in the radio's *Tools* menu still starts.
+- ***Motor Override* no longer starts a motor again after a pause or a question.** Two ways are left: a value lost on a slow link, and a model that was armed and disarmed again before the page saw it. So the blades stay off and you stay clear here too.
+- ***Modes* blocks arming while it saves an ARM range.** Disconnect the motor all the same, and leave the arm switch alone until the save has ended. If the save was interrupted, or the notice says that the model may stay blocked, disconnect the battery and the USB cable once and check the ranges.
+- **Check ranges on *Modes* and *Adjustments* that you set with an earlier version on a channel that is reversed on the radio's *Outputs* page, or whose end points were changed.** They can hold the wrong place of the switch (#1513). Disconnect the motor, move the switch through, wait two seconds at each position, and compare the position shown with the range.
+- **Themes can be made and updated apart from the suite.** Until now a theme with drawings or a settings page of its own often loaded the suite's own files for them; now the suite hands it what it needs by a fixed agreement with a version of its own. The first themes made that way are to follow in the [themes repository](https://github.com/rotorflight/rotorflight-lua-edgetx-suite-themes), and the Rotorflight Updater can install them from its version 0.3.0 on, as a preview. Themes of your own still run without it. Look at your copy once after the update.
+
+### Please test
+
+This snapshot is for testing. Check your settings, the failsafe and every control before you fly with it. Please try these in particular and report what you see, with your radio, its EdgeTX version and the Rotorflight version:
+
+- **Saving**: nearly every page now reads and saves through one shared core. With the motor disconnected, take a value that is harmless on the bench, note it, change it, save, open the page again and compare. Then put the old value back, save and check it. *Copy Profiles* is no test: it overwrites a profile for good.
+- **The dashboard with the theme and settings you use**: a shipped theme now loads in steps behind the waiting screen. If the zone stays empty or shows a message after switching on, while connecting or after a landing, take a photo of it.
+- **The helicopter setup wizard** (Rotorflight 4.7; main and tail blades off, motor and servos unplugged until a card asks for them): switch on *System* → *Settings* → *General* → *Preview* → *Setup Assistant* and save, then open *Configuration* → *Wizards* → *Helicopter Setup*. New are the ESC telemetry in *Motor & ESC*, the throttle range taken over from a YGE in step 11, *ESC telemetry*, and *Stick center* in *Receiver*. If roll or pitch of the mounting change in step 1, by hand or with *Detect*, calibrate the accelerometer again after it, with the helicopter level and still (#1480).
+- **The new Alerts Setup**: *Configuration* → *Wizards* → *Alerts Setup*, no flight controller needed. It goes through battery, link, ESC and temperatures, flight states and connecting, one topic at a time.
+
+EdgeTX 2.12.6 or later is recommended, 2.11.9 or later on the 2.11 line: earlier versions lose a little memory each time a script rebuilds its screen.
+
 ### Features & Enhancements
 
 - **Alerts Setup gains three topics: ESC & Temps, Flight States, and Connect & Switching (`alerts_setup`) (#1337)**
 - **A new Alerts Setup under Wizards walks through the battery and link alarms one topic at a time, and the Wizards tile is always shown (`alerts_setup`) (#1336)**
-- **One setting for when the battery turns yellow and red, 30 % and 15 % (`settings/dashboard/theme`) (#1557)**: colours change in Urban, Deck, Grid, @KSE4, @KSE5, @Kevd, @AERC, @SRB-RC; levels you set stay
+- **One setting for when the battery turns yellow and red, 30 % and 15 % (`settings/dashboard/theme`) (#1557)**: colours change in Urban, Deck, Grid, @KSE4, @KSE5, @Kevd, @AERC, @SRB-RC; levels you set stay, but for the old start values of Urban, Deck, Grid and @KSE4
 - **The battery page of the Deck, Grid and Urban themes names the battery profile in force, its cells and its capacity (`widgets/dashboard/theme_views`) (#1557)**
-- **The dashboard says when the detected cell count is unclear, and asks to check the battery settings (`widgets/dashboard/cells_notice`) (#1514)** (#1442)
-- **With Cell count 0 the dashboard shows the cell count it works with for ten seconds after a pack is plugged in (`widgets/dashboard/cells_notice`) (#1514)** (#1442)
+- **The dashboard says when the detected cell count is unclear, and asks to check the battery settings (`widgets/dashboard/cells_notice`) (#1492)** (#1442)
+- **With Cell count 0 the dashboard shows the cell count it works with for ten seconds after a pack is plugged in (`widgets/dashboard/cells_notice`) (#1492)** (#1442)
 - **Per-Model Settings lists every model the card holds and edits any of them, connected or not, under a bar naming the model (`settings/dashboard/overrides`) (#1338)** (#1096)
 - **The waiting screen asks to remove an old background job (`lib/competing_decoder.lua`, `widgets/dashboard/standby.lua`, `docs/dashboard/standby-screen.md`) (#1475)**:
   - While the dashboard waits for the flight controller and a special function of the model still runs `rf2bg` from the earlier Rotorflight Lua scripts, the information strip says *Remove rf2bg from Special Functions*. Both write the same sensors, and the GPS distance and direction differ by a factor of ten.
@@ -38,10 +72,10 @@
 - **With Main Power Lost on, the first fuel callout of a connection waits while an unplugged pack holds the battery warnings back, and the pack is not announced as back too early (`settings/audio/events`) (#1306)** (#1278)
 - **With Main Power Lost on, an unplugged pack is announced as Main power lost first, not as Low voltage and Battery empty (`settings/audio/events`) (#1295)** (#1278)
 - **AUTO on Modes and Adjustments takes only a switch that is moved while its range is shown (`setup/controls`) (#1513)**
-- **A battery configuration that was asked for again after a lost read goes when its flight controller disconnects, so the battery profile menu no longer offers the one before's capacities (`tasks/events`) (#1351)** (#1318)
+- **A battery configuration that was asked for again after a lost read goes when its flight controller disconnects, so the battery profile menu no longer offers the previous one's capacities (`tasks/events`) (#1351)** (#1318)
 - **A battery configuration lost at connect is asked again until the first arm, so a late answer still gives the low-voltage alert its line (`tasks/events`) (#1318)** (#1315)
 - **The battery profile of a pack picked at the battery prompt goes only to the helicopter whose capacities the suite holds, not to one that gives another id (`lib/battery_pick`, `widgets/dashboard`) (#1365)** (#1339)
-- **Without a Cel# sensor and with Cell count 0, the low-voltage alert and Pack Not Full use the cell count the flight controller detected (`lib/pack_cells`) (#1514)** (#1442)
+- **Without a Cel# sensor and with Cell count 0, the low-voltage alert and Pack Not Full use the cell count the flight controller detected (`lib/pack_cells`) (#1492)** (#1442)
 - **Modes and Adjustments show and set a channel as the flight controller gets it; check ranges you set with a reversed output (`setup/controls`) (#1513)**
 - **A connect step whose reply never arrived or could not be read shows as a connection error instead of ready (`tasks/events/onconnect`) (#1313)** (#1063)
 - **A sag in flight is no longer called a lost main pack once the current has been unanswered for ten seconds, where the background decoder takes over and the radio has no sensor for the current (`lib/sensors.lua`) (#1476)** (#1441)
@@ -76,16 +110,16 @@
 - **The page with a finished restore is left with Close instead of Cancel, and the log says how the restore went (`dashboard/inflight`) (#1490)** (#994)
 - **In-flight tuning: the set-up on the flight controller waits up to five ticks for a quiet one before it makes its plan (`widgets/dashboard/inflight`) (#1507)**
 - **No battery empty callout over a pack that is not empty after a link loss in flight (`lib/audio`, `widgets/dashboard`) (#1350)** (#1332): the fuel is announced early only from the flight controller's own SmartFuel; after the landing the dashboard menus write nothing before the flight controller has answered
-- **A Save no longer writes a model's settings over its file when they were not read from the SD card. While the flight controller is identified and its settings are unread, Battery and SmartFuel save nothing, to the flight controller neither; where the card only refuses the write, their flight controller part is still saved. (`setup/power`, `lib/model_preferences`) (#1376)**
+- **A Save no longer writes a model's settings over its file when they were not read from the SD card. While the flight controller is identified and its settings are unread, Battery and SmartFuel do not save a changed value that is kept on the card, and send nothing to the flight controller with it. (`setup/power`, `lib/model_preferences`) (#1376)**
 - **Saving on Modes no longer arms the model when the switch stands in a changed ARM range (`setup/controls/modes`) (#1514)** (#1453)
 - **Modes saves what stood on the page when Save was pressed, also when the page is left and opened again meanwhile (`setup/controls`) (#1344)** (#1343)
 - **The German "unsaved changes" on Modes is no longer cut by the + Add button on 480 px wide screens (`setup/controls/modes`) (#1514)**
-- **Motor Override: the motor no longer starts again by itself after a pause, and no older throttle value follows 0 % or switching off (`setup/esc_motors/motor_override`) (#1514)** (#1494, #1517)
+- **Motor Override: the motor no longer starts again by itself after a pause, and no older throttle value follows 0 % or switching off (`setup/esc_motors/motor_override`) (#1502)** (#1494, #1517)
 - **What is queued is dropped instead of sent on the pass that decodes the arming, when the widget or the tool detects it in its own Lua state (`tasks/msp/runtime.lua`) (#1372)** (#1323)
 - **The rotary focus stays on a changed row that shows or hides no other on Beepers, Blackbox Logging, Failsafe and Audio Events; each setting there has its own `?`, and Beepers no longer shows the two accelerometer calibration switches the firmware never sounds (`setup/controls`) (#1317)** (#1310)
 - **Modes and Adjustments refuse to save a changed range in use without a channel, and show a missing one as AUTO (`setup/controls`) (#1344)** (#1340)
 - **After a landing the telemetry read waits one widget call while the flight log entry is written, so the two no longer share the call that could stop the dashboard (`tasks/events`) (#1256)** (#785)
-- **With Cell count 0 and a Cel# sensor, packs above 51.6 V and a 2S or 3S charged above Max cell voltage get their low-voltage alert (`lib/pack_cells`) (#1514)** (#1455)
+- **With Cell count 0 and a Cel# sensor, packs above 51.6 V and a 2S or 3S charged above Max cell voltage get their low-voltage alert (`lib/pack_cells`) (#1492)** (#1455)
 - **A page opened again while its save is still running no longer shows the old values: it reads the flight controller once the save is over (`ui/home.lua`) (#1362)** (#1347)
 - **A long page stays scrolled where it was after a switch or choice on it is changed (`ui/home`) (#1316)** (#1310)
 - **Setup > Power > Alerts shows the flight timer as OFF until a time is saved, as the radio treats it, and an untouched save no longer switches on a 5:00 callout (`setup/power/alerts`) (#1326)** (#1319)
@@ -105,7 +139,7 @@
   - The setup wizard could send its arming block before it had evaluated that the model is not armed. On an armed model it disarms (*Helicopter Setup*).
   - *Tail Rotor* could write the values of one PID profile into another when the profile was switched while the save was waiting; now held back where the radio receives the PID profile (*Flight Tuning* > *Advanced*).
   - A request stopped by the radio's instruction limit as it was sent could go out twice, and the second answer be taken for the next servo or swashplate axis (`tasks/msp/queue.lua`).
-- **One shared core reads, saves and reports settings; *Auto Level*, *General*, *Localization* and *Power* > *Preferences* use it first** (`lib/settings_core`, `tasks/msp`, `ui/home.lua`):
+- **One shared core reads, saves and reports settings; *Autolevel*, *General*, *Localization* and *Power* > *Preferences* use it first (#1454)** (`lib/settings_core`, `tasks/msp`, `ui/home.lua`):
   - *Save* cannot be pressed while a save runs, its restart included, on every page that uses the shared save.
   - Many pages say so when their settings could not be read, instead of showing starting values.
   - The radio's settings are not saved over their file when the SD card did not give it.
@@ -125,40 +159,39 @@
   - Remembering or clearing an ESC current limit keeps newer settings in the model's file.
   - The Servos pages read one servo at a time only (`setup/servos`). The branch for older firmware, which the suite does not connect to, is gone; its reply would be too long for Rotorflight 4.6 with bus servos.
 - A Save that reads its record back is stored also where the flight controller answers more fields than the suite writes, as a later firmware can (`tasks/msp/save_pipeline`) (#1454)
-- *Ports*: a value put back behind two failed saves and a restart is written, and not only reported as saved (`tasks/msp/save_pipeline`)
-- *Alignment*: behind a Save the picture shows a level helicopter as level, with a reading from before it as well, and not as leaning (`app/pages/setup/alignment`)
-- *Telemetry*: a sensor changed while the flight controller restarts behind a Save no longer moves the others into different slots (`app/pages/setup/telemetry`)
-- *Governor*: the page takes further changes behind one that was made while it read back (`app/pages/flight_tuning/governor`)
-- *Mixer* and *Servos*: an override ends behind a lost link also on a flight controller that does not say who it is (`app/pages/lib/live_override`)
-- *Mixer* and *Servos*: Yes to switching an override off no longer switches it on where a lost link has ended it meanwhile (`app/pages/lib/live_override`)
-- *Flight Tuning*: every page takes a change only when it will be kept, and none while a save is under way (`app/pages/flight_tuning`, `ui/controls`)
-- *Flight Tuning*: a value changed right behind a save stays when the profile is switched while the page reads back (`lib/settings_core`)
-- *Tune Advisor*: a save that fails at a later write keeps the notice with *Restart FC* (`app/pages/flight_tuning/tune_advisor`)
-- *ELRS Link*: neither Reload nor a button ends a running sync between its write and its save (`app/pages/tools/diagnostics/elrs_link`)
-- *Battery*: a saved selection is not sent again with the next Save, which undid a switch made with the transmitter (`app/pages/setup/power/battery`)
-- *Battery* pick: a pack with its own profile is taken also where the flight controller did not answer for its battery settings (`widgets/dashboard`)
-- *Flight Log*: a renamed or deleted pack is not logged under its old number when the model's file was not read (`lib/battery_pick`)
-- *Battery* and *SmartFuel*: a value changed right behind a short loss of the link can be saved, and a refused save says why (`lib/settings_core`)
-- The setup assistant logs when the end of a wiring trial could not be sent (`app/pages/helicopter_setup/workflow`)
+- *Ports*: a value put back behind two failed saves and a restart is written, and not only reported as saved (`tasks/msp/save_pipeline`) (#1454)
+- *Alignment*: behind a Save the picture shows a level helicopter as level, with a reading from before it as well, and not as leaning (`app/pages/setup/alignment`) (#1454)
+- *Telemetry*: a sensor changed while the flight controller restarts behind a Save no longer moves the others into different slots (`app/pages/setup/telemetry`) (#1454)
+- *Governor*: the page takes further changes behind one that was made while it read back (`app/pages/flight_tuning/governor`) (#1454)
+- *Mixer* and *Servos*: an override ends behind a lost link also on a flight controller that does not say who it is (`app/pages/lib/live_override`) (#1454)
+- *Mixer* and *Servos*: Yes to switching an override off no longer switches it on where a lost link has ended it meanwhile (`app/pages/lib/live_override`) (#1454)
+- *Flight Tuning*: every page takes a change only when it will be kept, and none while a save is under way (`app/pages/flight_tuning`, `ui/controls`) (#1454)
+- *Flight Tuning*: a value changed right behind a save stays when the profile is switched while the page reads back (`lib/settings_core`) (#1454)
+- *Tune Advisor*: a save that fails at a later write keeps the notice with *Restart FC* (`app/pages/flight_tuning/tune_advisor`) (#1454)
+- *ELRS Link*: neither Reload nor a button ends a running sync between its write and its save (`app/pages/tools/diagnostics/elrs_link`) (#1454)
+- *Battery*: a saved selection is not sent again with the next Save, which undid a switch made with the transmitter (`app/pages/setup/power/battery`) (#1454)
+- *Battery* pick: a pack with its own profile is taken also where the flight controller did not answer for its battery settings (`widgets/dashboard`) (#1454)
+- *Flight Log*: a renamed or deleted pack is not logged under its old number when the model's file was not read (`lib/battery_pick`) (#1454)
+- *Battery* and *SmartFuel*: a value changed right behind a short loss of the link can be saved, and a refused save says why (`lib/settings_core`) (#1454)
+- The setup assistant logs when the end of a wiring trial could not be sent (`app/pages/helicopter_setup/workflow`) (#1454)
 - **Model, Battery, SmartFuel, Sources, Alerts and the audio events use the shared core for their settings (#1454)**:
   - Pages that write to the SD card and to the flight controller say which of the two was stored when the other one failed.
   - Only what was changed is written into the model's file; a newer value of the same setting there is not overwritten.
   - *Audio Events* and the *Alerts Setup* say *Saved* after a Save.
 - **Configuration, Radio Config, Accelerometer, Alignment, GPS, Telemetry, Ports, Modes, Adjustments, Failsafe, Beepers, Stats, Blackbox and the ELRS sync use the shared core for their settings (#1454)**: a Save needs a complete read from the connected flight controller, and an answer to an earlier visit can no longer replace what is on the page.
-- **Blackbox *Configuration* and *Logging* no longer say *saved* when the flight controller has kept its old configuration**, as it does while it logs, during the grace period after a flight and while its flash is erased. The configuration is read back before it is stored.
-- **Ports no longer stores a value that was taken back after a save that failed half way**, and no longer stores and restarts the flight controller on a Save after a failed read.
-- **The Flight Tuning pages use the shared core for their settings (#1454)**: the flight controller is asked for its active profile before a page reads its settings and behind them, and again while it saves. When the profile was switched on the transmitter meanwhile, with or without a profile sensor, the save is refused instead of putting the old profile's values into the new one. A page that could not be read says so. *Copy Profiles* and *Select Profile* use the shared save.
-- **A failed *Copy Profiles* or *Select Profile* is reported**.
-- **Tune Advisor shows the flight controller's statistics again when *Clear* could not be sent**.
-- **Tune Advisor asks for the active profiles behind its records too**, and does not start from records of another profile.
+- **Blackbox *Configuration* and *Logging* no longer say *saved* when the flight controller has kept its old configuration (#1454)**, as it does while it logs, during the grace period after a flight and while its flash is erased. The configuration is read back before it is stored.
+- **Ports no longer stores a value that was taken back after a save that failed half way (#1454)**, and no longer stores and restarts the flight controller on a Save after a failed read.
+- **The Flight Tuning pages use the shared core for their settings (#1454)**: the flight controller is asked for its active profile before a page reads its settings and behind them, and again while it saves. When the profile was switched on the transmitter before the first write, with or without a profile sensor, the save is refused instead of putting the old profile's values into the new one. Leave the switch alone while a save runs: a switch between the question and the write is not seen in time. A page that could not be read says so. *Copy Profiles* and *Select Profile* use the shared save.
+- **A failed *Copy Profiles* or *Select Profile* is reported (#1454)**.
+- **Tune Advisor shows the flight controller's statistics again when *Clear* could not be sent (#1454)**.
+- **Tune Advisor asks for the active profiles behind its records too (#1454)**, and does not start from records of another profile.
 - **ESC temperature levels and Power Preferences are saved only for the model they were read for (`app/pages/settings`, `app/pages/setup/power/preferences`) (#1360)** (#1348)
 - **SmartFuel's own voltage estimate applies the voltage drop rate per cell, as the flight controller does, and 0 no longer stops it falling (`tasks/events/telemetry_bg`) (#1286)** (#1006)
 - **System Status says when the model lacks the sensors and what to press, and shows its result again after Reload (`tools/diagnostics/system_status`) (#1434)** (#835, #1404)
 - **An old settings file no longer overwrites newer settings after a save that was cut off: radio settings, model settings, replaced model names (`lib/config_store`) (#1338)** (#1341)
 - **The first adjustment after a pack change is announced even when it repeats the last one, also with the background decoder (`tasks/events/telemetry_bg`) (#1433)** (#957, #1403)
-- **SmartFuel and the adjustment announcements work again within seconds when a part of them failed to load once, instead of staying wrong or silent until the restart (`tasks/events/telemetry_bg`, `functions/rfsbg`) (#1445)** (#1262, #1264)
+- **SmartFuel and the adjustment announcements work again within seconds when a part of them failed to load once, instead of staying wrong or silent until the restart (`tasks/events/telemetry_bg`, `functions/rfsbg`) (#1266, #1445)** (#1099, #1262, #1264)
 - **A current that stopped arriving some time ago is no longer taken for an unplugged pack in flight by *Main power lost* (`lib/audio`) (#1431)** (#1297)
-- **SmartFuel and adjustment announcements recover when their module failed to load once, instead of staying off until restart (`tasks/events/telemetry_bg`) (#1266)** (#1099)
 - **A theme's settings page reads its own theme instead of every installed one, so it takes less work to open from the dashboard (`settings/dashboard/settings`) (#1338)**
 - **Deck, Grid and Urban show temperatures in Fahrenheit when Temperature Unit is set to it (`widgets/dashboard/themes`) (#1478)** (#1443)
 - **The main menu no longer opens from the dashboard while the dashboard still counts the model as armed, as after a link lost in flight (#1558)**
