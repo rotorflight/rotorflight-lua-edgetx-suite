@@ -85,7 +85,12 @@ local function logPrime(fmt, ...)
   Log.emit("rfsuite.inflight", msg, "info")
 end
 
--- The name every message of this module carries. The queue clears and logs by it; nothing
+-- A slot of the pilot's that is refused because of what it would do.
+local function warnPrime(fmt, ...)
+  if Log and type(Log.emit) == "function" then Log.emit("rfsuite.inflight", string.format(fmt, ...), "warn") end
+end
+
+--- The name every message of this module carries. The queue clears and logs by it; nothing
 -- schedules by it.
 M.CLIENT = "inflight-tuning"
 
@@ -425,6 +430,9 @@ local function sameChannelSteps(record)
   else
     -- Here the firmware's exclusive lower bound is taken as it stands: the test asks whether one
     -- whole channel value lies in both windows, and the first one past that bound is one higher.
+    -- With its minimum equal to its maximum it sets that value as soon as it is enabled, wherever
+    -- the channel stands.
+    if (tonumber(record.adjMax) or 0) <= (tonumber(record.adjMin) or 0) then return true end
     low, high = continuousWindow(record)
     if low ~= nil then low = low + 1 end
   end
@@ -448,7 +456,9 @@ end
 --
 -- Answers nil when nothing usable came back, which is what keeps the documented layout as the
 -- fallback rather than replacing it with an empty table. The third answer is the number of the
--- slot that refused the set, counted from 1 the way the Adjustments page counts its ranges.
+-- slot that refused the set, counted from 1 the way the Adjustments page counts its ranges. The
+-- fourth is the first slot that steps by itself (Functions.stepsAtRest); a set that came back
+-- carries it as `restSlot`.
 function M.deriveSet(records, map, bankChannel, valueChannel)
   local work = M.newDerivation(records, map, bankChannel, valueChannel)
   if work == nil then return nil, {} end
@@ -456,7 +466,7 @@ function M.deriveSet(records, map, bankChannel, valueChannel)
   repeat
     done, result, skipped, conflict = M.deriveStep(work)
   until done
-  return result, skipped, conflict
+  return result, skipped, conflict, work.restSlot
 end
 
 --- The same derivation, prepared to run a SLICE at a time.
@@ -512,7 +522,15 @@ function M.deriveStep(work, budget)
         -- 0..12 and 255, but MSP stores any byte, and 13..254 index past the channels the board
         -- has, so treating them as always on is the safe superset.
         local alwaysOn = (tonumber(record.enaChannel) or 0) >= Functions.AUX_FIELD_COUNT
-        if alwaysOn and valueCh == work.valueCh then
+        local rests = valueCh == work.valueCh and Functions.stepsAtRest(record)
+        if alwaysOn and rests then
+          -- It steps whether a bank is held or not, with this screen closed as well. Nothing here can
+          -- stop it, so no set is offered and the screen names it.
+          work.restSlot = slot
+          warnPrime("set refused: slot %d is always on and has the resting value channel in a step window, so it steps by itself",
+            slot)
+          return true, nil, {}, slot
+        elseif alwaysOn and valueCh == work.valueCh then
           work.skipped[#work.skipped + 1] = slot
           if (tonumber(record.adjStep) or 0) > 0 then
             for _, range in ipairs({record.adjRange1, record.adjRange2}) do
@@ -540,6 +558,14 @@ function M.deriveStep(work, budget)
             local window = { key = enableKey, low = low, high = high, continuous = continuous }
             work.enableSeen[enableKey] = window
             if low ~= nil then work.enableWindows[#work.enableWindows + 1] = window end
+            seen = window
+          end
+          -- Holding this slot's bank would start it, so the bank goes (phase "park") and the slot is
+          -- named. The first one found: once it is changed, the next read names the next.
+          if rests and seen ~= nil and seen.low ~= nil then
+            seen.rests = true
+            work.restSlot = work.restSlot or slot
+            warnPrime("slot %d has the resting value channel in a step window and steps by itself while it is enabled", slot)
           end
           if (tonumber(record.adjStep) or 0) > 0 then
             work.usable[#work.usable + 1] = record
@@ -620,7 +646,8 @@ function M.deriveStep(work, budget)
     -- OTHER window while the screen names this bank's parameters. The test is the firmware's own,
     -- start inclusive and end exclusive (isRangeActive, fc/rc_modes.h), against every enable
     -- window of the pair; a continuous slot on the bank's OWN window fails it as well, since every
-    -- pulse in that bank would also move the continuous parameter. A bank that fails it is refused
+    -- pulse in that bank would also move the continuous parameter, and so does a slot that steps by
+    -- itself while the bank is held. A bank that fails it is refused
     -- rather than moved: its slots are counted as skipped and its cells stay empty, so no step can
     -- be aimed at it.
     --
@@ -640,7 +667,7 @@ function M.deriveStep(work, budget)
       if ok then
         for i = 1, #work.enableWindows do
           local window = work.enableWindows[i]
-          if (window.key ~= band.key or window.continuous) and us >= window.low and us < window.high then
+          if (window.key ~= band.key or window.continuous or window.rests) and us >= window.low and us < window.high then
             ok = false
             break
           end
@@ -701,7 +728,8 @@ function M.deriveStep(work, budget)
         end
       end
     end
-    if work.placed == 0 then return true, nil, work.skipped end
+    -- With no bank left, a slot that steps by itself is the reason to name rather than an empty board.
+    if work.placed == 0 then return true, nil, work.skipped, work.restSlot end
     work.phase = #work.alwaysWindows > 0 and "always" or "cross"
     work.at = 0
     return false, nil, nil
@@ -749,17 +777,23 @@ function M.deriveStep(work, budget)
       end
     end
     return true, { bands = work.outBands, bankValues = work.bankValues, records = work.cellRecord,
-                   set = work.set, rowValues = work.rowValues, placed = work.placed }, work.skipped
+                   set = work.set, rowValues = work.rowValues, placed = work.placed,
+                   restSlot = work.restSlot }, work.skipped
   end
 
   return true, nil, work.skipped
 end
 
 --- What the finished derivation does to the drive. Called on the slice that completed it.
-local function applySet(drive, prime, derived, skipped, conflict)
+local function applySet(drive, prime, derived, skipped, conflict, restSlot)
   prime.skipped = skipped or {}
+  -- A widget call can be stopped in here at its instruction limit. Until the last line below has run
+  -- the set counts as unread, so what a stopped pass leaves half written is neither offered nor held.
+  drive.setSource = "unread"
   -- The slot that refused the set, for the ground screen to name; nil whenever none did.
   drive.conflictSlot = derived == nil and conflict or nil
+  -- The slot that steps by itself, whether it refused the set or only its own bank.
+  drive.restSlot = restSlot
   if derived == nil then
     drive.rowValues = {}
     drive.cellRecords = {}
@@ -949,7 +983,7 @@ local function stepDerivation(widget, drive)
   if prime.derived ~= nil then
     local derived = prime.derived
     prime.derived = nil
-    applySet(drive, prime, derived.set, derived.skipped, derived.conflict)
+    applySet(drive, prime, derived.set, derived.skipped, derived.conflict, derived.restSlot)
     prime.setApplied = true
     return true
   end
@@ -961,8 +995,8 @@ local function stepDerivation(widget, drive)
   end
   local done, derived, skipped, conflict = M.deriveStep(prime.derivation, DERIVE_SLICE)
   if not done then return true end
+  prime.derived = { set = derived, skipped = skipped, conflict = conflict, restSlot = prime.derivation.restSlot }
   prime.derivation = nil
-  prime.derived = { set = derived, skipped = skipped, conflict = conflict }
   return true
 end
 

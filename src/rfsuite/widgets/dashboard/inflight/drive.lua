@@ -130,6 +130,7 @@ function Drive:seedSet()
   self.cellRecords = {}
   self.set = {}
   self.setSource = "unread"
+  self.restSlot = nil
   self.compare = nil
   self:rebuildGroups()
 end
@@ -597,9 +598,37 @@ function Drive:armBank(bank)
   return true
 end
 
+--- Take the bank variable back to 0, if this drive believes it put a bank on it or `force` says so.
+--
+-- Written in the mode the bank was ARMED in, not the mode the radio happens to be in now. Cleared in
+-- the wrong one, the write goes to a different slot -- or is redirected by a "same as FMx" link --
+-- and the enable channel stays parked in a band nobody chose.
+function Drive:releaseBank(force)
+  local settings = self.settings
+  if settings and (settings.bank_gvar or 0) > 0 and (force or (self.bankWritten or 0) ~= 0) then
+    local bankFm = self.bankFm
+    if bankFm == nil then bankFm = self.radio.flightMode() end
+    writeGvar(self, settings.bank_gvar, bankFm, 0)
+    logDrive("bank gvar %d fm %d <- 0 (released)", settings.bank_gvar, bankFm)
+  end
+  self.bankWritten = 0
+  self.bankFm = nil
+end
+
+--- Whether the banks are the connected board's own, read since the link last came up. A flight that
+-- was already read keeps them through a link gap (Drive:invalidateRead).
+function Drive:banksKnown()
+  if self.setSource ~= "board" then return false end
+  return not self.readRequired or (self.readArmed == true and self.phase == M.PHASE_LIVE)
+end
+
 --- Assert the selected bank while the surface is open, including on ground and after landing.
 -- One comparison repairs the defensive opening clear, a flight-mode change or a navigation.
 -- The value channel remains zero unless a pulse owns it.
+--
+-- Nothing is held before the board's slots are read, and a held bank is let go once the selected one
+-- is not offered (any more): holding a bank enables its slots, and a slot that steps by itself
+-- (Functions.stepsAtRest) then runs without a press.
 --
 -- Refused, silently, while a value stands on the wire: moving the enable channel under a
 -- magnitude that sits inside a step window is how one press ends up counted against another
@@ -608,8 +637,12 @@ end
 function Drive:ensureBankArmed()
   local settings = self.settings
   if not settings or (settings.bank_gvar or 0) <= 0 then return false, "no_gvar" end
-  local want = self.bankValues and self.bankValues[self.bank]
-  if want == nil then return false, "no_band" end
+  local want = nil
+  if self:banksKnown() then want = self.bankValues and self.bankValues[self.bank] end
+  if want == nil then
+    if (self.bankWritten or 0) ~= 0 and not self:valueBusy() then self:releaseBank() end
+    return false, "no_band"
+  end
   if self.bankWritten == want then return false, "armed" end
   if self:valueBusy() then return false, "busy" end
   return self:armBank(self.bank)
@@ -886,19 +919,7 @@ function Drive:cleanup(force, keepBank)
   self.written = 0
   self.writtenFm = nil
 
-  if not keepBank then
-    if settings and (settings.bank_gvar or 0) > 0 and (force or (self.bankWritten or 0) ~= 0) then
-      -- The mode the bank was ARMED in, not the mode the radio happens to be in now. Cleared in the
-      -- wrong one, the write goes to a different slot -- or is redirected by a "same as FMx" link --
-      -- and the enable channel stays parked in a band nobody chose.
-      local bankFm = self.bankFm
-      if bankFm == nil then bankFm = self.radio.flightMode() end
-      writeGvar(self, settings.bank_gvar, bankFm, 0)
-      logDrive("cleanup: bank gvar %d fm %d <- 0", settings.bank_gvar, bankFm)
-    end
-    self.bankWritten = 0
-    self.bankFm = nil
-  end
+  if not keepBank then self:releaseBank(force) end
   self.coolUntil = 0
 end
 
@@ -2017,6 +2038,8 @@ local function publish(widget, drive)
     setSource = drive.setSource,
     -- The slot that refused the whole set (setSource "conflict"), by its 1-based number.
     conflictSlot = drive.conflictSlot,
+    -- The slot that steps by itself while it is enabled, by the same number (prime.lua).
+    restSlot = drive.restSlot,
     -- For the ground surface: how many cells the board offers, how many of them would jump on the
     -- first press, and whether the last read continued the stored session or started one.
     cellCount = drive.cellCount,

@@ -122,8 +122,11 @@ do
       .. " (the firmware's lower bound is exclusive, so 1699 is not inside it)")
   check(ignored(continuous(0, 1000, 1715)),
     "control: the same continuous slot with a margin of 5 us stays clear of its enable window and refuses nothing")
-  check(ignored(continuous(7, 7, 1400)),
-    "a continuous slot on one channel with no value width never sets anything and refuses nothing")
+  check(refuses(continuous(7, 7, 1400)),
+    "a continuous slot on one channel whose minimum is its maximum sets that value once it is enabled and refuses the set")
+  local flatNever = continuous(7, 7, 1400)
+  flatNever.enaRange = {start = 1500, ["end"] = 1500}
+  check(ignored(flatNever), "control: the same slot with an enable window the firmware never reads refuses nothing")
 end
 
 -- 2. The mirror: enabled in a bank, value on another channel.
@@ -168,7 +171,7 @@ do
   check(unread ~= nil and unread.rowValues[1][1].up ~= nil,
     "a continuous slot's second range is never read, so it refuses nothing")
   local flat = Prime.deriveSet(board(continuous(7, 7)), nil, BANK, VALUE)
-  check(flat ~= nil and flat.rowValues[1][1].up ~= nil, "a continuous slot with no value width never fires")
+  check(flat ~= nil and flat.rowValues[1][1].up ~= nil, "an always-on continuous slot whose minimum is its maximum sets that value once, without a press, and takes no step direction")
   -- The stated case: a STEPPED always-on slot keeps refusing the rows its windows hold.
   local stepped = slot({enaChannel = 255, adjStep = 1, adjRange1 = {start = 1500, ["end"] = 1500},
     adjRange2 = {start = second, ["end"] = second + 5}})
@@ -274,6 +277,174 @@ do
     end
   end
   widget.i18n = nil
+end
+
+-- 6. A stepped slot whose step window holds 1500 us, where the value channel rests between two
+-- presses: the firmware tests the level and repeats a held step, so the parameter runs for as long
+-- as the slot is enabled. What counts is the bank variable, which is what enables it.
+do
+  local REST_ROW = {adjChannel = VALUE_FIELD, enaChannel = BANK_FIELD, adjRange1 = {start = 1450, ["end"] = 1550},
+    adjRange2 = {start = 1925, ["end"] = 1975}}
+  local function own(fields)
+    local out = {}
+    for key, value in pairs(REST_ROW) do out[key] = value end
+    for key, value in pairs(fields or {}) do out[key] = value end
+    return slot(out)
+  end
+  local band = Functions.REFERENCE_BANDS[1]
+  local inBank1 = {enaRange = {start = band.min, ["end"] = band.max}}
+  local function with(base, more)
+    local out = {}
+    for key, value in pairs(base) do out[key] = value end
+    for key, value in pairs(more or {}) do out[key] = value end
+    return out
+  end
+
+  -- The derivation: the whole bank goes and the slot is named; the other banks stay.
+  local function refusal(fields)
+    local derived, _, conflict = Prime.deriveSet(board(own(with(inBank1, fields))), nil, BANK, VALUE)
+    return derived ~= nil and derived.bankValues[1] == nil and derived.set[1] == nil and derived.restSlot == SLOT
+      and conflict == nil and derived.bankValues[2] ~= nil
+  end
+  check(refusal({}), "a decrease window over 1500 refuses the slot's bank and names the slot")
+  check(refusal({adjRange1 = {start = 1025, ["end"] = 1075}, adjRange2 = {start = 1450, ["end"] = 1550}}),
+    "an increase window over 1500 refuses the slot's bank and names the slot")
+  check(refusal({adjRange1 = {start = 1025, ["end"] = 1075}, adjRange2 = {start = 1500, ["end"] = 2000}}),
+    "a window that starts at 1500 holds it")
+  local clear = Prime.deriveSet(board(own(with(inBank1, {adjRange1 = {start = 1000, ["end"] = 1500}}))), nil, BANK, VALUE)
+  check(clear ~= nil and clear.bankValues[1] ~= nil and clear.restSlot == nil,
+    "control: a window that ends at 1500 does not hold it, and the bank stays")
+  local unread = Prime.deriveSet(board(own(with(inBank1, {adjRange1 = {start = 1500, ["end"] = 1500}}))), nil, BANK, VALUE)
+  check(unread ~= nil and unread.bankValues[1] ~= nil and unread.restSlot == nil,
+    "control: an untouched window of 1500 to 1500 is never read, and the bank stays")
+
+  -- Running with the tuning screen closed as well: enabled at 1500 on the bank channel, or always.
+  local centred = Prime.deriveSet(board(own({enaRange = {start = 1450, ["end"] = 1550}})), nil, BANK, VALUE)
+  check(centred ~= nil and centred.restSlot == SLOT, "a slot that is also enabled at 1500 is named")
+  local _, _, always, alwaysRest = Prime.deriveSet(board(own({enaChannel = 255})), nil, BANK, VALUE)
+  check(always == SLOT and alwaysRest == SLOT, "an always-on slot with a step window over 1500 refuses the set and is named")
+
+  -- The slot alone on the board: no bank is left, and the read names the slot instead of calling
+  -- the board empty.
+  local alone, _, named, namedRest = Prime.deriveSet({[SLOT] = own(inBank1)}, nil, BANK, VALUE)
+  check(alone == nil and named == SLOT and namedRest == SLOT, "the slot alone on the board is named, not an empty board")
+
+  -- The wire. The slot answers bank 1, the bank a fresh screen starts on.
+  local settings = Drive.settings(widget.preferences, {})
+  local function wire(records, seen, stopAt, lost)
+    local held = 0
+    local radio = {
+      now = getTime, flightMode = function() return 0 end,
+      sensor = function(name) if name == "AdjF" then return 0 elseif name == "PID#" or name == "RTE#" then return 1 end end,
+      switchValue = function() return false end, channelUs = function() return nil end,
+      globalVariableDetails = function() end, mixesCount = function() end, flightModeData = function() end,
+      setGlobalVariable = function(index, _, value)
+        if index == settings.bank_gvar - 1 then held = value end
+        return true
+      end
+    }
+    local d = Drive.newDrive(radio, Drive.settings(widget.preferences, {}))
+    d._checkedAt, d._checkResult, d._checkFault = getTime(), "ok", nil
+    d.trims, d.trimsResolved = {}, true
+    d.open, d.live, d.phase = true, false, "ground"
+    widget._inflight = d
+    widget.state.armed, widget.state.armedSeen, widget.state.fblConnected = false, true, true
+    local function enabled()
+      local us = Functions.gvarToUs(held)
+      return us >= band.min and us < band.max
+    end
+    local result = {drive = d}
+    for _ = 1, 3 do d:tick(false) end
+    result.live, result.before = d.live, enabled()
+    -- `stopAt`: the pass that applies the finished table is stopped after that many instructions, as
+    -- EdgeTX stops a widget call at its limit; the rest of that pass does not run.
+    local function readTable(table_, stopAt)
+      d.prime = {phase = Prime.PHASE_DERIVE, skipped = {}, derivation = Prime.newDerivation(table_, nil, BANK, VALUE)}
+      local during = false
+      for _ = 1, 40 do
+        widget._job = nil
+        local whole = true
+        if stopAt ~= nil and d.prime.derived ~= nil then
+          local at = stopAt
+          whole = pcall(function()
+            debug.sethook(function() debug.sethook(); error("stopped at the instruction limit", 0) end, "", at)
+            Prime.tick(widget, d)
+            debug.sethook()
+          end)
+          result.stopped = not whole
+          stopAt = nil
+        else
+          Prime.tick(widget, d)
+        end
+        if whole then d:tick(false) end
+        if d.prime.setApplied then break end
+        during = during or enabled()
+      end
+      -- The values are not read here: only what the finished slot table leaves on the wire counts.
+      d.prime = nil
+      d:rebuildGroups(true)
+      for _ = 1, 3 do d:tick(false) end
+      return during
+    end
+    if seen ~= nil then readTable(seen); result.seen = enabled() end
+    if lost then
+      -- The link goes in the middle of the read and comes back, perhaps with another helicopter.
+      d.prime = {phase = Prime.PHASE_DERIVE, skipped = {}, derivation = Prime.newDerivation(records, nil, BANK, VALUE)}
+      widget._job = nil
+      Prime.tick(widget, d)
+      d:tick(false)
+      widget.state.fblConnected = false
+      Drive.pause(widget)
+      result.gone = held
+      widget.state.fblConnected = true
+      d.linkLost = nil
+      d._checkedAt, d._checkResult, d._checkFault = getTime(), "ok", nil
+      d:evaluateInterlock(getTime(), true)
+      for _ = 1, 3 do d:tick(false) end
+      result.live, result.back = d.live, held
+      return result
+    end
+    result.during = readTable(records, stopAt)
+    result.after, result.held = enabled(), held
+    return result
+  end
+  local good = wire(board(nil))
+  check(good.live == true, "fixture: the drive is live on the ground")
+  check(good.after, "control: with the suggested set the screen holds bank 1 once the slots are read")
+  check(not good.before and not good.during, "no bank is held before the board's slots are read")
+  local one = wire(board(own(inBank1)))
+  check(not one.before and not one.during, "a self-stepping slot is not enabled before and during the read")
+  check(not one.after, "a self-stepping slot is not enabled after the read")
+  check(one.held ~= 0 and one.drive.bank ~= 1, "and another bank is held instead (bank " .. tostring(one.drive.bank) .. ")")
+  local only = wire({[SLOT] = own(inBank1)})
+  check(not only.before and not only.during and not only.after and only.held == 0,
+    "with the slot alone on the board no bank is held (variable " .. tostring(only.held) .. ")")
+  local again = wire({[SLOT] = own(inBank1)}, board(nil))
+  check(again.seen == true, "control: the first read of the same drive held bank 1")
+  check(not again.after and again.held == 0, "a second read that finds the slot lets the held bank go (variable "
+    .. tostring(again.held) .. ")")
+  -- The link lost during a read, and a read stopped at the instruction limit.
+  local lost = wire(board(own(inBank1)), board(nil), nil, true)
+  check(lost.seen == true and lost.live == true, "control: a bank was held before the link went, and the drive is live again after it")
+  check(lost.gone == 0, "the lost link lets the bank go (variable " .. tostring(lost.gone) .. ")")
+  check(lost.back == 0, "after the link is back no bank is held until the board has been read again (variable "
+    .. tostring(lost.back) .. ")")
+  local stops, bad, whole = 0, {}, 0
+  for _, records in ipairs({{[SLOT] = own(inBank1)}, board(own(inBank1))}) do
+    for stopAt = 1, 4000, 7 do
+      local run = wire(records, board(nil), stopAt)
+      if not run.stopped then whole = whole + 1; break end
+      stops = stops + 1
+      if run.after then bad[#bad + 1] = stopAt end
+    end
+  end
+  check(stops > 50 and whole == 2, "control: the pass that applies the table was stopped along its whole length (" .. stops
+    .. " places)")
+  check(#bad == 0, "a stop at the instruction limit there never leaves the slot's bank held (" .. #bad .. " places do, first "
+    .. tostring(bad[1]) .. ")")
+  local foreign = wire(board(slot({})), board(nil))
+  check(foreign.held == 0, "a second read that finds a foreign slot lets the held bank go as well (variable "
+    .. tostring(foreign.held) .. ")")
 end
 
 Stubs.releaseCard()
