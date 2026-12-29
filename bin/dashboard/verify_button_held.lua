@@ -281,8 +281,8 @@ do
   local stale, seen = nil, {}
   local function same(label)
     local on = {}
-    for _, b in ipairs(buttons()) do on[b] = true end
-    for _, b in ipairs(w._wideButtons or {}) do if not on[b] then stale = stale or label .. ", tree " .. tostring(w._treeKind) end end
+    for _, b in ipairs(buttons()) do on[b.x .. "," .. b.y .. "," .. b.w .. "," .. b.h] = true end
+    for _, b in ipairs(w._wideButtons or {}) do if not on[b.x .. "," .. b.y .. "," .. b.w .. "," .. b.h] then stale = stale or label .. ", tree " .. tostring(w._treeKind) end end
     seen[tostring(w._treeKind)] = true
   end
   local function go(label, n, event) for _ = 1, n do Stubs.tick(); w.refresh(w, event, nil); same(label) end end
@@ -306,6 +306,83 @@ do
   table.sort(kinds)
   expect(stale == nil, "the named controls are always those of the tree that stands", stale)
   expect(seen.standby and seen.fs_theme and seen.menu and seen.splash, "control: it went through the screens", table.concat(kinds, ", "))
+  Stubs.releaseCard()
+end
+
+-- Only one function takes a tree off the screen and one puts one on it, with the list; the waiting screen's release is the one
+-- other place. A new lvgl.clear() or lvgl.build() beside them would be a tree whose list nobody drops.
+do
+  local f = assert(io.open("src/rfsuite/widgets/dashboard/runtime.lua", "rb"))
+  local clears, sets = 0, 0
+  for line in f:lines() do
+    if not string.find(line, "^%s*%-%-") then
+      if string.find(line, "lvgl.clear()", 1, true) then clears = clears + 1 end
+      if string.find(line, "lvgl.build(", 1, true) then sets = sets + 1 end
+    end
+  end
+  f:close()
+  expect(clears == 2 and sets == 1, "runtime.lua clears the screen in two places and builds in one", clears .. " and " .. sets)
+end
+
+-- A build that raises behind the clear leaves no control to press, and one without its controls none of the tree before.
+do
+  local w, Views = connected("system/urban")
+  run(w, 10)
+  local function asks(x, y)
+    local real, asked = Views.navigate, nil
+    Views.navigate = function(_, after) asked = after end
+    w.refresh(w, EVT_TOUCH_FIRST, { x = x, y = y })
+    w.refresh(w, EVT_TOUCH_TAP, { x = x, y = y, tapCount = 1 })
+    Views.navigate = real
+    return asked
+  end
+  expect(asks(80, 19) == "openTool", "control: the tool glyph answers a tap beside it")
+  local build = lvgl.build
+  lvgl.build = function() error("Invalid property 'nonsense'", 0) end
+  w.built, w.renderKey, w._cachedFullscreenKey = false, nil, nil
+  run(w, 3)
+  expect(w._wideButtons == nil, "a build that raised leaves no control")
+  lvgl.build = build
+  run(w, 40)
+  expect(w.built and w._wideButtons ~= nil, "and the next one that stands has them again")
+  -- As after a load of that file that failed.
+  local key = _G.rfsuite.paths.core .. "/widgets/dashboard/fullscreen_controls.lua"
+  local controls = _G.rfsuite.modules[key]
+  _G.rfsuite.modules[key] = {}
+  linkUp = false
+  run(w, 200)
+  expect(w._treeKind == "standby" and #buttons() == 0 and w._wideButtons == nil, "a waiting screen without its control has none of the theme's",
+    tostring(w._treeKind) .. ", " .. #buttons() .. " buttons")
+  _G.rfsuite.modules[key] = controls
+  linkUp = true
+  Stubs.releaseCard()
+end
+
+-- A theme changes the table it handed over and raises before the next tree stands: the place and the press stay the shown ones.
+do
+  local w = connected("system/urban")
+  local got, broken = {}, false
+  local button = { type = "button", name = "wide", x = 100, y = 100, w = 20, h = 20, press = function() got[#got + 1] = "first" end }
+  local nodes = { { type = "rectangle", x = 0, y = 0, w = W, h = H }, button }
+  w.theme = { build = function()
+    if broken then
+      button.x, button.press = 300, function() got[#got + 1] = "second" end
+      error("half way", 0)
+    end
+    return nodes
+  end }
+  w.built, w.renderKey, w._cachedFullscreenKey = false, nil, nil
+  run(w, 10)
+  broken = true
+  w.built, w.renderKey, w._cachedFullscreenKey = false, nil, nil
+  run(w, 2)
+  for _, x in ipairs({ 325, 125 }) do
+    w.refresh(w, EVT_TOUCH_FIRST, { x = x, y = 110 })
+    w.refresh(w, EVT_TOUCH_TAP, { x = x, y = 110, tapCount = 1 })
+  end
+  expect(table.concat(got, ",") == "first", "the button is the one that is shown", table.concat(got, ","))
+  button.press = nil
+  expect(pcall(button.longpress), "a held button whose press was taken away does nothing")
   Stubs.releaseCard()
 end
 

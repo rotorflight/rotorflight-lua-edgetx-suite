@@ -21,12 +21,14 @@ end
 -- The press is looked up when it is run: a theme may hand back the same table with another one.
 local function held(node)
   return function()
+    local press = node.press
+    if press == nil then return nil end
     said("held")
-    return node.press()
+    return press()
   end
 end
 
---- Readies the buttons of a tree and answers those named `wide`, for `touch`, or nil. Written for a pass that builds a
+--- Readies the buttons of a tree from node `from` on, all of them without it, and answers those named `wide` for `touch`, or nil. Written for a pass that builds a
 --- hundred nodes: two reads a node, and more only for one that has a press or children.
 function M.ready(nodes, from)
   local wide = nil
@@ -38,8 +40,9 @@ function M.ready(nodes, from)
         if node.longpress == nil then node.longpress = held(node) end
         if node.name == "wide" and type(node.x) == "number" and type(node.y) == "number" and type(node.w) == "number"
           and type(node.h) == "number" and node.pos == nil and node.size == nil and node.visible == nil then
+          -- As it stands in this build: a theme may change the same table for the next one.
           wide = wide or {}
-          wide[#wide + 1] = node
+          wide[#wide + 1] = { x = node.x, y = node.y, w = node.w, h = node.h, press = press }
         end
       end
       if children then M.ready(children) end
