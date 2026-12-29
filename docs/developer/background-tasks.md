@@ -150,7 +150,9 @@ While the craft is disarmed the read leaves other calls to the next tick as well
 functions of the standing scene behind `refresh()` on the same instruction limit, and a stop there disables
 the widget instead of being caught: a call that has taken in an MSP answer (`Runtime.passNews()` of
 `tasks/msp/runtime.lua` tells it), one that a theme load was carried to and one that has to run the
-announcements. It is never put off twice in a row, except around two calls that are always kept free of
+announcements. So does the call of a disarm that ends a flight which went on over a lost link: the flight controller is asked
+anew who it is there. The disarm itself is taken in that call all the same, with the landing voltage (`utils.takeDisarm` in
+`widgets/dashboard/runtime.lua`), and the announcements run in it. The read is never put off twice in a row, except around two calls that are always kept free of
 it: the event task's, and the one that takes in the flight controller's id and has the model's settings
 read. A read made up for within half a second counts for the tick it was due in, so the reads behind it
 keep their times. The flight record's sampling and `carry` are decided ahead of this: the record keeps its

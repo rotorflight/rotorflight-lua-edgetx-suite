@@ -1,0 +1,1 @@
+- **Landing after a link lost in flight: the dashboard keeps out of EdgeTX's instruction limit, which could switch it off for good (`widgets/dashboard`)**

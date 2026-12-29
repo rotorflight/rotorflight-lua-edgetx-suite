@@ -3346,7 +3346,8 @@ local function updateDerivedFlightState(state)
     noteEvent(state, "disarmed", 1)
     -- Capture the ending (landing) voltage as the last known live voltage, and the cell count
     -- readTelemetry took with it: in this pass, before it reached the arm flags, or up to half a
-    -- second ago where the disarm was taken between two reads (utils.takeDisarm).
+    -- second ago where the disarm was taken between two reads (utils.takeDisarm, which reads the
+    -- voltage itself where a read was due).
     if type(state.voltage) == "number" and state.voltage > 0 then
       state.lastFlightEndingVoltage = state.voltage
       local cells = tonumber(state.batteryCellCount)
@@ -4681,8 +4682,11 @@ function utils.disarmFlags()
   return roundInt(value, 0)
 end
 
--- Takes such a disarm between two telemetry reads.
-function utils.takeDisarm(state, flags)
+-- Takes such a disarm between two telemetry reads. `due`: a read was due and has stepped aside for it, so the pack's voltage,
+-- which is the landing voltage from here on, is read by itself.
+function utils.takeDisarm(state, flags, due)
+  local volts = due and Sensors.getValue("voltage") or nil
+  if type(volts) == "number" and volts > 0 then state.voltage = volts end
   state.armFlags = flags
   state.armedTaken, state.armed = true, false
   updateDerivedFlightState(state)
@@ -5488,6 +5492,8 @@ function Runtime.new(zone, options)
     local passNews = MspRuntime and MspRuntime.passNews
     local answersBefore, idBefore, answersNow, idNow, mspArmed = 0, nil, 0, nil, false
     if passNews then answersBefore, idBefore = passNews() end
+    -- The identity a flight kept over a lost link: where it ends in this call, the board is asked anew who it is.
+    local keptId = MspRuntime and type(MspRuntime.getState) == "function" and MspRuntime.getState().identityRestored == true
     tickMspRuntime(self, carry)
     if passNews then answersNow, idNow, mspArmed = passNews() end
     -- Whether this call has handed an MSP answer to whoever asked for it, and whether it was the flight controller's id.
@@ -5514,12 +5520,14 @@ function Runtime.new(zone, options)
     -- widget. So where the call already carries another large piece, the read steps aside and runs in the next one:
     --   an event task's first call (Events.passTaken: the ondisarm flight log loads its modules and writes the card);
     --   an MSP answer, taken in and worked off;
+    --   the disarm behind a flight that went on over a lost link, which has the board asked anew who it is;
     --   a theme load that has been carried off a read before, which the next call would find with a read again where
     --   the calls are half a second or more apart;
     --   the announcements, where they cannot be carried off the read: at such calls, and on the first tick after a
     --   second build.
-    -- All but the first only while the craft is disarmed and the MSP runtime reads it as that too: an arm, a disarm and
-    -- the alerts in flight are read and told as early as ever, but for the id's call below.
+    -- All but the first and that disarm only while the craft is disarmed and the MSP runtime reads it as that too: an arm, a
+    -- disarm and the alerts in flight are read and told as early as ever, but for the id's call below. That disarm is taken in
+    -- its call all the same, with the landing voltage and without the rest of the read (utils.takeDisarm).
     -- Never twice in a row, so the read is late by one call at most. Two calls are kept free of it whatever the call
     -- before did: that of the event task, once per disarm, and the one that takes in who the flight controller is,
     -- once per link. That answer follows right behind the one before it and has the model's settings read from the card. It is
@@ -5537,6 +5545,8 @@ function Runtime.new(zone, options)
       elseif not readAsideBefore and self._startLoad == true and self._themeReloadPending == true then
         -- Armed or not: a dashboard without a theme yet shows no reading.
         why = "the first theme load was carried to this call"
+      elseif not readAsideBefore and keptId and self._disarmFlags ~= nil and MspRuntime.getState().identityRestored ~= true then
+        why = "the board is asked anew behind the flight"
       elseif not readAsideBefore and not wasArmed and not mspArmed then
         if answered then
           why = "this call took in an MSP answer"
@@ -5584,7 +5594,7 @@ function Runtime.new(zone, options)
     -- the runtime has read (tickMspRuntime) is taken on the same pass, without the rest of the read, also
     -- where the link has gone since.
     if self._disarmFlags ~= nil and self.state.armed == true then
-      utils.takeDisarm(self.state, self._disarmFlags)
+      utils.takeDisarm(self.state, self._disarmFlags, not readThisPass and self._readAside ~= nil)
     end
     
     -- Update session values if available (from MSP)
