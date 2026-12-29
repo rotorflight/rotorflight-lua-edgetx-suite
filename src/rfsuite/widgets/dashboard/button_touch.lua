@@ -32,15 +32,17 @@ local function held(press)
   return run
 end
 
---- Readies the buttons of a tree from node `from` on, all of them without it, and answers those named `wide` for `touch`, or nil. Written for a pass that builds a
---- hundred nodes: three reads a node, and more only for one that has a press or children.
+--- Readies the buttons of a tree from node `from` on, all of them without it, and answers those named `wide` for `touch`,
+--- or nil. Written for a pass that builds a hundred nodes, most of them lines and labels: those take no press and no
+--- children in EdgeTX (LvglSimpleWidgetObject, lua_lvgl_widget.h), so their type is all that is read of them.
 function M.ready(nodes, from)
   local wide = nil
   for i = from or 1, #nodes do
     local node = nodes[i]
-    if node then
+    local kind = node and node.type
+    if kind and kind ~= "line" and kind ~= "label" then
       local press, own, children = node.press, node.longpress, node.children
-      if press and node.type == "button" then
+      if press and kind == "button" then
         if own == nil or made[own] then node.longpress = held(press) end
         if node.name == "wide" and type(node.x) == "number" and type(node.y) == "number" and type(node.w) == "number"
           and type(node.h) == "number" and node.pos == nil and node.size == nil and node.visible == nil then
