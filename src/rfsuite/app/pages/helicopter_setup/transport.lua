@@ -7,6 +7,8 @@ local ROOT = _G.rfsuite.paths.core .. "/tasks/msp/api/"
 local KEEP_SAMPLE = { telemetry_config = true }
 -- How often the handling of one answer is begun. A handler that is stopped each time must not hold the wizard for ever.
 local MAX_CALLS = 3
+-- Queue timeouts are seconds; a lost override reply must leave room for the next refresh.
+local OVERRIDE_TIMEOUT = 0.3
 -- A pass can be stopped between any two stores. `first` goes behind the list, so a full list is never begun again.
 local function empty(b)
   b.jobs = {}
@@ -54,8 +56,29 @@ function M.new(runtime, allowed, failed, again)
     -- The queue holds an override of this visit only after one was handed to it; clearing an empty
     -- client still logs the clear when another client's request is in flight, on every card change.
     if not self.overridesQueued then return end
+    local q = self:queue()
+    if q then
+      -- The bytes of a value the radio has not taken go first: a pass stopped inside the clear would leave them to the next request.
+      local current, common = q.currentMessage, q.common
+      if current and current.client == "helicopter-overrides" and common and common.clearTxBuf then common.clearTxBuf() end
+      q:clear("helicopter-overrides")
+    end
     self.overridesQueued = false
-    local q = self:queue(); if q then q:clear("helicopter-overrides") end
+  end
+  -- One value of a motor test. It goes past the list of jobs and waits only for what the queue holds already: a value that waits for a
+  -- slow answer to each of the jobs would come after the flight controller has let the motor go. `goes` is asked as the value leaves,
+  -- `settled` is told how it ended. Nothing repeats it, the next value takes its place.
+  function b:motorValue(data, goes, settled)
+    local q = self:queue()
+    if not q then return end
+    local api = self.apis.motor_override or self:load("motor_override")
+    self.wrote, self.overridesQueued = true, true
+    local message
+    message = { command = api.writeCommand, payload = api.buildWritePayload(data), isWrite = true, client = "helicopter-overrides",
+      ofPage = true, timeout = OVERRIDE_TIMEOUT, maxRetries = 0, sendIf = goes,
+      processReply = function() self.heardAt = getTime(); settled(message) end,
+      errorHandler = function(_, reason) settled(message, reason) end }
+    return message, q
   end
   function b:dropApi(name)
     local keep={}
@@ -178,16 +201,17 @@ function M.new(runtime, allowed, failed, again)
       payload = payload or {}, isWrite = j.write == true,
       client = j.override and "helicopter-overrides" or "helicopter-setup",
       ofPage = true,
-      -- Queue timeouts are seconds; a lost override reply must leave room for the next refresh.
       -- Not repeated unless a job asks for it: the queue matches a reply by its command alone, so a
       -- late reply to a repeated request could be taken for a later record, profile or status.
-      timeout = j.override and 0.3 or j.timeout or 2, maxRetries = j.override and 0 or j.maxRetries or 0,
-      retryOnErrorReply = j.retryOnErrorReply,
+      timeout = j.override and OVERRIDE_TIMEOUT or j.timeout or 2, maxRetries = j.override and 0 or j.maxRetries or 0,
+      retryOnErrorReply = j.retryOnErrorReply, sendIf = j.sendIf,
       -- The first word counts: the queue may call again where a pass was stopped behind it.
       processReply = function(message, buf)
+        self.heardAt = getTime() -- the flight controller answers: a motor test asks for it
         if self.generation == generation and not p.done then
           if j.api == "telemetry_config" and not j.write then p.readIdentity = api.captureReadIdentity(message, runtime) end
-          p.buf = buf
+          -- A copy: this is the transport's receive buffer, and the answer to another request can fill it before a pass handles this one.
+          p.buf = type(buf) == "table" and { table.unpack(buf) } or buf
           p.done = true
         end
       end,
