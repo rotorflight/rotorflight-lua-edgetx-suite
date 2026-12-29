@@ -84,8 +84,10 @@ one included, once the connection is ready and where the theme's `views` do not 
 `runtime.lua`; under a theme that shows [a link lost in flight](dashboard-themes.md#a-link-lost-in-flight) itself, neither these
 nor the theme's own views open during such a loss, and an open one closes: `views.readingsStale()`; [the views in detail](dashboard-themes.md#the-views-in-detail)).
 
-A theme's module is read through the theme loader when the view is first built, and built as
-`build(children, zone, state, ctx)`; its key is `renderKey(zone, state)`. Where it has
+A theme's module is read through the theme loader when the view is first built, in a pass of its own, and built in the next as
+`build(children, zone, state, ctx)`; its key is `renderKey(zone, state)`. What stood on screen stands until then. The pass that
+builds it gives the MSP queue no turn (`buildsThemeView` in `runtime.lua`): after a link lost in flight the flight controller is
+asked anew who it is from the disarm on, and its answers would come in just where a view that is open at the landing is built again. Where it has
 `sources(zone, state)`, the derived snapshot resolves that list after the theme's own sources while
 the view is on top, and stops when it is not (`viewSnapshotSources` in `runtime.lua`). RTN on a
 view of the theme's own is its `back(ctx)`, else `closeView`. A view that was on the stack and is not in the

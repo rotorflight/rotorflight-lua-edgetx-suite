@@ -9,6 +9,8 @@
 --   * a theme that draws the pages itself (bin/themes/fixtures/own-pages, `ctx.page`) gets every reading, word and verdict of them;
 --   * Deck, Grid and Urban answer the four names with their own views;
 --   * the pass that begins a flight in full screen does nothing for them, and stays within the figure written down here;
+--   * a landing with a view open, behind a link lost in flight: its files are read in one pass and it is built in another, no
+--     answer of the board is taken in there, and the old picture stands meanwhile;
 --   * the battery view names the profile in force, its cells and its capacity, and the picked pack where it belongs to it;
 --   * every text fits its place in English and German, at the three screen sizes and in each step of the look.
 --
@@ -148,7 +150,7 @@ local function has(nodes, field, value)
 end
 local function open(w, Views, view)
   Views.navigate(w, "openView:detail_" .. view)
-  run(w, 14, 0)
+  run(w, 20, 0)
   return Views.top(w) == "detail_" .. view and screen() or {}
 end
 local function close(w)
@@ -737,11 +739,100 @@ do
   both, asked = true, 0
   open(w, Views, "battery")
   _G.loadScript = plainLoad
-  expect(stops == 1 and asked == 3 and shows(screen(), "two") and Views.top(w) == "detail_battery", "own pages: a stop at the limit, and the view is built again",
+  -- The stop, a pass for the code of each page, and the two builds as above.
+  expect(stops == 1 and asked == 5 and shows(screen(), "two") and Views.top(w) == "detail_battery", "own pages: a stop at the limit, and the view is built again",
     stops .. ", " .. asked)
   expect(ctx.page("battery") == nil and #logged == 1, "own pages: not outside a view's build, with a line in the log", logged[1])
   expect(ctx.page("weather") == nil and #logged == 2, "own pages: no page of another name", logged[2])
   Views.bind = bind
+end
+
+-- A theme that catches what `ctx.page` raises while the page's code is read: its view is built again all the same.
+do
+  put("catches", {
+    ["init.lua"] = [[return { name = "Catches", preflight = "w.lua", inflight = "w.lua", postflight = "w.lua", fullscreen = "theme", views = {
+      { id = "detail_battery", module = "v.lua" } } }]],
+    ["w.lua"] = 'return { build = function() return { { type = "label", x = 0, y = 0, w = 9, h = 9, text = "scene" } } end }',
+    ["v.lua"] = [[return { build = function(children, zone, state, ctx) local ok, page = pcall(ctx.page, "battery")
+      children[1] = { type = "label", x = 0, y = 0, w = 9, h = 9, text = ok and page and page.title or "no page" } end }]],
+  })
+  local w, Views = dashboard("user/catches")
+  run(w, 10, 0)
+  expect(shows(open(w, Views, "battery"), TITLE.battery) and #logged == 0, "a view that catches the wait has its page", logged[1])
+  -- One that asks for all four and catches each: one of them is read in a pass.
+  files[USER .. "catches/v.lua"] = [[return { build = function(children, zone, state, ctx) local texts = {}
+    for i, name in ipairs({ "battery", "link", "status", "telemetry" }) do local ok, page = pcall(ctx.page, name) texts[i] = ok and page and page.title or "none" end
+    children[1] = { type = "label", x = 0, y = 0, w = 9, h = 9, text = table.concat(texts, " ") } end }]]
+  w, Views = dashboard("user/catches")
+  run(w, 10, 0)
+  Views.navigate(w, "openView:detail_battery")
+  local most, reads = 0, 0
+  for _ = 1, 20 do
+    loaded = {}
+    run(w, 1, 0)
+    local n = count("theme_views/detail.lua")
+    most, reads = math.max(most, n), reads + n
+  end
+  expect(reads == 4 and most == 1, "a view that asks for all four pages reads one in a pass", reads .. ", at most " .. most)
+  expect(shows(screen(), table.concat({ TITLE.battery, TITLE.link, TITLE.status, TITLE.telemetry }, " ")), "and is built with all of them")
+end
+
+-- A landing with a view open, behind a link lost in flight. The board is asked anew who it is from the disarm on, so its
+-- answers come in while the phase changes and the theme's views are made again. FIGURE is the dearest pass that builds one, in
+-- instructions with the stubs' own, as they were counted when this was written and some 300 to spare: 18 305, 7 074 and 8 665. Read and
+-- built in one pass, with the board's answers, they were 24 808, 14 400 and 12 386.
+for _, case in ipairs({ { "system/rfstatus", "detail_telemetry", 18600 }, { "user/own-pages", "detail_telemetry", 7400 },
+  { "system/deck", "deck_battery", 9000 } }) do
+  local theme, id, figure = table.unpack(case)
+  local w, Views = dashboard(theme)
+  local up, sent, pumps, builds = true, 0, 0, 0
+  _G.getRSSI = function() return up and 100 or 0 end
+  local value, push, build = _G.getValue, Stubs.onPush, _G.lvgl.build
+  _G.getValue = function(name) if Stubs.sensors[name] ~= nil and not up then return 0 end return value(name) end
+  _G.getSourceValue = function(name) if Stubs.sensors[name] ~= nil then return Stubs.sensors[name], up, up end end
+  Stubs.onPush = function(...) if up then sent = sent + 1 return push(...) end return true end
+  _G.lvgl.build = function(...) builds = builds + 1 return build(...) end
+  local Msp = _G.rfsuite.require("tasks/msp/runtime.lua")
+  local pump = Msp.pump
+  Msp.pump = function(...) pumps = pumps + 1 return pump(...) end
+  run(w, 10, 0)
+  Stubs.sensors["ARM"], Stubs.sensors["Gov"] = 1, 2
+  run(w, 10, 0)
+  Stubs.sensors["Gov"], Stubs.sensors["Thr%"], Stubs.sensors["Hspd"] = 4, 60, 1500
+  run(w, 30, 0)
+  up = false
+  run(w, 30, 0)
+  up = true
+  run(w, 60, 0)
+  Views.navigate(w, "openView:" .. id)
+  run(w, 14, 0)
+  expect(w.flightMode == "inflight" and Views.top(w) == id and w.built == true, "control: " .. id .. " stands in flight behind a loss", w.flightMode)
+  Stubs.sensors["ARM"], Stubs.sensors["Gov"], Stubs.sensors["Thr%"], Stubs.sensors["Hspd"] = 0, 0, 0, 0
+  local reads, made, together, pumped, dear, asked, stands = 0, 0, 0, 0, 0, sent, true
+  for _ = 1, 160 do
+    local job = w._job and w._job.kind
+    loaded, pumps, builds = {}, 0, 0
+    local tally = 0
+    debug.sethook(function() tally = tally + 1 end, "", 1)
+    run(w, 1, 0)
+    debug.sethook()
+    stands = stands and #Stubs.lvgl.trees > 0
+    if job == id then
+      local files = count("theme_views/") + count(theme == "user/own-pages" and "/own-pages/telemetry.lua" or "/deck/battview.lua")
+      if files > 0 then reads = reads + 1 end
+      if builds > 0 then
+        made, dear = made + 1, math.max(dear, tally)
+        if files > 0 then together = together + 1 end
+        if pumps > 0 then pumped = pumped + 1 end
+      end
+    end
+  end
+  expect(w.flightMode == "postflight" and Views.top(w) == id and reads >= 1 and made >= 1 and sent > asked,
+    "control: " .. id .. " is read and built again behind the landing, with the board asked anew", reads .. ", " .. made .. ", " .. sent - asked)
+  expect(together == 0, id .. " of " .. theme .. ": never read and built in one pass", together)
+  expect(pumped == 0, id .. " of " .. theme .. ": no answer of the board is taken in where it is built", pumped)
+  expect(stands, id .. " of " .. theme .. ": a picture stands all the time")
+  expect(dear > 0 and dear <= figure, id .. " of " .. theme .. ": the build stays within its figure", dear)
 end
 
 -- What is not known is a dash, on the suite's page and in the data: an arm state that was never read is not "disarmed", "ready"
