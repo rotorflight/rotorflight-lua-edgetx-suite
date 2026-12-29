@@ -465,7 +465,8 @@ neither a view, the base layer nor the dashboard's own work runs beside it:
   and an error that escapes the tool drop it the same way. Dropped like that, the tool's screen is
   cleared before anything is released: EdgeTX asks the controls on the screen for their state right
   behind the widget call, and one that raises, because its page has let go of what it reads, disables
-  the widget. The screen is then empty until the dashboard has drawn itself, a few passes later. For
+  the widget. The screen is then empty until the dashboard has drawn itself, a few passes later. Stopped
+  at the instruction limit before it has released the pages, the drop goes through both once more. For
   the same reason the tool clears the screen before it releases a page the pilot leaves (the next
   screen is built in the same call), and its closing sequence goes on to the release only once the
   closing screen has taken the page's place. Whichever way the host ends a tool

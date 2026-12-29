@@ -1,1 +1,1 @@
-- **The dashboard no longer stops with an error when it has to drop the main menu while Alignment or Model is open** (#1532)
+- **The dashboard no longer stops with an error when it has to drop the main menu while Alignment or Model is open (`widgets/dashboard/tool_host`, `ui/home`)** (#1532)

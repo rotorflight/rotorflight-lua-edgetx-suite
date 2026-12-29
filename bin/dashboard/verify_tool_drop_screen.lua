@@ -18,6 +18,8 @@
 --            dashboard is drawn again;
 --   stop     the drop itself is stopped, at one point after the other: still nothing on the screen
 --            raises, and the dashboard is drawn again;
+--   torn     the drop is stopped at every instruction up to the release of the pages: the pages are released all
+--            the same, the tool's loader is gone, and its client is off the MSP queue;
 --   left     the pass that leaves the page is stopped, at one point after the other: nothing raises,
 --            and the next screen is drawn on a later pass;
 --   closed   an orderly close keeps its closing screen until the dashboard is drawn;
@@ -298,7 +300,56 @@ local function sweep(page, what, fine, step, act, settle)
   Stubs.releaseCard()
 end
 
+-- The drop, stopped at every instruction before it has come to the pages. EdgeTX stops a call once and the rest of it
+-- runs on, so what it owes has to be done behind that very call; stopped before it has touched anything, the next one does it.
+local function tornDown(page)
+  local widget, pass, host, state = toolOn(page)
+  local clients = _G.rfsuite.require("tasks/msp/runtime.lua").getState().clients
+  local stops, bad, count, reached = 0, nil, 0, false
+  repeat
+    count = count + 1
+    local load, trees = host.loader, #Stubs.lvgl.trees
+    local real, begun, through = host.home.releasePages, false, false
+    host.home.releasePages = function() begun = true real() through = true end
+    if load == nil or _G.loadScript ~= load or clients.tool ~= true or state.activePageMenuId ~= page then
+      bad = "the tool was not whole before the drop (control)"
+      break
+    end
+    local came = false
+    pcall(function()
+      debug.sethook(function()
+        debug.sethook()
+        came, reached = true, begun
+        error("CPU limit", 0)
+      end, "", count)
+      ToolHost.abandon(widget, "stopped drop")
+      debug.sethook()
+    end)
+    debug.sethook()
+    if not came then bad = "the drop never came to its pages (control)" break end
+    if not reached then
+      stops = stops + 1
+      if widget._toolHost ~= nil then
+        if begun or #Stubs.lvgl.trees ~= trees then bad = "half dropped, and the tool still there" break end
+        ToolHost.abandon(widget, "drop again")
+      end
+      if not through or state.activePageMenuId ~= nil then bad = "the pages were not released"
+      elseif host.loader ~= nil or _G.loadScript == load then bad = "the tool's loader is still in place"
+      elseif clients.tool ~= nil then bad = "the tool is still on the MSP queue" end
+      if bad ~= nil then break end
+      local ok, detail = drawnAgain(widget, pass)
+      if not ok then bad = detail break end
+      host, state, bad = reopened(widget, pass, page)
+    end
+  until reached or bad ~= nil
+  check(stops > 15 and bad == nil, page .. ": torn -- a drop stopped before the pages still lets everything go",
+    bad and (bad .. ", stopped after " .. count) or (stops .. " stops"))
+  Stubs.releaseCard()
+end
+
 for _, page in ipairs(PAGES) do
+  tornDown(page)
+
   sweep(page, "stop -- a stopped drop leaves nothing that raises", 150, 97, function(_, _, widget, count)
     return stoppedAt(count, function() ToolHost.abandon(widget, "stopped drop") end)
   end, function(widget, pass)
