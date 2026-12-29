@@ -1,0 +1,5 @@
+{
+  "id": "flight-start-load",
+  "name": "The start of a flight loads a theme again only where that brings something",
+  "commands": ["lua5.3 bin/dashboard/verify_flight_start_load.lua"]
+}

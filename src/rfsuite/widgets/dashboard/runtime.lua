@@ -3582,6 +3582,11 @@ local PHASE_FALLBACK = {
 local function themeStateKey(declared, flightMode)
   local key = flightMode
   if PHASE_FALLBACK[key] == nil then key = "preflight" end
+  -- One file for the ground and the flight, and the theme says that its scene may stay: nothing is loaded as the flight begins.
+  if key == "inflight" and type(declared) == "table" and declared.inflightStays == true
+      and declared.inflight == declared.preflight then
+    key = "preflight"
+  end
   while true do
     if type(declared) == "table" and type(declared[key]) == "string" and declared[key] ~= "" then
       return key
@@ -5517,6 +5522,8 @@ function Runtime.new(zone, options)
       self._showsLostLink = module ~= nil and type(module.build) == "function" and not utils.themeFellBack
     end
     self.themeStateKeys = themeStateKeys(declares)
+    -- Default stands in for a theme that did not load: the start of the flight is another try.
+    if utils.themeFellBack then self.themeStateKeys.inflight = "inflight" end
     self._themeShown = utils.themeFellBack and "system/default" or selectedTheme
     local failedBefore = utils.themeFailRepeat
     utils.themeFailRepeat = nil
@@ -6039,6 +6046,8 @@ function Runtime.new(zone, options)
       or not self.theme
       or (self._themeLoadTries or 3) < 3
       or (modeChanged and self.themeStateKeys[nextMode] ~= self.themeStateKey)
+      -- A scene whose build has raised gets its tries back as the flight begins, also where its module stays.
+      or (modeChanged and nextMode == "inflight" and next(self._jobFaults) ~= nil)
 
     -- On a reconnect the edge above has dropped the model's preferences, and until this link's UID
     -- read has an outcome there is no board to load them by. A theme resolved in that window lands
@@ -6133,6 +6142,11 @@ function Runtime.new(zone, options)
         utils.milestone("rfsuite.widget", "phase %s -> %s: armed=%s, connected=%s, ready=%s",
           tostring(self.flightMode), tostring(nextMode), tostring(self.state.armed),
           tostring(isFblConnected), tostring(self.connectionReady))
+      end
+      -- With no load at the start of the flight the levels are taken again here: the module's full power may have been read since.
+      if not wantReload and nextMode == "inflight" and nextMode ~= self.flightMode
+          and DashboardAudio and type(DashboardAudio.alertLevels) == "function" then
+        self.state.alerts = DashboardAudio.alertLevels(self.preferences and self.preferences.audio_events, self.audioState)
       end
       self.flightMode = nextMode
       -- A switch of theme is staged over two logic ticks: the theme's module on this one, its field

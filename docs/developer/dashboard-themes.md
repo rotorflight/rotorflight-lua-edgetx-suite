@@ -63,6 +63,7 @@ the widget to find the module for the phase it is in.
 | `fullscreenExit` | string | Optional, read only by `bin/themes/validate.lua`. `"longRtn"` declares that the theme binds no control that leaves fullscreen and relies on a long press on RTN. |
 | `look` | string | Optional. File name of the theme's look for [the views in detail](#the-views-in-detail). |
 | `details` | string | Optional, for a free-form theme that has views in detail of its own: what their ids start with. See [the views in detail](#the-views-in-detail). |
+| `inflightStays` | boolean | Optional. `true` promises that the one file named for `preflight` and `inflight` draws the same screen in both, so nothing is loaded when the flight begins. See [One screen for the ground and the flight](#one-screen-for-the-ground-and-the-flight). |
 | `linkLost` | boolean | Optional, for a free-form theme. `true` promises that the inflight page shows a link lost in flight itself; it then stays in place of the widget's waiting screen. See [A link lost in flight](#a-link-lost-in-flight). |
 | `views` | table | Optional, for a free-form theme. Views of the theme's own, and looks for the widget's: see [Views of a theme's own](#views-of-a-themes-own). |
 
@@ -345,10 +346,37 @@ and its readings follow on a later tick, so what its phase module and the files 
 
 A phase change that resolves to the *same* module does not reload anything, and does not rebuild
 the scene either. What counts is the phase a module is declared for, not its file: a theme that names one
-file for `preflight` and for `inflight` has it loaded again, and the scene rebuilt, when the flight begins.
+file for `preflight` and for `inflight` has it loaded again, and the scene rebuilt, when the flight begins,
+unless it says [`inflightStays`](#one-screen-for-the-ground-and-the-flight).
 That is what keeps the two optional phases free for a theme that does not
 declare them: entering `armed` on a theme without an `armed` module leaves the preflight scene
 standing rather than rebuilding it into itself.
+
+#### One screen for the ground and the flight
+
+A theme that draws the same screen on the ground and in flight names one file for both and may say so in its `init.lua`:
+
+```lua
+return {
+  name = "Mine",
+  preflight = "flight.lua",
+  inflight = "flight.lua",
+  inflightStays = true,
+  postflight = "postflight.lua",
+}
+```
+
+The module and the scene then stay as they stand when the flight begins, which saves the load in one of the dearest calls of a flight.
+It is a promise, and the theme keeps it itself:
+
+- **What changes in flight is in a function.** What `build` or the file worked out stays as it was on the ground.
+- **`sources` names the readings of both.** It is not asked again when the flight begins, and neither are the choices made for the tiles of the flight.
+- **`state.themePhase` stays `preflight`** in flight; `state.flightMode` says `inflight`.
+
+`state.alerts` is taken anew at that moment all the same, so read it from `state` each time. The word counts only where both keys name the
+same file. The start of the flight still loads where the Default theme stands in for the theme, or where a build of the scene has raised,
+as another try. A theme that looks at the state for which screen to draw does without the word. A suite that does not know it
+loads as ever. Deck, Grid and Urban say it.
 
 Two state fields carry this, and they are not the same question:
 

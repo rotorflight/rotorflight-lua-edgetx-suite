@@ -1,0 +1,122 @@
+-- What the start of a flight loads. A theme whose init.lua names one file for `preflight` and `inflight` and says
+-- `inflightStays = true` keeps its module and its scene; without the word, or with two files, the file for the flight is loaded
+-- as ever, with its own readings. The word does not take a try away: where the Default theme stands in for the theme, or a build
+-- has raised, the start of the flight loads.
+--   lua5.3 bin/dashboard/verify_flight_start_load.lua
+local Stubs = assert(loadfile("bin/accounting/stubs/edgetx.lua"))()
+local FC = assert(loadfile("bin/accounting/stubs/fc.lua"))()
+local say = print
+local USER = "/SCRIPTS/RFSUITE/user/dashboard/mine/"
+
+local failures, checks = 0, 0
+local function check(ok, label, detail)
+  checks = checks + 1
+  if ok then return end
+  failures = failures + 1
+  io.stderr:write("FAIL " .. label .. (detail ~= nil and (": " .. tostring(detail)) or "") .. "\n")
+end
+
+-- One screen for both, which names another reading in flight, as a theme does that looks at the state for what to draw.
+local ONE = [[local suite = ...
+LOADS.one = (LOADS.one or 0) + 1
+if BREAK and BREAK("one") then error("a fault", 0) end
+return {
+  sources = function(_, state) return state.flightMode == "inflight" and { "rpm" } or { "voltage" } end,
+  build = function()
+    BUILDS = BUILDS + 1
+    if RAISE and RAISE() then error("a fault", 0) end
+    return { { type = "label", x = 0, y = 0, text = "one" } }
+  end }]]
+local OTHER = 'LOADS.other = (LOADS.other or 0) + 1 return { sources = { "current" }, build = function() return { { type = "label", x = 0, y = 0, text = "other" } } end }'
+local function init(air, word)
+  return 'return { name = "Mine", preflight = "one.lua", inflight = "' .. air .. '", postflight = "other.lua", ' .. (word and "inflightStays = true" or "") .. " }"
+end
+
+--- Connected on the ground, armed, spooled up, in flight, landed. Answers what was read from the card in each part, the widget,
+--- and what the start of the flight found.
+local function fly(theme, files, before)
+  Stubs.install("."); FC.install(Stubs); Stubs.reset(); FC.reset(); Stubs.clearCard()
+  for k, v in pairs({ ["Vbat"] = 24.6, ["Curr"] = 3.2, ["Capa"] = 850, ["Bat%"] = 74, ["Cel#"] = 6, ["Hspd"] = 0, ["RQly"] = 96, ["1RSS"] = -42,
+    ["2RSS"] = -45, ["Vbec"] = 8.1, ["EscT"] = 48, ["Tmcu"] = 39, ["Thr%"] = 0, ["ARM"] = 0, ["ARMD"] = 0, ["Gov"] = 0 }) do Stubs.sensors[k] = v end
+  _G.print = function() end
+  local clock = 450
+  _G.getTime = function() return clock end
+  local file = assert(io.open("/SCRIPTS/RFSUITE/user/preferences.lua", "w"))
+  io.write(file, 'return {\n  dashboard = { theme_preflight = "' .. theme .. '", standby_intro_seen = true },\n}\n-- generation 1 \n')
+  io.close(file)
+  LOADS, BUILDS, BREAK, RAISE = {}, 0, nil, nil
+  if before then before() end
+  local read, load = {}, _G.loadScript
+  _G.loadScript = function(path, mode)
+    if string.sub(path, 1, 9) == "/WIDGETS/" then return loadfile("src/widgets/" .. string.sub(path, 10)) end
+    if string.find(path, "/dashboard/themes/", 1, true) then read[#read + 1] = string.match(path, "([^/]+)$") end
+    local own = string.sub(path, 1, #USER) == USER and string.sub(path, #USER + 1)
+    if own then return files[own] and assert(_G.load(files[own], "@" .. path)) or nil end
+    return load(path, mode)
+  end
+  local main = assert(loadScript("/WIDGETS/rfsuite/main.lua"))()
+  local outer = main.create({ x = 0, y = 0, w = 800, h = 458 }, {})
+  local w
+  local function pass(n) for _ = 1, n do clock = clock + 10; main.refresh(outer, nil, nil); w = outer.createdLater or outer end end
+  pass(300)
+  local r = { ground = w.flightMode, shownBefore = w._themeShown, faults = next(w._jobFaults) ~= nil }
+  Stubs.sensors["ARM"], Stubs.sensors["Gov"], Stubs.sensors["Hspd"], Stubs.sensors["Thr%"] = 1, 2, 900, 20
+  pass(50)
+  r.armed = w.flightMode
+  local loads, builds = LOADS.one or 0, BUILDS
+  for i = #read, 1, -1 do read[i] = nil end
+  local alerts = w.state.alerts
+  Stubs.sensors["Gov"], Stubs.sensors["Hspd"], Stubs.sensors["Thr%"] = 4, 1700, 45
+  pass(50)
+  r.mode, r.shown, r.built, r.files = w.flightMode, w._themeShown, w.built, table.concat(read, " ")
+  r.loads, r.builds, r.other, r.newAlerts = (LOADS.one or 0) - loads, BUILDS - builds, LOADS.other or 0, w.state.alerts ~= alerts
+  r.sources = table.concat(w.boxSources or {}, ",")
+  Stubs.sensors["ARM"], Stubs.sensors["Gov"], Stubs.sensors["Hspd"], Stubs.sensors["Thr%"] = 0, 0, 0, 0
+  pass(80)
+  r.landed, r.otherLanded = w.flightMode, LOADS.other or 0
+  return r
+end
+
+local function control(r, name, shown)
+  check(r.ground == "preflight" and r.armed == "armed" and r.mode == "inflight" and r.landed == "postflight", name .. ": the flight was flown (control)",
+    table.concat({ r.ground, r.armed, r.mode, r.landed }, " "))
+  check(r.shown == shown and r.built == true, name .. ": the theme's screen stands in flight", tostring(r.shown) .. " " .. tostring(r.built))
+end
+
+for _, name in ipairs({ "deck", "grid", "urban" }) do
+  local r = fly("system/" .. name, {})
+  control(r, name, "system/" .. name)
+  check(r.files == "", name .. ": nothing of the theme is read as the flight begins", r.files)
+  check(r.newAlerts, name .. ": the announcements' levels are taken again then")
+end
+
+local FILES = { ["one.lua"] = ONE, ["other.lua"] = OTHER }
+local function files(air, word) local t = { ["init.lua"] = init(air, word) }; for k, v in pairs(FILES) do t[k] = v end; return t end
+
+local r = fly("user/mine", files("one.lua", true))
+control(r, "one file, with the word", "user/mine")
+check(r.loads == 0 and r.builds == 0, "one file, with the word: neither loaded nor built again", r.loads .. " " .. r.builds)
+check(r.otherLanded == 1, "one file, with the word: the landing loads its own file", r.otherLanded)
+
+-- The way of a theme that draws its flight from the same file.
+r = fly("user/mine", files("one.lua", false))
+control(r, "one file, without the word", "user/mine")
+check(r.loads == 1 and r.builds >= 1 and r.sources == "rpm", "one file, without the word: loaded and built again, with the readings of the flight",
+  r.loads .. " " .. r.builds .. " " .. r.sources)
+
+r = fly("user/mine", files("other.lua", true))
+control(r, "two files, with the word", "user/mine")
+check(r.other == 1 and r.sources == "current", "two files, with the word: the file for the flight is loaded", r.other .. " " .. r.sources)
+
+r = fly("user/mine", files("one.lua", true), function() local n = 0; BREAK = function() n = n + 1; return n == 1 end end)
+control(r, "Default stands in on the ground", "user/mine")
+check(r.shownBefore == "system/default" and r.loads == 1, "Default stands in on the ground: the start of the flight is another try", tostring(r.shownBefore) .. " " .. r.loads)
+
+r = fly("user/mine", files("one.lua", true), function() RAISE = function() return BUILDS <= 3 end end)
+control(r, "a build that raised on the ground", "user/mine")
+check(r.faults and r.loads == 1 and r.builds >= 1, "a build that raised on the ground: the start of the flight is another try",
+  tostring(r.faults) .. " " .. r.loads .. " " .. r.builds)
+
+Stubs.releaseCard()
+say(string.format("flight start load: %d checks, %d failures", checks, failures))
+os.exit(failures == 0 and 0 or 1)

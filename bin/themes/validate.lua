@@ -992,6 +992,13 @@ elseif init.linkLost ~= nil then
   red("init.lua: linkLost = " .. tostring(init.linkLost) .. " is not true, so the widget draws its waiting screen")
 end
 
+-- One screen for the ground and the flight (`inflightStays` in init.lua): only for one file, or the word does nothing.
+if init.inflightStays ~= nil and init.inflightStays ~= true then
+  red("init.lua: inflightStays = " .. tostring(init.inflightStays) .. " is not true, so the theme is loaded when the flight begins")
+elseif init.inflightStays == true and (type(init.inflight) ~= "string" or init.inflight ~= init.preflight) then
+  red("init.lua: inflightStays = true, but preflight and inflight do not name the same file, so it does nothing")
+end
+
 -- The phase modules, and the phases each of them draws.
 local modules, order = {}, {}
 for _, phase in ipairs(PHASES) do
