@@ -414,8 +414,8 @@ neither a view, the base layer nor the dashboard's own work runs beside it:
   *Opening...* in its place and loads `ui/home.lua`, one calls
   `init({ hosted = true })` — with `landing = <menuId>` for `openTool:<menuId>`, which opens that
   page the way the pilot would reach it, through its root entry and its menu, under the menu's
-  own conditions; where a step fails, a page the pilot put in the quick menu, or opened from the rolling
-  one, closes the tool again, and any other landing leaves it open on its menu. The scene goes first because EdgeTX
+  own conditions; where a step fails, a page of `menu_targets.lua` or one opened from the rolling menu closes
+  the tool again, and a page of `TOOL_LANDINGS` asked for by `openTool:<menuId>` leaves it open on its menu. The scene goes first because EdgeTX
   calls the functions its properties are bound to after each pass, on what the pass left of its
   instruction limit, and disables the widget on a stop there, while the tool does not draw before it has
   loaded, been initialised and written its colours: a scene left standing would be charged to each of
