@@ -7101,19 +7101,12 @@ function Runtime.new(zone, options)
   -- A user of the themes it shows, for releaseUnusedThemes, from its first load on.
   local registry = liveWidgetRegistry()
   if registry then registry[widget] = true end
-  -- The radio stops create() at the same instruction limit as a refresh and does not call it again, so what can wait does. A
-  -- shipped theme waits whole: a dashboard without a theme asks for it on its logic ticks, carried off a telemetry read once
-  -- as every reload is, in the two halves of a change of theme. `false`: no folder yet, so this is one.
-  -- A theme of the pilot's own is loaded here as before, its field choices, readings and first snapshot on a later tick. The
-  -- mark keeps that second half off the first tick, which reads the telemetry (closeTicks in performBackgroundWork).
+  -- The radio stops create() at the same instruction limit as a refresh and does not call it again, so what can wait does. The
+  -- theme waits whole, a shipped one and one of the pilot's own: a dashboard without a theme asks for it on its logic ticks,
+  -- carried off a telemetry read once as every reload is, in the two halves of a change of theme. `false`: no folder yet, so
+  -- this is one.
   widget._builtSinceTick = true
-  local startTheme = themePathFor(widget, (widget.preferences and widget.preferences.dashboard) or EMPTY_DASHBOARD,
-    widget.modelPreferences or (_G.rfsuite.session and _G.rfsuite.session.modelPreferences) or nil, widget.flightMode)
-  if parseThemePath(startTheme) == "system" then
-    widget._themeFolder, widget._startLoad = false, "first"
-  else
-    reloadActiveTheme(widget, true)
-  end
+  widget._themeFolder, widget._startLoad = false, "first"
 
   -- The heartbeat mark for widget.background, claimed by the instance built last. A dashboard
   -- built again in place -- its screen's layout changed, or the widget set again in its zone --
