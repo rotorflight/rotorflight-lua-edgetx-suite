@@ -19,23 +19,25 @@ local GOVERNOR_LABELS = {
 -- The texts the box shows, each a complete build marker. An installed package carries no language
 -- bundle: the package builder writes the text in place of the marker, and it cannot follow a key
 -- that is put together at run time -- such a text reaches the screen in English in every language.
--- So no key is assembled here (bin/dashboard/verify_governor_texts.lua).
+-- So no key is assembled here (bin/dashboard/verify_governor_texts.lua). Behind the bar stands the
+-- English text, for a source tree without a language context; the builder replaces it with the rest
+-- of the marker, so an installed package does not carry it.
 local STATE_TEXT = {
-  [0] = "@i18n(widgets.governor.OFF)@",
-  [1] = "@i18n(widgets.governor.IDLE)@",
-  [2] = "@i18n(widgets.governor.SPOOLUP)@",
-  [3] = "@i18n(widgets.governor.RECOVERY)@",
-  [4] = "@i18n(widgets.governor.ACTIVE)@",
-  [5] = "@i18n(widgets.governor.THROFF)@",
-  [6] = "@i18n(widgets.governor.LOSTHS)@",
-  [7] = "@i18n(widgets.governor.AUTOROT)@",
-  [8] = "@i18n(widgets.governor.BAILOUT)@",
-  [100] = "@i18n(widgets.governor.DISABLED)@",
-  [101] = "@i18n(widgets.governor.DISARMED)@"
+  [0] = "@i18n(widgets.governor.OFF|OFF)@",
+  [1] = "@i18n(widgets.governor.IDLE|IDLE)@",
+  [2] = "@i18n(widgets.governor.SPOOLUP|SPOOLUP)@",
+  [3] = "@i18n(widgets.governor.RECOVERY|RECOVERY)@",
+  [4] = "@i18n(widgets.governor.ACTIVE|ACTIVE)@",
+  [5] = "@i18n(widgets.governor.THROFF|THR-OFF)@",
+  [6] = "@i18n(widgets.governor.LOSTHS|LOST-HS)@",
+  [7] = "@i18n(widgets.governor.AUTOROT|AUTOROT)@",
+  [8] = "@i18n(widgets.governor.BAILOUT|BAILOUT)@",
+  [100] = "@i18n(widgets.governor.DISABLED|DISABLED)@",
+  [101] = "@i18n(widgets.governor.DISARMED|DISARMED)@"
 }
-local TEXT_UNKNOWN = "@i18n(widgets.governor.UNKNOWN)@"
-local TEXT_MODE_OFF = "@i18n(widgets.governor.MODE_OFF)@"
-local TEXT_MODE_LIMIT = "@i18n(widgets.governor.MODE_LIMIT)@"
+local TEXT_UNKNOWN = "@i18n(widgets.governor.UNKNOWN|UNKNOWN)@"
+local TEXT_MODE_OFF = "@i18n(widgets.governor.MODE_OFF|Gov. Off)@"
+local TEXT_MODE_LIMIT = "@i18n(widgets.governor.MODE_LIMIT|Gov. Limit)@"
 
 -- The flight controller's governor MODES, in the order it numbers them (govMode_e: NONE,
 -- LIMIT, DIRECT, ELECTRIC, NITRO). Only the first two are named here, and only because they are
@@ -48,46 +50,47 @@ local GOV_MODE_LIMIT = 1
 
 -- Why the flight controller refuses to arm, by the bit it sets.
 local ARMING_DISABLE_TEXT = {
-  [0] = "@i18n(app.modules.fblstatus.arming_disable_flag_0)@",
-  [1] = "@i18n(app.modules.fblstatus.arming_disable_flag_1)@",
-  [2] = "@i18n(app.modules.fblstatus.arming_disable_flag_2)@",
-  [3] = "@i18n(app.modules.fblstatus.arming_disable_flag_3)@",
-  [4] = "@i18n(app.modules.fblstatus.arming_disable_flag_4)@",
-  [5] = "@i18n(app.modules.fblstatus.arming_disable_flag_5)@",
-  [6] = "@i18n(app.modules.fblstatus.arming_disable_flag_6)@",
-  [7] = "@i18n(app.modules.fblstatus.arming_disable_flag_7)@",
-  [8] = "@i18n(app.modules.fblstatus.arming_disable_flag_8)@",
-  [9] = "@i18n(app.modules.fblstatus.arming_disable_flag_9)@",
-  [10] = "@i18n(app.modules.fblstatus.arming_disable_flag_10)@",
-  [11] = "@i18n(app.modules.fblstatus.arming_disable_flag_11)@",
-  [12] = "@i18n(app.modules.fblstatus.arming_disable_flag_12)@",
-  [13] = "@i18n(app.modules.fblstatus.arming_disable_flag_13)@",
-  [14] = "@i18n(app.modules.fblstatus.arming_disable_flag_14)@",
-  [15] = "@i18n(app.modules.fblstatus.arming_disable_flag_15)@",
-  [16] = "@i18n(app.modules.fblstatus.arming_disable_flag_16)@",
-  [17] = "@i18n(app.modules.fblstatus.arming_disable_flag_17)@",
-  [18] = "@i18n(app.modules.fblstatus.arming_disable_flag_18)@",
-  [19] = "@i18n(app.modules.fblstatus.arming_disable_flag_19)@",
-  [20] = "@i18n(app.modules.fblstatus.arming_disable_flag_20)@",
-  [21] = "@i18n(app.modules.fblstatus.arming_disable_flag_21)@",
-  [22] = "@i18n(app.modules.fblstatus.arming_disable_flag_22)@",
-  [23] = "@i18n(app.modules.fblstatus.arming_disable_flag_23)@",
-  [24] = "@i18n(app.modules.fblstatus.arming_disable_flag_24)@",
-  [25] = "@i18n(app.modules.fblstatus.arming_disable_flag_25)@",
-  [26] = "@i18n(app.modules.fblstatus.arming_disable_flag_26)@"
+  [0] = "@i18n(app.modules.fblstatus.arming_disable_flag_0|No Gyro)@",
+  [1] = "@i18n(app.modules.fblstatus.arming_disable_flag_1|Fail Safe)@",
+  [2] = "@i18n(app.modules.fblstatus.arming_disable_flag_2|RX Fail Safe)@",
+  [3] = "@i18n(app.modules.fblstatus.arming_disable_flag_3|Bad RX Recovery)@",
+  [4] = "@i18n(app.modules.fblstatus.arming_disable_flag_4|Box Fail Safe)@",
+  [5] = "@i18n(app.modules.fblstatus.arming_disable_flag_5|Governor)@",
+  [6] = "@i18n(app.modules.fblstatus.arming_disable_flag_6|RPM Signal)@",
+  [7] = "@i18n(app.modules.fblstatus.arming_disable_flag_7|Throttle)@",
+  [8] = "@i18n(app.modules.fblstatus.arming_disable_flag_8|Angle)@",
+  [9] = "@i18n(app.modules.fblstatus.arming_disable_flag_9|Boot Grace Time)@",
+  [10] = "@i18n(app.modules.fblstatus.arming_disable_flag_10|No Pre Arm)@",
+  [11] = "@i18n(app.modules.fblstatus.arming_disable_flag_11|Load)@",
+  [12] = "@i18n(app.modules.fblstatus.arming_disable_flag_12|Calibrating)@",
+  [13] = "@i18n(app.modules.fblstatus.arming_disable_flag_13|CLI)@",
+  [14] = "@i18n(app.modules.fblstatus.arming_disable_flag_14|CMS Menu)@",
+  [15] = "@i18n(app.modules.fblstatus.arming_disable_flag_15|BST)@",
+  [16] = "@i18n(app.modules.fblstatus.arming_disable_flag_16|MSP)@",
+  [17] = "@i18n(app.modules.fblstatus.arming_disable_flag_17|Paralyze)@",
+  [18] = "@i18n(app.modules.fblstatus.arming_disable_flag_18|GPS)@",
+  [19] = "@i18n(app.modules.fblstatus.arming_disable_flag_19|Resc)@",
+  [20] = "@i18n(app.modules.fblstatus.arming_disable_flag_20|RPM Filter)@",
+  [21] = "@i18n(app.modules.fblstatus.arming_disable_flag_21|Reboot Required)@",
+  [22] = "@i18n(app.modules.fblstatus.arming_disable_flag_22|DSHOT Bitbang)@",
+  [23] = "@i18n(app.modules.fblstatus.arming_disable_flag_23|Acc Calibration)@",
+  [24] = "@i18n(app.modules.fblstatus.arming_disable_flag_24|Motor Protocol)@",
+  [25] = "@i18n(app.modules.fblstatus.arming_disable_flag_25|Override)@",
+  [26] = "@i18n(app.modules.fblstatus.arming_disable_flag_26|Arm Switch)@"
 }
 
 -- The marker resolved. On an installed package it already is the text and is handed back as it
--- stands; from a source tree the widget's own language context resolves it.
+-- stands; from a source tree the widget's own language context looks the key up, and where that did
+-- not load or does not have the key, the marker's own English is shown.
 local function shown(state, text)
   if string.sub(text, 1, 6) ~= "@i18n(" then return text end
+  local key, english = string.match(text, "^@i18n%(([^|]+)|(.+)%)@$")
   local i18n = state and state.i18n
-  if type(i18n) == "table" and type(i18n.resolve) == "function" then
-    local ok, resolved = pcall(i18n.resolve, text)
-    if ok and type(resolved) == "string" and resolved ~= "" then return resolved end
+  if type(i18n) == "table" and type(i18n.t) == "function" then
+    local ok, translated = pcall(i18n.t, key, english)
+    if ok and type(translated) == "string" and translated ~= "" then return translated end
   end
-  -- A source tree whose language context did not load: the last part of the key, ACTIVE for example.
-  return string.match(text, "([%w_]+)%)@$") or text
+  return english
 end
 
 local function armingDisableFlagsToText(state)

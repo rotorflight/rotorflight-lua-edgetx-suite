@@ -15,7 +15,8 @@
 --   source    and the same text from a source tree;
 --   several   two reasons at once are both translated, in the order of their bits;
 --   beyond    a set bit no reason is known for shows nothing of its own;
---   bare      a source tree without a language context shows the state's name, never a marker;
+--   bare      a source tree without a language context, or with one that found no bundle, shows the
+--             English texts, and those are the ones of en.lua;
 --   fits      in every shipped theme with this box, on the three screen sizes and with the radio's own
 --             font widths: the whole text is drawn, no line is wider than its label or broken inside
 --             a word, and it covers neither the caption nor the edge of the box;
@@ -83,9 +84,10 @@ local BUNDLES = {
 }
 local SOURCE = readFile(ROOT .. "/src/rfsuite/widgets/dashboard/objects/text/governor.lua")
 
--- What the package builder does to a marker without a fallback of its own.
+-- What the package builder does to a marker: the bundle's text in place of all of it, the English
+-- behind the bar included.
 local function packaged(bundle)
-  return (string.gsub(SOURCE, "@i18n%(([^)|]+)%)@", function(key)
+  return (string.gsub(SOURCE, "@i18n%(([^)|]+)|?[^)]*%)@", function(key)
     return lookup(bundle, key) or lookup(BUNDLES.en, key)
   end))
 end
@@ -314,7 +316,27 @@ do
   LCD_W, LCD_H, lcd.sizeText = savedW, savedH, savedSize
 end
 
-check(shown(assert(load(SOURCE, "=governor.lua"))(), nil, armedIn(4)) == "ACTIVE", "bare: no language context")
+-- A source tree whose language did not load: no context at all, and the suite's own without a bundle.
+do
+  local savedLoad = _G.loadScript
+  _G.loadScript = function() return nil end
+  local empty = assert(loadfile(ROOT .. "/src/rfsuite/i18n/init.lua"))().new("de")
+  _G.loadScript = savedLoad
+  check(empty.t("widgets.governor.ACTIVE") == "widgets.governor.ACTIVE", "bare: the context found no bundle")
+  local module = assert(load(SOURCE, "=governor.lua"))()
+  for _, case in ipairs({ { "no context", nil }, { "no bundle", empty } }) do
+    local function expect(state, key)
+      local got, want = shown(module, case[2], state), lookup(BUNDLES.en, key)
+      check(got == want, "bare: " .. case[1] .. " " .. key, string.format("shows %s, expected %s", tostring(got), tostring(want)))
+    end
+    for _, state in ipairs(STATES) do expect(state[2], "widgets.governor." .. state[1]) end
+    for bit = 0, 26 do expect(blockedBy(1 << bit), REASON .. bit) end
+  end
+  -- An installed package carries none of it: no marker is left, and no English beside the German.
+  local german = packaged(BUNDLES.de)
+  check(not string.find(german, "@i18n%(%w"), "packaged: no marker is left")
+  check(not string.find(german, "Bad RX Recovery", 1, true), "packaged: the English text went with its marker")
+end
 
 print(string.format("%d checks, %d failed", checks, failures))
 Stubs.releaseCard()

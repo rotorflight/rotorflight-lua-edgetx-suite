@@ -92,8 +92,8 @@ local function lookup(root, key)
   return node
 end
 
--- The package builder's replacement of `@i18n(key)@` and `@i18n(key):upper()@`, with its alias for
--- the governor's throttle-off marker, the locale's bundle first and English second.
+-- The package builder's replacement of `@i18n(key)@`, `@i18n(key|English)@` and `@i18n(key):upper()@`,
+-- with its alias for the governor's throttle-off marker, the locale's bundle first and English second.
 local ALIASES = { ["widgets.governor.THR-OFF"] = "widgets.governor.THROFF" }
 local function packagerResolve(text, b)
   local function word(key)
@@ -106,7 +106,7 @@ local function packagerResolve(text, b)
     local w = word(key)
     return w and string.upper(w) or nil
   end)
-  text = string.gsub(text, "@i18n%(([^)]+)%)@", function(key) return word(key) end)
+  text = string.gsub(text, "@i18n%(([^)|]+)|?[^)]*%)@", function(key) return word(key) end)
   return text
 end
 
@@ -468,6 +468,8 @@ for _, world in ipairs(WORLDS) do
   onWhite("lostsignalcolor red", { lostsignalcolor = "red" }, colour("red"))
   onWhite("activecolor white", { activecolor = WHITE }, OWN_COLOURS.textcolor, armedIn(4), shownWord(world, "ACTIVE"))
   onWhite("warningcolor white", { warningcolor = WHITE }, OWN_COLOURS.textcolor, armedIn(3), shownWord(world, "RECOVERY"))
+  onWhite("warningcolor white, not armed", { warningcolor = WHITE }, OWN_COLOURS.textcolor,
+    { armFlags = 0, armed = false, governor = 0, governorMode = 3 }, shownWord(world, "DISARMED"))
   lost("bgcolor false, lostsignalcolor white", { lostsignalcolor = WHITE, bgcolor = false }, WHITE)
   lost("a word that is no colour as the background", { lostsignalcolor = "white", bgcolor = "nocolour" }, colour("white"))
   -- The same box while it stands: the signal is lost and comes back.
