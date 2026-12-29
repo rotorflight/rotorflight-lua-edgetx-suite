@@ -1236,13 +1236,13 @@ a box's `min`, `max` or threshold limit reads it from.
 Where the configuration sets no voltage bounds of its own, the widget fills in `v_min` and `v_max`
 from the pack's cell count and the flight controller's minimum and maximum cell voltage, and fills
 them in again whenever the bounds it holds are still the unset defaults, no longer fit the cell
-count, or were filled in for a different cell count. A move of those bounds rebuilds the scene, and
+count, or were filled in for a different cell count or from other cell voltages than the flight controller has now. A move of those bounds rebuilds the scene, and
 the render key is computed again in the pass that moves them, so the scene is queued under the key
 for the new bounds.
 
 **`v_min` need not be the flight controller's limit.** Where the settings have not been read yet, it is filled in from 3.3 V for each
-cell, and a value that was filled in is kept as long as the cell count stays, also when the settings then say another voltage. A theme that
-needs the limit itself takes `state.battery_config.vbatmincellvoltage / 100`, in volts for one cell, once `state.battery_config` is there,
+cell, and where the pilot has set a range for the theme it is that one. A theme that needs the limit itself takes
+`state.battery_config.vbatmincellvoltage / 100`, in volts for one cell, once `state.battery_config` is there,
 or on a page of its own the verdict of [`ctx.page("battery")`](#a-theme-that-draws-the-pages-itself).
 
 The ESC current limit the model has on file, `state.escCurrentLimit` (nil without one), is part

@@ -9,6 +9,7 @@
 -- The accounting stubs supply EdgeTX, telemetry, the flight controller and a temporary SD
 -- card. Runtime.new(...):reload(false) and its cell-count/bounds calculation are real;
 -- these are controlled missing-count states, not a hardware or timing measurement.
+-- The last part moves the cell limits under bounds that stand.
 -- Exit status: 0 green, 1 failed expectations, 2 invalid arguments.
 
 local ROOT = "."
@@ -87,6 +88,70 @@ for _, case in ipairs(cases) do
       tostring(case[5]), case[6], case[7]))
   end
 end
+-- The function the widget calls on every pass, reached through the load that calls it as well.
+local function inner(fn, name)
+  for n = 1, 60 do
+    local upvalue, value = debug.getupvalue(fn, n)
+    if upvalue == nil then return nil end
+    if upvalue == name then return value end
+  end
+end
+
+-- The limits move under bounds that stand: read after them, changed by the pilot, gone for a moment, and back.
+local steps = {
+  { "no settings yet", nil, 19.8, 25.2 },
+  { "the settings are read", { vbatmincellvoltage = 350, vbatmaxcellvoltage = 430 }, 21.0, 25.8 },
+  { "the lower limit alone is changed", { vbatmincellvoltage = 340, vbatmaxcellvoltage = 430 }, 20.4, 25.8 },
+  { "the upper limit alone is changed", { vbatmincellvoltage = 340, vbatmaxcellvoltage = 435 }, 20.4, 26.1 },
+  { "the settings are gone for a moment", nil, 20.4, 26.1 },
+  { "and come back as they were", { vbatmincellvoltage = 340, vbatmaxcellvoltage = 435 }, 20.4, 26.1 },
+  { "limits that give the unset pair", { vbatmincellvoltage = 300, vbatmaxcellvoltage = 420 }, 18.0, 25.2 },
+  { "which stays while the settings are gone", nil, 18.0, 25.2 },
+  { "and other ones after it", { vbatmincellvoltage = 330, vbatmaxcellvoltage = 420 }, 19.8, 25.2 },
+}
+do
+  Stubs.install(ROOT)
+  FC.install(Stubs)
+  Stubs.reset()
+  FC.reset()
+  local widget = assert(loadfile(runtimePath))().new({ x = 0, y = 0, w = 800, h = 480 }, {})
+  widget.state.voltage, widget.state.batteryCellCount = 24, 6
+  widget:reload(false)
+  local load = inner(widget.reload, "reloadActiveTheme") or widget.reload
+  local update = assert(inner(load, "updateVoltageThemeConfig"), "the runtime has no updateVoltageThemeConfig")
+  for _, step in ipairs(steps) do
+    _G.rfsuite.session.batteryConfig = step[2]
+    update(widget)
+    local config = widget.state.themeConfig
+    local correct = near(config.v_min, step[3]) and near(config.v_max, step[4])
+    -- A pass in which nothing has moved keeps the very table.
+    update(widget)
+    correct = correct and widget.state.themeConfig == config
+    if not correct then failures = failures + 1 end
+    if verbose or not correct then
+      print(string.format("%s: %s: bounds=%s..%s (expected %.1f..%.1f)", correct and "PASS" or "FAIL", step[1],
+        tostring(config.v_min), tostring(config.v_max), step[3], step[4]))
+    end
+  end
+end
+-- The pair of the defaults, made from 3.0 / 4.2 V: with the count and the pack gone it is not waited for a second time.
+do
+  Stubs.install(ROOT)
+  FC.install(Stubs)
+  Stubs.reset()
+  FC.reset()
+  local widget = assert(loadfile(runtimePath))().new({ x = 0, y = 0, w = 800, h = 480 }, {})
+  _G.rfsuite.session.batteryConfig = { vbatmincellvoltage = 300, vbatmaxcellvoltage = 420 }
+  widget.state.voltage, widget.state.batteryCellCount = 24, 6
+  widget:reload(false)
+  local update = assert(inner(inner(widget.reload, "reloadActiveTheme") or widget.reload, "updateVoltageThemeConfig"))
+  _G.rfsuite.session.batteryConfig, widget.state.voltage, widget.state.batteryCellCount = nil, 0, 0
+  update(widget)
+  if widget._voltageBoundsPending or not near(widget.state.themeConfig.v_min, 18) then
+    failures = failures + 1
+    print("FAIL: a range that was made is waited for again: " .. tostring(widget._voltageBoundsPending))
+  end
+end
 Stubs.releaseCard()
-print(string.format("%d cases, %d failures", #cases, failures))
+print(string.format("%d cases, %d failures", #cases + #steps + 1, failures))
 os.exit(failures == 0 and 0 or 1)
