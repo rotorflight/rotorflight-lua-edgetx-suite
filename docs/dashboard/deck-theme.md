@@ -117,8 +117,8 @@ changes.
 | Look | Colour scheme | *Light* (default) or *Dark*. |
 | Look | Arm state colours | *Amber and grey* (default): armed amber, disarmed in the label colour. *Green and red*: armed green, disarmed red. |
 | Look | Frames on tap areas | *On* (default) shows the radio's own frame around every place on the full screen that takes a press; *Off* covers it. |
-| Look | Battery yellow at | The fuel percentage at and below which the battery strip and the battery card turn yellow, 0 % to 100 %, default 20 %. |
-| Look | Battery red at | The fuel percentage at and below which they turn red, 0 % to 100 %, default 0 %. It cannot be set above *Battery yellow at*. |
+| Look | Battery yellow at | The fuel percentage at and below which the battery strip and the battery card turn yellow: *As in the suite* (default) follows [*Settings* → *Dashboard* → *Theme*](../pages/settings/dashboard/theme.md#battery), or 0 % to 100 % for this theme alone. |
+| Look | Battery red at | The fuel percentage at and below which they turn red: *As in the suite* (default), or 0 % to 100 %, not above the yellow level. |
 | Cards | Left card 1, Left card 2, Left card 3 | What the three cards of the left column show, top to bottom: *Model image* (first card only), *Arm state*, *Governor*, *Battery*, *Flight time*, *Total time*, a reading, or nothing. Defaults: model image, arm state, governor. |
 | Cards | Big card | What the big card shows, from the same list without the model image. Default: headspeed. |
 | Value Cards | Value card 1 … Value card 4 | The reading each column shows: everything Urban's value rows offer (see the [Urban page](urban-theme.md#settings)), or nothing. Defaults: current, cell voltage, BEC voltage, ESC temperature. ESC load is offered and not a default: it reads `-` on a model whose controller limit is not known. |

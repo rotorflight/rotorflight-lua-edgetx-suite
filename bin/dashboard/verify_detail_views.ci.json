@@ -1,0 +1,8 @@
+{
+  "id": "detail-views",
+  "name": "Battery, link, status and telemetry view for every theme",
+  "commands": [
+    "lua5.3 bin/dashboard/verify_detail_views.lua"
+  ],
+  "step": "Check the views in detail with themes that bring none"
+}

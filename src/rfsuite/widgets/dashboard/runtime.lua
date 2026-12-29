@@ -1790,7 +1790,7 @@ end
 --- Draw the fullscreen view the job is named after: the quick menu, the battery picker, or a
 --- view the theme registered.
 ---
---- The view's module is loaded here, on the job pass, and kept on this widget's registry entry,
+--- The view's module is loaded here, on a job pass of its own, and kept on this widget's registry entry,
 --- which is where the state pass reads a view's own render key from. A theme's module -- a view
 --- of its own, or the look of the menu or the picker -- is built like the rest of the theme,
 --- `build(children, zone, state, ctx)`. What the picker offers and what its presses do stay the
@@ -1801,6 +1801,10 @@ local function viewJobStep(self)
   local Views = viewsModule()
   local entry = Views and Views.find(self, self._job.kind) or nil
   if entry == nil then return true end
+  -- A theme's view is read in one pass and built in a later one. Together they came close to the instruction limit, and past it
+  -- where the board was heard in the same pass: after a link lost in flight a whole connect runs through the landing, which
+  -- builds an open view again. A stop in a function of the new tree is no stop of this pass: EdgeTX switches the widget off.
+  if entry.load ~= nil and entry.loaded == nil then return Views.load(self, entry) == nil end
   local view = Views.load(self, entry)
   if view == nil then return true end
   local children = {}
@@ -1811,9 +1815,14 @@ local function viewJobStep(self)
     -- raising out of the step: the dispatcher would clear the job and the next pass queue the
     -- same failing build again. A replaced look is built from the core module at once; a view of
     -- the theme's own has been closed, and the next pass builds what lies under it.
+    -- The pages it draws from (`ctx.page`) are named anew by each build, and by a build alone.
+    entry.pages, entry.again, self._viewBuilding = nil, nil, entry
     local ok, err = pcall(view.build, children, self.zone, self.state, viewCtx(self))
+    self._viewBuilding = nil
+    if not ok and isCpuLimitError(err) then error(err, 0) end
+    -- It asked for a page whose code was read just now (detailPage).
+    if entry.again then return false end
     if not ok then
-      if isCpuLimitError(err) then error(err, 0) end
       Views.fail(self, entry, "did not build: " .. tostring(err))
       if entry.theme then return true end
       view = Views.load(self, entry)
@@ -1841,9 +1850,18 @@ local function viewJobStep(self)
   return true
 end
 
+-- Whether this job pass builds a theme's view whose file is in memory. Such a build has the pass to itself: the queue's turn
+-- waits for the next one, since an answer of the board can cost thousands of instructions to take in.
+local function buildsThemeView(self)
+  if self._job.step ~= viewJobStep then return false end
+  local Views = viewsModule()
+  local entry = Views and Views.find(self, self._job.kind) or nil
+  return entry ~= nil and entry.load ~= nil and entry.loaded ~= nil
+end
+
 -- What the derived snapshot resolves while a fullscreen view stands whose module names readings of
 -- its own: the theme's sources (`self.boxSources`, collected at the theme load) followed by the
--- view's `sources(zone, state)`, without duplicates. Nil where no such view is on top, and the
+-- view's `sources(zone, state)` and those of the pages it draws from (`ctx.page`), without duplicates. Nil where no such view is on top, and the
 -- snapshot then resolves the theme's sources alone -- so a reading only a view shows is read only
 -- while that view is open.
 --
@@ -1856,17 +1874,20 @@ local function viewSnapshotSources(self, Views, viewId)
   if viewId == nil then return nil end
   local entry = Views.find(self, viewId)
   local view = entry and entry.loaded or nil
-  if view == nil or type(view.sources) ~= "function" then return nil end
-  local base = self.boxSources or {}
+  local pages = entry and entry.pages or nil
+  if view == nil or (pages == nil and type(view.sources) ~= "function") then return nil end
+  local base, count = self.boxSources or {}, pages and #pages or 0
   local memo = self._viewSourcesMemo
-  if memo ~= nil and memo.view == view and memo.base == base then return memo.list end
+  if memo ~= nil and memo.view == view and memo.base == base and memo.pages == pages then return memo.list end
   local list, seen = {}, {}
   for i = 1, #base do
     list[i] = base[i]
     seen[base[i]] = true
   end
-  local ok, declared = pcall(view.sources, self.zone, self.state)
-  if ok and type(declared) == "table" then
+  local function add(module)
+    if type(module.sources) ~= "function" then return end
+    local ok, declared = pcall(module.sources, self.zone, self.state)
+    if not ok or type(declared) ~= "table" then return end
     for i = 1, #declared do
       local src = declared[i]
       if type(src) == "string" and src ~= "" and not seen[src] then
@@ -1875,7 +1896,9 @@ local function viewSnapshotSources(self, Views, viewId)
       end
     end
   end
-  self._viewSourcesMemo = { view = view, base = base, list = list }
+  add(view)
+  for i = 1, count do add(pages[i]) end
+  self._viewSourcesMemo = { view = view, base = base, pages = pages, list = list }
   return list
 end
 
@@ -3323,7 +3346,8 @@ local function updateDerivedFlightState(state)
     noteEvent(state, "disarmed", 1)
     -- Capture the ending (landing) voltage as the last known live voltage, and the cell count
     -- readTelemetry took with it: in this pass, before it reached the arm flags, or up to half a
-    -- second ago where the disarm was taken between two reads (utils.takeDisarm).
+    -- second ago where the disarm was taken between two reads (utils.takeDisarm, which reads the
+    -- voltage itself where a read was due).
     if type(state.voltage) == "number" and state.voltage > 0 then
       state.lastFlightEndingVoltage = state.voltage
       local cells = tonumber(state.batteryCellCount)
@@ -3498,7 +3522,7 @@ end
 -- as a whole: a stop at the instruction limit in here is one in the theme's file, and leaves nothing else behind.
 -- A theme that takes nothing is run also where the card does not give that module.
 function utils.runThemeFile(chunk, folder)
-  local ThemeApi = requireModule("widgets/dashboard/theme_api.lua")
+  local ThemeApi = utils.themeApi or requireModule("widgets/dashboard/theme_api.lua")
   return chunk(ThemeApi and ThemeApi.of(folder))
 end
 
@@ -3636,6 +3660,110 @@ local function themeViewList(initTable, base, folder, place)
   return list
 end
 
+-- The views in detail every theme has, by their ids.
+local DETAIL_VIEWS = { detail_battery = "battery", detail_link = "link", detail_status = "status", detail_telemetry = "telemetry" }
+
+--- What the theme on screen says in its init.lua about the views in detail, read once for each registry as one of them is first
+--- asked for, and `load(name)`, which makes one of them, out of the theme's look (`look` in the init.lua). Nil while the init.lua
+--- cannot be read: the radio's instruction limit may have met it, and what it says is then not known; whoever asks next tries again.
+local function detailShared(self, registry)
+  if registry.details ~= nil then return registry.details end
+  local init, base, folder = loadThemeInit(self.themePath)
+  if init == nil then return nil end
+  local set, state = {}, self.state
+  local function look()
+    local file = init.look
+    if type(file) ~= "string" or file == "" then return nil end
+    local chunk, reason = loadScript(base .. folder .. "/" .. file, themeLoadMode(base))
+    local ok, answer = false, reason
+    if chunk then ok, answer = (base == SYSTEM_THEME_BASE and runWhole or pcall)(utils.runThemeFile, chunk, base .. folder .. "/") end
+    if ok and type(answer) == "function" then return answer end
+    Log.emitf("rfsuite.widget.view", "warn", "the look %s%s/%s is not used: %s", base, folder, file,
+      ok and "it answers no function" or type(answer) == "string" and answer or "it raises")
+    return nil
+  end
+  registry.details = { init = init, pages = {}, load = function(name)
+    local chunk, reason = loadScript(_G.rfsuite.paths.core .. "/widgets/dashboard/theme_views/detail.lua",
+      _G.rfsuite.loadMode or "bt")
+    local ok, view = false, reason
+    if chunk then
+      if set.look == nil then set.look = look() or false end
+      ok, view = runWhole(chunk, set, name, set.look or nil, state)
+    end
+    if ok then return view end
+    Log.emitf("rfsuite.widget.view", "error", "detail_%s did not load: %s", name, tostring(view))
+    return nil
+  end }
+  return registry.details
+end
+
+--- What the widget answers for a view its registry does not have (views.lua `find`): one of its own four views in detail
+--- (theme_views/detail.lua) as `{ id, load }`, or nil. It is asked as such a view is opened, and not where the registry is
+--- made: that pass is also the one that begins a flight, and for some themes it has little left of the instruction limit.
+---
+--- An id the theme's init.lua uses for a view of its own, wherever that one shows, stays the theme's, and with
+--- `details = "x_"` in there the theme's view `x_battery` answers for `detail_battery`.
+local function detailView(self, id, registry)
+  local name = DETAIL_VIEWS[id]
+  if name == nil or not self._fullscreenModeOf.ready then return nil end
+  local shared = detailShared(self, registry)
+  if shared == nil then return nil end
+  local init = shared.init
+  if type(init.views) == "table" then
+    for i = 1, #init.views do
+      if type(init.views[i]) == "table" and init.views[i].id == id then return nil end
+    end
+  end
+  if type(init.details) == "string" then
+    for i = 1, #registry do
+      if registry[i].id == init.details .. name and registry[i].load then return { id = id, load = registry[i].load } end
+    end
+  end
+  return { id = id, load = function() return shared.load(name) end }
+end
+
+--- `ctx.page(name)`: what one of the four views says, "battery", "link", "status" or "telemetry", as data for a theme that draws it
+--- itself (theme_views/detail.lua says what a page is), or nil with a line in the log.
+---
+--- Only for the build of a theme's own view. That view stands on the stack while it is shown and at no other time, so the
+--- readings the page needs beyond the theme's are read while it is (viewSnapshotSources), and it is built again when
+--- what the page took once has changed (views.lua `viewKey`); both ask the entry's `pages`. The scene under the views is
+--- also what a flight begins with, in a pass that has no room for this.
+local function detailPage(self, name)
+  local entry, registry = self._viewBuilding, self._viewRegistry
+  local known = type(name) == "string" and DETAIL_VIEWS["detail_" .. name] ~= nil
+  if entry == nil or registry == nil or not known then
+    Log.emitf("rfsuite.widget.view", "warn", known and "ctx.page(%s) is for the build of a theme's own view" or "ctx.page(%s): no such page",
+      tostring(name))
+    return nil
+  end
+  local shared = detailShared(self, registry)
+  -- The init.lua of the theme on screen has been read before, so this is the instruction limit: raised as what it is, and the
+  -- view is built again.
+  if shared == nil then error("CPU limit", 0) end
+  local module = shared.pages[name]
+  if module == nil then
+    -- Reading the page's code and building the view do not share a pass (viewJobStep): this build ends here, and the next
+    -- pass begins it again. The mark says so as well, where the theme's build catches what is raised: no second page is read
+    -- in this pass then, and nothing of this build is shown.
+    if not entry.again then
+      module = shared.load(name)
+      if module == nil then return nil end
+      module.prepare()
+      shared.pages[name] = module
+      entry.again = true
+    end
+    error("ctx.page: the view is built in the next pass", 0)
+  end
+  local pages = entry.pages or {}
+  entry.pages = pages
+  if not pages[name] then
+    pages[name] = module
+    pages[#pages + 1] = module
+  end
+  return module.page(self.state)
+end
+
 --- Take the fullscreen mode for the theme now loaded, and reset what belongs to the previous one.
 --
 -- init.lua is read again for its `fullscreen` key rather than kept from the load, once per theme
@@ -3644,12 +3772,14 @@ end
 --
 -- The same read takes the theme's `views`: the fullscreen view registry is made anew from the
 -- core views and those of a free-form theme -- only a module that builds its own tree can draw a
--- view -- and a view of the previous theme's that is still on the stack is taken off it.
+-- view --, and a view of the previous theme's that is still on the stack is taken off it. The views in
+-- detail come into it one by one, as they are opened (detailView).
 takeFullscreenMode = function(self)
   local holder = self._fullscreenModeOf
   if holder == nil then
     holder = setmetatable({}, WEAK_VALUES)
     self._fullscreenModeOf = holder
+    self._viewOnDemand, self._viewPage = detailView, detailPage
   end
   holder[1] = self.theme
   local initTable, base, folder = loadThemeInit(self.themePath)
@@ -4300,6 +4430,8 @@ readTelemetry = function(state, audioState)
   local armDisableFlagsValue = getSensor("armdisableflags")
   if type(armDisableFlagsValue) == "number" then
     setField("armDisableFlags", math.max(0, math.floor(armDisableFlagsValue + 0.5)))
+    -- Whether they were read at all: 0 is "nothing in the way of arming" only then.
+    state.armDisableSeen = true
   end
   setField("governor", roundInt(getSensor("governor") or state.governor, state.governor or 0))
   -- The rescue state (rotorflight-firmware flight/rescue.h, 0 = off), for lib/audio.lua. The
@@ -4550,8 +4682,11 @@ function utils.disarmFlags()
   return roundInt(value, 0)
 end
 
--- Takes such a disarm between two telemetry reads.
-function utils.takeDisarm(state, flags)
+-- Takes such a disarm between two telemetry reads. `due`: a read was due and has stepped aside for it, so the pack's voltage,
+-- which is the landing voltage from here on, is read by itself.
+function utils.takeDisarm(state, flags, due)
+  local volts = due and Sensors.getValue("voltage") or nil
+  if type(volts) == "number" and volts > 0 then state.voltage = volts end
   state.armFlags = flags
   state.armedTaken, state.armed = true, false
   updateDerivedFlightState(state)
@@ -4782,7 +4917,8 @@ function Runtime.new(zone, options)
       themeConfig = { v_min = 18.0, v_max = 25.2 },
       -- The defaults; the pilot's own come with each load of a theme (reloadActiveTheme).
       scheme = "light",
-      units = { temperature = "C", altitude = "m" }
+      units = { temperature = "C", altitude = "m" },
+      fuelLevels = { low = 30, critical = 15 }
     },
     audioState = {
       initialized = false,
@@ -5206,9 +5342,12 @@ function Runtime.new(zone, options)
       self.state.alerts = DashboardAudio.alertLevels(self.preferences and self.preferences.audio_events,
         self.audioState)
     end
-    -- The colour scheme and the units with them, for the same reason: saving either brings the next pass here.
-    local ThemeApi = requireModule("widgets/dashboard/theme_api.lua")
-    if ThemeApi then self.state.scheme, self.state.units = ThemeApi.choices(self.preferences) end
+    -- The colour scheme, the units and the battery's levels with them, for the same reason: saving one brings the next
+    -- pass here.
+    -- The module is kept once it could be read: this runs in the pass that starts the flight.
+    local ThemeApi = utils.themeApi or requireModule("widgets/dashboard/theme_api.lua")
+    utils.themeApi = ThemeApi
+    if ThemeApi then self.state.scheme, self.state.units, self.state.fuelLevels = ThemeApi.choices(self.preferences) end
     -- The phase key, and the key every other phase resolves to for this theme, are kept so that
     -- the pass below can compare MODULES rather than phase names: a phase change that resolves
     -- to the module already on screen is not a reason to tear the scene down.
@@ -5353,6 +5492,8 @@ function Runtime.new(zone, options)
     local passNews = MspRuntime and MspRuntime.passNews
     local answersBefore, idBefore, answersNow, idNow, mspArmed = 0, nil, 0, nil, false
     if passNews then answersBefore, idBefore = passNews() end
+    -- The identity a flight kept over a lost link: where it ends in this call, the board is asked anew who it is.
+    local keptId = MspRuntime and type(MspRuntime.getState) == "function" and MspRuntime.getState().identityRestored == true
     tickMspRuntime(self, carry)
     if passNews then answersNow, idNow, mspArmed = passNews() end
     -- Whether this call has handed an MSP answer to whoever asked for it, and whether it was the flight controller's id.
@@ -5379,12 +5520,14 @@ function Runtime.new(zone, options)
     -- widget. So where the call already carries another large piece, the read steps aside and runs in the next one:
     --   an event task's first call (Events.passTaken: the ondisarm flight log loads its modules and writes the card);
     --   an MSP answer, taken in and worked off;
+    --   the disarm behind a flight that went on over a lost link, which has the board asked anew who it is;
     --   a theme load that has been carried off a read before, which the next call would find with a read again where
     --   the calls are half a second or more apart;
     --   the announcements, where they cannot be carried off the read: at such calls, and on the first tick after a
     --   second build.
-    -- All but the first only while the craft is disarmed and the MSP runtime reads it as that too: an arm, a disarm and
-    -- the alerts in flight are read and told as early as ever, but for the id's call below.
+    -- All but the first and that disarm only while the craft is disarmed and the MSP runtime reads it as that too: an arm, a
+    -- disarm and the alerts in flight are read and told as early as ever, but for the id's call below. That disarm is taken in
+    -- its call all the same, with the landing voltage and without the rest of the read (utils.takeDisarm).
     -- Never twice in a row, so the read is late by one call at most. Two calls are kept free of it whatever the call
     -- before did: that of the event task, once per disarm, and the one that takes in who the flight controller is,
     -- once per link. That answer follows right behind the one before it and has the model's settings read from the card. It is
@@ -5402,6 +5545,8 @@ function Runtime.new(zone, options)
       elseif not readAsideBefore and self._startLoad == true and self._themeReloadPending == true then
         -- Armed or not: a dashboard without a theme yet shows no reading.
         why = "the first theme load was carried to this call"
+      elseif not readAsideBefore and keptId and self._disarmFlags ~= nil and MspRuntime.getState().identityRestored ~= true then
+        why = "the board is asked anew behind the flight"
       elseif not readAsideBefore and not wasArmed and not mspArmed then
         if answered then
           why = "this call took in an MSP answer"
@@ -5449,7 +5594,7 @@ function Runtime.new(zone, options)
     -- the runtime has read (tickMspRuntime) is taken on the same pass, without the rest of the read, also
     -- where the link has gone since.
     if self._disarmFlags ~= nil and self.state.armed == true then
-      utils.takeDisarm(self.state, self._disarmFlags)
+      utils.takeDisarm(self.state, self._disarmFlags, not readThisPass and self._readAside ~= nil)
     end
     
     -- Update session values if available (from MSP)
@@ -5517,6 +5662,7 @@ function Runtime.new(zone, options)
       -- a new flight controller is a new answer to that question.
       self.state.armedSeen = false
       self.state.armedTaken = false
+      self.state.armDisableSeen = false
       self.state.batteryCellCount = 0
       self.state.batteryCellSource = nil
       -- What the link sources derived for the last session. The diversity latch above all:
@@ -6030,7 +6176,8 @@ function Runtime.new(zone, options)
     -- from, so a fallback phase does not rebuild the scene it is already showing.
     self.state.themePhase = self.themeStateKey or self.flightMode
 
-    -- JOB pass: serve the link with the minimal queue quantum, then run one job step.
+    -- JOB pass: serve the link with the minimal queue quantum, then run one job step. The build of a theme's view does without
+    -- the first (buildsThemeView).
     -- pump() is the queue half of tick() and nothing else, so in-flight MSP transfers
     -- keep moving while the build occupies the pass.
     --
@@ -6072,7 +6219,7 @@ function Runtime.new(zone, options)
       -- pass.
       self._passWork = self._job.kind
 
-      if MspRuntime and type(MspRuntime.pump) == "function" then
+      if MspRuntime and type(MspRuntime.pump) == "function" and not buildsThemeView(self) then
         if type(_G) == "table" then
           _G.rfsuite = _G.rfsuite or {}
           _G.rfsuite.session = _G.rfsuite.session or {}

@@ -19,6 +19,7 @@
 --   * a `ctx.keys` entry is not one of the keys the widget answers -- `exit`, `pageDown`,
 --     `pageUp`, `mdl`, `sys`, `tele`. Only `exit` counts as a way out: MDL, SYS and TELE are
 --     not on every radio;
+--   * `ctx.page` is asked for a page there is none of, or outside the build of one of the theme's views;
 --   * a build raises, or returns something that is not a node list.
 --
 -- A tree that binds no press at all is green: the widget draws its own menu control and X over
@@ -39,6 +40,18 @@
 --     a stored switch position, as the widget reads it, and a `default` of 0 is "no switch";
 --   * `openWhen` is a function that raises on the fixture state of a phase, or costs more than
 --     CONDITION_BUDGET instructions per call on any of them.
+--
+-- What a theme says about the views in detail (`detail_battery`, `detail_link`, `detail_status` and `detail_telemetry`, which
+-- every theme can open) is checked the same way, and is red where
+--
+--   * `look` names a file that does not load or answers no function, or the function raises or answers no table, in the light
+--     or in the dark scheme;
+--   * a colour is not one `lcd.RGB` gives or has a name the views do not know, `textStep` is not -1, 0 or 1, `spacing` is not
+--     from 0.5 to 1.5, or `telemetry` is no list of one to twelve readings the suite knows;
+--   * a text or a line cannot be told from its page, or a text from the bar it stands on, or one of the four does not build in that look, or `details` names none of the theme's views;
+--   * a key in the manifest's `keys` is none the widget answers, or is bound to an action it does not know.
+--
+-- It says, without turning red, where a text of the look stands on its ground at less than 4.5 : 1, or a line at less than 3.
 --
 -- The firmware and the widget are stubbed here, in this file: a theme is only ever called with
 -- a zone, a state and a ctx, and a stub answers rather than computes. The state is a fixture of
@@ -103,7 +116,10 @@ local FONT = { [0x800] = { 24, 40 }, [0x700] = { 19, 32 }, [0x400] = { 14, 24 },
                [0] = { 8, 14 }, [0x100] = { 6, 10 }, [0x200] = { 5, 8 } }
 
 _G.lcd = {
-  RGB = function(r, g, b) return ((r // 8) << 11) | ((g // 4) << 5) | (b // 8) end,
+  RGB = function(r, g, b)
+    if g == nil then r, g, b = (r >> 16) & 0xFF, (r >> 8) & 0xFF, r & 0xFF end
+    return ((r // 8) << 11) | ((g // 4) << 5) | (b // 8)
+  end,
   sizeText = function(text, font)
     local m = FONT[(font or 0) & 0xF00] or FONT[0]
     return #tostring(text or "") * m[1], m[2]
@@ -153,7 +169,7 @@ end
 
 -- Before a theme's file is run: what the widget hands it (widgets/dashboard/theme_api.lua), the
 -- real one, for the theme as the card would hold it.
-local themeSuite, scheme, units
+local themeSuite, scheme, units, fuelLevels
 
 local loaded = {}
 _G.rfsuite = {
@@ -175,7 +191,7 @@ do
   local base = shipped and (SRC_PREFIX .. "widgets/dashboard/themes/") or USER_PREFIX
   local ThemeApi = assert(loadfile(ROOT .. "/src/rfsuite/widgets/dashboard/theme_api.lua", "t"))()
   themeSuite = ThemeApi.of(base .. folderName .. "/")
-  scheme, units = ThemeApi.choices(nil)
+  scheme, units, fuelLevels = ThemeApi.choices(nil)
 end
 
 -- ---------------------------------------------------------------------------
@@ -192,7 +208,7 @@ local function makeState(phase)
     governor = 4, profile = 1, rateProfile = 2, batteryProfile = 1, flights = 137,
     totalFlightSeconds = 48231, flightSeconds = 245, altitude = 12.5, armDisableFlags = 0,
     batteryCellCount = 6,
-    themeConfig = { v_min = 18.0, v_max = 25.2 }, scheme = scheme, units = units,
+    themeConfig = { v_min = 18.0, v_max = 25.2 }, scheme = scheme, units = units, fuelLevels = fuelLevels,
     flight = { flights = 137, armed = armed, seconds = 245, lastSeconds = 301, current = {}, last = {} },
     batteryPick = { loaded = true, pending = false, candidates = {}, dismissed = false },
   }
@@ -202,8 +218,9 @@ end
 -- The recording ctx, and the actions it accepts
 -- ---------------------------------------------------------------------------
 
-local VIEWS = { menu = true, battery_pick = true, battery_profile = true }
-local SIMPLE = { closeView = true, done = true, exitFullscreen = true, openTool = true, none = true }
+local VIEWS = { menu = true, battery_pick = true, battery_profile = true,
+  detail_battery = true, detail_link = true, detail_status = true, detail_telemetry = true }
+local SIMPLE = { closeView = true, done = true, exitFullscreen = true, openTool = true, openTuning = true, none = true }
 -- The tool pages `openTool:<menuId>` may open on (TOOL_LANDINGS in widgets/dashboard/views.lua).
 local TOOL_PAGES = { tools_flight_log_page = true }
 -- The keys `views.key` answers from `ctx.keys` (widgets/dashboard/views.lua).
@@ -224,18 +241,37 @@ local function actionProblem(after)
   return nil
 end
 
+-- The theme's look for the widget's pages, once its init.lua has been read; checked further down.
+local themeLook = nil
+
+-- The pages `ctx.page` hands out.
+local WIDGET_DETAILS = { battery = true, link = true, status = true, telemetry = true }
+
 -- The quick menu's records, as the widget hands them out: the real fullscreen_menu.lua, asked
 -- for a widget that carries the fixture state. Nothing a record does is run here -- `ctx.run`
 -- records the action that would follow it -- so no message is ever queued.
 local Menu = _G.rfsuite.require("widgets/dashboard/fullscreen_menu.lua")
 if type(Menu) ~= "table" or type(Menu.resolve) ~= "function" then Menu = nil end
 
+-- `log.view` is true while a view of the theme's own is built.
 local function newCtx(log, state)
   -- A connected widget, so the rows that write to the flight controller are drawn and checked.
   local widget = { state = state, zone = { x = 0, y = 0, w = width, h = height }, preferences = { general = {} },
     connectionReady = true }
   local ctx = { keys = {} }
   ctx.action = function(after) log.actions[#log.actions + 1] = after end
+  -- The widget's own pages as data, made by the very file the widget makes them with. Where the widget answers nil and logs a
+  -- line, this raises, so that it is said of the build.
+  ctx.page = function(name)
+    if not log.view then
+      error("ctx.page(" .. tostring(name) .. ") is for the build of one of the theme's `views`, it answers nil here", 0)
+    end
+    if type(name) ~= "string" or not WIDGET_DETAILS[name] then
+      error("ctx.page(" .. tostring(name) .. "): there are battery, link, status and telemetry", 0)
+    end
+    local make = _G.loadScript(SRC_PREFIX .. "widgets/dashboard/theme_views/detail.lua")
+    return make({}, name, themeLook, state).page(state)
+  end
   ctx.condition = function() return false end
   ctx.entries = function() return Menu and Menu.entries(widget) or {} end
   ctx.menu = function(children)
@@ -379,6 +415,13 @@ local okInit, init = pcall(initChunk)
 if not okInit or type(init) ~= "table" then
   io.stderr:write(folder .. "/init.lua does not return a table\n")
   os.exit(2)
+end
+
+if type(init.look) == "string" then
+  local chunk = loadfile(folder .. "/" .. init.look, "t")
+  local ok, look = false, nil
+  if chunk then ok, look = pcall(chunk, themeSuite) end
+  if ok and type(look) == "function" then themeLook = look end
 end
 
 print(string.format("theme %s (%s), fullscreen %dx%d", folder, tostring(init.name), width, height))
@@ -602,7 +645,9 @@ for _, view in ipairs(themeViews) do
       end
       local ctx = newCtx(log, state)
       local children = {}
+      log.view = true
       local okBuild, err = pcall(module.build, children, { x = 0, y = 0, w = width, h = height }, state, ctx)
+      log.view = nil
       if not okBuild then
         red(label .. ": build() raised: " .. tostring(err))
       else
@@ -625,6 +670,152 @@ for _, view in ipairs(themeViews) do
         end
       end
     end
+  end
+end
+
+-- ---------------------------------------------------------------------------
+-- The views in detail: the theme's look for them, and its own under their names
+-- ---------------------------------------------------------------------------
+
+local DETAILS = { "battery", "link", "status", "telemetry" }
+-- What a look may colour, and the ground its words stand on: the page, or a part of the battery under its figure.
+local ROLES = { page = true, text = "page", label = "page", line = "page", track = true, mark = "page", ok = "page", warning = "page",
+  error = "page", ink = true, empty = "ink", full = "ink", notFull = "ink", low = "ink", critical = "ink" }
+
+-- The contrast of two colours as the screen shows them, by WCAG 2.
+local function contrast(a, b)
+  local function light(c)
+    local function part(v) if v <= 0.04045 then return v / 12.92 end return ((v + 0.055) / 1.055) ^ 2.4 end
+    return 0.2126 * part(((c >> 11) & 31) / 31) + 0.7152 * part(((c >> 5) & 63) / 63) + 0.0722 * part((c & 31) / 31)
+  end
+  local x, y = light(a), light(b)
+  if x < y then x, y = y, x end
+  return (x + 0.05) / (y + 0.05)
+end
+
+-- What was raised as a text: it need not be one, and a table may raise again when it is made one.
+local function said(err)
+  return type(err) == "string" and err or "an error that is no text"
+end
+
+local function detailView(shared, name, look, state)
+  return _G.loadScript(SRC_PREFIX .. "widgets/dashboard/theme_views/detail.lua")(shared, name, look, state)
+end
+
+local function checkLook(file)
+  local label = "look (" .. tostring(file) .. ")"
+  if type(file) ~= "string" or file == "" then red("init.lua: look is not the name of a file") return end
+  local chunk, reason = loadfile(folder .. "/" .. file, "t")
+  local okLook, look = false, reason
+  if chunk then okLook, look = pcall(chunk, themeSuite) end
+  if not okLook or type(look) ~= "function" then
+    red(label .. ": " .. (okLook and "answers no function" or "does not load (" .. said(look) .. ")"))
+    return
+  end
+  local readings = {}
+  local UD = _G.loadScript(SRC_PREFIX .. "widgets/dashboard/theme_views/helpers.lua")()
+  for _, def in ipairs(_G.loadScript(SRC_PREFIX .. "widgets/dashboard/theme_views/readings.lua")(UD, function() end).SOURCES) do
+    if def.id ~= "none" then readings[def.id] = true end
+  end
+  -- What a value is, for a message: a table may raise when it is made a text.
+  local function shown(value)
+    local kind = type(value)
+    return (kind == "number" or kind == "string" or kind == "boolean") and tostring(value) or "a " .. kind
+  end
+  local told = {}
+  local function once(tell, msg)
+    if not told[msg] then told[msg] = true tell(msg) end
+  end
+  -- In both schemes and in every phase, since a view can be open in each.
+  for i = 0, 2 * #VIEW_PHASES - 1 do
+    local name, phase = i < #VIEW_PHASES and "light" or "dark", VIEW_PHASES[i % #VIEW_PHASES + 1]
+    local at, before = label .. ", " .. name .. " scheme", #findings
+    local state = makeState(phase)
+    state.scheme = name
+    local ok, answer = pcall(look, state)
+    if not ok or type(answer) ~= "table" then
+      once(red, at .. ": " .. (ok and "answers no table" or "raised: " .. said(answer)))
+    else
+      -- As the widget reads it: what a metatable would answer does not count.
+      local colors, step, spacing = rawget(answer, "colors"), rawget(answer, "textStep"), rawget(answer, "spacing")
+      local tiles = rawget(answer, "telemetry")
+      if colors ~= nil and type(colors) ~= "table" then
+        once(red, at .. ": colors is " .. shown(colors) .. ", not a table")
+        colors = nil
+      end
+      for role, value in next, colors or {} do
+        if ROLES[role] == nil then
+          once(red, at .. ": colors." .. shown(role) .. " is no colour of the views")
+        elseif math.type(value) ~= "integer" or value < 0 or value > 0xFFFF then -- the range of this file's lcd.RGB
+          once(red, at .. ": colors." .. role .. " = " .. shown(value) .. " is no colour; lcd.RGB gives one")
+        end
+      end
+      if step ~= nil and step ~= -1 and step ~= 0 and step ~= 1 then
+        once(red, at .. ": textStep = " .. shown(step) .. " is not -1, 0 or 1")
+      end
+      if spacing ~= nil and not (type(spacing) == "number" and spacing >= 0.5 and spacing <= 1.5) then
+        once(red, at .. ": spacing = " .. shown(spacing) .. " is not from 0.5 to 1.5")
+      elseif spacing ~= nil and spacing > 1 and step == 1 then
+        once(note, at .. ": with textStep = 1 the distances stay at 1")
+      end
+      if tiles ~= nil and (type(tiles) ~= "table" or rawlen(tiles) < 1 or rawlen(tiles) > 12) then
+        once(red, at .. ": telemetry is no list of one to twelve readings")
+      else
+        for k = 1, tiles and rawlen(tiles) or 0 do
+          local id = rawget(tiles, k)
+          if type(id) ~= "string" or not readings[id] then
+            once(red, at .. ": telemetry names " .. shown(id) .. ", which is no reading of the suite")
+          end
+        end
+      end
+      if #findings == before then
+        local shared = {}
+        for _, view in ipairs(DETAILS) do
+          local log, children = { actions = {}, menuBuilt = false, runs = {} }, {}
+          local okBuild, err = pcall(function()
+            detailView(shared, view, look, state).build(children, { x = 0, y = 0, w = width, h = height }, state, newCtx(log, state))
+          end)
+          if okBuild then checkPresses(at .. ", detail_" .. view, children, log)
+          else once(red, at .. ": detail_" .. view .. " did not build: " .. said(err)) end
+        end
+        -- The colours as the views draw with them, the suite's where the look names none.
+        local C = shared.UD.C
+        local drawn = { page = C.bg, track = C.track, text = C.text, label = C.label, line = C.line, mark = C.tick, ok = C.ok, warning = C.warn,
+          error = C.crit, ink = C.ink, empty = C.empty, full = C.bar_ok, notFull = C.bar_warn, low = C.bar_low, critical = C.bar_crit }
+        for _, role in ipairs({ "text", "label", "mark", "line", "ok", "warning", "error", "full", "notFull", "low", "critical", "empty",
+          "range" }) do
+          -- The range of a telemetry tile stands in the text's colour on a bar in the track's.
+          local over, ground = role, ROLES[role]
+          if role == "range" then over, ground = "text", "track" end
+          local ratio = contrast(drawn[over], drawn[ground])
+          -- The lines draw the X of the close box, a sign and no text: 3 : 1 is enough for it.
+          local words = string.format("%s: %s and %s stand at %.1f : 1", at, over, ground, ratio)
+          if ratio < 1.5 then once(red, words .. ", it cannot be seen")
+          elseif ratio < (role == "line" and 3 or 4.5) then once(note, words .. ", hard to read in the sun") end
+        end
+      end
+    end
+  end
+end
+
+if init.look ~= nil then checkLook(init.look) end
+
+if init.details ~= nil then
+  local found = 0
+  for _, name in ipairs(DETAILS) do
+    for _, view in ipairs(themeViews) do
+      if type(init.details) == "string" and view.id == init.details .. name
+        and PLACES[view.where or "fullscreen"].fullscreen then found = found + 1 end
+    end
+  end
+  if found == 0 then red("init.lua: details = " .. tostring(init.details) .. " is the start of none of the theme's views") end
+end
+
+if init.keys ~= nil then
+  for name, after in pairs(type(init.keys) == "table" and init.keys or { keys = init.keys }) do
+    if not KEY_NAMES[name] then red("init.lua: keys." .. tostring(name) .. " is not a key the widget answers") end
+    local problem = actionProblem(after)
+    if problem then red("init.lua: keys." .. tostring(name) .. ": " .. problem) end
   end
 end
 
