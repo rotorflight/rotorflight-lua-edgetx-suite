@@ -30,7 +30,7 @@
 --   arm       an arm and a disarm reach the announcements as early as a read every half second and the announcements in
 --             the call behind it allow, and where every call finds the read due in that call; so does an arm that this
 --             widget's own decoder publishes in the middle of the call, behind the MSP runtime's look at it, also
---             where that call has taken in an MSP answer;
+--             where that call has taken in an MSP answer. The arm with Default and with Deck, whose screen stays as the flight begins;
 --   flight    armed, a read that is due is never put off;
 --   landing   behind a flight that went on over a lost link the disarm has the board asked anew who it is: that call takes the
 --             disarm with the landing voltage and does not read. The read comes behind the call of the disarm's flight log, which is the next one;
@@ -91,7 +91,7 @@ local function apiFiles()
 end
 
 -- A fresh world with a dashboard in it, the link still down.
-local function newWorld(gap)
+local function newWorld(gap, theme)
   Stubs.clearCard()
   Stubs.install(ROOT)
   FC.install(Stubs)
@@ -133,7 +133,7 @@ local function newWorld(gap)
   local Runtime = assert(loadfile(ROOT .. "/src/rfsuite/widgets/dashboard/runtime.lua"))()
   local widget = Runtime.new({ x = 0, y = 0, w = 800, h = 458 }, {})
   widget.preferences = widget.preferences or {}
-  widget.preferences.dashboard = { theme_preflight = "system/default", standby_intro_seen = true }
+  widget.preferences.dashboard = { theme_preflight = theme or "system/default", standby_intro_seen = true }
   world.widget = widget
 
   local Msp = _G.rfsuite.require("tasks/msp/runtime.lua")
@@ -311,9 +311,11 @@ for _, gap in ipairs(GAPS) do
   local missed, samples, putOff = 0, 0, 0
   -- A sample is due half a second behind the last one, in the first call that finds that time over.
   local most = math.ceil(50 / gap)
-  for run = 0, 17 do
-    local place, own, beside = run // 3, run % 3 > 0, run % 3 == 2
-    local world = newWorld(gap)
+  -- Default, and Deck for the themes whose screen stays as the flight begins.
+  for run = 0, 35 do
+    local place, own, beside = run % 18 // 3, run % 3 > 0, run % 3 == 2
+    local theme = run < 18 and "system/default" or "system/deck"
+    local world = newWorld(gap, theme)
     world.up = true
     for _ = 1, 9000 // gap do step(world); if stands(world) then break end end
     for _ = 1, 2000 // gap + place do
@@ -352,6 +354,7 @@ for _, gap in ipairs(GAPS) do
     if own then worstOwn = math.max(worstOwn, took) else worstArm = math.max(worstArm, took) end
     Stubs.sensors["Gov"], Stubs.sensors["Thr%"] = 4, 40
     for _ = 1, 300 // gap + 1 do step(world) end
+    assert(world.widget.themePath == theme and world.widget.flightMode == "inflight", "no flight with " .. theme)
     local record = _G.rfsuite.session.telemetryRead
     local last, since = record and record.at, 0
     for _ = 1, 1200 // gap do
@@ -364,7 +367,8 @@ for _, gap in ipairs(GAPS) do
     Stubs.sensors["ARM"], Stubs.sensors["Gov"], Stubs.sensors["Thr%"] = 0, 0, 0
     at = world.call
     for _ = 1, 600 // gap + 6 do step(world); if world.disarmHeard then break end end
-    worstDisarm = math.max(worstDisarm, world.disarmHeard and world.disarmHeard - at or 999)
+    -- With Default only: at other places of the disarm in the read's cadence every theme takes a call more.
+    if theme == "system/default" then worstDisarm = math.max(worstDisarm, world.disarmHeard and world.disarmHeard - at or 999) end
     world.restore()
   end
   local tag = string.format("%.2f s apart", gap / 100)

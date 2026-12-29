@@ -1535,9 +1535,9 @@ end
 -- figures are sized from, the model picture, and the TX battery the pill was painted from.
 -- Without a key of its own a free-form theme is built once and never again, and a model
 -- change would leave the previous picture up. A slot change needs no term here: the
--- preference watcher reloads the theme and clears `built` itself. The phase is in the key
--- although the host reloads the theme on every mode change -- one tostring, and the key then
--- stays right on a host that stops doing so.
+-- preference watcher reloads the theme and clears `built` itself. The phase in the key is the
+-- one the file was loaded for: the start of a flight loads nothing (`inflightStays`), so the
+-- screen of the ground and of the flight have one key.
 --
 -- The battery pick's `pending` is a build-time reading for the same reason: the B-Profile
 -- label's colour is a constant of the build, so without the term the warn colour would never
