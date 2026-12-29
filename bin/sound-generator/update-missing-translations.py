@@ -22,7 +22,7 @@ def refuse_twice(pairs):
     """A key named twice in one entry, often two entries run into one: json.load would drop the first."""
     entry = dict(pairs)
     if len(entry) != len(pairs):
-        files = " and ".join(value for key, value in pairs if key == "file")
+        files = " and ".join(str(value) for key, value in pairs if key == "file")
         raise ValueError("an entry names a key twice, often two entries run into one that need braces of their own: %s"
                          % files)
     return entry
