@@ -911,7 +911,7 @@ do
   check(Prime.refreshValues(widget, instance) and Prime.isRunning(instance) and instance.profileJob == nil,
     "Read again after the gap starts the full read")
   check(instance.baseline == nil and instance.sessionProfiles == nil and instance.sessionExpired == nil
-      and instance.sessionList == nil and instance.groupWork ~= nil,
+      and instance.sessionList == nil and instance.setSource == "unread" and #instance.groups == 0,
     "the full read ends the stale session as it starts, and its parameter choice goes")
   pass(instance); pass(instance)
   local phase = instance.prime.phase
