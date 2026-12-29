@@ -90,7 +90,7 @@ local function warnPrime(fmt, ...)
   if Log and type(Log.emit) == "function" then Log.emit("rfsuite.inflight", string.format(fmt, ...), "warn") end
 end
 
---- The name every message of this module carries. The queue clears and logs by it; nothing
+-- The name every message of this module carries. The queue clears and logs by it; nothing
 -- schedules by it.
 M.CLIENT = "inflight-tuning"
 
