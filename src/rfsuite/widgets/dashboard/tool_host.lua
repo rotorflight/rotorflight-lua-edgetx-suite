@@ -354,9 +354,12 @@ local function letGo(widget, host)
   widget._job = nil
   widget.built = false
   widget.renderKey = nil
-  if host.home ~= nil and not host.closed then
-    if lvgl and type(lvgl.clear) == "function" then lvgl.clear() end
-    host.cleared = true
+  if host.home ~= nil and not host.closed and lvgl and type(lvgl.clear) == "function" then
+    -- The pages are let go whatever comes of it.
+    local ok, err = pcall(lvgl.clear)
+    if not ok then ok, err = pcall(lvgl.clear) end
+    if not ok then hostLog("the tool's screen could not be cleared: " .. tostring(err), "warn") end
+    host.cleared = ok
   end
 
   -- The pages next, while everything their onClose may touch is still in place: a page switches

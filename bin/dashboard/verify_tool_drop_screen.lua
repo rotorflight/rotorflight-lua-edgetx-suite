@@ -350,15 +350,18 @@ local function tornDown(page)
   Stubs.releaseCard()
 end
 
--- A clear that raises on its own account, each time: the page is not closed then, but the loader and the client still go.
+-- A clear that raises on its own account, each time: the page is closed and the rest let go all the same.
 do
   local widget, _, host = toolOn(PAGES[1])
-  local load, clear = host.loader, _G.lvgl.clear
+  local load, clear, closed = host.loader, _G.lvgl.clear, 0
+  local module = find(host.home.run, "getActivePageModule")()
+  local onClose = module.onClose
+  module.onClose = function(...) closed = closed + 1 return onClose(...) end
   _G.lvgl.clear = function() error("no screen", 0) end
   local ok, err = pcall(ToolHost.abandon, widget, "no screen")
   _G.lvgl.clear = clear
-  check(ok and _G.loadScript ~= load and _G.rfsuite.require("tasks/msp/runtime.lua").getState().clients.tool == nil,
-    "torn -- a clear that fails does not keep the loader and the MSP client", err)
+  check(ok and closed == 1 and _G.loadScript ~= load and _G.rfsuite.require("tasks/msp/runtime.lua").getState().clients.tool == nil,
+    "torn -- a clear that fails keeps neither the page nor the loader nor the MSP client", err or closed)
   Stubs.releaseCard()
 end
 
