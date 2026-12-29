@@ -1,1 +1,1 @@
-- **The buttons of the full-screen dashboard also answer a press held longer than 0.4 seconds; EdgeTX dropped it before (`widgets/dashboard`)**
+- **Buttons of the full-screen dashboard also answer a press held longer than 0.4 seconds, small ones a finger just beside them as well (`widgets/dashboard`)**

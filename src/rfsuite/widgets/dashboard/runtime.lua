@@ -1336,7 +1336,7 @@ local function splashJobStep(self)
     if type(Controls) == "table" and type(Controls.appendTool) == "function" then
       local colors = requireModule("lib/color_schemes.lua").colors(scheme)
       Controls.appendTool(splash, self, colors.raised, colors.text)
-      utils.holdIsPress(splash)
+      utils.readyButtons(self, splash, true)
     end
   end
   lvgl.clear()
@@ -1519,7 +1519,7 @@ local function standbyJobStep(self)
       if type(Controls) == "table" and type(Controls.appendTool) == "function" then
         local colors = requireModule("lib/color_schemes.lua").colors(utils.colorScheme(self))
         Controls.appendTool(children, self, colors.raised, colors.text)
-        utils.holdIsPress(children)
+        utils.readyButtons(self, children, true)
       end
     end
     self._treeKind, self._treeKey = nil, nil
@@ -1661,26 +1661,14 @@ local function checkNodeList(self, children)
   end
 end
 
---- Lets a button that is held do what a tap on it does. EdgeTX drops the click of a button that is held longer than 400 ms
---- and has no function of its own for that: the button takes the focus, its frame shows, and nothing happens. A button with
---- one runs that and gets no click behind it (radio/src/gui/colorlcd/libui/button.cpp, onLongPress), so nothing runs twice.
---- Asked for every tree of the full screen that carries buttons, the ones a pilot's own theme draws included; a button that
---- names a `longpress` keeps it. In-flight tuning is left out: what a held control does there is its own.
--- Written for a pass that builds a hundred nodes: two reads a node, and more only for one that has a press or children.
-function utils.holdIsPress(nodes)
-  for i = 1, #nodes do
-    local node = nodes[i]
-    if node then
-      local press, children = node.press, node.children
-      if press and node.type == "button" and node.longpress == nil then
-        node.longpress = function()
-          if Log then Log.emitf("rfsuite.widget.view", "debug", "button held, taken as a press") end
-          return press()
-        end
-      end
-      if children then utils.holdIsPress(children) end
-    end
-  end
+--- Readies the buttons of a full-screen tree for a finger (widgets/dashboard/button_touch.lua). `near`: also for one that
+--- lands beside a small button; not for the widget's own menus, which take touches themselves. In-flight tuning is left out
+--- of both: what a held control does there is its own.
+function utils.readyButtons(self, nodes, near)
+  local Touch = requireModule("widgets/dashboard/button_touch.lua")
+  self._smallButtons = nil
+  if Touch == nil then return end
+  if near then self._smallButtons = Touch.around(nodes, self.zone.w, self.zone.h) else Touch.hold(nodes) end
 end
 
 -- The log lines of a job step that raised: the error itself, and on the raise that reaches
@@ -1857,7 +1845,7 @@ local function viewJobStep(self)
   else
     view.build(children, self)
   end
-  utils.holdIsPress(children)
+  utils.readyButtons(self, children, entry.load ~= nil)
   local madeAt = timed and getTime() or nil
   lvgl.clear()
   local clearedAt = timed and getTime() or nil
@@ -1972,7 +1960,7 @@ local function fsThemeJobStep(self)
     else
       appendFullscreenControls(self, job.build.nodes)
     end
-    utils.holdIsPress(job.build.nodes)
+    utils.readyButtons(self, job.build.nodes, true)
     return sceneJobStep(self)
   end
   if job.build then return sceneJobStep(self) end
@@ -1991,7 +1979,7 @@ local function fsThemeJobStep(self)
       children = nodes
       appendFullscreenControls(self, children)
     end
-    utils.holdIsPress(children)
+    utils.readyButtons(self, children, true)
     lvgl.clear()
     lvgl.build(children)
     self.built = true
@@ -2013,7 +2001,7 @@ local function fsThemeJobStep(self)
 
   local empty = {}
   appendFullscreenControls(self, empty)
-  utils.holdIsPress(empty)
+  utils.readyButtons(self, empty, true)
   lvgl.clear()
   lvgl.build(empty)
   self.built = true
@@ -2227,7 +2215,7 @@ local function failedJobStep(self)
     if type(Controls) == "table" and type(Controls.appendTool) == "function" then
       local colors = requireModule("lib/color_schemes.lua").colors(scheme)
       Controls.appendTool(splash, self, colors.raised, colors.text)
-      utils.holdIsPress(splash)
+      utils.readyButtons(self, splash, true)
     end
   end
   releaseInflightHold(self)
@@ -6278,6 +6266,16 @@ function Runtime.new(zone, options)
     -- resumes a retained visit; feature recovery requires opening tuning from the quick menu again.
     if event ~= nil and (self._inflight ~= nil or self.inflightFullscreen == true) then
       updateInflightRelease(self)
+    end
+
+    -- A finger that came down beside a small button, and its press. As a press between two passes: this one is over then.
+    if touchState ~= nil and self._smallButtons ~= nil and self._toolHost == nil and inflightMode(self, true) == nil then
+      local press = requireModule("widgets/dashboard/button_touch.lua").touch(self._smallButtons, event, touchState)
+      if press then
+        press()
+        self._passEndAt = nowSeconds()
+        return
+      end
     end
 
     -- The suite's tool, opened from a fullscreen control, runs in place of the whole pass until

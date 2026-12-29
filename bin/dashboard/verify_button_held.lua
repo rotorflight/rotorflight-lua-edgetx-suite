@@ -7,6 +7,11 @@
 -- in its place where it has one (radio/src/gui/colorlcd/libui/window.cpp and button.cpp, v2.12.6). `finger` below does the
 -- same with a button of the tree. Checked: every button of the shipped themes, the waiting screen, the quick menu and the
 -- battery page answers a held finger, once, and as it answers a tap; a `longpress` a theme has set itself stays.
+--
+-- And a finger beside a small button (button_touch.lua). `under` finds the object at a place as LVGL does: the last one
+-- drawn there that takes a press, its children before it, and only inside it. Every third pixel of the screen is tapped,
+-- on three screens: what was a button's stays that button's, what lies beside a small one presses it, and nothing else
+-- presses anything, a card's corner included.
 local verbose = arg and arg[1] == "--verbose"
 local API_DIR = "src/rfsuite/tasks/msp/api"
 local failures, checks = 0, 0
@@ -34,6 +39,8 @@ local function run(w, n)
 end
 
 local linkUp = true
+local W, H = 800, 480
+_G.EVT_TOUCH_FIRST, _G.EVT_TOUCH_BREAK, _G.EVT_TOUCH_TAP, _G.EVT_TOUCH_SLIDE = 0x1001, 0x1002, 0x1003, 0x1004
 local function dashboard(themePath)
   Stubs.install(".")
   FC.install(Stubs)
@@ -43,8 +50,9 @@ local function dashboard(themePath)
   Stubs.clearCard()
   for k, v in pairs({ ["Vbat"] = 24.6, ["Curr"] = 3.2, ["Capa"] = 850, ["Bat%"] = 74, ["Cel#"] = 6, ["Hspd"] = 0, ["RQly"] = 96,
     ["1RSS"] = -42, ["2RSS"] = -45, ["Thr%"] = 0, ["ARM"] = 0, ["ARMD"] = 0, ["Gov"] = 0 }) do Stubs.sensors[k] = v end
+  _G.LCD_W, _G.LCD_H = W, H
   _G.getRSSI = function() return linkUp and 100 or 0 end
-  local w = _G.rfsuite.require("widgets/dashboard/runtime.lua").new({ x = 0, y = 0, w = 800, h = 480 }, {})
+  local w = _G.rfsuite.require("widgets/dashboard/runtime.lua").new({ x = 0, y = 0, w = W, h = H }, {})
   w.preferences = { general = {}, dashboard = { theme_preflight = themePath, standby_intro_seen = true } }
   return w, _G.rfsuite.require("widgets/dashboard/views.lua")
 end
@@ -119,6 +127,76 @@ for _, theme in ipairs({ "urban", "deck", "grid", "default", "rfstatus" }) do
   end
   Stubs.releaseCard()
 end
+
+local TAKES = { box = true, rectangle = true, button = true, circle = true }
+local function under(list, x, y, ox, oy, without)
+  for i = #list, 1, -1 do
+    local node = list[i]
+    if type(node) == "table" and TAKES[node.type] and not (without and node.type == "box" and node.children[1] and node.children[1].x < -1000) then
+      local w, h = node.w or 0, node.h or 0
+      if type(node.size) == "function" then w, h = node.size() end
+      local nx, ny = ox + (node.x or 0), oy + (node.y or 0)
+      if x >= nx and x < nx + w and y >= ny and y < ny + h then
+        local inner, ix, iy
+        if type(node.children) == "table" then inner, ix, iy = under(node.children, x, y, nx, ny, without) end
+        if inner then return inner, ix, iy end
+        return node, x - nx, y - ny
+      end
+    end
+  end
+end
+for _, size in ipairs({ { 480, 272 }, { 480, 320 }, { 800, 480 } }) do
+  W, H = size[1], size[2]
+  for _, theme in ipairs({ "urban", "deck", "grid", "default", "rfstatus" }) do
+    local tag = theme .. " " .. W .. "x" .. H
+    local w = connected("system/" .. theme)
+    run(w, 20)
+    local tree = Stubs.lvgl.trees[#Stubs.lvgl.trees]
+    local pressed
+    local Views = _G.rfsuite.require("widgets/dashboard/views.lua")
+    local real = Views.navigate
+    Views.navigate = function(_, after) pressed = after end
+    local small, taken, wrong, beside, far, first = {}, 0, 0, 0, 0, nil
+    for _, b in ipairs(buttons()) do if b.w <= H // 9 and b.h <= H // 9 then small[#small + 1] = b end end
+    for y = 0, H - 1, 3 do
+      for x = 0, W - 1, 3 do
+        local before = under(tree, x, y, 0, 0, true)
+        local now, rx, ry = under(tree, x, y, 0, 0)
+        pressed = nil
+        if before and before.type == "button" then
+          if now ~= before then taken = taken + 1 end
+        elseif now and now.type ~= "button" then
+          w.refresh(w, EVT_TOUCH_FIRST, { x = rx, y = ry })
+          w.refresh(w, EVT_TOUCH_BREAK, { x = 0, y = 0 })
+          if pressed ~= nil then
+            -- The nearest small button, and near enough.
+            local best, asks = 1e9, nil
+            for _, b in ipairs(small) do
+              local d = math.max(b.x - x, x - b.x - b.w, b.y - y, y - b.y - b.h, 0)
+              if d < best then best, asks = d, b end
+            end
+            local got = pressed
+            pressed = nil
+            asks.press()
+            if best > H // 12 then far = far + 1; first = first or (x .. "," .. y)
+            elseif pressed ~= got then wrong = wrong + 1; first = first or (x .. "," .. y)
+            else beside = beside + 1 end
+          end
+        end
+      end
+    end
+    Views.navigate = real
+    expect(taken == 0, tag .. ": no button loses a place to the boxes", taken)
+    expect(far == 0 and wrong == 0, tag .. ": a touch elsewhere presses nothing, one beside presses the nearest", far .. " far, " .. wrong .. " wrong, first at " .. tostring(first))
+    expect(beside > 0, tag .. ": a touch beside a small button presses it", beside)
+    if verbose then
+      for _, b in ipairs(small) do print(("     %s: small button %d,%d %dx%d"):format(tag, b.x, b.y, b.w, b.h)) end
+      print(("     %s: %d places beside, each 9 pixels"):format(tag, beside))
+    end
+    Stubs.releaseCard()
+  end
+end
+W, H = 800, 480
 
 -- The waiting screen, with the tool control.
 do

@@ -1453,11 +1453,15 @@ screen changes:
 | `ctx.status(id)` | what became of the last `ctx.run` of that entry in this visit to fullscreen: `nil`, `"busy"`, `"ok"` or `"failed"` |
 | `ctx.info(entry)` | what the entry knows about the state it acts on, read now: `{ used, total }` of the blackbox for `erase_blackbox`, `nil` for the others |
 
-### A button that is held
+### A button that is held, and a finger beside a small one
 
 EdgeTX drops the click of a button that is held longer than 400 ms, unless the button has a `longpress`. The widget
 therefore gives every `button` with a `press` in a fullscreen tree, a theme's own views included, a `longpress` that does
 what `press` does. A theme that wants something else there sets `longpress` itself, and that one stays.
+
+Around a button whose sides are at most a ninth of the screen's height the widget lays empty boxes, a twelfth of that
+height wide. A finger that lands there presses the button. They never cover another button, and nothing is drawn
+(`widgets/dashboard/button_touch.lua`).
 
 ### The theme draws, the widget acts
 
