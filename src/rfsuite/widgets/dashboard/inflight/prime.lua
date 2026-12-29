@@ -98,6 +98,7 @@ M.CLIENT = "inflight-tuning"
 -- (52) is deliberately absent: over CRSF its reply overruns the reassembly buffer, which is why
 -- their own adjustments page reads the table one slot at a time as well.
 local CMD_RX_MAP = 64
+local RX_MAP_BYTES = 8
 local CMD_ADJ_FUNCTION_IDS = 167
 local CMD_ADJ_RANGE = 156
 
@@ -946,8 +947,8 @@ end
 -- out, no reply due, no error. A flight controller with nothing configured is exactly the board
 -- this feature exists to offer a set to.
 local function startDerive(drive, prime)
-  -- A populated slot whose record is missing (a short reply, or a parse stopped at the instruction
-  -- limit) could be one that steps by itself, so a table with a gap is a failed read, not a set.
+  -- A populated slot whose record did not arrive whole could be one that steps by itself, so a table
+  -- with a gap is a failed read, not a set.
   for _, slot in ipairs(prime.slotList or {}) do
     if type(prime.records[slot]) ~= "table" then
       prime.failedIn = "slots"
@@ -999,21 +1000,9 @@ local function stepDerivation(widget, drive)
     prime.setApplied = true
     return true
   end
-  -- A widget call stopped at its instruction limit inside a slice leaves the slot it was at half
-  -- classified and the cursor past it, so that slot could be missed. The table is taken from the start.
-  local work = prime.derivation
-  if work.inSlice then
-    work = M.newDerivation(work.records, work.map, work.bankCh, work.valueCh)
-    prime.derivation = work
-    logPrime("the slot check was stopped in the middle and starts again")
-  end
-  work.inSlice = true
-  local done, derived, skipped, conflict = M.deriveStep(work, DERIVE_SLICE)
-  if not done then
-    work.inSlice = nil
-    return true
-  end
-  prime.derived = { set = derived, skipped = skipped, conflict = conflict, restSlot = work.restSlot }
+  local done, derived, skipped, conflict = M.deriveStep(prime.derivation, DERIVE_SLICE)
+  if not done then return true end
+  prime.derived = { set = derived, skipped = skipped, conflict = conflict, restSlot = prime.derivation.restSlot }
   prime.derivation = nil
   return true
 end
@@ -1141,6 +1130,13 @@ local function parseRxMap(widget, drive, prime, record)
   -- A receiver that does not answer its map is not fatal: without it AUX1 is taken to be the
   -- sixth channel, which is where every documented setup puts it. Nothing waits for this: the
   -- map is not read until the whole slot table has been.
+  -- One that answers with less than the whole map is: a missing field would read as channel 1, and a
+  -- slot on the tuning channels would pass for one on other channels.
+  if type(record.buf) ~= "table" or #record.buf < RX_MAP_BYTES then
+    prime.failedIn = "rxmap"
+    fail(drive, prime, "rx_map_short")
+    return
+  end
   prime.map = record.api.parse(record.buf)
   if prime.chainPaused then chain(widget, drive, prime) end
 end
@@ -1270,6 +1266,9 @@ function M.start(widget, drive, automatic)
   -- that table again. Leaving the old one up would show a board as matching while its own answer
   -- was still on the wire.
   drive.compare = nil
+  -- And with it goes the set: what is offered and held comes from a read that is whole, so a run that
+  -- fails, is stopped or is still under way leaves nothing of the last one standing.
+  drive:seedSet()
   -- The wait the pass gate counts belongs to the run that is starting.
   widget._primeSkips = nil
   drive.profileChanged = nil
@@ -1569,14 +1568,31 @@ function M.tick(widget, drive)
   -- check are what keep MSP away from a helicopter in the air, and they are three table reads.
   if not M.passHasRoom(widget, drive) then return end
 
+  -- A widget call stopped at its instruction limit in the work below leaves it half done: a reply
+  -- taken but not parsed, a slot passed over, a verdict dropped. Such a run cannot be finished
+  -- truthfully, so it has failed, and the retry further down reads the board again.
+  local run = drive.prime
+  if run ~= nil and run.working then
+    run.working = nil
+    if stillCurrent(drive, run) then
+      drive:seedSet()
+      run.failedIn = run.phase
+      fail(drive, run, "stopped")
+      return
+    end
+  end
+  if run ~= nil and RUNNING[run.phase] then run.working = true end
+
   -- One stored reply, parsed here rather than where it arrived, and never more than one however
   -- many the link delivered into the same pass. This is the bound the whole section above exists
   -- for; the derivation slice below is the same rule for the one piece of work no reply drives.
-  if takeReply(widget, drive) then return end
+  local spent = takeReply(widget, drive)
 
   -- The derivation is the one part of a prime that no reply drives, so it is stepped here. It
   -- comes before the auto-start gates below, which return as soon as a run has been started.
-  if stepDerivation(widget, drive) then return end
+  spent = spent or stepDerivation(widget, drive)
+  if run ~= nil then run.working = nil end
+  if spent then return end
 
   -- The connect chain owns the queue until it says otherwise. `tasksDone` is the widget's own
   -- reading of that (widgets/dashboard/runtime.lua, updateConnectionState): the onconnect runner

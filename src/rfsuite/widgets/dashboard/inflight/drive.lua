@@ -591,6 +591,10 @@ function Drive:armBank(bank)
   -- cleared in another leaves the first one armed. A pilot who changes flight mode with
   -- the tuning surface open would otherwise land back on the
   -- ground with the enable channel still parked in a band.
+  --
+  -- A bank armed in another mode is taken back there first: only one is remembered, and a mode with a
+  -- variable of its own would keep the forgotten one.
+  if (self.bankWritten or 0) ~= 0 and self.bankFm ~= nil and self.bankFm ~= fm then self:releaseBank() end
   self.bankWritten = value
   self.bankFm = fm
   writeGvar(self, settings.bank_gvar, fm, value)

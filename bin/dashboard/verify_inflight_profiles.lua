@@ -128,7 +128,7 @@ local function reply(failure)
     check(r.isWrite and #r.payload == 1, "select is a one-byte mutation")
     if (r.payload[1] & 0x80) ~= 0 then fc.rate=(r.payload[1]&0x7f)+1 else fc.pid=r.payload[1]+1 end
     r.processReply(nil,{})
-  elseif r.command == 64 then r.processReply(nil,{{}})
+  elseif r.command == 64 then r.processReply(nil,{{},0,0,0,0,0,0,0})
   elseif r.command == 167 then r.processReply(nil,{{adjustment_function_ids=idsForPrime or {2,2,1}}})
   elseif r.command == 156 then r.processReply(nil,{{adjustment_range=copy(slotsForPrime[r.payload[1]+1])}})
   elseif r.command == 101 then r.processReply(nil,{status()})

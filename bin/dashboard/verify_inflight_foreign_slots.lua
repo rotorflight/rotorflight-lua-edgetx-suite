@@ -455,6 +455,20 @@ do
     check(swapped.now() == 0, "no bank of another or an unidentified helicopter is held (" .. tostring(other) .. ")")
   end
   Prime.boardOnLink = onLink
+  -- A variable of its own in every flight mode: the bank left behind in the first mode is taken back.
+  local modes, mode = wire(board(nil)), 0
+  local perMode = {[0] = modes.now()}
+  modes.drive.radio.flightMode = function() return mode end
+  modes.drive.radio.setGlobalVariable = function(index, fm, value)
+    if index == settings.bank_gvar - 1 then perMode[fm] = value end
+    return true
+  end
+  check(perMode[0] ~= 0, "control: a bank is held in the first flight mode")
+  mode = 1
+  modes.drive.bank = 2
+  modes.drive:ensureBankArmed()
+  check(perMode[0] == 0 and (perMode[1] or 0) ~= 0, "a bank held in another flight mode leaves none behind (" .. tostring(perMode[0])
+    .. ", " .. tostring(perMode[1]) .. ")")
   local foreign = wire(board(slot({})), board(nil))
   check(foreign.held == 0, "a second read that finds a foreign slot lets the held bank go as well (variable "
     .. tostring(foreign.held) .. ")")
@@ -507,6 +521,7 @@ do
           if node.h < 22 or node.y + node.h > size[2] - 20 then fits = false end
         end
       end
+      check(holds(texts(crowded), row), at .. "the slot's line stands with every warning shown")
       check(buttons >= 4 and fits, at .. "with every warning shown the " .. buttons .. " actions still fit above the footer")
     end
   end
@@ -573,18 +588,19 @@ do
       end
       if d.prime.setApplied then break end
     end
-    return stopped, d.setSource, d.bankValues and d.bankValues[1], d.conflictSlot, d.restSlot
+    return stopped, d.setSource, d.bankValues and d.bankValues[1], d.conflictSlot, d.restSlot, d.prime.phase
   end
   for _, case in ipairs(cases) do
     local _, source, bank1, conflict, resting = derive(board(case[2]))
     local places, lost, first = 0, 0, nil
     for stopAt = 1, 60000, 41 do
-      local stopped, nowSource, nowBank1, nowConflict = derive(board(case[2]), stopAt)
+      local stopped, nowSource, nowBank1, nowConflict, _, phase = derive(board(case[2]), stopAt)
       if not stopped then break end
       places = places + 1
-      -- Refused as without the stop, or nothing offered at all.
+      -- Either the answer of the whole check, or a read that failed and offers nothing.
       local same = nowSource == source and nowBank1 == bank1 and nowConflict == conflict
-      if not same and nowSource == "board" then lost, first = lost + 1, first or stopAt end
+      local failed = nowSource == "unread" and phase == Prime.PHASE_ERROR
+      if not same and not failed then lost, first = lost + 1, first or stopAt end
     end
     check((resting or conflict) == SLOT and places > 200 and lost == 0, case[1] .. " is still found after a stop in the check ("
       .. lost .. " of " .. places .. " places lose it, first " .. tostring(first) .. ")")
@@ -605,6 +621,27 @@ do
   local short = reply(13)
   check(short == Prime.PHASE_ERROR and d.setSource == "unread", "a short record of a slot in use fails the read ("
     .. tostring(short) .. ")")
+  local mapApi = rfsuite.require("tasks/msp/api/rx_map.lua")
+  for _, bytes in ipairs({8, 5}) do
+    d.prime = {phase = Prime.PHASE_FUNCTION_IDS, skipped = {}, records = {}, done = 0,
+      pending = {{kind = "rxmap", api = mapApi, buf = {table.unpack({0, 1, 2, 3, 4, 10, 11, 7}, 1, bytes)}}},
+      pendingHead = 1, pendingTail = 1}
+    widget._job = nil
+    Prime.tick(widget, d)
+    check((d.prime.phase == Prime.PHASE_ERROR) == (bytes < 8), "a receiver map of " .. bytes .. " bytes "
+      .. (bytes < 8 and "fails the read" or "is taken (control)"))
+  end
+  -- A second full read over a set that is offered: nothing of it stands while the new one runs.
+  d.prime, d.setSource = nil, "board"
+  d.bankValues = {-98}
+  local state = rfsuite.require("tasks/msp/runtime.lua").getState()
+  local queue, sent = state.queue, 0
+  state.queue = {add = function() sent = sent + 1 return true end}
+  d.sessionExpired = nil
+  local started, why = Prime.start(widget, d, true)
+  state.queue = queue
+  check(started == true and sent == 1, "control: a full read starts (" .. tostring(why) .. ")")
+  check(d.setSource == "unread" and not d:banksKnown(), "a full read takes the last set down as it starts")
   d.prime = nil
 end
 
