@@ -3,10 +3,7 @@
 -- flight_record runs FIRST, and the order matters for the same reason it does on the disarm side:
 -- the runner takes the first unfinished task of this list and runs one task per wakeup, so the
 -- record is open before any task behind it can look at it. It needs nothing but session memory.
---
--- flight_log is marked `ownPass` as on the disarm side: its first call reads its file from the card and can fall into the
--- call in which the theme's in-flight page is loaded, so the dashboard leaves its telemetry read for the next one.
 return {
   { name = "flight_record", context = "widget" },
-  { name = "flight_log", context = "widget", ownPass = true },
+  { name = "flight_log", context = "widget" },
 }

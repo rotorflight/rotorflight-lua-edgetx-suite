@@ -1,3 +1,0 @@
-- **More room at the start of a flight in full screen (`tasks/events/onarm/manifest.lua`, `widgets/dashboard`):** where the radio's calls came half a second apart, the telemetry read, the flight log's file and the load of the theme could fall into one call and come over EdgeTX's instruction limit.
-  - The first call of the flight log behind the arming no longer shares a call with the telemetry read.
-  - Deck, Grid and Urban show one screen on the ground and in flight and are no longer loaded and built a second time when the flight begins. A theme of a pilot's own can say the same with `inflightStays = true` in its `init.lua`.

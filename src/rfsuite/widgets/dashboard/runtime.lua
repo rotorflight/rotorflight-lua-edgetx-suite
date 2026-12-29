@@ -5691,8 +5691,7 @@ function Runtime.new(zone, options)
     -- The read is the largest piece of work of a pass, and EdgeTX asks the functions of the standing scene behind
     -- refresh() on the same instruction limit: a stop there is not caught by anything of ours and disables the
     -- widget. So where the call already carries another large piece, the read steps aside and runs in the next one:
-    --   an event task's first call (Events.passTaken: the flight log's behind an arm, which reads its file from the card, and
-    --   behind a disarm, which loads its modules and writes the card);
+    --   an event task's first call (Events.passTaken: the ondisarm flight log loads its modules and writes the card);
     --   an MSP answer, taken in and worked off;
     --   the disarm behind a flight that went on over a lost link, which has the board asked anew who it is;
     --   a theme load that has been carried off a read before, which the next call would find with a read again where
@@ -5703,10 +5702,9 @@ function Runtime.new(zone, options)
     -- disarm and the alerts in flight are read and told as early as ever, but for the id's call below. That disarm is taken in
     -- its call all the same, with the landing voltage and without the rest of the read (utils.takeDisarm).
     -- Never twice in a row, so the read is late by one call at most. Two calls are kept free of it whatever the call
-    -- before did: that of the event task, once per arm and once per disarm, and the one that takes in who the flight
-    -- controller is, once per link. That answer follows right behind the one before it and has the model's settings read from the card. It is
-    -- kept free also where an arm is decoded in it, so an arm is read one tick later there. The arm's flight log
-    -- starts one tick behind the arm the MSP runtime saw, so a read put off in the arm's own call is put off a second time there.
+    -- before did: that of the event task, once per disarm, and the one that takes in who the flight controller is,
+    -- once per link. That answer follows right behind the one before it and has the model's settings read from the card. It is
+    -- kept free also where an arm is decoded in it, so an arm is read one tick later there.
     -- A read made up for counts for the tick it was due in, so the ones behind it, and the record's samples, stay
     -- where they were.
     local readAsideBefore = self._readAside

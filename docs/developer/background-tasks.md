@@ -264,7 +264,7 @@ Widget only.
 | Task | What it does |
 | --- | --- |
 | `flight_record` | Opens the flight record. It is first so that the record is open before anything behind it looks at it. |
-| `flight_log` | Notes the start of the flight for the flight log. It writes nothing to the card while the pilot is taking off. It is marked `ownPass`: its first call reads its file from the card and can be the one in which the theme's in-flight page is loaded, so the dashboard's telemetry read steps aside for it. |
+| `flight_log` | Notes the start of the flight for the flight log. It writes nothing to the card while the pilot is taking off. |
 
 ### `ondisarm`: on every disarm edge
 
