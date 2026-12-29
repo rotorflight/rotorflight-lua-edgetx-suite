@@ -705,6 +705,9 @@
     "file": "stat/alerts/downlink_snr.wav",
     "english": "Downlink SNR",
     "translation": "Downlink SNR",
+    "needs_translation": false
+  },
+  {
     "file": "stat/alerts/dropouts.wav",
     "english": "Telemetry Dropouts",
     "translation": "Telemetry Dropouts",
@@ -780,6 +783,9 @@
     "file": "stat/alerts/snr.wav",
     "english": "SNR",
     "translation": "SNR",
+    "needs_translation": false
+  },
+  {
     "file": "stat/alerts/rescue_off.wav",
     "english": "Rescue – Off",
     "translation": "Rescue – Off",
