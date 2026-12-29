@@ -1790,7 +1790,7 @@ end
 --- Draw the fullscreen view the job is named after: the quick menu, the battery picker, or a
 --- view the theme registered.
 ---
---- The view's module is loaded here, on the job pass, and kept on this widget's registry entry,
+--- The view's module is loaded here, on a job pass of its own, and kept on this widget's registry entry,
 --- which is where the state pass reads a view's own render key from. A theme's module -- a view
 --- of its own, or the look of the menu or the picker -- is built like the rest of the theme,
 --- `build(children, zone, state, ctx)`. What the picker offers and what its presses do stay the
@@ -1801,6 +1801,10 @@ local function viewJobStep(self)
   local Views = viewsModule()
   local entry = Views and Views.find(self, self._job.kind) or nil
   if entry == nil then return true end
+  -- A theme's view is read in one pass and built in a later one. Together they came close to the instruction limit, and past it
+  -- where the board was heard in the same pass: after a link lost in flight a whole connect runs through the landing, which
+  -- builds an open view again. A stop in a function of the new tree is no stop of this pass: EdgeTX switches the widget off.
+  if entry.load ~= nil and entry.loaded == nil then return Views.load(self, entry) == nil end
   local view = Views.load(self, entry)
   if view == nil then return true end
   local children = {}
@@ -1812,11 +1816,13 @@ local function viewJobStep(self)
     -- same failing build again. A replaced look is built from the core module at once; a view of
     -- the theme's own has been closed, and the next pass builds what lies under it.
     -- The pages it draws from (`ctx.page`) are named anew by each build, and by a build alone.
-    entry.pages, self._viewBuilding = nil, entry
+    entry.pages, entry.again, self._viewBuilding = nil, nil, entry
     local ok, err = pcall(view.build, children, self.zone, self.state, viewCtx(self))
     self._viewBuilding = nil
+    if not ok and isCpuLimitError(err) then error(err, 0) end
+    -- It asked for a page whose code was read just now (detailPage).
+    if entry.again then return false end
     if not ok then
-      if isCpuLimitError(err) then error(err, 0) end
       Views.fail(self, entry, "did not build: " .. tostring(err))
       if entry.theme then return true end
       view = Views.load(self, entry)
@@ -1842,6 +1848,15 @@ local function viewJobStep(self)
   -- first opening.
   self.renderKey = Views.viewKey(self, entry, entry.id)
   return true
+end
+
+-- Whether this job pass builds a theme's view whose file is in memory. Such a build has the pass to itself: the queue's turn
+-- waits for the next one, since an answer of the board can cost thousands of instructions to take in.
+local function buildsThemeView(self)
+  if self._job.step ~= viewJobStep then return false end
+  local Views = viewsModule()
+  local entry = Views and Views.find(self, self._job.kind) or nil
+  return entry ~= nil and entry.load ~= nil and entry.loaded ~= nil
 end
 
 -- What the derived snapshot resolves while a fullscreen view stands whose module names readings of
@@ -3725,9 +3740,20 @@ local function detailPage(self, name)
   -- The init.lua of the theme on screen has been read before, so this is the instruction limit: raised as what it is, and the
   -- view is built again.
   if shared == nil then error("CPU limit", 0) end
-  local module = shared.pages[name] or shared.load(name)
-  if module == nil then return nil end
-  shared.pages[name] = module
+  local module = shared.pages[name]
+  if module == nil then
+    -- Reading the page's code and building the view do not share a pass (viewJobStep): this build ends here, and the next
+    -- pass begins it again. The mark says so as well, where the theme's build catches what is raised: no second page is read
+    -- in this pass then, and nothing of this build is shown.
+    if not entry.again then
+      module = shared.load(name)
+      if module == nil then return nil end
+      module.prepare()
+      shared.pages[name] = module
+      entry.again = true
+    end
+    error("ctx.page: the view is built in the next pass", 0)
+  end
   local pages = entry.pages or {}
   entry.pages = pages
   if not pages[name] then
@@ -6140,7 +6166,8 @@ function Runtime.new(zone, options)
     -- from, so a fallback phase does not rebuild the scene it is already showing.
     self.state.themePhase = self.themeStateKey or self.flightMode
 
-    -- JOB pass: serve the link with the minimal queue quantum, then run one job step.
+    -- JOB pass: serve the link with the minimal queue quantum, then run one job step. The build of a theme's view does without
+    -- the first (buildsThemeView).
     -- pump() is the queue half of tick() and nothing else, so in-flight MSP transfers
     -- keep moving while the build occupies the pass.
     --
@@ -6182,7 +6209,7 @@ function Runtime.new(zone, options)
       -- pass.
       self._passWork = self._job.kind
 
-      if MspRuntime and type(MspRuntime.pump) == "function" then
+      if MspRuntime and type(MspRuntime.pump) == "function" and not buildsThemeView(self) then
         if type(_G) == "table" then
           _G.rfsuite = _G.rfsuite or {}
           _G.rfsuite.session = _G.rfsuite.session or {}

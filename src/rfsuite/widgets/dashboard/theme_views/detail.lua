@@ -150,8 +150,12 @@ end
 
 log("debug", "detail_%s made for this theme%s", name, look and " in its own look" or "")
 local view = run(FILES[name], { kit = set.kit, layout = layout })
-function view.page(now)
+-- The code `page` needs beyond the view's, read ahead of the build that asks for it.
+function view.prepare()
   if set.pages == nil then set.pages = run("pages.lua", UD, set.kit.T) end
+end
+function view.page(now)
+  view.prepare()
   return set.pages(name, view, layout, now)
 end
 return view

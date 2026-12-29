@@ -1653,6 +1653,10 @@ only while the view is on screen; what a view puts together out of two of them, 
 open, and the view is built again when something the page took once has changed, such as the battery profile. Before the view is
 opened nothing of it is loaded.
 
+**The first time a page is asked for after the theme was loaded, its code is read and the build ends there; the next pass begins it
+again.** `ctx.page` raises for that, so a build must not count how often it runs, and need not catch anything: one that does is built
+again all the same. Reading the code and building in one pass is more than some views have room for.
+
 **`ctx.page` works only in the build of one of the theme's `views`, not in the scene under them, because the scene is built in the pass
 that begins a flight, which has no room for it.** There, and for another name, it answers `nil` with a line in the log.
 What a scene shows of the battery it takes from [`state`](#facts-on-state-that-are-not-a-box-source): `state.batteryProfile`, `state.battery_config`, `state.consumedMah`.
