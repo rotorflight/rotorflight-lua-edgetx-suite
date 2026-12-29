@@ -28,15 +28,16 @@ end
 
 --- Readies the buttons of a tree and answers those named `wide`, for `touch`, or nil. Written for a pass that builds a
 --- hundred nodes: two reads a node, and more only for one that has a press or children.
-function M.ready(nodes)
+function M.ready(nodes, from)
   local wide = nil
-  for i = 1, #nodes do
+  for i = from or 1, #nodes do
     local node = nodes[i]
     if node then
       local press, children = node.press, node.children
       if press and node.type == "button" then
         if node.longpress == nil then node.longpress = held(node) end
-        if node.name == "wide" then
+        if node.name == "wide" and type(node.x) == "number" and type(node.y) == "number" and type(node.w) == "number"
+          and type(node.h) == "number" then
           wide = wide or {}
           wide[#wide + 1] = node
         end
@@ -47,16 +48,17 @@ function M.ready(nodes)
   return wide
 end
 
---- A touch event that met no button. `kind` is the tree that stands, `height` the screen's. Answers the press of the
---- nearest button of `wide` where a short tap lies within a twelfth of the height of it, and nil for everything else.
-function M.touch(wide, event, touch, kind, height)
+--- A touch event that met no button, on a screen `height` high. Answers the press of the nearest button of `wide` where a
+--- short tap lies within an eighteenth of the height of it, and nil for everything else. That makes a glyph of 16, 20 and
+--- 32 pixels one of 46, 54 and 84 for the finger on the three screens, and leaves the clock beside it out.
+function M.touch(wide, event, touch, height)
   if event == EVT_TOUCH_FIRST then
-    -- One press a finger: EdgeTX tells some taps twice. And only on the tree the finger came down on.
-    wide.down = kind
+    -- One press a finger: EdgeTX tells some taps twice. And only on the tree the finger came down on, whose list this is.
+    wide.down = true
   elseif event == EVT_TOUCH_TAP then
-    local down, nearest, best = wide.down, height // 12 + 1, nil
+    local down, nearest, best = wide.down, height // 18 + 1, nil
     wide.down = nil
-    if down == nil or down ~= kind then return nil end
+    if not down then return nil end
     local x, y = touch.x or 0, touch.y or 0
     for i = 1, #wide do
       local node = wide[i]

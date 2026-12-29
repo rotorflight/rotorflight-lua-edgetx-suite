@@ -1663,9 +1663,11 @@ end
 
 --- Readies the buttons of a full-screen tree for a finger (widgets/dashboard/button_touch.lua): each answers when it is held,
 --- and one named `wide` also a tap just beside it. In-flight tuning is left out: what a held control does there is its own.
-function utils.readyButtons(self, nodes)
+--- `from`: the first node to look at, where those before it are the tiles of a theme made of boxes, which take no press.
+--- The list belongs to the tree it was made with: whatever else takes that tree off the screen drops it (`_wideButtons`).
+function utils.readyButtons(self, nodes, from)
   local Touch = requireModule("widgets/dashboard/button_touch.lua")
-  self._wideButtons = Touch and Touch.ready(nodes) or nil
+  self._wideButtons = Touch and Touch.ready(nodes, from) or nil
 end
 
 -- The log lines of a job step that raised: the error itself, and on the raise that reaches
@@ -1950,6 +1952,7 @@ local function fsThemeJobStep(self)
     -- The info bar with the controls in it, for a declarative theme; the controls alone where the
     -- bar cannot be drawn. Kept inside this step: the chunk is at its limit of top-level locals.
     local Controls = requireModule("widgets/dashboard/fullscreen_controls.lua")
+    local tiles = #job.build.nodes
     if type(Controls) == "table" and type(Controls.appendThemeBar) == "function" then
       Controls.appendThemeBar(job.build.nodes, self, job.build, self.dashboardEngine)
       -- What the widget's refresh takes the bar's readings with while the bar is up.
@@ -1957,7 +1960,7 @@ local function fsThemeJobStep(self)
     else
       appendFullscreenControls(self, job.build.nodes)
     end
-    utils.readyButtons(self, job.build.nodes)
+    utils.readyButtons(self, job.build.nodes, tiles + 1)
     return sceneJobStep(self)
   end
   if job.build then return sceneJobStep(self) end
@@ -2187,6 +2190,7 @@ local function tuningFullscreenJobStep(self)
   local children = {}
   screen.buildFullscreen(children, self)
   releaseInflightHold(self)
+  self._wideButtons = nil
   lvgl.clear()
   lvgl.build(children)
   screen.ready(self)
@@ -2242,6 +2246,7 @@ local function failedLabelJobStep(self)
       color = COLOR_THEME_PRIMARY2, font = MIDSIZE },
   }
   releaseInflightHold(self)
+  self._wideButtons = nil
   lvgl.clear()
   lvgl.build(nodes)
   self.built = true
@@ -2908,6 +2913,7 @@ end
 function utils.dropLostPage(self)
   local kind = self._treeKind
   if kind == nil or kind == "scene" or kind == "fs_theme" then
+    self._wideButtons = nil
     lvgl.clear()
     self._treeKind, self._treeKey = nil, nil
     if self._job == nil then self.built, self.renderKey = false, nil end
@@ -6236,6 +6242,7 @@ function Runtime.new(zone, options)
       -- Outside fullscreen there is no touch target that could be holding a step: a hold left by
       -- a fullscreen exit ends on this pass rather than on the next rebuild.
       cleanupInflight(self)
+      self._wideButtons = nil
       self._viewStack = nil
       self._cachedFullscreenKey = nil
       self._fullscreenBarControls = nil
@@ -6267,7 +6274,7 @@ function Runtime.new(zone, options)
 
     -- A tap just beside a button named `wide`, and its press. As a press between two passes: this one is over then.
     if touchState ~= nil and self._wideButtons ~= nil and self._toolHost == nil and inflightMode(self, true) == nil then
-      local press = requireModule("widgets/dashboard/button_touch.lua").touch(self._wideButtons, event, touchState, self._treeKind, self.zone.h)
+      local press = requireModule("widgets/dashboard/button_touch.lua").touch(self._wideButtons, event, touchState, self.zone.h)
       if press then
         press()
         self._passEndAt = nowSeconds()
@@ -6280,6 +6287,7 @@ function Runtime.new(zone, options)
     -- runner itself, so nothing below may run beside it; once it is closed the next pass finds
     -- the scene dropped and builds it again.
     if self._toolHost ~= nil then
+      self._wideButtons = nil
       releaseStandby(self, "tool_open")
       self._passWork = "tool"
       local ToolHost = toolHostModule()

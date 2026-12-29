@@ -5,8 +5,9 @@
 --
 -- EdgeTX counts a press of more than 400 ms as a long one. It drops the click behind it, and runs the button's `longpress`
 -- in its place where it has one (radio/src/gui/colorlcd/libui/window.cpp and button.cpp, v2.12.6). `finger` below does the
--- same with a button of the tree. Checked: every button of the shipped themes, the waiting screen, the quick menu and the
--- battery page answers a held finger, once, and as it answers a tap; a `longpress` a theme has set itself stays.
+-- same with a button of the tree. Checked: every button of five shipped themes' screens and of the waiting screen asks for
+-- the same held as tapped, the menu glyph held opens the menu, and every button of the quick menu has a `longpress`; one a
+-- theme has set itself stays.
 --
 -- And a tap beside a button named `wide` (button_touch.lua). `under` finds the object at a place as LVGL does: the last one
 -- drawn there that takes a press, its children before it, and only inside it. Every third pixel of the screen is tapped, on
@@ -182,7 +183,7 @@ for _, size in ipairs({ { 480, 272 }, { 480, 320 }, { 800, 480 } }) do
       for x = 0, W - 1, 3 do
         local asked = tap(w, tree, x, y)
         if asked then
-          local best, near = H // 12 + 1, nil
+          local best, near = H // 18 + 1, nil
           for _, b in ipairs(wide) do
             local d = math.max(b.x - x, x - b.x - b.w, b.y - y, y - b.y - b.h, 0)
             if d < best then best, near = d, b end
@@ -235,6 +236,47 @@ do
   w.built, w.renderKey, w._cachedFullscreenKey = false, nil, nil
   run(w, 10)
   expect(#nodes == before and inner[1].longpress() == 2, "a tree handed back is not grown, and its new press is run")
+  Stubs.releaseCard()
+end
+
+-- Places written down by hand, so that the reach is not only checked by its own formula: Urban at 800x480, whose tool glyph
+-- ends at x = 69 and whose clock begins there.
+do
+  W, H = 800, 480
+  local w = connected("system/urban")
+  run(w, 10)
+  local tree = Stubs.lvgl.trees[#Stubs.lvgl.trees]
+  for _, c in ipairs({ { 80, 19, "openTool" }, { 110, 19, "" }, { 400, 240, "" }, { 17, 45, "openView:menu" }, { 17, 80, "" } }) do
+    local asked = tap(w, tree, c[1], c[2])
+    expect(asked and table.concat(asked, "+") == c[3], ("Urban 800x480, a tap at %d,%d asks for [%s]"):format(c[1], c[2], c[3]),
+      asked and table.concat(asked, "+") or "a button is there")
+  end
+  -- Full screen left: the zone's tree has no such controls, and the next visit begins before its own is built.
+  w.refresh(w, nil, nil)
+  run(w, 0)
+  for _ = 1, 8 do Stubs.tick(); w.refresh(w, nil, nil) end
+  local Views, real, asked = _G.rfsuite.require("widgets/dashboard/views.lua"), nil, nil
+  real, Views.navigate = Views.navigate, function(_, after) asked = after end
+  w.refresh(w, EVT_TOUCH_FIRST, { x = 80, y = 19 })
+  w.refresh(w, EVT_TOUCH_TAP, { x = 80, y = 19, tapCount = 1 })
+  Views.navigate = real
+  expect(asked == nil, "a tap before the new full screen is built presses nothing of the old one", asked)
+  Stubs.releaseCard()
+end
+
+-- A `wide` button without its place in numbers is only left out.
+do
+  local w = connected("system/urban")
+  local pressed = 0
+  local nodes = { { type = "rectangle", x = 0, y = 0, w = W, h = H },
+    { type = "button", name = "wide", size = function() return 30, 30 end, press = function() end },
+    { type = "button", name = "wide", x = 100, y = 100, w = 20, h = 20, press = function() pressed = pressed + 1 end } }
+  w.theme = { build = function() return nodes end }
+  w.built, w.renderKey, w._cachedFullscreenKey = false, nil, nil
+  run(w, 10)
+  w.refresh(w, EVT_TOUCH_FIRST, { x = 125, y = 110 })
+  w.refresh(w, EVT_TOUCH_TAP, { x = 125, y = 110, tapCount = 1 })
+  expect(pressed == 1, "one without its place does not stop the others", pressed)
   Stubs.releaseCard()
 end
 
