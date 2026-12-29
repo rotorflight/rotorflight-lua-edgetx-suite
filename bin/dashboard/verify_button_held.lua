@@ -185,7 +185,7 @@ for _, size in ipairs({ { 480, 272 }, { 480, 320 }, { 800, 480 } }) do
         if asked then
           local best, near = H // 18 + 1, nil
           for _, b in ipairs(wide) do
-            local d = math.max(b.x - x, x - b.x - b.w, b.y - y, y - b.y - b.h, 0)
+            local d = math.max(b.x - x, x - (b.x + b.w - 1), b.y - y, y - (b.y + b.h - 1), 0)
             if d < best then best, near = d, b end
           end
           local want = ""
@@ -202,6 +202,14 @@ for _, size in ipairs({ { 480, 272 }, { 480, 320 }, { 800, 480 } }) do
     end
     expect(wrong == 0, tag .. ": a tap beside presses the nearest once, one elsewhere nothing", wrong .. " wrong, the first at " .. tostring(first))
     expect(beside > 0, tag .. ": there are places beside", beside)
+    -- And on the control itself nothing lies over it.
+    local covered = nil
+    for _, b in ipairs(wide) do
+      for _, at in ipairs({ { 0, 0 }, { b.w - 1, 0 }, { 0, b.h - 1 }, { b.w - 1, b.h - 1 }, { b.w // 2, b.h // 2 } }) do
+        if under(tree, b.x + at[1], b.y + at[2], 0, 0) ~= b then covered = b.x .. "," .. b.y end
+      end
+    end
+    expect(covered == nil, tag .. ": the controls themselves are reached, corners and middle", covered)
     if verbose then print(("     %s: %d places beside, each 9 pixels"):format(tag, beside)) end
     Stubs.releaseCard()
   end
@@ -240,13 +248,13 @@ do
 end
 
 -- Places written down by hand, so that the reach is not only checked by its own formula: Urban at 800x480, whose tool glyph
--- ends at x = 69 and whose clock begins there.
+-- takes x 37 to 68 and whose clock begins behind it. Its first digits are within a finger of the glyph and count as it.
 do
   W, H = 800, 480
   local w = connected("system/urban")
   run(w, 10)
   local tree = Stubs.lvgl.trees[#Stubs.lvgl.trees]
-  for _, c in ipairs({ { 80, 19, "openTool" }, { 110, 19, "" }, { 400, 240, "" }, { 17, 45, "openView:menu" }, { 17, 80, "" } }) do
+  for _, c in ipairs({ { 80, 19, "openTool" }, { 94, 19, "openTool" }, { 95, 19, "" }, { 110, 19, "" }, { 400, 240, "" }, { 17, 45, "openView:menu" }, { 17, 80, "" } }) do
     local asked = tap(w, tree, c[1], c[2])
     expect(asked and table.concat(asked, "+") == c[3], ("Urban 800x480, a tap at %d,%d asks for [%s]"):format(c[1], c[2], c[3]),
       asked and table.concat(asked, "+") or "a button is there")
@@ -264,12 +272,50 @@ do
   Stubs.releaseCard()
 end
 
--- A `wide` button without its place in numbers is only left out.
+-- The list of the named controls goes with its tree wherever a tree is taken off the full screen: the widget is driven through
+-- the waiting screen, the connection, the theme, a view, the tool, a flight, a lost link and back, and after every call of
+-- the radio the list has to be that of the tree that stands.
+do
+  linkUp = false
+  local w, Views = dashboard("system/urban")
+  local stale, seen = nil, {}
+  local function same(label)
+    local on = {}
+    for _, b in ipairs(buttons()) do on[b] = true end
+    for _, b in ipairs(w._wideButtons or {}) do if not on[b] then stale = stale or label .. ", tree " .. tostring(w._treeKind) end end
+    seen[tostring(w._treeKind)] = true
+  end
+  local function go(label, n, event) for _ = 1, n do Stubs.tick(); w.refresh(w, event, nil); same(label) end end
+  go("waiting", 60, 0)
+  linkUp = true; go("connecting", 700, 0)
+  expect(w._treeKind == "fs_theme" and w._wideButtons ~= nil, "control: the theme stands with its named controls", w._treeKind)
+  Views.navigate(w, "openView:menu"); go("menu", 8, 0)
+  Views.navigate(w, "closeView"); go("menu closed", 8, 0)
+  Views.navigate(w, "openTool"); go("tool", 20, 0)
+  if w._toolHost then _G.rfsuite.require("widgets/dashboard/tool_host.lua").abandon(w, "asked") end
+  go("tool closed", 12, 0)
+  Stubs.sensors["ARM"], Stubs.sensors["Gov"], Stubs.sensors["Thr%"] = 1, 4, 60; go("flying", 120, 0)
+  linkUp = false; go("link lost", 80, 0)
+  Stubs.sensors["ARM"], Stubs.sensors["Gov"], Stubs.sensors["Thr%"] = 0, 0, 0
+  linkUp = true; go("back", 700, 0)
+  linkUp = false; go("link lost on the ground", 200, 0)
+  linkUp = true; go("back again", 700, 0)
+  go("full screen left", 20, nil); go("and entered", 20, 0)
+  local kinds = {}
+  for kind in pairs(seen) do kinds[#kinds + 1] = kind end
+  table.sort(kinds)
+  expect(stale == nil, "the named controls are always those of the tree that stands", stale)
+  expect(seen.standby and seen.fs_theme and seen.menu and seen.splash, "control: it went through the screens", table.concat(kinds, ", "))
+  Stubs.releaseCard()
+end
+
+-- A `wide` button without its place in numbers, or with one that moves, is only left out.
 do
   local w = connected("system/urban")
   local pressed = 0
   local nodes = { { type = "rectangle", x = 0, y = 0, w = W, h = H },
     { type = "button", name = "wide", size = function() return 30, 30 end, press = function() end },
+    { type = "button", name = "wide", x = 110, y = 100, w = 14, h = 20, pos = function() return 300, 100 end, press = function() pressed = pressed + 10 end },
     { type = "button", name = "wide", x = 100, y = 100, w = 20, h = 20, press = function() pressed = pressed + 1 end } }
   w.theme = { build = function() return nodes end }
   w.built, w.renderKey, w._cachedFullscreenKey = false, nil, nil

@@ -10,7 +10,7 @@
 --    EVT_TOUCH_TAP carries its place on the screen (radio/src/lua/lua_widget.cpp, onClickedEvent; that of the other
 --    touch events is relative to the object hit). One that meets another button never gets here. The name is the
 --    one key EdgeTX takes on any object and does nothing with; another would raise "Invalid property". Such a button
---    stands in the root list of the tree, with its place and size as numbers.
+--    stands in the root list of the tree, with its place and size as numbers and no `pos`, `size` or `visible`.
 local M = {}
 local Log = _G.rfsuite.require("lib/log.lua")
 
@@ -37,7 +37,7 @@ function M.ready(nodes, from)
       if press and node.type == "button" then
         if node.longpress == nil then node.longpress = held(node) end
         if node.name == "wide" and type(node.x) == "number" and type(node.y) == "number" and type(node.w) == "number"
-          and type(node.h) == "number" then
+          and type(node.h) == "number" and node.pos == nil and node.size == nil and node.visible == nil then
           wide = wide or {}
           wide[#wide + 1] = node
         end
@@ -62,7 +62,7 @@ function M.touch(wide, event, touch, height)
     local x, y = touch.x or 0, touch.y or 0
     for i = 1, #wide do
       local node = wide[i]
-      local away = math.max(node.x - x, x - node.x - node.w, node.y - y, y - node.y - node.h, 0)
+      local away = math.max(node.x - x, x - node.x - node.w + 1, node.y - y, y - node.y - node.h + 1, 0)
       if away < nearest then nearest, best = away, node end
     end
     if best then

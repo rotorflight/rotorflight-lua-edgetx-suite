@@ -152,6 +152,7 @@ local function releaseStandby(self, reason)
     self.built = false
     self.renderKey = nil
     self._treeKey = nil
+    self._wideButtons = nil
     if lvgl and type(lvgl.clear) == "function" then lvgl.clear() end
     self._treeKind = nil
   end
