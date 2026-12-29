@@ -1312,7 +1312,7 @@ function M.buildGround(children, widget, m, w, h, t, p)
     changed()
   end
   if emptyBoard and available then
-    local text = first.setSource == "conflict" and first.restSlot ~= nil and first.restSlot == first.conflictSlot
+    local text = first.restSlot ~= nil and (first.setSource == "board" or first.restSlot == first.conflictSlot)
       and fitTwoLines(string.format(t("widgets.dashboard.inflight_fc_slot_rests",
         "Slot %d steps by itself: 1500 us lies in a step window. Change it in the Configurator."),
         tonumber(first.restSlot) or 0), lineW, lineFont)

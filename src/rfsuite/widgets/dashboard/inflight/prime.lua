@@ -1259,16 +1259,18 @@ function M.start(widget, drive, automatic)
     pending = {},
     pendingHead = 1,
     pendingTail = 0,
-    chainPaused = false
+    chainPaused = false,
+    -- Until the first request is out: a start stopped before that would wait for an answer to nothing.
+    working = true
   }
+  -- The set goes before the run stands: what is offered and held comes from a read that is whole, so a
+  -- run that fails, is stopped or is still under way leaves nothing of the last one standing.
+  drive:seedSet()
   drive.prime = prime
   -- The verdict on the board belongs to the table that produced it, and this run is about to read
   -- that table again. Leaving the old one up would show a board as matching while its own answer
   -- was still on the wire.
   drive.compare = nil
-  -- And with it goes the set: what is offered and held comes from a read that is whole, so a run that
-  -- fails, is stopped or is still under way leaves nothing of the last one standing.
-  drive:seedSet()
   -- The wait the pass gate counts belongs to the run that is starting.
   widget._primeSkips = nil
   drive.profileChanged = nil
@@ -1276,6 +1278,7 @@ function M.start(widget, drive, automatic)
   bump(drive)
   logPrime("prime started")
   local ok = sendRxMap(widget, drive, prime)
+  prime.working = nil
   if ok then
     -- A full read, whoever asked for it, answers every read still asked for: the link's automatic
     -- read and the one an ended session asks for. A run that fails or is armed into is offered
@@ -1573,13 +1576,15 @@ function M.tick(widget, drive)
   -- truthfully, so it has failed, and the retry further down reads the board again.
   local run = drive.prime
   if run ~= nil and run.working then
-    run.working = nil
-    if stillCurrent(drive, run) then
+    local failed = stillCurrent(drive, run)
+    if failed then
       drive:seedSet()
       run.failedIn = run.phase
       fail(drive, run, "stopped")
-      return
     end
+    -- Last, so that a second stop in the lines above comes back to them.
+    run.working = nil
+    if failed then return end
   end
   if run ~= nil and RUNNING[run.phase] then run.working = true end
 

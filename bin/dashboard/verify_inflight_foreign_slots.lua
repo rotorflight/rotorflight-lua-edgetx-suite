@@ -508,6 +508,11 @@ do
         if list[i] ~= "" and list[i] .. " " .. list[i + 1] == wanted or list[i] == wanted then whole = true end
       end
       check(whole, at .. "the sentence for a set refused by the slot is shown whole")
+      list, whole = shown({setSource = "board", cellCount = 0, restSlot = SLOT}), false
+      for i = 1, #list - 1 do
+        if list[i] ~= "" and list[i] .. " " .. list[i + 1] == wanted or list[i] == wanted then whole = true end
+      end
+      check(whole, at .. "the slot is named as well where the other banks offer nothing")
       -- Every warning at once: the actions keep a height a line of text fits in, above the footer.
       widget._inflight.saveResult = "failed"
       widget.state.inflight = {phase = "ground", setupVerdict = "ok", setSource = "board", cellCount = 30, boundsCount = 2,
@@ -638,6 +643,28 @@ do
   local queue, sent = state.queue, 0
   state.queue = {add = function() sent = sent + 1 return true end}
   d.sessionExpired = nil
+  -- Stopped anywhere in its start: the old set is not held with other bank values, and the run does not
+  -- wait for ever for an answer to a request that never went out.
+  local held, stuck, places = 0, 0, 0
+  for stopAt = 1, 20000 do
+    d.prime, d.setSource, d.bankValues, d.readRequired, d.board, sent = nil, "board", {-59}, nil, nil, 0
+    d.bank, d._primeFails, d.sessionExpired = 1, 0, nil
+    local whole = pcall(function()
+      debug.sethook(function() debug.sethook(); error("stopped at the instruction limit", 0) end, "", stopAt)
+      Prime.start(widget, d, true)
+      debug.sethook()
+    end)
+    if whole then break end
+    places = places + 1
+    if d:banksKnown() and d.bankValues[1] ~= -59 then held = held + 1 end
+    widget._job, d._primeAutoDone = nil, true
+    Prime.tick(widget, d)
+    if Prime.isRunning(d) and sent == 0 then stuck = stuck + 1 end
+  end
+  check(places > 50 and held == 0, "a start stopped anywhere never pairs the old set with other bank values (" .. held .. " of "
+    .. places .. ")")
+  check(stuck == 0, "a start stopped before its first request does not wait for an answer (" .. stuck .. " of " .. places .. ")")
+  d.prime, d.setSource, d.bankValues, sent = nil, "board", {-98}, 0
   local started, why = Prime.start(widget, d, true)
   state.queue = queue
   check(started == true and sent == 1, "control: a full read starts (" .. tostring(why) .. ")")

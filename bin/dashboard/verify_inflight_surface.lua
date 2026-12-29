@@ -348,6 +348,31 @@ for _, exit in ipairs({"firmware", "background", "radio_disabled", "preview_disa
     check(not d:dispatch("step", 1, "touch"), "stale callback cannot step after exit")
   end)
 end
+-- The board that answers after the gap may carry other slots, or be another helicopter's: with tuning
+-- closed the gap counts as well.
+scenario("a link lost on the ground while tuning is closed leaves no bank of the last read", function()
+  for _, lost in ipairs({false, true}) do
+    local widget, d = fixture(false)
+    d:tick(false)
+    check((d.bankWritten or 0) ~= 0, "positive control: the open ground surface holds a bank")
+    widget.inflightFullscreen = nil
+    job(widget); widget:refresh(0, nil)
+    check(d.bankWritten == 0, "closing takes the bank back")
+    if lost then
+      widget.state.fblConnected = false
+      job(widget); widget:refresh(0, nil)
+      widget.state.fblConnected = true
+      job(widget); widget:refresh(0, nil)
+    end
+    widget.state.armedSeen = true
+    widget.inflightFullscreen = true
+    d._checkedAt, d._checkResult = getTime(), "ok"
+    job(widget); widget:refresh(0, nil)
+    check(widget._inflight == d, "the drive is kept over the gap")
+    check(((d.bankWritten or 0) == 0) == lost, lost and "after the gap no bank is held before the board is read again"
+      or "control: without a gap the bank is taken up again")
+  end
+end)
 scenario("link loss clears output and automatically resumes the same flight", function()
   local widget, d, writes = fixture(true)
   d.group, d.entry = 2, 3

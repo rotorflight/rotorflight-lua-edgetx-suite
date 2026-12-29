@@ -124,12 +124,13 @@ Drive.__index = Drive
 -- Called again whenever the settings change, because the channels a cell is derived from are
 -- settings.
 function Drive:seedSet()
+  -- First, so that a call stopped in here at its instruction limit leaves no bank to hold.
+  self.setSource = "unread"
   self.bands = Functions.REFERENCE_BANDS
   self.bankValues = Functions.REFERENCE_BAND_GV
   self.rowValues = {}
   self.cellRecords = {}
   self.set = {}
-  self.setSource = "unread"
   self.restSlot = nil
   self.compare = nil
   self:rebuildGroups()

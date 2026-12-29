@@ -115,7 +115,7 @@ the bank's own window could move as well. Such a bank contributes no entries to 
 list and no press, trim or hold steps anything in it; its slots are counted as **skipped** on
 the **FC slots** status line. An empty or wholly unusable read shows **No usable slots on the
 board** and clears the old row names, unless one slot is the reason: then the line names it
-(**Slot 40 blocks tuning**). Before the read, while the slots are read again, and after a read
+(**Slot 40 blocks tuning**). Before the read, while the slots are read again, and after a slot read
 that failed the line says **Not read yet**.
 
 A bank is refused as well when one of its slots steps by itself. Between two presses the value
@@ -124,8 +124,8 @@ the parameter about five times a second for as long as the bank is held, up to t
 or maximum, with nobody pressing anything. The ground screen names the slot in red: **Slot 40
 steps by itself: 1500 us in a step window**.
 
-No bank is held before the board's slots have been read, and none after a link loss on the ground
-until they have been read again. In the air, a flight that was read before takes its bank up again
+No bank is held before the board's slots have been read, and none after a link loss on the ground,
+with tuning open or closed, until they have been read again. In the air, a flight that was read before takes its bank up again
 when the link returns.
 
 **Set up suggested functions** on the ground screen writes the suggested set (see *The
