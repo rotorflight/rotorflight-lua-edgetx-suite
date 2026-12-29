@@ -1,1 +1,0 @@
-- **A dashboard theme can draw the battery, link, status and telemetry pages itself: the suite hands it their readings, words and verdicts (`widgets/dashboard`)** (#1506)

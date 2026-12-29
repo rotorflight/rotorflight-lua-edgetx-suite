@@ -103,4 +103,4 @@ Nothing scrolls: what does not fit on one card goes on over the next, so a small
 
 - [Audio events](../audio/events.md) -- every row, its range and what it announces
 
-*Documented against RFSuite 0.3.1.*
+*Documented against RFSuite 0.4.0.*

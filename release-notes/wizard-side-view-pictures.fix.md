@@ -1,1 +1,0 @@
-- **The helicopter pictures of the setup wizard have clean outlines and a readable "20°" (`setup/helicopter_setup`)**

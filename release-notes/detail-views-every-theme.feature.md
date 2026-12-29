@@ -1,1 +1,0 @@
-- **A dashboard theme can open the suite's battery, link, status and telemetry pages, in its own colours (`widgets/dashboard`)** (#1506)

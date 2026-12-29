@@ -1,1 +1,0 @@
-- **Throttle gauges on the dashboard no longer turn red at idle like a fuel gauge: the arc keeps one colour and the number its normal colour (`widgets/dashboard`)**

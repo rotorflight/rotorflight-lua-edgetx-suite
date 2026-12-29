@@ -40,7 +40,7 @@ The *RFSuite* widget draws live telemetry on the transmitter's main screens, wit
 screen before, during and after a flight. The [dashboard section](dashboard/README.md) has
 the details.
 
-- [Ten shipped themes](dashboard/themes.md), chosen for the radio or per model, among them
+- [Thirteen shipped themes](dashboard/themes.md), chosen for the radio or per model, among them
   [Urban](dashboard/urban-theme.md), [Grid](dashboard/grid-theme.md) and
   [Deck](dashboard/deck-theme.md); and [user themes](dashboard/user-themes.md) copied from a
   shipped one and edited.

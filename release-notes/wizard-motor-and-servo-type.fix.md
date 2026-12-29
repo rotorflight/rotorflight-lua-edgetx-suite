@@ -1,1 +1,0 @@
-- **Setup wizard: Tail and Gyro check opened alone ask for the unplugged motor; servos need a type or frame rate (`helicopter_setup`)**
