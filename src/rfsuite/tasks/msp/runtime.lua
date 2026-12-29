@@ -1499,6 +1499,9 @@ function Runtime.tick()
 
   local now = nowSeconds()
   local connected = lookAtLink()
+  -- For Sensors.streamEnded. The simulator has no stream, and its link counts as up without one.
+  local root = _G.rfsuite
+  root.linkInPass, root.streamGone = connected and not state.isSimulator, nil
 
   -- A loss this pass or another one saw (lookAtLink), also where the link is back by now.
   if not state.link.cleaned then

@@ -6,8 +6,8 @@ sidebar_position: 10
 
 # Theme
 
-Which dashboard theme the widget shows, and whether a model may use a theme and theme settings
-of its own. The theme chosen here is the one every model shows unless it has a theme of its own
+Which dashboard theme the widget shows, when the battery turns yellow and red on it, and whether a model may
+use a theme and theme settings of its own. The theme chosen here is the one every model shows unless it has a theme of its own
 switched on; theme settings of its own alone do not change which theme it shows. A model's own theme
 is set on its page under [*Per-Model Settings*](overrides.md).
 
@@ -30,6 +30,18 @@ appear when the last one is read. While the craft is armed they are read in one 
 | Theme | The dashboard theme of every model without a theme of its own. A theme covers all three flight phases — before, during and after the flight — itself. With nothing stored it is *Default*, the theme the dashboard draws then. |
 | Inflight Override, Postflight Override | Only while *Per-Phase Themes* is on. A different theme for that one phase; left at *Use theme above*, the phase keeps the theme above. |
 
+### Battery
+
+| Setting | What it does |
+| --- | --- |
+| Battery yellow at | The battery percentage at and below which the dashboard shows the battery yellow (orange or amber in some themes), 0 % to 100 %, default 30 %. |
+| Battery red at | The battery percentage at and below which it shows the battery red, default 15 %. It cannot be set above *Battery yellow at*; where yellow is lowered below it, red is shown and stored at the yellow level. |
+
+One pair for every model on this radio and every theme that colours the battery percentage: Urban, Deck,
+Grid, RF Status, @RT-RC, @AERC, @SRB-RC, @KSE4, @KSE5 and @Kevd, and the percentage arcs of a theme of your
+own. Urban, Deck, Grid and @KSE4 can have levels of their own on their *Look* page; see
+[the notes](#notes). Default and the two Nitro themes do not colour a battery percentage.
+
 ### Per-Model Settings
 
 | Setting | What it does |
@@ -49,6 +61,14 @@ settings for, with or without its flight controller connected.
 
 ## Notes
 
+- **What the percentage counts from.** SmartFuel takes the [*Consumption reserve*](../../setup/power/battery.md)
+  off first, so 0 % means that the reserve is reached.
+- **The spoken fuel announcements do not follow the battery levels.** Their steps are set under
+  [*Audio* → *Events* → *Fuel*](../audio/events/fuel.md).
+- **Levels set in a theme before the radio had a pair of its own stay.** Urban, Deck and Grid started with
+  20 % and 0 %, @KSE4 with 45 % and 25 %, and a save wrote them also where nobody had chosen them. So exactly
+  that pair in the radio's file reads as *As in the suite*; any other stands, and so does every level in a
+  model's file. A pilot who wants the old pair sets it once more on the theme's *Look* page.
 - **Switching off keeps the values.** Turning *Allow per-model settings* off does not delete
   anything: every model's own theme and theme settings stay in its file and are ignored until the
   switch is on again.

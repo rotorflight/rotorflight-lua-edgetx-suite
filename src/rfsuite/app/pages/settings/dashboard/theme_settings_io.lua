@@ -22,7 +22,7 @@ local function themeModelChanges(dashboard, prefs, path, values, read, raw, opti
     local explicitVoltage = voltage and options and options.voltageEdited == true
     if (explicitVoltage or not dashboard.sameThemeValue(v, read[k])) and not (voltage and options and options.voltageEdited == false) then
       local key = dashboard.themeConfigKey(path, k)
-      local standard = global[key]
+      local standard = dashboard.radioThemeValue(global, path, k)
       if standard == nil and not explicitVoltage then standard = defaults[k] end
       local desired = v
       if standard ~= nil and dashboard.sameThemeValue(v, standard) then desired = nil end

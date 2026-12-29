@@ -171,6 +171,11 @@ function Common.gaugeValueOffset(_, state)
   return -10
 end
 
+-- The radio's battery levels (Settings > Dashboard > Theme), as limits of a threshold: a function there is asked once, when
+-- the box is built, and saving the levels builds it again.
+local function redLevel(_, state) return state.fuelLevels.critical end
+local function yellowLevel(_, state) return state.fuelLevels.low end
+
 function Common.batteryBar(source, overrides)
   local box = {
     type = "gauge",
@@ -228,8 +233,8 @@ function Common.batteryBar(source, overrides)
     bgcolor = BLACK,
     fillbgcolor = COLOR_THEME_SECONDARY2,
     thresholds = {
-      { value = 10, fillcolor = RED },
-      { value = 45, fillcolor = YELLOW }
+      { value = redLevel, fillcolor = RED },
+      { value = yellowLevel, fillcolor = YELLOW }
     }
   }
 

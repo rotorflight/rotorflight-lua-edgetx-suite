@@ -681,9 +681,58 @@ function M.saveFailureReason(i18n, err, modelStore)
   return SettingsCommon.saveFailureReason(i18n, err, modelStore)
 end
 
+-- The battery levels Urban, Deck, Grid and @KSE4 store for themselves. Since the radio has a pair of its own (Settings >
+-- Dashboard > Theme) theirs starts as the word that follows it, and a chosen level carries its sign, "30%". A plain number
+-- is from an earlier version, and what it means depends on the file it stands in:
+--   In the radio's file a save wrote every value of the page, untouched ones too. So the pair counts: the one those versions
+--   started with is no choice, any other is the pilot's, both values of it.
+--   A model's file holds what differs from the radio's and nothing else, so each number there is a choice, the old start
+--   values too.
+-- For the shipped themes only: what a number under such a name means to a theme of the pilot's own is not known here.
+-- { yellow, red, the pair those versions started with }; getThemeConfig keeps its last answer beside them, in `last`.
+local THEME_LEVELS = {
+  ["system/urban"] = { "fuel_low", "fuel_crit", 20, 0 },
+  ["system/deck"] = { "fuel_low", "fuel_crit", 20, 0 },
+  ["system/grid"] = { "fuel_low", "fuel_crit", 20, 0 },
+  ["system/@kse4"] = { "fuel_warn", "fuel_crit", 45, 25 },
+}
+
+local function plainLevel(value)
+  value = tonumber(value)
+  if value == nil or value ~= value then return nil end
+  return math.floor(math.max(0, math.min(100, value)))
+end
+
+local function signed(value)
+  local plain = plainLevel(value)
+  return plain and plain .. "%" or value
+end
+
+-- The two values of the radio's file, nil where it holds none, in the form they have today; nil for what is no choice.
+local function radioLevels(levels, low, critical)
+  local plainLow, plainCritical = plainLevel(low), plainLevel(critical)
+  if (low ~= nil and not plainLow) or (critical ~= nil and not plainCritical) then return signed(low), signed(critical) end
+  if low == nil and critical == nil then return nil end
+  plainLow, plainCritical = plainLow or levels[3], plainCritical or levels[4]
+  if plainLow == levels[3] and plainCritical == levels[4] then return nil end
+  return plainLow .. "%", plainCritical .. "%"
+end
+
+--- What the radio's file says for one setting of a theme: the value as it is stored, a battery level of an earlier version
+--- in the form it has today, nil where the file says nothing. A model's value is compared with this one.
+function M.radioThemeValue(dashboard, path, key)
+  local levels = THEME_LEVELS[path]
+  if not levels or (key ~= levels[1] and key ~= levels[2]) then return dashboard[themeConfigKey(path, key)] end
+  local low, critical = radioLevels(levels, dashboard[themeConfigKey(path, levels[1])], dashboard[themeConfigKey(path, levels[2])])
+  if key == levels[1] then return low end
+  return critical
+end
+
 -- The defaults each theme reads its configuration with, remembered so a save in the model
 -- scope can tell a value that deviates from one that merely repeats the standard.
 local themeDefaults = {}
+-- What finds a theme's settings in a section, by the theme's path; false for a path that is none.
+local themePatterns = {}
 
 function M.getThemeConfig(prefs, path, defaults, modelPrefs)
   local out = {}
@@ -700,15 +749,21 @@ function M.getThemeConfig(prefs, path, defaults, modelPrefs)
     dashboard = {}
   end
 
-  local prefix = sanitizeThemeKey(path)
-  local prefixPattern = prefix and ("^cfg_" .. prefix .. "_(.+)$")
+  local prefixPattern = themePatterns[path or ""]
+  if prefixPattern == nil then
+    local prefix = sanitizeThemeKey(path)
+    prefixPattern = prefix and ("^cfg_" .. prefix .. "_(.+)$") or false
+    themePatterns[path or ""] = prefixPattern
+  end
 
   -- 1. First, apply global preferences
+  local stored = false
   if prefixPattern then
     for k, v in pairs(dashboard) do
       local subKey = string.match(k, prefixPattern)
       if subKey then
         out[subKey] = v
+        stored = true
       end
     end
   end
@@ -716,6 +771,34 @@ function M.getThemeConfig(prefs, path, defaults, modelPrefs)
     local key = themeConfigKey(path, k)
     if key and dashboard[key] ~= nil then
       out[k] = dashboard[key]
+    end
+  end
+
+  -- What stands in `out` by now is the radio's, and beside it the defaults a settings page hands over.
+  local levels = stored and THEME_LEVELS[path]
+  if levels then
+    local lowKey, criticalKey = levels[1], levels[2]
+    local low, critical, defaultLow, defaultCritical = out[lowKey], out[criticalKey], source[lowKey], source[criticalKey]
+    if defaultLow ~= nil or defaultCritical ~= nil then
+      low, critical = dashboard[themeConfigKey(path, lowKey)], dashboard[themeConfigKey(path, criticalKey)]
+    end
+    if low ~= nil or critical ~= nil then
+      -- Worked out once for the values in the file: a theme is loaded in the pass that starts the flight, too, and that one
+      -- has nothing to spare. Kept in one assignment, so that a stop at the instruction limit leaves no half of it.
+      local last = levels.last
+      if not last or last[1] ~= low or last[2] ~= critical then
+        local ownLow, ownCritical = radioLevels(levels, low, critical)
+        last = { low, critical, ownLow, ownCritical }
+        levels.last = last
+        if ownLow == nil and ownCritical == nil then
+          refreshDebug()
+          debugLog("%s: battery levels %s and %s are what an earlier version started with, the radio's count", path, low, critical)
+        end
+      end
+      low, critical = last[3], last[4]
+      if low == nil then low = defaultLow end
+      if critical == nil then critical = defaultCritical end
+      out[lowKey], out[criticalKey] = low, critical
     end
   end
 
@@ -787,7 +870,7 @@ function M.setThemeConfig(prefs, path, values, modelPrefs, options, readDefaults
     for k, v in pairs(values) do
       local key = themeConfigKey(path, k)
       if key and not (preserveVoltage and (k == "v_min" or k == "v_max")) then
-        local standard = global[key]
+        local standard = M.radioThemeValue(global, path, k)
         local explicitVoltage = options and options.voltageEdited == true and (k == "v_min" or k == "v_max")
         if standard == nil and not explicitVoltage then standard = defaults[k] end
         if standard ~= nil and sameValue(v, standard) then
@@ -868,7 +951,9 @@ function M.listModelOverrides(prefs, modelPrefs, themes, first, last, keys)
       end
       prefix = string.match(prefix, "^(.+)_")
     end
-    out[#out + 1] = { key = key, theme = theme, setting = setting, value = modelDashboard[key], standard = global[key] }
+    local standard = global[key]
+    if standard ~= nil and theme then standard = M.radioThemeValue(global, theme.path, setting) end
+    out[#out + 1] = { key = key, theme = theme, setting = setting, value = modelDashboard[key], standard = standard }
   end
 
   return out, count, keys

@@ -121,7 +121,7 @@ do
       local label = string.format("%dx%d %s", screen[1], screen[2], name)
       local theme = _G.rfsuite.require("widgets/dashboard/themes/" .. name .. "/postflight.lua")
       local state = { zoneW = screen[1], zoneH = screen[2], totalFlightSeconds = 445506, flightSeconds = 754,
-        flights = 7, derived = {}, flight = { current = {}, last = {} }, themeConfig = {} }
+        flights = 7, derived = {}, flight = { current = {}, last = {} }, themeConfig = {}, fuelLevels = { low = 30, critical = 15 } }
       local nodes = Engine.build({ x = 0, y = 0, w = screen[1], h = screen[2] }, state, theme)
       local node
       for _, n in ipairs(nodes) do
@@ -174,7 +174,7 @@ do
           local function build(sizeText)
             lcd.sizeText = sizeText
             local state = { zoneW = zw, zoneH = zh, totalFlightSeconds = secs, flightSeconds = 754,
-              flights = 7, derived = {}, flight = { current = {}, last = {} }, themeConfig = {} }
+              flights = 7, derived = {}, flight = { current = {}, last = {} }, themeConfig = {}, fuelLevels = { low = 30, critical = 15 } }
             return Engine.build({ x = 0, y = 0, w = zw, h = zh }, state, theme)
           end
           -- The box's own font: the build where nothing is too wide.
@@ -269,13 +269,20 @@ do
   local markers = {}
   for name, theme in pairs(Themes) do
     markers[name] = {}
-    for key, marker in pairs(theme.T) do markers[name][key] = marker end
+    -- A list of names, as the governor's states, is a table of its own among the texts.
+    for key, marker in pairs(theme.T) do
+      if type(marker) == "table" then
+        for i, entry in pairs(marker) do markers[name][#markers[name] + 1] = { marker, i, entry } end
+      else
+        markers[name][#markers[name] + 1] = { theme.T, key, marker }
+      end
+    end
   end
   lcd.sizeText = radioSize
   for _, locale in ipairs({ "en", "de" }) do
     local bundle = assert(loadfile(ROOT .. "/src/rfsuite/i18n/" .. locale .. ".lua"))()
-    for name, theme in pairs(Themes) do
-      for key, marker in pairs(markers[name]) do theme.T[key] = caption(bundle, marker) or marker end
+    for name in pairs(Themes) do
+      for _, m in ipairs(markers[name]) do m[1][m[2]] = caption(bundle, m[3]) or m[3] end
     end
     for _, v in ipairs(views) do
       local layout = _G.rfsuite.require("widgets/dashboard/themes/" .. v.theme .. "/layout.lua")
@@ -292,7 +299,8 @@ do
               local label = string.format("%s %s %s %dx%d zone %dx%d", v.theme, v.view, locale, zs[1], zs[2],
                 zone[1], zone[2])
               local state = { zoneW = zone[1], zoneH = zone[2], totalFlightSeconds = case[1], flightSeconds = 754,
-                flights = 9999, derived = {}, flight = { current = {}, last = {} }, themeConfig = v.config }
+                flights = 9999, derived = {}, flight = { current = {}, last = {} }, themeConfig = v.config,
+                fuelLevels = { low = 30, critical = 15 } }
               local found = totals(build({ x = 0, y = 0, w = zone[1], h = zone[2] }, state), case[2], {})
               check(#found == v.count, string.format("%s shows %d totals as %s (%d)", label, v.count, case[2], #found))
               for _, n in ipairs(found) do
@@ -307,8 +315,8 @@ do
       end
     end
   end
-  for name, theme in pairs(Themes) do
-    for key, marker in pairs(markers[name]) do theme.T[key] = marker end
+  for name in pairs(Themes) do
+    for _, m in ipairs(markers[name]) do m[1][m[2]] = m[3] end
   end
 
   lcd.sizeText = savedSizeText

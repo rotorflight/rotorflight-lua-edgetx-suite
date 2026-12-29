@@ -94,7 +94,7 @@ assert(type(Text) == "table" and type(Gauge) == "table" and type(Engine) == "tab
 local RECT = { x = 0, y = 0, w = 300, h = 120 }
 local function newState()
   return { altitude = 123.4, derived = { altitude = 123.4, GAlt = 512.3 },
-    flight = { current = {}, last = { maxAltitude = 150.2 } }, themeConfig = {} }
+    flight = { current = {}, last = { maxAltitude = 150.2 } }, themeConfig = {}, fuelLevels = { low = 30, critical = 15 } }
 end
 local OBJECTS = {
   { "stats max altitude, floored", Text,
@@ -221,7 +221,7 @@ do
         for _, useFeet in ipairs({ false, true }) do
           setUnit(useFeet)
           local state = { zoneW = zw, zoneH = zh, totalFlightSeconds = 100, flightSeconds = 10, flights = 1,
-            derived = {}, flight = { current = {}, last = { maxAltitude = 150.2 } }, themeConfig = {} }
+            derived = {}, flight = { current = {}, last = { maxAltitude = 150.2 } }, themeConfig = {}, fuelLevels = { low = 30, critical = 15 } }
           -- 492.8 ft: the @AERC boxes floor it, @Kevd's gauge bar rounds it.
           local want = useFeet and ((name == "@kevd") and "493ft" or "492ft") or "150m"
           for _, n in ipairs(Engine.build({ x = 0, y = 0, w = zw, h = zh }, state, theme)) do

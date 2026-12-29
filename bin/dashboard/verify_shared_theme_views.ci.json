@@ -1,0 +1,8 @@
+{
+  "id": "shared-theme-views",
+  "name": "Full screen views shared by three themes",
+  "commands": [
+    "lua5.3 bin/dashboard/verify_shared_theme_views.lua"
+  ],
+  "step": "Check the full screen views Deck, Grid and Urban share"
+}

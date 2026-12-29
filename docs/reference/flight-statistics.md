@@ -34,12 +34,13 @@ own telemetry, link and battery views still fall back to the previous flight. Th
 | `maxCurrent`, `minCurrent` | current | maximum of any reading; minimum only while the rotor is powered (below) |
 | `maxWatts` | power, measured or voltage × current | maximum |
 | `maxAltitude` | altitude | maximum |
-| `maxEscTemp` | ESC temperature | maximum |
+| `maxEscTemp`, `minEscTemp` | ESC temperature | both |
 | `maxMcuTemp` | MCU temperature | maximum |
 | `minFuel` | smart fuel, else fuel | minimum, and only once a fuel sensor has answered in this flight |
 | `maxVoltage`, `minVoltage` | pack voltage | both, above zero only |
-| `minBecVoltage` | BEC voltage | minimum, above zero only |
+| `maxBecVoltage`, `minBecVoltage` | BEC voltage | both, above zero only |
 | `maxLq`, `minLq` | link quality | both, and only for a 0–100 % reading from a sensor that is not a known RSSI source — a receiver without an RQly sensor falls back to 1RSS/2RSS, which carry dBm |
+| `maxConsumedMah` | capacity used, in mAh | the highest count reached in the flight. The count is the flight controller's, or the suite's own estimate where its fuel estimate works by the voltage. The flight controller's starts anew only with the power, so a second flight on the same pack has the first in it |
 | `sagCount` | pack voltage | how many voltage sags the flight had (below). `0` where the pack was watched and nothing happened; absent where it could not be watched |
 | `minSagCellVoltage` | pack voltage | the deepest per-cell voltage reached inside a sag; absent where there was none |
 | `maxRpmP1`, `minRpmP1` … `maxRpmP3`, `minRpmP3` | headspeed | both, per PID profile, and only while the rotor is powered (below) |
@@ -183,7 +184,9 @@ session, and the wakeup after that must not credit the flight with all of it.
 second, EdgeTX answers every telemetry value with 0, and a 0 there is not a reading: the lowest
 ESC temperature, which has no gate of its own, would take it as the flight's minimum. The record
 skips its samples for as long as the link is not streaming and takes the next one as soon as it
-is back; the flight clock keeps running through the gap, since the flight does. A gap long enough
+is back. Where the stream ends in the middle of a sample, the sensors behind that moment give no
+answer (`Sensors.streamEnded` in `lib/sensors.lua`), and their last reading stands. The flight clock
+keeps running through the gap, since the flight does. A gap long enough
 for the link to count as lost — down for 2 s, about 3 s after the last frame — is a different case,
 described below: while the craft is armed the flight is kept, and it goes on if the craft is still
 armed when the link comes back.

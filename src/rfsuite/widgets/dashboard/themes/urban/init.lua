@@ -77,6 +77,9 @@ local init = {
     { id = "urban_battery", module = "battview.lua" },
     { id = "urban_status", module = "statusview.lua" },
   },
+  -- The names every theme answers for four of them, `detail_battery`, `detail_link`, `detail_status` and
+  -- `detail_telemetry`: this theme's are its own, with the tiles and the units chosen for it.
+  details = "urban_",
 }
 
 return init

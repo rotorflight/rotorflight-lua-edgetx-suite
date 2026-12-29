@@ -77,6 +77,12 @@ return function(h)
     end
     error("Missing row: " .. label)
   end
+  -- The motor output as an answer of the running motor test, asked for just now, with the time behind the press to climb.
+  local function outputRead(w,us)
+    local hold=w.motorHold
+    hold.readAt,hold.climbAt,hold.startedAt=getTime(),hold.climbAt or getTime(),getTime()-500
+    w:pollReply({api="motor"},{motor_1=us,motor_2=1000})
+  end
   case("CHOICE.set-list-has-no-placeholder", function()
     local w=world();settle(w);w.step=9;w.data.motor_config.motor_pwm_protocol=0
     w.cards=step(w,"motor");local row=w.cards[1].rows[1]
@@ -2975,8 +2981,9 @@ return function(h)
     eq(w.motorHold,hold,"S12 full throttle survives only the battery-card handoff")
     eq(w.motorHold and w.motorHold.untilAt,hold.untilAt,"S12 battery handoff never extends hold timeout")
     settle(w);c=step(w,"throttle")
-    w.data.motor.motor_1=1994;check(not c[2].rows[2].enabled(),"S12 battery card retains full-output safety gate")
-    w.data.motor.motor_1=2000;c[2].rows[2].press()
+    w.data.motor.motor_1=2000;check(not c[2].rows[2].enabled(),"S12 an output not read in this test does not open Low throttle")
+    outputRead(w,1994);check(not c[2].rows[2].enabled(),"S12 battery card retains full-output safety gate")
+    outputRead(w,2000);c[2].rows[2].press()
     check(not w.motorHold and w.escStage=="low","S12 Low throttle still releases the hold")
     w:navigate(12,3);settle(w);c=step(w,"throttle")
     for _,output in ipairs({0,1006}) do
@@ -2994,7 +3001,7 @@ return function(h)
     check(w.motorHold~=nil,"S12 skip control starts with full throttle active")
     w:navigate(12,4);check(not w.motorHold,"S12 skipping calibration cards releases full throttle")
     settle(w);w.card=1;w.escStage="full"
-    w.motorHold={index=0,value=100,mode="spin",due=0,untilAt=getTime()+1500}
+    w:holdMotor(0,100,"spin",1)
     w:navigate(12,2);check(not w.motorHold,"S12 battery handoff never retains a spin-test hold")
     settle(w);w.data.motor_config.motor_pwm_protocol=5;c=step(w,"throttle")
     cardOrder(c,{L.connectMotor,L.throttle,L.motorDirection},"S12 non-PWM")
@@ -3779,8 +3786,8 @@ return function(h)
     w.bladesOff=false;w:spin(0,1);check(w.motorHold==nil,"S12 blades acknowledgement required")
     local c=step(w,"throttle");c[1].rows[1].set(2);c[1].rows[2].press()
     eq(w.motorHold.value,1000,"S12 calibration high command")
-    w.data.motor={motor_1=1994};check(not c[2].rows[2].enabled(),"S12 actual high output required")
-    w.data.motor.motor_1=2000;check(c[2].rows[2].enabled(),"S12 actual full output enables low transition")
+    outputRead(w,1994);check(not c[2].rows[2].enabled(),"S12 actual high output required")
+    outputRead(w,2000);check(c[2].rows[2].enabled(),"S12 actual full output enables low transition")
     c[2].rows[2].press();w.data.motor.motor_1=1000;c[3].rows[1].press()
     check(w.calibratedEsc,"S12 low calibration completion")
     w.step=11;w:navigate(12,1)
@@ -9269,7 +9276,7 @@ return function(h)
   case("HOLDS.lost-reply-short-timeout",function()
     for _,kind in ipairs({"motor","servo","mixer"}) do
       local id="TIMEOUT."..kind;local w=world();settle(w);w.step=13
-      if kind=="motor" then w.motorHold={index=0,value=1000,due=0}
+      if kind=="motor" then w:holdMotor(0,1000)
       else for i=0,3 do w:hold(kind,kind=="servo" and i or i+1,0) end end
       local command=h.api(kind.."_override").writeCommand
       local lost,reply,last,largest,refreshes,errors=nil,nil,{},0,0,0
@@ -9281,7 +9288,7 @@ return function(h)
             last[index]=getTime()
             if not lost then lost=true;return true end
           end
-          reply={cmd,cmd==101 and h.fixtures[101] or cmd==103 and h.fixtures[103] or cmd==104 and h.fixtures[104] or {}}
+          reply={cmd,cmd==101 and h.fixtures[101] or cmd==103 and h.fixtures[103] or cmd==104 and {208,7,232,3,0,0,0,0,0,0,0,0,0,0,0,0} or {}}
           return true
         end,
         pollReply=function() if reply then local r=reply;reply=nil;return r[1],r[2] end end
@@ -9315,19 +9322,20 @@ return function(h)
     local c=step(w,"throttle");w.checks.escBlades=true;c[1].rows[2].press()
     local measured,off=1000,0
     q.reply=function(m,b)
-      if m.command==104 then b=clone(b);b[1],b[2]=measured&255,measured>>8;return b end
+      if m.command==104 then local us=math.floor(measured);b=clone(b);b[1],b[2]=us&255,us>>8;return b end
       if m.command==195 and m.payload[1]==0 and m.payload[2]==0 and m.payload[3]==0 then off=off+1 end
     end
     local function run() for _=1,100 do w:tick();h.pump();h.advance(1) end end
-    run();check(w.motorHold~=nil,"PWM initial low reading before full throttle is harmless")
+    for _=1,410 do w:tick();h.pump();h.advance(1);if measured<1990 then measured=measured+2.5 end end
+    check(w.motorHold~=nil,"PWM initial low reading before full throttle is harmless")
     measured=2000;run();check(w.motorHold~=nil and not w.error,"PWM normal full throttle remains active")
     measured=1995;run();check(w.motorHold~=nil,"PWM 1995 us remains acceptable")
     measured=1994;run()
-    check(w.motorHold==nil and w.escStage=="idle","PWM measured drop stops calibration")
+    check(w.motorHold==nil and w.escStage=="cut","PWM measured drop stops calibration")
     check(type(L.fullThrottleInterrupted)=="string" and w.message==L.fullThrottleInterrupted,
       "PWM interruption tells pilot to unplug battery and restart calibration")
     check(off>0,"PWM interruption sends motor OFF")
-    measured=1000;c[1].rows[2].press();run()
+    measured=1000;c[1].rows[2].press();for _=1,100 do w:tick();h.pump();h.advance(1);measured=measured+2.5 end
     check(w.motorHold~=nil,"PWM restarted calibration waits for a new full reading")
     w:stopMotor();drain(w);q.reply=nil
   end)
