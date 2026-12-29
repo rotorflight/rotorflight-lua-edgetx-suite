@@ -293,6 +293,9 @@ end
 --         `level`     one of the `M.LEVEL_*` values
 --         `word`      the status word as read, normalised, or nil where there is none
 --         `family`    the protocol's name, or nil where the signature is not one we know
+--         `known`     true where the text says something about the controller, false where all it says
+--                     is that there is no status to read: a protocol that fills no word, a word that
+--                     has not arrived, a signature we do not know. Their level is LEVEL_OK as well
 --         `transient` true where the verdict is withdrawn by the next telemetry frame and a
 --                     caller must therefore not remember it
 function M.decode(signature, word)
@@ -303,29 +306,29 @@ function M.decode(signature, word)
   -- restarted before parameters just written to it take effect, and the next telemetry frame
   -- writes the real signature back over it. It is a request to the pilot, and a passing one.
   if sig == SIG_RESTART then
-    return { text = TEXT.restart, level = WRN, word = nil, family = nil, transient = true }
+    return { text = TEXT.restart, level = WRN, known = true, word = nil, family = nil, transient = true }
   end
 
   local family = FAMILIES[sig]
   if family == nil then
-    return { text = TEXT.unknown, level = INF, word = nil, family = nil, transient = false }
+    return { text = TEXT.unknown, level = INF, known = false, word = nil, family = nil, transient = false }
   end
 
   local raw = toWord(word)
   local hasLayout = (family.bits ~= nil) or (family.reader ~= nil) or (family.opaque == true)
   if raw == nil or not hasLayout then
-    return { text = TEXT.no_status, level = INF, word = raw, family = family.name, transient = false }
+    return { text = TEXT.no_status, level = INF, known = false, word = raw, family = family.name, transient = false }
   end
 
   if family.reader then
     local text, level = family.reader(raw)
-    return { text = text, level = level, word = raw, family = family.name, transient = false }
+    return { text = text, level = level, known = true, word = raw, family = family.name, transient = false }
   end
 
   if family.opaque then
     local text = (raw == 0) and TEXT.ok or TEXT.fault
     local level = (raw == 0) and INF or WRN
-    return { text = text, level = level, word = raw, family = family.name, transient = false }
+    return { text = text, level = level, known = true, word = raw, family = family.name, transient = false }
   end
 
   local masked = raw
@@ -345,7 +348,7 @@ function M.decode(signature, word)
   if text == nil then
     text, level = TEXT.ok, INF
   end
-  return { text = text, level = level, word = raw, family = family.name, transient = false }
+  return { text = text, level = level, known = true, word = raw, family = family.name, transient = false }
 end
 
 --- The protocol name for a signature byte, where it is one we know. Exposed for a caller that

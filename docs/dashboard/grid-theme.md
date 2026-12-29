@@ -41,7 +41,8 @@ come from the suite's translations, so it speaks the language of the package tha
   Until the model has reported a fuel reading the percentage reads `--%` rather than an empty
   pack. The fill is red at the red step and below, yellow at the yellow step and below, and
   green above that -- or orange instead of green when the pack was not full when it was plugged
-  in, by the same verdict Urban's gauge uses. The two steps are set on the *Look* page. The cell
+  in, by the same verdict Urban's gauge uses. The two steps are the radio's
+  unless the *Look* page has others. The cell
   voltage reads `-` until the cell count is known, and turns red below the minimum pack voltage
   the widget works out for the model, as Urban's cell voltage row does.
   With the main pack lost the percentage reads `--%` in red and the bar empties.
@@ -103,8 +104,8 @@ changes.
 | Look | Colour scheme | *Light* (default) or *Dark*. |
 | Look | Arm state colours | *Amber and grey* (default): armed amber, disarmed in the label colour. *Green and red*: armed green, disarmed red. |
 | Look | Frames on tap areas | *On* (default) shows the radio's own frame around every place on the full screen that takes a press; *Off* covers it. |
-| Look | Battery yellow at | The fuel percentage at and below which the battery panel turns yellow, 0 % to 100 %, default 20 %. |
-| Look | Battery red at | The fuel percentage at and below which it turns red, 0 % to 100 %, default 0 %. It cannot be set above *Battery yellow at*. |
+| Look | Battery yellow at | The fuel percentage at and below which the battery panel turns yellow: *As in the suite* (default) follows [*Settings* → *Dashboard* → *Theme*](../pages/settings/dashboard/theme.md#battery), or 0 % to 100 % for this theme alone. |
+| Look | Battery red at | The fuel percentage at and below which it turns red: *As in the suite* (default), or 0 % to 100 %, not above the yellow level. |
 | Layout | Left panel | *Battery card* (default), *Battery gauge* or *Off*. |
 | Layout | Left panel width | *Narrow* (22 % of the width), *Normal* (30 %, default) or *Wide* (40 %). On a narrow widget zone the panel gives way so the grid keeps room. |
 | Layout | Status bar | The bar at the foot of the flight screen and the statistics screen. On by default; off, the tiles and the table take its height. |

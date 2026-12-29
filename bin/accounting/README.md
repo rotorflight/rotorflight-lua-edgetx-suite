@@ -148,9 +148,9 @@ What the rows are measured on, and what that means:
   package built from the same tree. *Adjustments* is 15 379 on `src/` and 6 971 packaged, and
   *Ports* 27 401 against 20 507, so 27 401 is not what *Ports* costs on a radio. What a row is
   for is to move when the source does. The three pages over 20 000 are over it on both.
-- **The stubs are billed**, as everywhere here: a page's build pays for the Lua of every stub it
-  reaches -- `loadScript`, the card's `io.open`, `lcd.sizeText`. On the package that is a median
-  of about 12 % of a build.
+- **The stubs are billed**, as everywhere here but for the walk of `lvgl.build` (*The stubs*, below):
+  a page's build pays for the Lua of every stub it reaches -- `loadScript`, the card's `io.open`,
+  `lcd.sizeText`. On the package that is a median of about 12 % of a build.
 - **No sweep.** The lvgl stub collects every function field of a tree as a reactive reference.
   That holds for a dashboard theme; a page's tree also carries its press and change handlers as
   function fields, and replaying those would act on the page.
@@ -293,6 +293,23 @@ module that would not execute, instead of as a pass that came out cheap.
 
 Stubs answer; they never compute. Anything clever in a stub is a measurement error
 waiting to be found.
+
+`lvgl.build` is the one stub that has work of its own to do: it walks the whole tree it is given,
+to collect the reactive references. On a radio that walk is C and costs no instruction, so a count
+that is running rests while the stub walks, and goes on behind it, also when the walk raises.
+Nothing of the suite runs in there: the stub calls no reactive function and, going through the
+tables with `next`, no metamethod either. Before that the walk was billed to whoever built the tree,
+and it grew with the number of small tables in it: 400 lines of eight points each cost 140 875
+instructions. `verify_build_walk.lua` holds it: a tree of many small tables costs what a small tree
+costs, and work before and behind the call is still counted to the instruction.
+
+**No row measures what `lvgl.build` costs on a radio.** EdgeTX calls the reactive functions of an
+object when it creates it, inside the call, and the stub skips that. So every pass that calls it is
+counted without them: the splash, the swap, the standby's and the tuning screens' builds, and the one
+build of a free-form theme. A row that takes the worst of several passes need not show such a pass at
+all. A `theme.*` row adds one sweep to the theme's worst pass, but that
+can be another pass than the build. `page.*.build` times the page's own functions that make the node
+tree; the host hands the tree to `lvgl.build` later, outside that row.
 
 ## Reading the report
 

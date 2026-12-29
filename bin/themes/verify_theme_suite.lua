@@ -99,11 +99,12 @@ local function newWorld()
     .. 'return { build = function(at) if pages.build(at) then return end '
     .. 'at.children[#at.children + 1] = { type = "label", x = 0, y = 0, text = "settings of " .. where } end } end')
   put(USER .. "free/tiles.lua", 'local suite = ...\nreturn { boxes = function(_, state) return { { col = 1, row = 1, type = "text", '
-    .. 'subtype = "telemetry", source = "rpm", title = "TILE OF " .. suite.path .. " " .. state.scheme .. state.units.temperature .. state.units.altitude } } end }')
+    .. 'subtype = "telemetry", source = "rpm", title = "TILE OF " .. suite.path .. " " .. state.scheme .. state.units.temperature .. state.units.altitude .. state.fuelLevels.low } } end }')
   put(USER .. "free/shared.lua", 'local suite = ...\n_G.freeRuns = (_G.freeRuns or 0) + 1\nreturn { mark = "from " .. suite.path }')
   put(USER .. "free/widget.lua", 'local suite = ...\nlocal shared = suite.load("shared.lua")\n'
     .. 'return { renderKey = function() return "free" end, build = function(_, state) return { { type = "label", x = 0, y = 0, text = "theme " .. shared.mark },\n'
-    .. '{ type = "label", x = 0, y = 20, text = "look " .. state.scheme .. " " .. state.units.temperature .. " " .. state.units.altitude } } end }')
+    .. '{ type = "label", x = 0, y = 20, text = "look " .. state.scheme .. " " .. state.units.temperature .. " " .. state.units.altitude },\n'
+    .. '{ type = "label", x = 0, y = 40, text = "battery " .. state.fuelLevels.low .. " " .. state.fuelLevels.critical } } end }')
   put(USER .. "free/view.lua", 'local suite = ...\nlocal shared = suite.load("shared.lua")\n'
     .. 'return { build = function(children) children[#children + 1] = { type = "label", x = 0, y = 0, text = "view " .. shared.mark } end }')
   _G.freeRuns, _G.freeViewOpen = 0, false
@@ -299,6 +300,7 @@ local function settingsPage(name, page, stored, chosen)
   _G.rfsuite.preferences = radio
   if chosen then
     radio.general.color_scheme, radio.localizations.temperature_unit, radio.localizations.altitude_unit = chosen[1], chosen[2], chosen[3]
+    radio.dashboard.battery_low = chosen[4]
   end
   for key, value in pairs(stored or {}) do
     radio.dashboard[_G.rfsuite.require("app/pages/settings/dashboard/lib.lua").themeConfigKey("user/" .. name, key)] = value
@@ -333,8 +335,8 @@ end
 local plainPages = {}
 local function settingsChecks()
   check(string.find(settingsPage("free", "look"), "text=settings of user/free", 1, true) ~= nil, "a settings module is told its theme")
-  check(string.find(settingsPage("free", "preflight"), "TILE OF user/free lightCm", 1, true) ~= nil, "the page of a phase finds the theme's tiles, and they know scheme and units")
-  check(string.find(settingsPage("free", "preflight", nil, { "dark", 1, 1 }), "TILE OF user/free darkFft", 1, true) ~= nil, "they know the ones the pilot has chosen")
+  check(string.find(settingsPage("free", "preflight"), "TILE OF user/free lightCm30", 1, true) ~= nil, "the page of a phase finds the theme's tiles, and they know scheme, units and levels")
+  check(string.find(settingsPage("free", "preflight", nil, { "dark", 1, 1, 55 }), "TILE OF user/free darkFft55", 1, true) ~= nil, "they know the ones the pilot has chosen")
   -- A settings module that loads its options before it asks for the phase pages: the pages show what is stored all the same.
   for page, stored in pairs({ keys = { theme_key_mdl = "menu" }, bar = { bar_slot4 = "clock" }, preflight = { field_preflight_1_1 = "rpm" } }) do
     local text, plain = settingsPage("srb-rc", page, stored), settingsPage("srb-rc", page)
@@ -355,7 +357,7 @@ local function settingsChecks()
   end
 end
 
--- The pilot's colour scheme and units: a defined value whatever stands in the settings, and the one just saved, without a
+-- The pilot's colour scheme, units and battery levels: a defined value whatever stands in the settings, and the one just saved, without a
 -- restart: lib/preferences.lua writes the file, the dashboard finds it changed and reads it. Saved while the model is armed,
 -- it comes with the disarm, as every setting does.
 local function choiceChecks()
@@ -393,15 +395,29 @@ local function choiceChecks()
     local got = saved(step[1], step[2], step[3])
     check(got == want and w.themePath == "user/free", "saved while the dashboard stands: " .. want, got)
   end
+  local function battery() return string.match(scene(), "text=battery ([^\n]+)") or "no scene" end
+  local function savedLevels(low, critical)
+    prefs.dashboard.battery_low, prefs.dashboard.battery_critical = low, critical
+    saved("light", 0, 0)
+    return battery()
+  end
+  check(battery() == "30 15", "control: the theme draws the standard levels", battery())
+  for _, step in ipairs({ { 60, 40, "60 40" }, { 20, nil, "20 15" }, { 10, nil, "10 10" }, { nil, nil, "30 15" } }) do
+    local got = savedLevels(step[1], step[2])
+    check(got == step[3], "battery levels saved while the dashboard stands: " .. step[3], got)
+  end
   for k, v in pairs(FLIGHT) do Stubs.sensors[k] = v end
   for _ = 1, 100 do pass(w) end
+  prefs.dashboard.battery_low, prefs.dashboard.battery_critical = 70, 50
   local armed = saved("dark", 1, 1)
+  check(battery() == "30 15", "battery levels saved while the model is armed: not read yet", battery())
   local held = w.preferences.general.color_scheme
   check(w.state.armed == true and armed == "light C m" and held == "light", "saved while the model is armed: not read yet",
     tostring(w.state.armed) .. " " .. armed .. " " .. tostring(held))
   for k in pairs(FLIGHT) do Stubs.sensors[k] = 0 end
   for _ = 1, 400 do pass(w) end
   check(w.state.armed == false and look() == "dark F ft", "and it is there after the disarm", tostring(w.state.armed) .. " " .. look())
+  check(battery() == "70 50", "and so are the levels", battery())
 end
 
 -- A stop at the instruction limit while a theme's file is run: whatever stands behind it, the theme is there again after the
@@ -456,14 +472,17 @@ if selfTest then
     { "dashboard", "the suite itself kept", RUNTIME, "      modules[path] = nil\n      -- Only the global", "      if slash < #path then modules[path] = nil end\n      -- Only the global" },
     { "settings", "the folder of the settings file taken for the theme's", API, 'string.sub(path, 1, (string.find(path, "/", #base + 1, true)))', 'string.match(path, "^(.*/)")' },
     { "dashboard", "a loaded file kept where no release finds it", API, "    modules[path] = module\n", '    modules[path] = module\n    modules["/kept" .. path] = module\n' },
+    { "choice", "scheme and units kept although a unit has changed", API, "kept[2] == temperature and ", "" },
+    { "choice", "the battery levels not handed on", RUNTIME, "self.state.units, self.state.fuelLevels = ThemeApi.choices", "self.state.units = ThemeApi.choices" },
+    { "settings", "the settings page's tiles without the battery levels", "app/pages/settings/dashboard/fields_form.lua", ", fuelLevels = fuelLevels }", " }" },
     { "choice", "scheme and units taken once for good", RUNTIME, "    if ThemeApi then self.state.scheme", "    if ThemeApi and self.state.scheme == nil then self.state.scheme" },
     { "choice", "saved settings read while armed", RUNTIME, "if not force and (self.state.armed or", "if not force and (false or" },
-    { "choice", "a unit nobody offers taken for the other one", API, 'tonumber(places.temperature_unit) == 1 and "F" or "C"', 'tonumber(places.temperature_unit or 0) == 0 and "C" or "F"' },
-    { "choice", "the scheme handed on as it is stored", API, 'general.color_scheme == "dark" and "dark" or "light"', "general.color_scheme" },
-    { "choice", "the altitude's unit read from the temperature's", API, "tonumber(places.altitude_unit)", "tonumber(places.temperature_unit)" },
+    { "choice", "a unit nobody offers taken for the other one", API, 'tonumber(temperature) == 1 and "F" or "C"', 'tonumber(temperature or 0) == 0 and "C" or "F"' },
+    { "choice", "the scheme handed on as it is stored", API, 'scheme = scheme == "dark" and "dark" or "light"', "scheme = scheme" },
+    { "choice", "the altitude's unit read from the temperature's", API, "tonumber(altitude)", "tonumber(temperature)" },
     { "settings", "options loaded first, and the phase pages not read", "app/pages/settings/dashboard/theme_options.lua", "if values ~= nil and form.owns(state.page) then", "if false then" },
     { "settings", "the settings page's tiles told the defaults", "app/pages/settings/dashboard/fields_form.lua", "ThemeApi.choices(_G.rfsuite.preferences)", "ThemeApi.choices(nil)" },
-    { "settings", "the settings page's tiles without scheme and units", "app/pages/settings/dashboard/fields_form.lua", ", scheme = scheme, units = units }", " }" },
+    { "settings", "the settings page's tiles without scheme and units", "app/pages/settings/dashboard/fields_form.lua", ", scheme = scheme, units = units, ", ", " },
     { "module", "a loaded file run at each call", API, "    modules[path] = module\n", "" },
     { "stop", "a file kept before it has run", API, "    module = chunk(suite)\n    modules[path] = module\n",
       "    modules[path] = {}\n    module = chunk(suite)\n    modules[path] = module\n" },

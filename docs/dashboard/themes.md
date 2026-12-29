@@ -44,6 +44,10 @@ A theme's own settings, such as the voltage range its gauges span, are under
   After an install or an update the suite first prepares its files, and nothing connects until that is
   done: this screen then reads *Preparing suite* over a progress bar, and the standby screen shows the
   same bar in its footer. After that it asks for the restart.
+- **The same screen where the link is lost in flight.** It stands until the link is back and the
+  dashboard is ready again, and the flight goes on in the background: the summary at the landing has
+  its time, and the highest and lowest values read before the loss and behind it. A theme of a pilot's own can keep its in-flight page and show the lost link there
+  ([for theme authors](../developer/dashboard-themes.md#a-link-lost-in-flight)); none of the themes that come with the suite does.
 - **The PID and rate profile show no number until the flight controller has sent them.** Their
   tiles read `--` (`-` on Urban and Grid) after a connect until the profile sensors answer,
   as the battery profile already does, rather than showing profile 1 meanwhile.
@@ -316,7 +320,7 @@ used, fuel left, and the highest head speed, current, power, throttle and ESC te
 lowest voltage per cell, the lowest BEC voltage and the lowest link quality.
 
 @KSE4 takes the full screen like Default, and its settings open six pages: **Look** (the fuel
-levels its fuel readings turn amber and red at, 45 % and 25 % unless set), **Before flight**,
+levels its fuel readings turn amber and red at, those of the suite unless set), **Before flight**,
 **In flight**, **Statistics**, **Info bar** and **Keys**, as described for [Default](#default).
 
 ![@KSE4 before, during and after the flight](../images/dashboard/themes/kse4.png)

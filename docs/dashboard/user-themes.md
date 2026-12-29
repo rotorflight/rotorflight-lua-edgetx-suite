@@ -14,7 +14,7 @@ Both folders are listed, so a theme in the user folder is an additional choice i
 
 A theme is a folder containing an `init.lua` manifest and one module per flight phase:
 
-- `init.lua`: the theme's name, the phase module file names, optional settings and views, and optionally `fullscreen = "theme"`, which makes full screen show the theme itself with the quick menu opening over it. An optional `keys` table declares fullscreen shortcuts for the keys the pilot has on **Theme** on the global Keys page (as the radio comes, only MDL: the page keys, SYS and TELE start on a radio-wide action); the theme's build bindings take precedence. See the [full manifest field table](../developer/dashboard-themes.md#the-manifest-initlua) and [fullscreen details](../developer/dashboard-themes.md#a-theme-that-takes-fullscreen).
+- `init.lua`: the theme's name, the phase module file names, optional settings and views, and optionally `fullscreen = "theme"`, which makes full screen show the theme itself with the quick menu opening over it. An optional `keys` table declares fullscreen shortcuts for the keys the pilot has on **Theme** on the global Keys page (as the radio comes, only MDL: the page keys, SYS and TELE start on a radio-wide action); the theme's build bindings take precedence. A theme can also open the suite's battery, link, status and telemetry pages, by a key or by a button of its own, and give them its colours ([the views in detail](../developer/dashboard-themes.md#the-views-in-detail)). See the [full manifest field table](../developer/dashboard-themes.md#the-manifest-initlua) and [fullscreen details](../developer/dashboard-themes.md#a-theme-that-takes-fullscreen).
 - `preflight.lua`: layout and boxes shown on the ground, before arming.
 - `inflight.lua`: layout and boxes shown once the model is flying.
 - `postflight.lua`: summary boxes shown after a flight, from the disarm onwards.
@@ -116,7 +116,8 @@ For temperature sources (`esc_temp`, `temp_esc`, `mcu_temp`, `temp_mcu`), thresh
 #### The colour of a percentage arc
 
 An arc gauge with `unit = "%"` is graded like a fuel gauge: red at 15 % and below, orange at
-30 % and below, green above. The arc takes that colour unless the box gives a `fillcolor` or
+30 % and below, green above. On the battery (`smartfuel`, `fuel`) the two steps are the ones set under
+*Settings* → *Dashboard* → *Theme* → *Battery*, 15 % and 30 % unless they are changed. The arc takes that colour unless the box gives a `fillcolor` or
 `thresholds`. The number in the arc takes it unless a threshold gives the number a `textcolor` --
 so a fixed `fillcolor`, or thresholds that set only the fill, still leave the number graded.
 `alertpct` and `warnpct` on the box move the two steps.

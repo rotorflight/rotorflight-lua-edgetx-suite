@@ -19,7 +19,7 @@ return function(w)
         w:button(L.usePower, function() w:field("mixer_config", "tail_motor_idle", math.min(w.percent * 10, 250), false, true) end),
         { kind = "hold", label = L.testIdle, press = function()
           if not w:usable() or not w.bladesOff or w.rebootPending or (w.data.status.motor_count or 0)<2 then return end
-          w.motorHold = { index = 1, value = w.data.mixer_config.tail_motor_idle, mode="idle", due = 0, untilAt = getTime() + 1500 }
+          w:holdMotor(1, w.data.mixer_config.tail_motor_idle, "idle")
         end, release = function() w:stopMotor() end,enabled=function() return w:canSpin(1) end }
       })
     }

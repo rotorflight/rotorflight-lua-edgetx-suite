@@ -227,7 +227,8 @@ local function themeKeys(dashboard, theme)
   return table.concat(keys, ",")
 end
 
--- What editOne moves on Urban's settings: its last number field, the red fuel step, 0 unless set.
+-- What editOne moves on Urban's settings: its last number field, the battery's red level. It follows the radio's unless set,
+-- the field's first step; the next one is 0 %.
 local URBAN_EDITED = "cfg_system_urban_fuel_crit"
 
 -- A list themeKeys made, as key and value.
@@ -500,12 +501,11 @@ local function run()
     check(editOne(children), "B identifying: a value edited")
     local report = saveTheme(world, module)
     check(report ~= nil and report.ok == true, "B identifying: save ok")
-    -- The last number field of Urban's settings is its red fuel step: 0 unless set, stored as "1" after
-    -- the edit. Nothing else of B's store changes.
+    -- One step from following the radio's level is 0 %. Nothing else of B's store changes.
     local after = world.readStore(world.pathB)
-    check(after.dashboard.cfg_system_urban_fuel_crit == "1", "B identifying: the edited value is in B's file (got "
+    check(after.dashboard.cfg_system_urban_fuel_crit == "0%", "B identifying: the edited value is in B's file (got "
       .. tostring(after.dashboard.cfg_system_urban_fuel_crit) .. ")")
-    expected.dashboard.cfg_system_urban_fuel_crit = "1"
+    expected.dashboard.cfg_system_urban_fuel_crit = "0%"
     check(same(after, expected), "B identifying: and nothing else in B's file changed")
     check(#world.saveCalls == 0, "B identifying: no saveByMcuId")
     check(readFile(world.pathA) == aBefore, "B identifying: A's file untouched")
@@ -871,7 +871,7 @@ local function run()
     local after = world.readStore(world.pathB).dashboard
     local stored = after[URBAN_EDITED]
     after[URBAN_EDITED] = before[URBAN_EDITED]
-    check(connectReport ~= nil and connectReport.ok == true and stored == "1" and themeKeys(after, "urban") == beforeKeys,
+    check(connectReport ~= nil and connectReport.ok == true and stored == "0%" and themeKeys(after, "urban") == beforeKeys,
       "connect before Save: the edited setting and no other reached B's file (" .. tostring(stored) .. "; "
       .. tostring(connectReport and connectReport.message) .. ")")
     world.session.mcu_id, world.session.modelPreferences, world.session.modelPreferencesFile = MCU_A, world.MP.loadByMcuId(MCU_A, true)
@@ -963,7 +963,7 @@ local function run()
         local b4, af = split(before), split(after)
         local value = af[URBAN_EDITED]
         b4[URBAN_EDITED], af[URBAN_EDITED] = nil, nil
-        return value == tostring(shownAt) and same(b4, af), tostring(value)
+        return value == (shownAt - 1) .. "%" and same(b4, af), tostring(value)
       end
       local function field(children)
         local f
