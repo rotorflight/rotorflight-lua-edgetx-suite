@@ -182,6 +182,7 @@ local function colourIn(world, theme, state, expectText)
   state.derived, state.flight, state.themeConfig = {}, { current = {}, last = {} }, {}
   state.i18n = world.ctx
   state.zoneW, state.zoneH = 800, 480
+  state.fuelLevels = { low = 30, critical = 15 }
   LCD_W, LCD_H = 800, 480
   drawnBy = governorModule(world)
   local nodes = Engine.build({ x = 0, y = 0, w = 800, h = 480 }, state, theme)
@@ -365,6 +366,7 @@ local function shippedColour(world, name, phase, state, expectText, bare)
   state.derived, state.flight, state.themeConfig = {}, { current = {}, last = {} }, {}
   state.i18n = world.ctx
   state.zoneW, state.zoneH = 800, 480
+  state.fuelLevels = { low = 30, critical = 15 }
   local box
   local built = { layout = theme.layout, boxes = function(...)
     -- A theme hands over a list, or a function that makes one. The theme's own box is not touched.

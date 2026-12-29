@@ -198,6 +198,7 @@ do
         for _, phase in ipairs({ "preflight", "inflight", "postflight" }) do
           local theme = _G.rfsuite.require("widgets/dashboard/themes/" .. name .. "/" .. phase .. ".lua")
           local state = { zoneW = LCD_W, zoneH = LCD_H, themeConfig = {}, derived = {},
+            fuelLevels = { low = 30, critical = 15 },
             flight = { current = {}, last = {} }, i18n = context(locale .. "-fits", bundle) }
           local build = Engine.beginBuild({ x = 0, y = 0, w = LCD_W, h = LCD_H }, state, theme)
           for _, rect in ipairs(build.rects) do
