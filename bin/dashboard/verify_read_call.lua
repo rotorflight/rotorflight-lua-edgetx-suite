@@ -367,7 +367,7 @@ for _, gap in ipairs(GAPS) do
     Stubs.sensors["ARM"], Stubs.sensors["Gov"], Stubs.sensors["Thr%"] = 0, 0, 0
     at = world.call
     for _ = 1, 600 // gap + 6 do step(world); if world.disarmHeard then break end end
-    -- With Default only: at other places of the disarm in the read's cadence every theme takes a call more.
+    -- With Default only: at other places of the disarm in the read's cadence it takes a call more, with either theme.
     if theme == "system/default" then worstDisarm = math.max(worstDisarm, world.disarmHeard and world.disarmHeard - at or 999) end
     world.restore()
   end

@@ -3584,7 +3584,7 @@ local function themeStateKey(declared, flightMode)
   if PHASE_FALLBACK[key] == nil then key = "preflight" end
   -- One file for the ground and the flight, and the theme says that its scene may stay: nothing is loaded as the flight begins.
   if key == "inflight" and type(declared) == "table" and declared.inflightStays == true
-      and declared.inflight == declared.preflight then
+      and type(declared.inflight) == "string" and declared.inflight ~= "" and declared.inflight == declared.preflight then
     key = "preflight"
   end
   while true do

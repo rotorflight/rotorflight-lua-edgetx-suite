@@ -366,7 +366,8 @@ return {
 }
 ```
 
-The module and the scene then stay as they stand when the flight begins, which saves the load in one of the dearest calls of a flight.
+The module and the scene then stay as they stand when the flight begins, which saves the load in one of the dearest calls of a flight. An open
+view in detail is built again only where its own key changes, as at any other time.
 It is a promise, and the theme keeps it itself:
 
 - **What changes in flight is in a function.** What `build` or the file worked out stays as it was on the ground.
