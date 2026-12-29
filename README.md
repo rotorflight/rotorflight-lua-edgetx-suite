@@ -59,7 +59,7 @@ The easiest and recommended way to install or update RFSuite is the [Rotorflight
 
 1. Connect your powered-on transmitter to your computer via USB and select **USB Storage (SD)** on the radio screen.
 2. Open the [updater](https://radio-updater.rotorflight.org/), click **Choose radio card** and select the top folder of the radio's drive.
-3. Make sure **RFSuite for EdgeTX** is ticked, choose the version and language, and click **Install selected packages**.
+3. Make sure **RFSuite for EdgeTX** is ticked, choose the version and language, and click **Install selection**.
 4. Once completed, safely eject the drive, disconnect the USB cable and restart the transmitter.
 
 For other browsers there is a desktop app for Windows, macOS and Linux on the updater's [releases page](https://github.com/rotorflight/radio-updater/releases). It finds the radio's card by itself.
