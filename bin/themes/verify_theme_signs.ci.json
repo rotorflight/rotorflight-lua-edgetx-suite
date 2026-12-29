@@ -1,0 +1,8 @@
+{
+  "id": "theme-signs",
+  "name": "The small facts the suite hands to a dashboard theme",
+  "commands": [
+    "lua5.3 bin/themes/verify_theme_signs.lua",
+    "lua5.3 bin/themes/verify_theme_signs.lua --self-test"
+  ]
+}

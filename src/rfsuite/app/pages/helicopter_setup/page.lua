@@ -151,11 +151,12 @@ end
 -- A build replaces the scene, and the old scene's tables and native objects stay allocated until
 -- the collector reaches them. A picture on the next card needs a large block from the same heap,
 -- and the host only collects after its own rebuilds. So the first pass after the build that shows
--- a new scene collects, once per scene: paced by the pilot, never per refresh.
+-- a new scene collects, once per scene: paced by the pilot, never per refresh. Not while a motor test runs: a pass that collects
+-- was seen to take 0.6 s on a radio, and the next motor value waits behind it.
 local collectAfterBuild
 function M.wakeup(ctx)
   if not context then return end
-  if w and collectAfterBuild and w.buildCount ~= collectAfterBuild then
+  if w and collectAfterBuild and w.buildCount ~= collectAfterBuild and not w.motorHold then
     collectAfterBuild = nil
     collectgarbage("collect")
     -- Right after the collect the Lua count holds no garbage, so this line, read across a walk,

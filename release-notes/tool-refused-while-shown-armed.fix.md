@@ -1,0 +1,1 @@
+- **The main menu no longer opens from the dashboard while the dashboard still counts the model as armed, as after a link lost in flight**

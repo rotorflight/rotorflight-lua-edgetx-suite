@@ -63,6 +63,7 @@ the widget to find the module for the phase it is in.
 | `fullscreenExit` | string | Optional, read only by `bin/themes/validate.lua`. `"longRtn"` declares that the theme binds no control that leaves fullscreen and relies on a long press on RTN. |
 | `look` | string | Optional. File name of the theme's look for [the views in detail](#the-views-in-detail). |
 | `details` | string | Optional, for a free-form theme that has views in detail of its own: what their ids start with. See [the views in detail](#the-views-in-detail). |
+| `linkLost` | boolean | Optional, for a free-form theme. `true` promises that the inflight page shows a link lost in flight itself; it then stays in place of the widget's waiting screen. See [A link lost in flight](#a-link-lost-in-flight). |
 | `views` | table | Optional, for a free-form theme. Views of the theme's own, and looks for the widget's: see [Views of a theme's own](#views-of-a-themes-own). |
 
 Beside it, `icon.png` is the tile the theme selector draws. The path is built from the folder
@@ -100,11 +101,14 @@ local Common = suite.load("common.lua")
 | `path` | The theme as the settings name it: `system/<folder>` or `user/<folder>`. |
 | `dir` | The theme's folder on the card, ending in `/`. |
 | `load(file)` | What `file`, a path inside the theme's folder, returned. It is run once, with the same `suite`, and kept: the phases, the views and a settings page opened from the dashboard then get the same value. Name a file the same way everywhere. A file that is missing or raises raises here too, and is not kept; one that returns nothing is run again at each call. |
+| `logo(scheme)` | The path of the suite's logo that can be read on a `"light"` or on a `"dark"` ground; anything else gives the light one. `suite.logo(state.scheme)` is the one for the scheme the pilot has chosen. |
 
 So a theme names neither its own folder nor the suite's: a copy under another name loads its own
 files. What `load` keeps goes when the dashboard changes to another theme and no dashboard on the
 radio uses this one any more. The settings page may share it with the dashboard, so nothing that
-belongs to one page or one widget should be kept in such a file.
+belongs to one page or one widget should be kept in such a file. A theme that remembers something, the
+highest value of a session for example, therefore keeps it by the `state` it was handed: two dashboards
+have two, and one dashboard keeps its own through all phases.
 
 ### The version of the contract
 
@@ -217,11 +221,80 @@ Three consequences worth knowing before writing a theme:
   the link too: a model's own theme stays on the post-flight screen once its preferences have gone
   with the link, until the next flight controller connects (see below).
 - **A link lost in flight is not `offline`.** While the model counts as armed the phase stays
-  `inflight`, and until the link is back the widget draws its own waiting screen in place of the
-  dashboard; in-flight tuning opened before stays. No theme is drawn meanwhile, so none can say that the link is lost or show its last figures then.
+  `inflight`, and until the dashboard is ready again the widget draws its own waiting screen in place of the
+  theme; the quick menu or in-flight tuning opened before stays, a view with readings closes. A theme that says `linkLost = true` keeps its
+  page and shows the loss itself: see [A link lost in flight](#a-link-lost-in-flight).
 - **A model that never publishes `armflags` never leaves preflight.** The arm reading is what
   every phase decision is built on, and the widget deliberately distinguishes *read as disarmed*
   from *never read at all*.
+
+### A link lost in flight
+
+By default the widget's waiting screen takes the place of the theme when the link goes in flight, and
+the theme's page comes back once the dashboard is ready again: usually one and a half to five seconds
+behind the link. A free-form theme can keep its page instead. It says so in `init.lua`:
+
+```lua
+return {
+  name = "Mine",
+  inflight = "inflight.lua",
+  linkLost = true,
+}
+```
+
+That is a promise: **the inflight page shows that the link is lost, so that no old figure looks like a
+current one.** The page stays as it was built, and its functions are asked on, so the theme reads the loss
+in them. The first two are there only for a theme that says `linkLost = true`:
+
+| Field | What it holds |
+| --- | --- |
+| `state.linkLostSeconds` | `nil` while nothing is lost. From the loss on the whole seconds without a link, a number from 0. It counts while the link is gone, stands still from its return until the dashboard is ready again, and is then `nil`. If the link goes again before that, it counts on. |
+| `state.fuelBeforeLoss` | The level `state.fuel` had when the link went, `nil` where none had been read, and `nil` again together with `state.linkLostSeconds`. Read this one while the link is lost: `state.fuel` itself can be 0 then, and is read again before the dashboard is ready. |
+| `state.flightSeconds` | Runs on: the flight does. |
+
+```lua
+local function lost(state) return state.linkLostSeconds ~= nil end
+
+-- in build(zone, state, ctx)
+{ type = "label", x = 10, y = 10, text = function()
+  if not lost(state) then return "" end
+  return string.format("LINK LOST %d:%02d", state.linkLostSeconds // 60, state.linkLostSeconds % 60)
+end },
+{ type = "label", x = 10, y = 40,
+  text = function()
+    local fuel = nil
+    if lost(state) then fuel = state.fuelBeforeLoss elseif state.fuelTelemetrySeen then fuel = state.fuel end
+    return fuel and string.format("%d%%", math.floor(fuel)) or "--"
+  end,
+  color = function() return lost(state) and GREY or WHITE end },
+```
+
+- **Show it as long as `state.linkLostSeconds` is not `nil`,** at 0 as well, and also where it stands still: the link is
+  back then, but the figures are not all read again yet.
+- **Voltage, current, headspeed, the temperatures and the capacity used are the last ones** and stand still without a
+  link, and so does `state.derived`, unless the theme is loaded anew meanwhile. `state.packNotFull` is `nil`.
+- **The page is not built again for the loss.** What is worked out in `build` stays as it was, so the sign of the loss has
+  to be in a function. A theme that wants another layout besides lets its `renderKey` change with
+  `state.linkLostSeconds ~= nil`, not with the number, which would have the page built every second.
+- **It lasts until something connects again, without a time limit.** Nothing tells the radio that the model
+  has landed and was switched off meanwhile, so the page goes on counting there.
+- **It ends with the flight.** Once the model is read as disarmed, or the flight controller turns out to be
+  another one or one the suite does not talk to, the page is taken off the screen
+  with the widget's next call, both fields are `nil` from then on, and the waiting screen or the page of the next phase follows.
+- **The waiting screen comes all the same** where the model was armed but not in flight yet, where no theme
+  was loaded when the link went, where the module has no `build`, and where the Default theme stands in for one that did
+  not load.
+- **At full screen the page is there where the theme draws that itself** (`fullscreen = "theme"`); under any other the
+  waiting screen stands there. Presses and keys go on working. The model counts as armed, so the tool and in-flight tuning
+  do not open, and what is not offered while armed is refused.
+- **Views with readings close.** Only the inflight page has promised to show the loss. So the theme's own views, in the zone
+  too, and the widget's [pages in detail](#the-views-in-detail) close as the link goes and do not open before the dashboard
+  is ready again; one whose `openWhen` still holds opens by itself then,
+  over a view that is open. The quick menu opens as ever.
+
+The announcements do not depend on any of this. `bin/themes/validate.lua` refuses a theme that says
+`linkLost = true` and whose page looks the same with `state.linkLostSeconds` as without it, or shows it only once it is
+built anew.
 
 ### What a phase change costs
 
@@ -230,6 +303,12 @@ the theme path for the new phase, loads that phase's module, rebuilds the box li
 standing LVGL tree down; the scene is then built in chunks of eight boxes, one chunk per pass,
 and swapped in at the end. So the modules of one theme are independent screens that share
 nothing at runtime except what they both read off the state table.
+
+An `armed` module of its own is loaded in the dearest pass of a flight: the one that also starts the tasks of the
+arming, with a telemetry read in it where the widget's calls come half a second or more apart. A theme that only
+wants another picture while the model is armed saves that load by declaring no `armed` module and letting its
+`preflight` module look at `state.armed`, in `renderKey` and in `build`; its `sources` then name the readings of
+both pictures.
 
 A reload that moves to another theme is spread over two logic ticks of the widget's background
 work: the module is loaded on the first — with the shared modules of the new theme — and the
@@ -252,7 +331,10 @@ A load that the radio stops at its instruction limit is not taken for done. Stop
 tick, the whole load runs again after the widget's pause, three runs in all; if the third is stopped
 too, the theme before stays on the screen until the next change. Where no theme stands yet, the load is
 asked for until one does. Stopped while the readings are collected, that half runs again, and after the
-third time the scene is built without them. A fault in a theme is not tried again. `bin/dashboard/verify_theme_load_stopped.lua` stops
+third time the scene is built without them. A fault in a theme is not tried again, and neither is a user
+theme's phase module that is stopped while it runs: the Default theme stands in its place until the next load,
+as it does for a module with a fault. A `boxes` or `sources` function of a user theme that is stopped leaves its
+readings out until then. `bin/dashboard/verify_theme_load_stopped.lua` stops
 both halves at many points.
 
 The first load, when the radio creates the widget, depends on whose theme it is. The radio stops `create()` at the same
@@ -262,7 +344,9 @@ and its readings follow on a later tick, so what its phase module and the files 
 `bin/dashboard/verify_create_budget.lua` holds both `create()` and the first refreshes for the shipped themes.
 
 A phase change that resolves to the *same* module does not reload anything, and does not rebuild
-the scene either. That is what keeps the two optional phases free for a theme that does not
+the scene either. What counts is the phase a module is declared for, not its file: a theme that names one
+file for `preflight` and for `inflight` has it loaded again, and the scene rebuilt, when the flight begins.
+That is what keeps the two optional phases free for a theme that does not
 declare them: entering `armed` on a theme without an `armed` module leaves the preflight scene
 standing rather than rebuilding it into itself.
 
@@ -721,6 +805,13 @@ status*: they fill no status word, so their zero is not a clean bill of health. 
 those are, and what the two sensors need on the flight controller before they exist on the radio,
 is in [ESC status](../reference/esc-status.md).
 
+**Level 1 is not always "all is well".** It also stands beside *NO STATUS* and *UNKNOWN ESC*. So a theme does
+not draw an "all is well" from the level alone: it shows the text, or asks a third name of each pair:
+`esc_status_known` beside `esc_status`, `esc_status_live_known` beside `esc_status_live`. It is `true` where the
+text says something about the controller, `false` where it only says that there is no status to read, and `nil`
+where nothing answers. It is not declared with its pair, so name it as well. No sensor is read for it that the
+pair does not read.
+
 Three properties a theme has to know:
 
 - **`esc_status` keeps the worst reading.** What that box shows is the worst the controller has
@@ -809,7 +900,8 @@ the first out for itself will not agree with the announcement that speaks it:
 
 The plain readings below are for a theme that draws itself. Most are refreshed on the telemetry
 cadence. Once the model has been in the phase `inflight`, the telemetry read stops while the link is
-down, so what was last read stays for the post-flight page. A reading that does not arrive leaves
+down, so what was last read stays for the post-flight page; three fields say what became of a flight whose link
+was lost, see [A link lost in flight](#a-link-lost-in-flight). A reading that does not arrive leaves
 the one before it standing, so around the start and the end of a connection or a flight a value can
 be older than the others. `state.scheme`, `state.units` and `state.fuelLevels` follow the settings: once the
 dashboard has read saved ones, which waits while the model is armed, the theme is loaded anew with them.
@@ -817,6 +909,8 @@ dashboard has read saved ones, which waits while the model is armed, the theme i
 | Field | What it holds |
 | --- | --- |
 | `state.rfConnected` | `true` while the radio link is up. It does not say that the flight controller has answered. |
+| `state.linkSeconds` | For how many whole seconds the radio link has been up, `nil` without one. Each return of the link starts it at 0 again. It is a time, not a proof: a reading not received again since then still holds its old value, and nothing says so for a single reading. A theme decides from when on it shows its figures as fresh. For how long a link has been gone in flight is another value, `state.linkLostSeconds`, see [A link lost in flight](#a-link-lost-in-flight). |
+| `state.txBattery` | The transmitter's own battery: `volts`, `percent` between the battery limits set on the radio, and `low`, `true` from about the battery warning set there on down, as the suite's own screens show it. There while the phase module on screen, or a view open at full screen, names `tx_battery` in its `sources` (a view that alone names it has it behind its first build, not in it); `nil` otherwise, and where the radio gives no voltage. Read every five seconds, also while the telemetry read stands still. It is no box `source`. |
 | `state.armed` | `true` while the model is armed, as last read. It starts as `false`, also where the arm state never arrives. |
 | `state.armedSeen` | `true` once the arm state has been read since the flight controller connected. While it is `false`, `armed` being `false` says nothing. |
 | `state.armedTaken` | `true` while `state.armed` is the arm state as last read; `false` before one was read, and while a reading is refused because the flight controller says otherwise. A theme that calls a model disarmed or safe asks this. |
@@ -837,9 +931,12 @@ dashboard has read saved ones, which waits while the model is armed, the theme i
 | `state.throttlePercent` | The throttle in percent, a whole number; 0 until it has been read. |
 | `state.armDisableFlags` | The reasons that block arming, one bit each, as the flight controller numbers them; 0 where nothing blocks, and also until the sensor has been read. Otherwise as last read. |
 | `state.flights` | The number of flights the flight controller counts. |
-| `state.flightSeconds` | How long the model has been armed in this flight, in seconds; while disarmed, the figure of the last flight. |
+| `state.flightSeconds` | How long the model has been armed in this flight, in seconds; while disarmed, the figure of the last flight. It stands still while the link is lost, but for a theme that says `linkLost = true`. |
+| `state.linkLostSeconds`, `state.fuelBeforeLoss` | For a theme that says `linkLost = true`: how long the link has been lost in flight and the fuel level from before, `nil` while nothing is lost. See [A link lost in flight](#a-link-lost-in-flight). |
 | `state.totalFlightSeconds` | The armed seconds the flight controller counts over all flights, with the flight in progress added. Where it gives none, those since the link came up. |
-| `state.flight` | The record of the current and the last flight with their highest and lowest values; see [Flight statistics](../reference/flight-statistics.md). |
+| `state.flight` | The record of the current and the last flight with their highest and lowest values; see [Flight statistics](../reference/flight-statistics.md). The capacity used, for a page after the flight, is `state.flight.last.maxConsumedMah`: the highest count reached in that flight, not what the flight alone used, see there. |
+| `state.derived.model_name` | The name of the helicopter from the flight controller. Until that has been read in a connection, and where the flight controller has none, it is the name of the radio's model, or `"--"`. So a theme that remembers something for a helicopter does not take the first name it sees for it. |
+| `state.derived.model_image`, `state.derived.model_image_own` | The path of the model's picture. It always holds one: where the model has none it is the suite's logo for a dark ground. `model_image_own` is `true` for a picture of the model's own and `false` for the logo, so a theme can show something else then, or `suite.logo(state.scheme)`. |
 | `state.lastFlightSeconds` | How long the last flight was armed, in seconds. It is kept after the link is lost and goes back to 0 when a link comes up. |
 | `state.lastFlightEndingCells` | The cell count taken together with the landing voltage at the disarm; `nil` from the next arming on, and where no count was known. |
 | `state.hadArmedFlight` | `true` from the first arming on, until a flight controller connects again. A flight that went on over a lost link keeps it, unless the flight controller's id was unknown before the loss, or the id read after the landing is another one or does not come. |
@@ -1305,7 +1402,10 @@ so a theme that takes fullscreen gets the default bar even without the page.
 
 The Keys page binds PAGE >, PAGE <, MDL, SYS and TELE to the host actions defined in
 `widgets/dashboard/keys.lua`: nothing, quick menu, suite tool, Flight Log and exit full
-screen. Bindings start unbound. The radio-wide Keys page takes priority; rows for keys it
+screen. The choices are stored as `theme_key_page_down`, `theme_key_page_up`, `theme_key_mdl`, `theme_key_sys`
+and `theme_key_tele`, each `none`, `menu`, `suite_tool`, `flight_log` or `exit`. For a theme that declares
+boxes the widget binds them; a theme that draws itself finds them in `state.themeConfig` and puts them into
+`ctx.keys` itself, as the [actions](dashboard-views.md#what-follows-a-press) they stand for. Bindings start unbound. The radio-wide Keys page takes priority; rows for keys it
 holds are greyed out and marked *(global)*, and become editable when that page sets the key
 to Theme. Per-model theme bindings obey the same priority.
 
@@ -1547,7 +1647,9 @@ condition, a switch or a setting the widget or the theme does not have, and a co
 that raises or costs more than 35 instructions a call. A setting counts as the theme's where its
 settings page names it — the `configure` module or a theme file that module loads. A number where
 a switch name goes is a stored switch position, and a setting's `default` may be `0`, "no
-switch", for a view that opens on a switch only once the pilot has picked one. See its
+switch", for a view that opens on a switch only once the pilot has picked one. A theme that
+builds its own node list is also built in each flight phase, with the facts that can be missing on a radio
+and without them, and is red where the module or one of its getters raises. See its
 [README](../../bin/themes/README.md#a-themes-views).
 
 ### The views in detail
@@ -1564,7 +1666,8 @@ Every theme can open four views the widget brings, whatever the theme is made of
 A theme that draws itself opens one with `ctx.action("openView:detail_battery")`. A theme made of boxes has no
 press of its own and names it in its manifest, `keys = { mdl = "openView:detail_battery" }`; the same key closes the view
 again. Both need `fullscreen = "theme"`. As the radio comes, MDL is the only key left to the theme. The views only show,
-so they open while the model is armed as well. They are there once the connection is ready. In a theme that brings no
+so they open while the model is armed as well. They are there once the connection is ready, and not while
+the link is lost in flight. In a theme that brings no
 views of its own nothing is loaded for them before one is opened.
 
 **On a suite from before the contract** the action is refused with a line in the log and `look` is not read. A theme that
