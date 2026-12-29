@@ -1059,9 +1059,8 @@ local function checkOutput(radio, channel, faults, prefix)
   faults[#faults + 1] = prefix .. "_output"
   faults.outputs = faults.outputs or {}
   faults.outputs[#faults.outputs + 1] = { channel = channel, kinds = kinds }
-  if Log and type(Log.emit) == "function" then
-    Log.emit("rfsuite.inflight", string.format("setup check: the output of channel %d changes its %s", channel,
-      table.concat(kinds, ", ")), "warn")
+  if Log and type(Log.emitf) == "function" then
+    Log.emitf("rfsuite.inflight", "warn", "setup check: output of channel %s: %s", channel, table.concat(kinds, ", "))
   end
 end
 
