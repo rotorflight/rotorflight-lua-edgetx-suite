@@ -167,6 +167,38 @@ for _, case in ipairs(CASES) do
   end
 end
 
+-- The tries belong to one theme: where the one the radio starts with has been stopped twice as another is chosen, that one is asked
+-- for again as well after its first stop.
+do
+  local clock = powerOn("user/first")
+  _G.print = function() end
+  local asked, load = { first = 0, second = 0 }, _G.loadScript
+  _G.loadScript = function(path, mode)
+    local name, file = string.match(path, "^/SCRIPTS/RFSUITE/user/dashboard/(%a+)/(%a+)%.lua$")
+    if asked[name] == nil then return load(path, mode) end
+    if file == "init" then return function() return { name = name, preflight = "screen.lua" } end end
+    return file == "screen" and function()
+      asked[name] = asked[name] + 1
+      if name == "first" or asked[name] == 1 then error("CPU limit", 0) end
+      return { boxes = { { type = "text", subtype = "telemetry", source = "voltage" } }, layout = { cols = 1, rows = 1 } }
+    end or nil
+  end
+  local main = assert(loadScript("/WIDGETS/rfsuite/main.lua"))()
+  local widget = main.create({ x = 0, y = 0, w = 800, h = 458 }, {})
+  local changed = false
+  for i = 1, 60 do
+    clock.at = 450 + i * 10
+    pcall(main.refresh, widget, nil, nil)
+    if asked.first == 2 and not changed then
+      changed = true
+      widget.preferences.dashboard = { theme_preflight = "user/second", standby_intro_seen = true }
+    end
+  end
+  check(changed and asked.first == 2, "another theme behind two stops: it is chosen then (control), " .. asked.first)
+  check(asked.second == 2 and widget._themeShown == "user/second",
+    "another theme behind two stops: it has tries of its own, run " .. asked.second .. " times, shown " .. tostring(widget._themeShown))
+end
+
 -- The choices are laid over the theme's tiles in the second half. Run twice they give the tiles they gave once.
 do
   powerOn("system/default")

@@ -5469,6 +5469,8 @@ function Runtime.new(zone, options)
     nextConfig._customVoltage = hasCustomVoltage
 
     local previousTheme = self._themeShown
+    -- Another theme than the one asked for last has tries of its own, the model's behind the radio's among them.
+    if selectedTheme ~= self.themePath then self._themeLoadTries = 1 end
     self.themePath = selectedTheme
     -- Before the new theme loads, so the one being left is not held beside it for longer than
     -- this widget still has it on screen. Only on a change of folder: a phase change within one
