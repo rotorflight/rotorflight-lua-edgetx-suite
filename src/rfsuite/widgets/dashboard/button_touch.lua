@@ -39,9 +39,8 @@ function M.ready(nodes, from)
   for i = from or 1, #nodes do
     local node = nodes[i]
     if node then
-      local press, children = node.press, node.children
+      local press, own, children = node.press, node.longpress, node.children
       if press and node.type == "button" then
-        local own = node.longpress
         if own == nil or made[own] then node.longpress = held(press) end
         if node.name == "wide" and type(node.x) == "number" and type(node.y) == "number" and type(node.w) == "number"
           and type(node.h) == "number" and node.pos == nil and node.size == nil and node.visible == nil then
@@ -49,7 +48,7 @@ function M.ready(nodes, from)
           wide = wide or {}
           wide[#wide + 1] = { x = node.x, y = node.y, w = node.w, h = node.h, press = press }
         end
-      elseif node.longpress and made[node.longpress] then
+      elseif own and made[own] then
         -- The same table without its press, taken away at arming for one: held it does nothing either.
         node.longpress = nil
       end

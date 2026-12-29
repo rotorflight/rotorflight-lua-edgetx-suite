@@ -252,12 +252,14 @@ do
   Touch.ready({ copy })
   expect(copy.longpress() == 3 and inner[1].longpress() == 2, "a copied button held runs its own press")
   -- One whose press is taken away, at arming for one, does nothing when held; a copy of it and a theme's own stay right too.
-  copy.press, inner[1].press, inner[2].press = nil, nil, nil
+  -- With no press left in the tree the widget adds its own controls, and to a copy of the list.
+  copy.press, inner[1].press, inner[2].press, nodes[2].press = nil, nil, nil, nil
   Touch.ready({ copy })
   w.built, w.renderKey, w._cachedFullscreenKey = false, nil, nil
   run(w, 10)
   expect(inner[1].longpress == nil and copy.longpress == nil, "a button without its press has no longpress of ours left")
   expect(inner[2].longpress == own, "and a theme's own is not taken away with it")
+  expect(#nodes == before and #buttons() > 0, "the controls the widget adds are not put into the theme's list", #nodes .. ", " .. #buttons())
   expect(pcall(Touch.ready, { { type = "rectangle", children = function() end } }), "children that are no table are passed over")
   Stubs.releaseCard()
 end
