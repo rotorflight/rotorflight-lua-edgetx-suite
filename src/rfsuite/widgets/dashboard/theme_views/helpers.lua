@@ -391,7 +391,7 @@ function M.applyFrames(themeConfig)
   M.tapFrames = not (type(themeConfig) == "table" and themeConfig.tap_frames == "off")
 end
 
--- A press: a `button` the size of the area, filled in `fill`. Everything the caller draws over it
+-- A press: a `button` the size of the area, filled in `fill`, and the answer. Everything the caller draws over it
 -- has to be labels and lines -- on the full screen surface a rectangle takes a press and hands it
 -- to its parent.
 --
@@ -409,7 +409,7 @@ end
 function M.button(nodes, x, y, w, h, fill, press)
   local node = { type = "button", x = x, y = y, w = w, h = h, color = fill, press = press }
   nodes[#nodes + 1] = node
-  if M.tapFrames then return end
+  if M.tapFrames then return node end
   node.cornerRadius = 0
   local x1, y1 = x + w - 1, y + h - 1
   local edges = {
@@ -419,6 +419,7 @@ function M.button(nodes, x, y, w, h, fill, press)
   for i = 1, 4 do
     nodes[#nodes + 1] = { type = "line", x = 0, y = 0, w = 0, h = 0, pts = edges[i], color = fill, thickness = 2 }
   end
+  return node
 end
 
 -- ---------------------------------------------------------------------------

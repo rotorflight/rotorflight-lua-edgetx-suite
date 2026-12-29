@@ -1336,7 +1336,7 @@ local function splashJobStep(self)
     if type(Controls) == "table" and type(Controls.appendTool) == "function" then
       local colors = requireModule("lib/color_schemes.lua").colors(scheme)
       Controls.appendTool(splash, self, colors.raised, colors.text)
-      utils.readyButtons(self, splash, true)
+      utils.readyButtons(self, splash)
     end
   end
   lvgl.clear()
@@ -1519,7 +1519,7 @@ local function standbyJobStep(self)
       if type(Controls) == "table" and type(Controls.appendTool) == "function" then
         local colors = requireModule("lib/color_schemes.lua").colors(utils.colorScheme(self))
         Controls.appendTool(children, self, colors.raised, colors.text)
-        utils.readyButtons(self, children, true)
+        utils.readyButtons(self, children)
       end
     end
     self._treeKind, self._treeKey = nil, nil
@@ -1661,14 +1661,11 @@ local function checkNodeList(self, children)
   end
 end
 
---- Readies the buttons of a full-screen tree for a finger (widgets/dashboard/button_touch.lua). `near`: also for one that
---- lands beside a small button; not for the widget's own menus, which take touches themselves. In-flight tuning is left out
---- of both: what a held control does there is its own.
-function utils.readyButtons(self, nodes, near)
+--- Readies the buttons of a full-screen tree for a finger (widgets/dashboard/button_touch.lua): each answers when it is held,
+--- and one named `wide` also a tap just beside it. In-flight tuning is left out: what a held control does there is its own.
+function utils.readyButtons(self, nodes)
   local Touch = requireModule("widgets/dashboard/button_touch.lua")
-  self._smallButtons = nil
-  if Touch == nil then return end
-  if near then self._smallButtons = Touch.around(nodes, self.zone.w, self.zone.h) else Touch.hold(nodes) end
+  self._wideButtons = Touch and Touch.ready(nodes) or nil
 end
 
 -- The log lines of a job step that raised: the error itself, and on the raise that reaches
@@ -1845,7 +1842,7 @@ local function viewJobStep(self)
   else
     view.build(children, self)
   end
-  utils.readyButtons(self, children, entry.load ~= nil)
+  utils.readyButtons(self, children)
   local madeAt = timed and getTime() or nil
   lvgl.clear()
   local clearedAt = timed and getTime() or nil
@@ -1960,7 +1957,7 @@ local function fsThemeJobStep(self)
     else
       appendFullscreenControls(self, job.build.nodes)
     end
-    utils.readyButtons(self, job.build.nodes, true)
+    utils.readyButtons(self, job.build.nodes)
     return sceneJobStep(self)
   end
   if job.build then return sceneJobStep(self) end
@@ -1979,7 +1976,7 @@ local function fsThemeJobStep(self)
       children = nodes
       appendFullscreenControls(self, children)
     end
-    utils.readyButtons(self, children, true)
+    utils.readyButtons(self, children)
     lvgl.clear()
     lvgl.build(children)
     self.built = true
@@ -2001,7 +1998,7 @@ local function fsThemeJobStep(self)
 
   local empty = {}
   appendFullscreenControls(self, empty)
-  utils.readyButtons(self, empty, true)
+  utils.readyButtons(self, empty)
   lvgl.clear()
   lvgl.build(empty)
   self.built = true
@@ -2215,7 +2212,7 @@ local function failedJobStep(self)
     if type(Controls) == "table" and type(Controls.appendTool) == "function" then
       local colors = requireModule("lib/color_schemes.lua").colors(scheme)
       Controls.appendTool(splash, self, colors.raised, colors.text)
-      utils.readyButtons(self, splash, true)
+      utils.readyButtons(self, splash)
     end
   end
   releaseInflightHold(self)
@@ -6268,9 +6265,9 @@ function Runtime.new(zone, options)
       updateInflightRelease(self)
     end
 
-    -- A finger that came down beside a small button, and its press. As a press between two passes: this one is over then.
-    if touchState ~= nil and self._smallButtons ~= nil and self._toolHost == nil and inflightMode(self, true) == nil then
-      local press = requireModule("widgets/dashboard/button_touch.lua").touch(self._smallButtons, event, touchState)
+    -- A tap just beside a button named `wide`, and its press. As a press between two passes: this one is over then.
+    if touchState ~= nil and self._wideButtons ~= nil and self._toolHost == nil and inflightMode(self, true) == nil then
+      local press = requireModule("widgets/dashboard/button_touch.lua").touch(self._wideButtons, event, touchState, self._treeKind, self.zone.h)
       if press then
         press()
         self._passEndAt = nowSeconds()

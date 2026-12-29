@@ -8,10 +8,11 @@
 -- same with a button of the tree. Checked: every button of the shipped themes, the waiting screen, the quick menu and the
 -- battery page answers a held finger, once, and as it answers a tap; a `longpress` a theme has set itself stays.
 --
--- And a finger beside a small button (button_touch.lua). `under` finds the object at a place as LVGL does: the last one
--- drawn there that takes a press, its children before it, and only inside it. Every third pixel of the screen is tapped,
--- on three screens: what was a button's stays that button's, what lies beside a small one presses it, and nothing else
--- presses anything, a card's corner included.
+-- And a tap beside a button named `wide` (button_touch.lua). `under` finds the object at a place as LVGL does: the last one
+-- drawn there that takes a press, its children before it, and only inside it. Every third pixel of the screen is tapped, on
+-- three screens, and told to the widget as EdgeTX does: the places of the first events relative to the object, the tap's on
+-- the screen, and the tap twice. A tap near enough presses the nearest such button once, every other one nothing.
+-- And every key of a tree's buttons is one EdgeTX takes: v2.11.8 and later raise on another.
 local verbose = arg and arg[1] == "--verbose"
 local API_DIR = "src/rfsuite/tasks/msp/api"
 local failures, checks = 0, 0
@@ -145,54 +146,62 @@ local function under(list, x, y, ox, oy, without)
     end
   end
 end
+local KEYS = {}
+for key in string.gmatch("type x y w h color press longpress name children text font textColor cornerRadius borderPad checked active visible size pos opacity floating", "%S+") do
+  KEYS[key] = true
+end
+-- The tap as the widget hears of it, and what it asked for.
+local function tap(w, tree, x, y)
+  local hit, rx, ry = under(tree, x, y, 0, 0)
+  if hit == nil or hit.type == "button" then return nil, hit end
+  local Views, asked = _G.rfsuite.require("widgets/dashboard/views.lua"), {}
+  local real = Views.navigate
+  Views.navigate = function(_, after) asked[#asked + 1] = after end
+  w.refresh(w, EVT_TOUCH_FIRST, { x = rx, y = ry })
+  w.refresh(w, EVT_TOUCH_BREAK, { x = 0, y = 0 })
+  w.refresh(w, EVT_TOUCH_TAP, { x = x, y = y, tapCount = 1 })
+  w.refresh(w, EVT_TOUCH_TAP, { x = x, y = y, tapCount = 1 })
+  Views.navigate = real
+  return asked, hit
+end
 for _, size in ipairs({ { 480, 272 }, { 480, 320 }, { 800, 480 } }) do
   W, H = size[1], size[2]
   for _, theme in ipairs({ "urban", "deck", "grid", "default", "rfstatus" }) do
     local tag = theme .. " " .. W .. "x" .. H
     local w = connected("system/" .. theme)
     run(w, 20)
-    local tree = Stubs.lvgl.trees[#Stubs.lvgl.trees]
-    local pressed
-    local Views = _G.rfsuite.require("widgets/dashboard/views.lua")
-    local real = Views.navigate
-    Views.navigate = function(_, after) pressed = after end
-    local small, taken, wrong, beside, far, first = {}, 0, 0, 0, 0, nil
-    for _, b in ipairs(buttons()) do if b.w <= H // 9 and b.h <= H // 9 then small[#small + 1] = b end end
+    local tree, wide, unknown = Stubs.lvgl.trees[#Stubs.lvgl.trees], {}, nil
+    for _, b in ipairs(buttons()) do
+      if b.name == "wide" then wide[#wide + 1] = b end
+      for key in pairs(b) do if not KEYS[key] then unknown = key end end
+    end
+    expect(unknown == nil, tag .. ": EdgeTX takes every key of the buttons", unknown)
+    expect(#wide == ((theme == "default" or theme == "rfstatus") and 3 or 2), tag .. ": the controls at the top are named", #wide)
+    local beside, wrong, first = 0, 0, nil
     for y = 0, H - 1, 3 do
       for x = 0, W - 1, 3 do
-        local before = under(tree, x, y, 0, 0, true)
-        local now, rx, ry = under(tree, x, y, 0, 0)
-        pressed = nil
-        if before and before.type == "button" then
-          if now ~= before then taken = taken + 1 end
-        elseif now and now.type ~= "button" then
-          w.refresh(w, EVT_TOUCH_FIRST, { x = rx, y = ry })
-          w.refresh(w, EVT_TOUCH_BREAK, { x = 0, y = 0 })
-          if pressed ~= nil then
-            -- The nearest small button, and near enough.
-            local best, asks = 1e9, nil
-            for _, b in ipairs(small) do
-              local d = math.max(b.x - x, x - b.x - b.w, b.y - y, y - b.y - b.h, 0)
-              if d < best then best, asks = d, b end
-            end
-            local got = pressed
-            pressed = nil
-            asks.press()
-            if best > H // 12 then far = far + 1; first = first or (x .. "," .. y)
-            elseif pressed ~= got then wrong = wrong + 1; first = first or (x .. "," .. y)
-            else beside = beside + 1 end
+        local asked = tap(w, tree, x, y)
+        if asked then
+          local best, near = H // 12 + 1, nil
+          for _, b in ipairs(wide) do
+            local d = math.max(b.x - x, x - b.x - b.w, b.y - y, y - b.y - b.h, 0)
+            if d < best then best, near = d, b end
           end
+          local want = ""
+          if near then
+            local Views, real = _G.rfsuite.require("widgets/dashboard/views.lua"), nil
+            real, Views.navigate = Views.navigate, function(_, after) want = after end
+            near.press()
+            Views.navigate = real
+            beside = beside + 1
+          end
+          if table.concat(asked, "+") ~= want then wrong = wrong + 1; first = first or (x .. "," .. y .. " asked [" .. table.concat(asked, "+") .. "], not [" .. want .. "]") end
         end
       end
     end
-    Views.navigate = real
-    expect(taken == 0, tag .. ": no button loses a place to the boxes", taken)
-    expect(far == 0 and wrong == 0, tag .. ": a touch elsewhere presses nothing, one beside presses the nearest", far .. " far, " .. wrong .. " wrong, first at " .. tostring(first))
-    expect(beside > 0, tag .. ": a touch beside a small button presses it", beside)
-    if verbose then
-      for _, b in ipairs(small) do print(("     %s: small button %d,%d %dx%d"):format(tag, b.x, b.y, b.w, b.h)) end
-      print(("     %s: %d places beside, each 9 pixels"):format(tag, beside))
-    end
+    expect(wrong == 0, tag .. ": a tap beside presses the nearest once, one elsewhere nothing", wrong .. " wrong, the first at " .. tostring(first))
+    expect(beside > 0, tag .. ": there are places beside", beside)
+    if verbose then print(("     %s: %d places beside, each 9 pixels"):format(tag, beside)) end
     Stubs.releaseCard()
   end
 end
@@ -220,6 +229,30 @@ do
   expect(inner[1].longpress ~= nil and inner[1].longpress() == 1, "a button inside a rectangle gets it, and hands the answer on")
   expect(inner[2].longpress == own, "a theme's own longpress stays")
   expect(nodes[2].longpress == nil, "only buttons get one")
+  -- The same table handed back with another press: a held finger runs the new one, and nothing is added to the table.
+  local before = #nodes
+  inner[1].press = function() return 2 end
+  w.built, w.renderKey, w._cachedFullscreenKey = false, nil, nil
+  run(w, 10)
+  expect(#nodes == before and inner[1].longpress() == 2, "a tree handed back is not grown, and its new press is run")
+  Stubs.releaseCard()
+end
+
+-- A finger that goes down on one screen and comes up on another presses nothing.
+do
+  local w, Views = connected("system/urban")
+  run(w, 10)
+  local menu
+  for _, b in ipairs(buttons()) do if b.name == "wide" then menu = menu or b end end
+  local x, y = menu.x + 2, menu.y + menu.h + 4
+  w.refresh(w, EVT_TOUCH_FIRST, { x = x, y = y })
+  Views.navigate(w, "openView:urban_battery")
+  run(w, 6)
+  local real, asked = Views.navigate, nil
+  Views.navigate = function(_, after) asked = after end
+  w.refresh(w, EVT_TOUCH_TAP, { x = x, y = y, tapCount = 1 })
+  expect(asked == nil and w._treeKind == "urban_battery", "a tap that began on another screen presses nothing", asked)
+  Views.navigate = real
   Stubs.releaseCard()
 end
 
