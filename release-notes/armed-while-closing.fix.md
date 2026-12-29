@@ -1,0 +1,1 @@
+- **A model armed while the tool closes gets no more of a running save, and no restart (`ui/home`)**

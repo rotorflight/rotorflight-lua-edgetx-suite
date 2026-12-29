@@ -856,6 +856,13 @@ function Events.passTaken()
   return state.passTaken == true
 end
 
+--- Takes the waiting telemetry frames and publishes the armed state alone, for a tool that closes: its last writes still go
+--- out, and MspRuntime.tick empties the queue on that state. Stands aside for another decoder, as the full pass does.
+function Events.readArming()
+  local telemetry_bg = ensureEventRunner("telemetry_bg")
+  if telemetry_bg and type(telemetry_bg.wakeupConnecting) == "function" then telemetry_bg.wakeupConnecting() end
+end
+
 function Events.wakeup(carry)
   state.passTaken = false
   ensureDeps()

@@ -300,6 +300,10 @@ closed. Before, the save stopped waiting when the tool closed: the connection st
 again after the restart, and the next open of the tool reported a board that had come back long
 before as *The flight controller has not come back yet*.
 
+A model armed while the tool closes gets nothing more of what was still waiting: the rest of a save, its EEPROM write and
+the restart of the flight controller are dropped, as they are when a model is armed with the tool open. This needs the
+arming state from the flight controller's telemetry, so what is on its way in the moment of arming can still arrive.
+
 ## A save that fails after reaching the flight controller
 
 A save sends its writes one by one and then asks the flight controller to store them in its
