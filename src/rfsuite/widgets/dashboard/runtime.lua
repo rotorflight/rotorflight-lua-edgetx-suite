@@ -257,6 +257,9 @@ function utils.show(self, nodes, from)
   local clearedAt = getTime and getTime() or 0
   lvgl.build(nodes)
   self._wideButtons = wide
+  if from and self._traceOn then
+    Log.emitf("rfsuite.widget.view", "trace", "screen of %d nodes stands, %d controls take a tap beside them", #nodes, wide and #wide or 0)
+  end
   return clearedAt
 end
 

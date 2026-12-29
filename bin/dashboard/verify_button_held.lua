@@ -210,7 +210,7 @@ for _, size in ipairs({ { 480, 272 }, { 480, 320 }, { 800, 480 } }) do
       end
     end
     expect(covered == nil, tag .. ": the controls themselves are reached, corners and middle", covered)
-    if verbose then print(("     %s: %d places beside, each 9 pixels"):format(tag, beside)) end
+    if verbose then print(string.format("     %s: %d places beside, each 9 pixels", tag, beside)) end
     Stubs.releaseCard()
   end
 end
@@ -273,7 +273,7 @@ do
   local tree = Stubs.lvgl.trees[#Stubs.lvgl.trees]
   for _, c in ipairs({ { 80, 19, "openTool" }, { 94, 19, "openTool" }, { 95, 19, "" }, { 110, 19, "" }, { 400, 240, "" }, { 17, 45, "openView:menu" }, { 17, 80, "" } }) do
     local asked = tap(w, tree, c[1], c[2])
-    expect(asked and table.concat(asked, "+") == c[3], ("Urban 800x480, a tap at %d,%d asks for [%s]"):format(c[1], c[2], c[3]),
+    expect(asked and table.concat(asked, "+") == c[3], string.format("Urban 800x480, a tap at %d,%d asks for [%s]", c[1], c[2], c[3]),
       asked and table.concat(asked, "+") or "a button is there")
   end
   -- Full screen left: the zone's tree has no such controls, and the next visit begins before its own is built.
